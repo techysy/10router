@@ -18,6 +18,7 @@ import EndpointRow from "./components/EndpointRow";
 import StatusAlert from "./components/StatusAlert";
 import Tooltip from "./components/Tooltip";
 import SecurityWarning from "./components/SecurityWarning";
+import GatewayStatusBar from "./components/GatewayStatusBar";
 import { translate } from "@/i18n/runtime";
 
 // Compact token counts for the per-key daily-limit row (100000000 → "100M").
@@ -914,6 +915,9 @@ export default function APIPageClient({ machineId }) {
 
   return (
     <div className="flex flex-col gap-8">
+      {/* Gateway status bar: live requests / today / next reset at a glance */}
+      <GatewayStatusBar />
+
       {/* Endpoint Card */}
       <Card>
         <h2 className="text-lg font-semibold mb-4 flex items-center gap-2">

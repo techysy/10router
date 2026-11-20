@@ -24,11 +24,10 @@ const fmtTokens = (n) => {
 const fmtChartCost = (n) => fmtCost(n, 4);
 
 // Family series palette (by legend order); "other" always renders gray.
-const FAMILY_COLORS = ["#6366f1", "#f59e0b", "#10b981", "#ef4444", "#8b5cf6", "#06b6d4", "#f43f5e", "#84cc16"];
-const OTHER_COLOR = "#64748b";
-
+// Colors live in the theme layer (--chart-* in globals.css) so all eight
+// themes restyle the charts from CSS alone; "other" is its own token.
 const familyColor = (family, idx) =>
-  family === "other" ? OTHER_COLOR : FAMILY_COLORS[idx % FAMILY_COLORS.length] || OTHER_COLOR;
+  family === "other" ? "var(--chart-other)" : `var(--chart-${(idx % 8) + 1})`;
 
 export default function UsageChart({ period = "7d" }) {
   const [data, setData] = useState([]);
@@ -227,12 +226,12 @@ export default function UsageChart({ period = "7d" }) {
           <AreaChart data={data} margin={{ top: 4, right: 8, left: 0, bottom: 0 }}>
             <defs>
               <linearGradient id="gradTokens" x1="0" y1="0" x2="0" y2="1">
-                <stop offset="5%" stopColor="#6366f1" stopOpacity={0.25} />
-                <stop offset="95%" stopColor="#6366f1" stopOpacity={0} />
+                <stop offset="5%" stopColor="var(--chart-tokens)" stopOpacity={0.25} />
+                <stop offset="95%" stopColor="var(--chart-tokens)" stopOpacity={0} />
               </linearGradient>
               <linearGradient id="gradCost" x1="0" y1="0" x2="0" y2="1">
-                <stop offset="5%" stopColor="#f59e0b" stopOpacity={0.25} />
-                <stop offset="95%" stopColor="#f59e0b" stopOpacity={0} />
+                <stop offset="5%" stopColor="var(--chart-cost)" stopOpacity={0.25} />
+                <stop offset="95%" stopColor="var(--chart-cost)" stopOpacity={0} />
               </linearGradient>
             </defs>
             <CartesianGrid strokeDasharray="3 3" strokeOpacity={0.1} />
@@ -265,7 +264,7 @@ export default function UsageChart({ period = "7d" }) {
               <Area
                 type="monotone"
                 dataKey="tokens"
-                stroke="#6366f1"
+                stroke="var(--chart-tokens)"
                 strokeWidth={2}
                 fill="url(#gradTokens)"
                 dot={false}
@@ -275,7 +274,7 @@ export default function UsageChart({ period = "7d" }) {
               <Area
                 type="monotone"
                 dataKey="cost"
-                stroke="#f59e0b"
+                stroke="var(--chart-cost)"
                 strokeWidth={2}
                 fill="url(#gradCost)"
                 dot={false}
