@@ -58,6 +58,21 @@
   --color-warning: #F59E0B;
   --color-info: #3B82F6;
 
+  /* Chart series palette — recharts reads these via var() in stroke/fill, so
+     every theme restyles the charts from CSS alone (no component changes). */
+  --chart-1: #6366f1;
+  --chart-2: #f59e0b;
+  --chart-3: #10b981;
+  --chart-4: #ef4444;
+  --chart-5: #8b5cf6;
+  --chart-6: #06b6d4;
+  --chart-7: #f43f5e;
+  --chart-8: #84cc16;
+  --chart-other: #64748b;
+  --chart-tokens: #6366f1;
+  --chart-cost: #f59e0b;
+  --chart-saved: #10b981;
+
   /* Radius */
   --radius-brand: 10px;
   --radius-brand-lg: 14px;
@@ -111,6 +126,20 @@
   --color-success: #22c55e;
   --color-warning: #fbbf24;
   --color-info: #60a5fa;
+
+  /* Chart series palette — dark lifts every hue one step for contrast */
+  --chart-1: #818cf8;
+  --chart-2: #fbbf24;
+  --chart-3: #34d399;
+  --chart-4: #f87171;
+  --chart-5: #a78bfa;
+  --chart-6: #22d3ee;
+  --chart-7: #fb7185;
+  --chart-8: #a3e635;
+  --chart-other: #94a3b8;
+  --chart-tokens: #818cf8;
+  --chart-cost: #fbbf24;
+  --chart-saved: #34d399;
 
   --shadow-soft: 0 1px 2px 0 rgba(0,0,0,0.3);
   --shadow-warm: 0 2px 12px -2px rgba(229, 106, 74, 0.25);
@@ -170,6 +199,9 @@
   --color-success: #0fae7a;
   --color-warning: #d98200;
   --color-info: #2e5bff;
+
+  /* Chart series — 明快原色沿用浅色默认，other 从冷灰换纸面暖灰 */
+  --chart-other: #8a8271;
 
   /* Radius — 更方，接近贴纸/卡片切割感 */
   --radius-brand: 6px;
@@ -482,6 +514,20 @@
   --color-warning: #fabd2f;
   --color-info: #83a598;
 
+  /* Chart series — gruvbox 色族（fg/blue/yellow/green/red/purple/aqua/orange） */
+  --chart-1: #83a598;
+  --chart-2: #fabd2f;
+  --chart-3: #b8bb26;
+  --chart-4: #fb4934;
+  --chart-5: #d3869b;
+  --chart-6: #8ec07c;
+  --chart-7: #fe8019;
+  --chart-8: #d5c4a1;
+  --chart-other: #928374;
+  --chart-tokens: #83a598;
+  --chart-cost: #fabd2f;
+  --chart-saved: #b8bb26;
+
   color-scheme: dark;
 }
 
@@ -524,6 +570,20 @@
   --color-warning: #ebcb8b;
   --color-info: #81a1c1;
 
+  /* Chart series — nord 色族（nord7/8/14/11/15/10/12/14 系） */
+  --chart-1: #88c0d0;
+  --chart-2: #ebcb8b;
+  --chart-3: #a3be8c;
+  --chart-4: #bf616a;
+  --chart-5: #b48ead;
+  --chart-6: #81a1c1;
+  --chart-7: #d08770;
+  --chart-8: #8fbcbb;
+  --chart-other: #616e88;
+  --chart-tokens: #88c0d0;
+  --chart-cost: #ebcb8b;
+  --chart-saved: #a3be8c;
+
   color-scheme: dark;
 }
 
@@ -564,6 +624,20 @@
   --color-success: #50fa7b;
   --color-warning: #f1fa8c;
   --color-info: #8be9fd;
+
+  /* Chart series — dracula 霓虹族（purple/yellow/green/red/pink/cyan/orange/lavender） */
+  --chart-1: #bd93f9;
+  --chart-2: #f1fa8c;
+  --chart-3: #50fa7b;
+  --chart-4: #ff5555;
+  --chart-5: #ff79c6;
+  --chart-6: #8be9fd;
+  --chart-7: #ffb86c;
+  --chart-8: #b8bdff;
+  --chart-other: #9299b8;
+  --chart-tokens: #bd93f9;
+  --chart-cost: #f1fa8c;
+  --chart-saved: #50fa7b;
 
   color-scheme: dark;
 }
