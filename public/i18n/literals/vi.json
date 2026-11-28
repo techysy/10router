@@ -204,5 +204,6 @@
   "Account routing": "Account routing",
   "Combo routing": "Combo routing",
   "Default strategy for selecting accounts": "Default strategy for selecting accounts",
-  "Default strategy for selecting combo members": "Default strategy for selecting combo members"
+  "Default strategy for selecting combo members": "Default strategy for selecting combo members",
+  "Requests with a session identifier stick to their model for 30 idle minutes regardless of this field; it only applies to requests without a session identifier, which fall back to time-based rotation. Empty = use the global setting (Settings page).": "Yêu cầu có mã phiên sẽ bám vào mô hình của chúng tối đa 30 phút không hoạt động, bất kể trường này; trường này chỉ áp dụng cho yêu cầu không có mã phiên, vốn quay lại luân phiên theo thời gian. Để trống = dùng cài đặt toàn cục (trang Cài đặt)."
 }

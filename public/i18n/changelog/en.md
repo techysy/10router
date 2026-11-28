@@ -2,6 +2,12 @@
 
 User-facing highlights per release. See [CHANGELOG.md](https://github.com/techysy/10router/blob/main/CHANGELOG.md) for the full developer log.
 
+## Unreleased (ships with next release)
+
+### 🎨 UI
+
+- **The time-box hint under "Round Robin — by session" now explains what it actually controls**: hovering over the minutes input on the combos page now says that requests with a session identifier stick for 30 idle minutes regardless of this field, and that the field only affects requests without a session identifier (which fall back to time-based rotation). Empty still means "use the global setting". No behavior or saved setting changes.
+
 ## v1.8.5 (2026-11-28)
 
 ### ✨ New

@@ -1289,5 +1289,6 @@
   "Account routing": "帳號調度",
   "Combo routing": "組合調度",
   "Default strategy for selecting accounts": "選擇帳號的預設策略",
-  "Default strategy for selecting combo members": "選擇組合成員的預設策略"
+  "Default strategy for selecting combo members": "選擇組合成員的預設策略",
+  "Requests with a session identifier stick to their model for 30 idle minutes regardless of this field; it only applies to requests without a session identifier, which fall back to time-based rotation. Empty = use the global setting (Settings page).": "帶工作階段識別碼的請求固定粘滯 30 分鐘閒置時間窗，不受此欄位影響；此欄位只作用於不帶工作階段識別碼的請求——它們退回按時間輪轉。留空 = 使用全域設定（設定頁）。"
 }

@@ -2352,5 +2352,6 @@
   "Account routing": "账号调度",
   "Combo routing": "组合调度",
   "Default strategy for selecting accounts": "选择账号的默认策略",
-  "Default strategy for selecting combo members": "选择组合成员的默认策略"
+  "Default strategy for selecting combo members": "选择组合成员的默认策略",
+  "Requests with a session identifier stick to their model for 30 idle minutes regardless of this field; it only applies to requests without a session identifier, which fall back to time-based rotation. Empty = use the global setting (Settings page).": "带会话标识的请求固定粘滞 30 分钟空闲时长，不受此输入框影响；此输入框只作用于不带会话标识的请求——它们退回按时间轮转。留空 = 使用全局设置（设置页）。"
 }

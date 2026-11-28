@@ -204,5 +204,6 @@
   "Account routing": "Account routing",
   "Combo routing": "Combo routing",
   "Default strategy for selecting accounts": "Default strategy for selecting accounts",
-  "Default strategy for selecting combo members": "Default strategy for selecting combo members"
+  "Default strategy for selecting combo members": "Default strategy for selecting combo members",
+  "Requests with a session identifier stick to their model for 30 idle minutes regardless of this field; it only applies to requests without a session identifier, which fall back to time-based rotation. Empty = use the global setting (Settings page).": "Les requêtes avec identifiant de session restent fidèles à leur modèle pendant 30 min d’inactivité, quel que soit ce champ ; il ne s’applique qu’aux requêtes sans identifiant de session, qui retombent sur la rotation temporelle. Vide = utiliser le réglage global (page Paramètres)."
 }
