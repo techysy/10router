@@ -25,6 +25,7 @@ const REQUIRED_KEYS = [
   "New sessions rotate; each session keeps its last successful choice for up to 30 idle minutes. If that choice is unavailable, the next success takes over. Requests without a session use the ordinary rotation.",
   "Account routing",
   "Combo routing",
+  "Requests with a session identifier stick to their model for 30 idle minutes regardless of this field; it only applies to requests without a session identifier, which fall back to time-based rotation. Empty = use the global setting (Settings page).",
 ];
 
 const locales = readdirSync(literalDir).filter((f) => f.endsWith(".json"));

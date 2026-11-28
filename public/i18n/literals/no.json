@@ -204,5 +204,6 @@
   "Account routing": "Account routing",
   "Combo routing": "Combo routing",
   "Default strategy for selecting accounts": "Default strategy for selecting accounts",
-  "Default strategy for selecting combo members": "Default strategy for selecting combo members"
+  "Default strategy for selecting combo members": "Default strategy for selecting combo members",
+  "Requests with a session identifier stick to their model for 30 idle minutes regardless of this field; it only applies to requests without a session identifier, which fall back to time-based rotation. Empty = use the global setting (Settings page).": "Forespørsler med økt-ID blir ved samme modell i opptil 30 minutter uten aktivitet, uavhengig av dette feltet; det gjelder bare forespørsler uten økt-ID, som faller tilbake på tidsbasert rotasjon. Tomt = bruk den globale innstillingen (Innstillinger-siden)."
 }

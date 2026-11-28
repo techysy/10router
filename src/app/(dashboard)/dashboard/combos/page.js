@@ -545,7 +545,11 @@ function ComboCard({ combo, getCaps, comboByName = {}, activeProviders = [], cop
             {(current === "round-robin" || current === SESSION_ROUND_ROBIN) && (
               <label
                 className="mt-1 flex items-center gap-1.5 text-[11px] text-text-muted"
-                title={translate("Minutes this combo keeps answering with the same model while active; after the idle window it rotates to the next. Empty = use the global setting (Settings page).")}
+                title={translate(
+                  current === SESSION_ROUND_ROBIN
+                    ? "Requests with a session identifier stick to their model for 30 idle minutes regardless of this field; it only applies to requests without a session identifier, which fall back to time-based rotation. Empty = use the global setting (Settings page)."
+                    : "Minutes this combo keeps answering with the same model while active; after the idle window it rotates to the next. Empty = use the global setting (Settings page)."
+                )}
               >
                 <span className="material-symbols-outlined text-[13px]">schedule</span>
                 <input
