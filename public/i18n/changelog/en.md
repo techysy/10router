@@ -8,6 +8,10 @@ User-facing highlights per release. See [CHANGELOG.md](https://github.com/techys
 
 - **The time-box hint under "Round Robin — by session" now explains what it actually controls**: hovering over the minutes input on the combos page now says that requests with a session identifier stick for 30 idle minutes regardless of this field, and that the field only affects requests without a session identifier (which fall back to time-based rotation). Empty still means "use the global setting". No behavior or saved setting changes.
 
+### 📊 Quotas
+
+- **AutoClaw quota card now shows per-pack expiry**: the official points page lists each grant with its own expiry date (e.g. a limited-time campaign grant dies the same night), but the card used to flatten everything into one full-green "奖励积分" number with no visibility into which slice dies when. The card now breaks the balance down into expiry buckets ("11-29 到期", "12-05 到期 · 3 packs"), the headline shows the nearest dying slice with a countdown, and the earliest-expiry badge on connection rows picks the dates up. The daily check-in state is now backed by the points ledger — when the task row lags, a same-day credit entry proves the day closed and lights the green "Checked in today" badge instead of the misleading "每日签到 0/1" red bar.
+
 ## v1.8.5 (2026-11-28)
 
 ### ✨ New
