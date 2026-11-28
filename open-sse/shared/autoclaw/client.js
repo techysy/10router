@@ -461,6 +461,57 @@ export async function fetchAutoclawWallets(accessToken, { region = "intl", ...op
   return autoclawGet(autoclawRegionConfig(region).accountHost, AUTOCLAW_PATHS.wallets, accessToken, { ...opts, region });
 }
 
+/** Headline "X 积分将于 N 天内到期" — { expiring_points, expire_time_value, expire_time_type }. */
+export async function fetchAutoclawPointsExpiring(accessToken, { region = "intl", ...opts } = {}) {
+  return autoclawGet(autoclawRegionConfig(region).accountHost, AUTOCLAW_PATHS.pointsExpiring, accessToken, { ...opts, region });
+}
+
+/**
+ * Per-instance expiry buckets (the official client's credits.expiring_batches
+ * read; live-verified 2026-11-29 on the CN host). Answers
+ * { server_time, summary:{ expiring_points, instance_count, nearest_expires_at,
+ * expire_to, total_points }, instances:[{ wallet_id, wallet_scope, balance,
+ * effective_at, expires_at, status }], next_page_token }.
+ *
+ * The three intake pools (reward grants / daily check-in / weekly campaign)
+ * each arrive as their OWN instance, so this is the per-pack expiry the v2
+ * wallets flatten away. Follows up to three page_tokens (the client caps at
+ * five; an AutoClaw account holds a handful of pools — three is generous).
+ */
+export async function fetchAutoclawExpiringInstances(accessToken, { region = "intl", windowSeconds = 366 * 86400, pageSize = 100, ...opts } = {}) {
+  const host = autoclawRegionConfig(region).accountHost;
+  const path = `${AUTOCLAW_PATHS.pointsExpiringInstances}&window_seconds=${windowSeconds}&page_size=${pageSize}`;
+  const first = await autoclawGet(host, path, accessToken, { ...opts, region });
+  const data = first && typeof first === "object" ? first : {};
+  const instances = Array.isArray(data.instances) ? [...data.instances] : [];
+  let cursor = typeof data.next_page_token === "string" && data.next_page_token ? data.next_page_token : null;
+  for (let page = 0; cursor && instances.length < 500 && page < 3; page += 1) {
+    const next = await autoclawGet(host, `${path}&page_token=${encodeURIComponent(cursor)}`, accessToken, { ...opts, region });
+    const nd = next && typeof next === "object" ? next : {};
+    for (const inst of Array.isArray(nd.instances) ? nd.instances : []) instances.push(inst);
+    cursor = typeof nd.next_page_token === "string" && nd.next_page_token ? nd.next_page_token : null;
+  }
+  return { ...data, instances };
+}
+
+/**
+ * Point ledger (the official client's credits.ledgers read; live-verified
+ * 2026-11-29 on the CN host): { entries:[{ id, mutation_type:"credit"|"debit",
+ * amount, description, metadata:{ reason, … }, occurred_at, wallet_expires_at }],
+ * next_page_token }. Read-only consumers (sign-in proof); one page of 20 is
+ * plenty — usage debits far outnumber credits, so the newest page may hold no
+ * credit entry at all, which is exactly the "no fresh entry" answer.
+ */
+export async function fetchAutoclawLedgers(accessToken, { region = "intl", pageSize = 20, ...opts } = {}) {
+  const data = await autoclawGet(
+    autoclawRegionConfig(region).accountHost,
+    `${AUTOCLAW_PATHS.ledgers}&asset_type=point&wallet_type=all&page_size=${pageSize}`,
+    accessToken,
+    { ...opts, region },
+  );
+  return data && typeof data === "object" ? data : {};
+}
+
 export async function fetchAutoclawTasks(accessToken, { region = "intl", ...opts } = {}) {
   const data = await autoclawGet(autoclawRegionConfig(region).accountHost, AUTOCLAW_PATHS.taskList, accessToken, { ...opts, region });
   return Array.isArray(data) ? data : [];

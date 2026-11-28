@@ -48,6 +48,14 @@ export const AUTOCLAW_PATHS = {
   refreshAlt: "/userapi/v1/agent-refresh",
   userProfile: "/userapi/v1/user-profile",
   wallets: `/agent-assetmgr/api/v2/wallets?biz_app_id=${AUTOCLAW_PRODUCT}`,
+  // Per-instance expiry ledger (live-read 2026-11-29 on the CN managed host,
+  // same host family as /wallets): the v2 wallets answer carries NO per-pack
+  // expiry — every category wallet is one flattened number — so the expiry
+  // breakdown only exists here. `window_seconds` caps how far ahead to look
+  // (the official client sends 366d = its schema max); `page_token` paginates.
+  pointsExpiring: `/agent-assetmgr/api/v1/points/expiring?biz_app_id=${AUTOCLAW_PRODUCT}`,
+  pointsExpiringInstances: `/agent-assetmgr/api/v1/points/expiring-instances?biz_app_id=${AUTOCLAW_PRODUCT}`,
+  ledgers: "/agent-assetmgr/api/v1/ledgers_std",
   // Task endpoints hang under /autoclaw-proxy/proxy/ as SIBLINGS of the chat
   // base (…/proxy/autoclaw/autoclaw-task-list is a 404).
   taskList: "/autoclaw-proxy/proxy/autoclaw-task-list",
