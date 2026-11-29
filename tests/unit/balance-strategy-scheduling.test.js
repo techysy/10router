@@ -232,12 +232,19 @@ describe("余额优先 — 可观测性", () => {
 // 到期优先走 relay 臂：zoneRank 把红区号整体沉到队尾，实际先烧 12-09 那个号，
 // 12-05 到期的两个包眼看烂掉 —— 与 pack-asset 的「严格烧最近到期包」语义相反。
 describe("到期优先 — 一次性到期包必须走 pack-first 臂（不得红区下沉）", () => {
-  const minimaxConns = () => [
-    { id: "a9862f14", provider: "minimax-code", priority: 1, quotaZone: "yellow", earliestPackageRemaining: 6.76, earliestPackageExpiry: "2026-12-09T16:00:00.000Z" },
-    { id: "3dc040c2", provider: "minimax-code", priority: 2, quotaZone: "red", earliestPackageRemaining: 1.5, earliestPackageExpiry: "2026-12-07T16:00:00.000Z" },
-    { id: "84984fde", provider: "minimax-code", priority: 3, quotaZone: "red", earliestPackageRemaining: 3.43, earliestPackageExpiry: "2026-12-05T16:00:00.000Z" },
-    { id: "3f22a687", provider: "minimax-code", priority: 4, quotaZone: "red", earliestPackageRemaining: 1.96, earliestPackageExpiry: "2026-12-05T16:00:00.000Z" },
-  ];
+  // 到期时间动态生成：过期时间在排序实现里归 Infinity（沉底），写死的日期一过
+  // 就整条必红（account-session-round-robin 的 2026-11-29 炸弹同族——那颗已在
+  // 2026-11-29 UTC 00:00 实爆）。相对偏移保持原语义：#131/#3710 最早（并列）、
+  // #1697 中、#187 最晚，全部在未来。
+  const minimaxConns = () => {
+    const days = (n) => new Date(Date.now() + n * 86400 * 1000).toISOString();
+    return [
+      { id: "a9862f14", provider: "minimax-code", priority: 1, quotaZone: "yellow", earliestPackageRemaining: 6.76, earliestPackageExpiry: days(12) },
+      { id: "3dc040c2", provider: "minimax-code", priority: 2, quotaZone: "red", earliestPackageRemaining: 1.5, earliestPackageExpiry: days(10) },
+      { id: "84984fde", provider: "minimax-code", priority: 3, quotaZone: "red", earliestPackageRemaining: 3.43, earliestPackageExpiry: days(8) },
+      { id: "3f22a687", provider: "minimax-code", priority: 4, quotaZone: "red", earliestPackageRemaining: 1.96, earliestPackageExpiry: days(8) },
+    ];
+  };
 
   for (const provider of ["minimax-code", "minimax-code-global", "codebuddy-cn", "qoder"]) {
     it(`${provider}: 到期优先选中最近到期的包，红区号不下沉`, async () => {
