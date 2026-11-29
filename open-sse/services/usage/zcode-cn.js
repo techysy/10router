@@ -1,3 +1,4 @@
+import crypto from "node:crypto";
 import { proxyAwareFetch } from "../../utils/proxyFetch.js";
 import { U } from "./shared.js";
 
@@ -23,9 +24,14 @@ function epochIso(v) {
 function zcodeHeaders(planJwt) {
   // 指纹硬墙：UA 必须含 "ZCode/" 子串，缺 UA/第三方 UA → 405 3012。版本头不发
   // （T-209 口径：上游版本门是动态的，只保底不发）。
+  // billing/balance 还要 X-Device-Mid（2026-11-30 NAS 凭据实测：裸打 400
+  // code:3001 "parameter error"——此前直连 200 的门已收紧，这就是额度卡只剩
+  // 提示语不出卡的根因）；带上即 200，上游不校验一致性，每请求 randomUUID
+  // 即可（CD ensureVirtualDeviceMid 同款头）。补全链不带它照样放行。
   return {
     Authorization: `Bearer ${planJwt}`,
     "User-Agent": "ZCode/unknown",
+    "X-Device-Mid": crypto.randomUUID(),
     Accept: "application/json",
   };
 }

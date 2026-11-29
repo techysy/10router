@@ -7263,7 +7263,7 @@
   "tests/unit/zcode-cn-provider.test.js :: zcode-cn registry entry（ZCode 国内线） transport 指纹：UA 含 ZCode/ 子串 + 不发版本头 + Bearer 鉴权": "passed",
   "tests/unit/zcode-cn-provider.test.js :: zcode-cn registry entry（ZCode 国内线） 声明 ZCode CLI 轮询 OAuth 端点（provider zai_cn，无 refresh 授权）": "passed",
   "tests/unit/zcode-cn-provider.test.js :: zcode-cn registry entry（ZCode 国内线） 已接入通用 OAuth provider 注册表（device_code 流程）": "passed",
-  "tests/unit/zcode-cn-provider.test.js :: zcode-cn registry entry（ZCode 国内线） 模型面 = Start Plan 目录（GLM-5.3 + GLM-5.3-Flash，能力走 canonical 行）": "passed",
+  "tests/unit/zcode-cn-provider.test.js :: zcode-cn registry entry（ZCode 国内线） 模型面 = Start Plan 目录 + 订阅档 glm-5.4（能力走 canonical 行）": "passed",
   "tests/unit/zcode-cn-provider.test.js :: zcode-cn registry entry（ZCode 国内线） 调度归类 PACK_ASSET（逐包 token 池硬到期）": "passed",
   "tests/unit/zcode-cn-provider.test.js :: zcode-cn OAuth 流程（ZCode CLI 轮询协议，zai_cn 分支） init 返回服务端生成的 authorize URL + flow id（provider zai_cn）": "passed",
   "tests/unit/zcode-cn-provider.test.js :: zcode-cn OAuth 流程（ZCode CLI 轮询协议，zai_cn 分支） pending 轮询态映射为 authorization_pending": "passed",
@@ -7279,5 +7279,12 @@
   "tests/unit/zcode-cn-provider.test.js :: zcode-cn executor + usage（指纹与配额解析） 401 → 提示重新登录（plan JWT 被吊销无 refresh）": "passed",
   "tests/unit/zcode-cn-provider.test.js :: zcode-cn 错误分类（上游错误形状 2026-11-29 实测） 1005 exceed quota limit → 账号级欠费长冷却（同 402）": "passed",
   "tests/unit/zcode-cn-provider.test.js :: zcode-cn 错误分类（上游错误形状 2026-11-29 实测） 3006 model not allowed → 请求自身问题，立即穿透": "passed",
-  "tests/unit/zcode-cn-provider.test.js :: zcode-cn 错误分类（上游错误形状 2026-11-29 实测） 3012 This client is not supported → 渠道级指纹锁": "passed"
+  "tests/unit/zcode-cn-provider.test.js :: zcode-cn 错误分类（上游错误形状 2026-11-29 实测） 3012 This client is not supported → 渠道级指纹锁": "passed",
+  "tests/unit/mask-phone.test.js :: maskPhoneAccount 手机号账号显示打码 11 位手机号 @phone.local → 前 3 + 6 星 + 后 2（用户口径 131******56）": "passed",
+  "tests/unit/mask-phone.test.js :: maskPhoneAccount 手机号账号显示打码 裸手机号同样打码": "passed",
+  "tests/unit/mask-phone.test.js :: maskPhoneAccount 手机号账号显示打码 其他长度数字串补足星号（前 3 后 2 不变）": "passed",
+  "tests/unit/mask-phone.test.js :: maskPhoneAccount 手机号账号显示打码 短数字串不打（打完比原文还长）": "passed",
+  "tests/unit/mask-phone.test.js :: maskPhoneAccount 手机号账号显示打码 非数字 local part（普通邮箱/用户名）原样返回": "passed",
+  "tests/unit/mask-phone.test.js :: maskPhoneAccount 手机号账号显示打码 空值/非字符串安全返回": "passed",
+  "tests/unit/mask-phone.test.js :: maskPhoneAccount 手机号账号显示打码 纯显示函数：不动 @ 前含分隔符的账号形状": "passed"
 }

@@ -5,6 +5,7 @@ import { createPortal } from "react-dom";
 import { getStatusVariant as getConnectionStatusVariant } from "@/shared/utils/connectionStatus";
 import { classifyConnectionCooldown, sameConnectionCooldown } from "@/shared/utils/connectionCooldown";
 import { hasCdSyncBadge, isCdSyncedConnection, cdSyncBadgeTitleKey } from "@/shared/utils/cdSyncBadge";
+import { maskPhoneAccount } from "@/shared/utils/maskPhone";
 import { translate } from "@/i18n/runtime";
 import { extractAccountsVerificationUrl, extractRealnameVerificationUrl } from "@/shared/utils/validationUrl";
 import { translateQuotaError } from "@/shared/utils/quotaError";
@@ -204,20 +205,21 @@ export default function ConnectionRow({ connection, proxyPools, isOAuth, isFirst
   const rawDisplay = connection.displayName?.trim();
   const hasCustomName = Boolean(rawName && rawName !== rawEmail && (!rawDisplay || rawName !== rawDisplay));
 
-  const displayName = rawName
+  // 手机号形态账号（zcode-cn 的 131…@phone.local）显示打码；比较/判断仍用原文。
+  const displayName = maskPhoneAccount(rawName)
     || xiaomiDisplayName
-    || rawEmail
-    || rawDisplay
+    || maskPhoneAccount(rawEmail)
+    || maskPhoneAccount(rawDisplay)
     || (isOAuthConnection ? "OAuth Account" : isCookieConnection ? "Cookie Account" : "API Key");
 
   const secondaryDisplayName = hasCustomName
     ? null
     : rawName && rawEmail && rawName !== rawEmail
-      ? rawEmail
+      ? maskPhoneAccount(rawEmail)
       : xiaomiDisplayName && rawEmail && rawEmail !== xiaomiDisplayName
-        ? rawEmail
+        ? maskPhoneAccount(rawEmail)
         : rawName && rawDisplay && rawName !== rawDisplay
-          ? rawDisplay
+          ? maskPhoneAccount(rawDisplay)
           : null;
 
   // Single source of truth for the cooldown reading (issue #46). This used to
