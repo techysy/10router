@@ -1,3 +1,4 @@
+import { randomUUID } from "node:crypto";
 import { detectFormat, getTargetFormat, resolveTransport } from "../services/provider.js";
 import { translateRequest, needsTranslation } from "../translator/index.js";
 import { applyThinking, extractThinking, stripThinkingSuffix } from "../translator/concerns/thinkingUnified.js";
@@ -15,11 +16,13 @@ import { handleBypassRequest } from "../utils/bypassHandler.js";
 import { trackPendingRequest, appendRequestLog, saveRequestDetail } from "@/lib/usageDb.js";
 import { getExecutor } from "../executors/index.js";
 import { supportsGrokCliReasoningEffort } from "../config/grokCli.js";
-import { buildRequestDetail, extractRequestConfig } from "./chatCore/requestDetail.js";
+import { buildRequestDetail, extractRequestConfig, saveUsageStats } from "./chatCore/requestDetail.js";
 import { handleForcedSSEToJson } from "./chatCore/sseToJsonHandler.js";
 import { takeRenamedToolNames } from "../utils/opencodeFingerprint.js";
 import { handleNonStreamingResponse, translateNonStreamingResponse } from "./chatCore/nonStreamingHandler.js";
 import { handleStreamingResponse, buildOnStreamComplete } from "./chatCore/streamingHandler.js";
+import { runDirectPreCommitGate } from "./chatCore/directStreamGate.js";
+import { DIRECT_STREAM_RETRY_ATTEMPTS, DIRECT_STREAM_RETRY_TIMEOUT_MS } from "../config/runtimeConfig.js";
 import { applyStopSequenceGuard, collectStopSequences, StopSequenceGuard } from "../utils/stopSequenceGuard.js";
 import { detectClientTool, isNativePassthrough } from "../utils/clientDetector.js";
 import { dedupeTools } from "../utils/toolDeduper.js";
@@ -576,6 +579,94 @@ export async function handleChatCore({ body, modelInfo, credentials, log, onCred
       ? `${errMsg} [Note: proxy failed; fell back to direct connection]`
       : errMsg;
     return createErrorResult(statusCode, clientErrMsg, resetsAtMs, upstreamResponseHeaders(providerResponse.headers), { unattributed429 });
+  }
+
+  // ── Direct single-model pre-commit gate (issue #181) ──────────────────────
+  // A 2xx that dies before its first valuable content (silent filter, upstream
+  // stall, abrupt close) used to reach the client as a 0-token success. Combo
+  // seats have the member-fallback gate; a direct request has no member to
+  // switch to, so the gate retries the SAME model on the SAME connection —
+  // bounded by a pre-commit deadline and only before anything is committed.
+  // DIRECT_STREAM_RETRY_ATTEMPTS=1 disables it entirely. Attempts that were
+  // discarded are booked as error rows (never a green 0-token success), and
+  // once content has flowed the gate is out of the way.
+  if (!comboProbe && DIRECT_STREAM_RETRY_ATTEMPTS >= 2) {
+    try {
+      const gated = await runDirectPreCommitGate({
+        firstResponse: providerResponse,
+        attempts: DIRECT_STREAM_RETRY_ATTEMPTS,
+        deadlineMs: DIRECT_STREAM_RETRY_TIMEOUT_MS,
+        signal: streamController.signal,
+        execute: () => executor.execute({ model, body: translatedBody, stream, credentials, providerSessionId: sessionSeed, clientTool, signal: streamController.signal, log, proxyOptions, onCredentialsRefreshed, ...probeOpts }),
+        onAbandoned: (attempt, info) => {
+          // Usage frames captured before the discard mean the upstream already
+          // billed those tokens even though nothing reached the client — book
+          // them so usage stats don't undercount the replayed input. 0/0 rows
+          // no-op inside saveUsageStats.
+          saveUsageStats({ provider, model, tokens: info.usage, connectionId, apiKey, endpoint: clientRawRequest?.endpoint, usageKey: randomUUID(), label: "STREAM USAGE", silent: true });
+          saveRequestDetail(buildRequestDetail({
+            provider, model, connectionId,
+            latency: { ttft: 0, total: Date.now() - requestStartTime },
+            tokens: info.usage || { prompt_tokens: 0, completion_tokens: 0 },
+            request: extractRequestConfig(body, stream),
+            providerRequest: finalBody || translatedBody || null,
+            providerResponse: "[Streaming aborted before completion]",
+            response: {
+              content: "[Empty before first content]",
+              error: `attempt ${attempt} discarded before any valuable content (${info.reason}) — same-model retry ${attempt < DIRECT_STREAM_RETRY_ATTEMPTS ? "scheduled" : "budget exhausted"}`,
+              thinking: null,
+              type: "streaming",
+            },
+            pxpipe: pxpipeSummary,
+            status: "error",
+          })).catch(() => { });
+        },
+        onRetryLog: (attempt) => {
+          log?.line?.(reqTag, "🔁", `STREAM RETRY · ${provider}/${model} | attempt ${attempt - 1} empty/stalled before first content, re-dispatching same model`);
+        },
+      });
+      if (gated.action === "commit") {
+        providerResponse = gated.response;
+      } else if (gated.action === "abort") {
+        streamController.handleError(new Error("Request aborted"));
+        return createErrorResult(499, "Request aborted");
+      } else {
+        // Both attempts produced no valuable content: an explicit 504 beats the
+        // 0-token HTTP 200 the client would otherwise hang on.
+        trackPendingRequest(model, provider, connectionId, false, true);
+        appendRequestLog({ model, provider, connectionId, status: "FAILED 504" }).catch(() => { });
+        saveRequestDetail(buildRequestDetail({
+          provider, model, connectionId,
+          latency: { ttft: 0, total: Date.now() - requestStartTime },
+          tokens: gated.lastInfo?.usage || { prompt_tokens: 0, completion_tokens: 0 },
+          request: extractRequestConfig(body, stream),
+          providerRequest: finalBody || translatedBody || null,
+          response: { error: `no valuable content in ${gated.lastInfo?.attempt ?? DIRECT_STREAM_RETRY_ATTEMPTS} attempts (last reason: ${gated.reason})`, status: HTTP_STATUS.GATEWAY_TIMEOUT, thinking: null },
+          pxpipe: pxpipeSummary,
+          status: "error",
+        })).catch(() => { });
+        const gateErrMsg = `上游 ${provider}/${model} 连续 ${DIRECT_STREAM_RETRY_ATTEMPTS} 次在首个有效内容前未产出任何内容（最后原因：${gated.reason}）。本轮已终止为明确错误而非 0-token 空响应；请直接重试，或切换其他渠道/模型。`;
+        if (log?.errorLine) {
+          log.errorLine(reqTag, "✗", `ERROR 504 · ${provider}/${model} · ${Date.now() - requestStartTime}ms\n    ${gateErrMsg}`);
+        }
+        return createErrorResult(HTTP_STATUS.GATEWAY_TIMEOUT, gateErrMsg, null, null);
+      }
+    } catch (gateError) {
+      // The gate itself must never take a healthy request down: an abort is the
+      // client leaving (existing 499 shape); anything else falls through to the
+      // normal pipeline — UNLESS the current response's body was already
+      // consumed by a discarded attempt, in which case piping it would just
+      // crash: return an explicit error instead.
+      if (gateError?.name === "AbortError") {
+        streamController.handleError(gateError);
+        return createErrorResult(499, "Request aborted");
+      }
+      trackPendingRequest(model, provider, connectionId, false, true);
+      log?.warn?.("STREAM", `${provider.toUpperCase()} | pre-commit gate threw: ${gateError?.message || gateError}`);
+      if (providerResponse?.body?.locked) {
+        return createErrorResult(HTTP_STATUS.BAD_GATEWAY, `pre-commit gate failed: ${gateError?.message || gateError}`, null, null);
+      }
+    }
   }
 
   // The client asked the model to halt at a stop sequence. Some upstreams accept
