@@ -277,6 +277,7 @@ export default function OAuthModal({ isOpen, provider, providerInfo, onSuccess, 
         "grok-cli",
         "nous",
         "glm",
+        "zcode-cn",
         "muse",
         "atomcode",
         "clixad",
@@ -329,7 +330,7 @@ export default function OAuthModal({ isOpen, provider, providerInfo, onSuccess, 
             }
           : (provider === "kimi" || provider === "kimi-coding")
           ? { _kimiDeviceId: data._kimiDeviceId }
-          : provider === "glm"
+          : (provider === "glm" || provider === "zcode-cn")
           ? { _zcodePollToken: data._zcodePollToken }
           : null;
         startPolling(

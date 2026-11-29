@@ -190,6 +190,7 @@ import p187 from "./freepi.js";
 import p188 from "./xiaohuanxiong.js";
 import p189 from "./orcaterm.js";
 import p190 from "./quwork.js";
+import p191 from "./zcode-cn.js";
 
 export default [
   p0,
@@ -383,4 +384,5 @@ export default [
   p188,
   p189,
   p190,
+  p191,
 ];

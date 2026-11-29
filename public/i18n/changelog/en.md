@@ -4,13 +4,23 @@ User-facing highlights per release. See [CHANGELOG.md](https://github.com/techys
 
 ## Unreleased (ships with next release)
 
+### ✨ New
+
+- **New provider: ZCode CN (Zhipu ZCode domestic line, direct)**: the ZCode Coding Plan domestic line (Start Plan and campaign token packs) is now available as a direct built-in provider — no CreditDaddy gateway needed. Hit "OAuth login" on the provider page and finish authorization on the official page (zchat.z.ai; +86 SMS code, password, and WeChat QR are all handled there), and 10Router holds a long-lived plan credential directly — no API key, no captcha involvement; if the credential is revoked, sign in again. Completions go straight to the official Anthropic-shaped endpoint, so Claude-format clients pass through untouched. The model list mirrors the Start Plan catalog plus the subscription tier (GLM-5.3, GLM-5.4 and GLM-5.3-Flash), quotas render per campaign pack (name, usage, expiry and countdown), and multi-account rotation rides the existing scheduling. Note: models outside the plan's entitlement (e.g. GLM-5.3, GLM-5.4) are refused upstream with "exceed quota limit" — what works is what your account's packs cover.
+
+- **ZCode CN model list adds GLM-5.4**: the model is confirmed to exist upstream (inside the entitlement of higher subscription tiers) and is now registered — subscription-tier users can pick it directly; Start Plan accounts still get the quota refusal, honestly reflecting what the account's plan covers.
+
 ### 🎨 UI
+
+- **Phone-number accounts are now masked**: accounts registered with a phone number (ZCode CN's `13194973656@phone.local` shape) used to show the full number on the provider page's connection rows and on quota cards. These spots now render `131******56@phone.local` — display only; editing the connection, account comparison and scheduling still use the full value.
 
 - **Fixed duplicate model rows in the combo model picker**: when a custom provider node (OpenAI/Anthropic-compatible) had a model both manually registered and listed by the node's live catalog, the picker showed two rows — one tagged `custom`, one with capacity icons — each independently clickable. The same model now renders once (the custom row wins), and the live catalog's rate/promotion badge merges into the surviving row instead of being lost. Long provider names in group headers no longer get covered by model chips.
 
 - **The time-box hint under "Round Robin — by session" now explains what it actually controls**: hovering over the minutes input on the combos page now says that requests with a session identifier stick for 30 idle minutes regardless of this field, and that the field only affects requests without a session identifier (which fall back to time-based rotation). Empty still means "use the global setting". No behavior or saved setting changes.
 
 ### 📊 Quotas
+
+- **Fixed the ZCode CN quota card never rendering**: the upstream billing endpoint started requiring a device-identifier header and rejected requests without it ("parameter error"), leaving the card with a notice only — and, with "hide no-quota" enabled, the whole card vanished. The request now carries a random device identifier and the card renders per-pack rows again (name, usage, expiry countdown).
 
 - **AutoClaw quota card now shows per-pack expiry**: the official points page lists each grant with its own expiry date (e.g. a limited-time campaign grant dies the same night), but the card used to flatten everything into one full-green "奖励积分" number with no visibility into which slice dies when. The card now breaks the balance down into expiry buckets ("11-29 到期", "12-05 到期 · 3 packs"), the headline shows the nearest dying slice with a countdown, and the earliest-expiry badge on connection rows picks the dates up. The daily check-in state is now backed by the points ledger — when the task row lags, a same-day credit entry proves the day closed and lights the green "Checked in today" badge instead of the misleading "每日签到 0/1" red bar.
 

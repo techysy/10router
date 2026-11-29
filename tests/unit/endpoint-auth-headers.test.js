@@ -76,3 +76,54 @@ describe("resolveEndpointAuthHeaders (Issue #92)", () => {
     expect(result.Authorization).toBeUndefined();
   });
 });
+
+// Issue #180: only "models" is consumed at request time. Save paths normalize
+// authHeaders and surface dropped keys as a warning, instead of persisting a
+// "chat"/"responses" key that is accepted, echoed and silently does nothing.
+import { readFileSync } from "node:fs";
+import { resolve } from "node:path";
+import {
+  normalizeAuthHeaders,
+  droppedAuthHeaderEndpoints,
+  authHeadersDropWarning,
+} from "../../src/shared/utils/endpointAuthHeaders.js";
+
+describe("authHeaders save-time normalization (Issue #180)", () => {
+  it("keeps only consumed endpoint keys", () => {
+    expect(normalizeAuthHeaders({ models: { token: "{apiKey}" }, responses: { Authorization: "Bearer x" } }))
+      .toEqual({ models: { token: "{apiKey}" } });
+    expect(normalizeAuthHeaders({ models: { token: "{apiKey}" } }))
+      .toEqual({ models: { token: "{apiKey}" } });
+  });
+
+  it("drops non-object values and returns null when nothing usable remains", () => {
+    expect(normalizeAuthHeaders({ responses: { Authorization: "Bearer x" } })).toBeNull();
+    expect(normalizeAuthHeaders({ models: "not-an-object" })).toBeNull();
+    expect(normalizeAuthHeaders(null)).toBeNull();
+    expect(normalizeAuthHeaders(undefined)).toBeNull();
+  });
+
+  it("reports which unknown endpoint keys would be dropped", () => {
+    expect(droppedAuthHeaderEndpoints({ models: {}, responses: {}, chat: {} })).toEqual(["responses", "chat"]);
+    expect(droppedAuthHeaderEndpoints({ models: {} })).toEqual([]);
+    expect(droppedAuthHeaderEndpoints(null)).toEqual([]);
+    expect(droppedAuthHeaderEndpoints(undefined)).toEqual([]);
+  });
+
+  it("builds the shared warning string naming the endpoint and the surviving one", () => {
+    const w = authHeadersDropWarning(["responses"]);
+    expect(w).toContain("responses");
+    expect(w).toContain("models");
+  });
+
+  it("both node save paths normalize authHeaders and surface the warning (source contract)", () => {
+    for (const p of ["src/app/api/provider-nodes/route.js", "src/app/api/provider-nodes/[id]/route.js"]) {
+      const src = readFileSync(resolve(__dirname, "../../", p), "utf8");
+      // Asserting usage alone let a missing import ship green once — pin the
+      // import list alongside the call sites.
+      expect(src).toContain('from "@/shared/utils/endpointAuthHeaders"');
+      expect(src).toContain("normalizeAuthHeaders(");
+      expect(src).toContain("authHeadersDropWarning(");
+    }
+  });
+});
