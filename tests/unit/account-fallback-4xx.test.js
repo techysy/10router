@@ -53,3 +53,52 @@ describe("checkFallbackError — request-scoped vs account-scoped failures", () 
     expect(checkFallbackError(400, "invalid request")).toHaveProperty("channelScope", false);
   });
 });
+
+// issue #187: volume/context overflow is still request-scoped at the account
+// layer (no cooldown — the credential is healthy), but the combo loop needs a
+// separate hint that it MAY move on to a member with a larger window instead of
+// ending the whole round. shouldFallback keeps its account-layer meaning.
+describe("checkFallbackError — volume/context overflow member-switch hint (issue #187)", () => {
+  it("tags 413 and overflow-worded 4xx with switchMember without cooling the account", () => {
+    const cases = [
+      [413, "[413]: request entity too large, check bodyParser config"],
+      [400, "[11115] prompt is too long: 100001 tokens > 100000 maximum"],
+      [400, "input token limit is 1048576"],
+      [400, "This model's maximum context length is 1048576 tokens. However, you requested 1186139 tokens"],
+      [400, '{"error":{"code":"context_length_exceeded","message":"too long"}}'],
+    ];
+    for (const [status, text] of cases) {
+      const result = checkFallbackError(status, text);
+      expect(result.shouldFallback).toBe(false);
+      expect(result.cooldownMs).toBe(0);
+      expect(result.switchMember).toBe(true);
+    }
+  });
+
+  it("413 triggers the hint regardless of the body wording", () => {
+    const result = checkFallbackError(413, "invalid request body");
+    expect(result.shouldFallback).toBe(false);
+    expect(result.switchMember).toBe(true);
+  });
+
+  it("does not hint a member switch for overflow-unrelated request-scoped 4xx", () => {
+    for (const status of [400, 405, 409, 422]) {
+      const result = checkFallbackError(status, "invalid request body");
+      expect(result.shouldFallback).toBe(false);
+      expect(result.switchMember).toBeFalsy();
+    }
+  });
+
+  it("text rules still win: explicit cooldown rules return before the hint", () => {
+    // CodeBuddy extreme-size wording has its own cooldownMs:0 rule upstream in
+    // ERROR_RULES — its return shape (shouldFallback:true) is unchanged.
+    const result = checkFallbackError(413, "请求体积已达极端量级");
+    expect(result.shouldFallback).toBe(true);
+  });
+
+  it("account-scoped statuses never carry the hint", () => {
+    for (const status of [401, 402, 403, 404, 429]) {
+      expect(checkFallbackError(status, "nope").switchMember).toBeFalsy();
+    }
+  });
+});
