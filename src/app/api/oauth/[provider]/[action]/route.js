@@ -287,6 +287,7 @@ export async function GET(request, { params }) {
         "qoder-cn",
         "grok-cli",
         "glm",
+        "zcode-cn",
         "muse",
       ];
       let deviceData;
@@ -664,11 +665,11 @@ export async function POST(request, { params }) {
       }
 
       // Providers that don't use PKCE for device code
-      const noPkceProviders = ["github", "kimi", "kimi-coding", "kilocode", "codebuddy-cn", "codebuddy-intl", "glm", "muse", "atomcode", "clixad", "freepi", "xiaohuanxiong"];
+      const noPkceProviders = ["github", "kimi", "kimi-coding", "kilocode", "codebuddy-cn", "codebuddy-intl", "glm", "zcode-cn", "muse", "atomcode", "clixad", "freepi", "xiaohuanxiong"];
       let result;
       if (noPkceProviders.includes(provider)) {
         // kimi needs extraData._kimiDeviceId for stable X-Msh-Device-Id (CLIProxyAPI parity);
-        // glm needs extraData._zcodePollToken (ZCode CLI 轮询会话凭证)
+        // glm / zcode-cn need extraData._zcodePollToken (ZCode CLI 轮询会话凭证)
         result = await pollForToken(provider, deviceCode, null, extraData);
       } else if (provider === "kiro") {
         // Kiro needs extraData (clientId, clientSecret) from device code response

@@ -166,6 +166,19 @@ export const ERROR_RULES = [
   // 原文自带 "Free Tier" + limit: 0 细节行，透传即可自行定位）。
   { text: "limit: 0",                 cooldownMs: 0 },
 
+  // ZCode 国内线（zcode.z.ai plan 线，2026-11-29 实测错误形状，全部以 HTTP 400/405
+  // + {"code":N,"msg":...} 出现——裸 400 不在 ACCOUNT_SCOPED_4XX，会撞进「请求自身
+  // 4xx 不冷却」的兜底，所以三条都必须显式置顶）：
+  //   1005 "exceed quota limit" —— 账号额度包用尽（GLM-5.3 不在 Start Plan 权益
+  //     内也回它）。是账号级欠费：按 402 同款 30 分钟冷却换号，到期单次重探。
+  { provider: "zcode-cn", text: "exceed quota limit", cooldownMs: BILLING_COOLDOWN_MS },
+  //   3006 "model not allowed" —— 请求自身（未知/未注册模型 id），立即穿透换模型。
+  { provider: "zcode-cn", text: "model not allowed", cooldownMs: 0 },
+  //   3012 "This client is not supported"（HTTP 405）—— 出站指纹被拒。这是实现
+  //     形状问题而非账号问题，逐号重试只会放大（同 CodeBuddy unapproved channel
+  //     的渠道级语义），整渠道短锁。
+  { provider: "zcode-cn", text: "this client is not supported", channelScope: true, cooldownMs: CHANNEL_BLOCK_MS.short },
+
   // --- Status-based rules (fallback when text doesn't match) ---
   { status: 401, cooldownMs: COOLDOWN.long },
   { status: 402, cooldownMs: BILLING_COOLDOWN_MS },
