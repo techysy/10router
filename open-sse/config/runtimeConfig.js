@@ -73,6 +73,24 @@ export const FETCH_CONNECT_TIMEOUT_MS = envMs("FETCH_CONNECT_TIMEOUT_MS", 60 * 1
 // requests are NOT affected — they keep FETCH_CONNECT_TIMEOUT_MS. Env: COMBO_PROBE_TIMEOUT_MS.
 export const COMBO_PROBE_TIMEOUT_MS = envMs("COMBO_PROBE_TIMEOUT_MS", 12 * 1000);
 
+// Direct single-model pre-commit gate (issue #181). A 2xx stream that dies
+// before its first valuable content (silent filter, upstream stall, abrupt
+// close) used to reach the client as a 0-token success; the direct path has no
+// combo member to fall through to, so the gate buffers the stream head and, on
+// an empty terminal or a no-content stall within the deadline, retries the
+// SAME model on the SAME connection. ATTEMPTS counts the first try: 2 = one
+// transparent retry (default), 1 = feature fully off (zero behavior change).
+// The deadline only bounds the pre-commit phase — once content has flowed,
+// mid-stream stalls stay with STREAM_STALL_TIMEOUT_MS. Env: both names below.
+function envInt(name, def) {
+  const raw = process.env[name];
+  if (raw == null || raw === "") return def;
+  const n = parseInt(raw, 10);
+  return Number.isFinite(n) && n > 0 ? n : def;
+}
+export const DIRECT_STREAM_RETRY_ATTEMPTS = envInt("DIRECT_STREAM_RETRY_ATTEMPTS", 2);
+export const DIRECT_STREAM_RETRY_TIMEOUT_MS = envMs("DIRECT_STREAM_RETRY_TIMEOUT_MS", 90 * 1000);
+
 // chat→responses 直连路由里,response.completed 为等真实 usage 尾部 chunk 而
 // 延迟(见 translator/response/openai-responses.js)。上游 stall(无尾部 chunk、
 // 无 [DONE]、连接不断开)时这个等待不能无界:watchdog 超时兜底补发终态事件。
