@@ -3,6 +3,8 @@
  * 1. IP.SB (https://api.ip.sb/geoip)
  * 2. ipwho.is (https://ipwho.is/)
  * 3. ipapi.is (https://api.ipapi.is)
+ * 4. InternetData (https://api.internetdata.io/myip), no key needed:
+ *    https://internetdata.io/terms#no-key, https://internetdata.io/privacy
  *
  * Modeled after the standard mihomo / Clash dashboard probe set: free, keyless,
  * fast, and mutually redundant.
@@ -52,6 +54,15 @@ export const GEOIP_PROVIDERS = [
     parse: (data) => ({
       countryCode: (data?.location?.country_code || data?.country_code || "").trim().toUpperCase(),
       country: (data?.location?.country || data?.country || "").trim(),
+      ip: (data?.ip || "").trim(),
+    }),
+  },
+  {
+    name: "internetdata",
+    url: "https://api.internetdata.io/myip",
+    parse: (data) => ({
+      countryCode: (data?.location?.country || "").trim().toUpperCase(),
+      country: (data?.location?.country_name || "").trim(),
       ip: (data?.ip || "").trim(),
     }),
   },
