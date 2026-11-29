@@ -58,9 +58,11 @@ describe("zcode-cn registry entry（ZCode 国内线）", () => {
     expect(getProvider("zcode-cn").flowType).toBe("device_code");
   });
 
-  it("模型面 = Start Plan 目录（GLM-5.3 + GLM-5.3-Flash，能力走 canonical 行）", () => {
+  it("模型面 = Start Plan 目录 + 订阅档 glm-5.4（能力走 canonical 行）", () => {
     const models = PROVIDER_MODELS_IDS();
-    expect(models).toEqual(["glm-5.3", "glm-5.3-flash"]);
+    // glm-5.4：2026-11-30 实测上游 1005（存在、Start Plan 权益外）——订阅档
+    // 用户可用，登记不挡调度；glm-5.4-flash 3006（上游不认）不编造。
+    expect(models).toEqual(["glm-5.3", "glm-5.4", "glm-5.3-flash"]);
   });
 
   it("调度归类 PACK_ASSET（逐包 token 池硬到期）", () => {
@@ -271,13 +273,17 @@ describe("zcode-cn executor + usage（指纹与配额解析）", () => {
     });
     expect(usage.quotas["GLM-5.3-Flash"].remainingPercentage).toBeCloseTo(97.62, 1);
     expect(usage.quotas["GLM-5.3-Flash"].resetAt).toBeTruthy();
-    // 请求形状：Bearer plan JWT + 指纹 UA（billing 链同款硬墙）
+    // 请求形状：Bearer plan JWT + 指纹 UA + X-Device-Mid（balance 端点 2026-11-30
+    // 起必带，裸打 400/3001——上游不校验一致性，随机 UUID 即可）
     expect(proxyAwareFetch).toHaveBeenCalledWith(
       "https://zcode.z.ai/api/v1/zcode-plan/billing/balance",
       expect.objectContaining({
         headers: expect.objectContaining({
           Authorization: `Bearer ${PLAN_JWT}`,
           "User-Agent": expect.stringContaining("ZCode/"),
+          "X-Device-Mid": expect.stringMatching(
+            /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i,
+          ),
         }),
       }),
       null,

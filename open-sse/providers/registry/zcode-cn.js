@@ -50,10 +50,14 @@ export default {
     // Start Plan 模型面 = 官方 CLI builtin:zai-start-plan 目录（2026-11-29 本机
     // config.json + billing entitlements capabilities 双源一致）：GLM-5.3（纯文本）
     // + GLM-5.3-Flash（text/image/video）。能力走 canonical 行（glm-5.3 /
-    // glm-5.3-flash），1M 窗口 / vision / zai thinkingFormat 同 glm 家族。
-    // 实测：glm-5.3 / glm-5.4 超出 Start Plan 权益时上游回 {"code":1005,"msg":"exceed
-    // quota limit"}（额度行按模型名显示,不挡登记——官方 CLI 也全量登记）。
+    // glm-5.3-flash / glm-5.4），1M 窗口 / vision 同 glm 家族。
+    // 实测（2026-11-30 NAS 凭据复测）：glm-5.3-flash 出字 200；glm-5.4 回
+    // {"code":1005,"msg":"exceed quota limit"}＝模型存在但 Start Plan 权益外
+    // （更高订阅档可用，用户口径「万一有订阅用户呢」）；glm-5.4-flash 回 3006
+    // "model not allowed"＝上游不认这个 id，不编造变体。权益外行不挡登记——
+    // 官方 CLI 也全量登记。
     { id: "glm-5.3", name: "GLM 5.3" },
+    { id: "glm-5.4", name: "GLM 5.4" },
     { id: "glm-5.3-flash", name: "GLM 5.3 Flash (Vision)" },
   ],
   features: {

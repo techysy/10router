@@ -10,6 +10,7 @@ import QuotaWindowTimeline from "@/shared/components/QuotaWindowTimeline";
 import { detailRows, needsPerPackDetails } from "@/shared/utils/quotaRows";
 import { classifyConnectionCooldown } from "@/shared/utils/connectionCooldown";
 import { hasCdSyncBadge, isCdSyncedConnection, cdSyncBadgeTitleKey } from "@/shared/utils/cdSyncBadge";
+import { maskPhoneAccount } from "@/shared/utils/maskPhone";
 import {
   connectionsCacheKey,
   createLimiter,
@@ -111,15 +112,16 @@ function getConnectionSecondaryLabel(connection) {
     return null;
   }
 
+  // 手机号形态账号显示打码（同 getConnectionLabel 口径），比较仍用原文。
   // Qoder cards show the profile display name as the primary label (email
   // hidden for privacy); never duplicate it in the secondary slot.
   if (connection.name?.trim() && connection.email?.trim() && connection.name.trim() !== connection.email.trim()) {
-    const label = connection.email.trim();
+    const label = maskPhoneAccount(connection.email.trim());
     if (label !== primary) return label;
   }
 
   if (connection.name?.trim() && connection.displayName?.trim() && connection.name.trim() !== connection.displayName.trim()) {
-    const label = connection.displayName.trim();
+    const label = maskPhoneAccount(connection.displayName.trim());
     if (label !== primary) return label;
   }
 

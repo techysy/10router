@@ -1,6 +1,7 @@
 import { getModelsByProviderId } from "open-sse/config/providerModels.js";
 import { quotaCountdownFromRaw } from "open-sse/utils/quotaTiming.js";
 import { earliestQuotaCountdown, shortDuration } from "@/shared/utils/quotaRows";
+import { maskPhoneAccount } from "@/shared/utils/maskPhone";
 
 // ─── Constants ───────────────────────────────────────────────────────────────
 export const QUOTA_CACHE_KEY = "quotaCacheData";
@@ -52,7 +53,7 @@ export function buildProviderFilterUrl(pathname, searchString, provider) {
   return query ? `${pathname}?${query}` : pathname;
 }
 
-export function getConnectionLabel(connection) {
+function getConnectionLabelRaw(connection) {
   const name = connection.name?.trim();
   const email = connection.email?.trim();
   const displayName = connection.displayName?.trim();
@@ -79,6 +80,12 @@ export function getConnectionLabel(connection) {
   }
 
   return name || email || displayName || null;
+}
+
+// 手机号形态账号（zcode-cn 的 131…@phone.local）显示打码；比较/排序逻辑都在
+// raw 里用原文判完，这里只罩住最终给人看的字符串。
+export function getConnectionLabel(connection) {
+  return maskPhoneAccount(getConnectionLabelRaw(connection)) || null;
 }
 
 export function maskEmailLabel(email) {
