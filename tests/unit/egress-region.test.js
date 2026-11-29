@@ -135,6 +135,58 @@ describe("egressRegion multi-source fallback", () => {
       expect(mockFetch).toHaveBeenCalledTimes(3);
     });
 
+    it("falls back to fourth provider (internetdata) when the first three fail", async () => {
+      const mockFetch = vi.fn().mockImplementation(async (url) => {
+        if (url === "https://api.internetdata.io/myip") {
+          return {
+            ok: true,
+            json: async () => ({
+              ip: "13.14.15.16",
+              is_bogon: false,
+              location: {
+                country: "DE",
+                country_name: "Germany",
+                timezone: "Europe/Berlin",
+              },
+            }),
+          };
+        }
+        return { ok: false, status: 429 };
+      });
+
+      const res = await getEgressRegion({ fetchFn: mockFetch });
+      expect(res).toEqual({
+        countryCode: "DE",
+        country: "Germany",
+        ip: "13.14.15.16",
+        source: "internetdata",
+        recommendedRegions: {
+          "xiaomi-tokenplan": "ams",
+        },
+      });
+      expect(mockFetch).toHaveBeenCalledTimes(4);
+    });
+
+    it("skips internetdata when it has no country (bogon address)", async () => {
+      const mockFetch = vi.fn().mockImplementation(async (url) => {
+        if (url === "https://api.internetdata.io/myip") {
+          return {
+            ok: true,
+            json: async () => ({
+              ip: "10.0.0.1",
+              is_bogon: true,
+              location: { country: "", country_name: "" },
+            }),
+          };
+        }
+        return { ok: false, status: 500 };
+      });
+
+      const res = await getEgressRegion({ fetchFn: mockFetch });
+      expect(res).toBeNull();
+      expect(mockFetch).toHaveBeenCalledTimes(4);
+    });
+
     it("fails open and returns null when all providers fail", async () => {
       const mockFetch = vi.fn().mockRejectedValue(new Error("Network down"));
       const res = await getEgressRegion({ fetchFn: mockFetch });
