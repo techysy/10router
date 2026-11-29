@@ -8,6 +8,16 @@ import { ERROR_RULES, BACKOFF_CONFIG, TRANSIENT_COOLDOWN_MS, CHANNEL_BLOCK_MS, C
 // matching the ERROR_RULES entry that already handled it before this list existed.
 const ACCOUNT_SCOPED_4XX = new Set([401, 402, 403, 404, 429]);
 
+// Upstream wordings for "this request does not fit this model's window" — a 413
+// or an overflow-worded 400. The credential is healthy and another combo member
+// with a larger window may still take the request, so checkFallbackError tags
+// these with `switchMember` (move to the next combo member) while keeping the
+// account-layer semantics untouched (no cooldown — see the branch below).
+// Verified live wordings first: meoo "request entity too large" (413),
+// codebuddy-cn "prompt is too long" (400), dumate "input token limit" (400),
+// plus the two long-standing OpenAI/Anthropic spellings.
+const CONTEXT_OVERFLOW_RE = /request entity too large|payload too large|prompt is too long|input token limit|maximum context length|context(?:_length)?_exceeded|上下文超限|上下文过长|提示词过长/i;
+
 /**
  * Calculate exponential backoff cooldown for rate limits (429)
  * Level 1: 1s, Level 2: 2s, Level 3: 4s... → max 4 min
@@ -117,7 +127,11 @@ function backoffCooldown(errorText, backoffLevel) {
  * @param {number} backoffLevel - Current backoff level for exponential backoff
  * @param {string|null} provider - 已解析的 provider id；仅用于命中带
  *   `rule.provider` 限定的规则（缺省时这些规则一律跳过，不全局生效）
- * @returns {{ shouldFallback: boolean, cooldownMs: number, newBackoffLevel?: number, channelScope?: boolean }}
+ * @returns {{ shouldFallback: boolean, cooldownMs: number, newBackoffLevel?: number, channelScope?: boolean, switchMember?: boolean }}
+ *   `switchMember: true` means the failure is "this member cannot hold the request"
+ *   (413, or an overflow-worded 4xx — see CONTEXT_OVERFLOW_RE): the account stays
+ *   healthy (`shouldFallback` keeps its account-layer meaning, cooldown stays 0),
+ *   but the COMBO loop may move on to the next member instead of ending the round.
  *   `channelScope: true` means the error describes the CHANNEL, not this account —
  *   the caller must NOT walk to sibling accounts (that burst is itself what the
  *   upstream policy reacts to); it should cool the whole provider down instead.
@@ -148,6 +162,17 @@ export function checkFallbackError(status, errorText, backoffLevel = 0, provider
       }
       return { shouldFallback: true, cooldownMs: rule.cooldownMs, channelScope: !!rule.channelScope };
     }
+  }
+
+  // Volume / context overflow (issue #187): this member of a combo cannot hold
+  // the request, but sibling members with larger windows can — meoo 413 at
+  // member 3/6 while dumate (1M window) never got tried. Same request-scoped
+  // account semantics as the branch below (no cooldown), plus a switchMember
+  // hint the combo loop reads. Text rules above (CodeBuddy 11133 / extreme-size)
+  // still win before this branch.
+  if (status >= 400 && status < 500 && !ACCOUNT_SCOPED_4XX.has(status) &&
+      (status === 413 || CONTEXT_OVERFLOW_RE.test(lowerError))) {
+    return { shouldFallback: false, cooldownMs: 0, channelScope: false, switchMember: true };
   }
 
   // Request-scoped client errors that matched no rule above: a 400 caused by the

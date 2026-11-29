@@ -584,9 +584,13 @@ export async function handleComboChat({ body, models, handleSingleModel, log, co
       }
 
       // Check if should fallback to next model
-      const { shouldFallback, cooldownMs } = checkFallbackError(result.status, errorText, 0, providerPrefix(modelStr));
+      const { shouldFallback, cooldownMs, switchMember } = checkFallbackError(result.status, errorText, 0, providerPrefix(modelStr));
 
-      if (!shouldFallback) {
+      // shouldFallback:false is the ACCOUNT layer's verdict (no cooldown, don't
+      // walk accounts). switchMember carves out volume/context overflow (issue
+      // #187): this member cannot hold the request, the next one may — switch
+      // without touching account state.
+      if (!shouldFallback && !switchMember) {
         log.warn("COMBO", `Model ${modelStr} failed (no fallback)`, { status: result.status });
         return result;
       }
@@ -602,12 +606,16 @@ export async function handleComboChat({ body, models, handleSingleModel, log, co
 
       // Fallback to next model
       lastError = errorText || String(result.status);
-      if (!lastStatus) lastStatus = result.status;
+      // lastStatus follows lastError so the final response's status and body
+      // describe the SAME attempt — reporting the first attempt's 402 with the
+      // last attempt's "no active credentials" body told clients it was a quota
+      // problem and sent them into slow quota retries (issue #186).
+      lastStatus = result.status;
       log.warn("COMBO", `Model ${modelStr} failed, trying next`, { status: result.status });
     } catch (error) {
       // Catch unexpected exceptions to ensure fallback continues
       lastError = error.message || String(error);
-      if (!lastStatus) lastStatus = 500;
+      lastStatus = 500;
       log.warn("COMBO", `Model ${modelStr} threw error, trying next`, { error: lastError });
     }
   }
@@ -616,7 +624,10 @@ export async function handleComboChat({ body, models, handleSingleModel, log, co
   // Use 503 (Service Unavailable) rather than 406 (Not Acceptable) — 406 implies
   // the request itself is invalid, but here the providers are simply unavailable
   // or have no active credentials. 503 is more accurate and retryable by clients.
-  const allDisabled = lastError && lastError.toLowerCase().includes("no credentials");
+  // "no credentials" cannot be matched as a bare substring: the gateway's actual
+  // body is "No active credentials for provider: <id>" — "active" sits between
+  // the two words, so the old includes() never fired (issue #186).
+  const allDisabled = lastError && /no\s+(?:active\s+)?credentials/i.test(lastError);
   const status = allDisabled ? 503 : (lastStatus || 503);
   // When the last failure was an upstream rate limit, translate the raw 429
   // blob into an actionable sentence (non-429 passes through untouched); the

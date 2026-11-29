@@ -115,6 +115,10 @@ export const ERROR_RULES = [
   // 不冷却」的兜底分支，所以必须显式置顶并按长冷却换下一个账号（上游 9f41ee75）。
   { provider: "codex", text: "model is not supported when using codex with a chatgpt account", cooldownMs: MAX_RATE_LIMIT_COOLDOWN_MS },
   { text: "no credentials",           cooldownMs: COOLDOWN.long },
+  // 网关自身「该 provider 无可用连接」的实际文案是 "No active credentials for
+  // provider: <id>"——老规则只写了 "no credentials"，中间隔着 active 永远匹配
+  // 不到（issue #186）。两条并存：裸 "no credentials" 继续兜上游同义文案。
+  { text: "no active credentials",    cooldownMs: COOLDOWN.long },
   { text: "request not allowed",      cooldownMs: COOLDOWN.short },
   // CodeBuddy 11128 "Illegal API invocation from an unapproved channel" —
   // upstream security policy. Verified on a 4-account pool: all four answer 11128
