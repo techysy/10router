@@ -325,6 +325,7 @@
     "xmtp": "xiaomi-tokenplan",
     "xquik": "xquik",
     "youcom": "youcom",
+    "zcode-cn": "zcode-cn",
     "zcode-free": "zcode-free",
     "zd": "zed",
     "zed": "zed"
@@ -472,6 +473,7 @@
     "xiaohuanxiong": "xhx",
     "xiaomi-mimo": "xiaomi-mimo",
     "xiaomi-tokenplan": "xiaomi-tokenplan",
+    "zcode-cn": "zcode-cn",
     "zcode-free": "zcode-free",
     "zed": "zd"
   },
@@ -642,6 +644,7 @@
     "xiaomi-mimo",
     "xiaomi-mimo-tts-models",
     "xiaomi-tokenplan",
+    "zcode-cn",
     "zcode-free",
     "zd"
   ]

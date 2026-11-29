@@ -33,6 +33,7 @@ import {
   getAlibabaTokenPlanUsage,
 } from "./usage/misc.js";
 import { getGlmUsage } from "./usage/glm.js";
+import { getZcodeCnUsage } from "./usage/zcode-cn.js";
 import { getCommandCodeUsage } from "./usage/commandcode.js";
 import { getMiniMaxCodeUsage } from "./usage/minimax-code.js";
 import { getCursorUsage } from "./usage/cursor.js";
@@ -77,6 +78,8 @@ const USAGE_HANDLERS = {
   // GLM 双认证：粘贴 apikey 或 OAuth 登录（coding-plan key 存在 accessToken 上）
   glm: (c) => getGlmUsage(c.apiKey || c.accessToken, c.provider, c.proxyOptions),
   "glm-cn": (c) => getGlmUsage(c.apiKey || c.accessToken, c.provider, c.proxyOptions),
+  // ZCode 国内线：plan JWT 存 accessToken（OAuth 登录直发，无 apikey 形态）
+  "zcode-cn": (c) => getZcodeCnUsage(c.accessToken, c.proxyOptions),
   minimax: (c) => getMiniMaxUsage(c.apiKey, c.provider, c.proxyOptions),
   "minimax-cn": (c) => getMiniMaxUsage(c.apiKey, c.provider, c.proxyOptions),
   "vercel-ai-gateway": (c) => getVercelAiGatewayUsage(c.apiKey, c.proxyOptions),

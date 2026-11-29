@@ -305,6 +305,10 @@ export const WINDSURF_CONFIG = {
 // 授权，到期重新登录）。
 export const GLM_OAUTH_CONFIG = { ...PROVIDER_OAUTH["glm"] };
 
+// ZCode 国内线 OAuth — 同 glm 的 CLI 轮询协议，provider "zai_cn"；ready 只发
+// plan JWT（无 oauth access/refresh 对、无换 key 链）。见 providers/zcode-cn.js。
+export const ZCODE_CN_OAUTH_CONFIG = { ...PROVIDER_OAUTH["zcode-cn"] };
+
 // Muse —— 订阅型 device code 流程打到 auth.meta.com，无 refresh（Meta 拒绝
 // refresh_token 授权；铸造的 Model API key 不过期，401 只能重新登录）。
 export const MUSE_CONFIG = { ...PROVIDER_OAUTH["muse"] };
@@ -353,6 +357,7 @@ export const PROVIDERS = {
   TRAE: "trae",
   WINDSURF: "windsurf",
   GLM: "glm",
+  ZCODE_CN: "zcode-cn",
   MUSE: "muse",
   ZED: "zed",
   MINIMAX_CODE: "minimax-code",

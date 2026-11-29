@@ -2423,6 +2423,34 @@ exports[`GOLDEN buildHeaders (default executor providers) > volcengine-ark → h
 }
 `;
 
+exports[`GOLDEN buildHeaders (default executor providers) > zcode-cn → headers (apiKey / oauth) 1`] = `
+{
+  "apiKey": {
+    "Accept": "text/event-stream",
+    "Anthropic-Beta": "claude-code-20250219,interleaved-thinking-2025-05-14",
+    "Anthropic-Version": "2023-06-01",
+    "Authorization": "Bearer <TOK>",
+    "Content-Type": "application/json",
+    "User-Agent": "ZCode/unknown",
+  },
+  "nonStream": {
+    "Anthropic-Beta": "claude-code-20250219,interleaved-thinking-2025-05-14",
+    "Anthropic-Version": "2023-06-01",
+    "Authorization": "Bearer <TOK>",
+    "Content-Type": "application/json",
+    "User-Agent": "ZCode/unknown",
+  },
+  "oauth": {
+    "Accept": "text/event-stream",
+    "Anthropic-Beta": "claude-code-20250219,interleaved-thinking-2025-05-14",
+    "Anthropic-Version": "2023-06-01",
+    "Authorization": "Bearer <TOK>",
+    "Content-Type": "application/json",
+    "User-Agent": "ZCode/unknown",
+  },
+}
+`;
+
 exports[`GOLDEN buildHeaders (default executor providers) > windsurf → headers (apiKey / oauth) 1`] = `
 {
   "apiKey": {
@@ -3335,6 +3363,13 @@ exports[`GOLDEN buildUrl (default executor providers) > windsurf → url (stream
 {
   "nonStream": "https://server.codeium.com/exa.language_server_pb.LanguageServerService/GetChatMessage",
   "stream": "https://server.codeium.com/exa.language_server_pb.LanguageServerService/GetChatMessage",
+}
+`;
+
+exports[`GOLDEN buildUrl (default executor providers) > zcode-cn → url (stream + non-stream) 1`] = `
+{
+  "nonStream": "https://zcode.z.ai/api/v1/zcode-plan/anthropic/v1/messages",
+  "stream": "https://zcode.z.ai/api/v1/zcode-plan/anthropic/v1/messages",
 }
 `;
 

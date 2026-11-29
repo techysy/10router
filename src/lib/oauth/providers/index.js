@@ -35,6 +35,7 @@ import { traeCn } from "./trae.js";
 import windsurf from "./windsurf.js";
 import zed from "./zed.js";
 import glm from "./glm.js";
+import zcodeCn from "./zcode-cn.js";
 import muse from "./muse.js";
 import atomcode from "./atomcode.js";
 import clixad from "./clixad.js";
@@ -75,6 +76,7 @@ const PROVIDERS = {
   windsurf,
   zed,
   glm,
+  "zcode-cn": zcodeCn,
   muse,
   atomcode,
   clixad,

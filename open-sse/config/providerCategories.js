@@ -40,6 +40,10 @@ const PACK_ASSET_PROVIDERS = new Set([
   // 测量也有问题」实测现网 minimax-code 三红一黄）。
   "minimax-code",
   "minimax-code-global",
+  // ZCode 国内线的额度是逐包 token 池（billing/balance 的 balances[]：one_time
+  // 体验包/活动包，每包自己的 expires_at 硬到期），与 MiniMax Code 同性质——
+  // 归 PACK_ASSET 让「到期先烧」语义正确（多账号时先烧最先过期的号）。
+  "zcode-cn",
 ]);
 
 const ROLLING_SUBSCRIPTION_PROVIDERS = new Set([
