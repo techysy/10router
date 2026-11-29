@@ -12,6 +12,19 @@ import { extractConnectionBalance } from "../../open-sse/services/usage/balanceE
 
 const { bucketRow } = __test__;
 
+// 集成用例（run() 链路，getAutoclawUsage 内部用 Date.now()）的 expires_at 必须
+// 动态锚定：写死 2026-11-29 深夜的一批在 11-30 起被「已过期」剔除、桶名消失
+// （ae85ba95c 拆过单测层的同族炸弹，这批漏网）。锚 +08:00 日界：TODAY_END 恒为
+// 今天 23:59:59（未过期、day=今天），FAR_NOON 恒为 6 天后正午 12:00——正午锚定
+// 让 +103s 的同日并格永不跨日。
+const beijingAnchor = (offsetDays, hour) => {
+  const bj = new Date(Date.now() + 8 * 3600 * 1000);
+  const base = Date.UTC(bj.getUTCFullYear(), bj.getUTCMonth(), bj.getUTCDate(), hour, 0, 0);
+  return Math.floor((base + offsetDays * 86400 * 1000 - 8 * 3600 * 1000) / 1000);
+};
+const TODAY_END = beijingAnchor(0, 23) + 59 * 60 + 59;
+const FAR_NOON = beijingAnchor(6, 12);
+
 // 官方积分明细口径（2026-11-29 用户截图 + CN 号 ledgers/expiring-instances 实测）：
 // 逐包到期只存在于 points/expiring-instances（wallets v2 是分类抹平数），实例
 // 形状 { wallet_id, balance, effective_at, expires_at }（epoch 秒）。
@@ -169,18 +182,18 @@ describe("autoclaw getAutoclawUsage", () => {
     const out = await run({
       expiring: {
         instances: [
-          inst({ expires_at: 1795967999, balance: 9396 }),
-          inst({ wallet_id: "wlt_b", expires_at: 1796490260, balance: 10000 }),
-          inst({ wallet_id: "wlt_c", expires_at: 1796490363, balance: 300 }),
+          inst({ expires_at: TODAY_END, balance: 9396 }),
+          inst({ wallet_id: "wlt_b", expires_at: FAR_NOON, balance: 10000 }),
+          inst({ wallet_id: "wlt_c", expires_at: FAR_NOON + 103, balance: 300 }),
         ],
       },
     });
-    const today = out.quotas["11-29 到期"];
+    const today = out.quotas[`${expiryDayOf(TODAY_END).slice(5)} 到期`];
     expect(today.total).toBe(9396);
     expect(today.detailOnly).toBe(true);
-    const packed = out.quotas["12-05 到期 · 2 包"];
+    const packed = out.quotas[`${expiryDayOf(FAR_NOON).slice(5)} 到期 · 2 包`];
     expect(packed.total).toBe(10300);
-    expect(new Date(packed.resetAt).toISOString()).toBe(new Date(1796490260 * 1000).toISOString());
+    expect(new Date(packed.resetAt).toISOString()).toBe(new Date(FAR_NOON * 1000).toISOString());
     // Buckets REPLACE the category breakdown — same money, one cut only.
     expect(out.quotas["奖励积分"]).toBeUndefined();
     // 9396 + 10300 = 19696 of 20486 → the 790 outside the window rides an
@@ -195,7 +208,7 @@ describe("autoclaw getAutoclawUsage", () => {
     expect(head.resetAt).toBeNull();
     expect(head.expiringBatch).toEqual({
       remaining: 9396,
-      resetAt: new Date(1795967999 * 1000).toISOString(),
+      resetAt: new Date(TODAY_END * 1000).toISOString(),
     });
   });
 
@@ -204,8 +217,8 @@ describe("autoclaw getAutoclawUsage", () => {
       wallets: walletsWith({ total_balance: 20000 }),
       expiring: {
         instances: [
-          inst({ expires_at: 1795967999, balance: 10000 }),
-          inst({ wallet_id: "wlt_b", expires_at: 1796490260, balance: 10000 }),
+          inst({ expires_at: TODAY_END, balance: 10000 }),
+          inst({ wallet_id: "wlt_b", expires_at: FAR_NOON, balance: 10000 }),
         ],
       },
     });
@@ -216,14 +229,14 @@ describe("autoclaw getAutoclawUsage", () => {
     const out = await run({
       expiring: {
         instances: [
-          inst({ expires_at: 1795967999, balance: 9396 }),
-          inst({ wallet_id: "wlt_b", expires_at: 1796490260, balance: 10000 }),
+          inst({ expires_at: TODAY_END, balance: 9396 }),
+          inst({ wallet_id: "wlt_b", expires_at: FAR_NOON, balance: 10000 }),
         ],
       },
     });
     const display = extractDisplayPackageExpiry(out);
-    expect(display.expiry).toBe(new Date(1795967999 * 1000).toISOString());
-    expect(new Date(display.timestamp).toISOString()).toBe(new Date(1795967999 * 1000).toISOString());
+    expect(display.expiry).toBe(new Date(TODAY_END * 1000).toISOString());
+    expect(new Date(display.timestamp).toISOString()).toBe(new Date(TODAY_END * 1000).toISOString());
     // balance: headline keeps isCreditBalance so the wallet total stays the balance
     expect(extractConnectionBalance(out)).toBe(20486);
   });
@@ -253,9 +266,13 @@ describe("autoclaw getAutoclawUsage", () => {
   });
 
   it("a lagging task row is corrected by a fresh ledger credit (one-way)", async () => {
+    // occurred_at 动态锚定「今天（北京钟）」：写死 11-29 的版本在 11-30 起不再是
+    // 当日、台账兜底永远不命中（日期炸弹同族）。
+    const bj = new Date(Date.now() + 8 * 3600 * 1000);
+    const todayDate = `${bj.getUTCFullYear()}-${String(bj.getUTCMonth() + 1).padStart(2, "0")}-${String(bj.getUTCDate()).padStart(2, "0")}`;
     const out = await run({
       tasks: [{ task_id: "daily_signin", status: "incomplete", reward_points: 200 }],
-      ledgers: { entries: [{ mutation_type: "credit", amount: 200, description: "每日签到", occurred_at: "2026-11-29T01:06:03+08:00" }] },
+      ledgers: { entries: [{ mutation_type: "credit", amount: 200, description: "每日签到", occurred_at: `${todayDate}T01:06:03+08:00` }] },
     });
     expect(out.quotas["每日签到"].checkinToday).toBe(true);
     expect(out.autoclaw.dailySignin.done).toBe(true);
