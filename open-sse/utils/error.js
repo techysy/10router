@@ -1,5 +1,5 @@
 import { ERROR_TYPES, DEFAULT_ERROR_MESSAGES } from "../config/errorConfig.js";
-import { withRealnameHint, withInsufficientBalanceHint, isInsufficientBalanceText } from "../services/accountFallback.js";
+import { withRealnameHint, withAccessPolicyHint, withInsufficientBalanceHint, isInsufficientBalanceText } from "../services/accountFallback.js";
 
 /**
  * Build OpenAI-compatible error response body
@@ -307,5 +307,5 @@ export function formatProviderError(error, provider, model, statusCode) {
   // their client-facing string through this function. Non-matching messages
   // pass through byte-for-byte.
   const withHint = withRealnameHint(base, provider);
-  return withInsufficientBalanceHint(withHint, provider);
+  return withInsufficientBalanceHint(withAccessPolicyHint(withHint), provider);
 }

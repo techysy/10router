@@ -1,4 +1,4 @@
-import { ERROR_RULES, BACKOFF_CONFIG, TRANSIENT_COOLDOWN_MS, CHANNEL_BLOCK_MS, CHANNEL_BLOCK_ESCALATE_WINDOW_MS, MAX_RATE_LIMIT_COOLDOWN_MS, MAX_QUOTA_COOLDOWN_MS, REALNAME_GATE_RE, REALNAME_HINT, REALNAME_HINT_GENERIC } from "../config/errorConfig.js";
+import { ERROR_RULES, BACKOFF_CONFIG, TRANSIENT_COOLDOWN_MS, CHANNEL_BLOCK_MS, CHANNEL_BLOCK_ESCALATE_WINDOW_MS, MAX_RATE_LIMIT_COOLDOWN_MS, MAX_QUOTA_COOLDOWN_MS, REALNAME_GATE_RE, REALNAME_HINT, REALNAME_HINT_GENERIC, ACCESS_POLICY_403_RE, ACCESS_POLICY_403_HINT } from "../config/errorConfig.js";
 
 // 4xx statuses that DO describe the credential / the account's standing, so they
 // keep their cooldown rules. Everything else in 400–499 describes the request
@@ -567,6 +567,20 @@ export function withRealnameHint(message, provider) {
   if (!isRealnameGateText(message)) return message;
   const note = REALNAME_HINT[provider] || REALNAME_HINT_GENERIC;
   return `${message}\n\n提示：${note}`;
+}
+
+/**
+ * An "only programming clients" access-policy 403 (issue #180) is a configuration
+ * state, not a quota or a fault: the raw message names no action the user can
+ * take, and 403's quota-ish framing sends them topping up or waiting out a
+ * countdown that never helps. Appending the go-and-do-this hint (configure
+ * customHeaders with a CLI identity) covers every core at once — they all build
+ * their client-facing string through formatProviderError. Non-matching messages
+ * pass through byte-for-byte.
+ */
+export function withAccessPolicyHint(message) {
+  if (!ACCESS_POLICY_403_RE.test(message)) return message;
+  return `${message}\n\n提示：${ACCESS_POLICY_403_HINT}`;
 }
 
 // ─── Google 免费层 0 配额模型 ──────────────────────────────────────────────

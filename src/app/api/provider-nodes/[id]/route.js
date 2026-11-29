@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { deleteCustomModelsByProvider, deleteProviderConnectionsByProvider, deleteProviderNode, getProviderConnections, getProviderNodeById, getProviderNodes, updateProviderConnection, updateProviderNode } from "@/models";
 import { checkPrefixConflict } from "@/shared/utils/providerPrefix";
+import { normalizeAuthHeaders, droppedAuthHeaderEndpoints, authHeadersDropWarning } from "@/shared/utils/endpointAuthHeaders";
 
 // PUT /api/provider-nodes/[id] - Update provider node
 export async function PUT(request, { params }) {
@@ -8,6 +9,12 @@ export async function PUT(request, { params }) {
     const { id } = await params;
     const body = await request.json();
     const { name, prefix, apiType, baseUrl, authHeaders, customHeaders, website } = body;
+    // issue #180: only "models" is consumed at request time — persist normalized
+    // authHeaders and tell the caller which unknown endpoint keys were dropped,
+    // instead of keeping a "chat"/"responses" key that silently does nothing.
+    const cleanAuthHeaders = normalizeAuthHeaders(authHeaders);
+    const droppedAuthEndpoints = droppedAuthHeaderEndpoints(authHeaders);
+    const authHeadersWarning = droppedAuthEndpoints.length ? authHeadersDropWarning(droppedAuthEndpoints) : null;
     const node = await getProviderNodeById(id);
 
     if (!node) {
@@ -64,7 +71,7 @@ export async function PUT(request, { params }) {
       name: name.trim(),
       prefix: normalizedPrefix,
       baseUrl: sanitizedBaseUrl,
-      ...(authHeaders !== undefined ? { authHeaders: authHeaders && typeof authHeaders === "object" ? authHeaders : null } : {}),
+      ...(authHeaders !== undefined ? { authHeaders: cleanAuthHeaders } : {}),
       // #149: cleared in the UI (empty text) → null so a removed header list
       // actually unsets instead of riding forever.
       ...(customHeaders !== undefined ? { customHeaders: customHeaders && typeof customHeaders === "object" && !Array.isArray(customHeaders) && Object.keys(customHeaders).length ? customHeaders : null } : {}),
@@ -86,14 +93,14 @@ export async function PUT(request, { params }) {
           apiType: node.type === "openai-compatible" ? apiType : undefined,
           baseUrl: sanitizedBaseUrl,
           nodeName: updated.name,
-          ...(authHeaders !== undefined ? { authHeaders: authHeaders && typeof authHeaders === "object" ? authHeaders : undefined } : {}),
+          ...(authHeaders !== undefined ? { authHeaders: cleanAuthHeaders || undefined } : {}),
           ...(customHeaders !== undefined ? { customHeaders: customHeaders && typeof customHeaders === "object" && !Array.isArray(customHeaders) && Object.keys(customHeaders).length ? customHeaders : undefined } : {}),
           ...(website !== undefined ? { website: typeof website === "string" && /^https?:\/\//i.test(website.trim()) ? website.trim() : undefined } : {}),
         }
       })
     )));
 
-    return NextResponse.json({ node: updated });
+    return NextResponse.json({ node: updated, ...(authHeadersWarning ? { warnings: [authHeadersWarning] } : {}) });
   } catch (error) {
     console.log("Error updating provider node:", error);
     return NextResponse.json({ error: "Failed to update provider node" }, { status: 500 });
