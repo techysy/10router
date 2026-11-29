@@ -157,7 +157,11 @@ describe("chatCore provider session forwarding", () => {
     );
     const calls = [...source.matchAll(/executor\.execute\(\{([\s\S]*?)\}\)/g)].map((match) => match[1]);
 
-    expect(calls).toHaveLength(2);
+    // Three call sites: the initial dispatch, the post-refresh retry, and the
+    // direct pre-commit gate's same-model retry (issue #181). Every one of them
+    // must forward the resolved provider session and the client tool — a
+    // retried execution that drops either would fork the upstream session.
+    expect(calls).toHaveLength(3);
     for (const call of calls) {
       expect(call).toMatch(/providerSessionId:\s*sessionSeed/);
       expect(call).toMatch(/\bclientTool\b/);
