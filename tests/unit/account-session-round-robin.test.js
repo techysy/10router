@@ -135,9 +135,15 @@ describe("账号层 session-round-robin", () => {
     mocks.getSettings.mockResolvedValue({
       providerStrategies: { deepseek: { fallbackStrategy: "session-round-robin", earliestExpiryFirst: true } },
     });
+    // 到期时间必须动态取未来值：排序实现把「已过期」归为 Infinity（沉底），
+    // 写死的日期一过当天这条就在当天 UTC 00:00 后必红（2026-11-29 实爆：
+    // soon 写死 2026-11-29T00:00:00Z，CI 在 UTC 01:41 红成 soon 沉底）。
+    // late 取 soon + 30 天，保证无论何时跑都是「soon 更早且未过期」。
+    const soonExpiry = new Date(Date.now() + 24 * 3600 * 1000).toISOString();
+    const lateExpiry = new Date(Date.now() + 30 * 24 * 3600 * 1000).toISOString();
     mocks.getProviderConnections.mockResolvedValue([
-      { id: "late", provider: "deepseek", priority: 1, earliestPackageExpiry: "2027-01-01T00:00:00.000Z" },
-      { id: "soon", provider: "deepseek", priority: 2, earliestPackageExpiry: "2026-11-29T00:00:00.000Z" },
+      { id: "late", provider: "deepseek", priority: 1, earliestPackageExpiry: lateExpiry },
+      { id: "soon", provider: "deepseek", priority: 2, earliestPackageExpiry: soonExpiry },
     ]);
     const picked = await getProviderCredentials("deepseek", null, "m", { routingIdentity: identity("s-exp") });
     expect(picked.connectionId).toBe("soon");

@@ -38,11 +38,15 @@ describe("autoclaw expiryDayOf", () => {
 
 describe("autoclaw bucketByExpiry", () => {
   it("merges same-day instances and keeps the earliest timestamp", () => {
+    // now 必须显式冻结：默认参数 Date.now() 会让这条在 2026-12-05T17:04Z 后
+    // 把三包全判「already dead」清空（同 account-session-round-robin 的
+    // 2026-11-29 日期炸弹同族）。
+    const now = new Date("2026-11-29T12:00:00+08:00").getTime();
     const rows = bucketByExpiry([
       inst({ expires_at: 1796490260, balance: 10000 }),
       inst({ wallet_id: "wlt_y", expires_at: 1796490363, balance: 300 }),
       inst({ wallet_id: "wlt_z", expires_at: 1796490429, balance: 200 }),
-    ]);
+    ], MAX_BUCKETS, now);
     expect(rows).toHaveLength(1);
     expect(rows[0].balance).toBe(10500);
     expect(rows[0].packs).toBe(3);
