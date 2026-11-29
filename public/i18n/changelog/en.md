@@ -6,6 +6,8 @@ User-facing highlights per release. See [CHANGELOG.md](https://github.com/techys
 
 ### 🎨 UI
 
+- **Fixed duplicate model rows in the combo model picker**: when a custom provider node (OpenAI/Anthropic-compatible) had a model both manually registered and listed by the node's live catalog, the picker showed two rows — one tagged `custom`, one with capacity icons — each independently clickable. The same model now renders once (the custom row wins), and the live catalog's rate/promotion badge merges into the surviving row instead of being lost. Long provider names in group headers no longer get covered by model chips.
+
 - **The time-box hint under "Round Robin — by session" now explains what it actually controls**: hovering over the minutes input on the combos page now says that requests with a session identifier stick for 30 idle minutes regardless of this field, and that the field only affects requests without a session identifier (which fall back to time-based rotation). Empty still means "use the global setting". No behavior or saved setting changes.
 
 ### 📊 Quotas

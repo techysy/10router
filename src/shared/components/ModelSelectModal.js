@@ -452,21 +452,53 @@ export default function ModelSelectModal({
             value: `${nodePrefix}/${m.id}`,
             isCustom: true,
           }));
-        const seen = new Set(nodeModels.map((m) => m.value));
-        const mergedModels = [
-          ...nodeModels,
-          ...registeredCustom.filter((m) => !seen.has(m.value)),
-          // live 目录补位：alias/custom 都没有时，节点的 /models 就是唯一清单。
-          // 按 value 去重（value 是 nodePrefix/id，与 nodeModels 的 value 同构）。
-          ...nodeLiveModels
-            .filter((m) => !seen.has(`${nodePrefix}/${m.id}`))
-            .map((m) => ({
-              id: m.id,
-              name: m.name || m.id,
-              value: `${nodePrefix}/${m.id}`,
-              isLive: true,
-            })),
-        ];
+        // 去重（2026-11-29 用户报「重复加重」）：alias/custom/live 三路共用一个
+        // 贯穿全程的 seen。此前 seen 只装 alias 行的 value，custom 注册行的
+        // value 从不入集合 —— 同一模型既在 /api/models/custom 注册过、又出现
+        // 在节点 /models live 目录里时，会并排出两行（一行带 custom 小字、一行
+        // 带能力图标），选择器还两行各自可点。custom 行是用户显式注册，优先
+        // 保留；live 行并进已存在的行，把目录侧独有的展示字段（倍率/促销）
+        // 合并过去，不为去重丢徽章。判重键 = 剥前缀后的模型 id 归一小写：
+        // custom 注册的 id 可能与 live 目录 id 只差大小写，不能只比原始字符串。
+        const normalizeKey = (value) => value.replace(`${nodePrefix}/`, "").toLowerCase();
+        const dedupeSeen = new Set();
+        const mergedModels = [];
+        for (const m of nodeModels) {
+          const key = normalizeKey(m.value);
+          if (dedupeSeen.has(key)) continue;
+          dedupeSeen.add(key);
+          mergedModels.push(m);
+        }
+        for (const m of registeredCustom) {
+          const key = normalizeKey(m.value);
+          const existing = mergedModels.find((x) => normalizeKey(x.value) === key);
+          if (existing) {
+            // alias 行已占位：custom 注册是更明确的意图，标记跟过去
+            existing.isCustom = true;
+            continue;
+          }
+          dedupeSeen.add(key);
+          mergedModels.push(m);
+        }
+        for (const m of nodeLiveModels) {
+          const value = `${nodePrefix}/${m.id}`;
+          const key = normalizeKey(value);
+          const existing = mergedModels.find((x) => normalizeKey(x.value) === key);
+          if (existing) {
+            // custom/alias 行已在：并进它，目录侧字段补缺不覆盖
+            for (const field of ["rateMultiplier", "originalRateMultiplier", "promotion"]) {
+              if (existing[field] === undefined && m[field] !== undefined) existing[field] = m[field];
+            }
+            continue;
+          }
+          dedupeSeen.add(key);
+          mergedModels.push({
+            id: m.id,
+            name: m.name || m.id,
+            value,
+            isLive: true,
+          });
+        }
 
         // Always show compatible providers that are connected, even with no aliases.
         // When no aliases exist, show a placeholder so users know it's available.
@@ -742,7 +774,7 @@ export default function ModelSelectModal({
         {Object.entries(filteredGroups).map(([providerId, group]) => (
           <div key={providerId}>
             {/* Provider header */}
-            <div className="flex items-center gap-1.5 mb-1.5 sticky top-0 bg-surface py-0.5">
+            <div className="flex items-center gap-1.5 mb-1.5 sticky top-0 z-10 bg-surface py-0.5">
               <ProviderIcon
                 src={`/providers/${providerId}.png`}
                 alt={group.name}
@@ -768,6 +800,29 @@ export default function ModelSelectModal({
                 const isSelected = selectedModel === model.value;
                 const isPlaceholder = model.isPlaceholder;
                 const promoNote = promoBadgeNote(model.promotion);
+                // live 目录行的倍率徽章（详情页 ModelRow 同口径）。
+                // 「免费」只认 rateMultiplier === 0：目录侧已经做过
+                // 判定（price_factor 0 且无激活促销 → 不发倍率），所以
+                // 0 就是真免费。**不能**再或上 `|| model.promotion` —
+                // 促销不等于免费：CN live 目录实测（2026-11-27，四个
+                // 真号一致）glm-5.4「首发上线」1.2x、ling-3.1-flash
+                // 「限时1折」0.1x 都带激活 promotion 却是打折，或上去
+                // 就成了对用户谎报免费。促销文案只进 title 解释价格
+                // 从哪来（ModelRow 的 promotionBadgeNote 同款）。
+                // custom 行并入 live 目录字段后同样可能带倍率（去重时
+                // 合并补缺），两个渲染分支共用这一个徽章。
+                const rateBadge = model.isLive && typeof model.rateMultiplier === "number" ? (
+                  <span
+                    className={`shrink-0 rounded px-1 text-[9px] font-normal leading-none ${
+                      model.rateMultiplier === 0
+                        ? "bg-green-500/10 text-green-600 dark:text-green-400"
+                        : "bg-surface-2 text-text-muted font-mono"
+                    }`}
+                    title={`${translate("Credit multiplier")}: ${model.rateMultiplier}x${model.originalRateMultiplier ? ` — ${translate("standard rate")} ${model.originalRateMultiplier}x` : ""}${promoNote ? ` (${promoNote})` : ""}`}
+                  >
+                    {model.rateMultiplier === 0 ? "free" : `${model.rateMultiplier.toFixed(2)}x`}
+                  </span>
+                ) : null;
                 return (
                   <button
                     key={model.value}
@@ -798,6 +853,7 @@ export default function ModelSelectModal({
                         <>
                           {model.name}
                           <span className="text-[9px] opacity-60 font-normal">custom</span>
+                          {rateBadge}
                           <CapacityBadges caps={getCaps(model.value)} />
                         </>
                       ) : (
@@ -812,18 +868,7 @@ export default function ModelSelectModal({
                               「限时1折」0.1x 都带激活 promotion 却是打折，或上去
                               就成了对用户谎报免费。促销文案只进 title 解释价格
                               从哪来（ModelRow 的 promotionBadgeNote 同款）。 */}
-                          {model.isLive && typeof model.rateMultiplier === "number" && (
-                            <span
-                              className={`shrink-0 rounded px-1 text-[9px] font-normal leading-none ${
-                                model.rateMultiplier === 0
-                                  ? "bg-green-500/10 text-green-600 dark:text-green-400"
-                                  : "bg-surface-2 text-text-muted font-mono"
-                              }`}
-                              title={`${translate("Credit multiplier")}: ${model.rateMultiplier}x${model.originalRateMultiplier ? ` — ${translate("standard rate")} ${model.originalRateMultiplier}x` : ""}${promoNote ? ` (${promoNote})` : ""}`}
-                            >
-                              {model.rateMultiplier === 0 ? "free" : `${model.rateMultiplier.toFixed(2)}x`}
-                            </span>
-                          )}
+                          {rateBadge}
                           <CapacityBadges caps={getCaps(model.value)} />
                         </>
                       )}
