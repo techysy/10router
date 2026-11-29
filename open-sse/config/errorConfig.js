@@ -158,6 +158,14 @@ export const ERROR_RULES = [
   { text: "realname verification",    cooldownMs: 0 },
   // ModelScope 未绑定阿里云账号提示（配置状态，cooldown 0 立即穿透与提示）
   { text: "bind your alibaba cloud account", cooldownMs: 0 },
+  // 「仅编程客户端」型中转站的 403（issue #180，星驰 API 一族）：上游按客户端形状
+  // 放行——任一编程客户端指纹（请求头或请求体任一）即 200，裸脚本/聊天形状被拒是
+  // **访问策略**而非故障/额度：等多久都不会自己好，出路是给兼容节点/连接配
+  // customHeaders 身份头（提示文案见 ACCESS_POLICY_403_HINT）。cooldown 0 不锁号、
+  // combo 立即穿透；少了这两条会落进下方通用 { status: 403 }，锁 2 分钟、追加误导
+  // 倒计时、映射成 insufficient_quota 把运维带去充值。
+  { text: "编程客户端",             cooldownMs: 0 },
+  { text: "programming clients",   cooldownMs: 0 },
   // Clixad 托管在 Render，Render WAF 按请求内容回 403 HTML（路径穿越、; curl … | bash、
   // JNDI、反引号+curl -fL 等字样）。是这一次请求的内容问题，不是账号：cooldown 0，不锁账号、combo 立即穿透。
   { text: "web application firewall", cooldownMs: 0 },
@@ -225,6 +233,21 @@ export const REALNAME_HINT = {
 export const REALNAME_HINT_GENERIC =
   "上游要求该账号先完成实名认证（real-name verification），未完成前所有调用都会被拒绝；" +
   "请按上游提示的地址完成核验后重试。";
+
+// ─── 访问策略型 403（「仅编程客户端」族，issue #180）─────────────────────────
+// 「仅编程客户端可用」的中转站对非编程客户端形状一律回 403（实测文案：「本站仅
+// 支持编程客户端使用：Codex、Claude Code、OpenCode、……脚本、SDK 直连和第三方
+// 聊天客户端暂不支持」）。与实名闸门同族——是**访问策略**而非故障、更非额度：
+// 上游认「任一编程客户端指纹」（头或体任一即可），等多久都不会自己好。正则与
+// 文案放本模块（叶子），理由同 REALNAME_GATE_RE：ERROR_RULES 与 utils/error.js
+// 两个消费方共用，分家会漂。
+export const ACCESS_POLICY_403_RE = /编程客户端|programming clients/i;
+
+export const ACCESS_POLICY_403_HINT =
+  "该上游是「仅编程客户端」型站点：只放行编程客户端形状的请求（请求头或请求体任一像 CLI 即可放行），" +
+  "与本机额度无关，也不会锁定账号。出路不是等待或充值——给该兼容节点/连接的「自定义请求头 (customHeaders)」" +
+  '加一条 CLI 身份，例如 {"originator":"codex_cli_rs","User-Agent":"codex_cli_rs/0.49.0"}' +
+  "（Claude Code / OpenCode 等同理，换成对应客户端的身份头）；配置后真实编程客户端与面板「测试模型」都会放行。";
 
 // Backward compat: COOLDOWN_MS object (used by index.js re-export)
 export const COOLDOWN_MS = {

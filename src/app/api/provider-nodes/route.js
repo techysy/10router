@@ -3,6 +3,7 @@ import { createProviderNode, getProviderNodes } from "@/models";
 import { OPENAI_COMPATIBLE_PREFIX, ANTHROPIC_COMPATIBLE_PREFIX, CUSTOM_EMBEDDING_PREFIX } from "@/shared/constants/providers";
 import { generateId } from "@/shared/utils";
 import { checkPrefixConflict } from "@/shared/utils/providerPrefix";
+import { normalizeAuthHeaders, droppedAuthHeaderEndpoints, authHeadersDropWarning } from "@/shared/utils/endpointAuthHeaders";
 
 export const dynamic = "force-dynamic";
 
@@ -52,6 +53,12 @@ export async function POST(request) {
     const { name, prefix, apiType, baseUrl, type, authHeaders, customHeaders, website } = body;
     const cleanCustomHeaders = sanitizeCustomHeaders(customHeaders);
     const cleanWebsite = sanitizeWebsite(website);
+    // issue #180: only "models" is consumed at request time — persist normalized
+    // authHeaders and tell the caller which unknown endpoint keys were dropped,
+    // instead of storing a "chat"/"responses" key that silently does nothing.
+    const cleanAuthHeaders = normalizeAuthHeaders(authHeaders);
+    const droppedAuthEndpoints = droppedAuthHeaderEndpoints(authHeaders);
+    const authHeadersWarning = droppedAuthEndpoints.length ? authHeadersDropWarning(droppedAuthEndpoints) : null;
 
     if (!name?.trim()) {
       return NextResponse.json({ error: "Name is required" }, { status: 400 });
@@ -88,11 +95,11 @@ export async function POST(request) {
         apiType,
         baseUrl: (baseUrl || OPENAI_COMPATIBLE_DEFAULTS.baseUrl).trim(),
         name: name.trim(),
-        authHeaders: authHeaders && typeof authHeaders === "object" ? authHeaders : undefined,
+        authHeaders: cleanAuthHeaders || undefined,
         ...(cleanCustomHeaders ? { customHeaders: cleanCustomHeaders } : {}),
         ...(cleanWebsite ? { website: cleanWebsite } : {}),
       });
-      return NextResponse.json({ node }, { status: 201 });
+      return NextResponse.json({ node, ...(authHeadersWarning ? { warnings: [authHeadersWarning] } : {}) }, { status: 201 });
     }
 
     if (nodeType === "custom-embedding") {
@@ -126,11 +133,11 @@ export async function POST(request) {
         prefix: prefix.trim(),
         baseUrl: sanitizedBaseUrl,
         name: name.trim(),
-        authHeaders: authHeaders && typeof authHeaders === "object" ? authHeaders : undefined,
+        authHeaders: cleanAuthHeaders || undefined,
         ...(cleanCustomHeaders ? { customHeaders: cleanCustomHeaders } : {}),
         ...(cleanWebsite ? { website: cleanWebsite } : {}),
       });
-      return NextResponse.json({ node }, { status: 201 });
+      return NextResponse.json({ node, ...(authHeadersWarning ? { warnings: [authHeadersWarning] } : {}) }, { status: 201 });
     }
 
     return NextResponse.json({ error: "Invalid provider node type" }, { status: 400 });
