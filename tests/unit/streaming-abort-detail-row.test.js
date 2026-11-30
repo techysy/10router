@@ -36,10 +36,16 @@ describe("an in-flight streaming request is not recorded as a success (#48)", ()
     // connection mid-answer with a clean FIN) is booked `truncated` instead of
     // success, because it would otherwise land as success with estimated
     // usage. A stream the upstream terminated properly keeps `success`.
-    const completed = /status:\s*contentObj\?\.incomplete\s*\?\s*"(\w+)"\s*:\s*"(\w+)"/.exec(src);
-    expect(completed, "onStreamComplete status not found").toBeTruthy();
-    expect(completed[1]).toBe("truncated");
-    expect(completed[2]).toBe("success");
+    // (#173 collection: the expression gained a third state — a captured
+    // upstreamError books `error`, so a mid-stream failure is no longer a
+    // partial success. All three states must remain reachable.)
+    const completed = /status:\s*turnStatus\s*\n/.exec(src);
+    expect(completed, "onStreamComplete status not wired to turnStatus").toBeTruthy();
+    const turnStatus = /const turnStatus = upstreamError \? "(\w+)" : \(contentObj\?\.incomplete \? "(\w+)" : "(\w+)"\);/.exec(src);
+    expect(turnStatus, "turnStatus expression not found").toBeTruthy();
+    expect(turnStatus[1]).toBe("error");
+    expect(turnStatus[2]).toBe("truncated");
+    expect(turnStatus[3]).toBe("success");
   });
 });
 

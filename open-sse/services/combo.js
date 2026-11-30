@@ -534,6 +534,12 @@ export async function handleComboChat({ body, models, handleSingleModel, log, co
         // commit. Never engages on the last model — an empty answer beats a synthetic
         // 5xx for clients that tolerate empty completions.
         const hasFallback = i < rotatedModels.length - 1;
+        // result.ok on a streaming Response only means the stream STARTED (HTTP
+        // 2xx head). A mid-stream upstream failure still arrives as 200, so
+        // claiming "succeeded" here books failures as successes. Only a complete
+        // non-streaming body is a success at this point; streaming legs report
+        // their real outcome from onStreamComplete (streamingHandler).
+        const isStream = (result.headers?.get?.("content-type") || "").includes("text/event-stream");
         if (retryOnEmpty && hasFallback && emptyRetries < retryOnEmptyLimit && isGateableContent(result)) {
           const gate = await gateResponse(result);
           if (gate.action === "retry") {
@@ -549,7 +555,8 @@ export async function handleComboChat({ body, models, handleSingleModel, log, co
             );
             continue;
           }
-          log.info("COMBO", `Model ${modelStr} succeeded`);
+          if (isStream) log.info("COMBO", `Model ${modelStr} streaming (HTTP ${result.status})`);
+          else log.info("COMBO", `Model ${modelStr} succeeded`);
           if (plan) onSessionResponse(gate.response, (ids) => plan.commit(modelStr, ids), result);
           else if (routingIdentity && gate.response !== result) onSessionResponse(gate.response, null, result);
           return gate.response;
@@ -557,7 +564,8 @@ export async function handleComboChat({ body, models, handleSingleModel, log, co
         if (retryOnEmpty && hasFallback && emptyRetries >= retryOnEmptyLimit) {
           log.warn("COMBO", `Model ${modelStr}: empty-retry budget (${retryOnEmptyLimit}) exhausted, returning response as-is`);
         }
-        log.info("COMBO", `Model ${modelStr} succeeded`);
+        if (isStream) log.info("COMBO", `Model ${modelStr} streaming (HTTP ${result.status})`);
+        else log.info("COMBO", `Model ${modelStr} succeeded`);
         if (plan) onSessionResponse(result, (ids) => plan.commit(modelStr, ids));
         return result;
       }

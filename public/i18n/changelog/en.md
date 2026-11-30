@@ -35,6 +35,8 @@ User-facing highlights per release. See [CHANGELOG.md](https://github.com/techys
 - **freepi client-version gate**: default version bumped to 0.6.28; on 426 the required minimum is parsed from the error body, the version source is force-refreshed and the request retried once (version only moves up; a failed lookup retries after 60s) instead of being stuck for an hour.
 - **orcaterm 2-hour disconnect fix**: sign-in now uses the desktop client's PKCE flow and receives a real refresh token that rotates on every renewal — the old embedded WeChat QR only issued an access token, which the upstream no longer renews. Connections created the old way need one re-sign-in.
 
+- **Upstream mid-stream errors are no longer disguised as answers**: when an upstream fails AFTER the stream started (e.g. a Responses `response.failed`), the gateway used to pour the error text into the assistant message and still return HTTP 200 — the client kept chatting with a dead turn and the request booked as success, hiding the failure entirely. The error now travels as a real error frame, failed requests are booked as errors (a row is written even with 0 tokens, carrying the upstream reason), and combo logs no longer declare "succeeded" the moment a stream opens.
+
 ## v1.8.5 (2026-11-28)
 
 ### ✨ New
