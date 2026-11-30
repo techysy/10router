@@ -205,5 +205,8 @@
   "Combo routing": "Combo routing",
   "Default strategy for selecting accounts": "Default strategy for selecting accounts",
   "Default strategy for selecting combo members": "Default strategy for selecting combo members",
-  "Requests with a session identifier stick to their model for 30 idle minutes regardless of this field; it only applies to requests without a session identifier, which fall back to time-based rotation. Empty = use the global setting (Settings page).": "Запросы с идентификатором сессии остаются на своей модели до 30 минут простоя независимо от этого поля; оно действует только для запросов без идентификатора сессии, которые возвращаются к ротации по времени. Пусто = использовать глобальную настройку (страница настроек)."
+  "Requests with a session identifier stick to their model for 30 idle minutes regardless of this field; it only applies to requests without a session identifier, which fall back to time-based rotation. Empty = use the global setting (Settings page).": "Запросы с идентификатором сессии остаются на своей модели до 30 минут простоя независимо от этого поля; оно действует только для запросов без идентификатора сессии, которые возвращаются к ротации по времени. Пусто = использовать глобальную настройку (страница настроек).",
+  "Today": "Сегодня",
+  "Est. Cost": "Оцен. стоимость",
+  "The most recent request to this provider failed": "Последний запрос к этому провайдеру завершился ошибкой"
 }

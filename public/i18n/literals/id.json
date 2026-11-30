@@ -205,5 +205,8 @@
   "Combo routing": "Combo routing",
   "Default strategy for selecting accounts": "Default strategy for selecting accounts",
   "Default strategy for selecting combo members": "Default strategy for selecting combo members",
-  "Requests with a session identifier stick to their model for 30 idle minutes regardless of this field; it only applies to requests without a session identifier, which fall back to time-based rotation. Empty = use the global setting (Settings page).": "Permintaan dengan ID sesi tetap pada model yang sama selama 30 menit tanpa aktivitas, terlepas dari kolom ini; kolom ini hanya berlaku untuk permintaan tanpa ID sesi, yang kembali ke rotasi berbasis waktu. Kosong = gunakan pengaturan global (halaman Pengaturan)."
+  "Requests with a session identifier stick to their model for 30 idle minutes regardless of this field; it only applies to requests without a session identifier, which fall back to time-based rotation. Empty = use the global setting (Settings page).": "Permintaan dengan ID sesi tetap pada model yang sama selama 30 menit tanpa aktivitas, terlepas dari kolom ini; kolom ini hanya berlaku untuk permintaan tanpa ID sesi, yang kembali ke rotasi berbasis waktu. Kosong = gunakan pengaturan global (halaman Pengaturan).",
+  "Today": "Hari ini",
+  "Est. Cost": "Est. biaya",
+  "The most recent request to this provider failed": "Permintaan terbaru ke penyedia ini gagal"
 }

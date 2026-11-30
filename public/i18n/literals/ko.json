@@ -227,5 +227,8 @@
   "Combo routing": "Combo routing",
   "Default strategy for selecting accounts": "Default strategy for selecting accounts",
   "Default strategy for selecting combo members": "Default strategy for selecting combo members",
-  "Requests with a session identifier stick to their model for 30 idle minutes regardless of this field; it only applies to requests without a session identifier, which fall back to time-based rotation. Empty = use the global setting (Settings page).": "세션 ID가 있는 요청은 이 입력란과 무관하게 30분간 유휴 상태일 때까지 같은 모델을 유지합니다. 이 입력란은 세션 ID가 없어 시간 기반 순환으로 되돌아가는 요청에만 적용됩니다. 비워 두면 전역 설정(설정 페이지)을 사용합니다."
+  "Requests with a session identifier stick to their model for 30 idle minutes regardless of this field; it only applies to requests without a session identifier, which fall back to time-based rotation. Empty = use the global setting (Settings page).": "세션 ID가 있는 요청은 이 입력란과 무관하게 30분간 유휴 상태일 때까지 같은 모델을 유지합니다. 이 입력란은 세션 ID가 없어 시간 기반 순환으로 되돌아가는 요청에만 적용됩니다. 비워 두면 전역 설정(설정 페이지)을 사용합니다.",
+  "Today": "오늘",
+  "Est. Cost": "예상 비용",
+  "The most recent request to this provider failed": "이 공급자에 대한 최근 요청이 실패했습니다"
 }

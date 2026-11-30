@@ -18,6 +18,10 @@ User-facing highlights per release. See [CHANGELOG.md](https://github.com/techys
 
 - **The time-box hint under "Round Robin — by session" now explains what it actually controls**: hovering over the minutes input on the combos page now says that requests with a session identifier stick for 30 idle minutes regardless of this field, and that the field only affects requests without a session identifier (which fall back to time-based rotation). Empty still means "use the global setting". No behavior or saved setting changes.
 
+- **New "Gateway status bar" on the dashboard home page**: a live status card now sits at the top of the page, answering "is my gateway healthy" at a glance — active in-flight requests (the dot breathes while anything is running), today's request count with input/output tokens, today's estimated cost (in the regional currency your UI language picks: ¥/₩/₫/€…), the countdown to the nearest quota-window reset, and a red badge naming the provider when a recent request failed. All four segments are clickable and lead to the usage or quota page. The countdown reads data the quota page already caches locally, so it never calls upstream; while the quota page has never been opened that segment stays hidden.
+
+- **Charts now follow the theme**: the usage area chart and the pxpipe savings curve are no longer hard-coded colors — switch to brutal / gruvbox / nord / dracula and the charts repaint with it. The hidden chat-test page (basic-chat), previously the same block of dark grey under every theme, now follows the theme too, and the providers page's "Add OpenAI Compatible" button dropped its forced white-on-black so it no longer glares in dark themes.
+
 ### 📊 Quotas
 
 - **Fixed the ZCode CN quota card never rendering**: the upstream billing endpoint started requiring a device-identifier header and rejected requests without it ("parameter error"), leaving the card with a notice only — and, with "hide no-quota" enabled, the whole card vanished. The request now carries a random device identifier and the card renders per-pack rows again (name, usage, expiry countdown).

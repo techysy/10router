@@ -205,5 +205,8 @@
   "Combo routing": "Combo routing",
   "Default strategy for selecting accounts": "Default strategy for selecting accounts",
   "Default strategy for selecting combo members": "Default strategy for selecting combo members",
-  "Requests with a session identifier stick to their model for 30 idle minutes regardless of this field; it only applies to requests without a session identifier, which fall back to time-based rotation. Empty = use the global setting (Settings page).": "Ang mga kahilingan na may session ID ay mananatili sa parehong modelo sa loob ng 30 minuto ng kawalan ng aktibidad anuman ang field na ito; ito ay para lang sa mga kahilingan na walang session ID, na bumabalik sa pag-ikot batay sa oras. Walang laman = gamitin ang pangkalahatang setting (pahina ng Mga Setting)."
+  "Requests with a session identifier stick to their model for 30 idle minutes regardless of this field; it only applies to requests without a session identifier, which fall back to time-based rotation. Empty = use the global setting (Settings page).": "Ang mga kahilingan na may session ID ay mananatili sa parehong modelo sa loob ng 30 minuto ng kawalan ng aktibidad anuman ang field na ito; ito ay para lang sa mga kahilingan na walang session ID, na bumabalik sa pag-ikot batay sa oras. Walang laman = gamitin ang pangkalahatang setting (pahina ng Mga Setting).",
+  "Today": "Ngayon",
+  "Est. Cost": "Tinatayang gastos",
+  "The most recent request to this provider failed": "Nabigo ang pinakabagong kahilingan sa provider na ito"
 }
