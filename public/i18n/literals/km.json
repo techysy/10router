@@ -1402,5 +1402,6 @@
   "Combo routing": "Combo routing",
   "Default strategy for selecting accounts": "Default strategy for selecting accounts",
   "Default strategy for selecting combo members": "Default strategy for selecting combo members",
-  "Requests with a session identifier stick to their model for 30 idle minutes regardless of this field; it only applies to requests without a session identifier, which fall back to time-based rotation. Empty = use the global setting (Settings page).": "សំណើដែលមានលេខសម្គាល់វគ្គនឹងជាប់នឹងម៉ូដែលដដែលរហូតដល់ទំនេរ 30 នាទី ដោយមិនគិតពីវាលនេះ។ វាលនេះមានប្រយោជន៍សម្រាប់តែសំណើដែលគ្មានលេខសម្គាល់វគ្គប៉ុណ្ណោះ ដែលត្រឡប់ទៅការប្ដូរវេនតាមពេលវេលាវិញ។ ទុកចំហ่ង = ប្រើការកំណត់សកល (ទំព័រការកំណត់)។"
+  "Requests with a session identifier stick to their model for 30 idle minutes regardless of this field; it only applies to requests without a session identifier, which fall back to time-based rotation. Empty = use the global setting (Settings page).": "សំណើដែលមានលេខសម្គាល់វគ្គនឹងជាប់នឹងម៉ូដែលដដែលរហូតដល់ទំនេរ 30 នាទី ដោយមិនគិតពីវាលនេះ។ វាលនេះមានប្រយោជន៍សម្រាប់តែសំណើដែលគ្មានលេខសម្គាល់វគ្គប៉ុណ្ណោះ ដែលត្រឡប់ទៅការប្ដូរវេនតាមពេលវេលាវិញ។ ទុកចំហ่ង = ប្រើការកំណត់សកល (ទំព័រការកំណត់)។",
+  "The most recent request to this provider failed": "សំណើថ្មីបំផុតទៅកាន់អ្នកផ្តល់សេវានេះបានបរាជ័យ"
 }

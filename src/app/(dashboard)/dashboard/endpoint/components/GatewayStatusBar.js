@@ -6,7 +6,7 @@ import PropTypes from "prop-types";
 import Card from "@/shared/components/Card";
 import { fmtCost } from "@/shared/utils/currency";
 import { fmtTokens } from "@/shared/utils/compactNumber";
-import { getCurrentLocale } from "@/i18n/runtime";
+import { getCurrentLocale, translate } from "@/i18n/runtime";
 import { quotaDateWord } from "@/shared/components/QuotaMeter";
 import { windowKind } from "@/shared/utils/quotaWindows";
 
@@ -142,12 +142,12 @@ export default function GatewayStatusBar() {
   return (
     <Card padding="sm" className="flex flex-wrap items-center gap-x-4 gap-y-2 px-4 py-2.5">
       {/* Live in-flight requests — the dot breathes while anything is running */}
-      <Segment href="/dashboard/usage" label="Active" value={activeCount}>
+      <Segment href="/dashboard/usage" label={translate("Active")} value={activeCount}>
         <span className={`size-2 shrink-0 rounded-full ${live ? "bg-success animate-pulse" : "bg-border"}`} />
       </Segment>
       <Divider />
       {/* Today at a glance: requests, tokens in/out, est. cost */}
-      <Segment href="/dashboard/usage" label="Today" value={today ? fmtTokens(today.totalRequests, locale) : "—"}>
+      <Segment href="/dashboard/usage" label={translate("Today")} value={today ? fmtTokens(today.totalRequests, locale) : "—"}>
         <span className="material-symbols-outlined text-[16px] text-text-muted">insights</span>
       </Segment>
       {today && (
@@ -158,7 +158,7 @@ export default function GatewayStatusBar() {
         </span>
       )}
       <Divider />
-      <Segment href="/dashboard/usage" label="Est. Cost" value={today ? `~${fmtCost(today.totalCost)}` : "—"}>
+      <Segment href="/dashboard/usage" label={translate("Est. Cost")} value={today ? `~${fmtCost(today.totalCost)}` : "—"}>
         <span className="material-symbols-outlined text-[16px] text-text-muted">payments</span>
       </Segment>
       {/* Nearest quota-window reset (from the quota tracker's cache) */}
@@ -177,7 +177,7 @@ export default function GatewayStatusBar() {
       {errorProvider && (
         <span
           className="ml-auto flex items-center gap-1.5 rounded-full border border-danger/30 bg-danger/10 px-2.5 py-0.5 text-xs font-medium text-danger"
-          title="The most recent request to this provider failed"
+          title={translate("The most recent request to this provider failed")}
         >
           <span className="material-symbols-outlined text-[14px]">error</span>
           {errorProvider}

@@ -205,5 +205,8 @@
   "Combo routing": "Combo routing",
   "Default strategy for selecting accounts": "Default strategy for selecting accounts",
   "Default strategy for selecting combo members": "Default strategy for selecting combo members",
-  "Requests with a session identifier stick to their model for 30 idle minutes regardless of this field; it only applies to requests without a session identifier, which fall back to time-based rotation. Empty = use the global setting (Settings page).": "Požadavky s identifikátorem relace setrvávají u svého modelu 30 minut nečinnosti bez ohledu na toto pole; to platí jen pro požadavky bez identifikátoru relace, které se vrátí k časové rotaci. Ponecháte-li prázdné, použije se globální nastavení (stránka Nastavení)."
+  "Requests with a session identifier stick to their model for 30 idle minutes regardless of this field; it only applies to requests without a session identifier, which fall back to time-based rotation. Empty = use the global setting (Settings page).": "Požadavky s identifikátorem relace setrvávají u svého modelu 30 minut nečinnosti bez ohledu na toto pole; to platí jen pro požadavky bez identifikátoru relace, které se vrátí k časové rotaci. Ponecháte-li prázdné, použije se globální nastavení (stránka Nastavení).",
+  "Today": "Dnes",
+  "Est. Cost": "Odh. náklad",
+  "The most recent request to this provider failed": "Poslední požadavek na tohoto poskytovatele selhal"
 }

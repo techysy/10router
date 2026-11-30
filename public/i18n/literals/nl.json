@@ -205,5 +205,8 @@
   "Combo routing": "Combo routing",
   "Default strategy for selecting accounts": "Default strategy for selecting accounts",
   "Default strategy for selecting combo members": "Default strategy for selecting combo members",
-  "Requests with a session identifier stick to their model for 30 idle minutes regardless of this field; it only applies to requests without a session identifier, which fall back to time-based rotation. Empty = use the global setting (Settings page).": "Verzoeken met een sessie-ID blijven door dit veld heen tot 30 minuten inactiviteit bij hetzelfde model; het geldt alleen voor verzoeken zonder sessie-ID, die terugvallen op tijdgebaseerde rotatie. Leeg = de globale instelling gebruiken (pagina Instellingen)."
+  "Requests with a session identifier stick to their model for 30 idle minutes regardless of this field; it only applies to requests without a session identifier, which fall back to time-based rotation. Empty = use the global setting (Settings page).": "Verzoeken met een sessie-ID blijven door dit veld heen tot 30 minuten inactiviteit bij hetzelfde model; het geldt alleen voor verzoeken zonder sessie-ID, die terugvallen op tijdgebaseerde rotatie. Leeg = de globale instelling gebruiken (pagina Instellingen).",
+  "Today": "Vandaag",
+  "Est. Cost": "Geschatte kosten",
+  "The most recent request to this provider failed": "De meest recente aanvraag naar deze provider is mislukt"
 }

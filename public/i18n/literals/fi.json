@@ -205,5 +205,8 @@
   "Combo routing": "Combo routing",
   "Default strategy for selecting accounts": "Default strategy for selecting accounts",
   "Default strategy for selecting combo members": "Default strategy for selecting combo members",
-  "Requests with a session identifier stick to their model for 30 idle minutes regardless of this field; it only applies to requests without a session identifier, which fall back to time-based rotation. Empty = use the global setting (Settings page).": "Istuntotunnisteen sisältävät pyynnöt pysyvät samassa mallissa enintään 30 minuuttia toimettomana riippumatta tästä kentästä; se koskee vain istuntotunnisteettomia pyyntöjä, jotka palaavat aikaperusteiseen kierteen. Tyhjä = käytä yleistä asetusta (Asetukset-sivu)."
+  "Requests with a session identifier stick to their model for 30 idle minutes regardless of this field; it only applies to requests without a session identifier, which fall back to time-based rotation. Empty = use the global setting (Settings page).": "Istuntotunnisteen sisältävät pyynnöt pysyvät samassa mallissa enintään 30 minuuttia toimettomana riippumatta tästä kentästä; se koskee vain istuntotunnisteettomia pyyntöjä, jotka palaavat aikaperusteiseen kierteen. Tyhjä = käytä yleistä asetusta (Asetukset-sivu).",
+  "Today": "Tänään",
+  "Est. Cost": "Arv. kustannus",
+  "The most recent request to this provider failed": "Tämän palveluntarjoajan viimeisin pyyntö epäonnistui"
 }
