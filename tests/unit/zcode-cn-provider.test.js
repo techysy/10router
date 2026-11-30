@@ -252,7 +252,7 @@ describe("zcode-cn executor + usage（指纹与配额解析）", () => {
               total_units: 300000000,
               used_units: 7132199,
               remaining_units: 292867801,
-              expires_at: 1796000400,
+              expires_at: Math.floor(Date.now() / 1000) + 3 * 86400, // 活包必须锚「现在+N 天」——写死 epoch 一过到期日即被过期过滤吞行（11-30 实爆）
               period: "one_time",
             },
           ],

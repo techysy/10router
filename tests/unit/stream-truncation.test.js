@@ -148,7 +148,10 @@ describe("the request-detail row agrees (source guards)", () => {
   const stream = read("open-sse/utils/stream.js");
 
   it("books a truncated stream as truncated, not success", () => {
-    expect(streamingHandler).toMatch(/status:\s*contentObj\?\.incomplete\s*\?\s*"truncated"\s*:\s*"success"/);
+    // #173 collection widened this to three states (a captured upstreamError
+    // books "error"); the truncated-vs-success distinction must survive.
+    expect(streamingHandler).toMatch(/const turnStatus = upstreamError \? "error" : \(contentObj\?\.incomplete \? "truncated" : "success"\);/);
+    expect(streamingHandler).toMatch(/status:\s*turnStatus/);
   });
 
   it("tells onStreamComplete whether the terminator was manufactured", () => {
