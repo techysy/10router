@@ -134,7 +134,12 @@ function findProblems() {
   for (const file of sourceFiles()) {
     const code = stripComments(readFileSync(file, "utf8"));
     for (const prefix of PREFIXES) {
-      const re = new RegExp("\\b" + prefix + "-([A-Za-z][A-Za-z0-9-]*)", "g");
+      // NOT `\b`: in JS, `-` is a non-word char, so `\bring-` also matches inside
+      // `ring-border-subtle` and hands isKnownClass the sliced `border-subtle` —
+      // a token that legitimately does not exist (`--color-border-subtle` does),
+      // reported as dead when the class it came from is perfectly resolvable.
+      // A class token starts at a boundary that excludes the hyphen.
+      const re = new RegExp("(^|[^A-Za-z0-9_-])" + prefix + "-([A-Za-z][A-Za-z0-9-]*)", "g");
       for (const m of code.matchAll(re)) {
         const full = `${prefix}-${m[1]}`;
         if (isKnownClass(full)) continue;
