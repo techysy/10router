@@ -98,6 +98,13 @@ export function createSSEStream(options = {}) {
   // clean success. Counting them makes the loss visible without changing the
   // success semantics — one bad line is not proof the stream was cut.
   let parseFailures = 0;
+  // Upstream mid-stream error (Responses response.failed nesting the error
+  // under response.error, a bare {"error": ...} frame, or a translator stashing
+  // it on state.error). Set the moment one is seen, in any lane; finishStream
+  // hands it to onStreamComplete so a failed turn is booked as a failure, not a
+  // success. The raw error frame still reaches the client on the wire — this
+  // only fixes the accounting and the non-streaming SSE→JSON conversion.
+  let upstreamError = null;
   let sseLineCount = 0;
   let sseEmittedCount = 0;
   const eventTypeCounts = {};
@@ -268,10 +275,23 @@ export function createSSEStream(options = {}) {
         upstreamTerminalSeen,
         upstreamTurnComplete,
         parseFailures,
+        ...(upstreamError ? { upstreamError } : {}),
         ...(restoreLost ? { restoreLost } : {}),
       }, settledUsage, ttftAt);
     }
   };
+
+  // Normalize the several upstream mid-stream error shapes to one
+  // { message, type, code } for the failure row and the detail row.
+  function normalizeUpstreamError(err) {
+    if (!err) return { message: "Upstream error", type: "server_error", code: "server_error" };
+    if (typeof err === "string") return { message: err, type: "server_error", code: "server_error" };
+    return {
+      message: err.message || "Upstream error",
+      type: err.type || "server_error",
+      code: err.code || "server_error",
+    };
+  }
 
   return new TransformStream({
     transform(chunk, controller) {
@@ -317,6 +337,15 @@ export function createSSEStream(options = {}) {
           if (trimmed.startsWith("data:") && trimmed.slice(5).trim() !== "[DONE]") {
             try {
               const parsed = JSON.parse(trimmed.slice(5).trim());
+
+              // Mid-stream upstream error in passthrough mode: the raw error
+              // frame is forwarded as-is (correct wire behavior), but the turn
+              // must still be booked as a failure. Responses failures nest the
+              // error under response.error (response.failed) — a top-level
+              // check alone would miss them.
+              if (!upstreamError && (parsed?.error || parsed?.response?.error || parsed?.response?.status === "failed")) {
+                upstreamError = normalizeUpstreamError(parsed?.error || parsed?.response?.error || { message: "Upstream response failed" });
+              }
 
               const idFixed = fixInvalidId(parsed);
 
@@ -486,6 +515,14 @@ export function createSSEStream(options = {}) {
         if (isOpenAIResponsesStream && isOpenAIResponsesTerminalEvent(openAIResponsesEventName, parsed)) {
           openAIResponsesTerminalSeen = true;
           if (openAIResponsesEventName === "response.completed" || parsed?.response?.status === "completed") upstreamTurnComplete = true;
+          // A failed terminal event (response.failed / error) ends the turn in
+          // failure, not success. The Responses passthrough lane forwards the
+          // raw event (correct wire behavior); the translate lane gets its
+          // error frame from the translator. Either way the turn is booked as
+          // failed — capture it once, here.
+          if (!upstreamError && (openAIResponsesEventName === "response.failed" || openAIResponsesEventName === "error" || parsed?.response?.status === "failed")) {
+            upstreamError = normalizeUpstreamError(parsed?.response?.error || parsed?.error);
+          }
         }
 
         // For Ollama: done=true is the final chunk with finish_reason/usage, must translate
@@ -619,6 +656,11 @@ export function createSSEStream(options = {}) {
         repairToolCallIndices(state, parsed);
         const translated = translateResponse(targetFormat, sourceFormat, parsed, state);
 
+        // The translator surfaces an upstream mid-stream error on state (and as
+        // a real error frame, never as assistant text) — capture it so the turn
+        // is booked as a failure, not a success.
+        if (state?.error && !upstreamError) upstreamError = normalizeUpstreamError(state.error);
+
         // Log OpenAI intermediate chunks (if available)
         if (translated?._openaiIntermediate) {
           for (const item of translated._openaiIntermediate) {
@@ -728,6 +770,8 @@ export function createSSEStream(options = {}) {
           if (parsed && !parsed.done) {
             repairToolCallIndices(state, parsed); // #175, same as the main loop
             const translated = translateResponse(targetFormat, sourceFormat, parsed, state);
+
+            if (state?.error && !upstreamError) upstreamError = normalizeUpstreamError(state.error);
 
             if (translated?._openaiIntermediate) {
               for (const item of translated._openaiIntermediate) {
