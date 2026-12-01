@@ -41,6 +41,8 @@ User-facing highlights per release. See [CHANGELOG.md](https://github.com/techys
 
 - **Upstream mid-stream errors are no longer disguised as answers**: when an upstream fails AFTER the stream started (e.g. a Responses `response.failed`), the gateway used to pour the error text into the assistant message and still return HTTP 200 — the client kept chatting with a dead turn and the request booked as success, hiding the failure entirely. The error now travels as a real error frame, failed requests are booked as errors (a row is written even with 0 tokens, carrying the upstream reason), and combo logs no longer declare "succeeded" the moment a stream opens.
 
+- **Update checks no longer depend on npm alone**: the desktop and fnOS installers have always shipped on GitHub Releases, but "Check for updates" only consulted npm — so when npm had trouble (a temporarily suspended account, a publish held for review) it reported "already up to date" even though a newer release was already available. Those two install channels now take GitHub Releases as authoritative and still work when npm is fine; npm / Docker and other channels keep npm as the source and fall back to GitHub only when npm answers nothing.
+
 ## v1.8.5 (2026-11-28)
 
 ### ✨ New
