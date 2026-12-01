@@ -45,6 +45,7 @@ import { AutoclawExecutor } from "./autoclaw.js";
 import { AtomCodeExecutor } from "./atomcode.js";
 import { ClixadExecutor } from "./clixad.js";
 import { FreePiExecutor } from "./freepi.js";
+import { FreebuffExecutor } from "./freebuff.js";
 
 const executors = {
   antigravity: new AntigravityExecutor(),
@@ -59,6 +60,7 @@ const executors = {
   atomcode: new AtomCodeExecutor(),
   clixad: new ClixadExecutor(),
   freepi: new FreePiExecutor(),
+  freebuff: new FreebuffExecutor(),
   "gemini-cli": new GeminiCLIExecutor(),
   github: new GithubExecutor(),
   iflow: new IFlowExecutor(),

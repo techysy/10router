@@ -40,6 +40,7 @@ import { getCursorUsage } from "./usage/cursor.js";
 import { getAutoclawUsage } from "./usage/autoclaw.js";
 import { getClixadUsage } from "./usage/clixad.js";
 import { getFreePiUsage } from "./usage/freepi.js";
+import { getFreebuffUsage } from "./usage/freebuff.js";
 import { getAtomCodeUsage } from "./usage/atomcode.js";
 import { getTraeUsage } from "./usage/trae.js";
 import { getQuworkUsage } from "./usage/quwork.js";
@@ -155,6 +156,8 @@ const USAGE_HANDLERS = {
   clixad: (c) => getClixadUsage(c.accessToken, c.proxyOptions),
   // FreePi：/me 的每日 credits（allowance/remaining）+ refill_at 刷新时间。
   freepi: (c) => getFreePiUsage(c.accessToken, c.providerSpecificData, c.proxyOptions),
+  // Freebuff：GET /api/v1/freebuff/session 的 Freebucks 每日池（limit/remaining/resetAt）+ 钱包 + 当前会话剩余分钟。
+  freebuff: (c) => getFreebuffUsage(c.accessToken, c.proxyOptions),
   // AtomCode：CodingPlan status-v2 的滚动请求窗口（5h）+ 套餐到期日。
   atomcode: (c) => getAtomCodeUsage(c.accessToken, c.proxyOptions),
   // 小浣熊：积分任务制（无签到/claim 端点），balance+tasks 两接口拼配额行。

@@ -1669,5 +1669,11 @@
     "usage": {
       "url": "https://zcode.z.ai/api/v1/zcode-plan/billing/current"
     }
+  },
+  "freebuff": {
+    "baseUrl": "https://www.codebuff.com/api/v1/chat/completions",
+    "format": "openai",
+    "thinkingFormat": "openai",
+    "headers": {}
   }
 }

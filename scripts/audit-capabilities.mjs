@@ -190,6 +190,10 @@ export const ALLOWLIST = {
   // 无 models.dev 条目，保留地板值——与 capy/particle/particle-1 同口径。
   "freepi/particle": "no public spec",
 
+  // Freebuff 免费档 Upstage Solar Mini 4（2026-09 上线的新档，models.dev 无条目，
+  // id 无 pattern 命中）：无公开规格，保留地板值。Solar Pro 4 已有 pattern 解析。
+  "freebuff/upstage/solar-mini4": "no public spec",
+
   // 小浣熊（#169）自家 Raccoon 系列：内部版本号 id（raccoon-090dd3 等），官方无
   // 公开规格，无 pattern 命中 → 保留地板值。sn-sensenova 两款 flash 带 sn- 前缀
   // 剥不掉（canonical 只有带点 sensenova-6.8-flash-lite 键），同样落地板。

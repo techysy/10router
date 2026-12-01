@@ -40,6 +40,7 @@ import muse from "./muse.js";
 import atomcode from "./atomcode.js";
 import clixad from "./clixad.js";
 import freepi from "./freepi.js";
+import freebuff from "./freebuff.js";
 import xiaohuanxiong from "./xiaohuanxiong.js";
 import { minimaxCode, minimaxCodeGlobal } from "./minimax-code.js";
 
@@ -81,6 +82,7 @@ const PROVIDERS = {
   atomcode,
   clixad,
   freepi,
+  freebuff,
   xiaohuanxiong,
   "minimax-code": minimaxCode,
   "minimax-code-global": minimaxCodeGlobal,
