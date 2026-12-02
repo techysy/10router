@@ -56,6 +56,26 @@ export function isFilterFinishReason(reason) {
 function classifyParsedChunk(parsed) {
   if (!parsed || typeof parsed !== "object") return { valuable: false, terminal: false, filtered: false };
 
+  // Antigravity wraps every Gemini SSE frame in a `response` envelope:
+  //   {"response":{"candidates":[…],"usageMetadata":…},"traceId":"…","metadata":{}}
+  // The head-of-line gate scans *upstream-format* bytes, so without unwrapping
+  // here every frame looks empty and a healthy stream ends as empty-terminal.
+  // Unwrap only for classification — the scanner replays the original bytes.
+  // An OpenAI Responses event also has a `response` field — its payload is a
+  // different shape (output[]/output_text) and is handled below, so leave it.
+  // A decoded JSON array frame is likewise not an envelope.
+  if (
+    !Array.isArray(parsed) &&
+    !parsed.type &&
+    parsed.candidates === undefined &&
+    parsed.choices === undefined &&
+    parsed.content === undefined &&
+    parsed.response &&
+    typeof parsed.response === "object"
+  ) {
+    return classifyParsedChunk(parsed.response);
+  }
+
   // OpenAI chat completions chunk
   const choice = Array.isArray(parsed.choices) ? parsed.choices[0] : undefined;
   if (choice) {
@@ -266,13 +286,17 @@ export function inspectNonStream(json) {
     const filtered = isFilterFinishReason(json.stop_reason);
     return { retryable: !text, empty: !text, filtered };
   }
-  if (Array.isArray(json.candidates)) {
-    const valuable = json.candidates.some((c) =>
+  // Gemini/Antigravity non-stream bodies also arrive wrapped in `response`.
+  const candidates = Array.isArray(json.candidates)
+    ? json.candidates
+    : Array.isArray(json.response?.candidates) ? json.response.candidates : null;
+  if (candidates) {
+    const valuable = candidates.some((c) =>
       c?.content?.parts?.some(
         (p) => (typeof p?.text === "string" && p.text !== "") || p?.functionCall || p?.inlineData
       )
     );
-    const filtered = isFilterFinishReason(json.candidates[0]?.finishReason);
+    const filtered = isFilterFinishReason(candidates[0]?.finishReason);
     return { retryable: !valuable, empty: !valuable, filtered };
   }
   return { retryable: false, empty: false, filtered: false };

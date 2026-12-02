@@ -35,10 +35,19 @@ import { createStreamScanner, inspectNonStream } from "../../services/sensitiveR
 function pickUsage(parsed) {
   if (!parsed || typeof parsed !== "object") return null;
   const u = parsed.usage || parsed.response?.usage || parsed.message?.usage;
-  if (!u || typeof u !== "object") return null;
   const num = (v) => (Number.isFinite(v) && v >= 0 ? v : null);
-  const prompt = num(u.prompt_tokens ?? u.input_tokens);
-  const completion = num(u.completion_tokens ?? u.output_tokens);
+  let prompt = u && typeof u === "object" ? num(u.prompt_tokens ?? u.input_tokens) : null;
+  let completion = u && typeof u === "object" ? num(u.completion_tokens ?? u.output_tokens) : null;
+  // Gemini/Antigravity SSE frames carry usageMetadata inside the `response`
+  // envelope with camelCase keys; the abandoned-attempt row must still book
+  // the billed tokens even though the classifier skips the envelope.
+  const meta = parsed.response?.usageMetadata || parsed.usageMetadata;
+  if (meta && typeof meta === "object") {
+    const geminiPrompt = num(meta.promptTokenCount);
+    const geminiCompletion = num(meta.candidatesTokenCount);
+    if (prompt == null && geminiPrompt != null) prompt = geminiPrompt;
+    if (completion == null && geminiCompletion != null) completion = geminiCompletion;
+  }
   if (prompt == null && completion == null) return null;
   return {
     ...(prompt != null ? { prompt_tokens: prompt } : {}),

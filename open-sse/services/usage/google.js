@@ -5,7 +5,11 @@
 import { CLIENT_METADATA } from "../../config/appConstants.js";
 import { ANTIGRAVITY_IDE_USER_AGENT, ANTIGRAVITY_IDE_VERSION, ANTIGRAVITY_OAUTH_CLIENT } from "../../providers/shared.js";
 import { U, parseResetTime, normalizeCloudCodeProjectId, fetchWithTimeout } from "./shared.js";
-import { fetchAndParseAntigravityQuotaSummary } from "./antigravityWeeklyQuota.js";
+import {
+  fetchAndParseAntigravityQuotaSummary,
+  fetchAntigravityGeminiQuotaCached,
+  parseAntigravityGeminiQuota,
+} from "./antigravityWeeklyQuota.js";
 
 // Antigravity API config (from Quotio) — urls from registry, oauth client + dynamic UA kept here
 const ANTIGRAVITY_CONFIG = {
@@ -144,6 +148,25 @@ export async function getAntigravityUsage(accessToken, providerSpecificData, pro
           { forceRefresh: options.force === true || options.forceRefresh === true }
         );
         if (summaryQuotas && Object.keys(summaryQuotas).length > 0) {
+          // 2026-12-01: daily- summary now returns only Claude/GPT groups, but
+          // still 200 (so the host-order fetch short-circuits). Restore the
+          // Gemini rows from the per-model RPC on the same daily host.
+          if (!Object.keys(summaryQuotas).some((k) => k.startsWith("gemini_"))) {
+            try {
+              const geminiData = await fetchAntigravityGeminiQuotaCached(
+                accessToken,
+                projectId,
+                U("antigravity").quotaGeminiApiUrl,
+                ANTIGRAVITY_CONFIG.userAgent,
+                proxyOptions,
+                { forceRefresh: options.force === true || options.forceRefresh === true }
+              );
+              const geminiQuotas = parseAntigravityGeminiQuota(geminiData);
+              Object.assign(summaryQuotas, geminiQuotas);
+            } catch {
+              /* keep the original Claude/GPT groups — never break the usage API */
+            }
+          }
           return { plan, quotas: summaryQuotas, subscriptionInfo };
         }
       } catch (summaryErr) {

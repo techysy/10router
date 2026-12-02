@@ -94,6 +94,7 @@
         "https://daily-cloudcode-pa.sandbox.googleapis.com/v1internal:retrieveUserQuotaSummary",
         "https://cloudcode-pa.googleapis.com/v1internal:retrieveUserQuotaSummary"
       ],
+      "quotaGeminiApiUrl": "https://daily-cloudcode-pa.googleapis.com/v1internal:retrieveUserQuota",
       "loadProjectApiUrl": "https://cloudcode-pa.googleapis.com/v1internal:loadCodeAssist",
       "tokenUrl": "https://oauth2.googleapis.com/token"
     },

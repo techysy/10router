@@ -53,6 +53,11 @@ export default {
         "https://daily-cloudcode-pa.sandbox.googleapis.com/v1internal:retrieveUserQuotaSummary",
         "https://cloudcode-pa.googleapis.com/v1internal:retrieveUserQuotaSummary",
       ],
+      // 2026-12-01: daily- summary dropped the Gemini group but still answers
+      // 200 with Claude/GPT buckets (which short-circuits every other source).
+      // The per-model RPC still carries real Gemini remainingFraction values.
+      // Pin the daily host: the unprefixed host's buckets report a fake 1.0.
+      quotaGeminiApiUrl: "https://daily-cloudcode-pa.googleapis.com/v1internal:retrieveUserQuota",
       loadProjectApiUrl: "https://cloudcode-pa.googleapis.com/v1internal:loadCodeAssist",
       tokenUrl: "https://oauth2.googleapis.com/token",
     },

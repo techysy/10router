@@ -23,6 +23,7 @@
  */
 
 import { parseResetTime, fetchWithTimeout } from "./shared.js";
+import { ANTIGRAVITY_IDE_USER_AGENT } from "../../providers/shared.js";
 
 const SUMMARY_CACHE_TTL_MS = 60 * 1000;
 const _cache = new Map(); // cacheKey -> { data, fetchedAt }
@@ -228,6 +229,106 @@ export function parseAntigravityQuotaSummary(summaryData) {
 /** @deprecated Kept for callers of the earlier weekly-only parse. Re-export as dual-window. */
 export function parseAntigravityWeeklyQuotas(summaryData) {
   return parseAntigravityQuotaSummary(summaryData);
+}
+
+const GEMINI_WINDOW_MS = 6 * 60 * 60 * 1000;
+
+// 2026-12-01: daily- `retrieveUserQuotaSummary` still answers 200 with only
+// Claude/GPT groups. `retrieveUserQuota` carries per-model Gemini buckets with
+// real remainingFraction values. Aggregate those back into the same two
+// canonical {gemini_5h, gemini_weekly} rows without touching summary caching.
+export function parseAntigravityGeminiQuota(data, now = Date.now()) {
+  if (!data || typeof data !== "object") return {};
+  const buckets = Array.isArray(data.buckets) ? data.buckets : [];
+  const best = {};
+  for (const bucket of buckets) {
+    const modelId = String(bucket?.modelId || "");
+    if (!/^gemini/i.test(modelId)) continue; // Gemini family only
+    if (bucket?.disabled === true) continue;
+
+    const frac = bucketRemainingFraction(bucket);
+    if (!Number.isFinite(frac) || frac < 0) continue;
+    const remainingFraction = Math.min(1, frac);
+    const resetMs = Date.parse(bucket?.resetTime ?? "");
+    const validReset = Number.isFinite(resetMs);
+    // Google synthesizes resetTime = now+5h for an unused weekly bucket; the
+    // reported window is decided by how far away the reset actually is.
+    const windowKey = validReset && resetMs - now > GEMINI_WINDOW_MS ? "weekly" : "5h";
+    const key = `gemini_${windowKey}`;
+    const resetAt = validReset ? new Date(resetMs).toISOString() : null;
+    const prev = best[key];
+    // Most conservative: lowest remainingFraction wins; ties take the earliest
+    // reset (the one that actually constrains the account).
+    const better = !prev || remainingFraction < prev.remainingFraction ||
+      (remainingFraction === prev.remainingFraction &&
+        resetAt && (!prev.resetAt || resetAt < prev.resetAt));
+    if (better) best[key] = { bucket, remainingFraction, resetAt };
+  }
+
+  const quotas = {};
+  for (const [windowKey, pick] of Object.entries(best)) {
+    const quota = parseBucket(pick.bucket, pick.bucket, "Gemini Models", windowKey, 0);
+    if (!quota) continue;
+    const pct = Math.round(pick.remainingFraction * 10000) / 100;
+    quota.remainingPercentage = pct;
+    quota.resetAt = pick.resetAt;
+    quota.unlimited = !pick.resetAt && pick.remainingFraction >= 1;
+    quota.used = quota.unlimited ? 0 : Math.round((1 - pick.remainingFraction) * 100);
+    quota.total = quota.unlimited ? 0 : 100;
+    quotas[windowKey] = quota;
+  }
+  return quotas;
+}
+
+const GEMINI_CACHE_TTL_MS = 60 * 1000;
+const _geminiCache = new Map();
+const _geminiInflight = new Map();
+
+export async function fetchAntigravityGeminiQuotaCached(
+  accessToken,
+  projectId,
+  quotaGeminiApiUrl,
+  userAgent,
+  proxyOptions = null,
+  options = {}
+) {
+  if (!accessToken || !projectId || !quotaGeminiApiUrl) return null;
+  const cacheKey = `${accessToken.substring(0, 16)}:${projectId}:${quotaGeminiApiUrl}`;
+  const cached = _geminiCache.get(cacheKey);
+  if (!options.forceRefresh && cached && Date.now() - cached.at < GEMINI_CACHE_TTL_MS) {
+    return cached.data;
+  }
+  const inflight = _geminiInflight.get(cacheKey);
+  if (inflight !== undefined) return inflight;
+
+  const promise = (async () => {
+    try {
+      const response = await fetchWithTimeout(
+        quotaGeminiApiUrl,
+        {
+          method: "POST",
+          headers: {
+            Authorization: `Bearer ${accessToken}`,
+            "Content-Type": "application/json",
+            "User-Agent": userAgent || ANTIGRAVITY_IDE_USER_AGENT,
+            "X-Client-Name": "antigravity",
+            "X-Client-Version": (userAgent || "").match(/antigravity\/ide\/([\d.]+)/)?.[1] || "2.11.0",
+          },
+          body: JSON.stringify({ project: projectId }),
+        },
+        10000,
+        proxyOptions
+      );
+      if (!response.ok) return null;
+      const data = await response.json();
+      _geminiCache.set(cacheKey, { data, at: Date.now() });
+      return data;
+    } catch {
+      return null; // best-effort — never break /api/usage/<id>
+    }
+  })().finally(() => _geminiInflight.delete(cacheKey));
+  _geminiInflight.set(cacheKey, promise);
+  return promise;
 }
 
 /** Fetch + parse in one call — the primary entry point google.js uses. */
