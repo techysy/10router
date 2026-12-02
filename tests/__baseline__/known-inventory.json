@@ -7346,5 +7346,10 @@
   "tests/unit/mask-phone.test.js :: maskPhoneAccount 手机号账号显示打码 短数字串不打（打完比原文还长）": "passed",
   "tests/unit/mask-phone.test.js :: maskPhoneAccount 手机号账号显示打码 非数字 local part（普通邮箱/用户名）原样返回": "passed",
   "tests/unit/mask-phone.test.js :: maskPhoneAccount 手机号账号显示打码 空值/非字符串安全返回": "passed",
-  "tests/unit/mask-phone.test.js :: maskPhoneAccount 手机号账号显示打码 纯显示函数：不动 @ 前含分隔符的账号形状": "passed"
+  "tests/unit/mask-phone.test.js :: maskPhoneAccount 手机号账号显示打码 纯显示函数：不动 @ 前含分隔符的账号形状": "passed",
+  "tests/unit/direct-stream-gate.test.js :: gateDirectResponseHead — SSE head scan commits an Antigravity SSE stream with the real response envelope (#191)": "passed",
+  "tests/unit/direct-stream-gate.test.js :: gateDirectResponseHead — SSE head scan reports retry for an Antigravity envelope with only an empty terminal (#191)": "passed",
+  "tests/unit/antigravity-quota-summary-hosts.test.js :: Antigravity quota-summary host ordering keeps the Claude/GPT groups when the Gemini quota fallback fails (#190)": "passed",
+  "tests/unit/antigravity-quota-summary-hosts.test.js :: Antigravity quota-summary host ordering makes no per-model request when the summary already carries Gemini (#190)": "passed",
+  "tests/unit/antigravity-quota-summary-hosts.test.js :: Antigravity quota-summary host ordering restores Gemini groups from the daily per-model quota when summary drops them (#190)": "passed"
 }

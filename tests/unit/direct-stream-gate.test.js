@@ -79,6 +79,31 @@ describe("gateDirectResponseHead — SSE head scan", () => {
     expect(out).toContain("[DONE]");
   });
 
+  it("commits an Antigravity SSE stream with the real response envelope (#191)", async () => {
+    // Exact wire shape captured from daily-cloudcode-pa.googleapis.com:
+    // the candidates sit under `response`, not at the top level.
+    const gate = await gateDirectResponseHead(sseResponse([
+      'data: {"response":{"candidates":[{"content":{"role":"model","parts":[{"text":"收到"}]}}],"usageMetadata":{"promptTokenCount":37,"candidatesTokenCount":1,"totalTokenCount":117,"thoughtsTokenCount":79},"modelVersion":"gemini-4-hydrogen-sonar","responseId":"abc"},"traceId":"t1","metadata":{}}\n\n',
+      'data: {"response":{"candidates":[{"content":{"role":"model","parts":[{"thoughtSignature":"sig","text":""}]},"finishReason":"STOP"}],"usageMetadata":{"promptTokenCount":37,"candidatesTokenCount":1,"totalTokenCount":117}},"traceId":"t1","metadata":{}}\n\n',
+      "data: [DONE]\n\n",
+    ]), { deadlineMs: 5000 });
+    expect(gate.action).toBe("commit");
+    const out = await readAll(gate.response);
+    expect(out).toContain("收到");
+    expect(out).toContain("traceId");
+    expect(out).toContain("[DONE]");
+  });
+
+  it("reports retry for an Antigravity envelope with only an empty terminal (#191)", async () => {
+    const gate = await gateDirectResponseHead(sseResponse([
+      'data: {"response":{"candidates":[{"content":{"parts":[{"text":""}]},"finishReason":"SAFETY"}],"usageMetadata":{"promptTokenCount":37,"candidatesTokenCount":0}},"traceId":"t2","metadata":{}}\n\n',
+      "data: [DONE]\n\n",
+    ]), { deadlineMs: 5000 });
+    expect(gate.action).toBe("retry");
+    expect(gate.reason).toBe("empty-terminal");
+    expect(gate.usage).toEqual({ prompt_tokens: 37, completion_tokens: 0 });
+  });
+
   it("reports retry on an empty terminal and captures the usage frame", async () => {
     const gate = await gateDirectResponseHead(sseResponse([
       'data: {"choices":[{"delta":{"role":"assistant"}}]}\n\n',
