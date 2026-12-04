@@ -694,9 +694,15 @@ export default function OAuthModal({ isOpen, provider, providerInfo, onSuccess, 
       }
 
       const url = new URL(input);
-      const code = url.searchParams.get("code");
+      // Some portals (LobsterAI) decode return_to before appending code/state, so a raw "#"
+      // pushes code/state into the URL fragment. Fall back to scanning the whole string.
+      const scan = (key) => {
+        const m = input.match(new RegExp(`[?&#]${key}=([^&#\\s]+)`));
+        return m ? decodeURIComponent(m[1]) : null;
+      };
+      const code = url.searchParams.get("code") || scan("code");
       const token = url.searchParams.get("token");
-      const state = url.searchParams.get("state");
+      const state = url.searchParams.get("state") || scan("state");
       const errorParam = url.searchParams.get("error");
 
       if (errorParam) {
