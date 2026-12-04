@@ -209,6 +209,7 @@ const KNOWN_PROVIDER_NAMES = {
   "atomcode": "AtomCode",
   "clixad": "Clixad",
   "freepi": "FreePi",
+  "lobsterai": "LobsterAI",
   "xiaohuanxiong": "商汤小浣熊",
   "orcaterm": "OrcaTerm",
   "quwork": "QuWork",

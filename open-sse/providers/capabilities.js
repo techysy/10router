@@ -513,6 +513,15 @@ export const PROVIDER_CAPABILITIES = {
     maxOutput: model.maxOutput,
     tools: true,
   }])),
+  // LobsterAI 的 yd-fast 是服务端预设档（"balanced"，按会话解析到具体模型，
+  // 2026-12-04 解析为 deepseek-flash）。id 无家族线索，按 /api/models/available
+  // 行的 supportsImage/supportsThinking/contextWindow 写死，其余 id 走正常解析。
+  lobsterai: {
+    "yd-fast": {
+      vision: true, reasoning: true, thinkingFormat: "openai",
+      contextWindow: 400000, tools: true,
+    },
+  },
   // Kilo Gateway 的 `kilo-auto/*` 是**路由器档位**（上游自己决定落到哪个模型），
   // id 里没有任何模型家族线索，因此全部落 DEFAULT_CAPABILITIES（200K/64K、
   // vision:false）。kilo 官方条目给出了每档的实际承诺（2026-10-20 models.dev
