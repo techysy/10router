@@ -221,6 +221,13 @@ describe("AutoClaw wire helpers", () => {
     expect(autoclawRegionFor("autoclaw", { refreshToken: CN_REFRESH })).toBe("cn");
     expect(autoclawRegionFor("autoclaw-cn", { accessToken: "opaque" })).toBe("cn");
     expect(autoclawRegionFor("autoclaw", {})).toBe("intl");
+    // refreshed access tokens carry source_id "autoclawaccess_token" in both regions
+    const fakeJwt = (claims) => `x.${Buffer.from(JSON.stringify(claims)).toString("base64url")}.y`;
+    const refreshedAccess = fakeJwt({ source_id: "autoclawaccess_token" });
+    expect(autoclawRegionFor("autoclaw-cn", { accessToken: refreshedAccess })).toBe("cn");
+    expect(autoclawRegionFor("autoclaw", { accessToken: refreshedAccess })).toBe("intl");
+    expect(autoclawRegionFor("autoclaw", { accessToken: fakeJwt({ source_id: "agent_x" }) })).toBe("cn");
+    expect(autoclawRegionFor("autoclaw", { accessToken: refreshedAccess, providerSpecificData: { region: "cn" } })).toBe("cn");
     expect(bareToken("Bearer Bearer abc")).toBe("abc");
   });
 
