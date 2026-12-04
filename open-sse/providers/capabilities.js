@@ -521,6 +521,17 @@ export const PROVIDER_CAPABILITIES = {
       vision: true, reasoning: true, thinkingFormat: "openai",
       contextWindow: 400000, tools: true,
     },
+    // yd-ultra = "ultimate" 旗舰预设（同上，按 /api/models/available 行写死）。
+    "yd-ultra": {
+      vision: true, reasoning: true, thinkingFormat: "openai",
+      contextWindow: 400000, tools: true,
+    },
+    // Ark 连字符 id（2-1 而非 2.1，*seed-2.1-pro* 命中不到）；LobsterAI 目录行：
+    // supportsImage/supportsThinking=true，contextWindow 256000（转售上限，低于 TRAE 的 936k）。
+    "doubao-seed-2-1-pro-260915": {
+      vision: true, reasoning: true, thinkingFormat: "openai",
+      contextWindow: 256000,
+    },
   },
   // Kilo Gateway 的 `kilo-auto/*` 是**路由器档位**（上游自己决定落到哪个模型），
   // id 里没有任何模型家族线索，因此全部落 DEFAULT_CAPABILITIES（200K/64K、

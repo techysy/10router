@@ -179,3 +179,94 @@ export async function lobsterAIDailyCheckin(accessToken, { proxyOptions = null, 
     expiresAt: expiry,
     message: `签到成功 +${amount} 积分（累计 ${claimedDays} 天${expiry ? `，${expiry.slice(0, 10)} 到期` : ""}）`,
   };}
+
+// ── One-time startup credit (login bonus modal) ─────────────────────────────
+
+/**
+ * GET /api/client-activities/slot?placement=desktop_startup_modal&containerApiVersion=3
+ * for each desktop platform; returns the first available one-time-claim activity or null.
+ */
+export async function resolveLobsterAIStartupActivity(accessToken, proxyOptions = null) {
+  const a = LOBSTERAI_CONFIG.startupActivity;
+  for (const platform of a.platforms) {
+    const query = new URLSearchParams({
+      placement: a.placement,
+      clientVersion: LOBSTERAI_CONFIG.clientVersion,
+      containerApiVersion: String(a.containerApiVersion),
+      platform,
+    });
+    const data = await call(`/api/client-activities/slot?${query}`, accessToken, { proxyOptions });
+    const activity = data?.activity;
+    if (data?.slotState && data.slotState !== "available") continue;
+    if (!activity?.activityCode || activity.activityType !== a.activityType) continue;
+    return {
+      activityCode: activity.activityCode,
+      configRevision: Number(activity.configRevision) || 1,
+      title: activity.modalTitle || activity.cardTitle || null,
+      platform,
+    };
+  }
+  return null;
+}
+
+/**
+ * State-gated one-time claim: slot → context (active, !claimed, claimable,
+ * actions ∋ claim) → POST actions/claim. No-op when the slot is empty.
+ * @returns {{status:"claimed"|"already"|"none"|"unavailable", creditsGranted:number,
+ *            activityCode:string|null, expiresAt:string|null, message:string}}
+ */
+export async function lobsterAIStartupCreditClaim(accessToken, { proxyOptions = null, idempotencyKey = randomUUID() } = {}) {
+  const a = LOBSTERAI_CONFIG.startupActivity;
+  const activity = await resolveLobsterAIStartupActivity(accessToken, proxyOptions);
+  if (!activity) {
+    return { status: "none", creditsGranted: 0, activityCode: null, expiresAt: null, message: "当前没有登录送积分活动" };
+  }
+  const base = { activityCode: activity.activityCode, expiresAt: null };
+  const query = new URLSearchParams({ configRevision: String(activity.configRevision) });
+  const ctx = await call(
+    `/api/client-activities/${encodeURIComponent(activity.activityCode)}/context?${query}`,
+    accessToken,
+    { proxyOptions },
+  );
+  const st = ctx?.state || {};
+  const reward = Number(st.rewardCredits) || 0;
+  if (st.claimed === true) {
+    return { ...base, status: "already", creditsGranted: 0, expiresAt: st.expiresAt || null, message: "登录送积分已领取过" };
+  }
+  const canClaim = (ctx?.lifecycleState ? ctx.lifecycleState === "active" : true)
+    && st.claimable !== false
+    && Array.isArray(ctx?.actions) && ctx.actions.includes(a.actionId);
+  if (!canClaim) {
+    return { ...base, status: "unavailable", creditsGranted: 0, message: `登录送积分活动当前不可领取（${ctx?.lifecycleState || "no claim action"}）` };
+  }
+  let result;
+  try {
+    result = await call(
+      `/api/client-activities/${encodeURIComponent(activity.activityCode)}/actions/${a.actionId}`,
+      accessToken,
+      { method: "POST", body: { configRevision: activity.configRevision, idempotencyKey, payload: {} }, proxyOptions },
+    );
+  } catch (error) {
+    if (String(error?.code) === String(a.alreadyClaimedCode)) {
+      return { ...base, status: "already", creditsGranted: 0, message: "登录送积分已领取过" };
+    }
+    if (String(error?.code) === String(a.notActiveCode)) {
+      return { ...base, status: "unavailable", creditsGranted: 0, message: "登录送积分活动已结束或未开始" };
+    }
+    throw error;
+  }
+  // StartupCreditActionResponse: {replayed, result:{creditsGranted, expiresAt, periodKey}, context}
+  const r = result?.result || {};
+  if (result?.replayed === true) {
+    return { ...base, status: "already", creditsGranted: 0, expiresAt: r.expiresAt || null, message: "登录送积分已领取过" };
+  }
+  const amount = Number(r.creditsGranted ?? reward) || 0;
+  const expiry = typeof r.expiresAt === "string" ? r.expiresAt : null;
+  return {
+    ...base,
+    status: "claimed",
+    creditsGranted: amount,
+    expiresAt: expiry,
+    message: `领取登录送积分 +${amount}${expiry ? `（${expiry.slice(0, 10)} 到期）` : ""}`,
+  };
+}

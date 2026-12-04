@@ -19,8 +19,9 @@ import { buildLobsterAIUsage, lobsterExpiryToIso } from "../../open-sse/services
 import { LobsterAIExecutor, clearLobsterAIPresetCache } from "../../open-sse/executors/lobsterai.js";
 import { getExecutor } from "../../open-sse/executors/index.js";
 import { PROVIDERS } from "../../open-sse/config/providers.js";
-import lobsterai, { appendLobsterLoginParams, toLobsterLoopbackRedirect } from "../../src/lib/oauth/providers/lobsterai.js";
-import { getProvider } from "../../src/lib/oauth/providers/index.js";
+import lobsterai, { appendLobsterLoginParams, normalizeLobsterInviteCode, toLobsterLoopbackRedirect } from "../../src/lib/oauth/providers/lobsterai.js";
+import { generateAuthData, getProvider } from "../../src/lib/oauth/providers/index.js";
+import { LOBSTERAI_MODELS } from "../../open-sse/config/lobsterai.js";
 
 const jwt = (claims) => `e30.${Buffer.from(JSON.stringify(claims)).toString("base64url")}.sig`;
 const nowSec = () => Math.floor(Date.now() / 1000);
@@ -52,6 +53,40 @@ describe("LobsterAI OAuth provider (authorization code, loopback callback)", () 
     expect(redirect.pathname).toBe("/auth/callback");
     expect(redirect.port).toBe("20128");
     expect(redirect.searchParams.get("return_to")).toContain("electronLogin=success");
+  });
+
+  it("pre-fills a friend's invitation code on the portal login page", () => {
+    const url = lobsterai.buildAuthUrl(LOBSTERAI_CONFIG, "http://127.0.0.1:20128/auth/callback", "st8", undefined, { invitationCode: " KXQ6Ut " });
+    const hashQuery = new URLSearchParams(new URL(url).hash.split("?")[1]);
+    expect(hashQuery.get("invitationCode")).toBe("KXQ6Ut");
+    // Never leaks into the loopback callback / return_to.
+    expect(hashQuery.get("redirect_uri")).not.toContain("invitationCode");
+    expect(hashQuery.get("state")).toBe("st8");
+  });
+
+  it("drops a missing or malformed invitation code", () => {
+    for (const meta of [undefined, {}, { invitationCode: "" }, { invitationCode: "abc" }, { invitationCode: "ABCDEFG" }, { invitationCode: "AB C1D" }, { invitationCode: 123456 }]) {
+      const url = lobsterai.buildAuthUrl(LOBSTERAI_CONFIG, "http://127.0.0.1:20128/auth/callback", "st8", undefined, meta);
+      expect(new URLSearchParams(new URL(url).hash.split("?")[1]).has("invitationCode")).toBe(false);
+    }
+    expect(normalizeLobsterInviteCode("a1B2c3")).toBe("a1B2c3");
+    expect(normalizeLobsterInviteCode("a1B2c!")).toBe("");
+  });
+
+  it("routes /authorize meta (invitationCode) through generateAuthData", async () => {
+    const data = await generateAuthData("lobsterai", "http://127.0.0.1:20128/auth/callback", { invitationCode: "KXQ6Ut" });
+    const hashQuery = new URLSearchParams(new URL(data.authUrl).hash.split("?")[1]);
+    expect(hashQuery.get("invitationCode")).toBe("KXQ6Ut");
+    expect(hashQuery.get("state")).toBe(data.state);
+  });
+
+  it("static catalog carries both presets and the current free-tier ids", () => {
+    const ids = LOBSTERAI_MODELS.map((m) => m.id);
+    expect(new Set(ids).size).toBe(ids.length);
+    for (const id of ["yd-fast", "yd-ultra", "deepseek-flash", "kimi-k3", "MiniMax-M4", "qwen3.8-max", "glm-5.3"]) expect(ids).toContain(id);
+    // Paid-plan-only rows stay out of the static list.
+    for (const id of ["qwen4-max", "glm-5.4", "kimi-k3.1-pro-highspeed"]) expect(ids).not.toContain(id);
+    expect(PROVIDERS.lobsterai?.models?.map?.((m) => m.id) ?? ids).toEqual(expect.arrayContaining(["yd-ultra"]));
   });
 
   it("forces any dashboard redirect onto the 127.0.0.1 loopback shape", () => {

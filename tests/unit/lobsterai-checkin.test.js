@@ -20,7 +20,7 @@ vi.mock("../../src/sse/services/tokenRefresh.js", () => ({
 import { proxyAwareFetch } from "../../open-sse/utils/proxyFetch.js";
 import * as localDb from "../../src/lib/localDb.js";
 import { updateProviderCredentials } from "../../src/sse/services/tokenRefresh.js";
-import { lobsterAIDailyCheckin } from "../../open-sse/shared/lobsterai/account.js";
+import { lobsterAIDailyCheckin, lobsterAIStartupCreditClaim, resolveLobsterAIStartupActivity } from "../../open-sse/shared/lobsterai/account.js";
 import {
   buildLobsterAIUsage,
   buildLobsterAICheckinRow,
@@ -185,7 +185,8 @@ describe("claimLobsterAIDaily", () => {
     routeFetch([
       ["/api/auth/refresh", { method: "POST", res: () => ok({ accessToken: "new-a", refreshToken: "new-r" }) }],
       ["/api/client-activities/slot", {
-        res: (_u, init) => {
+        res: (u, init) => {
+          if (String(u).includes("desktop_startup_modal")) return ok({ slotState: "empty" });
           seen.push(init.headers.Authorization);
           return init.headers.Authorization === "Bearer old-a"
             ? json({ code: 40100, message: "登录已过期" }, 401)
@@ -214,6 +215,118 @@ describe("claimLobsterAIDaily", () => {
     const r = await claimLobsterAIDaily({ ...conn(), refreshToken: "dead-r" }, { proxyOptions: null, persistTokens: vi.fn(), persistResult: vi.fn() });
     expect(r).toMatchObject({ claimed: false, outcome: "failed" });
     expect(r.message).toMatch(/重新登录/);
+  });
+});
+
+describe("LobsterAI one-time startup credit (login bonus modal)", () => {
+  const STARTUP = {
+    activityCode: "startup-credit-2026-12", activityType: "one_time_credit_reward", placement: "desktop_startup_modal",
+    templateKey: "native_startup_credit_v1", configRevision: 3, modalTitle: "登录领积分",
+  };
+  const startupRoutes = ({ slot, context, claim }) => [
+    ["desktop_sidebar", { res: () => ok({ slotState: "empty" }) }],
+    ["desktop_startup_modal", { res: slot }],
+    [`/${STARTUP.activityCode}/context`, { res: context }],
+    [`/${STARTUP.activityCode}/actions/claim`, { method: "POST", res: claim }],
+  ];
+
+  it("asks the v3 startup slot for win32 then darwin and no-ops when both are empty", async () => {
+    const calls = routeFetch(startupRoutes({ slot: () => ok({ slotState: "empty", serverTime: "x" }) }));
+    const r = await lobsterAIStartupCreditClaim("tok");
+    expect(r).toMatchObject({ status: "none", creditsGranted: 0 });
+    const slotUrls = calls.map((c) => new URL(c.url));
+    expect(slotUrls).toHaveLength(2);
+    for (const [i, platform] of ["win32", "darwin"].entries()) {
+      expect(slotUrls[i].pathname).toBe("/api/client-activities/slot");
+      expect(slotUrls[i].searchParams.get("placement")).toBe("desktop_startup_modal");
+      expect(slotUrls[i].searchParams.get("containerApiVersion")).toBe("3");
+      expect(slotUrls[i].searchParams.get("platform")).toBe(platform);
+    }
+    expect(calls.some((c) => c.init?.method === "POST")).toBe(false);
+  });
+
+  it("ignores a slot carrying some other activity type", async () => {
+    routeFetch(startupRoutes({ slot: () => ok({ slotState: "available", activity: ACTIVITY }) }));
+    expect(await resolveLobsterAIStartupActivity("tok")).toBeNull();
+  });
+
+  it("falls through to darwin when only that platform has the activity", async () => {
+    routeFetch(startupRoutes({
+      slot: (u) => new URL(String(u)).searchParams.get("platform") === "darwin"
+        ? ok({ slotState: "available", activity: STARTUP }) : ok({ slotState: "empty" }),
+    }));
+    expect(await resolveLobsterAIStartupActivity("tok")).toMatchObject({ activityCode: STARTUP.activityCode, configRevision: 3, platform: "darwin" });
+  });
+
+  it("claims an active, claimable one-time reward with the client's action body", async () => {
+    const calls = routeFetch(startupRoutes({
+      slot: () => ok({ slotState: "available", activity: STARTUP }),
+      context: () => ok({ lifecycleState: "active", state: { claimed: false, claimable: true, rewardCredits: 1000 }, actions: ["claim"] }),
+      claim: () => ok({ replayed: false, result: { creditsGranted: 1000, expiresAt: "2026-12-31T15:59:59Z" } }),
+    }));
+    const r = await lobsterAIStartupCreditClaim("tok", { idempotencyKey: "k1" });
+    expect(r).toMatchObject({ status: "claimed", creditsGranted: 1000, activityCode: STARTUP.activityCode });
+    expect(r.message).toContain("+1000");
+    const post = calls.find((c) => c.init?.method === "POST");
+    expect(new URL(post.url).pathname).toBe(`/api/client-activities/${STARTUP.activityCode}/actions/claim`);
+    expect(JSON.parse(post.init.body)).toEqual({ configRevision: 3, idempotencyKey: "k1", payload: {} });
+    // Only one slot lookup: win32 already had it.
+    expect(calls.filter((c) => c.url.includes("/slot")).length).toBe(1);
+  });
+
+  it("never POSTs when already claimed, not claimable, or not active", async () => {
+    for (const ctx of [
+      { lifecycleState: "active", state: { claimed: true, claimable: false }, actions: [] },
+      { lifecycleState: "active", state: { claimed: false, claimable: false }, actions: [] },
+      { lifecycleState: "ended", state: { claimed: false, claimable: true }, actions: ["claim"] },
+    ]) {
+      const calls = routeFetch(startupRoutes({ slot: () => ok({ slotState: "available", activity: STARTUP }), context: () => ok(ctx) }));
+      const r = await lobsterAIStartupCreditClaim("tok");
+      expect(["already", "unavailable"]).toContain(r.status);
+      expect(calls.some((c) => c.init?.method === "POST")).toBe(false);
+    }
+  });
+
+  it("maps a replayed claim / AlreadyClaimed (51104) to already", async () => {
+    const base = {
+      slot: () => ok({ slotState: "available", activity: STARTUP }),
+      context: () => ok({ lifecycleState: "active", state: { claimed: false, claimable: true }, actions: ["claim"] }),
+    };
+    routeFetch(startupRoutes({ ...base, claim: () => ok({ replayed: true, result: { creditsGranted: 1000 } }) }));
+    expect(await lobsterAIStartupCreditClaim("tok")).toMatchObject({ status: "already", creditsGranted: 0 });
+    routeFetch(startupRoutes({ ...base, claim: () => json({ code: 51104, message: "already claimed" }) }));
+    expect(await lobsterAIStartupCreditClaim("tok")).toMatchObject({ status: "already", creditsGranted: 0 });
+  });
+
+  it("runs alongside the daily check-in and counts toward the header total", async () => {
+    localDb.getProviderConnections.mockResolvedValue([{ id: "s", provider: "lobsterai", isActive: true, accessToken: "a" }]);
+    localDb.getSettings.mockResolvedValue({ lobsteraiDailyDone: {} });
+    localDb.getProviderConnectionById.mockResolvedValue(null);
+    routeFetch([
+      ["desktop_sidebar", { res: () => ok({ slotState: "available", activity: ACTIVITY }) }],
+      ["desktop_startup_modal", { res: () => ok({ slotState: "available", activity: STARTUP }) }],
+      [`/${ACTIVITY.activityCode}/context`, { res: () => ok({ state: { claimedToday: true, claimedDays: 3 }, actions: [] }) }],
+      [`/${STARTUP.activityCode}/context`, { res: () => ok({ lifecycleState: "active", state: { claimed: false, claimable: true, rewardCredits: 500 }, actions: ["claim"] }) }],
+      [`/${STARTUP.activityCode}/actions/claim`, { method: "POST", res: () => ok({ replayed: false, result: { creditsGranted: 500 } }) }],
+    ]);
+    const [r] = await runLobsterAICheckinTick({ skipIfCheckedToday: false });
+    expect(r).toMatchObject({ status: "already", claimedAmount: 500 });
+    expect(r.startupCredit).toMatchObject({ status: "claimed", creditsGranted: 500, activityCode: STARTUP.activityCode });
+    expect(localDb.updateProviderConnection.mock.calls.at(-1)[1].providerSpecificData.lobsteraiStartupCredit)
+      .toMatchObject({ status: "claimed", creditsGranted: 500 });
+  });
+
+  it("a startup-slot failure does not fail the daily check-in", async () => {
+    const persistResult = vi.fn(async () => {});
+    routeFetch([
+      ["desktop_sidebar", { res: () => ok({ activity: ACTIVITY }) }],
+      ["desktop_startup_modal", { res: () => json({ code: 500, message: "down" }, 500) }],
+      ["/context", { res: () => ok({ state: { claimedToday: false, claimedDays: 0 }, actions: ["check_in"] }) }],
+      ["/actions/check_in", { method: "POST", res: () => ok({ replayed: false, result: { creditsGranted: 100, claimedDays: 1 } }) }],
+    ]);
+    const r = await claimLobsterAIDaily({ id: "c2", provider: "lobsterai", isActive: true, accessToken: "a" }, { proxyOptions: null, persistTokens: vi.fn(), persistResult });
+    expect(r).toMatchObject({ claimed: true, outcome: "checked-in", creditsGranted: 100 });
+    expect(r.startupCredit.status).toBe("failed");
   });
 });
 

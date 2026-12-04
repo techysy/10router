@@ -53,6 +53,13 @@ export const LOBSTERAI_CONFIG = {
     progressPath: "/api/invitation/progress",
     rewardCreditsPath: "/api/invitation/reward-credits",
     codePath: "/api/invitation/code",
+    // An invitee's code is only accepted at sign-in: the portal login page reads
+    // ?invitationCode= from its hash query, pre-fills 「输入好友的邀请码（选填）」
+    // (personal mode, maxlength 6) and posts it with the login to
+    // /api/auth/callback {source, username, invitationCode}. There is no
+    // post-login bind endpoint, and it only counts for a newly registered account.
+    loginParam: "invitationCode",
+    codePattern: "^[A-Za-z0-9]{6}$",
     shareUrl: "https://lobsterai.youdao.com/#/index?keyfrom=invitation",
   },
   // Desktop sidebar client activity (daily check-in, 100 credits/day). The
@@ -64,21 +71,55 @@ export const LOBSTERAI_CONFIG = {
     activityType: "daily_check_in",
     actionId: "check_in",
   },
+  // One-time "login bonus" startup modal (client activity native_startup_credit_v1,
+  // shared/activity/constants.ts). Empty most of the time; when a campaign is
+  // live the slot returns a one_time_credit_reward activity whose context lists
+  // the "claim" action. The client asks with its own process.platform, so both
+  // desktop platforms are tried.
+  startupActivity: {
+    placement: "desktop_startup_modal",
+    containerApiVersion: 3,
+    platforms: ["win32", "darwin"],
+    activityType: "one_time_credit_reward",
+    actionId: "claim",
+    // ActivityServerErrorCode.AlreadyClaimed / NotActive
+    alreadyClaimedCode: 51104,
+    notActiveCode: 51101,
+  },
   accessTokenLifetimeSeconds: 30 * 24 * 3600,
   requestTimeoutMs: 20000,
 };
 
 // Models a free account can use (GET /api/models/available, accessible:true,
-// 2026-12-04; yd-fast is the server-resolved "balanced" preset). The live
-// catalog (dashboard "Fetch models") lists every model
-// the signed-in plan can reach.
+// refreshed 2026-12-04 13:30 CST; yd-fast / yd-ultra are the server-resolved
+// "balanced" / "ultimate" presets). Accessibility follows the account's credit
+// mix: with reward-pool credits (daily check-in / invitation) a free account
+// unlocks this whole set, while a bare 300-credit account only reaches the
+// cheap tier (yd-fast, deepseek-*, glm-5.3-flash/flashx, MiniMax-M3).
+// Paid-plan-only rows (qwen4-max, glm-5.4, kimi-k3.1-pro-highspeed) are left out; the
+// live catalog (dashboard "Fetch models") lists every model the signed-in plan
+// can reach. /api/proxy/v1/models does not exist (404).
 export const LOBSTERAI_MODELS = [
   { id: "yd-fast", name: "LobsterAI 快速 (auto preset)", contextWindow: 400000 },
+  { id: "yd-ultra", name: "LobsterAI 旗舰 (auto preset)", contextWindow: 400000 },
   { id: "deepseek-flash", name: "DeepSeek-V4.1-Flash", contextWindow: 400000 },
-  { id: "deepseek-v4-flash", name: "DeepSeek-V4-Flash", contextWindow: 400000 },
   { id: "deepseek-v4-pro", name: "DeepSeek-V4-Pro", contextWindow: 1000000 },
-  { id: "deepseek-v4-flash-vision-exp", name: "DeepSeek-V4-Flash-Vision-Exp", contextWindow: 400000 },
-  { id: "glm-5.3-flash", name: "GLM-5.3-Flash", contextWindow: 1000000 },
+  { id: "qwen3.8-flash", name: "Qwen3.8-Flash", contextWindow: 1000000 },
   { id: "glm-5.3-flashx", name: "GLM-5.3-FlashX", contextWindow: 1000000 },
+  { id: "glm-5.3-flash", name: "GLM-5.3-Flash", contextWindow: 1000000 },
+  { id: "kimi-k3.1-pro", name: "Kimi-K3.1-Pro", contextWindow: 1048576 },
+  { id: "kimi-k2.8-preview", name: "Kimi-K2.8-Preview", contextWindow: 262144 },
+  { id: "MiniMax-M4", name: "MiniMax-M4", contextWindow: 400000 },
+  { id: "MiniMax-M3.1-Flash", name: "MiniMax-M3.1-Flash", contextWindow: 1000000 },
   { id: "MiniMax-M3", name: "MiniMax-M3", contextWindow: 1000000 },
+  { id: "doubao-seed-2-1-pro-260915", name: "Doubao-Seed-2.1-Pro", contextWindow: 256000 },
+  { id: "qwen3.8-omni-flash", name: "Qwen3.8-Omni-Flash", contextWindow: 1000000 },
+  { id: "deepseek-v4-flash-vision-exp", name: "DeepSeek-V4-Flash-Vision-Exp", contextWindow: 400000 },
+  { id: "deepseek-v4-flash", name: "DeepSeek-V4-Flash", contextWindow: 400000 },
+  { id: "qwen3.8-max", name: "Qwen3.8-Max", contextWindow: 1000000 },
+  { id: "qwen3.7-max", name: "Qwen3.7-Max", contextWindow: 1000000 },
+  { id: "qwen3.7-plus", name: "Qwen3.7-Plus", contextWindow: 1000000 },
+  { id: "glm-5.3", name: "GLM-5.3", contextWindow: 1000000 },
+  { id: "kimi-k3", name: "Kimi-K3", contextWindow: 1048576 },
+  { id: "glm-5.2", name: "GLM-5.2", contextWindow: 1000000 },
 ];

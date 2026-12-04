@@ -2,6 +2,9 @@
 //
 // 状态门控：slot → context（state.claimedToday）→ 未签才 POST actions/check_in，
 // 绝不盲打（见 open-sse/shared/lobsterai/account.js lobsterAIDailyCheckin）。
+// 同一轮顺带检查一次性「登录送积分」启动弹窗（placement=desktop_startup_modal，
+// containerApiVersion=3，win32/darwin 各查一次）：有 active 且可领取的
+// one_time_credit_reward 活动才 POST actions/claim，否则 no-op。
 // 当日闭环（checked-in / already）的连接 memoize 到设置项 lobsteraiDailyDone，
 // 当天不再重复；失败 / unavailable 不记，下一轮再试。Scheduler ticks every
 // ~2h (+ jitter). Setting key: lobsteraiCheckin（实验功能页开关，默认关闭）。
@@ -99,24 +102,54 @@ export async function claimLobsterAIDaily(conn, deps = {}) {
   if (!isEligibleLobsterAIConnection(conn)) {
     return { claimed: false, outcome: "ineligible", creditsGranted: 0, claimedDays: 0, expiresAt: null, message: "该连接没有可用的 LobsterAI 登录凭据" };
   }
-  const { lobsterAIDailyCheckin } = await import("open-sse/shared/lobsterai/account.js");
+  const { lobsterAIDailyCheckin, lobsterAIStartupCreditClaim } = await import("open-sse/shared/lobsterai/account.js");
   const proxyOptions = deps.proxyOptions !== undefined ? deps.proxyOptions : await proxyOptionsFor(conn);
   const persistTokens = deps.persistTokens || defaultPersistTokens;
   const persistResult = deps.persistResult || defaultPersistResult;
-  let r;
+  // Daily check-in and the one-time startup "login bonus" run on the same
+  // token; each failure stays its own (a 401 still triggers the shared refresh).
+  let pair;
   try {
-    r = await withLobsterAIToken(conn, (token) => lobsterAIDailyCheckin(token, { proxyOptions }), { proxyOptions, persistTokens });
+    pair = await withLobsterAIToken(conn, async (token) => {
+      let daily = null;
+      let dailyError = null;
+      try {
+        daily = await lobsterAIDailyCheckin(token, { proxyOptions });
+      } catch (e) {
+        if (e?.status === 401) throw e;
+        dailyError = e;
+      }
+      let startup;
+      try {
+        startup = await lobsterAIStartupCreditClaim(token, { proxyOptions });
+      } catch (e) {
+        if (e?.status === 401) throw e;
+        startup = { status: "failed", creditsGranted: 0, activityCode: null, expiresAt: null, message: e?.message || String(e) };
+      }
+      return { daily, dailyError, startup };
+    }, { proxyOptions, persistTokens });
   } catch (e) {
-    return { claimed: false, outcome: "failed", creditsGranted: 0, claimedDays: 0, expiresAt: null, message: e?.message || String(e) };
+    return { claimed: false, outcome: "failed", creditsGranted: 0, claimedDays: 0, expiresAt: null, message: e?.message || String(e), startupCredit: null };
   }
-  const outcome = r.status;
+  const { daily: r, dailyError, startup } = pair;
+  const startupCredit = {
+    status: startup.status,
+    creditsGranted: startup.creditsGranted || 0,
+    activityCode: startup.activityCode || null,
+    expiresAt: startup.expiresAt || null,
+    message: startup.message,
+  };
+  const startupNote = startup.status === "claimed" || startup.status === "failed" ? startup.message : "";
+  const outcome = dailyError ? "failed" : r.status;
+  const dailyMessage = dailyError ? (dailyError?.message || String(dailyError)) : r.message;
   const result = {
     claimed: outcome === "checked-in",
     outcome,
-    creditsGranted: r.claimedAmount || 0,
-    claimedDays: r.claimedDays || 0,
-    expiresAt: r.expiresAt || null,
-    message: r.message,
+    creditsGranted: dailyError ? 0 : r.claimedAmount || 0,
+    claimedDays: dailyError ? 0 : r.claimedDays || 0,
+    expiresAt: dailyError ? null : r.expiresAt || null,
+    message: [dailyMessage, startupNote].filter(Boolean).join("；"),
+    startupCredit,
   };
   try {
     await persistResult(conn, {
@@ -128,6 +161,17 @@ export async function claimLobsterAIDaily(conn, deps = {}) {
         message: result.message,
         at: new Date().toISOString(),
       },
+      ...(startup.status === "claimed" || startup.status === "already"
+        ? {
+            lobsteraiStartupCredit: {
+              activityCode: startupCredit.activityCode,
+              status: startup.status,
+              creditsGranted: startupCredit.creditsGranted,
+              expiresAt: startupCredit.expiresAt,
+              at: new Date().toISOString(),
+            },
+          }
+        : {}),
     });
   } catch { /* best-effort */ }
   return result;
@@ -154,7 +198,8 @@ export async function runLobsterAICheckinTick({ skipIfCheckedToday = true, nowMs
       label: label(conn),
       ...r,
       status,
-      claimedAmount: r.creditsGranted,
+      // Header button total includes a one-time startup bonus claimed this run.
+      claimedAmount: r.creditsGranted + (r.startupCredit?.status === "claimed" ? r.startupCredit.creditsGranted : 0),
       ...(status === "failed" ? { error: `${label(conn)}: ${r.message}` } : {}),
     });
     if (r.outcome === "checked-in" || r.outcome === "already") {

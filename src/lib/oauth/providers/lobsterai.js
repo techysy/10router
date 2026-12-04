@@ -35,21 +35,31 @@ export function toLobsterLoopbackRedirect(redirectUri) {
   return `http://127.0.0.1:${port || "20128"}${LOBSTERAI_CONFIG.callbackPath}`;
 }
 
+/** A friend's invitation code (6 letters/digits, case-sensitive) or "" when absent/invalid. */
+export function normalizeLobsterInviteCode(value) {
+  const code = typeof value === "string" ? value.trim() : "";
+  const pattern = new RegExp(LOBSTERAI_CONFIG.invite?.codePattern || "^[A-Za-z0-9]{6}$");
+  return pattern.test(code) ? code : "";
+}
+
 const lobsterai = {
   config: LOBSTERAI_CONFIG,
   flowType: "authorization_code",
   callbackPath: LOBSTERAI_CONFIG.callbackPath,
-  buildAuthUrl: (config, redirectUri, state) => {
+  buildAuthUrl: (config, redirectUri, state, _codeChallenge, meta = {}) => {
     const loopback = toLobsterLoopbackRedirect(redirectUri);
     // The official client appends return_to (back to the portal) to the callback;
     // the portal round-trips it, so the callback URL carries it before code/state.
     const returnTo = appendLobsterLoginParams(config.portalLoginUrl, { source: "electron", electronLogin: "success" });
     const callback = new URL(loopback);
     callback.searchParams.set("return_to", returnTo);
+    const invitationCode = normalizeLobsterInviteCode(meta?.invitationCode);
     return appendLobsterLoginParams(config.portalLoginUrl, {
       source: "electron",
       redirect_uri: callback.toString(),
       state,
+      // Pre-fills the portal's friend-invitation field; bound on first sign-up only.
+      ...(invitationCode ? { [config.invite?.loginParam || "invitationCode"]: invitationCode } : {}),
     });
   },
   exchangeToken: async (config, code) => {

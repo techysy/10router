@@ -31,6 +31,7 @@ export { default as XiaomiMimoAuthModal } from "./XiaomiMimoAuthModal";
 export { default as DeepaiAuthModal } from "./DeepaiAuthModal";
 export { default as IFlowCookieModal } from "./IFlowCookieModal";
 export { default as GitLabAuthModal } from "./GitLabAuthModal";
+export { default as LobsterAIAuthModal } from "./LobsterAIAuthModal";
 export { default as EditConnectionModal } from "./EditConnectionModal";
 export { default as AddCustomEmbeddingModal } from "./AddCustomEmbeddingModal";
 export { default as NoAuthProxyCard } from "./NoAuthProxyCard";
