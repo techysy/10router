@@ -65,20 +65,17 @@ function KeyEndpointDigestCard({ keys }) {
       </div>
       <div className="flex min-w-0 flex-col divide-y divide-border">
         {active.map(({ key: k, models, requests }) => (
-          <div key={k.id} className="flex min-w-0 flex-col gap-1 py-2 sm:flex-row sm:items-center sm:gap-4">
-            <div className="min-w-0 sm:w-48 sm:shrink-0">
-              <div className="truncate text-sm font-semibold" title={k.name}>{translateKeyName(k.name)}</div>
-              <div className="text-xs text-text-muted">
-                {requests ? `${requests} ${translate("requests")}` : "—"}
-              </div>
-            </div>
-            <div className="flex min-w-0 flex-1 flex-wrap items-center gap-x-3 gap-y-1" title={translate("Models used today")}>
-              {models.map((m) => (
-                <span key={`${m.rawModel}|${m.provider || ""}`} className="inline-flex min-w-0 items-center gap-1 rounded-md bg-primary/5 px-2 py-0.5 text-xs text-text-main" title={m.rawModel !== m.modelDisplay ? m.rawModel : undefined}>
+          <div key={k.id} className="flex min-w-0 items-center gap-3 overflow-x-auto whitespace-nowrap py-1.5 text-xs sm:gap-4 sm:text-sm" title={translate("Models used today")}>
+            <span className="shrink-0 font-semibold" title={k.name}>{translateKeyName(k.name)}</span>
+            <span className="shrink-0 text-text-muted">{requests ? `${requests} ${translate("requests")}` : "—"}</span>
+            <span className="min-w-0 flex-1 text-text-main">
+              {models.map((m, i) => (
+                <span key={`${m.rawModel}|${m.provider || ""}`} title={m.rawModel !== m.modelDisplay ? m.rawModel : undefined}>
+                  {i > 0 && <span className="mx-2 text-text-muted">·</span>}
                   {m.modelDisplay || m.rawModel}
                 </span>
               ))}
-            </div>
+            </span>
           </div>
         ))}
       </div>
