@@ -29,27 +29,46 @@ function formatTokenCount(n) {
   return String(n);
 }
 
-// Mirasim (and other agents) are pointed at 10Router with one of the API keys
-// created here. The usage rows carry the called endpoint (e.g. /v1/messages);
-// show each key's busiest endpoint today plus that endpoint's top model.
-function KeyEndpointDigest({ digest }) {
-  if (!digest || !digest.activeEndpoints) return null;
-  const top = digest.endpoints[0];
-  const model = top?.topModel;
+// Mirasim (and other agents) point at 10Router with one of the API keys created
+// here. The usage rows carry the endpoint each key called (e.g. /v1/messages).
+// Surface the per-key digest as a prominent card at the top of the page.
+function KeyEndpointDigestCard({ keys }) {
+  const active = (keys || []).filter((k) => (k.endpointDigest?.activeEndpoints || 0) > 0);
+  if (!active.length) return null;
   return (
-    <div className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-0.5 text-xs text-text-muted">
-      <span className="inline-flex items-center gap-1">
-        <span className="material-symbols-outlined text-[13px]">hub</span>
-        {translate("Active endpoints today")}: {digest.activeEndpoints}
-      </span>
-      {top && (
-        <span className="inline-flex min-w-0 items-center gap-1" title={`${top.endpoint}${model ? ` · ${model.rawModel}` : ""}`}>
-          <span className="material-symbols-outlined text-[13px]">trending_up</span>
-          <span className="truncate font-mono">{top.endpoint}</span>
-          {model && <span className="truncate">({model.modelDisplay || model.rawModel})</span>}
+    <Card>
+      <div className="mb-4 flex items-center gap-2">
+        <span className="material-symbols-outlined text-primary">hub</span>
+        <h2 className="text-lg font-semibold">{translate("API key endpoints today")}</h2>
+        <span className="rounded-full bg-primary/10 px-2 py-0.5 text-xs font-medium text-primary">
+          {translate("Active")}: {active.length}
         </span>
-      )}
-    </div>
+      </div>
+      <div className="grid min-w-0 grid-cols-1 gap-3 md:grid-cols-2 xl:grid-cols-3">
+        {active.map((key) => {
+          const digest = key.endpointDigest;
+          return (
+            <div key={key.id} className="min-w-0 rounded-lg border border-border bg-bg-alt/50 px-3 py-2">
+              <div className="truncate text-sm font-semibold" title={key.name}>{translateKeyName(key.name)}</div>
+              <div className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-0.5 text-xs text-text-muted">
+                <span className="inline-flex items-center gap-1">
+                  {translate("Active endpoints today")}: {digest.activeEndpoints}
+                </span>
+                {digest.endpoints.slice(0, 3).map((e) => {
+                  const model = e.topModel;
+                  return (
+                    <span key={e.endpoint} className="inline-flex min-w-0 items-center gap-1" title={`${e.endpoint}${model ? ` · ${model.rawModel}` : ""}`}>
+                      <span className="font-mono">{e.endpoint}</span>
+                      {model && <span className="truncate">({model.modelDisplay || model.rawModel})</span>}
+                    </span>
+                  );
+                })}
+              </div>
+            </div>
+          );
+        })}
+      </div>
+    </Card>
   );
 }
 
@@ -942,6 +961,8 @@ export default function APIPageClient({ machineId }) {
       {/* Gateway status bar: live requests / today / next reset at a glance */}
       <GatewayStatusBar />
 
+      <KeyEndpointDigestCard keys={keys} />
+
       {/* Endpoint Card */}
       <Card>
         <h2 className="text-lg font-semibold mb-4 flex items-center gap-2">
@@ -1337,7 +1358,6 @@ export default function APIPageClient({ machineId }) {
                   <p className="text-xs text-text-muted mt-1">
                     {translate("Created")} {new Date(key.createdAt).toLocaleDateString()}
                   </p>
-                  <KeyEndpointDigest digest={key.endpointDigest} />
                   {key.dailyTokenLimit ? (
                     <p className={`text-xs mt-1 ${(key.todayTokens || 0) >= key.dailyTokenLimit ? "text-red-500" : "text-text-muted"}`}>
                       {translate("Today")}: {formatTokenCount(key.todayTokens || 0)} / {formatTokenCount(key.dailyTokenLimit)} {translate("tokens")}

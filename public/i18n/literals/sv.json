@@ -209,5 +209,6 @@
   "Today": "Idag",
   "Est. Cost": "Est. kostnad",
   "The most recent request to this provider failed": "Den senaste förfrågan till denna leverantör misslyckades",
-  "Active endpoints today": "Active endpoints today"
+  "Active endpoints today": "Active endpoints today",
+  "API key endpoints today": "API key endpoints today"
 }
