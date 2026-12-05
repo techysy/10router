@@ -708,9 +708,18 @@ export async function handleChatCore({ body, modelInfo, credentials, log, onCred
   const trackDone = () => trackPendingRequest(model, provider, connectionId, false);
 
   // Provider forced streaming but client wants JSON
-  if (!clientRequestedStreaming && providerRequiresStreaming) {
-    const result = await handleForcedSSEToJson({ ...sharedCtx, providerResponse, sourceFormat, targetFormat: providerResponseFormat, customToolNames, toolNameMap, translateToClientFormat, trackDone, appendLog });
-    if (result) { streamController.handleComplete(); return result; }
+  // #192: also cover the inverse — the client asked for JSON and WE asked the
+  // provider for JSON (stream=false), yet the provider answered SSE anyway (an
+  // apiType=responses node ignores stream:false). The handler sniffs the body
+  // dialect and returns null for a non-SSE answer, so the true non-streaming
+  // branch below stays the owner of plain JSON responses.
+  if (!clientRequestedStreaming) {
+    const wantsJsonFromSSE = providerRequiresStreaming
+      || (providerResponse.headers.get("content-type") || "").includes("text/event-stream");
+    if (wantsJsonFromSSE) {
+      const result = await handleForcedSSEToJson({ ...sharedCtx, providerResponse, sourceFormat, targetFormat: providerResponseFormat, customToolNames, toolNameMap, translateToClientFormat, trackDone, appendLog });
+      if (result) { streamController.handleComplete(); return result; }
+    }
   }
 
   // True non-streaming response
