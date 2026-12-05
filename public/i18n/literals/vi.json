@@ -210,5 +210,6 @@
   "Est. Cost": "CP ước tính",
   "The most recent request to this provider failed": "Yêu cầu gần nhất tới nhà cung cấp này đã thất bại",
   "Active endpoints today": "Active endpoints today",
-  "API key endpoints today": "API key endpoints today"
+  "API key endpoints today": "API key endpoints today",
+  "Models used today": "Models used today"
 }

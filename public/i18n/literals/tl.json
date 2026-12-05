@@ -210,5 +210,6 @@
   "Est. Cost": "Tinatayang gastos",
   "The most recent request to this provider failed": "Nabigo ang pinakabagong kahilingan sa provider na ito",
   "Active endpoints today": "Active endpoints today",
-  "API key endpoints today": "API key endpoints today"
+  "API key endpoints today": "API key endpoints today",
+  "Models used today": "Models used today"
 }
