@@ -209,7 +209,5 @@
   "Today": "Hôm nay",
   "Est. Cost": "CP ước tính",
   "The most recent request to this provider failed": "Yêu cầu gần nhất tới nhà cung cấp này đã thất bại",
-  "Active endpoints today": "Active endpoints today",
-  "Top endpoint today": "Top endpoint today",
-  "Most used model": "Most used model"
+  "Active endpoints today": "Active endpoints today"
 }

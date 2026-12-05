@@ -209,7 +209,5 @@
   "Today": "Heute",
   "Est. Cost": "Geschätzte Kosten",
   "The most recent request to this provider failed": "Die letzte Anfrage an diesen Anbieter ist fehlgeschlagen",
-  "Active endpoints today": "Active endpoints today",
-  "Top endpoint today": "Top endpoint today",
-  "Most used model": "Most used model"
+  "Active endpoints today": "Active endpoints today"
 }

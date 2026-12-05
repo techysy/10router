@@ -231,7 +231,5 @@
   "Today": "今日",
   "Est. Cost": "推定コスト",
   "The most recent request to this provider failed": "このプロバイダーへの直近のリクエストは失敗しました",
-  "Active endpoints today": "Active endpoints today",
-  "Top endpoint today": "Top endpoint today",
-  "Most used model": "Most used model"
+  "Active endpoints today": "Active endpoints today"
 }

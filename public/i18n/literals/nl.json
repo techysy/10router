@@ -209,7 +209,5 @@
   "Today": "Vandaag",
   "Est. Cost": "Geschatte kosten",
   "The most recent request to this provider failed": "De meest recente aanvraag naar deze provider is mislukt",
-  "Active endpoints today": "Active endpoints today",
-  "Top endpoint today": "Top endpoint today",
-  "Most used model": "Most used model"
+  "Active endpoints today": "Active endpoints today"
 }

@@ -1,5 +1,5 @@
 import { NextResponse } from "next/server";
-import { getUsageStats, getDailyEndpointDigest } from "@/lib/usageDb";
+import { getUsageStats } from "@/lib/usageDb";
 
 const VALID_PERIODS = new Set(["today", "24h", "7d", "30d", "60d", "all"]);
 
@@ -14,11 +14,8 @@ export async function GET(request) {
       return NextResponse.json({ error: "Invalid period" }, { status: 400 });
     }
 
-    const [stats, endpointDigest] = await Promise.all([
-      getUsageStats(period),
-      getDailyEndpointDigest(),
-    ]);
-    return NextResponse.json({ ...stats, endpointDigest });
+    const stats = await getUsageStats(period);
+    return NextResponse.json(stats);
   } catch (error) {
     console.error("[API] Failed to get usage stats:", error);
     return NextResponse.json({ error: "Failed to fetch usage stats" }, { status: 500 });

@@ -209,7 +209,5 @@
   "Today": "आज",
   "Est. Cost": "अनुमानित लागत",
   "The most recent request to this provider failed": "इस प्रदाता का नवीनतम अनुरोध विफल रहा",
-  "Active endpoints today": "Active endpoints today",
-  "Top endpoint today": "Top endpoint today",
-  "Most used model": "Most used model"
+  "Active endpoints today": "Active endpoints today"
 }

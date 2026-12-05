@@ -209,7 +209,5 @@
   "Today": "Ma",
   "Est. Cost": "Becsült költség",
   "The most recent request to this provider failed": "A szolgáltatóhoz intézett legutóbbi kérés sikertelen volt",
-  "Active endpoints today": "Active endpoints today",
-  "Top endpoint today": "Top endpoint today",
-  "Most used model": "Most used model"
+  "Active endpoints today": "Active endpoints today"
 }

@@ -209,7 +209,5 @@
   "Today": "היום",
   "Est. Cost": "עלות משוערת",
   "The most recent request to this provider failed": "הבקשה האחרונה לספק זה נכשלה",
-  "Active endpoints today": "Active endpoints today",
-  "Top endpoint today": "Top endpoint today",
-  "Most used model": "Most used model"
+  "Active endpoints today": "Active endpoints today"
 }
