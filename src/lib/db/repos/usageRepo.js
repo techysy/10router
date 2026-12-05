@@ -376,6 +376,59 @@ function loadDaysInRange(adapter, maxDays) {
   return adapter.all(`SELECT dateKey, data FROM usageDaily WHERE dateKey >= ? ORDER BY dateKey ASC`, [cutoffKey]);
 }
 
+// Daily endpoint digest: 10Router is the endpoint called by agents (Claude
+// Code / Codex / Kimi Code…), so this rolls the day's raw usage rows up into
+// (1) how many distinct endpoints were active today and (2) the most-used
+// model per endpoint. Reads the same live-history table as getUsageStats'
+// `today` path; a new process has no in-memory cache to invalidate.
+export async function getDailyEndpointDigest() {
+  const db = await getAdapter();
+  const rows = db.all(
+    `SELECT endpoint, provider, model, promptTokens, completionTokens, tokens FROM usageHistory WHERE timestamp >= ?`,
+    [localStartOfDayIso()]
+  );
+  const endpoints = new Map();
+  for (const r of rows) {
+    const tokens = parseJson(r.tokens, {}) || {};
+    const promptTokens = tokens.prompt_tokens || tokens.input_tokens || r.promptTokens || 0;
+    const completionTokens = tokens.completion_tokens || tokens.output_tokens || r.completionTokens || 0;
+    // Rate-limit rejections are booked with zero tokens; they are not an
+    // actively used endpoint/model pair.
+    if (!promptTokens && !completionTokens) continue;
+
+    const endpoint = r.endpoint || "Unknown";
+    const rawModel = r.model || "unknown";
+    const key = `${rawModel}|${r.provider || "unknown"}`;
+    let bucket = endpoints.get(endpoint);
+    if (!bucket) {
+      bucket = { endpoint, requests: 0, tokens: 0, models: new Map() };
+      endpoints.set(endpoint, bucket);
+    }
+    bucket.requests++;
+    const total = promptTokens + completionTokens;
+    bucket.tokens += total;
+    const model = bucket.models.get(key) || {
+      rawModel, provider: r.provider || "", modelDisplay: modelDisplayName(r.provider, rawModel),
+      requests: 0, tokens: 0,
+    };
+    model.requests++;
+    model.tokens += total;
+    bucket.models.set(key, model);
+  }
+
+  const list = [...endpoints.values()].map((e) => {
+    const top = [...e.models.values()].sort((a, b) => b.tokens - a.tokens || b.requests - a.requests || a.rawModel.localeCompare(b.rawModel))[0];
+    return { endpoint: e.endpoint, requests: e.requests, tokens: e.tokens, topModel: top || null };
+  });
+  list.sort((a, b) => b.tokens - a.tokens || b.requests - a.requests || a.endpoint.localeCompare(b.endpoint));
+  return {
+    activeEndpoints: list.length,
+    requests: list.reduce((sum, e) => sum + e.requests, 0),
+    tokens: list.reduce((sum, e) => sum + e.tokens, 0),
+    endpoints: list,
+  };
+}
+
 export async function getUsageStats(period = "all") {
   const db = await getAdapter();
 

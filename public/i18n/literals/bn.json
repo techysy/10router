@@ -208,5 +208,8 @@
   "Requests with a session identifier stick to their model for 30 idle minutes regardless of this field; it only applies to requests without a session identifier, which fall back to time-based rotation. Empty = use the global setting (Settings page).": "সেশন আইডি আছে এমন অনুরোধ এই ফিল্ড নির্বিশেষে ৩০ মিনিট নিষ্ক্রিয়তা পর্যন্ত একই মডেলে থাকে; এটি শুধু সেশন আইডি নেই এমন অনুরোধের ক্ষেত্রে প্রযোজ্য, যারা সময়ভিত্তিক পর্যায়ক্রমে ফিরে যায়। ফাঁকা রাখলে বৈশ্বিক সেটিংস (সেটিংস পৃষ্ঠা) ব্যবহৃত হয়।",
   "Today": "আজ",
   "Est. Cost": "আনুমানিক খরচ",
-  "The most recent request to this provider failed": "এই প্রদানকারীর সর্বশেষ অনুরোধ ব্যর্থ হয়েছে"
+  "The most recent request to this provider failed": "এই প্রদানকারীর সর্বশেষ অনুরোধ ব্যর্থ হয়েছে",
+  "Active endpoints today": "Active endpoints today",
+  "Top endpoint today": "Top endpoint today",
+  "Most used model": "Most used model"
 }

@@ -208,5 +208,8 @@
   "Requests with a session identifier stick to their model for 30 idle minutes regardless of this field; it only applies to requests without a session identifier, which fall back to time-based rotation. Empty = use the global setting (Settings page).": "A munkamenet-azonosítóval rendelkező kérések a mezőtől függetlenül 30 perc tétlenségig a modelljükön maradnak; ez csak a munkamenet-azonosító nélküli, az időalapú váltásra visszatérő kérésekre vonatkozik. Üresen hagyva a globális beállítás érvényesül (Beállítások oldal).",
   "Today": "Ma",
   "Est. Cost": "Becsült költség",
-  "The most recent request to this provider failed": "A szolgáltatóhoz intézett legutóbbi kérés sikertelen volt"
+  "The most recent request to this provider failed": "A szolgáltatóhoz intézett legutóbbi kérés sikertelen volt",
+  "Active endpoints today": "Active endpoints today",
+  "Top endpoint today": "Top endpoint today",
+  "Most used model": "Most used model"
 }

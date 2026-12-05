@@ -24,6 +24,7 @@ import Badge from "./Badge";
 import Card from "./Card";
 import OverviewCards from "@/app/(dashboard)/dashboard/usage/components/OverviewCards";
 import UsageTable, { fmt, fmtTime } from "@/app/(dashboard)/dashboard/usage/components/UsageTable";
+import EndpointDigestCards from "@/app/(dashboard)/dashboard/usage/components/EndpointDigestCards";
 import dynamic from "next/dynamic";
 // Lazy-load: keeps @xyflow/react and recharts out of the initial bundle
 const ProviderTopology = dynamic(() => import("@/app/(dashboard)/dashboard/usage/components/ProviderTopology"), { ssr: false });
@@ -377,6 +378,9 @@ export default function UsageStats({ period: periodProp, setPeriod: setPeriodPro
             recentRequests: data.recentRequests,
             errorProvider: data.errorProvider,
             pending: data.pending,
+            // The server refreshes this digest on every full stats push; keep
+            // the last known value on lightweight (pending) pushes.
+            endpointDigest: data.endpointDigest || prev.endpointDigest,
           };
         });
         if (hasLoadedStats.current) setLoading(false);
@@ -551,6 +555,9 @@ export default function UsageStats({ period: periodProp, setPeriod: setPeriodPro
 
       {/* Overview cards */}
       {loading ? spinner : <OverviewCards stats={stats} />}
+
+      {/* 10Router is the endpoint agents call — today's active endpoints + their top models */}
+      {loading ? spinner : <EndpointDigestCards digest={stats.endpointDigest} />}
 
       {/* Provider topology + Recent Requests */}
       {loading ? spinner : (
