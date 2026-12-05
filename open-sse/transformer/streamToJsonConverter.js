@@ -12,15 +12,18 @@ function processSSEMessage(msg, state) {
 
   const eventMatch = msg.match(/^event:\s*(.+)$/m);
   const dataMatch = msg.match(/^data:\s*(.+)$/m);
-  if (!eventMatch || !dataMatch) return;
-
-  const eventType = eventMatch[1].trim();
-  const dataStr = dataMatch[1].trim();
-  if (dataStr === "[DONE]") return;
+  const dataStr = dataMatch ? dataMatch[1].trim() : "";
+  if (!dataStr || dataStr === "[DONE]") return;
 
   let parsed;
   try { parsed = JSON.parse(dataStr); }
   catch { return; }
+
+  // Proxies sometimes strip `event:` lines; the payload's own `type` field
+  // carries the same name on every Responses event, so fall back to it.
+  const eventType = (eventMatch ? eventMatch[1].trim() : "")
+    || (typeof parsed?.type === "string" ? parsed.type : "");
+  if (!eventType) return;
 
   if (eventType === "response.created") {
     state.responseId = parsed.response?.id || state.responseId;
@@ -36,6 +39,8 @@ function processSSEMessage(msg, state) {
     }
   } else if (eventType === "response.failed") {
     state.status = "failed";
+    // #192: surface WHY it failed — the error object rides under response.error.
+    if (parsed.response?.error) state.error = parsed.response.error;
   }
 }
 
@@ -98,6 +103,38 @@ export async function convertResponsesStreamToJson(stream) {
     created_at: state.created,
     status: state.status || "completed",
     output,
-    usage: state.usage
+    usage: state.usage,
+    ...(state.error ? { error: state.error } : {}),
   };
+}
+
+/**
+ * Detect the Responses-API SSE dialect from raw frames (#192). An
+ * apiType=responses node may answer a non-streaming chat request with
+ * Responses SSE — the chat-shaped aggregator must not swallow it silently.
+ */
+export function looksLikeResponsesSSE(rawSSE) {
+  for (const line of String(rawSSE || "").split(/\r?\n/)) {
+    if (/^event:\s*response\./.test(line)) return true;
+    if (!line.startsWith("data:")) continue;
+    const payload = line.slice(5).trim();
+    if (!payload || payload === "[DONE]") continue;
+    if (/^\{"type"\s*:\s*"response\./.test(payload)) return true;
+  }
+  return false;
+}
+
+/**
+ * Aggregate Responses SSE into the equivalent single `response` JSON object.
+ * Thin wrapper over convertResponsesStreamToJson for raw-text callers (the
+ * non-streaming handler has already consumed the body as text).
+ */
+export async function convertResponsesSSETextToJson(rawSSE) {
+  const stream = new ReadableStream({
+    start(controller) {
+      controller.enqueue(new TextEncoder().encode(String(rawSSE || "")));
+      controller.close();
+    },
+  });
+  return convertResponsesStreamToJson(stream);
 }

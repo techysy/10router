@@ -11,6 +11,7 @@ import { upstreamResponseHeaders } from "../../utils/upstreamHeaders.js";
 import { hasCompletedSSEChatTurn, isCompletedChatResponse } from "../../utils/completedChatTurn.js";
 import { HTTP_STATUS } from "../../config/runtimeConfig.js";
 import { parseSSEToOpenAIResponse } from "./sseToJsonHandler.js";
+import { looksLikeResponsesSSE, convertResponsesSSETextToJson } from "../../transformer/streamToJsonConverter.js";
 import { buildRequestDetail, extractRequestConfig, extractUsageFromResponse, saveUsageStats, formatDoneLine } from "./requestDetail.js";
 import { appendRequestLog, saveRequestDetail } from "@/lib/usageDb.js";
 import { decloakToolNames } from "../../utils/claudeCloaking.js";

@@ -335,13 +335,26 @@ function buildReasoningInputItem(msg) {
  * Convert OpenAI Chat Completions to OpenAI Responses API format
  */
 export function openaiToOpenAIResponsesRequest(model, body, stream, credentials) {
+  // #192: respect the caller's streaming intent. This translator used to
+  // hardcode stream:true — correct for the Responses upstreams of its era
+  // (codex and the other registry forceStream providers, which chatCore
+  // forces to stream anyway), but an apiType=responses openai-compatible
+  // node serving a non-streaming chat client inherited stream:true: the
+  // upstream answered with Responses SSE, and the non-streaming aggregator
+  // (a chat-`choices` parser) silently dropped every Responses event →
+  // HTTP 200 with empty content. chatCore passes its computed stream
+  // decision here; `stream !== false` keeps the historical default (true)
+  // for callers that omit the argument (zed executor, direct translator
+  // tests), and the registry forceStream providers are unaffected because
+  // chatCore hands stream:true to the translator for them.
+  const wantsStream = stream !== false;
   // Body already in Responses API format (e.g. Cursor CLI calling /chat/completions with input[])
-  if (body.input) return { ...body, model, stream: true };
+  if (body.input) return { ...body, model, stream: wantsStream };
 
   const result = {
     model,
     input: [],
-    stream: true,
+    stream: wantsStream,
     store: false
   };
 

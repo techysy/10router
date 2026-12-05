@@ -9,7 +9,7 @@
  * fetchAvailableModels fallback still covers "no host answers".
  */
 
-import { describe, expect, it, vi, beforeEach } from "vitest";
+import { describe, expect, it, vi, beforeEach, afterEach } from "vitest";
 
 const SUMMARY_GROUP_PAYLOAD = {
   groups: [
@@ -108,11 +108,20 @@ function geminiCalls() {
 
 describe("Antigravity quota-summary host ordering", () => {
   beforeEach(() => {
+    // GEMINI_QUOTA_PAYLOAD 的 resetTime 以 NOW (2026-12-01) 为锚点，而
+    // parseAntigravityGeminiQuota 按真实墙钟把「reset 距今 > 6h」判为 weekly。
+    // NOW 是过去日期：合入次日还能过，几天后 reset 全部过期 → weekly 桶
+    // 消失（2026-12-05 起 CI 红）。冻结时钟到 NOW，让窗口分类与墙钟脱钩。
+    vi.useFakeTimers({ now: NOW });
     proxyAwareFetch.mockClear();
     summaryHostBehavior.daily = () => jsonResponse(200, SUMMARY_GROUP_PAYLOAD);
     summaryHostBehavior.sandbox = () => jsonResponse(200, SUMMARY_GROUP_PAYLOAD);
     summaryHostBehavior.prod = () => jsonResponse(200, SUMMARY_GROUP_PAYLOAD);
     geminiQuotaBehavior = { status: 200, body: GEMINI_QUOTA_PAYLOAD };
+  });
+
+  afterEach(() => {
+    vi.useRealTimers();
   });
 
   it("queries the daily host first and stops there when it answers", async () => {
