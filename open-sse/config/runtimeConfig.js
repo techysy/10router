@@ -44,6 +44,14 @@ function envMs(name, def) {
   return Number.isFinite(n) && n > 0 ? n : def;
 }
 
+// Like envMs, but an explicit 0 is honoured (turns the feature off).
+function envMsOrZero(name, def) {
+  const raw = process.env[name];
+  if (raw == null || raw === "") return def;
+  const n = parseInt(raw, 10);
+  return Number.isFinite(n) && n >= 0 ? n : def;
+}
+
 function envUrl(name, def) {
   const raw = process.env[name]?.trim();
   return raw || def;
@@ -72,6 +80,18 @@ export const FETCH_CONNECT_TIMEOUT_MS = envMs("FETCH_CONNECT_TIMEOUT_MS", 60 * 1
 // before the combo loop hands off to the next member. Direct (non-combo)
 // requests are NOT affected — they keep FETCH_CONNECT_TIMEOUT_MS. Env: COMBO_PROBE_TIMEOUT_MS.
 export const COMBO_PROBE_TIMEOUT_MS = envMs("COMBO_PROBE_TIMEOUT_MS", 12 * 1000);
+
+// Prefill allowance for a combo probe. COMBO_PROBE_TIMEOUT_MS is a budget for
+// "time until response headers", and for an OpenAI-style upstream that window
+// includes prompt prefill: a live-but-slow member answering a 400KB agent turn
+// (~100k tokens) can easily need >12s before its first header, while a 1KB
+// probe on the same member answers in a few seconds. A flat 12s therefore cut
+// healthy members on exactly the long-context requests they serve, and the
+// same request sent to the model directly (60s) went through. Each KB of the
+// upstream body adds this many ms to the probe budget, capped at the member's
+// own delivery budget, so small requests keep the fast #176 hand-off and big
+// ones are not judged dead for prefilling. Env: COMBO_PROBE_MS_PER_KB (0 = off).
+export const COMBO_PROBE_MS_PER_KB = envMsOrZero("COMBO_PROBE_MS_PER_KB", 100);
 
 // Direct single-model pre-commit gate (issue #181). A 2xx stream that dies
 // before its first valuable content (silent filter, upstream stall, abrupt

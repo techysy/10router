@@ -11,7 +11,8 @@ import { getModelTargetFormat, getModelSupportedFormats, getModelStrip, getModel
 import { PROVIDERS } from "../config/providers.js";
 import { createErrorResult, parseUpstreamError, formatProviderError } from "../utils/error.js";
 import { upstreamResponseHeaders } from "../utils/upstreamHeaders.js";
-import { HTTP_STATUS, TOKEN_SAVER_HEADER, COMBO_PROBE_TIMEOUT_MS } from "../config/runtimeConfig.js";
+import { HTTP_STATUS, TOKEN_SAVER_HEADER, COMBO_PROBE_TIMEOUT_MS, FETCH_CONNECT_TIMEOUT_MS } from "../config/runtimeConfig.js";
+import { comboProbeBudgetMs } from "../services/comboProbeBudget.js";
 import { handleBypassRequest } from "../utils/bypassHandler.js";
 import { trackPendingRequest, appendRequestLog, saveRequestDetail } from "@/lib/usageDb.js";
 import { getExecutor } from "../executors/index.js";
@@ -74,7 +75,7 @@ export function stripContinuityFields(body) {
 // no-response-at-all failure with `transport` so the combo member breaker can
 // count it. Direct (non-combo) requests never set it: their delivery window,
 // retry ladder and error shape are untouched.
-export async function handleChatCore({ body, modelInfo, credentials, log, onCredentialsRefreshed, onCredentialsRefreshFailed, onRequestSuccess, onCompletedResponse, onDisconnect, clientRawRequest, connectionId, userAgent, apiKey, ccFilterNaming, rtkEnabled, headroomEnabled, headroomUrl, headroomCompressUserMessages, cavemanEnabled, cavemanLevel, ponytailEnabled, ponytailLevel, pxpipeEnabled, pxpipeMinChars, pxpipeTimeoutMs, pxpipeTransform, onPxpipeEvent, sourceFormatOverride, providerThinking, comboProbe = false, comboLegLabel = null }) {
+export async function handleChatCore({ body, modelInfo, credentials, log, onCredentialsRefreshed, onCredentialsRefreshFailed, onRequestSuccess, onCompletedResponse, onDisconnect, clientRawRequest, connectionId, userAgent, apiKey, ccFilterNaming, rtkEnabled, headroomEnabled, headroomUrl, headroomCompressUserMessages, cavemanEnabled, cavemanLevel, ponytailEnabled, ponytailLevel, pxpipeEnabled, pxpipeMinChars, pxpipeTimeoutMs, pxpipeTransform, onPxpipeEvent, sourceFormatOverride, providerThinking, comboProbe = false, comboLastSeat = false, comboLegLabel = null }) {
   // Preprocessing and translators mutate nested messages, tool results and
   // media blocks. Each attempt owns its body so a failed model/account cannot
   // strip input from the next fallback (or another parallel fusion attempt).
@@ -438,7 +439,17 @@ export async function handleChatCore({ body, modelInfo, credentials, log, onCred
   // #176: a combo seat gets the short probe budget and no in-executor transport
   // ladder. Both execute() call sites below use it, so the post-refresh retry
   // can't silently restore the full delivery window.
-  const probeOpts = comboProbe ? { timeoutMsOverride: COMBO_PROBE_TIMEOUT_MS, noTransportRetry: true } : {};
+  // Parity fix: the budget scales with the upstream body (prefill) and the last
+  // seat gets the direct budget — see comboProbeBudgetMs.
+  let probeOpts = {};
+  if (comboProbe) {
+    let bodyBytes = 0;
+    try { bodyBytes = Buffer.byteLength(JSON.stringify(translatedBody) || ""); } catch { bodyBytes = 0; }
+    const timeoutMsOverride = comboProbeBudgetMs({ bodyBytes, lastSeat: comboLastSeat, directBudgetMs: executor?.config?.timeoutMs || FETCH_CONNECT_TIMEOUT_MS });
+    // Last seat: no override and the normal retry ladder — identical to a direct call.
+    probeOpts = timeoutMsOverride ? { timeoutMsOverride, noTransportRetry: true } : {};
+    log?.debug?.("COMBO", `probe budget ${timeoutMsOverride || "direct"}${timeoutMsOverride ? "ms" : ""} · body=${bodyBytes}B${comboLastSeat ? " · last seat" : ""}`);
+  }
   try {
     const result = await executor.execute({ model, body: translatedBody, stream, credentials, providerSessionId: sessionSeed, clientTool, signal: streamController.signal, log, proxyOptions, onCredentialsRefreshed, ...probeOpts });
     providerResponse = result.response;
