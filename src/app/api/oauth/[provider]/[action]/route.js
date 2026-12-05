@@ -331,6 +331,11 @@ export async function POST(request, { params }) {
         const results = await runQuworkCheckinTick({ skipIfCheckedToday: false });
         return NextResponse.json({ success: true, results });
       }
+      if (provider === "lobsterai") {
+        const { runLobsterAICheckinTick } = await import("@/sse/services/lobsteraiCheckin.js");
+        const results = await runLobsterAICheckinTick({ skipIfCheckedToday: false });
+        return NextResponse.json({ success: true, results });
+      }
       if (provider === "qoder" || provider === "qoder-cn") {
         const { claimAllQoderAccounts } = await import("@/sse/services/qoderCheckin.js");
         const results = await claimAllQoderAccounts(provider);
@@ -627,7 +632,8 @@ export async function POST(request, { params }) {
       }
 
       // Cline and ClinePass use authorization_code without PKCE. Kimchi returns a browser token.
-      const noPkceExchangeProviders = ["cline", "clinepass", "kimchi"];
+      // LobsterAI exchanges a bare authCode (no client_id, no PKCE).
+      const noPkceExchangeProviders = ["cline", "clinepass", "kimchi", "lobsterai"];
       if (!code || !redirectUri || (!codeVerifier && !noPkceExchangeProviders.includes(provider))) {
         return NextResponse.json({ error: "Missing required fields" }, { status: 400 });
       }

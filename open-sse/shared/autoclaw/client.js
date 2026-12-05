@@ -84,13 +84,22 @@ export function autoclawRegionOfToken(token) {
   return /^agent/i.test(sid) ? "cn" : "intl";
 }
 
-/** Region for a connection: token claim first (refresh, then access), provider id second. */
+/**
+ * Region for a connection.
+ * 1. refresh-token claim (reliable: CN refresh tokens carry source_id agent*).
+ * 2. access-token claim only when it says CN — refreshed access tokens carry
+ *    source_id "autoclawaccess_token" in BOTH regions, so a non-agent access
+ *    claim proves nothing (usage callers often pass only the access token).
+ * 3. providerSpecificData.region ("cn" | "intl") when set.
+ * 4. provider id: autoclaw-cn → cn, otherwise intl.
+ */
 export function autoclawRegionFor(provider, credentials = {}) {
-  return (
-    autoclawRegionOfToken(credentials?.refreshToken) ||
-    autoclawRegionOfToken(credentials?.accessToken) ||
-    (provider === "autoclaw-cn" ? "cn" : "intl")
-  );
+  const fromRefresh = autoclawRegionOfToken(credentials?.refreshToken);
+  if (fromRefresh) return fromRefresh;
+  if (autoclawRegionOfToken(credentials?.accessToken) === "cn") return "cn";
+  const psdRegion = credentials?.providerSpecificData?.region;
+  if (psdRegion === "cn" || psdRegion === "intl") return psdRegion;
+  return provider === "autoclaw-cn" ? "cn" : "intl";
 }
 
 export function autoclawRegionConfig(region) {

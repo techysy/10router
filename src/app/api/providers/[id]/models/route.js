@@ -19,6 +19,8 @@ import { quworkLiveModels, quworkProbeInference } from "open-sse/shared/quwork/c
 import { resolveCursorModels } from "open-sse/services/cursorModels.js";
 import { resolveZedModels } from "open-sse/shared/zedAuth.js";
 import codexProvider from "open-sse/providers/registry/codex.js";
+import { buildLobsterAIHeaders, parseLobsterAIModels, refreshLobsterAIToken } from "open-sse/shared/lobsterai/auth.js";
+import { LOBSTERAI_CONFIG } from "open-sse/config/lobsterai.js";
 
 const GEMINI_CLI_MODELS_URL = "https://cloudcode-pa.googleapis.com/v1internal:fetchAvailableModels";
 
@@ -268,6 +270,16 @@ const PROVIDER_MODELS_CONFIG = {
     headers: { "Content-Type": "application/json" },
     authQuery: "key", // Use query param for API key
     parseResponse: (data) => data.models || []
+  },
+  // LobsterAI（有道龙虾）：账号可用的 Plan 模型目录（accessible:false 的付费款滤掉），
+  // 裸 id；401 走 /api/auth/refresh（双 token 轮换）后重试一次。
+  lobsterai: {
+    customResolver: buildOAuthResolver({
+      refreshFn: (conn) => refreshLobsterAIToken(conn.refreshToken),
+      fetchFn: (token) => fetch(LOBSTERAI_CONFIG.modelsUrl, { method: "GET", headers: buildLobsterAIHeaders(token) }),
+      parseFn: (data) => (Number(data?.code) === 0 ? parseLobsterAIModels(data?.data) : []),
+      errorLabel: "Failed to fetch LobsterAI models",
+    }),
   },
   codex: {
     customResolver: buildOAuthResolver({

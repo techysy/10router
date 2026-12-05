@@ -1670,5 +1670,16 @@
     "usage": {
       "url": "https://zcode.z.ai/api/v1/zcode-plan/billing/current"
     }
+  },
+  "lobsterai": {
+    "baseUrl": "https://lobsterai-server.youdao.com/api/proxy/v1/chat/completions",
+    "format": "openai",
+    "thinkingFormat": "openai",
+    "forceStream": true,
+    "headers": {
+      "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) LobsterAI/2026.12.3 Chrome/144.0.0.0 Electron/43.5.0 Safari/537.36",
+      "X-LobsterAI-Client-Capabilities": "virtual-models-v1,kimi-k3-agentic-v1,thinking-level-control-v1,upstream-error-details-v1,context-window-selection-v1",
+      "X-LobsterAI-Client-Version": "2026.12.3"
+    }
   }
 }

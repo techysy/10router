@@ -214,6 +214,20 @@ export default function ExperimentalClient() {
               }
             />
 
+            {/* LobsterAI（有道龙虾）每日积分礼 — client-activity check-in, gated on
+                context.state.claimedToday (never blind-fires check_in). */}
+            <CheckinCard
+              title={translate("LobsterAI auto daily check-in")}
+              desc={translate("Automatically claim the LobsterAI daily credit gift (100 credits) for every LobsterAI connection — checks today's state first, retried every ~2 hours until confirmed")}
+              checked={settings.lobsteraiCheckin === true}
+              onToggle={() =>
+                patch(
+                  { lobsteraiCheckin: !(settings.lobsteraiCheckin === true) },
+                  "Error toggling LobsterAI auto check-in:"
+                )
+              }
+            />
+
             {/* CodeBuddy CN auto daily check-in (shares the UI slot with import/export) */}
             <CheckinCard
               title={translate("CodeBuddy CN auto daily check-in")}

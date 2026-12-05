@@ -115,6 +115,11 @@ const DEFAULT_SETTINGS = {
   minimaxCheckin: false,
   // Daily-done memo for MiniMax: { [connectionId]: "YYYY-MM-DD" }
   minimaxDailyDone: {},
+  // Auto daily check-in for LobsterAI (有道龙虾) connections — the desktop
+  // sidebar 每日积分礼 client activity (100 credits/day, status-gated).
+  lobsteraiCheckin: false,
+  // Daily-done memo for LobsterAI: { [connectionId]: "YYYY-MM-DD" } (UTC+8 day)
+  lobsteraiDailyDone: {},
   // Provider-wide channel blocks: { [provider]: { until, lastAt, strikes } }.
   // Set when an upstream answers with a channel-scope error (e.g. CodeBuddy
   // 11128 "unapproved channel"): the failure belongs to the channel, so every

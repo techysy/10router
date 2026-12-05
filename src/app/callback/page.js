@@ -37,6 +37,14 @@ function CallbackContent() {
       window.location.origin, // Same origin (for most providers)
       "http://localhost:1455", // Codex specific port
     ];
+    // Loopback twin: providers that only accept a 127.0.0.1 redirect (LobsterAI)
+    // land here on 127.0.0.1 while the dashboard opener runs on localhost (or the
+    // reverse) — same machine, same port, different origin string.
+    const { protocol, hostname, port } = window.location;
+    if (hostname === "127.0.0.1" || hostname === "localhost") {
+      const twin = hostname === "127.0.0.1" ? "localhost" : "127.0.0.1";
+      expectedOrigins.push(`${protocol}//${twin}${port ? `:${port}` : ""}`);
+    }
 
     // Method 1: postMessage to opener (popup mode)
     // Send once per expected origin. The browser delivers the message only
