@@ -168,7 +168,11 @@ export class GithubExecutor extends BaseExecutor {
     const url = this.config.responsesUrl;
     const headers = this.buildHeaders(credentials, stream);
 
-    const transformedBody = openaiToOpenAIResponsesRequest(model, body, stream, credentials);
+    // Copilot's /responses only speaks SSE and the transform stream below
+    // expects Responses events, so pin stream:true here regardless of the
+    // client's intent — same pattern as executeWithMessagesEndpoint. chatCore
+    // drains the SSE into a JSON answer for non-streaming clients (see #192).
+    const transformedBody = openaiToOpenAIResponsesRequest(model, body, true, credentials);
 
     log?.debug("GITHUB", "Sending translated request to /responses");
 
