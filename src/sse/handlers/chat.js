@@ -197,7 +197,7 @@ async function handleChatRequest(request, clientRawRequest = null) {
           body,
           models: ordered,
           handleSingleModel: withCapacityAdapterStripping(
-            (b, m) => handleSingleModelChat(b, m, clientRawRequest, request, apiKey, { comboSeat: true, routingIdentity, comboLegLabel: m }),
+            (b, m, seat) => handleSingleModelChat(b, m, clientRawRequest, request, apiKey, { comboSeat: true, comboLastSeat: seat?.lastSeat === true, routingIdentity, comboLegLabel: m }),
             adapterAdded
           ),
           log,
@@ -221,7 +221,7 @@ async function handleChatRequest(request, clientRawRequest = null) {
       body,
       models: augmentedModels,
       handleSingleModel: withCapacityAdapterStripping(
-        (b, m) => handleSingleModelChat(b, m, clientRawRequest, request, apiKey, { comboSeat: true, routingIdentity, comboLegLabel: m }),
+        (b, m, seat) => handleSingleModelChat(b, m, clientRawRequest, request, apiKey, { comboSeat: true, comboLastSeat: seat?.lastSeat === true, routingIdentity, comboLegLabel: m }),
         adapterAdded
       ),
       log,
@@ -245,7 +245,7 @@ async function handleChatRequest(request, clientRawRequest = null) {
       body,
       models: soloAugmented,
       handleSingleModel: withCapacityAdapterStripping(
-        (b, m) => handleSingleModelChat(b, m, clientRawRequest, request, apiKey, { comboSeat: true, routingIdentity, comboLegLabel: m }),
+        (b, m, seat) => handleSingleModelChat(b, m, clientRawRequest, request, apiKey, { comboSeat: true, comboLastSeat: seat?.lastSeat === true, routingIdentity, comboLegLabel: m }),
         adapterAdded
       ),
       log,
@@ -273,7 +273,7 @@ async function handleChatRequest(request, clientRawRequest = null) {
  * `requestedModel` 是客户端要求的原始模型 id（可能带 [1m] 标记），与解析后的
  * 基础 id 分开传递：账号 enabledModels 勾选过滤按它判断（codex [1m]）。
  */
-async function handleSingleModelChat(body, modelStr, clientRawRequest = null, request = null, apiKey = null, { inferFallback = true, requestedModel = null, comboSeat = false, routingIdentity = null, comboLegLabel = null } = {}) {
+async function handleSingleModelChat(body, modelStr, clientRawRequest = null, request = null, apiKey = null, { inferFallback = true, requestedModel = null, comboSeat = false, comboLastSeat = false, routingIdentity = null, comboLegLabel = null } = {}) {
   const modelInfo = await getModelInfo(modelStr, { inferFallback });
 
   // If provider is null, this might be a combo name - check and handle
@@ -318,7 +318,7 @@ async function handleSingleModelChat(body, modelStr, clientRawRequest = null, re
         body,
         models: augmentedModels,
         handleSingleModel: withCapacityAdapterStripping(
-          (b, m) => handleSingleModelChat(b, m, clientRawRequest, request, apiKey, { comboSeat: true, routingIdentity, comboLegLabel: m }),
+          (b, m, seat) => handleSingleModelChat(b, m, clientRawRequest, request, apiKey, { comboSeat: true, comboLastSeat: seat?.lastSeat === true, routingIdentity, comboLegLabel: m }),
           adapterAdded
         ),
         log,
@@ -503,6 +503,8 @@ async function handleSingleModelChat(body, modelStr, clientRawRequest = null, re
       // #176: this walk is one SEAT of a combo — probe on the short budget, skip
       // the in-executor transport ladder, and let a no-answer failure be flagged.
       comboProbe: comboSeat,
+      // Last seat of the rotation: nobody to hand off to → direct budget.
+      comboLastSeat: comboSeat && comboLastSeat,
       // #173 collection: combo legs get their real streaming verdict logged from
       // onStreamComplete (the head-time "succeeded" is gone for streams), so the
       // leg label must reach the callback. Solo requests leave it null.

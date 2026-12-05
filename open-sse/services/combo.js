@@ -485,7 +485,7 @@ export async function handleComboChat({ body, models, handleSingleModel, log, co
     log.info("COMBO", `Trying model ${i + 1}/${rotatedModels.length}: ${modelStr}`);
 
     try {
-      const result = await handleSingleModel(body, modelStr);
+      const result = await handleSingleModel(body, modelStr, { lastSeat: i === rotatedModels.length - 1 });
 
       // #176 transport breaker verdict, BEFORE the zero-content / empty-retry
       // paths below (those also end in a `continue`, and must still record).
