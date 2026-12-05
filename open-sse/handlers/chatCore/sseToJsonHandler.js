@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import { convertResponsesStreamToJson } from "../../transformer/streamToJsonConverter.js";
+import { convertResponsesStreamToJson, convertResponsesSSETextToJson, looksLikeResponsesSSE } from "../../transformer/streamToJsonConverter.js";
 import { createErrorResult } from "../../utils/error.js";
 import { hasCompletedSSEChatTurn } from "../../utils/completedChatTurn.js";
 import { HTTP_STATUS } from "../../config/runtimeConfig.js";
@@ -249,16 +249,52 @@ export async function handleForcedSSEToJson({ providerResponse, sourceFormat, ta
   // Branch on the UPSTREAM format (targetFormat = format we spoke to the provider in),
   // not the client format: a Responses-API client behind a chat-native forced-streaming
   // provider still receives chat SSE chunks, which must go through the standard path.
-  const isCodexResponsesApi = isResponsesProvider(provider) || targetFormat === FORMATS.OPENAI_RESPONSES;
+  //
+  // #192: the second condition is dialect sniffing. A registry Responses provider
+  // always trips isCodexResponsesApi via isResponsesProvider/targetFormat, but an
+  // apiType=responses *node* (openai-compatible-*) has neither marker — it lands here
+  // only because the provider answered SSE to a JSON request, and its frames are
+  // Responses events the chat-shaped aggregator cannot read. Sniff the raw body so
+  // this branch owns every Responses-SSE answer instead of returning null and letting
+  // the chat parser drop every event into empty content.
+  const isCodexResponsesApi = isResponsesProvider(provider)
+    || targetFormat === FORMATS.OPENAI_RESPONSES
+    || looksLikeResponsesSSE(await providerResponse.clone().text());
   if (isCodexResponsesApi) {
     try {
       const jsonResponse = await convertResponsesStreamToJson(providerResponse.body);
+      // #192: response.failed used to return 200 with status:"failed" — the
+      // client read it as a successful empty answer. Surface the upstream
+      // error instead (its message when present, else the bare fact).
+      if (jsonResponse?.status === "failed" || jsonResponse?.error) {
+        const message = jsonResponse.error?.message || "Upstream Responses stream failed";
+        appendLog({ status: `FAILED ${HTTP_STATUS.BAD_GATEWAY}` });
+        return createErrorResult(HTTP_STATUS.BAD_GATEWAY, message, null, upstreamResponseHeaders(providerResponse.headers));
+      }
       if (jsonResponse?.status === "completed" && typeof onCompletedResponse === "function") {
         Promise.resolve().then(onCompletedResponse).catch((error) => {
           console.warn("[ChatCore] completed-response hook failed:", error?.message || error);
         });
       }
-      if (onRequestSuccess) await onRequestSuccess();
+
+      // #192: a completed-but-empty turn (no message text, no tool calls) is a
+      // silent upstream failure — the client would read it as success, log a
+      // 0-token fake success, and never retry. Fail loudly with a retryable
+      // 502 BEFORE any success is booked, so the combo/account fallback
+      // machinery treats it like any other dead upstream answer. Only reached
+      // when the stream LOOKED complete — a `failed` status returns its error
+      // above instead. Claude clients are exempt on purpose: a decision-stage
+      // Claude Code call relies on receiving an empty text block (never an
+      // invented one, see claude-forced-sse-json.test.js / issue #18).
+      const outputItems = Array.isArray(jsonResponse.output) ? jsonResponse.output : [];
+      const funcCallItems = outputItems.filter((item) => item.type === "function_call");
+      const hasToolCalls = funcCallItems.length > 0;
+      const { textContent } = pickAssistantMessageForChatCompletion(outputItems);
+      const turnCompleted = jsonResponse.status === "completed" || jsonResponse.status === "done";
+      if (turnCompleted && !textContent && !hasToolCalls && sourceFormat !== FORMATS.CLAUDE) {
+        appendLog({ status: "FAILED 502" });
+        return createErrorResult(HTTP_STATUS.BAD_GATEWAY, `Upstream ${provider}/${model} completed with empty content (no message text, no tool calls). The turn was treated as a failure instead of a 0-token empty success — retry, or switch provider/model.`);
+      }
 
       // `jsonResponse` is handed to the client verbatim just below, so the
       // estimated value stays in a separate variable — never written back.
@@ -281,7 +317,6 @@ export async function handleForcedSSEToJson({ providerResponse, sourceFormat, ta
         + (usage.cache_read_input_tokens || usage.cached_tokens || 0)
         + (usage.cache_creation_input_tokens || 0);
       const outTokensForLog = usage.completion_tokens ?? usage.output_tokens ?? 0;
-      const { msgItem, textContent } = pickAssistantMessageForChatCompletion(jsonResponse.output);
 
       saveRequestDetail(buildRequestDetail({
         ...ctx,
@@ -318,7 +353,6 @@ export async function handleForcedSSEToJson({ providerResponse, sourceFormat, ta
       let finalResp;
 
       // Extract tool calls from Responses API output (function_call items)
-      const funcCallItems = (jsonResponse.output || []).filter(item => item.type === "function_call");
       const toolCalls = funcCallItems.map((item, idx) => ({
         id: item.call_id || `call_${item.name}_${Date.now()}_${idx}`,
         type: "function",
@@ -327,7 +361,6 @@ export async function handleForcedSSEToJson({ providerResponse, sourceFormat, ta
           arguments: typeof item.arguments === "string" ? item.arguments : JSON.stringify(item.arguments || {})
         }
       }));
-      const hasToolCalls = toolCalls.length > 0;
 
       if (sourceFormat === FORMATS.ANTIGRAVITY || sourceFormat === FORMATS.GEMINI || sourceFormat === FORMATS.GEMINI_CLI) {
         finalResp = {
