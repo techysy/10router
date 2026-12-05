@@ -359,6 +359,11 @@ export default function OAuthModal({ isOpen, provider, providerInfo, onSuccess, 
         // ——授权后浏览器跳到这个打不开的地址，用户复制地址栏完整 URL
         // 粘贴回来即 paste-callback。
         redirectUri = "http://localhost:62345";
+      } else if (provider === "lobsterai") {
+        // LobsterAI's portal only accepts http://127.0.0.1:<port>/auth/callback
+        // (desktop-client loopback shape); /auth/callback renders the same relay
+        // page as /callback. Remote dashboards fall back to pasting that URL.
+        redirectUri = `http://127.0.0.1:${appPort}/auth/callback`;
       } else {
         redirectUri = `http://localhost:${appPort}/callback`;
       }
@@ -569,6 +574,11 @@ export default function OAuthModal({ isOpen, provider, providerInfo, onSuccess, 
 
       if (token || code) {
         callbackProcessedRef.current = true;
+        if (provider === "lobsterai" && state && authData?.state && state !== authData.state) {
+          setError("Sign-in state mismatch — start the LobsterAI sign-in again");
+          setStep("error");
+          return;
+        }
         await exchangeTokens(token || code, state);
       }
     };
@@ -628,7 +638,7 @@ export default function OAuthModal({ isOpen, provider, providerInfo, onSuccess, 
       window.removeEventListener("storage", handleStorage);
       if (channel) channel.close();
     };
-  }, [authData, exchangeTokens]);
+  }, [authData, exchangeTokens, provider]);
 
   // Handle manual URL input
   const handleManualSubmit = async () => {
@@ -684,9 +694,15 @@ export default function OAuthModal({ isOpen, provider, providerInfo, onSuccess, 
       }
 
       const url = new URL(input);
-      const code = url.searchParams.get("code");
+      // Some portals (LobsterAI) decode return_to before appending code/state, so a raw "#"
+      // pushes code/state into the URL fragment. Fall back to scanning the whole string.
+      const scan = (key) => {
+        const m = input.match(new RegExp(`[?&#]${key}=([^&#\\s]+)`));
+        return m ? decodeURIComponent(m[1]) : null;
+      };
+      const code = url.searchParams.get("code") || scan("code");
       const token = url.searchParams.get("token");
-      const state = url.searchParams.get("state");
+      const state = url.searchParams.get("state") || scan("state");
       const errorParam = url.searchParams.get("error");
 
       if (errorParam) {
@@ -701,6 +717,10 @@ export default function OAuthModal({ isOpen, provider, providerInfo, onSuccess, 
               ? "No Kimchi token found in URL"
               : "No authorization code found in URL"
         );
+      }
+
+      if (provider === "lobsterai" && state && authData?.state && state !== authData.state) {
+        throw new Error("Sign-in state mismatch — this callback URL belongs to another sign-in attempt");
       }
 
       await exchangeTokens(token || code, state);
@@ -737,7 +757,9 @@ export default function OAuthModal({ isOpen, provider, providerInfo, onSuccess, 
       ? `${placeholderUrl.replace("code=...", "token=...")} or copied token`
       : provider === "junie"
           ? "http://localhost:62345/?code=..."
-          : placeholderUrl;
+          : provider === "lobsterai"
+            ? "http://127.0.0.1:20128/auth/callback?return_to=...&code=...&state=..."
+            : placeholderUrl;
 
   return (
     <Modal isOpen={isOpen} title={modalTitle} onClose={handleClose} size="lg">
@@ -891,6 +913,8 @@ export default function OAuthModal({ isOpen, provider, providerInfo, onSuccess, 
                     ? "If xAI shows a code instead of redirecting, paste that code here."
                     : isKimchiProvider
                       ? "After authorization, copy the full callback URL or token from your browser."
+                    : provider === "lobsterai"
+                      ? "After signing in, the browser opens http://127.0.0.1:…/auth/callback (it may fail to load on this machine). Copy that full URL from the address bar."
                     : "After authorization, copy the full URL from your browser."}
                 </p>
                 <Input

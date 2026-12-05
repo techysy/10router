@@ -196,6 +196,14 @@ async function runHeavyStartup() {
       .catch((e) => console.log("[QuworkCheckin] scheduler start failed:", e.message));
   }
 
+  // LobsterAI（有道龙虾）每日积分礼 auto check-in (client-activity context
+  // gate: claimedToday → skip). Opt-in; token renewal on 401 inside the claim.
+  if (settings.lobsteraiCheckin === true) {
+    import("@/sse/services/lobsteraiCheckin.js")
+      .then(({ startLobsterAICheckin }) => startLobsterAICheckin())
+      .catch((e) => console.log("[LobsterAICheckin] scheduler start failed:", e.message));
+  }
+
   // Croli 已下架（2026-11-28）：daily check-in 调度器随 registry 条目一并摘除；
   // 库里残留的 settings.croliCheckin 不再有任何消费者。
 

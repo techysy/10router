@@ -1,6 +1,7 @@
 import { PROVIDERS } from "../config/providers.js";
 import { mintCapySessionJwt } from "../shared/capy/client.js";
 import { refreshOrcaTermToken } from "../shared/orcaterm/auth.js";
+import { refreshLobsterAIToken } from "../shared/lobsterai/auth.js";
 import { refreshAtomCodeToken } from "../shared/atomcode/auth.js";
 import { OAUTH_ENDPOINTS, REFRESH_LEAD_MS } from "../config/appConstants.js";
 import {
@@ -212,6 +213,8 @@ const REFRESH_HANDLERS = {
   // Junie: form refresh; the returned id_token is the credential (see providers.js).
   junie: (c, log) => refreshJunieToken(c.refreshToken, log),
   orcaterm: (c, log) => refreshOrcaTermToken(c.refreshToken || c.accessToken, log),
+  // LobsterAI: JSON {refreshToken}; rotates both JWTs (see shared/lobsterai/auth.js).
+  lobsterai: (c, log) => refreshLobsterAIToken(c.refreshToken, log),
   atomcode: (c, log) => refreshAtomCodeToken(c.refreshToken, log),
   // QwenWork: device-token refresh, single-use rotation (see providers.js).
   qwenwork: (c, log) => refreshQwenWorkToken(c.refreshToken, "qwenwork", log),
