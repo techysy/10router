@@ -26,5 +26,10 @@ export default {
     { id: "zai-org/glm-5.1", name: "GLM 5.1" },
     { id: "moonshotai/kimi-k3", name: "Kimi K3" },
     { id: "moonshotai/kimi-k2.6", name: "Kimi K2.6" },
+    { id: "openai/gpt-image-2.6-flare/text-to-image", name: "GPT Image 2.6 Flare", params: ["n","size"], kind: "image" },
+    { id: "openai/gpt-image-2.5-flare/text-to-image", name: "GPT Image 2.5 Flare", params: ["n","size"], kind: "image" },
+    { id: "bytedance/seedream-v4.7/text-to-image", name: "Seedream 4.7", params: [], kind: "image" },
   ],
+  serviceKinds: ["llm","image"],
+  imageConfig: { baseUrl: "https://api.atlascloud.ai/api/v1" },
 };

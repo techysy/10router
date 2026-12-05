@@ -7,6 +7,7 @@ import comfyui from "./comfyui.js";
 import huggingface from "./huggingface.js";
 import nanobanana from "./nanobanana.js";
 import falAi from "./falAi.js";
+import atlascloud from "./atlascloud.js";
 import stabilityAi from "./stabilityAi.js";
 import blackForestLabs from "./blackForestLabs.js";
 import runwayml from "./runwayml.js";
@@ -36,6 +37,7 @@ const ADAPTERS = {
   nanobanana,
   antigravity,
   "fal-ai": falAi,
+  atlascloud,
   "stability-ai": stabilityAi,
   "black-forest-labs": blackForestLabs,
   runwayml,
