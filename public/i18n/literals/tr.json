@@ -209,5 +209,6 @@
   "Today": "Bugün",
   "Est. Cost": "Tah. maliyet",
   "The most recent request to this provider failed": "Bu sağlayıcıya en son istek başarısız oldu",
-  "Active endpoints today": "Active endpoints today"
+  "Active endpoints today": "Active endpoints today",
+  "API key endpoints today": "API key endpoints today"
 }

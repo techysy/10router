@@ -19,10 +19,11 @@ describe("API key endpoint digest wiring", () => {
     expect(keysApi).toContain("endpointDigest: endpointDigests[hash] || null");
   });
 
-  it("endpoint page renders the digest under each API key", () => {
-    expect(page).toContain("KeyEndpointDigest");
-    expect(page).toContain("<KeyEndpointDigest digest={key.endpointDigest} />");
+  it("endpoint page renders a prominent digest card above the API keys", () => {
+    expect(page).toContain("KeyEndpointDigestCard");
+    expect(page).toContain("<KeyEndpointDigestCard keys={keys} />");
     expect(page).toContain('translate("Active endpoints today")');
+    expect(page).not.toContain("<KeyEndpointDigest digest={key.endpointDigest} />");
   });
 });
 
@@ -30,12 +31,14 @@ describe("API key endpoint digest i18n", () => {
   it.each(locales.map((f) => [f]))("%s registers the digest label", (file) => {
     const table = JSON.parse(read(`public/i18n/literals/${file}`));
     expect(table["Active endpoints today"], file).toBeTruthy();
+    expect(table["API key endpoints today"], file).toBeTruthy();
   });
 
   it("zh-CN / zh-TW really translate it", () => {
     for (const file of ["zh-CN", "zh-TW"]) {
       const table = JSON.parse(read(`public/i18n/literals/${file}.json`));
       expect(table["Active endpoints today"]).not.toBe("Active endpoints today");
+      expect(table["API key endpoints today"]).not.toBe("API key endpoints today");
     }
   });
 });

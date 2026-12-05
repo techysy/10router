@@ -231,5 +231,6 @@
   "Today": "오늘",
   "Est. Cost": "예상 비용",
   "The most recent request to this provider failed": "이 공급자에 대한 최근 요청이 실패했습니다",
-  "Active endpoints today": "Active endpoints today"
+  "Active endpoints today": "Active endpoints today",
+  "API key endpoints today": "API key endpoints today"
 }

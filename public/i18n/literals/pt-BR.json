@@ -1001,5 +1001,6 @@
   "Requests with a session identifier stick to their model for 30 idle minutes regardless of this field; it only applies to requests without a session identifier, which fall back to time-based rotation. Empty = use the global setting (Settings page).": "Solicitações com identificador de sessão permanecem no mesmo modelo por até 30 minutos de inatividade, independentemente deste campo; ele se aplica apenas a solicitações sem identificador de sessão, que voltam à rotação por tempo. Vazio = usar a configuração global (página Configurações).",
   "Today": "Hoje",
   "The most recent request to this provider failed": "A solicitação mais recente a este provedor falhou",
-  "Active endpoints today": "Active endpoints today"
+  "Active endpoints today": "Active endpoints today",
+  "API key endpoints today": "API key endpoints today"
 }

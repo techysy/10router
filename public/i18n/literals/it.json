@@ -209,5 +209,6 @@
   "Today": "Oggi",
   "Est. Cost": "Costo stim.",
   "The most recent request to this provider failed": "La richiesta più recente a questo provider non è riuscita",
-  "Active endpoints today": "Active endpoints today"
+  "Active endpoints today": "Active endpoints today",
+  "API key endpoints today": "API key endpoints today"
 }

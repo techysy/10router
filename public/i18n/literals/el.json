@@ -209,5 +209,6 @@
   "Today": "Σήμερα",
   "Est. Cost": "Εκτ. κόστος",
   "The most recent request to this provider failed": "Το πιο πρόσφατο αίτημα σε αυτόν τον πάροχο απέτυχε",
-  "Active endpoints today": "Active endpoints today"
+  "Active endpoints today": "Active endpoints today",
+  "API key endpoints today": "API key endpoints today"
 }
