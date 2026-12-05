@@ -209,7 +209,5 @@
   "Today": "Hari ini",
   "Est. Cost": "Est. biaya",
   "The most recent request to this provider failed": "Permintaan terbaru ke penyedia ini gagal",
-  "Active endpoints today": "Active endpoints today",
-  "Top endpoint today": "Top endpoint today",
-  "Most used model": "Most used model"
+  "Active endpoints today": "Active endpoints today"
 }

@@ -2357,7 +2357,5 @@
   "The most recent request to this provider failed": "该服务商最近一次请求失败",
   "LobsterAI auto daily check-in": "LobsterAI 自动每日签到",
   "Automatically claim the LobsterAI daily credit gift (100 credits) for every LobsterAI connection — checks today's state first, retried every ~2 hours until confirmed": "为每个 LobsterAI（有道龙虾）连接自动领取每日积分礼（100 积分）——先查今日状态，每约 2 小时重试直到确认签到",
-  "Active endpoints today": "今日活跃端点",
-  "Top endpoint today": "今日活跃之最",
-  "Most used model": "最常用模型"
+  "Active endpoints today": "活跃端点"
 }

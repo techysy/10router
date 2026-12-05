@@ -376,59 +376,6 @@ function loadDaysInRange(adapter, maxDays) {
   return adapter.all(`SELECT dateKey, data FROM usageDaily WHERE dateKey >= ? ORDER BY dateKey ASC`, [cutoffKey]);
 }
 
-// Daily endpoint digest: 10Router is the endpoint called by agents (Claude
-// Code / Codex / Kimi Code…), so this rolls the day's raw usage rows up into
-// (1) how many distinct endpoints were active today and (2) the most-used
-// model per endpoint. Reads the same live-history table as getUsageStats'
-// `today` path; a new process has no in-memory cache to invalidate.
-export async function getDailyEndpointDigest() {
-  const db = await getAdapter();
-  const rows = db.all(
-    `SELECT endpoint, provider, model, promptTokens, completionTokens, tokens FROM usageHistory WHERE timestamp >= ?`,
-    [localStartOfDayIso()]
-  );
-  const endpoints = new Map();
-  for (const r of rows) {
-    const tokens = parseJson(r.tokens, {}) || {};
-    const promptTokens = tokens.prompt_tokens || tokens.input_tokens || r.promptTokens || 0;
-    const completionTokens = tokens.completion_tokens || tokens.output_tokens || r.completionTokens || 0;
-    // Rate-limit rejections are booked with zero tokens; they are not an
-    // actively used endpoint/model pair.
-    if (!promptTokens && !completionTokens) continue;
-
-    const endpoint = r.endpoint || "Unknown";
-    const rawModel = r.model || "unknown";
-    const key = `${rawModel}|${r.provider || "unknown"}`;
-    let bucket = endpoints.get(endpoint);
-    if (!bucket) {
-      bucket = { endpoint, requests: 0, tokens: 0, models: new Map() };
-      endpoints.set(endpoint, bucket);
-    }
-    bucket.requests++;
-    const total = promptTokens + completionTokens;
-    bucket.tokens += total;
-    const model = bucket.models.get(key) || {
-      rawModel, provider: r.provider || "", modelDisplay: modelDisplayName(r.provider, rawModel),
-      requests: 0, tokens: 0,
-    };
-    model.requests++;
-    model.tokens += total;
-    bucket.models.set(key, model);
-  }
-
-  const list = [...endpoints.values()].map((e) => {
-    const top = [...e.models.values()].sort((a, b) => b.tokens - a.tokens || b.requests - a.requests || a.rawModel.localeCompare(b.rawModel))[0];
-    return { endpoint: e.endpoint, requests: e.requests, tokens: e.tokens, topModel: top || null };
-  });
-  list.sort((a, b) => b.tokens - a.tokens || b.requests - a.requests || a.endpoint.localeCompare(b.endpoint));
-  return {
-    activeEndpoints: list.length,
-    requests: list.reduce((sum, e) => sum + e.requests, 0),
-    tokens: list.reduce((sum, e) => sum + e.tokens, 0),
-    endpoints: list,
-  };
-}
-
 export async function getUsageStats(period = "all") {
   const db = await getAdapter();
 
@@ -1735,4 +1682,68 @@ export async function sumAllApiKeyTokensSince(sinceIso) {
      GROUP BY apiKeyHash`,
     [sinceIso]
   );
+}
+
+// Per-key endpoint digest for the Endpoint & Key page. A 10Router API key is
+// the credential an agent (Mirasim, Claude Code, …) uses to call our gateway;
+// its own usage rows record which API endpoint was called. Group today's rows
+// by (key hash, endpoint) and name the busiest model inside each endpoint.
+// Zero-token rate-limit rejections are not active usage.
+export async function getAllApiKeyEndpointDigests(sinceIso) {
+  const db = await getAdapter();
+  const rows = db.all(
+    `SELECT apiKeyHash, endpoint, provider, model, promptTokens, completionTokens, tokens
+     FROM usageHistory
+     WHERE timestamp >= ? AND apiKeyHash IS NOT NULL`,
+    [sinceIso]
+  );
+  const byHash = new Map();
+  for (const r of rows) {
+    const t = parseJson(r.tokens, {}) || {};
+    const prompt = t.prompt_tokens || t.input_tokens || r.promptTokens || 0;
+    const completion = t.completion_tokens || t.output_tokens || r.completionTokens || 0;
+    const total = prompt + completion;
+    if (!total) continue;
+    const endpoint = r.endpoint || "Unknown";
+    const rawModel = r.model || "unknown";
+    let keyBucket = byHash.get(r.apiKeyHash);
+    if (!keyBucket) {
+      keyBucket = { requests: 0, tokens: 0, endpoints: new Map() };
+      byHash.set(r.apiKeyHash, keyBucket);
+    }
+    keyBucket.requests++;
+    keyBucket.tokens += total;
+    let ep = keyBucket.endpoints.get(endpoint);
+    if (!ep) {
+      ep = { endpoint, requests: 0, tokens: 0, models: new Map() };
+      keyBucket.endpoints.set(endpoint, ep);
+    }
+    ep.requests++;
+    ep.tokens += total;
+    const modelKey = `${rawModel}|${r.provider || "unknown"}`;
+    const model = ep.models.get(modelKey) || {
+      rawModel, provider: r.provider || "", modelDisplay: modelDisplayName(r.provider, rawModel),
+      requests: 0, tokens: 0,
+    };
+    model.requests++;
+    model.tokens += total;
+    ep.models.set(modelKey, model);
+  }
+  const result = {};
+  for (const [hash, key] of byHash) {
+    const endpoints = [...key.endpoints.values()].map((e) => {
+      const topModel = [...e.models.values()].sort(
+        (a, b) => b.tokens - a.tokens || b.requests - a.requests || a.rawModel.localeCompare(b.rawModel)
+      )[0] || null;
+      return { endpoint: e.endpoint, requests: e.requests, tokens: e.tokens, topModel };
+    });
+    endpoints.sort((a, b) => b.tokens - a.tokens || b.requests - a.requests || a.endpoint.localeCompare(b.endpoint));
+    result[hash] = {
+      activeEndpoints: endpoints.length,
+      requests: key.requests,
+      tokens: key.tokens,
+      endpoints,
+    };
+  }
+  return result;
 }

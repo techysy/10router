@@ -13,7 +13,7 @@ export {
   createProxyPool, updateProxyPool, deleteProxyPool,
   getApiKeys, getApiKeyById, getApiKeyByKey, createApiKey, updateApiKey, deleteApiKey, validateApiKey,
   normalizeDailyLimit, DAILY_LIMIT_MAX,
-  localStartOfDayIso, sumApiKeyTokensSince, sumAllApiKeyTokensSince,
+  localStartOfDayIso, sumApiKeyTokensSince, sumAllApiKeyTokensSince, getAllApiKeyEndpointDigests,
   getCombos, getComboById, getComboByName,
   createCombo, updateCombo, deleteCombo,
   getModelAliases, setModelAlias, deleteModelAlias,

@@ -209,7 +209,5 @@
   "Today": "اليوم",
   "Est. Cost": "التكلفة التقديرية",
   "The most recent request to this provider failed": "فشل أحدث طلب لهذا المزوّد",
-  "Active endpoints today": "Active endpoints today",
-  "Top endpoint today": "Top endpoint today",
-  "Most used model": "Most used model"
+  "Active endpoints today": "Active endpoints today"
 }

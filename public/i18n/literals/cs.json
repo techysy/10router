@@ -209,7 +209,5 @@
   "Today": "Dnes",
   "Est. Cost": "Odh. náklad",
   "The most recent request to this provider failed": "Poslední požadavek na tohoto poskytovatele selhal",
-  "Active endpoints today": "Active endpoints today",
-  "Top endpoint today": "Top endpoint today",
-  "Most used model": "Most used model"
+  "Active endpoints today": "Active endpoints today"
 }

@@ -209,7 +209,5 @@
   "Today": "Сьогодні",
   "Est. Cost": "Оцін. вартість",
   "The most recent request to this provider failed": "Останній запит до цього провайдера завершився помилкою",
-  "Active endpoints today": "Active endpoints today",
-  "Top endpoint today": "Top endpoint today",
-  "Most used model": "Most used model"
+  "Active endpoints today": "Active endpoints today"
 }

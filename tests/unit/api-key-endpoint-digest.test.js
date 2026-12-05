@@ -1,0 +1,71 @@
+// API key endpoint digest: the Endpoint & Key page shows, for each key we
+// created, which API endpoint (e.g. /v1/messages, i.e. mirasim calling 10Router)
+// was active today and which model that endpoint used most.
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
+import { describe, it, expect, beforeAll, afterAll } from "vitest";
+import { vi } from "vitest";
+
+const hashApiKey = async (key) => (await import("@/lib/db/crypto/apiKeyIdentity.js")).hashApiKey(key);
+
+const originalDataDir = process.env.DATA_DIR;
+let tempDir;
+let db;
+
+beforeAll(async () => {
+  tempDir = fs.mkdtempSync(path.join(os.tmpdir(), "10router-key-endpoint-"));
+  process.env.DATA_DIR = tempDir;
+  vi.resetModules();
+  db = await import("@/lib/db/index.js");
+  await db.initDb();
+});
+
+afterAll(() => {
+  try {
+    if (tempDir) fs.rmSync(tempDir, { recursive: true, force: true, maxRetries: 10, retryDelay: 50 });
+  } catch { /* OS temp reaper will collect it */ }
+  if (originalDataDir === undefined) delete process.env.DATA_DIR;
+  else process.env.DATA_DIR = originalDataDir;
+});
+
+describe("getAllApiKeyEndpointDigests", () => {
+  it("groups today's rows by API key and endpoint, with the busiest model per endpoint", async () => {
+    const stamp = new Date().toISOString();
+    let n = 0;
+    const add = async (hash, endpoint, model, prompt, completion) => {
+      await db.saveRequestUsage({
+        provider: "demo", model, endpoint, status: "ok", timestamp: stamp,
+        tokens: { prompt_tokens: prompt, completion_tokens: completion },
+        usageKey: `key-digest-${++n}`,
+        apiKey: hash,
+      });
+    };
+    // hash A: /v1/messages (mirasim-style client) uses two models; /v1/chat/completions one.
+    await add("hash-a", "/v1/messages", "claude-fable", 100, 20);
+    await add("hash-a", "/v1/messages", "claude-fable", 50, 10);
+    await add("hash-a", "/v1/messages", "gpt-astra", 10, 0);
+    await add("hash-a", "/v1/chat/completions", "gpt-astra", 5, 5);
+    // hash B: a different API key, one endpoint; rejected row with 0 tokens is noise.
+    await add("hash-b", "/v1/responses", "kimi-k3", 1, 1);
+    await add("hash-b", "/v1/responses", "kimi-k3", 0, 0);
+
+    const hashA = await hashApiKey("hash-a");
+    const hashB = await hashApiKey("hash-b");
+    const digests = await db.getAllApiKeyEndpointDigests(db.localStartOfDayIso());
+    expect(Object.keys(digests).sort()).toEqual([hashA, hashB].sort());
+    expect(digests[hashA]).toMatchObject({ activeEndpoints: 2, requests: 4, tokens: 200 });
+    expect(digests[hashA].endpoints[0]).toMatchObject({
+      endpoint: "/v1/messages", requests: 3, tokens: 190,
+      topModel: { rawModel: "claude-fable", requests: 2, tokens: 180 },
+    });
+    expect(digests[hashA].endpoints[1].topModel.rawModel).toBe("gpt-astra");
+    expect(digests[hashB]).toMatchObject({ activeEndpoints: 1, requests: 1, tokens: 2 });
+  });
+
+  it("returns an empty map when nobody called today", async () => {
+    const adapter = await (await import("@/lib/db/driver.js")).getAdapter();
+    adapter.run(`DELETE FROM usageHistory`);
+    expect(await db.getAllApiKeyEndpointDigests(db.localStartOfDayIso())).toEqual({});
+  });
+});

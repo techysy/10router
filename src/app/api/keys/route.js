@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server";
 import {
   getApiKeys, createApiKey,
-  sumAllApiKeyTokensSince, localStartOfDayIso, DAILY_LIMIT_MAX,
+  sumAllApiKeyTokensSince, getAllApiKeyEndpointDigests, localStartOfDayIso, DAILY_LIMIT_MAX,
 } from "@/lib/localDb";
 import { hashApiKey } from "@/lib/db/crypto/apiKeyIdentity.js";
 import { getConsistentMachineId } from "@/shared/utils/machineId";
@@ -31,21 +31,27 @@ function parseDailyTokenLimit(raw) {
 export async function GET() {
   try {
     const keys = await getApiKeys();
-    const limited = keys.filter((k) => k.dailyTokenLimit);
-    if (limited.length === 0) return NextResponse.json({ keys });
-
+    const since = localStartOfDayIso();
     let usageByHash = new Map();
+    let endpointDigests = {};
     try {
-      const rows = await sumAllApiKeyTokensSince(localStartOfDayIso());
+      const rows = await sumAllApiKeyTokensSince(since);
       usageByHash = new Map(rows.map((r) => [r.apiKeyHash, r.tokens]));
+      endpointDigests = await getAllApiKeyEndpointDigests(since);
     } catch (error) {
       console.log("Error aggregating per-key usage:", error);
     }
-    const out = keys.map((k) =>
-      k.dailyTokenLimit
-        ? { ...k, todayTokens: usageByHash.get(hashApiKey(k.key)) || 0 }
-        : k
-    );
+    const out = keys.map((k) => {
+      const hash = hashApiKey(k.key);
+      return {
+        ...k,
+        // Only keys with a cap need todayTokens; every key gets the endpoint
+        // digest so the Endpoint & Key page can show which client-facing API
+        // endpoint (e.g. /v1/messages) it actually served today.
+        ...(k.dailyTokenLimit ? { todayTokens: usageByHash.get(hash) || 0 } : {}),
+        endpointDigest: endpointDigests[hash] || null,
+      };
+    });
     return NextResponse.json({ keys: out });
   } catch (error) {
     console.log("Error fetching keys:", error);
