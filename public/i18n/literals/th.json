@@ -1400,5 +1400,6 @@
   "Requests with a session identifier stick to their model for 30 idle minutes regardless of this field; it only applies to requests without a session identifier, which fall back to time-based rotation. Empty = use the global setting (Settings page).": "คำขอที่มีรหัสเซสชันจะยึดติดกับโมเดลเดิมจนไม่มีการใช้งาน 30 นาที โดยไม่สนใจช่องนี้; ช่องนี้มีผลกับคำขอที่ไม่มีรหัสเซสชันเท่านั้น ซึ่งจะกลับไปใช้การหมุนเวียนตามเวลา หากเว้นว่างจะใช้การตั้งค่าสากล (หน้าการตั้งค่า)",
   "The most recent request to this provider failed": "คำขอล่าสุดไปยังผู้ให้บริการนี้ล้มเหลว",
   "Active endpoints today": "Active endpoints today",
-  "API key endpoints today": "API key endpoints today"
+  "API key endpoints today": "API key endpoints today",
+  "Models used today": "Models used today"
 }

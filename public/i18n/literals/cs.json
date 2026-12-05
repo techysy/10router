@@ -210,5 +210,6 @@
   "Est. Cost": "Odh. náklad",
   "The most recent request to this provider failed": "Poslední požadavek na tohoto poskytovatele selhal",
   "Active endpoints today": "Active endpoints today",
-  "API key endpoints today": "API key endpoints today"
+  "API key endpoints today": "API key endpoints today",
+  "Models used today": "Models used today"
 }

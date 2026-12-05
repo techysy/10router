@@ -210,5 +210,6 @@
   "Est. Cost": "Оцін. вартість",
   "The most recent request to this provider failed": "Останній запит до цього провайдера завершився помилкою",
   "Active endpoints today": "Active endpoints today",
-  "API key endpoints today": "API key endpoints today"
+  "API key endpoints today": "API key endpoints today",
+  "Models used today": "Models used today"
 }

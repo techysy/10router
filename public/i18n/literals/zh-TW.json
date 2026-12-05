@@ -1296,5 +1296,6 @@
   "LobsterAI auto daily check-in": "LobsterAI 自動每日簽到",
   "Automatically claim the LobsterAI daily credit gift (100 credits) for every LobsterAI connection — checks today's state first, retried every ~2 hours until confirmed": "為每個 LobsterAI（有道龍蝦）連線自動領取每日積分禮（100 積分）——先查今日狀態，每約 2 小時重試直到確認簽到",
   "Active endpoints today": "活躍端點",
-  "API key endpoints today": "API 金鑰端點（今日）"
+  "API key endpoints today": "API 金鑰端點（今日）",
+  "Models used today": "今日使用模型"
 }

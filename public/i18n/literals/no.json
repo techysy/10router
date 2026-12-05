@@ -210,5 +210,6 @@
   "Est. Cost": "Est. kostnad",
   "The most recent request to this provider failed": "Den siste forespørselen til denne leverandøren feilet",
   "Active endpoints today": "Active endpoints today",
-  "API key endpoints today": "API key endpoints today"
+  "API key endpoints today": "API key endpoints today",
+  "Models used today": "Models used today"
 }

@@ -210,5 +210,6 @@
   "Est. Cost": "अनुमानित लागत",
   "The most recent request to this provider failed": "इस प्रदाता का नवीनतम अनुरोध विफल रहा",
   "Active endpoints today": "Active endpoints today",
-  "API key endpoints today": "API key endpoints today"
+  "API key endpoints today": "API key endpoints today",
+  "Models used today": "Models used today"
 }

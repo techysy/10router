@@ -30,10 +30,29 @@ function formatTokenCount(n) {
 }
 
 // Mirasim (and other agents) point at 10Router with one of the API keys created
-// here. The usage rows carry the endpoint each key called (e.g. /v1/messages).
-// Surface the per-key digest as a prominent card at the top of the page.
+// here. The wire path (/v1/messages vs /v1/chat/completions) is plumbing, not
+// signal — what matters is which MODEL each key actually used today. Collect
+// the per-key model usage from the endpoint digest's top models and surface it
+// as a prominent card at the top of the page.
 function KeyEndpointDigestCard({ keys }) {
-  const active = (keys || []).filter((k) => (k.endpointDigest?.activeEndpoints || 0) > 0);
+  const active = (keys || [])
+    .map((k) => {
+      const digest = k.endpointDigest;
+      if (!digest?.activeEndpoints) return null;
+      const models = new Map();
+      for (const e of digest.endpoints || []) {
+        const m = e.topModel;
+        if (!m) continue;
+        const key = `${m.rawModel}|${m.provider || ""}`;
+        const cur = models.get(key) || { modelDisplay: m.modelDisplay, rawModel: m.rawModel, provider: m.provider, requests: 0, tokens: 0 };
+        cur.requests += m.requests || 0;
+        cur.tokens += m.tokens || 0;
+        models.set(key, cur);
+      }
+      const list = [...models.values()].sort((a, b) => b.tokens - a.tokens || b.requests - a.requests).slice(0, 3);
+      return { key: k, models: list, requests: digest.requests || 0 };
+    })
+    .filter(Boolean);
   if (!active.length) return null;
   return (
     <Card>
@@ -45,28 +64,23 @@ function KeyEndpointDigestCard({ keys }) {
         </span>
       </div>
       <div className="grid min-w-0 grid-cols-1 gap-3 md:grid-cols-2 xl:grid-cols-3">
-        {active.map((key) => {
-          const digest = key.endpointDigest;
-          return (
-            <div key={key.id} className="min-w-0 rounded-lg border border-border bg-bg-alt/50 px-3 py-2">
-              <div className="truncate text-sm font-semibold" title={key.name}>{translateKeyName(key.name)}</div>
-              <div className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-0.5 text-xs text-text-muted">
-                <span className="inline-flex items-center gap-1">
-                  {translate("Active endpoints today")}: {digest.activeEndpoints}
-                </span>
-                {digest.endpoints.slice(0, 3).map((e) => {
-                  const model = e.topModel;
-                  return (
-                    <span key={e.endpoint} className="inline-flex min-w-0 items-center gap-1" title={`${e.endpoint}${model ? ` · ${model.rawModel}` : ""}`}>
-                      <span className="font-mono">{e.endpoint}</span>
-                      {model && <span className="truncate">({model.modelDisplay || model.rawModel})</span>}
-                    </span>
-                  );
-                })}
-              </div>
+        {active.map(({ key: k, models, requests }) => (
+          <div key={k.id} className="min-w-0 rounded-lg border border-border bg-bg-alt/50 px-3 py-2">
+            <div className="truncate text-sm font-semibold" title={k.name}>{translateKeyName(k.name)}</div>
+            <div className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-0.5 text-xs text-text-muted">
+              <span className="inline-flex items-center gap-1">
+                {translate("Models used today")}: {requests ? `${requests} ${translate("requests")}` : "—"}
+              </span>
             </div>
-          );
-        })}
+            <div className="mt-1 flex flex-wrap gap-x-2 gap-y-0.5 text-xs">
+              {models.map((m) => (
+                <span key={`${m.rawModel}|${m.provider || ""}`} className="inline-flex min-w-0 items-center gap-1 text-text-main" title={m.rawModel !== m.modelDisplay ? m.rawModel : undefined}>
+                  {m.modelDisplay || m.rawModel}
+                </span>
+              ))}
+            </div>
+          </div>
+        ))}
       </div>
     </Card>
   );

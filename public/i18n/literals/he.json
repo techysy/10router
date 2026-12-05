@@ -210,5 +210,6 @@
   "Est. Cost": "עלות משוערת",
   "The most recent request to this provider failed": "הבקשה האחרונה לספק זה נכשלה",
   "Active endpoints today": "Active endpoints today",
-  "API key endpoints today": "API key endpoints today"
+  "API key endpoints today": "API key endpoints today",
+  "Models used today": "Models used today"
 }
