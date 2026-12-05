@@ -208,5 +208,8 @@
   "Requests with a session identifier stick to their model for 30 idle minutes regardless of this field; it only applies to requests without a session identifier, which fall back to time-based rotation. Empty = use the global setting (Settings page).": "Cerințele cu identificator de sesiune rămân la modelul lor până la 30 de minute de inactivitate, indiferent de acest câmp; se aplică doar cerințelor fără identificator de sesiune, care revin la rotația bazată pe timp. Gol = utilizează setarea globală (pagina Setări).",
   "Today": "Astăzi",
   "Est. Cost": "Cost estimat",
-  "The most recent request to this provider failed": "Cea mai recentă cerere către acest furnizor a eșuat"
+  "The most recent request to this provider failed": "Cea mai recentă cerere către acest furnizor a eșuat",
+  "Active endpoints today": "Active endpoints today",
+  "Top endpoint today": "Top endpoint today",
+  "Most used model": "Most used model"
 }

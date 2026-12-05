@@ -208,5 +208,8 @@
   "Requests with a session identifier stick to their model for 30 idle minutes regardless of this field; it only applies to requests without a session identifier, which fall back to time-based rotation. Empty = use the global setting (Settings page).": "בקשות עם מזהה הפעלה נשארות באותו דגם עד 30 דקות של חוסר פעילות, ללא קשר לשדה זה; הוא חל רק על בקשות ללא מזהה הפעלה, החוזרות לסבב לפי זמן. ריק = שימוש בהגדרה הכללית (עמוד ההגדרות).",
   "Today": "היום",
   "Est. Cost": "עלות משוערת",
-  "The most recent request to this provider failed": "הבקשה האחרונה לספק זה נכשלה"
+  "The most recent request to this provider failed": "הבקשה האחרונה לספק זה נכשלה",
+  "Active endpoints today": "Active endpoints today",
+  "Top endpoint today": "Top endpoint today",
+  "Most used model": "Most used model"
 }

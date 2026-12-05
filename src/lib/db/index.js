@@ -72,7 +72,7 @@ export {
 // Usage
 export {
   statsEmitter, trackPendingRequest, getActiveRequests,
-  saveRequestUsage, getUsageHistory, getUsageStats, getChartData, getUsageDashboard,
+  saveRequestUsage, getUsageHistory, getUsageStats, getChartData, getUsageDashboard, getDailyEndpointDigest,
   appendRequestLog, getRecentLogs,
   localStartOfDayIso, sumApiKeyTokensSince, sumAllApiKeyTokensSince,
 } from "./repos/usageRepo.js";

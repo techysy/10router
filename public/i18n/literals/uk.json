@@ -208,5 +208,8 @@
   "Requests with a session identifier stick to their model for 30 idle minutes regardless of this field; it only applies to requests without a session identifier, which fall back to time-based rotation. Empty = use the global setting (Settings page).": "Запити з ідентифікатором сесії залишаються на своїй моделі до 30 хвилин бездіяльності незалежно від цього поля; воно діє лише для запитів без ідентифікатора сесії, які повертаються до ротації за часом. Порожнє = використати глобальне налаштування (сторінка налаштувань).",
   "Today": "Сьогодні",
   "Est. Cost": "Оцін. вартість",
-  "The most recent request to this provider failed": "Останній запит до цього провайдера завершився помилкою"
+  "The most recent request to this provider failed": "Останній запит до цього провайдера завершився помилкою",
+  "Active endpoints today": "Active endpoints today",
+  "Top endpoint today": "Top endpoint today",
+  "Most used model": "Most used model"
 }

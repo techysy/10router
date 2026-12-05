@@ -208,5 +208,8 @@
   "Requests with a session identifier stick to their model for 30 idle minutes regardless of this field; it only applies to requests without a session identifier, which fall back to time-based rotation. Empty = use the global setting (Settings page).": "Τα αιτήματα με αναγνωριστικό συνεδρίας παραμένουν στο ίδιο μοντέλο για έως 30 λεπτά αδράνειας, ανεξάρτητα από αυτό το πεδίο· ισχύει μόνο για αιτήματα χωρίς αναγνωριστικό συνεδρίας, τα οποία επανέρχονται στην εναλλαγή βάσει χρόνου. Κενό = χρήση της καθολικής ρύθμισης (σελίδα Ρυθμίσεις).",
   "Today": "Σήμερα",
   "Est. Cost": "Εκτ. κόστος",
-  "The most recent request to this provider failed": "Το πιο πρόσφατο αίτημα σε αυτόν τον πάροχο απέτυχε"
+  "The most recent request to this provider failed": "Το πιο πρόσφατο αίτημα σε αυτόν τον πάροχο απέτυχε",
+  "Active endpoints today": "Active endpoints today",
+  "Top endpoint today": "Top endpoint today",
+  "Most used model": "Most used model"
 }

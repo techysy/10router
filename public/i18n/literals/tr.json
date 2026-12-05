@@ -208,5 +208,8 @@
   "Requests with a session identifier stick to their model for 30 idle minutes regardless of this field; it only applies to requests without a session identifier, which fall back to time-based rotation. Empty = use the global setting (Settings page).": "Oturum kimliği olan istekler, bu alan ne olursa olsun 30 dakika boşta kalmaya kadar aynı modelde kalır; yalnızca oturum kimliği olmayan, zamana dayalı dönüşe dönen istekler için geçerlidir. Boş = genel ayarı kullan (Ayarlar sayfası).",
   "Today": "Bugün",
   "Est. Cost": "Tah. maliyet",
-  "The most recent request to this provider failed": "Bu sağlayıcıya en son istek başarısız oldu"
+  "The most recent request to this provider failed": "Bu sağlayıcıya en son istek başarısız oldu",
+  "Active endpoints today": "Active endpoints today",
+  "Top endpoint today": "Top endpoint today",
+  "Most used model": "Most used model"
 }

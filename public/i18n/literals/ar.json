@@ -208,5 +208,8 @@
   "Requests with a session identifier stick to their model for 30 idle minutes regardless of this field; it only applies to requests without a session identifier, which fall back to time-based rotation. Empty = use the global setting (Settings page).": "الطلبات التي تحمل معرّف جلسة تلتزم بنفس النموذج لمدة 30 دقيقة من الخمول بغض النظر عن هذا الحقل؛ لا يسري إلا على الطلبات التي لا تحمل معرّف جلسة، وهي تعود إلى التناوب حسب الوقت. اتركه فارغًا لاستخدام الإعداد العام (صفحة الإعدادات).",
   "Today": "اليوم",
   "Est. Cost": "التكلفة التقديرية",
-  "The most recent request to this provider failed": "فشل أحدث طلب لهذا المزوّد"
+  "The most recent request to this provider failed": "فشل أحدث طلب لهذا المزوّد",
+  "Active endpoints today": "Active endpoints today",
+  "Top endpoint today": "Top endpoint today",
+  "Most used model": "Most used model"
 }

@@ -208,5 +208,8 @@
   "Requests with a session identifier stick to their model for 30 idle minutes regardless of this field; it only applies to requests without a session identifier, which fall back to time-based rotation. Empty = use the global setting (Settings page).": "Verzoeken met een sessie-ID blijven door dit veld heen tot 30 minuten inactiviteit bij hetzelfde model; het geldt alleen voor verzoeken zonder sessie-ID, die terugvallen op tijdgebaseerde rotatie. Leeg = de globale instelling gebruiken (pagina Instellingen).",
   "Today": "Vandaag",
   "Est. Cost": "Geschatte kosten",
-  "The most recent request to this provider failed": "De meest recente aanvraag naar deze provider is mislukt"
+  "The most recent request to this provider failed": "De meest recente aanvraag naar deze provider is mislukt",
+  "Active endpoints today": "Active endpoints today",
+  "Top endpoint today": "Top endpoint today",
+  "Most used model": "Most used model"
 }
