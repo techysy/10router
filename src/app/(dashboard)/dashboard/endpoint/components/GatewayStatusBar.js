@@ -27,7 +27,7 @@ function nextResetFromCache() {
     let next = null;
     for (const conn of connections) {
       for (const q of Array.isArray(conn?.quotas) ? conn.quotas : []) {
-        if (!windowKind(q)) continue;
+        if (!windowKind(q) && !(q?.credit === true && q?.detailOnly === true)) continue;
         const t = new Date(q.resetAt).getTime();
         if (Number.isFinite(t) && t > now && (next === null || t < next)) next = t;
       }

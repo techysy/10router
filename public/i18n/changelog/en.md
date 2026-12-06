@@ -2,6 +2,16 @@
 
 User-facing highlights per release. See [CHANGELOG.md](https://github.com/techysy/10router/blob/main/CHANGELOG.md) for the full developer log.
 
+## v1.8.6 (ships with next release)
+
+### ✨ New
+
+- **Credit view in Quota Windows**: switch from week / 5-hour windows to a credits timeline built from the local cache. It shows total credits and credits expiring in the next 7 days, with each one-shot pack labeled by its exact balance on both the bar and the account row. Cash wallets and recurring allowances never count as credits.
+
+### 🎨 UI
+
+- Home cards now share the compact gateway status bar language, with localized request counts and countdowns.
+
 ## v1.8.6 (2026-11-30)
 
 ### ✨ New

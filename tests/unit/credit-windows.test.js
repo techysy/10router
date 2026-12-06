@@ -1,0 +1,167 @@
+/**
+ * The quota timeline's "积分" view must count points, not cash, and only
+ * one-shot packs that really expire in the next seven days.
+ */
+import { describe, it, expect } from "vitest";
+import { readFileSync, readdirSync } from "node:fs";
+import { resolve, dirname } from "node:path";
+import { fileURLToPath } from "node:url";
+import {
+  isCashRow,
+  isCreditRow,
+  isExpiringCreditRow,
+  readCreditWindowsCache,
+  summarizeCreditWindows,
+  withCreditLanes,
+} from "../../src/shared/utils/creditWindows.js";
+import { buildTimelineRows, viewRange, windowStart, VIEWS } from "../../src/shared/utils/quotaWindows.js";
+
+const root = resolve(dirname(fileURLToPath(import.meta.url)), "../..");
+const locales = readdirSync(resolve(root, "public/i18n/literals")).filter((f) => f.endsWith(".json"));
+const CREDIT_KEYS = [
+  "Next 7 days",
+  "Credit windows",
+  "Total credits",
+  "Expiring in 7 days",
+  "Credits",
+  "Credit account",
+  "No credits expiring in the next 7 days",
+  "No credit expiry data yet — open the quota tracker once to cache it",
+];
+
+const NOW = new Date(2026, 11, 5, 12, 0).getTime();
+const inDays = (n) => new Date(NOW + n * 24 * 60 * 60 * 1000).toISOString();
+
+describe("credit row classification", () => {
+  it("keeps points rows and rejects cash/currency wallets", () => {
+    expect(isCreditRow({ name: "Balance （积分）" })).toBe(true);
+    expect(isCreditRow({ name: "Total Points", remaining: 100 })).toBe(true);
+    expect(isCreditRow({ name: "永久积分", isCreditBalance: true })).toBe(true);
+    expect(isCashRow({ name: "Balance (CNY)", remaining: 100 })).toBe(true);
+    expect(isCashRow({ name: "余额 (USD)" })).toBe(true);
+    expect(isCreditRow({ name: "Balance (USD)" })).toBe(false);
+    expect(isCreditRow({ name: "Balance (USD)", isCreditBalance: true })).toBe(false);
+  });
+
+  it("only counts one-shot credit packs with a future expiry inside 7 days", () => {
+    const pack = { name: "加油包积分", detailOnly: true, resetAt: inDays(3), remaining: 500 };
+    expect(isExpiringCreditRow(pack, NOW)).toBe(true);
+    expect(isExpiringCreditRow({ ...pack, resetAt: inDays(8) }, NOW)).toBe(false);
+    expect(isExpiringCreditRow({ ...pack, resetAt: inDays(-1) }, NOW)).toBe(false);
+    expect(isExpiringCreditRow({ ...pack, recurring: true }, NOW)).toBe(false);
+    expect(isExpiringCreditRow({ name: "每日赠送积分", detailOnly: true, resetAt: inDays(1) }, NOW)).toBe(false);
+  });
+});
+
+describe("summarizeCreditWindows", () => {
+  it("deduplicates cache + timeline and separates total from 7-day expiry", () => {
+    const row = { name: "到期积分", detailOnly: true, resetAt: inDays(2), remaining: 120, total: 200 };
+    const summary = summarizeCreditWindows({
+      quotaCache: {
+        c1: {
+          provider: "autoclaw",
+          quotas: [
+            { name: "Balance （积分）", isCreditBalance: true, remaining: 1000 },
+            { name: "Balance (CNY)", remaining: 88 },
+            { name: "每日赠送积分", recurring: true, resetAt: inDays(1), remaining: 100 },
+            row,
+          ],
+        },
+      },
+      connections: [{ id: "c1", provider: "autoclaw", quotas: [row] }],
+      now: NOW,
+    });
+    expect(summary.total).toBe(1120);
+    expect(summary.expiringTotal).toBe(120);
+    expect(summary.expiringCount).toBe(1);
+    expect(summary.providers).toBe(1);
+  });
+
+  it("returns an empty summary when neither cache has data", () => {
+    const summary = summarizeCreditWindows({ now: NOW });
+    expect(summary.total).toBe(0);
+    expect(summary.expiringTotal).toBe(0);
+    expect(summary.rows).toEqual([]);
+  });
+});
+
+describe("credit timeline view", () => {
+  it("reads both caches and only persists credit lanes onto their own account", () => {
+    const row = { name: "到期积分", detailOnly: true, resetAt: inDays(2), remaining: 120, total: 200 };
+    const storage = {
+      getItem: (k) => (k === "quotaCacheData"
+        ? JSON.stringify({ c1: { provider: "autoclaw", quotas: [row] } })
+        : k === "quotaWindowsCache"
+          ? JSON.stringify({ connections: [{ id: "c1", provider: "autoclaw", quotas: [row] }] })
+          : null),
+    };
+    const cached = readCreditWindowsCache(storage);
+    const summary = summarizeCreditWindows({ ...cached, now: NOW });
+    const conns = withCreditLanes([
+      { id: "c1", provider: "autoclaw", quotas: [row] },
+      { id: "c2", provider: "qoder", quotas: [] },
+    ], summary);
+    expect(conns[1].quotas).toEqual([]);
+    expect(conns[0].quotas.length).toBe(1); // already carried the row, no duplicate
+    expect(readCreditWindowsCache({ getItem: () => null })).toBeNull();
+  });
+
+  it("draws only expiring credit packs as credit lanes", () => {
+    const pack = { name: "到期积分", detailOnly: true, credit: true, resetAt: inDays(3), remaining: 500, total: 500 };
+    const { start, end } = viewRange("credit", NOW);
+    const rows = buildTimelineRows(
+      [{ id: "c1", provider: "autoclaw", quotas: [pack, { name: "Balance （积分）", isCreditBalance: true, remaining: 1000 }] }],
+      { view: "credit", rangeStart: start, rangeEnd: end, now: NOW },
+    );
+    expect(rows).toHaveLength(1);
+    expect(rows[0].lanes).toHaveLength(1);
+    expect(rows[0].lanes[0].kind).toBe("credit");
+    expect(rows[0].lanes[0].remaining).toBe(500);
+    expect(rows[0].chips[0].remaining).toBe(500);
+    expect(VIEWS.credit.kinds).toEqual(["credit"]);
+    expect(windowStart("credit", new Date(inDays(3)).getTime())).toBeLessThan(new Date(inDays(3)).getTime());
+  });
+});
+
+describe("credit window i18n", () => {
+  it.each(locales.map((f) => [f]))("%s parses and translates the credit view", (file) => {
+    const table = JSON.parse(readFileSync(resolve(root, `public/i18n/literals/${file}`), "utf8"));
+    if (file === "zh-CN.json" || file === "zh-TW.json") {
+      for (const key of CREDIT_KEYS) expect(table[key], `${file} ${key}`).toBeTruthy();
+      expect(table["Credit windows"]).not.toBe("Credit windows");
+      expect(table["Credits"]).not.toBe("Credits");
+    }
+  });
+});
+
+describe("real-world credit pack shape", () => {
+  it("counts a points headline and its dated one-shot lanes without double counting", () => {
+    const summary = summarizeCreditWindows({
+      quotaCache: {
+        lingxi: {
+          provider: "lingxi",
+          quotas: [
+            {
+              name: "智点余额",
+              used: 0,
+              total: 6000,
+              resetAt: inDays(3),
+              recurring: false,
+              displayRemaining: true,
+              isCreditBalance: true,
+              summarizesDetail: true,
+              expiringBatch: { remaining: 900, resetAt: inDays(3) },
+            },
+            { name: "12-08 到期 · 2 包", used: 0, total: 900, resetAt: inDays(3), giftPack: true, detailOnly: true },
+            { name: "12-09 到期", used: 0, total: 100, resetAt: inDays(4), giftPack: true, detailOnly: true },
+            { name: "更远到期 · 10 包", used: 0, total: 2000, resetAt: inDays(20), giftPack: true, detailOnly: true },
+          ],
+        },
+      },
+      now: NOW,
+    });
+    expect(summary.total).toBe(7000);
+    expect(summary.expiringTotal).toBe(1000);
+    expect(summary.expiringCount).toBe(2);
+  });
+});
