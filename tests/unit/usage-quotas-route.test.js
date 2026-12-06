@@ -132,3 +132,56 @@ describe("GET /api/usage/quotas", () => {
     expect(data.connections.find((c) => c.error === "boom")).toBeTruthy();
   });
 });
+
+describe("GET /api/usage/quotas flood guard", () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    mocks.getProviderConnections.mockResolvedValue(CONNS);
+    mocks.computeConnectionUsage.mockImplementation(async () => ({ status: 200, body: {} }));
+  });
+  afterEach(() => vi.useRealTimers());
+
+  const reqFrom = (ip, q = "") => ({ url: `http://localhost/api/usage/quotas${q}`, socket: { remoteAddress: ip } });
+
+  it("a client burst past the window budget gets 429 + Retry-After before any DB work", async () => {
+    const { GET } = await load();
+    let ok = 0, limited = 0;
+    for (let i = 0; i < 40; i++) {
+      const res = await GET(reqFrom("10.0.0.9"));
+      if (res.status === 429) {
+        limited++;
+        expect(res.headers.get("Retry-After")).toBeTruthy();
+        const body = await res.json();
+        expect(body.error).toMatch(/slow down/i);
+      } else {
+        ok++;
+      }
+    }
+    expect(ok).toBe(30);          // RATE_LIMIT_MAX per 10s window
+    expect(limited).toBe(10);
+    // The 429 path must not touch the DB at all — only the accepted calls did.
+    expect(mocks.getProviderConnections).toHaveBeenCalledTimes(30);
+  });
+
+  it("the budget resets after the window; other clients are unaffected", async () => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    const { GET } = await load();
+    for (let i = 0; i < 31; i++) await GET(reqFrom("10.0.0.9"));
+    expect((await GET(reqFrom("10.0.0.9"))).status).toBe(429);
+    // A different client still sails through while the flooder is blocked.
+    expect((await GET(reqFrom("10.0.0.10"))).status).toBe(200);
+    vi.setSystemTime(Date.now() + 10_001);
+    expect((await GET(reqFrom("10.0.0.9"))).status).toBe(200);
+  });
+
+  it("normal dashboard cadence (poll + manual refreshes) never trips the guard", async () => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    const { GET } = await load();
+    // Ten minutes of one-poll-per-minute plus a manual refresh each minute.
+    for (let minute = 0; minute < 10; minute++) {
+      expect((await GET(reqFrom("10.0.0.2"))).status).toBe(200);
+      expect((await GET(reqFrom("10.0.0.2", "?force=1"))).status).toBe(200);
+      vi.setSystemTime(Date.now() + 60_000);
+    }
+  });
+});
