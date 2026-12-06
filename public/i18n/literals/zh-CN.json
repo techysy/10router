@@ -1578,7 +1578,7 @@
   "Cash": "现金余额",
   "Cash (CNY)": "现金余额 (CNY)",
   "Expires": "过期",
-  "requests": "次请求",
+  "requests": "次",
   "MiniMax API key invalid or inactive. Use an active Token/Coding Plan key.": "MiniMax API 密钥无效或未激活。请使用有效的 Token/Coding Plan 密钥。",
   "Xiaomi MiMo Desktop not connected. Add credentials to view usage.": "小米 MiMo 桌面版未连接。请添加凭据以查看用量。",
   "MiMo Desktop is not signed in on this machine — sign in to it to read the weekly quota.": "本机未登录 MiMo 桌面版 —— 请登录后再读取每周额度。",
@@ -2359,5 +2359,13 @@
   "Automatically claim the LobsterAI daily credit gift (100 credits) for every LobsterAI connection — checks today's state first, retried every ~2 hours until confirmed": "为每个 LobsterAI（有道龙虾）连接自动领取每日积分礼（100 积分）——先查今日状态，每约 2 小时重试直到确认签到",
   "Active endpoints today": "活跃端点",
   "API key endpoints today": "API 密钥端点（今日）",
-  "Models used today": "今日使用模型"
+  "Models used today": "今日使用模型",
+  "Next 7 days": "未来 7 天",
+  "Credit windows": "积分窗口",
+  "Total credits": "总积分",
+  "Expiring in 7 days": "7 天内到期",
+  "Credits": "积分",
+  "Credit account": "积分账户",
+  "No credits expiring in the next 7 days": "未来 7 天没有即将到期的积分",
+  "No credit expiry data yet — open the quota tracker once to cache it": "暂无积分到期数据——先打开配额跟踪器缓存一次"
 }

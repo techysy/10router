@@ -1,15 +1,22 @@
 "use client";
 
 import { useEffect, useMemo, useState } from "react";
+import { getCurrentLocale, onLocaleChange, translate } from "@/i18n/runtime";
 import Link from "next/link";
 import PropTypes from "prop-types";
 import Card from "@/shared/components/Card";
 import ProviderIcon from "@/shared/components/ProviderIcon";
 import { meterFill, meterSolid } from "@/shared/components/QuotaMeter";
-import { translate, getCurrentLocale } from "@/i18n/runtime";
 import { translateQuotaName } from "@/shared/utils/quotaName";
 import { splitFamilyWindow } from "@/shared/utils/quotaRows";
 import { buildTimelineRows, viewRange, VIEWS, DAY_MS } from "@/shared/utils/quotaWindows";
+import {
+  QUOTA_WINDOWS_CACHE,
+  readCreditWindowsCache,
+  summarizeCreditWindows,
+  withCreditLanes,
+} from "@/shared/utils/creditWindows";
+import { fmtTokens } from "@/shared/utils/compactNumber";
 import { cn } from "@/shared/utils/cn";
 
 /**
@@ -31,7 +38,7 @@ import { cn } from "@/shared/utils/cn";
  * provider / account-status filters and bumps `refreshKey` from its refresh
  * button (that refetch uses ?force=1).
  */
-const CACHE_KEY = "quotaWindowsCache";
+const CACHE_KEY = QUOTA_WINDOWS_CACHE;
 const LEFT_COL = "w-[220px] shrink-0";
 
 function readCache() {
@@ -46,6 +53,22 @@ function readCache() {
 function writeCache(connections) {
   try {
     window.localStorage.setItem(CACHE_KEY, JSON.stringify({ connections, at: Date.now() }));
+  } catch {
+    // best effort
+  }
+}
+
+// One-shot credit packs that are not rows in quotaCacheData still belong on the
+// axis. Cache them as detailOnly quota rows so the gateway's reset chip and the
+// "积分" timeline read the same snapshot without an extra upstream call.
+function cacheCreditLanes(summary) {
+  if (!summary?.rows?.length) return;
+  try {
+    const raw = window.localStorage.getItem(CACHE_KEY);
+    const cache = raw ? JSON.parse(raw) : {};
+    cache.connections = withCreditLanes(Array.isArray(cache.connections) ? cache.connections : [], summary);
+    cache.at = Date.now();
+    window.localStorage.setItem(CACHE_KEY, JSON.stringify(cache));
   } catch {
     // best effort
   }
@@ -106,6 +129,7 @@ Segmented.propTypes = {
 function WindowBar({ win, lane, range, showLabel, view }) {
   // Same-day axis: the date is noise, the time is the information.
   const at = (t) => (view === "hours" ? hhmm(t) : `${mmdd(t)} ${hhmm(t)}`);
+  const fmtCredit = (n) => fmtTokens(n, getCurrentLocale());
   const span = range.end - range.start;
   const left = Math.max(0, (win.start - range.start) / span) * 100;
   const right = Math.min(1, (win.end - range.start) / span) * 100;
@@ -130,8 +154,9 @@ function WindowBar({ win, lane, range, showLabel, view }) {
   }
 
   const pct = Math.round(lane.pct);
-  const when = translate("resets {date}").replace("{date}", at(win.end));
-  const label = `${showLabel ? `${laneLabel(lane.name)} · ` : ""}${pct}% · ${when}`;
+  const credit = lane.kind === "credit";
+  const when = translate(credit ? "expires {date}" : "resets {date}").replace("{date}", at(win.end));
+  const label = `${showLabel ? `${laneLabel(lane.name)} · ` : ""}${credit ? `${fmtCredit(lane.remaining ?? 0)} ${translate("credits")} · ` : `${pct}% · `}${when}`;
   return (
     <div
       className={cn("absolute inset-y-0 overflow-hidden bg-black/[0.06] dark:bg-white/[0.08]", radius)}
@@ -166,25 +191,54 @@ export default function QuotaWindowTimeline({
   const [view, setView] = useState("week");
   const [offset, setOffset] = useState(0);
   const [now, setNow] = useState(null);
+  const [creditSummary, setCreditSummary] = useState(null);
+  const [, setLocaleTick] = useState(0);
 
-  // Paint from the browser cache, then revalidate. The clock starts in an
-  // effect too, so the server-rendered markup never carries a timestamp.
+  // Painting from cache is synchronous with mount; the clock and the language
+  // subscription start in effects so the server markup never carries a time.
+  useEffect(() => onLocaleChange(() => setLocaleTick((t) => t + 1)), []);
+
   useEffect(() => {
     let cancelled = false;
-    // First run paints from cache; a bumped refreshKey is an explicit refresh.
+    const paintCredits = (conns) => {
+      const cache = readCreditWindowsCache(window.localStorage);
+      if (!cache) return null;
+      const quota = cache.quotaCache || {};
+      if (conns) {
+        for (const c of conns) {
+          const known = quota[c.id];
+          if (Array.isArray(c.quotas) && (!known || !Array.isArray(known.quotas))) {
+            quota[c.id] = { provider: c.provider, quotas: c.quotas };
+          }
+        }
+      }
+      const summary = summarizeCreditWindows({ quotaCache: quota, connections: cache.connections, now: Date.now() });
+      if (!cancelled) setCreditSummary(summary);
+      cacheCreditLanes(summary);
+      return summary;
+    };
+    // The first paint never waits on the network: timeline snapshot + the
+    // quota card cache already hold everything the credit summary needs.
     const cached = refreshKey === 0 ? readCache() : null;
-    const load = async () => {
-      if (cached?.connections) setConnections(cached.connections);
+    const cachedCredit = readCreditWindowsCache(window.localStorage);
+    const cachedSummary = cachedCredit ? summarizeCreditWindows({ quotaCache: cachedCredit.quotaCache, connections: cachedCredit.connections, now: Date.now() }) : null;
+    (async () => {
+      if (cached?.connections) setConnections(withCreditLanes(cached.connections, cachedSummary));
       setNow(Date.now());
+      paintCredits(cached?.connections || null);
+    })();
+    const load = async () => {
       setRefreshing(true);
       try {
         const res = await fetch(`/api/usage/quotas${refreshKey > 0 ? "?force=1" : ""}`, { cache: "no-store" });
         const body = await res.json();
         if (!res.ok) throw new Error(body?.error || `HTTP ${res.status}`);
         if (cancelled) return;
-        setConnections(body.connections || []);
+        const summary = paintCredits(body.connections || []);
+        const conns = withCreditLanes(body.connections || [], summary);
+        setConnections(conns);
         setError(null);
-        writeCache(body.connections || []);
+        writeCache(conns);
       } catch (err) {
         if (!cancelled) setError(err.message || "Failed to load quotas");
       } finally {
@@ -192,10 +246,17 @@ export default function QuotaWindowTimeline({
       }
     };
     load();
-    const tick = setInterval(() => setNow(Date.now()), 60_000);
+    const tick = setInterval(() => {
+      const t = Date.now();
+      setNow(t);
+      paintCredits(null);
+    }, 60_000);
+    const onStorage = () => paintCredits(null);
+    window.addEventListener("storage", onStorage);
     return () => {
       cancelled = true;
       clearInterval(tick);
+      window.removeEventListener("storage", onStorage);
     };
   }, [refreshKey]);
 
@@ -213,8 +274,10 @@ export default function QuotaWindowTimeline({
 
   const range = useMemo(() => (now ? viewRange(view, now, offset) : null), [view, now, offset]);
   const rows = useMemo(
-    () => (range && connections ? buildTimelineRows(filtered, { view, rangeStart: range.start, rangeEnd: range.end }) : []),
-    [connections, filtered, view, range],
+    () => (range && connections
+      ? buildTimelineRows(filtered, { view, rangeStart: range.start, rangeEnd: range.end, now: now ?? 0 })
+      : []),
+    [connections, filtered, view, range, now],
   );
 
   const ticks = useMemo(() => {
@@ -231,16 +294,21 @@ export default function QuotaWindowTimeline({
   const subtitle = range
     ? view === "hours"
       ? `${mmdd(range.start)} ${hhmm(range.start)} – ${mmdd(range.end)} ${hhmm(range.end)}`
-      : `${mmdd(range.start)} – ${mmdd(range.end - DAY_MS)} · ${translate("two weeks")}`
+      : view === "credit"
+        ? `${mmdd(range.start)} – ${mmdd(range.end - DAY_MS)} · ${translate("Next 7 days")}`
+        : `${mmdd(range.start)} – ${mmdd(range.end - DAY_MS)} · ${translate("two weeks")}`
     : "";
+  const creditView = view === "credit";
+  const locale = getCurrentLocale();
+  const fmtCredit = (n) => fmtTokens(n, locale);
 
   return (
     <Card>
       <div className="mb-4 flex flex-wrap items-center gap-3">
         <div className="min-w-0 flex-1">
           <h2 className="flex items-center gap-2 text-lg font-semibold">
-            <span className="material-symbols-outlined text-[20px] text-primary">date_range</span>
-            {translate("Quota windows")}
+            <span className="material-symbols-outlined text-[20px] text-primary">{creditView ? "diamond" : "date_range"}</span>
+            {translate(creditView ? "Credit windows" : "Quota windows")}
             {refreshing && (
               <span className="material-symbols-outlined animate-spin text-[14px] text-text-muted" aria-label={translate("Refreshing")}>
                 progress_activity
@@ -250,6 +318,13 @@ export default function QuotaWindowTimeline({
           <p className="mt-0.5 text-xs text-text-muted tabular-nums">
             {subtitle}
             {offset === 0 && subtitle ? ` · ${translate("current")}` : ""}
+            {creditView && creditSummary && (
+              <span className="ml-2">
+                {translate("Total credits")} <b className="font-semibold text-text">{fmtCredit(creditSummary.total)}</b>
+                <span className="mx-1.5 text-border">·</span>
+                {translate("Expiring in 7 days")} <b className="font-semibold text-text">{fmtCredit(creditSummary.expiringTotal)}</b>
+              </span>
+            )}
           </p>
         </div>
         <div className="flex h-8 items-center rounded-lg border border-black/10 bg-surface dark:border-white/10">
@@ -277,6 +352,7 @@ export default function QuotaWindowTimeline({
           options={[
             { value: "week", label: translate("By week") },
             { value: "hours", label: translate("5 hours") },
+            { value: "credit", label: translate("Credits") },
           ]}
         />
         {showTrackerLink && (
@@ -293,17 +369,17 @@ export default function QuotaWindowTimeline({
         </div>
       ) : rows.length === 0 ? (
         <div className="py-8 text-center text-xs text-text-muted">
-          {error ? `${translate("Failed to load quotas")} · ${error}` : translate("No accounts with recurring quota windows")}
+          {error ? `${translate("Failed to load quotas")} · ${error}` : translate(creditView ? "No credit expiry data yet — open the quota tracker once to cache it" : "No accounts with recurring quota windows")}
         </div>
       ) : (
         <div className="overflow-x-auto rounded-xl border border-black/10 dark:border-white/10">
           <div className="min-w-[760px]">
             {/* Axis */}
             <div className="flex border-b border-black/10 bg-black/[0.015] dark:border-white/10 dark:bg-white/[0.02]">
-              <div className={cn(LEFT_COL, "flex items-end px-3 pb-1.5 text-[11px] text-text-muted")}>{translate("Account")}</div>
+              <div className={cn(LEFT_COL, "flex items-end px-3 pb-1.5 text-[11px] text-text-muted")}>{translate(creditView ? "Credit account" : "Account")}</div>
               <div className="relative flex flex-1">
                 {ticks.map((t, i) => {
-                  const isToday = view === "week" && t === todayStart;
+                  const isToday = (view === "week" || creditView) && t === todayStart;
                   const showHourLabel = view !== "hours" || new Date(t).getHours() % 2 === 0;
                   return (
                     <div
@@ -316,6 +392,8 @@ export default function QuotaWindowTimeline({
                     >
                       {view === "hours" ? (
                         <div className="text-[10px] tabular-nums text-text-muted">{showHourLabel ? `${pad(new Date(t).getHours())}` : ""}</div>
+                      ) : creditView ? (
+                        <div className={cn("text-[11px] font-medium tabular-nums", isToday ? "text-primary" : "text-text")}>{mmdd(t)}</div>
                       ) : (
                         <>
                           <div className={cn("text-[10px]", isToday ? "text-primary" : "text-text-muted")}>{weekday(t)}</div>
@@ -353,7 +431,11 @@ export default function QuotaWindowTimeline({
                       >
                         <span className="size-1.5 shrink-0 rounded-full" style={{ background: meterSolid(chip.pct) }} />
                         <span className="truncate">{translateQuotaName(chip.name)}</span>
-                        <b className="font-semibold tabular-nums text-text">{chip.pct}%</b>
+                        <b className="font-semibold tabular-nums text-text">
+                          {chip.kind === "credit"
+                            ? `${fmtCredit(chip.remaining ?? 0)} ${translate("credits")}`
+                            : `${chip.pct}%`}
+                        </b>
                       </span>
                     ))}
                   </div>
@@ -367,7 +449,7 @@ export default function QuotaWindowTimeline({
                         className={cn(
                           "flex-1 border-l border-black/[0.04] dark:border-white/[0.05]",
                           i === 0 && "border-l-0",
-                          view === "week" && t === todayStart && "bg-primary/[0.04]",
+                          (view === "week" || creditView) && t === todayStart && "bg-primary/[0.04]",
                         )}
                       />
                     ))}
@@ -378,7 +460,7 @@ export default function QuotaWindowTimeline({
                   <div className="relative space-y-1">
                     {row.lanes.length === 0 ? (
                       <div className="flex h-[18px] items-center px-2 text-[10px] text-text-muted/70">
-                        {translate(view === "hours" ? "No 5-hour window" : "No daily / weekly / monthly window")}
+                        {translate(creditView ? "No credits expiring in the next 7 days" : view === "hours" ? "No 5-hour window" : "No daily / weekly / monthly window")}
                       </div>
                     ) : (
                       row.lanes.map((lane) => (

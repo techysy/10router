@@ -338,7 +338,7 @@
   "Custom headers is not valid JSON": "自訂請求頭不是合法 JSON",
   "Custom headers must be a {\"header\": \"value\"} object": "自訂請求頭必須是 {\"頭名\": \"值\"} 物件",
   "Expires": "過期",
-  "requests": "次請求",
+  "requests": "次",
   "Refresh quota": "重新整理配額",
   "No quota data available": "無可用配額資料",
   "MiniMax API key invalid or inactive. Use an active Token/Coding Plan key.": "MiniMax API 金鑰無效或未啟用。請使用有效的 Token/Coding Plan 金鑰。",
@@ -1297,5 +1297,13 @@
   "Automatically claim the LobsterAI daily credit gift (100 credits) for every LobsterAI connection — checks today's state first, retried every ~2 hours until confirmed": "為每個 LobsterAI（有道龍蝦）連線自動領取每日積分禮（100 積分）——先查今日狀態，每約 2 小時重試直到確認簽到",
   "Active endpoints today": "活躍端點",
   "API key endpoints today": "API 金鑰端點（今日）",
-  "Models used today": "今日使用模型"
+  "Models used today": "今日使用模型",
+  "Next 7 days": "未來 7 天",
+  "Credit windows": "積分窗口",
+  "Total credits": "總積分",
+  "Expiring in 7 days": "7 天內到期",
+  "Credits": "積分",
+  "Credit account": "積分帳戶",
+  "No credits expiring in the next 7 days": "未來 7 天沒有即將到期的積分",
+  "No credit expiry data yet — open the quota tracker once to cache it": "暫無積分到期資料——先開啟配額跟蹤器快取一次"
 }

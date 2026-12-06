@@ -2,6 +2,10 @@
 
 > 面向用户的精简更新见 [`public/i18n/changelog/`](https://github.com/techysy/10router/tree/main/public/i18n/changelog)（`en.md` / `zh-CN.md` / `zh-TW.md`，仪表盘「Change Log」按界面语言加载对应文件）。本文件为完整开发日志，按版本从上往下排列。
 
+## Unreleased（随下一版发布）
+
+- **首页积分视图并入配额窗口**：首页卡片体系与间距收紧为统一的紧凑风格，请求量、倒计时按中文显示；「配额窗口」新增「积分」切换，在本地已有缓存上聚合真正的积分类余额（排除 CNY/USD 等现金余额），只把 7 天内到期的一次性积分包画成到期条并标出具体积分。无缓存时降级为「暂无积分到期数据」，不额外阻塞上游请求。
+
 ## v1.8.6（2026-11-30）
 
 - **组合与直连超时拉平：大请求经组合不再被 12s 探测预算掐断（2026-12-04，#176 后续）**：#176 给每个组合席位统一套了 `COMBO_PROBE_TIMEOUT_MS`（默认 12s）建连预算，没有区分请求大小，也没区分是不是最后一个席位。结果：同一个模型直连（`FETCH_CONNECT_TIMEOUT_MS` 60s）能答的大请求（实测约 412KB、预填充 >12s），经组合必报 `fetch connect timeout`；**单成员组合**最惨——它没有下一个席位可换，探测预算只会把慢答案变成必然失败。修法（对所有组合、现有与新建一律生效，不需要逐个配置）：① **最后一个席位（含单成员组合）不再是探测**——不传 `timeoutMsOverride`、不跳传输重试阶梯，行为与直连同一模型完全一致；② **前面的席位**预算 = `COMBO_PROBE_TIMEOUT_MS + ceil(请求体KB) × COMBO_PROBE_MS_PER_KB`（新 env，默认 100ms/KB），封顶直连预算，小请求仍是秒级换渠道（2KB ≈ 12.2s），412KB ≈ 53s；`COMBO_PROBE_MS_PER_KB=0` 回到 #176 的固定预算。新 helper `open-sse/services/comboProbeBudget.js`，`combo.js` 席位循环把 `{ lastSeat }` 传给 `handleSingleModel`，经 `chat.js` 的 `comboLastSeat` 到 `chatCore.js`；新 `envMsOrZero` 允许显式 0。测试：新增 `tests/unit/combo-probe-parity.test.js` 9 例（最后席位=直连、小/大请求预算、封顶、per-KB=0 关闭、env 0 与非法值、单成员与多成员席位标记）；`combo-transport-budget.test.js` 18 例无回归；全量其余失败与改动前基线逐条一致（沙箱无外网/平台相关）。

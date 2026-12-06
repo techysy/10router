@@ -55,20 +55,20 @@ function KeyEndpointDigestCard({ keys }) {
     .filter(Boolean);
   if (!active.length) return null;
   return (
-    <Card>
-      <div className="mb-4 flex items-center gap-2">
-        <span className="material-symbols-outlined text-primary">hub</span>
-        <h2 className="text-lg font-semibold">{translate("API key endpoints today")}</h2>
-        <span className="rounded-full bg-primary/10 px-2 py-0.5 text-xs font-medium text-primary">
-          {translate("Active")}: {active.length}
+    <Card padding="sm" className="px-4 py-2.5">
+      <div className="mb-2 flex items-center gap-2 text-xs">
+        <span className="material-symbols-outlined text-[16px] text-text-muted">hub</span>
+        <span className="font-semibold text-text-main">{translate("API key endpoints today")}</span>
+        <span className="text-text-muted tabular-nums">
+          {translate("Active")} <b className="font-semibold text-primary">{active.length}</b>
         </span>
       </div>
-      <div className="flex min-w-0 flex-col divide-y divide-border">
+      <div className="flex min-w-0 flex-col divide-y divide-border text-xs">
         {active.map(({ key: k, models, requests }) => (
-          <div key={k.id} className="flex min-w-0 items-center gap-3 overflow-x-auto whitespace-nowrap py-1.5 text-xs sm:gap-4 sm:text-sm" title={translate("Models used today")}>
-            <span className="shrink-0 font-semibold" title={k.name}>{translateKeyName(k.name)}</span>
-            <span className="shrink-0 text-text-muted">{requests ? `${requests} ${translate("requests")}` : "—"}</span>
-            <span className="min-w-0 flex-1 text-text-main">
+          <div key={k.id} className="flex min-w-0 items-center gap-3 overflow-x-auto whitespace-nowrap py-1.5 tabular-nums sm:gap-4" title={translate("Models used today")}>
+            <span className="w-32 shrink-0 truncate font-semibold" title={k.name}>{translateKeyName(k.name)}</span>
+            <span className="w-16 shrink-0 text-text-muted">{requests ? `${requests} ${translate("requests")}` : "—"}</span>
+            <span className="min-w-0 flex-1 truncate text-text-main">
               {models.map((m, i) => (
                 <span key={`${m.rawModel}|${m.provider || ""}`} title={m.rawModel !== m.modelDisplay ? m.rawModel : undefined}>
                   {i > 0 && <span className="mx-2 text-text-muted">·</span>}
@@ -958,7 +958,7 @@ export default function APIPageClient({ machineId }) {
 
   if (loading) {
     return (
-      <div className="flex flex-col gap-8">
+      <div className="flex flex-col gap-3">
         <CardSkeleton />
         <CardSkeleton />
       </div>
@@ -968,7 +968,7 @@ export default function APIPageClient({ machineId }) {
   const currentEndpoint = baseUrl;
 
   return (
-    <div className="flex flex-col gap-8">
+    <div className="flex flex-col gap-3">
       {/* Gateway status bar: live requests / today / next reset at a glance */}
       <GatewayStatusBar />
 
