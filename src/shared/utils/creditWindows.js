@@ -79,11 +79,17 @@ function addRow(bucket, row) {
  * `quotaCacheData` is keyed by connection id and carries the quota rows;
  * `quotaWindowsCache.connections` is the timeline's own snapshot of the same
  * accounts (which is why both are merged by connection id).
+ *
+ * `connectionIds` narrows the summary to the accounts currently on screen so
+ * the headline and the chart never disagree about scope; omit it for a global
+ * total (e.g. the gateway status card).
  */
-export function summarizeCreditWindows({ quotaCache = {}, connections = [], now = Date.now() } = {}) {
+export function summarizeCreditWindows({ quotaCache = {}, connections = [], now = Date.now(), connectionIds = null } = {}) {
   const balance = { total: 0, byProvider: new Map() };
   const expiring = { total: 0, byProvider: new Map(), rows: [] };
   const seen = new Set();
+  const scope = connectionIds === null ? null : new Set(connectionIds);
+  const inScope = (id) => !scope || scope.has(id);
   const seenKey = (connectionId, name, resetAt, value) => `${connectionId}|${name}|${resetAt || ""}|${value}`;
 
   const visit = (row, provider, connectionId, hasCreditParent) => {
@@ -112,11 +118,13 @@ export function summarizeCreditWindows({ quotaCache = {}, connections = [], now 
     for (const row of rows || []) visit(row, provider, connectionId, hasCreditParent);
   };
   for (const [connectionId, entry] of Object.entries(quotaCache || {})) {
-    if (!Array.isArray(entry?.quotas)) continue;
+    if (!inScope(connectionId) || !Array.isArray(entry?.quotas)) continue;
     visitRows(entry.quotas, entry.provider || "", connectionId);
   }
   for (const conn of connections || []) {
-    visitRows(Array.isArray(conn?.quotas) ? conn.quotas : [], conn.provider || "", conn?.id || conn?.connectionId || "");
+    const connectionId = conn?.id || conn?.connectionId || "";
+    if (!inScope(connectionId)) continue;
+    visitRows(Array.isArray(conn?.quotas) ? conn.quotas : [], conn.provider || "", connectionId);
   }
 
   expiring.rows.sort((a, b) => new Date(a.resetAt) - new Date(b.resetAt) || b.remaining - a.remaining);

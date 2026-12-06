@@ -184,6 +184,7 @@ export default function QuotaWindowTimeline({
   accountFilter = "all",
   refreshKey = 0,
   showTrackerLink = true,
+  onShowAllAccounts,
 }) {
   const [connections, setConnections] = useState(null);
   const [error, setError] = useState(null);
@@ -192,75 +193,15 @@ export default function QuotaWindowTimeline({
   const [offset, setOffset] = useState(0);
   const [now, setNow] = useState(null);
   const [creditSummary, setCreditSummary] = useState(null);
+  const [creditCacheMissing, setCreditCacheMissing] = useState(false);
   const [, setLocaleTick] = useState(0);
 
   // Painting from cache is synchronous with mount; the clock and the language
   // subscription start in effects so the server markup never carries a time.
   useEffect(() => onLocaleChange(() => setLocaleTick((t) => t + 1)), []);
 
-  useEffect(() => {
-    let cancelled = false;
-    const paintCredits = (conns) => {
-      const cache = readCreditWindowsCache(window.localStorage);
-      if (!cache) return null;
-      const quota = cache.quotaCache || {};
-      if (conns) {
-        for (const c of conns) {
-          const known = quota[c.id];
-          if (Array.isArray(c.quotas) && (!known || !Array.isArray(known.quotas))) {
-            quota[c.id] = { provider: c.provider, quotas: c.quotas };
-          }
-        }
-      }
-      const summary = summarizeCreditWindows({ quotaCache: quota, connections: cache.connections, now: Date.now() });
-      if (!cancelled) setCreditSummary(summary);
-      cacheCreditLanes(summary);
-      return summary;
-    };
-    // The first paint never waits on the network: timeline snapshot + the
-    // quota card cache already hold everything the credit summary needs.
-    const cached = refreshKey === 0 ? readCache() : null;
-    const cachedCredit = readCreditWindowsCache(window.localStorage);
-    const cachedSummary = cachedCredit ? summarizeCreditWindows({ quotaCache: cachedCredit.quotaCache, connections: cachedCredit.connections, now: Date.now() }) : null;
-    (async () => {
-      if (cached?.connections) setConnections(withCreditLanes(cached.connections, cachedSummary));
-      setNow(Date.now());
-      paintCredits(cached?.connections || null);
-    })();
-    const load = async () => {
-      setRefreshing(true);
-      try {
-        const res = await fetch(`/api/usage/quotas${refreshKey > 0 ? "?force=1" : ""}`, { cache: "no-store" });
-        const body = await res.json();
-        if (!res.ok) throw new Error(body?.error || `HTTP ${res.status}`);
-        if (cancelled) return;
-        const summary = paintCredits(body.connections || []);
-        const conns = withCreditLanes(body.connections || [], summary);
-        setConnections(conns);
-        setError(null);
-        writeCache(conns);
-      } catch (err) {
-        if (!cancelled) setError(err.message || "Failed to load quotas");
-      } finally {
-        if (!cancelled) setRefreshing(false);
-      }
-    };
-    load();
-    const tick = setInterval(() => {
-      const t = Date.now();
-      setNow(t);
-      paintCredits(null);
-    }, 60_000);
-    const onStorage = () => paintCredits(null);
-    window.addEventListener("storage", onStorage);
-    return () => {
-      cancelled = true;
-      clearInterval(tick);
-      window.removeEventListener("storage", onStorage);
-    };
-  }, [refreshKey]);
-
-  // The tracker's own filters apply here too.
+  // The tracker's own filters apply here too. Kept above the credit effects so
+  // the headline, chart and empty state all use exactly the same account set.
   const filtered = useMemo(
     () =>
       (connections || []).filter((c) => {
@@ -271,6 +212,112 @@ export default function QuotaWindowTimeline({
       }),
     [connections, providerFilter, accountFilter],
   );
+  const filteredIds = useMemo(() => filtered.map((c) => c.id), [filtered]);
+
+  useEffect(() => {
+    let cancelled = false;
+    // `scopeIds` mirrors the visible accounts; backfilling lanes with a global
+    // summary here would reintroduce other accounts' packs into this snapshot.
+    const paintCredits = (conns, scopeIds) => {
+      const cache = readCreditWindowsCache(window.localStorage);
+      if (!cache) {
+        if (!cancelled) {
+          setCreditSummary(null);
+          setCreditCacheMissing(true);
+        }
+        return null;
+      }
+      const quota = cache.quotaCache || {};
+      if (conns) {
+        for (const c of conns) {
+          const known = quota[c.id];
+          if (Array.isArray(c.quotas) && (!known || !Array.isArray(known.quotas))) {
+            quota[c.id] = { provider: c.provider, quotas: c.quotas };
+          }
+        }
+      }
+      const summary = summarizeCreditWindows({
+        quotaCache: quota,
+        connections: cache.connections,
+        now: Date.now(),
+        connectionIds: scopeIds,
+      });
+      if (!cancelled) {
+        setCreditSummary(summary);
+        setCreditCacheMissing(false);
+      }
+      return summary;
+    };
+    // The first paint never waits on the network: timeline snapshot + the
+    // quota card cache already hold everything the credit summary needs.
+    const cached = refreshKey === 0 ? readCache() : null;
+    const cachedCredit = readCreditWindowsCache(window.localStorage);
+    (async () => {
+      const scope = filteredIds.length ? filteredIds : (cached?.connections || []).map((c) => c.id);
+      const cachedSummary = cachedCredit
+        ? summarizeCreditWindows({ ...cachedCredit, now: Date.now(), connectionIds: scope })
+        : null;
+      if (cached?.connections) setConnections(withCreditLanes(cached.connections, cachedSummary));
+      setNow(Date.now());
+      paintCredits(cached?.connections || null, scope);
+    })();
+    const load = async () => {
+      setRefreshing(true);
+      try {
+        const res = await fetch(`/api/usage/quotas${refreshKey > 0 ? "?force=1" : ""}`, { cache: "no-store" });
+        const body = await res.json();
+        if (!res.ok) throw new Error(body?.error || `HTTP ${res.status}`);
+        if (cancelled) return;
+        const conns = body.connections || [];
+        const scope = filteredIds.length ? filteredIds : conns.map((c) => c.id);
+        const summary = paintCredits(conns, scope);
+        const laneConns = withCreditLanes(conns, summary);
+        setConnections(laneConns);
+        setError(null);
+        writeCache(laneConns);
+      } catch (err) {
+        if (!cancelled) setError(err.message || "Failed to load quotas");
+      } finally {
+        if (!cancelled) setRefreshing(false);
+      }
+    };
+    load();
+    const tick = setInterval(() => {
+      const t = Date.now();
+      setNow(t);
+      paintCredits(null, filteredIds);
+    }, 60_000);
+    const onStorage = () => paintCredits(null, filteredIds);
+    window.addEventListener("storage", onStorage);
+    return () => {
+      cancelled = true;
+      clearInterval(tick);
+      window.removeEventListener("storage", onStorage);
+    };
+  }, [refreshKey, filteredIds]); // filter changes never refetch — the effect below re-scopes locally
+
+  // Re-scope the cached summary whenever the tracker's filters change; no
+  // network round trip, so the header follows the chart immediately.
+  useEffect(() => {
+    if (!connections) return;
+    const cache = readCreditWindowsCache(window.localStorage);
+    const quota = cache?.quotaCache || {};
+    for (const c of connections) {
+      const known = quota[c.id];
+      if (Array.isArray(c.quotas) && (!known || !Array.isArray(known.quotas))) {
+        quota[c.id] = { provider: c.provider, quotas: c.quotas };
+      }
+    }
+    const summary = summarizeCreditWindows({
+      quotaCache: quota,
+      connections: cache?.connections || [],
+      now: Date.now(),
+      connectionIds: filteredIds,
+    });
+    // eslint-disable-next-line react-hooks/set-state-in-effect
+    setCreditSummary(summary);
+    setCreditCacheMissing(!cache);
+  }, [filteredIds, connections]);
 
   const range = useMemo(() => (now ? viewRange(view, now, offset) : null), [view, now, offset]);
   const rows = useMemo(
@@ -301,6 +348,16 @@ export default function QuotaWindowTimeline({
   const creditView = view === "credit";
   const locale = getCurrentLocale();
   const fmtCredit = (n) => fmtTokens(n, locale);
+  // Headline, chart and empty state all answer the same question: what is
+  // visible under the tracker's current provider/account filters.
+  const creditScopeLabel = providerFilter === "all" && accountFilter === "all"
+    ? translate("All accounts")
+    : translate("Current filter");
+  const creditEmptyNode = creditCacheMissing
+    ? translate("No credit expiry data yet — open the quota tracker once to cache it")
+    : providerFilter === "all" && accountFilter === "all"
+      ? translate("No credits expiring in the next 7 days")
+      : translate("No credits expiring in the next 7 days for the current filter");
 
   return (
     <Card>
@@ -319,10 +376,12 @@ export default function QuotaWindowTimeline({
             {subtitle}
             {offset === 0 && subtitle ? ` · ${translate("current")}` : ""}
             {creditView && creditSummary && (
-              <span className="ml-2">
+              <span className="ml-2" data-credit-scope={creditScopeLabel}>
                 {translate("Total credits")} <b className="font-semibold text-text">{fmtCredit(creditSummary.total)}</b>
                 <span className="mx-1.5 text-border">·</span>
                 {translate("Expiring in 7 days")} <b className="font-semibold text-text">{fmtCredit(creditSummary.expiringTotal)}</b>
+                <span className="mx-1.5 text-border">·</span>
+                {creditScopeLabel}
               </span>
             )}
           </p>
@@ -369,7 +428,14 @@ export default function QuotaWindowTimeline({
         </div>
       ) : rows.length === 0 ? (
         <div className="py-8 text-center text-xs text-text-muted">
-          {error ? `${translate("Failed to load quotas")} · ${error}` : translate(creditView ? "No credit expiry data yet — open the quota tracker once to cache it" : "No accounts with recurring quota windows")}
+          {error
+            ? `${translate("Failed to load quotas")} · ${error}`
+            : creditView ? creditEmptyNode : translate("No accounts with recurring quota windows")}
+          {creditView && !creditCacheMissing && !error && providerFilter !== "all" && onShowAllAccounts && (
+            <button type="button" onClick={onShowAllAccounts} className="ml-2 text-primary hover:underline">
+              {translate("View all accounts")}
+            </button>
+          )}
         </div>
       ) : (
         <div className="overflow-x-auto rounded-xl border border-black/10 dark:border-white/10">
@@ -487,4 +553,5 @@ QuotaWindowTimeline.propTypes = {
   accountFilter: PropTypes.string,
   refreshKey: PropTypes.number,
   showTrackerLink: PropTypes.bool,
+  onShowAllAccounts: PropTypes.func,
 };

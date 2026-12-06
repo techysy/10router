@@ -12,6 +12,10 @@ User-facing highlights per release. See [CHANGELOG.md](https://github.com/techys
 
 - Home cards now share the compact gateway status bar language, with localized request counts and countdowns.
 
+### 🐛 Fixes
+
+- **Credit view scope and empty states**: total credits, 7-day expiries and the timeline now all follow the current account filter, with the scope shown in the header. When the selected account has no expiring packs, the page says so and offers a one-click "View all accounts" reset; the tracker-cache hint only appears when nothing was collected yet.
+
 ## v1.8.6 (2026-11-30)
 
 ### ✨ New
