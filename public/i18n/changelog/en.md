@@ -20,6 +20,8 @@ User-facing highlights per release. See [CHANGELOG.md](https://github.com/techys
 
 - **Smoother quota tracker**: switching filters no longer refetches every account's quota data, and the auto-refresh countdown updates only its own label instead of repainting the whole card wall every second.
 
+- **Flood guard on the quota overview API**: a browser tab left open on an older build could re-request the quota overview hundreds of times per second, dragging the whole server down — every page slow, interface text falling back to English. The server now caps each client at 30 requests per 10 seconds and rejects the excess with a retry hint; normal auto-refresh and manual refreshes are unaffected. If the whole dashboard suddenly feels slow, reload any stale tabs onto the latest build.
+
 ## v1.8.6 (2026-11-30)
 
 ### ✨ New
