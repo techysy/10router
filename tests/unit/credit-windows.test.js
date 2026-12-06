@@ -228,4 +228,13 @@ describe("credit view scope and empty states", () => {
     // providers fell back to two-letter text such as MI / ME / LI.
     expect(timeline).toMatch(/<ProviderIcon[\s\S]{0,240}providerId=\{row\.provider\}/);
   });
+
+  it("does not refetch the whole quota overview on every parent render", () => {
+    // filteredIds is a fresh array on each render; keying the load effect by
+    // its joined value keeps filter changes local to the scoping effect while
+    // the refresh button (refreshKey) still forces a reload.
+    expect(timeline).toMatch(/const filteredIdsKey = useMemo\(\(\) => filteredIds\.join\(/);
+    expect(timeline).toMatch(/\}, \[refreshKey, filteredIdsKey\]\);/);
+    expect(timeline).not.toMatch(/\}, \[refreshKey, filteredIds\]\);/);
+  });
 });

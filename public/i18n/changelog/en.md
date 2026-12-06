@@ -18,6 +18,8 @@ User-facing highlights per release. See [CHANGELOG.md](https://github.com/techys
 
 - **Credit window account icons restored**: account groups on the left once again show each provider's brand icon instead of only two-letter placeholders such as MI / ME / LI.
 
+- **Smoother quota tracker**: switching filters no longer refetches every account's quota data, and the auto-refresh countdown updates only its own label instead of repainting the whole card wall every second.
+
 ## v1.8.6 (2026-11-30)
 
 ### ✨ New

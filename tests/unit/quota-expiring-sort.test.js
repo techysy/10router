@@ -275,3 +275,14 @@ describe("方钮样式根治（QuotaToolbar）", () => {
     expect(TOOLBAR).toMatch(/aria-label=\{translate\("Resets first"\)\}/);
   });
 });
+
+describe("配额页面刷新性能", () => {
+  it("倒计时每秒只更新订阅的 span，不进父组件 state", () => {
+    expect(INDEX).toMatch(/useSyncExternalStore/);
+    expect(INDEX).not.toMatch(/const \[countdown, setCountdown\] = useState/);
+    expect(INDEX).toMatch(/countdown=\{<RefreshCountdown/);
+    // 工具栏只接收一个可渲染节点，不再知道秒数或自行拼接文案。
+    expect(TOOLBAR).toMatch(/autoRefresh && countdown/);
+    expect(TOOLBAR).not.toMatch(/countdown\}: PropTypes\.number/);
+  });
+});

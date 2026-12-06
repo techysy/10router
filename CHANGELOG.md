@@ -10,6 +10,8 @@
 
 - **积分窗口账户图标恢复**：修复积分视图左侧账户分组只显示 MI / ME / LI 等首字母、品牌图标消失的问题；账户图标现在和配额卡片走同一套图标解析（官方 SVG、供应商别名与本地 PNG），没有专属图标时才回退到首字母。
 
+- **配额跟踪器滚动/刷新卡顿治理**：积分视图加载 effect 不再因筛选数组引用变化反复请求全量 `/api/usage/quotas`（本机 58 个连接、446 行），只有刷新按钮/账户集合真正变化时重载；自动刷新倒计时改成独立订阅组件，每秒 tick 只更新工具栏那一小段文字，不再重渲染整面配额卡片墙（毛玻璃主题下尤其明显）。
+
 ## v1.8.6（2026-11-30）
 
 - **组合与直连超时拉平：大请求经组合不再被 12s 探测预算掐断（2026-12-04，#176 后续）**：#176 给每个组合席位统一套了 `COMBO_PROBE_TIMEOUT_MS`（默认 12s）建连预算，没有区分请求大小，也没区分是不是最后一个席位。结果：同一个模型直连（`FETCH_CONNECT_TIMEOUT_MS` 60s）能答的大请求（实测约 412KB、预填充 >12s），经组合必报 `fetch connect timeout`；**单成员组合**最惨——它没有下一个席位可换，探测预算只会把慢答案变成必然失败。修法（对所有组合、现有与新建一律生效，不需要逐个配置）：① **最后一个席位（含单成员组合）不再是探测**——不传 `timeoutMsOverride`、不跳传输重试阶梯，行为与直连同一模型完全一致；② **前面的席位**预算 = `COMBO_PROBE_TIMEOUT_MS + ceil(请求体KB) × COMBO_PROBE_MS_PER_KB`（新 env，默认 100ms/KB），封顶直连预算，小请求仍是秒级换渠道（2KB ≈ 12.2s），412KB ≈ 53s；`COMBO_PROBE_MS_PER_KB=0` 回到 #176 的固定预算。新 helper `open-sse/services/comboProbeBudget.js`，`combo.js` 席位循环把 `{ lastSeat }` 传给 `handleSingleModel`，经 `chat.js` 的 `comboLastSeat` 到 `chatCore.js`；新 `envMsOrZero` 允许显式 0。测试：新增 `tests/unit/combo-probe-parity.test.js` 9 例（最后席位=直连、小/大请求预算、封顶、per-KB=0 关闭、env 0 与非法值、单成员与多成员席位标记）；`combo-transport-budget.test.js` 18 例无回归；全量其余失败与改动前基线逐条一致（沙箱无外网/平台相关）。

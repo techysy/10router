@@ -214,6 +214,13 @@ export default function QuotaWindowTimeline({
   );
   const filteredIds = useMemo(() => filtered.map((c) => c.id), [filtered]);
 
+  // A stable key: `filteredIds` is a new array on every parent re-render, and
+  // using it as an effect dependency used to refetch /api/usage/quotas (58
+  // connections here) each time the page ticked. The join string only changes
+  // when the account set actually changes; the scoping effect below still runs
+  // with the live array.
+  const filteredIdsKey = useMemo(() => filteredIds.join("\u0000"), [filteredIds]);
+
   useEffect(() => {
     let cancelled = false;
     // `scopeIds` mirrors the visible accounts; backfilling lanes with a global
@@ -294,7 +301,8 @@ export default function QuotaWindowTimeline({
       clearInterval(tick);
       window.removeEventListener("storage", onStorage);
     };
-  }, [refreshKey, filteredIds]); // filter changes never refetch — the effect below re-scopes locally
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [refreshKey, filteredIdsKey]); // filter changes never refetch — the effect below re-scopes locally
 
   // Re-scope the cached summary whenever the tracker's filters change; no
   // network round trip, so the header follows the chart immediately.
