@@ -142,9 +142,17 @@ describe("admin API contract", () => {
     expect(src).toContain("const { name, dailyTokenLimit, allowedModels, allowedCombos } = body;");
     expect(src).toContain("createApiKey(name, machineId, parsed.value, allowedModels, allowedCombos)");
     expect(src).toContain("dailyTokenLimit: apiKey.dailyTokenLimit,");
-    // GET attaches today-usage only for limited keys.
-    expect(src).toContain("sumAllApiKeyTokensSince(localStartOfDayIso())");
-    expect(src).toMatch(/k\.dailyTokenLimit\s*\?\s*\{ \.\.\.k, todayTokens:/);
+    // GET attaches today-usage only for limited keys. The cutoff is computed
+    // ONCE (08f5429db hoisted it into `since` so the token sum and the
+    // endpoint digest cannot straddle a midnight boundary against each other),
+    // so pin the hoist plus both consumers rather than an inline call shape.
+    expect(src).toContain("const since = localStartOfDayIso();");
+    expect(src).toContain("sumAllApiKeyTokensSince(since)");
+    expect(src).toContain("getAllApiKeyEndpointDigests(since)");
+    // 08f5429db restructured the row map (every key now also carries an
+    // endpointDigest), so todayTokens rides as a conditional spread rather
+    // than a whole-object branch. Same semantics: only capped keys get it.
+    expect(src).toMatch(/\.\.\.\(k\.dailyTokenLimit \? \{ todayTokens: \w+\.get\(hash\) \|\| 0 \} : \{\}\)/);
   });
 
   it("PUT /api/keys/[id] only rewrites the limit when the field was sent", () => {

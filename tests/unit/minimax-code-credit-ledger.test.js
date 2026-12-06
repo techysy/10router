@@ -236,15 +236,24 @@ describe("getMiniMaxCodeUsage — 余额 + 到期桶 + 徽标信号", () => {
 });
 
 describe("dashboard rendering of the ledger buckets", () => {
+  // Dates are RELATIVE: the extractor drops already-past expiries, so a
+  // hardcoded "2026-12-05" fixture silently rotted once the wall clock passed
+  // it (the suite went red two days after it was written). Bucket NAMES carry
+  // the same MM-DD the production code derives from the ISO date
+  // (minimax-code.js ledgerBucketName), so they are computed, not typed.
+  const DAY_MS = 86_400_000;
+  const EARLIEST = new Date(Date.now() + 3 * DAY_MS).toISOString();
+  const LATER = new Date(Date.now() + 4 * DAY_MS).toISOString();
+  const bucketName = (iso) => `Credits · ${iso.slice(0, 10).slice(5)}`;
   const PAYLOAD = {
     quotas: {
       Credits: {
         used: 0, total: 4603.823, remaining: 4603.823, isCreditBalance: true, currency: "credits",
-        recurring: false, summarizesDetail: true, resetAt: "2026-12-05T16:00:00.000Z",
-        expiringBatch: { remaining: 203.82, resetAt: "2026-12-05T16:00:00.000Z" },
+        recurring: false, summarizesDetail: true, resetAt: EARLIEST,
+        expiringBatch: { remaining: 203.82, resetAt: EARLIEST },
       },
-      "Credits · 12-05": { used: 196.18, total: 400, remaining: 203.82, resetAt: "2026-12-05T16:00:00.000Z", recurring: false, displayRemaining: true, detailOnly: true },
-      "Credits · 12-06 · 2 packs": { used: 0, total: 800, remaining: 800, resetAt: "2026-12-06T16:00:00.000Z", recurring: false, displayRemaining: true, detailOnly: true },
+      [bucketName(EARLIEST)]: { used: 196.18, total: 400, remaining: 203.82, resetAt: EARLIEST, recurring: false, displayRemaining: true, detailOnly: true },
+      [`${bucketName(LATER)} · 2 packs`]: { used: 0, total: 800, remaining: 800, resetAt: LATER, recurring: false, displayRemaining: true, detailOnly: true },
     },
   };
 
@@ -254,8 +263,8 @@ describe("dashboard rendering of the ledger buckets", () => {
     const credits = rows.find((r) => r.name === "Credits");
     expect(credits.isCreditBalance).toBe(true);
     expect(credits.summarizesDetail).toBe(true);
-    expect(credits.expiringBatch).toEqual({ remaining: 203.82, resetAt: "2026-12-05T16:00:00.000Z" });
-    const bucket = rows.find((r) => r.name === "Credits · 12-05");
+    expect(credits.expiringBatch).toEqual({ remaining: 203.82, resetAt: EARLIEST });
+    const bucket = rows.find((r) => r.name === bucketName(EARLIEST));
     expect(bucket.detailOnly).toBe(true);
     expect(bucket.recurring).toBe(false);
     expect(bucket.displayRemaining).toBe(true);
@@ -270,8 +279,8 @@ describe("dashboard rendering of the ledger buckets", () => {
 
   it("extractEarliestPackageExpiry reads the earliest bucket, not the balance", () => {
     const info = extractEarliestPackageExpiry(PAYLOAD);
-    expect(info?.expiry).toBe("2026-12-05T16:00:00.000Z");
-    expect(info?.name).toBe("Credits · 12-05");
+    expect(info?.expiry).toBe(EARLIEST);
+    expect(info?.name).toBe(bucketName(EARLIEST));
     // 储值余额行不供百分比红区（isPerpetual 短路），桶行供
     expect(info?.expiry).toBeTruthy();
   });
