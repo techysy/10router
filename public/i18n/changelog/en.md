@@ -16,6 +16,8 @@ User-facing highlights per release. See [CHANGELOG.md](https://github.com/techys
 
 - **Credit view scope and empty states**: total credits, 7-day expiries and the timeline now all follow the current account filter, with the scope shown in the header. When the selected account has no expiring packs, the page says so and offers a one-click "View all accounts" reset; the tracker-cache hint only appears when nothing was collected yet.
 
+- **Credit window account icons restored**: account groups on the left once again show each provider's brand icon instead of only two-letter placeholders such as MI / ME / LI.
+
 ## v1.8.6 (2026-11-30)
 
 ### ✨ New

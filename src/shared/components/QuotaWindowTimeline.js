@@ -479,6 +479,7 @@ export default function QuotaWindowTimeline({
                   <div className="flex min-w-0 items-center gap-1.5">
                     <ProviderIcon
                       src={`/providers/${row.provider}.png`}
+                      providerId={row.provider}
                       alt={row.provider}
                       size={16}
                       className="shrink-0 rounded object-contain"

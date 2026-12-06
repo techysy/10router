@@ -222,4 +222,10 @@ describe("credit view scope and empty states", () => {
     expect(tracker).toContain("onShowAllAccounts={() => {");
     expect(tracker).toMatch(/setProviderFilter\("all"\);[\s\S]{0,80}setAccountFilter\("all"\)/);
   });
+
+  it("resolves each account row icon through the provider icon registry", () => {
+    // The old src-only path bypassed ICON_ALIASES / Lobe SVGs, so icon-less
+    // providers fell back to two-letter text such as MI / ME / LI.
+    expect(timeline).toMatch(/<ProviderIcon[\s\S]{0,240}providerId=\{row\.provider\}/);
+  });
 });
