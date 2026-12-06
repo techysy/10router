@@ -206,6 +206,30 @@ export default function APIPageClient({ machineId }) {
     loadSettings();
   }, []);
 
+  // Keep the per-key digest card on the SAME 60s cadence as GatewayStatusBar's
+  // today stats — the card used to fetch /api/keys once on mount, so its
+  // per-key counts froze at page load while the bar kept ticking, and the two
+  // numbers drifted apart on a page left open. Visibility-return refreshes
+  // both at once. Keys churn rarely; one light GET per minute is nothing next
+  // to the stats poll already running.
+  useEffect(() => {
+    const refreshDigest = async () => {
+      try {
+        const res = await fetch("/api/keys");
+        if (!res.ok) return;
+        const data = await res.json();
+        if (Array.isArray(data.keys)) setKeys(data.keys);
+      } catch { /* keep the last painted rows */ }
+    };
+    const id = setInterval(() => { if (!document.hidden) refreshDigest(); }, 60000);
+    const onVisible = () => { if (document.visibilityState === "visible") refreshDigest(); };
+    document.addEventListener("visibilitychange", onVisible);
+    return () => {
+      clearInterval(id);
+      document.removeEventListener("visibilitychange", onVisible);
+    };
+  }, []);
+
   // Status poll: only while degraded (not yet reachable). Stop once healthy to avoid spam.
   // Visibility re-check: refresh once when tab becomes visible.
   useEffect(() => {

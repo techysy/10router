@@ -432,6 +432,14 @@ export async function getUsageStats(period = "all") {
 
   const stats = {
     totalRequests: 0,
+    // Own-traffic subtotal (live 24h/today path only): totalRequests minus
+    // imported client-ledger rows (mirasim / ZCode sync, meta.imported=true
+    // without gatewaySync). The home page's "Today" bar pairs this with the
+    // per-API-key digest card, which is keyed on apiKeyHash — ledger imports
+    // never carry one, so the two cards used to disagree by exactly those
+    // rows. totalRequests itself stays all-inclusive: the usage page's
+    // OverviewCards and the daily-summary periods keep their existing meaning.
+    gatewayRequests: 0,
     totalPromptTokens: 0, totalCompletionTokens: 0, totalCachedTokens: 0, totalCost: 0,
     byProvider: {}, byModel: {}, byAccount: {}, byApiKey: {}, byEndpoint: {},
     last10Minutes: [],
@@ -625,11 +633,16 @@ export async function getUsageStats(period = "all") {
       cutoff = new Date(Date.now() - PERIOD_MS["24h"]).toISOString();
     }
     const filtered = db.all(
-      `SELECT timestamp, provider, model, connectionId, apiKey, apiKeyHash, endpoint, promptTokens, completionTokens, cost, tokens FROM usageHistory WHERE timestamp >= ?`,
+      `SELECT timestamp, provider, model, connectionId, apiKey, apiKeyHash, endpoint, promptTokens, completionTokens, cost, tokens, meta FROM usageHistory WHERE timestamp >= ?`,
       [cutoff]
     );
 
     for (const r of filtered) {
+      // gatewayRequests: this instance's own traffic. Same imported-row rule
+      // as getUsageDashboard's scores — client-ledger imports (meta.imported)
+      // are out, gatewaySync rows (native on a sibling gateway) stay in.
+      const rowMeta = parseJson(r.meta, {}) || {};
+      if (rowMeta.imported !== true || rowMeta.gatewaySync === true) stats.gatewayRequests++;
       const tokens = parseJson(r.tokens, {}) || {};
       const promptTokens = tokens.prompt_tokens || tokens.input_tokens || r.promptTokens || 0;
       const completionTokens = tokens.completion_tokens || tokens.output_tokens || r.completionTokens || 0;

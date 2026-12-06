@@ -24,6 +24,8 @@ User-facing highlights per release. See [CHANGELOG.md](https://github.com/techys
 
 - **Flood guard moved to the front of the middleware**: refused storm requests previously still paid the full auth check (session verification and key decryption) before the quota route could reject them, keeping half a CPU core busy on pure refusals. The same per-client budget now runs before any of that work, so a refused request costs almost nothing; normal use is unchanged.
 
+- **Home "Today" counter matches the API-key card**: the top bar used to include usage rows imported from client ledgers (mirasim / ZCode sync), which the per-key digest below it never shows — the two numbers disagreed by exactly those rows, and the key card only loaded once per page visit while the bar kept ticking. The bar now counts this gateway's own traffic, and the key card refreshes on the same 60-second cadence.
+
 ## v1.8.6 (2026-11-30)
 
 ### ✨ New
