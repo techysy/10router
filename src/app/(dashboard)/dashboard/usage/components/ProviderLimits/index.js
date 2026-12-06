@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useEffect, useCallback, useRef, useMemo } from "react";
+import { useState, useEffect, useCallback, useRef, useMemo, useSyncExternalStore } from "react";
 import { useSearchParams, useRouter, usePathname } from "next/navigation";
 import Link from "next/link";
 import ProviderIcon from "@/shared/components/ProviderIcon";
@@ -71,6 +71,33 @@ import { getScheduleSlotLabels } from "@/shared/services/quotaPingSchedule";
 import { USAGE_SUPPORTED_PROVIDERS, getProviderPagePath } from "@/shared/constants/providers";
 import { getCompatibleNodeFaviconSrc } from "@/shared/utils/providerIcon";
 import { useCopyToClipboard } from "@/shared/hooks/useCopyToClipboard";
+
+// The auto-refresh countdown changes once per second. It lives in its own
+// subscriber component so a tick does not re-render the whole quota card wall.
+let countdownListeners = new Set();
+let countdownValue = Math.floor(DEFAULT_REFRESH_INTERVAL_MS / 1000);
+const setCountdown = (value) => {
+  countdownValue = typeof value === "function" ? value(countdownValue) : value;
+  for (const listener of countdownListeners) listener();
+};
+function subscribeCountdown(listener) {
+  countdownListeners.add(listener);
+  return () => countdownListeners.delete(listener);
+}
+function getCountdownSnapshot() {
+  return countdownValue;
+}
+function getCountdownServerSnapshot() {
+  return Math.floor(DEFAULT_REFRESH_INTERVAL_MS / 1000);
+}
+function RefreshCountdown({ autoRefresh, refreshIntervalMs }) {
+  const seconds = useSyncExternalStore(subscribeCountdown, getCountdownSnapshot, getCountdownServerSnapshot);
+  return (
+    <span className="w-7 text-right text-[11px] tabular-nums text-text-muted">
+      {autoRefresh ? (seconds >= 60 ? `${Math.ceil(seconds / 60)}m` : `${seconds}s`) : `${Math.ceil(refreshIntervalMs / 1000)}m`}
+    </span>
+  );
+}
 
 // Maps the stored providerSpecificData.authMethod to a human label for Kiro.
 // Values come from the Kiro connect flows: builder-id/idc (device code),
@@ -228,7 +255,6 @@ export default function ProviderLimits() {
   const [lastUpdated, setLastUpdated] = useState(null);
   const [hasHydratedAutoRefresh, setHasHydratedAutoRefresh] = useState(false);
   const [refreshingAll, setRefreshingAll] = useState(false);
-  const [countdown, setCountdown] = useState(Math.floor(DEFAULT_REFRESH_INTERVAL_MS / 1000));
   const [connectionsLoading, setConnectionsLoading] = useState(true);
   const [deletingId, setDeletingId] = useState(null);
   const [confirmState, setConfirmState] = useState(null);
@@ -1393,7 +1419,7 @@ export default function ProviderLimits() {
         bulkToggling={bulkToggling}
         autoRefresh={autoRefresh}
         onToggleAutoRefresh={() => setAutoRefresh((prev) => !prev)}
-        countdown={countdown}
+        countdown={<RefreshCountdown autoRefresh={autoRefresh} refreshIntervalMs={refreshIntervalMs} />}
         refreshIntervalMs={refreshIntervalMs}
         onChangeRefreshInterval={handleChangeRefreshInterval}
         refreshingAll={refreshingAll}

@@ -318,11 +318,7 @@ export default function QuotaToolbar({
                 />
               </span>
               <span className="hidden @min-[980px]:inline">{translate("Auto-refresh")}</span>
-              {autoRefresh && (
-                <span className="w-7 text-right text-[11px] tabular-nums text-text-muted">
-                  {countdown >= 60 ? `${Math.ceil(countdown / 60)}m` : `${countdown}s`}
-                </span>
-              )}
+              {autoRefresh && countdown}
             </button>
             {autoRefresh && (
               <div className="relative">
@@ -400,7 +396,7 @@ QuotaToolbar.propTypes = {
   bulkToggling: PropTypes.bool,
   autoRefresh: PropTypes.bool,
   onToggleAutoRefresh: PropTypes.func.isRequired,
-  countdown: PropTypes.number,
+  countdown: PropTypes.node,
   refreshingAll: PropTypes.bool,
   onRefreshAll: PropTypes.func.isRequired,
   accountCount: PropTypes.number,
