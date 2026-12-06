@@ -1410,6 +1410,11 @@ export default function ProviderLimits() {
           accountFilter={accountFilter}
           refreshKey={windowsRefreshKey}
           showTrackerLink={false}
+          onShowAllAccounts={() => {
+            setPage(1);
+            setProviderFilter("all");
+            setAccountFilter("all");
+          }}
         />
       ) : (
       <>

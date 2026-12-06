@@ -211,5 +211,9 @@
   "The most recent request to this provider failed": "Останній запит до цього провайдера завершився помилкою",
   "Active endpoints today": "Active endpoints today",
   "API key endpoints today": "API key endpoints today",
-  "Models used today": "Models used today"
+  "Models used today": "Models used today",
+  "Current filter": "Current filter",
+  "View all accounts": "View all accounts",
+  "No credits expiring in the next 7 days for the current filter": "No credits expiring in the next 7 days for the current filter",
+  "All accounts": "All accounts"
 }

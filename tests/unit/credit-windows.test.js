@@ -27,6 +27,10 @@ const CREDIT_KEYS = [
   "Credit account",
   "No credits expiring in the next 7 days",
   "No credit expiry data yet — open the quota tracker once to cache it",
+  "Current filter",
+  "View all accounts",
+  "No credits expiring in the next 7 days for the current filter",
+  "All accounts",
 ];
 
 const NOW = new Date(2026, 11, 5, 12, 0).getTime();
@@ -83,6 +87,29 @@ describe("summarizeCreditWindows", () => {
     expect(summary.expiringTotal).toBe(0);
     expect(summary.rows).toEqual([]);
   });
+
+  it("narrows both the headline and the expiry lanes to the selected connections", () => {
+    const pack = { name: "到期积分", detailOnly: true, resetAt: inDays(2), remaining: 500, total: 500 };
+    const args = {
+      quotaCache: {
+        c1: { provider: "codebuddy-cn", quotas: [{ name: "Total Points", isCreditBalance: true, remaining: 6000 }] },
+        c2: { provider: "autoclaw", quotas: [{ name: "Balance （积分）", isCreditBalance: true, remaining: 1000 }, pack] },
+      },
+      connections: [
+        { id: "c1", provider: "codebuddy-cn", quotas: [] },
+        { id: "c2", provider: "autoclaw", quotas: [pack] },
+      ],
+      now: NOW,
+    };
+    const all = summarizeCreditWindows(args);
+    const one = summarizeCreditWindows({ ...args, connectionIds: ["c1"] });
+    expect(all.total).toBe(7500);
+    expect(all.expiringTotal).toBe(500);
+    expect(one.total).toBe(6000);
+    expect(one.expiringTotal).toBe(0);
+    expect(one.rows).toEqual([]);
+    expect(one.byProvider).toEqual({ "codebuddy-cn": 6000 });
+  });
 });
 
 describe("credit timeline view", () => {
@@ -130,6 +157,9 @@ describe("credit window i18n", () => {
       for (const key of CREDIT_KEYS) expect(table[key], `${file} ${key}`).toBeTruthy();
       expect(table["Credit windows"]).not.toBe("Credit windows");
       expect(table["Credits"]).not.toBe("Credits");
+      expect(table["Current filter"]).not.toBe("Current filter");
+      expect(table["View all accounts"]).not.toBe("View all accounts");
+      expect(table["No credits expiring in the next 7 days for the current filter"]).not.toBe("No credits expiring in the next 7 days for the current filter");
     }
   });
 });
@@ -163,5 +193,33 @@ describe("real-world credit pack shape", () => {
     expect(summary.total).toBe(7000);
     expect(summary.expiringTotal).toBe(1000);
     expect(summary.expiringCount).toBe(2);
+  });
+});
+
+describe("credit view scope and empty states", () => {
+  const read = (rel) => readFileSync(resolve(root, rel), "utf8");
+  const timeline = read("src/shared/components/QuotaWindowTimeline.js");
+  const tracker = read("src/app/(dashboard)/dashboard/usage/components/ProviderLimits/index.js");
+
+  it("scopes the credit headline to the same filtered accounts as the chart", () => {
+    expect(timeline).toContain("connectionIds: filteredIds");
+    expect(timeline).toContain("data-credit-scope={creditScopeLabel}");
+    expect(timeline).toMatch(/providerFilter === "all" && accountFilter === "all"[\s\S]{0,120}translate\("All accounts"\)/);
+    // A filter change must re-scope the cached summary without a refetch.
+    expect(timeline).toContain("}, [filteredIds, connections]);");
+  });
+
+  it("distinguishes a missing cache from a filter with no expiring packs", () => {
+    expect(timeline).toContain("creditCacheMissing");
+    expect(timeline).toContain(': translate("No credits expiring in the next 7 days for the current filter")');
+    expect(timeline).toContain(': translate("No accounts with recurring quota windows")');
+    expect(timeline).not.toContain('translate(creditView ? "No credit expiry data yet — open the quota tracker once to cache it"');
+  });
+
+  it("offers a one-click reset to all accounts when the filter has no expiring packs", () => {
+    expect(timeline).toMatch(/providerFilter !== "all" && onShowAllAccounts && \(/);
+    expect(timeline).toContain('translate("View all accounts")');
+    expect(tracker).toContain("onShowAllAccounts={() => {");
+    expect(tracker).toMatch(/setProviderFilter\("all"\);[\s\S]{0,80}setAccountFilter\("all"\)/);
   });
 });
