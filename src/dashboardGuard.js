@@ -4,6 +4,7 @@ import { getConsistentMachineId } from "@/shared/utils/machineId";
 import { verifyDashboardAuthToken, isDashboardAuthConfigured } from "@/lib/auth/dashboardSession";
 import { hasTrustedPeerHeaders } from "@/lib/auth/trustedPeer";
 import { readCliToken, readDashboardPassword } from "@/lib/auth/authHeaders";
+import { clientKey, rateLimited, FLOOD_RESPONSE_INIT, FLOOD_ERROR_BODY } from "@/lib/quotaFloodGuard";
 
 const CLI_TOKEN_SALT = "9r-cli-auth";
 
@@ -300,6 +301,19 @@ export const __test__ = {
 
 export async function proxy(request) {
   const { pathname } = request.nextUrl;
+
+  // Quota-overview flood guard — the FIRST thing, before any settings read or
+  // session/key crypto. The route-level guard (same shared budget) already
+  // refuses storms before DB work, but every refused request still paid the
+  // full guard: settings read + JWT verify + virtual-key AES decrypt — half a
+  // core for pure refusals while a stale tab storms at ~260 req/s. Here a
+  // refused request is a Map lookup and a 429. GET only (the route's only
+  // verb); the shared bucket means guard + route count as one budget.
+  if (request.method === "GET" && pathname === "/api/usage/quotas") {
+    if (rateLimited(clientKey(request, { trustedPeer: hasTrustedPeerHeaders(request) }))) {
+      return NextResponse.json(FLOOD_ERROR_BODY, FLOOD_RESPONSE_INIT);
+    }
+  }
 
   // "Dashboard: local-only" (Settings → Experimental → Security, off by default).
   // Refuses non-loopback traffic to the management surface — dashboard HTML,
