@@ -6,6 +6,8 @@ import { AI_PROVIDERS } from "@/shared/constants/providers";
 import { isUsageEligible } from "@/shared/utils/usageEligibility";
 import { parseQuotaData } from "@/app/(dashboard)/dashboard/usage/components/ProviderLimits/utils.js";
 import { computeConnectionUsage } from "../[connectionId]/route.js";
+import { clientKey, rateLimited, FLOOD_RESPONSE_INIT, FLOOD_ERROR_BODY } from "@/lib/quotaFloodGuard";
+import { hasTrustedPeerHeaders } from "@/lib/auth/trustedPeer";
 
 /**
  * GET /api/usage/quotas — read-only quota overview of every usage-capable
@@ -36,45 +38,12 @@ const PER_CONNECTION_TIMEOUT_MS = 25_000;
 const cache = new Map();    // connectionId → { at, entry }
 const inflight = new Map(); // connectionId → Promise<entry> of the running upstream call
 
-// Per-client flood guard. An old dashboard tab (≤1.8.7-test.10) keyed its load
-// effect on a fresh array from each response, so every answer triggered the
-// next request: one stuck tab measured ~260 req/s here, pinning the server's
-// event loop at a full core (decrypt + serialize per request) and starving
-// every other page — blank walls, i18n falling back to English. The client is
-// fixed, but any stale tab or hostile key holder can replay the storm, so the
-// route itself refuses floods. A non-ok response also BREAKS the old client's
-// loop (it only re-fires after a successful setConnections).
+// Per-client flood guard lives in @/lib/quotaFloodGuard, shared with the
+// middleware guard (src/dashboardGuard.js): the guard refuses storms before
+// its own settings/JWT/AES work, the route refuses anything that bypassed the
+// middleware (direct imports, tests) — both count against ONE budget.
 // Budget is generous for real use: the dashboard polls once a minute plus
 // manual refreshes; external companions poll on their own minutes cadence.
-const RATE_LIMIT_WINDOW_MS = 10_000;
-const RATE_LIMIT_MAX = 30;           // per client per window (≈3/s sustained)
-const rateBuckets = new Map();       // client key → { windowStart, count }
-
-function clientKey(request) {
-  // Under the standalone server the socket address is the real peer
-  // (custom-server.js strips spoofable forwarding headers). Falls back to a
-  // shared bucket when no socket is visible (tests, exotic adapters).
-  return request?.socket?.remoteAddress
-    || request?.headers?.get?.("x-real-ip")
-    || "unknown";
-}
-
-function rateLimited(key, now = Date.now()) {
-  let bucket = rateBuckets.get(key);
-  if (!bucket || now - bucket.windowStart >= RATE_LIMIT_WINDOW_MS) {
-    bucket = { windowStart: now, count: 0 };
-    rateBuckets.set(key, bucket);
-    // Bound the map: idle clients expire naturally on their next call, but a
-    // spray of spoofed keys must not grow it without limit.
-    if (rateBuckets.size > 1024) {
-      for (const [k, b] of rateBuckets) {
-        if (now - b.windowStart >= RATE_LIMIT_WINDOW_MS) rateBuckets.delete(k);
-      }
-    }
-  }
-  bucket.count += 1;
-  return bucket.count > RATE_LIMIT_MAX;
-}
 
 function withTimeout(promise, ms) {
   let timer;
@@ -139,11 +108,8 @@ async function quotaEntry(connection, force) {
 
 export async function GET(request) {
   // Flood guard first — before any DB read or decrypt work.
-  if (rateLimited(clientKey(request))) {
-    return Response.json(
-      { error: "Too many quota overview requests — slow down" },
-      { status: 429, headers: { "Retry-After": String(Math.ceil(RATE_LIMIT_WINDOW_MS / 1000)) } },
-    );
+  if (rateLimited(clientKey(request, { trustedPeer: hasTrustedPeerHeaders(request) }))) {
+    return Response.json(FLOOD_ERROR_BODY, FLOOD_RESPONSE_INIT);
   }
   const force = new URL(request.url).searchParams.get("force") === "1";
   let connections;
