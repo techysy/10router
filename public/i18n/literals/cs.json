@@ -217,5 +217,13 @@
   "No credits expiring in the next 7 days for the current filter": "No credits expiring in the next 7 days for the current filter",
   "All accounts": "All accounts",
   "Only expiring in 7 days": "Pouze vyprší do 7 dnů",
-  "Only accounts with credits expiring in 7 days": "Pouze účty s kredity vypršícími do 7 dnů"
+  "Only accounts with credits expiring in 7 days": "Pouze účty s kredity vypršícími do 7 dnů",
+  "Connect LobsterAI": "Připojit LobsterAI",
+  "Fill in a friend’s invitation code (optional). New accounts receive invite credits after sign-in. The code is pre-filled into the LobsterAI sign-in page; it is ignored for existing accounts and cannot be added later.": "Zadejte kód pozvání od kamaráda (nepovinné). Nové účty obdrží po přihlášení kredity za pozvání. Kód se předvyplní na přihlašovací stránce LobsterAI; u existujících účtů se ignoruje a nelze ho doplnit později.",
+  "Invite code (optional)": "Kód pozvání (nepovinné)",
+  "Enter your friend’s invite code (6 characters, case-sensitive)": "Zadejte kód pozvání od kamaráda (6 znaků, záleží na velikosti písmen)",
+  "Invite codes from connected accounts:": "Kódy pozvání z propojených účtů:",
+  "Invite code must be 6 letters or digits (case-sensitive)": "Kód pozvání musí mít 6 písmen nebo číslic (záleží na velikosti písmen)",
+  "Sign in with invite code": "Přihlásit se s kódem pozvání",
+  "Direct sign-in": "Přihlásit se přímo"
 }

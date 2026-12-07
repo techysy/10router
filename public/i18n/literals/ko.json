@@ -239,5 +239,13 @@
   "No credits expiring in the next 7 days for the current filter": "No credits expiring in the next 7 days for the current filter",
   "All accounts": "All accounts",
   "Only expiring in 7 days": "7일 내 만료만",
-  "Only accounts with credits expiring in 7 days": "7일 내 만료되는 포인트가 있는 계정만"
+  "Only accounts with credits expiring in 7 days": "7일 내 만료되는 포인트가 있는 계정만",
+  "Connect LobsterAI": "LobsterAI 연결",
+  "Fill in a friend’s invitation code (optional). New accounts receive invite credits after sign-in. The code is pre-filled into the LobsterAI sign-in page; it is ignored for existing accounts and cannot be added later.": "친구의 초대 코드를 입력하세요(선택). 신규 계정은 로그인 후 초대 크레딧을 받습니다. 코드는 LobsterAI 로그인 페이지에 미리 입력됩니다. 기존 계정에서는 무시되며 로그인 후에는 추가할 수 없습니다.",
+  "Invite code (optional)": "초대 코드(선택)",
+  "Enter your friend’s invite code (6 characters, case-sensitive)": "친구의 초대 코드를 입력하세요(6자, 대소문자 구분)",
+  "Invite codes from connected accounts:": "연결된 계정의 초대 코드:",
+  "Invite code must be 6 letters or digits (case-sensitive)": "초대 코드는 영문자 또는 숫자 6자여야 합니다(대소문자 구분)",
+  "Sign in with invite code": "초대 코드로 로그인",
+  "Direct sign-in": "바로 로그인"
 }

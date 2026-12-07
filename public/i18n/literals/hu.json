@@ -217,5 +217,13 @@
   "No credits expiring in the next 7 days for the current filter": "No credits expiring in the next 7 days for the current filter",
   "All accounts": "All accounts",
   "Only expiring in 7 days": "Csak 7 napon belül lejáró",
-  "Only accounts with credits expiring in 7 days": "Csak olyan fiókok, amelyeknek 7 napon belül lejáró kreditje van"
+  "Only accounts with credits expiring in 7 days": "Csak olyan fiókok, amelyeknek 7 napon belül lejáró kreditje van",
+  "Connect LobsterAI": "Kapcsolódás a LobsterAI-hoz",
+  "Fill in a friend’s invitation code (optional). New accounts receive invite credits after sign-in. The code is pre-filled into the LobsterAI sign-in page; it is ignored for existing accounts and cannot be added later.": "Adja meg egy barát meghívási kódját (opcionális). Az új fiókok bejelentkezés után meghívási kreditet kapnak. A kód előre kitöltésre kerül a LobsterAI bejelentkezési oldalán; a meglévő fiókoknál figyelmen kívül marad, és később nem adható hozzá.",
+  "Invite code (optional)": "Meghívási kód (opcionális)",
+  "Enter your friend’s invite code (6 characters, case-sensitive)": "Adja meg barátja meghívási kódját (6 karakter, kis- és nagybetűk megkülönböztetése)",
+  "Invite codes from connected accounts:": "Csatlakoztatott fiókok meghívási kódjai:",
+  "Invite code must be 6 letters or digits (case-sensitive)": "A meghívási kódnak 6 betűből vagy számjegyből kell állnia (kis- és nagybetűk megkülönböztetése)",
+  "Sign in with invite code": "Bejelentkezés meghívási kóddal",
+  "Direct sign-in": "Közvetlen bejelentkezés"
 }
