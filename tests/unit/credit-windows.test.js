@@ -210,8 +210,11 @@ describe("CodeBuddy credit rows", () => {
       { view: "credit", rangeStart: NOW - 24 * 60 * 60 * 1000, rangeEnd: NOW + 7 * 24 * 60 * 60 * 1000, now: NOW },
     );
     expect(rows).toHaveLength(1);
-    expect(rows[0].chips[0].name).toBe("Bonus Pack 16");
-    expect(rows[0].chips[0].remaining).toBe(50);
+    // The account's real balance comes from the Total Points aggregate; burnt
+    // or out-of-window packs must not fill the row with 0-credit chips.
+    expect(rows[0].chips).toHaveLength(1);
+    expect(rows[0].chips[0].name).toBe("Total Points");
+    expect(rows[0].chips[0].remaining).toBe(150);
     expect(rows[0].lanes).toEqual([]);
   });
 });

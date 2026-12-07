@@ -79,7 +79,7 @@ export function isExpiringCreditRow(row, now = Date.now(), { hasCreditParent = f
 export function isCreditBalanceRow(row, { hasCreditParent = false } = {}) {
   if (!isCreditRow(row, { hasCreditParent })) return false;
   if (row.detailOnly === true && !isExpiringCreditRow(row, Date.now(), { hasCreditParent })) return false;
-  return creditValue(row) > 0;
+  return creditValue(row) >= 0;
 }
 
 export function creditValue(row) {
