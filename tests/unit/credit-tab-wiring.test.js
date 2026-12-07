@@ -55,13 +55,16 @@ describe("配额跟踪器顶层积分 tab", () => {
     expect(TIMELINE).toContain('className="flex items-center gap-2 whitespace-nowrap text-lg font-semibold"');
   });
 
-  it("积分视图提供「仅显示 7 天内过期账户」开关，纯本地筛选", () => {
+  it("积分视图提供「仅显示 7 天内过期账户」开关，按时间轴同源的到期行筛选", () => {
     expect(TIMELINE).toContain('const [onlyExpiring, setOnlyExpiring] = useState(false);');
     expect(TIMELINE).toContain('role="switch"');
     expect(TIMELINE).toContain('translate("Only expiring in 7 days")');
     expect(TIMELINE).toContain('view === "credit" && onlyExpiring');
-    expect(TIMELINE).toContain('filtered.filter((c) => expiringIds.has(c.id))');
-    expect(TIMELINE).toContain('const expiringIds = new Set((creditSummary?.rows || []).map((r) => r.connectionId))');
+    // 判定必须看账户自己的到期积分行（含注入 credit lane），不能只看
+    // creditSummary.rows —— 后者去重后丢掉 CodeBuddy 逐包行会误筛。
+    expect(TIMELINE).toContain('return isExpiringCreditRow(q, now ?? 0, { hasCreditParent });');
+    expect(TIMELINE).toContain('if (q?.credit === true)');
+    expect(TIMELINE).not.toContain('expiringIds.has(c.id)');
   });
 });
 
@@ -80,8 +83,11 @@ describe("积分 tab 词条齐备", () => {
     for (const file of locales) {
       const table = JSON.parse(readFileSync(`${root}public/i18n/literals/${file}`, "utf8"));
       expect(table).toBeTypeOf("object");
-      expect(table["Only expiring in 7 days"], `${file} switch label`).toBeTruthy();
-      expect(table["Only accounts with credits expiring in 7 days"], `${file} switch title`).toBeTruthy();
+      for (const key of ["Only expiring in 7 days", "Only accounts with credits expiring in 7 days"]) {
+        expect(table[key], `${file} ${key}`).toBeTruthy();
+        // 上一轮把 34 个词典都写成了英文原词，界面照旧显示英文 —— 必须钉住真译文。
+        expect(table[key], `${file} ${key} 未翻译`).not.toBe(key);
+      }
     }
   });
 });

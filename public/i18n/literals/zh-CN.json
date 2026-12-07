@@ -2371,6 +2371,6 @@
   "Current filter": "当前筛选",
   "View all accounts": "查看所有账户",
   "No credits expiring in the next 7 days for the current filter": "当前筛选下未来 7 天没有即将到期的积分",
-  "Only expiring in 7 days": "Only expiring in 7 days",
-  "Only accounts with credits expiring in 7 days": "Only accounts with credits expiring in 7 days"
+  "Only expiring in 7 days": "仅显示 7 天内到期",
+  "Only accounts with credits expiring in 7 days": "仅显示 7 天内有积分到期的账户"
 }
