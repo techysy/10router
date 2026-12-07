@@ -21,6 +21,7 @@ import { validateApiKey, getSettings } from "@/lib/localDb";
 import { getConsistentMachineId } from "@/shared/utils/machineId";
 import { verifyDashboardAuthToken } from "@/lib/auth/dashboardSession";
 import { readCliToken } from "@/lib/auth/authHeaders";
+import { safeEqual } from "@/lib/auth/safeEqual";
 import {
   normalizeExternalQuotaPayload,
   saveExternalQuotaSnapshot,
@@ -40,7 +41,7 @@ function extractVirtualKey(request) {
 
 async function authorized(request) {
   const cliToken = readCliToken(request);
-  if (cliToken && cliToken === (await getConsistentMachineId(CLI_TOKEN_SALT))) return true;
+  if (cliToken && safeEqual(cliToken, await getConsistentMachineId(CLI_TOKEN_SALT))) return true;
 
   const apiKey = extractVirtualKey(request);
   if (apiKey && (await validateApiKey(apiKey))) return true;
