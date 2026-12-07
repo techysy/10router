@@ -134,7 +134,7 @@ export function rowWindows(row, kind, rangeStart, rangeEnd, maxRepeats = 60) {
  * with one lane per window row; every window row (any kind) is also listed as
  * a chip so the 5h numbers stay visible in the week view and vice versa.
  */
-export function buildTimelineRows(connections = [], { view = "week", rangeStart, rangeEnd, now = Date.now() } = {}) {
+export function buildTimelineRows(connections = [], { view = "week", rangeStart, rangeEnd, now = Date.now(), creditOnlyExpiring = false } = {}) {
   const kinds = (VIEWS[view] || VIEWS.week).kinds;
   const credit = view === "credit";
   const rows = [];
@@ -164,14 +164,26 @@ export function buildTimelineRows(connections = [], { view = "week", rangeStart,
     // Non-expiring balance chips must not create a fake 7-day lane — they only
     // explain why the account is on screen.
     const shownRows = windowRows.length ? windowRows : balanceChips.map((x) => ({ ...x, fromBalance: true }));
-    if (shownRows.length === 0) continue;
-    const chips = shownRows.map(({ q, name = q.name, kind }) => ({
+    // 「仅显示 7 天内到期」开启时，连 chip 也只留真正到期的积分行：
+    // 「总积分 / 永久积分」这类没有到期日的汇总行不能再挂在列表里误导。
+    const expiringRows = credit && creditOnlyExpiring
+      ? shownRows.filter(({ q, fromBalance }) => {
+          if (fromBalance) return false;
+          if (q?.credit === true) {
+            const t = new Date(q.resetAt || q.expiresAt).getTime();
+            return Number.isFinite(t) && t > now && t - now <= 7 * 86400000;
+          }
+          return isExpiringCreditRow(q, now, { hasCreditParent });
+        })
+      : shownRows;
+    if (expiringRows.length === 0) continue;
+    const chips = expiringRows.map(({ q, name = q.name, kind }) => ({
       name,
       kind,
       pct: Math.round(percentOf(q)),
       remaining: kind === "credit" ? creditValue(q) : undefined,
     }));
-    const lanes = shownRows
+    const lanes = expiringRows
       .filter(({ kind, fromBalance }) => !fromBalance && kinds.includes(kind))
       .map(({ q, name = q.name, kind }) => ({
         name,

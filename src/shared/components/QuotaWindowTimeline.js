@@ -363,6 +363,9 @@ export default function QuotaWindowTimeline({
       : filtered;
     return buildTimelineRows(visible, {
       view, rangeStart: range.start, rangeEnd: range.end, now: now ?? 0,
+      // 开关打开时 chips 也只留真正到期的行，去掉「总积分/永久积分」这类
+      // 无到期日的余额 chip（它们会让人以为账户没到期）。
+      creditOnlyExpiring: view === "credit" && onlyExpiring,
     });
   }, [connections, filtered, onlyExpiring, view, range, now]);
 
