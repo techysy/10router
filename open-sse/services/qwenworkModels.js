@@ -24,6 +24,16 @@ import { QWENWORK_COSY_SITE, qwenworkClientHeaders, qwenworkSite } from "../shar
 
 const FETCH_TIMEOUT_MS = 15_000;
 const CACHE_TTL_MS = 60 * 60 * 1000; // 1h, same as the Qoder catalog
+// Shorter TTL when a pass could NOT reach chat-modes-v2. The intl gateway serves
+// only the three tier keys from /algo/api/v2/model/list (live 2026-12-07, two real
+// accounts: `qwork=3`, every other scene empty) — the direct model keys
+// (qwen4-max, glm-5.3-flash, …) arrive ONLY through chat-modes. Caching a
+// chat-modes-missed pass for the full hour therefore hides every direct key from
+// model_config resolution, and the executor dies with
+// `model_config for "<key>" not yet known` for the whole window even though the
+// upstream is fine again two seconds later. NAS 2026-12-07: 121 such passes in one
+// day, all from a connection whose JWT had expired.
+const DEGRADED_CACHE_TTL_MS = 5 * 60 * 1000;
 
 /** @type {Map<string, { expiresAt: number, models: any[], rawConfigs: Map<string, object>, fetched: boolean }>} */
 const catalogCache = new Map();
@@ -165,6 +175,12 @@ async function fetchQwenWorkCatalogRaw(credentials, signal, proxyOptions = null)
     console.warn(`[QwenWorkModels] chat-modes fetch failed: ${e?.message || e}`);
     return null;
   });
+  // `null` = the chat-modes pass FAILED (non-2xx, unparsable, missing array) — a
+  // dead/expired credential reaches this branch while the COSY-signed model/list
+  // still answers 200 with its tiers, so the catalog ends up tier-only. An empty
+  // array is a real answer: upstream published no direct models. Only the failure
+  // marks the pass degraded (see DEGRADED_CACHE_TTL_MS).
+  const chatModesFailed = chatModes === null;
   if (chatModes?.length) {
     let added = 0;
     for (const cm of chatModes) {
@@ -216,7 +232,7 @@ async function fetchQwenWorkCatalogRaw(credentials, signal, proxyOptions = null)
     });
   }
 
-  return { models, rawConfigs };
+  return { models, rawConfigs, degraded: chatModesFailed };
 }
 
 /**
@@ -344,11 +360,22 @@ export async function resolveQwenWorkModels(credentials, options = {}) {
   const fetchPromise = (async () => {
     const fetched = await fetchQwenWorkCatalogRaw(credentials, options.signal, options.proxyOptions);
     if (!fetched) return null;
+    const nowMs = Date.now();
+    // A degraded pass must NOT downgrade a still-valid full catalog. The executor
+    // forced-refreshes exactly when a key is missing, so without this guard one
+    // failed chat-modes call would replace the good entry with a tier-only one and
+    // every direct model (qwen4-max, glm-5.3-flash, …) would then report
+    // `model_config … not yet known` for the rest of the window — NAS 2026-12-07.
+    const prev = catalogCache.get(key);
+    if (fetched.degraded && prev && !prev.degraded && prev.expiresAt > nowMs) {
+      return prev;
+    }
     const entry = {
-      expiresAt: Date.now() + CACHE_TTL_MS,
+      expiresAt: nowMs + (fetched.degraded ? DEGRADED_CACHE_TTL_MS : CACHE_TTL_MS),
       models: fetched.models,
       rawConfigs: fetched.rawConfigs,
       fetched: true,
+      degraded: fetched.degraded === true,
     };
     catalogCache.set(key, entry);
     return entry;

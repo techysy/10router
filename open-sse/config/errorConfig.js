@@ -149,6 +149,17 @@ export const ERROR_RULES = [
   // 在组合降级场景中，后续候选渠道可能无此体积限制，故允许立即降级（cooldownMs: 0，不锁账号）。
   { text: "请求体积已达极端量级",     cooldownMs: 0 },
   { text: "extreme-size backstop",    cooldownMs: 0 },
+  // Qoder/QwenWork executor 的**本地**解析失败：`model_config for "<key>" not yet
+  // known`（executors/qoder.js:206、executors/qwenwork.js:178）—— 实时目录里没有这
+  // 个 key，请求根本没发到上游。它既不是请求自身的问题（同一句话换一个组合成员、或
+  // 换一个平级账号就能成——档位可见性按账号 plan/团队发布），也不是该账号的额度或
+  // 故障，所以绝不能落进下面「请求自身 4xx 不降级」的短路分支。
+  // 2026-12-07 NAS 用户报「组合不回退」（错误码 U99 / HTTP 400），日志实锤
+  // `[COMBO] Model qw/glm-5.3-flash failed (no fallback) {"status":400}` —— 组合里
+  // qwenwork 这一档卡在本地解析，第一个成员之后整轮直接终止，后面的成员一次没试。
+  // 与 missing-Mimo-Desktop-session / CodeBuddy 11133 / 极端载荷本地拦截同族：
+  // cooldown 0 = 不锁账号，先走完该 provider 其余账号，再顺延下一个组合成员。
+  { text: "model_config for",         cooldownMs: 0 },
   // StepFun CN Step Plan 免费套餐的 403：账号未完成实名（人脸）核验，上游在放行调用
   // 之前先拒。同样是**配置状态**而非故障、也非额度问题——cooldown 0 让账号永不锁定、
   // combo 立即穿透，与上面的 missing-MiMo-Desktop-session 同族。少了这条它会落到下方
