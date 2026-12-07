@@ -27,7 +27,12 @@ export const AUTOCLAW_APP_KEY = "38d2391985e2369a5fb8227d8e6cd5e5";
 export const AUTOCLAW_PRODUCT = "autoclaw";
 // Account-plane request bodies always carry source_id + device_id (the
 // official client hard-codes them; missing device_id → 400001).
+// source_id must FOLLOW THE REGION, never a constant: the account plane mints
+// the outgoing token family from the request body's source_id ("agent" →
+// agent* = CN family, "autoclaw" → autoclaw* = intl family) — see
+// autoclawSourceId() in client.js and CreditDaddy issue #78.
 export const AUTOCLAW_SOURCE_ID = "autoclaw";
+export const AUTOCLAW_CN_SOURCE_ID = "agent";
 
 export const AUTOCLAW_GLOBAL_HOST = "https://autoglm-api.autoglm.ai";
 export const AUTOCLAW_CN_HOST = "https://autoglm-api.zhipuai.cn";

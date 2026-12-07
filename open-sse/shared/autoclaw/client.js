@@ -15,6 +15,7 @@ import {
   AUTOCLAW_APP_KEY,
   AUTOCLAW_PRODUCT,
   AUTOCLAW_SOURCE_ID,
+  AUTOCLAW_CN_SOURCE_ID,
   AUTOCLAW_REGIONS,
   AUTOCLAW_PATHS,
   AUTOCLAW_REFRESH_FALLBACK_CODE,
@@ -74,6 +75,29 @@ export function jwtClaim(token, key) {
 }
 
 /**
+ * Which source_id an account-plane request body must carry — FOLLOWS THE
+ * REGION, never a constant (CreditDaddy issue #78's root cause).
+ *
+ * The account plane (/userapi/v1/refresh etc.) mints the outgoing token
+ * family from the request body's source_id:
+ *   "agent"    → agentaccess_token / agentrefresh_token (CN family)
+ *   "autoclaw" → autoclaw* (intl family)
+ * and the downstream region check (autoclawRegionOfToken) reads that very
+ * prefix (agent* = CN). Sending the constant "autoclaw" for a CN account
+ * therefore mints its refreshed access into the intl family → region flips
+ * to intl → chat hits the wrong domain → [401] Invalid token → gateway
+ * refresh-failed ×3 → account lock loop (observed for 4 straight days).
+ *
+ * Live-verified 2026-12-07: same CN refresh token, same CN host, same
+ * device_id, only the body's source_id differs — "agent" mints
+ * agentaccess_token (region chain intact), "autoclaw" mints autoclaw*
+ * (everything 401s afterwards).
+ */
+export function autoclawSourceId(region) {
+  return region === "cn" ? AUTOCLAW_CN_SOURCE_ID : AUTOCLAW_SOURCE_ID;
+}
+
+/**
  * Which account system a token belongs to: JWT source_id starting with
  * "agent" = CN (SMS); any other source_id = intl (OAuth); undecodable =
  * null (caller falls back to the connection's provider id).
@@ -87,9 +111,10 @@ export function autoclawRegionOfToken(token) {
 /**
  * Region for a connection.
  * 1. refresh-token claim (reliable: CN refresh tokens carry source_id agent*).
- * 2. access-token claim only when it says CN — refreshed access tokens carry
- *    source_id "autoclawaccess_token" in BOTH regions, so a non-agent access
- *    claim proves nothing (usage callers often pass only the access token).
+ * 2. access-token claim only when it says CN — a non-agent access claim proves
+ *    nothing (intl refreshes mint autoclawaccess_token, and a CN token that was
+ *    refreshed through the pre-#78 body still does, so it must not flip the
+ *    card; usage callers often pass only the access token).
  * 3. providerSpecificData.region ("cn" | "intl") when set.
  * 4. provider id: autoclaw-cn → cn, otherwise intl.
  */
@@ -214,7 +239,7 @@ export async function autoclawPost(host, path, payload, {
   const doFetch = fetchImpl || defaultFetch(proxyOptions);
   const body = {
     ...(payload || {}),
-    source_id: AUTOCLAW_SOURCE_ID,
+    source_id: autoclawSourceId(region),
     device_id: deviceId || (await autoclawDeviceId()),
   };
   let res;
@@ -536,7 +561,7 @@ export async function claimAutoclawDailySignin(accessToken, { region = "intl", f
   const res = await doFetch(`${autoclawRegionConfig(region).accountHost}${AUTOCLAW_PATHS.taskComplete}`, {
     method: "POST",
     headers: autoclawBizHeaders(region, accessToken),
-    body: JSON.stringify({ task_id: AUTOCLAW_DAILY_SIGNIN_TASK, source_id: AUTOCLAW_SOURCE_ID }),
+    body: JSON.stringify({ task_id: AUTOCLAW_DAILY_SIGNIN_TASK, source_id: autoclawSourceId(region) }),
     signal: AbortSignal.timeout(AUTOCLAW_HTTP_TIMEOUT_MS),
   });
   if (res.status === 401 || res.status === 403) {
