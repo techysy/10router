@@ -233,4 +233,49 @@ describe("qwenwork catalog cache — degraded passes", () => {
       vi.useRealTimers();
     }
   });
+
+  it("falls through from QwenWorkExecutor.execute() 400 to the next combo member and reuses degraded cache", async () => {
+    const { QwenWorkExecutor } = await import("../../open-sse/executors/qwenwork.js");
+    const executor = new QwenWorkExecutor("qwenwork");
+    serve({ chatModesOk: false });
+
+    const log = logger();
+    const handleSingleModel = vi.fn(async (body, modelStr) => {
+      if (modelStr === "qw/glm-5.3-flash") {
+        const execRes = await executor.execute({
+          model: "qwenwork/glm-5.3-flash",
+          body,
+          stream: true,
+          credentials: CREDENTIAL,
+          log,
+        });
+        return execRes.response;
+      }
+      return ok(`Served by ${modelStr}`);
+    });
+
+    const first = await handleComboChat({
+      body: { messages: [{ role: "user", content: "hi" }] },
+      models: ["qw/glm-5.3-flash", "cbcn/hy4-flash"],
+      handleSingleModel,
+      log,
+      autoSwitch: false,
+    });
+    expect(first.status).toBe(200);
+    expect((await first.json()).choices[0].message.content).toBe("Served by cbcn/hy4-flash");
+    expect(handleSingleModel).toHaveBeenCalledTimes(2);
+    expect(proxyAwareFetchMock).toHaveBeenCalledTimes(2);
+
+    const second = await handleComboChat({
+      body: { messages: [{ role: "user", content: "hi again" }] },
+      models: ["qw/glm-5.3-flash", "cbcn/hy4-flash"],
+      handleSingleModel,
+      log,
+      autoSwitch: false,
+    });
+    expect(second.status).toBe(200);
+    expect((await second.json()).choices[0].message.content).toBe("Served by cbcn/hy4-flash");
+    expect(handleSingleModel).toHaveBeenCalledTimes(4);
+    expect(proxyAwareFetchMock).toHaveBeenCalledTimes(2);
+  });
 });
