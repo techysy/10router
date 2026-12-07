@@ -14,6 +14,8 @@ User-facing highlights per release. See [CHANGELOG.md](https://github.com/techys
 
 ### 🐛 Fixes
 
+- **Combos no longer stall on a local model-resolution failure**: a combo member's model config comes from the live catalog. When the catalog was temporarily unreachable (expired credential, tier not enabled), that member used to answer 400 and end the whole combo round — later members never got a turn. Such failures now fall through to the next member immediately without locking the account; an incomplete catalog snapshot is also cached for only 5 minutes, so direct models (e.g. GLM-5.3-Flash) come back quickly once the credential recovers.
+
 - **Credit view scope and empty states**: total credits, 7-day expiries and the timeline now all follow the current account filter, with the scope shown in the header. When the selected account has no expiring packs, the page says so and offers a one-click "View all accounts" reset; the tracker-cache hint only appears when nothing was collected yet.
 
 - **Credit window account icons restored**: account groups on the left once again show each provider's brand icon instead of only two-letter placeholders such as MI / ME / LI.
