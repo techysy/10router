@@ -4,6 +4,8 @@
 
 ## Unreleased（随下一版发布）
 
+- **AutoClaw 国内号刷新不再被铸成国际家族（2026-12-07，CreditDaddy issue #78）**：账号面出签令牌的家族前缀**跟随请求体的 `source_id`**（发 `agent` 出 `agent*` = CN 家族，发 `autoclaw` 出 `autoclaw*` = intl 家族），而 region 判定 `autoclawRegionOfToken()` 又恰恰按同一前缀认区域。`open-sse/shared/autoclaw/client.js` 此前对**所有 region** 都发常量 `AUTOCLAW_SOURCE_ID = "autoclaw"`，于是国内短信号的 access 一旦过期被刷新，新令牌当场被铸成 intl 家族 → 判区域判到国际域 → 聊天打错域名 → `[401] Invalid token` → 网关 `refresh failed` ×3 → 锁号 2 分钟循环（上游实测连续 4 天）。现新增 `autoclawSourceId(region)`（`cn` → `agent`，其余 → `autoclaw`），改两处发送点：`autoclawPost()`（覆盖刷新 / 短信发码与登录 / 国际 OAuth / user-profile 等全部账号面请求）与每日签到 task-complete。新增 `AutoClaw source_id follows the region (issue #78)` 5 例（含「按上游规则回放家族前缀」的刷新链自洽用例：CN 号刷新后 access/refresh 的 `source_id` 仍是 `agent*`，`autoclawRegionFor` 仍判 cn）；CN 短信发码、CN 刷新两处旧断言随新形状重钉为 `agent`，intl 侧断言保持 `autoclaw` 不变。⚠️ **已落库的污染令牌不会自愈**：升级后需对该连接再刷一次（手动刷新或等 access 自然到期代刷）才会回到 `agent*` 家族（报告人在生产侧实测口径）。与 CreditDaddy 侧 `src/autoclawClient.js`（同两处 + 其邀请码 bind 第三处）同口径修复；10Router 侧无邀请码链路，故只有两处锚点。
+
 - **首页积分视图并入配额窗口**：首页卡片体系与间距收紧为统一的紧凑风格，请求量、倒计时按中文显示；「配额窗口」新增「积分」切换，在本地已有缓存上聚合真正的积分类余额（排除 CNY/USD 等现金余额），只把 7 天内到期的一次性积分包画成到期条并标出具体积分。无缓存时降级为「暂无积分到期数据」，不额外阻塞上游请求。
 
 - **积分视图口径统一与空态修正**：配额窗口「积分」页的总积分、7 天内到期积分、时间轴与空态现在统一按配额追踪器当前的账户/供应商筛选统计（头部明确标出「当前筛选 / 所有账户」），不再出现头部全局数配图表单账号数。选中某个账号但近 7 天没有到期积分包时，明确提示「当前筛选下无到期积分」并提供「查看所有账户」一键清除筛选；只有本地缓存确实未采集时才提示打开配额跟踪器。34 语种词条与契约测试同步补齐。
