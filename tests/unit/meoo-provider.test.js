@@ -836,20 +836,206 @@ describe("getMeooUsage — points ledger → quota window (feature A)", () => {
       unlimited: true,
       expiringBatch: { remaining: 2000, resetAt: "2026-11-19T23:59:59" },
     });
-    // One detailOnly row per grant source, used = initial − remaining.
-    expect(usage.quotas["订阅赠送积分"]).toEqual({
+    // 一桶一行（来源名 + 到期日），used = initial − remaining。
+    expect(usage.quotas["订阅赠送积分 · 12-13"]).toEqual({
       used: 500,
       total: 5000,
       resetAt: "2026-12-13T00:00:00",
       detailOnly: true,
       recurring: false,
     });
-    expect(usage.quotas["登录赠送积分"]).toEqual({
+    expect(usage.quotas["登录赠送积分 · 11-19"]).toEqual({
       used: 0,
       total: 2000,
       resetAt: "2026-11-19T23:59:59",
       detailOnly: true,
       recurring: false,
+    });
+  });
+
+  // ─── 到期口径：每日领取那一批不得把死线广播到整包 ───────────────────────
+  // 2026-12-07 用户截图（NAS 1.8.7-test.12，18,999 分账户）：头部写
+  // 「2,000 · 23h57m后过期」，逐包明细却把「登录赠送积分 12,000 / 12,000」
+  // 整包标成同一个 23h57m。旧实现按来源折叠成一行、total 取该来源全部批次之和、
+  // resetAt 只取最早那一批 —— 行上的倒计时对其余批次全是假话。
+  describe("per-batch expiry buckets (每日领取 vs 整包)", () => {
+    // 用户账户形状：登录赠送来源共 14,000 —— 今晚到期的每日领取 2,000 +
+    // 22 天后到期的历史发放 12,000（截图里被标成「23h57m后过期」的那一整包），
+    // 另有邀请奖励 5,000（22d23h 后到期）。合计 19,000，与截图的 18,999 同形。
+    const iso = (offsetMs) => new Date(Date.now() + offsetMs).toISOString();
+    const DAY = 86400 * 1000;
+    const TONIGHT = iso(23 * 3600 * 1000 + 57 * 60 * 1000);
+    const LATER = iso(22 * DAY + 23 * 3600 * 1000);
+    const dayOf = (s) => String(s).slice(5, 10);
+
+    function mockUserAccount() {
+      mocks.proxyAwareFetch.mockImplementation(async (url) => {
+        if (String(url).endsWith("/account/points")) {
+          return jsonResponse(200, {
+            success: true,
+            data: {
+              account: { availableBalance: 19000, totalGranted: 19000, totalConsumed: 0, totalExpired: 0 },
+              activeGrants: [
+                {
+                  sourceType: "DAILY_LOGIN",
+                  sourceTypeName: "登录赠送积分",
+                  totalInitialAmount: 14000,
+                  totalRemainingAmount: 14000,
+                  grantDetails: [
+                    { remainingAmount: 12000, effectiveDate: iso(-20 * DAY), expiresDate: LATER },
+                    { remainingAmount: 2000, effectiveDate: iso(-1 * DAY), expiresDate: TONIGHT },
+                  ],
+                },
+                {
+                  sourceType: "INVITE_REWARD",
+                  sourceTypeName: "邀请奖励积分",
+                  totalInitialAmount: 5000,
+                  totalRemainingAmount: 5000,
+                  grantDetails: [{ remainingAmount: 5000, effectiveDate: iso(-8 * DAY), expiresDate: LATER }],
+                },
+              ],
+            },
+          });
+        }
+        throw new Error(`unexpected fetch: ${String(url)}`);
+      });
+    }
+
+    it("同一来源的不同到期批次各自成行，最早批次的死线不贴到整包上", async () => {
+      mockUserAccount();
+      const { getMeooUsage } = await import("../../open-sse/services/usage/meoo.js");
+      const usage = await getMeooUsage("at-buckets", {}, null);
+      const rows = Object.entries(usage.quotas).filter(([, q]) => q.detailOnly === true);
+      // 三格：今晚 2,000 / 22 天后的登录赠送 12,000 / 22 天后的邀请奖励 5,000。
+      expect(rows).toHaveLength(3);
+      const tonight = rows.filter(([, q]) => q.resetAt === TONIGHT);
+      expect(tonight).toHaveLength(1);
+      expect(tonight[0][0]).toBe(`登录赠送积分 · ${dayOf(TONIGHT)}`);
+      expect(tonight[0][1].total).toBe(2000);
+      // 截图里那 12,000 仍在，但它挂的是自己的 22 天后到期日，不是今晚。
+      const big = rows.filter(([, q]) => q.total === 12000);
+      expect(big).toHaveLength(1);
+      expect(big[0][1].resetAt).toBe(LATER);
+      expect(big[0][0]).toBe(`登录赠送积分 · ${dayOf(LATER)}`);
+      // 14,000 整包（两格之和）不得作为一行存在——没有任何一格是这个余额。
+      expect(rows.some(([, q]) => q.total === 14000)).toBe(false);
+      // 邀请奖励那格拿自己的到期日，与今晚那格无关。
+      const invite = rows.filter(([n]) => n.startsWith("邀请奖励积分"));
+      expect(invite).toHaveLength(1);
+      expect(invite[0][1].resetAt).toBe(LATER);
+      expect(invite[0][1].total).toBe(5000);
+    });
+
+    it("头部 expiringBatch 与首个明细桶同源同值（金额与日期都对得上）", async () => {
+      mockUserAccount();
+      const { getMeooUsage } = await import("../../open-sse/services/usage/meoo.js");
+      const usage = await getMeooUsage("at-parity", {}, null);
+      const head = usage.quotas["Balance （积分）"];
+      const detail = Object.entries(usage.quotas).filter(([, q]) => q.detailOnly === true);
+      // 明细按到期日升序，第一格就是头部倒计时讲的那一格。
+      const first = detail[0][1];
+      expect(head.expiringBatch).toEqual({ remaining: first.total - first.used, resetAt: first.resetAt });
+      expect(head.expiringBatch.remaining).toBe(2000);
+      // 余额本身永不过期：resetAt 保持 null（它喂下游到期调度）。
+      expect(head.resetAt).toBeNull();
+      expect(head.total).toBe(19000);
+    });
+
+    it("明细各格余额之和 == 头部大数（不重不漏）", async () => {
+      mockUserAccount();
+      const { getMeooUsage } = await import("../../open-sse/services/usage/meoo.js");
+      const usage = await getMeooUsage("at-sum", {}, null);
+      const detail = Object.values(usage.quotas).filter((q) => q.detailOnly === true);
+      const sum = detail.reduce((s, q) => s + (q.total - q.used), 0);
+      expect(sum).toBe(usage.quotas["Balance （积分）"].total);
+    });
+
+    it("同名同日并格为一行并标注包数，倒计时对该格全额成立", async () => {
+      mocks.proxyAwareFetch.mockImplementation(async (url) => {
+        if (String(url).endsWith("/account/points")) {
+          return jsonResponse(200, {
+            success: true,
+            data: {
+              account: { availableBalance: 6000, totalGranted: 6000, totalConsumed: 0, totalExpired: 0 },
+              activeGrants: [{
+                sourceType: "DAILY_LOGIN",
+                sourceTypeName: "登录赠送积分",
+                totalInitialAmount: 6000,
+                totalRemainingAmount: 6000,
+                grantDetails: [
+                  { remainingAmount: 2000, expiresDate: TONIGHT },
+                  { remainingAmount: 2000, expiresDate: TONIGHT },
+                  { remainingAmount: 2000, expiresDate: TONIGHT },
+                ],
+              }],
+            },
+          });
+        }
+        throw new Error(`unexpected fetch: ${String(url)}`);
+      });
+      const { getMeooUsage } = await import("../../open-sse/services/usage/meoo.js");
+      const usage = await getMeooUsage("at-merge", {}, null);
+      const rows = Object.entries(usage.quotas).filter(([, q]) => q.detailOnly === true);
+      expect(rows).toHaveLength(1);
+      expect(rows[0][0]).toBe(`登录赠送积分 · ${dayOf(TONIGHT)} · 3 包`);
+      expect(rows[0][1].total).toBe(6000);
+      expect(usage.quotas["Balance （积分）"].expiringBatch).toEqual({ remaining: 6000, resetAt: TONIGHT });
+    });
+
+    it("烧完的批次不出行（0 余额的日期是记录不是期限）", async () => {
+      mocks.proxyAwareFetch.mockImplementation(async (url) => {
+        if (String(url).endsWith("/account/points")) {
+          return jsonResponse(200, {
+            success: true,
+            data: {
+              account: { availableBalance: 2000, totalGranted: 12000, totalConsumed: 10000, totalExpired: 0 },
+              activeGrants: [{
+                sourceType: "DAILY_LOGIN",
+                sourceTypeName: "登录赠送积分",
+                totalInitialAmount: 12000,
+                totalRemainingAmount: 2000,
+                grantDetails: [
+                  { remainingAmount: 0, expiresDate: TONIGHT },
+                  { remainingAmount: 2000, expiresDate: LATER },
+                ],
+              }],
+            },
+          });
+        }
+        throw new Error(`unexpected fetch: ${String(url)}`);
+      });
+      const { getMeooUsage } = await import("../../open-sse/services/usage/meoo.js");
+      const usage = await getMeooUsage("at-drained", {}, null);
+      const rows = Object.entries(usage.quotas).filter(([, q]) => q.detailOnly === true);
+      expect(rows).toHaveLength(1);
+      expect(rows[0][1].resetAt).toBe(LATER);
+      // 头部倒计时跟着唯一的活批次走，不再指向已烧完的今晚那批。
+      expect(usage.quotas["Balance （积分）"].expiringBatch).toEqual({ remaining: 2000, resetAt: LATER });
+    });
+
+    it("无批次的来源不出明细行（不拿 null 日期造一行假包）", async () => {
+      mocks.proxyAwareFetch.mockImplementation(async (url) => {
+        if (String(url).endsWith("/account/points")) {
+          return jsonResponse(200, {
+            success: true,
+            data: {
+              account: { availableBalance: 9000, totalGranted: 9000, totalConsumed: 0, totalExpired: 0 },
+              activeGrants: [{
+                sourceType: "SUBSCRIPTION",
+                sourceTypeName: "订阅赠送积分",
+                totalInitialAmount: 9000,
+                totalRemainingAmount: 9000,
+                grantDetails: [],
+              }],
+            },
+          });
+        }
+        throw new Error(`unexpected fetch: ${String(url)}`);
+      });
+      const { getMeooUsage } = await import("../../open-sse/services/usage/meoo.js");
+      const usage = await getMeooUsage("at-nobatch", {}, null);
+      expect(Object.keys(usage.quotas)).toEqual(["Balance （积分）"]);
+      expect(usage.quotas["Balance （积分）"].expiringBatch).toBeUndefined();
     });
   });
 

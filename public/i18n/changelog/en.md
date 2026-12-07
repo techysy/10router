@@ -20,6 +20,8 @@ User-facing highlights per release. See [CHANGELOG.md](https://github.com/techys
 
 - **Smoother quota tracker**: switching filters no longer refetches every account's quota data, and the auto-refresh countdown updates only its own label instead of repainting the whole card wall every second.
 
+- **Credit expiries split per batch**: points accounts such as Meoo used to fold their detail rows by source, so "Login bonus 12,000" carried the countdown of only its earliest batch (the daily 2,000) and read as if the whole balance died tonight. Detail rows are now split by source + expiry date, each countdown covering exactly its own bucket; the header "N · expires in Xd" mirrors the first per-pack row, and burned batches no longer tick a clock.
+
 - **Flood guard on the quota overview API**: a browser tab left open on an older build could re-request the quota overview hundreds of times per second, dragging the whole server down — every page slow, interface text falling back to English. The server now caps each client at 30 requests per 10 seconds and rejects the excess with a retry hint; normal auto-refresh and manual refreshes are unaffected. If the whole dashboard suddenly feels slow, reload any stale tabs onto the latest build.
 
 - **Flood guard moved to the front of the middleware**: refused storm requests previously still paid the full auth check (session verification and key decryption) before the quota route could reject them, keeping half a CPU core busy on pure refusals. The same per-client budget now runs before any of that work, so a refused request costs almost nothing; normal use is unchanged.
