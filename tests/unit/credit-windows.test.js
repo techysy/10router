@@ -150,6 +150,24 @@ describe("credit timeline view", () => {
     expect(VIEWS.credit.kinds).toEqual(["credit"]);
     expect(windowStart("credit", new Date(inDays(3)).getTime())).toBeLessThan(new Date(inDays(3)).getTime());
   });
+
+  it("drops non-expiring balance chips when the 7-day filter is on", () => {
+    // CodeBuddy: the account has a "Total Points" aggregate row with no expiry
+    // plus real expiring Bonus Packs. With the filter on, showing the aggregate
+    // chip makes it look like the account has no expiry (user screenshot).
+    const quotas = [
+      { name: "Total Points", isCreditBalance: true, summarizesDetail: true, remaining: 2091 },
+      { name: "Bonus Pack 1", used: 0, total: 100, resetAt: inDays(3), recurring: false },
+    ];
+    const { start, end } = viewRange("credit", NOW);
+    const filtered = buildTimelineRows([{ id: "c1", provider: "codebuddy-cn", quotas }], {
+      view: "credit", rangeStart: start, rangeEnd: end, now: NOW, creditOnlyExpiring: true,
+    });
+    expect(filtered).toHaveLength(1);
+    expect(filtered[0].chips.map((c) => c.name)).not.toContain("Total Points");
+    expect(filtered[0].chips.map((c) => c.name)).toEqual(["Bonus Pack 1"]);
+    expect(filtered[0].lanes).toHaveLength(1);
+  });
 });
 
 describe("CodeBuddy credit rows", () => {
