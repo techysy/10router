@@ -34,7 +34,9 @@ describe("LobsterAI invite-code sign-in wiring", () => {
     const url = lobsterai.buildAuthUrl(LOBSTERAI_CONFIG, "http://127.0.0.1:20128/auth/callback", "st8", undefined, { invitationCode: "KXQ6Ut" });
     const hashQuery = new URLSearchParams(new URL(url).hash.split("?")[1]);
     expect(hashQuery.get(LOBSTERAI_CONFIG.invite.loginParam)).toBe("KXQ6Ut");
-    expect(hashQuery.get("redirect_uri")).not.toContain("KXQ6Ut");
+    const callback = new URL(hashQuery.get("redirect_uri"));
+    expect(callback.searchParams.has(LOBSTERAI_CONFIG.invite.loginParam)).toBe(false);
+    expect(callback.searchParams.get("return_to")).toContain("invitationCode=KXQ6Ut");
   });
 
   it("routes every visible modal string through translate()", () => {
