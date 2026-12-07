@@ -100,19 +100,20 @@ export const LOBSTERAI_CONFIG = {
 // live catalog (dashboard "Fetch models") lists every model the signed-in plan
 // can reach. /api/proxy/v1/models does not exist (404).
 export const LOBSTERAI_MODELS = [
-  { id: "yd-fast", name: "LobsterAI 快速 (auto preset)", contextWindow: 400000 },
-  { id: "yd-ultra", name: "LobsterAI 旗舰 (auto preset)", contextWindow: 400000 },
-  { id: "deepseek-flash", name: "DeepSeek-V4.1-Flash", contextWindow: 400000 },
-  { id: "deepseek-v4-pro", name: "DeepSeek-V4-Pro", contextWindow: 1000000 },
-  { id: "qwen3.8-flash", name: "Qwen3.8-Flash", contextWindow: 1000000 },
-  { id: "glm-5.3-flashx", name: "GLM-5.3-FlashX", contextWindow: 1000000 },
-  { id: "glm-5.3-flash", name: "GLM-5.3-Flash", contextWindow: 1000000 },
-  { id: "kimi-k3.1-pro", name: "Kimi-K3.1-Pro", contextWindow: 1048576 },
-  { id: "kimi-k2.8-preview", name: "Kimi-K2.8-Preview", contextWindow: 262144 },
-  { id: "MiniMax-M4", name: "MiniMax-M4", contextWindow: 400000 },
-  { id: "MiniMax-M3.1-Flash", name: "MiniMax-M3.1-Flash", contextWindow: 1000000 },
-  { id: "MiniMax-M3", name: "MiniMax-M3", contextWindow: 1000000 },
-  { id: "doubao-seed-2-1-pro-260915", name: "Doubao-Seed-2.1-Pro", contextWindow: 256000 },
+  { id: "yd-fast", name: "LobsterAI 快速 (auto preset)", contextWindow: 400000, rateMultiplier: 0.05 },
+  { id: "yd-ultra", name: "LobsterAI 旗舰 (auto preset)", contextWindow: 400000, rateMultiplier: 0.71 },
+  { id: "deepseek-flash", name: "DeepSeek-V4.1-Flash", contextWindow: 400000, rateMultiplier: 0.05 },
+  { id: "deepseek-v4-pro", name: "DeepSeek-V4-Pro", contextWindow: 1000000, rateMultiplier: 0.26 },
+  { id: "qwen3.8-flash", name: "Qwen3.8-Flash", contextWindow: 1000000, rateMultiplier: 0.06 },
+  // 限时 6 折：官方当前按 0.15x 展示；原价未公开，不写 originalRateMultiplier。
+  { id: "glm-5.3-flashx", name: "GLM-5.3-FlashX", contextWindow: 1000000, rateMultiplier: 0.15, discountNote: "限时6折" },
+  { id: "glm-5.3-flash", name: "GLM-5.3-Flash", contextWindow: 1000000, rateMultiplier: 0.06 },
+  { id: "kimi-k3.1-pro", name: "Kimi-K3.1-Pro", contextWindow: 1048576, rateMultiplier: 0.88 },
+  { id: "kimi-k2.8-preview", name: "Kimi-K2.8-Preview", contextWindow: 262144, rateMultiplier: 0.73 },
+  { id: "MiniMax-M4", name: "MiniMax-M4", contextWindow: 400000, rateMultiplier: 0.41 },
+  { id: "MiniMax-M3.1-Flash", name: "MiniMax-M3.1-Flash", contextWindow: 1000000, rateMultiplier: 0.11 },
+  { id: "MiniMax-M3", name: "MiniMax-M3", contextWindow: 1000000, rateMultiplier: 0.24 },
+  { id: "doubao-seed-2-1-pro-260915", name: "Doubao-Seed-2.1-Pro", contextWindow: 256000, rateMultiplier: 0.68 },
   { id: "qwen3.8-omni-flash", name: "Qwen3.8-Omni-Flash", contextWindow: 1000000 },
   { id: "deepseek-v4-flash-vision-exp", name: "DeepSeek-V4-Flash-Vision-Exp", contextWindow: 400000 },
   { id: "deepseek-v4-flash", name: "DeepSeek-V4-Flash", contextWindow: 400000 },
@@ -122,4 +123,8 @@ export const LOBSTERAI_MODELS = [
   { id: "glm-5.3", name: "GLM-5.3", contextWindow: 1000000 },
   { id: "kimi-k3", name: "Kimi-K3", contextWindow: 1048576 },
   { id: "glm-5.2", name: "GLM-5.2", contextWindow: 1000000 },
+  // 订阅优先档：官方截图有订阅优先标记且带锁（当前账号不可见），不与免费档混排。
+  { id: "qwen4-max", name: "Qwen4-Max", rateMultiplier: 0.71, subPriority: true, paidTier: true },
+  { id: "glm-5.4", name: "GLM-5.4", rateMultiplier: 1.08, subPriority: true, paidTier: true, discountNote: "限时85折" },
+  { id: "kimi-k3.1-pro-highspeed", name: "Kimi-K3.1-Pro-Highspeed", rateMultiplier: 1.16, subPriority: true, paidTier: true },
 ];

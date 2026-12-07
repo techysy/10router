@@ -202,5 +202,11 @@ export function parseLobsterAIModels(rows) {
       ...(row.supportsImage === true ? { isVL: true } : {}),
       ...(row.supportsThinking === true ? { isReasoning: true } : {}),
       ...(typeof row.description === "string" && row.description ? { description: row.description } : {}),
+      // The desktop 套餐模型 picker shows a credit multiplier per row. Keep
+      // it only when the catalog actually reports a positive numeric factor;
+      // a missing factor stays missing — never invent a 1x price.
+      ...(Number.isFinite(Number(row.creditCostFactor)) && Number(row.creditCostFactor) > 0
+        ? { rateMultiplier: Number(row.creditCostFactor) }
+        : {}),
     }));
 }

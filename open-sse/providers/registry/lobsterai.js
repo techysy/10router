@@ -29,5 +29,12 @@ export default {
     },
   },
   oauth: { ...LOBSTERAI_CONFIG },
-  models: LOBSTERAI_MODELS.map(({ id, name }) => ({ id, name })),
+  models: LOBSTERAI_MODELS.map(({ id, name, rateMultiplier, discountNote, subPriority, paidTier }) => ({
+    id,
+    name,
+    ...(typeof rateMultiplier === "number" ? { rateMultiplier } : {}),
+    ...(discountNote ? { discountNote } : {}),
+    ...(subPriority ? { subPriority: true } : {}),
+    ...(paidTier ? { paidTier: true } : {}),
+  })),
 };
