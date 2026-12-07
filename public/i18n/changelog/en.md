@@ -14,11 +14,15 @@ User-facing highlights per release. See [CHANGELOG.md](https://github.com/techys
 
 ### 🐛 Fixes
 
+- **API-key card now shows the full endpoint breakdown**: the home card used to collapse each key to a request total and three model names. It now shows the endpoint each client actually called (`/v1/messages`, `/v1/chat/completions`, …), with request and token counts at the key, endpoint and model levels — so the numbers can be checked against each other. Wide screens use two columns; all new labels are translated in all 34 languages.
+
 - **Credit view scope and empty states**: total credits, 7-day expiries and the timeline now all follow the current account filter, with the scope shown in the header. When the selected account has no expiring packs, the page says so and offers a one-click "View all accounts" reset; the tracker-cache hint only appears when nothing was collected yet.
 
 - **Credit window account icons restored**: account groups on the left once again show each provider's brand icon instead of only two-letter placeholders such as MI / ME / LI.
 
 - **Smoother quota tracker**: switching filters no longer refetches every account's quota data, and the auto-refresh countdown updates only its own label instead of repainting the whole card wall every second.
+
+- **Quota tracker, round two: faster and stall-proof**: account cards now update independently — one card refreshing no longer repaints the whole wall (noticeably smoother scrolling, especially on the glass theme), quota data is persisted in batches, and copying an account ARN no longer flashes the page. Hiding and re-showing the tab can no longer stack a second auto-refresh loop; a slow stale response can no longer overwrite the page you just switched to; a hung upstream times out after 45s and releases its slot instead of blocking the refresh queue; and rapid hide/show clicks are saved in click order instead of dropping each other.
 
 - **Credit expiries split per batch**: points accounts such as Meoo used to fold their detail rows by source, so "Login bonus 12,000" carried the countdown of only its earliest batch (the daily 2,000) and read as if the whole balance died tonight. Detail rows are now split by source + expiry date, each countdown covering exactly its own bucket; the header "N · expires in Xd" mirrors the first per-pack row, and burned batches no longer tick a clock.
 

@@ -23,7 +23,12 @@ describe("API key endpoint digest wiring", () => {
     expect(page).toContain("KeyEndpointDigestCard");
     expect(page).toContain("<KeyEndpointDigestCard keys={keys} />");
     expect(page).toContain('translate("Models used today")');
-    // The wire path (/v1/...) is plumbing — the card shows models, not paths.
+    // The card expands the digest hierarchy: key → endpoint path → models.
+    expect(page).toContain("(digest.endpoints || [])");
+    expect(page).toContain("(e.models || [])");
+    expect(page).toContain("e.endpoint");
+    expect(page).toContain('translate("requests")');
+    expect(page).toContain('translate("tokens")');
     expect(page).not.toContain("<KeyEndpointDigest digest={key.endpointDigest} />");
   });
 });
@@ -34,13 +39,22 @@ describe("API key endpoint digest i18n", () => {
     expect(table["Active endpoints today"], file).toBeTruthy();
     expect(table["API key endpoints today"], file).toBeTruthy();
     expect(table["Models used today"], file).toBeTruthy();
+    expect(table["requests"], file).toBeTruthy();
+    expect(table["tokens"], file).toBeTruthy();
   });
 
-  it("zh-CN / zh-TW really translate it", () => {
+  it.each(locales.map((f) => [f]))("%s really translates the digest metrics", (file) => {
+    const table = JSON.parse(read(`public/i18n/literals/${file}`));
+    expect(table["requests"], file).not.toBe("requests");
+    expect(table["tokens"], file).not.toBe("tokens");
+  });
+
+  it("zh-CN / zh-TW really translate the labels", () => {
     for (const file of ["zh-CN", "zh-TW"]) {
       const table = JSON.parse(read(`public/i18n/literals/${file}.json`));
       expect(table["Active endpoints today"]).not.toBe("Active endpoints today");
       expect(table["API key endpoints today"]).not.toBe("API key endpoints today");
+      expect(table["Models used today"]).not.toBe("Models used today");
     }
   });
 });

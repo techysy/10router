@@ -30,27 +30,36 @@ function formatTokenCount(n) {
 }
 
 // Mirasim (and other agents) point at 10Router with one of the API keys created
-// here. The wire path (/v1/messages vs /v1/chat/completions) is plumbing, not
-// signal — what matters is which MODEL each key actually used today. Collect
-// the per-key model usage from the endpoint digest's top models and surface it
-// as a prominent card at the top of the page.
+// here. The digest already groups today's rows by key → endpoint → model; render
+// that hierarchy instead of collapsing it to three model names. The wire path
+// (/v1/messages vs /v1/chat/completions) is useful evidence here: it says which
+// client shape called the gateway, and per-endpoint counts make the numbers
+// checkable against the per-model breakdown.
 function KeyEndpointDigestCard({ keys }) {
   const active = (keys || [])
     .map((k) => {
       const digest = k.endpointDigest;
       if (!digest?.activeEndpoints) return null;
-      const models = new Map();
-      for (const e of digest.endpoints || []) {
-        const m = e.topModel;
-        if (!m) continue;
-        const key = `${m.rawModel}|${m.provider || ""}`;
-        const cur = models.get(key) || { modelDisplay: m.modelDisplay, rawModel: m.rawModel, provider: m.provider, requests: 0, tokens: 0 };
-        cur.requests += m.requests || 0;
-        cur.tokens += m.tokens || 0;
-        models.set(key, cur);
-      }
-      const list = [...models.values()].sort((a, b) => b.tokens - a.tokens || b.requests - a.requests).slice(0, 3);
-      return { key: k, models: list, requests: digest.requests || 0 };
+      const endpoints = (digest.endpoints || [])
+        .map((e) => {
+          const models = (e.models || [])
+            .map((m) => ({
+              key: `${m.rawModel}|${m.provider || ""}`,
+              display: m.modelDisplay || m.rawModel,
+              raw: m.rawModel,
+              requests: m.requests || 0,
+              tokens: m.tokens || 0,
+            }))
+            .sort((a, b) => b.tokens - a.tokens || b.requests - a.requests || a.display.localeCompare(b.display));
+          return {
+            key: e.endpoint || translate("Unknown"),
+            requests: e.requests || 0,
+            tokens: e.tokens || 0,
+            models,
+          };
+        })
+        .sort((a, b) => b.tokens - a.tokens || b.requests - a.requests || a.key.localeCompare(b.key));
+      return { key: k, endpoints, requests: digest.requests || 0, tokens: digest.tokens || 0 };
     })
     .filter(Boolean);
   if (!active.length) return null;
@@ -63,20 +72,37 @@ function KeyEndpointDigestCard({ keys }) {
           {translate("Active")} <b className="font-semibold text-primary">{active.length}</b>
         </span>
       </div>
-      <div className="flex min-w-0 flex-col divide-y divide-border text-xs">
-        {active.map(({ key: k, models, requests }) => (
-          <div key={k.id} className="flex min-w-0 items-center gap-3 overflow-x-auto whitespace-nowrap py-1.5 tabular-nums sm:gap-4" title={translate("Models used today")}>
-            <span className="w-32 shrink-0 truncate font-semibold" title={k.name}>{translateKeyName(k.name)}</span>
-            <span className="w-16 shrink-0 text-text-muted">{requests ? `${requests} ${translate("requests")}` : "—"}</span>
-            <span className="min-w-0 flex-1 truncate text-text-main">
-              {models.map((m, i) => (
-                <span key={`${m.rawModel}|${m.provider || ""}`} title={m.rawModel !== m.modelDisplay ? m.rawModel : undefined}>
-                  {i > 0 && <span className="mx-2 text-text-muted">·</span>}
-                  {m.modelDisplay || m.rawModel}
-                </span>
+      {/* The page fills max-w-7xl; give the digest its own wide grid so endpoint
+          paths and model rows stay readable without a sideways scrollbar. */}
+      <div className="grid min-w-0 grid-cols-1 gap-x-6 gap-y-2 text-xs xl:grid-cols-2">
+        {active.map(({ key: k, endpoints, requests, tokens }) => (
+          <section key={k.id} className="min-w-0 rounded-lg border border-border bg-surface-2/40 px-3 py-2">
+            <div className="flex min-w-0 flex-wrap items-baseline gap-x-2 gap-y-0.5 tabular-nums">
+              <span className="min-w-0 truncate font-semibold" title={k.name}>{translateKeyName(k.name)}</span>
+              <span className="text-text-muted">{requests} {translate("requests")} · {formatTokenCount(tokens)} {translate("tokens")}</span>
+            </div>
+            <div className="mt-1 flex flex-col gap-1.5 divide-y divide-border/70">
+              {endpoints.map((e) => (
+                <div key={e.key} className="min-w-0 pt-1.5">
+                  <div className="flex flex-wrap items-baseline gap-x-2 gap-y-0.5 tabular-nums">
+                    <code className="min-w-0 break-all font-mono text-text-main" title={e.key}>{e.key}</code>
+                    <span className="text-text-muted">{e.requests} {translate("requests")} · {formatTokenCount(e.tokens)} {translate("tokens")}</span>
+                  </div>
+                  {/* A blank model name is data noise, never a reason to drop the
+                      endpoint row: its request/token counts are still real. */}
+                  {e.models.length > 0 && (
+                    <div className="mt-0.5 flex flex-wrap gap-x-3 gap-y-0.5 text-text-muted tabular-nums" title={translate("Models used today")}>
+                      {e.models.map((m) => (
+                        <span key={m.key} title={m.raw !== m.display ? m.raw : undefined}>
+                          {m.display} <span className="text-text-muted">({m.requests} {translate("requests")} · {formatTokenCount(m.tokens)} {translate("tokens")})</span>
+                        </span>
+                      ))}
+                    </div>
+                  )}
+                </div>
               ))}
-            </span>
-          </div>
+            </div>
+          </section>
         ))}
       </div>
     </Card>
