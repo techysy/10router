@@ -14,7 +14,7 @@ User-facing highlights per release. See [CHANGELOG.md](https://github.com/techys
 
 ### 🐛 Fixes
 
-- **Home endpoint card is now an active-model list**: the previous key → endpoint → model breakdown was detailed but buried the point. Today’s models are flattened across all keys and wire paths, counted once per model, and sorted by request count with request/token totals — so it is immediately clear which models are running. New labels are translated in all 34 languages.
+- **Active models now show as vendor-family cards**: the flat list is grouped by model family — case, hyphen/underscore, `zai_` routing prefixes and punctuation variants collapse into one card. Each card carries the same vendor logo used by Feige cards plus request/token totals, with the individual models listed underneath, so the families in use are obvious at a glance.
 
 - **Credit view scope and empty states**: total credits, 7-day expiries and the timeline now all follow the current account filter, with the scope shown in the header. When the selected account has no expiring packs, the page says so and offers a one-click "View all accounts" reset; the tracker-cache hint only appears when nothing was collected yet.
 
