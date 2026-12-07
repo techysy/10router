@@ -103,12 +103,14 @@ describe("summarizeCreditWindows", () => {
     };
     const all = summarizeCreditWindows(args);
     const one = summarizeCreditWindows({ ...args, connectionIds: ["c1"] });
-    expect(all.total).toBe(7500);
+    // Total Points is a derived summary of the same account's packs — never
+    // add it on top of them (that was the 6000 + 6000 double count).
+    expect(all.total).toBe(1500);
     expect(all.expiringTotal).toBe(500);
-    expect(one.total).toBe(6000);
+    expect(one.total).toBe(0);
     expect(one.expiringTotal).toBe(0);
     expect(one.rows).toEqual([]);
-    expect(one.byProvider).toEqual({ "codebuddy-cn": 6000 });
+    expect(one.byProvider).toEqual({});
   });
 });
 
@@ -147,6 +149,36 @@ describe("credit timeline view", () => {
     expect(rows[0].chips[0].remaining).toBe(500);
     expect(VIEWS.credit.kinds).toEqual(["credit"]);
     expect(windowStart("credit", new Date(inDays(3)).getTime())).toBeLessThan(new Date(inDays(3)).getTime());
+  });
+});
+
+describe("CodeBuddy credit rows", () => {
+  it("counts plain Bonus Pack rows as credits and draws their hard expiries", () => {
+    const pack = { name: "Bonus Pack 1", used: 0, total: 100, resetAt: inDays(3), recurring: false };
+    expect(isExpiringCreditRow(pack, NOW)).toBe(false); // no parent context yet
+    const summary = summarizeCreditWindows({
+      quotaCache: {
+        c1: {
+          provider: "codebuddy-cn",
+          // Real CodeBuddy shape: Total Points aggregate (a sum, not a separate
+          // balance), recurring Monthly grant, and plain one-shot Bonus Packs.
+          quotas: [
+            { name: "Total Points", used: 100, total: 500, resetAt: null, recurring: false },
+            { name: "Monthly", used: 0, total: 500, resetAt: inDays(25), recurring: true, giftPack: true },
+            { name: "Bonus Pack 1", used: 0, total: 100, resetAt: inDays(3), recurring: false },
+            { name: "Bonus Pack 2", used: 50, total: 100, resetAt: inDays(9), recurring: false },
+          ],
+        },
+      },
+      now: NOW,
+    });
+    // Total Points is NOT added on top of its packs; only the two bonus packs
+    // (50 + 100) are real balances, and only the 3-day one expires in 7 days.
+    expect(summary.total).toBe(150);
+    expect(summary.expiringTotal).toBe(100);
+    expect(summary.rows.map((r) => r.name)).toEqual(["Bonus Pack 1"]);
+    // The recurring Monthly grant is a reset window, never an expiry lane.
+    expect(isExpiringCreditRow({ ...pack, recurring: true }, NOW)).toBe(false);
   });
 });
 
