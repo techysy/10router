@@ -225,5 +225,8 @@
   "Invite codes from connected accounts:": "Einladungscodes verbundener Konten:",
   "Invite code must be 6 letters or digits (case-sensitive)": "Der Einladungscode muss aus 6 Buchstaben oder Ziffern bestehen (Groß-/Kleinschreibung beachten)",
   "Sign in with invite code": "Mit Einladungscode anmelden",
-  "Direct sign-in": "Direkt anmelden"
+  "Direct sign-in": "Direkt anmelden",
+  "Active models today": "Heute aktive Modelle",
+  "requests": "Anfragen",
+  "tokens": "Tokens"
 }

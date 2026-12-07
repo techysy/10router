@@ -247,5 +247,8 @@
   "Invite codes from connected accounts:": "연결된 계정의 초대 코드:",
   "Invite code must be 6 letters or digits (case-sensitive)": "초대 코드는 영문자 또는 숫자 6자여야 합니다(대소문자 구분)",
   "Sign in with invite code": "초대 코드로 로그인",
-  "Direct sign-in": "바로 로그인"
+  "Direct sign-in": "바로 로그인",
+  "Active models today": "오늘 활성 모델",
+  "requests": "요청",
+  "tokens": "토큰"
 }

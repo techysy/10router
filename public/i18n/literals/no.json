@@ -225,5 +225,8 @@
   "Invite codes from connected accounts:": "Invitasjonskoder fra tilkoblede kontoer:",
   "Invite code must be 6 letters or digits (case-sensitive)": "Invitasjonskoden må være 6 bokstaver eller tall (store og små bokstaver skilles)",
   "Sign in with invite code": "Logg inn med invitasjonskode",
-  "Direct sign-in": "Logg inn direkte"
+  "Direct sign-in": "Logg inn direkte",
+  "Active models today": "Aktive modeller i dag",
+  "requests": "forespørsler",
+  "tokens": "tokener"
 }

@@ -225,5 +225,8 @@
   "Invite codes from connected accounts:": "Coduri de invitație de la conturile conectate:",
   "Invite code must be 6 letters or digits (case-sensitive)": "Codul de invitație trebuie să aibă 6 litere sau cifre (se face distincția majuscule/minuscule)",
   "Sign in with invite code": "Autentificare cu cod de invitație",
-  "Direct sign-in": "Autentificare directă"
+  "Direct sign-in": "Autentificare directă",
+  "Active models today": "Modele active astăzi",
+  "requests": "cereri",
+  "tokens": "tokeni"
 }

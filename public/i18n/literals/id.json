@@ -225,5 +225,8 @@
   "Invite codes from connected accounts:": "Kode undangan dari akun yang terhubung:",
   "Invite code must be 6 letters or digits (case-sensitive)": "Kode undangan harus 6 huruf atau angka (huruf besar/kecil dibedakan)",
   "Sign in with invite code": "Masuk dengan kode undangan",
-  "Direct sign-in": "Masuk langsung"
+  "Direct sign-in": "Masuk langsung",
+  "Active models today": "Model aktif hari ini",
+  "requests": "permintaan",
+  "tokens": "token"
 }

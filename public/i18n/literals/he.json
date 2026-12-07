@@ -225,5 +225,8 @@
   "Invite codes from connected accounts:": "קודי הזמנה מחשבונות מחוברים:",
   "Invite code must be 6 letters or digits (case-sensitive)": "קוד ההזמנה חייב להכיל 6 אותיות או ספרות (תלוי באותיות גדולות וקטנות)",
   "Sign in with invite code": "כניסה עם קוד הזמנה",
-  "Direct sign-in": "כניסה ישירה"
+  "Direct sign-in": "כניסה ישירה",
+  "Active models today": "מודלים פעילים היום",
+  "requests": "בקשות",
+  "tokens": "אסימונים"
 }

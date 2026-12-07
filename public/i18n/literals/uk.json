@@ -225,5 +225,8 @@
   "Invite codes from connected accounts:": "Коди запрошень підключених акаунтів:",
   "Invite code must be 6 letters or digits (case-sensitive)": "Код запрошення має містити 6 літер або цифр (враховується регістр)",
   "Sign in with invite code": "Увійти з кодом запрошення",
-  "Direct sign-in": "Увійти напряму"
+  "Direct sign-in": "Увійти напряму",
+  "Active models today": "Активні моделі сьогодні",
+  "requests": "запити",
+  "tokens": "токени"
 }

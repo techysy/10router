@@ -225,5 +225,8 @@
   "Invite codes from connected accounts:": "Mã mời từ các tài khoản đã kết nối:",
   "Invite code must be 6 letters or digits (case-sensitive)": "Mã mời phải có 6 chữ cái hoặc chữ số (phân biệt chữ hoa/thường)",
   "Sign in with invite code": "Đăng nhập bằng mã mời",
-  "Direct sign-in": "Đăng nhập trực tiếp"
+  "Direct sign-in": "Đăng nhập trực tiếp",
+  "Active models today": "Mô hình hoạt động hôm nay",
+  "requests": "yêu cầu",
+  "tokens": "token"
 }

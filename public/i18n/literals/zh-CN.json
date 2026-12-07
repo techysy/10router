@@ -2380,5 +2380,6 @@
   "Invite codes from connected accounts:": "已连接账号的邀请码：",
   "Invite code must be 6 letters or digits (case-sensitive)": "邀请码应为 6 位字母或数字（区分大小写）",
   "Sign in with invite code": "使用邀请码登录",
-  "Direct sign-in": "直接登录"
+  "Direct sign-in": "直接登录",
+  "Active models today": "活跃模型（今日）"
 }

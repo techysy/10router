@@ -225,5 +225,8 @@
   "Invite codes from connected accounts:": "সংযুক্ত অ্যাকাউন্টের আমন্ত্রণ কোড:",
   "Invite code must be 6 letters or digits (case-sensitive)": "আমন্ত্রণ কোড ৬টি অক্ষর বা সংখ্যা হতে হবে (ছোট-বড় অক্ষর পার্থক্য করা হয়)",
   "Sign in with invite code": "আমন্ত্রণ কোড দিয়ে সাইন ইন",
-  "Direct sign-in": "সরাসরি সাইন ইন"
+  "Direct sign-in": "সরাসরি সাইন ইন",
+  "Active models today": "আজকের সক্রিয় মডেল",
+  "requests": "অনুরোধ",
+  "tokens": "টোকেন"
 }

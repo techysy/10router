@@ -225,5 +225,8 @@
   "Invite codes from connected accounts:": "Inbjudningskoder från anslutna konton:",
   "Invite code must be 6 letters or digits (case-sensitive)": "Inbjudningskoden måste bestå av 6 bokstäver eller siffror (små och stora bokstäver skiljs åt)",
   "Sign in with invite code": "Logga in med inbjudningskod",
-  "Direct sign-in": "Logga in direkt"
+  "Direct sign-in": "Logga in direkt",
+  "Active models today": "Aktiva modeller idag",
+  "requests": "förfrågningar",
+  "tokens": "token"
 }

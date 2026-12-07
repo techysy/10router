@@ -225,5 +225,8 @@
   "Invite codes from connected accounts:": "Csatlakoztatott fiókok meghívási kódjai:",
   "Invite code must be 6 letters or digits (case-sensitive)": "A meghívási kódnak 6 betűből vagy számjegyből kell állnia (kis- és nagybetűk megkülönböztetése)",
   "Sign in with invite code": "Bejelentkezés meghívási kóddal",
-  "Direct sign-in": "Közvetlen bejelentkezés"
+  "Direct sign-in": "Közvetlen bejelentkezés",
+  "Active models today": "Mai aktív modellek",
+  "requests": "kérések",
+  "tokens": "tokenek"
 }

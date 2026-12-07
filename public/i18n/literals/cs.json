@@ -225,5 +225,8 @@
   "Invite codes from connected accounts:": "Kódy pozvání z propojených účtů:",
   "Invite code must be 6 letters or digits (case-sensitive)": "Kód pozvání musí mít 6 písmen nebo číslic (záleží na velikosti písmen)",
   "Sign in with invite code": "Přihlásit se s kódem pozvání",
-  "Direct sign-in": "Přihlásit se přímo"
+  "Direct sign-in": "Přihlásit se přímo",
+  "Active models today": "Dnes aktivní modely",
+  "requests": "požadavky",
+  "tokens": "tokeny"
 }

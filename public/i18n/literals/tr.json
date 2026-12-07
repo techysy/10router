@@ -225,5 +225,8 @@
   "Invite codes from connected accounts:": "Bağlı hesaplardan gelen davet kodları:",
   "Invite code must be 6 letters or digits (case-sensitive)": "Davet kodu 6 harf veya rakam olmalıdır (büyük/küçük harf duyarlı)",
   "Sign in with invite code": "Davet koduyla giriş yap",
-  "Direct sign-in": "Doğrudan giriş yap"
+  "Direct sign-in": "Doğrudan giriş yap",
+  "Active models today": "Bugün aktif modeller",
+  "requests": "istekler",
+  "tokens": "token"
 }

@@ -225,5 +225,8 @@
   "Invite codes from connected accounts:": "منسلک اکاؤنٹس کے دعوتی کوڈ:",
   "Invite code must be 6 letters or digits (case-sensitive)": "دعوتی کوڈ 6 حروف یا اعداد پر مشتمل ہونا چاہیے (بڑے اور چھوٹے حروف کا فرق ذہن میں رکھیں)",
   "Sign in with invite code": "دعوتی کوڈ سے لاگ ان کریں",
-  "Direct sign-in": "براہِ راست لاگ ان کریں"
+  "Direct sign-in": "براہِ راست لاگ ان کریں",
+  "Active models today": "آج کے فعال ماڈل",
+  "requests": "درخواستیں",
+  "tokens": "ٹوکن"
 }

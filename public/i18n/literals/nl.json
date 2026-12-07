@@ -225,5 +225,8 @@
   "Invite codes from connected accounts:": "Uitnodigingscodes van verbonden accounts:",
   "Invite code must be 6 letters or digits (case-sensitive)": "De uitnodigingscode moet uit 6 letters of cijfers bestaan (hoofd-/kleine letters zijn verschillend)",
   "Sign in with invite code": "Aanmelden met uitnodigingscode",
-  "Direct sign-in": "Direct aanmelden"
+  "Direct sign-in": "Direct aanmelden",
+  "Active models today": "Vandaag actieve modellen",
+  "requests": "verzoeken",
+  "tokens": "tekens"
 }
