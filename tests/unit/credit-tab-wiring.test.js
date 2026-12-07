@@ -54,6 +54,15 @@ describe("配额跟踪器顶层积分 tab", () => {
     expect(TIMELINE).toContain('className="min-w-[10rem] flex-1"');
     expect(TIMELINE).toContain('className="flex items-center gap-2 whitespace-nowrap text-lg font-semibold"');
   });
+
+  it("积分视图提供「仅显示 7 天内过期账户」开关，纯本地筛选", () => {
+    expect(TIMELINE).toContain('const [onlyExpiring, setOnlyExpiring] = useState(false);');
+    expect(TIMELINE).toContain('role="switch"');
+    expect(TIMELINE).toContain('translate("Only expiring in 7 days")');
+    expect(TIMELINE).toContain('view === "credit" && onlyExpiring');
+    expect(TIMELINE).toContain('filtered.filter((c) => expiringIds.has(c.id))');
+    expect(TIMELINE).toContain('const expiringIds = new Set((creditSummary?.rows || []).map((r) => r.connectionId))');
+  });
 });
 
 describe("积分 tab 词条齐备", () => {
@@ -71,6 +80,8 @@ describe("积分 tab 词条齐备", () => {
     for (const file of locales) {
       const table = JSON.parse(readFileSync(`${root}public/i18n/literals/${file}`, "utf8"));
       expect(table).toBeTypeOf("object");
+      expect(table["Only expiring in 7 days"], `${file} switch label`).toBeTruthy();
+      expect(table["Only accounts with credits expiring in 7 days"], `${file} switch title`).toBeTruthy();
     }
   });
 });

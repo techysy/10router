@@ -4,6 +4,8 @@
 
 ## Unreleased（随下一版发布）
 
+- **积分视图新增「仅显示 7 天内到期」开关（2026-12-07）**：积分账户多时只想先看快到期的，顶部新增一个本地筛选开关，打开后时间轴只保留未来 7 天确有积分包到期的账户；开关与头部「7 天内到期」统计同源，不触发额外上游请求，关闭即回到全部账户。34 语种词条与 `credit-tab-wiring.test.js` 契约用例同步补齐。
+
 - **积分 tab 调到第二位（2026-12-07）**：用户反馈积分比配额窗口更常用，配额跟踪器顶部顺序从「卡片 / 配额窗口 / 积分」改为「卡片 / 积分 / 配额窗口」；默认仍进卡片视图，移动端横滑、34 语种词条与积分页逻辑不变。契约测试 `credit-tab-wiring.test.js` 已按新顺序重钉。
 
 - **组合本地 400 直抛修复（2026-12-07，用户报「组合不回退」错误码 U99）**：组合里 qwenwork 这一档在**本地**就解析不到 `model_config`（executors/qwenwork.js 自造 HTTP 400，请求从未发到上游），该 400 落进「请求自身 4xx 不降级」短路——`[COMBO] Model qw/glm-5.3-flash failed (no fallback) {"status":400}`，第一个成员之后整轮终止。修两层：① `ERROR_RULES` 增文案规则 `model_config for` → cooldownMs:0（与 mimo-desktop-session / CodeBuddy 11133 同族，不锁账号、立即穿透先走完其余账号再顺延下一成员，qoder/qwenwork 双拼写覆盖）；② 目录缓存防污染——国际站 `/algo/api/v2/model/list` 只下发 3 个档位键，直模型键（qwen4-max、glm-5.3-flash 等）只经 `/api/desktop/chat-modes`；凭据过期（CreditDaddy access-only 连接无 refreshToken，JWT 2026-11-29 到期）后 chat-modes 恒 401，残缺目录此前按完整结果缓存整小时，直模型整小时 `not yet known`（NAS 一天 121 次）。现在 chat-modes 失败的快照标 degraded 只缓存 5 分钟，且强制刷新遇 degraded 不许把仍有效的完整缓存降级覆盖。新增 `tests/unit/qwenwork-model-config-combo-fallback.test.js` 8 例。

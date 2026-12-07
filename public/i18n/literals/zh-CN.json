@@ -2370,5 +2370,7 @@
   "No credit expiry data yet — open the quota tracker once to cache it": "暂无积分到期数据——先打开配额跟踪器缓存一次",
   "Current filter": "当前筛选",
   "View all accounts": "查看所有账户",
-  "No credits expiring in the next 7 days for the current filter": "当前筛选下未来 7 天没有即将到期的积分"
+  "No credits expiring in the next 7 days for the current filter": "当前筛选下未来 7 天没有即将到期的积分",
+  "Only expiring in 7 days": "Only expiring in 7 days",
+  "Only accounts with credits expiring in 7 days": "Only accounts with credits expiring in 7 days"
 }
