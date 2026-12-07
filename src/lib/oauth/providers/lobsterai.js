@@ -52,8 +52,12 @@ const lobsterai = {
     // the portal round-trips it, so the callback URL carries it before code/state.
     const returnTo = appendLobsterLoginParams(config.portalLoginUrl, { source: "electron", electronLogin: "success" });
     const callback = new URL(loopback);
-    callback.searchParams.set("return_to", returnTo);
     const invitationCode = normalizeLobsterInviteCode(meta?.invitationCode);
+    // The portal round-trips return_to after login; keep the code there too so
+    // a fresh sign-up posts it to /api/auth/callback from that very page.
+    const returnWithCode = appendLobsterLoginParams(returnTo,
+      invitationCode ? { [config.invite?.loginParam || "invitationCode"]: invitationCode } : {});
+    callback.searchParams.set("return_to", returnWithCode);
     return appendLobsterLoginParams(config.portalLoginUrl, {
       source: "electron",
       redirect_uri: callback.toString(),

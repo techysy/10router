@@ -19,6 +19,7 @@ import { buildLobsterAIUsage, lobsterExpiryToIso } from "../../open-sse/services
 import { LobsterAIExecutor, clearLobsterAIPresetCache } from "../../open-sse/executors/lobsterai.js";
 import { getExecutor } from "../../open-sse/executors/index.js";
 import { PROVIDERS } from "../../open-sse/config/providers.js";
+import lobsterRegistry from "../../open-sse/providers/registry/lobsterai.js";
 import lobsterai, { appendLobsterLoginParams, normalizeLobsterInviteCode, toLobsterLoopbackRedirect } from "../../src/lib/oauth/providers/lobsterai.js";
 import { generateAuthData, getProvider } from "../../src/lib/oauth/providers/index.js";
 import { LOBSTERAI_MODELS } from "../../open-sse/config/lobsterai.js";
@@ -59,8 +60,11 @@ describe("LobsterAI OAuth provider (authorization code, loopback callback)", () 
     const url = lobsterai.buildAuthUrl(LOBSTERAI_CONFIG, "http://127.0.0.1:20128/auth/callback", "st8", undefined, { invitationCode: " KXQ6Ut " });
     const hashQuery = new URLSearchParams(new URL(url).hash.split("?")[1]);
     expect(hashQuery.get("invitationCode")).toBe("KXQ6Ut");
-    // Never leaks into the loopback callback / return_to.
-    expect(hashQuery.get("redirect_uri")).not.toContain("invitationCode");
+    // The code is pre-filled on the portal and round-tripped in return_to;
+    // no code is leaked into the callback's own query.
+    const callback = new URL(hashQuery.get("redirect_uri"));
+    expect(callback.searchParams.has("invitationCode")).toBe(false);
+    expect(new URL(callback.searchParams.get("return_to")).hash).toContain("invitationCode=KXQ6Ut");
     expect(hashQuery.get("state")).toBe("st8");
   });
 
@@ -84,8 +88,8 @@ describe("LobsterAI OAuth provider (authorization code, loopback callback)", () 
     const ids = LOBSTERAI_MODELS.map((m) => m.id);
     expect(new Set(ids).size).toBe(ids.length);
     for (const id of ["yd-fast", "yd-ultra", "deepseek-flash", "kimi-k3", "MiniMax-M4", "qwen3.8-max", "glm-5.3"]) expect(ids).toContain(id);
-    // Paid-plan-only rows stay out of the static list.
-    for (const id of ["qwen4-max", "glm-5.4", "kimi-k3.1-pro-highspeed"]) expect(ids).not.toContain(id);
+    // Paid-plan-only rows now carry multipliers and lock/priority badges.
+    for (const id of ["qwen4-max", "glm-5.4", "kimi-k3.1-pro-highspeed"]) expect(ids).toContain(id);
     expect(PROVIDERS.lobsterai?.models?.map?.((m) => m.id) ?? ids).toEqual(expect.arrayContaining(["yd-ultra"]));
   });
 
@@ -189,6 +193,41 @@ describe("LobsterAI quota, catalog and usage", () => {
       { modelName: "no id" },
     ]);
     expect(models).toEqual([{ id: "glm-5.3-flash", name: "GLM-5.3-Flash", contextLength: 1000000, isReasoning: true }]);
+  });
+
+  it("keeps live multipliers without inventing a price for unlisted rows", () => {
+    const models = parseLobsterAIModels([
+      { modelId: "yd-fast", modelName: "Fast", accessible: true, creditCostFactor: 0.05 },
+      { modelId: "glm-5.3-flashx", modelName: "FlashX", accessible: true, creditCostFactor: 0.15 },
+      { modelId: "qwen4-max", modelName: "Qwen4-Max", accessible: true, creditCostFactor: 0 },
+      { modelId: "glm-5.4", modelName: "GLM-5.4", accessible: true },
+    ]);
+    expect(models.find((m) => m.id === "yd-fast").rateMultiplier).toBe(0.05);
+    expect(models.find((m) => m.id === "glm-5.3-flashx").rateMultiplier).toBe(0.15);
+    expect(models.find((m) => m.id === "qwen4-max").rateMultiplier).toBeUndefined();
+    expect(models.find((m) => m.id === "glm-5.4").rateMultiplier).toBeUndefined();
+  });
+
+  it("publishes the screenshot multipliers on static rows and the paid-tier flags", () => {
+    const byId = Object.fromEntries(LOBSTERAI_MODELS.map((m) => [m.id, m]));
+    for (const [id, n] of Object.entries({
+      "yd-fast": 0.05, "yd-ultra": 0.71, "deepseek-flash": 0.05, "deepseek-v4-pro": 0.26,
+      "qwen3.8-flash": 0.06, "glm-5.3-flashx": 0.15, "glm-5.3-flash": 0.06,
+      "kimi-k3.1-pro": 0.88, "kimi-k2.8-preview": 0.73, "MiniMax-M4": 0.41,
+      "MiniMax-M3.1-Flash": 0.11, "MiniMax-M3": 0.24,
+      "doubao-seed-2-1-pro-260915": 0.68,
+      "qwen4-max": 0.71, "glm-5.4": 1.08, "kimi-k3.1-pro-highspeed": 1.16,
+    })) expect(byId[id]?.rateMultiplier, id).toBe(n);
+    expect(byId["glm-5.3-flashx"].discountNote).toBe("限时6折");
+    expect(byId["glm-5.4"]).toMatchObject({ subPriority: true, paidTier: true, discountNote: "限时85折" });
+    expect(byId["qwen4-max"]).toMatchObject({ subPriority: true, paidTier: true });
+    expect(byId["kimi-k3.1-pro-highspeed"]).toMatchObject({ subPriority: true, paidTier: true });
+    for (const id of ["qwen3.8-omni-flash", "deepseek-v4-flash", "qwen3.8-max"]) {
+      expect(byId[id].rateMultiplier, id).toBeUndefined();
+    }
+    const registry = lobsterRegistry.models.find((m) => m.id === "glm-5.4");
+    expect(registry, "registry model").toBeDefined();
+    expect(registry).toMatchObject({ rateMultiplier: 1.08, subPriority: true, paidTier: true });
   });
 
   it("reads JWT expiry", () => {
