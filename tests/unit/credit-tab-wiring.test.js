@@ -47,6 +47,11 @@ describe("配额跟踪器顶层积分 tab", () => {
     expect(segmented).not.toContain('{ value: "credit", label: translate("Credits") }');
     expect(TIMELINE).toContain('initialView: PropTypes.oneOf(["week", "hours", "credit"])');
   });
+
+  it("窄屏标题不被翻页按钮挤成竖排", () => {
+    expect(TIMELINE).toContain('className="min-w-[10rem] flex-1"');
+    expect(TIMELINE).toContain('className="flex items-center gap-2 whitespace-nowrap text-lg font-semibold"');
+  });
 });
 
 describe("积分 tab 词条齐备", () => {

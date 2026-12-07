@@ -377,9 +377,12 @@ export default function QuotaWindowTimeline({
   return (
     <Card>
       <div className="mb-4 flex flex-wrap items-center gap-3">
-        <div className="min-w-0 flex-1">
-          <h2 className="flex items-center gap-2 text-lg font-semibold">
-            <span className="material-symbols-outlined text-[20px] text-primary">{creditView ? "diamond" : "date_range"}</span>
+        {/* 窄屏下时间翻页 + 档位按钮会先占满首行，标题块若 flex-1 被压到
+            几十像素，中文标题就逐字竖排（手机截图实测）。给标题块一个最小
+            宽度让它整块换行，标题本身不折行。 */}
+        <div className="min-w-[10rem] flex-1">
+          <h2 className="flex items-center gap-2 whitespace-nowrap text-lg font-semibold">
+            <span className="material-symbols-outlined shrink-0 text-[20px] text-primary">{creditView ? "diamond" : "date_range"}</span>
             {translate(creditView ? "Credit windows" : "Quota windows")}
             {refreshing && (
               <span className="material-symbols-outlined animate-spin text-[14px] text-text-muted" aria-label={translate("Refreshing")}>
