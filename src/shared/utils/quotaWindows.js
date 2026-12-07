@@ -144,15 +144,21 @@ export function buildTimelineRows(connections = [], { view = "week", rangeStart,
       q && (q.isCreditBalance === true && q.summarizesDetail !== false ||
         isAggregateQuotaRow(q) && (q.isCreditBalance === true || /points?|credits?|积分/i.test(q.name || ""))),
     );
+    // Burnt packs (0 balance) are records, not deadlines — showing them as
+    // grey bars crowds out the account's real credit balance (CodeBuddy CN's
+    // screenshot showed seven 0-credit lanes instead of Total Points).
     const windowRows = quotas
       .map((q) => ({ q, kind: windowKind(q, { credit, now, hasCreditParent }) }))
-      .filter((x) => x.kind);
+      .filter((x) => x.kind && (!credit || creditValue(x.q) > 0));
     // A points account whose packs all expire later must still appear in the
-    // credit view — otherwise CodeBuddy CN (13-day packs) looks like it has no
-    // credits at all even though its "Total Points" balance is on the card.
-    // Its balance is shown as a chip and the lane area explains "no expiries".
+    // credit view — otherwise CodeBuddy CN looks like it has no credits at all
+    // even though its "Total Points" balance is on the card. When no positive
+    // one-shot pack exists, show the account's real total (the aggregate row)
+    // as the chip instead of a wall of burnt 0-credit packs.
     const balanceChips = credit && windowRows.length === 0
-      ? quotas.filter((q) => !isAggregateQuotaRow(q) && isCreditBalanceRow(q, { hasCreditParent }))
+      ? quotas.filter((q) => isCreditBalanceRow(q, { hasCreditParent }))
+        .sort((a, b) => (isAggregateQuotaRow(b) ? 1 : 0) - (isAggregateQuotaRow(a) ? 1 : 0))
+        .slice(0, 1)
         .map((q) => ({ q, kind: "credit", name: q.name }))
       : [];
     // Non-expiring balance chips must not create a fake 7-day lane — they only
