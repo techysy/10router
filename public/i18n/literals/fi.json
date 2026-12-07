@@ -217,5 +217,13 @@
   "No credits expiring in the next 7 days for the current filter": "No credits expiring in the next 7 days for the current filter",
   "All accounts": "All accounts",
   "Only expiring in 7 days": "Vain 7 päivässä vanhenevat",
-  "Only accounts with credits expiring in 7 days": "Vain tileissä on 7 päivässä vanhenevia pisteitä"
+  "Only accounts with credits expiring in 7 days": "Vain tileissä on 7 päivässä vanhenevia pisteitä",
+  "Connect LobsterAI": "Yhdistä LobsterAI",
+  "Fill in a friend’s invitation code (optional). New accounts receive invite credits after sign-in. The code is pre-filled into the LobsterAI sign-in page; it is ignored for existing accounts and cannot be added later.": "Syötä ystävän kutsukoodi (valinnainen). Uudet tilit saavat kutsukrediitit kirjautumisen jälkeen. Koodi esitäytetään LobsterAI:n kirjautumissivulla; sitä ei huomioida olemassa olevilla tileillä eikä sitä voi lisätä myöhemmin.",
+  "Invite code (optional)": "Kutsukoodi (valinnainen)",
+  "Enter your friend’s invite code (6 characters, case-sensitive)": "Syötä ystäväsi kutsukoodi (6 merkkiä, kirjainkoko erottaa)",
+  "Invite codes from connected accounts:": "Yhdistettyjen tilien kutsukoodit:",
+  "Invite code must be 6 letters or digits (case-sensitive)": "Kutsukoodin tulee olla 6 kirjainta tai numeroa (kirjainkoko erottaa)",
+  "Sign in with invite code": "Kirjaudu kutsukoodilla",
+  "Direct sign-in": "Kirjaudu suoraan"
 }

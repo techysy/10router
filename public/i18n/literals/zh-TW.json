@@ -1310,5 +1310,13 @@
   "View all accounts": "檢視所有帳戶",
   "No credits expiring in the next 7 days for the current filter": "當前篩選下未來 7 天沒有即將到期的積分",
   "Only expiring in 7 days": "僅顯示 7 天內到期",
-  "Only accounts with credits expiring in 7 days": "僅顯示 7 天內有積分到期的帳戶"
+  "Only accounts with credits expiring in 7 days": "僅顯示 7 天內有積分到期的帳戶",
+  "Connect LobsterAI": "連線 LobsterAI",
+  "Fill in a friend’s invitation code (optional). New accounts receive invite credits after sign-in. The code is pre-filled into the LobsterAI sign-in page; it is ignored for existing accounts and cannot be added later.": "填寫好友的邀請碼（選填），新註冊的帳號登入後即獲得邀請積分獎勵。邀請碼會預填到 LobsterAI 登入頁的邀請碼欄；已註冊的帳號登入時會被忽略，登入後也無法補填。",
+  "Invite code (optional)": "邀請碼（選填）",
+  "Enter your friend’s invite code (6 characters, case-sensitive)": "輸入好友的邀請碼（6 位，區分大小寫）",
+  "Invite codes from connected accounts:": "已連線帳號的邀請碼：",
+  "Invite code must be 6 letters or digits (case-sensitive)": "邀請碼應為 6 位字母或數字（區分大小寫）",
+  "Sign in with invite code": "使用邀請碼登入",
+  "Direct sign-in": "直接登入"
 }

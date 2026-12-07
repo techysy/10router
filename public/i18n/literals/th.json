@@ -1407,5 +1407,13 @@
   "No credits expiring in the next 7 days for the current filter": "No credits expiring in the next 7 days for the current filter",
   "All accounts": "All accounts",
   "Only expiring in 7 days": "เฉพาะที่หมดอายุภายใน 7 วัน",
-  "Only accounts with credits expiring in 7 days": "เฉพาะบัญชีที่มีเครดิตหมดอายุภายใน 7 วัน"
+  "Only accounts with credits expiring in 7 days": "เฉพาะบัญชีที่มีเครดิตหมดอายุภายใน 7 วัน",
+  "Connect LobsterAI": "เชื่อมต่อ LobsterAI",
+  "Fill in a friend’s invitation code (optional). New accounts receive invite credits after sign-in. The code is pre-filled into the LobsterAI sign-in page; it is ignored for existing accounts and cannot be added later.": "กรอกรหัสเชิญของเพื่อน (ไม่บังคับ) บัญชีใหม่จะได้รับเครดิตจากการเชิญหลังเข้าสู่ระบบ รหัสจะถูกกรอกไว้ล่วงหน้าในหน้าเข้าสู่ระบบของ LobsterAI สำหรับบัญชีที่มีอยู่แล้วจะไม่มีผลและเพิ่มทีหลังไม่ได้",
+  "Invite code (optional)": "รหัสเชิญ (ไม่บังคับ)",
+  "Enter your friend’s invite code (6 characters, case-sensitive)": "กรอกรหัสเชิญของเพื่อน (6 ตัวอักษร ตัวพิมพ์เล็ก-ใหญ่มีผล)",
+  "Invite codes from connected accounts:": "รหัสเชิญจากบัญชีที่เชื่อมต่อแล้ว:",
+  "Invite code must be 6 letters or digits (case-sensitive)": "รหัสเชิญต้องเป็นตัวอักษรหรือตัวเลข 6 ตัว (ตัวพิมพ์เล็ก-ใหญ่มีผล)",
+  "Sign in with invite code": "เข้าสู่ระบบด้วยรหัสเชิญ",
+  "Direct sign-in": "เข้าสู่ระบบเลย"
 }

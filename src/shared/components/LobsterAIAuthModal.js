@@ -3,6 +3,7 @@
 import { useEffect, useState } from "react";
 import PropTypes from "prop-types";
 import { Modal, Button, Input, OAuthModal } from "@/shared/components";
+import { translate } from "@/i18n/runtime";
 
 // LobsterAI（有道龙虾）邀请码只在登录时生效：门户登录页读取 hash 查询里的
 // ?invitationCode=，预填「输入好友的邀请码（选填）」，随登录一起提交到
@@ -72,7 +73,7 @@ export default function LobsterAIAuthModal({ isOpen, providerInfo, connections =
   const handleStart = () => {
     const code = inviteCode.trim();
     if (code && !INVITE_CODE_RE.test(code)) {
-      setError("邀请码应为 6 位字母或数字（区分大小写）");
+      setError(translate("Invite code must be 6 letters or digits (case-sensitive)"));
       return;
     }
     setError(null);
@@ -96,22 +97,21 @@ export default function LobsterAIAuthModal({ isOpen, providerInfo, connections =
   }
 
   return (
-    <Modal isOpen={isOpen} title="Connect LobsterAI" onClose={handleClose} size="md">
+    <Modal isOpen={isOpen} title={translate("Connect LobsterAI")} onClose={handleClose} size="md">
       <div className="flex flex-col gap-4">
         <p className="text-sm text-text-muted">
-          填写好友的邀请码（选填），新注册的账号登录后即获得邀请积分奖励。邀请码会预填到 LobsterAI 登录页的邀请码栏；
-          已注册的账号登录时会被忽略，登录后也无法补填。
+          {translate("Fill in a friend’s invitation code (optional). New accounts receive invite credits after sign-in. The code is pre-filled into the LobsterAI sign-in page; it is ignored for existing accounts and cannot be added later.")}
         </p>
         <Input
-          label="邀请码（选填）"
+          label={translate("Invite code (optional)")}
           value={inviteCode}
           onChange={(e) => { setInviteCode(e.target.value.replace(/\s+/g, "").slice(0, 6)); setError(null); }}
-          placeholder="输入好友的邀请码（6 位，区分大小写）"
+          placeholder={translate("Enter your friend’s invite code (6 characters, case-sensitive)")}
           maxLength={6}
         />
         {suggestions.length > 0 && (
           <div className="flex flex-wrap items-center gap-2 text-xs">
-            <span className="text-text-muted">已连接账号的邀请码：</span>
+            <span className="text-text-muted">{translate("Invite codes from connected accounts:")}</span>
             {suggestions.map((s) => (
               <button
                 key={s.code}
@@ -128,10 +128,10 @@ export default function LobsterAIAuthModal({ isOpen, providerInfo, connections =
         {error && <p className="text-sm text-red-500">{error}</p>}
         <div className="flex gap-2">
           <Button onClick={handleStart} fullWidth>
-            {inviteCode.trim() ? "使用邀请码登录" : "直接登录"}
+            {inviteCode.trim() ? translate("Sign in with invite code") : translate("Direct sign-in")}
           </Button>
           <Button onClick={handleClose} variant="ghost" fullWidth>
-            Cancel
+            {translate("Cancel")}
           </Button>
         </div>
       </div>

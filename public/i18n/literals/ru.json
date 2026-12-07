@@ -217,5 +217,13 @@
   "No credits expiring in the next 7 days for the current filter": "No credits expiring in the next 7 days for the current filter",
   "All accounts": "All accounts",
   "Only expiring in 7 days": "Истекает через 7 дней",
-  "Only accounts with credits expiring in 7 days": "Только аккаунты с бонусами, истекающими через 7 дней"
+  "Only accounts with credits expiring in 7 days": "Только аккаунты с бонусами, истекающими через 7 дней",
+  "Connect LobsterAI": "Подключить LobsterAI",
+  "Fill in a friend’s invitation code (optional). New accounts receive invite credits after sign-in. The code is pre-filled into the LobsterAI sign-in page; it is ignored for existing accounts and cannot be added later.": "Введите код приглашения друга (необязательно). Новые аккаунты получают бонусные кредиты после входа. Код предварительно заполняется на странице входа LobsterAI; для существующих аккаунтов он игнорируется и не может быть добавлен позже.",
+  "Invite code (optional)": "Код приглашения (необязательно)",
+  "Enter your friend’s invite code (6 characters, case-sensitive)": "Введите код приглашения друга (6 символов, регистр имеет значение)",
+  "Invite codes from connected accounts:": "Коды приглашений подключённых аккаунтов:",
+  "Invite code must be 6 letters or digits (case-sensitive)": "Код приглашения должен содержать 6 букв или цифр (регистр имеет значение)",
+  "Sign in with invite code": "Войти с кодом приглашения",
+  "Direct sign-in": "Войти напрямую"
 }
