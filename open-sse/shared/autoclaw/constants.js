@@ -28,6 +28,11 @@ export const AUTOCLAW_PRODUCT = "autoclaw";
 // Account-plane request bodies always carry source_id + device_id (the
 // official client hard-codes them; missing device_id → 400001).
 export const AUTOCLAW_SOURCE_ID = "autoclaw";
+// CN (SMS) accounts must send "agent": the account plane mints the token family
+// from the request body's source_id — "autoclaw" yields autoclaw* (intl family),
+// which the region probe below then misreads as intl → chat hits the wrong host
+// → 401 loop. See autoclawSourceId (issue #78).
+export const AUTOCLAW_CN_SOURCE_ID = "agent";
 
 export const AUTOCLAW_GLOBAL_HOST = "https://autoglm-api.autoglm.ai";
 export const AUTOCLAW_CN_HOST = "https://autoglm-api.zhipuai.cn";

@@ -31,6 +31,7 @@ import {
 import {
   autoclawRegionOfToken,
   autoclawRegionFor,
+  autoclawSourceId,
   autoclawSignHeaders,
   autoclawSmsCodeValue,
   bareToken,
@@ -231,6 +232,19 @@ describe("AutoClaw wire helpers", () => {
     expect(bareToken("Bearer Bearer abc")).toBe("abc");
   });
 
+  // issue #78: the body's source_id must follow the region. Sending the
+  // constant "autoclaw" for a CN account mints the new access into the intl
+  // family, which the probe above then reads as intl → chat hits the global
+  // host → 401 loop. Minted family and region verdict must stay self-consistent.
+  it("sends a region-matched source_id (CN=agent, intl=autoclaw)", () => {
+    const j = (source_id) => `x.${Buffer.from(JSON.stringify({ source_id })).toString("base64url")}.y`;
+    expect(autoclawSourceId("cn")).toBe("agent");
+    expect(autoclawSourceId("intl")).toBe("autoclaw");
+    expect(autoclawSourceId()).toBe("autoclaw", "undecodable region must fall back to intl, never guess agent");
+    expect(autoclawRegionOfToken(j("agentaccess_token"))).toBe("cn");
+    expect(autoclawRegionOfToken(j("autoclawaccess_token"))).toBe("intl");
+  });
+
   it("sends all-digit SMS codes as numbers", () => {
     expect(autoclawSmsCodeValue("012345")).toBe(12345);
     expect(autoclawSmsCodeValue(" 654321 ")).toBe(654321);
@@ -303,7 +317,7 @@ describe("AutoClaw CN — phone SMS login", () => {
     const [url, opts] = fetchImpl.mock.calls[0];
     expect(url).toBe(`${AUTOCLAW_CN_HOST}/userapi/v1/agent-send-code`);
     const body = JSON.parse(opts.body);
-    expect(body).toMatchObject({ source_id: "autoclaw", phone: "13800138000" });
+    expect(body).toMatchObject({ source_id: "agent", phone: "13800138000" });
     expect(typeof body.device_id).toBe("string");
     expect(body.device_id).toMatch(/^[0-9a-f]{64}$/);
     expect(headerOf(opts, "User-Agent")).toBe("AutoClaw/2.1.0");
@@ -491,7 +505,9 @@ describe("refreshAutoclawToken (host order + 400002 fallback + rotation)", () =>
     const [url, opts] = fetchMock.mock.calls[0];
     expect(url).toBe(`${AUTOCLAW_CN_HOST}/userapi/v1/refresh`);
     const body = JSON.parse(opts.body);
-    expect(body).toMatchObject({ source_id: "autoclaw", device_id: "dev-cn", refresh_token: CN_REFRESH });
+    // CN account → body must say "agent" (#78); "autoclaw" would mint an intl-family
+    // token whose region then reads intl → chat hits the global host → 401.
+    expect(body).toMatchObject({ source_id: "agent", device_id: "dev-cn", refresh_token: CN_REFRESH });
   });
 
   it("falls back to /agent-refresh on business code 400002", async () => {
@@ -699,6 +715,11 @@ describe("AutoClaw credits card + daily sign-in", () => {
     expect(ok.mock.calls[0][0]).toBe(`${AUTOCLAW_GLOBAL_HOST}/autoclaw-proxy/proxy/autoclaw-task-complete`);
     expect(JSON.parse(ok.mock.calls[0][1].body)).toEqual({ task_id: "daily_signin", source_id: "autoclaw" });
     expect(r1).toMatchObject({ claimed: true, points: 200, streak: 2 });
+    // CN sign-in must send "agent" — the same body the refresh mints (#78).
+    const cn = vi.fn().mockResolvedValue(envelope({ success: true, reward_points: 200 }));
+    await claimAutoclawDailySignin(CN_ACCESS, { region: "cn", fetchImpl: cn });
+    expect(cn.mock.calls[0][0]).toBe(`${AUTOCLAW_CN_HOST}/autoclaw-proxy/proxy/autoclaw-task-complete`);
+    expect(JSON.parse(cn.mock.calls[0][1].body)).toEqual({ task_id: "daily_signin", source_id: "agent" });
     const again = vi.fn().mockResolvedValue(envelope({ success: false, already_completed: true }));
     expect((await claimAutoclawDailySignin(INTL_ACCESS, { fetchImpl: again })).already).toBe(true);
   });

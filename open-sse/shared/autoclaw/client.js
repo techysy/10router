@@ -15,6 +15,7 @@ import {
   AUTOCLAW_APP_KEY,
   AUTOCLAW_PRODUCT,
   AUTOCLAW_SOURCE_ID,
+  AUTOCLAW_CN_SOURCE_ID,
   AUTOCLAW_REGIONS,
   AUTOCLAW_PATHS,
   AUTOCLAW_REFRESH_FALLBACK_CODE,
@@ -82,6 +83,28 @@ export function autoclawRegionOfToken(token) {
   const sid = jwtClaim(token, "source_id");
   if (typeof sid !== "string" || !sid) return null;
   return /^agent/i.test(sid) ? "cn" : "intl";
+}
+
+/**
+ * Which source_id the request body must carry — **region-dependent**, never the
+ * constant (issue #78 root cause).
+ *
+ * The account plane (/userapi/v1/refresh and friends) mints the token family
+ * from the request body's source_id:
+ *   "agent"    → agentaccess_token / agentrefresh_token (CN family)
+ *   "autoclaw" → autoclaw* (intl family)
+ * Region probing (autoclawRegionOfToken) reads that very same prefix, so a CN
+ * account refreshed with "autoclaw" gets its new access minted into the intl
+ * family → region reads intl → chat goes to the global host → 401 "Invalid
+ * token" → refresh failed ×3 → lockout loop (observed 4 days straight).
+ * CN therefore has to send "agent" to keep the region chain self-consistent;
+ * intl stays on the constant (OAuth accounts are autoclaw* anyway).
+ * Live-verified 2026-12-07: same CN rt, same CN host, same device_id, only the
+ * body's source_id swapped — "agent" keeps the region chain, "autoclaw" yields
+ * autoclaw* and 401s on everything downstream.
+ */
+export function autoclawSourceId(region) {
+  return region === "cn" ? AUTOCLAW_CN_SOURCE_ID : AUTOCLAW_SOURCE_ID;
 }
 
 /**
@@ -214,7 +237,7 @@ export async function autoclawPost(host, path, payload, {
   const doFetch = fetchImpl || defaultFetch(proxyOptions);
   const body = {
     ...(payload || {}),
-    source_id: AUTOCLAW_SOURCE_ID,
+    source_id: autoclawSourceId(region),
     device_id: deviceId || (await autoclawDeviceId()),
   };
   let res;
@@ -536,7 +559,7 @@ export async function claimAutoclawDailySignin(accessToken, { region = "intl", f
   const res = await doFetch(`${autoclawRegionConfig(region).accountHost}${AUTOCLAW_PATHS.taskComplete}`, {
     method: "POST",
     headers: autoclawBizHeaders(region, accessToken),
-    body: JSON.stringify({ task_id: AUTOCLAW_DAILY_SIGNIN_TASK, source_id: AUTOCLAW_SOURCE_ID }),
+    body: JSON.stringify({ task_id: AUTOCLAW_DAILY_SIGNIN_TASK, source_id: autoclawSourceId(region) }),
     signal: AbortSignal.timeout(AUTOCLAW_HTTP_TIMEOUT_MS),
   });
   if (res.status === 401 || res.status === 403) {
