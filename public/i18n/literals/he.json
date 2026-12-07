@@ -217,5 +217,13 @@
   "No credits expiring in the next 7 days for the current filter": "No credits expiring in the next 7 days for the current filter",
   "All accounts": "All accounts",
   "Only expiring in 7 days": "רק פג תוקף תוך 7 ימים",
-  "Only accounts with credits expiring in 7 days": "רק חשבונות עם נקודות שפג תוקפן תוך 7 ימים"
+  "Only accounts with credits expiring in 7 days": "רק חשבונות עם נקודות שפג תוקפן תוך 7 ימים",
+  "Connect LobsterAI": "חברו אל LobsterAI",
+  "Fill in a friend’s invitation code (optional). New accounts receive invite credits after sign-in. The code is pre-filled into the LobsterAI sign-in page; it is ignored for existing accounts and cannot be added later.": "הזינו קוד הזמנה של חבר (אופציונלי). חשבונות חדשים מקבלים קרדיטי הזמנה לאחר הכניסה. הקוד מוזן מראש בדף הכניסה של LobsterAI; בחשבונות קיימים הוא מתעלם ולא ניתן להוסיף אותו בהמשך.",
+  "Invite code (optional)": "קוד הזמנה (אופציונלי)",
+  "Enter your friend’s invite code (6 characters, case-sensitive)": "הזינו את קוד ההזמנה של חברכם (6 תווים, תלוי באותיות גדולות וקטנות)",
+  "Invite codes from connected accounts:": "קודי הזמנה מחשבונות מחוברים:",
+  "Invite code must be 6 letters or digits (case-sensitive)": "קוד ההזמנה חייב להכיל 6 אותיות או ספרות (תלוי באותיות גדולות וקטנות)",
+  "Sign in with invite code": "כניסה עם קוד הזמנה",
+  "Direct sign-in": "כניסה ישירה"
 }

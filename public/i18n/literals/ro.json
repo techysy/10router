@@ -217,5 +217,13 @@
   "No credits expiring in the next 7 days for the current filter": "No credits expiring in the next 7 days for the current filter",
   "All accounts": "All accounts",
   "Only expiring in 7 days": "Doar expiră în 7 zile",
-  "Only accounts with credits expiring in 7 days": "Doar conturi cu credite care expiră în 7 zile"
+  "Only accounts with credits expiring in 7 days": "Doar conturi cu credite care expiră în 7 zile",
+  "Connect LobsterAI": "Conectează LobsterAI",
+  "Fill in a friend’s invitation code (optional). New accounts receive invite credits after sign-in. The code is pre-filled into the LobsterAI sign-in page; it is ignored for existing accounts and cannot be added later.": "Introdu codul de invitație al unui prieten (opțional). Conturile noi primesc credite de invitație după autentificare. Codul este precompletat în pagina de autentificare LobsterAI; pentru conturile existente este ignorat și nu poate fi adăugat ulterior.",
+  "Invite code (optional)": "Cod de invitație (opțional)",
+  "Enter your friend’s invite code (6 characters, case-sensitive)": "Introdu codul de invitație al prietenului tău (6 caractere, se face distincția majuscule/minuscule)",
+  "Invite codes from connected accounts:": "Coduri de invitație de la conturile conectate:",
+  "Invite code must be 6 letters or digits (case-sensitive)": "Codul de invitație trebuie să aibă 6 litere sau cifre (se face distincția majuscule/minuscule)",
+  "Sign in with invite code": "Autentificare cu cod de invitație",
+  "Direct sign-in": "Autentificare directă"
 }

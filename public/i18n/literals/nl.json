@@ -217,5 +217,13 @@
   "No credits expiring in the next 7 days for the current filter": "No credits expiring in the next 7 days for the current filter",
   "All accounts": "All accounts",
   "Only expiring in 7 days": "Alleen binnen 7 dagen verlopen",
-  "Only accounts with credits expiring in 7 days": "Alleen accounts met tegoeden die binnen 7 dagen verlopen"
+  "Only accounts with credits expiring in 7 days": "Alleen accounts met tegoeden die binnen 7 dagen verlopen",
+  "Connect LobsterAI": "LobsterAI verbinden",
+  "Fill in a friend’s invitation code (optional). New accounts receive invite credits after sign-in. The code is pre-filled into the LobsterAI sign-in page; it is ignored for existing accounts and cannot be added later.": "Vul de uitnodigingscode van een vriend in (optioneel). Nieuwe accounts ontvangen na het aanmelden uitnodigingscredits. De code wordt vooraf ingevuld op de LobsterAI-aanmeldpagina; bij bestaande accounts wordt hij genegeerd en kan hij later niet worden toegevoegd.",
+  "Invite code (optional)": "Uitnodigingscode (optioneel)",
+  "Enter your friend’s invite code (6 characters, case-sensitive)": "Vul de uitnodigingscode van je vriend in (6 tekens, hoofd-/kleine letters zijn verschillend)",
+  "Invite codes from connected accounts:": "Uitnodigingscodes van verbonden accounts:",
+  "Invite code must be 6 letters or digits (case-sensitive)": "De uitnodigingscode moet uit 6 letters of cijfers bestaan (hoofd-/kleine letters zijn verschillend)",
+  "Sign in with invite code": "Aanmelden met uitnodigingscode",
+  "Direct sign-in": "Direct aanmelden"
 }

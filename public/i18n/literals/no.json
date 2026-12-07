@@ -217,5 +217,13 @@
   "No credits expiring in the next 7 days for the current filter": "No credits expiring in the next 7 days for the current filter",
   "All accounts": "All accounts",
   "Only expiring in 7 days": "Kun utløper innen 7 dager",
-  "Only accounts with credits expiring in 7 days": "Kun kontoer med kreditt som utløper innen 7 dager"
+  "Only accounts with credits expiring in 7 days": "Kun kontoer med kreditt som utløper innen 7 dager",
+  "Connect LobsterAI": "Koble til LobsterAI",
+  "Fill in a friend’s invitation code (optional). New accounts receive invite credits after sign-in. The code is pre-filled into the LobsterAI sign-in page; it is ignored for existing accounts and cannot be added later.": "Skriv inn en venns invitasjonskode (valgfritt). Nye kontoer får invitasjonskreditter etter innlogging. Koden forhåndsutfylles på LobsterAI-innloggingssiden; den ignoreres for eksisterende kontoer og kan ikke legges til senere.",
+  "Invite code (optional)": "Invitasjonskode (valgfritt)",
+  "Enter your friend’s invite code (6 characters, case-sensitive)": "Skriv inn vennens invitasjonskode (6 tegn, store og små bokstaver skilles)",
+  "Invite codes from connected accounts:": "Invitasjonskoder fra tilkoblede kontoer:",
+  "Invite code must be 6 letters or digits (case-sensitive)": "Invitasjonskoden må være 6 bokstaver eller tall (store og små bokstaver skilles)",
+  "Sign in with invite code": "Logg inn med invitasjonskode",
+  "Direct sign-in": "Logg inn direkte"
 }

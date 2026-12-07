@@ -217,5 +217,13 @@
   "No credits expiring in the next 7 days for the current filter": "No credits expiring in the next 7 days for the current filter",
   "All accounts": "All accounts",
   "Only expiring in 7 days": "Expiration sous 7 jours uniquement",
-  "Only accounts with credits expiring in 7 days": "Uniquement les comptes avec des crédits expirant sous 7 jours"
+  "Only accounts with credits expiring in 7 days": "Uniquement les comptes avec des crédits expirant sous 7 jours",
+  "Connect LobsterAI": "Connecter LobsterAI",
+  "Fill in a friend’s invitation code (optional). New accounts receive invite credits after sign-in. The code is pre-filled into the LobsterAI sign-in page; it is ignored for existing accounts and cannot be added later.": "Saisissez le code d’invitation d’un ami (facultatif). Les nouveaux comptes reçoivent des crédits d’invitation après la connexion. Le code est prérempli sur la page de connexion LobsterAI ; il est ignoré pour les comptes existants et ne peut pas être ajouté ultérieurement.",
+  "Invite code (optional)": "Code d’invitation (facultatif)",
+  "Enter your friend’s invite code (6 characters, case-sensitive)": "Saisissez le code d’invitation de votre ami (6 caractères, sensible à la casse)",
+  "Invite codes from connected accounts:": "Codes d’invitation des comptes connectés :",
+  "Invite code must be 6 letters or digits (case-sensitive)": "Le code d’invitation doit comporter 6 lettres ou chiffres (sensible à la casse)",
+  "Sign in with invite code": "Se connecter avec un code d’invitation",
+  "Direct sign-in": "Se connecter directement"
 }

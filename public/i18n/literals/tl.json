@@ -217,5 +217,13 @@
   "No credits expiring in the next 7 days for the current filter": "No credits expiring in the next 7 days for the current filter",
   "All accounts": "All accounts",
   "Only expiring in 7 days": "Mga mag-e-expire sa loob ng 7 araw",
-  "Only accounts with credits expiring in 7 days": "Mga account lang na may credit na mag-e-expire sa loob ng 7 araw"
+  "Only accounts with credits expiring in 7 days": "Mga account lang na may credit na mag-e-expire sa loob ng 7 araw",
+  "Connect LobsterAI": "Ikonekta ang LobsterAI",
+  "Fill in a friend’s invitation code (optional). New accounts receive invite credits after sign-in. The code is pre-filled into the LobsterAI sign-in page; it is ignored for existing accounts and cannot be added later.": "Ilagay ang invitation code ng isang kaibigan (opsyonal). Ang mga bagong account ay makakatanggap ng invite credits pagkatapos mag-sign in. Ang code ay awtomatikong ilalagay sa pahina ng pag-sign in ng LobsterAI; pinapabayaan ito sa mga umiiral na account at hindi na maaaring idagdag pagkatapos.",
+  "Invite code (optional)": "Invitation code (opsyonal)",
+  "Enter your friend’s invite code (6 characters, case-sensitive)": "Ilagay ang invitation code ng iyong kaibigan (6 na character, case-sensitive)",
+  "Invite codes from connected accounts:": "Mga invitation code mula sa mga naka-konektang account:",
+  "Invite code must be 6 letters or digits (case-sensitive)": "Ang invitation code ay dapat na 6 na letra o numero (case-sensitive)",
+  "Sign in with invite code": "Mag-sign in gamit ang invitation code",
+  "Direct sign-in": "Direktang mag-sign in"
 }

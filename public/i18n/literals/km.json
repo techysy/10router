@@ -1412,5 +1412,13 @@
   "No credits expiring in the next 7 days for the current filter": "No credits expiring in the next 7 days for the current filter",
   "All accounts": "All accounts",
   "Only expiring in 7 days": "តែផុតកំណត់ក្នុង ៧ ថ្ងៃ",
-  "Only accounts with credits expiring in 7 days": "តែគណនីដែលមានពិន្ទុផុតកំណត់ក្នុង ៧ ថ្ងៃ"
+  "Only accounts with credits expiring in 7 days": "តែគណនីដែលមានពិន្ទុផុតកំណត់ក្នុង ៧ ថ្ងៃ",
+  "Connect LobsterAI": "ភ្ជាប់ LobsterAI",
+  "Fill in a friend’s invitation code (optional). New accounts receive invite credits after sign-in. The code is pre-filled into the LobsterAI sign-in page; it is ignored for existing accounts and cannot be added later.": "បញ្ចូលកូដអញ្ជើញរបស់មិត្តភក្តិ (ស្រេចចិត្ត)។ គណនីថ្មីទទួលបានឥណទានអញ្ជើញបន្ទាប់ពីចូលប្រើ។ កូដត្រូវបានបញ្ចូលជាមុននៅទំព័រចូលប្រើ LobsterAI; វាត្រូវបានមិនអើពើសម្រាប់គណនីដែលមានស្រាប់ ហើយមិនអាចបន្ថែមពេលក្រោយបានទេ។",
+  "Invite code (optional)": "កូដអញ្ជើញ (ស្រេចចិត្ត)",
+  "Enter your friend’s invite code (6 characters, case-sensitive)": "បញ្ចូលកូដអញ្ជើញរបស់មិត្តអ្នក (៦ តួអក្សរ ចំណាំអក្សរធំតូច)",
+  "Invite codes from connected accounts:": "កូដអញ្ជើញពីគណនីដែលបានភ្ជាប់:",
+  "Invite code must be 6 letters or digits (case-sensitive)": "កូដអញ្ជើញត្រូវមានអក្សរ ឬលេខ ៦ តួ (ចំណាំអក្សរធំតូច)",
+  "Sign in with invite code": "ចូលប្រើដោយកូដអញ្ជើញ",
+  "Direct sign-in": "ចូលប្រើផ្ទាល់"
 }

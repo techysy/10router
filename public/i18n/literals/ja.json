@@ -239,5 +239,13 @@
   "No credits expiring in the next 7 days for the current filter": "No credits expiring in the next 7 days for the current filter",
   "All accounts": "All accounts",
   "Only expiring in 7 days": "7日以内に期限切れのみ",
-  "Only accounts with credits expiring in 7 days": "7日以内に期限切れのポイントがあるアカウントのみ"
+  "Only accounts with credits expiring in 7 days": "7日以内に期限切れのポイントがあるアカウントのみ",
+  "Connect LobsterAI": "LobsterAI に接続",
+  "Fill in a friend’s invitation code (optional). New accounts receive invite credits after sign-in. The code is pre-filled into the LobsterAI sign-in page; it is ignored for existing accounts and cannot be added later.": "友達の招待コードを入力してください（任意）。新規アカウントはログイン後に招待クレジットを獲得します。コードは LobsterAI のログインページに自動入力されます。既存アカウントでは無視され、ログイン後の追加はできません。",
+  "Invite code (optional)": "招待コード（任意）",
+  "Enter your friend’s invite code (6 characters, case-sensitive)": "友達の招待コードを入力（6 文字、大文字と小文字を区別）",
+  "Invite codes from connected accounts:": "接続済みアカウントの招待コード:",
+  "Invite code must be 6 letters or digits (case-sensitive)": "招待コードは 6 文字の英数字で入力してください（大文字と小文字を区別）",
+  "Sign in with invite code": "招待コードでログイン",
+  "Direct sign-in": "直接ログイン"
 }

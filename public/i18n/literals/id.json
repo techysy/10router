@@ -217,5 +217,13 @@
   "No credits expiring in the next 7 days for the current filter": "No credits expiring in the next 7 days for the current filter",
   "All accounts": "All accounts",
   "Only expiring in 7 days": "Hanya kedaluwarsa dalam 7 hari",
-  "Only accounts with credits expiring in 7 days": "Hanya akun dengan kredit kedaluwarsa dalam 7 hari"
+  "Only accounts with credits expiring in 7 days": "Hanya akun dengan kredit kedaluwarsa dalam 7 hari",
+  "Connect LobsterAI": "Hubungkan LobsterAI",
+  "Fill in a friend’s invitation code (optional). New accounts receive invite credits after sign-in. The code is pre-filled into the LobsterAI sign-in page; it is ignored for existing accounts and cannot be added later.": "Isi kode undangan teman (opsional). Akun baru mendapat kredit undangan setelah masuk. Kode akan diisi otomatis di halaman masuk LobsterAI; diabaikan untuk akun yang sudah ada dan tidak bisa ditambahkan kemudian.",
+  "Invite code (optional)": "Kode undangan (opsional)",
+  "Enter your friend’s invite code (6 characters, case-sensitive)": "Masukkan kode undangan teman Anda (6 karakter, huruf besar/kecil dibedakan)",
+  "Invite codes from connected accounts:": "Kode undangan dari akun yang terhubung:",
+  "Invite code must be 6 letters or digits (case-sensitive)": "Kode undangan harus 6 huruf atau angka (huruf besar/kecil dibedakan)",
+  "Sign in with invite code": "Masuk dengan kode undangan",
+  "Direct sign-in": "Masuk langsung"
 }

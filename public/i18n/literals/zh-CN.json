@@ -2372,5 +2372,13 @@
   "View all accounts": "查看所有账户",
   "No credits expiring in the next 7 days for the current filter": "当前筛选下未来 7 天没有即将到期的积分",
   "Only expiring in 7 days": "仅显示 7 天内到期",
-  "Only accounts with credits expiring in 7 days": "仅显示 7 天内有积分到期的账户"
+  "Only accounts with credits expiring in 7 days": "仅显示 7 天内有积分到期的账户",
+  "Connect LobsterAI": "连接 LobsterAI",
+  "Fill in a friend’s invitation code (optional). New accounts receive invite credits after sign-in. The code is pre-filled into the LobsterAI sign-in page; it is ignored for existing accounts and cannot be added later.": "填写好友的邀请码（选填），新注册的账号登录后即获得邀请积分奖励。邀请码会预填到 LobsterAI 登录页的邀请码栏；已注册的账号登录时会被忽略，登录后也无法补填。",
+  "Invite code (optional)": "邀请码（选填）",
+  "Enter your friend’s invite code (6 characters, case-sensitive)": "输入好友的邀请码（6 位，区分大小写）",
+  "Invite codes from connected accounts:": "已连接账号的邀请码：",
+  "Invite code must be 6 letters or digits (case-sensitive)": "邀请码应为 6 位字母或数字（区分大小写）",
+  "Sign in with invite code": "使用邀请码登录",
+  "Direct sign-in": "直接登录"
 }

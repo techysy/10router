@@ -217,5 +217,13 @@
   "No credits expiring in the next 7 days for the current filter": "No credits expiring in the next 7 days for the current filter",
   "All accounts": "All accounts",
   "Only expiring in 7 days": "শুধু ৭ দিনের মধ্যে মেয়াদ",
-  "Only accounts with credits expiring in 7 days": "শুধু ৭ দিনের মধ্যে মেয়াদী ক্রেডিট আছে এমন অ্যাকাউন্ট"
+  "Only accounts with credits expiring in 7 days": "শুধু ৭ দিনের মধ্যে মেয়াদী ক্রেডিট আছে এমন অ্যাকাউন্ট",
+  "Connect LobsterAI": "LobsterAI সংযোগ করুন",
+  "Fill in a friend’s invitation code (optional). New accounts receive invite credits after sign-in. The code is pre-filled into the LobsterAI sign-in page; it is ignored for existing accounts and cannot be added later.": "বন্ধুর আমন্ত্রণ কোড লিখুন (ঐচ্ছিক)। নতুন অ্যাকাউন্ট সাইন ইনের পর আমন্ত্রণ ক্রেডিট পাবে। কোডটি LobsterAI সাইন ইন পেজে আগে থেকে Fill হয়ে যাবে; বিদ্যমান অ্যাকাউন্টে এটি উপেক্ষিত হয় এবং পরে যোগ করা যায় না।",
+  "Invite code (optional)": "আমন্ত্রণ কোড (ঐচ্ছিক)",
+  "Enter your friend’s invite code (6 characters, case-sensitive)": "আপনার বন্ধুর আমন্ত্রণ কোড লিখুন (৬টি অক্ষর, ছোট-বড় অক্ষর পার্থক্য করা হয়)",
+  "Invite codes from connected accounts:": "সংযুক্ত অ্যাকাউন্টের আমন্ত্রণ কোড:",
+  "Invite code must be 6 letters or digits (case-sensitive)": "আমন্ত্রণ কোড ৬টি অক্ষর বা সংখ্যা হতে হবে (ছোট-বড় অক্ষর পার্থক্য করা হয়)",
+  "Sign in with invite code": "আমন্ত্রণ কোড দিয়ে সাইন ইন",
+  "Direct sign-in": "সরাসরি সাইন ইন"
 }

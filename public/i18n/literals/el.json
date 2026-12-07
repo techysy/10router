@@ -217,5 +217,13 @@
   "No credits expiring in the next 7 days for the current filter": "No credits expiring in the next 7 days for the current filter",
   "All accounts": "All accounts",
   "Only expiring in 7 days": "Μόνο λήγει εντός 7 ημερών",
-  "Only accounts with credits expiring in 7 days": "Μόνο λογαριασμοί με πίστωση που λήγει εντός 7 ημερών"
+  "Only accounts with credits expiring in 7 days": "Μόνο λογαριασμοί με πίστωση που λήγει εντός 7 ημερών",
+  "Connect LobsterAI": "Σύνδεση με LobsterAI",
+  "Fill in a friend’s invitation code (optional). New accounts receive invite credits after sign-in. The code is pre-filled into the LobsterAI sign-in page; it is ignored for existing accounts and cannot be added later.": "Συμπληρώστε τον κωδικό πρόσκλησης ενός φίλου (προαιρετικά). Οι νέοι λογαριασμοί λαμβάνουν πίστωση πρόσκλησης μετά τη σύνδεση. Ο κωδικός προσυμπληρώνεται στη σελίδα σύνδεσης του LobsterAI· για τους υπάρχοντες λογαριασμούς αγνοείται και δεν μπορεί να προστεθεί αργότερα.",
+  "Invite code (optional)": "Κωδικός πρόσκλησης (προαιρετικά)",
+  "Enter your friend’s invite code (6 characters, case-sensitive)": "Εισαγάγετε τον κωδικό πρόσκλησης του φίλου σας (6 χαρακτήρες, διάκριση πεζών-κεφαλαίων)",
+  "Invite codes from connected accounts:": "Κωδικοί πρόσκλησης από συνδεδεμένους λογαριασμούς:",
+  "Invite code must be 6 letters or digits (case-sensitive)": "Ο κωδικός πρόσκλησης πρέπει να έχει 6 γράμματα ή ψηφία (διάκριση πεζών-κεφαλαίων)",
+  "Sign in with invite code": "Σύνδεση με κωδικό πρόσκλησης",
+  "Direct sign-in": "Απευθείας σύνδεση"
 }
