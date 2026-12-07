@@ -6,6 +6,8 @@ User-facing highlights per release. See [CHANGELOG.md](https://github.com/techys
 
 ### ✨ New
 
+- **Credits is now a top-level quota tab**: the tracker opens on the card view as before, but "Cards / Quota windows / Credits" now sit side by side at the top, so the credit view is one click away instead of being buried as the fourth segment inside Quota windows. It reuses the same timeline, totals and account filters — no second credit card. The three tabs scroll horizontally on phones.
+
 - **Credit view in Quota Windows**: switch from week / 5-hour windows to a credits timeline built from the local cache. It shows total credits and credits expiring in the next 7 days, with each one-shot pack labeled by its exact balance on both the bar and the account row. Cash wallets and recurring allowances never count as credits.
 
 ### 🎨 UI

@@ -185,11 +185,18 @@ export default function QuotaWindowTimeline({
   refreshKey = 0,
   showTrackerLink = true,
   onShowAllAccounts,
+  initialView = "week",
 }) {
   const [connections, setConnections] = useState(null);
   const [error, setError] = useState(null);
   const [refreshing, setRefreshing] = useState(false);
-  const [view, setView] = useState("week");
+  // The tracker now opens this component from either the 配额窗口 or 积分 tab;
+  // the initial lane is decided by the tab, the internal segmented control
+  // still lets people cross between the two without remounting the fetches.
+  const [view, setView] = useState(initialView);
+  // Both top-level tabs render the same component instance; a tab switch must
+  // re-select its lane even though React keeps the component mounted.
+  useEffect(() => setView(initialView), [initialView]);
   const [offset, setOffset] = useState(0);
   const [now, setNow] = useState(null);
   const [creditSummary, setCreditSummary] = useState(null);
@@ -410,8 +417,10 @@ export default function QuotaWindowTimeline({
             <span className="material-symbols-outlined text-[16px]">chevron_right</span>
           </button>
         </div>
+        {/* 积分已成为顶层 tab；内部档位只留下两种周期窗口，避免同一个入口
+            在页面顶部出现两次（用户拍板：不复制积分卡，入口只放一处）。 */}
         <Segmented
-          value={view}
+          value={view === "credit" ? "week" : view}
           onChange={(v) => {
             setView(v);
             setOffset(0);
@@ -419,7 +428,6 @@ export default function QuotaWindowTimeline({
           options={[
             { value: "week", label: translate("By week") },
             { value: "hours", label: translate("5 hours") },
-            { value: "credit", label: translate("Credits") },
           ]}
         />
         {showTrackerLink && (
@@ -563,4 +571,5 @@ QuotaWindowTimeline.propTypes = {
   refreshKey: PropTypes.number,
   showTrackerLink: PropTypes.bool,
   onShowAllAccounts: PropTypes.func,
+  initialView: PropTypes.oneOf(["week", "hours", "credit"]),
 };
