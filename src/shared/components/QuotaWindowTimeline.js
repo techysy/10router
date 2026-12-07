@@ -404,35 +404,40 @@ export default function QuotaWindowTimeline({
             )}
           </p>
         </div>
-        <div className="flex h-8 items-center rounded-lg border border-black/10 bg-surface dark:border-white/10">
-          <button type="button" onClick={() => setOffset((o) => o - 1)} className="flex h-full w-8 items-center justify-center text-text-muted hover:text-text" aria-label={translate("Previous")}>
-            <span className="material-symbols-outlined text-[16px]">chevron_left</span>
-          </button>
-          <button
-            type="button"
-            onClick={() => setOffset(0)}
-            disabled={offset === 0}
-            className="h-full border-x border-black/10 px-2.5 text-xs text-text disabled:text-text-muted dark:border-white/10"
-          >
-            {translate(view === "hours" ? "current" : "Today")}
-          </button>
-          <button type="button" onClick={() => setOffset((o) => o + 1)} className="flex h-full w-8 items-center justify-center text-text-muted hover:text-text" aria-label={translate("Next")}>
-            <span className="material-symbols-outlined text-[16px]">chevron_right</span>
-          </button>
-        </div>
-        {/* 积分已成为顶层 tab；内部档位只留下两种周期窗口，避免同一个入口
-            在页面顶部出现两次（用户拍板：不复制积分卡，入口只放一处）。 */}
-        <Segmented
-          value={view === "credit" ? "week" : view}
-          onChange={(v) => {
-            setView(v);
-            setOffset(0);
-          }}
-          options={[
-            { value: "week", label: translate("By week") },
-            { value: "hours", label: translate("5 hours") },
-          ]}
-        />
+        {/* 积分视图只看未来 7 天的到期包；「按周 / 5 小时」是配额窗口自己的
+            周期档位，放进积分页会让用户以为积分也分周期（用户截图反馈）。
+            翻页按钮同理：积分的 7 天窗口固定，不需要上一周/下一周。 */}
+        {!creditView && (
+          <div className="flex h-8 items-center rounded-lg border border-black/10 bg-surface dark:border-white/10">
+            <button type="button" onClick={() => setOffset((o) => o - 1)} className="flex h-full w-8 items-center justify-center text-text-muted hover:text-text" aria-label={translate("Previous")}>
+              <span className="material-symbols-outlined text-[16px]">chevron_left</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => setOffset(0)}
+              disabled={offset === 0}
+              className="h-full border-x border-black/10 px-2.5 text-xs text-text disabled:text-text-muted dark:border-white/10"
+            >
+              {translate(view === "hours" ? "current" : "Today")}
+            </button>
+            <button type="button" onClick={() => setOffset((o) => o + 1)} className="flex h-full w-8 items-center justify-center text-text-muted hover:text-text" aria-label={translate("Next")}>
+              <span className="material-symbols-outlined text-[16px]">chevron_right</span>
+            </button>
+          </div>
+        )}
+        {!creditView && (
+          <Segmented
+            value={view}
+            onChange={(v) => {
+              setView(v);
+              setOffset(0);
+            }}
+            options={[
+              { value: "week", label: translate("By week") },
+              { value: "hours", label: translate("5 hours") },
+            ]}
+          />
+        )}
         {showTrackerLink && (
         <Link href="/dashboard/quota" className="flex h-8 items-center gap-1 rounded-lg px-2 text-xs text-text-muted hover:bg-black/[0.04] hover:text-text dark:hover:bg-white/[0.06]">
           {translate("Quota Tracker")}

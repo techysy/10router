@@ -40,7 +40,9 @@ describe("配额跟踪器顶层积分 tab", () => {
     expect(INDEX).toContain('providerFilter={providerFilter}');
     expect(INDEX).toContain('accountFilter={accountFilter}');
     expect(TIMELINE).toContain("useEffect(() => setView(initialView), [initialView]);");
-    // 顶层已有积分入口，内部档位只留两种周期窗口。
+    // 顶层已有积分入口，积分页不再露出任何「按周 / 5 小时」周期档位与翻页。
+    const header = TIMELINE.slice(TIMELINE.indexOf("const creditView ="), TIMELINE.indexOf("{connections === null"));
+    expect(header).toContain("{!creditView && (");
     const segmented = TIMELINE.slice(TIMELINE.indexOf("<Segmented"), TIMELINE.indexOf("/>", TIMELINE.indexOf("<Segmented")));
     expect(segmented).toContain('{ value: "week", label: translate("By week") }');
     expect(segmented).toContain('{ value: "hours", label: translate("5 hours") }');
