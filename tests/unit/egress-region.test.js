@@ -184,7 +184,73 @@ describe("egressRegion multi-source fallback", () => {
 
       const res = await getEgressRegion({ fetchFn: mockFetch });
       expect(res).toBeNull();
-      expect(mockFetch).toHaveBeenCalledTimes(4);
+      expect(mockFetch).toHaveBeenCalledTimes(GEOIP_PROVIDERS.length);
+    });
+
+    it("falls back to fifth provider (ip2location.io) when the first four fail", async () => {
+      const mockFetch = vi.fn().mockImplementation(async (url) => {
+        if (url === "https://api.ip2location.io/") {
+          return {
+            ok: true,
+            json: async () => ({
+              ip: "8.8.8.8",
+              country_code: "US",
+              country_name: "United States of America",
+              region_name: "California",
+              city_name: "Mountain View",
+              time_zone: "-08:00",
+              asn: "15169",
+              as: "Google LLC",
+              is_proxy: false,
+            }),
+          };
+        }
+        return { ok: false, status: 429 };
+      });
+
+      const res = await getEgressRegion({ fetchFn: mockFetch });
+      expect(res).toEqual({
+        countryCode: "US",
+        country: "United States of America",
+        ip: "8.8.8.8",
+        source: "ip2location.io",
+        recommendedRegions: {
+          "xiaomi-tokenplan": "sgp",
+        },
+      });
+      expect(mockFetch).toHaveBeenCalledTimes(5);
+    });
+
+    it("skips ip2location.io when it answers with an error body", async () => {
+      const mockFetch = vi.fn().mockImplementation(async (url) => {
+        if (url === "https://api.ip2location.io/") {
+          return {
+            ok: true,
+            json: async () => ({
+              error: { error_code: 10000, error_message: "Invalid API key or insufficient query." },
+            }),
+          };
+        }
+        return { ok: false, status: 500 };
+      });
+
+      const res = await getEgressRegion({ fetchFn: mockFetch });
+      expect(res).toBeNull();
+      expect(mockFetch).toHaveBeenCalledTimes(5);
+    });
+
+    it("sends IP2LOCATION_IO_API_KEY to ip2location.io when it is set", async () => {
+      vi.stubEnv("IP2LOCATION_IO_API_KEY", "test-key");
+      try {
+        const mockFetch = vi.fn().mockResolvedValue({ ok: false, status: 500 });
+        await getEgressRegion({ fetchFn: mockFetch });
+        expect(mockFetch).toHaveBeenCalledWith(
+          "https://api.ip2location.io/?key=test-key",
+          expect.any(Object),
+        );
+      } finally {
+        vi.unstubAllEnvs();
+      }
     });
 
     it("fails open and returns null when all providers fail", async () => {

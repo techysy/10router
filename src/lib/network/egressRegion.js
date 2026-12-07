@@ -5,6 +5,9 @@
  * 3. ipapi.is (https://api.ipapi.is)
  * 4. InternetData (https://api.internetdata.io/myip), no key needed:
  *    https://internetdata.io/terms#no-key, https://internetdata.io/privacy
+ * 5. IP2Location.io (https://api.ip2location.io/), keyless up to 1,000
+ *    lookups a day per IP. Set IP2LOCATION_IO_API_KEY to use a free or paid key:
+ *    https://www.ip2location.io/pricing
  *
  * Modeled after the standard mihomo / Clash dashboard probe set: free, keyless,
  * fast, and mutually redundant.
@@ -65,6 +68,23 @@ export const GEOIP_PROVIDERS = [
       country: (data?.location?.country_name || "").trim(),
       ip: (data?.ip || "").trim(),
     }),
+  },
+  {
+    name: "ip2location.io",
+    get url() {
+      const key = (process.env.IP2LOCATION_IO_API_KEY || "").trim();
+      return key
+        ? `https://api.ip2location.io/?key=${encodeURIComponent(key)}`
+        : "https://api.ip2location.io/";
+    },
+    parse: (data) => {
+      if (data?.error) return null;
+      return {
+        countryCode: (data?.country_code || "").trim().toUpperCase(),
+        country: (data?.country_name || "").trim(),
+        ip: (data?.ip || "").trim(),
+      };
+    },
   },
 ];
 
