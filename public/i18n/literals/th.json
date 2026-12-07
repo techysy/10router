@@ -1401,6 +1401,7 @@
   "The most recent request to this provider failed": "คำขอล่าสุดไปยังผู้ให้บริการนี้ล้มเหลว",
   "Active endpoints today": "Active endpoints today",
   "API key endpoints today": "API key endpoints today",
+  "Active models today": "โมเดลที่ใช้งานวันนี้",
   "Models used today": "Models used today",
   "Current filter": "Current filter",
   "View all accounts": "View all accounts",

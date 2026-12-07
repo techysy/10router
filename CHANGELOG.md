@@ -4,7 +4,7 @@
 
 ## Unreleased（随下一版发布）
 
-- **首页密钥端点卡丰富为三级明细**：原卡每个密钥只给总请求数与最多 3 个模型名，端点路径、请求/token 分端点和模型维度都看不到。现将 `getAllApiKeyEndpointDigests` 每个端点的完整模型明细按 token 倒序输出（保留 `topModel` 兼容既有消费方），卡片改为「密钥 → 端点路径 → 模型」三级展示，宽屏双栏不受窄列挤压；每个层级都标请求数与 token 数，可直接核对分项之和。新增文案的 `requests` / `tokens` 词条补齐全部 34 语种（zh-CN / zh-TW 与其余语言均给出真实译文，不为英文原词），保持 `translateKeyName` 既有机制。回归：`api-key-endpoint-digest` 与 i18n 契约 73/73，全量门 pass→fail 零新增。
+- **首页端点卡合并为活跃模型清单**：密钥端点（今日）卡按「密钥 → 端点 → 模型」三级铺开后信息密但缺乏重点，现将每个密钥的端点模型明细跨密钥、跨端点展平成单一活跃模型列表，按请求数（token 数兜底）排序，每个模型只出现一次并显示请求数与 token 数，一眼看清今天哪些模型在跑。服务端 `getAllApiKeyEndpointDigests` 口径不变、不新增上游请求；新增 `Active models today` 词条补齐全部 34 语种（zh-CN / zh-TW 均为真实译文），契约测试按新展示层重钉。回归：定向测试 14/14，全量门 pass→fail 零新增。
 
 - **AutoClaw 国内版刷新后不再被判成国际号（401 循环，与 CreditDaddy issue #78 同根因）**：国内短信号 access 过期后由刷新链续期，续完就稳定报 `[401] Invalid token` 并进 `refresh failed` 循环（报告者实测连续 4 天）。上游账号面**出签令牌的家族前缀跟随请求体的 `source_id`**——`'agent'` 出 `agent*`（CN 家族）、`'autoclaw'` 出 `autoclaw*`（intl 家族），而 `autoclawRegionOfToken` 恰恰按同一前缀判区域。`autoclawPost` 与每日签到此前对所有区域都发常量 `AUTOCLAW_SOURCE_ID='autoclaw'`，CN 号刷新一次即被铸成 intl 家族 → 判成国际号 → chat 打到国际域 → 该域不认国内令牌 → 401 → 重试 3 次锁号 → 循环。新增 `autoclawSourceId(region)`（cn → `'agent'`，其余 → `'autoclaw'`，解不出区域按 intl 兜底绝不猜 agent），两处调用点统一：`autoclawPost` 的 body（刷新 / 短信直登 / OAuth 起跳 / user-profile）与每日签到 task-complete 的 body。2026-12-07 报告者实测同一枚 CN rt、同 host、同 device_id，只换请求体 `source_id` 即可复现两种出签家族。⚠ 已落库的 `autoclaw*` 污染令牌需再刷新一次才回 `agent*` 家族。两仓同改（CD `src/autoclawClient.js` 同两处 + bind）。回归：`tests/unit/autoclaw-provider.test.js` +1 例（source_id 纯函数与出签家族自洽），CN 刷新 / CN 发码 / 签到三处既有断言按新口径重钉并补 CN 签到调用，autoclaw 专项 + usage-expiry 61/61；反向验证把 `autoclawSourceId` 改回常量即 4 条转红。
 

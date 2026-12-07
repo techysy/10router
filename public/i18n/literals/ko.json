@@ -233,6 +233,7 @@
   "The most recent request to this provider failed": "이 공급자에 대한 최근 요청이 실패했습니다",
   "Active endpoints today": "Active endpoints today",
   "API key endpoints today": "API key endpoints today",
+  "Active models today": "오늘 활성 모델",
   "Models used today": "Models used today",
   "Current filter": "Current filter",
   "View all accounts": "View all accounts",

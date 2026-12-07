@@ -211,6 +211,7 @@
   "The most recent request to this provider failed": "Bu sağlayıcıya en son istek başarısız oldu",
   "Active endpoints today": "Active endpoints today",
   "API key endpoints today": "API key endpoints today",
+  "Active models today": "Bugün aktif modeller",
   "Models used today": "Models used today",
   "Current filter": "Current filter",
   "View all accounts": "View all accounts",

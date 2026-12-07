@@ -14,7 +14,7 @@ User-facing highlights per release. See [CHANGELOG.md](https://github.com/techys
 
 ### 🐛 Fixes
 
-- **API-key card now shows the full endpoint breakdown**: the home card used to collapse each key to a request total and three model names. It now shows the endpoint each client actually called (`/v1/messages`, `/v1/chat/completions`, …), with request and token counts at the key, endpoint and model levels — so the numbers can be checked against each other. Wide screens use two columns; all new labels are translated in all 34 languages.
+- **Home endpoint card is now an active-model list**: the previous key → endpoint → model breakdown was detailed but buried the point. Today’s models are flattened across all keys and wire paths, counted once per model, and sorted by request count with request/token totals — so it is immediately clear which models are running. New labels are translated in all 34 languages.
 
 - **Credit view scope and empty states**: total credits, 7-day expiries and the timeline now all follow the current account filter, with the scope shown in the header. When the selected account has no expiring packs, the page says so and offers a one-click "View all accounts" reset; the tracker-cache hint only appears when nothing was collected yet.
 

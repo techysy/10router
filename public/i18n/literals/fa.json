@@ -1401,6 +1401,7 @@
   "The most recent request to this provider failed": "آخرین درخواست به این ارائه‌دهنده ناموفق بود",
   "Active endpoints today": "Active endpoints today",
   "API key endpoints today": "API key endpoints today",
+  "Active models today": "مدل‌های فعال امروز",
   "Models used today": "Models used today",
   "Current filter": "Current filter",
   "View all accounts": "View all accounts",

@@ -1003,6 +1003,7 @@
   "The most recent request to this provider failed": "A solicitação mais recente a este provedor falhou",
   "Active endpoints today": "Active endpoints today",
   "API key endpoints today": "API key endpoints today",
+  "Active models today": "Modelos ativos hoje",
   "Models used today": "Models used today",
   "Current filter": "Current filter",
   "View all accounts": "View all accounts",

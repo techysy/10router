@@ -233,6 +233,7 @@
   "The most recent request to this provider failed": "このプロバイダーへの直近のリクエストは失敗しました",
   "Active endpoints today": "Active endpoints today",
   "API key endpoints today": "API key endpoints today",
+  "Active models today": "本日アクティブなモデル",
   "Models used today": "Models used today",
   "Current filter": "Current filter",
   "View all accounts": "View all accounts",

@@ -211,6 +211,7 @@
   "The most recent request to this provider failed": "Tämän palveluntarjoajan viimeisin pyyntö epäonnistui",
   "Active endpoints today": "Active endpoints today",
   "API key endpoints today": "API key endpoints today",
+  "Active models today": "Aktiiviset mallit tänään",
   "Models used today": "Models used today",
   "Current filter": "Current filter",
   "View all accounts": "View all accounts",

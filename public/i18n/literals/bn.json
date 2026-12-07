@@ -211,6 +211,7 @@
   "The most recent request to this provider failed": "এই প্রদানকারীর সর্বশেষ অনুরোধ ব্যর্থ হয়েছে",
   "Active endpoints today": "Active endpoints today",
   "API key endpoints today": "API key endpoints today",
+  "Active models today": "আজকের সক্রিয় মডেল",
   "Models used today": "Models used today",
   "Current filter": "Current filter",
   "View all accounts": "View all accounts",
