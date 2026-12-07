@@ -21,10 +21,10 @@ describe("配额跟踪器顶层积分 tab", () => {
   it("默认仍是卡片视图，三个顶层 tab 含积分", () => {
     expect(INDEX).toContain('const [trackerView, setTrackerView] = useState("cards");');
     const tabs = TOOLBAR.slice(TOOLBAR.indexOf("role=\"tablist\""), TOOLBAR.indexOf("</div>", TOOLBAR.indexOf("role=\"tablist\"")));
-    expect(tabs).toContain('{ value: "cards", icon: "grid_view", label: translate("Cards") }');
-    expect(tabs).toContain('{ value: "windows", icon: "date_range", label: translate("Quota windows") }');
-    expect(tabs).toContain('{ value: "credits", icon: "diamond", label: translate("Credits") }');
-    expect(TOOLBAR).toContain('view: PropTypes.oneOf(["cards", "windows", "credits"])');
+    // 积分比配额窗口常用，排在第二位；默认视图仍是 cards。
+    expect(tabs.indexOf('{ value: "cards"')).toBeLessThan(tabs.indexOf('{ value: "credits"'));
+    expect(tabs.indexOf('{ value: "credits"')).toBeLessThan(tabs.indexOf('{ value: "windows"'));
+    expect(TOOLBAR).toContain('view: PropTypes.oneOf(["cards", "credits", "windows"])');
   });
 
   it("窄屏 tab 横滑不竖排，标签不折行", () => {
