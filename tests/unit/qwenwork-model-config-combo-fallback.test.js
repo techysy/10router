@@ -181,4 +181,56 @@ describe("qwenwork catalog cache — degraded passes", () => {
     expect(r.degraded).toBe(false);
     expect(r.expiresAt - Date.now()).toBeGreaterThan(5 * 60 * 1000);
   });
+
+  it("does not double-fetch or bypass the 5-min degraded TTL in buildQwenWorkRequestBody", async () => {
+    const { __test__ } = await import("../../open-sse/executors/qwenwork.js");
+    serve({ chatModesOk: false });
+
+    // First call: cold cache -> one model/list + one chat-modes (2 fetches total),
+    // must NOT immediately forceRefresh a second time inside the same request.
+    await expect(
+      __test__.buildQwenWorkRequestBody({
+        model: "qwenwork/glm-5.3-flash",
+        body: { messages: [{ role: "user", content: "hi" }] },
+        credentials: CREDENTIAL,
+      }),
+    ).rejects.toThrow('model_config for "glm-5.3-flash" not yet known');
+    expect(proxyAwareFetchMock).toHaveBeenCalledTimes(2);
+
+    // Hot retry inside the 5-min degraded window: must reuse the degraded snapshot
+    // with zero extra upstream calls until the 5-min TTL expires.
+    await expect(
+      __test__.buildQwenWorkRequestBody({
+        model: "qwenwork/glm-5.3-flash",
+        body: { messages: [{ role: "user", content: "hi" }] },
+        credentials: CREDENTIAL,
+      }),
+    ).rejects.toThrow('model_config for "glm-5.3-flash" not yet known');
+    expect(proxyAwareFetchMock).toHaveBeenCalledTimes(2);
+  });
+
+  it("still force-refreshes a stale non-degraded 1h cache hit when a new model is missing", async () => {
+    const { __test__ } = await import("../../open-sse/executors/qwenwork.js");
+    vi.useFakeTimers();
+    try {
+      vi.setSystemTime(new Date("2026-12-07T12:00:00Z"));
+      serve({ chatModesOk: true, directKeys: ["qwen4-max"] });
+      await resolveQwenWorkModels(CREDENTIAL);
+      expect(proxyAwareFetchMock).toHaveBeenCalledTimes(2);
+
+      // Advance >5s inside the 1h cache window and suppose upstream starts serving glm-5.3-flash.
+      vi.advanceTimersByTime(10_000);
+      serve({ chatModesOk: true, directKeys: ["qwen4-max", "glm-5.3-flash"] });
+
+      const built = await __test__.buildQwenWorkRequestBody({
+        model: "qwenwork/glm-5.3-flash",
+        body: { messages: [{ role: "user", content: "hi" }] },
+        credentials: CREDENTIAL,
+      });
+      expect(built.qworkKey).toBe("glm-5.3-flash");
+      expect(proxyAwareFetchMock).toHaveBeenCalledTimes(4);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
 });

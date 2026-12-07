@@ -40,7 +40,7 @@ import {
   QWENWORK_SYSTEM_PREAMBLE,
   qwenworkSite,
 } from "../shared/qwenwork/constants.js";
-import { getQwenWorkModelConfig, resolveQwenWorkModels } from "../services/qwenworkModels.js";
+import { resolveQwenWorkModels } from "../services/qwenworkModels.js";
 import { OPENAI_BLOCK, CLAUDE_BLOCK } from "../translator/schema/blocks.js";
 import { encodeDataUri } from "../translator/concerns/image.js";
 
@@ -169,17 +169,26 @@ async function buildQwenWorkRequestBody({ model, body, credentials, log, proxyOp
   // Fetch the live catalog entry for this key — the slim model_config is
   // built from it, and a missing entry is a hard error (wrong config
   // silently downgrades upstream).
-  let entry = await getQwenWorkModelConfig(credentials, qworkKey, { log, proxyOptions, signal });
-  if (!entry) {
+  const catalog = await resolveQwenWorkModels(credentials, { log, proxyOptions, signal });
+  let rawEntry = catalog?.rawConfigs.get(qworkKey) || null;
+  // Force-refresh only when an older non-degraded 1h cache entry misses the key
+  // (e.g. upstream added a model mid-window). Skip when the fetch just failed
+  // (null), ran moments ago, or returned an active 5-min degraded pass
+  // (chat-modes 401): repeating forceRefresh there hits upstream on every call.
+  const canForceRefresh =
+    catalog &&
+    !catalog.degraded &&
+    Date.now() - (catalog.fetchedAt || 0) >= 5_000;
+  if (!rawEntry && canForceRefresh) {
     const refreshed = await resolveQwenWorkModels(credentials, { forceRefresh: true, log, proxyOptions, signal });
-    const retried = refreshed?.rawConfigs.get(qworkKey);
-    if (!retried) {
-      throw new Error(
-        `qwenwork: model_config for "${qworkKey}" not yet known (run a model list fetch or check upstream connectivity)`,
-      );
-    }
-    entry = { ...retried, key: qworkKey };
+    rawEntry = refreshed?.rawConfigs.get(qworkKey) || null;
   }
+  if (!rawEntry) {
+    throw new Error(
+      `qwenwork: model_config for "${qworkKey}" not yet known (run a model list fetch or check upstream connectivity)`,
+    );
+  }
+  const entry = { ...rawEntry, key: qworkKey };
 
   const { messages, systemText } = normalizeMessages(body.messages || []);
   const tools = body.tools;
