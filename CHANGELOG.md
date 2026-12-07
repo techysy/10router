@@ -4,6 +4,8 @@
 
 ## Unreleased（随下一版发布）
 
+- **组合本地 400 直抛修复（2026-12-07，用户报「组合不回退」错误码 U99）**：组合里 qwenwork 这一档在**本地**就解析不到 `model_config`（executors/qwenwork.js 自造 HTTP 400，请求从未发到上游），该 400 落进「请求自身 4xx 不降级」短路——`[COMBO] Model qw/glm-5.3-flash failed (no fallback) {"status":400}`，第一个成员之后整轮终止。修两层：① `ERROR_RULES` 增文案规则 `model_config for` → cooldownMs:0（与 mimo-desktop-session / CodeBuddy 11133 同族，不锁账号、立即穿透先走完其余账号再顺延下一成员，qoder/qwenwork 双拼写覆盖）；② 目录缓存防污染——国际站 `/algo/api/v2/model/list` 只下发 3 个档位键，直模型键（qwen4-max、glm-5.3-flash 等）只经 `/api/desktop/chat-modes`；凭据过期（CreditDaddy access-only 连接无 refreshToken，JWT 2026-11-29 到期）后 chat-modes 恒 401，残缺目录此前按完整结果缓存整小时，直模型整小时 `not yet known`（NAS 一天 121 次）。现在 chat-modes 失败的快照标 degraded 只缓存 5 分钟，且强制刷新遇 degraded 不许把仍有效的完整缓存降级覆盖。新增 `tests/unit/qwenwork-model-config-combo-fallback.test.js` 8 例。
+
 - **首页积分视图并入配额窗口**：首页卡片体系与间距收紧为统一的紧凑风格，请求量、倒计时按中文显示；「配额窗口」新增「积分」切换，在本地已有缓存上聚合真正的积分类余额（排除 CNY/USD 等现金余额），只把 7 天内到期的一次性积分包画成到期条并标出具体积分。无缓存时降级为「暂无积分到期数据」，不额外阻塞上游请求。
 
 - **积分视图口径统一与空态修正**：配额窗口「积分」页的总积分、7 天内到期积分、时间轴与空态现在统一按配额追踪器当前的账户/供应商筛选统计（头部明确标出「当前筛选 / 所有账户」），不再出现头部全局数配图表单账号数。选中某个账号但近 7 天没有到期积分包时，明确提示「当前筛选下无到期积分」并提供「查看所有账户」一键清除筛选；只有本地缓存确实未采集时才提示打开配额跟踪器。34 语种词条与契约测试同步补齐。
