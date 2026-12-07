@@ -8,7 +8,7 @@
  * the next seven days are "expiring"; recurring daily/monthly windows and
  * perpetual balances are excluded even when they carry a resetAt.
  */
-import { isRecurringQuotaRow, isResettingRow, percentOf } from "./quotaRows.js";
+import { isAggregateQuotaRow, isRecurringQuotaRow, isResettingRow, percentOf } from "./quotaRows.js";
 
 export const CREDIT_WINDOW_DAYS = 7;
 export const QUOTA_CACHE_DATA = "quotaCacheData";
@@ -23,6 +23,12 @@ const GRANT_RE = /每日|daily|weekly|monthly|每周|每月|周|月|滚动|rolli
 // provider's headline row has already established the points unit. They belong
 // to the credit bucket when their parent is a isCreditBalance summary row.
 const EXPIRY_LANE_RE = /^\s*\d{1,2}-\d{1,2}\s*到期|更远到期/i;
+// CodeBuddy's one-shot packs are plain "Bonus Pack N" rows with a hard expiry,
+// not the legacy `detailOnly` bucket lanes. Recognise them by name so their
+// expiry shows up in the credit timeline (they are already credit rows by
+// virtue of the connection's Total Points headline).
+const BONUS_PACK_RE = /^bonus pack\s*\d+$/i;
+const isBonusPackName = (name) => BONUS_PACK_RE.test(String(name || "").trim());
 
 function rowName(row) {
   return String(row?.name || "");
@@ -40,6 +46,10 @@ export function isCreditRow(row, { hasCreditParent = false } = {}) {
   if (!row || typeof row !== "object") return false;
   if (isCashRow(row)) return false;
   if (row.isCreditBalance === true || CREDIT_RE.test(rowName(row))) return true;
+  // CodeBuddy bonus packs are named "Bonus Pack N" with no unit word; their
+  // connection carries a "Total Points" aggregate row. Treat them as points
+  // lanes under that parent, never as cash or generic quota windows.
+  if (hasCreditParent && isBonusPackName(rowName(row))) return true;
   // "12-08 到期 · 2 包" has no unit word, but it is the detail lane of the
   // connection's points headline — the only rows using this date-lane shape.
   return hasCreditParent && EXPIRY_LANE_RE.test(rowName(row));
@@ -52,8 +62,14 @@ export function isExpiringCreditRow(row, now = Date.now(), { hasCreditParent = f
   // Recurring grants (每日/每周/每月, check-in gifts) refil on a schedule —
   // they are not one-shot packs even when a parser marks them detailOnly.
   if (!EXPIRY_LANE_RE.test(rowName(row)) && GRANT_RE.test(rowName(row)) && row.isCreditBalance !== true) return false;
-  if (row.detailOnly !== true) return false;
-  if (row.giftPack === true && !EXPIRY_LANE_RE.test(rowName(row))) return false;
+  // CodeBuddy's one-shot "Bonus Pack N" rows are NOT emitted detailOnly — they
+  // are ordinary quota rows with a hard expiry (recurring:false). Requiring
+  // detailOnly hid every CodeBuddy pack from the credit timeline while its
+  // "Total Points" headline still showed a big balance elsewhere. A dated,
+  // non-recurring points row is a one-shot pack regardless of that flag.
+  // The "12-08 到期 · N 包" bucket lanes still work as before.
+  if (row.detailOnly !== true && !EXPIRY_LANE_RE.test(rowName(row)) && !isBonusPackName(rowName(row))) return false;
+  if (row.giftPack === true && !EXPIRY_LANE_RE.test(rowName(row)) && !isBonusPackName(rowName(row))) return false;
   const t = new Date(row.resetAt || row.expiresAt).getTime();
   if (!Number.isFinite(t) || t <= now) return false;
   return t - now <= CREDIT_WINDOW_DAYS * 24 * 60 * 60 * 1000;
@@ -96,6 +112,10 @@ export function summarizeCreditWindows({ quotaCache = {}, connections = [], now 
     if (!isCreditRow(row, { hasCreditParent })) return;
     if (!EXPIRY_LANE_RE.test(rowName(row)) && GRANT_RE.test(rowName(row)) && !row.isCreditBalance) return;
     if (row.detailOnly === true && !isExpiringCreditRow(row, now, { hasCreditParent })) return;
+    // Aggregate rows ("Total Points") are derived sums: counting them together
+    // with their packs double-counts the balance. They still identify the
+    // connection as points-based, so only their own contribution is skipped.
+    if (isAggregateQuotaRow(row)) return;
     const key = seenKey(connectionId, rowName(row), row.resetAt || row.expiresAt, creditValue(row));
     if (seen.has(key)) return;
     seen.add(key);
@@ -114,7 +134,13 @@ export function summarizeCreditWindows({ quotaCache = {}, connections = [], now 
   };
 
   const visitRows = (rows, provider, connectionId) => {
-    const hasCreditParent = (rows || []).some((r) => r && r.isCreditBalance === true && r.summarizesDetail !== false);
+    // "Total Points" (CodeBuddy) is a recognised credit row but has neither
+    // isCreditBalance nor a provider-specific flag. Its presence marks this
+    // connection as points-based so its ordinary "Bonus Pack N" rows pass the
+    // credit classifier and can carry expiry lanes.
+    const hasCreditParent = (rows || []).some((r) =>
+      r && (r.isCreditBalance === true && r.summarizesDetail !== false || isAggregateQuotaRow(r) && isCreditRow(r)),
+    );
     for (const row of rows || []) visit(row, provider, connectionId, hasCreditParent);
   };
   for (const [connectionId, entry] of Object.entries(quotaCache || {})) {

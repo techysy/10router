@@ -377,9 +377,12 @@ export default function QuotaWindowTimeline({
   return (
     <Card>
       <div className="mb-4 flex flex-wrap items-center gap-3">
-        <div className="min-w-0 flex-1">
-          <h2 className="flex items-center gap-2 text-lg font-semibold">
-            <span className="material-symbols-outlined text-[20px] text-primary">{creditView ? "diamond" : "date_range"}</span>
+        {/* 窄屏下时间翻页 + 档位按钮会先占满首行，标题块若 flex-1 被压到
+            几十像素，中文标题就逐字竖排（手机截图实测）。给标题块一个最小
+            宽度让它整块换行，标题本身不折行。 */}
+        <div className="min-w-[10rem] flex-1">
+          <h2 className="flex items-center gap-2 whitespace-nowrap text-lg font-semibold">
+            <span className="material-symbols-outlined shrink-0 text-[20px] text-primary">{creditView ? "diamond" : "date_range"}</span>
             {translate(creditView ? "Credit windows" : "Quota windows")}
             {refreshing && (
               <span className="material-symbols-outlined animate-spin text-[14px] text-text-muted" aria-label={translate("Refreshing")}>
@@ -401,35 +404,40 @@ export default function QuotaWindowTimeline({
             )}
           </p>
         </div>
-        <div className="flex h-8 items-center rounded-lg border border-black/10 bg-surface dark:border-white/10">
-          <button type="button" onClick={() => setOffset((o) => o - 1)} className="flex h-full w-8 items-center justify-center text-text-muted hover:text-text" aria-label={translate("Previous")}>
-            <span className="material-symbols-outlined text-[16px]">chevron_left</span>
-          </button>
-          <button
-            type="button"
-            onClick={() => setOffset(0)}
-            disabled={offset === 0}
-            className="h-full border-x border-black/10 px-2.5 text-xs text-text disabled:text-text-muted dark:border-white/10"
-          >
-            {translate(view === "hours" ? "current" : "Today")}
-          </button>
-          <button type="button" onClick={() => setOffset((o) => o + 1)} className="flex h-full w-8 items-center justify-center text-text-muted hover:text-text" aria-label={translate("Next")}>
-            <span className="material-symbols-outlined text-[16px]">chevron_right</span>
-          </button>
-        </div>
-        {/* 积分已成为顶层 tab；内部档位只留下两种周期窗口，避免同一个入口
-            在页面顶部出现两次（用户拍板：不复制积分卡，入口只放一处）。 */}
-        <Segmented
-          value={view === "credit" ? "week" : view}
-          onChange={(v) => {
-            setView(v);
-            setOffset(0);
-          }}
-          options={[
-            { value: "week", label: translate("By week") },
-            { value: "hours", label: translate("5 hours") },
-          ]}
-        />
+        {/* 积分视图只看未来 7 天的到期包；「按周 / 5 小时」是配额窗口自己的
+            周期档位，放进积分页会让用户以为积分也分周期（用户截图反馈）。
+            翻页按钮同理：积分的 7 天窗口固定，不需要上一周/下一周。 */}
+        {!creditView && (
+          <div className="flex h-8 items-center rounded-lg border border-black/10 bg-surface dark:border-white/10">
+            <button type="button" onClick={() => setOffset((o) => o - 1)} className="flex h-full w-8 items-center justify-center text-text-muted hover:text-text" aria-label={translate("Previous")}>
+              <span className="material-symbols-outlined text-[16px]">chevron_left</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => setOffset(0)}
+              disabled={offset === 0}
+              className="h-full border-x border-black/10 px-2.5 text-xs text-text disabled:text-text-muted dark:border-white/10"
+            >
+              {translate(view === "hours" ? "current" : "Today")}
+            </button>
+            <button type="button" onClick={() => setOffset((o) => o + 1)} className="flex h-full w-8 items-center justify-center text-text-muted hover:text-text" aria-label={translate("Next")}>
+              <span className="material-symbols-outlined text-[16px]">chevron_right</span>
+            </button>
+          </div>
+        )}
+        {!creditView && (
+          <Segmented
+            value={view}
+            onChange={(v) => {
+              setView(v);
+              setOffset(0);
+            }}
+            options={[
+              { value: "week", label: translate("By week") },
+              { value: "hours", label: translate("5 hours") },
+            ]}
+          />
+        )}
         {showTrackerLink && (
         <Link href="/dashboard/quota" className="flex h-8 items-center gap-1 rounded-lg px-2 text-xs text-text-muted hover:bg-black/[0.04] hover:text-text dark:hover:bg-white/[0.06]">
           {translate("Quota Tracker")}

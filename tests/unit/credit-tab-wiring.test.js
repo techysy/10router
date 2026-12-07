@@ -40,12 +40,19 @@ describe("配额跟踪器顶层积分 tab", () => {
     expect(INDEX).toContain('providerFilter={providerFilter}');
     expect(INDEX).toContain('accountFilter={accountFilter}');
     expect(TIMELINE).toContain("useEffect(() => setView(initialView), [initialView]);");
-    // 顶层已有积分入口，内部档位只留两种周期窗口。
+    // 顶层已有积分入口，积分页不再露出任何「按周 / 5 小时」周期档位与翻页。
+    const header = TIMELINE.slice(TIMELINE.indexOf("const creditView ="), TIMELINE.indexOf("{connections === null"));
+    expect(header).toContain("{!creditView && (");
     const segmented = TIMELINE.slice(TIMELINE.indexOf("<Segmented"), TIMELINE.indexOf("/>", TIMELINE.indexOf("<Segmented")));
     expect(segmented).toContain('{ value: "week", label: translate("By week") }');
     expect(segmented).toContain('{ value: "hours", label: translate("5 hours") }');
     expect(segmented).not.toContain('{ value: "credit", label: translate("Credits") }');
     expect(TIMELINE).toContain('initialView: PropTypes.oneOf(["week", "hours", "credit"])');
+  });
+
+  it("窄屏标题不被翻页按钮挤成竖排", () => {
+    expect(TIMELINE).toContain('className="min-w-[10rem] flex-1"');
+    expect(TIMELINE).toContain('className="flex items-center gap-2 whitespace-nowrap text-lg font-semibold"');
   });
 });
 
