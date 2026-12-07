@@ -228,5 +228,6 @@
   "Direct sign-in": "Kirjaudu suoraan",
   "Active models today": "Aktiiviset mallit tänään",
   "requests": "pyynnöt",
-  "tokens": "tokenit"
+  "tokens": "tokenit",
+  "Active model families today": "Aktiiviset malliperheet tänään"
 }

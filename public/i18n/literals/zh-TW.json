@@ -1319,5 +1319,6 @@
   "Invite code must be 6 letters or digits (case-sensitive)": "邀請碼應為 6 位字母或數字（區分大小寫）",
   "Sign in with invite code": "使用邀請碼登入",
   "Direct sign-in": "直接登入",
-  "Active models today": "活躍模型（今日）"
+  "Active models today": "活躍模型（今日）",
+  "Active model families today": "活躍模型家族（今日）"
 }

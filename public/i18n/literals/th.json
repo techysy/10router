@@ -1418,5 +1418,6 @@
   "Direct sign-in": "เข้าสู่ระบบเลย",
   "Active models today": "โมเดลที่ใช้งานวันนี้",
   "requests": "คำขอ",
-  "tokens": "โทเค็น"
+  "tokens": "โทเค็น",
+  "Active model families today": "ตระกูลโมเดลที่ใช้งานวันนี้"
 }

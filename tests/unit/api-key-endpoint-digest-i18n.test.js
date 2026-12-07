@@ -22,7 +22,7 @@ describe("API key endpoint digest wiring", () => {
   it("endpoint page renders one active-model digest above the API keys", () => {
     expect(page).toContain("ActiveModelsDigestCard");
     expect(page).toContain("<ActiveModelsDigestCard keys={keys} />");
-    expect(page).toContain('translate("Active models today")');
+    expect(page).toContain('translate("Active model families today")');
     expect(page).toContain('translate("requests")');
     expect(page).toContain('translate("tokens")');
     // No key/endpoint grouping remains in the digest: models are flattened
@@ -32,8 +32,8 @@ describe("API key endpoint digest wiring", () => {
     expect(page).not.toContain("<KeyEndpointDigest digest={key.endpointDigest} />");
   });
 
-  it("flattens keys/endpoints into one sorted list of active models", () => {
-    const start = page.indexOf("function ActiveModelsDigestCard");
+  it("groups normalized model ids into vendor-family cards with feige logos", () => {
+    const start = page.indexOf("const ACTIVE_MODEL_FAMILIES");
     const end = page.indexOf("function translateKeyName", start);
     expect(start).toBeGreaterThan(-1);
     expect(end).toBeGreaterThan(start);
@@ -45,7 +45,12 @@ describe("API key endpoint digest wiring", () => {
     expect(cardSource).toContain("entry.requests += m.requests || 0");
     expect(cardSource).toContain("entry.tokens += m.tokens || 0");
     expect(cardSource).toContain("b.requests - a.requests || b.tokens - a.tokens");
-    expect(cardSource).not.toMatch(/\b(?:sm:|md:|lg:|xl:|2xl:)?grid-cols-[2-9]/);
+    expect(cardSource).toContain("ACTIVE_MODEL_FAMILIES");
+    expect(cardSource).toContain("activeModelFamily(m.raw, m.display)");
+    expect(cardSource).toContain('src={`/providers/feige-${f.icon}.png`}');
+    expect(cardSource).toContain("grid min-w-0 grid-cols-1 gap-2 sm:grid-cols-2 xl:grid-cols-3");
+    expect(cardSource).toContain('["glm", "zhipu", "GLM"]');
+    expect(cardSource).toContain('["qwork", "qwen", "Qwen"]');
     expect(cardSource).not.toContain("translateKeyName");
   });
 });
@@ -54,6 +59,7 @@ describe("API key endpoint digest i18n", () => {
   it.each(locales.map((f) => [f]))("%s registers the digest label", (file) => {
     const table = JSON.parse(read(`public/i18n/literals/${file}`));
     expect(table["Active models today"], file).toBeTruthy();
+    expect(table["Active model families today"], file).toBeTruthy();
     expect(table["requests"], file).toBeTruthy();
     expect(table["tokens"], file).toBeTruthy();
   });
@@ -68,6 +74,7 @@ describe("API key endpoint digest i18n", () => {
     for (const file of ["zh-CN", "zh-TW"]) {
       const table = JSON.parse(read(`public/i18n/literals/${file}.json`));
       expect(table["Active models today"]).not.toBe("Active models today");
+      expect(table["Active model families today"]).not.toBe("Active model families today");
     }
   });
 });

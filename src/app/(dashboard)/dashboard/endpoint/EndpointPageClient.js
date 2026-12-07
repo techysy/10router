@@ -31,9 +31,59 @@ function formatTokenCount(n) {
 
 // Mirasim (and other agents) point at 10Router with one of the API keys created
 // here. The digest groups today's rows by key → endpoint → model; flatten all
-// keys/endpoints into one model-level list. Model identity already includes the
-// provider, so the same id served through several keys or wire paths is counted
-// once — that is the number of active models, not active credentials/endpoints.
+// keys/endpoints into a single model list first. Raw ids are kept (an id is a
+// real model), but the card groups them by vendor family: `zai_glm-5.3-flash`,
+// `glm-5.3-flash` and `GLM 5.3 Flash` are one family, punctuation/case/prefix
+// differences included. Rules mirror the feige-fry-cards vendor logos, and the
+// assets are copied from that project into /providers/feige-*.png.
+const ACTIVE_MODEL_FAMILIES = [
+  ["deepseek", "deepseek", "DeepSeek"],
+  ["hy4", "hunyuan", "Hy4"],
+  ["hunyuan", "hunyuan", "Hunyuan"],
+  ["qwen", "qwen", "Qwen"],
+  // qwork-auto is a QwenWork routing alias, not a separate product family.
+  ["qwork", "qwen", "Qwen"],
+  // zhipu/glm/zcode share the official Zhipu mark (feige's mapping).
+  ["zhipu", "zhipu", "Zhipu"],
+  ["glm", "zhipu", "GLM"],
+  ["zcode", "zhipu", "ZCode"],
+  ["chatglm", "zhipu", "ChatGLM"],
+  ["claude", "claude", "Claude"],
+  ["anthropic", "claude", "Claude"],
+  ["gemini", "gemini", "Gemini"],
+  ["kimi", "kimi", "Kimi"],
+  ["moonshot", "moonshot", "Moonshot"],
+  ["minimax", "minimax", "MiniMax"],
+  ["doubao", "doubao", "Doubao"],
+  ["gpt", "openai", "GPT"],
+  ["openai", "openai", "OpenAI"],
+  ["step", "stepfun", "Step"],
+  ["codebuddy", "codebuddy", "CodeBuddy"],
+  ["grok", "grok", "Grok"],
+  ["longcat", "longcat", "LongCat"],
+  ["mimo", "xiaomimimo", "MiMo"],
+  ["dots", "dotsstudio", "Dots"],
+  ["muse", "muse", "Muse"],
+  ["ling", "ling", "Ling"],
+  ["upstage", "upstage", "Upstage"],
+];
+
+// Normalize a model id/display name the way feige does: lowercase, strip
+// routing prefixes, separators and version suffixes before matching a family.
+function activeModelFamily(raw, display) {
+  const norm = String(raw || "")
+    .toLowerCase()
+    .replace(/^.*[\/]/, "")
+    .replace(/[\s_.:/]+/g, "-")
+    .replace(/-+/g, "-")
+    .replace(/^-|-$/g, "");
+  const hay = `${norm} ${String(display || "").toLowerCase()}`;
+  for (const [needle, icon, label] of ACTIVE_MODEL_FAMILIES) {
+    if (new RegExp(`(?:^|[^a-z])${needle}(?:[0-9.]*(?:[^a-z]|$))`).test(hay)) return { icon, label };
+  }
+  return { icon: null, label: "Other" };
+}
+
 function ActiveModelsDigestCard({ keys }) {
   const models = new Map();
   for (const k of keys || []) {
@@ -57,32 +107,78 @@ function ActiveModelsDigestCard({ keys }) {
       }
     }
   }
-  const active = [...models.values()].sort(
+  const flat = [...models.values()].sort(
     (a, b) => b.requests - a.requests || b.tokens - a.tokens || a.display.localeCompare(b.display)
   );
-  if (!active.length) return null;
+  if (!flat.length) return null;
+  const families = new Map();
+  for (const m of flat) {
+    const f = activeModelFamily(m.raw, m.display);
+    const key = f.icon || f.label;
+    const group = families.get(key) || {
+      key,
+      label: f.label,
+      icon: f.icon,
+      requests: 0,
+      tokens: 0,
+      models: [],
+    };
+    group.requests += m.requests;
+    group.tokens += m.tokens;
+    group.models.push(m);
+    families.set(key, group);
+  }
+  const active = [...families.values()].sort(
+    (a, b) => b.requests - a.requests || b.tokens - a.tokens || a.label.localeCompare(b.label)
+  );
   return (
     <Card padding="sm" className="px-4 py-2.5">
       <div className="mb-2 flex items-center gap-2 text-xs">
         <span className="material-symbols-outlined text-[16px] text-text-muted">hub</span>
-        <span className="font-semibold text-text-main">{translate("Active models today")}</span>
+        <span className="font-semibold text-text-main">{translate("Active model families today")}</span>
         <span className="text-text-muted tabular-nums">
           {translate("Active")} <b className="font-semibold text-primary">{active.length}</b>
         </span>
       </div>
-      {/* Every model is one row: name, request count and token count. No key or
-          endpoint hierarchy, so the card answers which models are actually
-          running at a glance, independent of how many keys/callers there are. */}
-      <div className="flex min-w-0 flex-col gap-1.5 text-xs">
-        {active.map((m) => (
-          <div key={m.key} className="flex min-w-0 flex-wrap items-baseline justify-between gap-x-3 gap-y-0.5 tabular-nums">
-            <span className="min-w-0 break-words font-medium text-text-main" title={m.raw !== m.display ? m.raw : undefined}>
-              {m.display}
-            </span>
-            <span className="shrink-0 text-text-muted">
-              {m.requests} {translate("requests")} · {formatTokenCount(m.tokens)} {translate("tokens")}
-            </span>
-          </div>
+      {/* One card per vendor family, with the feige-fry-cards vendor logo and
+          every model in that family listed under it. Same model across keys or
+          wire paths is counted once; spelling/case/punctuation variants land
+          in the same family card. */}
+      <div className="grid min-w-0 grid-cols-1 gap-2 sm:grid-cols-2 xl:grid-cols-3">
+        {active.map((f) => (
+          <section key={f.key} className="min-w-0 rounded-lg border border-border bg-surface-2/40 px-3 py-2">
+            <div className="flex min-w-0 items-center gap-2">
+              {f.icon ? (
+                <img
+                  src={`/providers/feige-${f.icon}.png`}
+                  alt=""
+                  width={20}
+                  height={20}
+                  className="size-5 shrink-0 rounded object-contain"
+                  loading="lazy"
+                  decoding="async"
+                />
+              ) : (
+                <span className="material-symbols-outlined size-5 shrink-0 text-[18px] text-text-muted">category</span>
+              )}
+              <span className="min-w-0 truncate font-semibold text-text-main" title={f.label}>{f.label}</span>
+              <span className="ml-auto shrink-0 text-text-muted tabular-nums">
+                {f.requests} {translate("requests")} · {formatTokenCount(f.tokens)} {translate("tokens")}
+              </span>
+            </div>
+            <div className="mt-1 flex min-w-0 flex-col gap-0.5">
+              {f.models.map((m) => (
+                <div key={m.key} className="flex min-w-0 flex-wrap items-baseline justify-between gap-x-2 gap-y-0.5 tabular-nums">
+                  <span className="min-w-0 break-words text-text-main" title={m.raw !== m.display ? m.raw : undefined}>
+                    {m.display}
+                  </span>
+                  <span className="shrink-0 text-text-muted">
+                    {m.requests} {translate("requests")} · {formatTokenCount(m.tokens)} {translate("tokens")}
+                  </span>
+                </div>
+              ))}
+            </div>
+          </section>
         ))}
       </div>
     </Card>
