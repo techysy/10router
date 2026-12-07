@@ -94,14 +94,16 @@ export default function QuotaToolbar({
     <div className="@container flex flex-wrap items-center gap-2">
       {/* ── View ────────────────────────────────────────────────── */}
       {onViewChange && (
+        // 三个 tab 在窄屏可横滑，不因标签文案变长而把整条工具栏挤到三行。
         <div
           role="tablist"
           aria-label={translate("View")}
-          className="flex h-8 items-center rounded-lg border border-black/10 bg-surface p-0.5 dark:border-white/10"
+          className="flex h-8 max-w-full items-center overflow-x-auto rounded-lg border border-black/10 bg-surface p-0.5 dark:border-white/10"
         >
           {[
             { value: "cards", icon: "grid_view", label: translate("Cards") },
             { value: "windows", icon: "date_range", label: translate("Quota windows") },
+            { value: "credits", icon: "diamond", label: translate("Credits") },
           ].map((tab) => (
             <button
               key={tab.value}
@@ -115,8 +117,8 @@ export default function QuotaToolbar({
                 view === tab.value ? "bg-primary/10 font-medium text-primary" : "text-text-muted hover:text-text",
               )}
             >
-              <span className={cn(ICON, "text-[15px]")}>{tab.icon}</span>
-              <span className="hidden @min-[900px]:inline">{tab.label}</span>
+              <span className={cn(ICON, "shrink-0 text-[15px]")}>{tab.icon}</span>
+              <span className="hidden whitespace-nowrap @min-[900px]:inline">{tab.label}</span>
             </button>
           ))}
         </div>
@@ -378,7 +380,7 @@ export default function QuotaToolbar({
 }
 
 QuotaToolbar.propTypes = {
-  view: PropTypes.oneOf(["cards", "windows"]),
+  view: PropTypes.oneOf(["cards", "windows", "credits"]),
   onViewChange: PropTypes.func,
   providerFilter: PropTypes.string.isRequired,
   providerOptions: PropTypes.arrayOf(PropTypes.string).isRequired,

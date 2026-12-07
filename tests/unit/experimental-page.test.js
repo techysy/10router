@@ -248,7 +248,7 @@ describe("settings reorganisation", () => {
     expect(src).toContain("hidden text-xs tabular-nums text-text-muted @min-[1130px]:inline");
     expect(src).toContain('hidden @min-[1060px]:inline">{translate("Bulk actions")}');
     expect(src).toContain('hidden @min-[980px]:inline">{translate("Auto-refresh")}');
-    expect(src).toContain('hidden @min-[900px]:inline">{tab.label}');
+    expect(src).toContain('whitespace-nowrap @min-[900px]:inline">{tab.label}');
     // Viewport breakpoints would reintroduce the wrap at the wrong widths.
     expect(src).not.toContain('text-text-muted md:inline');
     expect(src).not.toContain('hidden sm:inline">{translate("Bulk actions")}');
@@ -268,9 +268,12 @@ describe("settings reorganisation", () => {
     // actions, which share the first row. Two rows, deterministically.
     expect(src).toContain("@max-[640px]:order-last @max-[640px]:w-full");
     expect(src).toContain("@max-[640px]:order-2");
-    // No overflow-x scrolling on the strip: the provider menu pops over the
-    // cards below and would be clipped by a scroll container.
-    expect(src).not.toMatch(/overflow-x-auto|overflow-x-scroll/);
+    // No overflow-x scrolling on the FILTER strip: the provider menu pops over
+    // the cards below and would be clipped by a scroll container. The view tab
+    // strip itself scrolls horizontally at phone widths (three tabs) — that is
+    // a different element, scoped by `max-w-full` below.
+    const filterStrip = src.slice(src.indexOf("{/* ── Filters"), src.indexOf("{/* ── Actions"));
+    expect(filterStrip).not.toMatch(/overflow-x-auto|overflow-x-scroll/);
     // The status radios go icon-only at phone width (same glyph language as
     // the bulk menu) — but `display:none` drops the label from the
     // accessibility tree, so the button carries the label as its name.

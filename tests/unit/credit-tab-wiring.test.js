@@ -1,0 +1,69 @@
+/**
+ * 积分入口从「配额窗口」内部的时间档位提升为配额跟踪器顶层 tab。
+ * 组件是 .js 里的 JSX，node 环境用源码契约钉接线面（同 credit-windows /
+ * quota-tracker-hardening 的口径）：默认仍进卡片视图，积分一键可达，
+ * 复用同一套时间轴与筛选，不另造积分卡；窄屏 tab 可横滑不竖排。
+ */
+import { describe, it, expect } from "vitest";
+import { readFileSync, readdirSync } from "node:fs";
+import { fileURLToPath } from "node:url";
+
+const read = (rel) =>
+  readFileSync(fileURLToPath(new URL(`../../${rel}`, import.meta.url)), "utf8").split("\r\n").join("\n");
+
+const INDEX = read("src/app/(dashboard)/dashboard/usage/components/ProviderLimits/index.js");
+const TOOLBAR = read("src/app/(dashboard)/dashboard/usage/components/ProviderLimits/QuotaToolbar.js");
+const TIMELINE = read("src/shared/components/QuotaWindowTimeline.js");
+const root = fileURLToPath(new URL("../../", import.meta.url));
+const locales = readdirSync(`${root}public/i18n/literals`).filter((f) => f.endsWith(".json"));
+
+describe("配额跟踪器顶层积分 tab", () => {
+  it("默认仍是卡片视图，三个顶层 tab 含积分", () => {
+    expect(INDEX).toContain('const [trackerView, setTrackerView] = useState("cards");');
+    const tabs = TOOLBAR.slice(TOOLBAR.indexOf("role=\"tablist\""), TOOLBAR.indexOf("</div>", TOOLBAR.indexOf("role=\"tablist\"")));
+    expect(tabs).toContain('{ value: "cards", icon: "grid_view", label: translate("Cards") }');
+    expect(tabs).toContain('{ value: "windows", icon: "date_range", label: translate("Quota windows") }');
+    expect(tabs).toContain('{ value: "credits", icon: "diamond", label: translate("Credits") }');
+    expect(TOOLBAR).toContain('view: PropTypes.oneOf(["cards", "windows", "credits"])');
+  });
+
+  it("窄屏 tab 横滑不竖排，标签不折行", () => {
+    const tablist = TOOLBAR.slice(TOOLBAR.indexOf("role=\"tablist\""), TOOLBAR.indexOf("── Filters"));
+    expect(tablist).toMatch(/className="flex h-8 max-w-full items-center overflow-x-auto/);
+    expect(tablist).toContain("whitespace-nowrap @min-[900px]:inline");
+  });
+
+  it("积分 tab 复用时间轴 credit 视图与同一套筛选，不再藏内部档位", () => {
+    // 页面把顶层 tab 映射到组件初始档位；切换 tab 时组件实例保留。
+    expect(INDEX).toMatch(/trackerView !== "cards" \? \(/);
+    expect(INDEX).toContain('initialView={trackerView === "credits" ? "credit" : "week"}');
+    expect(INDEX).toContain('providerFilter={providerFilter}');
+    expect(INDEX).toContain('accountFilter={accountFilter}');
+    expect(TIMELINE).toContain("useEffect(() => setView(initialView), [initialView]);");
+    // 顶层已有积分入口，内部档位只留两种周期窗口。
+    const segmented = TIMELINE.slice(TIMELINE.indexOf("<Segmented"), TIMELINE.indexOf("/>", TIMELINE.indexOf("<Segmented")));
+    expect(segmented).toContain('{ value: "week", label: translate("By week") }');
+    expect(segmented).toContain('{ value: "hours", label: translate("5 hours") }');
+    expect(segmented).not.toContain('{ value: "credit", label: translate("Credits") }');
+    expect(TIMELINE).toContain('initialView: PropTypes.oneOf(["week", "hours", "credit"])');
+  });
+});
+
+describe("积分 tab 词条齐备", () => {
+  // 34 语种的 literals 表只收有实际译文的词条；未翻译的英文 key 走运行时
+  // 回退（同既有配额窗口标签），因此门禁只要求中英两语真译文齐备。
+  it.each(["zh-CN.json", "zh-TW.json"].map((f) => [f]))("%s 保留积分所需译文", (file) => {
+    const table = JSON.parse(readFileSync(`${root}public/i18n/literals/${file}`, "utf8"));
+    for (const key of ["Cards", "Quota windows", "Credits", "Credit windows"]) {
+      expect(table[key], `${file} ${key}`).toBeTruthy();
+      expect(table[key], `${file} ${key}`).not.toBe(key);
+    }
+  });
+
+  it("其余语种文件仍可解析，英文原词作回退", () => {
+    for (const file of locales) {
+      const table = JSON.parse(readFileSync(`${root}public/i18n/literals/${file}`, "utf8"));
+      expect(table).toBeTypeOf("object");
+    }
+  });
+});

@@ -293,9 +293,11 @@ export default function ProviderLimits() {
     if (typeof window !== "undefined") window.localStorage.setItem("quotaAccountFilter", accountFilter);
   }, [accountFilter]);
   const [quotaSortMode, setQuotaSortMode] = useState("default");
-  // "cards" | "windows" (the 配额窗口 timeline). Session-only on purpose: every
-  // visit opens on the cards, the main view — remembering "windows" across
-  // visits left people staring at the timeline wondering where their cards went.
+  // "cards" | "windows" (配额窗口时间轴) | "credits" (积分到期视图). Session-only
+  // on purpose: every visit opens on the cards, the main view — remembering a
+  // secondary tab across visits left people wondering where their cards went.
+  // 积分入口从 windows 内部最右侧的时间档位提到顶层 tab，一键可达；展示仍复用
+  // QuotaWindowTimeline 的 credit 视图与同一套筛选，不另造积分卡。
   const [trackerView, setTrackerView] = useState("cards");
   const [windowsRefreshKey, setWindowsRefreshKey] = useState(0);
   const [quotaVisibility, setQuotaVisibility] = useState({});
@@ -1424,18 +1426,21 @@ export default function ProviderLimits() {
         onChangeRefreshInterval={handleChangeRefreshInterval}
         refreshingAll={refreshingAll}
         onRefreshAll={() =>
-          trackerView === "windows" ? setWindowsRefreshKey((k) => k + 1) : refreshAll(true)
+          trackerView === "cards"
+            ? refreshAll(true)
+            : setWindowsRefreshKey((k) => k + 1)
         }
         accountCount={pagination.total}
         onOpenPreferences={() => setShowPreferencesModal(true)}
       />
 
-      {trackerView === "windows" ? (
+      {trackerView !== "cards" ? (
         <QuotaWindowTimeline
           providerFilter={providerFilter}
           accountFilter={accountFilter}
           refreshKey={windowsRefreshKey}
           showTrackerLink={false}
+          initialView={trackerView === "credits" ? "credit" : "week"}
           onShowAllAccounts={() => {
             setPage(1);
             setProviderFilter("all");
