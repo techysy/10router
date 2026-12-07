@@ -28,6 +28,8 @@ User-facing highlights per release. See [CHANGELOG.md](https://github.com/techys
 
 - **Home "Today" counter matches the API-key card**: the top bar used to include usage rows imported from client ledgers (mirasim / ZCode sync), which the per-key digest below it never shows — the two numbers disagreed by exactly those rows, and the key card only loaded once per page visit while the bar kept ticking. The bar now counts this gateway's own traffic, and the key card refreshes on the same 60-second cadence.
 
+- **AutoClaw CN accounts no longer turn international after a refresh (401 loop)**: AutoClaw accounts signed in with a Chinese phone number started failing with a steady "Invalid token" once their credentials auto-renewed, retrying until the account was locked out. The renewal request sent the same identity marker for both regions, so the upstream minted the new credentials into the international family — and that very marker is what the region probe reads, so a CN account was treated as international and its requests went to a server that does not accept it. Renewal and the daily sign-in now send the marker matching the account's real region, keeping CN credentials in the CN family. ⚠ Credentials already minted as international need one more renewal to return to the CN family (wait for the automatic renewal, or refresh the quota once).
+
 ## v1.8.6 (2026-11-30)
 
 ### ✨ New
