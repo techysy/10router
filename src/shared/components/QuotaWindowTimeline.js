@@ -11,7 +11,9 @@ import { translateQuotaName } from "@/shared/utils/quotaName";
 import { splitFamilyWindow } from "@/shared/utils/quotaRows";
 import { buildTimelineRows, viewRange, VIEWS, DAY_MS } from "@/shared/utils/quotaWindows";
 import {
+  CREDIT_WINDOW_DAYS,
   QUOTA_WINDOWS_CACHE,
+  isExpiringCreditRow,
   readCreditWindowsCache,
   summarizeCreditWindows,
   withCreditLanes,
@@ -339,16 +341,30 @@ export default function QuotaWindowTimeline({
   const range = useMemo(() => (now ? viewRange(view, now, offset) : null), [view, now, offset]);
   const rows = useMemo(() => {
     if (!range || !connections) return [];
-    // 积分视图的「仅显示 7 天内过期的账户」是纯本地筛选：到期账户集合来自
-    // 与头部统计同源的 creditSummary，不额外请求上游。
-    const expiringIds = new Set((creditSummary?.rows || []).map((r) => r.connectionId));
+    // 积分视图的「仅显示 7 天内过期的账户」是纯本地筛选。判定必须与时间轴
+    // 画条同源：按账户自己的 quotas 里是否存在 7 天内到期的积分行（含注入的
+    // credit lane），不能只看 creditSummary.rows —— 汇总去重会丢掉 CodeBuddy
+    // 的逐包行，导致明明画着到期条却被筛掉。
     const visible = view === "credit" && onlyExpiring
-      ? filtered.filter((c) => expiringIds.has(c.id))
+      ? filtered.filter((c) => {
+          const quotas = Array.isArray(c?.quotas) ? c.quotas : [];
+          const hasCreditParent = quotas.some((q) =>
+            q && (q.isCreditBalance === true && q.summarizesDetail !== false ||
+              /points?|credits?|积分/i.test(String(q.name || ""))),
+          );
+          return quotas.some((q) => {
+            if (q?.credit === true) {
+              const t = new Date(q.resetAt || q.expiresAt).getTime();
+              return Number.isFinite(t) && t > (now ?? 0) && t - (now ?? 0) <= CREDIT_WINDOW_DAYS * 86400000;
+            }
+            return isExpiringCreditRow(q, now ?? 0, { hasCreditParent });
+          });
+        })
       : filtered;
     return buildTimelineRows(visible, {
       view, rangeStart: range.start, rangeEnd: range.end, now: now ?? 0,
     });
-  }, [connections, filtered, creditSummary, onlyExpiring, view, range, now]);
+  }, [connections, filtered, onlyExpiring, view, range, now]);
 
   const ticks = useMemo(() => {
     if (!range) return [];
