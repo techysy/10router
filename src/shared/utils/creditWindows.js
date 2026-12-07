@@ -75,6 +75,13 @@ export function isExpiringCreditRow(row, now = Date.now(), { hasCreditParent = f
   return t - now <= CREDIT_WINDOW_DAYS * 24 * 60 * 60 * 1000;
 }
 
+/** Any points balance row that establishes an account's credit total. */
+export function isCreditBalanceRow(row, { hasCreditParent = false } = {}) {
+  if (!isCreditRow(row, { hasCreditParent })) return false;
+  if (row.detailOnly === true && !isExpiringCreditRow(row, Date.now(), { hasCreditParent })) return false;
+  return creditValue(row) > 0;
+}
+
 export function creditValue(row) {
   if (Number.isFinite(row?.remainingNum)) return Math.max(0, Number(row.remainingNum));
   if (Number.isFinite(row?.remaining)) return Math.max(0, Number(row.remaining));

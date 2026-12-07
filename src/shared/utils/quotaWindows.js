@@ -9,7 +9,8 @@
  * are not windows and stay off the axis.
  */
 import { isResettingRow, percentOf, splitFamilyWindow } from "./quotaRows.js";
-import { creditValue, isExpiringCreditRow } from "./creditWindows.js";
+import { creditValue, isCreditBalanceRow, isExpiringCreditRow } from "./creditWindows.js";
+import { isAggregateQuotaRow } from "./quotaRows.js";
 
 export const HOUR_MS = 60 * 60 * 1000;
 export const DAY_MS = 24 * HOUR_MS;
@@ -139,19 +140,33 @@ export function buildTimelineRows(connections = [], { view = "week", rangeStart,
   const rows = [];
   for (const conn of connections || []) {
     const quotas = Array.isArray(conn?.quotas) ? conn.quotas : [];
-    const hasCreditParent = credit && quotas.some((q) => q?.isCreditBalance === true && q?.summarizesDetail !== false);
+    const hasCreditParent = credit && quotas.some((q) =>
+      q && (q.isCreditBalance === true && q.summarizesDetail !== false ||
+        isAggregateQuotaRow(q) && (q.isCreditBalance === true || /points?|credits?|积分/i.test(q.name || ""))),
+    );
     const windowRows = quotas
       .map((q) => ({ q, kind: windowKind(q, { credit, now, hasCreditParent }) }))
       .filter((x) => x.kind);
-    if (windowRows.length === 0) continue;
-    const chips = windowRows.map(({ q, name = q.name, kind }) => ({
+    // A points account whose packs all expire later must still appear in the
+    // credit view — otherwise CodeBuddy CN (13-day packs) looks like it has no
+    // credits at all even though its "Total Points" balance is on the card.
+    // Its balance is shown as a chip and the lane area explains "no expiries".
+    const balanceChips = credit && windowRows.length === 0
+      ? quotas.filter((q) => !isAggregateQuotaRow(q) && isCreditBalanceRow(q, { hasCreditParent }))
+        .map((q) => ({ q, kind: "credit", name: q.name }))
+      : [];
+    // Non-expiring balance chips must not create a fake 7-day lane — they only
+    // explain why the account is on screen.
+    const shownRows = windowRows.length ? windowRows : balanceChips.map((x) => ({ ...x, fromBalance: true }));
+    if (shownRows.length === 0) continue;
+    const chips = shownRows.map(({ q, name = q.name, kind }) => ({
       name,
       kind,
       pct: Math.round(percentOf(q)),
       remaining: kind === "credit" ? creditValue(q) : undefined,
     }));
-    const lanes = windowRows
-      .filter(({ kind }) => kinds.includes(kind))
+    const lanes = shownRows
+      .filter(({ kind, fromBalance }) => !fromBalance && kinds.includes(kind))
       .map(({ q, name = q.name, kind }) => ({
         name,
         kind,

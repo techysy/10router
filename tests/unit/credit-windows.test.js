@@ -182,6 +182,40 @@ describe("CodeBuddy credit rows", () => {
   });
 });
 
+describe("CodeBuddy credit rows", () => {
+  it("lists a credit account with no 7-day expiry, not an empty timeline", () => {
+    const pack = { name: "Bonus Pack 16", used: 50, total: 100, resetAt: inDays(13), recurring: false };
+    const summary = summarizeCreditWindows({
+      quotaCache: {
+        c1: {
+          provider: "codebuddy-cn",
+          quotas: [
+            { name: "Total Points", used: 50, total: 200, resetAt: null, recurring: false },
+            { name: "Monthly", used: 0, total: 500, resetAt: inDays(25), recurring: true, giftPack: true },
+            pack,
+          ],
+        },
+      },
+      now: NOW,
+    });
+    // Only the one-shot pack is a real balance; the aggregate is its sum.
+    expect(summary.total).toBe(50);
+    expect(summary.rows).toEqual([]);
+    const rows = buildTimelineRows(
+      [{ id: "c1", provider: "codebuddy-cn", name: "余师洋", quotas: [
+        { name: "Total Points", used: 50, total: 200, resetAt: null, recurring: false },
+        { name: "Monthly", used: 0, total: 500, resetAt: inDays(25), recurring: true, giftPack: true },
+        pack,
+      ] }],
+      { view: "credit", rangeStart: NOW - 24 * 60 * 60 * 1000, rangeEnd: NOW + 7 * 24 * 60 * 60 * 1000, now: NOW },
+    );
+    expect(rows).toHaveLength(1);
+    expect(rows[0].chips[0].name).toBe("Bonus Pack 16");
+    expect(rows[0].chips[0].remaining).toBe(50);
+    expect(rows[0].lanes).toEqual([]);
+  });
+});
+
 describe("credit window i18n", () => {
   it.each(locales.map((f) => [f]))("%s parses and translates the credit view", (file) => {
     const table = JSON.parse(readFileSync(resolve(root, `public/i18n/literals/${file}`), "utf8"));
