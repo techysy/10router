@@ -102,8 +102,8 @@ export default function QuotaToolbar({
         >
           {[
             { value: "cards", icon: "grid_view", label: translate("Cards") },
-            { value: "windows", icon: "date_range", label: translate("Quota windows") },
             { value: "credits", icon: "diamond", label: translate("Credits") },
+            { value: "windows", icon: "date_range", label: translate("Quota windows") },
           ].map((tab) => (
             <button
               key={tab.value}
@@ -380,7 +380,7 @@ export default function QuotaToolbar({
 }
 
 QuotaToolbar.propTypes = {
-  view: PropTypes.oneOf(["cards", "windows", "credits"]),
+  view: PropTypes.oneOf(["cards", "credits", "windows"]),
   onViewChange: PropTypes.func,
   providerFilter: PropTypes.string.isRequired,
   providerOptions: PropTypes.arrayOf(PropTypes.string).isRequired,
