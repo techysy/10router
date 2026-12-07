@@ -201,6 +201,8 @@ export default function QuotaWindowTimeline({
   const [now, setNow] = useState(null);
   const [creditSummary, setCreditSummary] = useState(null);
   const [creditCacheMissing, setCreditCacheMissing] = useState(false);
+  // 积分视图可选「仅显示 7 天内过期的账户」：本地视图筛选，不触发上游请求。
+  const [onlyExpiring, setOnlyExpiring] = useState(false);
   const [, setLocaleTick] = useState(0);
 
   // Painting from cache is synchronous with mount; the clock and the language
@@ -335,12 +337,18 @@ export default function QuotaWindowTimeline({
   }, [filteredIds, connections]);
 
   const range = useMemo(() => (now ? viewRange(view, now, offset) : null), [view, now, offset]);
-  const rows = useMemo(
-    () => (range && connections
-      ? buildTimelineRows(filtered, { view, rangeStart: range.start, rangeEnd: range.end, now: now ?? 0 })
-      : []),
-    [connections, filtered, view, range, now],
-  );
+  const rows = useMemo(() => {
+    if (!range || !connections) return [];
+    // 积分视图的「仅显示 7 天内过期的账户」是纯本地筛选：到期账户集合来自
+    // 与头部统计同源的 creditSummary，不额外请求上游。
+    const expiringIds = new Set((creditSummary?.rows || []).map((r) => r.connectionId));
+    const visible = view === "credit" && onlyExpiring
+      ? filtered.filter((c) => expiringIds.has(c.id))
+      : filtered;
+    return buildTimelineRows(visible, {
+      view, rangeStart: range.start, rangeEnd: range.end, now: now ?? 0,
+    });
+  }, [connections, filtered, creditSummary, onlyExpiring, view, range, now]);
 
   const ticks = useMemo(() => {
     if (!range) return [];
@@ -404,6 +412,24 @@ export default function QuotaWindowTimeline({
             )}
           </p>
         </div>
+        {creditView && (
+          <button
+            type="button"
+            role="switch"
+            aria-checked={onlyExpiring}
+            onClick={() => setOnlyExpiring((v) => !v)}
+            className={cn(
+              "flex h-8 shrink-0 items-center gap-1.5 rounded-lg border px-2.5 text-xs transition-colors",
+              onlyExpiring
+                ? "border-primary/40 bg-primary/10 text-primary"
+                : "border-black/10 text-text-muted hover:text-text dark:border-white/10",
+            )}
+            title={translate("Only accounts with credits expiring in 7 days")}
+          >
+            <span className="material-symbols-outlined text-[15px]">filter_alt</span>
+            <span className="whitespace-nowrap">{translate("Only expiring in 7 days")}</span>
+          </button>
+        )}
         {/* 积分视图只看未来 7 天的到期包；「按周 / 5 小时」是配额窗口自己的
             周期档位，放进积分页会让用户以为积分也分周期（用户截图反馈）。
             翻页按钮同理：积分的 7 天窗口固定，不需要上一周/下一周。 */}

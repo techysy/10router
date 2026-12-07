@@ -215,5 +215,7 @@
   "Current filter": "Current filter",
   "View all accounts": "View all accounts",
   "No credits expiring in the next 7 days for the current filter": "No credits expiring in the next 7 days for the current filter",
-  "All accounts": "All accounts"
+  "All accounts": "All accounts",
+  "Only expiring in 7 days": "Only expiring in 7 days",
+  "Only accounts with credits expiring in 7 days": "Only accounts with credits expiring in 7 days"
 }

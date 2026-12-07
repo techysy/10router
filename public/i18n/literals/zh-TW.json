@@ -1308,5 +1308,7 @@
   "No credit expiry data yet — open the quota tracker once to cache it": "暫無積分到期資料——先開啟配額跟蹤器快取一次",
   "Current filter": "當前篩選",
   "View all accounts": "檢視所有帳戶",
-  "No credits expiring in the next 7 days for the current filter": "當前篩選下未來 7 天沒有即將到期的積分"
+  "No credits expiring in the next 7 days for the current filter": "當前篩選下未來 7 天沒有即將到期的積分",
+  "Only expiring in 7 days": "Only expiring in 7 days",
+  "Only accounts with credits expiring in 7 days": "Only accounts with credits expiring in 7 days"
 }
