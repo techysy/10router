@@ -14,6 +14,8 @@ User-facing highlights per release. See [CHANGELOG.md](https://github.com/techys
 
 ### 🐛 Fixes
 
+- **AutoClaw CN accounts no longer drop after a token refresh**: a phone-number (CN) AutoClaw login could start failing with a steady `[401] Invalid token` once its credential auto-renewed, with the account temporarily locked after repeated retries. The renewal request made the upstream mint the credential into the "international" family, so later calls went to the wrong domain. Renewals and the daily check-in now send the identifier that matches each account's own region, so CN tokens stay CN. Connections already affected need one manual refresh (or one natural renewal) to get back to the right family.
+
 - **Credit view scope and empty states**: total credits, 7-day expiries and the timeline now all follow the current account filter, with the scope shown in the header. When the selected account has no expiring packs, the page says so and offers a one-click "View all accounts" reset; the tracker-cache hint only appears when nothing was collected yet.
 
 - **Credit window account icons restored**: account groups on the left once again show each provider's brand icon instead of only two-letter placeholders such as MI / ME / LI.
