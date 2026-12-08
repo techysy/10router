@@ -32,6 +32,7 @@ import LingxiCaptureModal from "../components/LingxiCaptureModal";
 import SessionPoolModal from "./SessionPoolModal";
 import AddApiKeyModal from "./AddApiKeyModal";
 import LoomySmsModal from "../components/LoomySmsModal";
+import LoomyWechatModal from "../components/LoomyWechatModal";
 import CapyLoginModal from "../components/CapyLoginModal";
 import AutoclawSmsModal from "../components/AutoclawSmsModal";
 import QuworkLoginModal from "../components/QuworkLoginModal";
@@ -108,6 +109,7 @@ export default function ProviderDetailPage() {
   const [showSessionPool, setShowSessionPool] = useState(false);
   const [showAddApiKeyModal, setShowAddApiKeyModal] = useState(false);
   const [showLoomySmsModal, setShowLoomySmsModal] = useState(false);
+  const [showLoomyWechatModal, setShowLoomyWechatModal] = useState(false);
   const [showCapyLoginModal, setShowCapyLoginModal] = useState(false);
   const [showAutoclawSmsModal, setShowAutoclawSmsModal] = useState(false);
   const [showAutoclawOAuthModal, setShowAutoclawOAuthModal] = useState(false);
@@ -2713,9 +2715,14 @@ export default function ProviderDetailPage() {
                       ) : "Add Connection")}
                     </Button>
                     {providerId === "loomy" && (
-                      <Button size="sm" icon="sms" onClick={() => setShowLoomySmsModal(true)}>
-                        {translate("SMS Login")}
-                      </Button>
+                      <>
+                        <Button size="sm" icon="sms" onClick={() => setShowLoomySmsModal(true)}>
+                          {translate("SMS Login")}
+                        </Button>
+                        <Button size="sm" icon="qr_code" onClick={() => setShowLoomyWechatModal(true)}>
+                          WeChat QR
+                        </Button>
+                      </>
                     )}
                     {renderOAuthTransferButtons()}
                   </>
@@ -2859,9 +2866,14 @@ export default function ProviderDetailPage() {
                         Add
                       </Button>
                       {providerId === "loomy" && (
-                        <Button size="sm" icon="sms" onClick={() => setShowLoomySmsModal(true)}>
-                          {translate("SMS Login")}
-                        </Button>
+                        <>
+                          <Button size="sm" icon="sms" onClick={() => setShowLoomySmsModal(true)}>
+                            {translate("SMS Login")}
+                          </Button>
+                          <Button size="sm" icon="qr_code" onClick={() => setShowLoomyWechatModal(true)}>
+                            WeChat QR
+                          </Button>
+                        </>
                       )}
                       {renderOAuthTransferButtons("w-full sm:w-auto")}
                       {hasClaimCheckin && renderQoderCheckinBlock()}
@@ -3093,6 +3105,13 @@ export default function ProviderDetailPage() {
         <LoomySmsModal
           isOpen
           onClose={() => setShowLoomySmsModal(false)}
+          onAdded={refreshAfterConnectionChange}
+        />
+      )}
+      {providerId === "loomy" && showLoomyWechatModal && (
+        <LoomyWechatModal
+          isOpen
+          onClose={() => setShowLoomyWechatModal(false)}
           onAdded={refreshAfterConnectionChange}
         />
       )}
