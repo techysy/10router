@@ -3,6 +3,18 @@
 // 防止把用户引导到钓鱼回调或把垃圾送进登录交换。
 import { describe, it, expect } from "vitest";
 import { parseLoomyWechatCallback } from "../../src/lib/oauth/providers/loomyWechat.js";
+import { readFileSync } from "node:fs";
+
+describe("Loomy WeChat modal keeps window.opener for postMessage handoff", () => {
+  const source = readFileSync(new URL("../../src/app/(dashboard)/dashboard/providers/components/LoomyWechatModal.js", import.meta.url), "utf8");
+  it("does not pass noopener to window.open and listens for the official handoff", () => {
+    expect(source).toMatch(/window\.open\(data\.url,\s*"_blank"\s*\)/);
+    expect(source).not.toMatch(/window\.open\([^)]*noopener/);
+    expect(source).toMatch(/addEventListener\("message"/);
+    expect(source).toMatch(/loomy:wechat-binding/);
+    expect(source).toMatch(/event\.origin !== "https:\/\/loomy\.xunfei\.cn"/);
+  });
+});
 
 const STATE = "333e1939cc65de2bb9cbcba7e42cbfb86c0e3a09916917f5";
 const CODE = "051AbC0123456789";
