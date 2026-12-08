@@ -37,6 +37,22 @@ const NOW = new Date(2026, 11, 5, 12, 0).getTime();
 const inDays = (n) => new Date(NOW + n * 24 * 60 * 60 * 1000).toISOString();
 
 describe("credit row classification", () => {
+  it("survives /api/usage/quotas normalization via parseQuotaData", async () => {
+    const { parseQuotaData } = await import("@/app/(dashboard)/dashboard/usage/components/ProviderLimits/utils.js");
+    const rows = parseQuotaData("loomy", {
+      quotas: {
+        永久积分: { used: 0, total: 22107, isCreditBalance: true },
+        每日赠送积分: {
+          used: 4, total: 5000, recurring: true,
+          resetAt: "2026-12-08T15:59:59.000Z", creditGrantExpiresToday: true,
+        },
+      },
+    });
+    const daily = rows.find((r) => r.name === "每日赠送积分");
+    expect(daily).toMatchObject({ creditGrantExpiresToday: true, recurring: true });
+    expect(isExpiringCreditRow(daily, new Date("2026-12-08T03:00:00Z").getTime())).toBe(true);
+  });
+
   it("lets a Loomy same-day grant into the credit view without opening the door to other recurring rows", () => {
     const loomy = {
       name: "每日赠送积分", recurring: true, used: 4, total: 5000,
