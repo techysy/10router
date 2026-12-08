@@ -136,6 +136,15 @@ describe("getLoomyUsage — records V1 卡面", () => {
     expect(proxyAwareFetch).not.toHaveBeenCalled();
   });
 
+  it("marks the daily grant as a same-day +08:00 expiry for the credit view", async () => {
+    proxyAwareFetch.mockResolvedValue(okRecords(22000, 4996));
+    const { getLoomyUsage } = await import("../../open-sse/services/usage/loomy.js");
+    const usage = await getLoomyUsage(SESSION, null);
+    const daily = usage.quotas["每日赠送积分"];
+    expect(daily).toMatchObject({ recurring: true, total: 5000, used: 4, creditGrantExpiresToday: true });
+    expect(daily.resetAt).toMatch(/T15:59:59\.000Z$/); // 23:59:59 +08:00 in UTC
+  });
+
   it("surfaces Loomy 2.0 daily-check-in status as a detail-only row when upstream sends it", async () => {
     proxyAwareFetch.mockResolvedValue(okRecords(10500, 4119, {
       dailyCheckIn: { status: "claimed", amount: 5000, businessDate: "2026-12-08", resetsAt: "2026-12-09T00:00:00+08:00" },

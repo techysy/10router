@@ -149,12 +149,23 @@ export async function getLoomyUsage(apiKey = null, proxyOptions = null) {
     }
     if (dailyRemaining > 0 || (hasBalance && dailyLimit > 0)) {
       // 每日行：recurring 滚动窗口（每日登录刷新），不是资源包。
-      // 已消耗数优先直读服务端 dailyConsumedPoints，缺了才按上限-剩余倒推
+      // 已消耗数优先直读服务端 dailyConsumedPoints，缺了才按上限-剩余倒推。
+      // Loomy 2.0 的积分是「当天领取、当日有效」（客户端签到文案），不是
+      // 自动续期的月度池：给它一个当天 23:59:59 +08:00 的到期点，让积分
+      // 视图能把当天未用的额度画成一条单日到期条；卡片页仍按 recurring
+      // 滚动窗口渲染，不新增第三条（creditGrantExpiresToday 是积分页专用旗标）。
+      // Loomy 结算按北京时间换日（+08:00），不能用网关所在机器的本地时区。
+      const now = new Date();
+      const shanghaiDate = new Intl.DateTimeFormat("en-CA", {
+        timeZone: "Asia/Shanghai", year: "numeric", month: "2-digit", day: "2-digit",
+      }).format(now);
+      const todayEnd = new Date(`${shanghaiDate}T23:59:59+08:00`);
       quotas["每日赠送积分"] = {
         recurring: true,
         used: Math.max(0, dailyUsed),
         total: dailyLimit,
-        resetAt: null,
+        resetAt: todayEnd.toISOString(),
+        creditGrantExpiresToday: true,
       };
     }
 

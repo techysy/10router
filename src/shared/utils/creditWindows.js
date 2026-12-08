@@ -58,18 +58,23 @@ export function isCreditRow(row, { hasCreditParent = false } = {}) {
 /** A one-shot credit pack that expires within seven days (never a reset window). */
 export function isExpiringCreditRow(row, now = Date.now(), { hasCreditParent = false } = {}) {
   if (!isCreditRow(row, { hasCreditParent })) return false;
-  if (isResettingRow(row) || isRecurringQuotaRow(row) || row.recurring === true) return false;
+  // Loomy 2.0 daily points are claimed for the day and expire at 23:59:59
+  // +08:00 — a real one-day grant, not an auto-refilling monthly pool. The
+  // usage parser stamps `creditGrantExpiresToday` so the credit view can show
+  // it as a single-day lane while the quota card keeps its recurring rendering.
+  const expiresTodayGrant = row?.creditGrantExpiresToday === true;
+  if (!expiresTodayGrant && (isResettingRow(row) || isRecurringQuotaRow(row) || row.recurring === true)) return false;
   // Recurring grants (每日/每周/每月, check-in gifts) refil on a schedule —
   // they are not one-shot packs even when a parser marks them detailOnly.
-  if (!EXPIRY_LANE_RE.test(rowName(row)) && GRANT_RE.test(rowName(row)) && row.isCreditBalance !== true) return false;
+  if (!expiresTodayGrant && !EXPIRY_LANE_RE.test(rowName(row)) && GRANT_RE.test(rowName(row)) && row.isCreditBalance !== true) return false;
   // CodeBuddy's one-shot "Bonus Pack N" rows are NOT emitted detailOnly — they
   // are ordinary quota rows with a hard expiry (recurring:false). Requiring
   // detailOnly hid every CodeBuddy pack from the credit timeline while its
   // "Total Points" headline still showed a big balance elsewhere. A dated,
   // non-recurring points row is a one-shot pack regardless of that flag.
   // The "12-08 到期 · N 包" bucket lanes still work as before.
-  if (row.detailOnly !== true && !EXPIRY_LANE_RE.test(rowName(row)) && !isBonusPackName(rowName(row))) return false;
-  if (row.giftPack === true && !EXPIRY_LANE_RE.test(rowName(row)) && !isBonusPackName(rowName(row))) return false;
+  if (!expiresTodayGrant && row.detailOnly !== true && !EXPIRY_LANE_RE.test(rowName(row)) && !isBonusPackName(rowName(row))) return false;
+  if (!expiresTodayGrant && row.giftPack === true && !EXPIRY_LANE_RE.test(rowName(row)) && !isBonusPackName(rowName(row))) return false;
   const t = new Date(row.resetAt || row.expiresAt).getTime();
   if (!Number.isFinite(t) || t <= now) return false;
   return t - now <= CREDIT_WINDOW_DAYS * 24 * 60 * 60 * 1000;
@@ -117,7 +122,7 @@ export function summarizeCreditWindows({ quotaCache = {}, connections = [], now 
 
   const visit = (row, provider, connectionId, hasCreditParent) => {
     if (!isCreditRow(row, { hasCreditParent })) return;
-    if (!EXPIRY_LANE_RE.test(rowName(row)) && GRANT_RE.test(rowName(row)) && !row.isCreditBalance) return;
+    if (row.creditGrantExpiresToday !== true && !EXPIRY_LANE_RE.test(rowName(row)) && GRANT_RE.test(rowName(row)) && !row.isCreditBalance) return;
     if (row.detailOnly === true && !isExpiringCreditRow(row, now, { hasCreditParent })) return;
     // Aggregate rows ("Total Points") are derived sums: counting them together
     // with their packs double-counts the balance. They still identify the
