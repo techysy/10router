@@ -725,6 +725,12 @@ export const PROVIDER_CAPABILITIES = {
   // （reorderByCapabilities 硬能力分层）把图片让给真正能读图的成员。将来
   // 若做 Web 附件 executor 再恢复 vision。
   "loomy": {
+    // 2026-12-08 Loomy 2.0：spark-x2.6 从 floor 转正（客户端模型选择器实测
+    // 有档位），无公开窗口规格，沿用原 floor 的保守值；hy4-flash 新入列，
+    // 按 Hunyuan Flash 家族剖面（canonical 1M/128K）声明，仍受本通道
+    // vision:false 约束（#179：附件协议走不到，图片请求会被上游误读）。
+    "spark-x2.6":               { vision: false, reasoning: true, thinkingFormat: "openai", contextWindow: 200000, maxOutput: 64000 },
+    "hy4-flash":                { vision: false, reasoning: true, thinkingFormat: "openai", contextWindow: 1000000, maxOutput: 131072 },
     "qwen3.8-flash":            { vision: false, reasoning: true, thinkingFormat: "qwen", contextWindow: 1000000, maxOutput: 131072 },
     "DeepSeek-V4.1-Flash":      { vision: false, reasoning: true, thinkingFormat: "deepseek", contextWindow: 1000000, maxOutput: 384000 },
     "deepseek-v4-flash-1017":   { vision: false, reasoning: true, thinkingFormat: "deepseek", contextWindow: 1000000, maxOutput: 384000 },

@@ -135,4 +135,34 @@ describe("getLoomyUsage — records V1 卡面", () => {
     expect(usage.message).toContain("Loomy session not available");
     expect(proxyAwareFetch).not.toHaveBeenCalled();
   });
+
+  it("surfaces Loomy 2.0 daily-check-in status as a detail-only row when upstream sends it", async () => {
+    proxyAwareFetch.mockResolvedValue(okRecords(10500, 4119, {
+      dailyCheckIn: { status: "claimed", amount: 5000, businessDate: "2026-12-08", resetsAt: "2026-12-09T00:00:00+08:00" },
+    }));
+    const { getLoomyUsage } = await import("../../open-sse/services/usage/loomy.js");
+    const usage = await getLoomyUsage(SESSION, null);
+    expect(usage.quotas["每日签到"]).toMatchObject({
+      used: 0, total: 0, checkinToday: true, checkinAmount: 5000,
+      checkinBusinessDate: "2026-12-08", detailOnly: true, summarizesDetail: true,
+      isCreditBalance: false,
+    });
+  });
+
+  it("does NOT invent an empty daily-grant row when only check-in status is present", async () => {
+    proxyAwareFetch.mockResolvedValue({
+      ok: true, status: 200,
+      json: async () => ({
+        code: "000000", desc: "成功",
+        data: {
+          dailyCheckIn: { status: "available", amount: 5000, businessDate: "2026-12-08", resetsAt: "2026-12-09T00:00:00+08:00" },
+        },
+      }),
+      text: async () => "",
+    });
+    const { getLoomyUsage } = await import("../../open-sse/services/usage/loomy.js");
+    const usage = await getLoomyUsage(SESSION, null);
+    expect(usage.quotas["每日赠送积分"]).toBeUndefined();
+    expect(usage.quotas["每日签到"]).toMatchObject({ checkinToday: false, detailOnly: true });
+  });
 });

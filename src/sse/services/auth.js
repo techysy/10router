@@ -17,6 +17,7 @@ import { HTTP_STATUS } from "open-sse/config/runtimeConfig.js";
 import { SESSION_ROUND_ROBIN } from "open-sse/config/routingStrategies.js";
 import { accountSessions } from "open-sse/services/sessionAffinity.js";
 import { resolveRequestLocale, serverTranslate } from "@/i18n/serverTranslate.js";
+import { loomyCoreTransportFromPsd } from "./loomyCoreCredential.js";
 import * as log from "../utils/logger.js";
 
 // Mutex to prevent race conditions during account selection
@@ -849,10 +850,20 @@ export async function getProviderCredentials(provider, excludeConnectionIds = nu
       ? true
       : (rawConnectionStrict === true || rawConnectionStrict === false ? rawConnectionStrict : undefined);
 
+    // Loomy 2.0 desktop mints a short-lived Core credential from the website
+    // ({session, baseUrl, expiresAt}); users/CD can paste it into the connection
+    // as providerSpecificData.loomyCoreSession. 1.x sessions (the normal CD sync
+    // shape) are untouched: chat keeps Bearer, models/points keep the `token:`
+    // header. Only chat switches — a Core session is NOT a points credential.
+    const loomyCore = providerId === "loomy"
+      ? loomyCoreTransportFromPsd(connection.providerSpecificData)
+      : null;
+
     return {
       authType: connection.authType,
-      apiKey: connection.apiKey,
-      accessToken: connection.accessToken,
+      apiKey: loomyCore ? loomyCore.token : connection.apiKey,
+      accessToken: loomyCore ? loomyCore.token : connection.accessToken,
+      ...(loomyCore ? { runtimeTransport: loomyCore.runtimeTransport } : {}),
       refreshToken: connection.refreshToken,
       idToken: connection.idToken,
       expiresAt: connection.expiresAt,

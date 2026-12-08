@@ -3856,7 +3856,6 @@
   "tests/unit/loomy-provider.test.js :: Loomy provider registration does not fall through to DEFAULT_CAPABILITIES for any shipped model": "passed",
   "tests/unit/loomy-provider.test.js :: Loomy provider registration icon ships as a real file and the official avatar was committed": "passed",
   "tests/unit/loomy-provider.test.js :: Loomy provider registration registers as a freeTier provider with apikey auth and llm service kind": "passed",
-  "tests/unit/loomy-provider.test.js :: Loomy provider registration ships the 2026-11-25 live-verified lineup (spark-x2.6 ×2.5, 1017 variant added)": "passed",
   "tests/unit/loomy-usage.test.js :: getLoomyUsage — records V1 卡面 100002 after retry reports points-unavailable WITHOUT claiming session expiry (认证层可能仍活着)": "passed",
   "tests/unit/loomy-usage.test.js :: getLoomyUsage — records V1 卡面 100002 → POST first-login → retry records once (client protocol)": "passed",
   "tests/unit/loomy-usage.test.js :: getLoomyUsage — records V1 卡面 daily row uses the 5000文案上限 even when the response omits dailyLimitPoints": "passed",
@@ -7392,5 +7391,17 @@
   "tests/unit/credit-windows.test.js :: credit window i18n vi.json parses and translates the credit view": "passed",
   "tests/unit/credit-windows.test.js :: credit window i18n zh-CN.json parses and translates the credit view": "passed",
   "tests/unit/credit-windows.test.js :: credit window i18n zh-TW.json parses and translates the credit view": "passed",
-  "tests/unit/credit-windows.test.js :: real-world credit pack shape counts a points headline and its dated one-shot lanes without double counting": "passed"
+  "tests/unit/credit-windows.test.js :: real-world credit pack shape counts a points headline and its dated one-shot lanes without double counting": "passed",
+  "tests/unit/loomy-core-auth-wiring.test.js :: Loomy 2.0 Core credential wiring 1.x session connection keeps apiKey untouched and has no runtimeTransport": "passed",
+  "tests/unit/loomy-core-auth-wiring.test.js :: Loomy 2.0 Core credential wiring 2.0 Core session switches chat credentials and transport to Bearer": "passed",
+  "tests/unit/loomy-core-credential.test.js :: loomyCoreTransportFromPsd keeps the 1.x behavior for a normal CD-synced session": "passed",
+  "tests/unit/loomy-core-credential.test.js :: loomyCoreTransportFromPsd maps a 2.0 Core credential to Bearer on its own baseUrl": "passed",
+  "tests/unit/loomy-core-credential.test.js :: loomyCoreTransportFromPsd accepts an accessToken alias and a custom https baseUrl": "passed",
+  "tests/unit/loomy-core-credential.test.js :: loomyCoreTransportFromPsd ignores expired or incomplete Core credentials (never route with a dead session)": "passed",
+  "tests/unit/loomy-provider.test.js :: Loomy provider registration ships the 2026-12-08 Loomy 2.0 selector lineup (six chat models)": "passed",
+  "tests/unit/loomy-provider.test.js :: Loomy provider registration pins rate multipliers to the Loomy 2.0 selector labels": "passed",
+  "tests/unit/loomy-provider.test.js :: Loomy provider registration gives every 2.0 model an explicit capability row (spark/hy4 no longer fall through)": "passed",
+  "tests/unit/loomy-usage.test.js :: getLoomyUsage — records V1 卡面 surfaces Loomy 2.0 daily-check-in status as a detail-only row when upstream sends it": "passed",
+  "tests/unit/loomy-usage.test.js :: getLoomyUsage — records V1 卡面 does NOT invent an empty daily-grant row when only check-in status is present": "passed",
+  "tests/unit/loomy-core-credential.test.js :: loomyCoreTransportFromPsd accepts a pasted session with no expiresAt rather than falling back to a stale 1.x token": "passed"
 }
