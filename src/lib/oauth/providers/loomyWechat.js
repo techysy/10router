@@ -27,6 +27,35 @@ const STATE_RE = /^[a-f0-9]{48}$/;
 const CALLBACK_CODE_RE = /[?&]code=([^&#]+)/;
 const CALLBACK_STATE_RE = /[?&]state=([^&#]+)/;
 
+/**
+ * The start endpoint plants an HttpOnly `loomy_wechat_login` cookie (600s) —
+ * that cookie IS the client session of the login handshake. The login call must
+ * present it: without it the site answers WECHAT_LOGIN_EXPIRED, with it the
+ * code/state are accepted and the request reaches the business check (real
+ * probes: with cookie → 270101 for a bogus code, without → WECHAT_LOGIN_EXPIRED).
+ * The QR page lives in the user's browser (another origin), so the cookie never
+ * reaches it — the gateway keeps it server-side, keyed by state.
+ */
+const COOKIE_TTL_MS = 10 * 60 * 1000;
+const sessionCookies = new Map();
+
+function rememberCookie(state, cookie) {
+  const now = Date.now();
+  for (const [key, entry] of sessionCookies) if (now - entry.at > COOKIE_TTL_MS) sessionCookies.delete(key);
+  if (cookie) sessionCookies.set(state, { cookie, at: now });
+}
+
+function takeCookie(state) {
+  const entry = sessionCookies.get(state);
+  if (!entry) return "";
+  if (Date.now() - entry.at > COOKIE_TTL_MS) {
+    sessionCookies.delete(state);
+    return "";
+  }
+  sessionCookies.delete(state); // one-time use, like the code itself
+  return entry.cookie;
+}
+
 /** 从用户粘贴的官网回调地址中提取 code/state，并校验落在官方回调域。 */
 export function parseLoomyWechatCallback(rawUrl) {
   const text = String(rawUrl || "").trim();
@@ -69,6 +98,12 @@ export async function createLoomyWechatQr() {
   }
   const expiresIn = Number(data.expiresIn);
   if (!Number.isFinite(expiresIn) || expiresIn <= 0 || expiresIn > 600) throw new Error("Loomy 微信登录配置响应无效");
+  // Keep the HttpOnly handshake cookie server-side, keyed by state.
+  const startCookie = (res.headers.getSetCookie?.() ?? [])
+    .map((c) => c.split(";")[0])
+    .filter((c) => c.startsWith("loomy_wechat_login="))
+    .join("; ");
+  rememberCookie(data.state, startCookie);
   return {
     url: data.authorizationUrl,
     state: data.state,
@@ -81,6 +116,13 @@ export async function createLoomyWechatQr() {
 function newJar() {
   const cookies = new Map();
   return {
+    seed(raw) {
+      for (const part of String(raw || "").split(";")) {
+        const trimmed = part.trim();
+        const idx = trimmed.indexOf("=");
+        if (idx > 0) cookies.set(trimmed.slice(0, idx), trimmed.slice(idx + 1));
+      }
+    },
     apply(headers) {
       if (cookies.size) headers.set("Cookie", [...cookies].map(([k, v]) => `${k}=${v}`).join("; "));
     },
@@ -121,6 +163,11 @@ async function workspacePost(path, body, jar) {
 export async function exchangeLoomyWechatLogin(rawCallbackUrl) {
   const { code, state } = parseLoomyWechatCallback(rawCallbackUrl);
   const jar = newJar();
+  // The handshake cookie from the start call — without it the site rejects the
+  // code outright (WECHAT_LOGIN_EXPIRED) and the official page keeps waiting
+  // for a client that never confirms.
+  const startCookie = takeCookie(state);
+  if (startCookie) jar.seed(startCookie);
   const login = await workspacePost("auth/wechat/login", { code, state }, jar);
   if (login?.status === "phone_required") {
     // 官网要求先绑定手机号；验证码与 GT4 都在官网，10R 不代做。

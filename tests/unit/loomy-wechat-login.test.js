@@ -44,3 +44,16 @@ describe("parseLoomyWechatCallback", () => {
     expect(() => parseLoomyWechatCallback(`https://loomy.xunfei.cn/oauth/wechat/callback?code=${"a".repeat(5000)}&state=${STATE}`)).toThrow();
   });
 });
+
+describe("Loomy WeChat handshake cookie", () => {
+  it("keeps the start-endpoint cookie server-side and replays it on login", async () => {
+    const source = readFileSync(new URL("../../src/lib/oauth/providers/loomyWechat.js", import.meta.url), "utf8");
+    // The cookie is HttpOnly on another origin: it must never reach the browser.
+    expect(source).toMatch(/rememberCookie\(data\.state, startCookie\)/);
+    expect(source).toMatch(/takeCookie\(state\)/);
+    expect(source).toMatch(/jar\.seed\(startCookie\)/);
+    // The QR route must not leak the cookie to the client.
+    const route = readFileSync(new URL("../../src/app/api/oauth/loomy/wechat-qr/route.js", import.meta.url), "utf8");
+    expect(route).not.toMatch(/cookie/i);
+  });
+});
