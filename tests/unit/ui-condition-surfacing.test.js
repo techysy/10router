@@ -77,3 +77,21 @@ describe("bootstrap hint uses the real local origin", () => {
     expect(src).toContain("{localOrigin}");
   });
 });
+
+describe("login page does not trap a signed-in operator", () => {
+  it("returns already-authenticated sessions to the dashboard", () => {
+    const src = read(LOGIN);
+    expect(src).toContain("data?.authenticated === true");
+    expect(src).toContain("window.location.replace(\"/dashboard\")");
+  });
+
+  it("uses a full document navigation after a successful sign-in", () => {
+    const src = read(LOGIN);
+    const handler = src.slice(src.indexOf("const handleLogin"), src.indexOf("const needsLocalSetup"));
+    // router.push/refresh can race the Set-Cookie from /api/auth/login or reuse
+    // a stale RSC payload; the guard must re-evaluate the fresh cookie on a GET.
+    expect(handler).not.toContain("router.push");
+    expect(handler).not.toContain("router.refresh");
+    expect(handler).toContain("window.location.assign(\"/dashboard\")");
+  });
+});

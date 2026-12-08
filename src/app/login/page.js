@@ -22,10 +22,26 @@ export default function LoginPage() {
   const router = useRouter();
 
   useEffect(() => {
+    let cancelled = false;
     fetch("/api/auth/status")
       .then((res) => res.json())
-      .then((data) => setStatus(data || {}))
-      .catch(() => setStatus({}));
+      .then((data) => {
+        if (cancelled) return;
+        // A signed-in operator can still land here from a stale bookmark, an
+        // open tab, or a client-side navigation raced with a cookie refresh.
+        // Sending them back to /login on every such pass looks like the
+        // dashboard "keeps asking for the password" even though the session is
+        // valid. Same for instances with the login check turned off.
+        if (data?.authenticated === true || data?.requireLogin === false) {
+          window.location.replace("/dashboard");
+          return;
+        }
+        setStatus(data || {});
+      })
+      .catch(() => {
+        if (!cancelled) setStatus({});
+      });
+    return () => { cancelled = true; };
   }, []);
 
   const handleLogin = async (e) => {
@@ -41,8 +57,14 @@ export default function LoginPage() {
       });
 
       if (res.ok) {
-        router.push("/dashboard");
-        router.refresh();
+        // Full document navigation, not a client-side transition: the login
+        // response has just written httpOnly auth_token through Set-Cookie,
+        // and a client-side transition can race the browser's cookie commit
+        // (or reuse a cached /dashboard RSC payload from before the redirect
+        // to /login). That race shows up as "logged in, then immediately asked
+        // for the password again". A normal GET makes middleware evaluate the
+        // fresh cookie.
+        window.location.assign("/dashboard");
       } else {
         const data = await res.json();
         setError(data.error || "Invalid password");
