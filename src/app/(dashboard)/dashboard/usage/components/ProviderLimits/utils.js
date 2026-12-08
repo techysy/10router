@@ -151,18 +151,22 @@ export function sortVisibleConnections(
     // Reads `quotaData` (ALL rows), never `visibleQuotaData`: this branch ranks on
     // the FIRST quota row's remaining, so filtering by card visibility would make
     // hiding a row silently change the sort key.
-    return [...connections].sort((a, b) => {
-      const remainingA = getConnectionQuotaRemaining(a, quotaData);
-      const remainingB = getConnectionQuotaRemaining(b, quotaData);
-      const remainingDiff =
-        quotaSortMode === "remaining-asc"
-          ? remainingA - remainingB
-          : remainingB - remainingA;
-      if (remainingDiff !== 0) return remainingDiff;
-      return (getConnectionLabel(a) || "").localeCompare(
-        getConnectionLabel(b) || "",
-      );
-    });
+    // Keys are computed ONCE per connection (decorate-sort-undecorate): inside a
+    // comparator the label masking + localeCompare ran O(n log n) times, on every
+    // re-sort a single card's quota landing triggers.
+    const asc = quotaSortMode === "remaining-asc";
+    return connections
+      .map((conn) => ({
+        conn,
+        remaining: getConnectionQuotaRemaining(conn, quotaData),
+        label: getConnectionLabel(conn) || "",
+      }))
+      .sort((a, b) => {
+        const remainingDiff = asc ? a.remaining - b.remaining : b.remaining - a.remaining;
+        if (remainingDiff !== 0) return remainingDiff;
+        return a.label.localeCompare(b.label);
+      })
+      .map((d) => d.conn);
   }
 
   if (!expiringFirst) return groupByProviderStable(connections);
@@ -196,19 +200,24 @@ export function sortVisibleConnections(
     );
   };
 
-  return [...connections].sort((a, b) => {
-    // Compare the VALUES, not the difference: both sides Infinity makes
-    // `a - b` NaN, a NaN comparator result is treated as "equal" and the
-    // provider/name tiebreak below never fires — the no-date cards then kept
-    // the default order and the hourglass looked like it did nothing.
-    const aTime = getEarliestResetTime(a);
-    const bTime = getEarliestResetTime(b);
-    if (aTime !== bTime) return aTime - bTime;
-    return (
-      (a.provider || "").localeCompare(b.provider || "") ||
-      (getConnectionLabel(a) || "").localeCompare(getConnectionLabel(b) || "")
-    );
-  });
+  // Decorate-sort-undecorate: each connection's reset scan + label masking runs
+  // once, not once per comparison.
+  return connections
+    .map((conn) => ({
+      conn,
+      time: getEarliestResetTime(conn),
+      provider: conn.provider || "",
+      label: getConnectionLabel(conn) || "",
+    }))
+    .sort((a, b) => {
+      // Compare the VALUES, not the difference: both sides Infinity makes
+      // `a - b` NaN, a NaN comparator result is treated as "equal" and the
+      // provider/name tiebreak below never fires — the no-date cards then kept
+      // the default order and the hourglass looked like it did nothing.
+      if (a.time !== b.time) return a.time - b.time;
+      return a.provider.localeCompare(b.provider) || a.label.localeCompare(b.label);
+    })
+    .map((d) => d.conn);
 }
 
 export function buildLoadingState(connections) {
@@ -221,9 +230,14 @@ export function buildLoadingState(connections) {
 
 export function filterQuotaStateByConnections(state, connections) {
   const visibleIds = new Set(connections.map((connection) => connection.id));
-  return Object.fromEntries(
-    Object.entries(state).filter(([id]) => visibleIds.has(id)),
-  );
+  const entries = Object.entries(state);
+  const kept = entries.filter(([id]) => visibleIds.has(id));
+  // Nothing pruned → keep the SAME object. A refresh round runs this over
+  // quotaData/errors every tick; minting a fresh map when no card left the page
+  // invalidated every downstream memo (sort, view filters, per-card props) and
+  // re-rendered the whole wall for an unchanged page.
+  if (kept.length === entries.length) return state;
+  return Object.fromEntries(kept);
 }
 
 export function getConnectionsPageRange(pagination) {

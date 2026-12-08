@@ -540,7 +540,8 @@ describe("各面必须复用公共函数（不得自带 filter+sort 副本）", 
     expect(UTILS).toMatch(/earliestQuotaCountdown[^}]*\}\s*from\s*"@\/shared\/utils\/quotaRows"/);
     // 沙漏序读「卡面可见行」，codex 的 remaining 分支读全量（隐藏一行不得换排序基准）
     expect(UTILS).toMatch(/const ranked = visibleQuotaData \|\| quotaData;/);
-    expect(UTILS).toMatch(/getConnectionQuotaRemaining\(a, quotaData\)/);
+    // decorate-sort-undecorate: the key is computed once per connection.
+    expect(UTILS).toMatch(/remaining: getConnectionQuotaRemaining\(conn, quotaData\)/);
   });
 
   it("index.js 把可见行集合传给排序面，且 import 齐全", () => {
@@ -570,7 +571,7 @@ describe("各面必须复用公共函数（不得自带 filter+sort 副本）", 
   it("比较器先判等再相减（Infinity-Infinity=NaN 会被当相等，沙漏钮「点了没反应」）", () => {
     // 两侧都可能是 Infinity，所以必须先 `a !== b` 再减：NaN 作为比较器返回值
     // 被引擎当「相等」，后面的 provider/name 决胜就永远不执行。
-    expect(UTILS).toMatch(/if \(aTime !== bTime\) return aTime - bTime;/);
+    expect(UTILS).toMatch(/if \(a\.time !== b\.time\) return a\.time - b\.time;/);
     expect(CLIENT_ROUTE).toMatch(/if \(ta !== tb\) return ta - tb;/);
     // 不存在裸相减（无判等前置）的比较写法。
     expect(UTILS).not.toMatch(/return getEarliestResetTime\(a\) - getEarliestResetTime\(b\);/);
