@@ -31,6 +31,19 @@ const DAILY_LIMIT_DEFAULT = 5000;
 const OK_CODES = new Set(["000000", 0, "0"]);
 const SESSION_UNRECOGNIZED = new Set(["100002", "020002"]);
 
+/**
+ * Loomy 2.0 客户端把签到状态挂在 workspace 面 `auth/points-summary` 的
+ * `dailyCheckIn:{status,amount,businessDate,resetsAt}` 上（status: available / claimed / inactive）。
+ * 10R 走的是原生面 legacy records 接口，历史响应没有这个字段；若上游顺带下发了，
+ * 就按 AutoClaw/dumate 同款状态行暴露给额度卡（detailOnly，不参与余额汇总），
+ * 让「今日可领 / 今日已签到」在 10R 侧可见。绝不臆造状态：缺字段就不出行。
+ */
+function checkinStatusOf(value) {
+  const s = value?.dailyCheckIn ?? value?.daily_checkin ?? value?.checkin;
+  if (!s || typeof s !== "object" || !["available", "claimed", "inactive"].includes(s.status)) return null;
+  return s;
+}
+
 function toFiniteNumber(v, fallback = 0) {
   const n = Number(v);
   return Number.isFinite(n) ? n : fallback;
@@ -105,13 +118,14 @@ export async function getLoomyUsage(apiKey = null, proxyOptions = null) {
     }
 
     const d = data?.data || {};
-    // hasAny：records 成功但 data.data 为空（积分档案未初始化）时，不凭 5000 文案
-    // 上限凭空造一条「每日赠送积分」行——如实报「无积分数据」
-    const hasAny = Object.keys(d).length > 0;
+    // hasBalance：records 成功但 data.data 只有签到/分页元数据时，不凭 5000 文案
+    // 上限凭空造一条「每日赠送积分」行——如实报余额缺失，只出签到状态行。
+    const hasBalance = ["balance", "permanentPoints", "currentBalance", "longTermPoints",
+      "dailyBalance", "dailyPoints", "dailyGiftPoints"].some((key) => d[key] !== undefined && d[key] !== null);
     const permanent = toFiniteNumber(d.balance ?? d.permanentPoints ?? d.currentBalance ?? d.longTermPoints);
     const dailyRemaining = toFiniteNumber(d.dailyBalance ?? d.dailyPoints ?? d.dailyGiftPoints);
     const dailyLimit =
-      toFiniteNumber(d.dailyLimitPoints ?? d.dailyLimit ?? d.daily_limit, 0) || (hasAny ? DAILY_LIMIT_DEFAULT : 0);
+      toFiniteNumber(d.dailyLimitPoints ?? d.dailyLimit ?? d.daily_limit, 0) || (hasBalance ? DAILY_LIMIT_DEFAULT : 0);
     // 服务端上报的 dailyConsumedPoints 存在即直读（哪怕是 0），缺字段才倒推——
     // || 链会把如实上报的 0 当缺失，倒推出幻影「已用」（CD#42，与 CD loomyClient 同口径修正）
     const hasConsumed = d.dailyConsumedPoints !== undefined && d.dailyConsumedPoints !== null;
@@ -133,7 +147,7 @@ export async function getLoomyUsage(apiKey = null, proxyOptions = null) {
         unlimited: true,
       };
     }
-    if (dailyRemaining > 0 || (hasAny && dailyLimit > 0)) {
+    if (dailyRemaining > 0 || (hasBalance && dailyLimit > 0)) {
       // 每日行：recurring 滚动窗口（每日登录刷新），不是资源包。
       // 已消耗数优先直读服务端 dailyConsumedPoints，缺了才按上限-剩余倒推
       quotas["每日赠送积分"] = {
@@ -141,6 +155,23 @@ export async function getLoomyUsage(apiKey = null, proxyOptions = null) {
         used: Math.max(0, dailyUsed),
         total: dailyLimit,
         resetAt: null,
+      };
+    }
+
+    const checkin = checkinStatusOf(d);
+    if (checkin) {
+      // Zero-value status row: checkinToday drives the card badge; detailOnly keeps
+      // it out of the pack pool and out of every balance/expiry aggregate.
+      quotas["每日签到"] = {
+        used: 0,
+        total: 0,
+        checkinToday: checkin.status === "claimed",
+        ...(Number.isFinite(Number(checkin.amount)) ? { checkinAmount: Number(checkin.amount) } : {}),
+        ...(typeof checkin.businessDate === "string" ? { checkinBusinessDate: checkin.businessDate } : {}),
+        ...(typeof checkin.resetsAt === "string" ? { resetAt: checkin.resetsAt } : {}),
+        isCreditBalance: false,
+        detailOnly: true,
+        summarizesDetail: true,
       };
     }
 
