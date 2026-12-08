@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
+import { memo, useEffect, useMemo, useState } from "react";
 import PropTypes from "prop-types";
 import { formatResetTime, getRemainingPercentage } from "./utils";
 import { translate } from "@/i18n/runtime";
@@ -176,7 +176,7 @@ RowList.propTypes = {
  * Expansion state deliberately survives the card's auto-refresh: resetting it
  * whenever `quotas` changed collapsed what the user had just opened.
  */
-export default function QuotaTable({
+function QuotaTable({
   quotas = [],
   sortMode = "default",
   showSortLabel = false,
@@ -261,6 +261,19 @@ export default function QuotaTable({
     </div>
   );
 }
+
+// Memoized for the same reason as QuotaPackBar: an expanded per-pack table
+// re-sorts and re-classifies every row, and a sibling card's refresh must not
+// drag it through that work. onHideQuota arrives as a per-connection closure
+// rebuilt on each parent render, so it is EXCLUDED from the compare — the
+// closure only reads its connection id / provider and the latest visibility
+// state through setState updaters, never render-captured values, so a stale
+// closure behaves identically.
+export default memo(QuotaTable, (prev, next) =>
+  prev.quotas === next.quotas &&
+  prev.sortMode === next.sortMode &&
+  prev.showSortLabel === next.showSortLabel,
+);
 
 QuotaTable.propTypes = {
   quotas: PropTypes.array,

@@ -280,7 +280,11 @@ describe("配额页面刷新性能", () => {
   it("倒计时每秒只更新订阅的 span，不进父组件 state", () => {
     expect(INDEX).toMatch(/useSyncExternalStore/);
     expect(INDEX).not.toMatch(/const \[countdown, setCountdown\] = useState/);
-    expect(INDEX).toMatch(/countdown=\{<RefreshCountdown/);
+    // The element is built once per (autoRefresh, interval) in a memo — an
+    // inline element would be a new prop on every parent render and defeat
+    // the memoized toolbar.
+    expect(INDEX).toMatch(/<RefreshCountdown autoRefresh=\{autoRefresh\} refreshIntervalMs=\{refreshIntervalMs\} \/>/);
+    expect(INDEX).toMatch(/countdown=\{countdownNode\}/);
     // 工具栏只接收一个可渲染节点，不再知道秒数或自行拼接文案。
     expect(TOOLBAR).toMatch(/autoRefresh && countdown/);
     expect(TOOLBAR).not.toMatch(/countdown\}: PropTypes\.number/);

@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { memo, useState } from "react";
 import PropTypes from "prop-types";
 import { translate } from "@/i18n/runtime";
 import { translateQuotaName } from "@/shared/utils/quotaName";
@@ -382,7 +382,7 @@ QuotaRow.propTypes = {
   }),
 };
 
-export default function QuotaPackBar({ packs = [], className, nestedCycle = false }) {
+function QuotaPackBar({ packs = [], className, nestedCycle = false }) {
   // `detailOnly` rows (Qoder's per-campaign packs) are a breakdown of a row the
   // card already charts — they exist for the per-pack table, never for the card.
   const rows = (packs || []).filter(
@@ -848,6 +848,13 @@ export default function QuotaPackBar({ packs = [], className, nestedCycle = fals
     </div>
   );
 }
+
+// The card wall re-renders on every quota landing / loading flip; memo keeps
+// untouched cards' pack bars (the heaviest render in a card: segment layout,
+// nested cycles, breakdowns) out of that pass. Props are the visible-row array
+// (reference-stable while the entry and visibility map are unchanged) + two
+// scalars, so the default shallow compare is exact.
+export default memo(QuotaPackBar);
 
 QuotaPackBar.propTypes = {
   nestedCycle: PropTypes.bool,

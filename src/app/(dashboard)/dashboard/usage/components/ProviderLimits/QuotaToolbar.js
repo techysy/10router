@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { memo, useState } from "react";
 import PropTypes from "prop-types";
 import ProviderIcon from "@/shared/components/ProviderIcon";
 import { Popover, MenuItem } from "@/shared/components/PopoverMenu";
@@ -52,7 +52,7 @@ function ProviderGlyph({ provider, size = 16 }) {
 
 ProviderGlyph.propTypes = { provider: PropTypes.string.isRequired, size: PropTypes.number };
 
-export default function QuotaToolbar({
+function QuotaToolbar({
   view = "cards",
   onViewChange,
   providerFilter,
@@ -378,6 +378,13 @@ export default function QuotaToolbar({
     </div>
   );
 }
+
+// Memoized: the parent re-renders on every quota landing / loading flip, and
+// the toolbar (three popovers, provider list, filter radios) has no reason to
+// follow. All props are scalars, memo-stable arrays, or useCallback handlers;
+// `countdown` is the self-subscribing RefreshCountdown element, whose own
+// per-second updates never pass through here.
+export default memo(QuotaToolbar);
 
 QuotaToolbar.propTypes = {
   view: PropTypes.oneOf(["cards", "credits", "windows"]),

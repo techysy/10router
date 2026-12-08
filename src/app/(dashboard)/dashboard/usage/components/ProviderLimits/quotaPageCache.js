@@ -76,12 +76,17 @@ export function writeConnectionsCache(key, { connections, pagination, totals, pr
 
 /**
  * What the card needs from a quota entry. `raw` is the whole upstream body
- * (CodeBuddy's is dozens of packs) and only Codex reads one field of it.
+ * (CodeBuddy's is dozens of packs); the card reads only resetCredits (Codex /
+ * Claude reset buttons) and webSessionExpired (the Qoder issue #44 notice).
  */
 export function compactQuotaEntry(entry) {
   if (!entry || typeof entry !== "object") return entry;
   const { raw, ...rest } = entry;
-  return raw?.resetCredits ? { ...rest, raw: { resetCredits: raw.resetCredits } } : rest;
+  if (!raw || typeof raw !== "object") return rest;
+  const kept = {};
+  if (raw.resetCredits) kept.resetCredits = raw.resetCredits;
+  if (raw.webSessionExpired === true) kept.webSessionExpired = true;
+  return Object.keys(kept).length > 0 ? { ...rest, raw: kept } : rest;
 }
 
 export function cachedAtMs(entry) {
@@ -96,7 +101,15 @@ export function isQuotaFresh(entry, now = Date.now(), freshMs = QUOTA_FRESH_MS) 
 
 /** Cached quota entries for these connections, as the page's quotaData shape. */
 export function readQuotaEntries(connections) {
-  const cache = readJson(QUOTA_CACHE_KEY) || {};
+  return selectQuotaEntries(readJson(QUOTA_CACHE_KEY) || {}, connections);
+}
+
+/**
+ * Pure selection over an already-parsed cache. Split out so a refresh round
+ * that persists N entries parses the (potentially large) localStorage blob
+ * ONCE instead of once per entry.
+ */
+export function selectQuotaEntries(cache, connections) {
   const out = {};
   for (const conn of connections || []) {
     if (cache[conn.id]) out[conn.id] = cache[conn.id];
@@ -104,14 +117,54 @@ export function readQuotaEntries(connections) {
   return out;
 }
 
-/** Persist one entry (compacted) and drop anything past QUOTA_CACHE_MAX_AGE_MS. */
-export function writeQuotaEntry(connectionId, entry, now = Date.now()) {
-  const cache = readJson(QUOTA_CACHE_KEY) || {};
+/** In-place insert of one compacted entry + age sweep over the parsed cache. */
+export function insertQuotaEntry(cache, connectionId, entry, now = Date.now()) {
   cache[connectionId] = { ...compactQuotaEntry(entry), cachedAt: new Date(now).toISOString() };
   for (const [id, value] of Object.entries(cache)) {
     if (now - cachedAtMs(value) > QUOTA_CACHE_MAX_AGE_MS) delete cache[id];
   }
+  return cache;
+}
+
+/** Persist one entry (compacted) and drop anything past QUOTA_CACHE_MAX_AGE_MS. */
+export function writeQuotaEntry(connectionId, entry, now = Date.now()) {
+  const cache = readJson(QUOTA_CACHE_KEY) || {};
+  insertQuotaEntry(cache, connectionId, entry, now);
   writeJson(QUOTA_CACHE_KEY, cache);
+}
+
+/**
+ * Persist several entries with ONE read/parse/stringify cycle. A refresh round
+ * lands up to a page of quotas within a few hundred ms; the per-entry version
+ * re-serialized the whole cache for each of them (O(page × cache) main-thread
+ * JSON work right while the cards are painting).
+ */
+export function writeQuotaEntries(entries, now = Date.now()) {
+  const list = Array.isArray(entries) ? entries : Object.entries(entries || []);
+  if (list.length === 0) return;
+  const cache = readJson(QUOTA_CACHE_KEY) || {};
+  for (const [connectionId, entry] of list) {
+    insertQuotaEntry(cache, connectionId, entry, now);
+  }
+  writeJson(QUOTA_CACHE_KEY, cache);
+}
+
+/**
+ * Abort a hung request after `ms`. A stalled /api/usage read used to hold its
+ * limiter slot (and the card's spinner) forever — one dead upstream froze a
+ * quarter of the refresh queue. Returns { signal, done }; callers MUST call
+ * done() in a finally so the timer never outlives the request. Where
+ * AbortSignal.timeout is unavailable the fetch runs unsignalled (old behavior).
+ */
+export function fetchTimeoutSignal(ms) {
+  if (typeof AbortSignal !== "undefined" && typeof AbortSignal.timeout === "function") {
+    const signal = AbortSignal.timeout(ms);
+    return { signal, done: () => {} };
+  }
+  if (typeof AbortController === "undefined") return { signal: undefined, done: () => {} };
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), ms);
+  return { signal: controller.signal, done: () => clearTimeout(timer) };
 }
 
 /**
