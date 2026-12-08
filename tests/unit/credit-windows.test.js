@@ -306,7 +306,9 @@ describe("credit view scope and empty states", () => {
   it("offers a one-click reset to all accounts when the filter has no expiring packs", () => {
     expect(timeline).toMatch(/providerFilter !== "all" && onShowAllAccounts && \(/);
     expect(timeline).toContain('translate("View all accounts")');
-    expect(tracker).toContain("onShowAllAccounts={() => {");
+    // The handler is a stable useCallback now (memoized toolbar/timeline).
+    expect(tracker).toContain("onShowAllAccounts={handleShowAllAccounts}");
+    expect(tracker).toContain("const handleShowAllAccounts = useCallback(() => {");
     expect(tracker).toMatch(/setProviderFilter\("all"\);[\s\S]{0,80}setAccountFilter\("all"\)/);
   });
 

@@ -8,10 +8,14 @@ import {
   compactQuotaEntry,
   connectionsCacheKey,
   createLimiter,
+  fetchTimeoutSignal,
+  insertQuotaEntry,
   isQuotaFresh,
   readConnectionsCache,
   readQuotaEntries,
+  selectQuotaEntries,
   writeConnectionsCache,
+  writeQuotaEntries,
   writeQuotaEntry,
   QUOTA_CACHE_MAX_AGE_MS,
 } from "../../src/app/(dashboard)/dashboard/usage/components/ProviderLimits/quotaPageCache.js";
@@ -57,6 +61,57 @@ describe("quota page cache", () => {
     // Codex reads raw.resetCredits — that one field survives.
     expect(compactQuotaEntry({ quotas: [], raw: { resetCredits: { availableCount: 2 }, other: 1 } }))
       .toEqual({ quotas: [], raw: { resetCredits: { availableCount: 2 } } });
+    // Qoder's issue #44 notice reads raw.webSessionExpired — it must survive
+    // the cache round-trip too, or a cached card silently drops the warning.
+    expect(compactQuotaEntry({ quotas: [], raw: { webSessionExpired: true, packs: "x".repeat(50) } }))
+      .toEqual({ quotas: [], raw: { webSessionExpired: true } });
+    expect(compactQuotaEntry({ quotas: [], raw: { webSessionExpired: false } })).toEqual({ quotas: [] });
+  });
+
+  it("batch write lands every entry with one storage round-trip", () => {
+    const store = installStorage();
+    let writes = 0;
+    const inner = window.localStorage.setItem;
+    window.localStorage.setItem = (k, v) => { writes += 1; inner(k, v); };
+    writeQuotaEntries([
+      ["a", { quotas: [{ name: "A" }] }],
+      ["b", { quotas: [{ name: "B" }], raw: { junk: 1 } }],
+    ]);
+    expect(writes).toBe(1);
+    const got = readQuotaEntries([{ id: "a" }, { id: "b" }]);
+    expect(got.a.quotas[0].name).toBe("A");
+    expect(got.b.raw).toBeUndefined();
+    // Empty batch is a no-op, not a wipe.
+    writeQuotaEntries([]);
+    expect(readQuotaEntries([{ id: "a" }]).a).toBeTruthy();
+    expect(store.size).toBeGreaterThan(0);
+  });
+
+  it("selectQuotaEntries / insertQuotaEntry work on a parsed cache without storage", () => {
+    const cache = {};
+    const now = Date.parse("2026-09-30T12:00:00Z");
+    insertQuotaEntry(cache, "old", { quotas: [] }, now - QUOTA_CACHE_MAX_AGE_MS - 1);
+    insertQuotaEntry(cache, "new", { quotas: [{ name: "N" }] }, now);
+    expect(cache.old).toBeUndefined(); // age sweep ran inside insert
+    const got = selectQuotaEntries(cache, [{ id: "new" }, { id: "missing" }]);
+    expect(Object.keys(got)).toEqual(["new"]);
+  });
+
+  it("fetchTimeoutSignal aborts a hung request and releases its slot", async () => {
+    const { signal, done } = fetchTimeoutSignal(20);
+    expect(signal.aborted).toBe(false);
+    await new Promise((r) => setTimeout(r, 40));
+    expect(signal.aborted).toBe(true);
+    done();
+    // The limiter must keep draining after a timed-out task rejects.
+    const run = createLimiter(1);
+    const hung = run(() => new Promise((_, reject) => {
+      const t = fetchTimeoutSignal(10);
+      setTimeout(() => { t.done(); reject(new Error("timeout")); }, 15);
+    })).catch(() => "timed-out");
+    const next = run(async () => "ran");
+    expect(await hung).toBe("timed-out");
+    expect(await next).toBe("ran");
   });
 
   it("round-trips entries by connection and expires old ones", () => {

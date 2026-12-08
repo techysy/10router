@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useEffect, useCallback, useRef, useMemo, useSyncExternalStore } from "react";
+import { useState, useEffect, useCallback, useRef, useMemo, useSyncExternalStore, memo } from "react";
 import { useSearchParams, useRouter, usePathname } from "next/navigation";
 import Link from "next/link";
 import ProviderIcon from "@/shared/components/ProviderIcon";
@@ -12,30 +12,31 @@ import { classifyConnectionCooldown } from "@/shared/utils/connectionCooldown";
 import { hasCdSyncBadge, isCdSyncedConnection, cdSyncBadgeTitleKey } from "@/shared/utils/cdSyncBadge";
 import { maskPhoneAccount } from "@/shared/utils/maskPhone";
 import {
+  cachedAtMs,
   connectionsCacheKey,
   createLimiter,
+  fetchTimeoutSignal,
   isQuotaFresh,
   readConnectionsCache,
   readQuotaEntries,
+  selectQuotaEntries,
   writeConnectionsCache,
+  writeQuotaEntries,
   writeQuotaEntry,
 } from "./quotaPageCache";
+
 import QuotaTable, { translateQuotaName } from "./QuotaTable";
 import Toggle from "@/shared/components/Toggle";
 import Tooltip from "@/shared/components/Tooltip";
 import {
   parseQuotaData,
-  calculatePercentage,
   filterQuotasByVisibility,
   getHiddenQuotaRows,
-  computeDepletedHiddenKeys,
   getQuotaVisibilityKey,
   getConnectionLabel,
-  getConnectionQuotaRemaining,
   sortVisibleConnections,
   filterQuotaStateByConnections,
   getConnectionsEmptyMessage,
-  getPageSizeLabel,
   getConnectionsPaginationSummary,
   getVisiblePageSummary,
   getSafePagination,
@@ -55,16 +56,13 @@ import {
   AUTO_REFRESH_STORAGE_KEY,
   AUTO_REFRESH_INTERVAL_KEY,
   DEFAULT_REFRESH_INTERVAL_MS,
-  REFRESH_INTERVAL_OPTIONS,
   CONNECTIONS_PAGE_SIZE,
   ACCOUNT_PAGE_SIZE_OPTIONS,
   ACCOUNT_PAGE_SIZE_MAX,
-  ACCOUNT_FILTER_OPTIONS,
-  QUOTA_SORT_OPTIONS,
   sortRequestFromExpiringFirst,
 } from "./utils";
 import Card from "@/shared/components/Card";
-import { translate } from "@/i18n/runtime";
+import { translate, onLocaleChange } from "@/i18n/runtime";
 import { ConfirmModal, EditConnectionModal, Modal } from "@/shared/components";
 import AutoPingScheduleModal from "@/app/(dashboard)/dashboard/providers/[id]/AutoPingScheduleModal";
 import { getScheduleSlotLabels } from "@/shared/services/quotaPingSchedule";
@@ -110,6 +108,11 @@ const KIRO_METHOD_LABELS = {
   imported: "Imported Token",
   api_key: "API Key",
 };
+
+// Shared identity for "nothing configured": a fresh `{}` per settings load
+// invalidated every memoized card's autoPingCfg / connVisibility each round
+// even when nothing changed.
+const EMPTY_CONFIG = Object.freeze({});
 
 const AUTO_PING_SETTINGS_KEYS = {
   claude: "claudeAutoPing",
@@ -242,8 +245,529 @@ const KNOWN_PROVIDER_NAMES = {
   "quwork": "QuWork",
 };
 
-export default function ProviderLimits() {
+// A single quota read may not hold its limiter slot forever: the server-side
+// upstream call can stall well past any sane wait, and with 4 slots one dead
+// connection froze a quarter of the refresh queue behind an endless spinner.
+const QUOTA_FETCH_TIMEOUT_MS = 45_000;
+
+// ─── One quota card ──────────────────────────────────────────────────────────
+// Extracted from the page's map body so it can be memoized: a quota landing,
+// a sibling's loading flip or a toolbar tick re-renders the PAGE, but only the
+// cards whose own props changed re-render here. Everything card-specific
+// arrives pre-scoped (entry / error / busy flags / visibility slice / auto-ping
+// cfg) so the shallow compare is exact; handlers are identity-stable
+// useCallbacks on the page. The copy-feedback hook lives INSIDE the card —
+// page-level `copied` state re-rendered the whole wall twice per ARN copy.
+const QuotaConnectionCard = memo(function QuotaConnectionCard({
+  conn,
+  quota,
+  isCardRefreshing,
+  cardError,
+  connVisibility,
+  autoPingCfg,
+  nestedCycle,
+  isExpanded,
+  quotaSortMode,
+  deletingConnId,
+  togglingConnId,
+  resettingLimitConnId,
+  observeCard,
+  toggleDetails,
+  refreshProvider,
+  refreshExternal,
+  handleDeleteConnection,
+  handleToggleConnectionActive,
+  handleHideQuota,
+  handleShowQuota,
+  handleShowAllQuotas,
+  handleViewClaudeResets,
+  handleViewCodexResetCredits,
+  onRequestReset,
+  onEdit,
+  onSchedule,
+}) {
   const { copied, copy } = useCopyToClipboard();
+  // Memoized cards no longer follow the page's renders, so they subscribe to
+  // locale changes themselves (the page's own translate() calls still re-run
+  // with its render).
+  const [, setLocaleTick] = useState(0);
+  useEffect(() => onLocaleChange(() => setLocaleTick((t) => t + 1)), []);
+
+  const providerPagePath = getProviderPagePath(conn.provider);
+  // Spinner only while a card has NOTHING to show; with cached numbers
+  // it keeps them and only the header refresh icon spins.
+  const isRefreshing = Boolean(isCardRefreshing);
+  const error = cardError || null;
+  const isLoading = !quota && !error;
+
+  // Use table layout for all providers
+  const isInactive = conn.isActive === false;
+  // Classified, not read raw: this pill used to consult conn.testStatus
+  // directly, with no cooldown awareness at all, so a single model's
+  // 429 painted it red and left it red for the whole lock window even
+  // though the account kept serving every other model (issue #46).
+  const connState = classifyConnectionCooldown(conn).state;
+  const isCodex = conn.provider === "codex";
+  const claudeReset = conn.provider === "claude" ? quota?.raw?.resetCredits : null;
+  const resetLabel = isCodex ? "Codex reset credit" : "Claude limit reset";
+  const resetCreditCount = getCodexResetCreditCount(quota);
+  const isResettingLimit = resettingLimitConnId === conn.id;
+  const isDeleting = deletingConnId === conn.id;
+  const rowBusy = isDeleting || togglingConnId === conn.id || isResettingLimit;
+  const rawQuotas = useMemo(() => quota?.quotas || [], [quota]);
+  // One source of truth: rows hidden by "Only with balance" and rows
+  // hidden by the per-row button are both listed in the visibility map
+  // (this card's slice arrives as `connVisibility`), so both surface as
+  // "Hidden:" chips and both can be restored individually.
+  const visibleQuotas = useMemo(
+    () => filterQuotasByVisibility(conn.id, rawQuotas, connVisibility, conn.provider),
+    [conn.id, conn.provider, rawQuotas, connVisibility],
+  );
+  const hiddenQuotaRows = useMemo(
+    () => getHiddenQuotaRows(conn.id, rawQuotas, connVisibility, conn.provider),
+    [conn.id, conn.provider, rawQuotas, connVisibility],
+  );
+  // 逐包明细 lists packs, not the totals the card headline already shows
+  // (总积分, Qoder's 资源包 sum) — see isSummaryRow.
+  const detailQuotas = useMemo(() => detailRows(visibleQuotas), [visibleQuotas]);
+  // Subscription cards already show every row; the toggle only appears
+  // when the card collapsed something (packs summed into the headline).
+  const showDetails = useMemo(() => needsPerPackDetails(visibleQuotas), [visibleQuotas]);
+  // Read-only daily check-in state pushed on a quota row (#77,
+  // CreditDaddy#33 方案 B). Card-level: one signed-in row lights the
+  // badge. false and absent both stay dark — absent means the pusher
+  // could not check, not that the account skipped today.
+  // Stored-value rows render the badge inside QuotaPackBar (beside the
+  // number, minimax-code style) — only badge here when no row does.
+  const checkinRow = useMemo(() => rawQuotas.find((q) => q?.checkinToday === true && q?.isCreditBalance !== true), [rawQuotas]);
+  // 逐包明细展开 = 原始数据（用户拍板：不筛选不改序）；顶部块的分段
+  // 条/剩余总额由 QuotaPackBar 内部聚合（月度并入，作为以重置日为
+  // 到期日的资源包）。
+
+  return (
+    <Card
+      ref={observeCard}
+      data-conn-id={conn.id}
+      padding="none"
+      className={`min-w-0 ${isInactive ? "opacity-60" : ""}`}
+    >
+      <div className="px-3 py-2 border-b border-black/10 dark:border-white/10">
+        <div className="flex items-center justify-between gap-2">
+          <div className="flex items-center gap-2 min-w-0">
+            {/* 图标点击 → 仪表盘内该供应商的管理详情页(/dashboard/providers/[id]):
+                账号/模型/调度都在那里管。官网/控制台外链保留在详情页头部
+                (Web console / Get API Key),不在配额卡片重复出口。解析不到
+                详情页的 provider(自定义推送卡)保持纯图标,不渲染链接。
+                compatible 连接带官网地址 → 站点 favicon 当 logo。 */}
+            {(() => {
+              const favicon = getCompatibleNodeFaviconSrc(conn.providerSpecificData?.website);
+              const iconEl = (
+                <ProviderIcon
+                  src={favicon || `/providers/${conn.provider}.png`}
+                  alt={conn.provider}
+                  size={32}
+                  className="object-contain"
+                  fallbackText={
+                    conn.provider?.slice(0, 2).toUpperCase() || "PR"
+                  }
+                />
+              );
+              if (providerPagePath) {
+                return (
+                  <Link
+                    href={providerPagePath}
+                    title={translate("Open provider page")}
+                    className="w-8 h-8 shrink-0 rounded-md flex items-center justify-center overflow-hidden hover:ring-2 hover:ring-brand-500/40 hover:bg-black/5 dark:hover:bg-white/5 transition-all"
+                  >
+                    {iconEl}
+                  </Link>
+                );
+              }
+              return (
+                <div className="w-8 h-8 shrink-0 rounded-md flex items-center justify-center overflow-hidden">
+                  {iconEl}
+                </div>
+              );
+            })()}
+            <div className="min-w-0">
+              <h3 className="text-sm font-semibold text-text truncate">
+                {KNOWN_PROVIDER_NAMES[conn.provider] || (
+                  <span className="capitalize">{conn.provider}</span>
+                )}
+              </h3>
+              {getConnectionLabel(conn) ? (
+                <p className="text-xs text-text-muted truncate">
+                  {getConnectionLabel(conn)}
+                </p>
+              ) : null}
+              {getConnectionSecondaryLabel(conn) ? (
+                <p className="text-[11px] text-text-muted/80 truncate">
+                  {getConnectionSecondaryLabel(conn)}
+                </p>
+              ) : null}
+              {checkinRow && (
+                <div className="mt-1 flex flex-wrap items-center gap-1">
+                  <span className="inline-flex items-center gap-0.5 rounded-full bg-green-500/10 px-2 py-0.5 text-[10px] font-semibold text-green-600 dark:text-green-400">
+                    <span className="material-symbols-outlined text-[12px]">check_circle</span>
+                    {translate("Checked in today")}
+                    {Number.isInteger(checkinRow.streakDays) && checkinRow.streakDays > 1 && (
+                      <span className="font-normal">
+                        {" · "}{translate("{count}-day streak").replace("{count}", String(checkinRow.streakDays))}
+                      </span>
+                    )}
+                  </span>
+                </div>
+              )}
+              {conn.provider === "kiro" && (
+                <div className="mt-1 flex flex-wrap items-center gap-1">
+                  <span className="rounded-full bg-brand-500/10 px-2 py-0.5 text-[10px] font-semibold text-brand-600 dark:text-brand-300">
+                    {kiroMethodLabel(conn)}
+                  </span>
+                  {kiroRegion(conn) && (
+                    <span className="rounded-full bg-blue-500/10 px-2 py-0.5 text-[10px] font-semibold text-blue-600 dark:text-blue-400">
+                      {kiroRegion(conn)}
+                    </span>
+                  )}
+                  <span
+                    className={`rounded-full px-2 py-0.5 text-[10px] font-semibold ${
+                      isInactive
+                        ? "bg-surface-2 text-text-muted"
+                        : connState === "active" || connState === "success"
+                          ? "bg-green-500/10 text-green-600 dark:text-green-400"
+                          : connState === "partial"
+                            ? "bg-yellow-500/10 text-yellow-600 dark:text-yellow-400"
+                            : connState === "error" || connState === "expired" || connState === "unavailable" || connState === "needs-reauth"
+                              ? "bg-red-500/10 text-red-600 dark:text-red-400"
+                              : "bg-surface-2 text-text-muted"
+                    }`}
+                  >
+                    {isInactive ? "disabled" : (connState === "needs-reauth" ? translate("Needs re-auth") : connState === "partial" ? "partial" : connState || "unknown")}
+                  </span>
+                  {hasCdSyncBadge(conn.provider) && !conn.external && (
+                    <span
+                      className={`rounded-full px-2 py-0.5 text-[10px] font-semibold ${
+                        isCdSyncedConnection(conn) ? "bg-primary/10 text-primary" : "bg-surface-2 text-text-muted"
+                      }`}
+                      title={translate(cdSyncBadgeTitleKey(conn))}
+                    >
+                      {isCdSyncedConnection(conn) ? "CD Sync" : "Native"}
+                    </span>
+                  )}
+                  {conn.providerSpecificData?.profileArn && (
+                    <button
+                      type="button"
+                      onClick={() => copy(conn.providerSpecificData.profileArn, conn.id)}
+                      title={conn.providerSpecificData.profileArn}
+                      className="inline-flex max-w-full items-center gap-1 rounded-full border border-border-subtle px-2 py-0.5 text-[10px] text-text-muted transition-colors hover:text-primary"
+                    >
+                      <span className="material-symbols-outlined text-[12px]">
+                        {copied === conn.id ? "check" : "content_copy"}
+                      </span>
+                      <code className="truncate font-mono">
+                        {conn.providerSpecificData.profileArn}
+                      </code>
+                    </button>
+                  )}
+                </div>
+              )}
+            </div>
+          </div>
+
+          <div className="flex items-center gap-1 shrink-0">
+            {(isCodex || claudeReset) && !conn.external && (
+              <>
+                <Tooltip
+                  text={
+                    resetCreditCount > 0
+                      ? claudeReset
+                        ? `Use your reset now (${resetCreditCount} left, use by ${formatCreditDate(claudeReset.expiresAt)}) · refills ${formatClaudeResetClears(claudeReset.clears)}`
+                        : `Use one ${resetLabel}. Available: ${resetCreditCount}`
+                      : `No ${resetLabel}s available`
+                  }
+                >
+                  <button
+                    type="button"
+                    onClick={() => onRequestReset(conn, resetCreditCount)}
+                    disabled={resetCreditCount <= 0 || isLoading || isRefreshing || rowBusy}
+                    aria-label={
+                      resetCreditCount > 0
+                        ? `Use one ${resetLabel}. ${resetCreditCount} available.`
+                        : `No ${resetLabel}s available`
+                    }
+                    className={`flex h-8 min-w-10 items-center justify-center gap-1 rounded-lg border px-2 text-[11px] font-medium tabular-nums transition-colors focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary/60 disabled:cursor-not-allowed disabled:opacity-60 ${
+                      resetCreditCount > 0
+                        ? "border-primary/30 bg-primary/5 text-primary hover:bg-primary/10"
+                        : "border-black/10 bg-black/[0.02] text-text-muted dark:border-white/10 dark:bg-white/[0.03]"
+                    }`}
+                  >
+                    <span className={`material-symbols-outlined text-[15px] ${isResettingLimit ? "animate-spin" : ""}`}>
+                      {isResettingLimit ? "progress_activity" : "restart_alt"}
+                    </span>
+                    <span>{resetCreditCount}</span>
+                  </button>
+                </Tooltip>
+                <Tooltip text={isCodex ? "View Codex reset credit expiry" : "View Claude Code reset expiry"}>
+                  <button
+                    type="button"
+                    onClick={() => (isCodex ? handleViewCodexResetCredits(conn) : handleViewClaudeResets(conn, claudeReset))}
+                    disabled={isLoading || rowBusy}
+                    aria-label={isCodex ? "View Codex reset credit expiry" : "View Claude Code reset expiry"}
+                    className="flex h-8 w-8 items-center justify-center rounded-lg border border-black/10 text-text-muted transition-colors hover:bg-black/5 hover:text-primary disabled:cursor-not-allowed disabled:opacity-50 dark:border-white/10 dark:hover:bg-white/5"
+                  >
+                    <span className="material-symbols-outlined text-[17px]">schedule</span>
+                  </button>
+                </Tooltip>
+              </>
+            )}
+            {/* Meoo 每日领积分：额度卡不再放手动按钮（与 dumate 卡对齐，
+                2026-11-14 用户反馈）——领取入口在实验性页的自动领取
+                开关（meooCheckin 调度器），供应商详情页连接卡保留手动触发。 */}
+            {AUTO_PING_SETTINGS_KEYS[conn.provider] && conn.authType === "oauth" && (() => {
+              const cfg = autoPingCfg || {};
+              const isReactive = cfg.connections?.[conn.id] === true;
+              const schedule = cfg.schedules?.[conn.id];
+              const isSchedule = schedule?.enabled === true;
+              const isActive = isReactive || isSchedule;
+
+              const activeModes = [];
+              if (isReactive) activeModes.push("On reset");
+              if (isSchedule) {
+                const summary = getScheduleSlotLabels(schedule).join(" / ");
+                activeModes.push(`Scheduled (${summary || "active"})`);
+              }
+              const tooltipText = activeModes.length > 0
+                ? `Auto-ping active: ${activeModes.join(" + ")}. Click to configure.`
+                : conn.provider === "codex"
+                  ? "Auto-starts the next 5h Codex window after reset or on schedule. Click to configure."
+                  : "Auto-starts a new window on quota reset or fixed schedule. Click to configure.";
+
+              return (
+                <Tooltip text={tooltipText}>
+                  <button
+                    type="button"
+                    onClick={() => onSchedule(conn)}
+                    aria-label="Configure auto-ping"
+                    className={`flex h-8 w-8 items-center justify-center rounded-lg transition-colors hover:bg-black/5 dark:hover:bg-white/5 ${isActive ? "text-primary" : "text-text-muted"}`}
+                  >
+                    <span className="material-symbols-outlined text-[18px]">bolt</span>
+                  </button>
+                </Tooltip>
+              );
+            })()}
+            <Tooltip text="Refresh quota">
+              <button
+                type="button"
+                onClick={() => (conn.external ? refreshExternal(conn) : refreshProvider(conn.id, conn.provider, conn.refreshUrl))}
+                disabled={isRefreshing || rowBusy}
+                aria-label="Refresh quota"
+                className="flex h-8 w-8 items-center justify-center rounded-lg hover:bg-black/5 dark:hover:bg-white/5 transition-colors disabled:opacity-50"
+              >
+                <span
+                  className={`material-symbols-outlined text-[18px] text-text-muted ${isRefreshing || isLoading ? "animate-spin" : ""}`}
+                >
+                  refresh
+                </span>
+              </button>
+            </Tooltip>
+            {!conn.external && (
+            <Tooltip text="Edit connection">
+              <button
+                type="button"
+                onClick={() => onEdit(conn)}
+                disabled={rowBusy}
+                aria-label="Edit connection"
+                className="flex h-8 w-8 items-center justify-center rounded-lg hover:bg-black/5 dark:hover:bg-white/5 text-text-muted hover:text-primary transition-colors disabled:opacity-50"
+              >
+                <span className="material-symbols-outlined text-[18px]">
+                  edit
+                </span>
+              </button>
+            </Tooltip>
+            )}
+            <Tooltip text="Delete connection">
+              <button
+                type="button"
+                onClick={() => handleDeleteConnection(conn.id)}
+                disabled={rowBusy}
+                aria-label="Delete connection"
+                className="flex h-8 w-8 items-center justify-center rounded-lg hover:bg-red-500/10 text-red-500 transition-colors disabled:opacity-50"
+              >
+                <span
+                  className={`material-symbols-outlined text-[18px] ${isDeleting ? "animate-pulse" : ""}`}
+                >
+                  delete
+                </span>
+              </button>
+            </Tooltip>
+            {!conn.external && (
+            <div
+              className="inline-flex items-center pl-0.5"
+              title={
+                (conn.isActive ?? true)
+                  ? "Disable connection"
+                  : "Enable connection"
+              }
+            >
+              <Toggle
+                size="sm"
+                checked={conn.isActive ?? true}
+                disabled={rowBusy}
+                onChange={(nextActive) =>
+                  handleToggleConnectionActive(conn.id, nextActive)
+                }
+              />
+            </div>
+            )}
+          </div>
+        </div>
+      </div>
+
+      {/* Multi-pack segmented bar (CreditDaddy visual language): one
+          segment per quota pack, earliest-expiry first; the meta line
+          carries the earliest live pack's remaining + reset date and
+          the connection-wide used/total sums. */}
+      {quota && visibleQuotas.length > 0 && (
+        <div className="px-3 pt-2.5">
+          <QuotaPackBar packs={visibleQuotas} nestedCycle={nestedCycle} />
+        </div>
+      )}
+
+      <div className="px-2 py-1.5">
+        {/* Qoder: a CreditDaddy web session was synced but is no longer
+            usable (expired / owner mismatch). The plan row then falls
+            back to the openapi aggregate, which zeroes out on some
+            accounts — say so instead of showing an unexplained gap
+            vs CreditDaddy (issue #44). */}
+        {quota?.raw?.webSessionExpired === true && (
+          <p className="flex items-center gap-1 px-1 pb-1 text-[11px] text-text-muted" title={translate(
+  'Synced CreditDaddy web session expired — plan credits may read low or missing. Re-export the account from CreditDaddy after logging in to Qoder web again.',
+)}>
+            <span className="material-symbols-outlined shrink-0 text-[11px]">
+              schedule
+            </span>
+            <span className="truncate">
+            {translate(
+              'Synced CreditDaddy web session expired — plan credits may read low or missing. Re-export the account from CreditDaddy after logging in to Qoder web again.',
+            )}
+            </span>
+          </p>
+        )}
+        {/* A failed revalidation keeps the cached numbers and says so,
+            instead of replacing a working card with an error. */}
+        {error && quota && (
+          <p className="px-1 pb-1 text-[11px] text-red-500/80">
+            {translate("Update failed, showing last known")} · {error}
+          </p>
+        )}
+        {isLoading ? (
+          <div className="text-center py-5 text-text-muted">
+            <span className="material-symbols-outlined text-[28px] animate-spin">
+              progress_activity
+            </span>
+          </div>
+        ) : error && !quota ? (
+          <div className="text-center py-5">
+            <span className="material-symbols-outlined text-[28px] text-red-500">
+              error
+            </span>
+            <p className="mt-1.5 text-xs text-text-muted">{error}</p>
+          </div>
+        ) : quota?.message ? (
+          <div className="text-center py-5">
+            <p className="text-xs text-text-muted">{quota.message}</p>
+          </div>
+        ) : (
+          <>
+            {/* QuotaTable renders nothing for an empty list, so a card
+                whose rows are ALL hidden collapsed to a bare "Hidden:"
+                chip row with no body at all — it read as a broken card
+                rather than as a filtered one. Say what happened instead.
+                Every hidden row is reachable from the chips below, so
+                point at them. */}
+            {visibleQuotas.length === 0 && rawQuotas.length > 0 && (
+              <div className="text-center py-5">
+                <span className="material-symbols-outlined text-[28px] text-text-muted opacity-40">
+                  visibility_off
+                </span>
+                <p className="mt-1.5 text-xs text-text-muted">
+                  {translate("All quota rows are hidden — use the chips below to show them")}
+                </p>
+              </div>
+            )}
+            {/* 逐包明细默认收起：展开才渲染 QuotaTable（原始行不筛选
+                不改序）。所有卡都保留该入口——卡片顶部呈现的是聚合与
+                嵌套周期条，原始数据仍可一键查看。 */}
+            {showDetails && (
+              <button
+                type="button"
+                onClick={() => toggleDetails(conn.id)}
+                className="flex w-full items-center gap-1 rounded-lg py-1.5 text-[11px] text-text-muted transition-colors hover:bg-black/5 hover:text-text dark:hover:bg-white/5"
+                aria-expanded={isExpanded}
+              >
+                <span className="material-symbols-outlined text-[14px]">
+                  {isExpanded ? "expand_less" : "expand_more"}
+                </span>
+                {translate("Per-pack details")}
+                <span className="tabular-nums opacity-60">
+                  ({detailQuotas.length})
+                </span>
+              </button>
+            )}
+            {showDetails && isExpanded && (
+              <QuotaTable
+                quotas={detailQuotas}
+                sortMode="default"
+                showSortLabel={
+                  conn.provider === "codex" && quotaSortMode !== "default"
+                }
+                onHideQuota={(quotaRow) => handleHideQuota(conn.id, quotaRow, conn.provider)}
+              />
+            )}
+          </>
+        )}
+        {hiddenQuotaRows.length > 0 && (
+          // Hidden rows are left out of the card's totals too, so they
+          // stay listed even while the details are collapsed. Same row
+          // language as the details: 11px muted, chips restore one row,
+          // "Show all" restores the lot.
+          <div className="mt-1 flex min-w-0 items-center gap-1.5 border-t border-black/5 pt-1.5 text-[11px] text-text-muted dark:border-white/5">
+            <span className="material-symbols-outlined shrink-0 text-[14px]">
+              visibility_off
+            </span>
+            <span className="shrink-0">
+              {translate("Hidden")}
+              <span className="tabular-nums opacity-60"> ({hiddenQuotaRows.length})</span>
+            </span>
+            <div className="flex min-w-0 flex-1 items-center gap-1 overflow-x-auto whitespace-nowrap">
+              {hiddenQuotaRows.map((quotaRow) => (
+                <button
+                  key={getQuotaVisibilityKey(quotaRow)}
+                  type="button"
+                  onClick={() => handleShowQuota(conn.id, quotaRow, conn.provider)}
+                  className="shrink-0 rounded-[3px] bg-black/5 px-1.5 py-px transition-colors hover:bg-black/10 hover:text-text dark:bg-white/5 dark:hover:bg-white/10"
+                  title={translate("Show this quota row")}
+                >
+                  {translateQuotaName(quotaRow.name)}
+                </button>
+              ))}
+            </div>
+            {hiddenQuotaRows.length > 1 && (
+              <button
+                type="button"
+                onClick={() => handleShowAllQuotas(conn.id)}
+                className="shrink-0 rounded-md px-1.5 py-px transition-colors hover:bg-black/5 hover:text-text dark:hover:bg-white/5"
+              >
+                {translate("Show all")}
+              </button>
+            )}
+          </div>
+        )}
+      </div>
+    </Card>
+  );
+});
+
+export default function ProviderLimits() {
   const [connections, setConnections] = useState([]);
   const [quotaData, setQuotaData] = useState({});
   const [loading, setLoading] = useState({});
@@ -368,9 +892,18 @@ export default function ProviderLimits() {
   const intervalRef = useRef(null);
   const countdownRef = useRef(null);
   const tickCountRef = useRef(0);
+  // Refs, not state: the interval callback and the re-entrancy guards must read
+  // the LIVE value without re-creating refreshAll (and with it the timers) on
+  // every refresh round.
+  const refreshingAllRef = useRef(false);
+  const connectionsSeqRef = useRef(0);
 
   const fetchConnections = useCallback(
     async (targetPage = page) => {
+      // Newest-request-wins: switching filters/pages while a fetch is in flight
+      // used to let the SLOWER old response land last and paint page 1's rows
+      // under page 2's pagination (and cache them under the old key).
+      const seq = (connectionsSeqRef.current += 1);
       try {
         const params = new URLSearchParams({
           page: String(targetPage),
@@ -393,6 +926,7 @@ export default function ProviderLimits() {
         if (!response.ok) throw new Error("Failed to fetch connections");
 
         const data = await response.json();
+        if (seq !== connectionsSeqRef.current) return null; // superseded — keep the newer page
         const connectionList = data.connections || [];
         const nextPagination = getSafePagination(data.pagination, pageSize);
         const nextTotals = getSafeTotals(data.totals, connectionList.length);
@@ -415,7 +949,7 @@ export default function ProviderLimits() {
             for (const c of externalSeeds) next[c.id] = c.quota;
             return next;
           });
-          for (const c of externalSeeds) writeQuotaEntry(c.id, c.quota);
+          writeQuotaEntries(externalSeeds.map((c) => [c.id, c.quota]));
         }
         writeConnectionsCache(
           connectionsCacheKey({ page: targetPage, pageSize, accountFilter, providerFilter, expiringFirst }),
@@ -440,17 +974,50 @@ export default function ProviderLimits() {
     [accountFilter, expiringFirst, page, pageSize, providerFilter],
   );
 
+  // Quota landings are batched: one setState + one localStorage write per
+  // flush, not per card. A refresh round returns up to a page of quotas within
+  // a few hundred ms; the per-card version re-rendered the whole wall (and
+  // re-serialized the entire quota cache) once per landing.
+  const quotaWriteBufferRef = useRef(new Map());
+  const quotaFlushTimerRef = useRef(null);
+  const flushQuotaWrites = useCallback(() => {
+    if (quotaFlushTimerRef.current) {
+      clearTimeout(quotaFlushTimerRef.current);
+      quotaFlushTimerRef.current = null;
+    }
+    const buffered = quotaWriteBufferRef.current;
+    if (buffered.size === 0) return;
+    quotaWriteBufferRef.current = new Map();
+    const entries = [...buffered];
+    setQuotaData((prev) => {
+      const next = { ...prev };
+      for (const [id, entry] of entries) next[id] = entry;
+      return next;
+    });
+    writeQuotaEntries(entries);
+  }, []);
+  const queueQuotaWrite = useCallback((connectionId, quotaEntry) => {
+    quotaWriteBufferRef.current.set(connectionId, quotaEntry);
+    if (!quotaFlushTimerRef.current) {
+      quotaFlushTimerRef.current = setTimeout(flushQuotaWrites, 200);
+    }
+  }, [flushQuotaWrites]);
+  useEffect(() => () => {
+    // Unmount: persist whatever landed but never setState after unmount.
+    if (quotaFlushTimerRef.current) clearTimeout(quotaFlushTimerRef.current);
+    const buffered = quotaWriteBufferRef.current;
+    if (buffered.size > 0) writeQuotaEntries([...buffered]);
+  }, []);
+
   // Fetch quota for a specific connection
   const fetchQuota = useCallback(async (connectionId, provider, { force = false } = {}) => {
     setLoading((prev) => ({ ...prev, [connectionId]: true }));
-    setErrors((prev) => ({ ...prev, [connectionId]: null }));
+    setErrors((prev) => (prev[connectionId] == null ? prev : { ...prev, [connectionId]: null }));
 
+    const { signal, done } = fetchTimeoutSignal(QUOTA_FETCH_TIMEOUT_MS);
     try {
-      console.log(
-        `[ProviderLimits] Fetching quota for ${provider} (${connectionId})`,
-      );
       const url = `/api/usage/${connectionId}${force ? "?force=1" : ""}`;
-      const response = await fetch(url);
+      const response = await fetch(url, { signal });
 
       if (!response.ok) {
         const errorData = await response.json().catch(() => ({}));
@@ -476,11 +1043,7 @@ export default function ProviderLimits() {
             message: errorMsg,
             cachedAt: new Date().toISOString(),
           };
-          setQuotaData((prev) => ({
-            ...prev,
-            [connectionId]: quotaEntry,
-          }));
-          writeQuotaEntry(connectionId, quotaEntry);
+          queueQuotaWrite(connectionId, quotaEntry);
           return;
         }
 
@@ -488,7 +1051,6 @@ export default function ProviderLimits() {
       }
 
       const data = await response.json();
-      console.log(`[ProviderLimits] Got quota for ${provider}:`, data);
 
       // Parse quota data using provider-specific parser
       const parsedQuotas = parseQuotaData(provider, data);
@@ -501,24 +1063,24 @@ export default function ProviderLimits() {
         cachedAt: new Date().toISOString(),
       };
 
-      setQuotaData((prev) => ({
-        ...prev,
-        [connectionId]: quotaEntry,
-      }));
-      writeQuotaEntry(connectionId, quotaEntry);
+      queueQuotaWrite(connectionId, quotaEntry);
     } catch (error) {
       console.error(
         `[ProviderLimits] Error fetching quota for ${provider} (${connectionId}):`,
         error,
       );
+      const message = error?.name === "TimeoutError"
+        ? "Quota request timed out"
+        : error?.message || "Failed to fetch quota";
       setErrors((prev) => ({
         ...prev,
-        [connectionId]: error.message || "Failed to fetch quota",
+        [connectionId]: message,
       }));
     } finally {
-      setLoading((prev) => ({ ...prev, [connectionId]: false }));
+      done();
+      setLoading((prev) => (prev[connectionId] === false ? prev : { ...prev, [connectionId]: false }));
     }
-  }, []);
+  }, [queueQuotaWrite]);
 
   // ─── Lazy revalidation ────────────────────────────────────────────────
   // Cards paint from the browser cache (quotaPageCache.js); the network only
@@ -604,25 +1166,32 @@ export default function ProviderLimits() {
   // mirrored at /api/providers/client — POST it first so the pusher measures
   // again and re-pushes, then the usage read below picks up the fresh numbers.
   // Without a claim (or on older pushes) this is exactly the old behavior.
+  // Reads fetchQuota through the ref (not the closure) so its identity never
+  // changes — every card receives it as a prop, and a new function per render
+  // would defeat the card memo on exactly the renders it exists to skip.
   const refreshProvider = useCallback(
     async (connectionId, provider, refreshUrl) => {
       if (refreshUrl) {
         // Spin the button through the callback POST too — fetchQuota below
         // only owns the loading flag for its own read. A pusher on the LAN
         // can take seconds to measure-and-repush; without this the row looks
-        // dead until the read starts.
+        // dead until the read starts. Bounded: an unreachable pusher must not
+        // pin the spinner until the browser's own (minutes-long) TCP timeout.
         setLoading((prev) => ({ ...prev, [connectionId]: true }));
+        const { signal, done } = fetchTimeoutSignal(8_000);
         try {
-          await fetch(refreshUrl, { method: "POST", mode: "cors" });
+          await fetch(refreshUrl, { method: "POST", mode: "cors", signal });
         } catch {
           // Pusher unreachable (CD off, expired sig) — fall through and show
           // the last known snapshot instead of failing the whole refresh.
+        } finally {
+          done();
         }
       }
-      await fetchQuota(connectionId, provider, { force: true });
+      await fetchQuotaRef.current(connectionId, provider, { force: true });
       setLastUpdated(new Date());
     },
-    [fetchQuota],
+    [],
   );
 
   // External pushed cards (CreditDaddy et al.): refresh = ask the pusher to
@@ -631,38 +1200,56 @@ export default function ProviderLimits() {
   // never carry it) fall back to the old re-read-only behavior, so nothing
   // here can dereference a missing URL. Connection-card refresh
   // (refreshProvider / usage API) is a separate path and stays untouched.
+  const fetchConnectionsRef = useRef(fetchConnections);
+  useEffect(() => {
+    fetchConnectionsRef.current = fetchConnections;
+  }, [fetchConnections]);
+  const pageRef = useRef(page);
+  useEffect(() => {
+    pageRef.current = page;
+  }, [page]);
+
   const refreshExternal = useCallback(
     async (conn) => {
       setLoading((prev) => ({ ...prev, [conn.id]: true }));
+      const { signal, done } = fetchTimeoutSignal(8_000);
       try {
         if (conn.refreshUrl) {
-          await fetch(conn.refreshUrl, { method: "POST", mode: "cors" });
+          await fetch(conn.refreshUrl, { method: "POST", mode: "cors", signal });
         }
       } catch {
         // Pusher unreachable (CD off, expired sig, blocked mixed content) —
         // keep the last known numbers and just re-read the snapshot below.
       } finally {
+        done();
         setLoading((prev) => ({ ...prev, [conn.id]: false }));
       }
-      await fetchConnections(page);
+      await fetchConnectionsRef.current(pageRef.current);
       setLastUpdated(new Date());
     },
-    [fetchConnections, page],
+    [],
   );
+
+  const resettingLimitRef = useRef(null);
+  const quotaDataRef = useRef(quotaData);
+  useEffect(() => {
+    quotaDataRef.current = quotaData;
+  }, [quotaData]);
 
   const handleResetLimit = useCallback(
     async (connectionId, provider) => {
-      if ((provider !== "codex" && provider !== "claude") || resettingLimitId) return;
+      if ((provider !== "codex" && provider !== "claude") || resettingLimitRef.current) return;
 
+      resettingLimitRef.current = connectionId;
       setResettingLimitId(connectionId);
-      setErrors((prev) => ({ ...prev, [connectionId]: null }));
+      setErrors((prev) => (prev[connectionId] == null ? prev : { ...prev, [connectionId]: null }));
 
       try {
         const response = provider === "claude"
           ? await fetch(`/api/usage/${connectionId}/claude-reset`, {
             method: "POST",
             headers: { "Content-Type": "application/json" },
-            body: JSON.stringify({ grantId: quotaData[connectionId]?.raw?.resetCredits?.nextGrantId }),
+            body: JSON.stringify({ grantId: quotaDataRef.current[connectionId]?.raw?.resetCredits?.nextGrantId }),
           })
           : await fetch(`/api/usage/${connectionId}/codex-reset-credits`, { method: "POST" });
         const result = await response.json().catch(() => ({}));
@@ -671,15 +1258,16 @@ export default function ProviderLimits() {
           throw new Error(result.message || result.error || result.code || "Failed to reset limit");
         }
 
-        await fetchQuota(connectionId, provider, { force: true });
+        await fetchQuotaRef.current(connectionId, provider, { force: true });
         setLastUpdated(new Date());
       } catch (error) {
         setErrors((prev) => ({ ...prev, [connectionId]: error.message || "Failed to reset limit" }));
       } finally {
+        resettingLimitRef.current = null;
         setResettingLimitId(null);
       }
     },
-    [fetchQuota, resettingLimitId, quotaData],
+    [],
   );
 
   // Claude grants already arrive with the usage read; no extra fetch
@@ -760,7 +1348,7 @@ export default function ProviderLimits() {
                 }
               }
 
-              await reconcileConnectionsPage(fetchConnections, page);
+              await reconcileConnectionsPage(fetchConnectionsRef.current, pageRef.current);
             }
           } catch (error) {
             console.error("Error deleting connection:", error);
@@ -770,7 +1358,7 @@ export default function ProviderLimits() {
         },
       });
     },
-    [fetchConnections, page],
+    [],
   );
 
   const handleToggleConnectionActive = useCallback(
@@ -783,11 +1371,7 @@ export default function ProviderLimits() {
           body: JSON.stringify({ isActive }),
         });
         if (res.ok) {
-          setQuotaData((prev) => {
-            const next = { ...prev };
-            return next;
-          });
-          await reconcileConnectionsPage(fetchConnections, page);
+          await reconcileConnectionsPage(fetchConnectionsRef.current, pageRef.current);
         }
       } catch (error) {
         console.error("Error updating connection status:", error);
@@ -795,14 +1379,20 @@ export default function ProviderLimits() {
         setTogglingId(null);
       }
     },
-    [fetchConnections, page],
+    [],
   );
+
+  const selectedConnectionRef = useRef(selectedConnection);
+  useEffect(() => {
+    selectedConnectionRef.current = selectedConnection;
+  }, [selectedConnection]);
 
   const handleUpdateConnection = useCallback(
     async (formData) => {
-      if (!selectedConnection?.id) return;
-      const connectionId = selectedConnection.id;
-      const provider = selectedConnection.provider;
+      const selected = selectedConnectionRef.current;
+      if (!selected?.id) return;
+      const connectionId = selected.id;
+      const provider = selected.provider;
       try {
         const res = await fetch(`/api/providers/${connectionId}`, {
           method: "PUT",
@@ -810,18 +1400,18 @@ export default function ProviderLimits() {
           body: JSON.stringify(formData),
         });
         if (res.ok) {
-          await fetchConnections();
+          await fetchConnectionsRef.current();
           setShowEditModal(false);
           setSelectedConnection(null);
           if (USAGE_SUPPORTED_PROVIDERS.includes(provider)) {
-            await fetchQuota(connectionId, provider);
+            await fetchQuotaRef.current(connectionId, provider);
           }
         }
       } catch (error) {
         console.error("Error saving connection:", error);
       }
     },
-    [selectedConnection, fetchConnections, fetchQuota],
+    [],
   );
 
   useEffect(() => {
@@ -839,8 +1429,11 @@ export default function ProviderLimits() {
     };
   }, []);
 
-  const refreshAll = useCallback(async (force = false) => {
-    if (refreshingAll) return;
+  const refreshAll = useCallback(async (force = false, targetPage = pageRef.current) => {
+    // Ref guard: `refreshingAll` state in the closure went stale between the
+    // interval firing and React committing, letting two rounds overlap.
+    if (refreshingAllRef.current) return;
+    refreshingAllRef.current = true;
 
     setRefreshingAll(true);
     setCountdown(60);
@@ -852,7 +1445,7 @@ export default function ProviderLimits() {
       force || conn.provider !== "claude" || tick % claudeEvery === 0;
 
     try {
-      const visibleConnections = await fetchConnections(page);
+      const visibleConnections = await fetchConnections(targetPage);
       if (!visibleConnections) return; // fetch failed — keep the last-known page
 
       // Cards keep their last numbers while they refresh (the header icon
@@ -872,9 +1465,13 @@ export default function ProviderLimits() {
     } catch (error) {
       console.error("Error refreshing all providers:", error);
     } finally {
+      refreshingAllRef.current = false;
       setRefreshingAll(false);
     }
-  }, [refreshingAll, fetchConnections, scheduleQuotaFetches, page]);
+    // No `refreshingAll`/`page` deps: both are read live (ref / default arg).
+    // Depending on them re-created this callback — and tore down + restarted
+    // the auto-refresh timers — on every refresh round and every page change.
+  }, [fetchConnections, scheduleQuotaFetches]);
 
   useEffect(() => {
     let cancelled = false;
@@ -907,10 +1504,20 @@ export default function ProviderLimits() {
       setErrors((prev) =>
         filterQuotaStateByConnections(prev, visibleConnections),
       );
-      setQuotaData((prev) => ({
-        ...stored,
-        ...filterQuotaStateByConnections(prev, visibleConnections),
-      }));
+      // Live entries win over the disk cache, and entries that landed DURING
+      // the fetch (a batched flush) win over both. The old spread put `stored`
+      // last-ish and silently reverted any fresh landing to its cached copy —
+      // which also re-marked it stale for the skipFreshFrom pass below.
+      setQuotaData((prev) => {
+        const cached = selectQuotaEntries(stored, visibleConnections);
+        const live = filterQuotaStateByConnections(prev, visibleConnections);
+        const next = { ...cached };
+        for (const [id, entry] of Object.entries(live)) {
+          const disk = cached[id];
+          if (!disk || cachedAtMs(entry) >= cachedAtMs(disk)) next[id] = entry;
+        }
+        return next;
+      });
 
       await scheduleQuotaFetches(visibleConnections, { skipFreshFrom: stored });
       if (!cancelled) setLastUpdated(new Date());
@@ -957,14 +1564,28 @@ export default function ProviderLimits() {
     fetch("/api/settings", { cache: "no-store" })
       .then((r) => (r.ok ? r.json() : {}))
       .then((s) => {
-        setAutoPingConfigs({
-          claude: s?.claudeAutoPing || {},
-          codex: s?.codexAutoPing || {},
+        setAutoPingConfigs((prev) => {
+          const claude = s?.claudeAutoPing || EMPTY_CONFIG;
+          const codex = s?.codexAutoPing || EMPTY_CONFIG;
+          // JSON is parsed fresh each load, so compare by VALUE — reference
+          // equality would never hold and every load would still mint new
+          // objects for unchanged configs.
+          const same = (a, b) => a === b || JSON.stringify(a) === JSON.stringify(b);
+          return same(prev.claude, claude) && same(prev.codex, codex) ? prev : { claude, codex };
         });
-        setQuotaVisibility(s?.quotaVisibility || {});
+        const vis = s?.quotaVisibility || EMPTY_CONFIG;
+        // Compare against the LIVE map (ref): an edit made between this fetch
+        // and its landing must not be clobbered by the older server snapshot,
+        // and an identical-by-value copy must not mint a fresh object — that
+        // would re-slice every card's visibility and re-render the wall for
+        // nothing on each settings load.
+        const prevVis = quotaVisibilityRef.current;
+        if (JSON.stringify(prevVis) !== JSON.stringify(vis)) {
+          applyVisibilityMap(vis);
+        }
       })
       .catch(() => {});
-  }, []);
+  }, [applyVisibilityMap]);
 
   const handleSaveAutoPing = useCallback(async (connectionId, provider, { reactive, schedule }) => {
     const settingsKey = AUTO_PING_SETTINGS_KEYS[provider];
@@ -998,19 +1619,48 @@ export default function ProviderLimits() {
     }
   }, [autoPingConfigs]);
 
-  const updateQuotaVisibility = useCallback(async (nextVisibility, previousVisibility) => {
-    setQuotaVisibility(nextVisibility);
-    try {
+  // ─── Visibility persistence: compute purely, PATCH in order ──────────
+  // The map is mirrored in a ref so every edit computes from the LIVE map
+  // (a burst of chip clicks in one tick each sees the previous edit) while the
+  // setState updater stays pure — React may invoke updaters more than once,
+  // and the old PATCH-inside-the-updater shape fired duplicate writes.
+  const quotaVisibilityRef = useRef(quotaVisibility);
+  const applyVisibilityMap = useCallback((next) => {
+    quotaVisibilityRef.current = next;
+    setQuotaVisibility(next);
+  }, []);
+  // No ref-sync effect here: every writer (edits, settings load) installs
+  // through applyVisibilityMap, which updates ref and state together. A sync
+  // effect would run AFTER an edit's synchronous ref write and clobber it back
+  // to the pre-click state — the next click would then compute from the stale
+  // map and silently drop the previous edit.
+
+  // PATCHes go through one promise chain: a burst of clicks used to fire N
+  // concurrent PATCHes whose arrival order at the server was arbitrary — a
+  // stale snapshot landing last silently reverted the newer edits on disk.
+  const visibilityPatchChainRef = useRef(Promise.resolve());
+  const enqueueVisibilityPatch = useCallback((snapshot) => {
+    const send = async () => {
       const response = await fetch("/api/settings", {
         method: "PATCH",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ quotaVisibility: nextVisibility }),
+        body: JSON.stringify({ quotaVisibility: snapshot }),
       });
       if (!response.ok) throw new Error("Failed to update quota visibility");
-    } catch (error) {
-      console.error("Error updating quota visibility:", error);
-      setQuotaVisibility(previousVisibility);
-    }
+    };
+    const result = visibilityPatchChainRef.current.then(send, send);
+    visibilityPatchChainRef.current = result.then(
+      () => true,
+      (error) => {
+        console.error("Error updating quota visibility:", error);
+        // Surface the failure; keep the optimistic map. Rolling back to the
+        // pre-click snapshot used to wipe every click made AFTER the failed
+        // one, and re-installing identical content would bail out of the
+        // re-render anyway. The next successful PATCH persists the live map.
+        return false;
+      },
+    );
+    return result;
   }, []);
 
   /**
@@ -1021,35 +1671,20 @@ export default function ProviderLimits() {
    * clicks lands in the same tick — every handler would then compute its edit
    * from the same pre-click snapshot and the last PATCH would win, silently
    * discarding the rest. That is why clicking five chips only restored two rows.
-   * Taking the updater form of setState makes each edit see the previous one.
+   * The ref mirror makes each edit see the previous one synchronously.
    */
   const editQuotaVisibility = useCallback((connectionId, mutate) => {
     if (!connectionId) return;
-    setQuotaVisibility((current) => {
-      const entryVisibility = current[connectionId] || {};
-      const nextHidden = mutate(new Set(entryVisibility.hidden || []));
-      const next = {
-        ...current,
-        [connectionId]: { ...entryVisibility, hidden: [...nextHidden] },
-      };
-      // Persist the map we are actually installing. Failures roll the UI back
-      // to the snapshot this edit started from.
-      void (async () => {
-        try {
-          const response = await fetch("/api/settings", {
-            method: "PATCH",
-            headers: { "Content-Type": "application/json" },
-            body: JSON.stringify({ quotaVisibility: next }),
-          });
-          if (!response.ok) throw new Error("Failed to update quota visibility");
-        } catch (error) {
-          console.error("Error updating quota visibility:", error);
-          setQuotaVisibility(current);
-        }
-      })();
-      return next;
-    });
-  }, []);
+    const current = quotaVisibilityRef.current;
+    const entryVisibility = current[connectionId] || {};
+    const nextHidden = mutate(new Set(entryVisibility.hidden || []));
+    const next = {
+      ...current,
+      [connectionId]: { ...entryVisibility, hidden: [...nextHidden] },
+    };
+    applyVisibilityMap(next);
+    void enqueueVisibilityPatch(next);
+  }, [applyVisibilityMap, enqueueVisibilityPatch]);
 
   // Antigravity rows are family groups (gemini/claude); toggling the group also
   // clears stale per-model keys so the group row and its members never disagree.
@@ -1093,45 +1728,33 @@ export default function ProviderLimits() {
   }, [editQuotaVisibility]);
 
   /**
-   * Bulk-apply a hidden-list to every given connection, through the same
-   * setState updater the per-row buttons use, so a bulk click and a row click in
-   * the same tick cannot lose each other.
+   * Bulk-apply a hidden-list to every given connection, against the same live
+   * ref mirror the per-row buttons use, so a bulk click and a row click in the
+   * same tick cannot lose each other — and the PATCH goes through the same
+   * ordered chain.
    */
   const applyVisibilityToConnections = useCallback((connectionIds, buildHidden) => {
     if (!connectionIds.length) return;
-    setQuotaVisibility((current) => {
-      const next = { ...current };
-      let changed = false;
-      for (const connId of connectionIds) {
-        const entryVisibility = next[connId] || {};
-        const hiddenList = buildHidden(connId, entryVisibility);
-        if (hiddenList === null) continue; // nothing to change
-        const prevHidden = entryVisibility.hidden || [];
-        if (
-          hiddenList.length !== prevHidden.length ||
-          hiddenList.some((k, i) => k !== prevHidden[i])
-        ) {
-          next[connId] = { ...entryVisibility, hidden: hiddenList };
-          changed = true;
-        }
+    const current = quotaVisibilityRef.current;
+    const next = { ...current };
+    let changed = false;
+    for (const connId of connectionIds) {
+      const entryVisibility = next[connId] || {};
+      const hiddenList = buildHidden(connId, entryVisibility);
+      if (hiddenList === null) continue; // nothing to change
+      const prevHidden = entryVisibility.hidden || [];
+      if (
+        hiddenList.length !== prevHidden.length ||
+        hiddenList.some((k, i) => k !== prevHidden[i])
+      ) {
+        next[connId] = { ...entryVisibility, hidden: hiddenList };
+        changed = true;
       }
-      if (!changed) return current;
-      void (async () => {
-        try {
-          const response = await fetch("/api/settings", {
-            method: "PATCH",
-            headers: { "Content-Type": "application/json" },
-            body: JSON.stringify({ quotaVisibility: next }),
-          });
-          if (!response.ok) throw new Error("Failed to update quota visibility");
-        } catch (error) {
-          console.error("Error updating quota visibility:", error);
-          setQuotaVisibility(current);
-        }
-      })();
-      return next;
-    });
-  }, []);
+    }
+    if (!changed) return;
+    applyVisibilityMap(next);
+    void enqueueVisibilityPatch(next);
+  }, [applyVisibilityMap, enqueueVisibilityPatch]);
 
   /**
    * "Only with balance": hide every zero-balance row across the current
@@ -1149,9 +1772,23 @@ export default function ProviderLimits() {
    * and referencing it from here would be a temporal-dead-zone error.
    */
 
-  // Auto-refresh interval
+  // Auto-refresh + countdown, ONE effect owning both timers. The old split
+  // (interval effect + visibilitychange listener) leaked: the listener resumed
+  // intervals WITHOUT clearing whatever the effect had just (re)started, so a
+  // tab hide/show around any dep change stacked a second refresh loop — two
+  // round-trips per tick, drifting countdowns. Restarting now always goes
+  // through the same cleanup. `refreshAll` reads live refs, so it is read
+  // through a ref here too and dep churn never touches the timers.
+  const refreshAllRef = useRef(refreshAll);
   useEffect(() => {
-    if (!hasHydratedAutoRefresh || !autoRefresh) {
+    refreshAllRef.current = refreshAll;
+  }, [refreshAll]);
+
+  useEffect(() => {
+    if (!hasHydratedAutoRefresh || !autoRefresh) return undefined;
+
+    const intervalSec = Math.floor(refreshIntervalMs / 1000);
+    const stop = () => {
       if (intervalRef.current) {
         clearInterval(intervalRef.current);
         intervalRef.current = null;
@@ -1160,62 +1797,47 @@ export default function ProviderLimits() {
         clearInterval(countdownRef.current);
         countdownRef.current = null;
       }
-      return;
-    }
-
-    const intervalSec = Math.floor(refreshIntervalMs / 1000);
-    setCountdown(intervalSec);
-
-    // Main refresh interval
-    intervalRef.current = setInterval(() => {
-      refreshAll();
+    };
+    const start = () => {
+      stop();
       setCountdown(intervalSec);
-    }, refreshIntervalMs);
+      intervalRef.current = setInterval(() => {
+        refreshAllRef.current();
+        setCountdown(intervalSec);
+      }, refreshIntervalMs);
+      countdownRef.current = setInterval(() => {
+        setCountdown((prev) => (prev <= 1 ? intervalSec : prev - 1));
+      }, 1000);
+    };
+    const onVisibility = () => {
+      if (document.hidden) stop();
+      else start();
+    };
 
-    // Countdown interval
-    countdownRef.current = setInterval(() => {
-      setCountdown((prev) => {
-        if (prev <= 1) return intervalSec;
-        return prev - 1;
-      });
-    }, 1000);
-
+    // A tab hidden at mount stays paused until it is shown.
+    if (!document.hidden) start();
+    document.addEventListener("visibilitychange", onVisibility);
     return () => {
-      if (intervalRef.current) clearInterval(intervalRef.current);
-      if (countdownRef.current) clearInterval(countdownRef.current);
+      document.removeEventListener("visibilitychange", onVisibility);
+      stop();
     };
-  }, [autoRefresh, refreshAll, hasHydratedAutoRefresh, refreshIntervalMs]);
+  }, [autoRefresh, hasHydratedAutoRefresh, refreshIntervalMs]);
 
-  // Pause auto-refresh when tab is hidden (Page Visibility API)
-  useEffect(() => {
-    const handleVisibilityChange = () => {
-      const intervalSec = Math.floor(refreshIntervalMs / 1000);
-      if (document.hidden) {
-        if (intervalRef.current) {
-          clearInterval(intervalRef.current);
-          intervalRef.current = null;
-        }
-        if (countdownRef.current) {
-          clearInterval(countdownRef.current);
-          countdownRef.current = null;
-        }
-      } else if (autoRefresh && hasHydratedAutoRefresh) {
-        // Resume auto-refresh when tab becomes visible
-        intervalRef.current = setInterval(() => {
-          refreshAll();
-          setCountdown(intervalSec);
-        }, refreshIntervalMs);
-        countdownRef.current = setInterval(() => {
-          setCountdown((prev) => (prev <= 1 ? intervalSec : prev - 1));
-        }, 1000);
-      }
-    };
-
-    document.addEventListener("visibilitychange", handleVisibilityChange);
-    return () => {
-      document.removeEventListener("visibilitychange", handleVisibilityChange);
-    };
-  }, [autoRefresh, refreshAll, hasHydratedAutoRefresh, refreshIntervalMs]);
+  // Per-connection visibility slices: `connVisibilitySlices[id]` keeps its
+  // reference while THAT connection's entry (and the legacy provider entry)
+  // are unchanged, so one card's hide/show click no longer invalidates every
+  // other card's memo. Undefined = nothing hidden for the connection; the
+  // helpers treat an absent entry exactly like an empty one.
+  const connVisibilitySlices = useMemo(() => {
+    const out = {};
+    for (const conn of connections) {
+      const own = quotaVisibility[conn.id];
+      const legacy = conn.provider !== conn.id ? quotaVisibility[conn.provider] : undefined;
+      if (!own && !legacy) continue;
+      out[conn.id] = legacy ? { [conn.id]: own, [conn.provider]: legacy } : { [conn.id]: own };
+    }
+    return out;
+  }, [connections, quotaVisibility]);
 
   // The hourglass sort must rank on the SAME rows the card prints, and the card
   // only ever counts VISIBLE rows (`QuotaPackBar packs={visibleQuotas}`). Hiding
@@ -1295,12 +1917,16 @@ export default function ProviderLimits() {
     return list;
   }, [sortedConnections, showExternalCards, hideNoQuota, hideZeroBalance, loading, errors, quotaData]);
 
+  const bulkTogglingRef = useRef(false);
   const bulkSetActive = useCallback(
     async (targetIds, isActive) => {
-      if (!targetIds.length || bulkToggling) return;
+      if (!targetIds.length || bulkTogglingRef.current) return;
+      bulkTogglingRef.current = true;
       setBulkToggling(true);
       try {
-        await Promise.all(
+        // allSettled, not all: one rejected PUT used to abort the reconcile
+        // and leave the wall showing pre-toggle state for every account.
+        const results = await Promise.allSettled(
           targetIds.map((id) =>
             fetch(`/api/providers/${id}`, {
               method: "PUT",
@@ -1309,31 +1935,79 @@ export default function ProviderLimits() {
             }),
           ),
         );
-        await reconcileConnectionsPage(fetchConnections, page);
-      } catch (error) {
-        console.error("Error bulk toggling connections:", error);
+        for (const r of results) {
+          if (r.status === "rejected") console.error("Error bulk toggling connections:", r.reason);
+        }
+        await reconcileConnectionsPage(fetchConnectionsRef.current, pageRef.current);
       } finally {
+        bulkTogglingRef.current = false;
         setBulkToggling(false);
       }
     },
-    [bulkToggling, fetchConnections, page],
+    [],
   );
 
-  const handleDisableDepleted = () => {
+  const handleDisableDepleted = useCallback(() => {
     // External cards have no isActive to flip (PUT /api/providers/<id> would
     // 404 on an `ext:` id — the row exists only in _meta).
     const ids = sortedConnections
       .filter((c) => !c.external && (c.isActive ?? true) && isConnectionDepleted(c, quotaData))
       .map((c) => c.id);
     bulkSetActive(ids, false);
-  };
+  }, [sortedConnections, quotaData, bulkSetActive]);
 
-  const handleEnableAvailable = () => {
+  const handleEnableAvailable = useCallback(() => {
     const ids = sortedConnections
       .filter((c) => !c.external && !(c.isActive ?? true) && !isConnectionDepleted(c, quotaData))
       .map((c) => c.id);
     bulkSetActive(ids, true);
-  };
+  }, [sortedConnections, quotaData, bulkSetActive]);
+
+  // ─── Stable toolbar wiring ────────────────────────────────────────────
+  // QuotaToolbar is memoized; every handler it receives must be a useCallback
+  // (inline arrows here re-created all of them on each quota landing and
+  // defeated the memo). Filters read their live value through refs so the
+  // callbacks never change identity.
+  const providerFilterRef = useRef(providerFilter);
+  const accountFilterRef = useRef(accountFilter);
+  const trackerViewRef = useRef(trackerView);
+  useEffect(() => {
+    providerFilterRef.current = providerFilter;
+    accountFilterRef.current = accountFilter;
+    trackerViewRef.current = trackerView;
+  }, [providerFilter, accountFilter, trackerView]);
+
+  const handleProviderChange = useCallback((provider) => {
+    if (shouldResetPage(providerFilterRef.current, provider)) setPage(1);
+    setProviderFilter(provider);
+  }, [setProviderFilter]);
+  const handleAccountChange = useCallback((value) => {
+    if (shouldResetPage(accountFilterRef.current, value)) setPage(1);
+    setAccountFilter(value);
+  }, []);
+  const handleToggleExpiringFirst = useCallback(() => setExpiringFirst((prev) => !prev), []);
+  const handleToggleAutoRefresh = useCallback(() => setAutoRefresh((prev) => !prev), []);
+  const handleOpenPreferences = useCallback(() => setShowPreferencesModal(true), []);
+  const handleRefreshAllClick = useCallback(() => {
+    if (trackerViewRef.current === "cards") refreshAllRef.current(true);
+    else setWindowsRefreshKey((k) => k + 1);
+  }, []);
+  const handleRequestReset = useCallback((connection, resetCreditCount) => {
+    setResetConfirmState({ connection, resetCreditCount });
+  }, []);
+  const handleEditConnection = useCallback((connection) => {
+    setSelectedConnection(connection);
+    setShowEditModal(true);
+  }, []);
+  const handleShowAllAccounts = useCallback(() => {
+    setPage(1);
+    setProviderFilter("all");
+    setAccountFilter("all");
+  }, [setProviderFilter]);
+  const countdownNode = useMemo(
+    () => <RefreshCountdown autoRefresh={autoRefresh} refreshIntervalMs={refreshIntervalMs} />,
+    [autoRefresh, refreshIntervalMs],
+  );
 
   const selectedProviderLabel =
     providerFilter === "all" ? "All providers" : providerFilter;
@@ -1361,7 +2035,6 @@ export default function ProviderLimits() {
   const viewFilterActive = renderConnections.length !== sortedConnections.length;
   const visiblePageSummary = getVisiblePageSummary(renderConnections.length, pageSize, showingRange);
   const isCustomPageSize = !ACCOUNT_PAGE_SIZE_OPTIONS.includes(pageSize);
-  const pageSizeLabel = getPageSizeLabel(pageSize, isCustomPageSize);
 
   const emptyStateNode = !connectionsLoading && !hasEligibleConnections ? (
     <Card padding="lg">
@@ -1402,36 +2075,26 @@ export default function ProviderLimits() {
         providerFilter={providerFilter}
         providerOptions={providerOptions}
         providerLabel={providerFilter === "all" ? translate("All providers") : selectedProviderLabel}
-        onProviderChange={(provider) => {
-          if (shouldResetPage(providerFilter, provider)) setPage(1);
-          setProviderFilter(provider);
-        }}
+        onProviderChange={handleProviderChange}
         accountFilter={accountFilter}
-        onAccountChange={(value) => {
-          if (shouldResetPage(accountFilter, value)) setPage(1);
-          setAccountFilter(value);
-        }}
+        onAccountChange={handleAccountChange}
         showCodexSort={providerFilter === "codex"}
         quotaSortMode={quotaSortMode}
         onQuotaSortChange={setQuotaSortMode}
         expiringFirst={expiringFirst}
-        onToggleExpiringFirst={() => setExpiringFirst((prev) => !prev)}
+        onToggleExpiringFirst={handleToggleExpiringFirst}
         onDisableDepleted={handleDisableDepleted}
         onEnableAvailable={handleEnableAvailable}
         bulkToggling={bulkToggling}
         autoRefresh={autoRefresh}
-        onToggleAutoRefresh={() => setAutoRefresh((prev) => !prev)}
-        countdown={<RefreshCountdown autoRefresh={autoRefresh} refreshIntervalMs={refreshIntervalMs} />}
+        onToggleAutoRefresh={handleToggleAutoRefresh}
+        countdown={countdownNode}
         refreshIntervalMs={refreshIntervalMs}
         onChangeRefreshInterval={handleChangeRefreshInterval}
         refreshingAll={refreshingAll}
-        onRefreshAll={() =>
-          trackerView === "cards"
-            ? refreshAll(true)
-            : setWindowsRefreshKey((k) => k + 1)
-        }
+        onRefreshAll={handleRefreshAllClick}
         accountCount={pagination.total}
-        onOpenPreferences={() => setShowPreferencesModal(true)}
+        onOpenPreferences={handleOpenPreferences}
       />
 
       {trackerView !== "cards" ? (
@@ -1441,11 +2104,7 @@ export default function ProviderLimits() {
           refreshKey={windowsRefreshKey}
           showTrackerLink={false}
           initialView={trackerView === "credits" ? "credit" : "week"}
-          onShowAllAccounts={() => {
-            setPage(1);
-            setProviderFilter("all");
-            setAccountFilter("all");
-          }}
+          onShowAllAccounts={handleShowAllAccounts}
         />
       ) : (
       <>
@@ -1455,477 +2114,37 @@ export default function ProviderLimits() {
 
       {!emptyStateNode && (
       <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
-        {renderConnections.map((conn) => {
-          const quota = quotaData[conn.id];
-          const providerPagePath = getProviderPagePath(conn.provider);
-          // Spinner only while a card has NOTHING to show; with cached numbers
-          // it keeps them and only the header refresh icon spins.
-          const isRefreshing = Boolean(loading[conn.id]);
-          const error = errors[conn.id];
-          const isLoading = !quota && !error;
-
-          // Use table layout for all providers
-          const isInactive = conn.isActive === false;
-          // Classified, not read raw: this pill used to consult conn.testStatus
-          // directly, with no cooldown awareness at all, so a single model's
-          // 429 painted it red and left it red for the whole lock window even
-          // though the account kept serving every other model (issue #46).
-          const connState = classifyConnectionCooldown(conn).state;
-          const isCodex = conn.provider === "codex";
-          const claudeReset = conn.provider === "claude" ? quota?.raw?.resetCredits : null;
-          const resetLabel = isCodex ? "Codex reset credit" : "Claude limit reset";
-          const resetCreditCount = getCodexResetCreditCount(quota);
-          const isResettingLimit = resettingLimitId === conn.id;
-          const rowBusy = deletingId === conn.id || togglingId === conn.id || isResettingLimit;
-          const rawQuotas = quota?.quotas || [];
-          // One source of truth: rows hidden by "Only with balance" and rows
-          // hidden by the per-row button are both listed in `quotaVisibility`, so
-          // both surface as "Hidden:" chips and both can be restored individually.
-          const visibleQuotas = filterQuotasByVisibility(conn.id, rawQuotas, quotaVisibility, conn.provider);
-          const hiddenQuotaRows = getHiddenQuotaRows(conn.id, rawQuotas, quotaVisibility, conn.provider);
-          // 逐包明细 lists packs, not the totals the card headline already shows
-          // (总积分, Qoder's 资源包 sum) — see isSummaryRow.
-          const detailQuotas = detailRows(visibleQuotas);
-          // Subscription cards already show every row; the toggle only appears
-          // when the card collapsed something (packs summed into the headline).
-          const showDetails = needsPerPackDetails(visibleQuotas);
-          // Read-only daily check-in state pushed on a quota row (#77,
-          // CreditDaddy#33 方案 B). Card-level: one signed-in row lights the
-          // badge. false and absent both stay dark — absent means the pusher
-          // could not check, not that the account skipped today.
-          // Stored-value rows render the badge inside QuotaPackBar (beside the
-          // number, minimax-code style) — only badge here when no row does.
-          const checkinRow = rawQuotas.find((q) => q?.checkinToday === true && q?.isCreditBalance !== true);
-          // 逐包明细展开 = 原始数据（用户拍板：不筛选不改序）；顶部块的分段
-          // 条/剩余总额由 QuotaPackBar 内部聚合（月度并入，作为以重置日为
-          // 到期日的资源包）。
-
-          return (
-            <Card
-              key={conn.id}
-              ref={observeCard}
-              data-conn-id={conn.id}
-              padding="none"
-              className={`min-w-0 ${isInactive ? "opacity-60" : ""}`}
-            >
-              <div className="px-3 py-2 border-b border-black/10 dark:border-white/10">
-                <div className="flex items-center justify-between gap-2">
-                  <div className="flex items-center gap-2 min-w-0">
-                    {/* 图标点击 → 仪表盘内该供应商的管理详情页(/dashboard/providers/[id]):
-                        账号/模型/调度都在那里管。官网/控制台外链保留在详情页头部
-                        (Web console / Get API Key),不在配额卡片重复出口。解析不到
-                        详情页的 provider(自定义推送卡)保持纯图标,不渲染链接。
-                        compatible 连接带官网地址 → 站点 favicon 当 logo。 */}
-                    {(() => {
-                      const favicon = getCompatibleNodeFaviconSrc(conn.providerSpecificData?.website);
-                      const iconEl = (
-                        <ProviderIcon
-                          src={favicon || `/providers/${conn.provider}.png`}
-                          alt={conn.provider}
-                          size={32}
-                          className="object-contain"
-                          fallbackText={
-                            conn.provider?.slice(0, 2).toUpperCase() || "PR"
-                          }
-                        />
-                      );
-                      if (providerPagePath) {
-                        return (
-                          <Link
-                            href={providerPagePath}
-                            title={translate("Open provider page")}
-                            className="w-8 h-8 shrink-0 rounded-md flex items-center justify-center overflow-hidden hover:ring-2 hover:ring-brand-500/40 hover:bg-black/5 dark:hover:bg-white/5 transition-all"
-                          >
-                            {iconEl}
-                          </Link>
-                        );
-                      }
-                      return (
-                        <div className="w-8 h-8 shrink-0 rounded-md flex items-center justify-center overflow-hidden">
-                          {iconEl}
-                        </div>
-                      );
-                    })()}
-                    <div className="min-w-0">
-                      <h3 className="text-sm font-semibold text-text truncate">
-                        {KNOWN_PROVIDER_NAMES[conn.provider] || (
-                          <span className="capitalize">{conn.provider}</span>
-                        )}
-                      </h3>
-                      {getConnectionLabel(conn) ? (
-                        <p className="text-xs text-text-muted truncate">
-                          {getConnectionLabel(conn)}
-                        </p>
-                      ) : null}
-                      {getConnectionSecondaryLabel(conn) ? (
-                        <p className="text-[11px] text-text-muted/80 truncate">
-                          {getConnectionSecondaryLabel(conn)}
-                        </p>
-                      ) : null}
-                      {checkinRow && (
-                        <div className="mt-1 flex flex-wrap items-center gap-1">
-                          <span className="inline-flex items-center gap-0.5 rounded-full bg-green-500/10 px-2 py-0.5 text-[10px] font-semibold text-green-600 dark:text-green-400">
-                            <span className="material-symbols-outlined text-[12px]">check_circle</span>
-                            {translate("Checked in today")}
-                            {Number.isInteger(checkinRow.streakDays) && checkinRow.streakDays > 1 && (
-                              <span className="font-normal">
-                                {" · "}{translate("{count}-day streak").replace("{count}", String(checkinRow.streakDays))}
-                              </span>
-                            )}
-                          </span>
-                        </div>
-                      )}
-                      {conn.provider === "kiro" && (
-                        <div className="mt-1 flex flex-wrap items-center gap-1">
-                          <span className="rounded-full bg-brand-500/10 px-2 py-0.5 text-[10px] font-semibold text-brand-600 dark:text-brand-300">
-                            {kiroMethodLabel(conn)}
-                          </span>
-                          {kiroRegion(conn) && (
-                            <span className="rounded-full bg-blue-500/10 px-2 py-0.5 text-[10px] font-semibold text-blue-600 dark:text-blue-400">
-                              {kiroRegion(conn)}
-                            </span>
-                          )}
-                          <span
-                            className={`rounded-full px-2 py-0.5 text-[10px] font-semibold ${
-                              isInactive
-                                ? "bg-surface-2 text-text-muted"
-                                : connState === "active" || connState === "success"
-                                  ? "bg-green-500/10 text-green-600 dark:text-green-400"
-                                  : connState === "partial"
-                                    ? "bg-yellow-500/10 text-yellow-600 dark:text-yellow-400"
-                                    : connState === "error" || connState === "expired" || connState === "unavailable" || connState === "needs-reauth"
-                                      ? "bg-red-500/10 text-red-600 dark:text-red-400"
-                                      : "bg-surface-2 text-text-muted"
-                            }`}
-                          >
-                            {isInactive ? "disabled" : (connState === "needs-reauth" ? translate("Needs re-auth") : connState === "partial" ? "partial" : connState || "unknown")}
-                          </span>
-                          {hasCdSyncBadge(conn.provider) && !conn.external && (
-                            <span
-                              className={`rounded-full px-2 py-0.5 text-[10px] font-semibold ${
-                                isCdSyncedConnection(conn) ? "bg-primary/10 text-primary" : "bg-surface-2 text-text-muted"
-                              }`}
-                              title={translate(cdSyncBadgeTitleKey(conn))}
-                            >
-                              {isCdSyncedConnection(conn) ? "CD Sync" : "Native"}
-                            </span>
-                          )}
-                          {conn.providerSpecificData?.profileArn && (
-                            <button
-                              type="button"
-                              onClick={() => copy(conn.providerSpecificData.profileArn, conn.id)}
-                              title={conn.providerSpecificData.profileArn}
-                              className="inline-flex max-w-full items-center gap-1 rounded-full border border-border-subtle px-2 py-0.5 text-[10px] text-text-muted transition-colors hover:text-primary"
-                            >
-                              <span className="material-symbols-outlined text-[12px]">
-                                {copied === conn.id ? "check" : "content_copy"}
-                              </span>
-                              <code className="truncate font-mono">
-                                {conn.providerSpecificData.profileArn}
-                              </code>
-                            </button>
-                          )}
-                        </div>
-                      )}
-                    </div>
-                  </div>
-
-                  <div className="flex items-center gap-1 shrink-0">
-                    {(isCodex || claudeReset) && !conn.external && (
-                      <>
-                        <Tooltip
-                          text={
-                            resetCreditCount > 0
-                              ? claudeReset
-                                ? `Use your reset now (${resetCreditCount} left, use by ${formatCreditDate(claudeReset.expiresAt)}) · refills ${formatClaudeResetClears(claudeReset.clears)}`
-                                : `Use one ${resetLabel}. Available: ${resetCreditCount}`
-                              : `No ${resetLabel}s available`
-                          }
-                        >
-                          <button
-                            type="button"
-                            onClick={() => setResetConfirmState({ connection: conn, resetCreditCount })}
-                            disabled={resetCreditCount <= 0 || isLoading || isRefreshing || rowBusy}
-                            aria-label={
-                              resetCreditCount > 0
-                                ? `Use one ${resetLabel}. ${resetCreditCount} available.`
-                                : `No ${resetLabel}s available`
-                            }
-                            className={`flex h-8 min-w-10 items-center justify-center gap-1 rounded-lg border px-2 text-[11px] font-medium tabular-nums transition-colors focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary/60 disabled:cursor-not-allowed disabled:opacity-60 ${
-                              resetCreditCount > 0
-                                ? "border-primary/30 bg-primary/5 text-primary hover:bg-primary/10"
-                                : "border-black/10 bg-black/[0.02] text-text-muted dark:border-white/10 dark:bg-white/[0.03]"
-                            }`}
-                          >
-                            <span className={`material-symbols-outlined text-[15px] ${isResettingLimit ? "animate-spin" : ""}`}>
-                              {isResettingLimit ? "progress_activity" : "restart_alt"}
-                            </span>
-                            <span>{resetCreditCount}</span>
-                          </button>
-                        </Tooltip>
-                        <Tooltip text={isCodex ? "View Codex reset credit expiry" : "View Claude Code reset expiry"}>
-                          <button
-                            type="button"
-                            onClick={() => (isCodex ? handleViewCodexResetCredits(conn) : handleViewClaudeResets(conn, claudeReset))}
-                            disabled={isLoading || rowBusy}
-                            aria-label={isCodex ? "View Codex reset credit expiry" : "View Claude Code reset expiry"}
-                            className="flex h-8 w-8 items-center justify-center rounded-lg border border-black/10 text-text-muted transition-colors hover:bg-black/5 hover:text-primary disabled:cursor-not-allowed disabled:opacity-50 dark:border-white/10 dark:hover:bg-white/5"
-                          >
-                            <span className="material-symbols-outlined text-[17px]">schedule</span>
-                          </button>
-                        </Tooltip>
-                      </>
-                    )}
-                    {/* Meoo 每日领积分：额度卡不再放手动按钮（与 dumate 卡对齐，
-                        2026-11-14 用户反馈）——领取入口在实验性页的自动领取
-                        开关（meooCheckin 调度器），供应商详情页连接卡保留手动触发。 */}
-                    {AUTO_PING_SETTINGS_KEYS[conn.provider] && conn.authType === "oauth" && (() => {
-                      const cfg = autoPingConfigs[conn.provider] || {};
-                      const isReactive = cfg.connections?.[conn.id] === true;
-                      const schedule = cfg.schedules?.[conn.id];
-                      const isSchedule = schedule?.enabled === true;
-                      const isActive = isReactive || isSchedule;
-
-                      const activeModes = [];
-                      if (isReactive) activeModes.push("On reset");
-                      if (isSchedule) {
-                        const summary = getScheduleSlotLabels(schedule).join(" / ");
-                        activeModes.push(`Scheduled (${summary || "active"})`);
-                      }
-                      const tooltipText = activeModes.length > 0
-                        ? `Auto-ping active: ${activeModes.join(" + ")}. Click to configure.`
-                        : conn.provider === "codex"
-                          ? "Auto-starts the next 5h Codex window after reset or on schedule. Click to configure."
-                          : "Auto-starts a new window on quota reset or fixed schedule. Click to configure.";
-
-                      return (
-                        <Tooltip text={tooltipText}>
-                          <button
-                            type="button"
-                            onClick={() => setScheduleConnection(conn)}
-                            aria-label="Configure auto-ping"
-                            className={`flex h-8 w-8 items-center justify-center rounded-lg transition-colors hover:bg-black/5 dark:hover:bg-white/5 ${isActive ? "text-primary" : "text-text-muted"}`}
-                          >
-                            <span className="material-symbols-outlined text-[18px]">bolt</span>
-                          </button>
-                        </Tooltip>
-                      );
-                    })()}
-                    <Tooltip text="Refresh quota">
-                      <button
-                        type="button"
-                        onClick={() => (conn.external ? refreshExternal(conn) : refreshProvider(conn.id, conn.provider, conn.refreshUrl))}
-                        disabled={isRefreshing || rowBusy}
-                        aria-label="Refresh quota"
-                        className="flex h-8 w-8 items-center justify-center rounded-lg hover:bg-black/5 dark:hover:bg-white/5 transition-colors disabled:opacity-50"
-                      >
-                        <span
-                          className={`material-symbols-outlined text-[18px] text-text-muted ${isRefreshing || isLoading ? "animate-spin" : ""}`}
-                        >
-                          refresh
-                        </span>
-                      </button>
-                    </Tooltip>
-                    {!conn.external && (
-                    <Tooltip text="Edit connection">
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setSelectedConnection(conn);
-                          setShowEditModal(true);
-                        }}
-                        disabled={rowBusy}
-                        aria-label="Edit connection"
-                        className="flex h-8 w-8 items-center justify-center rounded-lg hover:bg-black/5 dark:hover:bg-white/5 text-text-muted hover:text-primary transition-colors disabled:opacity-50"
-                      >
-                        <span className="material-symbols-outlined text-[18px]">
-                          edit
-                        </span>
-                      </button>
-                    </Tooltip>
-                    )}
-                    <Tooltip text="Delete connection">
-                      <button
-                        type="button"
-                        onClick={() => handleDeleteConnection(conn.id)}
-                        disabled={rowBusy}
-                        aria-label="Delete connection"
-                        className="flex h-8 w-8 items-center justify-center rounded-lg hover:bg-red-500/10 text-red-500 transition-colors disabled:opacity-50"
-                      >
-                        <span
-                          className={`material-symbols-outlined text-[18px] ${deletingId === conn.id ? "animate-pulse" : ""}`}
-                        >
-                          delete
-                        </span>
-                      </button>
-                    </Tooltip>
-                    {!conn.external && (
-                    <div
-                      className="inline-flex items-center pl-0.5"
-                      title={
-                        (conn.isActive ?? true)
-                          ? "Disable connection"
-                          : "Enable connection"
-                      }
-                    >
-                      <Toggle
-                        size="sm"
-                        checked={conn.isActive ?? true}
-                        disabled={rowBusy}
-                        onChange={(nextActive) =>
-                          handleToggleConnectionActive(conn.id, nextActive)
-                        }
-                      />
-                    </div>
-                    )}
-                  </div>
-                </div>
-              </div>
-
-              {/* Multi-pack segmented bar (CreditDaddy visual language): one
-                  segment per quota pack, earliest-expiry first; the meta line
-                  carries the earliest live pack's remaining + reset date and
-                  the connection-wide used/total sums. */}
-              {quota && visibleQuotas.length > 0 && (
-                <div className="px-3 pt-2.5">
-                  <QuotaPackBar packs={visibleQuotas} nestedCycle={nestedCycle} />
-                </div>
-              )}
-
-              <div className="px-2 py-1.5">
-                {/* Qoder: a CreditDaddy web session was synced but is no longer
-                    usable (expired / owner mismatch). The plan row then falls
-                    back to the openapi aggregate, which zeroes out on some
-                    accounts — say so instead of showing an unexplained gap
-                    vs CreditDaddy (issue #44). */}
-                {quota?.raw?.webSessionExpired === true && (
-                  <p className="flex items-center gap-1 px-1 pb-1 text-[11px] text-text-muted" title={translate(
-      'Synced CreditDaddy web session expired — plan credits may read low or missing. Re-export the account from CreditDaddy after logging in to Qoder web again.',
-    )}>
-                    <span className="material-symbols-outlined shrink-0 text-[11px]">
-                      schedule
-                    </span>
-                    <span className="truncate">
-                    {translate(
-                      'Synced CreditDaddy web session expired — plan credits may read low or missing. Re-export the account from CreditDaddy after logging in to Qoder web again.',
-                    )}
-                    </span>
-                  </p>
-                )}
-                {/* A failed revalidation keeps the cached numbers and says so,
-                    instead of replacing a working card with an error. */}
-                {error && quota && (
-                  <p className="px-1 pb-1 text-[11px] text-red-500/80">
-                    {translate("Update failed, showing last known")} · {error}
-                  </p>
-                )}
-                {isLoading ? (
-                  <div className="text-center py-5 text-text-muted">
-                    <span className="material-symbols-outlined text-[28px] animate-spin">
-                      progress_activity
-                    </span>
-                  </div>
-                ) : error && !quota ? (
-                  <div className="text-center py-5">
-                    <span className="material-symbols-outlined text-[28px] text-red-500">
-                      error
-                    </span>
-                    <p className="mt-1.5 text-xs text-text-muted">{error}</p>
-                  </div>
-                ) : quota?.message ? (
-                  <div className="text-center py-5">
-                    <p className="text-xs text-text-muted">{quota.message}</p>
-                  </div>
-                ) : (
-                  <>
-                    {/* QuotaTable renders nothing for an empty list, so a card
-                        whose rows are ALL hidden collapsed to a bare "Hidden:"
-                        chip row with no body at all — it read as a broken card
-                        rather than as a filtered one. Say what happened instead.
-                        Every hidden row is reachable from the chips below, so
-                        point at them. */}
-                    {visibleQuotas.length === 0 && rawQuotas.length > 0 && (
-                      <div className="text-center py-5">
-                        <span className="material-symbols-outlined text-[28px] text-text-muted opacity-40">
-                          visibility_off
-                        </span>
-                        <p className="mt-1.5 text-xs text-text-muted">
-                          {translate("All quota rows are hidden — use the chips below to show them")}
-                        </p>
-                      </div>
-                    )}
-                    {/* 逐包明细默认收起：展开才渲染 QuotaTable（原始行不筛选
-                        不改序）。所有卡都保留该入口——卡片顶部呈现的是聚合与
-                        嵌套周期条，原始数据仍可一键查看。 */}
-                    {showDetails && (
-                      <button
-                        type="button"
-                        onClick={() => toggleDetails(conn.id)}
-                        className="flex w-full items-center gap-1 rounded-lg py-1.5 text-[11px] text-text-muted transition-colors hover:bg-black/5 hover:text-text dark:hover:bg-white/5"
-                        aria-expanded={expandedDetails.has(conn.id)}
-                      >
-                        <span className="material-symbols-outlined text-[14px]">
-                          {expandedDetails.has(conn.id) ? "expand_less" : "expand_more"}
-                        </span>
-                        {translate("Per-pack details")}
-                        <span className="tabular-nums opacity-60">
-                          ({detailQuotas.length})
-                        </span>
-                      </button>
-                    )}
-                    {showDetails && expandedDetails.has(conn.id) && (
-                      <QuotaTable
-                        quotas={detailQuotas}
-                        sortMode="default"
-                        showSortLabel={
-                          conn.provider === "codex" && quotaSortMode !== "default"
-                        }
-                        onHideQuota={(quotaRow) => handleHideQuota(conn.id, quotaRow, conn.provider)}
-                      />
-                    )}
-                  </>
-                )}
-                {hiddenQuotaRows.length > 0 && (
-                  // Hidden rows are left out of the card's totals too, so they
-                  // stay listed even while the details are collapsed. Same row
-                  // language as the details: 11px muted, chips restore one row,
-                  // "Show all" restores the lot.
-                  <div className="mt-1 flex min-w-0 items-center gap-1.5 border-t border-black/5 pt-1.5 text-[11px] text-text-muted dark:border-white/5">
-                    <span className="material-symbols-outlined shrink-0 text-[14px]">
-                      visibility_off
-                    </span>
-                    <span className="shrink-0">
-                      {translate("Hidden")}
-                      <span className="tabular-nums opacity-60"> ({hiddenQuotaRows.length})</span>
-                    </span>
-                    <div className="flex min-w-0 flex-1 items-center gap-1 overflow-x-auto whitespace-nowrap">
-                      {hiddenQuotaRows.map((quotaRow) => (
-                        <button
-                          key={getQuotaVisibilityKey(quotaRow)}
-                          type="button"
-                          onClick={() => handleShowQuota(conn.id, quotaRow, conn.provider)}
-                          className="shrink-0 rounded-[3px] bg-black/5 px-1.5 py-px transition-colors hover:bg-black/10 hover:text-text dark:bg-white/5 dark:hover:bg-white/10"
-                          title={translate("Show this quota row")}
-                        >
-                          {translateQuotaName(quotaRow.name)}
-                        </button>
-                      ))}
-                    </div>
-                    {hiddenQuotaRows.length > 1 && (
-                      <button
-                        type="button"
-                        onClick={() => handleShowAllQuotas(conn.id)}
-                        className="shrink-0 rounded-md px-1.5 py-px transition-colors hover:bg-black/5 hover:text-text dark:hover:bg-white/5"
-                      >
-                        {translate("Show all")}
-                      </button>
-                    )}
-                  </div>
-                )}
-              </div>
-            </Card>
-          );
-        })}
+        {renderConnections.map((conn) => (
+          <QuotaConnectionCard
+            key={conn.id}
+            conn={conn}
+            quota={quotaData[conn.id]}
+            isCardRefreshing={Boolean(loading[conn.id])}
+            cardError={errors[conn.id]}
+            connVisibility={connVisibilitySlices[conn.id]}
+            autoPingCfg={autoPingConfigs[conn.provider]}
+            nestedCycle={nestedCycle}
+            isExpanded={expandedDetails.has(conn.id)}
+            quotaSortMode={quotaSortMode}
+            deletingConnId={deletingId}
+            togglingConnId={togglingId}
+            resettingLimitConnId={resettingLimitId}
+            observeCard={observeCard}
+            toggleDetails={toggleDetails}
+            refreshProvider={refreshProvider}
+            refreshExternal={refreshExternal}
+            handleDeleteConnection={handleDeleteConnection}
+            handleToggleConnectionActive={handleToggleConnectionActive}
+            handleHideQuota={handleHideQuota}
+            handleShowQuota={handleShowQuota}
+            handleShowAllQuotas={handleShowAllQuotas}
+            handleViewClaudeResets={handleViewClaudeResets}
+            handleViewCodexResetCredits={handleViewCodexResetCredits}
+            onRequestReset={handleRequestReset}
+            onEdit={handleEditConnection}
+            onSchedule={setScheduleConnection}
+          />
+        ))}
       </div>
       )}
 
