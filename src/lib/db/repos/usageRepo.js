@@ -1748,7 +1748,13 @@ export async function getAllApiKeyEndpointDigests(sinceIso) {
       const topModel = [...e.models.values()].sort(
         (a, b) => b.tokens - a.tokens || b.requests - a.requests || a.rawModel.localeCompare(b.rawModel)
       )[0] || null;
-      return { endpoint: e.endpoint, requests: e.requests, tokens: e.tokens, topModel };
+      // Full per-model breakdown, sorted by token spend. The dashboard digest
+      // card renders these details; topModel stays for existing consumers that
+      // only need the busiest model name.
+      const models = [...e.models.values()].sort(
+        (a, b) => b.tokens - a.tokens || b.requests - a.requests || a.rawModel.localeCompare(b.rawModel)
+      );
+      return { endpoint: e.endpoint, requests: e.requests, tokens: e.tokens, topModel: models[0] || null, models };
     });
     endpoints.sort((a, b) => b.tokens - a.tokens || b.requests - a.requests || a.endpoint.localeCompare(b.endpoint));
     result[hash] = {

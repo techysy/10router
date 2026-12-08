@@ -225,5 +225,9 @@
   "Invite codes from connected accounts:": "رموز الدعوة من الحسابات المتصلة:",
   "Invite code must be 6 letters or digits (case-sensitive)": "يجب أن يتكون رمز الدعوة من 6 أحرف أو أرقام (مع مراعاة حالة الحروف)",
   "Sign in with invite code": "تسجيل الدخول برمز الدعوة",
-  "Direct sign-in": "تسجيل الدخول مباشرة"
+  "Direct sign-in": "تسجيل الدخول مباشرة",
+  "Active models today": "النماذج النشطة اليوم",
+  "requests": "طلبات",
+  "tokens": "رموز",
+  "Active model families today": "عائلات النماذج النشطة اليوم"
 }

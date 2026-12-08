@@ -1415,5 +1415,9 @@
   "Invite codes from connected accounts:": "รหัสเชิญจากบัญชีที่เชื่อมต่อแล้ว:",
   "Invite code must be 6 letters or digits (case-sensitive)": "รหัสเชิญต้องเป็นตัวอักษรหรือตัวเลข 6 ตัว (ตัวพิมพ์เล็ก-ใหญ่มีผล)",
   "Sign in with invite code": "เข้าสู่ระบบด้วยรหัสเชิญ",
-  "Direct sign-in": "เข้าสู่ระบบเลย"
+  "Direct sign-in": "เข้าสู่ระบบเลย",
+  "Active models today": "โมเดลที่ใช้งานวันนี้",
+  "requests": "คำขอ",
+  "tokens": "โทเค็น",
+  "Active model families today": "ตระกูลโมเดลที่ใช้งานวันนี้"
 }

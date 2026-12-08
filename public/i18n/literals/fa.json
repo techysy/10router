@@ -1415,5 +1415,9 @@
   "Invite codes from connected accounts:": "کدهای دعوت حساب‌های متصل:",
   "Invite code must be 6 letters or digits (case-sensitive)": "کد دعوت باید ۶ حرف یا عدد باشد (حساس به حروف کوچک و بزرگ)",
   "Sign in with invite code": "ورود با کد دعوت",
-  "Direct sign-in": "ورود مستقیم"
+  "Direct sign-in": "ورود مستقیم",
+  "Active models today": "مدل‌های فعال امروز",
+  "requests": "درخواست‌ها",
+  "tokens": "توکن",
+  "Active model families today": "خانواده مدل‌های فعال امروز"
 }

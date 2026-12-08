@@ -30,53 +30,155 @@ function formatTokenCount(n) {
 }
 
 // Mirasim (and other agents) point at 10Router with one of the API keys created
-// here. The wire path (/v1/messages vs /v1/chat/completions) is plumbing, not
-// signal — what matters is which MODEL each key actually used today. Collect
-// the per-key model usage from the endpoint digest's top models and surface it
-// as a prominent card at the top of the page.
-function KeyEndpointDigestCard({ keys }) {
-  const active = (keys || [])
-    .map((k) => {
-      const digest = k.endpointDigest;
-      if (!digest?.activeEndpoints) return null;
-      const models = new Map();
-      for (const e of digest.endpoints || []) {
-        const m = e.topModel;
-        if (!m) continue;
-        const key = `${m.rawModel}|${m.provider || ""}`;
-        const cur = models.get(key) || { modelDisplay: m.modelDisplay, rawModel: m.rawModel, provider: m.provider, requests: 0, tokens: 0 };
-        cur.requests += m.requests || 0;
-        cur.tokens += m.tokens || 0;
-        models.set(key, cur);
+// here. The digest groups today's rows by key → endpoint → model; flatten all
+// keys/endpoints into a single model list first. Raw ids are kept (an id is a
+// real model), but the card groups them by vendor family: `zai_glm-5.3-flash`,
+// `glm-5.3-flash` and `GLM 5.3 Flash` are one family, punctuation/case/prefix
+// differences included. Rules mirror the feige-fry-cards vendor logos, and the
+// assets are copied from that project into /providers/feige-*.png.
+const ACTIVE_MODEL_FAMILIES = [
+  ["deepseek", "deepseek", "DeepSeek"],
+  ["hy4", "hunyuan", "Hy4"],
+  ["hunyuan", "hunyuan", "Hunyuan"],
+  ["qwen", "qwen", "Qwen"],
+  // qwork-auto is a QwenWork routing alias, not a separate product family.
+  ["qwork", "qwen", "Qwen"],
+  // zhipu/glm/zcode share the official Zhipu mark (feige's mapping).
+  ["zhipu", "zhipu", "Zhipu"],
+  ["glm", "zhipu", "GLM"],
+  ["zcode", "zhipu", "ZCode"],
+  ["chatglm", "zhipu", "ChatGLM"],
+  ["claude", "claude", "Claude"],
+  ["anthropic", "claude", "Claude"],
+  ["gemini", "gemini", "Gemini"],
+  ["kimi", "kimi", "Kimi"],
+  ["moonshot", "moonshot", "Moonshot"],
+  ["minimax", "minimax", "MiniMax"],
+  ["doubao", "doubao", "Doubao"],
+  ["gpt", "openai", "GPT"],
+  ["openai", "openai", "OpenAI"],
+  ["step", "stepfun", "Step"],
+  ["codebuddy", "codebuddy", "CodeBuddy"],
+  ["grok", "grok", "Grok"],
+  ["longcat", "longcat", "LongCat"],
+  ["mimo", "xiaomimimo", "MiMo"],
+  ["dots", "dotsstudio", "Dots"],
+  ["muse", "muse", "Muse"],
+  ["ling", "ling", "Ling"],
+  ["upstage", "upstage", "Upstage"],
+];
+
+// Normalize a model id/display name the way feige does: lowercase, strip
+// routing prefixes, separators and version suffixes before matching a family.
+function activeModelFamily(raw, display) {
+  const norm = String(raw || "")
+    .toLowerCase()
+    .replace(/^.*[\/]/, "")
+    .replace(/[\s_.:/]+/g, "-")
+    .replace(/-+/g, "-")
+    .replace(/^-|-$/g, "");
+  const hay = `${norm} ${String(display || "").toLowerCase()}`;
+  for (const [needle, icon, label] of ACTIVE_MODEL_FAMILIES) {
+    if (new RegExp(`(?:^|[^a-z])${needle}(?:[0-9.]*(?:[^a-z]|$))`).test(hay)) return { icon, label };
+  }
+  return { icon: null, label: "Other" };
+}
+
+function ActiveModelsDigestCard({ keys }) {
+  const models = new Map();
+  for (const k of keys || []) {
+    const digest = k.endpointDigest;
+    if (!digest?.activeEndpoints) continue;
+    for (const e of digest.endpoints || []) {
+      for (const m of e.models || []) {
+        const raw = m.rawModel;
+        if (!raw) continue;
+        const key = `${raw}|${m.provider || ""}`;
+        const entry = models.get(key) || {
+          key,
+          display: m.modelDisplay || raw,
+          raw,
+          requests: 0,
+          tokens: 0,
+        };
+        entry.requests += m.requests || 0;
+        entry.tokens += m.tokens || 0;
+        models.set(key, entry);
       }
-      const list = [...models.values()].sort((a, b) => b.tokens - a.tokens || b.requests - a.requests).slice(0, 3);
-      return { key: k, models: list, requests: digest.requests || 0 };
-    })
-    .filter(Boolean);
-  if (!active.length) return null;
+    }
+  }
+  const flat = [...models.values()].sort(
+    (a, b) => b.requests - a.requests || b.tokens - a.tokens || a.display.localeCompare(b.display)
+  );
+  if (!flat.length) return null;
+  const families = new Map();
+  for (const m of flat) {
+    const f = activeModelFamily(m.raw, m.display);
+    const key = f.icon || f.label;
+    const group = families.get(key) || {
+      key,
+      label: f.label,
+      icon: f.icon,
+      requests: 0,
+      tokens: 0,
+      models: [],
+    };
+    group.requests += m.requests;
+    group.tokens += m.tokens;
+    group.models.push(m);
+    families.set(key, group);
+  }
+  const active = [...families.values()].sort(
+    (a, b) => b.requests - a.requests || b.tokens - a.tokens || a.label.localeCompare(b.label)
+  );
   return (
     <Card padding="sm" className="px-4 py-2.5">
       <div className="mb-2 flex items-center gap-2 text-xs">
         <span className="material-symbols-outlined text-[16px] text-text-muted">hub</span>
-        <span className="font-semibold text-text-main">{translate("API key endpoints today")}</span>
+        <span className="font-semibold text-text-main">{translate("Active model families today")}</span>
         <span className="text-text-muted tabular-nums">
           {translate("Active")} <b className="font-semibold text-primary">{active.length}</b>
         </span>
       </div>
-      <div className="flex min-w-0 flex-col divide-y divide-border text-xs">
-        {active.map(({ key: k, models, requests }) => (
-          <div key={k.id} className="flex min-w-0 items-center gap-3 overflow-x-auto whitespace-nowrap py-1.5 tabular-nums sm:gap-4" title={translate("Models used today")}>
-            <span className="w-32 shrink-0 truncate font-semibold" title={k.name}>{translateKeyName(k.name)}</span>
-            <span className="w-16 shrink-0 text-text-muted">{requests ? `${requests} ${translate("requests")}` : "—"}</span>
-            <span className="min-w-0 flex-1 truncate text-text-main">
-              {models.map((m, i) => (
-                <span key={`${m.rawModel}|${m.provider || ""}`} title={m.rawModel !== m.modelDisplay ? m.rawModel : undefined}>
-                  {i > 0 && <span className="mx-2 text-text-muted">·</span>}
-                  {m.modelDisplay || m.rawModel}
-                </span>
+      {/* One card per vendor family, with the feige-fry-cards vendor logo and
+          every model in that family listed under it. Same model across keys or
+          wire paths is counted once; spelling/case/punctuation variants land
+          in the same family card. */}
+      <div className="grid min-w-0 grid-cols-1 gap-2 sm:grid-cols-2 xl:grid-cols-3">
+        {active.map((f) => (
+          <section key={f.key} className="min-w-0 rounded-lg border border-border bg-surface-2/40 px-3 py-2">
+            <div className="flex min-w-0 items-center gap-2">
+              {f.icon ? (
+                <img
+                  src={`/providers/feige-${f.icon}.png`}
+                  alt=""
+                  width={20}
+                  height={20}
+                  className="size-5 shrink-0 rounded object-contain"
+                  loading="lazy"
+                  decoding="async"
+                />
+              ) : (
+                <span className="material-symbols-outlined size-5 shrink-0 text-[18px] text-text-muted">category</span>
+              )}
+              <span className="min-w-0 truncate font-semibold text-text-main" title={f.label}>{f.label}</span>
+              <span className="ml-auto shrink-0 text-text-muted tabular-nums">
+                {f.requests} {translate("requests")} · {formatTokenCount(f.tokens)} {translate("tokens")}
+              </span>
+            </div>
+            <div className="mt-1 flex min-w-0 flex-col gap-0.5">
+              {f.models.map((m) => (
+                <div key={m.key} className="flex min-w-0 flex-wrap items-baseline justify-between gap-x-2 gap-y-0.5 tabular-nums">
+                  <span className="min-w-0 break-words text-text-main" title={m.raw !== m.display ? m.raw : undefined}>
+                    {m.display}
+                  </span>
+                  <span className="shrink-0 text-text-muted">
+                    {m.requests} {translate("requests")} · {formatTokenCount(m.tokens)} {translate("tokens")}
+                  </span>
+                </div>
               ))}
-            </span>
-          </div>
+            </div>
+          </section>
         ))}
       </div>
     </Card>
@@ -996,7 +1098,7 @@ export default function APIPageClient({ machineId }) {
       {/* Gateway status bar: live requests / today / next reset at a glance */}
       <GatewayStatusBar />
 
-      <KeyEndpointDigestCard keys={keys} />
+      <ActiveModelsDigestCard keys={keys} />
 
       {/* Endpoint Card */}
       <Card>

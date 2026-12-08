@@ -372,6 +372,7 @@ export async function resolveQwenWorkModels(credentials, options = {}) {
     }
     const entry = {
       expiresAt: nowMs + (fetched.degraded ? DEGRADED_CACHE_TTL_MS : CACHE_TTL_MS),
+      fetchedAt: nowMs,
       models: fetched.models,
       rawConfigs: fetched.rawConfigs,
       fetched: true,

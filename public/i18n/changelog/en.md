@@ -19,6 +19,8 @@ User-facing highlights per release. See [CHANGELOG.md](https://github.com/techys
 
 ### 🐛 Fixes
 
+- **Active models now show as vendor-family cards**: the flat list is grouped by model family — case, hyphen/underscore, `zai_` routing prefixes and punctuation variants collapse into one card. Each card carries the same vendor logo used by Feige cards plus request/token totals, with the individual models listed underneath, so the families in use are obvious at a glance.
+
 - **Combos no longer stall on a local model-resolution failure**: a combo member's model config comes from the live catalog. When the catalog was temporarily unreachable (expired credential, tier not enabled), that member used to answer 400 and end the whole combo round — later members never got a turn. Such failures now fall through to the next member immediately without locking the account; an incomplete catalog snapshot is also cached for only 5 minutes, so direct models (e.g. GLM-5.3-Flash) come back quickly once the credential recovers.
 
 - **AutoClaw CN accounts no longer drop after a token refresh**: a phone-number (CN) AutoClaw login could start failing with a steady `[401] Invalid token` once its credential auto-renewed, with the account temporarily locked after repeated retries. The renewal request made the upstream mint the credential into the "international" family, so later calls went to the wrong domain. Renewals and the daily check-in now send the identifier that matches each account's own region, so CN tokens stay CN. Connections already affected need one manual refresh (or one natural renewal) to get back to the right family.

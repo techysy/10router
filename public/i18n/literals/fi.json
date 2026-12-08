@@ -225,5 +225,9 @@
   "Invite codes from connected accounts:": "Yhdistettyjen tilien kutsukoodit:",
   "Invite code must be 6 letters or digits (case-sensitive)": "Kutsukoodin tulee olla 6 kirjainta tai numeroa (kirjainkoko erottaa)",
   "Sign in with invite code": "Kirjaudu kutsukoodilla",
-  "Direct sign-in": "Kirjaudu suoraan"
+  "Direct sign-in": "Kirjaudu suoraan",
+  "Active models today": "Aktiiviset mallit tänään",
+  "requests": "pyynnöt",
+  "tokens": "tokenit",
+  "Active model families today": "Aktiiviset malliperheet tänään"
 }

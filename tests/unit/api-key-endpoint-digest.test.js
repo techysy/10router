@@ -59,6 +59,12 @@ describe("getAllApiKeyEndpointDigests", () => {
       endpoint: "/v1/messages", requests: 3, tokens: 190,
       topModel: { rawModel: "claude-fable", requests: 2, tokens: 180 },
     });
+    // The digest card renders the full model breakdown; topModel alone hides
+    // the smaller models that actually contributed to the endpoint totals.
+    expect(digests[hashA].endpoints[0].models.map((m) => [m.rawModel, m.requests, m.tokens])).toEqual([
+      ["claude-fable", 2, 180],
+      ["gpt-astra", 1, 10],
+    ]);
     expect(digests[hashA].endpoints[1].topModel.rawModel).toBe("gpt-astra");
     expect(digests[hashB]).toMatchObject({ activeEndpoints: 1, requests: 1, tokens: 2 });
   });

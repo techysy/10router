@@ -225,5 +225,9 @@
   "Invite codes from connected accounts:": "Mga invitation code mula sa mga naka-konektang account:",
   "Invite code must be 6 letters or digits (case-sensitive)": "Ang invitation code ay dapat na 6 na letra o numero (case-sensitive)",
   "Sign in with invite code": "Mag-sign in gamit ang invitation code",
-  "Direct sign-in": "Direktang mag-sign in"
+  "Direct sign-in": "Direktang mag-sign in",
+  "Active models today": "Mga aktibong modelo ngayon",
+  "requests": "mga kahilingan",
+  "tokens": "mga token",
+  "Active model families today": "Mga pamilya ng modelong aktibo ngayon"
 }
