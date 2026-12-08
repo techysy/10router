@@ -1559,6 +1559,17 @@ export default function ProviderLimits() {
     }
   }, []);
 
+  // ─── Visibility state mirror ──────────────────────────────────────────
+  // Declared BEFORE the settings-load effect below: that effect depends on
+  // applyVisibilityMap, and a `const` declared after it throws TDZ
+  // ("Cannot access 'tY' before initialization" after minification) when
+  // React evaluates the dependency array on the first render.
+  const quotaVisibilityRef = useRef(quotaVisibility);
+  const applyVisibilityMap = useCallback((next) => {
+    quotaVisibilityRef.current = next;
+    setQuotaVisibility(next);
+  }, []);
+
   // Load auto-ping per-connection configs
   useEffect(() => {
     fetch("/api/settings", { cache: "no-store" })
@@ -1624,11 +1635,6 @@ export default function ProviderLimits() {
   // (a burst of chip clicks in one tick each sees the previous edit) while the
   // setState updater stays pure — React may invoke updaters more than once,
   // and the old PATCH-inside-the-updater shape fired duplicate writes.
-  const quotaVisibilityRef = useRef(quotaVisibility);
-  const applyVisibilityMap = useCallback((next) => {
-    quotaVisibilityRef.current = next;
-    setQuotaVisibility(next);
-  }, []);
   // No ref-sync effect here: every writer (edits, settings load) installs
   // through applyVisibilityMap, which updates ref and state together. A sync
   // effect would run AFTER an edit's synchronous ref write and clobber it back
