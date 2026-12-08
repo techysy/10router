@@ -7410,5 +7410,9 @@
   "tests/unit/credit-windows.test.js :: credit row classification lets a Loomy same-day grant into the credit view without opening the door to other recurring rows": "passed",
   "tests/unit/credit-windows.test.js :: credit row classification survives /api/usage/quotas normalization via parseQuotaData": "passed",
   "tests/unit/provider-hint-collapse.test.js :: provider strategy hint collapses to one line renders the hint as a truncated summary with the full text in title": "passed",
-  "tests/unit/provider-hint-collapse.test.js :: provider strategy hint collapses to one line shortenHint keeps short strings intact and truncates by code point": "passed"
+  "tests/unit/provider-hint-collapse.test.js :: provider strategy hint collapses to one line shortenHint keeps short strings intact and truncates by code point": "passed",
+  "tests/unit/loomy-wechat-login.test.js :: parseLoomyWechatCallback extracts code and state from the official callback URL": "passed",
+  "tests/unit/loomy-wechat-login.test.js :: parseLoomyWechatCallback rejects other hosts, paths and protocols": "passed",
+  "tests/unit/loomy-wechat-login.test.js :: parseLoomyWechatCallback rejects missing or malformed code/state": "passed",
+  "tests/unit/loomy-wechat-login.test.js :: parseLoomyWechatCallback rejects non-URL and overlong input": "passed"
 }
