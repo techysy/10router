@@ -53,6 +53,12 @@ const ONE_BY_ONE_DELAY_MS = 1000;
 // 其他供应商的下拉一律不出现该选项；历史误存的非 loomy override 由 fetchData 兜底忽略。
 const DAILY_GRANT_PROVIDERS = new Set(["loomy"]);
 
+/** 策略说明的折叠摘要：按 Unicode 码点截，避免把emoji/代理对切成半个字符。全文走 title 悬停。 */
+function shortenHint(text, maxChars) {
+  const chars = [...String(text || "")];
+  return chars.length <= maxChars ? String(text || "") : `${chars.slice(0, maxChars).join("")}…`;
+}
+
 const AUTO_PING_SETTINGS_KEYS = {
   claude: "claudeAutoPing",
   codex: "codexAutoPing",
@@ -2616,13 +2622,14 @@ export default function ProviderDetailPage() {
           </div>
 
           {/* 算法说明独立成行（PURE_BALANCE + daily-grant 时）：放工具栏行内会把
-              整行布局挤乱（长文案强制换行、左右控件错位）。 */}
+              整行布局挤乱（长文案强制换行、左右控件错位）。2026-12-08 用户反馈
+              全文太长挤占连接区：一行显示摘要，title 挂全文供悬停查看。 */}
           {balanceStrategy === "daily-grant" &&
             DAILY_GRANT_PROVIDERS.has(providerId) &&
             getProviderQuotaCategory(providerId) === PROVIDER_QUOTA_TYPES.PURE_BALANCE && (
-            <div className="-mt-3 mb-3 flex items-start gap-1.5 text-xs leading-relaxed text-text-muted">
-              <span className="material-symbols-outlined text-[14px] leading-5">info</span>
-              <p className="min-w-0">{translate("Daily Grant First Hint")}</p>
+            <div className="-mt-3 mb-3 flex items-center gap-1.5 text-xs text-text-muted" title={translate("Daily Grant First Hint")}>
+              <span className="material-symbols-outlined shrink-0 text-[14px]">info</span>
+              <p className="min-w-0 truncate">{shortenHint(translate("Daily Grant First Hint"), 36)}</p>
             </div>
           )}
 
