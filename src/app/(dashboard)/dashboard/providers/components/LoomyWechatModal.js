@@ -4,7 +4,7 @@
 // 新标签扫码 → 用户把官网回调后的浏览器地址粘回 → 服务端换 2.0 Core 凭据
 // 并落成连接。与 QuWork 微信绑定同款交互：回调在官网域，网关侧拿不到 code，
 // 所以由用户做一次「复制地址」的搬运。
-import { useState } from "react";
+import { useState, useEffect } from "react";
 import PropTypes from "prop-types";
 import { Button, Input, Modal } from "@/shared/components";
 
@@ -13,6 +13,24 @@ export default function LoomyWechatModal({ isOpen, onClose, onAdded }) {
   const [callback, setCallback] = useState("");
   const [busy, setBusy] = useState("");
   const [error, setError] = useState("");
+
+  // 官网回调页在扫码成功后通过 window.opener.postMessage 把 {code,state} 交还
+  // 发起页（2.0 客户端 Electron 窗口就是这么拿 code 的）。必须在 window.open
+  // 时保留 opener，这里收下并自动拼成回调地址——用户无需复制粘贴。
+  useEffect(() => {
+    if (!isOpen) return undefined;
+    const onMessage = (event) => {
+      if (event.origin !== "https://loomy.xunfei.cn") return;
+      const data = event.data;
+      if (!data || data.type !== "loomy:wechat-binding") return;
+      if (typeof data.code !== "string" || typeof data.state !== "string" || !data.code || !data.state) return;
+      setCallback(`https://loomy.xunfei.cn/oauth/wechat/callback?code=${encodeURIComponent(data.code)}&state=${encodeURIComponent(data.state)}`);
+      setQr((prev) => prev || { autoFilled: true });
+      setError("");
+    };
+    window.addEventListener("message", onMessage);
+    return () => window.removeEventListener("message", onMessage);
+  }, [isOpen]);
 
   const start = async () => {
     setError("");
@@ -23,7 +41,8 @@ export default function LoomyWechatModal({ isOpen, onClose, onAdded }) {
       if (!res.ok) throw new Error(data?.error || "生成扫码链接失败");
       setQr(data);
       setCallback("");
-      window.open(data.url, "_blank", "noopener,noreferrer");
+      // 不要带 noopener：官网回调页要靠 window.opener.postMessage 把 code 传回来。
+      window.open(data.url, "_blank");
     } catch (e) {
       setError(e.message);
     } finally {
@@ -57,7 +76,7 @@ export default function LoomyWechatModal({ isOpen, onClose, onAdded }) {
       <div className="flex flex-col gap-3">
         <p className="text-xs leading-relaxed text-text-muted">
           打开 Loomy 官网微信扫码页，用微信扫码并确认；若提示绑定手机号，请先在官网完成绑定再重新扫码。
-          扫码后浏览器会跳到 loomy.xunfei.cn 的回调地址——复制地址栏里的完整地址粘到下面提交。
+          扫码成功后授权码会自动回传并填入下方，点「登录并添加账号」即可；若没有自动填入，也可把官网回调地址手动粘贴进来。
           登录凭据为短期令牌，过期后重新扫码即可；积分卡若提示暂不可查，请在 Loomy 客户端完成签到后重试。
         </p>
         <Button onClick={start} disabled={busy === "qr"} variant="secondary">
