@@ -37,6 +37,19 @@ const NOW = new Date(2026, 11, 5, 12, 0).getTime();
 const inDays = (n) => new Date(NOW + n * 24 * 60 * 60 * 1000).toISOString();
 
 describe("credit row classification", () => {
+  it("lets a Loomy same-day grant into the credit view without opening the door to other recurring rows", () => {
+    const loomy = {
+      name: "每日赠送积分", recurring: true, used: 4, total: 5000,
+      resetAt: "2026-12-08T23:59:59+08:00", creditGrantExpiresToday: true,
+    };
+    const now = new Date("2026-12-08T03:00:00Z").getTime();
+    expect(isExpiringCreditRow(loomy, now)).toBe(true);
+    // Same shape without the explicit flag stays excluded — the credit view
+    // must not start charting every daily/weekly quota window as a pack.
+    expect(isExpiringCreditRow({ ...loomy, creditGrantExpiresToday: false }, now)).toBe(false);
+    expect(isExpiringCreditRow({ ...loomy, resetAt: null }, now)).toBe(false);
+  });
+
   it("keeps points rows and rejects cash/currency wallets", () => {
     expect(isCreditRow({ name: "Balance （积分）" })).toBe(true);
     expect(isCreditRow({ name: "Total Points", remaining: 100 })).toBe(true);
