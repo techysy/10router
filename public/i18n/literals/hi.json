@@ -225,5 +225,9 @@
   "Invite codes from connected accounts:": "कनेक्टेड खातों के आमंत्रण कोड:",
   "Invite code must be 6 letters or digits (case-sensitive)": "आमंत्रण कोड 6 अक्षर या अंकों का होना चाहिए (बड़े-छोटे अक्षरों का अंतर ध्यान में रखें)",
   "Sign in with invite code": "आमंत्रण कोड से लॉगिन करें",
-  "Direct sign-in": "सीधे लॉगिन करें"
+  "Direct sign-in": "सीधे लॉगिन करें",
+  "Active models today": "आज के सक्रिय मॉडल",
+  "requests": "अनुरोध",
+  "tokens": "टोकन",
+  "Active model families today": "आज के सक्रिय मॉडल परिवार"
 }

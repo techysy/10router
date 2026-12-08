@@ -247,5 +247,9 @@
   "Invite codes from connected accounts:": "接続済みアカウントの招待コード:",
   "Invite code must be 6 letters or digits (case-sensitive)": "招待コードは 6 文字の英数字で入力してください（大文字と小文字を区別）",
   "Sign in with invite code": "招待コードでログイン",
-  "Direct sign-in": "直接ログイン"
+  "Direct sign-in": "直接ログイン",
+  "Active models today": "本日アクティブなモデル",
+  "requests": "リクエスト",
+  "tokens": "トークン",
+  "Active model families today": "本日アクティブなモデルファミリー"
 }

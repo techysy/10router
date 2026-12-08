@@ -1420,5 +1420,9 @@
   "Invite codes from connected accounts:": "កូដអញ្ជើញពីគណនីដែលបានភ្ជាប់:",
   "Invite code must be 6 letters or digits (case-sensitive)": "កូដអញ្ជើញត្រូវមានអក្សរ ឬលេខ ៦ តួ (ចំណាំអក្សរធំតូច)",
   "Sign in with invite code": "ចូលប្រើដោយកូដអញ្ជើញ",
-  "Direct sign-in": "ចូលប្រើផ្ទាល់"
+  "Direct sign-in": "ចូលប្រើផ្ទាល់",
+  "Active models today": "ម៉ូដែលសកម្មថ្ងៃនេះ",
+  "requests": "សំណើ",
+  "tokens": "តូកិន",
+  "Active model families today": "គ្រួសារម៉ូដែលសកម្មថ្ងៃនេះ"
 }

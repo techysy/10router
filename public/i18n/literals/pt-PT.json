@@ -225,5 +225,9 @@
   "Invite codes from connected accounts:": "Códigos de convite das contas ligadas:",
   "Invite code must be 6 letters or digits (case-sensitive)": "O código de convite deve ter 6 letras ou dígitos (distingue maiúsculas e minúsculas)",
   "Sign in with invite code": "Iniciar sessão com código de convite",
-  "Direct sign-in": "Iniciar sessão diretamente"
+  "Direct sign-in": "Iniciar sessão diretamente",
+  "Active models today": "Modelos ativos hoje",
+  "requests": "pedidos",
+  "tokens": "fichas",
+  "Active model families today": "Famílias de modelos ativas hoje"
 }

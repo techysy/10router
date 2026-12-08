@@ -19,28 +19,62 @@ describe("API key endpoint digest wiring", () => {
     expect(keysApi).toContain("endpointDigest: endpointDigests[hash] || null");
   });
 
-  it("endpoint page renders a prominent digest card above the API keys", () => {
-    expect(page).toContain("KeyEndpointDigestCard");
-    expect(page).toContain("<KeyEndpointDigestCard keys={keys} />");
-    expect(page).toContain('translate("Models used today")');
-    // The wire path (/v1/...) is plumbing — the card shows models, not paths.
+  it("endpoint page renders one active-model digest above the API keys", () => {
+    expect(page).toContain("ActiveModelsDigestCard");
+    expect(page).toContain("<ActiveModelsDigestCard keys={keys} />");
+    expect(page).toContain('translate("Active model families today")');
+    expect(page).toContain('translate("requests")');
+    expect(page).toContain('translate("tokens")');
+    // No key/endpoint grouping remains in the digest: models are flattened
+    // across every key and wire path and counted once per (rawModel, provider).
+    expect(page).not.toContain("translate(\"API key endpoints today\")");
+    expect(page).not.toContain("translate(\"Models used today\")");
     expect(page).not.toContain("<KeyEndpointDigest digest={key.endpointDigest} />");
+  });
+
+  it("groups normalized model ids into vendor-family cards with feige logos", () => {
+    const start = page.indexOf("const ACTIVE_MODEL_FAMILIES");
+    const end = page.indexOf("function translateKeyName", start);
+    expect(start).toBeGreaterThan(-1);
+    expect(end).toBeGreaterThan(start);
+    const cardSource = page.slice(start, end);
+    expect(cardSource).toContain("for (const k of keys || [])");
+    expect(cardSource).toContain("for (const e of digest.endpoints || [])");
+    expect(cardSource).toContain("for (const m of e.models || [])");
+    expect(cardSource).toContain("`${raw}|${m.provider || \"\"}`");
+    expect(cardSource).toContain("entry.requests += m.requests || 0");
+    expect(cardSource).toContain("entry.tokens += m.tokens || 0");
+    expect(cardSource).toContain("b.requests - a.requests || b.tokens - a.tokens");
+    expect(cardSource).toContain("ACTIVE_MODEL_FAMILIES");
+    expect(cardSource).toContain("activeModelFamily(m.raw, m.display)");
+    expect(cardSource).toContain('src={`/providers/feige-${f.icon}.png`}');
+    expect(cardSource).toContain("grid min-w-0 grid-cols-1 gap-2 sm:grid-cols-2 xl:grid-cols-3");
+    expect(cardSource).toContain('["glm", "zhipu", "GLM"]');
+    expect(cardSource).toContain('["qwork", "qwen", "Qwen"]');
+    expect(cardSource).not.toContain("translateKeyName");
   });
 });
 
 describe("API key endpoint digest i18n", () => {
   it.each(locales.map((f) => [f]))("%s registers the digest label", (file) => {
     const table = JSON.parse(read(`public/i18n/literals/${file}`));
-    expect(table["Active endpoints today"], file).toBeTruthy();
-    expect(table["API key endpoints today"], file).toBeTruthy();
-    expect(table["Models used today"], file).toBeTruthy();
+    expect(table["Active models today"], file).toBeTruthy();
+    expect(table["Active model families today"], file).toBeTruthy();
+    expect(table["requests"], file).toBeTruthy();
+    expect(table["tokens"], file).toBeTruthy();
   });
 
-  it("zh-CN / zh-TW really translate it", () => {
+  it.each(locales.map((f) => [f]))("%s really translates the digest metrics", (file) => {
+    const table = JSON.parse(read(`public/i18n/literals/${file}`));
+    expect(table["requests"], file).not.toBe("requests");
+    expect(table["tokens"], file).not.toBe("tokens");
+  });
+
+  it("zh-CN / zh-TW really translate the active-model label", () => {
     for (const file of ["zh-CN", "zh-TW"]) {
       const table = JSON.parse(read(`public/i18n/literals/${file}.json`));
-      expect(table["Active endpoints today"]).not.toBe("Active endpoints today");
-      expect(table["API key endpoints today"]).not.toBe("API key endpoints today");
+      expect(table["Active models today"]).not.toBe("Active models today");
+      expect(table["Active model families today"]).not.toBe("Active model families today");
     }
   });
 });

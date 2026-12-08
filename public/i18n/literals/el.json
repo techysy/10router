@@ -225,5 +225,9 @@
   "Invite codes from connected accounts:": "Κωδικοί πρόσκλησης από συνδεδεμένους λογαριασμούς:",
   "Invite code must be 6 letters or digits (case-sensitive)": "Ο κωδικός πρόσκλησης πρέπει να έχει 6 γράμματα ή ψηφία (διάκριση πεζών-κεφαλαίων)",
   "Sign in with invite code": "Σύνδεση με κωδικό πρόσκλησης",
-  "Direct sign-in": "Απευθείας σύνδεση"
+  "Direct sign-in": "Απευθείας σύνδεση",
+  "Active models today": "Ενεργά μοντέλα σήμερα",
+  "requests": "αιτήματα",
+  "tokens": "διακριτικά",
+  "Active model families today": "Ενεργές οικογένειες μοντέλων σήμερα"
 }

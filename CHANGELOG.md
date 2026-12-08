@@ -4,9 +4,15 @@
 
 ## Unreleased（随下一版发布）
 
+- **首页端点卡升级为活跃模型家族卡**：继「密钥 → 端点 → 模型」三级明细之后又改为单一活跃模型清单，现按用户反馈再做最后一层收敛——把大小写、连字符/下划线、`zai_` 等路由前缀与空格标点差异归一到同一厂商家族（如 `zai_glm-5.3-flash` / `glm-5.3-flash` / `GLM 5.3 Flash` 合并，`hy4` 归 Hunyuan、`qwork-*` 归 Qwen），每个家族一张卡、显示飞鸽卡片同源厂商 Logo 与请求/token 汇总，家族内逐模型列明细；家族按请求数排序，卡片响应式 1/2/3 列。Logo 素材从 feige-fry-cards 的 `assets/vendor-logos/` 复制到 `public/providers/feige-*.png`（18 张，不依赖外部网络）；服务端 `getAllApiKeyEndpointDigests` 口径不变、不新增上游请求。新增 `Active model families today` 词条补齐 34 语；契约测试按家族归并、Logo 路径与卡片布局重钉，定向 89/89 通过。
+
+- **QwenWork 降级目录防重复强制刷新（2026-12-07）**：`open-sse/executors/qwenwork.js` 的 `buildQwenWorkRequestBody` 此前只要未命中 `model_config` 就立即调用 `resolveQwenWorkModels(..., { forceRefresh: true })`，导致：① 冷缓存刚拉完缺 key 的目录后同一毫秒立刻重拉一遍；② 账号因 JWT 过期（`chat-modes` 401）落入 5 分钟 `DEGRADED_CACHE_TTL_MS` 降级快照后，每次请求仍绕过 5 分钟缓存重复打上游 `model/list` + `chat-modes`。现仅当命中的是超过 5 秒的非降级 1 小时缓存时才触发一次 `forceRefresh`；刚拉过、拉取失败（`null`）或处于 5 分钟降级窗内时直接复用结果并立即走组合回退。同步在 `qwenworkModels.js` 缓存条目记录 `fetchedAt`，并在 `tests/unit/qwenwork-model-config-combo-fallback.test.js` 补 2 例回归单测。
+
 - **LobsterAI 模型倍率补齐（2026-12-08）**：按桌面端「套餐模型」选择器当前展示补齐倍率——快速 0.05 / 旗舰 0.71、DeepSeek-V4.1-Flash 0.05 / V4-Pro 0.26、Qwen3.8-Flash 0.06、GLM-5.3-FlashX 0.15（限时 6 折）/ Flash 0.06、Kimi-K3.1-Pro 0.88 / K2.8-Preview 0.73、MiniMax-M4/M3.1-Flash/M3 0.41/0.11/0.24、Doubao-Seed-2.1-Pro 0.68；订阅优先的 Qwen4-Max 0.71 / GLM-5.4 1.08（限时 85 折）/ Kimi-K3.1-Pro-Highspeed 1.16 以付费锁定档登记，截图没有倍率的行保持不标价。静态注册表、动态 `/api/models/available` 解析（creditCostFactor）与登录 URL 的 return_to 邀请码回传同步接线；新增倍率与回传契约测试。
 
 - **LobsterAI 邀请码弹窗接入 34 语种（2026-12-07）**：「添加账号 → LobsterAI」的邀请码弹窗原样沿用供应商接入时的中英混排文案，中文界面下「取消」走词条以外全是英文、英文界面下全是中文。现弹窗标题、说明、输入框标签/占位、错误提示、已连接账号邀请码快选、两个按钮和取消全部走 `translate()`，34 个语种字典逐句补齐；OAuth 侧 `invitationCode` 预填链保持不变。`tests/unit/lobsterai-invite-i18n.test.js` 钉住弹窗接线、登录 URL 预填和 34 语词条覆盖（71 例）。
+
+- **首页端点卡合并为活跃模型清单**：密钥端点（今日）卡按「密钥 → 端点 → 模型」三级铺开后信息密但缺乏重点，现将每个密钥的端点模型明细跨密钥、跨端点展平成单一活跃模型列表，按请求数（token 数兜底）排序，每个模型只出现一次并显示请求数与 token 数，一眼看清今天哪些模型在跑。服务端 `getAllApiKeyEndpointDigests` 口径不变、不新增上游请求；新增 `Active models today` 词条补齐全部 34 语种（zh-CN / zh-TW 均为真实译文），契约测试按新展示层重钉。回归：定向测试 14/14，全量门 pass→fail 零新增。
 
 - **积分视图新增「仅显示 7 天内到期」开关（2026-12-07）**：积分账户多时只想先看快到期的，顶部新增一个本地筛选开关，打开后时间轴只保留未来 7 天确有积分包到期的账户；开关与头部「7 天内到期」统计同源，不触发额外上游请求，关闭即回到全部账户。34 语种词条与 `credit-tab-wiring.test.js` 契约用例同步补齐。
 
