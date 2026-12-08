@@ -1029,6 +1029,10 @@ export function parseQuotaData(provider, data) {
               // 否则连接卡与推送卡同数据渲染出两种形态
               ...(quota.detailOnly !== undefined ? { detailOnly: quota.detailOnly === true } : {}),
               ...(quota.summarizesDetail !== undefined ? { summarizesDetail: quota.summarizesDetail === true } : {}),
+              // Loomy 2.0 当日积分：usage 报的「当天领取、23:59:59 +08 到期」
+              // 标记必须穿过 /api/usage/quotas 的归一化，否则积分页 classify
+              // 认不出它，仍是「No credits expiring」。
+              ...(quota.creditGrantExpiresToday !== undefined ? { creditGrantExpiresToday: quota.creditGrantExpiresToday === true } : {}),
               // 储值池的最近到期批次（meoo grants）：大数右侧「2,000 · 6d后到期」
               // 的数据源，不直通就静默消失。
               ...(quota.expiringBatch !== undefined ? { expiringBatch: quota.expiringBatch } : {}),
