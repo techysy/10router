@@ -7414,5 +7414,7 @@
   "tests/unit/loomy-wechat-login.test.js :: parseLoomyWechatCallback extracts code and state from the official callback URL": "passed",
   "tests/unit/loomy-wechat-login.test.js :: parseLoomyWechatCallback rejects other hosts, paths and protocols": "passed",
   "tests/unit/loomy-wechat-login.test.js :: parseLoomyWechatCallback rejects missing or malformed code/state": "passed",
-  "tests/unit/loomy-wechat-login.test.js :: parseLoomyWechatCallback rejects non-URL and overlong input": "passed"
+  "tests/unit/loomy-wechat-login.test.js :: parseLoomyWechatCallback rejects non-URL and overlong input": "passed",
+  "tests/unit/meoo-notice.test.js :: Meoo provider notice shows the Aliyun notice verbatim as an extra notice": "passed",
+  "tests/unit/meoo-notice.test.js :: Meoo provider notice renders every notice entry in the provider detail page": "passed"
 }

@@ -19,6 +19,11 @@ const meoo = {
       // 聊天 AK 按项目签发（api.meoo.host 401「项目服务 AK 格式非法」的头号
       // 原因：账号下没有任何项目）。指引直接写在供应商页顶部提示条上，
       // 用户不用翻日志 —— 2026-11-15 真机踩坑后用户点名要上页面。
+      // 用户提供的阿里云公告原文（2026-12-08）：Free 套餐云服务转 7 天体验、
+      // 12-08 结束后 14 天冻结、第 15 天未订阅删除云服务及数据库。作为第二条
+      // 提示条挂在 Meoo 详情页（notice.notices 由详情页逐条渲染），保持原文
+      // 直显——用户要求原文照抄，不改写也不精简，故不走 translate()。
+      notices: ["【阿里云】Meoo个人版权益12月1日起调整：Free套餐云服务将转为7天限时体验，12月8日00:00结束后进入14天冻结期，第15天仍未订阅将删除云服务及数据库，欢迎尽早订阅享受新用户首单折扣。详情登录Meoo查看。"],
       text: "Meoo chat needs a project service AK — create at least one project on meoo.com (cloud services on) first. Once it exists, the AK is picked up automatically; until then chat returns 401 while balance and check-in keep working.",
       signupUrl: "https://meoo.com",
       // 邀请码池轮换（croli 5 码池同款 getter）：provider 信息被面板 API
