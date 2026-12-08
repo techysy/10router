@@ -1042,7 +1042,26 @@ async function testOAuthConnection(connection, effectiveProxy = null, options = 
   if (connection.provider === "autoclaw" || connection.provider === "autoclaw-cn") {
     return testAutoclawConnection(connection, effectiveProxy);
   }
+  // Trae / Trae CN: no stable read-only probe exists (report #207, 2026-12-08).
+  // GetUserInfo is the only account endpoint in the registry, but it rejects a
+  // bare request: GET returns 404, POST with Cloud-IDE-JWT returns 401 "The user
+  // is not logged in" even for a token the data plane accepts, and Trae ships no
+  // public model catalog. A naive network probe would therefore mark healthy
+  // accounts as broken, so judge the stored credential instead: missing or
+  // expired fails (Trae access tokens live 14 days and cannot be renewed in
+  // place), otherwise it passes and real traffic is the final word.
+  if (connection.provider === "trae" || connection.provider === "trae-cn") {
+    if (!connection.accessToken) return { valid: false, error: "No access token", refreshed: false };
+    if (isTokenExpired(connection)) {
+      return { valid: false, error: "Token expired — sign in again", refreshed: false };
+    }
+    return {
+      valid: true, error: null, refreshed: false,
+      ...(options.model ? { warning: "Credential valid; model access is checked when sending a request" } : {}),
+    };
+  }
   const config = OAUTH_TEST_CONFIG[connection.provider];
+
   if (!config) return { valid: false, error: "Provider test not supported", refreshed: false };
   if (!connection.accessToken) return { valid: false, error: "No access token", refreshed: false };
 
