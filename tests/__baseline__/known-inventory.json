@@ -7408,5 +7408,7 @@
   "tests/unit/quota-page-tdz-order.test.js :: ProviderLimits hook declaration order has no hook dependency array that names an identifier declared later in the file": "passed",
   "tests/unit/loomy-usage.test.js :: getLoomyUsage — records V1 卡面 marks the daily grant as a same-day +08:00 expiry for the credit view": "passed",
   "tests/unit/credit-windows.test.js :: credit row classification lets a Loomy same-day grant into the credit view without opening the door to other recurring rows": "passed",
-  "tests/unit/credit-windows.test.js :: credit row classification survives /api/usage/quotas normalization via parseQuotaData": "passed"
+  "tests/unit/credit-windows.test.js :: credit row classification survives /api/usage/quotas normalization via parseQuotaData": "passed",
+  "tests/unit/provider-hint-collapse.test.js :: provider strategy hint collapses to one line renders the hint as a truncated summary with the full text in title": "passed",
+  "tests/unit/provider-hint-collapse.test.js :: provider strategy hint collapses to one line shortenHint keeps short strings intact and truncates by code point": "passed"
 }
