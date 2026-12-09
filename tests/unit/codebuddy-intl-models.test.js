@@ -8,27 +8,39 @@ import cnEntry from "../../open-sse/providers/registry/codebuddy-cn.js";
 // 11-30；Highspeed 拼写经 tooltip 印证。Max（1.33x）与 Hy4 flash（0.00x new
 // Free now）在清单上但暂不收录 —— Max 是路由型目标（11-05 Auto 教训），
 // hy4-flash 的 id 拼写未经现网探测，两者待探测后另行处理。
+// 2026-12-09（第五版，用户四张截图拼全）：新增 MiniMax-M4(0.35)、GPT-6.2-Astra(4.34)、
+// GPT-6.2-Sol(1.09)、GPT-6.1-Terra(0.54)、Gemini-4-Hydrogen(1.38)、Gemini-4-Argon(2.04)
+// ——全部 Pro Only——与 GLM-5.4(0.69)、Step-5(0.33)；Hy4 flash 限免续到 Dec 31；
+// 预设档只剩 Fast 0.15 / Max 1.33。本版新增行的 id 全部未经现网复核（无凭据）。
 describe("CodeBuddy international static model catalog", () => {
-  it("lists exactly the models the client publishes (2026-11-16 badged screenshots)", () => {
+  it("lists exactly the models the client publishes (2026-12-09 badged screenshots, 5th edition)", () => {
     expect(entry.models.map((model) => model.id)).toEqual([
       "auto",
       "hy4-preview",
       "hy4-flash",
+      "minimax-m4",
       "deepseek-v4.1-flash",
+      "gpt-6.2-astra",
       "gpt-6-astra",
+      "gpt-6.2-sol",
       "gpt-6.1-sol",
       "gpt-6-sol",
+      "gpt-6.1-terra",
       "gpt-6-luna",
       "gpt-5.6-sol",
       "gpt-5.6-terra",
       "gpt-5.6-luna",
       "grok-4.7",
       "gemini-3.8-flash",
+      "gemini-4-hydrogen",
+      "gemini-4-argon",
+      "glm-5.4",
       "glm-5.3",
       "glm-5.3-flash",
       "kimi-k3.1-pro",
       "kimi-k3.1-pro-highspeed",
       "kimi-k3",
+      "step-5-preview",
       "minimax-m3.1-flash",
     ]);
   });
@@ -39,21 +51,29 @@ describe("CodeBuddy international static model catalog", () => {
       auto: 0.15,
       "hy4-preview": 0.29,
       "hy4-flash": 0,
+      "minimax-m4": 0.35,
       "deepseek-v4.1-flash": 0.11,
+      "gpt-6.2-astra": 4.34,
       "gpt-6-astra": 6.67,
+      "gpt-6.2-sol": 1.09,
       "gpt-6.1-sol": 1.33,
       "gpt-6-sol": 1.33,
+      "gpt-6.1-terra": 0.54,
       "gpt-6-luna": 0.07,
       "gpt-5.6-sol": 3.47,
       "gpt-5.6-terra": 1.39,
       "gpt-5.6-luna": 0.14,
       "grok-4.7": 1.90,
       "gemini-3.8-flash": 0.95,
+      "gemini-4-hydrogen": 1.38,
+      "gemini-4-argon": 2.04,
+      "glm-5.4": 0.69,
       "glm-5.3": 0.69,
       "glm-5.3-flash": 0.08,
       "kimi-k3.1-pro": 0.97,
       "kimi-k3.1-pro-highspeed": 1.56,
       "kimi-k3": 1.62,
+      "step-5-preview": 0.33,
       "minimax-m3.1-flash": 0.08,
     });
   });
@@ -61,13 +81,14 @@ describe("CodeBuddy international static model catalog", () => {
   it("marks the Free-now window on Hy4 flash, not Hy4 (2026-11-18 client screenshot)", () => {
     // 2026-11-18 用户纠正（国际版截图）：Hy4 与 Hy4 flash 是两个独立模型。
     // 选择器里 Hy4 = 0.29x（无徽章、正常计费）；「Free now」徽标属于
-    // hy4-flash（0.00x，Nov 16-30 每日赠送额度）。此前 hy4-preview 被误记
-    // 成 Hy4 本体且挂限免——现拆分。
+    // hy4-flash（0.00x）。此前 hy4-preview 被误记成 Hy4 本体且挂限免——现拆分。
+    // 2026-12-09：窗口续期，tooltip「Nov 16-Dec 31: Receive a daily free
+    // allowance. Subscribers enjoy higher quotas.」→ 12-31。
     const hy4 = entry.models.find((x) => x.id === "hy4-preview");
     expect(hy4.promoFreeUntil).toBeUndefined();
     expect(hy4.rateMultiplier).toBeGreaterThan(0);
     const flash = entry.models.find((x) => x.id === "hy4-flash");
-    expect(flash.promoFreeUntil).toBe("2026-11-30T00:00:00+08:00");
+    expect(flash.promoFreeUntil).toBe("2027-01-01T00:00:00+08:00");
     expect(flash.promoFreeNote).toMatch(/每日赠送/);
   });
 
@@ -80,20 +101,25 @@ describe("CodeBuddy international static model catalog", () => {
   it("flags the Pro-Only models", () => {
     const proOnly = entry.models.filter((m) => m.proOnly).map((m) => m.id);
     expect(proOnly).toEqual([
+      "gpt-6.2-astra",
       "gpt-6-astra",
+      "gpt-6.2-sol",
       "gpt-6.1-sol",
       "gpt-6-sol",
+      "gpt-6.1-terra",
       "gpt-6-luna",
       "gpt-5.6-sol",
       "gpt-5.6-terra",
       "gpt-5.6-luna",
       "grok-4.7",
       "gemini-3.8-flash",
+      "gemini-4-hydrogen",
+      "gemini-4-argon",
       "kimi-k3.1-pro",
       "kimi-k3.1-pro-highspeed",
     ]);
     // 无徽章模型不得带 proOnly。
-    for (const id of ["auto", "hy4-preview", "deepseek-v4.1-flash", "glm-5.3", "glm-5.3-flash", "kimi-k3", "minimax-m3.1-flash"]) {
+    for (const id of ["auto", "hy4-preview", "minimax-m4", "deepseek-v4.1-flash", "glm-5.4", "glm-5.3", "glm-5.3-flash", "kimi-k3", "step-5-preview", "minimax-m3.1-flash"]) {
       expect(entry.models.find((m) => m.id === id).proOnly).toBeUndefined();
     }
   });
@@ -129,13 +155,14 @@ describe("CodeBuddy international static model catalog", () => {
 
   it("records the agent presets as reference data, never as model rows", () => {
     const byId = Object.fromEntries(entry.models.map((model) => [model.id, model]));
-    for (const preset of ["fast", "balanced", "primary", "deep"]) {
+    for (const preset of ["fast", "balanced", "primary", "deep", "max"]) {
       expect(byId[preset]).toBeUndefined();
     }
-    // `auto` 在本版清单里是真实模型行（自动 0.15x），不再是纯预设档；
-    // 其余预设档仍只作倍率参考。
+    // `auto` 是真实模型行（自动 0.15x）；预设档只作倍率参考。
+    // 2026-12-09 卡面只剩 Fast 0.15 / Max 1.33 两项（自动/均衡/优选不再出现）。
     expect(byId["auto"]).toBeDefined();
-    expect(entry.presets.map((p) => p.id)).toEqual(["auto", "fast", "balanced", "primary"]);
+    expect(entry.presets.map((p) => p.id)).toEqual(["fast", "max"]);
+    expect(Object.fromEntries(entry.presets.map((p) => [p.id, p.rateMultiplier]))).toEqual({ fast: 0.15, max: 1.33 });
   });
 
   it("treats CN and intl as fully independent catalogs and rate cards", () => {

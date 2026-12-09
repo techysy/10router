@@ -38,18 +38,20 @@ export default {
       sanitizeToolSchema: true,
     },
     headers: {
-      // 2026-11-25 对齐官方 CLI 2.186.0（npm @tencent-ai/codebuddy-code 2.186.0
-      // 解包）：UA 模板未变——buildUserAgent 仍是 `${platform}/${platformVersion}`
-      // + `${productName}/${productVersion}`，platform=CLI、productName=CodeBuddy、
-      // 版本全部回退到包版本 2.186.0；X-IDE/X-Client/X-Product-Version 三头
-      // 继续发且默认值仍回退链 ideVersion→platformVersion→包版本。纯版本平移。
-      "User-Agent": "CLI/2.186.0 CodeBuddy/2.186.0",
+      // 2026-12-09 对齐官方 CLI 2.190.0（npm @tencent-ai/codebuddy-code 2.190.0，
+      // 2026-12-07 发布；与 2.186.0 的包逐处比对）：UA 模板未变——buildUserAgent 仍是
+      // `${platform}/${platformVersion}` + `${productName}/${productVersion}`，
+      // platform=CLI、productName=CodeBuddy、platformVersion/productVersion 仍回退
+      // 包版本；X-IDE/X-Client/X-Product-Version 三头继续发，默认值回退链
+      // ideVersion→platformVersion→包版本不变。纯版本平移 2.186.0 → 2.190.0。
+      // 2.190.0 新增 X-Channel-Type 头（仅 telemetry 带 channel 时发），我们不发。
+      "User-Agent": "CLI/2.190.0 CodeBuddy/2.190.0",
       "X-Product": "SaaS",
       "X-IDE-Type": "CLI",
       "X-IDE-Name": "CLI",
-      "X-IDE-Version": "2.186.0",
-      "X-Client-Version": "2.186.0",
-      "X-Product-Version": "2.186.0",
+      "X-IDE-Version": "2.190.0",
+      "X-Client-Version": "2.190.0",
+      "X-Product-Version": "2.190.0",
       "x-requested-with": "XMLHttpRequest",
       "x-codebuddy-request": "1",
     },
@@ -84,6 +86,10 @@ export default {
   //   · 夜间折扣 —— nightFree 时段
   //   · 错峰使用 —— 工作日高峰原价 / 非高峰折扣
   //   · 订阅优先 —— subPriority
+  // 2026-12-09（第六版，用户三张截图拼全）：新增 MiniMax-M4（0.35x、无徽章）；
+  // GLM-5.4 首次带「订阅优先」；Hy4 flash 限免窗口续到 12-31（CN 卡面仍亮
+  // 「限时免费」0.00x，截止日按国际版 tooltip「Nov 16-Dec 31」取同款窗口）；
+  // Step-5 卡面不再带 -Preview 后缀（id 未变，仍未经现网复核）。
   models: [
     { id: "auto", name: "Auto" },
     // ⚠️ 命名口径：客户端卡片上的「300K / 1M / 960K」（上下文窗口档位）与 High /
@@ -104,7 +110,9 @@ export default {
     // 与 intl 侧同日同款，⚠️ 现网 200/11102 待凭据恢复后复核。原价未知（限免期
     // 内卡面 0.00x），rateMultiplier 暂记 0 交 promoFree 表达免费窗（与 intl
     // hy4-preview 同型）；窗口结束前需现网复核回填原价。
-    { id: "hy4-flash", name: "Hy4 flash", rateMultiplier: 0, promoFreeUntil: "2026-11-30T00:00:00+08:00", promoFreeNote: "每日赠送免费额度（11月16日-11月30日）" },
+    // 2026-12-09：限免窗口续期到 12-31（卡面仍 0.00x +「限时免费」）。CN 截图未截到
+    // 截止日文案，按国际版同日同款 tooltip「Nov 16-Dec 31」取同窗；到期后需回填原价。
+    { id: "hy4-flash", name: "Hy4 flash", rateMultiplier: 0, promoFreeUntil: "2027-01-01T00:00:00+08:00", promoFreeNote: "每日赠送免费额度（11月16日-12月31日）" },
     // Hy3：卡片文案「7月6日-11月15日，每日赠送免费额度」——是**每日赠送额度**，
     // 用完后按 0.05x 计费，不是整段免费。故带 promoFreeUntil 让 badge 在窗口内
     // 显示 free，同时保留 0.05x 作为原价；promoFreeNote 把「每日赠送」这层
@@ -120,13 +128,18 @@ export default {
     { id: "glm-5.3", name: "GLM-5.3", rateMultiplier: 0.69, subPriority: true },
     { id: "glm-5.3-flash", name: "GLM-5.3-Flash", rateMultiplier: 0.08, subPriority: true },
     { id: "glm-5.2", name: "GLM-5.2", rateMultiplier: 0.79, discountNote: "每晚 23:00—次日 8:00 积分限时立减，非高峰错峰更省" },
-    // GLM-5.4（客户端 2026-11-25 第五版清单新上）：0.69x、无徽章。与 glm-5.3
-    // 同价但**不带**「订阅优先」标签（截图卡面只有倍率）。能力走 canonical
+    // GLM-5.4（客户端 2026-11-25 第五版清单新上）：0.69x。2026-12-09 第六版起卡面
+    // **带**「订阅优先」（此前只有倍率、无徽章）。能力走 canonical
     // glm-5.4 行（1M/131072、全模态，zai 形状——provider 未声明 thinkingFormat
     // 覆盖时由 capability 行给出 zai；本 provider 的 transport 写死 openai，
     // resolveFormat 让 transport 覆盖 capability，与 CN 网关 openai 形状一致）。
-    { id: "glm-5.4", name: "GLM-5.4", rateMultiplier: 0.69 },
+    { id: "glm-5.4", name: "GLM-5.4", rateMultiplier: 0.69, subPriority: true },
     { id: "minimax-m3.1-flash", name: "MiniMax-M3.1-Flash", rateMultiplier: 0.08 },
+    // MiniMax-M4（2026-12-09 第六版新上）：卡面 0.35x、无徽章。id 按同族小写惯例
+    // 记 `minimax-m4`（⚠️ 未经现网复核——无凭据；卡面只给显示名）。能力走 canonical
+    // MiniMax-M4 行（1M/262144、图片+视频、minimax 思考形状被本 provider 的 openai
+    // transport 覆盖）；CN 网关 product-config 的窗口未取到，待凭据恢复后校准。
+    { id: "minimax-m4", name: "MiniMax-M4", rateMultiplier: 0.35 },
     // 2026-10-08 现网探测：hy5-preview / glm-5.4 / kimi-k2.7-code / muse-spark-1.3
     // 回 11102。minimax-m2.7 当日曾按「返回 200 且回显自身 id」短窗收录，
     // 2026-10-10 撤下——从不在服务端公布列表、倍率从未公布、使用量近乎零。
@@ -146,7 +159,10 @@ export default {
     // step-5-preview-x 等 17 种写法**全部回 11102**,与瞎编的对照 id 同判定(同批
     // glm-5.3 / deepseek-v4.1-flash 回 200,判定器正常)。按账号档位差异收录——
     // 与 intl 的 Claude 线同一判断,同样未经本账号验证。
-    { id: "step-5-preview", name: "Step-5-Preview", rateMultiplier: 0.33 },
+    // 2026-12-09：卡面显示名已是「Step-5」（不再带 -Preview），倍率 0.33 不变。
+    // id 仍记 step-5-preview（17 种拼写在免费号上全 11102，按账号档位差异收录，
+    // 上游是否已换 id 未经现网复核）。
+    { id: "step-5-preview", name: "Step-5", rateMultiplier: 0.33 },
     // 两张 DeepSeek 卡的「夜间折扣」都是**立减**（工作日 09:00–12:00、14:00–18:00
     // 高峰原价，非高峰 5 折）——不是免费窗口，nightFree 徽章会亮 free 夸大，
     // 故用 discountNote 说明。V4.1-Flash 已更新至 -1017 最新版（1M 窗口、原生多模态）。
@@ -172,8 +188,8 @@ export default {
     stateUrl: "https://copilot.tencent.com/v2/plugin/auth/state",
     tokenUrl: "https://copilot.tencent.com/v2/plugin/auth/token",
     refreshUrl: "https://copilot.tencent.com/v2/plugin/auth/token/refresh",
-    // OAuth 轮询的 UA 与 transport 同步升到 2.186.0。
-    userAgent: "CLI/2.186.0 CodeBuddy/2.186.0",
+    // OAuth 轮询的 UA 与 transport 同步升到 2.190.0。
+    userAgent: "CLI/2.190.0 CodeBuddy/2.190.0",
     platform: "CLI",
     pollInterval: 5000,
   },

@@ -28,15 +28,15 @@ export default {
     // CodeBuddy intl speaks the same unified OpenAI reasoning_effort shape as CN.
     thinkingFormat: "openai",
     headers: {
-      // 2026-11-25 对齐官方 CLI 2.186.0（与 CN 侧同一份包，解包结论同 CN）：
-      // UA 模板与三个版本头默认值全部回退包版本，纯版本平移 2.185.0 → 2.186.0。
-      "User-Agent": "IDE/2.186.0 CodeBuddy/2.186.0",
+      // 2026-12-09 对齐官方 CLI 2.190.0（与 CN 侧同一份包，逐处比对结论同 CN）：
+      // UA 模板与三个版本头默认值全部回退包版本，纯版本平移 2.186.0 → 2.190.0。
+      "User-Agent": "IDE/2.190.0 CodeBuddy/2.190.0",
       "X-Product": "SaaS",
       "X-IDE-Type": "IDE",
       "X-IDE-Name": "IDE",
-      "X-IDE-Version": "2.186.0",
-      "X-Client-Version": "2.186.0",
-      "X-Product-Version": "2.186.0",
+      "X-IDE-Version": "2.190.0",
+      "X-Client-Version": "2.190.0",
+      "X-Product-Version": "2.190.0",
       "x-requested-with": "XMLHttpRequest",
       "x-codebuddy-request": "1",
     },
@@ -124,6 +124,16 @@ export default {
   //     行与计费口径不建行。两者待现网探测后另行处理。
   //   · Kimi-K3.1-Pro-Highspeed 拼写经客户端 tooltip 印证（Kimi-K3.1-Pro-
   //     Highspeed），摘掉 11-05 版的「待现网复核」标注。
+  // 2026-12-09（第五版，用户四张截图拼全）：新增 MiniMax-M4（0.35x、无徽章）、
+  //   GPT-6.2-Astra（4.34x）、GPT-6.2-Sol（1.09x）、GPT-6.1-Terra（0.54x）、
+  //   Gemini-4-Hydrogen（1.38x）、Gemini-4-Argon（2.04x）——全部 Pro Only——
+  //   以及 GLM-5.4（0.69x）与 Step-5（0.33x）。Hy4 flash 限免窗口续到 Dec 31
+  //   （tooltip 原文「Nov 16-Dec 31: Receive a daily free allowance. Subscribers
+  //   enjoy higher quotas.」）。预设档只剩 Fast 0.15 / Max 1.33 两项。
+  //   ⚠️ 本版新增行全部**未经现网复核**（无凭据）：id 按命名惯例从卡面名转写，
+  //   与此前「先探测后收录」的口径不同——客户端选择器是目录权威来源，若某 id
+  //   探测回 11102 再撤行。Deepseek-V4.1-Flash 卡面已变「Free now 0.00x」（本表
+  //   仍 0.11x）：tooltip 未截到，是限免还是永久免费待确认后再改。
   models: [
     { id: "auto", name: "自动", rateMultiplier: 0.15 },
     // 2026-11-18 用户纠正（国际版客户端截图）：Hy4 与 Hy4 flash 是两个独立模型。
@@ -135,45 +145,63 @@ export default {
     // 「Free now」限免 0.00x（Nov 16-30 每日赠送额度）。与 CN 侧同日同款。
     // id 按命名惯例 hy4-flash（⚠️ 待现网复核）。原价未知，rateMultiplier
     // 暂记 0 交 promoFree 表达免费窗；窗口结束前需现网复核回填。
-    { id: "hy4-flash", name: "Hy4 flash", rateMultiplier: 0, promoFreeUntil: "2026-11-30T00:00:00+08:00", promoFreeNote: "Nov 16-30 每日赠送免费额度，订阅用户更高额度" },
+    // 2026-12-09：限免窗口续期，tooltip 原文「Nov 16-Dec 31: Receive a daily free
+    // allowance. Subscribers enjoy higher quotas.」→ promoFreeUntil 11-30 → 12-31。
+    { id: "hy4-flash", name: "Hy4 flash", rateMultiplier: 0, promoFreeUntil: "2027-01-01T00:00:00+08:00", promoFreeNote: "Nov 16-Dec 31 每日赠送免费额度，订阅用户更高额度" },
+    // MiniMax-M4（2026-12-09 第五版新上）：卡面 0.35x、无徽章。id 记小写 `minimax-m4`
+    // （⚠️ 未现网复核）。能力走 canonical MiniMax-M4 行（1M/262144、图片+视频）。
+    { id: "minimax-m4", name: "MiniMax-M4", rateMultiplier: 0.35 },
+    // 2026-12-09 卡面已变「Free now」0.00x，但 tooltip 未截到——是限免窗口还是永久
+    // 免费无法判断，故倍率仍记原价 0.11；确认后再改（见文件头第五版说明）。
     { id: "deepseek-v4.1-flash", name: "Deepseek-V4.1-Flash", rateMultiplier: 0.11 },
     // 「Pro Only」= 模型仅向 Pro 订阅开放，免费账号请求会被拒。这就是旧
     // paidTier（订阅锁）的后继语义 —— ModelRow 的锁徽章消费的是 paidTier
     // 字段，所以两处同真：proOnly 是客户端徽章的事实来源，paidTier 是渲染。
     // ⚠️ 可达性未经现网验证（无 Pro 账号），标记表达的是客户端公布的档位门槛。
+    // 2026-12-09 第五版新增的三行（卡面 Pro Only，倍率直接取卡面，⚠️ id 未现网复核）。
+    { id: "gpt-6.2-astra", name: "GPT-6.2-Astra", rateMultiplier: 4.34, proOnly: true, paidTier: true },
     { id: "gpt-6-astra", name: "GPT-6-Astra", rateMultiplier: 6.67, proOnly: true, paidTier: true },
+    { id: "gpt-6.2-sol", name: "GPT-6.2-Sol", rateMultiplier: 1.09, proOnly: true, paidTier: true },
     { id: "gpt-6.1-sol", name: "GPT-6.1-Sol", rateMultiplier: 1.33, proOnly: true, paidTier: true },
     { id: "gpt-6-sol", name: "GPT-6-Sol", rateMultiplier: 1.33, proOnly: true, paidTier: true },
+    { id: "gpt-6.1-terra", name: "GPT-6.1-Terra", rateMultiplier: 0.54, proOnly: true, paidTier: true },
     { id: "gpt-6-luna", name: "GPT-6-Luna", rateMultiplier: 0.07, proOnly: true, paidTier: true },
     { id: "gpt-5.6-sol", name: "GPT-5.6-Sol", rateMultiplier: 3.47, proOnly: true, paidTier: true },
     { id: "gpt-5.6-terra", name: "GPT-5.6-Terra", rateMultiplier: 1.39, proOnly: true, paidTier: true },
     { id: "gpt-5.6-luna", name: "GPT-5.6-Luna", rateMultiplier: 0.14, proOnly: true, paidTier: true },
     { id: "grok-4.7", name: "Grok-4.7", rateMultiplier: 1.90, proOnly: true, paidTier: true },
     { id: "gemini-3.8-flash", name: "Gemini-3.8-Flash", rateMultiplier: 0.95, proOnly: true, paidTier: true },
+    // 2026-12-09 第五版新增（卡面 Pro Only，⚠️ id 未现网复核）。
+    { id: "gemini-4-hydrogen", name: "Gemini-4-Hydrogen", rateMultiplier: 1.38, proOnly: true, paidTier: true },
+    { id: "gemini-4-argon", name: "Gemini-4-Argon", rateMultiplier: 2.04, proOnly: true, paidTier: true },
+    // GLM-5.4（2026-12-09 第五版新上）：0.69x、无徽章（与 CN 侧带「订阅优先」不同——
+    // 两侧独立演化，不互相外推）。能力走 canonical glm-5.4 行。
+    { id: "glm-5.4", name: "GLM-5.4", rateMultiplier: 0.69 },
     { id: "glm-5.3", name: "GLM-5.3", rateMultiplier: 0.69 },
     { id: "glm-5.3-flash", name: "GLM-5.3-Flash", rateMultiplier: 0.08 },
     { id: "kimi-k3.1-pro", name: "Kimi-K3.1-Pro", rateMultiplier: 0.97, proOnly: true, paidTier: true },
     // 完整拼写由客户端 tooltip 印证（Kimi-K3.1-Pro-Highspeed，卡面 1.56x）。
     { id: "kimi-k3.1-pro-highspeed", name: "Kimi-K3.1-Pro-Highspeed", rateMultiplier: 1.56, proOnly: true, paidTier: true },
     { id: "kimi-k3", name: "Kimi-K3", rateMultiplier: 1.62 },
+    // Step-5（2026-12-09 第五版新上）：卡面 0.33x、无徽章。id 记 `step-5-preview`
+    // （⚠️ 未现网复核；CN 侧同款 id 此前在免费号上 17 种拼写全 11102）。
+    { id: "step-5-preview", name: "Step-5", rateMultiplier: 0.33 },
     { id: "minimax-m3.1-flash", name: "MiniMax-M3.1-Flash", rateMultiplier: 0.08 },
   ],
-  // 预设档（自动/快速/均衡/优选）不是模型 id —— 11102 across 20 spellings，
-  // 聊天应用发送前自行解析；倍率随档位浮动（本版 Auto 已从 0.79 变 0.15），
-  // 不建目录行。
+  // 预设档不是模型 id —— 11102 across 20 spellings，聊天应用发送前自行解析；
+  // 倍率随档位浮动，不建目录行。2026-12-09 第五版卡面只剩两项：Fast 0.15x
+  // （原 0.34）与 Max 1.33x（11-16 版起就是独立列表项）；自动/均衡/优选不再出现。
   presets: [
-    { id: "auto", label: "自动", rateMultiplier: 0.15 },
-    { id: "fast", label: "快速", rateMultiplier: 0.34 },
-    { id: "balanced", label: "均衡", rateMultiplier: 0.59 },
-    { id: "primary", label: "优选", rateMultiplier: 3.31 },
+    { id: "fast", label: "Fast", rateMultiplier: 0.15 },
+    { id: "max", label: "Max", rateMultiplier: 1.33 },
   ],
   oauth: {
     baseUrl: "https://www.codebuddy.ai",
     stateUrl: "https://www.codebuddy.ai/v2/plugin/auth/state",
     tokenUrl: "https://www.codebuddy.ai/v2/plugin/auth/token",
     refreshUrl: "https://www.codebuddy.ai/v2/plugin/auth/token/refresh",
-    // OAuth 轮询的 UA 与 transport 同步升到 2.186.0。
-    userAgent: "IDE/2.186.0 CodeBuddy/2.186.0",
+    // OAuth 轮询的 UA 与 transport 同步升到 2.190.0。
+    userAgent: "IDE/2.190.0 CodeBuddy/2.190.0",
     platform: "ide",
     pollInterval: 5000,
   },

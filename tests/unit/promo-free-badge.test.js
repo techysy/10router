@@ -38,9 +38,9 @@ describe("promoFree / promoFreeUntil", () => {
 
 describe("codebuddy intl Hy4 free-now promo", () => {
   // 2026-11-16 第四版客户端：Hy3 从清单消失（撤行，见 codebuddy-intl-models）；
-  // Hy4 的 Free now 窗口续期（卡片文案「Nov 16-30: Receive a daily free
-  // allowance」）—— intl 侧限免的现存实例。CN 侧同窗不同价（0.05/0.29 原价），
-  // 两侧独立。
+  // Hy4 的 Free now 窗口续期。2026-12-09 第五版再续一期（tooltip「Nov 16-Dec 31:
+  // Receive a daily free allowance」）—— intl 侧限免的现存实例。CN 侧同窗不同价
+  // （0.05/0.29 原价），两侧独立。
   it("hy4-preview: carries the client's renewed window and stays rate-bearing after it", () => {
     // 2026-11-18 用户纠正（国际版截图）：Hy4 与 Hy4 flash 是两个独立模型。
     // Hy4 = 0.29x 正常计费（无 promoFreeUntil）；Free now 窗口属于 hy4-flash。
@@ -48,21 +48,23 @@ describe("codebuddy intl Hy4 free-now promo", () => {
     expect(hy4.promoFreeUntil).toBeUndefined();
     expect(hy4.rateMultiplier).toBeGreaterThan(0);
     const flash = intl.models.find((m) => m.id === "hy4-flash");
-    expect(flash.promoFreeUntil).toBe("2026-11-30T00:00:00+08:00");
+    expect(flash.promoFreeUntil).toBe("2027-01-01T00:00:00+08:00");
     expect(flash.promoFreeNote).toMatch(/每日赠送/);
-    expect(isPromoFree(flash, Date.parse("2026-11-29T00:00:00+08:00"))).toBe(true);
-    expect(isPromoFree(flash, Date.parse("2026-11-30T00:00:01+08:00"))).toBe(false);
+    expect(isPromoFree(flash, Date.parse("2026-12-30T00:00:00+08:00"))).toBe(true);
+    expect(isPromoFree(flash, Date.parse("2027-01-01T00:00:01+08:00"))).toBe(false);
   });
 
   it("V4.1-Flash promo ended with the catalog generation — back to plain 0.11x", () => {
+    // 2026-12-09 第五版卡面又变回「Free now」0.00x，但 tooltip 未截到（限免窗口
+    // 还是永久免费无法判断），本行维持 0.11x 不带 promoFreeUntil —— 确认后再改。
     const entry = intl.models.find((m) => m.id === "deepseek-v4.1-flash");
     expect(entry).toMatchObject({ rateMultiplier: 0.11 });
     expect(entry.promoFreeUntil).toBeUndefined();
   });
 
   it("CN Hy4 keeps its own renewed dated promo; Hy3 retired CN-side too (4th edition)", () => {
-    // 2026-11-16 第四版：CN 客户端同样撤下 Hy3、Hy4 限免续窗 11-30——两侧同日
-    // 同口径。原价口径不变（限免结束后按 rateMultiplier 计）。
+    // 2026-11-16 第四版：CN 客户端同样撤下 Hy3、Hy4 限免续窗——两侧同日
+    // 同口径（12-09 再续到 12-31）。原价口径不变（限免结束后按 rateMultiplier 计）。
     expect(cn.models.find((x) => x.id === "hy3")).toBeUndefined();
     // 2026-11-18：Hy4 是独立模型、正常计费 0.29x（限免只属于 hy4-flash）。
     const hy4 = cn.models.find((x) => x.id === "hy4");
@@ -71,14 +73,14 @@ describe("codebuddy intl Hy4 free-now promo", () => {
   });
 
   it("CN hy4-flash: new daily-grant promo row (id spelling pending live probe)", () => {
-    // 与 intl 侧同款同窗（11-16 至 11-30）；rateMultiplier 0 交 promoFree 表达
-    // 免费窗，窗口结束前需现网复核回填原价。
+    // 与 intl 侧同款同窗（11-16 起，12-09 续到 12-31）；rateMultiplier 0 交 promoFree
+    // 表达免费窗，窗口结束前需现网复核回填原价。
     const m = cn.models.find((x) => x.id === "hy4-flash");
     expect(m.rateMultiplier).toBe(0);
-    expect(m.promoFreeUntil).toBe("2026-11-30T00:00:00+08:00");
+    expect(m.promoFreeUntil).toBe("2027-01-01T00:00:00+08:00");
     expect(m.promoFreeNote).toMatch(/每日赠送/);
-    expect(isPromoFree(m, Date.parse("2026-11-29T00:00:00+08:00"))).toBe(true);
-    expect(isPromoFree(m, Date.parse("2026-11-30T00:00:01+08:00"))).toBe(false);
+    expect(isPromoFree(m, Date.parse("2026-12-30T00:00:00+08:00"))).toBe(true);
+    expect(isPromoFree(m, Date.parse("2027-01-01T00:00:01+08:00"))).toBe(false);
   });
 });
 
