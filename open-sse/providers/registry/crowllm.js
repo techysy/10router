@@ -67,7 +67,7 @@ export default {
   passthroughModels: true,
   // :free 全量锚定（2026-11-21 实拉 /v1/models，40 个，零倍率、免费目录 $110 全可用）。
   // 锚定进 providerModels 矩阵才能被路由/翻译覆盖/能力审计覆盖，动态透传只在面板可见。
-  // 赠送额度只能打免费目录（钱包页口径），付费模型不在本表。
+  // 赠送额度只能打免费目录（钱包页口径），付费模型不在本表（唯一例外见下方 minimax-m4 行）。
   models: [
     { id: "caw/glm-5.3-flash-thinking:free", name: "GLM 5.3 Flash Thinking (Free)" },
     { id: "caw/glm-5.3-flash:free", name: "GLM 5.3 Flash (Free)" },
@@ -92,6 +92,11 @@ export default {
     { id: "llama-3.3-70b:free", name: "Llama 3.3 70B (Free)" },
     { id: "longcat-2.5:free", name: "LongCat 2.5 (Free)" },
     { id: "minimax-m3.1-flash:free", name: "MiniMax M3.1 Flash (Free)" },
+    // 付费模型的唯一例外（2026-12-09 用户口径）：M4 已在公开目录（model_ratio 0.4 /
+    // completion_ratio 3.875 ≈ 官方 $0.80/$3.10），锚定进静态表才能被路由 / 翻译覆盖 /
+    // 能力审计覆盖。目录里的 `minimax-m4-thinking` 变体仍只走透传，不锚定。
+    // 注意：静态行会让它在没点「获取模型」时也出现在选择器里，且按量计费。
+    { id: "minimax-m4", name: "MiniMax M4" },
     { id: "nemotron-3-ultra-550b-a55b-uncensored:free", name: "Nemotron 3 Ultra 550B Uncensored (Free)" },
     { id: "nemotron-3-ultra-550b-a55b:free", name: "Nemotron 3 Ultra 550B (Free)" },
     { id: "nemotron-3.5-super-vl:free", name: "Nemotron 3.5 Super VL (Free)" },

@@ -60,6 +60,12 @@ export default {
     // M3.1-Flash 已开放按量计费（models.dev minimax 条目：$0.15/$0.6，见 issue #72）。
     // 按命名习惯放在 M3 之前；targetFormat 与其他 LLM 条目一致走 claude 直连。
     { id: "MiniMax-M3.1-Flash", name: "MiniMax M3.1 Flash", targetFormat: "claude" },
+    // M4（2026-12-03 发布）：官方文档写明 API 型号就是 `MiniMax-M4`
+    // （platform.minimax.io/docs/guides/text-generation「Use the model ID MiniMax-M4」），1M 上下文。
+    // 刻意不放在首位：`getDefaultModel` 取 models[0] 当 API key 校验的 ping 模型
+    // （src/app/api/providers/validate/route.js），M4 刚发布、套餐覆盖未核实，
+    // 别让存量连接的自检因此变红。
+    { id: "MiniMax-M4", name: "MiniMax M4", targetFormat: "claude" },
     { id: "MiniMax-M3", name: "MiniMax M3", targetFormat: "claude" },
     { id: "MiniMax-M2.7", name: "MiniMax M2.7" },
     { id: "MiniMax-M2.5", name: "MiniMax M2.5" },

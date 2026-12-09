@@ -42,6 +42,8 @@ export default {
     // 同 minimax-code：`-Preview` 过渡期已结束（issue #70），2026-11-25 下架，
     // 只留正式 id。注册表不做请求闸，写过旧 id 的请求仍原样透传。
     { id: "MiniMax-M3.1-Flash", name: "MiniMax M3.1 Flash" },
+    // M4（2026-12-03）：同 minimax-code，官方文档写明 M4 已上线 MiniMax Code；本线无凭据未实测。
+    { id: "MiniMax-M4", name: "MiniMax M4" },
     { id: "MiniMax-M3", name: "MiniMax M3" },
     { id: "MiniMax-M2.7", name: "MiniMax M2.7" },
     { id: "MiniMax-M2.7-highspeed", name: "MiniMax M2.7 Highspeed" },

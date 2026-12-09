@@ -90,6 +90,9 @@ export default {
     { id: "hy3-preview", name: "Hy3 Preview", supportedFormats: ["openai"] },
 
     // /messages + /chat/completions.
+    // minimax-m4（2026-12-09 实拉公开目录 /zen/go/v1/models）：条目自报 api = chat-completions
+    // + messages，与 MiniMax 家族一致；目录里另有 minimax-m3.1-flash，本次未纳入。
+    { id: "minimax-m4", name: "MiniMax M4", supportedFormats: ["openai", "claude"] },
     { id: "minimax-m3", name: "MiniMax M3", supportedFormats: ["openai", "claude"] },
     { id: "minimax-m2.7", name: "MiniMax M2.7", supportedFormats: ["openai", "claude"] },
     { id: "minimax-m2.5", name: "MiniMax M2.5", supportedFormats: ["openai", "claude"] },

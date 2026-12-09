@@ -7418,5 +7418,17 @@
   "tests/unit/meoo-notice.test.js :: Meoo provider notice shows the Aliyun notice verbatim as an extra notice": "passed",
   "tests/unit/meoo-notice.test.js :: Meoo provider notice renders every notice entry in the provider detail page": "passed",
   "tests/unit/loomy-wechat-login.test.js :: Loomy WeChat modal keeps window.opener for postMessage handoff does not pass noopener to window.open and listens for the official handoff": "passed",
-  "tests/unit/loomy-wechat-login.test.js :: Loomy WeChat handshake cookie keeps the start-endpoint cookie server-side and replays it on login": "passed"
+  "tests/unit/loomy-wechat-login.test.js :: Loomy WeChat handshake cookie keeps the start-endpoint cookie server-side and replays it on login": "passed",
+  "tests/unit/minimax-m4-registration.test.js :: MiniMax M4 登记 官方 5 条线都登记了 MiniMax-M4": "passed",
+  "tests/unit/minimax-m4-registration.test.js :: MiniMax M4 登记 API key 双线的 M4 走 claude 直连，与 M3 / M3.1-Flash 一致": "passed",
+  "tests/unit/minimax-m4-registration.test.js :: MiniMax M4 登记 M4 不占各线首位（连接校验 ping 仍用 M3.1-Flash）": "passed",
+  "tests/unit/minimax-m4-registration.test.js :: MiniMax M4 登记 opencode-go 登记小写 minimax-m4，端点与 MiniMax 家族一致": "passed",
+  "tests/unit/minimax-m4-registration.test.js :: MiniMax M4 登记 crowllm 锚定付费 minimax-m4；-thinking 变体不锚定（仍走透传）": "passed",
+  "tests/unit/minimax-m4-registration.test.js :: MiniMax M4 登记 七家都能从 PROVIDER_MODELS 看到 M4": "passed",
+  "tests/unit/minimax-m4-registration.test.js :: MiniMax M4 能力 官方拼写命中精确能力行（1M / 262144 / 多模态 / 不可关思考）": "passed",
+  "tests/unit/minimax-m4-registration.test.js :: MiniMax M4 能力 小写 / 命名空间 / -thinking 拼写都不落 *minimax* 兜底": "passed",
+  "tests/unit/minimax-m4-registration.test.js :: MiniMax M4 能力 不回归 M3 / M3.1-Flash 的既有能力行": "passed",
+  "tests/unit/minimax-m4-registration.test.js :: MiniMax M4 价格 MODEL_PRICING 两种拼写都是官方价 $0.80 / $3.10 / 缓存读 $0.05": "passed",
+  "tests/unit/minimax-m4-registration.test.js :: MiniMax M4 价格 各线解析到官方价，不落 minimax-* 通配价 0.50 / 2.00": "passed",
+  "tests/unit/minimax-m4-registration.test.js :: MiniMax M4 价格 官方未公布 reasoning / cache_creation：不写，缺省回落 output / input": "passed"
 }

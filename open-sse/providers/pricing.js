@@ -201,6 +201,13 @@ export const MODEL_PRICING = {
   // M3.1-Flash（2026-10 正式版）：models.dev 的 minimax / minimax-cn 条目一致报
   // $0.15 / $0.6、cache_read $0.015（USD/1M tok），比 M3 的 0.30/1.20 便宜一半。
   // 大小写与命名空间两种拼写都列，否则用量成本会落到 `minimax-*` 通配价（0.50/2.00）。
+  // M4（2026-12-03 发布）：官方定价页 pricing-paygo 报 $0.80 / $3.10、缓存读 $0.05
+  // （USD/1M tok；models.dev 的 minimax / minimax-cn 条目与 opencode-go 公开目录一致）。
+  // 官方价目只有这三列，reasoning 与 cache_creation 未公布 → 按本表 Gemini 4 Argon 的先例
+  // 不写：缺省时 calculateCostFromTokens 分别回落 output / input（思考 token 按输出价、
+  // 缓存写入按输入价），不臆造溢价。大小写两种拼写都列，否则落到 `minimax-*` 通配价（0.50/2.00）。
+  "MiniMax-M4":                 { input: 0.80,  output: 3.10,  cached: 0.05 },
+  "minimax-m4":                 { input: 0.80,  output: 3.10,  cached: 0.05 },
   "MiniMax-M3.1-Flash":           { input: 0.15,  output: 0.60,  cached: 0.015, reasoning: 0.90,   cache_creation: 0.15  },
   "minimax-m3.1-flash":           { input: 0.15,  output: 0.60,  cached: 0.015, reasoning: 0.90,   cache_creation: 0.15  },
   "MiniMax-M3":                   { input: 0.30,  output: 1.20,  cached: 0.06,  reasoning: 1.80,   cache_creation: 0.30  },
