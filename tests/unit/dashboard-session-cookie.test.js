@@ -28,10 +28,15 @@ const {
 } = await import("@/lib/auth/dashboardSession.js");
 const { decodeJwt } = await import("jose");
 
-// Issue #9, item 8: shortened from 24h. A leaked cookie used to stay usable for
-// a whole day; it now expires in two hours, which is only comfortable because the
-// session slides (see renewDashboardAuthCookie and the test at the bottom).
-const EXPECTED_MAX_AGE_SEC = 2 * 60 * 60;
+// Issue #9, item 8 cut this to 2h; it is 24h again (2026-12-09) because renewal
+// only fires on navigation, so a window left untouched for two hours — the
+// desktop shell's container window overnight — logged the operator out. The
+// session still slides (see renewDashboardAuthCookie and the tests at the bottom)
+// and the 30-day absolute cap is unchanged.
+const EXPECTED_MAX_AGE_SEC = 24 * 60 * 60;
+// A presented token is only renewed once it is past half its life, so the
+// fixtures below age `iat` by a little more than that.
+const PAST_HALF_LIFE_SEC = EXPECTED_MAX_AGE_SEC / 2 + 60;
 
 function captureCookieSet() {
   const calls = [];
@@ -131,10 +136,11 @@ describe("setDashboardAuthCookie", () => {
   });
 });
 
-// The sliding renewal is what makes a 2h token comfortable, but on its own it is
-// UNBOUNDED: each renewal mints a token with a fresh `iat`, so a stolen cookie
-// presented at least once per half-life renews forever and the 2h window never
-// closes. An absolute cap, carried from the original sign-in, closes it.
+// The sliding renewal is what makes a short-lived token comfortable, but on its
+// own it is UNBOUNDED: each renewal mints a token with a fresh `iat`, so a
+// stolen cookie presented at least once per half-life renews forever and the
+// sliding window never closes. An absolute cap, carried from the original
+// sign-in, closes it.
 describe("renewDashboardAuthCookie absolute lifetime", () => {
   const ABSOLUTE_MAX_AGE_SEC = 30 * 24 * 60 * 60;
 
@@ -142,7 +148,7 @@ describe("renewDashboardAuthCookie absolute lifetime", () => {
 
   it("renews inside the window and carries origIat forward unchanged", async () => {
     const origIat = nowSec() - 5 * 24 * 60 * 60; // 5 days in
-    const session = { iat: nowSec() - 2 * 60 * 60, origIat, authenticated: true };
+    const session = { iat: nowSec() - PAST_HALF_LIFE_SEC, origIat, authenticated: true };
     const { calls, store } = captureCookieSet();
 
     const renewed = await renewDashboardAuthCookie(store, requestWithProto("http"), session);
@@ -153,7 +159,7 @@ describe("renewDashboardAuthCookie absolute lifetime", () => {
 
   it("refuses to renew once the session is older than the absolute cap", async () => {
     const origIat = nowSec() - (ABSOLUTE_MAX_AGE_SEC + 60);
-    const session = { iat: nowSec() - 2 * 60 * 60, origIat, authenticated: true };
+    const session = { iat: nowSec() - PAST_HALF_LIFE_SEC, origIat, authenticated: true };
     const { calls, store } = captureCookieSet();
 
     const renewed = await renewDashboardAuthCookie(store, requestWithProto("http"), session);
@@ -164,8 +170,8 @@ describe("renewDashboardAuthCookie absolute lifetime", () => {
   it("does not let a renewal advance origIat", async () => {
     // Simulate the attack: keep renewing every half-life. iat keeps moving
     // forward; origIat must not, and the chain must eventually be refused.
-    const origIat = nowSec() - 2 * 60 * 60;
-    let session = { iat: nowSec() - 2 * 60 * 60, origIat };
+    const origIat = nowSec() - PAST_HALF_LIFE_SEC;
+    let session = { iat: nowSec() - PAST_HALF_LIFE_SEC, origIat };
     let renewals = 0;
     for (let i = 0; i < 5; i++) {
       const { calls, store } = captureCookieSet();
@@ -179,7 +185,7 @@ describe("renewDashboardAuthCookie absolute lifetime", () => {
     expect(renewals).toBeGreaterThan(0); // renewal does work in-window
 
     // Now age it past the cap and confirm it stops.
-    const expired = { iat: nowSec() - 2 * 60 * 60, origIat: nowSec() - ABSOLUTE_MAX_AGE_SEC - 1 };
+    const expired = { iat: nowSec() - PAST_HALF_LIFE_SEC, origIat: nowSec() - ABSOLUTE_MAX_AGE_SEC - 1 };
     const { calls, store } = captureCookieSet();
     expect(await renewDashboardAuthCookie(store, requestWithProto("http"), expired)).toBe(false);
     expect(calls).toHaveLength(0);
@@ -188,7 +194,7 @@ describe("renewDashboardAuthCookie absolute lifetime", () => {
   it("falls back to iat for tokens minted before origIat existed", async () => {
     // An already-issued cookie has no origIat; it must still be renewable, using
     // its own iat as the best available anchor.
-    const iat = nowSec() - 2 * 60 * 60;
+    const iat = nowSec() - PAST_HALF_LIFE_SEC;
     const legacy = { iat, authenticated: true };
     const { calls, store } = captureCookieSet();
     expect(await renewDashboardAuthCookie(store, requestWithProto("http"), legacy)).toBe(true);
