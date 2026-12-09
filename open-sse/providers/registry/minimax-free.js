@@ -35,6 +35,9 @@ export default {
     // 正式 id 优先；`-Preview` 过渡期已结束（与订阅双线同口径，issue #70/#75），
     // 2026-11-25 下架。CreditDaddy 网关按 id 透传，写着旧 id 的存量请求照样发出。
     { id: "MiniMax-M3.1-Flash", name: "MiniMax M3.1 Flash" },
+    // M4（2026-12-03）：与订阅双线同口径登记（官方文档写明 M4 已上线 MiniMax Code）。
+    // 未实测：免费体验包（算力币）是否覆盖 M4 未知——网关按 id 透传，能否出字由上游决定。
+    { id: "MiniMax-M4", name: "MiniMax M4" },
     { id: "MiniMax-M3", name: "MiniMax M3" },
     { id: "MiniMax-M2.7-highspeed", name: "MiniMax M2.7 Highspeed" },
     { id: "MiniMax-M2.7", name: "MiniMax M2.7" },

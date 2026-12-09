@@ -352,6 +352,13 @@ export const MODEL_CAPABILITIES = {
   // 正式 id 与旧 -Preview 各占一行、数值一致（issue #71）：不写正式行会落到
   // `*minimax-m3*` 家族兜底，videoInput 丢失（视频块被剥）、maxOutput 压到
   // 131072、thinkingCanDisable 语义错位——全是静默掉档，没有任何报错。
+  // MiniMax M4（2026-12-03 发布）：官方文档写明 API 型号 `MiniMax-M4`、1M 上下文、原生多模态；
+  // Anthropic 兼容页写明 M4 与 M3.1-Flash 一样 always think（发 disabled 回 400）→ canDisable:false，
+  // 思考深度走 effort 五档（low/medium/high/xhigh/max，默认 max）。图片/视频输入按该页
+  // 「Messages Field Support」（image、video 均 Supported，示例即用 M4）声明。
+  // maxOutput 262144 官方文档未给，取 models.dev 的 minimax/minimax-cn 与 opencode-go 公开目录
+  // （两处一致）。不写这行会落到 `*minimax*` 兜底：vision 丢、上下文 200K、输出 131072。
+  "MiniMax-M4":                 { vision: true, videoInput: true, reasoning: true, thinkingFormat: "minimax", thinkingCanDisable: false, contextWindow: 1000000, maxOutput: 262144 },
   "MiniMax-M3.1-Flash":         { vision: true, videoInput: true, reasoning: true, thinkingFormat: "minimax", thinkingCanDisable: false, contextWindow: 1000000, maxOutput: 512000 },
   // `-Preview` 已于 2026-11-25 从三条 minimax-code 线下架（用户口径，正式 id 上位满
   // 一个周期），但本行与下面的小写行**故意留着**：注册表不是请求闸（`isValidModel`
@@ -1345,8 +1352,12 @@ export const PATTERN_CAPABILITIES = [
   { pattern: "*deepseek-chat*", caps: { contextWindow: 128000 } },
   { pattern: "*deepseek*",      caps: { reasoning: true, thinkingFormat: "deepseek", contextWindow: 128000 } },
 
-  // ── MiniMax (M3 = adaptive; M2.x cannot disable) ─────────────────
+  // ── MiniMax (M4 / M3.1 = effort 档位不可关; M3 = adaptive 开关; M2.x cannot disable) ─
   { pattern: "*minimax*image*", caps: { imageOutput: true } },
+  // M4（2026-12-03）：小写 / 命名空间 / `-thinking` 变体（opencode-go 的 `minimax-m4`、
+  // crowllm 的 `minimax-m4` 与 `minimax-m4-thinking`、tokenrouter 一类 `minimax/minimax-m4`）
+  // 靠这条命中；canonical 查表区分大小写，裸小写 id 不走 2b 的 CI 恢复。数值同显式行。
+  { pattern: "*minimax-m4*",    caps: { vision: true, videoInput: true, reasoning: true, thinkingFormat: "minimax", thinkingCanDisable: false, contextWindow: 1000000, maxOutput: 262144 } },
   { pattern: "*minimax-m3*",    caps: { vision: true, reasoning: true, thinkingFormat: "minimax", contextWindow: 1000000, maxOutput: 131072 } },
   { pattern: "*minimax-m2.7*",  caps: { vision: true, reasoning: true, thinkingFormat: "minimax", thinkingCanDisable: false, contextWindow: 204800, maxOutput: 131072 } },
   { pattern: "*minimax-m2.5*",  caps: { vision: true, reasoning: true, thinkingFormat: "minimax", thinkingCanDisable: false, contextWindow: 204800, maxOutput: 131072 } },

@@ -46,6 +46,10 @@ export default {
     // `getModelUpstreamId` 对未登记 id 原样透传），所以仍写着 `-Preview` 的存量连接 /
     // 组合照旧把原 id 发给上游——我们不改写、也不静默回落成正式 id，能否仍出字由上游决定。
     { id: "MiniMax-M3.1-Flash", name: "MiniMax M3.1 Flash" },
+    // M4（2026-12-03）：官方文档写明 M4 同时上线 MiniMax Code
+    // （「M4 is available on the MiniMax API, M Plan, and MiniMax Code」）。本线无凭据未实测，
+    // 依据即这一句；不占首位（连接自检固定用 M3.1-Flash，别动）。
+    { id: "MiniMax-M4", name: "MiniMax M4" },
     { id: "MiniMax-M3", name: "MiniMax M3" },
     { id: "MiniMax-M2.7", name: "MiniMax M2.7" },
     { id: "MiniMax-M2.7-highspeed", name: "MiniMax M2.7 Highspeed" },
