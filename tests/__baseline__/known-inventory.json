@@ -6344,7 +6344,7 @@
   "tests/unit/security-audit-leftovers.test.js :: issue #9 item 7 — Root CA key is owner-only on Windows too uses icacls with inheritance removed and a single account grant": "passed",
   "tests/unit/security-audit-leftovers.test.js :: issue #9 item 8 — short session that slides while you work does not renew a fresh token": "passed",
   "tests/unit/security-audit-leftovers.test.js :: issue #9 item 8 — short session that slides while you work is wired into /api/auth/status, which the dashboard calls on every navigation": "passed",
-  "tests/unit/security-audit-leftovers.test.js :: issue #9 item 8 — short session that slides while you work issues a 2h token whose cookie maxAge agrees": "passed",
+  "tests/unit/security-audit-leftovers.test.js :: issue #9 item 8 — short session that slides while you work issues a 24h token whose cookie maxAge agrees": "passed",
   "tests/unit/security-audit-leftovers.test.js :: issue #9 item 8 — short session that slides while you work renews once the token is past half its life, keeping the identity claims": "passed",
   "tests/unit/security-audit.test.js :: AUDIT-001: Synchronous restart guard mitmIsRestarting should be reset on max-restarts early return": "passed",
   "tests/unit/security-audit.test.js :: AUDIT-001: Synchronous restart guard mitmIsRestarting should be set before first await expression": "passed",
