@@ -2,7 +2,8 @@
 //
 //   7.  MITM: the stored sudo password was encrypted with a key that fell back to
 //       a constant baked into this repository.
-//   8.  The session cookie lived 24h (a leaked token stayed usable all day).
+//   8.  The session cookie was a fixed 24h with no renewal (a leaked token stayed
+//       usable all day). It is 24h again, but sliding and capped at 30 days.
 //   11. /api/version and /api/init were world-readable, so any remote caller
 //       could fingerprint the build without authenticating.
 import fs from "node:fs";
@@ -134,17 +135,17 @@ describe("issue #9 item 8 — short session that slides while you work", () => {
     delete process.env.JWT_SECRET;
   });
 
-  it("issues a 2h token whose cookie maxAge agrees", async () => {
+  it("issues a 24h token whose cookie maxAge agrees", async () => {
     const session = await import("@/lib/auth/dashboardSession.js");
     const { decodeJwt } = await import("jose");
     const token = await session.createDashboardAuthToken({});
     const payload = decodeJwt(token);
-    expect(payload.exp - payload.iat).toBe(2 * 60 * 60);
+    expect(payload.exp - payload.iat).toBe(24 * 60 * 60);
 
     const calls = [];
     await session.setDashboardAuthCookie({ set: (...a) => calls.push(a) }, null, {});
     // set(name, value, options)
-    expect(calls[0][2].maxAge).toBe(2 * 60 * 60);
+    expect(calls[0][2].maxAge).toBe(24 * 60 * 60);
   });
 
   it("does not renew a fresh token", async () => {
@@ -162,7 +163,7 @@ describe("issue #9 item 8 — short session that slides while you work", () => {
   it("renews once the token is past half its life, keeping the identity claims", async () => {
     const session = await import("@/lib/auth/dashboardSession.js");
     const calls = [];
-    const iat = Math.floor(Date.now() / 1000) - (2 * 60 * 60) / 2 - 60;
+    const iat = Math.floor(Date.now() / 1000) - (24 * 60 * 60) / 2 - 60;
     const renewed = await session.renewDashboardAuthCookie(
       { set: (...a) => calls.push(a) },
       null,

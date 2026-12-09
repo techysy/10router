@@ -56,22 +56,24 @@ export function hasOwnDashboardCredential(settings) {
 // `auth_token` as a session cookie and drops it on browser close, so a user who
 // is still well inside their token gets logged out by closing a window.
 //
-// Shortened from 24h (issue #9, item 8: a stolen cookie stayed usable for a
-// whole day). Two hours is only comfortable because the session SLIDES: see
-// renewDashboardAuthCookie — any authenticated page view re-issues the token
-// once it is past half its life, so an active operator is never interrupted
-// while a token that leaks is worthless within two hours.
-const SESSION_MAX_AGE_SEC = 2 * 60 * 60;
+// 24h, sliding. Issue #9 item 8 cut this to 2h so a leaked cookie died within
+// two hours, but renewal only happens when the dashboard navigates (see
+// renewDashboardAuthCookie and the Header in DashboardLayout): a window left
+// untouched for two hours — overnight, a meeting, the desktop shell's container
+// window — logged the operator out again. The session still SLIDES: any
+// authenticated page view re-issues the token once it is past half its life, and
+// the absolute cap below still ends it regardless of activity.
+const SESSION_MAX_AGE_SEC = 24 * 60 * 60;
 
 // Absolute session lifetime, measured from the ORIGINAL sign-in and carried
 // across every renewal. Without it the sliding renewal is unbounded: each
 // renewal mints a token with a fresh `iat`, so a stolen cookie that is presented
-// at least once per half-life can be renewed indefinitely and the 2-hour window
+// at least once per half-life can be renewed indefinitely and the sliding window
 // never closes. `origIat` is signed into the token at creation, so a client
 // cannot set or extend it — it only ever makes the session die sooner.
 //
 // 30 days is the "I left a tab open" ceiling, not a security boundary; the
-// security work is the 2h sliding window. Re-authenticating thereafter is the
+// security work is the sliding window. Re-authenticating thereafter is the
 // intended cost.
 const SESSION_ABSOLUTE_MAX_AGE_SEC = 30 * 24 * 60 * 60;
 

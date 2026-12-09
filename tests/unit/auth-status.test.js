@@ -62,7 +62,7 @@ describe("GET /api/auth/status", () => {
   });
 
   // Sliding session (issue #9, item 8): the dashboard hits this endpoint on every
-  // navigation, and that is what lets a 2h token keep an active operator signed in.
+  // navigation, and that is what lets an expiring token keep an active operator signed in.
   it("offers to renew the session whenever one is presented", async () => {
     mocks.getDashboardAuthSession.mockResolvedValue({ authenticated: true, iat: 1 });
 

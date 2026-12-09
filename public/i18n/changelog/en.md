@@ -19,6 +19,8 @@ User-facing highlights per release. See [CHANGELOG.md](https://github.com/techys
 
 ### 🐛 Fixes
 
+- **No more sign-out after 2 idle hours**: the dashboard session lifetime is back to a sliding 24 hours instead of 2. Previously any two hours without a page change — a desktop window left open, coming back the next morning — asked you to sign in again; now you stay signed in for up to 24 hours of inactivity, and opening a page renews it. A sign-in is still required 30 days after the first one.
+
 - **Active models now show as vendor-family cards**: the flat list is grouped by model family — case, hyphen/underscore, `zai_` routing prefixes and punctuation variants collapse into one card. Each card carries the same vendor logo used by Feige cards plus request/token totals, with the individual models listed underneath, so the families in use are obvious at a glance.
 
 - **Combos no longer stall on a local model-resolution failure**: a combo member's model config comes from the live catalog. When the catalog was temporarily unreachable (expired credential, tier not enabled), that member used to answer 400 and end the whole combo round — later members never got a turn. Such failures now fall through to the next member immediately without locking the account; an incomplete catalog snapshot is also cached for only 5 minutes, so direct models (e.g. GLM-5.3-Flash) come back quickly once the credential recovers.

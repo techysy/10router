@@ -44,7 +44,7 @@ export async function GET(request) {
 
     // Sliding session (issue #9, item 8): the dashboard calls this on every
     // navigation (the header remounts per route), so re-issuing here is what keeps
-    // a 2h token from logging an active operator out. No-op while the token is
+    // an expiring token from logging an active operator out. No-op while the token is
     // fresh, and never fatal — a failed renewal just means re-authenticating later.
     if (session) {
       await renewDashboardAuthCookie(cookieStore, request, session);
