@@ -5,6 +5,7 @@ import { Card, Button, Input } from "@/shared/components";
 import ThemeToggle from "@/shared/components/ThemeToggle";
 import { translate } from "@/i18n/runtime";
 import { useRouter } from "next/navigation";
+import { resolveLoginNext } from "@/shared/utils/loginRedirect";
 
 export default function LoginPage() {
   const [password, setPassword] = useState("");
@@ -33,7 +34,10 @@ export default function LoginPage() {
         // dashboard "keeps asking for the password" even though the session is
         // valid. Same for instances with the login check turned off.
         if (data?.authenticated === true || data?.requireLogin === false) {
-          window.location.replace("/dashboard");
+          // Same ?next= honoring as the post-login jump below (issue #210): a
+          // redirect here can also carry the page the operator was bounced from.
+          const next = new URLSearchParams(window.location.search).get("next");
+          window.location.replace(resolveLoginNext(next));
           return;
         }
         setStatus(data || {});
@@ -64,7 +68,13 @@ export default function LoginPage() {
         // to /login). That race shows up as "logged in, then immediately asked
         // for the password again". A normal GET makes middleware evaluate the
         // fresh cookie.
-        window.location.assign("/dashboard");
+        //
+        // Land on the page the guard bounced us from (?next=, validated against
+        // open redirects by resolveLoginNext) instead of always /dashboard —
+        // issue #210: without it, an operator kicked out of /dashboard/quota
+        // lands back on /dashboard after every re-login.
+        const next = new URLSearchParams(window.location.search).get("next");
+        window.location.assign(resolveLoginNext(next));
       } else {
         const data = await res.json();
         setError(data.error || "Invalid password");

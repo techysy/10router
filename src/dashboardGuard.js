@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { getSettings, validateApiKey } from "@/lib/localDb";
 import { getConsistentMachineId } from "@/shared/utils/machineId";
+import { buildLoginRedirectUrl } from "@/shared/utils/loginRedirect";
 import { verifyDashboardAuthToken, isDashboardAuthConfigured } from "@/lib/auth/dashboardSession";
 import { hasTrustedPeerHeaders } from "@/lib/auth/trustedPeer";
 import { readCliToken, readDashboardPassword } from "@/lib/auth/authHeaders";
@@ -19,6 +20,22 @@ async function hasValidCliToken(request) {
   const token = readCliToken(request);
   if (!token) return false;
   return safeEqual(token, await getCliToken());
+}
+
+// Issue #210: every /dashboard auth failure redirects to /login through this
+// single helper. Two properties matter to the client router cache:
+//  - `Cache-Control: no-store`: Next.js caches the 307 per route segment, and
+//    a redirect fetched while the session was dead kept being replayed after
+//    re-login ("quota tracker bounces back to /login no matter how many times
+//    you log in; only a hard refresh recovers"). Marking it no-store keeps the
+//    redirect out of the router cache.
+//  - `?next=<original path>`: lets the login page send the operator back to
+//    the page they asked for instead of always landing on /dashboard
+//    (resolveLoginNext validates it against open redirects on the client).
+function redirectToLogin(request) {
+  return NextResponse.redirect(buildLoginRedirectUrl(request.url), {
+    headers: { "Cache-Control": "no-store" },
+  });
 }
 
 // Public API paths — no auth required (LLM API has its own key auth inside handler).
@@ -541,7 +558,7 @@ export async function proxy(request) {
           const tunnelHost = settings.tunnelUrl ? new URL(settings.tunnelUrl).hostname.toLowerCase() : "";
           const tailscaleHost = settings.tailscaleUrl ? new URL(settings.tailscaleUrl).hostname.toLowerCase() : "";
           if ((tunnelHost && host === tunnelHost) || (tailscaleHost && host === tailscaleHost)) {
-            return NextResponse.redirect(new URL("/login", request.url));
+            return redirectToLogin(request);
           }
         }
       }
@@ -568,11 +585,11 @@ export async function proxy(request) {
       if (await verifyDashboardAuthToken(token)) {
         return NextResponse.next();
       } else {
-        return NextResponse.redirect(new URL("/login", request.url));
+        return redirectToLogin(request);
       }
     }
 
-    return NextResponse.redirect(new URL("/login", request.url));
+    return redirectToLogin(request);
   }
 
   // Redirect / to /dashboard if logged in, or /dashboard if it's the root
