@@ -2,10 +2,12 @@
 
 User-facing highlights per release. See [CHANGELOG.md](https://github.com/techysy/10router/blob/main/CHANGELOG.md) for the full developer log.
 
-## v1.8.6 (ships with next release)
+## v1.8.7 (2026-12-10)
 
 ### ✨ New
 
+- **GLM-5.4 and MiniMax M4 across more providers**: GLM-5.4 is now registered on 15 providers (including the first-party Z.ai lines, OpenCode Go, Ollama, Trae CN/Free and QuWork) and MiniMax M4 on 13, each id verified against the upstream catalog or official docs. Capability and pricing fallbacks were fixed for uppercase/underscored spellings so images and the full 1M context are no longer silently dropped.
+- **Client conversation identity reaches Claude upstreams**: OpenAI-shaped clients' `user`, `metadata.session_id` and other session markers are now carried through the openai→claude translation into Anthropic's `metadata.user_id`, so multi-account routing and prompt caches can keep one conversation sticky (#209).
 - **LobsterAI model list shows credit multipliers**: Fast, Ultimate, DeepSeek, GLM, Kimi, MiniMax and other models now carry their current published multipliers. Subscriber-only models show a priority badge and lock; unpriced rows are not shown as 1x.
 - **LobsterAI invite-code form is localized**: the invite-code step shown when adding a LobsterAI account now follows your interface language for its title, explanation, input hints, validation message and buttons. The code is still pre-filled only at sign-in and is ignored for existing accounts.
 - **Credits is now a top-level quota tab**: the tracker opens on the card view as before, but "Cards / Credits / Quota windows" now sit side by side at the top, with Credits second because it is used more often than quota windows. The credit view is one click away instead of being buried as the fourth segment inside Quota windows. It reuses the same timeline, totals and account filters — no second credit card. The three tabs scroll horizontally on phones, and quota-cycle controls no longer appear inside the credit view. CodeBuddy credit packs now show up there too: its "Total Points" summary no longer gets skipped, and one-shot bonus packs follow their real expiry dates.
