@@ -26,6 +26,9 @@ export default {
     { id: "gpt-oss:120b", name: "GPT OSS 120B" },
     { id: "kimi-k2.5", name: "Kimi K2.5" },
     { id: "glm-5", name: "GLM 5" },
+    // 2026-12-10 补登记：ollama.com/v1/models 公开实拉（HTTP 200，27 项）含
+    // glm-5.4。MiniMax 最高到 m3.1-flash，无 M4，不加。
+    { id: "glm-5.4", name: "GLM 5.4" },
     { id: "minimax-m2.5", name: "MiniMax M2.5" },
     { id: "glm-4.7-flash", name: "GLM 4.7 Flash" },
     { id: "qwen3.5", name: "Qwen3.5" },

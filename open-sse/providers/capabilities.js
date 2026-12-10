@@ -184,6 +184,11 @@ export const MODEL_CAPABILITIES = {
   // 同日上架（2026-11-25 探测，1.2x 首发上线），id 与第一方同名——与 glm-5.3 同理由写
   // canonical。不写会落 `*glm-5*` 兜底：200K 窗口、vision:false，图片被剥。
   "glm-5.4":        { vision: true, videoInput: true, pdf: true, reasoning: true, thinkingFormat: "zai", contextWindow: 1000000, maxOutput: 131072 },
+  // 火山方舟 Coding Plan 的 GLM-5.4 用带上线日后缀的 id `glm-5-4-261123`
+  // （2026-12-10 实拉目录元数据：context_window 1048576 / max_output 131072 /
+  // input_modalities text+image+video / thinking types auto,enabled,disabled）。
+  // 连字符数字形状不匹配 `*glm-5.4*`，会落 `*glm-5*` 的 200K/无视觉兜底。
+  "glm-5-4-261123": { vision: true, videoInput: true, reasoning: true, thinkingFormat: "zai", contextWindow: 1000000, maxOutput: 131072 },
   "glm-5.2":        { reasoning: true, thinkingFormat: "zai", contextWindow: 1000000, maxOutput: 131072 }, // zhipuai：窗口 1M
   "glm-5.1":        { reasoning: true, thinkingFormat: "zai", contextWindow: 200000, maxOutput: 131072 }, // zhipuai：窗口与兜底同值，只有输出上限要改
   "glm-5":          { reasoning: true, thinkingFormat: "zai", contextWindow: 204800, maxOutput: 131072 }, // zai + zhipuai（models.dev 已标 deprecated）
@@ -993,6 +998,7 @@ export const PROVIDER_CAPABILITIES = {
     "gfmodel":        { vision: true, reasoning: true, thinkingFormat: "zai", thinkingCanDisable: false, contextWindow: 1000000, maxOutput: 128000 }, // GLM-5.3-Flash（live 1M）
     "kmodel_latest":  { vision: true, reasoning: true, thinkingFormat: "kimi", thinkingCanDisable: false, contextWindow: 1000000, maxOutput: 65536 },      // Kimi-K3.1-Pro
     "kmodel":         { vision: true, reasoning: true, thinkingFormat: "kimi", thinkingCanDisable: false, contextWindow: 256000, maxOutput: 65536 },  // Kimi-K2.8-Preview
+    "mmodel_latest":  { vision: true, videoInput: true, reasoning: true, thinkingFormat: "minimax", thinkingCanDisable: false, contextWindow: 1000000, maxOutput: 262144 }, // MiniMax-M4（2026-12-10 live 双端 mmodel_latest，is_vl/is_reasoning true、tags:[new]；规格跟 canonical MiniMax-M4 行，显示名别名必须同形）
     "mmodel":         { vision: true, reasoning: true, thinkingFormat: "minimax", thinkingCanDisable: false, contextWindow: 1000000, maxOutput: 512000 }, // MiniMax-M3.1-Flash
     "qmodel_latest":  { vision: true, reasoning: true, thinkingFormat: "qwen", thinkingCanDisable: false, contextWindow: 1000000, maxOutput: 65536 },  // Qwen4-Max 正式版（0.4x/1M，2026-11-18 live 探测）
     "qmodel_latest_preview": { vision: true, reasoning: true, thinkingFormat: "qwen", thinkingCanDisable: false, contextWindow: 1000000, maxOutput: 65536 },  // Qwen4-Max-Preview（独立 key，2026-11-18 live 探测）
@@ -1031,6 +1037,7 @@ export const PROVIDER_CAPABILITIES = {
     "kmodel_latest":  { vision: true, reasoning: true, thinkingFormat: "kimi", thinkingCanDisable: false, contextWindow: 1000000, maxOutput: 65536 },      // Kimi-K3.1-Pro
     "kmodel":         { vision: true, reasoning: true, thinkingFormat: "kimi", thinkingCanDisable: false, contextWindow: 256000, maxOutput: 65536 },  // Kimi-K2.8-Preview
     "jmodel":         { vision: true, reasoning: true, thinkingFormat: "step", thinkingCanDisable: false, contextWindow: 1000000, maxOutput: 65536 },  // Step-5-Preview
+    "mmodel_latest":  { vision: true, videoInput: true, reasoning: true, thinkingFormat: "minimax", thinkingCanDisable: false, contextWindow: 1000000, maxOutput: 262144 }, // MiniMax-M4（2026-12-10 live CN mmodel_latest，is_vl/is_reasoning true、tags:[new]；规格跟 canonical MiniMax-M4 行，显示名别名必须同形）
     "mmodel":         { vision: true, reasoning: true, thinkingFormat: "minimax", thinkingCanDisable: false, contextWindow: 1000000, maxOutput: 512000 }, // MiniMax-M3.1-Flash
     "qmodel_latest":  { vision: true, reasoning: true, thinkingFormat: "qwen", thinkingCanDisable: false, contextWindow: 1000000, maxOutput: 65536 },  // Qwen4-Max 正式版（0.4x/1M，2026-11-18 live 探测）
     "qmodel_latest_preview": { vision: true, reasoning: true, thinkingFormat: "qwen", thinkingCanDisable: false, contextWindow: 1000000, maxOutput: 65536 },  // Qwen4-Max-Preview（独立 key，2026-11-18 live 探测）
@@ -1338,6 +1345,10 @@ export const PATTERN_CAPABILITIES = [
   { pattern: "*kimi*",          caps: { reasoning: true, thinkingFormat: "kimi", contextWindow: 262144 } },
 
   // ── GLM / Z.ai (thinking.enabled; disable via enable_thinking:false) ─
+  // 灵犀套餐目录用大写 `GLM-5.4`（2026-12-10 Cookie 实拉，两账号一致）。裸大写 id
+  // 不走 2b 的大小写恢复（那只救带命名空间的前缀剥离），会落 `*glm-5*` 的
+  // 200K/无视觉兜底，所以单独列一条。数值同 canonical glm-5.4 行。
+  { pattern: "GLM-5.4",         caps: { vision: true, videoInput: true, pdf: true, reasoning: true, thinkingFormat: "zai", contextWindow: 1000000, maxOutput: 131072 } },
   { pattern: "*glm-5.3*",       caps: { reasoning: true, thinkingFormat: "zai", thinkingCanDisable: false, contextWindow: 1000000, maxOutput: 128000 } },
   { pattern: "*glm-5.2*",       caps: { reasoning: true, thinkingFormat: "zai", contextWindow: 1000000, maxOutput: 128000 } },
   { pattern: "*glm-5*",         caps: { reasoning: true, thinkingFormat: "zai", contextWindow: 200000, maxOutput: 128000 } },
@@ -1358,6 +1369,9 @@ export const PATTERN_CAPABILITIES = [
   // crowllm 的 `minimax-m4` 与 `minimax-m4-thinking`、tokenrouter 一类 `minimax/minimax-m4`）
   // 靠这条命中；canonical 查表区分大小写，裸小写 id 不走 2b 的 CI 恢复。数值同显式行。
   { pattern: "*minimax-m4*",    caps: { vision: true, videoInput: true, reasoning: true, thinkingFormat: "minimax", thinkingCanDisable: false, contextWindow: 1000000, maxOutput: 262144 } },
+  // 灵犀套餐目录拼写是下划线 `minimax_m4`（2026-12-10 Cookie 实拉），不匹配
+  // `*minimax-m4*`，会落到 `*minimax*` 的 200K/无视觉兜底。数值同上。
+  { pattern: "*minimax_m4*",    caps: { vision: true, videoInput: true, reasoning: true, thinkingFormat: "minimax", thinkingCanDisable: false, contextWindow: 1000000, maxOutput: 262144 } },
   { pattern: "*minimax-m3*",    caps: { vision: true, reasoning: true, thinkingFormat: "minimax", contextWindow: 1000000, maxOutput: 131072 } },
   { pattern: "*minimax-m2.7*",  caps: { vision: true, reasoning: true, thinkingFormat: "minimax", thinkingCanDisable: false, contextWindow: 204800, maxOutput: 131072 } },
   { pattern: "*minimax-m2.5*",  caps: { vision: true, reasoning: true, thinkingFormat: "minimax", thinkingCanDisable: false, contextWindow: 204800, maxOutput: 131072 } },

@@ -70,6 +70,10 @@ export default {
     // 限免：个人版 0.0x 至 2026-10-25 00:00 (UTC+8)，之后回 0.1x。
     // 用带时区的 ISO 写死边界——裸日期会被当成 UTC 零点，等于多送 8 小时。
     { id: "dfmodel", name: "DeepSeek-Flash", rateMultiplier: 0.1 },
+    // MiniMax-M4 = 上游独立 key `mmodel_latest`（2026-12-10 live 目录实拉，与
+    // gmodel_latest 同构：is_vl/is_reasoning true、tags:[new]、0.16x），不是
+    // M3.1-Flash 的别名——两者是目录里并存的独立 key。
+    { id: "mmodel_latest", name: "MiniMax-M4", rateMultiplier: 0.16 },
     { id: "mmodel", name: "MiniMax-M3.1-Flash" },
   ],
   oauth: {

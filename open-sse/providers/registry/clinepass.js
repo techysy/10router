@@ -33,6 +33,11 @@ export default {
   },
   models: [
     { id: "cline-pass/glm-5.2", name: "GLM-5.2 (ClinePass)" },
+    // 2026-12-10 补登记：cline-pass 前缀 = ClinePass 订阅层对上游 z-ai/* 的映射
+    // （既有 `cline-pass/glm-5.2` ↔ 上游 `z-ai/glm-5.2` 即此约定）。上游 /models
+    // 实拉（凭据 HTTP 200，243 项）确认 `z-ai/glm-5.4` 在列。MiniMax 上游最高到
+    // minimax-m3.1-flash，无 M4，不加。
+    { id: "cline-pass/glm-5.4", name: "GLM-5.4 (ClinePass)" },
     { id: "cline-pass/kimi-k2.7-code", name: "Kimi K2.7 Code (ClinePass)" },
     { id: "cline-pass/kimi-k2.6", name: "Kimi K2.6 (ClinePass)" },
     { id: "cline-pass/deepseek-v4-pro", name: "DeepSeek V4 Pro (ClinePass)" },
