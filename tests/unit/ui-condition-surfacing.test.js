@@ -82,7 +82,9 @@ describe("login page does not trap a signed-in operator", () => {
   it("returns already-authenticated sessions to the dashboard", () => {
     const src = read(LOGIN);
     expect(src).toContain("data?.authenticated === true");
-    expect(src).toContain("window.location.replace(\"/dashboard\")");
+    // Issue #210: the jump honors ?next= (validated by resolveLoginNext, which
+    // falls back to /dashboard), instead of a hardcoded /dashboard.
+    expect(src).toMatch(/window\.location\.replace\(resolveLoginNext\(next\)\)/);
   });
 
   it("uses a full document navigation after a successful sign-in", () => {
@@ -92,6 +94,8 @@ describe("login page does not trap a signed-in operator", () => {
     // a stale RSC payload; the guard must re-evaluate the fresh cookie on a GET.
     expect(handler).not.toContain("router.push");
     expect(handler).not.toContain("router.refresh");
-    expect(handler).toContain("window.location.assign(\"/dashboard\")");
+    // Issue #210: still a full document navigation, now to the ?next= target
+    // (validated by resolveLoginNext; falls back to /dashboard).
+    expect(handler).toMatch(/window\.location\.assign\(resolveLoginNext\(next\)\)/);
   });
 });

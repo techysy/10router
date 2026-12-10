@@ -19,6 +19,8 @@ User-facing highlights per release. See [CHANGELOG.md](https://github.com/techys
 
 ### 🐛 Fixes
 
+- **No more bounce back to the login page after signing in**: being signed out while on a page (e.g. the quota tracker) and logging in again used to leave that page bouncing back to the login screen — only a hard refresh recovered, because the browser had cached the old redirect. Signing in now returns you to the page you originally opened; no manual refresh needed.
+
 - **No more sign-out after 2 idle hours**: the dashboard session lifetime is back to a sliding 24 hours instead of 2. Previously any two hours without a page change — a desktop window left open, coming back the next morning — asked you to sign in again; now you stay signed in for up to 24 hours of inactivity, and opening a page renews it. A sign-in is still required 30 days after the first one.
 
 - **Active models now show as vendor-family cards**: the flat list is grouped by model family — case, hyphen/underscore, `zai_` routing prefixes and punctuation variants collapse into one card. Each card carries the same vendor logo used by Feige cards plus request/token totals, with the individual models listed underneath, so the families in use are obvious at a glance.
