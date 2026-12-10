@@ -52,6 +52,9 @@ export default {
     { id: "DeepSeek-V4-Pro-Official", name: "DeepSeek V4-Pro Official" },
     { id: "glm-5.2", name: "GLM 5.2" },
     { id: "glm-5.3", name: "GLM 5.3" },
+    // 2026-12-10 补登记：与 trae-cn 同一条 SOLO remote 目录（用户定版口径），
+    // trae-cn 的 `glm-5.4` 已由官方客户端截图确认，这里同步补行。
+    { id: "glm-5.4", name: "GLM 5.4" },
     { id: "glm-5.3-flash", name: "GLM 5.3-Flash" },
     { id: "glm-5.3-flashx", name: "GLM 5.3-FlashX" },
     { id: "mimo-v2.6-flash", name: "MiMo V2.6-Flash" },

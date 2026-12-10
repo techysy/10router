@@ -52,6 +52,11 @@ export default {
     { id: "mimo-v2.5", name: "MiMo V2.5", contextWindow: 131072, maxOutput: 32768, reasoning: true },
     { id: "glm-5.3-flash", name: "GLM-5.3-Flash", contextWindow: 131072, maxOutput: 16384 },
     { id: "glm-5.3", name: "GLM-5.3", contextWindow: 131072, maxOutput: 65536, reasoning: true },
+    // 2026-12-10 补登记：新 key 实拉 /v1/models（HTTP 200，76 项）确认
+    // `glm-5.4` 与 `minimax-m4`，两条都声明支持 openai / anthropic /
+    // openai-response 三种端点。不占首位（连接校验仍用首行 ping）。
+    { id: "glm-5.4", name: "GLM-5.4", contextWindow: 1000000, maxOutput: 131072, reasoning: true },
+    { id: "minimax-m4", name: "MiniMax M4", contextWindow: 1000000, maxOutput: 262144 },
     { id: "glm-5.2", name: "GLM-5.2", contextWindow: 131072, maxOutput: 65536, reasoning: true },
     { id: "glm-5.1", name: "GLM-5.1", contextWindow: 131072, maxOutput: 65536, reasoning: true },
     { id: "kimi-k2.5", name: "Kimi K2.5", contextWindow: 131072, maxOutput: 65536, reasoning: true },

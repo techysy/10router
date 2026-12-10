@@ -15,6 +15,9 @@ import lingxi from "../../open-sse/providers/registry/lingxi.js";
 import qoder from "../../open-sse/providers/registry/qoder.js";
 import qoderCn from "../../open-sse/providers/registry/qoder-cn.js";
 import tokenrouter from "../../open-sse/providers/registry/tokenrouter.js";
+import bai from "../../open-sse/providers/registry/bai.js";
+import ark from "../../open-sse/providers/registry/volcengine-ark.js";
+import traeFree from "../../open-sse/providers/registry/trae-free.js";
 
 /**
  * 2026-12-10 补齐 GLM-5.4 / MiniMax M4 的登记覆盖。每一行加行前都用真实
@@ -37,6 +40,9 @@ const GLM54_ADDED = [
   ["clinepass", clinepass, "cline-pass/glm-5.4"],
   ["quwork", quwork, "glm-5.4"],
   ["tokenrouter", tokenrouter, "z-ai/glm-5.4"],
+  ["bai", bai, "glm-5.4"],
+  ["volcengine-ark", ark, "glm-5-4-261123"],
+  ["trae-free", traeFree, "glm-5.4"],
 ];
 
 const M4_ADDED = [
@@ -47,6 +53,7 @@ const M4_ADDED = [
   ["qoder", qoder, "mmodel_latest"],
   ["qoder-cn", qoderCn, "mmodel_latest"],
   ["tokenrouter", tokenrouter, "minimax/minimax-m4"],
+  ["bai", bai, "minimax-m4"],
 ];
 
 const GLM54_CAPS = {
@@ -91,13 +98,21 @@ describe("GLM-5.4 / MiniMax M4 补齐登记（2026-12-10）", () => {
     expectCaps("qoder-cn", "mmodel_latest", EXPECTED);
   });
 
+  it("火山方舟带日期后缀的 glm-5-4-261123 保住 1M / 多模态能力", () => {
+    expectCaps("volcengine-ark", "glm-5-4-261123", {
+      vision: true, videoInput: true, reasoning: true,
+      thinkingFormat: "zai", contextWindow: 1000000, maxOutput: 131072,
+    });
+  });
+
   it("各入口 GLM-5.4 / M4 都拿官方价，不落通配价", () => {
     for (const [provider, model] of [
       ["glm", "glm-5.4"], ["glm-cn", "glm-5.4"],
       ["opencode-go", "glm-5.4"], ["tokenbom", "glm-5.4"],
       ["ollama", "glm-5.4"], ["clinepass", "cline-pass/glm-5.4"],
       ["quwork", "glm-5.4"], ["tokenrouter", "z-ai/glm-5.4"],
-      ["lingxi", "GLM-5.4"],
+      ["lingxi", "GLM-5.4"], ["bai", "glm-5.4"],
+      ["volcengine-ark", "glm-5-4-261123"], ["trae-free", "glm-5.4"],
     ]) {
       const price = getPricingForModel(provider, model);
       expect(price, `${provider}/${model}`).toBeDefined();
@@ -106,7 +121,7 @@ describe("GLM-5.4 / MiniMax M4 补齐登记（2026-12-10）", () => {
     for (const [provider, model] of [
       ["qwenwork", "minimax-m4"], ["qwenwork-cn", "minimax-m4"],
       ["quwork", "MiniMax-M4"], ["lingxi", "minimax_m4"],
-      ["tokenrouter", "minimax/minimax-m4"],
+      ["tokenrouter", "minimax/minimax-m4"], ["bai", "minimax-m4"],
     ]) {
       const price = getPricingForModel(provider, model);
       expect(price, `${provider}/${model}`).toBeDefined();
@@ -121,6 +136,10 @@ describe("GLM-5.4 / MiniMax M4 补齐登记（2026-12-10）", () => {
       ["siliconflow", null], // /v1/models 实拉，MiniMax 只到 M3.1-Flash
       ["modelscope", null], // /v1/models 实拉，MiniMax 只到 MiniMax-M3
       ["clinepass", clinepass], // /v1/models 实拉，MiniMax 只到 minimax-m3.1-flash
+      ["oxion", null], // 新 key 实拉 33 项，GLM 只到 5.3，无 MiniMax
+      ["morph", null], // 新 key 实拉 29 项，只到 morph-glm53，无 M4
+      ["kimchi", null], // 新 token 实拉 12 项，MiniMax 只到 m3.1-flash
+      ["volcengine-ark", ark], // 新 key 实拉 50 项，MiniMax 只到 M2.7
     ]) {
       if (!entry) continue;
       expect(entry.models.map((m) => m.id), name).not.toContain("minimax-m4");

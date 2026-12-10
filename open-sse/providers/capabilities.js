@@ -184,6 +184,11 @@ export const MODEL_CAPABILITIES = {
   // 同日上架（2026-11-25 探测，1.2x 首发上线），id 与第一方同名——与 glm-5.3 同理由写
   // canonical。不写会落 `*glm-5*` 兜底：200K 窗口、vision:false，图片被剥。
   "glm-5.4":        { vision: true, videoInput: true, pdf: true, reasoning: true, thinkingFormat: "zai", contextWindow: 1000000, maxOutput: 131072 },
+  // 火山方舟 Coding Plan 的 GLM-5.4 用带上线日后缀的 id `glm-5-4-261123`
+  // （2026-12-10 实拉目录元数据：context_window 1048576 / max_output 131072 /
+  // input_modalities text+image+video / thinking types auto,enabled,disabled）。
+  // 连字符数字形状不匹配 `*glm-5.4*`，会落 `*glm-5*` 的 200K/无视觉兜底。
+  "glm-5-4-261123": { vision: true, videoInput: true, reasoning: true, thinkingFormat: "zai", contextWindow: 1000000, maxOutput: 131072 },
   "glm-5.2":        { reasoning: true, thinkingFormat: "zai", contextWindow: 1000000, maxOutput: 131072 }, // zhipuai：窗口 1M
   "glm-5.1":        { reasoning: true, thinkingFormat: "zai", contextWindow: 200000, maxOutput: 131072 }, // zhipuai：窗口与兜底同值，只有输出上限要改
   "glm-5":          { reasoning: true, thinkingFormat: "zai", contextWindow: 204800, maxOutput: 131072 }, // zai + zhipuai（models.dev 已标 deprecated）
