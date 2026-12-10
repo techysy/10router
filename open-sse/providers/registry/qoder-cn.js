@@ -89,6 +89,10 @@ export default {
     { id: "kmodel_latest", name: "Kimi-K3.1-Pro", rateMultiplier: 1.0 },
     { id: "kmodel", name: "Kimi-K2.8-Preview", rateMultiplier: 0.8 },
     { id: "jmodel", name: "Step-5-Preview", rateMultiplier: 0.3 },
+    // MiniMax-M4 = 上游独立 key `mmodel_latest`（2026-12-10 live 目录实拉，三账号
+    // 一致：is_vl/is_reasoning true、tags:[new]、0.16x；其中一个账号当档 0x，是
+    // 账号级限免不是模型定价，不写死）。与 M3.1-Flash 的 `mmodel` 是并存的独立 key。
+    { id: "mmodel_latest", name: "MiniMax-M4", rateMultiplier: 0.16 },
     { id: "mmodel", name: "MiniMax-M3.1-Flash", rateMultiplier: 0.1 },
   ],
   oauth: {

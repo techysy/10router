@@ -64,6 +64,9 @@ export default {
   ],
   models: [
     { id: "glm-5.3", name: "GLM 5.3" },
+    // 2026-12-10 补登记：glm-5.4 官方 model code 即 `glm-5.4`（docs.z.ai
+    // guides/llm/glm-5.4 明示）。不占首位——models[0] 是连接校验的 ping 模型。
+    { id: "glm-5.4", name: "GLM 5.4" },
     { id: "glm-5.3-flash", name: "GLM 5.3 Flash (Vision)" },
     { id: "glm-5.2", name: "GLM 5.2" },
     { id: "glm-5.1", name: "GLM 5.1" },

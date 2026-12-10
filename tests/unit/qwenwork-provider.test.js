@@ -81,13 +81,13 @@ describe("QwenWork provider registry", () => {
     const intlIds = intl.models.map((m) => m.id);
     expect(intlIds).toEqual([
       "qwork-auto", "qwork-advanced", "qwork-ultimate",
-      "qwen4-max", "qwen3.8-max", "deepseek-flash", "glm-5.3-flash", "kimi-k3.1-pro", "minimax-m3.1-flash",
+      "qwen4-max", "qwen3.8-max", "deepseek-flash", "glm-5.3-flash", "kimi-k3.1-pro", "minimax-m4", "minimax-m3.1-flash",
     ]);
     const cnIds = cn.models.map((m) => m.id);
     expect(cnIds).toEqual([
       "flash", "pro", "qwen4-max", "qwen3.8-max-preview", "qwen3.8-flash", "glm-5.4", "ling-3.1-flash",
       "deepseek-flash", "deepseek-v4-pro", "glm-5.3", "glm-5.3-flash", "kimi-k3.1-pro",
-      "minimax-m3.1-flash", "step-5-preview",
+      "minimax-m4", "minimax-m3.1-flash", "step-5-preview",
     ]);
     // CN's tier key "flash" stays routable; intl's tiers ride the qwork-* keys.
     expect(PROVIDER_MODELS[cn.alias].map((m) => m.id)).toContain("flash");

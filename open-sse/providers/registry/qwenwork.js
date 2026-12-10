@@ -57,6 +57,10 @@ export default {
     { id: "deepseek-flash", name: "DeepSeek-V4.1-Flash" },
     { id: "glm-5.3-flash", name: "GLM-5.3-Flash" },
     { id: "kimi-k3.1-pro", name: "Kimi-K3.1-Pro" },
+    // 2026-12-10 补登记：国际站 live 目录实拉（NAS 真实凭据走项目自带的
+    // resolveQwenWorkModels，chat-modes 通道）确认 `minimax-m4`（0.72x、500K 窗口、
+    // enabled）。国际线目录最高到 glm-5.3-flash，无 glm-5.4，不加。
+    { id: "minimax-m4", name: "MiniMax-M4", rateMultiplier: 0.72 },
     { id: "minimax-m3.1-flash", name: "MiniMax-M3.1-Flash" },
   ],
   passthroughModels: true,

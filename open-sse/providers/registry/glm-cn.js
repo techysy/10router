@@ -22,6 +22,9 @@ export default {
   },
   models: [
     { id: "glm-5.3", name: "GLM 5.3" },
+    // 2026-12-10 补登记：国内站 coding 目录实拉（open.bigmodel.cn
+    // /api/coding/paas/v4/models，凭据实测 200，13 项含 glm-5.4）。
+    { id: "glm-5.4", name: "GLM 5.4" },
     { id: "glm-5.3-flash", name: "GLM 5.3 Flash (Vision)" },
     { id: "glm-5.2", name: "GLM 5.2" },
     { id: "glm-5.1", name: "GLM 5.1" },

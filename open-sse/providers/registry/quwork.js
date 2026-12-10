@@ -47,9 +47,14 @@ export default {
     { id: "kimi-k2.6", name: "Kimi-K2.6" },
     { id: "glm-5.2", name: "GLM-5.2" },
     { id: "glm-5.3-flash", name: "GLM-5.3 Flash" },
+    // 2026-12-10 补登记：推理网关 /v1/models 用真实 llm_token 实拉（HTTP 200，
+    // 60+ 项）同时确认 `glm-5.4` 与 `MiniMax-M4`。两个 id 都与目录一致，
+    // 静态清单作种子（passthrough 的上游目录优先）。
+    { id: "glm-5.4", name: "GLM-5.4" },
     { id: "qwen3.7-plus", name: "Qwen3.7-Plus" },
     { id: "qwen3.8-max", name: "Qwen3.8-Max" },
     { id: "qwen3.8-flash", name: "Qwen3.8-Flash" },
+    { id: "MiniMax-M4", name: "MiniMax-M4" },
     { id: "MiniMax-M2.5", name: "MiniMax-M2.5" },
   ],
   oauth: {

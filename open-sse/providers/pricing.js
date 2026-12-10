@@ -208,6 +208,9 @@ export const MODEL_PRICING = {
   // 缓存写入按输入价），不臆造溢价。大小写两种拼写都列，否则落到 `minimax-*` 通配价（0.50/2.00）。
   "MiniMax-M4":                 { input: 0.80,  output: 3.10,  cached: 0.05 },
   "minimax-m4":                 { input: 0.80,  output: 3.10,  cached: 0.05 },
+  // 灵犀套餐目录的拼写是下划线 `minimax_m4`（2026-12-10 Cookie 实拉）。下划线
+  // 不命中 `minimax-*` 模式（模式是连字符），不写显式行会落到无价格。
+  "minimax_m4":                 { input: 0.80,  output: 3.10,  cached: 0.05 },
   "MiniMax-M3.1-Flash":           { input: 0.15,  output: 0.60,  cached: 0.015, reasoning: 0.90,   cache_creation: 0.15  },
   "minimax-m3.1-flash":           { input: 0.15,  output: 0.60,  cached: 0.015, reasoning: 0.90,   cache_creation: 0.15  },
   "MiniMax-M3":                   { input: 0.30,  output: 1.20,  cached: 0.06,  reasoning: 1.80,   cache_creation: 0.30  },

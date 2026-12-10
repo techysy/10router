@@ -55,6 +55,9 @@ export default {
     // /chat/completions only.
     { id: "glm-5.3-flash", name: "GLM 5.3 Flash (Vision)", supportedFormats: ["openai"] },
     { id: "glm-5.3", name: "GLM 5.3", supportedFormats: ["openai"] },
+    // 2026-12-10 补登记：公开 /zen/go/v1/models 实拉（HTTP 200，37 项）含
+    // glm-5.4，同族 glm-5.3 同端点（chat/completions only）。
+    { id: "glm-5.4", name: "GLM 5.4", supportedFormats: ["openai"] },
     { id: "glm-5.2", name: "GLM 5.2", supportedFormats: ["openai"] },
     { id: "glm-5.1", name: "GLM 5.1", supportedFormats: ["openai"] },
     { id: "glm-5", name: "GLM 5", supportedFormats: ["openai"] },

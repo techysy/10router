@@ -31,6 +31,9 @@ export default {
     { id: "deepseek-v4-pro", name: "DeepSeek V4 Pro" },
     { id: "glm-5.3-flash", name: "GLM-5.3-Flash" },
     { id: "glm-5.3", name: "GLM-5.3" },
+    // 2026-12-10 补登记：tokenbom 公开 /v1/models 实拉（凭据实测 HTTP 200，
+    // 74 项）含 glm-5.4。目录里 MiniMax 最高到 m3.1-flash，无 M4，不加。
+    { id: "glm-5.4", name: "GLM-5.4" },
     { id: "kimi-k3", name: "Kimi K3" },
     { id: "qwen3.8-flash", name: "Qwen3.8-Flash" },
   ],

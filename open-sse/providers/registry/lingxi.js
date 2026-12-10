@@ -46,7 +46,13 @@ export default {
     { id: "mimo-v2.6-pro", name: "Xiaomi MiMo-V2.6 Pro", multiplier: "0.10x" },
     { id: "GLM-5.3-Flash", name: "GLM 5.3 Flash", multiplier: "~0.11x" },
     { id: "GLM-5.3", name: "GLM 5.3", multiplier: "~0.75x" },
+    // 2026-12-10 补登记：套餐模型目录 GET /api/aioffice/v1/sessions/plans 用真实
+    // Cookie 实拉（HTTP 200，14 项，两个账号一致）确认 `GLM-5.4`（～0.75x、
+    // 1M、多模态）与 `minimax_m4`（～0.32x、1M、输出 262144、多模态，均标 NEW）。
+    // 大小写与下划线拼写与目录一致，别照 canonical 改写。
+    { id: "GLM-5.4", name: "GLM 5.4", multiplier: "~0.75x" },
     { id: "minimax_m3", name: "MiniMax-M3", multiplier: "0.20x" },
+    { id: "minimax_m4", name: "MiniMax-M4", multiplier: "~0.32x" },
     { id: "doubao_seed_2_1_pro_260628", name: "Doubao Seed 2.1 Pro", multiplier: "~0.50x" },
     { id: "kimi-k3.1-pro", name: "Kimi K3.1 Pro", multiplier: "~1.10x" },
     { id: "kimi-k3", name: "Kimi K3", multiplier: "1.60x" },

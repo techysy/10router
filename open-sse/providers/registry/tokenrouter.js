@@ -36,6 +36,11 @@ export default {
   models: [
     { id: "MiniMax-Hailuo-2.3", name: "Minimax Hailuo 2.3", kind: "video" },
     { id: "MiniMax-M3", name: "Minimax M3" },
+    // 2026-12-10 补登记：/v1/models 实拉（凭据 HTTP 200，183 项）确认
+    // `minimax/minimax-m4` 与 `z-ai/glm-5.4` 都在列。透传型供应商，加行是
+    // 静态种子，路由不受此影响。
+    { id: "minimax/minimax-m4", name: "MiniMax M4" },
+    { id: "z-ai/glm-5.4", name: "GLM-5.4" },
     { id: "anthropic/claude-fable-5", name: "Claude Fable 5" },
     { id: "anthropic/claude-haiku-4.5", name: "Claude Haiku 4.5" },
     { id: "anthropic/claude-opus-4.5", name: "Claude Opus 4.5" },
