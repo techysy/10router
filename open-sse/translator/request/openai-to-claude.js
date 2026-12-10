@@ -7,6 +7,7 @@ import { parseDataUri } from "../concerns/image.js";
 import { extractTextContent } from "../formats/gemini.js";
 import { ROLE, OPENAI_BLOCK, CLAUDE_BLOCK } from "../schema/index.js";
 import { getCapabilitiesForModel } from "../../providers/capabilities.js";
+import { applyClientSessionIdentity } from "../concerns/sessionIdentity.js";
 
 // Empty prefix matches real Claude Code behavior (no tool name prefix).
 // Previously "proxy_" was used but this is a detectable fingerprint difference.
@@ -209,6 +210,12 @@ Respond ONLY with the JSON object, no other text.`);
   if (toolNameMap.size > 0) {
     result._toolNameMap = toolNameMap;
   }
+
+  // #209: carry the client's conversation identity to the Claude upstream.
+  // The pre-translate affinity layer already reads these fields from `body`;
+  // without this the translated body drops them and the upstream (and any
+  // downstream sticky routing) sees every turn as a new conversation.
+  applyClientSessionIdentity(result, body);
 
   return result;
 }

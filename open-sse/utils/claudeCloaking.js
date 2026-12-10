@@ -185,10 +185,18 @@ export function applyCloaking(body, apiKey, sessionId) {
     result.system = [billingBlock];
   }
 
-  // Inject fake user ID into metadata (session_id must match X-Claude-Code-Session-Id)
+  // Inject fake user ID into metadata (session_id must match X-Claude-Code-Session-Id).
+  // #209: translators may already have put the client's conversation id here as
+  // `{"session_id":"..."}`. Keep the full CC fingerprint (device_id/account_uuid)
+  // by rebuilding via generateFakeUserID with that id, instead of skipping
+  // cloaking and sending a bare metadata object to the OAuth upstream.
   const existingUserId = result.metadata?.user_id;
-  if (!existingUserId) {
-    result.metadata = { ...result.metadata, user_id: generateFakeUserID(sessionId, apiKey) };
+  const existingSession = typeof existingUserId === "string"
+    ? extractClaudeSessionIdFromUserId(existingUserId)
+    : null;
+  if (!existingUserId || (existingSession && !existingUserId.includes('"device_id"'))) {
+    const cloakSessionId = existingSession || sessionId;
+    result.metadata = { ...result.metadata, user_id: generateFakeUserID(cloakSessionId, apiKey) };
   }
 
   return result;
