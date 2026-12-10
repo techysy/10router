@@ -2,7 +2,7 @@
 
 > 面向用户的精简更新见 [`public/i18n/changelog/`](https://github.com/techysy/10router/tree/main/public/i18n/changelog)（`en.md` / `zh-CN.md` / `zh-TW.md`，仪表盘「Change Log」按界面语言加载对应文件）。本文件为完整开发日志，按版本从上往下排列。
 
-## Unreleased（随下一版发布）
+## v1.8.7（2026-12-10）
 
 - **OpenAI→Claude 转换器透传客户端会话标识（2026-12-10，#209）**：此前网关在翻译前会从 body 读取会话字段做账号亲和，但 `openaiToClaudeRequest` 的白名单请求体把这些字段全部丢掉，上游 Claude 与下游按会话做的粘性路由看到的全是独立请求——prompt cache 命中下降、同一会话被轮转到不同账号。现在按 `metadata.session_id` → `metadata.conversation_id` / `chat_id` → 顶层同名字段 → `user` → `prompt_cache_key` 的优先级解析，转成 Anthropic 合法的 `metadata.user_id`（JSON `{"session_id":"..."}` 形状，与 Claude OAuth 既有指纹链同形），并原样透传顶层 session 字段给读取它们的中转商（codebuddy-intl 先例）。非字符串 / 空 / 超长 / 数组对象一律丢弃，客户端自带的 `metadata.user_id` 不被覆盖，转义交给 `JSON.stringify`。Claude OAuth 伪装逻辑同步改：已有 session-only 的 user_id 时用该 session 重建完整 CC 指纹（device_id / account_uuid 不再被跳过），避免新透传值把指纹打薄。新增 11 例测试（优先级矩阵、脏值防御、OAuth 伪装合并）；定向 59 例与全量回归门通过。
 
