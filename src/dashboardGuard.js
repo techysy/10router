@@ -4,6 +4,7 @@ import { getConsistentMachineId } from "@/shared/utils/machineId";
 import { verifyDashboardAuthToken, isDashboardAuthConfigured } from "@/lib/auth/dashboardSession";
 import { hasTrustedPeerHeaders } from "@/lib/auth/trustedPeer";
 import { readCliToken, readDashboardPassword } from "@/lib/auth/authHeaders";
+import { safeEqual } from "@/lib/auth/safeEqual";
 import { clientKey, rateLimited, FLOOD_RESPONSE_INIT, FLOOD_ERROR_BODY } from "@/lib/quotaFloodGuard";
 
 const CLI_TOKEN_SALT = "9r-cli-auth";
@@ -17,7 +18,7 @@ async function getCliToken() {
 async function hasValidCliToken(request) {
   const token = readCliToken(request);
   if (!token) return false;
-  return token === await getCliToken();
+  return safeEqual(token, await getCliToken());
 }
 
 // Public API paths — no auth required (LLM API has its own key auth inside handler).
