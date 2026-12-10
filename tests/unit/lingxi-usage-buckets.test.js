@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi, beforeEach, afterEach } from "vitest";
 import { bucketByExpiry, expiryKey, isAuthFailure, MAX_BUCKETS, __test__ } from "../../open-sse/services/usage/lingxi.js";
 import { extractEarliestPackageExpiry } from "../../open-sse/services/usage/expiryExtractor.js";
 
@@ -90,6 +90,17 @@ describe("lingxi bucketByExpiry", () => {
 });
 
 describe("lingxi usage shape feeds the earliest-expiry badge", () => {
+  // 夹具的到期日（12-10 / 12-20）是硬编码的，而 extractEarliestPackageExpiry 走
+  // drivesEarliestExpiry：已经过去的包整包不参与「最早到期」。墙钟一旦越过 12-10，
+  // 最早到期就落到 12-20，这条断言当场过期（2026-12-10 起红）。冻结时钟到 12-01，
+  // 让到期判定与墙钟脱钩——与 antigravity-quota-summary-hosts 同一做法。
+  beforeEach(() => {
+    vi.useFakeTimers({ now: Date.parse("2026-12-01T12:00:00+08:00") });
+  });
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
   // 连接行「最早到期」徽标由 extractEarliestPackageExpiry(usage) 写进
   // connection.earliestPackageExpiry（测试后台 / usage 路由两条路）。
   // 它把 isCreditBalance 行当永久余额跳过——桶行一旦带这个标志徽标就

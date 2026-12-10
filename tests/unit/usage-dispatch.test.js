@@ -1,5 +1,5 @@
 // Guards the refactored USAGE_HANDLERS dispatch: unsupported → message, supported → routed.
-import { describe, it, expect, vi, beforeEach } from "vitest";
+import { describe, it, expect, vi, beforeEach, beforeAll } from "vitest";
 
 // Stub network so handlers don't hit real APIs; each call resolves an empty 200.
 vi.mock("../../open-sse/utils/proxyFetch.js", () => ({
@@ -28,12 +28,20 @@ const SUPPORTED = [
 describe("usage dispatch", () => {
   beforeEach(() => vi.clearAllMocks());
 
+  // 第一次 import 整个 usage 图（各 provider 的 handler 都在里面）冷启动在本机要
+  // 3-5s，并行时更慢。先在 beforeAll 里热一次，不让第一条用例替它背默认的 5s 预算。
+  beforeAll(async () => {
+    await load();
+  }, 60_000);
+
   it("unsupported provider → not-implemented message", async () => {
     const { getUsageForProvider } = await load();
     const res = await getUsageForProvider({ provider: "totally-unknown" });
     expect(res).toEqual({ message: "Usage API not implemented for totally-unknown" });
   });
 
+  // 18 个供应商逐个走一遍 handler（各自首次懒加载自己的模块），本机约 7s，贴着
+  // 默认 5s 超时，全量并行时更容易抖红。单独放宽到 30s，断言本身不变。
   it("every supported provider routes to its handler (no fallback message)", async () => {
     const { getUsageForProvider } = await load();
     for (const provider of SUPPORTED) {
@@ -42,7 +50,7 @@ describe("usage dispatch", () => {
       expect(res, `${provider} routed`).toBeTypeOf("object");
       expect(res?.message).not.toBe(`Usage API not implemented for ${provider}`);
     }
-  });
+  }, 30_000);
 });
 
 describe("MiMo Desktop usage", () => {
