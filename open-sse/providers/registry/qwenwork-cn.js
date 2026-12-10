@@ -53,6 +53,10 @@ export default {
     { id: "glm-5.3", name: "GLM-5.3" },
     { id: "glm-5.3-flash", name: "GLM-5.3-Flash" },
     { id: "kimi-k3.1-pro", name: "Kimi-K3.1-Pro" },
+    // 2026-12-10 补登记：CN 站 live 目录实拉（NAS 真实凭据走项目自带的
+    // resolveQwenWorkModels，chat-modes 通道）确认 `minimax-m4`（0.64x、500K 窗口、
+    // enabled），两个账号目录一致。
+    { id: "minimax-m4", name: "MiniMax-M4", rateMultiplier: 0.64 },
     { id: "minimax-m3.1-flash", name: "MiniMax-M3.1-Flash" },
     { id: "step-5-preview", name: "Step-5-Preview" },
   ],
