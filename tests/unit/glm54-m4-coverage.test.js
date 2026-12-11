@@ -18,6 +18,7 @@ import tokenrouter from "../../open-sse/providers/registry/tokenrouter.js";
 import bai from "../../open-sse/providers/registry/bai.js";
 import ark from "../../open-sse/providers/registry/volcengine-ark.js";
 import traeFree from "../../open-sse/providers/registry/trae-free.js";
+import apinex from "../../open-sse/providers/registry/apinex.js";
 
 /**
  * 2026-12-10 补齐 GLM-5.4 / MiniMax M4 的登记覆盖。每一行加行前都用真实
@@ -43,6 +44,7 @@ const GLM54_ADDED = [
   ["bai", bai, "glm-5.4"],
   ["volcengine-ark", ark, "glm-5-4-261123"],
   ["trae-free", traeFree, "glm-5.4"],
+  ["apinex", apinex, "glm-5.4"],
 ];
 
 const M4_ADDED = [
@@ -105,6 +107,16 @@ describe("GLM-5.4 / MiniMax M4 补齐登记（2026-12-10）", () => {
     });
   });
 
+  it("APInex 的 glm-5.4 走本家 openai 思考形状，不落 canonical 的 zai 形状", () => {
+    // 站点公开目录实拉（2026-12-11）：裸 id、1M 上下文、supportsVision/SupportsTools
+    // 均 true。整家 thinkingFormat 是 openai（网关原样转发 reasoning_effort），
+    // 落 canonical 的 zai 形状会让上游收到它不认的 thinking 字段。
+    expectCaps("apinex", "glm-5.4", {
+      vision: true, reasoning: true, thinkingFormat: "openai",
+      contextWindow: 1000000, maxOutput: 128000,
+    });
+  });
+
   it("各入口 GLM-5.4 / M4 都拿官方价，不落通配价", () => {
     for (const [provider, model] of [
       ["glm", "glm-5.4"], ["glm-cn", "glm-5.4"],
@@ -113,6 +125,7 @@ describe("GLM-5.4 / MiniMax M4 补齐登记（2026-12-10）", () => {
       ["quwork", "glm-5.4"], ["tokenrouter", "z-ai/glm-5.4"],
       ["lingxi", "GLM-5.4"], ["bai", "glm-5.4"],
       ["volcengine-ark", "glm-5-4-261123"], ["trae-free", "glm-5.4"],
+      ["apinex", "glm-5.4"],
     ]) {
       const price = getPricingForModel(provider, model);
       expect(price, `${provider}/${model}`).toBeDefined();

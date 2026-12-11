@@ -833,6 +833,11 @@ export const PROVIDER_CAPABILITIES = {
     "deepseek-v4.1-flash":         { vision: true, reasoning: true, thinkingFormat: "openai", contextWindow: 1000000, maxOutput: 128000 },
     "gemini-3.1-pro":              { vision: true, reasoning: true, thinkingFormat: "openai", contextWindow: 1000000, maxOutput: 128000 },
     "gemini-3.8-flash":            { vision: true, reasoning: true, thinkingFormat: "openai", contextWindow: 1000000, maxOutput: 128000 },
+    // glm-5.4（2026-12-11 站点公开目录实拉）：裸 id、1M 上下文、supportsVision/
+    // supportsTools 均 true。整家 thinkingFormat 走 openai（网关原样转发
+    // reasoning_effort，历史实测形状），故不能落 canonical 的 zai 思考形状——
+    // 那会让上游收到它不认的 thinking 字段。maxOutput 取本家同族行的 128000。
+    "glm-5.4":                     { vision: true, reasoning: true, thinkingFormat: "openai", contextWindow: 1000000, maxOutput: 128000 },
     "glm-5.3":                     { reasoning: true, thinkingFormat: "openai", contextWindow: 1000000, maxOutput: 128000 },
     "glm-5.3-flash":               { vision: true, reasoning: true, thinkingFormat: "openai", contextWindow: 1000000, maxOutput: 128000 },
     "gpt-5.6-terra":               { vision: true, reasoning: true, thinkingFormat: "openai", contextWindow: 1000000, maxOutput: 128000 },
