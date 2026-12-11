@@ -3,7 +3,11 @@
 // Base: https://api.apinex.bond/v1
 // Catalog refreshed live 2026-10-02 (36 models; ids are now BARE except the
 // free/* tier — the original 2026-09 vendor-prefixed "gpt/5.6-sol" scheme is
-// gone). free/* models are paywalled per-day: the gateway answers
+// gone). 2026-12-11 复核：改从站点自己的公开目录 https://apinex.bond/api/public/models
+// 实拉（HTTP 200，49 项）——api.apinex.bond/v1/models 对无凭据/本机出口一律被
+// Cloudflare 拦成 403（NAS 出口同样 403），站点这条接口不拦且给出完整条目
+// （id / contextWindow / supportsVision / dollarsPer1M / health）。free/* models
+// are paywalled per-day: the gateway answers
 // billing_error "Daily check-in required" until the account signs in at
 // apinex.bond/airdrop?tab=quests; paid rows answer 402 "Insufficient balance"
 // at $0 (probe verdicts 2026-10-02 with a real key).
@@ -42,6 +46,10 @@ export default {
     { id: "deepseek-v4.1-flash", name: "DeepSeek V4.1 Flash" },
     { id: "gemini-3.1-pro", name: "Gemini 3.1 Pro" },
     { id: "gemini-3.8-flash", name: "Gemini 3.8 Flash" },
+    // glm-5.4（2026-12-11 站点公开目录实拉确认）：id 为裸 `glm-5.4`、1M 上下文、
+    // supportsVision + supportsTools 均 true、health=live、$0.15/$0.15。
+    // 不占首位——models[0] 是连接校验 ping 用的模型。
+    { id: "glm-5.4", name: "GLM-5.4" },
     { id: "glm-5.3", name: "GLM-5.3" },
     { id: "glm-5.3-flash", name: "GLM-5.3 Flash" },
     { id: "gpt-5.6-terra", name: "GPT-5.6 Terra" },

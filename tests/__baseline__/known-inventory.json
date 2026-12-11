@@ -13,6 +13,8 @@
   "tests/unit/glm54-m4-coverage.test.js :: GLM-5.4 / MiniMax M4 补齐登记（2026-12-10） bai 登记了上游确认的 glm-5.4 id": "passed",
   "tests/unit/glm54-m4-coverage.test.js :: GLM-5.4 / MiniMax M4 补齐登记（2026-12-10） volcengine-ark 登记了上游确认的 glm-5.4 id": "passed",
   "tests/unit/glm54-m4-coverage.test.js :: GLM-5.4 / MiniMax M4 补齐登记（2026-12-10） trae-free 登记了上游确认的 glm-5.4 id": "passed",
+  "tests/unit/glm54-m4-coverage.test.js :: GLM-5.4 / MiniMax M4 补齐登记（2026-12-10） apinex 登记了上游确认的 glm-5.4 id": "passed",
+  "tests/unit/glm54-m4-coverage.test.js :: GLM-5.4 / MiniMax M4 补齐登记（2026-12-10） APInex 的 glm-5.4 走本家 openai 思考形状，不落 canonical 的 zai 形状": "passed",
   "tests/unit/glm54-m4-coverage.test.js :: GLM-5.4 / MiniMax M4 补齐登记（2026-12-10） bai 登记了上游确认的 M4 id": "passed",
   "tests/unit/glm54-m4-coverage.test.js :: GLM-5.4 / MiniMax M4 补齐登记（2026-12-10） 火山方舟带日期后缀的 glm-5-4-261123 保住 1M / 多模态能力": "passed",
   "tests/unit/glm54-m4-coverage.test.js :: GLM-5.4 / MiniMax M4 补齐登记（2026-12-10） glm 登记了上游确认的 glm-5.4 id": "passed",
