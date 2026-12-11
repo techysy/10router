@@ -56,6 +56,7 @@ const M4_ADDED = [
   ["qoder-cn", qoderCn, "mmodel_latest"],
   ["tokenrouter", tokenrouter, "minimax/minimax-m4"],
   ["bai", bai, "minimax-m4"],
+  ["apinex", apinex, "minimax-m4"],
 ];
 
 const GLM54_CAPS = {
@@ -117,6 +118,18 @@ describe("GLM-5.4 / MiniMax M4 补齐登记（2026-12-10）", () => {
     });
   });
 
+  it("APInex 的 minimax-m4 走本家 openai 思考形状，不落 canonical 的 minimax 形状", () => {
+    // 站点公开目录实拉（2026-12-11）：裸 id、1M 上下文、视觉与工具均 true、
+    // $0.10/$0.10。整家 thinkingFormat 是 openai（历史实测网关原样转发
+    // reasoning_effort），落 canonical 的 minimax 形状会发上游不认的专用字段；
+    // M4 思考不可关，显式钉住 thinkingCanDisable:false。
+    expectCaps("apinex", "minimax-m4", {
+      vision: true, videoInput: true, reasoning: true,
+      thinkingFormat: "openai", thinkingCanDisable: false,
+      contextWindow: 1000000, maxOutput: 262144,
+    });
+  });
+
   it("各入口 GLM-5.4 / M4 都拿官方价，不落通配价", () => {
     for (const [provider, model] of [
       ["glm", "glm-5.4"], ["glm-cn", "glm-5.4"],
@@ -135,6 +148,7 @@ describe("GLM-5.4 / MiniMax M4 补齐登记（2026-12-10）", () => {
       ["qwenwork", "minimax-m4"], ["qwenwork-cn", "minimax-m4"],
       ["quwork", "MiniMax-M4"], ["lingxi", "minimax_m4"],
       ["tokenrouter", "minimax/minimax-m4"], ["bai", "minimax-m4"],
+      ["apinex", "minimax-m4"],
     ]) {
       const price = getPricingForModel(provider, model);
       expect(price, `${provider}/${model}`).toBeDefined();
