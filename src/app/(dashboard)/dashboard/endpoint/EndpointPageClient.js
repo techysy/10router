@@ -135,7 +135,7 @@ function ActiveModelsDigestCard({ keys }) {
     <Card padding="sm" className="px-4 py-2.5">
       <div className="mb-2 flex items-center gap-2 text-xs">
         <span className="material-symbols-outlined text-[16px] text-text-muted">hub</span>
-        <span className="font-semibold text-text-main">{translate("Active model families today")}</span>
+        <span className="font-semibold text-text-main">{translate("Active model families (24h)")}</span>
         <span className="text-text-muted tabular-nums">
           {translate("Active")} <b className="font-semibold text-primary">{active.length}</b>
         </span>

@@ -2382,5 +2382,9 @@
   "Sign in with invite code": "使用邀请码登录",
   "Direct sign-in": "直接登录",
   "Active models today": "活跃模型（今日）",
-  "Active model families today": "活跃模型家族（今日）"
+  "Active model families (24h)": "活跃模型家族（24h）",
+  "CreditDaddy": "CreditDaddy",
+  "About CreditDaddy": "关于 CreditDaddy",
+  "CreditDaddy is a companion app for AI coding accounts: multi-account management and daily credit claiming.": "CreditDaddy 是 AI 编程账号的配套应用：多账号管理与每日积分领取。",
+  "Open CreditDaddy": "打开 CreditDaddy"
 }

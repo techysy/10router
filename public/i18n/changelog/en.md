@@ -2,6 +2,14 @@
 
 User-facing highlights per release. See [CHANGELOG.md](https://github.com/techysy/10router/blob/main/CHANGELOG.md) for the full developer log.
 
+## Unreleased (ships with next release)
+
+### 🎨 UI
+
+- **Active model families now counts a rolling 24 hours**: the "active model families" card on the Endpoint & Key page counts a rolling 24-hour window (now-24h ~ now) instead of the calendar day, and the label follows suit. The card no longer empties out and refills at local midnight. The per-key daily quota figures keep their local-midnight boundary.
+
+- **CreditDaddy entry in the sidebar**: a new "CreditDaddy" row under Community opens a short explainer first — CreditDaddy is the companion app for AI coding accounts (multi-account management and daily credit claiming) — and only jumps to the download page on demand.
+
 ## v1.8.7 (2026-12-10)
 
 ### ✨ New

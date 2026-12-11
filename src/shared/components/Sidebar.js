@@ -12,7 +12,7 @@ import { copyTextToClipboard } from "@/shared/utils/clipboard";
 import { translate } from "@/i18n/runtime";
 import useSettingsStore from "@/store/settingsStore";
 import Button from "./Button";
-import { ConfirmModal } from "./Modal";
+import Modal, { ConfirmModal } from "./Modal";
 
 // const VISIBLE_MEDIA_KINDS = ["embedding", "image", "imageToText", "tts", "stt", "webSearch", "webFetch", "video", "music"];
 const VISIBLE_MEDIA_KINDS = ["embedding", "image", "video", "music", "tts", "stt", "systemone", "rerank"];
@@ -54,6 +54,12 @@ const socialLinks = [
   { label: "About Me", icon: "info", href: "https://shiyangyu.com/about/" },
 ];
 
+// CreditDaddy — the companion app for AI coding accounts (multi-account
+// management + daily credit claiming). It is a separate product from
+// 10Router, so the row does NOT navigate away: it opens a short explainer
+// first and lets the user jump to the download page on demand.
+const CREDITDADDY_URL = "https://github.com/techysy/CreditDaddy/releases/latest";
+
 const systemItems = [
   { href: "/dashboard/proxy-pools", label: "Proxy Pools", icon: "lan" },
   { href: "/dashboard/skills", label: "Skills", icon: "extension" },
@@ -63,6 +69,7 @@ export default function Sidebar({ onClose }) {
   const pathname = usePathname();
   const [mediaOpen, setMediaOpen] = useState(false);
   const [communityOpen, setCommunityOpen] = useState(false);
+  const [showCreditDaddy, setShowCreditDaddy] = useState(false);
   const [isDisconnected, setIsDisconnected] = useState(false);
   const [updateInfo, setUpdateInfo] = useState(null);
   const [staleBuild, setStaleBuild] = useState(null);
@@ -460,12 +467,52 @@ export default function Sidebar({ onClose }) {
                   <span className="text-sm font-medium">{translate(item.label)}</span>
                 </a>
               ))}
+              {/* CreditDaddy — companion app, not part of 10Router. Opens an
+                  explainer first; the jump to the download is on demand. */}
+              <button
+                onClick={() => setShowCreditDaddy(true)}
+                className="flex w-full items-center gap-3 px-3 py-1 rounded-lg transition-all group text-text-muted hover:bg-surface-2 hover:text-text-main"
+              >
+                <span className="material-symbols-outlined text-[18px] group-hover:text-primary transition-colors">
+                  redeem
+                </span>
+                <span className="text-sm font-medium">{translate("CreditDaddy")}</span>
+              </button>
             </div>
 
           </div>
         </nav>
 
       </aside>
+
+      {/* CreditDaddy explainer — the companion app is a separate product, so
+          the row explains it first and leaves the jump to the user. */}
+      <Modal
+        isOpen={showCreditDaddy}
+        onClose={() => setShowCreditDaddy(false)}
+        title={translate("About CreditDaddy")}
+        size="sm"
+        footer={
+          <>
+            <Button variant="secondary" onClick={() => setShowCreditDaddy(false)}>
+              {translate("Close")}
+            </Button>
+            <a
+              href={CREDITDADDY_URL}
+              target="_blank"
+              rel="noopener noreferrer"
+              onClick={() => setShowCreditDaddy(false)}
+              className="inline-flex items-center justify-center gap-2 h-9 px-4 text-sm font-semibold rounded-[10px] bg-brand-500 hover:bg-brand-600 text-white shadow-sm transition-colors"
+            >
+              {translate("Open CreditDaddy")}
+            </a>
+          </>
+        }
+      >
+        <p className="text-sm leading-relaxed text-text-muted">
+          {translate("CreditDaddy is a companion app for AI coding accounts: multi-account management and daily credit claiming.")}
+        </p>
+      </Modal>
 
       {/* Update Confirmation Modal */}
       <ConfirmModal

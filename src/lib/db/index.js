@@ -74,7 +74,7 @@ export {
   statsEmitter, trackPendingRequest, getActiveRequests,
   saveRequestUsage, getUsageHistory, getUsageStats, getChartData, getUsageDashboard,
   appendRequestLog, getRecentLogs,
-  localStartOfDayIso, sumApiKeyTokensSince, sumAllApiKeyTokensSince, getAllApiKeyEndpointDigests,
+  localStartOfDayIso, sumApiKeyTokensSince, sumAllApiKeyTokensSince, getAllApiKeyEndpointDigests, localRolling24hIso,
 } from "./repos/usageRepo.js";
 
 // Request details
