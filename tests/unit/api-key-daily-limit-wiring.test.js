@@ -142,13 +142,17 @@ describe("admin API contract", () => {
     expect(src).toContain("const { name, dailyTokenLimit, allowedModels, allowedCombos } = body;");
     expect(src).toContain("createApiKey(name, machineId, parsed.value, allowedModels, allowedCombos)");
     expect(src).toContain("dailyTokenLimit: apiKey.dailyTokenLimit,");
-    // GET attaches today-usage only for limited keys. The cutoff is computed
-    // ONCE (08f5429db hoisted it into `since` so the token sum and the
-    // endpoint digest cannot straddle a midnight boundary against each other),
-    // so pin the hoist plus both consumers rather than an inline call shape.
+    // GET attaches today-usage only for limited keys. The quota cutoff is
+    // computed ONCE (08f5429db hoisted it into `since` so the token sum
+    // matches the enforcement boundary in auth.js).
     expect(src).toContain("const since = localStartOfDayIso();");
     expect(src).toContain("sumAllApiKeyTokensSince(since)");
-    expect(src).toContain("getAllApiKeyEndpointDigests(since)");
+    // 2026-12-11 (user口径): the endpoint digest behind the "active model
+    // families" card counts a ROLLING 24h window, not the calendar day — the
+    // card must not empty out and refill at local midnight. The quota sum
+    // above keeps the midnight boundary on purpose (it meters the quota).
+    expect(src).toContain("const digestSince = localRolling24hIso();");
+    expect(src).toContain("getAllApiKeyEndpointDigests(digestSince)");
     // 08f5429db restructured the row map (every key now also carries an
     // endpointDigest), so todayTokens rides as a conditional spread rather
     // than a whole-object branch. Same semantics: only capped keys get it.

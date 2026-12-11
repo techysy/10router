@@ -1676,6 +1676,19 @@ export function localStartOfDayIso() {
   return d.toISOString();
 }
 
+/**
+ * Rolling 24-hour window start (`now - 24h`), for stats that must NOT reset at
+ * the local midnight boundary (the Endpoint & Key page's active-model digest).
+ *
+ * Deliberately absolute rather than local-time based: the window is "the last
+ * 24 hours" as of right now, so it slides continuously instead of emptying and
+ * refilling at 00:00. usageHistory.timestamp is UTC ISO, so the same
+ * lexicographic >= comparison carries the query.
+ */
+export function localRolling24hIso(hours = 24) {
+  return new Date(Date.now() - hours * 60 * 60 * 1000).toISOString();
+}
+
 export async function sumApiKeyTokensSince(apiKeyHash, sinceIso) {
   if (!apiKeyHash) return 0;
   const db = await getAdapter();

@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server";
 import {
   getApiKeys, createApiKey,
-  sumAllApiKeyTokensSince, getAllApiKeyEndpointDigests, localStartOfDayIso, DAILY_LIMIT_MAX,
+  sumAllApiKeyTokensSince, getAllApiKeyEndpointDigests, localStartOfDayIso, localRolling24hIso, DAILY_LIMIT_MAX,
 } from "@/lib/localDb";
 import { hashApiKey } from "@/lib/db/crypto/apiKeyIdentity.js";
 import { getConsistentMachineId } from "@/shared/utils/machineId";
@@ -28,16 +28,27 @@ function parseDailyTokenLimit(raw) {
 // enforcement) so the UI can render "37.2M / 100M today" without hashing raw
 // keys in the browser. Aggregation failure degrades to "no usage shown",
 // never to a failed list.
+//
+// TWO WINDOWS, ON PURPOSE (2026-12-11, user口径):
+// - `since`      = local midnight → the per-key daily quota sum. Must match
+//                  the enforcement boundary in src/sse/services/auth.js, or the
+//                  dashboard would count a different window than the quota
+//                  actually meters.
+// - `digestSince` = now-24h (rolling) → the endpoint digest behind the
+//                  "active model families" card. A rolling window keeps the
+//                  card populated across midnight instead of emptying and
+//                  refilling at 00:00.
 export async function GET() {
   try {
     const keys = await getApiKeys();
     const since = localStartOfDayIso();
+    const digestSince = localRolling24hIso();
     let usageByHash = new Map();
     let endpointDigests = {};
     try {
       const rows = await sumAllApiKeyTokensSince(since);
       usageByHash = new Map(rows.map((r) => [r.apiKeyHash, r.tokens]));
-      endpointDigests = await getAllApiKeyEndpointDigests(since);
+      endpointDigests = await getAllApiKeyEndpointDigests(digestSince);
     } catch (error) {
       console.log("Error aggregating per-key usage:", error);
     }
@@ -47,7 +58,7 @@ export async function GET() {
         ...k,
         // Only keys with a cap need todayTokens; every key gets the endpoint
         // digest so the Endpoint & Key page can show which client-facing API
-        // endpoint (e.g. /v1/messages) it actually served today.
+        // endpoint (e.g. /v1/messages) it actually served in the last 24h.
         ...(k.dailyTokenLimit ? { todayTokens: usageByHash.get(hash) || 0 } : {}),
         endpointDigest: endpointDigests[hash] || null,
       };
