@@ -58,6 +58,10 @@ export default {
     { id: "gpt-6.1-sol", name: "GPT-6.1 Sol" },
     { id: "grok-4.7", name: "Grok 4.7" },
     { id: "kimi-k3", name: "Kimi K3" },
+    // minimax-m4（2026-12-11 站点公开目录实拉确认）：裸 id、1M 上下文、
+    // supportsVision + supportsTools 均 true、health=live、$0.10/$0.10。
+    // 同 glm-5.4，不占 models[0]（连接校验 ping 位）。
+    { id: "minimax-m4", name: "MiniMax M4" },
     { id: "free/claude-opus-4.6", name: "Claude Opus 4.6 (Free)" },
     { id: "free/claude-sonnet-4.6", name: "Claude Sonnet 4.6 (Free)" },
     { id: "free/deepseek-v4-flash-0731", name: "DeepSeek V4 Flash 0731 (Free)" },
