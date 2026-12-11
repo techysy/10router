@@ -1,4 +1,11 @@
 {
+  "tests/unit/endpoint-digest-24h-window.test.js :: active model families digest window computes a rolling 24h cutoff for the digest and a midnight cutoff for the quota": "passed",
+  "tests/unit/endpoint-digest-24h-window.test.js :: active model families digest window the rolling cutoff is now-24h, not a day boundary": "passed",
+  "tests/unit/endpoint-digest-24h-window.test.js :: active model families digest window exports the helper through the db barrel and the localDb shim": "passed",
+  "tests/unit/endpoint-digest-24h-window.test.js :: active model families digest window the card label says 24h, not today": "passed",
+  "tests/unit/endpoint-digest-24h-window.test.js :: Sidebar CreditDaddy entry opens an explainer modal instead of navigating away": "passed",
+  "tests/unit/endpoint-digest-24h-window.test.js :: Sidebar CreditDaddy entry offers the jump on demand, pointing at the CreditDaddy releases": "passed",
+  "tests/unit/endpoint-digest-24h-window.test.js :: Sidebar CreditDaddy entry registers the modal strings in the Chinese dictionaries": "passed",
   "tests/unit/issue-209-session-identity.test.js :: issue #209 — client session identity survives openai→claude promotes metadata.session_id into Anthropic's metadata.user_id shape": "passed",
   "tests/unit/issue-209-session-identity.test.js :: issue #209 — client session identity survives openai→claude priority: metadata.session_id > conversation/chat > top-level fields > user > prompt_cache_key": "passed",
   "tests/unit/issue-209-session-identity.test.js :: issue #209 — client session identity survives openai→claude forwards top-level session fields and prompt_cache_key for compatible gateways": "passed",
