@@ -1,0 +1,93 @@
+name: Publish npm package
+
+on:
+  workflow_dispatch:
+    inputs:
+      dist_tag:
+        description: "npm dist-tag (latest or test)"
+        type: choice
+        options:
+          - latest
+          - test
+        default: latest
+      dry_run:
+        description: "Dry run (npm publish --dry-run)"
+        type: boolean
+        default: false
+  push:
+    tags:
+      - "v*"
+
+permissions:
+  id-token: write
+  contents: read
+
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "24"
+          registry-url: "https://registry.npmjs.org"
+
+      - name: Ensure npm >= 11.5.1 for Trusted Publishing (OIDC)
+        run: |
+          set -euo pipefail
+          NPM_VER="$(npm -v)"
+          echo "Current npm: ${NPM_VER}"
+          if ! node -e 'const [M,m,p]=process.argv[1].split(".").map(Number); process.exit((M>11)||(M===11&&m>5)||(M===11&&m===5&&p>=1)?0:1)' "$NPM_VER"; then
+            npm install -g npm@latest
+            echo "Upgraded npm: $(npm -v)"
+          fi
+
+      - name: Resolve publish parameters & verify tag version
+        id: meta
+        run: |
+          set -euo pipefail
+          PKG_VERSION="$(node -p "require('./cli/package.json').version")"
+          DIST_TAG="${{ inputs.dist_tag || 'latest' }}"
+          DRY_RUN="${{ inputs.dry_run || 'false' }}"
+          if [[ "${GITHUB_REF}" == refs/tags/v* ]]; then
+            TAG_VERSION="${GITHUB_REF_NAME#v}"
+            if [ "${TAG_VERSION}" != "${PKG_VERSION}" ]; then
+              echo "ERROR: tag ${GITHUB_REF_NAME} (${TAG_VERSION}) does not match cli/package.json version ${PKG_VERSION}"
+              exit 1
+            fi
+            if [[ "${TAG_VERSION}" == *-* ]]; then
+              DIST_TAG="test"
+            else
+              DIST_TAG="latest"
+            fi
+          fi
+          echo "version=${PKG_VERSION}" >> "$GITHUB_OUTPUT"
+          echo "dist_tag=${DIST_TAG}" >> "$GITHUB_OUTPUT"
+          echo "dry_run=${DRY_RUN}" >> "$GITHUB_OUTPUT"
+          echo "Target: @techysy/10router@${PKG_VERSION} (dist-tag=${DIST_TAG}, dry_run=${DRY_RUN})"
+
+      - name: Install dependencies
+        run: |
+          set -euo pipefail
+          npm install --no-audit --no-fund
+          npm --prefix cli install --no-audit --no-fund
+
+      - name: Build and publish @techysy/10router via Trusted Publishing
+        working-directory: cli
+        env:
+          VERSION: ${{ steps.meta.outputs.version }}
+          DIST_TAG: ${{ steps.meta.outputs.dist_tag }}
+          DRY_RUN: ${{ steps.meta.outputs.dry_run }}
+        run: |
+          set -euo pipefail
+          if [ "${DRY_RUN}" = "true" ]; then
+            npm publish --dry-run --provenance --tag "${DIST_TAG}"
+            exit 0
+          fi
+          if npm view "@techysy/10router@${VERSION}" version --registry https://registry.npmjs.org >/dev/null 2>&1; then
+            echo "ERROR: @techysy/10router@${VERSION} is already published on npm."
+            exit 1
+          fi
+          npm publish --provenance --tag "${DIST_TAG}"
