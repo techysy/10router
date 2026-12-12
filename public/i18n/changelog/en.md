@@ -10,6 +10,12 @@ User-facing highlights per release. See [CHANGELOG.md](https://github.com/techys
 
 - **CreditDaddy entry in the sidebar**: a new "CreditDaddy" row under Community opens a short explainer first — CreditDaddy is the companion app for AI coding accounts (multi-account management and daily credit claiming) — and only jumps to the download page on demand.
 
+### 🐛 Fixes
+
+- **Tool calls restored on Trae streams**: tool-call markers split across streamed output chunks were being flushed out too early, so the pieces never reassembled — no structured tool calls were ever produced, and clients saw a model with no tool ability. The buffer now flushes only when the whole stream ends.
+- **Long Trae conversations no longer leak ghost sessions**: Trae's upstream has a hard limit on the message body; over-limit requests are rejected but still leave a quota-consuming ghost session behind, so long conversations could slowly eat up an account's parallel-session allowance. The gateway now trims the body below the limit before sending (tool instructions and the latest turns are kept, middle turns are dropped with a marker), maps rejection codes to content vs. parallel-limit handling, serializes session creation per account, and cleans up sessions that did not run to completion.
+- **Firecrawl web fetch moved to the new endpoint**: Firecrawl has retired its legacy scrape endpoint. The gateway now targets the official v2 endpoint and honors a per-provider base URL override (for self-hosted instances); the connection-validation probe has been adapted to v2's strict parameter validation.
+
 ## v1.8.7 (2026-12-10)
 
 ### ✨ New
