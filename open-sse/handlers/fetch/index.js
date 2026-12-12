@@ -107,7 +107,7 @@ export async function handleFetchCore({ url, format, maxCharacters, provider, pr
 
   try {
     if (provider === "firecrawl") {
-      return await runFirecrawl({ url, fmt, timeoutMs, apiKey, maxCharacters, costPerQuery, startedAt });
+      return await runFirecrawl({ url, fmt, timeoutMs, apiKey, maxCharacters, costPerQuery, startedAt, baseUrl: providerConfig?.baseUrl });
     }
     if (provider === "jina-reader") {
       return await runJina({ url, fmt, timeoutMs, apiKey, maxCharacters, costPerQuery, startedAt });
@@ -134,15 +134,29 @@ export async function handleFetchCore({ url, format, maxCharacters, provider, pr
   }
 }
 
-async function runFirecrawl({ url, fmt, timeoutMs, apiKey, maxCharacters, costPerQuery, startedAt }) {
+// Firecrawl —— POST {base}/scrape {url, formats:[...]} →
+// { data: { markdown | html, metadata: { title, ... } } }。
+//
+// 端点迁到 **/v2/scrape**（#213）：官方 2026-12-10 关停 v1，实测
+// POST /v1/scrape 现在回 410 {"code":"ENDPOINT_REMOVED"}。
+//
+// v2 的两个行为差异，代码里必须对上：
+//   1. **formats 是枚举**——markdown / html / rawHtml / links / json / screenshot
+//      …，没有 "text"。v1 时代登记的 "text" 会被 v2 判成非法值（400
+//      invalid_union），所以请求侧把非 html 的格式统一映射到 markdown
+//      （跟 tinyfish 同样的降级做法），响应侧仍按 markdown 优先取。
+//   2. **body 不认多余键**——多传一个 query 会回 400 unrecognized_keys。
+//      连接校验探针也得用 v2 认的 body（见 registry 的 probeBody）。
+async function runFirecrawl({ url, fmt, timeoutMs, apiKey, maxCharacters, costPerQuery, startedAt, baseUrl }) {
   const upstreamStart = Date.now();
-  const r = await tryFetch("https://api.firecrawl.dev/v1/scrape", {
+  const endpoint = (baseUrl || "https://api.firecrawl.dev/v2/scrape").replace(/\/+$/, "");
+  const r = await tryFetch(endpoint, {
     method: "POST",
     headers: {
       "content-type": "application/json",
       ...(apiKey ? { authorization: `Bearer ${apiKey}` } : {})
     },
-    body: JSON.stringify({ url, formats: [fmt] })
+    body: JSON.stringify({ url, formats: [fmt === "html" ? "html" : "markdown"] })
   }, timeoutMs);
 
   if (!r.ok) {

@@ -2,6 +2,14 @@
 
 > 面向用户的精简更新见 [`public/i18n/changelog/`](https://github.com/techysy/10router/tree/main/public/i18n/changelog)（`en.md` / `zh-CN.md` / `zh-TW.md`，仪表盘「Change Log」按界面语言加载对应文件）。本文件为完整开发日志，按版本从上往下排列。
 
+## Unreleased（随下一版本发布）
+
+- **Trae 流式工具调用修复、query 超长治理与 Firecrawl v2 端点（2026-12-12，#212 #213 #214）**：
+  - **#214 流式工具调用被 flush 打断**：`open-sse/executors/trae.js` 流式分支此前在每段 delta 后都调 `toolRecover.flush()`。flush 的语义是「收尾」——把缓冲无条件吐成正文并复位状态机，于是刚 hold 住的 `<|FunctionCallBegin|>` 前缀立刻被冲掉，上游把 marker 切碎成多段 delta 时永远拼不出完整块：`tool_calls` 恒为 0、`finish_reason` 恒为 `stop`、marker 原样泄漏进 content（Claude Code 侧表现为「只读 Chat 模式」）。现只保留流结束处那一次 flush，流式分支只 feed。回归测试 `tests/unit/trae-tool-split-marker.test.js` 把 marker 按 5 字符切成多段 delta，反向把 bug 塞回去验证过能稳定抓到（bug 下 `tool_calls=0`，修复后 1）。
+  - **#212 Trae CN 僵尸会话**：上游对 `initial_message.query` 有 20000 字符硬上限，超限回 409 / 991210 operation_in_progress，且**先落库 status=1 会话再拒绝**（副作用不回滚）——每次失败泄漏一个僵尸会话，并发/重试成倍放大，最终把账号并发额度占死（报告者账号累计 3600+ 僵尸）。本地三路治理：① 新增 `open-sse/executors/traeQuery.js` + `open-sse/config/traeConfig.js`，发请求**之前**就把 query 压到上限以内——工具协议块独立预算（schema 按工具数摊薄，「HOW TO CALL」声明永远完整）、system 独立子预算（头尾保中段裁）、对话头尾都保（原始任务与最新轮次优先，中段整轮丢弃并插裁剪标记）、工具历史回放只用剩余零头预算整轮保留；长度按 UTF-16 计，比上游的码点口径更保守。② 991210 不再换站重试（换站也超长，只会在每个 host 各造一个僵尸），回 400（内容问题，不锁账号、不冷却）；991502 并发超限回 429（建会话**之前**就拒，不产生僵尸，适合冷却换号）。③ 同账号建会话按账号串行化，从源头消除并发撞车；建好但这一轮没跑完的会话（流中断、中途失败、上游报错）走 `DELETE /chat_sessions/{id}` 清理（`POST /stop` 对 status=1 会话无效）。回归测试 `tests/unit/trae-query-cap.test.js`（8 例）与 `tests/unit/trae-ghost-session.test.js`（7 例）全绿。⚠️ 上游 20000 字符上限与「先落库再拒」行为按报告文档实现，未拿 Trae CN 登录凭据做现网复核。
+  - **#213 Firecrawl 端点废弃**：官方 2026-12-10 关停 v1，实测 `POST /v1/scrape` 回 410 `ENDPOINT_REMOVED`。两处端点（注册表 `fetchConfig.baseUrl` 与 `open-sse/handlers/fetch/index.js` 的 `runFirecrawl`）都迁到 `https://api.firecrawl.dev/v2/scrape`；`runFirecrawl` 改为遵循 `providerConfig.baseUrl`（此前它是唯一无视该配置的 fetch 供应商，自托管/私有网关可覆盖）；v2 的 `formats` 是枚举（无 `text`，登记值会回 400 `invalid_union`），非 html 统一落 markdown；v2 body 严格校验多余键，连接校验探针的 body 按 `probeBody` 传 `{url, formats}`（旧探针多传 `query` 键会回 400 `unrecognized_keys`，误判 key 无效）。回归测试 `tests/unit/firecrawl-fetch-v2.test.js`（6 例，含 baseUrl 覆盖用例）全绿。
+  - 验证：能力审计 `--check` 全绿、三份注册表基线（providers / aliases / OAuth URLs）全绿、全量回归门 ✅（36 个失败全为已知预期红，新增 4 个测试文件 24 例全绿）。
+
 ## v1.8.7（2026-12-10）
 
 - **APInex 补登记 MiniMax M4（2026-12-11）**：同日 GLM-5.4 补登记时就在站点公开目录 `https://apinex.bond/api/public/models` 里看到 `minimax-m4` 在售（裸 id、1M 上下文、视觉与工具均支持、health=live、$0.10/$0.10），按用户「补上吧」口径登记。沿用 GLM-5.4 的教训补 apinex 专属能力行：整家 thinkingFormat 是 openai（历史实测网关原样转发 reasoning_effort），不能落 canonical 的 minimax 形状——那会向网关发它不认的 MiniMax 专用 thinking 字段；M4 思考不可关，显式写 `thinkingCanDisable:false`（否则默认 true 会尝试关思考）。家族其余字段（vision/video/reasoning、1M、maxOutput 262144）与 canonical `*minimax-m4*` 模式一致，价格直接走 canonical $0.80/$3.10/$0.05（同其他转售商行）。新增 2 例登记契约测试；定向 28 例、三份基线、能力审计与全量回归门（36 个失败全为已知预期红）均通过。

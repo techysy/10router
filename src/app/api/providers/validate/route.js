@@ -37,7 +37,10 @@ async function probeWebProvider(provider, apiKey) {
 
   // Minimal body for POST endpoints; GET sends nothing
   if (cfg.method === "POST") {
-    body = JSON.stringify({ query: "ping", q: "ping", url: "https://example.com" });
+    // Provider-specific body when the upstream validates its request body
+    // strictly (Firecrawl v2 rejects unknown keys with 400 unrecognized_keys
+    // before it ever checks the key — #213).
+    body = JSON.stringify(cfg.probeBody || { query: "ping", q: "ping", url: "https://example.com" });
   }
 
   const res = await fetch(url, { method: cfg.method, headers, body, signal: AbortSignal.timeout(8000) });
