@@ -36,8 +36,9 @@ export default {
   hasOAuth: true,
   authModes: ["oauth"],
   transport: {
-    baseUrl: "https://code.phanthy.com/v1/messages",
+    baseUrl: "https://code.phanthy.com/v1/messages?beta=true",
     format: "claude",
+    forceStream: true,
     timeoutMs: 120000,
   },
   passthroughModels: true,

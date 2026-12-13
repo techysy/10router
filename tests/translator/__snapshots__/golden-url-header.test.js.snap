@@ -3243,8 +3243,8 @@ exports[`GOLDEN buildUrl (default executor providers) > perplexity-agent → url
 
 exports[`GOLDEN buildUrl (default executor providers) > phanthycode → url (stream + non-stream) 1`] = `
 {
-  "nonStream": "https://code.phanthy.com/v1/messages",
-  "stream": "https://code.phanthy.com/v1/messages",
+  "nonStream": "https://code.phanthy.com/v1/messages?beta=true",
+  "stream": "https://code.phanthy.com/v1/messages?beta=true",
 }
 `;
 

@@ -37,7 +37,7 @@ describe("PhanthyCode registry", () => {
     expect(entry.alias).toBe("pc");
     expect(entry.category).toBe("oauth");
     expect(entry.hasOAuth).toBe(true);
-    expect(entry.transport.baseUrl).toBe("https://code.phanthy.com/v1/messages");
+    expect(entry.transport.baseUrl).toBe("https://code.phanthy.com/v1/messages?beta=true");
     expect(entry.passthroughModels).toBe(true);
     expect(entry.oauth.clientId).toBe("phanthy-code-cli");
     expect(entry.oauth.authorizeUrl).toBe("https://code.phanthy.com/oauth/authorize");
@@ -255,7 +255,9 @@ describe("inference headers", () => {
       accessToken: "at", inferenceToken: "jwt", inferenceSecret: privateKey, body,
     });
     expect(headers["x-request-id"]).toMatch(/^[0-9a-f-]{36}$/);
+    expect(headers["x-claude-code-session-id"]).toMatch(/^[0-9a-f-]{36}$/);
     expect(headers["anthropic-version"]).toBe("2023-06-01");
+    expect(headers["anthropic-beta"]).toBe("claude-code-20250219");
     expect(headers["user-agent"]).toBe("claude-cli/2.1.92 (external, cli)");
     expect(headers["x-phanthy-desktop-session"]).toBe("jwt");
     const canonical = inferenceCanonical({
@@ -264,6 +266,7 @@ describe("inference headers", () => {
       nonce: headers["x-phanthy-proof-nonce"],
       body, authorization: "Bearer at", inferenceToken: "jwt",
       requestId: headers["x-request-id"],
+      sessionId: headers["x-claude-code-session-id"],
     });
     expect(verifyCanonical(publicKey, canonical, headers["x-phanthy-proof-signature"])).toBe(true);
   });

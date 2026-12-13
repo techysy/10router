@@ -47,7 +47,7 @@ export class PhanthyCodeExecutor extends DefaultExecutor {
       method: "POST",
       pathname: PHANTHYCODE_CONFIG.messagesPath,
       requestId: raw["x-request-id"] || undefined,
-      sessionId: raw["x-claude-code-session-id"] || "",
+      sessionId: raw["x-claude-code-session-id"] || undefined,
       expertId: raw["x-phanthy-expert-id"] || "",
       skillNames: raw["x-phanthy-skill-names"] || "",
     }));

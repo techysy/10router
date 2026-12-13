@@ -262,7 +262,10 @@ export function inferenceHeaders({
   // makes the canonical segment required); an empty segment + missing
   // header is answered with an empty HTTP 500 upstream.
   requestId = crypto.randomUUID(),
-  sessionId = "",
+  // The embedded claude-cli always carries a session id (canonical segment
+  // 10); an empty segment + missing header is a shape the official client
+  // never sends, so generate one when the caller has none.
+  sessionId = crypto.randomUUID(),
   expertId = "",
   skillNames = "",
   timestamp = String(Date.now()),
@@ -270,7 +273,7 @@ export function inferenceHeaders({
   extra = {},
 } = {}) {
   const auth = authorization || (accessToken ? `Bearer ${accessToken}` : "");
-  const headers = { ...clientHeaders(PHANTHYCODE_CONFIG.inferenceUserAgent), "anthropic-version": PHANTHYCODE_CONFIG.anthropicVersion, ...extra };
+  const headers = { ...clientHeaders(PHANTHYCODE_CONFIG.inferenceUserAgent), "anthropic-version": PHANTHYCODE_CONFIG.anthropicVersion, "anthropic-beta": PHANTHYCODE_CONFIG.anthropicBeta, accept: "application/json", ...extra };
   if (auth) headers.authorization = auth;
   const secret = privateKey || inferenceSecret;
   if (inferenceToken && secret) {

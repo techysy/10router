@@ -33,8 +33,12 @@ export const PHANTHYCODE_CONFIG = {
   userAgent: `phanthy-code-cli/${APP_VERSION}`,
   clientSource: "desktop",
   messagesPath: "/v1/messages",
-  messagesUrl: `${BASE}/v1/messages`,
+  // The embedded claude-cli sidecar posts to /v1/messages?beta=true (the
+  // bridge entry condition in PROTOCOL-INFERENCE.md §一 names exactly this
+  // query); the proof canonical still signs the bare pathname.
+  messagesUrl: `${BASE}/v1/messages?beta=true`,
   anthropicVersion: "2023-06-01",
+  anthropicBeta: "claude-code-20250219",
   profilePath: "/api/oauth/profile",
   registerPath: "/api/oauth/desktop-installations/register",
   activitySummaryPath: "/api/oauth/activities/summary",
