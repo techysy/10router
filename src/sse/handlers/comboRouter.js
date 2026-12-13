@@ -95,7 +95,7 @@ export function runRouterDecision(opts) {
   return withDecisionTimeout(decisionOnce(opts));
 }
 
-async function decisionOnce({ routerModel, body, candidates, logTag = "COMBO", apiKey = null, endpoint = "/v1/chat/completions" }) {
+async function decisionOnce({ routerModel, body, candidates, optimizerRisks = null, logTag = "COMBO", apiKey = null, endpoint = "/v1/chat/completions" }) {
   try {
     if (!routerModel || !candidates?.length) return null;
 
@@ -115,7 +115,7 @@ async function decisionOnce({ routerModel, body, candidates, logTag = "COMBO", a
       const health = card.provider ? healthByKey.get(`${card.provider}|${card.model}`) : null;
       capsMap.set(m, health ? { ...card, ...health } : card);
     }
-    const payload = buildRouterDecisionPayload(body, candidates, (id) => capsMap.get(id) || null);
+    const payload = buildRouterDecisionPayload(body, candidates, (id) => capsMap.get(id) || null, optimizerRisks);
     const decisionBody = { ...payload, model: `${modelInfo.provider}/${modelInfo.model}` };
 
     const credentials = await getProviderCredentials(modelInfo.provider, new Set(), modelInfo.model);

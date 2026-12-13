@@ -1,0 +1,132 @@
+// 根据评估证据预览或创建组合；默认只预览，不写数据库。
+import { NextResponse } from "next/server";
+import { getCombos, createCombo, updateCombo } from "@/lib/db/repos/combosRepo.js";
+import { getLatestOptimizerAssessments } from "@/lib/db/repos/optimizerRepo.js";
+import { getSettings } from "@/lib/db/repos/settingsRepo.js";
+import { buildModelsList } from "@/app/api/v1/models/route.js";
+import { getDisabledModels } from "@/lib/disabledModelsDb.js";
+import { generateComboPreview } from "@/lib/optimizer/comboGenerator.js";
+import { resetComboRotation } from "open-sse/services/combo.js";
+
+// 构造当前可路由模型目录及能力映射，键为完整模型名。
+async function buildCatalog() {
+  // 复用 /v1/models 的连接、自定义模型和禁用过滤，不触发上游实时目录抓取。
+  const models = await buildModelsList(["llm"], { skipDynamicFetch: true });
+  // 排除组合自身，只保留可作为成员的具体模型。
+  const concrete = models.filter((model) => model?.id && model.owned_by !== "combo");
+  // 保存完整模型到能力对象的映射。
+  const capabilities = {};
+  // 遍历当前可用模型。
+  for (const model of concrete) capabilities[model.id] = model.capabilities || {};
+  // 返回模型 ID 和能力目录。
+  return { ids: concrete.map((model) => model.id), capabilities };
+}
+
+// 生成预览或执行创建/更新。
+export async function POST(request) {
+  // 解析请求体。
+  const body = await request.json().catch(() => ({}));
+  // 读取现有组合、评估、设置和手动禁用状态。
+  const [combos, assessments, settingsRow, disabled] = await Promise.all([
+    getCombos(),
+    getLatestOptimizerAssessments(),
+    getSettings(),
+    getDisabledModels().catch(() => ({})),
+  ]);
+  // 优化器设置。
+  const settings = settingsRow.autoOptimizer;
+  // 读取当前可路由目录和能力。
+  const catalog = await buildCatalog();
+  // 工作台快速更新可按 comboId 限定到任意用户选择的现有组合；其他流程仍受自动优化授权集合约束。
+  const workbenchTarget = ["preview", "update"].includes(body.mode) && body.comboId ? combos.find((combo) => combo.id === body.comboId) : null;
+  // 自动优化授权组合成员，仅供优化器面板中未指定 comboId 的预览使用。
+  const authorizedComboModels = [...new Set(combos.filter((combo) => settings.comboNames.includes(combo.name)).flatMap((combo) => combo.models))];
+  // 新建工作台可显式要求只读预览完整可路由目录；创建和更新不得借此扩大范围。
+  const useCatalog = body.useCatalog === true && body.mode === "preview";
+  // 候选模型优先使用显式勾选；工作台更新/预览只使用目标组合成员，不能借请求加入其他模型。
+  const requestedModels = workbenchTarget
+    ? workbenchTarget.models
+    : useCatalog
+      ? catalog.ids
+      : Array.isArray(body.models) && body.models.length
+        ? body.models
+        : settings.comboNames?.length ? authorizedComboModels : [];
+  // 没有显式范围时不扫描全部供应商，避免意外生成到未选择的模型。
+  if (!requestedModels.length) return NextResponse.json({ error: "请先勾选模型或选择至少一个组合" }, { status: 400 });
+  // 工作台目标成员就是允许范围；目录预览、显式模型和授权集合分别形成不可越界的白名单。
+  const allowedModels = workbenchTarget
+    ? new Set(workbenchTarget.models)
+    : useCatalog
+      ? new Set(catalog.ids)
+      : Array.isArray(body.models) && body.models.length
+        ? new Set(body.models)
+        : settings.comboNames?.length ? new Set(authorizedComboModels) : null;
+  // 展开手动禁用映射为 provider/model 列表。
+  const manuallyDisabled = Object.entries(disabled || {}).flatMap(([provider, models]) => Array.isArray(models) ? models.map((model) => `${provider}/${model}`) : []);
+  // 用户在创建前手动调整过的名单必须先经过同一套范围和禁用校验，不能直接信任请求体。
+  const manualSelectionProvided = Array.isArray(body.selectedModels);
+  // 限制手动选择只能来自本次候选范围，并去重、清理空值。
+  const manualSelection = manualSelectionProvided
+    ? [...new Set(body.selectedModels.filter((model) => typeof model === "string" && requestedModels.includes(model)))]
+    : null;
+  // 手动勾选非空时只评估这些模型；空数组保留到写分支返回明确错误，不会回退成全量。
+  const generationModels = manualSelection || requestedModels;
+  // 生成预览。
+  const preview = generateComboPreview({
+    targetCapability: body.targetCapability || "text",
+    models: generationModels.map((id) => ({ id, routable: catalog.ids.includes(id) })),
+    assessments,
+    catalogCapabilities: body.catalogCapabilities || catalog.capabilities,
+    allowedModels,
+    manuallyDisabled,
+    // 工作台更新只软禁用目标组合自身标记的成员，不影响其他组合中的同一模型。
+    comboDisabledModels: workbenchTarget?.disabledModels || [],
+    // 手动名单已经确定，不再执行供应商名额裁剪；未手动选择时使用数量策略。
+    extraMembers: manualSelection ? "all" : body.extraMembers,
+    existingNames: combos.map((combo) => combo.name),
+    name: body.name,
+  });
+  // 预览只读取候选，不执行写入；更新目标的额外授权在下方写分支检查。
+  if (body.mode !== "create" && body.mode !== "update") return NextResponse.json({ preview });
+  // 更新已有组合必须明确提供 comboId、客户端携带的预期版本号，并确认差异。
+  if (body.mode === "update" && (!body.comboId || body.confirmUpdate !== true || typeof body.expectedUpdatedAt !== "string" || !body.expectedUpdatedAt)) {
+    return NextResponse.json({ error: "更新已有组合必须提供 comboId、expectedUpdatedAt 并确认差异" }, { status: 400 });
+  }
+  // 更新目标必须存在；自动优化设置不限制用户在组合工作台中明确选择的配置操作。
+  const updateTarget = body.mode === "update" ? combos.find((combo) => combo.id === body.comboId) : null;
+  // 不存在时返回 404。
+  if (body.mode === "update" && !updateTarget) {
+    return NextResponse.json({ error: "目标组合不存在" }, { status: 404 });
+  }
+  // 手动提交过名单但没有任何合法项时，明确拒绝，不能回退成自动生成全部候选。
+  if (manualSelectionProvided && (!manualSelection.length || !preview.models.length)) {
+    return NextResponse.json({ error: "勾选的模型为空、已禁用或不在本次授权范围内，请重新生成预览", preview }, { status: 400 });
+  }
+  // 没有候选时禁止写入空组合。
+  if (!preview.models.length) return NextResponse.json({ error: "没有符合授权范围的候选模型", preview }, { status: 400 });
+  // 创建新组合时重名必须拒绝，绝不覆盖。
+  if (body.mode === "create") {
+    if (preview.nameError) return NextResponse.json({ error: preview.nameError, preview }, { status: 409 });
+    // 创建带标记的新组合，默认使用 fallback 策略。
+    const combo = await createCombo({ name: preview.name, models: preview.models, strategy: "fallback", disabledModels: [] });
+    // 用户主动创建的配置不属于自动优化动作，不写入优化器撤销队列。
+    // 刷新组合调度状态。
+    resetComboRotation(combo.name);
+    // 返回新组合和预览。
+    return NextResponse.json({ combo, preview });
+  }
+  // 已在写入前验证目标存在和用户确认标记。
+  const target = updateTarget;
+  // 预览中的新成员必须已属于目标组合；目标原有但未入选的成员保留在末尾，不能借更新删除。
+  const generatedSet = new Set(preview.models);
+  const mergedModels = [...preview.models, ...target.models.filter((model) => !generatedSet.has(model))];
+  // 更新组合顺序，并要求数据库中的版本仍是客户端预览时的版本。
+  const combo = await updateCombo(target.id, { models: mergedModels }, { expectedUpdatedAt: body.expectedUpdatedAt });
+  // 条件更新失败说明用户或其他请求已并发修改，不能把旧计划写成成功动作。
+  if (!combo || combo.conflict) return NextResponse.json({ error: "组合已被修改，请刷新差异后重试", current: combo?.current || null }, { status: 409 });
+  // 用户明确保存的配置更新不进入运行时优化动作队列。
+  // 刷新调度状态。
+  resetComboRotation(target.name);
+  // 返回更新结果。
+  return NextResponse.json({ combo, preview });
+}
