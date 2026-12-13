@@ -25,6 +25,7 @@
 import { matchPattern } from "./pricing.js";
 import { ORCATERM_CONFIG, ORCATERM_MODELS } from "../config/orcaterm.js";
 import { ATOMCODE_MODELS } from "../config/atomcode.js";
+import { PHANTHYCODE_CONFIG } from "../config/phanthycode.js";
 
 /**
  * Safe floor — every resolved result is merged over this so consumers
@@ -519,6 +520,19 @@ export const PROVIDER_CAPABILITIES = {
   }])),
   atomcode: Object.fromEntries(ATOMCODE_MODELS.map((model) => [model.id, {
     vision: model.vision === true,
+    reasoning: true,
+    thinkingFormat: "openai",
+    contextWindow: model.contextWindow,
+    maxOutput: model.maxOutput,
+    tools: true,
+  }])),
+  // PhanthyCode — rows built from the static catalog in
+  // config/phanthycode.js (contextWindow/maxOutput per model), same
+  // shape as atomcode above. ⚠️ 推断：reasoning 全开、vision 仅
+  // glm-5.3-flash（其余 false）、thinkingFormat openai —— 上游未公布
+  // 逐模型能力表，待 live 目录/实测校准。
+  phanthycode: Object.fromEntries(PHANTHYCODE_CONFIG.models.map((model) => [model.id, {
+    vision: model.id === "glm-5.3-flash",
     reasoning: true,
     thinkingFormat: "openai",
     contextWindow: model.contextWindow,
@@ -1230,6 +1244,8 @@ PROVIDER_CAPABILITIES.kilogateway = PROVIDER_CAPABILITIES["kilo-gateway"];
 // 否则 du/qwen38-flash 会绕过 provider 行落回 *qwen* 兜底（同 qd/qdc 口径）。
 PROVIDER_CAPABILITIES.du = PROVIDER_CAPABILITIES.dumate;
 PROVIDER_CAPABILITIES.oc = PROVIDER_CAPABILITIES.opencode;
+// PhanthyCode 的传输/UI 别名 pc 同理。
+PROVIDER_CAPABILITIES.pc = PROVIDER_CAPABILITIES.phanthycode;
 
 /**
  * Pattern fallback — glob (* = wildcard), matched case-insensitively and

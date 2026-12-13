@@ -21,6 +21,10 @@ function getOAuthPlatformEnum() {
 // Claude OAuth Configuration (Authorization Code Flow with PKCE)
 export const CLAUDE_CONFIG = { ...PROVIDER_OAUTH["claude"] };
 
+// PhanthyCode OAuth Configuration (Authorization Code Flow with PKCE,
+// public phanthy-code-cli client; success page hands back "code#state").
+export const PHANTHYCODE_CONFIG = { ...PROVIDER_OAUTH["phanthycode"] };
+
 // Codex (OpenAI) OAuth Configuration (Authorization Code Flow with PKCE)
 export const CODEX_CONFIG = { ...PROVIDER_OAUTH["codex"] };
 

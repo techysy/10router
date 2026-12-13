@@ -3,6 +3,7 @@ import { mintCapySessionJwt } from "../shared/capy/client.js";
 import { refreshOrcaTermToken } from "../shared/orcaterm/auth.js";
 import { refreshLobsterAIToken } from "../shared/lobsterai/auth.js";
 import { refreshAtomCodeToken } from "../shared/atomcode/auth.js";
+import { refreshPhanthyToken } from "../shared/phanthycode/auth.js";
 import { OAUTH_ENDPOINTS, REFRESH_LEAD_MS } from "../config/appConstants.js";
 import {
   refreshXaiToken,
@@ -242,6 +243,9 @@ const REFRESH_HANDLERS = {
   capy: capyRefreshHandler,
   // QuWork: account token renewal; llm_token (apiKey) is not rotated.
   quwork: (c, log) => refreshQuworkToken(c.refreshToken, log),
+  // PhanthyCode: rotating refresh token, gateway must be the only
+  // refresher (see registry/phanthycode.js).
+  phanthycode: (c, log) => refreshPhanthyToken(c.refreshToken, log, c.proxyOptions),
 };
 
 export async function getAccessToken(provider, credentials, log) {
