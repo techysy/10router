@@ -1953,17 +1953,20 @@ exports[`GOLDEN buildHeaders (default executor providers) > phanthycode → head
 {
   "apiKey": {
     "Accept": "text/event-stream",
-    "Authorization": "Bearer <TOK>",
     "Content-Type": "application/json",
+    "anthropic-version": "2023-06-01",
+    "x-api-key": "<CRED>",
   },
   "nonStream": {
-    "Authorization": "Bearer <TOK>",
     "Content-Type": "application/json",
+    "anthropic-version": "2023-06-01",
+    "x-api-key": "<CRED>",
   },
   "oauth": {
     "Accept": "text/event-stream",
-    "Authorization": "Bearer <TOK>",
     "Content-Type": "application/json",
+    "anthropic-version": "2023-06-01",
+    "x-api-key": "<CRED>",
   },
 }
 `;
@@ -3240,8 +3243,8 @@ exports[`GOLDEN buildUrl (default executor providers) > perplexity-agent → url
 
 exports[`GOLDEN buildUrl (default executor providers) > phanthycode → url (stream + non-stream) 1`] = `
 {
-  "nonStream": "https://code.phanthy.com/v1/chat/completions",
-  "stream": "https://code.phanthy.com/v1/chat/completions",
+  "nonStream": "https://code.phanthy.com/v1/messages",
+  "stream": "https://code.phanthy.com/v1/messages",
 }
 `;
 

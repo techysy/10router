@@ -36,8 +36,8 @@ export default {
   hasOAuth: true,
   authModes: ["oauth"],
   transport: {
-    baseUrl: "https://code.phanthy.com/v1/chat/completions",
-    format: "openai",
+    baseUrl: "https://code.phanthy.com/v1/messages",
+    format: "claude",
     timeoutMs: 120000,
   },
   passthroughModels: true,

@@ -7,7 +7,10 @@
 //
 // Two user agents, never mixed: the data plane (profile / register /
 // activities / rewards / models / token) speaks as the CLI, the inference
-// plane (/v1/chat/completions) as the embedded claude-cli sidecar.
+// plane (/v1/messages, the only endpoint with a live 200 on record —
+// PROTOCOL-INFERENCE.md §9.5; the chat/completions compat channel
+// answers proof-bound accounts with an empty HTTP 500) as the embedded
+// claude-cli sidecar.
 
 const BASE = "https://code.phanthy.com";
 const APP_VERSION = "2.51.0";
@@ -29,8 +32,9 @@ export const PHANTHYCODE_CONFIG = {
   inferenceUserAgent: "claude-cli/2.1.92 (external, cli)",
   userAgent: `phanthy-code-cli/${APP_VERSION}`,
   clientSource: "desktop",
-  chatPath: "/v1/chat/completions",
-  chatUrl: `${BASE}/v1/chat/completions`,
+  messagesPath: "/v1/messages",
+  messagesUrl: `${BASE}/v1/messages`,
+  anthropicVersion: "2023-06-01",
   profilePath: "/api/oauth/profile",
   registerPath: "/api/oauth/desktop-installations/register",
   activitySummaryPath: "/api/oauth/activities/summary",

@@ -8,7 +8,7 @@ import {
 } from "../shared/phanthycode/auth.js";
 
 /**
- * PhanthyCodeExecutor — OpenAI-compatible /v1/chat/completions behind the
+ * PhanthyCodeExecutor — Anthropic-format /v1/messages behind the
  * desktop proof protocol. buildHeaders is synchronous, so execute() first
  * ensures the device registration and fetches the desktop_inference_token,
  * stashing it on a non-enumerable credentials field (never persisted, never
@@ -23,11 +23,11 @@ export class PhanthyCodeExecutor extends DefaultExecutor {
     super("phanthycode");
     // Until the registry entry lands, DefaultExecutor falls back to the
     // openai transport; pin the real endpoint/headers here either way.
-    this.config = { ...this.config, baseUrl: PHANTHYCODE_CONFIG.chatUrl, headers: {} };
+    this.config = { ...this.config, baseUrl: PHANTHYCODE_CONFIG.messagesUrl, headers: {} };
   }
 
   buildUrl() {
-    return PHANTHYCODE_CONFIG.chatUrl;
+    return PHANTHYCODE_CONFIG.messagesUrl;
   }
 
   buildHeaders(credentials, stream = true, url, model, transformedBody) {
@@ -45,8 +45,8 @@ export class PhanthyCodeExecutor extends DefaultExecutor {
       // proof hash must cover exactly those bytes.
       body: JSON.stringify(transformedBody ?? {}),
       method: "POST",
-      pathname: PHANTHYCODE_CONFIG.chatPath,
-      requestId: raw["x-request-id"] || "",
+      pathname: PHANTHYCODE_CONFIG.messagesPath,
+      requestId: raw["x-request-id"] || undefined,
       sessionId: raw["x-claude-code-session-id"] || "",
       expertId: raw["x-phanthy-expert-id"] || "",
       skillNames: raw["x-phanthy-skill-names"] || "",

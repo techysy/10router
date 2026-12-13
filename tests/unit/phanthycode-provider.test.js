@@ -37,14 +37,14 @@ describe("PhanthyCode registry", () => {
     expect(entry.alias).toBe("pc");
     expect(entry.category).toBe("oauth");
     expect(entry.hasOAuth).toBe(true);
-    expect(entry.transport.baseUrl).toBe("https://code.phanthy.com/v1/chat/completions");
+    expect(entry.transport.baseUrl).toBe("https://code.phanthy.com/v1/messages");
     expect(entry.passthroughModels).toBe(true);
     expect(entry.oauth.clientId).toBe("phanthy-code-cli");
     expect(entry.oauth.authorizeUrl).toBe("https://code.phanthy.com/oauth/authorize");
     expect(entry.oauth.tokenUrl).toBe("https://code.phanthy.com/oauth/token");
     expect(entry.oauth.scope).toContain("user:inference");
     expect(PROVIDER_OAUTH["phanthycode"]).toEqual(entry.oauth);
-    expect(PROVIDERS["phanthycode"].format).toBe("openai");
+    expect(PROVIDERS["phanthycode"].format).toBe("claude");
     expect(entry.models.map((m) => m.id)).toContain("Phai-A1");
     expect(entry.models).toHaveLength(18);
   });
@@ -82,7 +82,7 @@ describe("proof canonicals", () => {
 
   it("inference canonical is 12 segments, method uppercased, tails kept", () => {
     const c = inferenceCanonical({
-      method: "post", pathname: "/v1/chat/completions",
+      method: "post", pathname: "/v1/messages",
       timestamp: "1", nonce: "n", body: "{}", authorization: "Bearer t",
       inferenceToken: "jwt",
     });
@@ -243,5 +243,28 @@ describe("catalog normalization", () => {
     expect(models.map((m) => m.id)).toEqual(["Phai-A1", "x"]);
     expect(models[0].contextWindow).toBe(1048576);
     expect(models[1].contextWindow).toBe(262144);
+  });
+});
+
+describe("inference headers", () => {
+  it("always sends x-request-id + anthropic-version and signs segment 9", async () => {
+    const { inferenceHeaders } = await import("../../open-sse/shared/phanthycode/proof.js");
+    const { publicKey, privateKey } = generateEd25519KeyPair();
+    const body = JSON.stringify({ model: "Phai-A1", max_tokens: 16, messages: [{ role: "user", content: "hello" }] });
+    const headers = inferenceHeaders({
+      accessToken: "at", inferenceToken: "jwt", inferenceSecret: privateKey, body,
+    });
+    expect(headers["x-request-id"]).toMatch(/^[0-9a-f-]{36}$/);
+    expect(headers["anthropic-version"]).toBe("2023-06-01");
+    expect(headers["user-agent"]).toBe("claude-cli/2.1.92 (external, cli)");
+    expect(headers["x-phanthy-desktop-session"]).toBe("jwt");
+    const canonical = inferenceCanonical({
+      method: "POST", pathname: "/v1/messages",
+      timestamp: headers["x-phanthy-proof-timestamp"],
+      nonce: headers["x-phanthy-proof-nonce"],
+      body, authorization: "Bearer at", inferenceToken: "jwt",
+      requestId: headers["x-request-id"],
+    });
+    expect(verifyCanonical(publicKey, canonical, headers["x-phanthy-proof-signature"])).toBe(true);
   });
 });

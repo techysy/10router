@@ -257,8 +257,11 @@ export function inferenceHeaders({
   inferenceSecret,
   body = "",
   method = "POST",
-  pathname = PHANTHYCODE_CONFIG.chatPath,
-  requestId = "",
+  pathname = PHANTHYCODE_CONFIG.messagesPath,
+  // The official sidecar always sends an x-request-id (magpie proof.mjs
+  // makes the canonical segment required); an empty segment + missing
+  // header is answered with an empty HTTP 500 upstream.
+  requestId = crypto.randomUUID(),
   sessionId = "",
   expertId = "",
   skillNames = "",
@@ -267,7 +270,7 @@ export function inferenceHeaders({
   extra = {},
 } = {}) {
   const auth = authorization || (accessToken ? `Bearer ${accessToken}` : "");
-  const headers = { ...clientHeaders(PHANTHYCODE_CONFIG.inferenceUserAgent), ...extra };
+  const headers = { ...clientHeaders(PHANTHYCODE_CONFIG.inferenceUserAgent), "anthropic-version": PHANTHYCODE_CONFIG.anthropicVersion, ...extra };
   if (auth) headers.authorization = auth;
   const secret = privateKey || inferenceSecret;
   if (inferenceToken && secret) {
