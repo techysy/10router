@@ -21,4 +21,10 @@ export {
   getMitmAlias, setMitmAliasAll,
   getPricing, getPricingForModel, updatePricing, resetPricing, resetAllPricing,
   exportDb, importDb,
+  createOptimizerRun, updateOptimizerRun, getOptimizerRunById, listOptimizerRuns,
+  deleteOptimizerRun, clearOptimizerRuns, pruneOptimizerRuns,
+  createOptimizerAction, getOptimizerActionById, getOptimizerActionByIdempotencyKey,
+  updateOptimizerAction, listOptimizerActions, listActiveOptimizerActions, listOptimizerUserOverrides, expireOptimizerActions,
+  createOptimizerAssessment, getOptimizerAssessmentById, listOptimizerAssessments,
+  getLatestOptimizerAssessments, clearOptimizerAssessments,
 } from "@/lib/db/index.js";

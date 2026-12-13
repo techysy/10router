@@ -1,0 +1,101 @@
+// 自动优化器聚合状态与设置更新接口。
+import { NextResponse } from "next/server";
+import { getSettings, updateSettings } from "@/lib/db/repos/settingsRepo.js";
+import {
+  listOptimizerActions,
+  listOptimizerRuns,
+  getLatestOptimizerAssessments,
+} from "@/lib/db/index.js";
+import { getCombos } from "@/lib/db/repos/combosRepo.js";
+import { buildModelsList } from "@/app/api/v1/models/route.js";
+import { getDisabledModels } from "@/lib/disabledModelsDb.js";
+import { getOptimizerRuntimeStatus, refreshOptimizerRuntime, setOptimizerRuntimeSettings } from "@/sse/services/optimizerRuntime.js";
+import { getOptimizerSchedulerStatus } from "@/sse/services/optimizerScheduler.js";
+import { isOptimizerAnalysisRunning } from "@/lib/optimizer/analysisRunner.js";
+import { isModelDisabled, modelLeafName } from "@/lib/optimizer/modelIdentity.js";
+import { generateComboPreview } from "@/lib/optimizer/comboGenerator.js";
+
+// 返回面板需要的设置、组合、模型、动作、摘要和评估。
+export async function GET() {
+  // 读取全局设置。
+  const settings = await getSettings();
+  // 并行读取组合、动作、运行和评估，减少面板等待。
+  const [combos, actions, runs, assessments] = await Promise.all([
+    getCombos(),
+    listOptimizerActions({ limit: 100 }),
+    listOptimizerRuns({ limit: 30 }),
+    getLatestOptimizerAssessments(),
+  ]);
+  // 读取手动禁用模型，供模型选择器提示。
+  const disabled = await getDisabledModels().catch(() => []);
+  // 复用真实可用模型列表；跳过兼容节点的实时目录抓取，失败时仍保留组合成员。
+  const catalog = await buildModelsList(["llm"], { skipDynamicFetch: true }).catch(() => []);
+  // 只保留具体模型，避免把组合自身当成评估成员。
+  const catalogModels = catalog.filter((model) => model?.id && model.owned_by !== "combo");
+  // 复用组合生成器的同一套证据汇总，为每个模型生成技能标签；这里只做内存计算。
+  const capabilityPreview = generateComboPreview({
+    models: catalogModels.map((model) => ({ id: model.id, provider: model.owned_by, capabilities: model.capabilities, catalogCapabilities: model.capabilities })),
+    assessments,
+    catalogCapabilities: Object.fromEntries(catalogModels.map((model) => [model.id, model.capabilities || {}])),
+    extraMembers: "all",
+    existingNames: combos.map((combo) => combo.name),
+  });
+  // 按完整模型 ID 建立技能画像索引。
+  const skillsByModel = new Map(capabilityPreview.reasons.map((reason) => [reason.model, reason.skills]));
+  // 目录 ID 集合用于识别只残留在旧组合中、当前已不可路由的成员。
+  const catalogIds = new Set(catalogModels.map((model) => model.id));
+  // 聚合目录和已授权组合成员，禁用或不可路由项不允许再发起评估。
+  const modelMap = new Map();
+  // 先加入当前可路由目录模型。
+  for (const model of catalogModels) modelMap.set(model.id, model);
+  // 再补充组合中的旧成员，确保界面能解释为什么它不能评估；不伪造能力目录。
+  for (const combo of combos) {
+    for (const id of combo.models || []) {
+      if (!modelMap.has(id)) modelMap.set(id, { id, owned_by: id.split("/")[0], capabilities: null, notRoutable: true });
+    }
+  }
+  // 返回模型是否禁用、同名分组和技能标签，禁用项只用于说明，不允许再发起评估。
+  const models = [...modelMap.values()].map((model) => ({
+    id: model.id,
+    name: model.name || model.id.split("/").pop(),
+    provider: model.owned_by || model.id.split("/")[0],
+    capabilities: model.capabilities || null,
+    leafName: modelLeafName(model.id),
+    disabled: model.notRoutable === true || !catalogIds.has(model.id) || isModelDisabled(disabled, model.id, model.owned_by),
+    notRoutable: model.notRoutable === true || !catalogIds.has(model.id),
+    skills: skillsByModel.get(model.id) || [],
+  }));
+  // 刷新运行时快照但不等待它阻塞状态响应；当前内存状态仍可立即返回。
+  refreshOptimizerRuntime({ settings: settings.autoOptimizer }).catch(() => {});
+  // 返回聚合数据。
+  return NextResponse.json({
+    settings: settings.autoOptimizer,
+    combos: combos.map((combo) => ({ id: combo.id, name: combo.name, models: combo.models, disabledModels: combo.disabledModels })),
+    models,
+    disabledModels: disabled,
+    actions,
+    runs,
+    assessments,
+    runtime: {
+      ...getOptimizerRuntimeStatus(),
+      scheduler: getOptimizerSchedulerStatus(),
+      analysisRunning: isOptimizerAnalysisRunning(),
+    },
+  });
+}
+
+// 更新优化器设置，保留其他全局设置和未提供字段。
+export async function PATCH(request) {
+  // 解析请求体。
+  const body = await request.json();
+  // 只允许更新 autoOptimizer，不能通过此接口修改其他系统设置。
+  if (!body || typeof body.autoOptimizer !== "object") return NextResponse.json({ error: "缺少 autoOptimizer 配置" }, { status: 400 });
+  // 更新设置仓库，仓库负责嵌套合并和规范化。
+  const settings = await updateSettings({ autoOptimizer: body.autoOptimizer });
+  // 立即更新请求侧设置。
+  setOptimizerRuntimeSettings(settings.autoOptimizer);
+  // 强制刷新动作和评估快照。
+  await refreshOptimizerRuntime({ force: true });
+  // 返回最新配置。
+  return NextResponse.json({ settings: settings.autoOptimizer, runtime: getOptimizerRuntimeStatus() });
+}

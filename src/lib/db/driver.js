@@ -119,7 +119,20 @@ async function initAdapter() {
 
 export async function getAdapter() {
   if (state.instance) return state.instance;
-  if (!state.initPromise) state.initPromise = initAdapter().then((a) => { state.instance = a; return a; });
+  if (!state.initPromise) {
+    // 关键：失败时清掉 initPromise，让下一次调用重新跑 initAdapter。
+    // 否则第一次 initAdapter 因 WAL 锁或其他临时故障挂掉后，后续所有
+    // getAdapter() 都会直接返回 rejected 的 Promise，整个进程 DB 永久挂起。
+    state.initPromise = initAdapter()
+      .then((adapter) => {
+        state.instance = adapter;
+        return adapter;
+      })
+      .catch((error) => {
+        state.initPromise = null;
+        throw error;
+      });
+  }
   return state.initPromise;
 }
 
