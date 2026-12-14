@@ -21,7 +21,13 @@ describe("API key endpoint digest wiring", () => {
 
   it("endpoint page renders one active-model digest above the API keys", () => {
     expect(page).toContain("ActiveModelsDigestCard");
-    expect(page).toContain("<ActiveModelsDigestCard keys={keys} />");
+    expect(page).toContain("<ActiveModelsDigestCard keys={keys} keylessDigest={keylessDigest} />");
+    // Synced/imported usage has no API key, so it rides beside the per-key
+    // digests (keylessDigest) instead of being dropped from the card.
+    expect(keysApi).toContain("KEYLESS_DIGEST_BUCKET");
+    expect(keysApi).toContain("keylessDigest = digests[KEYLESS_DIGEST_BUCKET] || null");
+    expect(keysApi).toContain("delete digests[KEYLESS_DIGEST_BUCKET]");
+    expect(keysApi).toContain("return NextResponse.json({ keys: out, keylessDigest });");
     // 2026-12-11 (user口径): the digest counts a rolling 24h window, not the
     // calendar day — the label says so too.
     expect(page).toContain('translate("Active model families (24h)")');
@@ -42,6 +48,10 @@ describe("API key endpoint digest wiring", () => {
     expect(end).toBeGreaterThan(start);
     const cardSource = page.slice(start, end);
     expect(cardSource).toContain("for (const k of keys || [])");
+    // The keyless digest (synced usage, no API key) is flattened through the
+    // very same loop as the per-key digests.
+    expect(cardSource).toContain("if (keylessDigest) digests.push(keylessDigest)");
+    expect(cardSource).toContain("for (const digest of digests)");
     expect(cardSource).toContain("for (const e of digest.endpoints || [])");
     expect(cardSource).toContain("for (const m of e.models || [])");
     expect(cardSource).toContain("`${raw}|${m.provider || \"\"}`");
