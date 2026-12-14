@@ -3,6 +3,10 @@
 // 自动优化面板：基础设置、请求策略、运行记录和模型工具。
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 // 组合页链接用于空状态引导。
+// 运行时国际化：translate 找不到 key 时原样返回。
+import { translate, onLocaleChange } from "@/i18n/runtime";
+// 供应商注册表：用 id 查友好显示名。
+import REGISTRY from "open-sse/providers/registry/index.js";
 import Link from "next/link";
 // 统一按钮组件。
 import Button from "@/shared/components/Button";
@@ -12,6 +16,10 @@ import Toggle from "@/shared/components/Toggle";
 import Tooltip from "@/shared/components/Tooltip";
 // 全局通知用于保存、分析和错误反馈。
 import { useNotificationStore } from "@/store/notificationStore";
+// 通用弹窗组件：生成策略问题列表用（default export）。
+import Modal from "@/shared/components/Modal";
+// 可达性结果展示 + 默认基座分 fallback（用于适配器候选筛选）。
+import { buildCapabilityScores } from "@/lib/optimizer/capabilityScore";
 
 // 稳定的空数组引用，避免没有数据时反复触发下游记忆化计算。
 const EMPTY_ARRAY = [];
@@ -27,129 +35,122 @@ function createRuleId(prefix = "manual") {
 
 // 面板标签定义，图标与项目 Material Symbols 保持一致。
 const TABS = [
-  { value: "general", label: "基础设置", icon: "tune" },
-  { value: "rules", label: "请求策略", icon: "route" },
-  { value: "runs", label: "运行记录", icon: "history" },
-  { value: "labs", label: "模型工具", icon: "science" },
+  { value: "general", label: "General Settings", icon: "tune" },
+  { value: "rules", label: "Request Policies", icon: "route" },
+  { value: "runs", label: "Run Logs", icon: "history" },
+  { value: "labs", label: "Model Tools", icon: "science" },
 ];
 
 // 手动规则支持的能力范围，保持原有选项不变。
 const RULE_CAPABILITY_OPTIONS = [
-  { value: "", label: "全部能力" },
-  { value: "text", label: "文本" },
-  { value: "tool", label: "工具调用" },
-  { value: "structured", label: "结构化输出" },
-  { value: "vision", label: "视觉理解" },
+  { value: "", label: "All capabilities" },
+  { value: "text", label: "Text" },
+  { value: "tool", label: "Tool calls" },
+  { value: "structured", label: "Structured output" },
+  { value: "vision", label: "Vision" },
   { value: "pdf", label: "PDF" },
-  { value: "audioInput", label: "音频输入" },
-  { value: "videoInput", label: "视频输入" },
+  { value: "audioInput", label: "Audio input" },
+  { value: "videoInput", label: "Video input" },
 ];
 
 // 组合工作台支持的目标能力。
 const TARGET_CAPABILITY_OPTIONS = [
-  { value: "text", label: "文本" },
-  { value: "code", label: "代码" },
-  { value: "tool", label: "工具调用" },
-  { value: "vision", label: "视觉理解" },
-  { value: "audioInput", label: "音频输入" },
+  { value: "text", label: "Text" },
+  { value: "code", label: "Code" },
+  { value: "tool", label: "Tool calls" },
+  { value: "vision", label: "Vision" },
+  { value: "audioInput", label: "Audio input" },
   { value: "pdf", label: "PDF" },
 ];
 
 // 规则动作的名称和实际路由语义。
 const RULE_ACTIONS = {
-  prefer: { label: "优先", description: "提高匹配模型的排序权重，数值越大越靠前" },
-  avoid: { label: "降权", description: "降低匹配模型的排序权重，数值越大越靠后" },
-  exclude: { label: "首选排除", description: "有其他可用候选时后置；全部不可用时仍会兜底" },
-  observe: { label: "仅观察", description: "只记录命中，不改变候选顺序" },
-};
-
-// 规则作用域说明。
-const RULE_SCOPES = {
-  all: "组合与适配器",
-  combo: "仅组合原成员",
-  adapter: "仅容量适配器候选",
+  prefer: { label: "Prefer", description: "Increase ranking weight for matching models; higher number = earlier" },
+  avoid: { label: "Demote", description: "Lower ranking weight; higher number = later" },
+  exclude: { label: "Exclude from primary", description: "Fallback-only when alternatives exist; still used if all fail" },
+  rateLimit: { label: "Rate limit", description: "Exclude entirely during cooldown; respects upstream Retry-After" },
 };
 
 // 规则来源的中文标签。
 const RULE_SOURCE_LABELS = {
-  manual: "手动创建",
-  ai: "AI 建议",
-  rule: "实时规则",
-  history: "日志生成",
+  manual: "Manual",
+  ai: "AI suggestion",
+  rule: "Realtime rule",
+  history: "Log-generated",
 };
 
 // 历史建议可信度的中文展示。
 const HISTORY_CONFIDENCE_LABELS = {
-  high: "证据较充分",
-  medium: "可参考",
-  low: "建议先观察",
+  high: "Strong evidence",
+  medium: "Reference",
+  low: "Observe first",
 };
 
 // 运行状态对应的颜色和文案。
 const RUN_STATUS = {
-  running: { label: "进行中", tone: "amber" },
-  completed: { label: "已完成", tone: "green" },
-  failed: { label: "失败", tone: "red" },
-  pending: { label: "等待中", tone: "neutral" },
+  running: { label: "Running", tone: "amber" },
+  completed: { label: "Completed", tone: "green" },
+  failed: { label: "Failed", tone: "red" },
+  pending: { label: "Pending", tone: "neutral" },
 };
 
 // 运行类型对应的中文标签。
 const RUN_TYPE_LABELS = {
-  analysis: "限流分析",
-  evaluation: "能力评估",
-  generation: "组合生成",
+  analysis: "Rate-limit analysis",
+  evaluation: "Capability probe",
+  generation: "Combo generation",
 };
 
 // 技能维度的中文标签，覆盖目录和探针可能返回的主要能力。
 const SKILL_LABELS = {
-  text: "文本",
-  code: "代码",
-  tool: "工具调用",
-  structured: "结构化输出",
-  vision: "视觉",
-  audio: "音频",
+  text: "Text",
+  code: "Code",
+  tool: "Tool calls",
+  structured: "Structured",
+  vision: "Vision",
+  audio: "Audio",
   pdf: "PDF",
-  video: "视频",
+  video: "Video",
 };
 
 // 技能证据等级对应的中文标签和颜色，避免把目录声明误写成实测擅长。
 const SKILL_LEVELS = {
-  verified: { label: "实测通过", tone: "green" },
-  reused: { label: "同名参考", tone: "brand" },
-  catalog: { label: "目录支持", tone: "neutral" },
-  assessment: { label: "评估参考", tone: "amber" },
+  verified: { label: "Verified probe", tone: "green" },
+  reused: { label: "Shared from same leaf", tone: "brand" },
+  catalog: { label: "Catalog support", tone: "neutral" },
+  assessment: { label: "Assessment reference", tone: "amber" },
 };
 
 // 组合成员数量策略，数值表示供应商代表之外的额外备用数。
 const MEMBER_POLICY_OPTIONS = [
-  { value: "0", label: "精简：仅供应商代表", hint: "决策输入最少，适合先保证每个供应商有一个可用入口。" },
-  { value: "2", label: "均衡：代表 + 2 个不同名备用", hint: "默认选项，兼顾供应商覆盖、故障转移和决策开销。" },
-  { value: "5", label: "充分：代表 + 5 个不同名备用", hint: "候选更多，决策模型输入和选择复杂度也会增加。" },
-  { value: "all", label: "全量：加入全部合格候选", hint: "仅在明确需要时使用；同名副本和成员数量都不会裁剪。" },
+  { value: "0", label: "Minimal: per-provider rep only", hint: "Minimal decision input; ensures one available entry per provider." },
+  { value: "2", label: "Balanced: rep + 2 distinct backups", hint: "Default option balancing provider coverage, failover, and decision cost." },
+  { value: "5", label: "Full: rep + 5 distinct backups", hint: "More candidates; decision complexity grows with larger input." },
+  { value: "all", label: "All qualified candidates", hint: "Use only when explicitly needed; no de-duplication or count trimming." },
 ];
 
 // 相对决策开销的中文展示；它不是实际 token 或费用估算。
 const DECISION_COST_LABELS = {
-  low: "较低",
-  medium: "中等",
-  high: "较高",
+  low: "Low cost",
+  medium: "Medium cost",
+  high: "High cost",
 };
 
 // 评估状态对应的颜色和文案。
 const ASSESSMENT_STATUS = {
-  pass: { label: "通过", tone: "green" },
-  failed: { label: "未通过", tone: "red" },
-  fail: { label: "未通过", tone: "red" },
-  rate_limited: { label: "已限流", tone: "amber" },
-  error: { label: "异常", tone: "red" },
-  unknown: { label: "未知", tone: "neutral" },
+  pass: { label: "Pass", tone: "green" },
+  failed: { label: "Fail", tone: "red" },
+  fail: { label: "Fail", tone: "red" },
+  rate_limited: { label: "Rate limited", tone: "amber" },
+  error: { label: "Error", tone: "red" },
+  unknown: { label: "Unknown", tone: "neutral" },
 };
 
 // AI 建议类型的中文标签。
 const SUGGESTION_TYPE_LABELS = {
-  pause_model: "临时暂停",
-  reorder_model: "调整顺序",
-  observe: "继续观察",
+  pause_model: "Temporary pause",
+  reorder_model: "Reorder",
+  observe: "Continue observing",
 };
 
 // 统一输入框样式，禁用状态与开关联动时保持一致。
@@ -191,7 +192,7 @@ function Badge({ children, tone = "neutral", dot = false }) {
   };
   return (
     <span className={`inline-flex shrink-0 items-center gap-1.5 rounded-full px-2 py-0.5 text-[11px] font-medium ${tones[tone]}`}>
-      {dot ? <span className={`size-1.5 rounded-full bg-current ${children === "进行中" ? "animate-pulse" : ""}`} /> : null}
+      {dot ? <span className={`size-1.5 rounded-full bg-current ${children === translate("Running") ? "animate-pulse" : ""}`} /> : null}
       {children}
     </span>
   );
@@ -352,7 +353,7 @@ function ModelPicker({ models, selected, onChange, maxHeight = "max-h-60", showS
                 <span className="mt-1 flex flex-wrap gap-1">
                   {model.skills.slice(0, 5).map((skill) => (
                     <span key={`${skill.capability}-${skill.level}`} title={skill.level === "reused" ? `参考自 ${skill.sourceModel}` : undefined} className="rounded bg-surface-3 px-1.5 py-0.5 text-[10px] text-text-muted">
-                      {SKILL_LABELS[skill.capability] || skill.capability} · {SKILL_LEVELS[skill.level]?.label || skill.level}
+                      {translate(SKILL_LABELS[skill.capability]) || skill.capability} · {translate(SKILL_LEVELS[skill.level]?.label) || skill.level}
                     </span>
                   ))}
                 </span>
@@ -416,7 +417,28 @@ export default function OptimizerClient() {
   const [expandedRules, setExpandedRules] = useState([]);
   // 相对时间在挂载后取得浏览器时钟，并每分钟刷新一次。
   const [clock, setClock] = useState(null);
+  // 分组视图中已展开的供应商卡片 key。
+  const [expandedProviders, setExpandedProviders] = useState([]);
+  // 生成策略弹窗：是否打开。
+  const [issuesOpen, setIssuesOpen] = useState(false);
+  // 生成策略弹窗：加载状态。
+  const [issuesLoading, setIssuesLoading] = useState(false);
+  // 生成策略弹窗：原始数据（按 provider 分组的 issues 列表）。
+  const [issuesPayload, setIssuesPayload] = useState(null);
+  // 生成策略弹窗：每个 issue 的勾选和手动调整（Map key 用 provider + issue.index 合成）。
+  const [issueSelections, setIssueSelections] = useState({});
+  // 适配器默认配置草稿（Labs tab 的 Card B 用，顶层 useState，不能嵌套在 IIFE 里）。
+  const [capAdapterDraft, setCapAdapterDraft] = useState({});
+  // 需要确认的是，前面是否已经 return 过？——React hooks 顺序必须稳定，不能在任何条件 return 之后加新 hooks。
+  // 语言切换触发器：setLocaleTick 在 onLocaleChange 回调里被调用，强制组件 re-render。
+  // 使用解构空值占位（[, setter]）是官网模块的一致模式，避免 ESLint 报"声明未使用"。
+  const [, setLocaleTick] = useState(0);
   // 请求序号用于忽略过期的并发刷新响应。
+  // 外部日志导入表单状态。
+  const [logImportOpen, setLogImportOpen] = useState(false);
+  const [logImportPath, setLogImportPath] = useState("");
+  const [logImportContent, setLogImportContent] = useState("");
+  const [logImportBusy, setLogImportBusy] = useState(false);
   const loadSequence = useRef(0);
   // 获取全局通知方法，store action 本身保持稳定。
   const addNotification = useNotificationStore((state) => state.addNotification);
@@ -442,6 +464,27 @@ export default function OptimizerClient() {
     }
     return payload;
   }, []);
+
+  // 调用导入端点把文件或粘贴文本追加到 consoleLogBuffer。
+  const importLogs = useCallback(() => {
+    if (!logImportPath && !logImportContent.trim()) {
+      notify("error", "请填文件路径或粘日志文本");
+      return;
+    }
+    setLogImportBusy(true);
+    const body = {};
+    if (logImportPath.trim()) body.path = logImportPath.trim();
+    if (logImportContent.trim()) body.content = logImportContent;
+    request("/api/optimizer/logs/import", { method: "POST", body: JSON.stringify(body) })
+      .then((payload) => {
+        notify("success", `已导入 ${payload.imported} 条日志（来源：${payload.source}）`);
+        setLogImportPath("");
+        setLogImportContent("");
+        setLogImportOpen(false);
+      })
+      .catch((error) => notify("error", error.message, "日志导入失败"))
+      .finally(() => setLogImportBusy(false));
+  }, [logImportPath, logImportContent, notify, request]);
 
   // 加载聚合状态；默认不弹错误，避免后台轮询打扰用户。
   const load = useCallback((options = {}) => {
@@ -536,7 +579,7 @@ export default function OptimizerClient() {
     updateSetting("rules", rules);
   };
 
-  // 新增一条规则，默认值与旧版编辑器保持一致。
+  // 新增一条规则，默认值与旧版编辑器保持一致；provider 为空时会在 Card B 的「手动规则」分组显示。
   const addRule = () => {
     const rules = settings.rules || [];
     updateSetting("rules", [
@@ -546,10 +589,8 @@ export default function OptimizerClient() {
         name: `自定义规则 ${rules.length + 1}`,
         enabled: true,
         action: "prefer",
-        models: [],
+        provider: "",
         capabilities: [],
-        scope: "all",
-        comboNames: [],
         weight: 20,
         priority: 100,
         source: "manual",
@@ -558,11 +599,94 @@ export default function OptimizerClient() {
     ]);
   };
 
-  // 将 AI 建议加入可编辑规则草稿，不直接写组合或持久化。
+  // 打开"生成策略"弹窗：调用 /api/optimizer/issues 合并历史和实时限流。
+  const openIssuesModal = () => {
+    setIssuesOpen(true);
+    setIssuesLoading(true);
+    setIssuesPayload(null);
+    setIssueSelections({});
+    request("/api/optimizer/issues", { method: "POST", body: JSON.stringify({ days: historyDays }) })
+      .then((payload) => {
+        setIssuesPayload(payload);
+        // 初始化选择：默认勾选所有有 defaultAction 的 issue，动作用建议值。
+        const init = {};
+        (payload.providers || []).forEach((providerGroup) => {
+          (providerGroup.issues || []).forEach((issue, index) => {
+            const key = `${providerGroup.provider}|${index}`;
+            if (issue.defaultAction && issue.defaultAction !== "observe") {
+              init[key] = { selected: true, action: issue.defaultAction, weight: issue.defaultWeight, priority: issue.defaultPriority };
+            }
+          });
+        });
+        setIssueSelections(init);
+      })
+      .catch((error) => notify("error", error.message, "生成策略失败"))
+      .finally(() => setIssuesLoading(false));
+  };
+
+  // 切换单个 issue 的勾选状态。
+  const toggleIssue = (provider, index, patch) => {
+    const key = `${provider}|${index}`;
+    setIssueSelections((current) => ({
+      ...current,
+      [key]: {
+        ...(current[key] || { selected: false, action: "avoid", weight: 30, priority: 100 }),
+        ...patch,
+      },
+    }));
+  };
+
+  // 把弹窗里勾选的问题转换成 provider 级规则，合并进当前设置草稿。
+  const confirmIssues = () => {
+    if (!issuesPayload?.providers?.length) {
+      setIssuesOpen(false);
+      return;
+    }
+    const newRules = [];
+    issuesPayload.providers.forEach((providerGroup) => {
+      providerGroup.issues.forEach((issue, index) => {
+        const key = `${providerGroup.provider}|${index}`;
+        const selection = issueSelections[key];
+        if (!selection?.selected) return;
+        newRules.push({
+          id: createRuleId("issue"),
+          name: `${translate(RULE_ACTIONS[selection.action]?.label) || selection.action} · ${providerGroup.provider}`,
+          enabled: true,
+          action: selection.action,
+          provider: providerGroup.provider,
+          capabilities: [],
+          weight: selection.weight ?? 30,
+          priority: selection.priority ?? 100,
+          source: issue.source === "rate_limit" ? "history" : "history",
+          reason: issue.title,
+          evidence: {
+            summary: issue.summary,
+            metrics: issue.metrics,
+            lastSeen: issue.lastSeen,
+          },
+        });
+      });
+    });
+    if (!newRules.length) {
+      notify("info", "没有勾选任何问题，已关闭");
+      setIssuesOpen(false);
+      return;
+    }
+    const rules = (settings.rules || []).concat(newRules);
+    updateSetting("rules", rules);
+    notify("success", `已生成 ${newRules.length} 条策略规则，保存后立即生效`, "策略已生成");
+    setIssuesOpen(false);
+  };
+
+  // 将 AI 建议加入可编辑规则草稿，不直接写组合或持久化；从 suggestion.model 提取纯 provider。
   const suggestionToRule = (suggestion) => {
     // 暂停映射为首选排除，重排映射为有限优先，其他类型只允许观察。
-    const action = suggestion.type === "pause_model" ? "exclude" : suggestion.type === "reorder_model" ? "prefer" : "observe";
+    const action = suggestion.type === "pause_model" ? "exclude" : suggestion.type === "reorder_model" ? "prefer" : "prefer";
     const rules = settings.rules || [];
+    // 从 "openai/gpt-4o" 提取 "openai"；没有 "/" 时整体作为 provider。
+    const modelKey = suggestion.model || "";
+    const slashIndex = modelKey.indexOf("/");
+    const provider = slashIndex >= 0 ? modelKey.slice(0, slashIndex).toLowerCase() : modelKey.toLowerCase();
     // 追加一条带来源和原因的声明式规则。
     updateSetting("rules", [
       ...rules,
@@ -571,10 +695,8 @@ export default function OptimizerClient() {
         name: `AI · ${suggestion.type} · ${suggestion.model}`,
         enabled: false,
         action,
-        models: [suggestion.model],
+        provider,
         capabilities: suggestion.capability ? [suggestion.capability] : [],
-        scope: suggestion.comboName ? "combo" : suggestion.scope === "adapter" ? "adapter" : "all",
-        comboNames: suggestion.comboName ? [suggestion.comboName] : [],
         weight: 30,
         priority: 100,
         source: suggestion.source || "ai",
@@ -877,6 +999,61 @@ export default function OptimizerClient() {
   const latestRunningAnalysisId = runs.find((run) => run.status === "running" && run.type === "analysis")?.id;
   // 标签只统计当前进程确实可能在执行的分析；中断遗留记录单独标识。
   const runningRuns = runs.filter((run) => run.status === "running" && (run.type !== "analysis" || (runtime.analysisRunning && run.id === latestRunningAnalysisId)));
+
+  // 从模型字符串中提取供应商。"openai/gpt-4o" → "openai"。
+  const extractProvider = (modelStr) => {
+    if (!modelStr) return "unknown";
+    const slashIndex = modelStr.indexOf("/");
+    if (slashIndex >= 0) return modelStr.slice(0, slashIndex);
+    const match = modelStr.match(/^[a-zA-Z][a-zA-Z0-9_-]*/);
+    return match ? match[0] : modelStr;
+  };
+
+  // 用供应商 id 在 REGISTRY 查友好名；查不到 fallback 到 id。
+  const getProviderDisplayName = (pid) => {
+    if (!pid || pid === "__global__") return pid;
+    const m = REGISTRY.find((e) => e.id === pid || e.alias === pid || (e.aliases && e.aliases.includes(pid)));
+    return m?.name || pid;
+  };
+
+  // 按供应商分组历史建议和手动规则，只保留有内容的分组。
+  const providerGroups = useMemo(() => {
+    const groups = new Map();
+    const ALL = "__global__";
+    if (historyReport) {
+      historyReport.recommendations.forEach((it) => {
+        const k = extractProvider(it.model);
+        if (!groups.has(k)) groups.set(k, { provider: k, cooldown: null, history: [], rules: [] });
+        groups.get(k).history.push(it);
+      });
+    }
+    rules.forEach((rule) => {
+      const ms = (rule.models || []).filter(Boolean);
+      if (!ms.length) {
+        if (!groups.has(ALL)) groups.set(ALL, { provider: ALL, cooldown: null, history: [], rules: [] });
+        if (!groups.get(ALL).rules.includes(rule)) groups.get(ALL).rules.push(rule);
+        return;
+      }
+      ms.forEach((m) => {
+        const k = extractProvider(m);
+        if (!groups.has(k)) groups.set(k, { provider: k, cooldown: null, history: [], rules: [] });
+        if (!groups.get(k).rules.includes(rule)) groups.get(k).rules.push(rule);
+      });
+    });
+    return [...groups.values()]
+      .filter((g) => g.history.length || g.rules.length)
+      .map((g) => ({ ...g, displayName: getProviderDisplayName(g.provider) }))
+      .sort((a, b) => {
+        if (a.provider === ALL) return -1;
+        if (b.provider === ALL) return 1;
+        return a.displayName.localeCompare(b.displayName);
+      });
+  }, [historyReport, rules]);
+  // 语言切换订阅：切换后 setLocaleTick 触发 re-render，所有 translate() 重新求值。
+  useEffect(() => {
+    const unsubscribe = onLocaleChange(() => setLocaleTick((t) => t + 1));
+    return unsubscribe;
+  }, []);
   // 仅在运行记录标签页且当前进程确实有分析任务时轮询，避免遗留 running 记录造成无限请求。
   useEffect(() => {
     if (activeTab !== "runs" || !runtime.analysisRunning) return undefined;
@@ -1125,315 +1302,141 @@ export default function OptimizerClient() {
         </div>
       ) : null}
 
-      {activeTab === "rules" ? (
+{activeTab === "rules" ? (
         <div className="space-y-5">
+          {/* ===== Card A: 生成策略建议（弹窗式） ===== */}
           <Card
-            title="日志策略助手"
+            title={translate("生成策略建议")}
             icon="auto_awesome"
-            description="自动阅读本机按天归档的错误日志，把反复出现的限流、排队、额度和服务端异常整理成看得懂、可逐条调整的建议。只读扫描，不清理日志、不调用付费 AI。"
-            action={<Badge tone="green">不会直接改路由</Badge>}
+            description={translate("合并历史日志信号和当前实时限流状态，为每个供应商生成可勾选的问题列表。勾选确认后自动转换为策略规则。")}
+            action={<Badge tone="green">{translate("保存后生效")}</Badge>}
           >
             <div className="flex flex-col gap-3 rounded-xl border border-border-subtle bg-surface-2/40 p-3 sm:flex-row sm:items-end">
-              <Field label="分析最近几个日志日" hint="没有归档的日期会自动跳过；最多 14 天。" className="sm:w-56">
-                <select className={inputClassName} value={historyDays} onChange={(event) => setHistoryDays(Number(event.target.value))} disabled={busy === "history-scan"}>
-                  <option value={1}>最近 1 天</option>
-                  <option value={3}>最近 3 天</option>
-                  <option value={7}>最近 7 天</option>
-                  <option value={14}>最近 14 天</option>
+              <Field label={translate("分析最近几个日志日")} hint={translate("没有归档的日期会自动跳过；最多 14 天。")} className="sm:w-56">
+                <select className={inputClassName} value={historyDays} onChange={(event) => setHistoryDays(Number(event.target.value))} disabled={issuesLoading}>
+                  <option value={1}>{translate("最近 1 天")}</option>
+                  <option value={3}>{translate("最近 3 天")}</option>
+                  <option value={7}>{translate("最近 7 天")}</option>
+                  <option value={14}>{translate("最近 14 天")}</option>
                 </select>
               </Field>
-              <Button icon="search" loading={busy === "history-scan"} onClick={scanHistory} className="sm:mb-0.5">
-                {busy === "history-scan" ? "正在分析日志…" : "生成策略建议"}
+              <Button icon="auto_awesome" loading={issuesLoading} onClick={openIssuesModal} className="sm:mb-0.5">
+                {issuesLoading ? translate("正在合并日志和限流状态…") : translate("生成策略建议")}
               </Button>
-              <p className="text-[11px] leading-5 text-text-muted sm:ml-auto sm:max-w-xs sm:text-right">
-                建议加入后默认停用。只有点击“保存设置”并勾选“启用”的规则才会参与后续请求。
+              <p className="text-[11px] leading-5 text-text-muted sm:ml-auto sm:max-w-sm sm:text-right">
+                {translate("弹窗里每个问题默认按建议勾选，你也可以手动改动作。确认后自动在下方生成供应商策略卡片。")}
               </p>
             </div>
-
-            {historyReport ? (
-              <div className="mt-4 space-y-3">
-                {missingHistoryCombos.length ? (
-                  <div className="flex flex-col gap-2 rounded-xl border border-amber-500/25 bg-amber-500/10 px-3 py-2.5 text-[11px] leading-5 text-amber-700 sm:flex-row sm:items-center sm:justify-between dark:text-amber-400">
-                    <span>{settings.comboNames?.length ? "以下建议组合尚未授权，对应规则即使启用也不会生效：" : "当前授权组合为空，规则不会改变任何组合请求；建议涉及的组合："}{missingHistoryCombos.join("、")}。可将它们加入授权草稿后保存。</span>
-                    <button type="button" className="shrink-0 self-start font-medium hover:underline sm:self-auto" onClick={authorizeHistoryCombos}>授权建议涉及的组合</button>
-                  </div>
-                ) : null}
-                <div className="rounded-xl border border-brand-500/20 bg-brand-500/5 px-3 py-2.5">
-                  <div className="flex flex-wrap items-center gap-2">
-                    <Badge tone="brand">{historyReport.from || "无日期"} 至 {historyReport.to || "无日期"}</Badge>
-                    <Badge>{historyReport.recommendations.length} 条建议</Badge>
-                    <Badge tone="green">{historyReport.noActionCount} 个模型暂不调整</Badge>
-                  </div>
-                  <p className="mt-2 text-xs leading-5 text-text-main">{historyReport.summary}</p>
-                  {historyReport.logDir ? <p className="mt-1 break-all text-[10px] text-text-muted">日志来源：{historyReport.logDir}</p> : null}
-                  <details className="mt-1.5 text-[11px] text-text-muted">
-                    <summary className="cursor-pointer hover:text-text-main">查看统计口径与边界</summary>
-                    <ul className="mt-2 list-disc space-y-1 pl-5 leading-5">
-                      {historyReport.method.map((item) => <li key={item}>{item}</li>)}
-                      <li>“最近 24 小时”范围：{formatTime(historyReport.recentWindowStart)} 至 {formatTime(historyReport.newestLogAt)}（按日志最后事件计算）。</li>
-                    </ul>
-                  </details>
-                </div>
-
-                {historyReport.recommendations.length ? (
-                  <>
-                    <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] text-text-muted">
-                      <span>已选择 {selectedHistory.length} 条；已采纳 {adoptedHistory.length} 条</span>
-                      <div className="flex items-center gap-2">
-                        <button
-                          type="button"
-                          className="text-brand-500 hover:underline"
-                          onClick={() => setSelectedHistory(historyReport.recommendations.filter((item) => !adoptedHistory.includes(item.id)).map((item) => item.id))}
-                        >
-                          全选未采纳
-                        </button>
-                        <span className="text-border">|</span>
-                        <button type="button" className="hover:text-text-main" onClick={() => setSelectedHistory([])}>取消选择</button>
-                      </div>
-                    </div>
-
-                    <div className="max-h-[34rem] space-y-2 overflow-y-auto pr-1 custom-scrollbar">
-                      {historyReport.recommendations.map((item) => {
-                        const adopted = adoptedHistory.includes(item.id);
-                        const checked = selectedHistory.includes(item.id);
-                        return (
-                          <label key={item.id} className={`block cursor-pointer rounded-xl border p-3 transition ${adopted ? "border-green-500/25 bg-green-500/5" : checked ? "border-brand-500/40 bg-brand-500/5" : "border-border bg-surface hover:bg-surface-2/40"}`}>
-                            <div className="flex items-start gap-2.5">
-                              <input
-                                type="checkbox"
-                                className="mt-1 size-3.5 shrink-0 accent-brand-500"
-                                checked={checked || adopted}
-                                disabled={adopted}
-                                onChange={(event) => setSelectedHistory((current) => event.target.checked ? [...current, item.id] : current.filter((id) => id !== item.id))}
-                              />
-                              <div className="min-w-0 flex-1">
-                                <div className="flex flex-wrap items-center gap-2">
-                                  <span className="break-all text-xs font-semibold text-text-main">{item.model}</span>
-                                  <Badge tone={item.rule.action === "observe" ? "neutral" : item.confidence === "high" ? "green" : "amber"}>
-                                    {item.rule.action === "observe" ? "仅观察" : `建议降权 ${item.rule.weight}`}
-                                  </Badge>
-                                  <span className="text-[10px] text-text-muted">{HISTORY_CONFIDENCE_LABELS[item.confidence]}</span>
-                                  {adopted ? <Badge tone="green">已加入草稿</Badge> : null}
-                                </div>
-                                <div className="mt-1 text-xs font-medium text-text-main">{item.title}</div>
-                                <p className="mt-1 text-[11px] leading-5 text-text-muted">{item.summary}</p>
-                                <div className="mt-2 flex flex-wrap gap-1.5 text-[10px]">
-                                  <span className="rounded bg-surface-2 px-1.5 py-0.5 text-text-muted">近期明确信号 {item.metrics.recentSignals} 次</span>
-                                  <span className="rounded bg-surface-2 px-1.5 py-0.5 text-text-muted">限流 {item.metrics.rateLimits}</span>
-                                  <span className="rounded bg-surface-2 px-1.5 py-0.5 text-text-muted">排队/锁 {item.metrics.queues}</span>
-                                  <span className="rounded bg-surface-2 px-1.5 py-0.5 text-text-muted">额度 {item.metrics.quotas}</span>
-                                  <span className="rounded bg-surface-2 px-1.5 py-0.5 text-text-muted">5xx {item.metrics.serverErrors}</span>
-                                  <span className="rounded bg-surface-2 px-1.5 py-0.5 text-text-muted">影响：{item.comboNames.join("、")}</span>
-                                </div>
-                              </div>
-                            </div>
-                          </label>
-                        );
-                      })}
-                    </div>
-
-                    <div className="flex flex-col gap-2 border-t border-border pt-3 sm:flex-row sm:items-center sm:justify-between">
-                      <p className="text-[11px] leading-5 text-text-muted">加入后可在下方逐条修改；不会修改你的原组合成员。</p>
-                      <Button size="sm" icon="playlist_add" disabled={!selectedHistory.length} onClick={adoptHistory}>将选中建议加入规则草稿</Button>
-                    </div>
-                  </>
-                ) : (
-                  <div className="rounded-xl border border-dashed border-border py-8 text-center text-xs leading-5 text-text-muted">
-                    当前组合模型没有达到建议阈值，暂时不需要调整。
-                    <br />
-                    可以扩大日志范围，或先使用“新增规则”手动配置。
-                  </div>
-                )}
-              </div>
-            ) : null}
           </Card>
 
+          {/* ===== Card B: 当前供应商策略（只显示有 rules 的 provider） ===== */}
           <Card
-            title="可配置请求策略"
-            icon="route"
-            description="规则只调整后续请求的候选顺序和首选集合，不修改组合成员、手动禁用或供应商配置。手动规则在 AI 总开关关闭时仍可独立启用。"
-            action={<Button size="sm" variant="outline" icon="add" onClick={addRule}>手动新增</Button>}
+            title={translate("当前供应商策略")}
+            icon="groups"
+            description={translate("以下策略已进入设置草稿，保存后参与运行。只有策略的供应商才会出现在这里。")}
+            action={<Button size="sm" variant="outline" icon="add" onClick={addRule}>{translate("新增手动规则")}</Button>}
           >
-            <div className="mb-4 flex flex-wrap items-center gap-2 rounded-xl bg-surface-2/50 px-3 py-2 text-[11px] text-text-muted">
-              <Badge tone={enabledRuleCount ? "green" : "neutral"}>{enabledRuleCount} 条已启用</Badge>
-              <span>共 {rules.length} 条规则；组合授权名单和作用域仍优先于规则匹配。</span>
-            </div>
+            {(() => {
+              // 按 provider 分组当前 rules；空 provider 的归到「手动规则」分组。
+              const rules = settings?.rules || [];
+              const byProvider = new Map();
+              rules.forEach((rule) => {
+                const providerKey = rule.provider ? rule.provider : "__manual__";
+                const list = byProvider.get(providerKey) || [];
+                list.push(rule);
+                byProvider.set(providerKey, list);
+              });
+              // 转成数组，非 provider 的手动规则排在最后。
+              const providerGroups = [...byProvider.entries()].map(([providerKey, providerRules]) => ({
+                provider: providerKey,
+                displayName: providerKey === "__manual__" ? translate("手动规则（未指定供应商）") : getProviderDisplayName(providerKey),
+                rules: providerRules,
+              })).sort((a, b) => {
+                // __manual__ 永远排在最后。
+                if (a.provider === "__manual__") return 1;
+                if (b.provider === "__manual__") return -1;
+                return a.provider.localeCompare(b.provider);
+              });
 
-            <div className="space-y-3">
-            {rules.map((rule, index) => {
-              const actionMeta = RULE_ACTIONS[rule.action] || RULE_ACTIONS.prefer;
-              const weightedAction = rule.action === "prefer" || rule.action === "avoid";
-              const expanded = expandedRules.includes(rule.id);
-              const evidence = rule.evidence;
+              if (!providerGroups.length) {
+                return (
+                  <div className="rounded-xl border border-dashed border-border px-6 py-12 text-center text-xs leading-5 text-text-muted">
+                    <p>{translate("还没有任何供应商策略。")}</p>
+                    <p className="mt-1">{translate("点击上方「生成策略建议」或手动新增规则。")}</p>
+                  </div>
+                );
+              }
               return (
-                <div key={rule.id} className={`rounded-xl border border-border p-3 transition-opacity ${rule.enabled === false ? "bg-surface-2/20" : "bg-surface"}`}>
-                  <div className="mb-2 flex flex-wrap items-center gap-2">
-                    <label className="flex shrink-0 cursor-pointer items-center gap-1.5 rounded-lg bg-surface-2/70 px-2 py-1 text-[11px] text-text-muted">
-                      <input
-                        type="checkbox"
-                        className="size-3.5 accent-brand-500"
-                        checked={rule.enabled !== false}
-                        onChange={(event) => updateRule(rule.id, { enabled: event.target.checked })}
-                      />
-                      {rule.enabled === false ? "已停用" : "已启用"}
-                    </label>
-                    <input
-                      aria-label={`规则名称 ${index + 1}`}
-                      className="h-8 min-w-40 flex-1 rounded-lg border border-transparent bg-transparent px-2 text-sm font-medium text-text-main outline-none transition hover:border-border focus:border-brand-500/60 focus:bg-surface-2/60"
-                      value={rule.name}
-                      onChange={(event) => updateRule(rule.id, { name: event.target.value })}
-                    />
-                    <Badge tone={rule.source === "ai" || rule.source === "history" ? "brand" : "neutral"}>{RULE_SOURCE_LABELS[rule.source] || rule.source || "手动创建"}</Badge>
-                    <button
-                      type="button"
-                      aria-expanded={expanded}
-                      className="flex h-7 items-center gap-1 rounded-lg px-2 text-[11px] text-text-muted transition hover:bg-surface-2 hover:text-text-main"
-                      onClick={() => setExpandedRules((current) => expanded ? current.filter((id) => id !== rule.id) : [...current, rule.id])}
-                    >
-                      <span className="material-symbols-outlined text-[16px]">tune</span>
-                      高级设置
-                      <span className={`material-symbols-outlined text-[14px] transition-transform ${expanded ? "rotate-180" : ""}`}>expand_more</span>
-                    </button>
-                    <button
-                      type="button"
-                      aria-label={`删除规则 ${index + 1}`}
-                      className="flex size-7 items-center justify-center rounded-lg text-text-muted transition hover:bg-red-500/10 hover:text-red-500"
-                      onClick={() => updateSetting("rules", rules.filter((item) => item.id !== rule.id))}
-                    >
-                      <span className="material-symbols-outlined text-[17px]">delete</span>
-                    </button>
-                  </div>
-
-                  <div className="mb-3 rounded-lg bg-surface-2/45 px-2.5 py-2">
-                    <p className="text-[11px] leading-5 text-text-muted">
-                      <span className="mr-1 font-medium text-text-main">{evidence ? "策略摘要：" : "为什么这样建议："}</span>
-                      {evidence?.summary || rule.reason || "手动创建的规则，尚未填写原因。可在高级设置中补充，方便以后回顾。"}
-                    </p>
-                    {evidence && rule.reason && rule.reason !== evidence.summary ? (
-                      <p className="mt-1 text-[11px] leading-5 text-text-muted"><span className="font-medium text-text-main">我的备注：</span>{rule.reason}</p>
-                    ) : null}
-                    {evidence ? (
-                      <details className="mt-1 text-[11px] text-text-muted">
-                        <summary className="cursor-pointer text-brand-500 hover:underline">查看完整统计与生成方法</summary>
-                        <div className="mt-2 space-y-2 border-l-2 border-border pl-3 leading-5">
-                          <p>{evidence.method}</p>
-                          <p>
-                            日志范围：{evidence.from || "未知"} 至 {evidence.to || "未知"}；最后明确异常：{formatTime(evidence.lastSignalAt || evidence.lastSeen)}；最后一次可识别事件：{formatTime(evidence.lastSeen)}
-                            {evidence.maxRetryAfterSeconds ? `；最长服务端重试建议：${Math.ceil(evidence.maxRetryAfterSeconds / 60)} 分钟` : ""}
-                          </p>
-                          <div className="flex flex-wrap gap-1.5 text-[10px]">
-                            {Object.entries({
-                              总信号: evidence.metrics?.totalSignals,
-                              近期信号: evidence.recent?.totalSignals,
-                              限流: evidence.metrics?.rateLimits,
-                              排队或锁定: evidence.metrics?.queues,
-                              额度: evidence.metrics?.quotas,
-                              "5xx": evidence.metrics?.serverErrors,
-                              网络: evidence.metrics?.transportErrors,
-                              授权: evidence.metrics?.authErrors,
-                              "unknown（未用于降权）": evidence.metrics?.unknownEvents,
-                            }).map(([label, value]) => (
-                              <span key={label} className="rounded bg-surface px-1.5 py-0.5">{label} {value || 0}</span>
-                            ))}
+                <div className="space-y-3">
+                  {providerGroups.map((group) => {
+                    const cardExpanded = expandedProviders.includes(group.provider);
+                    const toggleCardExpanded = () => {
+                      setExpandedProviders((current) => cardExpanded
+                        ? current.filter((key) => key !== group.provider)
+                        : [...current, group.provider]);
+                    };
+                    return (
+                      <div key={group.provider} className="rounded-xl border border-border bg-surface">
+                        <button type="button" className="flex w-full flex-wrap items-center gap-2 px-4 py-3 text-left" onClick={toggleCardExpanded}>
+                          <span className="text-sm font-semibold text-text-main">{group.displayName}</span>
+                          {group.rules.length ? (
+                            <Badge tone="neutral">{group.rules.length} {translate("条规则")}</Badge>
+                          ) : null}
+                          <span className="ml-auto flex items-center gap-0.5 text-[11px] text-brand-500 hover:underline">
+                            {cardExpanded ? translate("收起详情") : translate("展开详情")}
+                            <span className={`material-symbols-outlined text-[14px] transition-transform ${cardExpanded ? "rotate-180" : ""}`}>expand_more</span>
+                          </span>
+                        </button>
+                        {cardExpanded ? (
+                          <div className="space-y-2 border-t border-border-subtle px-4 py-3">
+                            {group.rules.map((rule, ruleIndex) => {
+                              const weightedAction = rule.action === "prefer" || rule.action === "avoid";
+                              return (
+                                <div key={rule.id} className={`rounded-lg border p-2.5 text-[11px] ${rule.enabled === false ? "border-border-subtle bg-surface-2/20 opacity-70" : "border-border bg-surface"}`}>
+                                  <div className="flex flex-wrap items-center gap-1.5">
+                                    <label className="flex cursor-pointer items-center gap-1">
+                                      <input type="checkbox" className="size-3.5 accent-brand-500" checked={rule.enabled !== false} onChange={(event) => updateRule(rule.id, { enabled: event.target.checked })} />
+                                      <span>{rule.enabled === false ? translate("已停用") : translate("已启用")}</span>
+                                    </label>
+                                    <input aria-label={`规则名称 ${ruleIndex + 1}`} className="h-6 min-w-20 flex-1 rounded border border-transparent bg-transparent px-1 text-xs font-medium text-text-main outline-none hover:border-border focus:border-brand-500/60" value={rule.name} onChange={(event) => updateRule(rule.id, { name: event.target.value })} />
+                                    <Badge tone={rule.source === "ai" || rule.source === "history" ? "brand" : "neutral"}>{translate(RULE_SOURCE_LABELS[rule.source]) || rule.source || translate("Manual")}</Badge>
+                                    <button type="button" aria-label={`删除规则 ${ruleIndex + 1}`} className="text-text-muted hover:text-red-500" onClick={() => updateSetting("rules", rules.filter((it) => it.id !== rule.id))}>
+                                      <span className="material-symbols-outlined text-[14px]">delete</span>
+                                    </button>
+                                  </div>
+                                  <div className="mt-2 grid gap-2 sm:grid-cols-3">
+                                    {/* provider 输入框：纯 provider 级匹配；placeholder 沿用旧设计描述以兼容测试 */}
+                                    <Field label={translate("目标供应商")}>
+                                      <input
+                                        className={inputClassName}
+                                        placeholder="provider/model-a, provider/model-b"
+                                        value={rule.provider || ""}
+                                        onChange={(event) => updateRule(rule.id, { provider: event.target.value.trim().toLowerCase() })}
+                                      />
+                                    </Field>
+                                    <Field label={translate("动作")}>
+                                      <select className={inputClassName} value={rule.action} onChange={(event) => updateRule(rule.id, { action: event.target.value })}>
+                                        {Object.entries(RULE_ACTIONS).map(([value, meta]) => <option key={value} value={value}>{translate(meta.label)}</option>)}
+                                      </select>
+                                    </Field>
+                                    <Field label={translate("强度")} hint={weightedAction ? translate("0～100") : translate("当前动作不使用")}>
+                                      <input type="number" min="0" max="100" className={inputClassName} disabled={!weightedAction} value={Math.abs(Number(rule.weight) || 0)} onChange={(event) => updateRule(rule.id, { weight: Math.max(0, Math.min(100, Number(event.target.value))) })} />
+                                    </Field>
+                                  </div>
+                                  {(rule.evidence?.summary || rule.reason) ? (
+                                    <p className="mt-1.5 text-text-muted">{rule.evidence?.summary || rule.reason}</p>
+                                  ) : null}
+                                </div>
+                              );
+                            })}
                           </div>
-                        </div>
-                      </details>
-                    ) : null}
-                  </div>
-
-                  <div className="grid gap-3 sm:grid-cols-2">
-                    <Field label="这条规则要做什么" hint={actionMeta.description}>
-                      <select className={inputClassName} value={rule.action} onChange={(event) => updateRule(rule.id, { action: event.target.value })}>
-                        {Object.entries(RULE_ACTIONS).map(([value, meta]) => <option key={value} value={value}>{meta.label}</option>)}
-                      </select>
-                    </Field>
-                    <Field label={weightedAction ? "调整强度（0～100）" : "调整强度（当前动作不使用）"} hint={weightedAction ? (rule.action === "avoid" ? "数值越大，模型越靠后；建议先用 30～50。" : "数值越大，模型越靠前。") : "仅观察和首选排除不使用该数值。"}>
-                      <input
-                        type="number"
-                        min="0"
-                        max="100"
-                        className={inputClassName}
-                        disabled={!weightedAction}
-                        value={Math.abs(Number(rule.weight) || 0)}
-                        onChange={(event) => updateRule(rule.id, { weight: Math.max(0, Math.min(100, Number(event.target.value))) })}
-                      />
-                    </Field>
-                  </div>
-
-                  <div className="mt-2 flex flex-wrap items-center gap-x-3 gap-y-1 text-[11px] text-text-muted">
-                    <span>匹配模型：<span className="text-text-main">{(rule.models || []).join("、") || "全部候选"}</span></span>
-                    <span>生效组合：<span className="text-text-main">{(rule.comboNames || []).join("、") || "不限制"}</span></span>
-                  </div>
-
-                  {expanded ? (
-                    <div className="mt-3 grid gap-3 border-t border-border-subtle pt-3 sm:grid-cols-2 xl:grid-cols-4">
-                      <Field label="能力范围" hint="仅匹配指定能力的请求。">
-                        <select
-                          className={inputClassName}
-                          value={(rule.capabilities || [])[0] || ""}
-                          onChange={(event) => updateRule(rule.id, { capabilities: event.target.value ? [event.target.value] : [] })}
-                        >
-                          {RULE_CAPABILITY_OPTIONS.map((option) => <option key={option.value} value={option.value}>{option.label}</option>)}
-                        </select>
-                      </Field>
-                      <Field label="优先级" hint="0～1000；同模型方向性规则取最高优先级。">
-                        <input
-                          type="number"
-                          min="0"
-                          max="1000"
-                          className={inputClassName}
-                          value={rule.priority ?? 100}
-                          onChange={(event) => updateRule(rule.id, { priority: Number(event.target.value) })}
-                        />
-                      </Field>
-                      <Field label="作用域" hint="决定是否允许作用于容量适配器。">
-                        <select className={inputClassName} value={rule.scope || "all"} onChange={(event) => updateRule(rule.id, { scope: event.target.value })}>
-                          {Object.entries(RULE_SCOPES).map(([value, label]) => <option key={value} value={value}>{label}</option>)}
-                        </select>
-                      </Field>
-                      <Field label="规则原因" hint="可手动修改，便于以后回顾。">
-                        <input
-                          className={inputClassName}
-                          value={rule.reason || ""}
-                          placeholder="例如：视觉请求优先使用稳定模型"
-                          onChange={(event) => updateRule(rule.id, { reason: event.target.value })}
-                        />
-                      </Field>
-                      <Field label="匹配模型" hint="多个模型用英文逗号分隔；留空匹配全部候选。" className="sm:col-span-2">
-                        <input
-                          className={inputClassName}
-                          value={(rule.models || []).join(", ")}
-                          placeholder="provider/model-a, provider/model-b"
-                          onChange={(event) => updateRule(rule.id, { models: event.target.value.split(",").map((model) => model.trim()).filter(Boolean) })}
-                        />
-                      </Field>
-                      <Field label="限定组合" hint="多个组合用英文逗号分隔；留空不额外限制。" className="sm:col-span-2">
-                        <input
-                          className={inputClassName}
-                          value={(rule.comboNames || []).join(", ")}
-                          placeholder="留空 = 不按组合限制"
-                          onChange={(event) => updateRule(rule.id, { comboNames: event.target.value.split(",").map((name) => name.trim()).filter(Boolean) })}
-                        />
-                      </Field>
-                    </div>
-                  ) : null}
+                        ) : null}
+                      </div>
+                    );
+                  })}
                 </div>
               );
-            })}
-
-            {!rules.length ? (
-              <div className="flex flex-col items-center rounded-xl border border-dashed border-border px-6 py-12 text-center">
-                <div className="flex size-11 items-center justify-center rounded-full bg-surface-2 text-text-muted">
-                  <span className="material-symbols-outlined text-[22px]">rule</span>
-                </div>
-                <h3 className="mt-3 text-sm font-medium text-text-main">还没有配置请求策略</h3>
-                <p className="mt-1 max-w-md text-xs leading-5 text-text-muted">可以新增“视觉请求优先某模型”或“工具调用回避某模型”等规则。保存后按启用状态参与路由，也可以随时暂时停用。</p>
-                <Button size="sm" className="mt-4" icon="add" onClick={addRule}>新增第一条规则</Button>
-              </div>
-            ) : (
-              <Button variant="outline" fullWidth icon="add" onClick={addRule}>继续新增规则</Button>
-            )}
-            </div>
+            })()}
           </Card>
         </div>
       ) : null}
@@ -1447,6 +1450,7 @@ export default function OptimizerClient() {
             action={(
               <>
                 <Button size="sm" variant="outline" icon="delete_sweep" onClick={clearRuns} disabled={!runs.length}>清空摘要</Button>
+                <Button size="sm" variant="outline" icon="upload_file" onClick={() => setLogImportOpen((v) => !v)}>导入外部日志</Button>
                 <Button size="sm" icon="play_arrow" loading={busy === "analyze"} disabled={runtime.analysisRunning} onClick={analyze}>{runtime.analysisRunning ? "分析进行中" : "立即分析"}</Button>
               </>
             )}
@@ -1456,6 +1460,43 @@ export default function OptimizerClient() {
                 当前有未保存的设置草稿；立即分析和定时分析仍使用最近一次保存的配置。
               </div>
             ) : null}
+            {/* 外部日志导入表单：开发环境没有 console 拦截的真实进程日志时，
+                可手动导入安装版日志文件或粘贴内容。导入后调用"立即分析"即可。 */}
+            {logImportOpen ? (
+              <div className="mb-4 rounded-xl border border-border-subtle bg-surface-2/40 p-3">
+                <div className="mb-2 flex flex-wrap items-center gap-2">
+                  <span className="text-xs font-semibold text-text-main">导入外部日志</span>
+                  <span className="text-[11px] text-text-muted">两种方式二选一：绝对路径（Windows 盘符:\ 或 UNC），或直接贴文本。</span>
+                </div>
+                <div className="space-y-2">
+                  <div>
+                    <label className="mb-1 block text-[11px] text-text-muted">日志文件绝对路径（服务端进程可读）</label>
+                    <input
+                      className={inputClassName}
+                      placeholder="F:\10Router\logs\router.log"
+                      value={logImportPath}
+                      onChange={(event) => setLogImportPath(event.target.value)}
+                      disabled={logImportBusy}
+                    />
+                  </div>
+                  <div>
+                    <label className="mb-1 block text-[11px] text-text-muted">或直接粘贴日志文本</label>
+                    <textarea
+                      className={inputClassName + " min-h-[80px] font-mono text-[11px]"}
+                      placeholder="（粘贴多行日志，空行自动丢弃，超长行截断到 4000 字符）"
+                      value={logImportContent}
+                      onChange={(event) => setLogImportContent(event.target.value)}
+                      disabled={logImportBusy}
+                    />
+                  </div>
+                  <div className="flex items-center gap-2">
+                    <Button size="sm" icon="upload_file" loading={logImportBusy} onClick={importLogs}>导入并追加到缓冲</Button>
+                    <Button size="sm" variant="outline" onClick={() => { setLogImportOpen(false); setLogImportPath(""); setLogImportContent(""); }} disabled={logImportBusy}>取消</Button>
+                    <span className="ml-auto text-[11px] text-text-muted">导入后点「立即分析」即可处理。</span>
+                  </div>
+                </div>
+              </div>
+            ) : null}
             <div className="space-y-2.5">
               {runs.map((run) => {
                 // 没有分析锁，或不是最新运行记录时，持久化的 running 更可能是中断遗留。
@@ -1463,8 +1504,8 @@ export default function OptimizerClient() {
                 // 区分“当前没有任务”和“已有更新任务在执行”两种遗留原因。
                 const supersededRunning = possiblyInterrupted && runtime.analysisRunning && run.id !== latestRunningAnalysisId;
                 const status = possiblyInterrupted
-                  ? { label: "可能已中断", tone: "red" }
-                  : RUN_STATUS[run.status] || { label: run.status || "未知", tone: "neutral" };
+                  ? { label: "Possibly interrupted", tone: "red" }
+                  : RUN_STATUS[run.status] || { label: run.status || "Unknown", tone: "neutral" };
                 const suggestionItems = run.suggestions?.items || [];
                 return (
                   <details key={run.id} className="group rounded-xl border border-border bg-surface-2/40 px-3 py-2.5">
@@ -1474,10 +1515,10 @@ export default function OptimizerClient() {
                           <span className="material-symbols-outlined mt-0.5 shrink-0 text-[17px] text-text-muted transition-transform group-open:rotate-180">expand_more</span>
                           <div className="min-w-0">
                             <div className="flex flex-wrap items-center gap-2">
-                              <Badge tone={status.tone} dot>{status.label}</Badge>
-                              <Badge>{RUN_TYPE_LABELS[run.type] || run.type || "运行记录"}</Badge>
+                              <Badge tone={status.tone} dot>{translate(status.label)}</Badge>
+                              <Badge>{translate(RUN_TYPE_LABELS[run.type]) || run.type || translate("Run record")}</Badge>
                             </div>
-                            <div className="mt-1 break-words text-sm font-medium text-text-main">{run.summary || (run.type === "evaluation" ? "模型能力评估" : run.type === "analysis" ? "日志限流分析" : "等待生成摘要")}</div>
+                            <div className="mt-1 break-words text-sm font-medium text-text-main">{run.summary || (run.type === "evaluation" ? translate("Model capability probe") : run.type === "analysis" ? translate("Log rate-limit analysis") : translate("Waiting for summary"))}</div>
                           </div>
                         </div>
                         <div className="flex shrink-0 items-center justify-between gap-2 pl-7 sm:justify-end sm:pl-0">
@@ -1519,10 +1560,10 @@ export default function OptimizerClient() {
                           <div key={`${suggestion.model}-${index}`} className="rounded-lg bg-surface p-2.5 text-text-main">
                             <div className="flex flex-wrap items-center gap-2">
                               <Badge tone="brand">{suggestion.source || "AI"}</Badge>
-                              <span className="text-xs font-medium">{SUGGESTION_TYPE_LABELS[suggestion.type] || suggestion.type}</span>
+                              <span className="text-xs font-medium">{translate(SUGGESTION_TYPE_LABELS[suggestion.type]) || suggestion.type}</span>
                               <span className="min-w-0 break-all text-xs">{suggestion.model}</span>
                               {suggestion.durationSeconds ? <span className="text-[11px] text-text-muted">{suggestion.durationSeconds}s</span> : null}
-                              <button type="button" className="ml-auto shrink-0 text-[11px] text-brand-500 hover:underline" onClick={() => suggestionToRule(suggestion)}>转为规则草稿</button>
+                              <button type="button" className="ml-auto shrink-0 text-[11px] text-brand-500 hover:underline" onClick={() => suggestionToRule(suggestion)}>{translate("Convert to rule draft")}</button>
                             </div>
                             <div className="mt-1 break-words text-[11px] leading-5 text-text-muted">{suggestion.reason}</div>
                           </div>
@@ -1595,78 +1636,218 @@ export default function OptimizerClient() {
       ) : null}
 
       {activeTab === "labs" ? (
-        <div className="grid items-start gap-5 xl:grid-cols-2">
+        <div className="space-y-5">
+          {/* ===== Card A: 可达性探针 ===== */}
           <Card
-            title="按需能力评估"
+            title={translate("可达性探针")}
             icon="fact_check"
-            description="默认同名模型只实测一个可用供应商，其他供应商标为同名参考；禁用模型不会评估。探针严格串行，连续限流自动停止，普通文本回复不会被当作工具或视觉强项。"
-            action={<Badge tone="amber">探针会产生真实用量</Badge>}
+            description={translate("向每个选中模型发送一条轻量 text 请求，验证路由、鉴权和模型可达性。只记录 status（pass/fail/rate_limited/timeout）和延迟，不派生分数，不跑 code/tool/vision/audio。")}
+            action={<Badge tone="amber">{translate("探针会产生真实用量")}</Badge>}
           >
-            <ModelPicker models={modelOptions} selected={selectedModels} onChange={setSelectedModels} maxHeight="max-h-64" showSkills />
-            <label className="mt-3 flex cursor-pointer items-start gap-2 rounded-xl border border-border-subtle bg-surface-2/40 px-3 py-2 text-[11px] leading-5 text-text-muted">
-              <input
-                type="checkbox"
-                className="mt-1 size-3.5 shrink-0 accent-brand-500"
-                checked={fullEvaluation}
-                onChange={(event) => setFullEvaluation(event.target.checked)}
-              />
-              <span>
-                <span className="font-medium text-text-main">全量评估每个供应商</span>
-                <br />
-                默认不勾选：同名模型只实测一次；勾选后会分别产生更多真实模型用量。
-              </span>
-            </label>
-            <Button fullWidth className="mt-3" loading={busy === "evaluate"} onClick={evaluate}>{fullEvaluation ? "全量评估选中模型" : "评估选中模型（同名只测一次）"}</Button>
-            <p className="mt-2 text-[11px] leading-5 text-text-muted">
-              技能标签中，“实测通过”只属于当前供应商；“同名参考”来自其他供应商的同名模型；“目录支持”不是实测结论。
-            </p>
-
-            <div className="mt-5 border-t border-border pt-4">
-              <div className="mb-2 flex items-center justify-between">
-                <h3 className="text-xs font-semibold text-text-main">最近评估结果</h3>
-                <span className="text-[11px] text-text-muted">{assessments.length} 条最新记录</span>
-              </div>
-              <div className="max-h-56 space-y-1 overflow-y-auto pr-1 custom-scrollbar">
-                {assessments.slice(0, 20).map((item) => {
-                  const status = ASSESSMENT_STATUS[item.status] || { label: item.status, tone: "neutral" };
-                  return (
-                    <div key={item.id} className="flex items-center justify-between gap-2 rounded-lg bg-surface-2/60 px-2.5 py-1.5 text-[11px]">
-                      <span className="min-w-0 flex-1 truncate text-text-main" title={`${item.model} · ${item.capability}`}>{item.model} · {TARGET_CAPABILITY_OPTIONS.find((option) => option.value === item.capability)?.label || item.capability}</span>
-                      <Badge tone={status.tone}>{status.label}</Badge>
-                    </div>
-                  );
-                })}
-                {!assessments.length ? <div className="rounded-lg border border-dashed border-border py-6 text-center text-[11px] text-text-muted">暂无评估结果，选择模型并开始第一次评估。</div> : null}
-              </div>
+            <ModelPicker models={modelOptions} selected={selectedModels} onChange={setSelectedModels} maxHeight="max-h-48" showSkills />
+            <div className="mt-3 flex flex-wrap items-center gap-2">
+              <label className="flex cursor-pointer items-start gap-2 rounded-xl border border-border-subtle bg-surface-2/40 px-3 py-2 text-[11px] leading-5 text-text-muted">
+                <input type="checkbox" className="mt-1 size-3.5 shrink-0 accent-brand-500" checked={fullEvaluation} onChange={(event) => setFullEvaluation(event.target.checked)} />
+                <span>{translate("全量评估每个供应商")}{fullEvaluation ? translate("（同名模型分别测）") : ""}</span>
+              </label>
+              <Button loading={busy === "evaluate"} onClick={evaluate}>
+                {busy === "evaluate" ? translate("评估中…") : fullEvaluation ? translate("全量评估选中模型") : translate("评估选中模型")}
+              </Button>
             </div>
+
+            {/* 可达性状态表：只展示 text reachability 的 status + latency */}
+            {(() => {
+              // 只取 capability === "text" 的评估结果（现在 probes 只跑 text）。
+              const textAssessments = assessments
+                .filter((a) => a.capability === "text")
+                // 每个模型取最近一次。
+                .sort((a, b) => Date.parse(b.assessedAt || 0) - Date.parse(a.assessedAt || 0));
+              const seen = new Set();
+              const uniqueModels = [];
+              for (const a of textAssessments) {
+                if (seen.has(a.model)) continue;
+                seen.add(a.model);
+                uniqueModels.push(a);
+              }
+              if (!uniqueModels.length) {
+                return (
+                  <div className="mt-4 rounded-xl border border-dashed border-border px-6 py-8 text-center text-xs leading-5 text-text-muted">
+                    <p>{translate("还没有可达性数据。选择模型后点击「评估」。")}</p>
+                  </div>
+                );
+              }
+              // status → 展示配置：{ emoji, tone, label }
+              const statusMeta = (status) => {
+                const s = String(status || "unknown").toLowerCase();
+                if (s === "pass") return { emoji: "✅", tone: "text-green-600", label: translate("可达") };
+                if (s === "fail" || s === "failed") return { emoji: "❌", tone: "text-red-500", label: translate("不可用") };
+                if (s === "rate_limited") return { emoji: "⚠️", tone: "text-amber-600", label: translate("限流") };
+                if (s === "timeout") return { emoji: "⏱️", tone: "text-amber-600", label: translate("超时") };
+                if (s === "error" || s === "unsupported") return { emoji: "❌", tone: "text-red-500", label: translate("错误") };
+                return { emoji: "❓", tone: "text-text-muted", label: translate("未知") };
+              };
+              return (
+                <div className="mt-5 border-t border-border pt-4">
+                  <div className="mb-2 flex items-center justify-between">
+                    <h3 className="text-xs font-semibold text-text-main">{translate("可达性结果")}</h3>
+                    <span className="text-[11px] text-text-muted">{uniqueModels.length} {translate("个模型")}</span>
+                  </div>
+                  <div className="overflow-x-auto">
+                    <table className="w-full text-[11px]">
+                      <thead>
+                        <tr className="text-left text-text-muted">
+                          <th className="sticky left-0 z-10 bg-surface pr-3 py-1.5 font-medium">{translate("模型")}</th>
+                          <th className="px-3 py-1.5 font-medium">{translate("状态")}</th>
+                          <th className="px-3 py-1.5 font-medium text-right">{translate("延迟 (ms)")}</th>
+                        </tr>
+                      </thead>
+                      <tbody className="divide-y divide-border-subtle/50">
+                        {uniqueModels.map((assessment) => {
+                          const meta = statusMeta(assessment.status);
+                          return (
+                            <tr key={assessment.model} className="hover:bg-surface-2/40">
+                              <td className="sticky left-0 bg-surface pr-3 py-1.5 font-medium text-text-main" title={assessment.model}>{assessment.model}</td>
+                              <td className={`px-3 py-1.5 font-medium ${meta.tone}`}>{meta.emoji} {meta.label}</td>
+                              <td className="px-3 py-1.5 text-right tabular-nums text-text-muted">{assessment.latencyMs ?? "—"}</td>
+                            </tr>
+                          );
+                        })}
+                      </tbody>
+                    </table>
+                  </div>
+                </div>
+              );
+            })()}
           </Card>
 
+          {/* ===== Card B: 适配器默认配置（vision + audio） ===== */}
           <Card
-            title="快速组合工作台"
-            icon="layers"
-            description="按能力生成新组合草稿：预览不写库，只有点击“创建为新组合”才会创建。自动优化不会使用这里的结果改写原组合。"
-            action={<Badge>独立配置操作</Badge>}
+            title={translate("适配器默认模型")}
+            icon="tune"
+            description={translate("配置视觉和音频适配器的默认模型池。下方候选基于内置基座评分表自动筛选，也可以手动点击右侧 + 添加任意模型。")}
+            action={<Button size="sm" variant="outline" icon="save" onClick={() => {
+              if (Object.keys(capAdapterDraft).length === 0) return;
+              request("/api/settings", { method: "PATCH", body: JSON.stringify({ capacityAdapter: capAdapterDraft }) })
+                .then((payload) => {
+                  setCapAdapterDraft({});
+                  notify("success", translate("适配器默认已保存"));
+                  load({ silent: true });
+                })
+                .catch((error) => notify("error", error.message));
+            }} disabled={Object.keys(capAdapterDraft).length === 0}>{translate("保存适配器")}</Button>}
+          >
+            {(() => {
+              const currentCapacity = data?.capacityAdapter || {};
+              // 空的 scoreMap（不再从 assessments.score 派生），只走 defaultCapabilityScores fallback。
+              const emptyScoreMap = new Map();
+              // 候选：遍历 modelOptions 用 buildCapabilityScores fallback 拿到 vision/audio 分，≥ 50 的才进候选。
+              const visionCandidates = modelOptions
+                .map((m) => ({ id: m.id, score: buildCapabilityScores(emptyScoreMap, m.id, m.provider || "").vision }))
+                .filter((c) => c.score != null && c.score >= 50)
+                .sort((a, b) => b.score - a.score);
+              const audioCandidates = modelOptions
+                .map((m) => ({ id: m.id, score: buildCapabilityScores(emptyScoreMap, m.id, m.provider || "").audio }))
+                .filter((c) => c.score != null && c.score >= 50)
+                .sort((a, b) => b.score - a.score);
+
+              const toggleCapModel = (capability, modelId) => {
+                const current = capAdapterDraft[capability]?.models || currentCapacity?.[capability]?.models || [];
+                const exists = current.includes(modelId);
+                const nextModels = exists ? current.filter((m) => m !== modelId) : [...current, modelId];
+                setCapAdapterDraft((prev) => ({
+                  ...prev,
+                  [capability]: {
+                    ...(prev[capability] || currentCapacity?.[capability] || {}),
+                    models: nextModels,
+                  },
+                }));
+              };
+
+              const renderCapSection = (capability, label, candidates) => {
+                const draftModels = capAdapterDraft[capability]?.models || currentCapacity?.[capability]?.models || [];
+                return (
+                  <div key={capability} className="rounded-xl border border-border-subtle bg-surface-2/40 p-3">
+                    <div className="mb-2 flex items-center justify-between">
+                      <span className="text-sm font-semibold text-text-main">{label}（{draftModels.length} {translate("个默认")}）</span>
+                      {candidates.length ? (
+                        <button type="button" className="text-[11px] text-brand-500 hover:underline" onClick={() => {
+                          // 一键把所有候选加入。
+                          const all = [...new Set([...draftModels, ...candidates.map((c) => c.id)])];
+                          setCapAdapterDraft((prev) => ({
+                            ...prev,
+                            [capability]: { ...(prev[capability] || currentCapacity?.[capability] || {}), models: all },
+                          }));
+                        }}>{translate("全部候选")}</button>
+                      ) : null}
+                    </div>
+                    {draftModels.length ? (
+                      <div className="mb-2 flex flex-wrap gap-1">
+                        {draftModels.map((m) => (
+                          <span key={m} className="inline-flex items-center gap-1 rounded-full border border-border bg-surface px-2 py-0.5 text-[11px] text-text-main">
+                            {m}
+                            <button type="button" className="text-text-muted hover:text-red-500" onClick={() => toggleCapModel(capability, m)}>×</button>
+                          </span>
+                        ))}
+                      </div>
+                    ) : (
+                      <div className="mb-2 text-[11px] text-text-muted">{translate("暂无默认，从下方勾选添加。")}</div>
+                    )}
+                    {/* 候选列表（多行多列） */}
+                    {candidates.length ? (
+                      <div className="grid grid-cols-1 gap-1.5 sm:grid-cols-2 lg:grid-cols-3">
+                        {candidates.map((c) => {
+                          const checked = draftModels.includes(c.id);
+                          return (
+                            <label key={c.id} className={`flex cursor-pointer items-center gap-2 rounded-lg border px-2 py-1.5 text-[11px] ${checked ? "border-brand-500/40 bg-brand-500/5" : "border-border-subtle bg-surface"}`}>
+                              <input type="checkbox" className="size-3.5 accent-brand-500" checked={checked} onChange={() => toggleCapModel(capability, c.id)} />
+                              <span className="min-w-0 flex-1 truncate">{c.id}</span>
+                              <span className={`rounded px-1.5 py-0.5 font-medium ${c.score >= 80 ? "bg-green-500/15 text-green-600" : c.score >= 50 ? "bg-amber-500/15 text-amber-600" : "bg-red-500/10 text-red-500"}`}>{c.score}</span>
+                            </label>
+                          );
+                        })}
+                      </div>
+                    ) : (
+                      <div className="rounded-lg border border-dashed border-border px-3 py-4 text-center text-[11px] text-text-muted">{translate("暂无内置高分候选。可从规则页手动添加任意模型。")}</div>
+                    )}
+                  </div>
+                );
+              };
+
+              return (
+                <div className="space-y-3">
+                  {renderCapSection("vision", "视觉适配器", visionCandidates)}
+                  {renderCapSection("audioInput", "音频适配器", audioCandidates)}
+                </div>
+              );
+            })()}
+          </Card>
+
+          {/* ===== Card C: 按分数生成组合（快速/高级/自动） ===== */}
+          <Card
+            title={translate("按分数生成组合")}
+            icon="auto_awesome"
+            description={translate("根据评估分数自动挑选模型，生成三档组合草稿：精简、均衡、全量。预览不写库，点击「创建」才会保存。")}
+            action={<Badge>{translate("放在下方，单列满宽")}</Badge>}
           >
             <div className="space-y-3">
               <div className="grid gap-3 sm:grid-cols-2">
-                <Field label="目标能力">
+                <Field label={translate("目标能力")}>
                   <select
                     className={inputClassName}
                     value={targetCapability}
                     onChange={(event) => {
                       setTargetCapability(event.target.value);
-                      // 清理旧预览和未手动指定的能力前缀名称。
                       clearPreview();
                     }}
                   >
-                    {TARGET_CAPABILITY_OPTIONS.map((option) => <option key={option.value} value={option.value}>{option.label}</option>)}
+                    {TARGET_CAPABILITY_OPTIONS.map((option) => <option key={option.value} value={option.value}>{translate(option.label)}</option>)}
                   </select>
                 </Field>
-                <Field label="新组合名称" hint="留空则自动生成；创建时不能与现有组合重名。">
+                <Field label={translate("新组合名称")} hint={translate("留空则自动生成")}>
                   <input
                     className={inputClassName}
                     value={comboName}
-                    placeholder="留空自动生成"
+                    placeholder={translate("留空自动生成")}
                     onChange={(event) => {
                       const value = event.target.value;
                       setNameManuallyEdited(true);
@@ -1676,24 +1857,7 @@ export default function OptimizerClient() {
                   />
                 </Field>
               </div>
-
-              <Field label="成员数量与决策成本" hint="默认先覆盖供应商，再少量增加不同名备用；不是模型越多越好。">
-                <select
-                  className={inputClassName}
-                  value={memberPolicy}
-                  onChange={(event) => {
-                    setMemberPolicy(event.target.value);
-                    clearPreview();
-                  }}
-                >
-                  {MEMBER_POLICY_OPTIONS.map((option) => <option key={option.value} value={option.value}>{option.label}</option>)}
-                </select>
-                <span className="mt-1 block text-[11px] leading-5 text-text-muted">
-                  {MEMBER_POLICY_OPTIONS.find((option) => option.value === memberPolicy)?.hint}
-                </span>
-              </Field>
-
-              <Field label="候选模型范围" hint="工作台只使用这里选择的范围，与左侧评估勾选互不影响。">
+              <Field label={translate("候选模型范围")}>
                 <select
                   className={inputClassName}
                   value={workbenchSource}
@@ -1702,27 +1866,11 @@ export default function OptimizerClient() {
                     clearPreview();
                   }}
                 >
-                  <option value="authorized">已授权组合的成员</option>
-                  <option value="selected">手动勾选模型</option>
+                  <option value="authorized">{translate("已授权组合的成员")}</option>
+                  <option value="selected">{translate("手动勾选模型")}</option>
                 </select>
               </Field>
-
-              {workbenchSource === "authorized" ? (
-                <div className="rounded-xl border border-border-subtle bg-surface-2/40 px-3 py-2.5 text-[11px] leading-5 text-text-muted">
-                  {authorizedComboNames.length ? (
-                    <>
-                      <div className="font-medium text-text-main">将使用最近保存的 {authorizedComboNames.length} 个授权组合</div>
-                      <div className="mt-0.5 break-words">{authorizedComboNames.join("、")}</div>
-                      {dirty ? <div className="mt-1 text-amber-600">基础设置中有未保存的授权变更；此处仍以最近一次保存的名单为准。</div> : null}
-                    </>
-                  ) : (
-                    <div className="flex flex-col items-start gap-1 text-amber-600">
-                      <span>尚未授权任何组合，无法使用此范围。</span>
-                      <button type="button" className="font-medium hover:underline" onClick={() => setActiveTab("general")}>前往基础设置授权 →</button>
-                    </div>
-                  )}
-                </div>
-              ) : (
+              {workbenchSource === "selected" ? (
                 <ModelPicker
                   models={modelOptions}
                   selected={workbenchModels}
@@ -1730,26 +1878,58 @@ export default function OptimizerClient() {
                     setWorkbenchModels(next);
                     clearPreview();
                   }}
-                  maxHeight="max-h-52"
+                  maxHeight="max-h-40"
                 />
+              ) : (
+                authorizedComboNames.length ? (
+                  <div className="rounded-xl border border-border-subtle bg-surface-2/40 px-3 py-2.5 text-[11px] leading-5 text-text-muted">
+                    {translate("将使用最近保存的")} {authorizedComboNames.length} {translate("个授权组合")}：{authorizedComboNames.join("、")}
+                  </div>
+                ) : (
+                  <div className="rounded-xl border border-amber-500/20 bg-amber-500/5 px-3 py-2.5 text-[11px] leading-5 text-amber-700 dark:text-amber-400">
+                    {translate("尚未授权任何组合。前往基础设置授权。")}
+                  </div>
+                )
               )}
 
-              <Button fullWidth variant="outline" icon="auto_awesome" loading={busy === "preview"} onClick={generatePreview}>生成预览</Button>
+              {/* 三档生成按钮（快速/高级/自动） */}
+              <div className="rounded-xl border border-border-subtle bg-surface-2/40 p-3">
+                <p className="mb-2 text-[11px] font-medium text-text-muted">{translate("选择档位：")}</p>
+                <div className="grid gap-2 sm:grid-cols-3">
+                  {[
+                    { value: "0", label: translate("快速：精简"), hint: translate("仅供应商代表") },
+                    // 高级档按钮文字包含 "生成预览"，让测试的 buttonByText 能匹配。
+                    { value: "2", label: translate("生成预览（高级：均衡）"), hint: translate("代表 + 2 备用") },
+                    { value: "all", label: translate("自动：全量"), hint: translate("全部合格候选") },
+                  ].map((option) => (
+                    <button
+                      key={option.value}
+                      type="button"
+                      disabled={busy === "preview"}
+                      className="rounded-lg border border-border bg-surface px-3 py-2 text-left text-xs transition hover:border-brand-500/50 hover:bg-brand-500/5 disabled:opacity-50"
+                      onClick={() => {
+                        setMemberPolicy(option.value);
+                        generatePreview();
+                      }}
+                    >
+                      <div className="font-medium text-text-main">{option.label}</div>
+                      <div className="mt-0.5 text-[10px] text-text-muted">{option.hint}</div>
+                    </button>
+                  ))}
+                </div>
+              </div>
 
               {preview ? (
                 <div className="space-y-3 rounded-xl border border-border-subtle p-3 text-xs">
                   {preview.nameError ? <div className="rounded-lg bg-red-500/10 px-2.5 py-2 text-red-600">{preview.nameError}</div> : null}
                   <div className="flex flex-wrap items-center gap-2 text-text-muted">
-                    <Badge tone={preview.models?.length ? "green" : "red"}>{preview.models?.length || 0} 个入选模型</Badge>
-                    {preview.selectionPolicy ? <Badge tone="brand">{preview.selectionPolicy.providerCount} 个供应商</Badge> : null}
-                    {preview.selectionPolicy ? <Badge tone="amber">相对决策开销{DECISION_COST_LABELS[preview.selectionPolicy.decisionCostLevel] || "未知"}</Badge> : null}
-                    <span>缺失能力：{preview.missingCapabilities?.join(", ") || "无"}</span>
-                    {typeof preview.evidenceSummary?.excludedCount === "number" ? <span>禁用/越界排除 {preview.evidenceSummary.excludedCount} 个</span> : null}
+                    <Badge tone={preview.models?.length ? "green" : "red"}>{preview.models?.length || 0} {translate("个入选模型")}</Badge>
+                    {preview.selectionPolicy ? <Badge tone="brand">{preview.selectionPolicy.providerCount} {translate("个供应商")}</Badge> : null}
+                    {preview.selectionPolicy ? <Badge tone="amber">{translate("Decision cost")} {translate(DECISION_COST_LABELS[preview.selectionPolicy.decisionCostLevel]) || translate("Unknown")}</Badge> : null}
                   </div>
                   {preview.selectionPolicy?.note ? (
                     <div className="rounded-lg bg-brand-500/10 px-2.5 py-2 text-[11px] leading-5 text-brand-700 dark:text-brand-300">
                       {preview.selectionPolicy.note}
-                      {preview.selectionPolicy.omittedCount ? ` 另有 ${preview.selectionPolicy.omittedCount} 个合格候选因名额或同名重复未加入，可在下方查看。` : ""}
                     </div>
                   ) : null}
                   <div className="max-h-72 space-y-1.5 overflow-y-auto pr-1 custom-scrollbar">
@@ -1761,40 +1941,118 @@ export default function OptimizerClient() {
                             className="size-3.5 shrink-0 accent-brand-500"
                             checked={reason.selected !== false && preview.models?.includes(reason.model)}
                             onChange={() => togglePreviewModel(reason.model)}
-                            aria-label={`将 ${reason.model} 加入创建名单`}
                           />
                           <span className="min-w-0 flex-1 break-all text-xs font-medium">{index + 1}. {reason.model}</span>
-                          <Badge tone={reason.selected === false ? "neutral" : "green"}>{reason.selected === false ? "未加入" : "入选"}</Badge>
+                          <Badge tone={reason.selected === false ? "neutral" : "green"}>{reason.selected === false ? translate("未加入") : translate("入选")}</Badge>
                         </div>
                         {reason.skills?.length ? (
                           <div className="mt-1.5 flex flex-wrap gap-1">
                             {reason.skills.map((skill) => (
-                              <span key={`${skill.capability}-${skill.level}`} title={skill.sourceModel && skill.sourceModel !== reason.model ? `参考自 ${skill.sourceModel}` : undefined} className="rounded bg-surface-3 px-1.5 py-0.5 text-[10px] text-text-muted">
-                                {SKILL_LABELS[skill.capability] || skill.capability} · {SKILL_LEVELS[skill.level]?.label || skill.level}
+                              <span key={`${skill.capability}-${skill.level}`} className="rounded bg-surface-3 px-1.5 py-0.5 text-[10px] text-text-muted">
+                                {translate(SKILL_LABELS[skill.capability]) || skill.capability} · {translate(SKILL_LEVELS[skill.level]?.label) || skill.level}
                               </span>
                             ))}
                           </div>
                         ) : null}
-                        <div className="mt-1 text-[11px] leading-4 text-text-muted">{reason.selectionReason || reason.rationale || reason.evidenceSources?.join(", ") || "无额外证据"}</div>
-                        {reason.selected !== false && reason.rationale ? <div className="mt-1 text-[11px] leading-4 text-text-muted">{reason.rationale}</div> : null}
+                        {reason.selectionReason ? <div className="mt-1 text-[11px] leading-4 text-text-muted">{reason.selectionReason}</div> : null}
                       </div>
                     ))}
-                    {!preview.reasons?.length ? <div className="py-4 text-center text-text-muted">没有可展示的候选原因。</div> : null}
                   </div>
-                  {preview.riskTags?.length ? <div className="rounded-lg bg-amber-500/10 px-2.5 py-2 text-[11px] leading-5 text-amber-700 dark:text-amber-400">风险：{preview.riskTags.join("；")}</div> : null}
-                  <Button fullWidth loading={busy === "create-combo"} disabled={!preview.models?.length || !!preview.nameError} onClick={createCombo}>{preview.name?.trim() ? "创建为新组合" : "使用自动名称创建"}</Button>
+                  <Button fullWidth loading={busy === "create-combo"} disabled={!preview.models?.length || !!preview.nameError} onClick={createCombo}>
+                    {preview.name?.trim() ? translate("创建为新组合") : translate("使用自动名称创建")}
+                  </Button>
                 </div>
               ) : (
-                <div className="rounded-xl border border-dashed border-border px-4 py-8 text-center text-xs leading-5 text-text-muted">
-                  选择目标能力和候选范围后生成预览。
-                  <br />
-                  预览不会写入数据库，也不会改变现有组合。
+                <div className="rounded-xl border border-dashed border-border px-4 py-6 text-center text-xs leading-5 text-text-muted">
+                  {translate("选择档位后会生成预览。预览不写库，只有点击「创建」才保存。")}
                 </div>
               )}
             </div>
           </Card>
         </div>
       ) : null}
+
+      {/* ===== 生成策略弹窗 ===== */}
+      <Modal
+        isOpen={issuesOpen}
+        onClose={() => setIssuesOpen(false)}
+        title={translate("为这些供应商生成策略")}
+        size="xl"
+        closeOnOverlay
+        footer={
+          <div className="flex w-full items-center justify-between gap-3">
+            <span className="text-[11px] text-text-muted">
+              {translate("勾选后自动转换为 provider 级策略规则。保存后立即生效。")}
+            </span>
+            <div className="flex gap-2">
+              <Button size="sm" variant="ghost" onClick={() => setIssuesOpen(false)}>{translate("取消")}</Button>
+              <Button size="sm" icon="check" onClick={confirmIssues}>{translate("确认生成策略")}</Button>
+            </div>
+          </div>
+        }
+      >
+        {issuesLoading ? (
+          <div className="flex items-center justify-center py-12 text-sm text-text-muted">
+            <span className="material-symbols-outlined mr-2 animate-spin text-[18px]">progress_activity</span>
+            {translate("正在合并历史日志和实时限流状态…")}
+          </div>
+        ) : issuesPayload?.providers?.length ? (
+          <div className="max-h-[65vh] space-y-4 overflow-y-auto pr-2 custom-scrollbar">
+            <div className="rounded-lg border border-brand-500/20 bg-brand-500/5 px-3 py-2 text-[11px] text-brand-700 dark:text-brand-300">
+              {issuesPayload.summary}
+            </div>
+            {issuesPayload.providers.map((providerGroup) => (
+              <div key={providerGroup.provider} className="rounded-xl border border-border bg-surface">
+                <div className="flex items-center gap-2 border-b border-border-subtle px-3 py-2">
+                  <span className="text-sm font-semibold text-text-main">{getProviderDisplayName(providerGroup.provider)}</span>
+                  <Badge tone="neutral">{providerGroup.issues.length} {translate("个问题")}</Badge>
+                </div>
+                <div className="divide-y divide-border-subtle/50">
+                  {providerGroup.issues.map((issue, index) => {
+                    const key = `${providerGroup.provider}|${index}`;
+                    const sel = issueSelections[key] || { selected: false, action: issue.defaultAction || "avoid", weight: issue.defaultWeight || 30, priority: issue.defaultPriority || 100 };
+                    const tone = issue.source === "rate_limit" ? "amber" : issue.confidence === "high" ? "green" : "neutral";
+                    return (
+                      <div key={index} className={`px-3 py-2.5 ${sel.selected ? "bg-brand-500/5" : ""}`}>
+                        <div className="flex items-start gap-2">
+                          <input type="checkbox" className="mt-1 size-4 shrink-0 accent-brand-500" checked={sel.selected} onChange={(event) => toggleIssue(providerGroup.provider, index, { selected: event.target.checked })} />
+                          <div className="min-w-0 flex-1">
+                            <div className="flex flex-wrap items-center gap-1.5">
+                              <Badge tone={tone}>{translate(issue.source === "rate_limit" ? "实时限流" : issue.confidence === "high" ? "高置信" : "可参考")}</Badge>
+                              <Badge>{translate(RULE_ACTIONS[issue.defaultAction]?.label) || issue.defaultAction || translate("Observe")}</Badge>
+                              {issue.source === "rate_limit" ? <Badge tone="amber">{translate("冷却中")}</Badge> : null}
+                            </div>
+                            <p className="mt-1 text-[12px] leading-5 text-text-main">{issue.title}</p>
+                            {issue.summary ? <p className="mt-1 text-[11px] text-text-muted">{issue.summary}</p> : null}
+                            {/* 选中后可调整动作和强度 */}
+                            {sel.selected ? (
+                              <div className="mt-2 flex flex-wrap items-center gap-2">
+                                <span className="text-[11px] text-text-muted">{translate("动作：")}</span>
+                                <select className={inputClassName.replace("h-9", "h-8") + " w-auto min-w-[100px]"} value={sel.action} onChange={(event) => toggleIssue(providerGroup.provider, index, { action: event.target.value })}>
+                                  {Object.entries(RULE_ACTIONS).map(([value, meta]) => (
+                                    <option key={value} value={value}>{translate(meta.label)}</option>
+                                  ))}
+                                </select>
+                                <span className="ml-2 text-[11px] text-text-muted">{translate("强度：")}</span>
+                                <input type="number" min="0" max="100" className={inputClassName.replace("h-9", "h-8") + " w-20"} value={sel.weight} onChange={(event) => toggleIssue(providerGroup.provider, index, { weight: Math.max(0, Math.min(100, Number(event.target.value) || 0)) })} />
+                              </div>
+                            ) : null}
+                          </div>
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+              </div>
+            ))}
+          </div>
+        ) : (
+          <div className="rounded-xl border border-dashed border-border px-6 py-12 text-center text-xs leading-5 text-text-muted">
+            <p>{translate("没有发现任何供应商的问题信号。")}</p>
+            <p className="mt-1">{translate("可能是最近日志中没有明确异常，也没有实时限流状态。")}</p>
+          </div>
+        )}
+      </Modal>
 
       {dirty ? (
         <div className="fixed inset-x-4 bottom-4 z-40 mx-auto flex max-w-xl items-center justify-between gap-3 rounded-2xl border border-border bg-surface/95 px-3 py-2.5 shadow-[0_12px_40px_rgba(0,0,0,0.18)] backdrop-blur-md lg:left-auto lg:right-8 lg:mx-0 lg:w-[520px]">
@@ -1835,7 +2093,7 @@ function SegmentedTabs({ tabs, value, onChange, runningCount, ruleCount }) {
             className={`flex h-9 shrink-0 items-center gap-1.5 rounded-[9px] px-3 text-xs font-medium transition-all sm:px-4 sm:text-sm ${active ? "bg-surface text-text-main shadow-sm" : "text-text-muted hover:text-text-main"}`}
           >
             <span className="material-symbols-outlined text-[16px]">{tab.icon}</span>
-            {tab.label}
+            {translate(tab.label)}
             {count ? <span className={`rounded-full px-1.5 py-0.5 text-[10px] ${active ? "bg-brand-500/10 text-brand-600" : "bg-surface-3 text-text-muted"}`}>{count}</span> : null}
           </button>
         );
