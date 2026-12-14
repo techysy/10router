@@ -96,31 +96,30 @@ describe("optimizer routing policy", () => {
   });
 
   it("用户 prefer/avoid 独立调整顺序，关闭 AI 重排也保留规则分", () => {
-    // 准备一正一反两条模型规则。
+    // 纯 provider 级：候选用不同 provider 让规则能区分。
     const rules = [
-      { id: "r1", name: "优先 B", enabled: true, action: "prefer", models: ["p/b"], capabilities: [], scope: "all", comboNames: [], weight: 40, priority: 100 },
-      { id: "r2", name: "回避 A", enabled: true, action: "avoid", models: ["p/a"], capabilities: [], scope: "all", comboNames: [], weight: 30, priority: 90 },
+      { id: "r1", name: "优先 OpenAI", enabled: true, action: "prefer", provider: "openai", capabilities: [], scope: "all", comboNames: [], weight: 40, priority: 100 },
+      { id: "r2", name: "回避 Anthropic", enabled: true, action: "avoid", provider: "anthropic", capabilities: [], scope: "all", comboNames: [], weight: 30, priority: 90 },
     ];
-    // 即使关闭 AI 重排，用户规则仍应改变顺序。
-    const result = applyOptimizerPolicy(["p/a", "p/b", "p/c"], { enabled: true, autoReorder: false, rules, now: "2026-12-13T01:00:00Z" });
-    expect(result.models[0]).toBe("p/b");
-    expect(result.models[1]).toBe("p/c");
-    expect(result.models[2]).toBe("p/a");
+    // 即使关闭 AI 重排，用户规则仍应按 provider 改变顺序。
+    const result = applyOptimizerPolicy(["anthropic/claude", "openai/gpt-4o", "google/gemini"], { enabled: true, autoReorder: false, rules, now: "2026-12-13T01:00:00Z" });
+    expect(result.models[0]).toBe("openai/gpt-4o");
+    expect(result.models[2]).toBe("anthropic/claude");
     expect(result.reason).toBe("optimized");
   });
 
   it("exclude 只移出首选，全部排除后仍恢复完整 fallback", () => {
-    // 排除第一个模型。
-    const excludeA = [{ id: "r1", name: "排除 A", enabled: true, action: "exclude", models: ["p/a"], capabilities: ["tool"], scope: "all", comboNames: [], weight: 20, priority: 100 }];
-    const result = applyOptimizerPolicy(["p/a", "p/b"], { enabled: true, targetCapability: "tool", rules: excludeA, now: "2026-12-13T01:00:00Z" });
-    expect(result.primary).toEqual(["p/b"]);
-    expect(result.models).toEqual(["p/b", "p/a"]);
+    // 纯 provider 级：排除整个 Anthropic provider。
+    const excludeAnthropic = [{ id: "r1", name: "排除 Anthropic", enabled: true, action: "exclude", provider: "anthropic", capabilities: ["tool"], scope: "all", comboNames: [], weight: 20, priority: 100 }];
+    const result = applyOptimizerPolicy(["anthropic/claude", "openai/gpt-4o"], { enabled: true, targetCapability: "tool", rules: excludeAnthropic, now: "2026-12-13T01:00:00Z" });
+    expect(result.primary).toEqual(["openai/gpt-4o"]);
+    expect(result.models).toEqual(["openai/gpt-4o", "anthropic/claude"]);
     // 能力不匹配时规则不生效。
-    const otherCapability = applyOptimizerPolicy(["p/a", "p/b"], { enabled: true, targetCapability: "text", rules: excludeA, now: "2026-12-13T01:00:00Z" });
-    expect(otherCapability.primary).toEqual(["p/a", "p/b"]);
-    // 全部排除时不能返回空首选。
-    const excludeAll = ["p/a", "p/b"].map((model, index) => ({ ...excludeA[0], id: `r${index}`, models: [model], capabilities: [] }));
-    const all = applyOptimizerPolicy(["p/a", "p/b"], { enabled: true, rules: excludeAll, now: "2026-12-13T01:00:00Z" });
+    const otherCapability = applyOptimizerPolicy(["anthropic/claude", "openai/gpt-4o"], { enabled: true, targetCapability: "text", rules: excludeAnthropic, now: "2026-12-13T01:00:00Z" });
+    expect(otherCapability.primary).toEqual(["anthropic/claude", "openai/gpt-4o"]);
+    // 全部候选的 provider 都被排除时不能返回空首选。
+    const excludeAll = ["anthropic", "openai"].map((pv, index) => ({ ...excludeAnthropic[0], id: `r${index}`, provider: pv, capabilities: [] }));
+    const all = applyOptimizerPolicy(["anthropic/claude", "openai/gpt-4o"], { enabled: true, rules: excludeAll, now: "2026-12-13T01:00:00Z" });
     expect(all.primary).toHaveLength(2);
     expect(all.allCooling).toBe(true);
   });
@@ -136,19 +135,17 @@ describe("optimizer routing policy", () => {
     expect(result.reason).toBe("unchanged");
   });
 
-  it("组合名和适配器作用域精确限制用户规则", () => {
-    // 仅允许 main 组合原成员的规则。
-    const comboRule = { id: "r1", name: "main 优先 B", enabled: true, action: "prefer", models: ["p/b"], capabilities: [], scope: "combo", comboNames: ["main"], weight: 50, priority: 100 };
-    const inScope = applyOptimizerPolicy(["p/a", "p/b"], { enabled: true, kind: "combo", comboName: "main", rules: [comboRule], now: "2026-12-13T01:00:00Z" });
-    const otherCombo = applyOptimizerPolicy(["p/a", "p/b"], { enabled: true, kind: "combo", comboName: "other", rules: [comboRule], now: "2026-12-13T01:00:00Z" });
-    const adapter = applyOptimizerPolicy(["p/a", "p/b"], { enabled: true, kind: "adapter", rules: [comboRule], now: "2026-12-13T01:00:00Z" });
-    expect(inScope.models[0]).toBe("p/b");
-    expect(otherCombo.models).toEqual(["p/a", "p/b"]);
-    expect(adapter.models).toEqual(["p/a", "p/b"]);
-    // 混合组合中追加的视觉候选只接受适配器规则。
-    const adapterRule = { ...comboRule, id: "r2", scope: "adapter", models: ["p/vision"], comboNames: [] };
-    const mixed = applyOptimizerPolicy(["p/a", "p/vision"], { enabled: true, kind: "combo", comboName: "main", adapterModels: ["p/vision"], rules: [adapterRule], now: "2026-12-13T01:00:00Z" });
-    expect(mixed.models[0]).toBe("p/vision");
+  it("用户规则全局生效，不受组合名或适配器上下文限制", () => {
+    // 纯 provider 级：prefer OpenAI 规则在任何上下文里都生效。
+    const globalRule = { id: "r1", name: "全局优先 OpenAI", enabled: true, action: "prefer", provider: "openai", capabilities: [], weight: 50, priority: 100 };
+    const candidates = ["anthropic/claude", "openai/gpt-4o"];
+    const inScope = applyOptimizerPolicy(candidates, { enabled: true, kind: "combo", comboName: "main", rules: [globalRule], now: "2026-12-13T01:00:00Z" });
+    const otherCombo = applyOptimizerPolicy(candidates, { enabled: true, kind: "combo", comboName: "other", rules: [globalRule], now: "2026-12-13T01:00:00Z" });
+    const adapter = applyOptimizerPolicy(candidates, { enabled: true, kind: "adapter", rules: [globalRule], now: "2026-12-13T01:00:00Z" });
+    // 三种上下文都应该把 OpenAI 排在前面。
+    expect(inScope.models[0]).toBe("openai/gpt-4o");
+    expect(otherCombo.models[0]).toBe("openai/gpt-4o");
+    expect(adapter.models[0]).toBe("openai/gpt-4o");
   });
 
   it("关闭适配器优化时忽略追加候选的适配器动作和评估加分", () => {
