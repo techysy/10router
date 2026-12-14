@@ -359,6 +359,10 @@ export default function OAuthModal({ isOpen, provider, providerInfo, onSuccess, 
         // ——授权后浏览器跳到这个打不开的地址，用户复制地址栏完整 URL
         // 粘贴回来即 paste-callback。
         redirectUri = "http://localhost:62345";
+      } else if (provider === "phanthycode") {
+        // PhanthyCode 只登记了托管成功页：授权后页面显示一串裸
+        // "code#state"，用户复制粘贴回来（handleManualSubmit 裸粘贴分支）。
+        redirectUri = "https://code.phanthy.com/oauth/code/success";
       } else if (provider === "lobsterai") {
         // LobsterAI's portal only accepts http://127.0.0.1:<port>/auth/callback
         // (desktop-client loopback shape); /auth/callback renders the same relay
@@ -693,6 +697,13 @@ export default function OAuthModal({ isOpen, provider, providerInfo, onSuccess, 
         return;
       }
 
+      // PhanthyCode success page shows a bare "code#state" string (no URL);
+      // exchangeToken splits it, authData.state is only the fallback.
+      if (provider === "phanthycode" && input && !input.includes("://") && !input.includes("?")) {
+        await exchangeTokens(input, authData?.state);
+        return;
+      }
+
       const url = new URL(input);
       // Some portals (LobsterAI) decode return_to before appending code/state, so a raw "#"
       // pushes code/state into the URL fragment. Fall back to scanning the whole string.
@@ -757,7 +768,9 @@ export default function OAuthModal({ isOpen, provider, providerInfo, onSuccess, 
       ? `${placeholderUrl.replace("code=...", "token=...")} or copied token`
       : provider === "junie"
           ? "http://localhost:62345/?code=..."
-          : provider === "lobsterai"
+          : provider === "phanthycode"
+            ? "Paste the code#state string from the PhanthyCode success page"
+            : provider === "lobsterai"
             ? "http://127.0.0.1:20128/auth/callback?return_to=...&code=...&state=..."
             : placeholderUrl;
 

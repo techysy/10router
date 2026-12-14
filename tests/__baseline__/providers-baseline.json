@@ -1681,5 +1681,13 @@
       "X-LobsterAI-Client-Capabilities": "virtual-models-v1,kimi-k3-agentic-v1,thinking-level-control-v1,upstream-error-details-v1,context-window-selection-v1",
       "X-LobsterAI-Client-Version": "2026.12.3"
     }
+  },
+  "phanthycode": {
+    "baseUrl": "https://code.phanthy.com/v1/messages?beta=true",
+    "format": "claude",
+    "forceStream": true,
+    "timeoutMs": 120000,
+    "clientId": "phanthy-code-cli",
+    "tokenUrl": "https://code.phanthy.com/oauth/token"
   }
 }
