@@ -7,6 +7,13 @@ function normalizeModelKey(value) {
   return value.trim().replace(/\s+/g, "");
 }
 
+// 从模型键提取供应商 id："openai/gpt-4o" → "openai"；没有 "/" 时整体作为 provider。
+function extractProvider(modelKey) {
+  if (!modelKey) return "";
+  const slashIndex = modelKey.indexOf("/");
+  return slashIndex >= 0 ? modelKey.slice(0, slashIndex).toLowerCase() : modelKey.toLowerCase();
+}
+
 // 将时间值安全转换为毫秒时间戳。
 function timeValue(value) {
   // 空值视为没有到期时间。
@@ -51,8 +58,17 @@ function actionMatchesContext(action, context = {}) {
 
 // 判断用户规则是否匹配当前候选、能力和调用入口。
 function ruleMatches(rule, model, context) {
-  // 模型白名单为空表示该能力/范围内全部模型。
-  if (Array.isArray(rule.models) && rule.models.length && !rule.models.map(normalizeModelKey).includes(model)) return false;
+  // 提取 provider：优先显式字段，兼容旧 schema 从 models[0] 自动提取。
+  let targetProvider = "";
+  if (typeof rule.provider === "string" && rule.provider.trim()) {
+    targetProvider = rule.provider.trim().toLowerCase();
+  } else if (Array.isArray(rule.models) && rule.models.length && typeof rule.models[0] === "string" && rule.models[0].trim()) {
+    targetProvider = extractProvider(rule.models[0].trim());
+  }
+  // provider 为空表示该规则未配置目标，不匹配任何候选。
+  if (!targetProvider) return false;
+  // 纯 provider 级匹配：提取候选供应商 id 与 targetProvider 对比。
+  if (extractProvider(model) !== targetProvider) return false;
   // 统一能力名的大小写、下划线和驼峰差异，例如 audioInput 与 audio_input。
   const normalizeCapability = (value) => String(value || "").toLowerCase().replace(/[\s_-]+/g, "");
   // 能力列表为空表示所有请求类型；否则必须匹配已识别的请求能力。
@@ -62,18 +78,6 @@ function ruleMatches(rule, model, context) {
     // 任一能力分组匹配即可。
     if (!rule.capabilities.some((capability) => normalizeCapability(capability) === target)) return false;
   }
-  // 混合组合中的追加模型属于适配器候选。
-  const isAdapter = context.kind === "adapter" || context.adapterModelKeys?.has(model);
-  // 未授权的原组合成员不接受任何手动规则。
-  if (!isAdapter && context.comboAuthorized === false) return false;
-  // 适配器总开关关闭时，追加候选也不接受手动规则。
-  if (isAdapter && context.applyToAdapters === false) return false;
-  // 组合规则只作用于原组合成员。
-  if (rule.scope === "combo" && (context.kind !== "combo" || isAdapter)) return false;
-  // 适配器规则只作用于适配器候选。
-  if (rule.scope === "adapter" && !isAdapter) return false;
-  // 指定组合名称时必须精确匹配。
-  if (Array.isArray(rule.comboNames) && rule.comboNames.length && !rule.comboNames.includes(context.comboName)) return false;
   // 其他情况匹配。
   return true;
 }
@@ -258,8 +262,10 @@ export function applyOptimizerPolicy(candidates, options = {}) {
     const actions = actionMap.get(model) || [];
     // 计算分数和命中的用户规则。
     const scored = scoreCandidate(model, context);
-    // 用户显式排除与 AI 暂停分开记录，便于解释。
+    // 用户显式排除（首选排除，fallback 里还留着）。
     const excludedByRule = rules.some((rule) => rule.action === "exclude" && ruleMatches(rule, model, context));
+    // 限流规则：完全排除，不进入 fallback 尾部。
+    const fullyExcludedByRule = rules.some((rule) => rule.action === "rateLimit" && ruleMatches(rule, model, context));
     return {
       candidate,
       model,
@@ -269,6 +275,7 @@ export function applyOptimizerPolicy(candidates, options = {}) {
       matchedRules: scored.matchedRules,
       paused: actions.some((action) => action.type === "pause_model"),
       excludedByRule,
+      fullyExcludedByRule,
       reasons: [...actions.map((action) => action.reason), ...scored.matchedRules.map((rule) => `${rule.name}: ${rule.action}`)].filter(Boolean),
     };
   });
@@ -276,10 +283,13 @@ export function applyOptimizerPolicy(candidates, options = {}) {
   const ordered = [...ranked].sort((a, b) => a.score - b.score || a.index - b.index);
   // AI 自动重排关闭时只按用户规则分排序，健康和评估分不参与。
   const ruleOrdered = [...ranked].sort((a, b) => a.ruleAdjustment - b.ruleAdjustment || a.index - b.index);
+  // 限流规则完全排除的候选，连 fallback 尾部都不进。
+  const fullyExcludedItems = ranked.filter((item) => item.fullyExcludedByRule);
+  const rankedForReorder = ranked.filter((item) => !item.fullyExcludedByRule);
   // 临时暂停和用户排除不删除候选，但在有可用候选时统一后置到 fallback 尾部。
   const isAvailable = (item) => !item.paused && !item.excludedByRule;
-  // 选择本次使用的基础顺序。
-  const baseOrdered = options.autoReorder === false ? ruleOrdered : ordered;
+  // 选择本次使用的基础顺序（已排除限流规则强制排除项）。
+  const baseOrdered = (options.autoReorder === false ? ruleOrdered : ordered).filter((item) => !item.fullyExcludedByRule);
   // 可用和冷却候选分别保持基础顺序。
   const available = baseOrdered.filter(isAvailable);
   const cooling = baseOrdered.filter((item) => !isAvailable(item));
@@ -290,10 +300,10 @@ export function applyOptimizerPolicy(candidates, options = {}) {
   // 路由器首选集合不包含冷却/排除项；全部不可用时才恢复完整候选。
   const primaryRanked = available.length ? available : reordered;
   const primary = primaryRanked.map((item) => item.candidate);
-  // 完整顺序始终包含所有唯一候选，保证首选失败后可继续 fallback。
+  // 完整顺序始终包含所有唯一候选，保证首选失败后可继续 fallback（但限流规则强制排除的不在其中）。
   const models = reordered.map((item) => item.candidate);
   // 生成排除/后置原因供日志和决策卡使用。
-  const excluded = ranked.filter((item) => item.paused || item.excludedByRule).map((item) => ({ model: item.model, paused: item.paused, excludedByRule: item.excludedByRule, reasons: item.reasons }));
+  const excluded = ranked.filter((item) => item.paused || item.excludedByRule || item.fullyExcludedByRule).map((item) => ({ model: item.model, paused: item.paused, excludedByRule: item.excludedByRule, fullyExcludedByRule: item.fullyExcludedByRule, reasons: item.reasons }));
   // 判断顺序是否真正变化。
   const changed = models.some((model, index) => model !== unique[index]) || primary.length !== models.length;
   // 返回路由结果。
