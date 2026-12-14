@@ -7,6 +7,13 @@
  * combo.js's existing reorderByCapabilities then floats a capable pool model to the
  * front only when none of the original models can handle the request — so this
  * never overrides a combo that already has a member covering the capability.
+ *
+ * Second role (issue #215): the same pool models are handed to the combo as
+ * LAST-RESORT seats (getCapabilityFallbackModels) — inserted before the first
+ * member that cannot read the request's media. A combo member that covers the
+ * capability keeps its seat and stays in front; but when it dies mid-request,
+ * the request still reaches a capable model instead of being degraded into one
+ * whose media was stripped.
  */
 import { getCapabilitiesForModel } from "../providers/capabilities.js";
 
@@ -83,6 +90,34 @@ function modelSatisfies(modelStr, requiredHard) {
   const model = slash > 0 ? modelStr.slice(slash + 1) : modelStr;
   const caps = getCapabilitiesForModel(provider, model);
   return requiredHard.every((c) => caps[c] === true);
+}
+
+// Public form of the check above (combo.js uses it to tell a capable member
+// from a media-stripping one).
+export function modelSatisfiesCapabilities(modelStr, requiredHard) {
+  if (!Array.isArray(requiredHard) || requiredHard.length === 0) return true;
+  return modelSatisfies(modelStr, requiredHard);
+}
+
+// Pool models that can serve EVERY required hard capability. They are the
+// last-resort seats for a request whose media the combo's own members cannot
+// all read (or whose capable member dies mid-request) — issue #215.
+export function getCapabilityFallbackModels(requiredCapabilities, settings) {
+  const hard = [...(requiredCapabilities || [])].filter((c) => HARD_CAPS.has(c));
+  if (hard.length === 0) return [];
+  const seen = new Set();
+  const out = [];
+  for (const cap of hard) {
+    const { enabled, models: pool } = getCapacityAdapterConfig(cap, settings);
+    if (!enabled) continue;
+    for (const m of pool) {
+      if (seen.has(m)) continue;
+      seen.add(m);
+      if (!modelSatisfies(m, hard)) continue;
+      out.push(m);
+    }
+  }
+  return out;
 }
 
 // Prepend capacity-adapter models as priority candidates when NONE of the
