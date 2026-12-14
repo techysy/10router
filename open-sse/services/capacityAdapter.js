@@ -112,6 +112,10 @@ function blockLength(content) {
   return 0;
 }
 
+const hasBlock = (m, type) => Array.isArray(m?.content) && m.content.some((b) => b?.type === type);
+const hasToolResult = (m) => m?.role === "tool" || hasBlock(m, "tool_result");
+const hasToolCall = (m) => (Array.isArray(m?.tool_calls) && m.tool_calls.length > 0) || hasBlock(m, "tool_use");
+
 // Trim history to fit a (possibly smaller) context window by dropping the MIDDLE.
 // Preserves: all system/instruction messages (head), and the trailing user run
 // carrying the media the switch happened for (tail). Older middle turns between
@@ -133,8 +137,11 @@ export function stripHistoryForContext(body, contextWindow) {
   const isAssistant = (r) => r === "assistant" || r === "model";
   let i = rest.length - 1;
   while (i >= 0 && !isAssistant(rest[i]?.role)) i--;
-  const tail = rest.slice(i + 1);          // current user turn (has media) — always kept
-  const older = rest.slice(0, i + 1);      // everything before it
+  // Current user turn (has media) — always kept. When it answers a tool call, the assistant
+  // message that issued the call stays with it: a tool_result without its tool_use is a 400.
+  const split = i >= 0 && hasToolResult(rest[i + 1]) ? i : i + 1;
+  const tail = rest.slice(split);
+  const older = rest.slice(0, split);      // everything before it
   if (older.length === 0) return body;
 
   const contentOf = (m) => m.content ?? m.parts;
@@ -151,6 +158,11 @@ export function stripHistoryForContext(body, contextWindow) {
   while (total > budgetChars && head.length > 0) {
     const dropped = head.pop();
     total -= blockLength(contentOf(dropped));
+  }
+
+  // A kept prefix must not end on a tool call whose result sits in the dropped middle.
+  if (head.length < older.length) {
+    while (head.length > 0 && hasToolCall(head[head.length - 1])) head.pop();
   }
 
   if (head.length === older.length) return body;
