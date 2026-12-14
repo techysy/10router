@@ -2,6 +2,7 @@
 // Driven by getCapabilitiesForModel: vision/audioInput/pdf. Replaces removed
 // media with a short text placeholder so messages never become empty.
 import { FORMATS } from "../formats.js";
+import { OPENAI_BLOCK, CLAUDE_BLOCK, RESPONSES_ITEM } from "../schema/index.js";
 
 // Placeholder text inserted where a media block was removed.
 // Current turn: explain the active model can't read what the user just sent.
@@ -44,17 +45,86 @@ function capForClaudeBlock(block) {
   return null;
 }
 
+// Responses content part -> required capability.
+function capForResponsesBlock(block) {
+  const t = block?.type;
+  if (t === RESPONSES_ITEM.INPUT_IMAGE) return "vision";
+  if (t === "input_file") return "pdf"; // no schema constant for the Responses file part
+  return null;
+}
+
+// Tool outputs carry their own payload array: Claude's tool_result.content and
+// Responses' function_call_output.output / custom_tool_call_output.output.
+// Media nested there is media the model is asked to read (issue #215) — it has
+// to be filtered with the same rules as top-level blocks, and its placeholder
+// has to land INSIDE the nested array (a tool result stays a tool result).
+const TOOL_OUTPUT_TYPES = new Set([
+  CLAUDE_BLOCK.TOOL_RESULT,
+  RESPONSES_ITEM.FUNCTION_CALL_OUTPUT,
+  RESPONSES_ITEM.CUSTOM_TOOL_CALL_OUTPUT,
+]);
+
+// A nested payload may mix block dialects (a Claude tool_result carrying
+// OpenAI-style parts, an OpenAI tool_result carrying Claude-style images), so
+// match every media shape we know — not only the outer format's.
+const NESTED_MEDIA_CAP = new Map([
+  [CLAUDE_BLOCK.IMAGE, "vision"],
+  [OPENAI_BLOCK.IMAGE_URL, "vision"],
+  [RESPONSES_ITEM.INPUT_IMAGE, "vision"],
+  [OPENAI_BLOCK.INPUT_AUDIO, "audioInput"],
+  [OPENAI_BLOCK.AUDIO_URL, "audioInput"],
+  [CLAUDE_BLOCK.DOCUMENT, "pdf"],
+  [OPENAI_BLOCK.FILE, "pdf"],
+  ["input_file", "pdf"], // no schema constant for the Responses file part
+]);
+
+function capForNestedBlock(block) {
+  return NESTED_MEDIA_CAP.get(block?.type) || null;
+}
+
+// Which key holds a tool output's nested payload (null = not a tool output /
+// payload is a plain string, nothing to recurse into).
+function nestedPayloadKey(block) {
+  if (!block || typeof block !== "object" || !TOOL_OUTPUT_TYPES.has(block.type)) return null;
+  if (Array.isArray(block.content)) return "content";
+  if (Array.isArray(block.output)) return "output";
+  return null;
+}
+
+// Filter one content array. Returns the kept blocks plus the capabilities that
+// had to be dropped (the caller injects one placeholder per kind).
+function filterContent(blocks, capOf, caps) {
+  const removed = new Set();
+  const out = [];
+  let changed = false;
+  for (const block of blocks) {
+    const cap = capOf(block);
+    if (cap && caps[cap] === false) { removed.add(cap); changed = true; continue; }
+    const key = nestedPayloadKey(block);
+    if (key) {
+      // The nested payload belongs to the current turn (a tool just handed it
+      // over), so it gets the explanatory placeholder.
+      const inner = filterContent(block[key], capForNestedBlock, caps);
+      if (inner.changed) {
+        changed = true;
+        const innerBlocks = [...inner.blocks];
+        for (const c of inner.removed) innerBlocks.push({ type: "text", text: ph(c, true) });
+        out.push({ ...block, [key]: innerBlocks });
+        continue;
+      }
+    }
+    out.push(block);
+  }
+  return { blocks: out, removed, changed };
+}
+
 // Filter an array of content blocks; drop unsupported, inject one placeholder per kind.
 // isLast = block belongs to the current user turn (picks the explanatory placeholder).
 function filterBlocks(blocks, capOf, caps, removed, isLast) {
-  const out = [];
-  for (const block of blocks) {
-    const cap = capOf(block);
-    if (cap && caps[cap] === false) { removed.add(cap); continue; }
-    out.push(block);
-  }
-  for (const cap of removed) out.push({ type: "text", text: ph(cap, isLast) });
-  return out;
+  const { blocks: filtered, removed: dropped } = filterContent(blocks, capOf, caps);
+  for (const cap of dropped) removed.add(cap);
+  for (const cap of removed) filtered.push({ type: "text", text: ph(cap, isLast) });
+  return filtered;
 }
 
 // OpenAI / OpenAI-compatible chat messages[].content[].
@@ -92,19 +162,30 @@ function stripClaude(body, caps) {
   });
 }
 
-// OpenAI Responses input[].content[] (input_image / input_file).
+// OpenAI Responses input[]: message items carry content[] (input_image /
+// input_file), tool outputs carry their payload in output[] (issue #215).
 function stripResponses(body, caps) {
   if (!Array.isArray(body.input)) return;
   const last = body.input.length - 1;
   body.input.forEach((item, i) => {
-    if (!Array.isArray(item.content)) return;
-    const removed = new Set();
-    item.content = item.content.filter((b) => {
-      const cap = b?.type === "input_image" ? "vision" : b?.type === "input_file" ? "pdf" : null;
-      if (cap && caps[cap] === false) { removed.add(cap); return false; }
-      return true;
-    });
-    for (const cap of removed) item.content.push({ type: "input_text", text: ph(cap, i === last) });
+    if (Array.isArray(item.content)) {
+      const removed = new Set();
+      item.content = item.content.filter((b) => {
+        const cap = capForResponsesBlock(b);
+        if (cap && caps[cap] === false) { removed.add(cap); return false; }
+        return true;
+      });
+      for (const cap of removed) item.content.push({ type: "input_text", text: ph(cap, i === last) });
+    }
+    if (TOOL_OUTPUT_TYPES.has(item?.type) && Array.isArray(item.output)) {
+      const removed = new Set();
+      item.output = item.output.filter((b) => {
+        const cap = capForResponsesBlock(b);
+        if (cap && caps[cap] === false) { removed.add(cap); return false; }
+        return true;
+      });
+      for (const cap of removed) item.output.push({ type: "input_text", text: ph(cap, i === last) });
+    }
   });
 }
 

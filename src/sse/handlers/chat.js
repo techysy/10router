@@ -24,7 +24,7 @@ import { upstreamResponseHeaders } from "open-sse/utils/upstreamHeaders.js";
 import { handleComboChat, handleFusionChat, detectRequiredCapabilities } from "open-sse/services/combo.js";
 import { runRouterDecision } from "./comboRouter.js";
 import { maybeCompactChatBody } from "../services/autoCompact.js";
-import { augmentModelsWithCapacityAdapter, withCapacityAdapterStripping, getActiveAdapterStrategy } from "open-sse/services/capacityAdapter.js";
+import { augmentModelsWithCapacityAdapter, withCapacityAdapterStripping, getActiveAdapterStrategy, getCapabilityFallbackModels } from "open-sse/services/capacityAdapter.js";
 import { handleBypassRequest } from "open-sse/utils/bypassHandler.js";
 import { HTTP_STATUS } from "open-sse/config/runtimeConfig.js";
 import { detectFormatByEndpoint } from "open-sse/translator/formats.js";
@@ -146,6 +146,13 @@ async function handleChatRequest(request, clientRawRequest = null) {
     const comboStrategy = comboSpecificStrategy || settings.comboStrategy || "fallback";
     const augmentedModels = augmentModelsWithCapacityAdapter(comboModels, requiredCapabilities, settings);
     const adapterAdded = augmentedModels.filter((m) => !comboModels.includes(m));
+    // Capacity-adapter pool models that can serve the request's capabilities.
+    // They join the combo as LAST-RESORT seats (before the first member that
+    // cannot read the media): the combo's own capable member keeps its seat, but
+    // a failing capable member no longer degrades the request into a
+    // media-stripped one (issue #215).
+    const capabilityFallbacks = getCapabilityFallbackModels(requiredCapabilities, settings);
+    const adapterModels = [...new Set([...adapterAdded, ...capabilityFallbacks])];
 
     if (comboStrategy === "fusion") {
       log.info("CHAT", `Combo "${modelStr}" with ${comboModels.length} models (strategy: fusion)`);
@@ -198,7 +205,7 @@ async function handleChatRequest(request, clientRawRequest = null) {
           models: ordered,
           handleSingleModel: withCapacityAdapterStripping(
             (b, m, seat) => handleSingleModelChat(b, m, clientRawRequest, request, apiKey, { comboSeat: true, comboLastSeat: seat?.lastSeat === true, routingIdentity, comboLegLabel: m }),
-            adapterAdded
+            adapterModels
           ),
           log,
           comboName: modelStr,
@@ -210,6 +217,7 @@ async function handleChatRequest(request, clientRawRequest = null) {
           comboStickyWindowMinutes,
           retryOnEmpty,
           retryOnEmptyLimit,
+          capabilityFallbacks,
         });
       }
       log.info("CHAT", `Combo "${modelStr}" router degraded → fallback order`);
@@ -222,7 +230,7 @@ async function handleChatRequest(request, clientRawRequest = null) {
       models: augmentedModels,
       handleSingleModel: withCapacityAdapterStripping(
         (b, m, seat) => handleSingleModelChat(b, m, clientRawRequest, request, apiKey, { comboSeat: true, comboLastSeat: seat?.lastSeat === true, routingIdentity, comboLegLabel: m }),
-        adapterAdded
+        adapterModels
       ),
       log,
       comboName: modelStr,
@@ -231,7 +239,8 @@ async function handleChatRequest(request, clientRawRequest = null) {
       comboStickyLimit,
       comboStickyWindowMinutes,
       retryOnEmpty,
-      retryOnEmptyLimit
+      retryOnEmptyLimit,
+      capabilityFallbacks
     });
   }
 
@@ -288,6 +297,9 @@ async function handleSingleModelChat(body, modelStr, clientRawRequest = null, re
       const requiredCapabilities = detectRequiredCapabilities(body);
       const augmentedModels = augmentModelsWithCapacityAdapter(comboModels, requiredCapabilities, chatSettings);
       const adapterAdded = augmentedModels.filter((m) => !comboModels.includes(m));
+      // Last-resort capable seats from the capacity-adapter pool (issue #215).
+      const capabilityFallbacks = getCapabilityFallbackModels(requiredCapabilities, chatSettings);
+      const adapterModels = [...new Set([...adapterAdded, ...capabilityFallbacks])];
 
       if (comboStrategy === "fusion") {
         log.info("CHAT", `Combo "${modelStr}" with ${comboModels.length} models (strategy: fusion)`);
@@ -319,7 +331,7 @@ async function handleSingleModelChat(body, modelStr, clientRawRequest = null, re
         models: augmentedModels,
         handleSingleModel: withCapacityAdapterStripping(
           (b, m, seat) => handleSingleModelChat(b, m, clientRawRequest, request, apiKey, { comboSeat: true, comboLastSeat: seat?.lastSeat === true, routingIdentity, comboLegLabel: m }),
-          adapterAdded
+          adapterModels
         ),
         log,
         comboName: modelStr,
@@ -328,7 +340,8 @@ async function handleSingleModelChat(body, modelStr, clientRawRequest = null, re
         comboStickyLimit,
         comboStickyWindowMinutes,
         retryOnEmpty,
-        retryOnEmptyLimit
+        retryOnEmptyLimit,
+        capabilityFallbacks
       });
     }
     log.warn("CHAT", "Unknown model", { model: modelStr });
