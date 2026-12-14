@@ -14,6 +14,7 @@ import { resolveKiroModels } from "open-sse/services/kiroModels.js";
 import { resolveKimchiModels } from "open-sse/services/kimchiModels.js";
 import { resolveQoderModels } from "open-sse/services/qoderModels.js";
 import { resolveQwenWorkModels } from "open-sse/services/qwenworkModels.js";
+import { resolvePhanthyCodeModels } from "open-sse/services/phanthycodeModels.js";
 import { resolveMeooModels } from "open-sse/services/meooModels.js";
 import { resolveDeepaiModels } from "open-sse/services/deepaiModels.js";
 import { resolveCopilotModels } from "open-sse/services/copilotModels.js";
@@ -76,6 +77,20 @@ const LIVE_MODEL_RESOLVERS = {
   },
   "qwenwork-cn": async (conn) => {
     const result = await resolveQwenWorkModels({
+      provider: conn.provider,
+      accessToken: conn.accessToken,
+      refreshToken: conn.refreshToken,
+      email: conn.email,
+      displayName: conn.displayName,
+      providerSpecificData: conn.providerSpecificData || {}
+    });
+    if (!result?.models?.length) return null;
+    return {
+      models: result.models.map((m) => ({ id: m.id, name: m.name })),
+    };
+  },
+  phanthycode: async (conn) => {
+    const result = await resolvePhanthyCodeModels({
       provider: conn.provider,
       accessToken: conn.accessToken,
       refreshToken: conn.refreshToken,

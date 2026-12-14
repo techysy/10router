@@ -42,6 +42,7 @@ import { getClixadUsage } from "./usage/clixad.js";
 import { getFreePiUsage } from "./usage/freepi.js";
 import { getLobsterAIUsage } from "./usage/lobsterai.js";
 import { getAtomCodeUsage } from "./usage/atomcode.js";
+import { getPhanthyCodeUsage } from "./usage/phanthycode.js";
 import { getTraeUsage } from "./usage/trae.js";
 import { getQuworkUsage } from "./usage/quwork.js";
 import { getXiaohuanxiongUsage } from "./usage/xiaohuanxiong.js";
@@ -160,6 +161,9 @@ const USAGE_HANDLERS = {
   lobsterai: (c) => getLobsterAIUsage(c.accessToken, c.proxyOptions),
   // AtomCode：CodingPlan status-v2 的滚动请求窗口（5h）+ 套餐到期日。
   atomcode: (c) => getAtomCodeUsage(c.accessToken, c.proxyOptions),
+  // PhanthyCode: quota read needs the full connection (device psd for
+  // signed requests), so the whole record rides as the third argument.
+  phanthycode: (c) => getPhanthyCodeUsage(c.accessToken, c.proxyOptions, c.connection),
   // 小浣熊：积分任务制（无签到/claim 端点），balance+tasks 两接口拼配额行。
   xiaohuanxiong: (c) => getXiaohuanxiongUsage(c.accessToken, c.proxyOptions),
   trae: (c) =>
@@ -192,6 +196,9 @@ export async function getUsageForProvider(connection, proxyOptions = null, optio
     // 由调用方提供，缺省时 handler 只读不写，功能不受影响。
     connectionId: connection.id,
     onRenewed: options.onRenewed,
+    // Full record for handlers that need more than the flattened ctx
+    // (phanthycode device-signed quota reads).
+    connection,
   });
 }
 

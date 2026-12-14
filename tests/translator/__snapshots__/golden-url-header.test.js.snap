@@ -1949,6 +1949,28 @@ exports[`GOLDEN buildHeaders (default executor providers) > perplexity-agent →
 }
 `;
 
+exports[`GOLDEN buildHeaders (default executor providers) > phanthycode → headers (apiKey / oauth) 1`] = `
+{
+  "apiKey": {
+    "Accept": "text/event-stream",
+    "Content-Type": "application/json",
+    "anthropic-version": "2023-06-01",
+    "x-api-key": "<CRED>",
+  },
+  "nonStream": {
+    "Content-Type": "application/json",
+    "anthropic-version": "2023-06-01",
+    "x-api-key": "<CRED>",
+  },
+  "oauth": {
+    "Accept": "text/event-stream",
+    "Content-Type": "application/json",
+    "anthropic-version": "2023-06-01",
+    "x-api-key": "<CRED>",
+  },
+}
+`;
+
 exports[`GOLDEN buildHeaders (default executor providers) > poolside → headers (apiKey / oauth) 1`] = `
 {
   "apiKey": {
@@ -3216,6 +3238,13 @@ exports[`GOLDEN buildUrl (default executor providers) > perplexity-agent → url
 {
   "nonStream": "https://api.perplexity.ai/v1/responses",
   "stream": "https://api.perplexity.ai/v1/responses",
+}
+`;
+
+exports[`GOLDEN buildUrl (default executor providers) > phanthycode → url (stream + non-stream) 1`] = `
+{
+  "nonStream": "https://code.phanthy.com/v1/messages?beta=true",
+  "stream": "https://code.phanthy.com/v1/messages?beta=true",
 }
 `;
 

@@ -46,6 +46,7 @@ import { AtomCodeExecutor } from "./atomcode.js";
 import { ClixadExecutor } from "./clixad.js";
 import { FreePiExecutor } from "./freepi.js";
 import { LobsterAIExecutor } from "./lobsterai.js";
+import { PhanthyCodeExecutor } from "./phanthycode.js";
 
 const executors = {
   antigravity: new AntigravityExecutor(),
@@ -61,6 +62,8 @@ const executors = {
   clixad: new ClixadExecutor(),
   freepi: new FreePiExecutor(),
   lobsterai: new LobsterAIExecutor(),
+  phanthycode: new PhanthyCodeExecutor(),
+  pc: new PhanthyCodeExecutor(), // Alias for phanthycode
   "gemini-cli": new GeminiCLIExecutor(),
   github: new GithubExecutor(),
   iflow: new IFlowExecutor(),
@@ -163,3 +166,4 @@ export { default as WindsurfExecutor } from "./windsurf.js";
 export { DevinCliExecutor } from "./devin-cli.js";
 export { CapyExecutor } from "./capy.js";
 export { AmazonQuickExecutor } from "./amazonquick.js";
+export { PhanthyCodeExecutor } from "./phanthycode.js";

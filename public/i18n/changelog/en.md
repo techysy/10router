@@ -4,6 +4,10 @@ User-facing highlights per release. See [CHANGELOG.md](https://github.com/techys
 
 ## Unreleased (ships with next release)
 
+### ✨ New
+
+- **PhanthyCode provider**: sign in with your PhanthyCode account via OAuth (alias `pc`) — paste the `code#state` string from the success page back into the dashboard. Live model catalog and quota included. Note: using a third-party client may violate PhanthyCode's terms and can get the account banned; the gateway must be the only refresher for the connection.
+
 ### 🎨 UI
 
 - **Active model families now counts a rolling 24 hours**: the "active model families" card on the Endpoint & Key page counts a rolling 24-hour window (now-24h ~ now) instead of the calendar day, and the label follows suit. The card no longer empties out and refills at local midnight. The per-key daily quota figures keep their local-midnight boundary.

@@ -10,6 +10,7 @@ import { resolveKiroModels } from "open-sse/services/kiroModels.js";
 import { resolveKimchiModels } from "open-sse/services/kimchiModels.js";
 import { resolveQoderModels } from "open-sse/services/qoderModels.js";
 import { resolveQwenWorkModels } from "open-sse/services/qwenworkModels.js";
+import { resolvePhanthyCodeModels } from "open-sse/services/phanthycodeModels.js";
 import { resolveMimoModels } from "open-sse/services/mimoModels.js";
 import { resolveMeooModels } from "open-sse/services/meooModels.js";
 import { resolveDeepaiModels } from "open-sse/services/deepaiModels.js";
@@ -225,6 +226,46 @@ const resolveQwenWorkCatalog = async (connection) => {
   } catch (error) {
     warning = `Failed to fetch QwenWork models: ${error.message}`;
     console.log("Failed to fetch QwenWork models dynamically, falling back to static:", error.message);
+  }
+  return { models: [], warning };
+};
+
+// PhanthyCode — OAuth-only provider; the live catalog rides the
+// connection's access token + device psd (phanthycodeModels). Bare
+// catalog ids, same rule as QwenWork above: consumers compose their
+// own "<alias>/<id>" prefix.
+const resolvePhanthyCodeCatalog = async (connection) => {
+  const credentials = {
+    provider: connection.provider,
+    accessToken: connection.accessToken,
+    refreshToken: connection.refreshToken,
+    email: connection.email,
+    displayName: connection.displayName,
+    providerSpecificData: connection.providerSpecificData || {},
+  };
+  let warning;
+  try {
+    const result = await resolvePhanthyCodeModels(credentials, { forceRefresh: true });
+    if (result?.models?.length) {
+      return {
+        models: result.models.map((m) => ({
+          id: m.id,
+          name: m.name,
+          contextLength: m.contextLength ?? m.contextWindow,
+          isVL: m.isVL,
+          isReasoning: m.isReasoning,
+          maxOutputTokens: m.maxOutputTokens ?? m.maxOutput,
+          description: m.description,
+          rateMultiplier: m.rateMultiplier,
+          originalRateMultiplier: m.originalRateMultiplier,
+          promotion: m.promotion,
+        })),
+      };
+    }
+    warning = "PhanthyCode returned no models; falling back to static catalog.";
+  } catch (error) {
+    warning = `Failed to fetch PhanthyCode models: ${error.message}`;
+    console.log("Failed to fetch PhanthyCode models dynamically, falling back to static:", error.message);
   }
   return { models: [], warning };
 };
@@ -535,6 +576,9 @@ const PROVIDER_MODELS_CONFIG = {
   },
   "qwenwork-cn": {
     customResolver: resolveQwenWorkCatalog,
+  },
+  phanthycode: {
+    customResolver: resolvePhanthyCodeCatalog,
   },
   // Meoo（秒悟）: two-stage auth — the gateway only accepts the per-project
   // service AK, which resolveMeooModels resolves / re-resolves through the
