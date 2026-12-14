@@ -3,6 +3,7 @@ import {
   getApiKeys, createApiKey,
   sumAllApiKeyTokensSince, getAllApiKeyEndpointDigests, localStartOfDayIso, localRolling24hIso, DAILY_LIMIT_MAX,
 } from "@/lib/localDb";
+import { KEYLESS_DIGEST_BUCKET } from "@/lib/db/repos/usageRepo.js";
 import { hashApiKey } from "@/lib/db/crypto/apiKeyIdentity.js";
 import { getConsistentMachineId } from "@/shared/utils/machineId";
 
@@ -38,6 +39,10 @@ function parseDailyTokenLimit(raw) {
 //                  "active model families" card. A rolling window keeps the
 //                  card populated across midnight instead of emptying and
 //                  refilling at 00:00.
+// - `keylessDigest` = the same digest for usage rows that carry no API key
+//                  (synced/imported usage, e.g. the Mirasim ledger). Those rows
+//                  can never belong to a key, so they are returned beside the
+//                  per-key digests instead of being dropped.
 export async function GET() {
   try {
     const keys = await getApiKeys();
@@ -45,10 +50,14 @@ export async function GET() {
     const digestSince = localRolling24hIso();
     let usageByHash = new Map();
     let endpointDigests = {};
+    let keylessDigest = null;
     try {
       const rows = await sumAllApiKeyTokensSince(since);
       usageByHash = new Map(rows.map((r) => [r.apiKeyHash, r.tokens]));
-      endpointDigests = await getAllApiKeyEndpointDigests(digestSince);
+      const digests = await getAllApiKeyEndpointDigests(digestSince);
+      keylessDigest = digests[KEYLESS_DIGEST_BUCKET] || null;
+      delete digests[KEYLESS_DIGEST_BUCKET];
+      endpointDigests = digests;
     } catch (error) {
       console.log("Error aggregating per-key usage:", error);
     }
@@ -63,7 +72,7 @@ export async function GET() {
         endpointDigest: endpointDigests[hash] || null,
       };
     });
-    return NextResponse.json({ keys: out });
+    return NextResponse.json({ keys: out, keylessDigest });
   } catch (error) {
     console.log("Error fetching keys:", error);
     return NextResponse.json({ error: "Failed to fetch keys" }, { status: 500 });

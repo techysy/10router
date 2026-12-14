@@ -84,10 +84,16 @@ function activeModelFamily(raw, display) {
   return { icon: null, label: "Other" };
 }
 
-function ActiveModelsDigestCard({ keys }) {
+function ActiveModelsDigestCard({ keys, keylessDigest }) {
   const models = new Map();
+  // Per-key digests, then the keyless digest (synced/imported usage that has no
+  // API key and therefore no row in `keys`) flattened the same way.
+  const digests = [];
   for (const k of keys || []) {
-    const digest = k.endpointDigest;
+    if (k.endpointDigest) digests.push(k.endpointDigest);
+  }
+  if (keylessDigest) digests.push(keylessDigest);
+  for (const digest of digests) {
     if (!digest?.activeEndpoints) continue;
     for (const e of digest.endpoints || []) {
       for (const m of e.models || []) {
@@ -202,6 +208,9 @@ function translateKeyName(name) {
 
 export default function APIPageClient({ machineId }) {
   const [keys, setKeys] = useState([]);
+  // Digest for usage rows without an API key (synced/imported usage) — it has
+  // no key row to ride on, so /api/keys returns it beside the per-key digests.
+  const [keylessDigest, setKeylessDigest] = useState(null);
   const [loading, setLoading] = useState(true);
   const [showAddModal, setShowAddModal] = useState(false);
   const [newKeyName, setNewKeyName] = useState("");
@@ -321,6 +330,7 @@ export default function APIPageClient({ machineId }) {
         if (!res.ok) return;
         const data = await res.json();
         if (Array.isArray(data.keys)) setKeys(data.keys);
+        setKeylessDigest(data.keylessDigest || null);
       } catch { /* keep the last painted rows */ }
     };
     const id = setInterval(() => { if (!document.hidden) refreshDigest(); }, 60000);
@@ -512,6 +522,7 @@ export default function APIPageClient({ machineId }) {
         if (keysRes.ok) {
           const keysData = await keysRes.json();
           setKeys(keysData.keys || []);
+          setKeylessDigest(keysData.keylessDigest || null);
         }
         setRotatedKeysSummary(data);
       }
@@ -529,6 +540,7 @@ export default function APIPageClient({ machineId }) {
         const res = await fetch("/api/keys");
         if (!res.ok) return [];
         const data = await res.json();
+        setKeylessDigest(data.keylessDigest || null);
         return data.keys || [];
       };
 
@@ -1098,7 +1110,7 @@ export default function APIPageClient({ machineId }) {
       {/* Gateway status bar: live requests / today / next reset at a glance */}
       <GatewayStatusBar />
 
-      <ActiveModelsDigestCard keys={keys} />
+      <ActiveModelsDigestCard keys={keys} keylessDigest={keylessDigest} />
 
       {/* Endpoint Card */}
       <Card>
