@@ -26,6 +26,7 @@ import { runRouterDecision } from "./comboRouter.js";
 import { maybeCompactChatBody } from "../services/autoCompact.js";
 import { augmentModelsWithCapacityAdapter, withCapacityAdapterStripping, getActiveAdapterStrategy } from "open-sse/services/capacityAdapter.js";
 import { optimizeCandidates } from "../services/optimizerRuntime.js";
+import { buildRateLimitCoolingResponse } from "open-sse/services/modelRateLimitCooldown.js";
 import { handleBypassRequest } from "open-sse/utils/bypassHandler.js";
 import { HTTP_STATUS } from "open-sse/config/runtimeConfig.js";
 import { detectFormatByEndpoint } from "open-sse/translator/formats.js";
@@ -173,12 +174,14 @@ async function handleChatRequest(request, clientRawRequest = null) {
     const optimizerRisks = new Map((optimized.excluded || []).map((item) => [item.model, { paused: item.paused, excludedByRule: item.excludedByRule, reasons: item.reasons }]));
     // 有候选被后置时记录脱敏原因，不打印请求正文。
     if (optimized.excluded?.length) log.info("OPTIMIZER", `Combo "${modelStr}" deprioritized ${optimized.excluded.length} cooling model(s); fallback preserved`);
+    // 全部候选处于限流冷却且不允许最后兜底时，不调用 router、fusion 或任何上游模型。
+    if (optimized.rateLimitAllCooling) return buildRateLimitCoolingResponse(optimized.rateLimit);
 
     if (comboStrategy === "fusion") {
-      log.info("CHAT", `Combo "${modelStr}" with ${comboModels.length} models (strategy: fusion)`);
+      log.info("CHAT", `Combo "${modelStr}" with ${optimizedModels.length} models (strategy: fusion)`);
       return handleFusionChat({
         body,
-        models: comboModels,
+        models: optimizedModels,
         handleSingleModel: (b, m, isPanel) => {
           let cleanRawReq = clientRawRequest;
           if (isPanel && clientRawRequest) {
@@ -189,6 +192,7 @@ async function handleChatRequest(request, clientRawRequest = null) {
         },
         log,
         comboName: modelStr,
+        modelRateLimitPolicy: optimized.rateLimitPolicy,
         judgeModel: comboStrategies[modelStr]?.judgeModel,
         tuning: comboStrategies[modelStr]?.fusionTuning,
       });
@@ -206,7 +210,8 @@ async function handleChatRequest(request, clientRawRequest = null) {
     // member answers, then that member runs the normal combo pipeline. A
     // failed / off-catalog / timed-out decision degrades to the untouched
     // fallback order — the advisory call never takes availability down.
-    if (comboStrategy === "router") {
+    // 首选集合为空说明所有主选模型都在冷却，不再让 router 从空名单中决策；完整 fallback 仍可使用未冷却的后置候选。
+    if (comboStrategy === "router" && routerCandidates.length > 0) {
       const routerModel = comboStrategies[modelStr]?.routerModel;
       const picked = await runRouterDecision({
         routerModel,
@@ -239,6 +244,7 @@ async function handleChatRequest(request, clientRawRequest = null) {
           retryOnEmpty,
           retryOnEmptyLimit,
           optimizerDeferredModels: optimized.excluded?.map((item) => item.model) || [],
+          modelRateLimitPolicy: optimized.rateLimitPolicy,
         });
       }
       log.info("CHAT", `Combo "${modelStr}" router degraded → fallback order`);
@@ -262,6 +268,7 @@ async function handleChatRequest(request, clientRawRequest = null) {
       retryOnEmpty,
       retryOnEmptyLimit,
       optimizerDeferredModels: optimized.excluded?.map((item) => item.model) || [],
+      modelRateLimitPolicy: optimized.rateLimitPolicy,
     });
   }
 
@@ -277,6 +284,8 @@ async function handleChatRequest(request, clientRawRequest = null) {
       internal: optimizerInternal,
       targetCapability: optimizerCapability,
     });
+    // 适配器候选全部冷却时直接返回，不再请求原模型或适配器。
+    if (optimizedSolo.rateLimitAllCooling) return buildRateLimitCoolingResponse(optimizedSolo.rateLimit);
     log.info("CHAT", `Capacity adapter for [${[...requiredCapabilities].join(",")}] on "${modelStr}" → trying ${optimizedSolo.models.join(", ")}`);
     return handleComboChat({
       body,
@@ -289,6 +298,7 @@ async function handleChatRequest(request, clientRawRequest = null) {
       comboName: modelStr,
       comboStrategy: getActiveAdapterStrategy(requiredCapabilities, settings),
       optimizerDeferredModels: optimizedSolo.excluded?.map((item) => item.model) || [],
+      modelRateLimitPolicy: optimizedSolo.rateLimitPolicy,
     });
   }
 
@@ -339,12 +349,14 @@ async function handleSingleModelChat(body, modelStr, clientRawRequest = null, re
         internal: optimizerInternal,
         targetCapability: optimizerCapability,
       });
+      // 递归入口同样在全部冷却时快速失败，且 fusion 使用剔除冷却成员后的名单。
+      if (optimized.rateLimitAllCooling) return buildRateLimitCoolingResponse(optimized.rateLimit);
 
       if (comboStrategy === "fusion") {
-        log.info("CHAT", `Combo "${modelStr}" with ${comboModels.length} models (strategy: fusion)`);
+        log.info("CHAT", `Combo "${modelStr}" with ${optimized.models.length} models (strategy: fusion)`);
         return handleFusionChat({
           body,
-          models: comboModels,
+          models: optimized.models,
           handleSingleModel: (b, m, isPanel) => {
             let cleanRawReq = clientRawRequest;
             if (isPanel && clientRawRequest) {
@@ -355,6 +367,7 @@ async function handleSingleModelChat(body, modelStr, clientRawRequest = null, re
           },
           log,
           comboName: modelStr,
+          modelRateLimitPolicy: optimized.rateLimitPolicy,
           judgeModel: comboStrategies[modelStr]?.judgeModel,
           tuning: comboStrategies[modelStr]?.fusionTuning,
         });
@@ -381,6 +394,7 @@ async function handleSingleModelChat(body, modelStr, clientRawRequest = null, re
         retryOnEmpty,
         retryOnEmptyLimit,
         optimizerDeferredModels: optimized.excluded?.map((item) => item.model) || [],
+        modelRateLimitPolicy: optimized.rateLimitPolicy,
       });
     }
     log.warn("CHAT", "Unknown model", { model: modelStr });

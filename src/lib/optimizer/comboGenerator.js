@@ -990,6 +990,34 @@ export function generateComboPreview(options = {}) {
   });
   // 按候选建立最近评估索引。
   indexAssessments(assessments, candidates);
+  // 过滤：排除有「直接 text 能力评估」且最近明确失败的不可用模型。
+  // text 是最基础的可用性探针——能过 text probe 就证明路由可达。
+  // 只排除 fail/failed/unsupported（模型不存在、鉴权错误等永久问题）；
+  // 不排除 rate_limited/timeout（临时问题）、不排除只有 reusedFrom/目录声明的新模型。
+  const availableCandidates = [];
+  for (const candidate of candidates) {
+    // 读取 text 能力最近评估。
+    const textRow = candidate.latestAssessments.get("text");
+    // 没有 text 评估或只有复用记录 → 不排除（保守，让目录声明的新模型有机会）。
+    if (!textRow || textRow.reusedFrom) {
+      availableCandidates.push(candidate);
+      continue;
+    }
+    // 读取状态。
+    const textStatus = normalizeCapability(textRow.status || "unknown");
+    // 明确失败且是直接评估 → 排除。
+    // 覆盖的状态：fail/failed（探针明确失败）、unsupported（能力不支持）、error（异常错误）。
+    // 保留的状态：pass（通过）、unknown（不确定）、rate_limited（临时限流）、timeout（临时超时）。
+    if (textStatus === "fail" || textStatus === "failed" || textStatus === "unsupported" || textStatus === "error") {
+      excluded.push({ model: candidate.id, reason: "unavailable_failed_probe" });
+      continue;
+    }
+    // 通过（pass）、限流（rate_limited）、超时（timeout）等 → 保留。
+    availableCandidates.push(candidate);
+  }
+  // 用过滤后的候选列表继续后续流程。
+  candidates.length = 0;
+  for (const candidate of availableCandidates) candidates.push(candidate);
   // 建立近期流量索引。
   const trafficIndex = indexTrafficStats(input.trafficStats);
   // 逐个读取目录能力并计算证据等级。
