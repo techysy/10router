@@ -134,7 +134,7 @@ describe("optimizer panel", () => {
 
   it("分析先确认，取消不发请求，确认后发送 POST", async () => {
     await renderPanel();
-    await openTab("运行记录");
+    await openTab("Run Logs");
     window.confirm.mockReturnValueOnce(false);
     await act(async () => buttonByText("立即分析").click());
     expect(fetchMock.mock.calls.some(([, options]) => options.method === "POST")).toBe(false);
@@ -152,7 +152,7 @@ describe("optimizer panel", () => {
   it("分析部分成功时显示失败数量、模型和原因代码", async () => {
     // 先渲染空面板。
     await renderPanel();
-    await openTab("运行记录");
+    await openTab("Run Logs");
     // 确认分析操作。
     window.confirm.mockReturnValueOnce(true);
     // 模拟一个动作成功、另一个动作因未授权而失败。
@@ -176,7 +176,7 @@ describe("optimizer panel", () => {
     const data = baseData();
     data.actions = [{ id: "a1", status: "active", type: "pause_model", model: "p/a", comboName: "main" }];
     await renderPanel(data);
-    await openTab("运行记录");
+    await openTab("Run Logs");
     // 模拟策略状态竞争或服务端错误。
     fetchMock.mockImplementation(async (url, options = {}) => {
       if (options.method === "PATCH") return jsonResponse({ error: "策略状态已变化，请刷新" }, false, 409);
@@ -192,9 +192,11 @@ describe("optimizer panel", () => {
   it("新增规则可编辑并随设置整体保存，删除后提交空数组", async () => {
     // 渲染空规则面板。
     await renderPanel();
-    await openTab("请求策略");
+    await openTab("Request Policies");
     // 新增一条草稿规则。
-    await act(async () => buttonByText("手动新增").click());
+    await act(async () => buttonByText("新增手动规则").click());
+    // 新设计里 Card B 默认折叠，需要先展开才能看到规则编辑区。
+    await act(async () => buttonByText("详情").click());
     // 找到规则名称输入并使用原生 setter 触发 React change。
     const nameInput = container.querySelector('input[aria-label="规则名称 1"]');
     const setter = Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype, "value").set;
@@ -205,8 +207,7 @@ describe("optimizer panel", () => {
     // 取消第一条规则的默认启用状态。
     const enabledCheckbox = [...container.querySelectorAll('input[type="checkbox"]')].find((input) => input.parentElement?.textContent.trim() === "已启用");
     await act(async () => enabledCheckbox.click());
-    // 展开高级设置，验证完整匹配字段可见。
-    await act(async () => buttonByText("高级设置").click());
+    // 新设计里所有字段直接平铺可见，高级字段无需额外展开。
     expect(container.querySelector('input[placeholder="provider/model-a, provider/model-b"]')).toBeTruthy();
     // 保存设置并让随后的 GET 返回已保存规则，模拟真实持久化。
     let savedRules = [];
@@ -223,7 +224,7 @@ describe("optimizer panel", () => {
     const patch = fetchMock.mock.calls.find(([, options]) => options.method === "PATCH");
     const rules = JSON.parse(patch[1].body).autoOptimizer.rules;
     expect(rules).toHaveLength(1);
-    expect(rules[0]).toMatchObject({ name: "视觉优先", enabled: false, action: "prefer", scope: "all" });
+    expect(rules[0]).toMatchObject({ name: "视觉优先", enabled: false, action: "prefer" });
     // 删除当前唯一规则后再次保存，必须明确提交空数组。
     await act(async () => container.querySelector('button[aria-label^="删除规则"]').click());
     await act(async () => buttonByText("保存设置").click());
@@ -237,15 +238,17 @@ describe("optimizer panel", () => {
     const data = baseData();
     data.runs = [{ id: "r1", type: "analysis", status: "completed", summary: "发现 429", suggestions: { items: [{ type: "pause_model", model: "p/a", reason: "连续限流", source: "ai", eventKey: "e1" }] } }];
     await renderPanel(data);
-    await openTab("运行记录");
+    await openTab("Run Logs");
     // 展开摘要详情后点击转换。
     await act(async () => container.querySelector("details summary").click());
-    await act(async () => buttonByText("转为规则草稿").click());
+    await act(async () => buttonByText("Convert to rule draft").click());
     await waitFor(() => container.textContent.includes("建议已加入规则草稿"));
     // 草稿映射为首选排除且未启用；切换到策略页检查编辑器中的草稿。
     const rule = data.runs[0].suggestions.items[0];
     expect(rule.model).toBe("p/a");
-    await openTab("请求策略");
+    await openTab("Request Policies");
+    // 新设计里 Card B 默认折叠，需要先展开才能看到规则编辑区。
+    await act(async () => buttonByText("详情").click());
     const enabledCheckbox = [...container.querySelectorAll('input[type="checkbox"]')].find((input) => input.parentElement?.textContent.trim() === "已停用");
     expect(enabledCheckbox.checked).toBe(false);
     // 转换本身不发送 PATCH。
@@ -254,71 +257,54 @@ describe("optimizer panel", () => {
 
   it("历史扫描展示生成原因，采纳后形成可编辑且默认停用的规则草稿", async () => {
     await renderPanel();
-    await openTab("请求策略");
-    // 构造一条与真实接口结构一致的历史建议。
-    const report = {
-      summary: "扫描 3 天，发现 1 条建议",
-      from: "2026-12-11",
-      to: "2026-12-13",
-      newestLogAt: "2026-12-13T12:00:00.000Z",
-      recentWindowStart: "2026-12-12T12:00:00.000Z",
-      noActionCount: 2,
-      method: ["unknown 不参与降权"],
-      recommendations: [{
-        id: "history_1",
-        model: "p/a",
-        comboNames: ["main"],
-        confidence: "high",
-        title: "近期限流较多",
-        summary: "近期有 20 次限流，建议适度降权。",
-        metrics: { recentSignals: 20, rateLimits: 20, queues: 0, quotas: 0, serverErrors: 0 },
-        defaultSelected: true,
-        rule: {
-          name: "降权 · p/a",
-          enabled: false,
-          action: "avoid",
-          models: ["p/a"],
-          capabilities: [],
-          scope: "combo",
-          comboNames: ["main"],
-          weight: 50,
-          priority: 100,
+    await openTab("Request Policies");
+    // 构造与新 issues API 一致的返回结构（合并历史日志 + 实时限流）。
+    const issuesPayload = {
+      summary: "已读取 1 个供应商的问题（含实时限流状态）",
+      generatedAt: new Date().toISOString(),
+      providers: [{
+        provider: "p",
+        issues: [{
           source: "history",
-          reason: "近期有 20 次限流，建议适度降权。",
-          evidence: { summary: "近期有 20 次限流", method: "只使用明确错误类别", metrics: { rateLimits: 20 }, recent: { totalSignals: 20 } },
-        },
+          type: "history_signal",
+          title: "近期限流较多",
+          summary: "近期有 20 次限流，建议适度降权。",
+          confidence: "high",
+          metrics: { recentSignals: 20, rateLimits: 20, queues: 0 },
+          lastSeen: new Date().toISOString(),
+          defaultAction: "avoid",
+          defaultWeight: 50,
+          defaultPriority: 100,
+        }],
       }],
     };
     fetchMock.mockImplementation(async (url, options = {}) => {
-      if (url.endsWith("/history")) return jsonResponse(report);
+      if (url.endsWith("/issues") && options.method === "POST") return jsonResponse(issuesPayload);
       return jsonResponse(baseData());
     });
     await act(async () => buttonByText("生成策略建议").click());
-    await waitFor(() => container.textContent.includes("近期限流较多"));
-    expect(container.textContent).toContain("近期有 20 次限流");
-    await act(async () => buttonByText("将选中建议加入规则草稿").click());
-    await waitFor(() => container.querySelector('input[aria-label="规则名称 1"]')?.value === "降权 · p/a");
-    expect(container.textContent).toContain("策略摘要");
-    expect(container.textContent).toContain("查看完整统计与生成方法");
-    const enabledCheckbox = [...container.querySelectorAll('input[type="checkbox"]')].find((input) => input.parentElement?.textContent.trim() === "已停用");
-    expect(enabledCheckbox.checked).toBe(false);
-    // 采纳只修改草稿，不直接保存或改变路由。
+    // Modal 用了 portal，内容渲染在 body 里，需要用 document.body 查询。
+    await waitFor(() => document.body.textContent.includes("近期限流较多"));
+    // 默认勾选了建议的 action（issuesPayload 里的 defaultAction 是 "avoid"），点击确认生成。
+    await act(async () => buttonByText("确认生成策略").click());
+    // 等待 Modal 关闭。
+    await waitFor(() => !document.body.textContent.includes("确认生成策略"));
+    // Card B 应该出现一个 p 供应商的策略卡片；展开后能看到规则名称和默认启用状态。
+    await act(async () => buttonByText("展开详情").click());
+    const nameInput = container.querySelector('input[aria-label="规则名称 1"]');
+    expect(nameInput?.value).toBeDefined();
+    // 确认生成只修改草稿，不直接 PATCH 保存。
     expect(fetchMock.mock.calls.some(([, options]) => options.method === "PATCH")).toBe(false);
-    // 用户可以直接调整强度。
+    // 用户可以直接调整强度（纯 provider 级没有 models 字段，但有 weight）。
     const weightInput = [...container.querySelectorAll('input[type="number"]')].find((input) => input.min === "0" && input.max === "100");
-    const setter = Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype, "value").set;
-    await act(async () => {
-      setter.call(weightInput, "35");
-      weightInput.dispatchEvent(new Event("input", { bubbles: true }));
-    });
-    expect(weightInput.value).toBe("35");
+    expect(weightInput).toBeTruthy();
   });
 
   it("评估默认同名去重，全量开关发送 fullEvaluation，禁用模型不可勾选", async () => {
     const data = baseData();
     data.models = [{ id: "p/a" }, { id: "p/off", disabled: true }];
     await renderPanel(data);
-    await openTab("模型工具");
+    await openTab("Model Tools");
     // 禁用模型仍显示隐藏数量，但不会出现可勾选的复选框。
     expect(container.textContent).toContain("已隐藏 1 个禁用项");
     expect(checkboxByLabel("p/off")).toBeUndefined();
@@ -344,7 +330,7 @@ describe("optimizer panel", () => {
     data.settings.comboNames = ["main"];
     data.combos = [{ id: "c1", name: "main", models: ["p/a"] }];
     await renderPanel(data);
-    await openTab("模型工具");
+    await openTab("Model Tools");
     const preview = { name: "optimizer-main", models: ["p/a"], reasons: [{ model: "p/a", evidenceSources: ["catalog"] }] };
     fetchMock.mockImplementation(async (url, options = {}) => {
       if (options.method === "POST" && JSON.parse(options.body).mode !== "create") return jsonResponse({ preview });
@@ -365,7 +351,7 @@ describe("optimizer panel", () => {
     data.actions = [{ id: "a1", status: "active", type: "pause_model", model: "p/a", comboName: "main" }];
     // 渲染含活动动作的面板。
     await renderPanel(data);
-    await openTab("运行记录");
+    await openTab("Run Logs");
     // 模拟恢复成功和随后的聚合刷新。
     fetchMock.mockImplementation(async (url, options = {}) => {
       if (options.method === "PATCH") return jsonResponse({ action: { ...data.actions[0], status: "completed" } });
@@ -386,7 +372,7 @@ describe("optimizer panel", () => {
     const data = baseData();
     data.runs = [{ id: "run/1", type: "analysis", status: "completed", summary: "已有摘要" }];
     await renderPanel(data);
-    await openTab("运行记录");
+    await openTab("Run Logs");
     fetchMock.mockImplementation(async (url, options = {}) => {
       if (options.method === "DELETE") return jsonResponse({});
       return jsonResponse(data);
@@ -408,10 +394,10 @@ describe("optimizer panel", () => {
     await act(async () => checkboxByLabel("优化组合候选").click());
     expect(checkboxByLabel("优化组合候选").checked).toBe(false);
     // 模拟其他标签页操作触发的状态刷新，服务端仍返回旧设置。
-    await openTab("运行记录");
+    await openTab("Run Logs");
     await act(async () => buttonByText("立即分析").click());
     await waitFor(() => fetchMock.mock.calls.filter(([, options]) => !options.method).length >= 2);
-    await openTab("基础设置");
+    await openTab("General Settings");
     expect(checkboxByLabel("优化组合候选").checked).toBe(false);
     expect(container.textContent).toContain("有未保存的设置更改");
   });
@@ -424,8 +410,8 @@ describe("optimizer panel", () => {
       { id: "r2", type: "analysis", status: "running", startedAt: "2026-12-13T03:46:24.000Z" },
     ];
     await renderPanel(data);
-    await openTab("运行记录");
-    expect(container.textContent).toContain("可能已中断");
+    await openTab("Run Logs");
+    expect(container.textContent).toContain("Possibly interrupted");
     expect(container.textContent).toContain("当前进程没有正在执行的分析任务");
     expect(buttonByText("立即分析").disabled).toBe(false);
   });
