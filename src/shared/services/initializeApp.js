@@ -196,6 +196,13 @@ async function runHeavyStartup() {
       .catch((e) => console.log("[QuworkCheckin] scheduler start failed:", e.message));
   }
 
+  // 商汤小浣熊每日积分签到（v2 prepare+claim；服务端只走无验证码直领路径）。
+  if (settings.xiaohuanxiongCheckin === true) {
+    import("@/sse/services/xiaohuanxiongCheckin.js")
+      .then(({ startXiaohuanxiongCheckin }) => startXiaohuanxiongCheckin())
+      .catch((e) => console.log("[XiaohuanxiongCheckin] scheduler start failed:", e.message));
+  }
+
   // LobsterAI（有道龙虾）每日积分礼 auto check-in (client-activity context
   // gate: claimedToday → skip). Opt-in; token renewal on 401 inside the claim.
   if (settings.lobsteraiCheckin === true) {
