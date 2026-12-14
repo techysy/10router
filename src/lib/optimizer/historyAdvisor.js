@@ -248,11 +248,13 @@ export function buildHistoryStrategy(options = {}) {
     // 生成保存到规则中的方法说明。
     const method = `仅分析当前组合成员的明确错误类别；普通 unknown 日志不参与降权。阈值：近期限流/排队至少 3 次，或服务端错误至少 3 次；历史异常未复现只观察。窗口：${options.from || "未知"} 至 ${options.to || "未知"}。`;
     // 构造可编辑规则草稿，默认停用，由用户确认后保存启用。
+    // 纯 provider 级：从 bucket.provider 取，或从 model 字符串的 "/" 前半段提取。
+    const provider = bucket.provider || (model.includes("/") ? model.slice(0, model.indexOf("/")) : model);
     const rule = {
-      name: `${choice.action === "observe" ? "观察" : "降权"} · ${model}`.slice(0, 80),
+      name: `${choice.action === "observe" ? "观察" : "降权"} · ${provider}`.slice(0, 80),
       enabled: false,
       action: choice.action,
-      models: [model],
+      provider,
       capabilities: [],
       scope: "combo",
       comboNames,
