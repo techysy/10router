@@ -538,5 +538,17 @@
   "Vision score": "画像スコア",
   "Audio score": "音声スコア",
   "Scores are stored in optimizer settings and override assessment records and built-in defaults. Leave a field empty to keep the existing value.": "スコアは最適化設定に保存され、評価記録と内蔵の既定値より優先されます。空欄の項目は上書きしません。",
-  "Composite score; click to edit composite, vision and audio": "総合スコア。クリックすると総合・画像・音声スコアを編集できます"
+  "Composite score; click to edit composite, vision and audio": "総合スコア。クリックすると総合・画像・音声スコアを編集できます",
+  "Score tiers": "スコア区分",
+  "High tier": "高",
+  "Mid tier": "中",
+  "Low tier": "低",
+  "Below 60": "60 未満",
+  "No score": "スコアなし",
+  "Evaluating; current score {score}": "評価中、現在のスコア {score}",
+  "High tier 80–89 (Pro / Max / flagship; 90+ uses the same style)": "高 80–89（Pro / Max / フラッグシップ。90 以上も同スタイル）",
+  "Mid tier 70–79 (Flash / mainstream / value)": "中 70–79（Flash / 主力 / コスパ重視）",
+  "Low tier 60–69 (Lite / previous gen / basic)": "低 60–69（Lite / 旧世代 / ベーシック）",
+  "Below 60 (needs caution)": "60 未満（要注意）",
+  "No score yet; click any badge to add one": "スコア未設定。バッジをクリックして入力できます"
 }
