@@ -1,6 +1,6 @@
 // 优化器请求侧内存快照：后台刷新数据库，聊天热路径同步读取。
 import { applyOptimizerPolicy } from "open-sse/services/optimizerPolicy.js";
-import { inspectModelRateLimits, normalizeRateLimitProvider } from "open-sse/services/modelRateLimitCooldown.js";
+import { inspectModelRateLimits, listProviderRateLimits, normalizeRateLimitProvider } from "open-sse/services/modelRateLimitCooldown.js";
 
 // 使用 global 防止 Next.js 开发热重载产生多份状态。
 if (!global._optimizerRuntimeState) {
@@ -130,6 +130,30 @@ function applyCooldown(result, candidates, context, settings, comboAllowed) {
   };
 }
 
+// 给自动限流规则注入实时窗口：cooldownSeconds 为 0 时，按供应商最近一次限流信号算出截止时间。
+// 手动填写时长（>0）的规则完全由配置决定，不在这里改写。
+function withRateLimitWindows(rules = [], settings = {}) {
+  // 关闭实时冷却时不注入自动窗口，手动时长仍然生效。
+  if (settings.rateLimitCooldownEnabled === false) return rules;
+  // 读取当前进程内的供应商冷却记录，并把别名归一化为正式供应商 ID。
+  const records = new Map(listProviderRateLimits().map((record) => [normalizeRateLimitProvider(record.provider), record]));
+  // 只改写自动模式的限流规则。
+  return rules.map((rule) => {
+    // 非限流规则和手动时长规则保持原样。
+    if (!rule || rule.action !== "rateLimit" || Number(rule.cooldownSeconds) > 0) return rule;
+    // 读取该供应商的实时信号；没有活跃冷却时规则暂不排除任何候选。
+    const record = records.get(normalizeRateLimitProvider(rule.provider));
+    if (!record?.active) return rule;
+    // record.expiresAt 已由 Retry-After 或 baseSeconds × multiplier^(n-1) 算出，并夹在 maxSeconds 内。
+    return {
+      ...rule,
+      activeRateLimitUntil: new Date(record.expiresAt).toISOString(),
+      rateLimitSeconds: Math.ceil(record.cooldownMs / 1000),
+      rateLimitSource: record.source,
+    };
+  });
+}
+
 // 同步应用策略；任何异常都回退原候选，绝不阻断聊天。
 export function optimizeCandidates(candidates, context = {}) {
   try {
@@ -145,8 +169,10 @@ export function optimizeCandidates(candidates, context = {}) {
     if (context.kind === "adapter" && settings.applyToAdapters === false) {
       return { models: candidates, primary: candidates, excluded: [], changed: false, reason: "adapter_disabled", rateLimitPolicy: { enabled: false } };
     }
+    // 自动限流规则使用实时信号窗口；手动时长规则直接用配置窗口。
+    const rules = withRateLimitWindows(settings.rules || [], settings);
     // 没有活动动作且没有启用的手动规则时，长期排序透传，但仍可执行独立的限流冷却。
-    const hasEnabledRules = (settings.rules || []).some((rule) => rule.enabled !== false);
+    const hasEnabledRules = rules.some((rule) => rule.enabled !== false);
     if (!state.snapshot.actions.length && !hasEnabledRules) {
       const passthrough = { models: candidates, primary: candidates, excluded: [], changed: false, reason: "disabled" };
       return applyCooldown(passthrough, candidates, context, settings, comboAllowed);
@@ -154,7 +180,7 @@ export function optimizeCandidates(candidates, context = {}) {
     // 调用纯策略函数得到长期排序结果。
     const result = applyOptimizerPolicy(candidates, {
       enabled: true,
-      rules: settings.rules || [],
+      rules,
       // 已应用的临时动作必须参与请求前排序，否则“活动策略与恢复”只是展示而没有作用。
       actions: state.snapshot.actions,
       assessments: state.snapshot.assessments,
