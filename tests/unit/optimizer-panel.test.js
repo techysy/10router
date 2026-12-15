@@ -66,6 +66,11 @@ function baseData() {
     assessments: [],
     models: [],
     runtime: {},
+    // 手动规则下拉只列出已配置账号/凭据的供应商。
+    providers: [
+      { provider: "openai", accounts: 2, activeAccounts: 2, name: "OpenAI" },
+      { provider: "p", accounts: 1, activeAccounts: 1, name: "P" },
+    ],
   };
 }
 
@@ -285,23 +290,32 @@ describe("optimizer panel", () => {
     expect(latestRules).toEqual([]);
   });
 
-  it("新增弹窗从注册表选择供应商，完全排除动作不展示无效的排序权重", async () => {
+  it("新增弹窗只列已配置账号的供应商，限流可填时长且与完全排除分开", async () => {
     await renderPanel();
     await openTab("请求策略");
     await act(async () => buttonByText("新增手动规则").click());
     await waitFor(() => Boolean(document.body.querySelector(".theme-modal")));
     const modal = document.body.querySelector(".theme-modal");
-    // 供应商下拉来自内置注册表（数量远大于手工测试数据），不是自由输入。
+    // 供应商下拉只来自已配置账号/凭据的供应商，并显示账号数。
     const providerSelect = modal.querySelector('select[aria-label="目标供应商"]');
     expect(providerSelect?.tagName).toBe("SELECT");
-    expect(providerSelect.options.length).toBeGreaterThan(50);
+    expect(providerSelect.options.length).toBe(3);
+    expect(providerSelect.textContent).toContain("OpenAI · 2 个账号");
+    expect(providerSelect.textContent).toContain("P · 1 个账号");
     expect(modal.querySelector('input[placeholder="例如 openai"]')).toBeNull();
     await setSelectValue(providerSelect, "openai");
     await setSelectValue(modal.querySelector('select[aria-label="操作"]'), "rateLimit");
-    // 该动作是二值完全排除，没有“强度”：不出现数字输入，并直接说明真实语义。
-    expect(modal.querySelector('input[type="number"]')).toBeNull();
+    // 限流是按时长的临时排除：出现时长输入，并说明 0 秒跟随实时信号。
+    const cooldownInput = modal.querySelector('input[aria-label="限流时长（秒）"]');
+    expect(cooldownInput).toBeTruthy();
+    expect(modal.textContent).toContain("限流（临时排除，到期自动恢复）");
+    expect(modal.textContent).toContain("0 秒表示跟随供应商实时限流信号");
+    expect(modal.querySelector('input[type="number"]')).toBeTruthy();
+    // 完全排除是独立动作，不展示时长的语义。
+    await setSelectValue(modal.querySelector('select[aria-label="操作"]'), "excludeAll");
+    expect(modal.querySelector('input[aria-label="限流时长（秒）"]')).toBeNull();
     expect(modal.textContent).toContain("完全排除（不进兜底）");
-    expect(modal.textContent).toContain("不是限速、延迟或重试参数");
+    expect(modal.textContent).toContain("不会自动到期");
     await act(async () => modalButtonByText("添加规则").click());
     await waitFor(() => !document.body.querySelector(".theme-modal"));
     // 折叠摘要只显示动作名，不再出现无意义的“排序权重/强度”。
@@ -593,6 +607,33 @@ describe("optimizer panel", () => {
     await waitFor(() => container.textContent.includes("已创建组合 optimizer-main"));
     const create = fetchMock.mock.calls.find(([, options]) => options.method === "POST" && JSON.parse(options.body).mode === "create");
     expect(JSON.parse(create[1].body)).toMatchObject({ name: "optimizer-main", targetCapability: "text", selectedModels: ["p/a"], extraMembers: "2", scoreTier: "advanced" });
+  });
+
+  it("生成预览按供应商分组、多列展示且没有内部滚动条", async () => {
+    const data = baseData();
+    data.settings.comboNames = ["main"];
+    data.combos = [{ id: "c1", name: "main", models: ["p/a"] }];
+    await renderPanel(data);
+    await openTab("模型工具");
+    const preview = {
+      name: "optimizer-main",
+      models: ["p/a", "q/b"],
+      reasons: [
+        { model: "p/a", provider: "p", leafName: "a", score: 85, selected: true, selectionReason: "供应商代表" },
+        { model: "q/b", provider: "q", leafName: "b", score: 82, selected: true, selectionReason: "额外备用" },
+      ],
+    };
+    fetchMock.mockImplementation(async (url, options = {}) => (options.method === "POST" ? jsonResponse({ preview }) : jsonResponse(data)));
+    await act(async () => buttonByText("高级档（80+）").click());
+    await waitFor(() => container.textContent.includes("2 个入选模型"));
+    // 每个供应商一个分组标题和独立多列网格（可达性探针也会渲染同款网格，这里只看预览卡片）。
+    const grids = [...container.querySelectorAll(".grid.grid-cols-1.sm\\:grid-cols-2.lg\\:grid-cols-3.xl\\:grid-cols-4")]
+      .filter((grid) => grid.textContent.includes("供应商代表") || grid.textContent.includes("额外备用"));
+    expect(grids.length).toBe(2);
+    expect(container.textContent).toContain("供应商代表");
+    expect(container.textContent).toContain("额外备用");
+    // 不再使用固定高度内部滚动条，结果随页面滚动。
+    expect(container.querySelector(".max-h-72")).toBeNull();
   });
 
   it("选择更新现有组合时覆盖其成员并携带版本号", async () => {

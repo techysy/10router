@@ -37,8 +37,8 @@ export async function POST(request) {
   const settings = settingsRow.autoOptimizer;
   // 读取当前可路由目录和能力。
   const catalog = await buildCatalog();
-  // 更新目标只用于校验写入；预览和生成范围由下方显式候选决定，不能反过来被目标现有成员限制。
-  const workbenchTarget = body.mode === "update" && body.comboId ? combos.find((combo) => combo.id === body.comboId) : null;
+  // 更新目标只用于校验写入和沿用软禁用名单；预览和生成范围由下方显式候选决定，不能反过来被目标现有成员限制。
+  const workbenchTarget = body.comboId ? combos.find((combo) => combo.id === body.comboId) : null;
   // 自动优化授权组合成员，仅供优化器面板中未指定范围时使用。
   const authorizedComboModels = [...new Set(combos.filter((combo) => settings.comboNames.includes(combo.name)).flatMap((combo) => combo.models))];
   // 新建工作台可显式要求只读预览完整可路由目录；创建和更新不得借此扩大范围。
@@ -82,8 +82,7 @@ export async function POST(request) {
     scoreTier: body.scoreTier,
     // 面板中手动编辑的模型评分覆盖评估记录和默认评分表。
     scoreOverrides: settings.modelScores,
-    // 生成标准：最低分、每供应商上限和组合总上限；手动勾选时由用户名单决定，不裁剪。
-    minScore: manualSelectionProvided ? 0 : (body.minScore ?? settings.comboMinScore),
+    // 生成标准：只按档位过滤分数；每供应商上限和组合总上限仍可配置，手动勾选时由用户名单决定，不裁剪。
     maxPerProvider: manualSelectionProvided ? 0 : (body.maxPerProvider ?? settings.comboMaxModelsPerProvider),
     maxTotalModels: manualSelectionProvided ? 0 : (body.maxTotalModels ?? settings.comboMaxTotalModels),
     models: generationModels.map((id) => ({ id, routable: catalog.ids.includes(id) })),
