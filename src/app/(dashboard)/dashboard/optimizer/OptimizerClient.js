@@ -20,6 +20,8 @@ import { useNotificationStore } from "@/store/notificationStore";
 import Modal, { ConfirmModal } from "@/shared/components/Modal";
 // 可达性结果展示 + 默认基座分 fallback（用于适配器候选筛选与模型评分）。
 import { aggregateModelCapabilityScores, buildCapabilityScores } from "@/lib/optimizer/capabilityScore";
+// 复用统一的禁用判断，历史评估里残留的模型也能识别出已被手动禁用。
+import { isModelDisabled } from "@/lib/optimizer/modelIdentity";
 
 // 后端固定错误消息：中文原文对应英文语义 key，再由语言包翻译成当前语言。
 const SERVER_MESSAGE_KEYS = {
@@ -642,7 +644,10 @@ function GroupedModelGrid({ items, emptyText, renderItem, columns = "sm:grid-col
         <div key={provider}>
           <div className="mb-1 flex items-center gap-2 text-[11px] text-text-muted">
             <span className="font-medium text-text-main">{provider}</span>
-            <span className="rounded bg-surface-3 px-1.5 py-0.5 tabular-nums">{list.length}</span>
+            {/* 分组计数只统计启用模型；展示已禁用项时用 启用/总数 标明。 */}
+            <span className="rounded bg-surface-3 px-1.5 py-0.5 tabular-nums">
+              {list.filter((item) => !item.disabled).length}{list.some((item) => item.disabled) ? `/${list.length}` : ""}
+            </span>
           </div>
           <div className={`grid grid-cols-1 gap-1.5 ${columns}`}>
             {list.map((item) => renderItem(item))}
@@ -764,6 +769,8 @@ export default function OptimizerClient() {
   const [scoreEditor, setScoreEditor] = useState(null);
   // 是否显示已禁用模型，便于一键重新启用。
   const [showDisabledProbe, setShowDisabledProbe] = useState(false);
+  // 本次会话内刚禁用的模型：立即从列表和批量操作中排除，不等下一次加载。
+  const [locallyDisabled, setLocallyDisabled] = useState(() => new Set());
   // 工作台成员数量策略，默认每个供应商代表之外增加两个不同名备用。
   const [memberPolicy, setMemberPolicy] = useState("2");
   // 生成标准：0 表示不按分数过滤，其余为最低综合分。
@@ -1234,7 +1241,7 @@ export default function OptimizerClient() {
   // 启动模型评估。
   const evaluate = async () => {
     // 禁用或不在当前可路由目录中的模型不能发起计费探针；服务端还会再次校验。
-    const enabledIds = new Set((data?.models || []).filter((model) => !model.disabled).map((model) => model.id));
+    const enabledIds = new Set((data?.models || []).filter((model) => !model.disabled && !locallyDisabled.has(model.id)).map((model) => model.id));
     const runnableModels = selectedModels.filter((id) => enabledIds.has(id));
     if (!runnableModels.length) {
       notify("error", translate("Select at least one enabled model first"), translate("Cannot start the evaluation"));
@@ -1270,7 +1277,7 @@ export default function OptimizerClient() {
   // 全部探测：分批循环所有启用模型，显示总进度，支持取消和单批失败继续。
   const evaluateAll = async () => {
     // 只探测当前可路由且未手动禁用的模型。
-    const enabledIds = (data?.models || []).filter((model) => !model.disabled).map((model) => model.id);
+    const enabledIds = (data?.models || []).filter((model) => !model.disabled && !locallyDisabled.has(model.id)).map((model) => model.id);
     if (!enabledIds.length) {
       notify("error", translate("Select at least one enabled model first"), translate("Cannot start the evaluation"));
       return;
@@ -1497,6 +1504,13 @@ export default function OptimizerClient() {
       } else {
         await request("/api/models/disabled", { method: "POST", body: JSON.stringify({ providerAlias, ids: [leafName] }) });
       }
+      // 禁用后立即在本地标记，列表和批量操作马上排除；启用后解除本地标记。
+      setLocallyDisabled((current) => {
+        const next = new Set(current);
+        if (shouldEnable) next.delete(model.id);
+        else next.add(model.id);
+        return next;
+      });
       // 禁用后从探针勾选中移除，避免下次误提交。
       if (!shouldEnable) setSelectedModels((current) => current.filter((id) => id !== model.id));
       notify("success", shouldEnable ? translate("Model enabled") : translate("Model disabled"));
@@ -1712,15 +1726,17 @@ export default function OptimizerClient() {
   const probeView = useMemo(() => {
     const merged = new Map();
     for (const model of modelOptions) {
-      merged.set(model.id, { ...model, assessment: latestReachability.get(model.id) || null });
+      merged.set(model.id, { ...model, disabled: model.disabled || locallyDisabled.has(model.id), assessment: latestReachability.get(model.id) || null });
     }
     for (const [modelId, assessment] of latestReachability) {
       if (merged.has(modelId)) continue;
+      // 历史评估残留、但已不在可路由目录中的模型，可能正是被手动禁用的模型；按禁用表还原状态。
+      const disabled = locallyDisabled.has(modelId) || isModelDisabled(data?.disabledModels, modelId);
       merged.set(modelId, {
         id: modelId,
         provider: modelId.split("/")[0],
         authorized: false,
-        disabled: false,
+        disabled,
         assessment,
       });
     }
@@ -1735,7 +1751,7 @@ export default function OptimizerClient() {
       .filter((model) => showDisabledProbe || !model.disabled)
       .filter((model) => !keyword || model.id.toLowerCase().includes(keyword));
     return { cards, hiddenDisabledCount };
-  }, [modelOptions, probeQuery, latestReachability, showDisabledProbe, capabilityScoresFor]);
+  }, [modelOptions, probeQuery, latestReachability, showDisabledProbe, capabilityScoresFor, locallyDisabled, data?.disabledModels]);
   const probeCards = probeView.cards;
 
   // 运行记录和统计数据。
@@ -2563,6 +2579,7 @@ export default function OptimizerClient() {
                           <span className="truncate font-medium text-text-main" title={model.id}>{leaf}</span>
                           {evaluating ? <span className="inline-flex shrink-0 items-center gap-1 rounded bg-brand-500/15 px-1.5 py-0.5 text-[10px] font-medium text-brand-500"><span className="size-1.5 animate-pulse rounded-full bg-brand-500" />{translate("Evaluating")}</span> : null}
                           {model.authorized ? <Badge>{translate("Authorized")}</Badge> : null}
+                          {locked ? <Badge tone="neutral">{translate("Disabled")}</Badge> : null}
                           {/* 探针列表只展示综合评分一个徽标；图片/音频分在弹窗内编辑，不在行内展示。 */}
                           <ScoreBadge score={model.compositeScore} evaluating={evaluating} title={translate("Composite score; click to edit composite, vision and audio")} onEdit={() => openScoreEditor(model.id, model.provider)} />
                         </span>
