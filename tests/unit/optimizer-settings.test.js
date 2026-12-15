@@ -78,6 +78,23 @@ describe("optimizer settings", () => {
       rules: [{ id: "observe-1", name: "观察供应商", action: "observe", provider: "p", enabled: true }],
     });
     expect(observed.rules[0].action).toBe("observe");
+    // 同一供应商的重复历史规则保存时必须合并为一条供应商级策略。
+    const merged = normalizeAutoOptimizer({
+      rules: [
+        { id: "p-1", name: "降权 · p", action: "avoid", provider: "p", capabilities: [], weight: 30, priority: 100, source: "history" },
+        { id: "p-2", name: "降权 · p", action: "avoid", provider: "p", capabilities: [], weight: 70, priority: 120, source: "history" },
+        { id: "q-1", name: "观察 · q", action: "observe", provider: "q", capabilities: [] },
+      ],
+    });
+    expect(merged.rules).toHaveLength(2);
+    const providerRule = merged.rules.find((rule) => rule.provider === "p");
+    expect(providerRule).toMatchObject({ action: "avoid", weight: 70, priority: 120 });
+    // 合并后不再保留任何模型级字段。
+    expect(providerRule.models).toBeUndefined();
+    // 没有 provider 的手动草稿保持原样，等待用户填写目标供应商。
+    const drafts = normalizeAutoOptimizer({ rules: [{ id: "draft-1", name: "草稿", provider: "" }] });
+    expect(drafts.rules).toHaveLength(1);
+    expect(drafts.rules[0].provider).toBe("");
     // 旧的具体模型数组不能再反推出 provider，必须显式按供应商配置。
     const legacyModelsOnly = normalizeAutoOptimizer({
       rules: [{ id: "legacy-1", action: "prefer", models: ["p/a"], weight: 30 }],

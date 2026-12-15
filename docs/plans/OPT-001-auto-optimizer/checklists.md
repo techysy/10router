@@ -225,3 +225,73 @@ node ./node_modules/vitest/vitest.mjs run tests/unit/console-archive.test.js tes
 - 本节即本轮 6 条需求的落地记录；`plan.md` 增加链接。
 - `optimize-rules-tab-design.md` §2.3、§2.5 已同步改为“只按显式 provider，不再兼容 models 反推”。
 - i18n 新约定：优化器词条只写入 `public/i18n/optimizer/`，不得再批量写入其他模块的全局 literals；公共词条才放 `public/i18n/literals/`。
+
+## 9. 2026-12-15 修复轮：OPT-R01～R14
+
+> 分支 `local/optimizer-fix-r01-r14`（基于 `origin/local/optimizer-v1.8.7`）。本轮以用户可观察行为为准，不以“改了字段/文案”作为完成依据；用户实例证据未提供的条目仍保持“待验收”。
+
+### 9.1 逐项改动
+
+| 编号 | 用户要求 | 实现（文件） | 可观察结果 |
+|---|---|---|---|
+| R01 | 供应商级配置，不是一模型一条规则 | `src/lib/optimizer/historyAdvisor.js`（先按 provider 聚合指标再生成建议）、`src/lib/optimizer/analyzer.js`（`buildDeterministicSuggestions` 按 provider 聚合）、`src/lib/db/repos/settingsRepo.js`（`mergeProviderRules`）、`src/app/api/optimizer/issues/route.js`（每供应商一条 issue） | 历史建议 / 实时建议 / 生成策略弹窗 / 已保存规则都按供应商一条；运行时对该 provider 全部模型生效 |
+| R09 | 删除 models 兼容 | 同上；`mergeProviderRules` 只认 `provider` | 全仓无 `rule.models` 读取或反推；旧规则保存后不再保留模型列表 |
+| R13 | 别名链闭环 | `historyAdvisor.js`（`canonicalModelIdentity` 索引）、`analyzer.js`、`issues/route.js`（`canonicalProviderId`） | 日志 `qoder-cn/x` 与组合 `qdc/x` 归一到同一供应商建议与同一策略 |
+| R13/R03 | 分析有建议、有记录 | `src/app/api/optimizer/issues/route.js` 改用 `getCombos()` 与 `getDataDir()/logs`；`src/lib/optimizer/analysisService.js` 增加 `providerBuckets`、`noSuggestionReason` | “生成策略”不再恒为空；运行记录显示 run id、行数、模型桶/供应商桶、建议数与无建议原因 |
+| R02 | observe 有用、能看到命中证据 | `open-sse/services/optimizerPolicy.js`（返回 `ruleMatches`）、`src/sse/services/optimizerRuntime.js`（`ruleHits` 统计并暴露）、`OptimizerClient.js` | 规则卡片显示“仅观察只记录命中，不改变候选顺序”与命中次数/最近命中/命中模型 |
+| R07 | 三维分数、固定综合目标能力 | `OptimizerClient.js`（`SCORE_DIMENSION_OPTIONS` 改为分段按钮，`targetCapability` 固定 `text`） | 综合/图片/音频三个按钮；选择图片只改变 `scoreDimension`；不再有 tool/structured 目标能力 |
+| R14 | 移除全量评估 | `src/app/api/optimizer/evaluate/route.js` 删除 `fullEvaluation` 与同名跳过；`OptimizerClient.js` 移除遗留同名提示 | 勾选的每个可达模型都实测；`excluded` 只含禁用/不可路由 |
+| R05/R06 | 探针多列卡片、不可达置灰、全选 | `OptimizerClient.js` | 多列结果卡、不可达置灰、“全选候选/清空” |
+| R08/R10/R11/R12 | 整模块多语言、独立词典、Header 副标题、日语生效 | `public/i18n/optimizer/{zh-CN,zh-TW,ja}.json` 补齐全部可见 key（合并后 478 条；其余语言沿用英文回退，不覆盖其全局公共词条） | Header 副标题、空态、通知、确认框、后端固定消息、规则名模板随语言切换；zh-CN/zh-TW 无英文残留，ja 无中文残留；只改 optimizer 独立词典 |
+
+### 9.2 测试与检查（合并后实测）
+
+- 定向：`cd tests && npx vitest run optimizer` → **19 个文件 / 129 项全部通过**。
+- 全量：`cd tests && npx vitest run` → **8312 项：8189 通过 / 34 失败 / 89 跳过**；失败文件全部在 optimizer 之外（translator、oauth-cursor、windsurf、db-concurrent 等既有基线）。
+- 回归闸门：`node tests/__baseline__/verify-no-regression.mjs /tmp/vitest-merged.json` → **✅ No regression（now fails=34, baseline known=36）**；config 带入的迁移水位修正与 `combo-autoswitch` 用例名还原消除了上一轮 3 项红项。
+- Lint：根目录 `npx eslint .` → 全仓 434 problems（147 errors / 287 warnings，均为历史问题），**改动文件 0 条**。
+- i18n key 扫描：`OptimizerClient.js` 全部 `translate()`/常量 key 在 zh-CN/zh-TW/ja 三个词典中缺失 0；zh-CN 值等于英文 key 的数量为 0；zh-TW 无「優化」残留（统一「最佳化」）；其余 31 种语言缺 41 条，按设计回退英文/公共词典。
+- 测试基础设施：`tests/vitest.config.js` 改为按包名导入 `vite` 的 `transformWithEsbuild`（npm 11 将 vite 提升到 `tests/node_modules`），并把 `tests/package.json` 的 vitest 固定到 `4.0.18`（vite 8 已移除该 API）。测试断言未因此放宽。
+
+### 9.3 仍需用户实例验证
+
+- R01：用户库 33 条规则是否在刷新/重启后变为 9 条供应商策略。
+- R02：命中统计为进程内累计，需真实请求后观察卡片数字。
+- R03/R04/R13：用户真实日志、授权组合、数据库 `runs` 记录与活动动作。
+- R05/R06/R07/R11/R12/R14：安装版重建后的页面交互与语言切换。
+
+## 10. 2026-12-15 结构整改记录（已合并进 fix 主线）
+
+> 本节记录 `trae/optimizer-config` 并入 `local/optimizer-fix-r01-r14` 后保留的结构性整改与运行证据；旧章节的 ✅ 若与本轮冲突，以本节、§9 和 `docs/验收清单.md` §6.2/§6.3 为准。
+
+### 10.1 根因（结构性，不是单点遗漏）
+
+1. **两套实现/错误检出**：`main` 没有优化器代码和文档，功能只在 `release/optimizer-v1.8.7`、`local/optimizer-v1.8.7`。
+2. **需求被降级实现**：只给规则加了 `provider` 字段，分析器仍同时生成模型级和供应商级建议。
+3. **只改 UI 没接运行时**：`optimizerRuntime` 在 `enabled=false` 时清空动作，数据库有 16 条 active 动作而 `runtime.activeActions=0`。
+4. **i18n 值等于英文**：`zh-CN/zh-TW` 的副标题映射为英文；`ja` 缺少新 key，缺 key 回退英文。
+5. **旧接口/旧控件残留**：`evaluate` 仍支持 `fullEvaluation` 和同名跳过；组合生成仍是分数维度下拉。
+
+### 10.2 修复与证据
+
+| 项 | 修复 | 证据 |
+|---|---|---|
+| R01 供应商维度 | `analyzer.js`/`historyAdvisor.js` 按 provider 聚合；每条建议带 `evidence.models`；`mergeProviderRules` 持久化合并 | 20127 实测 206 行日志 → 6 条供应商建议（loomy、zcode-cn、minimax-code、codebuddy-cn、codebuddy-intl、qoder-cn） |
+| R02 observe | 策略返回 `ruleMatches`；运行时累计 `ruleHits`；UI 显示“路由命中 N 次 · 最近命中 …”与用途 | 中文/日语浏览器均能看到命中区；没有真实流量时显示“当前进程尚未记录到路由命中” |
+| R03 日志无结果 | `stats.emptyReason` + `diagnostics.noSuggestionReason` + 解析计数；UI 展示原因 | 导入返回 200；首次分析 206 行/6 建议；再次分析 `no_buffer_lines` |
+| R04 活动策略 | 去掉总开关清空动作；动作始终参与排序；补充最近结束记录 | `activeActions` 0 → 16；应用后 22 条可见 |
+| R05 探针 | 单一卡片网格；删除独立结果区、`fullEvaluation`、同名跳过 | 页面无全量评估；API 只测勾选模型 |
+| R06 适配器 | 不可达置灰；全选/取消全选 | 按钮已验证；本实例无视觉/音频候选，置灰待复验 |
+| R07 分数维度 | 保留综合/图片/音频三个分段按钮；`targetCapability` 固定 `text` | 页面三个维度按钮可见；选择图片只改变分数维度 |
+| R08 i18n | `zh-CN/zh-TW/ja` 补齐 478 条、修副标题；值等于英文回退公共词典；语言独立 cookie | 中文副标题正确；页内切日语后副标题和四个页签立即变日语 |
+| R09 兼容精准匹配 | 全仓无该分支和 `models[0]` 反推 | `grep` 仅命中历史文档 |
+| R10 文档 | 本节 + §9 + plan §10 + 验收清单 §6.2/§6.3 + 设计文档 + 复核文档 §7 | — |
+
+### 10.3 合并后的测试
+
+- `tests/unit/optimizer*`：19 个文件、129 个用例全部通过（含 runtime 去门控后的 `optimizer-runtime-restart`）。
+- 全量：8189 passed / 34 known failed / 89 skipped（8312 项）。
+- 回归闸门：`verify-no-regression.mjs` 返回 `✅ No regression`；迁移 006/009 的水位断言同步到实际存在的 migration 10（auto-optimizer），`combo-autoswitch` 用例名还原为基线 key。
+- 合并调整的契约：供应商级建议 + `evidence.models`、移除同名跳过与 `fullEvaluation`、总开关关闭时已应用动作仍生效、`ruleHits` 命中证据、三维分数按钮、探针卡片与“已隐藏 N 个禁用项”。
+- 未验证：真实供应商计费探针、真实流量下的 observe 命中、安装版重打包、其他 31 种语言。
+

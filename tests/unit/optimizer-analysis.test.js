@@ -34,7 +34,7 @@ function snapshot() {
 }
 
 describe("optimizer analysis service", () => {
-  it("合并模型聚合并生成规则暂停建议，再持久化和清理", async () => {
+  it("合并模型聚合并生成供应商级暂停建议，再持久化和清理", async () => {
     const db = createDb();
     const cleanup = vi.fn(() => ({ status: "removed", removed: 1 }));
     const result = await runOptimizerAnalysis({
@@ -44,8 +44,10 @@ describe("optimizer analysis service", () => {
       logOps: { cleanupAnalyzedSnapshot: cleanup },
       usageRows: [{ provider: "p", model: "a", status: "success" }],
     });
+    // 同一供应商只产生一条建议，目标是供应商而不是具体模型。
     expect(result.suggestions).toHaveLength(1);
-    expect(result.suggestions[0]).toMatchObject({ type: "pause_model", model: "p/a", durationSeconds: 60 });
+    expect(result.suggestions[0]).toMatchObject({ type: "pause_model", model: "p", durationSeconds: 60 });
+    expect(result.suggestions[0].evidence.models).toEqual(["p/a"]);
     expect(result.stats.models[0].requests).toBe(1);
     expect(result.stats.models[0].successes).toBe(1);
     expect(db.state.events).toEqual(["analysis-saved", "cleanup-saved"]);
@@ -96,7 +98,9 @@ describe("optimizer analysis service", () => {
       logOps: { cleanupAnalyzedSnapshot: vi.fn(() => ({ status: "removed" })) },
     });
     expect(result.suggestions).toHaveLength(1);
-    expect(result.suggestions[0]).toMatchObject({ type: "pause_model", model: "qoder-cn/qmodel_latest" });
+    // 别名归一化后建议目标是 registry 正式 id，而不是日志里的 uiAlias。
+    expect(result.suggestions[0]).toMatchObject({ type: "pause_model", model: "qoder-cn" });
+    expect(result.suggestions[0].evidence.models).toEqual(["qoder-cn/qmodel_latest"]);
     expect(result.run.stats.diagnostics.ignoredByScope).toBe(0);
   });
 

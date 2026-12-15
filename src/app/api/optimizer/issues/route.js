@@ -1,7 +1,10 @@
 // 合并历史日志建议和实时限流状态，返回供"生成策略"弹窗使用的问题列表。
+import path from "node:path";
 import { NextResponse } from "next/server";
-import { getSettings } from "@/lib/localDb";
+import { getCombos } from "@/lib/db/repos/combosRepo.js";
+import { getDataDir } from "@/lib/dataDir.js";
 import { scanHistoryStrategy } from "@/lib/optimizer/historyAdvisor";
+import { canonicalProviderId } from "@/lib/optimizer/providerAliases.js";
 import { listProviderRateLimits } from "open-sse/services/modelRateLimitCooldown.js";
 
 export const dynamic = "force-dynamic";
@@ -24,26 +27,23 @@ function inferActionFromHistory(recommendation) {
 // 主处理函数：POST 时执行新的扫描 + 合并，GET 时尝试读取最近缓存。
 async function buildIssuesPayload(body = {}) {
   const days = Math.max(1, Math.min(14, Number(body.days) || 3));
-  // 读取当前设置，拿到已有规则和组合列表。
-  const settings = await getSettings();
-  // 组合列表用于限定候选范围，和 history API 保持一致。
-  const combos = Array.isArray(settings.combos) ? settings.combos : [];
-  // 历史日志扫描器需要日志目录，从运行时路径或默认位置推断。
-  let logDir = body.logDir;
-  if (!logDir && settings.runtimePaths?.logDir) logDir = settings.runtimePaths.logDir;
+  // 组合必须从真实仓储读取，否则历史扫描拿不到任何组合成员，永远返回空建议。
+  const combos = await getCombos().catch(() => []);
+  // 日志目录与 history 接口一致，默认使用数据目录下的 logs。
+  const logDir = body.logDir || path.join(getDataDir(), "logs");
   // 合并历史扫描结果和实时限流状态。
   const [historyResult, rateLimits] = await Promise.all([
     scanHistoryStrategy({ days, combos, logDir }).catch(() => ({ recommendations: [], summary: "" })),
     Promise.resolve(listProviderRateLimits({})),
   ]);
-  // 按 provider 聚合问题。
+  // 按 provider 聚合问题；一个供应商只输出一条可生成策略的问题。
   const providerIssues = new Map();
-  // 历史建议先加入。
+  const readProvider = (value) => canonicalProviderId(value) || String(value || "").trim().toLowerCase();
   for (const recommendation of historyResult.recommendations || []) {
-    const provider = recommendation?.rule?.provider || "";
+    const provider = readProvider(recommendation?.rule?.provider || recommendation?.provider || "");
     if (!provider) continue;
-    const list = providerIssues.get(provider) || [];
-    list.push({
+    const current = providerIssues.get(provider) || {
+      provider,
       source: "history",
       type: "history_signal",
       title: recommendation.title,
@@ -52,19 +52,52 @@ async function buildIssuesPayload(body = {}) {
       metrics: recommendation.metrics,
       recent: recommendation.recent,
       lastSeen: recommendation.lastSeen,
+      modelCount: recommendation.modelCount ?? recommendation.models?.length ?? 0,
+      models: recommendation.models || [],
       defaultAction: inferActionFromHistory(recommendation),
       defaultWeight: recommendation?.rule?.weight || 30,
       defaultPriority: recommendation?.rule?.priority || 100,
       category: recommendation.category,
-    });
-    providerIssues.set(provider, list);
+    };
+    // 同一供应商出现多条历史建议时合并计数，而不是拆成多个 issue。
+    if (current !== providerIssues.get(provider)) {
+      const mergeCount = (key) => Number(current[key] || 0) + Number(recommendation.metrics?.[key] || 0);
+      current.metrics = {
+        ...current.metrics,
+        rateLimits: mergeCount("rateLimits"),
+        queues: mergeCount("queues"),
+        quotas: mergeCount("quotas"),
+        serverErrors: mergeCount("serverErrors"),
+        transportErrors: mergeCount("transportErrors"),
+        authErrors: mergeCount("authErrors"),
+        recentSignals: Number(current.metrics?.recentSignals || 0) + Number(recommendation.metrics?.recentSignals || 0),
+      };
+      current.models = [...new Set([...current.models, ...(recommendation.models || [])])];
+      current.modelCount = current.models.length;
+      current.confidence = recommendation.confidence === "high" ? "high" : current.confidence;
+    }
+    providerIssues.set(provider, current);
   }
-  // 实时限流状态补充；只加冷却中的供应商。
+  // 实时限流状态合并到同一供应商问题；没有历史问题时单独成条。
   for (const rl of rateLimits) {
     if (!rl.active) continue;
-    const provider = rl.provider;
-    const list = providerIssues.get(provider) || [];
-    list.push({
+    const provider = readProvider(rl.provider);
+    if (!provider) continue;
+    const current = providerIssues.get(provider);
+    // 实时冷却优先建议限流策略，保留历史证据供用户判断。
+    if (current) {
+      current.source = "rate_limit";
+      current.defaultAction = "rateLimit";
+      current.defaultWeight = 100;
+      current.defaultPriority = 200;
+      current.confidence = "high";
+      current.title = `当前处于限流冷却中，剩余 ${rl.remainingSeconds}s`;
+      current.summary = `供应商 ${provider} 在 ${new Date(rl.lastRateLimitAt).toLocaleString()} 收到 429，当前冷却 ${Math.ceil(rl.cooldownMs / 1000)}s，来源：${rl.source === "retry_after" ? "上游 Retry-After" : "指数退避"}${current.summary ? `；${current.summary}` : ""}`;
+      current.rateLimit = { consecutive: rl.consecutive, total: rl.total, remainingSeconds: rl.remainingSeconds };
+      providerIssues.set(provider, current);
+      continue;
+    }
+    providerIssues.set(provider, {
       source: "rate_limit",
       type: "active_cooldown",
       title: `当前处于限流冷却中，剩余 ${rl.remainingSeconds}s`,
@@ -73,21 +106,23 @@ async function buildIssuesPayload(body = {}) {
       metrics: { consecutive: rl.consecutive, total: rl.total, lastRetryAfterSeconds: Math.round((rl.lastRetryAfterMs || 0) / 1000) },
       recent: {},
       lastSeen: rl.lastRateLimitAt,
+      modelCount: 0,
+      models: [],
       defaultAction: "rateLimit",
       defaultWeight: 100,
       defaultPriority: 200,
       category: "short_rate_limit",
     });
-    providerIssues.set(provider, list);
   }
-  // 转换成数组输出，按 provider 名排序。
+  // 转换成数组输出，按 provider 名排序；每个供应商只有一个 issue。
   const providers = [...providerIssues.entries()]
     .sort(([a], [b]) => a.localeCompare(b))
-    .map(([provider, issues]) => ({ provider, issues }));
+    .map(([provider, issue]) => ({ provider, issues: [{ ...issue, provider }] }));
   return {
     summary: historyResult.summary || `已读取 ${providers.length} 个供应商的问题（含实时限流状态）`,
     generatedAt: new Date().toISOString(),
     days,
+    logDir,
     providers,
   };
 }

@@ -7,7 +7,8 @@ import { resolve } from "path";
 // 导入当前配置文件路径转换函数。
 import { fileURLToPath } from "url";
 // 复用 Vitest 自带 Vite 的 esbuild 转换，避免新增测试依赖。
-import { transformWithEsbuild } from "../node_modules/vitest/node_modules/vite/dist/node/index.js";
+// 直接按包名解析：npm 11 会把 vite 提升到 tests/node_modules，不再嵌套在 vitest 下。
+import { transformWithEsbuild } from "vite";
 
 // 仅在测试导入源码时转换 src 下 .js 中的 JSX。
 const jsxSourcePlugin = {

@@ -111,18 +111,42 @@ export async function runOptimizerAnalysis(options = {}) {
       // 配置了模型但没有调用器时明确标记未执行 AI。
       degradation.push({ code: "ai_caller_unavailable", message: "AI 调用器不可用，已使用规则分析" });
     }
+    // 分析结果为空时必须给出可核对的原因，不能只显示空列表。
+    // 可能原因：缓冲区没有日志、日志无法解析成事件、事件都在候选范围外、事件未达到降权阈值。
+    let emptyReason = null;
+    // 没有建议时按数据来源逐级判断。
+    if (!suggestions.length) {
+      if (!snapshot.lines.length) emptyReason = "no_buffer_lines";
+      else if (!parsed.stats.eventCount) emptyReason = "no_parsable_events";
+      else if ((deterministic.diagnostics?.ignoredByScope || 0) > 0) emptyReason = "filtered_by_scope";
+      else emptyReason = "no_anomaly_signals";
+    }
     // 组合最终统计，包含用量、未解析行数和建议过滤诊断。
     const stats = {
       ...parsed.stats,
       usage,
       analyzedLines: snapshot.lines.length,
       unparsedLines: parsed.unparsedLines,
+      emptyReason,
       diagnostics: {
         modelBuckets: parsed.stats.models.length,
+        // 供应商桶按解析结果现算，不依赖分析器额外字段，保证与建议口径一致。
+        providerBuckets: new Set(parsed.stats.models.map((item) => item.provider).filter(Boolean)).size,
+        parsedEvents: parsed.stats.eventCount || 0,
         ruleSuggestions: deterministic.suggestions.length,
         finalSuggestions: suggestions.length,
         ignoredByScope: deterministic.diagnostics?.ignoredByScope || 0,
         rejectedAiSuggestions: rejectedSuggestions.length,
+        // 无建议时必须给出可读原因，不能让运行记录只有空白结论。
+        noSuggestionReason: suggestions.length
+          ? null
+          : snapshot.lines.length === 0
+            ? "no_logs"
+            : parsed.stats.models.length === 0
+              ? "no_parseable_events"
+              : deterministic.diagnostics?.ignoredByScope
+                ? "filtered_by_scope"
+                : "below_threshold",
       },
     };
     // 生成可读摘要。
