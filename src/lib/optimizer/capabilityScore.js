@@ -132,3 +132,28 @@ export function modelAverageCapabilityScores(model, capabilities, scoreMap) {
   }
   return count > 0 ? Math.round(total / count) : null;
 }
+
+// 将用户在面板中手动编辑的评分写入 scoreMap，覆盖评估记录与默认评分表。
+// composite 通过 text/code/tool 三个能力写入同一个值，使 buildCapabilityScores 的平均结果等于用户输入。
+export function applyManualScoreOverrides(scoreMap, overrides, assessedAt = new Date().toISOString()) {
+  // 非对象配置没有任何覆盖。
+  if (!overrides || typeof overrides !== "object" || Array.isArray(overrides)) return scoreMap;
+  // 逐个模型写入三类评分。
+  for (const [model, values] of Object.entries(overrides)) {
+    // 模型 ID 必须非空，评分必须是普通对象。
+    if (!model || !values || typeof values !== "object" || Array.isArray(values)) continue;
+    // 综合分写入 text/code/tool，保持与 buildCapabilityScores 的分组口径一致。
+    const composite = values.composite;
+    if (typeof composite === "number" && Number.isFinite(composite)) {
+      const score = Math.max(0, Math.min(100, Math.round(composite)));
+      for (const capability of SCORE_CAPABILITY_GROUPS.composite) scoreMap.set(`${model}|${capability}`, { score, assessedAt, source: "manual" });
+    }
+    // 图片与音频各自独立写入。
+    for (const group of ["vision", "audio"]) {
+      const value = values[group];
+      if (typeof value !== "number" || !Number.isFinite(value)) continue;
+      scoreMap.set(`${model}|${group}`, { score: Math.max(0, Math.min(100, Math.round(value))), assessedAt, source: "manual" });
+    }
+  }
+  return scoreMap;
+}
