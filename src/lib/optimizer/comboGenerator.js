@@ -1014,6 +1014,8 @@ export function generateComboPreview(options = {}) {
   const allowedRefs = allowedProvided ? buildReferenceSet(input.allowedModels) : null;
   // 将手动禁用列表转换为别名集合。
   const disabledRefs = buildReferenceSet(input.manuallyDisabled);
+  // 被屏蔽的供应商集合：供应商标识统一为小写，避免大小写导致漏判。
+  const shieldedProviders = new Set(toArray(input.shieldedProviders).map((provider) => String(provider).trim().toLowerCase()).filter(Boolean));
   // 保存通过范围过滤的候选。
   const candidates = [];
   // 保存所有被排除条目及机器可读原因。
@@ -1047,6 +1049,11 @@ export function generateComboPreview(options = {}) {
     // 组合内软禁用的成员也不参与新组合推荐；它们仍保留在原组合中，不会被删除。
     if (isModelDisabled(input.comboDisabledModels, candidate.id, candidate.provider)) {
       excluded.push({ model: candidate.id, reason: "combo_disabled" });
+      return;
+    }
+    // 用户勾选屏蔽的供应商不参与生成，直接排除并记录原因。
+    if (shieldedProviders.has(String(candidate.provider).toLowerCase())) {
+      excluded.push({ model: candidate.id, reason: "provider_shielded" });
       return;
     }
     // 提供了 allowedModels 时，候选必须命中授权范围。
