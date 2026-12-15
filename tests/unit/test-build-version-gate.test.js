@@ -13,7 +13,7 @@
 // tests/unit/test-build-version.test.js at the unit level.
 import { describe, expect, it, beforeEach, afterEach } from "vitest";
 import { execFileSync } from "node:child_process";
-import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -63,17 +63,18 @@ describe("test-build-version N+1 gate (scripts/test-build-version.mjs)", () => {
   });
 
   it("an unused round gets past the N+1 gate", () => {
-    // Round 7 is above the ledger, so the N+1 rule must wave it through. The
-    // run is stopped by the NEXT guard (release comparison) instead — that
-    // keeps this test on the read-only path rather than stamping the tree.
-    writeFileSync(roundFile, JSON.stringify({ "1.7.0": 6 }));
-    let message = "";
-    try {
-      run(["1.0.0-test.7"]);
-    } catch (e) {
-      message = (e.stderr || "") + (e.stdout || "");
-    }
-    expect(message).not.toContain("ALREADY used");
-    expect(message).not.toContain("strictly increment N+1");
+    // Round 7 is above the ledger, so the N+1 rule must wave it through. Run it
+    // with --dry-run: the release comparison is the next guard in line, but a
+    // tagless clone has no release to compare against, so without the flag this
+    // case used to stamp the REAL checkout and silently revert the project
+    // version. 99.x is above any real tag, which keeps the assertion stable.
+    writeFileSync(roundFile, JSON.stringify({ "99.0.0": 6 }));
+    const before = readFileSync(join(ROOT, "package.json"), "utf8");
+    const out = run(["--dry-run", "99.0.0-test.7"]);
+    expect(out).toContain("[dry-run]");
+    expect(out).not.toContain("ALREADY used");
+    expect(out).not.toContain("strictly increment N+1");
+    // The hard guarantee: the checkout was not touched.
+    expect(readFileSync(join(ROOT, "package.json"), "utf8")).toBe(before);
   });
 });
