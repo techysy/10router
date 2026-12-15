@@ -429,5 +429,11 @@
   "Low tier 60–69 (Lite / previous gen / basic)": "Lavt nivå 60–69 (Lite / forrige generasjon / basis)",
   "Below 60 (needs caution)": "Under 60 (krever forsiktighet)",
   "No score yet; click any badge to add one": "Ingen score ennå; klikk på et merke for å legge til",
-  ", AI degraded {count} items": ", AI degradert: {count} elementer"
+  ", AI degraded {count} items": ", AI degradert: {count} elementer",
+  "Scheduled analysis (background)": "Planlagt analyse (bakgrunn)",
+  "Turn off to analyze only when you click Analyze now; action expiry and runtime refresh still run.": "Slå av for å analysere bare når du klikker Analyser nå; utløp av handlinger og runtime-oppdatering fortsetter.",
+  "Each scheduled run calls the analysis model at most once (up to 1200 output tokens). With no AI model configured, only local rules run and no tokens are consumed.": "Hver planlagte kjøring kaller analysemodellen maksimalt én gang (opptil 1200 utdaREDACTED_TEST_SECRETs). Uten AI-modell kjøres bare lokale regler, og ingen tokens brukes.",
+  "Default 360 minutes (6 hours); minimum 15 minutes, maximum 10080 minutes (7 days). Longer intervals consume fewer tokens.": "Standard 360 minutter (6 timer); minimum 15 minutter, maksimum 10080 minutter (7 dager). Lengre intervaller bruker færre tokens.",
+  "Manual only": "Kun manuelt",
+  "≈ {hours} h": "≈ {hours} t"
 }

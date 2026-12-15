@@ -429,5 +429,11 @@
   "Low tier 60–69 (Lite / previous gen / basic)": "निम्न स्तर 60–69 (Lite / पिछली पीढ़ी / बेसिक)",
   "Below 60 (needs caution)": "60 से नीचे (सावधानी आवश्यक)",
   "No score yet; click any badge to add one": "अभी कोई स्कोर नहीं; जोड़ने के लिए बैज पर क्लिक करें",
-  ", AI degraded {count} items": ", AI क्षीण: {count} आइटम"
+  ", AI degraded {count} items": ", AI क्षीण: {count} आइटम",
+  "Scheduled analysis (background)": "निर्धारित विश्लेषण (पृष्ठभूमि)",
+  "Turn off to analyze only when you click Analyze now; action expiry and runtime refresh still run.": "केवल अभी विश्लेषण करें पर चलाने के लिए बंद करें; क्रिया समाप्ति और रनटाइम रीफ़्रेश चलते रहेंगे।",
+  "Each scheduled run calls the analysis model at most once (up to 1200 output tokens). With no AI model configured, only local rules run and no tokens are consumed.": "हर निर्धारित रन विश्लेषण मॉडल को अधिकतम एक बार कॉल करता है (अधिकतम 1200 आउटपुट टोकन)। AI मॉडल न होने पर केवल स्थानीय नियम चलते हैं और कोई टोकन खर्च नहीं होता।",
+  "Default 360 minutes (6 hours); minimum 15 minutes, maximum 10080 minutes (7 days). Longer intervals consume fewer tokens.": "डिफ़ॉल्ट 360 मिनट (6 घंटे); न्यूनतम 15 मिनट, अधिकतम 10080 मिनट (7 दिन)। लंबा अंतराल कम टोकन खर्च करता है।",
+  "Manual only": "केवल मैन्युअल",
+  "≈ {hours} h": "≈ {hours} घं."
 }

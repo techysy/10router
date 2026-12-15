@@ -551,5 +551,11 @@
   "Low tier 60–69 (Lite / previous gen / basic)": "低 60–69（Lite / 旧世代 / ベーシック）",
   "Below 60 (needs caution)": "60 未満（要注意）",
   "No score yet; click any badge to add one": "スコア未設定。バッジをクリックして入力できます",
-  ", AI degraded {count} items": "、AI 縮退 {count} 件"
+  ", AI degraded {count} items": "、AI 縮退 {count} 件",
+  "Scheduled analysis (background)": "定期分析（バックグラウンド）",
+  "Turn off to analyze only when you click Analyze now; action expiry and runtime refresh still run.": "オフにすると「今すぐ分析」を押したときだけ実行されます。アクションの期限切れとランタイム更新は引き続き動作します。",
+  "Each scheduled run calls the analysis model at most once (up to 1200 output tokens). With no AI model configured, only local rules run and no tokens are consumed.": "定期分析は 1 回につき分析モデルを最大 1 回呼び出します（出力上限 1200 トークン）。AI モデル未設定時はローカルルールのみで、トークンを消費しません。",
+  "Default 360 minutes (6 hours); minimum 15 minutes, maximum 10080 minutes (7 days). Longer intervals consume fewer tokens.": "既定 360 分（6 時間）。最小 15 分、最大 10080 分（7 日）。間隔が長いほど消費は少なくなります。",
+  "Manual only": "手動のみ",
+  "≈ {hours} h": "約 {hours} 時間"
 }

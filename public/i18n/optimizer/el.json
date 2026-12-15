@@ -429,5 +429,11 @@
   "Low tier 60–69 (Lite / previous gen / basic)": "Χαμηλό επίπεδο 60–69 (Lite / προηγούμενη γενιά / βασικό)",
   "Below 60 (needs caution)": "Κάτω από 60 (απαιτείται προσοχή)",
   "No score yet; click any badge to add one": "Δεν υπάρχει ακόμη βαθμολογία· κάντε κλικ σε ένα σήμα για προσθήκη",
-  ", AI degraded {count} items": ", AI υποβαθμισμένο: {count} στοιχεία"
+  ", AI degraded {count} items": ", AI υποβαθμισμένο: {count} στοιχεία",
+  "Scheduled analysis (background)": "Προγραμματισμένη ανάλυση (παρασκήνιο)",
+  "Turn off to analyze only when you click Analyze now; action expiry and runtime refresh still run.": "Απενεργοποιήστε για ανάλυση μόνο με το Ανάλυση τώρα· η λήξη ενεργειών και η ανανέωση runtime συνεχίζονται.",
+  "Each scheduled run calls the analysis model at most once (up to 1200 output tokens). With no AI model configured, only local rules run and no tokens are consumed.": "Κάθε προγραμματισμένη εκτέλεση καλεί το μοντέλο ανάλυσης το πολύ μία φορά (έως 1200 tokens εξόδου). Χωρίς μοντέλο AI εκτελούνται μόνο τοπικοί κανόνες και δεν καταναλώνονται tokens.",
+  "Default 360 minutes (6 hours); minimum 15 minutes, maximum 10080 minutes (7 days). Longer intervals consume fewer tokens.": "Προεπιλογή 360 λεπτά (6 ώρες)· ελάχιστο 15 λεπτά, μέγιστο 10080 λεπτά (7 ημέρες). Μεγαλύτερο διάστημα καταναλώνει λιγότερα tokens.",
+  "Manual only": "Μόνο χειροκίνητα",
+  "≈ {hours} h": "≈ {hours} ώρ."
 }

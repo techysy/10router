@@ -551,5 +551,11 @@
   "Low tier 60–69 (Lite / previous gen / basic)": "低檔 60–69（Lite / 上一代 / 基礎款）",
   "Below 60 (needs caution)": "低於 60（需謹慎）",
   "No score yet; click any badge to add one": "尚無評分；點擊徽標可輸入",
-  ", AI degraded {count} items": "，AI 降級 {count} 項"
+  ", AI degraded {count} items": "，AI 降級 {count} 項",
+  "Scheduled analysis (background)": "定時分析（背景）",
+  "Turn off to analyze only when you click Analyze now; action expiry and runtime refresh still run.": "關閉後僅在點擊「立即分析」時執行；動作到期與執行階段重新整理仍會繼續。",
+  "Each scheduled run calls the analysis model at most once (up to 1200 output tokens). With no AI model configured, only local rules run and no tokens are consumed.": "每次定時分析最多呼叫 1 次分析模型（輸出上限 1200 tokens）；未設定 AI 模型時只執行本機規則，不消耗 token。",
+  "Default 360 minutes (6 hours); minimum 15 minutes, maximum 10080 minutes (7 days). Longer intervals consume fewer tokens.": "預設 360 分鐘（6 小時）；最小 15 分鐘，最大 10080 分鐘（7 天）。間隔越長消耗越少。",
+  "Manual only": "僅手動",
+  "≈ {hours} h": "≈ {hours} 小時"
 }

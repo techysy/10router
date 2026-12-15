@@ -429,5 +429,11 @@
   "Low tier 60–69 (Lite / previous gen / basic)": "Düşük kademe 60–69 (Lite / önceki nesil / temel)",
   "Below 60 (needs caution)": "60'ın altında (dikkat gerekir)",
   "No score yet; click any badge to add one": "Henüz puan yok; eklemek için bir rozete tıklayın",
-  ", AI degraded {count} items": ", AI kısıtlı: {count} öğe"
+  ", AI degraded {count} items": ", AI kısıtlı: {count} öğe",
+  "Scheduled analysis (background)": "Zamanlanmış analiz (arka plan)",
+  "Turn off to analyze only when you click Analyze now; action expiry and runtime refresh still run.": "Yalnızca Şimdi analiz et ile analiz etmek için kapatın; eylem süreleri ve runtime yenilemesi çalışmaya devam eder.",
+  "Each scheduled run calls the analysis model at most once (up to 1200 output tokens). With no AI model configured, only local rules run and no tokens are consumed.": "Her zamanlanmış çalıştırma analiz modelini en fazla bir kez çağırır (en fazla 1200 çıktı token'ı). AI modeli yoksa yalnızca yerel kurallar çalışır ve token tüketilmez.",
+  "Default 360 minutes (6 hours); minimum 15 minutes, maximum 10080 minutes (7 days). Longer intervals consume fewer tokens.": "Varsayılan 360 dakika (6 saat); en az 15 dakika, en çok 10080 dakika (7 gün). Daha uzun aralık daha az token tüketir.",
+  "Manual only": "Yalnızca manuel",
+  "≈ {hours} h": "≈ {hours} sa"
 }

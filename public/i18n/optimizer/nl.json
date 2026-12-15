@@ -429,5 +429,11 @@
   "Low tier 60–69 (Lite / previous gen / basic)": "Laag niveau 60–69 (Lite / vorige generatie / basis)",
   "Below 60 (needs caution)": "Onder 60 (voorzichtigheid geboden)",
   "No score yet; click any badge to add one": "Nog geen score; klik op een badge om er een toe te voegen",
-  ", AI degraded {count} items": ", AI gedegradeerd: {count} items"
+  ", AI degraded {count} items": ", AI gedegradeerd: {count} items",
+  "Scheduled analysis (background)": "Geplande analyse (achtergrond)",
+  "Turn off to analyze only when you click Analyze now; action expiry and runtime refresh still run.": "Schakel uit om alleen te analyseren via Nu analyseren; actieverloop en runtime-verversing blijven draaien.",
+  "Each scheduled run calls the analysis model at most once (up to 1200 output tokens). With no AI model configured, only local rules run and no tokens are consumed.": "Elke geplande run roept het analysemodel maximaal één keer aan (max. 1200 uitvoertokens). Zonder AI-model draaien alleen lokale regels en worden geen tokens verbruikt.",
+  "Default 360 minutes (6 hours); minimum 15 minutes, maximum 10080 minutes (7 days). Longer intervals consume fewer tokens.": "Standaard 360 minuten (6 uur); minimaal 15 minuten, maximaal 10080 minuten (7 dagen). Langere intervallen verbruiken minder tokens.",
+  "Manual only": "Alleen handmatig",
+  "≈ {hours} h": "≈ {hours} u"
 }
