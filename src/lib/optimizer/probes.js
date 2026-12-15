@@ -98,7 +98,7 @@ export function classifyProbeResponse(capability, response, elapsedMs) {
   return { status: "unknown", errorCategory: "unsupported_probe", evidence: {} };
 }
 
-// 执行一次模型的全部能力探针，严格串行。
+// 执行一次模型的全部能力探针；单个模型内部严格串行，可按并发度并行多个模型。
 export async function runModelProbes(options = {}) {
   // 读取模型列表并去重。
   const models = [...new Set((options.models || []).filter((model) => typeof model === "string" && model.trim()).map((model) => model.trim()))];
@@ -106,10 +106,14 @@ export async function runModelProbes(options = {}) {
   const settings = options.settings || {};
   // 限制单次模型数量。
   const maxModels = Math.max(1, Number(settings.probeMaxModelsPerRun) || 12);
-  // 单批大小仅用于进度/分组，执行仍然串行。
+  // 单批大小仅用于进度/分组。
   const batchSize = Math.max(1, Number(settings.probeBatchSize) || 3);
   // 连续限流停止阈值。
   const stopAfter = Math.max(1, Number(settings.probeStopAfterRateLimits) || 2);
+  // 并发度限制在 1-4；默认 1 保持单探测串行，全部探测可显式提高。
+  const concurrency = Math.min(4, Math.max(1, Number(options.concurrency ?? settings.probeConcurrency) || 1));
+  // 瞬时失败重试次数限制在 0-3。
+  const retries = Math.min(3, Math.max(0, Number(options.retries ?? settings.probeRetries) || 0));
   // 选择要评估的能力，默认四项。
   const capabilities = (options.capabilities || PROBE_CAPABILITIES).filter((capability) => PROBE_CAPABILITIES.includes(capability));
   // 保存所有结果。
@@ -120,48 +124,54 @@ export async function runModelProbes(options = {}) {
   let consecutiveRateLimits = 0;
   // 停止原因。
   let stoppedReason = null;
-  // 逐个模型执行，绝不并发。
-  for (let modelIndex = 0; modelIndex < models.length; modelIndex += 1) {
-    // 固定当前模型，成功和异常分支都使用同一个显式值。
-    const model = models[modelIndex];
-    // 超过单次上限的模型不执行。
-    if (modelIndex >= maxModels) {
-      skipped.push(...models.slice(modelIndex).map((model) => ({ model, reason: "max_models_per_run" })));
-      break;
-    }
-    // 外部取消或限流熔断时停止后续模型。
-    if (options.signal?.aborted || stoppedReason) {
-      skipped.push(...models.slice(modelIndex).map((model) => ({ model, reason: stoppedReason || "aborted" })));
-      break;
-    }
-    // 每批边界只报告进度，不启动并行请求。
-    if (modelIndex > 0 && modelIndex % batchSize === 0) options.onBatchBoundary?.({ completedModels: modelIndex, batchSize });
+  // 超出单次上限的模型不执行，先统一记录跳过。
+  const runnable = models.slice(0, maxModels);
+  if (models.length > maxModels) {
+    skipped.push(...models.slice(maxModels).map((model) => ({ model, reason: "max_models_per_run" })));
+  }
+  // 共享游标，保证每个模型只被一个 worker 取得。
+  let cursor = 0;
+  // 已完成模型数，用于进度回调。
+  let completedModels = 0;
+  // 总模型数，用于进度回调。
+  const total = runnable.length;
+  // 探测单个模型的全部能力。
+  const probeModel = async (model) => {
     // 逐个能力串行探测。
     for (const capability of capabilities) {
-      // 外部取消时停止当前模型剩余能力。
+      // 外部取消或熔断时停止当前模型剩余能力。
       if (options.signal?.aborted) {
-        stoppedReason = "aborted";
-        break;
+        stoppedReason = stoppedReason || "aborted";
+        return;
       }
+      if (stoppedReason) return;
       // 记录开始时间。
       const startedAt = Date.now();
       // 初始化结果。
       let result;
-      try {
-        // 调用注入的请求函数。
-        const response = await options.request({ model, capability, body: buildProbeBody(capability), signal: options.signal, timeoutMs: settings.probeTimeoutMs });
-        // 计算延迟。
-        const latencyMs = Date.now() - startedAt;
-        // 分类协议结果。
-        const classified = classifyProbeResponse(capability, response, latencyMs);
-        // 构造不含回答正文的评估记录。
-        result = { model, capability, evidenceSource: "probe", latencyMs, assessedAt: new Date().toISOString(), ...classified };
-      } catch (error) {
-        // 计算失败耗时。
-        const latencyMs = Date.now() - startedAt;
-        // 超时和主动中止单独分类。
-        const category = error?.name === "TimeoutError" || error?.name === "AbortError" ? "timeout" : "transport";
-        result = { model, capability, status: category === "timeout" ? "timeout" : "fail", evidenceSource: "probe", latencyMs, errorCategory: category, evidence: { protocol: capability } };
+      // 瞬时错误的重试计数。
+      let attempt = 0;
+      while (true) {
+        try {
+          // 调用注入的请求函数。
+          const response = await options.request({ model, capability, body: buildProbeBody(capability), signal: options.signal, timeoutMs: settings.probeTimeoutMs });
+          // 计算延迟。
+          const latencyMs = Date.now() - startedAt;
+          // 分类协议结果。
+          const classified = classifyProbeResponse(capability, response, latencyMs);
+          // 构造不含回答正文的评估记录。
+          result = { model, capability, evidenceSource: "probe", latencyMs, assessedAt: new Date().toISOString(), ...classified };
+        } catch (error) {
+          // 计算失败耗时。
+          const latencyMs = Date.now() - startedAt;
+          // 超时和主动中止单独分类。
+          const category = error?.name === "TimeoutError" || error?.name === "AbortError" ? "timeout" : "transport";
+          result = { model, capability, status: category === "timeout" ? "timeout" : "fail", evidenceSource: "probe", latencyMs, errorCategory: category, evidence: { protocol: capability } };
+        }
+        // 只对超时和传输错误重试；协议失败不重试，避免重复计费。
+        const transient = result.errorCategory === "timeout" || result.errorCategory === "transport";
+        if (!transient || attempt >= retries || options.signal?.aborted) break;
+        attempt += 1;
       }
       // 连续限流按模型维度累计，任何非限流结果都会清零。
       if (result.status === "rate_limited") consecutiveRateLimits += 1;
@@ -173,10 +183,43 @@ export async function runModelProbes(options = {}) {
       // 达到阈值时停止整个运行，避免继续撞击供应商。
       if (consecutiveRateLimits >= stopAfter) {
         stoppedReason = "rate_limit_circuit_open";
-        break;
+        return;
       }
     }
+  };
+  // worker 循环取下一个模型，直到游标耗尽或外部停止。
+  const worker = async () => {
+    while (true) {
+      // 外部取消时停止。
+      if (options.signal?.aborted) {
+        stoppedReason = stoppedReason || "aborted";
+        return;
+      }
+      // 熔断后不再领取新模型。
+      if (stoppedReason) return;
+      // 领取下一个模型。
+      const index = cursor;
+      cursor += 1;
+      // 没有更多模型时结束。
+      if (index >= runnable.length) return;
+      // 串行模式保留原有批边界回调。
+      if (concurrency === 1 && index > 0 && index % batchSize === 0) options.onBatchBoundary?.({ completedModels: index, batchSize });
+      // 探测当前模型。
+      await probeModel(runnable[index]);
+      // 更新完成数和进度。
+      completedModels += 1;
+      options.onProgress?.({ completed: completedModels, total });
+    }
+  };
+  // 按并发度启动 worker；单探测时等价于原有串行循环。
+  await Promise.all(Array.from({ length: Math.min(concurrency, Math.max(1, runnable.length)) }, worker));
+  // 停止或中止时，未领取的模型统一记录跳过原因。
+  if (stoppedReason && cursor < runnable.length) {
+    skipped.push(...runnable.slice(cursor).map((model) => ({ model, reason: stoppedReason })));
   }
+  // 按原始模型顺序返回结果，保证调用方展示稳定。
+  const order = new Map(runnable.map((model, index) => [model, index]));
+  results.sort((left, right) => (order.get(left.model) ?? 0) - (order.get(right.model) ?? 0));
   // 返回结果、跳过项和停止原因。
   return { results, skipped, stoppedReason };
 }

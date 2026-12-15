@@ -10,6 +10,7 @@ import { parseLogSnapshot } from "./logParser.js";
 import { buildOptimizerAiPayload } from "./redaction.js";
 import { buildAnalysisSummary, buildDeterministicSuggestions, sanitizeAiSuggestions } from "./analyzer.js";
 import { captureConsoleSnapshot, cleanupAnalyzedSnapshot } from "./logSnapshot.js";
+import { isModelDisabled } from "./modelIdentity.js";
 
 // 将用量元数据合并为轻量成功/失败统计，不读取账号或正文。
 function summarizeUsage(rows) {
@@ -110,6 +111,14 @@ export async function runOptimizerAnalysis(options = {}) {
     } else if (settings.routerModel) {
       // 配置了模型但没有调用器时明确标记未执行 AI。
       degradation.push({ code: "ai_caller_unavailable", message: "AI 调用器不可用，已使用规则分析" });
+    }
+    // 手动禁用的模型不参与建议：过滤后再计算空结果原因，避免把禁用项算作有效建议。
+    if (options.disabledModels) {
+      const removedByDisabled = suggestions.filter((item) => isModelDisabled(options.disabledModels, item.model));
+      if (removedByDisabled.length) {
+        suggestions = suggestions.filter((item) => !isModelDisabled(options.disabledModels, item.model));
+        degradation.push({ code: "disabled_models_filtered", message: `已跳过 ${removedByDisabled.length} 条针对手动禁用模型的建议` });
+      }
     }
     // 分析结果为空时必须给出可核对的原因，不能只显示空列表。
     // 可能原因：缓冲区没有日志、日志无法解析成事件、事件都在候选范围外、事件未达到降权阈值。

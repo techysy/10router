@@ -476,5 +476,22 @@
   "The buffer has lines but none could be parsed into recognizable rate-limit, queue or quota events. Check that the log format contains provider/model and status codes.": "缓冲区有日志，但没有解析出可识别的限流、排队或额度事件。请确认日志包含供应商/模型和状态码。",
   "Anomaly events were found but every affected provider is outside the authorized candidate scope.": "找到了异常事件，但涉及的供应商都不在授权候选范围内。",
   "Events were parsed but none reached the demotion threshold (recent rate-limit/queue at least 3, or server errors at least 3); this is a healthy period and no policy is needed.": "已解析出事件，但没有达到降权阈值（近期限流/排队至少 3 次，或服务端错误至少 3 次）；当前属于健康时段，不需要生成策略。",
-  "Hidden {count} disabled models": "已隐藏 {count} 个禁用项"
+  "Hidden {count} disabled models": "已隐藏 {count} 个禁用项",
+  "Only the composite score is used. Image and audio defaults are configured in Adapter Default Models below.": "只使用综合分；图片和音频的默认模型在下方“适配器默认模型”中配置。",
+  "Minimum score": "最低分数",
+  "0 disables the score filter": "0 表示不按分数过滤",
+  "Max models per provider": "每供应商最多模型数",
+  "Includes the provider representative": "包含供应商代表",
+  "Max total models": "组合最多模型数",
+  "Hard cap on combo members": "组合成员硬上限",
+  "Probe all models": "全部探测",
+  "Probing all…": "正在全部探测…",
+  "Progress {done}/{total}": "进度 {done}/{total}",
+  "Show disabled models": "显示已禁用模型",
+  "Hide disabled models": "隐藏已禁用模型",
+  "Disable": "禁用",
+  "Enable": "启用",
+  "Model disabled": "模型已禁用",
+  "Model enabled": "模型已启用",
+  "Probe stopped": "探测已停止"
 }

@@ -47,6 +47,11 @@ export async function POST(request) {
     const models = requestedModels.filter((model) => !exclusionByModel.has(model));
     // 未指定能力时使用探针默认集合；非法能力由执行器过滤。
     const capabilities = Array.isArray(body.capabilities) ? body.capabilities.filter((capability) => PROBE_CAPABILITIES.includes(capability)) : PROBE_CAPABILITIES;
+    // 全部探测可显式放宽单次模型上限，服务端仍夹取到 200，避免无限批量。
+    const requestedMaxModels = Number(body.maxModels);
+    const probeSettings = Number.isFinite(requestedMaxModels) && requestedMaxModels > 0
+      ? { ...settings, probeMaxModelsPerRun: Math.min(200, Math.floor(requestedMaxModels)) }
+      : settings;
     // 明确记录被排除的请求项，便于面板提示。
     const excluded = requestedModels.filter((model) => exclusionByModel.has(model)).map((model) => ({
       model,
@@ -67,7 +72,10 @@ export async function POST(request) {
     const probePromise = runModelProbes({
       models,
       capabilities,
-      settings,
+      settings: probeSettings,
+      // 全部探测可显式提高并发和瞬时错误重试；单探测不传时仍为串行。
+      concurrency: body.concurrency,
+      retries: body.retries,
       request: requestOptimizerProbe,
       onResult: (result) => {
         // 每条结果独立持久化，避免中途限流丢失。

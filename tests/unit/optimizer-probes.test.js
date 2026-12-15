@@ -48,4 +48,50 @@ describe("optimizer probes", () => {
     expect(request).toHaveBeenCalledTimes(1);
     expect(result.skipped[0].model).toBe("p/b");
   });
+
+  it("全部探测按并发度执行，结果仍按模型输入顺序返回", async () => {
+    // 记录同时在执行的请求数。
+    let active = 0;
+    let maxActive = 0;
+    const request = vi.fn(async () => {
+      active += 1;
+      maxActive = Math.max(maxActive, active);
+      await new Promise((resolve) => setTimeout(resolve, 5));
+      active -= 1;
+      return text("OPTIMIZER_OK");
+    });
+    const progress = [];
+    const result = await runModelProbes({
+      models: ["p/a", "p/b", "p/c", "p/d"],
+      capabilities: ["text"],
+      concurrency: 2,
+      settings: { probeMaxModelsPerRun: 12 },
+      request,
+      onProgress: (item) => progress.push(item),
+    });
+    // 并发度生效但没有超过配置。
+    expect(maxActive).toBe(2);
+    // 结果顺序稳定，进度回调覆盖全部模型。
+    expect(result.results.map((item) => item.model)).toEqual(["p/a", "p/b", "p/c", "p/d"]);
+    expect(progress).toHaveLength(4);
+    expect(progress.at(-1)).toEqual({ completed: 4, total: 4 });
+  });
+
+  it("瞬时传输错误重试一次后成功，协议失败不重试", async () => {
+    // 第一次抛传输错误，第二次返回成功。
+    let attempts = 0;
+    const request = vi.fn(async () => {
+      attempts += 1;
+      if (attempts === 1) throw Object.assign(new Error("socket hang up"), { name: "FetchError" });
+      return text("OPTIMIZER_OK");
+    });
+    const retried = await runModelProbes({ models: ["p/a"], capabilities: ["text"], retries: 1, settings: {}, request });
+    expect(request).toHaveBeenCalledTimes(2);
+    expect(retried.results[0].status).toBe("pass");
+    // 协议失败（非瞬时）不重试。
+    const rejected = vi.fn(async () => ({ status: 400, ok: false, data: { error: "bad request" } }));
+    const noRetry = await runModelProbes({ models: ["p/a"], capabilities: ["text"], retries: 1, settings: {}, request: rejected });
+    expect(rejected).toHaveBeenCalledTimes(1);
+    expect(noRetry.results[0].status).toBe("fail");
+  });
 });
