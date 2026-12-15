@@ -82,9 +82,21 @@ function flattenToolHistory(messages) {
     });
 }
 
+// 优化器暂停/排除候选的稳定后置：保留完整 fallback，不删除成员。
+// 全部候选都后置时保持原顺序，确保最终兜底能力仍然可用。
+function deferOptimizerModels(models, optimizerDeferredModels = []) {
+  if (!Array.isArray(models) || models.length <= 1) return models;
+  if (!Array.isArray(optimizerDeferredModels) || optimizerDeferredModels.length === 0) return models;
+  const deferred = new Set(optimizerDeferredModels);
+  const healthy = models.filter((model) => !deferred.has(model));
+  if (healthy.length === 0) return models;
+  const parked = models.filter((model) => deferred.has(model));
+  return [...healthy, ...parked];
+}
+
 // Reorder combo models by capability fit. Stable; never drops a model (fallback intact).
 // Tier 0: satisfies all hard + all soft. Tier 1: all hard only. Tier 2: rest.
-export function reorderByCapabilities(models, required) {
+export function reorderByCapabilities(models, required, deferredModels = null) {
   if (!required || required.size === 0 || !Array.isArray(models) || models.length <= 1) return models;
   const hard = [...required].filter((c) => HARD_CAPS.has(c));
   const soft = [...required].filter((c) => !HARD_CAPS.has(c));
@@ -98,10 +110,14 @@ export function reorderByCapabilities(models, required) {
     return soft.every((c) => caps[c] === true) ? 0 : 1;
   };
 
-  // Stable sort by tier (Array.prototype.sort is stable in modern engines).
+  // 优化器暂停/排除的模型作为 deferred 集合传入；保留模型键的精确匹配。
+  const deferred = deferredModels instanceof Set ? deferredModels : null;
+  // 先判断是否存在至少一个未后置候选，全部不可用时仍允许最终兜底。
+  const hasPreferred = deferred ? models.some((model) => !deferred.has(model)) : true;
+  // Stable sort by tier；有可用候选时，后置组整体排在可用组之后，避免能力分把排除项重新提到首位。
   return models
-    .map((m, i) => ({ m, i, t: tierOf(m) }))
-    .sort((a, b) => a.t - b.t || a.i - b.i)
+    .map((m, i) => ({ m, i, t: tierOf(m), d: deferred && hasPreferred && deferred.has(m) ? 1 : 0 }))
+    .sort((a, b) => a.d - b.d || a.t - b.t || a.i - b.i)
     .map((x) => x.m);
 }
 
@@ -434,7 +450,7 @@ export function isZeroContentResponse(data) {
  *   before the gate stops engaging (each replay re-bills the full input context)
  * @returns {Promise<Response>}
  */
-export async function handleComboChat({ body, models, handleSingleModel, log, comboName, comboStrategy, comboStickyLimit = 0, comboStickyWindowMinutes, autoSwitch = true, retryOnEmpty = false, retryOnEmptyLimit = DEFAULT_EMPTY_RETRY_LIMIT, routingIdentity }) {
+export async function handleComboChat({ body, models, handleSingleModel, log, comboName, comboStrategy, comboStickyLimit = 0, comboStickyWindowMinutes, autoSwitch = true, retryOnEmpty = false, retryOnEmptyLimit = DEFAULT_EMPTY_RETRY_LIMIT, routingIdentity, optimizerDeferredModels = [] }) {
   // Only chat callers opt in (routingIdentity is undefined for the media paths,
   // null = chat without a reliable identity → session plan never engages).
   const bySession = comboStrategy === SESSION_ROUND_ROBIN && routingIdentity !== undefined;
@@ -442,11 +458,16 @@ export async function handleComboChat({ body, models, handleSingleModel, log, co
   let rotatedModels = plan?.order
     || getRotatedModels(models, comboName, comboStrategy === SESSION_ROUND_ROBIN ? "round-robin" : comboStrategy, comboStickyLimit, comboStickyWindowMinutes);
 
+  // 优化器后置必须在轮换/会话计划选首之后立即生效，避免被默认顺序抢先调用暂停/排除模型。
+  rotatedModels = deferOptimizerModels(rotatedModels, optimizerDeferredModels);
+
   // Auto-switch: float models that satisfy the request's required capabilities to the front.
   if (autoSwitch) {
     const required = detectRequiredCapabilities(body);
     if (required.size > 0) {
-      const reordered = reorderByCapabilities(rotatedModels, required);
+      // 优化器已后置的暂停/排除候选不能被能力排序重新提前。
+      const deferredModels = new Set(optimizerDeferredModels);
+      const reordered = reorderByCapabilities(rotatedModels, required, deferredModels);
       if (reordered[0] !== rotatedModels[0]) {
         log.info("COMBO", `auto-switch for [${[...required].join(",")}] → ${reordered[0]}`);
       }

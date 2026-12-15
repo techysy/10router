@@ -25,6 +25,7 @@ import { handleComboChat, handleFusionChat, detectRequiredCapabilities } from "o
 import { runRouterDecision } from "./comboRouter.js";
 import { maybeCompactChatBody } from "../services/autoCompact.js";
 import { augmentModelsWithCapacityAdapter, withCapacityAdapterStripping, getActiveAdapterStrategy } from "open-sse/services/capacityAdapter.js";
+import { optimizeCandidates } from "../services/optimizerRuntime.js";
 import { handleBypassRequest } from "open-sse/utils/bypassHandler.js";
 import { HTTP_STATUS } from "open-sse/config/runtimeConfig.js";
 import { detectFormatByEndpoint } from "open-sse/translator/formats.js";
@@ -33,6 +34,8 @@ import { updateProviderCredentials, checkAndRefreshToken, persistRefreshedCreden
 import { getProjectIdForConnection } from "open-sse/services/projectId.js";
 import { stripModelContextMarker } from "open-sse/utils/modelMarkers.js";
 import { INTERNAL_COMPACTION_HEADER } from "@/sse/services/autoCompact.js";
+import { isVerifiedOptimizerRequest } from "@/sse/services/optimizerInternal.js";
+import { getOptimizerRequestCapability } from "@/lib/optimizer/requestCapability.js";
 import { getClientIp } from "@/lib/auth/loginLimiter.js";
 import { createRoutingIdentity, routingCaller } from "open-sse/services/sessionAffinity.js";
 import { onSessionResponse, observeSessionResponse } from "open-sse/services/sessionResponse.js";
@@ -113,7 +116,9 @@ async function handleChatRequest(request, clientRawRequest = null) {
   const bypassResponse = handleBypassRequest(body, modelStr, userAgent, !!settings.ccFilterNaming);
   if (bypassResponse) return bypassResponse.response || bypassResponse;
 
-  const routingIdentity = request.headers.get(INTERNAL_COMPACTION_HEADER) !== "1"
+  // 内部标记必须同时携带本机 CLI token，外部客户端伪造请求头不能获得绕过能力。
+  const optimizerInternal = await isVerifiedOptimizerRequest(request);
+  const routingIdentity = request.headers.get(INTERNAL_COMPACTION_HEADER) !== "1" && !optimizerInternal
     ? createRoutingIdentity(body, request.headers, routingCaller(apiKey, apiKey ? null : getClientIp(request)))
     : null;
 
@@ -123,19 +128,24 @@ async function handleChatRequest(request, clientRawRequest = null) {
   // "prompt is too long". Fail-open by design: any error keeps the original
   // request byte-identical. The internal summary call carries a guard header
   // so it can never recurse into this layer.
-  try {
-    await maybeCompactChatBody({
-      request,
-      body,
-      modelStr,
-      endpoint: clientRawRequest?.endpoint,
-      settings,
-    });
-  } catch (e) {
-    log.warn("COMPACT", `skipped: ${e?.message || e}`);
+  // 优化器的小样本探针和内部分析不触发上下文压缩，避免额外模型调用和摘要副作用。
+  if (!optimizerInternal) {
+    try {
+      await maybeCompactChatBody({
+        request,
+        body,
+        modelStr,
+        endpoint: clientRawRequest?.endpoint,
+        settings,
+      });
+    } catch (e) {
+      log.warn("COMPACT", `skipped: ${e?.message || e}`);
+    }
   }
 
   const requiredCapabilities = detectRequiredCapabilities(body);
+  // 将请求结构归一为策略能力分组。
+  const optimizerCapability = getOptimizerRequestCapability(requiredCapabilities, body);
 
   // Check if model is a combo (has multiple models with fallback)
   const comboModels = await getComboModels(modelStr);
@@ -146,6 +156,23 @@ async function handleChatRequest(request, clientRawRequest = null) {
     const comboStrategy = comboSpecificStrategy || settings.comboStrategy || "fallback";
     const augmentedModels = augmentModelsWithCapacityAdapter(comboModels, requiredCapabilities, settings);
     const adapterAdded = augmentedModels.filter((m) => !comboModels.includes(m));
+    // 在 router 和 fallback 之前应用内存中的限流/健康策略。
+    const optimized = optimizeCandidates(augmentedModels, {
+      settings: settings.autoOptimizer,
+      comboName: modelStr,
+      kind: "combo",
+      adapterModels: adapterAdded,
+      internal: optimizerInternal,
+      targetCapability: optimizerCapability,
+    });
+    // 完整顺序保留所有原候选，供首选失败后的 fallback 使用。
+    const optimizedModels = optimized.models;
+    // router 只在未冷却的首选集合中决策。
+    const routerCandidates = optimized.primary;
+    // 将冷却状态传给决策卡；普通首选集合中的模型通常没有暂停标记。
+    const optimizerRisks = new Map((optimized.excluded || []).map((item) => [item.model, { paused: item.paused, excludedByRule: item.excludedByRule, reasons: item.reasons }]));
+    // 有候选被后置时记录脱敏原因，不打印请求正文。
+    if (optimized.excluded?.length) log.info("OPTIMIZER", `Combo "${modelStr}" deprioritized ${optimized.excluded.length} cooling model(s); fallback preserved`);
 
     if (comboStrategy === "fusion") {
       log.info("CHAT", `Combo "${modelStr}" with ${comboModels.length} models (strategy: fusion)`);
@@ -184,7 +211,8 @@ async function handleChatRequest(request, clientRawRequest = null) {
       const picked = await runRouterDecision({
         routerModel,
         body,
-        candidates: augmentedModels,
+        candidates: routerCandidates,
+        optimizerRisks,
         apiKey,
         endpoint: request?.url ? new URL(request.url).pathname : "/v1/chat/completions",
       });
@@ -192,7 +220,7 @@ async function handleChatRequest(request, clientRawRequest = null) {
         log.info("CHAT", `Combo "${modelStr}" router → ${picked}`);
         // Chosen member first, everything else keeps the original order so a
         // member failure still falls through the rest of the combo.
-        const ordered = [picked, ...augmentedModels.filter((m) => m !== picked)];
+        const ordered = [picked, ...optimizedModels.filter((m) => m !== picked)];
         return handleComboChat({
           body,
           models: ordered,
@@ -210,16 +238,17 @@ async function handleChatRequest(request, clientRawRequest = null) {
           comboStickyWindowMinutes,
           retryOnEmpty,
           retryOnEmptyLimit,
+          optimizerDeferredModels: optimized.excluded?.map((item) => item.model) || [],
         });
       }
       log.info("CHAT", `Combo "${modelStr}" router degraded → fallback order`);
       // fall through to the normal handleComboChat below
     }
 
-    log.info("CHAT", `Combo "${modelStr}" with ${augmentedModels.length} models (strategy: ${comboStrategy}, sticky: ${comboStickyLimit}, window: ${comboStickyWindowMinutes}m)`);
+    log.info("CHAT", `Combo "${modelStr}" with ${optimizedModels.length} models (strategy: ${comboStrategy}, sticky: ${comboStickyLimit}, window: ${comboStickyWindowMinutes}m)`);
     return handleComboChat({
       body,
-      models: augmentedModels,
+      models: optimizedModels,
       handleSingleModel: withCapacityAdapterStripping(
         (b, m, seat) => handleSingleModelChat(b, m, clientRawRequest, request, apiKey, { comboSeat: true, comboLastSeat: seat?.lastSeat === true, routingIdentity, comboLegLabel: m }),
         adapterAdded
@@ -231,7 +260,8 @@ async function handleChatRequest(request, clientRawRequest = null) {
       comboStickyLimit,
       comboStickyWindowMinutes,
       retryOnEmpty,
-      retryOnEmptyLimit
+      retryOnEmptyLimit,
+      optimizerDeferredModels: optimized.excluded?.map((item) => item.model) || [],
     });
   }
 
@@ -240,17 +270,25 @@ async function handleChatRequest(request, clientRawRequest = null) {
   const soloAugmented = augmentModelsWithCapacityAdapter([modelStr], requiredCapabilities, settings);
   if (soloAugmented.length > 1) {
     const adapterAdded = soloAugmented.filter((m) => m !== modelStr);
-    log.info("CHAT", `Capacity adapter for [${[...requiredCapabilities].join(",")}] on "${modelStr}" → trying ${soloAugmented.join(", ")}`);
+    // 单模型触发视觉/音频适配器时，同样在首个候选前应用限流策略。
+    const optimizedSolo = optimizeCandidates(soloAugmented, {
+      settings: settings.autoOptimizer,
+      kind: "adapter",
+      internal: optimizerInternal,
+      targetCapability: optimizerCapability,
+    });
+    log.info("CHAT", `Capacity adapter for [${[...requiredCapabilities].join(",")}] on "${modelStr}" → trying ${optimizedSolo.models.join(", ")}`);
     return handleComboChat({
       body,
-      models: soloAugmented,
+      models: optimizedSolo.models,
       handleSingleModel: withCapacityAdapterStripping(
         (b, m, seat) => handleSingleModelChat(b, m, clientRawRequest, request, apiKey, { comboSeat: true, comboLastSeat: seat?.lastSeat === true, routingIdentity, comboLegLabel: m }),
         adapterAdded
       ),
       log,
       comboName: modelStr,
-      comboStrategy: getActiveAdapterStrategy(requiredCapabilities, settings)
+      comboStrategy: getActiveAdapterStrategy(requiredCapabilities, settings),
+      optimizerDeferredModels: optimizedSolo.excluded?.map((item) => item.model) || [],
     });
   }
 
@@ -281,13 +319,26 @@ async function handleSingleModelChat(body, modelStr, clientRawRequest = null, re
     const comboModels = await getComboModels(modelStr);
     if (comboModels) {
       const chatSettings = await getSettings();
+      // 递归组合分支重新校验内部来源，不能引用外层 handleChatRequest 的局部变量。
+      const optimizerInternal = await isVerifiedOptimizerRequest(request);
       // Check for combo-specific strategy first, fallback to global
       const comboStrategies = chatSettings.comboStrategies || {};
       const comboSpecificStrategy = comboStrategies[modelStr]?.fallbackStrategy;
       const comboStrategy = comboSpecificStrategy || chatSettings.comboStrategy || "fallback";
       const requiredCapabilities = detectRequiredCapabilities(body);
+      // 递归分支重新计算能力分组，保持与外层一致。
+      const optimizerCapability = getOptimizerRequestCapability(requiredCapabilities, body);
       const augmentedModels = augmentModelsWithCapacityAdapter(comboModels, requiredCapabilities, chatSettings);
       const adapterAdded = augmentedModels.filter((m) => !comboModels.includes(m));
+      // 递归进入组合兜底时同样应用优化策略，避免绕过外层候选排序。
+      const optimized = optimizeCandidates(augmentedModels, {
+        settings: chatSettings.autoOptimizer,
+        comboName: modelStr,
+        kind: "combo",
+        adapterModels: adapterAdded,
+        internal: optimizerInternal,
+        targetCapability: optimizerCapability,
+      });
 
       if (comboStrategy === "fusion") {
         log.info("CHAT", `Combo "${modelStr}" with ${comboModels.length} models (strategy: fusion)`);
@@ -313,10 +364,10 @@ async function handleSingleModelChat(body, modelStr, clientRawRequest = null, re
       const comboStickyWindowMinutes = comboStrategies[modelStr]?.stickyWindowMinutes ?? chatSettings.comboStickyWindowMinutes;
       const retryOnEmpty = comboStrategies[modelStr]?.retryOnEmpty ?? chatSettings.comboRetryOnEmpty ?? false;
       const retryOnEmptyLimit = comboStrategies[modelStr]?.retryOnEmptyLimit ?? chatSettings.comboRetryOnEmptyLimit;
-      log.info("CHAT", `Combo "${modelStr}" with ${augmentedModels.length} models (strategy: ${comboStrategy}, sticky: ${comboStickyLimit}, window: ${comboStickyWindowMinutes}m)`);
+      log.info("CHAT", `Combo "${modelStr}" with ${optimized.models.length} models (strategy: ${comboStrategy}, sticky: ${comboStickyLimit}, window: ${comboStickyWindowMinutes}m)`);
       return handleComboChat({
         body,
-        models: augmentedModels,
+        models: optimized.models,
         handleSingleModel: withCapacityAdapterStripping(
           (b, m, seat) => handleSingleModelChat(b, m, clientRawRequest, request, apiKey, { comboSeat: true, comboLastSeat: seat?.lastSeat === true, routingIdentity, comboLegLabel: m }),
           adapterAdded
@@ -328,7 +379,8 @@ async function handleSingleModelChat(body, modelStr, clientRawRequest = null, re
         comboStickyLimit,
         comboStickyWindowMinutes,
         retryOnEmpty,
-        retryOnEmptyLimit
+        retryOnEmptyLimit,
+        optimizerDeferredModels: optimized.excluded?.map((item) => item.model) || [],
       });
     }
     log.warn("CHAT", "Unknown model", { model: modelStr });
