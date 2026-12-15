@@ -357,6 +357,32 @@ describe("optimizer panel", () => {
     expect(buttonByText("全量评估选中模型")).toBeUndefined();
   });
 
+  it("禁用模型后立即从探针列表隐藏，分组计数排除禁用项", async () => {
+    const data = baseData();
+    data.models = [{ id: "p/a" }, { id: "p/b" }];
+    await renderPanel(data);
+    await openTab("模型工具");
+    // 默认只显示启用模型，两行都在。
+    expect(container.querySelector('label[title="p/b"]')).toBeTruthy();
+    fetchMock.mockImplementation(async (url, options = {}) => {
+      if (url.includes("/api/models/disabled") && options.method === "POST") return jsonResponse({ success: true });
+      return jsonResponse(data);
+    });
+    // 点击 p/b 行内的禁用按钮，不等待整页刷新。
+    const row = container.querySelector('label[title="p/b"]');
+    await act(async () => {
+      [...row.querySelectorAll("button")].find((button) => button.textContent.trim() === "禁用").click();
+    });
+    // 立即隐藏，并出现隐藏数量提示。
+    await waitFor(() => !container.querySelector('label[title="p/b"]'));
+    expect(container.textContent).toContain("已隐藏 1 个禁用项");
+    // 打开“显示已禁用模型”后才出现，并带已禁用标记；分组计数为 启用/总数。
+    await act(async () => buttonByText("显示已禁用模型").click());
+    await waitFor(() => Boolean(container.querySelector('label[title="已手动禁用或当前不可路由，无法发起探针"]')));
+    expect(container.querySelector('label[title="已手动禁用或当前不可路由，无法发起探针"]').textContent).toContain("已禁用");
+    expect(container.textContent).toContain("1/2");
+  });
+
   it("全部探测默认跳过 24 小时内已评估模型并在列表行实时标记正在评估", async () => {
     const data = baseData();
     // p/a 24 小时内已有明确结论，p/b 尚未评估。
