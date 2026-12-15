@@ -4,6 +4,12 @@
 
 ## Unreleased（随下一版本发布）
 
+- **商汤小浣熊每日积分签到（2026-12-15）**：v1.8.4 引入商汤小浣熊时实测「13 个候选签到路径全 404」而判定官网没有签到能力（记于 CHANGELOG 2026-11-25 条目），实际是当时探的路径不对——官网现行 v2 端点为 `POST /points/v2/daily-claim/prepare`（返回 claim_token）→ `POST /points/v2/daily-claim`（带 claim_token + captcha_param 领取），协议形状与官网前端 bundle 的常量一致（回归测试钉住）。
+  - 服务层 `open-sse/services/usage/xiaohuanxiong.js` 新增 `claimXiaohuanxiongDaily()`：两步协议 + 状态码归一（1000007 → already、1000204 → need_captcha 并回传 claim_token、1000207 → expired、200001/401 → 登录失效）。
+  - 手动路径：连接卡片新增「每日领积分」按钮 → `POST /api/usage/[connectionId]/xiaohuanxiong-daily-claim`；需要阿里云滑块时弹出 `/api/oauth/xiaohuanxiong/captcha` 独立窗口（postMessage 回传 captcha_param），前端用同一 claim_token 重试完成领取。
+  - 自动路径：新增 `src/sse/services/xiaohuanxiongCheckin.js`（与 quworkCheckin 同构），设置项 `xiaohuanxiongCheckin`（实验功能页开关，默认关）→ 每 2 小时 ±10 分钟抖动跑一轮，只走无验证码直领；claimed/already/need_captcha 当日闭环记入 `xiaohuanxiongDailyDone` 不再重复触发，失败不记、下轮再试；服务启动时（`initializeApp.js`）与设置 PATCH 均能启停。
+  - 验证：新增 `tests/unit/xiaohuanxiong-daily-claim.test.js` 7 例（无验证码直领 / already 不重复打 claim / need_captcha 回传 token / 滑块重试复用同一 token / 401 与 code 200001 不误报已领 / claim_token 过期可干净重试）；定向三文件 35 例全绿，能力审计 `--check` 与三条注册表基线全绿。
+
 - **Claude 格式请求里夹在 messages 中的 `role:"system"` 归一（2026-12-15，#216）**：Claude Code 2.1.346 等新版客户端会把 hook 上下文、环境更新以 `role:"system"` 消息放进 `messages` 数组（而非顶层 `system`）。Anthropic 格式的 `messages` 只接受 `user`/`assistant`，而折叠逻辑此前只在 passthrough 分支执行（`normalizeClaudePassthrough`）：deepseek 的 Anthropic 兼容通道（`https://api.deepseek.com/anthropic/v1/messages`）`isNativePassthrough` 为 false、走 `translateRequest()`，`prepareClaudeRequest()` 又不看 `role === "system"`，于是原样透传；历史里有带 `tool_use` 但无 thinking 块的 assistant 轮时，上游恢复思考失败，稳定返回 400 `The content[].thinking in the thinking mode must be passed back`。
   - 修法：折叠逻辑抽成共享的 `foldSystemMessagesIntoTurns()`（`open-sse/translator/formats/claude.js`），三条入口共用——passthrough 的 `normalizeClaudePassthrough()`、`prepareClaudeRequest()`（任何 Claude 目标 body 的最后一道）、以及 `translateRequest()` 的 claude→claude 路径（在 `normalizeThinkingConfig` 之前：尾随的 system 轮否则会被误判成「末轮不是 user」而把 `thinking` 删掉）。折叠进相邻 user 轮而不是上提到顶层 `system`——易变内容插到整段对话之前会让前缀缓存每次失效。
   - 顺带修掉同源隐患：system 夹在 `tool_use` 与 `tool_result` 之间时，`fixMissingToolResponses` 原会插入空的孤儿 `role:"tool"` 轮；折叠后 `tool_result` 仍在紧随其后的 user 轮里，合并时 `tool_result` 在前、文本在后。

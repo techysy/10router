@@ -6,6 +6,8 @@
 
 ### ✨ 新增
 
+- **商湯小浣熊每日積分簽到**：v1.8.4 引入時實測「13 個候選路徑全 404」而誤判官網沒有簽到，實際是當時探的路徑不對——官網現行 v2 端點為 `POST /points/v2/daily-claim/prepare`（拿 claim_token）→ `POST /points/v2/daily-claim`（帶 claim_token + captcha_param 領取）。現在連線卡片上有「每日領積分」按鈕：風控不緊時直接領到積分；需要阿里雲滑塊時彈出驗證視窗，驗證通過後自動用同一 claim_token 繼續領取。也可以在 `設定 → 實驗性功能` 開啟「商湯小浣熊自動每日簽到」，由排程器每 2 小時（±10 分鐘抖動）自動嘗試無感領取；當天已領、已簽到過、待人工過驗證碼的帳號當天不再重複觸發，失敗不記帳、下一輪再試。
+
 - **PhanthyCode 供應商**：用 PhanthyCode 帳號 OAuth 登入（別名 `pc`），把成功頁顯示的 `code#state` 字串貼回儀表板即可；含 live 模型目錄與額度查詢。注意：第三方客戶端可能違反 PhanthyCode 條款並導致封號，風險自擔；閘道須為該連線的唯一刷新者。
 
 ### 🎨 界面
@@ -195,7 +197,7 @@
 - **新增供應商 OrcaTerm（騰訊雲）**：用微信掃碼登入你自己的 OrcaTerm 帳號（騰訊雲終端），登入後即可透過它的原生介面跑 DeepSeek V4.1 Flash、DeepSeek V4、Kimi K3、GLM 5.3 / 5.2、Hunyuan 3 等 8 款模型（前綴 `orcaterm/`）。支援工具呼叫（工具定義經提示注入、結果回傳續聊）與圖片輸入（DeepSeek V4.1 Flash / Kimi K3，base64 PNG/JPEG/WebP/GIF，最多 4 張/單張 10MB/總 20MB）。憑證約 2 小時自動續期，續期請求自動去重；被吊銷後重新掃碼即可。
 
 
-- **新增供應商商湯小浣熊（Raccoon）**：用微信掃二維碼登入（小浣熊小程式內點確認），無需在伺服器上裝任何客戶端；登入後即可用它的 OpenAI 相容介面跑 Raccoon、SenseNova、Qwen4 Max、GLM 5.3、Kimi K3.1 Pro、DeepSeek V4.1 Flash 等模型，前綴 `xhx/`。連接卡片的額外面板會顯示積分餘額（可用/日常/月度/獎勵/儲值）與積分任務進度（註冊禮包、桌面端登入、行動端登入、邀請進度）——小浣熊的積分按任務和邀請自動發放，沒有每日簽到需要點。登入憑據約 30 天有效，過期重新掃碼即可。
+- **新增供應商商湯小浣熊（Raccoon）**：用微信掃二維碼登入（小浣熊小程式內點確認），無需在伺服器上裝任何客戶端；登入後即可用它的 OpenAI 相容介面跑 Raccoon、SenseNova、Qwen4 Max、GLM 5.3、Kimi K3.1 Pro、DeepSeek V4.1 Flash 等模型，前綴 `xhx/`。連接卡片的額外面板會顯示積分餘額（可用/日常/月度/獎勵/儲值）與積分任務進度（註冊禮包、桌面端登入、行動端登入、邀請進度）——小浣熊的積分按任務和邀請自動發放（當時誤判官網沒有每日簽到，實際只是探的路徑不對；簽到已在本版本補上，見「Unreleased」）。登入憑據約 30 天有效，過期重新掃碼即可。
 
 
 - **新增供應商 AtomCode、Clixad、FreePi（三個帶免費額度的車道）**：AtomCode（AtomGit CodingPlan）用 AtomGit 帳號登入，登入時自動領取 Lite 體驗版（每 5 小時 300 次請求），模型 qwen3.8-27b、glm5.3-flash；Clixad 用 GitHub 登入，每日 12 萬 credits，8 款免費模型（GPT-5 Nano、GPT-6 Luna、Claude Haiku 5.5、GLM-5.3 Flash 等）；FreePi 用 GitHub 登入（廣告位買單），每日 4000 credits，particle、DeepSeek V4.1 Flash、GLM-5.3 Flash 三款。三者都帶額度卡。這是各家客戶端的介面：上游策略變更可能失效或風控，請自擔帳號風險（FreePi 條款明確禁止代理存取）。
