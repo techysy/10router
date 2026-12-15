@@ -886,9 +886,37 @@ function selectComboMembers(candidates, input) {
   // 记录额外阶段已经使用的模型名，优先选择不同模型。
   const selectedNames = new Set(selected.map((candidate) => candidate.leafName).filter(Boolean));
   // 计算还能增加多少备用成员；全量模式已完成选择，剩余名额为 0。
-  let remainingSlots = policy.mode === "all" ? 0 : Math.max(0, policy.targetCount - selected.length);
-  // 第二轮按全局排序增加备用，直到名额用完。
-  for (const candidate of candidates) {
+  // 设置每供应商上限时，备用名额按每供应商补齐到上限计算，而不是全局固定额外数，
+  // 避免供应商一多时每个供应商只剩最低限度的 1 个代表。
+  let remainingSlots = policy.mode === "all"
+    ? 0
+    : maxPerProvider > 0
+      ? Math.max(0, groups.size * (maxPerProvider - 1))
+      : Math.max(0, policy.targetCount - selected.length);
+  // 第二轮遍历顺序：auto 档按分数档交错，先补中档(70–79)再补高档(80+)，
+  // 避免每供应商上限截断后只留下最高分模型，违背自动档高中低覆盖原则。
+  const scoreTier = typeof input.scoreTier === "string" ? input.scoreTier.toLowerCase() : "";
+  // 记录候选在证据排序中的位置，用于档内稳定排序。
+  const evidenceIndex = new Map(candidates.map((candidate, index) => [candidate.id, index]));
+  // 计算候选分数档：中档 70–79 排前，高档 80+ 次之，无分或低分最后。
+  const bandRank = (candidate) => {
+    const score = candidate.evaluation && candidate.evaluation.score;
+    if (typeof score !== "number" || !Number.isFinite(score)) return 2;
+    if (score >= 80) return 1;
+    if (score >= 70) return 0;
+    return 2;
+  };
+  // auto 档使用档位交错的备用遍历顺序，其余档保持证据/分数顺序不变。
+  const fillCandidates = scoreTier === "auto"
+    ? [...candidates].sort((left, right) => {
+        const leftBand = bandRank(left);
+        const rightBand = bandRank(right);
+        if (leftBand !== rightBand) return leftBand - rightBand;
+        return evidenceIndex.get(left.id) - evidenceIndex.get(right.id);
+      })
+    : candidates;
+  // 第二轮按备用遍历顺序增加备用，直到名额用完。
+  for (const candidate of fillCandidates) {
     // 名额用完后停止，剩余候选统一记录为成本裁剪。
     if (remainingSlots <= 0) break;
     // 供应商代表已经入选，跳过。
@@ -934,7 +962,9 @@ function selectComboMembers(candidates, input) {
   ].filter(Boolean).join("，");
   const note = policy.mode === "all"
     ? `已按你的明确选择加入 ${selected.length} 个合格候选${limitNote ? `（${limitNote}）` : "，未执行数量裁剪"}。候选越多，router 决策请求中的模型资料和选择复杂度越高。`
-    : `先保留 ${policy.providerCount} 个供应商代表，再最多增加 ${policy.extraMembers} 个不同名备用；实际入选 ${selected.length} 个${limitNote ? `（${limitNote}）` : ""}。${budgetNote} 候选越多，router 决策请求中的模型资料和选择复杂度越高。`;
+    : maxPerProvider > 0
+      ? `先保留 ${policy.providerCount} 个供应商代表，再按每供应商上限 ${maxPerProvider} 补齐备用；实际入选 ${selected.length} 个${limitNote ? `（${limitNote}）` : ""}。候选越多，router 决策请求中的模型资料和选择复杂度越高。`
+      : `先保留 ${policy.providerCount} 个供应商代表，再最多增加 ${policy.extraMembers} 个不同名备用；实际入选 ${selected.length} 个${limitNote ? `（${limitNote}）` : ""}。${budgetNote} 候选越多，router 决策请求中的模型资料和选择复杂度越高。`;
   // 返回选择结果和可追溯的数量说明。
   return {
     selected,
