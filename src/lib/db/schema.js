@@ -3,7 +3,7 @@
 // pre-change safety backup in migrate.js: when the stored version is lower,
 // one lightweight DB backup is taken before applying schema changes. Forgetting
 // to bump only skips that backup — it does NOT break the additive auto-sync.
-export const SCHEMA_VERSION = 4;
+export const SCHEMA_VERSION = 5;
 
 export const PRAGMA_SQL = `
 PRAGMA journal_mode = WAL;
@@ -173,6 +173,75 @@ export const TABLES = {
     },
     primaryKey: "PRIMARY KEY (id, apiKeyHash)",
     indexes: ["CREATE INDEX IF NOT EXISTS idx_responses_store_expires ON responsesStore(expiresAt)"],
+  },
+  optimizerRuns: {
+    columns: {
+      id: "TEXT PRIMARY KEY",
+      type: "TEXT NOT NULL",
+      status: "TEXT NOT NULL",
+      startedAt: "TEXT NOT NULL",
+      finishedAt: "TEXT",
+      summary: "TEXT",
+      stats: "TEXT",
+      suggestions: "TEXT",
+      cleanup: "TEXT",
+      degradation: "TEXT",
+      error: "TEXT",
+      createdAt: "TEXT NOT NULL",
+    },
+    indexes: [
+      "CREATE INDEX IF NOT EXISTS idx_opt_run_started ON optimizerRuns(startedAt DESC)",
+      "CREATE INDEX IF NOT EXISTS idx_opt_run_type_status ON optimizerRuns(type, status)",
+    ],
+  },
+  optimizerActions: {
+    columns: {
+      id: "TEXT PRIMARY KEY",
+      runId: "TEXT",
+      idempotencyKey: "TEXT UNIQUE NOT NULL",
+      type: "TEXT NOT NULL",
+      scope: "TEXT NOT NULL",
+      comboId: "TEXT",
+      comboName: "TEXT",
+      model: "TEXT",
+      reason: "TEXT",
+      evidence: "TEXT",
+      beforeSnapshot: "TEXT",
+      afterSnapshot: "TEXT",
+      status: "TEXT NOT NULL",
+      startsAt: "TEXT NOT NULL",
+      expiresAt: "TEXT",
+      undoneAt: "TEXT",
+      undoResult: "TEXT",
+      createdAt: "TEXT NOT NULL",
+      updatedAt: "TEXT NOT NULL",
+    },
+    indexes: [
+      "CREATE INDEX IF NOT EXISTS idx_opt_action_status_expiry ON optimizerActions(status, expiresAt)",
+      "CREATE INDEX IF NOT EXISTS idx_opt_action_run ON optimizerActions(runId)",
+      "CREATE INDEX IF NOT EXISTS idx_opt_action_combo ON optimizerActions(comboId)",
+      "CREATE INDEX IF NOT EXISTS idx_opt_action_model ON optimizerActions(model)",
+    ],
+  },
+  optimizerAssessments: {
+    columns: {
+      id: "TEXT PRIMARY KEY",
+      runId: "TEXT",
+      model: "TEXT NOT NULL",
+      capability: "TEXT NOT NULL",
+      status: "TEXT NOT NULL",
+      evidenceSource: "TEXT NOT NULL",
+      score: "REAL",
+      latencyMs: "INTEGER",
+      errorCategory: "TEXT",
+      evidence: "TEXT",
+      assessedAt: "TEXT NOT NULL",
+      createdAt: "TEXT NOT NULL",
+    },
+    indexes: [
+      "CREATE INDEX IF NOT EXISTS idx_opt_assess_model_time ON optimizerAssessments(model, assessedAt DESC)",
+      "CREATE INDEX IF NOT EXISTS idx_opt_assess_run ON optimizerAssessments(runId)",
+    ],
   },
 };
 

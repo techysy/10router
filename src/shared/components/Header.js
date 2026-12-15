@@ -114,6 +114,13 @@ const getPageInfo = (pathname) => {
       icon: "security",
       breadcrumbs: [],
     };
+  if (pathname.includes("/optimizer"))
+    return {
+      title: "Auto Optimizer",
+      description: "Analyze rate limits, optimize routing and evaluate model strengths",
+      icon: "auto_graph",
+      breadcrumbs: [],
+    };
   if (pathname.includes("/token-saver"))
     return {
       title: "Token Saver",

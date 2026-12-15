@@ -1,0 +1,387 @@
+// 从按天归档日志生成可解释、可编辑的声明式策略建议。
+import fs from "node:fs";
+import path from "node:path";
+import { parseLogSnapshot } from "./logParser.js";
+
+// 可以作为路由调整依据的明确错误类别；unknown 不参与降权。
+const SIGNAL_CATEGORIES = Object.freeze([
+  "short_rate_limit",
+  "queue",
+  "quota_exhausted",
+  "server_error",
+  "transport",
+  "auth_or_forbidden",
+]);
+
+// 证据中允许保存的数值字段，避免把日志原文或账号信息带入规则。
+export const HISTORY_METRIC_KEYS = Object.freeze([
+  "totalSignals",
+  "recentSignals",
+  "rateLimits",
+  "queues",
+  "quotas",
+  "serverErrors",
+  "transportErrors",
+  "authErrors",
+  "unknownEvents",
+]);
+
+// 将对象模型成员或字符串成员统一转换为模型键。
+function comboModelKey(entry) {
+  // 字符串形式是当前组合最常见的成员格式。
+  if (typeof entry === "string") return entry.trim();
+  // 对象形式可能直接包含 model 或 id。
+  if (!entry || typeof entry !== "object") return "";
+  // 优先读取 model 字段，其次读取 id。
+  const model = String(entry.model || entry.id || "").trim();
+  // 没有模型名时无法分析。
+  if (!model) return "";
+  // 有 provider 且模型名尚未带斜杠时补全。
+  if (entry.provider && !model.includes("/")) return `${entry.provider}/${model}`;
+  // 返回模型键。
+  return model;
+}
+
+// 安全累加普通计数对象。
+function increment(map, key, amount = 1) {
+  // 空键不进入统计。
+  if (!key) return;
+  // 首次出现时初始化。
+  map[key] = (map[key] || 0) + amount;
+}
+
+// 创建跨天聚合桶，只保留安全统计字段。
+function createHistoryBucket(key, provider, model) {
+  return {
+    key,
+    provider,
+    model,
+    count: 0,
+    categoryCounts: {},
+    statuses: {},
+    signatures: {},
+    categoryMinutes: {},
+    globalCount: 0,
+    accountsLockedCount: 0,
+    maxRetryAfterSeconds: null,
+    firstSeen: null,
+    lastSeen: null,
+    lastSignalAt: null,
+  };
+}
+
+// 将一天的解析结果转换为跨天桶，并直接从事件构建类别分钟统计。
+function addParsedDay(modelMap, parsed) {
+  // 只遍历去重、合并后的事件，避免聚合桶和事件重复计数。
+  for (const event of parsed.events) {
+    // 没有完整模型的事件无法生成模型策略；缺少时间只影响近期统计，不影响历史总计。
+    if (!event.key || !event.provider || !event.model) continue;
+    // 获取或创建跨天桶。
+    const target = modelMap.get(event.key) || createHistoryBucket(event.key, event.provider, event.model);
+    // 总事件数和类别数直接由事件累加。
+    target.count += 1;
+    increment(target.categoryCounts, event.category);
+    increment(target.statuses, event.status == null ? "" : String(event.status));
+    increment(target.signatures, event.messageSignature || `${event.category}:unknown`);
+    // 只有明确时间戳才按 UTC 分钟记录，供最近窗口筛选。
+    if (event.timestamp) {
+      target.categoryMinutes[event.category] ||= {};
+      increment(target.categoryMinutes[event.category], String(event.timestamp).slice(0, 16));
+    }
+    // 累加全局队列和账号锁定事件。
+    if (event.global) target.globalCount += 1;
+    if (event.accountsLocked) target.accountsLockedCount += 1;
+    // 保留最大重试等待时间。
+    if (event.retryAfterSeconds != null) target.maxRetryAfterSeconds = Math.max(target.maxRetryAfterSeconds || 0, event.retryAfterSeconds);
+    // 仅用明确时间更新最早和最近事件时间。
+    if (event.timestamp) {
+      if (!target.firstSeen || event.timestamp < target.firstSeen) target.firstSeen = event.timestamp;
+      if (!target.lastSeen || event.timestamp > target.lastSeen) target.lastSeen = event.timestamp;
+      // 单独记录最后一次明确异常，unknown 不能让用户误以为故障刚刚发生。
+      if (SIGNAL_CATEGORIES.includes(event.category) && (!target.lastSignalAt || event.timestamp > target.lastSignalAt)) target.lastSignalAt = event.timestamp;
+    }
+    // 写回映射。
+    modelMap.set(event.key, target);
+  }
+}
+
+// 计算某个类别在截止分钟之后的事件数。
+function recentCategoryCount(bucket, category, cutoffMinute) {
+  // 没有分钟表或截止时间时返回零。
+  if (!cutoffMinute) return 0;
+  // 读取类别分钟计数。
+  const minutes = bucket.categoryMinutes?.[category] || {};
+  // 累加不早于截止分钟的记录。
+  return Object.entries(minutes).reduce((sum, [minute, count]) => sum + (minute >= cutoffMinute ? count : 0), 0);
+}
+
+// 根据信号数量给出适合新手的动作和强度。
+function chooseRecommendation(metrics, recent) {
+  // 额度耗尽优先建议降权，不直接永久排除。
+  if (recent.quotas > 0) {
+    return { action: "avoid", weight: 70, confidence: "high", category: "quota_exhausted", title: "额度或周期配额耗尽" };
+  }
+  // 授权问题更适合先检查账号，而不是盲目降低路由权重。
+  if (recent.authErrors >= 3 && recent.authErrors > recent.rateLimits + recent.queues + recent.serverErrors) {
+    return { action: "observe", weight: 20, confidence: "medium", category: "auth_or_forbidden", title: "授权或账号验证失败较多" };
+  }
+  // 传输错误可能来自本机网络或代理，只观察并提示排查。
+  if (recent.transportErrors >= 3 && recent.transportErrors > recent.rateLimits + recent.queues + recent.serverErrors) {
+    return { action: "observe", weight: 20, confidence: "medium", category: "transport", title: "网络连接或超时错误较多" };
+  }
+  // 最近仍有限流、排队或模型锁时生成降权建议。
+  if (recent.rateLimits + recent.queues >= 3) {
+    const count = recent.rateLimits + recent.queues;
+    const weight = count >= 100 ? 70 : count >= 20 ? 50 : 35;
+    return { action: "avoid", weight, confidence: count >= 20 ? "high" : "medium", category: "short_rate_limit", title: "近期限流、排队或账号锁定较多" };
+  }
+  // 服务端 5xx 近期集中出现时也建议适度降权。
+  if (recent.serverErrors >= 3) {
+    const weight = recent.serverErrors >= 100 ? 50 : 30;
+    return { action: "avoid", weight, confidence: recent.serverErrors >= 20 ? "high" : "medium", category: "server_error", title: "供应商服务端错误较多" };
+  }
+  // 历史上有明确异常但最近 24 小时未复现，只生成观察建议。
+  if (metrics.totalSignals >= 8 && metrics.recentSignals === 0) {
+    return { action: "observe", weight: 20, confidence: "low", category: "historical", title: "早些时候有异常，最近未复现" };
+  }
+  // 证据不足时不生成策略。
+  return null;
+}
+
+// 将聚合模型和组合关系转换为策略建议。
+export function buildHistoryStrategy(options = {}) {
+  // 模型统计可以由扫描器或测试注入。
+  const models = Array.isArray(options.models) ? options.models : [];
+  // 组合列表用于限制候选范围和展示影响面。
+  const combos = Array.isArray(options.combos) ? options.combos : [];
+  // 建立模型到组合名称的映射，同一模型在多个组合中只生成一条建议。
+  const memberships = new Map();
+  // 遍历所有组合及其成员。
+  for (const combo of combos) {
+    // 读取组合名称。
+    const comboName = String(combo.name || "").trim();
+    // 没有名称无法生成精确作用域。
+    if (!comboName || !Array.isArray(combo.models)) continue;
+    // 遍历成员并去重。
+    for (const entry of combo.models) {
+      const model = comboModelKey(entry);
+      if (!model) continue;
+      const names = memberships.get(model) || [];
+      if (!names.includes(comboName)) names.push(comboName);
+      memberships.set(model, names);
+    }
+  }
+  // 建立完整模型键索引。
+  const modelByKey = new Map(models.map((item) => [item.key, item]));
+  // 只使用明确时间戳确定近期基准，避免无时间行或扫描时间把旧故障误判为当前故障。
+  const newestAt = models.reduce((latest, item) => {
+    if (item.lastSeen && (!latest || item.lastSeen > latest)) return item.lastSeen;
+    return latest;
+  }, null);
+  // 计算最近 24 小时的截止时间。
+  const newestMilliseconds = newestAt ? Date.parse(newestAt) : NaN;
+  const cutoff = Number.isFinite(newestMilliseconds) ? new Date(newestMilliseconds - 24 * 60 * 60 * 1000).toISOString() : null;
+  const cutoffMinute = cutoff ? cutoff.slice(0, 16) : null;
+  // 保存所有建议。
+  const recommendations = [];
+  // 保存证据不足的当前组合模型数量。
+  let noActionCount = 0;
+
+  // 逐个组合成员分析，不把未加入任何组合的日志模型放进候选。
+  for (const [model, comboNames] of memberships) {
+    // 优先精确匹配 provider/model。
+    let bucket = modelByKey.get(model);
+    // 对裸模型名只在唯一匹配时补全，避免猜测供应商。
+    if (!bucket && !model.includes("/")) {
+      const matches = models.filter((item) => item.key.endsWith(`/${model}`));
+      if (matches.length === 1) bucket = matches[0];
+    }
+    // 没有日志时不生成建议。
+    if (!bucket) {
+      noActionCount += 1;
+      continue;
+    }
+    // 读取类别计数，兼容聚合器的 categories 别名。
+    const categories = bucket.categoryCounts || bucket.categories || {};
+    // 汇总所选日志窗口内的明确信号。
+    const metrics = {
+      totalSignals: 0,
+      recentSignals: 0,
+      rateLimits: Number(categories.short_rate_limit) || 0,
+      queues: Number(categories.queue) || 0,
+      quotas: Number(categories.quota_exhausted) || 0,
+      serverErrors: Number(categories.server_error) || 0,
+      transportErrors: Number(categories.transport) || 0,
+      authErrors: Number(categories.auth_or_forbidden) || 0,
+      unknownEvents: Number(categories.unknown) || 0,
+    };
+    // 计算各类别最近 24 小时数量。
+    const recent = {
+      rateLimits: recentCategoryCount(bucket, "short_rate_limit", cutoffMinute),
+      queues: recentCategoryCount(bucket, "queue", cutoffMinute),
+      quotas: recentCategoryCount(bucket, "quota_exhausted", cutoffMinute),
+      serverErrors: recentCategoryCount(bucket, "server_error", cutoffMinute),
+      transportErrors: recentCategoryCount(bucket, "transport", cutoffMinute),
+      authErrors: recentCategoryCount(bucket, "auth_or_forbidden", cutoffMinute),
+    };
+    // 总信号只包含明确类别，unknown 单独展示。
+    metrics.totalSignals = SIGNAL_CATEGORIES.reduce((sum, category) => {
+      const key = category === "short_rate_limit" ? "rateLimits" : category === "server_error" ? "serverErrors" : category === "auth_or_forbidden" ? "authErrors" : category === "quota_exhausted" ? "quotas" : category === "transport" ? "transportErrors" : category;
+      return sum + (metrics[key] || 0);
+    }, 0);
+    // 近期信号采用同一口径。
+    metrics.recentSignals = SIGNAL_CATEGORIES.reduce((sum, category) => {
+      const key = category === "short_rate_limit" ? "rateLimits" : category === "server_error" ? "serverErrors" : category === "auth_or_forbidden" ? "authErrors" : category === "quota_exhausted" ? "quotas" : category === "transport" ? "transportErrors" : category;
+      return sum + (recent[key] || 0);
+    }, 0);
+    // 近期汇总也保存总信号数，便于规则卡片直接展示。
+    recent.totalSignals = metrics.recentSignals;
+    recent.recentSignals = metrics.recentSignals;
+    // 选择动作；证据不足时计入无需调整。
+    const choice = chooseRecommendation(metrics, recent);
+    if (!choice) {
+      noActionCount += 1;
+      continue;
+    }
+    // 生成通俗的证据摘要，明确这是日志信号而不是成功率。
+    const summary = `所选日志中有 ${metrics.rateLimits} 次限流、${metrics.queues} 次排队/锁定、${metrics.quotas} 次额度异常、${metrics.serverErrors} 次服务端错误；最近 24 小时（以最后一条可识别日志为基准）有 ${metrics.recentSignals} 次明确异常信号。${choice.action === "observe" ? "建议先观察或检查网络、账号状态，不直接改变排序。" : "建议在有其他可用模型时降低它的优先级；全部候选不可用时仍会保留兜底。"}`;
+    // 生成保存到规则中的方法说明。
+    const method = `仅分析当前组合成员的明确错误类别；普通 unknown 日志不参与降权。阈值：近期限流/排队至少 3 次，或服务端错误至少 3 次；历史异常未复现只观察。窗口：${options.from || "未知"} 至 ${options.to || "未知"}。`;
+    // 构造可编辑规则草稿，默认停用，由用户确认后保存启用。
+    const rule = {
+      name: `${choice.action === "observe" ? "观察" : "降权"} · ${model}`.slice(0, 80),
+      enabled: false,
+      action: choice.action,
+      models: [model],
+      capabilities: [],
+      scope: "combo",
+      comboNames,
+      weight: choice.weight,
+      priority: 100,
+      source: "history",
+      reason: summary,
+      evidence: {
+        summary,
+        method,
+        metrics,
+        recent,
+        combos: comboNames,
+        lastSeen: bucket.lastSeen || null,
+        lastSignalAt: bucket.lastSignalAt || null,
+        maxRetryAfterSeconds: bucket.maxRetryAfterSeconds || null,
+        windowDays: Number(options.days) || null,
+        from: options.from || null,
+        to: options.to || null,
+        generatedAt: options.generatedAt || null,
+      },
+    };
+    // 加入建议列表。
+    recommendations.push({
+      id: `history_${recommendations.length + 1}`,
+      model,
+      comboNames,
+      confidence: choice.confidence,
+      category: choice.category,
+      title: choice.title,
+      summary,
+      metrics,
+      recent,
+      lastSeen: bucket.lastSeen || null,
+      lastSignalAt: bucket.lastSignalAt || null,
+      maxRetryAfterSeconds: bucket.maxRetryAfterSeconds || null,
+      defaultSelected: choice.action === "avoid" && choice.confidence !== "low",
+      rule,
+    });
+  }
+
+  // 按近期信号和总信号排序，问题更明显的模型排在前面。
+  recommendations.sort((left, right) => right.metrics.recentSignals - left.metrics.recentSignals || right.metrics.totalSignals - left.metrics.totalSignals);
+  // 排序后重新分配稳定展示 ID。
+  recommendations.forEach((item, index) => { item.id = `history_${index + 1}`; });
+  // 汇总所有 unknown 行数。
+  const unknownEvents = models.reduce((sum, item) => sum + (Number(item.categoryCounts?.unknown) || 0), 0);
+  // 生成整体分析摘要。
+  const summary = `已扫描 ${options.files?.length || 0} 个日志日、${options.totalLines || 0} 行日志，覆盖 ${memberships.size} 个当前组合模型，生成 ${recommendations.length} 条可调整建议。带模型身份的 unknown 事件 ${unknownEvents} 次未作为降权依据；现有用量记录只有 ok/success 状态，因此本报告不计算成功率。`;
+  // 返回可展示、可采纳的完整结果。
+  return {
+    summary,
+    from: options.from || null,
+    to: options.to || null,
+    days: Number(options.days) || null,
+    generatedAt: options.generatedAt || null,
+    newestLogAt: newestAt,
+    recentWindowStart: cutoff,
+    totalLines: options.totalLines || 0,
+    eventCount: options.eventCount || 0,
+    unknownEvents,
+    comboModelCount: memberships.size,
+    noActionCount,
+    recommendations,
+    method: [
+      "只分析当前组合中的模型，不会从日志里挑选无关供应商。",
+      "限流、排队、额度、服务端、网络和授权分别计数；unknown 不参与降权。",
+      "“最近 24 小时”以本窗口最后一条可识别日志为基准，不依赖电脑当前时间。",
+      "建议加入后默认停用；可以逐条修改动作、强度、模型和生效组合，保存后才进入路由。",
+    ],
+  };
+}
+
+// 读取最近 N 个有归档文件的日志日，逐日解析且不删除任何日志。
+export async function scanHistoryStrategy(options = {}) {
+  // 日志目录由调用方注入，默认使用项目数据目录由路由层传入。
+  const logDir = options.logDir;
+  // 最多读取最近 14 个日志日，防止误传超大范围导致长时间阻塞。
+  const days = Math.max(1, Math.min(14, Number(options.days) || 3));
+  // 组合数据用于限定候选范围。
+  const combos = Array.isArray(options.combos) ? options.combos : [];
+  // 保存目录中的可用日志文件。
+  let fileNames = [];
+  try {
+    // 只匹配按天归档文件，忽略其他文件。
+    fileNames = fs.readdirSync(logDir).filter((name) => /^app-\d{4}-\d{2}-\d{2}\.log$/.test(name)).sort();
+  } catch (error) {
+    // 目录不存在时返回空报告，而不是让页面报错。
+    if (error?.code === "ENOENT") fileNames = [];
+    else throw error;
+  }
+  // 取最新的 N 个日志日，而不是按电脑日期跳过没有日志的日期。
+  const selectedFiles = fileNames.slice(-days);
+  // 跨天模型聚合。
+  const modelMap = new Map();
+  // 累计扫描行数和可识别事件数。
+  let totalLines = 0;
+  let eventCount = 0;
+  // 逐个日志日读取，避免一次把整周原文留在内存中。
+  for (const name of selectedFiles) {
+    // 读取当天日志；归档只用于分析，不会被修改。
+    const text = fs.readFileSync(path.join(logDir, name), "utf8");
+    // 使用现有解析器，保持分类口径一致；无明确时间的旧行不参与近期窗口。
+    const parsed = parseLogSnapshot(text, {
+      nowIso: options.generatedAt || new Date().toISOString(),
+      explicitTimestampsOnly: true,
+    });
+    // 累加统计。
+    totalLines += parsed.stats.totalLines || 0;
+    eventCount += parsed.stats.eventCount || 0;
+    // 合并当天模型数据。
+    addParsedDay(modelMap, parsed);
+  }
+  // 将模型映射转为数组。
+  const models = [...modelMap.values()];
+  // 提取文件日期作为展示窗口。
+  const dates = selectedFiles.map((name) => name.match(/app-(\d{4}-\d{2}-\d{2})\.log/)?.[1]).filter(Boolean);
+  // 生成时间由调用方注入，便于测试。
+  const generatedAt = options.generatedAt || new Date().toISOString();
+  // 生成策略结果。
+  return buildHistoryStrategy({
+    models,
+    combos,
+    days,
+    files: selectedFiles,
+    totalLines,
+    eventCount,
+    from: dates[0] || null,
+    to: dates[dates.length - 1] || null,
+    generatedAt,
+  });
+}

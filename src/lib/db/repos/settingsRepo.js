@@ -4,8 +4,175 @@ import { parseJson, stringifyJson } from "../helpers/jsonCol.js";
 const DEFAULT_MITM_ROUTER_BASE = "http://localhost:20128";
 const DEFAULT_HEADROOM_URL = process.env.HEADROOM_URL || "http://localhost:8787";
 
+// 自动优化器的安全默认配置；具体含义见 docs/plans/OPT-001-auto-optimizer/configs.md。
+export const DEFAULT_AUTO_OPTIMIZER = {
+  enabled: false,
+  routerModel: "",
+  comboNames: [],
+  applyToCombos: true,
+  applyToAdapters: true,
+  autoDisable: true,
+  autoReorder: true,
+  // 用户可编辑的确定性请求前规则；AI 建议只有经用户采纳或自动执行后才进入这里的运行时动作。
+  rules: [],
+  analysisIntervalMinutes: 30,
+  minAnalysisIntervalSeconds: 60,
+  logWindowLines: 5000,
+  autoPauseSeconds: 300,
+  minPauseSeconds: 60,
+  maxPauseSeconds: 21600,
+  failureStreakBeforePause: 2,
+  probeBatchSize: 3,
+  probeMaxModelsPerRun: 12,
+  probeTimeoutMs: 90000,
+  probeStopAfterRateLimits: 2,
+  historyLimit: 2000,
+  summaryRetention: 50,
+};
+
+// 将数值限制在安全区间，防止旧配置或非法 API 输入造成大批量请求。
+function normalizeBoundedNumber(value, fallback, min, max, integer = true) {
+  // 非数字和空值统一回退到默认值。
+  const numeric = Number(value);
+  // 无法转换为有限数字时使用默认值。
+  if (!Number.isFinite(numeric)) return fallback;
+  // 整数配置按四舍五入收敛。
+  const rounded = integer ? Math.round(numeric) : numeric;
+  // 最终结果夹取到允许区间。
+  return Math.min(max, Math.max(min, rounded));
+}
+
+// 规范化单条可配置策略，只允许声明式字段，杜绝 AI 或 API 注入可执行代码。
+export function normalizeOptimizerRule(raw, index = 0) {
+  // 非对象规则直接丢弃。
+  if (!raw || typeof raw !== "object" || Array.isArray(raw)) return null;
+  // 规则 ID 只保留安全字符；缺失时由调用方生成稳定的临时 ID。
+  const id = typeof raw.id === "string" && /^[a-zA-Z0-9_-]{1,80}$/.test(raw.id) ? raw.id : `rule_${index + 1}`;
+  // 调整类型限定为优先、降权、临时排除和仅观察。
+  const action = ["prefer", "avoid", "exclude", "observe"].includes(raw.action) ? raw.action : "avoid";
+  // 规范化模型和能力数组，限制单条规则数量，避免异常配置拖慢热路径。
+  const models = Array.isArray(raw.models) ? [...new Set(raw.models.filter((item) => typeof item === "string").map((item) => item.trim()).filter(Boolean).slice(0, 100))] : [];
+  const capabilities = Array.isArray(raw.capabilities) ? [...new Set(raw.capabilities.filter((item) => typeof item === "string").map((item) => item.trim().toLowerCase()).filter(Boolean).slice(0, 20))] : [];
+  // 作用域只允许组合、适配器或两者。
+  const scope = ["combo", "adapter", "all"].includes(raw.scope) ? raw.scope : "all";
+  // 组合名称用于精确匹配，空数组表示不限制组合。
+  const comboNames = Array.isArray(raw.comboNames) ? [...new Set(raw.comboNames.filter((item) => typeof item === "string").map((item) => item.trim()).filter(Boolean).slice(0, 100))] : [];
+  // 权重是 0～100 的调整强度，优先/降权方向由 action 决定。
+  const weight = normalizeBoundedNumber(raw.weight, 20, 0, 100);
+  // 优先级决定规则匹配顺序，范围 0～1000，越大越先应用。
+  const priority = normalizeBoundedNumber(raw.priority, 100, 0, 1000);
+  // 规则依据使用固定结构，只保留摘要、方法、聚合计数和时间窗口。
+  let evidence = null;
+  if (raw.evidence && typeof raw.evidence === "object" && !Array.isArray(raw.evidence)) {
+    // 普通文本限制长度，避免规则配置无限膨胀。
+    const summary = typeof raw.evidence.summary === "string" ? raw.evidence.summary.trim().slice(0, 800) : "";
+    const method = typeof raw.evidence.method === "string" ? raw.evidence.method.trim().slice(0, 800) : "";
+    // 聚合计数只接受有限非负整数。
+    const readCount = (value) => {
+      const number = Number(value);
+      return Number.isFinite(number) ? Math.max(0, Math.round(number)) : 0;
+    };
+    // 指标使用固定白名单，拒绝原始日志和任意嵌套字段。
+    const readMetrics = (value) => {
+      const source = value && typeof value === "object" && !Array.isArray(value) ? value : {};
+      return Object.fromEntries([
+        "totalSignals", "recentSignals", "rateLimits", "queues", "quotas", "serverErrors", "transportErrors", "authErrors", "unknownEvents",
+      ].map((key) => [key, readCount(source[key])]));
+    };
+    // 依据中的组合名称只用于展示，实际匹配仍以 comboNames 为准。
+    const evidenceCombos = Array.isArray(raw.evidence.combos)
+      ? [...new Set(raw.evidence.combos.filter((item) => typeof item === "string").map((item) => item.trim()).filter(Boolean).slice(0, 100))]
+      : [];
+    // 构造可持久化的安全依据。
+    evidence = {
+      summary,
+      method,
+      metrics: readMetrics(raw.evidence.metrics),
+      recent: readMetrics(raw.evidence.recent),
+      combos: evidenceCombos,
+      lastSeen: typeof raw.evidence.lastSeen === "string" ? raw.evidence.lastSeen.slice(0, 80) : null,
+      lastSignalAt: typeof raw.evidence.lastSignalAt === "string" ? raw.evidence.lastSignalAt.slice(0, 80) : null,
+      maxRetryAfterSeconds: readCount(raw.evidence.maxRetryAfterSeconds),
+      windowDays: readCount(raw.evidence.windowDays),
+      from: typeof raw.evidence.from === "string" ? raw.evidence.from.slice(0, 20) : null,
+      to: typeof raw.evidence.to === "string" ? raw.evidence.to.slice(0, 20) : null,
+      generatedAt: typeof raw.evidence.generatedAt === "string" ? raw.evidence.generatedAt.slice(0, 80) : null,
+    };
+  }
+  // 返回完整声明式规则。
+  return {
+    id,
+    name: typeof raw.name === "string" ? raw.name.trim().slice(0, 80) : "未命名策略",
+    enabled: raw.enabled !== false,
+    action,
+    models,
+    capabilities,
+    scope,
+    comboNames,
+    weight,
+    priority,
+    source: ["manual", "ai", "rule", "history"].includes(raw.source) ? raw.source : "manual",
+    reason: typeof raw.reason === "string" ? raw.reason.trim().slice(0, 500) : "",
+    evidence,
+    createdAt: typeof raw.createdAt === "string" ? raw.createdAt : new Date().toISOString(),
+    updatedAt: new Date().toISOString(),
+  };
+}
+
+// 合并并校验自动优化器配置，保证部分更新不会覆盖其他默认项。
+export function normalizeAutoOptimizer(raw) {
+  // 非对象输入按空配置处理。
+  const input = raw && typeof raw === "object" && !Array.isArray(raw) ? raw : {};
+  // 以默认配置为底，逐项覆盖可识别字段。
+  const normalized = { ...DEFAULT_AUTO_OPTIMIZER };
+  // 布尔开关只接受严格 true，避免字符串 "false" 被误判为开启。
+  for (const key of ["enabled", "applyToCombos", "applyToAdapters", "autoDisable", "autoReorder"]) {
+    // 仅当输入明确为布尔值时覆盖。
+    if (typeof input[key] === "boolean") normalized[key] = input[key];
+  }
+  // 决策模型保存去除首尾空白的字符串。
+  if (typeof input.routerModel === "string") normalized.routerModel = input.routerModel.trim();
+  // 授权组合只保留非空且去重的字符串。
+  if (Array.isArray(input.comboNames)) normalized.comboNames = [...new Set(input.comboNames.filter((name) => typeof name === "string" && name.trim()).map((name) => name.trim()))];
+  // 规则数组整体替换，单条非法项被过滤，最多保留 100 条以防热路径无限增长。
+  if (Array.isArray(input.rules)) normalized.rules = input.rules.map(normalizeOptimizerRule).filter(Boolean).slice(0, 100);
+  // 分析周期限制为 1 分钟到 7 天。
+  normalized.analysisIntervalMinutes = normalizeBoundedNumber(input.analysisIntervalMinutes, normalized.analysisIntervalMinutes, 1, 10080);
+  // 最小手动间隔限制为 0 到 1 小时。
+  normalized.minAnalysisIntervalSeconds = normalizeBoundedNumber(input.minAnalysisIntervalSeconds, normalized.minAnalysisIntervalSeconds, 0, 3600);
+  // 日志读取行数限制为 100 到 20000。
+  normalized.logWindowLines = normalizeBoundedNumber(input.logWindowLines, normalized.logWindowLines, 100, 20000);
+  // 默认暂停时长限制为 30 秒到 6 小时。
+  normalized.autoPauseSeconds = normalizeBoundedNumber(input.autoPauseSeconds, normalized.autoPauseSeconds, 30, 21600);
+  // 最小暂停时长限制为 10 秒到 6 小时。
+  normalized.minPauseSeconds = normalizeBoundedNumber(input.minPauseSeconds, normalized.minPauseSeconds, 10, 21600);
+  // 最大暂停时长限制为 1 分钟到 30 天。
+  normalized.maxPauseSeconds = normalizeBoundedNumber(input.maxPauseSeconds, normalized.maxPauseSeconds, 60, 2592000);
+  // 确保最大暂停不小于最小暂停。
+  normalized.maxPauseSeconds = Math.max(normalized.maxPauseSeconds, normalized.minPauseSeconds);
+  // 默认暂停也必须落在最小和最大之间。
+  normalized.autoPauseSeconds = Math.min(normalized.maxPauseSeconds, Math.max(normalized.minPauseSeconds, normalized.autoPauseSeconds));
+  // 连续失败阈值限制为 1 到 20 次。
+  normalized.failureStreakBeforePause = normalizeBoundedNumber(input.failureStreakBeforePause, normalized.failureStreakBeforePause, 1, 20);
+  // 每批探针限制为 1 到 5 个模型。
+  normalized.probeBatchSize = normalizeBoundedNumber(input.probeBatchSize, normalized.probeBatchSize, 1, 5);
+  // 单次评估限制为 1 到 50 个模型。
+  normalized.probeMaxModelsPerRun = normalizeBoundedNumber(input.probeMaxModelsPerRun, normalized.probeMaxModelsPerRun, 1, 50);
+  // 探针超时限制为 5 秒到 5 分钟。
+  normalized.probeTimeoutMs = normalizeBoundedNumber(input.probeTimeoutMs, normalized.probeTimeoutMs, 5000, 300000);
+  // 连续限流停止阈值限制为 1 到 10 次。
+  normalized.probeStopAfterRateLimits = normalizeBoundedNumber(input.probeStopAfterRateLimits, normalized.probeStopAfterRateLimits, 1, 10);
+  // 历史统计条数限制为 100 到 10000。
+  normalized.historyLimit = normalizeBoundedNumber(input.historyLimit, normalized.historyLimit, 100, 10000);
+  // 摘要保留数限制为 10 到 500。
+  normalized.summaryRetention = normalizeBoundedNumber(input.summaryRetention, normalized.summaryRetention, 10, 500);
+  // 返回可安全持久化的完整配置。
+  return normalized;
+}
+
 const DEFAULT_SETTINGS = {
   cloudEnabled: false,
+  autoOptimizer: DEFAULT_AUTO_OPTIMIZER,
   tunnelEnabled: false,
   tunnelUrl: "",
   tunnelProvider: "cloudflare",
@@ -150,6 +317,9 @@ export function mergeWithDefaults(raw) {
       }
     }
   }
+  // 自动优化器是嵌套对象，需要逐字段补齐并校验。
+  merged.autoOptimizer = normalizeAutoOptimizer(merged.autoOptimizer);
+  // 返回兼容旧设置的完整对象。
   return merged;
 }
 
@@ -165,7 +335,18 @@ export async function updateSettings(updates) {
   db.transaction(function () {
     const row = db.get(`SELECT data FROM settings WHERE id = 1`);
     const current = row ? parseJson(row.data, {}) : {};
-    next = { ...current, ...updates };
+    // 优化器设置按子字段合并，避免只保存一个开关时丢失其他配置。
+    const optimizerPatch = Object.prototype.hasOwnProperty.call(updates, "autoOptimizer")
+      ? {
+        autoOptimizer: {
+          ...(current.autoOptimizer || {}),
+          ...(updates.autoOptimizer || {}),
+          // 规则数组是完整编辑器状态，提交空数组必须能删除旧规则。
+          ...(Array.isArray(updates.autoOptimizer?.rules) ? { rules: updates.autoOptimizer.rules } : {}),
+        },
+      }
+      : {};
+    next = { ...current, ...updates, ...optimizerPatch };
     db.run(
       `INSERT INTO settings(id, data) VALUES(1, ?) ON CONFLICT(id) DO UPDATE SET data = excluded.data`,
       [stringifyJson(next)],

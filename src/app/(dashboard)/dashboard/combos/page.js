@@ -194,7 +194,8 @@ export default function CombosPage() {
         setEditingCombo(null);
       } else {
         const err = await res.json();
-        alert(err.error || "Failed to update combo");
+        // 并发冲突时明确提示刷新，不用旧草稿覆盖其他修改。
+        alert(res.status === 409 ? "组合已在其他窗口修改，请刷新后重新编辑；当前内容未被覆盖" : (err.error || "Failed to update combo"));
       }
     } catch (error) {
       console.log("Error updating combo:", error);
@@ -992,10 +993,59 @@ function ComboFormModal({ isOpen, combo, onClose, onSave, activeProviders, kindF
   const [disabledModels, setDisabledModels] = useState(
     Array.isArray(combo?.disabledModels) ? combo.disabledModels.filter((m) => (combo?.models || []).includes(m)) : []
   );
+
   const [showModelSelect, setShowModelSelect] = useState(false);
   const [saving, setSaving] = useState(false);
   const [nameError, setNameError] = useState("");
   const [modelAliases, setModelAliases] = useState({});
+  // 创建/更新方式：快速按能力生成，高级使用原有手动排序和禁用控件。
+  const [editorMode, setEditorMode] = useState("advanced");
+  // 快速模式的目标能力。
+  const [quickCapability, setQuickCapability] = useState("text");
+  // 快速生成中的状态和反馈。
+  const [quickLoading, setQuickLoading] = useState(false);
+  const [quickMessage, setQuickMessage] = useState("");
+  const [quickPreview, setQuickPreview] = useState(null);
+
+  // 请求能力候选并填入草稿，不直接保存组合。
+  const generateQuickDraft = () => {
+    // 防止重复点击。
+    if (quickLoading) return;
+    // 进入加载状态并清空旧反馈。
+    setQuickLoading(true);
+    setQuickMessage("");
+    // 调用优化器的只读预览接口。
+    fetch("/api/optimizer/generate", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        mode: "preview",
+        targetCapability: quickCapability,
+        // 更新已有组合只重排现有成员；新建只读预览由后端使用真实可路由目录。
+        ...(isEdit ? { comboId: combo.id } : { useCatalog: true }),
+        name: name.trim() || undefined,
+      }),
+    }).then(async (response) => {
+      // 解析响应，保留后端错误信息。
+      const payload = await response.json();
+      // 非成功状态抛出可读错误。
+      if (!response.ok) throw new Error(payload.error || "生成失败");
+      // 保存预览证据。
+      setQuickPreview(payload.preview);
+      // 新候选排在前面，原成员全部保留且不重复。
+      const generated = payload.preview?.models || [];
+      // 合并去重，避免快速生成删除用户已有成员。
+      setModels((current) => [...new Set([...generated, ...current])]);
+      // 提示用户检查后保存。
+      setQuickMessage(`已生成 ${generated.length} 个优先候选；请检查后点击${isEdit ? "保存" : "创建"}`);
+    }).catch((error) => {
+      // 显示生成失败原因。
+      setQuickMessage(error.message || "生成失败");
+    }).finally(() => {
+      // 结束加载状态。
+      setQuickLoading(false);
+    });
+  };
 
   const sensors = useSensors(
     useSensor(PointerSensor, { activationConstraint: { distance: 5 } }),
@@ -1069,7 +1119,9 @@ function ComboFormModal({ isOpen, combo, onClose, onSave, activeProviders, kindF
   };
 
   const handleToggleDisabled = (index) => {
+    // 读取被切换的模型。
     const model = models[index];
+    // 更新用户手动禁用集合；该配置始终优先于优化器临时策略。
     setDisabledModels(disabledModels.includes(model)
       ? disabledModels.filter((m) => m !== model)
       : [...disabledModels, model]);
@@ -1092,7 +1144,7 @@ function ComboFormModal({ isOpen, combo, onClose, onSave, activeProviders, kindF
   const handleSave = async () => {
     if (!validateName(name)) return;
     setSaving(true);
-    await onSave({ name: name.trim(), models, disabledModels });
+    await onSave({ name: name.trim(), models, disabledModels, ...(isEdit && combo.updatedAt ? { expectedUpdatedAt: combo.updatedAt } : {}) });
     setSaving(false);
   };
 
@@ -1119,6 +1171,31 @@ function ComboFormModal({ isOpen, combo, onClose, onSave, activeProviders, kindF
               Only letters, numbers, -, _ and . allowed
             </p>
           </div>
+
+          {/* 快速/高级只是草稿编辑方式，最终都通过同一个保存按钮写入。 */}
+          <div className="flex flex-col gap-2 rounded-xl border border-border p-3 sm:flex-row sm:items-center sm:justify-between">
+            <div className="flex rounded-lg bg-surface-2 p-1">
+              <button type="button" className={`rounded-md px-3 py-1 text-xs ${editorMode === "quick" ? "bg-primary text-white" : "text-text-muted"}`} onClick={() => setEditorMode("quick")}>快速</button>
+              <button type="button" className={`rounded-md px-3 py-1 text-xs ${editorMode === "advanced" ? "bg-primary text-white" : "text-text-muted"}`} onClick={() => setEditorMode("advanced")}>高级</button>
+            </div>
+            {editorMode === "quick" ? <div className="flex flex-1 flex-col gap-2 sm:flex-row sm:justify-end">
+              <select aria-label="快速能力分组" className="h-8 rounded-lg border border-border bg-surface-2 px-2 text-xs text-text-main" value={quickCapability} onChange={(event) => setQuickCapability(event.target.value)}>
+                <option value="text">文本对话</option>
+                <option value="code">代码生成</option>
+                <option value="tool">工具调用</option>
+                <option value="structured">结构化输出</option>
+                <option value="vision">视觉理解</option>
+                <option value="audioInput">音频输入</option>
+                <option value="pdf">PDF 理解</option>
+              </select>
+              <Button size="xs" variant="outline" loading={quickLoading} onClick={generateQuickDraft}>按能力生成草稿</Button>
+            </div> : <span className="text-[11px] text-text-muted">高级模式可拖拽排序、添加/移除模型和设置手动禁用</span>}
+          </div>
+          {editorMode === "quick" ? <div className="rounded-lg bg-surface-2 p-2 text-[11px] leading-5 text-text-muted">
+            快速模式只生成草稿，不会直接保存。{isEdit ? "更新时仅重排当前组合成员，原成员不会被删除。" : "新建时从当前可路由模型目录筛选。"}图片生成、TTS、STT、embedding 暂无多模型组合 fallback，不在此列表中。
+            {quickMessage ? <div className="mt-1 text-text-main">{quickMessage}</div> : null}
+            {quickPreview?.reasons?.length ? <div className="mt-2 max-h-28 space-y-1 overflow-y-auto">{quickPreview.reasons.slice(0, 12).map((reason) => <div key={reason.model}><span className="font-mono text-text-main">{reason.model}</span> · {(reason.evidenceSources || []).join("/")} · {reason.reason}{reason.missingCapabilities?.length ? ` · 缺少 ${reason.missingCapabilities.join(",")}` : ""}</div>)}</div> : null}
+          </div> : null}
 
           {/* Models */}
           <div>
@@ -1162,14 +1239,14 @@ function ComboFormModal({ isOpen, combo, onClose, onSave, activeProviders, kindF
             </DndContext>
             )}
 
-            {/* Add Model button */}
-            <button
+            {/* 快速模式只展示草稿顺序；精细操作切换到高级模式。 */}
+            {editorMode === "advanced" && <button
               onClick={() => setShowModelSelect(true)}
               className="w-full mt-2 py-2 border border-dashed border-black/10 dark:border-white/10 rounded-lg text-xs text-primary font-medium hover:text-primary hover:border-primary/50 transition-colors flex items-center justify-center gap-1"
             >
               <span className="material-symbols-outlined text-[16px]">add</span>
               Add Model
-            </button>
+            </button>}
           </div>
 
           {/* Actions */}

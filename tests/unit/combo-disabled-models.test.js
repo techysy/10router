@@ -98,6 +98,24 @@ describe("SQLite persistence (migration 007 + combosRepo)", () => {
     expect(updated.disabledModels).toEqual(["b/y"]);
   });
 
+  it("conditional update rejects stale expectedUpdatedAt and preserves current members", async () => {
+    // 创建用于乐观锁验证的组合。
+    const created = await db.createCombo({ name: "router-test-version", models: ["a/x", "b/y"] });
+    // 第一次用户更新推进版本。
+    const first = await db.updateCombo(created.id, { models: ["b/y", "a/x"] }, { expectedUpdatedAt: created.updatedAt });
+    expect(first.conflict).toBeUndefined();
+    // 使用创建时的旧版本再次写入必须冲突。
+    const stale = await db.updateCombo(created.id, { models: ["a/x"] }, { expectedUpdatedAt: created.updatedAt });
+    expect(stale.conflict).toBe(true);
+    expect(stale.current.models).toEqual(["b/y", "a/x"]);
+    // 使用最新版本可以继续显式保存。
+    const latest = await db.updateCombo(created.id, { models: ["b/y", "a/x", "c/z"] }, { expectedUpdatedAt: first.updatedAt });
+    expect(latest.conflict).toBeUndefined();
+    expect(latest.models).toEqual(["b/y", "a/x", "c/z"]);
+    // 连续更新的版本号必须严格递增。
+    expect(Date.parse(latest.updatedAt)).toBeGreaterThan(Date.parse(first.updatedAt));
+  });
+
   it("round-trips through the expand entry (getComboModels) — the chat/image path", async () => {
     await db.createCombo({
       name: "router-test-e",
