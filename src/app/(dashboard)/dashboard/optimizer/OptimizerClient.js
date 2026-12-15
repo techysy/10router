@@ -101,7 +101,7 @@ const SERVER_MESSAGE_RULES = [
     pattern: /^供应商\s+(.+?)\s+的所选日志中有\s+(\d+)\s+次限流、\s+(\d+)\s+次排队\/锁定、\s+(\d+)\s+次额度异常、\s+(\d+)\s+次服务端错误；最近 24 小时（以最后一条可识别日志为基准）有\s+(\d+)\s+次明确异常信号。共覆盖该供应商\s+(\d+)\s+个模型，策略对该供应商全部模型生效。(.*)$/,
     key: "Provider {provider} logs contain {rateLimits} rate limits, {queues} queues/locks, {quotas} quota errors and {serverErrors} server errors; the last 24 hours contain {recentSignals} clear anomaly signals. {models} models of this provider are covered, and the policy applies to all of them. {advice}",
     values: (match) => ({
-      provider: match[1],
+      provider: providerDisplayName(match[1]),
       rateLimits: match[2],
       queues: match[3],
       quotas: match[4],
@@ -134,7 +134,7 @@ const SERVER_MESSAGE_RULES = [
   {
     pattern: /^供应商\s+(.+?)\s+在\s+(.+?)\s+收到 429，当前冷却\s+(\d+)s，来源：(上游 Retry-After|指数退避)$/,
     key: "Provider {provider} received a 429 at {time}; current cooldown {seconds}s; source: {source}",
-    values: (match) => ({ provider: match[1], time: match[2], seconds: match[3], source: localizeServerMessage(match[4]) }),
+    values: (match) => ({ provider: providerDisplayName(match[1]), time: match[2], seconds: match[3], source: localizeServerMessage(match[4]) }),
   },
   {
     pattern: /^已读取\s+(\d+)\s+个供应商的问题（含实时限流状态）$/,
@@ -158,7 +158,7 @@ const SERVER_MESSAGE_RULES = [
   {
     pattern: /^供应商\s+(.+?)\s+的优先代表，用于保留该供应商覆盖和故障转移。$/,
     key: "Preferred representative of provider {provider}, preserving provider coverage and failover.",
-    values: (match) => ({ provider: match[1] }),
+    values: (match) => ({ provider: providerDisplayName(match[1]) }),
   },
   {
     pattern: /^与已入选模型\s+(.+?)\s+同名，额外名额优先留给不同模型。$/,
@@ -169,38 +169,38 @@ const SERVER_MESSAGE_RULES = [
   {
     pattern: /^(降权|Demote)\s+·\s+(.+)$/,
     key: "Demote · {provider}",
-    values: (match) => ({ provider: match[2] }),
+    values: (match) => ({ provider: providerDisplayName(match[2]) }),
   },
   {
     pattern: /^(观察|Observe)\s+·\s+(.+)$/,
     key: "Observe · {provider}",
-    values: (match) => ({ provider: match[2] }),
+    values: (match) => ({ provider: providerDisplayName(match[2]) }),
   },
   {
     pattern: /^(优先|Prefer)\s+·\s+(.+)$/,
     key: "Prefer · {provider}",
-    values: (match) => ({ provider: match[2] }),
+    values: (match) => ({ provider: providerDisplayName(match[2]) }),
   },
   {
     pattern: /^(排除|Exclude)\s+·\s+(.+)$/,
     key: "Exclude · {provider}",
-    values: (match) => ({ provider: match[2] }),
+    values: (match) => ({ provider: providerDisplayName(match[2]) }),
   },
   {
     pattern: /^(限流|Rate limit)\s+·\s+(.+)$/,
     key: "Rate limit · {provider}",
-    values: (match) => ({ provider: match[2] }),
+    values: (match) => ({ provider: providerDisplayName(match[2]) }),
   },
   // 新动作的规则名模板：按时长限流和完全排除分开翻译。
   {
     pattern: /^(按时长限流|Rate limit \(temporary exclusion\))\s+·\s+(.+)$/,
     key: "Rate limit (temporary exclusion) · {provider}",
-    values: (match) => ({ provider: match[2] }),
+    values: (match) => ({ provider: providerDisplayName(match[2]) }),
   },
   {
     pattern: /^(完全排除|Exclude completely \(no fallback\))\s+·\s+(.+)$/,
     key: "Exclude completely (no fallback) · {provider}",
-    values: (match) => ({ provider: match[2] }),
+    values: (match) => ({ provider: providerDisplayName(match[2]) }),
   },
 ];
 
@@ -780,9 +780,10 @@ function GroupedModelGrid({ items, emptyText, renderItem, columns = "sm:grid-col
   return (
     <div className="space-y-3">
       {groups.map(([provider, list]) => (
-        <div key={provider}>
+        <div key={provider} data-provider-group={provider}>
           <div className="mb-1 flex items-center gap-2 text-[11px] text-text-muted">
-            <span className="font-medium text-text-main">{provider}</span>
+            {/* 分组标题统一用注册表友好显示名，与当前供应商策略、规则下拉保持一致。 */}
+            <span className="font-medium text-text-main">{providerDisplayName(provider)}</span>
             {/* 分组计数只统计启用模型；展示已禁用项时用 启用/总数 标明。 */}
             <span className="rounded bg-surface-3 px-1.5 py-0.5 tabular-nums">
               {list.filter((item) => !item.disabled).length}{list.some((item) => item.disabled) ? `/${list.length}` : ""}
@@ -805,9 +806,9 @@ function ModelPicker({ models, selected, onChange, onEditScore }) {
   const keyword = query.trim().toLowerCase();
   // 禁用模型不能参与新评估或新组合；缺少 disabled 字段的旧数据仍视为可选。
   const selectableModels = useMemo(() => models.filter((model) => !model.disabled), [models]);
-  // 按模型 ID 和提供商过滤。
+  // 按模型 ID、供应商 ID 和友好显示名过滤。
   const filtered = useMemo(
-    () => selectableModels.filter((model) => !keyword || model.id.toLowerCase().includes(keyword) || String(model.provider || "").toLowerCase().includes(keyword)),
+    () => selectableModels.filter((model) => !keyword || model.id.toLowerCase().includes(keyword) || String(model.provider || "").toLowerCase().includes(keyword) || providerDisplayName(model.provider || "").toLowerCase().includes(keyword)),
     [selectableModels, keyword],
   );
   // 判断当前筛选结果是否已全部勾选。
@@ -951,7 +952,8 @@ export default function OptimizerClient() {
   // 相对时间在挂载后取得浏览器时钟，并每分钟刷新一次。
   const [clock, setClock] = useState(null);
   // 分组视图中已展开的供应商卡片 key。
-  const [expandedProviders, setExpandedProviders] = useState([]);
+  // 供应商策略卡片默认全部展开；这里只记录用户手动收起的供应商，刷新/保存都不会重置。
+  const [collapsedProviders, setCollapsedProviders] = useState([]);
   // 生成策略弹窗：是否打开。
   const [issuesOpen, setIssuesOpen] = useState(false);
   // 生成策略弹窗：加载状态。
@@ -1244,8 +1246,8 @@ export default function OptimizerClient() {
         if (!selection?.selected) return;
         newRules.push({
           id: createRuleId("issue"),
-          // 名称使用稳定的英文模板，展示时按当前语言转换，避免切换语言后仍是旧语言。
-          name: `${RULE_ACTIONS[selection.action]?.label || selection.action} · ${providerGroup.provider}`,
+          // 名称使用稳定的英文模板，供应商部分用友好显示名，展示时再按当前语言转换。
+          name: `${RULE_ACTIONS[selection.action]?.label || selection.action} · ${providerDisplayName(providerGroup.provider)}`,
           enabled: true,
           action: selection.action,
           provider: providerGroup.provider,
@@ -2363,11 +2365,12 @@ export default function OptimizerClient() {
                 // 1 行两列卡片网格，每个供应商一张卡片。
                 <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
                   {providerGroups.map((group) => {
-                    const cardExpanded = expandedProviders.includes(group.provider);
+                    // 默认展开：只有用户手动收起的供应商才折叠，状态不随数据刷新丢失。
+                    const cardExpanded = !collapsedProviders.includes(group.provider);
                     const toggleCardExpanded = () => {
-                      setExpandedProviders((current) => cardExpanded
-                        ? current.filter((key) => key !== group.provider)
-                        : [...current, group.provider]);
+                      setCollapsedProviders((current) => cardExpanded
+                        ? [...current, group.provider]
+                        : current.filter((key) => key !== group.provider));
                     };
                     return (
                       <div key={group.provider} className="rounded-xl border border-border bg-surface">
