@@ -1,6 +1,6 @@
 import { FORMATS } from "./formats.js";
 import { ensureToolCallIds, fixMissingToolResponses } from "./concerns/toolCall.js";
-import { prepareClaudeRequest, ensureTrailingUserTurn } from "./formats/claude.js";
+import { prepareClaudeRequest, ensureTrailingUserTurn, foldSystemMessagesIntoTurns } from "./formats/claude.js";
 import { ROLE, GEMINI_ROLE } from "./schema/roles.js";
 import { cloakClaudeTools } from "../utils/claudeCloaking.js";
 import { restoreToolNames } from "../utils/opencodeFingerprint.js";
@@ -82,6 +82,14 @@ export function translateRequest(sourceFormat, targetFormat, model, body, stream
 
   // Strip explicit content types (opt-in via strip[] in PROVIDER_MODELS entry)
   stripContentTypes(result, stripList);
+
+  // Claude → Claude：夹在 messages 里的 role:"system" 在 thinking 归一之前折叠掉。
+  // Anthropic 的 messages 只接受 user / assistant，而尾随的 system 轮会让
+  // normalizeThinkingConfig 误判「末轮不是 user」把 thinking 删掉（#216）。
+  // 只对同格式生效：OpenAI 源的 system 消息是合法的，由 openai→claude 上提到顶层。
+  if (sourceFormat === FORMATS.CLAUDE && targetFormat === FORMATS.CLAUDE) {
+    foldSystemMessagesIntoTurns(result);
+  }
 
   // Normalize thinking config: remove if lastMessage is not user
   normalizeThinkingConfig(result);
