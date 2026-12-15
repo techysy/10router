@@ -1,5 +1,6 @@
 // 请求前优化策略纯函数：只调整候选顺序和首选集合，不执行数据库或网络访问。
 // 引擎层独立规范化模型键，避免 open-sse 反向依赖 src。
+import { canonicalProviderId, canonicalModelIdentity, modelMatchesReference } from "./optimizerProviderAliases.js";
 function normalizeModelKey(value) {
   // 非字符串值不参与匹配。
   if (typeof value !== "string") return "";
@@ -58,17 +59,12 @@ function actionMatchesContext(action, context = {}) {
 
 // 判断用户规则是否匹配当前候选、能力和调用入口。
 function ruleMatches(rule, model, context) {
-  // 提取 provider：优先显式字段，兼容旧 schema 从 models[0] 自动提取。
-  let targetProvider = "";
-  if (typeof rule.provider === "string" && rule.provider.trim()) {
-    targetProvider = rule.provider.trim().toLowerCase();
-  } else if (Array.isArray(rule.models) && rule.models.length && typeof rule.models[0] === "string" && rule.models[0].trim()) {
-    targetProvider = extractProvider(rule.models[0].trim());
-  }
+  // 只读取显式 provider；旧 models 字段和具体模型 ID 不参与规则匹配。
+  const targetProvider = typeof rule.provider === "string" ? rule.provider.trim().toLowerCase() : "";
   // provider 为空表示该规则未配置目标，不匹配任何候选。
   if (!targetProvider) return false;
   // 纯 provider 级匹配：提取候选供应商 id 与 targetProvider 对比。
-  if (extractProvider(model) !== targetProvider) return false;
+  if (canonicalProviderId(extractProvider(model)) !== canonicalProviderId(targetProvider)) return false;
   // 统一能力名的大小写、下划线和驼峰差异，例如 audioInput 与 audio_input。
   const normalizeCapability = (value) => String(value || "").toLowerCase().replace(/[\s_-]+/g, "");
   // 能力列表为空表示所有请求类型；否则必须匹配已识别的请求能力。
@@ -86,7 +82,7 @@ function ruleMatches(rule, model, context) {
 export function buildActionMap(actions = [], now = Date.now(), context = {}) {
   // 统一当前时间。
   const nowMs = timeValue(now) || Date.now();
-  // 保存每个模型的有效动作。
+  // 保存每个模型的有效动作；读取时同时支持 provider 别名和供应商级动作。
   const byModel = new Map();
   // 遍历动作。
   for (const action of actions) {
@@ -104,13 +100,39 @@ export function buildActionMap(actions = [], now = Date.now(), context = {}) {
     // 规范化模型键。
     const model = normalizeModelKey(action.model);
     if (!model) continue;
+    // 以规范化身份建立索引，供应商级动作使用 provider 作为键。
+    const identity = canonicalModelIdentity(model);
+    const actionKey = identity.name ? identity.id : identity.provider;
+    if (!actionKey) continue;
     // 获取或创建模型动作列表。
-    const list = byModel.get(model) || [];
+    const list = byModel.get(actionKey) || [];
     list.push(action);
-    byModel.set(model, list);
+    byModel.set(actionKey, list);
   }
   // 返回映射。
   return byModel;
+}
+
+// 读取候选命中的原始模型、规范模型和供应商级动作，并按动作 ID 去重。
+function getActionsForModel(actionMap, model) {
+  // 先计算候选的规范 provider 与模型名。
+  const identity = canonicalModelIdentity(model);
+  // 同一动作可能被原始键和规范键同时命中，使用 Map 保持唯一。
+  const uniqueActions = new Map();
+  // 依次检查原始完整 ID、规范完整 ID 和供应商级键。
+  for (const key of new Set([model, identity.name ? identity.id : "", identity.provider])) {
+    // 空键不参与查询。
+    if (!key) continue;
+    // 遍历该键下的活动动作。
+    for (const action of actionMap.get(key) || []) {
+      // 优先使用持久化 ID，没有 ID 时使用对象本身作为去重键。
+      const dedupeKey = action.id || action;
+      // 只保留第一次出现的动作，避免重复计分。
+      if (!uniqueActions.has(dedupeKey)) uniqueActions.set(dedupeKey, action);
+    }
+  }
+  // 返回去重后的动作列表。
+  return [...uniqueActions.values()];
 }
 
 // 根据评估记录构造模型健康摘要；无数据时保持 null 而不是低分。
@@ -171,7 +193,8 @@ function scoreCandidate(model, context) {
   // 原始索引用于稳定排序。
   const originalIndex = context.index;
   // 活动动作使模型明显后置，但不删除兜底资格。
-  const actions = context.actionMap.get(model) || [];
+  // 同时读取精确模型动作、规范化身份动作和供应商级动作。
+  const actions = getActionsForModel(context.actionMap, model);
   const paused = actions.some((action) => action.type === "pause_model");
   // 暂停模型获得大罚分。
   const pausePenalty = paused ? 10000 : 0;
@@ -259,7 +282,8 @@ export function applyOptimizerPolicy(candidates, options = {}) {
       comboAuthorized: options.comboAuthorized,
       applyToAdapters: options.applyToAdapters,
     };
-    const actions = actionMap.get(model) || [];
+    // 决策结果与排序使用同一组别名/供应商级动作。
+    const actions = getActionsForModel(actionMap, model);
     // 计算分数和命中的用户规则。
     const scored = scoreCandidate(model, context);
     // 用户显式排除（首选排除，fallback 里还留着）。

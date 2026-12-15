@@ -2,6 +2,8 @@
 
 // 复用统一的供应商和禁用模型身份判断。
 import { isModelDisabled, modelLeafName, modelProviderName } from "./modelIdentity.js";
+// 复用统一评分口径：综合分为 text/code/tool 平均，图片与音频各取自身分数。
+import { aggregateModelCapabilityScores, buildCapabilityScores, SCORE_CAPABILITY_GROUPS } from "./capabilityScore.js";
 
 // 目标能力与现有探针、目录中常见别名的对应关系。
 const CAPABILITY_GROUPS = {
@@ -17,6 +19,28 @@ const CAPABILITY_GROUPS = {
 
 // 证据来源在摘要中的固定展示顺序。
 const EVIDENCE_SOURCES = ["probe", "catalog", "traffic", "ai_inferred"];
+
+// 分数维度到实际能力键的映射直接复用 capabilityScore.js 的分组口径，
+// composite = text/code/tool 平均，vision 与 audio 各自独立，避免两处定义漂移。
+
+// 分数维度到探针评估使用的代表能力，composite 取最基础的 text 探针。
+const SCORE_DIMENSION_ASSESS_CAPABILITY = {
+  composite: "text",
+  vision: "vision",
+  audio: "audio",
+};
+
+// 将任意输入规范化为受支持的分数维度，未知值回退到 composite。
+function canonicalScoreDimension(value) {
+  // 规范化输入后取小写。
+  const normalized = normalizeCapability(value);
+  // 命中受支持维度时返回。
+  if (Object.prototype.hasOwnProperty.call(SCORE_CAPABILITY_GROUPS, normalized)) return normalized;
+  // 兼容旧调用传入的 text/vision/audio 等能力名。
+  if (Object.prototype.hasOwnProperty.call(SCORE_DIMENSION_ASSESS_CAPABILITY, normalized)) return normalized;
+  // 未知维度统一按综合分处理。
+  return "composite";
+}
 
 // 判断值是否为普通对象，避免把数组和 null 当作目录映射。
 function isPlainObject(value) {
@@ -551,8 +575,18 @@ function indexTrafficStats(trafficStats) {
   return index;
 }
 
-// 读取候选的目标能力评估、目录、流量和证据等级。
-function evaluateCandidate(candidate, targetCapability, trafficIndex) {
+// 读取候选在指定分数维度下的聚合分数；缺失时返回 null，不按状态派生分数。
+// 口径直接复用 capabilityScore.js：综合分取 text/code/tool 平均，图片与音频取自身。
+function readDimensionScore(candidate, dimension, scoreMap) {
+  // 构造候选的评分结构，缺失分组在无 provider 时为 null。
+  const scores = buildCapabilityScores(scoreMap, candidate.id, candidate.provider);
+  // 维度分值可能为 null，保持缺失语义。
+  return scores[dimension] ?? null;
+}
+
+// 读取候选的目标能力证据、流量和排序分。
+// targetCapability 决定强证据/目录/缺失能力；scoreDimension 非空时额外决定排序分。
+function evaluateCandidate(candidate, targetCapability, scoreDimension, trafficIndex, scoreMap) {
   // 读取目标能力最近评估，没有记录时使用 null。
   const assessment = candidate.latestAssessments.get(targetCapability) || null;
   // 评估状态统一为小写，缺省为 unknown。
@@ -563,15 +597,17 @@ function evaluateCandidate(candidate, targetCapability, trafficIndex) {
   const probePass = status === "pass" && source === "probe" && !assessment?.reusedFrom;
   // 同名模型的通过记录只能作为能力参考，不能冒充当前供应商实测。
   const reusedProbePass = status === "pass" && source === "probe" && !!assessment?.reusedFrom;
-  // 判断目录是否声明目标能力。
+  // 判断目录是否声明目标能力；分数维度不改变能力证据口径。
   const catalogSupported = candidate.catalogCapabilities.has(targetCapability);
   // 判断最近评估是否明确失败或不支持。
   const negativeStatus = status === "fail" || status === "failed" || status === "unsupported";
   // 非探针 pass 只能作为弱评估信息。
   const otherPass = status === "pass" && !probePass;
-  // 读取真实评估分数，缺失时保持 null，绝不按状态虚构分数。
-  const score = assessment ? readFiniteNumber(assessment, ["score"]) : null;
-  // 读取目标能力评估延迟。
+  // 分数维度模式读取综合/图片/音频聚合分；旧能力模式读取该能力原始分。
+  const score = scoreDimension
+    ? readDimensionScore(candidate, scoreDimension, scoreMap)
+    : (assessment ? readFiniteNumber(assessment, ["score"]) : null);
+  // 读取代表能力评估延迟。
   let latencyMs = assessment ? readFiniteNumber(assessment, ["latencyMs"]) : null;
   // 负延迟视为无效。
   if (latencyMs !== null && latencyMs < 0) latencyMs = null;
@@ -612,15 +648,28 @@ function evaluateCandidate(candidate, targetCapability, trafficIndex) {
     catalogSupported,
     negativeStatus,
     score,
+    // 标记是否启用分数优先排序，供比较函数使用。
+    scoreFirst: Boolean(scoreDimension),
     latencyMs,
     traffic,
     evidenceRank,
   };
 }
 
-// 比较两个候选，所有字段相同则保留原始输入顺序。
+// 比较两个候选；仅分数维度模式按分值优先，其余保持证据等级优先。
 function compareCandidates(left, right) {
-  // 首先比较目标能力证据等级。
+  // 读取是否启用了独立分数排序模式。
+  const scoreFirst = left.evaluation.scoreFirst;
+  if (scoreFirst) {
+    // 首选比较所选分数维度的分值，分高者优先。
+    const leftScore = left.evaluation.score;
+    const rightScore = right.evaluation.score;
+    // 双方分数都存在且不同，分高者排前。
+    if (leftScore != null && rightScore != null && leftScore !== rightScore) return rightScore - leftScore;
+    // 单方有分数时，有分数者排前。
+    if (leftScore != null || rightScore != null) return rightScore != null ? -1 : 1;
+  }
+  // 分数缺失或旧能力模式下，比较目标能力证据等级。
   if (left.evaluation.evidenceRank !== right.evaluation.evidenceRank) {
     return left.evaluation.evidenceRank - right.evaluation.evidenceRank;
   }
@@ -922,9 +971,13 @@ export function validateGeneratedComboName(name, existingNames = []) {
 export function generateComboPreview(options = {}) {
   // 非对象参数按空配置处理。
   const input = isPlainObject(options) ? options : {};
-  // 规范化目标能力，默认文本。
+  // 规范化目标能力，默认文本；旧入口的 text/code/tool/vision 等语义保持不变。
   const targetCapability = canonicalCapability(input.targetCapability === undefined ? "text" : input.targetCapability);
-  // 判断目标是否属于支持的七种能力。
+  // 分数维度是可选项；只有显式传入 composite/vision/audio 时才按分数优先排序。
+  const normalizedScoreDimension = input.scoreDimension === undefined || input.scoreDimension === null || input.scoreDimension === ""
+    ? ""
+    : canonicalScoreDimension(input.scoreDimension);
+  // 判断目标是否属于支持的能力，未知能力必须保留风险提示。
   const targetSupported = Object.prototype.hasOwnProperty.call(CAPABILITY_GROUPS, targetCapability);
   // 读取原始模型列表。
   const rawModels = input.models;
@@ -1020,12 +1073,14 @@ export function generateComboPreview(options = {}) {
   for (const candidate of availableCandidates) candidates.push(candidate);
   // 建立近期流量索引。
   const trafficIndex = indexTrafficStats(input.trafficStats);
+  // 把评估行聚合为 (model|capability) → 分数映射，供各维度统一取分。
+  const scoreMap = aggregateModelCapabilityScores(toArray(assessments));
   // 逐个读取目录能力并计算证据等级。
   for (const candidate of candidates) {
     // 提取并保存该候选的目录声明。
     candidate.catalogCapabilities = readCatalogCapabilities(candidate, catalogCapabilities);
-    // 计算目标能力证据、真实分数、延迟和流量。
-    evaluateCandidate(candidate, targetCapability, trafficIndex);
+    // 计算目标能力证据、排序分、延迟和流量。
+    evaluateCandidate(candidate, targetCapability, normalizedScoreDimension, trafficIndex, scoreMap);
   }
   // 按证据、成功率、延迟和原始顺序排序；sort 只作用于新建候选数组。
   candidates.sort(compareCandidates);
@@ -1115,6 +1170,8 @@ export function generateComboPreview(options = {}) {
     name: normalizedName,
     nameError: nameValidation.valid ? null : nameValidation.error,
     targetCapability,
+    // 回显实际使用的分数维度，未启用时为 null。
+    scoreDimension: normalizedScoreDimension || null,
     models: selection.selected.map((candidate) => candidate.id),
     reasons,
     omittedByCost: selection.omittedByCost,

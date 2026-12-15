@@ -14,7 +14,7 @@ import { useHeaderSearchStore } from "@/store/headerSearchStore";
 import { OAUTH_PROVIDERS, APIKEY_PROVIDERS } from "@/shared/constants/config";
 import { MEDIA_PROVIDER_KINDS, AI_PROVIDERS } from "@/shared/constants/providers";
 import { getProviderIconSrc } from "@/shared/utils/providerIcon";
-import { translate } from "@/i18n/runtime";
+import { translate, onLocaleChange } from "@/i18n/runtime";
 
 const getPageInfo = (pathname) => {
   if (!pathname) return { title: "", description: "", breadcrumbs: [] };
@@ -201,6 +201,12 @@ export default function Header({ onMenuClick, onDesktopMenuClick, showMenuButton
   const [donateOpen, setDonateOpen] = useState(false);
   const [announcementsOpen, setAnnouncementsOpen] = useState(false);
   const unreadAnnouncements = useUnreadAnnouncements();
+  // 语言切换时强制 Header 重渲染；标题和副标题是属性/表达式，不能只依赖文本节点观察器。
+  const [, setLocaleVersion] = useState(0);
+
+  useEffect(() => onLocaleChange(() => {
+    setLocaleVersion((version) => version + 1);
+  }), []);
 
   // Memoize page info to prevent unnecessary recalculations
   const pageInfo = useMemo(() => getPageInfo(pathname), [pathname]);
@@ -339,7 +345,7 @@ export default function Header({ onMenuClick, onDesktopMenuClick, showMenuButton
             </div>
             {description && (
               <p className="hidden lg:block text-sm text-text-muted truncate">
-                {translate(description)}
+                {pathname === "/dashboard/optimizer" ? translate(description, "optimizer") : translate(description)}
               </p>
             )}
           </div>

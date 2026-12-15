@@ -56,18 +56,9 @@ export function normalizeOptimizerRule(raw, index = 0) {
   // 规则 ID 只保留安全字符；缺失时由调用方生成稳定的临时 ID。
   const id = typeof raw.id === "string" && /^[a-zA-Z0-9_-]{1,80}$/.test(raw.id) ? raw.id : `rule_${index + 1}`;
   // 调整类型限定为优先、降权、临时排除、仅观察和限流（冷却期内完全排除）。
-  const action = ["prefer", "avoid", "exclude", "rateLimit"].includes(raw.action) ? raw.action : "avoid";
-  // provider 字段：纯 provider 级匹配，前置策略解决限流撞墙等粗粒度故障。
-  // 接受显式 provider 字符串，或从旧 schema 的 models[0] 自动提取（向后兼容）。
-  let provider = "";
-  if (typeof raw.provider === "string" && raw.provider.trim()) {
-    provider = raw.provider.trim().toLowerCase();
-  } else if (Array.isArray(raw.models) && raw.models.length && typeof raw.models[0] === "string" && raw.models[0].trim()) {
-    // 从 "openai/gpt-4o" 提取 "openai"，保留旧 schema 向后兼容。
-    const first = raw.models[0].trim();
-    const slashIndex = first.indexOf("/");
-    provider = slashIndex >= 0 ? first.slice(0, slashIndex).toLowerCase() : first.toLowerCase();
-  }
+  const action = ["prefer", "avoid", "exclude", "observe", "rateLimit"].includes(raw.action) ? raw.action : "avoid";
+  // provider 是规则唯一的目标维度；不再从旧 models[0] 或具体模型 ID 反推。
+  const provider = typeof raw.provider === "string" ? raw.provider.trim().toLowerCase() : "";
   const capabilities = Array.isArray(raw.capabilities) ? [...new Set(raw.capabilities.filter((item) => typeof item === "string").map((item) => item.trim().toLowerCase()).filter(Boolean).slice(0, 20))] : [];
   // 权重是 0～100 的调整强度，优先/降权方向由 action 决定。
   const weight = normalizeBoundedNumber(raw.weight, 20, 0, 100);

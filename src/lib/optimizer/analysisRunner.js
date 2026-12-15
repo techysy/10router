@@ -36,8 +36,8 @@ export async function executeOptimizerAnalysis(options = {}) {
       const readLatestSettings = options.getLatestSettings || (async () => (await getSettings()).autoOptimizer);
       // 分析可能耗时很久，应用前必须重新读取设置，不能继续使用启动时的授权快照。
       const latestSettings = await readLatestSettings();
-      // 总开关或两个动作开关已关闭时只保留分析摘要，不创建运行时动作。
-      const shouldApply = options.apply !== false && latestSettings.enabled && (latestSettings.autoDisable || latestSettings.autoReorder);
+      // 手动显式申请应用时绕过总开关，仍受两个动作开关约束；定时任务必须总开关开启。
+      const shouldApply = options.apply === true || (options.apply !== false && latestSettings.enabled && (latestSettings.autoDisable || latestSettings.autoReorder));
       // 明确返回跳过原因，便于面板区分“没有建议”和“设置已变化”。
       if (!shouldApply) return { ...result, actionResults: { applied: 0, results: [], skipped: "settings_changed_or_disabled" } };
       // 读取组合以限制最新授权范围。
@@ -50,6 +50,7 @@ export async function executeOptimizerAnalysis(options = {}) {
         runId: result.run.id,
         settings: latestSettings,
         getLatestSettings: readLatestSettings,
+        apply: options.apply === true,
         rejected: result.run.suggestions?.rejected || [],
       });
       // 返回分析及动作结果。

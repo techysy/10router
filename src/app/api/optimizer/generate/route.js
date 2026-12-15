@@ -73,7 +73,10 @@ export async function POST(request) {
   const generationModels = manualSelection || requestedModels;
   // 生成预览。
   const preview = generateComboPreview({
+    // 未传目标能力时保持组合工作台原有的文本能力语义。
     targetCapability: body.targetCapability || "text",
+    // 可选分数维度：composite/vision/audio，仅优化器按分数生成时传递。
+    scoreDimension: body.scoreDimension,
     models: generationModels.map((id) => ({ id, routable: catalog.ids.includes(id) })),
     assessments,
     catalogCapabilities: body.catalogCapabilities || catalog.capabilities,

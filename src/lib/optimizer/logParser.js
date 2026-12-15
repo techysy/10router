@@ -573,8 +573,9 @@ export function aggregateEvents(events) {
     // 记录类别下各模型的事件数。
     incrementCount(categoryBucket.models, event.key);
 
-    // 只有完整 provider/model 才进入模型聚合。
-    if (event.key && event.provider && event.model) {
+    // 完整 provider/model 进模型聚合；只有 provider 的行（如 ❌ openai [429]）
+    // 按供应商维度聚合，键使用 provider 本身并标记 providerLevel，供供应商级建议和规则使用。
+    if (event.provider && event.key && event.model) {
       // 模型桶不存在时创建。
       if (!Object.hasOwn(byModel, event.key)) byModel[event.key] = createAggregateBucket({ key: event.key, provider: event.provider, model: event.model });
       // 更新模型桶。
@@ -583,6 +584,15 @@ export function aggregateEvents(events) {
       // 记录模型下各类别次数。
       incrementCount(modelBucket.categories, category);
       incrementCount(modelBucket.categoryCounts, category);
+    } else if (event.provider) {
+      // 供应商级桶使用 provider 作为键，避免与完整模型键冲突时误合并。
+      if (!Object.hasOwn(byModel, event.provider)) byModel[event.provider] = createAggregateBucket({ key: event.provider, provider: event.provider, model: null, providerLevel: true });
+      // 更新供应商级桶。
+      const providerBucket = byModel[event.provider];
+      updateAggregateBucket(providerBucket, event);
+      // 记录供应商下各类别次数。
+      incrementCount(providerBucket.categories, category);
+      incrementCount(providerBucket.categoryCounts, category);
     }
 
     // 更新整体时间范围和事件数。

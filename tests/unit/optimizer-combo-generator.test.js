@@ -158,6 +158,25 @@ describe("generateComboPreview", () => {
     expect(missingRate.models).toEqual(["missing", "zero"]);
   });
 
+  it("scoreDimension 只按所选综合/图片/音频聚合分排序，不改变目标能力证据", () => {
+    // 两个模型都没有实测证据，确保排序差异只来自分数维度。
+    const assessments = [
+      { model: "a", capability: "text", status: "unknown", evidenceSource: "probe", score: 90 },
+      { model: "a", capability: "vision", status: "unknown", evidenceSource: "probe", score: 40 },
+      { model: "b", capability: "text", status: "unknown", evidenceSource: "probe", score: 60 },
+      { model: "b", capability: "vision", status: "unknown", evidenceSource: "probe", score: 95 },
+    ];
+    // 综合分 a=90、b=60，a 在前。
+    const composite = generateComboPreview({ targetCapability: "text", scoreDimension: "composite", models: ["a", "b"], assessments });
+    expect(composite.models).toEqual(["a", "b"]);
+    // 图片分 a=40、b=95，切换维度后 b 在前。
+    const vision = generateComboPreview({ targetCapability: "text", scoreDimension: "vision", models: ["a", "b"], assessments });
+    expect(vision.models).toEqual(["b", "a"]);
+    // 目标能力仍是 text，unknown 不会被误标为实测强项。
+    expect(vision.reasons.every((reason) => reason.strongEvidence === false)).toBe(true);
+    expect(vision.scoreDimension).toBe("vision");
+  });
+
   it("unknown 和非探针 pass 均不能进入实测强项，真实分数原样保留", () => {
     // U 为 unknown，K 的 pass 仅来自 traffic。
     const result = generateComboPreview({

@@ -9,6 +9,8 @@ import {
 } from "@/lib/db/repos/optimizerRepo.js";
 import { refreshOptimizerRuntime } from "@/sse/services/optimizerRuntime.js";
 import { getSuggestionEventKey, isMatchingUserOverride } from "./runtimeActions.js";
+// 日志里的 provider id 可能与组合中的 uiAlias 不同，展开授权目标时必须归一化。
+import { modelMatchesReference } from "./providerAliases.js";
 
 // 将秒数转换为动作到期时间。
 function expiryIso(seconds, now = Date.now()) {
@@ -37,7 +39,10 @@ export async function applyOptimizerSuggestions(suggestions = [], options = {}) 
     // 已指定组合或不支持自动执行的建议保留原作用域，由后续校验拒绝。
     if (suggestion.comboName || !["pause_model", "reorder_model"].includes(suggestion.type)) return [suggestion];
     // 找出包含该模型的授权组合。
-    const matches = options.settings?.applyToCombos === false ? [] : combos.filter((item) => allowedCombos.has(item.name) && item.models?.includes(suggestion.model));
+    const matches = options.settings?.applyToCombos === false
+      ? []
+      : combos.filter((item) => allowedCombos.has(item.name)
+        && (item.models || []).some((model) => modelMatchesReference(suggestion.model, model)));
     // 每个组合生成独立运行时动作。
     const targets = matches.map((combo) => ({ ...suggestion, comboId: combo.id, comboName: combo.name, scope: "combo" }));
     // 适配器开启时增加独立适配器作用域。
@@ -52,8 +57,8 @@ export async function applyOptimizerSuggestions(suggestions = [], options = {}) 
     try {
       // 每个动作前重读最新设置，确保分析期间撤权立即生效。
       const latestSettings = options.getLatestSettings ? await options.getLatestSettings() : options.settings;
-      // 总开关关闭后停止本批新动作。
-      if (latestSettings?.enabled === false) {
+      // 总开关关闭后停止本批新动作；手动显式申请应用时不受总开关限制。
+      if (latestSettings?.enabled === false && options.apply !== true) {
         results.push({ ok: false, model: suggestion.model, type: suggestion.type, error: "optimizer_disabled_during_analysis" });
         continue;
       }
