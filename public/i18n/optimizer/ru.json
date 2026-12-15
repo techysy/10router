@@ -416,5 +416,18 @@
   "model buckets": "model buckets",
   "suggestions": "suggestions",
   "ignored by candidate scope": "ignored by candidate scope",
-  "AI suggestions rejected": "AI suggestions rejected"
+  "AI suggestions rejected": "AI suggestions rejected",
+  "Score tiers": "Уровни оценки",
+  "High tier": "Высокий уровень",
+  "Mid tier": "Средний уровень",
+  "Low tier": "Низкий уровень",
+  "Below 60": "Ниже 60",
+  "No score": "Нет оценки",
+  "Evaluating; current score {score}": "Идёт оценка; текущая оценка {score}",
+  "High tier 80–89 (Pro / Max / flagship; 90+ uses the same style)": "Высокий уровень 80–89 (Pro / Max / флагман; 90+ тот же стиль)",
+  "Mid tier 70–79 (Flash / mainstream / value)": "Средний уровень 70–79 (Flash / массовый / выгодный)",
+  "Low tier 60–69 (Lite / previous gen / basic)": "Низкий уровень 60–69 (Lite / предыдущее поколение / базовый)",
+  "Below 60 (needs caution)": "Ниже 60 (требует осторожности)",
+  "No score yet; click any badge to add one": "Оценки пока нет; нажмите на значок, чтобы добавить",
+  ", AI degraded {count} items": ", ИИ деградировал: {count} элементов"
 }

@@ -416,5 +416,18 @@
   "model buckets": "model buckets",
   "suggestions": "suggestions",
   "ignored by candidate scope": "ignored by candidate scope",
-  "AI suggestions rejected": "AI suggestions rejected"
+  "AI suggestions rejected": "AI suggestions rejected",
+  "Score tiers": "Puan kademeleri",
+  "High tier": "Yüksek kademe",
+  "Mid tier": "Orta kademe",
+  "Low tier": "Düşük kademe",
+  "Below 60": "60'ın altında",
+  "No score": "Puan yok",
+  "Evaluating; current score {score}": "Değerlendiriliyor; mevcut puan {score}",
+  "High tier 80–89 (Pro / Max / flagship; 90+ uses the same style)": "Yüksek kademe 80–89 (Pro / Max / amiral gemisi; 90+ aynı stil)",
+  "Mid tier 70–79 (Flash / mainstream / value)": "Orta kademe 70–79 (Flash / ana akım / yüksek değer)",
+  "Low tier 60–69 (Lite / previous gen / basic)": "Düşük kademe 60–69 (Lite / önceki nesil / temel)",
+  "Below 60 (needs caution)": "60'ın altında (dikkat gerekir)",
+  "No score yet; click any badge to add one": "Henüz puan yok; eklemek için bir rozete tıklayın",
+  ", AI degraded {count} items": ", AI kısıtlı: {count} öğe"
 }

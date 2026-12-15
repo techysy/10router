@@ -416,5 +416,18 @@
   "model buckets": "model buckets",
   "suggestions": "suggestions",
   "ignored by candidate scope": "ignored by candidate scope",
-  "AI suggestions rejected": "AI suggestions rejected"
+  "AI suggestions rejected": "AI suggestions rejected",
+  "Score tiers": "Bậc điểm",
+  "High tier": "Bậc cao",
+  "Mid tier": "Bậc trung",
+  "Low tier": "Bậc thấp",
+  "Below 60": "Dưới 60",
+  "No score": "Chưa có điểm",
+  "Evaluating; current score {score}": "Đang đánh giá; điểm hiện tại {score}",
+  "High tier 80–89 (Pro / Max / flagship; 90+ uses the same style)": "Bậc cao 80–89 (Pro / Max / cao cấp; 90+ dùng cùng kiểu)",
+  "Mid tier 70–79 (Flash / mainstream / value)": "Bậc trung 70–79 (Flash / phổ thông / giá trị cao)",
+  "Low tier 60–69 (Lite / previous gen / basic)": "Bậc thấp 60–69 (Lite / thế hệ trước / cơ bản)",
+  "Below 60 (needs caution)": "Dưới 60 (cần thận trọng)",
+  "No score yet; click any badge to add one": "Chưa có điểm; nhấp vào huy hiệu để thêm",
+  ", AI degraded {count} items": ", AI suy giảm {count} mục"
 }

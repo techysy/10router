@@ -416,5 +416,18 @@
   "model buckets": "model buckets",
   "suggestions": "suggestions",
   "ignored by candidate scope": "ignored by candidate scope",
-  "AI suggestions rejected": "AI suggestions rejected"
+  "AI suggestions rejected": "AI suggestions rejected",
+  "Score tiers": "Tingkatan skor",
+  "High tier": "Tingkat tinggi",
+  "Mid tier": "Tingkat menengah",
+  "Low tier": "Tingkat rendah",
+  "Below 60": "Di bawah 60",
+  "No score": "Tidak ada skor",
+  "Evaluating; current score {score}": "Sedang mengevaluasi; skor saat ini {score}",
+  "High tier 80–89 (Pro / Max / flagship; 90+ uses the same style)": "Tingkat tinggi 80–89 (Pro / Max / unggulan; 90+ gaya sama)",
+  "Mid tier 70–79 (Flash / mainstream / value)": "Tingkat menengah 70–79 (Flash / mainstream / nilai tinggi)",
+  "Low tier 60–69 (Lite / previous gen / basic)": "Tingkat rendah 60–69 (Lite / generasi sebelumnya / dasar)",
+  "Below 60 (needs caution)": "Di bawah 60 (perlu kehati-hatian)",
+  "No score yet; click any badge to add one": "Belum ada skor; klik lencana untuk menambahkan",
+  ", AI degraded {count} items": ", AI menurun: {count} item"
 }

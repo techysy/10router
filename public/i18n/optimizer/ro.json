@@ -416,5 +416,18 @@
   "model buckets": "model buckets",
   "suggestions": "suggestions",
   "ignored by candidate scope": "ignored by candidate scope",
-  "AI suggestions rejected": "AI suggestions rejected"
+  "AI suggestions rejected": "AI suggestions rejected",
+  "Score tiers": "Nivele de scor",
+  "High tier": "Nivel ridicat",
+  "Mid tier": "Nivel mediu",
+  "Low tier": "Nivel scăzut",
+  "Below 60": "Sub 60",
+  "No score": "Fără scor",
+  "Evaluating; current score {score}": "Se evaluează; scor curent {score}",
+  "High tier 80–89 (Pro / Max / flagship; 90+ uses the same style)": "Nivel ridicat 80–89 (Pro / Max / flagship; 90+ același stil)",
+  "Mid tier 70–79 (Flash / mainstream / value)": "Nivel mediu 70–79 (Flash / mainstream / raport calitate-preț bun)",
+  "Low tier 60–69 (Lite / previous gen / basic)": "Nivel scăzut 60–69 (Lite / generația anterioară / de bază)",
+  "Below 60 (needs caution)": "Sub 60 (necesită prudență)",
+  "No score yet; click any badge to add one": "Încă nu există scor; faceți clic pe o insignă pentru a adăuga",
+  ", AI degraded {count} items": ", AI degradat: {count} elemente"
 }

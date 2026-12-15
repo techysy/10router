@@ -416,5 +416,18 @@
   "model buckets": "model buckets",
   "suggestions": "suggestions",
   "ignored by candidate scope": "ignored by candidate scope",
-  "AI suggestions rejected": "AI suggestions rejected"
+  "AI suggestions rejected": "AI suggestions rejected",
+  "Score tiers": "ระดับคะแนน",
+  "High tier": "ระดับสูง",
+  "Mid tier": "ระดับกลาง",
+  "Low tier": "ระดับต่ำ",
+  "Below 60": "ต่ำกว่า 60",
+  "No score": "ไม่มีคะแนน",
+  "Evaluating; current score {score}": "กำลังประเมิน; คะแนนปัจจุบัน {score}",
+  "High tier 80–89 (Pro / Max / flagship; 90+ uses the same style)": "ระดับสูง 80–89 (Pro / Max / เรือธง; 90+ ใช้รูปแบบเดียวกัน)",
+  "Mid tier 70–79 (Flash / mainstream / value)": "ระดับกลาง 70–79 (Flash / mainstream / คุ้มค่า)",
+  "Low tier 60–69 (Lite / previous gen / basic)": "ระดับต่ำ 60–69 (Lite / รุ่นก่อน / พื้นฐาน)",
+  "Below 60 (needs caution)": "ต่ำกว่า 60 (ควรระวัง)",
+  "No score yet; click any badge to add one": "ยังไม่มีคะแนน; คลิกป้ายเพื่อเพิ่ม",
+  ", AI degraded {count} items": ", AI ลดประสิทธิภาพ {count} รายการ"
 }

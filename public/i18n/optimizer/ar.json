@@ -416,5 +416,18 @@
   "model buckets": "model buckets",
   "suggestions": "suggestions",
   "ignored by candidate scope": "ignored by candidate scope",
-  "AI suggestions rejected": "AI suggestions rejected"
+  "AI suggestions rejected": "AI suggestions rejected",
+  "Score tiers": "مستويات التقييم",
+  "High tier": "مستوى مرتفع",
+  "Mid tier": "مستوى متوسط",
+  "Low tier": "مستوى منخفض",
+  "Below 60": "أقل من 60",
+  "No score": "لا يوجد تقييم",
+  "Evaluating; current score {score}": "جارٍ التقييم؛ التقييم الحالي {score}",
+  "High tier 80–89 (Pro / Max / flagship; 90+ uses the same style)": "مستوى مرتفع 80–89 (Pro / Max / رائد؛ 90+ بالنمط نفسه)",
+  "Mid tier 70–79 (Flash / mainstream / value)": "مستوى متوسط 70–79 (Flash / سائد / قيمة عالية)",
+  "Low tier 60–69 (Lite / previous gen / basic)": "مستوى منخفض 60–69 (Lite / الجيل السابق / أساسي)",
+  "Below 60 (needs caution)": "أقل من 60 (يتطلب حذرًا)",
+  "No score yet; click any badge to add one": "لا يوجد تقييم بعد؛ انقر على الشارة لإضافة واحد",
+  ", AI degraded {count} items": ", تدهور الذكاء الاصطناعي: {count} عناصر"
 }

@@ -416,5 +416,18 @@
   "model buckets": "model buckets",
   "suggestions": "suggestions",
   "ignored by candidate scope": "ignored by candidate scope",
-  "AI suggestions rejected": "AI suggestions rejected"
+  "AI suggestions rejected": "AI suggestions rejected",
+  "Score tiers": "Pisteetasot",
+  "High tier": "Korkea taso",
+  "Mid tier": "Keskitaso",
+  "Low tier": "Matala taso",
+  "Below 60": "Alle 60",
+  "No score": "Ei pistettä",
+  "Evaluating; current score {score}": "Arvioidaan; nykyinen pisteet {score}",
+  "High tier 80–89 (Pro / Max / flagship; 90+ uses the same style)": "Korkea taso 80–89 (Pro / Max / lippulaiva; 90+ sama tyyli)",
+  "Mid tier 70–79 (Flash / mainstream / value)": "Keskitaso 70–79 (Flash / valtavirta / hyvä hinta-laatusuhde)",
+  "Low tier 60–69 (Lite / previous gen / basic)": "Matala taso 60–69 (Lite / edellinen sukupolvi / perus)",
+  "Below 60 (needs caution)": "Alle 60 (vaatii varovaisuutta)",
+  "No score yet; click any badge to add one": "Ei vielä pistettä; lisää napsauttamalla merkkiä",
+  ", AI degraded {count} items": ", AI heikentynyt: {count} kohdetta"
 }

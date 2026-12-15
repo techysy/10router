@@ -550,5 +550,6 @@
   "Mid tier 70–79 (Flash / mainstream / value)": "中檔 70–79（Flash / 主力 / 高性價比）",
   "Low tier 60–69 (Lite / previous gen / basic)": "低檔 60–69（Lite / 上一代 / 基礎款）",
   "Below 60 (needs caution)": "低於 60（需謹慎）",
-  "No score yet; click any badge to add one": "尚無評分；點擊徽標可輸入"
+  "No score yet; click any badge to add one": "尚無評分；點擊徽標可輸入",
+  ", AI degraded {count} items": "，AI 降級 {count} 項"
 }

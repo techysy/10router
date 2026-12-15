@@ -416,5 +416,18 @@
   "model buckets": "model buckets",
   "suggestions": "suggestions",
   "ignored by candidate scope": "ignored by candidate scope",
-  "AI suggestions rejected": "AI suggestions rejected"
+  "AI suggestions rejected": "AI suggestions rejected",
+  "Score tiers": "דרגות ניקוד",
+  "High tier": "דרגה גבוהה",
+  "Mid tier": "דרגה בינונית",
+  "Low tier": "דרגה נמוכה",
+  "Below 60": "מתחת ל-60",
+  "No score": "אין ניקוד",
+  "Evaluating; current score {score}": "בהערכה; ניקוד נוכחי {score}",
+  "High tier 80–89 (Pro / Max / flagship; 90+ uses the same style)": "דרגה גבוהה 80–89 (Pro / Max / דגל; 90+ אותו סגנון)",
+  "Mid tier 70–79 (Flash / mainstream / value)": "דרגה בינונית 70–79 (Flash / מיינסטרים / תמורה טובה)",
+  "Low tier 60–69 (Lite / previous gen / basic)": "דרגה נמוכה 60–69 (Lite / דור קודם / בסיסי)",
+  "Below 60 (needs caution)": "מתחת ל-60 (יש להיזהר)",
+  "No score yet; click any badge to add one": "אין עדיין ניקוד; לחצו על תג כדי להוסיף",
+  ", AI degraded {count} items": ", AI מוחלש: {count} פריטים"
 }
