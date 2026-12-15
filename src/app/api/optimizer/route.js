@@ -36,9 +36,8 @@ export async function GET() {
   for (const connection of connections) {
     const provider = typeof connection.provider === "string" ? connection.provider.trim().toLowerCase() : "";
     if (!provider) continue;
-    const current = providerAccountMap.get(provider) || { provider, accounts: 0, activeAccounts: 0, name: "" };
+    const current = providerAccountMap.get(provider) || { provider, accounts: 0, name: "" };
     current.accounts += 1;
-    if (connection.isActive !== false) current.activeAccounts += 1;
     providerAccountMap.set(provider, current);
   }
   // 自定义兼容节点用节点名作为展示名；内置供应商由前端按注册表显示名解析。
