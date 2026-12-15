@@ -353,4 +353,117 @@ export const DEFAULT_SCORE_BASES = [
   { provider: "step", patterns: [/stepaudio.*3.*tts/i, /stepaudio.*3.*music/i], composite: null, audio: 78 },
   { provider: "step", patterns: [/stepaudio.*2(\.|-)?5.*tts/i, /stepaudio.*2(\.|-)?5.*asr/i], composite: null, audio: 75 },
   { provider: "step", patterns: [/step-tts-2/i, /step-tts-mini/i], composite: null, audio: 72 },
+
+  // ============ 通用跨 provider 兜底 pattern（覆盖 openrouter-style 短名） ============
+  // 第二轮 provider 不匹配时会尝试所有 pattern，这些宽匹配能覆盖各种
+  // provider 下的基座短名（不带 providerHint 限制）。
+  //
+
+  // —— OpenAI 系列短名 ——
+  // gpt-6-astra / gpt-6-sol / gpt-6-terra 等（openrouter 格式没有小版本号）
+  { provider: "qoder", patterns: [/gpt-6.*astra/i, /gpt-6.*sol/i, /gpt-6.*terra/i, /gpt-6.*luna/i, /gpt-6.*1m/i], composite: 88, vision: 86 },
+  // gpt-5 / gpt-5-codex（纯短名，没有 .0/.5 版本号；不带 ^ 锚点，openrouter 前缀也能匹配）
+  { provider: "qoder", patterns: [/gpt-5(-|$)/i, /gpt-5.*codex/i], composite: 85, vision: 84 },
+  // gpt-5-image / gpt-audio / gpt-daybreak / gpt-reserve 等新变体
+  { provider: "qoder", patterns: [/gpt.*image/i, /gpt.*daybreak/i, /gpt.*reserve/i, /gpt.*audio/i], composite: 85, vision: 84 },
+
+  // —— Anthropic 短名 ——
+  // claude-mythos / claude-* 新变体
+  { provider: "qoder", patterns: [/claude.*mythos/i], composite: 85, vision: 82 },
+
+  // —— Google / Gemini / Gemma ——
+  // gemini-3.5-flash（3.5 不在 [678] 里）
+  { provider: "qoder", patterns: [/gemini-?3(\.|-)?5.*flash/i, /gemini-?3(\.|-)?4.*flash/i], composite: 78, vision: 80 },
+  // gemini-4-neon / gemini-pro-agent（Gemini 4 新变体）
+  { provider: "qoder", patterns: [/gemini-?4.*neon/i, /gemini.*pro.*agent/i], composite: 83, vision: 85 },
+  // gemma-4 / gemma-2 系列
+  { provider: "qoder", patterns: [/gemma-?4/i, /gemma-?2/i], composite: 70, vision: 68 },
+
+  // —— Qwen 各种短名 / 开源变体 ——
+  // qwen3-max / qwen3-max-preview（没有小版本号的 Qwen 3 Max 短名）
+  { provider: "qoder", patterns: [/^qwen3-?max/i, /qwen-?3.*next.*80b/i], composite: 84, vision: 80 },
+  // qwen3.8-27b / qwen3.6-27b / qwen3.5-122b / qwen3-32b（开源中大型）
+  { provider: "qoder", patterns: [/qwen.*27b/i, /qwen.*122b/i, /qwen.*122b.*a10b/i, /qwen.*32b/i], composite: 72, vision: 70 },
+  // qwen3.5 / qwen3-next（无小版本号短名）
+  { provider: "qoder", patterns: [/^qwen3(\.|-)?5$/i, /qwen3.*next/i], composite: 78, vision: 75 },
+  // qwen-3-32b (cerebras 风格)
+  { provider: "qoder", patterns: [/qwen-?3(\.|-)?32b/i], composite: 72, vision: 70 },
+
+  // —— DeepSeek ——
+  // deepseek-v4（不带 -pro/-flash 后缀的纯短名，默认按 Pro 算）
+  { provider: "qoder", patterns: [/^deepseek-?v4$/i], composite: 84 },
+  // deepseek-3.2（不在原有 pattern 里）
+  { provider: "qoder", patterns: [/deepseek-?3(\.|-)?2/i], composite: 68 },
+
+  // —— GLM 纯短名 ——
+  // glm-5（不带小版本号，默认按 5.3 算；去掉 ^ 锚点，z-ai/glm-5、zai-org/glm-5 都能匹配）
+  { provider: "qoder", patterns: [/glm-?5(-|$)/i, /glm-?5-?maas/i], composite: 79, vision: 74 },
+  // zai_glm-x / zai-org-glm-5 / zai/glm-5（各种前缀变体）
+  { provider: "qoder", patterns: [/zai.*glm/i, /z-ai.*glm/i], composite: 79, vision: 74 },
+
+  // —— Hunyuan 纯短名（不带 hunyuan 前缀） ——
+  // hy3 / hy3-preview / hy3-paid（主力档；去掉 ^ 锚点，tencent/hy3-paid 也能匹配）
+  { provider: "qoder", patterns: [/hy3(-|$)/i, /hy3.*preview/i, /hy3.*paid/i], composite: 74, vision: 70 },
+  // hy4 / hy4-preview / hy4-paid（旗舰档）
+  { provider: "qoder", patterns: [/hy4(-|$)/i, /hy4.*preview/i, /hy4.*paid/i], composite: 80, vision: 75 },
+  // hy4-flash（轻量档）
+  { provider: "qoder", patterns: [/hy4-?flash/i], composite: 72, vision: 68 },
+
+  // —— MiniMax 纯短名（各种大小写变体 + 下划线） ——
+  // MiniMax-M3 / minimax_m3 / minimax-m3 / minimaxai-minimax-m3（纯 M3 不带 .0 后缀）
+  { provider: "qoder", patterns: [/MiniMax-?M3(-|$)/i, /minimax_?m3(-|$)/i, /minimax-?m3(-|$)/i, /MiniMaxAI.*M3/i, /minimaxai.*m3/i, /minimax-code.*m3/i], composite: 80, vision: 74 },
+  // MiniMax-Hailuo-2.3 / minimax-hailuo（Hailuo 是 MiniMax 新旗舰）
+  { provider: "qoder", patterns: [/hailuo/i], composite: 85, vision: 82 },
+
+  // —— Grok 纯短名 ——
+  // grok-3 / grok-3-thinking（Grok 3）
+  { provider: "qoder", patterns: [/^grok-?3(-|$)/i, /grok-?3.*thinking/i], composite: 64, vision: 60 },
+  // grok-4 / grok-4-heavy / grok-4-fast-reasoning（Grok 4 基础版，不是 4.5-4.9 高级档）
+  { provider: "qoder", patterns: [/^grok-?4(-|$)/i, /grok-?4.*heavy/i, /grok-?4.*fast.*reasoning/i], composite: 74, vision: 70 },
+  // grok-4.3 / grok-4.4（在 4.2 之后，不在 4.5+ 之前）
+  { provider: "qoder", patterns: [/grok-?4(\.|-)?[34]/i], composite: 78, vision: 74 },
+
+  // —— Doubao / Seed 各种前缀变体 ——
+  // Doubao-Seed-Evolving / Doubao-Seed-Code
+  { provider: "qoder", patterns: [/seed.*evolving/i], composite: 80, vision: 75 },
+  { provider: "qoder", patterns: [/seed.*code/i], composite: 80, vision: 75 },
+
+  // —— 其他高频缺失基座 ——
+  // ERNIE-4.5-300B / ERNIE-5.5-Flash
+  { provider: "qoder", patterns: [/ernie-?5(\.|-)?5.*flash/i, /ernie-?4(\.|-)?5.*300/i], composite: 67, vision: 72 },
+  // Ling-flash-2.0 / Ling-3.0-Flash（蚂蚁数科，纯文本）
+  { provider: "qoder", patterns: [/ling.*flash.*2/i, /ling.*3(\.|-)?0.*flash/i, /ling.*flash.*fin/i], composite: 64 },
+  // Solar Mini 4
+  { provider: "qoder", patterns: [/solar.*mini.*4/i], composite: 64 },
+  // Sonar / Sonar Pro（Perplexity 搜索引擎）
+  { provider: "qoder", patterns: [/sonar.*pro/i], composite: 70, vision: 68 },
+  { provider: "qoder", patterns: [/sonar$/i, /^sonar/i], composite: 68, vision: 65 },
+  // Laguna S 2.1 / XS 2.1（Poolside 开源小型模型）
+  { provider: "qoder", patterns: [/laguna.*s-?2(\.|-)?1/i], composite: 62 },
+  { provider: "qoder", patterns: [/laguna.*xs-?2(\.|-)?1/i], composite: 58 },
+  // K2-horizon（Kimi 开源大型变体）
+  { provider: "qoder", patterns: [/k2.*horizon/i], composite: 74, vision: 70 },
+  // Junie / Junie-Lite
+  { provider: "qoder", patterns: [/junie/i], composite: 60, vision: 58 },
+  // space-bunny（未知基座，给个基础分）
+  { provider: "qoder", patterns: [/space.*bunny/i], composite: 62 },
+  // particle-1 / particle（未知基座）
+  { provider: "qoder", patterns: [/particle.*1/i, /^particle$/i], composite: 65 },
+
+  // —— 零星遗漏 ——
+  // gemini-3-pro-preview（Gemini 3 Pro 通用预览，不在 3.1 里）
+  { provider: "qoder", patterns: [/gemini-?3(\.|-)?0.*preview/i, /gemini-?3-?pro/i], composite: 82, vision: 85 },
+  // MiniCPM5-2B（面壁智能小模型）
+  { provider: "qoder", patterns: [/minicpm.*5.*2b/i, /minicpm.*5/i], composite: 55, vision: 52 },
+  // Codestral-latest（Mistral 代码基座）
+  { provider: "qoder", patterns: [/codestral/i], composite: 68, vision: 62 },
+  // Kimi K3 纯短名 / kimi-latest / kimi-for-coding
+  { provider: "qoder", patterns: [/^k3$/i, /kimi.*coding/i, /kimi.*latest/i], composite: 82, vision: 75 },
+  // thinkingmachines/inkling（AI 公司小模型）
+  { provider: "qoder", patterns: [/inkling/i], composite: 68, vision: 64 },
+  // Perplexity pplx-* 代理（内部用 GPT-5.4 / Gemini 3.1 Pro）
+  { provider: "qoder", patterns: [/pplx.*gpt/i, /pplx.*gemini/i], composite: 85, vision: 82 },
+  // qwen3.5-9b（开源小模型）
+  { provider: "qoder", patterns: [/qwen.*3(\.|-)?5.*9b/i], composite: 62 },
 ];
+
