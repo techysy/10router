@@ -59,14 +59,14 @@ rule = {
   action: "avoid", weight: 50
 }
 
-// 新 schema（纯 provider 级）
+// 新 schema（纯 provider 级，当前实现）
 rule = {
   provider: "openai",       // 单个 provider id，自动覆盖所有该供应商下模型
   capabilities: ["vision"],
-  scope: "combo", comboNames: ["main"],
   action: "avoid", weight: 50
 }
 ```
+> 2026-12-15 修复轮：`scope` / `comboNames` 已从规则 schema 移除，组合授权由 `autoOptimizer.comboNames` 统一控制；同一 `provider + action + capabilities` 的重复规则在规范化时合并为一条（`settingsRepo.mergeProviderRules`）。
 
 ### 2.2 匹配逻辑变更
 
@@ -91,6 +91,18 @@ extractProvider(candidate) === rule.provider.toLowerCase()
 2. 历史模型建议合并为供应商级建议，不能仅改名称或分组外壳。
 3. 列表摘要、详情、保存、读取和运行时匹配均使用同一供应商身份；`rule.name/reason/evidence` 不得继续以具体模型作为规则主体。
 4. 验收以用户实际页面为准，不再以 `provider` 字段存在或单元测试通过作为完成条件。
+
+**2026-12-15 修复轮结果（源码层）**：
+
+| 缺口 | 修复 |
+|---|---|
+| 历史建议按模型逐条生成 | [historyAdvisor.js](file:///d:/Code/me/10router/src/lib/optimizer/historyAdvisor.js) 先按供应商聚合指标，再为每个供应商生成一条建议（`model`/`provider` 均为供应商 id，`evidence.models` 仅作证据） |
+| 实时分析建议按模型 | [analyzer.js](file:///d:/Code/me/10router/src/lib/optimizer/analyzer.js) `buildDeterministicSuggestions` 按供应商聚合，动作目标为供应商，运行时覆盖该供应商全部模型 |
+| 已保存规则一供应商多条 | [settingsRepo.js](file:///d:/Code/me/10router/src/lib/db/repos/settingsRepo.js) `mergeProviderRules` 在保存/读取规范化时按 `provider + action + capabilities` 合并，刷新和重启后保持一条 |
+| “生成策略”弹窗为空 | [issues/route.js](file:///d:/Code/me/10router/src/app/api/optimizer/issues/route.js) 改用 `getCombos()` 与 `getDataDir()/logs`，并把每个供应商的多条 issue 合并为一条 |
+| 规则名称/原因语言不随切换 | 生成名使用稳定模板（`Demote · {provider}`）并在展示时本地化；后端固定消息走 `localizeServerMessage` |
+
+用户实例中是否已从 33 条降为 9 条供应商策略，仍需在用户数据库上确认（本仓库未持有该实例数据）。
 
 ### 2.3 旧数据策略（2026-12-15 起取消 models 兼容）
 
@@ -117,9 +129,9 @@ extractProvider(candidate) === rule.provider.toLowerCase()
 
 | 文件 | 改动 |
 |---|---|
-| [settingsRepo.js](file:///d:/Code/me/10router/src/lib/db/repos/settingsRepo.js) | `normalizeOptimizerRule`：只保留显式 `provider`，不再从 `models` 兼容提取 |
-| [optimizerPolicy.js](file:///d:/Code/me/10router/open-sse/services/optimizerPolicy.js) | `ruleMatches` 只做 provider 对比；动作支持注册表别名和供应商级目标 |
-| [historyAdvisor.js](file:///d:/Code/me/10router/src/lib/optimizer/historyAdvisor.js) | AI 建议产出 `rule.provider` 代替 `rule.models` |
+| [settingsRepo.js](file:///d:/Code/me/10router/src/lib/db/repos/settingsRepo.js) | `normalizeOptimizerRule`：只保留显式 `provider`，不再从 `models` 兼容提取；`mergeProviderRules` 合并同供应商重复策略 |
+| [optimizerPolicy.js](file:///d:/Code/me/10router/open-sse/services/optimizerPolicy.js) | `ruleMatches` 只做 provider 对比；动作支持注册表别名和供应商级目标；返回 `ruleMatches` 供面板展示命中证据 |
+| [historyAdvisor.js](file:///d:/Code/me/10router/src/lib/optimizer/historyAdvisor.js) | 先按供应商聚合日志指标，再产出单条 `rule.provider` 建议；别名（qdc/qoder-cn）归一化 |
 
 ---
 
@@ -252,3 +264,26 @@ ESLint:                           0 errors / 1 warning（react-hooks/exhaustive-
 4. **provider 字段在 UI 中固定是否合理**：分组就是 provider，用户改了就不在这张卡片下了——要不要允许编辑？
 5. **同 provider 内全量生效是否是缺陷**：比如一个组合里有 openai/gpt-4o 和 openai/o1-mini，降权 openai 会同时降两个——这对用户心智是否清晰？
 6. **国际化**：`translate()` 找不到 key 原样返回——有没有 key 遗漏导致界面显示 key 名？
+
+---
+
+## 8. 2026-12-15 结构整改补充
+
+### 8.1 供应商维度真正落地
+
+- 原实现只把 `rule.models` 换成 `rule.provider`，但分析器仍按模型桶逐条生成建议，导致同一供应商出现“`loomy/deepseek-...` + `loomy`”两条策略。
+- 现在 `analyzer.js` 先按 `canonicalModelIdentity().provider` 聚合计数，再为每个供应商生成一条 `pause_model` 建议；具体受影响模型只放在 `evidence.models`，面板以“受影响模型”展示。
+- 运行时仍以 provider 作为动作目标：`optimizerPolicy` 的 `getActionsForModel` 同时查完整模型键和 provider 键，因此供应商级动作作用于该 provider 下全部模型。
+
+### 8.2 observe 从“装饰”变为“可观测”
+
+- `applyOptimizerPolicy` 返回 `ruleMatches`（规则 ID、名称、动作、命中模型），覆盖 prefer/avoid/exclude/observe 全部动作。
+- `optimizerRuntime.optimizeCandidates` 把命中累计到全局 `state.ruleHits`，`GET /api/optimizer` 的 `runtime.ruleHits` 返回给面板。
+- 规则卡显示“路由命中 N 次 · 最近命中 …”，并说明：observe 只记录命中、不改变排序；长期 0 命中说明该规则没有观察到问题，应删除。
+- 判断：observe **有用**，但只在“先观察、再决定是否 prefer/avoid”的流程中有用；它不能单独修复故障。没有命中数据时，它等价于空规则。
+
+### 8.3 其他同步口径
+
+- 探针与结果合并为同一卡片网格；删除 `fullEvaluation` 和同名跳过，勾选几个模型就测几个。
+- 组合生成保留综合/图片/音频三个分数维度（分段按钮）：`targetCapability` 固定为综合文本 `text`，`scoreDimension` 取所选维度（`composite`/`vision`/`audio`）；不再提供 tool/structured 等目标能力分组。
+- `zh-CN/zh-TW/ja` 模块词典补齐；值等于英文时回退公共词典，避免“有 key 但永远英文”。

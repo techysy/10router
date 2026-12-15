@@ -115,6 +115,74 @@ export function normalizeOptimizerRule(raw, index = 0) {
   };
 }
 
+// 同一供应商只保留一条聚合策略：按 provider + action + capabilities 合并历史多模型规则。
+// 老数据里一个模型一条规则（例如 cbcn 有 7 条），保存/刷新/重启后都必须保持供应商级。
+export function mergeProviderRules(rules = []) {
+  // 没有 provider 的手动规则无法确定目标，保持原样不合并。
+  const manualRules = [];
+  // 按供应商与动作键聚合。
+  const grouped = new Map();
+  for (const rule of Array.isArray(rules) ? rules : []) {
+    // 非对象项直接跳过，交由后续规范化过滤。
+    if (!rule || typeof rule !== "object" || Array.isArray(rule)) {
+      manualRules.push(rule);
+      continue;
+    }
+    // 读取显式 provider；空值表示尚未指定目标的手动草稿。
+    const provider = typeof rule.provider === "string" ? rule.provider.trim().toLowerCase() : "";
+    if (!provider) {
+      manualRules.push(rule);
+      continue;
+    }
+    // 能力集合排序后形成稳定键，避免顺序不同导致无法合并。
+    const capabilities = [...new Set((Array.isArray(rule.capabilities) ? rule.capabilities : [])
+      .filter((item) => typeof item === "string" && item.trim())
+      .map((item) => item.trim().toLowerCase()))].sort();
+    const key = `${provider}|${rule.action || "avoid"}|${capabilities.join(",")}`;
+    // 首次出现的规则作为合并基准。
+    const current = grouped.get(key);
+    if (!current) {
+      grouped.set(key, { ...rule, provider });
+      continue;
+    }
+    // 合并证据指标，保留命中最多的数值，避免历史证据被丢弃。
+    const mergeMetrics = (left, right) => {
+      const result = { ...(left || {}) };
+      for (const [metric, value] of Object.entries(right || {})) {
+        const numeric = Number(value);
+        result[metric] = Number.isFinite(numeric) ? Math.max(Number(result[metric]) || 0, numeric) : (result[metric] ?? value);
+      }
+      return result;
+    };
+    const evidence = current.evidence || rule.evidence
+      ? {
+        ...(current.evidence || rule.evidence),
+        metrics: mergeMetrics(current.evidence?.metrics, rule.evidence?.metrics),
+        recent: mergeMetrics(current.evidence?.recent, rule.evidence?.recent),
+        summary: current.evidence?.summary || rule.evidence?.summary || "",
+        method: current.evidence?.method || rule.evidence?.method || "",
+        lastSeen: [current.evidence?.lastSeen, rule.evidence?.lastSeen].filter(Boolean).sort().at(-1) || null,
+        lastSignalAt: [current.evidence?.lastSignalAt, rule.evidence?.lastSignalAt].filter(Boolean).sort().at(-1) || null,
+        generatedAt: [current.evidence?.generatedAt, rule.evidence?.generatedAt].filter(Boolean).sort().at(-1) || null,
+      }
+      : null;
+    // 合并后保留更保守的强度、更高优先级和任一启用状态。
+    grouped.set(key, {
+      ...current,
+      enabled: current.enabled !== false || rule.enabled !== false,
+      weight: Math.max(Number(current.weight) || 0, Number(rule.weight) || 0),
+      priority: Math.max(Number(current.priority) || 0, Number(rule.priority) || 0),
+      source: current.source === "manual" || rule.source === "manual" ? "manual" : (current.source || rule.source),
+      reason: (current.reason || "").length >= (rule.reason || "").length ? current.reason : rule.reason,
+      evidence,
+    });
+  }
+  // 供应商级规则按 provider 排序，保证重启后列表顺序稳定。
+  const merged = [...grouped.values()].sort((left, right) => String(left.provider).localeCompare(String(right.provider)));
+  // 手动草稿排在其后，保持用户添加顺序。
+  return [...merged, ...manualRules];
+}
+
 // 合并并校验自动优化器配置，保证部分更新不会覆盖其他默认项。
 export function normalizeAutoOptimizer(raw) {
   // 非对象输入按空配置处理。
@@ -130,8 +198,11 @@ export function normalizeAutoOptimizer(raw) {
   if (typeof input.routerModel === "string") normalized.routerModel = input.routerModel.trim();
   // 授权组合只保留非空且去重的字符串。
   if (Array.isArray(input.comboNames)) normalized.comboNames = [...new Set(input.comboNames.filter((name) => typeof name === "string" && name.trim()).map((name) => name.trim()))];
-  // 规则数组整体替换，单条非法项被过滤，最多保留 100 条以防热路径无限增长。
-  if (Array.isArray(input.rules)) normalized.rules = input.rules.map(normalizeOptimizerRule).filter(Boolean).slice(0, 100);
+  // 规则数组整体替换，单条非法项被过滤；同一供应商的重复策略合并为一条。
+  if (Array.isArray(input.rules)) {
+    const normalizedRules = input.rules.map(normalizeOptimizerRule).filter(Boolean);
+    normalized.rules = mergeProviderRules(normalizedRules).slice(0, 100);
+  }
   // 分析周期限制为 1 分钟到 7 天。
   normalized.analysisIntervalMinutes = normalizeBoundedNumber(input.analysisIntervalMinutes, normalized.analysisIntervalMinutes, 1, 10080);
   // 最小手动间隔限制为 0 到 1 小时。

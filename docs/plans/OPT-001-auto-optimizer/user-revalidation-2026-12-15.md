@@ -112,3 +112,59 @@
 - 更新 `plan.md`：链接到本轮复核入口。
 
 本文只做调查与需求落地，没有修改业务代码、没有执行新的分析/探针、没有写入用户真实设置，也没有重启或替换 `F:\10Router`。
+
+---
+
+## 7. 2026-12-15 结构整改与逐项实测（本轮）
+
+> **合并后口径（2026-12-15 12:2x）**：本节记录 `trae/optimizer-config` 分支当时的结构整改与 20127 实测。该分支已并入 `local/optimizer-fix-r01-r14`，其中两处按用户拍板调整：① observe 证据由 `observations/observeHits` 改为 `ruleMatches/ruleHits`（卡片显示“路由命中 N 次 · 最近命中 …”）；② R07 恢复“综合/图片/音频”三个分数维度（`targetCapability` 仍固定 `text`）。最终口径以 [checklists.md §9/§10](./checklists.md) 与 `docs/验收清单.md` §6.2/§6.3 为准。
+
+> 本节记录本轮真正修改代码后的结果。验收实例固定为源码开发服务：`http://127.0.0.1:20127`，`DATA_DIR=/tmp/opt-data`，分支 `trae/optimizer-config`（基于 `origin/local/optimizer-v1.8.7`）。它不是用户的 `F:\10Router` 安装版，不能冒充安装版验收。
+
+### 7.1 根因结论：不是单点遗漏，而是四个结构性问题叠加
+
+| # | 结构性原因 | 文件证据 | 运行证据 |
+|---|---|---|---|
+| 1 | **两套实现/错误检出**：`main`（ee83de0）没有优化器代码和文档；功能只在 `release/optimizer-v1.8.7`、`local/optimizer-v1.8.7` | `git log`、`docs/plans/OPT-001-auto-optimizer` 仅存在于该分支 | 用户看到的页面来自另一个实例（安装版/旧 bundle/20128），源码改动不会自动进入 |
+| 2 | **需求散落且被降级实现**：供应商维度只改了 `rule.provider` 字段和卡片分组，分析器仍同时生成“供应商”和“供应商/模型”两条建议 | `src/lib/optimizer/analyzer.js`（旧版按 `stats.models` 逐条生成）；`src/lib/optimizer/logParser.js:578-595` 同时产生模型桶和供应商桶 | 同一故障出现 `loomy/deepseek-...` 与 `loomy` 两条建议，转入规则后仍是“一模型一条” |
+| 3 | **只改 UI 没接运行时**：`optimizerRuntime.refreshOptimizerRuntime` 在 `settings.enabled === false` 时清空动作快照，`optimizeCandidates` 又把 `actions` 传成 `[]` | `src/sse/services/optimizerRuntime.js:30-34,133`（修复前） | `GET /api/optimizer` 返回数据库 16 条 active 动作，但 `runtime.activeActions = 0`；手动分析应用的动作从不参与请求前排序 |
+| 4 | **语言包“存在但值等于英文”**：`zh-CN/zh-TW` 把副标题映射为英文；`ja` 缺少本轮新增的 28 个 key，缺 key 时直接回退英文 | `public/i18n/optimizer/zh-CN.json`、`zh-TW.json`、`ja.json`；`src/i18n/runtime.js` | 中文 Header 实测英文副标题；日语页面新增模块仍显示英文 |
+| 5 | **旧接口/旧控件残留**：UI 已去掉“全量评估”开关，但 `/api/optimizer/evaluate` 仍接受 `fullEvaluation` 并做同名跳过；分数维度下拉仍在 UI | `src/app/api/optimizer/evaluate/route.js:49-98`（修复前）；`OptimizerClient.js` 的 `SCORE_DIMENSION_OPTIONS` | 勾选多个同名模型只测一个；用户仍看到“分数维度”下拉 |
+
+### 7.2 本轮结构修复（按需求）
+
+| 需求 | 结构修复 | 文件 |
+|---|---|---|
+| 1 供应商维度 | 分析器先按 `canonicalModelIdentity` 聚合到 provider，再生成**每供应商一条**建议；受影响模型只作为证据；规则仍只匹配显式 provider | `src/lib/optimizer/analyzer.js`、`open-sse/services/optimizerPolicy.js` |
+| 2 待观察 | 策略层返回本次命中的规则（`ruleMatches`，含 prefer/avoid/exclude/observe），运行时累计并通过 `/api/optimizer` 的 `runtime.ruleHits` 暴露；规则卡显示“路由命中 N 次 · 最近命中 …”和用途说明（合并前为 `observations/observeHits`，合并后统一为 `ruleHits`） | `open-sse/services/optimizerPolicy.js`、`src/sse/services/optimizerRuntime.js`、`OptimizerClient.js` |
+| 3 导入日志无结果 | 空结果写入 `stats.emptyReason`（无缓冲行/无可解析事件/被范围过滤/未达阈值）和解析计数；运行记录直接展示原因，不再只显示空列表 | `src/lib/optimizer/analysisService.js`、`OptimizerClient.js` |
+| 4 活动策略为空 | 运行时不再因总开关关闭而清空动作；已应用动作始终参与请求前排序；卡片补充用途说明和最近结束（到期/恢复/撤销）记录 | `src/sse/services/optimizerRuntime.js`、`OptimizerClient.js` |
+| 5 探针卡片 | 探针与结果合并为同一卡片网格：每张卡含勾选、模型、供应商、状态、延迟；删除独立结果区、`fullEvaluation`、同名跳过；探针只对勾选模型各发一次轻量文本请求 | `OptimizerClient.js`、`src/app/api/optimizer/evaluate/route.js` |
+| 6 适配器候选 | 不可达（最近 text 探针 fail/error/unsupported）候选置灰且不可勾选；批量按钮改为“全选 / 取消全选”，全选只加入可达项 | `OptimizerClient.js` |
+| 7 分数维度 | 保留 `SCORE_DIMENSION_OPTIONS` 的“综合/图片/音频”三个分段按钮；预览/创建固定 `targetCapability: "text"`，`scoreDimension` 取所选维度（合并前 config 曾删除维度选择，用户拍板后已恢复三维度） | `OptimizerClient.js` |
+| 8 多语言 | 补齐 `zh-CN/zh-TW/ja` 全部 28 个新 key；修正副标题和 47/53 条英文占位；模块词典值等于英文时回退公共词典；语言仍保存在独立 cookie 模块（`/api/locale`），不写入 `autoOptimizer` | `public/i18n/optimizer/*.json`、`src/i18n/runtime.js`、`src/app/api/locale/route.js` |
+| 9 兼容精准匹配 | 全仓已无 `兼容精准匹配` / `models[0]` 反推分支；本轮删除的是产生模型级语义的“模型+供应商”双建议 | `src/lib/db/repos/settingsRepo.js:60`、`open-sse/services/optimizerPolicy.js:61-79` |
+| 10 文档 | 本节 + `docs/验收清单.md` §6.2 + `plan.md` §10 + `checklists.md` §9 + `optimize-rules-tab-design.md` §7 | — |
+
+### 7.3 运行证据（20127，2026-12-15 11:2x）
+
+1. **活动策略**：修复前 `GET /api/optimizer` → `runtime.activeActions = 0`，数据库 `actions=16 active`；修复后重启 → `activeActions=16`。
+2. **导入 + 分析**：导入用户上传日志返回 `{"imported":200,...}`；`POST /api/optimizer/analyze {"force":true,"apply":true}` 返回：
+   - `summary: 分析 206 行日志，覆盖 15 个模型，限流 17 次，排队/锁 6 次，额度耗尽 0 次。`
+   - `diagnostics: modelBuckets 15, providerBuckets 6, parsedEvents 64, finalSuggestions 6`
+   - 6 条建议全部是供应商级：`loomy`、`zcode-cn`、`minimax-code`、`codebuddy-cn`、`codebuddy-intl`、`qoder-cn`；证据含受影响模型
+   - `actionResults.applied = 6`；随后 `actions=22 active`，`runtime.activeActions=22`
+3. **空结果原因**：缓冲清空后再次分析 → `分析 0 行日志...`、`emptyReason=no_buffer_lines`、`cleanup.status=empty`；页面显示“当前缓冲区没有日志。请先导入外部日志或产生真实请求，再点击‘立即分析’。”
+4. **浏览器（zh-CN）**：Header 副标题为“分析限流、优化路由并评估模型能力”；请求策略页出现供应商卡片 `loomy`，折叠摘要 + “详情”展开，observe 卡显示“已命中 0 次”和用途说明；运行记录显示 22 条活动策略、用途说明、供应商建议和“受影响模型”；模型工具显示探针模型卡片、状态/延迟、全选/取消全选，无分数维度下拉、无全量评估。
+5. **浏览器（ja）**：页面内点击语言切换器选择“日本語”后，无需刷新即变为“自動オプティマイザー / レート制限を分析し、ルーティングを最適化してモデルの強みを評価します”，四个页签为“基本設定 / リクエストポリシー / 実行記録 / モデルツール”，cookie 变为 `locale=ja`；observe 卡显示“0 回一致”。
+6. **测试**：`tests/unit/optimizer*` 19 个文件、126 个用例全部通过；新增/调整的契约：供应商级建议、移除同名跳过和 `fullEvaluation`、关闭总开关后已应用动作仍生效、探针卡片与“已隐藏 N 个禁用项”。
+7. **全量回归闸门**：`npx vitest run`（685 个文件）→ 8187 passed / 33 known failed / 89 skipped；`node tests/__baseline__/verify-no-regression.mjs` 返回 `✅ No regression. (now fails=33, baseline known=36, inventory=7476, all known)`。同时把两个迁移测试的水位断言从 9 更新为实际存在的 10（auto-optimizer），并把 combo-autoswitch 中一个被改名的用例标题恢复为基线名称，避免闸门误报“用例消失”。
+
+截图证据（同一 20127 实例）：[请求策略](./evidence/zh-CN-rules.png)、[运行记录](./evidence/zh-CN-runs.png)、[模型工具](./evidence/zh-CN-labs.png)、[日语模型工具](./evidence/ja-labs.png)、[页内切换日语](./evidence/switch-ja.png)。
+
+### 7.4 未闭环与限制（必须如实说明）
+
+1. **适配器置灰未在 20127 视觉复验**：当前模型目录（zcode-free/minimax-free/trae-free 等）在内置基座评分表中没有 vision/audio ≥ 50 的候选，适配器候选池为空，无法在真实页面制造“不可达候选”。实现路径为“最近 text 探针 fail/error/unsupported → disabled + opacity-50 + 不参与全选”，仍需在有视觉/音频候选的实例复验。
+2. **observe 命中为 0**：本实例没有真实聊天流量经过优化器，所以“已命中 0 次”是真实值；它说明 observe 目前只记录、不改变排序。要判断某条观察规则是否有用，应在真实请求后看命中次数；长期 0 命中即可删除。该机制已可通过策略单测和运行时字段验证，但“真实流量下的命中”需用户实例验证。
+3. **安装版仍未替换**：以上均为 20127 源码实例；若用户继续使用 `F:\10Router`，必须重新构建/打包并重启对应后端，否则页面仍可能是旧实现。
+4. **其他 31 种语言**：本轮只补齐用户明确反馈的 `zh-CN/zh-TW/ja`；其余语言仍有历史英文占位。运行时已改为“值等于英文则回退公共词典”，但公共词典没有优化器新词条，因此这些语言仍会显示英文，需后续翻译补齐。

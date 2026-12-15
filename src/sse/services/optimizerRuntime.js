@@ -9,11 +9,40 @@ if (!global._optimizerRuntimeState) {
     refreshPromise: null,
     lastError: null,
     settings: null,
+    // 规则命中统计：只记录 ID、次数、最近时间和命中模型，供面板展示“观察”是否有用。
+    ruleHits: {},
   };
 }
 
 // 获取全局运行时状态。
 const state = global._optimizerRuntimeState;
+// 兼容热重载后缺少新字段的旧全局状态。
+if (!state.ruleHits) state.ruleHits = {};
+
+// 记录本次请求命中的规则，最多保留 200 条规则，避免长期运行无限增长。
+function recordRuleHits(ruleMatches = []) {
+  // 空结果不改变统计。
+  if (!Array.isArray(ruleMatches) || ruleMatches.length === 0) return;
+  const now = new Date().toISOString();
+  for (const match of ruleMatches) {
+    // 没有稳定 ID 的规则无法统计。
+    if (!match?.id) continue;
+    const current = state.ruleHits[match.id] || { id: match.id, name: "", action: "", count: 0, lastHitAt: null, models: [] };
+    // 名称和动作可能被用户编辑，始终使用最新值。
+    current.name = match.name || current.name;
+    current.action = match.action || current.action;
+    current.count += 1;
+    current.lastHitAt = now;
+    current.models = [...new Set([...(match.models || []), ...current.models])].slice(0, 20);
+    state.ruleHits[match.id] = current;
+  }
+  // 超过上限时只保留最近命中的记录。
+  const entries = Object.values(state.ruleHits);
+  if (entries.length > 200) {
+    const keep = new Set(entries.sort((a, b) => String(b.lastHitAt).localeCompare(String(a.lastHitAt))).slice(0, 200).map((item) => item.id));
+    state.ruleHits = Object.fromEntries(Object.entries(state.ruleHits).filter(([id]) => keep.has(id)));
+  }
+}
 
 // 刷新动作和评估快照；失败时保留上一份可用数据。
 export async function refreshOptimizerRuntime(options = {}) {
@@ -26,13 +55,8 @@ export async function refreshOptimizerRuntime(options = {}) {
   ]).then(async ([db, settingsRepo]) => {
     // 读取设置。
     const settings = options.settings || (await settingsRepo.getSettings()).autoOptimizer;
-    // 总开关关闭时不再读取 AI 动作；用户手动规则仍保留在设置快照中并可独立生效。
-    if (!settings?.enabled) {
-      state.settings = settings;
-      state.snapshot = { ...state.snapshot, actions: [], assessments: [], loadedAt: Date.now() };
-      return state.snapshot;
-    }
-    // 读取活动动作。
+    // 活动动作由手动“立即分析”显式产生，和 AI 总开关无关：
+    // 总开关只控制后台定时分析和新的自动动作，不能隐藏或禁用用户已经应用的临时策略。
     const actions = await db.listActiveOptimizerActions();
     // 读取每个模型最新能力评估。
     const assessments = await db.getLatestOptimizerAssessments();
@@ -121,8 +145,9 @@ export function optimizeCandidates(candidates, context = {}) {
     if (context.kind === "adapter" && settings.applyToAdapters === false) {
       return { models: candidates, primary: candidates, excluded: [], changed: false, reason: "adapter_disabled", rateLimitPolicy: { enabled: false } };
     }
-    // 没有 AI 动作且没有启用的手动规则时，长期排序透传，但仍可执行独立的限流冷却。
-    if (!settings.enabled && !(settings.rules || []).some((rule) => rule.enabled !== false)) {
+    // 没有活动动作且没有启用的手动规则时，长期排序透传，但仍可执行独立的限流冷却。
+    const hasEnabledRules = (settings.rules || []).some((rule) => rule.enabled !== false);
+    if (!state.snapshot.actions.length && !hasEnabledRules) {
       const passthrough = { models: candidates, primary: candidates, excluded: [], changed: false, reason: "disabled" };
       return applyCooldown(passthrough, candidates, context, settings, comboAllowed);
     }
@@ -130,10 +155,11 @@ export function optimizeCandidates(candidates, context = {}) {
     const result = applyOptimizerPolicy(candidates, {
       enabled: true,
       rules: settings.rules || [],
-      actions: settings.enabled === false ? [] : state.snapshot.actions,
+      // 已应用的临时动作必须参与请求前排序，否则“活动策略与恢复”只是展示而没有作用。
+      actions: state.snapshot.actions,
       assessments: state.snapshot.assessments,
       trafficMap: new Map(Object.entries(state.snapshot.traffic || {})),
-      autoReorder: settings.enabled !== false && settings.autoReorder !== false,
+      autoReorder: settings.autoReorder !== false,
       autoDisable: settings.autoDisable !== false,
       applyToAdapters: settings.applyToAdapters !== false,
       comboAuthorized: comboAllowed,
@@ -143,8 +169,10 @@ export function optimizeCandidates(candidates, context = {}) {
       targetCapability: context.targetCapability || "text",
       now: context.now || new Date().toISOString(),
     });
-    // 叠加实时冷却后返回。
-    return applyCooldown(result, candidates, context, settings, comboAllowed);
+    // 叠加实时冷却后返回；命中的规则（含 observe）计入面板可见的命中证据。
+    const finalResult = applyCooldown(result, candidates, context, settings, comboAllowed);
+    recordRuleHits(result.ruleMatches);
+    return finalResult;
   } catch {
     // 热路径异常时原样返回候选。
     return { models: candidates, primary: candidates, excluded: [], changed: false, reason: "fail_open" };
@@ -160,5 +188,7 @@ export function getOptimizerRuntimeStatus() {
     activeActions: state.snapshot.actions.length,
     assessments: state.snapshot.assessments.length,
     refreshing: !!state.refreshPromise,
+    // 规则命中证据：面板用于展示 observe 是否命中，以及每条规则最近一次命中时间。
+    ruleHits: Object.values(state.ruleHits || {}),
   };
 }
