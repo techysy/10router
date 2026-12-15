@@ -394,6 +394,54 @@ describe("optimizer panel", () => {
     await waitFor(() => container.textContent.includes("实际探测 1 个，跳过 1 个，失败 0 个"));
   });
 
+  it("探测批次失败在页面常驻错误条展示错误码、影响模型和重试入口", async () => {
+    const data = baseData();
+    data.models = [{ id: "p/a" }];
+    await renderPanel(data);
+    await openTab("模型工具");
+    // 评估接口直接失败，模拟网络或上游异常。
+    fetchMock.mockImplementation(async (url) => {
+      if (url.endsWith("/evaluate")) throw new Error("network down");
+      return jsonResponse(data);
+    });
+    await act(async () => buttonByText("全部探测").click());
+    await waitFor(() => Boolean(modalButtonByText("全部探测")));
+    await act(async () => modalButtonByText("全部探测").click());
+    // 错误条常驻，包含错误码、原因和受影响模型，并提供重试。
+    await waitFor(() => container.textContent.includes("batch_failed"));
+    expect(container.textContent).toContain("network down");
+    expect(container.textContent).toContain("影响的模型: p/a");
+    expect(buttonByText("重试")).toBeTruthy();
+    // 等待多轮刷新后错误仍然存在，不会自动消失。
+    await flush();
+    await flush();
+    expect(container.textContent).toContain("batch_failed");
+  });
+
+  it("点击评分打开编辑弹窗并把手动评分保存到优化器设置", async () => {
+    const data = baseData();
+    data.models = [{ id: "p/a" }];
+    data.assessments = [{ model: "p/a", capability: "text", status: "pass", score: 88, assessedAt: new Date().toISOString() }];
+    await renderPanel(data);
+    await openTab("模型工具");
+    // 评分徽标是可点击按钮。
+    const badge = container.querySelector('button[title="编辑评分"]');
+    expect(badge).toBeTruthy();
+    await act(async () => badge.click());
+    const input = document.querySelector('input[aria-label="综合评分"]');
+    expect(input).toBeTruthy();
+    // 修改综合分为 42。
+    const setter = Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype, "value").set;
+    await act(async () => {
+      setter.call(input, "42");
+      input.dispatchEvent(new Event("input", { bubbles: true }));
+    });
+    await act(async () => buttonByText("保存评分").click());
+    await waitFor(() => fetchMock.mock.calls.some(([, options]) => options.method === "PATCH"));
+    const patch = fetchMock.mock.calls.find(([, options]) => options.method === "PATCH");
+    expect(JSON.parse(patch[1].body).autoOptimizer.modelScores["p/a"].composite).toBe(42);
+  });
+
   it("可达性结果以多列卡片直接显示模型、状态和延迟", async () => {
     const data = baseData();
     data.assessments = [

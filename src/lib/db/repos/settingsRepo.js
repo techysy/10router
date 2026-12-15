@@ -36,6 +36,10 @@ export const DEFAULT_AUTO_OPTIMIZER = {
   // 全部探测的并发与失败重试；单个探测仍按模型串行执行能力项。
   probeConcurrency: 2,
   probeRetries: 1,
+  // 全部探测每批之间的间隔，降低连续撞击同一供应商触发 429 的概率。
+  probeBatchDelayMs: 300,
+  // 用户手动编辑的模型评分：{ "provider/model": { composite, vision, audio } }，缺省时走评估记录或默认评分表。
+  modelScores: {},
   // 组合生成标准：0 表示不按分数过滤，供应商上限包含代表，总数是硬上限。
   comboMinScore: 0,
   comboMaxModelsPerProvider: 2,
@@ -54,6 +58,32 @@ function normalizeBoundedNumber(value, fallback, min, max, integer = true) {
   const rounded = integer ? Math.round(numeric) : numeric;
   // 最终结果夹取到允许区间。
   return Math.min(max, Math.max(min, rounded));
+}
+
+// 规范化手动模型评分：键为完整模型 ID，只保留综合、图片、音频三个 0～100 数值字段。
+function normalizeModelScores(raw) {
+  // 非对象输入视为没有手动评分。
+  if (!raw || typeof raw !== "object" || Array.isArray(raw)) return {};
+  // 保存规范化结果。
+  const result = {};
+  // 最多保留 500 个模型，避免设置无限膨胀。
+  for (const [model, values] of Object.entries(raw).slice(0, 500)) {
+    // 模型 ID 去除首尾空白并限制长度。
+    const modelId = typeof model === "string" ? model.trim().slice(0, 200) : "";
+    // 空键或非法值直接跳过。
+    if (!modelId || !values || typeof values !== "object" || Array.isArray(values)) continue;
+    // 只保留三类合法评分。
+    const entry = {};
+    for (const key of ["composite", "vision", "audio"]) {
+      const value = Number(values[key]);
+      // 缺省或非法数值不写入，回退到评估记录/默认评分表。
+      if (!Number.isFinite(value)) continue;
+      entry[key] = Math.max(0, Math.min(100, Math.round(value)));
+    }
+    // 至少有一个字段才保存。
+    if (Object.keys(entry).length) result[modelId] = entry;
+  }
+  return result;
 }
 
 // 规范化单条可配置策略，只允许声明式字段，杜绝 AI 或 API 注入可执行代码。
@@ -247,6 +277,10 @@ export function normalizeAutoOptimizer(raw) {
   normalized.probeConcurrency = normalizeBoundedNumber(input.probeConcurrency, normalized.probeConcurrency, 1, 4);
   // 瞬时失败重试次数限制为 0 到 3。
   normalized.probeRetries = normalizeBoundedNumber(input.probeRetries, normalized.probeRetries, 0, 3);
+  // 批次间隔限制为 0 到 5 秒。
+  normalized.probeBatchDelayMs = normalizeBoundedNumber(input.probeBatchDelayMs, normalized.probeBatchDelayMs, 0, 5000);
+  // 手动评分只保留合法模型键和 0～100 的数值，最多 500 个模型。
+  normalized.modelScores = normalizeModelScores(input.modelScores);
   // 组合生成最低分限制为 0 到 100，0 表示不启用分数过滤。
   normalized.comboMinScore = normalizeBoundedNumber(input.comboMinScore, normalized.comboMinScore, 0, 100);
   // 每个供应商最多入选模型数限制为 1 到 8。
