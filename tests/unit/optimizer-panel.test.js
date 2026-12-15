@@ -260,8 +260,7 @@ describe("optimizer panel", () => {
     await setInputValue(modal.querySelector('input[aria-label="规则名称"]'), "视觉优先");
     await act(async () => modalButtonByText("添加规则").click());
     await waitFor(() => !document.body.querySelector(".theme-modal"));
-    // 两级折叠：先展开供应商卡片，再展开该规则的详细配置。
-    await act(async () => buttonByText("展开详情").click());
+    // 供应商策略卡片默认展开，直接展开该规则的详细配置。
     await act(async () => container.querySelector('button[aria-label^="规则详情"]').click());
     // 取消第一条规则的默认启用状态。
     const enabledCheckbox = [...container.querySelectorAll('input[type="checkbox"]')].find((input) => input.parentElement?.textContent.trim() === "已启用");
@@ -321,8 +320,7 @@ describe("optimizer panel", () => {
     expect(modal.textContent).toContain("不会自动到期");
     await act(async () => modalButtonByText("添加规则").click());
     await waitFor(() => !document.body.querySelector(".theme-modal"));
-    // 折叠摘要只显示动作名，不再出现无意义的“排序权重/强度”。
-    await act(async () => buttonByText("展开详情").click());
+    // 供应商卡片默认展开，动作名和摘要直接可见，不再出现无意义的“排序权重/强度”。
     expect(container.textContent).toContain("OpenAI");
     expect(container.textContent).toContain("完全排除（不进兜底）");
     expect(container.textContent).not.toContain("排序权重");
@@ -344,8 +342,7 @@ describe("optimizer panel", () => {
     const rule = data.runs[0].suggestions.items[0];
     expect(rule.model).toBe("p/a");
     await openTab("请求策略");
-    // 两级折叠：先展开供应商卡片，再展开该规则的详细配置。
-    await act(async () => buttonByText("展开详情").click());
+    // 供应商策略卡片默认展开，直接展开该规则的详细配置。
     await act(async () => container.querySelector('button[aria-label^="规则详情"]').click());
     // 语言包中 Disabled 的简体文案为“已禁用”。
     const enabledCheckbox = [...container.querySelectorAll('input[type="checkbox"]')].find((input) => input.parentElement?.textContent.trim() === "已禁用");
@@ -388,8 +385,7 @@ describe("optimizer panel", () => {
     await act(async () => buttonByText("确认生成策略").click());
     // 等待 Modal 关闭。
     await waitFor(() => !document.body.textContent.includes("确认生成策略"));
-    // Card B 应该出现一个 p 供应商的策略卡片；展开供应商和规则详情后可编辑强度。
-    await act(async () => buttonByText("展开详情").click());
+    // Card B 应该出现一个 p 供应商的策略卡片（默认展开）；展开规则详情后可编辑强度。
     await act(async () => container.querySelector('button[aria-label^="规则详情"]').click());
     const nameInput = container.querySelector('input[aria-label="规则名称 1"]');
     expect(nameInput?.value).toBeDefined();
@@ -797,10 +793,49 @@ describe("optimizer panel", () => {
     data.runtime = { ruleHits: [{ id: "r1", name: "观察 · p", action: "observe", count: 5, lastHitAt: new Date().toISOString(), models: ["p/a"] }] };
     await renderPanel(data);
     await openTab("请求策略");
-    await act(async () => buttonByText("展开详情").click());
+    // 供应商策略卡片默认展开，规则命中证据直接可见。
     expect(container.textContent).toContain("仅观察只记录命中，不改变候选顺序");
     expect(container.textContent).toContain("路由命中： 5");
     expect(container.textContent).toContain("p/a");
+  });
+
+  it("供应商策略卡片默认展开，手动收起后保存刷新不会被重置", async () => {
+    const data = baseData();
+    data.settings.rules = [{ id: "r1", name: "观察 · p", action: "observe", provider: "p", enabled: true, weight: 20, priority: 100, capabilities: [] }];
+    await renderPanel(data);
+    await openTab("请求策略");
+    // 默认展开：规则详情入口直接可见，卡片提供收起操作。
+    expect(container.querySelector('button[aria-label^="规则详情"]')).toBeTruthy();
+    expect(container.textContent).toContain("收起详情");
+    // 先制造一次未保存变更，让底部保存条出现。
+    const enabledCheckbox = [...container.querySelectorAll('input[type="checkbox"]')].find((input) => input.parentElement?.textContent.trim() === "已启用");
+    await act(async () => enabledCheckbox.click());
+    // 手动收起后只显示摘要。
+    await act(async () => buttonByText("收起详情").click());
+    expect(container.querySelector('button[aria-label^="规则详情"]')).toBeNull();
+    expect(container.textContent).toContain("展开详情");
+    // 保存触发 PATCH + 重新 GET，收起状态不能被数据刷新重置。
+    fetchMock.mockImplementation(async (url, options = {}) => {
+      if (options.method === "PATCH") return jsonResponse({ settings: data.settings });
+      return jsonResponse(data);
+    });
+    await act(async () => buttonByText("保存设置").click());
+    await waitFor(() => fetchMock.mock.calls.some(([, options]) => options.method === "PATCH"));
+    await waitFor(() => fetchMock.mock.calls.filter(([, options]) => !options.method || options.method === "GET").length > 1);
+    expect(container.textContent).toContain("展开详情");
+    expect(container.querySelector('button[aria-label^="规则详情"]')).toBeNull();
+  });
+
+  it("模型工具的分组标题使用供应商友好显示名，不再显示 id", async () => {
+    const data = baseData();
+    data.models = [{ id: "openai/gpt-4o" }];
+    await renderPanel(data);
+    await openTab("模型工具");
+    // 可达性探针按供应商分组，标题使用注册表 display.name。
+    const group = container.querySelector('[data-provider-group="openai"]');
+    expect(group).toBeTruthy();
+    expect(group.firstElementChild.textContent).toContain("OpenAI");
+    expect(group.firstElementChild.textContent).not.toContain("openai");
   });
 
   it("没有分析锁时将遗留 running 摘要标为可能中断", async () => {
