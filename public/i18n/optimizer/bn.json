@@ -416,5 +416,18 @@
   "model buckets": "model buckets",
   "suggestions": "suggestions",
   "ignored by candidate scope": "ignored by candidate scope",
-  "AI suggestions rejected": "AI suggestions rejected"
+  "AI suggestions rejected": "AI suggestions rejected",
+  "Score tiers": "স্কোর স্তর",
+  "High tier": "উচ্চ স্তর",
+  "Mid tier": "মাঝারি স্তর",
+  "Low tier": "নিম্ন স্তর",
+  "Below 60": "৬০-এর নিচে",
+  "No score": "কোনো স্কোর নেই",
+  "Evaluating; current score {score}": "মূল্যায়ন চলছে; বর্তমান স্কোর {score}",
+  "High tier 80–89 (Pro / Max / flagship; 90+ uses the same style)": "উচ্চ স্তর ৮০–৮৯ (Pro / Max / ফ্ল্যাগশিপ; ৯০+ একই শৈলী)",
+  "Mid tier 70–79 (Flash / mainstream / value)": "মাঝারি স্তর ৭০–৭৯ (Flash / মূলধারা / ভালো মূল্য)",
+  "Low tier 60–69 (Lite / previous gen / basic)": "নিম্ন স্তর ৬০–৬৯ (Lite / আগের প্রজন্ম / বেসিক)",
+  "Below 60 (needs caution)": "৬০-এর নিচে (সতর্কতা প্রয়োজন)",
+  "No score yet; click any badge to add one": "এখনো কোনো স্কোর নেই; যোগ করতে ব্যাজে ক্লিক করুন",
+  ", AI degraded {count} items": ", AI অবনমিত: {count}টি"
 }

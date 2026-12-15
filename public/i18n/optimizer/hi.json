@@ -416,5 +416,18 @@
   "model buckets": "model buckets",
   "suggestions": "suggestions",
   "ignored by candidate scope": "ignored by candidate scope",
-  "AI suggestions rejected": "AI suggestions rejected"
+  "AI suggestions rejected": "AI suggestions rejected",
+  "Score tiers": "स्कोर स्तर",
+  "High tier": "उच्च स्तर",
+  "Mid tier": "मध्यम स्तर",
+  "Low tier": "निम्न स्तर",
+  "Below 60": "60 से नीचे",
+  "No score": "कोई स्कोर नहीं",
+  "Evaluating; current score {score}": "मूल्यांकन चल रहा है; वर्तमान स्कोर {score}",
+  "High tier 80–89 (Pro / Max / flagship; 90+ uses the same style)": "उच्च स्तर 80–89 (Pro / Max / फ्लैगशिप; 90+ वही शैली)",
+  "Mid tier 70–79 (Flash / mainstream / value)": "मध्यम स्तर 70–79 (Flash / मुख्यधारा / अच्छा मूल्य)",
+  "Low tier 60–69 (Lite / previous gen / basic)": "निम्न स्तर 60–69 (Lite / पिछली पीढ़ी / बेसिक)",
+  "Below 60 (needs caution)": "60 से नीचे (सावधानी आवश्यक)",
+  "No score yet; click any badge to add one": "अभी कोई स्कोर नहीं; जोड़ने के लिए बैज पर क्लिक करें",
+  ", AI degraded {count} items": ", AI क्षीण: {count} आइटम"
 }

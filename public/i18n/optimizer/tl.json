@@ -416,5 +416,18 @@
   "model buckets": "model buckets",
   "suggestions": "suggestions",
   "ignored by candidate scope": "ignored by candidate scope",
-  "AI suggestions rejected": "AI suggestions rejected"
+  "AI suggestions rejected": "AI suggestions rejected",
+  "Score tiers": "Mga antas ng iskor",
+  "High tier": "Mataas na antas",
+  "Mid tier": "Katamtamang antas",
+  "Low tier": "Mababang antas",
+  "Below 60": "Mas mababa sa 60",
+  "No score": "Walang iskor",
+  "Evaluating; current score {score}": "Sinusuri; kasalukuyang iskor {score}",
+  "High tier 80–89 (Pro / Max / flagship; 90+ uses the same style)": "Mataas na antas 80–89 (Pro / Max / flagship; 90+ parehong estilo)",
+  "Mid tier 70–79 (Flash / mainstream / value)": "Katamtamang antas 70–79 (Flash / mainstream / sulit)",
+  "Low tier 60–69 (Lite / previous gen / basic)": "Mababang antas 60–69 (Lite / nakaraang henerasyon / basic)",
+  "Below 60 (needs caution)": "Mas mababa sa 60 (kailangan ng pag-iingat)",
+  "No score yet; click any badge to add one": "Wala pang iskor; i-click ang badge para magdagdag",
+  ", AI degraded {count} items": ", AI degraded: {count} item"
 }

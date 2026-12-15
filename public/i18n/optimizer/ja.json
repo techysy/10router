@@ -550,5 +550,6 @@
   "Mid tier 70–79 (Flash / mainstream / value)": "中 70–79（Flash / 主力 / コスパ重視）",
   "Low tier 60–69 (Lite / previous gen / basic)": "低 60–69（Lite / 旧世代 / ベーシック）",
   "Below 60 (needs caution)": "60 未満（要注意）",
-  "No score yet; click any badge to add one": "スコア未設定。バッジをクリックして入力できます"
+  "No score yet; click any badge to add one": "スコア未設定。バッジをクリックして入力できます",
+  ", AI degraded {count} items": "、AI 縮退 {count} 件"
 }

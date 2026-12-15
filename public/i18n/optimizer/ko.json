@@ -416,5 +416,17 @@
   "model buckets": "model buckets",
   "suggestions": "suggestions",
   "ignored by candidate scope": "ignored by candidate scope",
-  "AI suggestions rejected": "AI suggestions rejected"
+  "AI suggestions rejected": "AI suggestions rejected",
+  "Score tiers": "점수 등급",
+  "High tier": "고등급",
+  "Mid tier": "중간 등급",
+  "Low tier": "낮은 등급",
+  "Below 60": "60 미만",
+  "No score": "점수 없음",
+  "Evaluating; current score {score}": "평가 중, 현재 점수 {score}",
+  "High tier 80–89 (Pro / Max / flagship; 90+ uses the same style)": "고등급 80–89 (Pro / Max / 플래그십, 90 이상도 동일 스타일)",
+  "Mid tier 70–79 (Flash / mainstream / value)": "중간 등급 70–79 (Flash / 주력 / 가성비)",
+  "Low tier 60–69 (Lite / previous gen / basic)": "낮은 등급 60–69 (Lite / 이전 세대 / 기본형)",
+  "Below 60 (needs caution)": "60 미만 (주의 필요)",
+  "No score yet; click any badge to add one": "점수 없음. 배지를 클릭해 추가하세요"
 }
