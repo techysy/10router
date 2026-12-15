@@ -540,32 +540,83 @@ function formatRelative(value, now) {
   return date.toLocaleDateString("zh-CN");
 }
 
-// 统一的 0-100 评分徽标；传入 onEdit 时变成可点击的评分编辑入口。
-function ScoreBadge({ score, onEdit, title }) {
-  // 缺失分数保持中性占位，但仍允许点击补录分数。
+// 评分档位：高档 >=80、中档 70-79、低档 60-69、低于 60 警示。
+// 除颜色外还带中文档位标记，避免只靠颜色区分；无评分和评估中有独立状态。
+function scoreTierMeta(score, evaluating = false) {
+  // 评估中优先显示进行态，数字仍保留在徽标里。
+  if (evaluating) return { key: "evaluating", marker: "", label: "Evaluating", className: "border-brand-500/40 bg-brand-500/15 text-brand-600" };
+  // 缺失分数使用虚线中性样式。
+  if (score == null || !Number.isFinite(Number(score))) return { key: "none", marker: "—", label: "No score", className: "border border-dashed border-border bg-surface-3 text-text-muted" };
+  const value = Number(score);
+  // 高档：80 及以上，深绿底白字保证对比度。
+  if (value >= 80) return { key: "high", marker: "高", label: "High tier", className: "border-emerald-700 bg-emerald-700 text-white" };
+  // 中档：70-79，琥珀底深琥珀字。
+  if (value >= 70) return { key: "mid", marker: "中", label: "Mid tier", className: "border-amber-300 bg-amber-100 text-amber-800" };
+  // 低档：60-69，天蓝底深蓝字。
+  if (value >= 60) return { key: "low", marker: "低", label: "Low tier", className: "border-sky-300 bg-sky-100 text-sky-800" };
+  // 低于 60：玫红警示，标记为感叹号。
+  return { key: "below", marker: "!", label: "Below 60", className: "border-rose-300 bg-rose-100 text-rose-800" };
+}
+
+// 统一的评分徽标；传入 onEdit 时变成可点击的评分编辑入口。
+function ScoreBadge({ score, onEdit, title, evaluating = false }) {
+  const tier = scoreTierMeta(score, evaluating);
   const missing = score == null || !Number.isFinite(Number(score));
-  // 80 以上绿色，50 以上琥珀色，其余红色。
-  const tone = missing ? "bg-surface-3 text-text-muted" : score >= 80 ? "bg-green-500/15 text-green-600" : score >= 50 ? "bg-amber-500/15 text-amber-600" : "bg-red-500/10 text-red-500";
   const content = missing ? "—" : Math.round(score);
+  // 可访问名称包含档位，读屏用户不依赖颜色。
+  const accessibleLabel = evaluating
+    ? translateTemplate("Evaluating; current score {score}", { score: missing ? translate("No score") : Math.round(score) })
+    : `${translate(tier.label)}: ${missing ? translate("No score") : Math.round(score)}`;
+  // 评估中显示脉冲点，其余显示档位标记（高/中/低/!/—）。
+  const marker = evaluating
+    ? <span className="size-1.5 animate-pulse rounded-full bg-brand-500" />
+    : <span aria-hidden="true" className="font-semibold">{tier.marker}</span>;
   // 可编辑时用按钮，阻止列表 label 的勾选行为。
   if (onEdit) {
     return (
       <button
         type="button"
         title={title || translate("Edit scores")}
-        aria-label={title || translate("Edit scores")}
-        className={`shrink-0 rounded px-1.5 py-0.5 text-[10px] font-medium tabular-nums hover:ring-1 hover:ring-brand-500/50 ${tone}`}
+        aria-label={`${accessibleLabel}; ${title || translate("Edit scores")}`}
+        className={`inline-flex shrink-0 items-center gap-1 rounded border px-1.5 py-0.5 text-[10px] font-medium tabular-nums hover:ring-1 hover:ring-brand-500/50 ${tier.className}`}
         onClick={(event) => {
           event.preventDefault();
           event.stopPropagation();
           onEdit();
         }}
       >
-        {content}
+        {marker}{content}
       </button>
     );
   }
-  return <span className={`shrink-0 rounded px-1.5 py-0.5 text-[10px] font-medium tabular-nums ${tone}`}>{content}</span>;
+  return (
+    <span aria-label={accessibleLabel} className={`inline-flex shrink-0 items-center gap-1 rounded border px-1.5 py-0.5 text-[10px] font-medium tabular-nums ${tier.className}`}>
+      {marker}{content}
+    </span>
+  );
+}
+
+// 评分图例：说明三档含义、低分/无评分/评估中样式，页面只展示一次。
+function ScoreLegend() {
+  const entries = [
+    { score: 85, label: "High tier 80–89 (Pro / Max / flagship; 90+ uses the same style)" },
+    { score: 75, label: "Mid tier 70–79 (Flash / mainstream / value)" },
+    { score: 65, label: "Low tier 60–69 (Lite / previous gen / basic)" },
+    { score: 50, label: "Below 60 (needs caution)" },
+    { score: null, label: "No score yet; click any badge to add one" },
+    { score: 75, evaluating: true, label: "Evaluating" },
+  ];
+  return (
+    <div className="mb-3 flex flex-wrap items-center gap-x-4 gap-y-1.5 rounded-lg border border-border-subtle bg-surface-2/40 px-3 py-2 text-[11px] text-text-muted" aria-label={translate("Score tiers")}>
+      <span className="font-medium text-text-main">{translate("Score tiers")}</span>
+      {entries.map((entry) => (
+        <span key={entry.label} className="inline-flex items-center gap-1.5">
+          <ScoreBadge score={entry.score} evaluating={Boolean(entry.evaluating)} />
+          <span>{translate(entry.label)}</span>
+        </span>
+      ))}
+    </div>
+  );
 }
 
 // 按供应商分组的紧凑模型网格：探针、手动勾选和适配器候选共用，去掉列表内部滚动条。
@@ -2402,6 +2453,7 @@ export default function OptimizerClient() {
             description={translate("Sends one lightweight text request to each selected model to verify routing, auth and reachability. Records status (pass/fail/rate_limited/timeout) and latency only; no scores derived, no code/tool/vision/audio probes.")}
             action={<Badge tone="amber">{translate("Probe incurs real usage")}</Badge>}
           >
+            <ScoreLegend />
             {/* 常驻错误条：错误码、原因、影响模型、重试和手动关闭，不自动消失。 */}
             {probeErrors.length ? (
               <div className="mb-3 space-y-1.5" role="alert" aria-label={translate("Probe errors")}>
@@ -2500,7 +2552,7 @@ export default function OptimizerClient() {
                           {evaluating ? <span className="inline-flex shrink-0 items-center gap-1 rounded bg-brand-500/15 px-1.5 py-0.5 text-[10px] font-medium text-brand-500"><span className="size-1.5 animate-pulse rounded-full bg-brand-500" />{translate("Evaluating")}</span> : null}
                           {model.authorized ? <Badge>{translate("Authorized")}</Badge> : null}
                           {/* 探针列表只展示综合评分一个徽标；图片/音频分在弹窗内编辑，不在行内展示。 */}
-                          <ScoreBadge score={model.compositeScore} title={translate("Composite score; click to edit composite, vision and audio")} onEdit={() => openScoreEditor(model.id, model.provider)} />
+                          <ScoreBadge score={model.compositeScore} evaluating={evaluating} title={translate("Composite score; click to edit composite, vision and audio")} onEdit={() => openScoreEditor(model.id, model.provider)} />
                         </span>
                         <span className="mt-0.5 flex flex-wrap items-center gap-1.5 text-[10px] text-text-muted">
                           <span className={`font-medium ${meta.tone}`}>{meta.emoji} {meta.label}</span>
