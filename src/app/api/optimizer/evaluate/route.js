@@ -65,22 +65,9 @@ export async function POST(request) {
       // 写回索引。
       capabilitiesByModel.set(row.model, owned);
     }
-    // 建立“同名模型 -> 已覆盖能力集合”，用于跨供应商复用评估范围。
-    const capabilitiesByName = new Map();
-    // 汇总所有历史记录的能力；是否通过由生成器判断，这里仅避免重复探针。
-    for (const row of latestAssessments) {
-      // 读取小写供应商内模型名。
-      const leafName = modelLeafName(row?.model);
-      // 没有名称或能力时跳过。
-      if (!leafName || !row.capability) continue;
-      // 首次出现时创建集合。
-      const owned = capabilitiesByName.get(leafName) || new Set();
-      // 登记已测能力。
-      owned.add(row.capability);
-      // 写回索引。
-      capabilitiesByName.set(leafName, owned);
-    }
     // 已安排实测的同名模型集合，键为去除供应商前缀后的小写模型名。
+    // 仅用于「本次请求内」避免对同一 leafName 发多次能力探针（省费用）；
+    // 跨请求不跳过任何模型——每个 provider/model 都必须至少有一次自身可用性记录。
     const scheduledNames = new Set();
     // 保存最终真正执行探针的模型。
     const models = [];
@@ -90,12 +77,11 @@ export async function POST(request) {
       const leafName = modelLeafName(model);
       // 当前模型自己已经有任意历史记录时，尊重用户的主动重新评估，不因其他供应商而跳过。
       const hasOwnHistory = (capabilitiesByModel.get(model)?.size || 0) > 0;
-      // 本次请求中是否已安排同名代表。
+      // 本次请求中是否已安排同名代表（同一 leafName 之前已选了另一个供应商的模型）。
       const scheduledHere = leafName && scheduledNames.has(leafName);
-      // 历史同名记录是否覆盖本次请求的全部能力。
-      const coveredByHistory = leafName && capabilities.length > 0 && capabilities.every((capability) => capabilitiesByName.get(leafName)?.has(capability));
-      // 非全量模式下，本次重复或历史已完整覆盖的同名模型跳过；缺能力时仍会补测。
-      if (!fullEvaluation && !hasOwnHistory && leafName && (scheduledHere || coveredByHistory)) {
+      // 非全量模式下，仅跳过「本次请求内重复的同名」——不跳过历史覆盖。
+      // 原因：历史覆盖可能来自另一个供应商，且可能已过期；每个 provider/model 必须有自身可用性评估。
+      if (!fullEvaluation && !hasOwnHistory && leafName && scheduledHere) {
         exclusionByModel.set(model, "duplicate_name_skipped");
         continue;
       }

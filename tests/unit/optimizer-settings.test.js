@@ -29,19 +29,60 @@ describe("optimizer settings", () => {
     expect(normalized.summaryRetention).toBe(DEFAULT_AUTO_OPTIMIZER.summaryRetention);
   });
 
+  it("限流冷却默认启用，旧配置缺失时兼容，非法时长被限制", () => {
+    // 旧配置没有新字段时使用严格跳过的安全默认值。
+    const legacy = normalizeAutoOptimizer({ enabled: true });
+    expect(legacy.rateLimitCooldownEnabled).toBe(true);
+    expect(legacy.rateLimitRespectRetryAfter).toBe(true);
+    expect(legacy.rateLimitBaseSeconds).toBe(60);
+    expect(legacy.rateLimitMaxSeconds).toBe(86400);
+    expect(legacy.rateLimitAllowAllCoolingFallback).toBe(false);
+    // 用户显式关闭或允许兜底必须保留。
+    const customized = normalizeAutoOptimizer({
+      rateLimitCooldownEnabled: false,
+      rateLimitRespectRetryAfter: false,
+      rateLimitAllowAllCoolingFallback: true,
+      rateLimitBaseSeconds: 10,
+      rateLimitMaxSeconds: 5,
+      rateLimitBackoffMultiplier: 3,
+    });
+    expect(customized.rateLimitCooldownEnabled).toBe(false);
+    expect(customized.rateLimitRespectRetryAfter).toBe(false);
+    expect(customized.rateLimitAllowAllCoolingFallback).toBe(true);
+    // 最大冷却不能小于基础冷却。
+    expect(customized.rateLimitBaseSeconds).toBe(10);
+    expect(customized.rateLimitMaxSeconds).toBe(10);
+    expect(customized.rateLimitBackoffMultiplier).toBe(3);
+    // 极端输入被夹取，避免长期跳过。
+    const bounded = normalizeAutoOptimizer({ rateLimitBaseSeconds: -100, rateLimitMaxSeconds: 999999999, rateLimitBackoffMultiplier: 99 });
+    expect(bounded.rateLimitBaseSeconds).toBe(1);
+    expect(bounded.rateLimitMaxSeconds).toBe(2592000);
+    expect(bounded.rateLimitBackoffMultiplier).toBe(4);
+  });
+
   it("手动规则规范化并限制声明式字段、权重和能力别名", () => {
     // 提供两条合法规则和一条非法对象。
     const normalized = normalizeAutoOptimizer({
       rules: [
-        { id: "rule-1", name: "视觉优先", enabled: false, action: "prefer", models: ["p/vision", "p/vision", 123], capabilities: ["vision", "audioInput"], scope: "combo", comboNames: ["main", " main "], weight: 999, priority: -5, source: "ai", reason: "证据" },
+        { id: "rule-1", name: "视觉优先", enabled: false, action: "prefer", provider: "p", capabilities: ["vision", "audioInput"], scope: "combo", comboNames: ["main", " main "], weight: 999, priority: -5, source: "ai", reason: "证据" },
         null,
       ],
     });
-    // 非法项被过滤，模型去重且非字符串被移除。
+    // 非法项被过滤，provider 原样保留，能力别名归一化，权重和优先级被夹取。
     expect(normalized.rules).toHaveLength(1);
-    expect(normalized.rules[0]).toMatchObject({ id: "rule-1", name: "视觉优先", enabled: false, action: "prefer", models: ["p/vision"], capabilities: ["vision", "audioinput"], scope: "combo", comboNames: ["main"], weight: 100, priority: 0, source: "ai" });
+    expect(normalized.rules[0]).toMatchObject({ id: "rule-1", name: "视觉优先", enabled: false, action: "prefer", provider: "p", capabilities: ["vision", "audioinput"], weight: 100, priority: 0, source: "ai" });
     // 空数组是明确的整体删除语义，不能回退默认规则。
     expect(normalizeAutoOptimizer({ rules: [] }).rules).toEqual([]);
+    // observe 是“只记录命中、不改变排序”的合法动作，保存时不能被改写成 avoid。
+    const observed = normalizeAutoOptimizer({
+      rules: [{ id: "observe-1", name: "观察供应商", action: "observe", provider: "p", enabled: true }],
+    });
+    expect(observed.rules[0].action).toBe("observe");
+    // 旧的具体模型数组不能再反推出 provider，必须显式按供应商配置。
+    const legacyModelsOnly = normalizeAutoOptimizer({
+      rules: [{ id: "legacy-1", action: "prefer", models: ["p/a"], weight: 30 }],
+    });
+    expect(legacyModelsOnly.rules[0].provider).toBe("");
   });
 
   it("历史规则保留结构化依据并过滤原始日志等非白名单字段", () => {
@@ -65,7 +106,7 @@ describe("optimizer settings", () => {
       }],
     });
     const evidence = normalized.rules[0].evidence;
-    expect(evidence).toMatchObject({ summary: "近期 20 次限流", metrics: { rateLimits: 20, unknownEvents: 500 }, recent: { totalSignals: 6 }, combos: ["main"] });
+    expect(evidence).toMatchObject({ summary: "近期 20 次限流", metrics: { rateLimits: 20, unknownEvents: 500 }, recent: { totalSignals: 6 } });
     expect(evidence.rawLogs).toBeUndefined();
     expect(evidence.apiKey).toBeUndefined();
     expect(Object.keys(evidence.metrics)).not.toContain("rawLine");

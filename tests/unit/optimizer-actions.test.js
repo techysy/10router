@@ -71,6 +71,32 @@ describe("optimizer actions", () => {
     expect(harness.actions[0].expiresAt).not.toBeNull();
   });
 
+  it("qoder-cn 日志建议可展开到 qdc 授权组合并在运行时暂停候选", async () => {
+    // 组合使用 uiAlias qdc，日志使用 registry id qoder-cn。
+    const harness = createHarness({ id: "c-qdc", name: "qdc-main", models: ["qdc/qmodel_latest", "qoder/jmodel"], disabledModels: [] });
+    const result = await applyOptimizerSuggestions([
+      { type: "pause_model", model: "qoder-cn/qmodel_latest", durationSeconds: 300, source: "rule", eventKey: "line:alias" },
+    ], {
+      runId: "r-alias",
+      settings: { ...DEFAULT_AUTO_OPTIMIZER, enabled: true, comboNames: ["qdc-main"] },
+      repos: harness.repos,
+      refreshOptimizerRuntime: harness.refresh,
+    });
+    expect(result.applied).toBe(2);
+    expect(harness.actions.some((action) => action.scope === "combo" && action.comboName === "qdc-main")).toBe(true);
+    const { applyOptimizerPolicy } = await import("open-sse/services/optimizerPolicy.js");
+    const policy = applyOptimizerPolicy(["qdc/qmodel_latest", "qoder/jmodel"], {
+      enabled: true,
+      kind: "combo",
+      comboName: "qdc-main",
+      actions: harness.actions,
+      now: new Date(Date.now() + 60_000).toISOString(),
+    });
+    expect(policy.primary).not.toContain("qdc/qmodel_latest");
+    expect(policy.primary).toContain("qoder/jmodel");
+    expect(policy.fallback).toContain("qdc/qmodel_latest");
+  });
+
   it("AI 重排自动展开到授权组合和适配器，默认优先级在请求策略中生效", async () => {
     // 创建授权环境，不提供 comboName 或 priority，模拟真实 AI 输出契约。
     const harness = createHarness();

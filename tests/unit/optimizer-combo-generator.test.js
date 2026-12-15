@@ -158,6 +158,25 @@ describe("generateComboPreview", () => {
     expect(missingRate.models).toEqual(["missing", "zero"]);
   });
 
+  it("scoreDimension 只按所选综合/图片/音频聚合分排序，不改变目标能力证据", () => {
+    // 两个模型都没有实测证据，确保排序差异只来自分数维度。
+    const assessments = [
+      { model: "a", capability: "text", status: "unknown", evidenceSource: "probe", score: 90 },
+      { model: "a", capability: "vision", status: "unknown", evidenceSource: "probe", score: 40 },
+      { model: "b", capability: "text", status: "unknown", evidenceSource: "probe", score: 60 },
+      { model: "b", capability: "vision", status: "unknown", evidenceSource: "probe", score: 95 },
+    ];
+    // 综合分 a=90、b=60，a 在前。
+    const composite = generateComboPreview({ targetCapability: "text", scoreDimension: "composite", models: ["a", "b"], assessments });
+    expect(composite.models).toEqual(["a", "b"]);
+    // 图片分 a=40、b=95，切换维度后 b 在前。
+    const vision = generateComboPreview({ targetCapability: "text", scoreDimension: "vision", models: ["a", "b"], assessments });
+    expect(vision.models).toEqual(["b", "a"]);
+    // 目标能力仍是 text，unknown 不会被误标为实测强项。
+    expect(vision.reasons.every((reason) => reason.strongEvidence === false)).toBe(true);
+    expect(vision.scoreDimension).toBe("vision");
+  });
+
   it("unknown 和非探针 pass 均不能进入实测强项，真实分数原样保留", () => {
     // U 为 unknown，K 的 pass 仅来自 traffic。
     const result = generateComboPreview({
@@ -324,5 +343,102 @@ describe("generateComboPreview", () => {
     expect(generateComboPreview().models).toEqual([]);
     // 未知目标能力不能被静默当成已支持能力。
     expect(generateComboPreview({ targetCapability: "smell", models: [] }).riskTags).toContain("unsupported_target_capability");
+  });
+
+  it("直接 text 评估 fail 的模型被排除，rate_limited 和 reusedFrom 模型保留", () => {
+    // 场景：p/fail 的 text 直接评估 fail（找不到/鉴权错误），应被排除；
+    // p/rate 的 text 评估 rate_limited（临时），应保留；
+    // q/reuse 的 text 只有 reusedFrom 记录（同名 pass），应保留。
+    const result = generateComboPreview({
+      targetCapability: "text",
+      models: ["p/fail", "p/rate", "q/reuse"],
+      assessments: [
+        // 直接 text 评估 fail → 永久不可用，排除。
+        { model: "p/fail", capability: "text", status: "fail", evidenceSource: "probe", assessedAt: "2026-12-14T00:00:00.000Z" },
+        // 直接 text 评估 rate_limited → 临时问题，保留。
+        { model: "p/rate", capability: "text", status: "rate_limited", evidenceSource: "probe", assessedAt: "2026-12-14T00:00:00.000Z" },
+        // 只有 reusedFrom 记录（同名 pass）→ 没有直接评估，保留让后续评估覆盖。
+        { model: "other/reuse", capability: "text", status: "pass", evidenceSource: "probe", assessedAt: "2026-12-14T00:00:00.000Z" },
+      ],
+    });
+    // p/fail 必须被排除且 reason 正确。
+    const failExcluded = result.excluded.find((item) => item.model === "p/fail");
+    expect(failExcluded).toBeTruthy();
+    expect(failExcluded.reason).toBe("unavailable_failed_probe");
+    // p/rate 和 q/reuse 不应在 excluded 里。
+    expect(result.excluded.find((item) => item.model === "p/rate")).toBeFalsy();
+    expect(result.excluded.find((item) => item.model === "q/reuse")).toBeFalsy();
+  });
+
+  it("跨供应商同名 text fail 不互杀，provider 不匹配的评估不应用来排除", () => {
+    // p/a 的 text 评估 fail，但 q/a 没有自己的 text 评估。
+    // indexAssessments 会因 provider 不匹配而不把 p/a 的评估挂到 q/a 的 latestAssessments 上。
+    // 所以 q/a 不会被排除，它的 text 能力是 unknown 状态。
+    const result = generateComboPreview({
+      targetCapability: "text",
+      models: ["p/a", "q/a"],
+      assessments: [
+        // p/a 的 text 直接评估 fail（带 provider=p）。
+        { model: "p/a", provider: "p", capability: "text", status: "fail", evidenceSource: "probe", assessedAt: "2026-12-14T00:00:00.000Z" },
+      ],
+    });
+    // p/a 被排除。
+    expect(result.excluded.find((item) => item.model === "p/a")?.reason).toBe("unavailable_failed_probe");
+    // q/a 保留（它没有自己的 text 评估 → text unknown → 不被排除）。
+    expect(result.excluded.find((item) => item.model === "q/a")).toBeFalsy();
+    // q/a 的 text 状态保持 unknown（不受 p/a fail 影响）。
+    const qaReason = result.reasons.find((reason) => reason.model === "q/a");
+    expect(qaReason?.capabilityStatuses.text).toBe("unknown");
+  });
+
+  it("同时有 text fail 但 tool pass 的模型也被排除（text 是可用性探针，不看其他能力）", () => {
+    // 场景：某模型 text 能力直接 fail（路由可达性存疑），但 tool 能力单独 pass。
+    // 当前设计决策：text 是最便宜的可用性探针，text fail = 模型不可用，一刀切排除。
+    // 理由：如果连最简单的 text probe 都 fail，说明路由/鉴权/模型存在性有根本问题；
+    // tool pass 可能只是某次历史记录，不能抵消这个根本问题。
+    const result = generateComboPreview({
+      targetCapability: "tool",
+      models: ["p/broken", "p/ok"],
+      assessments: [
+        // p/broken：text fail 但 tool pass（矛盾状态，text 优先级更高）。
+        { model: "p/broken", capability: "text", status: "fail", evidenceSource: "probe", assessedAt: "2026-12-14T00:00:00.000Z" },
+        { model: "p/broken", capability: "tool", status: "pass", evidenceSource: "probe", assessedAt: "2026-12-14T00:00:00.000Z" },
+        // p/ok 正常通过 text 和 tool。
+        { model: "p/ok", capability: "text", status: "pass", evidenceSource: "probe", assessedAt: "2026-12-14T00:00:00.000Z" },
+        { model: "p/ok", capability: "tool", status: "pass", evidenceSource: "probe", assessedAt: "2026-12-14T00:00:00.000Z" },
+      ],
+    });
+    // p/broken 被排除，即使 tool 能力自己 pass 了。
+    expect(result.excluded.find((item) => item.model === "p/broken")?.reason).toBe("unavailable_failed_probe");
+    // p/ok 正常入组合。
+    expect(result.models).toContain("p/ok");
+    expect(result.excluded.find((item) => item.model === "p/ok")).toBeFalsy();
+  });
+
+  it("text 评估 error 和 unsupported 状态也触发排除，pass/unknown/timeout 保留", () => {
+    // 覆盖所有状态分支的排除/保留决策：
+    // 排除：fail, failed, unsupported, error（后两者与 fail 同等处理）
+    // 保留：pass, unknown, rate_limited, timeout（临时问题或不确定）
+    const result = generateComboPreview({
+      targetCapability: "text",
+      models: ["p/error", "p/unsupported", "p/pass", "p/unknown", "p/timeout", "p/none"],
+      assessments: [
+        { model: "p/error", capability: "text", status: "error", evidenceSource: "probe", assessedAt: "2026-12-14T00:00:00.000Z" },
+        { model: "p/unsupported", capability: "text", status: "unsupported", evidenceSource: "probe", assessedAt: "2026-12-14T00:00:00.000Z" },
+        { model: "p/pass", capability: "text", status: "pass", evidenceSource: "probe", assessedAt: "2026-12-14T00:00:00.000Z" },
+        { model: "p/unknown", capability: "text", status: "unknown", evidenceSource: "probe", assessedAt: "2026-12-14T00:00:00.000Z" },
+        { model: "p/timeout", capability: "text", status: "timeout", evidenceSource: "probe", assessedAt: "2026-12-14T00:00:00.000Z" },
+        // p/none 没有 text 评估 → 保留。
+      ],
+      // 只有 error 和 unsupported 应该被排除。
+    });
+    expect(result.excluded.map((item) => item.model).sort()).toEqual(["p/error", "p/unsupported"]);
+    // 其他四个都保留（没有在 excluded 里出现）。
+    const excludedSet = new Set(result.excluded.map((item) => item.model));
+    ["p/pass", "p/unknown", "p/timeout", "p/none"].forEach((model) => {
+      expect(excludedSet.has(model)).toBe(false);
+    });
+    // pass 模型应正常入最终组合。
+    expect(result.models).toContain("p/pass");
   });
 });

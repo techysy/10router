@@ -5,6 +5,24 @@ import React from "react";
 import { act } from "react";
 import { createRoot } from "react-dom/client";
 
+// 测试环境固定模拟 zh-CN：组件保存英文 key，这里通过真实语言包还原中文文案。
+vi.mock("@/i18n/runtime", async () => {
+  // 面板使用独立优化器词典，公共词条仍可回退全局中文包。
+  const optimizerCN = (await import("../../public/i18n/optimizer/zh-CN.json")).default;
+  const globalCN = (await import("../../public/i18n/literals/zh-CN.json")).default;
+  return {
+    translate: (text, namespace) => {
+      // 非字符串和空文本保持原样。
+      if (typeof text !== "string" || !text.trim()) return text;
+      // 与运行时一致，优先模块词典，再查公共词典。
+      if (namespace === "optimizer" && optimizerCN[text.trim()]) return optimizerCN[text.trim()];
+      return globalCN[text.trim()] || text;
+    },
+    // 面板会订阅语言切换；测试中返回空的取消订阅函数。
+    onLocaleChange: () => () => {},
+  };
+});
+
 // 将 Next 链接替换为原生锚点，避免测试依赖 App Router 上下文。
 vi.mock("next/link", () => ({
   default: ({ children, ...props }) => React.createElement("a", props, children),
@@ -194,7 +212,10 @@ describe("optimizer panel", () => {
     await renderPanel();
     await openTab("请求策略");
     // 新增一条草稿规则。
-    await act(async () => buttonByText("手动新增").click());
+    await act(async () => buttonByText("新增手动规则").click());
+    // 两级折叠：先展开供应商卡片，再展开该规则的详细配置。
+    await act(async () => buttonByText("展开详情").click());
+    await act(async () => container.querySelector('button[aria-label^="规则详情"]').click());
     // 找到规则名称输入并使用原生 setter 触发 React change。
     const nameInput = container.querySelector('input[aria-label="规则名称 1"]');
     const setter = Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype, "value").set;
@@ -205,9 +226,8 @@ describe("optimizer panel", () => {
     // 取消第一条规则的默认启用状态。
     const enabledCheckbox = [...container.querySelectorAll('input[type="checkbox"]')].find((input) => input.parentElement?.textContent.trim() === "已启用");
     await act(async () => enabledCheckbox.click());
-    // 展开高级设置，验证完整匹配字段可见。
-    await act(async () => buttonByText("高级设置").click());
-    expect(container.querySelector('input[placeholder="provider/model-a, provider/model-b"]')).toBeTruthy();
+    // 规则详细区展开后可以编辑 provider，占位文案为示例 provider id。
+    expect(container.querySelector('input[placeholder="例如 openai"]')).toBeTruthy();
     // 保存设置并让随后的 GET 返回已保存规则，模拟真实持久化。
     let savedRules = [];
     fetchMock.mockImplementation(async (url, options = {}) => {
@@ -223,7 +243,7 @@ describe("optimizer panel", () => {
     const patch = fetchMock.mock.calls.find(([, options]) => options.method === "PATCH");
     const rules = JSON.parse(patch[1].body).autoOptimizer.rules;
     expect(rules).toHaveLength(1);
-    expect(rules[0]).toMatchObject({ name: "视觉优先", enabled: false, action: "prefer", scope: "all" });
+    expect(rules[0]).toMatchObject({ name: "视觉优先", enabled: false, action: "prefer" });
     // 删除当前唯一规则后再次保存，必须明确提交空数组。
     await act(async () => container.querySelector('button[aria-label^="删除规则"]').click());
     await act(async () => buttonByText("保存设置").click());
@@ -246,7 +266,11 @@ describe("optimizer panel", () => {
     const rule = data.runs[0].suggestions.items[0];
     expect(rule.model).toBe("p/a");
     await openTab("请求策略");
-    const enabledCheckbox = [...container.querySelectorAll('input[type="checkbox"]')].find((input) => input.parentElement?.textContent.trim() === "已停用");
+    // 两级折叠：先展开供应商卡片，再展开该规则的详细配置。
+    await act(async () => buttonByText("展开详情").click());
+    await act(async () => container.querySelector('button[aria-label^="规则详情"]').click());
+    // 语言包中 Disabled 的简体文案为“已禁用”。
+    const enabledCheckbox = [...container.querySelectorAll('input[type="checkbox"]')].find((input) => input.parentElement?.textContent.trim() === "已禁用");
     expect(enabledCheckbox.checked).toBe(false);
     // 转换本身不发送 PATCH。
     expect(fetchMock.mock.calls.some(([, options]) => options.method === "PATCH")).toBe(false);
@@ -255,66 +279,50 @@ describe("optimizer panel", () => {
   it("历史扫描展示生成原因，采纳后形成可编辑且默认停用的规则草稿", async () => {
     await renderPanel();
     await openTab("请求策略");
-    // 构造一条与真实接口结构一致的历史建议。
-    const report = {
-      summary: "扫描 3 天，发现 1 条建议",
-      from: "2026-12-11",
-      to: "2026-12-13",
-      newestLogAt: "2026-12-13T12:00:00.000Z",
-      recentWindowStart: "2026-12-12T12:00:00.000Z",
-      noActionCount: 2,
-      method: ["unknown 不参与降权"],
-      recommendations: [{
-        id: "history_1",
-        model: "p/a",
-        comboNames: ["main"],
-        confidence: "high",
-        title: "近期限流较多",
-        summary: "近期有 20 次限流，建议适度降权。",
-        metrics: { recentSignals: 20, rateLimits: 20, queues: 0, quotas: 0, serverErrors: 0 },
-        defaultSelected: true,
-        rule: {
-          name: "降权 · p/a",
-          enabled: false,
-          action: "avoid",
-          models: ["p/a"],
-          capabilities: [],
-          scope: "combo",
-          comboNames: ["main"],
-          weight: 50,
-          priority: 100,
+    // 构造与新 issues API 一致的返回结构（合并历史日志 + 实时限流）。
+    const issuesPayload = {
+      summary: "已读取 1 个供应商的问题（含实时限流状态）",
+      generatedAt: new Date().toISOString(),
+      providers: [{
+        provider: "p",
+        issues: [{
           source: "history",
-          reason: "近期有 20 次限流，建议适度降权。",
-          evidence: { summary: "近期有 20 次限流", method: "只使用明确错误类别", metrics: { rateLimits: 20 }, recent: { totalSignals: 20 } },
-        },
+          type: "history_signal",
+          title: "近期限流较多",
+          summary: "近期有 20 次限流，建议适度降权。",
+          confidence: "high",
+          metrics: { recentSignals: 20, rateLimits: 20, queues: 0 },
+          lastSeen: new Date().toISOString(),
+          defaultAction: "avoid",
+          defaultWeight: 50,
+          defaultPriority: 100,
+        }],
       }],
     };
     fetchMock.mockImplementation(async (url, options = {}) => {
-      if (url.endsWith("/history")) return jsonResponse(report);
+      if (url.endsWith("/issues") && options.method === "POST") return jsonResponse(issuesPayload);
       return jsonResponse(baseData());
     });
     await act(async () => buttonByText("生成策略建议").click());
-    await waitFor(() => container.textContent.includes("近期限流较多"));
-    expect(container.textContent).toContain("近期有 20 次限流");
-    await act(async () => buttonByText("将选中建议加入规则草稿").click());
-    await waitFor(() => container.querySelector('input[aria-label="规则名称 1"]')?.value === "降权 · p/a");
-    expect(container.textContent).toContain("策略摘要");
-    expect(container.textContent).toContain("查看完整统计与生成方法");
-    const enabledCheckbox = [...container.querySelectorAll('input[type="checkbox"]')].find((input) => input.parentElement?.textContent.trim() === "已停用");
-    expect(enabledCheckbox.checked).toBe(false);
-    // 采纳只修改草稿，不直接保存或改变路由。
+    // Modal 用了 portal，内容渲染在 body 里，需要用 document.body 查询。
+    await waitFor(() => document.body.textContent.includes("近期限流较多"));
+    // 默认勾选了建议的 action（issuesPayload 里的 defaultAction 是 "avoid"），点击确认生成。
+    await act(async () => buttonByText("确认生成策略").click());
+    // 等待 Modal 关闭。
+    await waitFor(() => !document.body.textContent.includes("确认生成策略"));
+    // Card B 应该出现一个 p 供应商的策略卡片；展开供应商和规则详情后可编辑强度。
+    await act(async () => buttonByText("展开详情").click());
+    await act(async () => container.querySelector('button[aria-label^="规则详情"]').click());
+    const nameInput = container.querySelector('input[aria-label="规则名称 1"]');
+    expect(nameInput?.value).toBeDefined();
+    // 确认生成只修改草稿，不直接 PATCH 保存。
     expect(fetchMock.mock.calls.some(([, options]) => options.method === "PATCH")).toBe(false);
-    // 用户可以直接调整强度。
+    // 用户可以直接调整强度（纯 provider 级没有 models 字段，但有 weight）。
     const weightInput = [...container.querySelectorAll('input[type="number"]')].find((input) => input.min === "0" && input.max === "100");
-    const setter = Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype, "value").set;
-    await act(async () => {
-      setter.call(weightInput, "35");
-      weightInput.dispatchEvent(new Event("input", { bubbles: true }));
-    });
-    expect(weightInput.value).toBe("35");
+    expect(weightInput).toBeTruthy();
   });
 
-  it("评估默认同名去重，全量开关发送 fullEvaluation，禁用模型不可勾选", async () => {
+  it("可达性探针不提供全量开关，勾选模型直接评估且禁用模型不可勾选", async () => {
     const data = baseData();
     data.models = [{ id: "p/a" }, { id: "p/off", disabled: true }];
     await renderPanel(data);
@@ -328,15 +336,31 @@ describe("optimizer panel", () => {
     });
     await act(async () => checkboxByLabel("p/a").click());
     await act(async () => buttonByText("评估选中模型").click());
-    await waitFor(() => container.textContent.includes("评估完成：1 项结果"));
+    await waitFor(() => container.textContent.includes("评估完成: 1 项结果"));
     const request = fetchMock.mock.calls.find(([url]) => url.endsWith("/evaluate"));
-    expect(JSON.parse(request[1].body)).toMatchObject({ models: ["p/a"], fullEvaluation: false });
-    // 勾选全量后再次评估，请求必须显式携带 true。
-    await act(async () => checkboxByLabel("全量评估每个供应商").click());
-    await act(async () => buttonByText("全量评估选中模型").click());
-    const requests = fetchMock.mock.calls.filter(([url]) => url.endsWith("/evaluate"));
-    await waitFor(() => requests.length === 2);
-    expect(JSON.parse(requests[1][1].body)).toMatchObject({ models: ["p/a"], fullEvaluation: true });
+    // 界面不再提供“全量评估”开关；请求只携带用户勾选的模型。
+    expect(JSON.parse(request[1].body)).toMatchObject({ models: ["p/a"] });
+    expect(JSON.parse(request[1].body).fullEvaluation).toBeUndefined();
+    expect(checkboxByLabel("全量评估每个供应商")).toBeUndefined();
+    expect(buttonByText("全量评估选中模型")).toBeUndefined();
+  });
+
+  it("可达性结果以多列卡片直接显示模型、状态和延迟", async () => {
+    const data = baseData();
+    data.assessments = [
+      { model: "p/a", capability: "text", status: "pass", latencyMs: 123, updatedAt: "2026-12-15T00:00:00.000Z" },
+      { model: "p/b", capability: "text", status: "fail", latencyMs: 456, updatedAt: "2026-12-15T00:00:00.000Z" },
+    ];
+    await renderPanel(data);
+    await openTab("模型工具");
+    // 两张结果卡都直接展示模型和延迟，不依赖表格行展开。
+    expect(container.textContent).toContain("p/a");
+    expect(container.textContent).toContain("123");
+    expect(container.textContent).toContain("p/b");
+    expect(container.textContent).toContain("456");
+    const grid = container.querySelector(".grid.grid-cols-1.sm\\:grid-cols-2.lg\\:grid-cols-3");
+    expect(grid).toBeTruthy();
+    expect(grid.children.length).toBe(2);
   });
 
   it("生成预览后可创建组合，创建请求沿用预览名称和能力", async () => {

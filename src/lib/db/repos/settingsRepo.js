@@ -22,6 +22,13 @@ export const DEFAULT_AUTO_OPTIMIZER = {
   minPauseSeconds: 60,
   maxPauseSeconds: 21600,
   failureStreakBeforePause: 2,
+  // 实时 429 冷却：按供应商记录间隔与恢复时间，冷却期内跳过其所有模型。
+  rateLimitCooldownEnabled: true,
+  rateLimitRespectRetryAfter: true,
+  rateLimitBaseSeconds: 60,
+  rateLimitMaxSeconds: 86400,
+  rateLimitBackoffMultiplier: 2,
+  rateLimitAllowAllCoolingFallback: false,
   probeBatchSize: 3,
   probeMaxModelsPerRun: 12,
   probeTimeoutMs: 90000,
@@ -48,15 +55,11 @@ export function normalizeOptimizerRule(raw, index = 0) {
   if (!raw || typeof raw !== "object" || Array.isArray(raw)) return null;
   // 规则 ID 只保留安全字符；缺失时由调用方生成稳定的临时 ID。
   const id = typeof raw.id === "string" && /^[a-zA-Z0-9_-]{1,80}$/.test(raw.id) ? raw.id : `rule_${index + 1}`;
-  // 调整类型限定为优先、降权、临时排除和仅观察。
-  const action = ["prefer", "avoid", "exclude", "observe"].includes(raw.action) ? raw.action : "avoid";
-  // 规范化模型和能力数组，限制单条规则数量，避免异常配置拖慢热路径。
-  const models = Array.isArray(raw.models) ? [...new Set(raw.models.filter((item) => typeof item === "string").map((item) => item.trim()).filter(Boolean).slice(0, 100))] : [];
+  // 调整类型限定为优先、降权、临时排除、仅观察和限流（冷却期内完全排除）。
+  const action = ["prefer", "avoid", "exclude", "observe", "rateLimit"].includes(raw.action) ? raw.action : "avoid";
+  // provider 是规则唯一的目标维度；不再从旧 models[0] 或具体模型 ID 反推。
+  const provider = typeof raw.provider === "string" ? raw.provider.trim().toLowerCase() : "";
   const capabilities = Array.isArray(raw.capabilities) ? [...new Set(raw.capabilities.filter((item) => typeof item === "string").map((item) => item.trim().toLowerCase()).filter(Boolean).slice(0, 20))] : [];
-  // 作用域只允许组合、适配器或两者。
-  const scope = ["combo", "adapter", "all"].includes(raw.scope) ? raw.scope : "all";
-  // 组合名称用于精确匹配，空数组表示不限制组合。
-  const comboNames = Array.isArray(raw.comboNames) ? [...new Set(raw.comboNames.filter((item) => typeof item === "string").map((item) => item.trim()).filter(Boolean).slice(0, 100))] : [];
   // 权重是 0～100 的调整强度，优先/降权方向由 action 决定。
   const weight = normalizeBoundedNumber(raw.weight, 20, 0, 100);
   // 优先级决定规则匹配顺序，范围 0～1000，越大越先应用。
@@ -79,17 +82,12 @@ export function normalizeOptimizerRule(raw, index = 0) {
         "totalSignals", "recentSignals", "rateLimits", "queues", "quotas", "serverErrors", "transportErrors", "authErrors", "unknownEvents",
       ].map((key) => [key, readCount(source[key])]));
     };
-    // 依据中的组合名称只用于展示，实际匹配仍以 comboNames 为准。
-    const evidenceCombos = Array.isArray(raw.evidence.combos)
-      ? [...new Set(raw.evidence.combos.filter((item) => typeof item === "string").map((item) => item.trim()).filter(Boolean).slice(0, 100))]
-      : [];
     // 构造可持久化的安全依据。
     evidence = {
       summary,
       method,
       metrics: readMetrics(raw.evidence.metrics),
       recent: readMetrics(raw.evidence.recent),
-      combos: evidenceCombos,
       lastSeen: typeof raw.evidence.lastSeen === "string" ? raw.evidence.lastSeen.slice(0, 80) : null,
       lastSignalAt: typeof raw.evidence.lastSignalAt === "string" ? raw.evidence.lastSignalAt.slice(0, 80) : null,
       maxRetryAfterSeconds: readCount(raw.evidence.maxRetryAfterSeconds),
@@ -105,10 +103,8 @@ export function normalizeOptimizerRule(raw, index = 0) {
     name: typeof raw.name === "string" ? raw.name.trim().slice(0, 80) : "未命名策略",
     enabled: raw.enabled !== false,
     action,
-    models,
+    provider,
     capabilities,
-    scope,
-    comboNames,
     weight,
     priority,
     source: ["manual", "ai", "rule", "history"].includes(raw.source) ? raw.source : "manual",
@@ -126,7 +122,7 @@ export function normalizeAutoOptimizer(raw) {
   // 以默认配置为底，逐项覆盖可识别字段。
   const normalized = { ...DEFAULT_AUTO_OPTIMIZER };
   // 布尔开关只接受严格 true，避免字符串 "false" 被误判为开启。
-  for (const key of ["enabled", "applyToCombos", "applyToAdapters", "autoDisable", "autoReorder"]) {
+  for (const key of ["enabled", "applyToCombos", "applyToAdapters", "autoDisable", "autoReorder", "rateLimitCooldownEnabled", "rateLimitRespectRetryAfter", "rateLimitAllowAllCoolingFallback"]) {
     // 仅当输入明确为布尔值时覆盖。
     if (typeof input[key] === "boolean") normalized[key] = input[key];
   }
@@ -154,6 +150,13 @@ export function normalizeAutoOptimizer(raw) {
   normalized.autoPauseSeconds = Math.min(normalized.maxPauseSeconds, Math.max(normalized.minPauseSeconds, normalized.autoPauseSeconds));
   // 连续失败阈值限制为 1 到 20 次。
   normalized.failureStreakBeforePause = normalizeBoundedNumber(input.failureStreakBeforePause, normalized.failureStreakBeforePause, 1, 20);
+  // 限流基础冷却限制为 1 秒到 1 小时。
+  normalized.rateLimitBaseSeconds = normalizeBoundedNumber(input.rateLimitBaseSeconds, normalized.rateLimitBaseSeconds, 1, 3600);
+  // 最大冷却限制为 1 秒到 30 天，并保证不小于基础冷却。
+  normalized.rateLimitMaxSeconds = normalizeBoundedNumber(input.rateLimitMaxSeconds, normalized.rateLimitMaxSeconds, 1, 2592000);
+  normalized.rateLimitMaxSeconds = Math.max(normalized.rateLimitMaxSeconds, normalized.rateLimitBaseSeconds);
+  // 退避倍数限制为 1 到 4，避免连续限流后时间失控。
+  normalized.rateLimitBackoffMultiplier = normalizeBoundedNumber(input.rateLimitBackoffMultiplier, normalized.rateLimitBackoffMultiplier, 1, 4);
   // 每批探针限制为 1 到 5 个模型。
   normalized.probeBatchSize = normalizeBoundedNumber(input.probeBatchSize, normalized.probeBatchSize, 1, 5);
   // 单次评估限制为 1 到 50 个模型。

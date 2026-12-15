@@ -1,7 +1,7 @@
 // 按需、串行、限量的模型能力探针；request 由调用方注入，便于完全 mock。
 
 // 支持的评估维度。
-export const PROBE_CAPABILITIES = ["text", "code", "tool", "vision"];
+export const PROBE_CAPABILITIES = ["text"];
 
 // 内置 1x1 红色 PNG，仅用于检查视觉输入和基本识别，不读取用户图片。
 const RED_PIXEL_PNG = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAusB9Y9Zl1sAAAAASUVORK5CYII=";

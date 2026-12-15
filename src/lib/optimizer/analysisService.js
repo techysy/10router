@@ -111,8 +111,20 @@ export async function runOptimizerAnalysis(options = {}) {
       // 配置了模型但没有调用器时明确标记未执行 AI。
       degradation.push({ code: "ai_caller_unavailable", message: "AI 调用器不可用，已使用规则分析" });
     }
-    // 组合最终统计，包含用量和未解析行数。
-    const stats = { ...parsed.stats, usage, analyzedLines: snapshot.lines.length, unparsedLines: parsed.unparsedLines };
+    // 组合最终统计，包含用量、未解析行数和建议过滤诊断。
+    const stats = {
+      ...parsed.stats,
+      usage,
+      analyzedLines: snapshot.lines.length,
+      unparsedLines: parsed.unparsedLines,
+      diagnostics: {
+        modelBuckets: parsed.stats.models.length,
+        ruleSuggestions: deterministic.suggestions.length,
+        finalSuggestions: suggestions.length,
+        ignoredByScope: deterministic.diagnostics?.ignoredByScope || 0,
+        rejectedAiSuggestions: rejectedSuggestions.length,
+      },
+    };
     // 生成可读摘要。
     const summary = buildAnalysisSummary(stats, degradation);
     // 先把完整运行结果写入数据库。

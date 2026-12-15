@@ -32,7 +32,7 @@ describe("optimizer history advisor", () => {
     const item = report.recommendations[0];
     expect(item.model).toBe("p/a");
     expect(item.comboNames).toEqual(["daily"]);
-    expect(item.rule).toMatchObject({ enabled: false, action: "avoid", scope: "combo", models: ["p/a"], comboNames: ["daily"] });
+    expect(item.rule).toMatchObject({ enabled: false, action: "avoid", scope: "combo", provider: "p", comboNames: ["daily"] });
     expect(item.rule.evidence.metrics).toMatchObject({ rateLimits: 20, unknownEvents: 9999 });
     expect(item.rule.evidence.summary).toContain("20 次限流");
     expect(item.rule.evidence.method).toContain("unknown 日志不参与降权");
