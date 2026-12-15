@@ -1,6 +1,7 @@
 // 手动与定时分析共享的进程内任务锁和执行入口。
 import { getSettings } from "@/lib/db/repos/settingsRepo.js";
 import { getCombos } from "@/lib/db/repos/combosRepo.js";
+import { getDisabledModels } from "@/lib/disabledModelsDb.js";
 import { runOptimizerAnalysis } from "./analysisService.js";
 import { applyOptimizerSuggestions } from "./actionsService.js";
 import { callOptimizerAi } from "@/sse/services/optimizerInternal.js";
@@ -29,8 +30,13 @@ export async function executeOptimizerAnalysis(options = {}) {
   }
   // 记录启动时间。
   lastStartedAt = now;
-  // 创建共享任务。
-  analysisRunning = runOptimizerAnalysis({ settings, callAi: callOptimizerAi })
+  // 创建共享任务；先同步占用锁，禁用模型读取放到任务内部，避免并发请求在 await 期间穿透。
+  analysisRunning = (async () => {
+    // 读取手动禁用模型，分析产生的建议必须跳过这些模型；读取失败时不阻断分析。
+    const disabledModels = await getDisabledModels().catch(() => ({}));
+    // 执行分析与自动应用。
+    return runOptimizerAnalysis({ settings, callAi: callOptimizerAi, disabledModels });
+  })()
     .then(async (result) => {
       // 生产默认读取最新设置，测试可注入内存读取器。
       const readLatestSettings = options.getLatestSettings || (async () => (await getSettings()).autoOptimizer);

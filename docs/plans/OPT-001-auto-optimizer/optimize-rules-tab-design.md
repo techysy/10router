@@ -285,5 +285,5 @@ ESLint:                           0 errors / 1 warning（react-hooks/exhaustive-
 ### 8.3 其他同步口径
 
 - 探针与结果合并为同一卡片网格；删除 `fullEvaluation` 和同名跳过，勾选几个模型就测几个。
-- 组合生成保留综合/图片/音频三个分数维度（分段按钮）：`targetCapability` 固定为综合文本 `text`，`scoreDimension` 取所选维度（`composite`/`vision`/`audio`）；不再提供 tool/structured 等目标能力分组。
+- 组合生成只保留综合维度：`scoreDimension` 固定 `composite`，`targetCapability` 固定为综合文本 `text`；图片/音频默认模型由 Labs 的适配器默认模型配置负责，不再提供维度按钮或 tool/structured 目标能力分组。
 - `zh-CN/zh-TW/ja` 模块词典补齐；值等于英文时回退公共词典，避免“有 key 但永远英文”。
