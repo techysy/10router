@@ -511,5 +511,13 @@
   "Batch failed, continuing": "このバッチは失敗しました。次のバッチを続行します",
   "failed batches": "失敗バッチ",
   "cancelled": "キャンセル済み",
-  "Cancelling after the current batch…": "現在のバッチ完了後にキャンセルします…"
+  "Cancelling after the current batch…": "現在のバッチ完了後にキャンセルします…",
+  "Evaluating": "評価中",
+  "Evaluating {count}": "{count} 件を評価中",
+  "not probed": "件は未実行",
+  "Skip already-evaluated reachability": "評価済みの到達性をスキップ",
+  "Counts as evaluated when the latest text probe within 24 hours returned pass, fail, timeout or rate_limited; uncheck to re-test every enabled model.": "判定基準：24 時間以内の最新 text プローブが pass/fail/timeout/rate_limited を返した場合に評価済みとみなします。チェックを外すと有効な全モデルを再テストします。",
+  "All {count} models already have a reachability result within 24 hours; uncheck \"Skip already-evaluated\" to re-test": "全 {count} モデルは 24 時間以内に到達性結果があります。「評価済みをスキップ」を外すと再テストできます",
+  "Skipped {count} already-evaluated": "{count} 件の評価済みをスキップ",
+  "Probed {probed}, skipped {skipped}, failed {failed}": "実行 {probed} 件、スキップ {skipped} 件、失敗 {failed} 件"
 }

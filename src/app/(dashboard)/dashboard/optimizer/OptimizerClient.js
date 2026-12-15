@@ -387,6 +387,24 @@ const SUGGESTION_TYPE_LABELS = {
   observe: "Continue observing",
 };
 
+// 可达性结论的有效期：同一模型在 24 小时内已有明确结论时，全部探测默认跳过。
+const PROBE_FRESH_TTL_MS = 24 * 60 * 60 * 1000;
+// 只有这些结论算“已评估”；unknown/unsupported 等不算有效可达性结果。
+const PROBE_DECISIVE_STATUSES = new Set(["pass", "fail", "timeout", "rate_limited"]);
+
+// 取出每个模型最近一次 text 可达性结论，探针卡片和“已评估”判定共用同一口径。
+function latestTextAssessments(assessments) {
+  const map = new Map();
+  for (const assessment of assessments || []) {
+    if (assessment.capability !== "text" || !assessment.model) continue;
+    const known = map.get(assessment.model);
+    if (!known || Date.parse(assessment.assessedAt || 0) > Date.parse(known.assessedAt || 0)) {
+      map.set(assessment.model, assessment);
+    }
+  }
+  return map;
+}
+
 // 统一输入框样式，禁用状态与开关联动时保持一致。
 const inputClassName =
   "h-9 w-full rounded-lg border border-border bg-surface-2/60 px-3 text-sm text-text-main outline-none transition focus:border-brand-500/60 focus:ring-2 focus:ring-brand-500/10 disabled:cursor-not-allowed disabled:opacity-50";
@@ -666,6 +684,10 @@ export default function OptimizerClient() {
   const [probeQuery, setProbeQuery] = useState("");
   // 全部探测的进度；null 表示未运行。
   const [probeProgress, setProbeProgress] = useState(null);
+  // 当前正在评估的模型，用于列表行实时高亮。
+  const [evaluatingIds, setEvaluatingIds] = useState([]);
+  // 全部探测是否跳过已有有效结论的模型，默认跳过以避免重复计费。
+  const [skipFreshProbe, setSkipFreshProbe] = useState(true);
   // 是否显示已禁用模型，便于一键重新启用。
   const [showDisabledProbe, setShowDisabledProbe] = useState(false);
   // 工作台成员数量策略，默认每个供应商代表之外增加两个不同名备用。
@@ -1152,6 +1174,8 @@ export default function OptimizerClient() {
     });
     if (!confirmed) return;
     setBusy("evaluate");
+    // 单个/勾选探测也在列表行上实时标记正在评估。
+    setEvaluatingIds(runnableModels);
     request("/api/optimizer/evaluate", { method: "POST", body: JSON.stringify({ models: runnableModels }) })
       .then((payload) => {
         // 结果数按本次实际完成的探针统计；已移除全量评估和同名去重。
@@ -1163,7 +1187,10 @@ export default function OptimizerClient() {
         return load({ silent: true });
       })
       .catch((error) => notify("error", error.message, translate("Evaluation failed")))
-      .finally(() => setBusy(""));
+      .finally(() => {
+        setBusy("");
+        setEvaluatingIds([]);
+      });
   };
 
   // 全部探测：分批循环所有启用模型，显示总进度，支持取消和单批失败继续。
@@ -1174,53 +1201,80 @@ export default function OptimizerClient() {
       notify("error", translate("Select at least one enabled model first"), translate("Cannot start the evaluation"));
       return;
     }
+    // 已评估判定：同一模型最近一次 text 探针有明确结论，且评估时间在 24 小时内。
+    const latestByModel = latestTextAssessments(data?.assessments);
+    const isFresh = (modelId) => {
+      const assessment = latestByModel.get(modelId);
+      if (!assessment) return false;
+      const status = String(assessment.status || "").toLowerCase();
+      if (!PROBE_DECISIVE_STATUSES.has(status)) return false;
+      const assessedAt = Date.parse(assessment.assessedAt || 0);
+      return Number.isFinite(assessedAt) && Date.now() - assessedAt <= PROBE_FRESH_TTL_MS;
+    };
+    // 默认跳过已有有效结论的模型；取消勾选后全部重测。
+    const targets = skipFreshProbe ? enabledIds.filter((modelId) => !isFresh(modelId)) : enabledIds;
+    // 跳过的数量在确认前就展示，避免用户误解为漏测。
+    const skippedByFresh = enabledIds.length - targets.length;
+    if (!targets.length) {
+      notify("info", translateTemplate("All {count} models already have a reachability result within 24 hours; uncheck \"Skip already-evaluated\" to re-test", { count: enabledIds.length }));
+      return;
+    }
     const confirmed = await askConfirm({
       title: translate("Probe all models"),
-      message: `${translate("Will test")} ${enabledIds.length} ${translate("models; each runs one lightweight text request and consumes real model usage. Continue?")}`,
+      message: `${translate("Will test")} ${targets.length} ${translate("models; each runs one lightweight text request and consumes real model usage. Continue?")}${skippedByFresh ? ` (${translateTemplate("Skipped {count} already-evaluated", { count: skippedByFresh })})` : ""}`,
       confirmText: translate("Probe all models"),
     });
     if (!confirmed) return;
     // 重置取消标记，允许用户中途停止后续批次。
     probeCancelRef.current = false;
     setBusy("evaluate-all");
-    setProbeProgress({ done: 0, total: enabledIds.length });
-    // 统计实际完成的探针数。
-    let completed = 0;
+    setProbeProgress({ done: 0, total: targets.length });
     // 统计失败批次，失败后继续下一批而不是中断全部。
     let failedBatches = 0;
-    // 每批 12 个：既能更新进度，又不会产生过多运行记录。
-    const chunkSize = 12;
+    // 按模型统计本次探测中未通过的模型数。
+    const failedModels = new Set();
+    // 每批 3 个：与单批并发数一致，使列表高亮正好对应正在进行的请求。
+    const chunkSize = 3;
     let attempted = 0;
     try {
-      for (let start = 0; start < enabledIds.length; start += chunkSize) {
-      // 用户取消后不再发起新批次。
-      if (probeCancelRef.current) break;
-      const chunk = enabledIds.slice(start, start + chunkSize);
-      try {
-        // 单次探测按并发 3、瞬时错误重试 1 次执行，并放宽本次模型上限，确保整批覆盖。
-        const payload = await request("/api/optimizer/evaluate", {
-          method: "POST",
-          body: JSON.stringify({ models: chunk, maxModels: chunk.length, concurrency: 3, retries: 1 }),
-        });
-        completed += payload.results?.length || 0;
-        // 限流熔断只影响本批，记录后继续下一批，保证最终覆盖全部可用模型。
-        if (payload.stoppedReason) notify("warning", `${translate("Probe stopped")}: ${payload.stoppedReason}`);
-      } catch (error) {
-        // 单批失败不阻断后续批次，保留已完成的探针结果。
-        failedBatches += 1;
-        notify("error", `${error.message} (${translate("Batch failed, continuing")})`, translate("Evaluation failed"));
+      for (let start = 0; start < targets.length; start += chunkSize) {
+        // 用户取消后不再发起新批次。
+        if (probeCancelRef.current) break;
+        const chunk = targets.slice(start, start + chunkSize);
+        // 发起前把本批标为正在评估；批大小等于并发数，因此标记与真实在途请求一致。
+        setEvaluatingIds(chunk);
+        try {
+          // 单次探测按并发 3、瞬时错误重试 1 次执行，并放宽本次模型上限，确保整批覆盖。
+          const payload = await request("/api/optimizer/evaluate", {
+            method: "POST",
+            body: JSON.stringify({ models: chunk, maxModels: chunk.length, concurrency: 3, retries: 1 }),
+          });
+          // 失败的判定只看本次返回的 text 结论，未执行（被 maxModels 跳过）不计为失败。
+          for (const result of payload.results || []) {
+            if (result?.capability === "text" && result.status && result.status !== "pass") failedModels.add(result.model);
+          }
+          // 限流熔断只影响本批，记录后继续下一批，保证最终覆盖全部可用模型。
+          if (payload.stoppedReason) notify("warning", `${translate("Probe stopped")}: ${payload.stoppedReason}`);
+        } catch (error) {
+          // 单批失败不阻断后续批次，保留已完成的探针结果。
+          failedBatches += 1;
+          notify("error", `${error.message} (${translate("Batch failed, continuing")})`, translate("Evaluation failed"));
+        } finally {
+          // 本批结束后清除高亮，再开始下一批。
+          setEvaluatingIds([]);
+        }
+        attempted += chunk.length;
+        setProbeProgress({ done: Math.min(attempted, targets.length), total: targets.length });
+        // 每批后刷新卡片，让用户看到已完成的探针结果。
+        await load({ silent: true });
       }
-      attempted += chunk.length;
-      setProbeProgress({ done: Math.min(attempted, enabledIds.length), total: enabledIds.length });
-      // 每批后刷新卡片，让用户看到已完成的探针结果。
-      await load({ silent: true });
-      }
-      // 区分完成、失败批次和用户取消三种结果。
-      const summaryText = `${translate("Evaluation complete")}: ${completed}/${enabledIds.length}${failedBatches ? `, ${translate("failed batches")}: ${failedBatches}` : ""}${probeCancelRef.current ? `, ${translate("cancelled")}` : ""}`;
-      notify(failedBatches || probeCancelRef.current ? "warning" : "success", summaryText);
+      // 结束汇总明确区分实际探测、跳过、失败和取消未测。
+      const summaryText = `${translate("Evaluation complete")}: ${translateTemplate("Probed {probed}, skipped {skipped}, failed {failed}", { probed: attempted, skipped: skippedByFresh, failed: failedModels.size })}${failedBatches ? `, ${translate("failed batches")}: ${failedBatches}` : ""}${probeCancelRef.current ? `, ${translate("cancelled")}: ${targets.length - attempted} ${translate("not probed")}` : ""}`;
+      notify(failedModels.size || failedBatches || probeCancelRef.current ? "warning" : "success", summaryText);
     } finally {
       setBusy("");
       setProbeProgress(null);
+      setEvaluatingIds([]);
     }
   };
 
@@ -1439,17 +1493,7 @@ export default function OptimizerClient() {
   }, [combos, comboQuery]);
 
   // 每个模型最近的 text 可达性结论，用于直接显示在探针卡片上。
-  const latestReachability = useMemo(() => {
-    const map = new Map();
-    for (const assessment of data?.assessments || []) {
-      if (assessment.capability !== "text" || !assessment.model) continue;
-      const known = map.get(assessment.model);
-      if (!known || Date.parse(assessment.assessedAt || 0) > Date.parse(known.assessedAt || 0)) {
-        map.set(assessment.model, assessment);
-      }
-    }
-    return map;
-  }, [data?.assessments]);
+  const latestReachability = useMemo(() => latestTextAssessments(data?.assessments), [data?.assessments]);
 
   // 探针卡片：多行多列，每张卡片包含勾选、模型身份、状态和延迟。
   // 已禁用或不可路由模型不进入可勾选列表，但保留数量提示；
@@ -2248,6 +2292,8 @@ export default function OptimizerClient() {
                 emptyText={translate("No matching models. Try a different search term.")}
                 renderItem={(model) => {
                   const checked = selectedModels.includes(model.id);
+                  // 正在评估的模型行高亮，并在行内显示“正在评估”，而不是只在顶部显示进度。
+                  const evaluating = evaluatingIds.includes(model.id);
                   const meta = probeStatusMeta(model.assessment?.status);
                   // 不可路由或手动禁用的模型不能发起计费探针。
                   const locked = model.disabled;
@@ -2256,7 +2302,7 @@ export default function OptimizerClient() {
                   return (
                     <label
                       key={model.id}
-                      className={`flex items-center gap-2 rounded-lg border px-2 py-1.5 text-[11px] ${locked ? "cursor-not-allowed border-border-subtle bg-surface-2/40 opacity-50" : "cursor-pointer " + (checked ? "border-brand-500/40 bg-brand-500/5" : "border-border-subtle bg-surface")}`}
+                      className={`flex items-center gap-2 rounded-lg border px-2 py-1.5 text-[11px] transition ${locked ? "cursor-not-allowed border-border-subtle bg-surface-2/40 opacity-50" : "cursor-pointer " + (evaluating ? "border-brand-500 bg-brand-500/10 ring-1 ring-brand-500/40" : checked ? "border-brand-500/40 bg-brand-500/5" : "border-border-subtle bg-surface")}`}
                       title={locked ? translate("Manually disabled or not routable; the probe cannot run") : model.id}
                     >
                       <input
@@ -2271,6 +2317,7 @@ export default function OptimizerClient() {
                       <span className="min-w-0 flex-1">
                         <span className="flex items-center gap-1.5">
                           <span className="truncate font-medium text-text-main" title={model.id}>{leaf}</span>
+                          {evaluating ? <span className="inline-flex shrink-0 items-center gap-1 rounded bg-brand-500/15 px-1.5 py-0.5 text-[10px] font-medium text-brand-500"><span className="size-1.5 animate-pulse rounded-full bg-brand-500" />{translate("Evaluating")}</span> : null}
                           {model.authorized ? <Badge>{translate("Authorized")}</Badge> : null}
                           <ScoreBadge score={model.compositeScore} />
                         </span>
@@ -2300,6 +2347,20 @@ export default function OptimizerClient() {
               />
             </div>
             <div className="mt-3 flex flex-wrap items-center gap-2">
+              {/* 已评估判定与跳过口径：24 小时内、text 能力、pass/fail/timeout/rate_limited。 */}
+              <label
+                className="flex items-center gap-2 text-[11px] text-text-muted"
+                title={translate("Counts as evaluated when the latest text probe within 24 hours returned pass, fail, timeout or rate_limited; uncheck to re-test every enabled model.")}
+              >
+                <input
+                  type="checkbox"
+                  className="size-3.5 accent-brand-500"
+                  aria-label={translate("Skip already-evaluated reachability")}
+                  checked={skipFreshProbe}
+                  onChange={(event) => setSkipFreshProbe(event.target.checked)}
+                />
+                {translate("Skip already-evaluated reachability")}
+              </label>
               <Button loading={busy === "evaluate"} onClick={evaluate}>
                 {busy === "evaluate" ? translate("Evaluating…") : translate("Evaluate selected models")}
               </Button>
@@ -2310,6 +2371,7 @@ export default function OptimizerClient() {
               {busy === "evaluate-all" && probeProgress ? (
                 <span className="text-[11px] tabular-nums text-text-muted">
                   {translateTemplate("Progress {done}/{total}", { done: probeProgress.done, total: probeProgress.total })}
+                  {evaluatingIds.length ? ` · ${translateTemplate("Evaluating {count}", { count: evaluatingIds.length })}` : ""}
                 </span>
               ) : null}
               {busy === "evaluate-all" ? (
