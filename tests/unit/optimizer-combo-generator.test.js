@@ -60,6 +60,59 @@ describe("validateGeneratedComboName", () => {
   });
 });
 
+describe("generateComboPreview 分数档位", () => {
+  // 构造高档 85、中档 75、低档 65 和一个无评分模型。
+  const tierInput = (scoreTier) => ({
+    targetCapability: "text",
+    scoreDimension: "composite",
+    scoreTier,
+    models: ["p/high", "p/mid", "p/low", "p/none"],
+    assessments: [
+      { model: "p/high", capability: "text", score: 85, assessedAt: "2026-12-13T00:00:00.000Z" },
+      { model: "p/mid", capability: "text", score: 75, assessedAt: "2026-12-13T00:00:00.000Z" },
+      { model: "p/low", capability: "text", score: 65, assessedAt: "2026-12-13T00:00:00.000Z" },
+    ],
+    maxPerProvider: 2,
+    maxTotalModels: 16,
+  });
+
+  it("快速档只收 70–79，高级档只收 80+，低于 70 与无评分都被排除", () => {
+    // 快速档只保留中档模型。
+    const fast = generateComboPreview(tierInput("fast"));
+    expect(fast.models).toEqual(["p/mid"]);
+    expect(fast.excluded).toEqual(expect.arrayContaining([
+      { model: "p/low", reason: "below_tier_min" },
+      { model: "p/none", reason: "no_score_for_tier" },
+    ]));
+    // 高级档只保留高档模型，中档不能越界进入。
+    const advanced = generateComboPreview(tierInput("advanced"));
+    expect(advanced.models).toEqual(["p/high"]);
+    expect(advanced.excluded).toContainEqual({ model: "p/mid", reason: "below_tier_min" });
+    // 自动档接受两档且高分优先。
+    const auto = generateComboPreview(tierInput("auto"));
+    expect(auto.models).toEqual(["p/high", "p/mid"]);
+  });
+
+  it("两个档位都受每供应商上限和组合总数上限约束", () => {
+    // 同一供应商三个高分模型，每供应商上限 2 时只入选两个。
+    const input = {
+      ...tierInput("advanced"),
+      models: ["p/a", "p/b", "p/c"],
+      assessments: [
+        { model: "p/a", capability: "text", score: 90, assessedAt: "2026-12-13T00:00:00.000Z" },
+        { model: "p/b", capability: "text", score: 88, assessedAt: "2026-12-13T00:00:00.000Z" },
+        { model: "p/c", capability: "text", score: 86, assessedAt: "2026-12-13T00:00:00.000Z" },
+      ],
+      maxPerProvider: 2,
+    };
+    const advanced = generateComboPreview(input);
+    expect(advanced.models).toHaveLength(2);
+    // 总数上限 1 时同样生效。
+    const capped = generateComboPreview({ ...input, maxTotalModels: 1 });
+    expect(capped.models).toHaveLength(1);
+  });
+});
+
 describe("generateComboPreview", () => {
   it("工具生成只把 A 的实测 pass 视为强证据，并排除 D/E", () => {
     // 生成工具能力组合预览。

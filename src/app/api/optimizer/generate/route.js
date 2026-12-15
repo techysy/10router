@@ -37,29 +37,30 @@ export async function POST(request) {
   const settings = settingsRow.autoOptimizer;
   // 读取当前可路由目录和能力。
   const catalog = await buildCatalog();
-  // 工作台快速更新可按 comboId 限定到任意用户选择的现有组合；其他流程仍受自动优化授权集合约束。
-  const workbenchTarget = ["preview", "update"].includes(body.mode) && body.comboId ? combos.find((combo) => combo.id === body.comboId) : null;
-  // 自动优化授权组合成员，仅供优化器面板中未指定 comboId 的预览使用。
+  // 更新目标只用于校验写入；预览和生成范围由下方显式候选决定，不能反过来被目标现有成员限制。
+  const workbenchTarget = body.mode === "update" && body.comboId ? combos.find((combo) => combo.id === body.comboId) : null;
+  // 自动优化授权组合成员，仅供优化器面板中未指定范围时使用。
   const authorizedComboModels = [...new Set(combos.filter((combo) => settings.comboNames.includes(combo.name)).flatMap((combo) => combo.models))];
   // 新建工作台可显式要求只读预览完整可路由目录；创建和更新不得借此扩大范围。
   const useCatalog = body.useCatalog === true && body.mode === "preview";
-  // 候选模型优先使用显式勾选；工作台更新/预览只使用目标组合成员，不能借请求加入其他模型。
-  const requestedModels = workbenchTarget
-    ? workbenchTarget.models
-    : useCatalog
-      ? catalog.ids
-      : Array.isArray(body.models) && body.models.length
-        ? body.models
+  // 更新时优先使用显式候选，其次才回退到目标组合现有成员；创建/预览按目录或授权范围取候选。
+  const explicitModels = Array.isArray(body.models) && body.models.length ? body.models : null;
+  const requestedModels = explicitModels
+    ? explicitModels
+    : workbenchTarget
+      ? workbenchTarget.models
+      : useCatalog
+        ? catalog.ids
         : settings.comboNames?.length ? authorizedComboModels : [];
   // 没有显式范围时不扫描全部供应商，避免意外生成到未选择的模型。
   if (!requestedModels.length) return NextResponse.json({ error: "请先勾选模型或选择至少一个组合" }, { status: 400 });
-  // 工作台目标成员就是允许范围；目录预览、显式模型和授权集合分别形成不可越界的白名单。
-  const allowedModels = workbenchTarget
-    ? new Set(workbenchTarget.models)
-    : useCatalog
-      ? new Set(catalog.ids)
-      : Array.isArray(body.models) && body.models.length
-        ? new Set(body.models)
+  // 显式候选、目录预览和授权集合分别形成不可越界的白名单。
+  const allowedModels = explicitModels
+    ? new Set(explicitModels)
+    : workbenchTarget
+      ? new Set(workbenchTarget.models)
+      : useCatalog
+        ? new Set(catalog.ids)
         : settings.comboNames?.length ? new Set(authorizedComboModels) : null;
   // 展开手动禁用映射为 provider/model 列表。
   const manuallyDisabled = Object.entries(disabled || {}).flatMap(([provider, models]) => Array.isArray(models) ? models.map((model) => `${provider}/${model}`) : []);
@@ -77,6 +78,8 @@ export async function POST(request) {
     targetCapability: "text",
     // 分数维度固定综合，不再接受图片/音频维度。
     scoreDimension: "composite",
+    // 可选档位：fast(70–79)/advanced(80+)/auto(70+)，低于 70 的候选不进入组合。
+    scoreTier: body.scoreTier,
     // 面板中手动编辑的模型评分覆盖评估记录和默认评分表。
     scoreOverrides: settings.modelScores,
     // 生成标准：最低分、每供应商上限和组合总上限；手动勾选时由用户名单决定，不裁剪。
@@ -126,9 +129,15 @@ export async function POST(request) {
   }
   // 已在写入前验证目标存在和用户确认标记。
   const target = updateTarget;
-  // 预览中的新成员必须已属于目标组合；目标原有但未入选的成员保留在末尾，不能借更新删除。
+  // 覆盖模式用预览成员完整替换目标成员；默认模式保留目标原有但未入选的成员。
   const generatedSet = new Set(preview.models);
-  const mergedModels = [...preview.models, ...target.models.filter((model) => !generatedSet.has(model))];
+  const mergedModels = body.overwrite === true
+    ? [...preview.models]
+    : [...preview.models, ...target.models.filter((model) => !generatedSet.has(model))];
+  // 覆盖会删除未被重新选入的旧成员，必须要求客户端显式确认。
+  if (body.overwrite === true && body.confirmUpdate !== true) {
+    return NextResponse.json({ error: "覆盖组合成员必须确认更新" }, { status: 400 });
+  }
   // 更新组合顺序，并要求数据库中的版本仍是客户端预览时的版本。
   const combo = await updateCombo(target.id, { models: mergedModels }, { expectedUpdatedAt: body.expectedUpdatedAt });
   // 条件更新失败说明用户或其他请求已并发修改，不能把旧计划写成成功动作。

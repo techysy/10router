@@ -357,6 +357,49 @@ describe("optimizer panel", () => {
     expect(buttonByText("全量评估选中模型")).toBeUndefined();
   });
 
+  it("所有面板默认展开，标题栏可折叠并保留一行摘要", async () => {
+    await renderPanel();
+    await openTab("模型工具");
+    // 默认全部展开：每张卡片至少有一个 aria-expanded=true 的标题控件。
+    const toggles = [...container.querySelectorAll("section [aria-expanded]")];
+    expect(toggles.length).toBeGreaterThan(0);
+    expect(toggles.every((element) => element.getAttribute("aria-expanded") === "true")).toBe(true);
+    // 找到“可达性探针”卡片并点击标题栏。
+    const probeSection = [...container.querySelectorAll("section")].find((section) => section.querySelector("h2")?.textContent === "可达性探针");
+    await act(async () => probeSection.querySelector('[role="button"][aria-expanded="true"]').click());
+    // 折叠后 aria-expanded=false，内容区 hidden，标题与摘要仍在。
+    await waitFor(() => probeSection.querySelector('[role="button"][aria-expanded="false"]'));
+    expect(probeSection.querySelector('[role="region"]').hidden).toBe(true);
+    expect(probeSection.textContent).toContain("可达性探针");
+    expect(probeSection.textContent).toContain("个可用模型");
+  });
+
+  it("禁用模型后立即从探针列表隐藏，分组计数排除禁用项", async () => {
+    const data = baseData();
+    data.models = [{ id: "p/a" }, { id: "p/b" }];
+    await renderPanel(data);
+    await openTab("模型工具");
+    // 默认只显示启用模型，两行都在。
+    expect(container.querySelector('label[title="p/b"]')).toBeTruthy();
+    fetchMock.mockImplementation(async (url, options = {}) => {
+      if (url.includes("/api/models/disabled") && options.method === "POST") return jsonResponse({ success: true });
+      return jsonResponse(data);
+    });
+    // 点击 p/b 行内的禁用按钮，不等待整页刷新。
+    const row = container.querySelector('label[title="p/b"]');
+    await act(async () => {
+      [...row.querySelectorAll("button")].find((button) => button.textContent.trim() === "禁用").click();
+    });
+    // 立即隐藏，并出现隐藏数量提示。
+    await waitFor(() => !container.querySelector('label[title="p/b"]'));
+    expect(container.textContent).toContain("已隐藏 1 个禁用项");
+    // 打开“显示已禁用模型”后才出现，并带已禁用标记；分组计数为 启用/总数。
+    await act(async () => buttonByText("显示已禁用模型").click());
+    await waitFor(() => Boolean(container.querySelector('label[title="已手动禁用或当前不可路由，无法发起探针"]')));
+    expect(container.querySelector('label[title="已手动禁用或当前不可路由，无法发起探针"]').textContent).toContain("已禁用");
+    expect(container.textContent).toContain("1/2");
+  });
+
   it("全部探测默认跳过 24 小时内已评估模型并在列表行实时标记正在评估", async () => {
     const data = baseData();
     // p/a 24 小时内已有明确结论，p/b 尚未评估。
@@ -492,12 +535,53 @@ describe("optimizer panel", () => {
       if (options.method === "POST") return jsonResponse({ combo: { id: "c1", name: "optimizer-main" } });
       return jsonResponse(baseData());
     });
-    await act(async () => buttonByText("生成预览").click());
+    await act(async () => buttonByText("高级档（80+）").click());
     await waitFor(() => container.textContent.includes("1 个入选模型"));
     await act(async () => buttonByText("创建为新组合").click());
     await waitFor(() => container.textContent.includes("已创建组合 optimizer-main"));
     const create = fetchMock.mock.calls.find(([, options]) => options.method === "POST" && JSON.parse(options.body).mode === "create");
-    expect(JSON.parse(create[1].body)).toMatchObject({ name: "optimizer-main", targetCapability: "text", selectedModels: ["p/a"], extraMembers: "2" });
+    expect(JSON.parse(create[1].body)).toMatchObject({ name: "optimizer-main", targetCapability: "text", selectedModels: ["p/a"], extraMembers: "2", scoreTier: "advanced" });
+  });
+
+  it("选择更新现有组合时覆盖其成员并携带版本号", async () => {
+    const data = baseData();
+    data.settings.comboNames = ["main"];
+    data.combos = [{ id: "c1", name: "main", models: ["p/old"], updatedAt: "2026-12-15T00:00:00.000Z" }];
+    await renderPanel(data);
+    await openTab("模型工具");
+    const preview = { name: "optimizer-main", models: ["p/new"], reasons: [] };
+    fetchMock.mockImplementation(async (url, options = {}) => {
+      if (options.method === "POST" && JSON.parse(options.body).mode === "update") return jsonResponse({ combo: { id: "c1", name: "main" } });
+      if (options.method === "POST") return jsonResponse({ preview });
+      return jsonResponse(data);
+    });
+    // 把生成目标切换为“更新现有组合”。
+    const targetSelect = [...container.querySelectorAll("select")].find((select) => [...select.options].some((option) => option.value === "update"));
+    await act(async () => {
+      targetSelect.value = "update";
+      targetSelect.dispatchEvent(new window.Event("change", { bubbles: true }));
+    });
+    // 选择目标组合 c1。
+    await waitFor(() => [...container.querySelectorAll("select")].some((select) => [...select.options].some((option) => option.value === "c1")));
+    const comboTargetSelect = [...container.querySelectorAll("select")].find((select) => [...select.options].some((option) => option.value === "c1"));
+    await act(async () => {
+      comboTargetSelect.value = "c1";
+      comboTargetSelect.dispatchEvent(new window.Event("change", { bubbles: true }));
+    });
+    await waitFor(() => container.textContent.includes("将更新"));
+    await act(async () => buttonByText("高级档（80+）").click());
+    await waitFor(() => container.textContent.includes("更新组合 main"));
+    await act(async () => buttonByText("更新组合 main").click());
+    await waitFor(() => container.textContent.includes("组合已更新"));
+    const update = fetchMock.mock.calls.find(([, options]) => options.method === "POST" && JSON.parse(options.body).mode === "update");
+    expect(JSON.parse(update[1].body)).toMatchObject({
+      comboId: "c1",
+      expectedUpdatedAt: "2026-12-15T00:00:00.000Z",
+      confirmUpdate: true,
+      overwrite: true,
+      selectedModels: ["p/new"],
+      scoreTier: "advanced",
+    });
   });
 
   it("提前恢复动作发送 release，成功后重新加载并提示", async () => {
@@ -579,10 +663,10 @@ describe("optimizer panel", () => {
       if (options.method === "POST") return jsonResponse({ preview: { name: "optimizer-main", models: ["p/a"], reasons: [] } });
       return jsonResponse(data);
     });
-    await act(async () => buttonByText("生成预览").click());
+    await act(async () => buttonByText("高级档（80+）").click());
     const previewRequest = fetchMock.mock.calls.find(([, options]) => options.method === "POST");
-    // 目标能力固定 text，分数维度固定 composite。
-    expect(JSON.parse(previewRequest[1].body)).toMatchObject({ targetCapability: "text", scoreDimension: "composite" });
+    // 目标能力固定 text，分数维度固定 composite，档位随按钮提交。
+    expect(JSON.parse(previewRequest[1].body)).toMatchObject({ targetCapability: "text", scoreDimension: "composite", scoreTier: "advanced" });
   });
 
   it("规则卡片展示观察语义与路由命中证据", async () => {

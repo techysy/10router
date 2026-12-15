@@ -21,6 +21,7 @@ npm 上还停在 1.0.7 —— 事后谁也无法凭版本号判断手上那份�
 ```bash
 npm run test-version -- --check          # 看四处版本号 + 是否已盖章 + 最新 tag
 npm run test-version 1.1.1-test.1        # 盖测试版本号（不提交）
+npm run test-version -- --dry-run 1.1.1-test.1   # 只过全部校验并打印将要盖的号，不写任何文件
 npm run test-version -- --revert         # 测完回退（只在「改动全是版本行」时才会执行）
 ```
 
@@ -43,6 +44,10 @@ npm run test-version -- --revert         # 测完回退（只在「改动全是�
   不只是版本行 —— 这个脚本的 `assertVersionOnlyChanges()` 在回退前逐文件检查
   「git diff 的每一行是否都与 version 有关」，否则直接拒绝并列出文件，让你先 commit 或 stash。
   （这个坑真实发生过：一次回退把一整个未提交的修复一起还原了。）
+
+> 无 tag 的克隆（如浅克隆/快照仓库）里「必须大于最新 tag」这条会直接跳过：gate 单测若用一个能通过 N+1 的号，
+> 就会真的把四处版本号改写掉。`tests/unit/test-build-version-gate.test.js` 现在用 `--dry-run` 跑这条路径，
+> 并断言 `package.json` 未被改动。
 
 > 测试号**永远不提交**。回退后 `git status --porcelain -- package.json cli/package.json desktop/package.json fnos-packaging/manifest`
 > 必须是空的；发布了就 `git tag` 一次定型，不要移动 tag。

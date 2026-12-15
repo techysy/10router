@@ -1130,6 +1130,34 @@ export function generateComboPreview(options = {}) {
     candidates.length = 0;
     for (const candidate of qualified) candidates.push(candidate);
   }
+  // 分数档位：fast 只收 70–79，advanced 只收 80+，auto 收 70+（高分优先）；低于 70 不进入任何档位。
+  const tierRanges = { fast: [70, 80], advanced: [80, Infinity], auto: [70, Infinity] };
+  const tier = typeof input.scoreTier === "string" ? input.scoreTier.toLowerCase() : "";
+  if (Object.prototype.hasOwnProperty.call(tierRanges, tier)) {
+    // 读取当前档位的闭开区间。
+    const [tierMin, tierMax] = tierRanges[tier];
+    // 保存达到档位分数的候选。
+    const inTier = [];
+    for (const candidate of candidates) {
+      // 分数统一取当前维度的评分；综合维度下就是综合分。
+      const score = candidate.evaluation.score;
+      // 没有分数记录的模型无法证明达到档位，明确排除并记录原因。
+      if (typeof score !== "number" || !Number.isFinite(score)) {
+        excluded.push({ model: candidate.id, reason: "no_score_for_tier" });
+        continue;
+      }
+      // 低于 70 或高于快速档上限的模型不进入该档。
+      if (score < tierMin || score >= tierMax) {
+        excluded.push({ model: candidate.id, reason: score < tierMin ? "below_tier_min" : "above_tier_max" });
+        continue;
+      }
+      // 保留符合档位区间的候选。
+      inTier.push(candidate);
+    }
+    // 用档位过滤后的候选继续选择。
+    candidates.length = 0;
+    for (const candidate of inTier) candidates.push(candidate);
+  }
   // 根据供应商覆盖和决策成本选择最终成员，而不是默认加入全部候选。
   const selection = selectComboMembers(candidates, input);
   // 最终入选 ID 集合用于给完整理由列表标记是否进入组合。
@@ -1201,6 +1229,7 @@ export function generateComboPreview(options = {}) {
   // 构建只包含真实证据分类的摘要。
   const evidenceSummary = {
     targetCapability,
+    scoreTier: tier || null,
     eligibleModels: candidates.length,
     selectedModels: selection.selected.map((candidate) => candidate.id),
     strongModels: candidates.filter((candidate) => candidate.evaluation.probePass).map((candidate) => candidate.id),
@@ -1218,6 +1247,8 @@ export function generateComboPreview(options = {}) {
     targetCapability,
     // 回显实际使用的分数维度，未启用时为 null。
     scoreDimension: normalizedScoreDimension || null,
+    // 回显本次生成使用的档位；未指定时为 null。
+    scoreTier: tier || null,
     models: selection.selected.map((candidate) => candidate.id),
     reasons,
     omittedByCost: selection.omittedByCost,
