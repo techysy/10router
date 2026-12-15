@@ -340,9 +340,10 @@ export const DEFAULT_SCORE_BASES = [
   { provider: "lingxi", patterns: [/doubao.*seed.*2[._-]?1.*pro/i, /doubao.*seed.*2(\.|-)?1/i], composite: 77, vision: 72 },
   //
   // —— QwenWork (qw/qwc) 专属档位 ——
-  // qwork-advanced = 全栈旗舰，Qwen3.8-Max 底座，原生全模态（综合 5/视觉 5/音频 4 → 98/95/90）
-  { provider: "qoder", patterns: [/^qwork-advanced$/i], composite: 88, vision: 85, audio: 80 },
-  // qwork-auto = 动态路由多模态，一致性弱于 Advanced（综合 3.5-4/视觉 4/音频 3 → 80/85/75）
+  // qwork-advanced = QwenWork 高级档代理层，路由到 Qwen3.8 Max 等基座
+  // 能力上限由基座决定，composite 对齐 Qwen3.8 Max 基座分 84；额外的全栈多模态（音频支持）是代理层附加值
+  { provider: "qoder", patterns: [/^qwork-advanced$/i], composite: 84, vision: 80, audio: 80 },
+  // qwork-auto = 动态路由多模态，一致性弱于 Advanced
   { provider: "qoder", patterns: [/^qwork-auto$/i], composite: 70, vision: 75, audio: 65 },
   //
   // —— Ling-3.1-Flash（纯文本！不支持多模态） ——
@@ -465,5 +466,51 @@ export const DEFAULT_SCORE_BASES = [
   { provider: "qoder", patterns: [/pplx.*gpt/i, /pplx.*gemini/i], composite: 85, vision: 82 },
   // qwen3.5-9b（开源小模型）
   { provider: "qoder", patterns: [/qwen.*3(\.|-)?5.*9b/i], composite: 62 },
+
+  // —— 经查公开信息可评估的小众模型 ——
+  // o3 reasoning（纯推理专用模型，不支持多模态，综合能力弱于 GPT-5.5 这种通用旗舰）
+  // 推理/代码能力接近 DeepSeek V4 Pro，但综合不如通用基座，降档后 82
+  { provider: "qoder", patterns: [/o3$/i, /^o3(-|$)/i], composite: 82 },
+  // Liquid AI LFM 2.5 2.6B（本地 agent 小模型，2.6B 参数，256K context，太小只能做边缘 agent）
+  { provider: "qoder", patterns: [/lfm-?2(\.|-)?5/i], composite: 52 },
+  // Xing4.0-29B-A4B（中国电信星辰，29B 开源 MoE，256K context，国产中等开源大模型）
+  { provider: "qoder", patterns: [/xing.*4(\.|-)?0.*29b/i, /xing4(\.|-)?0/i], composite: 72 },
+  // Jais 3 Mova 36B A4B（阿联酋开源 36B MoE，地区性模型）
+  { provider: "qoder", patterns: [/jais.*3.*mova/i], composite: 65 },
+  // Sakana Fugu Ultra（Sakana AI 小模型家族）
+  { provider: "qoder", patterns: [/fugu/i], composite: 58 },
+  // KAT Coder Pro（代码专用模型）
+  { provider: "qoder", patterns: [/kat.*coder/i], composite: 68 },
+  // Mirothinker 1.7 Deepresearch / Mini（MiroMind 深度研究，32B 上下文）
+  { provider: "qoder", patterns: [/mirothinker/i], composite: 72 },
+  // qwork-ultimate（QwenWork 旗舰档，代理层选更强基座；比 advanced 高 1 分但不超过真实最高档 GPT-6 的 88）
+  { provider: "qoder", patterns: [/qwork.*ultimate/i], composite: 85, vision: 81, audio: 82 },
+  // Dots3 Note（dots3 系列）
+  { provider: "qoder", patterns: [/dots.*3.*note/i, /dots3/i], composite: 62 },
+  // Flint v1.0（小众基座，给基础分）
+  { provider: "qoder", patterns: [/flint.*1(\.|-)?0/i], composite: 58 },
+  // Muse Chat / Muse Ember / Muse Wonder（DeepAI Muse 系列）
+  { provider: "qoder", patterns: [/muse.*ember/i], composite: 55 },
+  { provider: "qoder", patterns: [/muse.*wonder/i], composite: 58 },
+  { provider: "qoder", patterns: [/muse.*chat/i], composite: 60 },
+  // Venice Uncensored（Venice AI 无限制模型，基座可能是 Qwen/LLaMA 系）
+  { provider: "qoder", patterns: [/venice.*uncensored/i], composite: 62 },
+  // Big Pickle / Union Alpha / Exo Free / Omen Alpha / Atria Dawn / iFlow ROME / Raccoon / GoldenEye / DeepAI Cyber / Glyph Cluster
+  // —— 这些查不到任何公开基座信息，给 55 的基础兜底分（不适合高性能路由，能聊但能力不确定）
+  { provider: "qoder", patterns: [/big.*pickle/i, /union.*alpha/i, /exo.*free/i, /omen.*alpha/i, /atria.*dawn/i, /iflow.*rome/i, /raccoon/i, /goldeneye/i, /deepai.*cyber/i, /glyph.*cluster/i, /model-text/i], composite: 55 },
+
+  // —— Morph 代理层（路由到真实基座） ——
+  // morph-dsv4flash → DeepSeek V4 Flash (74)
+  { provider: "qoder", patterns: [/morph.*dsv4flash/i], composite: 74 },
+  // morph-minimax27-230b → MiniMax M2.7 (84→74)
+  { provider: "qoder", patterns: [/morph.*minimax.*27/i, /morph.*minimax/i], composite: 74 },
+  // morph-v3-large / morph-v3-fast（Morph 自己的 v3 模型，给中间档）
+  { provider: "qoder", patterns: [/morph.*v3.*large/i], composite: 72 },
+  { provider: "qoder", patterns: [/morph.*v3.*fast/i], composite: 68 },
+
+  // —— DuMate Auto 层级（L2 > L1 > L0，给基础分层） ——
+  { provider: "qoder", patterns: [/dm-auto-model.*text.*l2/i], composite: 65 },
+  { provider: "qoder", patterns: [/dm-auto-model.*text.*l1/i], composite: 60 },
+  { provider: "qoder", patterns: [/dm-auto-model.*text.*l0/i], composite: 55 },
 ];
 
