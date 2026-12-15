@@ -30,15 +30,15 @@ describe("optimizer settings", () => {
   });
 
   it("组合生成标准与全部探测参数有默认值并被夹取", () => {
-    // 新配置未提供时使用安全默认值。
+    // 新配置未提供时使用安全默认值；最低分配置已删除，生成只按档位过滤。
     const defaults = normalizeAutoOptimizer({});
     expect(defaults).toMatchObject({
-      comboMinScore: 0,
       comboMaxModelsPerProvider: 2,
       comboMaxTotalModels: 16,
       probeConcurrency: 2,
       probeRetries: 1,
     });
+    expect(defaults.comboMinScore).toBeUndefined();
     // 越界输入不能放大成无限批量或无限并发。
     const bounded = normalizeAutoOptimizer({
       comboMinScore: 999,
@@ -48,12 +48,13 @@ describe("optimizer settings", () => {
       probeRetries: 9,
     });
     expect(bounded).toMatchObject({
-      comboMinScore: 100,
       comboMaxModelsPerProvider: 1,
       comboMaxTotalModels: 100,
       probeConcurrency: 4,
       probeRetries: 3,
     });
+    // 旧设置里的 comboMinScore 不再写回配置。
+    expect(bounded.comboMinScore).toBeUndefined();
   });
 
   it("限流冷却默认启用，旧配置缺失时兼容，非法时长被限制", () => {
@@ -127,6 +128,31 @@ describe("optimizer settings", () => {
       rules: [{ id: "legacy-1", action: "prefer", models: ["p/a"], weight: 30 }],
     });
     expect(legacyModelsOnly.rules[0].provider).toBe("");
+  });
+
+  it("限流动作保存窗口时长；旧版无时长的 rateLimit 迁移为完全排除", () => {
+    // 手动时长：0 表示跟随实时信号，正数表示固定窗口。
+    const manual = normalizeAutoOptimizer({
+      rules: [
+        { id: "limit-auto", name: "限流 p", action: "rateLimit", provider: "p", cooldownSeconds: 0 },
+        { id: "limit-fixed", name: "限流 q", action: "rateLimit", provider: "q", cooldownSeconds: 600 },
+      ],
+    });
+    const auto = manual.rules.find((rule) => rule.id === "limit-auto");
+    const fixed = manual.rules.find((rule) => rule.id === "limit-fixed");
+    expect(auto).toMatchObject({ action: "rateLimit", cooldownSeconds: 0 });
+    // 自动模式也有窗口起点，运行时只负责注入实时信号的截止时间。
+    expect(typeof auto.cooldownStartedAt).toBe("string");
+    expect(fixed).toMatchObject({ action: "rateLimit", cooldownSeconds: 600 });
+    // 非法时长被夹取到 30 天。
+    const bounded = normalizeAutoOptimizer({ rules: [{ id: "limit-max", action: "rateLimit", provider: "p", cooldownSeconds: 99999999 }] });
+    expect(bounded.rules[0].cooldownSeconds).toBe(2592000);
+    // 旧数据：rateLimit 没有时长字段时表示旧的“完全排除”，迁移为独立动作。
+    const legacy = normalizeAutoOptimizer({ rules: [{ id: "old-limit", action: "rateLimit", provider: "p" }] });
+    expect(legacy.rules[0]).toMatchObject({ action: "excludeAll", cooldownSeconds: 0, cooldownStartedAt: null });
+    // 非限流动作用不保存窗口字段。
+    const prefer = normalizeAutoOptimizer({ rules: [{ id: "prefer-1", action: "prefer", provider: "p", cooldownSeconds: 600 }] });
+    expect(prefer.rules[0]).toMatchObject({ action: "prefer", cooldownSeconds: 0, cooldownStartedAt: null });
   });
 
   it("历史规则保留结构化依据并过滤原始日志等非白名单字段", () => {

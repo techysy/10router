@@ -135,6 +135,35 @@ describe("optimizer routing policy", () => {
     expect(all.allCooling).toBe(true);
   });
 
+  it("excludeAll 与按时长限流分别排除首选和兜底，限流到期自动恢复", () => {
+    // 共用基础字段：两条规则都按供应商匹配。
+    const base = { capabilities: [], weight: 0, priority: 100 };
+    // 完全排除是独立动作：命中的供应商同时退出首选和兜底，不会自动恢复。
+    const excludeAll = [{ ...base, id: "r1", name: "完全排除 Anthropic", enabled: true, action: "excludeAll", provider: "anthropic" }];
+    const excluded = applyOptimizerPolicy(["anthropic/claude", "openai/gpt-4o"], { enabled: true, rules: excludeAll, now: "2026-12-13T01:00:00Z" });
+    expect(excluded.primary).toEqual(["openai/gpt-4o"]);
+    expect(excluded.models).toEqual(["openai/gpt-4o"]);
+    // 手动 10 分钟窗口：窗口内首选和兜底都不进，并带自动恢复时间。
+    const timed = [{ ...base, id: "r2", name: "限流 Anthropic", enabled: true, action: "rateLimit", provider: "anthropic", cooldownSeconds: 600, cooldownStartedAt: "2026-12-13T01:00:00Z" }];
+    const cooling = applyOptimizerPolicy(["anthropic/claude", "openai/gpt-4o"], { enabled: true, rules: timed, now: "2026-12-13T01:05:00Z" });
+    expect(cooling.models).toEqual(["openai/gpt-4o"]);
+    expect(cooling.primary).toEqual(["openai/gpt-4o"]);
+    expect(cooling.excluded[0]).toMatchObject({ model: "anthropic/claude", rateLimitExcludedByRule: true, rateLimitUntil: "2026-12-13T01:10:00.000Z" });
+    // 到期后自动恢复，不需要修改或停用规则。
+    const restored = applyOptimizerPolicy(["anthropic/claude", "openai/gpt-4o"], { enabled: true, rules: timed, now: "2026-12-13T01:10:01Z" });
+    expect(restored.models).toContain("anthropic/claude");
+    expect(restored.excluded.some((item) => item.model === "anthropic/claude" && item.rateLimitExcludedByRule)).toBe(false);
+    // 自动模式：只有运行时注入实时信号截止时间后才排除。
+    const auto = [{ ...base, id: "r3", name: "自动限流 Anthropic", enabled: true, action: "rateLimit", provider: "anthropic", cooldownSeconds: 0 }];
+    const noSignal = applyOptimizerPolicy(["anthropic/claude", "openai/gpt-4o"], { enabled: true, rules: auto, now: "2026-12-13T01:00:00Z" });
+    expect(noSignal.models).toContain("anthropic/claude");
+    const signal = applyOptimizerPolicy(["anthropic/claude", "openai/gpt-4o"], { enabled: true, rules: [{ ...auto[0], activeRateLimitUntil: "2026-12-13T01:02:00.000Z" }], now: "2026-12-13T01:01:00Z" });
+    expect(signal.models).toEqual(["openai/gpt-4o"]);
+    // 同一注入窗口到期后自动恢复。
+    const autoRestored = applyOptimizerPolicy(["anthropic/claude", "openai/gpt-4o"], { enabled: true, rules: [{ ...auto[0], activeRateLimitUntil: "2026-12-13T01:02:00.000Z" }], now: "2026-12-13T01:02:01Z" });
+    expect(autoRestored.models).toContain("anthropic/claude");
+  });
+
   it("observe 只记录命中，不改变顺序；停用规则不参与", () => {
     // 一条观察规则和一条停用的优先规则。
     const rules = [

@@ -7,6 +7,8 @@ import {
   getLatestOptimizerAssessments,
 } from "@/lib/db/index.js";
 import { getCombos } from "@/lib/db/repos/combosRepo.js";
+import { getProviderConnections } from "@/lib/db/repos/connectionsRepo.js";
+import { getProviderNodes } from "@/lib/db/repos/nodesRepo.js";
 import { buildModelsList } from "@/app/api/v1/models/route.js";
 import { getDisabledModels } from "@/lib/disabledModelsDb.js";
 import { getOptimizerRuntimeStatus, refreshOptimizerRuntime, setOptimizerRuntimeSettings } from "@/sse/services/optimizerRuntime.js";
@@ -20,12 +22,32 @@ export async function GET() {
   // 读取全局设置。
   const settings = await getSettings();
   // 并行读取组合、动作、运行和评估，减少面板等待。
-  const [combos, actions, runs, assessments] = await Promise.all([
+  const [combos, actions, runs, assessments, connections, nodes] = await Promise.all([
     getCombos(),
     listOptimizerActions({ limit: 100 }),
     listOptimizerRuns({ limit: 30 }),
     getLatestOptimizerAssessments(),
+    // 已配置账号/凭据的供应商：手动规则下拉只允许从这里选择，不列出注册表全部供应商。
+    getProviderConnections().catch(() => []),
+    getProviderNodes().catch(() => []),
   ]);
+  // 按供应商聚合账号数，别名和正式 ID 已由连接仓储统一。
+  const providerAccountMap = new Map();
+  for (const connection of connections) {
+    const provider = typeof connection.provider === "string" ? connection.provider.trim().toLowerCase() : "";
+    if (!provider) continue;
+    const current = providerAccountMap.get(provider) || { provider, accounts: 0, name: "" };
+    current.accounts += 1;
+    providerAccountMap.set(provider, current);
+  }
+  // 自定义兼容节点用节点名作为展示名；内置供应商由前端按注册表显示名解析。
+  for (const node of nodes) {
+    const current = providerAccountMap.get(node.id);
+    if (current && node.name) current.name = node.name;
+  }
+  // 只返回已配置账号的供应商，按展示名稳定排序。
+  const providers = [...providerAccountMap.values()]
+    .sort((left, right) => String(left.name || left.provider).localeCompare(String(right.name || right.provider)));
   // 读取手动禁用模型，供模型选择器提示。
   const disabled = await getDisabledModels().catch(() => []);
   // 复用真实可用模型列表；跳过兼容节点的实时目录抓取，失败时仍保留组合成员。
@@ -72,8 +94,10 @@ export async function GET() {
     settings: settings.autoOptimizer,
     // 顶层的容量适配器默认模型配置，Labs tab 用于预览和修改。
     capacityAdapter: settings.capacityAdapter,
-    combos: combos.map((combo) => ({ id: combo.id, name: combo.name, models: combo.models, disabledModels: combo.disabledModels, updatedAt: combo.updatedAt })),
+    combos: combos.map((combo) => ({ id: combo.id, name: combo.name, kind: combo.kind, models: combo.models, disabledModels: combo.disabledModels, updatedAt: combo.updatedAt })),
     models,
+    // 手动规则下拉的数据源：只含有已配置账号/凭据的供应商。
+    providers,
     disabledModels: disabled,
     actions,
     runs,

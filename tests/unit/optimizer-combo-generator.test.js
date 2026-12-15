@@ -230,16 +230,13 @@ describe("generateComboPreview", () => {
     expect(vision.scoreDimension).toBe("vision");
   });
 
-  it("手动评分覆盖评估记录并影响排序与最低分过滤", () => {
+  it("手动评分覆盖评估记录并影响排序", () => {
     // 评估记录里 a=90，但手动评分把 a 降到 20、b 提到 80。
     const assessments = [{ model: "a", capability: "text", status: "unknown", evidenceSource: "probe", score: 90 }];
     const scoreOverrides = { a: { composite: 20 }, b: { composite: 80 } };
     const result = generateComboPreview({ targetCapability: "text", scoreDimension: "composite", models: ["a", "b"], assessments, scoreOverrides });
     // 手动评分优先，b 排在 a 前面。
     expect(result.models).toEqual(["b", "a"]);
-    // 最低分过滤同样使用手动评分。
-    const filtered = generateComboPreview({ targetCapability: "text", scoreDimension: "composite", models: ["a", "b"], assessments, scoreOverrides, minScore: 50 });
-    expect(filtered.models).toEqual(["b"]);
   });
 
   it("unknown 和非探针 pass 均不能进入实测强项，真实分数原样保留", () => {
@@ -507,11 +504,12 @@ describe("generateComboPreview", () => {
     expect(result.models).toContain("p/pass");
   });
 
-  it("最低分过滤排除低于阈值的模型，无分数记录仍保留", () => {
+  it("生成只按档位过滤分数，额外的 minScore 参数不再生效", () => {
     // 高分、低分和没有分数的模型各一个。
     const result = generateComboPreview({
       targetCapability: "text",
       scoreDimension: "composite",
+      // 旧参数被删除后即使被外部传入也不能再过滤候选。
       minScore: 50,
       models: ["p/high", "p/low", "p/none"],
       assessments: [
@@ -519,9 +517,9 @@ describe("generateComboPreview", () => {
         { model: "p/low", capability: "text", status: "pass", evidenceSource: "probe", score: 30 },
       ],
     });
-    // 只有低分模型被排除，无分数记录不能凭空判定为不达标。
-    expect(new Set(result.models)).toEqual(new Set(["p/high", "p/none"]));
-    expect(result.excluded).toContainEqual({ model: "p/low", reason: "below_min_score" });
+    // 未指定档位时不做分数过滤，三个模型都保留。
+    expect(new Set(result.models)).toEqual(new Set(["p/high", "p/low", "p/none"]));
+    expect(result.excluded.some((item) => item.reason === "below_min_score")).toBe(false);
   });
 
   it("每供应商和组合总数上限可配置，显式全量也受上限约束", () => {
