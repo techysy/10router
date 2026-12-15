@@ -140,3 +140,6 @@ desktop/dist2/
 .trae/
 .uploads/
 *.log
+
+# 本地附件暂存区，不进入版本库
+.attachments/
