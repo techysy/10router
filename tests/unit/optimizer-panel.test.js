@@ -394,6 +394,23 @@ describe("optimizer panel", () => {
     await waitFor(() => container.textContent.includes("实际探测 1 个，跳过 1 个，失败 0 个"));
   });
 
+  it("评分徽标按三档显示颜色与文字标记，图例覆盖低分和无评分", async () => {
+    const data = baseData();
+    data.models = [{ id: "p/a" }, { id: "p/b" }, { id: "p/c" }, { id: "p/d" }];
+    // 手动评分直接覆盖三档与低于 60 的展示。
+    data.settings = { ...data.settings, modelScores: { "p/a": { composite: 85 }, "p/b": { composite: 75 }, "p/c": { composite: 65 }, "p/d": { composite: 55 } } };
+    await renderPanel(data);
+    await openTab("模型工具");
+    // 图例说明档位含义与颜色。
+    expect(container.textContent).toContain("评分档位");
+    expect(container.textContent).toContain("高档 80–89");
+    // 行内徽标带文字标记，不只靠颜色区分。
+    const badges = [...container.querySelectorAll('button[title^="综合评分"]')].map((button) => button.textContent.trim());
+    expect(badges).toEqual(expect.arrayContaining(["高85", "中75", "低65", "!55"]));
+    // aria-label 包含档位，供读屏使用。
+    expect(container.querySelector('button[title^="综合评分"][aria-label*="高档"]')).toBeTruthy();
+  });
+
   it("探测批次失败在页面常驻错误条展示错误码、影响模型和重试入口", async () => {
     const data = baseData();
     data.models = [{ id: "p/a" }];

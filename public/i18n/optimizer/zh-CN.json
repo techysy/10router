@@ -538,5 +538,17 @@
   "Vision score": "图片评分",
   "Audio score": "音频评分",
   "Scores are stored in optimizer settings and override assessment records and built-in defaults. Leave a field empty to keep the existing value.": "评分保存在优化器设置中，优先于评估记录和内置默认值；留空表示不覆盖该维度。",
-  "Composite score; click to edit composite, vision and audio": "综合评分；点击可编辑综合、图片、音频评分"
+  "Composite score; click to edit composite, vision and audio": "综合评分；点击可编辑综合、图片、音频评分",
+  "Score tiers": "评分档位",
+  "High tier": "高档",
+  "Mid tier": "中档",
+  "Low tier": "低档",
+  "Below 60": "低于 60",
+  "No score": "无评分",
+  "Evaluating; current score {score}": "评估中，当前评分 {score}",
+  "High tier 80–89 (Pro / Max / flagship; 90+ uses the same style)": "高档 80–89（Pro / Max / 旗舰；90 以上同档）",
+  "Mid tier 70–79 (Flash / mainstream / value)": "中档 70–79（Flash / 主力 / 高性价比）",
+  "Low tier 60–69 (Lite / previous gen / basic)": "低档 60–69（Lite / 上一代 / 基础款）",
+  "Below 60 (needs caution)": "低于 60（需谨慎）",
+  "No score yet; click any badge to add one": "暂无评分；点击徽标可录入"
 }
