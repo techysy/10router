@@ -217,6 +217,18 @@ function translate(text) {
   return translateRuntime(text, "optimizer");
 }
 
+// 可达性状态对应的图标、颜色和文案；结果直接显示在模型卡片上。
+function probeStatusMeta(status) {
+  const value = String(status || "unknown").toLowerCase();
+  if (value === "pass") return { emoji: "✅", tone: "text-green-600", label: translate("Reachable") };
+  if (value === "fail" || value === "failed") return { emoji: "❌", tone: "text-red-500", label: translate("Unavailable") };
+  if (value === "rate_limited") return { emoji: "⚠️", tone: "text-amber-600", label: translate("Rate limited") };
+  if (value === "timeout") return { emoji: "⏱️", tone: "text-amber-600", label: translate("Timeout") };
+  if (value === "error" || value === "unsupported") return { emoji: "❌", tone: "text-red-500", label: translate("Error") };
+  if (value === "unknown") return { emoji: "⚪", tone: "text-text-muted", label: translate("Not probed yet") };
+  return { emoji: "❓", tone: "text-text-muted", label: translate("Unknown") };
+}
+
 // 稳定的空数组引用，避免没有数据时反复触发下游记忆化计算。
 const EMPTY_ARRAY = [];
 
@@ -612,14 +624,16 @@ export default function OptimizerClient() {
   const [activeTab, setActiveTab] = useState("general");
   // 评估列表独立勾选的模型。
   const [selectedModels, setSelectedModels] = useState([]);
+  // 可达性探针卡片搜索词，便于在大目录中定位模型。
+  const [probeQuery, setProbeQuery] = useState("");
+  // 工作台目标分数维度，只允许综合、图片、音频三个维度。
+  const [targetCapability, setTargetCapability] = useState("composite");
   // 工作台成员数量策略，默认每个供应商代表之外增加两个不同名备用。
   const [memberPolicy, setMemberPolicy] = useState("2");
   // 工作台候选来源：授权组合或手动勾选。
   const [workbenchSource, setWorkbenchSource] = useState("authorized");
   // 工作台独立勾选的模型，不与评估共用。
   const [workbenchModels, setWorkbenchModels] = useState([]);
-  // 工作台目标分数维度，只允许综合、图片、音频三个维度。
-  const [targetCapability, setTargetCapability] = useState("composite");
   // 新组合名称，留空时由后端生成。
   const [comboName, setComboName] = useState("");
   // 用户是否手动编辑过名称；未手动编辑时切换能力会清理旧的自动名称。
@@ -1042,12 +1056,12 @@ export default function OptimizerClient() {
       return;
     }
     // 探针区域不再提供全量评估开关；每个勾选的供应商模型都直接评估自身可达性。
-    const confirmation = `${translate("Will test")} ${runnableModels.length} ${translate("models; each runs at most four short probes and consumes real model usage. Continue?")}`;
+    const confirmation = `${translate("Will test")} ${runnableModels.length} ${translate("models; each runs one lightweight text request and consumes real model usage. Continue?")}`;
     if (!window.confirm(confirmation)) return;
     setBusy("evaluate");
     request("/api/optimizer/evaluate", { method: "POST", body: JSON.stringify({ models: runnableModels }) })
       .then((payload) => {
-        // 结果数按本次实际完成的探针统计，不再展示全量评估或同名去重提示。
+        // 结果数按本次实际完成的探针统计；已移除全量评估和同名去重。
         const completionText = `${translate("Evaluation complete")}: ${payload.results?.length || 0} ${translate("results")}${payload.stoppedReason ? `, ${translate("stopped")}: ${payload.stoppedReason}` : ""}`;
         notify(
           payload.stoppedReason ? "warning" : "success",
@@ -1128,9 +1142,9 @@ export default function OptimizerClient() {
     request("/api/optimizer/generate", {
       method: "POST",
       body: JSON.stringify({
-        // 目标能力固定为综合代表能力 text，能力证据不再使用下拉分组。
+        // 目标能力固定为综合代表能力 text，证据口径不再使用下拉分组。
         targetCapability: "text",
-        // 分数维度单独传递，只允许 composite/vision/audio 三种。
+        // 分数维度由三个分段按钮选择：综合、图片、音频。
         scoreDimension: targetCapability,
         // all 是显式全量，其余值是供应商代表之外的额外备用数量。
         extraMembers: memberPolicy,
@@ -1200,6 +1214,16 @@ export default function OptimizerClient() {
     [data],
   );
 
+  // 最近结束的策略（到期、提前恢复、撤销）用于证明这条链路确实工作过，
+  // 避免所有动作到期后卡片变成空白，让用户误以为功能没有实现。
+  const recentRecovery = useMemo(() => {
+    const time = (action) => Date.parse(action.undoneAt || action.expiresAt || action.startsAt || 0) || 0;
+    return (data?.actions || [])
+      .filter((action) => ["expired", "released", "undone", "overridden"].includes(action.status))
+      .sort((left, right) => time(right) - time(left))
+      .slice(0, 8);
+  }, [data]);
+
   // 模型列表优先标记授权组合成员，同时保留完整可路由目录。
   const modelOptions = useMemo(() => {
     const map = new Map();
@@ -1216,6 +1240,47 @@ export default function OptimizerClient() {
     const keyword = comboQuery.trim().toLowerCase();
     return combos.filter((combo) => !keyword || combo.name.toLowerCase().includes(keyword));
   }, [combos, comboQuery]);
+
+  // 每个模型最近的 text 可达性结论，用于直接显示在探针卡片上。
+  const latestReachability = useMemo(() => {
+    const map = new Map();
+    for (const assessment of data?.assessments || []) {
+      if (assessment.capability !== "text" || !assessment.model) continue;
+      const known = map.get(assessment.model);
+      if (!known || Date.parse(assessment.assessedAt || 0) > Date.parse(known.assessedAt || 0)) {
+        map.set(assessment.model, assessment);
+      }
+    }
+    return map;
+  }, [data?.assessments]);
+
+  // 探针卡片：多行多列，每张卡片包含勾选、模型身份、状态和延迟。
+  // 已禁用或不可路由模型不进入可勾选列表，但保留数量提示；
+  // 历史评估里存在、当前目录已下线的模型仍显示卡片，避免结果凭空消失。
+  const probeView = useMemo(() => {
+    const merged = new Map();
+    for (const model of modelOptions) {
+      merged.set(model.id, { ...model, assessment: latestReachability.get(model.id) || null });
+    }
+    for (const [modelId, assessment] of latestReachability) {
+      if (merged.has(modelId)) continue;
+      merged.set(modelId, {
+        id: modelId,
+        provider: modelId.split("/")[0],
+        authorized: false,
+        disabled: false,
+        assessment,
+      });
+    }
+    const all = [...merged.values()];
+    const hiddenDisabledCount = all.filter((model) => model.disabled).length;
+    const keyword = probeQuery.trim().toLowerCase();
+    const cards = all
+      .filter((model) => !model.disabled)
+      .filter((model) => !keyword || model.id.toLowerCase().includes(keyword));
+    return { cards, hiddenDisabledCount };
+  }, [modelOptions, probeQuery, latestReachability]);
+  const probeCards = probeView.cards;
 
   // 运行记录和统计数据。
   const runs = data?.runs || [];
@@ -1617,7 +1682,8 @@ export default function OptimizerClient() {
                                   </div>
                                   {/* 详细区：点击「详细」后才显示具体配置字段。 */}
                                   {ruleExpanded ? (
-                                    <div className="mt-2 grid gap-2 sm:grid-cols-3">
+                                    <>
+                                      <div className="mt-2 grid gap-2 sm:grid-cols-3">
                                       {/* provider 输入框：纯 provider 级匹配。 */}
                                       <Field label={translate("Target provider")}>
                                         <input
@@ -1636,6 +1702,10 @@ export default function OptimizerClient() {
                                         <input type="number" min="0" max="100" className={inputClassName} disabled={!weightedAction} value={Math.abs(Number(rule.weight) || 0)} onChange={(event) => updateRule(rule.id, { weight: Math.max(0, Math.min(100, Number(event.target.value))) })} />
                                       </Field>
                                     </div>
+                                    </>
+                                  ) : null}
+                                  {rule.action === "observe" ? (
+                                    <p className="mt-2 text-[11px] leading-5 text-text-muted">{translate("Observe only records how often the rule matches; it never changes candidate order. If the count stays 0, the rule is not detecting anything and can be deleted.")}</p>
                                   ) : null}
                                   {/* 命中证据：observe 只记录命中、不改排序，因此必须能看到命中次数和最近命中。 */}
                                   <div className="mt-1.5 flex flex-wrap items-center gap-2 text-text-muted">
@@ -1804,10 +1874,12 @@ export default function OptimizerClient() {
                               <button type="button" className="ml-auto shrink-0 text-[11px] text-brand-500 hover:underline" onClick={() => suggestionToRule(suggestion)}>{translate("Convert to rule draft")}</button>
                             </div>
                             <div className="mt-1 break-words text-[11px] leading-5 text-text-muted">{localizeServerMessage(suggestion.reason)}</div>
+                            {suggestion.evidence?.models?.length ? (
+                              <div className="mt-0.5 break-words text-[10px] text-text-muted">{translate("Affected models")}: {suggestion.evidence.models.join(", ")}</div>
+                            ) : null}
                           </div>
                         ))}
                         {run.suggestions?.rejected?.length ? <div className="text-amber-600">{translate("Rejected")} {run.suggestions.rejected.length} {translate("out-of-scope or invalid suggestions")}</div> : null}
-                        {run.type === "analysis" && !suggestionItems.length && run.status === "completed" ? <div>{translate("This run produced no executable suggestions.")}</div> : null}
                       </div>
 
                       {run.type === "analysis" && suggestionItems.length ? (
@@ -1849,7 +1921,7 @@ export default function OptimizerClient() {
           <Card
             title={translate("Active Policies and Recovery")}
             icon="restore"
-            description={translate("These records only affect pre-request candidate ordering; expiry, early restore and undo never modify combo configuration or overwrite user edits.")}
+            description={translate("Purpose: manual or scheduled analysis turns suggestions into temporary runtime policies. Active policies change pre-request candidate ordering until they expire; Early Restore and Undo end them immediately. They never modify combo configuration or user edits. Recently finished policies are kept below for auditing.")}
           >
             <div className="space-y-2">
               {activeActions.map((action) => (
@@ -1877,6 +1949,23 @@ export default function OptimizerClient() {
                   <p className="mt-1">{translate("Manual analysis creates temporary policies only for suggestions with an authorized target; declarative rules configured in Request Policies apply directly after saving.")}</p>
                 </div>
               ) : null}
+              {recentRecovery.length ? (
+                <div className="mt-3 border-t border-border-subtle pt-3">
+                  <div className="mb-2 text-[11px] font-medium text-text-muted">{translate("Recently finished policies")}</div>
+                  <div className="space-y-1.5">
+                    {recentRecovery.map((action) => (
+                      <div key={action.id} className="flex flex-wrap items-center gap-2 rounded-lg bg-surface-2/40 px-3 py-2 text-[11px]">
+                        <span className="min-w-0 break-all font-medium text-text-main">{action.model || action.comboName}</span>
+                        <Badge tone={action.status === "expired" ? "neutral" : action.status === "undone" ? "red" : "green"}>
+                          {translate(action.status === "expired" ? "Expired" : action.status === "released" ? "Restored early" : action.status === "undone" ? "Undone" : "Overridden")}
+                        </Badge>
+                        <span className="text-text-muted">{localizeServerMessage(action.reason) || translate("No reason")}</span>
+                        <span className="ml-auto text-text-muted">{formatTime(action.undoneAt || action.expiresAt)}</span>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              ) : null}
             </div>
           </Card>
         </div>
@@ -1891,70 +1980,91 @@ export default function OptimizerClient() {
             description={translate("Sends one lightweight text request to each selected model to verify routing, auth and reachability. Records status (pass/fail/rate_limited/timeout) and latency only; no scores derived, no code/tool/vision/audio probes.")}
             action={<Badge tone="amber">{translate("Probe incurs real usage")}</Badge>}
           >
-            <ModelPicker models={modelOptions} selected={selectedModels} onChange={setSelectedModels} maxHeight="max-h-48" showSkills />
+            {/* 搜索与批量操作：结果和勾选都在同一张卡片上完成。 */}
+            <div className="flex flex-col gap-2 sm:flex-row sm:items-center">
+              <input
+                type="search"
+                value={probeQuery}
+                onChange={(event) => setProbeQuery(event.target.value)}
+                placeholder={translate("Search models")}
+                aria-label={translate("Search models")}
+                className={`${inputClassName} h-8 text-xs sm:max-w-xs`}
+              />
+              <div className="flex items-center gap-2 text-[11px]">
+                <button
+                  type="button"
+                  className="text-brand-500 hover:underline disabled:opacity-40"
+                  disabled={!probeCards.some((model) => !model.disabled)}
+                  onClick={() => setSelectedModels((current) => [...new Set([...current, ...probeCards.filter((model) => !model.disabled).map((model) => model.id)])])}
+                >
+                  {translate("Select all")}
+                </button>
+                <span className="text-border">|</span>
+                <button
+                  type="button"
+                  className="text-text-muted hover:text-text-main disabled:opacity-40"
+                  disabled={!selectedModels.length}
+                  onClick={() => setSelectedModels((current) => current.filter((id) => !probeCards.some((model) => model.id === id)))}
+                >
+                  {translate("Deselect all")}
+                </button>
+              </div>
+              <span className="text-[11px] text-text-muted sm:ml-auto">{selectedModels.length} {translate("selected models")}</span>
+            </div>
+            {probeView.hiddenDisabledCount ? (
+              <div className="mt-1 text-[11px] text-text-muted">{translateTemplate("Hidden {count} disabled models", { count: probeView.hiddenDisabledCount })}</div>
+            ) : null}
+            {/* 多行多列模型卡片：勾选、状态和延迟直接显示在同一张卡片上。 */}
+            <div className="mt-3 max-h-[420px] overflow-y-auto pr-1 custom-scrollbar">
+              {probeCards.length ? (
+                <div className="grid grid-cols-1 gap-2 sm:grid-cols-2 lg:grid-cols-3">
+                  {probeCards.map((model) => {
+                    const checked = selectedModels.includes(model.id);
+                    const meta = probeStatusMeta(model.assessment?.status);
+                    // 不可路由或手动禁用的模型不能发起计费探针。
+                    const locked = model.disabled;
+                    return (
+                      <label
+                        key={model.id}
+                        className={`flex items-start gap-2 rounded-xl border px-3 py-2.5 text-xs ${locked ? "cursor-not-allowed border-border-subtle bg-surface-2/40 opacity-50" : "cursor-pointer " + (checked ? "border-brand-500/40 bg-brand-500/5" : "border-border bg-surface-2/40")}`}
+                        title={locked ? translate("Manually disabled or not routable; the probe cannot run") : model.id}
+                      >
+                        <input
+                          type="checkbox"
+                          className="mt-0.5 size-3.5 shrink-0 accent-brand-500"
+                          checked={checked}
+                          disabled={locked}
+                          onChange={(event) => setSelectedModels((current) => event.target.checked
+                            ? [...new Set([...current, model.id])]
+                            : current.filter((id) => id !== model.id))}
+                        />
+                        <div className="min-w-0 flex-1">
+                          <div className="break-all font-medium text-text-main">{model.id}</div>
+                          <div className="mt-0.5 flex flex-wrap items-center gap-1 text-[10px] text-text-muted">
+                            <span>{model.provider}</span>
+                            {model.authorized ? <Badge>{translate("Authorized")}</Badge> : null}
+                          </div>
+                          <div className={`mt-1 text-[11px] font-medium ${meta.tone}`}>{meta.emoji} {meta.label}</div>
+                          <div className="mt-0.5 text-[10px] tabular-nums text-text-muted">
+                            {translate("Latency (ms)")} {model.assessment?.latencyMs ?? "—"}
+                          </div>
+                        </div>
+                      </label>
+                    );
+                  })}
+                </div>
+              ) : (
+                <div className="rounded-xl border border-dashed border-border px-6 py-8 text-center text-xs leading-5 text-text-muted">
+                  {translate("No matching models. Try a different search term.")}
+                </div>
+              )}
+            </div>
             <div className="mt-3 flex flex-wrap items-center gap-2">
               <Button loading={busy === "evaluate"} onClick={evaluate}>
                 {busy === "evaluate" ? translate("Evaluating…") : translate("Evaluate selected models")}
               </Button>
+              <span className="text-[11px] leading-5 text-text-muted">{translate("One lightweight text request per selected model; results update on the same cards.")}</span>
             </div>
-
-            {/* 可达性结果卡片：只展示 text reachability 的 status + latency */}
-            {(() => {
-              // 只取 capability === "text" 的评估结果（现在 probes 只跑 text）。
-              const textAssessments = assessments
-                .filter((a) => a.capability === "text")
-                // 每个模型取最近一次。
-                .sort((a, b) => Date.parse(b.assessedAt || 0) - Date.parse(a.assessedAt || 0));
-              const seen = new Set();
-              const uniqueModels = [];
-              for (const a of textAssessments) {
-                if (seen.has(a.model)) continue;
-                seen.add(a.model);
-                uniqueModels.push(a);
-              }
-              if (!uniqueModels.length) {
-                return (
-                  <div className="mt-4 rounded-xl border border-dashed border-border px-6 py-8 text-center text-xs leading-5 text-text-muted">
-                    <p>{translate('No reachability data yet. Select models and click "Evaluate".')}</p>
-                  </div>
-                );
-              }
-              // status → 展示配置：{ emoji, tone, label }
-              const statusMeta = (status) => {
-                const s = String(status || "unknown").toLowerCase();
-                if (s === "pass") return { emoji: "✅", tone: "text-green-600", label: translate("Reachable") };
-                if (s === "fail" || s === "failed") return { emoji: "❌", tone: "text-red-500", label: translate("Unavailable") };
-                if (s === "rate_limited") return { emoji: "⚠️", tone: "text-amber-600", label: translate("Rate limited") };
-                if (s === "timeout") return { emoji: "⏱️", tone: "text-amber-600", label: translate("Timeout") };
-                if (s === "error" || s === "unsupported") return { emoji: "❌", tone: "text-red-500", label: translate("Error") };
-                return { emoji: "❓", tone: "text-text-muted", label: translate("Unknown") };
-              };
-              return (
-                <div className="mt-5 border-t border-border pt-4">
-                  <div className="mb-2 flex items-center justify-between">
-                    <h3 className="text-xs font-semibold text-text-main">{translate("Reachability results")}</h3>
-                    <span className="text-[11px] text-text-muted">{uniqueModels.length} {translate("models")}</span>
-                  </div>
-                  {/* 结果直接显示在卡片上：每格一个模型，含状态与延迟 */}
-                  <div className="grid grid-cols-1 gap-2 sm:grid-cols-2 lg:grid-cols-3">
-                    {uniqueModels.map((assessment) => {
-                      const meta = statusMeta(assessment.status);
-                      return (
-                        <div key={assessment.model} className="rounded-xl border border-border bg-surface-2/40 px-3 py-2.5">
-                          <div className="flex items-start justify-between gap-2">
-                            <span className="min-w-0 flex-1 break-all text-xs font-medium text-text-main" title={assessment.model}>{assessment.model}</span>
-                            <span className={`shrink-0 text-[11px] font-medium ${meta.tone}`}>{meta.emoji} {meta.label}</span>
-                          </div>
-                          <div className="mt-1 text-[11px] tabular-nums text-text-muted">
-                            {translate("Latency (ms)")} {assessment.latencyMs ?? "—"}
-                          </div>
-                        </div>
-                      );
-                    })}
-                  </div>
-                </div>
-              );
-            })()}
           </Card>
 
           {/* ===== Card B: 适配器默认配置（vision + audio） ===== */}
@@ -2033,14 +2143,14 @@ export default function OptimizerClient() {
                               ...prev,
                               [capability]: { ...(prev[capability] || currentCapacity?.[capability] || {}), models: all },
                             }));
-                          }}>{translate("All candidates")}</button>
+                          }}>{translate("Select all")}</button>
                           <button type="button" className="text-[11px] text-text-muted hover:underline disabled:opacity-40" disabled={!draftModels.length} onClick={() => {
                             // 取消全选：清空该能力下的全部默认模型。
                             setCapAdapterDraft((prev) => ({
                               ...prev,
                               [capability]: { ...(prev[capability] || currentCapacity?.[capability] || {}), models: [] },
                             }));
-                          }}>{translate("Clear selection")}</button>
+                          }}>{translate("Deselect all")}</button>
                         </div>
                       ) : null}
                     </div>

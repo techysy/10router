@@ -1,0 +1,200 @@
+[09:55:06] ℹ️ [COMBO] Model loomy/deepseek-v4-flash-1017 streaming (HTTP 200)
+[09:55:07] ℹ️ [COMBO] Model loomy/deepseek-v4-flash-1017 succeeded
+[09:55:07] 🔵 📊 DONE 3257ms · TTFT 1991ms · IN 56486 (CACHE ↻55936) · OUT 62
+[09:55:07] 🔍 STREAM-CANCEL cancel reason=ResponseAborted | firstByteSeen=true | keepalivesSent=0 | sawUpstreamDone=true | sinceStart=3256ms
+[09:55:07] ✅ STREAM-CANCEL after upstream [DONE] — treating as normal completion (client closed post-sentinel)
+[09:55:07] 🔍 STREAM-ERR name=TypeError | msg=Invalid state: Controller is already closed | firstByteSeen=true | keepalivesSent=0 | wasConnected=false | sinceStart=3257ms
+[09:55:14] ℹ️ [COMBO] router: codiv/openjev-0.1 → loomy/deepseek-v4-flash-1017 of 15 candidates (conf 0.69, next cbai/deepseek-v4.1-flash 0.33)
+[09:55:14] ℹ️ [CHAT] Combo "daily" router → loomy/deepseek-v4-flash-1017
+[09:55:14] ℹ️ [COMBO] Trying model 1/15: loomy/deepseek-v4-flash-1017
+[09:55:14] ℹ️ [AUTH] 🟩 loomy | daily 5000/5000 · permanent 3445 | single-account burn
+[09:55:14] 🔵 ▶ POST daily → loomy/deepseek-v4-flash-1017 · FMT: openai→openai · STREAM · 6 MSG · 15 TOOL · ACC:Loomy-19150260860
+[RTK] saved 3252B / 7650B (42.5%) via [git-status,dedup-log] hits=2
+[09:55:14] 🔵 ⚙ CAVEMAN:full · PONYTAIL:full
+[09:55:16] ℹ️ [COMBO] Model loomy/deepseek-v4-flash-1017 streaming (HTTP 200)
+[09:55:20] ℹ️ [COMBO] Model loomy/deepseek-v4-flash-1017 succeeded
+[09:55:20] 🔵 📊 DONE 5642ms · TTFT 2000ms · IN 58365 (CACHE ↻56448) · OUT 115
+[09:55:20] 🔍 STREAM-CANCEL cancel reason=ResponseAborted | firstByteSeen=true | keepalivesSent=0 | sawUpstreamDone=true | sinceStart=5651ms
+[09:55:20] ✅ STREAM-CANCEL after upstream [DONE] — treating as normal completion (client closed post-sentinel)
+[09:55:20] 🔍 STREAM-ERR name=TypeError | msg=Invalid state: Controller is already closed | firstByteSeen=true | keepalivesSent=0 | wasConnected=false | sinceStart=5653ms
+[09:55:25] ℹ️ [COMBO] router: codiv/openjev-0.1 → loomy/deepseek-v4-flash-1017 of 15 candidates (conf 0.66, next cbai/deepseek-v4.1-flash 0.43)
+[09:55:25] ℹ️ [CHAT] Combo "daily" router → loomy/deepseek-v4-flash-1017
+[09:55:25] ℹ️ [COMBO] Trying model 1/15: loomy/deepseek-v4-flash-1017
+[09:55:25] ℹ️ [AUTH] 🟩 loomy | daily 5000/5000 · permanent 3445 | single-account burn
+[09:55:25] 🟤 ▶ POST daily → loomy/deepseek-v4-flash-1017 · FMT: openai→openai · STREAM · 8 MSG · 15 TOOL · ACC:Loomy-19150260860
+[RTK] saved 3253B / 8251B (39.4%) via [git-status,dedup-log] hits=3
+[09:55:25] 🟤 ⚙ CAVEMAN:full · PONYTAIL:full
+[09:55:27] ℹ️ [COMBO] Model loomy/deepseek-v4-flash-1017 streaming (HTTP 200)
+[09:55:27] ℹ️ [COMBO] Model loomy/deepseek-v4-flash-1017 succeeded
+[09:55:27] 🟤 📊 DONE 2910ms · TTFT 1867ms · IN 58711 (CACHE ↻58176) · OUT 64
+[09:55:27] 🔍 STREAM-CANCEL cancel reason=ResponseAborted | firstByteSeen=true | keepalivesSent=0 | sawUpstreamDone=true | sinceStart=2912ms
+[09:55:27] ✅ STREAM-CANCEL after upstream [DONE] — treating as normal completion (client closed post-sentinel)
+[09:55:27] 🔍 STREAM-ERR name=TypeError | msg=Invalid state: Controller is already closed | firstByteSeen=true | keepalivesSent=0 | wasConnected=false | sinceStart=2912ms
+[09:55:33] ℹ️ [COMBO] router: codiv/openjev-0.1 → loomy/deepseek-v4-flash-1017 of 15 candidates (conf 0.65, next cbai/deepseek-v4.1-flash 0.42)
+[09:55:33] ℹ️ [CHAT] Combo "daily" router → loomy/deepseek-v4-flash-1017
+[09:55:33] ℹ️ [COMBO] Trying model 1/15: loomy/deepseek-v4-flash-1017
+[09:55:33] ℹ️ [AUTH] 🟩 loomy | daily 5000/5000 · permanent 3445 | single-account burn
+[09:55:33] 🟤 ▶ POST daily → loomy/deepseek-v4-flash-1017 · FMT: openai→openai · STREAM · 10 MSG · 15 TOOL · ACC:Loomy-19150260860
+[RTK] saved 13346B / 19974B (66.8%) via [git-status,dedup-log] hits=4
+[09:55:33] 🟤 ⚙ CAVEMAN:full · PONYTAIL:full
+[09:55:35] ℹ️ [COMBO] Model loomy/deepseek-v4-flash-1017 streaming (HTTP 200)
+[09:55:39] ℹ️ [COMBO] Model loomy/deepseek-v4-flash-1017 succeeded
+[09:55:39] 🟤 📊 DONE 6070ms · TTFT 2121ms · IN 59933 (CACHE ↻58688) · OUT 156
+[09:55:39] 🔍 STREAM-CANCEL cancel reason=ResponseAborted | firstByteSeen=true | keepalivesSent=0 | sawUpstreamDone=true | sinceStart=6081ms
+[09:55:39] ✅ STREAM-CANCEL after upstream [DONE] — treating as normal completion (client closed post-sentinel)
+[09:55:39] 🔍 STREAM-ERR name=TypeError | msg=Invalid state: Controller is already closed | firstByteSeen=true | keepalivesSent=0 | wasConnected=false | sinceStart=6083ms
+[09:55:46] ℹ️ [COMBO] router: codiv/openjev-0.1 → loomy/deepseek-v4-flash-1017 of 15 candidates (conf 0.66, next cbai/deepseek-v4.1-flash 0.41)
+[09:55:46] ℹ️ [CHAT] Combo "daily" router → loomy/deepseek-v4-flash-1017
+[09:55:46] ℹ️ [COMBO] Trying model 1/15: loomy/deepseek-v4-flash-1017
+[09:55:46] ℹ️ [AUTH] 🟩 loomy | daily 5000/5000 · permanent 3445 | single-account burn
+[09:55:46] 🟤 ▶ POST daily → loomy/deepseek-v4-flash-1017 · FMT: openai→openai · STREAM · 12 MSG · 15 TOOL · ACC:Loomy-19150260860
+[RTK] saved 23359B / 31617B (73.9%) via [git-status,dedup-log] hits=5
+[09:55:46] 🟤 ⚙ CAVEMAN:full · PONYTAIL:full
+[09:56:00] ℹ️ [COMBO] Model loomy/deepseek-v4-flash-1017 streaming (HTTP 200)
+[09:58:38] ℹ️ [COMBO] router: codiv/openjev-0.1 → loomy/deepseek-v4-flash-1017 of 15 candidates (conf 0.67, next cbai/deepseek-v4.1-flash 0.42)
+[09:58:38] ℹ️ [CHAT] Combo "daily" router → loomy/deepseek-v4-flash-1017
+[09:58:38] ℹ️ [COMBO] Trying model 1/15: loomy/deepseek-v4-flash-1017
+[09:58:38] ℹ️ [AUTH] 🟩 loomy | daily 5000/5000 · permanent 3445 | single-account burn
+[09:58:38] 🟤 ▶ POST daily → loomy/deepseek-v4-flash-1017 · FMT: openai→openai · STREAM · 12 MSG · 15 TOOL · ACC:Loomy-19150260860
+[RTK] saved 23359B / 31617B (73.9%) via [git-status,dedup-log] hits=5
+[09:58:38] 🟤 ⚙ CAVEMAN:full · PONYTAIL:full
+[09:58:39] 🟤 ✗ ERROR 429 · loomy/deepseek-v4-flash-1017 · 693ms URL: https://loomyad.xunfei.cn/api/v1/chat/completions [429]: [429] 模型服务当前繁忙，请稍候
+[09:58:39] ⚠️ [AUTH] Loomy-19150260860 locked modelLock_deepseek-v4-flash-1017 for 2s [429]
+❌ loomy [429]: [429]: [429] 模型服务当前繁忙，请稍候
+[09:58:39] ⚠️ [FALLBACK] ⇄ ACC:Loomy-19150260860 UNAVAILABLE (429) → NEXT ACCOUNT
+[09:58:39] ℹ️ [AUTH] 🟩 loomy | daily 5000/5000 · permanent 5927 | single-account burn
+[09:58:39] 🔵 ▶ POST daily → loomy/deepseek-v4-flash-1017 · FMT: openai→openai · STREAM · 12 MSG · 15 TOOL · ACC:Loomy-18784012064
+[RTK] saved 23359B / 31617B (73.9%) via [git-status,dedup-log] hits=5
+[09:58:39] 🔵 ⚙ CAVEMAN:full · PONYTAIL:full
+[09:58:40] 🔵 ✗ ERROR 429 · loomy/deepseek-v4-flash-1017 · 517ms URL: https://loomyad.xunfei.cn/api/v1/chat/completions [429]: [429] 模型服务当前繁忙，请稍候
+[09:58:40] ⚠️ [AUTH] Loomy-18784012064 locked modelLock_deepseek-v4-flash-1017 for 300s [429]
+❌ loomy [429]: [429]: [429] 模型服务当前繁忙，请稍候
+[09:58:40] ⚠️ [FALLBACK] ⇄ ACC:Loomy-18784012064 UNAVAILABLE (429) → NEXT ACCOUNT
+[09:58:40] ⚠️ [AUTH] loomy | all 2 accounts locked for deepseek-v4-flash-1017 (reset after 2s) | lastError=[429]: [429] 模型服务当前繁忙，请稍候
+[09:58:40] ⚠️ [CHAT] [loomy/deepseek-v4-flash-1017] [429]: [429] 模型服务当前繁忙，请稍候 (reset after 2s)
+[09:58:40] ⚠️ [COMBO] Model loomy/deepseek-v4-flash-1017 failed, trying next {"status":429}
+[09:58:40] ℹ️ [COMBO] Trying model 2/15: zcode-cn/glm-5.3-flash
+[09:58:40] ⚠️ [AUTH] No credentials for zcode-cn
+[09:58:40] ⚠️ [AUTH] No active credentials for provider: zcode-cn
+[09:58:40] ⚠️ [COMBO] Model zcode-cn/glm-5.3-flash failed, trying next {"status":404}
+[09:58:40] ℹ️ [COMBO] Trying model 3/15: mcode/MiniMax-M3.1-Flash
+[09:58:40] ℹ️ [AUTH] ⚪ minimax-code | MiniMax-19150260860 | prio=1 | #1-pack-first
+[09:58:40] ℹ️ [TOKEN_REFRESH] Refreshing provider credentials proactively {"provider":"minimax-code","expiresIn":416,"refreshLeadMs":600000,"lastRefreshAt":"2026-12-14T14:05:36.068Z"}
+[09:58:40] ⚠️ [TOKEN_REFRESH] Failed to refresh MiniMax Code token (minimax-code) {"status":400,"error":"{\"error\":\"invalid_grant\",\"error_description\":\"this refresh token can no longer be used, start a new authorization\"}","code":"","permanent":false}
+[09:58:40] 🟤 ▶ POST daily → minimax-code/MiniMax-M3.1-Flash · FMT: openai→claude · STREAM · 11 MSG · 15 TOOL · ACC:MiniMax-19150260860
+[RTK] saved 23359B / 31617B (73.9%) via [git-status,dedup-log] hits=5
+[09:58:40] 🟤 ⚙ CAVEMAN:full · PONYTAIL:full
+TOKEN_REFRESH Reusing recent refresh result for minimax-code
+TOKEN_REFRESH Reusing recent refresh result for minimax-code
+TOKEN_REFRESH Reusing recent refresh result for minimax-code
+[09:58:43] ❌ [TOKEN_REFRESH] All 3 retry attempts failed
+[09:58:43] ⚠️ [TOKEN] MINIMAX-CODE | refresh failed
+[09:58:43] 🟤 ✗ ERROR 401 · minimax-code/MiniMax-M3.1-Flash · 3408ms URL: https://agent.minimax.cn/mavis/api/v1/llm/v1/messages [401]: invalid access token
+[09:58:43] ⚠️ [AUTH] MiniMax-19150260860 locked modelLock_MiniMax-M3.1-Flash for 120s [401]
+❌ minimax-code [401]: [401]: invalid access token
+[09:58:43] ⚠️ [FALLBACK] ⇄ ACC:MiniMax-19150260860 UNAVAILABLE (401) → NEXT ACCOUNT
+[09:58:43] ℹ️ [TOKEN_REFRESH] Refreshing provider credentials proactively {"provider":"minimax-code","expiresIn":414,"refreshLeadMs":600000,"lastRefreshAt":"2026-12-14T14:05:37.869Z"}
+[09:58:43] ⚠️ [TOKEN_REFRESH] Failed to refresh MiniMax Code token (minimax-code) {"status":400,"error":"{\"error\":\"invalid_grant\",\"error_description\":\"this refresh token can no longer be used, start a new authorization\"}","code":"","permanent":false}
+[09:58:43] 🟣 ▶ POST daily → minimax-code/MiniMax-M3.1-Flash · FMT: openai→claude · STREAM · 11 MSG · 15 TOOL · ACC:MiniMax-18784012064
+[RTK] saved 23359B / 31617B (73.9%) via [git-status,dedup-log] hits=5
+[09:58:43] 🟣 ⚙ CAVEMAN:full · PONYTAIL:full
+TOKEN_REFRESH Reusing recent refresh result for minimax-code
+TOKEN_REFRESH Reusing recent refresh result for minimax-code
+TOKEN_REFRESH Reusing recent refresh result for minimax-code
+[09:58:47] ❌ [TOKEN_REFRESH] All 3 retry attempts failed
+[09:58:47] ⚠️ [TOKEN] MINIMAX-CODE | refresh failed
+[09:58:47] 🟣 ✗ ERROR 401 · minimax-code/MiniMax-M3.1-Flash · 3335ms URL: https://agent.minimax.cn/mavis/api/v1/llm/v1/messages [401]: invalid access token
+[09:58:47] ⚠️ [AUTH] MiniMax-18784012064 locked modelLock_MiniMax-M3.1-Flash for 120s [401]
+❌ minimax-code [401]: [401]: invalid access token
+[09:58:47] ⚠️ [FALLBACK] ⇄ ACC:MiniMax-18784012064 UNAVAILABLE (401) → NEXT ACCOUNT
+[09:58:47] ⚠️ [AUTH] minimax-code | all 2 accounts locked for MiniMax-M3.1-Flash (reset after 1m 57s) | lastError=[401]: invalid access token
+[09:58:47] ⚠️ [CHAT] [minimax-code/MiniMax-M3.1-Flash] [401]: invalid access token (reset after 1m 57s)
+[09:58:47] ⚠️ [COMBO] Model mcode/MiniMax-M3.1-Flash failed, trying next {"status":401}
+[09:58:47] ℹ️ [COMBO] Trying model 4/15: cbcn/minimax-m3.1-flash
+[09:58:47] ℹ️ [AUTH] 🟨 codebuddy-cn | WorkBuddy-18784012064 | Bonus Pack 6 (15.7%) | exp in 27d 16h | #1-pack-first
+[09:58:47] 🔴 ▶ POST daily → codebuddy-cn/minimax-m3.1-flash · FMT: openai→openai · STREAM · 12 MSG · 15 TOOL · ACC:WorkBuddy-18784012064
+[RTK] saved 23359B / 31617B (73.9%) via [git-status,dedup-log] hits=5
+[09:58:47] 🔴 ⚙ CAVEMAN:full · PONYTAIL:full
+[09:58:47] 🔴 ✗ ERROR 400 · codebuddy-cn/minimax-m3.1-flash · 626ms URL: https://copilot.tencent.com/v2/chat/completions [400]: [11128] Illegal API invocation from an unapproved channel
+❌ codebuddy-cn [400]: [400]: [11128] Illegal API invocation from an unapproved channel
+[09:58:47] ⚠️ [AUTH] codebuddy-cn | channel blocked for 60s (strike 40) — aborting account fallback
+[09:58:47] ⚠️ [CHAT] [codebuddy-cn/minimax-m3.1-flash] [400]: [11128] Illegal API invocation from an unapproved channel (channel blocked, reset after 1m)
+[09:58:47] ⚠️ [COMBO] Model cbcn/minimax-m3.1-flash failed, trying next {"status":400}
+[09:58:47] ℹ️ [COMBO] Trying model 5/15: cbai/deepseek-v4.1-flash
+[09:58:47] ⚠️ [AUTH] No credentials for codebuddy-intl
+[09:58:47] ⚠️ [AUTH] No active credentials for provider: codebuddy-intl
+[09:58:47] ⚠️ [COMBO] Model cbai/deepseek-v4.1-flash failed, trying next {"status":404}
+[09:58:47] ℹ️ [COMBO] Trying model 6/15: zcode-cn/glm-5.4
+[09:58:47] ⚠️ [AUTH] No credentials for zcode-cn
+[09:58:47] ⚠️ [AUTH] No active credentials for provider: zcode-cn
+[09:58:47] ⚠️ [COMBO] Model zcode-cn/glm-5.4 failed, trying next {"status":404}
+[09:58:47] ℹ️ [COMBO] Trying model 7/15: cbai/glm-5.3-flash
+[09:58:47] ⚠️ [AUTH] No credentials for codebuddy-intl
+[09:58:47] ⚠️ [AUTH] No active credentials for provider: codebuddy-intl
+[09:58:47] ⚠️ [COMBO] Model cbai/glm-5.3-flash failed, trying next {"status":404}
+[09:58:47] ℹ️ [COMBO] Trying model 8/15: qdc/qfmodel
+[09:58:47] 🟢 ▶ POST daily → qoder-cn/qfmodel · FMT: openai→openai · STREAM · 12 MSG · 15 TOOL · ACC:Qoder-molangzaishi@qq.com
+[RTK] saved 23359B / 31617B (73.9%) via [git-status,dedup-log] hits=5
+[09:58:47] 🟢 ⚙ CAVEMAN:full · PONYTAIL:full
+[09:58:49] ℹ️ [QODER] qfmodel queued upstream (depth ~60s); standing in line round 1/2
+[09:59:49] ℹ️ [TOKEN_REFRESH] Refreshing provider credentials proactively {"provider":"minimax-code","expiresIn":346,"refreshLeadMs":600000,"lastRefreshAt":"2026-12-14T14:05:36.068Z"}
+[09:59:49] ⚠️ [TOKEN_REFRESH] Failed to refresh MiniMax Code token (minimax-code) {"status":400,"error":"{\"error\":\"invalid_grant\",\"error_description\":\"this refresh token can no longer be used, start a new authorization\"}","code":"","permanent":false}
+[09:59:49] ℹ️ [BG_TOKEN_REFRESH] Connection refresh finished {"id":"d4b14808-4e89-4075-b5f0-6b26e4d00dbd","email":"MiniMax-19150260860","provider":"minimax-code"}
+[09:59:50] 🟢 ✗ ERROR 429 · qoder-cn/qfmodel · 62289ms URL: https://gateway.qoder.com.cn/algo/api/v2/service/pro/sse/agent_chat_generation?FetchKeys=llm_model_result&AgentId=agent_common&Encode=1 [429]: qoder queue throttle (10605), retry after 60 seconds: {"code":"403","message":"{\"code\":\"10605\",\"message\":\"{\\\"errorCode\\\":0,\\\"isQueued\\\":true,\\\"modelKey\\\":\\\"qfmodel\\\",\\\"queueCount\\\":1,\\\"queueType\\\":\\\"p4\\\",\\\"retryAfterSeconds\\\":60,\\\"serviceAvailable\\\":true,\\\"subCode\\\":\\\"RESOURCE_LIMIT\\\",\\\"waitTime\\\":60}\",\"subCode\":\"RESOURCE_LIMIT\"}"}
+[09:59:50] ⚠️ [AUTH] Qoder-molangzaishi@qq.com locked modelLock_qfmodel for 300s [429]
+❌ qoder-cn [429]: [429]: qoder queue throttle (10605), retry after 60 seconds: {"code":"403","message":"{\"code\":\"10605\",\"message\":\"{\\\"errorCode\\\":0,\\\"isQueued\\\":true,\\\"modelKey\\\":\\\"qfmodel\\\",\\\"queueCount\\\":1,\\\"queueType\\\":\\\"p4\\\",\\\"retryAfterSeconds\\\":60,\\\"serviceAvailable\\\":true,\\\"subCode\\\":\\\"RESOURCE_LIMIT\\\",\\\"waitTime\\\":60}\",\"subCode\":\"RESOURCE_LIMIT\"}"}
+[09:59:50] ⚠️ [FALLBACK] ⇄ ACC:Qoder-molangzaishi@qq.com UNAVAILABLE (429) → NEXT ACCOUNT
+[09:59:50] 🟣 ▶ POST daily → qoder-cn/qfmodel · FMT: openai→openai · STREAM · 12 MSG · 15 TOOL · ACC:Qoder-nick4157918876
+[RTK] saved 23359B / 31617B (73.9%) via [git-status,dedup-log] hits=5
+[09:59:50] 🟣 ⚙ CAVEMAN:full · PONYTAIL:full
+[09:59:50] 🟣 ✗ ERROR 429 · qoder-cn/qfmodel · 399ms URL: https://gateway.qoder.com.cn/algo/api/v2/service/pro/sse/agent_chat_generation?FetchKeys=llm_model_result&AgentId=agent_common&Encode=1 [429]: [429] qoder qfmodel is still queued upstream (global per-model queue, est. clear ~60s; all accounts share it) — skipping re-attempt, retry after 60 seconds
+[09:59:50] ⚠️ [AUTH] Qoder-nick4157918876 locked modelLock_qfmodel for 300s [429]
+❌ qoder-cn [429]: [429]: [429] qoder qfmodel is still queued upstream (global per-model queue, est. clear ~60s; all accounts share it) — skipping re-attempt, retry after 60 seconds
+[09:59:50] ⚠️ [FALLBACK] ⇄ ACC:Qoder-nick4157918876 UNAVAILABLE (429) → NEXT ACCOUNT
+[09:59:50] ⚠️ [AUTH] qoder-cn | all 2 accounts locked for qfmodel (reset after 5m) | lastError=[429]: qoder queue throttle (10605), retry after 6
+[09:59:50] ⚠️ [CHAT] [qoder-cn/qfmodel] [429]: [429] qoder qfmodel is still queued upstream (global per-model queue, est. clear ~60s; all accounts share it) — skipping re-attempt, retry after 60 seconds (reset after 5m)
+[09:59:50] ⚠️ [COMBO] Model qdc/qfmodel failed, trying next {"status":429}
+[09:59:50] ℹ️ [COMBO] Trying model 9/15: qd/gfmodel
+[09:59:50] 🔵 ▶ POST daily → qoder/gfmodel · FMT: openai→openai · STREAM · 12 MSG · 15 TOOL · ACC:赵修曌
+[RTK] saved 23359B / 31617B (73.9%) via [git-status,dedup-log] hits=5
+[09:59:50] 🔵 ⚙ CAVEMAN:full · PONYTAIL:full
+[09:59:50] ℹ️ [PROXY] QODER | gfmodel | conn=赵修曌 | pool=1334509d-9a7d-4312-af68-f243bccc854c | url=http://127.0.0.1:7897
+[09:59:51] ℹ️ [TOKEN_REFRESH] Refreshing provider credentials proactively {"provider":"minimax-code","expiresIn":346,"refreshLeadMs":600000,"lastRefreshAt":"2026-12-14T14:05:37.869Z"}
+[09:59:51] ⚠️ [TOKEN_REFRESH] Failed to refresh MiniMax Code token (minimax-code) {"status":400,"error":"{\"error\":\"invalid_grant\",\"error_description\":\"this refresh token can no longer be used, start a new authorization\"}","code":"","permanent":false}
+[09:59:51] ℹ️ [BG_TOKEN_REFRESH] Connection refresh finished {"id":"52eeb791-2732-4f2d-8af5-3081b742c7a4","email":"MiniMax-18784012064","provider":"minimax-code"}
+[09:59:54] ℹ️ [QODER] gfmodel queued upstream (depth ~60s); standing in line round 1/2
+[10:01:02] ℹ️ [COMBO] Model qd/gfmodel streaming (HTTP 200)
+[10:01:05] ℹ️ [COMBO] Model qd/gfmodel succeeded
+[10:01:05] 🔵 📊 DONE 74754ms · TTFT 72146ms · IN 49274 (CACHE ↻64) · OUT 122
+[10:02:07] 🟤 📊 DONE 381150ms · TTFT 13238ms · IN 61247 (CACHE ↻59904) · OUT 16000
+[10:02:07] 🔍 STREAM-CANCEL cancel reason=ResponseAborted | firstByteSeen=true | keepalivesSent=0 | sawUpstreamDone=true | sinceStart=381154ms
+[10:02:07] ✅ STREAM-CANCEL after upstream [DONE] — treating as normal completion (client closed post-sentinel)
+[10:02:07] 🔍 STREAM-ERR name=TypeError | msg=Invalid state: Controller is already closed | firstByteSeen=true | keepalivesSent=0 | wasConnected=false | sinceStart=381155ms
+[10:04:49] ℹ️ [TOKEN_REFRESH] Refreshing provider credentials proactively {"provider":"minimax-code","expiresIn":46,"refreshLeadMs":600000,"lastRefreshAt":"2026-12-14T14:05:36.068Z"}
+[10:04:49] ⚠️ [TOKEN_REFRESH] Failed to refresh MiniMax Code token (minimax-code) {"status":400,"error":"{\"error\":\"invalid_grant\",\"error_description\":\"this refresh token can no longer be used, start a new authorization\"}","code":"","permanent":false}
+[10:04:49] ℹ️ [BG_TOKEN_REFRESH] Connection refresh finished {"id":"d4b14808-4e89-4075-b5f0-6b26e4d00dbd","email":"MiniMax-19150260860","provider":"minimax-code"}
+[10:04:51] ℹ️ [TOKEN_REFRESH] Refreshing provider credentials proactively {"provider":"minimax-code","expiresIn":46,"refreshLeadMs":600000,"lastRefreshAt":"2026-12-14T14:05:37.869Z"}
+[10:04:51] ⚠️ [TOKEN_REFRESH] Failed to refresh MiniMax Code token (minimax-code) {"status":400,"error":"{\"error\":\"invalid_grant\",\"error_description\":\"this refresh token can no longer be used, start a new authorization\"}","code":"","permanent":false}
+[10:04:51] ℹ️ [BG_TOKEN_REFRESH] Connection refresh finished {"id":"52eeb791-2732-4f2d-8af5-3081b742c7a4","email":"MiniMax-18784012064","provider":"minimax-code"}
+[10:09:49] ℹ️ [TOKEN_REFRESH] Refreshing provider credentials proactively {"provider":"minimax-code","expiresIn":-254,"refreshLeadMs":600000,"lastRefreshAt":"2026-12-14T14:05:36.068Z"}
+[10:09:49] ⚠️ [TOKEN_REFRESH] Failed to refresh MiniMax Code token (minimax-code) {"status":400,"error":"{\"error\":\"invalid_grant\",\"error_description\":\"this refresh token can no longer be used, start a new authorization\"}","code":"","permanent":false}
+[10:09:49] ℹ️ [BG_TOKEN_REFRESH] Connection refresh finished {"id":"d4b14808-4e89-4075-b5f0-6b26e4d00dbd","email":"MiniMax-19150260860","provider":"minimax-code"}
+[10:09:51] ℹ️ [TOKEN_REFRESH] Refreshing provider credentials proactively {"provider":"minimax-code","expiresIn":-254,"refreshLeadMs":600000,"lastRefreshAt":"2026-12-14T14:05:37.869Z"}
+[10:09:51] ⚠️ [TOKEN_REFRESH] Failed to refresh MiniMax Code token (minimax-code) {"status":400,"error":"{\"error\":\"invalid_grant\",\"error_description\":\"this refresh token can no longer be used, start a new authorization\"}","code":"","permanent":false}
+[10:09:51] ℹ️ [BG_TOKEN_REFRESH] Connection refresh finished {"id":"52eeb791-2732-4f2d-8af5-3081b742c7a4","email":"MiniMax-18784012064","provider":"minimax-code"}
+TOKEN_REFRESH Failed to refresh MiniMax Code token (minimax-code) {"status":400,"error":"{\"error\":\"invalid_grant\",\"error_description\":\"this refresh token can no longer be used, start a new authorization\"}","code":"","permanent":false}
+[10:14:49] ℹ️ [TOKEN_REFRESH] Refreshing provider credentials proactively {"provider":"minimax-code","expiresIn":-554,"refreshLeadMs":600000,"lastRefreshAt":"2026-12-14T14:05:36.068Z"}
+[10:14:49] ⚠️ [TOKEN_REFRESH] Failed to refresh MiniMax Code token (minimax-code) {"status":400,"error":"{\"error\":\"invalid_grant\",\"error_description\":\"this refresh token can no longer be used, start a new authorization\"}","code":"","permanent":false}
+[10:14:49] ℹ️ [BG_TOKEN_REFRESH] Connection refresh finished {"id":"d4b14808-4e89-4075-b5f0-6b26e4d00dbd","email":"MiniMax-19150260860","provider":"minimax-code"}
+TOKEN_REFRESH Reusing recent refresh result for minimax-code
+TOKEN_REFRESH Failed to refresh MiniMax Code token (minimax-code) {"status":400,"error":"{\"error\":\"invalid_grant\",\"error_description\":\"this refresh token can no longer be used, start a new authorization\"}","code":"","permanent":false}
+TOKEN_REFRESH Reusing recent refresh result for minimax-code
+[10:14:51] ℹ️ [TOKEN_REFRESH] Refreshing provider credentials proactively {"provider":"minimax-code","expiresIn":-554,"refreshLeadMs":600000,"lastRefreshAt":"2026-12-14T14:05:37.869Z"}
+[10:14:51] ⚠️ [TOKEN_REFRESH] Failed to refresh MiniMax Code token (minimax-code) {"status":400,"error":"{\"error\":\"invalid_grant\",\"error_description\":\"this refresh token can no longer be used, start a new authorization\"}","code":"","permanent":false}
+[10:14:51] ℹ️ [BG_TOKEN_REFRESH] Connection refresh finished {"id":"52eeb791-2732-4f2d-8af5-3081b742c7a4","email":"MiniMax-18784012064","provider":"minimax-code"}
+[10:19:49] ℹ️ [TOKEN_REFRESH] Refreshing provider credentials proactively {"provider":"minimax-code","expiresIn":-854,"refreshLeadMs":600000,"lastRefreshAt":"2026-12-14T14:05:36.068Z"}
+[10:19:49] ⚠️ [TOKEN_REFRESH] Failed to refresh MiniMax Code token (minimax-code) {"status":400,"error":"{\"error\":\"invalid_grant\",\"error_description\":\"this refresh token can no longer be used, start a new authorization\"}","code":"","permanent":false}
+[10:19:49] ℹ️ [BG_TOKEN_REFRESH] Connection refresh finished {"id":"d4b14808-4e89-4075-b5f0-6b26e4d00dbd","email":"MiniMax-19150260860","provider":"minimax-code"}
+[10:19:51] ℹ️ [TOKEN_REFRESH] Refreshing provider credentials proactively {"provider":"minimax-code","expiresIn":-854,"refreshLeadMs":600000,"lastRefreshAt":"2026-12-14T14:05:37.869Z"}
+[10:19:51] ⚠️ [TOKEN_REFRESH] Failed to refresh MiniMax Code token (minimax-code) {"status":400,"error":"{\"error\":\"invalid_grant\",\"error_description\":\"this refresh token can no longer be used, start a new authorization\"}","code":"","permanent":false}
+[10:19:51] ℹ️ [BG_TOKEN_REFRESH] Connection refresh finished {"id":"52eeb791-2732-4f2d-8af5-3081b742c7a4","email":"MiniMax-18784012064","provider":"minimax-code"}
