@@ -17,9 +17,9 @@ import Tooltip from "@/shared/components/Tooltip";
 // 全局通知用于保存、分析和错误反馈。
 import { useNotificationStore } from "@/store/notificationStore";
 // 通用弹窗组件：生成策略问题列表用（default export）。
-import Modal from "@/shared/components/Modal";
-// 可达性结果展示 + 默认基座分 fallback（用于适配器候选筛选）。
-import { buildCapabilityScores } from "@/lib/optimizer/capabilityScore";
+import Modal, { ConfirmModal } from "@/shared/components/Modal";
+// 可达性结果展示 + 默认基座分 fallback（用于适配器候选筛选与模型评分）。
+import { aggregateModelCapabilityScores, buildCapabilityScores } from "@/lib/optimizer/capabilityScore";
 
 // 后端固定错误消息：中文原文对应英文语义 key，再由语言包翻译成当前语言。
 const SERVER_MESSAGE_KEYS = {
@@ -522,8 +522,53 @@ function formatRelative(value, now) {
   return date.toLocaleDateString("zh-CN");
 }
 
+// 统一的 0-100 评分徽标；无评分显示占位，不猜测分数。
+function ScoreBadge({ score }) {
+  // 缺失分数保持中性占位。
+  if (score == null || !Number.isFinite(Number(score))) {
+    return <span className="shrink-0 rounded bg-surface-3 px-1.5 py-0.5 text-[10px] tabular-nums text-text-muted">—</span>;
+  }
+  // 80 以上绿色，50 以上琥珀色，其余红色。
+  const tone = score >= 80 ? "bg-green-500/15 text-green-600" : score >= 50 ? "bg-amber-500/15 text-amber-600" : "bg-red-500/10 text-red-500";
+  return <span className={`shrink-0 rounded px-1.5 py-0.5 text-[10px] font-medium tabular-nums ${tone}`}>{Math.round(score)}</span>;
+}
+
+// 按供应商分组的紧凑模型网格：探针、手动勾选和适配器候选共用，去掉列表内部滚动条。
+function GroupedModelGrid({ items, emptyText, renderItem, columns = "sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4" }) {
+  // 按供应商分组并保持稳定排序。
+  const groups = useMemo(() => {
+    const map = new Map();
+    for (const item of items) {
+      const provider = item.provider || String(item.id || "").split("/")[0] || "—";
+      if (!map.has(provider)) map.set(provider, []);
+      map.get(provider).push(item);
+    }
+    return [...map.entries()].sort(([left], [right]) => String(left).localeCompare(String(right)));
+  }, [items]);
+  // 空列表给出统一空态。
+  if (!items.length) {
+    return <div className="rounded-xl border border-dashed border-border px-4 py-6 text-center text-xs text-text-muted">{emptyText}</div>;
+  }
+  // 每个供应商一段标题 + 多列紧凑行。
+  return (
+    <div className="space-y-3">
+      {groups.map(([provider, list]) => (
+        <div key={provider}>
+          <div className="mb-1 flex items-center gap-2 text-[11px] text-text-muted">
+            <span className="font-medium text-text-main">{provider}</span>
+            <span className="rounded bg-surface-3 px-1.5 py-0.5 tabular-nums">{list.length}</span>
+          </div>
+          <div className={`grid grid-cols-1 gap-1.5 ${columns}`}>
+            {list.map((item) => renderItem(item))}
+          </div>
+        </div>
+      ))}
+    </div>
+  );
+}
+
 // 可搜索的模型多选列表，评估和组合工作台各自维护独立勾选。
-function ModelPicker({ models, selected, onChange, maxHeight = "max-h-60", showSkills = false }) {
+function ModelPicker({ models, selected, onChange }) {
   // 搜索词只影响当前可见项，不影响已选模型。
   const [query, setQuery] = useState("");
   // 规范化搜索关键词。
@@ -569,34 +614,32 @@ function ModelPicker({ models, selected, onChange, maxHeight = "max-h-60", showS
           <button type="button" className="hover:text-text-main" onClick={() => onChange([])} disabled={!selected.length}>{translate("Clear")}</button>
         </div>
       </div>
-      <div className={`${maxHeight} space-y-0.5 overflow-y-auto rounded-xl border border-border p-1.5 custom-scrollbar`}>
-        {filtered.map((model) => (
-          <label key={model.id} className="flex cursor-pointer items-start gap-2 rounded-lg px-2 py-1.5 text-xs text-text-main hover:bg-surface-2">
-            <input
-              type="checkbox"
-              className="mt-0.5 size-3.5 shrink-0 accent-brand-500"
-              checked={selected.includes(model.id)}
-              onChange={(event) => onChange(event.target.checked ? [...selected, model.id] : selected.filter((id) => id !== model.id))}
-            />
-            <span className="min-w-0 flex-1">
-              <span className="flex items-center gap-2">
-                <span className="min-w-0 flex-1 truncate" title={model.id}>{model.id}</span>
-                {model.authorized ? <span className="shrink-0 rounded bg-brand-500/10 px-1.5 py-0.5 text-[10px] text-brand-600">{translate("Authorized combo")}</span> : null}
-              </span>
-              {showSkills && model.skills?.length ? (
-                <span className="mt-1 flex flex-wrap gap-1">
-                  {model.skills.slice(0, 5).map((skill) => (
-                    <span key={`${skill.capability}-${skill.level}`} title={skill.level === "reused" ? `${translate("Referenced from")} ${skill.sourceModel}` : undefined} className="rounded bg-surface-3 px-1.5 py-0.5 text-[10px] text-text-muted">
-                      {translate(SKILL_LABELS[skill.capability]) || skill.capability} · {translate(SKILL_LEVELS[skill.level]?.label) || skill.level}
-                    </span>
-                  ))}
+      <GroupedModelGrid
+        items={filtered}
+        emptyText={translate("No matching models. Try a different search term.")}
+        renderItem={(model) => {
+          // 供应商内模型名用于紧凑展示，完整 ID 保留在 title 中。
+          const leaf = model.id.split("/").slice(1).join("/") || model.id;
+          return (
+            <label key={model.id} className={`flex cursor-pointer items-center gap-2 rounded-lg border px-2 py-1.5 text-[11px] ${selected.includes(model.id) ? "border-brand-500/40 bg-brand-500/5" : "border-border-subtle bg-surface"}`}>
+              <input
+                type="checkbox"
+                className="size-3.5 shrink-0 accent-brand-500"
+                checked={selected.includes(model.id)}
+                onChange={(event) => onChange(event.target.checked ? [...selected, model.id] : selected.filter((id) => id !== model.id))}
+              />
+              <span className="min-w-0 flex-1">
+                <span className="flex items-center gap-1.5">
+                  <span className="truncate font-medium text-text-main" title={model.id}>{leaf}</span>
+                  {model.authorized ? <span className="shrink-0 rounded bg-brand-500/10 px-1 py-0.5 text-[10px] text-brand-600">{translate("Authorized combo")}</span> : null}
+                  <ScoreBadge score={model.compositeScore} />
                 </span>
-              ) : null}
-            </span>
-          </label>
-        ))}
-        {!filtered.length ? <div className="px-3 py-8 text-center text-xs text-text-muted">{translate("No matching models. Try a different search term.")}</div> : null}
-      </div>
+                <span className="block truncate text-[10px] text-text-muted" title={model.id}>{model.id}</span>
+              </span>
+            </label>
+          );
+        }}
+      />
     </div>
   );
 }
@@ -682,6 +725,10 @@ export default function OptimizerClient() {
   const [logImportContent, setLogImportContent] = useState("");
   const [logImportBusy, setLogImportBusy] = useState(false);
   const loadSequence = useRef(0);
+  // 全部探测的取消标记；只阻止后续批次。
+  const probeCancelRef = useRef(false);
+  // 统一确认弹窗状态：{ title, message, confirmText, variant, resolve }。
+  const [confirmDialog, setConfirmDialog] = useState(null);
   // 获取全局通知方法，store action 本身保持稳定。
   const addNotification = useNotificationStore((state) => state.addNotification);
 
@@ -705,6 +752,19 @@ export default function OptimizerClient() {
       });
     }
     return payload;
+  }, []);
+
+  // 统一确认弹窗：返回 Promise<boolean>，替代浏览器原生 confirm。
+  const askConfirm = useCallback((options) => new Promise((resolve) => {
+    setConfirmDialog({ variant: "primary", confirmText: translate("Confirm"), ...options, resolve });
+  }), []);
+
+  // 关闭确认弹窗并回传用户选择。
+  const settleConfirm = useCallback((value) => {
+    setConfirmDialog((current) => {
+      current?.resolve?.(value);
+      return null;
+    });
   }, []);
 
   // 调用导入端点把文件或粘贴文本追加到 consoleLogBuffer。
@@ -998,8 +1058,13 @@ export default function OptimizerClient() {
   };
 
   // 立即分析日志；显式申请应用运行时策略，使总开关关闭时手动分析仍可生成活动动作。
-  const analyze = () => {
-    if (!window.confirm(translate("Analyze the current console buffer? After the summary is saved, the analyzed live logs are cleared (date archives are kept). Executable suggestions also create temporary runtime policies. Continue?"))) return;
+  const analyze = async () => {
+    const confirmed = await askConfirm({
+      title: translate("Analyze now"),
+      message: translate("Analyze the current console buffer? After the summary is saved, the analyzed live logs are cleared (date archives are kept). Executable suggestions also create temporary runtime policies. Continue?"),
+      confirmText: translate("Analyze now"),
+    });
+    if (!confirmed) return;
     setBusy("analyze");
     request("/api/optimizer/analyze", { method: "POST", body: JSON.stringify({ force: true, apply: true }) })
       .then((payload) => {
@@ -1018,8 +1083,17 @@ export default function OptimizerClient() {
   };
 
   // 执行动作的提前恢复或撤销。
-  const actionRequest = (id, mode) => {
-    if (mode === "undo" && !window.confirm(translate("Undo this runtime policy? Combo members and manual disables are not modified."))) return;
+  const actionRequest = async (id, mode) => {
+    // 撤销需要确认；提前恢复不弹确认，避免误触阻断正常恢复。
+    if (mode === "undo") {
+      const confirmed = await askConfirm({
+        title: translate("Undo"),
+        message: translate("Undo this runtime policy? Combo members and manual disables are not modified."),
+        confirmText: translate("Undo"),
+        variant: "danger",
+      });
+      if (!confirmed) return;
+    }
     setBusy(`action-${id}-${mode}`);
     request(`/api/optimizer/actions/${encodeURIComponent(id)}`, { method: "PATCH", body: JSON.stringify({ mode }) })
       .then(() => {
@@ -1031,16 +1105,28 @@ export default function OptimizerClient() {
   };
 
   // 删除单条摘要。
-  const deleteRun = (id) => {
-    if (!window.confirm(translate("Delete this summary? Executed actions and audit records are kept."))) return;
+  const deleteRun = async (id) => {
+    const confirmed = await askConfirm({
+      title: translate("Delete summary"),
+      message: translate("Delete this summary? Executed actions and audit records are kept."),
+      confirmText: translate("Delete summary"),
+      variant: "danger",
+    });
+    if (!confirmed) return;
     request(`/api/optimizer/runs/${encodeURIComponent(id)}`, { method: "DELETE" })
       .then(() => load({ silent: true }))
       .catch((error) => notify("error", error.message, translate("Delete failed")));
   };
 
   // 清空全部摘要。
-  const clearRuns = () => {
-    if (!window.confirm(translate("Clear all run summaries? Active actions and assessment records are not deleted."))) return;
+  const clearRuns = async () => {
+    const confirmed = await askConfirm({
+      title: translate("Clear run summaries"),
+      message: translate("Clear all run summaries? Active actions and assessment records are not deleted."),
+      confirmText: translate("Clear run summaries"),
+      variant: "danger",
+    });
+    if (!confirmed) return;
     request("/api/optimizer/runs", { method: "DELETE" })
       .then(() => {
         notify("success", translate("Run summaries cleared"));
@@ -1050,7 +1136,7 @@ export default function OptimizerClient() {
   };
 
   // 启动模型评估。
-  const evaluate = () => {
+  const evaluate = async () => {
     // 禁用或不在当前可路由目录中的模型不能发起计费探针；服务端还会再次校验。
     const enabledIds = new Set((data?.models || []).filter((model) => !model.disabled).map((model) => model.id));
     const runnableModels = selectedModels.filter((id) => enabledIds.has(id));
@@ -1059,8 +1145,12 @@ export default function OptimizerClient() {
       return;
     }
     // 探针区域不再提供全量评估开关；每个勾选的供应商模型都直接评估自身可达性。
-    const confirmation = `${translate("Will test")} ${runnableModels.length} ${translate("models; each runs one lightweight text request and consumes real model usage. Continue?")}`;
-    if (!window.confirm(confirmation)) return;
+    const confirmed = await askConfirm({
+      title: translate("Evaluate selected models"),
+      message: `${translate("Will test")} ${runnableModels.length} ${translate("models; each runs one lightweight text request and consumes real model usage. Continue?")}`,
+      confirmText: translate("Evaluate selected models"),
+    });
+    if (!confirmed) return;
     setBusy("evaluate");
     request("/api/optimizer/evaluate", { method: "POST", body: JSON.stringify({ models: runnableModels }) })
       .then((payload) => {
@@ -1076,7 +1166,7 @@ export default function OptimizerClient() {
       .finally(() => setBusy(""));
   };
 
-  // 全部探测：分批循环所有启用模型，显示进度，保留单个探测入口。
+  // 全部探测：分批循环所有启用模型，显示总进度，支持取消和单批失败继续。
   const evaluateAll = async () => {
     // 只探测当前可路由且未手动禁用的模型。
     const enabledIds = (data?.models || []).filter((model) => !model.disabled).map((model) => model.id);
@@ -1084,39 +1174,60 @@ export default function OptimizerClient() {
       notify("error", translate("Select at least one enabled model first"), translate("Cannot start the evaluation"));
       return;
     }
-    const confirmation = `${translate("Will test")} ${enabledIds.length} ${translate("models; each runs one lightweight text request and consumes real model usage. Continue?")}`;
-    if (!window.confirm(confirmation)) return;
+    const confirmed = await askConfirm({
+      title: translate("Probe all models"),
+      message: `${translate("Will test")} ${enabledIds.length} ${translate("models; each runs one lightweight text request and consumes real model usage. Continue?")}`,
+      confirmText: translate("Probe all models"),
+    });
+    if (!confirmed) return;
+    // 重置取消标记，允许用户中途停止后续批次。
+    probeCancelRef.current = false;
     setBusy("evaluate-all");
     setProbeProgress({ done: 0, total: enabledIds.length });
     // 统计实际完成的探针数。
     let completed = 0;
+    // 统计失败批次，失败后继续下一批而不是中断全部。
+    let failedBatches = 0;
     // 每批 12 个：既能更新进度，又不会产生过多运行记录。
     const chunkSize = 12;
+    let attempted = 0;
     try {
       for (let start = 0; start < enabledIds.length; start += chunkSize) {
-        const chunk = enabledIds.slice(start, start + chunkSize);
-        // 单次探测按并发 3、瞬时错误重试 1 次执行，并放宽本次模型上限。
+      // 用户取消后不再发起新批次。
+      if (probeCancelRef.current) break;
+      const chunk = enabledIds.slice(start, start + chunkSize);
+      try {
+        // 单次探测按并发 3、瞬时错误重试 1 次执行，并放宽本次模型上限，确保整批覆盖。
         const payload = await request("/api/optimizer/evaluate", {
           method: "POST",
           body: JSON.stringify({ models: chunk, maxModels: chunk.length, concurrency: 3, retries: 1 }),
         });
         completed += payload.results?.length || 0;
-        setProbeProgress({ done: Math.min(start + chunk.length, enabledIds.length), total: enabledIds.length });
-        // 每批后刷新卡片，让用户看到已完成的探针结果。
-        await load({ silent: true });
-        // 限流熔断时停止后续批次，避免继续撞击供应商。
-        if (payload.stoppedReason) {
-          notify("warning", `${translate("Probe stopped")}: ${payload.stoppedReason}`);
-          break;
-        }
+        // 限流熔断只影响本批，记录后继续下一批，保证最终覆盖全部可用模型。
+        if (payload.stoppedReason) notify("warning", `${translate("Probe stopped")}: ${payload.stoppedReason}`);
+      } catch (error) {
+        // 单批失败不阻断后续批次，保留已完成的探针结果。
+        failedBatches += 1;
+        notify("error", `${error.message} (${translate("Batch failed, continuing")})`, translate("Evaluation failed"));
       }
-      notify("success", `${translate("Evaluation complete")}: ${completed}/${enabledIds.length}`);
-    } catch (error) {
-      notify("error", error.message, translate("Evaluation failed"));
+      attempted += chunk.length;
+      setProbeProgress({ done: Math.min(attempted, enabledIds.length), total: enabledIds.length });
+      // 每批后刷新卡片，让用户看到已完成的探针结果。
+      await load({ silent: true });
+      }
+      // 区分完成、失败批次和用户取消三种结果。
+      const summaryText = `${translate("Evaluation complete")}: ${completed}/${enabledIds.length}${failedBatches ? `, ${translate("failed batches")}: ${failedBatches}` : ""}${probeCancelRef.current ? `, ${translate("cancelled")}` : ""}`;
+      notify(failedBatches || probeCancelRef.current ? "warning" : "success", summaryText);
     } finally {
       setBusy("");
       setProbeProgress(null);
     }
+  };
+
+  // 取消全部探测：只停止后续批次，当前批次仍会完成并落库。
+  const cancelEvaluateAll = () => {
+    probeCancelRef.current = true;
+    notify("info", translate("Cancelling after the current batch…"));
   };
 
   // 一键禁用/启用单个模型并持久化；禁用的模型不参与探针、组合生成和建议。
@@ -1304,6 +1415,9 @@ export default function OptimizerClient() {
       .slice(0, 8);
   }, [data]);
 
+  // 评估分数映射用于给三处模型列表显示综合分。
+  const assessmentScoreMap = useMemo(() => aggregateModelCapabilityScores(data?.assessments || []), [data?.assessments]);
+
   // 模型列表优先标记授权组合成员，同时保留完整可路由目录。
   const modelOptions = useMemo(() => {
     const map = new Map();
@@ -1312,8 +1426,11 @@ export default function OptimizerClient() {
       const existing = map.get(model);
       map.set(model, existing ? { ...existing, authorized: true } : { id: model, provider: "combo", authorized: true });
     }
-    return [...map.values()].sort((a, b) => a.id.localeCompare(b.id));
-  }, [data?.models, authorizedModels]);
+    // 为每个模型附加综合分：优先最近评估，缺失时使用内置基座分 fallback。
+    return [...map.values()]
+      .map((model) => ({ ...model, compositeScore: buildCapabilityScores(assessmentScoreMap, model.id, model.provider || "").composite }))
+      .sort((a, b) => a.id.localeCompare(b.id));
+  }, [data?.models, authorizedModels, assessmentScoreMap]);
 
   // 授权组合搜索过滤。
   const filteredCombos = useMemo(() => {
@@ -1352,14 +1469,18 @@ export default function OptimizerClient() {
         assessment,
       });
     }
-    const all = [...merged.values()];
+    const all = [...merged.values()].map((model) => ({
+      ...model,
+      // 历史残留模型没有目录评分时按供应商内模型名补算。
+      compositeScore: model.compositeScore ?? buildCapabilityScores(assessmentScoreMap, model.id, model.provider || "").composite,
+    }));
     const hiddenDisabledCount = all.filter((model) => model.disabled).length;
     const keyword = probeQuery.trim().toLowerCase();
     const cards = all
       .filter((model) => showDisabledProbe || !model.disabled)
       .filter((model) => !keyword || model.id.toLowerCase().includes(keyword));
     return { cards, hiddenDisabledCount };
-  }, [modelOptions, probeQuery, latestReachability, showDisabledProbe]);
+  }, [modelOptions, probeQuery, latestReachability, showDisabledProbe, assessmentScoreMap]);
   const probeCards = probeView.cards;
 
   // 运行记录和统计数据。
@@ -2009,10 +2130,17 @@ export default function OptimizerClient() {
           </Card>
 
           <Card
-            title={translate("Active Policies and Recovery")}
+            title={translate("Automatic Temporary Actions")}
             icon="restore"
-            description={translate("Purpose: manual or scheduled analysis turns suggestions into temporary runtime policies. Active policies change pre-request candidate ordering until they expire; Early Restore and Undo end them immediately. They never modify combo configuration or user edits. Recently finished policies are kept below for auditing.")}
+            description={translate("Analysis turns suggestions into temporary runtime actions. They affect pre-request ordering until they expire and never modify combo configuration.")}
           >
+            {/* 与请求策略规则的差异说明：避免用户误以为两处重复展示。 */}
+            <div className="mb-3 space-y-1.5 rounded-xl border border-border-subtle bg-surface-2/40 px-3 py-2.5 text-[11px] leading-5 text-text-muted">
+              <p><span className="font-medium text-text-main">{translate("Long-term rules")}:</span> {translate("provider-level declarations in Request Policies; confirmed by the user and kept until edited.")}</p>
+              <p><span className="font-medium text-text-main">{translate("Temporary actions")}:</span> {translate("generated by analysis for a specific model (pause/reorder), carrying runId, expiry, evidence and an idempotency key.")}</p>
+              <p><span className="font-medium text-text-main">{translate("Recovery and undo")}:</span> {translate("ends an action immediately and records user_override so the same event is not re-applied; combo members and manual disables are never changed.")}</p>
+              <p><span className="font-medium text-text-main">{translate("Audit")}:</span> {translate("finished actions keep their reason and end time below.")}</p>
+            </div>
             <div className="space-y-2">
               {activeActions.map((action) => (
                 <div key={action.id} className="flex flex-col gap-2 rounded-xl border border-border p-3 sm:flex-row sm:items-center sm:justify-between">
@@ -2113,67 +2241,63 @@ export default function OptimizerClient() {
                 </button>
               </div>
             ) : null}
-            {/* 多行多列模型卡片：勾选、状态和延迟直接显示在同一张卡片上。 */}
-            <div className="mt-3 max-h-[420px] overflow-y-auto pr-1 custom-scrollbar">
-              {probeCards.length ? (
-                <div className="grid grid-cols-1 gap-2 sm:grid-cols-2 lg:grid-cols-3">
-                  {probeCards.map((model) => {
-                    const checked = selectedModels.includes(model.id);
-                    const meta = probeStatusMeta(model.assessment?.status);
-                    // 不可路由或手动禁用的模型不能发起计费探针。
-                    const locked = model.disabled;
-                    return (
-                      <label
-                        key={model.id}
-                        className={`flex items-start gap-2 rounded-xl border px-3 py-2.5 text-xs ${locked ? "cursor-not-allowed border-border-subtle bg-surface-2/40 opacity-50" : "cursor-pointer " + (checked ? "border-brand-500/40 bg-brand-500/5" : "border-border bg-surface-2/40")}`}
-                        title={locked ? translate("Manually disabled or not routable; the probe cannot run") : model.id}
-                      >
-                        <input
-                          type="checkbox"
-                          className="mt-0.5 size-3.5 shrink-0 accent-brand-500"
-                          checked={checked}
-                          disabled={locked}
-                          onChange={(event) => setSelectedModels((current) => event.target.checked
-                            ? [...new Set([...current, model.id])]
-                            : current.filter((id) => id !== model.id))}
-                        />
-                        <div className="min-w-0 flex-1">
-                          <div className="break-all font-medium text-text-main">{model.id}</div>
-                          <div className="mt-0.5 flex flex-wrap items-center gap-1 text-[10px] text-text-muted">
-                            <span>{model.provider}</span>
-                            {model.authorized ? <Badge>{translate("Authorized")}</Badge> : null}
-                          </div>
-                          <div className="mt-1 flex items-center gap-2">
-                            <span className={`text-[11px] font-medium ${meta.tone}`}>{meta.emoji} {meta.label}</span>
-                            {/* 一键禁用/启用并持久化；不可路由的模型不提供启用按钮。 */}
-                            {model.notRoutable ? null : (
-                              <button
-                                type="button"
-                                className="ml-auto rounded border border-border px-1.5 py-0.5 text-[10px] text-text-muted hover:border-brand-500/50 hover:text-text-main"
-                                onClick={(event) => {
-                                  // 阻止 label 的勾选行为，只执行禁用/启用。
-                                  event.preventDefault();
-                                  event.stopPropagation();
-                                  toggleModelDisabled(model);
-                                }}
-                              >
-                                {model.disabled ? translate("Enable") : translate("Disable")}
-                              </button>
-                            )}
-                          </div>
-                          <div className="mt-0.5 text-[10px] tabular-nums text-text-muted">
-                            {translate("Latency (ms)")} {model.assessment?.latencyMs ?? "—"}
-                          </div>
-                        </div>
-                      </label>
-                    );
-                  })}
-                </div>
-              ) : (
-                <div className="rounded-xl border border-dashed border-border px-6 py-8 text-center text-xs leading-5 text-text-muted">
-                  {translate("No matching models. Try a different search term.")}
-                </div>
-              )}
+            {/* 按供应商分组的紧凑列表：不再使用内部滚动条，交给页面滚动。 */}
+            <div className="mt-3">
+              <GroupedModelGrid
+                items={probeCards}
+                emptyText={translate("No matching models. Try a different search term.")}
+                renderItem={(model) => {
+                  const checked = selectedModels.includes(model.id);
+                  const meta = probeStatusMeta(model.assessment?.status);
+                  // 不可路由或手动禁用的模型不能发起计费探针。
+                  const locked = model.disabled;
+                  // 供应商内模型名用于紧凑展示。
+                  const leaf = model.id.split("/").slice(1).join("/") || model.id;
+                  return (
+                    <label
+                      key={model.id}
+                      className={`flex items-center gap-2 rounded-lg border px-2 py-1.5 text-[11px] ${locked ? "cursor-not-allowed border-border-subtle bg-surface-2/40 opacity-50" : "cursor-pointer " + (checked ? "border-brand-500/40 bg-brand-500/5" : "border-border-subtle bg-surface")}`}
+                      title={locked ? translate("Manually disabled or not routable; the probe cannot run") : model.id}
+                    >
+                      <input
+                        type="checkbox"
+                        className="size-3.5 shrink-0 accent-brand-500"
+                        checked={checked}
+                        disabled={locked}
+                        onChange={(event) => setSelectedModels((current) => event.target.checked
+                          ? [...new Set([...current, model.id])]
+                          : current.filter((id) => id !== model.id))}
+                      />
+                      <span className="min-w-0 flex-1">
+                        <span className="flex items-center gap-1.5">
+                          <span className="truncate font-medium text-text-main" title={model.id}>{leaf}</span>
+                          {model.authorized ? <Badge>{translate("Authorized")}</Badge> : null}
+                          <ScoreBadge score={model.compositeScore} />
+                        </span>
+                        <span className="mt-0.5 flex items-center gap-1.5 text-[10px] text-text-muted">
+                          <span className={`font-medium ${meta.tone}`}>{meta.emoji} {meta.label}</span>
+                          <span className="tabular-nums">{model.assessment?.latencyMs ?? "—"} ms</span>
+                        </span>
+                      </span>
+                      {/* 一键禁用/启用并持久化；不可路由的模型不提供启用按钮。 */}
+                      {model.notRoutable ? null : (
+                        <button
+                          type="button"
+                          className="shrink-0 rounded border border-border px-1.5 py-0.5 text-[10px] text-text-muted hover:border-brand-500/50 hover:text-text-main"
+                          onClick={(event) => {
+                            // 阻止 label 的勾选行为，只执行禁用/启用。
+                            event.preventDefault();
+                            event.stopPropagation();
+                            toggleModelDisabled(model);
+                          }}
+                        >
+                          {model.disabled ? translate("Enable") : translate("Disable")}
+                        </button>
+                      )}
+                    </label>
+                  );
+                }}
+              />
             </div>
             <div className="mt-3 flex flex-wrap items-center gap-2">
               <Button loading={busy === "evaluate"} onClick={evaluate}>
@@ -2187,6 +2311,9 @@ export default function OptimizerClient() {
                 <span className="text-[11px] tabular-nums text-text-muted">
                   {translateTemplate("Progress {done}/{total}", { done: probeProgress.done, total: probeProgress.total })}
                 </span>
+              ) : null}
+              {busy === "evaluate-all" ? (
+                <Button size="sm" variant="ghost" onClick={cancelEvaluateAll}>{translate("Cancel")}</Button>
               ) : null}
               <span className="text-[11px] leading-5 text-text-muted">{translate("One lightweight text request per selected model; results update on the same cards.")}</span>
             </div>
@@ -2230,11 +2357,11 @@ export default function OptimizerClient() {
               };
               // 候选：遍历 modelOptions 用 buildCapabilityScores fallback 拿到 vision/audio 分，≥ 50 的才进候选。
               const visionCandidates = modelOptions
-                .map((m) => ({ id: m.id, score: buildCapabilityScores(emptyScoreMap, m.id, m.provider || "").vision, unreachable: isUnreachable(m.id) }))
+                .map((m) => ({ id: m.id, provider: m.provider || "", score: buildCapabilityScores(emptyScoreMap, m.id, m.provider || "").vision, unreachable: isUnreachable(m.id) }))
                 .filter((c) => c.score != null && c.score >= 50)
                 .sort((a, b) => b.score - a.score);
               const audioCandidates = modelOptions
-                .map((m) => ({ id: m.id, score: buildCapabilityScores(emptyScoreMap, m.id, m.provider || "").audio, unreachable: isUnreachable(m.id) }))
+                .map((m) => ({ id: m.id, provider: m.provider || "", score: buildCapabilityScores(emptyScoreMap, m.id, m.provider || "").audio, unreachable: isUnreachable(m.id) }))
                 .filter((c) => c.score != null && c.score >= 50)
                 .sort((a, b) => b.score - a.score);
 
@@ -2291,21 +2418,28 @@ export default function OptimizerClient() {
                     ) : (
                       <div className="mb-2 text-[11px] text-text-muted">{translate("No defaults yet; pick from the list below.")}</div>
                     )}
-                    {/* 候选列表（多行多列） */}
+                    {/* 候选列表：按供应商分组的紧凑网格，与探针/手动勾选保持一致。 */}
                     {candidates.length ? (
-                      <div className="grid grid-cols-1 gap-1.5 sm:grid-cols-2 lg:grid-cols-3">
-                        {candidates.map((c) => {
+                      <GroupedModelGrid
+                        items={candidates}
+                        emptyText={translate("No built-in high-score candidates. Add any model manually from the rules tab.")}
+                        renderItem={(c) => {
                           const checked = draftModels.includes(c.id);
+                          const leaf = c.id.split("/").slice(1).join("/") || c.id;
                           return (
                             <label key={c.id} className={`flex items-center gap-2 rounded-lg border px-2 py-1.5 text-[11px] ${c.unreachable ? "cursor-not-allowed border-border-subtle bg-surface-2/40 opacity-50" : "cursor-pointer " + (checked ? "border-brand-500/40 bg-brand-500/5" : "border-border-subtle bg-surface")}`}>
-                              <input type="checkbox" className="size-3.5 accent-brand-500" checked={checked} disabled={c.unreachable} onChange={() => toggleCapModel(capability, c.id)} />
-                              <span className="min-w-0 flex-1 truncate" title={c.unreachable ? translate("Probe confirmed unreachable; greyed out and not selectable") : c.id}>{c.id}</span>
-                              {c.unreachable ? <span className="shrink-0 text-[10px] text-text-muted">{translate("Unreachable")}</span> : null}
-                              <span className={`rounded px-1.5 py-0.5 font-medium ${c.score >= 80 ? "bg-green-500/15 text-green-600" : c.score >= 50 ? "bg-amber-500/15 text-amber-600" : "bg-red-500/10 text-red-500"}`}>{c.score}</span>
+                              <input type="checkbox" className="size-3.5 shrink-0 accent-brand-500" checked={checked} disabled={c.unreachable} onChange={() => toggleCapModel(capability, c.id)} />
+                              <span className="min-w-0 flex-1">
+                                <span className="flex items-center gap-1.5">
+                                  <span className="truncate font-medium text-text-main" title={c.unreachable ? translate("Probe confirmed unreachable; greyed out and not selectable") : c.id}>{leaf}</span>
+                                  <ScoreBadge score={c.score} />
+                                </span>
+                                <span className="block truncate text-[10px] text-text-muted" title={c.id}>{c.unreachable ? translate("Unreachable") : c.id}</span>
+                              </span>
                             </label>
                           );
-                        })}
-                      </div>
+                        }}
+                      />
                     ) : (
                       <div className="rounded-lg border border-dashed border-border px-3 py-4 text-center text-[11px] text-text-muted">{translate("No built-in high-score candidates. Add any model manually from the rules tab.")}</div>
                     )}
@@ -2414,7 +2548,6 @@ export default function OptimizerClient() {
                     setWorkbenchModels(next);
                     clearPreview();
                   }}
-                  maxHeight="max-h-40"
                 />
               ) : (
                 authorizedComboNames.length ? (
@@ -2610,6 +2743,18 @@ export default function OptimizerClient() {
           </div>
         </div>
       ) : null}
+
+      {/* 统一确认弹窗：替代浏览器原生 confirm，样式与页面一致。 */}
+      <ConfirmModal
+        isOpen={Boolean(confirmDialog)}
+        onClose={() => settleConfirm(false)}
+        onConfirm={() => settleConfirm(true)}
+        title={confirmDialog?.title || translate("Confirm")}
+        message={confirmDialog?.message || ""}
+        confirmText={confirmDialog?.confirmText || translate("Confirm")}
+        cancelText={translate("Cancel")}
+        variant={confirmDialog?.variant || "primary"}
+      />
     </div>
   );
 }
