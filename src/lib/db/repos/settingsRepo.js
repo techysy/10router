@@ -94,7 +94,7 @@ export function normalizeOptimizerRule(raw, index = 0) {
   if (!raw || typeof raw !== "object" || Array.isArray(raw)) return null;
   // 规则 ID 只保留安全字符；缺失时由调用方生成稳定的临时 ID。
   const id = typeof raw.id === "string" && /^[a-zA-Z0-9_-]{1,80}$/.test(raw.id) ? raw.id : `rule_${index + 1}`;
-  // 调整类型限定为优先、降权、临时排除、仅观察和限流（冷却期内完全排除）。
+  // 调整类型限定为优先、降权、首选排除、仅观察和完全排除（首选与兜底都不进，直到停用规则）。
   const action = ["prefer", "avoid", "exclude", "observe", "rateLimit"].includes(raw.action) ? raw.action : "avoid";
   // provider 是规则唯一的目标维度；不再从旧 models[0] 或具体模型 ID 反推。
   const provider = typeof raw.provider === "string" ? raw.provider.trim().toLowerCase() : "";
