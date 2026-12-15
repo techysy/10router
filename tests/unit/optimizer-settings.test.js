@@ -73,6 +73,16 @@ describe("optimizer settings", () => {
     expect(normalized.rules[0]).toMatchObject({ id: "rule-1", name: "视觉优先", enabled: false, action: "prefer", provider: "p", capabilities: ["vision", "audioinput"], weight: 100, priority: 0, source: "ai" });
     // 空数组是明确的整体删除语义，不能回退默认规则。
     expect(normalizeAutoOptimizer({ rules: [] }).rules).toEqual([]);
+    // observe 是“只记录命中、不改变排序”的合法动作，保存时不能被改写成 avoid。
+    const observed = normalizeAutoOptimizer({
+      rules: [{ id: "observe-1", name: "观察供应商", action: "observe", provider: "p", enabled: true }],
+    });
+    expect(observed.rules[0].action).toBe("observe");
+    // 旧的具体模型数组不能再反推出 provider，必须显式按供应商配置。
+    const legacyModelsOnly = normalizeAutoOptimizer({
+      rules: [{ id: "legacy-1", action: "prefer", models: ["p/a"], weight: 30 }],
+    });
+    expect(legacyModelsOnly.rules[0].provider).toBe("");
   });
 
   it("历史规则保留结构化依据并过滤原始日志等非白名单字段", () => {

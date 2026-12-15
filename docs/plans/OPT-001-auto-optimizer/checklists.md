@@ -1,0 +1,227 @@
+# OPT-001 完成记录与测试结果
+
+> **2026-12-15 复核纠正**：§7、§8 中部分“✅ 源码通过”只代表当时的测试或局部检查，**不等于用户实际页面验收通过**。最新只读实测确认 OPT-R01（仍是一模型一条规则）、OPT-R07（仍是能力下拉且 targetCapability 未固定综合）、OPT-R11（Header 中文标语未翻译）仍不达标；20127 当前数据库 runs=0、仅有过期动作。最新权威状态和原始需求见 [用户复核与差距清单](./user-revalidation-2026-12-15.md) 与 `docs/验收清单.md` §6。
+
+> 更新时间：2026-12-13。本文只记录实际执行过的验证；未执行的生产构建、真实供应商调用和完整手机视口检查均明确保留为未完成。
+
+## 1. 开发进度
+
+| 日期 | 阶段 | 改动 / 文件 | 结果与备注 |
+|---|---|---|---|
+| 2026-12-13 | 调研与计划 | 阅读组合、capacity adapter、router、日志、DB、探针和面板代码；核对三份外部规范；新增计划及根目录 OPT 验收清单 | 用户已批准规格与计划 |
+| 2026-12-13 | 数据与日志 | 设置规范化、schema v5 / migration 010、三表仓储、备份恢复、控制台精确行 ID、解析/聚合/脱敏、分析编排 | 已完成并通过对应 Vitest |
+| 2026-12-13 | 路由与动作 | 请求前策略、runtime 快照、组合/递归/adapter 接线、router 风险标记、作用域动作、幂等、到期、恢复和三方撤销 | 已完成并通过对应 Vitest 与组合定向回归 |
+| 2026-12-13 | 评估与生成 | 串行探针、分能力断言、评估落库、证据化预览/创建/更新、组合授权校验 | 已完成并通过 mock 测试；未做真实供应商能力验收 |
+| 2026-12-14 | Rules tab 重构 + provider 级 schema | ① UI 扁平化重构：按供应商分组、国际化 translate()、providerGroups useMemo；② schema 从 rule.models（模型级）改为 rule.provider（纯 provider 级），settingsRepo/optimizerPolicy/historyAdvisor 三层同步改，向后兼容；optimizer-routing/settings/history-advisor/runtime-restart 4 个测试文件 6 个 fixture 改跨 provider | optimizer-panel 13/13、全量 331/331 通过；ESLint 1 warning（react-hooks/exhaustive-deps） |
+| 2026-12-13 | 面板与运维 | 优化器页面、侧边栏/标题、状态与调度信息、API 契约、单实例提示、内部 token 校验 | 桌面和 960px 浏览器首屏走查通过；写操作交互未在浏览器执行 |
+| 2026-12-13 | 独立审查 | 全新上下文只读审查 | 结果待登记；发现的问题需整改后才能最终验收 |
+
+## 2. 里程碑状态
+
+- [x] M1 可审计数据基础：Tasks 1～3 的代码和定向测试完成；归档/请求详情/用量删除由代码路径与既有归档测试覆盖，未做独立真实文件删除实验。
+- [x] M2 安全路由生效：Tasks 4～6 的代码和定向测试完成；真实 429 切换未进行线上验证。
+- [x] M3 评估与生成：Tasks 7～9 的代码完成；调度并发与重启恢复的专项测试仍不完整，不能把 DB 往返测试等同于完整重启验收。
+- [x] M4 面板与验收：Tasks 10～11 的实现和首轮验证完成；完整组件交互测试、390px 视口、生产构建和独立审查仍待收尾。
+
+## 3. 实际测试结果
+
+### 3.1 新增优化器测试
+
+执行命令（PowerShell 5，仓库根目录）：
+
+```powershell
+node ./node_modules/vitest/vitest.mjs run optimizer --config tests/vitest.config.js --no-file-parallelism
+```
+
+2026-12-13 运行时策略重构及 R3 整改后的最终实际结果：**17 个测试文件通过，90 项测试通过，0 失败**（含规则/能力策略 14 项、面板交互 10 项、API 契约 8 项、DB 5 项、AI 边界 3 项和动作 7 项）。此前 87/87 是 R3 整改前数字，保留用于说明验证历史；最终代码又补了 priority=0、真实 offset 分页和 501 条同 run 撤销写入覆盖记录等边界。若 R4 再引发代码整改，需重跑受影响测试并更新本记录。
+
+| 测试文件 | 实际用例数 | 覆盖重点 |
+|---|---:|---|
+| `tests/unit/optimizer-settings.test.js` | 4 | 默认关闭、部分合并、数值规范化、规则白名单/权重/空数组 |
+| `tests/unit/optimizer-db.test.js` | 5 | 010 迁移、三表往返、稳定 offset 分页、到期、规则整体替换与空数组、备份 |
+| `tests/unit/optimizer-log-cleanup.test.js` | 3 | 精确快照、追加行、失败不删 |
+| `tests/unit/optimizer-log-parser.test.js` | 5 | qoder/opencode、429、Retry-After、锁、配额与聚合 |
+| `tests/unit/optimizer-redaction.test.js` | 2 | 秘密、账号、正文和递归脱敏 |
+| `tests/unit/optimizer-analysis.test.js` | 5 | 模型统计合并、规则/AI、降级、清理顺序和失败保留 |
+| `tests/unit/optimizer-ai.test.js` | 3 | JSON 提取、建议白名单、内部 CLI token 校验 |
+| `tests/unit/optimizer-routing.test.js` | 14 | 请求能力分组、冷却后置、全冷却兜底、prefer/avoid/exclude/observe、能力别名、授权/适配器作用域和开关 |
+| `tests/unit/optimizer-actions.test.js` | 7 | 授权、幂等、期限/ priority 夹取、AI 重排全链、独立开关、跨 run 同事件覆盖、501 条先收集后撤销、无组合写入和 `configChanged:false` |
+| `tests/unit/optimizer-combo-mutations.test.js` | 3 | 仅保留的底层组合变更工具测试；不属于自动执行链 |
+| `tests/unit/optimizer-probes.test.js` | 4 | 协议断言、串行限量、连续限流和跳过 |
+| `tests/unit/optimizer-combo-generator.test.js` | 9 | 证据来源、能力、禁用/越界、名称和生成约束 |
+| `tests/unit/optimizer-api-contract.test.js` | 8 | 状态码、删除/恢复/撤销、分析/评估、目录预览边界、目标成员限制、保留未入选成员和 409 |
+| `tests/unit/optimizer-scheduler.test.js` | 3 | 409 运行锁、429 最小间隔、force 和失败释放 |
+| `tests/unit/optimizer-scheduler-timer.test.js` | 2 | 首次延迟、30 分钟周期、停止取消和代际失效 |
+| `tests/unit/optimizer-runtime-restart.test.js` | 3 | 活动动作恢复、过期忽略、关闭和内部请求 fail-open |
+| `tests/unit/optimizer-panel.test.js` | 13 | 上述 10 项 + 按供应商分组视图折叠/展开、历史扫描展开后编辑规则、Card B 空状态（2026-12-14 重构补充） |
+
+环境说明：测试使用 `node:sqlite`；`better-sqlite3` 因缺少本机 bindings 回退，日志中的回退信息不是测试失败。数据库测试使用临时 `DATA_DIR`。早期一次分析测试曾意外初始化用户默认数据库并执行增量 migration 010；未删除、回滚或修改其中业务数据，后续已修复依赖注入并确认测试不再写默认库。
+
+### 3.2 既有组合回归
+
+执行命令：
+
+```powershell
+node ./node_modules/vitest/vitest.mjs run tests/unit/combo --config tests/vitest.config.js
+```
+
+2026-12-13 R3 整改后最终使用 `run combo` 过滤器执行：**21 个文件，231 项；229 通过，2 失败**。新增的 `combo-disabled-models` 为 16 项（含乐观锁），`combo-router` 为 24 项，`combo-autoswitch` 为 13 项（含 deferred 纯函数和真实 `handleComboChat` 首次调用顺序）；下表文件清单为早期分组，最终过滤器还包含 qwenwork、zero-content、session、transport 等组合相关套件。
+
+- 通过：`combo-router`、`combo-capabilities`、`combo-session-round-robin`、`combo-zero-content-fallback`、`combo-retry-on-empty`、`combos-model-list`、`combo-fusion`、`combo-member-switch`、`combo-pinned-caps-resolver`、`combo-context-fields`、`combo-card-order`、`combo-caps-resolver`、`combo-probe-parity`、`combo-routing`、`combo-disabled-models`、`combo-context-emission`、`combo-transport-budget`。
+- 失败：`combo-autoswitch.test.js` 的 `web_search tool -> search` 与 `keeps order when no model matches`。前者未识别 search 能力，后者要求无匹配时返回原数组引用。
+- 基线核对：在本次 deferred 整改前，`open-sse/services/combo.js` 与该测试文件相对 HEAD 均无差异，且同样两项失败；因此没有证据表明它们由本变更引入。R3 为修复优化器后置语义修改了这两个文件，但未改变 search 检测或“无匹配返回原引用”的实现，最终失败名称和断言保持不变。按“最小改动、不顺手修无关问题”原则未修这两项，需项目维护者另行确认和处理。
+
+### 3.3 日志、数据目录和迁移回归
+
+执行命令：
+
+```powershell
+node ./node_modules/vitest/vitest.mjs run tests/unit/console-archive.test.js tests/unit/db-migration-chain.test.js tests/unit/data-dir-migration.test.js --config tests/vitest.config.js
+```
+
+首次结果：**3 个文件、20 项全部通过**。随后追加 `hermes-vision-detection` 后，4 个文件、26 项全部通过。架构修订后的最终命令追加 `chat-attempt-isolation` 和 `disabled-models-key-consistency`，共 **6 个文件、34 项全部通过**。
+
+### 3.4 静态检查与浏览器
+
+- `node --check`：已对分析、解析、探针、设置、聊天、内部调用、router、调度和生成/评估等修改文件执行，均通过。
+- `GetDiagnostics`：最后一次返回 0 个诊断。
+- ESLint：OptimizerClient.js 0 errors, 1 warning（`rules || []` 每次新引用导致 providerGroups useMemo 依赖变化——非阻塞，可后续用 `useMemo(() => settings?.rules || [], [settings?.rules])` 修复）。
+- 隔离开发服务：使用临时 `DATA_DIR` 和 20139 端口启动，未使用用户真实配置；服务已停止。
+- Chromium 浏览器走查：`/dashboard/optimizer` 和 `/api/optimizer` 均 200；设置、授权组合、分析、动作、模型评估和组合生成区块正常；显示 29 个真实候选模型；控制台无错误、网络 API 无失败。
+- 960×632 视口：侧边栏折叠，页面无水平溢出；保存、分析、评估和生成按钮均可通过纵向滚动到达。
+- 第二轮隔离浏览器实测已通过：保存未更改设置 `PATCH /api/optimizer` 200；空日志分析 `POST /api/optimizer/analyze` 200并显示摘要；单条删除和清空摘要均 200，确认对话框正常，最终回到空态；控制台无 error，未启用自动优化、未评估模型、未写组合。
+- 未在浏览器中使用真实模型执行评估，也未验证真实 429 切换、已有组合更新或恢复/撤销；这些分支由 API 契约、服务层测试和 `optimizer-panel.test.js` 的真实组件点击、请求及反馈测试覆盖。组件测试使用模拟 fetch，不冒充真实供应商或真实组合写入。
+- 390×844 手机视口：早期版本曾通过 Chrome DevTools Protocol 检查；R3 整改后已重新设置 `width=390`、`height=844`、`mobile=true`，实际打开新规则表单和快速/高级创建弹窗，确认 `document.documentElement.scrollWidth=390`，无页面级横向溢出，输入框、能力选择、切换按钮和弹窗操作可达，控制台无 error。侧边栏离屏链接不计为页面溢出；该检查不等同于所有深度交互的真机无障碍验收。
+- **2026-12-13 架构修订后的真实浏览器复测**：使用新的临时 `DATA_DIR` 和 20139 端口，`/dashboard/optimizer` 正常渲染；新增规则的名称、模型、能力、动作、权重、启停、作用域、组合、优先级和原因控件齐全，保存 `PATCH /api/optimizer` 200，刷新后值仍在。`/dashboard/combos` 的创建弹窗默认高级并保留 Add Model；切到快速后显示文本/代码/工具/结构化/视觉/音频/PDF 和媒体边界，Add Model 隐藏；“按能力生成草稿”从真实目录返回候选，只有点击 Create 后才 `POST /api/combos` 201，列表出现 `ui-quick-check`。控制台无 error。测试服务已停止，生成的 `AGENTS.md` 副产物已删除；临时规则和组合仅位于系统临时目录。
+
+### 3.5 未执行项目
+
+| 项目 | 状态 | 后续要求 |
+|---|---|---|
+| `npm run build` / 生产构建 | ⚠️ 未执行 | 按用户要求由用户手动执行；助手不得标记通过 |
+| 真实供应商 429、备用模型切换和到期恢复 | ⚠️ 未执行 | 需用户指定模型并同意可能产生真实调用 |
+| 真实文本/代码/工具/视觉探针 | ⚠️ 未执行 | mock 只证明协议解析和流程，不证明模型实际能力 |
+| 调度并发、最小间隔、停止/重启专项测试 | ✅ 已完成 | 新增执行器与 fake timers 测试；验证 409/429、失败释放、30 分钟周期、停止取消和旧代际失效。真实进程重启后的 DB 状态恢复仍未做端到端演练 |
+| 新规则编辑器/快速工作台浏览器交互 | ✅ 桌面端已完成 | 隔离库验证规则保存/刷新、快速目录预览和显式创建；已有组合更新、恢复/撤销未做浏览器端到端 |
+| 新 UI 的 390px 手机视口 | ✅ CDP 实测通过 | 已覆盖新增长规则表单和快速/高级创建弹窗；未覆盖真实手机、屏幕阅读器和所有深层操作 |
+| 真实评估/已有组合更新/撤销的浏览器交互 | ⚠️ 真实供应商/真实组合未执行 | 10 项组件点击与请求测试、API 和服务层已测；仍需在用户授权的隔离模型和组合上做真实端到端走查 |
+| 全量 Vitest | ⚠️ 未执行 | 不得由定向测试外推全量通过 |
+
+## 4. 问题清单
+
+| 编号 | 问题 | 严重程度 | 状态 | 修复 / 决策 |
+|---|---|---|---|---|
+| OPT-R01 | 自动全局禁用与组合禁用语义不同 | 高 | 已修复并测试 | 独立动作按组合/适配器作用域生效；不写手动禁用集合，不波及未授权组合 |
+| OPT-R02 | 清空缓冲可能误删新增日志 | 高 | 已修复并测试 | 单调行 ID + 正文校验；快照变化或持久化失败不删，新增行保留 |
+| OPT-R03 | AI 越界或非法动作 | 高 | 已修复并测试 | JSON/类型/模型/组合/时长白名单；逐项拒绝并记录降级 |
+| OPT-R04 | 撤销覆盖用户编辑 | 高 | 按新架构消除 | 自动恢复/撤销完全不写组合，返回 `configChanged:false`；用户显式工作台更新另用 expectedUpdatedAt 事务条件和 409 防并发覆盖 |
+| OPT-R05 | 探针消耗额度或误判强项 | 中 | 已限制并测试 | 服务端可路由校验、显式范围、串行限量、连续限流停止、分维度证据；真实能力仍需人工验证 |
+| OPT-R06 | 多实例重复写操作 | 中 | 已提示 | 仅单进程锁；面板明确不承诺跨进程互斥 |
+| OPT-R07 | 分析模型字段与聚合结构不一致 | 高 | 已修复并测试 | 统一使用 `modelList` 聚合数组，优先完整 `key`，并合并用量元数据 |
+| OPT-R08 | 定时任务每分钟运行 | 中 | 已修复 | 按 `analysisIntervalMinutes` 记录上次定时启动并计算下次时间 |
+| OPT-R09 | 评估结果可能先于落库返回 | 中 | 已修复并测试 | 收集并等待全部写入 Promise，返回完整记录和写入错误 |
+| OPT-R10 | 内部头可被外部伪造 | 高 | 已修复并测试 | 专用头必须同时通过本机 CLI token 常量时间校验 |
+| OPT-R11 | 未接线的后台自动生成开关造成误解 | 中 | 已移除 | 仅保留规格要求的手动预览/创建/明确更新；不同步扩大为后台自动生成 |
+| OPT-R12 | 旧备份恢复可能清空优化审计 | 中 | 已修复 | 仅新版备份显式携带数组时整体替换；旧备份保留审计并结束活动动作 |
+| OPT-R13 | `combo-autoswitch` 两项既有失败 | 低 | 未处理 | 与 HEAD 无差异，已记录；不纳入本变更修复范围 |
+| OPT-R14 | Rules tab 内层"查看规则详情"折叠对用户无意义 | 低 | 已重构 | 2026-12-14 用户要求所有配置针对供应商这一级，重构为扁平化分组视图；见 I-13 | 与 HEAD 无差异，已记录；不纳入本变更修复范围 |
+
+## 5. 文档同步检查
+
+- [x] `configs.md` 已与实际设置和环境变量对齐。
+- [x] `testcases.md` 已追加最终落地映射，说明计划阶段“待创建”标记、实际合并的测试文件、面板浏览器/组件证据和未执行的真实供应商交互。
+- [x] 根目录 `docs/验收清单.md` §12 已登记真实测试文件。
+- [x] 已记录实际命令、通过/失败和未执行范围。
+- [ ] 独立审查问题闭环后更新最终结论。
+- [x] 调度并发、间隔和停止/重启的单元测试已补齐；真实进程重启恢复未做端到端演练。
+- [x] 新 UI 手机视口已通过真实 CDP 设备模拟复测；评估/组合/撤销的组件交互已测，真实供应商和已有组合端到端验收仍单独保留为人工验证项。
+
+## 6. 当前结论
+
+⚠️ **运行时策略、可编辑规则和快速/高级工作台已实现，定向测试、桌面与 390px CDP 浏览器走查通过，但尚不能宣布全部验收通过。** 最终 optimizer 17 文件 90 项通过；组合回归 229/231，仅两个在本次整改前经 HEAD 核实、最终表现未变的既有失败；归档/迁移/聊天等 34 项通过，`GetDiagnostics` 为 0。R3 问题已由实现者整改，仍需 R4 全新独立审查确认；真实供应商驱动的评估、429 切换、已有组合更新及恢复/撤销尚未端到端执行，生产构建按用户要求由用户手动执行，全量 Vitest 未运行。
+
+## 7. 2026-12-14 用户复核的 8 条需求落地记录
+
+> 根因均来自当前工作树代码与实际数据链路，不是文档约束；修复只改工作树，未提交。
+
+用户原始需求（逐字保留）：
+
+1. 当前供应商策略，要按供应商维度来配置规则，现在还是具体规则
+2. 待观察这个规则，有没有用？之前说的是要1行两列显示卡片，规则显示简要规则，点击详细按钮才显示具体配置，也没有做
+3. 我已经导入了外部日志，现在系统日志里面也能看到日志，为什么分析结果什么都没有
+4. 运行记录里面的活动策略与恢复有什么用？一直都没内容
+5. 模型工具里面，可达性探针也要多行多列卡片，结果也是直接显示到卡片上
+6. 适配器待选模型，要置灰不可达的模型，然后要有全选和取消权限功能
+7. 按分数生成组合不是说了只有综合、图片、音频三个分数维度吗？然后目标能力只按综合的分数来，现在怎么还是下拉分组
+8. 多语言功能一直没适配好，切换语言后没有切换到对应语言，要整个新增的模块都要适配呀
+
+附加验收要求（逐字保留）：「上面的改动后需求都落地到文档中，你做了每个功能后，自己检查下，确保每个功能都实现了」。
+
+| 编号 | 对应需求 | 根因 / 现状 | 实现与自检证据 | 状态 |
+|---|---|---|---|---|
+| U-01 | 当前供应商策略要按供应商维度配置，现在仍是具体规则 | 旧编辑器以 model 列表和单条规则为中心 | `OptimizerClient.js` 的规则区按 `rule.provider` 分组：每个供应商一张卡片，组内规则仍可设置能力、动作、权重、作用域和优先级；`settingsRepo.js` 保留并规范化 `provider`，`open-sse/services/optimizerPolicy.js` 用 `providerOf(model)` 匹配，精确模型匹配仅作兼容。组件测试覆盖新增/编辑/删除和保存后 `provider` 持久化 | ✅ 代码与组件测试通过 |
+| U-02 | “待观察”是否有用；规则应 1 行 2 列卡片、显示简要规则，点详情才显示完整配置 | ① 保存白名单把 `observe` 强制改成 `avoid`，前端也没有该动作，AI observe 建议被映射成 prefer；② 旧规则是逐条长表单 | ① `settingsRepo.js` 允许 `observe`；`OptimizerClient.js` 增加“仅观察”动作，AI 的 `observe` 建议转为 `observe`。运行时 `optimizerPolicy.js` 对 observe 只记录命中、不改变排序；新增设置回归断言。② 供应商卡片使用 `sm:grid-cols-2`，卡片显示启用状态、规则数、能力/动作/权重摘要；默认折叠，点“详情”才展开完整规则列表，每条规则再通过“规则详情”展开编辑。面板测试已按两级折叠更新并验证 | ✅ 代码与组件/设置测试通过 |
+| U-03 | 已导入外部日志且系统日志可见，为什么分析结果为空 | ① 控制台缓冲上限 200 行，小于分析窗口，导入的外部日志被环形裁剪；② 只有完整 provider/model 才聚合，只有 provider 的错误行被丢弃 | `src/shared/constants/config.js` 的 `maxLines` 提到 5000，覆盖默认分析窗口；`logParser.js` 为仅含 provider 的行建立 `providerLevel` 桶，`analyzer.js` 以 provider 为动作目标生成供应商级建议；分析先持久化摘要再按快照清理。日志解析/分析/API 测试通过 | ✅ 代码与日志/分析测试通过；真实外部日志样本未在本轮重新端到端导入 |
+| U-04 | 运行记录里的活动策略与恢复有什么用，为什么一直没内容 | ① 前端手动分析只传 `force`，从不传 `apply`；② 后端 `shouldApply` 要求总开关与动作开关同时开启，默认关闭时手动分析也永不创建动作；③ 动作服务再次拦截总开关关闭 | 前端手动分析显式 `apply:true`；`analysisRunner.js` 区分“手动显式应用”和“定时任务”：手动可绕过总开关但仍受 `autoDisable/autoReorder` 与授权范围约束，显式 `apply:false` 仍只分析；`actionsService.js` 同步放行手动 `apply:true`。动作创建后由 `/api/optimizer` 的 `actions` 返回，运行记录页“活动策略与恢复”展示到期、提前恢复、撤销；空态补充说明：手动分析只为已授权目标的建议创建临时策略，请求策略中的声明式规则保存后直接生效，不进入临时动作列表 | ✅ 代码链路与动作/面板测试通过；真实供应商 429 触发动作未端到端执行 |
+| U-05 | 可达性探针也要多行多列卡片，结果直接显示在卡片上 | 原结果使用表格，信息密度和布局不符合要求 | `OptimizerClient.js` 探针结果改为 `grid-cols-1 sm:grid-cols-2 lg:grid-cols-3` 卡片；每张卡片直接显示模型 ID、状态（通过/失败/限流等）和延迟，不再需要展开详情 | ✅ 代码与诊断通过；组件测试覆盖评估流程 |
+| U-06 | 适配器待选模型置灰不可达模型，并支持全选/取消全选 | 原候选列表未消费最近可达性结果，也没有批量选择 | 视觉/音频候选按最近 text 探针建立 `reachabilityByModel`；`fail/failed/error/unsupported` 标记 `unreachable`，对应 `<label>` 和 checkbox `disabled`、`opacity-50`、显示“不可达”角标与原因提示；新增“全部候选/取消全选”，批量选择只作用于可达且未禁用的候选 | ✅ 代码与诊断通过；真实不可达模型需浏览器/探针复核 |
+| U-07 | 按分数生成组合应只有综合、图片、音频三个维度，目标能力只按综合分；现在仍是下拉分组 | 上一版把“分数维度”和旧 `targetCapability` 能力证据混为一谈，既破坏旧入口，也没有独立表达分数排序 | 优化器表单只保留 `composite/vision/audio` 三个分数维度，分别对应综合（text/code/tool 平均）、图片（vision）、音频（audio）；前端把 `scoreDimension` 与固定 `targetCapability:"text"` 分开提交，创建时沿用预览参数。`comboGenerator.js` 恢复旧 `targetCapability` 的证据/缺失能力语义，新增可选 `scoreDimension`：仅显式传入时按该维度聚合分排序，缺失分数退回证据等级；组合页旧调用不传 `scoreDimension`，行为与测试保持不变 | ✅ 组合生成器与 API 契约测试全部通过 |
+| U-08 | 多语言切换后整组新模块没有切换 | 页面中大量 `translate()` 的 key 是中文原文，与语言包英文 key 体系不匹配；另有未包裹的中文字面量和不扫描属性的运行时限制 | `OptimizerClient.js` 的用户可见文案统一为英文语义 key 并显式 `translate()`，覆盖页签、按钮、表单、`placeholder`/`title`/`aria-label`/`description`/`hint`、通知、确认框、模板拼接和空态；后端固定错误、运行摘要、建议/动作原因、问题标题、组合选择原因和名称校验错误通过 `localizeServerMessage` 按已知中英文模板转换，保留模型 ID、数字、时间与未知 AI 自由文本。34 个 locale JSON 均写入新 key，zh-CN/zh-TW 补齐字典、动态枚举和消息模板译文。校验：315 个字面量 key 在 zh-CN/zh-TW 均无缺失、34 个 JSON 均可解析；源码剩余中文仅为注释、日志识别正则和后端消息匹配表。测试环境通过真实 zh-CN 语言包模拟翻译，面板交互断言保持中文 | ✅ 静态/字典/消息模板 key 校验与 optimizer 测试通过；无法识别的 AI 自由文本和已落库任意文本保持原文，不做机器翻译 |
+
+### 7.1 本轮验证命令与结果
+
+- `npx vitest run optimizer --reporter=dot`（在 `tests/` 目录）：**19 个测试文件、123 项测试全部通过**；随后新增 `scoreDimension` 排序回归，仅组合生成器即 **18 项通过**（optimizer 总数增至 124 项）。
+- `node opt-key-check.mjs`（临时脚本，位于系统临时目录）：**315 个字面量 translate key，zh-CN 缺失 0、空值 0，zh-TW 缺失 0；34 个 locale JSON 合法**。另有 `SERVER_MESSAGE_RULES` 动态模板 key 已由 `opt-i18n-sync4.mjs` 同步到语言包。
+- `node opt-dump-cn.mjs` 与人工复核：OptimizerClient.js 中的中文仅剩注释、日志识别正则，以及 `SERVER_MESSAGE_KEYS` / `SERVER_MESSAGE_RULES` 里用于识别后端历史消息的中文匹配表；没有未接入 `translate()` 的展示文案。
+- 未执行生产构建、全量 Vitest、真实供应商探针/429/撤销端到端；这些仍按 §3.5 保留为人工验证项。
+
+### 7.2 文档与边界同步
+
+- `optimize-rules-tab-design.md` 已定义供应商分组、卡片摘要与两级展开；如后续调整动作或布局，需同步该文档。
+- 本轮新增的 `observe` 合法动作、`scoreDimension` 可选参数、`apply:true` 手动语义和 i18n key 要求，以本节与代码为准；`configs.md` 中既有默认值未改变。
+- 历史已落库的 `summary/reason` 等固定模板消息在展示时按当前语言转换；任意 AI 自由文本和未识别的历史句式仍保持原文，本轮没有迁移或重写审计记录，也没有接入外部机器翻译。
+
+## 8. 2026-12-15 第二轮复核：6 条问题与运行证据
+
+> 用户明确要求“核对每个环节，每次完成后自己运行查看结果，每个需求都写入文档，执行完成后依次检查”。本轮不再以“代码已改”作为完成依据，而是同时检查源码、真实 API 返回和当前源码开发服务的浏览器渲染。
+
+用户原始需求（逐字保留）：
+
+1. 为什么还是要跑兼容精准匹配模型？我不说去掉吗
+2. 多语言配置你为什么要保存到其他模块，这个本身就是一个新模块，按理说应该单独保存
+3. 自动优化进入页面后，上面的副标题没有做多语言 一直显示 Analyze rate limits, optimize routing and evaluate model strengths
+4. 多语言切换有问题，切换日语后没变化，还是英语
+5. 我导入了外部日志，日志界面也有日志了，为什么点分析还是没意见建议？
+6. 可达性探针这里界面还是没变，还是有全量评估功能
+
+附加要求（逐字保留）：「我要求你核对每个环节，每次完成后自己运行查看结果是否正确，每个需求都写入需求文档里面，执行完成后依次检查是否完成。不要在忽悠人了」。
+
+### 8.1 先排除“改错运行实例”的环境问题
+
+- 用户截图对应的是 `F:\10Router\10Router.exe` 安装版，其后端 Node 进程启动于 **2026-12-13 22:00:59**，早于本轮源码修改；安装版不会热加载 `d:\Code\me\10router` 的工作树改动。这解释了“代码已改但安装版页面不变”的相当一部分反馈。
+- 为避免污染真实数据库，本轮使用临时 `DATA_DIR=%TEMP%\10router-verify-data`、端口 **3100** 启动当前源码 `npm run dev`，浏览器实际打开 `http://127.0.0.1:3100/dashboard/optimizer` 验证。安装版需要重新构建/打包并重启后才能包含这些修改，本轮没有替换或重启用户的 `F:\10Router` 安装版。
+
+### 8.2 逐条实现、运行结果与边界
+
+| 编号 | 问题 | 根因与修改 | 实际运行验证 | 结论 |
+|---|---|---|---|---|
+| V-01 | 仍在跑精确模型兼容匹配 | `settingsRepo.js` 会从旧 `models[0]` 反推 provider，`optimizerPolicy.js` 也有同样回退。现已彻底删除这两处兼容分支：手工规则只读取显式 `provider`，缺失则不匹配；不再读取具体模型数组。测试中的旧 `models:["p/a"]` 规则全部改为 `provider:"p"`，并新增“只有 models、没有 provider 时 provider 为空”的回归 | `optimizer-settings`、`optimizer-routing`、`optimizer-panel` 共 34 项定向测试通过；浏览器打开“新增手动规则 → 详情”，只剩“目标供应商 / 操作 / 强度”，没有模型列表或精确模型输入 | ✅ 源码与页面通过；旧格式规则需重新填写 provider |
+| V-02 | 优化器翻译写进了其他模块全局语言包 | 上一轮把约 200 个模块 key 写入 `public/i18n/literals/*.json`。现新增 **`public/i18n/optimizer/<locale>.json`** 独立词典；`runtime.js` 分别加载全局与 optimizer 词典，`translate(text,"optimizer")` 优先模块词典、公共 key 回退全局。已从 34 个全局语言包移除 **10472 条**优化器专用副本，公共 key（Cancel/Unknown/Disabled 等）保留 | 34 个独立 locale JSON 已生成；组件使用的 363 个 key 中，356 个由模块词典覆盖，剩余 7 个为明确保留的公共 key；JSON 均可解析 | ✅ 独立保存与回退链路通过 |
+| V-03 | Header 副标题始终英文 | 副标题定义在共享 `Header.js`，不在 OptimizerClient；且 Header 未订阅语言变化，`description` 是表达式，运行时文本观察器不会处理。现已让 Header 订阅 `onLocaleChange`，优化器路径使用 optimizer 命名空间翻译 | 浏览器切换日语后，副标题实际显示：`ヘルスステータス、能力の証拠、手動ルールに基づいて後続のリクエストを調整します。一時的なアクションが元のコンボ設定を書き換えることはありません。` | ✅ 浏览器通过 |
+| V-04 | 切日语没变化仍是英语 | ① 上一轮日语只是把英文 key 复制进 `ja.json`，不是真翻译；② TABS 在模块顶层生成，初始化后不随语言更新；③ 部分空态/字典 key 漏收集。现生成 **320 条主文案 + 字典/消息词条的日语译文**，页签改为每次渲染调用 `translate`，并补齐动态字典与诊断文案 | 浏览器硬刷新并切到日本語后，四个页签显示 `基本設定 / リクエストポリシー / 実行記録 / モデルツール`，标题、副标题、正文、按钮均为日语；418 条日语模块词条中仅 `PDF`、`0～100` 按技术标识/数值范围保留原文 | ✅ 浏览器通过；其他非中文语言目前主要是英文回退，未声称已全部人工翻译 |
+| V-05 | 外部日志可见但分析无建议 | 用用户上传的真实日志复现：216 行可导入，解析出 235 行（含开发服务自身日志）、25 个模型桶、45 次限流、23 次排队，规则器可生成 17 条建议。另发现日志 provider 与组合 uiAlias 不一致（`qoder-cn` ↔ `qdc`、`minimax-code` ↔ `mcode`）会导致建议无法命中授权组合。现新增 `providerAliases.js` / `optimizerProviderAliases.js`，**分析阶段的 allowedModels、动作展开和请求前策略**均按注册表 id/alias/uiAlias/aliases 归一化，避免建议在生成前就被精确字符串过滤；供应商级动作可作用于该 provider 下模型，动作读取按 ID 去重避免重复计分。分析统计新增 `diagnostics`（模型桶、规则建议、最终建议、范围过滤、AI 拒绝），运行记录直接展示 | **真实 API**：`POST /logs/import` 返回 `imported:216`；`POST /analyze` 返回 17 条 suggestions、`applied:17`、summary“分析 235 行日志，覆盖 25 个模型……”。浏览器运行记录展开后可见 `235 log lines · 25 model buckets · 17 suggestions` 及 qoder-cn/qdc 等建议卡片和活动策略。新增三层回归：① 候选仅 `qdc/qmodel_latest` 时，`qoder-cn/qmodel_latest` 日志仍生成建议且 `ignoredByScope=0`；② 建议展开为 qdc 授权组合 + 适配器 2 条动作；③ 已落库动作使 `qdc/qmodel_latest` 退出首选、保留 fallback，且不影响 `qoder/jmodel` | ✅ 真实样本分析与页面建议通过；未用用户真实数据库/真实组合验证，别名匹配由单元测试覆盖 |
+| V-06 | 可达性探针界面仍有“全量评估” | 源码中模型工具区曾有两处全量评估开关（说明区和操作区），上一轮未删净。现已全部删除，并移除“全量评估选中模型”按钮和同名跳过提示；请求只发送用户勾选的 `models`，不再发送 `fullEvaluation`。结果区保持 `grid-cols-1 sm:grid-cols-2 lg:grid-cols-3` 卡片 | 浏览器模型工具页只剩“评估选中模型”，无全量评估复选框/文案；面板测试断言 `fullEvaluation` 为 `undefined`、旧全量控件不存在。新增测试注入 p/a=123ms、p/b=456ms 两条结果，断言三列网格有 2 张卡且模型/延迟直接可见 | ✅ 浏览器与组件测试通过；未消耗真实供应商额度发起探针 |
+
+### 8.3 最终验证与未覆盖项
+
+- 定向回归：`optimizer-routing`（15 项，含新增别名）、`optimizer-settings`、`optimizer-panel`（14 项，含探针卡片）合计 **34 项通过**。
+- **最终全量 `npx vitest run optimizer`：19 个测试文件、128 项测试全部通过**。中途出现的别名漏导入、分析阶段精确范围过滤、旧 i18n mock、旧全量评估断言均已修正；别名动作测试还确认了 60 秒动作在时钟前进 60 秒后会到期，因此改用 300 秒验证活动状态。
+- 语言校验：模块实际使用的 363 个 key 中，356 个在 zh-CN/ja 独立包存在；另外 7 个（Clear/models/Disabled/Enabled/Cancel/providers/Score）由全局公共词典提供。迁移后扫描 optimizer 之外源码，发现 31 个跨模块共用 key，已从 HEAD/模块词典恢复 846 条全局副本，避免影响其他页面。
+- 生产构建曾启动，但尚未取得成功退出结果，因此**不计为构建通过**；安装版重打包、全量 Vitest、真实计费探针、真实 429 与撤销端到端也未验证。
+- 安装版要看到变化，必须重新构建并替换 `F:\10Router` 的应用与后端，然后重启；仅刷新旧安装版窗口不会加载当前工作树。
+
+### 8.4 文档同步
+
+- 本节即本轮 6 条需求的落地记录；`plan.md` 增加链接。
+- `optimize-rules-tab-design.md` §2.3、§2.5 已同步改为“只按显式 provider，不再兼容 models 反推”。
+- i18n 新约定：优化器词条只写入 `public/i18n/optimizer/`，不得再批量写入其他模块的全局 literals；公共词条才放 `public/i18n/literals/`。

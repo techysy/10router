@@ -23,6 +23,17 @@ describe("optimizer request capability", () => {
 });
 
 describe("optimizer routing policy", () => {
+  it("日志 provider 别名与供应商级动作可作用于组合中的 uiAlias 模型", () => {
+    // qoder-cn 是 registry id，qdc 是组合中使用的 uiAlias。
+    const result = applyOptimizerPolicy(["qdc/qmodel_latest", "qoder/jmodel"], {
+      enabled: true,
+      now: "2026-12-13T01:00:00.000Z",
+      actions: [pause("qoder-cn", "2026-12-13T02:00:00.000Z")],
+    });
+    expect(result.primary).not.toContain("qdc/qmodel_latest");
+    expect(result.primary).toContain("qoder/jmodel");
+  });
+
   it("活动限流模型不进入首选，但完整 fallback 仍保留", () => {
     const result = applyOptimizerPolicy(["p/a", "p/b", "p/c"], {
       enabled: true,
@@ -127,8 +138,8 @@ describe("optimizer routing policy", () => {
   it("observe 只记录命中，不改变顺序；停用规则不参与", () => {
     // 一条观察规则和一条停用的优先规则。
     const rules = [
-      { id: "r1", name: "观察 A", enabled: true, action: "observe", models: ["p/a"], capabilities: [], scope: "all", comboNames: [], weight: 80, priority: 100 },
-      { id: "r2", name: "停用优先 B", enabled: false, action: "prefer", models: ["p/b"], capabilities: [], scope: "all", comboNames: [], weight: 80, priority: 100 },
+      { id: "r1", name: "观察 A", enabled: true, action: "observe", provider: "p", capabilities: [], scope: "all", comboNames: [], weight: 80, priority: 100 },
+      { id: "r2", name: "停用优先 B", enabled: false, action: "prefer", provider: "p", capabilities: [], scope: "all", comboNames: [], weight: 80, priority: 100 },
     ];
     const result = applyOptimizerPolicy(["p/a", "p/b"], { enabled: true, rules, now: "2026-12-13T01:00:00Z" });
     expect(result.models).toEqual(["p/a", "p/b"]);
