@@ -2,6 +2,8 @@
 import fs from "node:fs";
 import path from "node:path";
 import { parseLogSnapshot } from "./logParser.js";
+// 供应商别名归一化：日志 id 与组合 uiAlias 必须落到同一条供应商策略。
+import { canonicalProviderId, canonicalModelIdentity } from "./providerAliases.js";
 
 // 可以作为路由调整依据的明确错误类别；unknown 不参与降权。
 const SIGNAL_CATEGORIES = Object.freeze([
@@ -173,6 +175,12 @@ export function buildHistoryStrategy(options = {}) {
   }
   // 建立完整模型键索引。
   const modelByKey = new Map(models.map((item) => [item.key, item]));
+  // 建立供应商别名归一化索引，日志 qoder-cn 与组合 qdc 视为同一模型。
+  const canonicalByModel = new Map();
+  for (const item of models) {
+    const identity = canonicalModelIdentity(item.key);
+    if (identity.name) canonicalByModel.set(`${identity.provider}|${identity.name.toLowerCase()}`, item);
+  }
   // 只使用明确时间戳确定近期基准，避免无时间行或扫描时间把旧故障误判为当前故障。
   const newestAt = models.reduce((latest, item) => {
     if (item.lastSeen && (!latest || item.lastSeen > latest)) return item.lastSeen;
@@ -182,15 +190,22 @@ export function buildHistoryStrategy(options = {}) {
   const newestMilliseconds = newestAt ? Date.parse(newestAt) : NaN;
   const cutoff = Number.isFinite(newestMilliseconds) ? new Date(newestMilliseconds - 24 * 60 * 60 * 1000).toISOString() : null;
   const cutoffMinute = cutoff ? cutoff.slice(0, 16) : null;
+  // 保存按供应商聚合后的候选；同一供应商的多个模型必须合并成一条策略。
+  const providerMap = new Map();
   // 保存所有建议。
   const recommendations = [];
   // 保存证据不足的当前组合模型数量。
   let noActionCount = 0;
 
-  // 逐个组合成员分析，不把未加入任何组合的日志模型放进候选。
+  // 逐个组合成员定位日志桶，并聚合到供应商维度。
   for (const [model, comboNames] of memberships) {
     // 优先精确匹配 provider/model。
     let bucket = modelByKey.get(model);
+    // 精确键不一致时按供应商别名 + 模型名归一化匹配。
+    if (!bucket) {
+      const identity = canonicalModelIdentity(model);
+      if (identity.name) bucket = canonicalByModel.get(`${identity.provider}|${identity.name.toLowerCase()}`);
+    }
     // 对裸模型名只在唯一匹配时补全，避免猜测供应商。
     if (!bucket && !model.includes("/")) {
       const matches = models.filter((item) => item.key.endsWith(`/${model}`));
@@ -201,8 +216,46 @@ export function buildHistoryStrategy(options = {}) {
       noActionCount += 1;
       continue;
     }
-    // 读取类别计数，兼容聚合器的 categories 别名。
-    const categories = bucket.categoryCounts || bucket.categories || {};
+    // 供应商 ID 归一化，保证 qoder-cn/qdc 之类的别名落到同一条策略。
+    const rawProvider = bucket.provider || (model.includes("/") ? model.slice(0, model.indexOf("/")) : model);
+    const provider = canonicalProviderId(rawProvider) || rawProvider;
+    // 获取或创建供应商聚合桶。
+    const target = providerMap.get(provider) || {
+      provider,
+      models: [],
+      comboNames: [],
+      categories: {},
+      categoryMinutes: {},
+      lastSeen: null,
+      lastSignalAt: null,
+      maxRetryAfterSeconds: null,
+    };
+    // 累加该模型的所有明确类别计数。
+    for (const [category, count] of Object.entries(bucket.categoryCounts || bucket.categories || {})) {
+      increment(target.categories, category, Number(count) || 0);
+    }
+    // 合并分钟级分布，供最近 24 小时窗口使用。
+    for (const [category, minutes] of Object.entries(bucket.categoryMinutes || {})) {
+      target.categoryMinutes[category] ||= {};
+      for (const [minute, count] of Object.entries(minutes || {})) increment(target.categoryMinutes[category], minute, Number(count) || 0);
+    }
+    // 保留最近事件时间、最近异常时间和最大重试等待时间。
+    if (bucket.lastSeen && (!target.lastSeen || bucket.lastSeen > target.lastSeen)) target.lastSeen = bucket.lastSeen;
+    if (bucket.lastSignalAt && (!target.lastSignalAt || bucket.lastSignalAt > target.lastSignalAt)) target.lastSignalAt = bucket.lastSignalAt;
+    if (bucket.maxRetryAfterSeconds != null) target.maxRetryAfterSeconds = Math.max(target.maxRetryAfterSeconds || 0, bucket.maxRetryAfterSeconds);
+    // 记录成员模型（使用日志中的真实模型键）与涉及组合，合并不丢失信息。
+    const evidenceModel = bucket.key || model;
+    if (!target.models.includes(evidenceModel)) target.models.push(evidenceModel);
+    for (const name of comboNames) if (!target.comboNames.includes(name)) target.comboNames.push(name);
+    // 写回聚合映射。
+    providerMap.set(provider, target);
+  }
+
+  // 逐个供应商生成一条策略建议。
+  for (const [provider, aggregate] of providerMap) {
+    const comboNames = aggregate.comboNames;
+    // 读取聚合后的类别计数。
+    const categories = aggregate.categories;
     // 汇总所选日志窗口内的明确信号。
     const metrics = {
       totalSignals: 0,
@@ -215,14 +268,14 @@ export function buildHistoryStrategy(options = {}) {
       authErrors: Number(categories.auth_or_forbidden) || 0,
       unknownEvents: Number(categories.unknown) || 0,
     };
-    // 计算各类别最近 24 小时数量。
+    // 计算各类别最近 24 小时数量，分钟表已按供应商合并。
     const recent = {
-      rateLimits: recentCategoryCount(bucket, "short_rate_limit", cutoffMinute),
-      queues: recentCategoryCount(bucket, "queue", cutoffMinute),
-      quotas: recentCategoryCount(bucket, "quota_exhausted", cutoffMinute),
-      serverErrors: recentCategoryCount(bucket, "server_error", cutoffMinute),
-      transportErrors: recentCategoryCount(bucket, "transport", cutoffMinute),
-      authErrors: recentCategoryCount(bucket, "auth_or_forbidden", cutoffMinute),
+      rateLimits: recentCategoryCount({ categoryMinutes: aggregate.categoryMinutes }, "short_rate_limit", cutoffMinute),
+      queues: recentCategoryCount({ categoryMinutes: aggregate.categoryMinutes }, "queue", cutoffMinute),
+      quotas: recentCategoryCount({ categoryMinutes: aggregate.categoryMinutes }, "quota_exhausted", cutoffMinute),
+      serverErrors: recentCategoryCount({ categoryMinutes: aggregate.categoryMinutes }, "server_error", cutoffMinute),
+      transportErrors: recentCategoryCount({ categoryMinutes: aggregate.categoryMinutes }, "transport", cutoffMinute),
+      authErrors: recentCategoryCount({ categoryMinutes: aggregate.categoryMinutes }, "auth_or_forbidden", cutoffMinute),
     };
     // 总信号只包含明确类别，unknown 单独展示。
     metrics.totalSignals = SIGNAL_CATEGORIES.reduce((sum, category) => {
@@ -237,27 +290,23 @@ export function buildHistoryStrategy(options = {}) {
     // 近期汇总也保存总信号数，便于规则卡片直接展示。
     recent.totalSignals = metrics.recentSignals;
     recent.recentSignals = metrics.recentSignals;
-    // 选择动作；证据不足时计入无需调整。
+    // 选择动作；证据不足时不生成策略。
     const choice = chooseRecommendation(metrics, recent);
     if (!choice) {
-      noActionCount += 1;
+      noActionCount += aggregate.models.length;
       continue;
     }
-    // 生成通俗的证据摘要，明确这是日志信号而不是成功率。
-    const summary = `所选日志中有 ${metrics.rateLimits} 次限流、${metrics.queues} 次排队/锁定、${metrics.quotas} 次额度异常、${metrics.serverErrors} 次服务端错误；最近 24 小时（以最后一条可识别日志为基准）有 ${metrics.recentSignals} 次明确异常信号。${choice.action === "observe" ? "建议先观察或检查网络、账号状态，不直接改变排序。" : "建议在有其他可用模型时降低它的优先级；全部候选不可用时仍会保留兜底。"}`;
+    // 生成通俗的证据摘要，明确这是供应商级日志信号而不是成功率。
+    const summary = `供应商 ${provider} 的所选日志中有 ${metrics.rateLimits} 次限流、${metrics.queues} 次排队/锁定、${metrics.quotas} 次额度异常、${metrics.serverErrors} 次服务端错误；最近 24 小时（以最后一条可识别日志为基准）有 ${metrics.recentSignals} 次明确异常信号。共覆盖该供应商 ${aggregate.models.length} 个模型，策略对该供应商全部模型生效。${choice.action === "observe" ? "建议先观察或检查网络、账号状态，不直接改变排序。" : "建议在有其他可用模型时降低该供应商的优先级；全部候选不可用时仍会保留兜底。"}`;
     // 生成保存到规则中的方法说明。
-    const method = `仅分析当前组合成员的明确错误类别；普通 unknown 日志不参与降权。阈值：近期限流/排队至少 3 次，或服务端错误至少 3 次；历史异常未复现只观察。窗口：${options.from || "未知"} 至 ${options.to || "未知"}。`;
-    // 构造可编辑规则草稿，默认停用，由用户确认后保存启用。
-    // 纯 provider 级：从 bucket.provider 取，或从 model 字符串的 "/" 前半段提取。
-    const provider = bucket.provider || (model.includes("/") ? model.slice(0, model.indexOf("/")) : model);
+    const method = `按供应商聚合当前组合成员的明确错误类别；普通 unknown 日志不参与降权。阈值：近期限流/排队至少 3 次，或服务端错误至少 3 次；历史异常未复现只观察。窗口：${options.from || "未知"} 至 ${options.to || "未知"}。`;
+    // 构造可编辑的供应商级规则草稿，默认停用，由用户确认后保存启用。
     const rule = {
       name: `${choice.action === "observe" ? "观察" : "降权"} · ${provider}`.slice(0, 80),
       enabled: false,
       action: choice.action,
       provider,
       capabilities: [],
-      scope: "combo",
-      comboNames,
       weight: choice.weight,
       priority: 100,
       source: "history",
@@ -268,19 +317,23 @@ export function buildHistoryStrategy(options = {}) {
         metrics,
         recent,
         combos: comboNames,
-        lastSeen: bucket.lastSeen || null,
-        lastSignalAt: bucket.lastSignalAt || null,
-        maxRetryAfterSeconds: bucket.maxRetryAfterSeconds || null,
+        models: aggregate.models,
+        lastSeen: aggregate.lastSeen || null,
+        lastSignalAt: aggregate.lastSignalAt || null,
+        maxRetryAfterSeconds: aggregate.maxRetryAfterSeconds || null,
         windowDays: Number(options.days) || null,
         from: options.from || null,
         to: options.to || null,
         generatedAt: options.generatedAt || null,
       },
     };
-    // 加入建议列表。
+    // 加入建议列表；model 字段固定为供应商 id，保证同一供应商只有一条。
     recommendations.push({
       id: `history_${recommendations.length + 1}`,
-      model,
+      model: provider,
+      provider,
+      models: aggregate.models,
+      modelCount: aggregate.models.length,
       comboNames,
       confidence: choice.confidence,
       category: choice.category,
@@ -288,22 +341,22 @@ export function buildHistoryStrategy(options = {}) {
       summary,
       metrics,
       recent,
-      lastSeen: bucket.lastSeen || null,
-      lastSignalAt: bucket.lastSignalAt || null,
-      maxRetryAfterSeconds: bucket.maxRetryAfterSeconds || null,
+      lastSeen: aggregate.lastSeen || null,
+      lastSignalAt: aggregate.lastSignalAt || null,
+      maxRetryAfterSeconds: aggregate.maxRetryAfterSeconds || null,
       defaultSelected: choice.action === "avoid" && choice.confidence !== "low",
       rule,
     });
   }
 
-  // 按近期信号和总信号排序，问题更明显的模型排在前面。
+  // 按近期信号和总信号排序，问题更明显的供应商排在前面。
   recommendations.sort((left, right) => right.metrics.recentSignals - left.metrics.recentSignals || right.metrics.totalSignals - left.metrics.totalSignals);
   // 排序后重新分配稳定展示 ID。
   recommendations.forEach((item, index) => { item.id = `history_${index + 1}`; });
   // 汇总所有 unknown 行数。
   const unknownEvents = models.reduce((sum, item) => sum + (Number(item.categoryCounts?.unknown) || 0), 0);
-  // 生成整体分析摘要。
-  const summary = `已扫描 ${options.files?.length || 0} 个日志日、${options.totalLines || 0} 行日志，覆盖 ${memberships.size} 个当前组合模型，生成 ${recommendations.length} 条可调整建议。带模型身份的 unknown 事件 ${unknownEvents} 次未作为降权依据；现有用量记录只有 ok/success 状态，因此本报告不计算成功率。`;
+  // 生成整体分析摘要；数量口径为“供应商”，与供应商级策略一致。
+  const summary = `已扫描 ${options.files?.length || 0} 个日志日、${options.totalLines || 0} 行日志，覆盖 ${memberships.size} 个当前组合模型、${providerMap.size} 个供应商，生成 ${recommendations.length} 条供应商级可调整建议。带模型身份的 unknown 事件 ${unknownEvents} 次未作为降权依据；现有用量记录只有 ok/success 状态，因此本报告不计算成功率。`;
   // 返回可展示、可采纳的完整结果。
   return {
     summary,
@@ -317,13 +370,15 @@ export function buildHistoryStrategy(options = {}) {
     eventCount: options.eventCount || 0,
     unknownEvents,
     comboModelCount: memberships.size,
+    providerCount: providerMap.size,
     noActionCount,
     recommendations,
     method: [
+      "同一供应商的多个模型日志会合并成一条供应商级策略，不再一个模型一条规则。",
       "只分析当前组合中的模型，不会从日志里挑选无关供应商。",
       "限流、排队、额度、服务端、网络和授权分别计数；unknown 不参与降权。",
       "“最近 24 小时”以本窗口最后一条可识别日志为基准，不依赖电脑当前时间。",
-      "建议加入后默认停用；可以逐条修改动作、强度、模型和生效组合，保存后才进入路由。",
+      "建议加入后默认停用；可以逐条修改动作、强度和生效组合，保存后才进入路由。",
     ],
   };
 }

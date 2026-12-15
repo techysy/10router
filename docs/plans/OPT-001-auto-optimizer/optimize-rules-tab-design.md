@@ -59,14 +59,14 @@ rule = {
   action: "avoid", weight: 50
 }
 
-// 新 schema（纯 provider 级）
+// 新 schema（纯 provider 级，当前实现）
 rule = {
   provider: "openai",       // 单个 provider id，自动覆盖所有该供应商下模型
   capabilities: ["vision"],
-  scope: "combo", comboNames: ["main"],
   action: "avoid", weight: 50
 }
 ```
+> 2026-12-15 修复轮：`scope` / `comboNames` 已从规则 schema 移除，组合授权由 `autoOptimizer.comboNames` 统一控制；同一 `provider + action + capabilities` 的重复规则在规范化时合并为一条（`settingsRepo.mergeProviderRules`）。
 
 ### 2.2 匹配逻辑变更
 
@@ -91,6 +91,18 @@ extractProvider(candidate) === rule.provider.toLowerCase()
 2. 历史模型建议合并为供应商级建议，不能仅改名称或分组外壳。
 3. 列表摘要、详情、保存、读取和运行时匹配均使用同一供应商身份；`rule.name/reason/evidence` 不得继续以具体模型作为规则主体。
 4. 验收以用户实际页面为准，不再以 `provider` 字段存在或单元测试通过作为完成条件。
+
+**2026-12-15 修复轮结果（源码层）**：
+
+| 缺口 | 修复 |
+|---|---|
+| 历史建议按模型逐条生成 | [historyAdvisor.js](file:///d:/Code/me/10router/src/lib/optimizer/historyAdvisor.js) 先按供应商聚合指标，再为每个供应商生成一条建议（`model`/`provider` 均为供应商 id，`evidence.models` 仅作证据） |
+| 实时分析建议按模型 | [analyzer.js](file:///d:/Code/me/10router/src/lib/optimizer/analyzer.js) `buildDeterministicSuggestions` 按供应商聚合，动作目标为供应商，运行时覆盖该供应商全部模型 |
+| 已保存规则一供应商多条 | [settingsRepo.js](file:///d:/Code/me/10router/src/lib/db/repos/settingsRepo.js) `mergeProviderRules` 在保存/读取规范化时按 `provider + action + capabilities` 合并，刷新和重启后保持一条 |
+| “生成策略”弹窗为空 | [issues/route.js](file:///d:/Code/me/10router/src/app/api/optimizer/issues/route.js) 改用 `getCombos()` 与 `getDataDir()/logs`，并把每个供应商的多条 issue 合并为一条 |
+| 规则名称/原因语言不随切换 | 生成名使用稳定模板（`Demote · {provider}`）并在展示时本地化；后端固定消息走 `localizeServerMessage` |
+
+用户实例中是否已从 33 条降为 9 条供应商策略，仍需在用户数据库上确认（本仓库未持有该实例数据）。
 
 ### 2.3 旧数据策略（2026-12-15 起取消 models 兼容）
 
@@ -117,9 +129,9 @@ extractProvider(candidate) === rule.provider.toLowerCase()
 
 | 文件 | 改动 |
 |---|---|
-| [settingsRepo.js](file:///d:/Code/me/10router/src/lib/db/repos/settingsRepo.js) | `normalizeOptimizerRule`：只保留显式 `provider`，不再从 `models` 兼容提取 |
-| [optimizerPolicy.js](file:///d:/Code/me/10router/open-sse/services/optimizerPolicy.js) | `ruleMatches` 只做 provider 对比；动作支持注册表别名和供应商级目标 |
-| [historyAdvisor.js](file:///d:/Code/me/10router/src/lib/optimizer/historyAdvisor.js) | AI 建议产出 `rule.provider` 代替 `rule.models` |
+| [settingsRepo.js](file:///d:/Code/me/10router/src/lib/db/repos/settingsRepo.js) | `normalizeOptimizerRule`：只保留显式 `provider`，不再从 `models` 兼容提取；`mergeProviderRules` 合并同供应商重复策略 |
+| [optimizerPolicy.js](file:///d:/Code/me/10router/open-sse/services/optimizerPolicy.js) | `ruleMatches` 只做 provider 对比；动作支持注册表别名和供应商级目标；返回 `ruleMatches` 供面板展示命中证据 |
+| [historyAdvisor.js](file:///d:/Code/me/10router/src/lib/optimizer/historyAdvisor.js) | 先按供应商聚合日志指标，再产出单条 `rule.provider` 建议；别名（qdc/qoder-cn）归一化 |
 
 ---
 

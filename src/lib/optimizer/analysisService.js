@@ -119,10 +119,21 @@ export async function runOptimizerAnalysis(options = {}) {
       unparsedLines: parsed.unparsedLines,
       diagnostics: {
         modelBuckets: parsed.stats.models.length,
+        providerBuckets: new Set(parsed.stats.models.map((item) => item.provider).filter(Boolean)).size,
         ruleSuggestions: deterministic.suggestions.length,
         finalSuggestions: suggestions.length,
         ignoredByScope: deterministic.diagnostics?.ignoredByScope || 0,
         rejectedAiSuggestions: rejectedSuggestions.length,
+        // 无建议时必须给出可读原因，不能让运行记录只有空白结论。
+        noSuggestionReason: suggestions.length
+          ? null
+          : snapshot.lines.length === 0
+            ? "no_logs"
+            : parsed.stats.models.length === 0
+              ? "no_parseable_events"
+              : deterministic.diagnostics?.ignoredByScope
+                ? "filtered_by_scope"
+                : "below_threshold",
       },
     };
     // 生成可读摘要。

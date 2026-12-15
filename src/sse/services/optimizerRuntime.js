@@ -9,11 +9,40 @@ if (!global._optimizerRuntimeState) {
     refreshPromise: null,
     lastError: null,
     settings: null,
+    // 规则命中统计：只记录 ID、次数、最近时间和命中模型，供面板展示“观察”是否有用。
+    ruleHits: {},
   };
 }
 
 // 获取全局运行时状态。
 const state = global._optimizerRuntimeState;
+// 兼容热重载后缺少新字段的旧全局状态。
+if (!state.ruleHits) state.ruleHits = {};
+
+// 记录本次请求命中的规则，最多保留 200 条规则，避免长期运行无限增长。
+function recordRuleHits(ruleMatches = []) {
+  // 空结果不改变统计。
+  if (!Array.isArray(ruleMatches) || ruleMatches.length === 0) return;
+  const now = new Date().toISOString();
+  for (const match of ruleMatches) {
+    // 没有稳定 ID 的规则无法统计。
+    if (!match?.id) continue;
+    const current = state.ruleHits[match.id] || { id: match.id, name: "", action: "", count: 0, lastHitAt: null, models: [] };
+    // 名称和动作可能被用户编辑，始终使用最新值。
+    current.name = match.name || current.name;
+    current.action = match.action || current.action;
+    current.count += 1;
+    current.lastHitAt = now;
+    current.models = [...new Set([...(match.models || []), ...current.models])].slice(0, 20);
+    state.ruleHits[match.id] = current;
+  }
+  // 超过上限时只保留最近命中的记录。
+  const entries = Object.values(state.ruleHits);
+  if (entries.length > 200) {
+    const keep = new Set(entries.sort((a, b) => String(b.lastHitAt).localeCompare(String(a.lastHitAt))).slice(0, 200).map((item) => item.id));
+    state.ruleHits = Object.fromEntries(Object.entries(state.ruleHits).filter(([id]) => keep.has(id)));
+  }
+}
 
 // 刷新动作和评估快照；失败时保留上一份可用数据。
 export async function refreshOptimizerRuntime(options = {}) {
@@ -143,8 +172,10 @@ export function optimizeCandidates(candidates, context = {}) {
       targetCapability: context.targetCapability || "text",
       now: context.now || new Date().toISOString(),
     });
-    // 叠加实时冷却后返回。
-    return applyCooldown(result, candidates, context, settings, comboAllowed);
+    // 叠加实时冷却后返回；命中的规则（含 observe）计入面板可见的命中证据。
+    const finalResult = applyCooldown(result, candidates, context, settings, comboAllowed);
+    recordRuleHits(result.ruleMatches);
+    return finalResult;
   } catch {
     // 热路径异常时原样返回候选。
     return { models: candidates, primary: candidates, excluded: [], changed: false, reason: "fail_open" };
@@ -160,5 +191,7 @@ export function getOptimizerRuntimeStatus() {
     activeActions: state.snapshot.actions.length,
     assessments: state.snapshot.assessments.length,
     refreshing: !!state.refreshPromise,
+    // 规则命中证据：面板用于展示 observe 是否命中，以及每条规则最近一次命中时间。
+    ruleHits: Object.values(state.ruleHits || {}),
   };
 }

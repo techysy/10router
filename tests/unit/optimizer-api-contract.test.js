@@ -245,7 +245,7 @@ describe("optimizer API contracts", () => {
     expect((await conflict.json()).current.models).toEqual(["p/c"]);
   });
 
-  it("评估默认同名只测一次，全量模式保留各供应商，禁用项不发起请求", async () => {
+  it("评估只执行用户勾选的模型，不做同名跳过，全量参数不再生效", async () => {
     // 目录提供两个供应商的同名模型和一个独立模型。
     mocks.buildCatalog.mockResolvedValue([
       { id: "p/same", owned_by: "p", capabilities: {} },
@@ -256,30 +256,28 @@ describe("optimizer API contracts", () => {
     mocks.getDisabled.mockResolvedValue({ p: ["disabled"] });
     // 模拟探针正常返回，避免依赖真实上游。
     mocks.runProbes.mockImplementation(async ({ models }) => ({ results: models.map((model) => ({ model, capability: "text", status: "pass" })), skipped: [], stoppedReason: null }));
-    // 默认请求三个模型时，只实测 p/same，并记录同名跳过和禁用原因。
+    // 三个模型同名或同供应商，但用户勾选的每个可达模型都必须实测。
     const response = await evaluateModule.POST(new Request("http://localhost", {
       method: "POST",
       body: JSON.stringify({ models: ["p/same", "q/same", "p/disabled"], capabilities: ["text"] }),
     }));
     expect(response.status).toBe(200);
     const payload = await response.json();
-    expect(mocks.runProbes.mock.calls.at(-1)[0].models).toEqual(["p/same"]);
-    expect(payload.excluded).toEqual(expect.arrayContaining([
-      { model: "q/same", reason: "duplicate_name_skipped", reusable: true },
-      { model: "p/disabled", reason: "manually_disabled", reusable: false },
-    ]));
-    // 显式全量时两个供应商分别实测，禁用模型仍然排除。
-    const full = await evaluateModule.POST(new Request("http://localhost", {
+    expect(mocks.runProbes.mock.calls.at(-1)[0].models).toEqual(["p/same", "q/same"]);
+    // 只有禁用/不可路由被排除，不存在同名跳过。
+    expect(payload.excluded).toEqual([{ model: "p/disabled", reason: "manually_disabled", reusable: false }]);
+    expect(payload.excluded.find((item) => item.reason === "duplicate_name_skipped")).toBeUndefined();
+    // 旧的全量参数被忽略，不会改变执行集合。
+    const withLegacyFlag = await evaluateModule.POST(new Request("http://localhost", {
       method: "POST",
-      body: JSON.stringify({ models: ["p/same", "q/same", "p/disabled"], capabilities: ["text"], fullEvaluation: true }),
+      body: JSON.stringify({ models: ["p/same", "q/same"], capabilities: ["text"], fullEvaluation: true }),
     }));
-    expect(full.status).toBe(200);
+    expect(withLegacyFlag.status).toBe(200);
     expect(mocks.runProbes.mock.calls.at(-1)[0].models).toEqual(["p/same", "q/same"]);
   });
 
-  it("跨供应商同名不跳过，每个 provider/model 都需单独评估自身可用性", async () => {
+  it("其他供应商的历史同名覆盖不影响本次勾选模型的实测", async () => {
     // 历史有 p/same 的 text pass，但 q/same 仍需自己跑探针。
-    // 原因：历史覆盖来自另一个供应商，且可能已过期；每个 provider/model 必须有自身可用性记录。
     mocks.buildCatalog.mockResolvedValue([{ id: "q/same", owned_by: "q", capabilities: {} }]);
     mocks.getLatestAssessments.mockResolvedValue([{ model: "p/same", capability: "text", status: "pass", evidenceSource: "probe", assessedAt: "2026-12-01T00:00:00Z" }]);
     mocks.runProbes.mockImplementation(async ({ models, capabilities }) => ({
@@ -297,101 +295,9 @@ describe("optimizer API contracts", () => {
     expect(mocks.runProbes.mock.calls[0][0].models).toEqual(["q/same"]);
     // 必须创建评估运行，因为有实际探针执行。
     expect(mocks.createRun).toHaveBeenCalled();
-  });
-
-  it("hasOwnHistory 优先于 scheduledHere：有自身历史的同名模型不跳过", async () => {
-    // p/same 在本次请求里排第二，但它自己有历史评估 → 不应被 scheduledHere 跳过。
-    // scheduledHere 只处理「本次请求里先出现了同 leafName 的其他供应商模型」的情况；
-    // 而 hasOwnHistory 意味着用户主动请求对这个模型重新评估。
-    mocks.buildCatalog.mockResolvedValue([
-      { id: "q/same", owned_by: "q", capabilities: {} },
-      { id: "p/same", owned_by: "p", capabilities: {} },
-    ]);
-    // p/same 自己有历史记录（hasOwnHistory=true），q/same 没有。
-    mocks.getLatestAssessments.mockResolvedValue([
-      { model: "p/same", capability: "text", status: "pass", evidenceSource: "probe", assessedAt: "2026-12-01T00:00:00Z" },
-    ]);
-    mocks.runProbes.mockImplementation(async ({ models }) => ({ results: models.map((model) => ({ model, capability: "text", status: "pass" })), skipped: [], stoppedReason: null }));
-    // 注意顺序：q/same 在前（无历史），p/same 在后（有历史）。
-    const response = await evaluateModule.POST(new Request("http://localhost", {
-      method: "POST",
-      body: JSON.stringify({ models: ["q/same", "p/same"], capabilities: ["text"] }),
-    }));
-    expect(response.status).toBe(200);
-    // p/same 有自身历史 → 不跳过。q/same 本次请求内先被选中 → scheduledHere 标记但 p/same hasOwnHistory=true 拦截。
-    const payload = await response.json();
-    expect(mocks.runProbes).toHaveBeenCalledTimes(1);
-    // 两个模型都应该进 probe，因为 p/same 的 hasOwnHistory 优先级更高。
-    expect(mocks.runProbes.mock.calls[0][0].models).toEqual(["q/same", "p/same"]);
-    // excluded 里不应该有任何 duplicate_name_skipped。
-    expect(payload.excluded.find((item) => item.reason === "duplicate_name_skipped")).toBeUndefined();
-  });
-
-  it("跨请求历史覆盖不再触发 allReused=true，必须实际跑探针", async () => {
-    // 旧逻辑：历史同名覆盖全部能力时，跳过所有请求模型返回 allReused=true。
-    // 新逻辑：跨请求不跳过任何模型。即使历史有同名覆盖，也必须实际跑探针。
-    mocks.buildCatalog.mockResolvedValue([
-      { id: "p/same", owned_by: "p", capabilities: {} },
-      { id: "q/same", owned_by: "q", capabilities: {} },
-    ]);
-    // 历史 p/same 已经通过全部能力。
-    mocks.getLatestAssessments.mockResolvedValue([
-      { model: "p/same", capability: "text", status: "pass", evidenceSource: "probe", assessedAt: "2026-12-01T00:00:00Z" },
-      { model: "p/same", capability: "code", status: "pass", evidenceSource: "probe", assessedAt: "2026-12-01T00:00:00Z" },
-      { model: "p/same", capability: "tool", status: "pass", evidenceSource: "probe", assessedAt: "2026-12-01T00:00:00Z" },
-      { model: "p/same", capability: "vision", status: "pass", evidenceSource: "probe", assessedAt: "2026-12-01T00:00:00Z" },
-    ]);
-    mocks.runProbes.mockImplementation(async ({ models, capabilities }) => ({
-      results: models.flatMap((model) => capabilities.map((capability) => ({ model, capability, status: "pass", evidenceSource: "probe" }))),
-      skipped: [],
-      stoppedReason: null,
-    }));
-    // 只请求 q/same（跨供应商同名完全覆盖场景）。
-    const result = await evaluateModule.POST(new Request("http://localhost", {
-      method: "POST",
-      body: JSON.stringify({ models: ["q/same"] }),
-    }));
-    expect(result.status).toBe(200);
-    // q/same 必须实际跑探针，不管 p/same 历史是否覆盖所有能力。
-    expect(mocks.runProbes).toHaveBeenCalledTimes(1);
-    expect(mocks.runProbes.mock.calls[0][0].models).toEqual(["q/same"]);
-    // 必须创建评估运行。
-    expect(mocks.createRun).toHaveBeenCalled();
-    // 返回值不应该有 allReused=true（这个分支已被移除）。
     const payload = await result.json();
     expect(payload.allReused).toBeUndefined();
     expect(payload.run).toBeTruthy();
-  });
-
-  it("三供应商同名混合：q/same 本次跳过，p/same hasOwnHistory 保留，r/same 最后保留", async () => {
-    // 更完整的同名混合同名：三个供应商，两个有自身历史，第一个保留作为本次代表。
-    mocks.buildCatalog.mockResolvedValue([
-      { id: "p/same", owned_by: "p", capabilities: {} },
-      { id: "q/same", owned_by: "q", capabilities: {} },
-      { id: "r/same", owned_by: "r", capabilities: {} },
-    ]);
-    // p/same 和 r/same 有自身历史，q/same 没有。
-    mocks.getLatestAssessments.mockResolvedValue([
-      { model: "p/same", capability: "text", status: "pass", assessedAt: "2026-12-01T00:00:00Z" },
-      { model: "r/same", capability: "text", status: "pass", assessedAt: "2026-12-01T00:00:00Z" },
-    ]);
-    mocks.runProbes.mockImplementation(async ({ models }) => ({ results: models.map((model) => ({ model, capability: "text", status: "pass" })), skipped: [], stoppedReason: null }));
-    // 顺序：p/same (有历史) → q/same (无历史) → r/same (有历史)。
-    const response = await evaluateModule.POST(new Request("http://localhost", {
-      method: "POST",
-      body: JSON.stringify({ models: ["p/same", "q/same", "r/same"], capabilities: ["text"] }),
-    }));
-    expect(response.status).toBe(200);
-    const payload = await response.json();
-    // p/same 先选中 → scheduledNames.add("same")。
-    // q/same 无历史 → scheduledHere("same"已标记) → 跳过。
-    // r/same hasOwnHistory=true → 即使 scheduledHere 也不跳过。
-    expect(mocks.runProbes.mock.calls[0][0].models).toEqual(["p/same", "r/same"]);
-    expect(payload.excluded).toEqual(expect.arrayContaining([
-      { model: "q/same", reason: "duplicate_name_skipped", reusable: true },
-    ]));
-    expect(payload.excluded).not.toContainEqual(expect.objectContaining({ model: "p/same", reason: "duplicate_name_skipped" }));
-    expect(payload.excluded).not.toContainEqual(expect.objectContaining({ model: "r/same", reason: "duplicate_name_skipped" }));
   });
 
   it("评估等待结果落库并返回完整记录", async () => {

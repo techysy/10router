@@ -3,9 +3,8 @@ import { NextResponse } from "next/server";
 import { getSettings } from "@/lib/db/repos/settingsRepo.js";
 import { getDisabledModels } from "@/lib/disabledModelsDb.js";
 import { createOptimizerRun, createOptimizerAssessment, updateOptimizerRun } from "@/lib/db/index.js";
-import { getLatestOptimizerAssessments } from "@/lib/db/repos/optimizerRepo.js";
 import { runModelProbes, PROBE_CAPABILITIES } from "@/lib/optimizer/probes.js";
-import { isModelDisabled, modelLeafName } from "@/lib/optimizer/modelIdentity.js";
+import { isModelDisabled } from "@/lib/optimizer/modelIdentity.js";
 import { buildModelsList } from "@/app/api/v1/models/route.js";
 import { requestOptimizerProbe } from "@/sse/services/optimizerInternal.js";
 
@@ -44,71 +43,22 @@ export async function POST(request) {
       // 不存在或当前不可路由的模型同样排除。
       else if (!routable.has(model)) exclusionByModel.set(model, "not_routable");
     }
-    // 先得到所有实际可评估模型。
-    const eligibleModels = requestedModels.filter((model) => !exclusionByModel.has(model));
-    // 全量评估时保留每个供应商的模型；默认同名模型只选择一个可用供应商实测。
-    const fullEvaluation = body.fullEvaluation === true;
+    // 先得到所有实际可评估模型；只评估用户勾选的模型，不做同名跳过或隐式全量扫描。
+    const models = requestedModels.filter((model) => !exclusionByModel.has(model));
     // 未指定能力时使用探针默认集合；非法能力由执行器过滤。
     const capabilities = Array.isArray(body.capabilities) ? body.capabilities.filter((capability) => PROBE_CAPABILITIES.includes(capability)) : PROBE_CAPABILITIES;
-    // 读取最近评估，用于判断其他供应商的同名模型是否已经覆盖本次能力。
-    const latestAssessments = fullEvaluation ? [] : await getLatestOptimizerAssessments().catch(() => []);
-    // 建立“完整模型 ID -> 已评估能力集合”，只看本供应商自己的记录。
-    const capabilitiesByModel = new Map();
-    // 逐行整理历史评估。
-    for (const row of latestAssessments) {
-      // 忽略没有模型或能力的异常记录。
-      if (!row?.model || !row.capability) continue;
-      // 首次出现时创建能力集合。
-      const owned = capabilitiesByModel.get(row.model) || new Set();
-      // 登记能力。
-      owned.add(row.capability);
-      // 写回索引。
-      capabilitiesByModel.set(row.model, owned);
-    }
-    // 已安排实测的同名模型集合，键为去除供应商前缀后的小写模型名。
-    // 仅用于「本次请求内」避免对同一 leafName 发多次能力探针（省费用）；
-    // 跨请求不跳过任何模型——每个 provider/model 都必须至少有一次自身可用性记录。
-    const scheduledNames = new Set();
-    // 保存最终真正执行探针的模型。
-    const models = [];
-    // 逐个选择探针代表，保证请求顺序稳定。
-    for (const model of eligibleModels) {
-      // 读取供应商内模型名。
-      const leafName = modelLeafName(model);
-      // 当前模型自己已经有任意历史记录时，尊重用户的主动重新评估，不因其他供应商而跳过。
-      const hasOwnHistory = (capabilitiesByModel.get(model)?.size || 0) > 0;
-      // 本次请求中是否已安排同名代表（同一 leafName 之前已选了另一个供应商的模型）。
-      const scheduledHere = leafName && scheduledNames.has(leafName);
-      // 非全量模式下，仅跳过「本次请求内重复的同名」——不跳过历史覆盖。
-      // 原因：历史覆盖可能来自另一个供应商，且可能已过期；每个 provider/model 必须有自身可用性评估。
-      if (!fullEvaluation && !hasOwnHistory && leafName && scheduledHere) {
-        exclusionByModel.set(model, "duplicate_name_skipped");
-        continue;
-      }
-      // 登记该名称已经安排实测。
-      if (leafName) scheduledNames.add(leafName);
-      // 加入实际执行列表。
-      models.push(model);
-    }
-    // 明确记录被排除和同名跳过的请求项，便于面板提示。
+    // 明确记录被排除的请求项，便于面板提示。
     const excluded = requestedModels.filter((model) => exclusionByModel.has(model)).map((model) => ({
       model,
       reason: exclusionByModel.get(model),
-      reusable: exclusionByModel.get(model) === "duplicate_name_skipped",
+      reusable: false,
     }));
-    // 没有实际探针时，区分“合法模型都已有同名覆盖”和“没有任何可评估模型”。
+    // 没有可评估模型时由前端提示明确错误。
     if (!models.length) {
-      // 只要存在通过范围校验、但因同名覆盖而跳过的模型，就按无需重复评估成功返回。
-      const allSkippedByName = eligibleModels.length > 0 && eligibleModels.every((model) => exclusionByModel.get(model) === "duplicate_name_skipped");
-      // 不创建空运行，也不调用付费探针。
-      if (allSkippedByName) return NextResponse.json({ run: null, results: [], skipped: [], excluded, stoppedReason: null, allReused: true });
-      // 全部禁用或不可路由仍由前端提示明确错误。
       return NextResponse.json({ error: "所选模型均已手动禁用或当前不可路由", excluded }, { status: 400 });
     }
-    // 同名跳过数量用于运行摘要，避免用户误以为每个供应商都已实测。
-    const reusedNameCount = excluded.filter((item) => item.reason === "duplicate_name_skipped").length;
-    // 创建评估运行。
-    const run = await createOptimizerRun({ type: "evaluation", status: "running", summary: `实测 ${models.length} 个模型${reusedNameCount ? `；同名复用跳过 ${reusedNameCount} 个` : ""}` });
+    // 创建评估运行，摘要只统计用户勾选并实际执行的数量。
+    const run = await createOptimizerRun({ type: "evaluation", status: "running", summary: `实测 ${models.length} 个模型` });
     // 用于保存已完成结果。
     const saved = [];
     // 收集每条评估的持久化 Promise，返回前确保全部落库。
