@@ -223,6 +223,25 @@ function buildCliPackage() {
     console.log(`✅ Version already synced: ${cliPkg.version}\n`);
   }
 
+  // Step 0.5: Wipe the previous build output.
+  //
+  // Next.js does not reliably prune orphaned hashed chunks in
+  // distDir/static/chunks (nor the server chunks that carry the same
+  // module ids): a build on top of an older one leaves the previous
+  // release's chunks in the tree, and they are copied into cli/app and
+  // shipped. The orphan still loads fine — it has the OLD version string
+  // baked in — so an Electron window whose Chromium cache holds the old
+  // HTML keeps rendering the old version after an upgrade (the "opened it
+  // and it still says 1.8.7" case). Wiping distDir costs the incremental
+  // build cache but guarantees the bundle only holds this build's chunks.
+  console.log("0️⃣ 5 Cleaning previous build output...");
+  if (fs.existsSync(buildDistDir)) {
+    fs.rmSync(buildDistDir, { recursive: true, force: true });
+    console.log("✅ Removed stale build output\n");
+  } else {
+    console.log("✅ No previous build output\n");
+  }
+
   // Step 1: Build app with Next.js (workspace tracing root → traced node_modules in standalone).
   console.log("1️⃣  Building Next.js app...");
   try {

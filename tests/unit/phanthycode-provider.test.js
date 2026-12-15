@@ -48,6 +48,17 @@ describe("PhanthyCode registry", () => {
     expect(entry.models.map((m) => m.id)).toContain("Phai-A1");
     expect(entry.models).toHaveLength(18);
   });
+
+  it("points both Get API Key entry points at the referral landing page", () => {
+    // The dashboard renders two "Get API Key" links from the registry
+    // (provider page header + notice banner); both read apiKeyUrl, so the
+    // referral must live there or a signup started from this dashboard
+    // loses the referral credit.
+    const REFERRAL = "https://code.phanthy.com/r/j40NSFn5FSIA7AvmRxeMnZ722I7U3u5w";
+    expect(entry.display.notice.apiKeyUrl).toBe(REFERRAL);
+    expect(entry.display.notice.signupUrl).toBe(REFERRAL);
+    expect(entry.display.notice.apiKeyUrl).toMatch(/^https:\/\/code\.phanthy\.com\/r\/[A-Za-z0-9_-]+$/);
+  });
 });
 
 describe("proof canonicals", () => {

@@ -10,6 +10,8 @@ User-facing highlights per release. See [CHANGELOG.md](https://github.com/techys
 
 - **PhanthyCode provider**: sign in with your PhanthyCode account via OAuth (alias `pc`) — paste the `code#state` string from the success page back into the dashboard. Live model catalog and quota included. Note: using a third-party client may violate PhanthyCode's terms and can get the account banned; the gateway must be the only refresher for the connection.
 
+- **PhanthyCode's "Get API Key" now opens the referral signup page**: the two "Get API Key" buttons on the provider page used to point at the site home; they now point at the site's own invitation landing page. Signing up through it adds 3,000 bonus credits on top of the free-tier credits for the new account, and 3,000 per invitee for the inviter (up to 20 invitees); the invite-code field can be left empty when entering through the link.
+
 ### 🎨 UI
 
 - **Active model families now counts a rolling 24 hours**: the "active model families" card on the Endpoint & Key page counts a rolling 24-hour window (now-24h ~ now) instead of the calendar day, and the label follows suit. The card no longer empties out and refills at local midnight. The per-key daily quota figures keep their local-midnight boundary.
@@ -18,6 +20,7 @@ User-facing highlights per release. See [CHANGELOG.md](https://github.com/techys
 
 ### 🐛 Fixes
 
+- **The version number could still read as the old one after an upgrade**: chunks left over from the previous build were copied into the new installer, and a desktop window that hit its cache kept rendering the old version string (you could install the new build and still see the old number). Packaging now wipes the previous build output first, so the bundle only contains the current build's chunks; a hard refresh in the window clears it if you hit an old cache.
 - **Mid-conversation `system` messages no longer cause 400s on Claude-format requests**: newer Claude Code builds put environment updates and similar notes into the message list as `role:"system"`. They used to be forwarded verbatim to Anthropic-compatible channels such as DeepSeek, which reliably answered 400 when thinking was on and the history contained a tool call. Such messages are now folded into the neighbouring user turn (not moved into the system prompt, which would invalidate the prompt cache), and a trailing `system` message no longer silently turns thinking off.
 - **Synced calls now count in "Active model families (24h)"**: synced/imported usage carries no API key, so the card's statistics excluded it entirely (in a live check, not one Antigravity call in the last 24 hours showed up). Such rows are now grouped under a separate "no key" bucket and take part in the family statistics; each key's own numbers are unchanged.
 - **Tool calls restored on Trae streams**: tool-call markers split across streamed output chunks were being flushed out too early, so the pieces never reassembled — no structured tool calls were ever produced, and clients saw a model with no tool ability. The buffer now flushes only when the whole stream ends.
