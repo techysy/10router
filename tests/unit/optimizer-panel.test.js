@@ -357,6 +357,23 @@ describe("optimizer panel", () => {
     expect(buttonByText("全量评估选中模型")).toBeUndefined();
   });
 
+  it("所有面板默认展开，标题栏可折叠并保留一行摘要", async () => {
+    await renderPanel();
+    await openTab("模型工具");
+    // 默认全部展开：每张卡片至少有一个 aria-expanded=true 的标题控件。
+    const toggles = [...container.querySelectorAll("section [aria-expanded]")];
+    expect(toggles.length).toBeGreaterThan(0);
+    expect(toggles.every((element) => element.getAttribute("aria-expanded") === "true")).toBe(true);
+    // 找到“可达性探针”卡片并点击标题栏。
+    const probeSection = [...container.querySelectorAll("section")].find((section) => section.querySelector("h2")?.textContent === "可达性探针");
+    await act(async () => probeSection.querySelector('[role="button"][aria-expanded="true"]').click());
+    // 折叠后 aria-expanded=false，内容区 hidden，标题与摘要仍在。
+    await waitFor(() => probeSection.querySelector('[role="button"][aria-expanded="false"]'));
+    expect(probeSection.querySelector('[role="region"]').hidden).toBe(true);
+    expect(probeSection.textContent).toContain("可达性探针");
+    expect(probeSection.textContent).toContain("个可用模型");
+  });
+
   it("禁用模型后立即从探针列表隐藏，分组计数排除禁用项", async () => {
     const data = baseData();
     data.models = [{ id: "p/a" }, { id: "p/b" }];

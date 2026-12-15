@@ -435,5 +435,7 @@
   "Each scheduled run calls the analysis model at most once (up to 1200 output tokens). With no AI model configured, only local rules run and no tokens are consumed.": "Každé plánované spuštění volá analytický model nejvýše jednou (max. 1200 výstupních tokenů). Bez AI modelu běží jen lokální pravidla a nespotřebovávají se tokeny.",
   "Default 360 minutes (6 hours); minimum 15 minutes, maximum 10080 minutes (7 days). Longer intervals consume fewer tokens.": "Výchozí 360 minut (6 hodin); minimum 15 minut, maximum 10080 minut (7 dní). Delší interval spotřebuje méně tokenů.",
   "Manual only": "Pouze ručně",
-  "≈ {hours} h": "≈ {hours} h"
+  "≈ {hours} h": "≈ {hours} h",
+  "Collapse section": "Sbalit sekci",
+  "Expand section": "Rozbalit sekci"
 }

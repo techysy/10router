@@ -435,5 +435,7 @@
   "Each scheduled run calls the analysis model at most once (up to 1200 output tokens). With no AI model configured, only local rules run and no tokens are consumed.": "हर निर्धारित रन विश्लेषण मॉडल को अधिकतम एक बार कॉल करता है (अधिकतम 1200 आउटपुट टोकन)। AI मॉडल न होने पर केवल स्थानीय नियम चलते हैं और कोई टोकन खर्च नहीं होता।",
   "Default 360 minutes (6 hours); minimum 15 minutes, maximum 10080 minutes (7 days). Longer intervals consume fewer tokens.": "डिफ़ॉल्ट 360 मिनट (6 घंटे); न्यूनतम 15 मिनट, अधिकतम 10080 मिनट (7 दिन)। लंबा अंतराल कम टोकन खर्च करता है।",
   "Manual only": "केवल मैन्युअल",
-  "≈ {hours} h": "≈ {hours} घं."
+  "≈ {hours} h": "≈ {hours} घं.",
+  "Collapse section": "अनुभाग संक्षिप्त करें",
+  "Expand section": "अनुभाग विस्तृत करें"
 }

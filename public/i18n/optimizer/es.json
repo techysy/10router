@@ -435,5 +435,7 @@
   "Each scheduled run calls the analysis model at most once (up to 1200 output tokens). With no AI model configured, only local rules run and no tokens are consumed.": "Cada ejecución programada llama al modelo de análisis como máximo una vez (hasta 1200 tokens de salida). Sin modelo de IA solo se ejecutan reglas locales y no se consumen tokens.",
   "Default 360 minutes (6 hours); minimum 15 minutes, maximum 10080 minutes (7 days). Longer intervals consume fewer tokens.": "Predeterminado 360 minutos (6 horas); mínimo 15 minutos, máximo 10080 minutos (7 días). Cuanto mayor sea el intervalo, menos tokens se consumen.",
   "Manual only": "Solo manual",
-  "≈ {hours} h": "≈ {hours} h"
+  "≈ {hours} h": "≈ {hours} h",
+  "Collapse section": "Contraer sección",
+  "Expand section": "Expandir sección"
 }

@@ -435,5 +435,7 @@
   "Each scheduled run calls the analysis model at most once (up to 1200 output tokens). With no AI model configured, only local rules run and no tokens are consumed.": "Каждый плановый запуск вызывает модель анализа не более одного раза (до 1200 выходных токенов). Без AI-модели работают только локальные правила, токены не расходуются.",
   "Default 360 minutes (6 hours); minimum 15 minutes, maximum 10080 minutes (7 days). Longer intervals consume fewer tokens.": "По умолчанию 360 минут (6 часов); минимум 15 минут, максимум 10080 минут (7 дней). Чем длиннее интервал, тем меньше расход токенов.",
   "Manual only": "Только вручную",
-  "≈ {hours} h": "≈ {hours} ч"
+  "≈ {hours} h": "≈ {hours} ч",
+  "Collapse section": "Свернуть раздел",
+  "Expand section": "Развернуть раздел"
 }

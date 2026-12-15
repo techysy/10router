@@ -435,5 +435,7 @@
   "Each scheduled run calls the analysis model at most once (up to 1200 output tokens). With no AI model configured, only local rules run and no tokens are consumed.": "প্রতিটি নির্ধারিত রান বিশ্লেষণ মডেলকে সর্বোচ্চ একবার কল করে (সর্বোচ্চ ১২০০ আউটপুট টোকেন)। AI মডেল না থাকলে শুধু স্থানীয় নিয়ম চলে এবং কোনো টোকেন খরচ হয় না।",
   "Default 360 minutes (6 hours); minimum 15 minutes, maximum 10080 minutes (7 days). Longer intervals consume fewer tokens.": "ডিফল্ট ৩৬০ মিনিট (৬ ঘণ্টা); সর্বনিম্ন ১৫ মিনিট, সর্বোচ্চ ১০০৮০ মিনিট (৭ দিন)। দীর্ঘ বিরতি কম টোকেন খরচ করে।",
   "Manual only": "শুধু ম্যানুয়াল",
-  "≈ {hours} h": "≈ {hours} ঘণ্টা"
+  "≈ {hours} h": "≈ {hours} ঘণ্টা",
+  "Collapse section": "বিভাগ সংকুচিত করুন",
+  "Expand section": "বিভাগ প্রসারিত করুন"
 }

@@ -435,5 +435,7 @@
   "Each scheduled run calls the analysis model at most once (up to 1200 output tokens). With no AI model configured, only local rules run and no tokens are consumed.": "Minden ütemezett futás legfeljebb egyszer hívja az elemzőmodellt (legfeljebb 1200 kimeneti token). AI-modell nélkül csak helyi szabályok futnak, és nem fogy tokent.",
   "Default 360 minutes (6 hours); minimum 15 minutes, maximum 10080 minutes (7 days). Longer intervals consume fewer tokens.": "Alapértelmezett 360 perc (6 óra); minimum 15 perc, maximum 10080 perc (7 nap). Hosszabb intervallum kevesebb tokent fogyaszt.",
   "Manual only": "Csak manuális",
-  "≈ {hours} h": "≈ {hours} óra"
+  "≈ {hours} h": "≈ {hours} óra",
+  "Collapse section": "Szakasz összecsukása",
+  "Expand section": "Szakasz kinyitása"
 }

@@ -435,5 +435,7 @@
   "Each scheduled run calls the analysis model at most once (up to 1200 output tokens). With no AI model configured, only local rules run and no tokens are consumed.": "Jokainen ajastettu ajo kutsuu analyysimallia enintään kerran (enintään 1200 tulostetta). Ilman AI-mallia ajetaan vain paikallisia sääntöjä eikä tokeneita kulu.",
   "Default 360 minutes (6 hours); minimum 15 minutes, maximum 10080 minutes (7 days). Longer intervals consume fewer tokens.": "Oletus 360 minuuttia (6 tuntia); vähintään 15 minuuttia, enintään 10080 minuuttia (7 päivää). Pidempi väli kuluttaa vähemmän tokeneita.",
   "Manual only": "Vain manuaalinen",
-  "≈ {hours} h": "≈ {hours} h"
+  "≈ {hours} h": "≈ {hours} h",
+  "Collapse section": "Kutista osio",
+  "Expand section": "Laajenna osio"
 }

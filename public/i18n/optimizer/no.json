@@ -435,5 +435,7 @@
   "Each scheduled run calls the analysis model at most once (up to 1200 output tokens). With no AI model configured, only local rules run and no tokens are consumed.": "Hver planlagte kjøring kaller analysemodellen maksimalt én gang (opptil 1200 utdata-tokens). Uten AI-modell kjøres bare lokale regler, og ingen tokens brukes.",
   "Default 360 minutes (6 hours); minimum 15 minutes, maximum 10080 minutes (7 days). Longer intervals consume fewer tokens.": "Standard 360 minutter (6 timer); minimum 15 minutter, maksimum 10080 minutter (7 dager). Lengre intervaller bruker færre tokens.",
   "Manual only": "Kun manuelt",
-  "≈ {hours} h": "≈ {hours} t"
+  "≈ {hours} h": "≈ {hours} t",
+  "Collapse section": "Skjul seksjon",
+  "Expand section": "Vis seksjon"
 }
