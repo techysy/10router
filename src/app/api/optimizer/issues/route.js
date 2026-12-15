@@ -5,6 +5,8 @@ import { getCombos } from "@/lib/db/repos/combosRepo.js";
 import { getDataDir } from "@/lib/dataDir.js";
 import { scanHistoryStrategy } from "@/lib/optimizer/historyAdvisor";
 import { canonicalProviderId } from "@/lib/optimizer/providerAliases.js";
+import { isModelDisabled } from "@/lib/optimizer/modelIdentity.js";
+import { getDisabledModels } from "@/lib/disabledModelsDb.js";
 import { listProviderRateLimits } from "open-sse/services/modelRateLimitCooldown.js";
 
 export const dynamic = "force-dynamic";
@@ -29,17 +31,29 @@ async function buildIssuesPayload(body = {}) {
   const days = Math.max(1, Math.min(14, Number(body.days) || 3));
   // 组合必须从真实仓储读取，否则历史扫描拿不到任何组合成员，永远返回空建议。
   const combos = await getCombos().catch(() => []);
+  // 手动禁用模型不参与建议：先从组合成员中剔除，再交给历史扫描。
+  const disabled = await getDisabledModels().catch(() => ({}));
+  const scopedCombos = combos.map((combo) => ({
+    ...combo,
+    models: (combo.models || []).filter((model) => !isModelDisabled(disabled, model)),
+  }));
   // 日志目录与 history 接口一致，默认使用数据目录下的 logs。
   const logDir = body.logDir || path.join(getDataDir(), "logs");
   // 合并历史扫描结果和实时限流状态。
   const [historyResult, rateLimits] = await Promise.all([
-    scanHistoryStrategy({ days, combos, logDir }).catch(() => ({ recommendations: [], summary: "" })),
+    scanHistoryStrategy({ days, combos: scopedCombos, logDir }).catch(() => ({ recommendations: [], summary: "" })),
     Promise.resolve(listProviderRateLimits({})),
   ]);
   // 按 provider 聚合问题；一个供应商只输出一条可生成策略的问题。
   const providerIssues = new Map();
   const readProvider = (value) => canonicalProviderId(value) || String(value || "").trim().toLowerCase();
   for (const recommendation of historyResult.recommendations || []) {
+    // 手动禁用模型不参与建议：过滤证据模型，全部被禁用时跳过该条建议。
+    const sourceModels = Array.isArray(recommendation?.models) ? recommendation.models : [];
+    const visibleModels = sourceModels.filter((model) => !isModelDisabled(disabled, model));
+    if (sourceModels.length && !visibleModels.length) continue;
+    recommendation.models = visibleModels;
+    recommendation.modelCount = visibleModels.length;
     const provider = readProvider(recommendation?.rule?.provider || recommendation?.provider || "");
     if (!provider) continue;
     const current = providerIssues.get(provider) || {

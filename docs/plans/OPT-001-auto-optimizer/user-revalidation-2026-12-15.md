@@ -141,7 +141,7 @@
 | 4 活动策略为空 | 运行时不再因总开关关闭而清空动作；已应用动作始终参与请求前排序；卡片补充用途说明和最近结束（到期/恢复/撤销）记录 | `src/sse/services/optimizerRuntime.js`、`OptimizerClient.js` |
 | 5 探针卡片 | 探针与结果合并为同一卡片网格：每张卡含勾选、模型、供应商、状态、延迟；删除独立结果区、`fullEvaluation`、同名跳过；探针只对勾选模型各发一次轻量文本请求 | `OptimizerClient.js`、`src/app/api/optimizer/evaluate/route.js` |
 | 6 适配器候选 | 不可达（最近 text 探针 fail/error/unsupported）候选置灰且不可勾选；批量按钮改为“全选 / 取消全选”，全选只加入可达项 | `OptimizerClient.js` |
-| 7 分数维度 | 保留 `SCORE_DIMENSION_OPTIONS` 的“综合/图片/音频”三个分段按钮；预览/创建固定 `targetCapability: "text"`，`scoreDimension` 取所选维度（合并前 config 曾删除维度选择，用户拍板后已恢复三维度） | `OptimizerClient.js` |
+| 7 分数维度 | 只保留综合维度：删除 `SCORE_DIMENSION_OPTIONS` 与图片/音频按钮；预览/创建固定 `targetCapability: "text"`、`scoreDimension: "composite"`；图片/音频默认模型由适配器默认配置负责 | `OptimizerClient.js`、`src/app/api/optimizer/generate/route.js` |
 | 8 多语言 | 补齐 `zh-CN/zh-TW/ja` 全部 28 个新 key；修正副标题和 47/53 条英文占位；模块词典值等于英文时回退公共词典；语言仍保存在独立 cookie 模块（`/api/locale`），不写入 `autoOptimizer` | `public/i18n/optimizer/*.json`、`src/i18n/runtime.js`、`src/app/api/locale/route.js` |
 | 9 兼容精准匹配 | 全仓已无 `兼容精准匹配` / `models[0]` 反推分支；本轮删除的是产生模型级语义的“模型+供应商”双建议 | `src/lib/db/repos/settingsRepo.js:60`、`open-sse/services/optimizerPolicy.js:61-79` |
 | 10 文档 | 本节 + `docs/验收清单.md` §6.2 + `plan.md` §10 + `checklists.md` §9 + `optimize-rules-tab-design.md` §7 | — |
@@ -168,3 +168,18 @@
 2. **observe 命中为 0**：本实例没有真实聊天流量经过优化器，所以“已命中 0 次”是真实值；它说明 observe 目前只记录、不改变排序。要判断某条观察规则是否有用，应在真实请求后看命中次数；长期 0 命中即可删除。该机制已可通过策略单测和运行时字段验证，但“真实流量下的命中”需用户实例验证。
 3. **安装版仍未替换**：以上均为 20127 源码实例；若用户继续使用 `F:\10Router`，必须重新构建/打包并重启对应后端，否则页面仍可能是旧实现。
 4. **其他 31 种语言**：本轮只补齐用户明确反馈的 `zh-CN/zh-TW/ja`；其余语言仍有历史英文占位。运行时已改为“值等于英文则回退公共词典”，但公共词典没有优化器新词条，因此这些语言仍会显示英文，需后续翻译补齐。
+
+
+## 8. 2026-12-15 追加六项（OPT-R25～R29）
+
+本轮用户在同一分支追加：分数维度只保留综合、组合生成标准、全部探测、模型禁用、活动策略用途。源码事实与实现：
+
+| 项 | 结论与实现 | 文件 |
+|---|---|---|
+| 分数维度 | 用户确认图片/音频已有适配器默认模型；UI 只读“综合”，请求固定 `scoreDimension:"composite"`、`targetCapability:"text"`，`generate` 路由固定综合 | `OptimizerClient.js`、`src/app/api/optimizer/generate/route.js` |
+| 组合生成标准 | 原逻辑只在 `comboGenerator.selectComboMembers` 做“每供应商代表 + 额外备用”，`decisionBudget` 默认 8 只限制额外备用；供应商数 > 8 时成员数等于供应商数，`all` 会把全部合格候选塞入。新增 `minScore`（默认 0）、`maxPerProvider`（默认 2）、`maxTotalModels`（默认 16），`generate` 路由传参，手动勾选创建不裁剪 | `src/lib/optimizer/comboGenerator.js`、`src/app/api/optimizer/generate/route.js`、`src/lib/db/repos/settingsRepo.js` |
+| 全部探测 | 原 `probeMaxModelsPerRun` 默认 12，UI 一次请求最多测 12 个。新增并发 1-4（默认 1）、瞬时错误重试 0-3、`onProgress`；UI “全部探测”按每批 12 个、并发 3、重试 1 循环并显示进度，保留单个探测 | `src/lib/optimizer/probes.js`、`src/app/api/optimizer/evaluate/route.js`、`OptimizerClient.js` |
+| 模型禁用 | 供应商详情页已有单模型禁用/启用与批量持久化（`/api/models/disabled`）；优化器探针卡新增逐模型禁用/启用与“显示/隐藏已禁用模型”；分析、历史建议、问题建议、组合生成、探针均过滤手动禁用模型 | `OptimizerClient.js`、`analysisService.js`、`analysisRunner.js`、`issues/route.js`、`history/route.js` |
+| 活动策略用途 | 与请求策略不是重复：rules 是用户确认的长期供应商级声明；actions 是分析自动生成的临时模型级动作（带 runId/evidence/expiresAt/幂等键），到期失效、可提前恢复/撤销并写 `user_override`。本轮只补说明，保留审计与回滚，不删除 | `OptimizerClient.js`、`src/lib/optimizer/actionsService.js`、`src/sse/services/optimizerRuntime.js` |
+
+**仍待实例验证**：只读综合维度的页面呈现、组合生成三个数值在真实候选下的入选结果、全部探测的真实并发与限流熔断、探针卡禁用/启用后刷新与重启保持、活动策略与规则页的收敛文案。

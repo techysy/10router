@@ -239,7 +239,7 @@ node ./node_modules/vitest/vitest.mjs run tests/unit/console-archive.test.js tes
 | R13 | 别名链闭环 | `historyAdvisor.js`（`canonicalModelIdentity` 索引）、`analyzer.js`、`issues/route.js`（`canonicalProviderId`） | 日志 `qoder-cn/x` 与组合 `qdc/x` 归一到同一供应商建议与同一策略 |
 | R13/R03 | 分析有建议、有记录 | `src/app/api/optimizer/issues/route.js` 改用 `getCombos()` 与 `getDataDir()/logs`；`src/lib/optimizer/analysisService.js` 增加 `providerBuckets`、`noSuggestionReason` | “生成策略”不再恒为空；运行记录显示 run id、行数、模型桶/供应商桶、建议数与无建议原因 |
 | R02 | observe 有用、能看到命中证据 | `open-sse/services/optimizerPolicy.js`（返回 `ruleMatches`）、`src/sse/services/optimizerRuntime.js`（`ruleHits` 统计并暴露）、`OptimizerClient.js` | 规则卡片显示“仅观察只记录命中，不改变候选顺序”与命中次数/最近命中/命中模型 |
-| R07 | 三维分数、固定综合目标能力 | `OptimizerClient.js`（`SCORE_DIMENSION_OPTIONS` 改为分段按钮，`targetCapability` 固定 `text`） | 综合/图片/音频三个按钮；选择图片只改变 `scoreDimension`；不再有 tool/structured 目标能力 |
+| R07 | 只保留综合维度、固定综合目标能力 | `OptimizerClient.js`（删除 `SCORE_DIMENSION_OPTIONS`，只读“综合”；`scoreDimension` 固定 `composite`、`targetCapability` 固定 `text`） | 页面只有综合维度；不再出现图片/音频与 tool/structured 目标能力 |
 | R14 | 移除全量评估 | `src/app/api/optimizer/evaluate/route.js` 删除 `fullEvaluation` 与同名跳过；`OptimizerClient.js` 移除遗留同名提示 | 勾选的每个可达模型都实测；`excluded` 只含禁用/不可路由 |
 | R05/R06 | 探针多列卡片、不可达置灰、全选 | `OptimizerClient.js` | 多列结果卡、不可达置灰、“全选候选/清空” |
 | R08/R10/R11/R12 | 整模块多语言、独立词典、Header 副标题、日语生效 | `public/i18n/optimizer/{zh-CN,zh-TW,ja}.json` 补齐全部可见 key（合并后 478 条；其余语言沿用英文回退，不覆盖其全局公共词条） | Header 副标题、空态、通知、确认框、后端固定消息、规则名模板随语言切换；zh-CN/zh-TW 无英文残留，ja 无中文残留；只改 optimizer 独立词典 |
@@ -282,7 +282,7 @@ node ./node_modules/vitest/vitest.mjs run tests/unit/console-archive.test.js tes
 | R04 活动策略 | 去掉总开关清空动作；动作始终参与排序；补充最近结束记录 | `activeActions` 0 → 16；应用后 22 条可见 |
 | R05 探针 | 单一卡片网格；删除独立结果区、`fullEvaluation`、同名跳过 | 页面无全量评估；API 只测勾选模型 |
 | R06 适配器 | 不可达置灰；全选/取消全选 | 按钮已验证；本实例无视觉/音频候选，置灰待复验 |
-| R07 分数维度 | 保留综合/图片/音频三个分段按钮；`targetCapability` 固定 `text` | 页面三个维度按钮可见；选择图片只改变分数维度 |
+| R07 分数维度 | 只保留综合维度；`scoreDimension` 固定 `composite`、`targetCapability` 固定 `text` | 页面只有只读“综合”，图片/音频默认模型由适配器配置负责 |
 | R08 i18n | `zh-CN/zh-TW/ja` 补齐 478 条、修副标题；值等于英文回退公共词典；语言独立 cookie | 中文副标题正确；页内切日语后副标题和四个页签立即变日语 |
 | R09 兼容精准匹配 | 全仓无该分支和 `models[0]` 反推 | `grep` 仅命中历史文档 |
 | R10 文档 | 本节 + §9 + plan §10 + 验收清单 §6.2/§6.3 + 设计文档 + 复核文档 §7 | — |
@@ -292,6 +292,28 @@ node ./node_modules/vitest/vitest.mjs run tests/unit/console-archive.test.js tes
 - `tests/unit/optimizer*`：19 个文件、129 个用例全部通过（含 runtime 去门控后的 `optimizer-runtime-restart`）。
 - 全量：8189 passed / 34 known failed / 89 skipped（8312 项）。
 - 回归闸门：`verify-no-regression.mjs` 返回 `✅ No regression`；迁移 006/009 的水位断言同步到实际存在的 migration 10（auto-optimizer），`combo-autoswitch` 用例名还原为基线 key。
-- 合并调整的契约：供应商级建议 + `evidence.models`、移除同名跳过与 `fullEvaluation`、总开关关闭时已应用动作仍生效、`ruleHits` 命中证据、三维分数按钮、探针卡片与“已隐藏 N 个禁用项”。
+- 合并调整的契约：供应商级建议 + `evidence.models`、移除同名跳过与 `fullEvaluation`、总开关关闭时已应用动作仍生效、`ruleHits` 命中证据、只保留综合维度、探针卡片与“已隐藏 N 个禁用项”。
 - 未验证：真实供应商计费探针、真实流量下的 observe 命中、安装版重打包、其他 31 种语言。
 
+
+
+## 11. 2026-12-15 追加六项（OPT-R25～R29）
+
+> 同一分支 `local/optimizer-fix-r01-r14`，不 push。用户原话与代码事实见 `docs/验收清单.md` §6.4 与 `user-revalidation-2026-12-15.md` §8。
+
+| 编号 | 用户要求 | 实现（文件） | 可观察结果 |
+|---|---|---|---|
+| R25 | 分数维度只保留“综合” | `OptimizerClient.js`（删 `SCORE_DIMENSION_OPTIONS` 与图片/音频按钮，只读“综合”；固定 `scoreDimension:"composite"`、`targetCapability:"text"`）、`generate/route.js`（固定综合） | 页面只有综合维度；图片/音频默认模型由适配器默认配置负责 |
+| R26 | 组合生成有标准，不能全塞 | `comboGenerator.js`（`minScore`、`maxPerProvider`、`maxTotalModels` 与裁剪原因）、`settingsRepo.js`（默认值/夹取）、`generate/route.js`（传参，手动勾选不裁剪）、`OptimizerClient.js`（三个数值输入） | 默认每供应商最多 2、总数最多 16、最低分 0 不过滤；超限候选显示明确原因 |
+| R27 | 一次测完所有模型 | `probes.js`（并发 worker、瞬时重试、`onProgress`）、`evaluate/route.js`（`maxModels`/`concurrency`/`retries`）、`OptimizerClient.js`（“全部探测”分批与进度） | 全部探测按批执行并显示 `进度 done/total`；单个/勾选探测保留 |
+| R28 | 模型一键禁用/启用并持久化 | `OptimizerClient.js`（探针卡禁用/启用、显示/隐藏已禁用）、`analysisService.js`/`analysisRunner.js`/`issues`/`history`（建议过滤禁用模型） | 供应商详情页与优化器探针卡都可禁用/启用；禁用模型不参与探针、组合生成和建议 |
+| R29 | 活动策略与恢复的用途 | 仅补说明与收敛方案，未删除 | rules 长期、供应商级、需确认；actions 自动、临时、模型级、可回滚有审计 |
+
+### 11.1 测试与检查
+
+- 定向：`cd tests && npx vitest run optimizer` → **19 个文件 / 134 项全部通过**。
+- 全量：`cd tests && npx vitest run` → **8317 项：8194 通过 / 34 失败 / 89 跳过**；失败均为既有基线，optimizer 无新增失败。
+- 回归闸门：`node tests/__baseline__/verify-no-regression.mjs /tmp/vitest-final.json` → **✅ No regression（now fails=34, baseline known=36, inventory=7476, all known）**。
+- Lint：根目录 `npx eslint .` → 434 problems（147 errors / 287 warnings，均为历史问题），**本轮改动文件 0 条**。
+- i18n：新增 17 个可见 key 已同步 `zh-CN/zh-TW/ja`（各 495 条）；`OptimizerClient.js` 的 `translate()` key 在三份词典缺失 0（脚本正则误报的 2 条为历史转义字符串，非新增）。
+- 新增/调整断言：固定综合维度（无图片/音频按钮）、组合最低分与两级上限、探针并发/顺序/进度/瞬时重试、设置默认值与夹取。

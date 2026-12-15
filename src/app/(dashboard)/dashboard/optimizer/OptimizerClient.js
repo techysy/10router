@@ -285,13 +285,8 @@ const RULE_CAPABILITY_OPTIONS = [
   { value: "videoInput", label: "Video input" },
 ];
 
-// 按分数生成组合只保留三个分数维度：综合、图片、音频。
-// 目标能力的筛选和排序只按所选维度的分数，不再按能力分组下拉。
-const SCORE_DIMENSION_OPTIONS = [
-  { value: "composite", label: "Composite (overall)" },
-  { value: "vision", label: "Image" },
-  { value: "audio", label: "Audio" },
-];
+// 按分数生成组合只保留综合维度：目标能力固定 text，图片/音频由适配器默认模型配置。
+const SCORE_DIMENSION = "composite";
 
 // 规则动作的名称和实际路由语义。
 const RULE_ACTIONS = {
@@ -626,10 +621,18 @@ export default function OptimizerClient() {
   const [selectedModels, setSelectedModels] = useState([]);
   // 可达性探针卡片搜索词，便于在大目录中定位模型。
   const [probeQuery, setProbeQuery] = useState("");
-  // 工作台目标分数维度，只允许综合、图片、音频三个维度。
-  const [targetCapability, setTargetCapability] = useState("composite");
+  // 全部探测的进度；null 表示未运行。
+  const [probeProgress, setProbeProgress] = useState(null);
+  // 是否显示已禁用模型，便于一键重新启用。
+  const [showDisabledProbe, setShowDisabledProbe] = useState(false);
   // 工作台成员数量策略，默认每个供应商代表之外增加两个不同名备用。
   const [memberPolicy, setMemberPolicy] = useState("2");
+  // 生成标准：0 表示不按分数过滤，其余为最低综合分。
+  const [comboMinScore, setComboMinScore] = useState("0");
+  // 生成标准：每个供应商最多入选的模型数（含代表）。
+  const [comboMaxPerProvider, setComboMaxPerProvider] = useState("2");
+  // 生成标准：组合总模型数硬上限，避免候选过多导致路由器决策提示膨胀。
+  const [comboMaxTotal, setComboMaxTotal] = useState("16");
   // 工作台候选来源：授权组合或手动勾选。
   const [workbenchSource, setWorkbenchSource] = useState("authorized");
   // 工作台独立勾选的模型，不与评估共用。
@@ -1073,6 +1076,71 @@ export default function OptimizerClient() {
       .finally(() => setBusy(""));
   };
 
+  // 全部探测：分批循环所有启用模型，显示进度，保留单个探测入口。
+  const evaluateAll = async () => {
+    // 只探测当前可路由且未手动禁用的模型。
+    const enabledIds = (data?.models || []).filter((model) => !model.disabled).map((model) => model.id);
+    if (!enabledIds.length) {
+      notify("error", translate("Select at least one enabled model first"), translate("Cannot start the evaluation"));
+      return;
+    }
+    const confirmation = `${translate("Will test")} ${enabledIds.length} ${translate("models; each runs one lightweight text request and consumes real model usage. Continue?")}`;
+    if (!window.confirm(confirmation)) return;
+    setBusy("evaluate-all");
+    setProbeProgress({ done: 0, total: enabledIds.length });
+    // 统计实际完成的探针数。
+    let completed = 0;
+    // 每批 12 个：既能更新进度，又不会产生过多运行记录。
+    const chunkSize = 12;
+    try {
+      for (let start = 0; start < enabledIds.length; start += chunkSize) {
+        const chunk = enabledIds.slice(start, start + chunkSize);
+        // 单次探测按并发 3、瞬时错误重试 1 次执行，并放宽本次模型上限。
+        const payload = await request("/api/optimizer/evaluate", {
+          method: "POST",
+          body: JSON.stringify({ models: chunk, maxModels: chunk.length, concurrency: 3, retries: 1 }),
+        });
+        completed += payload.results?.length || 0;
+        setProbeProgress({ done: Math.min(start + chunk.length, enabledIds.length), total: enabledIds.length });
+        // 每批后刷新卡片，让用户看到已完成的探针结果。
+        await load({ silent: true });
+        // 限流熔断时停止后续批次，避免继续撞击供应商。
+        if (payload.stoppedReason) {
+          notify("warning", `${translate("Probe stopped")}: ${payload.stoppedReason}`);
+          break;
+        }
+      }
+      notify("success", `${translate("Evaluation complete")}: ${completed}/${enabledIds.length}`);
+    } catch (error) {
+      notify("error", error.message, translate("Evaluation failed"));
+    } finally {
+      setBusy("");
+      setProbeProgress(null);
+    }
+  };
+
+  // 一键禁用/启用单个模型并持久化；禁用的模型不参与探针、组合生成和建议。
+  const toggleModelDisabled = async (model) => {
+    // 读取供应商别名和供应商内模型名，兼容完整 ID 和目录字段。
+    const providerAlias = model.provider || model.id.split("/")[0];
+    const leafName = model.leafName || model.id.split("/").slice(1).join("/") || model.id;
+    // 已禁用的模型启用，其余禁用。
+    const shouldEnable = Boolean(model.disabled) && !model.notRoutable;
+    try {
+      if (shouldEnable) {
+        await request(`/api/models/disabled?providerAlias=${encodeURIComponent(providerAlias)}&id=${encodeURIComponent(leafName)}`, { method: "DELETE" });
+      } else {
+        await request("/api/models/disabled", { method: "POST", body: JSON.stringify({ providerAlias, ids: [leafName] }) });
+      }
+      // 禁用后从探针勾选中移除，避免下次误提交。
+      if (!shouldEnable) setSelectedModels((current) => current.filter((id) => id !== model.id));
+      notify("success", shouldEnable ? translate("Model enabled") : translate("Model disabled"));
+      await load({ silent: true });
+    } catch (error) {
+      notify("error", error.message, translate("Operation failed"));
+    }
+  };
+
   // 构造工作台候选范围；返回 null 表示尚未选择有效范围。
   const buildWorkbenchRequest = () => {
     if (workbenchSource === "selected") {
@@ -1144,10 +1212,14 @@ export default function OptimizerClient() {
       body: JSON.stringify({
         // 目标能力固定为综合代表能力 text，证据口径不再使用下拉分组。
         targetCapability: "text",
-        // 分数维度由三个分段按钮选择：综合、图片、音频。
-        scoreDimension: targetCapability,
+        // 分数维度固定综合；图片/音频由 Labs 的适配器默认模型配置处理。
+        scoreDimension: SCORE_DIMENSION,
         // all 是显式全量，其余值是供应商代表之外的额外备用数量。
         extraMembers: memberPolicy,
+        // 生成标准：最低分、每供应商上限和组合总模型上限均可配置。
+        minScore: Number(comboMinScore) || 0,
+        maxPerProvider: Number(comboMaxPerProvider) || undefined,
+        maxTotalModels: Number(comboMaxTotal) || undefined,
         ...scope,
         // 只有用户手动编辑过名称才提交，避免沿用其他能力或范围的旧自动名称。
         name: nameManuallyEdited ? comboName.trim() || undefined : undefined,
@@ -1156,7 +1228,15 @@ export default function OptimizerClient() {
       .then((payload) => {
         setPreview(payload.preview);
         // 创建时沿用预览的目标能力、分数维度和候选范围。
-        setPreviewRequest({ targetCapability: "text", scoreDimension: targetCapability, extraMembers: memberPolicy, ...scope });
+        setPreviewRequest({
+          targetCapability: "text",
+          scoreDimension: SCORE_DIMENSION,
+          extraMembers: memberPolicy,
+          minScore: Number(comboMinScore) || 0,
+          maxPerProvider: Number(comboMaxPerProvider) || undefined,
+          maxTotalModels: Number(comboMaxTotal) || undefined,
+          ...scope,
+        });
         // 用户未手动指定名称时，将后端生成的默认名称回填到输入框。
         if (!nameManuallyEdited && payload.preview?.name) setComboName(payload.preview.name);
         if (payload.preview?.nameError) notify("warning", localizeServerMessage(payload.preview.nameError), translate("Name needs adjustment"));
@@ -1276,10 +1356,10 @@ export default function OptimizerClient() {
     const hiddenDisabledCount = all.filter((model) => model.disabled).length;
     const keyword = probeQuery.trim().toLowerCase();
     const cards = all
-      .filter((model) => !model.disabled)
+      .filter((model) => showDisabledProbe || !model.disabled)
       .filter((model) => !keyword || model.id.toLowerCase().includes(keyword));
     return { cards, hiddenDisabledCount };
-  }, [modelOptions, probeQuery, latestReachability]);
+  }, [modelOptions, probeQuery, latestReachability, showDisabledProbe]);
   const probeCards = probeView.cards;
 
   // 运行记录和统计数据。
@@ -2012,7 +2092,16 @@ export default function OptimizerClient() {
               <span className="text-[11px] text-text-muted sm:ml-auto">{selectedModels.length} {translate("selected models")}</span>
             </div>
             {probeView.hiddenDisabledCount ? (
-              <div className="mt-1 text-[11px] text-text-muted">{translateTemplate("Hidden {count} disabled models", { count: probeView.hiddenDisabledCount })}</div>
+              <div className="mt-1 flex items-center gap-2 text-[11px] text-text-muted">
+                <span>{translateTemplate("Hidden {count} disabled models", { count: probeView.hiddenDisabledCount })}</span>
+                <button
+                  type="button"
+                  className="text-brand-500 hover:underline"
+                  onClick={() => setShowDisabledProbe((current) => !current)}
+                >
+                  {showDisabledProbe ? translate("Hide disabled models") : translate("Show disabled models")}
+                </button>
+              </div>
             ) : null}
             {/* 多行多列模型卡片：勾选、状态和延迟直接显示在同一张卡片上。 */}
             <div className="mt-3 max-h-[420px] overflow-y-auto pr-1 custom-scrollbar">
@@ -2044,7 +2133,24 @@ export default function OptimizerClient() {
                             <span>{model.provider}</span>
                             {model.authorized ? <Badge>{translate("Authorized")}</Badge> : null}
                           </div>
-                          <div className={`mt-1 text-[11px] font-medium ${meta.tone}`}>{meta.emoji} {meta.label}</div>
+                          <div className="mt-1 flex items-center gap-2">
+                            <span className={`text-[11px] font-medium ${meta.tone}`}>{meta.emoji} {meta.label}</span>
+                            {/* 一键禁用/启用并持久化；不可路由的模型不提供启用按钮。 */}
+                            {model.notRoutable ? null : (
+                              <button
+                                type="button"
+                                className="ml-auto rounded border border-border px-1.5 py-0.5 text-[10px] text-text-muted hover:border-brand-500/50 hover:text-text-main"
+                                onClick={(event) => {
+                                  // 阻止 label 的勾选行为，只执行禁用/启用。
+                                  event.preventDefault();
+                                  event.stopPropagation();
+                                  toggleModelDisabled(model);
+                                }}
+                              >
+                                {model.disabled ? translate("Enable") : translate("Disable")}
+                              </button>
+                            )}
+                          </div>
                           <div className="mt-0.5 text-[10px] tabular-nums text-text-muted">
                             {translate("Latency (ms)")} {model.assessment?.latencyMs ?? "—"}
                           </div>
@@ -2063,6 +2169,15 @@ export default function OptimizerClient() {
               <Button loading={busy === "evaluate"} onClick={evaluate}>
                 {busy === "evaluate" ? translate("Evaluating…") : translate("Evaluate selected models")}
               </Button>
+              {/* 全部探测：一次测完所有启用模型，仍保留上面的单个/勾选探测。 */}
+              <Button variant="outline" loading={busy === "evaluate-all"} onClick={evaluateAll} disabled={busy === "evaluate-all"}>
+                {busy === "evaluate-all" ? translate("Probing all…") : translate("Probe all models")}
+              </Button>
+              {busy === "evaluate-all" && probeProgress ? (
+                <span className="text-[11px] tabular-nums text-text-muted">
+                  {translateTemplate("Progress {done}/{total}", { done: probeProgress.done, total: probeProgress.total })}
+                </span>
+              ) : null}
               <span className="text-[11px] leading-5 text-text-muted">{translate("One lightweight text request per selected model; results update on the same cards.")}</span>
             </div>
           </Card>
@@ -2206,26 +2321,10 @@ export default function OptimizerClient() {
           >
             <div className="space-y-3">
               <div className="grid gap-3 sm:grid-cols-2">
-                <Field label={translate("Score dimension")} hint={translate("Composite averages text, code and tool scores; Image and Audio use their own scores. Target capability is always composite text.")}>
-                  {/* 只有综合、图片、音频三个分数维度，使用分段按钮而不是能力下拉。 */}
-                  <div role="group" aria-label={translate("Score dimension")} className="grid grid-cols-3 gap-1 rounded-lg border border-border bg-surface-2/40 p-1">
-                    {SCORE_DIMENSION_OPTIONS.map((option) => {
-                      const active = targetCapability === option.value;
-                      return (
-                        <button
-                          key={option.value}
-                          type="button"
-                          aria-pressed={active}
-                          className={`h-7 rounded-md px-2 text-xs font-medium transition ${active ? "bg-surface text-text-main shadow-sm" : "text-text-muted hover:text-text-main"}`}
-                          onClick={() => {
-                            setTargetCapability(option.value);
-                            clearPreview();
-                          }}
-                        >
-                          {translate(option.label)}
-                        </button>
-                      );
-                    })}
+                <Field label={translate("Score dimension")} hint={translate("Only the composite score is used. Image and audio defaults are configured in Adapter Default Models below.")}>
+                  {/* 分数维度固定综合，不再提供图片/音频选项。 */}
+                  <div aria-label={translate("Score dimension")} className="flex h-9 items-center rounded-lg border border-border bg-surface-2/40 px-3 text-xs font-medium text-text-main">
+                    {translate("Composite (overall)")}
                   </div>
                 </Field>
                 <Field label={translate("New combo name")} hint={translate("Auto-generated when empty")}>
@@ -2238,6 +2337,48 @@ export default function OptimizerClient() {
                       setNameManuallyEdited(true);
                       setComboName(value);
                       setPreview((current) => current ? { ...current, name: value, nameError: null } : current);
+                    }}
+                  />
+                </Field>
+              </div>
+              {/* 生成标准：过滤越界/禁用/不可达之后，再按最低分、每供应商上限和总数上限裁剪。 */}
+              <div className="grid gap-3 sm:grid-cols-3">
+                <Field label={translate("Minimum score")} hint={translate("0 disables the score filter")}>
+                  <input
+                    type="number"
+                    min="0"
+                    max="100"
+                    className={inputClassName}
+                    value={comboMinScore}
+                    onChange={(event) => {
+                      setComboMinScore(event.target.value);
+                      clearPreview();
+                    }}
+                  />
+                </Field>
+                <Field label={translate("Max models per provider")} hint={translate("Includes the provider representative")}>
+                  <input
+                    type="number"
+                    min="1"
+                    max="8"
+                    className={inputClassName}
+                    value={comboMaxPerProvider}
+                    onChange={(event) => {
+                      setComboMaxPerProvider(event.target.value);
+                      clearPreview();
+                    }}
+                  />
+                </Field>
+                <Field label={translate("Max total models")} hint={translate("Hard cap on combo members")}>
+                  <input
+                    type="number"
+                    min="1"
+                    max="100"
+                    className={inputClassName}
+                    value={comboMaxTotal}
+                    onChange={(event) => {
+                      setComboMaxTotal(event.target.value);
+                      clearPreview();
                     }}
                   />
                 </Field>

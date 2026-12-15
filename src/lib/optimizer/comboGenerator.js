@@ -820,6 +820,9 @@ function readSelectionPolicy(input, providerCount, candidateCount) {
 
 // 按供应商覆盖、模型去重和额外名额选择最终成员。
 function selectComboMembers(candidates, input) {
+  // 读取可选的生成标准；0 表示不启用对应限制，保持旧调用行为不变。
+  const maxPerProvider = Math.max(0, Math.floor(Number(input.maxPerProvider) || 0));
+  const maxTotalModels = Math.max(0, Math.floor(Number(input.maxTotalModels) || 0));
   // 按供应商分组，排序沿用候选证据和流量比较结果。
   const groups = new Map();
   // 逐个候选加入对应供应商组。
@@ -837,16 +840,37 @@ function selectComboMembers(candidates, input) {
   const selected = [];
   // 记录已入选完整模型 ID，防止重复。
   const selectedIds = new Set();
-  // 全量模式仍先选供应商代表，再按原排序加入其余全部模型。
+  // 记录每个供应商已入选数量，用于每供应商限制。
+  const selectedPerProvider = new Map();
+  // 通用入选逻辑：同时检查每供应商上限和组合总上限。
+  const trySelect = (candidate, reason) => {
+    // 已入选的模型不重复处理。
+    if (selectedIds.has(candidate.id)) return false;
+    // 组合总数达到上限后不再加入。
+    if (maxTotalModels > 0 && selected.length >= maxTotalModels) {
+      candidate.selectionReason = `组合总模型数上限为 ${maxTotalModels}，该模型未入选。`;
+      return false;
+    }
+    // 当前供应商达到上限后不再加入。
+    const providerKey = candidate.provider || `__unscoped__:${candidate.id}`;
+    if (maxPerProvider > 0 && (selectedPerProvider.get(providerKey) || 0) >= maxPerProvider) {
+      candidate.selectionReason = `供应商 ${providerKey} 已达到每供应商 ${maxPerProvider} 个模型的上限。`;
+      return false;
+    }
+    // 标记入选原因。
+    candidate.selectionReason = reason;
+    // 加入结果并登记身份。
+    selected.push(candidate);
+    selectedIds.add(candidate.id);
+    selectedPerProvider.set(providerKey, (selectedPerProvider.get(providerKey) || 0) + 1);
+    return true;
+  };
+  // 全量模式仍先选供应商代表，再按原排序加入其余模型；显式限制仍然生效。
   if (policy.mode === "all") {
     // 直接按当前证据排序选择，供应商代表会自然排在各组其他成员之前。
     for (const candidate of candidates) {
       // 标记全量模式，不伪造成本裁剪原因。
-      candidate.selectionReason = "用户显式选择全部候选，不执行数量裁剪。";
-      // 加入全部候选。
-      selected.push(candidate);
-      // 登记完整 ID。
-      selectedIds.add(candidate.id);
+      trySelect(candidate, "用户显式选择全部候选，不执行数量裁剪。");
     }
   }
   // 精简模式先保证每个供应商至少一个成员。
@@ -856,11 +880,7 @@ function selectComboMembers(candidates, input) {
       // 每组第一个就是该供应商在当前排序下的最佳代表。
       const representative = members[0];
       // 标记入选原因。
-      representative.selectionReason = `供应商 ${provider} 的优先代表，用于保留该供应商覆盖和故障转移。`;
-      // 加入结果。
-      selected.push(representative);
-      // 登记完整 ID。
-      selectedIds.add(representative.id);
+      trySelect(representative, `供应商 ${provider} 的优先代表，用于保留该供应商覆盖和故障转移。`);
     }
   }
   // 记录额外阶段已经使用的模型名，优先选择不同模型。
@@ -878,12 +898,8 @@ function selectComboMembers(candidates, input) {
       candidate.selectionReason = `与已入选模型 ${candidate.leafName} 同名，额外名额优先留给不同模型。`;
       continue;
     }
-    // 标记备用入选原因。
-    candidate.selectionReason = "作为不同模型的额外备用入选，用于增加故障转移选择。";
-    // 加入结果。
-    selected.push(candidate);
-    // 登记完整 ID。
-    selectedIds.add(candidate.id);
+    // 标记备用入选原因，并受每供应商和总数上限约束。
+    if (!trySelect(candidate, "作为不同模型的额外备用入选，用于增加故障转移选择。")) continue;
     // 登记模型名。
     if (candidate.leafName) selectedNames.add(candidate.leafName);
     // 消耗一个额外名额。
@@ -911,9 +927,14 @@ function selectComboMembers(candidates, input) {
   const decisionCostLevel = selected.length <= 4 ? "low" : selected.length <= 8 ? "medium" : "high";
   // 全量模式与精简模式使用不同的说明，避免“全部入选”仍显示名额裁剪文案。
   const budgetNote = policy.budgetLimited ? ` 供应商代表已占满 ${policy.decisionBudget} 个成员的软预算，因此本次没有用完请求的额外备用名额。` : "";
+  // 组合生成标准的限制说明，便于用户理解为什么没有加入更多模型。
+  const limitNote = [
+    maxPerProvider > 0 ? `每供应商最多 ${maxPerProvider} 个模型` : "",
+    maxTotalModels > 0 ? `组合总数最多 ${maxTotalModels} 个模型` : "",
+  ].filter(Boolean).join("，");
   const note = policy.mode === "all"
-    ? `已按你的明确选择加入全部 ${selected.length} 个合格候选，未执行数量裁剪。候选越多，router 决策请求中的模型资料和选择复杂度越高。`
-    : `先保留 ${policy.providerCount} 个供应商代表，再最多增加 ${policy.extraMembers} 个不同名备用；实际入选 ${selected.length} 个。${budgetNote} 候选越多，router 决策请求中的模型资料和选择复杂度越高。`;
+    ? `已按你的明确选择加入 ${selected.length} 个合格候选${limitNote ? `（${limitNote}）` : "，未执行数量裁剪"}。候选越多，router 决策请求中的模型资料和选择复杂度越高。`
+    : `先保留 ${policy.providerCount} 个供应商代表，再最多增加 ${policy.extraMembers} 个不同名备用；实际入选 ${selected.length} 个${limitNote ? `（${limitNote}）` : ""}。${budgetNote} 候选越多，router 决策请求中的模型资料和选择复杂度越高。`;
   // 返回选择结果和可追溯的数量说明。
   return {
     selected,
@@ -925,6 +946,8 @@ function selectComboMembers(candidates, input) {
       extraMembers: policy.extraMembers,
       decisionBudget: policy.decisionBudget,
       budgetLimited: policy.budgetLimited,
+      maxPerProvider,
+      maxTotalModels,
       targetCount: policy.targetCount,
       selectedCount: selected.length,
       omittedCount: omittedByCost.length,
@@ -1084,6 +1107,27 @@ export function generateComboPreview(options = {}) {
   }
   // 按证据、成功率、延迟和原始顺序排序；sort 只作用于新建候选数组。
   candidates.sort(compareCandidates);
+  // 最低分过滤：只有配置了正数阈值时才排除低于阈值的候选；无分数记录时保留，避免信息缺失导致空组合。
+  const minScore = Number(input.minScore);
+  if (Number.isFinite(minScore) && minScore > 0) {
+    // 保存达到阈值的候选。
+    const qualified = [];
+    // 逐个检查综合分。
+    for (const candidate of candidates) {
+      // 读取当前候选的分数。
+      const score = candidate.evaluation.score;
+      // 有明确分数且低于阈值时排除，并记录可核对原因。
+      if (typeof score === "number" && Number.isFinite(score) && score < minScore) {
+        excluded.push({ model: candidate.id, reason: "below_min_score" });
+        continue;
+      }
+      // 达到阈值或没有分数记录时保留。
+      qualified.push(candidate);
+    }
+    // 用过滤后的候选继续后续流程。
+    candidates.length = 0;
+    for (const candidate of qualified) candidates.push(candidate);
+  }
   // 根据供应商覆盖和决策成本选择最终成员，而不是默认加入全部候选。
   const selection = selectComboMembers(candidates, input);
   // 最终入选 ID 集合用于给完整理由列表标记是否进入组合。

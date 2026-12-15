@@ -476,5 +476,22 @@
   "The buffer has lines but none could be parsed into recognizable rate-limit, queue or quota events. Check that the log format contains provider/model and status codes.": "緩衝區有日誌，但沒有解析出可辨識的限流、排隊或額度事件。請確認日誌包含供應商/模型和狀態碼。",
   "Anomaly events were found but every affected provider is outside the authorized candidate scope.": "找到了異常事件，但涉及的供應商都不在授權候選範圍內。",
   "Events were parsed but none reached the demotion threshold (recent rate-limit/queue at least 3, or server errors at least 3); this is a healthy period and no policy is needed.": "已解析出事件，但沒有達到降權閾值（近期限流/排隊至少 3 次，或伺服器錯誤至少 3 次）；目前屬於健康時段，不需要產生策略。",
-  "Hidden {count} disabled models": "已隱藏 {count} 個停用項目"
+  "Hidden {count} disabled models": "已隱藏 {count} 個停用項目",
+  "Only the composite score is used. Image and audio defaults are configured in Adapter Default Models below.": "只使用綜合分；圖片和音訊的預設模型在下方「適配器預設模型」中設定。",
+  "Minimum score": "最低分數",
+  "0 disables the score filter": "0 表示不按分數過濾",
+  "Max models per provider": "每供應商最多模型數",
+  "Includes the provider representative": "包含供應商代表",
+  "Max total models": "組合最多模型數",
+  "Hard cap on combo members": "組合成員硬上限",
+  "Probe all models": "全部探測",
+  "Probing all…": "正在全部探測…",
+  "Progress {done}/{total}": "進度 {done}/{total}",
+  "Show disabled models": "顯示已停用模型",
+  "Hide disabled models": "隱藏已停用模型",
+  "Disable": "停用",
+  "Enable": "啟用",
+  "Model disabled": "模型已停用",
+  "Model enabled": "模型已啟用",
+  "Probe stopped": "探測已停止"
 }

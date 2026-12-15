@@ -27,6 +27,11 @@
 | `autoOptimizer.probeMaxModelsPerRun` | `12` | 自定：限制一次手动评估的额度消耗 | 能力评估任务 | 超出部分保持未评估，不自动继续 |
 | `autoOptimizer.probeTimeoutMs` | `90000` | 沿用 `pingModelByKind` 现有超时 | 单次探针 | 不将超时误判为模型无能力；记为不可用/未知 |
 | `autoOptimizer.probeStopAfterRateLimits` | `2` | 自定：避免持续撞限流 | 评估任务熔断 | 同一运行达到阈值即停止后续模型，已完成结果保留 |
+| `autoOptimizer.probeConcurrency` | `2` | 自定：全部探测并发 1-4 | 评估任务 | 单模型内部仍按能力串行；单个探测默认 1，UI 全部探测显式传 3 |
+| `autoOptimizer.probeRetries` | `1` | 自定：仅重试超时/传输错误 | 评估任务 | 协议失败（4xx/5xx/断言失败）不重试，避免重复计费 |
+| `autoOptimizer.comboMinScore` | `0` | 自定：0 表示不按分数过滤 | 组合生成最低分 | 无分数记录的模型不会被误杀 |
+| `autoOptimizer.comboMaxModelsPerProvider` | `2` | 自定：含供应商代表 | 组合生成每供应商上限 | 供应商很多时避免单供应商占满名额 |
+| `autoOptimizer.comboMaxTotalModels` | `16` | 自定：路由器决策提示成本上限 | 组合生成总数硬上限 | 显式“全部候选”也受上限约束；手动勾选创建不裁剪 |
 | `autoOptimizer.historyLimit` | `2000` | 自定：限制统计读取量 | 用量/请求元数据分析 | 不读取请求正文；数据库异常时降级为仅日志 |
 | `autoOptimizer.summaryRetention` | `50` | 自定：限制摘要数量 | 优化运行摘要 | 超出后只清理最旧摘要，不自动删除审计归档 |
 

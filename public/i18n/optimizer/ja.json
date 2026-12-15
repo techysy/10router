@@ -476,5 +476,22 @@
   "The buffer has lines but none could be parsed into recognizable rate-limit, queue or quota events. Check that the log format contains provider/model and status codes.": "バッファにログはありますが、認識可能なレート制限・キュー・クォータのイベントに解析できませんでした。ログにプロバイダー/モデルとステータスコードが含まれているか確認してください。",
   "Anomaly events were found but every affected provider is outside the authorized candidate scope.": "異常イベントは見つかりましたが、影響を受けたプロバイダーがすべて許可された候補範囲外です。",
   "Events were parsed but none reached the demotion threshold (recent rate-limit/queue at least 3, or server errors at least 3); this is a healthy period and no policy is needed.": "イベントは解析されましたが、降格しきい値（直近のレート制限/キューが3回以上、またはサーバーエラーが3回以上）に達していません。健全な期間であり、ポリシーは不要です。",
-  "Hidden {count} disabled models": "無効なモデル {count} 件を非表示"
+  "Hidden {count} disabled models": "無効なモデル {count} 件を非表示",
+  "Only the composite score is used. Image and audio defaults are configured in Adapter Default Models below.": "総合スコアのみを使用します。画像と音声の既定モデルは下の「アダプター既定モデル」で設定します。",
+  "Minimum score": "最低スコア",
+  "0 disables the score filter": "0 でスコアフィルターを無効化",
+  "Max models per provider": "プロバイダーあたりの最大モデル数",
+  "Includes the provider representative": "プロバイダー代表を含みます",
+  "Max total models": "コンボ全体の最大モデル数",
+  "Hard cap on combo members": "コンボメンバーの上限",
+  "Probe all models": "すべてのモデルをプローブ",
+  "Probing all…": "すべてプローブ中…",
+  "Progress {done}/{total}": "進捗 {done}/{total}",
+  "Show disabled models": "無効なモデルを表示",
+  "Hide disabled models": "無効なモデルを非表示",
+  "Disable": "無効化",
+  "Enable": "有効化",
+  "Model disabled": "モデルを無効化しました",
+  "Model enabled": "モデルを有効化しました",
+  "Probe stopped": "プローブを停止しました"
 }

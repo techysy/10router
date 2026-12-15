@@ -441,4 +441,34 @@ describe("generateComboPreview", () => {
     // pass 模型应正常入最终组合。
     expect(result.models).toContain("p/pass");
   });
+
+  it("最低分过滤排除低于阈值的模型，无分数记录仍保留", () => {
+    // 高分、低分和没有分数的模型各一个。
+    const result = generateComboPreview({
+      targetCapability: "text",
+      scoreDimension: "composite",
+      minScore: 50,
+      models: ["p/high", "p/low", "p/none"],
+      assessments: [
+        { model: "p/high", capability: "text", status: "pass", evidenceSource: "probe", score: 80 },
+        { model: "p/low", capability: "text", status: "pass", evidenceSource: "probe", score: 30 },
+      ],
+    });
+    // 只有低分模型被排除，无分数记录不能凭空判定为不达标。
+    expect(new Set(result.models)).toEqual(new Set(["p/high", "p/none"]));
+    expect(result.excluded).toContainEqual({ model: "p/low", reason: "below_min_score" });
+  });
+
+  it("每供应商和组合总数上限可配置，显式全量也受上限约束", () => {
+    // 两个供应商共五个候选。
+    const models = ["p/a", "p/b", "p/c", "q/a", "q/b"];
+    const result = generateComboPreview({ models, extraMembers: "all", maxPerProvider: 2, maxTotalModels: 3 });
+    // 总数不超过 3，p 最多 2 个，其余名额留给 q。
+    expect(result.models).toHaveLength(3);
+    expect(result.models.filter((model) => model.startsWith("p/"))).toHaveLength(2);
+    expect(result.models.filter((model) => model.startsWith("q/"))).toHaveLength(1);
+    // 上限回显在策略摘要中，未入选原因可追溯。
+    expect(result.selectionPolicy).toMatchObject({ maxPerProvider: 2, maxTotalModels: 3 });
+    expect(result.omittedByCost.some((item) => item.reason.includes("上限"))).toBe(true);
+  });
 });
