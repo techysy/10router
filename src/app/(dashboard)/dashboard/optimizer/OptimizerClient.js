@@ -1644,20 +1644,30 @@ export default function OptimizerClient() {
             description={translate("Merge historical log signals and live rate-limit state into a checkable issue list per provider. Confirming converts them into policy rules.")}
             action={<Badge tone="green">{translate("Takes effect after saving")}</Badge>}
           >
-            <div className="flex flex-col gap-3 rounded-xl border border-border-subtle bg-surface-2/40 p-3 sm:flex-row sm:items-end">
-              <Field label={translate("How many log days to analyze")} hint={translate("Unarchived dates are skipped automatically; up to 14 days.")} className="sm:w-56">
-                <select className={inputClassName} value={historyDays} onChange={(event) => setHistoryDays(Number(event.target.value))} disabled={issuesLoading}>
+            <div className="rounded-xl border border-border-subtle bg-surface-2/40 p-3">
+              {/* 日志范围与生成按钮同一行：统一 h-9 高度、垂直居中；窄屏按列堆叠且都占满宽度。 */}
+              <div className="flex flex-col gap-3 sm:flex-row sm:flex-wrap sm:items-center">
+                <span className="text-xs font-medium text-text-muted sm:w-52">{translate("How many log days to analyze")}</span>
+                <select
+                  className={`${inputClassName} shrink-0 sm:w-44`}
+                  value={historyDays}
+                  onChange={(event) => setHistoryDays(Number(event.target.value))}
+                  disabled={issuesLoading}
+                >
                   <option value={1}>{translate("Last 1 day")}</option>
                   <option value={3}>{translate("Last 3 days")}</option>
                   <option value={7}>{translate("Last 7 days")}</option>
                   <option value={14}>{translate("Last 14 days")}</option>
                 </select>
-              </Field>
-              <Button icon="auto_awesome" loading={issuesLoading} onClick={openIssuesModal} className="sm:mb-0.5">
-                {issuesLoading ? translate("Merging logs and rate-limit state…") : translate("Generate Policy Suggestions")}
-              </Button>
-              <p className="text-[11px] leading-5 text-text-muted sm:ml-auto sm:max-w-sm sm:text-right">
-                {translate("Each issue is pre-checked by default; you can change the action. Confirming generates provider policy cards below.")}
+                <Button icon="auto_awesome" loading={issuesLoading} onClick={openIssuesModal} className="shrink-0">
+                  {issuesLoading ? translate("Merging logs and rate-limit state…") : translate("Generate Policy Suggestions")}
+                </Button>
+                <p className="text-[11px] leading-5 text-text-muted sm:ml-auto sm:max-w-sm sm:text-right">
+                  {translate("Each issue is pre-checked by default; you can change the action. Confirming generates provider policy cards below.")}
+                </p>
+              </div>
+              <p className="mt-1 text-[11px] leading-4 text-text-muted/80">
+                {translate("Unarchived dates are skipped automatically; up to 14 days.")}
               </p>
             </div>
           </Card>
