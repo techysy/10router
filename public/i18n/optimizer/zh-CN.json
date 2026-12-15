@@ -572,5 +572,21 @@
   "Update combo {name}": "更新组合 {name}",
   "Combo updated": "组合已更新",
   "Update failed": "更新失败",
-  "Two tiers by composite score: Quick 70–79 and Advanced 80+; Auto accepts both. Models below 70 never enter a combo. Preview never writes until you create or update.": "按综合分分两档：快速 70–79、高级 80+；自动档同时接受两档，低于 70 不进入组合。预览不写入，点击创建或更新后才保存。"
+  "Two tiers by composite score: Quick 70–79 and Advanced 80+; Auto accepts both. Models below 70 never enter a combo. Preview never writes until you create or update.": "按综合分分两档：快速 70–79、高级 80+；自动档同时接受两档，低于 70 不进入组合。预览不写入，点击创建或更新后才保存。",
+  "Select a provider…": "请选择供应商…",
+  "Select a provider to enable Add rule; a rule without a provider never matches a model.": "选择供应商后才能添加；没有供应商的规则不会匹配任何模型。",
+  "Add rule": "添加规则",
+  "A rule only matches models of the selected provider; changes take effect after saving.": "规则只匹配所选供应商的模型；保存后生效。",
+  "Only known providers from the built-in registry are listed; a rule matches models by provider.": "仅列出内置注册表中的已知供应商；规则按供应商匹配模型。",
+  "Sorting weight (0–100)": "排序权重（0–100）",
+  "Sorting weight:": "排序权重：",
+  "Sorting weight": "排序权重",
+  "50 means a 50-point score shift; Prefer moves matching models earlier, Demote moves them later.": "50 表示排序分数偏移 50 分：优先让命中的模型更靠前，降权让它们更靠后。",
+  "This action does not use a sorting weight.": "当前动作不使用排序权重。",
+  "Exclude completely (no fallback)": "完全排除（不进兜底）",
+  "Subtracts the sorting weight: a higher weight moves matching models earlier.": "从排序分数中减去权重：数值越大，命中的模型越靠前。",
+  "Adds the sorting weight: a higher weight moves matching models later.": "给排序分数加上权重：数值越大，命中的模型越靠后。",
+  "Fallback-only when alternatives exist; still used if every candidate fails.": "有其它可用候选时只做兜底；全部候选都失败时仍会使用。",
+  "Records a rule match without changing candidate order.": "只记录规则命中，不改变候选顺序。",
+  "Removes matching models from both primary and fallback entirely until the rule is disabled; it does not throttle, delay or retry requests.": "命中该规则的模型会从首选和兜底中完全移除，直到停用该规则；它不是限速、延迟或重试参数。"
 }
