@@ -416,5 +416,18 @@
   "model buckets": "model buckets",
   "suggestions": "suggestions",
   "ignored by candidate scope": "ignored by candidate scope",
-  "AI suggestions rejected": "AI suggestions rejected"
+  "AI suggestions rejected": "AI suggestions rejected",
+  "Score tiers": "Niveles de puntuación",
+  "High tier": "Nivel alto",
+  "Mid tier": "Nivel medio",
+  "Low tier": "Nivel bajo",
+  "Below 60": "Menos de 60",
+  "No score": "Sin puntuación",
+  "Evaluating; current score {score}": "Evaluando; puntuación actual {score}",
+  "High tier 80–89 (Pro / Max / flagship; 90+ uses the same style)": "Nivel alto 80–89 (Pro / Max / gama alta; 90+ usa el mismo estilo)",
+  "Mid tier 70–79 (Flash / mainstream / value)": "Nivel medio 70–79 (Flash / estándar / buena relación calidad-precio)",
+  "Low tier 60–69 (Lite / previous gen / basic)": "Nivel bajo 60–69 (Lite / generación anterior / básico)",
+  "Below 60 (needs caution)": "Menos de 60 (requiere precaución)",
+  "No score yet; click any badge to add one": "Aún sin puntuación; haz clic en cualquier insignia para añadirla",
+  ", AI degraded {count} items": ", IA degradada: {count} elementos"
 }

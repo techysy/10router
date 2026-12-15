@@ -416,5 +416,18 @@
   "model buckets": "model buckets",
   "suggestions": "suggestions",
   "ignored by candidate scope": "ignored by candidate scope",
-  "AI suggestions rejected": "AI suggestions rejected"
+  "AI suggestions rejected": "AI suggestions rejected",
+  "Score tiers": "Score-niveaus",
+  "High tier": "Hoog niveau",
+  "Mid tier": "Middenniveau",
+  "Low tier": "Laag niveau",
+  "Below 60": "Onder 60",
+  "No score": "Geen score",
+  "Evaluating; current score {score}": "Bezig met beoordelen; huidige score {score}",
+  "High tier 80–89 (Pro / Max / flagship; 90+ uses the same style)": "Hoog niveau 80–89 (Pro / Max / flagship; 90+ dezelfde stijl)",
+  "Mid tier 70–79 (Flash / mainstream / value)": "Middenniveau 70–79 (Flash / mainstream / goede prijs-kwaliteit)",
+  "Low tier 60–69 (Lite / previous gen / basic)": "Laag niveau 60–69 (Lite / vorige generatie / basis)",
+  "Below 60 (needs caution)": "Onder 60 (voorzichtigheid geboden)",
+  "No score yet; click any badge to add one": "Nog geen score; klik op een badge om er een toe te voegen",
+  ", AI degraded {count} items": ", AI gedegradeerd: {count} items"
 }

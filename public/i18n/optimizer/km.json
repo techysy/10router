@@ -416,5 +416,18 @@
   "model buckets": "model buckets",
   "suggestions": "suggestions",
   "ignored by candidate scope": "ignored by candidate scope",
-  "AI suggestions rejected": "AI suggestions rejected"
+  "AI suggestions rejected": "AI suggestions rejected",
+  "Score tiers": "កម្រិតពិន្ទុ",
+  "High tier": "កម្រិតខ្ពស់",
+  "Mid tier": "កម្រិតមធ្យម",
+  "Low tier": "កម្រិតទាប",
+  "Below 60": "ក្រោម 60",
+  "No score": "គ្មានពិន្ទុ",
+  "Evaluating; current score {score}": "កំពុងវាយតម្លៃ; ពិន្ទុបច្ចុប្បន្ន {score}",
+  "High tier 80–89 (Pro / Max / flagship; 90+ uses the same style)": "កម្រិតខ្ពស់ 80–89 (Pro / Max / កំពូល; 90+ ប្រើរចនាប័ទ្មដូចគ្នា)",
+  "Mid tier 70–79 (Flash / mainstream / value)": "កម្រិតមធ្យម 70–79 (Flash / សំខាន់ / តម្លៃល្អ)",
+  "Low tier 60–69 (Lite / previous gen / basic)": "កម្រិតទាប 60–69 (Lite / ជំនាន់មុន / មូលដ្ឋាន)",
+  "Below 60 (needs caution)": "ក្រោម 60 (ត្រូវប្រុងប្រយ័ត្ន)",
+  "No score yet; click any badge to add one": "មិនទាន់មានពិន្ទុ; ចុចលើសញ្ញាដើម្បីបន្ថែម",
+  ", AI degraded {count} items": ", AI ចុះខ្សោយ {count} ធាតុ"
 }
