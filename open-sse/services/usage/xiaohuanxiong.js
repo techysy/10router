@@ -141,12 +141,20 @@ export async function getXiaohuanxiongUsage(accessToken = null, proxyOptions = n
 //   2. POST /api/web/points/v2/daily-claim  body { claim_token, captcha_param }
 //      → { status:"claimed", granted_points, available_points }
 // claim_token 一次性（过期 1000207 需重新 prepare）；captcha_param 来自阿里云滑块
-// （SceneId 1pkmy0x3 / prefix hk1r5l，官网前端硬编码），服务端无法静默生成，
-// 故需要先不带验证码试（风控不严时直接成功），被拒（1000204）再让前端弹滑块带 param 重试。
+// （SceneId 1pkmy0x3 / prefix hk1r5l，官网前端硬编码），服务端无法静默生成。
+// ⚠️ 2026-12-15 对真账号打真接口实测：服务端强制 captcha_param 非空——空串 / 缺字段 /
+// null / 对象一律 HTTP 400 + code 100000 request_body_error（"request body empty or
+// json invalid"，把「验证码参数为空」也报成这句通用错）；只有非空串才过 body 校验进业务
+// 校验（1000201 captcha_invalid / 1000204 需滑块 / 1000206 验证码失败）。
+// ⇒ 「先不带验证码直领」这条路不存在：调度器的无感轮必须直接标 need_captcha，
+//   让前端弹滑块（带非空 captcha_param + 同一 claim_token）重试。
 const CLAIM_API = `${SITE}/api/web/points/v2/daily-claim`;
 export const XIAOHUANXIONG_CAPTCHA_CFG = { region: "cn", prefix: "hk1r5l", sceneId: "1pkmy0x3" };
 const CLAIM_ALREADY = 1000007;
+const CLAIM_BODY_INVALID = 100000;   // request_body_error：验证码参数为空/体不合法
+const CLAIM_CAPTCHA_INVALID = 1000201; // captcha_invalid：验证码被判无效
 const CLAIM_NEED_CAPTCHA = 1000204;
+const CLAIM_CAPTCHA_FAIL = 1000206;
 const CLAIM_TOKEN_EXPIRED = 1000207;
 
 async function xhxClaimRequest(url, token, body, proxyOptions) {
@@ -160,7 +168,8 @@ async function xhxClaimRequest(url, token, body, proxyOptions) {
 }
 
 /**
- * 每日签到（两步）。captchaParam 为空 = 先试无验证码直领。
+ * 每日签到（两步）。captchaParam 为空 = 无验证码直领（服务端会拒，见上方实测），
+ * 归类为 need_captcha —— 前端弹滑块后带 captchaParam + 同一 claimToken 重试第二步。
  * @returns {{ outcome:'claimed'|'already'|'need_captcha'|'expired'|'failed', points:number,
  *   balance:number|null, message:string, claimToken?:string }}
  *   outcome='need_captcha' 时返回 claimToken，前端弹滑块后带 captchaParam + 同一 claimToken 重试第二步。
@@ -196,7 +205,13 @@ export async function claimXiaohuanxiongDaily(accessToken, { captchaParam = "", 
   if (r.status === 401 || r.status === 403 || r.code === 200001) {
     return { outcome: "failed", points: 0, balance: null, message: "登录已过期，请重新扫码。" };
   }
-  if (r.code === CLAIM_NEED_CAPTCHA) {
+  if (r.code === CLAIM_NEED_CAPTCHA || r.code === CLAIM_CAPTCHA_INVALID || r.code === CLAIM_CAPTCHA_FAIL) {
+    // 验证码相关（含被判无效/失败）：一律交回前端弹滑块重试
+    return { outcome: "need_captcha", points: 0, balance: null, message: "需要人机验证", claimToken: ct };
+  }
+  if (r.code === CLAIM_BODY_INVALID && !captchaParam) {
+    // 服务端强制 captcha_param 非空：不带验证码直领必被这句通用 body 错挡下——
+    // 直接归「需人机验证」，别让调度器每 2h 空撞一次。
     return { outcome: "need_captcha", points: 0, balance: null, message: "需要人机验证", claimToken: ct };
   }
   if (r.code === CLAIM_TOKEN_EXPIRED) {

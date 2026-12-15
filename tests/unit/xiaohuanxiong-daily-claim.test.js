@@ -91,6 +91,32 @@ describe("Xiaohuanxiong v2 daily claim", () => {
     expect(r.message).toMatch(/重新扫码/);
   });
 
+  // 2026-12-15 对真账号打真接口实测：服务端强制 captcha_param 非空——空串/缺字段/
+  // null/对象一律 HTTP 400 + code 100000 request_body_error（把「验证码参数为空」也报成
+  // 这句通用错）；只有非空串才过 body 校验（然后才是 1000201/1000204/1000206 业务错）。
+  // ⇒ 不带验证码直领必归 need_captcha（前端弹滑块重试），不能落到 failed 让调度器空撞。
+  it("empty captcha_param rejected with 100000 request_body_error -> need_captcha (not failed)", async () => {
+    proxyFetchMock.mockImplementation(async (url) => {
+    if (typeof url !== "string") return jsonResponse({});
+      if (url.endsWith("/prepare")) return jsonResponse({ code: 0, data: { claim_token: "CT4", points: 100 } });
+      return jsonResponse({ code: 100000, message: "request_body_error", details: "request body empty or json invalid" }, 400);
+    });
+    const r = await claimXiaohuanxiongDaily(TOKEN);
+    expect(r.outcome).toBe("need_captcha");
+    expect(r.claimToken).toBe("CT4");
+  });
+
+  it("1000201 captcha_invalid -> need_captcha (front-end slider retry)", async () => {
+    proxyFetchMock.mockImplementation(async (url) => {
+    if (typeof url !== "string") return jsonResponse({});
+      if (url.endsWith("/prepare")) return jsonResponse({ code: 0, data: { claim_token: "CT5", points: 100 } });
+      return jsonResponse({ code: 1000201, message: "captcha_invalid" });
+    });
+    const r = await claimXiaohuanxiongDaily(TOKEN);
+    expect(r.outcome).toBe("need_captcha");
+    expect(r.claimToken).toBe("CT5");
+  });
+
   it("1000207 expired claim_token -> outcome=expired (front-end can retry clean)", async () => {
     proxyFetchMock.mockImplementation(async (url) => {
     if (typeof url !== "string") return jsonResponse({});
