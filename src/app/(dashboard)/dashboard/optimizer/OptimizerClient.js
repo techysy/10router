@@ -333,7 +333,7 @@ function ProviderSelect({ value, onChange, ariaLabel }) {
       <option value="">{translate("Select a provider…")}</option>
       {current && !known ? <option value={current}>{providerDisplayName(current)}</option> : null}
       {PROVIDER_OPTIONS.map((option) => (
-        <option key={option.id} value={option.id}>{option.name === option.id ? option.name : `${option.name} · ${option.id}`}</option>
+        <option key={option.id} value={option.id}>{option.name}</option>
       ))}
     </select>
   );
@@ -2320,23 +2320,23 @@ export default function OptimizerClient() {
                                   {/* 详细区：点击「详细」后才显示具体配置字段。 */}
                                   {ruleExpanded ? (
                                     <>
-                                      <div className="mt-2 grid gap-2 sm:grid-cols-3">
+                                      <div className="mt-2 grid gap-2 sm:grid-cols-5">
                                       {/* provider 下拉：只从已知供应商里选，避免手输拼写错误。 */}
-                                      <Field label={translate("Target provider")}>
+                                      <Field className="sm:col-span-2" label={translate("Target provider")}>
                                         <ProviderSelect
                                           ariaLabel={translate("Target provider")}
                                           value={rule.provider || ""}
                                           onChange={(provider) => updateRule(rule.id, { provider })}
                                         />
                                       </Field>
-                                      <Field label={translate("Action")}>
+                                      <Field className="sm:col-span-3" label={translate("Action")}>
                                         <select className={inputClassName} value={rule.action} onChange={(event) => updateRule(rule.id, { action: event.target.value })}>
                                           {Object.entries(RULE_ACTIONS).map(([value, meta]) => <option key={value} value={value}>{translate(meta.label)}</option>)}
                                         </select>
                                       </Field>
                                       {/* 只有 prefer/avoid 使用排序权重；其余动作不显示无意义的强度字段。 */}
                                       {weightedAction ? (
-                                        <Field label={translate("Sorting weight (0–100)")} hint={translate("50 means a 50-point score shift; Prefer moves matching models earlier, Demote moves them later.")}>
+                                        <Field className="sm:col-span-5" label={translate("Sorting weight (0–100)")} hint={translate("50 means a 50-point score shift; Prefer moves matching models earlier, Demote moves them later.")}>
                                           <input type="number" min="0" max="100" className={inputClassName} value={Math.abs(Number(rule.weight) || 0)} onChange={(event) => updateRule(rule.id, { weight: Math.max(0, Math.min(100, Number(event.target.value))) })} />
                                         </Field>
                                       ) : null}
