@@ -62,7 +62,13 @@ export function translate(text, namespace = "common") {
   const trimmed = text.trim();
   if (!trimmed) return text;
   if (currentLocale === "en") return text;
-  if (namespace === "optimizer" && optimizerTranslationMap[trimmed]) return optimizerTranslationMap[trimmed];
+  if (namespace === "optimizer") {
+    // 模块词典缺少该词条，或历史生成时把英文原样写成译文时，继续回退公共词典；
+    // 否则“词典存在但值等于英文”会永久挡住后续补充的翻译。
+    const optimized = optimizerTranslationMap[trimmed];
+    if (optimized && optimized !== trimmed) return optimized;
+    return translationMap[trimmed] || text;
+  }
   return translationMap[trimmed] || text;
 }
 

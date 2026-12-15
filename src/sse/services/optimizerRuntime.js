@@ -9,6 +9,9 @@ if (!global._optimizerRuntimeState) {
     refreshPromise: null,
     lastError: null,
     settings: null,
+    // observe 规则命中统计：观察规则不改变排序，但命中次数能证明它是否观察到真实问题。
+    observations: {},
+    observationUpdatedAt: 0,
   };
 }
 
@@ -26,13 +29,8 @@ export async function refreshOptimizerRuntime(options = {}) {
   ]).then(async ([db, settingsRepo]) => {
     // 读取设置。
     const settings = options.settings || (await settingsRepo.getSettings()).autoOptimizer;
-    // 总开关关闭时不再读取 AI 动作；用户手动规则仍保留在设置快照中并可独立生效。
-    if (!settings?.enabled) {
-      state.settings = settings;
-      state.snapshot = { ...state.snapshot, actions: [], assessments: [], loadedAt: Date.now() };
-      return state.snapshot;
-    }
-    // 读取活动动作。
+    // 活动动作由手动“立即分析”显式产生，和 AI 总开关无关：
+    // 总开关只控制后台定时分析和新的自动动作，不能隐藏或禁用用户已经应用的临时策略。
     const actions = await db.listActiveOptimizerActions();
     // 读取每个模型最新能力评估。
     const assessments = await db.getLatestOptimizerAssessments();
@@ -121,8 +119,9 @@ export function optimizeCandidates(candidates, context = {}) {
     if (context.kind === "adapter" && settings.applyToAdapters === false) {
       return { models: candidates, primary: candidates, excluded: [], changed: false, reason: "adapter_disabled", rateLimitPolicy: { enabled: false } };
     }
-    // 没有 AI 动作且没有启用的手动规则时，长期排序透传，但仍可执行独立的限流冷却。
-    if (!settings.enabled && !(settings.rules || []).some((rule) => rule.enabled !== false)) {
+    // 没有活动动作且没有启用的手动规则时，长期排序透传，但仍可执行独立的限流冷却。
+    const hasEnabledRules = (settings.rules || []).some((rule) => rule.enabled !== false);
+    if (!state.snapshot.actions.length && !hasEnabledRules) {
       const passthrough = { models: candidates, primary: candidates, excluded: [], changed: false, reason: "disabled" };
       return applyCooldown(passthrough, candidates, context, settings, comboAllowed);
     }
@@ -130,10 +129,11 @@ export function optimizeCandidates(candidates, context = {}) {
     const result = applyOptimizerPolicy(candidates, {
       enabled: true,
       rules: settings.rules || [],
-      actions: settings.enabled === false ? [] : state.snapshot.actions,
+      // 已应用的临时动作必须参与请求前排序，否则“活动策略与恢复”只是展示而没有作用。
+      actions: state.snapshot.actions,
       assessments: state.snapshot.assessments,
       trafficMap: new Map(Object.entries(state.snapshot.traffic || {})),
-      autoReorder: settings.enabled !== false && settings.autoReorder !== false,
+      autoReorder: settings.autoReorder !== false,
       autoDisable: settings.autoDisable !== false,
       applyToAdapters: settings.applyToAdapters !== false,
       comboAuthorized: comboAllowed,
@@ -144,6 +144,7 @@ export function optimizeCandidates(candidates, context = {}) {
       now: context.now || new Date().toISOString(),
     });
     // 叠加实时冷却后返回。
+    recordObservations(result.observations);
     return applyCooldown(result, candidates, context, settings, comboAllowed);
   } catch {
     // 热路径异常时原样返回候选。
@@ -151,8 +152,39 @@ export function optimizeCandidates(candidates, context = {}) {
   }
 }
 
+// 累计 observe 规则命中；只记录计数和候选示例，不保存请求内容。
+function recordObservations(observations) {
+  // 空结果不更新时间，避免“最近命中”被无命中请求刷新。
+  if (!Array.isArray(observations) || observations.length === 0) return;
+  // 更新全局统计。
+  for (const item of observations) {
+    // 规则必须有稳定键，否则无法在页面上对应回设置里的规则。
+    const key = item.id || `${item.provider}|${item.name}`;
+    if (!key) continue;
+    const current = state.observations[key] || { id: item.id || key, name: item.name || "", provider: item.provider || "", hits: 0, candidates: [], lastAt: null };
+    current.hits += Number(item.hits) || 0;
+    current.name = item.name || current.name;
+    current.provider = item.provider || current.provider;
+    // 合并最近候选示例，最多保留 8 个。
+    for (const candidate of item.candidates || []) {
+      if (current.candidates.length >= 8) break;
+      if (!current.candidates.includes(candidate)) current.candidates.push(candidate);
+    }
+    current.lastAt = new Date().toISOString();
+    state.observations[key] = current;
+  }
+  state.observationUpdatedAt = Date.now();
+}
+
 // 供状态 API 和测试读取运行时信息。
 export function getOptimizerRuntimeStatus() {
+  // 只返回当前设置里仍然存在的 observe 规则；设置尚未加载时才展示全部。
+  const rules = (state.settings?.rules || []).filter((rule) => rule?.action === "observe");
+  const ruleKeys = state.settings ? new Set(rules.map((rule) => rule.id).filter(Boolean)) : null;
+  const observeHits = Object.entries(state.observations)
+    .filter(([key]) => !ruleKeys || ruleKeys.has(key))
+    .map(([, value]) => value)
+    .sort((left, right) => right.hits - left.hits);
   // 返回不含敏感数据的运行状态。
   return {
     loadedAt: state.snapshot.loadedAt || 0,
@@ -160,5 +192,7 @@ export function getOptimizerRuntimeStatus() {
     activeActions: state.snapshot.actions.length,
     assessments: state.snapshot.assessments.length,
     refreshing: !!state.refreshPromise,
+    observeHits,
+    observationUpdatedAt: state.observationUpdatedAt || 0,
   };
 }

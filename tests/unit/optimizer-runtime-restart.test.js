@@ -40,14 +40,15 @@ describe("optimizer runtime recovery", () => {
     expect(result.primary).toEqual(["p/b"]);
   });
 
-  it("关闭 AI 总开关后忽略旧动作，但手动规则仍可生效", () => {
-    // 先关闭 AI 且不配置规则。
+  it("关闭 AI 总开关后已应用的临时动作仍生效，手动规则也生效", () => {
+    // 总开关只控制后台定时分析和新的自动动作，不应让用户已应用的临时策略失效。
     runtime.setOptimizerRuntimeSettings({ enabled: false, rules: [] });
     global._optimizerRuntimeState.snapshot.actions = mocks.actions;
     const candidates = ["anthropic/claude", "openai/gpt-4o"];
     const result = runtime.optimizeCandidates(candidates, { kind: "adapter" });
-    expect(result.models).toBe(candidates);
-    expect(result.reason).toBe("disabled");
+    // 两个动作都不涉及当前候选，因此顺序不变，但不再以“总开关关闭”为由跳过策略。
+    expect(result.models).toEqual(candidates);
+    expect(result.reason).toBe("unchanged");
     // 同一会话更新为手动优先规则（纯 provider 级）。
     runtime.setOptimizerRuntimeSettings({ enabled: false, autoReorder: false, rules: [{ id: "r1", name: "优先 OpenAI", enabled: true, action: "prefer", provider: "openai", capabilities: [], scope: "all", comboNames: [], weight: 50, priority: 100 }] });
     const regulated = runtime.optimizeCandidates(candidates, { kind: "adapter" });

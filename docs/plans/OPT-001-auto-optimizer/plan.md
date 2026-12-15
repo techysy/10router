@@ -148,3 +148,26 @@
 2026-12-14 用户复核的 8 条需求（供应商维度、observe 与规则卡片、外部日志分析、活动策略、探针卡片、适配器候选、三维分数生成、整模块 i18n）的原文、根因、实现位置和验证结果，见 [checklists.md §7](./checklists.md#7-2026-12-14-用户复核的-8-条需求落地记录)。
 
 2026-12-15 第二轮 6 条复核（彻底删除 models 兼容、优化器独立语言包、Header 副标题、日语切换、真实日志分析、移除全量评估）及真实 API/浏览器证据，见 [checklists.md §8](./checklists.md#8-2026-12-15-第二轮复核6-条问题与运行证据)。
+
+## 10. 2026-12-15 结构整改（本轮最终口径）
+
+> 根因、逐项实现和 20127 实测证据见 [user-revalidation-2026-12-15.md §7](./user-revalidation-2026-12-15.md#7-2026-12-15-结构整改与逐项实测本轮)；总验收状态见 `docs/验收清单.md` §6.2（OPT-R15～R24）。
+
+本轮不再按“补 UI”方式处理，先修四个结构性问题：
+
+1. **分析结果供应商化**：`analyzer.js` 先按 provider 聚合，再生成每供应商一条建议；`evidence.models` 只作为受影响模型证据，避免模型级与供应商级重复建议。
+2. **运行时动作去门控**：`optimizerRuntime.js` 不再因 AI 总开关关闭而清空/忽略已应用动作；总开关只控制后台定时分析和新增自动动作。活动策略因此在总开关关闭时仍真实参与请求前排序。
+3. **observe 可观测**：`optimizerPolicy.js` 返回 observe 命中，`optimizerRuntime` 累计为 `runtime.observeHits`，面板显示“已命中 N 次”。observe 仍然是“只记录、不排序”，它的价值由命中次数判断：长期 0 命中应删除。
+4. **单一探针/单一综合维度**：`evaluate` 路由删除 `fullEvaluation` 和同名跳过；探针只评估勾选模型。组合生成删除分数维度下拉，固定 `targetCapability=text`、`scoreDimension=composite`。
+
+空结果与 i18n 也改为结构化：
+
+- `analysisService` 写入 `stats.emptyReason`（`no_buffer_lines` / `no_parsable_events` / `filtered_by_scope` / `no_anomaly_signals`）和解析计数，运行记录直接显示原因。
+- `zh-CN/zh-TW/ja` 补齐 28 个新词条并修正副标题；模块词典值等于英文时回退公共词典。语言仍由独立 `/api/locale` cookie 模块保存，不写入 `autoOptimizer`。
+
+已知限制（不得写成已完成）：
+
+1. 20127 实例没有 vision/audio ≥ 50 的适配器候选，无法视觉复验“不可达置灰”；按钮和禁用逻辑已验证，置灰需有候选的实例复验。
+2. observe 命中为 0 是因为本实例没有真实聊天流量；需在用户实例用真实请求验证命中。
+3. 其余 31 种语言仍保留历史英文占位，本轮只承诺简体中文、繁体中文和日语。
+4. 安装版 `F:\10Router` 必须重新构建/重启后才会加载本轮改动。
