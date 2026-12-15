@@ -191,6 +191,17 @@ const SERVER_MESSAGE_RULES = [
     key: "Rate limit · {provider}",
     values: (match) => ({ provider: match[2] }),
   },
+  // 新动作的规则名模板：按时长限流和完全排除分开翻译。
+  {
+    pattern: /^(按时长限流|Rate limit \(temporary exclusion\))\s+·\s+(.+)$/,
+    key: "Rate limit (temporary exclusion) · {provider}",
+    values: (match) => ({ provider: match[2] }),
+  },
+  {
+    pattern: /^(完全排除|Exclude completely \(no fallback\))\s+·\s+(.+)$/,
+    key: "Exclude completely (no fallback) · {provider}",
+    values: (match) => ({ provider: match[2] }),
+  },
 ];
 
 // 翻译带 {name} 占位符的模板，并在查表后填充变量，避免动态值导致无法命中语言包。
@@ -296,13 +307,20 @@ const RULE_ACTIONS = {
   avoid: { label: "Demote", description: "Adds the sorting weight: a higher weight moves matching models later." },
   exclude: { label: "Exclude from primary", description: "Fallback-only when alternatives exist; still used if every candidate fails." },
   observe: { label: "Observe only", description: "Records a rule match without changing candidate order." },
-  // 语义是二值完全排除（首选与兜底都不进），直到停用规则；不是限速/延迟参数，weight 对该动作无效。
-  rateLimit: { label: "Exclude completely (no fallback)", description: "Removes matching models from both primary and fallback entirely until the rule is disabled; it does not throttle, delay or retry requests." },
+  // 按时长的临时排除：窗口内首选与兜底都不进，到期自动恢复；0 秒跟随实时限流信号。
+  rateLimit: { label: "Rate limit (temporary exclusion)", description: "Excludes matching models from primary and fallback for a limited window, then restores them automatically. 0 seconds follows the provider's live rate-limit signal: Retry-After, or base × multiplier^(n-1) capped by the max cooldown." },
+  // 与限流完全独立：只要规则启用就持续排除，不会自动到期。
+  excludeAll: { label: "Exclude completely (no fallback)", description: "Removes matching models from both primary and fallback until this rule is disabled; it does not expire and has no cooldown." },
 };
 
 // 只有 prefer/avoid 的 weight 会参与排序；其他动作保存的 weight 不生效，也不在界面展示。
 function actionUsesWeight(action) {
   return action === "prefer" || action === "avoid";
+}
+
+// 只有限流动作使用窗口时长。
+function actionUsesCooldown(action) {
+  return action === "rateLimit";
 }
 
 // 在注册表里按 id/alias 查供应商条目，用于显示名和下拉选项。
@@ -318,22 +336,21 @@ function providerDisplayName(pid) {
   return entry?.display?.name || entry?.name || pid;
 }
 
-// 供应商下拉选项：内置注册表里的已知供应商，按显示名排序。
-const PROVIDER_OPTIONS = REGISTRY
-  .filter((entry) => entry && typeof entry.id === "string" && entry.id)
-  .map((entry) => ({ id: entry.id, name: entry.display?.name || entry.name || entry.id }))
-  .sort((a, b) => a.name.localeCompare(b.name));
-
-// 规则/新增弹窗共用的供应商下拉：只允许从已知供应商里选，历史值不在注册表时保留原值避免静默清空。
-function ProviderSelect({ value, onChange, ariaLabel }) {
+// 规则/新增弹窗共用的供应商下拉：只列已配置账号/凭据的供应商，显示名 + 账号数。
+// 历史规则的目标已不在当前账号列表中时保留原值，避免静默清空。
+function ProviderSelect({ value, onChange, ariaLabel, options }) {
   const current = typeof value === "string" ? value : "";
-  const known = PROVIDER_OPTIONS.some((option) => option.id === current);
+  // 只信任调用方传入的已配置供应商列表。
+  const list = Array.isArray(options) ? options : [];
+  const known = list.some((option) => option.provider === current);
   return (
     <select aria-label={ariaLabel} className={inputClassName} value={current} onChange={(event) => onChange(event.target.value)}>
       <option value="">{translate("Select a provider…")}</option>
       {current && !known ? <option value={current}>{providerDisplayName(current)}</option> : null}
-      {PROVIDER_OPTIONS.map((option) => (
-        <option key={option.id} value={option.id}>{option.name}</option>
+      {list.map((option) => (
+        <option key={option.provider} value={option.provider}>
+          {translateTemplate("{name} · {count} accounts", { name: option.name || providerDisplayName(option.provider), count: option.accounts })}
+        </option>
       ))}
     </select>
   );
@@ -624,6 +641,24 @@ function formatRelative(value, now) {
   return date.toLocaleDateString("zh-CN");
 }
 
+// 限流窗口的界面解释：0 秒表示跟随实时信号；手动时长显示剩余时间和到期恢复。
+function rateLimitWindowLabel(rule, now) {
+  const seconds = Number(rule.cooldownSeconds) || 0;
+  // 自动模式不保存具体时长，由运行时按 Retry-After/退避注入。
+  if (seconds <= 0) return translate("Auto: follows the provider's live rate-limit signal");
+  const start = Date.parse(rule.cooldownStartedAt || rule.createdAt || "");
+  // 起点不可解析时只回显配置时长。
+  if (!Number.isFinite(start)) return translateTemplate("{seconds}s window", { seconds });
+  const expiresAt = start + seconds * 1000;
+  // 首次渲染还没有浏览器时钟时显示具体到期时间。
+  if (!now) return translateTemplate("Window ends {time}", { time: new Date(expiresAt).toLocaleString("zh-CN") });
+  const remaining = Math.max(0, Math.ceil((expiresAt - now) / 1000));
+  // 到期后自动恢复，不再进入首选和兜底。
+  return remaining > 0
+    ? translateTemplate("Temporarily excluded · {seconds}s remaining", { seconds: remaining })
+    : translate("Window ended; the provider is restored");
+}
+
 // 评分档位：高档 >=80、中档 70-79、低档 60-69、低于 60 警示。
 // 除颜色外还带中文档位标记，避免只靠颜色区分；无评分和评估中有独立状态。
 function scoreTierMeta(score, evaluating = false) {
@@ -861,8 +896,6 @@ export default function OptimizerClient() {
   const [comboTarget, setComboTarget] = useState("create");
   // 更新目标组合 id。
   const [targetComboId, setTargetComboId] = useState("");
-  // 生成标准：0 表示不按分数过滤，其余为最低综合分。
-  const [comboMinScore, setComboMinScore] = useState("0");
   // 生成标准：每个供应商最多入选的模型数（含代表）。
   const [comboMaxPerProvider, setComboMaxPerProvider] = useState("2");
   // 生成标准：组合总模型数硬上限，避免候选过多导致路由器决策提示膨胀。
@@ -1074,7 +1107,20 @@ export default function OptimizerClient() {
 
   // 修改单条规则的部分字段。
   const updateRule = (id, patch) => {
-    const rules = (settings.rules || []).map((rule) => rule.id === id ? { ...rule, ...patch } : rule);
+    const rules = (settings.rules || []).map((rule) => {
+      if (rule.id !== id) return rule;
+      const next = { ...rule, ...patch };
+      // 限流窗口在“启用规则”或“修改时长”时重新计时，避免旧窗口已过期导致规则看似无效。
+      if (next.action === "rateLimit" && (patch.enabled === true || Object.prototype.hasOwnProperty.call(patch, "cooldownSeconds"))) {
+        next.cooldownStartedAt = new Date().toISOString();
+      }
+      // 从其他动作切换到限流时补齐窗口字段，0 表示跟随实时信号。
+      if (patch.action === "rateLimit") {
+        next.cooldownSeconds = Object.prototype.hasOwnProperty.call(patch, "cooldownSeconds") ? next.cooldownSeconds : (Number(rule.cooldownSeconds) || 0);
+        next.cooldownStartedAt = new Date().toISOString();
+      }
+      return next;
+    });
     updateSetting("rules", rules);
   };
 
@@ -1086,6 +1132,8 @@ export default function OptimizerClient() {
       provider: "",
       action: "prefer",
       weight: 20,
+      // 0 表示跟随供应商实时限流信号自动计算窗口。
+      cooldownSeconds: 0,
     });
   };
 
@@ -1105,6 +1153,9 @@ export default function OptimizerClient() {
         capabilities: [],
         // 非 prefer/avoid 不使用权重，落库为 0，避免再出现无意义的“强度 50”。
         weight: actionUsesWeight(action) ? Math.max(0, Math.min(100, Number(ruleDraft.weight) || 0)) : 0,
+        // 限流时长：0 表示跟随实时信号；手动值从当前时间开始计时，到期自动恢复。
+        cooldownSeconds: actionUsesCooldown(action) ? Math.max(0, Math.min(2592000, Number(ruleDraft.cooldownSeconds) || 0)) : 0,
+        cooldownStartedAt: actionUsesCooldown(action) ? new Date().toISOString() : null,
         priority: 100,
         source: "manual",
         reason: "",
@@ -1128,7 +1179,14 @@ export default function OptimizerClient() {
           (providerGroup.issues || []).forEach((issue, index) => {
             const key = `${providerGroup.provider}|${index}`;
             if (issue.defaultAction && issue.defaultAction !== "observe") {
-              init[key] = { selected: true, action: issue.defaultAction, weight: issue.defaultWeight, priority: issue.defaultPriority };
+              init[key] = {
+                selected: true,
+                action: issue.defaultAction,
+                weight: issue.defaultWeight,
+                priority: issue.defaultPriority,
+                // 限流建议直接带上按实时信号估算出的时长，并允许用户修改。
+                cooldownSeconds: Number(issue.defaultCooldownSeconds) || 0,
+              };
             }
           });
         });
@@ -1170,8 +1228,11 @@ export default function OptimizerClient() {
           action: selection.action,
           provider: providerGroup.provider,
           capabilities: [],
-          // 只有 prefer/avoid 的权重参与排序；限流等二值动作不再保存无效权重。
+          // 只有 prefer/avoid 的权重参与排序；限流等非权重动作不再保存无效权重。
           weight: actionUsesWeight(selection.action) ? (selection.weight ?? 30) : 0,
+          // 限流动作按估算时长开启窗口，到期自动恢复；其他动作不保存时长。
+          cooldownSeconds: actionUsesCooldown(selection.action) ? Math.max(0, Math.min(2592000, Number(selection.cooldownSeconds) || 0)) : 0,
+          cooldownStartedAt: actionUsesCooldown(selection.action) ? new Date().toISOString() : null,
           priority: selection.priority ?? 100,
           source: "history",
           reason: issue.title,
@@ -1637,6 +1698,8 @@ export default function OptimizerClient() {
     }
     const names = savedSettings?.comboNames || [];
     if (!names.length) {
+      // 更新已有组合时允许直接用该组合现有成员重新生成，避免“未授权任何组合”把更新误判为不可用。
+      if (comboTarget === "update" && targetCombo?.models?.length) return { models: targetCombo.models };
       notify("error", translate("Authorize at least one combo in the general settings, or switch to manual model selection"), translate("No candidate scope available"));
       return null;
     }
@@ -1644,8 +1707,14 @@ export default function OptimizerClient() {
     const nameSet = new Set(names);
     const models = [...new Set(combos.filter((combo) => nameSet.has(combo.name)).flatMap((combo) => combo.models || []))];
     if (!models.length) {
+      // 更新目标自身有成员时仍可基于它重新评分和覆盖。
+      if (comboTarget === "update" && targetCombo?.models?.length) return { models: targetCombo.models };
       notify("error", translate("Authorized combos have no model members yet; adjust a combo or switch to manual selection"), translate("No candidate models available"));
       return null;
+    }
+    // 更新已有组合时把目标成员并入候选范围，保证覆盖操作不会因为目标未授权而缺少模型。
+    if (comboTarget === "update" && targetCombo?.models?.length) {
+      return { models: [...new Set([...models, ...targetCombo.models])] };
     }
     return { models };
   };
@@ -1705,11 +1774,12 @@ export default function OptimizerClient() {
         scoreTier: tier,
         // all 是显式全量，其余值是供应商代表之外的额外备用数量。
         extraMembers: memberPolicy,
-        // 生成标准：最低分、每供应商上限和组合总模型上限均可配置。
-        minScore: Number(comboMinScore) || 0,
+        // 生成标准：只按档位过滤分数，另有每供应商上限和组合总模型上限。
         maxPerProvider: Number(comboMaxPerProvider) || undefined,
         maxTotalModels: Number(comboMaxTotal) || undefined,
         ...scope,
+        // 更新已有组合时把目标 id 一起提交，预览会沿用该组合的软禁用成员名单。
+        comboId: comboTarget === "update" ? targetComboId || undefined : undefined,
         // 只有用户手动编辑过名称才提交，避免沿用其他能力或范围的旧自动名称。
         name: nameManuallyEdited ? comboName.trim() || undefined : undefined,
       }),
@@ -1722,7 +1792,6 @@ export default function OptimizerClient() {
           scoreDimension: SCORE_DIMENSION,
           scoreTier: tier,
           extraMembers: memberPolicy,
-          minScore: Number(comboMinScore) || 0,
           maxPerProvider: Number(comboMaxPerProvider) || undefined,
           maxTotalModels: Number(comboMaxTotal) || undefined,
           ...scope,
@@ -1801,6 +1870,10 @@ export default function OptimizerClient() {
 
   // 组合列表在缺省时复用稳定空数组。
   const combos = data?.combos || EMPTY_ARRAY;
+  // 手动规则可选供应商：只包含已配置账号/凭据的供应商，显示名优先用自定义节点名。
+  const configuredProviders = useMemo(() => (data?.providers || [])
+    .filter((item) => item && typeof item.provider === "string" && item.provider)
+    .map((item) => ({ ...item, name: item.name || providerDisplayName(item.provider) })), [data?.providers]);
   // 当前选择的更新目标；未选择或新建模式下为 null。
   const targetCombo = comboTarget === "update" ? combos.find((combo) => combo.id === targetComboId) || null : null;
   // 已保存的授权名单才是后端实际使用的范围，未保存草稿不参与工作台请求。
@@ -2284,6 +2357,7 @@ export default function OptimizerClient() {
                               <span key={rule.id} className="mr-2 inline-block">
                                 {localizeServerMessage(rule.name) || translate("Unnamed rule")} · {translate(RULE_ACTIONS[rule.action]?.label) || rule.action}
                                 {actionUsesWeight(rule.action) ? ` · ${translate("Sorting weight")} ${Math.abs(Number(rule.weight) || 0)}` : ""}
+                                {actionUsesCooldown(rule.action) ? ` · ${Number(rule.cooldownSeconds) > 0 ? translateTemplate("{seconds}s window", { seconds: rule.cooldownSeconds }) : translate("Auto rate-limit window")}` : ""}
                               </span>
                             ))}
                             {group.rules.length > 2 ? <span>+{group.rules.length - 2}</span> : null}
@@ -2293,6 +2367,7 @@ export default function OptimizerClient() {
                           <div className="space-y-2 border-t border-border-subtle px-4 py-3">
                             {group.rules.map((rule, ruleIndex) => {
                               const weightedAction = actionUsesWeight(rule.action);
+                              const cooldownAction = actionUsesCooldown(rule.action);
                               // 规则卡片默认只显示简要摘要，点击「详细」才展开完整配置。
                               const ruleExpanded = expandedRules.includes(rule.id);
                               return (
@@ -2305,7 +2380,7 @@ export default function OptimizerClient() {
                                     </label>
                                     <input aria-label={`${translate("Rule name")} ${ruleIndex + 1}`} className="h-6 min-w-20 flex-1 rounded border border-transparent bg-transparent px-1 text-xs font-medium text-text-main outline-none hover:border-border focus:border-brand-500/60" value={rule.name} onChange={(event) => updateRule(rule.id, { name: event.target.value })} />
                                     <Badge tone={rule.source === "ai" || rule.source === "history" ? "brand" : "neutral"}>{translate(RULE_SOURCE_LABELS[rule.source]) || rule.source || translate("Manual")}</Badge>
-                                    <Badge tone={rule.action === "prefer" ? "green" : rule.action === "avoid" ? "amber" : rule.action === "rateLimit" ? "red" : "neutral"}>{translate(RULE_ACTIONS[rule.action]?.label) || rule.action}</Badge>
+                                    <Badge tone={rule.action === "prefer" ? "green" : rule.action === "avoid" ? "amber" : rule.action === "excludeAll" ? "red" : rule.action === "rateLimit" ? "amber" : "neutral"}>{translate(RULE_ACTIONS[rule.action]?.label) || rule.action}</Badge>
                                     <button type="button" aria-label={`${translate("Delete rule")} ${ruleIndex + 1}`} className="text-text-muted hover:text-red-500" onClick={() => updateSetting("rules", rules.filter((it) => it.id !== rule.id))}>
                                       <span className="material-symbols-outlined text-[14px]">delete</span>
                                     </button>
@@ -2321,10 +2396,11 @@ export default function OptimizerClient() {
                                   {ruleExpanded ? (
                                     <>
                                       <div className="mt-2 grid gap-2 sm:grid-cols-5">
-                                      {/* provider 下拉：只从已知供应商里选，避免手输拼写错误。 */}
+                                      {/* provider 下拉：只列已配置账号/凭据的供应商。 */}
                                       <Field className="sm:col-span-2" label={translate("Target provider")}>
                                         <ProviderSelect
                                           ariaLabel={translate("Target provider")}
+                                          options={configuredProviders}
                                           value={rule.provider || ""}
                                           onChange={(provider) => updateRule(rule.id, { provider })}
                                         />
@@ -2338,6 +2414,20 @@ export default function OptimizerClient() {
                                       {weightedAction ? (
                                         <Field className="sm:col-span-5" label={translate("Sorting weight (0–100)")} hint={translate("50 means a 50-point score shift; Prefer moves matching models earlier, Demote moves them later.")}>
                                           <input type="number" min="0" max="100" className={inputClassName} value={Math.abs(Number(rule.weight) || 0)} onChange={(event) => updateRule(rule.id, { weight: Math.max(0, Math.min(100, Number(event.target.value))) })} />
+                                        </Field>
+                                      ) : null}
+                                      {/* 限流是按时长的临时排除：0 秒跟随实时信号，正数从保存/启用时刻开始计时。 */}
+                                      {cooldownAction ? (
+                                        <Field className="sm:col-span-5" label={translate("Rate-limit window (seconds)")} hint={translate("0 follows the provider's live signal: Retry-After, or base × multiplier^(n-1) capped by max. A positive value excludes the provider for exactly that many seconds from the moment you save or re-enable the rule, then restores it automatically.")}>
+                                          <input
+                                            type="number"
+                                            min="0"
+                                            max="2592000"
+                                            className={inputClassName}
+                                            value={Math.max(0, Number(rule.cooldownSeconds) || 0)}
+                                            onChange={(event) => updateRule(rule.id, { cooldownSeconds: Math.max(0, Math.min(2592000, Number(event.target.value) || 0)) })}
+                                          />
+                                          <p className="mt-1 text-[11px] leading-5 text-text-muted">{rateLimitWindowLabel(rule, clock)}</p>
                                         </Field>
                                       ) : null}
                                     </div>
@@ -3002,21 +3092,8 @@ export default function OptimizerClient() {
                   {translate("Will update")}: <span className="font-medium">{targetCombo.name}</span> · {targetCombo.models?.length || 0} {translate("models")}
                 </div>
               ) : null}
-              {/* 生成标准：过滤越界/禁用/不可达之后，再按最低分、每供应商上限和总数上限裁剪。 */}
-              <div className="grid gap-3 sm:grid-cols-3">
-                <Field label={translate("Minimum score")} hint={translate("0 disables the score filter")}>
-                  <input
-                    type="number"
-                    min="0"
-                    max="100"
-                    className={inputClassName}
-                    value={comboMinScore}
-                    onChange={(event) => {
-                      setComboMinScore(event.target.value);
-                      clearPreview();
-                    }}
-                  />
-                </Field>
+              {/* 生成标准：档位过滤之外，只保留每供应商上限和总数上限。 */}
+              <div className="grid gap-3 sm:grid-cols-2">
                 <Field label={translate("Max models per provider")} hint={translate("Includes the provider representative")}>
                   <input
                     type="number"
@@ -3119,35 +3196,45 @@ export default function OptimizerClient() {
                       {translate(preview.selectionPolicy.note)}
                     </div>
                   ) : null}
-                  <div className="max-h-72 space-y-1.5 overflow-y-auto pr-1 custom-scrollbar">
-                    {(preview.reasons || []).map((reason, index) => (
-                      <div key={`${reason.model}-${index}`} className={`rounded-lg border p-2.5 text-text-main ${reason.selected === false ? "border-border-subtle bg-surface-2/30 opacity-75" : "border-brand-500/20 bg-brand-500/5"}`}>
-                        <div className="flex flex-wrap items-center gap-2">
-                          <input
-                            type="checkbox"
-                            className="size-3.5 shrink-0 accent-brand-500"
-                            checked={reason.selected !== false && preview.models?.includes(reason.model)}
-                            onChange={() => togglePreviewModel(reason.model)}
-                          />
-                          <span className="min-w-0 flex-1 break-all text-xs font-medium">{index + 1}. {reason.model}</span>
-                          {reason.score != null ? (
-                            <Badge tone={reason.score >= 80 ? "green" : reason.score >= 60 ? "brand" : "amber"}>{translate("Score")} {reason.score}</Badge>
-                          ) : null}
-                          <Badge tone={reason.selected === false ? "neutral" : "green"}>{reason.selected === false ? translate("Not included") : translate("Included")}</Badge>
-                        </div>
-                        {reason.skills?.length ? (
-                          <div className="mt-1.5 flex flex-wrap gap-1">
-                            {reason.skills.map((skill) => (
-                              <span key={`${skill.capability}-${skill.level}`} className="rounded bg-surface-3 px-1.5 py-0.5 text-[10px] text-text-muted">
-                                {translate(SKILL_LABELS[skill.capability]) || skill.capability} · {translate(SKILL_LEVELS[skill.level]?.label) || skill.level}
+                  {/* 生成结果与可达性探针一致：按供应商分组、多行多列，不设内部滚动条，随页面滚动。 */}
+                  <GroupedModelGrid
+                    items={(preview.reasons || []).map((reason) => ({
+                      ...reason,
+                      provider: reason.provider || String(reason.model || "").split("/")[0] || "—",
+                    }))}
+                    emptyText={translate("No models match the current tier; adjust the tier or candidate scope.")}
+                    renderItem={(reason) => {
+                      const selected = reason.selected !== false && preview.models?.includes(reason.model);
+                      const leaf = reason.leafName || String(reason.model).split("/").slice(1).join("/") || reason.model;
+                      return (
+                        <div key={reason.model} className={`rounded-lg border p-2 text-[11px] text-text-main ${selected ? "border-brand-500/20 bg-brand-500/5" : "border-border-subtle bg-surface-2/30 opacity-75"}`}>
+                          <div className="flex items-center gap-2">
+                            <input type="checkbox" className="size-3.5 shrink-0 accent-brand-500" checked={selected} onChange={() => togglePreviewModel(reason.model)} />
+                            <span className="min-w-0 flex-1">
+                              <span className="flex items-center gap-1.5">
+                                <span className="truncate font-medium" title={reason.model}>{leaf}</span>
+                                {reason.score != null ? (
+                                  <Badge tone={reason.score >= 80 ? "green" : reason.score >= 60 ? "brand" : "amber"}>{translate("Score")} {reason.score}</Badge>
+                                ) : null}
+                                <Badge tone={selected ? "green" : "neutral"}>{selected ? translate("Included") : translate("Not included")}</Badge>
                               </span>
-                            ))}
+                              <span className="block truncate text-[10px] text-text-muted" title={reason.model}>{reason.model}</span>
+                            </span>
                           </div>
-                        ) : null}
-                        {reason.selectionReason ? <div className="mt-1 text-[11px] leading-4 text-text-muted">{localizeServerMessage(reason.selectionReason)}</div> : null}
-                      </div>
-                    ))}
-                  </div>
+                          {reason.skills?.length ? (
+                            <div className="mt-1 flex flex-wrap gap-1">
+                              {reason.skills.map((skill) => (
+                                <span key={`${skill.capability}-${skill.level}`} className="rounded bg-surface-3 px-1.5 py-0.5 text-[10px] text-text-muted">
+                                  {translate(SKILL_LABELS[skill.capability]) || skill.capability} · {translate(SKILL_LEVELS[skill.level]?.label) || skill.level}
+                                </span>
+                              ))}
+                            </div>
+                          ) : null}
+                          {reason.selectionReason ? <div className="mt-1 text-[10px] leading-4 text-text-muted">{localizeServerMessage(reason.selectionReason)}</div> : null}
+                        </div>
+                      );
+                    }}
+                  />
                   {comboTarget === "update" ? (
                     <Button
                       fullWidth
@@ -3240,13 +3327,17 @@ export default function OptimizerClient() {
                 onChange={(event) => setRuleDraft((current) => ({ ...current, name: event.target.value }))}
               />
             </Field>
-            <Field label={translate("Target provider")} hint={translate("Only known providers from the built-in registry are listed; a rule matches models by provider.")}>
+            <Field label={translate("Target provider")} hint={translate("Only providers with configured accounts or credentials are listed; a rule matches models by provider.")}>
               <ProviderSelect
                 ariaLabel={translate("Target provider")}
+                options={configuredProviders}
                 value={ruleDraft.provider}
                 onChange={(provider) => setRuleDraft((current) => ({ ...current, provider }))}
               />
             </Field>
+            {!configuredProviders.length ? (
+              <p className="text-[11px] leading-5 text-amber-600">{translate("No provider has configured accounts or credentials yet. Add an account on the providers page before creating a rule.")}</p>
+            ) : null}
             <Field label={translate("Action")} hint={translate(RULE_ACTIONS[ruleDraft.action]?.description)}>
               <select
                 aria-label={translate("Action")}
@@ -3269,9 +3360,23 @@ export default function OptimizerClient() {
                   onChange={(event) => setRuleDraft((current) => ({ ...current, weight: Math.max(0, Math.min(100, Number(event.target.value) || 0)) }))}
                 />
               </Field>
-            ) : (
+            ) : null}
+            {actionUsesCooldown(ruleDraft.action) ? (
+              <Field label={translate("Rate-limit window (seconds)")} hint={translate("0 follows the provider's live signal: Retry-After, or base × multiplier^(n-1) capped by max. A positive value excludes the provider for exactly that many seconds from the moment you save or re-enable the rule, then restores it automatically.")}>
+                <input
+                  aria-label={translate("Rate-limit window (seconds)")}
+                  type="number"
+                  min="0"
+                  max="2592000"
+                  className={inputClassName}
+                  value={ruleDraft.cooldownSeconds}
+                  onChange={(event) => setRuleDraft((current) => ({ ...current, cooldownSeconds: Math.max(0, Math.min(2592000, Number(event.target.value) || 0)) }))}
+                />
+              </Field>
+            ) : null}
+            {!actionUsesWeight(ruleDraft.action) && !actionUsesCooldown(ruleDraft.action) ? (
               <p className="text-[11px] leading-5 text-text-muted">{translate("This action does not use a sorting weight.")}</p>
-            )}
+            ) : null}
             {!ruleDraft.provider ? (
               <p className="text-[11px] leading-5 text-amber-600">{translate("Select a provider to enable Add rule; a rule without a provider never matches a model.")}</p>
             ) : null}
@@ -3317,7 +3422,7 @@ export default function OptimizerClient() {
                 <div className="divide-y divide-border-subtle/50">
                   {providerGroup.issues.map((issue, index) => {
                     const key = `${providerGroup.provider}|${index}`;
-                    const sel = issueSelections[key] || { selected: false, action: issue.defaultAction || "avoid", weight: issue.defaultWeight || 30, priority: issue.defaultPriority || 100 };
+                    const sel = issueSelections[key] || { selected: false, action: issue.defaultAction || "avoid", weight: issue.defaultWeight || 30, priority: issue.defaultPriority || 100, cooldownSeconds: Number(issue.defaultCooldownSeconds) || 0 };
                     const tone = issue.source === "rate_limit" ? "amber" : issue.confidence === "high" ? "green" : "neutral";
                     return (
                       <div key={index} className={`px-3 py-2.5 ${sel.selected ? "bg-brand-500/5" : ""}`}>
@@ -3340,11 +3445,17 @@ export default function OptimizerClient() {
                                     <option key={value} value={value}>{translate(meta.label)}</option>
                                   ))}
                                 </select>
-                                {/* 只有 prefer/avoid 使用排序权重；限流等二值动作直接说明语义。 */}
+                                {/* 只有 prefer/avoid 使用排序权重；限流展示按时长排除的窗口。 */}
                                 {actionUsesWeight(sel.action) ? (
                                   <>
                                     <span className="ml-2 text-[11px] text-text-muted">{translate("Sorting weight:")}</span>
                                     <input type="number" min="0" max="100" aria-label={translate("Sorting weight")} className={inputClassName.replace("h-9", "h-8") + " w-20"} value={sel.weight} onChange={(event) => toggleIssue(providerGroup.provider, index, { weight: Math.max(0, Math.min(100, Number(event.target.value) || 0)) })} />
+                                  </>
+                                ) : actionUsesCooldown(sel.action) ? (
+                                  <>
+                                    <span className="ml-2 text-[11px] text-text-muted">{translate("Rate-limit window (seconds)")}</span>
+                                    <input type="number" min="0" max="2592000" aria-label={translate("Rate-limit window (seconds)")} className={inputClassName.replace("h-9", "h-8") + " w-24"} value={Math.max(0, Number(sel.cooldownSeconds) || 0)} onChange={(event) => toggleIssue(providerGroup.provider, index, { cooldownSeconds: Math.max(0, Math.min(2592000, Number(event.target.value) || 0)) })} />
+                                    <span className="text-[11px] leading-5 text-text-muted">{translate("Estimated from the live signal; 0 follows it automatically.")}</span>
                                   </>
                                 ) : (
                                   <span className="ml-2 text-[11px] leading-5 text-text-muted">{translate(RULE_ACTIONS[sel.action]?.description)}</span>

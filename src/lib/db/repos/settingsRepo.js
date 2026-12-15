@@ -42,8 +42,7 @@ export const DEFAULT_AUTO_OPTIMIZER = {
   probeBatchDelayMs: 300,
   // 用户手动编辑的模型评分：{ "provider/model": { composite, vision, audio } }，缺省时走评估记录或默认评分表。
   modelScores: {},
-  // 组合生成标准：0 表示不按分数过滤，供应商上限包含代表，总数是硬上限。
-  comboMinScore: 0,
+  // 组合生成标准：只按档位（快速/高级/自动）过滤；供应商上限包含代表，总数是硬上限。
   comboMaxModelsPerProvider: 2,
   comboMaxTotalModels: 16,
   historyLimit: 2000,
@@ -94,8 +93,12 @@ export function normalizeOptimizerRule(raw, index = 0) {
   if (!raw || typeof raw !== "object" || Array.isArray(raw)) return null;
   // 规则 ID 只保留安全字符；缺失时由调用方生成稳定的临时 ID。
   const id = typeof raw.id === "string" && /^[a-zA-Z0-9_-]{1,80}$/.test(raw.id) ? raw.id : `rule_${index + 1}`;
-  // 调整类型限定为优先、降权、首选排除、仅观察和完全排除（首选与兜底都不进，直到停用规则）。
-  const action = ["prefer", "avoid", "exclude", "observe", "rateLimit"].includes(raw.action) ? raw.action : "avoid";
+  // 旧版 rateLimit 是二值完全排除且没有时长字段；迁移为独立动作 excludeAll，保留用户原意。
+  const isLegacyFullExclusion = raw.action === "rateLimit" && raw.cooldownSeconds === undefined && raw.cooldownStartedAt === undefined;
+  // 调整类型：优先、降权、首选排除、仅观察、按时长限流和完全排除。
+  const action = isLegacyFullExclusion
+    ? "excludeAll"
+    : (["prefer", "avoid", "exclude", "observe", "rateLimit", "excludeAll"].includes(raw.action) ? raw.action : "avoid");
   // provider 是规则唯一的目标维度；不再从旧 models[0] 或具体模型 ID 反推。
   const provider = typeof raw.provider === "string" ? raw.provider.trim().toLowerCase() : "";
   const capabilities = Array.isArray(raw.capabilities) ? [...new Set(raw.capabilities.filter((item) => typeof item === "string").map((item) => item.trim().toLowerCase()).filter(Boolean).slice(0, 20))] : [];
@@ -103,6 +106,14 @@ export function normalizeOptimizerRule(raw, index = 0) {
   const weight = normalizeBoundedNumber(raw.weight, 20, 0, 100);
   // 优先级决定规则匹配顺序，范围 0～1000，越大越先应用。
   const priority = normalizeBoundedNumber(raw.priority, 100, 0, 1000);
+  // 规则创建时间同时作为限流窗口的默认起点，保证窗口到期后自动恢复。
+  const createdAt = typeof raw.createdAt === "string" ? raw.createdAt : new Date().toISOString();
+  // 限流动作的窗口时长（秒）：0 表示跟随供应商实时限流信号自动计算（Retry-After / 退避），正数为手动时长。
+  const cooldownSeconds = action === "rateLimit" ? normalizeBoundedNumber(raw.cooldownSeconds, 0, 0, 2592000) : 0;
+  // 手动窗口从配置的起点或规则创建时间开始；自动模式的窗口由运行时按最近一次限流信号注入。
+  const cooldownStartedAt = action === "rateLimit"
+    ? (typeof raw.cooldownStartedAt === "string" && raw.cooldownStartedAt ? raw.cooldownStartedAt : createdAt)
+    : null;
   // 规则依据使用固定结构，只保留摘要、方法、聚合计数和时间窗口。
   let evidence = null;
   if (raw.evidence && typeof raw.evidence === "object" && !Array.isArray(raw.evidence)) {
@@ -146,10 +157,13 @@ export function normalizeOptimizerRule(raw, index = 0) {
     capabilities,
     weight,
     priority,
+    // 限流窗口字段只对 rateLimit 生效，其余动作统一保存为 0/null，避免旧界面出现无意义时长。
+    cooldownSeconds,
+    cooldownStartedAt,
     source: ["manual", "ai", "rule", "history"].includes(raw.source) ? raw.source : "manual",
     reason: typeof raw.reason === "string" ? raw.reason.trim().slice(0, 500) : "",
     evidence,
-    createdAt: typeof raw.createdAt === "string" ? raw.createdAt : new Date().toISOString(),
+    createdAt,
     updatedAt: new Date().toISOString(),
   };
 }
@@ -283,8 +297,6 @@ export function normalizeAutoOptimizer(raw) {
   normalized.probeBatchDelayMs = normalizeBoundedNumber(input.probeBatchDelayMs, normalized.probeBatchDelayMs, 0, 5000);
   // 手动评分只保留合法模型键和 0～100 的数值，最多 500 个模型。
   normalized.modelScores = normalizeModelScores(input.modelScores);
-  // 组合生成最低分限制为 0 到 100，0 表示不启用分数过滤。
-  normalized.comboMinScore = normalizeBoundedNumber(input.comboMinScore, normalized.comboMinScore, 0, 100);
   // 每个供应商最多入选模型数限制为 1 到 8。
   normalized.comboMaxModelsPerProvider = normalizeBoundedNumber(input.comboMaxModelsPerProvider, normalized.comboMaxModelsPerProvider, 1, 8);
   // 组合总模型数硬上限限制为 1 到 100。

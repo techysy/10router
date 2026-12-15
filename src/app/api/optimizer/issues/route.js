@@ -2,6 +2,7 @@
 import path from "node:path";
 import { NextResponse } from "next/server";
 import { getCombos } from "@/lib/db/repos/combosRepo.js";
+import { getSettings } from "@/lib/db/repos/settingsRepo.js";
 import { getDataDir } from "@/lib/dataDir.js";
 import { scanHistoryStrategy } from "@/lib/optimizer/historyAdvisor";
 import { canonicalProviderId } from "@/lib/optimizer/providerAliases.js";
@@ -12,7 +13,7 @@ import { listProviderRateLimits } from "open-sse/services/modelRateLimitCooldown
 export const dynamic = "force-dynamic";
 export const revalidate = 0;
 
-// 根据历史信号给出默认的建议动作；限流/排队优先建议限流策略。
+// 按历史信号给出默认的建议动作；限流/排队优先建议限流策略。
 function inferActionFromHistory(recommendation) {
   const action = recommendation?.rule?.action;
   if (!action) return null;
@@ -26,11 +27,37 @@ function inferActionFromHistory(recommendation) {
   return action;
 }
 
+// 按实时信号口径预估限流时长：优先 Retry-After，否则 baseSeconds × multiplier^(n-1)，并夹在 maxSeconds 内。
+// 与 modelRateLimitCooldown.recordModelRateLimit 的公式一致，只用于界面展示和默认值。
+function estimateCooldownSeconds(policy = {}, { consecutive = 1, retryAfterSeconds = 0 } = {}) {
+  // 退避底数。
+  const baseSeconds = Number(policy.baseSeconds) > 0 ? Number(policy.baseSeconds) : 60;
+  // 最大冷却上限。
+  const maxSeconds = Math.max(baseSeconds, Number(policy.maxSeconds) > 0 ? Number(policy.maxSeconds) : 86400);
+  // 退避倍数限制在 1～4。
+  const multiplier = Math.min(4, Math.max(1, Number(policy.backoffMultiplier) || 2));
+  // 明确 Retry-After 优先，且受用户“遵守 Retry-After”开关控制。
+  const explicitSeconds = policy.respectRetryAfter !== false && Number(retryAfterSeconds) > 0 ? Number(retryAfterSeconds) : 0;
+  // 指数退避按连续次数递增，指数最多 10。
+  const backoffSeconds = baseSeconds * Math.pow(multiplier, Math.min(10, Math.max(0, Number(consecutive || 1) - 1)));
+  // 最终取明确值与退避中较大者，并夹在上限内。
+  return Math.max(1, Math.ceil(Math.min(maxSeconds, explicitSeconds > 0 ? explicitSeconds : backoffSeconds)));
+}
+
 // 主处理函数：POST 时执行新的扫描 + 合并，GET 时尝试读取最近缓存。
 async function buildIssuesPayload(body = {}) {
   const days = Math.max(1, Math.min(14, Number(body.days) || 3));
   // 组合必须从真实仓储读取，否则历史扫描拿不到任何组合成员，永远返回空建议。
   const combos = await getCombos().catch(() => []);
+  // 限流时长口径来自自动优化器设置，和请求侧实时冷却共用同一组参数。
+  const settingsRow = await getSettings().catch(() => null);
+  // 只读取需要的字段，避免把完整设置带进接口响应。
+  const rateLimitPolicy = {
+    respectRetryAfter: settingsRow?.autoOptimizer?.rateLimitRespectRetryAfter !== false,
+    baseSeconds: settingsRow?.autoOptimizer?.rateLimitBaseSeconds,
+    maxSeconds: settingsRow?.autoOptimizer?.rateLimitMaxSeconds,
+    backoffMultiplier: settingsRow?.autoOptimizer?.rateLimitBackoffMultiplier,
+  };
   // 手动禁用模型不参与建议：先从组合成员中剔除，再交给历史扫描。
   const disabled = await getDisabledModels().catch(() => ({}));
   const scopedCombos = combos.map((combo) => ({
@@ -71,6 +98,11 @@ async function buildIssuesPayload(body = {}) {
       defaultAction: inferActionFromHistory(recommendation),
       defaultWeight: recommendation?.rule?.weight || 30,
       defaultPriority: recommendation?.rule?.priority || 100,
+      // 历史建议的限流时长按最大 Retry-After 和基础退避预估，供界面展示。
+      defaultCooldownSeconds: estimateCooldownSeconds(rateLimitPolicy, {
+        consecutive: 1,
+        retryAfterSeconds: Number(recommendation?.rule?.evidence?.maxRetryAfterSeconds) || 0,
+      }),
       category: recommendation.category,
     };
     // 同一供应商出现多条历史建议时合并计数，而不是拆成多个 issue。
@@ -108,6 +140,11 @@ async function buildIssuesPayload(body = {}) {
       current.title = `当前处于限流冷却中，剩余 ${rl.remainingSeconds}s`;
       current.summary = `供应商 ${provider} 在 ${new Date(rl.lastRateLimitAt).toLocaleString()} 收到 429，当前冷却 ${Math.ceil(rl.cooldownMs / 1000)}s，来源：${rl.source === "retry_after" ? "上游 Retry-After" : "指数退避"}${current.summary ? `；${current.summary}` : ""}`;
       current.rateLimit = { consecutive: rl.consecutive, total: rl.total, remainingSeconds: rl.remainingSeconds };
+      // 当前实时冷却本身就是本次建议的限流时长口径。
+      current.defaultCooldownSeconds = estimateCooldownSeconds(rateLimitPolicy, {
+        consecutive: rl.consecutive,
+        retryAfterSeconds: (rl.lastRetryAfterMs || 0) / 1000,
+      });
       providerIssues.set(provider, current);
       continue;
     }
@@ -125,6 +162,10 @@ async function buildIssuesPayload(body = {}) {
       defaultAction: "rateLimit",
       defaultWeight: 100,
       defaultPriority: 200,
+      defaultCooldownSeconds: estimateCooldownSeconds(rateLimitPolicy, {
+        consecutive: rl.consecutive,
+        retryAfterSeconds: (rl.lastRetryAfterMs || 0) / 1000,
+      }),
       category: "short_rate_limit",
     });
   }

@@ -1109,28 +1109,7 @@ export function generateComboPreview(options = {}) {
   }
   // 按证据、成功率、延迟和原始顺序排序；sort 只作用于新建候选数组。
   candidates.sort(compareCandidates);
-  // 最低分过滤：只有配置了正数阈值时才排除低于阈值的候选；无分数记录时保留，避免信息缺失导致空组合。
-  const minScore = Number(input.minScore);
-  if (Number.isFinite(minScore) && minScore > 0) {
-    // 保存达到阈值的候选。
-    const qualified = [];
-    // 逐个检查综合分。
-    for (const candidate of candidates) {
-      // 读取当前候选的分数。
-      const score = candidate.evaluation.score;
-      // 有明确分数且低于阈值时排除，并记录可核对原因。
-      if (typeof score === "number" && Number.isFinite(score) && score < minScore) {
-        excluded.push({ model: candidate.id, reason: "below_min_score" });
-        continue;
-      }
-      // 达到阈值或没有分数记录时保留。
-      qualified.push(candidate);
-    }
-    // 用过滤后的候选继续后续流程。
-    candidates.length = 0;
-    for (const candidate of qualified) candidates.push(candidate);
-  }
-  // 分数档位：fast 只收 70–79，advanced 只收 80+，auto 收 70+（高分优先）；低于 70 不进入任何档位。
+  // 分数档位是唯一的分数过滤：fast 只收 70–79，advanced 只收 80+，auto 收 70+（高分优先）；低于 70 不进入任何档位。
   const tierRanges = { fast: [70, 80], advanced: [80, Infinity], auto: [70, Infinity] };
   const tier = typeof input.scoreTier === "string" ? input.scoreTier.toLowerCase() : "";
   if (Object.prototype.hasOwnProperty.call(tierRanges, tier)) {

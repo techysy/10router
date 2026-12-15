@@ -57,6 +57,27 @@ function actionMatchesContext(action, context = {}) {
   return Boolean(isAdapter) && (!action.scope || action.scope === "optimizer" || action.scope === "global");
 }
 
+// 限流规则的生效窗口：手动时长按配置起点计算，0 时长改用运行时按实时信号注入的截止时间。
+// 没有可证明的窗口时返回 null，规则不排除候选，避免把供应商永久锁死。
+function rateLimitWindow(rule, nowMs) {
+  // 手动时长优先。
+  const seconds = Number(rule.cooldownSeconds);
+  if (Number.isFinite(seconds) && seconds > 0) {
+    // 起点优先使用配置的窗口起点，其次规则创建时间。
+    const start = timeValue(rule.cooldownStartedAt) ?? timeValue(rule.createdAt);
+    // 没有起点就无法计算到期时间。
+    if (start === null) return null;
+    // 返回可核对的手动窗口。
+    return { expiresAt: start + seconds * 1000, seconds, source: "manual" };
+  }
+  // 自动模式只接受运行时根据 Retry-After、基础退避和倍数算出的截止时间。
+  const until = timeValue(rule.activeRateLimitUntil);
+  // 没有实时限流信号时不排除。
+  if (until === null) return null;
+  // 返回自动窗口，剩余秒数只用于解释。
+  return { expiresAt: until, seconds: Math.max(0, Math.round((until - nowMs) / 1000)), source: rule.rateLimitSource || "auto" };
+}
+
 // 判断用户规则是否匹配当前候选、能力和调用入口。
 function ruleMatches(rule, model, context) {
   // 只读取显式 provider；旧 models 字段和具体模型 ID 不参与规则匹配。
@@ -233,6 +254,8 @@ export function applyOptimizerPolicy(candidates, options = {}) {
   }
   // 当前时间用于到期判断。
   const now = options.now || new Date().toISOString();
+  // 限流窗口和到期比较统一使用毫秒时间戳。
+  const nowMs = timeValue(now) || Date.now();
   // 构造动作和健康映射。
   const actionMap = buildActionMap(options.actions || [], now, {
     kind: options.kind,
@@ -288,8 +311,17 @@ export function applyOptimizerPolicy(candidates, options = {}) {
     const scored = scoreCandidate(model, context);
     // 用户显式排除（首选排除，fallback 里还留着）。
     const excludedByRule = rules.some((rule) => rule.action === "exclude" && ruleMatches(rule, model, context));
-    // 限流规则：完全排除，不进入 fallback 尾部。
-    const fullyExcludedByRule = rules.some((rule) => rule.action === "rateLimit" && ruleMatches(rule, model, context));
+    // 完全排除是独立动作：只要规则启用就同时移出首选和兜底，不随时间恢复。
+    const excludeAllByRule = rules.some((rule) => rule.action === "excludeAll" && ruleMatches(rule, model, context));
+    // 限流是按时长的临时排除：只有窗口尚未到期才移出首选和兜底，到期自动恢复。
+    const rateLimitHit = rules
+      .filter((rule) => rule.action === "rateLimit" && ruleMatches(rule, model, context))
+      .map((rule) => rateLimitWindow(rule, nowMs))
+      .filter((window) => window && window.expiresAt > nowMs);
+    // 任一未到期的限流窗口都视为命中。
+    const rateLimitExcludedByRule = rateLimitHit.length > 0;
+    // 两种排除都不进入 fallback；限流窗口到期后该标记自动消失。
+    const fullyExcludedByRule = excludeAllByRule || rateLimitExcludedByRule;
     return {
       candidate,
       model,
@@ -300,6 +332,10 @@ export function applyOptimizerPolicy(candidates, options = {}) {
       paused: actions.some((action) => action.type === "pause_model"),
       excludedByRule,
       fullyExcludedByRule,
+      excludeAllByRule,
+      rateLimitExcludedByRule,
+      // 最早的自动恢复时间，供日志和面板解释“到期自动恢复”。
+      rateLimitUntil: rateLimitHit.length ? Math.min(...rateLimitHit.map((window) => window.expiresAt)) : null,
       reasons: [...actions.map((action) => action.reason), ...scored.matchedRules.map((rule) => `${rule.name}: ${rule.action}`)].filter(Boolean),
     };
   });
@@ -307,7 +343,7 @@ export function applyOptimizerPolicy(candidates, options = {}) {
   const ordered = [...ranked].sort((a, b) => a.score - b.score || a.index - b.index);
   // AI 自动重排关闭时只按用户规则分排序，健康和评估分不参与。
   const ruleOrdered = [...ranked].sort((a, b) => a.ruleAdjustment - b.ruleAdjustment || a.index - b.index);
-  // 限流规则完全排除的候选，连 fallback 尾部都不进。
+  // 完全排除或限流窗口未到期的候选，连 fallback 尾部都不进。
   const fullyExcludedItems = ranked.filter((item) => item.fullyExcludedByRule);
   const rankedForReorder = ranked.filter((item) => !item.fullyExcludedByRule);
   // 临时暂停和用户排除不删除候选，但在有可用候选时统一后置到 fallback 尾部。
@@ -324,10 +360,19 @@ export function applyOptimizerPolicy(candidates, options = {}) {
   // 路由器首选集合不包含冷却/排除项；全部不可用时才恢复完整候选。
   const primaryRanked = available.length ? available : reordered;
   const primary = primaryRanked.map((item) => item.candidate);
-  // 完整顺序始终包含所有唯一候选，保证首选失败后可继续 fallback（但限流规则强制排除的不在其中）。
+  // 完整顺序始终包含所有唯一候选，保证首选失败后可继续 fallback（但完全排除或限流窗口内的不在此列）。
   const models = reordered.map((item) => item.candidate);
-  // 生成排除/后置原因供日志和决策卡使用。
-  const excluded = ranked.filter((item) => item.paused || item.excludedByRule || item.fullyExcludedByRule).map((item) => ({ model: item.model, paused: item.paused, excludedByRule: item.excludedByRule, fullyExcludedByRule: item.fullyExcludedByRule, reasons: item.reasons }));
+  // 生成排除/后置原因供日志和决策卡使用；限流项附带自动恢复时间。
+  const excluded = ranked.filter((item) => item.paused || item.excludedByRule || item.fullyExcludedByRule).map((item) => ({
+    model: item.model,
+    paused: item.paused,
+    excludedByRule: item.excludedByRule,
+    fullyExcludedByRule: item.fullyExcludedByRule,
+    excludeAllByRule: item.excludeAllByRule,
+    rateLimitExcludedByRule: item.rateLimitExcludedByRule,
+    rateLimitUntil: item.rateLimitUntil ? new Date(item.rateLimitUntil).toISOString() : null,
+    reasons: item.reasons,
+  }));
   // 判断顺序是否真正变化。
   const changed = models.some((model, index) => model !== unique[index]) || primary.length !== models.length;
   // 汇总本次请求命中的规则（含 observe），供面板展示“命中次数/最近命中”证据。
