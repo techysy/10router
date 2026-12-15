@@ -15,258 +15,342 @@
 export const DEFAULT_SCORE_BASES = [
   // ============ OpenAI ============
   // ① mini/nano 轻量变体（必须在所有主版本之前，防止被抢先匹配）
-  { provider: "openai", patterns: [/gpt-.*mini/i, /gpt-.*nano/i], composite: 82, vision: 80 },
+  { provider: "openai", patterns: [/gpt-.*mini/i, /gpt-.*nano/i], composite: 72, vision: 70 },
   // O 系列 mini/nano（o3-mini / o4-mini 等推理轻量版）
-  { provider: "openai", patterns: [/^o.*mini/i, /^o.*nano/i], composite: 84, vision: null },
+  { provider: "openai", patterns: [/^o.*mini/i, /^o.*nano/i], composite: 74, vision: null },
   // GPT-6 顶级系列（Astra / Sol / Luna / Terra / Review / 1M）
-  { provider: "openai", patterns: [/gpt-6(\.|-)?2.?-?astra/i, /gpt-6(\.|-)?2.?-?sol/i, /gpt-6(\.|-)?1.?-?astra/i, /gpt-6(\.|-)?1.?-?sol/i, /gpt-6(\.|-)?sol/i, /gpt-6(\.|-)?luna/i, /gpt-6.*terra/i, /gpt-6.*review/i, /gpt-6.*1m/i], composite: 98, vision: 96 },
+  { provider: "openai", patterns: [/gpt-6(\.|-)?2.?-?astra/i, /gpt-6(\.|-)?2.?-?sol/i, /gpt-6(\.|-)?1.?-?astra/i, /gpt-6(\.|-)?1.?-?sol/i, /gpt-6(\.|-)?sol/i, /gpt-6(\.|-)?luna/i, /gpt-6.*terra/i, /gpt-6.*review/i, /gpt-6.*1m/i], composite: 88, vision: 86 },
   // GPT-5.6 新增系列
-  { provider: "openai", patterns: [/gpt-5(\.|-)?6/i], composite: 95, vision: 94 },
+  { provider: "openai", patterns: [/gpt-5(\.|-)?6/i], composite: 85, vision: 84 },
   // GPT-5.5/5.4/5.3-codex/5.2/5.1/5 主力（96/95/94 → 95, vision=94）
-  { provider: "openai", patterns: [/gpt-5(\.|-)?5/i, /gpt-5(\.|-)?4/i, /gpt-5(\.|-)?3.?codex/i, /gpt-5(\.|-)?2/i, /gpt-5(\.|-)?1/i, /gpt-5(\.|-)?0/i], composite: 95, vision: 94 },
+  { provider: "openai", patterns: [/gpt-5(\.|-)?5/i, /gpt-5(\.|-)?4/i, /gpt-5(\.|-)?3.?codex/i, /gpt-5(\.|-)?2/i, /gpt-5(\.|-)?1/i, /gpt-5(\.|-)?0/i], composite: 85, vision: 84 },
   // GPT-4.1 系列
-  { provider: "openai", patterns: [/gpt-4(\.|-)?1/i], composite: 95, vision: 94 },
+  { provider: "openai", patterns: [/gpt-4(\.|-)?1/i], composite: 85, vision: 84 },
   // O 系列推理模型（O1/O3/O3-mini/O3-pro/O4-mini）
-  { provider: "openai", patterns: [/^o3/i, /^o4/i, /^o1/i], composite: 94, vision: null },
+  { provider: "openai", patterns: [/^o3/i, /^o4/i, /^o1/i], composite: 84, vision: null },
   // GPT-OSS 开源变体
-  { provider: "openai", patterns: [/gpt-oss/i, /250805/i], composite: 78 },
+  { provider: "openai", patterns: [/gpt-oss/i, /250805/i], composite: 68 },
   // GPT-4o / GPT-4o-mini / GPT-4 Turbo
-  { provider: "openai", patterns: [/gpt-4o/i, /gpt-4.*turbo/i], composite: 88, vision: 90 },
+  { provider: "openai", patterns: [/gpt-4o/i, /gpt-4.*turbo/i], composite: 78, vision: 80 },
 
   // GPT-Image 视觉生成（vision=95 基座覆盖全系列：2.5 / 2 / 1.5 / 6-sol-image / flare / sunburst）
-  { provider: "openai", patterns: [/gpt-image/i, /gpt.*sol.*image/i], composite: null, vision: 95 },
+  { provider: "openai", patterns: [/gpt-image/i, /gpt.*sol.*image/i], composite: null, vision: 85 },
   // Imagen 3.0（Google 系列，但 provider 可能被归为 openai 托管）
-  { provider: "openai", patterns: [/imagen-?3/i, /imagen.*generate.*002/i], composite: null, vision: 91 },
+  { provider: "openai", patterns: [/imagen-?3/i, /imagen.*generate.*002/i], composite: null, vision: 81 },
 
   // ============ Anthropic ============
   // Opus 顶级系列（4/4.5/4.6/4.7/4.8/5/5.5）
-  { provider: "anthropic", patterns: [/opus/i], composite: 97, vision: 95 },
+  { provider: "anthropic", patterns: [/opus/i], composite: 87, vision: 85 },
   // Sonnet 全系列（3.5/3.7/4/4.5/4.6/5/5.5）
-  { provider: "anthropic", patterns: [/sonnet/i], composite: 93, vision: 92 },
+  { provider: "anthropic", patterns: [/sonnet/i], composite: 83, vision: 82 },
   // Fable 系列（5/5.1）
-  { provider: "anthropic", patterns: [/fable/i], composite: 89, vision: 86 },
+  { provider: "anthropic", patterns: [/fable/i], composite: 79, vision: 76 },
   // Haiku 全系列
-  { provider: "anthropic", patterns: [/haiku/i], composite: 86, vision: 84 },
+  { provider: "anthropic", patterns: [/haiku/i], composite: 76, vision: 74 },
 
   // ============ Google / Gemini ============
   // ① flash-lite 轻量（必须在任何 flash pattern 之前，防止被抢先匹配）
-  { provider: "google", patterns: [/flash-?lite/i], composite: 85, vision: 87 },
+  { provider: "google", patterns: [/flash-?lite/i], composite: 75, vision: 77 },
   // Gemini 4 顶级系列（Argon/Hydrogen/Carbon/Pro）
-  { provider: "google", patterns: [/gemini-?4.*argon/i, /gemini-?4.*hydrogen/i, /gemini-?4.*carbon/i, /gemini-?4.*pro/i], composite: 95, vision: 97 },
+  { provider: "google", patterns: [/gemini-?4.*argon/i, /gemini-?4.*hydrogen/i, /gemini-?4.*carbon/i, /gemini-?4.*pro/i], composite: 85, vision: 87 },
   // Gemini 3.1 Pro/pro-agent/preview（强多模态与代理）
-  { provider: "google", patterns: [/gemini-?3(\.|-)?1.*pro/i, /gemini-?3(\.|-)?1.*agent/i, /gemini-?3(\.|-)?1.*preview/i], composite: 92, vision: 93 },
+  { provider: "google", patterns: [/gemini-?3(\.|-)?1.*pro/i, /gemini-?3(\.|-)?1.*agent/i, /gemini-?3(\.|-)?1.*preview/i], composite: 82, vision: 83 },
   // Gemini 3.8/3.7/3.6 Flash（高速多模态主力）
-  { provider: "google", patterns: [/gemini-?3(\.|-)?[678].*flash/i], composite: 90, vision: 92 },
-  // Gemini 3 Flash 通用（覆盖没有小版本号的 gemini-3-flash）
-  { provider: "google", patterns: [/gemini-?3(\.|-)?0.*flash/i, /gemini-?3-flash/i], composite: 87, vision: 89 },
+  { provider: "google", patterns: [/gemini-?3(\.|-)?[678].*flash/i], composite: 81, vision: 83 },
+  // Gemini 3 Flash 通用（覆盖没有小版本号的 gemini-3-flash，降档处理，与 3.8 Flash 拉开）
+  { provider: "google", patterns: [/gemini-?3(\.|-)?0.*flash/i, /gemini-?3-flash/i], composite: 72, vision: 74 },
   // Gemini 2.5 Pro/Flash/2.0 Flash（成熟多模态基线）
-  { provider: "google", patterns: [/gemini-?2(\.|-)?5.*pro/i, /gemini-?2(\.|-)?5.*flash/i, /gemini-?2(\.|-)?0.*flash/i], composite: 86, vision: 88 },
+  { provider: "google", patterns: [/gemini-?2(\.|-)?5.*pro/i, /gemini-?2(\.|-)?5.*flash/i, /gemini-?2(\.|-)?0.*flash/i], composite: 76, vision: 78 },
   // Gemini 3 Pro / Flash Image → 视觉生成专用
-  { provider: "google", patterns: [/gemini.*pro.*image/i, /gemini.*flash.*image/i], composite: null, vision: 93 },
+  { provider: "google", patterns: [/gemini.*pro.*image/i, /gemini.*flash.*image/i], composite: null, vision: 83 },
   // Nova 音频系列
-  { provider: "google", patterns: [/nova-?3/i], composite: null, audio: 93 },
-  { provider: "google", patterns: [/nova-?2/i], composite: null, audio: 90 },
-  { provider: "google", patterns: [/nova[^0-9]/i], composite: null, audio: 87 },
+  { provider: "google", patterns: [/nova-?3/i], composite: null, audio: 83 },
+  { provider: "google", patterns: [/nova-?2/i], composite: null, audio: 80 },
+  { provider: "google", patterns: [/nova[^0-9]/i], composite: null, audio: 77 },
   // Gemini TTS / Native Audio
-  { provider: "google", patterns: [/gemini.*tts/i, /native.*audio/i], composite: null, audio: 92 },
+  { provider: "google", patterns: [/gemini.*tts/i, /native.*audio/i], composite: null, audio: 82 },
 
   // ============ Qwen（阿里云 / DashScope） ============
   // Qwen4 Max / Qwen3.8 Max（国产旗舰）
-  { provider: "qwen", patterns: [/qwen-?4.*max/i, /qwen-?3(\.|-)?8.*max/i], composite: 94, vision: 90 },
+  { provider: "qwen", patterns: [/qwen-?4.*max/i, /qwen-?3(\.|-)?8.*max/i], composite: 84, vision: 80 },
   // Qwen3.7 Max/Plus
-  { provider: "qwen", patterns: [/qwen-?3(\.|-)?7.*max/i, /qwen-?3(\.|-)?7.*plus/i], composite: 91, vision: 88 },
+  { provider: "qwen", patterns: [/qwen-?3(\.|-)?7.*max/i, /qwen-?3(\.|-)?7.*plus/i], composite: 81, vision: 78 },
   // Qwen3 Coder Next/Plus/32B（代码专精）
-  { provider: "qwen", patterns: [/qwen.*coder.*next/i, /qwen.*coder.*plus/i, /qwen.*coder.*32/i], composite: 91 },
+  { provider: "qwen", patterns: [/qwen.*coder.*next/i, /qwen.*coder.*plus/i, /qwen.*coder.*32/i], composite: 81 },
   // Qwen3 Flash-Next / Flash 系列（3.8 Flash/3.7 Flash）
-  { provider: "qwen", patterns: [/qwen.*flash.*next/i], composite: 87, vision: 85 },
-  { provider: "qwen", patterns: [/qwen.*flash/i], composite: 86, vision: 84 },
+  { provider: "qwen", patterns: [/qwen.*flash.*next/i], composite: 77, vision: 75 },
+  { provider: "qwen", patterns: [/qwen.*flash/i], composite: 76, vision: 74 },
   // Qwen3.6 Plus/Max-Preview
-  { provider: "qwen", patterns: [/qwen-?3(\.|-)?6.*plus/i, /qwen-?3(\.|-)?6.*max.*preview/i], composite: 85, vision: 84 },
+  { provider: "qwen", patterns: [/qwen-?3(\.|-)?6.*plus/i, /qwen-?3(\.|-)?6.*max.*preview/i], composite: 75, vision: 74 },
   // Qwen3.5 Plus/397B/35B/27B
-  { provider: "qwen", patterns: [/qwen-?3(\.|-)?5.*plus/i, /qwen-?3(\.|-)?5.*397/i, /qwen-?3(\.|-)?5.*35/i, /qwen-?3(\.|-)?5.*27/i], composite: 86, vision: 84 },
+  { provider: "qwen", patterns: [/qwen-?3(\.|-)?5.*plus/i, /qwen-?3(\.|-)?5.*397/i, /qwen-?3(\.|-)?5.*35/i, /qwen-?3(\.|-)?5.*27/i], composite: 76, vision: 74 },
   // Qwen3-VL-Plus / Qwen2.5-VL-32B（视觉理解）
-  { provider: "qwen", patterns: [/qwen.*vl.*plus/i, /qwen.*vl.*32/i, /qwen.*vl/i], composite: 83, vision: 88 },
+  { provider: "qwen", patterns: [/qwen.*vl.*plus/i, /qwen.*vl.*32/i, /qwen.*vl/i], composite: 73, vision: 78 },
   // Qwen3 Max/235B/235B-A22B/32B/turbo（开源/轻量通用）
-  { provider: "qwen", patterns: [/qwen-?3(\.|-)?0.*max/i, /qwen.*235/i, /qwen.*turbo/i], composite: 84, vision: 80 },
+  { provider: "qwen", patterns: [/qwen-?3(\.|-)?0.*max/i, /qwen.*235/i, /qwen.*turbo/i], composite: 74, vision: 70 },
   // Qwen2.5 72B / QwQ-32B（开源通用/推理）
-  { provider: "qwen", patterns: [/qwen-?2(\.|-)?5.*72/i, /qwq-?32/i], composite: 80 },
+  { provider: "qwen", patterns: [/qwen-?2(\.|-)?5.*72/i, /qwq-?32/i], composite: 70 },
 
   // ============ DeepSeek ============
-  // DeepSeek V4 Pro（代码/推理强）
-  { provider: "deepseek", patterns: [/deepseek.*v4.*pro/i, /deepseek.*v4.*max/i], composite: 94 },
-  // DeepSeek V4.1 Flash / V4 Flash（高性价比）
-  { provider: "deepseek", patterns: [/deepseek-flash/i, /deepseek.*v4.*flash/i, /deepseek.*flash.*0731/i, /deepseek.*v41.*flash/i], composite: 90 },
-  // DeepSeek V3.2 / R1 / Chat / Reasoner
-  { provider: "deepseek", patterns: [/deepseek.*v3/i, /deepseek.*r1/i, /deepseek.*chat/i, /deepseek.*reasoner/i], composite: 84 },
+  // DeepSeek V4 Pro（代码/推理旗舰）
+  { provider: "deepseek", patterns: [/deepseek.*v4.*pro/i, /deepseek.*v4.*max/i], composite: 84 },
+  // DeepSeek V4.1 Flash / V4 Flash（高性价比主力，比 Pro 低 10 分拉开档次）
+  { provider: "deepseek", patterns: [/deepseek-flash/i, /deepseek.*v4.*flash/i, /deepseek.*flash.*0731/i, /deepseek.*v41.*flash/i], composite: 74 },
+  // DeepSeek V3.2 / R1 / Chat / Reasoner（上一代，比 V4 Flash 再低 6 分）
+  { provider: "deepseek", patterns: [/deepseek.*v3/i, /deepseek.*r1/i, /deepseek.*chat/i, /deepseek.*reasoner/i], composite: 68 },
 
   // ============ 国产：GLM / Zhipu ============
   // ① flash/air 轻量（必须在主版本之前）
-  { provider: "glm", patterns: [/glm.*flash/i, /glm.*air/i], composite: 82, vision: 80 },
+  { provider: "glm", patterns: [/glm.*flash/i, /glm.*air/i], composite: 72, vision: 70 },
   // GLM-5.4（旗舰通用）
-  { provider: "glm", patterns: [/glm-?5(\.|-)?4/i], composite: 92, vision: 86 },
+  { provider: "glm", patterns: [/glm-?5(\.|-)?4/i], composite: 82, vision: 76 },
   // GLM-5.3/5.2/5.1/5（主力通用）
-  { provider: "glm", patterns: [/glm-?5(\.|-)?[0-3]/i, /glm-?5.*turbo/i], composite: 89, vision: 84 },
+  { provider: "glm", patterns: [/glm-?5(\.|-)?[0-3]/i, /glm-?5.*turbo/i], composite: 79, vision: 74 },
   // GLM-4.7 / 4.6 / 4.5（中低成本）
-  { provider: "glm", patterns: [/glm-?4(\.|-)?[5-9]/i], composite: 82, vision: 80 },
+  { provider: "glm", patterns: [/glm-?4(\.|-)?[5-9]/i], composite: 72, vision: 70 },
   // GLM-4.6V / Vision（视觉理解）
-  { provider: "glm", patterns: [/glm.*vision/i, /glm.*4(\.|-)?6v/i], composite: 79, vision: 86 },
+  { provider: "glm", patterns: [/glm.*vision/i, /glm.*4(\.|-)?6v/i], composite: 69, vision: 76 },
 
   // ============ 国产：Kimi / Moonshot ============
   // Kimi K3.1 Pro / K3（长上下文旗舰）
-  { provider: "kimi", patterns: [/kimi.*k3(\.|-)?1.*pro/i, /kimi.*k3(\.|-)?0/i, /kimi.*k3/i], composite: 92, vision: 85 },
-  // Kimi K2.8/K2.7/K2.6/K2.5/K2（代码与长文本主力）
-  { provider: "kimi", patterns: [/kimi.*k2/i], composite: 88, vision: 80 },
+  { provider: "kimi", patterns: [/kimi.*k3(\.|-)?1.*pro/i, /kimi.*k3(\.|-)?0/i, /kimi.*k3/i], composite: 82, vision: 75 },
+  // Kimi K2.8/K2.7/K2.6（主力，比 K3 低 6 分拉开档次）
+  { provider: "kimi", patterns: [/kimi.*k2(\.|-)?[5-8]/i], composite: 76, vision: 68 },
+  // Kimi K2.5 及更早（轻量）
+  { provider: "kimi", patterns: [/kimi.*k2/i], composite: 72, vision: 65 },
 
   // ============ 国产：MiniMax ============
-  // MiniMax M4/M3/M2.5/M2.7（通用/代理中上）
-  { provider: "minimax", patterns: [/minimax.*m4/i, /minimax.*m3/i, /minimax.*m2(\.|-)?[5-9]/i], composite: 90, vision: 84 },
+  // MiniMax M4（旗舰 Pro 档）
+  { provider: "minimax", patterns: [/minimax.*m4/i], composite: 82, vision: 75 },
+  // MiniMax M3（主力 Pro 档）
+  { provider: "minimax", patterns: [/minimax.*m3(\.|-)?0/i], composite: 80, vision: 74 },
+  // MiniMax M3.1-Flash（Flash 轻量档 —— 必须在 m3 之前匹配）
+  { provider: "minimax", patterns: [/minimax.*m3(\.|-)?1.*flash/i, /minimax.*m3(\.|-)?1/i], composite: 72, vision: 68 },
+  // MiniMax M2.7/M2.5（上一代主力）
+  { provider: "minimax", patterns: [/minimax.*m2(\.|-)?[5-9]/i], composite: 74, vision: 70 },
   // MiniMax M2.1 及更早
-  { provider: "minimax", patterns: [/minimax.*m2/i, /minimax.*m1/i], composite: 84, vision: 80 },
+  { provider: "minimax", patterns: [/minimax.*m2/i, /minimax.*m1/i], composite: 68, vision: 65 },
 
   // ============ Grok / xAI ============
   // Grok 4.5/4.6/4.7（通用与工具强）
-  { provider: "grok", patterns: [/grok.*4(\.|-)?[5-9]/i], composite: 93, vision: 90 },
+  { provider: "grok", patterns: [/grok.*4(\.|-)?[5-9]/i], composite: 83, vision: 80 },
   // Grok 4.20/4.1/4/3 及 mini/Build/Code-Fast
-  { provider: "grok", patterns: [/grok.*build/i, /grok.*code.*fast/i, /grok.*3(\.|-)?0/i, /grok.*4(\.|-)?[0-2]/i, /grok.*mini/i], composite: 84, vision: 80 },
+  { provider: "grok", patterns: [/grok.*build/i, /grok.*code.*fast/i, /grok.*3(\.|-)?0/i, /grok.*4(\.|-)?[0-2]/i, /grok.*mini/i], composite: 74, vision: 70 },
   // Grok Image
-  { provider: "grok", patterns: [/grok.*image/i], composite: null, vision: 88 },
+  { provider: "grok", patterns: [/grok.*image/i], composite: null, vision: 78 },
 
   // ============ 国产：Doubao / ByteDance ============
-  // Seed 2.1 Pro
-  { provider: "doubao", patterns: [/seed-?2(\.|-)?1.*pro/i, /seed-?2(\.|-)?1/i], composite: 87, vision: 82 },
+  // Seed 2.1 Pro（豆包旗舰）
+  { provider: "doubao", patterns: [/seed-?2[._-]?1.*pro/i, /seed-?2[._-]?1/i], composite: 77, vision: 72 },
   // Seed 2.0 Pro/Code/Mini/Lite
-  { provider: "doubao", patterns: [/seed-?2(\.|-)?0.*pro/i, /seed-?2(\.|-)?0.*code/i, /seed-?2(\.|-)?0.*mini/i, /seed-?2(\.|-)?0.*lite/i], composite: 86, vision: 80 },
+  { provider: "doubao", patterns: [/seed-?2(\.|-)?0.*pro/i, /seed-?2(\.|-)?0.*code/i, /seed-?2(\.|-)?0.*mini/i, /seed-?2(\.|-)?0.*lite/i], composite: 76, vision: 70 },
 
   // ============ 国产：ERNIE / Baidu ============
   // ERNIE 4.5 Turbo VL
-  { provider: "ernie", patterns: [/ernie.*4(\.|-)?5.*turbo.*vl/i, /ernie.*vl/i], composite: 77, vision: 82 },
+  { provider: "ernie", patterns: [/ernie.*4(\.|-)?5.*turbo.*vl/i, /ernie.*vl/i], composite: 67, vision: 72 },
 
   // ============ 国产：Hunyuan / Tencent ============
-  // Hunyuan hy4/hy3
-  { provider: "hunyuan", patterns: [/hunyuan.*hy4/i, /hunyuan.*hy3/i, /hunyuan/i], composite: 88, vision: 84 },
+  // Hunyuan hy4/h4（旗舰 Pro 档）
+  { provider: "hunyuan", patterns: [/hunyuan.*hy4/i, /hunyuan.*h4/i, /hunyuan.*pro/i], composite: 80, vision: 75 },
+  // Hunyuan hy3/h3（主力档）
+  { provider: "hunyuan", patterns: [/hunyuan.*hy3/i, /hunyuan.*h3/i, /hunyuan.*turbo/i], composite: 74, vision: 70 },
+  // Hunyuan lite / 其他（轻量）
+  { provider: "hunyuan", patterns: [/hunyuan/i], composite: 68, vision: 65 },
 
   // ============ 国产：Step / StepFun ============
-  // Step-5-Preview / 3.7-Flash / 3.5-Flash
-  { provider: "step", patterns: [/step-?5.*preview/i, /step-?3(\.|-)?7.*flash/i, /step-?3(\.|-)?5.*flash/i], composite: 86, vision: 80 },
+  // Step-5-Preview（Agent 旗舰，用户评估 4.5/4 → 90/87）
+  { provider: "step", patterns: [/step-?5.*preview/i], composite: 80, vision: 77 },
+  // Step 3.7/3.5 Flash（轻量主力）
+  { provider: "step", patterns: [/step-?3(\.|-)?7.*flash/i, /step-?3(\.|-)?5.*flash/i], composite: 76, vision: 70 },
 
   // ============ 国产：MiMo ============
   // MiMo v2.6 Pro/Flash/v2.5
-  { provider: "mimo", patterns: [/mimo/i], composite: 86, vision: 82 },
+  { provider: "mimo", patterns: [/mimo/i], composite: 76, vision: 72 },
 
   // ============ 国产：Mercury ============
   // Mercury 3/2.5
-  { provider: "mercury", patterns: [/mercury/i], composite: 84 },
+  { provider: "mercury", patterns: [/mercury/i], composite: 74 },
 
   // ============ 国产：LongCat ============
   // LongCat 2.5/2.0
-  { provider: "longcat", patterns: [/longcat/i], composite: 83 },
+  { provider: "longcat", patterns: [/longcat/i], composite: 73 },
 
   // ============ 国产：Spark / 讯飞 ============
   // Spark X2.6 等
-  { provider: "spark", patterns: [/spark/i], composite: 82 },
+  { provider: "spark", patterns: [/spark/i], composite: 72 },
 
   // ============ Universal ============
-  { provider: "universal", patterns: [/universal/i], composite: 88 },
+  { provider: "universal", patterns: [/universal/i], composite: 78 },
 
   // ============ SWE ============
   // SWE-1.6/1.5（代码专精）
-  { provider: "swe", patterns: [/swe/i], composite: 92 },
+  { provider: "swe", patterns: [/swe/i], composite: 82 },
 
   // ============ 开源：Llama ============
   // Llama 4-Scout / 3.3-70B / 3.1-70B / 3.x / 2.x
-  { provider: "llama", patterns: [/llama-?4/i, /llama-?3(\.|-)?3/i, /llama-?3(\.|-)?1/i, /llama-?3/i, /llama/i], composite: 68, vision: 65 },
+  { provider: "llama", patterns: [/llama-?4/i, /llama-?3(\.|-)?3/i, /llama-?3(\.|-)?1/i, /llama-?3/i, /llama/i], composite: 58, vision: 55 },
 
   // ============ 开源：Mistral ============
   // Mistral Small / Large
-  { provider: "mistral", patterns: [/mistral/i], composite: 58 },
+  { provider: "mistral", patterns: [/mistral/i], composite: 48 },
 
   // ============ 开源：Nemotron / Nvidia ============
-  { provider: "nemotron", patterns: [/nemotron/i], composite: 86 },
+  { provider: "nemotron", patterns: [/nemotron/i], composite: 76 },
 
   // ============ 开源：Cohere ============
   // Command R+/R/A（企业/RAG 向）
-  { provider: "cohere", patterns: [/command/i], composite: 78 },
+  { provider: "cohere", patterns: [/command/i], composite: 68 },
 
   // ============ 视觉生成单独条目 ============
   // Agnes Image 系列
-  { provider: "agnes", patterns: [/agnes.*2(\.|-)?5/i], composite: null, vision: 88 },
-  { provider: "agnes", patterns: [/agnes.*2(\.|-)?1/i], composite: null, vision: 86 },
-  { provider: "agnes", patterns: [/agnes/i], composite: null, vision: 82 },
+  { provider: "agnes", patterns: [/agnes.*2(\.|-)?5/i], composite: null, vision: 78 },
+  { provider: "agnes", patterns: [/agnes.*2(\.|-)?1/i], composite: null, vision: 76 },
+  { provider: "agnes", patterns: [/agnes/i], composite: null, vision: 72 },
   // FLUX 系列
-  { provider: "flux", patterns: [/flux.*1(\.|-)?1.*ultra/i], composite: null, vision: 93 },
-  { provider: "flux", patterns: [/flux.*1(\.|-)?1/i], composite: null, vision: 91 },
-  { provider: "flux", patterns: [/kontext.*max/i], composite: null, vision: 92 },
-  { provider: "flux", patterns: [/flux.*pro/i, /kontext.*pro/i], composite: null, vision: 90 },
-  { provider: "flux", patterns: [/flux.*dev/i], composite: null, vision: 88 },
-  { provider: "flux", patterns: [/flux.*klein.*9/i], composite: null, vision: 88 },
-  { provider: "flux", patterns: [/flux.*klein.*4/i], composite: null, vision: 84 },
-  { provider: "flux", patterns: [/flux.*klein/i], composite: null, vision: 82 },
-  { provider: "flux", patterns: [/flux.*schnell/i], composite: null, vision: 82 },
-  { provider: "flux", patterns: [/flux/i], composite: null, vision: 89 },
+  { provider: "flux", patterns: [/flux.*1(\.|-)?1.*ultra/i], composite: null, vision: 83 },
+  { provider: "flux", patterns: [/flux.*1(\.|-)?1/i], composite: null, vision: 81 },
+  { provider: "flux", patterns: [/kontext.*max/i], composite: null, vision: 82 },
+  { provider: "flux", patterns: [/flux.*pro/i, /kontext.*pro/i], composite: null, vision: 80 },
+  { provider: "flux", patterns: [/flux.*dev/i], composite: null, vision: 78 },
+  { provider: "flux", patterns: [/flux.*klein.*9/i], composite: null, vision: 78 },
+  { provider: "flux", patterns: [/flux.*klein.*4/i], composite: null, vision: 74 },
+  { provider: "flux", patterns: [/flux.*klein/i], composite: null, vision: 72 },
+  { provider: "flux", patterns: [/flux.*schnell/i], composite: null, vision: 72 },
+  { provider: "flux", patterns: [/flux/i], composite: null, vision: 79 },
   // SD 系列
-  { provider: "stable-diffusion", patterns: [/sd-?xl/i], composite: null, vision: 84 },
-  { provider: "stable-diffusion", patterns: [/sd3(\.|-)?5.*large/i, /sd-?3.*large/i], composite: null, vision: 86 },
-  { provider: "stable-diffusion", patterns: [/sd-?1(\.|-)?5/i], composite: null, vision: 76 },
-  { provider: "stable-diffusion", patterns: [/lightning/i], composite: null, vision: 82 },
-  { provider: "stable-diffusion", patterns: [/dreamshaper/i], composite: null, vision: 78 },
-  { provider: "stable-diffusion", patterns: [/sd/i, /stable.*diffusion/i], composite: null, vision: 80 },
+  { provider: "stable-diffusion", patterns: [/sd-?xl/i], composite: null, vision: 74 },
+  { provider: "stable-diffusion", patterns: [/sd3(\.|-)?5.*large/i, /sd-?3.*large/i], composite: null, vision: 76 },
+  { provider: "stable-diffusion", patterns: [/sd-?1(\.|-)?5/i], composite: null, vision: 66 },
+  { provider: "stable-diffusion", patterns: [/lightning/i], composite: null, vision: 72 },
+  { provider: "stable-diffusion", patterns: [/dreamshaper/i], composite: null, vision: 68 },
+  { provider: "stable-diffusion", patterns: [/sd/i, /stable.*diffusion/i], composite: null, vision: 70 },
   // Recraft / Ideogram / Leonardo
-  { provider: "recraft", patterns: [/recraft/i], composite: null, vision: 88 },
-  { provider: "ideogram", patterns: [/ideogram/i], composite: null, vision: 87 },
-  { provider: "leonardo", patterns: [/lucid.*origin/i], composite: null, vision: 86 },
-  { provider: "leonardo", patterns: [/phoenix.*1(\.|-)?0/i], composite: null, vision: 85 },
-  { provider: "leonardo", patterns: [/leonardo/i], composite: null, vision: 84 },
+  { provider: "recraft", patterns: [/recraft/i], composite: null, vision: 78 },
+  { provider: "ideogram", patterns: [/ideogram/i], composite: null, vision: 77 },
+  { provider: "leonardo", patterns: [/lucid.*origin/i], composite: null, vision: 76 },
+  { provider: "leonardo", patterns: [/phoenix.*1(\.|-)?0/i], composite: null, vision: 75 },
+  { provider: "leonardo", patterns: [/leonardo/i], composite: null, vision: 74 },
 
   // ============ 音频模型 ============
   // Whisper STT 系列
-  { provider: "whisper", patterns: [/whisper.*large.*v3/i, /whisper.*large.*3/i], composite: null, audio: 91 },
-  { provider: "whisper", patterns: [/whisper.*turbo/i], composite: null, audio: 89 },
-  { provider: "whisper", patterns: [/whisper.*small/i], composite: null, audio: 82 },
-  { provider: "whisper", patterns: [/whisper.*distil/i], composite: null, audio: 80 },
-  { provider: "whisper", patterns: [/whisper/i], composite: null, audio: 85 },
+  { provider: "whisper", patterns: [/whisper.*large.*v3/i, /whisper.*large.*3/i], composite: null, audio: 81 },
+  { provider: "whisper", patterns: [/whisper.*turbo/i], composite: null, audio: 79 },
+  { provider: "whisper", patterns: [/whisper.*small/i], composite: null, audio: 72 },
+  { provider: "whisper", patterns: [/whisper.*distil/i], composite: null, audio: 70 },
+  { provider: "whisper", patterns: [/whisper/i], composite: null, audio: 75 },
   // ElevenLabs TTS（业界顶级克隆）
-  { provider: "elevenlabs", patterns: [/turbo.*v2/i, /eleven_turbo_v2/i], composite: null, audio: 95 },
-  { provider: "elevenlabs", patterns: [/multilingual.*v2/i, /eleven_multilingual_v2/i], composite: null, audio: 93 },
-  { provider: "elevenlabs", patterns: [/eleven_multilingual/i], composite: null, audio: 88 },
-  { provider: "elevenlabs", patterns: [/elevenlabs.*flash/i, /eleven_flash/i], composite: null, audio: 86 },
-  { provider: "elevenlabs", patterns: [/elevenlabs/i, /eleven-?turbo/i], composite: null, audio: 85 },
+  { provider: "elevenlabs", patterns: [/turbo.*v2/i, /eleven_turbo_v2/i], composite: null, audio: 85 },
+  { provider: "elevenlabs", patterns: [/multilingual.*v2/i, /eleven_multilingual_v2/i], composite: null, audio: 83 },
+  { provider: "elevenlabs", patterns: [/eleven_multilingual/i], composite: null, audio: 78 },
+  { provider: "elevenlabs", patterns: [/elevenlabs.*flash/i, /eleven_flash/i], composite: null, audio: 76 },
+  { provider: "elevenlabs", patterns: [/elevenlabs/i, /eleven-?turbo/i], composite: null, audio: 75 },
   // Cartesia TTS
-  { provider: "cartesia", patterns: [/cartesia.*v2/i, /cartesia.*sonic/i], composite: null, audio: 91 },
-  { provider: "cartesia", patterns: [/cartesia/i], composite: null, audio: 87 },
+  { provider: "cartesia", patterns: [/cartesia.*v2/i, /cartesia.*sonic/i], composite: null, audio: 81 },
+  { provider: "cartesia", patterns: [/cartesia/i], composite: null, audio: 77 },
   // Fish Audio TTS
-  { provider: "fish", patterns: [/fish.*speech.*v3/i, /fish.*audio.*v3/i], composite: null, audio: 90 },
-  { provider: "fish", patterns: [/fish/i], composite: null, audio: 85 },
+  { provider: "fish", patterns: [/fish.*speech.*v3/i, /fish.*audio.*v3/i], composite: null, audio: 80 },
+  { provider: "fish", patterns: [/fish/i], composite: null, audio: 75 },
   // PlayHT TTS
-  { provider: "playht", patterns: [/playht.*v2/i], composite: null, audio: 87 },
-  { provider: "playht", patterns: [/playht/i], composite: null, audio: 85 },
+  { provider: "playht", patterns: [/playht.*v2/i], composite: null, audio: 77 },
+  { provider: "playht", patterns: [/playht/i], composite: null, audio: 75 },
   // Coqui TTS
-  { provider: "coqui", patterns: [/coqui/i], composite: null, audio: 80 },
+  { provider: "coqui", patterns: [/coqui/i], composite: null, audio: 70 },
   // Tortoise TTS
-  { provider: "tortoise", patterns: [/tortoise/i], composite: null, audio: 82 },
+  { provider: "tortoise", patterns: [/tortoise/i], composite: null, audio: 72 },
   // Edge TTS（微软免费）
-  { provider: "edge-tts", patterns: [/edge/i], composite: null, audio: 78 },
+  { provider: "edge-tts", patterns: [/edge/i], composite: null, audio: 68 },
   // MiniMax Speech 音频系列
-  { provider: "minimax", patterns: [/speech.*2(\.|-)?8/i], composite: null, audio: 95 },
-  { provider: "minimax", patterns: [/speech.*turbo/i, /speech.*2(\.|-)?6/i], composite: null, audio: 92 },
-  { provider: "minimax", patterns: [/speech.*02/i], composite: null, audio: 88 },
-  { provider: "minimax", patterns: [/speech.*01/i, /speech/i], composite: null, audio: 84 },
+  { provider: "minimax", patterns: [/speech.*2(\.|-)?8/i], composite: null, audio: 85 },
+  { provider: "minimax", patterns: [/speech.*turbo/i, /speech.*2(\.|-)?6/i], composite: null, audio: 82 },
+  { provider: "minimax", patterns: [/speech.*02/i], composite: null, audio: 78 },
+  { provider: "minimax", patterns: [/speech.*01/i, /speech/i], composite: null, audio: 74 },
   // Acestep STT
-  { provider: "acestep", patterns: [/acestep/i], composite: null, audio: 85 },
+  { provider: "acestep", patterns: [/acestep/i], composite: null, audio: 75 },
   // Deepgram STT
-  { provider: "deepgram", patterns: [/deepgram.*nova-?2/i], composite: null, audio: 93 },
-  { provider: "deepgram", patterns: [/deepgram.*nova/i], composite: null, audio: 90 },
-  { provider: "deepgram", patterns: [/deepgram/i], composite: null, audio: 86 },
+  { provider: "deepgram", patterns: [/deepgram.*nova-?2/i], composite: null, audio: 83 },
+  { provider: "deepgram", patterns: [/deepgram.*nova/i], composite: null, audio: 80 },
+  { provider: "deepgram", patterns: [/deepgram/i], composite: null, audio: 76 },
   // AssemblyAI STT
-  { provider: "assemblyai", patterns: [/assemblyai.*aura/i], composite: null, audio: 91 },
-  { provider: "assemblyai", patterns: [/assemblyai/i], composite: null, audio: 85 },
+  { provider: "assemblyai", patterns: [/assemblyai.*aura/i], composite: null, audio: 81 },
+  { provider: "assemblyai", patterns: [/assemblyai/i], composite: null, audio: 75 },
 
   // ============ Cloudflare Workers AI 托管条目（provider: cf） ============
   // @cf Llama 70B / DeepSeek-R1-Distill-32B / QwQ-32B / Qwen2.5-Coder-32B → 开源中档
-  { provider: "cf", patterns: [/llama.*70b/i, /deepseek.*r1.*distill/i, /qwq-?32/i, /qwen.*coder.*32/i], composite: 68 },
+  { provider: "cf", patterns: [/llama.*70b/i, /deepseek.*r1.*distill/i, /qwq-?32/i, /qwen.*coder.*32/i], composite: 58 },
   // @cf Kimi-K2.5/K2.6 / GLM-4.7-Flash → 开源偏上
-  { provider: "cf", patterns: [/kimi.*k2(\.|-)?[56]/i, /glm.*4(\.|-)?7.*flash/i], composite: 76 },
+  { provider: "cf", patterns: [/kimi.*k2(\.|-)?[56]/i, /glm.*4(\.|-)?7.*flash/i], composite: 66 },
 
   // ============ Fireworks 托管条目 ============
   // Fireworks DeepSeek-V3p1 / Llama-3.3-70B / Qwen3-235B → 开源偏上
-  { provider: "fireworks", patterns: [/deepseek.*v3.*p1/i, /llama-?3(\.|-)?3.*70b/i, /qwen.*235/i], composite: 76 },
+  { provider: "fireworks", patterns: [/deepseek.*v3.*p1/i, /llama-?3(\.|-)?3.*70b/i, /qwen.*235/i], composite: 66 },
+
+  // ============ qdc / qd / qw / qwc 路由别名兜底条目 ============
+  // 这些 provider 用纯字母代号（qmodel_38max、dmodel、kmodel_latest 等）标识模型，
+  // 而非真实基座名。下面的 pattern 精确锚定每个代号，在第二轮兜底匹配中生效。
+  // 分数直接复用真实基座在本文件中已有的值。
+  //
+  // —— Qwen 系列 ——
+  // qmodel_38max = Qwen3.8-Max (94/90)；qmodel_latest = Qwen4-Max (94/90)
+  { provider: "qoder", patterns: [/^qmodel_38max$/i, /^qmodel_latest$/i, /^qmodel_latest_preview$/i, /^qwen4-max$/i], composite: 84, vision: 80 },
+  // qmodel = Qwen3.7-Plus (91/88)
+  { provider: "qoder", patterns: [/^qmodel$/i], composite: 81, vision: 78 },
+  // q37fmodel = Qwen3.7-Flash；qfmodel = Qwen3.8-Flash (86/84)
+  { provider: "qoder", patterns: [/^q37fmodel$/i, /^qfmodel$/i], composite: 76, vision: 74 },
+  //
+  // —— DeepSeek 系列 ——
+  // dmodel = DeepSeek-V4-Pro (94)
+  { provider: "qoder", patterns: [/^dmodel$/i], composite: 84 },
+  // dfmodel / deepseek-flash = DeepSeek-Flash / V4.1-Flash (84，比 Pro 低 10 分)
+  { provider: "qoder", patterns: [/^dfmodel$/i, /^deepseek-flash$/i], composite: 74 },
+  //
+  // —— GLM 系列 ——
+  // gmodel = GLM-5.3 (89/84)；gm51model = GLM-5.2 (89/84)
+  { provider: "qoder", patterns: [/^gmodel$/i, /^gm51model$/i], composite: 79, vision: 74 },
+  // gmodel_latest = GLM-5.4 (92/86)
+  { provider: "qoder", patterns: [/^gmodel_latest$/i], composite: 82, vision: 76 },
+  // gfmodel / glm-5.3-flash = GLM-5.3-Flash (82/80)
+  { provider: "qoder", patterns: [/^gfmodel$/i, /^glm-5.3-flash$/i], composite: 72, vision: 70 },
+  //
+  // —— Kimi 系列 ——
+  // kmodel_latest = Kimi-K3.1-Pro (92/85)；kimi-k3.1-pro (92/85)
+  { provider: "qoder", patterns: [/^kmodel_latest$/i, /^kimi-k3.1-pro$/i], composite: 82, vision: 75 },
+  // kmodel = Kimi-K2.8-Preview (86/78，比 K3 Pro 低 6 分)
+  { provider: "qoder", patterns: [/^kmodel$/i], composite: 76, vision: 68 },
+  //
+  // —— MiniMax 系列 ——
+  // mmodel_latest = MiniMax-M4 (92/85，旗舰 Pro)
+  { provider: "qoder", patterns: [/^mmodel_latest$/i, /^minimax-m4$/i], composite: 82, vision: 75 },
+  // mmodel = MiniMax-M3.1-Flash (82/78，Flash 档，比 M4 低 10 分)
+  { provider: "qoder", patterns: [/^mmodel$/i, /^minimax-m3.1-flash$/i], composite: 72, vision: 68 },
+  //
+  // —— Step 系列 ——
+  // jmodel / step-5-preview = Step-5-Preview（用户评估 4.5/4 → 提升到 90/87）
+  { provider: "qoder", patterns: [/^jmodel$/i, /^step-5-preview$/i], composite: 80, vision: 77 },
+  // step-1o-turbo-vision（Step 1o 视觉版）
+  { provider: "qoder", patterns: [/^step-1o-turbo-vision$/i], composite: 77, vision: 75 },
+  // stepflash 通用：step-3.7-flash / step-3.5-flash
+  { provider: "qoder", patterns: [/^step-3(\.|-)?7-?flash$/i, /^step-3(\.|-)?5-?flash$/i], composite: 76, vision: 70 },
+  //
+  // —— HungerG / hmodel ——
+  // hmodel = HungerG（DeepSeek 新模型，1M 上下文/长文本/代码；非多模态）
+  { provider: "qoder", patterns: [/^hmodel$/i, /hungerg/i], composite: 75 },
+  //
+  // —— Lingxi 路由别名 ——
+  // lingxi 的 doubao_seed_2_1_pro_260628 = Doubao Seed 2.1 Pro (87/82)
+  { provider: "lingxi", patterns: [/doubao.*seed.*2[._-]?1.*pro/i, /doubao.*seed.*2(\.|-)?1/i], composite: 77, vision: 72 },
+  //
+  // —— QwenWork (qw/qwc) 专属档位 ——
+  // qwork-advanced = 全栈旗舰，Qwen3.8-Max 底座，原生全模态（综合 5/视觉 5/音频 4 → 98/95/90）
+  { provider: "qoder", patterns: [/^qwork-advanced$/i], composite: 88, vision: 85, audio: 80 },
+  // qwork-auto = 动态路由多模态，一致性弱于 Advanced（综合 3.5-4/视觉 4/音频 3 → 80/85/75）
+  { provider: "qoder", patterns: [/^qwork-auto$/i], composite: 70, vision: 75, audio: 65 },
+  //
+  // —— Ling-3.1-Flash（纯文本！不支持多模态） ——
+  // 用户明确标注：Ling-3.1-flash 仅支持文本输入，560B MoE / 1M 上下文
+  { provider: "lingxi", patterns: [/^ling-3(\.|-)?1-?flash$/i, /ling.*3(\.|-)?1.*flash/i], composite: 68 },
+  //
+  // —— StepAudio 音频系列 ——
+  { provider: "step", patterns: [/stepaudio.*3.*tts/i, /stepaudio.*3.*music/i], composite: null, audio: 78 },
+  { provider: "step", patterns: [/stepaudio.*2(\.|-)?5.*tts/i, /stepaudio.*2(\.|-)?5.*asr/i], composite: null, audio: 75 },
+  { provider: "step", patterns: [/step-tts-2/i, /step-tts-mini/i], composite: null, audio: 72 },
 ];
