@@ -511,5 +511,13 @@
   "Batch failed, continuing": "本批失敗，繼續後續批次",
   "failed batches": "失敗批次",
   "cancelled": "已取消",
-  "Cancelling after the current batch…": "目前批次完成後取消…"
+  "Cancelling after the current batch…": "目前批次完成後取消…",
+  "Evaluating": "正在評估",
+  "Evaluating {count}": "正在評估 {count} 個",
+  "not probed": "個未探測",
+  "Skip already-evaluated reachability": "跳過已評估可達性",
+  "Counts as evaluated when the latest text probe within 24 hours returned pass, fail, timeout or rate_limited; uncheck to re-test every enabled model.": "判定口徑：最近一次 text 探針在 24 小時內回傳 pass/fail/timeout/rate_limited 即視為已評估；取消勾選會重測所有啟用模型。",
+  "All {count} models already have a reachability result within 24 hours; uncheck \"Skip already-evaluated\" to re-test": "全部 {count} 個模型在 24 小時內已有可達性結果；取消勾選「跳過已評估可達性」可全部重測",
+  "Skipped {count} already-evaluated": "跳過 {count} 個已評估",
+  "Probed {probed}, skipped {skipped}, failed {failed}": "實際探測 {probed} 個，跳過 {skipped} 個，失敗 {failed} 個"
 }
