@@ -121,8 +121,8 @@
     "modelId": "gemini-3-flash",
     "modelName": "Gemini 3 Flash",
     "kind": "chat",
-    "composite": null,
-    "vision": null,
+    "composite": 87,
+    "vision": 89,
     "audio": null
   },
   {
@@ -715,8 +715,8 @@
     "modelId": "Qwen3.8-Flash-Next",
     "modelName": "Qwen3.8 Flash Next",
     "kind": "chat",
-    "composite": 86,
-    "vision": 84,
+    "composite": 87,
+    "vision": 85,
     "audio": null
   },
   {
@@ -931,8 +931,8 @@
     "modelId": "free/glm-5.3-flash",
     "modelName": "GLM-5.3 Flash (Free)",
     "kind": "chat",
-    "composite": 89,
-    "vision": 84,
+    "composite": 82,
+    "vision": 80,
     "audio": null
   },
   {
@@ -1057,8 +1057,8 @@
     "modelId": "glm-5.3-flash",
     "modelName": "GLM-5.3 Flash",
     "kind": "chat",
-    "composite": 89,
-    "vision": 84,
+    "composite": 82,
+    "vision": 80,
     "audio": null
   },
   {
@@ -1075,8 +1075,8 @@
     "modelId": "gpt-5.6-terra",
     "modelName": "GPT-5.6 Terra",
     "kind": "chat",
-    "composite": null,
-    "vision": null,
+    "composite": 95,
+    "vision": 94,
     "audio": null
   },
   {
@@ -1228,8 +1228,8 @@
     "modelId": "glm5.3-flash",
     "modelName": "GLM 5.3 Flash",
     "kind": "chat",
-    "composite": 89,
-    "vision": 84,
+    "composite": 82,
+    "vision": 80,
     "audio": null
   },
   {
@@ -1273,8 +1273,8 @@
     "modelId": "zai_glm-5.3-flash",
     "modelName": "GLM-5.3-Flash",
     "kind": "chat",
-    "composite": 89,
-    "vision": 84,
+    "composite": 82,
+    "vision": 80,
     "audio": null
   },
   {
@@ -1282,8 +1282,8 @@
     "modelId": "zai_glm-5.3-flashx-legal",
     "modelName": "GLM-5.3-FlashX-Legal",
     "kind": "chat",
-    "composite": 89,
-    "vision": 84,
+    "composite": 82,
+    "vision": 80,
     "audio": null
   },
   {
@@ -1327,8 +1327,8 @@
     "modelId": "zai_glm-5.3-flash",
     "modelName": "GLM-5.3-Flash",
     "kind": "chat",
-    "composite": 89,
-    "vision": 84,
+    "composite": 82,
+    "vision": 80,
     "audio": null
   },
   {
@@ -1336,8 +1336,8 @@
     "modelId": "zai_glm-5.3-flashx-legal",
     "modelName": "GLM-5.3-FlashX-Legal",
     "kind": "chat",
-    "composite": 89,
-    "vision": 84,
+    "composite": 82,
+    "vision": 80,
     "audio": null
   },
   {
@@ -1408,8 +1408,8 @@
     "modelId": "gemini-3-flash",
     "modelName": "Gemini 3 Flash",
     "kind": "chat",
-    "composite": null,
-    "vision": null,
+    "composite": 87,
+    "vision": 89,
     "audio": null
   },
   {
@@ -1462,8 +1462,8 @@
     "modelId": "glm-5.3-flash",
     "modelName": "GLM-5.3-Flash",
     "kind": "chat",
-    "composite": 89,
-    "vision": 84,
+    "composite": 82,
+    "vision": 80,
     "audio": null
   },
   {
@@ -1525,8 +1525,8 @@
     "modelId": "gpt-5.4-mini",
     "modelName": "GPT-5.4 Mini",
     "kind": "chat",
-    "composite": 95,
-    "vision": 94,
+    "composite": 82,
+    "vision": 80,
     "audio": null
   },
   {
@@ -1534,8 +1534,8 @@
     "modelId": "gpt-5.4-nano",
     "modelName": "GPT-5.4 Nano",
     "kind": "chat",
-    "composite": 95,
-    "vision": 94,
+    "composite": 82,
+    "vision": 80,
     "audio": null
   },
   {
@@ -1552,8 +1552,8 @@
     "modelId": "gpt-5.6-sol",
     "modelName": "GPT-5.6 Sol",
     "kind": "chat",
-    "composite": null,
-    "vision": null,
+    "composite": 95,
+    "vision": 94,
     "audio": null
   },
   {
@@ -1561,8 +1561,8 @@
     "modelId": "gpt-5.6-terra",
     "modelName": "GPT-5.6 Terra",
     "kind": "chat",
-    "composite": null,
-    "vision": null,
+    "composite": 95,
+    "vision": 94,
     "audio": null
   },
   {
@@ -1750,8 +1750,8 @@
     "modelId": "gpt-5.4-nano",
     "modelName": "GPT-5.4 Nano",
     "kind": "chat",
-    "composite": 95,
-    "vision": 94,
+    "composite": 82,
+    "vision": 80,
     "audio": null
   },
   {
@@ -1858,8 +1858,8 @@
     "modelId": "gpt-4.1-mini",
     "modelName": "GPT-4.1 Mini",
     "kind": "chat",
-    "composite": 95,
-    "vision": 94,
+    "composite": 82,
+    "vision": 80,
     "audio": null
   },
   {
@@ -1867,8 +1867,8 @@
     "modelId": "gpt-4.1-nano",
     "modelName": "GPT-4.1 Nano",
     "kind": "chat",
-    "composite": 95,
-    "vision": 94,
+    "composite": 82,
+    "vision": 80,
     "audio": null
   },
   {
@@ -2011,8 +2011,8 @@
     "modelId": "gemini-3-flash-preview",
     "modelName": "Gemini 3 Flash",
     "kind": "chat",
-    "composite": null,
-    "vision": null,
+    "composite": 87,
+    "vision": 89,
     "audio": null
   },
   {
@@ -2020,8 +2020,8 @@
     "modelId": "gemini-3.1-flash-lite-preview",
     "modelName": "Gemini 3.1 Flash Lite",
     "kind": "chat",
-    "composite": 92,
-    "vision": 93,
+    "composite": 85,
+    "vision": 87,
     "audio": null
   },
   {
@@ -2065,8 +2065,8 @@
     "modelId": "gpt-5.4-mini",
     "modelName": "GPT-5.4 Mini",
     "kind": "chat",
-    "composite": 95,
-    "vision": 94,
+    "composite": 82,
+    "vision": 80,
     "audio": null
   },
   {
@@ -2074,8 +2074,8 @@
     "modelId": "gpt-5.4-nano",
     "modelName": "GPT-5.4 Nano",
     "kind": "chat",
-    "composite": 95,
-    "vision": 94,
+    "composite": 82,
+    "vision": 80,
     "audio": null
   },
   {
@@ -2290,8 +2290,8 @@
     "modelId": "zai/glm-5.3-flash-ads",
     "modelName": "GLM-5.3-Flash (ads, free)",
     "kind": "chat",
-    "composite": 89,
-    "vision": 84,
+    "composite": 82,
+    "vision": 80,
     "audio": null
   },
   {
@@ -2353,8 +2353,8 @@
     "modelId": "glm-5.3-flash",
     "modelName": "GLM-5.3-Flash",
     "kind": "chat",
-    "composite": 89,
-    "vision": 84,
+    "composite": 82,
+    "vision": 80,
     "audio": null
   },
   {
@@ -2371,8 +2371,8 @@
     "modelId": "gpt-5.6-luna",
     "modelName": "GPT-5.6-Luna",
     "kind": "chat",
-    "composite": null,
-    "vision": null,
+    "composite": 95,
+    "vision": 94,
     "audio": null
   },
   {
@@ -2380,8 +2380,8 @@
     "modelId": "gpt-5.6-sol",
     "modelName": "GPT-5.6-Sol",
     "kind": "chat",
-    "composite": null,
-    "vision": null,
+    "composite": 95,
+    "vision": 94,
     "audio": null
   },
   {
@@ -2389,8 +2389,8 @@
     "modelId": "gpt-5.6-terra",
     "modelName": "GPT-5.6-Terra",
     "kind": "chat",
-    "composite": null,
-    "vision": null,
+    "composite": 95,
+    "vision": 94,
     "audio": null
   },
   {
@@ -2587,8 +2587,8 @@
     "modelId": "glm-5.3-flash",
     "modelName": "GLM-5.3-Flash",
     "kind": "chat",
-    "composite": 89,
-    "vision": 84,
+    "composite": 82,
+    "vision": 80,
     "audio": null
   },
   {
@@ -2839,8 +2839,8 @@
     "modelId": "gpt-5-6",
     "modelName": "GPT-5.6 Sol — Instant",
     "kind": "chat",
-    "composite": null,
-    "vision": null,
+    "composite": 95,
+    "vision": 94,
     "audio": null
   },
   {
@@ -2848,8 +2848,8 @@
     "modelId": "gpt-5-6-pro",
     "modelName": "GPT-5.6 Sol — Pro",
     "kind": "chat",
-    "composite": null,
-    "vision": null,
+    "composite": 95,
+    "vision": 94,
     "audio": null
   },
   {
@@ -2857,8 +2857,8 @@
     "modelId": "gpt-5-6-thinking",
     "modelName": "GPT-5.6 Sol — Thinking",
     "kind": "chat",
-    "composite": null,
-    "vision": null,
+    "composite": 95,
+    "vision": 94,
     "audio": null
   },
   {
@@ -2866,8 +2866,8 @@
     "modelId": "gpt-5.6-luna-free",
     "modelName": "GPT-5.6 Luna — Free",
     "kind": "chat",
-    "composite": null,
-    "vision": null,
+    "composite": 95,
+    "vision": 94,
     "audio": null
   },
   {
@@ -2875,8 +2875,8 @@
     "modelId": "gpt-5.6-luna-free-thinking",
     "modelName": "GPT-5.6 Luna — Free Thinking",
     "kind": "chat",
-    "composite": null,
-    "vision": null,
+    "composite": 95,
+    "vision": 94,
     "audio": null
   },
   {
@@ -2911,8 +2911,8 @@
     "modelId": "google/gemini-3.1-flash-lite-preview",
     "modelName": "Gemini 3.1 Flash Lite Preview",
     "kind": "chat",
-    "composite": 92,
-    "vision": 93,
+    "composite": 85,
+    "vision": 87,
     "audio": null
   },
   {
@@ -3073,8 +3073,8 @@
     "modelId": "gemini-3.5-flash-lite",
     "modelName": "Gemini 3.5 Flash-Lite",
     "kind": "chat",
-    "composite": 80,
-    "vision": 84,
+    "composite": 85,
+    "vision": 87,
     "audio": null
   },
   {
@@ -3091,8 +3091,8 @@
     "modelId": "glm-5.3-flash",
     "modelName": "GLM 5.3 Flash",
     "kind": "chat",
-    "composite": 89,
-    "vision": 84,
+    "composite": 82,
+    "vision": 80,
     "audio": null
   },
   {
@@ -3433,8 +3433,8 @@
     "modelId": "google/gemini-3.1-flash-lite",
     "modelName": "Gemini 3.1 Flash Lite",
     "kind": "chat",
-    "composite": 80,
-    "vision": 84,
+    "composite": 85,
+    "vision": 87,
     "audio": null
   },
   {
@@ -3451,8 +3451,8 @@
     "modelId": "google/gemini-3.5-flash-lite",
     "modelName": "Gemini 3.5 Flash Lite",
     "kind": "chat",
-    "composite": 80,
-    "vision": 84,
+    "composite": 85,
+    "vision": 87,
     "audio": null
   },
   {
@@ -3496,8 +3496,8 @@
     "modelId": "gpt-5.4-mini",
     "modelName": "GPT-5.4 Mini",
     "kind": "chat",
-    "composite": 95,
-    "vision": 94,
+    "composite": 82,
+    "vision": 80,
     "audio": null
   },
   {
@@ -3514,8 +3514,8 @@
     "modelId": "gpt-5.6-luna",
     "modelName": "GPT-5.6 Luna",
     "kind": "chat",
-    "composite": null,
-    "vision": null,
+    "composite": 95,
+    "vision": 94,
     "audio": null
   },
   {
@@ -3523,8 +3523,8 @@
     "modelId": "gpt-5.6-sol",
     "modelName": "GPT-5.6 Sol",
     "kind": "chat",
-    "composite": null,
-    "vision": null,
+    "composite": 95,
+    "vision": 94,
     "audio": null
   },
   {
@@ -3532,8 +3532,8 @@
     "modelId": "gpt-5.6-terra",
     "modelName": "GPT-5.6 Terra",
     "kind": "chat",
-    "composite": null,
-    "vision": null,
+    "composite": 95,
+    "vision": 94,
     "audio": null
   },
   {
@@ -3856,8 +3856,8 @@
     "modelId": "z-ai/glm-5.3-flash",
     "modelName": "GLM-5.3 Flash",
     "kind": "chat",
-    "composite": 89,
-    "vision": 84,
+    "composite": 82,
+    "vision": 80,
     "audio": null
   },
   {
@@ -3910,8 +3910,8 @@
     "modelId": "caw/glm-5.3-flash-thinking:free",
     "modelName": "GLM 5.3 Flash Thinking (Free)",
     "kind": "chat",
-    "composite": 89,
-    "vision": 84,
+    "composite": 82,
+    "vision": 80,
     "audio": null
   },
   {
@@ -3919,8 +3919,8 @@
     "modelId": "caw/glm-5.3-flash:free",
     "modelName": "GLM 5.3 Flash (Free)",
     "kind": "chat",
-    "composite": 89,
-    "vision": 84,
+    "composite": 82,
+    "vision": 80,
     "audio": null
   },
   {
@@ -3991,8 +3991,8 @@
     "modelId": "glm-5.3-flash:free",
     "modelName": "GLM 5.3 Flash (Free)",
     "kind": "chat",
-    "composite": 89,
-    "vision": 84,
+    "composite": 82,
+    "vision": 80,
     "audio": null
   },
   {
@@ -4360,8 +4360,8 @@
     "modelId": "gemini-3-flash-preview",
     "modelName": "Gemini 3 Flash Preview",
     "kind": "chat",
-    "composite": null,
-    "vision": null,
+    "composite": 87,
+    "vision": 89,
     "audio": null
   },
   {
@@ -4405,8 +4405,8 @@
     "modelId": "gpt-5.6-luna",
     "modelName": "GPT 5.6 Luna",
     "kind": "chat",
-    "composite": null,
-    "vision": null,
+    "composite": 95,
+    "vision": 94,
     "audio": null
   },
   {
@@ -4414,8 +4414,8 @@
     "modelId": "gpt-5.6-luna-review",
     "modelName": "GPT 5.6 Luna Review",
     "kind": "chat",
-    "composite": null,
-    "vision": null,
+    "composite": 95,
+    "vision": 94,
     "audio": null
   },
   {
@@ -4423,8 +4423,8 @@
     "modelId": "gpt-5.6-luna[1m]",
     "modelName": "GPT 5.6 Luna (extended context)",
     "kind": "chat",
-    "composite": null,
-    "vision": null,
+    "composite": 95,
+    "vision": 94,
     "audio": null
   },
   {
@@ -4432,8 +4432,8 @@
     "modelId": "gpt-5.6-sol",
     "modelName": "GPT 5.6 Sol",
     "kind": "chat",
-    "composite": null,
-    "vision": null,
+    "composite": 95,
+    "vision": 94,
     "audio": null
   },
   {
@@ -4441,8 +4441,8 @@
     "modelId": "gpt-5.6-sol-review",
     "modelName": "GPT 5.6 Sol Review",
     "kind": "chat",
-    "composite": null,
-    "vision": null,
+    "composite": 95,
+    "vision": 94,
     "audio": null
   },
   {
@@ -4450,8 +4450,8 @@
     "modelId": "gpt-5.6-sol[1m]",
     "modelName": "GPT 5.6 Sol (extended context)",
     "kind": "chat",
-    "composite": null,
-    "vision": null,
+    "composite": 95,
+    "vision": 94,
     "audio": null
   },
   {
@@ -4459,8 +4459,8 @@
     "modelId": "gpt-5.6-terra",
     "modelName": "GPT 5.6 Terra",
     "kind": "chat",
-    "composite": null,
-    "vision": null,
+    "composite": 95,
+    "vision": 94,
     "audio": null
   },
   {
@@ -4468,8 +4468,8 @@
     "modelId": "gpt-5.6-terra-review",
     "modelName": "GPT 5.6 Terra Review",
     "kind": "chat",
-    "composite": null,
-    "vision": null,
+    "composite": 95,
+    "vision": 94,
     "audio": null
   },
   {
@@ -4477,8 +4477,8 @@
     "modelId": "gpt-5.6-terra[1m]",
     "modelName": "GPT 5.6 Terra (extended context)",
     "kind": "chat",
-    "composite": null,
-    "vision": null,
+    "composite": 95,
+    "vision": 94,
     "audio": null
   },
   {
@@ -4711,8 +4711,8 @@
     "modelId": "glm-5.3-flash",
     "modelName": "GLM 5.3 Flash",
     "kind": "chat",
-    "composite": 89,
-    "vision": 84,
+    "composite": 82,
+    "vision": 80,
     "audio": null
   },
   {
@@ -4882,7 +4882,7 @@
     "modelId": "deepseek-flash",
     "modelName": "DeepSeek V4.1 Flash",
     "kind": "chat",
-    "composite": null,
+    "composite": 90,
     "vision": null,
     "audio": null
   },
@@ -5089,8 +5089,8 @@
     "modelId": "glm-53-flash",
     "modelName": "GLM 5.3 Flash",
     "kind": "chat",
-    "composite": 89,
-    "vision": 84,
+    "composite": 82,
+    "vision": 80,
     "audio": null
   },
   {
@@ -5296,8 +5296,8 @@
     "modelId": "gemini-3.0-flash-high",
     "modelName": "Gemini 3 Flash High",
     "kind": "chat",
-    "composite": null,
-    "vision": null,
+    "composite": 87,
+    "vision": 89,
     "audio": null
   },
   {
@@ -5595,7 +5595,7 @@
     "kind": "chat",
     "composite": null,
     "vision": null,
-    "audio": null
+    "audio": 86
   },
   {
     "provider": "elevenlabs-tts-models",
@@ -5613,7 +5613,7 @@
     "kind": "chat",
     "composite": null,
     "vision": null,
-    "audio": null
+    "audio": 93
   },
   {
     "provider": "elevenlabs-tts-models",
@@ -5622,7 +5622,7 @@
     "kind": "chat",
     "composite": null,
     "vision": null,
-    "audio": null
+    "audio": 95
   },
   {
     "provider": "featherless",
@@ -5728,8 +5728,8 @@
     "modelId": "glm-5.3-flash",
     "modelName": "GLM 5.3 Flash (free)",
     "kind": "chat",
-    "composite": 89,
-    "vision": 84,
+    "composite": 82,
+    "vision": 80,
     "audio": null
   },
   {
@@ -5755,8 +5755,8 @@
     "modelId": "gemini-2.5-flash-lite",
     "modelName": "Gemini 2.5 Flash Lite",
     "kind": "chat",
-    "composite": 86,
-    "vision": 88,
+    "composite": 85,
+    "vision": 87,
     "audio": null
   },
   {
@@ -5773,8 +5773,8 @@
     "modelId": "gemini-3-flash-preview",
     "modelName": "Gemini 3 Flash Preview",
     "kind": "chat",
-    "composite": null,
-    "vision": null,
+    "composite": 87,
+    "vision": 89,
     "audio": null
   },
   {
@@ -5791,8 +5791,8 @@
     "modelId": "gemini-3.1-flash-lite-preview",
     "modelName": "Gemini 3.1 Flash Lite Preview",
     "kind": "chat",
-    "composite": 92,
-    "vision": 93,
+    "composite": 85,
+    "vision": 87,
     "audio": null
   },
   {
@@ -5863,8 +5863,8 @@
     "modelId": "gemini-2.5-flash-lite",
     "modelName": "Gemini 2.5 Flash Lite",
     "kind": "chat",
-    "composite": 86,
-    "vision": 88,
+    "composite": 85,
+    "vision": 87,
     "audio": null
   },
   {
@@ -5881,8 +5881,8 @@
     "modelId": "gemini-3-flash-preview",
     "modelName": "Gemini 3 Flash Preview",
     "kind": "chat",
-    "composite": null,
-    "vision": null,
+    "composite": 87,
+    "vision": 89,
     "audio": null
   },
   {
@@ -5890,8 +5890,8 @@
     "modelId": "gemini-3.1-flash-lite-preview",
     "modelName": "Gemini 3.1 Flash Lite Preview",
     "kind": "chat",
-    "composite": 92,
-    "vision": 93,
+    "composite": 85,
+    "vision": 87,
     "audio": null
   },
   {
@@ -5908,8 +5908,8 @@
     "modelId": "gemini-3.5-flash-lite",
     "modelName": "Gemini 3.5 Flash Lite",
     "kind": "chat",
-    "composite": 80,
-    "vision": 84,
+    "composite": 85,
+    "vision": 87,
     "audio": null
   },
   {
@@ -6277,8 +6277,8 @@
     "modelId": "gemini-3.1-flash-lite",
     "modelName": "Gemini 3.1 Flash-Lite",
     "kind": "chat",
-    "composite": 80,
-    "vision": 84,
+    "composite": 85,
+    "vision": 87,
     "audio": null
   },
   {
@@ -6394,8 +6394,8 @@
     "modelId": "gemini-3-flash-preview",
     "modelName": "Gemini 3 Flash",
     "kind": "chat",
-    "composite": null,
-    "vision": null,
+    "composite": 87,
+    "vision": 89,
     "audio": null
   },
   {
@@ -6457,8 +6457,8 @@
     "modelId": "gpt-5.4-mini",
     "modelName": "GPT-5.4 Mini",
     "kind": "chat",
-    "composite": 95,
-    "vision": 94,
+    "composite": 82,
+    "vision": 80,
     "audio": null
   },
   {
@@ -6547,8 +6547,8 @@
     "modelId": "glm-5.3-flash",
     "modelName": "GLM 5.3 Flash (Vision)",
     "kind": "chat",
-    "composite": 89,
-    "vision": 84,
+    "composite": 82,
+    "vision": 80,
     "audio": null
   },
   {
@@ -6646,8 +6646,8 @@
     "modelId": "glm-5.3-flash",
     "modelName": "GLM 5.3 Flash (Vision)",
     "kind": "chat",
-    "composite": 89,
-    "vision": 84,
+    "composite": 82,
+    "vision": 80,
     "audio": null
   },
   {
@@ -8194,8 +8194,8 @@
     "modelId": "gpt-5.6-luna",
     "modelName": "GPT 5.6 Luna",
     "kind": "chat",
-    "composite": null,
-    "vision": null,
+    "composite": 95,
+    "vision": 94,
     "audio": null
   },
   {
@@ -8203,8 +8203,8 @@
     "modelId": "gpt-5.6-luna-agentic",
     "modelName": "GPT 5.6 Luna (Agentic)",
     "kind": "chat",
-    "composite": null,
-    "vision": null,
+    "composite": 95,
+    "vision": 94,
     "audio": null
   },
   {
@@ -8212,8 +8212,8 @@
     "modelId": "gpt-5.6-luna-thinking",
     "modelName": "GPT 5.6 Luna (Thinking)",
     "kind": "chat",
-    "composite": null,
-    "vision": null,
+    "composite": 95,
+    "vision": 94,
     "audio": null
   },
   {
@@ -8221,8 +8221,8 @@
     "modelId": "gpt-5.6-luna-thinking-agentic",
     "modelName": "GPT 5.6 Luna (Thinking + Agentic)",
     "kind": "chat",
-    "composite": null,
-    "vision": null,
+    "composite": 95,
+    "vision": 94,
     "audio": null
   },
   {
@@ -8230,8 +8230,8 @@
     "modelId": "gpt-5.6-sol",
     "modelName": "GPT 5.6 Sol",
     "kind": "chat",
-    "composite": null,
-    "vision": null,
+    "composite": 95,
+    "vision": 94,
     "audio": null
   },
   {
@@ -8239,8 +8239,8 @@
     "modelId": "gpt-5.6-sol-agentic",
     "modelName": "GPT 5.6 Sol (Agentic)",
     "kind": "chat",
-    "composite": null,
-    "vision": null,
+    "composite": 95,
+    "vision": 94,
     "audio": null
   },
   {
@@ -8248,8 +8248,8 @@
     "modelId": "gpt-5.6-sol-thinking",
     "modelName": "GPT 5.6 Sol (Thinking)",
     "kind": "chat",
-    "composite": null,
-    "vision": null,
+    "composite": 95,
+    "vision": 94,
     "audio": null
   },
   {
@@ -8257,8 +8257,8 @@
     "modelId": "gpt-5.6-sol-thinking-agentic",
     "modelName": "GPT 5.6 Sol (Thinking + Agentic)",
     "kind": "chat",
-    "composite": null,
-    "vision": null,
+    "composite": 95,
+    "vision": 94,
     "audio": null
   },
   {
@@ -8266,8 +8266,8 @@
     "modelId": "gpt-5.6-terra",
     "modelName": "GPT 5.6 Terra",
     "kind": "chat",
-    "composite": null,
-    "vision": null,
+    "composite": 95,
+    "vision": 94,
     "audio": null
   },
   {
@@ -8275,8 +8275,8 @@
     "modelId": "gpt-5.6-terra-agentic",
     "modelName": "GPT 5.6 Terra (Agentic)",
     "kind": "chat",
-    "composite": null,
-    "vision": null,
+    "composite": 95,
+    "vision": 94,
     "audio": null
   },
   {
@@ -8284,8 +8284,8 @@
     "modelId": "gpt-5.6-terra-thinking",
     "modelName": "GPT 5.6 Terra (Thinking)",
     "kind": "chat",
-    "composite": null,
-    "vision": null,
+    "composite": 95,
+    "vision": 94,
     "audio": null
   },
   {
@@ -8293,8 +8293,8 @@
     "modelId": "gpt-5.6-terra-thinking-agentic",
     "modelName": "GPT 5.6 Terra (Thinking + Agentic)",
     "kind": "chat",
-    "composite": null,
-    "vision": null,
+    "composite": 95,
+    "vision": 94,
     "audio": null
   },
   {
@@ -8365,8 +8365,8 @@
     "modelId": "GLM-5.3-Flash",
     "modelName": "GLM 5.3 Flash",
     "kind": "chat",
-    "composite": 89,
-    "vision": 84,
+    "composite": 82,
+    "vision": 80,
     "audio": null
   },
   {
@@ -8509,7 +8509,7 @@
     "modelId": "deepseek-flash",
     "modelName": "DeepSeek-V4.1-Flash",
     "kind": "chat",
-    "composite": null,
+    "composite": 90,
     "vision": null,
     "audio": null
   },
@@ -8545,7 +8545,7 @@
     "modelId": "doubao-seed-2-1-pro-260915",
     "modelName": "Doubao-Seed-2.1-Pro",
     "kind": "chat",
-    "composite": 86,
+    "composite": 87,
     "vision": 82,
     "audio": null
   },
@@ -8572,8 +8572,8 @@
     "modelId": "glm-5.3-flash",
     "modelName": "GLM-5.3-Flash",
     "kind": "chat",
-    "composite": 89,
-    "vision": 84,
+    "composite": 82,
+    "vision": 80,
     "audio": null
   },
   {
@@ -8581,8 +8581,8 @@
     "modelId": "glm-5.3-flashx",
     "modelName": "GLM-5.3-FlashX",
     "kind": "chat",
-    "composite": 89,
-    "vision": 84,
+    "composite": 82,
+    "vision": 80,
     "audio": null
   },
   {
@@ -8815,8 +8815,8 @@
     "modelId": "GLM-5.3-Flash",
     "modelName": "GLM 5.3 Flash",
     "kind": "chat",
-    "composite": 89,
-    "vision": 84,
+    "composite": 82,
+    "vision": 80,
     "audio": null
   },
   {
@@ -9373,8 +9373,8 @@
     "modelId": "Qwen/Qwen3.8-Flash-Next",
     "modelName": "Qwen 3.8 Flash Next",
     "kind": "chat",
-    "composite": 86,
-    "vision": 84,
+    "composite": 87,
+    "vision": 85,
     "audio": null
   },
   {
@@ -9418,8 +9418,8 @@
     "modelId": "ZhipuAI/glm-5.3-flash",
     "modelName": "GLM 5.3 Flash",
     "kind": "chat",
-    "composite": 89,
-    "vision": 84,
+    "composite": 82,
+    "vision": 80,
     "audio": null
   },
   {
@@ -9904,8 +9904,8 @@
     "modelId": "z-ai/glm-5.3-flash:free",
     "modelName": "GLM 5.3 Flash (free)",
     "kind": "chat",
-    "composite": 89,
-    "vision": 84,
+    "composite": 82,
+    "vision": 80,
     "audio": null
   },
   {
@@ -9913,8 +9913,8 @@
     "modelId": "z-ai/glm-5.3-flashx",
     "modelName": "GLM 5.3 FlashX",
     "kind": "chat",
-    "composite": 89,
-    "vision": 84,
+    "composite": 82,
+    "vision": 80,
     "audio": null
   },
   {
@@ -10284,15 +10284,15 @@
     "kind": "chat",
     "composite": null,
     "vision": null,
-    "audio": null
+    "audio": 78
   },
   {
     "provider": "ocz",
     "modelId": "gemini-3-flash",
     "modelName": "Gemini 3 Flash",
     "kind": "chat",
-    "composite": null,
-    "vision": null,
+    "composite": 87,
+    "vision": 89,
     "audio": null
   },
   {
@@ -10318,8 +10318,8 @@
     "modelId": "gemini-3.5-flash-lite",
     "modelName": "Gemini 3.5 Flash Lite",
     "kind": "chat",
-    "composite": 80,
-    "vision": 84,
+    "composite": 85,
+    "vision": 87,
     "audio": null
   },
   {
@@ -10390,8 +10390,8 @@
     "modelId": "glm-5.3-flash",
     "modelName": "GLM 5.3 Flash (Vision)",
     "kind": "chat",
-    "composite": 89,
-    "vision": 84,
+    "composite": 82,
+    "vision": 80,
     "audio": null
   },
   {
@@ -10426,8 +10426,8 @@
     "modelId": "gpt-5.1",
     "modelName": "GPT 5.1",
     "kind": "chat",
-    "composite": null,
-    "vision": null,
+    "composite": 95,
+    "vision": 94,
     "audio": null
   },
   {
@@ -10435,8 +10435,8 @@
     "modelId": "gpt-5.1-codex",
     "modelName": "GPT 5.1 Codex",
     "kind": "chat",
-    "composite": null,
-    "vision": null,
+    "composite": 95,
+    "vision": 94,
     "audio": null
   },
   {
@@ -10444,8 +10444,8 @@
     "modelId": "gpt-5.1-codex-max",
     "modelName": "GPT 5.1 Codex Max",
     "kind": "chat",
-    "composite": null,
-    "vision": null,
+    "composite": 95,
+    "vision": 94,
     "audio": null
   },
   {
@@ -10507,8 +10507,8 @@
     "modelId": "gpt-5.4-mini",
     "modelName": "GPT 5.4 Mini",
     "kind": "chat",
-    "composite": 95,
-    "vision": 94,
+    "composite": 82,
+    "vision": 80,
     "audio": null
   },
   {
@@ -10516,8 +10516,8 @@
     "modelId": "gpt-5.4-nano",
     "modelName": "GPT 5.4 Nano",
     "kind": "chat",
-    "composite": 95,
-    "vision": 94,
+    "composite": 82,
+    "vision": 80,
     "audio": null
   },
   {
@@ -10552,8 +10552,8 @@
     "modelId": "gpt-5.6-luna",
     "modelName": "GPT 5.6 Luna",
     "kind": "chat",
-    "composite": null,
-    "vision": null,
+    "composite": 95,
+    "vision": 94,
     "audio": null
   },
   {
@@ -10561,8 +10561,8 @@
     "modelId": "gpt-5.6-sol",
     "modelName": "GPT 5.6 Sol",
     "kind": "chat",
-    "composite": null,
-    "vision": null,
+    "composite": 95,
+    "vision": 94,
     "audio": null
   },
   {
@@ -10570,8 +10570,8 @@
     "modelId": "gpt-5.6-terra",
     "modelName": "GPT 5.6 Terra",
     "kind": "chat",
-    "composite": null,
-    "vision": null,
+    "composite": 95,
+    "vision": 94,
     "audio": null
   },
   {
@@ -10939,8 +10939,8 @@
     "modelId": "gpt-4-turbo",
     "modelName": "GPT-4 Turbo",
     "kind": "chat",
-    "composite": null,
-    "vision": null,
+    "composite": 88,
+    "vision": 90,
     "audio": null
   },
   {
@@ -10957,8 +10957,8 @@
     "modelId": "gpt-4.1-mini",
     "modelName": "GPT-4.1 Mini",
     "kind": "chat",
-    "composite": 95,
-    "vision": 94,
+    "composite": 82,
+    "vision": 80,
     "audio": null
   },
   {
@@ -10966,8 +10966,8 @@
     "modelId": "gpt-4.1-nano",
     "modelName": "GPT-4.1 Nano",
     "kind": "chat",
-    "composite": 95,
-    "vision": 94,
+    "composite": 82,
+    "vision": 80,
     "audio": null
   },
   {
@@ -10975,8 +10975,8 @@
     "modelId": "gpt-4o",
     "modelName": "GPT-4o",
     "kind": "chat",
-    "composite": null,
-    "vision": null,
+    "composite": 88,
+    "vision": 90,
     "audio": null
   },
   {
@@ -11020,8 +11020,8 @@
     "modelId": "gpt-5.1",
     "modelName": "GPT-5.1",
     "kind": "chat",
-    "composite": null,
-    "vision": null,
+    "composite": 95,
+    "vision": 94,
     "audio": null
   },
   {
@@ -11047,8 +11047,8 @@
     "modelId": "gpt-5.4-mini",
     "modelName": "GPT-5.4 Mini",
     "kind": "chat",
-    "composite": 95,
-    "vision": 94,
+    "composite": 82,
+    "vision": 80,
     "audio": null
   },
   {
@@ -11056,8 +11056,8 @@
     "modelId": "gpt-5.4-nano",
     "modelName": "GPT-5.4 Nano",
     "kind": "chat",
-    "composite": 95,
-    "vision": 94,
+    "composite": 82,
+    "vision": 80,
     "audio": null
   },
   {
@@ -11092,8 +11092,8 @@
     "modelId": "gpt-5.6-luna",
     "modelName": "GPT-5.6 Luna",
     "kind": "chat",
-    "composite": null,
-    "vision": null,
+    "composite": 95,
+    "vision": 94,
     "audio": null
   },
   {
@@ -11101,8 +11101,8 @@
     "modelId": "gpt-5.6-sol",
     "modelName": "GPT-5.6 Sol",
     "kind": "chat",
-    "composite": null,
-    "vision": null,
+    "composite": 95,
+    "vision": 94,
     "audio": null
   },
   {
@@ -11110,8 +11110,8 @@
     "modelId": "gpt-5.6-terra",
     "modelName": "GPT-5.6 Terra",
     "kind": "chat",
-    "composite": null,
-    "vision": null,
+    "composite": 95,
+    "vision": 94,
     "audio": null
   },
   {
@@ -11119,7 +11119,7 @@
     "modelId": "o1",
     "modelName": "O1",
     "kind": "chat",
-    "composite": null,
+    "composite": 94,
     "vision": null,
     "audio": null
   },
@@ -11128,7 +11128,7 @@
     "modelId": "o1-mini",
     "modelName": "O1 Mini",
     "kind": "chat",
-    "composite": null,
+    "composite": 84,
     "vision": null,
     "audio": null
   },
@@ -11137,7 +11137,7 @@
     "modelId": "o3",
     "modelName": "O3",
     "kind": "chat",
-    "composite": null,
+    "composite": 94,
     "vision": null,
     "audio": null
   },
@@ -11146,7 +11146,7 @@
     "modelId": "o3-mini",
     "modelName": "O3 Mini",
     "kind": "chat",
-    "composite": null,
+    "composite": 84,
     "vision": null,
     "audio": null
   },
@@ -11155,7 +11155,7 @@
     "modelId": "o3-pro",
     "modelName": "O3 Pro",
     "kind": "chat",
-    "composite": null,
+    "composite": 94,
     "vision": null,
     "audio": null
   },
@@ -11164,7 +11164,7 @@
     "modelId": "o4-mini",
     "modelName": "O4 Mini",
     "kind": "chat",
-    "composite": null,
+    "composite": 84,
     "vision": null,
     "audio": null
   },
@@ -11317,7 +11317,7 @@
     "modelId": "deepseek-flash",
     "modelName": "DeepSeek V4.1 Flash (alias id)",
     "kind": "chat",
-    "composite": null,
+    "composite": 90,
     "vision": null,
     "audio": null
   },
@@ -11398,8 +11398,8 @@
     "modelId": "glm-5.3-flash",
     "modelName": "GLM 5.3 Flash (Vision)",
     "kind": "chat",
-    "composite": 89,
-    "vision": 84,
+    "composite": 82,
+    "vision": 80,
     "audio": null
   },
   {
@@ -11416,8 +11416,8 @@
     "modelId": "gpt-5.6-luna",
     "modelName": "GPT 5.6 Luna",
     "kind": "chat",
-    "composite": null,
-    "vision": null,
+    "composite": 95,
+    "vision": 94,
     "audio": null
   },
   {
@@ -11947,8 +11947,8 @@
     "modelId": "TokenHub/glm-5.3-flash",
     "modelName": "GLM 5.3 Flash",
     "kind": "chat",
-    "composite": 89,
-    "vision": 84,
+    "composite": 82,
+    "vision": 80,
     "audio": null
   },
   {
@@ -12145,8 +12145,8 @@
     "modelId": "gpt-5.6-luna",
     "modelName": "GPT-5.6 Luna",
     "kind": "chat",
-    "composite": null,
-    "vision": null,
+    "composite": 95,
+    "vision": 94,
     "audio": null
   },
   {
@@ -12154,8 +12154,8 @@
     "modelId": "gpt-5.6-sol",
     "modelName": "GPT-5.6 Sol",
     "kind": "chat",
-    "composite": null,
-    "vision": null,
+    "composite": 95,
+    "vision": 94,
     "audio": null
   },
   {
@@ -12163,8 +12163,8 @@
     "modelId": "gpt-5.6-terra",
     "modelName": "GPT-5.6 Terra",
     "kind": "chat",
-    "composite": null,
-    "vision": null,
+    "composite": 95,
+    "vision": 94,
     "audio": null
   },
   {
@@ -12244,7 +12244,7 @@
     "modelId": "seed-2.1-pro",
     "modelName": "Seed 2.1 Pro",
     "kind": "chat",
-    "composite": 86,
+    "composite": 87,
     "vision": 82,
     "audio": null
   },
@@ -12253,7 +12253,7 @@
     "modelId": "seed-2.1-turbo",
     "modelName": "Seed 2.1 Turbo",
     "kind": "chat",
-    "composite": 86,
+    "composite": 87,
     "vision": 82,
     "audio": null
   },
@@ -12325,8 +12325,8 @@
     "modelId": "openai/gpt-5.4-mini",
     "modelName": "GPT-5.4 Mini",
     "kind": "chat",
-    "composite": 95,
-    "vision": 94,
+    "composite": 82,
+    "vision": 80,
     "audio": null
   },
   {
@@ -12883,7 +12883,7 @@
     "modelId": "deepseek-flash",
     "modelName": "DeepSeek-V4.1-Flash",
     "kind": "chat",
-    "composite": null,
+    "composite": 90,
     "vision": null,
     "audio": null
   },
@@ -12910,8 +12910,8 @@
     "modelId": "glm-5.3-flash",
     "modelName": "GLM-5.3 Flash",
     "kind": "chat",
-    "composite": 89,
-    "vision": 84,
+    "composite": 82,
+    "vision": 80,
     "audio": null
   },
   {
@@ -12991,7 +12991,7 @@
     "modelId": "deepseek-flash",
     "modelName": "DeepSeek-V4.1-Flash",
     "kind": "chat",
-    "composite": null,
+    "composite": 90,
     "vision": null,
     "audio": null
   },
@@ -13000,8 +13000,8 @@
     "modelId": "glm-5.3-flash",
     "modelName": "GLM-5.3-Flash",
     "kind": "chat",
-    "composite": 89,
-    "vision": 84,
+    "composite": 82,
+    "vision": 80,
     "audio": null
   },
   {
@@ -13081,7 +13081,7 @@
     "modelId": "deepseek-flash",
     "modelName": "DeepSeek-V4.1-Flash",
     "kind": "chat",
-    "composite": null,
+    "composite": 90,
     "vision": null,
     "audio": null
   },
@@ -13117,8 +13117,8 @@
     "modelId": "glm-5.3-flash",
     "modelName": "GLM-5.3-Flash",
     "kind": "chat",
-    "composite": 89,
-    "vision": 84,
+    "composite": 82,
+    "vision": 80,
     "audio": null
   },
   {
@@ -13225,8 +13225,8 @@
     "modelId": "zai-org/GLM-5.3-Flash",
     "modelName": "GLM 5.3 Flash",
     "kind": "chat",
-    "composite": 89,
-    "vision": 84,
+    "composite": 82,
+    "vision": 80,
     "audio": null
   },
   {
@@ -13279,8 +13279,8 @@
     "modelId": "sensenova-6.8-flash-lite",
     "modelName": "SenseNova 6.8 Flash Lite",
     "kind": "chat",
-    "composite": 80,
-    "vision": 84,
+    "composite": 85,
+    "vision": 87,
     "audio": null
   },
   {
@@ -13792,8 +13792,8 @@
     "modelId": "glm-5.3-flash",
     "modelName": "GLM-5.3-Flash",
     "kind": "chat",
-    "composite": 89,
-    "vision": 84,
+    "composite": 82,
+    "vision": 80,
     "audio": null
   },
   {
@@ -14107,8 +14107,8 @@
     "modelId": "google/gemini-3-flash-preview",
     "modelName": "Gemini 3 Flash Preview",
     "kind": "chat",
-    "composite": null,
-    "vision": null,
+    "composite": 87,
+    "vision": 89,
     "audio": null
   },
   {
@@ -14134,8 +14134,8 @@
     "modelId": "google/gemini-3.1-flash-lite-image",
     "modelName": "Gemini 3.1 Flash Lite Image",
     "kind": "chat",
-    "composite": 80,
-    "vision": 84,
+    "composite": 85,
+    "vision": 87,
     "audio": null
   },
   {
@@ -14161,8 +14161,8 @@
     "modelId": "google/gemini-3.5-flash-lite",
     "modelName": "Gemini 3.5 Flash Lite",
     "kind": "chat",
-    "composite": 80,
-    "vision": 84,
+    "composite": 85,
+    "vision": 87,
     "audio": null
   },
   {
@@ -14530,8 +14530,8 @@
     "modelId": "openai/gpt-5.4-mini",
     "modelName": "Gpt 5.4 Mini",
     "kind": "chat",
-    "composite": 95,
-    "vision": 94,
+    "composite": 82,
+    "vision": 80,
     "audio": null
   },
   {
@@ -14539,8 +14539,8 @@
     "modelId": "openai/gpt-5.4-nano",
     "modelName": "Gpt 5.4 Nano",
     "kind": "chat",
-    "composite": 95,
-    "vision": 94,
+    "composite": 82,
+    "vision": 80,
     "audio": null
   },
   {
@@ -14575,8 +14575,8 @@
     "modelId": "openai/gpt-5.6-luna",
     "modelName": "Gpt 5.6 Luna",
     "kind": "chat",
-    "composite": null,
-    "vision": null,
+    "composite": 95,
+    "vision": 94,
     "audio": null
   },
   {
@@ -14584,8 +14584,8 @@
     "modelId": "openai/gpt-5.6-sol",
     "modelName": "Gpt 5.6 Sol",
     "kind": "chat",
-    "composite": null,
-    "vision": null,
+    "composite": 95,
+    "vision": 94,
     "audio": null
   },
   {
@@ -14593,8 +14593,8 @@
     "modelId": "openai/gpt-5.6-terra",
     "modelName": "Gpt 5.6 Terra",
     "kind": "chat",
-    "composite": null,
-    "vision": null,
+    "composite": 95,
+    "vision": 94,
     "audio": null
   },
   {
@@ -15025,7 +15025,7 @@
     "modelId": "Doubao-Seed-2.1-Turbo",
     "modelName": "Seed-2.1-Turbo",
     "kind": "chat",
-    "composite": 86,
+    "composite": 87,
     "vision": 82,
     "audio": null
   },
@@ -15034,8 +15034,8 @@
     "modelId": "gemini-3-flash-preview",
     "modelName": "Gemini-3-Flash-Preview",
     "kind": "chat",
-    "composite": null,
-    "vision": null,
+    "composite": 87,
+    "vision": 89,
     "audio": null
   },
   {
@@ -15097,8 +15097,8 @@
     "modelId": "gpt-5.6-luna",
     "modelName": "GPT-5.6-Luna",
     "kind": "chat",
-    "composite": null,
-    "vision": null,
+    "composite": 95,
+    "vision": 94,
     "audio": null
   },
   {
@@ -15106,8 +15106,8 @@
     "modelId": "gpt-5.6-sol",
     "modelName": "GPT-5.6-Sol",
     "kind": "chat",
-    "composite": null,
-    "vision": null,
+    "composite": 95,
+    "vision": 94,
     "audio": null
   },
   {
@@ -15115,8 +15115,8 @@
     "modelId": "gpt-5.6-terra",
     "modelName": "GPT-5.6-Terra",
     "kind": "chat",
-    "composite": null,
-    "vision": null,
+    "composite": 95,
+    "vision": 94,
     "audio": null
   },
   {
@@ -15250,7 +15250,7 @@
     "modelId": "Doubao-Seed-2.1-Pro",
     "modelName": "Seed-2.1-Pro-0915",
     "kind": "chat",
-    "composite": 86,
+    "composite": 87,
     "vision": 82,
     "audio": null
   },
@@ -15259,7 +15259,7 @@
     "modelId": "Doubao-Seed-2.1-Turbo",
     "modelName": "Seed-2.1-Turbo",
     "kind": "chat",
-    "composite": 86,
+    "composite": 87,
     "vision": 82,
     "audio": null
   },
@@ -15295,8 +15295,8 @@
     "modelId": "glm-5.3-flash",
     "modelName": "GLM-5.3-Flash",
     "kind": "chat",
-    "composite": 89,
-    "vision": 84,
+    "composite": 82,
+    "vision": 80,
     "audio": null
   },
   {
@@ -15304,8 +15304,8 @@
     "modelId": "glm-5.3-flashx",
     "modelName": "GLM-5.3-FlashX",
     "kind": "chat",
-    "composite": 89,
-    "vision": 84,
+    "composite": 82,
+    "vision": 80,
     "audio": null
   },
   {
@@ -15448,7 +15448,7 @@
     "modelId": "Doubao-Seed-2.1-Pro",
     "modelName": "Doubao Seed 2.1-Pro",
     "kind": "chat",
-    "composite": 86,
+    "composite": 87,
     "vision": 82,
     "audio": null
   },
@@ -15457,7 +15457,7 @@
     "modelId": "Doubao-Seed-2.1-Turbo",
     "modelName": "Doubao Seed 2.1-Turbo",
     "kind": "chat",
-    "composite": 86,
+    "composite": 87,
     "vision": 82,
     "audio": null
   },
@@ -15502,8 +15502,8 @@
     "modelId": "glm-5.3-flash",
     "modelName": "GLM 5.3-Flash",
     "kind": "chat",
-    "composite": 89,
-    "vision": 84,
+    "composite": 82,
+    "vision": 80,
     "audio": null
   },
   {
@@ -15511,8 +15511,8 @@
     "modelId": "glm-5.3-flashx",
     "modelName": "GLM 5.3-FlashX",
     "kind": "chat",
-    "composite": 89,
-    "vision": 84,
+    "composite": 82,
+    "vision": 80,
     "audio": null
   },
   {
@@ -15952,8 +15952,8 @@
     "modelId": "qwen3-vl-235b-a22b",
     "modelName": "Qwen3 VL 235B A22B",
     "kind": "chat",
-    "composite": 84,
-    "vision": 80,
+    "composite": 83,
+    "vision": 88,
     "audio": null
   },
   {
@@ -16006,8 +16006,8 @@
     "modelId": "gemini-3-flash-preview",
     "modelName": "Gemini 3 Flash Preview",
     "kind": "chat",
-    "composite": null,
-    "vision": null,
+    "composite": 87,
+    "vision": 89,
     "audio": null
   },
   {
@@ -16015,8 +16015,8 @@
     "modelId": "gemini-3.1-flash-lite-preview",
     "modelName": "Gemini 3.1 Flash Lite Preview",
     "kind": "chat",
-    "composite": 92,
-    "vision": 93,
+    "composite": 85,
+    "vision": 87,
     "audio": null
   },
   {
@@ -16339,8 +16339,8 @@
     "modelId": "gemini-3.0-flash-high",
     "modelName": "Gemini 3 Flash High",
     "kind": "chat",
-    "composite": null,
-    "vision": null,
+    "composite": 87,
+    "vision": 89,
     "audio": null
   },
   {
@@ -16348,8 +16348,8 @@
     "modelId": "gemini-3.0-flash-low",
     "modelName": "Gemini 3 Flash Low",
     "kind": "chat",
-    "composite": null,
-    "vision": null,
+    "composite": 87,
+    "vision": 89,
     "audio": null
   },
   {
@@ -16357,8 +16357,8 @@
     "modelId": "gemini-3.0-flash-medium",
     "modelName": "Gemini 3 Flash Medium",
     "kind": "chat",
-    "composite": null,
-    "vision": null,
+    "composite": 87,
+    "vision": 89,
     "audio": null
   },
   {
@@ -16366,8 +16366,8 @@
     "modelId": "gemini-3.0-flash-minimal",
     "modelName": "Gemini 3 Flash Minimal",
     "kind": "chat",
-    "composite": null,
-    "vision": null,
+    "composite": 87,
+    "vision": 89,
     "audio": null
   },
   {
@@ -16411,8 +16411,8 @@
     "modelId": "gpt-4.1-mini",
     "modelName": "GPT-4.1 Mini",
     "kind": "chat",
-    "composite": 95,
-    "vision": 94,
+    "composite": 82,
+    "vision": 80,
     "audio": null
   },
   {
@@ -16420,8 +16420,8 @@
     "modelId": "gpt-4.1-nano",
     "modelName": "GPT-4.1 Nano",
     "kind": "chat",
-    "composite": 95,
-    "vision": 94,
+    "composite": 82,
+    "vision": 80,
     "audio": null
   },
   {
@@ -16429,8 +16429,8 @@
     "modelId": "gpt-4o",
     "modelName": "GPT-4o",
     "kind": "chat",
-    "composite": null,
-    "vision": null,
+    "composite": 88,
+    "vision": 90,
     "audio": null
   },
   {
@@ -16627,8 +16627,8 @@
     "modelId": "gpt-5.4-mini-high",
     "modelName": "GPT-5.4 Mini High",
     "kind": "chat",
-    "composite": 95,
-    "vision": 94,
+    "composite": 82,
+    "vision": 80,
     "audio": null
   },
   {
@@ -16636,8 +16636,8 @@
     "modelId": "gpt-5.4-mini-low",
     "modelName": "GPT-5.4 Mini Low",
     "kind": "chat",
-    "composite": 95,
-    "vision": 94,
+    "composite": 82,
+    "vision": 80,
     "audio": null
   },
   {
@@ -16645,8 +16645,8 @@
     "modelId": "gpt-5.4-mini-medium",
     "modelName": "GPT-5.4 Mini Medium",
     "kind": "chat",
-    "composite": 95,
-    "vision": 94,
+    "composite": 82,
+    "vision": 80,
     "audio": null
   },
   {
@@ -16654,8 +16654,8 @@
     "modelId": "gpt-5.4-mini-xhigh",
     "modelName": "GPT-5.4 Mini XHigh",
     "kind": "chat",
-    "composite": 95,
-    "vision": 94,
+    "composite": 82,
+    "vision": 80,
     "audio": null
   },
   {
@@ -16978,8 +16978,8 @@
     "modelId": "sn-glm-5-3-flash",
     "modelName": "GLM 5.3 Flash",
     "kind": "chat",
-    "composite": 89,
-    "vision": 84,
+    "composite": 82,
+    "vision": 80,
     "audio": null
   },
   {
@@ -17014,8 +17014,8 @@
     "modelId": "sn-sensenova-6-8-flash-lite",
     "modelName": "SenseNova 6.8 Flash Lite",
     "kind": "chat",
-    "composite": 80,
-    "vision": 84,
+    "composite": 85,
+    "vision": 87,
     "audio": null
   },
   {
@@ -17104,8 +17104,8 @@
     "modelId": "glm-5.3-flash",
     "modelName": "GLM 5.3 Flash (Vision)",
     "kind": "chat",
-    "composite": 89,
-    "vision": 84,
+    "composite": 82,
+    "vision": 80,
     "audio": null
   },
   {
@@ -17131,8 +17131,8 @@
     "modelId": "glm-5.3-flash",
     "modelName": "GLM 5.3 Flash",
     "kind": "chat",
-    "composite": 89,
-    "vision": 84,
+    "composite": 82,
+    "vision": 80,
     "audio": null
   },
   {
