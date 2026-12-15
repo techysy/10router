@@ -22,6 +22,8 @@ import Modal, { ConfirmModal } from "@/shared/components/Modal";
 import { aggregateModelCapabilityScores, buildCapabilityScores } from "@/lib/optimizer/capabilityScore";
 // 复用统一的禁用判断，历史评估里残留的模型也能识别出已被手动禁用。
 import { isModelDisabled } from "@/lib/optimizer/modelIdentity";
+// 储值/余额行的识别口径与配额跟踪器一致，避免积分列漏算余额型配额。
+import { isStoredValueRow } from "@/shared/utils/quotaRows";
 
 // 后端固定错误消息：中文原文对应英文语义 key，再由语言包翻译成当前语言。
 const SERVER_MESSAGE_KEYS = {
@@ -228,6 +230,77 @@ function localizeServerMessage(message) {
 // 优化器统一使用独立词典，避免把本模块文案写入其他页面共用的语言包。
 function translate(text) {
   return translateRuntime(text, "optimizer");
+}
+
+// 根据组合预览结果生成中文日志，说明档位过滤、屏蔽供应商等前置策略是否生效，以及最终入选模型。
+function buildComboLogs(preview, tier) {
+  // 档位的中文显示名，未知档位原样保留。
+  const tierLabel = { fast: "快速档(70–79)", advanced: "高级档(80+)", auto: "自动档(70+)" }[tier] || tier || "未指定档位";
+  // 排除原因的中文说明。
+  const reasonText = {
+    provider_shielded: "供应商被屏蔽",
+    manually_disabled: "手动禁用",
+    combo_disabled: "组合内禁用",
+    not_routable: "不可路由",
+    outside_allowed_models: "不在授权范围",
+    unavailable_failed_probe: "探测失败不可用",
+    no_score_for_tier: "无分数记录",
+    below_tier_min: "分数低于档位下限",
+    above_tier_max: "分数高于档位上限",
+    empty_model: "空模型标识",
+    duplicate_model: "重复模型",
+  };
+  const lines = [`开始生成组合预览：档位 = ${tierLabel}。`];
+  // 按排除原因分组，便于逐项说明是否生效。
+  const groups = {};
+  for (const entry of preview?.excluded || []) {
+    const key = entry.reason || "unknown";
+    (groups[key] ||= []).push(entry.model);
+  }
+  // 逐类输出排除明细。
+  if (Object.keys(groups).length) {
+    for (const [reason, models] of Object.entries(groups)) {
+      lines.push(`${reasonText[reason] || reason}：排除 ${models.length} 个（${models.join("、")}）。`);
+    }
+  } else {
+    lines.push("前置过滤未命中：没有模型被排除。");
+  }
+  // 单独强调屏蔽供应商策略是否生效。
+  if (groups.provider_shielded) {
+    lines.push(`屏蔽供应商策略已生效，共排除 ${groups.provider_shielded.length} 个模型。`);
+  } else {
+    lines.push("屏蔽供应商策略未生效（本次没有命中被屏蔽供应商的模型）。");
+  }
+  // 档位过滤后的候选数与最终入选。
+  const eligible = preview?.evidenceSummary?.eligibleModels ?? preview?.reasons?.length ?? 0;
+  const selected = preview?.models?.length ?? 0;
+  lines.push(`档位过滤后保留 ${eligible} 个候选。`);
+  lines.push(`最终入选 ${selected} 个模型：${(preview?.models || []).join("、") || "无"}。`);
+  return lines.map((text) => ({ at: Date.now(), text }));
+}
+
+// 把目标模型按供应商轮询交错排列，避免同一供应商的模型连续出现在同一批里触发限流。
+function interleaveModelsByProvider(modelIds, providerById) {
+  // 按供应商分桶，桶内保持原相对顺序。
+  const buckets = new Map();
+  for (const modelId of modelIds) {
+    const provider = providerById.get(modelId) || "";
+    if (!buckets.has(provider)) buckets.set(provider, []);
+    buckets.get(provider).push(modelId);
+  }
+  // 每轮从每个桶取出一个，供应商之间天然错开。
+  const result = [];
+  let added = true;
+  while (added) {
+    added = false;
+    for (const bucket of buckets.values()) {
+      if (bucket.length) {
+        result.push(bucket.shift());
+        added = true;
+      }
+    }
+  }
+  return result;
 }
 
 // 可达性状态对应的图标、颜色和文案；结果直接显示在模型卡片上。
@@ -893,6 +966,10 @@ export default function OptimizerClient() {
   const [loadError, setLoadError] = useState("");
   // 当前标签页。
   const [activeTab, setActiveTab] = useState("general");
+  // 模型工具子选项卡：tools 展示组合工具，logs 展示生成日志。
+  const [labsView, setLabsView] = useState("tools");
+  // 按分数生成组合的中文日志，用于排查前置策略与最终入选。
+  const [comboLogs, setComboLogs] = useState([]);
   // 评估列表独立勾选的模型。
   const [selectedModels, setSelectedModels] = useState([]);
   // 可达性探针卡片搜索词，便于在大目录中定位模型。
@@ -915,8 +992,8 @@ export default function OptimizerClient() {
   const [locallyDisabled, setLocallyDisabled] = useState(() => new Set());
   // 工作台成员数量策略，默认每个供应商代表之外增加两个不同名备用。
   const [memberPolicy, setMemberPolicy] = useState("2");
-  // 分数档位：fast 只收 70–79，advanced 只收 80+，auto 收 70+。
-  const [scoreTier, setScoreTier] = useState("advanced");
+  // 分数档位：fast 只收 70–79，advanced 只收 80+，auto 收 70+；默认不选中，点选后才生成预览。
+  const [scoreTier, setScoreTier] = useState("");
   // 生成目标：新建组合或覆盖更新现有组合。
   const [comboTarget, setComboTarget] = useState("create");
   // 更新目标组合 id。
@@ -1474,7 +1551,9 @@ export default function OptimizerClient() {
   // 全部探测：分批循环所有启用模型，显示总进度，支持取消和单批失败继续。
   const evaluateAll = async () => {
     // 只探测当前可路由且未手动禁用的模型。
-    const enabledIds = (data?.models || []).filter((model) => !model.disabled && !locallyDisabled.has(model.id)).map((model) => model.id);
+    const enabledModels = (data?.models || []).filter((model) => !model.disabled && !locallyDisabled.has(model.id));
+    // 保留每个模型的供应商，用于后续按供应商交错探测顺序。
+    const enabledIds = enabledModels.map((model) => model.id);
     if (!enabledIds.length) {
       notify("error", translate("Select at least one enabled model first"), translate("Cannot start the evaluation"));
       return;
@@ -1490,7 +1569,10 @@ export default function OptimizerClient() {
       return Number.isFinite(assessedAt) && Date.now() - assessedAt <= PROBE_FRESH_TTL_MS;
     };
     // 默认跳过已有有效结论的模型；取消勾选后全部重测。
-    const targets = skipFreshProbe ? enabledIds.filter((modelId) => !isFresh(modelId)) : enabledIds;
+    const pendingIds = skipFreshProbe ? enabledIds.filter((modelId) => !isFresh(modelId)) : enabledIds;
+    // 按供应商轮询交错，避免同一供应商的模型集中在同一批里触发限流。
+    const providerById = new Map(enabledModels.map((model) => [model.id, model.provider]));
+    const targets = interleaveModelsByProvider(pendingIds, providerById);
     // 跳过的数量在确认前就展示，避免用户误解为漏测。
     const skippedByFresh = enabledIds.length - targets.length;
     if (!targets.length) {
@@ -1818,6 +1900,8 @@ export default function OptimizerClient() {
     })
       .then((payload) => {
         setPreview(payload.preview);
+        // 记录本次生成的中文日志，供「日志」选项卡查看前置策略与最终入选。
+        setComboLogs((current) => [...buildComboLogs(payload.preview, tier), ...current]);
         // 新预览重置手动排序，避免沿用上一档的旧序号。
         setPreviewOrder({});
         // 创建时沿用预览的目标能力、分数维度和候选范围。
@@ -2056,7 +2140,12 @@ export default function OptimizerClient() {
           // 明细行只用于展开展示，不参与总数，避免重复计入。
           const total = (connection.quotas || [])
             .filter((quota) => quota?.detailOnly !== true)
-            .reduce((sum, quota) => sum + (Number(quota?.total) || 0), 0);
+            .reduce((sum, quota) => {
+              // 储值/余额行没有 X/Y 分母，配额跟踪器按剩余余额展示，这里保持一致口径。
+              if (isStoredValueRow(quota)) return sum + (Number(quota?.remainingNum ?? quota?.remaining) || 0);
+              // 普通周期行优先取 totalNum，缺失时回退 total。
+              return sum + (Number(quota?.totalNum ?? quota?.total) || 0);
+            }, 0);
           totals.set(provider, (totals.get(provider) || 0) + total);
         }
         setQuotaTotals(Object.fromEntries(totals));
@@ -2852,6 +2941,37 @@ export default function OptimizerClient() {
 
       {activeTab === "labs" ? (
         <div className="space-y-5">
+          {/* 模型工具子选项卡：组合工具 / 日志。 */}
+          <SegmentedTabs
+            tabs={[
+              { value: "tools", label: translate("Combo Tools"), icon: "auto_awesome" },
+              { value: "logs", label: translate("Logs"), icon: "receipt_long" },
+            ]}
+            value={labsView}
+            onChange={setLabsView}
+          />
+          {labsView === "logs" ? (
+            <CollapsibleCard
+              title={translate("Generation Logs")}
+              icon="receipt_long"
+              description={translate("Chinese logs for the latest combo previews: tier filter, shielded providers, pre-filter exclusions, and the final selected models.")}
+              action={<Button size="sm" variant="outline" icon="delete_sweep" disabled={!comboLogs.length} onClick={() => setComboLogs([])}>{translate("Clear")}</Button>}
+            >
+              {comboLogs.length ? (
+                <ol className="space-y-1.5 font-mono text-[11px] leading-5">
+                  {comboLogs.map((entry, index) => (
+                    <li key={`${entry.at}-${index}`} className="flex gap-2">
+                      <span className="shrink-0 tabular-nums text-text-muted">{new Date(entry.at).toLocaleTimeString("zh-CN", { hour12: false })}</span>
+                      <span className="min-w-0 break-words text-text-main">{entry.text}</span>
+                    </li>
+                  ))}
+                </ol>
+              ) : (
+                <p className="text-[11px] leading-5 text-text-muted">{translate("No logs yet. Generate a combo preview in Combo Tools to see the decision log.")}</p>
+              )}
+            </CollapsibleCard>
+          ) : (
+            <div className="space-y-5">
           {/* ===== Card A: 可达性探针 ===== */}
           <CollapsibleCard
             title={translate("Reachability Probe")}
@@ -3473,6 +3593,8 @@ export default function OptimizerClient() {
               )}
             </div>
           </CollapsibleCard>
+            </div>
+          )}
         </div>
       ) : null}
 
@@ -3625,17 +3747,19 @@ export default function OptimizerClient() {
             {translate("Merging historical logs and live rate-limit state…")}
           </div>
         ) : issuesPayload?.providers?.length ? (
-          <div className="max-h-[65vh] space-y-4 overflow-y-auto pr-2 custom-scrollbar">
-            <div className="rounded-lg border border-brand-500/20 bg-brand-500/5 px-3 py-2 text-[11px] text-brand-700 dark:text-brand-300">
+          <div className="max-h-[65vh] overflow-y-auto pr-2 custom-scrollbar">
+            <div className="mb-3 rounded-lg border border-brand-500/20 bg-brand-500/5 px-3 py-2 text-[11px] text-brand-700 dark:text-brand-300">
               {localizeServerMessage(issuesPayload.summary)}
             </div>
+            {/* 供应商维度两列网格，避免每个供应商占一整行。 */}
+            <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
             {issuesPayload.providers.map((providerGroup) => (
               <div key={providerGroup.provider} className="rounded-xl border border-border bg-surface">
                 <div className="flex items-center gap-2 border-b border-border-subtle px-3 py-2">
                   <span className="text-sm font-semibold text-text-main">{getProviderDisplayName(providerGroup.provider)}</span>
                   <Badge tone="neutral">{providerGroup.issues.length} {translate("issues")}</Badge>
                 </div>
-                <div className="grid grid-cols-1 gap-2 p-3 md:grid-cols-2">
+                <div className="grid grid-cols-1 gap-2 p-3">
                   {providerGroup.issues
                     .map((issue, index) => ({ issue, index }))
                     // 待观察(observe)建议排到最后，其余保持原有顺序稳定不变。
@@ -3690,6 +3814,7 @@ export default function OptimizerClient() {
                 </div>
               </div>
             ))}
+            </div>
           </div>
         ) : (
           <div className="rounded-xl border border-dashed border-border px-6 py-12 text-center text-xs leading-5 text-text-muted">
