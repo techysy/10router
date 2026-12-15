@@ -100,6 +100,7 @@ describe("optimizer analysis service", () => {
     expect(result.suggestions).toHaveLength(1);
     // 别名归一化后建议目标是 registry 正式 id，而不是日志里的 uiAlias。
     expect(result.suggestions[0]).toMatchObject({ type: "pause_model", model: "qoder-cn" });
+    expect(result.suggestions[0].evidence.models).toEqual(["qoder-cn/qmodel_latest"]);
     expect(result.run.stats.diagnostics.ignoredByScope).toBe(0);
   });
 

@@ -242,17 +242,14 @@ node ./node_modules/vitest/vitest.mjs run tests/unit/console-archive.test.js tes
 | R07 | 三维分数、固定综合目标能力 | `OptimizerClient.js`（`SCORE_DIMENSION_OPTIONS` 改为分段按钮，`targetCapability` 固定 `text`） | 综合/图片/音频三个按钮；选择图片只改变 `scoreDimension`；不再有 tool/structured 目标能力 |
 | R14 | 移除全量评估 | `src/app/api/optimizer/evaluate/route.js` 删除 `fullEvaluation` 与同名跳过；`OptimizerClient.js` 移除遗留同名提示 | 勾选的每个可达模型都实测；`excluded` 只含禁用/不可路由 |
 | R05/R06 | 探针多列卡片、不可达置灰、全选 | `OptimizerClient.js` | 多列结果卡、不可达置灰、“全选候选/清空” |
-| R08/R10/R11/R12 | 整模块多语言、独立词典、Header 副标题、日语生效 | `public/i18n/optimizer/{zh-CN,zh-TW,ja}.json` 补齐全部 455 条可见 key（其余语言沿用英文回退，不覆盖其全局公共词条） | Header 副标题、空态、通知、确认框、后端固定消息、规则名模板随语言切换；zh-CN/zh-TW 无英文残留，ja 无中文残留；只改 optimizer 独立词典 |
+| R08/R10/R11/R12 | 整模块多语言、独立词典、Header 副标题、日语生效 | `public/i18n/optimizer/{zh-CN,zh-TW,ja}.json` 补齐全部可见 key（合并后 478 条；其余语言沿用英文回退，不覆盖其全局公共词条） | Header 副标题、空态、通知、确认框、后端固定消息、规则名模板随语言切换；zh-CN/zh-TW 无英文残留，ja 无中文残留；只改 optimizer 独立词典 |
 
-### 9.2 测试与检查（实测）
+### 9.2 测试与检查（合并后实测）
 
-- 定向：`cd tests && npx vitest run optimizer` → **19 个文件 / 129 项全部通过**。
-- 全量：`cd tests && npx vitest run` → **18 个文件 / 36 项失败，8187 项通过，89 项跳过**；36 个失败全部位于 optimizer 之外的既有失败文件（oauth-cursor-auto-import、combo-transport-budget、translator-request-normalization、windsurf-executor、db-concurrent 等），与已知基线一致。
-- 回归闸门：`node tests/__baseline__/verify-no-regression.mjs /tmp/vitest-results.json` 报 3 项**分支既有**偏差，均非本轮引入：
-  1. `migration-006` / `migration-009` 期望迁移水位为 9，而 `release/optimizer-v1.8.7` 的 `860ddb44` 已加入 `010-optimizer.js`，实际为 10（本轮未改迁移或这两个测试）。
-  2. `combo-autoswitch` 的基线用例名是 `detectRequiredCapabilities web_search tool -> search`，分支中已改名为 `web_search tool -> search (temporarily disabled in auto-switch)`，因此被报为 missing。
-  本轮改动的 optimizer 测试无 pass→fail。
-- Lint：根目录 `npx eslint .` → 全仓 147 errors / 287 warnings，**改动文件 0 条**（`OptimizerClient.js`、`optimizer/*.js`、`optimizer*/route.js`、`settingsRepo.js`、`optimizer-*` 测试均无输出）。
+- 定向：`cd tests && npx vitest run optimizer` → 见 §10.3（合并后重新实测）。
+- 全量：`cd tests && npx vitest run` → 见 §10.3。
+- 回归闸门：`node tests/__baseline__/verify-no-regression.mjs <results.json>` → 见 §10.3（config 已同步迁移水位与 `combo-autoswitch` 用例名）。
+- Lint：根目录 `npx eslint .` → 见 §10.3。
 - 测试基础设施：`tests/vitest.config.js` 改为按包名导入 `vite` 的 `transformWithEsbuild`（npm 11 将 vite 提升到 `tests/node_modules`），并把 `tests/package.json` 的 vitest 固定到 `4.0.18`（vite 8 已移除该 API）。测试断言未因此放宽。
 
 ### 9.3 仍需用户实例验证
@@ -261,4 +258,35 @@ node ./node_modules/vitest/vitest.mjs run tests/unit/console-archive.test.js tes
 - R02：命中统计为进程内累计，需真实请求后观察卡片数字。
 - R03/R04/R13：用户真实日志、授权组合、数据库 `runs` 记录与活动动作。
 - R05/R06/R07/R11/R12/R14：安装版重建后的页面交互与语言切换。
+
+## 10. 2026-12-15 结构整改记录（已合并进 fix 主线）
+
+> 本节记录 `trae/optimizer-config` 并入 `local/optimizer-fix-r01-r14` 后保留的结构性整改与运行证据；旧章节的 ✅ 若与本轮冲突，以本节、§9 和 `docs/验收清单.md` §6.2/§6.3 为准。
+
+### 10.1 根因（结构性，不是单点遗漏）
+
+1. **两套实现/错误检出**：`main` 没有优化器代码和文档，功能只在 `release/optimizer-v1.8.7`、`local/optimizer-v1.8.7`。
+2. **需求被降级实现**：只给规则加了 `provider` 字段，分析器仍同时生成模型级和供应商级建议。
+3. **只改 UI 没接运行时**：`optimizerRuntime` 在 `enabled=false` 时清空动作，数据库有 16 条 active 动作而 `runtime.activeActions=0`。
+4. **i18n 值等于英文**：`zh-CN/zh-TW` 的副标题映射为英文；`ja` 缺少新 key，缺 key 回退英文。
+5. **旧接口/旧控件残留**：`evaluate` 仍支持 `fullEvaluation` 和同名跳过；组合生成仍是分数维度下拉。
+
+### 10.2 修复与证据
+
+| 项 | 修复 | 证据 |
+|---|---|---|
+| R01 供应商维度 | `analyzer.js`/`historyAdvisor.js` 按 provider 聚合；每条建议带 `evidence.models`；`mergeProviderRules` 持久化合并 | 20127 实测 206 行日志 → 6 条供应商建议（loomy、zcode-cn、minimax-code、codebuddy-cn、codebuddy-intl、qoder-cn） |
+| R02 observe | 策略返回 `ruleMatches`；运行时累计 `ruleHits`；UI 显示“路由命中 N 次 · 最近命中 …”与用途 | 中文/日语浏览器均能看到命中区；没有真实流量时显示“当前进程尚未记录到路由命中” |
+| R03 日志无结果 | `stats.emptyReason` + `diagnostics.noSuggestionReason` + 解析计数；UI 展示原因 | 导入返回 200；首次分析 206 行/6 建议；再次分析 `no_buffer_lines` |
+| R04 活动策略 | 去掉总开关清空动作；动作始终参与排序；补充最近结束记录 | `activeActions` 0 → 16；应用后 22 条可见 |
+| R05 探针 | 单一卡片网格；删除独立结果区、`fullEvaluation`、同名跳过 | 页面无全量评估；API 只测勾选模型 |
+| R06 适配器 | 不可达置灰；全选/取消全选 | 按钮已验证；本实例无视觉/音频候选，置灰待复验 |
+| R07 分数维度 | 保留综合/图片/音频三个分段按钮；`targetCapability` 固定 `text` | 页面三个维度按钮可见；选择图片只改变分数维度 |
+| R08 i18n | `zh-CN/zh-TW/ja` 补齐 478 条、修副标题；值等于英文回退公共词典；语言独立 cookie | 中文副标题正确；页内切日语后副标题和四个页签立即变日语 |
+| R09 兼容精准匹配 | 全仓无该分支和 `models[0]` 反推 | `grep` 仅命中历史文档 |
+| R10 文档 | 本节 + §9 + plan §10 + 验收清单 §6.2/§6.3 + 设计文档 + 复核文档 §7 | — |
+
+### 10.3 合并后的测试
+
+- 待填充：optimizer 定向、全量 vitest、回归闸门、eslint、i18n key 扫描的实测结果。
 

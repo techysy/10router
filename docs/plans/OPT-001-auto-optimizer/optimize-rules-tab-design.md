@@ -264,3 +264,26 @@ ESLint:                           0 errors / 1 warning（react-hooks/exhaustive-
 4. **provider 字段在 UI 中固定是否合理**：分组就是 provider，用户改了就不在这张卡片下了——要不要允许编辑？
 5. **同 provider 内全量生效是否是缺陷**：比如一个组合里有 openai/gpt-4o 和 openai/o1-mini，降权 openai 会同时降两个——这对用户心智是否清晰？
 6. **国际化**：`translate()` 找不到 key 原样返回——有没有 key 遗漏导致界面显示 key 名？
+
+---
+
+## 8. 2026-12-15 结构整改补充
+
+### 8.1 供应商维度真正落地
+
+- 原实现只把 `rule.models` 换成 `rule.provider`，但分析器仍按模型桶逐条生成建议，导致同一供应商出现“`loomy/deepseek-...` + `loomy`”两条策略。
+- 现在 `analyzer.js` 先按 `canonicalModelIdentity().provider` 聚合计数，再为每个供应商生成一条 `pause_model` 建议；具体受影响模型只放在 `evidence.models`，面板以“受影响模型”展示。
+- 运行时仍以 provider 作为动作目标：`optimizerPolicy` 的 `getActionsForModel` 同时查完整模型键和 provider 键，因此供应商级动作作用于该 provider 下全部模型。
+
+### 8.2 observe 从“装饰”变为“可观测”
+
+- `scoreCandidate` 单独收集 `observedRules`；`applyOptimizerPolicy` 返回 `observations`（规则 ID、名称、provider、命中候选数）。
+- `optimizerRuntime.optimizeCandidates` 把命中累计到全局 `state.observations`，`GET /api/optimizer` 的 `runtime.observeHits` 返回给面板。
+- 规则卡显示“已命中 N 次”，并说明：observe 只记录命中、不改变排序；长期 0 命中说明该规则没有观察到问题，应删除。
+- 判断：observe **有用**，但只在“先观察、再决定是否 prefer/avoid”的流程中有用；它不能单独修复故障。没有命中数据时，它等价于空规则。
+
+### 8.3 其他同步口径
+
+- 探针与结果合并为同一卡片网格；删除 `fullEvaluation` 和同名跳过，勾选几个模型就测几个。
+- 组合生成只保留综合分数：删除分数维度下拉，固定 `targetCapability=text`、`scoreDimension=composite`；视觉/音频由适配器卡片负责。
+- `zh-CN/zh-TW/ja` 模块词典补齐；值等于英文时回退公共词典，避免“有 key 但永远英文”。

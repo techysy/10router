@@ -149,4 +149,25 @@
 
 2026-12-15 第二轮 6 条复核（彻底删除 models 兼容、优化器独立语言包、Header 副标题、日语切换、真实日志分析、移除全量评估）及真实 API/浏览器证据，见 [checklists.md §8](./checklists.md#8-2026-12-15-第二轮复核6-条问题与运行证据)。
 
-2026-12-15 修复轮（OPT-R01～R14）：分支 `local/optimizer-fix-r01-r14` 上完成供应商级策略聚合/迁移、observe 命中证据、分析可观测性与 issues 接口修复、三维分数分段按钮、评估移除同名跳过、34 语言包 key 全覆盖；逐项文件与测试结果见 [checklists.md §9](./checklists.md#9-2026-12-15-修复轮opt-r01r14)，用户实例待验收项仍以 `docs/验收清单.md` §6 为准。
+2026-12-15 修复轮（OPT-R01～R14）：分支 `local/optimizer-fix-r01-r14` 上完成供应商级策略聚合/迁移、observe 命中证据、分析可观测性与 issues 接口修复、三维分数分段按钮、评估移除同名跳过、语言包 key 全覆盖；逐项文件与测试结果见 [checklists.md §9](./checklists.md#9-2026-12-15-修复轮opt-r01r14)，用户实例待验收项仍以 `docs/验收清单.md` §6 为准。
+
+## 10. 2026-12-15 结构整改（已合并进 fix 主线）
+
+> 根因、逐项实现和 20127 实测证据见 [user-revalidation-2026-12-15.md §7](./user-revalidation-2026-12-15.md#7-2026-12-15-结构整改与逐项实测本轮)；总验收状态见 `docs/验收清单.md` §6.2（OPT-R01～R14）与 §6.3（OPT-R15～R24）。本节记录 `trae/optimizer-config` 并入 `local/optimizer-fix-r01-r14` 后保留的整改项。
+
+1. **分析结果供应商化**：`analyzer.js`/`historyAdvisor.js` 先按 provider 聚合，再生成每供应商一条建议；`evidence.models` 只作为受影响模型证据，避免模型级与供应商级重复建议。
+2. **运行时动作去门控**：`optimizerRuntime.js` 不再因 AI 总开关关闭而清空/忽略已应用动作；总开关只控制后台定时分析和新增自动动作。活动策略因此在总开关关闭时仍真实参与请求前排序。
+3. **observe 可观测**：`optimizerPolicy.js` 返回本次命中的规则（`ruleMatches`），`optimizerRuntime` 累计为 `runtime.ruleHits`，面板显示“路由命中 N 次 · 最近命中 …”。observe 仍然是“只记录、不排序”，它的价值由命中次数判断：长期 0 命中应删除。
+4. **探针与分数维度**：`evaluate` 路由删除 `fullEvaluation` 和同名跳过，探针只实测勾选模型；组合生成保留**综合/图片/音频**三个分数维度（分段按钮），`targetCapability` 固定为综合文本 `text`。
+
+空结果与 i18n：
+
+- `analysisService` 同时写入 `stats.emptyReason`（`no_buffer_lines` / `no_parsable_events` / `filtered_by_scope` / `no_anomaly_signals`）和 `diagnostics.noSuggestionReason`；面板按 `noSuggestionReason` 展示可读原因，`emptyReason` 作为附加诊断字段保留给 API/后续使用。
+- `zh-CN/zh-TW/ja` 补齐全部 478 条可见词条并修正副标题；模块词典值等于英文时回退公共词典（`src/i18n/runtime.js`）。语言仍由独立 `/api/locale` cookie 模块保存，不写入 `autoOptimizer`。
+
+已知限制（不得写成已完成）：
+
+1. 20127 实例没有 vision/audio ≥ 50 的适配器候选，无法视觉复验“不可达置灰”；按钮和禁用逻辑已验证，置灰需有候选的实例复验。
+2. observe 命中为 0 是因为本实例没有真实聊天流量；需在用户实例用真实请求验证命中。
+3. 其余 31 种语言仍保留历史英文占位，本轮只承诺简体中文、繁体中文和日语。
+4. 安装版 `F:\10Router` 必须重新构建/重启后才会加载本轮改动。
