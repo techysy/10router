@@ -437,5 +437,18 @@
   "Manual only": "केवल मैन्युअल",
   "≈ {hours} h": "≈ {hours} घं.",
   "Collapse section": "अनुभाग संक्षिप्त करें",
-  "Expand section": "अनुभाग विस्तृत करें"
+  "Expand section": "अनुभाग विस्तृत करें",
+  "Generate target": "जनरेशन लक्ष्य",
+  "Update existing combo": "मौजूदा कॉम्बो अपडेट करें",
+  "Target combo to update": "अपडेट होने वाला कॉम्बो",
+  "Select a combo": "कॉम्बो चुनें",
+  "Will update": "अपडेट होगा",
+  "Members of the selected combo will be overwritten by this preview; name and other settings stay unchanged.": "यह प्रीव्यू चुने गए कॉम्बो के सदस्यों को बदल देगा; नाम और अन्य सेटिंग्स वही रहेंगी।",
+  "Quick tier (70–79)": "तेज़ श्रेणी (70–79)",
+  "Advanced tier (80+)": "उन्नत श्रेणी (80+)",
+  "Auto tier (70+)": "स्वचालित श्रेणी (70+)",
+  "Update combo {name}": "कॉम्बो {name} अपडेट करें",
+  "Combo updated": "कॉम्बो अपडेट हुआ",
+  "Update failed": "अपडेट विफल",
+  "Two tiers by composite score: Quick 70–79 and Advanced 80+; Auto accepts both. Models below 70 never enter a combo. Preview never writes until you create or update.": "समग्र स्कोर से दो श्रेणियाँ: तेज़ 70–79 और उन्नत 80+; स्वचालित दोनों लेता है। 70 से नीचे के मॉडल कभी नहीं आते। प्रीव्यू बनाने या अपडेट करने तक नहीं लिखता।"
 }

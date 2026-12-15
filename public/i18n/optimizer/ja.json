@@ -559,5 +559,18 @@
   "Manual only": "手動のみ",
   "≈ {hours} h": "約 {hours} 時間",
   "Collapse section": "セクションを折りたたむ",
-  "Expand section": "セクションを展開"
+  "Expand section": "セクションを展開",
+  "Generate target": "生成対象",
+  "Update existing combo": "既存の組み合わせを更新",
+  "Target combo to update": "更新する組み合わせ",
+  "Select a combo": "組み合わせを選択",
+  "Will update": "更新対象",
+  "Members of the selected combo will be overwritten by this preview; name and other settings stay unchanged.": "このプレビューは選択した組み合わせのメンバーを上書きします。名前とその他の設定は変わりません。",
+  "Quick tier (70–79)": "クイック（70–79）",
+  "Advanced tier (80+)": "アドバンス（80+）",
+  "Auto tier (70+)": "自動（70+）",
+  "Update combo {name}": "組み合わせ {name} を更新",
+  "Combo updated": "組み合わせを更新しました",
+  "Update failed": "更新に失敗しました",
+  "Two tiers by composite score: Quick 70–79 and Advanced 80+; Auto accepts both. Models below 70 never enter a combo. Preview never writes until you create or update.": "総合スコアで 2 段階：クイック 70–79、アドバンス 80+。自動は両方を対象とし、70 未満は組み合わせに入りません。プレビューは保存せず、作成または更新で初めて書き込みます。"
 }

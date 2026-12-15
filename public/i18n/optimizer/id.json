@@ -437,5 +437,18 @@
   "Manual only": "Hanya manual",
   "≈ {hours} h": "≈ {hours} jam",
   "Collapse section": "Ciutkan bagian",
-  "Expand section": "Bentangkan bagian"
+  "Expand section": "Bentangkan bagian",
+  "Generate target": "Target pembuatan",
+  "Update existing combo": "Perbarui kombo yang ada",
+  "Target combo to update": "Kombo yang akan diperbarui",
+  "Select a combo": "Pilih kombo",
+  "Will update": "Akan diperbarui",
+  "Members of the selected combo will be overwritten by this preview; name and other settings stay unchanged.": "Pratinjau ini akan menimpa anggota kombo terpilih; nama dan pengaturan lain tetap.",
+  "Quick tier (70–79)": "Tingkat cepat (70–79)",
+  "Advanced tier (80+)": "Tingkat lanjutan (80+)",
+  "Auto tier (70+)": "Tingkat otomatis (70+)",
+  "Update combo {name}": "Perbarui kombo {name}",
+  "Combo updated": "Kombo diperbarui",
+  "Update failed": "Gagal memperbarui",
+  "Two tiers by composite score: Quick 70–79 and Advanced 80+; Auto accepts both. Models below 70 never enter a combo. Preview never writes until you create or update.": "Dua tingkat berdasarkan skor gabungan: Cepat 70–79 dan Lanjutan 80+; Otomatis menerima keduanya. Model di bawah 70 tidak pernah masuk. Pratinjau tidak menulis sampai Anda membuat atau memperbarui."
 }

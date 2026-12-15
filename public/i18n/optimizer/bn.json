@@ -437,5 +437,18 @@
   "Manual only": "শুধু ম্যানুয়াল",
   "≈ {hours} h": "≈ {hours} ঘণ্টা",
   "Collapse section": "বিভাগ সংকুচিত করুন",
-  "Expand section": "বিভাগ প্রসারিত করুন"
+  "Expand section": "বিভাগ প্রসারিত করুন",
+  "Generate target": "জেনারেশন লক্ষ্য",
+  "Update existing combo": "বিদ্যমান কম্বো আপডেট করুন",
+  "Target combo to update": "যে কম্বো আপডেট হবে",
+  "Select a combo": "একটি কম্বো নির্বাচন করুন",
+  "Will update": "আপডেট হবে",
+  "Members of the selected combo will be overwritten by this preview; name and other settings stay unchanged.": "এই প্রিভিউ নির্বাচিত কম্বোর সদস্য প্রতিস্থাপন করবে; নাম ও অন্যান্য সেটিং অপরিবর্তিত থাকবে।",
+  "Quick tier (70–79)": "দ্রুত স্তর (৭০–৭৯)",
+  "Advanced tier (80+)": "উন্নত স্তর (৮০+)",
+  "Auto tier (70+)": "স্বয়ংক্রিয় স্তর (৭০+)",
+  "Update combo {name}": "কম্বো {name} আপডেট করুন",
+  "Combo updated": "কম্বো আপডেট হয়েছে",
+  "Update failed": "আপডেট ব্যর্থ",
+  "Two tiers by composite score: Quick 70–79 and Advanced 80+; Auto accepts both. Models below 70 never enter a combo. Preview never writes until you create or update.": "সমন্বিত স্কোর অনুযায়ী দুই স্তর: দ্রুত ৭০–৭৯ ও উন্নত ৮০+; স্বয়ংক্রিয় উভয়ই নেয়। ৭০-এর নিচের মডেল কখনো ঢোকে না। তৈরি বা আপডেট না করা পর্যন্ত প্রিভিউ লেখে না।"
 }

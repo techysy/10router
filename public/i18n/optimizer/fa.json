@@ -437,5 +437,18 @@
   "Manual only": "فقط دستی",
   "≈ {hours} h": "≈ {hours} ساعت",
   "Collapse section": "بخش را جمع کن",
-  "Expand section": "بخش را باز کن"
+  "Expand section": "بخش را باز کن",
+  "Generate target": "هدف تولید",
+  "Update existing combo": "به‌روزرسانی ترکیب موجود",
+  "Target combo to update": "ترکیب برای به‌روزرسانی",
+  "Select a combo": "یک ترکیب انتخاب کنید",
+  "Will update": "به‌روزرسانی می‌شود",
+  "Members of the selected combo will be overwritten by this preview; name and other settings stay unchanged.": "این پیش‌نمایش اعضای ترکیب انتخاب‌شده را جایگزین می‌کند؛ نام و سایر تنظیمات تغییر نمی‌کنند.",
+  "Quick tier (70–79)": "سطح سریع (۷۰–۷۹)",
+  "Advanced tier (80+)": "سطح پیشرفته (۸۰+)",
+  "Auto tier (70+)": "سطح خودکار (۷۰+)",
+  "Update combo {name}": "به‌روزرسانی ترکیب {name}",
+  "Combo updated": "ترکیب به‌روزرسانی شد",
+  "Update failed": "به‌روزرسانی ناموفق",
+  "Two tiers by composite score: Quick 70–79 and Advanced 80+; Auto accepts both. Models below 70 never enter a combo. Preview never writes until you create or update.": "دو سطح بر اساس امتیاز ترکیبی: سریع ۷۰–۷۹ و پیشرفته ۸۰+؛ خودکار هر دو را می‌پذیرد. مدل‌های زیر ۷۰ وارد نمی‌شوند. پیش‌نمایش تا ایجاد یا به‌روزرسانی ذخیره نمی‌کند."
 }

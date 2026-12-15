@@ -559,5 +559,18 @@
   "Manual only": "仅手动",
   "≈ {hours} h": "≈ {hours} 小时",
   "Collapse section": "收起面板",
-  "Expand section": "展开面板"
+  "Expand section": "展开面板",
+  "Generate target": "生成目标",
+  "Update existing combo": "更新现有组合",
+  "Target combo to update": "要更新的组合",
+  "Select a combo": "选择一个组合",
+  "Will update": "将更新",
+  "Members of the selected combo will be overwritten by this preview; name and other settings stay unchanged.": "本预览会覆盖所选组合的成员；名称和其他设置保持不变。",
+  "Quick tier (70–79)": "快速档（70–79）",
+  "Advanced tier (80+)": "高级档（80+）",
+  "Auto tier (70+)": "自动档（70+）",
+  "Update combo {name}": "更新组合 {name}",
+  "Combo updated": "组合已更新",
+  "Update failed": "更新失败",
+  "Two tiers by composite score: Quick 70–79 and Advanced 80+; Auto accepts both. Models below 70 never enter a combo. Preview never writes until you create or update.": "按综合分分两档：快速 70–79、高级 80+；自动档同时接受两档，低于 70 不进入组合。预览不写入，点击创建或更新后才保存。"
 }

@@ -437,5 +437,18 @@
   "Manual only": "ដោយដៃតែប៉ុណ្ណោះ",
   "≈ {hours} h": "≈ {hours} ម៉ោង",
   "Collapse section": "បង្រួមផ្នែក",
-  "Expand section": "ពង្រីកផ្នែក"
+  "Expand section": "ពង្រីកផ្នែក",
+  "Generate target": "គោលដៅបង្កើត",
+  "Update existing combo": "ធ្វើបច្ចុប្បន្នភាពបន្សំដែលមាន",
+  "Target combo to update": "បន្សំដែលត្រូវធ្វើបច្ចុប្បន្នភាព",
+  "Select a combo": "ជ្រើសបន្សំ",
+  "Will update": "នឹងធ្វើបច្ចុប្បន្នភាព",
+  "Members of the selected combo will be overwritten by this preview; name and other settings stay unchanged.": "ការមើលជាមុននេះនឹងជំនួសសមាជិកបន្សំដែលបានជ្រើស; ឈ្មោះ និងការកំណត់ផ្សេងទៀតនៅដូចដើម។",
+  "Quick tier (70–79)": "កម្រិតលឿន (70–79)",
+  "Advanced tier (80+)": "កម្រិតខ្ពស់ (80+)",
+  "Auto tier (70+)": "កម្រិតស្វ័យប្រវត្តិ (70+)",
+  "Update combo {name}": "ធ្វើបច្ចុប្បន្នភាពបន្សំ {name}",
+  "Combo updated": "បានធ្វើបច្ចុប្បន្នភាពបន្សំ",
+  "Update failed": "ធ្វើបច្ចុប្បន្នភាពបរាជ័យ",
+  "Two tiers by composite score: Quick 70–79 and Advanced 80+; Auto accepts both. Models below 70 never enter a combo. Preview never writes until you create or update.": "កម្រិតពីរតាមពិន្ទុរួម៖ លឿន 70–79 និងខ្ពស់ 80+; ស្វ័យប្រវត្តិទទួលទាំងពីរ។ ម៉ូដែលក្រោម 70 មិនចូលឡើយ។ ការមើលជាមុនមិនរក្សាទុករហូតបង្កើត ឬធ្វើបច្ចុប្បន្នភាព។"
 }

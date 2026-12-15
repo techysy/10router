@@ -535,12 +535,53 @@ describe("optimizer panel", () => {
       if (options.method === "POST") return jsonResponse({ combo: { id: "c1", name: "optimizer-main" } });
       return jsonResponse(baseData());
     });
-    await act(async () => buttonByText("生成预览").click());
+    await act(async () => buttonByText("高级档（80+）").click());
     await waitFor(() => container.textContent.includes("1 个入选模型"));
     await act(async () => buttonByText("创建为新组合").click());
     await waitFor(() => container.textContent.includes("已创建组合 optimizer-main"));
     const create = fetchMock.mock.calls.find(([, options]) => options.method === "POST" && JSON.parse(options.body).mode === "create");
-    expect(JSON.parse(create[1].body)).toMatchObject({ name: "optimizer-main", targetCapability: "text", selectedModels: ["p/a"], extraMembers: "2" });
+    expect(JSON.parse(create[1].body)).toMatchObject({ name: "optimizer-main", targetCapability: "text", selectedModels: ["p/a"], extraMembers: "2", scoreTier: "advanced" });
+  });
+
+  it("选择更新现有组合时覆盖其成员并携带版本号", async () => {
+    const data = baseData();
+    data.settings.comboNames = ["main"];
+    data.combos = [{ id: "c1", name: "main", models: ["p/old"], updatedAt: "2026-12-15T00:00:00.000Z" }];
+    await renderPanel(data);
+    await openTab("模型工具");
+    const preview = { name: "optimizer-main", models: ["p/new"], reasons: [] };
+    fetchMock.mockImplementation(async (url, options = {}) => {
+      if (options.method === "POST" && JSON.parse(options.body).mode === "update") return jsonResponse({ combo: { id: "c1", name: "main" } });
+      if (options.method === "POST") return jsonResponse({ preview });
+      return jsonResponse(data);
+    });
+    // 把生成目标切换为“更新现有组合”。
+    const targetSelect = [...container.querySelectorAll("select")].find((select) => [...select.options].some((option) => option.value === "update"));
+    await act(async () => {
+      targetSelect.value = "update";
+      targetSelect.dispatchEvent(new window.Event("change", { bubbles: true }));
+    });
+    // 选择目标组合 c1。
+    await waitFor(() => [...container.querySelectorAll("select")].some((select) => [...select.options].some((option) => option.value === "c1")));
+    const comboTargetSelect = [...container.querySelectorAll("select")].find((select) => [...select.options].some((option) => option.value === "c1"));
+    await act(async () => {
+      comboTargetSelect.value = "c1";
+      comboTargetSelect.dispatchEvent(new window.Event("change", { bubbles: true }));
+    });
+    await waitFor(() => container.textContent.includes("将更新"));
+    await act(async () => buttonByText("高级档（80+）").click());
+    await waitFor(() => container.textContent.includes("更新组合 main"));
+    await act(async () => buttonByText("更新组合 main").click());
+    await waitFor(() => container.textContent.includes("组合已更新"));
+    const update = fetchMock.mock.calls.find(([, options]) => options.method === "POST" && JSON.parse(options.body).mode === "update");
+    expect(JSON.parse(update[1].body)).toMatchObject({
+      comboId: "c1",
+      expectedUpdatedAt: "2026-12-15T00:00:00.000Z",
+      confirmUpdate: true,
+      overwrite: true,
+      selectedModels: ["p/new"],
+      scoreTier: "advanced",
+    });
   });
 
   it("提前恢复动作发送 release，成功后重新加载并提示", async () => {
@@ -622,10 +663,10 @@ describe("optimizer panel", () => {
       if (options.method === "POST") return jsonResponse({ preview: { name: "optimizer-main", models: ["p/a"], reasons: [] } });
       return jsonResponse(data);
     });
-    await act(async () => buttonByText("生成预览").click());
+    await act(async () => buttonByText("高级档（80+）").click());
     const previewRequest = fetchMock.mock.calls.find(([, options]) => options.method === "POST");
-    // 目标能力固定 text，分数维度固定 composite。
-    expect(JSON.parse(previewRequest[1].body)).toMatchObject({ targetCapability: "text", scoreDimension: "composite" });
+    // 目标能力固定 text，分数维度固定 composite，档位随按钮提交。
+    expect(JSON.parse(previewRequest[1].body)).toMatchObject({ targetCapability: "text", scoreDimension: "composite", scoreTier: "advanced" });
   });
 
   it("规则卡片展示观察语义与路由命中证据", async () => {

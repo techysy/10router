@@ -437,5 +437,18 @@
   "Manual only": "Alleen handmatig",
   "≈ {hours} h": "≈ {hours} u",
   "Collapse section": "Sectie inklappen",
-  "Expand section": "Sectie uitklappen"
+  "Expand section": "Sectie uitklappen",
+  "Generate target": "Generatiedoel",
+  "Update existing combo": "Bestaande combo bijwerken",
+  "Target combo to update": "Bij te werken combo",
+  "Select a combo": "Selecteer een combo",
+  "Will update": "Wordt bijgewerkt",
+  "Members of the selected combo will be overwritten by this preview; name and other settings stay unchanged.": "Deze preview overschrijft de leden van de geselecteerde combo; naam en andere instellingen blijven ongewijzigd.",
+  "Quick tier (70–79)": "Snel niveau (70–79)",
+  "Advanced tier (80+)": "Gevorderd niveau (80+)",
+  "Auto tier (70+)": "Automatisch niveau (70+)",
+  "Update combo {name}": "Combo {name} bijwerken",
+  "Combo updated": "Combo bijgewerkt",
+  "Update failed": "Bijwerken mislukt",
+  "Two tiers by composite score: Quick 70–79 and Advanced 80+; Auto accepts both. Models below 70 never enter a combo. Preview never writes until you create or update.": "Twee niveaus op samengestelde score: Snel 70–79 en Gevorderd 80+; Automatisch accepteert beide. Modellen onder 70 komen er nooit in. De preview schrijft pas bij aanmaken of bijwerken."
 }

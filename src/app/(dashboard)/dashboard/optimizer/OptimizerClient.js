@@ -815,6 +815,12 @@ export default function OptimizerClient() {
   const [locallyDisabled, setLocallyDisabled] = useState(() => new Set());
   // 工作台成员数量策略，默认每个供应商代表之外增加两个不同名备用。
   const [memberPolicy, setMemberPolicy] = useState("2");
+  // 分数档位：fast 只收 70–79，advanced 只收 80+，auto 收 70+。
+  const [scoreTier, setScoreTier] = useState("advanced");
+  // 生成目标：新建组合或覆盖更新现有组合。
+  const [comboTarget, setComboTarget] = useState("create");
+  // 更新目标组合 id。
+  const [targetComboId, setTargetComboId] = useState("");
   // 生成标准：0 表示不按分数过滤，其余为最低综合分。
   const [comboMinScore, setComboMinScore] = useState("0");
   // 生成标准：每个供应商最多入选的模型数（含代表）。
@@ -1623,8 +1629,10 @@ export default function OptimizerClient() {
     });
   };
 
-  // 生成组合预览。
-  const generatePreview = () => {
+  // 生成组合预览；档位决定候选分数区间，未指定时沿用当前选择。
+  const generatePreview = (tier = scoreTier) => {
+    // 记录本次档位，供创建/更新请求复用。
+    setScoreTier(tier);
     const scope = buildWorkbenchRequest();
     if (!scope) return;
     setBusy("preview");
@@ -1635,6 +1643,8 @@ export default function OptimizerClient() {
         targetCapability: "text",
         // 分数维度固定综合；图片/音频由 Labs 的适配器默认模型配置处理。
         scoreDimension: SCORE_DIMENSION,
+        // 档位：fast 70–79 / advanced 80+ / auto 70+，低于 70 不进入组合。
+        scoreTier: tier,
         // all 是显式全量，其余值是供应商代表之外的额外备用数量。
         extraMembers: memberPolicy,
         // 生成标准：最低分、每供应商上限和组合总模型上限均可配置。
@@ -1652,6 +1662,7 @@ export default function OptimizerClient() {
         setPreviewRequest({
           targetCapability: "text",
           scoreDimension: SCORE_DIMENSION,
+          scoreTier: tier,
           extraMembers: memberPolicy,
           minScore: Number(comboMinScore) || 0,
           maxPerProvider: Number(comboMaxPerProvider) || undefined,
@@ -1693,6 +1704,37 @@ export default function OptimizerClient() {
       .finally(() => setBusy(""));
   };
 
+  // 覆盖更新现有组合：用预览成员完整替换目标成员，名称保持原样。
+  const updateExistingCombo = () => {
+    // 读取目标组合，必须带版本号避免覆盖他人并发修改。
+    const target = (data?.combos || []).find((combo) => combo.id === targetComboId);
+    if (!target || !preview?.models?.length || !previewRequest) return;
+    setBusy("update-combo");
+    request("/api/optimizer/generate", {
+      method: "POST",
+      body: JSON.stringify({
+        mode: "update",
+        comboId: target.id,
+        // 服务端用 updatedAt 做乐观并发校验。
+        expectedUpdatedAt: target.updatedAt,
+        confirmUpdate: true,
+        // 覆盖：未入选的旧成员会被移除，而不是追加到末尾。
+        overwrite: true,
+        ...previewRequest,
+        selectedModels: preview.models,
+        name: target.name,
+      }),
+    })
+      .then((payload) => {
+        notify("success", `${translate("Combo updated")} ${payload.combo.name}`, translate("Combo updated"));
+        setPreview(null);
+        setPreviewRequest(null);
+        return load({ silent: true });
+      })
+      .catch((error) => notify("error", error.message, translate("Update failed")))
+      .finally(() => setBusy(""));
+  };
+
   // 重新进行首次加载，用于加载失败后的重试。
   const retryLoad = () => {
     setLoading(true);
@@ -1701,6 +1743,8 @@ export default function OptimizerClient() {
 
   // 组合列表在缺省时复用稳定空数组。
   const combos = data?.combos || EMPTY_ARRAY;
+  // 当前选择的更新目标；未选择或新建模式下为 null。
+  const targetCombo = comboTarget === "update" ? combos.find((combo) => combo.id === targetComboId) || null : null;
   // 已保存的授权名单才是后端实际使用的范围，未保存草稿不参与工作台请求。
   const authorizedComboNames = savedSettings?.comboNames || EMPTY_ARRAY;
   // 已授权组合的成员模型，用于展示工作台范围和模型目录。
@@ -2833,7 +2877,7 @@ export default function OptimizerClient() {
           <CollapsibleCard
             title={translate("Generate Combos by Score")}
             icon="auto_awesome"
-            description={translate('Picks models by assessment score and drafts three tiers: minimal, balanced, full. Preview never writes to the database; only "Create" saves.')}
+            description={translate("Two tiers by composite score: Quick 70–79 and Advanced 80+; Auto accepts both. Models below 70 never enter a combo. Preview never writes until you create or update.")}
             action={<Badge>{translate("Placed below, full width")}</Badge>}
           >
             <div className="space-y-3">
@@ -2848,6 +2892,7 @@ export default function OptimizerClient() {
                   <input
                     className={inputClassName}
                     value={comboName}
+                    disabled={comboTarget === "update"}
                     placeholder={translate("Auto-generate when empty")}
                     onChange={(event) => {
                       const value = event.target.value;
@@ -2858,6 +2903,45 @@ export default function OptimizerClient() {
                   />
                 </Field>
               </div>
+              {/* 生成目标：新建或覆盖更新现有组合。 */}
+              <div className="grid gap-3 sm:grid-cols-2">
+                <Field label={translate("Generate target")}>
+                  <select
+                    className={inputClassName}
+                    value={comboTarget}
+                    onChange={(event) => {
+                      setComboTarget(event.target.value);
+                      setTargetComboId("");
+                      clearPreview();
+                    }}
+                  >
+                    <option value="create">{translate("Create as new combo")}</option>
+                    <option value="update">{translate("Update existing combo")}</option>
+                  </select>
+                </Field>
+                {comboTarget === "update" ? (
+                  <Field label={translate("Target combo to update")} hint={translate("Members of the selected combo will be overwritten by this preview; name and other settings stay unchanged.")}>
+                    <select
+                      className={inputClassName}
+                      value={targetComboId}
+                      onChange={(event) => {
+                        setTargetComboId(event.target.value);
+                        clearPreview();
+                      }}
+                    >
+                      <option value="">{translate("Select a combo")}</option>
+                      {combos.map((combo) => (
+                        <option key={combo.id} value={combo.id}>{combo.name} ({combo.models?.length || 0})</option>
+                      ))}
+                    </select>
+                  </Field>
+                ) : null}
+              </div>
+              {comboTarget === "update" && targetCombo ? (
+                <div className="rounded-xl border border-brand-500/20 bg-brand-500/5 px-3 py-2 text-[11px] leading-5 text-brand-700 dark:text-brand-300">
+                  {translate("Will update")}: <span className="font-medium">{targetCombo.name}</span> · {targetCombo.models?.length || 0} {translate("models")}
+                </div>
+              ) : null}
               {/* 生成标准：过滤越界/禁用/不可达之后，再按最低分、每供应商上限和总数上限裁剪。 */}
               <div className="grid gap-3 sm:grid-cols-3">
                 <Field label={translate("Minimum score")} hint={translate("0 disables the score filter")}>
@@ -2935,28 +3019,28 @@ export default function OptimizerClient() {
                 )
               )}
 
-              {/* 三档生成按钮（快速/高级/自动） */}
+              {/* 两个分数档位 + 自动档：快速 70–79、高级 80+、自动 70+，低于 70 不参与。 */}
               <div className="rounded-xl border border-border-subtle bg-surface-2/40 p-3">
                 <p className="mb-2 text-[11px] font-medium text-text-muted">{translate("Choose a tier:")}</p>
                 <div className="grid gap-2 sm:grid-cols-3">
                   {[
-                    { value: "0", label: translate("Quick: minimal"), hint: translate("Provider representative only") },
-                    // 高级档按钮文字包含 "生成预览"，让测试的 buttonByText 能匹配。
-                    { value: "2", label: translate("Generate preview (Advanced: balanced)"), hint: translate("Rep + 2 backups") },
-                    { value: "all", label: translate("Auto: full"), hint: translate("All qualified candidates") },
+                    { value: "fast", label: translate("Quick tier (70–79)") },
+                    { value: "advanced", label: translate("Advanced tier (80+)") },
+                    { value: "auto", label: translate("Auto tier (70+)") },
                   ].map((option) => (
                     <button
                       key={option.value}
                       type="button"
                       disabled={busy === "preview"}
-                      className="rounded-lg border border-border bg-surface px-3 py-2 text-left text-xs transition hover:border-brand-500/50 hover:bg-brand-500/5 disabled:opacity-50"
+                      aria-pressed={scoreTier === option.value}
+                      className={`rounded-lg border bg-surface px-3 py-2 text-left text-xs transition hover:border-brand-500/50 hover:bg-brand-500/5 disabled:opacity-50 ${scoreTier === option.value ? "border-brand-500/60 ring-1 ring-brand-500/30" : "border-border"}`}
                       onClick={() => {
-                        setMemberPolicy(option.value);
-                        generatePreview();
+                        // 两个档位都沿用现有每供应商/总数上限，额外备用固定为默认值。
+                        setMemberPolicy("2");
+                        generatePreview(option.value);
                       }}
                     >
                       <div className="font-medium text-text-main">{option.label}</div>
-                      <div className="mt-0.5 text-[10px] text-text-muted">{option.hint}</div>
                     </button>
                   ))}
                 </div>
@@ -3004,9 +3088,20 @@ export default function OptimizerClient() {
                       </div>
                     ))}
                   </div>
-                  <Button fullWidth loading={busy === "create-combo"} disabled={!preview.models?.length || !!preview.nameError} onClick={createCombo}>
-                    {preview.name?.trim() ? translate("Create as new combo") : translate("Create with auto name")}
-                  </Button>
+                  {comboTarget === "update" ? (
+                    <Button
+                      fullWidth
+                      loading={busy === "update-combo"}
+                      disabled={!preview.models?.length || !targetCombo}
+                      onClick={updateExistingCombo}
+                    >
+                      {targetCombo ? translateTemplate("Update combo {name}", { name: targetCombo.name }) : translate("Select a combo")}
+                    </Button>
+                  ) : (
+                    <Button fullWidth loading={busy === "create-combo"} disabled={!preview.models?.length || !!preview.nameError} onClick={createCombo}>
+                      {preview.name?.trim() ? translate("Create as new combo") : translate("Create with auto name")}
+                    </Button>
+                  )}
                 </div>
               ) : (
                 <div className="rounded-xl border border-dashed border-border px-4 py-6 text-center text-xs leading-5 text-text-muted">

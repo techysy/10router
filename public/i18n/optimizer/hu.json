@@ -437,5 +437,18 @@
   "Manual only": "Csak manuális",
   "≈ {hours} h": "≈ {hours} óra",
   "Collapse section": "Szakasz összecsukása",
-  "Expand section": "Szakasz kinyitása"
+  "Expand section": "Szakasz kinyitása",
+  "Generate target": "Generálási cél",
+  "Update existing combo": "Meglévő kombináció frissítése",
+  "Target combo to update": "Frissítendő kombináció",
+  "Select a combo": "Válassz kombinációt",
+  "Will update": "Frissülni fog",
+  "Members of the selected combo will be overwritten by this preview; name and other settings stay unchanged.": "Ez az előnézet felülírja a kiválasztott kombináció tagjait; a név és más beállítások változatlanok.",
+  "Quick tier (70–79)": "Gyors szint (70–79)",
+  "Advanced tier (80+)": "Haladó szint (80+)",
+  "Auto tier (70+)": "Automatikus szint (70+)",
+  "Update combo {name}": "Kombináció frissítése: {name}",
+  "Combo updated": "Kombináció frissítve",
+  "Update failed": "A frissítés sikertelen",
+  "Two tiers by composite score: Quick 70–79 and Advanced 80+; Auto accepts both. Models below 70 never enter a combo. Preview never writes until you create or update.": "Két szint összesített pont szerint: Gyors 70–79 és Haladó 80+; Az Automatikus mindkettőt elfogadja. 70 alatti modellek soha nem kerülnek be. Az előnézet csak létrehozáskor vagy frissítéskor ír."
 }

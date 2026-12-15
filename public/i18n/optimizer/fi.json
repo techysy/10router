@@ -437,5 +437,18 @@
   "Manual only": "Vain manuaalinen",
   "≈ {hours} h": "≈ {hours} h",
   "Collapse section": "Kutista osio",
-  "Expand section": "Laajenna osio"
+  "Expand section": "Laajenna osio",
+  "Generate target": "Luontikohde",
+  "Update existing combo": "Päivitä olemassa oleva yhdistelmä",
+  "Target combo to update": "Päivitettävä yhdistelmä",
+  "Select a combo": "Valitse yhdistelmä",
+  "Will update": "Päivitetään",
+  "Members of the selected combo will be overwritten by this preview; name and other settings stay unchanged.": "Tämä esikatselu korvaa valitun yhdistelmän jäsenet; nimi ja muut asetukset säilyvät.",
+  "Quick tier (70–79)": "Nopea taso (70–79)",
+  "Advanced tier (80+)": "Edistynyt taso (80+)",
+  "Auto tier (70+)": "Automaattinen taso (70+)",
+  "Update combo {name}": "Päivitä yhdistelmä {name}",
+  "Combo updated": "Yhdistelmä päivitetty",
+  "Update failed": "Päivitys epäonnistui",
+  "Two tiers by composite score: Quick 70–79 and Advanced 80+; Auto accepts both. Models below 70 never enter a combo. Preview never writes until you create or update.": "Kaksi tasoa kokonaispisteiden mukaan: Nopea 70–79 ja Edistynyt 80+; Automaattinen hyväksyy molemmat. Alle 70:n mallit eivät tule mukaan. Esikatselu tallentaa vasta luotaessa tai päivitettäessä."
 }

@@ -437,5 +437,18 @@
   "Manual only": "Kun manuelt",
   "≈ {hours} h": "≈ {hours} t",
   "Collapse section": "Skjul afsnit",
-  "Expand section": "Vis afsnit"
+  "Expand section": "Vis afsnit",
+  "Generate target": "Genereringsmål",
+  "Update existing combo": "Opdater eksisterende combo",
+  "Target combo to update": "Combo der skal opdateres",
+  "Select a combo": "Vælg en combo",
+  "Will update": "Opdateres",
+  "Members of the selected combo will be overwritten by this preview; name and other settings stay unchanged.": "Denne forhåndsvisning overskriver medlemmerne i den valgte combo; navn og andre indstillinger ændres ikke.",
+  "Quick tier (70–79)": "Hurtigt niveau (70–79)",
+  "Advanced tier (80+)": "Avanceret niveau (80+)",
+  "Auto tier (70+)": "Automatisk niveau (70+)",
+  "Update combo {name}": "Opdater combo {name}",
+  "Combo updated": "Combo opdateret",
+  "Update failed": "Opdatering mislykkedes",
+  "Two tiers by composite score: Quick 70–79 and Advanced 80+; Auto accepts both. Models below 70 never enter a combo. Preview never writes until you create or update.": "To niveauer efter samlet score: Hurtig 70–79 og Avanceret 80+; Automatisk accepterer begge. Modeller under 70 kommer aldrig ind. Forhåndsvisningen gemmer først ved opret eller opdater."
 }

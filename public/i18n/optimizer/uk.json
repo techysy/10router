@@ -437,5 +437,18 @@
   "Manual only": "Лише вручну",
   "≈ {hours} h": "≈ {hours} год",
   "Collapse section": "Згорнути розділ",
-  "Expand section": "Розгорнути розділ"
+  "Expand section": "Розгорнути розділ",
+  "Generate target": "Ціль генерації",
+  "Update existing combo": "Оновити наявну комбінацію",
+  "Target combo to update": "Комбінація для оновлення",
+  "Select a combo": "Виберіть комбінацію",
+  "Will update": "Буде оновлено",
+  "Members of the selected combo will be overwritten by this preview; name and other settings stay unchanged.": "Цей попередній перегляд замінить учасників вибраної комбінації; назва та інші налаштування не зміняться.",
+  "Quick tier (70–79)": "Швидкий рівень (70–79)",
+  "Advanced tier (80+)": "Розширений рівень (80+)",
+  "Auto tier (70+)": "Автоматичний рівень (70+)",
+  "Update combo {name}": "Оновити комбінацію {name}",
+  "Combo updated": "Комбінацію оновлено",
+  "Update failed": "Не вдалося оновити",
+  "Two tiers by composite score: Quick 70–79 and Advanced 80+; Auto accepts both. Models below 70 never enter a combo. Preview never writes until you create or update.": "Два рівні за підсумковим балом: Швидкий 70–79 і Розширений 80+; Авто приймає обидва. Моделі нижче 70 не потрапляють. Попередній перегляд не зберігає до створення чи оновлення."
 }

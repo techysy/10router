@@ -437,5 +437,18 @@
   "Manual only": "Solo manual",
   "≈ {hours} h": "≈ {hours} h",
   "Collapse section": "Contraer sección",
-  "Expand section": "Expandir sección"
+  "Expand section": "Expandir sección",
+  "Generate target": "Destino de generación",
+  "Update existing combo": "Actualizar combo existente",
+  "Target combo to update": "Combo a actualizar",
+  "Select a combo": "Selecciona un combo",
+  "Will update": "Se actualizará",
+  "Members of the selected combo will be overwritten by this preview; name and other settings stay unchanged.": "Esta vista previa sobrescribirá los miembros del combo seleccionado; el nombre y otros ajustes no cambian.",
+  "Quick tier (70–79)": "Nivel rápido (70–79)",
+  "Advanced tier (80+)": "Nivel avanzado (80+)",
+  "Auto tier (70+)": "Nivel automático (70+)",
+  "Update combo {name}": "Actualizar combo {name}",
+  "Combo updated": "Combo actualizado",
+  "Update failed": "Error al actualizar",
+  "Two tiers by composite score: Quick 70–79 and Advanced 80+; Auto accepts both. Models below 70 never enter a combo. Preview never writes until you create or update.": "Dos niveles por puntuación compuesta: Rápido 70–79 y Avanzado 80+; Automático acepta ambos. Los modelos por debajo de 70 nunca entran. La vista previa no guarda hasta crear o actualizar."
 }

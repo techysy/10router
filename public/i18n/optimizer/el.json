@@ -437,5 +437,18 @@
   "Manual only": "Μόνο χειροκίνητα",
   "≈ {hours} h": "≈ {hours} ώρ.",
   "Collapse section": "Σύμπτυξη ενότητας",
-  "Expand section": "Ανάπτυξη ενότητας"
+  "Expand section": "Ανάπτυξη ενότητας",
+  "Generate target": "Στόχος δημιουργίας",
+  "Update existing combo": "Ενημέρωση υπάρχοντος συνδυασμού",
+  "Target combo to update": "Συνδυασμός προς ενημέρωση",
+  "Select a combo": "Επιλέξτε συνδυασμό",
+  "Will update": "Θα ενημερωθεί",
+  "Members of the selected combo will be overwritten by this preview; name and other settings stay unchanged.": "Η προεπισκόπηση θα αντικαταστήσει τα μέλη του επιλεγμένου συνδυασμού· το όνομα και άλλες ρυθμίσεις παραμένουν.",
+  "Quick tier (70–79)": "Γρήγορο επίπεδο (70–79)",
+  "Advanced tier (80+)": "Προχωρημένο επίπεδο (80+)",
+  "Auto tier (70+)": "Αυτόματο επίπεδο (70+)",
+  "Update combo {name}": "Ενημέρωση συνδυασμού {name}",
+  "Combo updated": "Ο συνδυασμός ενημερώθηκε",
+  "Update failed": "Η ενημέρωση απέτυχε",
+  "Two tiers by composite score: Quick 70–79 and Advanced 80+; Auto accepts both. Models below 70 never enter a combo. Preview never writes until you create or update.": "Δύο επίπεδα βάσει σύνθετης βαθμολογίας: Γρήγορο 70–79 και Προχωρημένο 80+· το Αυτόματο δέχεται και τα δύο. Μοντέλα κάτω από 70 δεν μπαίνουν ποτέ. Η προεπισκόπηση γράφει μόνο κατά τη δημιουργία ή ενημέρωση."
 }
