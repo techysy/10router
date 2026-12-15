@@ -10,6 +10,7 @@
     "dev": "powershell -NoProfile -Command \"Remove-Item -Recurse -Force .next -ErrorAction SilentlyContinue\" ; next dev --port 20127",
     "dev:webpack": "powershell -NoProfile -Command \"Remove-Item -Recurse -Force .next -ErrorAction SilentlyContinue\" ; next dev --webpack --port 20127",
     "build": "node --max-old-space-size=24576 node_modules/next/dist/bin/next build --webpack",
+    "prod": "npm run build && node custom-server.js --port 20128",
     "prebuild:fpk": "node scripts/sync-manifest-version.mjs",
     "postbuild": "node scripts/copy-standalone-assets.mjs",
     "postbuild:bun": "node scripts/copy-standalone-assets.mjs",
