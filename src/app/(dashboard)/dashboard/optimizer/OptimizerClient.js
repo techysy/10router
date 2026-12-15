@@ -1,7 +1,7 @@
 "use client";
 
 // 自动优化面板：基础设置、请求策略、运行记录和模型工具。
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useId, useMemo, useRef, useState } from "react";
 // 组合页链接用于空状态引导。
 // 运行时国际化：translate 找不到 key 时原样返回。
 import { translate as translateRuntime, onLocaleChange } from "@/i18n/runtime";
@@ -20,6 +20,8 @@ import { useNotificationStore } from "@/store/notificationStore";
 import Modal, { ConfirmModal } from "@/shared/components/Modal";
 // 可达性结果展示 + 默认基座分 fallback（用于适配器候选筛选与模型评分）。
 import { aggregateModelCapabilityScores, buildCapabilityScores } from "@/lib/optimizer/capabilityScore";
+// 复用统一的禁用判断，历史评估里残留的模型也能识别出已被手动禁用。
+import { isModelDisabled } from "@/lib/optimizer/modelIdentity";
 
 // 后端固定错误消息：中文原文对应英文语义 key，再由语言包翻译成当前语言。
 const SERVER_MESSAGE_KEYS = {
@@ -409,25 +411,67 @@ function latestTextAssessments(assessments) {
 const inputClassName =
   "h-9 w-full rounded-lg border border-border bg-surface-2/60 px-3 text-sm text-text-main outline-none transition focus:border-brand-500/60 focus:ring-2 focus:ring-brand-500/10 disabled:cursor-not-allowed disabled:opacity-50";
 
-// 通用卡片容器。
-function Card({ title, description, icon, action, children }) {
+// 统一的可折叠卡片：默认展开，点击标题栏收起，只保留标题和一行摘要。
+function CollapsibleCard({ title, description, icon, action, summary, children }) {
+  // 是否展开；默认全部展开，避免用户进来就看到空白。
+  const [open, setOpen] = useState(true);
+  // 内容区和标题区的稳定 id，用于 aria-controls / aria-labelledby。
+  const contentId = useId();
+  const headingId = useId();
+  // 标题栏和右侧箭头共用同一个开合动作。
+  const toggle = () => setOpen((current) => !current);
   return (
     <section className="rounded-2xl border border-border bg-surface p-4 shadow-sm sm:p-5">
-      <div className="mb-4 flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
-        <div className="flex min-w-0 items-start gap-3">
+      <div className={`flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between ${open ? "mb-4" : ""}`}>
+        <div
+          role="button"
+          tabIndex={0}
+          className="flex min-w-0 cursor-pointer items-start gap-3 rounded-lg text-left outline-none focus-visible:ring-2 focus-visible:ring-brand-500/40"
+          aria-expanded={open}
+          aria-controls={contentId}
+          onClick={toggle}
+          onKeyDown={(event) => {
+            // 键盘 Enter/Space 与点击行为一致。
+            if (event.key === "Enter" || event.key === " ") {
+              event.preventDefault();
+              toggle();
+            }
+          }}
+        >
           {icon ? (
             <div className="flex size-9 shrink-0 items-center justify-center rounded-[10px] bg-surface-2 text-text-muted">
               <span className="material-symbols-outlined text-[20px]">{icon}</span>
             </div>
           ) : null}
           <div className="min-w-0">
-            <h2 className="text-base font-semibold text-text-main">{title}</h2>
-            {description ? <p className="mt-1 max-w-2xl text-xs leading-5 text-text-muted">{description}</p> : null}
+            <h2 id={headingId} className="text-base font-semibold text-text-main">{title}</h2>
+            {description ? (
+              <p className={`mt-1 max-w-2xl text-xs leading-5 text-text-muted ${open ? "" : "line-clamp-1"}`}>
+                {open ? description : (summary || description)}
+              </p>
+            ) : null}
           </div>
         </div>
-        {action ? <div className="flex shrink-0 flex-wrap items-center gap-2">{action}</div> : null}
+        <div className="flex shrink-0 flex-wrap items-center gap-2">
+          {action}
+          {/* 箭头仅做视觉提示，标题栏本身即可键盘操作（Enter/Space）。 */}
+          <button
+            type="button"
+            className="flex size-8 items-center justify-center rounded-lg text-text-muted outline-none transition hover:bg-surface-2 hover:text-text-main focus-visible:ring-2 focus-visible:ring-brand-500/40"
+            aria-expanded={open}
+            aria-controls={contentId}
+            aria-label={open ? translate("Collapse section") : translate("Expand section")}
+            title={open ? translate("Collapse section") : translate("Expand section")}
+            onClick={toggle}
+          >
+            <span className={`material-symbols-outlined text-[20px] transition-transform ${open ? "" : "-rotate-90"}`}>expand_more</span>
+          </button>
+        </div>
       </div>
-      {children}
+      {/* 收起时保留 DOM，避免丢失表单输入；hidden 同时让内容对辅助技术不可见。 */}
+      <div id={contentId} role="region" aria-labelledby={headingId} hidden={!open}>
+        {children}
+      </div>
     </section>
   );
 }
@@ -642,7 +686,10 @@ function GroupedModelGrid({ items, emptyText, renderItem, columns = "sm:grid-col
         <div key={provider}>
           <div className="mb-1 flex items-center gap-2 text-[11px] text-text-muted">
             <span className="font-medium text-text-main">{provider}</span>
-            <span className="rounded bg-surface-3 px-1.5 py-0.5 tabular-nums">{list.length}</span>
+            {/* 分组计数只统计启用模型；展示已禁用项时用 启用/总数 标明。 */}
+            <span className="rounded bg-surface-3 px-1.5 py-0.5 tabular-nums">
+              {list.filter((item) => !item.disabled).length}{list.some((item) => item.disabled) ? `/${list.length}` : ""}
+            </span>
           </div>
           <div className={`grid grid-cols-1 gap-1.5 ${columns}`}>
             {list.map((item) => renderItem(item))}
@@ -764,8 +811,16 @@ export default function OptimizerClient() {
   const [scoreEditor, setScoreEditor] = useState(null);
   // 是否显示已禁用模型，便于一键重新启用。
   const [showDisabledProbe, setShowDisabledProbe] = useState(false);
+  // 本次会话内刚禁用的模型：立即从列表和批量操作中排除，不等下一次加载。
+  const [locallyDisabled, setLocallyDisabled] = useState(() => new Set());
   // 工作台成员数量策略，默认每个供应商代表之外增加两个不同名备用。
   const [memberPolicy, setMemberPolicy] = useState("2");
+  // 分数档位：fast 只收 70–79，advanced 只收 80+，auto 收 70+。
+  const [scoreTier, setScoreTier] = useState("advanced");
+  // 生成目标：新建组合或覆盖更新现有组合。
+  const [comboTarget, setComboTarget] = useState("create");
+  // 更新目标组合 id。
+  const [targetComboId, setTargetComboId] = useState("");
   // 生成标准：0 表示不按分数过滤，其余为最低综合分。
   const [comboMinScore, setComboMinScore] = useState("0");
   // 生成标准：每个供应商最多入选的模型数（含代表）。
@@ -1234,7 +1289,7 @@ export default function OptimizerClient() {
   // 启动模型评估。
   const evaluate = async () => {
     // 禁用或不在当前可路由目录中的模型不能发起计费探针；服务端还会再次校验。
-    const enabledIds = new Set((data?.models || []).filter((model) => !model.disabled).map((model) => model.id));
+    const enabledIds = new Set((data?.models || []).filter((model) => !model.disabled && !locallyDisabled.has(model.id)).map((model) => model.id));
     const runnableModels = selectedModels.filter((id) => enabledIds.has(id));
     if (!runnableModels.length) {
       notify("error", translate("Select at least one enabled model first"), translate("Cannot start the evaluation"));
@@ -1270,7 +1325,7 @@ export default function OptimizerClient() {
   // 全部探测：分批循环所有启用模型，显示总进度，支持取消和单批失败继续。
   const evaluateAll = async () => {
     // 只探测当前可路由且未手动禁用的模型。
-    const enabledIds = (data?.models || []).filter((model) => !model.disabled).map((model) => model.id);
+    const enabledIds = (data?.models || []).filter((model) => !model.disabled && !locallyDisabled.has(model.id)).map((model) => model.id);
     if (!enabledIds.length) {
       notify("error", translate("Select at least one enabled model first"), translate("Cannot start the evaluation"));
       return;
@@ -1497,6 +1552,13 @@ export default function OptimizerClient() {
       } else {
         await request("/api/models/disabled", { method: "POST", body: JSON.stringify({ providerAlias, ids: [leafName] }) });
       }
+      // 禁用后立即在本地标记，列表和批量操作马上排除；启用后解除本地标记。
+      setLocallyDisabled((current) => {
+        const next = new Set(current);
+        if (shouldEnable) next.delete(model.id);
+        else next.add(model.id);
+        return next;
+      });
       // 禁用后从探针勾选中移除，避免下次误提交。
       if (!shouldEnable) setSelectedModels((current) => current.filter((id) => id !== model.id));
       notify("success", shouldEnable ? translate("Model enabled") : translate("Model disabled"));
@@ -1567,8 +1629,10 @@ export default function OptimizerClient() {
     });
   };
 
-  // 生成组合预览。
-  const generatePreview = () => {
+  // 生成组合预览；档位决定候选分数区间，未指定时沿用当前选择。
+  const generatePreview = (tier = scoreTier) => {
+    // 记录本次档位，供创建/更新请求复用。
+    setScoreTier(tier);
     const scope = buildWorkbenchRequest();
     if (!scope) return;
     setBusy("preview");
@@ -1579,6 +1643,8 @@ export default function OptimizerClient() {
         targetCapability: "text",
         // 分数维度固定综合；图片/音频由 Labs 的适配器默认模型配置处理。
         scoreDimension: SCORE_DIMENSION,
+        // 档位：fast 70–79 / advanced 80+ / auto 70+，低于 70 不进入组合。
+        scoreTier: tier,
         // all 是显式全量，其余值是供应商代表之外的额外备用数量。
         extraMembers: memberPolicy,
         // 生成标准：最低分、每供应商上限和组合总模型上限均可配置。
@@ -1596,6 +1662,7 @@ export default function OptimizerClient() {
         setPreviewRequest({
           targetCapability: "text",
           scoreDimension: SCORE_DIMENSION,
+          scoreTier: tier,
           extraMembers: memberPolicy,
           minScore: Number(comboMinScore) || 0,
           maxPerProvider: Number(comboMaxPerProvider) || undefined,
@@ -1637,6 +1704,37 @@ export default function OptimizerClient() {
       .finally(() => setBusy(""));
   };
 
+  // 覆盖更新现有组合：用预览成员完整替换目标成员，名称保持原样。
+  const updateExistingCombo = () => {
+    // 读取目标组合，必须带版本号避免覆盖他人并发修改。
+    const target = (data?.combos || []).find((combo) => combo.id === targetComboId);
+    if (!target || !preview?.models?.length || !previewRequest) return;
+    setBusy("update-combo");
+    request("/api/optimizer/generate", {
+      method: "POST",
+      body: JSON.stringify({
+        mode: "update",
+        comboId: target.id,
+        // 服务端用 updatedAt 做乐观并发校验。
+        expectedUpdatedAt: target.updatedAt,
+        confirmUpdate: true,
+        // 覆盖：未入选的旧成员会被移除，而不是追加到末尾。
+        overwrite: true,
+        ...previewRequest,
+        selectedModels: preview.models,
+        name: target.name,
+      }),
+    })
+      .then((payload) => {
+        notify("success", `${translate("Combo updated")} ${payload.combo.name}`, translate("Combo updated"));
+        setPreview(null);
+        setPreviewRequest(null);
+        return load({ silent: true });
+      })
+      .catch((error) => notify("error", error.message, translate("Update failed")))
+      .finally(() => setBusy(""));
+  };
+
   // 重新进行首次加载，用于加载失败后的重试。
   const retryLoad = () => {
     setLoading(true);
@@ -1645,6 +1743,8 @@ export default function OptimizerClient() {
 
   // 组合列表在缺省时复用稳定空数组。
   const combos = data?.combos || EMPTY_ARRAY;
+  // 当前选择的更新目标；未选择或新建模式下为 null。
+  const targetCombo = comboTarget === "update" ? combos.find((combo) => combo.id === targetComboId) || null : null;
   // 已保存的授权名单才是后端实际使用的范围，未保存草稿不参与工作台请求。
   const authorizedComboNames = savedSettings?.comboNames || EMPTY_ARRAY;
   // 已授权组合的成员模型，用于展示工作台范围和模型目录。
@@ -1712,15 +1812,17 @@ export default function OptimizerClient() {
   const probeView = useMemo(() => {
     const merged = new Map();
     for (const model of modelOptions) {
-      merged.set(model.id, { ...model, assessment: latestReachability.get(model.id) || null });
+      merged.set(model.id, { ...model, disabled: model.disabled || locallyDisabled.has(model.id), assessment: latestReachability.get(model.id) || null });
     }
     for (const [modelId, assessment] of latestReachability) {
       if (merged.has(modelId)) continue;
+      // 历史评估残留、但已不在可路由目录中的模型，可能正是被手动禁用的模型；按禁用表还原状态。
+      const disabled = locallyDisabled.has(modelId) || isModelDisabled(data?.disabledModels, modelId);
       merged.set(modelId, {
         id: modelId,
         provider: modelId.split("/")[0],
         authorized: false,
-        disabled: false,
+        disabled,
         assessment,
       });
     }
@@ -1735,7 +1837,7 @@ export default function OptimizerClient() {
       .filter((model) => showDisabledProbe || !model.disabled)
       .filter((model) => !keyword || model.id.toLowerCase().includes(keyword));
     return { cards, hiddenDisabledCount };
-  }, [modelOptions, probeQuery, latestReachability, showDisabledProbe, capabilityScoresFor]);
+  }, [modelOptions, probeQuery, latestReachability, showDisabledProbe, capabilityScoresFor, locallyDisabled, data?.disabledModels]);
   const probeCards = probeView.cards;
 
   // 运行记录和统计数据。
@@ -1832,11 +1934,12 @@ export default function OptimizerClient() {
 
       {activeTab === "general" ? (
         <div className="space-y-5">
-          <Card
+          <CollapsibleCard
             title={translate("AI Analysis and Automation")}
             icon="auto_graph"
             description={translate("Scheduled analysis of redacted logs generates suggestions. The AI master switch controls background scheduled analysis and temporary AI actions; it does not disable manual request policies and does not affect manual immediate analysis.")}
             action={<Badge tone={settings.enabled ? "brand" : "neutral"}>{settings.enabled ? translate("Scheduled analysis on") : translate("Scheduled analysis off")}</Badge>}
+            summary={`${settings.enabled ? translate("Scheduled analysis on") : translate("Scheduled analysis off")} · ${settings.analysisIntervalMinutes} ${translate("min")}`}
           >
             <div className="space-y-5">
               <div className={`rounded-xl border p-3 transition-colors ${settings.enabled ? "border-brand-500/30 bg-brand-500/5" : "border-border bg-surface-2/30"}`}>
@@ -1851,7 +1954,7 @@ export default function OptimizerClient() {
               <div className="grid gap-5 lg:grid-cols-2">
                 <div className="space-y-3">
                   <div className="text-xs font-semibold text-text-main">{translate("Analysis mode")}</div>
-                  <Field label={translate("AI analysis model")} hint={translate("Leave empty to use deterministic rules only; manual immediate analysis also uses this model.")}>
+                  <Field label={translate("AI analysis model")} hint={translate("Each scheduled run calls the analysis model at most once (up to 1200 output tokens). With no AI model configured, only local rules run and no tokens are consumed.")}>
                     <input
                       list="optimizer-router-model-options"
                       className={inputClassName}
@@ -1860,21 +1963,29 @@ export default function OptimizerClient() {
                       placeholder={translate("e.g. provider/model, or leave empty")}
                     />
                   </Field>
-                  <Field label={translate("Scheduled analysis interval")} hint={translate("Used only for background automatic analysis, from 1 minute to 7 days; manual immediate analysis is not limited by this interval.")}>
+                  <Field label={translate("Scheduled analysis interval")} hint={translate("Default 360 minutes (6 hours); minimum 15 minutes, maximum 10080 minutes (7 days). Longer intervals consume fewer tokens.")}>
                     <div className="relative">
                       <input
                         type="number"
-                        min="1"
+                        min="15"
                         max="10080"
                         className={`${inputClassName} pr-12`}
                         value={settings.analysisIntervalMinutes}
-                        disabled={!settings.enabled}
+                        disabled={!settings.enabled || settings.analysisScheduleEnabled === false}
                         onChange={(event) => updateSetting("analysisIntervalMinutes", Number(event.target.value))}
-                        onBlur={() => updateSetting("analysisIntervalMinutes", Math.max(1, Number(settings.analysisIntervalMinutes) || 1))}
+                        onBlur={() => updateSetting("analysisIntervalMinutes", Math.min(10080, Math.max(15, Number(settings.analysisIntervalMinutes) || 360)))}
                       />
                       <span className="pointer-events-none absolute right-3 top-1/2 -translate-y-1/2 text-[11px] text-text-muted">{translate("min")}</span>
                     </div>
+                    <span className="mt-1 block text-[11px] text-text-muted">{translateTemplate("≈ {hours} h", { hours: Math.round((Number(settings.analysisIntervalMinutes) || 360) / 60 * 10) / 10 })}</span>
                   </Field>
+                  <Toggle
+                    checked={settings.analysisScheduleEnabled !== false}
+                    disabled={!settings.enabled}
+                    onChange={(value) => updateSetting("analysisScheduleEnabled", value)}
+                    label={translate("Scheduled analysis (background)")}
+                    description={translate("Turn off to analyze only when you click Analyze now; action expiry and runtime refresh still run.")}
+                  />
                 </div>
 
                 <div className="space-y-3">
@@ -1910,7 +2021,11 @@ export default function OptimizerClient() {
                 <StatCard label={translate("Active actions")} value={`${runtime.activeActions || 0}`} hint={`${assessments.length} ${translate("latest capability assessments")}`} tone={runtime.activeActions ? "amber" : "neutral"} />
                 <StatCard label={translate("Analysis task")} value={runtime.analysisRunning ? translate("Analyzing") : translate("Idle")} hint={runtime.analysisRunning ? translate("The summary refreshes automatically when it finishes") : translate("Only one analysis task runs at a time")} tone={runtime.analysisRunning ? "amber" : "green"} />
                 <StatCard label={translate("Last scheduler check")} value={formatRelative(scheduler.lastTick, clock)} hint={formatTime(scheduler.lastTick)} />
-                <StatCard label={translate("Next scheduled analysis")} value={settings.enabled ? formatRelative(scheduler.nextRunAt, clock) : translate("Not scheduled")} hint={settings.enabled ? formatTime(scheduler.nextRunAt) : translate("The AI master switch is off")} />
+                <StatCard
+                  label={translate("Next scheduled analysis")}
+                  value={!settings.enabled ? translate("Not scheduled") : settings.analysisScheduleEnabled === false ? translate("Manual only") : formatRelative(scheduler.nextRunAt, clock)}
+                  hint={!settings.enabled ? translate("The AI master switch is off") : settings.analysisScheduleEnabled === false ? translate("Scheduled analysis off") : formatTime(scheduler.nextRunAt)}
+                />
               </div>
 
               <div className="space-y-1 text-[11px] leading-5 text-text-muted">
@@ -1918,13 +2033,14 @@ export default function OptimizerClient() {
                 <div className="text-amber-600 dark:text-amber-400">{translate("Multi-instance deployments do not guarantee cross-process exclusion; run automatic writes only on a single-instance gateway.")}</div>
               </div>
             </div>
-          </Card>
+          </CollapsibleCard>
 
-          <Card
+          <CollapsibleCard
             title={translate("Authorization and Scope")}
             icon="shield"
             description={translate("The combo allowlist constrains both AI actions and manual rules. An empty allowlist means no combo is optimized; adapter switches only affect capacity adapter candidates.")}
             action={<Badge tone={authorizedComboNames.length ? "brand" : "amber"}>{translate("Authorized")} {authorizedComboNames.length}</Badge>}
+            summary={`${translate("Authorized")} ${authorizedComboNames.length}`}
           >
             <div className="mb-4 grid gap-3 md:grid-cols-2">
               <div className="rounded-xl border border-border-subtle p-3">
@@ -2003,7 +2119,7 @@ export default function OptimizerClient() {
               ) : null}
             </div>
             {settings.applyToCombos === false ? <p className="mt-2 text-[11px] text-amber-600">{translate("The combo candidate master switch is off, so the allowlist cannot be edited; turn it back on to keep using the current allowlist.")}</p> : null}
-          </Card>
+          </CollapsibleCard>
 
           <datalist id="optimizer-router-model-options">
             {modelOptions.map((model) => <option key={model.id} value={model.id} />)}
@@ -2014,7 +2130,7 @@ export default function OptimizerClient() {
 {activeTab === "rules" ? (
         <div className="space-y-5">
           {/* ===== Card A: 生成策略建议（弹窗式） ===== */}
-          <Card
+          <CollapsibleCard
             title={translate("Generate Policy Suggestions")}
             icon="auto_awesome"
             description={translate("Merge historical log signals and live rate-limit state into a checkable issue list per provider. Confirming converts them into policy rules.")}
@@ -2046,10 +2162,10 @@ export default function OptimizerClient() {
                 {translate("Unarchived dates are skipped automatically; up to 14 days.")}
               </p>
             </div>
-          </Card>
+          </CollapsibleCard>
 
           {/* ===== Card B: 当前供应商策略（只显示有 rules 的 provider） ===== */}
-          <Card
+          <CollapsibleCard
             title={translate("Current Provider Policies")}
             icon="groups"
             description={translate("Policies are configured per provider and apply to every model of that provider before a request; one provider keeps one aggregated policy. Changes take effect after saving.")}
@@ -2198,13 +2314,13 @@ export default function OptimizerClient() {
                 </div>
               );
             })()}
-          </Card>
+          </CollapsibleCard>
         </div>
       ) : null}
 
       {activeTab === "runs" ? (
         <div className="space-y-5">
-          <Card
+          <CollapsibleCard
             title={translate("Rate-limit Analysis and Summaries")}
             icon="analytics"
             description={translate("Only redacted aggregate statistics are given to the AI; the live console buffer is cleared only after the summary is persisted, while date archives, request details and usage records are kept.")}
@@ -2382,12 +2498,13 @@ export default function OptimizerClient() {
                 </div>
               ) : null}
             </div>
-          </Card>
+          </CollapsibleCard>
 
-          <Card
+          <CollapsibleCard
             title={translate("Automatic Temporary Actions")}
             icon="restore"
             description={translate("Analysis turns suggestions into temporary runtime actions. They affect pre-request ordering until they expire and never modify combo configuration.")}
+            summary={`${runtime.activeActions || 0} ${translate("Active actions")}`}
           >
             {/* 与请求策略规则的差异说明：避免用户误以为两处重复展示。 */}
             <div className="mb-3 space-y-1.5 rounded-xl border border-border-subtle bg-surface-2/40 px-3 py-2.5 text-[11px] leading-5 text-text-muted">
@@ -2440,18 +2557,19 @@ export default function OptimizerClient() {
                 </div>
               ) : null}
             </div>
-          </Card>
+          </CollapsibleCard>
         </div>
       ) : null}
 
       {activeTab === "labs" ? (
         <div className="space-y-5">
           {/* ===== Card A: 可达性探针 ===== */}
-          <Card
+          <CollapsibleCard
             title={translate("Reachability Probe")}
             icon="fact_check"
             description={translate("Sends one lightweight text request to each selected model to verify routing, auth and reachability. Records status (pass/fail/rate_limited/timeout) and latency only; no scores derived, no code/tool/vision/audio probes.")}
             action={<Badge tone="amber">{translate("Probe incurs real usage")}</Badge>}
+            summary={`${probeCards.filter((model) => !model.disabled).length} ${translate("available models")}`}
           >
             <ScoreLegend />
             {/* 常驻错误条：错误码、原因、影响模型、重试和手动关闭，不自动消失。 */}
@@ -2551,6 +2669,7 @@ export default function OptimizerClient() {
                           <span className="truncate font-medium text-text-main" title={model.id}>{leaf}</span>
                           {evaluating ? <span className="inline-flex shrink-0 items-center gap-1 rounded bg-brand-500/15 px-1.5 py-0.5 text-[10px] font-medium text-brand-500"><span className="size-1.5 animate-pulse rounded-full bg-brand-500" />{translate("Evaluating")}</span> : null}
                           {model.authorized ? <Badge>{translate("Authorized")}</Badge> : null}
+                          {locked ? <Badge tone="neutral">{translate("Disabled")}</Badge> : null}
                           {/* 探针列表只展示综合评分一个徽标；图片/音频分在弹窗内编辑，不在行内展示。 */}
                           <ScoreBadge score={model.compositeScore} evaluating={evaluating} title={translate("Composite score; click to edit composite, vision and audio")} onEdit={() => openScoreEditor(model.id, model.provider)} />
                         </span>
@@ -2617,10 +2736,10 @@ export default function OptimizerClient() {
               ) : null}
               <span className="text-[11px] leading-5 text-text-muted">{translate("One lightweight text request per selected model; results update on the same cards.")}</span>
             </div>
-          </Card>
+          </CollapsibleCard>
 
           {/* ===== Card B: 适配器默认配置（vision + audio） ===== */}
-          <Card
+          <CollapsibleCard
             title={translate("Adapter Default Models")}
             icon="tune"
             description={translate("Configure default model pools for vision and audio adapters. Candidates come from the built-in base score table; any model can be added with the + button.")}
@@ -2752,13 +2871,13 @@ export default function OptimizerClient() {
                 </div>
               );
             })()}
-          </Card>
+          </CollapsibleCard>
 
           {/* ===== Card C: 按分数生成组合（快速/高级/自动） ===== */}
-          <Card
+          <CollapsibleCard
             title={translate("Generate Combos by Score")}
             icon="auto_awesome"
-            description={translate('Picks models by assessment score and drafts three tiers: minimal, balanced, full. Preview never writes to the database; only "Create" saves.')}
+            description={translate("Two tiers by composite score: Quick 70–79 and Advanced 80+; Auto accepts both. Models below 70 never enter a combo. Preview never writes until you create or update.")}
             action={<Badge>{translate("Placed below, full width")}</Badge>}
           >
             <div className="space-y-3">
@@ -2773,6 +2892,7 @@ export default function OptimizerClient() {
                   <input
                     className={inputClassName}
                     value={comboName}
+                    disabled={comboTarget === "update"}
                     placeholder={translate("Auto-generate when empty")}
                     onChange={(event) => {
                       const value = event.target.value;
@@ -2783,6 +2903,45 @@ export default function OptimizerClient() {
                   />
                 </Field>
               </div>
+              {/* 生成目标：新建或覆盖更新现有组合。 */}
+              <div className="grid gap-3 sm:grid-cols-2">
+                <Field label={translate("Generate target")}>
+                  <select
+                    className={inputClassName}
+                    value={comboTarget}
+                    onChange={(event) => {
+                      setComboTarget(event.target.value);
+                      setTargetComboId("");
+                      clearPreview();
+                    }}
+                  >
+                    <option value="create">{translate("Create as new combo")}</option>
+                    <option value="update">{translate("Update existing combo")}</option>
+                  </select>
+                </Field>
+                {comboTarget === "update" ? (
+                  <Field label={translate("Target combo to update")} hint={translate("Members of the selected combo will be overwritten by this preview; name and other settings stay unchanged.")}>
+                    <select
+                      className={inputClassName}
+                      value={targetComboId}
+                      onChange={(event) => {
+                        setTargetComboId(event.target.value);
+                        clearPreview();
+                      }}
+                    >
+                      <option value="">{translate("Select a combo")}</option>
+                      {combos.map((combo) => (
+                        <option key={combo.id} value={combo.id}>{combo.name} ({combo.models?.length || 0})</option>
+                      ))}
+                    </select>
+                  </Field>
+                ) : null}
+              </div>
+              {comboTarget === "update" && targetCombo ? (
+                <div className="rounded-xl border border-brand-500/20 bg-brand-500/5 px-3 py-2 text-[11px] leading-5 text-brand-700 dark:text-brand-300">
+                  {translate("Will update")}: <span className="font-medium">{targetCombo.name}</span> · {targetCombo.models?.length || 0} {translate("models")}
+                </div>
+              ) : null}
               {/* 生成标准：过滤越界/禁用/不可达之后，再按最低分、每供应商上限和总数上限裁剪。 */}
               <div className="grid gap-3 sm:grid-cols-3">
                 <Field label={translate("Minimum score")} hint={translate("0 disables the score filter")}>
@@ -2860,28 +3019,28 @@ export default function OptimizerClient() {
                 )
               )}
 
-              {/* 三档生成按钮（快速/高级/自动） */}
+              {/* 两个分数档位 + 自动档：快速 70–79、高级 80+、自动 70+，低于 70 不参与。 */}
               <div className="rounded-xl border border-border-subtle bg-surface-2/40 p-3">
                 <p className="mb-2 text-[11px] font-medium text-text-muted">{translate("Choose a tier:")}</p>
                 <div className="grid gap-2 sm:grid-cols-3">
                   {[
-                    { value: "0", label: translate("Quick: minimal"), hint: translate("Provider representative only") },
-                    // 高级档按钮文字包含 "生成预览"，让测试的 buttonByText 能匹配。
-                    { value: "2", label: translate("Generate preview (Advanced: balanced)"), hint: translate("Rep + 2 backups") },
-                    { value: "all", label: translate("Auto: full"), hint: translate("All qualified candidates") },
+                    { value: "fast", label: translate("Quick tier (70–79)") },
+                    { value: "advanced", label: translate("Advanced tier (80+)") },
+                    { value: "auto", label: translate("Auto tier (70+)") },
                   ].map((option) => (
                     <button
                       key={option.value}
                       type="button"
                       disabled={busy === "preview"}
-                      className="rounded-lg border border-border bg-surface px-3 py-2 text-left text-xs transition hover:border-brand-500/50 hover:bg-brand-500/5 disabled:opacity-50"
+                      aria-pressed={scoreTier === option.value}
+                      className={`rounded-lg border bg-surface px-3 py-2 text-left text-xs transition hover:border-brand-500/50 hover:bg-brand-500/5 disabled:opacity-50 ${scoreTier === option.value ? "border-brand-500/60 ring-1 ring-brand-500/30" : "border-border"}`}
                       onClick={() => {
-                        setMemberPolicy(option.value);
-                        generatePreview();
+                        // 两个档位都沿用现有每供应商/总数上限，额外备用固定为默认值。
+                        setMemberPolicy("2");
+                        generatePreview(option.value);
                       }}
                     >
                       <div className="font-medium text-text-main">{option.label}</div>
-                      <div className="mt-0.5 text-[10px] text-text-muted">{option.hint}</div>
                     </button>
                   ))}
                 </div>
@@ -2929,9 +3088,20 @@ export default function OptimizerClient() {
                       </div>
                     ))}
                   </div>
-                  <Button fullWidth loading={busy === "create-combo"} disabled={!preview.models?.length || !!preview.nameError} onClick={createCombo}>
-                    {preview.name?.trim() ? translate("Create as new combo") : translate("Create with auto name")}
-                  </Button>
+                  {comboTarget === "update" ? (
+                    <Button
+                      fullWidth
+                      loading={busy === "update-combo"}
+                      disabled={!preview.models?.length || !targetCombo}
+                      onClick={updateExistingCombo}
+                    >
+                      {targetCombo ? translateTemplate("Update combo {name}", { name: targetCombo.name }) : translate("Select a combo")}
+                    </Button>
+                  ) : (
+                    <Button fullWidth loading={busy === "create-combo"} disabled={!preview.models?.length || !!preview.nameError} onClick={createCombo}>
+                      {preview.name?.trim() ? translate("Create as new combo") : translate("Create with auto name")}
+                    </Button>
+                  )}
                 </div>
               ) : (
                 <div className="rounded-xl border border-dashed border-border px-4 py-6 text-center text-xs leading-5 text-text-muted">
@@ -2939,7 +3109,7 @@ export default function OptimizerClient() {
                 </div>
               )}
             </div>
-          </Card>
+          </CollapsibleCard>
         </div>
       ) : null}
 

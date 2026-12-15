@@ -72,7 +72,7 @@ export async function GET() {
     settings: settings.autoOptimizer,
     // 顶层的容量适配器默认模型配置，Labs tab 用于预览和修改。
     capacityAdapter: settings.capacityAdapter,
-    combos: combos.map((combo) => ({ id: combo.id, name: combo.name, models: combo.models, disabledModels: combo.disabledModels })),
+    combos: combos.map((combo) => ({ id: combo.id, name: combo.name, models: combo.models, disabledModels: combo.disabledModels, updatedAt: combo.updatedAt })),
     models,
     disabledModels: disabled,
     actions,

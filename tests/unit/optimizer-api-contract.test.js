@@ -225,19 +225,24 @@ describe("optimizer API contracts", () => {
     expect(mocks.createCombo).toHaveBeenCalledTimes(1);
   });
 
-  it("工作台更新仅限目标原成员，保留未生成成员并处理版本冲突", async () => {
-    // 目标组合包含三个成员，目录中另有不属于该组合的模型。
+  it("工作台更新可用显式候选覆盖成员，未覆盖时保留原成员并处理版本冲突", async () => {
+    // 目标组合包含两个成员，目录中另有一个不属于该组合的模型。
     const target = { id: "c1", name: "main", models: ["p/a", "p/c"], updatedAt: "2026-12-13T00:00:00.000Z" };
     mocks.listCombos.mockResolvedValue([target]);
-    // 预览不能通过额外 models 加入外部模型。
+    // 显式候选可用于更新预览，允许把组合替换成新的成员集合。
     const preview = await generateModule.POST(new Request("http://localhost", { method: "POST", body: JSON.stringify({ mode: "preview", comboId: "c1", models: ["p/b"], targetCapability: "tool" }) }));
     expect(preview.status).toBe(200);
-    expect((await preview.json()).preview.models).toEqual(["p/a"]);
-    // 确认更新后，未入选的原成员 p/c 必须保留在末尾。
-    const updated = await generateModule.POST(new Request("http://localhost", { method: "POST", body: JSON.stringify({ mode: "update", comboId: "c1", confirmUpdate: true, expectedUpdatedAt: target.updatedAt, targetCapability: "tool" }) }));
+    expect((await preview.json()).preview.models).toEqual(["p/b"]);
+    // 覆盖更新会用预览成员完整替换目标成员，p/c 不再保留。
+    const updated = await generateModule.POST(new Request("http://localhost", { method: "POST", body: JSON.stringify({ mode: "update", comboId: "c1", confirmUpdate: true, overwrite: true, expectedUpdatedAt: target.updatedAt, models: ["p/b"], targetCapability: "tool" }) }));
     expect(updated.status).toBe(200);
-    expect(mocks.updateCombo.mock.calls[0][1].models).toEqual(["p/a", "p/c"]);
+    expect(mocks.updateCombo.mock.calls[0][1].models).toEqual(["p/b"]);
     expect(mocks.updateCombo.mock.calls[0][2]).toEqual({ expectedUpdatedAt: target.updatedAt });
+    // 未传候选时回退目标原成员，默认合并语义仍保留未入选的原成员。
+    mocks.updateCombo.mockClear();
+    const merged = await generateModule.POST(new Request("http://localhost", { method: "POST", body: JSON.stringify({ mode: "update", comboId: "c1", confirmUpdate: true, expectedUpdatedAt: target.updatedAt, targetCapability: "tool" }) }));
+    expect(merged.status).toBe(200);
+    expect(mocks.updateCombo.mock.calls[0][1].models).toEqual(["p/a", "p/c"]);
     // 仓储报告版本冲突时返回 409，且不伪造成功动作。
     mocks.updateCombo.mockResolvedValueOnce({ conflict: true, current: { ...target, models: ["p/c"] } });
     const conflict = await generateModule.POST(new Request("http://localhost", { method: "POST", body: JSON.stringify({ mode: "update", comboId: "c1", confirmUpdate: true, expectedUpdatedAt: target.updatedAt, targetCapability: "tool" }) }));

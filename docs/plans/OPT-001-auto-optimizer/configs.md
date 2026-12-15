@@ -16,7 +16,8 @@
 | `autoOptimizer.autoDisable` | `true` | 有期限的请求前 AI 暂停 | 自动暂停动作 | 只控制 AI `pause_model`，不控制手动 `exclude`；不写 `disabledModels`，不是全局禁用 |
 | `autoOptimizer.autoReorder` | `true` | 用户要求动态排序 | AI 健康/评估重排 | 关闭后仅停用 AI 重排分，用户 `prefer/avoid` 规则仍生效；保留硬能力和最终 fallback |
 | `autoOptimizer.rules` | `[]` | 用户手动配置，AI 建议只能生成默认停用草稿 | 请求前确定性策略 | 最多 100 条；随设置整体替换，提交 `[]` 清空；字段见下表 |
-| `autoOptimizer.analysisIntervalMinutes` | `30` | 自定：限制 AI 调用与写操作频率 | 后台调度器 | 手动运行与定时运行共用互斥锁和最小间隔 |
+| `autoOptimizer.analysisIntervalMinutes` | `360` | 后端夹取 15–10080；默认 6 小时，降低定时分析频率与 token 消耗 | 后台调度器 | 仅约束后台定时分析；手动运行不受此间隔限制 |
+| `autoOptimizer.analysisScheduleEnabled` | `true` | 布尔；`false` 表示仅手动分析 | 后台调度器 | 关闭后动作到期恢复和运行时刷新仍每分钟执行 |
 | `autoOptimizer.minAnalysisIntervalSeconds` | `60` | 自定：防止连续点击/并发触发 | 分析任务入口 | 手动强制运行可绕过时间间隔，但不能绕过运行锁 |
 | `autoOptimizer.logWindowLines` | `5000` | 自定：受控制台缓冲区上限约束 | 日志快照与解析 | 不读取对话正文；只提取事件字段和错误类别 |
 | `autoOptimizer.autoPauseSeconds` | `300` | 自定：覆盖常见短期限流，同时允许恢复 | 自动临时禁用/降权 | 实际有 `retryAfterSeconds` 时优先采用服务端值，并受上下限约束 |
