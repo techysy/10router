@@ -96,9 +96,28 @@ const SERVER_MESSAGE_RULES = [
     }),
   },
   {
+    pattern: /^供应商\s+(.+?)\s+的所选日志中有\s+(\d+)\s+次限流、\s+(\d+)\s+次排队\/锁定、\s+(\d+)\s+次额度异常、\s+(\d+)\s+次服务端错误；最近 24 小时（以最后一条可识别日志为基准）有\s+(\d+)\s+次明确异常信号。共覆盖该供应商\s+(\d+)\s+个模型，策略对该供应商全部模型生效。(.*)$/,
+    key: "Provider {provider} logs contain {rateLimits} rate limits, {queues} queues/locks, {quotas} quota errors and {serverErrors} server errors; the last 24 hours contain {recentSignals} clear anomaly signals. {models} models of this provider are covered, and the policy applies to all of them. {advice}",
+    values: (match) => ({
+      provider: match[1],
+      rateLimits: match[2],
+      queues: match[3],
+      quotas: match[4],
+      serverErrors: match[5],
+      recentSignals: match[6],
+      models: match[7],
+      advice: localizeServerMessage(match[8]),
+    }),
+  },
+  {
     pattern: /^仅分析当前组合成员的明确错误类别；普通 unknown 日志不参与降权。阈值：近期限流\/排队至少 3 次，或服务端错误至少 3 次；历史异常未复现只观察。窗口：(.+) 至 (.+)。$/,
     key: "Only explicit error categories for current combo members are analyzed; ordinary unknown logs do not affect ranking. Thresholds: at least 3 recent rate-limit/queue events or at least 3 server errors; unreproduced historical anomalies are observe-only. Window: {from} to {to}.",
     values: (match) => ({ from: match[1], to: match[2] }),
+  },
+  {
+    pattern: /^已扫描\s+(\d+)\s+个日志日、\s+(\d+)\s+行日志，覆盖\s+(\d+)\s+个当前组合模型、(\d+)\s+个供应商，生成\s+(\d+)\s+条供应商级可调整建议。带模型身份的 unknown 事件\s+(\d+)\s+次未作为降权依据；现有用量记录只有 ok\/success 状态，因此本报告不计算成功率。$/,
+    key: "Scanned {days} log days and {lines} lines covering {models} current combo models in {providers} providers; generated {recommendations} provider-level adjustable policies. {unknown} unknown events with model identity were not used for demotion; existing usage records only have ok/success status, so this report does not calculate a success rate.",
+    values: (match) => ({ days: match[1], lines: match[2], models: match[3], providers: match[4], recommendations: match[5], unknown: match[6] }),
   },
   {
     pattern: /^已扫描\s+(\d+)\s+个日志日、\s+(\d+)\s+行日志，覆盖\s+(\d+)\s+个当前组合模型，生成\s+(\d+)\s+条可调整建议。带模型身份的 unknown 事件\s+(\d+)\s+次未作为降权依据；现有用量记录只有 ok\/success 状态，因此本报告不计算成功率。$/,
@@ -121,12 +140,9 @@ const SERVER_MESSAGE_RULES = [
     values: (match) => ({ providers: match[1] }),
   },
   {
-    pattern: /^实测\s+(\d+)\s+个模型(?:；同名复用跳过\s+(\d+)\s+个)?$/,
-    key: "Probing {models} models{skipped}",
-    values: (match) => ({
-      models: match[1],
-      skipped: match[2] ? translateTemplate("; skipped {count} same-name reuses", { count: match[2] }) : "",
-    }),
+    pattern: /^实测\s+(\d+)\s+个模型$/,
+    key: "Probing {models} models",
+    values: (match) => ({ models: match[1] }),
   },
   {
     pattern: /^完成\s+(\d+)\s+项探针；跳过\s+(\d+)\s+个模型(?:；(.+))?$/,
@@ -146,6 +162,32 @@ const SERVER_MESSAGE_RULES = [
     pattern: /^与已入选模型\s+(.+?)\s+同名，额外名额优先留给不同模型。$/,
     key: "Shares the name of selected model {model}; extra slots prefer distinct models.",
     values: (match) => ({ model: match[1] }),
+  },
+  // 规则名称是“动作 · 供应商”的固定模板，切换语言时必须一起更新。
+  {
+    pattern: /^(降权|Demote)\s+·\s+(.+)$/,
+    key: "Demote · {provider}",
+    values: (match) => ({ provider: match[2] }),
+  },
+  {
+    pattern: /^(观察|Observe)\s+·\s+(.+)$/,
+    key: "Observe · {provider}",
+    values: (match) => ({ provider: match[2] }),
+  },
+  {
+    pattern: /^(优先|Prefer)\s+·\s+(.+)$/,
+    key: "Prefer · {provider}",
+    values: (match) => ({ provider: match[2] }),
+  },
+  {
+    pattern: /^(排除|Exclude)\s+·\s+(.+)$/,
+    key: "Exclude · {provider}",
+    values: (match) => ({ provider: match[2] }),
+  },
+  {
+    pattern: /^(限流|Rate limit)\s+·\s+(.+)$/,
+    key: "Rate limit · {provider}",
+    values: (match) => ({ provider: match[2] }),
   },
 ];
 
@@ -234,8 +276,8 @@ const RULE_CAPABILITY_OPTIONS = [
 // 按分数生成组合只保留三个分数维度：综合、图片、音频。
 // 目标能力的筛选和排序只按所选维度的分数，不再按能力分组下拉。
 const SCORE_DIMENSION_OPTIONS = [
-  { value: "composite", label: "Composite" },
-  { value: "vision", label: "Vision" },
+  { value: "composite", label: "Composite (overall)" },
+  { value: "vision", label: "Image" },
   { value: "audio", label: "Audio" },
 ];
 
@@ -276,6 +318,14 @@ const RUN_TYPE_LABELS = {
   analysis: "Rate-limit analysis",
   evaluation: "Capability probe",
   generation: "Combo generation",
+};
+
+// 分析没有产生建议时的明确原因，避免运行记录只显示一句“无建议”。
+const NO_SUGGESTION_REASONS = {
+  no_logs: "The console buffer is empty; import external logs or wait for real request logs before analyzing",
+  no_parseable_events: "No rate-limit, queue, quota or failure events were recognized in the buffer",
+  filtered_by_scope: "All detected providers are outside the authorized combo scope; authorize a combo or select that provider",
+  below_threshold: "Signals were found but below the pause thresholds (for example a single transient failure)",
 };
 
 // 技能维度的中文标签，覆盖目录和探针可能返回的主要能力。
@@ -829,14 +879,15 @@ export default function OptimizerClient() {
         if (!selection?.selected) return;
         newRules.push({
           id: createRuleId("issue"),
-          name: `${translate(RULE_ACTIONS[selection.action]?.label) || selection.action} · ${providerGroup.provider}`,
+          // 名称使用稳定的英文模板，展示时按当前语言转换，避免切换语言后仍是旧语言。
+          name: `${RULE_ACTIONS[selection.action]?.label || selection.action} · ${providerGroup.provider}`,
           enabled: true,
           action: selection.action,
           provider: providerGroup.provider,
           capabilities: [],
           weight: selection.weight ?? 30,
           priority: selection.priority ?? 100,
-          source: issue.source === "rate_limit" ? "history" : "history",
+          source: "history",
           reason: issue.title,
           evidence: {
             summary: issue.summary,
@@ -851,9 +902,11 @@ export default function OptimizerClient() {
       setIssuesOpen(false);
       return;
     }
-    const rules = (settings.rules || []).concat(newRules);
-    updateSetting("rules", rules);
-    notify("success", `${translate("Generated")} ${newRules.length} ${translate("policy rules; they take effect after saving")}`, translate("Policies generated"));
+    // 同一供应商只保留一条策略：生成结果替换该供应商的旧草稿，其他供应商不受影响。
+    const generatedProviders = new Set(newRules.map((rule) => rule.provider));
+    const keptRules = (settings.rules || []).filter((rule) => !generatedProviders.has(rule.provider));
+    updateSetting("rules", [...keptRules, ...newRules]);
+    notify("success", `${translate("Generated")} ${newRules.length} ${translate("provider policies; they take effect after saving")}`, translate("Policies generated"));
     setIssuesOpen(false);
   };
 
@@ -935,7 +988,11 @@ export default function OptimizerClient() {
       .then((payload) => {
         // 统计逐项执行失败，确保部分成功不会只显示一个模糊的警告色。
         const failed = describeFailedActions(payload.actionResults?.results);
-        const text = `${translate("Analysis complete")}: ${localizeServerMessage(payload.run?.summary) || translate("Summary generated")}; ${translate("Runtime policies")} ${payload.actionResults?.applied ?? 0} ${translate("applied")}${failed.count ? `; ${translate("Not applied")} ${failed.count} ${translate("items:")} ${failed.details}` : ""}`;
+        // 没有建议时必须把具体原因告诉用户，而不是只显示“摘要已生成”。
+        const noSuggestion = payload.run?.stats?.diagnostics?.noSuggestionReason;
+        const reasonText = noSuggestion ? `; ${translate("No suggestions:")} ${translate(NO_SUGGESTION_REASONS[noSuggestion] || noSuggestion)}` : "";
+        const runIdText = payload.run?.id ? ` (${translate("Run ID:")} ${payload.run.id})` : "";
+        const text = `${translate("Analysis complete")}: ${localizeServerMessage(payload.run?.summary) || translate("Summary generated")}; ${translate("Runtime policies")} ${payload.actionResults?.applied ?? 0} ${translate("applied")}${failed.count ? `; ${translate("Not applied")} ${failed.count} ${translate("items:")} ${failed.details}` : ""}${reasonText}${runIdText}`;
         notify(failed.count ? "warning" : "success", text, failed.count ? translate("Analysis complete, some policies were not applied") : translate("Analysis complete"));
         return load({ silent: true });
       })
@@ -1166,6 +1223,8 @@ export default function OptimizerClient() {
   const rules = settings?.rules || [];
   // 运行时调度信息在加载占位之后也可安全使用空对象兜底。
   const runtime = data?.runtime || {};
+  // 规则命中统计（进程内累计）：用于证明 observe 规则确实命中了哪些模型。
+  const ruleHitMap = useMemo(() => new Map((runtime.ruleHits || []).map((item) => [item.id, item])), [runtime.ruleHits]);
   // 最新一条运行中的分析才可能对应当前进程的唯一分析锁。
   const latestRunningAnalysisId = runs.find((run) => run.status === "running" && run.type === "analysis")?.id;
   // 标签只统计当前进程确实可能在执行的分析；中断遗留记录单独标识。
@@ -1462,7 +1521,7 @@ export default function OptimizerClient() {
           <Card
             title={translate("Current Provider Policies")}
             icon="groups"
-            description={translate("These policies are in the settings draft and take part after saving. Only providers with policies appear here.")}
+            description={translate("Policies are configured per provider and apply to every model of that provider before a request; one provider keeps one aggregated policy. Changes take effect after saving.")}
             action={<Button size="sm" variant="outline" icon="add" onClick={addRule}>{translate("Add Manual Rule")}</Button>}
           >
             {(() => {
@@ -1522,7 +1581,7 @@ export default function OptimizerClient() {
                             {/* 折叠态直接显示前两条规则的名称、动作和权重，超出部分用 +N 提示。 */}
                             {group.rules.slice(0, 2).map((rule) => (
                               <span key={rule.id} className="mr-2 inline-block">
-                                {rule.name || translate("Unnamed rule")} · {translate(RULE_ACTIONS[rule.action]?.label) || rule.action} · {translate("Weight")} {rule.weight ?? 70}
+                                {localizeServerMessage(rule.name) || translate("Unnamed rule")} · {translate(RULE_ACTIONS[rule.action]?.label) || rule.action} · {translate("Weight")} {rule.weight ?? 70}
                               </span>
                             ))}
                             {group.rules.length > 2 ? <span>+{group.rules.length - 2}</span> : null}
@@ -1578,6 +1637,17 @@ export default function OptimizerClient() {
                                       </Field>
                                     </div>
                                   ) : null}
+                                  {/* 命中证据：observe 只记录命中、不改排序，因此必须能看到命中次数和最近命中。 */}
+                                  <div className="mt-1.5 flex flex-wrap items-center gap-2 text-text-muted">
+                                    {rule.action === "observe" ? <span>{translate("Observe only records matches and never changes candidate order")}</span> : null}
+                                    <span>
+                                      {(() => {
+                                        const hit = ruleHitMap.get(rule.id);
+                                        if (!hit) return translate("No routing hits recorded in this process yet");
+                                        return `${translate("Routing hits:")} ${hit.count} · ${translate("Last hit:")} ${formatRelative(hit.lastHitAt, clock)}${hit.models?.length ? ` · ${hit.models.slice(0, 3).join(", ")}` : ""}`;
+                                      })()}
+                                    </span>
+                                  </div>
                                   {(rule.evidence?.summary || rule.reason) ? (
                                     <p className="mt-1.5 text-text-muted">{localizeServerMessage(rule.evidence?.summary || rule.reason)}</p>
                                   ) : null}
@@ -1695,6 +1765,7 @@ export default function OptimizerClient() {
 
                     <div className="mt-3 space-y-2 border-t border-border-subtle pt-3 text-xs text-text-muted">
                       <div className="text-[11px]">{translate("Started:")}{" "}{formatTime(run.startedAt)}{run.finishedAt ? `${translate("; ended:")} ${formatTime(run.finishedAt)}` : null}</div>
+                      <div className="break-all text-[11px]">{translate("Run ID:")} {run.id}</div>
                       {run.status === "running" ? (
                         <div className={`rounded-lg px-2.5 py-2 leading-5 ${possiblyInterrupted ? "bg-red-500/10 text-red-600" : "bg-amber-500/10 text-amber-700 dark:text-amber-400"}`}>
                           {possiblyInterrupted
@@ -1708,10 +1779,15 @@ export default function OptimizerClient() {
                         <div className="space-y-1">
                           <div>{translate("Cleanup:")} {run.cleanup?.status || "pending"}{translate(", removed")} {run.cleanup?.removed ?? 0} {translate("lines")}{translate("; unparsed")} {run.stats?.unparsedLines ?? 0} {translate("lines")}</div>
                           <div>
-                            {translate("Diagnostics:")} {run.stats?.analyzedLines ?? 0} {translate("log lines")} · {run.stats?.diagnostics?.modelBuckets ?? run.stats?.models?.length ?? 0} {translate("model buckets")} · {suggestionItems.length} {translate("suggestions")}
+                            {translate("Diagnostics:")} {run.stats?.analyzedLines ?? 0} {translate("log lines")} · {run.stats?.diagnostics?.modelBuckets ?? run.stats?.models?.length ?? 0} {translate("model buckets")} · {run.stats?.diagnostics?.providerBuckets ?? 0} {translate("providers")} · {suggestionItems.length} {translate("suggestions")}
                             {run.stats?.diagnostics?.ignoredByScope ? ` · ${run.stats.diagnostics.ignoredByScope} ${translate("ignored by candidate scope")}` : ""}
                             {run.stats?.diagnostics?.rejectedAiSuggestions ? ` · ${run.stats.diagnostics.rejectedAiSuggestions} ${translate("AI suggestions rejected")}` : ""}
                           </div>
+                          {run.stats?.diagnostics?.noSuggestionReason ? (
+                            <div className="text-amber-600">
+                              {translate("Why no suggestions:")} {translate(NO_SUGGESTION_REASONS[run.stats.diagnostics.noSuggestionReason] || run.stats.diagnostics.noSuggestionReason)}
+                            </div>
+                          ) : null}
                         </div>
                       ) : null}
                       {run.degradation?.length ? <div className="text-amber-600">{translate("Degraded:")} {run.degradation.map((item) => localizeServerMessage(item.message || item.code)).join("; ")}</div> : null}
@@ -2020,17 +2096,27 @@ export default function OptimizerClient() {
           >
             <div className="space-y-3">
               <div className="grid gap-3 sm:grid-cols-2">
-                <Field label={translate("Score Dimension")} hint={translate("Composite averages text, code and tool scores; Vision and Audio use their own scores.")}>
-                  <select
-                    className={inputClassName}
-                    value={targetCapability}
-                    onChange={(event) => {
-                      setTargetCapability(event.target.value);
-                      clearPreview();
-                    }}
-                  >
-                    {SCORE_DIMENSION_OPTIONS.map((option) => <option key={option.value} value={option.value}>{translate(option.label)}</option>)}
-                  </select>
+                <Field label={translate("Score dimension")} hint={translate("Composite averages text, code and tool scores; Image and Audio use their own scores. Target capability is always composite text.")}>
+                  {/* 只有综合、图片、音频三个分数维度，使用分段按钮而不是能力下拉。 */}
+                  <div role="group" aria-label={translate("Score dimension")} className="grid grid-cols-3 gap-1 rounded-lg border border-border bg-surface-2/40 p-1">
+                    {SCORE_DIMENSION_OPTIONS.map((option) => {
+                      const active = targetCapability === option.value;
+                      return (
+                        <button
+                          key={option.value}
+                          type="button"
+                          aria-pressed={active}
+                          className={`h-7 rounded-md px-2 text-xs font-medium transition ${active ? "bg-surface text-text-main shadow-sm" : "text-text-muted hover:text-text-main"}`}
+                          onClick={() => {
+                            setTargetCapability(option.value);
+                            clearPreview();
+                          }}
+                        >
+                          {translate(option.label)}
+                        </button>
+                      );
+                    })}
+                  </div>
                 </Field>
                 <Field label={translate("New combo name")} hint={translate("Auto-generated when empty")}>
                   <input

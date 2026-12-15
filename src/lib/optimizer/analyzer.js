@@ -4,7 +4,7 @@ import { normalizeModelKey } from "./modelKey.js";
 // 对进入证据和原因的自由文本做脱敏。
 import { redactOptimizerText } from "./redaction.js";
 // 候选范围比较需要识别 qoder-cn/qdc 等供应商别名。
-import { modelMatchesReference } from "./providerAliases.js";
+import { modelMatchesReference, canonicalModelIdentity } from "./providerAliases.js";
 
 // 判断模型是否在授权候选范围内；未提供集合时不限制，空集合表示全部拒绝。
 function isModelAllowed(model, allowedModels) {
@@ -48,73 +48,113 @@ export function resolvePauseSeconds(event, settings = {}) {
 }
 
 // 从聚合统计生成安全建议，不直接修改任何组合。
+// 同一供应商的多个模型日志合并成一条供应商级建议，保证“一条供应商策略”而不是一模型一条。
 export function buildDeterministicSuggestions(stats = {}, options = {}) {
   // 保存生成的建议列表。
   const suggestions = [];
-  // 记录因不在候选范围而被跳过的模型数，供运行记录解释“为何没有建议”。
+  // 记录因不在候选范围而被跳过的供应商数，供运行记录解释“为何没有建议”。
   let ignoredByScope = 0;
   // 候选集合用于拒绝日志中已经不存在的模型。
   const allowedModels = options.allowedModels instanceof Set ? options.allowedModels : null;
   // 连续失败阈值，默认与配置基线一致。
   const failureThreshold = Math.max(1, Number(options.settings?.failureStreakBeforePause) || 2);
-  // 遍历按模型聚合的统计。
+  // 先把按模型的统计聚合到供应商维度。
+  const providers = new Map();
   for (const modelStats of stats.models || []) {
-    // 规范化模型键，兼容 provider/model 字符串；
-    // provider 级桶（无具体模型）用供应商名作为动作目标，避免有日志却无建议。
-    const model = normalizeModelKey(modelStats.providerLevel
+    // provider 级桶（无具体模型）直接用供应商名作为目标。
+    const identity = canonicalModelIdentity(modelStats.providerLevel
       ? (modelStats.provider || modelStats.key)
       : modelStats.key || (modelStats.provider ? `${modelStats.provider}/${modelStats.model}` : modelStats.model));
-    // 没有目标时跳过；不在候选集合时计数，便于页面展示过滤原因。
-    if (!model) continue;
+    // 没有目标时跳过。
+    if (!identity.provider) continue;
+    // 获取或创建供应商聚合桶。
+    const target = providers.get(identity.provider) || {
+      provider: identity.provider,
+      models: [],
+      rateLimits: 0,
+      queues: 0,
+      quotas: 0,
+      failures: 0,
+      globalEvents: 0,
+      accountsLocked: 0,
+      maxRetryAfterSeconds: null,
+      lastSeen: null,
+      lastEntryId: null,
+      lastLineIndex: null,
+    };
+    // 读取各类事件计数。
+    // 解析器使用 categoryCounts 保存各类别次数，同时兼容简化输入字段。
+    const categoryCounts = modelStats.categoryCounts || modelStats.categories || {};
+    // 累加该模型的信号，所有字段都只保留聚合值。
+    target.rateLimits += Number(modelStats.shortRateLimits ?? categoryCounts.short_rate_limit) || 0;
+    target.queues += Number(modelStats.queues ?? categoryCounts.queue) || 0;
+    target.quotas += Number(modelStats.quotaExhausted ?? categoryCounts.quota_exhausted) || 0;
+    // 连续失败阈值是单模型语义，供应商级取各模型最大值，避免把多个模型的一次失败叠加成连续失败。
+    target.failures = Math.max(target.failures, Number(modelStats.failures ?? modelStats.count) || 0);
+    target.globalEvents = Math.max(target.globalEvents, Number(modelStats.globalEvents ?? modelStats.globalCount) || 0);
+    target.accountsLocked = Math.max(target.accountsLocked, Number(modelStats.accountsLocked ? 1 : modelStats.accountsLockedCount) || 0);
+    // 保留最大重试等待时间、最近事件和最新一条日志身份。
+    if (modelStats.maxRetryAfterSeconds != null) target.maxRetryAfterSeconds = Math.max(target.maxRetryAfterSeconds || 0, Number(modelStats.maxRetryAfterSeconds) || 0);
+    const seen = modelStats.lastSeen || modelStats.lastAt;
+    if (seen && (!target.lastSeen || seen > target.lastSeen)) {
+      target.lastSeen = seen;
+      target.lastEntryId = modelStats.lastEntryId ?? target.lastEntryId;
+      target.lastLineIndex = modelStats.lastLineIndex ?? target.lastLineIndex;
+    }
+    // 记录供应商下的模型，便于证据展示。
+    const modelKey = modelStats.key || identity.id;
+    if (modelKey && !target.models.includes(modelKey)) target.models.push(modelKey);
+    // 写回聚合映射。
+    providers.set(identity.provider, target);
+  }
+  // 逐个供应商生成一条建议。
+  for (const providerStats of providers.values()) {
+    const model = providerStats.provider;
+    // 不在候选集合时计数，便于页面展示过滤原因。
     if (!isModelAllowed(model, allowedModels)) {
       ignoredByScope += 1;
       continue;
     }
-    // 读取各类事件计数。
-    // 解析器使用 categoryCounts 保存各类别次数，同时兼容简化输入字段。
-    const categoryCounts = modelStats.categoryCounts || modelStats.categories || {};
-    const rateLimits = Number(modelStats.shortRateLimits ?? categoryCounts.short_rate_limit) || 0;
-    const queues = Number(modelStats.queues ?? categoryCounts.queue) || 0;
-    const quotas = Number(modelStats.quotaExhausted ?? categoryCounts.quota_exhausted) || 0;
-    const failures = Number(modelStats.failures ?? modelStats.count) || 0;
     // 明确的全账号、全局队列或 Retry-After 可立即建议暂停。
-    const explicitGlobal = modelStats.globalEvents > 0 || modelStats.accountsLocked > 0;
+    const explicitGlobal = providerStats.globalEvents > 0 || providerStats.accountsLocked > 0;
     // 普通失败需要达到阈值，单次抖动不自动停用。
-    const shouldPause = quotas > 0 || rateLimits > 0 || queues > 0 || explicitGlobal || failures >= failureThreshold;
+    const shouldPause = providerStats.quotas > 0 || providerStats.rateLimits > 0 || providerStats.queues > 0 || explicitGlobal || providerStats.failures >= failureThreshold;
     // 不满足条件时不生成动作。
     if (!shouldPause) continue;
     // 选择最能解释动作的类别。
-    const category = quotas > 0 ? "quota_exhausted" : queues > 0 ? "queue" : "short_rate_limit";
+    const category = providerStats.quotas > 0 ? "quota_exhausted" : providerStats.queues > 0 ? "queue" : "short_rate_limit";
     // 事件身份只使用内部 ID、时间和类别，不保存日志原文或账号信息。
-    const eventKey = modelStats.lastEntryId != null
-      ? `entry:${modelStats.lastEntryId}`
-      : `time:${modelStats.lastSeen || "unknown"}|category:${category}|line:${modelStats.lastLineIndex ?? "unknown"}`;
-    // 构造证据对象，只保存聚合计数而不保存日志原文。
+    const eventKey = providerStats.lastEntryId != null
+      ? `entry:${providerStats.lastEntryId}`
+      : `time:${providerStats.lastSeen || "unknown"}|category:${category}|line:${providerStats.lastLineIndex ?? "unknown"}`;
+    // 构造证据对象，只保存供应商级聚合计数而不保存日志原文。
     const evidence = {
       eventKey,
       category,
-      rateLimits,
-      queues,
-      quotas,
-      failures,
-      globalEvents: Number(modelStats.globalEvents ?? modelStats.globalCount) || 0,
-      accountsLocked: Number(modelStats.accountsLocked ? 1 : modelStats.accountsLockedCount) || 0,
-      lastAt: modelStats.lastSeen || modelStats.lastAt || null,
+      rateLimits: providerStats.rateLimits,
+      queues: providerStats.queues,
+      quotas: providerStats.quotas,
+      failures: providerStats.failures,
+      globalEvents: providerStats.globalEvents,
+      accountsLocked: providerStats.accountsLocked,
+      lastAt: providerStats.lastSeen || null,
+      models: providerStats.models,
     };
     // 计算建议时长。
-    const durationSeconds = resolvePauseSeconds({ retryAfterSeconds: modelStats.maxRetryAfterSeconds }, options.settings);
-    // 添加暂停建议；是否实际执行由授权和动作服务决定。
+    const durationSeconds = resolvePauseSeconds({ retryAfterSeconds: providerStats.maxRetryAfterSeconds }, options.settings);
+    // 添加供应商级暂停建议；是否实际执行由授权和动作服务决定。
     suggestions.push({
       type: "pause_model",
       model,
       scope: "optimizer",
       durationSeconds,
-      reason: quotas > 0 ? "检测到免费额度或周期额度耗尽" : queues > 0 ? "检测到供应商排队或模型锁" : "检测到限流或连续失败",
-      confidence: explicitGlobal || rateLimits > 0 || quotas > 0 ? 0.8 : 0.55,
+      reason: providerStats.quotas > 0 ? "检测到免费额度或周期额度耗尽" : providerStats.queues > 0 ? "检测到供应商排队或模型锁" : "检测到限流或连续失败",
+      confidence: explicitGlobal || providerStats.rateLimits > 0 || providerStats.quotas > 0 ? 0.8 : 0.55,
       eventKey,
       evidence,
       source: "rule",
-      evidenceKeys: [`model:${model}`, `category:${category}`],
+      evidenceKeys: [`provider:${model}`, `category:${category}`],
+      modelCount: providerStats.models.length,
     });
   }
   // 返回建议、生成方式和过滤诊断。

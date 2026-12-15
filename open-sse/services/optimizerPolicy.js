@@ -330,6 +330,22 @@ export function applyOptimizerPolicy(candidates, options = {}) {
   const excluded = ranked.filter((item) => item.paused || item.excludedByRule || item.fullyExcludedByRule).map((item) => ({ model: item.model, paused: item.paused, excludedByRule: item.excludedByRule, fullyExcludedByRule: item.fullyExcludedByRule, reasons: item.reasons }));
   // 判断顺序是否真正变化。
   const changed = models.some((model, index) => model !== unique[index]) || primary.length !== models.length;
+  // 汇总本次请求命中的规则（含 observe），供面板展示“命中次数/最近命中”证据。
+  const hitRules = [];
+  // 同一个规则可能在多个候选上命中，只保留一条记录并附带命中的模型。
+  const ruleMatchIndex = new Map();
+  for (const item of ranked) {
+    for (const rule of item.matchedRules || []) {
+      const existing = ruleMatchIndex.get(rule.id);
+      if (existing) {
+        if (!existing.models.includes(item.model)) existing.models.push(item.model);
+        continue;
+      }
+      const record = { id: rule.id, name: rule.name, action: rule.action, models: [item.model] };
+      ruleMatchIndex.set(rule.id, record);
+      hitRules.push(record);
+    }
+  }
   // 返回路由结果。
   return {
     models,
@@ -340,5 +356,6 @@ export function applyOptimizerPolicy(candidates, options = {}) {
     changed,
     reason: allCooling ? "all_candidates_cooling_restore_original" : changed ? "optimized" : "unchanged",
     assessments: assessmentMap,
+    ruleMatches: hitRules,
   };
 }
