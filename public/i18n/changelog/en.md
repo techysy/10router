@@ -12,6 +12,8 @@ User-facing highlights per release. See [CHANGELOG.md](https://github.com/techys
 
 - **PhanthyCode's "Get API Key" now opens the referral signup page**: the two "Get API Key" buttons on the provider page used to point at the site home; they now point at the site's own invitation landing page. Signing up through it adds 3,000 bonus credits on top of the free-tier credits for the new account, and 3,000 per invitee for the inviter (up to 20 invitees); the invite-code field can be left empty when entering through the link.
 
+- **PhanthyCode model multiplier badges**: the official model picker has a 倍率 (multiplier) column derived from the account's points, and the dashboard showed no multiplier at all — users had to go back to the site to compare. Both the provider page and the combo picker now badge every model: the standing free model (Phai-A1) and the limited-time free model (Phanthy-fast, labelled "限时免费") get a green `free` badge, everything else gets its multiplier (0.04x–1.67x), and models whose price the site does not publish get no badge rather than being mislabelled free. The newly listed `Phano-6.3a` is added too.
+
 ### 🎨 UI
 
 - **Active model families now counts a rolling 24 hours**: the "active model families" card on the Endpoint & Key page counts a rolling 24-hour window (now-24h ~ now) instead of the calendar day, and the label follows suit. The card no longer empties out and refills at local midnight. The per-key daily quota figures keep their local-midnight boundary.

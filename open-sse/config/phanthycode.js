@@ -60,30 +60,78 @@ export const PHANTHYCODE_CONFIG = {
   inferenceTokenRefreshSkewMs: 30_000,
 };
 
-// Static catalogue (18 ids attested live) — fallback when the account
+// ── 积分倍率（credit multiplier）────────────────────────────
+// 上游按「积分」计价（pricing.unit = points_per_1m_tokens），官网模型选择器
+// 把积分换算成「倍率」列：倍率 = 输入积分 ÷ 3000（3000 积分 = 1.00x 基准，
+// 即 kimi-k3 的目录价）。2026-12-15 用真号 GET /api/phanthy_code/models 取回
+// 的 pricing.input_credits_per_million_tokens 全表（19 行）与官网倍率列逐行
+// 核对一致（0.04 / 0.10 / 0.31 / 0.33 / 0.38 / 0.67 / 1.00 / 1.33 / 1.67 /
+// 0.00），官网截图同值。
+export const PHANTHYCODE_MULTIPLIER_BASE_CREDITS = 3000;
+
+/**
+ * 输入积分 → 倍率（两位小数）。
+ * null = 上游没发布价格（官网「价格暂不可用」）。**绝不**用 0 顶替：0 是真
+ * 免费档，缺价是「价格暂不可用」——两者徽章含义不同，混同即对用户谎报免费。
+ */
+export function phanthyCodeRateMultiplier(inputCredits) {
+  let credits = inputCredits;
+  if (typeof credits === "string") {
+    const trimmed = credits.trim();
+    if (!trimmed) return null;
+    credits = Number(trimmed);
+  }
+  if (typeof credits !== "number" || !Number.isFinite(credits) || credits < 0) return null;
+  return Math.round((credits / PHANTHYCODE_MULTIPLIER_BASE_CREDITS) * 100) / 100;
+}
+
+// pricing_version 的哨兵值 = 官网「限时免费」；其余行是价格表版本号哈希
+// （Phai-A1 与付费行同版本 → 那是常驻免费档，不是限免）。
+export const PHANTHYCODE_LIMITED_TIME_FREE_VERSION = "limited_time_free";
+
+/** 限免徽章（官网 i18n: models.limitedTimeFree =「限时免费」）。 */
+export function phanthyCodeLimitedTimeFreePromotion() {
+  return { active: true, badge: { en: "Limited-time free", zh: "限时免费" } };
+}
+
+// Static catalogue (19 ids attested live) — fallback when the account
 // catalog (GET /api/phanthy_code/models) cannot be fetched. Context windows
 // are per-family: deepseek/Phano 1050000, kimi-k3/Phai-A1/Phanthy-fast
 // 1048576, kimi-k2.7-code 262144, the rest 1000000; output cap 128000.
-export const PHANTHYCODE_MODELS = [
-  { id: "deepseek-v4.1-flash-1017", name: "deepseek-v4.1-flash-1017", contextWindow: 1050000, maxOutput: 128000 },
-  { id: "glm-5.3", name: "glm-5.3", contextWindow: 1000000, maxOutput: 128000 },
-  { id: "glm-5.3-flash", name: "glm-5.3-flash", contextWindow: 1000000, maxOutput: 128000 },
-  { id: "glm-5.4", name: "glm-5.4", contextWindow: 1000000, maxOutput: 128000 },
-  { id: "kimi-k2.7-code", name: "kimi-k2.7-code", contextWindow: 262144, maxOutput: 128000 },
-  { id: "kimi-k3", name: "kimi-k3", contextWindow: 1048576, maxOutput: 128000 },
-  { id: "kimi-k3.1-pro", name: "kimi-k3.1-pro", contextWindow: 1000000, maxOutput: 128000 },
-  { id: "Phai-A1", name: "Phai-A1", contextWindow: 1048576, maxOutput: 128000 },
-  { id: "Phana-5.2f", name: "Phana-5.2f", contextWindow: 1000000, maxOutput: 128000 },
-  { id: "Phana-5.5o", name: "Phana-5.5o", contextWindow: 1000000, maxOutput: 128000 },
-  { id: "Phana-5.5s", name: "Phana-5.5s", contextWindow: 1000000, maxOutput: 128000 },
-  { id: "Phano-6.1s", name: "Phano-6.1s", contextWindow: 1050000, maxOutput: 128000 },
-  { id: "Phano-6a", name: "Phano-6a", contextWindow: 1050000, maxOutput: 128000 },
-  { id: "Phano-6.2a", name: "Phano-6.2a", contextWindow: 1050000, maxOutput: 128000 },
-  { id: "Phano-6.2s", name: "Phano-6.2s", contextWindow: 1050000, maxOutput: 128000 },
-  { id: "Phanthy-fast", name: "Phanthy-fast", contextWindow: 1048576, maxOutput: 128000 },
-  { id: "Phanthy-pro", name: "Phanthy-pro", contextWindow: 1000000, maxOutput: 128000 },
-  { id: "Phanthy-ultra", name: "Phanthy-ultra", contextWindow: 1000000, maxOutput: 128000 },
+// `inputCredits` = 上游 pricing.input_credits_per_million_tokens（逐行抄自
+// 真号目录）；倍率由公式派生，不手抄两位小数。
+const PHANTHYCODE_MODEL_SPECS = [
+  { id: "deepseek-v4.1-flash-1017", contextWindow: 1050000, maxOutput: 128000, inputCredits: 300 },
+  { id: "glm-5.3", contextWindow: 1000000, maxOutput: 128000, inputCredits: 1140 },
+  { id: "glm-5.3-flash", contextWindow: 1000000, maxOutput: 128000, inputCredits: 120 },
+  { id: "glm-5.4", contextWindow: 1000000, maxOutput: 128000, inputCredits: 1140 },
+  { id: "kimi-k2.7-code", contextWindow: 262144, maxOutput: 128000, inputCredits: 920 },
+  { id: "kimi-k3", contextWindow: 1048576, maxOutput: 128000, inputCredits: 3000 },
+  { id: "kimi-k3.1-pro", contextWindow: 1000000, maxOutput: 128000, inputCredits: 2000 },
+  { id: "Phai-A1", contextWindow: 1048576, maxOutput: 128000, inputCredits: 0 },
+  { id: "Phana-5.2f", contextWindow: 1000000, maxOutput: 128000, inputCredits: 4000 },
+  { id: "Phana-5.5o", contextWindow: 1000000, maxOutput: 128000, inputCredits: 2000 },
+  { id: "Phana-5.5s", contextWindow: 1000000, maxOutput: 128000, inputCredits: 1000 },
+  { id: "Phano-6.1s", contextWindow: 1050000, maxOutput: 128000, inputCredits: 1000 },
+  { id: "Phano-6.2a", contextWindow: 1050000, maxOutput: 128000, inputCredits: 4000 },
+  { id: "Phano-6.2s", contextWindow: 1050000, maxOutput: 128000, inputCredits: 1000 },
+  { id: "Phano-6.3a", contextWindow: 1000000, maxOutput: 128000, inputCredits: 4000 },
+  { id: "Phano-6a", contextWindow: 1050000, maxOutput: 128000, inputCredits: 5000 },
+  // 限免：上游 pricing_version = "limited_time_free"（官网「限时免费」），
+  // 与常驻免费档 Phai-A1 的同版本哈希不同 —— 徽章要分开说。
+  { id: "Phanthy-fast", contextWindow: 1048576, maxOutput: 128000, inputCredits: 0, limitedTimeFree: true },
+  { id: "Phanthy-pro", contextWindow: 1000000, maxOutput: 128000, inputCredits: 1000 },
+  { id: "Phanthy-ultra", contextWindow: 1000000, maxOutput: 128000, inputCredits: 2000 },
 ];
+
+export const PHANTHYCODE_MODELS = PHANTHYCODE_MODEL_SPECS.map((spec) => ({
+  id: spec.id,
+  name: spec.id,
+  contextWindow: spec.contextWindow,
+  maxOutput: spec.maxOutput,
+  rateMultiplier: phanthyCodeRateMultiplier(spec.inputCredits),
+  ...(spec.limitedTimeFree ? { promotion: phanthyCodeLimitedTimeFreePromotion() } : {}),
+}));
 
 PHANTHYCODE_CONFIG.models = PHANTHYCODE_MODELS;
 PHANTHYCODE_CONFIG.staticModels = PHANTHYCODE_MODELS;

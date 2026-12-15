@@ -4,6 +4,13 @@
 
 ## Unreleased（随下一版本发布）
 
+- **PhanthyCode 积分倍率徽章上线（2026-12-15）**：官网模型选择器有一列「倍率」（按账号积分换算），仪表盘此前一个倍率都不显示——用户只能回官网自己比对。现把倍率接进两条渲染路径：
+  - 取值来源是真号目录 `GET /api/phanthy_code/models` 的 `pricing.input_credits_per_million_tokens`（2026-12-15 实测，19 行），换算口径 = 输入积分 ÷ 3000（3000 积分 = 官网 1.00x 基准，即 kimi-k3 的目录价），与官网倍率列逐行核对一致（0.04 / 0.10 / 0.31 / 0.33 / 0.38 / 0.67 / 1.00 / 1.33 / 1.67 / 0.00）。静态表 `open-sse/config/phanthycode.js` 按同一公式派生倍率，不手抄两位小数。
+  - 三种状态严格分开：上游发布价格 → 倍率徽章；积分为 0（tier=free）→ 绿色 `free` 徽章；上游没发布价格（官网「价格暂不可用」）→ **不发徽章**，绝不用 0 顶替（那等于对用户谎报免费）。限免行（`pricing_version` = `limited_time_free`，即 Phanthy-fast）另带「限时免费」促销徽章，与常驻免费档 Phai-A1 区分开。
+  - 目录补上官网新上架的 `Phano-6.3a`（真号目录实测在列：tier ultra、4000 输入 / 20000 输出 / 200 缓存积分、上下文 1,000,000、输出上限 128,000），静态表补齐至 19 行。
+  - 渲染：详情页新增 `mergePhanthyLivePricing`（live 目录为准、静态表兜底，上游新增的模型直接补进列表）；组合选择器把 PhanthyCode 纳入 live 目录供应商，并把 live 行并进同 id 的已有行——此前去重会把 live 行整批丢掉，倍率徽章永远不亮。
+  - `scripts/audit-pricing.mjs` 把 phanthycode 列入豁免表（积分制无 USD rate sheet，同 qoder / codebuddy 口径）。回归测试 `tests/unit/phanthycode-pricing.test.js` 钉住整张倍率表与三种状态。
+
 - **PhanthyCode「获取 API 密钥」按钮改指邀请注册页（2026-12-15）**：供应商页头部与提示横幅上的两个「获取 API 密钥」按钮此前都指向官网首页 `https://code.phanthy.com`，从仪表盘点进去拿不到带邀请关系的注册入口。现改指站方自己的「开工搭子」邀请落地页 `https://code.phanthy.com/r/j40NSFn5FSIA7AvmRxeMnZ722I7U3u5w`：被邀请人在免费套餐 3,000 积分之外再得 3,000 邀请奖励积分，邀请人每位被邀请人得 3,000（上限 20 位），两类积分分别记录、到账后 30 天有效；邀请码字段（`ABCD-EFGH-JK23`，≤20 字符，与这条 28 字符 referral token 不是一回事）通过邀请链接进入时无需手填。注册表 `display.notice.apiKeyUrl` / `signupUrl` 同步改指该链接——两个按钮都读 apiKeyUrl；回归测试在 `tests/unit/phanthycode-provider.test.js` 钉住这两个字段。
 - **构建前清理构建产物目录，升级后不再显示旧版本号（2026-12-15）**：Next.js 不会可靠地清掉 distDir 里上一版遗留的哈希 chunk（`static/chunks` 与 `server/chunks` 里同名 module id 的旧文件），它们会被原样拷进 cli/app 一起打包。旧 chunk 里烤着旧版本号，且仍能正常加载，所以 Electron 窗口只要 Chromium 缓存里留着旧 HTML，升级后照样渲染旧版本号（本次实测：装完 1.8.8-test.3 新包打开仍显示 1.8.7）。`cli/scripts/build-cli.js` 现在在跑 `next build` 前先删掉整个 `.next-cli-build` 目录，保证包里只有本次构建的 chunk（代价是丢掉增量构建缓存，构建慢一点）。
 
