@@ -357,6 +357,43 @@ describe("optimizer panel", () => {
     expect(buttonByText("全量评估选中模型")).toBeUndefined();
   });
 
+  it("全部探测默认跳过 24 小时内已评估模型并在列表行实时标记正在评估", async () => {
+    const data = baseData();
+    // p/a 24 小时内已有明确结论，p/b 尚未评估。
+    data.models = [{ id: "p/a" }, { id: "p/b" }];
+    data.assessments = [{ model: "p/a", capability: "text", status: "pass", latencyMs: 12, assessedAt: new Date().toISOString() }];
+    await renderPanel(data);
+    await openTab("模型工具");
+    // 跳过选项默认勾选。
+    const skip = checkboxByLabel("跳过已评估可达性");
+    expect(skip?.checked).toBe(true);
+    // 挂起评估请求，便于断言列表行的实时标记。
+    let releaseEvaluate;
+    fetchMock.mockImplementation(async (url) => {
+      if (url.endsWith("/evaluate")) {
+        return new Promise((resolve) => {
+          releaseEvaluate = () => resolve(jsonResponse({ results: [{ model: "p/b", capability: "text", status: "pass" }] }));
+        });
+      }
+      return jsonResponse(data);
+    });
+    await act(async () => buttonByText("全部探测").click());
+    await waitFor(() => Boolean(modalButtonByText("全部探测")));
+    // 确认框说明本次会跳过已评估的模型。
+    expect(document.body.textContent).toContain("跳过 1 个已评估");
+    await act(async () => modalButtonByText("全部探测").click());
+    // 只提交未评估的 p/b，列表行出现正在评估标记。
+    await waitFor(() => container.textContent.includes("正在评估"));
+    const evaluateCall = fetchMock.mock.calls.find(([url]) => url.endsWith("/evaluate"));
+    expect(JSON.parse(evaluateCall[1].body).models).toEqual(["p/b"]);
+    await act(async () => {
+      releaseEvaluate();
+      await new Promise((resolve) => setTimeout(resolve, 0));
+    });
+    // 汇总显示实际探测、跳过和失败数量。
+    await waitFor(() => container.textContent.includes("实际探测 1 个，跳过 1 个，失败 0 个"));
+  });
+
   it("可达性结果以多列卡片直接显示模型、状态和延迟", async () => {
     const data = baseData();
     data.assessments = [
