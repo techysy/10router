@@ -44,7 +44,10 @@ vi.mock("@/shared/components/Toggle", () => ({
 }));
 
 // 导入真实面板组件。
-const OptimizerClient = (await import("@/app/(dashboard)/dashboard/optimizer/OptimizerClient.js")).default;
+const optimizerModule = await import("@/app/(dashboard)/dashboard/optimizer/OptimizerClient.js");
+const OptimizerClient = optimizerModule.default;
+// 组合类型判断同样复用面板导出的同一份口径。
+const { isTextCombo } = optimizerModule;
 
 // 导入真实通知 store，用于验证面板操作反馈。
 const { useNotificationStore } = await import("@/store/notificationStore.js");
@@ -634,6 +637,32 @@ describe("optimizer panel", () => {
     expect(container.textContent).toContain("额外备用");
     // 不再使用固定高度内部滚动条，结果随页面滚动。
     expect(container.querySelector(".max-h-72")).toBeNull();
+  });
+
+  it("更新目标下拉只列文本/通用组合，媒体组合保留展示但不参与更新", async () => {
+    const data = baseData();
+    data.combos = [
+      // 通用组合：无 kind，成员供应商 p 无注册表条目，按通用处理。
+      { id: "c1", name: "main", kind: null, models: ["p/a"] },
+      // 显式 image kind 的媒体组合。
+      { id: "c2", name: "images", kind: "image", models: ["openai/gpt-image-1"] },
+      // 无 kind，但成员供应商只有 music 能力。
+      { id: "c3", name: "music", kind: null, models: ["acemusic/song"] },
+    ];
+    await renderPanel(data);
+    await openTab("模型工具");
+    const targetSelect = [...container.querySelectorAll("select")].find((select) => [...select.options].some((option) => option.value === "update"));
+    await setSelectValue(targetSelect, "update");
+    const comboTargetSelect = [...container.querySelectorAll("select")].find((select) => [...select.options].some((option) => option.value === "c1"));
+    // 目标下拉只有空选项和通用组合，媒体组合不出现在可选项里。
+    expect([...comboTargetSelect.options].map((option) => option.value)).toEqual(["", "c1"]);
+    // 分类口径：显式 kind 优先；没有标记时按成员供应商主能力判断；未知供应商按通用处理。
+    expect(isTextCombo({ kind: "image", models: ["p/a"] })).toBe(false);
+    expect(isTextCombo({ kind: "video", models: ["acemusic/song"] })).toBe(false);
+    expect(isTextCombo({ kind: null, models: ["acemusic/song"] })).toBe(false);
+    expect(isTextCombo({ kind: null, models: ["openai/gpt-image-1"] })).toBe(true);
+    expect(isTextCombo({ kind: null, models: ["p/a"] })).toBe(true);
+    expect(isTextCombo({ kind: "llm", models: ["p/a"] })).toBe(true);
   });
 
   it("选择更新现有组合时覆盖其成员并携带版本号", async () => {

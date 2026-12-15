@@ -336,6 +336,28 @@ function providerDisplayName(pid) {
   return entry?.display?.name || entry?.name || pid;
 }
 
+// 文本/通用组合的显式 kind；其余非空 kind（image/tts/stt/video/music/embedding/webSearch/rerank…）都是媒体或专用组合。
+const TEXT_COMBO_KINDS = new Set(["llm", "text", "chat", "combo"]);
+
+// 供应商主能力：注册表 serviceKinds 完全不含 llm 时视为媒体供应商；未知供应商按通用处理，避免误藏用户组合。
+function providerIsMediaOnly(pid) {
+  const entry = findProviderEntry(pid);
+  const kinds = Array.isArray(entry?.serviceKinds) ? entry.serviceKinds : [];
+  if (!kinds.length) return false;
+  return !kinds.includes("llm");
+}
+
+// 判断组合能否作为优化器的更新目标：有显式 kind 时以 kind 为准，没有标记时按成员供应商主能力判断。
+export function isTextCombo(combo) {
+  const kind = typeof combo?.kind === "string" ? combo.kind.trim().toLowerCase() : "";
+  // 明确标记优先：llm/text/chat 属于文本/通用组合，其他 kind 一律不参与优化器更新。
+  if (kind) return TEXT_COMBO_KINDS.has(kind);
+  // 没有能力标记时看成员供应商：只要有一个供应商具备 llm 能力就按通用组合处理。
+  const providers = [...new Set((combo?.models || []).map((model) => String(model).split("/")[0]).filter(Boolean))];
+  if (!providers.length) return true;
+  return providers.some((provider) => !providerIsMediaOnly(provider));
+}
+
 // 规则/新增弹窗共用的供应商下拉：只列已配置账号/凭据的供应商，显示名 + 账号数。
 // 历史规则的目标已不在当前账号列表中时保留原值，避免静默清空。
 function ProviderSelect({ value, onChange, ariaLabel, options }) {
@@ -1836,6 +1858,11 @@ export default function OptimizerClient() {
     // 读取目标组合，必须带版本号避免覆盖他人并发修改。
     const target = (data?.combos || []).find((combo) => combo.id === targetComboId);
     if (!target || !preview?.models?.length || !previewRequest) return;
+    // 媒体组合（图片/音频/视频等）只能保留显示，不允许被优化器覆盖成员。
+    if (!isTextCombo(target)) {
+      notify("error", translate("Media combos cannot be updated by the optimizer; choose a text/general combo"), translate("Update not allowed"));
+      return;
+    }
     setBusy("update-combo");
     request("/api/optimizer/generate", {
       method: "POST",
@@ -1876,6 +1903,10 @@ export default function OptimizerClient() {
     .map((item) => ({ ...item, name: item.name || providerDisplayName(item.provider) })), [data?.providers]);
   // 当前选择的更新目标；未选择或新建模式下为 null。
   const targetCombo = comboTarget === "update" ? combos.find((combo) => combo.id === targetComboId) || null : null;
+  // 更新目标下拉只列文本/通用组合：媒体组合（图片/音频/视频等）不参与优化器覆盖。
+  const targetComboOptions = useMemo(() => combos.filter(isTextCombo), [combos]);
+  // 历史选择可能指向媒体组合：保留显示，但明确提示并禁止提交。
+  const targetComboIsMedia = Boolean(targetCombo && !isTextCombo(targetCombo));
   // 已保存的授权名单才是后端实际使用的范围，未保存草稿不参与工作台请求。
   const authorizedComboNames = savedSettings?.comboNames || EMPTY_ARRAY;
   // 已授权组合的成员模型，用于展示工作台范围和模型目录。
@@ -3070,7 +3101,7 @@ export default function OptimizerClient() {
                   </select>
                 </Field>
                 {comboTarget === "update" ? (
-                  <Field label={translate("Target combo to update")} hint={translate("Members of the selected combo will be overwritten by this preview; name and other settings stay unchanged.")}>
+                  <Field label={translate("Target combo to update")} hint={translate("Members of the selected combo will be overwritten by this preview; name and other settings stay unchanged. Only text/general combos are listed.")}>
                     <select
                       className={inputClassName}
                       value={targetComboId}
@@ -3080,17 +3111,27 @@ export default function OptimizerClient() {
                       }}
                     >
                       <option value="">{translate("Select a combo")}</option>
-                      {combos.map((combo) => (
+                      {targetComboOptions.map((combo) => (
                         <option key={combo.id} value={combo.id}>{combo.name} ({combo.models?.length || 0})</option>
                       ))}
+                      {/* 历史选择指向媒体组合时保留显示，方便用户看清当前值，但提交会被拒绝。 */}
+                      {targetCombo && targetComboIsMedia ? (
+                        <option value={targetCombo.id}>{targetCombo.name} ({targetCombo.models?.length || 0}) · {translate("Media combo, not updatable")}</option>
+                      ) : null}
                     </select>
                   </Field>
                 ) : null}
               </div>
               {comboTarget === "update" && targetCombo ? (
-                <div className="rounded-xl border border-brand-500/20 bg-brand-500/5 px-3 py-2 text-[11px] leading-5 text-brand-700 dark:text-brand-300">
-                  {translate("Will update")}: <span className="font-medium">{targetCombo.name}</span> · {targetCombo.models?.length || 0} {translate("models")}
-                </div>
+                targetComboIsMedia ? (
+                  <div className="rounded-xl border border-red-500/20 bg-red-500/5 px-3 py-2 text-[11px] leading-5 text-red-600 dark:text-red-400">
+                    {translate("This combo is marked as a media combo (image/audio/video or another non-text kind), so the optimizer cannot overwrite it. Choose a text/general combo.")}
+                  </div>
+                ) : (
+                  <div className="rounded-xl border border-brand-500/20 bg-brand-500/5 px-3 py-2 text-[11px] leading-5 text-brand-700 dark:text-brand-300">
+                    {translate("Will update")}: <span className="font-medium">{targetCombo.name}</span> · {targetCombo.models?.length || 0} {translate("models")}
+                  </div>
+                )
               ) : null}
               {/* 生成标准：档位过滤之外，只保留每供应商上限和总数上限。 */}
               <div className="grid gap-3 sm:grid-cols-2">
@@ -3239,7 +3280,7 @@ export default function OptimizerClient() {
                     <Button
                       fullWidth
                       loading={busy === "update-combo"}
-                      disabled={!preview.models?.length || !targetCombo}
+                      disabled={!preview.models?.length || !targetCombo || targetComboIsMedia}
                       onClick={updateExistingCombo}
                     >
                       {targetCombo ? translateTemplate("Update combo {name}", { name: targetCombo.name }) : translate("Select a combo")}
