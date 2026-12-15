@@ -150,6 +150,50 @@ function hasForeignServerToolUseId(block) {
     && !CLAUDE_SERVER_TOOL_USE_ID.test(String(block.id ?? ""));
 }
 
+// Anthropic 的 messages 只接受 user / assistant 两种角色。把夹在对话中间的
+// role:"system" 消息（新版 Claude Code 的 hook 上下文、环境更新等）折叠进相邻的
+// user 轮：上提到顶层 body.system 会把易变内容（token 计数、提醒）插到整段对话
+// 之前，每次请求都让前缀缓存失效；原地折叠则保持已缓存前缀稳定。
+// 两条出口都必须过这一关：passthrough 分支与走 translateRequest() 的 Claude 目标。
+// 此前只有前者调用，deepseek 等 Anthropic 兼容通道把 system 角色原样透传，上游在
+// thinking 模式下恢复工具调用的思考失败并返回 400（#216）。
+export function foldSystemMessagesIntoTurns(body) {
+  if (!Array.isArray(body?.messages)) return body;
+
+  // 部分客户端把 content 发成裸块对象而非单元素数组；折叠按数组形状处理，必须
+  // 先包好，否则裸对象的邻居会被清成 []。
+  for (const msg of body.messages) normalizeMessageContent(msg);
+
+  const messages = [];
+  for (const msg of body.messages) {
+    if (msg.role !== ROLE.SYSTEM) {
+      messages.push(msg);
+      continue;
+    }
+    const text = typeof msg.content === "string"
+      ? msg.content
+      : Array.isArray(msg.content)
+        ? msg.content.map(b => (typeof b === "string" ? b : b?.text || "")).join("\n")
+        : "";
+    if (!text.trim()) continue;
+
+    // Copy-on-write: the caller's body is reused across account-fallback
+    // attempts, so folding must never mutate the original message.
+    const block = { type: CLAUDE_BLOCK.TEXT, text };
+    const prev = messages[messages.length - 1];
+    if (prev?.role === ROLE.USER) {
+      const content = typeof prev.content === "string"
+        ? [{ type: CLAUDE_BLOCK.TEXT, text: prev.content }]
+        : Array.isArray(prev.content) ? [...prev.content] : [];
+      messages[messages.length - 1] = { ...prev, content: [...content, block] };
+      continue;
+    }
+    messages.push({ role: ROLE.USER, content: [block] });
+  }
+  body.messages = messages;
+  return body;
+}
+
 // Normalize a native Claude passthrough body to match Anthropic Messages API spec.
 // Newer Cowork/Claude Code clients emit beta-only shapes that OAuth endpoints reject:
 // 1. thinking.type "adaptive" → unsupported on Haiku
@@ -174,47 +218,8 @@ export function normalizeClaudePassthrough(body, model = "") {
     if (Object.keys(body.output_config).length === 0) delete body.output_config;
   }
 
-  // 2. Wrap bare content-block objects as one-element arrays before folding.
-  // Some clients send content: {block} instead of content: [{block}]; the
-  // mid-conversation-system fold below assumes the array shape, so it must
-  // run first — a bare-object neighbor would otherwise be zeroed to [].
-  if (Array.isArray(body.messages)) {
-    for (const msg of body.messages) normalizeMessageContent(msg);
-  }
-
   // 2. Fold mid-conversation system messages into the neighbouring turn.
-  // Hoisting them into body.system would insert volatile content (token counters,
-  // reminders) ahead of the whole conversation and invalidate the prefix cache on
-  // every request. Folding in place keeps the cached prefix stable.
-  if (Array.isArray(body.messages)) {
-    const messages = [];
-    for (const msg of body.messages) {
-      if (msg.role !== ROLE.SYSTEM) {
-        messages.push(msg);
-        continue;
-      }
-      const text = typeof msg.content === "string"
-        ? msg.content
-        : Array.isArray(msg.content)
-          ? msg.content.map(b => (typeof b === "string" ? b : b?.text || "")).join("\n")
-          : "";
-      if (!text.trim()) continue;
-
-      // Copy-on-write: the caller's body is reused across account-fallback
-      // attempts, so folding must never mutate the original message.
-      const block = { type: CLAUDE_BLOCK.TEXT, text };
-      const prev = messages[messages.length - 1];
-      if (prev?.role === ROLE.USER) {
-        const content = typeof prev.content === "string"
-          ? [{ type: CLAUDE_BLOCK.TEXT, text: prev.content }]
-          : Array.isArray(prev.content) ? [...prev.content] : [];
-        messages[messages.length - 1] = { ...prev, content: [...content, block] };
-        continue;
-      }
-      messages.push({ role: ROLE.USER, content: [block] });
-    }
-    body.messages = messages;
-  }
+  foldSystemMessagesIntoTurns(body);
 
   // 3. Drop thinking blocks whose signature is not Claude's (combo mixes models,
   // so foreign signatures leak into history and Anthropic rejects them).
@@ -465,10 +470,13 @@ export function prepareClaudeRequest(body, provider = null, apiKey = null, conne
 
   // 2. Messages: process in optimized passes
   if (body.messages && Array.isArray(body.messages)) {
+    // Anthropic 的 messages 只接受 user / assistant：夹在中间的 role:"system" 先
+    // 折叠进相邻轮，否则会被原样透传给 Anthropic 兼容上游（#216）。
+    // 末轮 role 在折叠前读取：折叠会丢掉空的 system 轮，客户端「并非以 assistant
+    // 结尾」这一事实不能因此被改写成「有意的 prefill」。
+    const originalLastRole = body.messages[body.messages.length - 1]?.role;
+    foldSystemMessagesIntoTurns(body);
     const len = body.messages.length;
-    // 客户端实际送入的末轮 role：Pass 1 会丢掉被清空的尾部 user 轮，需据此判断
-    // 清理后 assistant 结尾是「客户端有意 prefill」还是「误删了尾部 user 轮」。
-    const originalLastRole = body.messages[len - 1]?.role;
     let filtered = [];
 
     // Pass 1: remove cache_control + filter empty messages
