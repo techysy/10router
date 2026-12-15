@@ -83,6 +83,23 @@ describe("optimizer analysis service", () => {
     expect(result.run.suggestions.rejected[0].reason).toBe("model_out_of_scope");
   });
 
+  it("候选范围按供应商别名匹配，qoder-cn 日志可命中 qdc 组合模型", async () => {
+    const db = createDb();
+    const result = await runOptimizerAnalysis({
+      settings: { ...DEFAULT_AUTO_OPTIMIZER, routerModel: "" },
+      snapshot: {
+        lines: ["[2026-12-13T00:00:00.000Z] [ERROR] 429 [qoder-cn/qmodel_latest] retry after 60 seconds rate limited"],
+        ids: ["line-alias"],
+      },
+      allowedModels: new Set(["qdc/qmodel_latest"]),
+      db,
+      logOps: { cleanupAnalyzedSnapshot: vi.fn(() => ({ status: "removed" })) },
+    });
+    expect(result.suggestions).toHaveLength(1);
+    expect(result.suggestions[0]).toMatchObject({ type: "pause_model", model: "qoder-cn/qmodel_latest" });
+    expect(result.run.stats.diagnostics.ignoredByScope).toBe(0);
+  });
+
   it("分析失败时不清理日志，失败运行落库", async () => {
     const db = createDb();
     const cleanup = vi.fn();

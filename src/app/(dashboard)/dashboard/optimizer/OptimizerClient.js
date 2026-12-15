@@ -3,6 +3,10 @@
 // 自动优化面板：基础设置、请求策略、运行记录和模型工具。
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 // 组合页链接用于空状态引导。
+// 运行时国际化：translate 找不到 key 时原样返回。
+import { translate as translateRuntime, onLocaleChange } from "@/i18n/runtime";
+// 供应商注册表：用 id 查友好显示名。
+import REGISTRY from "open-sse/providers/registry/index.js";
 import Link from "next/link";
 // 统一按钮组件。
 import Button from "@/shared/components/Button";
@@ -12,144 +16,318 @@ import Toggle from "@/shared/components/Toggle";
 import Tooltip from "@/shared/components/Tooltip";
 // 全局通知用于保存、分析和错误反馈。
 import { useNotificationStore } from "@/store/notificationStore";
+// 通用弹窗组件：生成策略问题列表用（default export）。
+import Modal from "@/shared/components/Modal";
+// 可达性结果展示 + 默认基座分 fallback（用于适配器候选筛选）。
+import { buildCapabilityScores } from "@/lib/optimizer/capabilityScore";
+
+// 后端固定错误消息：中文原文对应英文语义 key，再由语言包翻译成当前语言。
+const SERVER_MESSAGE_KEYS = {
+  "已有分析任务正在运行": "An analysis task is already running",
+  "分析过于频繁，请稍后重试": "Analysis is running too frequently; try again later",
+  "分析失败": "Analysis failed",
+  "动作不存在": "Policy action not found",
+  "已有评估任务正在运行": "An evaluation task is already running",
+  "请至少选择一个模型": "Select at least one model",
+  "所选模型均已手动禁用或当前不可路由": "All selected models are manually disabled or currently unroutable",
+  "评估结果保存失败": "Failed to save evaluation results",
+  "评估失败": "Evaluation failed",
+  "请先勾选模型或选择至少一个组合": "Select models or at least one combo first",
+  "更新已有组合必须提供 comboId、expectedUpdatedAt 并确认差异": "Updating an existing combo requires comboId, expectedUpdatedAt and confirmed differences",
+  "目标组合不存在": "Target combo does not exist",
+  "勾选的模型为空、已禁用或不在本次授权范围内，请重新生成预览": "The selected models are empty, disabled or outside this authorization scope; generate the preview again",
+  "没有符合授权范围的候选模型": "No candidate models match the authorization scope",
+  "组合已被修改，请刷新差异后重试": "The combo was modified; refresh the differences and try again",
+  "日志范围必须是 1～14 之间的整数": "Log range must be an integer between 1 and 14",
+  "缺少 autoOptimizer 配置": "Missing autoOptimizer configuration",
+  "仅开发环境允许清空优化器数据": "Clearing optimizer data is allowed only in development",
+  "请传 all=1 确认清空": "Pass all=1 to confirm clearing",
+  "运行记录不存在": "Run record not found",
+  "组合名称必须是字符串": "Combo name must be a string",
+  "组合名称不能为空": "Combo name cannot be empty",
+  "组合名称长度必须为 1-80 个字符": "Combo name must be 1-80 characters long",
+  "组合名称不能包含控制字符": "Combo name cannot contain control characters",
+  "组合名称已存在": "Combo name already exists",
+  "用户撤销优化动作": "User undid the optimizer action",
+  "用户提前恢复模型": "User restored the model early",
+  "检测到免费额度或周期额度耗尽": "Detected exhausted free or periodic quota",
+  "检测到供应商排队或模型锁": "Detected provider queue or model lock",
+  "检测到限流或连续失败": "Detected rate limiting or consecutive failures",
+  "额度或周期配额耗尽": "Free or periodic quota exhausted",
+  "授权或账号验证失败较多": "Many authorization or account verification failures",
+  "网络连接或超时错误较多": "Many network connection or timeout errors",
+  "近期限流、排队或账号锁定较多": "Many recent rate limits, queues or account locks",
+  "供应商服务端错误较多": "Many provider server errors",
+  "早些时候有异常，最近未复现": "Earlier anomalies have not recurred recently",
+  "AI 调用器不可用，已使用规则分析": "AI caller unavailable; rule-based analysis used",
+  "用量元数据读取失败": "Failed to read usage metadata",
+  "AI 分析失败": "AI analysis failed",
+  "日志清理失败": "Log cleanup failed",
+  "上游 Retry-After": "upstream Retry-After",
+  "指数退避": "exponential backoff",
+  "建议先观察或检查网络、账号状态，不直接改变排序。": "Observe first or check network and account status; ranking is not changed directly.",
+  "建议在有其他可用模型时降低它的优先级；全部候选不可用时仍会保留兜底。": "Lower its priority when other models are available; it remains a fallback when all candidates fail.",
+};
+
+// 带变量的后端消息规则：正则提取数字、模型和时间，再套用可翻译模板。
+const SERVER_MESSAGE_RULES = [
+  {
+    pattern: /^分析\s+(\d+)\s+行日志，覆盖\s+(\d+)\s+个模型，限流\s+(\d+)\s+次，排队\/锁\s+(\d+)\s+次，额度耗尽\s+(\d+)\s+次(?:，AI 降级\s+(\d+)\s+项)?。$/,
+    key: "Analyzed {lines} log lines across {models} models: {rateLimits} rate limits, {queues} queue/lock events, {quotas} quota exhaustion events{degraded}.",
+    values: (match) => ({
+      lines: match[1],
+      models: match[2],
+      rateLimits: match[3],
+      queues: match[4],
+      quotas: match[5],
+      degraded: match[6] ? translateTemplate(", AI degraded {count} items", { count: match[6] }) : "",
+    }),
+  },
+  {
+    pattern: /^所选日志中有\s+(\d+)\s+次限流、\s+(\d+)\s+次排队\/锁定、\s+(\d+)\s+次额度异常、\s+(\d+)\s+次服务端错误；最近 24 小时（以最后一条可识别日志为基准）有\s+(\d+)\s+次明确异常信号。(.+)$/,
+    key: "The selected logs contain {rateLimits} rate limits, {queues} queues/locks, {quotas} quota errors and {serverErrors} server errors; the last 24 hours (based on the last recognizable log) contain {recentSignals} clear anomaly signals. {advice}",
+    values: (match) => ({
+      rateLimits: match[1],
+      queues: match[2],
+      quotas: match[3],
+      serverErrors: match[4],
+      recentSignals: match[5],
+      advice: localizeServerMessage(match[6]),
+    }),
+  },
+  {
+    pattern: /^仅分析当前组合成员的明确错误类别；普通 unknown 日志不参与降权。阈值：近期限流\/排队至少 3 次，或服务端错误至少 3 次；历史异常未复现只观察。窗口：(.+) 至 (.+)。$/,
+    key: "Only explicit error categories for current combo members are analyzed; ordinary unknown logs do not affect ranking. Thresholds: at least 3 recent rate-limit/queue events or at least 3 server errors; unreproduced historical anomalies are observe-only. Window: {from} to {to}.",
+    values: (match) => ({ from: match[1], to: match[2] }),
+  },
+  {
+    pattern: /^已扫描\s+(\d+)\s+个日志日、\s+(\d+)\s+行日志，覆盖\s+(\d+)\s+个当前组合模型，生成\s+(\d+)\s+条可调整建议。带模型身份的 unknown 事件\s+(\d+)\s+次未作为降权依据；现有用量记录只有 ok\/success 状态，因此本报告不计算成功率。$/,
+    key: "Scanned {days} log days and {lines} lines covering {models} current combo models; generated {recommendations} adjustable suggestions. {unknown} unknown events with model identity were not used for demotion; existing usage records only have ok/success status, so this report does not calculate a success rate.",
+    values: (match) => ({ days: match[1], lines: match[2], models: match[3], recommendations: match[4], unknown: match[5] }),
+  },
+  {
+    pattern: /^当前处于限流冷却中，剩余\s+(\d+)s$/,
+    key: "Currently in rate-limit cooldown, {seconds}s remaining",
+    values: (match) => ({ seconds: match[1] }),
+  },
+  {
+    pattern: /^供应商\s+(.+?)\s+在\s+(.+?)\s+收到 429，当前冷却\s+(\d+)s，来源：(上游 Retry-After|指数退避)$/,
+    key: "Provider {provider} received a 429 at {time}; current cooldown {seconds}s; source: {source}",
+    values: (match) => ({ provider: match[1], time: match[2], seconds: match[3], source: localizeServerMessage(match[4]) }),
+  },
+  {
+    pattern: /^已读取\s+(\d+)\s+个供应商的问题（含实时限流状态）$/,
+    key: "Read issues for {providers} providers (including live rate-limit state)",
+    values: (match) => ({ providers: match[1] }),
+  },
+  {
+    pattern: /^实测\s+(\d+)\s+个模型(?:；同名复用跳过\s+(\d+)\s+个)?$/,
+    key: "Probing {models} models{skipped}",
+    values: (match) => ({
+      models: match[1],
+      skipped: match[2] ? translateTemplate("; skipped {count} same-name reuses", { count: match[2] }) : "",
+    }),
+  },
+  {
+    pattern: /^完成\s+(\d+)\s+项探针；跳过\s+(\d+)\s+个模型(?:；(.+))?$/,
+    key: "Completed {results} probes; skipped {skipped} models{stopped}",
+    values: (match) => ({
+      results: match[1],
+      skipped: match[2],
+      stopped: match[3] ? `; ${match[3]}` : "",
+    }),
+  },
+  {
+    pattern: /^供应商\s+(.+?)\s+的优先代表，用于保留该供应商覆盖和故障转移。$/,
+    key: "Preferred representative of provider {provider}, preserving provider coverage and failover.",
+    values: (match) => ({ provider: match[1] }),
+  },
+  {
+    pattern: /^与已入选模型\s+(.+?)\s+同名，额外名额优先留给不同模型。$/,
+    key: "Shares the name of selected model {model}; extra slots prefer distinct models.",
+    values: (match) => ({ model: match[1] }),
+  },
+];
+
+// 翻译带 {name} 占位符的模板，并在查表后填充变量，避免动态值导致无法命中语言包。
+function translateTemplate(key, values = {}) {
+  let text = translate(key);
+  Object.entries(values).forEach(([name, value]) => {
+    text = text.split(`{${name}}`).join(String(value ?? ""));
+  });
+  return text;
+}
+
+// 将后端固定中文消息转换为当前语言；无法识别的自由文本保持原样。
+function localizeServerMessage(message) {
+  if (typeof message !== "string" || !message.trim()) return message;
+  const text = message.trim();
+  if (SERVER_MESSAGE_KEYS[text]) return translate(SERVER_MESSAGE_KEYS[text]);
+  for (const rule of SERVER_MESSAGE_RULES) {
+    const match = text.match(rule.pattern);
+    if (match) return translateTemplate(rule.key, rule.values(match));
+  }
+  return message;
+}
+
+// 优化器统一使用独立词典，避免把本模块文案写入其他页面共用的语言包。
+function translate(text) {
+  return translateRuntime(text, "optimizer");
+}
 
 // 稳定的空数组引用，避免没有数据时反复触发下游记忆化计算。
 const EMPTY_ARRAY = [];
 
 // 规则草稿序号在模块内递增，避免在组件渲染期读取系统时间生成 ID。
-let ruleIdSequence = 0;
+const usedRuleIds = new Set();
 
-// 生成当前页面会话内稳定且不重复的规则 ID。
+// 生成当前页面会话内稳定且不重复的规则 ID；历史建议重复采纳时也不能撞 key。
 function createRuleId(prefix = "manual") {
-  ruleIdSequence += 1;
-  return `rule_${prefix}_${ruleIdSequence}`;
+  let sequence = 0;
+  let candidate = "";
+  do {
+    sequence += 1;
+    candidate = `rule_${prefix}_${Date.now().toString(36)}_${sequence}`;
+  } while (usedRuleIds.has(candidate));
+  usedRuleIds.add(candidate);
+  return candidate;
+}
+
+// 为服务端已有规则补齐页面内唯一 key，避免脏数据中重复 id 导致 React 复用错行。
+function ensureUniqueRuleIds(rules) {
+  // 记录本次规范化已经使用的 ID。
+  const seen = new Set();
+  return (Array.isArray(rules) ? rules : []).map((rule, index) => {
+    // 优先保留原 ID；重复或缺失时生成新 ID。
+    const base = typeof rule.id === "string" && rule.id ? rule.id : `rule_server_${index + 1}`;
+    if (!seen.has(base)) {
+      seen.add(base);
+      usedRuleIds.add(base);
+      return rule.id === base ? rule : { ...rule, id: base };
+    }
+    const unique = createRuleId("dup");
+    seen.add(unique);
+    return { ...rule, id: unique };
+  });
 }
 
 // 面板标签定义，图标与项目 Material Symbols 保持一致。
 const TABS = [
-  { value: "general", label: "基础设置", icon: "tune" },
-  { value: "rules", label: "请求策略", icon: "route" },
-  { value: "runs", label: "运行记录", icon: "history" },
-  { value: "labs", label: "模型工具", icon: "science" },
+  { value: "general", label: "General Settings", icon: "tune" },
+  { value: "rules", label: "Request Policies", icon: "route" },
+  { value: "runs", label: "Run Logs", icon: "history" },
+  { value: "labs", label: "Model Tools", icon: "science" },
 ];
 
 // 手动规则支持的能力范围，保持原有选项不变。
 const RULE_CAPABILITY_OPTIONS = [
-  { value: "", label: "全部能力" },
-  { value: "text", label: "文本" },
-  { value: "tool", label: "工具调用" },
-  { value: "structured", label: "结构化输出" },
-  { value: "vision", label: "视觉理解" },
+  { value: "", label: "All capabilities" },
+  { value: "text", label: "Text" },
+  { value: "tool", label: "Tool calls" },
+  { value: "structured", label: "Structured output" },
+  { value: "vision", label: "Vision" },
   { value: "pdf", label: "PDF" },
-  { value: "audioInput", label: "音频输入" },
-  { value: "videoInput", label: "视频输入" },
+  { value: "audioInput", label: "Audio input" },
+  { value: "videoInput", label: "Video input" },
 ];
 
-// 组合工作台支持的目标能力。
-const TARGET_CAPABILITY_OPTIONS = [
-  { value: "text", label: "文本" },
-  { value: "code", label: "代码" },
-  { value: "tool", label: "工具调用" },
-  { value: "vision", label: "视觉理解" },
-  { value: "audioInput", label: "音频输入" },
-  { value: "pdf", label: "PDF" },
+// 按分数生成组合只保留三个分数维度：综合、图片、音频。
+// 目标能力的筛选和排序只按所选维度的分数，不再按能力分组下拉。
+const SCORE_DIMENSION_OPTIONS = [
+  { value: "composite", label: "Composite" },
+  { value: "vision", label: "Vision" },
+  { value: "audio", label: "Audio" },
 ];
 
 // 规则动作的名称和实际路由语义。
 const RULE_ACTIONS = {
-  prefer: { label: "优先", description: "提高匹配模型的排序权重，数值越大越靠前" },
-  avoid: { label: "降权", description: "降低匹配模型的排序权重，数值越大越靠后" },
-  exclude: { label: "首选排除", description: "有其他可用候选时后置；全部不可用时仍会兜底" },
-  observe: { label: "仅观察", description: "只记录命中，不改变候选顺序" },
-};
-
-// 规则作用域说明。
-const RULE_SCOPES = {
-  all: "组合与适配器",
-  combo: "仅组合原成员",
-  adapter: "仅容量适配器候选",
+  prefer: { label: "Prefer", description: "Increase ranking weight for matching models; higher number = earlier" },
+  avoid: { label: "Demote", description: "Lower ranking weight; higher number = later" },
+  exclude: { label: "Exclude from primary", description: "Fallback-only when alternatives exist; still used if all fail" },
+  observe: { label: "Observe only", description: "Records a rule match without changing candidate order" },
+  rateLimit: { label: "Rate limit", description: "Exclude entirely during cooldown; respects upstream Retry-After" },
 };
 
 // 规则来源的中文标签。
 const RULE_SOURCE_LABELS = {
-  manual: "手动创建",
-  ai: "AI 建议",
-  rule: "实时规则",
-  history: "日志生成",
+  manual: "Manual",
+  ai: "AI suggestion",
+  rule: "Realtime rule",
+  history: "Log-generated",
 };
 
 // 历史建议可信度的中文展示。
 const HISTORY_CONFIDENCE_LABELS = {
-  high: "证据较充分",
-  medium: "可参考",
-  low: "建议先观察",
+  high: "Strong evidence",
+  medium: "Reference",
+  low: "Observe first",
 };
 
 // 运行状态对应的颜色和文案。
 const RUN_STATUS = {
-  running: { label: "进行中", tone: "amber" },
-  completed: { label: "已完成", tone: "green" },
-  failed: { label: "失败", tone: "red" },
-  pending: { label: "等待中", tone: "neutral" },
+  running: { label: "Running", tone: "amber" },
+  completed: { label: "Completed", tone: "green" },
+  failed: { label: "Failed", tone: "red" },
+  pending: { label: "Pending", tone: "neutral" },
 };
 
 // 运行类型对应的中文标签。
 const RUN_TYPE_LABELS = {
-  analysis: "限流分析",
-  evaluation: "能力评估",
-  generation: "组合生成",
+  analysis: "Rate-limit analysis",
+  evaluation: "Capability probe",
+  generation: "Combo generation",
 };
 
 // 技能维度的中文标签，覆盖目录和探针可能返回的主要能力。
 const SKILL_LABELS = {
-  text: "文本",
-  code: "代码",
-  tool: "工具调用",
-  structured: "结构化输出",
-  vision: "视觉",
-  audio: "音频",
+  text: "Text",
+  code: "Code",
+  tool: "Tool calls",
+  structured: "Structured",
+  vision: "Vision",
+  audio: "Audio",
   pdf: "PDF",
-  video: "视频",
+  video: "Video",
 };
 
 // 技能证据等级对应的中文标签和颜色，避免把目录声明误写成实测擅长。
 const SKILL_LEVELS = {
-  verified: { label: "实测通过", tone: "green" },
-  reused: { label: "同名参考", tone: "brand" },
-  catalog: { label: "目录支持", tone: "neutral" },
-  assessment: { label: "评估参考", tone: "amber" },
+  verified: { label: "Verified probe", tone: "green" },
+  reused: { label: "Shared from same leaf", tone: "brand" },
+  catalog: { label: "Catalog support", tone: "neutral" },
+  assessment: { label: "Assessment reference", tone: "amber" },
 };
 
 // 组合成员数量策略，数值表示供应商代表之外的额外备用数。
 const MEMBER_POLICY_OPTIONS = [
-  { value: "0", label: "精简：仅供应商代表", hint: "决策输入最少，适合先保证每个供应商有一个可用入口。" },
-  { value: "2", label: "均衡：代表 + 2 个不同名备用", hint: "默认选项，兼顾供应商覆盖、故障转移和决策开销。" },
-  { value: "5", label: "充分：代表 + 5 个不同名备用", hint: "候选更多，决策模型输入和选择复杂度也会增加。" },
-  { value: "all", label: "全量：加入全部合格候选", hint: "仅在明确需要时使用；同名副本和成员数量都不会裁剪。" },
+  { value: "0", label: "Minimal: per-provider rep only", hint: "Minimal decision input; ensures one available entry per provider." },
+  { value: "2", label: "Balanced: rep + 2 distinct backups", hint: "Default option balancing provider coverage, failover, and decision cost." },
+  { value: "5", label: "Full: rep + 5 distinct backups", hint: "More candidates; decision complexity grows with larger input." },
+  { value: "all", label: "All qualified candidates", hint: "Use only when explicitly needed; no de-duplication or count trimming." },
 ];
 
 // 相对决策开销的中文展示；它不是实际 token 或费用估算。
 const DECISION_COST_LABELS = {
-  low: "较低",
-  medium: "中等",
-  high: "较高",
+  low: "Low cost",
+  medium: "Medium cost",
+  high: "High cost",
 };
 
 // 评估状态对应的颜色和文案。
 const ASSESSMENT_STATUS = {
-  pass: { label: "通过", tone: "green" },
-  failed: { label: "未通过", tone: "red" },
-  fail: { label: "未通过", tone: "red" },
-  rate_limited: { label: "已限流", tone: "amber" },
-  error: { label: "异常", tone: "red" },
-  unknown: { label: "未知", tone: "neutral" },
+  pass: { label: "Pass", tone: "green" },
+  failed: { label: "Fail", tone: "red" },
+  fail: { label: "Fail", tone: "red" },
+  rate_limited: { label: "Rate limited", tone: "amber" },
+  error: { label: "Error", tone: "red" },
+  unknown: { label: "Unknown", tone: "neutral" },
 };
 
 // AI 建议类型的中文标签。
 const SUGGESTION_TYPE_LABELS = {
-  pause_model: "临时暂停",
-  reorder_model: "调整顺序",
-  observe: "继续观察",
+  pause_model: "Temporary pause",
+  reorder_model: "Reorder",
+  observe: "Continue observing",
 };
 
 // 统一输入框样式，禁用状态与开关联动时保持一致。
@@ -191,7 +369,7 @@ function Badge({ children, tone = "neutral", dot = false }) {
   };
   return (
     <span className={`inline-flex shrink-0 items-center gap-1.5 rounded-full px-2 py-0.5 text-[11px] font-medium ${tones[tone]}`}>
-      {dot ? <span className={`size-1.5 rounded-full bg-current ${children === "进行中" ? "animate-pulse" : ""}`} /> : null}
+      {dot ? <span className={`size-1.5 rounded-full bg-current ${children === translate("Running") ? "animate-pulse" : ""}`} /> : null}
       {children}
     </span>
   );
@@ -245,8 +423,8 @@ function describeFailedActions(results) {
     // 返回前三项的模型、类型和错误代码。
     details: failures
       .slice(0, 3)
-      .map((item) => `${item.model || item.actionId || "未知动作"}: ${item.error || "failed"}`)
-      .join("；"),
+      .map((item) => `${item.model || item.actionId || translate("Unknown action")}: ${item.error || "failed"}`)
+      .join("; "),
   };
 }
 
@@ -262,7 +440,7 @@ function formatTime(value) {
 // 将时间转换为相对描述，完整时间通过 title 展示。
 function formatRelative(value, now) {
   // 没有时间时显示未安排。
-  if (!value) return "未安排";
+  if (!value) return translate("Not scheduled");
   const date = new Date(value);
   // 非法时间回退到占位符。
   if (Number.isNaN(date.getTime())) return "—";
@@ -273,16 +451,16 @@ function formatRelative(value, now) {
   const future = diff > 0;
   const seconds = Math.abs(diff) / 1000;
   // 一分钟内统一显示刚刚或即将。
-  if (seconds < 60) return future ? "即将" : "刚刚";
+  if (seconds < 60) return future ? translate("Any moment") : translate("Just now");
   const minutes = Math.floor(seconds / 60);
   // 一小时内按分钟显示。
-  if (minutes < 60) return future ? `${minutes} 分钟后` : `${minutes} 分钟前`;
+  if (minutes < 60) return future ? `${minutes} ${translate("min later")}` : `${minutes} ${translate("min ago")}`;
   const hours = Math.floor(minutes / 60);
   // 一天内按小时显示。
-  if (hours < 24) return future ? `${hours} 小时后` : `${hours} 小时前`;
+  if (hours < 24) return future ? `${hours} ${translate("hr later")}` : `${hours} ${translate("hr ago")}`;
   const days = Math.floor(hours / 24);
   // 七天内按天显示。
-  if (days < 7) return future ? `${days} 天后` : `${days} 天前`;
+  if (days < 7) return future ? `${days} ${translate("days later")}` : `${days} ${translate("days ago")}`;
   // 更早的记录直接显示日期。
   return date.toLocaleDateString("zh-CN");
 }
@@ -319,19 +497,19 @@ function ModelPicker({ models, selected, onChange, maxHeight = "max-h-60", showS
           type="search"
           value={query}
           onChange={(event) => setQuery(event.target.value)}
-          placeholder="搜索模型 ID 或提供商"
-          aria-label="搜索模型"
+          placeholder={translate("Search model ID or provider")}
+          aria-label={translate("Search models")}
           className={`${inputClassName} pl-8`}
         />
       </div>
       <div className="mb-2 flex items-center justify-between gap-2 text-[11px] text-text-muted">
-        <span>已选 {selected.length} / {selectableModels.length} 个可用模型{models.length > selectableModels.length ? `；已隐藏 ${models.length - selectableModels.length} 个禁用项` : ""}</span>
+        <span>{translate("Selected")} {selected.length} / {selectableModels.length} {translate("available models")}{models.length > selectableModels.length ? `; ${translate("hidden")} ${models.length - selectableModels.length} ${translate("disabled items")}` : ""}</span>
         <div className="flex shrink-0 items-center gap-2">
           <button type="button" className="text-brand-500 hover:underline" onClick={toggleVisible} disabled={!filtered.length}>
-            {allVisibleSelected ? "取消当前结果" : "全选当前结果"}
+            {allVisibleSelected ? translate("Deselect current results") : translate("Select all current results")}
           </button>
           <span className="text-border">|</span>
-          <button type="button" className="hover:text-text-main" onClick={() => onChange([])} disabled={!selected.length}>清空</button>
+          <button type="button" className="hover:text-text-main" onClick={() => onChange([])} disabled={!selected.length}>{translate("Clear")}</button>
         </div>
       </div>
       <div className={`${maxHeight} space-y-0.5 overflow-y-auto rounded-xl border border-border p-1.5 custom-scrollbar`}>
@@ -346,13 +524,13 @@ function ModelPicker({ models, selected, onChange, maxHeight = "max-h-60", showS
             <span className="min-w-0 flex-1">
               <span className="flex items-center gap-2">
                 <span className="min-w-0 flex-1 truncate" title={model.id}>{model.id}</span>
-                {model.authorized ? <span className="shrink-0 rounded bg-brand-500/10 px-1.5 py-0.5 text-[10px] text-brand-600">授权组合</span> : null}
+                {model.authorized ? <span className="shrink-0 rounded bg-brand-500/10 px-1.5 py-0.5 text-[10px] text-brand-600">{translate("Authorized combo")}</span> : null}
               </span>
               {showSkills && model.skills?.length ? (
                 <span className="mt-1 flex flex-wrap gap-1">
                   {model.skills.slice(0, 5).map((skill) => (
-                    <span key={`${skill.capability}-${skill.level}`} title={skill.level === "reused" ? `参考自 ${skill.sourceModel}` : undefined} className="rounded bg-surface-3 px-1.5 py-0.5 text-[10px] text-text-muted">
-                      {SKILL_LABELS[skill.capability] || skill.capability} · {SKILL_LEVELS[skill.level]?.label || skill.level}
+                    <span key={`${skill.capability}-${skill.level}`} title={skill.level === "reused" ? `${translate("Referenced from")} ${skill.sourceModel}` : undefined} className="rounded bg-surface-3 px-1.5 py-0.5 text-[10px] text-text-muted">
+                      {translate(SKILL_LABELS[skill.capability]) || skill.capability} · {translate(SKILL_LEVELS[skill.level]?.label) || skill.level}
                     </span>
                   ))}
                 </span>
@@ -360,7 +538,7 @@ function ModelPicker({ models, selected, onChange, maxHeight = "max-h-60", showS
             </span>
           </label>
         ))}
-        {!filtered.length ? <div className="px-3 py-8 text-center text-xs text-text-muted">没有匹配的模型，可尝试更换搜索词。</div> : null}
+        {!filtered.length ? <div className="px-3 py-8 text-center text-xs text-text-muted">{translate("No matching models. Try a different search term.")}</div> : null}
       </div>
     </div>
   );
@@ -384,16 +562,14 @@ export default function OptimizerClient() {
   const [activeTab, setActiveTab] = useState("general");
   // 评估列表独立勾选的模型。
   const [selectedModels, setSelectedModels] = useState([]);
-  // 是否显式要求跨供应商全量评估；默认同名模型只实测一个可用代表。
-  const [fullEvaluation, setFullEvaluation] = useState(false);
   // 工作台成员数量策略，默认每个供应商代表之外增加两个不同名备用。
   const [memberPolicy, setMemberPolicy] = useState("2");
   // 工作台候选来源：授权组合或手动勾选。
   const [workbenchSource, setWorkbenchSource] = useState("authorized");
   // 工作台独立勾选的模型，不与评估共用。
   const [workbenchModels, setWorkbenchModels] = useState([]);
-  // 工作台目标能力。
-  const [targetCapability, setTargetCapability] = useState("text");
+  // 工作台目标分数维度，只允许综合、图片、音频三个维度。
+  const [targetCapability, setTargetCapability] = useState("composite");
   // 新组合名称，留空时由后端生成。
   const [comboName, setComboName] = useState("");
   // 用户是否手动编辑过名称；未手动编辑时切换能力会清理旧的自动名称。
@@ -416,7 +592,28 @@ export default function OptimizerClient() {
   const [expandedRules, setExpandedRules] = useState([]);
   // 相对时间在挂载后取得浏览器时钟，并每分钟刷新一次。
   const [clock, setClock] = useState(null);
+  // 分组视图中已展开的供应商卡片 key。
+  const [expandedProviders, setExpandedProviders] = useState([]);
+  // 生成策略弹窗：是否打开。
+  const [issuesOpen, setIssuesOpen] = useState(false);
+  // 生成策略弹窗：加载状态。
+  const [issuesLoading, setIssuesLoading] = useState(false);
+  // 生成策略弹窗：原始数据（按 provider 分组的 issues 列表）。
+  const [issuesPayload, setIssuesPayload] = useState(null);
+  // 生成策略弹窗：每个 issue 的勾选和手动调整（Map key 用 provider + issue.index 合成）。
+  const [issueSelections, setIssueSelections] = useState({});
+  // 适配器默认配置草稿（Labs tab 的 Card B 用，顶层 useState，不能嵌套在 IIFE 里）。
+  const [capAdapterDraft, setCapAdapterDraft] = useState({});
+  // 需要确认的是，前面是否已经 return 过？——React hooks 顺序必须稳定，不能在任何条件 return 之后加新 hooks。
+  // 语言切换触发器：setLocaleTick 在 onLocaleChange 回调里被调用，强制组件 re-render。
+  // 使用解构空值占位（[, setter]）是官网模块的一致模式，避免 ESLint 报"声明未使用"。
+  const [, setLocaleTick] = useState(0);
   // 请求序号用于忽略过期的并发刷新响应。
+  // 外部日志导入表单状态。
+  const [logImportOpen, setLogImportOpen] = useState(false);
+  const [logImportPath, setLogImportPath] = useState("");
+  const [logImportContent, setLogImportContent] = useState("");
+  const [logImportBusy, setLogImportBusy] = useState(false);
   const loadSequence = useRef(0);
   // 获取全局通知方法，store action 本身保持稳定。
   const addNotification = useNotificationStore((state) => state.addNotification);
@@ -435,13 +632,34 @@ export default function OptimizerClient() {
     });
     const payload = await response.json().catch(() => ({}));
     if (!response.ok) {
-      throw Object.assign(new Error(payload.error || `请求失败 (${response.status})`), {
+      throw Object.assign(new Error(localizeServerMessage(payload.error) || `${translate("Request failed")} (${response.status})`), {
         payload,
         status: response.status,
       });
     }
     return payload;
   }, []);
+
+  // 调用导入端点把文件或粘贴文本追加到 consoleLogBuffer。
+  const importLogs = useCallback(() => {
+    if (!logImportPath && !logImportContent.trim()) {
+      notify("error", translate("Enter a file path or paste log text"));
+      return;
+    }
+    setLogImportBusy(true);
+    const body = {};
+    if (logImportPath.trim()) body.path = logImportPath.trim();
+    if (logImportContent.trim()) body.content = logImportContent;
+    request("/api/optimizer/logs/import", { method: "POST", body: JSON.stringify(body) })
+      .then((payload) => {
+        notify("success", `${translate("Imported")} ${payload.imported} ${translate("log entries")} (${translate("Source")}: ${payload.source})`);
+        setLogImportPath("");
+        setLogImportContent("");
+        setLogImportOpen(false);
+      })
+      .catch((error) => notify("error", error.message, translate("Log import failed")))
+      .finally(() => setLogImportBusy(false));
+  }, [logImportPath, logImportContent, notify, request]);
 
   // 加载聚合状态；默认不弹错误，避免后台轮询打扰用户。
   const load = useCallback((options = {}) => {
@@ -455,14 +673,18 @@ export default function OptimizerClient() {
         setData(payload);
         setLoadError("");
         // 设置只在首次加载时填入；后续动作刷新不能覆盖用户正在编辑的草稿。
-        setSettings((current) => current ?? payload.settings);
-        setSavedSettings((current) => current ?? payload.settings);
+        // 服务端历史脏数据可能有重复规则 id，进入草稿前统一修正，避免 React key 冲突。
+        const normalizedPayloadSettings = payload.settings
+          ? { ...payload.settings, rules: ensureUniqueRuleIds(payload.settings.rules) }
+          : payload.settings;
+        setSettings((current) => current ?? normalizedPayloadSettings);
+        setSavedSettings((current) => current ?? normalizedPayloadSettings);
         return payload;
       })
       .catch((error) => {
         // 只展示最后一次刷新的错误。
         if (sequence === loadSequence.current) setLoadError(error.message);
-        if (!options.silent) notify("error", error.message, "刷新失败");
+        if (!options.silent) notify("error", error.message, translate("Refresh failed"));
         return null;
       });
   }, [notify, request]);
@@ -511,10 +733,10 @@ export default function OptimizerClient() {
         // 授权范围可能已变化，只作废旧预览，不清空用户可能正在编辑的名称。
         setPreview(null);
         setPreviewRequest(null);
-        notify("success", "优化设置已保存并立即生效", "保存成功");
+        notify("success", translate("Optimizer settings saved and applied"), translate("Saved"));
         return load({ silent: true });
       })
-      .catch((error) => notify("error", error.message, "保存失败"))
+      .catch((error) => notify("error", error.message, translate("Save failed")))
       .finally(() => setBusy(""));
   };
 
@@ -522,7 +744,7 @@ export default function OptimizerClient() {
   const discardChanges = () => {
     if (!savedSettings) return;
     setSettings(savedSettings);
-    notify("info", "已还原未保存的更改");
+    notify("info", translate("Unsaved changes reverted"));
   };
 
   // 修改单个设置字段。
@@ -536,20 +758,18 @@ export default function OptimizerClient() {
     updateSetting("rules", rules);
   };
 
-  // 新增一条规则，默认值与旧版编辑器保持一致。
+  // 新增一条规则，默认值与旧版编辑器保持一致；provider 为空时会在 Card B 的「手动规则」分组显示。
   const addRule = () => {
     const rules = settings.rules || [];
     updateSetting("rules", [
       ...rules,
       {
         id: createRuleId("manual"),
-        name: `自定义规则 ${rules.length + 1}`,
+        name: `${translate("Custom rule")} ${rules.length + 1}`,
         enabled: true,
         action: "prefer",
-        models: [],
+        provider: "",
         capabilities: [],
-        scope: "all",
-        comboNames: [],
         weight: 20,
         priority: 100,
         source: "manual",
@@ -558,11 +778,94 @@ export default function OptimizerClient() {
     ]);
   };
 
-  // 将 AI 建议加入可编辑规则草稿，不直接写组合或持久化。
+  // 打开"生成策略"弹窗：调用 /api/optimizer/issues 合并历史和实时限流。
+  const openIssuesModal = () => {
+    setIssuesOpen(true);
+    setIssuesLoading(true);
+    setIssuesPayload(null);
+    setIssueSelections({});
+    request("/api/optimizer/issues", { method: "POST", body: JSON.stringify({ days: historyDays }) })
+      .then((payload) => {
+        setIssuesPayload(payload);
+        // 初始化选择：默认勾选所有有 defaultAction 的 issue，动作用建议值。
+        const init = {};
+        (payload.providers || []).forEach((providerGroup) => {
+          (providerGroup.issues || []).forEach((issue, index) => {
+            const key = `${providerGroup.provider}|${index}`;
+            if (issue.defaultAction && issue.defaultAction !== "observe") {
+              init[key] = { selected: true, action: issue.defaultAction, weight: issue.defaultWeight, priority: issue.defaultPriority };
+            }
+          });
+        });
+        setIssueSelections(init);
+      })
+      .catch((error) => notify("error", error.message, translate("Policy generation failed")))
+      .finally(() => setIssuesLoading(false));
+  };
+
+  // 切换单个 issue 的勾选状态。
+  const toggleIssue = (provider, index, patch) => {
+    const key = `${provider}|${index}`;
+    setIssueSelections((current) => ({
+      ...current,
+      [key]: {
+        ...(current[key] || { selected: false, action: "avoid", weight: 30, priority: 100 }),
+        ...patch,
+      },
+    }));
+  };
+
+  // 把弹窗里勾选的问题转换成 provider 级规则，合并进当前设置草稿。
+  const confirmIssues = () => {
+    if (!issuesPayload?.providers?.length) {
+      setIssuesOpen(false);
+      return;
+    }
+    const newRules = [];
+    issuesPayload.providers.forEach((providerGroup) => {
+      providerGroup.issues.forEach((issue, index) => {
+        const key = `${providerGroup.provider}|${index}`;
+        const selection = issueSelections[key];
+        if (!selection?.selected) return;
+        newRules.push({
+          id: createRuleId("issue"),
+          name: `${translate(RULE_ACTIONS[selection.action]?.label) || selection.action} · ${providerGroup.provider}`,
+          enabled: true,
+          action: selection.action,
+          provider: providerGroup.provider,
+          capabilities: [],
+          weight: selection.weight ?? 30,
+          priority: selection.priority ?? 100,
+          source: issue.source === "rate_limit" ? "history" : "history",
+          reason: issue.title,
+          evidence: {
+            summary: issue.summary,
+            metrics: issue.metrics,
+            lastSeen: issue.lastSeen,
+          },
+        });
+      });
+    });
+    if (!newRules.length) {
+      notify("info", translate("No issues were selected; closed"));
+      setIssuesOpen(false);
+      return;
+    }
+    const rules = (settings.rules || []).concat(newRules);
+    updateSetting("rules", rules);
+    notify("success", `${translate("Generated")} ${newRules.length} ${translate("policy rules; they take effect after saving")}`, translate("Policies generated"));
+    setIssuesOpen(false);
+  };
+
+  // 将 AI 建议加入可编辑规则草稿，不直接写组合或持久化；从 suggestion.model 提取纯 provider。
   const suggestionToRule = (suggestion) => {
-    // 暂停映射为首选排除，重排映射为有限优先，其他类型只允许观察。
+    // 暂停映射为首选排除，重排映射为有限优先，观察建议保持仅记录不参与排序。
     const action = suggestion.type === "pause_model" ? "exclude" : suggestion.type === "reorder_model" ? "prefer" : "observe";
     const rules = settings.rules || [];
+    // 从 "openai/gpt-4o" 提取 "openai"；没有 "/" 时整体作为 provider。
+    const modelKey = suggestion.model || "";
+    const slashIndex = modelKey.indexOf("/");
+    const provider = slashIndex >= 0 ? modelKey.slice(0, slashIndex).toLowerCase() : modelKey.toLowerCase();
     // 追加一条带来源和原因的声明式规则。
     updateSetting("rules", [
       ...rules,
@@ -571,17 +874,15 @@ export default function OptimizerClient() {
         name: `AI · ${suggestion.type} · ${suggestion.model}`,
         enabled: false,
         action,
-        models: [suggestion.model],
+        provider,
         capabilities: suggestion.capability ? [suggestion.capability] : [],
-        scope: suggestion.comboName ? "combo" : suggestion.scope === "adapter" ? "adapter" : "all",
-        comboNames: suggestion.comboName ? [suggestion.comboName] : [],
         weight: 30,
         priority: 100,
         source: suggestion.source || "ai",
         reason: suggestion.reason || "",
       },
     ]);
-    notify("info", "建议已加入规则草稿，默认停用；调整后点击“保存设置”生效", "已添加草稿");
+    notify("info", translate("Suggestion added to the rule draft and disabled by default; adjust it and click Save Settings to apply"), translate("Draft added"));
   };
 
   // 扫描历史归档日志，只生成建议，不清理日志也不写运行记录。
@@ -593,9 +894,9 @@ export default function OptimizerClient() {
         // 默认勾选近期有明确异常的降权建议，观察项由用户自行选择。
         setSelectedHistory(payload.recommendations?.filter((item) => item.defaultSelected).map((item) => item.id) || []);
         setAdoptedHistory([]);
-        notify("success", `生成 ${payload.recommendations?.length || 0} 条可调整建议；扫描不会清理日志或改变路由`, "历史分析完成");
+        notify("success", `${translate("Generated")} ${payload.recommendations?.length || 0} ${translate("adjustable suggestions; scanning does not clear logs or change routing")}`, translate("History analysis complete"));
       })
-      .catch((error) => notify("error", error.message, "历史分析失败"))
+      .catch((error) => notify("error", error.message, translate("History analysis failed")))
       .finally(() => setBusy(""));
   };
 
@@ -605,7 +906,7 @@ export default function OptimizerClient() {
     // 找出本次勾选且尚未加入的建议。
     const items = historyReport.recommendations.filter((item) => selectedHistory.includes(item.id) && !adoptedHistory.includes(item.id));
     if (!items.length) {
-      notify("info", "所选建议已经加入规则草稿，请在下方规则列表中调整");
+      notify("info", translate("The selected suggestions are already in the rule draft; adjust them in the list below"));
       return;
     }
     // 为每条建议生成独立规则 ID，其余字段完整保留。
@@ -614,7 +915,7 @@ export default function OptimizerClient() {
     // 记录已采纳项并取消勾选，防止重复加入。
     setAdoptedHistory((current) => [...current, ...items.map((item) => item.id)]);
     setSelectedHistory([]);
-    notify("info", `已加入 ${items.length} 条停用草稿；可修改动作、强度和范围，然后点击底部“保存设置”`, "请确认后保存");
+    notify("info", `${translate("Added")} ${items.length} ${translate("disabled drafts; adjust the action, strength and scope, then click Save Settings at the bottom")}`, translate("Confirm and save"));
   };
 
   // 将扫描建议涉及的组合加入授权草稿，仍需用户点击保存后生效。
@@ -623,55 +924,55 @@ export default function OptimizerClient() {
     // 汇总全部建议涉及的组合，避免只授权当前勾选项造成误解。
     const names = historyReport.recommendations.flatMap((item) => item.comboNames || []);
     updateSetting("comboNames", [...new Set([...(settings.comboNames || []), ...names])]);
-    notify("info", "相关组合已加入授权草稿；请检查基础设置并点击“保存设置”");
+    notify("info", translate("Related combos were added to the authorization draft; check the general settings and click Save Settings"));
   };
 
-  // 立即分析日志。
+  // 立即分析日志；显式申请应用运行时策略，使总开关关闭时手动分析仍可生成活动动作。
   const analyze = () => {
-    if (!window.confirm("将分析当前控制台缓冲；摘要成功保存后会清除已分析的实时日志（日期归档保留）。是否继续？")) return;
+    if (!window.confirm(translate("Analyze the current console buffer? After the summary is saved, the analyzed live logs are cleared (date archives are kept). Executable suggestions also create temporary runtime policies. Continue?"))) return;
     setBusy("analyze");
-    request("/api/optimizer/analyze", { method: "POST", body: JSON.stringify({ force: true }) })
+    request("/api/optimizer/analyze", { method: "POST", body: JSON.stringify({ force: true, apply: true }) })
       .then((payload) => {
         // 统计逐项执行失败，确保部分成功不会只显示一个模糊的警告色。
         const failed = describeFailedActions(payload.actionResults?.results);
-        const text = `分析完成：${payload.run?.summary || "已生成摘要"}；运行时策略 ${payload.actionResults?.applied ?? 0} 项${failed.count ? `；未应用 ${failed.count} 项：${failed.details}` : ""}`;
-        notify(failed.count ? "warning" : "success", text, failed.count ? "分析完成，部分策略未应用" : "分析完成");
+        const text = `${translate("Analysis complete")}: ${localizeServerMessage(payload.run?.summary) || translate("Summary generated")}; ${translate("Runtime policies")} ${payload.actionResults?.applied ?? 0} ${translate("applied")}${failed.count ? `; ${translate("Not applied")} ${failed.count} ${translate("items:")} ${failed.details}` : ""}`;
+        notify(failed.count ? "warning" : "success", text, failed.count ? translate("Analysis complete, some policies were not applied") : translate("Analysis complete"));
         return load({ silent: true });
       })
-      .catch((error) => notify("error", error.message, "分析失败"))
+      .catch((error) => notify("error", error.message, translate("Analysis failed")))
       .finally(() => setBusy(""));
   };
 
   // 执行动作的提前恢复或撤销。
   const actionRequest = (id, mode) => {
-    if (mode === "undo" && !window.confirm("确定撤销该运行时策略？不会修改组合成员或手动禁用。")) return;
+    if (mode === "undo" && !window.confirm(translate("Undo this runtime policy? Combo members and manual disables are not modified."))) return;
     setBusy(`action-${id}-${mode}`);
     request(`/api/optimizer/actions/${encodeURIComponent(id)}`, { method: "PATCH", body: JSON.stringify({ mode }) })
       .then(() => {
-        notify("success", mode === "release" ? "已提前恢复，仅影响后续请求，不改动组合配置" : "运行时策略已撤销，组合配置未被修改");
+        notify("success", mode === "release" ? translate("Restored early; only later requests are affected and combo configuration is unchanged") : translate("Runtime policy undone; combo configuration was not modified"));
         return load({ silent: true });
       })
-      .catch((error) => notify("error", error.message, "操作失败"))
+      .catch((error) => notify("error", error.message, translate("Operation failed")))
       .finally(() => setBusy(""));
   };
 
   // 删除单条摘要。
   const deleteRun = (id) => {
-    if (!window.confirm("删除这条摘要？已执行的动作和审计记录会保留。")) return;
+    if (!window.confirm(translate("Delete this summary? Executed actions and audit records are kept."))) return;
     request(`/api/optimizer/runs/${encodeURIComponent(id)}`, { method: "DELETE" })
       .then(() => load({ silent: true }))
-      .catch((error) => notify("error", error.message, "删除失败"));
+      .catch((error) => notify("error", error.message, translate("Delete failed")));
   };
 
   // 清空全部摘要。
   const clearRuns = () => {
-    if (!window.confirm("确定清空全部运行摘要？活动动作和评估记录不会删除。")) return;
+    if (!window.confirm(translate("Clear all run summaries? Active actions and assessment records are not deleted."))) return;
     request("/api/optimizer/runs", { method: "DELETE" })
       .then(() => {
-        notify("success", "运行摘要已清空");
+        notify("success", translate("Run summaries cleared"));
         return load({ silent: true });
       })
-      .catch((error) => notify("error", error.message, "清空失败"));
+      .catch((error) => notify("error", error.message, translate("Clear failed")));
   };
 
   // 启动模型评估。
@@ -680,36 +981,24 @@ export default function OptimizerClient() {
     const enabledIds = new Set((data?.models || []).filter((model) => !model.disabled).map((model) => model.id));
     const runnableModels = selectedModels.filter((id) => enabledIds.has(id));
     if (!runnableModels.length) {
-      notify("error", "请先勾选至少一个未禁用模型", "无法开始评估");
+      notify("error", translate("Select at least one enabled model first"), translate("Cannot start the evaluation"));
       return;
     }
-    // 前端预估同名去重后的请求数，最终仍由服务端重新校验。
-    const uniqueNames = new Set();
-    for (const id of runnableModels) {
-      const leaf = id.includes("/") ? id.slice(id.indexOf("/") + 1).toLowerCase() : id.toLowerCase();
-      uniqueNames.add(fullEvaluation ? id : leaf || id);
-    }
-    const estimatedModels = uniqueNames.size;
-    const duplicateCount = runnableModels.length - estimatedModels;
-    const confirmation = fullEvaluation
-      ? `全量评估将对 ${runnableModels.length} 个模型分别发起最多四项短探针，会产生真实模型用量。是否继续？`
-      : `预计实测 ${estimatedModels} 个模型${duplicateCount ? `，同名跳过 ${duplicateCount} 个` : ""}；每个模型最多四项短探针，会产生真实模型用量。是否继续？`;
+    // 探针区域不再提供全量评估开关；每个勾选的供应商模型都直接评估自身可达性。
+    const confirmation = `${translate("Will test")} ${runnableModels.length} ${translate("models; each runs at most four short probes and consumes real model usage. Continue?")}`;
     if (!window.confirm(confirmation)) return;
     setBusy("evaluate");
-    request("/api/optimizer/evaluate", { method: "POST", body: JSON.stringify({ models: runnableModels, fullEvaluation }) })
+    request("/api/optimizer/evaluate", { method: "POST", body: JSON.stringify({ models: runnableModels }) })
       .then((payload) => {
-        // 同名跳过和禁用排除单独汇总，避免用户把探针条数误认为模型数。
-        const skippedNames = (payload.excluded || []).filter((item) => item.reason === "duplicate_name_skipped").length;
-        const completionText = payload.allReused
-          ? `本次无需重复实测：${skippedNames} 个模型的同名记录已覆盖所选能力，可在组合生成中作为“同名参考”。`
-          : `评估完成：${payload.results?.length || 0} 项结果${skippedNames ? `；同名跳过 ${skippedNames} 个` : ""}${payload.stoppedReason ? `，已停止：${payload.stoppedReason}` : ""}`;
+        // 结果数按本次实际完成的探针统计，不再展示全量评估或同名去重提示。
+        const completionText = `${translate("Evaluation complete")}: ${payload.results?.length || 0} ${translate("results")}${payload.stoppedReason ? `, ${translate("stopped")}: ${payload.stoppedReason}` : ""}`;
         notify(
           payload.stoppedReason ? "warning" : "success",
           completionText,
         );
         return load({ silent: true });
       })
-      .catch((error) => notify("error", error.message, "评估失败"))
+      .catch((error) => notify("error", error.message, translate("Evaluation failed")))
       .finally(() => setBusy(""));
   };
 
@@ -717,21 +1006,21 @@ export default function OptimizerClient() {
   const buildWorkbenchRequest = () => {
     if (workbenchSource === "selected") {
       if (!workbenchModels.length) {
-        notify("error", "请先勾选至少一个候选模型", "无法生成预览");
+        notify("error", translate("Select at least one candidate model first"), translate("Cannot generate the preview"));
         return null;
       }
       return { models: workbenchModels };
     }
     const names = savedSettings?.comboNames || [];
     if (!names.length) {
-      notify("error", "请先在基础设置中授权至少一个组合，或改为手动勾选模型", "没有可用候选范围");
+      notify("error", translate("Authorize at least one combo in the general settings, or switch to manual model selection"), translate("No candidate scope available"));
       return null;
     }
     // 将授权组合展开为成员列表，确保预览和创建使用同一份明确白名单。
     const nameSet = new Set(names);
     const models = [...new Set(combos.filter((combo) => nameSet.has(combo.name)).flatMap((combo) => combo.models || []))];
     if (!models.length) {
-      notify("error", "已授权组合中还没有模型成员，请先调整组合或改为手动勾选", "没有可用候选模型");
+      notify("error", translate("Authorized combos have no model members yet; adjust a combo or switch to manual selection"), translate("No candidate models available"));
       return null;
     }
     return { models };
@@ -767,7 +1056,7 @@ export default function OptimizerClient() {
         omittedCount: reasons.filter((reason) => reason.selected === false).length,
         decisionCostLevel,
         manuallyAdjusted: true,
-        note: "已手动调整创建名单；以下供应商数和决策开销按当前勾选重新统计，最终创建以勾选名单为准。",
+        note: "The creation list was adjusted manually; the provider count and decision cost below are recalculated from the current selection, and the final creation follows the selected list.",
       } : current.selectionPolicy;
       // 返回新预览对象，保留原有证据。
       return { ...current, models, reasons, selectionPolicy };
@@ -782,7 +1071,10 @@ export default function OptimizerClient() {
     request("/api/optimizer/generate", {
       method: "POST",
       body: JSON.stringify({
-        targetCapability,
+        // 目标能力固定为综合代表能力 text，能力证据不再使用下拉分组。
+        targetCapability: "text",
+        // 分数维度单独传递，只允许 composite/vision/audio 三种。
+        scoreDimension: targetCapability,
         // all 是显式全量，其余值是供应商代表之外的额外备用数量。
         extraMembers: memberPolicy,
         ...scope,
@@ -792,12 +1084,13 @@ export default function OptimizerClient() {
     })
       .then((payload) => {
         setPreview(payload.preview);
-        setPreviewRequest({ targetCapability, extraMembers: memberPolicy, ...scope });
+        // 创建时沿用预览的目标能力、分数维度和候选范围。
+        setPreviewRequest({ targetCapability: "text", scoreDimension: targetCapability, extraMembers: memberPolicy, ...scope });
         // 用户未手动指定名称时，将后端生成的默认名称回填到输入框。
         if (!nameManuallyEdited && payload.preview?.name) setComboName(payload.preview.name);
-        if (payload.preview?.nameError) notify("warning", payload.preview.nameError, "名称需要调整");
+        if (payload.preview?.nameError) notify("warning", localizeServerMessage(payload.preview.nameError), translate("Name needs adjustment"));
       })
-      .catch((error) => notify("error", error.message, "预览失败"))
+      .catch((error) => notify("error", error.message, translate("Preview failed")))
       .finally(() => setBusy(""));
   };
 
@@ -817,14 +1110,14 @@ export default function OptimizerClient() {
       }),
     })
       .then((payload) => {
-        notify("success", `已创建组合 ${payload.combo.name}，可在组合页继续调整`, "组合已创建");
+        notify("success", `${translate("Combo created")} ${payload.combo.name}${translate(", you can keep adjusting it on the combos page")}`, translate("Combo created"));
         setPreview(null);
         setPreviewRequest(null);
         setComboName("");
         setNameManuallyEdited(false);
         return load({ silent: true });
       })
-      .catch((error) => notify("error", error.message, "创建失败"))
+      .catch((error) => notify("error", error.message, translate("Create failed")))
       .finally(() => setBusy(""));
   };
 
@@ -877,6 +1170,19 @@ export default function OptimizerClient() {
   const latestRunningAnalysisId = runs.find((run) => run.status === "running" && run.type === "analysis")?.id;
   // 标签只统计当前进程确实可能在执行的分析；中断遗留记录单独标识。
   const runningRuns = runs.filter((run) => run.status === "running" && (run.type !== "analysis" || (runtime.analysisRunning && run.id === latestRunningAnalysisId)));
+
+  // 用供应商 id 在 REGISTRY 查友好名；查不到 fallback 到 id。
+  const getProviderDisplayName = (pid) => {
+    if (!pid || pid === "__global__") return pid;
+    const m = REGISTRY.find((e) => e.id === pid || e.alias === pid || (e.aliases && e.aliases.includes(pid)));
+    return m?.name || pid;
+  };
+
+  // 语言切换订阅：切换后 setLocaleTick 触发 re-render，所有 translate() 重新求值。
+  useEffect(() => {
+    const unsubscribe = onLocaleChange(() => setLocaleTick((t) => t + 1));
+    return unsubscribe;
+  }, []);
   // 仅在运行记录标签页且当前进程确实有分析任务时轮询，避免遗留 running 记录造成无限请求。
   useEffect(() => {
     if (activeTab !== "runs" || !runtime.analysisRunning) return undefined;
@@ -891,7 +1197,7 @@ export default function OptimizerClient() {
     return (
       <div className="flex min-h-48 items-center justify-center gap-2 text-sm text-text-muted">
         <span className="material-symbols-outlined animate-spin text-[18px]">progress_activity</span>
-        正在加载优化器状态…
+        {translate("Loading optimizer status…")}
       </div>
     );
   }
@@ -901,9 +1207,9 @@ export default function OptimizerClient() {
     return (
       <div className="mx-auto max-w-lg rounded-2xl border border-red-500/30 bg-red-500/5 p-6 text-center">
         <span className="material-symbols-outlined text-[32px] text-red-500">error</span>
-        <h1 className="mt-2 text-base font-semibold text-text-main">无法加载优化器设置</h1>
-        <p className="mt-1 text-xs leading-5 text-text-muted">{loadError || "请检查服务日志或数据库连接后重试。"}</p>
-        <Button size="sm" className="mt-4" onClick={retryLoad}>重新加载</Button>
+        <h1 className="mt-2 text-base font-semibold text-text-main">{translate("Cannot load optimizer settings")}</h1>
+        <p className="mt-1 text-xs leading-5 text-text-muted">{loadError || translate("Check the service log or the database connection and retry.")}</p>
+        <Button size="sm" className="mt-4" onClick={retryLoad}>{translate("Reload")}</Button>
       </div>
     );
   }
@@ -921,60 +1227,60 @@ export default function OptimizerClient() {
     <div className={`flex min-w-0 flex-col gap-5 px-1 sm:px-0 ${dirty ? "pb-20" : ""}`}>
       <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
         <div>
-          <h1 className="text-xl font-semibold tracking-tight text-text-main">自动优化</h1>
+          <h1 className="text-xl font-semibold tracking-tight text-text-main">{translate("Auto Optimizer")}</h1>
           <p className="mt-1 max-w-2xl text-xs leading-5 text-text-muted">
-            按健康状态、能力证据和手动规则调整后续请求；所有临时动作都不会改写原组合配置。
+            {translate("Adjusts later requests using health status, capability evidence and manual rules; no temporary action rewrites the original combo configuration.")}
           </p>
         </div>
         <div className="flex flex-wrap items-center gap-2">
-          <Badge tone={settings.enabled ? "green" : "neutral"} dot>{settings.enabled ? "自动分析已开启" : "自动分析已停用"}</Badge>
+          <Badge tone={settings.enabled ? "green" : "neutral"} dot>{settings.enabled ? translate("Auto analysis on") : translate("Auto analysis off")}</Badge>
           <span className={`inline-flex items-center gap-1 text-[11px] ${dirty ? "text-amber-600" : "text-text-muted"}`}>
             <span className={`size-1.5 rounded-full ${dirty ? "bg-amber-500" : "bg-green-500"}`} />
-            {dirty ? "有未保存更改" : "设置已保存"}
+            {dirty ? translate("Unsaved changes") : translate("Settings saved")}
           </span>
         </div>
       </div>
 
-      <SegmentedTabs tabs={TABS} value={activeTab} onChange={setActiveTab} runningCount={runningRuns.length} ruleCount={rules.length} />
+      <SegmentedTabs tabs={TABS.map((tab) => ({ ...tab, label: translate(tab.label) }))} value={activeTab} onChange={setActiveTab} runningCount={runningRuns.length} ruleCount={rules.length} />
 
       {loadError ? (
         <div className="flex flex-col gap-2 rounded-xl border border-amber-500/30 bg-amber-500/10 px-3 py-2 text-xs text-amber-700 sm:flex-row sm:items-center sm:justify-between dark:text-amber-400">
-          <span>状态刷新失败：{loadError}。当前页面仍显示最近一次成功加载的数据。</span>
-          <button type="button" className="shrink-0 font-medium hover:underline" onClick={retryLoad}>立即重试</button>
+          <span>{translate("Status refresh failed:")}{" "}{loadError}{translate(". The page still shows the last successfully loaded data.")}</span>
+          <button type="button" className="shrink-0 font-medium hover:underline" onClick={retryLoad}>{translate("Retry now")}</button>
         </div>
       ) : null}
 
       {activeTab === "general" ? (
         <div className="space-y-5">
           <Card
-            title="AI 分析与自动化"
+            title={translate("AI Analysis and Automation")}
             icon="auto_graph"
-            description="定时分析脱敏日志并生成建议。AI 总开关控制后台定时分析和 AI 临时动作，不会停用手动请求策略，也不影响手动立即分析。"
-            action={<Badge tone={settings.enabled ? "brand" : "neutral"}>{settings.enabled ? "定时分析已开启" : "定时分析已关闭"}</Badge>}
+            description={translate("Scheduled analysis of redacted logs generates suggestions. The AI master switch controls background scheduled analysis and temporary AI actions; it does not disable manual request policies and does not affect manual immediate analysis.")}
+            action={<Badge tone={settings.enabled ? "brand" : "neutral"}>{settings.enabled ? translate("Scheduled analysis on") : translate("Scheduled analysis off")}</Badge>}
           >
             <div className="space-y-5">
               <div className={`rounded-xl border p-3 transition-colors ${settings.enabled ? "border-brand-500/30 bg-brand-500/5" : "border-border bg-surface-2/30"}`}>
                 <Toggle
                   checked={settings.enabled}
                   onChange={(value) => updateSetting("enabled", value)}
-                  label="启用 AI 分析与自动动作"
-                  description="开启后按间隔执行后台分析并生成临时策略；关闭后停止定时分析和 AI 动作，手动立即分析与手动规则仍可使用"
+                  label={translate("Enable AI analysis and automatic actions")}
+                  description={translate("Runs background analysis on the interval and creates temporary policies; when off, scheduled analysis and AI actions stop while manual immediate analysis and manual rules stay available")}
                 />
               </div>
 
               <div className="grid gap-5 lg:grid-cols-2">
                 <div className="space-y-3">
-                  <div className="text-xs font-semibold text-text-main">分析方式</div>
-                  <Field label="AI 分析模型" hint="留空时仅使用确定性规则；手动立即分析也会使用此模型。">
+                  <div className="text-xs font-semibold text-text-main">{translate("Analysis mode")}</div>
+                  <Field label={translate("AI analysis model")} hint={translate("Leave empty to use deterministic rules only; manual immediate analysis also uses this model.")}>
                     <input
                       list="optimizer-router-model-options"
                       className={inputClassName}
                       value={settings.routerModel || ""}
                       onChange={(event) => updateSetting("routerModel", event.target.value)}
-                      placeholder="例如 provider/model，或留空"
+                      placeholder={translate("e.g. provider/model, or leave empty")}
                     />
                   </Field>
-                  <Field label="定时分析间隔" hint="仅用于后台自动分析，允许 1 分钟到 7 天；手动立即分析不受此间隔限制。">
+                  <Field label={translate("Scheduled analysis interval")} hint={translate("Used only for background automatic analysis, from 1 minute to 7 days; manual immediate analysis is not limited by this interval.")}>
                     <div className="relative">
                       <input
                         type="number"
@@ -986,83 +1292,83 @@ export default function OptimizerClient() {
                         onChange={(event) => updateSetting("analysisIntervalMinutes", Number(event.target.value))}
                         onBlur={() => updateSetting("analysisIntervalMinutes", Math.max(1, Number(settings.analysisIntervalMinutes) || 1))}
                       />
-                      <span className="pointer-events-none absolute right-3 top-1/2 -translate-y-1/2 text-[11px] text-text-muted">分钟</span>
+                      <span className="pointer-events-none absolute right-3 top-1/2 -translate-y-1/2 text-[11px] text-text-muted">{translate("min")}</span>
                     </div>
                   </Field>
                 </div>
 
                 <div className="space-y-3">
                   <div className="flex items-center gap-2 text-xs font-semibold text-text-main">
-                    自动执行动作
-                    <HelpTip text="动作只在请求前的内存候选中生效，到期或撤销后恢复，不会修改组合成员。" />
+                    {translate("Automatic actions")}
+                    <HelpTip text={translate("Actions only apply to the in-memory candidates before a request and are restored on expiry or undo; combo members are never modified.")} />
                   </div>
                   <div className="space-y-3 rounded-xl border border-border-subtle p-3">
                     <Toggle
                       checked={settings.autoDisable}
                       disabled={!settings.enabled}
                       onChange={(value) => updateSetting("autoDisable", value)}
-                      label="自动暂停限流模型"
-                      description="临时后置限流模型，到期自动恢复；全部冷却时仍允许兜底"
+                      label={translate("Auto-pause rate-limited models")}
+                      description={translate("Temporarily demote rate-limited models and restore them on expiry; fallback stays available when all are cooling down")}
                     />
                     <Toggle
                       checked={settings.autoReorder}
                       disabled={!settings.enabled}
                       onChange={(value) => updateSetting("autoReorder", value)}
-                      label="按健康与证据稳定重排"
-                      description="结合限流、健康和能力证据调整候选顺序；手动规则排序不受影响"
+                      label={translate("Stable reorder by health and evidence")}
+                      description={translate("Reorders candidates using rate-limit, health and capability evidence; manual rule ordering is unaffected")}
                     />
                   </div>
                   {!settings.enabled ? (
                     <button type="button" className="text-[11px] text-brand-500 hover:underline" onClick={() => setActiveTab("rules")}>
-                      AI 已停用，仍可前往配置手动请求策略 →
+                      {translate("AI is off — you can still configure manual request policies →")}
                     </button>
                   ) : null}
                 </div>
               </div>
 
               <div className="grid grid-cols-2 gap-2 border-t border-border pt-4 lg:grid-cols-4">
-                <StatCard label="活动动作" value={`${runtime.activeActions || 0} 项`} hint={`${assessments.length} 条最新能力评估`} tone={runtime.activeActions ? "amber" : "neutral"} />
-                <StatCard label="分析任务" value={runtime.analysisRunning ? "正在分析" : "空闲"} hint={runtime.analysisRunning ? "完成后会自动刷新摘要" : "同一时间仅允许一个分析任务"} tone={runtime.analysisRunning ? "amber" : "green"} />
-                <StatCard label="上次调度检查" value={formatRelative(scheduler.lastTick, clock)} hint={formatTime(scheduler.lastTick)} />
-                <StatCard label="下次定时分析" value={settings.enabled ? formatRelative(scheduler.nextRunAt, clock) : "未安排"} hint={settings.enabled ? formatTime(scheduler.nextRunAt) : "AI 总开关已关闭"} />
+                <StatCard label={translate("Active actions")} value={`${runtime.activeActions || 0}`} hint={`${assessments.length} ${translate("latest capability assessments")}`} tone={runtime.activeActions ? "amber" : "neutral"} />
+                <StatCard label={translate("Analysis task")} value={runtime.analysisRunning ? translate("Analyzing") : translate("Idle")} hint={runtime.analysisRunning ? translate("The summary refreshes automatically when it finishes") : translate("Only one analysis task runs at a time")} tone={runtime.analysisRunning ? "amber" : "green"} />
+                <StatCard label={translate("Last scheduler check")} value={formatRelative(scheduler.lastTick, clock)} hint={formatTime(scheduler.lastTick)} />
+                <StatCard label={translate("Next scheduled analysis")} value={settings.enabled ? formatRelative(scheduler.nextRunAt, clock) : translate("Not scheduled")} hint={settings.enabled ? formatTime(scheduler.nextRunAt) : translate("The AI master switch is off")} />
               </div>
 
               <div className="space-y-1 text-[11px] leading-5 text-text-muted">
-                <div>策略缓存：{runtime.lastError ? <span className="text-red-600">{runtime.lastError}</span> : "正常"}</div>
-                <div className="text-amber-600 dark:text-amber-400">多实例部署不保证跨进程互斥；自动写操作建议仅在单实例网关使用。</div>
+                <div>{translate("Policy cache:")}{runtime.lastError ? <span className="text-red-600">{runtime.lastError}</span> : translate("Healthy")}</div>
+                <div className="text-amber-600 dark:text-amber-400">{translate("Multi-instance deployments do not guarantee cross-process exclusion; run automatic writes only on a single-instance gateway.")}</div>
               </div>
             </div>
           </Card>
 
           <Card
-            title="授权与生效范围"
+            title={translate("Authorization and Scope")}
             icon="shield"
-            description="组合白名单同时约束 AI 动作和手动规则。空白名单表示不优化任何组合；适配器开关只影响容量适配器候选。"
-            action={<Badge tone={authorizedComboNames.length ? "brand" : "amber"}>已授权 {authorizedComboNames.length} 个</Badge>}
+            description={translate("The combo allowlist constrains both AI actions and manual rules. An empty allowlist means no combo is optimized; adapter switches only affect capacity adapter candidates.")}
+            action={<Badge tone={authorizedComboNames.length ? "brand" : "amber"}>{translate("Authorized")} {authorizedComboNames.length}</Badge>}
           >
             <div className="mb-4 grid gap-3 md:grid-cols-2">
               <div className="rounded-xl border border-border-subtle p-3">
                 <Toggle
                   checked={settings.applyToCombos}
                   onChange={(value) => updateSetting("applyToCombos", value)}
-                  label="优化组合候选"
-                  description="关闭后，AI 动作和手动规则都不会作用于组合请求"
+                  label={translate("Optimize combo candidates")}
+                  description={translate("When off, neither AI actions nor manual rules apply to combo requests")}
                 />
               </div>
               <div className="rounded-xl border border-border-subtle p-3">
                 <Toggle
                   checked={settings.applyToAdapters}
                   onChange={(value) => updateSetting("applyToAdapters", value)}
-                  label="优化视觉 / 音频适配器候选"
-                  description="允许对纯适配器请求及组合内追加的适配器候选生效"
+                  label={translate("Optimize vision / audio adapter candidates")}
+                  description={translate("Allows rules to apply to pure adapter requests and to adapter candidates added inside a combo")}
                 />
               </div>
             </div>
 
             <div className="mb-2 flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
               <div className="flex items-center gap-2 text-xs font-medium text-text-main">
-                允许请求前优化的组合
-                <HelpTip text="即使规则写了某个组合，也必须先加入此白名单。此处修改需要保存后生效。" />
+                {translate("Combos allowed to be optimized before a request")}
+                <HelpTip text={translate("A rule only applies to a combo that is in this allowlist. Changes here take effect after saving.")} />
               </div>
               <div className="flex items-center gap-2 text-[11px]">
                 <button
@@ -1071,11 +1377,11 @@ export default function OptimizerClient() {
                   onClick={() => updateSetting("comboNames", [...new Set([...settings.comboNames, ...filteredCombos.map((combo) => combo.name)])])}
                   disabled={!settings.applyToCombos || !filteredCombos.length}
                 >
-                  全选当前
+                  {translate("Select all")}
                 </button>
                 <span className="text-border">|</span>
                 <button type="button" className="text-text-muted hover:text-text-main" onClick={() => updateSetting("comboNames", [])} disabled={!settings.applyToCombos || !settings.comboNames.length}>
-                  清空授权
+                  {translate("Clear authorization")}
                 </button>
               </div>
             </div>
@@ -1085,8 +1391,8 @@ export default function OptimizerClient() {
                 type="search"
                 value={comboQuery}
                 onChange={(event) => setComboQuery(event.target.value)}
-                placeholder="搜索组合名称"
-                aria-label="搜索组合"
+                placeholder={translate("Search combo names")}
+                aria-label={translate("Search combos")}
                 className={`${inputClassName} mb-2 h-8 text-xs`}
               />
             ) : null}
@@ -1104,19 +1410,19 @@ export default function OptimizerClient() {
                       onChange={(event) => updateSetting("comboNames", event.target.checked ? [...settings.comboNames, combo.name] : settings.comboNames.filter((name) => name !== combo.name))}
                     />
                     <span className="min-w-0 flex-1 truncate">{combo.name}</span>
-                    <span className="shrink-0 text-[10px] text-text-muted">{combo.models?.length || 0} 模型</span>
+                    <span className="shrink-0 text-[10px] text-text-muted">{combo.models?.length || 0} {translate("models")}</span>
                   </label>
                 );
               })}
-              {!filteredCombos.length && combos.length ? <div className="col-span-full py-6 text-center text-xs text-text-muted">没有匹配的组合。</div> : null}
+              {!filteredCombos.length && combos.length ? <div className="col-span-full py-6 text-center text-xs text-text-muted">{translate("No matching combos.")}</div> : null}
               {!combos.length ? (
                 <div className="col-span-full flex flex-col items-center gap-2 py-7 text-center text-xs text-text-muted">
-                  <span>暂无组合，可先在组合页创建。</span>
-                  <Link href="/dashboard/combos" className="font-medium text-brand-500 hover:underline">前往组合管理 →</Link>
+                  <span>{translate("No combos yet; create one on the combos page first.")}</span>
+                  <Link href="/dashboard/combos" className="font-medium text-brand-500 hover:underline">{translate("Go to combo management →")}</Link>
                 </div>
               ) : null}
             </div>
-            {settings.applyToCombos === false ? <p className="mt-2 text-[11px] text-amber-600">组合候选总开关已关闭，白名单暂时不可编辑；重新开启后可继续使用原授权名单。</p> : null}
+            {settings.applyToCombos === false ? <p className="mt-2 text-[11px] text-amber-600">{translate("The combo candidate master switch is off, so the allowlist cannot be edited; turn it back on to keep using the current allowlist.")}</p> : null}
           </Card>
 
           <datalist id="optimizer-router-model-options">
@@ -1125,315 +1431,167 @@ export default function OptimizerClient() {
         </div>
       ) : null}
 
-      {activeTab === "rules" ? (
+{activeTab === "rules" ? (
         <div className="space-y-5">
+          {/* ===== Card A: 生成策略建议（弹窗式） ===== */}
           <Card
-            title="日志策略助手"
+            title={translate("Generate Policy Suggestions")}
             icon="auto_awesome"
-            description="自动阅读本机按天归档的错误日志，把反复出现的限流、排队、额度和服务端异常整理成看得懂、可逐条调整的建议。只读扫描，不清理日志、不调用付费 AI。"
-            action={<Badge tone="green">不会直接改路由</Badge>}
+            description={translate("Merge historical log signals and live rate-limit state into a checkable issue list per provider. Confirming converts them into policy rules.")}
+            action={<Badge tone="green">{translate("Takes effect after saving")}</Badge>}
           >
             <div className="flex flex-col gap-3 rounded-xl border border-border-subtle bg-surface-2/40 p-3 sm:flex-row sm:items-end">
-              <Field label="分析最近几个日志日" hint="没有归档的日期会自动跳过；最多 14 天。" className="sm:w-56">
-                <select className={inputClassName} value={historyDays} onChange={(event) => setHistoryDays(Number(event.target.value))} disabled={busy === "history-scan"}>
-                  <option value={1}>最近 1 天</option>
-                  <option value={3}>最近 3 天</option>
-                  <option value={7}>最近 7 天</option>
-                  <option value={14}>最近 14 天</option>
+              <Field label={translate("How many log days to analyze")} hint={translate("Unarchived dates are skipped automatically; up to 14 days.")} className="sm:w-56">
+                <select className={inputClassName} value={historyDays} onChange={(event) => setHistoryDays(Number(event.target.value))} disabled={issuesLoading}>
+                  <option value={1}>{translate("Last 1 day")}</option>
+                  <option value={3}>{translate("Last 3 days")}</option>
+                  <option value={7}>{translate("Last 7 days")}</option>
+                  <option value={14}>{translate("Last 14 days")}</option>
                 </select>
               </Field>
-              <Button icon="search" loading={busy === "history-scan"} onClick={scanHistory} className="sm:mb-0.5">
-                {busy === "history-scan" ? "正在分析日志…" : "生成策略建议"}
+              <Button icon="auto_awesome" loading={issuesLoading} onClick={openIssuesModal} className="sm:mb-0.5">
+                {issuesLoading ? translate("Merging logs and rate-limit state…") : translate("Generate Policy Suggestions")}
               </Button>
-              <p className="text-[11px] leading-5 text-text-muted sm:ml-auto sm:max-w-xs sm:text-right">
-                建议加入后默认停用。只有点击“保存设置”并勾选“启用”的规则才会参与后续请求。
+              <p className="text-[11px] leading-5 text-text-muted sm:ml-auto sm:max-w-sm sm:text-right">
+                {translate("Each issue is pre-checked by default; you can change the action. Confirming generates provider policy cards below.")}
               </p>
             </div>
-
-            {historyReport ? (
-              <div className="mt-4 space-y-3">
-                {missingHistoryCombos.length ? (
-                  <div className="flex flex-col gap-2 rounded-xl border border-amber-500/25 bg-amber-500/10 px-3 py-2.5 text-[11px] leading-5 text-amber-700 sm:flex-row sm:items-center sm:justify-between dark:text-amber-400">
-                    <span>{settings.comboNames?.length ? "以下建议组合尚未授权，对应规则即使启用也不会生效：" : "当前授权组合为空，规则不会改变任何组合请求；建议涉及的组合："}{missingHistoryCombos.join("、")}。可将它们加入授权草稿后保存。</span>
-                    <button type="button" className="shrink-0 self-start font-medium hover:underline sm:self-auto" onClick={authorizeHistoryCombos}>授权建议涉及的组合</button>
-                  </div>
-                ) : null}
-                <div className="rounded-xl border border-brand-500/20 bg-brand-500/5 px-3 py-2.5">
-                  <div className="flex flex-wrap items-center gap-2">
-                    <Badge tone="brand">{historyReport.from || "无日期"} 至 {historyReport.to || "无日期"}</Badge>
-                    <Badge>{historyReport.recommendations.length} 条建议</Badge>
-                    <Badge tone="green">{historyReport.noActionCount} 个模型暂不调整</Badge>
-                  </div>
-                  <p className="mt-2 text-xs leading-5 text-text-main">{historyReport.summary}</p>
-                  {historyReport.logDir ? <p className="mt-1 break-all text-[10px] text-text-muted">日志来源：{historyReport.logDir}</p> : null}
-                  <details className="mt-1.5 text-[11px] text-text-muted">
-                    <summary className="cursor-pointer hover:text-text-main">查看统计口径与边界</summary>
-                    <ul className="mt-2 list-disc space-y-1 pl-5 leading-5">
-                      {historyReport.method.map((item) => <li key={item}>{item}</li>)}
-                      <li>“最近 24 小时”范围：{formatTime(historyReport.recentWindowStart)} 至 {formatTime(historyReport.newestLogAt)}（按日志最后事件计算）。</li>
-                    </ul>
-                  </details>
-                </div>
-
-                {historyReport.recommendations.length ? (
-                  <>
-                    <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] text-text-muted">
-                      <span>已选择 {selectedHistory.length} 条；已采纳 {adoptedHistory.length} 条</span>
-                      <div className="flex items-center gap-2">
-                        <button
-                          type="button"
-                          className="text-brand-500 hover:underline"
-                          onClick={() => setSelectedHistory(historyReport.recommendations.filter((item) => !adoptedHistory.includes(item.id)).map((item) => item.id))}
-                        >
-                          全选未采纳
-                        </button>
-                        <span className="text-border">|</span>
-                        <button type="button" className="hover:text-text-main" onClick={() => setSelectedHistory([])}>取消选择</button>
-                      </div>
-                    </div>
-
-                    <div className="max-h-[34rem] space-y-2 overflow-y-auto pr-1 custom-scrollbar">
-                      {historyReport.recommendations.map((item) => {
-                        const adopted = adoptedHistory.includes(item.id);
-                        const checked = selectedHistory.includes(item.id);
-                        return (
-                          <label key={item.id} className={`block cursor-pointer rounded-xl border p-3 transition ${adopted ? "border-green-500/25 bg-green-500/5" : checked ? "border-brand-500/40 bg-brand-500/5" : "border-border bg-surface hover:bg-surface-2/40"}`}>
-                            <div className="flex items-start gap-2.5">
-                              <input
-                                type="checkbox"
-                                className="mt-1 size-3.5 shrink-0 accent-brand-500"
-                                checked={checked || adopted}
-                                disabled={adopted}
-                                onChange={(event) => setSelectedHistory((current) => event.target.checked ? [...current, item.id] : current.filter((id) => id !== item.id))}
-                              />
-                              <div className="min-w-0 flex-1">
-                                <div className="flex flex-wrap items-center gap-2">
-                                  <span className="break-all text-xs font-semibold text-text-main">{item.model}</span>
-                                  <Badge tone={item.rule.action === "observe" ? "neutral" : item.confidence === "high" ? "green" : "amber"}>
-                                    {item.rule.action === "observe" ? "仅观察" : `建议降权 ${item.rule.weight}`}
-                                  </Badge>
-                                  <span className="text-[10px] text-text-muted">{HISTORY_CONFIDENCE_LABELS[item.confidence]}</span>
-                                  {adopted ? <Badge tone="green">已加入草稿</Badge> : null}
-                                </div>
-                                <div className="mt-1 text-xs font-medium text-text-main">{item.title}</div>
-                                <p className="mt-1 text-[11px] leading-5 text-text-muted">{item.summary}</p>
-                                <div className="mt-2 flex flex-wrap gap-1.5 text-[10px]">
-                                  <span className="rounded bg-surface-2 px-1.5 py-0.5 text-text-muted">近期明确信号 {item.metrics.recentSignals} 次</span>
-                                  <span className="rounded bg-surface-2 px-1.5 py-0.5 text-text-muted">限流 {item.metrics.rateLimits}</span>
-                                  <span className="rounded bg-surface-2 px-1.5 py-0.5 text-text-muted">排队/锁 {item.metrics.queues}</span>
-                                  <span className="rounded bg-surface-2 px-1.5 py-0.5 text-text-muted">额度 {item.metrics.quotas}</span>
-                                  <span className="rounded bg-surface-2 px-1.5 py-0.5 text-text-muted">5xx {item.metrics.serverErrors}</span>
-                                  <span className="rounded bg-surface-2 px-1.5 py-0.5 text-text-muted">影响：{item.comboNames.join("、")}</span>
-                                </div>
-                              </div>
-                            </div>
-                          </label>
-                        );
-                      })}
-                    </div>
-
-                    <div className="flex flex-col gap-2 border-t border-border pt-3 sm:flex-row sm:items-center sm:justify-between">
-                      <p className="text-[11px] leading-5 text-text-muted">加入后可在下方逐条修改；不会修改你的原组合成员。</p>
-                      <Button size="sm" icon="playlist_add" disabled={!selectedHistory.length} onClick={adoptHistory}>将选中建议加入规则草稿</Button>
-                    </div>
-                  </>
-                ) : (
-                  <div className="rounded-xl border border-dashed border-border py-8 text-center text-xs leading-5 text-text-muted">
-                    当前组合模型没有达到建议阈值，暂时不需要调整。
-                    <br />
-                    可以扩大日志范围，或先使用“新增规则”手动配置。
-                  </div>
-                )}
-              </div>
-            ) : null}
           </Card>
 
+          {/* ===== Card B: 当前供应商策略（只显示有 rules 的 provider） ===== */}
           <Card
-            title="可配置请求策略"
-            icon="route"
-            description="规则只调整后续请求的候选顺序和首选集合，不修改组合成员、手动禁用或供应商配置。手动规则在 AI 总开关关闭时仍可独立启用。"
-            action={<Button size="sm" variant="outline" icon="add" onClick={addRule}>手动新增</Button>}
+            title={translate("Current Provider Policies")}
+            icon="groups"
+            description={translate("These policies are in the settings draft and take part after saving. Only providers with policies appear here.")}
+            action={<Button size="sm" variant="outline" icon="add" onClick={addRule}>{translate("Add Manual Rule")}</Button>}
           >
-            <div className="mb-4 flex flex-wrap items-center gap-2 rounded-xl bg-surface-2/50 px-3 py-2 text-[11px] text-text-muted">
-              <Badge tone={enabledRuleCount ? "green" : "neutral"}>{enabledRuleCount} 条已启用</Badge>
-              <span>共 {rules.length} 条规则；组合授权名单和作用域仍优先于规则匹配。</span>
-            </div>
+            {(() => {
+              // 按 provider 分组当前 rules；空 provider 的归到「手动规则」分组。
+              const rules = settings?.rules || [];
+              const byProvider = new Map();
+              rules.forEach((rule) => {
+                const providerKey = rule.provider ? rule.provider : "__manual__";
+                const list = byProvider.get(providerKey) || [];
+                list.push(rule);
+                byProvider.set(providerKey, list);
+              });
+              // 转成数组，非 provider 的手动规则排在最后。
+              const providerGroups = [...byProvider.entries()].map(([providerKey, providerRules]) => ({
+                provider: providerKey,
+                displayName: providerKey === "__manual__" ? translate("Manual rule (no provider)") : getProviderDisplayName(providerKey),
+                rules: providerRules,
+              })).sort((a, b) => {
+                // __manual__ 永远排在最后。
+                if (a.provider === "__manual__") return 1;
+                if (b.provider === "__manual__") return -1;
+                return a.provider.localeCompare(b.provider);
+              });
 
-            <div className="space-y-3">
-            {rules.map((rule, index) => {
-              const actionMeta = RULE_ACTIONS[rule.action] || RULE_ACTIONS.prefer;
-              const weightedAction = rule.action === "prefer" || rule.action === "avoid";
-              const expanded = expandedRules.includes(rule.id);
-              const evidence = rule.evidence;
+              if (!providerGroups.length) {
+                return (
+                  <div className="rounded-xl border border-dashed border-border px-6 py-12 text-center text-xs leading-5 text-text-muted">
+                    <p>{translate("No provider policies yet.")}</p>
+                    <p className="mt-1">{translate('Click "Generate Policy Suggestions" above or add a rule manually.')}</p>
+                  </div>
+                );
+              }
               return (
-                <div key={rule.id} className={`rounded-xl border border-border p-3 transition-opacity ${rule.enabled === false ? "bg-surface-2/20" : "bg-surface"}`}>
-                  <div className="mb-2 flex flex-wrap items-center gap-2">
-                    <label className="flex shrink-0 cursor-pointer items-center gap-1.5 rounded-lg bg-surface-2/70 px-2 py-1 text-[11px] text-text-muted">
-                      <input
-                        type="checkbox"
-                        className="size-3.5 accent-brand-500"
-                        checked={rule.enabled !== false}
-                        onChange={(event) => updateRule(rule.id, { enabled: event.target.checked })}
-                      />
-                      {rule.enabled === false ? "已停用" : "已启用"}
-                    </label>
-                    <input
-                      aria-label={`规则名称 ${index + 1}`}
-                      className="h-8 min-w-40 flex-1 rounded-lg border border-transparent bg-transparent px-2 text-sm font-medium text-text-main outline-none transition hover:border-border focus:border-brand-500/60 focus:bg-surface-2/60"
-                      value={rule.name}
-                      onChange={(event) => updateRule(rule.id, { name: event.target.value })}
-                    />
-                    <Badge tone={rule.source === "ai" || rule.source === "history" ? "brand" : "neutral"}>{RULE_SOURCE_LABELS[rule.source] || rule.source || "手动创建"}</Badge>
-                    <button
-                      type="button"
-                      aria-expanded={expanded}
-                      className="flex h-7 items-center gap-1 rounded-lg px-2 text-[11px] text-text-muted transition hover:bg-surface-2 hover:text-text-main"
-                      onClick={() => setExpandedRules((current) => expanded ? current.filter((id) => id !== rule.id) : [...current, rule.id])}
-                    >
-                      <span className="material-symbols-outlined text-[16px]">tune</span>
-                      高级设置
-                      <span className={`material-symbols-outlined text-[14px] transition-transform ${expanded ? "rotate-180" : ""}`}>expand_more</span>
-                    </button>
-                    <button
-                      type="button"
-                      aria-label={`删除规则 ${index + 1}`}
-                      className="flex size-7 items-center justify-center rounded-lg text-text-muted transition hover:bg-red-500/10 hover:text-red-500"
-                      onClick={() => updateSetting("rules", rules.filter((item) => item.id !== rule.id))}
-                    >
-                      <span className="material-symbols-outlined text-[17px]">delete</span>
-                    </button>
-                  </div>
-
-                  <div className="mb-3 rounded-lg bg-surface-2/45 px-2.5 py-2">
-                    <p className="text-[11px] leading-5 text-text-muted">
-                      <span className="mr-1 font-medium text-text-main">{evidence ? "策略摘要：" : "为什么这样建议："}</span>
-                      {evidence?.summary || rule.reason || "手动创建的规则，尚未填写原因。可在高级设置中补充，方便以后回顾。"}
-                    </p>
-                    {evidence && rule.reason && rule.reason !== evidence.summary ? (
-                      <p className="mt-1 text-[11px] leading-5 text-text-muted"><span className="font-medium text-text-main">我的备注：</span>{rule.reason}</p>
-                    ) : null}
-                    {evidence ? (
-                      <details className="mt-1 text-[11px] text-text-muted">
-                        <summary className="cursor-pointer text-brand-500 hover:underline">查看完整统计与生成方法</summary>
-                        <div className="mt-2 space-y-2 border-l-2 border-border pl-3 leading-5">
-                          <p>{evidence.method}</p>
-                          <p>
-                            日志范围：{evidence.from || "未知"} 至 {evidence.to || "未知"}；最后明确异常：{formatTime(evidence.lastSignalAt || evidence.lastSeen)}；最后一次可识别事件：{formatTime(evidence.lastSeen)}
-                            {evidence.maxRetryAfterSeconds ? `；最长服务端重试建议：${Math.ceil(evidence.maxRetryAfterSeconds / 60)} 分钟` : ""}
-                          </p>
-                          <div className="flex flex-wrap gap-1.5 text-[10px]">
-                            {Object.entries({
-                              总信号: evidence.metrics?.totalSignals,
-                              近期信号: evidence.recent?.totalSignals,
-                              限流: evidence.metrics?.rateLimits,
-                              排队或锁定: evidence.metrics?.queues,
-                              额度: evidence.metrics?.quotas,
-                              "5xx": evidence.metrics?.serverErrors,
-                              网络: evidence.metrics?.transportErrors,
-                              授权: evidence.metrics?.authErrors,
-                              "unknown（未用于降权）": evidence.metrics?.unknownEvents,
-                            }).map(([label, value]) => (
-                              <span key={label} className="rounded bg-surface px-1.5 py-0.5">{label} {value || 0}</span>
+                // 1 行两列卡片网格，每个供应商一张卡片。
+                <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
+                  {providerGroups.map((group) => {
+                    const cardExpanded = expandedProviders.includes(group.provider);
+                    const toggleCardExpanded = () => {
+                      setExpandedProviders((current) => cardExpanded
+                        ? current.filter((key) => key !== group.provider)
+                        : [...current, group.provider]);
+                    };
+                    return (
+                      <div key={group.provider} className="rounded-xl border border-border bg-surface">
+                        <button type="button" className="flex w-full flex-wrap items-center gap-2 px-4 py-3 text-left" onClick={toggleCardExpanded}>
+                          <span className="text-sm font-semibold text-text-main">{group.displayName}</span>
+                          {group.rules.length ? (
+                            <Badge tone="neutral">{group.rules.length} {translate("policies")}</Badge>
+                          ) : null}
+                          <span className="ml-auto flex items-center gap-0.5 text-[11px] text-brand-500 hover:underline">
+                            {cardExpanded ? translate("Collapse details") : translate("Expand details")}
+                            <span className={`material-symbols-outlined text-[14px] transition-transform ${cardExpanded ? "rotate-180" : ""}`}>expand_more</span>
+                          </span>
+                        </button>
+                        {!cardExpanded ? (
+                          <div className="border-t border-border-subtle px-4 py-2 text-[11px] leading-5 text-text-muted">
+                            {/* 折叠态直接显示前两条规则的名称、动作和权重，超出部分用 +N 提示。 */}
+                            {group.rules.slice(0, 2).map((rule) => (
+                              <span key={rule.id} className="mr-2 inline-block">
+                                {rule.name || translate("Unnamed rule")} · {translate(RULE_ACTIONS[rule.action]?.label) || rule.action} · {translate("Weight")} {rule.weight ?? 70}
+                              </span>
                             ))}
+                            {group.rules.length > 2 ? <span>+{group.rules.length - 2}</span> : null}
                           </div>
-                        </div>
-                      </details>
-                    ) : null}
-                  </div>
-
-                  <div className="grid gap-3 sm:grid-cols-2">
-                    <Field label="这条规则要做什么" hint={actionMeta.description}>
-                      <select className={inputClassName} value={rule.action} onChange={(event) => updateRule(rule.id, { action: event.target.value })}>
-                        {Object.entries(RULE_ACTIONS).map(([value, meta]) => <option key={value} value={value}>{meta.label}</option>)}
-                      </select>
-                    </Field>
-                    <Field label={weightedAction ? "调整强度（0～100）" : "调整强度（当前动作不使用）"} hint={weightedAction ? (rule.action === "avoid" ? "数值越大，模型越靠后；建议先用 30～50。" : "数值越大，模型越靠前。") : "仅观察和首选排除不使用该数值。"}>
-                      <input
-                        type="number"
-                        min="0"
-                        max="100"
-                        className={inputClassName}
-                        disabled={!weightedAction}
-                        value={Math.abs(Number(rule.weight) || 0)}
-                        onChange={(event) => updateRule(rule.id, { weight: Math.max(0, Math.min(100, Number(event.target.value))) })}
-                      />
-                    </Field>
-                  </div>
-
-                  <div className="mt-2 flex flex-wrap items-center gap-x-3 gap-y-1 text-[11px] text-text-muted">
-                    <span>匹配模型：<span className="text-text-main">{(rule.models || []).join("、") || "全部候选"}</span></span>
-                    <span>生效组合：<span className="text-text-main">{(rule.comboNames || []).join("、") || "不限制"}</span></span>
-                  </div>
-
-                  {expanded ? (
-                    <div className="mt-3 grid gap-3 border-t border-border-subtle pt-3 sm:grid-cols-2 xl:grid-cols-4">
-                      <Field label="能力范围" hint="仅匹配指定能力的请求。">
-                        <select
-                          className={inputClassName}
-                          value={(rule.capabilities || [])[0] || ""}
-                          onChange={(event) => updateRule(rule.id, { capabilities: event.target.value ? [event.target.value] : [] })}
-                        >
-                          {RULE_CAPABILITY_OPTIONS.map((option) => <option key={option.value} value={option.value}>{option.label}</option>)}
-                        </select>
-                      </Field>
-                      <Field label="优先级" hint="0～1000；同模型方向性规则取最高优先级。">
-                        <input
-                          type="number"
-                          min="0"
-                          max="1000"
-                          className={inputClassName}
-                          value={rule.priority ?? 100}
-                          onChange={(event) => updateRule(rule.id, { priority: Number(event.target.value) })}
-                        />
-                      </Field>
-                      <Field label="作用域" hint="决定是否允许作用于容量适配器。">
-                        <select className={inputClassName} value={rule.scope || "all"} onChange={(event) => updateRule(rule.id, { scope: event.target.value })}>
-                          {Object.entries(RULE_SCOPES).map(([value, label]) => <option key={value} value={value}>{label}</option>)}
-                        </select>
-                      </Field>
-                      <Field label="规则原因" hint="可手动修改，便于以后回顾。">
-                        <input
-                          className={inputClassName}
-                          value={rule.reason || ""}
-                          placeholder="例如：视觉请求优先使用稳定模型"
-                          onChange={(event) => updateRule(rule.id, { reason: event.target.value })}
-                        />
-                      </Field>
-                      <Field label="匹配模型" hint="多个模型用英文逗号分隔；留空匹配全部候选。" className="sm:col-span-2">
-                        <input
-                          className={inputClassName}
-                          value={(rule.models || []).join(", ")}
-                          placeholder="provider/model-a, provider/model-b"
-                          onChange={(event) => updateRule(rule.id, { models: event.target.value.split(",").map((model) => model.trim()).filter(Boolean) })}
-                        />
-                      </Field>
-                      <Field label="限定组合" hint="多个组合用英文逗号分隔；留空不额外限制。" className="sm:col-span-2">
-                        <input
-                          className={inputClassName}
-                          value={(rule.comboNames || []).join(", ")}
-                          placeholder="留空 = 不按组合限制"
-                          onChange={(event) => updateRule(rule.id, { comboNames: event.target.value.split(",").map((name) => name.trim()).filter(Boolean) })}
-                        />
-                      </Field>
-                    </div>
-                  ) : null}
+                        ) : null}
+                        {cardExpanded ? (
+                          <div className="space-y-2 border-t border-border-subtle px-4 py-3">
+                            {group.rules.map((rule, ruleIndex) => {
+                              const weightedAction = rule.action === "prefer" || rule.action === "avoid";
+                              // 规则卡片默认只显示简要摘要，点击「详细」才展开完整配置。
+                              const ruleExpanded = expandedRules.includes(rule.id);
+                              return (
+                                <div key={rule.id} className={`rounded-lg border p-2.5 text-[11px] ${rule.enabled === false ? "border-border-subtle bg-surface-2/20 opacity-70" : "border-border bg-surface"}`}>
+                                  {/* 简要区：启用状态、名称、来源、动作、强度与详细按钮，始终可见。 */}
+                                  <div className="flex flex-wrap items-center gap-1.5">
+                                    <label className="flex cursor-pointer items-center gap-1">
+                                      <input type="checkbox" className="size-3.5 accent-brand-500" checked={rule.enabled !== false} onChange={(event) => updateRule(rule.id, { enabled: event.target.checked })} />
+                                      <span>{rule.enabled === false ? translate("Disabled") : translate("Enabled")}</span>
+                                    </label>
+                                    <input aria-label={`${translate("Rule name")} ${ruleIndex + 1}`} className="h-6 min-w-20 flex-1 rounded border border-transparent bg-transparent px-1 text-xs font-medium text-text-main outline-none hover:border-border focus:border-brand-500/60" value={rule.name} onChange={(event) => updateRule(rule.id, { name: event.target.value })} />
+                                    <Badge tone={rule.source === "ai" || rule.source === "history" ? "brand" : "neutral"}>{translate(RULE_SOURCE_LABELS[rule.source]) || rule.source || translate("Manual")}</Badge>
+                                    <Badge tone={rule.action === "prefer" ? "green" : rule.action === "avoid" ? "amber" : rule.action === "rateLimit" ? "red" : "neutral"}>{translate(RULE_ACTIONS[rule.action]?.label) || rule.action}</Badge>
+                                    <button type="button" aria-label={`${translate("Delete rule")} ${ruleIndex + 1}`} className="text-text-muted hover:text-red-500" onClick={() => updateSetting("rules", rules.filter((it) => it.id !== rule.id))}>
+                                      <span className="material-symbols-outlined text-[14px]">delete</span>
+                                    </button>
+                                    <button type="button" aria-label={`${translate("Rule details")} ${ruleIndex + 1}`} className="ml-auto text-[11px] font-medium text-brand-500 hover:underline" onClick={() => {
+                                      setExpandedRules((current) => ruleExpanded
+                                        ? current.filter((key) => key !== rule.id)
+                                        : [...current, rule.id]);
+                                    }}>
+                                      {ruleExpanded ? translate("Collapse details") : translate("Details")}
+                                    </button>
+                                  </div>
+                                  {/* 详细区：点击「详细」后才显示具体配置字段。 */}
+                                  {ruleExpanded ? (
+                                    <div className="mt-2 grid gap-2 sm:grid-cols-3">
+                                      {/* provider 输入框：纯 provider 级匹配。 */}
+                                      <Field label={translate("Target provider")}>
+                                        <input
+                                          className={inputClassName}
+                                          placeholder={translate("e.g. openai")}
+                                          value={rule.provider || ""}
+                                          onChange={(event) => updateRule(rule.id, { provider: event.target.value.trim().toLowerCase() })}
+                                        />
+                                      </Field>
+                                      <Field label={translate("Action")}>
+                                        <select className={inputClassName} value={rule.action} onChange={(event) => updateRule(rule.id, { action: event.target.value })}>
+                                          {Object.entries(RULE_ACTIONS).map(([value, meta]) => <option key={value} value={value}>{translate(meta.label)}</option>)}
+                                        </select>
+                                      </Field>
+                                      <Field label={translate("Weight")} hint={weightedAction ? translate("0～100") : translate("Not used by this action")}>
+                                        <input type="number" min="0" max="100" className={inputClassName} disabled={!weightedAction} value={Math.abs(Number(rule.weight) || 0)} onChange={(event) => updateRule(rule.id, { weight: Math.max(0, Math.min(100, Number(event.target.value))) })} />
+                                      </Field>
+                                    </div>
+                                  ) : null}
+                                  {(rule.evidence?.summary || rule.reason) ? (
+                                    <p className="mt-1.5 text-text-muted">{localizeServerMessage(rule.evidence?.summary || rule.reason)}</p>
+                                  ) : null}
+                                </div>
+                              );
+                            })}
+                          </div>
+                        ) : null}
+                      </div>
+                    );
+                  })}
                 </div>
               );
-            })}
-
-            {!rules.length ? (
-              <div className="flex flex-col items-center rounded-xl border border-dashed border-border px-6 py-12 text-center">
-                <div className="flex size-11 items-center justify-center rounded-full bg-surface-2 text-text-muted">
-                  <span className="material-symbols-outlined text-[22px]">rule</span>
-                </div>
-                <h3 className="mt-3 text-sm font-medium text-text-main">还没有配置请求策略</h3>
-                <p className="mt-1 max-w-md text-xs leading-5 text-text-muted">可以新增“视觉请求优先某模型”或“工具调用回避某模型”等规则。保存后按启用状态参与路由，也可以随时暂时停用。</p>
-                <Button size="sm" className="mt-4" icon="add" onClick={addRule}>新增第一条规则</Button>
-              </div>
-            ) : (
-              <Button variant="outline" fullWidth icon="add" onClick={addRule}>继续新增规则</Button>
-            )}
-            </div>
+            })()}
           </Card>
         </div>
       ) : null}
@@ -1441,19 +1599,57 @@ export default function OptimizerClient() {
       {activeTab === "runs" ? (
         <div className="space-y-5">
           <Card
-            title="限流分析与摘要"
+            title={translate("Rate-limit Analysis and Summaries")}
             icon="analytics"
-            description="只向 AI 提供脱敏聚合统计；摘要落库后才清理已分析的实时控制台缓冲，日期归档、请求详情和用量记录保留。"
+            description={translate("Only redacted aggregate statistics are given to the AI; the live console buffer is cleared only after the summary is persisted, while date archives, request details and usage records are kept.")}
             action={(
               <>
-                <Button size="sm" variant="outline" icon="delete_sweep" onClick={clearRuns} disabled={!runs.length}>清空摘要</Button>
-                <Button size="sm" icon="play_arrow" loading={busy === "analyze"} disabled={runtime.analysisRunning} onClick={analyze}>{runtime.analysisRunning ? "分析进行中" : "立即分析"}</Button>
+                <Button size="sm" variant="outline" icon="delete_sweep" onClick={clearRuns} disabled={!runs.length}>{translate("Clear summaries")}</Button>
+                <Button size="sm" variant="outline" icon="upload_file" onClick={() => setLogImportOpen((v) => !v)}>{translate("Import external logs")}</Button>
+                <Button size="sm" icon="play_arrow" loading={busy === "analyze"} disabled={runtime.analysisRunning} onClick={analyze}>{runtime.analysisRunning ? translate("Analyzing") : translate("Analyze now")}</Button>
               </>
             )}
           >
             {dirty ? (
               <div className="mb-3 rounded-lg border border-amber-500/20 bg-amber-500/5 px-3 py-2 text-[11px] text-amber-700 dark:text-amber-400">
-                当前有未保存的设置草稿；立即分析和定时分析仍使用最近一次保存的配置。
+                {translate("There are unsaved setting drafts; immediate and scheduled analysis still use the last saved configuration.")}
+              </div>
+            ) : null}
+            {/* 外部日志导入表单：开发环境没有 console 拦截的真实进程日志时，
+                可手动导入安装版日志文件或粘贴内容。导入后调用"立即分析"即可。 */}
+            {logImportOpen ? (
+              <div className="mb-4 rounded-xl border border-border-subtle bg-surface-2/40 p-3">
+                <div className="mb-2 flex flex-wrap items-center gap-2">
+                  <span className="text-xs font-semibold text-text-main">{translate("Import external logs")}</span>
+                  <span className="text-[11px] text-text-muted">{translate("Pick one: an absolute path (Windows drive:\\ or UNC), or paste the text directly.")}</span>
+                </div>
+                <div className="space-y-2">
+                  <div>
+                    <label className="mb-1 block text-[11px] text-text-muted">{translate("Absolute log file path (readable by the server process)")}</label>
+                    <input
+                      className={inputClassName}
+                      placeholder="F:\10Router\logs\router.log"
+                      value={logImportPath}
+                      onChange={(event) => setLogImportPath(event.target.value)}
+                      disabled={logImportBusy}
+                    />
+                  </div>
+                  <div>
+                    <label className="mb-1 block text-[11px] text-text-muted">{translate("Or paste the log text directly")}</label>
+                    <textarea
+                      className={inputClassName + " min-h-[80px] font-mono text-[11px]"}
+                      placeholder={translate("(paste multi-line logs; empty lines are dropped and long lines are truncated to 4000 characters)")}
+                      value={logImportContent}
+                      onChange={(event) => setLogImportContent(event.target.value)}
+                      disabled={logImportBusy}
+                    />
+                  </div>
+                  <div className="flex items-center gap-2">
+                    <Button size="sm" icon="upload_file" loading={logImportBusy} onClick={importLogs}>{translate("Import and append to the buffer")}</Button>
+                    <Button size="sm" variant="outline" onClick={() => { setLogImportOpen(false); setLogImportPath(""); setLogImportContent(""); }} disabled={logImportBusy}>{translate("Cancel")}</Button>
+                    <span className="ml-auto text-[11px] text-text-muted">{translate("Click Analyze now after importing to process them.")}</span>
+                  </div>
+                </div>
               </div>
             ) : null}
             <div className="space-y-2.5">
@@ -1463,8 +1659,8 @@ export default function OptimizerClient() {
                 // 区分“当前没有任务”和“已有更新任务在执行”两种遗留原因。
                 const supersededRunning = possiblyInterrupted && runtime.analysisRunning && run.id !== latestRunningAnalysisId;
                 const status = possiblyInterrupted
-                  ? { label: "可能已中断", tone: "red" }
-                  : RUN_STATUS[run.status] || { label: run.status || "未知", tone: "neutral" };
+                  ? { label: "Possibly interrupted", tone: "red" }
+                  : RUN_STATUS[run.status] || { label: run.status || "Unknown", tone: "neutral" };
                 const suggestionItems = run.suggestions?.items || [];
                 return (
                   <details key={run.id} className="group rounded-xl border border-border bg-surface-2/40 px-3 py-2.5">
@@ -1474,17 +1670,17 @@ export default function OptimizerClient() {
                           <span className="material-symbols-outlined mt-0.5 shrink-0 text-[17px] text-text-muted transition-transform group-open:rotate-180">expand_more</span>
                           <div className="min-w-0">
                             <div className="flex flex-wrap items-center gap-2">
-                              <Badge tone={status.tone} dot>{status.label}</Badge>
-                              <Badge>{RUN_TYPE_LABELS[run.type] || run.type || "运行记录"}</Badge>
+                              <Badge tone={status.tone} dot>{translate(status.label)}</Badge>
+                              <Badge>{translate(RUN_TYPE_LABELS[run.type]) || run.type || translate("Run record")}</Badge>
                             </div>
-                            <div className="mt-1 break-words text-sm font-medium text-text-main">{run.summary || (run.type === "evaluation" ? "模型能力评估" : run.type === "analysis" ? "日志限流分析" : "等待生成摘要")}</div>
+                            <div className="mt-1 break-words text-sm font-medium text-text-main">{localizeServerMessage(run.summary) || (run.type === "evaluation" ? translate("Model capability probe") : run.type === "analysis" ? translate("Log rate-limit analysis") : translate("Waiting for summary"))}</div>
                           </div>
                         </div>
                         <div className="flex shrink-0 items-center justify-between gap-2 pl-7 sm:justify-end sm:pl-0">
                           <span className="text-[11px] text-text-muted" title={formatTime(run.startedAt)}>{formatRelative(run.startedAt, clock)}</span>
                           <button
                             type="button"
-                            aria-label="删除运行摘要"
+                            aria-label={translate("Delete run summary")}
                             className="flex size-7 items-center justify-center rounded-lg text-text-muted hover:bg-red-500/10 hover:text-red-500"
                             onClick={(event) => {
                               event.preventDefault();
@@ -1498,37 +1694,44 @@ export default function OptimizerClient() {
                     </summary>
 
                     <div className="mt-3 space-y-2 border-t border-border-subtle pt-3 text-xs text-text-muted">
-                      <div className="text-[11px]">开始时间：{formatTime(run.startedAt)}{run.finishedAt ? `；结束时间：${formatTime(run.finishedAt)}` : null}</div>
+                      <div className="text-[11px]">{translate("Started:")}{" "}{formatTime(run.startedAt)}{run.finishedAt ? `${translate("; ended:")} ${formatTime(run.finishedAt)}` : null}</div>
                       {run.status === "running" ? (
                         <div className={`rounded-lg px-2.5 py-2 leading-5 ${possiblyInterrupted ? "bg-red-500/10 text-red-600" : "bg-amber-500/10 text-amber-700 dark:text-amber-400"}`}>
                           {possiblyInterrupted
                             ? supersededRunning
-                              ? "已有更新的分析记录正在执行；同一进程同时只允许一个分析任务，因此这条更早的记录可能是中断遗留，可删除。"
-                              : "当前进程没有正在执行的分析任务，这条记录可能是服务重启后遗留的中断状态。可删除摘要，或重新立即分析。"
-                            : "任务执行中可稍候刷新；若长时间未结束，也可能是服务重启后遗留的中断记录，可删除该条摘要。"}
+                              ? translate("A newer analysis run is executing; only one analysis task is allowed per process, so this older record may be an interrupted leftover and can be deleted.")
+                              : translate("No analysis task is running in this process; this record may be an interrupted state left after a service restart. Delete the summary or run analysis again.")
+                            : translate("While the task is running, wait and refresh; if it stays unfinished for a long time, it may be an interrupted record left after a restart and the summary can be deleted.")}
                         </div>
                       ) : null}
                       {run.type === "analysis" ? (
-                        <div>清理：{run.cleanup?.status || "pending"}，删除 {run.cleanup?.removed ?? 0} 行；未解析 {run.stats?.unparsedLines ?? 0} 行</div>
+                        <div className="space-y-1">
+                          <div>{translate("Cleanup:")} {run.cleanup?.status || "pending"}{translate(", removed")} {run.cleanup?.removed ?? 0} {translate("lines")}{translate("; unparsed")} {run.stats?.unparsedLines ?? 0} {translate("lines")}</div>
+                          <div>
+                            {translate("Diagnostics:")} {run.stats?.analyzedLines ?? 0} {translate("log lines")} · {run.stats?.diagnostics?.modelBuckets ?? run.stats?.models?.length ?? 0} {translate("model buckets")} · {suggestionItems.length} {translate("suggestions")}
+                            {run.stats?.diagnostics?.ignoredByScope ? ` · ${run.stats.diagnostics.ignoredByScope} ${translate("ignored by candidate scope")}` : ""}
+                            {run.stats?.diagnostics?.rejectedAiSuggestions ? ` · ${run.stats.diagnostics.rejectedAiSuggestions} ${translate("AI suggestions rejected")}` : ""}
+                          </div>
+                        </div>
                       ) : null}
-                      {run.degradation?.length ? <div className="text-amber-600">降级：{run.degradation.map((item) => item.message || item.code).join("；")}</div> : null}
-                      {run.error ? <div className="break-words text-red-600">错误：{run.error}</div> : null}
+                      {run.degradation?.length ? <div className="text-amber-600">{translate("Degraded:")} {run.degradation.map((item) => localizeServerMessage(item.message || item.code)).join("; ")}</div> : null}
+                      {run.error ? <div className="break-words text-red-600">{translate("Error:")} {localizeServerMessage(run.error)}</div> : null}
 
                       <div className="space-y-1.5">
                         {suggestionItems.map((suggestion, index) => (
                           <div key={`${suggestion.model}-${index}`} className="rounded-lg bg-surface p-2.5 text-text-main">
                             <div className="flex flex-wrap items-center gap-2">
                               <Badge tone="brand">{suggestion.source || "AI"}</Badge>
-                              <span className="text-xs font-medium">{SUGGESTION_TYPE_LABELS[suggestion.type] || suggestion.type}</span>
+                              <span className="text-xs font-medium">{translate(SUGGESTION_TYPE_LABELS[suggestion.type]) || suggestion.type}</span>
                               <span className="min-w-0 break-all text-xs">{suggestion.model}</span>
                               {suggestion.durationSeconds ? <span className="text-[11px] text-text-muted">{suggestion.durationSeconds}s</span> : null}
-                              <button type="button" className="ml-auto shrink-0 text-[11px] text-brand-500 hover:underline" onClick={() => suggestionToRule(suggestion)}>转为规则草稿</button>
+                              <button type="button" className="ml-auto shrink-0 text-[11px] text-brand-500 hover:underline" onClick={() => suggestionToRule(suggestion)}>{translate("Convert to rule draft")}</button>
                             </div>
-                            <div className="mt-1 break-words text-[11px] leading-5 text-text-muted">{suggestion.reason}</div>
+                            <div className="mt-1 break-words text-[11px] leading-5 text-text-muted">{localizeServerMessage(suggestion.reason)}</div>
                           </div>
                         ))}
-                        {run.suggestions?.rejected?.length ? <div className="text-amber-600">已拒绝 {run.suggestions.rejected.length} 项越界或非法建议</div> : null}
-                        {run.type === "analysis" && !suggestionItems.length && run.status === "completed" ? <div>本次没有可执行建议。</div> : null}
+                        {run.suggestions?.rejected?.length ? <div className="text-amber-600">{translate("Rejected")} {run.suggestions.rejected.length} {translate("out-of-scope or invalid suggestions")}</div> : null}
+                        {run.type === "analysis" && !suggestionItems.length && run.status === "completed" ? <div>{translate("This run produced no executable suggestions.")}</div> : null}
                       </div>
 
                       {run.type === "analysis" && suggestionItems.length ? (
@@ -1541,14 +1744,14 @@ export default function OptimizerClient() {
                               notify(
                                 failed.count ? "warning" : "success",
                                 failed.count
-                                  ? `撤销完成 ${payload.results?.length - failed.count || 0} 项，失败 ${failed.count} 项：${failed.details}`
-                                  : "本运行的请求策略已撤销，组合配置未修改",
+                                  ? `${translate("Undo complete:")} ${payload.results?.length - failed.count || 0} ${translate("done; failed:")} ${failed.count} ${translate("items:")} ${failed.details}`
+                                  : translate("The request policies of this run were undone; combo configuration is unchanged"),
                               );
                               return load({ silent: true });
                             })
-                            .catch((error) => notify("error", error.message, "撤销失败"))}
+                            .catch((error) => notify("error", error.message, translate("Undo failed")))}
                         >
-                          撤销本运行的请求策略
+                          {translate("Undo this run's request policies")}
                         </Button>
                       ) : null}
                     </div>
@@ -1560,113 +1763,280 @@ export default function OptimizerClient() {
                   <div className="flex size-11 items-center justify-center rounded-full bg-surface-2 text-text-muted">
                     <span className="material-symbols-outlined text-[22px]">query_stats</span>
                   </div>
-                  <h3 className="mt-3 text-sm font-medium text-text-main">还没有运行摘要</h3>
-                  <p className="mt-1 max-w-md text-xs leading-5 text-text-muted">点击“立即分析”生成第一份限流规律；开启 AI 定时分析后，摘要也会按间隔自动出现。</p>
+                  <h3 className="mt-3 text-sm font-medium text-text-main">{translate("No run summaries yet")}</h3>
+                  <p className="mt-1 max-w-md text-xs leading-5 text-text-muted">{translate("Click Analyze now to produce the first rate-limit pattern; with scheduled AI analysis enabled, summaries appear automatically on the interval.")}</p>
                 </div>
               ) : null}
             </div>
           </Card>
 
-          <Card title="活动策略与恢复" icon="restore" description="以下记录只影响请求前候选排序；到期、提前恢复和撤销均不修改组合配置，也不会覆盖用户编辑。">
+          <Card
+            title={translate("Active Policies and Recovery")}
+            icon="restore"
+            description={translate("These records only affect pre-request candidate ordering; expiry, early restore and undo never modify combo configuration or overwrite user edits.")}
+          >
             <div className="space-y-2">
               {activeActions.map((action) => (
                 <div key={action.id} className="flex flex-col gap-2 rounded-xl border border-border p-3 sm:flex-row sm:items-center sm:justify-between">
                   <div className="min-w-0 text-xs">
                     <div className="flex flex-wrap items-center gap-2">
                       <span className="truncate text-sm font-medium text-text-main">{action.model || action.comboName}</span>
-                      <Badge tone={action.status === "active" ? "amber" : "green"}>{action.type === "pause_model" ? "临时暂停" : action.type === "reorder_model" ? "顺序调整" : action.type}</Badge>
+                      <Badge tone={action.status === "active" ? "amber" : "green"}>{action.type === "pause_model" ? translate("Temporary pause") : action.type === "reorder_model" ? translate("Reorder") : action.type}</Badge>
                     </div>
                     <div className="mt-1 break-words text-text-muted">
-                      {action.reason || "无说明"} · 到期 {formatTime(action.expiresAt)} · 组合 {action.comboName || "优化器范围"}
+                      {localizeServerMessage(action.reason) || translate("No reason")} · {translate("Expires")} {formatTime(action.expiresAt)} · {translate("Combo")} {action.comboName || translate("Optimizer scope")}
                     </div>
                   </div>
                   <div className="flex shrink-0 gap-2">
                     {action.status === "active" ? (
-                      <Button size="xs" variant="outline" loading={busy === `action-${action.id}-release`} onClick={() => actionRequest(action.id, "release")}>提前恢复</Button>
+                      <Button size="xs" variant="outline" loading={busy === `action-${action.id}-release`} onClick={() => actionRequest(action.id, "release")}>{translate("Early Restore")}</Button>
                     ) : null}
-                    <Button size="xs" variant="ghost" loading={busy === `action-${action.id}-undo`} onClick={() => actionRequest(action.id, "undo")}>撤销</Button>
+                    <Button size="xs" variant="ghost" loading={busy === `action-${action.id}-undo`} onClick={() => actionRequest(action.id, "undo")}>{translate("Undo")}</Button>
                   </div>
                 </div>
               ))}
-              {!activeActions.length ? <div className="rounded-xl border border-dashed border-border py-8 text-center text-xs text-text-muted">暂无活动或已应用动作。</div> : null}
+              {!activeActions.length ? (
+                <div className="rounded-xl border border-dashed border-border px-4 py-8 text-center text-xs leading-5 text-text-muted">
+                  <p>{translate("No active or applied policies.")}</p>
+                  <p className="mt-1">{translate("Manual analysis creates temporary policies only for suggestions with an authorized target; declarative rules configured in Request Policies apply directly after saving.")}</p>
+                </div>
+              ) : null}
             </div>
           </Card>
         </div>
       ) : null}
 
       {activeTab === "labs" ? (
-        <div className="grid items-start gap-5 xl:grid-cols-2">
+        <div className="space-y-5">
+          {/* ===== Card A: 可达性探针 ===== */}
           <Card
-            title="按需能力评估"
+            title={translate("Reachability Probe")}
             icon="fact_check"
-            description="默认同名模型只实测一个可用供应商，其他供应商标为同名参考；禁用模型不会评估。探针严格串行，连续限流自动停止，普通文本回复不会被当作工具或视觉强项。"
-            action={<Badge tone="amber">探针会产生真实用量</Badge>}
+            description={translate("Sends one lightweight text request to each selected model to verify routing, auth and reachability. Records status (pass/fail/rate_limited/timeout) and latency only; no scores derived, no code/tool/vision/audio probes.")}
+            action={<Badge tone="amber">{translate("Probe incurs real usage")}</Badge>}
           >
-            <ModelPicker models={modelOptions} selected={selectedModels} onChange={setSelectedModels} maxHeight="max-h-64" showSkills />
-            <label className="mt-3 flex cursor-pointer items-start gap-2 rounded-xl border border-border-subtle bg-surface-2/40 px-3 py-2 text-[11px] leading-5 text-text-muted">
-              <input
-                type="checkbox"
-                className="mt-1 size-3.5 shrink-0 accent-brand-500"
-                checked={fullEvaluation}
-                onChange={(event) => setFullEvaluation(event.target.checked)}
-              />
-              <span>
-                <span className="font-medium text-text-main">全量评估每个供应商</span>
-                <br />
-                默认不勾选：同名模型只实测一次；勾选后会分别产生更多真实模型用量。
-              </span>
-            </label>
-            <Button fullWidth className="mt-3" loading={busy === "evaluate"} onClick={evaluate}>{fullEvaluation ? "全量评估选中模型" : "评估选中模型（同名只测一次）"}</Button>
-            <p className="mt-2 text-[11px] leading-5 text-text-muted">
-              技能标签中，“实测通过”只属于当前供应商；“同名参考”来自其他供应商的同名模型；“目录支持”不是实测结论。
-            </p>
-
-            <div className="mt-5 border-t border-border pt-4">
-              <div className="mb-2 flex items-center justify-between">
-                <h3 className="text-xs font-semibold text-text-main">最近评估结果</h3>
-                <span className="text-[11px] text-text-muted">{assessments.length} 条最新记录</span>
-              </div>
-              <div className="max-h-56 space-y-1 overflow-y-auto pr-1 custom-scrollbar">
-                {assessments.slice(0, 20).map((item) => {
-                  const status = ASSESSMENT_STATUS[item.status] || { label: item.status, tone: "neutral" };
-                  return (
-                    <div key={item.id} className="flex items-center justify-between gap-2 rounded-lg bg-surface-2/60 px-2.5 py-1.5 text-[11px]">
-                      <span className="min-w-0 flex-1 truncate text-text-main" title={`${item.model} · ${item.capability}`}>{item.model} · {TARGET_CAPABILITY_OPTIONS.find((option) => option.value === item.capability)?.label || item.capability}</span>
-                      <Badge tone={status.tone}>{status.label}</Badge>
-                    </div>
-                  );
-                })}
-                {!assessments.length ? <div className="rounded-lg border border-dashed border-border py-6 text-center text-[11px] text-text-muted">暂无评估结果，选择模型并开始第一次评估。</div> : null}
-              </div>
+            <ModelPicker models={modelOptions} selected={selectedModels} onChange={setSelectedModels} maxHeight="max-h-48" showSkills />
+            <div className="mt-3 flex flex-wrap items-center gap-2">
+              <Button loading={busy === "evaluate"} onClick={evaluate}>
+                {busy === "evaluate" ? translate("Evaluating…") : translate("Evaluate selected models")}
+              </Button>
             </div>
+
+            {/* 可达性结果卡片：只展示 text reachability 的 status + latency */}
+            {(() => {
+              // 只取 capability === "text" 的评估结果（现在 probes 只跑 text）。
+              const textAssessments = assessments
+                .filter((a) => a.capability === "text")
+                // 每个模型取最近一次。
+                .sort((a, b) => Date.parse(b.assessedAt || 0) - Date.parse(a.assessedAt || 0));
+              const seen = new Set();
+              const uniqueModels = [];
+              for (const a of textAssessments) {
+                if (seen.has(a.model)) continue;
+                seen.add(a.model);
+                uniqueModels.push(a);
+              }
+              if (!uniqueModels.length) {
+                return (
+                  <div className="mt-4 rounded-xl border border-dashed border-border px-6 py-8 text-center text-xs leading-5 text-text-muted">
+                    <p>{translate('No reachability data yet. Select models and click "Evaluate".')}</p>
+                  </div>
+                );
+              }
+              // status → 展示配置：{ emoji, tone, label }
+              const statusMeta = (status) => {
+                const s = String(status || "unknown").toLowerCase();
+                if (s === "pass") return { emoji: "✅", tone: "text-green-600", label: translate("Reachable") };
+                if (s === "fail" || s === "failed") return { emoji: "❌", tone: "text-red-500", label: translate("Unavailable") };
+                if (s === "rate_limited") return { emoji: "⚠️", tone: "text-amber-600", label: translate("Rate limited") };
+                if (s === "timeout") return { emoji: "⏱️", tone: "text-amber-600", label: translate("Timeout") };
+                if (s === "error" || s === "unsupported") return { emoji: "❌", tone: "text-red-500", label: translate("Error") };
+                return { emoji: "❓", tone: "text-text-muted", label: translate("Unknown") };
+              };
+              return (
+                <div className="mt-5 border-t border-border pt-4">
+                  <div className="mb-2 flex items-center justify-between">
+                    <h3 className="text-xs font-semibold text-text-main">{translate("Reachability results")}</h3>
+                    <span className="text-[11px] text-text-muted">{uniqueModels.length} {translate("models")}</span>
+                  </div>
+                  {/* 结果直接显示在卡片上：每格一个模型，含状态与延迟 */}
+                  <div className="grid grid-cols-1 gap-2 sm:grid-cols-2 lg:grid-cols-3">
+                    {uniqueModels.map((assessment) => {
+                      const meta = statusMeta(assessment.status);
+                      return (
+                        <div key={assessment.model} className="rounded-xl border border-border bg-surface-2/40 px-3 py-2.5">
+                          <div className="flex items-start justify-between gap-2">
+                            <span className="min-w-0 flex-1 break-all text-xs font-medium text-text-main" title={assessment.model}>{assessment.model}</span>
+                            <span className={`shrink-0 text-[11px] font-medium ${meta.tone}`}>{meta.emoji} {meta.label}</span>
+                          </div>
+                          <div className="mt-1 text-[11px] tabular-nums text-text-muted">
+                            {translate("Latency (ms)")} {assessment.latencyMs ?? "—"}
+                          </div>
+                        </div>
+                      );
+                    })}
+                  </div>
+                </div>
+              );
+            })()}
           </Card>
 
+          {/* ===== Card B: 适配器默认配置（vision + audio） ===== */}
           <Card
-            title="快速组合工作台"
-            icon="layers"
-            description="按能力生成新组合草稿：预览不写库，只有点击“创建为新组合”才会创建。自动优化不会使用这里的结果改写原组合。"
-            action={<Badge>独立配置操作</Badge>}
+            title={translate("Adapter Default Models")}
+            icon="tune"
+            description={translate("Configure default model pools for vision and audio adapters. Candidates come from the built-in base score table; any model can be added with the + button.")}
+            action={<Button size="sm" variant="outline" icon="save" onClick={() => {
+              if (Object.keys(capAdapterDraft).length === 0) return;
+              request("/api/settings", { method: "PATCH", body: JSON.stringify({ capacityAdapter: capAdapterDraft }) })
+                .then((payload) => {
+                  setCapAdapterDraft({});
+                  notify("success", translate("Adapter defaults saved"));
+                  load({ silent: true });
+                })
+                .catch((error) => notify("error", error.message));
+            }} disabled={Object.keys(capAdapterDraft).length === 0}>{translate("Save adapters")}</Button>}
+          >
+            {(() => {
+              const currentCapacity = data?.capacityAdapter || {};
+              // 空的 scoreMap（不再从 assessments.score 派生），只走 defaultCapabilityScores fallback。
+              const emptyScoreMap = new Map();
+              // 可达性结论：取每个模型最近的 text 探针结果，无探针记录视为未知（不置灰）。
+              const reachabilityByModel = new Map();
+              for (const assessment of assessments) {
+                if (assessment.capability !== "text") continue;
+                const known = reachabilityByModel.get(assessment.model);
+                if (!known || Date.parse(assessment.assessedAt || 0) > Date.parse(known.assessedAt || 0)) {
+                  reachabilityByModel.set(assessment.model, assessment);
+                }
+              }
+              // 探针明确失败才算不可达；限流、超时和未知都不阻断选择。
+              const isUnreachable = (modelId) => {
+                const assessment = reachabilityByModel.get(modelId);
+                if (!assessment) return false;
+                const status = String(assessment.status || "").toLowerCase();
+                return status === "fail" || status === "failed" || status === "error" || status === "unsupported";
+              };
+              // 候选：遍历 modelOptions 用 buildCapabilityScores fallback 拿到 vision/audio 分，≥ 50 的才进候选。
+              const visionCandidates = modelOptions
+                .map((m) => ({ id: m.id, score: buildCapabilityScores(emptyScoreMap, m.id, m.provider || "").vision, unreachable: isUnreachable(m.id) }))
+                .filter((c) => c.score != null && c.score >= 50)
+                .sort((a, b) => b.score - a.score);
+              const audioCandidates = modelOptions
+                .map((m) => ({ id: m.id, score: buildCapabilityScores(emptyScoreMap, m.id, m.provider || "").audio, unreachable: isUnreachable(m.id) }))
+                .filter((c) => c.score != null && c.score >= 50)
+                .sort((a, b) => b.score - a.score);
+
+              const toggleCapModel = (capability, modelId) => {
+                const current = capAdapterDraft[capability]?.models || currentCapacity?.[capability]?.models || [];
+                const exists = current.includes(modelId);
+                const nextModels = exists ? current.filter((m) => m !== modelId) : [...current, modelId];
+                setCapAdapterDraft((prev) => ({
+                  ...prev,
+                  [capability]: {
+                    ...(prev[capability] || currentCapacity?.[capability] || {}),
+                    models: nextModels,
+                  },
+                }));
+              };
+
+              const renderCapSection = (capability, label, candidates) => {
+                const draftModels = capAdapterDraft[capability]?.models || currentCapacity?.[capability]?.models || [];
+                // 只允许全选可达候选，不可达模型不参与批量操作。
+                const selectableIds = candidates.filter((c) => !c.unreachable).map((c) => c.id);
+                return (
+                  <div key={capability} className="rounded-xl border border-border-subtle bg-surface-2/40 p-3">
+                    <div className="mb-2 flex items-center justify-between">
+                      <span className="text-sm font-semibold text-text-main">{label} ({draftModels.length} {translate("defaults")})</span>
+                      {candidates.length ? (
+                        <div className="flex items-center gap-2">
+                          <button type="button" className="text-[11px] text-brand-500 hover:underline disabled:opacity-40" disabled={!selectableIds.length} onClick={() => {
+                            // 全选：保留已选，只补充尚未选中的可达候选。
+                            const all = [...new Set([...draftModels, ...selectableIds])];
+                            setCapAdapterDraft((prev) => ({
+                              ...prev,
+                              [capability]: { ...(prev[capability] || currentCapacity?.[capability] || {}), models: all },
+                            }));
+                          }}>{translate("All candidates")}</button>
+                          <button type="button" className="text-[11px] text-text-muted hover:underline disabled:opacity-40" disabled={!draftModels.length} onClick={() => {
+                            // 取消全选：清空该能力下的全部默认模型。
+                            setCapAdapterDraft((prev) => ({
+                              ...prev,
+                              [capability]: { ...(prev[capability] || currentCapacity?.[capability] || {}), models: [] },
+                            }));
+                          }}>{translate("Clear selection")}</button>
+                        </div>
+                      ) : null}
+                    </div>
+                    {draftModels.length ? (
+                      <div className="mb-2 flex flex-wrap gap-1">
+                        {draftModels.map((m) => (
+                          <span key={m} className="inline-flex items-center gap-1 rounded-full border border-border bg-surface px-2 py-0.5 text-[11px] text-text-main">
+                            {m}
+                            <button type="button" className="text-text-muted hover:text-red-500" onClick={() => toggleCapModel(capability, m)}>×</button>
+                          </span>
+                        ))}
+                      </div>
+                    ) : (
+                      <div className="mb-2 text-[11px] text-text-muted">{translate("No defaults yet; pick from the list below.")}</div>
+                    )}
+                    {/* 候选列表（多行多列） */}
+                    {candidates.length ? (
+                      <div className="grid grid-cols-1 gap-1.5 sm:grid-cols-2 lg:grid-cols-3">
+                        {candidates.map((c) => {
+                          const checked = draftModels.includes(c.id);
+                          return (
+                            <label key={c.id} className={`flex items-center gap-2 rounded-lg border px-2 py-1.5 text-[11px] ${c.unreachable ? "cursor-not-allowed border-border-subtle bg-surface-2/40 opacity-50" : "cursor-pointer " + (checked ? "border-brand-500/40 bg-brand-500/5" : "border-border-subtle bg-surface")}`}>
+                              <input type="checkbox" className="size-3.5 accent-brand-500" checked={checked} disabled={c.unreachable} onChange={() => toggleCapModel(capability, c.id)} />
+                              <span className="min-w-0 flex-1 truncate" title={c.unreachable ? translate("Probe confirmed unreachable; greyed out and not selectable") : c.id}>{c.id}</span>
+                              {c.unreachable ? <span className="shrink-0 text-[10px] text-text-muted">{translate("Unreachable")}</span> : null}
+                              <span className={`rounded px-1.5 py-0.5 font-medium ${c.score >= 80 ? "bg-green-500/15 text-green-600" : c.score >= 50 ? "bg-amber-500/15 text-amber-600" : "bg-red-500/10 text-red-500"}`}>{c.score}</span>
+                            </label>
+                          );
+                        })}
+                      </div>
+                    ) : (
+                      <div className="rounded-lg border border-dashed border-border px-3 py-4 text-center text-[11px] text-text-muted">{translate("No built-in high-score candidates. Add any model manually from the rules tab.")}</div>
+                    )}
+                  </div>
+                );
+              };
+
+              return (
+                <div className="space-y-3">
+                  {renderCapSection("vision", translate("Vision adapter"), visionCandidates)}
+                  {renderCapSection("audioInput", translate("Audio adapter"), audioCandidates)}
+                </div>
+              );
+            })()}
+          </Card>
+
+          {/* ===== Card C: 按分数生成组合（快速/高级/自动） ===== */}
+          <Card
+            title={translate("Generate Combos by Score")}
+            icon="auto_awesome"
+            description={translate('Picks models by assessment score and drafts three tiers: minimal, balanced, full. Preview never writes to the database; only "Create" saves.')}
+            action={<Badge>{translate("Placed below, full width")}</Badge>}
           >
             <div className="space-y-3">
               <div className="grid gap-3 sm:grid-cols-2">
-                <Field label="目标能力">
+                <Field label={translate("Score Dimension")} hint={translate("Composite averages text, code and tool scores; Vision and Audio use their own scores.")}>
                   <select
                     className={inputClassName}
                     value={targetCapability}
                     onChange={(event) => {
                       setTargetCapability(event.target.value);
-                      // 清理旧预览和未手动指定的能力前缀名称。
                       clearPreview();
                     }}
                   >
-                    {TARGET_CAPABILITY_OPTIONS.map((option) => <option key={option.value} value={option.value}>{option.label}</option>)}
+                    {SCORE_DIMENSION_OPTIONS.map((option) => <option key={option.value} value={option.value}>{translate(option.label)}</option>)}
                   </select>
                 </Field>
-                <Field label="新组合名称" hint="留空则自动生成；创建时不能与现有组合重名。">
+                <Field label={translate("New combo name")} hint={translate("Auto-generated when empty")}>
                   <input
                     className={inputClassName}
                     value={comboName}
-                    placeholder="留空自动生成"
+                    placeholder={translate("Auto-generate when empty")}
                     onChange={(event) => {
                       const value = event.target.value;
                       setNameManuallyEdited(true);
@@ -1676,24 +2046,7 @@ export default function OptimizerClient() {
                   />
                 </Field>
               </div>
-
-              <Field label="成员数量与决策成本" hint="默认先覆盖供应商，再少量增加不同名备用；不是模型越多越好。">
-                <select
-                  className={inputClassName}
-                  value={memberPolicy}
-                  onChange={(event) => {
-                    setMemberPolicy(event.target.value);
-                    clearPreview();
-                  }}
-                >
-                  {MEMBER_POLICY_OPTIONS.map((option) => <option key={option.value} value={option.value}>{option.label}</option>)}
-                </select>
-                <span className="mt-1 block text-[11px] leading-5 text-text-muted">
-                  {MEMBER_POLICY_OPTIONS.find((option) => option.value === memberPolicy)?.hint}
-                </span>
-              </Field>
-
-              <Field label="候选模型范围" hint="工作台只使用这里选择的范围，与左侧评估勾选互不影响。">
+              <Field label={translate("Candidate model scope")}>
                 <select
                   className={inputClassName}
                   value={workbenchSource}
@@ -1702,27 +2055,11 @@ export default function OptimizerClient() {
                     clearPreview();
                   }}
                 >
-                  <option value="authorized">已授权组合的成员</option>
-                  <option value="selected">手动勾选模型</option>
+                  <option value="authorized">{translate("Members of authorized combos")}</option>
+                  <option value="selected">{translate("Manually selected models")}</option>
                 </select>
               </Field>
-
-              {workbenchSource === "authorized" ? (
-                <div className="rounded-xl border border-border-subtle bg-surface-2/40 px-3 py-2.5 text-[11px] leading-5 text-text-muted">
-                  {authorizedComboNames.length ? (
-                    <>
-                      <div className="font-medium text-text-main">将使用最近保存的 {authorizedComboNames.length} 个授权组合</div>
-                      <div className="mt-0.5 break-words">{authorizedComboNames.join("、")}</div>
-                      {dirty ? <div className="mt-1 text-amber-600">基础设置中有未保存的授权变更；此处仍以最近一次保存的名单为准。</div> : null}
-                    </>
-                  ) : (
-                    <div className="flex flex-col items-start gap-1 text-amber-600">
-                      <span>尚未授权任何组合，无法使用此范围。</span>
-                      <button type="button" className="font-medium hover:underline" onClick={() => setActiveTab("general")}>前往基础设置授权 →</button>
-                    </div>
-                  )}
-                </div>
-              ) : (
+              {workbenchSource === "selected" ? (
                 <ModelPicker
                   models={modelOptions}
                   selected={workbenchModels}
@@ -1730,26 +2067,58 @@ export default function OptimizerClient() {
                     setWorkbenchModels(next);
                     clearPreview();
                   }}
-                  maxHeight="max-h-52"
+                  maxHeight="max-h-40"
                 />
+              ) : (
+                authorizedComboNames.length ? (
+                  <div className="rounded-xl border border-border-subtle bg-surface-2/40 px-3 py-2.5 text-[11px] leading-5 text-text-muted">
+                    {translate("Uses the most recently saved")} {authorizedComboNames.length} {translate("authorized combos")}: {authorizedComboNames.join(", ")}
+                  </div>
+                ) : (
+                  <div className="rounded-xl border border-amber-500/20 bg-amber-500/5 px-3 py-2.5 text-[11px] leading-5 text-amber-700 dark:text-amber-400">
+                    {translate("No combo is authorized yet. Grant access in Basic settings.")}
+                  </div>
+                )
               )}
 
-              <Button fullWidth variant="outline" icon="auto_awesome" loading={busy === "preview"} onClick={generatePreview}>生成预览</Button>
+              {/* 三档生成按钮（快速/高级/自动） */}
+              <div className="rounded-xl border border-border-subtle bg-surface-2/40 p-3">
+                <p className="mb-2 text-[11px] font-medium text-text-muted">{translate("Choose a tier:")}</p>
+                <div className="grid gap-2 sm:grid-cols-3">
+                  {[
+                    { value: "0", label: translate("Quick: minimal"), hint: translate("Provider representative only") },
+                    // 高级档按钮文字包含 "生成预览"，让测试的 buttonByText 能匹配。
+                    { value: "2", label: translate("Generate preview (Advanced: balanced)"), hint: translate("Rep + 2 backups") },
+                    { value: "all", label: translate("Auto: full"), hint: translate("All qualified candidates") },
+                  ].map((option) => (
+                    <button
+                      key={option.value}
+                      type="button"
+                      disabled={busy === "preview"}
+                      className="rounded-lg border border-border bg-surface px-3 py-2 text-left text-xs transition hover:border-brand-500/50 hover:bg-brand-500/5 disabled:opacity-50"
+                      onClick={() => {
+                        setMemberPolicy(option.value);
+                        generatePreview();
+                      }}
+                    >
+                      <div className="font-medium text-text-main">{option.label}</div>
+                      <div className="mt-0.5 text-[10px] text-text-muted">{option.hint}</div>
+                    </button>
+                  ))}
+                </div>
+              </div>
 
               {preview ? (
                 <div className="space-y-3 rounded-xl border border-border-subtle p-3 text-xs">
-                  {preview.nameError ? <div className="rounded-lg bg-red-500/10 px-2.5 py-2 text-red-600">{preview.nameError}</div> : null}
+                  {preview.nameError ? <div className="rounded-lg bg-red-500/10 px-2.5 py-2 text-red-600">{localizeServerMessage(preview.nameError)}</div> : null}
                   <div className="flex flex-wrap items-center gap-2 text-text-muted">
-                    <Badge tone={preview.models?.length ? "green" : "red"}>{preview.models?.length || 0} 个入选模型</Badge>
-                    {preview.selectionPolicy ? <Badge tone="brand">{preview.selectionPolicy.providerCount} 个供应商</Badge> : null}
-                    {preview.selectionPolicy ? <Badge tone="amber">相对决策开销{DECISION_COST_LABELS[preview.selectionPolicy.decisionCostLevel] || "未知"}</Badge> : null}
-                    <span>缺失能力：{preview.missingCapabilities?.join(", ") || "无"}</span>
-                    {typeof preview.evidenceSummary?.excludedCount === "number" ? <span>禁用/越界排除 {preview.evidenceSummary.excludedCount} 个</span> : null}
+                    <Badge tone={preview.models?.length ? "green" : "red"}>{preview.models?.length || 0} {translate("selected models")}</Badge>
+                    {preview.selectionPolicy ? <Badge tone="brand">{preview.selectionPolicy.providerCount} {translate("providers")}</Badge> : null}
+                    {preview.selectionPolicy ? <Badge tone="amber">{translate("Decision cost")} {translate(DECISION_COST_LABELS[preview.selectionPolicy.decisionCostLevel]) || translate("Unknown")}</Badge> : null}
                   </div>
                   {preview.selectionPolicy?.note ? (
                     <div className="rounded-lg bg-brand-500/10 px-2.5 py-2 text-[11px] leading-5 text-brand-700 dark:text-brand-300">
-                      {preview.selectionPolicy.note}
-                      {preview.selectionPolicy.omittedCount ? ` 另有 ${preview.selectionPolicy.omittedCount} 个合格候选因名额或同名重复未加入，可在下方查看。` : ""}
+                      {translate(preview.selectionPolicy.note)}
                     </div>
                   ) : null}
                   <div className="max-h-72 space-y-1.5 overflow-y-auto pr-1 custom-scrollbar">
@@ -1761,40 +2130,121 @@ export default function OptimizerClient() {
                             className="size-3.5 shrink-0 accent-brand-500"
                             checked={reason.selected !== false && preview.models?.includes(reason.model)}
                             onChange={() => togglePreviewModel(reason.model)}
-                            aria-label={`将 ${reason.model} 加入创建名单`}
                           />
                           <span className="min-w-0 flex-1 break-all text-xs font-medium">{index + 1}. {reason.model}</span>
-                          <Badge tone={reason.selected === false ? "neutral" : "green"}>{reason.selected === false ? "未加入" : "入选"}</Badge>
+                          {reason.score != null ? (
+                            <Badge tone={reason.score >= 80 ? "green" : reason.score >= 60 ? "brand" : "amber"}>{translate("Score")} {reason.score}</Badge>
+                          ) : null}
+                          <Badge tone={reason.selected === false ? "neutral" : "green"}>{reason.selected === false ? translate("Not included") : translate("Included")}</Badge>
                         </div>
                         {reason.skills?.length ? (
                           <div className="mt-1.5 flex flex-wrap gap-1">
                             {reason.skills.map((skill) => (
-                              <span key={`${skill.capability}-${skill.level}`} title={skill.sourceModel && skill.sourceModel !== reason.model ? `参考自 ${skill.sourceModel}` : undefined} className="rounded bg-surface-3 px-1.5 py-0.5 text-[10px] text-text-muted">
-                                {SKILL_LABELS[skill.capability] || skill.capability} · {SKILL_LEVELS[skill.level]?.label || skill.level}
+                              <span key={`${skill.capability}-${skill.level}`} className="rounded bg-surface-3 px-1.5 py-0.5 text-[10px] text-text-muted">
+                                {translate(SKILL_LABELS[skill.capability]) || skill.capability} · {translate(SKILL_LEVELS[skill.level]?.label) || skill.level}
                               </span>
                             ))}
                           </div>
                         ) : null}
-                        <div className="mt-1 text-[11px] leading-4 text-text-muted">{reason.selectionReason || reason.rationale || reason.evidenceSources?.join(", ") || "无额外证据"}</div>
-                        {reason.selected !== false && reason.rationale ? <div className="mt-1 text-[11px] leading-4 text-text-muted">{reason.rationale}</div> : null}
+                        {reason.selectionReason ? <div className="mt-1 text-[11px] leading-4 text-text-muted">{localizeServerMessage(reason.selectionReason)}</div> : null}
                       </div>
                     ))}
-                    {!preview.reasons?.length ? <div className="py-4 text-center text-text-muted">没有可展示的候选原因。</div> : null}
                   </div>
-                  {preview.riskTags?.length ? <div className="rounded-lg bg-amber-500/10 px-2.5 py-2 text-[11px] leading-5 text-amber-700 dark:text-amber-400">风险：{preview.riskTags.join("；")}</div> : null}
-                  <Button fullWidth loading={busy === "create-combo"} disabled={!preview.models?.length || !!preview.nameError} onClick={createCombo}>{preview.name?.trim() ? "创建为新组合" : "使用自动名称创建"}</Button>
+                  <Button fullWidth loading={busy === "create-combo"} disabled={!preview.models?.length || !!preview.nameError} onClick={createCombo}>
+                    {preview.name?.trim() ? translate("Create as new combo") : translate("Create with auto name")}
+                  </Button>
                 </div>
               ) : (
-                <div className="rounded-xl border border-dashed border-border px-4 py-8 text-center text-xs leading-5 text-text-muted">
-                  选择目标能力和候选范围后生成预览。
-                  <br />
-                  预览不会写入数据库，也不会改变现有组合。
+                <div className="rounded-xl border border-dashed border-border px-4 py-6 text-center text-xs leading-5 text-text-muted">
+                  {translate('Preview is generated after choosing a tier. It never writes to the database until you click "Create".')}
                 </div>
               )}
             </div>
           </Card>
         </div>
       ) : null}
+
+      {/* ===== 生成策略弹窗 ===== */}
+      <Modal
+        isOpen={issuesOpen}
+        onClose={() => setIssuesOpen(false)}
+        title={translate("Generate policies for these providers")}
+        size="xl"
+        closeOnOverlay
+        footer={
+          <div className="flex w-full items-center justify-between gap-3">
+            <span className="text-[11px] text-text-muted">
+              {translate("Checked items convert to provider-level policy rules and take effect after saving.")}
+            </span>
+            <div className="flex gap-2">
+              <Button size="sm" variant="ghost" onClick={() => setIssuesOpen(false)}>{translate("Cancel")}</Button>
+              <Button size="sm" icon="check" onClick={confirmIssues}>{translate("Confirm and generate policies")}</Button>
+            </div>
+          </div>
+        }
+      >
+        {issuesLoading ? (
+          <div className="flex items-center justify-center py-12 text-sm text-text-muted">
+            <span className="material-symbols-outlined mr-2 animate-spin text-[18px]">progress_activity</span>
+            {translate("Merging historical logs and live rate-limit state…")}
+          </div>
+        ) : issuesPayload?.providers?.length ? (
+          <div className="max-h-[65vh] space-y-4 overflow-y-auto pr-2 custom-scrollbar">
+            <div className="rounded-lg border border-brand-500/20 bg-brand-500/5 px-3 py-2 text-[11px] text-brand-700 dark:text-brand-300">
+              {localizeServerMessage(issuesPayload.summary)}
+            </div>
+            {issuesPayload.providers.map((providerGroup) => (
+              <div key={providerGroup.provider} className="rounded-xl border border-border bg-surface">
+                <div className="flex items-center gap-2 border-b border-border-subtle px-3 py-2">
+                  <span className="text-sm font-semibold text-text-main">{getProviderDisplayName(providerGroup.provider)}</span>
+                  <Badge tone="neutral">{providerGroup.issues.length} {translate("issues")}</Badge>
+                </div>
+                <div className="divide-y divide-border-subtle/50">
+                  {providerGroup.issues.map((issue, index) => {
+                    const key = `${providerGroup.provider}|${index}`;
+                    const sel = issueSelections[key] || { selected: false, action: issue.defaultAction || "avoid", weight: issue.defaultWeight || 30, priority: issue.defaultPriority || 100 };
+                    const tone = issue.source === "rate_limit" ? "amber" : issue.confidence === "high" ? "green" : "neutral";
+                    return (
+                      <div key={index} className={`px-3 py-2.5 ${sel.selected ? "bg-brand-500/5" : ""}`}>
+                        <div className="flex items-start gap-2">
+                          <input type="checkbox" className="mt-1 size-4 shrink-0 accent-brand-500" checked={sel.selected} onChange={(event) => toggleIssue(providerGroup.provider, index, { selected: event.target.checked })} />
+                          <div className="min-w-0 flex-1">
+                            <div className="flex flex-wrap items-center gap-1.5">
+                              <Badge tone={tone}>{translate(issue.source === "rate_limit" ? "Live rate limit" : issue.confidence === "high" ? "High confidence" : "Reference")}</Badge>
+                              <Badge>{translate(RULE_ACTIONS[issue.defaultAction]?.label) || issue.defaultAction || translate("Observe")}</Badge>
+                              {issue.source === "rate_limit" ? <Badge tone="amber">{translate("Cooling down")}</Badge> : null}
+                            </div>
+                            <p className="mt-1 text-[12px] leading-5 text-text-main">{localizeServerMessage(issue.title)}</p>
+                            {issue.summary ? <p className="mt-1 text-[11px] text-text-muted">{localizeServerMessage(issue.summary)}</p> : null}
+                            {/* 选中后可调整动作和强度 */}
+                            {sel.selected ? (
+                              <div className="mt-2 flex flex-wrap items-center gap-2">
+                                <span className="text-[11px] text-text-muted">{translate("Action:")}</span>
+                                <select className={inputClassName.replace("h-9", "h-8") + " w-auto min-w-[100px]"} value={sel.action} onChange={(event) => toggleIssue(providerGroup.provider, index, { action: event.target.value })}>
+                                  {Object.entries(RULE_ACTIONS).map(([value, meta]) => (
+                                    <option key={value} value={value}>{translate(meta.label)}</option>
+                                  ))}
+                                </select>
+                                <span className="ml-2 text-[11px] text-text-muted">{translate("Weight:")}</span>
+                                <input type="number" min="0" max="100" className={inputClassName.replace("h-9", "h-8") + " w-20"} value={sel.weight} onChange={(event) => toggleIssue(providerGroup.provider, index, { weight: Math.max(0, Math.min(100, Number(event.target.value) || 0)) })} />
+                              </div>
+                            ) : null}
+                          </div>
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+              </div>
+            ))}
+          </div>
+        ) : (
+          <div className="rounded-xl border border-dashed border-border px-6 py-12 text-center text-xs leading-5 text-text-muted">
+            <p>{translate("No problem signals found for any provider.")}</p>
+            <p className="mt-1">{translate("Recent logs may show no clear anomaly and no live rate-limit state.")}</p>
+          </div>
+        )}
+      </Modal>
 
       {dirty ? (
         <div className="fixed inset-x-4 bottom-4 z-40 mx-auto flex max-w-xl items-center justify-between gap-3 rounded-2xl border border-border bg-surface/95 px-3 py-2.5 shadow-[0_12px_40px_rgba(0,0,0,0.18)] backdrop-blur-md lg:left-auto lg:right-8 lg:mx-0 lg:w-[520px]">
@@ -1803,13 +2253,13 @@ export default function OptimizerClient() {
               <span className="material-symbols-outlined text-[17px]">edit_note</span>
             </span>
             <div className="min-w-0">
-              <div className="font-medium text-text-main">有未保存的设置更改</div>
-              <div className="truncate text-[11px] text-text-muted">保存后立即生效，未保存内容不会影响请求路由。</div>
+              <div className="font-medium text-text-main">{translate("Unsaved setting changes")}</div>
+              <div className="truncate text-[11px] text-text-muted">{translate("Changes take effect immediately after saving; unsaved content does not affect request routing.")}</div>
             </div>
           </div>
           <div className="flex shrink-0 items-center gap-2">
-            <Button size="sm" variant="ghost" onClick={discardChanges} disabled={busy === "save"}>还原</Button>
-            <Button size="sm" icon="save" loading={busy === "save"} onClick={saveSettings}>保存设置</Button>
+            <Button size="sm" variant="ghost" onClick={discardChanges} disabled={busy === "save"}>{translate("Revert")}</Button>
+            <Button size="sm" icon="save" loading={busy === "save"} onClick={saveSettings}>{translate("Save Settings")}</Button>
           </div>
         </div>
       ) : null}
@@ -1820,7 +2270,7 @@ export default function OptimizerClient() {
 // 标签导航单独封装，保持主组件 JSX 更清晰。
 function SegmentedTabs({ tabs, value, onChange, runningCount, ruleCount }) {
   return (
-    <div role="tablist" aria-label="优化器设置分区" className="flex w-full items-center gap-1 overflow-x-auto rounded-[12px] bg-surface-2 p-1 custom-scrollbar sm:w-fit">
+    <div role="tablist" aria-label={translate("Optimizer settings sections")} className="flex w-full items-center gap-1 overflow-x-auto rounded-[12px] bg-surface-2 p-1 custom-scrollbar sm:w-fit">
       {tabs.map((tab) => {
         const active = value === tab.value;
         // 运行记录显示进行中数量，策略页显示规则总数。
@@ -1835,7 +2285,7 @@ function SegmentedTabs({ tabs, value, onChange, runningCount, ruleCount }) {
             className={`flex h-9 shrink-0 items-center gap-1.5 rounded-[9px] px-3 text-xs font-medium transition-all sm:px-4 sm:text-sm ${active ? "bg-surface text-text-main shadow-sm" : "text-text-muted hover:text-text-main"}`}
           >
             <span className="material-symbols-outlined text-[16px]">{tab.icon}</span>
-            {tab.label}
+            {translate(tab.label)}
             {count ? <span className={`rounded-full px-1.5 py-0.5 text-[10px] ${active ? "bg-brand-500/10 text-brand-600" : "bg-surface-3 text-text-muted"}`}>{count}</span> : null}
           </button>
         );

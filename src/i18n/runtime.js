@@ -3,6 +3,8 @@
 import { DEFAULT_LOCALE, LOCALE_COOKIE, normalizeLocale } from "./config";
 
 let translationMap = {};
+// 优化器等新模块使用独立词典，避免把模块词条写入全局语言包。
+let optimizerTranslationMap = {};
 let currentLocale = DEFAULT_LOCALE;
 let reloadCallbacks = [];
 
@@ -32,12 +34,35 @@ async function loadTranslations(locale) {
   }
 }
 
-// Translate text - exported for use in components
-export function translate(text) {
+// 加载优化器独立语言包；文件不存在时安全回退公共词典。
+function loadOptimizerTranslations(locale) {
+  // 英文是源语言，不需要词典。
+  if (locale === "en") {
+    optimizerTranslationMap = {};
+    return Promise.resolve();
+  }
+  return fetch(`/i18n/optimizer/${locale}.json`)
+    .then((response) => {
+      // 404 或其他失败都按空词典处理，不影响全局翻译。
+      if (!response.ok) return {};
+      return response.json();
+    })
+    .then((data) => {
+      optimizerTranslationMap = data && typeof data === "object" ? data : {};
+    })
+    .catch((error) => {
+      console.error("Failed to load optimizer translations:", error);
+      optimizerTranslationMap = {};
+    });
+}
+
+// Translate text；namespace 为 "optimizer" 时优先读取模块独立词典。
+export function translate(text, namespace = "common") {
   if (!text || typeof text !== "string") return text;
   const trimmed = text.trim();
   if (!trimmed) return text;
   if (currentLocale === "en") return text;
+  if (namespace === "optimizer" && optimizerTranslationMap[trimmed]) return optimizerTranslationMap[trimmed];
   return translationMap[trimmed] || text;
 }
 
@@ -139,7 +164,8 @@ export async function initRuntimeI18n() {
   
   currentLocale = getLocaleFromCookie();
   await loadTranslations(currentLocale);
-  
+  await loadOptimizerTranslations(currentLocale);
+
   // Process existing DOM
   processElement(document.body);
   
@@ -174,7 +200,8 @@ export async function initRuntimeI18n() {
 export async function reloadTranslations() {
   currentLocale = getLocaleFromCookie();
   await loadTranslations(currentLocale);
-  
+  await loadOptimizerTranslations(currentLocale);
+
   // Notify all registered callbacks
   reloadCallbacks.forEach(callback => callback());
   

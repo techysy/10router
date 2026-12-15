@@ -70,6 +70,8 @@ export async function GET() {
   // 返回聚合数据。
   return NextResponse.json({
     settings: settings.autoOptimizer,
+    // 顶层的容量适配器默认模型配置，Labs tab 用于预览和修改。
+    capacityAdapter: settings.capacityAdapter,
     combos: combos.map((combo) => ({ id: combo.id, name: combo.name, models: combo.models, disabledModels: combo.disabledModels })),
     models,
     disabledModels: disabled,
@@ -98,4 +100,25 @@ export async function PATCH(request) {
   await refreshOptimizerRuntime({ force: true });
   // 返回最新配置。
   return NextResponse.json({ settings: settings.autoOptimizer, runtime: getOptimizerRuntimeStatus() });
+}
+
+// 开发期间清空优化器三张数据库表。
+export async function DELETE(request) {
+  // 从 URL 读取是否清空全部。
+  const { searchParams } = new URL(request.url);
+  const all = searchParams.get("all");
+  // 非开发环境禁止，避免误删线上数据。
+  if (process.env.NODE_ENV !== "development") {
+    return NextResponse.json({ error: "仅开发环境允许清空优化器数据" }, { status: 403 });
+  }
+  // 未指定 all 时返回 400，避免意外删除。
+  if (!all) {
+    return NextResponse.json({ error: "请传 all=1 确认清空" }, { status: 400 });
+  }
+  // 引入删除函数。
+  const { deleteAllOptimizerData } = await import("@/lib/db/repos/optimizerRepo.js");
+  // 执行删除。
+  const result = await deleteAllOptimizerData();
+  // 返回清理统计。
+  return NextResponse.json({ ok: true, cleared: result });
 }

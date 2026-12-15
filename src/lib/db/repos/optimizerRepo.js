@@ -474,3 +474,25 @@ export async function clearOptimizerAssessments(model = null) {
   // 返回删除范围。
   return { deleted: result?.changes ?? null, model };
 }
+
+// 清空动作表。
+export async function clearOptimizerActions() {
+  // 获取数据库适配器。
+  const db = await getAdapter();
+  // 删除全部。
+  const result = db.run(`DELETE FROM optimizerActions`);
+  // 返回删除范围。
+  return { deleted: result?.changes ?? null };
+}
+
+// 一次性清空三张优化器表，开发期间快速回退旧数据。
+export async function deleteAllOptimizerData() {
+  // 并行清空运行、动作和评估表。
+  const [runs, actions, assessments] = await Promise.all([
+    clearOptimizerRuns(),
+    clearOptimizerActions(),
+    clearOptimizerAssessments(),
+  ]);
+  // 返回清理统计。
+  return { runs, actions, assessments };
+}

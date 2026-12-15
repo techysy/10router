@@ -147,3 +147,15 @@ export function removeConsoleLogEntries(ids) {
 export function getConsoleEmitter() {
   return state.emitter;
 }
+
+// 批量追加外部导入的日志行（从文件或粘贴文本）。
+// 每行分配单调递增 ID，供 optimizer 按快照精确清理。
+export function ingestLogLines(lines) {
+  if (!Array.isArray(lines) || lines.length === 0) return 0;
+  for (const line of lines) {
+    // 跳过空行和非字符串；调用 appendLine 复用截断、队列和 ID 分配逻辑。
+    if (typeof line !== "string" || !line) continue;
+    appendLine(line);
+  }
+  return state.entries.length;
+}

@@ -1,6 +1,20 @@
 // 将限流统计转换为经过校验的确定性建议。
+// 规范化日志和建议中的模型标识。
 import { normalizeModelKey } from "./modelKey.js";
+// 对进入证据和原因的自由文本做脱敏。
 import { redactOptimizerText } from "./redaction.js";
+// 候选范围比较需要识别 qoder-cn/qdc 等供应商别名。
+import { modelMatchesReference } from "./providerAliases.js";
+
+// 判断模型是否在授权候选范围内；未提供集合时不限制，空集合表示全部拒绝。
+function isModelAllowed(model, allowedModels) {
+  // 没有候选集合代表调用方未启用范围过滤。
+  if (!allowedModels) return true;
+  // 精确命中可减少别名遍历。
+  if (allowedModels.has(model)) return true;
+  // 集合中任一候选与建议目标是同一 provider/model 或供应商级通配时均允许。
+  return [...allowedModels].some((candidate) => modelMatchesReference(model, candidate));
+}
 
 // AI evidence 允许保留的安全字段；其他一律丢弃。
 const ALLOWED_EVIDENCE_KEYS = new Set([
@@ -37,16 +51,25 @@ export function resolvePauseSeconds(event, settings = {}) {
 export function buildDeterministicSuggestions(stats = {}, options = {}) {
   // 保存生成的建议列表。
   const suggestions = [];
+  // 记录因不在候选范围而被跳过的模型数，供运行记录解释“为何没有建议”。
+  let ignoredByScope = 0;
   // 候选集合用于拒绝日志中已经不存在的模型。
   const allowedModels = options.allowedModels instanceof Set ? options.allowedModels : null;
   // 连续失败阈值，默认与配置基线一致。
   const failureThreshold = Math.max(1, Number(options.settings?.failureStreakBeforePause) || 2);
   // 遍历按模型聚合的统计。
   for (const modelStats of stats.models || []) {
-    // 规范化模型键，兼容 provider/model 字符串。
-    const model = normalizeModelKey(modelStats.key || (modelStats.provider ? `${modelStats.provider}/${modelStats.model}` : modelStats.model));
-    // 没有模型名或不在允许集合时跳过。
-    if (!model || (allowedModels && !allowedModels.has(model))) continue;
+    // 规范化模型键，兼容 provider/model 字符串；
+    // provider 级桶（无具体模型）用供应商名作为动作目标，避免有日志却无建议。
+    const model = normalizeModelKey(modelStats.providerLevel
+      ? (modelStats.provider || modelStats.key)
+      : modelStats.key || (modelStats.provider ? `${modelStats.provider}/${modelStats.model}` : modelStats.model));
+    // 没有目标时跳过；不在候选集合时计数，便于页面展示过滤原因。
+    if (!model) continue;
+    if (!isModelAllowed(model, allowedModels)) {
+      ignoredByScope += 1;
+      continue;
+    }
     // 读取各类事件计数。
     // 解析器使用 categoryCounts 保存各类别次数，同时兼容简化输入字段。
     const categoryCounts = modelStats.categoryCounts || modelStats.categories || {};
@@ -94,8 +117,8 @@ export function buildDeterministicSuggestions(stats = {}, options = {}) {
       evidenceKeys: [`model:${model}`, `category:${category}`],
     });
   }
-  // 返回建议和生成方式。
-  return { suggestions, source: "rule" };
+  // 返回建议、生成方式和过滤诊断。
+  return { suggestions, source: "rule", diagnostics: { ignoredByScope } };
 }
 
 // 校验 AI 返回的建议，拒绝越界模型、非法动作和异常时长。
@@ -127,7 +150,7 @@ export function sanitizeAiSuggestions(rawSuggestions, options = {}) {
     // 规范化模型名。
     const model = normalizeModelKey(item.model);
     // 模型为空或超出候选范围时拒绝。
-    if (!model || (allowedModels && !allowedModels.has(model))) {
+    if (!model || !isModelAllowed(model, allowedModels)) {
       rejected.push({ index, reason: "model_out_of_scope", model: model || null });
       return;
     }

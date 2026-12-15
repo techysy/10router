@@ -1,10 +1,18 @@
 // 请求前优化策略纯函数：只调整候选顺序和首选集合，不执行数据库或网络访问。
 // 引擎层独立规范化模型键，避免 open-sse 反向依赖 src。
+import { canonicalProviderId, canonicalModelIdentity, modelMatchesReference } from "./optimizerProviderAliases.js";
 function normalizeModelKey(value) {
   // 非字符串值不参与匹配。
   if (typeof value !== "string") return "";
   // 去掉空白，保持供应商和模型原有大小写。
   return value.trim().replace(/\s+/g, "");
+}
+
+// 从模型键提取供应商 id："openai/gpt-4o" → "openai"；没有 "/" 时整体作为 provider。
+function extractProvider(modelKey) {
+  if (!modelKey) return "";
+  const slashIndex = modelKey.indexOf("/");
+  return slashIndex >= 0 ? modelKey.slice(0, slashIndex).toLowerCase() : modelKey.toLowerCase();
 }
 
 // 将时间值安全转换为毫秒时间戳。
@@ -51,8 +59,12 @@ function actionMatchesContext(action, context = {}) {
 
 // 判断用户规则是否匹配当前候选、能力和调用入口。
 function ruleMatches(rule, model, context) {
-  // 模型白名单为空表示该能力/范围内全部模型。
-  if (Array.isArray(rule.models) && rule.models.length && !rule.models.map(normalizeModelKey).includes(model)) return false;
+  // 只读取显式 provider；旧 models 字段和具体模型 ID 不参与规则匹配。
+  const targetProvider = typeof rule.provider === "string" ? rule.provider.trim().toLowerCase() : "";
+  // provider 为空表示该规则未配置目标，不匹配任何候选。
+  if (!targetProvider) return false;
+  // 纯 provider 级匹配：提取候选供应商 id 与 targetProvider 对比。
+  if (canonicalProviderId(extractProvider(model)) !== canonicalProviderId(targetProvider)) return false;
   // 统一能力名的大小写、下划线和驼峰差异，例如 audioInput 与 audio_input。
   const normalizeCapability = (value) => String(value || "").toLowerCase().replace(/[\s_-]+/g, "");
   // 能力列表为空表示所有请求类型；否则必须匹配已识别的请求能力。
@@ -62,18 +74,6 @@ function ruleMatches(rule, model, context) {
     // 任一能力分组匹配即可。
     if (!rule.capabilities.some((capability) => normalizeCapability(capability) === target)) return false;
   }
-  // 混合组合中的追加模型属于适配器候选。
-  const isAdapter = context.kind === "adapter" || context.adapterModelKeys?.has(model);
-  // 未授权的原组合成员不接受任何手动规则。
-  if (!isAdapter && context.comboAuthorized === false) return false;
-  // 适配器总开关关闭时，追加候选也不接受手动规则。
-  if (isAdapter && context.applyToAdapters === false) return false;
-  // 组合规则只作用于原组合成员。
-  if (rule.scope === "combo" && (context.kind !== "combo" || isAdapter)) return false;
-  // 适配器规则只作用于适配器候选。
-  if (rule.scope === "adapter" && !isAdapter) return false;
-  // 指定组合名称时必须精确匹配。
-  if (Array.isArray(rule.comboNames) && rule.comboNames.length && !rule.comboNames.includes(context.comboName)) return false;
   // 其他情况匹配。
   return true;
 }
@@ -82,7 +82,7 @@ function ruleMatches(rule, model, context) {
 export function buildActionMap(actions = [], now = Date.now(), context = {}) {
   // 统一当前时间。
   const nowMs = timeValue(now) || Date.now();
-  // 保存每个模型的有效动作。
+  // 保存每个模型的有效动作；读取时同时支持 provider 别名和供应商级动作。
   const byModel = new Map();
   // 遍历动作。
   for (const action of actions) {
@@ -100,13 +100,39 @@ export function buildActionMap(actions = [], now = Date.now(), context = {}) {
     // 规范化模型键。
     const model = normalizeModelKey(action.model);
     if (!model) continue;
+    // 以规范化身份建立索引，供应商级动作使用 provider 作为键。
+    const identity = canonicalModelIdentity(model);
+    const actionKey = identity.name ? identity.id : identity.provider;
+    if (!actionKey) continue;
     // 获取或创建模型动作列表。
-    const list = byModel.get(model) || [];
+    const list = byModel.get(actionKey) || [];
     list.push(action);
-    byModel.set(model, list);
+    byModel.set(actionKey, list);
   }
   // 返回映射。
   return byModel;
+}
+
+// 读取候选命中的原始模型、规范模型和供应商级动作，并按动作 ID 去重。
+function getActionsForModel(actionMap, model) {
+  // 先计算候选的规范 provider 与模型名。
+  const identity = canonicalModelIdentity(model);
+  // 同一动作可能被原始键和规范键同时命中，使用 Map 保持唯一。
+  const uniqueActions = new Map();
+  // 依次检查原始完整 ID、规范完整 ID 和供应商级键。
+  for (const key of new Set([model, identity.name ? identity.id : "", identity.provider])) {
+    // 空键不参与查询。
+    if (!key) continue;
+    // 遍历该键下的活动动作。
+    for (const action of actionMap.get(key) || []) {
+      // 优先使用持久化 ID，没有 ID 时使用对象本身作为去重键。
+      const dedupeKey = action.id || action;
+      // 只保留第一次出现的动作，避免重复计分。
+      if (!uniqueActions.has(dedupeKey)) uniqueActions.set(dedupeKey, action);
+    }
+  }
+  // 返回去重后的动作列表。
+  return [...uniqueActions.values()];
 }
 
 // 根据评估记录构造模型健康摘要；无数据时保持 null 而不是低分。
@@ -167,7 +193,8 @@ function scoreCandidate(model, context) {
   // 原始索引用于稳定排序。
   const originalIndex = context.index;
   // 活动动作使模型明显后置，但不删除兜底资格。
-  const actions = context.actionMap.get(model) || [];
+  // 同时读取精确模型动作、规范化身份动作和供应商级动作。
+  const actions = getActionsForModel(context.actionMap, model);
   const paused = actions.some((action) => action.type === "pause_model");
   // 暂停模型获得大罚分。
   const pausePenalty = paused ? 10000 : 0;
@@ -255,11 +282,14 @@ export function applyOptimizerPolicy(candidates, options = {}) {
       comboAuthorized: options.comboAuthorized,
       applyToAdapters: options.applyToAdapters,
     };
-    const actions = actionMap.get(model) || [];
+    // 决策结果与排序使用同一组别名/供应商级动作。
+    const actions = getActionsForModel(actionMap, model);
     // 计算分数和命中的用户规则。
     const scored = scoreCandidate(model, context);
-    // 用户显式排除与 AI 暂停分开记录，便于解释。
+    // 用户显式排除（首选排除，fallback 里还留着）。
     const excludedByRule = rules.some((rule) => rule.action === "exclude" && ruleMatches(rule, model, context));
+    // 限流规则：完全排除，不进入 fallback 尾部。
+    const fullyExcludedByRule = rules.some((rule) => rule.action === "rateLimit" && ruleMatches(rule, model, context));
     return {
       candidate,
       model,
@@ -269,6 +299,7 @@ export function applyOptimizerPolicy(candidates, options = {}) {
       matchedRules: scored.matchedRules,
       paused: actions.some((action) => action.type === "pause_model"),
       excludedByRule,
+      fullyExcludedByRule,
       reasons: [...actions.map((action) => action.reason), ...scored.matchedRules.map((rule) => `${rule.name}: ${rule.action}`)].filter(Boolean),
     };
   });
@@ -276,10 +307,13 @@ export function applyOptimizerPolicy(candidates, options = {}) {
   const ordered = [...ranked].sort((a, b) => a.score - b.score || a.index - b.index);
   // AI 自动重排关闭时只按用户规则分排序，健康和评估分不参与。
   const ruleOrdered = [...ranked].sort((a, b) => a.ruleAdjustment - b.ruleAdjustment || a.index - b.index);
+  // 限流规则完全排除的候选，连 fallback 尾部都不进。
+  const fullyExcludedItems = ranked.filter((item) => item.fullyExcludedByRule);
+  const rankedForReorder = ranked.filter((item) => !item.fullyExcludedByRule);
   // 临时暂停和用户排除不删除候选，但在有可用候选时统一后置到 fallback 尾部。
   const isAvailable = (item) => !item.paused && !item.excludedByRule;
-  // 选择本次使用的基础顺序。
-  const baseOrdered = options.autoReorder === false ? ruleOrdered : ordered;
+  // 选择本次使用的基础顺序（已排除限流规则强制排除项）。
+  const baseOrdered = (options.autoReorder === false ? ruleOrdered : ordered).filter((item) => !item.fullyExcludedByRule);
   // 可用和冷却候选分别保持基础顺序。
   const available = baseOrdered.filter(isAvailable);
   const cooling = baseOrdered.filter((item) => !isAvailable(item));
@@ -290,10 +324,10 @@ export function applyOptimizerPolicy(candidates, options = {}) {
   // 路由器首选集合不包含冷却/排除项；全部不可用时才恢复完整候选。
   const primaryRanked = available.length ? available : reordered;
   const primary = primaryRanked.map((item) => item.candidate);
-  // 完整顺序始终包含所有唯一候选，保证首选失败后可继续 fallback。
+  // 完整顺序始终包含所有唯一候选，保证首选失败后可继续 fallback（但限流规则强制排除的不在其中）。
   const models = reordered.map((item) => item.candidate);
   // 生成排除/后置原因供日志和决策卡使用。
-  const excluded = ranked.filter((item) => item.paused || item.excludedByRule).map((item) => ({ model: item.model, paused: item.paused, excludedByRule: item.excludedByRule, reasons: item.reasons }));
+  const excluded = ranked.filter((item) => item.paused || item.excludedByRule || item.fullyExcludedByRule).map((item) => ({ model: item.model, paused: item.paused, excludedByRule: item.excludedByRule, fullyExcludedByRule: item.fullyExcludedByRule, reasons: item.reasons }));
   // 判断顺序是否真正变化。
   const changed = models.some((model, index) => model !== unique[index]) || primary.length !== models.length;
   // 返回路由结果。

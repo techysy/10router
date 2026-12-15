@@ -117,7 +117,7 @@ describe("optimizer database", () => {
     // 使用临时数据库的真实设置仓库。
     const { getSettings, updateSettings } = await import("@/lib/db/repos/settingsRepo.js");
     // 先保存一条规则和一个其他优化器字段。
-    await updateSettings({ autoOptimizer: { analysisIntervalMinutes: 45, rules: [{ id: "r1", name: "优先 A", action: "prefer", models: ["p/a"], weight: 30 }] } });
+    await updateSettings({ autoOptimizer: { analysisIntervalMinutes: 45, rules: [{ id: "r1", name: "优先 A", action: "prefer", provider: "p", weight: 30 }] } });
     // 读取确认规则与其他字段均保留。
     const saved = await getSettings();
     expect(saved.autoOptimizer.rules).toHaveLength(1);
