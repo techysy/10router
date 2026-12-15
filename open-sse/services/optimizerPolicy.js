@@ -172,6 +172,8 @@ function scoreCandidate(model, context) {
   let ruleAdjustment = 0;
   // 记录命中的规则，供决策解释返回给面板和路由卡片。
   const matchedRules = [];
+  // 单独记录 observe 命中，运行时会累计次数，让“待观察”规则有可验证的用途。
+  const observedRules = [];
   // 同模型只让优先级最高的一条 prefer/avoid 调整顺序，避免多条规则无限叠加。
   let weightedRuleApplied = false;
   // 逐条匹配声明式规则；规则已按 priority 降序排列。
@@ -180,8 +182,13 @@ function scoreCandidate(model, context) {
     if (!ruleMatches(rule, model, context)) continue;
     // 记录规则 ID 和名称。
     matchedRules.push({ id: rule.id, name: rule.name, action: rule.action });
-    // 排除和观察不占用唯一天平名额。
-    if (rule.action === "exclude" || rule.action === "observe") continue;
+    // 观察规则只做命中记录，不参与排序；由运行时汇总为可见的命中次数。
+    if (rule.action === "observe") {
+      observedRules.push({ id: rule.id, name: rule.name, provider: rule.provider || "" });
+      continue;
+    }
+    // 排除不占用唯一天平名额。
+    if (rule.action === "exclude") continue;
     // 已有更高优先级的 prefer/avoid 生效时，后续仅保留命中说明。
     if (weightedRuleApplied) continue;
     // 优先规则减分，回避规则加分；权重范围由设置规范化保证。
@@ -222,6 +229,7 @@ function scoreCandidate(model, context) {
     score: pausePenalty + reorderAdjustment + ruleAdjustment + capabilityBonus + capabilityPenalty + healthPenalty + latencyPenalty + originalIndex * 0.001,
     ruleAdjustment,
     matchedRules,
+    observedRules,
   };
 }
 
@@ -297,6 +305,7 @@ export function applyOptimizerPolicy(candidates, options = {}) {
       score: scored.score,
       ruleAdjustment: scored.ruleAdjustment,
       matchedRules: scored.matchedRules,
+      observedRules: scored.observedRules,
       paused: actions.some((action) => action.type === "pause_model"),
       excludedByRule,
       fullyExcludedByRule,
@@ -330,6 +339,19 @@ export function applyOptimizerPolicy(candidates, options = {}) {
   const excluded = ranked.filter((item) => item.paused || item.excludedByRule || item.fullyExcludedByRule).map((item) => ({ model: item.model, paused: item.paused, excludedByRule: item.excludedByRule, fullyExcludedByRule: item.fullyExcludedByRule, reasons: item.reasons }));
   // 判断顺序是否真正变化。
   const changed = models.some((model, index) => model !== unique[index]) || primary.length !== models.length;
+  // 汇总 observe 命中的供应商和候选，供运行时统计“观察规则是否真的能观察到问题”。
+  const observationMap = new Map();
+  for (const item of ranked) {
+    for (const rule of item.observedRules || []) {
+      // 规则缺少稳定 ID 时用名称和供应商兜底，避免运行时统计丢失。
+      const key = rule.id || `${rule.provider}|${rule.name}`;
+      const entry = observationMap.get(key) || { id: rule.id || key, name: rule.name || "", provider: rule.provider || "", hits: 0, candidates: [] };
+      entry.hits += 1;
+      // 每个规则最多保留 8 个候选示例，避免响应膨胀。
+      if (entry.candidates.length < 8 && !entry.candidates.includes(item.model)) entry.candidates.push(item.model);
+      observationMap.set(key, entry);
+    }
+  }
   // 返回路由结果。
   return {
     models,
@@ -340,5 +362,6 @@ export function applyOptimizerPolicy(candidates, options = {}) {
     changed,
     reason: allCooling ? "all_candidates_cooling_restore_original" : changed ? "optimized" : "unchanged",
     assessments: assessmentMap,
+    observations: [...observationMap.values()],
   };
 }

@@ -225,3 +225,37 @@ node ./node_modules/vitest/vitest.mjs run tests/unit/console-archive.test.js tes
 - 本节即本轮 6 条需求的落地记录；`plan.md` 增加链接。
 - `optimize-rules-tab-design.md` §2.3、§2.5 已同步改为“只按显式 provider，不再兼容 models 反推”。
 - i18n 新约定：优化器词条只写入 `public/i18n/optimizer/`，不得再批量写入其他模块的全局 literals；公共词条才放 `public/i18n/literals/`。
+
+## 9. 2026-12-15 结构整改记录（覆盖历史 ✅）
+
+> 本节只记录本轮真实改动与运行证据。旧章节的 ✅ 若与本轮冲突，以本节和 `docs/验收清单.md` §6.2 为准。
+
+### 9.1 根因（结构性，不是单点遗漏）
+
+1. **两套实现/错误检出**：`main` 没有优化器代码和文档，功能只在 `release/optimizer-v1.8.7`、`local/optimizer-v1.8.7`；本轮工作分支为 `trae/optimizer-config`。
+2. **需求被降级实现**：只给规则加了 `provider` 字段，分析器仍同时生成模型级和供应商级建议。
+3. **只改 UI 没接运行时**：`optimizerRuntime` 在 `enabled=false` 时清空动作，数据库有 16 条 active 动作而 `runtime.activeActions=0`。
+4. **i18n 值等于英文**：`zh-CN/zh-TW` 的副标题映射为英文；`ja` 缺少 28 个新 key，缺 key 回退英文。
+5. **旧接口/旧控件残留**：`evaluate` 仍支持 `fullEvaluation` 和同名跳过；组合生成仍有分数维度下拉。
+
+### 9.2 修复与证据
+
+| 项 | 修复 | 证据 |
+|---|---|---|
+| R01 供应商维度 | `analyzer.js` 按 provider 聚合；每条建议带 `evidence.models` | 206 行日志 → 6 条供应商建议（loomy、zcode-cn、minimax-code、codebuddy-cn、codebuddy-intl、qoder-cn） |
+| R02 observe | 策略返回 `observations`；运行时累计；UI 显示“已命中 N 次”和用途 | 中文/日语浏览器均显示 `0 次/0 回`；说明文字可见 |
+| R03 日志无结果 | `stats.emptyReason` + 解析计数；UI 展示原因 | 导入返回 200；首次分析 206 行/6 建议；再次分析 `no_buffer_lines` |
+| R04 活动策略 | 去掉总开关清空动作；动作始终参与排序；补充最近结束记录 | `activeActions` 0 → 16；应用后 22 条可见 |
+| R05 探针 | 单一卡片网格；删除独立结果区、`fullEvaluation`、同名跳过 | 页面无全量评估；API 只测勾选模型 |
+| R06 适配器 | 不可达置灰；全选/取消全选 | 按钮已验证；本实例无视觉/音频候选，置灰待复验 |
+| R07 综合分数 | 删除下拉；固定 `text` + `composite` | 页面无分数维度下拉；请求固定综合 |
+| R08 i18n | `zh-CN/zh-TW/ja` 补 28 key、修副标题；值等于英文回退公共词典；语言独立 cookie | 中文副标题正确；页内切日语后副标题和四个页签立即变日语 |
+| R09 兼容精准匹配 | 全仓无该分支和 `models[0]` 反推 | `grep` 仅命中历史文档 |
+| R10 文档 | 本节 + plan §10 + 验收清单 §6.2 + 设计文档 §8 + 复核文档 §7 | — |
+
+### 9.3 测试
+
+- `tests/unit/optimizer*`：19 个文件、126 个用例通过。
+- 全量回归闸门：685 个文件 → 8187 passed / 33 known failed / 89 skipped；`verify-no-regression.mjs` 返回 `✅ No regression`。迁移 006/009 的水位断言同步到实际存在的 migration 10（auto-optimizer）。
+- 调整的契约：供应商级建议、`evidence.models`、移除同名跳过与 `fullEvaluation`、总开关关闭时已应用动作仍生效、探针卡片与“已隐藏 N 个禁用项”。
+- 未验证：真实供应商计费探针、真实流量下的 observe 命中、安装版重打包、其他 31 种语言。

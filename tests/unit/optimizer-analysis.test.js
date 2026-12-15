@@ -45,7 +45,9 @@ describe("optimizer analysis service", () => {
       usageRows: [{ provider: "p", model: "a", status: "success" }],
     });
     expect(result.suggestions).toHaveLength(1);
-    expect(result.suggestions[0]).toMatchObject({ type: "pause_model", model: "p/a", durationSeconds: 60 });
+    // 建议按供应商维度生成，具体受影响模型保存在证据里。
+    expect(result.suggestions[0]).toMatchObject({ type: "pause_model", model: "p", durationSeconds: 60 });
+    expect(result.suggestions[0].evidence.models).toEqual(["p/a"]);
     expect(result.stats.models[0].requests).toBe(1);
     expect(result.stats.models[0].successes).toBe(1);
     expect(db.state.events).toEqual(["analysis-saved", "cleanup-saved"]);
@@ -96,7 +98,8 @@ describe("optimizer analysis service", () => {
       logOps: { cleanupAnalyzedSnapshot: vi.fn(() => ({ status: "removed" })) },
     });
     expect(result.suggestions).toHaveLength(1);
-    expect(result.suggestions[0]).toMatchObject({ type: "pause_model", model: "qoder-cn/qmodel_latest" });
+    expect(result.suggestions[0]).toMatchObject({ type: "pause_model", model: "qoder-cn" });
+    expect(result.suggestions[0].evidence.models).toEqual(["qoder-cn/qmodel_latest"]);
     expect(result.run.stats.diagnostics.ignoredByScope).toBe(0);
   });
 
