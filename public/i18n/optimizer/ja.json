@@ -537,5 +537,6 @@
   "Composite score": "総合スコア",
   "Vision score": "画像スコア",
   "Audio score": "音声スコア",
-  "Scores are stored in optimizer settings and override assessment records and built-in defaults. Leave a field empty to keep the existing value.": "スコアは最適化設定に保存され、評価記録と内蔵の既定値より優先されます。空欄の項目は上書きしません。"
+  "Scores are stored in optimizer settings and override assessment records and built-in defaults. Leave a field empty to keep the existing value.": "スコアは最適化設定に保存され、評価記録と内蔵の既定値より優先されます。空欄の項目は上書きしません。",
+  "Composite score; click to edit composite, vision and audio": "総合スコア。クリックすると総合・画像・音声スコアを編集できます"
 }
