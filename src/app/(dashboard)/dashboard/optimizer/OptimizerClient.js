@@ -540,15 +540,32 @@ function formatRelative(value, now) {
   return date.toLocaleDateString("zh-CN");
 }
 
-// 统一的 0-100 评分徽标；无评分显示占位，不猜测分数。
-function ScoreBadge({ score }) {
-  // 缺失分数保持中性占位。
-  if (score == null || !Number.isFinite(Number(score))) {
-    return <span className="shrink-0 rounded bg-surface-3 px-1.5 py-0.5 text-[10px] tabular-nums text-text-muted">—</span>;
-  }
+// 统一的 0-100 评分徽标；传入 onEdit 时变成可点击的评分编辑入口。
+function ScoreBadge({ score, onEdit, title }) {
+  // 缺失分数保持中性占位，但仍允许点击补录分数。
+  const missing = score == null || !Number.isFinite(Number(score));
   // 80 以上绿色，50 以上琥珀色，其余红色。
-  const tone = score >= 80 ? "bg-green-500/15 text-green-600" : score >= 50 ? "bg-amber-500/15 text-amber-600" : "bg-red-500/10 text-red-500";
-  return <span className={`shrink-0 rounded px-1.5 py-0.5 text-[10px] font-medium tabular-nums ${tone}`}>{Math.round(score)}</span>;
+  const tone = missing ? "bg-surface-3 text-text-muted" : score >= 80 ? "bg-green-500/15 text-green-600" : score >= 50 ? "bg-amber-500/15 text-amber-600" : "bg-red-500/10 text-red-500";
+  const content = missing ? "—" : Math.round(score);
+  // 可编辑时用按钮，阻止列表 label 的勾选行为。
+  if (onEdit) {
+    return (
+      <button
+        type="button"
+        title={title || translate("Edit scores")}
+        aria-label={title || translate("Edit scores")}
+        className={`shrink-0 rounded px-1.5 py-0.5 text-[10px] font-medium tabular-nums hover:ring-1 hover:ring-brand-500/50 ${tone}`}
+        onClick={(event) => {
+          event.preventDefault();
+          event.stopPropagation();
+          onEdit();
+        }}
+      >
+        {content}
+      </button>
+    );
+  }
+  return <span className={`shrink-0 rounded px-1.5 py-0.5 text-[10px] font-medium tabular-nums ${tone}`}>{content}</span>;
 }
 
 // 按供应商分组的紧凑模型网格：探针、手动勾选和适配器候选共用，去掉列表内部滚动条。
@@ -586,7 +603,7 @@ function GroupedModelGrid({ items, emptyText, renderItem, columns = "sm:grid-col
 }
 
 // 可搜索的模型多选列表，评估和组合工作台各自维护独立勾选。
-function ModelPicker({ models, selected, onChange }) {
+function ModelPicker({ models, selected, onChange, onEditScore }) {
   // 搜索词只影响当前可见项，不影响已选模型。
   const [query, setQuery] = useState("");
   // 规范化搜索关键词。
@@ -650,7 +667,7 @@ function ModelPicker({ models, selected, onChange }) {
                 <span className="flex items-center gap-1.5">
                   <span className="truncate font-medium text-text-main" title={model.id}>{leaf}</span>
                   {model.authorized ? <span className="shrink-0 rounded bg-brand-500/10 px-1 py-0.5 text-[10px] text-brand-600">{translate("Authorized combo")}</span> : null}
-                  <ScoreBadge score={model.compositeScore} />
+                  <ScoreBadge score={model.compositeScore} onEdit={onEditScore ? () => onEditScore(model.id, model.provider) : undefined} />
                 </span>
                 <span className="block truncate text-[10px] text-text-muted" title={model.id}>{model.id}</span>
               </span>
@@ -688,6 +705,12 @@ export default function OptimizerClient() {
   const [evaluatingIds, setEvaluatingIds] = useState([]);
   // 全部探测是否跳过已有有效结论的模型，默认跳过以避免重复计费。
   const [skipFreshProbe, setSkipFreshProbe] = useState(true);
+  // 探针区域常驻错误：不自动消失，保留错误码、影响模型和重试入口。
+  const [probeErrors, setProbeErrors] = useState([]);
+  // 熔断后的冷却剩余秒数；0 表示未在冷却。
+  const [probeCooldown, setProbeCooldown] = useState(0);
+  // 分数编辑弹窗状态；null 表示关闭。
+  const [scoreEditor, setScoreEditor] = useState(null);
   // 是否显示已禁用模型，便于一键重新启用。
   const [showDisabledProbe, setShowDisabledProbe] = useState(false);
   // 工作台成员数量策略，默认每个供应商代表之外增加两个不同名备用。
@@ -1186,7 +1209,7 @@ export default function OptimizerClient() {
         );
         return load({ silent: true });
       })
-      .catch((error) => notify("error", error.message, translate("Evaluation failed")))
+      .catch((error) => addProbeError({ code: "evaluate_failed", message: error.message, models: runnableModels }))
       .finally(() => {
         setBusy("");
         setEvaluatingIds([]);
@@ -1233,8 +1256,13 @@ export default function OptimizerClient() {
     let failedBatches = 0;
     // 按模型统计本次探测中未通过的模型数。
     const failedModels = new Set();
-    // 每批 3 个：与单批并发数一致，使列表高亮正好对应正在进行的请求。
-    const chunkSize = 3;
+    // 批大小与并发数一致，列表高亮正好对应正在进行的请求。
+    const concurrency = Math.max(1, Math.min(4, Number(settings?.probeConcurrency) || 2));
+    const chunkSize = concurrency;
+    // 批间隔用于降低连续撞击同一供应商触发 429 的概率。
+    const batchDelayMs = Math.max(0, Math.min(5000, Number(settings?.probeBatchDelayMs ?? 300)));
+    // 熔断后的冷却从 15 秒开始指数退避到 60 秒，成功一批后重置。
+    let cooldownMs = 15000;
     let attempted = 0;
     try {
       for (let start = 0; start < targets.length; start += chunkSize) {
@@ -1247,18 +1275,31 @@ export default function OptimizerClient() {
           // 单次探测按并发 3、瞬时错误重试 1 次执行，并放宽本次模型上限，确保整批覆盖。
           const payload = await request("/api/optimizer/evaluate", {
             method: "POST",
-            body: JSON.stringify({ models: chunk, maxModels: chunk.length, concurrency: 3, retries: 1 }),
+            body: JSON.stringify({ models: chunk, maxModels: chunk.length, concurrency, retries: 1 }),
           });
           // 失败的判定只看本次返回的 text 结论，未执行（被 maxModels 跳过）不计为失败。
           for (const result of payload.results || []) {
             if (result?.capability === "text" && result.status && result.status !== "pass") failedModels.add(result.model);
           }
-          // 限流熔断只影响本批，记录后继续下一批，保证最终覆盖全部可用模型。
-          if (payload.stoppedReason) notify("warning", `${translate("Probe stopped")}: ${payload.stoppedReason}`);
+          // 熔断不再静默停止：记录到常驻错误条，冷却后继续下一批。
+          if (payload.stoppedReason) {
+            const circuitOpen = payload.stoppedReason === "rate_limit_circuit_open";
+            addProbeError({
+              code: payload.stoppedReason,
+              message: circuitOpen
+                ? translateTemplate("Two consecutive rate limits opened the circuit; this batch stopped and will retry after a {seconds}s cooldown", { seconds: Math.round(cooldownMs / 1000) })
+                : translate("This batch stopped early; remaining batches continue"),
+              models: chunk,
+            });
+            await waitProbeCooldown(cooldownMs);
+            cooldownMs = Math.min(60000, cooldownMs * 2);
+          } else {
+            cooldownMs = 15000;
+          }
         } catch (error) {
-          // 单批失败不阻断后续批次，保留已完成的探针结果。
+          // 单批失败不阻断后续批次，错误进入常驻错误条而不是一闪而过的通知。
           failedBatches += 1;
-          notify("error", `${error.message} (${translate("Batch failed, continuing")})`, translate("Evaluation failed"));
+          addProbeError({ code: "batch_failed", message: error.message, models: chunk });
         } finally {
           // 本批结束后清除高亮，再开始下一批。
           setEvaluatingIds([]);
@@ -1267,6 +1308,10 @@ export default function OptimizerClient() {
         setProbeProgress({ done: Math.min(attempted, targets.length), total: targets.length });
         // 每批后刷新卡片，让用户看到已完成的探针结果。
         await load({ silent: true });
+        // 批次之间等待配置的间隔，最后一批不再等待。
+        if (batchDelayMs > 0 && start + chunkSize < targets.length && !probeCancelRef.current) {
+          await new Promise((resolve) => setTimeout(resolve, batchDelayMs));
+        }
       }
       // 结束汇总明确区分实际探测、跳过、失败和取消未测。
       const summaryText = `${translate("Evaluation complete")}: ${translateTemplate("Probed {probed}, skipped {skipped}, failed {failed}", { probed: attempted, skipped: skippedByFresh, failed: failedModels.size })}${failedBatches ? `, ${translate("failed batches")}: ${failedBatches}` : ""}${probeCancelRef.current ? `, ${translate("cancelled")}: ${targets.length - attempted} ${translate("not probed")}` : ""}`;
@@ -1275,6 +1320,7 @@ export default function OptimizerClient() {
       setBusy("");
       setProbeProgress(null);
       setEvaluatingIds([]);
+      setProbeCooldown(0);
     }
   };
 
@@ -1282,6 +1328,109 @@ export default function OptimizerClient() {
   const cancelEvaluateAll = () => {
     probeCancelRef.current = true;
     notify("info", translate("Cancelling after the current batch…"));
+  };
+
+  // 记录一条常驻探针错误；同码同模型集合的错误合并时间而不是无限堆积。
+  const addProbeError = useCallback((entry) => {
+    setProbeErrors((current) => {
+      const signature = `${entry.code}|${(entry.models || []).join(",")}`;
+      const next = current.filter((item) => `${item.code}|${(item.models || []).join(",")}` !== signature);
+      return [{ id: `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`, at: new Date().toISOString(), ...entry }, ...next].slice(0, 20);
+    });
+  }, []);
+
+  // 用户手动关闭错误条；错误不会自动消失。
+  const removeProbeError = (id) => setProbeErrors((current) => current.filter((entry) => entry.id !== id));
+
+  // 冷却等待：每秒更新剩余秒数，用户取消时立刻结束。
+  const waitProbeCooldown = async (milliseconds) => {
+    const end = Date.now() + milliseconds;
+    while (Date.now() < end) {
+      if (probeCancelRef.current) break;
+      setProbeCooldown(Math.max(1, Math.ceil((end - Date.now()) / 1000)));
+      await new Promise((resolve) => setTimeout(resolve, 1000));
+    }
+    setProbeCooldown(0);
+  };
+
+  // 对错误条里受影响的模型重试一次；成功后移除该错误，失败则更新原因。
+  const retryProbeTargets = async (entry) => {
+    if (busy || !entry?.models?.length) return;
+    const concurrency = Math.max(1, Math.min(4, Number(settings?.probeConcurrency) || 2));
+    setBusy("probe-retry");
+    try {
+      const payload = await request("/api/optimizer/evaluate", {
+        method: "POST",
+        body: JSON.stringify({ models: entry.models, maxModels: entry.models.length, concurrency, retries: 1 }),
+      });
+      // 再次触发熔断时保留错误条并更新说明，不静默吞掉。
+      if (payload.stoppedReason) {
+        setProbeErrors((current) => current.map((item) => item.id === entry.id ? { ...item, code: payload.stoppedReason, message: translate("The provider is still rate limiting; later requests are cooled down"), at: new Date().toISOString() } : item));
+      } else {
+        removeProbeError(entry.id);
+      }
+      await load({ silent: true });
+    } catch (error) {
+      setProbeErrors((current) => current.map((item) => item.id === entry.id ? { ...item, message: error.message, at: new Date().toISOString() } : item));
+    } finally {
+      setBusy("");
+    }
+  };
+
+  // 打开分数编辑弹窗，初始值取当前生效分数（手动 > 评估 > 默认）。
+  const openScoreEditor = (modelId, provider = "") => {
+    const scores = capabilityScoresFor(modelId, provider);
+    setScoreEditor({
+      modelId,
+      provider,
+      composite: scores.composite ?? "",
+      vision: scores.vision ?? "",
+      audio: scores.audio ?? "",
+      error: "",
+    });
+  };
+
+  // 持久化手动评分；空对象表示删除覆盖并回到默认评分表。
+  const persistModelScores = async (nextScores, successMessage) => {
+    setBusy("score");
+    try {
+      const payload = await request("/api/optimizer", { method: "PATCH", body: JSON.stringify({ autoOptimizer: { ...settings, modelScores: nextScores } }) });
+      setSettings(payload.settings);
+      setSavedSettings(payload.settings);
+      setScoreEditor(null);
+      notify("success", successMessage);
+      await load({ silent: true });
+    } catch (error) {
+      // 保存失败留在弹窗内展示，不关闭用户正在编辑的分数。
+      setScoreEditor((current) => current ? { ...current, error: error.message } : current);
+    } finally {
+      setBusy("");
+    }
+  };
+
+  // 保存三类分数；留空表示不覆盖该维度。
+  const saveScoreEditor = () => {
+    if (!scoreEditor) return;
+    const values = {};
+    for (const key of ["composite", "vision", "audio"]) {
+      const raw = scoreEditor[key];
+      if (raw === "" || raw === null || raw === undefined) continue;
+      const numeric = Number(raw);
+      if (!Number.isFinite(numeric)) continue;
+      values[key] = Math.max(0, Math.min(100, Math.round(numeric)));
+    }
+    const nextScores = { ...(settings?.modelScores || {}) };
+    if (Object.keys(values).length) nextScores[scoreEditor.modelId] = values;
+    else delete nextScores[scoreEditor.modelId];
+    persistModelScores(nextScores, translate("Model scores saved"));
+  };
+
+  // 重置该模型的手动评分，回到评估记录/默认评分表的口径。
+  const resetModelScore = () => {
+    if (!scoreEditor) return;
+    const nextScores = { ...(settings?.modelScores || {}) };
+    delete nextScores[scoreEditor.modelId];
+    persistModelScores(nextScores, translate("Model scores reset to defaults"));
   };
 
   // 一键禁用/启用单个模型并持久化；禁用的模型不参与探针、组合生成和建议。
@@ -1471,6 +1620,17 @@ export default function OptimizerClient() {
 
   // 评估分数映射用于给三处模型列表显示综合分。
   const assessmentScoreMap = useMemo(() => aggregateModelCapabilityScores(data?.assessments || []), [data?.assessments]);
+  // 手动评分优先于评估记录和默认评分表；缺失字段回退到原口径。
+  const capabilityScoresFor = useCallback((modelId, provider = "") => {
+    const base = buildCapabilityScores(assessmentScoreMap, modelId, provider);
+    const manual = (settings?.modelScores || {})[modelId];
+    if (!manual) return base;
+    return {
+      composite: typeof manual.composite === "number" ? manual.composite : base.composite,
+      vision: typeof manual.vision === "number" ? manual.vision : base.vision,
+      audio: typeof manual.audio === "number" ? manual.audio : base.audio,
+    };
+  }, [assessmentScoreMap, settings?.modelScores]);
 
   // 模型列表优先标记授权组合成员，同时保留完整可路由目录。
   const modelOptions = useMemo(() => {
@@ -1482,9 +1642,9 @@ export default function OptimizerClient() {
     }
     // 为每个模型附加综合分：优先最近评估，缺失时使用内置基座分 fallback。
     return [...map.values()]
-      .map((model) => ({ ...model, compositeScore: buildCapabilityScores(assessmentScoreMap, model.id, model.provider || "").composite }))
+      .map((model) => ({ ...model, compositeScore: capabilityScoresFor(model.id, model.provider || "").composite }))
       .sort((a, b) => a.id.localeCompare(b.id));
-  }, [data?.models, authorizedModels, assessmentScoreMap]);
+  }, [data?.models, authorizedModels, capabilityScoresFor]);
 
   // 授权组合搜索过滤。
   const filteredCombos = useMemo(() => {
@@ -1516,7 +1676,7 @@ export default function OptimizerClient() {
     const all = [...merged.values()].map((model) => ({
       ...model,
       // 历史残留模型没有目录评分时按供应商内模型名补算。
-      compositeScore: model.compositeScore ?? buildCapabilityScores(assessmentScoreMap, model.id, model.provider || "").composite,
+      compositeScore: model.compositeScore ?? capabilityScoresFor(model.id, model.provider || "").composite,
     }));
     const hiddenDisabledCount = all.filter((model) => model.disabled).length;
     const keyword = probeQuery.trim().toLowerCase();
@@ -1524,7 +1684,7 @@ export default function OptimizerClient() {
       .filter((model) => showDisabledProbe || !model.disabled)
       .filter((model) => !keyword || model.id.toLowerCase().includes(keyword));
     return { cards, hiddenDisabledCount };
-  }, [modelOptions, probeQuery, latestReachability, showDisabledProbe, assessmentScoreMap]);
+  }, [modelOptions, probeQuery, latestReachability, showDisabledProbe, capabilityScoresFor]);
   const probeCards = probeView.cards;
 
   // 运行记录和统计数据。
@@ -2242,6 +2402,26 @@ export default function OptimizerClient() {
             description={translate("Sends one lightweight text request to each selected model to verify routing, auth and reachability. Records status (pass/fail/rate_limited/timeout) and latency only; no scores derived, no code/tool/vision/audio probes.")}
             action={<Badge tone="amber">{translate("Probe incurs real usage")}</Badge>}
           >
+            {/* 常驻错误条：错误码、原因、影响模型、重试和手动关闭，不自动消失。 */}
+            {probeErrors.length ? (
+              <div className="mb-3 space-y-1.5" role="alert" aria-label={translate("Probe errors")}>
+                {probeErrors.map((entry) => (
+                  <div key={entry.id} className="rounded-lg border border-red-500/30 bg-red-500/5 px-3 py-2 text-[11px]">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <Badge tone="red">{translate("Error")}</Badge>
+                      <span className="font-mono font-medium text-red-500">{entry.code}</span>
+                      <span className="min-w-0 flex-1 break-words text-text-muted">{entry.message}</span>
+                      <span className="shrink-0 tabular-nums text-text-muted">{formatTime(entry.at)}</span>
+                      <button type="button" className="shrink-0 text-brand-500 hover:underline disabled:opacity-40" disabled={Boolean(busy)} onClick={() => retryProbeTargets(entry)}>{translate("Retry")}</button>
+                      <button type="button" className="shrink-0 text-text-muted hover:text-text-main" onClick={() => removeProbeError(entry.id)}>{translate("Dismiss")}</button>
+                    </div>
+                    {entry.models?.length ? (
+                      <div className="mt-1 break-all text-text-muted">{translate("Affected models")}: {entry.models.join(", ")}</div>
+                    ) : null}
+                  </div>
+                ))}
+              </div>
+            ) : null}
             {/* 搜索与批量操作：结果和勾选都在同一张卡片上完成。 */}
             <div className="flex flex-col gap-2 sm:flex-row sm:items-center">
               <input
@@ -2319,11 +2499,13 @@ export default function OptimizerClient() {
                           <span className="truncate font-medium text-text-main" title={model.id}>{leaf}</span>
                           {evaluating ? <span className="inline-flex shrink-0 items-center gap-1 rounded bg-brand-500/15 px-1.5 py-0.5 text-[10px] font-medium text-brand-500"><span className="size-1.5 animate-pulse rounded-full bg-brand-500" />{translate("Evaluating")}</span> : null}
                           {model.authorized ? <Badge>{translate("Authorized")}</Badge> : null}
-                          <ScoreBadge score={model.compositeScore} />
+                          {/* 探针列表只展示综合评分一个徽标；图片/音频分在弹窗内编辑，不在行内展示。 */}
+                          <ScoreBadge score={model.compositeScore} title={translate("Composite score; click to edit composite, vision and audio")} onEdit={() => openScoreEditor(model.id, model.provider)} />
                         </span>
-                        <span className="mt-0.5 flex items-center gap-1.5 text-[10px] text-text-muted">
+                        <span className="mt-0.5 flex flex-wrap items-center gap-1.5 text-[10px] text-text-muted">
                           <span className={`font-medium ${meta.tone}`}>{meta.emoji} {meta.label}</span>
                           <span className="tabular-nums">{model.assessment?.latencyMs ?? "—"} ms</span>
+                          {model.assessment?.errorCategory ? <span className="break-all text-red-500">{model.assessment.errorCategory}</span> : null}
                         </span>
                       </span>
                       {/* 一键禁用/启用并持久化；不可路由的模型不提供启用按钮。 */}
@@ -2372,7 +2554,11 @@ export default function OptimizerClient() {
                 <span className="text-[11px] tabular-nums text-text-muted">
                   {translateTemplate("Progress {done}/{total}", { done: probeProgress.done, total: probeProgress.total })}
                   {evaluatingIds.length ? ` · ${translateTemplate("Evaluating {count}", { count: evaluatingIds.length })}` : ""}
+                  {probeCooldown ? ` · ${translateTemplate("Cooling down {seconds}s", { seconds: probeCooldown })}` : ""}
                 </span>
+              ) : null}
+              {probeCooldown ? (
+                <span className="text-[11px] text-amber-600">{translateTemplate("Rate limited; retrying after {seconds}s", { seconds: probeCooldown })}</span>
               ) : null}
               {busy === "evaluate-all" ? (
                 <Button size="sm" variant="ghost" onClick={cancelEvaluateAll}>{translate("Cancel")}</Button>
@@ -2399,8 +2585,6 @@ export default function OptimizerClient() {
           >
             {(() => {
               const currentCapacity = data?.capacityAdapter || {};
-              // 空的 scoreMap（不再从 assessments.score 派生），只走 defaultCapabilityScores fallback。
-              const emptyScoreMap = new Map();
               // 可达性结论：取每个模型最近的 text 探针结果，无探针记录视为未知（不置灰）。
               const reachabilityByModel = new Map();
               for (const assessment of assessments) {
@@ -2419,11 +2603,11 @@ export default function OptimizerClient() {
               };
               // 候选：遍历 modelOptions 用 buildCapabilityScores fallback 拿到 vision/audio 分，≥ 50 的才进候选。
               const visionCandidates = modelOptions
-                .map((m) => ({ id: m.id, provider: m.provider || "", score: buildCapabilityScores(emptyScoreMap, m.id, m.provider || "").vision, unreachable: isUnreachable(m.id) }))
+                .map((m) => ({ id: m.id, provider: m.provider || "", score: capabilityScoresFor(m.id, m.provider || "").vision, unreachable: isUnreachable(m.id) }))
                 .filter((c) => c.score != null && c.score >= 50)
                 .sort((a, b) => b.score - a.score);
               const audioCandidates = modelOptions
-                .map((m) => ({ id: m.id, provider: m.provider || "", score: buildCapabilityScores(emptyScoreMap, m.id, m.provider || "").audio, unreachable: isUnreachable(m.id) }))
+                .map((m) => ({ id: m.id, provider: m.provider || "", score: capabilityScoresFor(m.id, m.provider || "").audio, unreachable: isUnreachable(m.id) }))
                 .filter((c) => c.score != null && c.score >= 50)
                 .sort((a, b) => b.score - a.score);
 
@@ -2494,7 +2678,7 @@ export default function OptimizerClient() {
                               <span className="min-w-0 flex-1">
                                 <span className="flex items-center gap-1.5">
                                   <span className="truncate font-medium text-text-main" title={c.unreachable ? translate("Probe confirmed unreachable; greyed out and not selectable") : c.id}>{leaf}</span>
-                                  <ScoreBadge score={c.score} />
+                                  <ScoreBadge score={c.score} onEdit={() => openScoreEditor(c.id, c.provider)} />
                                 </span>
                                 <span className="block truncate text-[10px] text-text-muted" title={c.id}>{c.unreachable ? translate("Unreachable") : c.id}</span>
                               </span>
@@ -2604,6 +2788,7 @@ export default function OptimizerClient() {
               </Field>
               {workbenchSource === "selected" ? (
                 <ModelPicker
+                  onEditScore={openScoreEditor}
                   models={modelOptions}
                   selected={workbenchModels}
                   onChange={(next) => {
@@ -2705,6 +2890,46 @@ export default function OptimizerClient() {
           </Card>
         </div>
       ) : null}
+
+      {/* ===== 模型分数编辑弹窗 ===== */}
+      <Modal
+        isOpen={Boolean(scoreEditor)}
+        onClose={() => setScoreEditor(null)}
+        title={translate("Edit model scores")}
+        size="sm"
+        footer={
+          <div className="flex w-full items-center justify-between gap-2">
+            <Button size="sm" variant="ghost" onClick={resetModelScore} disabled={busy === "score"}>{translate("Reset to defaults")}</Button>
+            <div className="flex gap-2">
+              <Button size="sm" variant="ghost" onClick={() => setScoreEditor(null)}>{translate("Cancel")}</Button>
+              <Button size="sm" icon="save" onClick={saveScoreEditor} loading={busy === "score"}>{translate("Save scores")}</Button>
+            </div>
+          </div>
+        }
+      >
+        {scoreEditor ? (
+          <div className="space-y-3 text-xs">
+            <p className="break-all font-medium text-text-main">{scoreEditor.modelId}</p>
+            <p className="text-text-muted">{translate("Scores are stored in optimizer settings and override assessment records and built-in defaults. Leave a field empty to keep the existing value.")}</p>
+            {[["composite", translate("Composite score")], ["vision", translate("Vision score")], ["audio", translate("Audio score")]].map(([key, label]) => (
+              <label key={key} className="block">
+                <span className="mb-1 block text-[11px] text-text-muted">{label}</span>
+                <input
+                  type="number"
+                  min="0"
+                  max="100"
+                  step="1"
+                  aria-label={label}
+                  value={scoreEditor[key]}
+                  onChange={(event) => setScoreEditor((current) => ({ ...current, [key]: event.target.value }))}
+                  className={`${inputClassName} h-9 text-sm`}
+                />
+              </label>
+            ))}
+            {scoreEditor.error ? <p className="break-words text-red-500">{scoreEditor.error}</p> : null}
+          </div>
+        ) : null}
+      </Modal>
 
       {/* ===== 生成策略弹窗 ===== */}
       <Modal

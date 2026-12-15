@@ -177,6 +177,18 @@ describe("generateComboPreview", () => {
     expect(vision.scoreDimension).toBe("vision");
   });
 
+  it("手动评分覆盖评估记录并影响排序与最低分过滤", () => {
+    // 评估记录里 a=90，但手动评分把 a 降到 20、b 提到 80。
+    const assessments = [{ model: "a", capability: "text", status: "unknown", evidenceSource: "probe", score: 90 }];
+    const scoreOverrides = { a: { composite: 20 }, b: { composite: 80 } };
+    const result = generateComboPreview({ targetCapability: "text", scoreDimension: "composite", models: ["a", "b"], assessments, scoreOverrides });
+    // 手动评分优先，b 排在 a 前面。
+    expect(result.models).toEqual(["b", "a"]);
+    // 最低分过滤同样使用手动评分。
+    const filtered = generateComboPreview({ targetCapability: "text", scoreDimension: "composite", models: ["a", "b"], assessments, scoreOverrides, minScore: 50 });
+    expect(filtered.models).toEqual(["b"]);
+  });
+
   it("unknown 和非探针 pass 均不能进入实测强项，真实分数原样保留", () => {
     // U 为 unknown，K 的 pass 仅来自 traffic。
     const result = generateComboPreview({

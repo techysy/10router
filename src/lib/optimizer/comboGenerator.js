@@ -3,7 +3,7 @@
 // 复用统一的供应商和禁用模型身份判断。
 import { isModelDisabled, modelLeafName, modelProviderName } from "./modelIdentity.js";
 // 复用统一评分口径：综合分为 text/code/tool 平均，图片与音频各取自身分数。
-import { aggregateModelCapabilityScores, buildCapabilityScores, SCORE_CAPABILITY_GROUPS } from "./capabilityScore.js";
+import { aggregateModelCapabilityScores, applyManualScoreOverrides, buildCapabilityScores, SCORE_CAPABILITY_GROUPS } from "./capabilityScore.js";
 
 // 目标能力与现有探针、目录中常见别名的对应关系。
 const CAPABILITY_GROUPS = {
@@ -1098,6 +1098,8 @@ export function generateComboPreview(options = {}) {
   const trafficIndex = indexTrafficStats(input.trafficStats);
   // 把评估行聚合为 (model|capability) → 分数映射，供各维度统一取分。
   const scoreMap = aggregateModelCapabilityScores(toArray(assessments));
+  // 面板里手动编辑的评分优先于评估记录和默认评分表。
+  applyManualScoreOverrides(scoreMap, input.scoreOverrides);
   // 逐个读取目录能力并计算证据等级。
   for (const candidate of candidates) {
     // 提取并保存该候选的目录声明。

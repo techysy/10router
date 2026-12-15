@@ -77,6 +77,8 @@ export async function POST(request) {
     targetCapability: "text",
     // 分数维度固定综合，不再接受图片/音频维度。
     scoreDimension: "composite",
+    // 面板中手动编辑的模型评分覆盖评估记录和默认评分表。
+    scoreOverrides: settings.modelScores,
     // 生成标准：最低分、每供应商上限和组合总上限；手动勾选时由用户名单决定，不裁剪。
     minScore: manualSelectionProvided ? 0 : (body.minScore ?? settings.comboMinScore),
     maxPerProvider: manualSelectionProvided ? 0 : (body.maxPerProvider ?? settings.comboMaxModelsPerProvider),

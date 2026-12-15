@@ -76,3 +76,12 @@
 - 不修改供应商上游限流规则，不伪造账号请求头，不绕过供应商配额。
 - 不新增对话正文采集、云上传或第三方分析服务。
 - 不自动删除 `logs/app-YYYY-MM-DD.log`、`requestDetails` 或 `usageHistory`。
+
+## 2026-12-15 探针与评分新增配置
+
+| 配置 | 默认值 | 范围 | 说明 |
+|---|---|---|---|
+| `probeBatchDelayMs` | 300 | 0–5000 | 全部探测每批之间的间隔，降低连续 429 概率 |
+| `modelScores` | `{}` | 最多 500 个模型 | 手动评分，键为 `provider/model`，值为 `{ composite, vision, audio }`（0–100） |
+
+评分优先级：`modelScores` > `optimizer_assessments.score` > `defaultCapabilityScores`；重置会删除 `modelScores` 中对应键。
