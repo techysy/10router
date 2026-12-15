@@ -416,5 +416,18 @@
   "model buckets": "model buckets",
   "suggestions": "suggestions",
   "ignored by candidate scope": "ignored by candidate scope",
-  "AI suggestions rejected": "AI suggestions rejected"
+  "AI suggestions rejected": "AI suggestions rejected",
+  "Score tiers": "Scoreniveauer",
+  "High tier": "Højt niveau",
+  "Mid tier": "Mellemniveau",
+  "Low tier": "Lavt niveau",
+  "Below 60": "Under 60",
+  "No score": "Ingen score",
+  "Evaluating; current score {score}": "Vurderer; aktuel score {score}",
+  "High tier 80–89 (Pro / Max / flagship; 90+ uses the same style)": "Højt niveau 80–89 (Pro / Max / flagskib; 90+ samme stil)",
+  "Mid tier 70–79 (Flash / mainstream / value)": "Mellemniveau 70–79 (Flash / mainstream / god værdi)",
+  "Low tier 60–69 (Lite / previous gen / basic)": "Lavt niveau 60–69 (Lite / forrige generation / basis)",
+  "Below 60 (needs caution)": "Under 60 (kræver forsigtighed)",
+  "No score yet; click any badge to add one": "Ingen score endnu; klik på et badge for at tilføje",
+  ", AI degraded {count} items": ", AI nedgraderet: {count} elementer"
 }

@@ -416,5 +416,18 @@
   "model buckets": "model buckets",
   "suggestions": "suggestions",
   "ignored by candidate scope": "ignored by candidate scope",
-  "AI suggestions rejected": "AI suggestions rejected"
+  "AI suggestions rejected": "AI suggestions rejected",
+  "Score tiers": "Poängnivåer",
+  "High tier": "Hög nivå",
+  "Mid tier": "Mellannivå",
+  "Low tier": "Låg nivå",
+  "Below 60": "Under 60",
+  "No score": "Ingen poäng",
+  "Evaluating; current score {score}": "Utvärderar; aktuell poäng {score}",
+  "High tier 80–89 (Pro / Max / flagship; 90+ uses the same style)": "Hög nivå 80–89 (Pro / Max / flaggskepp; 90+ samma stil)",
+  "Mid tier 70–79 (Flash / mainstream / value)": "Mellannivå 70–79 (Flash / mainstream / prisvärd)",
+  "Low tier 60–69 (Lite / previous gen / basic)": "Låg nivå 60–69 (Lite / föregående generation / bas)",
+  "Below 60 (needs caution)": "Under 60 (kräver försiktighet)",
+  "No score yet; click any badge to add one": "Ingen poäng än; klicka på en badge för att lägga till",
+  ", AI degraded {count} items": ", AI försämrad: {count} objekt"
 }

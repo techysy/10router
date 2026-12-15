@@ -416,5 +416,18 @@
   "model buckets": "model buckets",
   "suggestions": "suggestions",
   "ignored by candidate scope": "ignored by candidate scope",
-  "AI suggestions rejected": "AI suggestions rejected"
+  "AI suggestions rejected": "AI suggestions rejected",
+  "Score tiers": "سطح‌های امتیاز",
+  "High tier": "سطح بالا",
+  "Mid tier": "سطح متوسط",
+  "Low tier": "سطح پایین",
+  "Below 60": "کمتر از ۶۰",
+  "No score": "بدون امتیاز",
+  "Evaluating; current score {score}": "در حال ارزیابی؛ امتیاز فعلی {score}",
+  "High tier 80–89 (Pro / Max / flagship; 90+ uses the same style)": "سطح بالا ۸۰–۸۹ (Pro / Max / پرچمدار؛ ۹۰+ همان سبک)",
+  "Mid tier 70–79 (Flash / mainstream / value)": "سطح متوسط ۷۰–۷۹ (Flash / جریان اصلی / ارزش بالا)",
+  "Low tier 60–69 (Lite / previous gen / basic)": "سطح پایین ۶۰–۶۹ (Lite / نسل قبل / پایه)",
+  "Below 60 (needs caution)": "کمتر از ۶۰ (نیازمند احتیاط)",
+  "No score yet; click any badge to add one": "هنوز امتیازی نیست؛ برای افزودن روی نشان کلیک کنید",
+  ", AI degraded {count} items": ", هوش مصنوعی تضعیف شد: {count} مورد"
 }

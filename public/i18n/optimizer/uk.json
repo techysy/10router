@@ -416,5 +416,18 @@
   "model buckets": "model buckets",
   "suggestions": "suggestions",
   "ignored by candidate scope": "ignored by candidate scope",
-  "AI suggestions rejected": "AI suggestions rejected"
+  "AI suggestions rejected": "AI suggestions rejected",
+  "Score tiers": "Рівні оцінки",
+  "High tier": "Високий рівень",
+  "Mid tier": "Середній рівень",
+  "Low tier": "Низький рівень",
+  "Below 60": "Нижче 60",
+  "No score": "Немає оцінки",
+  "Evaluating; current score {score}": "Триває оцінювання; поточна оцінка {score}",
+  "High tier 80–89 (Pro / Max / flagship; 90+ uses the same style)": "Високий рівень 80–89 (Pro / Max / флагман; 90+ той самий стиль)",
+  "Mid tier 70–79 (Flash / mainstream / value)": "Середній рівень 70–79 (Flash / масовий / вигідна ціна)",
+  "Low tier 60–69 (Lite / previous gen / basic)": "Низький рівень 60–69 (Lite / попереднє покоління / базовий)",
+  "Below 60 (needs caution)": "Нижче 60 (потрібна обережність)",
+  "No score yet; click any badge to add one": "Оцінки ще немає; натисніть на значок, щоб додати",
+  ", AI degraded {count} items": ", ШІ деградував: {count} елементів"
 }

@@ -416,5 +416,18 @@
   "model buckets": "model buckets",
   "suggestions": "suggestions",
   "ignored by candidate scope": "ignored by candidate scope",
-  "AI suggestions rejected": "AI suggestions rejected"
+  "AI suggestions rejected": "AI suggestions rejected",
+  "Score tiers": "Pontszint szintek",
+  "High tier": "Magas szint",
+  "Mid tier": "Közepes szint",
+  "Low tier": "Alacsony szint",
+  "Below 60": "60 alatt",
+  "No score": "Nincs pontszám",
+  "Evaluating; current score {score}": "Értékelés folyamatban; jelenlegi pontszám {score}",
+  "High tier 80–89 (Pro / Max / flagship; 90+ uses the same style)": "Magas szint 80–89 (Pro / Max / csúcsmodell; 90+ ugyanaz a stílus)",
+  "Mid tier 70–79 (Flash / mainstream / value)": "Közepes szint 70–79 (Flash / mainstream / jó ár-érték)",
+  "Low tier 60–69 (Lite / previous gen / basic)": "Alacsony szint 60–69 (Lite / előző generáció / alap)",
+  "Below 60 (needs caution)": "60 alatt (óvatosság szükséges)",
+  "No score yet; click any badge to add one": "Még nincs pontszám; kattintson egy jelvényre a hozzáadáshoz",
+  ", AI degraded {count} items": ", AI csökkent: {count} elem"
 }
