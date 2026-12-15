@@ -34,18 +34,20 @@ async function tick(generation = state.generation) {
     await processExpiredOptimizerActions().catch(() => {});
     // 刷新请求侧快照。
     await refreshOptimizerRuntime({ settings, force: true });
+    // 仅在“定时分析”开启时才按间隔分析；手动模式只保留到期恢复和运行时刷新。
+    const scheduleEnabled = settings.analysisScheduleEnabled !== false;
     // 只有到达配置的分析间隔才启动，避免每分钟重复分析和清理。
-    const intervalMs = Math.max(1, Number(settings.analysisIntervalMinutes) || 30) * 60000;
+    const intervalMs = Math.max(15, Number(settings.analysisIntervalMinutes) || 360) * 60000;
     // 首次启动允许分析；之后以上次定时启动时间为准。
-    const due = !state.lastAnalysisAt || Date.now() - state.lastAnalysisAt >= intervalMs;
+    const due = scheduleEnabled && (!state.lastAnalysisAt || Date.now() - state.lastAnalysisAt >= intervalMs);
     // 到点且没有分析任务时启动；最小间隔仍由执行器兜底。
     if (due && !isOptimizerAnalysisRunning()) {
       // 记录本次定时尝试，失败后也等待下一个完整周期，避免错误时每分钟重试。
       state.lastAnalysisAt = Date.now();
       await executeOptimizerAnalysis({ settings, force: false });
     }
-    // 下次运行时间按剩余间隔计算，未到点时保持原计划。
-    state.nextRunAt = new Date((state.lastAnalysisAt || Date.now()) + intervalMs).toISOString();
+    // 下次运行时间按剩余间隔计算；手动模式下不展示计划时间。
+    state.nextRunAt = scheduleEnabled ? new Date((state.lastAnalysisAt || Date.now()) + intervalMs).toISOString() : null;
   } catch (error) {
     // 后台错误不能影响服务进程。
     state.lastError = error?.message || "optimizer scheduler failed";

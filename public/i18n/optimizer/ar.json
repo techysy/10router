@@ -429,5 +429,11 @@
   "Low tier 60–69 (Lite / previous gen / basic)": "مستوى منخفض 60–69 (Lite / الجيل السابق / أساسي)",
   "Below 60 (needs caution)": "أقل من 60 (يتطلب حذرًا)",
   "No score yet; click any badge to add one": "لا يوجد تقييم بعد؛ انقر على الشارة لإضافة واحد",
-  ", AI degraded {count} items": ", تدهور الذكاء الاصطناعي: {count} عناصر"
+  ", AI degraded {count} items": ", تدهور الذكاء الاصطناعي: {count} عناصر",
+  "Scheduled analysis (background)": "تحليل مجدول (في الخلفية)",
+  "Turn off to analyze only when you click Analyze now; action expiry and runtime refresh still run.": "أوقفه للتحليل فقط عند الضغط على حلّل الآن؛ انتهاء صلاحية الإجراءات وتحديث وقت التشغيل يستمران.",
+  "Each scheduled run calls the analysis model at most once (up to 1200 output tokens). With no AI model configured, only local rules run and no tokens are consumed.": "كل تشغيل مجدول يستدعي نموذج التحليل مرة واحدة على الأكثر (حتى 1200 رمز إخراج). بدون نموذج AI تعمل القواعد المحلية فقط ولا تُستهلك رموز.",
+  "Default 360 minutes (6 hours); minimum 15 minutes, maximum 10080 minutes (7 days). Longer intervals consume fewer tokens.": "الافتراضي 360 دقيقة (6 ساعات)؛ الحد الأدنى 15 دقيقة والأقصى 10080 دقيقة (7 أيام). الفاصل الأطول يستهلك رموزًا أقل.",
+  "Manual only": "يدوي فقط",
+  "≈ {hours} h": "≈ {hours} س"
 }

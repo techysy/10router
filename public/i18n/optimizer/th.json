@@ -429,5 +429,11 @@
   "Low tier 60–69 (Lite / previous gen / basic)": "ระดับต่ำ 60–69 (Lite / รุ่นก่อน / พื้นฐาน)",
   "Below 60 (needs caution)": "ต่ำกว่า 60 (ควรระวัง)",
   "No score yet; click any badge to add one": "ยังไม่มีคะแนน; คลิกป้ายเพื่อเพิ่ม",
-  ", AI degraded {count} items": ", AI ลดประสิทธิภาพ {count} รายการ"
+  ", AI degraded {count} items": ", AI ลดประสิทธิภาพ {count} รายการ",
+  "Scheduled analysis (background)": "การวิเคราะห์ตามกำหนด (เบื้องหลัง)",
+  "Turn off to analyze only when you click Analyze now; action expiry and runtime refresh still run.": "ปิดเพื่อวิเคราะห์เฉพาะเมื่อกดวิเคราะห์ทันที; การหมดอายุของแอ็กชันและการรีเฟรชรันไทม์ยังทำงาน",
+  "Each scheduled run calls the analysis model at most once (up to 1200 output tokens). With no AI model configured, only local rules run and no tokens are consumed.": "การรันตามกำหนดแต่ละครั้งเรียกโมเดลวิเคราะห์ไม่เกินหนึ่งครั้ง (เอาต์พุตสูงสุด 1200 โทเคน) หากไม่ตั้งค่าโมเดล AI จะรันกฎภายในเท่านั้นและไม่ใช้โทเคน",
+  "Default 360 minutes (6 hours); minimum 15 minutes, maximum 10080 minutes (7 days). Longer intervals consume fewer tokens.": "ค่าเริ่มต้น 360 นาที (6 ชั่วโมง); ต่ำสุด 15 นาที สูงสุด 10080 นาที (7 วัน) ยิ่งช่วงยาวยิ่งใช้โทเคนน้อยลง",
+  "Manual only": "แมนวลเท่านั้น",
+  "≈ {hours} h": "≈ {hours} ชม."
 }

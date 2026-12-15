@@ -429,5 +429,11 @@
   "Low tier 60–69 (Lite / previous gen / basic)": "Mababang antas 60–69 (Lite / nakaraang henerasyon / basic)",
   "Below 60 (needs caution)": "Mas mababa sa 60 (kailangan ng pag-iingat)",
   "No score yet; click any badge to add one": "Wala pang iskor; i-click ang badge para magdagdag",
-  ", AI degraded {count} items": ", AI degraded: {count} item"
+  ", AI degraded {count} items": ", AI degraded: {count} item",
+  "Scheduled analysis (background)": "Naka-iskedyul na pagsusuri (background)",
+  "Turn off to analyze only when you click Analyze now; action expiry and runtime refresh still run.": "Patayin para magsuri lamang kapag pinindot ang Suriin ngayon; patuloy pa rin ang pag-expire ng aksyon at runtime refresh.",
+  "Each scheduled run calls the analysis model at most once (up to 1200 output tokens). With no AI model configured, only local rules run and no tokens are consumed.": "Bawat naka-iskedyul na pagtakbo ay tumatawag sa modelo ng pagsusuri nang hindi hihigit sa isang beses (hanggang 1200 output token). Kung walang AI model, lokal na patakaran lang ang tumatakbo at walang token na nagagamit.",
+  "Default 360 minutes (6 hours); minimum 15 minutes, maximum 10080 minutes (7 days). Longer intervals consume fewer tokens.": "Default 360 minuto (6 oras); minimum 15 minuto, maximum 10080 minuto (7 araw). Mas mahabang agwat, mas kaunting token.",
+  "Manual only": "Manwal lamang",
+  "≈ {hours} h": "≈ {hours} oras"
 }

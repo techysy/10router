@@ -429,5 +429,11 @@
   "Low tier 60–69 (Lite / previous gen / basic)": "Tingkat rendah 60–69 (Lite / generasi sebelumnya / dasar)",
   "Below 60 (needs caution)": "Di bawah 60 (perlu kehati-hatian)",
   "No score yet; click any badge to add one": "Belum ada skor; klik lencana untuk menambahkan",
-  ", AI degraded {count} items": ", AI menurun: {count} item"
+  ", AI degraded {count} items": ", AI menurun: {count} item",
+  "Scheduled analysis (background)": "Analisis terjadwal (latar belakang)",
+  "Turn off to analyze only when you click Analyze now; action expiry and runtime refresh still run.": "Matikan untuk hanya menganalisis saat menekan Analisis sekarang; kedaluwarsa tindakan dan penyegaran runtime tetap berjalan.",
+  "Each scheduled run calls the analysis model at most once (up to 1200 output tokens). With no AI model configured, only local rules run and no tokens are consumed.": "Setiap proses terjadwal memanggil model analisis paling banyak sekali (hingga 1200 token keluaran). Tanpa model AI hanya aturan lokal yang berjalan dan tidak ada token yang dipakai.",
+  "Default 360 minutes (6 hours); minimum 15 minutes, maximum 10080 minutes (7 days). Longer intervals consume fewer tokens.": "Default 360 menit (6 jam); minimal 15 menit, maksimal 10080 menit (7 hari). Interval lebih panjang memakai lebih sedikit token.",
+  "Manual only": "Hanya manual",
+  "≈ {hours} h": "≈ {hours} jam"
 }

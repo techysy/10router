@@ -429,5 +429,11 @@
   "Low tier 60–69 (Lite / previous gen / basic)": "Niveau faible 60–69 (Lite / génération précédente / basique)",
   "Below 60 (needs caution)": "Moins de 60 (prudence)",
   "No score yet; click any badge to add one": "Pas encore de score ; cliquez sur un badge pour en ajouter un",
-  ", AI degraded {count} items": ", IA dégradée : {count} éléments"
+  ", AI degraded {count} items": ", IA dégradée : {count} éléments",
+  "Scheduled analysis (background)": "Analyse planifiée (arrière-plan)",
+  "Turn off to analyze only when you click Analyze now; action expiry and runtime refresh still run.": "Désactivez pour analyser uniquement via « Analyser maintenant » ; l'expiration des actions et le rafraîchissement du runtime continuent.",
+  "Each scheduled run calls the analysis model at most once (up to 1200 output tokens). With no AI model configured, only local rules run and no tokens are consumed.": "Chaque exécution planifiée appelle le modèle d'analyse au plus une fois (jusqu'à 1200 tokens de sortie). Sans modèle IA, seules les règles locales s'exécutent, sans consommer de tokens.",
+  "Default 360 minutes (6 hours); minimum 15 minutes, maximum 10080 minutes (7 days). Longer intervals consume fewer tokens.": "Par défaut 360 minutes (6 heures) ; minimum 15 minutes, maximum 10080 minutes (7 jours). Plus l'intervalle est long, moins de tokens sont consommés.",
+  "Manual only": "Manuel uniquement",
+  "≈ {hours} h": "≈ {hours} h"
 }

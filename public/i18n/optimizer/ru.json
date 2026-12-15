@@ -429,5 +429,11 @@
   "Low tier 60–69 (Lite / previous gen / basic)": "Низкий уровень 60–69 (Lite / предыдущее поколение / базовый)",
   "Below 60 (needs caution)": "Ниже 60 (требует осторожности)",
   "No score yet; click any badge to add one": "Оценки пока нет; нажмите на значок, чтобы добавить",
-  ", AI degraded {count} items": ", ИИ деградировал: {count} элементов"
+  ", AI degraded {count} items": ", ИИ деградировал: {count} элементов",
+  "Scheduled analysis (background)": "Плановая аналитика (в фоне)",
+  "Turn off to analyze only when you click Analyze now; action expiry and runtime refresh still run.": "Отключите, чтобы анализировать только по кнопке «Анализировать сейчас»; истечение действий и обновление runtime продолжают работать.",
+  "Each scheduled run calls the analysis model at most once (up to 1200 output tokens). With no AI model configured, only local rules run and no tokens are consumed.": "Каждый плановый запуск вызывает модель анализа не более одного раза (до 1200 выходных токенов). Без AI-модели работают только локальные правила, токены не расходуются.",
+  "Default 360 minutes (6 hours); minimum 15 minutes, maximum 10080 minutes (7 days). Longer intervals consume fewer tokens.": "По умолчанию 360 минут (6 часов); минимум 15 минут, максимум 10080 минут (7 дней). Чем длиннее интервал, тем меньше расход токенов.",
+  "Manual only": "Только вручную",
+  "≈ {hours} h": "≈ {hours} ч"
 }

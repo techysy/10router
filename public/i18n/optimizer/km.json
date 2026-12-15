@@ -429,5 +429,11 @@
   "Low tier 60–69 (Lite / previous gen / basic)": "កម្រិតទាប 60–69 (Lite / ជំនាន់មុន / មូលដ្ឋាន)",
   "Below 60 (needs caution)": "ក្រោម 60 (ត្រូវប្រុងប្រយ័ត្ន)",
   "No score yet; click any badge to add one": "មិនទាន់មានពិន្ទុ; ចុចលើសញ្ញាដើម្បីបន្ថែម",
-  ", AI degraded {count} items": ", AI ចុះខ្សោយ {count} ធាតុ"
+  ", AI degraded {count} items": ", AI ចុះខ្សោយ {count} ធាតុ",
+  "Scheduled analysis (background)": "ការវិភាគតាមកាលវិភាគ (ផ្ទៃខាងក្រោយ)",
+  "Turn off to analyze only when you click Analyze now; action expiry and runtime refresh still run.": "បិទដើម្បីវិភាគតែពេលចុច វិភាគឥឡូវ; ការផុតកំណត់សកម្មភាព និងការធ្វើឱ្យ runtime ថ្មីនៅតែដំណើរការ។",
+  "Each scheduled run calls the analysis model at most once (up to 1200 output tokens). With no AI model configured, only local rules run and no tokens are consumed.": "ការរត់តាមកាលវិភាគនីមួយៗហៅម៉ូដែលវិភាគយ៉ាងច្រើនម្តង (រហូតដល់ 1200 តូខេនចេញ)។ បើគ្មានម៉ូដែល AI មានតែច្បាប់ក្នុងម៉ាស៊ីន ហើយមិនប្រើតូខេន។",
+  "Default 360 minutes (6 hours); minimum 15 minutes, maximum 10080 minutes (7 days). Longer intervals consume fewer tokens.": "លំនាំដើម 360 នាទី (6 ម៉ោង); អប្បបរមា 15 នាទី អតិបរមា 10080 នាទី (7 ថ្ងៃ)។ ចន្លោះវែងជាងប្រើតូខេនតិចជាង។",
+  "Manual only": "ដោយដៃតែប៉ុណ្ណោះ",
+  "≈ {hours} h": "≈ {hours} ម៉ោង"
 }

@@ -428,5 +428,11 @@
   "Mid tier 70–79 (Flash / mainstream / value)": "중간 등급 70–79 (Flash / 주력 / 가성비)",
   "Low tier 60–69 (Lite / previous gen / basic)": "낮은 등급 60–69 (Lite / 이전 세대 / 기본형)",
   "Below 60 (needs caution)": "60 미만 (주의 필요)",
-  "No score yet; click any badge to add one": "점수 없음. 배지를 클릭해 추가하세요"
+  "No score yet; click any badge to add one": "점수 없음. 배지를 클릭해 추가하세요",
+  "Scheduled analysis (background)": "예약 분석(백그라운드)",
+  "Turn off to analyze only when you click Analyze now; action expiry and runtime refresh still run.": "끄면 '지금 분석'을 누를 때만 실행됩니다. 작업 만료와 런타임 새로고침은 계속 동작합니다.",
+  "Each scheduled run calls the analysis model at most once (up to 1200 output tokens). With no AI model configured, only local rules run and no tokens are consumed.": "예약 실행마다 분석 모델을 최대 한 번 호출합니다(출력 최대 1200 토큰). AI 모델이 없으면 로컬 규칙만 실행되어 토큰을 쓰지 않습니다.",
+  "Default 360 minutes (6 hours); minimum 15 minutes, maximum 10080 minutes (7 days). Longer intervals consume fewer tokens.": "기본 360분(6시간), 최소 15분, 최대 10080분(7일). 간격이 길수록 토큰 소모가 적습니다.",
+  "Manual only": "수동 전용",
+  "≈ {hours} h": "≈ {hours}시간"
 }

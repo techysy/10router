@@ -429,5 +429,11 @@
   "Low tier 60–69 (Lite / previous gen / basic)": "Bậc thấp 60–69 (Lite / thế hệ trước / cơ bản)",
   "Below 60 (needs caution)": "Dưới 60 (cần thận trọng)",
   "No score yet; click any badge to add one": "Chưa có điểm; nhấp vào huy hiệu để thêm",
-  ", AI degraded {count} items": ", AI suy giảm {count} mục"
+  ", AI degraded {count} items": ", AI suy giảm {count} mục",
+  "Scheduled analysis (background)": "Phân tích định kỳ (nền)",
+  "Turn off to analyze only when you click Analyze now; action expiry and runtime refresh still run.": "Tắt để chỉ phân tích khi bấm Phân tích ngay; việc hết hạn hành động và làm mới runtime vẫn chạy.",
+  "Each scheduled run calls the analysis model at most once (up to 1200 output tokens). With no AI model configured, only local rules run and no tokens are consumed.": "Mỗi lần chạy định kỳ gọi mô hình phân tích tối đa một lần (tối đa 1200 token đầu ra). Không cấu hình mô hình AI thì chỉ chạy quy tắc cục bộ, không tốn token.",
+  "Default 360 minutes (6 hours); minimum 15 minutes, maximum 10080 minutes (7 days). Longer intervals consume fewer tokens.": "Mặc định 360 phút (6 giờ); tối thiểu 15 phút, tối đa 10080 phút (7 ngày). Khoảng càng dài càng ít tốn token.",
+  "Manual only": "Chỉ thủ công",
+  "≈ {hours} h": "≈ {hours} giờ"
 }

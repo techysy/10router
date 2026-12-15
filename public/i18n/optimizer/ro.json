@@ -429,5 +429,11 @@
   "Low tier 60–69 (Lite / previous gen / basic)": "Nivel scăzut 60–69 (Lite / generația anterioară / de bază)",
   "Below 60 (needs caution)": "Sub 60 (necesită prudență)",
   "No score yet; click any badge to add one": "Încă nu există scor; faceți clic pe o insignă pentru a adăuga",
-  ", AI degraded {count} items": ", AI degradat: {count} elemente"
+  ", AI degraded {count} items": ", AI degradat: {count} elemente",
+  "Scheduled analysis (background)": "Analiză programată (fundal)",
+  "Turn off to analyze only when you click Analyze now; action expiry and runtime refresh still run.": "Dezactivează pentru a analiza doar la Analizează acum; expirarea acțiunilor și reîmprospătarea runtime continuă.",
+  "Each scheduled run calls the analysis model at most once (up to 1200 output tokens). With no AI model configured, only local rules run and no tokens are consumed.": "Fiecare rulare programată apelează modelul de analiză cel mult o dată (până la 1200 tokenuri de ieșire). Fără model AI rulează doar regulile locale și nu se consumă tokenuri.",
+  "Default 360 minutes (6 hours); minimum 15 minutes, maximum 10080 minutes (7 days). Longer intervals consume fewer tokens.": "Implicit 360 de minute (6 ore); minim 15 minute, maxim 10080 minute (7 zile). Intervalele mai lungi consumă mai puține tokenuri.",
+  "Manual only": "Doar manual",
+  "≈ {hours} h": "≈ {hours} h"
 }

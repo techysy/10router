@@ -429,5 +429,11 @@
   "Low tier 60–69 (Lite / previous gen / basic)": "سطح پایین ۶۰–۶۹ (Lite / نسل قبل / پایه)",
   "Below 60 (needs caution)": "کمتر از ۶۰ (نیازمند احتیاط)",
   "No score yet; click any badge to add one": "هنوز امتیازی نیست؛ برای افزودن روی نشان کلیک کنید",
-  ", AI degraded {count} items": ", هوش مصنوعی تضعیف شد: {count} مورد"
+  ", AI degraded {count} items": ", هوش مصنوعی تضعیف شد: {count} مورد",
+  "Scheduled analysis (background)": "تحلیل زمان‌بندی‌شده (پس‌زمینه)",
+  "Turn off to analyze only when you click Analyze now; action expiry and runtime refresh still run.": "برای تحلیل فقط با دکمه «تحلیل همین حالا» خاموش کنید؛ انقضای اقدام‌ها و به‌روزرسانی runtime ادامه می‌یابد.",
+  "Each scheduled run calls the analysis model at most once (up to 1200 output tokens). With no AI model configured, only local rules run and no tokens are consumed.": "هر اجرای زمان‌بندی‌شده حداکثر یک بار مدل تحلیل را فراخوانی می‌کند (حداکثر ۱۲۰۰ توکن خروجی). بدون مدل AI فقط قواعد محلی اجرا می‌شود و توکنی مصرف نمی‌شود.",
+  "Default 360 minutes (6 hours); minimum 15 minutes, maximum 10080 minutes (7 days). Longer intervals consume fewer tokens.": "پیش‌فرض ۳۶۰ دقیقه (۶ ساعت)؛ حداقل ۱۵ دقیقه، حداکثر ۱۰۰۸۰ دقیقه (۷ روز). فاصله طولانی‌تر توکن کمتری مصرف می‌کند.",
+  "Manual only": "فقط دستی",
+  "≈ {hours} h": "≈ {hours} ساعت"
 }
