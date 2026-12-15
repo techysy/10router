@@ -9,8 +9,9 @@
   "scripts": {
     "dev": "node scripts/dev.mjs",
     "dev:webpack": "node scripts/dev.mjs --webpack",
-    "build": "node --max-old-space-size=24576 node_modules/next/dist/bin/next build --webpack",
-    "prod": "npm run build && node custom-server.js --port 20128",
+    "build": "node --max-old-space-size=8192 node_modules/next/dist/bin/next build",
+    "prod:b": "npm run build && node custom-server.js --port 20128",
+    "prod": "node custom-server.js --port 20128",
     "prebuild:fpk": "node scripts/sync-manifest-version.mjs",
     "postbuild": "node scripts/copy-standalone-assets.mjs",
     "postbuild:bun": "node scripts/copy-standalone-assets.mjs",

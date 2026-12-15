@@ -59,15 +59,19 @@ export function matchDefaultBase(provider, modelId) {
   if (!modelId) return null;
   const pl = String(provider || "").toLowerCase();
   const ml = String(modelId).toLowerCase();
+  // 完整 ID 是「provider/模型名」，而 patterns 里大量用 ^...$ 锚定裸模型名。
+  // 两个候选串都试：完整 ID 匹配带前缀语义的 pattern（如 /zai.*glm-?5/i），
+  // 叶子名匹配锚定裸名的 pattern（如 /^dmodel$/i）。两者取首个命中，保持数组顺序语义。
+  const candidates = [ml, ml.split("/").pop()];
   for (const base of DEFAULT_SCORE_BASES) {
     // 有 provider 时先过一层子串匹配；没 provider 或不命中也继续尝试 pattern。
     const providerHint = base.provider ? pl.includes(base.provider) || base.provider.includes(pl) : true;
     if (!providerHint) continue;
     for (const pat of base.patterns) {
       if (pat instanceof RegExp) {
-        if (pat.test(ml)) return base;
+        if (candidates.some((c) => pat.test(c))) return base;
       } else if (typeof pat === "string") {
-        if (ml.includes(pat.toLowerCase())) return base;
+        if (candidates.some((c) => c.includes(pat.toLowerCase()))) return base;
       }
     }
   }
@@ -75,9 +79,9 @@ export function matchDefaultBase(provider, modelId) {
   for (const base of DEFAULT_SCORE_BASES) {
     for (const pat of base.patterns) {
       if (pat instanceof RegExp) {
-        if (pat.test(ml)) return base;
+        if (candidates.some((c) => pat.test(c))) return base;
       } else if (typeof pat === "string") {
-        if (ml.includes(pat.toLowerCase())) return base;
+        if (candidates.some((c) => c.includes(pat.toLowerCase()))) return base;
       }
     }
   }

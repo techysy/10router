@@ -691,10 +691,10 @@ function scoreTierMeta(score, evaluating = false) {
   const value = Number(score);
   // 高档：80 及以上，深绿底白字保证对比度。
   if (value >= 80) return { key: "high", marker: "高", label: "High tier", className: "border-emerald-700 bg-emerald-700 text-white" };
-  // 中档：70-79，琥珀底深琥珀字。
-  if (value >= 70) return { key: "mid", marker: "中", label: "Mid tier", className: "border-amber-300 bg-amber-100 text-amber-800" };
-  // 低档：60-69，天蓝底深蓝字。
-  if (value >= 60) return { key: "low", marker: "低", label: "Low tier", className: "border-sky-300 bg-sky-100 text-sky-800" };
+  // 中档：70-79，天蓝底深蓝字（不用琥珀/黄色，避免误读为警告）。
+  if (value >= 70) return { key: "mid", marker: "中", label: "Mid tier", className: "border-sky-300 bg-sky-100 text-sky-800" };
+  // 低档：60-69，靛蓝底深靛字，与中档的蓝色拉开层次。
+  if (value >= 60) return { key: "low", marker: "低", label: "Low tier", className: "border-indigo-300 bg-indigo-100 text-indigo-800" };
   // 低于 60：玫红警示，标记为感叹号。
   return { key: "below", marker: "!", label: "Below 60", className: "border-rose-300 bg-rose-100 text-rose-800" };
 }
@@ -761,7 +761,7 @@ function ScoreLegend() {
 }
 
 // 按供应商分组的紧凑模型网格：探针、手动勾选和适配器候选共用，去掉列表内部滚动条。
-function GroupedModelGrid({ items, emptyText, renderItem, columns = "sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4" }) {
+function GroupedModelGrid({ items, emptyText, renderItem, columns = "sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4", renderGroupHeader, sortGroups }) {
   // 按供应商分组并保持稳定排序。
   const groups = useMemo(() => {
     const map = new Map();
@@ -770,8 +770,9 @@ function GroupedModelGrid({ items, emptyText, renderItem, columns = "sm:grid-col
       if (!map.has(provider)) map.set(provider, []);
       map.get(provider).push(item);
     }
-    return [...map.entries()].sort(([left], [right]) => String(left).localeCompare(String(right)));
-  }, [items]);
+    // 默认按供应商显示名排序；传入 sortGroups 时改由调用方决定分组顺序（如按配额总数）。
+    return [...map.entries()].sort(sortGroups || (([left], [right]) => String(left).localeCompare(String(right))));
+  }, [items, sortGroups]);
   // 空列表给出统一空态。
   if (!items.length) {
     return <div className="rounded-xl border border-dashed border-border px-4 py-6 text-center text-xs text-text-muted">{emptyText}</div>;
@@ -788,6 +789,7 @@ function GroupedModelGrid({ items, emptyText, renderItem, columns = "sm:grid-col
             <span className="rounded bg-surface-3 px-1.5 py-0.5 tabular-nums">
               {list.filter((item) => !item.disabled).length}{list.some((item) => item.disabled) ? `/${list.length}` : ""}
             </span>
+            {renderGroupHeader ? renderGroupHeader(provider, list) : null}
           </div>
           <div className={`grid grid-cols-1 gap-1.5 ${columns}`}>
             {list.map((item) => renderItem(item))}
@@ -935,6 +937,8 @@ export default function OptimizerClient() {
   const [preview, setPreview] = useState(null);
   // 生成预览时实际使用的候选范围，创建时复用，避免预览和写入范围不一致。
   const [previewRequest, setPreviewRequest] = useState(null);
+  // 预览中每个模型的手动排序序号：{ [model]: number }，只影响当前预览展示顺序。
+  const [previewOrder, setPreviewOrder] = useState({});
   // 授权组合搜索词。
   const [comboQuery, setComboQuery] = useState("");
   // 历史日志扫描范围，默认最近 3 个有归档的日志日。
@@ -964,6 +968,8 @@ export default function OptimizerClient() {
   const [issueSelections, setIssueSelections] = useState({});
   // 适配器默认配置草稿（Labs tab 的 Card B 用，顶层 useState，不能嵌套在 IIFE 里）。
   const [capAdapterDraft, setCapAdapterDraft] = useState({});
+  // 供应商配额总数映射：{ [provider]: number }，进入模型工具页时按需加载。
+  const [quotaTotals, setQuotaTotals] = useState(null);
   // 需要确认的是，前面是否已经 return 过？——React hooks 顺序必须稳定，不能在任何条件 return 之后加新 hooks。
   // 语言切换触发器：setLocaleTick 在 onLocaleChange 回调里被调用，强制组件 re-render。
   // 使用解构空值占位（[, setter]）是官网模块的一致模式，避免 ESLint 报"声明未使用"。
@@ -1747,6 +1753,8 @@ export default function OptimizerClient() {
   const clearPreview = () => {
     setPreview(null);
     setPreviewRequest(null);
+    // 手动排序序号随预览一起清空，重新生成后再从空开始。
+    setPreviewOrder({});
     // 未手动编辑的名称由后端按能力生成，条件变化后一并清理。
     if (!nameManuallyEdited) setComboName("");
   };
@@ -1810,6 +1818,8 @@ export default function OptimizerClient() {
     })
       .then((payload) => {
         setPreview(payload.preview);
+        // 新预览重置手动排序，避免沿用上一档的旧序号。
+        setPreviewOrder({});
         // 创建时沿用预览的目标能力、分数维度和候选范围。
         setPreviewRequest({
           targetCapability: "text",
@@ -2003,6 +2013,101 @@ export default function OptimizerClient() {
     return { cards, hiddenDisabledCount };
   }, [modelOptions, probeQuery, latestReachability, showDisabledProbe, capabilityScoresFor, locallyDisabled, data?.disabledModels]);
   const probeCards = probeView.cards;
+
+  // 屏蔽供应商的可选项：已配置账号的供应商 + 探针列表里出现的供应商，去重后按显示名排序。
+  const shieldProviderOptions = useMemo(() => {
+    const map = new Map();
+    for (const item of configuredProviders) {
+      const key = String(item.provider).toLowerCase();
+      if (key) map.set(key, { provider: item.provider, name: item.name || providerDisplayName(item.provider) });
+    }
+    for (const model of probeCards) {
+      const key = String(model.provider || "").toLowerCase();
+      if (key && !map.has(key)) map.set(key, { provider: key, name: providerDisplayName(key) });
+    }
+    return [...map.values()].sort((left, right) => left.name.localeCompare(right.name));
+  }, [configuredProviders, probeCards]);
+
+  // 屏蔽供应商集合：统一小写，供适配器候选和分数组合的本地即时过滤。
+  const shieldedProviderSet = useMemo(
+    () => new Set((settings?.shieldedProviders || []).map((provider) => String(provider).toLowerCase())),
+    [settings?.shieldedProviders],
+  );
+
+  // 切换某个供应商的屏蔽状态；变更进入设置草稿，由页面底部的保存按钮统一持久化。
+  const toggleShieldedProvider = (provider) => {
+    const key = String(provider).toLowerCase();
+    const current = settings?.shieldedProviders || [];
+    const next = current.includes(key) ? current.filter((item) => String(item).toLowerCase() !== key) : [...current, key];
+    updateSetting("shieldedProviders", next);
+  };
+
+  // 进入模型工具页时按需读取配额总数，命中缓存后几乎零成本；失败不阻塞面板。
+  useEffect(() => {
+    if (activeTab !== "labs" || quotaTotals) return;
+    let active = true;
+    request("/api/usage/quotas")
+      .then((payload) => {
+        if (!active) return;
+        const totals = new Map();
+        for (const connection of payload?.connections || []) {
+          const provider = String(connection.provider || "").toLowerCase();
+          if (!provider) continue;
+          // 明细行只用于展开展示，不参与总数，避免重复计入。
+          const total = (connection.quotas || [])
+            .filter((quota) => quota?.detailOnly !== true)
+            .reduce((sum, quota) => sum + (Number(quota?.total) || 0), 0);
+          totals.set(provider, (totals.get(provider) || 0) + total);
+        }
+        setQuotaTotals(Object.fromEntries(totals));
+      })
+      .catch(() => {
+        // 配额接口不可用时保持 null，界面回退为不展示积分列。
+      });
+    return () => { active = false; };
+  }, [activeTab, quotaTotals, request]);
+
+  // 读取某供应商的配额总数，缺失时返回 null 供界面隐藏积分列。
+  const providerQuotaTotal = (provider) => {
+    const key = String(provider || "").toLowerCase();
+    if (!key || !quotaTotals) return null;
+    const value = quotaTotals[key];
+    return Number.isFinite(value) ? value : null;
+  };
+
+  // 预览结果排序：供应商按配额总数从多到少，组内按手动序号升序（未填序号排最后），再按分数降序。
+  const previewReasonsSorted = useMemo(() => {
+    const reasons = preview?.reasons || [];
+    if (!reasons.length) return [];
+    // 先按供应商聚组，保留各组原始顺序。
+    const groups = new Map();
+    for (const reason of reasons) {
+      const provider = reason.provider || String(reason.model || "").split("/")[0] || "—";
+      if (!groups.has(provider)) groups.set(provider, []);
+      groups.get(provider).push(reason);
+    }
+    // 供应商排序：配额多者在前，无配额数据排最后，再按显示名稳定兜底。
+    const sortedProviders = [...groups.keys()].sort((left, right) => {
+      const leftQuota = providerQuotaTotal(left);
+      const rightQuota = providerQuotaTotal(right);
+      const leftNum = Number.isFinite(leftQuota) ? leftQuota : -1;
+      const rightNum = Number.isFinite(rightQuota) ? rightQuota : -1;
+      if (rightNum !== leftNum) return rightNum - leftNum;
+      return providerDisplayName(left).localeCompare(providerDisplayName(right));
+    });
+    // 组内排序：手动序号优先，未填或非法序号排最后，再按分数降序。
+    return sortedProviders.flatMap((provider) => {
+      const list = groups.get(provider);
+      return [...list].sort((left, right) => {
+        const leftOrder = previewOrder[left.model];
+        const rightOrder = previewOrder[right.model];
+        const leftNum = Number.isFinite(Number(leftOrder)) ? Number(leftOrder) : Number.MAX_SAFE_INTEGER;
+        const rightNum = Number.isFinite(Number(rightOrder)) ? Number(rightOrder) : Number.MAX_SAFE_INTEGER;
+        if (leftNum !== rightNum) return leftNum - rightNum;
+        return (right.score ?? 0) - (left.score ?? 0);
+      });
+    });
+  }, [preview?.reasons, quotaTotals, previewOrder]);
 
   // 运行记录和统计数据。
   const runs = data?.runs || [];
@@ -2756,6 +2861,42 @@ export default function OptimizerClient() {
             summary={`${probeCards.filter((model) => !model.disabled).length} ${translate("available models")}`}
           >
             <ScoreLegend />
+            {/* 屏蔽供应商：勾选后该供应商不再参与适配器默认模型和按分数生成组合。 */}
+            {shieldProviderOptions.length ? (
+              <div className="mb-3 rounded-xl border border-border-subtle bg-surface-2/40 p-3">
+                <div className="mb-2 flex items-center justify-between">
+                  <span className="text-[11px] font-medium text-text-muted">{translate("Shield providers from adapter defaults and score combos")}</span>
+                  <div className="flex items-center gap-2 text-[11px]">
+                    <button type="button" className="text-brand-500 hover:underline" onClick={() => updateSetting("shieldedProviders", shieldProviderOptions.map((item) => String(item.provider).toLowerCase()))}>
+                      {translate("Select all")}
+                    </button>
+                    <span className="text-border">|</span>
+                    <button type="button" className="text-text-muted hover:text-text-main" onClick={() => updateSetting("shieldedProviders", [])}>
+                      {translate("Clear")}
+                    </button>
+                  </div>
+                </div>
+                <div className="flex flex-wrap gap-1.5">
+                  {shieldProviderOptions.map((item) => {
+                    const checked = shieldedProviderSet.has(String(item.provider).toLowerCase());
+                    return (
+                      <label
+                        key={item.provider}
+                        className={`flex cursor-pointer items-center gap-1.5 rounded-full border px-2.5 py-1 text-[11px] ${checked ? "border-amber-500/40 bg-amber-500/10 text-amber-700" : "border-border bg-surface text-text-main hover:border-brand-500/40"}`}
+                      >
+                        <input
+                          type="checkbox"
+                          className="size-3.5 shrink-0 accent-amber-500"
+                          checked={checked}
+                          onChange={() => toggleShieldedProvider(item.provider)}
+                        />
+                        <span className="truncate">{item.name}</span>
+                      </label>
+                    );
+                  })}
+                </div>
+              </div>
+            ) : null}
             {/* 常驻错误条：错误码、原因、影响模型、重试和手动关闭，不自动消失。 */}
             {probeErrors.length ? (
               <div className="mb-3 space-y-1.5" role="alert" aria-label={translate("Probe errors")}>
@@ -2959,10 +3100,12 @@ export default function OptimizerClient() {
               // 候选：遍历 modelOptions 用 buildCapabilityScores fallback 拿到 vision/audio 分，≥ 50 的才进候选。
               const visionCandidates = modelOptions
                 .map((m) => ({ id: m.id, provider: m.provider || "", score: capabilityScoresFor(m.id, m.provider || "").vision, unreachable: isUnreachable(m.id) }))
+                .filter((c) => !shieldedProviderSet.has(String(c.provider).toLowerCase()))
                 .filter((c) => c.score != null && c.score >= 50)
                 .sort((a, b) => b.score - a.score);
               const audioCandidates = modelOptions
                 .map((m) => ({ id: m.id, provider: m.provider || "", score: capabilityScoresFor(m.id, m.provider || "").audio, unreachable: isUnreachable(m.id) }))
+                .filter((c) => !shieldedProviderSet.has(String(c.provider).toLowerCase()))
                 .filter((c) => c.score != null && c.score >= 50)
                 .sort((a, b) => b.score - a.score);
 
@@ -3241,18 +3384,47 @@ export default function OptimizerClient() {
                     </div>
                   ) : null}
                   {/* 生成结果与可达性探针一致：按供应商分组、多行多列，不设内部滚动条，随页面滚动。 */}
+                  <p className="text-[10px] leading-4 text-text-muted">{translate("Providers are ordered by quota total; a blank manual order falls back to score. The manual order only affects the preview display.")}</p>
                   <GroupedModelGrid
-                    items={(preview.reasons || []).map((reason) => ({
+                    items={previewReasonsSorted.map((reason) => ({
                       ...reason,
                       provider: reason.provider || String(reason.model || "").split("/")[0] || "—",
                     }))}
                     emptyText={translate("No models match the current tier; adjust the tier or candidate scope.")}
+                    sortGroups={() => 0}
+                    renderGroupHeader={(provider) => {
+                      const total = providerQuotaTotal(provider);
+                      return total != null ? (
+                        <span className="rounded-full border border-brand-500/20 bg-brand-500/5 px-1.5 py-0.5 tabular-nums text-[10px] text-brand-700 dark:text-brand-300" title={translate("Provider quota total from the quota tracker")}>
+                          {translate("Quota")} {total.toLocaleString()}
+                        </span>
+                      ) : null;
+                    }}
                     renderItem={(reason) => {
                       const selected = reason.selected !== false && preview.models?.includes(reason.model);
                       const leaf = reason.leafName || String(reason.model).split("/").slice(1).join("/") || reason.model;
                       return (
                         <div key={reason.model} className={`rounded-lg border p-2 text-[11px] text-text-main ${selected ? "border-brand-500/20 bg-brand-500/5" : "border-border-subtle bg-surface-2/30 opacity-75"}`}>
                           <div className="flex items-center gap-2">
+                            <input
+                              type="number"
+                              min="1"
+                              step="1"
+                              aria-label={translate("Manual sort order")}
+                              title={translate("Manual sort order (display only)")}
+                              value={previewOrder[reason.model] ?? ""}
+                              placeholder="—"
+                              onChange={(event) => {
+                                const raw = event.target.value;
+                                setPreviewOrder((current) => {
+                                  const next = { ...current };
+                                  if (raw === "") delete next[reason.model];
+                                  else next[reason.model] = raw;
+                                  return next;
+                                });
+                              }}
+                              className="h-6 w-10 shrink-0 rounded border border-border bg-surface px-1 text-center text-[10px] tabular-nums text-text-main"
+                            />
                             <input type="checkbox" className="size-3.5 shrink-0 accent-brand-500" checked={selected} onChange={() => togglePreviewModel(reason.model)} />
                             <span className="min-w-0 flex-1">
                               <span className="flex items-center gap-1.5">
@@ -3433,7 +3605,7 @@ export default function OptimizerClient() {
         isOpen={issuesOpen}
         onClose={() => setIssuesOpen(false)}
         title={translate("Generate policies for these providers")}
-        size="xl"
+        size="2xl"
         closeOnOverlay
         footer={
           <div className="flex w-full items-center justify-between gap-3">
@@ -3463,13 +3635,17 @@ export default function OptimizerClient() {
                   <span className="text-sm font-semibold text-text-main">{getProviderDisplayName(providerGroup.provider)}</span>
                   <Badge tone="neutral">{providerGroup.issues.length} {translate("issues")}</Badge>
                 </div>
-                <div className="divide-y divide-border-subtle/50">
-                  {providerGroup.issues.map((issue, index) => {
+                <div className="grid grid-cols-1 gap-2 p-3 md:grid-cols-2">
+                  {providerGroup.issues
+                    .map((issue, index) => ({ issue, index }))
+                    // 待观察(observe)建议排到最后，其余保持原有顺序稳定不变。
+                    .sort((a, b) => ((a.issue.defaultAction === "observe") ? 1 : 0) - ((b.issue.defaultAction === "observe") ? 1 : 0))
+                    .map(({ issue, index }) => {
                     const key = `${providerGroup.provider}|${index}`;
                     const sel = issueSelections[key] || { selected: false, action: issue.defaultAction || "avoid", weight: issue.defaultWeight || 30, priority: issue.defaultPriority || 100, cooldownSeconds: Number(issue.defaultCooldownSeconds) || 0 };
                     const tone = issue.source === "rate_limit" ? "amber" : issue.confidence === "high" ? "green" : "neutral";
                     return (
-                      <div key={index} className={`px-3 py-2.5 ${sel.selected ? "bg-brand-500/5" : ""}`}>
+                      <div key={index} className={`rounded-lg border px-3 py-2.5 ${sel.selected ? "border-brand-500/40 bg-brand-500/5" : "border-border-subtle"}`}>
                         <div className="flex items-start gap-2">
                           <input type="checkbox" className="mt-1 size-4 shrink-0 accent-brand-500" checked={sel.selected} onChange={(event) => toggleIssue(providerGroup.provider, index, { selected: event.target.checked })} />
                           <div className="min-w-0 flex-1">

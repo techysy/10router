@@ -82,6 +82,8 @@ export async function POST(request) {
     scoreTier: body.scoreTier,
     // 面板中手动编辑的模型评分覆盖评估记录和默认评分表。
     scoreOverrides: settings.modelScores,
+    // 被屏蔽的供应商不参与生成，过滤在组合生成器内按供应商执行。
+    shieldedProviders: settings.shieldedProviders,
     // 生成标准：只按档位过滤分数；每供应商上限和组合总上限仍可配置，手动勾选时由用户名单决定，不裁剪。
     maxPerProvider: manualSelectionProvided ? 0 : (body.maxPerProvider ?? settings.comboMaxModelsPerProvider),
     maxTotalModels: manualSelectionProvided ? 0 : (body.maxTotalModels ?? settings.comboMaxTotalModels),

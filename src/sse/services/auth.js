@@ -432,14 +432,17 @@ export async function getProviderCredentials(provider, excludeConnectionIds = nu
     // Filter out model-locked and excluded connections
     const isAntigravity = providerId === "antigravity";
     const agQuotaCache = isAntigravity && model ? getAntigravityQuotaCache() : null;
+    // 前置过滤生效统计：按跳过原因分别计数，最后输出一条 INFO 汇总，便于在 prod 终端确认过滤确实发生。
+    const prefilterSkipped = { excluded: 0, locked: 0, agBlocked: 0, reauth: 0, codex: 0 };
     const availableConnections = connections.filter(c => {
-      if (excludeSet.has(c.id)) return false;
-      if (isModelLockActive(c, model)) return false;
+      if (excludeSet.has(c.id)) { prefilterSkipped.excluded += 1; return false; }
+      if (isModelLockActive(c, model)) { prefilterSkipped.locked += 1; return false; }
       // Antigravity: skip if live quota exhausted for this model (family-aware lookup)
       if (isAntigravity && agQuotaCache) {
         const connQuotas = agQuotaCache.get(c.id);
         const quota = getAntigravityModelQuota(connQuotas, model) || connQuotas?.[model];
         if (quota && quota.remainingPercentage <= 0 && quota.resetAt && new Date(quota.resetAt).getTime() > Date.now()) {
+          prefilterSkipped.agBlocked += 1;
           log.info("AG_QUOTA", `${c.id?.slice(0, 8) || "unknown"} | CACHE_BLOCK ${model} — skip upstream until ${quota.resetAt}`);
           return false;
         }
@@ -447,16 +450,16 @@ export async function getProviderCredentials(provider, excludeConnectionIds = nu
       // Dead refresh token cooling down (needs-reauth). Timed, not permanent:
       // once the cooldown lapses the account is probed again, and a re-auth
       // clears the mark immediately — see accountFallback.isNeedsReauthCooling.
-      if (isNeedsReauthCooling(c)) return false;
+      if (isNeedsReauthCooling(c)) { prefilterSkipped.reauth += 1; return false; }
       // codex：账号勾选了 enabledModels 白名单时，按请求侧 id 过滤——[1m]
       // 变体与普通 id 是两个勾选位，后端会对没勾选长上下文的账号 400
       // （errorConfig 里 codex 专属规则负责换号）。
       const enabled = c.providerSpecificData?.enabledModels;
-      if (providerId === "codex" && Array.isArray(enabled) && enabled.length && requestedModel && !enabled.includes(requestedModel)) return false;
+      if (providerId === "codex" && Array.isArray(enabled) && enabled.length && requestedModel && !enabled.includes(requestedModel)) { prefilterSkipped.codex += 1; return false; }
       return true;
     });
 
-    log.debug("AUTH", `${provider} | available: ${availableConnections.length}/${connections.length}`);
+    log.info("AUTH", `${provider}${model ? ` | ${model}` : ""} | prefilter ${connections.length}→${availableConnections.length} (excluded=${prefilterSkipped.excluded}, locked=${prefilterSkipped.locked}, agBlocked=${prefilterSkipped.agBlocked}, reauth=${prefilterSkipped.reauth}, codex=${prefilterSkipped.codex})`);
     connections.forEach(c => {
       const excluded = excludeSet.has(c.id);
       const locked = isModelLockActive(c, model);

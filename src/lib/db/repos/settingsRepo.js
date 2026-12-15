@@ -42,6 +42,8 @@ export const DEFAULT_AUTO_OPTIMIZER = {
   probeBatchDelayMs: 300,
   // 用户手动编辑的模型评分：{ "provider/model": { composite, vision, audio } }，缺省时走评估记录或默认评分表。
   modelScores: {},
+  // 被屏蔽的供应商列表：这些供应商不参与适配器默认模型和按分数生成组合。
+  shieldedProviders: [],
   // 组合生成标准：只按档位（快速/高级/自动）过滤；供应商上限包含代表，总数是硬上限。
   comboMaxModelsPerProvider: 2,
   comboMaxTotalModels: 16,
@@ -297,6 +299,10 @@ export function normalizeAutoOptimizer(raw) {
   normalized.probeBatchDelayMs = normalizeBoundedNumber(input.probeBatchDelayMs, normalized.probeBatchDelayMs, 0, 5000);
   // 手动评分只保留合法模型键和 0～100 的数值，最多 500 个模型。
   normalized.modelScores = normalizeModelScores(input.modelScores);
+  // 屏蔽供应商只保留非空且去重的字符串。
+  if (Array.isArray(input.shieldedProviders)) {
+    normalized.shieldedProviders = [...new Set(input.shieldedProviders.filter((provider) => typeof provider === "string" && provider.trim()).map((provider) => provider.trim().toLowerCase()))];
+  }
   // 每个供应商最多入选模型数限制为 1 到 8。
   normalized.comboMaxModelsPerProvider = normalizeBoundedNumber(input.comboMaxModelsPerProvider, normalized.comboMaxModelsPerProvider, 1, 8);
   // 组合总模型数硬上限限制为 1 到 100。
