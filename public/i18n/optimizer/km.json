@@ -435,5 +435,7 @@
   "Each scheduled run calls the analysis model at most once (up to 1200 output tokens). With no AI model configured, only local rules run and no tokens are consumed.": "ការរត់តាមកាលវិភាគនីមួយៗហៅម៉ូដែលវិភាគយ៉ាងច្រើនម្តង (រហូតដល់ 1200 តូខេនចេញ)។ បើគ្មានម៉ូដែល AI មានតែច្បាប់ក្នុងម៉ាស៊ីន ហើយមិនប្រើតូខេន។",
   "Default 360 minutes (6 hours); minimum 15 minutes, maximum 10080 minutes (7 days). Longer intervals consume fewer tokens.": "លំនាំដើម 360 នាទី (6 ម៉ោង); អប្បបរមា 15 នាទី អតិបរមា 10080 នាទី (7 ថ្ងៃ)។ ចន្លោះវែងជាងប្រើតូខេនតិចជាង។",
   "Manual only": "ដោយដៃតែប៉ុណ្ណោះ",
-  "≈ {hours} h": "≈ {hours} ម៉ោង"
+  "≈ {hours} h": "≈ {hours} ម៉ោង",
+  "Collapse section": "បង្រួមផ្នែក",
+  "Expand section": "ពង្រីកផ្នែក"
 }

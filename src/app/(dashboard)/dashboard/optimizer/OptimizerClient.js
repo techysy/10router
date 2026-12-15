@@ -1,7 +1,7 @@
 "use client";
 
 // 自动优化面板：基础设置、请求策略、运行记录和模型工具。
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useId, useMemo, useRef, useState } from "react";
 // 组合页链接用于空状态引导。
 // 运行时国际化：translate 找不到 key 时原样返回。
 import { translate as translateRuntime, onLocaleChange } from "@/i18n/runtime";
@@ -411,25 +411,67 @@ function latestTextAssessments(assessments) {
 const inputClassName =
   "h-9 w-full rounded-lg border border-border bg-surface-2/60 px-3 text-sm text-text-main outline-none transition focus:border-brand-500/60 focus:ring-2 focus:ring-brand-500/10 disabled:cursor-not-allowed disabled:opacity-50";
 
-// 通用卡片容器。
-function Card({ title, description, icon, action, children }) {
+// 统一的可折叠卡片：默认展开，点击标题栏收起，只保留标题和一行摘要。
+function CollapsibleCard({ title, description, icon, action, summary, children }) {
+  // 是否展开；默认全部展开，避免用户进来就看到空白。
+  const [open, setOpen] = useState(true);
+  // 内容区和标题区的稳定 id，用于 aria-controls / aria-labelledby。
+  const contentId = useId();
+  const headingId = useId();
+  // 标题栏和右侧箭头共用同一个开合动作。
+  const toggle = () => setOpen((current) => !current);
   return (
     <section className="rounded-2xl border border-border bg-surface p-4 shadow-sm sm:p-5">
-      <div className="mb-4 flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
-        <div className="flex min-w-0 items-start gap-3">
+      <div className={`flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between ${open ? "mb-4" : ""}`}>
+        <div
+          role="button"
+          tabIndex={0}
+          className="flex min-w-0 cursor-pointer items-start gap-3 rounded-lg text-left outline-none focus-visible:ring-2 focus-visible:ring-brand-500/40"
+          aria-expanded={open}
+          aria-controls={contentId}
+          onClick={toggle}
+          onKeyDown={(event) => {
+            // 键盘 Enter/Space 与点击行为一致。
+            if (event.key === "Enter" || event.key === " ") {
+              event.preventDefault();
+              toggle();
+            }
+          }}
+        >
           {icon ? (
             <div className="flex size-9 shrink-0 items-center justify-center rounded-[10px] bg-surface-2 text-text-muted">
               <span className="material-symbols-outlined text-[20px]">{icon}</span>
             </div>
           ) : null}
           <div className="min-w-0">
-            <h2 className="text-base font-semibold text-text-main">{title}</h2>
-            {description ? <p className="mt-1 max-w-2xl text-xs leading-5 text-text-muted">{description}</p> : null}
+            <h2 id={headingId} className="text-base font-semibold text-text-main">{title}</h2>
+            {description ? (
+              <p className={`mt-1 max-w-2xl text-xs leading-5 text-text-muted ${open ? "" : "line-clamp-1"}`}>
+                {open ? description : (summary || description)}
+              </p>
+            ) : null}
           </div>
         </div>
-        {action ? <div className="flex shrink-0 flex-wrap items-center gap-2">{action}</div> : null}
+        <div className="flex shrink-0 flex-wrap items-center gap-2">
+          {action}
+          {/* 箭头仅做视觉提示，标题栏本身即可键盘操作（Enter/Space）。 */}
+          <button
+            type="button"
+            className="flex size-8 items-center justify-center rounded-lg text-text-muted outline-none transition hover:bg-surface-2 hover:text-text-main focus-visible:ring-2 focus-visible:ring-brand-500/40"
+            aria-expanded={open}
+            aria-controls={contentId}
+            aria-label={open ? translate("Collapse section") : translate("Expand section")}
+            title={open ? translate("Collapse section") : translate("Expand section")}
+            onClick={toggle}
+          >
+            <span className={`material-symbols-outlined text-[20px] transition-transform ${open ? "" : "-rotate-90"}`}>expand_more</span>
+          </button>
+        </div>
       </div>
-      {children}
+      {/* 收起时保留 DOM，避免丢失表单输入；hidden 同时让内容对辅助技术不可见。 */}
+      <div id={contentId} role="region" aria-labelledby={headingId} hidden={!open}>
+        {children}
+      </div>
     </section>
   );
 }
@@ -1848,11 +1890,12 @@ export default function OptimizerClient() {
 
       {activeTab === "general" ? (
         <div className="space-y-5">
-          <Card
+          <CollapsibleCard
             title={translate("AI Analysis and Automation")}
             icon="auto_graph"
             description={translate("Scheduled analysis of redacted logs generates suggestions. The AI master switch controls background scheduled analysis and temporary AI actions; it does not disable manual request policies and does not affect manual immediate analysis.")}
             action={<Badge tone={settings.enabled ? "brand" : "neutral"}>{settings.enabled ? translate("Scheduled analysis on") : translate("Scheduled analysis off")}</Badge>}
+            summary={`${settings.enabled ? translate("Scheduled analysis on") : translate("Scheduled analysis off")} · ${settings.analysisIntervalMinutes} ${translate("min")}`}
           >
             <div className="space-y-5">
               <div className={`rounded-xl border p-3 transition-colors ${settings.enabled ? "border-brand-500/30 bg-brand-500/5" : "border-border bg-surface-2/30"}`}>
@@ -1946,13 +1989,14 @@ export default function OptimizerClient() {
                 <div className="text-amber-600 dark:text-amber-400">{translate("Multi-instance deployments do not guarantee cross-process exclusion; run automatic writes only on a single-instance gateway.")}</div>
               </div>
             </div>
-          </Card>
+          </CollapsibleCard>
 
-          <Card
+          <CollapsibleCard
             title={translate("Authorization and Scope")}
             icon="shield"
             description={translate("The combo allowlist constrains both AI actions and manual rules. An empty allowlist means no combo is optimized; adapter switches only affect capacity adapter candidates.")}
             action={<Badge tone={authorizedComboNames.length ? "brand" : "amber"}>{translate("Authorized")} {authorizedComboNames.length}</Badge>}
+            summary={`${translate("Authorized")} ${authorizedComboNames.length}`}
           >
             <div className="mb-4 grid gap-3 md:grid-cols-2">
               <div className="rounded-xl border border-border-subtle p-3">
@@ -2031,7 +2075,7 @@ export default function OptimizerClient() {
               ) : null}
             </div>
             {settings.applyToCombos === false ? <p className="mt-2 text-[11px] text-amber-600">{translate("The combo candidate master switch is off, so the allowlist cannot be edited; turn it back on to keep using the current allowlist.")}</p> : null}
-          </Card>
+          </CollapsibleCard>
 
           <datalist id="optimizer-router-model-options">
             {modelOptions.map((model) => <option key={model.id} value={model.id} />)}
@@ -2042,7 +2086,7 @@ export default function OptimizerClient() {
 {activeTab === "rules" ? (
         <div className="space-y-5">
           {/* ===== Card A: 生成策略建议（弹窗式） ===== */}
-          <Card
+          <CollapsibleCard
             title={translate("Generate Policy Suggestions")}
             icon="auto_awesome"
             description={translate("Merge historical log signals and live rate-limit state into a checkable issue list per provider. Confirming converts them into policy rules.")}
@@ -2074,10 +2118,10 @@ export default function OptimizerClient() {
                 {translate("Unarchived dates are skipped automatically; up to 14 days.")}
               </p>
             </div>
-          </Card>
+          </CollapsibleCard>
 
           {/* ===== Card B: 当前供应商策略（只显示有 rules 的 provider） ===== */}
-          <Card
+          <CollapsibleCard
             title={translate("Current Provider Policies")}
             icon="groups"
             description={translate("Policies are configured per provider and apply to every model of that provider before a request; one provider keeps one aggregated policy. Changes take effect after saving.")}
@@ -2226,13 +2270,13 @@ export default function OptimizerClient() {
                 </div>
               );
             })()}
-          </Card>
+          </CollapsibleCard>
         </div>
       ) : null}
 
       {activeTab === "runs" ? (
         <div className="space-y-5">
-          <Card
+          <CollapsibleCard
             title={translate("Rate-limit Analysis and Summaries")}
             icon="analytics"
             description={translate("Only redacted aggregate statistics are given to the AI; the live console buffer is cleared only after the summary is persisted, while date archives, request details and usage records are kept.")}
@@ -2410,12 +2454,13 @@ export default function OptimizerClient() {
                 </div>
               ) : null}
             </div>
-          </Card>
+          </CollapsibleCard>
 
-          <Card
+          <CollapsibleCard
             title={translate("Automatic Temporary Actions")}
             icon="restore"
             description={translate("Analysis turns suggestions into temporary runtime actions. They affect pre-request ordering until they expire and never modify combo configuration.")}
+            summary={`${runtime.activeActions || 0} ${translate("Active actions")}`}
           >
             {/* 与请求策略规则的差异说明：避免用户误以为两处重复展示。 */}
             <div className="mb-3 space-y-1.5 rounded-xl border border-border-subtle bg-surface-2/40 px-3 py-2.5 text-[11px] leading-5 text-text-muted">
@@ -2468,18 +2513,19 @@ export default function OptimizerClient() {
                 </div>
               ) : null}
             </div>
-          </Card>
+          </CollapsibleCard>
         </div>
       ) : null}
 
       {activeTab === "labs" ? (
         <div className="space-y-5">
           {/* ===== Card A: 可达性探针 ===== */}
-          <Card
+          <CollapsibleCard
             title={translate("Reachability Probe")}
             icon="fact_check"
             description={translate("Sends one lightweight text request to each selected model to verify routing, auth and reachability. Records status (pass/fail/rate_limited/timeout) and latency only; no scores derived, no code/tool/vision/audio probes.")}
             action={<Badge tone="amber">{translate("Probe incurs real usage")}</Badge>}
+            summary={`${probeCards.filter((model) => !model.disabled).length} ${translate("available models")}`}
           >
             <ScoreLegend />
             {/* 常驻错误条：错误码、原因、影响模型、重试和手动关闭，不自动消失。 */}
@@ -2646,10 +2692,10 @@ export default function OptimizerClient() {
               ) : null}
               <span className="text-[11px] leading-5 text-text-muted">{translate("One lightweight text request per selected model; results update on the same cards.")}</span>
             </div>
-          </Card>
+          </CollapsibleCard>
 
           {/* ===== Card B: 适配器默认配置（vision + audio） ===== */}
-          <Card
+          <CollapsibleCard
             title={translate("Adapter Default Models")}
             icon="tune"
             description={translate("Configure default model pools for vision and audio adapters. Candidates come from the built-in base score table; any model can be added with the + button.")}
@@ -2781,10 +2827,10 @@ export default function OptimizerClient() {
                 </div>
               );
             })()}
-          </Card>
+          </CollapsibleCard>
 
           {/* ===== Card C: 按分数生成组合（快速/高级/自动） ===== */}
-          <Card
+          <CollapsibleCard
             title={translate("Generate Combos by Score")}
             icon="auto_awesome"
             description={translate('Picks models by assessment score and drafts three tiers: minimal, balanced, full. Preview never writes to the database; only "Create" saves.')}
@@ -2968,7 +3014,7 @@ export default function OptimizerClient() {
                 </div>
               )}
             </div>
-          </Card>
+          </CollapsibleCard>
         </div>
       ) : null}
 

@@ -557,5 +557,7 @@
   "Each scheduled run calls the analysis model at most once (up to 1200 output tokens). With no AI model configured, only local rules run and no tokens are consumed.": "每次定時分析最多呼叫 1 次分析模型（輸出上限 1200 tokens）；未設定 AI 模型時只執行本機規則，不消耗 token。",
   "Default 360 minutes (6 hours); minimum 15 minutes, maximum 10080 minutes (7 days). Longer intervals consume fewer tokens.": "預設 360 分鐘（6 小時）；最小 15 分鐘，最大 10080 分鐘（7 天）。間隔越長消耗越少。",
   "Manual only": "僅手動",
-  "≈ {hours} h": "≈ {hours} 小時"
+  "≈ {hours} h": "≈ {hours} 小時",
+  "Collapse section": "收合面板",
+  "Expand section": "展開面板"
 }

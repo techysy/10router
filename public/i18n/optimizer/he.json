@@ -435,5 +435,7 @@
   "Each scheduled run calls the analysis model at most once (up to 1200 output tokens). With no AI model configured, only local rules run and no tokens are consumed.": "כל הרצה מתוזמנת קוראת למודל הניתוח לכל היותר פעם אחת (עד 1200 טוקני פלט). ללא מודל AI פועלים רק כללים מקומיים ולא נצרכים טוקנים.",
   "Default 360 minutes (6 hours); minimum 15 minutes, maximum 10080 minutes (7 days). Longer intervals consume fewer tokens.": "ברירת מחדל 360 דקות (6 שעות); מינימום 15 דקות, מקסימום 10080 דקות (7 ימים). מרווח ארוך יותר צורך פחות טוקנים.",
   "Manual only": "ידני בלבד",
-  "≈ {hours} h": "≈ {hours} ש׳"
+  "≈ {hours} h": "≈ {hours} ש׳",
+  "Collapse section": "כווץ קטע",
+  "Expand section": "הרחב קטע"
 }

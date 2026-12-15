@@ -435,5 +435,7 @@
   "Each scheduled run calls the analysis model at most once (up to 1200 output tokens). With no AI model configured, only local rules run and no tokens are consumed.": "การรันตามกำหนดแต่ละครั้งเรียกโมเดลวิเคราะห์ไม่เกินหนึ่งครั้ง (เอาต์พุตสูงสุด 1200 โทเคน) หากไม่ตั้งค่าโมเดล AI จะรันกฎภายในเท่านั้นและไม่ใช้โทเคน",
   "Default 360 minutes (6 hours); minimum 15 minutes, maximum 10080 minutes (7 days). Longer intervals consume fewer tokens.": "ค่าเริ่มต้น 360 นาที (6 ชั่วโมง); ต่ำสุด 15 นาที สูงสุด 10080 นาที (7 วัน) ยิ่งช่วงยาวยิ่งใช้โทเคนน้อยลง",
   "Manual only": "แมนวลเท่านั้น",
-  "≈ {hours} h": "≈ {hours} ชม."
+  "≈ {hours} h": "≈ {hours} ชม.",
+  "Collapse section": "ย่อส่วน",
+  "Expand section": "ขยายส่วน"
 }

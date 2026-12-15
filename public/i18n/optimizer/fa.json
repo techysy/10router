@@ -435,5 +435,7 @@
   "Each scheduled run calls the analysis model at most once (up to 1200 output tokens). With no AI model configured, only local rules run and no tokens are consumed.": "هر اجرای زمان‌بندی‌شده حداکثر یک بار مدل تحلیل را فراخوانی می‌کند (حداکثر ۱۲۰۰ توکن خروجی). بدون مدل AI فقط قواعد محلی اجرا می‌شود و توکنی مصرف نمی‌شود.",
   "Default 360 minutes (6 hours); minimum 15 minutes, maximum 10080 minutes (7 days). Longer intervals consume fewer tokens.": "پیش‌فرض ۳۶۰ دقیقه (۶ ساعت)؛ حداقل ۱۵ دقیقه، حداکثر ۱۰۰۸۰ دقیقه (۷ روز). فاصله طولانی‌تر توکن کمتری مصرف می‌کند.",
   "Manual only": "فقط دستی",
-  "≈ {hours} h": "≈ {hours} ساعت"
+  "≈ {hours} h": "≈ {hours} ساعت",
+  "Collapse section": "بخش را جمع کن",
+  "Expand section": "بخش را باز کن"
 }

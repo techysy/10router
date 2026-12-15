@@ -435,5 +435,7 @@
   "Each scheduled run calls the analysis model at most once (up to 1200 output tokens). With no AI model configured, only local rules run and no tokens are consumed.": "Bawat naka-iskedyul na pagtakbo ay tumatawag sa modelo ng pagsusuri nang hindi hihigit sa isang beses (hanggang 1200 output token). Kung walang AI model, lokal na patakaran lang ang tumatakbo at walang token na nagagamit.",
   "Default 360 minutes (6 hours); minimum 15 minutes, maximum 10080 minutes (7 days). Longer intervals consume fewer tokens.": "Default 360 minuto (6 oras); minimum 15 minuto, maximum 10080 minuto (7 araw). Mas mahabang agwat, mas kaunting token.",
   "Manual only": "Manwal lamang",
-  "≈ {hours} h": "≈ {hours} oras"
+  "≈ {hours} h": "≈ {hours} oras",
+  "Collapse section": "I-collapse ang seksyon",
+  "Expand section": "I-expand ang seksyon"
 }
