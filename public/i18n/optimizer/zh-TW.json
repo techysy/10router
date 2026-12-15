@@ -606,5 +606,10 @@
   "Rate limit (temporary exclusion) · {provider}": "限流（臨時排除） · {provider}",
   "Exclude completely (no fallback) · {provider}": "完全排除（不進備援） · {provider}",
   "No models match the current tier; adjust the tier or candidate scope.": "目前級別沒有符合條件的模型；請調整級別或候選範圍。",
-  "Estimated from the live signal; 0 follows it automatically.": "依即時訊號估算；0 表示自動跟隨。"
+  "Estimated from the live signal; 0 follows it automatically.": "依即時訊號估算；0 表示自動跟隨。",
+  "Members of the selected combo will be overwritten by this preview; name and other settings stay unchanged. Only text/general combos are listed.": "所選組合的成員會被本次預覽完整覆蓋，名稱和其他設定保持不變；下拉只列出文字/通用組合。",
+  "Media combo, not updatable": "媒體組合，不可更新",
+  "This combo is marked as a media combo (image/audio/video or another non-text kind), so the optimizer cannot overwrite it. Choose a text/general combo.": "該組合帶有媒體能力標記（圖片/音訊/影片或其他非文字類型），優化器不能覆蓋它的成員。請選擇文字/通用組合。",
+  "Media combos cannot be updated by the optimizer; choose a text/general combo": "優化器不能更新媒體組合；請選擇文字/通用組合",
+  "Update not allowed": "不允許更新"
 }

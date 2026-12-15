@@ -606,5 +606,10 @@
   "Rate limit (temporary exclusion) · {provider}": "レート制限（一時除外） · {provider}",
   "Exclude completely (no fallback) · {provider}": "完全除外（フォールバックなし） · {provider}",
   "No models match the current tier; adjust the tier or candidate scope.": "現在の段階に該当するモデルがありません。段階または候補範囲を調整してください。",
-  "Estimated from the live signal; 0 follows it automatically.": "リアルタイムシグナルから推定します。0 は自動追従です。"
+  "Estimated from the live signal; 0 follows it automatically.": "リアルタイムシグナルから推定します。0 は自動追従です。",
+  "Members of the selected combo will be overwritten by this preview; name and other settings stay unchanged. Only text/general combos are listed.": "選択したコンボのメンバーはこのプレビューで完全に置き換えられます（名前とその他の設定は変更されません）。テキスト/汎用コンボのみ表示します。",
+  "Media combo, not updatable": "メディアコンボ（更新不可）",
+  "This combo is marked as a media combo (image/audio/video or another non-text kind), so the optimizer cannot overwrite it. Choose a text/general combo.": "このコンボはメディア（画像/音声/動画など非テキスト）として登録されているため、オプティマイザーでメンバーを上書きできません。テキスト/汎用コンボを選択してください。",
+  "Media combos cannot be updated by the optimizer; choose a text/general combo": "メディアコンボはオプティマイザーで更新できません。テキスト/汎用コンボを選択してください",
+  "Update not allowed": "更新は許可されていません"
 }
