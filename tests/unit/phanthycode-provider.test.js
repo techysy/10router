@@ -46,7 +46,18 @@ describe("PhanthyCode registry", () => {
     expect(PROVIDER_OAUTH["phanthycode"]).toEqual(entry.oauth);
     expect(PROVIDERS["phanthycode"].format).toBe("claude");
     expect(entry.models.map((m) => m.id)).toContain("Phai-A1");
-    expect(entry.models).toHaveLength(18);
+    expect(entry.models).toHaveLength(19);
+  });
+
+  it("keeps the published credit multiplier on the registry rows", () => {
+    // The detail page and the model picker render their multiplier badges
+    // straight off the registry entry — dropping the field here left the
+    // whole roster badge-less until a live catalogue landed.
+    const byId = Object.fromEntries(entry.models.map((m) => [m.id, m]));
+    expect(byId["kimi-k3"].rateMultiplier).toBe(1);
+    expect(byId["Phano-6.3a"].rateMultiplier).toBe(1.33);
+    expect(byId["Phai-A1"].rateMultiplier).toBe(0);
+    expect(byId["Phanthy-fast"].promotion?.badge?.zh).toBe("限时免费");
   });
 
   it("points both Get API Key entry points at the referral landing page", () => {

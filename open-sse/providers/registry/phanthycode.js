@@ -53,7 +53,16 @@ export default {
     timeoutMs: 120000,
   },
   passthroughModels: true,
-  models: PHANTHYCODE_CONFIG.models.map(({ id, name }) => ({ id, name })),
+  // Keep the published credit multiplier on the row: the detail page and
+  // the model picker render their `rateMultiplier` / `promotion` badges
+  // straight off the registry entry, so dropping the fields here would
+  // leave the static roster badge-less until a live catalog lands.
+  models: PHANTHYCODE_CONFIG.models.map((model) => ({
+    id: model.id,
+    name: model.name,
+    rateMultiplier: model.rateMultiplier,
+    ...(model.promotion ? { promotion: model.promotion } : {}),
+  })),
   oauth: {
     clientId: "phanthy-code-cli",
     authorizeUrl: "https://code.phanthy.com/oauth/authorize",

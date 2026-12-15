@@ -8,14 +8,21 @@
  * failure rather than guessing. Context window falls back
  * context_window → context_window_tokens → contextWindow (integers in
  * 16000..10000000 only), then to the static spec. Rows without an id are
- * dropped. Per-credential 1h cache + in-flight coalescing, same shape as
- * deepaiModels.js; any failure degrades to the static catalogue with
- * fetched: false (failures are not cached).
+ * dropped. `pricing` becomes the credit multiplier the dashboard badges
+ * render (see pricingFieldsOf below). Per-credential 1h cache + in-flight
+ * coalescing, same shape as deepaiModels.js; any failure degrades to the
+ * static catalogue with fetched: false (failures are not cached).
  */
 
 import { createHash } from "crypto";
 
-import { PHANTHYCODE_CONFIG, PHANTHYCODE_MODELS } from "../config/phanthycode.js";
+import {
+  PHANTHYCODE_CONFIG,
+  PHANTHYCODE_LIMITED_TIME_FREE_VERSION,
+  PHANTHYCODE_MODELS,
+  phanthyCodeLimitedTimeFreePromotion,
+  phanthyCodeRateMultiplier,
+} from "../config/phanthycode.js";
 import { phanthyDataRequest } from "../shared/phanthycode/auth.js";
 
 const CACHE_TTL_MS = 60 * 60 * 1000; // 1h
@@ -73,9 +80,41 @@ export function normalizePhanthyCodeModels(body) {
       name: row.label || row.alias || row.name || fallback?.name || id,
       contextWindow: contextWindowOf(row) ?? fallback?.contextWindow,
       maxOutput: maxOutputOf(row) ?? fallback?.maxOutput ?? 128000,
+      ...pricingFieldsOf(row),
     });
   }
   return models.length ? models : null;
+}
+
+/**
+ * Pricing → badge fields.
+ *
+ * Upstream publishes credits, not multipliers: the official picker divides
+ * the input credits by 3000 (see config/phanthycode.js). The dashboard
+ * shows that ratio as the `rateMultiplier` badge.
+ *
+ *   - no pricing object  → rateMultiplier null (官网「价格暂不可用」) — the
+ *     row gets NO badge; inventing a 0 here would claim the model is free.
+ *   - input credits 0    → rateMultiplier 0 = a genuine free tier (upstream
+ *     tier "free"), the green `free` badge.
+ *   - pricing_version === "limited_time_free" → the free ride is temporary
+ *     (官网「限时免费」); it carries a promotion badge so the tooltip says
+ *     so instead of reading as a lasting property.
+ *
+ * `originalRateMultiplier` stays null: PhanthyCode publishes no original
+ * (pre-discount) price, so there is nothing to show.
+ */
+function pricingFieldsOf(row) {
+  const pricing = row?.pricing && typeof row.pricing === "object" ? row.pricing : null;
+  if (!pricing) {
+    return { rateMultiplier: null, originalRateMultiplier: null, promotion: null };
+  }
+  const limitedTimeFree = pricing.pricing_version === PHANTHYCODE_LIMITED_TIME_FREE_VERSION;
+  return {
+    rateMultiplier: phanthyCodeRateMultiplier(pricing.input_credits_per_million_tokens),
+    originalRateMultiplier: null,
+    promotion: limitedTimeFree ? phanthyCodeLimitedTimeFreePromotion() : null,
+  };
 }
 
 const staticResult = () => ({ models: PHANTHYCODE_MODELS.map((model) => ({ ...model })), fetched: false });
