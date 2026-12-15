@@ -292,12 +292,52 @@ const SCORE_DIMENSION = "composite";
 
 // 规则动作的名称和实际路由语义。
 const RULE_ACTIONS = {
-  prefer: { label: "Prefer", description: "Increase ranking weight for matching models; higher number = earlier" },
-  avoid: { label: "Demote", description: "Lower ranking weight; higher number = later" },
-  exclude: { label: "Exclude from primary", description: "Fallback-only when alternatives exist; still used if all fail" },
-  observe: { label: "Observe only", description: "Records a rule match without changing candidate order" },
-  rateLimit: { label: "Rate limit", description: "Exclude entirely during cooldown; respects upstream Retry-After" },
+  prefer: { label: "Prefer", description: "Subtracts the sorting weight: a higher weight moves matching models earlier." },
+  avoid: { label: "Demote", description: "Adds the sorting weight: a higher weight moves matching models later." },
+  exclude: { label: "Exclude from primary", description: "Fallback-only when alternatives exist; still used if every candidate fails." },
+  observe: { label: "Observe only", description: "Records a rule match without changing candidate order." },
+  // 语义是二值完全排除（首选与兜底都不进），直到停用规则；不是限速/延迟参数，weight 对该动作无效。
+  rateLimit: { label: "Exclude completely (no fallback)", description: "Removes matching models from both primary and fallback entirely until the rule is disabled; it does not throttle, delay or retry requests." },
 };
+
+// 只有 prefer/avoid 的 weight 会参与排序；其他动作保存的 weight 不生效，也不在界面展示。
+function actionUsesWeight(action) {
+  return action === "prefer" || action === "avoid";
+}
+
+// 在注册表里按 id/alias 查供应商条目，用于显示名和下拉选项。
+function findProviderEntry(pid) {
+  if (!pid || pid === "__global__") return null;
+  return REGISTRY.find((entry) => entry.id === pid || entry.alias === pid || (entry.aliases && entry.aliases.includes(pid))) || null;
+}
+
+// 供应商显示名：注册表的 display.name 是唯一来源，查不到时回退到 id。
+function providerDisplayName(pid) {
+  if (!pid || pid === "__global__") return pid;
+  const entry = findProviderEntry(pid);
+  return entry?.display?.name || entry?.name || pid;
+}
+
+// 供应商下拉选项：内置注册表里的已知供应商，按显示名排序。
+const PROVIDER_OPTIONS = REGISTRY
+  .filter((entry) => entry && typeof entry.id === "string" && entry.id)
+  .map((entry) => ({ id: entry.id, name: entry.display?.name || entry.name || entry.id }))
+  .sort((a, b) => a.name.localeCompare(b.name));
+
+// 规则/新增弹窗共用的供应商下拉：只允许从已知供应商里选，历史值不在注册表时保留原值避免静默清空。
+function ProviderSelect({ value, onChange, ariaLabel }) {
+  const current = typeof value === "string" ? value : "";
+  const known = PROVIDER_OPTIONS.some((option) => option.id === current);
+  return (
+    <select aria-label={ariaLabel} className={inputClassName} value={current} onChange={(event) => onChange(event.target.value)}>
+      <option value="">{translate("Select a provider…")}</option>
+      {current && !known ? <option value={current}>{providerDisplayName(current)}</option> : null}
+      {PROVIDER_OPTIONS.map((option) => (
+        <option key={option.id} value={option.id}>{option.name}</option>
+      ))}
+    </select>
+  );
+}
 
 // 规则来源的中文标签。
 const RULE_SOURCE_LABELS = {
@@ -851,6 +891,8 @@ export default function OptimizerClient() {
   const [adoptedHistory, setAdoptedHistory] = useState([]);
   // 已展开高级参数的规则 ID。
   const [expandedRules, setExpandedRules] = useState([]);
+  // 新增手动规则弹窗的草稿；null 表示关闭，确认后才写入规则列表。
+  const [ruleDraft, setRuleDraft] = useState(null);
   // 相对时间在挂载后取得浏览器时钟，并每分钟刷新一次。
   const [clock, setClock] = useState(null);
   // 分组视图中已展开的供应商卡片 key。
@@ -1036,24 +1078,39 @@ export default function OptimizerClient() {
     updateSetting("rules", rules);
   };
 
-  // 新增一条规则，默认值与旧版编辑器保持一致；provider 为空时会在 Card B 的「手动规则」分组显示。
+  // 打开新增规则弹窗；确认前不写入草稿，避免误点后留下空规则。
   const addRule = () => {
     const rules = settings.rules || [];
+    setRuleDraft({
+      name: `${translate("Custom rule")} ${rules.length + 1}`,
+      provider: "",
+      action: "prefer",
+      weight: 20,
+    });
+  };
+
+  // 确认新增：供应商必选，空 provider 的规则不会匹配任何模型。
+  const confirmAddRule = () => {
+    if (!ruleDraft?.provider) return;
+    const rules = settings.rules || [];
+    const action = ruleDraft.action;
     updateSetting("rules", [
       ...rules,
       {
         id: createRuleId("manual"),
-        name: `${translate("Custom rule")} ${rules.length + 1}`,
+        name: ruleDraft.name.trim() || `${translate("Custom rule")} ${rules.length + 1}`,
         enabled: true,
-        action: "prefer",
-        provider: "",
+        action,
+        provider: ruleDraft.provider,
         capabilities: [],
-        weight: 20,
+        // 非 prefer/avoid 不使用权重，落库为 0，避免再出现无意义的“强度 50”。
+        weight: actionUsesWeight(action) ? Math.max(0, Math.min(100, Number(ruleDraft.weight) || 0)) : 0,
         priority: 100,
         source: "manual",
         reason: "",
       },
     ]);
+    setRuleDraft(null);
   };
 
   // 打开"生成策略"弹窗：调用 /api/optimizer/issues 合并历史和实时限流。
@@ -1113,7 +1170,8 @@ export default function OptimizerClient() {
           action: selection.action,
           provider: providerGroup.provider,
           capabilities: [],
-          weight: selection.weight ?? 30,
+          // 只有 prefer/avoid 的权重参与排序；限流等二值动作不再保存无效权重。
+          weight: actionUsesWeight(selection.action) ? (selection.weight ?? 30) : 0,
           priority: selection.priority ?? 100,
           source: "history",
           reason: issue.title,
@@ -1853,12 +1911,8 @@ export default function OptimizerClient() {
   // 标签只统计当前进程确实可能在执行的分析；中断遗留记录单独标识。
   const runningRuns = runs.filter((run) => run.status === "running" && (run.type !== "analysis" || (runtime.analysisRunning && run.id === latestRunningAnalysisId)));
 
-  // 用供应商 id 在 REGISTRY 查友好名；查不到 fallback 到 id。
-  const getProviderDisplayName = (pid) => {
-    if (!pid || pid === "__global__") return pid;
-    const m = REGISTRY.find((e) => e.id === pid || e.alias === pid || (e.aliases && e.aliases.includes(pid)));
-    return m?.name || pid;
-  };
+  // 用供应商 id 在注册表查友好名；模块级 helper 统一处理 id/alias/display.name。
+  const getProviderDisplayName = providerDisplayName;
 
   // 语言切换订阅：切换后 setLocaleTick 触发 re-render，所有 translate() 重新求值。
   useEffect(() => {
@@ -2228,7 +2282,8 @@ export default function OptimizerClient() {
                             {/* 折叠态直接显示前两条规则的名称、动作和权重，超出部分用 +N 提示。 */}
                             {group.rules.slice(0, 2).map((rule) => (
                               <span key={rule.id} className="mr-2 inline-block">
-                                {localizeServerMessage(rule.name) || translate("Unnamed rule")} · {translate(RULE_ACTIONS[rule.action]?.label) || rule.action} · {translate("Weight")} {rule.weight ?? 70}
+                                {localizeServerMessage(rule.name) || translate("Unnamed rule")} · {translate(RULE_ACTIONS[rule.action]?.label) || rule.action}
+                                {actionUsesWeight(rule.action) ? ` · ${translate("Sorting weight")} ${Math.abs(Number(rule.weight) || 0)}` : ""}
                               </span>
                             ))}
                             {group.rules.length > 2 ? <span>+{group.rules.length - 2}</span> : null}
@@ -2237,7 +2292,7 @@ export default function OptimizerClient() {
                         {cardExpanded ? (
                           <div className="space-y-2 border-t border-border-subtle px-4 py-3">
                             {group.rules.map((rule, ruleIndex) => {
-                              const weightedAction = rule.action === "prefer" || rule.action === "avoid";
+                              const weightedAction = actionUsesWeight(rule.action);
                               // 规则卡片默认只显示简要摘要，点击「详细」才展开完整配置。
                               const ruleExpanded = expandedRules.includes(rule.id);
                               return (
@@ -2265,25 +2320,30 @@ export default function OptimizerClient() {
                                   {/* 详细区：点击「详细」后才显示具体配置字段。 */}
                                   {ruleExpanded ? (
                                     <>
-                                      <div className="mt-2 grid gap-2 sm:grid-cols-3">
-                                      {/* provider 输入框：纯 provider 级匹配。 */}
-                                      <Field label={translate("Target provider")}>
-                                        <input
-                                          className={inputClassName}
-                                          placeholder={translate("e.g. openai")}
+                                      <div className="mt-2 grid gap-2 sm:grid-cols-5">
+                                      {/* provider 下拉：只从已知供应商里选，避免手输拼写错误。 */}
+                                      <Field className="sm:col-span-2" label={translate("Target provider")}>
+                                        <ProviderSelect
+                                          ariaLabel={translate("Target provider")}
                                           value={rule.provider || ""}
-                                          onChange={(event) => updateRule(rule.id, { provider: event.target.value.trim().toLowerCase() })}
+                                          onChange={(provider) => updateRule(rule.id, { provider })}
                                         />
                                       </Field>
-                                      <Field label={translate("Action")}>
+                                      <Field className="sm:col-span-3" label={translate("Action")}>
                                         <select className={inputClassName} value={rule.action} onChange={(event) => updateRule(rule.id, { action: event.target.value })}>
                                           {Object.entries(RULE_ACTIONS).map(([value, meta]) => <option key={value} value={value}>{translate(meta.label)}</option>)}
                                         </select>
                                       </Field>
-                                      <Field label={translate("Weight")} hint={weightedAction ? translate("0～100") : translate("Not used by this action")}>
-                                        <input type="number" min="0" max="100" className={inputClassName} disabled={!weightedAction} value={Math.abs(Number(rule.weight) || 0)} onChange={(event) => updateRule(rule.id, { weight: Math.max(0, Math.min(100, Number(event.target.value))) })} />
-                                      </Field>
+                                      {/* 只有 prefer/avoid 使用排序权重；其余动作不显示无意义的强度字段。 */}
+                                      {weightedAction ? (
+                                        <Field className="sm:col-span-5" label={translate("Sorting weight (0–100)")} hint={translate("50 means a 50-point score shift; Prefer moves matching models earlier, Demote moves them later.")}>
+                                          <input type="number" min="0" max="100" className={inputClassName} value={Math.abs(Number(rule.weight) || 0)} onChange={(event) => updateRule(rule.id, { weight: Math.max(0, Math.min(100, Number(event.target.value))) })} />
+                                        </Field>
+                                      ) : null}
                                     </div>
+                                    {!weightedAction ? (
+                                      <p className="mt-2 text-[11px] leading-5 text-text-muted">{translate(RULE_ACTIONS[rule.action]?.description)}</p>
+                                    ) : null}
                                     </>
                                   ) : null}
                                   {rule.action === "observe" ? (
@@ -3153,6 +3213,72 @@ export default function OptimizerClient() {
         ) : null}
       </Modal>
 
+      {/* ===== 新增手动规则弹窗 ===== */}
+      <Modal
+        isOpen={Boolean(ruleDraft)}
+        onClose={() => setRuleDraft(null)}
+        title={translate("Add Manual Rule")}
+        size="lg"
+        closeOnOverlay
+        footer={
+          <div className="flex w-full flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
+            <span className="text-[11px] text-text-muted">{translate("A rule only matches models of the selected provider; changes take effect after saving.")}</span>
+            <div className="flex shrink-0 gap-2 sm:justify-end">
+              <Button size="sm" variant="ghost" onClick={() => setRuleDraft(null)}>{translate("Cancel")}</Button>
+              <Button size="sm" icon="add" disabled={!ruleDraft?.provider} onClick={confirmAddRule}>{translate("Add rule")}</Button>
+            </div>
+          </div>
+        }
+      >
+        {ruleDraft ? (
+          <div className="space-y-3">
+            <Field label={translate("Rule name")}>
+              <input
+                aria-label={translate("Rule name")}
+                className={inputClassName}
+                value={ruleDraft.name}
+                onChange={(event) => setRuleDraft((current) => ({ ...current, name: event.target.value }))}
+              />
+            </Field>
+            <Field label={translate("Target provider")} hint={translate("Only known providers from the built-in registry are listed; a rule matches models by provider.")}>
+              <ProviderSelect
+                ariaLabel={translate("Target provider")}
+                value={ruleDraft.provider}
+                onChange={(provider) => setRuleDraft((current) => ({ ...current, provider }))}
+              />
+            </Field>
+            <Field label={translate("Action")} hint={translate(RULE_ACTIONS[ruleDraft.action]?.description)}>
+              <select
+                aria-label={translate("Action")}
+                className={inputClassName}
+                value={ruleDraft.action}
+                onChange={(event) => setRuleDraft((current) => ({ ...current, action: event.target.value }))}
+              >
+                {Object.entries(RULE_ACTIONS).map(([value, meta]) => <option key={value} value={value}>{translate(meta.label)}</option>)}
+              </select>
+            </Field>
+            {actionUsesWeight(ruleDraft.action) ? (
+              <Field label={translate("Sorting weight (0–100)")} hint={translate("50 means a 50-point score shift; Prefer moves matching models earlier, Demote moves them later.")}>
+                <input
+                  aria-label={translate("Sorting weight (0–100)")}
+                  type="number"
+                  min="0"
+                  max="100"
+                  className={inputClassName}
+                  value={ruleDraft.weight}
+                  onChange={(event) => setRuleDraft((current) => ({ ...current, weight: Math.max(0, Math.min(100, Number(event.target.value) || 0)) }))}
+                />
+              </Field>
+            ) : (
+              <p className="text-[11px] leading-5 text-text-muted">{translate("This action does not use a sorting weight.")}</p>
+            )}
+            {!ruleDraft.provider ? (
+              <p className="text-[11px] leading-5 text-amber-600">{translate("Select a provider to enable Add rule; a rule without a provider never matches a model.")}</p>
+            ) : null}
+          </div>
+        ) : null}
+      </Modal>
+
       {/* ===== 生成策略弹窗 ===== */}
       <Modal
         isOpen={issuesOpen}
@@ -3214,8 +3340,15 @@ export default function OptimizerClient() {
                                     <option key={value} value={value}>{translate(meta.label)}</option>
                                   ))}
                                 </select>
-                                <span className="ml-2 text-[11px] text-text-muted">{translate("Weight:")}</span>
-                                <input type="number" min="0" max="100" className={inputClassName.replace("h-9", "h-8") + " w-20"} value={sel.weight} onChange={(event) => toggleIssue(providerGroup.provider, index, { weight: Math.max(0, Math.min(100, Number(event.target.value) || 0)) })} />
+                                {/* 只有 prefer/avoid 使用排序权重；限流等二值动作直接说明语义。 */}
+                                {actionUsesWeight(sel.action) ? (
+                                  <>
+                                    <span className="ml-2 text-[11px] text-text-muted">{translate("Sorting weight:")}</span>
+                                    <input type="number" min="0" max="100" aria-label={translate("Sorting weight")} className={inputClassName.replace("h-9", "h-8") + " w-20"} value={sel.weight} onChange={(event) => toggleIssue(providerGroup.provider, index, { weight: Math.max(0, Math.min(100, Number(event.target.value) || 0)) })} />
+                                  </>
+                                ) : (
+                                  <span className="ml-2 text-[11px] leading-5 text-text-muted">{translate(RULE_ACTIONS[sel.action]?.description)}</span>
+                                )}
                               </div>
                             ) : null}
                           </div>

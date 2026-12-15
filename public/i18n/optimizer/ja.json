@@ -572,5 +572,21 @@
   "Update combo {name}": "組み合わせ {name} を更新",
   "Combo updated": "組み合わせを更新しました",
   "Update failed": "更新に失敗しました",
-  "Two tiers by composite score: Quick 70–79 and Advanced 80+; Auto accepts both. Models below 70 never enter a combo. Preview never writes until you create or update.": "総合スコアで 2 段階：クイック 70–79、アドバンス 80+。自動は両方を対象とし、70 未満は組み合わせに入りません。プレビューは保存せず、作成または更新で初めて書き込みます。"
+  "Two tiers by composite score: Quick 70–79 and Advanced 80+; Auto accepts both. Models below 70 never enter a combo. Preview never writes until you create or update.": "総合スコアで 2 段階：クイック 70–79、アドバンス 80+。自動は両方を対象とし、70 未満は組み合わせに入りません。プレビューは保存せず、作成または更新で初めて書き込みます。",
+  "Select a provider…": "プロバイダーを選択…",
+  "Select a provider to enable Add rule; a rule without a provider never matches a model.": "プロバイダーを選択すると追加できます。プロバイダーのないルールはどのモデルにも一致しません。",
+  "Add rule": "ルールを追加",
+  "A rule only matches models of the selected provider; changes take effect after saving.": "ルールは選択したプロバイダーのモデルだけに一致します。保存後に有効になります。",
+  "Only known providers from the built-in registry are listed; a rule matches models by provider.": "組み込みレジストリの既知プロバイダーのみ表示します。ルールはプロバイダー単位でモデルに一致します。",
+  "Sorting weight (0–100)": "並び順の重み（0〜100）",
+  "Sorting weight:": "並び順の重み：",
+  "Sorting weight": "並び順の重み",
+  "50 means a 50-point score shift; Prefer moves matching models earlier, Demote moves them later.": "50 はスコアを 50 点動かす意味です。優先は前へ、降格は後ろへ移動します。",
+  "This action does not use a sorting weight.": "このアクションは並び順の重みを使用しません。",
+  "Exclude completely (no fallback)": "完全除外（フォールバックなし）",
+  "Subtracts the sorting weight: a higher weight moves matching models earlier.": "並び順スコアから重みを引きます。値が大きいほど一致モデルが前になります。",
+  "Adds the sorting weight: a higher weight moves matching models later.": "並び順スコアに重みを加えます。値が大きいほど一致モデルが後ろになります。",
+  "Fallback-only when alternatives exist; still used if every candidate fails.": "他の候補がある場合はフォールバック専用。全候補が失敗した場合は引き続き使用されます。",
+  "Records a rule match without changing candidate order.": "ルールの一致だけを記録し、候補順は変更しません。",
+  "Removes matching models from both primary and fallback entirely until the rule is disabled; it does not throttle, delay or retry requests.": "一致したモデルをプライマリとフォールバックの両方から完全に除外します（ルールを無効にするまで）。速度制限・遅延・再試行の設定ではありません。"
 }
