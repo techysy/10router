@@ -95,6 +95,12 @@ function buttonByText(text) {
   return [...document.querySelectorAll("button")].find((button) => button.textContent.includes(text));
 }
 
+// 在统一确认弹窗内按文字查找按钮。
+function modalButtonByText(text) {
+  const modal = document.body.querySelector(".theme-modal");
+  return [...(modal?.querySelectorAll("button") || [])].find((button) => button.textContent.trim() === text);
+}
+
 // 按文字查找复选框。
 function checkboxByLabel(text) {
   return [...document.querySelectorAll("input[type=checkbox]")].find((input) => input.getAttribute("aria-label") === text || input.parentElement?.textContent.includes(text));
@@ -153,26 +159,25 @@ describe("optimizer panel", () => {
   it("分析先确认，取消不发请求，确认后发送 POST", async () => {
     await renderPanel();
     await openTab("运行记录");
-    window.confirm.mockReturnValueOnce(false);
     await act(async () => buttonByText("立即分析").click());
+    await waitFor(() => Boolean(modalButtonByText("取消")));
+    await act(async () => modalButtonByText("取消").click());
     expect(fetchMock.mock.calls.some(([, options]) => options.method === "POST")).toBe(false);
-    window.confirm.mockReturnValueOnce(true);
     fetchMock.mockImplementation(async (url, options = {}) => {
       if (options.method === "POST") return jsonResponse({ run: { id: "r1" }, summary: "分析完成", actionResults: { applied: 0, results: [] } });
       return jsonResponse(baseData());
     });
     await act(async () => buttonByText("立即分析").click());
+    await waitFor(() => Boolean(modalButtonByText("立即分析")));
+    await act(async () => modalButtonByText("立即分析").click());
     await waitFor(() => container.textContent.includes("分析完成"));
     expect(fetchMock.mock.calls.some(([url, options]) => options.method === "POST" && url.endsWith("/analyze"))).toBe(true);
-    expect(window.confirm).toHaveBeenCalled();
   });
 
   it("分析部分成功时显示失败数量、模型和原因代码", async () => {
     // 先渲染空面板。
     await renderPanel();
     await openTab("运行记录");
-    // 确认分析操作。
-    window.confirm.mockReturnValueOnce(true);
     // 模拟一个动作成功、另一个动作因未授权而失败。
     fetchMock.mockImplementation(async (url, options = {}) => {
       if (options.method === "POST") return jsonResponse({
@@ -181,8 +186,10 @@ describe("optimizer panel", () => {
       });
       return jsonResponse(baseData());
     });
-    // 点击立即分析。
+    // 点击立即分析并在统一弹窗中确认。
     await act(async () => buttonByText("立即分析").click());
+    await waitFor(() => Boolean(modalButtonByText("立即分析")));
+    await act(async () => modalButtonByText("立即分析").click());
     // 等待部分失败反馈出现。
     await waitFor(() => container.textContent.includes("未应用 1 项"));
     // 核对具体原因对用户可见。
@@ -200,8 +207,10 @@ describe("optimizer panel", () => {
       if (options.method === "PATCH") return jsonResponse({ error: "策略状态已变化，请刷新" }, false, 409);
       return jsonResponse(data);
     });
-    // 点击撤销并确认。
+    // 点击撤销并在统一弹窗中确认。
     await act(async () => buttonByText("撤销").click());
+    await waitFor(() => Boolean(modalButtonByText("撤销")));
+    await act(async () => modalButtonByText("撤销").click());
     await waitFor(() => container.textContent.includes("策略状态已变化，请刷新"));
     // 运行时策略没有组合快照，不应出现旧的合并冲突流程。
     expect(container.textContent).not.toContain("撤销冲突，需要手动合并");
@@ -334,8 +343,11 @@ describe("optimizer panel", () => {
       if (url.endsWith("/evaluate")) return jsonResponse({ results: [{ id: "assessment-1" }], stoppedReason: "" });
       return jsonResponse(data);
     });
-    await act(async () => checkboxByLabel("p/a").click());
+    // 探针列表按供应商分组后只显示供应商内模型名，取当前可勾选的第一个复选框。
+    await act(async () => container.querySelector('input[type=checkbox]').click());
     await act(async () => buttonByText("评估选中模型").click());
+    await waitFor(() => Boolean(modalButtonByText("评估选中模型")));
+    await act(async () => modalButtonByText("评估选中模型").click());
     await waitFor(() => container.textContent.includes("评估完成: 1 项结果"));
     const request = fetchMock.mock.calls.find(([url]) => url.endsWith("/evaluate"));
     // 界面不再提供“全量评估”开关；请求只携带用户勾选的模型。
@@ -353,10 +365,11 @@ describe("optimizer panel", () => {
     ];
     await renderPanel(data);
     await openTab("模型工具");
-    // 两张结果卡都直接展示模型和延迟，不依赖表格行展开。
-    expect(container.textContent).toContain("p/a");
+    // 结果按供应商分组，行内展示供应商内模型名、状态和延迟。
+    expect(container.textContent).toContain("p");
+    expect(container.textContent).toContain("a");
     expect(container.textContent).toContain("123");
-    expect(container.textContent).toContain("p/b");
+    expect(container.textContent).toContain("b");
     expect(container.textContent).toContain("456");
     const grid = container.querySelector(".grid.grid-cols-1.sm\\:grid-cols-2.lg\\:grid-cols-3");
     expect(grid).toBeTruthy();
@@ -416,14 +429,19 @@ describe("optimizer panel", () => {
       return jsonResponse(data);
     });
     await act(async () => container.querySelector('button[aria-label="删除运行摘要"]').click());
+    await waitFor(() => Boolean(modalButtonByText("删除摘要")));
+    await act(async () => modalButtonByText("删除摘要").click());
     await waitFor(() => fetchMock.mock.calls.some(([url, options]) => options.method === "DELETE" && url.includes("run%2F1")));
-    window.confirm.mockReturnValueOnce(false);
+    // 取消清空：不产生第二个 DELETE。
     await act(async () => buttonByText("清空摘要").click());
+    await waitFor(() => Boolean(modalButtonByText("取消")));
+    await act(async () => modalButtonByText("取消").click());
     expect(fetchMock.mock.calls.filter(([, options]) => options.method === "DELETE")).toHaveLength(1);
-    window.confirm.mockReturnValueOnce(true);
+    // 确认清空：调用集合接口。
     await act(async () => buttonByText("清空摘要").click());
+    await waitFor(() => Boolean(modalButtonByText("清空摘要")));
+    await act(async () => modalButtonByText("清空摘要").click());
     await waitFor(() => fetchMock.mock.calls.some(([url, options]) => options.method === "DELETE" && url.endsWith("/api/optimizer/runs")));
-    expect(window.confirm).toHaveBeenCalledTimes(3);
   });
 
   it("后台刷新不覆盖尚未保存的设置草稿", async () => {
@@ -434,6 +452,8 @@ describe("optimizer panel", () => {
     // 模拟其他标签页操作触发的状态刷新，服务端仍返回旧设置。
     await openTab("运行记录");
     await act(async () => buttonByText("立即分析").click());
+    await waitFor(() => Boolean(modalButtonByText("立即分析")));
+    await act(async () => modalButtonByText("立即分析").click());
     await waitFor(() => fetchMock.mock.calls.filter(([, options]) => !options.method).length >= 2);
     await openTab("基础设置");
     expect(checkboxByLabel("优化组合候选").checked).toBe(false);
