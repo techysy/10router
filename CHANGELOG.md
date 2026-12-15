@@ -4,6 +4,9 @@
 
 ## Unreleased（随下一版本发布）
 
+- **PhanthyCode「获取 API 密钥」按钮改指邀请注册页（2026-12-15）**：供应商页头部与提示横幅上的两个「获取 API 密钥」按钮此前都指向官网首页 `https://code.phanthy.com`，从仪表盘点进去拿不到带邀请关系的注册入口。现改指站方自己的「开工搭子」邀请落地页 `https://code.phanthy.com/r/j40NSFn5FSIA7AvmRxeMnZ722I7U3u5w`：被邀请人在免费套餐 3,000 积分之外再得 3,000 邀请奖励积分，邀请人每位被邀请人得 3,000（上限 20 位），两类积分分别记录、到账后 30 天有效；邀请码字段（`ABCD-EFGH-JK23`，≤20 字符，与这条 28 字符 referral token 不是一回事）通过邀请链接进入时无需手填。注册表 `display.notice.apiKeyUrl` / `signupUrl` 同步改指该链接——两个按钮都读 apiKeyUrl；回归测试在 `tests/unit/phanthycode-provider.test.js` 钉住这两个字段。
+- **构建前清理构建产物目录，升级后不再显示旧版本号（2026-12-15）**：Next.js 不会可靠地清掉 distDir 里上一版遗留的哈希 chunk（`static/chunks` 与 `server/chunks` 里同名 module id 的旧文件），它们会被原样拷进 cli/app 一起打包。旧 chunk 里烤着旧版本号，且仍能正常加载，所以 Electron 窗口只要 Chromium 缓存里留着旧 HTML，升级后照样渲染旧版本号（本次实测：装完 1.8.8-test.3 新包打开仍显示 1.8.7）。`cli/scripts/build-cli.js` 现在在跑 `next build` 前先删掉整个 `.next-cli-build` 目录，保证包里只有本次构建的 chunk（代价是丢掉增量构建缓存，构建慢一点）。
+
 - **商汤小浣熊每日积分签到（2026-12-15）**：v1.8.4 引入商汤小浣熊时实测「13 个候选签到路径全 404」而判定官网没有签到能力（记于 CHANGELOG 2026-11-25 条目），实际是当时探的路径不对——官网现行 v2 端点为 `POST /points/v2/daily-claim/prepare`（返回 claim_token）→ `POST /points/v2/daily-claim`（带 claim_token + captcha_param 领取），协议形状与官网前端 bundle 的常量一致（回归测试钉住）。
   - 服务层 `open-sse/services/usage/xiaohuanxiong.js` 新增 `claimXiaohuanxiongDaily()`：两步协议 + 状态码归一（1000007 → already、1000204 → need_captcha 并回传 claim_token、1000207 → expired、200001/401 → 登录失效）。
   - 手动路径：连接卡片新增「每日领积分」按钮 → `POST /api/usage/[connectionId]/xiaohuanxiong-daily-claim`；需要阿里云滑块时弹出 `/api/oauth/xiaohuanxiong/captcha` 独立窗口（postMessage 回传 captcha_param），前端用同一 claim_token 重试完成领取。

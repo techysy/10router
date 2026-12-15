@@ -27,8 +27,19 @@ export default {
     website: "https://code.phanthy.com",
     notice: {
       text: "Sign in with your own PhanthyCode account via OAuth (the same public phanthy-code-cli client). Using a third-party client may violate PhanthyCode's terms and can get the account banned — proceed at your own risk. Refresh tokens rotate on every use, so this gateway must be the only refresher for the connection: do not sign the same account into the official client at the same time.",
-      signupUrl: "https://code.phanthy.com",
-      apiKeyUrl: "https://code.phanthy.com",
+      // The site's own "开工搭子" invitation funnel. Signing up through this
+      // referral link credits BOTH sides: the invitee gets 3,000 bonus credits
+      // on top of the free-tier 3,000, the inviter gets 3,000 per invitee
+      // (capped at 20 invitees), both valid 30 days. The /r/<token> path
+      // carries the referral, so the signup form's invite-code field
+      // ("ABCD-EFGH-JK23", ≤20 chars — a different token than this 28-char
+      // referral path) can be left empty.
+      //
+      // Both "Get API Key" buttons (provider page header + notice banner)
+      // read apiKeyUrl, so pointing it here keeps the referral attached to
+      // every signup that starts from this dashboard.
+      signupUrl: "https://code.phanthy.com/r/j40NSFn5FSIA7AvmRxeMnZ722I7U3u5w",
+      apiKeyUrl: "https://code.phanthy.com/r/j40NSFn5FSIA7AvmRxeMnZ722I7U3u5w",
     },
   },
   category: "oauth",
