@@ -117,6 +117,8 @@
 
 ## 7. 2026-12-15 结构整改与逐项实测（本轮）
 
+> **合并后口径（2026-12-15 12:2x）**：本节记录 `trae/optimizer-config` 分支当时的结构整改与 20127 实测。该分支已并入 `local/optimizer-fix-r01-r14`，其中两处按用户拍板调整：① observe 证据由 `observations/observeHits` 改为 `ruleMatches/ruleHits`（卡片显示“路由命中 N 次 · 最近命中 …”）；② R07 恢复“综合/图片/音频”三个分数维度（`targetCapability` 仍固定 `text`）。最终口径以 [checklists.md §9/§10](./checklists.md) 与 `docs/验收清单.md` §6.2/§6.3 为准。
+
 > 本节记录本轮真正修改代码后的结果。验收实例固定为源码开发服务：`http://127.0.0.1:20127`，`DATA_DIR=/tmp/opt-data`，分支 `trae/optimizer-config`（基于 `origin/local/optimizer-v1.8.7`）。它不是用户的 `F:\10Router` 安装版，不能冒充安装版验收。
 
 ### 7.1 根因结论：不是单点遗漏，而是四个结构性问题叠加
@@ -134,12 +136,12 @@
 | 需求 | 结构修复 | 文件 |
 |---|---|---|
 | 1 供应商维度 | 分析器先按 `canonicalModelIdentity` 聚合到 provider，再生成**每供应商一条**建议；受影响模型只作为证据；规则仍只匹配显式 provider | `src/lib/optimizer/analyzer.js`、`open-sse/services/optimizerPolicy.js` |
-| 2 待观察 | observe 规则在策略层返回 `observations`，运行时累计命中次数并通过 `/api/optimizer` 的 `runtime.observeHits` 暴露；规则卡显示“已命中 N 次”和用途说明 | `open-sse/services/optimizerPolicy.js`、`src/sse/services/optimizerRuntime.js`、`OptimizerClient.js` |
+| 2 待观察 | 策略层返回本次命中的规则（`ruleMatches`，含 prefer/avoid/exclude/observe），运行时累计并通过 `/api/optimizer` 的 `runtime.ruleHits` 暴露；规则卡显示“路由命中 N 次 · 最近命中 …”和用途说明（合并前为 `observations/observeHits`，合并后统一为 `ruleHits`） | `open-sse/services/optimizerPolicy.js`、`src/sse/services/optimizerRuntime.js`、`OptimizerClient.js` |
 | 3 导入日志无结果 | 空结果写入 `stats.emptyReason`（无缓冲行/无可解析事件/被范围过滤/未达阈值）和解析计数；运行记录直接展示原因，不再只显示空列表 | `src/lib/optimizer/analysisService.js`、`OptimizerClient.js` |
 | 4 活动策略为空 | 运行时不再因总开关关闭而清空动作；已应用动作始终参与请求前排序；卡片补充用途说明和最近结束（到期/恢复/撤销）记录 | `src/sse/services/optimizerRuntime.js`、`OptimizerClient.js` |
 | 5 探针卡片 | 探针与结果合并为同一卡片网格：每张卡含勾选、模型、供应商、状态、延迟；删除独立结果区、`fullEvaluation`、同名跳过；探针只对勾选模型各发一次轻量文本请求 | `OptimizerClient.js`、`src/app/api/optimizer/evaluate/route.js` |
 | 6 适配器候选 | 不可达（最近 text 探针 fail/error/unsupported）候选置灰且不可勾选；批量按钮改为“全选 / 取消全选”，全选只加入可达项 | `OptimizerClient.js` |
-| 7 综合分数 | 删除 `SCORE_DIMENSION_OPTIONS` 和下拉；预览/创建固定 `targetCapability: "text"`、`scoreDimension: "composite"`；卡片改为静态说明“只按综合分数” | `OptimizerClient.js` |
+| 7 分数维度 | 保留 `SCORE_DIMENSION_OPTIONS` 的“综合/图片/音频”三个分段按钮；预览/创建固定 `targetCapability: "text"`，`scoreDimension` 取所选维度（合并前 config 曾删除维度选择，用户拍板后已恢复三维度） | `OptimizerClient.js` |
 | 8 多语言 | 补齐 `zh-CN/zh-TW/ja` 全部 28 个新 key；修正副标题和 47/53 条英文占位；模块词典值等于英文时回退公共词典；语言仍保存在独立 cookie 模块（`/api/locale`），不写入 `autoOptimizer` | `public/i18n/optimizer/*.json`、`src/i18n/runtime.js`、`src/app/api/locale/route.js` |
 | 9 兼容精准匹配 | 全仓已无 `兼容精准匹配` / `models[0]` 反推分支；本轮删除的是产生模型级语义的“模型+供应商”双建议 | `src/lib/db/repos/settingsRepo.js:60`、`open-sse/services/optimizerPolicy.js:61-79` |
 | 10 文档 | 本节 + `docs/验收清单.md` §6.2 + `plan.md` §10 + `checklists.md` §9 + `optimize-rules-tab-design.md` §7 | — |

@@ -246,10 +246,11 @@ node ./node_modules/vitest/vitest.mjs run tests/unit/console-archive.test.js tes
 
 ### 9.2 测试与检查（合并后实测）
 
-- 定向：`cd tests && npx vitest run optimizer` → 见 §10.3（合并后重新实测）。
-- 全量：`cd tests && npx vitest run` → 见 §10.3。
-- 回归闸门：`node tests/__baseline__/verify-no-regression.mjs <results.json>` → 见 §10.3（config 已同步迁移水位与 `combo-autoswitch` 用例名）。
-- Lint：根目录 `npx eslint .` → 见 §10.3。
+- 定向：`cd tests && npx vitest run optimizer` → **19 个文件 / 129 项全部通过**。
+- 全量：`cd tests && npx vitest run` → **8312 项：8189 通过 / 34 失败 / 89 跳过**；失败文件全部在 optimizer 之外（translator、oauth-cursor、windsurf、db-concurrent 等既有基线）。
+- 回归闸门：`node tests/__baseline__/verify-no-regression.mjs /tmp/vitest-merged.json` → **✅ No regression（now fails=34, baseline known=36）**；config 带入的迁移水位修正与 `combo-autoswitch` 用例名还原消除了上一轮 3 项红项。
+- Lint：根目录 `npx eslint .` → 全仓 434 problems（147 errors / 287 warnings，均为历史问题），**改动文件 0 条**。
+- i18n key 扫描：`OptimizerClient.js` 全部 `translate()`/常量 key 在 zh-CN/zh-TW/ja 三个词典中缺失 0；zh-CN 值等于英文 key 的数量为 0；zh-TW 无「優化」残留（统一「最佳化」）；其余 31 种语言缺 41 条，按设计回退英文/公共词典。
 - 测试基础设施：`tests/vitest.config.js` 改为按包名导入 `vite` 的 `transformWithEsbuild`（npm 11 将 vite 提升到 `tests/node_modules`），并把 `tests/package.json` 的 vitest 固定到 `4.0.18`（vite 8 已移除该 API）。测试断言未因此放宽。
 
 ### 9.3 仍需用户实例验证
@@ -288,5 +289,9 @@ node ./node_modules/vitest/vitest.mjs run tests/unit/console-archive.test.js tes
 
 ### 10.3 合并后的测试
 
-- 待填充：optimizer 定向、全量 vitest、回归闸门、eslint、i18n key 扫描的实测结果。
+- `tests/unit/optimizer*`：19 个文件、129 个用例全部通过（含 runtime 去门控后的 `optimizer-runtime-restart`）。
+- 全量：8189 passed / 34 known failed / 89 skipped（8312 项）。
+- 回归闸门：`verify-no-regression.mjs` 返回 `✅ No regression`；迁移 006/009 的水位断言同步到实际存在的 migration 10（auto-optimizer），`combo-autoswitch` 用例名还原为基线 key。
+- 合并调整的契约：供应商级建议 + `evidence.models`、移除同名跳过与 `fullEvaluation`、总开关关闭时已应用动作仍生效、`ruleHits` 命中证据、三维分数按钮、探针卡片与“已隐藏 N 个禁用项”。
+- 未验证：真实供应商计费探针、真实流量下的 observe 命中、安装版重打包、其他 31 种语言。
 

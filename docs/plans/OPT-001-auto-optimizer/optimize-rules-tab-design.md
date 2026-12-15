@@ -277,13 +277,13 @@ ESLint:                           0 errors / 1 warning（react-hooks/exhaustive-
 
 ### 8.2 observe 从“装饰”变为“可观测”
 
-- `scoreCandidate` 单独收集 `observedRules`；`applyOptimizerPolicy` 返回 `observations`（规则 ID、名称、provider、命中候选数）。
-- `optimizerRuntime.optimizeCandidates` 把命中累计到全局 `state.observations`，`GET /api/optimizer` 的 `runtime.observeHits` 返回给面板。
-- 规则卡显示“已命中 N 次”，并说明：observe 只记录命中、不改变排序；长期 0 命中说明该规则没有观察到问题，应删除。
+- `applyOptimizerPolicy` 返回 `ruleMatches`（规则 ID、名称、动作、命中模型），覆盖 prefer/avoid/exclude/observe 全部动作。
+- `optimizerRuntime.optimizeCandidates` 把命中累计到全局 `state.ruleHits`，`GET /api/optimizer` 的 `runtime.ruleHits` 返回给面板。
+- 规则卡显示“路由命中 N 次 · 最近命中 …”，并说明：observe 只记录命中、不改变排序；长期 0 命中说明该规则没有观察到问题，应删除。
 - 判断：observe **有用**，但只在“先观察、再决定是否 prefer/avoid”的流程中有用；它不能单独修复故障。没有命中数据时，它等价于空规则。
 
 ### 8.3 其他同步口径
 
 - 探针与结果合并为同一卡片网格；删除 `fullEvaluation` 和同名跳过，勾选几个模型就测几个。
-- 组合生成只保留综合分数：删除分数维度下拉，固定 `targetCapability=text`、`scoreDimension=composite`；视觉/音频由适配器卡片负责。
+- 组合生成保留综合/图片/音频三个分数维度（分段按钮）：`targetCapability` 固定为综合文本 `text`，`scoreDimension` 取所选维度（`composite`/`vision`/`audio`）；不再提供 tool/structured 等目标能力分组。
 - `zh-CN/zh-TW/ja` 模块词典补齐；值等于英文时回退公共词典，避免“有 key 但永远英文”。
