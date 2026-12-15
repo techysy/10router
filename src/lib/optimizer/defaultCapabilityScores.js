@@ -363,10 +363,10 @@ export const DEFAULT_SCORE_BASES = [
   // —— OpenAI 系列短名 ——
   // gpt-6-astra / gpt-6-sol / gpt-6-terra 等（openrouter 格式没有小版本号）
   { provider: "qoder", patterns: [/gpt-6.*astra/i, /gpt-6.*sol/i, /gpt-6.*terra/i, /gpt-6.*luna/i, /gpt-6.*1m/i], composite: 88, vision: 86 },
-  // gpt-5 / gpt-5-codex（纯短名，没有 .0/.5 版本号；不带 ^ 锚点，openrouter 前缀也能匹配）
-  { provider: "qoder", patterns: [/gpt-5(-|$)/i, /gpt-5.*codex/i], composite: 85, vision: 84 },
-  // gpt-5-image / gpt-audio / gpt-daybreak / gpt-reserve 等新变体
-  { provider: "qoder", patterns: [/gpt.*image/i, /gpt.*daybreak/i, /gpt.*reserve/i, /gpt.*audio/i], composite: 85, vision: 84 },
+  // gpt-5 / gpt-5-codex（纯短名，没有 .0/.5 版本号；排除 mini/nano 变体，它们由基座 pattern 处理）
+  { provider: "qoder", patterns: [/gpt-5(?!-mini|-nano|-codex-mini)(-|$)/i, /gpt-5-codex(?!-mini)/i], composite: 85, vision: 84 },
+  // gpt-5-image / gpt-audio / gpt-daybreak / gpt-reserve 等新变体（排除 mini 后缀）
+  { provider: "qoder", patterns: [/gpt.*image(?!-mini)/i, /gpt.*daybreak/i, /gpt.*reserve/i, /gpt.*audio(?!-mini)/i], composite: 85, vision: 84 },
 
   // —— Anthropic 短名 ——
   // claude-mythos / claude-* 新变体
@@ -397,10 +397,10 @@ export const DEFAULT_SCORE_BASES = [
   { provider: "qoder", patterns: [/deepseek-?3(\.|-)?2/i], composite: 68 },
 
   // —— GLM 纯短名 ——
-  // glm-5（不带小版本号，默认按 5.3 算；去掉 ^ 锚点，z-ai/glm-5、zai-org/glm-5 都能匹配）
-  { provider: "qoder", patterns: [/glm-?5(-|$)/i, /glm-?5-?maas/i], composite: 79, vision: 74 },
-  // zai_glm-x / zai-org-glm-5 / zai/glm-5（各种前缀变体）
-  { provider: "qoder", patterns: [/zai.*glm/i, /z-ai.*glm/i], composite: 79, vision: 74 },
+  // glm-5（不带小版本号，默认按 5.3 算；排除 glm-4.x 系列）
+  { provider: "qoder", patterns: [/(?<!4\.)glm-?5(-|$)/i, /glm-?5-?maas/i], composite: 79, vision: 74 },
+  // zai-glm-5 / z-ai/glm-5 等前缀变体；排除 zai-glm-4.7 / zai-org/glm-4.5-air 等 4.x
+  { provider: "qoder", patterns: [/zai.*glm-?5/i, /z-ai.*glm-?5/i, /zai-org.*glm-?5/i], composite: 79, vision: 74 },
 
   // —— Hunyuan 纯短名（不带 hunyuan 前缀） ——
   // hy3 / hy3-preview / hy3-paid（主力档；去掉 ^ 锚点，tencent/hy3-paid 也能匹配）
@@ -468,9 +468,8 @@ export const DEFAULT_SCORE_BASES = [
   { provider: "qoder", patterns: [/qwen.*3(\.|-)?5.*9b/i], composite: 62 },
 
   // —— 经查公开信息可评估的小众模型 ——
-  // o3 reasoning（纯推理专用模型，不支持多模态，综合能力弱于 GPT-5.5 这种通用旗舰）
-  // 推理/代码能力接近 DeepSeek V4 Pro，但综合不如通用基座，降档后 82
-  { provider: "qoder", patterns: [/o3$/i, /^o3(-|$)/i], composite: 82 },
+  // o3 reasoning（纯推理专用，不支持多模态；排除 o3-mini）
+  { provider: "qoder", patterns: [/o3(?!-mini)(-|$)/i], composite: 82 },
   // Liquid AI LFM 2.5 2.6B（本地 agent 小模型，2.6B 参数，256K context，太小只能做边缘 agent）
   { provider: "qoder", patterns: [/lfm-?2(\.|-)?5/i], composite: 52 },
   // Xing4.0-29B-A4B（中国电信星辰，29B 开源 MoE，256K context，国产中等开源大模型）
