@@ -437,5 +437,18 @@
   "Manual only": "Endast manuellt",
   "≈ {hours} h": "≈ {hours} h",
   "Collapse section": "Fäll ihop avsnitt",
-  "Expand section": "Fäll ut avsnitt"
+  "Expand section": "Fäll ut avsnitt",
+  "Generate target": "Genereringsmål",
+  "Update existing combo": "Uppdatera befintlig combo",
+  "Target combo to update": "Combo att uppdatera",
+  "Select a combo": "Välj en combo",
+  "Will update": "Uppdateras",
+  "Members of the selected combo will be overwritten by this preview; name and other settings stay unchanged.": "Förhandsvisningen ersätter medlemmarna i vald combo; namn och andra inställningar ändras inte.",
+  "Quick tier (70–79)": "Snabb nivå (70–79)",
+  "Advanced tier (80+)": "Avancerad nivå (80+)",
+  "Auto tier (70+)": "Automatisk nivå (70+)",
+  "Update combo {name}": "Uppdatera combo {name}",
+  "Combo updated": "Combo uppdaterad",
+  "Update failed": "Uppdatering misslyckades",
+  "Two tiers by composite score: Quick 70–79 and Advanced 80+; Auto accepts both. Models below 70 never enter a combo. Preview never writes until you create or update.": "Två nivåer efter sammansatt poäng: Snabb 70–79 och Avancerad 80+; Automatisk tar båda. Modeller under 70 kommer aldrig in. Förhandsvisningen sparar först vid skapa eller uppdatera."
 }

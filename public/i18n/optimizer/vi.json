@@ -437,5 +437,18 @@
   "Manual only": "Chỉ thủ công",
   "≈ {hours} h": "≈ {hours} giờ",
   "Collapse section": "Thu gọn phần",
-  "Expand section": "Mở rộng phần"
+  "Expand section": "Mở rộng phần",
+  "Generate target": "Mục tiêu tạo",
+  "Update existing combo": "Cập nhật combo hiện có",
+  "Target combo to update": "Combo cần cập nhật",
+  "Select a combo": "Chọn một combo",
+  "Will update": "Sẽ cập nhật",
+  "Members of the selected combo will be overwritten by this preview; name and other settings stay unchanged.": "Bản xem trước này sẽ ghi đè thành viên của combo đã chọn; tên và các cài đặt khác giữ nguyên.",
+  "Quick tier (70–79)": "Bậc nhanh (70–79)",
+  "Advanced tier (80+)": "Bậc nâng cao (80+)",
+  "Auto tier (70+)": "Bậc tự động (70+)",
+  "Update combo {name}": "Cập nhật combo {name}",
+  "Combo updated": "Đã cập nhật combo",
+  "Update failed": "Cập nhật thất bại",
+  "Two tiers by composite score: Quick 70–79 and Advanced 80+; Auto accepts both. Models below 70 never enter a combo. Preview never writes until you create or update.": "Hai bậc theo điểm tổng hợp: Nhanh 70–79 và Nâng cao 80+; Tự động nhận cả hai. Mô hình dưới 70 không vào combo. Bản xem trước không ghi cho đến khi bạn tạo hoặc cập nhật."
 }

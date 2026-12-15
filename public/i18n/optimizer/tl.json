@@ -437,5 +437,18 @@
   "Manual only": "Manwal lamang",
   "≈ {hours} h": "≈ {hours} oras",
   "Collapse section": "I-collapse ang seksyon",
-  "Expand section": "I-expand ang seksyon"
+  "Expand section": "I-expand ang seksyon",
+  "Generate target": "Target ng paggawa",
+  "Update existing combo": "I-update ang umiiral na combo",
+  "Target combo to update": "Combong ia-update",
+  "Select a combo": "Pumili ng combo",
+  "Will update": "Ia-update",
+  "Members of the selected combo will be overwritten by this preview; name and other settings stay unchanged.": "Ooberwrite ng preview na ito ang mga miyembro ng napiling combo; hindi magbabago ang pangalan at iba pang setting.",
+  "Quick tier (70–79)": "Mabilis na antas (70–79)",
+  "Advanced tier (80+)": "Advanced na antas (80+)",
+  "Auto tier (70+)": "Awtomatikong antas (70+)",
+  "Update combo {name}": "I-update ang combo {name}",
+  "Combo updated": "Na-update ang combo",
+  "Update failed": "Nabigo ang pag-update",
+  "Two tiers by composite score: Quick 70–79 and Advanced 80+; Auto accepts both. Models below 70 never enter a combo. Preview never writes until you create or update.": "Dalawang antas ayon sa composite score: Mabilis 70–79 at Advanced 80+; tinatanggap ng Awtomatiko ang dalawa. Hindi kasama ang modelong mababa sa 70. Hindi nagse-save ang preview hanggang gumawa o mag-update ka."
 }

@@ -437,5 +437,18 @@
   "Manual only": "Только вручную",
   "≈ {hours} h": "≈ {hours} ч",
   "Collapse section": "Свернуть раздел",
-  "Expand section": "Развернуть раздел"
+  "Expand section": "Развернуть раздел",
+  "Generate target": "Цель генерации",
+  "Update existing combo": "Обновить существующую комбинацию",
+  "Target combo to update": "Комбинация для обновления",
+  "Select a combo": "Выберите комбинацию",
+  "Will update": "Будет обновлена",
+  "Members of the selected combo will be overwritten by this preview; name and other settings stay unchanged.": "Этот предпросмотр заменит участников выбранной комбинации; имя и другие настройки не изменятся.",
+  "Quick tier (70–79)": "Быстрый уровень (70–79)",
+  "Advanced tier (80+)": "Продвинутый уровень (80+)",
+  "Auto tier (70+)": "Автоматический уровень (70+)",
+  "Update combo {name}": "Обновить комбинацию {name}",
+  "Combo updated": "Комбинация обновлена",
+  "Update failed": "Не удалось обновить",
+  "Two tiers by composite score: Quick 70–79 and Advanced 80+; Auto accepts both. Models below 70 never enter a combo. Preview never writes until you create or update.": "Два уровня по итоговому баллу: Быстрый 70–79 и Продвинутый 80+; Авто принимает оба. Модели ниже 70 не попадают. Предпросмотр не сохраняет до создания или обновления."
 }

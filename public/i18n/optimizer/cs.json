@@ -437,5 +437,18 @@
   "Manual only": "Pouze ručně",
   "≈ {hours} h": "≈ {hours} h",
   "Collapse section": "Sbalit sekci",
-  "Expand section": "Rozbalit sekci"
+  "Expand section": "Rozbalit sekci",
+  "Generate target": "Cíl generování",
+  "Update existing combo": "Aktualizovat existující kombinaci",
+  "Target combo to update": "Kombinace k aktualizaci",
+  "Select a combo": "Vyberte kombinaci",
+  "Will update": "Bude aktualizováno",
+  "Members of the selected combo will be overwritten by this preview; name and other settings stay unchanged.": "Tento náhled nahradí členy vybrané kombinace; název a ostatní nastavení zůstanou beze změny.",
+  "Quick tier (70–79)": "Rychlá úroveň (70–79)",
+  "Advanced tier (80+)": "Pokročilá úroveň (80+)",
+  "Auto tier (70+)": "Automatická úroveň (70+)",
+  "Update combo {name}": "Aktualizovat kombinaci {name}",
+  "Combo updated": "Kombinace aktualizována",
+  "Update failed": "Aktualizace se nezdařila",
+  "Two tiers by composite score: Quick 70–79 and Advanced 80+; Auto accepts both. Models below 70 never enter a combo. Preview never writes until you create or update.": "Dvě úrovně podle složeného skóre: Rychlá 70–79 a Pokročilá 80+; Automatická přijímá obě. Modely pod 70 se nikdy nedostanou. Náhled nezapisuje až do vytvoření či aktualizace."
 }

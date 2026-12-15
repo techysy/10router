@@ -437,5 +437,18 @@
   "Manual only": "Doar manual",
   "≈ {hours} h": "≈ {hours} h",
   "Collapse section": "Restrânge secțiunea",
-  "Expand section": "Extinde secțiunea"
+  "Expand section": "Extinde secțiunea",
+  "Generate target": "Țintă generare",
+  "Update existing combo": "Actualizează combo existent",
+  "Target combo to update": "Combo de actualizat",
+  "Select a combo": "Selectează un combo",
+  "Will update": "Va fi actualizat",
+  "Members of the selected combo will be overwritten by this preview; name and other settings stay unchanged.": "Această previzualizare va suprascrie membrii combo-ului selectat; numele și alte setări rămân neschimbate.",
+  "Quick tier (70–79)": "Nivel rapid (70–79)",
+  "Advanced tier (80+)": "Nivel avansat (80+)",
+  "Auto tier (70+)": "Nivel automat (70+)",
+  "Update combo {name}": "Actualizează combo {name}",
+  "Combo updated": "Combo actualizat",
+  "Update failed": "Actualizarea a eșuat",
+  "Two tiers by composite score: Quick 70–79 and Advanced 80+; Auto accepts both. Models below 70 never enter a combo. Preview never writes until you create or update.": "Două niveluri după scorul compus: Rapid 70–79 și Avansat 80+; Automat le acceptă pe ambele. Modelele sub 70 nu intră niciodată. Previzualizarea nu scrie până la creare sau actualizare."
 }

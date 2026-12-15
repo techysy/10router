@@ -437,5 +437,18 @@
   "Manual only": "يدوي فقط",
   "≈ {hours} h": "≈ {hours} س",
   "Collapse section": "طي القسم",
-  "Expand section": "توسيع القسم"
+  "Expand section": "توسيع القسم",
+  "Generate target": "هدف الإنشاء",
+  "Update existing combo": "تحديث كومبو موجود",
+  "Target combo to update": "الكومبو المراد تحديثه",
+  "Select a combo": "اختر كومبو",
+  "Will update": "سيتم التحديث",
+  "Members of the selected combo will be overwritten by this preview; name and other settings stay unchanged.": "ستستبدل هذه المعاينة أعضاء الكومبو المحدد؛ يبقى الاسم والإعدادات الأخرى كما هي.",
+  "Quick tier (70–79)": "المستوى السريع (70–79)",
+  "Advanced tier (80+)": "المستوى المتقدم (80+)",
+  "Auto tier (70+)": "المستوى التلقائي (70+)",
+  "Update combo {name}": "تحديث كومبو {name}",
+  "Combo updated": "تم تحديث الكومبو",
+  "Update failed": "فشل التحديث",
+  "Two tiers by composite score: Quick 70–79 and Advanced 80+; Auto accepts both. Models below 70 never enter a combo. Preview never writes until you create or update.": "مستويان حسب الدرجة المركبة: سريع 70–79 ومتقدم 80+؛ التلقائي يقبل الاثنين. النماذج أقل من 70 لا تدخل أبدًا. لا تحفظ المعاينة حتى الإنشاء أو التحديث."
 }
