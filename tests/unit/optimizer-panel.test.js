@@ -425,7 +425,7 @@ describe("optimizer panel", () => {
     await renderPanel(data);
     await openTab("模型工具");
     // 评分徽标是可点击按钮。
-    const badge = container.querySelector('button[title="编辑评分"]');
+    const badge = container.querySelector('button[title^="综合评分"]');
     expect(badge).toBeTruthy();
     await act(async () => badge.click());
     const input = document.querySelector('input[aria-label="综合评分"]');
@@ -458,6 +458,8 @@ describe("optimizer panel", () => {
     expect(container.textContent).toContain("456");
     const grid = container.querySelector(".grid.grid-cols-1.sm\\:grid-cols-2.lg\\:grid-cols-3");
     expect(grid).toBeTruthy();
+    // 探针列表每个模型只显示一个综合评分徽标，不显示图片/音频徽标。
+    expect(container.querySelectorAll('button[title="综合评分；点击可编辑综合、图片、音频评分"]').length).toBe(2);
     expect(grid.children.length).toBe(2);
   });
 

@@ -537,5 +537,6 @@
   "Composite score": "综合评分",
   "Vision score": "图片评分",
   "Audio score": "音频评分",
-  "Scores are stored in optimizer settings and override assessment records and built-in defaults. Leave a field empty to keep the existing value.": "评分保存在优化器设置中，优先于评估记录和内置默认值；留空表示不覆盖该维度。"
+  "Scores are stored in optimizer settings and override assessment records and built-in defaults. Leave a field empty to keep the existing value.": "评分保存在优化器设置中，优先于评估记录和内置默认值；留空表示不覆盖该维度。",
+  "Composite score; click to edit composite, vision and audio": "综合评分；点击可编辑综合、图片、音频评分"
 }

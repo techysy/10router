@@ -553,6 +553,7 @@ function ScoreBadge({ score, onEdit, title }) {
       <button
         type="button"
         title={title || translate("Edit scores")}
+        aria-label={title || translate("Edit scores")}
         className={`shrink-0 rounded px-1.5 py-0.5 text-[10px] font-medium tabular-nums hover:ring-1 hover:ring-brand-500/50 ${tone}`}
         onClick={(event) => {
           event.preventDefault();
@@ -2498,7 +2499,8 @@ export default function OptimizerClient() {
                           <span className="truncate font-medium text-text-main" title={model.id}>{leaf}</span>
                           {evaluating ? <span className="inline-flex shrink-0 items-center gap-1 rounded bg-brand-500/15 px-1.5 py-0.5 text-[10px] font-medium text-brand-500"><span className="size-1.5 animate-pulse rounded-full bg-brand-500" />{translate("Evaluating")}</span> : null}
                           {model.authorized ? <Badge>{translate("Authorized")}</Badge> : null}
-                          <ScoreBadge score={model.compositeScore} onEdit={() => openScoreEditor(model.id, model.provider)} />
+                          {/* 探针列表只展示综合评分一个徽标；图片/音频分在弹窗内编辑，不在行内展示。 */}
+                          <ScoreBadge score={model.compositeScore} title={translate("Composite score; click to edit composite, vision and audio")} onEdit={() => openScoreEditor(model.id, model.provider)} />
                         </span>
                         <span className="mt-0.5 flex flex-wrap items-center gap-1.5 text-[10px] text-text-muted">
                           <span className={`font-medium ${meta.tone}`}>{meta.emoji} {meta.label}</span>
