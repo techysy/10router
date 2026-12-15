@@ -440,31 +440,25 @@ describe("optimizer panel", () => {
     expect(container.textContent).toContain("有未保存的设置更改");
   });
 
-  it("按分数生成使用三个分段维度，目标能力固定综合文本", async () => {
+  it("按分数生成固定综合维度，目标能力固定综合文本", async () => {
     const data = baseData();
     data.settings.comboNames = ["main"];
     data.combos = [{ id: "c1", name: "main", models: ["p/a"] }];
     await renderPanel(data);
     await openTab("模型工具");
-    // 分数维度是分段按钮，不再是能力下拉。
-    const group = container.querySelector('[role="group"][aria-label="分数维度"]');
-    expect(group).toBeTruthy();
-    expect(group.querySelectorAll("button")).toHaveLength(3);
-    expect(group.textContent).toContain("综合");
-    expect(group.textContent).toContain("图片");
-    expect(group.textContent).toContain("音频");
-    // 选中“图片”只改变分数维度。
-    const imageButton = [...group.querySelectorAll("button")].find((button) => button.textContent === "图片");
-    await act(async () => imageButton.click());
-    expect(imageButton.getAttribute("aria-pressed")).toBe("true");
+    // 分数维度只保留综合，不再出现图片/音频分段按钮。
+    const scoreField = container.querySelector('[aria-label="分数维度"]');
+    expect(scoreField).toBeTruthy();
+    expect(scoreField.textContent).toBe("综合");
+    expect(scoreField.querySelectorAll("button")).toHaveLength(0);
     fetchMock.mockImplementation(async (url, options = {}) => {
       if (options.method === "POST") return jsonResponse({ preview: { name: "optimizer-main", models: ["p/a"], reasons: [] } });
       return jsonResponse(data);
     });
     await act(async () => buttonByText("生成预览").click());
     const previewRequest = fetchMock.mock.calls.find(([, options]) => options.method === "POST");
-    // 目标能力始终为 text（综合），只有 scoreDimension 随分段按钮变化。
-    expect(JSON.parse(previewRequest[1].body)).toMatchObject({ targetCapability: "text", scoreDimension: "vision" });
+    // 目标能力固定 text，分数维度固定 composite。
+    expect(JSON.parse(previewRequest[1].body)).toMatchObject({ targetCapability: "text", scoreDimension: "composite" });
   });
 
   it("规则卡片展示观察语义与路由命中证据", async () => {

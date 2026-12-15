@@ -4,6 +4,8 @@ import { NextResponse } from "next/server";
 import { getCombos } from "@/lib/db/repos/combosRepo.js";
 import { getDataDir } from "@/lib/dataDir.js";
 import { scanHistoryStrategy } from "@/lib/optimizer/historyAdvisor.js";
+import { isModelDisabled } from "@/lib/optimizer/modelIdentity.js";
+import { getDisabledModels } from "@/lib/disabledModelsDb.js";
 
 // 强制按请求读取最新文件，不缓存分析结果。
 export const dynamic = "force-dynamic";
@@ -18,13 +20,27 @@ export async function POST(request) {
   if (!Number.isInteger(days) || days < 1 || days > 14) {
     return NextResponse.json({ error: "日志范围必须是 1～14 之间的整数" }, { status: 400 });
   }
-  // 读取真实组合，确保建议只来自用户当前候选范围。
+  // 读取真实组合，确保建议只来自用户当前候选范围；手动禁用模型不参与建议。
   const combos = await getCombos();
+  const disabled = await getDisabledModels().catch(() => ({}));
+  const scopedCombos = combos.map((combo) => ({
+    ...combo,
+    models: (combo.models || []).filter((model) => !isModelDisabled(disabled, model)),
+  }));
   // 日志目录与桌面版数据目录保持一致。
   const dataDir = getDataDir();
   const logDir = path.join(dataDir, "logs");
   // 执行只读扫描，不调用 AI、不写数据库、不删除日志。
-  const report = await scanHistoryStrategy({ days, combos, logDir });
+  const report = await scanHistoryStrategy({ days, combos: scopedCombos, logDir });
+  // 历史建议的模型证据也过滤禁用项；全部禁用时移除该条建议。
+  report.recommendations = (report.recommendations || [])
+    .map((recommendation) => {
+      // 没有模型证据的建议保持原样，避免误删供应商级结论。
+      if (!Array.isArray(recommendation.models)) return recommendation;
+      const models = recommendation.models.filter((model) => !isModelDisabled(disabled, model));
+      return { ...recommendation, models, modelCount: models.length };
+    })
+    .filter((recommendation) => !Array.isArray(recommendation.models) || recommendation.models.length > 0);
   // 返回实际读取目录，方便确认没有扫错数据源；不暴露文件内容。
   report.logDir = logDir;
   // 返回摘要、方法和可编辑规则草稿。

@@ -73,10 +73,14 @@ export async function POST(request) {
   const generationModels = manualSelection || requestedModels;
   // 生成预览。
   const preview = generateComboPreview({
-    // 未传目标能力时保持组合工作台原有的文本能力语义。
-    targetCapability: body.targetCapability || "text",
-    // 可选分数维度：composite/vision/audio，仅优化器按分数生成时传递。
-    scoreDimension: body.scoreDimension,
+    // 目标能力固定综合文本；图片/音频默认模型由适配器配置负责。
+    targetCapability: "text",
+    // 分数维度固定综合，不再接受图片/音频维度。
+    scoreDimension: "composite",
+    // 生成标准：最低分、每供应商上限和组合总上限；手动勾选时由用户名单决定，不裁剪。
+    minScore: manualSelectionProvided ? 0 : (body.minScore ?? settings.comboMinScore),
+    maxPerProvider: manualSelectionProvided ? 0 : (body.maxPerProvider ?? settings.comboMaxModelsPerProvider),
+    maxTotalModels: manualSelectionProvided ? 0 : (body.maxTotalModels ?? settings.comboMaxTotalModels),
     models: generationModels.map((id) => ({ id, routable: catalog.ids.includes(id) })),
     assessments,
     catalogCapabilities: body.catalogCapabilities || catalog.capabilities,

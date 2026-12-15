@@ -29,6 +29,33 @@ describe("optimizer settings", () => {
     expect(normalized.summaryRetention).toBe(DEFAULT_AUTO_OPTIMIZER.summaryRetention);
   });
 
+  it("组合生成标准与全部探测参数有默认值并被夹取", () => {
+    // 新配置未提供时使用安全默认值。
+    const defaults = normalizeAutoOptimizer({});
+    expect(defaults).toMatchObject({
+      comboMinScore: 0,
+      comboMaxModelsPerProvider: 2,
+      comboMaxTotalModels: 16,
+      probeConcurrency: 2,
+      probeRetries: 1,
+    });
+    // 越界输入不能放大成无限批量或无限并发。
+    const bounded = normalizeAutoOptimizer({
+      comboMinScore: 999,
+      comboMaxModelsPerProvider: 0,
+      comboMaxTotalModels: 9999,
+      probeConcurrency: 9,
+      probeRetries: 9,
+    });
+    expect(bounded).toMatchObject({
+      comboMinScore: 100,
+      comboMaxModelsPerProvider: 1,
+      comboMaxTotalModels: 100,
+      probeConcurrency: 4,
+      probeRetries: 3,
+    });
+  });
+
   it("限流冷却默认启用，旧配置缺失时兼容，非法时长被限制", () => {
     // 旧配置没有新字段时使用严格跳过的安全默认值。
     const legacy = normalizeAutoOptimizer({ enabled: true });

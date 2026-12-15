@@ -33,6 +33,13 @@ export const DEFAULT_AUTO_OPTIMIZER = {
   probeMaxModelsPerRun: 12,
   probeTimeoutMs: 90000,
   probeStopAfterRateLimits: 2,
+  // 全部探测的并发与失败重试；单个探测仍按模型串行执行能力项。
+  probeConcurrency: 2,
+  probeRetries: 1,
+  // 组合生成标准：0 表示不按分数过滤，供应商上限包含代表，总数是硬上限。
+  comboMinScore: 0,
+  comboMaxModelsPerProvider: 2,
+  comboMaxTotalModels: 16,
   historyLimit: 2000,
   summaryRetention: 50,
 };
@@ -236,6 +243,16 @@ export function normalizeAutoOptimizer(raw) {
   normalized.probeTimeoutMs = normalizeBoundedNumber(input.probeTimeoutMs, normalized.probeTimeoutMs, 5000, 300000);
   // 连续限流停止阈值限制为 1 到 10 次。
   normalized.probeStopAfterRateLimits = normalizeBoundedNumber(input.probeStopAfterRateLimits, normalized.probeStopAfterRateLimits, 1, 10);
+  // 并发探测限制为 1 到 4，避免同时撞击过多供应商。
+  normalized.probeConcurrency = normalizeBoundedNumber(input.probeConcurrency, normalized.probeConcurrency, 1, 4);
+  // 瞬时失败重试次数限制为 0 到 3。
+  normalized.probeRetries = normalizeBoundedNumber(input.probeRetries, normalized.probeRetries, 0, 3);
+  // 组合生成最低分限制为 0 到 100，0 表示不启用分数过滤。
+  normalized.comboMinScore = normalizeBoundedNumber(input.comboMinScore, normalized.comboMinScore, 0, 100);
+  // 每个供应商最多入选模型数限制为 1 到 8。
+  normalized.comboMaxModelsPerProvider = normalizeBoundedNumber(input.comboMaxModelsPerProvider, normalized.comboMaxModelsPerProvider, 1, 8);
+  // 组合总模型数硬上限限制为 1 到 100。
+  normalized.comboMaxTotalModels = normalizeBoundedNumber(input.comboMaxTotalModels, normalized.comboMaxTotalModels, 1, 100);
   // 历史统计条数限制为 100 到 10000。
   normalized.historyLimit = normalizeBoundedNumber(input.historyLimit, normalized.historyLimit, 100, 10000);
   // 摘要保留数限制为 10 到 500。
