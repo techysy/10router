@@ -38,12 +38,10 @@ describe("detectRequiredCapabilities", () => {
   });
 
   it("web_search tool -> search", () => {
-    // 既有基线：combo.js 注释写明 "search: temporarily disabled in auto-switch (feature not wired yet)"。
-    // 当工具自动切换能力正式接入后把 expect(has("search")).toBe(true) 取消即可。
     const r = detectRequiredCapabilities({ messages: [{ role: "user", content: "q" }], tools: [
       { type: "web_search" },
     ] });
-    expect(r.has("search")).toBe(false);
+    expect(r.has("search")).toBe(true);
   });
 
   it("responses input_image -> vision", () => {
