@@ -80,6 +80,8 @@ export function buildDeterministicSuggestions(stats = {}, options = {}) {
       maxRetryAfterSeconds: null,
       lastSeen: null,
       lastEntryId: null,
+      // 跨重启稳定的事件指纹：优先用于事件身份，避免进程内自增 ID 重号吞掉新建议。
+      lastEntryFingerprint: null,
       lastLineIndex: null,
     };
     // 读取各类事件计数。
@@ -99,6 +101,7 @@ export function buildDeterministicSuggestions(stats = {}, options = {}) {
     if (seen && (!target.lastSeen || seen > target.lastSeen)) {
       target.lastSeen = seen;
       target.lastEntryId = modelStats.lastEntryId ?? target.lastEntryId;
+      target.lastEntryFingerprint = modelStats.lastEntryFingerprint ?? target.lastEntryFingerprint;
       target.lastLineIndex = modelStats.lastLineIndex ?? target.lastLineIndex;
     }
     // 记录供应商下的模型，便于证据展示。
@@ -123,9 +126,11 @@ export function buildDeterministicSuggestions(stats = {}, options = {}) {
     if (!shouldPause) continue;
     // 选择最能解释动作的类别。
     const category = providerStats.quotas > 0 ? "quota_exhausted" : providerStats.queues > 0 ? "queue" : "short_rate_limit";
-    // 事件身份只使用内部 ID、时间和类别，不保存日志原文或账号信息。
-    const eventKey = providerStats.lastEntryId != null
-      ? `entry:${providerStats.lastEntryId}`
+    // 事件身份只使用稳定指纹、时间和类别，不保存日志原文或账号信息。
+    // 优先用日志行指纹（跨进程稳定）；没有指纹时才退回行号/时间组合。
+    // 进程内自增的 entryId 不能作为身份：重启后重号会让旧 user_override 吞掉新建议。
+    const eventKey = providerStats.lastEntryFingerprint
+      ? `entry:${providerStats.lastEntryFingerprint}`
       : `time:${providerStats.lastSeen || "unknown"}|category:${category}|line:${providerStats.lastLineIndex ?? "unknown"}`;
     // 构造证据对象，只保存供应商级聚合计数而不保存日志原文。
     const evidence = {

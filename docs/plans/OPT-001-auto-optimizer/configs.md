@@ -30,7 +30,10 @@
 | `autoOptimizer.probeStopAfterRateLimits` | `2` | 自定：避免持续撞限流 | 评估任务熔断 | 同一运行达到阈值即停止后续模型，已完成结果保留 |
 | `autoOptimizer.probeConcurrency` | `2` | 自定：全部探测并发 1-4 | 评估任务 | 单模型内部仍按能力串行；单个探测默认 1，UI 全部探测显式传 3 |
 | `autoOptimizer.probeRetries` | `1` | 自定：仅重试超时/传输错误 | 评估任务 | 协议失败（4xx/5xx/断言失败）不重试，避免重复计费 |
-| `autoOptimizer.comboMinScore` | `0` | 自定：0 表示不按分数过滤 | 组合生成最低分 | 无分数记录的模型不会被误杀 |
+
+> 探针能力现状：`PROBE_CAPABILITIES = ["text"]`，即一次评估只发送一条 `OPTIMIZER_OK` 文本标记探针。
+> `code/tool/vision` 的请求体与断言代码仍在，但不在白名单内、当前不可达，`optimizerAssessments` 不会产出这三类证据；
+> 面板若展示“分维度能力评估”，应理解为“text 单维可用性探针”，未启用的维度需显式标注。
 | `autoOptimizer.comboMaxModelsPerProvider` | `2` | 自定：含供应商代表 | 组合生成每供应商上限 | 供应商很多时避免单供应商占满名额 |
 | `autoOptimizer.comboMaxTotalModels` | `16` | 自定：路由器决策提示成本上限 | 组合生成总数硬上限 | 显式“全部候选”也受上限约束；手动勾选创建不裁剪 |
 | `autoOptimizer.historyLimit` | `2000` | 自定：限制统计读取量 | 用量/请求元数据分析 | 不读取请求正文；数据库异常时降级为仅日志 |
@@ -59,7 +62,7 @@
 | `id` | 自动生成 | 稳定标识；规范化只保留安全字符，非法 ID 重新生成 |
 | `name` | `未命名规则` | 最长 80 字符，仅供面板识别 |
 | `enabled` | `true` | AI 转为手动草稿时显式设为 `false`；总开关关闭不影响已启用手动规则的授权范围 |
-| `action` | `prefer` | `prefer` 优先、`avoid` 降权、`exclude` 移出首选并后置到 fallback 尾部、`observe` 只记录命中 |
+| `action` | `prefer` | 六种：`prefer` 优先、`avoid` 降权、`exclude` 移出首选并后置到 fallback 尾部、`excludeAll` 同时移出首选与兜底、`rateLimit` 按时长的临时排除（到期自动恢复）、`observe` 只记录命中 |
 | `provider` | 空字符串 | 单个供应商 id（注册表正式 id，别名会归一化）；规则作用于该供应商全部模型。空值表示手动草稿尚未选择供应商，此时规则不命中任何候选 |
 | `capabilities` | `[]` | `text/code/tool/structured/vision/audioInput/pdf/videoInput`；空列表表示全部；匹配时忽略大小写、下划线和驼峰分隔差异 |
 | `weight` | `20`，整数 `0～100` | 调整强度；`prefer` 减分、`avoid` 加分，不是正负权重；`exclude/observe` 不使用该分值 |

@@ -1,7 +1,12 @@
 // 历史日志策略建议的证据阈值、供应商聚合范围和可编辑结构测试。
-import { describe, expect, it } from "vitest";
+import { afterAll, describe, expect, it } from "vitest";
+// 异步扫描需要真实临时目录，才验证得到“不再同步读整份日志”。
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
 // 导入被测纯函数，不读取真实用户日志。
-import { buildHistoryStrategy } from "@/lib/optimizer/historyAdvisor.js";
+import { buildHistoryStrategy, scanHistoryStrategy } from "@/lib/optimizer/historyAdvisor.js";
+import { parseLogSnapshot } from "@/lib/optimizer/logParser.js";
 
 // 构造带分钟分布的模型桶。
 function model(key, category, count, minute, provider) {
@@ -124,5 +129,78 @@ describe("optimizer history advisor", () => {
     });
     expect(report.recommendations).toHaveLength(1);
     expect(report.recommendations[0].rule.evidence.combos).toEqual(["daily", "complex"]);
+  });
+});
+
+// 临时日志目录只用于本文件的扫描用例，结束后删除。
+const scanDir = fs.mkdtempSync(path.join(os.tmpdir(), "optimizer-history-scan-"));
+
+afterAll(() => {
+  fs.rmSync(scanDir, { recursive: true, force: true });
+});
+
+// 生成一条带明确时间戳的 429 日志行。
+function limitLine(index, minute = "12:00") {
+  return `2026-12-13T${minute}:00Z [p/m${index}] ERROR 429 retryAfterSeconds:60 #${index}`;
+}
+
+describe("optimizer history scan (async, bounded)", () => {
+  it("异步读取归档日志，输出与纯函数构建的结果一致", async () => {
+    // 每个模型 6 条限流事件，覆盖多模型/单供应商聚合。
+    const lines = [];
+    for (let index = 0; index < 6; index += 1) lines.push(limitLine(index));
+    const logFile = path.join(scanDir, "app-2026-12-13.log");
+    fs.writeFileSync(logFile, lines.join("\n"), "utf8");
+    const report = await scanHistoryStrategy({
+      days: 1,
+      generatedAt: "2026-12-13T13:00:00.000Z",
+      combos: [{ name: "daily", models: ["p/m1", "p/m2"] }],
+      logDir: scanDir,
+    });
+    expect(report.totalLines).toBe(6);
+    expect(report.eventCount).toBe(6);
+    expect(report.comboModelCount).toBe(2);
+    expect(report.providerCount).toBe(1);
+    expect(report.from).toBe("2026-12-13");
+    expect(report.to).toBe("2026-12-13");
+    // 异步实现必须与“解析后交给纯函数”的结果完全一致，保证输出语义不变。
+    const parsed = parseLogSnapshot(fs.readFileSync(logFile, "utf8"), {
+      nowIso: "2026-12-13T13:00:00.000Z",
+      explicitTimestampsOnly: true,
+    });
+    const expected = buildHistoryStrategy({
+      models: parsed.modelList,
+      combos: [{ name: "daily", models: ["p/m1", "p/m2"] }],
+      days: 1,
+      generatedAt: "2026-12-13T13:00:00.000Z",
+      from: "2026-12-13",
+      to: "2026-12-13",
+    });
+    expect(report.recommendations).toEqual(expected.recommendations);
+  });
+
+  it("超过单文件字节上限时只读取开头部分，不整份载入", async () => {
+    // 每行约 70 字节，写 400 行 ≈ 28KB；上限设 2KB 时只能读到一小部分。
+    const lines = Array.from({ length: 400 }, (_, index) => limitLine(index));
+    fs.writeFileSync(path.join(scanDir, "app-2026-12-14.log"), lines.join("\n"), "utf8");
+    const report = await scanHistoryStrategy({
+      days: 1,
+      generatedAt: "2026-12-14T13:00:00.000Z",
+      combos: [{ name: "daily", models: ["p/m1"] }],
+      logDir: scanDir,
+      maxBytesPerFile: 2048,
+    });
+    expect(report.totalLines).toBeGreaterThan(0);
+    expect(report.totalLines).toBeLessThan(lines.length);
+  });
+
+  it("日志目录不存在时返回空报告而不是抛错", async () => {
+    const report = await scanHistoryStrategy({
+      days: 1,
+      combos: [{ name: "daily", models: ["p/a"] }],
+      logDir: path.join(scanDir, "missing"),
+    });
+    expect(report.recommendations).toEqual([]);
+    expect(report.totalLines).toBe(0);
   });
 });

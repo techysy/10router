@@ -1,9 +1,13 @@
 // 从按天归档日志生成可解释、可编辑的声明式策略建议。
-import fs from "node:fs";
+import fs from "node:fs/promises";
 import path from "node:path";
 import { parseLogSnapshot } from "./logParser.js";
 // 供应商别名归一化：日志 id 与组合 uiAlias 必须落到同一条供应商策略。
 import { canonicalProviderId, canonicalModelIdentity } from "./providerAliases.js";
+
+// 单个日志文件最多读取的字节数：繁忙实例的单日日志可达数百 MB，
+// 与 LLM 转发共用事件循环时必须限量，避免一次面板点击阻塞在途 SSE。
+const MAX_LOG_BYTES_PER_FILE = 5 * 1024 * 1024;
 
 // 可以作为路由调整依据的明确错误类别；unknown 不参与降权。
 const SIGNAL_CATEGORIES = Object.freeze([
@@ -397,6 +401,30 @@ export function buildHistoryStrategy(options = {}) {
   };
 }
 
+// 读取单个日志文件，超过上限时只读开头部分（统计口径仍是“已读取的文本”）。
+async function readLogFileBounded(filePath, maxBytes) {
+  // 先取大小，避免为超大文件分配整块缓冲。
+  const stats = await fs.stat(filePath);
+  // 小文件直接整份读取，保持与同步实现一致的行为。
+  if (stats.size <= maxBytes) return fs.readFile(filePath, "utf8");
+  // 大文件只读到上限，避免把整份归档放进内存。
+  const handle = await fs.open(filePath, "r");
+  try {
+    const buffer = Buffer.allocUnsafe(maxBytes);
+    const { bytesRead } = await handle.read(buffer, 0, maxBytes, 0);
+    return buffer.subarray(0, bytesRead).toString("utf8");
+  } finally {
+    await handle.close();
+  }
+}
+
+// 让出事件循环，避免多日日志的连续同步解析把在途流卡在同一轮循环里。
+function yieldToEventLoop() {
+  return new Promise((resolve) => {
+    setImmediate(resolve);
+  });
+}
+
 // 读取最近 N 个有归档文件的日志日（或最近 N 小时的事件），逐日解析且不删除任何日志。
 export async function scanHistoryStrategy(options = {}) {
   // 日志目录由调用方注入，默认使用项目数据目录由路由层传入。
@@ -413,7 +441,7 @@ export async function scanHistoryStrategy(options = {}) {
   let fileNames = [];
   try {
     // 只匹配按天归档文件，忽略其他文件。
-    fileNames = fs.readdirSync(logDir).filter((name) => /^app-\d{4}-\d{2}-\d{2}\.log$/.test(name)).sort();
+    fileNames = (await fs.readdir(logDir)).filter((name) => /^app-\d{4}-\d{2}-\d{2}\.log$/.test(name)).sort();
   } catch (error) {
     // 目录不存在时返回空报告，而不是让页面报错。
     if (error?.code === "ENOENT") fileNames = [];
@@ -431,10 +459,12 @@ export async function scanHistoryStrategy(options = {}) {
   const cutoffMinute = hours && Number.isFinite(baseTime)
     ? new Date(baseTime - hours * 60 * 60 * 1000).toISOString().slice(0, 16)
     : null;
+  // 单文件读取上限可由调用方收紧（测试/受限部署），默认 5MB。
+  const maxBytesPerFile = Math.max(1024, Number(options.maxBytesPerFile) || MAX_LOG_BYTES_PER_FILE);
   // 逐个日志日读取，避免一次把整周原文留在内存中。
   for (const name of selectedFiles) {
-    // 读取当天日志；归档只用于分析，不会被修改。
-    const text = fs.readFileSync(path.join(logDir, name), "utf8");
+    // 读取当天日志；归档只用于分析，不会被修改；异步读取不阻塞事件循环。
+    const text = await readLogFileBounded(path.join(logDir, name), maxBytesPerFile);
     // 使用现有解析器，保持分类口径一致；无明确时间的旧行不参与近期窗口。
     const parsed = parseLogSnapshot(text, {
       nowIso: options.generatedAt || new Date().toISOString(),
@@ -445,6 +475,8 @@ export async function scanHistoryStrategy(options = {}) {
     eventCount += parsed.stats.eventCount || 0;
     // 合并当天模型数据；小时窗口下只保留截止分钟之后的事件。
     addParsedDay(modelMap, parsed, cutoffMinute);
+    // 解析本身是同步的，读完一天就让出一次事件循环，避免连续多日解析占满主线程。
+    await yieldToEventLoop();
   }
   // 将模型映射转为数组。
   const models = [...modelMap.values()];

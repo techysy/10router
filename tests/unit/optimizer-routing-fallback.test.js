@@ -34,8 +34,9 @@ function handlerWith(script) {
 }
 
 // 授权组合 + 覆盖参数，得到贴近生产的运行时设置。
+// 总开关必须为 true：实时冷却只在模块启用时才裁剪候选（关闭时只记录不改路由）。
 function settings(overrides = {}) {
-  return { ...DEFAULT_AUTO_OPTIMIZER, comboNames: ["daily"], applyToCombos: true, applyToAdapters: true, ...overrides };
+  return { ...DEFAULT_AUTO_OPTIMIZER, enabled: true, comboNames: ["daily"], applyToCombos: true, applyToAdapters: true, ...overrides };
 }
 
 describe("TC-OPT-001-08 all-cooling and fallback", () => {
