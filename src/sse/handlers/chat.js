@@ -40,6 +40,7 @@ import { getOptimizerRequestCapability } from "@/lib/optimizer/requestCapability
 import { getClientIp } from "@/lib/auth/loginLimiter.js";
 import { createRoutingIdentity, routingCaller } from "open-sse/services/sessionAffinity.js";
 import { onSessionResponse, observeSessionResponse } from "open-sse/services/sessionResponse.js";
+import { finishTrace } from "open-sse/services/prefilterTrace.js";
 
 export async function handleChat(request, clientRawRequest = null) {
   return observeSessionResponse(await handleChatRequest(request, clientRawRequest));
@@ -175,7 +176,11 @@ async function handleChatRequest(request, clientRawRequest = null) {
     // 有候选被后置时记录脱敏原因，不打印请求正文。
     if (optimized.excluded?.length) log.info("OPTIMIZER", `Combo "${modelStr}" deprioritized ${optimized.excluded.length} cooling model(s); fallback preserved`);
     // 全部候选处于限流冷却且不允许最后兜底时，不调用 router、fusion 或任何上游模型。
-    if (optimized.rateLimitAllCooling) return buildRateLimitCoolingResponse(optimized.rateLimit);
+    if (optimized.rateLimitAllCooling) {
+      // 前置过滤解释：快速失败也输出摘要，说明“没有请求任何上游”。
+      finishTrace(optimized.rateLimitPolicy?.prefilterTraceId, { outcome: "fast_fail", finalStatus: 429 }, log);
+      return buildRateLimitCoolingResponse(optimized.rateLimit);
+    }
 
     if (comboStrategy === "fusion") {
       log.info("CHAT", `Combo "${modelStr}" with ${optimizedModels.length} models (strategy: fusion)`);
@@ -285,7 +290,11 @@ async function handleChatRequest(request, clientRawRequest = null) {
       targetCapability: optimizerCapability,
     });
     // 适配器候选全部冷却时直接返回，不再请求原模型或适配器。
-    if (optimizedSolo.rateLimitAllCooling) return buildRateLimitCoolingResponse(optimizedSolo.rateLimit);
+    if (optimizedSolo.rateLimitAllCooling) {
+      // 前置过滤解释：适配器路径的快速失败同样留下摘要。
+      finishTrace(optimizedSolo.rateLimitPolicy?.prefilterTraceId, { outcome: "fast_fail", finalStatus: 429 }, log);
+      return buildRateLimitCoolingResponse(optimizedSolo.rateLimit);
+    }
     log.info("CHAT", `Capacity adapter for [${[...requiredCapabilities].join(",")}] on "${modelStr}" → trying ${optimizedSolo.models.join(", ")}`);
     return handleComboChat({
       body,
@@ -350,7 +359,11 @@ async function handleSingleModelChat(body, modelStr, clientRawRequest = null, re
         targetCapability: optimizerCapability,
       });
       // 递归入口同样在全部冷却时快速失败，且 fusion 使用剔除冷却成员后的名单。
-      if (optimized.rateLimitAllCooling) return buildRateLimitCoolingResponse(optimized.rateLimit);
+      if (optimized.rateLimitAllCooling) {
+        // 前置过滤解释：递归入口的快速失败也输出摘要。
+        finishTrace(optimized.rateLimitPolicy?.prefilterTraceId, { outcome: "fast_fail", finalStatus: 429 }, log);
+        return buildRateLimitCoolingResponse(optimized.rateLimit);
+      }
 
       if (comboStrategy === "fusion") {
         log.info("CHAT", `Combo "${modelStr}" with ${optimized.models.length} models (strategy: fusion)`);
