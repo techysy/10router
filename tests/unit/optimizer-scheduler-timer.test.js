@@ -85,4 +85,17 @@ describe("optimizer scheduler", () => {
     scheduler.startOptimizerScheduler();
     expect(global._optimizerSchedulerState.timer).not.toBeNull();
   });
+
+  it("环境变量关闭定时器时，启动仍刷新运行时快照", async () => {
+    // 已有 active 动作必须在重启后立即进入请求前排序，不能被“关定时器”连带跳过。
+    process.env.AUTO_OPTIMIZER_DISABLE_SCHEDULER = "1";
+    try {
+      const state = scheduler.startOptimizerScheduler();
+      expect(state.timer).toBeNull();
+      expect(state.firstTimer).toBeNull();
+      expect(mocks.refresh).toHaveBeenCalledWith({ force: true });
+    } finally {
+      delete process.env.AUTO_OPTIMIZER_DISABLE_SCHEDULER;
+    }
+  });
 });

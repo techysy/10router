@@ -180,4 +180,29 @@ describe("optimizer rate-limit record/filter gate", () => {
     expect(line).toContain("（429）");
     expect(line).not.toContain("\n");
   });
+
+  it("总开关关闭时不裁剪候选，也不谎报 disabled", () => {
+    // autoOptimizer.enabled=false（默认值）时本模块不得改变路由。
+    setOptimizerRuntimeSettings(settings({ enabled: false }));
+    recordModelRateLimit("p/a", { baseSeconds: 60, maxSeconds: 3600, headers: new Headers({ "retry-after": "60" }) });
+    const optimized = optimizeCandidates(["p/a", "q/b"], { kind: "combo", comboName: "daily" });
+    // 候选保持原样，changed/reason 与事实一致。
+    expect(optimized.models).toEqual(["p/a", "q/b"]);
+    expect(optimized.changed).toBe(false);
+    expect(optimized.reason).toBe("disabled");
+    expect(optimized.rateLimitPolicy.filter).toBe(false);
+    // 记录与过滤解耦：冷却是独立基础设施，总开关关闭时仍按实时冷却开关落库。
+    expect(optimized.rateLimitPolicy.enabled).toBe(true);
+    expect(optimized.rateLimitAllCooling).toBe(false);
+  });
+
+  it("总开关打开但没有动作/规则时，冷却裁剪必须反映为 changed=true", () => {
+    // 默认配置（无动作、无规则）下冷却仍生效，但解释字段不能再写 disabled。
+    setOptimizerRuntimeSettings(settings());
+    recordModelRateLimit("p/a", { baseSeconds: 60, maxSeconds: 3600, headers: new Headers({ "retry-after": "60" }) });
+    const optimized = optimizeCandidates(["p/a", "q/b"], { kind: "combo", comboName: "daily" });
+    expect(optimized.models).toEqual(["q/b"]);
+    expect(optimized.changed).toBe(true);
+    expect(optimized.reason).toBe("cooldown_filtered");
+  });
 });

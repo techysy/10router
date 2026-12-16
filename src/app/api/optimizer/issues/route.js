@@ -105,7 +105,9 @@ async function buildIssuesPayload(body = {}) {
     recommendation.modelCount = visibleModels.length;
     const provider = readProvider(recommendation?.rule?.provider || recommendation?.provider || "");
     if (!provider) continue;
-    const current = providerIssues.get(provider) || {
+    // 先读已有条目：首次插入是 undefined，后续条目才是真正需要合并的情况。
+    const existing = providerIssues.get(provider);
+    const current = existing || {
       provider,
       source: "history",
       type: "history_signal",
@@ -128,8 +130,8 @@ async function buildIssuesPayload(body = {}) {
       category: recommendation.category,
     };
     // 同一供应商出现多条历史建议时合并计数，而不是拆成多个 issue。
-    if (current !== providerIssues.get(provider)) {
-      const mergeCount = (key) => Number(current[key] || 0) + Number(recommendation.metrics?.[key] || 0);
+    if (existing) {
+      const mergeCount = (key) => Number(current.metrics?.[key] || 0) + Number(recommendation.metrics?.[key] || 0);
       current.metrics = {
         ...current.metrics,
         rateLimits: mergeCount("rateLimits"),
@@ -143,6 +145,18 @@ async function buildIssuesPayload(body = {}) {
       current.models = [...new Set([...current.models, ...(recommendation.models || [])])];
       current.modelCount = current.models.length;
       current.confidence = recommendation.confidence === "high" ? "high" : current.confidence;
+      // 合并后重算默认动作与时长的证据：只基于第一条会低估后续条目的限流信号。
+      const mergedAction = inferActionFromHistory(recommendation);
+      if (mergedAction === "rateLimit" || current.defaultAction !== "rateLimit") {
+        current.defaultAction = mergedAction || current.defaultAction;
+      }
+      current.defaultCooldownSeconds = Math.max(
+        Number(current.defaultCooldownSeconds) || 0,
+        estimateCooldownSeconds(rateLimitPolicy, {
+          consecutive: 1,
+          retryAfterSeconds: Number(recommendation?.rule?.evidence?.maxRetryAfterSeconds) || 0,
+        }),
+      );
     }
     providerIssues.set(provider, current);
   }

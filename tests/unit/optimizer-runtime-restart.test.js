@@ -59,8 +59,8 @@ describe("optimizer runtime recovery", () => {
     // 固定实时时钟并记录 p/a 冷却 60 秒。
     const now = Date.parse("2026-12-14T00:00:00.000Z");
     recordModelRateLimit("p/a", { now, baseSeconds: 60, headers: new Headers() });
-    // 关闭 AI 总开关，确保冷却不依赖历史动作或手动规则。
-    runtime.setOptimizerRuntimeSettings({ enabled: false, rules: [], comboNames: ["daily"], applyToCombos: true, applyToAdapters: true });
+    // 总开关打开但没有历史动作或手动规则：冷却仍按独立开关生效。
+    runtime.setOptimizerRuntimeSettings({ enabled: true, rules: [], comboNames: ["daily"], applyToCombos: true, applyToAdapters: true });
     // p/b 与 p/a 同供应商必须一起移除，只有 q/a 留在完整 models 和 primary。
     const allowed = runtime.optimizeCandidates(["p/a", "p/b", "q/a"], { kind: "combo", comboName: "daily", nowMs: now + 1000 });
     expect(allowed.models).toEqual(["q/a"]);
@@ -80,13 +80,13 @@ describe("optimizer runtime recovery", () => {
   it("全部候选冷却时默认返回空执行名单，显式允许后才保留兜底", () => {
     const now = Date.parse("2026-12-14T00:00:00.000Z");
     recordModelRateLimit("p/a", { now, baseSeconds: 60, headers: new Headers() });
-    runtime.setOptimizerRuntimeSettings({ enabled: false, rules: [], applyToAdapters: true, rateLimitAllowAllCoolingFallback: false });
+    runtime.setOptimizerRuntimeSettings({ enabled: true, rules: [], applyToAdapters: true, rateLimitAllowAllCoolingFallback: false });
     const blocked = runtime.optimizeCandidates(["p/a"], { kind: "adapter", nowMs: now + 1000 });
     expect(blocked.models).toEqual([]);
     expect(blocked.rateLimitAllCooling).toBe(true);
     expect(blocked.earliestRateLimitRetryAt).toBe(now + 60000);
     // 允许最后兜底时恢复候选，但仍保留 allCooling 标记供界面解释。
-    const fallback = runtime.optimizeCandidates(["p/a"], { kind: "adapter", nowMs: now + 1000, settings: { enabled: false, rules: [], applyToAdapters: true, rateLimitAllowAllCoolingFallback: true } });
+    const fallback = runtime.optimizeCandidates(["p/a"], { kind: "adapter", nowMs: now + 1000, settings: { enabled: true, rules: [], applyToAdapters: true, rateLimitAllowAllCoolingFallback: true } });
     expect(fallback.models).toEqual(["p/a"]);
     expect(fallback.rateLimitAllCooling).toBe(false);
     expect(fallback.rateLimit.allCooling).toBe(true);

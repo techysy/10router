@@ -46,7 +46,7 @@
 | `src/lib/optimizer/actionsService.js`、`runtimeActions.js`、`expiryService.js` | 仅写运行时动作、期限夹取、幂等、同事件用户覆盖和无组合改动的恢复/撤销；`comboMutations.js` 仅为保留的底层工具，不在自动执行链 |
 | `src/lib/optimizer/requestCapability.js` | 从结构化请求特征识别 tool/structured/vision/pdf/audioInput/videoInput/text，不读取提示词猜测代码 |
 | `src/app/(dashboard)/dashboard/combos/page.js`、`src/app/api/combos/[id]/route.js`、`combosRepo.js` | 独立快速/高级工作台、真实目录预览、显式保存和 expectedUpdatedAt 乐观锁 |
-| `src/lib/optimizer/probes.js` | 串行限量的文本/代码、工具、视觉探针与结果分类 |
+| `src/lib/optimizer/probes.js` | 串行限量的文本标记探针（`code/tool/vision` 请求体保留但未启用）与结果分类 |
 | `src/lib/optimizer/comboGenerator.js` | 证据化排序、理由、风险和组合预览 |
 | `src/sse/services/optimizerScheduler.js`、`shared/services/initializeApp.js` | 单实例定时分析、运行锁、重启恢复和设置联动 |
 | `src/app/api/optimizer/**/route.js` | 设置、运行/摘要、动作/撤销、评估、生成 API |
@@ -106,7 +106,7 @@
 | OPT-06 | 兜底与兼容 | 全冷却恢复原候选，fallback、白名单、fusion 不回归 |
 | OPT-07 | 运行时动作状态 | 与手动禁用分离、到期失效、同事件用户覆盖、规则开关独立 |
 | OPT-08 | 幂等与撤销 | 不写组合、空快照、恢复/撤销无组合冲突；显式工作台更新有 409 保护 |
-| OPT-09 | 能力评估 | 限量串行、分维度证据、限流停止、无虚构强项 |
+| OPT-09 | 能力评估 | 限量串行、text 单维证据、限流停止、无虚构强项（code/tool/vision 未启用） |
 | OPT-10 | 生成组合 | 只含授权未禁用模型，默认新建，重名/越界被拒 |
 | OPT-11 | 面板 | 全流程可用，状态、错误、确认和响应式表现完整 |
 | OPT-12 | 调度与恢复 | 单实例互斥、最小间隔、重启恢复、定时器不阻塞退出 |
@@ -134,7 +134,7 @@
 | 重排破坏能力/会话/白名单 | 保留硬能力优先和原 fallback；统一在白名单校验之后、候选生成之后处理，并跑既有回归 |
 | 清日志误删并发新行 | 精确快照边界；无法安全删除时保留缓冲并提示，不做全量清空 |
 | AI 消耗额外额度或递归 | 默认无 AI；专用防递归头、超时、用量记录、最小间隔和单实例锁 |
-| 探针消耗免费额度或误判能力 | 用户勾选、小批量串行、连续限流停止、分维度结果和证据来源 |
+| 探针消耗免费额度或误判能力 | 用户勾选、小批量串行、连续限流停止、text 探针结果和证据来源（多维未启用，面板需明示） |
 | 撤销覆盖用户后续编辑 | 自动恢复/撤销完全不写组合；用户显式工作台更新使用版本条件，冲突返回 409 |
 | 多实例同时写 | 本期只承诺单实例网关互斥；检测/提示多实例风险，不宣称跨进程分布式锁 |
 | 构建或真实供应商行为未验证 | 明确标记待用户手动构建/受控验证，不将 mock 结果外推 |

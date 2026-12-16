@@ -1034,18 +1034,20 @@ async function recordProviderCooldown({ provider, model, status, errorText, cool
     // 429 直接算；其余状态码必须有明确的限流/并发上限信号。
     const hasSignal = PROVIDER_COOLDOWN_SIGNAL_PATTERN.test(String(errorText || ""));
     if (numericStatus !== 429 && !hasSignal) return null;
-    // 总开关关闭时不写任何冷却状态，行为与组合层一致。
-    const settings = await getSettings();
-    if (settings.rateLimitCooldownEnabled === false) return null;
+    // 实时冷却关闭时不写任何冷却状态，与组合层读取同一组配置。
+    // 冷却参数全部位于 settings.autoOptimizer，根层没有这些键：
+    // 读根层会让面板里的开关/上限对直连 429 完全失效。
+    const optimizerSettings = (await getSettings())?.autoOptimizer || {};
+    if (optimizerSettings.rateLimitCooldownEnabled === false) return null;
     const providerId = resolveProviderId(provider) || provider;
     return recordModelRateLimit(`${providerId}/${model || "*"}`, {
       enabled: true,
       status: numericStatus,
-      respectRetryAfter: settings.rateLimitRespectRetryAfter !== false,
-      baseSeconds: settings.rateLimitBaseSeconds,
-      maxSeconds: settings.rateLimitMaxSeconds,
-      backoffMultiplier: settings.rateLimitBackoffMultiplier,
-      allowAllCoolingFallback: settings.rateLimitAllowAllCoolingFallback,
+      respectRetryAfter: optimizerSettings.rateLimitRespectRetryAfter !== false,
+      baseSeconds: optimizerSettings.rateLimitBaseSeconds,
+      maxSeconds: optimizerSettings.rateLimitMaxSeconds,
+      backoffMultiplier: optimizerSettings.rateLimitBackoffMultiplier,
+      allowAllCoolingFallback: optimizerSettings.rateLimitAllowAllCoolingFallback,
       errorText,
       // 上游给出的绝对重置时间优先。
       explicitUntilMs: resetsAtMs,
