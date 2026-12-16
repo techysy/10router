@@ -24,6 +24,8 @@ import { aggregateModelCapabilityScores, buildCapabilityScores } from "@/lib/opt
 import { isModelDisabled } from "@/lib/optimizer/modelIdentity";
 // 储值/余额行的识别口径与配额跟踪器一致，避免积分列漏算余额型配额。
 import { isStoredValueRow } from "@/shared/utils/quotaRows";
+// 控制台日志实时查看组件：作为独立 tab 复用，SSE 流式展示服务端运行日志。
+import ConsoleLogClient from "@/app/(dashboard)/dashboard/console-log/ConsoleLogClient";
 
 // 后端固定错误消息：中文原文对应英文语义 key，再由语言包翻译成当前语言。
 const SERVER_MESSAGE_KEYS = {
@@ -357,6 +359,7 @@ const TABS = [
   { value: "rules", label: "Request Policies", icon: "route" },
   { value: "runs", label: "Run Logs", icon: "history" },
   { value: "labs", label: "Model Tools", icon: "science" },
+  { value: "logs", label: "Console Logs", icon: "terminal" },
 ];
 
 // 手动规则支持的能力范围，保持原有选项不变。
@@ -1512,6 +1515,21 @@ export default function OptimizerClient() {
       .catch((error) => notify("error", error.message, translate("Clear failed")));
   };
 
+  // 一键清空全部供应商策略：只清草稿，点保存后才生效，与删除单条规则的口径一致。
+  const clearAllRules = async () => {
+    const count = (settings.rules || []).length;
+    if (!count) return;
+    const confirmed = await askConfirm({
+      title: `${translate("Clear all provider policies")} (${count})`,
+      message: translate("Clear all provider policies? This clears the draft only; changes take effect after saving."),
+      confirmText: translate("Clear all"),
+      variant: "danger",
+    });
+    if (!confirmed) return;
+    updateSetting("rules", []);
+    notify("success", translate("Provider policies cleared"));
+  };
+
   // 启动模型评估。
   const evaluate = async () => {
     // 禁用或不在当前可路由目录中的模型不能发起计费探针；服务端还会再次校验。
@@ -2067,7 +2085,10 @@ export default function OptimizerClient() {
   // 探针卡片：多行多列，每张卡片包含勾选、模型身份、状态和延迟。
   // 已禁用或不可路由模型不进入可勾选列表，但保留数量提示；
   // 历史评估里存在、当前目录已下线的模型仍显示卡片，避免结果凭空消失。
+  // 被屏蔽的供应商同样不显示，保证屏蔽策略对可达性探针也生效。
   const probeView = useMemo(() => {
+    // 屏蔽供应商集合，与适配器候选和分数组合共用同一口径。
+    const shieldedSet = new Set((settings?.shieldedProviders || []).map((provider) => String(provider).toLowerCase()));
     const merged = new Map();
     for (const model of modelOptions) {
       merged.set(model.id, { ...model, disabled: model.disabled || locallyDisabled.has(model.id), assessment: latestReachability.get(model.id) || null });
@@ -2092,25 +2113,62 @@ export default function OptimizerClient() {
     const hiddenDisabledCount = all.filter((model) => model.disabled).length;
     const keyword = probeQuery.trim().toLowerCase();
     const cards = all
+      // 屏蔽供应商的模型直接排除，不进入探针视图。
+      .filter((model) => !shieldedSet.has(String(model.provider).toLowerCase()))
       .filter((model) => showDisabledProbe || !model.disabled)
       .filter((model) => !keyword || model.id.toLowerCase().includes(keyword));
     return { cards, hiddenDisabledCount };
-  }, [modelOptions, probeQuery, latestReachability, showDisabledProbe, capabilityScoresFor, locallyDisabled, data?.disabledModels]);
+  }, [modelOptions, probeQuery, latestReachability, showDisabledProbe, capabilityScoresFor, locallyDisabled, data?.disabledModels, settings?.shieldedProviders]);
   const probeCards = probeView.cards;
 
-  // 屏蔽供应商的可选项：已配置账号的供应商 + 探针列表里出现的供应商，去重后按显示名排序。
+  // 一键测试不可达模型：只探测当前可路由、未禁用且最新 text 探针明确失败的模型。
+  const evaluateUnreachable = async () => {
+    const unreachableIds = probeCards
+      .filter((model) => !model.disabled && !model.notRoutable)
+      .filter((model) => {
+        const status = String(model.assessment?.status || "").toLowerCase();
+        return status === "fail" || status === "failed" || status === "error" || status === "unsupported";
+      })
+      .map((model) => model.id);
+    if (!unreachableIds.length) {
+      notify("info", translate("No unreachable models to test"), translate("Nothing to test"));
+      return;
+    }
+    const confirmed = await askConfirm({
+      title: translate("Test unreachable models"),
+      message: `${translate("Will test")} ${unreachableIds.length} ${translate("models; each runs one lightweight text request and consumes real model usage. Continue?")}`,
+      confirmText: translate("Test unreachable models"),
+    });
+    if (!confirmed) return;
+    setBusy("evaluate-unreachable");
+    setEvaluatingIds(unreachableIds);
+    request("/api/optimizer/evaluate", { method: "POST", body: JSON.stringify({ models: unreachableIds }) })
+      .then((payload) => {
+        const completionText = `${translate("Evaluation complete")}: ${payload.results?.length || 0} ${translate("results")}${payload.stoppedReason ? `, ${translate("stopped")}: ${payload.stoppedReason}` : ""}`;
+        notify(payload.stoppedReason ? "warning" : "success", completionText);
+        return load({ silent: true });
+      })
+      .catch((error) => addProbeError({ code: "evaluate_unreachable", message: error.message, models: unreachableIds }))
+      .finally(() => {
+        setBusy("");
+        setEvaluatingIds([]);
+      });
+  };
+
+  // 屏蔽供应商的可选项：已配置账号的供应商 + 完整模型目录里出现的供应商，去重后按显示名排序。
+  // 使用 modelOptions 而非 probeCards，因为 probeCards 自身已被屏蔽过滤，会导致已屏蔽的供应商无法再取消勾选。
   const shieldProviderOptions = useMemo(() => {
     const map = new Map();
     for (const item of configuredProviders) {
       const key = String(item.provider).toLowerCase();
       if (key) map.set(key, { provider: item.provider, name: item.name || providerDisplayName(item.provider) });
     }
-    for (const model of probeCards) {
+    for (const model of modelOptions) {
       const key = String(model.provider || "").toLowerCase();
       if (key && !map.has(key)) map.set(key, { provider: key, name: providerDisplayName(key) });
     }
     return [...map.values()].sort((left, right) => left.name.localeCompare(right.name));
-  }, [configuredProviders, probeCards]);
+  }, [configuredProviders, modelOptions]);
 
   // 屏蔽供应商集合：统一小写，供适配器候选和分数组合的本地即时过滤。
   const shieldedProviderSet = useMemo(
@@ -2286,7 +2344,9 @@ export default function OptimizerClient() {
         </div>
       ) : null}
 
-      {activeTab === "general" ? (
+      {activeTab === "logs" ? (
+        <ConsoleLogClient />
+      ) : activeTab === "general" ? (
         <div className="space-y-5">
           <CollapsibleCard
             title={translate("AI Analysis and Automation")}
@@ -2523,7 +2583,12 @@ export default function OptimizerClient() {
             title={translate("Current Provider Policies")}
             icon="groups"
             description={translate("Policies are configured per provider and apply to every model of that provider before a request; one provider keeps one aggregated policy. Changes take effect after saving.")}
-            action={<Button size="sm" variant="outline" icon="add" onClick={addRule}>{translate("Add Manual Rule")}</Button>}
+            action={
+              <div className="flex items-center gap-2">
+                <Button size="sm" variant="outline" icon="add" onClick={addRule}>{translate("Add Manual Rule")}</Button>
+                <Button size="sm" variant="danger" icon="delete" onClick={clearAllRules} disabled={!(settings?.rules?.length)}>{translate("Clear All")}</Button>
+              </div>
+            }
           >
             {(() => {
               // 按 provider 分组当前 rules；空 provider 的归到「手动规则」分组。
@@ -2972,6 +3037,48 @@ export default function OptimizerClient() {
             </CollapsibleCard>
           ) : (
             <div className="space-y-5">
+          {/* ===== Card 0: 全局屏蔽供应商（对所有模块生效） ===== */}
+          {shieldProviderOptions.length ? (
+            <CollapsibleCard
+              title={translate("Shield Provider")}
+              icon="block"
+              description={translate("Select providers to shield globally; shielded providers are hidden from reachability probe, adapter defaults, and score-based combo generation. Takes effect after saving.")}
+              action={shieldedProviderSet.size ? <Badge tone="amber">{translateTemplate("{count} shielded", { count: shieldedProviderSet.size })}</Badge> : null}
+            >
+              <div className="flex items-center justify-between mb-3">
+                <span className="text-[11px] font-medium text-text-muted">{translate("Shield providers from adapter defaults and score combos")}</span>
+                <div className="flex items-center gap-2 text-[11px]">
+                  <button type="button" className="text-brand-500 hover:underline" onClick={() => updateSetting("shieldedProviders", shieldProviderOptions.map((item) => String(item.provider).toLowerCase()))}>
+                    {translate("Select all")}
+                  </button>
+                  <span className="text-border">|</span>
+                  <button type="button" className="text-text-muted hover:text-text-main" onClick={() => updateSetting("shieldedProviders", [])}>
+                    {translate("Clear")}
+                  </button>
+                </div>
+              </div>
+              <div className="flex flex-wrap gap-1.5">
+                {shieldProviderOptions.map((item) => {
+                  const checked = shieldedProviderSet.has(String(item.provider).toLowerCase());
+                  return (
+                    <label
+                      key={item.provider}
+                      className={`flex cursor-pointer items-center gap-1.5 rounded-full border px-2.5 py-1 text-[11px] ${checked ? "border-amber-500/40 bg-amber-500/10 text-amber-700" : "border-border bg-surface text-text-main hover:border-brand-500/40"}`}
+                    >
+                      <input
+                        type="checkbox"
+                        className="size-3.5 shrink-0 accent-amber-500"
+                        checked={checked}
+                        onChange={() => toggleShieldedProvider(item.provider)}
+                      />
+                      <span className="truncate">{item.name}</span>
+                    </label>
+                  );
+                })}
+              </div>
+            </CollapsibleCard>
+          ) : null}
+
           {/* ===== Card A: 可达性探针 ===== */}
           <CollapsibleCard
             title={translate("Reachability Probe")}
@@ -2981,42 +3088,6 @@ export default function OptimizerClient() {
             summary={`${probeCards.filter((model) => !model.disabled).length} ${translate("available models")}`}
           >
             <ScoreLegend />
-            {/* 屏蔽供应商：勾选后该供应商不再参与适配器默认模型和按分数生成组合。 */}
-            {shieldProviderOptions.length ? (
-              <div className="mb-3 rounded-xl border border-border-subtle bg-surface-2/40 p-3">
-                <div className="mb-2 flex items-center justify-between">
-                  <span className="text-[11px] font-medium text-text-muted">{translate("Shield providers from adapter defaults and score combos")}</span>
-                  <div className="flex items-center gap-2 text-[11px]">
-                    <button type="button" className="text-brand-500 hover:underline" onClick={() => updateSetting("shieldedProviders", shieldProviderOptions.map((item) => String(item.provider).toLowerCase()))}>
-                      {translate("Select all")}
-                    </button>
-                    <span className="text-border">|</span>
-                    <button type="button" className="text-text-muted hover:text-text-main" onClick={() => updateSetting("shieldedProviders", [])}>
-                      {translate("Clear")}
-                    </button>
-                  </div>
-                </div>
-                <div className="flex flex-wrap gap-1.5">
-                  {shieldProviderOptions.map((item) => {
-                    const checked = shieldedProviderSet.has(String(item.provider).toLowerCase());
-                    return (
-                      <label
-                        key={item.provider}
-                        className={`flex cursor-pointer items-center gap-1.5 rounded-full border px-2.5 py-1 text-[11px] ${checked ? "border-amber-500/40 bg-amber-500/10 text-amber-700" : "border-border bg-surface text-text-main hover:border-brand-500/40"}`}
-                      >
-                        <input
-                          type="checkbox"
-                          className="size-3.5 shrink-0 accent-amber-500"
-                          checked={checked}
-                          onChange={() => toggleShieldedProvider(item.provider)}
-                        />
-                        <span className="truncate">{item.name}</span>
-                      </label>
-                    );
-                  })}
-                </div>
-              </div>
-            ) : null}
             {/* 常驻错误条：错误码、原因、影响模型、重试和手动关闭，不自动消失。 */}
             {probeErrors.length ? (
               <div className="mb-3 space-y-1.5" role="alert" aria-label={translate("Probe errors")}>
@@ -3165,6 +3236,10 @@ export default function OptimizerClient() {
               {/* 全部探测：一次测完所有启用模型，仍保留上面的单个/勾选探测。 */}
               <Button variant="outline" loading={busy === "evaluate-all"} onClick={evaluateAll} disabled={busy === "evaluate-all"}>
                 {busy === "evaluate-all" ? translate("Probing all…") : translate("Probe all models")}
+              </Button>
+              {/* 一键测试不可达模型：仅重测最近探针明确失败的模型，避免全量重试触发限流。 */}
+              <Button variant="outline" loading={busy === "evaluate-unreachable"} onClick={evaluateUnreachable} disabled={busy === "evaluate-unreachable"}>
+                {busy === "evaluate-unreachable" ? translate("Testing…") : translate("Test unreachable models")}
               </Button>
               {busy === "evaluate-all" && probeProgress ? (
                 <span className="text-[11px] tabular-nums text-text-muted">
