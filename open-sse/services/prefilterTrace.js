@@ -150,10 +150,10 @@ function formatCooling(cooling = []) {
       const names = models.length ? models.join("、") : entry.provider || "未知供应商";
       const clock = formatClock(entry.expiresAt);
       const reason = entry.lastStatus ?? entry.source ?? 429;
-      return `${names} 到 ${clock}(${reason})`;
+      return `${names} 到 ${clock}（${reason}）`;
     })
     .filter(Boolean)
-    .join("; ");
+    .join(" | ");
 }
 
 // 生成“结果”段的自然语言描述，覆盖成功、换成员、失败和快速失败。
@@ -184,34 +184,37 @@ function formatOutcome(trace) {
   return "未完成（请求未经过组合循环）";
 }
 
-// 生成单行摘要：key=value 段用空格分隔，便于与原始日志混排、整段复制和 grep。
+// 生成单行摘要：字段之间用“；”分隔，整段可直接复制粘贴。
+// 字段名保持中文，冷却/跳过为空时也保留字段，避免读者以为漏打。
 // 不包含时间戳与级别，前缀由 logger 统一添加。
 export function formatTrace(trace) {
   if (!trace) return "";
-  const parts = [`req=${trace.id}`];
-  if (trace.comboName) parts.push(`combo=${trace.comboName}`);
-  if (trace.kind) parts.push(`kind=${trace.kind}`);
+  const head = [`req=${trace.id}`];
+  if (trace.comboName) head.push(`combo=${trace.comboName}`);
+  if (trace.kind) head.push(`kind=${trace.kind}`);
   // 过滤未授权时明确标注，避免读者误以为冷却没有生效是 bug。
-  if (trace.filterEnabled === false) parts.push("filter=off");
-  // 候选规模：输入 → 实际可用；全冷却兜底时补一个短标记。
-  const fallbackMark = trace.allCooling && trace.fallbackAllowed ? "(fail-open)" : "";
-  parts.push(`模型=${trace.candidateCount || 0}→${trace.availableCount || 0}${fallbackMark}`);
-  // 冷却名单始终输出方括号，空数组也保留，方便按 "冷却=" 直接检索。
-  parts.push(`冷却=[${formatCooling(trace.cooling)}]`);
+  if (trace.filterEnabled === false) head.push("filter=off");
+  const parts = [];
+  // 候选规模：输入 → 实际可用；全冷却兜底时补一句显式说明。
+  const fallbackNote = trace.allCooling && trace.fallbackAllowed ? "（全部冷却，fail-open 恢复原顺序）" : "";
+  parts.push(`模型：${trace.candidateCount || 0} 个候选 → ${trace.availableCount || 0} 个可用${fallbackNote}`);
+  // 冷却名单：一个供应商一段，列出共享冷却的模型、恢复时间与原因码。
+  parts.push(`冷却：${formatCooling(trace.cooling) || "无"}`);
   // 首选与备选：优先 primary，缺失时退回完整顺序里的下一个可用成员。
   const primary = trace.primary || [];
   const first = primary[0];
   const second = primary[1] || (trace.next || [])[0];
-  if (first) parts.push(`首选=${first}`);
-  if (second) parts.push(`备选=${second}`);
+  parts.push(`首选：${first || "无"}`);
+  parts.push(`备选：${second || "无"}`);
   // 被冷却跳过的成员与真实尝试分开两段，避免与“尝试”语义混淆。
-  const skipped = (trace.skipped || []).map((skip) => `${skip.model}(${skip.reason || "冷却中"})`);
-  if (skipped.length) parts.push(`跳过=[${skipped.join(", ")}]`);
-  const attempts = (trace.attempts || []).map((attempt, index) => `${index + 1}:${attempt.model}→${attempt.status ?? "?"}`);
-  if (attempts.length) parts.push(`尝试=[${attempts.join(", ")}]`);
+  const skipped = (trace.skipped || []).map((skip) => `${skip.model}（${skip.reason || "冷却中"}）`);
+  parts.push(`跳过：${skipped.length ? skipped.join("、") : "无"}`);
+  // 尝试：按发生顺序列出每个成员的返回码。
+  const attempts = (trace.attempts || []).map((attempt, index) => `第 ${index + 1} 次 ${attempt.model} → ${attempt.status ?? "?"}`);
+  parts.push(`尝试：${attempts.length ? attempts.join("、") : "无"}`);
   // 结果始终输出，便于一眼判断这次请求最终落在哪个模型。
-  parts.push(`结果=${formatOutcome(trace)}`);
-  return parts.join(" ");
+  parts.push(`结果：${formatOutcome(trace)}`);
+  return `${head.join(" ")} ${parts.join("；")}`;
 }
 
 // 生成完整候选名单，仅在 debug 级别输出。
