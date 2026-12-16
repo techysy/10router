@@ -15,9 +15,6 @@ const proxyClientMaxBodySize = process.env.TENROUTER_PROXY_CLIENT_MAX_BODY_SIZE
 
 /** @type {import('next').NextConfig} */
 const nextConfig = {
-  // 生产构建默认写 .next；`npm run dev`（scripts/dev.mjs）显式传 NEXT_DIST_DIR=.next-dev，
-  // 让 Turbopack 的开发缓存（<distDir>/dev/cache）与 webpack 的构建产物/缓存
-  // （.next、.next/cache）互不覆盖，dev 重启也能复用上次编译结果。
   distDir: process.env.NEXT_DIST_DIR || ".next",
   output: "standalone",
   // Next 16 dev-only cross-site protection: browsers that open the dashboard via
@@ -50,7 +47,7 @@ const nextConfig = {
     // Cache fetch responses across HMR refreshes for faster dev reloads.
     serverComponentsHmrCache: true,
     // Tree-shake heavy barrel imports to cut compile + bundle size
-    optimizePackageImports: ["@xyflow/react", "@dnd-kit/core", "@dnd-kit/sortable", "material-symbols", "marked", "recharts"],
+    optimizePackageImports: ["@xyflow/react", "@dnd-kit/core", "@dnd-kit/sortable", "material-symbols", "marked"],
   },
   webpack: (config, { isServer }) => {
     // Ignore fs/path modules in browser bundle
@@ -61,15 +58,11 @@ const nextConfig = {
         path: false,
       };
     }
-    // Exclude non-source dirs from watcher to reduce inotify load, and keep runtime
-    // output out of the watcher entirely: logs/ (open-sse request logs, translator
-    // dumps), data/ (a data dir pointed inside the repo via DATA_DIR=./data), SQLite
-    // files and every .next* dist dir (dev now writes .next-dev). Writing any of
-    // these must never invalidate the compilation.
+    // Exclude non-source dirs from watcher to reduce inotify load
     config.watchOptions = {
       ...config.watchOptions,
       aggregateTimeout: 300,
-      ignored: /[\\/](?:node_modules|\.git|logs|data|\.next[^\\/]*|gitbook|cli|open-sse\.old|tests|docs)[\\/]|[\\/][^\\/]*\.sqlite(?:-(?:wal|shm))?$/,
+      ignored: /[\\/](node_modules|\.git|logs|\.next|\.next-cli-build|gitbook|cli|open-sse\.old|tests|docs)[\\/]/,
     };
     return config;
   },

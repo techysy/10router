@@ -137,9 +137,5 @@ desktop/dist2/
 /desktop/dist-flavor/
 /.ui-audit/
 .tmp-fpkbuild/
-.trae/
-.uploads/
-*.log
-
-# 本地附件暂存区，不进入版本库
-.attachments/
+/.trae/
+/.uploads/
