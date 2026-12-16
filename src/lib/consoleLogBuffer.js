@@ -73,7 +73,7 @@ function appendLine(line) {
   state.logs.push(line);
   // 同时保存内部 ID 和正文，不改变 SSE 的字符串协议。
   state.entries.push({ id, line });
-  const maxLines = CONSOLE_LOG_CONFIG.maxLines;
+  const maxLines = CONSOLE_LOG_CONFIG.bufferMaxLines || CONSOLE_LOG_CONFIG.maxLines;
   if (state.logs.length > maxLines) {
     state.logs = state.logs.slice(-maxLines);
     // 两个数组必须同步裁剪，避免序号与正文错位。
