@@ -639,5 +639,18 @@
   "{count} shielded": "已屏蔽 {count} 个",
   "The combo allowlist constrains AI actions and manual rules only. Clearing it means no combo is optimized by rules; real-time rate-limit cooldown still applies to every combo, so an empty allowlist is not \"cooldown off\".": "组合白名单只约束 AI 动作和手动规则。清空授权表示不优化任何组合的规则；实时限流冷却仍对所有组合生效——空白名单不等于关闭冷却。",
   "Nothing is authorized: rules and AI actions are off for every combo, but the live rate-limit cooldown filter still applies to all combos. To stop it, turn off the combo candidate master switch or the real-time cooldown switch.": "当前未授权任何组合：规则和 AI 动作对全部组合关闭，但实时限流冷却过滤仍对所有组合生效。若要停用，请关闭“优化组合候选”总开关或“实时冷却”开关。",
-  "Provider {provider} received a {status} at {time}; current cooldown {seconds}s; source: {source}": "供应商 {provider} 在 {time} 收到 {status}，当前冷却 {seconds}s，来源：{source}"
+  "Provider {provider} received a {status} at {time}; current cooldown {seconds}s; source: {source}": "供应商 {provider} 在 {time} 收到 {status}，当前冷却 {seconds}s，来源：{source}",
+  "High confidence": "高置信",
+  "Live rate limit": "实时限流",
+  "The creation list was adjusted manually; the provider count and decision cost below are recalculated from the current selection, and the final creation follows the selected list.": "已手动调整创建名单；以下供应商数和决策开销按当前勾选重新统计，最终创建以勾选名单为准。",
+  "Chinese logs for the latest combo previews: tier filter, shielded providers, pre-filter exclusions, and the final selected models.": "中文日志用于最近组合预览：档位过滤、已屏蔽供应商、预过滤排除项和最终入选模型。",
+  "Combo Tools": "组合工具",
+  "Generation Logs": "生成日志",
+  "Logs": "日志",
+  "Manual sort order": "手动排序",
+  "Manual sort order (display only)": "手动排序（仅显示）",
+  "No logs yet. Generate a combo preview in Combo Tools to see the decision log.": "暂无日志。在组合工具中生成组合预览后即可查看决策日志。",
+  "Provider quota total from the quota tracker": "来自配额追踪器的供应商配额总量",
+  "Providers are ordered by quota total; a blank manual order falls back to score. The manual order only affects the preview display.": "供应商按配额总量排序；手动序号留空时按分数排序。手动排序只影响预览显示。",
+  "Quota": "配额"
 }
