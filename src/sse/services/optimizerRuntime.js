@@ -140,6 +140,18 @@ function applyCooldown(result, candidates, context, settings, comboAllowed) {
   const primary = inspection.fallbackAllowed
     ? result.primary
     : (result.primary || []).filter((model) => !coolingProviders.has(normalizeRateLimitProvider(model)));
+  // 被冷却剔除的候选：日志里直接列出“跳过了谁、多久后恢复”，
+  // 这样 模型=N→M 的差值不需要读者自己对着冷却名单去减。
+  const droppedModels = candidates.filter((model) => !inspection.effectiveModels.includes(model));
+  const skippedForTrace = droppedModels.map((model) => {
+    // 找到覆盖该模型的冷却记录，用最近到期时间换算剩余秒数。
+    const record = inspection.cooling.find((entry) => (entry.models || []).includes(model));
+    const remainingMs = record ? Math.max(0, record.expiresAt - (context.nowMs || Date.now())) : 0;
+    return {
+      model,
+      reason: record ? `冷却中，${Math.ceil(remainingMs / 1000)}s 后恢复` : "冷却中",
+    };
+  });
   // 写入决策阶段可解释的数据：候选数、可用数、首选/备选、冷却与降权名单。
   const tracePatch = {
     candidateCount: candidates.length,
@@ -153,6 +165,7 @@ function applyCooldown(result, candidates, context, settings, comboAllowed) {
       lastStatus: record.lastStatus,
     })),
     deferred: (result.excluded || []).map((item) => item.model),
+    skipped: skippedForTrace,
     allCooling: inspection.allCooling,
     fallbackAllowed: inspection.fallbackAllowed,
     filterEnabled: true,
@@ -211,7 +224,14 @@ export function optimizeCandidates(candidates, context = {}) {
     // 设置尚未加载时完全透传。
     if (!settings) return { models: candidates, primary: candidates, excluded: [], changed: false, reason: "settings_unavailable" };
     // 确定当前组合原成员是否允许优化；空白名单表示不授权任何组合。
-    const comboAllowed = !!context.comboName && Array.isArray(settings.comboNames) && settings.comboNames.includes(context.comboName) && settings.applyToCombos !== false;
+    const comboNames = Array.isArray(settings.comboNames) ? settings.comboNames : [];
+    const comboAllowed = !!context.comboName && comboNames.includes(context.comboName) && settings.applyToCombos !== false;
+    // 限流冷却的默认授权与规则白名单分开：白名单为空时表示“不限制组合”，
+    // 冷却对默认组合（如 autoModel）直接生效；填写白名单后按名单收窄。
+    // 这样只记录不过滤的“空配置”不会再让第二次请求先撞已限流的供应商。
+    const cooldownAuthorized = !!context.comboName
+      && (comboNames.length === 0 || comboNames.includes(context.comboName))
+      && settings.applyToCombos !== false;
     // 纯适配器调用必须受适配器开关控制。
     if (context.kind === "adapter" && settings.applyToAdapters === false) {
       return { models: candidates, primary: candidates, excluded: [], changed: false, reason: "adapter_disabled", rateLimitPolicy: { enabled: false, filter: false } };
@@ -222,7 +242,7 @@ export function optimizeCandidates(candidates, context = {}) {
     const hasEnabledRules = rules.some((rule) => rule.enabled !== false);
     if (!state.snapshot.actions.length && !hasEnabledRules) {
       const passthrough = { models: candidates, primary: candidates, excluded: [], changed: false, reason: "disabled" };
-      return applyCooldown(passthrough, candidates, context, settings, comboAllowed);
+      return applyCooldown(passthrough, candidates, context, settings, cooldownAuthorized);
     }
     // 调用纯策略函数得到长期排序结果。
     const result = applyOptimizerPolicy(candidates, {
@@ -243,7 +263,7 @@ export function optimizeCandidates(candidates, context = {}) {
       now: context.now || new Date().toISOString(),
     });
     // 叠加实时冷却后返回；命中的规则（含 observe）计入面板可见的命中证据。
-    const finalResult = applyCooldown(result, candidates, context, settings, comboAllowed);
+    const finalResult = applyCooldown(result, candidates, context, settings, cooldownAuthorized);
     recordRuleHits(result.ruleMatches);
     return finalResult;
   } catch {

@@ -2,6 +2,7 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { handleComboChat } from "../../open-sse/services/combo.js";
 import { clearProviderRateLimit, listProviderRateLimits, recordModelRateLimit } from "../../open-sse/services/modelRateLimitCooldown.js";
+import { formatTrace, getRecentTraces } from "../../open-sse/services/prefilterTrace.js";
 import { optimizeCandidates, setOptimizerRuntimeSettings } from "@/sse/services/optimizerRuntime.js";
 
 // 静默测试日志，避免组合循环输出干扰断言。
@@ -78,13 +79,13 @@ describe("optimizer rate-limit record/filter gate", () => {
     global._optimizerRuntimeState.ruleHits = {};
   });
 
-  it("默认空白名单时仍记录 429，但不过滤任何候选", async () => {
-    // 白名单为空：组合未授权优化，历史实现会连记录一起关掉。
+  it("空白名单表示不限制组合：默认就过滤，同时仍记录 429", async () => {
+    // 白名单为空不再等于“未授权”：冷却默认对当前组合生效，否则只会记录不过滤。
     setOptimizerRuntimeSettings(settings());
     const optimized = optimizeCandidates(["p/a", "q/b"], { kind: "combo", comboName: "daily" });
-    // 策略必须表达“记录开、过滤关”，不能是裸的 enabled:false。
+    // 记录与过滤同时开启，且没有任何冷却记录时顺序不变。
     expect(optimized.rateLimitPolicy.enabled).toBe(true);
-    expect(optimized.rateLimitPolicy.filter).toBe(false);
+    expect(optimized.rateLimitPolicy.filter).toBe(true);
     expect(optimized.models).toEqual(["p/a", "q/b"]);
     expect(optimized.rateLimitAllCooling).toBe(false);
     // 真实 429 仍要通过组合循环落库。
@@ -95,17 +96,28 @@ describe("optimizer rate-limit record/filter gate", () => {
     expect(rows[0].provider).toBe("p");
   });
 
-  it("未授权时第二次请求仍调用同一成员，连续次数不因窗口内重复 429 递增", async () => {
+  it("默认配置下第二次请求不再先打已冷却供应商", async () => {
     setOptimizerRuntimeSettings(settings());
     const first = optimizeCandidates(["p/a", "q/b"], { kind: "combo", comboName: "daily" });
     await runCombo(first.models, first.rateLimitPolicy, { "p/a": rateLimitedResponse });
-    // 同一配置再次进入：未被授权过滤，首个成员仍应是 p/a。
+    // 第二次进入：p 已冷却，候选应只剩 q/b。
     const second = optimizeCandidates(["p/a", "q/b"], { kind: "combo", comboName: "daily" });
-    expect(second.models).toEqual(["p/a", "q/b"]);
+    expect(second.models).toEqual(["q/b"]);
+    expect(second.rateLimit).toBeTruthy();
     const { attempted } = await runCombo(second.models, second.rateLimitPolicy, { "p/a": rateLimitedResponse });
-    expect(attempted[0]).toBe("p/a");
-    // 窗口内重复的 429 属于同一轮事件，不应把指数退避抬高。
+    expect(attempted[0]).toBe("q/b");
+    // 只记录了一次真实 429，连续次数保持 1。
     expect(listProviderRateLimits()[0].consecutive).toBe(1);
+  });
+
+  it("白名单明确排除当前组合时只记录不过滤", () => {
+    // 非空白名单是收窄条件：未列出的组合保持原顺序，但 429 仍要落库。
+    setOptimizerRuntimeSettings(settings({ comboNames: ["other"] }));
+    recordModelRateLimit("p/a", { baseSeconds: 60, maxSeconds: 3600, headers: new Headers({ "retry-after": "60" }) });
+    const optimized = optimizeCandidates(["p/a", "q/b"], { kind: "combo", comboName: "daily" });
+    expect(optimized.rateLimitPolicy.enabled).toBe(true);
+    expect(optimized.rateLimitPolicy.filter).toBe(false);
+    expect(optimized.models).toEqual(["p/a", "q/b"]);
   });
 
   it("组合加入白名单后 filter 生效，第二次请求跳过冷却供应商", () => {
@@ -149,5 +161,23 @@ describe("optimizer rate-limit record/filter gate", () => {
     const adapter = optimizeCandidates(["p/a"], { kind: "adapter" });
     expect(adapter.rateLimitPolicy.filter).toBe(true);
     expect(adapter.models).toEqual([]);
+  });
+
+  it("502 冷却后候选减少，单行摘要直接显示 N→N-1", async () => {
+    setOptimizerRuntimeSettings(settings());
+    // 模拟上游 502：账号锁与组合层都会写同一条 provider 级记录。
+    recordModelRateLimit("p/a", { baseSeconds: 60, maxSeconds: 3600, status: 502 });
+    const optimized = optimizeCandidates(["p/a", "q/b"], { kind: "combo", comboName: "daily" });
+    // 前置过滤生效：p 的成员被剔除，只剩 q。
+    expect(optimized.models).toEqual(["q/b"]);
+    expect(optimized.rateLimitPolicy.filter).toBe(true);
+    await runCombo(optimized.models, optimized.rateLimitPolicy, {});
+    // 最近一条 trace 的单行摘要能直接看出候选减少与原因码。
+    const line = formatTrace(getRecentTraces(1)[0]);
+    expect(line).toContain("模型=2→1");
+    // 被剔除的成员单独列为跳过段，便于直接看出少了谁。
+    expect(line).toContain("跳过=[p/a(冷却中");
+    expect(line).toContain("(502)");
+    expect(line).not.toContain("\n");
   });
 });

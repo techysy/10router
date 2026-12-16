@@ -93,6 +93,9 @@ export function record(id, patch = {}) {
   // 单次尝试与单次跳过都按发生顺序追加。
   if (patch.attempt) trace.attempts.push({ ...patch.attempt });
   if (patch.skip) trace.skipped.push({ ...patch.skip });
+  // 决策阶段会一次性给出整批被跳过的成员，这里支持数组覆盖写入，
+  // 避免调用方为每个模型单独调用一次 record。
+  if (Array.isArray(patch.skipped)) trace.skipped = patch.skipped.map((item) => ({ ...item }));
   return trace;
 }
 
@@ -112,7 +115,7 @@ export function finishTrace(id, patch = {}, log = null) {
   return trace;
 }
 
-// 输出摘要：正常级别一行块（内部换行），完整候选名单单独走 debug。
+// 输出摘要：正常级别只输出一行，完整候选名单单独走 debug。
 export function emitTrace(trace, log) {
   if (!trace || !log) return null;
   const summary = formatTrace(trace);

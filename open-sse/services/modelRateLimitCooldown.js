@@ -169,6 +169,10 @@ export function extractRateLimitBodyMs(body, errorText = "", currentTime = Date.
   return maximum;
 }
 
+// 连续限流的封顶值：与指数退避的 Math.min(10, n-1) 保持一致，
+// 既让 UI 展示的 consecutive 不再无限增长，也让退避最多翻到 base×2^9。
+export const MAX_CONSECUTIVE = 10;
+
 // 记录某个供应商的一次真实限流响应，并计算本次冷却截止时间。
 export function recordModelRateLimit(model, details = {}) {
   // 规范化策略。
@@ -187,20 +191,33 @@ export function recordModelRateLimit(model, details = {}) {
   const stillCooling = isCooling(previous, currentTime);
   // 与上一次任意模型限流的发生间隔；第一次没有间隔。
   const intervalMs = previous?.lastRateLimitAt ? Math.max(0, currentTime - previous.lastRateLimitAt) : null;
-  // 窗口内重复 429 属于同一轮事件，保持原有连续次数；窗口过期后才 +1，避免持续故障被瞬间抬到上限。
-  const consecutive = stillCooling
+  // 同一模型、同一状态码在极短时间内的第二次信号（例如组合层与账号锁各记一次），
+  // 不重复计入总数，也不抬高连续次数，避免同一轮 429 被算两遍。
+  const dedupeMs = Number(details.dedupeMs) || 0;
+  const duplicate = dedupeMs > 0
+    && Boolean(previous)
+    && previous.lastModel === model
+    && Number(previous.lastStatus) === (Number(details.status) || 429)
+    && currentTime - (previous.lastRateLimitAt || 0) <= dedupeMs;
+  // 窗口内重复 429 属于同一轮事件，保持原有连续次数；窗口过期后才 +1，并在 MAX_CONSECUTIVE 封顶。
+  const consecutive = (duplicate || stillCooling)
     ? Math.max(1, previous.consecutive || 1)
-    : Math.max(1, (previous?.consecutive || 0) + 1);
+    : Math.min(MAX_CONSECUTIVE, Math.max(1, (previous?.consecutive || 0) + 1));
   // 响应头和正文中的明确重置时间。
-  const explicitMs = policy.respectRetryAfter
+  let explicitMs = policy.respectRetryAfter
     ? Math.max(extractRateLimitHeaderMs(details.headers, currentTime), extractRateLimitBodyMs(details.body, details.errorText, currentTime))
     : 0;
+  // 账号锁调用方可能已经解析出绝对重置时间（resetsAtMs），直接作为明确等待的下限。
+  const explicitUntilMs = Number(details.explicitUntilMs) || 0;
+  if (explicitUntilMs > currentTime) explicitMs = Math.max(explicitMs, explicitUntilMs - currentTime);
   // 无明确等待时使用指数退避，首次为基础时长，之后逐步翻倍。
   const exponent = Math.min(10, consecutive - 1);
   // 计算退避时长。
   const backoffMs = policy.baseSeconds * 1000 * Math.pow(policy.backoffMultiplier, exponent);
+  // 账号级锁已有确定时长时用它替代指数退避（上游没给出明确 reset 的场景）。
+  const lockFallbackMs = Number(details.fallbackMs) > 0 ? Number(details.fallbackMs) : 0;
   // 明确等待时间与退避取较大值：上游给出的时间短于退避时仍然按退避保护。
-  const requestedMs = Math.max(explicitMs > 0 ? explicitMs + 250 : 0, backoffMs);
+  const requestedMs = Math.max(explicitMs > 0 ? explicitMs + 250 : 0, lockFallbackMs || backoffMs);
   // 限制最大冷却，防止异常头导致永久跳过。
   const cooldownMs = Math.min(policy.maxSeconds * 1000, Math.max(1000, Math.round(requestedMs)));
   // 上一次仍未到期的截止时间不能被本次较短的时长提前打断（跨事件取最晚）。
@@ -219,7 +236,7 @@ export function recordModelRateLimit(model, details = {}) {
     lastRetryAfterMs: explicitMs || null,
     lastStatus: Number(details.status) || 429,
     consecutive,
-    total: (previous?.total || 0) + 1,
+    total: duplicate ? (previous?.total || 0) : (previous?.total || 0) + 1,
     cooldownMs: effectiveCooldownMs,
     expiresAt,
     // 上一次的截止时间，供面板与测试解释"为什么这次没有缩短冷却"。
