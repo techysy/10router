@@ -90,8 +90,11 @@ function applyCooldown(result, candidates, context, settings, comboAllowed) {
   const authorized = context.kind === "combo"
     ? comboAllowed
     : context.kind === "adapter" && settings.applyToAdapters !== false;
-  // 记录与过滤解耦：enabled 只受总开关控制（决定 429 是否落库），filter 才决定是否剔除候选。
+  // 记录与过滤解耦：enabled 只受实时冷却开关控制（决定 429 是否落库），filter 才决定是否剔除候选。
   const enabled = settings.rateLimitCooldownEnabled !== false;
+  // 总开关关闭时本模块不得改变路由：冷却只记录不裁剪，
+  // 否则“默认关闭”的模块仍会减少候选，却对外声称 disabled。
+  const moduleEnabled = settings.enabled !== false;
   // 关闭实时冷却时两者都为假，调用方既不记录也不过滤。
   if (!enabled) {
     return { ...result, rateLimitPolicy: { enabled: false, filter: false }, rateLimitAllCooling: false, earliestRateLimitRetryAt: null };
@@ -99,8 +102,8 @@ function applyCooldown(result, candidates, context, settings, comboAllowed) {
   // 构造本次请求生效的冷却策略。
   const rateLimitPolicy = {
     enabled,
-    // 未授权组合/关闭适配器时仍记录真实 429，但不改动任何候选。
-    filter: enabled && Boolean(authorized),
+    // 未授权组合/关闭适配器/总开关关闭时仍记录真实 429，但不改动任何候选。
+    filter: enabled && moduleEnabled && Boolean(authorized),
     respectRetryAfter: settings.rateLimitRespectRetryAfter,
     baseSeconds: settings.rateLimitBaseSeconds,
     maxSeconds: settings.rateLimitMaxSeconds,
@@ -179,10 +182,15 @@ function applyCooldown(result, candidates, context, settings, comboAllowed) {
   // 返回带冷却详情的新结果，供聊天层快速失败和状态展示。
   recordTrace(traceId, tracePatch);
   finishDecision();
+  // 冷却确实减少了候选时，changed/reason 必须与事实一致，不能再继承 “disabled”。
+  const cooldownPruned = inspection.effectiveModels.length !== (result.models || candidates).length;
+  const downgradedReason = cooldownPruned && ["disabled", "unchanged", "no_actions"].includes(result.reason);
   return {
     ...result,
     models: inspection.effectiveModels,
     primary,
+    changed: result.changed === true || cooldownPruned,
+    reason: downgradedReason ? "cooldown_filtered" : result.reason,
     rateLimitPolicy,
     rateLimit: inspection,
     rateLimitAllCooling: inspection.allCooling && !inspection.fallbackAllowed,
@@ -241,7 +249,14 @@ export function optimizeCandidates(candidates, context = {}) {
     // 没有活动动作且没有启用的手动规则时，长期排序透传，但仍可执行独立的限流冷却。
     const hasEnabledRules = rules.some((rule) => rule.enabled !== false);
     if (!state.snapshot.actions.length && !hasEnabledRules) {
-      const passthrough = { models: candidates, primary: candidates, excluded: [], changed: false, reason: "disabled" };
+      // 没有动作也没有规则：区分“总开关关闭”和“开着但没有可执行动作”，避免解释字段撒谎。
+      const passthrough = {
+        models: candidates,
+        primary: candidates,
+        excluded: [],
+        changed: false,
+        reason: settings.enabled === false ? "disabled" : "no_actions",
+      };
       return applyCooldown(passthrough, candidates, context, settings, cooldownAuthorized);
     }
     // 调用纯策略函数得到长期排序结果。

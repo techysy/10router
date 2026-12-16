@@ -23,6 +23,13 @@ vi.mock("@sse/utils/logger.js", () => ({ debug: vi.fn(), info: vi.fn(), warn: vi
 
 const { markAccountUnavailable } = await import("../../src/sse/services/auth.js");
 const cooldown = await import("open-sse/services/modelRateLimitCooldown.js");
+// 用真实的设置合并产物喂 getSettings，锁住“冷却参数在 autoOptimizer 下”的层级。
+const { mergeWithDefaults } = await import("@/lib/db/repos/settingsRepo.js");
+
+// 生产 getSettings() 返回 { autoOptimizer: {...} }，根层没有 rateLimit* 键。
+function productionSettings(autoOptimizer = {}) {
+  return mergeWithDefaults({ autoOptimizer });
+}
 
 // 读取当前供应商冷却表。
 const rows = () => cooldown.listProviderRateLimits();
@@ -114,9 +121,32 @@ describe("账号锁同步写入供应商级冷却", () => {
   });
 
   it("关闭实时冷却总开关后不写任何供应商记录", async () => {
-    dbMocks.getSettings.mockResolvedValue({ rateLimitCooldownEnabled: false });
+    // 之前这里用扁平假 shape，让层级错位“看起来被测过”；现在必须用真实合并产物。
+    dbMocks.getSettings.mockResolvedValue(productionSettings({ rateLimitCooldownEnabled: false }));
     await markAccountUnavailable("conn-a", 429, "rate limit exceeded", "p", "m1");
     expect(rows()).toHaveLength(0);
+  });
+
+  it("账号锁冷却使用 autoOptimizer 下的上限，而不是根层默认值", async () => {
+    // 用户把最大冷却设成 1 小时：账号锁路径写入的时长必须受它约束。
+    dbMocks.getSettings.mockResolvedValue(productionSettings({
+      rateLimitCooldownEnabled: true,
+      rateLimitRespectRetryAfter: false,
+      rateLimitBaseSeconds: 60,
+      rateLimitMaxSeconds: 3600,
+      rateLimitBackoffMultiplier: 2,
+    }));
+    await markAccountUnavailable("conn-a", 429, "rate limit exceeded", "p", "m1");
+    expect(rows()).toHaveLength(1);
+    expect(rows()[0].cooldownMs).toBeLessThanOrEqual(3600 * 1000);
+    expect(rows()[0].source).toBe("account_lock");
+  });
+
+  it("根层 rateLimit* 不再生效：关闭开关必须写在 autoOptimizer 下", async () => {
+    // 反向断言，防止有人把配置读回根层：根层关掉但 autoOptimizer 保持默认开启时仍然记录。
+    dbMocks.getSettings.mockResolvedValue({ ...productionSettings({ rateLimitCooldownEnabled: true }), rateLimitCooldownEnabled: false });
+    await markAccountUnavailable("conn-a", 429, "rate limit exceeded", "p", "m1");
+    expect(rows()).toHaveLength(1);
   });
 
   it("组合层已记录的同一次 429 不会被账号锁重复计数", async () => {
