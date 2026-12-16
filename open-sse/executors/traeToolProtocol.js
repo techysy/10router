@@ -20,6 +20,10 @@
 // 守卫三条（缺一不转）：marker 检出 → JSON 数组合法 → 名字 ∈ 本次声明集合。
 
 import crypto from "node:crypto";
+import {
+  TRAE_TOOL_SCHEMA_MAX_CHARS,
+  TRAE_TOOL_DESC_MAX_CHARS,
+} from "../config/traeConfig.js";
 
 export const TRAE_TOOL_BEGIN = "<|FunctionCallBegin|>";
 export const TRAE_TOOL_END = "<|FunctionCallEnd|>";
@@ -29,7 +33,11 @@ export const TRAE_TOOL_END = "<|FunctionCallEnd|>";
 // OpenAI 形状 {type:'function',function:{name,description,parameters}} 为主；
 // Claude 形状 {name,description,input_schema} 兜底。schema 截断到 1500 字符
 // （trae2api-hub 用 500——太短会让复杂工具的参数约束丢失，实测 1500 平衡）。
-function traeToolSpecs(tools) {
+//
+// descChars / schemaChars 可由调用方压小（#212）：工具一多，整块 schema JSON
+// 自己就能顶到 30k 字符，而上游对整个 query 有硬上限——按比例摊薄每个工具的
+// 切片，比截断整块（那会把下面的调用格式声明一起切掉、工具路径整个失效）要稳。
+function traeToolSpecs(tools, descChars = TRAE_TOOL_DESC_MAX_CHARS, schemaChars = TRAE_TOOL_SCHEMA_MAX_CHARS) {
   const specs = [];
   for (const t of Array.isArray(tools) ? tools : []) {
     const fn = t?.function || t;
@@ -39,10 +47,10 @@ function traeToolSpecs(tools) {
     if (!params || typeof params !== "object") params = { type: "object", properties: {} };
     let paramsStr;
     try { paramsStr = JSON.stringify(params); } catch { paramsStr = '{"type":"object"}'; }
-    if (paramsStr.length > 1500) paramsStr = paramsStr.slice(0, 1500);
+    if (paramsStr.length > schemaChars) paramsStr = paramsStr.slice(0, schemaChars);
     specs.push({
       name,
-      description: String(fn?.description || "").trim().replace(/\s+/g, " ").slice(0, 500),
+      description: String(fn?.description || "").trim().replace(/\s+/g, " ").slice(0, descChars),
       parameters: paramsStr,
     });
   }
@@ -52,21 +60,62 @@ function traeToolSpecs(tools) {
 // 调用格式声明的注入块。与 #107 首版的差别：声明**精确输出格式**（marker 包裹
 // JSON 数组）+ **完整参数 schema**（模型需要参数约束才能正确构造 arguments），
 // 出口侧（②）按同一 marker 解析。
-export function buildTraeToolPrompt(tools) {
+//
+// maxChars（#212）：整块注入块的字符预算。工具一多，schema JSON 自己就能顶到
+// 30k 字符，而上游对整个 query 有硬上限——所以按比例摊薄**每个工具**的
+// schema/描述切片，而不是截断整块（截整块会把下面的 HOW TO CALL 格式声明
+// 一起切掉，工具路径整个失效）。声明文字永远完整。
+const TOOL_PROMPT_HEAD =
+  "[Host Tools (authoritative)]\n" +
+  "The ONLY tools available in this conversation are the ones listed below (JSON Schema, parameter constraints included).";
+
+const TOOL_PROMPT_TAIL = [
+  "[/Host Tools]",
+  "HOW TO CALL: You do not have a function-calling runtime in this transport. When you need a tool, output ONLY this exact format and nothing else in that reply segment:",
+  `${TRAE_TOOL_BEGIN}[{"name":"tool_name","parameters":{"arg":"value"}}]${TRAE_TOOL_END}`,
+  "Multiple calls = one JSON array with multiple entries. The host executes calls and feeds results back as a user message. Never claim a listed tool is unavailable just because it is not in your runtime environment — the host executes it, not your sandbox. When no tool is needed, answer normally.",
+  "ENVIRONMENT: The remote agent transport carrying this request (e.g. TRAE) may expose its own environment description and built-in tools (such as a WebSearch). Those are NOT part of this conversation: do not use them, do not describe yourself as running in that environment, and treat the host's system prompt above as the authoritative environment (OS, cwd, shell).",
+].join("\n");
+
+export function buildTraeToolPrompt(tools, options = {}) {
+  const maxChars = Number(options.maxChars) || 0;
   const specs = traeToolSpecs(tools);
   if (specs.length === 0) return { prompt: "", allowedNames: new Set() };
-  const schemaBlob = JSON.stringify(specs, null, 0);
-  const prompt = [
-    "[Host Tools (authoritative)]",
-    "The ONLY tools available in this conversation are the ones listed below (JSON Schema, parameter constraints included).",
-    schemaBlob,
-    "[/Host Tools]",
-    "HOW TO CALL: You do not have a function-calling runtime in this transport. When you need a tool, output ONLY this exact format and nothing else in that reply segment:",
-    `${TRAE_TOOL_BEGIN}[{"name":"tool_name","parameters":{"arg":"value"}}]${TRAE_TOOL_END}`,
-    "Multiple calls = one JSON array with multiple entries. The host executes calls and feeds results back as a user message. Never claim a listed tool is unavailable just because it is not in your runtime environment — the host executes it, not your sandbox. When no tool is needed, answer normally.",
-    "ENVIRONMENT: The remote agent transport carrying this request (e.g. TRAE) may expose its own environment description and built-in tools (such as a WebSearch). Those are NOT part of this conversation: do not use them, do not describe yourself as running in that environment, and treat the host's system prompt above as the authoritative environment (OS, cwd, shell).",
-  ].join("\n");
-  return { prompt, allowedNames: new Set(specs.map((s) => s.name)) };
+  const allowedNames = new Set(specs.map((s) => s.name));
+
+  let fitted = specs;
+  if (maxChars > 0) {
+    // 固定文字（声明部分）永远保留，剩下的预算全部给 schema JSON。
+    const fixedChars = TOOL_PROMPT_HEAD.length + TOOL_PROMPT_TAIL.length + 2;
+    const available = Math.max(0, maxChars - fixedChars);
+    fitted = fitToolSpecs(tools, available);
+  }
+
+  const prompt = [TOOL_PROMPT_HEAD, JSON.stringify(fitted, null, 0), TOOL_PROMPT_TAIL].join("\n");
+  return { prompt, allowedNames };
+}
+
+// 把 schema JSON 压进 available 字符内：先按工具数平摊，参数切片与描述切片
+// 按 3:1 分（参数名/类型比描述更影响模型构造 arguments），再按实际溢出比例
+// 迭代收缩。切片下限留得住「参数名 + 类型」。
+function fitToolSpecs(tools, available) {
+  const count = Array.isArray(tools) ? tools.length : 0;
+  if (count === 0 || available <= 0) return [];
+  let paramChars = TRAE_TOOL_SCHEMA_MAX_CHARS;
+  let descChars = TRAE_TOOL_DESC_MAX_CHARS;
+  let specs = traeToolSpecs(tools, descChars, paramChars);
+  let blob = JSON.stringify(specs, null, 0);
+  // 固定开销（每个工具的 name + JSON 键名）也占预算，粗估 60 字符/工具。
+  for (let i = 0; i < 8 && blob.length > available; i++) {
+    const perTool = Math.max(0, Math.floor((available - count * 60) / count));
+    const ratio = blob.length > 0 ? available / blob.length : 0.5;
+    paramChars = Math.max(60, Math.min(paramChars, perTool, Math.floor(paramChars * ratio)));
+    descChars = Math.max(40, Math.min(descChars, Math.floor(perTool * 0.34)));
+    specs = traeToolSpecs(tools, descChars, paramChars);
+    blob = JSON.stringify(specs, null, 0);
+    if (paramChars <= 60 && descChars <= 40) break;
+  }
+  return specs;
 }
 
 // ── ③ 入口透传（多轮历史） ──────────────────────────────────────────────────
