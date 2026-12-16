@@ -167,6 +167,17 @@ describe("optimizer panel", () => {
     await act(async () => buttonByText(label).click());
   }
 
+  // 切到手动勾选模型，返回“创建名单”的模型选择区。
+  async function openModelPicker(data) {
+    await renderPanel(data);
+    await openTab("模型工具");
+    // 候选模型范围下拉包含授权组合成员和手动勾选两个选项。
+    const sourceSelect = [...container.querySelectorAll("select")].find((select) => [...select.options].some((option) => option.value === "selected"));
+    await setSelectValue(sourceSelect, "selected");
+    await waitFor(() => Boolean(container.querySelector("[data-model-picker]")));
+    return container.querySelector("[data-model-picker]");
+  }
+
   it("保存设置发出 PATCH 并显示成功反馈", async () => {
     await renderPanel();
     // 先修改一个开关，使保存栏出现。
@@ -850,5 +861,149 @@ describe("optimizer panel", () => {
     expect(container.textContent).toContain("可能已中断");
     expect(container.textContent).toContain("当前进程没有正在执行的分析任务");
     expect(buttonByText("立即分析").disabled).toBe(false);
+  });
+
+  it("按供应商三态全选只作用于当前分组，再点取消全选", async () => {
+    const data = baseData();
+    data.models = [
+      { id: "p/a", provider: "p" },
+      { id: "p/b", provider: "p" },
+      { id: "q/c", provider: "q" },
+    ];
+    const picker = await openModelPicker(data);
+    const group = picker.querySelector('[data-provider-group="p"]');
+    const headerBox = group.querySelector('input[data-provider-select="p"]');
+    // 初始未选。
+    expect(headerBox.checked).toBe(false);
+    expect(headerBox.indeterminate).toBe(false);
+    // 全选只勾选 p 组，q 组保持未选。
+    await act(async () => headerBox.click());
+    expect(headerBox.checked).toBe(true);
+    expect([...group.querySelectorAll("label input[type=checkbox]")].every((input) => input.checked)).toBe(true);
+    expect(picker.querySelector('[data-provider-group="q"] input[data-provider-select="q"]').checked).toBe(false);
+    expect(container.textContent).toContain("已选 2 / 3 个可用模型");
+    // 再点一次取消该组全选。
+    await act(async () => headerBox.click());
+    expect(headerBox.checked).toBe(false);
+    expect([...group.querySelectorAll("label input[type=checkbox]")].some((input) => input.checked)).toBe(false);
+  });
+
+  it("部分选中时分组头显示半选", async () => {
+    const data = baseData();
+    data.models = [
+      { id: "p/a", provider: "p" },
+      { id: "p/b", provider: "p" },
+    ];
+    const picker = await openModelPicker(data);
+    const group = picker.querySelector('[data-provider-group="p"]');
+    const headerBox = group.querySelector('input[data-provider-select="p"]');
+    const cardA = [...group.querySelectorAll("label")].find((label) => label.textContent.includes("p/a"));
+    await act(async () => cardA.querySelector("input[type=checkbox]").click());
+    expect(headerBox.checked).toBe(false);
+    expect(headerBox.indeterminate).toBe(true);
+    expect(container.textContent).toContain("已选 1 / 2 个可用模型");
+  });
+
+  it("禁用模型不参与供应商全选", async () => {
+    const data = baseData();
+    data.models = [
+      { id: "p/a", provider: "p" },
+      { id: "p/off", provider: "p", disabled: true },
+    ];
+    const picker = await openModelPicker(data);
+    const group = picker.querySelector('[data-provider-group="p"]');
+    // 禁用模型不进入可选列表，只保留隐藏数量提示。
+    expect(group.textContent).not.toContain("p/off");
+    expect(container.textContent).toContain("隐藏 1 个禁用项");
+    await act(async () => group.querySelector('input[data-provider-select="p"]').click());
+    expect(container.textContent).toContain("已选 1 / 1 个可用模型");
+    expect(container.textContent).not.toContain("已选 2");
+  });
+
+  it("供应商全选遵循每供应商上限并显示已选 N/上限", async () => {
+    const data = baseData();
+    data.models = [
+      { id: "p/a", provider: "p" },
+      { id: "p/b", provider: "p" },
+      { id: "p/c", provider: "p" },
+    ];
+    const picker = await openModelPicker(data);
+    const group = picker.querySelector('[data-provider-group="p"]');
+    const headerBox = group.querySelector('input[data-provider-select="p"]');
+    // 默认每供应商上限为 2：全选只补足到上限，第三项保持未选。
+    await act(async () => headerBox.click());
+    expect(headerBox.checked).toBe(false);
+    expect(headerBox.indeterminate).toBe(true);
+    expect(headerBox.parentElement.textContent).toContain("已选 2/2");
+    const cardC = [...group.querySelectorAll("label")].find((label) => label.textContent.includes("p/c"));
+    expect(cardC.querySelector("input[type=checkbox]").checked).toBe(false);
+    expect(container.textContent).toContain("已选 2 / 3 个可用模型");
+  });
+
+  it("搜索过滤后的供应商全选只作用于当前可见模型，清空搜索后状态正确", async () => {
+    const data = baseData();
+    data.models = [
+      { id: "p/alpha", provider: "p" },
+      { id: "p/beta", provider: "p" },
+      { id: "p/gamma", provider: "p" },
+    ];
+    const picker = await openModelPicker(data);
+    // 放宽上限，单独验证搜索范围。
+    const capInput = [...container.querySelectorAll("label")].find((label) => label.textContent.includes("每供应商最多模型数"))?.querySelector('input[type="number"]');
+    await setInputValue(capInput, "8");
+    await setInputValue(picker.querySelector('input[type="search"]'), "alpha");
+    const group = picker.querySelector('[data-provider-group="p"]');
+    const headerBox = group.querySelector('input[data-provider-select="p"]');
+    // 过滤后只有 alpha 可见，全选只勾选 alpha。
+    await act(async () => headerBox.click());
+    expect(container.textContent).toContain("已选 1 / 3 个可用模型");
+    // 清空搜索后选择保留，分组头恢复为半选。
+    await setInputValue(picker.querySelector('input[type="search"]'), "");
+    expect(headerBox.checked).toBe(false);
+    expect(headerBox.indeterminate).toBe(true);
+    expect(headerBox.parentElement.textContent).toContain("已选 1/8");
+    // 再次全选补齐剩余两个可见模型。
+    await act(async () => headerBox.click());
+    expect(headerBox.checked).toBe(true);
+    expect(container.textContent).toContain("已选 3 / 3 个可用模型");
+  });
+
+  it("创建名单预览的分组全选遵循每供应商上限并提交最终名单", async () => {
+    const data = baseData();
+    data.settings.comboNames = ["main"];
+    data.combos = [{ id: "c1", name: "main", models: ["p/a", "p/b", "p/c"] }];
+    await renderPanel(data);
+    await openTab("模型工具");
+    const preview = {
+      name: "optimizer-main",
+      models: ["p/a"],
+      reasons: [
+        { model: "p/a", provider: "p", leafName: "a", score: 85, selected: true, selectionReason: "供应商代表" },
+        { model: "p/b", provider: "p", leafName: "b", score: 84, selected: false, selectionReason: "达到上限" },
+        { model: "p/c", provider: "p", leafName: "c", score: 83, selected: false, selectionReason: "达到上限" },
+      ],
+    };
+    fetchMock.mockImplementation(async (url, options = {}) => {
+      if (options.method === "POST" && JSON.parse(options.body).mode === "create") return jsonResponse({ combo: { id: "c1", name: "optimizer-main" } });
+      if (options.method === "POST") return jsonResponse({ preview });
+      return jsonResponse(data);
+    });
+    await act(async () => buttonByText("高级档（80+）").click());
+    await waitFor(() => Boolean(container.querySelector("[data-preview-list]")));
+    const list = container.querySelector("[data-preview-list]");
+    const headerBox = list.querySelector('input[data-provider-select="p"]');
+    // 预览已有 1 个入选、2 个未入选，分组头显示半选和 已选 1/2。
+    expect(headerBox.indeterminate).toBe(true);
+    expect(headerBox.parentElement.textContent).toContain("已选 1/2");
+    await act(async () => headerBox.click());
+    // 上限为 2：只补一个到上限，第三项保持未选。
+    expect(headerBox.parentElement.textContent).toContain("已选 2/2");
+    const cardC = list.querySelector('[title="p/c"]').closest(".rounded-lg");
+    expect(cardC.querySelector("input[type=checkbox]").checked).toBe(false);
+    // 创建时提交最终名单，不携带超出上限的模型。
+    await act(async () => buttonByText("创建为新组合").click());
+    await waitFor(() => fetchMock.mock.calls.some(([, options]) => options.method === "POST" && JSON.parse(options.body).mode === "create"));
+    const create = fetchMock.mock.calls.find(([, options]) => options.method === "POST" && JSON.parse(options.body).mode === "create");
+    expect(JSON.parse(create[1].body).selectedModels).toEqual(["p/a", "p/b"]);
   });
 });
