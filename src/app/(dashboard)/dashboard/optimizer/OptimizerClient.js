@@ -234,6 +234,17 @@ function translate(text) {
   return translateRuntime(text, "optimizer");
 }
 
+// 把下拉框的日志范围值（如 "1h"、"3d"）解析成后端参数：小时窗口优先，天级退回。
+function historyRangeToBody(range) {
+  // "Nh" 形式解析成小时窗口（1～12）。
+  if (typeof range === "string" && /^\d+h$/.test(range)) {
+    return { hours: Number(range.slice(0, -1)) };
+  }
+  // 数字或 "Nd" 形式解析成天级窗口；非法值退回 3 天。
+  const days = Number(typeof range === "string" ? range.replace(/d$/, "") : range) || 3;
+  return { days };
+}
+
 // 根据组合预览结果生成中文日志，说明档位过滤、屏蔽供应商等前置策略是否生效，以及最终入选模型。
 function buildComboLogs(preview, tier) {
   // 档位的中文显示名，未知档位原样保留。
@@ -1022,7 +1033,8 @@ export default function OptimizerClient() {
   // 授权组合搜索词。
   const [comboQuery, setComboQuery] = useState("");
   // 历史日志扫描范围，默认最近 3 个有归档的日志日。
-  const [historyDays, setHistoryDays] = useState(3);
+  // 日志时间范围下拉框的当前值：支持小时（1h/2h/4h/8h/12h）和天级（1d/3d/7d/14d）两种口径。
+  const [historyRange, setHistoryRange] = useState("3d");
   // 历史扫描结果，仅保存在当前页面会话。
   const [historyReport, setHistoryReport] = useState(null);
   // 已勾选准备加入规则草稿的历史建议 ID。
@@ -1280,7 +1292,7 @@ export default function OptimizerClient() {
     setIssuesLoading(true);
     setIssuesPayload(null);
     setIssueSelections({});
-    request("/api/optimizer/issues", { method: "POST", body: JSON.stringify({ days: historyDays }) })
+    request("/api/optimizer/issues", { method: "POST", body: JSON.stringify(historyRangeToBody(historyRange)) })
       .then((payload) => {
         setIssuesPayload(payload);
         // 初始化选择：默认勾选所有有 defaultAction 的 issue，动作用建议值。
@@ -1398,7 +1410,7 @@ export default function OptimizerClient() {
   // 扫描历史归档日志，只生成建议，不清理日志也不写运行记录。
   const scanHistory = () => {
     setBusy("history-scan");
-    request("/api/optimizer/history", { method: "POST", body: JSON.stringify({ days: historyDays }) })
+    request("/api/optimizer/history", { method: "POST", body: JSON.stringify(historyRangeToBody(historyRange)) })
       .then((payload) => {
         setHistoryReport(payload);
         // 默认勾选近期有明确异常的降权建议，观察项由用户自行选择。
@@ -2553,17 +2565,22 @@ export default function OptimizerClient() {
             <div className="rounded-xl border border-border-subtle bg-surface-2/40 p-3">
               {/* 日志范围与生成按钮同一行：统一 h-9 高度、垂直居中；窄屏按列堆叠且都占满宽度。 */}
               <div className="flex flex-col gap-3 sm:flex-row sm:flex-wrap sm:items-center">
-                <span className="text-xs font-medium text-text-muted sm:w-52">{translate("How many log days to analyze")}</span>
+                <span className="text-xs font-medium text-text-muted sm:w-52">{translate("Which log time range to analyze")}</span>
                 <select
                   className={`${inputClassName} shrink-0 sm:w-44`}
-                  value={historyDays}
-                  onChange={(event) => setHistoryDays(Number(event.target.value))}
+                  value={historyRange}
+                  onChange={(event) => setHistoryRange(event.target.value)}
                   disabled={issuesLoading}
                 >
-                  <option value={1}>{translate("Last 1 day")}</option>
-                  <option value={3}>{translate("Last 3 days")}</option>
-                  <option value={7}>{translate("Last 7 days")}</option>
-                  <option value={14}>{translate("Last 14 days")}</option>
+                  <option value="1h">{translate("Last 1 hour")}</option>
+                  <option value="2h">{translate("Last 2 hours")}</option>
+                  <option value="4h">{translate("Last 4 hours")}</option>
+                  <option value="8h">{translate("Last 8 hours")}</option>
+                  <option value="12h">{translate("Last 12 hours")}</option>
+                  <option value="1d">{translate("Last 1 day")}</option>
+                  <option value="3d">{translate("Last 3 days")}</option>
+                  <option value="7d">{translate("Last 7 days")}</option>
+                  <option value="14d">{translate("Last 14 days")}</option>
                 </select>
                 <Button icon="auto_awesome" loading={issuesLoading} onClick={openIssuesModal} className="shrink-0">
                   {issuesLoading ? translate("Merging logs and rate-limit state…") : translate("Generate Policy Suggestions")}

@@ -46,6 +46,9 @@ function estimateCooldownSeconds(policy = {}, { consecutive = 1, retryAfterSecon
 
 // 主处理函数：POST 时执行新的扫描 + 合并，GET 时尝试读取最近缓存。
 async function buildIssuesPayload(body = {}) {
+  // 小时窗口优先：1～12 的整数；未传时为 null，退回天级窗口。
+  const hours = body.hours == null || Number(body.hours) <= 0 ? null : Math.max(1, Math.min(12, Number(body.hours)));
+  // 默认读取最近 3 个日志日，最大 14 天。
   const days = Math.max(1, Math.min(14, Number(body.days) || 3));
   // 组合必须从真实仓储读取，否则历史扫描拿不到任何组合成员，永远返回空建议。
   const combos = await getCombos().catch(() => []);
@@ -68,7 +71,7 @@ async function buildIssuesPayload(body = {}) {
   const logDir = body.logDir || path.join(getDataDir(), "logs");
   // 合并历史扫描结果和实时限流状态。
   const [historyResult, rateLimits] = await Promise.all([
-    scanHistoryStrategy({ days, combos: scopedCombos, logDir }).catch(() => ({ recommendations: [], summary: "" })),
+    scanHistoryStrategy({ days, hours, combos: scopedCombos, logDir }).catch(() => ({ recommendations: [], summary: "" })),
     Promise.resolve(listProviderRateLimits({})),
   ]);
   // 按 provider 聚合问题；一个供应商只输出一条可生成策略的问题。
@@ -177,6 +180,7 @@ async function buildIssuesPayload(body = {}) {
     summary: historyResult.summary || `已读取 ${providers.length} 个供应商的问题（含实时限流状态）`,
     generatedAt: new Date().toISOString(),
     days,
+    hours,
     logDir,
     providers,
   };
