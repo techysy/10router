@@ -1,0 +1,505 @@
+From 5db97ce88ab5b8048b3872cec3c2b4ebe57b07c3 Mon Sep 17 00:00:00 2001
+From: =?UTF-8?q?=E6=9E=B6=E6=9E=84?= <arch@10router.local>
+Date: Wed, 16 Dec 2026 22:37:13 +0800
+Subject: [PATCH] =?UTF-8?q?feat(optimizer):=20=E5=88=9B=E5=BB=BA=E5=90=8D?=
+ =?UTF-8?q?=E5=8D=95=E6=94=AF=E6=8C=81=E6=8C=89=E4=BE=9B=E5=BA=94=E5=95=86?=
+ =?UTF-8?q?=E4=B8=89=E6=80=81=E5=85=A8=E9=80=89=E5=B9=B6=E9=81=B5=E5=BE=AA?=
+ =?UTF-8?q?=E6=AF=8F=E4=BE=9B=E5=BA=94=E5=95=86=E4=B8=8A=E9=99=90?=
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+---
+ public/i18n/optimizer/ja.json                 |   5 +
+ public/i18n/optimizer/zh-CN.json              |   5 +
+ public/i18n/optimizer/zh-TW.json              |   5 +
+ .../dashboard/optimizer/OptimizerClient.js    | 118 +++++++++++--
+ tests/unit/optimizer-panel.test.js            | 155 ++++++++++++++++++
+ 5 files changed, 276 insertions(+), 12 deletions(-)
+
+diff --git a/public/i18n/optimizer/ja.json b/public/i18n/optimizer/ja.json
+index a3fc73aa..0cbdd50a 100644
+--- a/public/i18n/optimizer/ja.json
++++ b/public/i18n/optimizer/ja.json
+@@ -93,6 +93,8 @@
+   "Details": "詳細",
+   "Draft added": "下書きを追加しました",
+   "Each issue is pre-checked by default; you can change the action. Confirming generates provider policy cards below.": "各問題はデフォルトで事前にチェックされています。アクションは変更できます。確認すると、下にプロバイダーポリシーカードが生成されます。",
++  "Each provider allows at most {limit} models in this list; select all keeps extra models unselected.": "このリストでは各プロバイダー最大 {limit} モデルまでです。グループ全選択では超過分を未選択のままにします。",
++  "Each provider allows at most {limit} models; manually disabled or probe-confirmed unavailable models never enter the preview.": "各プロバイダーは最大 {limit} モデルまでです。手動無効化およびプローブで利用不可と確認されたモデルはプレビューに入りません。",
+   "Early Restore": "早期復元",
+   "Enable AI analysis and automatic actions": "AI 分析と自動アクションを有効にする",
+   "Enter a file path or paste log text": "ファイルパスを入力するか、ログテキストを貼り付けてください",
+@@ -184,6 +186,7 @@
+   "Probe incurs real usage": "probe は実際の使用量を消費します",
+   "Probing {models} models{skipped}": "{models} 個のモデルを probe 中{skipped}",
+   "Provider representative only": "プロバイダー代表のみ",
++  "Provider limit reached: at most {limit} models per provider": "プロバイダー上限に達しました：1プロバイダーあたり最大 {limit} モデル",
+   "Provider {provider} received a 429 at {time}; current cooldown {seconds}s; source: {source}": "プロバイダー {provider} が {time} に 429 を受信しました。現在のクールダウンは {seconds}s です。ソース：{source}",
+   "Quick: minimal": "クイック：最小",
+   "Rate limited": "レート制限中",
+@@ -229,9 +232,11 @@
+   "Search models": "モデルを検索",
+   "Select all": "すべて選択",
+   "Select all current results": "現在の結果をすべて選択",
++  "Select all models of {provider}": "{provider} のモデルをすべて選択",
+   "Select at least one candidate model first": "先に候補モデルを少なくとも 1 つ選択してください",
+   "Select at least one enabled model first": "先に有効なモデルを少なくとも 1 つ選択してください",
+   "Selected": "選択済み",
++  "Selected {selected}/{limit}": "選択 {selected}/{limit}",
+   "Sends one lightweight text request to each selected model to verify routing, auth and reachability. Records status (pass/fail/rate_limited/timeout) and latency only; no scores derived, no code/tool/vision/audio probes.": "選択した各モデルに軽量な text リクエストを 1 件送信し、ルーティング、認証、到達性を確認します。status（pass/fail/rate_limited/timeout）とレイテンシのみを記録し、スコアは算出しません。code/tool/vision/audio probe も実行しません。",
+   "Settings saved": "設定を保存しました",
+   "Shares the name of selected model {model}; extra slots prefer distinct models.": "選択したモデル {model} と同名です。追加の枠では異なるモデルを優先します。",
+diff --git a/public/i18n/optimizer/zh-CN.json b/public/i18n/optimizer/zh-CN.json
+index 758b0644..357b548d 100644
+--- a/public/i18n/optimizer/zh-CN.json
++++ b/public/i18n/optimizer/zh-CN.json
+@@ -98,6 +98,8 @@
+   "Details": "详情",
+   "Draft added": "已添加草稿",
+   "Each issue is pre-checked by default; you can change the action. Confirming generates provider policy cards below.": "每个问题默认按建议勾选，你也可以手动改动作。确认后自动在下方生成供应商策略卡片。",
++  "Each provider allows at most {limit} models in this list; select all keeps extra models unselected.": "此名单中每个供应商最多 {limit} 个模型；分组全选会保留超出部分未选。",
++  "Each provider allows at most {limit} models; manually disabled or probe-confirmed unavailable models never enter the preview.": "每供应商最多 {limit} 个模型；手动禁用和探针确认不可用的模型不会进入预览。",
+   "Early Restore": "提前恢复",
+   "Enable AI analysis and automatic actions": "启用 AI 分析与自动动作",
+   "Enter a file path or paste log text": "请填文件路径或粘日志文本",
+@@ -198,6 +200,7 @@
+   "Probing {models} models{skipped}": "实测 {models} 个模型{skipped}",
+   "Provider policies cleared": "供应商策略已清空",
+   "Provider representative only": "仅供应商代表",
++  "Provider limit reached: at most {limit} models per provider": "已达每供应商上限：最多 {limit} 个模型",
+   "Provider {provider} received a 429 at {time}; current cooldown {seconds}s; source: {source}": "供应商 {provider} 在 {time} 收到 429，当前冷却 {seconds}s，来源：{source}",
+   "Quick: minimal": "快速：精简",
+   "Rate limited": "已限流",
+@@ -243,9 +246,11 @@
+   "Search models": "搜索模型",
+   "Select all": "选择全部",
+   "Select all current results": "全选当前结果",
++  "Select all models of {provider}": "全选 {provider} 的模型",
+   "Select at least one candidate model first": "请先勾选至少一个候选模型",
+   "Select at least one enabled model first": "请先勾选至少一个未禁用模型",
+   "Selected": "已选",
++  "Selected {selected}/{limit}": "已选 {selected}/{limit}",
+   "Sends one lightweight text request to each selected model to verify routing, auth and reachability. Records status (pass/fail/rate_limited/timeout) and latency only; no scores derived, no code/tool/vision/audio probes.": "向每个选中模型发送一条轻量 text 请求，验证路由、鉴权和模型可达性。只记录 status（pass/fail/rate_limited/timeout）和延迟，不派生分数，不跑 code/tool/vision/audio。",
+   "Settings saved": "设置已保存",
+   "Shares the name of selected model {model}; extra slots prefer distinct models.": "与已入选模型 {model} 同名，额外名额优先留给不同模型。",
+diff --git a/public/i18n/optimizer/zh-TW.json b/public/i18n/optimizer/zh-TW.json
+index bc93ea92..3aad0e49 100644
+--- a/public/i18n/optimizer/zh-TW.json
++++ b/public/i18n/optimizer/zh-TW.json
+@@ -93,6 +93,8 @@
+   "Details": "詳細信息",
+   "Draft added": "已加入草稿",
+   "Each issue is pre-checked by default; you can change the action. Confirming generates provider policy cards below.": "每個問題默認按建議勾選，也可手動修改動作。確認後會在下方生成供應商策略卡片。",
++  "Each provider allows at most {limit} models in this list; select all keeps extra models unselected.": "此名單中每個供應商最多 {limit} 個模型；分組全選會保留超出部分未選。",
++  "Each provider allows at most {limit} models; manually disabled or probe-confirmed unavailable models never enter the preview.": "每個供應商最多 {limit} 個模型；手動停用和探針確認不可用的模型不會進入預覽。",
+   "Early Restore": "提前恢復",
+   "Enable AI analysis and automatic actions": "啟用 AI 分析與自動動作",
+   "Enter a file path or paste log text": "請填檔案路徑或貼上日誌文字",
+@@ -184,6 +186,7 @@
+   "Probe incurs real usage": "探測會產生真實用量",
+   "Probing {models} models{skipped}": "实测 {models} 个模型{skipped}",
+   "Provider representative only": "僅供應商代表",
++  "Provider limit reached: at most {limit} models per provider": "已達每供應商上限：最多 {limit} 個模型",
+   "Provider {provider} received a 429 at {time}; current cooldown {seconds}s; source: {source}": "供应商 {provider} 在 {time} 收到 429，当前冷却 {seconds}s，来源：{source}",
+   "Quick: minimal": "快速：精簡",
+   "Rate limited": "限流",
+@@ -229,9 +232,11 @@
+   "Search models": "搜尋模型",
+   "Select all": "全選",
+   "Select all current results": "全選目前結果",
++  "Select all models of {provider}": "全選 {provider} 的模型",
+   "Select at least one candidate model first": "請先勾選至少一個候選模型",
+   "Select at least one enabled model first": "請先勾選至少一個未停用模型",
+   "Selected": "已選",
++  "Selected {selected}/{limit}": "已選 {selected}/{limit}",
+   "Sends one lightweight text request to each selected model to verify routing, auth and reachability. Records status (pass/fail/rate_limited/timeout) and latency only; no scores derived, no code/tool/vision/audio probes.": "向每個選中模型發送一條輕量 text 請求，驗證路由、鑑權與模型連通性。只記錄 status（pass/fail/rate_limited/timeout）與延遲，不派生分數，不跑 code/tool/vision/audio。",
+   "Settings saved": "設定已儲存",
+   "Shares the name of selected model {model}; extra slots prefer distinct models.": "与已入选模型 {model} 同名，额外名额优先留给不同模型。",
+diff --git a/src/app/(dashboard)/dashboard/optimizer/OptimizerClient.js b/src/app/(dashboard)/dashboard/optimizer/OptimizerClient.js
+index b024c6d5..14b285c5 100644
+--- a/src/app/(dashboard)/dashboard/optimizer/OptimizerClient.js
++++ b/src/app/(dashboard)/dashboard/optimizer/OptimizerClient.js
+@@ -848,8 +848,69 @@ function ScoreLegend() {
+   );
+ }
+ 
++// 供应商分组头的三态全选：只处理当前分组内可见且可选的模型，limit 为每供应商上限（0 表示不限制）。
++function ProviderTriState({ provider, ids, selected, onChange, limit = 0 }) {
++  // 受控复选框需要手动同步 indeterminate，checked 只能表达全选/未选。
++  const inputRef = useRef(null);
++  // 已选用集合判断，避免分组较大时反复 includes。
++  const selectedSet = useMemo(() => new Set(selected), [selected]);
++  // 当前分组内已选数量只统计可见模型，搜索过滤后不会把分组外选择算进来。
++  const selectedCount = ids.reduce((count, id) => count + (selectedSet.has(id) ? 1 : 0), 0);
++  // 全部可见模型都选中才算全选；空分组不显示选中态。
++  const allChecked = ids.length > 0 && selectedCount === ids.length;
++  // 有选择但不是全部时显示半选。
++  const indeterminate = selectedCount > 0 && !allChecked;
++  // 每供应商上限：大于 0 时参与限制并在分组头显示 已选 N/上限。
++  const capped = limit > 0;
++  // 已超过上限（例如逐个手动勾选）时用警示色，全选不会再追加。
++  const overLimit = capped && selectedCount > limit;
++  // 同步半选状态；jsdom 与浏览器都通过 DOM 属性表达 indeterminate。
++  useEffect(() => {
++    if (inputRef.current) inputRef.current.indeterminate = indeterminate;
++  }, [indeterminate]);
++  // 全选/取消全选：只增删当前分组内可见的模型，保留其它分组和搜索范围外的选择。
++  const toggle = () => {
++    if (allChecked) {
++      const visible = new Set(ids);
++      onChange(selected.filter((id) => !visible.has(id)));
++      return;
++    }
++    // 已选保持不变，按可见顺序补足到上限；达到上限后不再追加，避免假装全选。
++    const next = [...selected];
++    let count = selectedCount;
++    for (const id of ids) {
++      if (selectedSet.has(id)) continue;
++      if (capped && count >= limit) break;
++      next.push(id);
++      count += 1;
++    }
++    onChange(next);
++  };
++  // 全选控件的可读名称包含供应商显示名，便于逐组操作和测试定位。
++  const label = translateTemplate("Select all models of {provider}", { provider: providerDisplayName(provider) });
++  return (
++    <span className="inline-flex shrink-0 items-center gap-1">
++      <input
++        ref={inputRef}
++        type="checkbox"
++        className="size-3.5 shrink-0 accent-brand-500"
++        checked={allChecked}
++        onChange={toggle}
++        aria-label={label}
++        title={capped && selectedCount >= limit ? translateTemplate("Provider limit reached: at most {limit} models per provider", { limit }) : label}
++        data-provider-select={provider}
++      />
++      {capped ? (
++        <span className={`rounded px-1 py-0.5 tabular-nums text-[10px] ${overLimit ? "bg-amber-500/10 text-amber-600" : "text-text-muted"}`} title={translateTemplate("Selected {selected}/{limit}", { selected: selectedCount, limit })}>
++          {translateTemplate("Selected {selected}/{limit}", { selected: selectedCount, limit })}
++        </span>
++      ) : null}
++    </span>
++  );
++}
++
+ // 按供应商分组的紧凑模型网格：探针、手动勾选和适配器候选共用，去掉列表内部滚动条。
+-function GroupedModelGrid({ items, emptyText, renderItem, columns = "sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4", renderGroupHeader, sortGroups }) {
++function GroupedModelGrid({ items, emptyText, renderItem, columns = "sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4", renderGroupHeader, renderGroupSelect, sortGroups }) {
+   // 按供应商分组并保持稳定排序。
+   const groups = useMemo(() => {
+     const map = new Map();
+@@ -871,6 +932,8 @@ function GroupedModelGrid({ items, emptyText, renderItem, columns = "sm:grid-col
+       {groups.map(([provider, list]) => (
+         <div key={provider} data-provider-group={provider}>
+           <div className="mb-1 flex items-center gap-2 text-[11px] text-text-muted">
++            {/* 供应商级三态全选由调用方决定可选范围与上限。 */}
++            {renderGroupSelect ? renderGroupSelect(provider, list) : null}
+             {/* 分组标题统一用注册表友好显示名，与当前供应商策略、规则下拉保持一致。 */}
+             <span className="font-medium text-text-main">{providerDisplayName(provider)}</span>
+             {/* 分组计数只统计启用模型；展示已禁用项时用 启用/总数 标明。 */}
+@@ -889,7 +952,7 @@ function GroupedModelGrid({ items, emptyText, renderItem, columns = "sm:grid-col
+ }
+ 
+ // 可搜索的模型多选列表，评估和组合工作台各自维护独立勾选。
+-function ModelPicker({ models, selected, onChange, onEditScore }) {
++function ModelPicker({ models, selected, onChange, onEditScore, maxPerProvider = 0 }) {
+   // 搜索词只影响当前可见项，不影响已选模型。
+   const [query, setQuery] = useState("");
+   // 规范化搜索关键词。
+@@ -913,7 +976,7 @@ function ModelPicker({ models, selected, onChange, onEditScore }) {
+     onChange([...new Set([...selected, ...visibleIds])]);
+   };
+   return (
+-    <div>
++    <div data-model-picker>
+       <div className="relative mb-2">
+         <span className="material-symbols-outlined pointer-events-none absolute left-2.5 top-1/2 -translate-y-1/2 text-[16px] text-text-muted">search</span>
+         <input
+@@ -935,9 +998,16 @@ function ModelPicker({ models, selected, onChange, onEditScore }) {
+           <button type="button" className="hover:text-text-main" onClick={() => onChange([])} disabled={!selected.length}>{translate("Clear")}</button>
+         </div>
+       </div>
++      {/* 上限口径与生成请求一致：预览按每供应商上限裁剪，分组全选不会假装选中超出部分。 */}
++      {maxPerProvider > 0 ? (
++        <p className="mb-2 text-[10px] leading-4 text-text-muted">{translateTemplate("Each provider allows at most {limit} models; manually disabled or probe-confirmed unavailable models never enter the preview.", { limit: maxPerProvider })}</p>
++      ) : null}
+       <GroupedModelGrid
+         items={filtered}
+         emptyText={translate("No matching models. Try a different search term.")}
++        renderGroupSelect={(provider, list) => (
++          <ProviderTriState provider={provider} ids={list.map((model) => model.id)} selected={selected} onChange={onChange} limit={maxPerProvider} />
++        )}
+         renderItem={(model) => {
+           // 供应商内模型名用于紧凑展示，完整 ID 保留在 title 中。
+           const leaf = model.id.split("/").slice(1).join("/") || model.id;
+@@ -1872,17 +1942,16 @@ export default function OptimizerClient() {
+     if (!nameManuallyEdited) setComboName("");
+   };
+ 
+-  // 在创建前手动增减预览成员；只改当前预览，不写任何配置。
+-  const togglePreviewModel = (model) => {
++  // 整体替换预览名单；单个勾选和供应商级三态全选共用同一套摘要重算。
++  const updatePreviewModels = (resolveNext) => {
+     setPreview((current) => {
+       // 没有预览时不做任何修改。
+       if (!current) return current;
+-      // 判断目标模型当前是否入选；旧响应缺少 selected 字段时以 models 为准。
+-      const wasSelected = current.models?.includes(model);
+-      // 取消时移除，勾选时追加到名单末尾。
+-      const models = wasSelected ? (current.models || []).filter((id) => id !== model) : [...new Set([...(current.models || []), model])];
+-      // 同步每条原因的选中状态，控制复选框和样式。
+-      const reasons = (current.reasons || []).map((reason) => reason.model === model ? { ...reason, selected: !wasSelected } : reason);
++      // 去重后作为新的创建名单。
++      const models = [...new Set(resolveNext(current.models || []))];
++      // 按新名单同步每条原因的选中状态，控制复选框和样式。
++      const selectedSet = new Set(models);
++      const reasons = (current.reasons || []).map((reason) => ({ ...reason, selected: selectedSet.has(reason.model) }));
+       // 按手动调整后的名单重新计算供应商数和相对开销，避免沿用旧摘要。
+       const selectedReasons = reasons.filter((reason) => reason.selected);
+       const providerCount = new Set(selectedReasons.map((reason) => reason.provider || reason.model)).size;
+@@ -1901,6 +1970,11 @@ export default function OptimizerClient() {
+     });
+   };
+ 
++  // 在创建前手动增减预览成员；只改当前预览，不写任何配置。
++  const togglePreviewModel = (model) => {
++    updatePreviewModels((models) => models.includes(model) ? models.filter((id) => id !== model) : [...models, model]);
++  };
++
+   // 生成组合预览；档位决定候选分数区间，未指定时沿用当前选择。
+   const generatePreview = (tier = scoreTier) => {
+     // 记录本次档位，供创建/更新请求复用。
+@@ -2235,6 +2309,14 @@ export default function OptimizerClient() {
+     return Number.isFinite(value) ? value : null;
+   };
+ 
++  // 每供应商上限与生成请求保持一致：输入为空时回退设置默认值，并夹取到 1-8。
++  const comboProviderLimit = useMemo(() => {
++    const raw = Number(comboMaxPerProvider);
++    const fallback = Number(settings?.comboMaxModelsPerProvider);
++    const value = Number.isFinite(raw) && raw > 0 ? raw : fallback;
++    return Number.isFinite(value) && value > 0 ? Math.min(8, Math.max(1, Math.floor(value))) : 2;
++  }, [comboMaxPerProvider, settings?.comboMaxModelsPerProvider]);
++
+   // 预览结果排序：供应商按配额总数从多到少，组内按手动序号升序（未填序号排最后），再按分数降序。
+   const previewReasonsSorted = useMemo(() => {
+     const reasons = preview?.reasons || [];
+@@ -3541,6 +3623,7 @@ export default function OptimizerClient() {
+                   onEditScore={openScoreEditor}
+                   models={modelOptions}
+                   selected={workbenchModels}
++                  maxPerProvider={comboProviderLimit}
+                   onChange={(next) => {
+                     setWorkbenchModels(next);
+                     clearPreview();
+@@ -3586,7 +3669,7 @@ export default function OptimizerClient() {
+               </div>
+ 
+               {preview ? (
+-                <div className="space-y-3 rounded-xl border border-border-subtle p-3 text-xs">
++                <div className="space-y-3 rounded-xl border border-border-subtle p-3 text-xs" data-preview-list>
+                   {preview.nameError ? <div className="rounded-lg bg-red-500/10 px-2.5 py-2 text-red-600">{localizeServerMessage(preview.nameError)}</div> : null}
+                   <div className="flex flex-wrap items-center gap-2 text-text-muted">
+                     <Badge tone={preview.models?.length ? "green" : "red"}>{preview.models?.length || 0} {translate("selected models")}</Badge>
+@@ -3600,6 +3683,8 @@ export default function OptimizerClient() {
+                   ) : null}
+                   {/* 生成结果与可达性探针一致：按供应商分组、多行多列，不设内部滚动条，随页面滚动。 */}
+                   <p className="text-[10px] leading-4 text-text-muted">{translate("Providers are ordered by quota total; a blank manual order falls back to score. The manual order only affects the preview display.")}</p>
++                  {/* 分组全选沿用每供应商上限，避免把超出上限的候选伪装成会写入的成员。 */}
++                  <p className="text-[10px] leading-4 text-text-muted">{translateTemplate("Each provider allows at most {limit} models in this list; select all keeps extra models unselected.", { limit: comboProviderLimit })}</p>
+                   <GroupedModelGrid
+                     items={previewReasonsSorted.map((reason) => ({
+                       ...reason,
+@@ -3607,6 +3692,15 @@ export default function OptimizerClient() {
+                     }))}
+                     emptyText={translate("No models match the current tier; adjust the tier or candidate scope.")}
+                     sortGroups={() => 0}
++                    renderGroupSelect={(provider, list) => (
++                      <ProviderTriState
++                        provider={provider}
++                        ids={list.map((reason) => reason.model)}
++                        selected={preview.models || []}
++                        onChange={(next) => updatePreviewModels(() => next)}
++                        limit={comboProviderLimit}
++                      />
++                    )}
+                     renderGroupHeader={(provider) => {
+                       const total = providerQuotaTotal(provider);
+                       return total != null ? (
+diff --git a/tests/unit/optimizer-panel.test.js b/tests/unit/optimizer-panel.test.js
+index b777602e..54d7230f 100644
+--- a/tests/unit/optimizer-panel.test.js
++++ b/tests/unit/optimizer-panel.test.js
+@@ -167,6 +167,17 @@ describe("optimizer panel", () => {
+     await act(async () => buttonByText(label).click());
+   }
+ 
++  // 切到手动勾选模型，返回“创建名单”的模型选择区。
++  async function openModelPicker(data) {
++    await renderPanel(data);
++    await openTab("模型工具");
++    // 候选模型范围下拉包含授权组合成员和手动勾选两个选项。
++    const sourceSelect = [...container.querySelectorAll("select")].find((select) => [...select.options].some((option) => option.value === "selected"));
++    await setSelectValue(sourceSelect, "selected");
++    await waitFor(() => Boolean(container.querySelector("[data-model-picker]")));
++    return container.querySelector("[data-model-picker]");
++  }
++
+   it("保存设置发出 PATCH 并显示成功反馈", async () => {
+     await renderPanel();
+     // 先修改一个开关，使保存栏出现。
+@@ -851,4 +862,148 @@ describe("optimizer panel", () => {
+     expect(container.textContent).toContain("当前进程没有正在执行的分析任务");
+     expect(buttonByText("立即分析").disabled).toBe(false);
+   });
++
++  it("按供应商三态全选只作用于当前分组，再点取消全选", async () => {
++    const data = baseData();
++    data.models = [
++      { id: "p/a", provider: "p" },
++      { id: "p/b", provider: "p" },
++      { id: "q/c", provider: "q" },
++    ];
++    const picker = await openModelPicker(data);
++    const group = picker.querySelector('[data-provider-group="p"]');
++    const headerBox = group.querySelector('input[data-provider-select="p"]');
++    // 初始未选。
++    expect(headerBox.checked).toBe(false);
++    expect(headerBox.indeterminate).toBe(false);
++    // 全选只勾选 p 组，q 组保持未选。
++    await act(async () => headerBox.click());
++    expect(headerBox.checked).toBe(true);
++    expect([...group.querySelectorAll("label input[type=checkbox]")].every((input) => input.checked)).toBe(true);
++    expect(picker.querySelector('[data-provider-group="q"] input[data-provider-select="q"]').checked).toBe(false);
++    expect(container.textContent).toContain("已选 2 / 3 个可用模型");
++    // 再点一次取消该组全选。
++    await act(async () => headerBox.click());
++    expect(headerBox.checked).toBe(false);
++    expect([...group.querySelectorAll("label input[type=checkbox]")].some((input) => input.checked)).toBe(false);
++  });
++
++  it("部分选中时分组头显示半选", async () => {
++    const data = baseData();
++    data.models = [
++      { id: "p/a", provider: "p" },
++      { id: "p/b", provider: "p" },
++    ];
++    const picker = await openModelPicker(data);
++    const group = picker.querySelector('[data-provider-group="p"]');
++    const headerBox = group.querySelector('input[data-provider-select="p"]');
++    const cardA = [...group.querySelectorAll("label")].find((label) => label.textContent.includes("p/a"));
++    await act(async () => cardA.querySelector("input[type=checkbox]").click());
++    expect(headerBox.checked).toBe(false);
++    expect(headerBox.indeterminate).toBe(true);
++    expect(container.textContent).toContain("已选 1 / 2 个可用模型");
++  });
++
++  it("禁用模型不参与供应商全选", async () => {
++    const data = baseData();
++    data.models = [
++      { id: "p/a", provider: "p" },
++      { id: "p/off", provider: "p", disabled: true },
++    ];
++    const picker = await openModelPicker(data);
++    const group = picker.querySelector('[data-provider-group="p"]');
++    // 禁用模型不进入可选列表，只保留隐藏数量提示。
++    expect(group.textContent).not.toContain("p/off");
++    expect(container.textContent).toContain("隐藏 1 个禁用项");
++    await act(async () => group.querySelector('input[data-provider-select="p"]').click());
++    expect(container.textContent).toContain("已选 1 / 1 个可用模型");
++    expect(container.textContent).not.toContain("已选 2");
++  });
++
++  it("供应商全选遵循每供应商上限并显示已选 N/上限", async () => {
++    const data = baseData();
++    data.models = [
++      { id: "p/a", provider: "p" },
++      { id: "p/b", provider: "p" },
++      { id: "p/c", provider: "p" },
++    ];
++    const picker = await openModelPicker(data);
++    const group = picker.querySelector('[data-provider-group="p"]');
++    const headerBox = group.querySelector('input[data-provider-select="p"]');
++    // 默认每供应商上限为 2：全选只补足到上限，第三项保持未选。
++    await act(async () => headerBox.click());
++    expect(headerBox.checked).toBe(false);
++    expect(headerBox.indeterminate).toBe(true);
++    expect(headerBox.parentElement.textContent).toContain("已选 2/2");
++    const cardC = [...group.querySelectorAll("label")].find((label) => label.textContent.includes("p/c"));
++    expect(cardC.querySelector("input[type=checkbox]").checked).toBe(false);
++    expect(container.textContent).toContain("已选 2 / 3 个可用模型");
++  });
++
++  it("搜索过滤后的供应商全选只作用于当前可见模型，清空搜索后状态正确", async () => {
++    const data = baseData();
++    data.models = [
++      { id: "p/alpha", provider: "p" },
++      { id: "p/beta", provider: "p" },
++      { id: "p/gamma", provider: "p" },
++    ];
++    const picker = await openModelPicker(data);
++    // 放宽上限，单独验证搜索范围。
++    const capInput = [...container.querySelectorAll("label")].find((label) => label.textContent.includes("每供应商最多模型数"))?.querySelector('input[type="number"]');
++    await setInputValue(capInput, "8");
++    await setInputValue(picker.querySelector('input[type="search"]'), "alpha");
++    const group = picker.querySelector('[data-provider-group="p"]');
++    const headerBox = group.querySelector('input[data-provider-select="p"]');
++    // 过滤后只有 alpha 可见，全选只勾选 alpha。
++    await act(async () => headerBox.click());
++    expect(container.textContent).toContain("已选 1 / 3 个可用模型");
++    // 清空搜索后选择保留，分组头恢复为半选。
++    await setInputValue(picker.querySelector('input[type="search"]'), "");
++    expect(headerBox.checked).toBe(false);
++    expect(headerBox.indeterminate).toBe(true);
++    expect(headerBox.parentElement.textContent).toContain("已选 1/8");
++    // 再次全选补齐剩余两个可见模型。
++    await act(async () => headerBox.click());
++    expect(headerBox.checked).toBe(true);
++    expect(container.textContent).toContain("已选 3 / 3 个可用模型");
++  });
++
++  it("创建名单预览的分组全选遵循每供应商上限并提交最终名单", async () => {
++    const data = baseData();
++    data.settings.comboNames = ["main"];
++    data.combos = [{ id: "c1", name: "main", models: ["p/a", "p/b", "p/c"] }];
++    await renderPanel(data);
++    await openTab("模型工具");
++    const preview = {
++      name: "optimizer-main",
++      models: ["p/a"],
++      reasons: [
++        { model: "p/a", provider: "p", leafName: "a", score: 85, selected: true, selectionReason: "供应商代表" },
++        { model: "p/b", provider: "p", leafName: "b", score: 84, selected: false, selectionReason: "达到上限" },
++        { model: "p/c", provider: "p", leafName: "c", score: 83, selected: false, selectionReason: "达到上限" },
++      ],
++    };
++    fetchMock.mockImplementation(async (url, options = {}) => {
++      if (options.method === "POST" && JSON.parse(options.body).mode === "create") return jsonResponse({ combo: { id: "c1", name: "optimizer-main" } });
++      if (options.method === "POST") return jsonResponse({ preview });
++      return jsonResponse(data);
++    });
++    await act(async () => buttonByText("高级档（80+）").click());
++    await waitFor(() => Boolean(container.querySelector("[data-preview-list]")));
++    const list = container.querySelector("[data-preview-list]");
++    const headerBox = list.querySelector('input[data-provider-select="p"]');
++    // 预览已有 1 个入选、2 个未入选，分组头显示半选和 已选 1/2。
++    expect(headerBox.indeterminate).toBe(true);
++    expect(headerBox.parentElement.textContent).toContain("已选 1/2");
++    await act(async () => headerBox.click());
++    // 上限为 2：只补一个到上限，第三项保持未选。
++    expect(headerBox.parentElement.textContent).toContain("已选 2/2");
++    const cardC = list.querySelector('[title="p/c"]').closest(".rounded-lg");
++    expect(cardC.querySelector("input[type=checkbox]").checked).toBe(false);
++    // 创建时提交最终名单，不携带超出上限的模型。
++    await act(async () => buttonByText("创建为新组合").click());
++    await waitFor(() => fetchMock.mock.calls.some(([, options]) => options.method === "POST" && JSON.parse(options.body).mode === "create"));
++    const create = fetchMock.mock.calls.find(([, options]) => options.method === "POST" && JSON.parse(options.body).mode === "create");
++    expect(JSON.parse(create[1].body).selectedModels).toEqual(["p/a", "p/b"]);
++  });
+ });
+-- 
+2.47.3
+
