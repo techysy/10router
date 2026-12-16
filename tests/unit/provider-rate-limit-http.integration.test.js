@@ -161,7 +161,9 @@ async function runCombo(models) {
     applyToAdapters: true,
     rateLimitCooldownEnabled: true,
     rateLimitRespectRetryAfter: true,
-    rateLimitBaseSeconds: 60,
+    // 基础退避取 1 秒：C7-3 规定 requestedMs = max(explicit+250, backoff)，
+    // 这里让 p 的 3 秒 Retry-After（3250ms）成为长边，q 的 60 秒仍然压制退避。
+    rateLimitBaseSeconds: 1,
     rateLimitMaxSeconds: 3600,
     rateLimitBackoffMultiplier: 2,
     rateLimitAllowAllCoolingFallback: false,
@@ -240,7 +242,8 @@ describe("provider rate-limit real HTTP behavior", () => {
     expect(upstreamRequests).toHaveLength(beforeBlocked);
 
     // 等待 p 的三秒加 250ms 边界余量自然到期；q 的 60 秒仍应处于冷却。
-    await sleep(3500);
+    // 多等 750ms 只是给真实 HTTP 调度留余量，不改判定口径。
+    await sleep(4000);
     const recoveredP = await runCombo(candidates);
     expect(recoveredP.response.status).toBe(200);
     expect(count(P_PROVIDER)).toBe(2);
