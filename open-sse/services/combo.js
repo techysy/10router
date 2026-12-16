@@ -7,6 +7,7 @@ import { gateResponse } from "./sensitiveRetry.js";
 import { unavailableResponse, isTransportFault } from "../utils/error.js";
 import { isTransportCooling, recordTransportFailure, recordTransportSuccess, transportCoolingRemainingMs, resetComboBreaker, resetAllBreakers } from "./comboTransportBreaker.js";
 import { recordModelRateLimit, recordModelRateLimitSuccess, inspectModelRateLimits, buildRateLimitCoolingResponse } from "./modelRateLimitCooldown.js";
+import { record as recordPrefilter, finishTrace } from "./prefilterTrace.js";
 import { getCapabilitiesForModel } from "../providers/capabilities.js";
 import { extractTextContent } from "../translator/formats/gemini.js";
 import { SESSION_ROUND_ROBIN } from "../config/routingStrategies.js";
@@ -503,6 +504,8 @@ export async function handleComboChat({ body, models, handleSingleModel, log, co
   let emptyRetries = 0; // issue #10: bounded by retryOnEmptyLimit
   // 记录本轮因实时冷却跳过的模型；全部未请求时用于快速失败响应。
   const skippedByRateLimit = [];
+  // 前置过滤解释：由 optimizeCandidates 生成并通过策略透传；缺失时所有记录调用都是空操作。
+  const traceId = modelRateLimitPolicy?.prefilterTraceId || null;
 
   for (let i = 0; i < rotatedModels.length; i++) {
     const modelStr = rotatedModels[i];
@@ -513,6 +516,8 @@ export async function handleComboChat({ body, models, handleSingleModel, log, co
       const current = inspectModelRateLimits([modelStr], modelRateLimitPolicy);
       if (!current.available.length && !current.fallbackAllowed) {
         skippedByRateLimit.push(...current.cooling);
+        // 解释链路：记录本次因冷却被跳过的成员，让摘要能回答“为什么没请求它”。
+        recordPrefilter(traceId, { skip: { model: modelStr, reason: `冷却中，${Math.ceil((current.cooling[0]?.remainingMs || 0) / 1000)}s 后恢复` } });
         log.info("COMBO", `Skip ${modelStr}: rate-limit cooldown, retry in ${Math.ceil(current.cooling[0]?.remainingMs / 1000 || 1)}s`);
         continue;
       }
@@ -521,6 +526,8 @@ export async function handleComboChat({ body, models, handleSingleModel, log, co
 
     try {
       const result = await handleSingleModel(body, modelStr, { lastSeat: i === rotatedModels.length - 1 });
+      // 解释链路：先记录真实尝试，成功/失败的叙事由结束时的结果行汇总。
+      recordPrefilter(traceId, { attempt: { model: modelStr, status: result.status } });
 
       // #176 transport breaker verdict, BEFORE the zero-content / empty-retry
       // paths below (those also end in a `continue`, and must still record).
@@ -596,6 +603,8 @@ export async function handleComboChat({ body, models, handleSingleModel, log, co
           else log.info("COMBO", `Model ${modelStr} succeeded`);
           if (plan) onSessionResponse(gate.response, (ids) => plan.commit(modelStr, ids), result);
           else if (routingIdentity && gate.response !== result) onSessionResponse(gate.response, null, result);
+          // 解释链路：到此确定由当前成员交付，输出摘要后返回。
+          finishTrace(traceId, { outcome: "served", finalModel: modelStr, finalStatus: result.status }, log);
           return gate.response;
         }
         if (retryOnEmpty && hasFallback && emptyRetries >= retryOnEmptyLimit) {
@@ -604,6 +613,8 @@ export async function handleComboChat({ body, models, handleSingleModel, log, co
         if (isStream) log.info("COMBO", `Model ${modelStr} streaming (HTTP ${result.status})`);
         else log.info("COMBO", `Model ${modelStr} succeeded`);
         if (plan) onSessionResponse(result, (ids) => plan.commit(modelStr, ids));
+        // 解释链路：正常 2xx 交付，记录最终成员与状态。
+        finishTrace(traceId, { outcome: "served", finalModel: modelStr, finalStatus: result.status }, log);
         return result;
       }
 
@@ -652,6 +663,8 @@ export async function handleComboChat({ body, models, handleSingleModel, log, co
       // without touching account state.
       if (!shouldFallback && !switchMember) {
         log.warn("COMBO", `Model ${modelStr} failed (no fallback)`, { status: result.status });
+        // 解释链路：账号层判定不切换，原样返回该成员的错误响应。
+        finishTrace(traceId, { outcome: "failed_through", finalModel: modelStr, finalStatus: result.status }, log);
         return result;
       }
 
@@ -676,12 +689,16 @@ export async function handleComboChat({ body, models, handleSingleModel, log, co
       // Catch unexpected exceptions to ensure fallback continues
       lastError = error.message || String(error);
       lastStatus = 500;
+      // 解释链路：抛错也记为一次尝试，避免摘要里“尝试次数”与实际不符。
+      recordPrefilter(traceId, { attempt: { model: modelStr, status: 0 } });
       log.warn("COMBO", `Model ${modelStr} threw error, trying next`, { error: lastError });
     }
   }
 
   // 本轮所有成员都在尝试前被冷却跳过，且没有任何上游错误时，直接返回统一的 429。
   if (!lastError && skippedByRateLimit.length) {
+    // 解释链路：快速失败没有请求任何上游，摘要里要明确写出来。
+    finishTrace(traceId, { outcome: "fast_fail", finalStatus: 429 }, log);
     return buildRateLimitCoolingResponse({
       cooling: skippedByRateLimit,
       earliestExpiresAt: Math.min(...skippedByRateLimit.map((record) => record.expiresAt)),
@@ -714,10 +731,13 @@ export async function handleComboChat({ body, models, handleSingleModel, log, co
   if (finalRetryAfter) {
     const retryHuman = formatRetryAfter(finalRetryAfter);
     log.warn("COMBO", `All models failed | ${msg} (${retryHuman})`);
+    // 解释链路：全部成员失败，记录最终状态码。
+    finishTrace(traceId, { outcome: "unavailable", finalStatus: status }, log);
     return unavailableResponse(status, msg, finalRetryAfter, retryHuman);
   }
 
   log.warn("COMBO", `All models failed | ${msg}`);
+  finishTrace(traceId, { outcome: "unavailable", finalStatus: status }, log);
   return new Response(
     JSON.stringify({ error: { message: msg } }),
     { status, headers: { "Content-Type": "application/json" } }
