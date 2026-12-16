@@ -138,7 +138,7 @@ function CapsField({ label, builtIn, value, onChange, invalid, autoFocus }) {
   );
 }
 
-function CapsEditor({ caps, baseCaps, pinned, label, onSave }) {
+export function CapsEditor({ caps, baseCaps, pinned, label, onSave }) {
   const [open, setOpen] = useState(false);
   const [busy, setBusy] = useState(false);
   const [pos, setPos] = useState(null);

@@ -551,11 +551,35 @@ export async function buildModelsList(kindFilter, options = {}) {
   // Pass the dashboard-pinned caps as resolveCaps so a member's user override
   // (e.g. a pinned 1M window) reaches the combo aggregate, not only the member row.
   // Hoisted out of the loop: it only reads `capsOverrides`, which is invariant.
+  // Custom rows are keyed by storage alias (node UUID for compatible
+  // nodes) while combo members spell the display prefix — index both.
+  const customCapsByFull = new Map();
+  const prefixToProvider = new Map();
+  for (const [providerId, conn] of activeConnectionByProvider.entries()) {
+    const prefix = conn?.providerSpecificData?.prefix;
+    if (prefix) prefixToProvider.set(String(prefix).trim(), providerId);
+  }
+  for (const cm of customModels) {
+    if (!cm?.id || !cm?.providerAlias) continue;
+    const cw = posNum(cm.contextWindow);
+    const mo = posNum(cm.maxOutput);
+    if (!cw && !mo) continue;
+    const caps = { ...(cw ? { contextWindow: cw } : {}), ...(mo ? { maxOutput: mo } : {}) };
+    customCapsByFull.set(`${cm.providerAlias}/${cm.id}`, caps);
+  }
   const resolvePinnedCaps = (fullId) => {
     const slash = fullId.indexOf("/");
     if (slash === -1) return null;
-    const pinned = capsOverrides[fullId.slice(0, slash)]?.[fullId.slice(slash + 1)];
-    return pinned && (pinned.contextWindow || pinned.maxOutput) ? pinned : null;
+    const alias = fullId.slice(0, slash);
+    const modelId = fullId.slice(slash + 1);
+    const pinned = capsOverrides[alias]?.[modelId]
+      || capsOverrides[prefixToProvider.get(alias)]?.[modelId];
+    if (pinned && (pinned.contextWindow || pinned.maxOutput)) return pinned;
+    // Auto-detected/imported window on the custom row reaches the combo
+    // aggregate too; a manual pin above still beats it.
+    return customCapsByFull.get(fullId)
+      || customCapsByFull.get(`${prefixToProvider.get(alias)}/${modelId}`)
+      || null;
   };
 
   // One shape for "attach capabilities + the snake_case token trio to a model
