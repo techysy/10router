@@ -182,7 +182,8 @@ describe("optimizer API contracts", () => {
     const initial = await listed.json();
     expect(initial.rateLimits).toHaveLength(2);
     expect(typeof initial.serverTime).toBe("number");
-    expect(initial.rateLimits.find((item) => item.provider === "p")).toMatchObject({ lastModel: "p/b", consecutive: 2, total: 2, source: "retry_after" });
+    // 同一时刻的两次 429 属于同一轮事件：P0-2 规定窗口内重复不抬高连续次数。
+    expect(initial.rateLimits.find((item) => item.provider === "p")).toMatchObject({ lastModel: "p/b", consecutive: 1, total: 2, source: "retry_after" });
     // provider 参数只删除 p，不影响 q。
     const deletedOne = await rateLimitsModule.DELETE(new Request("http://localhost/api/optimizer/rate-limits?provider=p", { method: "DELETE" }));
     expect(deletedOne.status).toBe(200);
@@ -190,6 +191,29 @@ describe("optimizer API contracts", () => {
     // all 清空剩余记录；旧 model=all 参数仍兼容。
     const deletedAll = await rateLimitsModule.DELETE(new Request("http://localhost/api/optimizer/rate-limits?model=all", { method: "DELETE" }));
     expect((await deletedAll.json()).rateLimits).toEqual([]);
+  });
+
+  it("窗口内重复 429 不递增，窗口过期后才升级，成功恢复后从 1 重新计", () => {
+    // 固定时间轴，避免依赖真实时钟。
+    const T = 5_000_000;
+    rateLimitStore.clearProviderRateLimit();
+    // 首次限流：连续次数 1。
+    const first = rateLimitStore.recordModelRateLimit("p/a", { baseSeconds: 10, now: T });
+    expect(first.consecutive).toBe(1);
+    // 窗口内（T+1s，窗口到 T+10s）同供应商再次 429：同一轮事件，保持 1。
+    const inWindow = rateLimitStore.recordModelRateLimit("p/b", { baseSeconds: 10, now: T + 1000 });
+    expect(inWindow.consecutive).toBe(1);
+    expect(inWindow.cooldownMs).toBe(10000);
+    // 窗口过期后再限流：视为新一轮，升到 2（P0-2：过期才 +1）。
+    const afterExpiry = rateLimitStore.recordModelRateLimit("p/a", { baseSeconds: 10, now: T + 11000 });
+    expect(afterExpiry.consecutive).toBe(2);
+    expect(afterExpiry.cooldownMs).toBe(20000);
+    // 成功后连续次数清零，下一次限流重新从 1 开始。
+    rateLimitStore.recordModelRateLimitSuccess("p/b", { now: T + 40000 });
+    const afterRecovery = rateLimitStore.recordModelRateLimit("p/a", { baseSeconds: 10, now: T + 41000 });
+    expect(afterRecovery.consecutive).toBe(1);
+    expect(afterRecovery.cooldownMs).toBe(10000);
+    rateLimitStore.clearProviderRateLimit();
   });
 
   it("工作台目录预览只读，useCatalog 不能扩大创建范围", async () => {

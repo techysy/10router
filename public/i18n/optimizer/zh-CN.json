@@ -631,8 +631,5 @@
   "Shield providers from adapter defaults and score combos": "屏蔽供应商（不参与适配器默认模型和按分数生成组合）",
   "Shield Provider": "屏蔽供应商",
   "Select providers to shield globally; shielded providers are hidden from reachability probe, adapter defaults, and score-based combo generation. Takes effect after saving.": "选择要全局屏蔽的供应商；被屏蔽的供应商会从可达性探针、适配器默认模型和按分数生成组合中隐藏。保存后生效。",
-  "{count} shielded": "已屏蔽 {count} 个",
-  "Prefilter Trace": "前置过滤",
-  "View raw logs": "查看原始日志",
-  "No prefilter records yet.": "暂无前置过滤记录"
+  "{count} shielded": "已屏蔽 {count} 个"
 }
