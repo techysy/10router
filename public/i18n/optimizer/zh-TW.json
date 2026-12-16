@@ -611,5 +611,8 @@
   "Media combo, not updatable": "媒體組合，不可更新",
   "This combo is marked as a media combo (image/audio/video or another non-text kind), so the optimizer cannot overwrite it. Choose a text/general combo.": "該組合帶有媒體能力標記（圖片/音訊/影片或其他非文字類型），優化器不能覆蓋它的成員。請選擇文字/通用組合。",
   "Media combos cannot be updated by the optimizer; choose a text/general combo": "優化器不能更新媒體組合；請選擇文字/通用組合",
-  "Update not allowed": "不允許更新"
+  "Update not allowed": "不允許更新",
+  "The combo allowlist constrains AI actions and manual rules only. Clearing it means no combo is optimized by rules; real-time rate-limit cooldown still applies to every combo, so an empty allowlist is not \"cooldown off\".": "組合白名單只約束 AI 動作和手動規則。清空授權表示不最佳化任何組合的規則；即時限流冷卻仍對所有組合生效——空白名單不等於關閉冷卻。",
+  "Nothing is authorized: rules and AI actions are off for every combo, but the live rate-limit cooldown filter still applies to all combos. To stop it, turn off the combo candidate master switch or the real-time cooldown switch.": "目前未授權任何組合：規則和 AI 動作對全部組合關閉，但即時限流冷卻過濾仍對所有組合生效。若要停用，請關閉「最佳化組合候選」總開關或「即時冷卻」開關。",
+  "Provider {provider} received a {status} at {time}; current cooldown {seconds}s; source: {source}": "供應商 {provider} 在 {time} 收到 {status}，目前冷卻 {seconds}s，來源：{source}"
 }

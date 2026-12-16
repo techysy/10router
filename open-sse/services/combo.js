@@ -640,7 +640,9 @@ export async function handleComboChat({ body, models, handleSingleModel, log, co
         try { errorText = JSON.stringify(errorText); } catch { errorText = String(errorText); }
       }
 
-      // 429 是供应商级限流冷却的唯一触发条件；5xx、鉴权和请求错误不混用该窗口。
+      // 供应商级限流冷却的明确信号：429，以及带 operation_in_progress /
+      // solo_agent_parallel_limit（991210/991502）这类并发上限信号的 409/502。
+      // 普通 5xx、鉴权和请求错误不进入该窗口（账号层也只对明确信号记账）。
       if (result.status === 429 && modelRateLimitPolicy?.enabled) {
         // 按供应商记录响应头、正文重置时间和跨模型限流间隔，供后续整组跳过及面板展示。
         const cooled = recordModelRateLimit(modelStr, {
@@ -649,6 +651,8 @@ export async function handleComboChat({ body, models, handleSingleModel, log, co
           headers: result.headers,
           body: errorBody,
           errorText,
+          // 账号层通常已为同一次 429 记过账：短时间内同模型同状态码不再重复计数。
+          dedupeMs: 5000,
         });
         // 日志只输出时长和来源，不输出可能含账号信息的上游响应正文。
         if (cooled) log.warn("COMBO", `Model ${modelStr} rate-limited; cooldown ${Math.ceil(cooled.cooldownMs / 1000)}s (${cooled.source}), interval ${cooled.lastIntervalMs == null ? "first" : `${Math.round(cooled.lastIntervalMs / 1000)}s`}`);

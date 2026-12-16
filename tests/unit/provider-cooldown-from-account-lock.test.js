@@ -73,10 +73,26 @@ describe("账号锁同步写入供应商级冷却", () => {
     expect(rows()[0].cooldownMs).toBeGreaterThan(0);
   });
 
-  it("502 同样计入供应商冷却", async () => {
+  it("普通 502 不写供应商冷却", async () => {
+    // 5xx 只是一次失败，不代表供应商限流，不能整组跳过。
     await markAccountUnavailable("conn-a", 502, "bad gateway", "p", "m1");
+    expect(rows()).toHaveLength(0);
+  });
+
+  it("operation_in_progress 的 502 计入供应商冷却", async () => {
+    await markAccountUnavailable("conn-a", 502, "operation_in_progress: previous run still active", "p", "m1");
     expect(rows()).toHaveLength(1);
     expect(rows()[0].lastStatus).toBe(502);
+  });
+
+  it("solo_agent_parallel_limit / 991502 计入供应商冷却", async () => {
+    // Trae 并发上限：站内 991502，reason=solo_agent_parallel_limit。
+    await markAccountUnavailable("conn-a", 502, JSON.stringify({ code: 991502, error: { reason: "solo_agent_parallel_limit" } }), "p", "m1");
+    expect(rows()).toHaveLength(1);
+    // 991210 是 query 超长导致的同款拒绝，同样属于供应商侧并发/限流信号。
+    cooldown.clearProviderRateLimit();
+    await markAccountUnavailable("conn-a", 409, JSON.stringify({ code: 991210, error: { reason: "operation_in_progress" } }), "p", "m1");
+    expect(rows()).toHaveLength(1);
   });
 
   it("409 只有 operation_in_progress 才算，普通参数错误不算", async () => {
@@ -114,6 +130,36 @@ describe("账号锁同步写入供应商级冷却", () => {
     expect(rows()[0].consecutive).toBe(1);
   });
 
+  it("同一次 429 按真实时序（账号层先、组合层后）不会重复计数", async () => {
+    const { optimizeCandidates, setOptimizerRuntimeSettings } = await import("@/sse/services/optimizerRuntime.js");
+    const { handleComboChat } = await import("open-sse/services/combo.js");
+    setOptimizerRuntimeSettings(runtimeSettings());
+    // 组合层看到的 429 来自内层 chat.js：账号层先记账，组合层随后再记一次。
+    const first = optimizeCandidates(["p/m1", "q/m2"], { kind: "combo", comboName: "autoModel" });
+    await handleComboChat({
+      body: { stream: false, messages: [{ role: "user", content: "ping" }] },
+      models: first.models,
+      log: { info() {}, warn() {}, debug() {}, error() {} },
+      comboName: "autoModel",
+      comboStrategy: "fallback",
+      comboStickyLimit: 0,
+      modelRateLimitPolicy: first.rateLimitPolicy,
+      handleSingleModel: async (_body, model) => {
+        if (model !== "p/m1") return okResponse();
+        // 真实时序：内层账号锁先记录。
+        await markAccountUnavailable("conn-a", 429, "rate limit exceeded", "p", "m1");
+        return new Response(JSON.stringify({ error: { message: "rate limit exceeded" } }), {
+          status: 429,
+          headers: { "content-type": "application/json", "retry-after": "60" },
+        });
+      },
+    });
+    // 组合层的 dedupeMs 让同一次 429 只算一条。
+    expect(rows()).toHaveLength(1);
+    expect(rows()[0].total).toBe(1);
+    expect(rows()[0].consecutive).toBe(1);
+  });
+
   it("operation_in_progress 的 409 之后，下一次请求不再尝试该供应商", async () => {
     const { optimizeCandidates, setOptimizerRuntimeSettings } = await import("@/sse/services/optimizerRuntime.js");
     const { formatTrace, getRecentTraces } = await import("open-sse/services/prefilterTrace.js");
@@ -141,7 +187,7 @@ describe("账号锁同步写入供应商级冷却", () => {
     const models = [failing, ...Array.from({ length: 22 }, (_, i) => `q/m${i}`)];
     const lines = [];
     const log = { info: (tag, msg) => lines.push(`[${tag}] ${msg}`), warn() {}, debug() {}, error() {} };
-    // 第一次请求：trae-cn 成员返回 502，其余成功；502 走真实的账号锁入口。
+    // 第一次请求：trae-cn 成员返回并发上限 502（solo_agent_parallel_limit），其余成功。
     const first = optimizeCandidates(models, { kind: "combo", comboName: "autoModel" });
     expect(first.models).toHaveLength(23);
     await handleComboChat({
@@ -154,7 +200,7 @@ describe("账号锁同步写入供应商级冷却", () => {
       modelRateLimitPolicy: first.rateLimitPolicy,
       handleSingleModel: async (_body, model) => {
         if (model !== failing) return okResponse();
-        await markAccountUnavailable("conn-a", 502, "bad gateway", "trae-cn", model);
+        await markAccountUnavailable("conn-a", 502, JSON.stringify({ code: 991502, error: { reason: "solo_agent_parallel_limit" } }), "trae-cn", model);
         return new Response(JSON.stringify({ error: { message: "bad gateway" } }), {
           status: 502,
           headers: { "content-type": "application/json" },

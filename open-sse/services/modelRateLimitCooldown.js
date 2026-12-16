@@ -241,7 +241,9 @@ export function recordModelRateLimit(model, details = {}) {
     expiresAt,
     // 上一次的截止时间，供面板与测试解释"为什么这次没有缩短冷却"。
     prevExpiresAt: previous?.expiresAt || null,
-    source: explicitMs > 0 ? "retry_after" : "backoff",
+    // 冷却来源：上游明确等待 > 账号锁时长 > 指数退避。
+    // 账号锁时长不是退避算出来的，单独标注避免面板把它说成“指数退避”。
+    source: explicitMs > 0 ? "retry_after" : (lockFallbackMs > 0 ? "account_lock" : "backoff"),
     lastSuccessAt: previous?.lastSuccessAt || null,
     lastSuccessModel: previous?.lastSuccessModel || null,
     lastRecoveryMs: previous?.lastRecoveryMs || null,

@@ -611,5 +611,8 @@
   "Media combo, not updatable": "メディアコンボ（更新不可）",
   "This combo is marked as a media combo (image/audio/video or another non-text kind), so the optimizer cannot overwrite it. Choose a text/general combo.": "このコンボはメディア（画像/音声/動画など非テキスト）として登録されているため、オプティマイザーでメンバーを上書きできません。テキスト/汎用コンボを選択してください。",
   "Media combos cannot be updated by the optimizer; choose a text/general combo": "メディアコンボはオプティマイザーで更新できません。テキスト/汎用コンボを選択してください",
-  "Update not allowed": "更新は許可されていません"
+  "Update not allowed": "更新は許可されていません",
+  "The combo allowlist constrains AI actions and manual rules only. Clearing it means no combo is optimized by rules; real-time rate-limit cooldown still applies to every combo, so an empty allowlist is not \"cooldown off\".": "コンボの許可リストは AI アクションと手動ルールだけを制限します。空にするとどのコンボもルールで最適化されませんが、リアルタイムのレート制限クールダウンは全コンボに適用されます（空の許可リスト＝クールダウン無効ではありません）。",
+  "Nothing is authorized: rules and AI actions are off for every combo, but the live rate-limit cooldown filter still applies to all combos. To stop it, turn off the combo candidate master switch or the real-time cooldown switch.": "どのコンボも許可されていません：ルールと AI アクションは全コンボで無効ですが、リアルタイムのレート制限クールダウンフィルターは全コンボに適用されます。止めるには「コンボ候補を最適化」または「リアルタイムクールダウン」をオフにしてください。",
+  "Provider {provider} received a {status} at {time}; current cooldown {seconds}s; source: {source}": "プロバイダー {provider} は {time} に {status} を受信、現在のクールダウン {seconds}s、ソース：{source}"
 }
