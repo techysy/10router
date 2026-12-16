@@ -611,8 +611,5 @@
   "Media combo, not updatable": "メディアコンボ（更新不可）",
   "This combo is marked as a media combo (image/audio/video or another non-text kind), so the optimizer cannot overwrite it. Choose a text/general combo.": "このコンボはメディア（画像/音声/動画など非テキスト）として登録されているため、オプティマイザーでメンバーを上書きできません。テキスト/汎用コンボを選択してください。",
   "Media combos cannot be updated by the optimizer; choose a text/general combo": "メディアコンボはオプティマイザーで更新できません。テキスト/汎用コンボを選択してください",
-  "Update not allowed": "更新は許可されていません",
-  "Prefilter Trace": "前置フィルタ",
-  "View raw logs": "元のログを見る",
-  "No prefilter records yet.": "前置フィルタの記録はまだありません"
+  "Update not allowed": "更新は許可されていません"
 }

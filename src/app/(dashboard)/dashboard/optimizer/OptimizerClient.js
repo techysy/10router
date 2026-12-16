@@ -24,8 +24,8 @@ import { aggregateModelCapabilityScores, buildCapabilityScores } from "@/lib/opt
 import { isModelDisabled } from "@/lib/optimizer/modelIdentity";
 // 储值/余额行的识别口径与配额跟踪器一致，避免积分列漏算余额型配额。
 import { isStoredValueRow } from "@/shared/utils/quotaRows";
-// 前置过滤视图：只读 prefilterTrace 的结构化记录，原始日志走独立入口。
-import PrefilterTracePanel from "./PrefilterTracePanel";
+// 控制台日志实时查看组件：作为独立 tab 复用，SSE 流式展示服务端运行日志。
+import ConsoleLogClient from "@/app/(dashboard)/dashboard/console-log/ConsoleLogClient";
 
 // 后端固定错误消息：中文原文对应英文语义 key，再由语言包翻译成当前语言。
 const SERVER_MESSAGE_KEYS = {
@@ -370,7 +370,7 @@ const TABS = [
   { value: "rules", label: "Request Policies", icon: "route" },
   { value: "runs", label: "Run Logs", icon: "history" },
   { value: "labs", label: "Model Tools", icon: "science" },
-  { value: "logs", label: "Prefilter Trace", icon: "terminal" },
+  { value: "logs", label: "Console Logs", icon: "terminal" },
 ];
 
 // 手动规则支持的能力范围，保持原有选项不变。
@@ -2357,7 +2357,7 @@ export default function OptimizerClient() {
       ) : null}
 
       {activeTab === "logs" ? (
-        <PrefilterTracePanel />
+        <ConsoleLogClient />
       ) : activeTab === "general" ? (
         <div className="space-y-5">
           <CollapsibleCard
