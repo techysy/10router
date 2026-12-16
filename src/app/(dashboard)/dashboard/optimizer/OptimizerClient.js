@@ -70,6 +70,7 @@ const SERVER_MESSAGE_KEYS = {
   "AI 分析失败": "AI analysis failed",
   "日志清理失败": "Log cleanup failed",
   "上游 Retry-After": "upstream Retry-After",
+  "账号锁时长": "account-lock duration",
   "指数退避": "exponential backoff",
   "建议先观察或检查网络、账号状态，不直接改变排序。": "Observe first or check network and account status; ranking is not changed directly.",
   "建议在有其他可用模型时降低它的优先级；全部候选不可用时仍会保留兜底。": "Lower its priority when other models are available; it remains a fallback when all candidates fail.",
@@ -136,9 +137,9 @@ const SERVER_MESSAGE_RULES = [
     values: (match) => ({ seconds: match[1] }),
   },
   {
-    pattern: /^供应商\s+(.+?)\s+在\s+(.+?)\s+收到 429，当前冷却\s+(\d+)s，来源：(上游 Retry-After|指数退避)$/,
-    key: "Provider {provider} received a 429 at {time}; current cooldown {seconds}s; source: {source}",
-    values: (match) => ({ provider: providerDisplayName(match[1]), time: match[2], seconds: match[3], source: localizeServerMessage(match[4]) }),
+    pattern: /^供应商\s+(.+?)\s+在\s+(.+?)\s+收到\s+(\d+)，当前冷却\s+(\d+)s，来源：(上游 Retry-After|账号锁时长|指数退避)$/,
+    key: "Provider {provider} received a {status} at {time}; current cooldown {seconds}s; source: {source}",
+    values: (match) => ({ provider: providerDisplayName(match[1]), time: match[2], status: match[3], seconds: match[4], source: localizeServerMessage(match[5]) }),
   },
   {
     pattern: /^已读取\s+(\d+)\s+个供应商的问题（含实时限流状态）$/,
@@ -2464,7 +2465,7 @@ export default function OptimizerClient() {
           <CollapsibleCard
             title={translate("Authorization and Scope")}
             icon="shield"
-            description={translate("The combo allowlist constrains both AI actions and manual rules. An empty allowlist means no combo is optimized; adapter switches only affect capacity adapter candidates.")}
+            description={translate("The combo allowlist constrains AI actions and manual rules only. Clearing it means no combo is optimized by rules; real-time rate-limit cooldown still applies to every combo, so an empty allowlist is not \"cooldown off\".")}
             action={<Badge tone={authorizedComboNames.length ? "brand" : "amber"}>{translate("Authorized")} {authorizedComboNames.length}</Badge>}
             summary={`${translate("Authorized")} ${authorizedComboNames.length}`}
           >
@@ -2544,6 +2545,8 @@ export default function OptimizerClient() {
                 </div>
               ) : null}
             </div>
+            {/* 空白名单只关闭规则/AI 动作，冷却过滤仍然全开：避免“清空授权”被误解为连冷却一起停用。 */}
+            {settings.applyToCombos !== false && !settings.comboNames.length ? <p className="mt-2 text-[11px] text-amber-600">{translate("Nothing is authorized: rules and AI actions are off for every combo, but the live rate-limit cooldown filter still applies to all combos. To stop it, turn off the combo candidate master switch or the real-time cooldown switch.")}</p> : null}
             {settings.applyToCombos === false ? <p className="mt-2 text-[11px] text-amber-600">{translate("The combo candidate master switch is off, so the allowlist cannot be edited; turn it back on to keep using the current allowlist.")}</p> : null}
           </CollapsibleCard>
 

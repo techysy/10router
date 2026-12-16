@@ -44,6 +44,25 @@ function estimateCooldownSeconds(policy = {}, { consecutive = 1, retryAfterSecon
   return Math.max(1, Math.ceil(Math.min(maxSeconds, explicitSeconds > 0 ? explicitSeconds : backoffSeconds)));
 }
 
+// 把冷却来源标签翻译成面板可本地化的中文短语（面板侧有对应的正则与词条）。
+function describeCooldownSource(source) {
+  // 上游明确等待。
+  if (source === "retry_after") return "上游 Retry-After";
+  // 账号锁算出的时长，不是指数退避。
+  if (source === "account_lock") return "账号锁时长";
+  // 组合层按连续次数算出的指数退避。
+  return "指数退避";
+}
+
+// 拼接“供应商在某时刻收到某状态码，当前冷却多久，来源是什么”的说明。
+function describeRateLimit(provider, record) {
+  // 状态码可能是 429，也可能是带并发上限信号的 409/502，不能写死。
+  const status = record.lastStatus || 429;
+  const seconds = Math.ceil(record.cooldownMs / 1000);
+  const source = describeCooldownSource(record.source);
+  return `供应商 ${provider} 在 ${new Date(record.lastRateLimitAt).toLocaleString()} 收到 ${status}，当前冷却 ${seconds}s，来源：${source}`;
+}
+
 // 主处理函数：POST 时执行新的扫描 + 合并，GET 时尝试读取最近缓存。
 async function buildIssuesPayload(body = {}) {
   // 小时窗口优先：1～12 的整数；未传时为 null，退回天级窗口。
@@ -141,7 +160,7 @@ async function buildIssuesPayload(body = {}) {
       current.defaultPriority = 200;
       current.confidence = "high";
       current.title = `当前处于限流冷却中，剩余 ${rl.remainingSeconds}s`;
-      current.summary = `供应商 ${provider} 在 ${new Date(rl.lastRateLimitAt).toLocaleString()} 收到 429，当前冷却 ${Math.ceil(rl.cooldownMs / 1000)}s，来源：${rl.source === "retry_after" ? "上游 Retry-After" : "指数退避"}${current.summary ? `；${current.summary}` : ""}`;
+      current.summary = `${describeRateLimit(provider, rl)}${current.summary ? `；${current.summary}` : ""}`;
       current.rateLimit = { consecutive: rl.consecutive, total: rl.total, remainingSeconds: rl.remainingSeconds };
       // 当前实时冷却本身就是本次建议的限流时长口径。
       current.defaultCooldownSeconds = estimateCooldownSeconds(rateLimitPolicy, {
@@ -155,7 +174,7 @@ async function buildIssuesPayload(body = {}) {
       source: "rate_limit",
       type: "active_cooldown",
       title: `当前处于限流冷却中，剩余 ${rl.remainingSeconds}s`,
-      summary: `供应商 ${provider} 在 ${new Date(rl.lastRateLimitAt).toLocaleString()} 收到 429，当前冷却 ${Math.ceil(rl.cooldownMs / 1000)}s，来源：${rl.source === "retry_after" ? "上游 Retry-After" : "指数退避"}`,
+      summary: describeRateLimit(provider, rl),
       confidence: "high",
       metrics: { consecutive: rl.consecutive, total: rl.total, lastRetryAfterSeconds: Math.round((rl.lastRetryAfterMs || 0) / 1000) },
       recent: {},
