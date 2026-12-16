@@ -2416,7 +2416,7 @@ export default function OptimizerClient() {
     <div className={`flex min-w-0 flex-col gap-5 px-1 sm:px-0 ${dirty ? "pb-20" : ""}`}>
       <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
         <div>
-          <h1 className="text-xl font-semibold tracking-tight text-text-main">{translate("Auto Optimizer")}</h1>
+          <h1 className="text-xl font-semibold tracking-tight text-text-main">{translate("Smart Routing")}</h1>
           <p className="mt-1 max-w-2xl text-xs leading-5 text-text-muted">
             {translate("Adjusts later requests using health status, capability evidence and manual rules; no temporary action rewrites the original combo configuration.")}
           </p>

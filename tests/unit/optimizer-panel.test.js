@@ -178,6 +178,13 @@ describe("optimizer panel", () => {
     return container.querySelector("[data-model-picker]");
   }
 
+  it("页面标题显示智能路由，不再使用自动优化", async () => {
+    await renderPanel();
+    // 模块名统一为用户可见的“智能路由”。
+    expect(container.querySelector("h1").textContent).toBe("智能路由");
+    expect(container.textContent).not.toContain("自动优化");
+  });
+
   it("保存设置发出 PATCH 并显示成功反馈", async () => {
     await renderPanel();
     // 先修改一个开关，使保存栏出现。
