@@ -7,18 +7,23 @@ import { runModelProbes, PROBE_CAPABILITIES } from "@/lib/optimizer/probes.js";
 import { isModelDisabled } from "@/lib/optimizer/modelIdentity.js";
 import { buildModelsList } from "@/app/api/v1/models/route.js";
 import { requestOptimizerProbe } from "@/sse/services/optimizerInternal.js";
+import { startEvaluationTask, isEvaluationTaskRunning, getActiveEvaluationRunId, registerActiveEvaluationRun, unregisterActiveEvaluationRun } from "@/lib/optimizer/evaluationTasks.js";
 
 // 评估任务锁，避免多个浏览器标签并发扫描。
 let evaluationRunning = null;
 // 占位值必须是 truthy，用于在第一个 await 之前同步锁住并发窗口。
 const EVALUATION_PLACEHOLDER = Symbol("evaluating");
 
-// 启动评估并等待当前小批量完成。
+// 启动评估并等待当前小批量完成；background 模式立即返回 runId。
 export async function POST(request) {
-  // 已有评估时拒绝并发；必须在任何异步操作之前检查，避免两个并发请求同时通过。
-  if (evaluationRunning) return NextResponse.json({ error: "已有评估任务正在运行" }, { status: 409 });
+  // 已有同步评估或后台任务时拒绝并发；必须在任何异步操作之前检查。
+  if (evaluationRunning || isEvaluationTaskRunning()) {
+    return NextResponse.json({ error: "已有评估任务正在运行", runId: getActiveEvaluationRunId() }, { status: 409 });
+  }
   // 在第一个 await 之前同步占位，防止并发启动；truthy Symbol 保证后续检查能拦截。
   evaluationRunning = EVALUATION_PLACEHOLDER;
+  // 记录同步评估的 runId，供中断对账识别“本进程仍在执行”。
+  let syncRunId = null;
   // 用 try/finally 保证失败也释放锁。
   try {
     // 解析模型和能力选择。
@@ -62,8 +67,25 @@ export async function POST(request) {
     if (!models.length) {
       return NextResponse.json({ error: "所选模型均已手动禁用或当前不可路由", excluded }, { status: 400 });
     }
+    // 全部评估：启动服务端后台任务并立即返回 runId，页面切换/刷新不影响执行。
+    if (body.background === true || body.mode === "all") {
+      const started = await startEvaluationTask({
+        models,
+        capabilities,
+        settings,
+        concurrency: body.concurrency,
+        retries: body.retries,
+      });
+      if (started.conflict) {
+        return NextResponse.json({ error: "已有评估任务正在运行", runId: started.runId || getActiveEvaluationRunId() }, { status: 409 });
+      }
+      return NextResponse.json({ runId: started.runId, run: started.run, total: started.total, status: "running", excluded }, { status: 202 });
+    }
     // 创建评估运行，摘要只统计用户勾选并实际执行的数量。
     const run = await createOptimizerRun({ type: "evaluation", status: "running", summary: `实测 ${models.length} 个模型` });
+    // 标记本进程正在执行，避免中断对账把同步评估误判为遗留。
+    syncRunId = run.id;
+    registerActiveEvaluationRun(run.id);
     // 用于保存已完成结果。
     const saved = [];
     // 收集每条评估的持久化 Promise，返回前确保全部落库。
@@ -111,7 +133,13 @@ export async function POST(request) {
   } catch (error) {
     return NextResponse.json({ error: error?.message || "评估失败" }, { status: 500 });
   } finally {
-    // 释放评估锁。
+    // 释放评估锁，并注销本进程的活动 run。
+    unregisterActiveEvaluationRun(syncRunId);
     evaluationRunning = null;
   }
+}
+
+// 查询当前后台评估任务状态，供前端进入页面时恢复。
+export async function GET() {
+  return NextResponse.json({ running: isEvaluationTaskRunning(), runId: getActiveEvaluationRunId() });
 }

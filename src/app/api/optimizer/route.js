@@ -14,6 +14,7 @@ import { getDisabledModels } from "@/lib/disabledModelsDb.js";
 import { getOptimizerRuntimeStatus, refreshOptimizerRuntime, setOptimizerRuntimeSettings } from "@/sse/services/optimizerRuntime.js";
 import { getOptimizerSchedulerStatus } from "@/sse/services/optimizerScheduler.js";
 import { isOptimizerAnalysisRunning } from "@/lib/optimizer/analysisRunner.js";
+import { isEvaluationTaskRunning, getActiveEvaluationRunId, reconcileInterruptedEvaluationRuns } from "@/lib/optimizer/evaluationTasks.js";
 import { isModelDisabled, modelLeafName } from "@/lib/optimizer/modelIdentity.js";
 import { generateComboPreview } from "@/lib/optimizer/comboGenerator.js";
 
@@ -21,6 +22,8 @@ import { generateComboPreview } from "@/lib/optimizer/comboGenerator.js";
 export async function GET() {
   // 读取全局设置。
   const settings = await getSettings();
+  // 进入面板时对账上次进程遗留的 running 评估，先落 interrupted 再读取运行列表。
+  await reconcileInterruptedEvaluationRuns().catch(() => []);
   // 并行读取组合、动作、运行和评估，减少面板等待。
   const [combos, actions, runs, assessments, connections, nodes] = await Promise.all([
     getCombos(),
@@ -106,6 +109,9 @@ export async function GET() {
       ...getOptimizerRuntimeStatus(),
       scheduler: getOptimizerSchedulerStatus(),
       analysisRunning: isOptimizerAnalysisRunning(),
+      // 后台评估任务状态：前端据此恢复轮询和“运行中”提示。
+      evaluationRunning: isEvaluationTaskRunning(),
+      evaluationRunId: getActiveEvaluationRunId(),
     },
   });
 }
