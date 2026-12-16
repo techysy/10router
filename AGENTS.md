@@ -1,0 +1,64 @@
+# AGENTS.md
+
+本文件是仓库级的**硬约束**，优先于个人习惯。业务/架构说明见 `CLAUDE.md` 与
+`docs/zh-CN/ARCHITECTURE.md`；引擎内部约定见 `open-sse/AGENTS.md`（动 `open-sse/` 前必读）。
+
+## 1. `open-sse/` 是只读引擎，差异受白名单约束
+
+`open-sse/` 是**与供应商无关的路由/翻译引擎**，`src/` 是宿主。两者跨边界改动必须由宿主侧解决。
+
+相对 `origin/main`，`open-sse/` **只允许**存在以下 5 个文件的差异：
+
+```
+open-sse/services/optimizerPolicy.js
+open-sse/services/optimizerProviderAliases.js
+open-sse/services/modelRateLimitCooldown.js
+open-sse/services/prefilterTrace.js
+open-sse/services/combo.js
+```
+
+判定命令（等价于脚本 `npm run check:open-sse`）：
+
+```bash
+git diff --name-only origin/main...HEAD -- open-sse
+```
+
+唯一豁免：`open-sse/AGENTS.md` 自身（它是约束文档，不是引擎代码，必须随约束一起演进）。
+除它以外，`open-sse/` 下任何文件出现在上面命令的输出里都算越界。
+
+白名单**之外**的任何改动（新增、删除、重命名、整目录搬迁都算）必须先满足以下三条，缺一不可：
+
+1. 先出**书面方案**：写清改哪个文件、改什么、为什么；
+2. 说明**为什么不能在 `src/sse` 宿主层做**（能力、时序、还是纯工程便利——纯便利不算理由）；
+3. 经**用户确认**后才可提交。
+
+禁止事项（无例外）：
+
+- 禁止用「整文件取旧版」的方式解决冲突（`git checkout --theirs` / 手工粘贴旧版全量文件）；
+- 禁止提交「还原代码」「恢复上游实现」这类批量回滚 commit（会静默抹掉引擎侧修复）；
+- 禁止 `git merge` / `git cherry-pick` 上游或其它分支的 `open-sse/` 提交。
+
+白名单内文件同样只做**必要改动**：不要顺手格式化、重排 import、改注释文案。
+
+## 2. 提交前检查清单
+
+按顺序执行，任一步失败就不要提交：
+
+1. `npm run check:open-sse` —— `open-sse/` 边界检查（白名单外差异会非 0 退出；除已提交差异外，
+   还覆盖工作区与未跟踪文件，所以提交前跑才有意义）；
+2. `npx eslint .` —— lint（配置 `eslint.config.mjs`）；
+3. 定向测试：`cd tests && npx vitest run unit/<相关>.test.js`；
+4. 需要判定回归时用闸门，而不是「全绿」：
+   `node tests/__baseline__/verify-no-regression.mjs <results.json>`；
+5. 改了 provider registry / alias / OAuth URL 时，额外跑 `tests/__baseline__/verify-*.mjs` 与
+   `node scripts/audit-capabilities.mjs --check`。
+
+## 3. 其它既有边界（长期有效，不因本次新增而放宽）
+
+- 纯 JavaScript ESM，无 TypeScript；`@/*` → `src/*`。
+- `open-sse/config/` 是唯一常量来源，禁止在别处硬编码模型名、超时、上限。
+- `open-sse/providers/registry/index.js` 是**脚本生成**的静态 import 列表，禁止手改，
+  用 `scripts/migrate-registry.mjs` / `scripts/injectDisplayToRegistry.mjs` 重新生成。
+- 安全相关（`JWT_SECRET`、`INITIAL_PASSWORD`、`custom-server.js` 的 IP / 转发头处理）改动要格外谨慎，
+  保留「只信任 loopback 反代转发头」的既有逻辑。
+- 测试套件**不是**全绿基线（约 36 个预期红），回归判定只看 `verify-no-regression.mjs`。
