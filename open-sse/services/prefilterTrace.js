@@ -93,6 +93,9 @@ export function record(id, patch = {}) {
   // 单次尝试与单次跳过都按发生顺序追加。
   if (patch.attempt) trace.attempts.push({ ...patch.attempt });
   if (patch.skip) trace.skipped.push({ ...patch.skip });
+  // 决策阶段会一次性给出整批被跳过的成员，这里支持数组覆盖写入，
+  // 避免调用方为每个模型单独调用一次 record。
+  if (Array.isArray(patch.skipped)) trace.skipped = patch.skipped.map((item) => ({ ...item }));
   return trace;
 }
 
@@ -112,7 +115,7 @@ export function finishTrace(id, patch = {}, log = null) {
   return trace;
 }
 
-// 输出摘要：正常级别一行块（内部换行），完整候选名单单独走 debug。
+// 输出摘要：正常级别只输出一行，完整候选名单单独走 debug。
 export function emitTrace(trace, log) {
   if (!trace || !log) return null;
   const summary = formatTrace(trace);
@@ -147,15 +150,14 @@ function formatCooling(cooling = []) {
       const names = models.length ? models.join("、") : entry.provider || "未知供应商";
       const clock = formatClock(entry.expiresAt);
       const reason = entry.lastStatus ?? entry.source ?? 429;
-      return `${names} 到 ${clock}，原因 ${reason}`;
+      return `${names} 到 ${clock}(${reason})`;
     })
     .filter(Boolean)
-    .join("；");
+    .join("; ");
 }
 
-// 生成“结果”行的自然语言描述，覆盖成功、换成员、失败和快速失败。
-// 导出供前置过滤视图复用，避免日志摘要与 UI 两处措辞不一致。
-export function describeOutcome(trace) {
+// 生成“结果”段的自然语言描述，覆盖成功、换成员、失败和快速失败。
+function formatOutcome(trace) {
   const attempts = trace.attempts || [];
   const finalModel = trace.finalModel || attempts[attempts.length - 1]?.model || "未知模型";
   if (trace.outcome === "served") {
@@ -182,43 +184,34 @@ export function describeOutcome(trace) {
   return "未完成（请求未经过组合循环）";
 }
 
-// 生成多行摘要；不包含时间戳与级别，前缀由 logger 统一添加。
+// 生成单行摘要：key=value 段用空格分隔，便于与原始日志混排、整段复制和 grep。
+// 不包含时间戳与级别，前缀由 logger 统一添加。
 export function formatTrace(trace) {
   if (!trace) return "";
-  const lines = [];
-  const head = [`req=${trace.id}`];
-  if (trace.comboName) head.push(`combo=${trace.comboName}`);
-  if (trace.kind) head.push(`kind=${trace.kind}`);
+  const parts = [`req=${trace.id}`];
+  if (trace.comboName) parts.push(`combo=${trace.comboName}`);
+  if (trace.kind) parts.push(`kind=${trace.kind}`);
   // 过滤未授权时明确标注，避免读者误以为冷却没有生效是 bug。
-  if (trace.filterEnabled === false) head.push("filter=off");
-  lines.push(head.join(" "));
-
-  // 模型行：候选总数 → 实际可用数；全冷却 fail-open 时给出显式标注。
-  const fallbackNote = trace.allCooling && trace.fallbackAllowed ? "（全部冷却，fail-open 恢复原顺序）" : "";
-  const coolingText = formatCooling(trace.cooling);
-  const coolingPart = coolingText ? `；冷却 ${countCoolingModels(trace.cooling)} 个：[${coolingText}]` : "";
-  lines.push(`  模型：${trace.candidateCount || 0} 个候选 → ${trace.availableCount || 0} 个可用${fallbackNote}${coolingPart}`);
-
-  // 首选与备选：优先用 primary，缺失时退回完整顺序里的下一个可用成员。
+  if (trace.filterEnabled === false) parts.push("filter=off");
+  // 候选规模：输入 → 实际可用；全冷却兜底时补一个短标记。
+  const fallbackMark = trace.allCooling && trace.fallbackAllowed ? "(fail-open)" : "";
+  parts.push(`模型=${trace.candidateCount || 0}→${trace.availableCount || 0}${fallbackMark}`);
+  // 冷却名单始终输出方括号，空数组也保留，方便按 "冷却=" 直接检索。
+  parts.push(`冷却=[${formatCooling(trace.cooling)}]`);
+  // 首选与备选：优先 primary，缺失时退回完整顺序里的下一个可用成员。
   const primary = trace.primary || [];
-  const first = primary[0] || "（空）";
+  const first = primary[0];
   const second = primary[1] || (trace.next || [])[0];
-  lines.push(`  首选：${first}${second ? `；备选：${second}` : ""}`);
-
-  // 尝试行：把跳过与真实尝试按顺序合并成一条链路。
-  const steps = [];
-  for (const skip of trace.skipped || []) steps.push(`${skip.model} 跳过（${skip.reason || "冷却中"}）`);
-  (trace.attempts || []).forEach((attempt, index) => steps.push(`第 ${index + 1} 个 ${attempt.model} → ${attempt.status ?? "?"}`));
-  if (steps.length) lines.push(`  尝试：${steps.join("；")}`);
-
-  // 结果行始终输出，便于一眼判断这次请求最终落在哪个模型。
-  lines.push(`  结果：${describeOutcome(trace)}`);
-  return lines.join("\n");
-}
-
-// 统计被冷却覆盖的候选模型总数（同一供应商的多个模型分别计数）。
-function countCoolingModels(cooling = []) {
-  return cooling.reduce((total, entry) => total + (Array.isArray(entry.models) ? entry.models.length : 0), 0);
+  if (first) parts.push(`首选=${first}`);
+  if (second) parts.push(`备选=${second}`);
+  // 被冷却跳过的成员与真实尝试分开两段，避免与“尝试”语义混淆。
+  const skipped = (trace.skipped || []).map((skip) => `${skip.model}(${skip.reason || "冷却中"})`);
+  if (skipped.length) parts.push(`跳过=[${skipped.join(", ")}]`);
+  const attempts = (trace.attempts || []).map((attempt, index) => `${index + 1}:${attempt.model}→${attempt.status ?? "?"}`);
+  if (attempts.length) parts.push(`尝试=[${attempts.join(", ")}]`);
+  // 结果始终输出，便于一眼判断这次请求最终落在哪个模型。
+  parts.push(`结果=${formatOutcome(trace)}`);
+  return parts.join(" ");
 }
 
 // 生成完整候选名单，仅在 debug 级别输出。

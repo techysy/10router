@@ -611,8 +611,5 @@
   "Media combo, not updatable": "媒體組合，不可更新",
   "This combo is marked as a media combo (image/audio/video or another non-text kind), so the optimizer cannot overwrite it. Choose a text/general combo.": "該組合帶有媒體能力標記（圖片/音訊/影片或其他非文字類型），優化器不能覆蓋它的成員。請選擇文字/通用組合。",
   "Media combos cannot be updated by the optimizer; choose a text/general combo": "優化器不能更新媒體組合；請選擇文字/通用組合",
-  "Update not allowed": "不允許更新",
-  "Prefilter Trace": "前置過濾",
-  "View raw logs": "查看原始日誌",
-  "No prefilter records yet.": "暫無前置過濾記錄"
+  "Update not allowed": "不允許更新"
 }

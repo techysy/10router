@@ -3,6 +3,7 @@ import { resolveConnectionProxyConfig, pickProxyPoolId } from "@/lib/network/con
 import { formatRetryAfter, checkFallbackError, isModelLockActive, buildModelLockUpdate, getModelLockUntil, channelBlockRemainingMs, isNeedsReauthCooling, NEEDS_REAUTH_STATUS, MODEL_LOCK_ALL, extractQuotaResetMs } from "open-sse/services/accountFallback.js";
 import { MAX_RATE_LIMIT_COOLDOWN_MS, MAX_QUOTA_COOLDOWN_MS } from "open-sse/config/errorConfig.js";
 import { resolveProviderId, FREE_PROVIDERS } from "@/shared/constants/providers.js";
+import { recordModelRateLimit } from "open-sse/services/modelRateLimitCooldown.js";
 import { getUsageForProvider } from "open-sse/services/usage.js";
 import { extractEarliestPackageExpiry, extractDisplayPackageExpiry } from "open-sse/services/usage/expiryExtractor.js";
 import { extractConnectionBalance, extractDailyGrantAndPermanent } from "open-sse/services/usage/balanceExtractor.js";
@@ -945,6 +946,11 @@ export async function markAccountUnavailable(connectionId, status, errorText, pr
   } else {
     ({ shouldFallback, cooldownMs, newBackoffLevel, channelScope } = checkFallbackError(status, errorText, backoffLevel, resolveProviderId(provider)));
   }
+  // 同一次失败既锁账号，也沉淀供应商级冷却：账号锁只挡这条连接，前置过滤
+  // 需要“整个供应商已限流”的信号，才能在下一次请求里直接跳过该供应商。
+  // 放在 shouldFallback 早退之前：409 operation_in_progress 不算账号锁，但仍是供应商级信号。
+  await recordProviderCooldown({ provider, model, status, errorText, cooldownMs, resetsAtMs });
+
   if (!shouldFallback) return { shouldFallback: false, cooldownMs: 0, channelScope: false };
 
   // #147：Google 伪 429 标记透传。当前账号照常锁（下面走 backoff 路径），
@@ -1005,6 +1011,51 @@ export async function markAccountUnavailable(connectionId, status, errorText, pr
   }
 
   return { shouldFallback: true, cooldownMs, channelScope: false, unattributed429: unattributed };
+}
+
+// 账号锁之外再补一条供应商级冷却：429/502 直接算限流，
+// 409 只有明确是 “operation in progress” 时才算，避免把参数错误当成限流。
+const PROVIDER_COOLDOWN_STATUSES = new Set([429, 502]);
+// 上游“同一操作正在进行中”的常见措辞（含下划线/空格/连字符写法）。
+const OPERATION_IN_PROGRESS_PATTERN = /operation[\s_-]*in[\s_-]*progress|already[\s_-]*in[\s_-]*progress/i;
+
+/**
+ * 把一次账号级失败同步到供应商冷却表。
+ * - key 固定为 provider，不细化到 model；
+ * - 时长优先用上游 reset/retry_after，取不到时退回账号锁时长；
+ * - dedupeMs 内同模型同状态码的重复信号不重复计数（组合层已记过一次）。
+ */
+async function recordProviderCooldown({ provider, model, status, errorText, cooldownMs, resetsAtMs }) {
+  try {
+    const numericStatus = Number(status) || 0;
+    if (!provider) return null;
+    // 409 只在错误文本明确表示“操作进行中”时才冷却整个供应商。
+    const operationInProgress = OPERATION_IN_PROGRESS_PATTERN.test(String(errorText || ""));
+    if (!PROVIDER_COOLDOWN_STATUSES.has(numericStatus) && !(numericStatus === 409 && operationInProgress)) return null;
+    // 总开关关闭时不写任何冷却状态，行为与组合层一致。
+    const settings = await getSettings();
+    if (settings.rateLimitCooldownEnabled === false) return null;
+    const providerId = resolveProviderId(provider) || provider;
+    return recordModelRateLimit(`${providerId}/${model || "*"}`, {
+      enabled: true,
+      status: numericStatus,
+      respectRetryAfter: settings.rateLimitRespectRetryAfter !== false,
+      baseSeconds: settings.rateLimitBaseSeconds,
+      maxSeconds: settings.rateLimitMaxSeconds,
+      backoffMultiplier: settings.rateLimitBackoffMultiplier,
+      allowAllCoolingFallback: settings.rateLimitAllowAllCoolingFallback,
+      errorText,
+      // 上游给出的绝对重置时间优先。
+      explicitUntilMs: resetsAtMs,
+      // 拿不到明确 reset 时沿用账号锁算出的时长；409 没有账号锁，用短冷却。
+      fallbackMs: Number(cooldownMs) > 0 ? cooldownMs : (numericStatus === 409 ? 30000 : 0),
+      // 组合层与账号锁可能对同一次 429 各记一次。
+      dedupeMs: 5000,
+    });
+  } catch {
+    // 冷却记录永远不能影响主流程。
+    return null;
+  }
 }
 
 /**
