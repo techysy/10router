@@ -43,16 +43,8 @@ export async function PUT(request, { params }) {
     
     // Capture previous name to invalidate rotation state on rename
     const prev = await getComboById(id);
-    // 只接受字符串版本号；未提供时保持旧客户端的无条件更新语义。
-    const expectedUpdatedAt = typeof body.expectedUpdatedAt === "string" ? body.expectedUpdatedAt : undefined;
-    // 版本字段仅用于并发检查，不属于组合数据。
-    const comboData = Object.fromEntries(Object.entries(body).filter(([key]) => key !== "expectedUpdatedAt"));
-    // 事务内比较版本并更新，避免读取后被其他写入插队。
-    const combo = await updateCombo(id, comboData, { expectedUpdatedAt });
-    // 版本冲突返回当前记录，由用户决定是否合并。
-    if (combo?.conflict) {
-      return NextResponse.json({ error: "Combo was modified elsewhere; refresh and retry", current: combo.current }, { status: 409 });
-    }
+    const combo = await updateCombo(id, body);
+    
     if (!combo) {
       return NextResponse.json({ error: "Combo not found" }, { status: 404 });
     }

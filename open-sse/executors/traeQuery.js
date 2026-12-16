@@ -1,4 +1,4 @@
-﻿// Trae query 组装 —— 把 messages + tools 拼成上游那条唯一的 query 字符串。
+// Trae query 组装 —— 把 messages + tools 拼成上游那条唯一的 query 字符串。
 //
 // #212：上游对 initial_message.query 的 content 有硬上限（社区实测 20000 字符），
 // 超限返回 409 / 991210 operation_in_progress。**副作用不回滚**：被拒的 POST

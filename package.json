@@ -1,14 +1,14 @@
 {
   "name": "10router-app",
-  "version": "1.8.7-optimizer",
+  "version": "1.8.7",
   "description": "10Router web dashboard",
   "private": true,
   "engines": {
     "node": ">=20.18.1"
   },
   "scripts": {
-    "dev": "next dev --port 20128",
-    "dev:webpack": "next dev --webpack --port 20128",
+    "dev": "next dev --port 20127",
+    "dev:webpack": "next dev --webpack --port 20127",
     "build": "node --max-old-space-size=24576 node_modules/next/dist/bin/next build --webpack",
     "prebuild:fpk": "node scripts/sync-manifest-version.mjs",
     "postbuild": "node scripts/copy-standalone-assets.mjs",
@@ -65,7 +65,6 @@
   "comment_better_sqlite3": "REQUIRED AT BUILD TIME even though almost nothing loads it at runtime — do not remove. adapters/betterSqliteAdapter.js imports it statically and api/oauth/cursor/auto-import/route.js requires it, so webpack must resolve the specifier; serverExternalPackages only stops it being bundled, it does not make it optional to the build. Removing it fails `next build` with 'Module not found'. At runtime it usually is absent: npm >= 11 skips optionalDependencies whose install script isn't allowlisted, and Next output tracing copies only its lib/*.js, never the .node binary — so the Docker image, the fpk and the standalone tarball all fall through to node:sqlite. The npm CLI is the exception: cli/hooks/sqliteRuntime.js installs a working copy into ~/.10router/runtime.",
   "devDependencies": {
     "@tailwindcss/postcss": "^4.1.18",
-    "esbuild": "^0.25.12",
     "eslint": "^9",
     "eslint-config-next": "16.1.6",
     "happy-dom": "^20.14.5",
