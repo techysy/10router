@@ -101,12 +101,13 @@ describe("prefilter trace formatting", () => {
     // 单行结构：key=value 段用空格分隔，不含换行。
     expect(text).not.toContain("\n");
     expect(text.startsWith("req=")).toBe(true);
-    expect(text).toContain("模型=3→3");
-    expect(text).toContain("冷却=[]");
-    expect(text).toContain("首选=trae-cn/deepseek-v4-pro");
-    expect(text).toContain("备选=quwork/deepseek-v4-pro");
-    expect(text).toContain("尝试=[1:trae-cn/deepseek-v4-pro→200]");
-    expect(text).toContain("结果=第 1 个模型 trae-cn/deepseek-v4-pro 成功（200）");
+    expect(text).toContain("模型：3 个候选 → 3 个可用");
+    expect(text).toContain("冷却：无");
+    expect(text).toContain("首选：trae-cn/deepseek-v4-pro");
+    expect(text).toContain("备选：quwork/deepseek-v4-pro");
+    expect(text).toContain("跳过：无");
+    expect(text).toContain("尝试：第 1 次 trae-cn/deepseek-v4-pro → 200");
+    expect(text).toContain("结果：第 1 个模型 trae-cn/deepseek-v4-pro 成功（200）");
   });
 
   it("失败后切换成员时输出切换叙事", () => {
@@ -116,8 +117,8 @@ describe("prefilter trace formatting", () => {
     record(id, { attempt: { model: "q/b", status: 200 } });
     const trace = finishTrace(id, { outcome: "served", finalModel: "q/b", finalStatus: 200 }, collector());
     const text = formatTrace(trace);
-    expect(text).toContain("尝试=[1:p/a→502, 2:q/b→200]");
-    expect(text).toContain("结果=第 1 个模型 p/a 失败（502），切到第 2 个 q/b，成功");
+    expect(text).toContain("尝试：第 1 次 p/a → 502、第 2 次 q/b → 200");
+    expect(text).toContain("结果：第 1 个模型 p/a 失败（502），切到第 2 个 q/b，成功");
   });
 
   it("冷却跳过时列出供应商共享冷却与恢复时间", () => {
@@ -133,11 +134,11 @@ describe("prefilter trace formatting", () => {
     record(id, { attempt: { model: "q/b", status: 200 } });
     const trace = finishTrace(id, { outcome: "served", finalModel: "q/b", finalStatus: 200 }, collector());
     const text = formatTrace(trace);
-    expect(text).toContain("冷却=[p/a、p/b 到");
-    expect(text).toContain("(502)");
+    expect(text).toContain("冷却：p/a、p/b 到");
+    expect(text).toContain("（502）");
     // 时间格式固定为 HH:MM:SS。
     expect(text).toMatch(/\d{2}:\d{2}:\d{2}/);
-    expect(text).toContain("跳过=[p/a(冷却中，60s 后恢复)]");
+    expect(text).toContain("跳过：p/a（冷却中，60s 后恢复）");
   });
 
   it("全冷却 fail-open 时标注兜底语义", () => {
@@ -154,7 +155,7 @@ describe("prefilter trace formatting", () => {
     record(id, { attempt: { model: "p/a", status: 200 } });
     const trace = finishTrace(id, { outcome: "served", finalModel: "p/a", finalStatus: 200 }, collector());
     const text = formatTrace(trace);
-    expect(text).toContain("模型=2→2(fail-open)");
+    expect(text).toContain("模型：2 个候选 → 2 个可用（全部冷却，fail-open 恢复原顺序）");
     expect(text).not.toContain("\n");
   });
 
@@ -162,7 +163,7 @@ describe("prefilter trace formatting", () => {
     const failId = beginTrace({ comboName: "autoModel", kind: "combo" });
     record(failId, { candidateCount: 2, availableCount: 0, cooling: [{ provider: "p", models: ["p/a", "p/b"], expiresAt: Date.now(), lastStatus: 429 }], filterEnabled: true });
     const failTrace = finishTrace(failId, { outcome: "fast_fail", finalStatus: 429 }, collector());
-    expect(formatTrace(failTrace)).toContain("结果=全冷却且未启用兜底，直接返回 429（未请求上游）");
+    expect(formatTrace(failTrace)).toContain("结果：全冷却且未启用兜底，直接返回 429（未请求上游）");
     // 未授权过滤时在标题行标注 filter=off。
     const offId = beginTrace({ comboName: "autoModel", kind: "combo" });
     record(offId, { candidateCount: 2, availableCount: 2, filterEnabled: false });
@@ -180,7 +181,8 @@ describe("prefilter trace formatting", () => {
     expect(list).toContain("降权=r/c");
     // 正常摘要只带首选/备选，不出现完整名单段。
     const summary = formatTrace(trace);
-    expect(summary).toContain("首选=p/a");
+    expect(summary).toContain("首选：p/a");
+    expect(summary).toContain("备选：q/b");
     expect(summary).not.toContain("后续=");
     expect(summary).not.toContain("降权=");
   });

@@ -27,6 +27,31 @@ const cooldown = await import("open-sse/services/modelRateLimitCooldown.js");
 // 读取当前供应商冷却表。
 const rows = () => cooldown.listProviderRateLimits();
 
+// 运行时设置：实时冷却开启、白名单为空（默认对所有组合生效）。
+function runtimeSettings() {
+  return {
+    enabled: true,
+    rules: [],
+    comboNames: [],
+    applyToCombos: true,
+    applyToAdapters: true,
+    rateLimitCooldownEnabled: true,
+    rateLimitRespectRetryAfter: true,
+    rateLimitBaseSeconds: 60,
+    rateLimitMaxSeconds: 3600,
+    rateLimitBackoffMultiplier: 2,
+    rateLimitAllowAllCoolingFallback: false,
+  };
+}
+
+// 构造成功的 OpenAI 非流式响应，供组合循环消费。
+function okResponse() {
+  return new Response(JSON.stringify({ choices: [{ message: { role: "assistant", content: "ok" }, finish_reason: "stop" }] }), {
+    status: 200,
+    headers: { "content-type": "application/json" },
+  });
+}
+
 beforeEach(() => {
   vi.clearAllMocks();
   cooldown.clearProviderRateLimit();
@@ -92,19 +117,7 @@ describe("账号锁同步写入供应商级冷却", () => {
   it("operation_in_progress 的 409 之后，下一次请求不再尝试该供应商", async () => {
     const { optimizeCandidates, setOptimizerRuntimeSettings } = await import("@/sse/services/optimizerRuntime.js");
     const { formatTrace, getRecentTraces } = await import("open-sse/services/prefilterTrace.js");
-    setOptimizerRuntimeSettings({
-      enabled: true,
-      rules: [],
-      comboNames: [],
-      applyToCombos: true,
-      applyToAdapters: true,
-      rateLimitCooldownEnabled: true,
-      rateLimitRespectRetryAfter: true,
-      rateLimitBaseSeconds: 60,
-      rateLimitMaxSeconds: 3600,
-      rateLimitBackoffMultiplier: 2,
-      rateLimitAllowAllCoolingFallback: false,
-    });
+    setOptimizerRuntimeSettings(runtimeSettings());
     // 上游返回“同一操作进行中”的 409，账号层不切号但必须冷却整个供应商。
     await markAccountUnavailable("conn-a", 409, "operation_in_progress: previous run still active", "p", "m1");
     expect(rows()).toHaveLength(1);
@@ -114,7 +127,63 @@ describe("账号锁同步写入供应商级冷却", () => {
     expect(optimized.models).toEqual(["q/m2"]);
     // 单行摘要直接体现候选减少与被跳过的成员。
     const line = formatTrace(getRecentTraces(1)[0] || {});
-    expect(line).toContain("模型=2→1");
-    expect(line).toContain("跳过=[p/m1");
+    expect(line).toContain("模型：2 个候选 → 1 个可用");
+    expect(line).toContain("跳过：p/m1");
+  });
+
+  it("连续两次请求：第一次 502 后第二次候选 23→22 且跳过该供应商", async () => {
+    const { optimizeCandidates, setOptimizerRuntimeSettings } = await import("@/sse/services/optimizerRuntime.js");
+    const { handleComboChat } = await import("open-sse/services/combo.js");
+    const { formatTrace, getRecentTraces } = await import("open-sse/services/prefilterTrace.js");
+    setOptimizerRuntimeSettings(runtimeSettings());
+    const failing = "trae-cn/DeepSeek-V4-Pro-Official";
+    // 23 个候选里只有 1 个 trae-cn 成员，便于直接看出 N→N-1。
+    const models = [failing, ...Array.from({ length: 22 }, (_, i) => `q/m${i}`)];
+    const lines = [];
+    const log = { info: (tag, msg) => lines.push(`[${tag}] ${msg}`), warn() {}, debug() {}, error() {} };
+    // 第一次请求：trae-cn 成员返回 502，其余成功；502 走真实的账号锁入口。
+    const first = optimizeCandidates(models, { kind: "combo", comboName: "autoModel" });
+    expect(first.models).toHaveLength(23);
+    await handleComboChat({
+      body: { stream: false, messages: [{ role: "user", content: "ping" }] },
+      models: first.models,
+      log,
+      comboName: "autoModel",
+      comboStrategy: "fallback",
+      comboStickyLimit: 0,
+      modelRateLimitPolicy: first.rateLimitPolicy,
+      handleSingleModel: async (_body, model) => {
+        if (model !== failing) return okResponse();
+        await markAccountUnavailable("conn-a", 502, "bad gateway", "trae-cn", model);
+        return new Response(JSON.stringify({ error: { message: "bad gateway" } }), {
+          status: 502,
+          headers: { "content-type": "application/json" },
+        });
+      },
+    });
+    // 502 必须落到 provider 级 key 上（而不是 model 级）。
+    expect(rows()).toHaveLength(1);
+    expect(rows()[0].key).toBe("trae-cn");
+    expect(rows()[0].lastStatus).toBe(502);
+    // 第二次请求：决策阶段就把 trae-cn 整个供应商剔除。
+    const second = optimizeCandidates(models, { kind: "combo", comboName: "autoModel" });
+    expect(second.models).toHaveLength(22);
+    expect(second.models).not.toContain(failing);
+    await handleComboChat({
+      body: { stream: false, messages: [{ role: "user", content: "ping" }] },
+      models: second.models,
+      log,
+      comboName: "autoModel",
+      comboStrategy: "fallback",
+      comboStickyLimit: 0,
+      modelRateLimitPolicy: second.rateLimitPolicy,
+      handleSingleModel: async () => okResponse(),
+    });
+    // 第二次的单行摘要能直接看出候选减少、冷却供应商与被跳过成员。
+    const line = formatTrace(getRecentTraces(1)[0] || {});
+    expect(line).toContain("模型：23 个候选 → 22 个可用");
+    expect(line).toContain("冷却：trae-cn/DeepSeek-V4-Pro-Official 到");
+    expect(line).toContain("跳过：trae-cn/DeepSeek-V4-Pro-Official");
+    expect(line).not.toContain("\n");
   });
 });

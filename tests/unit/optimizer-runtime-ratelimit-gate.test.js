@@ -174,10 +174,10 @@ describe("optimizer rate-limit record/filter gate", () => {
     await runCombo(optimized.models, optimized.rateLimitPolicy, {});
     // 最近一条 trace 的单行摘要能直接看出候选减少与原因码。
     const line = formatTrace(getRecentTraces(1)[0]);
-    expect(line).toContain("模型=2→1");
+    expect(line).toContain("模型：2 个候选 → 1 个可用");
     // 被剔除的成员单独列为跳过段，便于直接看出少了谁。
-    expect(line).toContain("跳过=[p/a(冷却中");
-    expect(line).toContain("(502)");
+    expect(line).toContain("跳过：p/a（冷却中");
+    expect(line).toContain("（502）");
     expect(line).not.toContain("\n");
   });
 });
