@@ -216,6 +216,15 @@ describe("optimizer i18n literals baseline guard", () => {
     expect(leftovers).toEqual([]);
   });
 
+  it("zh-TW / ja 覆盖 zh-CN 的 optimizer 键集", () => {
+    const source = readJson(path.join(OPTIMIZER_DIR, "zh-CN.json"));
+    for (const locale of ["zh-TW", "ja"]) {
+      const target = readJson(path.join(OPTIMIZER_DIR, `${locale}.json`));
+      const missing = Object.keys(source).filter((key) => !(key in target));
+      expect(missing, `${locale} 缺少 ${missing.length} 个 key`).toEqual([]);
+    }
+  });
+
   it("优化器组件通过 translate 引用的静态 key 在 zh-CN 源词典中存在", () => {
     const source = fs.readFileSync(OPTIMIZER_CLIENT, "utf8");
     const keys = new Set();
