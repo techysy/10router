@@ -4,6 +4,8 @@
  * Used when client requests non-streaming but provider forces streaming (e.g., Codex)
  */
 
+import { readWithIdleTimeout, ResponsesJsonIdleTimeoutError } from "../utils/idleRead.js";
+
 /**
  * Process a single SSE message and update state accordingly.
  */
@@ -70,7 +72,11 @@ export async function convertResponsesStreamToJson(stream) {
 
   try {
     while (true) {
-      const { done, value } = await reader.read();
+      // Idle deadline per chunk: a stalled upstream must surface as a routable
+      // timeout (504), not hang the non-streaming client forever. Kept sending
+      // streams (reasoning, long generations) are never interrupted — each
+      // chunk restarts the window.
+      const { done, value } = await readWithIdleTimeout(reader);
       if (done) break;
 
       buffer += decoder.decode(value, { stream: true });
@@ -85,6 +91,16 @@ export async function convertResponsesStreamToJson(stream) {
     // Flush remaining buffer (last event may not end with \n\n)
     if (buffer.trim()) {
       processSSEMessage(buffer, state);
+    }
+  } catch (e) {
+    if (e instanceof ResponsesJsonIdleTimeoutError) {
+      // Surface the stall as a failed response carrying the error, so the
+      // handler's failed/error branch returns a routable 504 (combo falls back)
+      // instead of an unhandled rejection.
+      state.status = "failed";
+      state.error = { name: "ResponsesJsonIdleTimeoutError", message: e.message, code: 504 };
+    } else {
+      throw e;
     }
   } finally {
     reader.releaseLock();

@@ -32,6 +32,8 @@ import * as log from "../utils/logger.js";
 import { updateProviderCredentials, checkAndRefreshToken, persistRefreshedCredentials, markConnectionNeedsReauth } from "../services/tokenRefresh.js";
 import { getProjectIdForConnection } from "open-sse/services/projectId.js";
 import { stripModelContextMarker } from "open-sse/utils/modelMarkers.js";
+import { detectClientTool } from "open-sse/utils/clientDetector.js";
+import { CLAUDE_COMPACT_HEADER, CLAUDE_COMPACT_TRIGGERS, isValidClaudeCompactModel } from "@/shared/constants/claudeCompact.js";
 import { INTERNAL_COMPACTION_HEADER } from "@/sse/services/autoCompact.js";
 import { getClientIp } from "@/lib/auth/loginLimiter.js";
 import { createRoutingIdentity, routingCaller } from "open-sse/services/sessionAffinity.js";
@@ -42,11 +44,30 @@ export async function handleChat(request, clientRawRequest = null) {
 }
 
 /**
+ * Resolve the compact-model override written by the CLI-tools dashboard.
+ * Only honored on a genuinely-marked Claude Code compaction request: the
+ * client tool must be Claude, the endpoint is /v1/messages, the compaction
+ * trigger header is present, and (when sent) the request class must say
+ * "compaction". Anything else keeps the chat model untouched.
+ */
+function getClaudeCompactModel({ headers, endpoint }, body) {
+  const model = headers?.[CLAUDE_COMPACT_HEADER];
+  if (!model || !isValidClaudeCompactModel(model)) return null;
+  if (!/^\/(?:api\/)?v1\/(?:v1\/)?messages\/?$/.test(endpoint || "")) return null;
+  if (detectClientTool(headers, body) !== "claude") return null;
+  if (!CLAUDE_COMPACT_TRIGGERS.includes(headers["x-claude-code-compaction"])) return null;
+  const requestClass = headers["x-claude-code-request-class"];
+  if (requestClass && requestClass !== "compaction") return null;
+  return model.trim();
+}
+
+/**
  * Handle chat completion request
  * Supports: OpenAI, Claude, Gemini, OpenAI Responses API formats
  * Format detection and translation handled by translator
  */
-async function handleChatRequest(request, clientRawRequest = null) {
+async function handleChatRequest(request, clientRawRequestInput = null) {
+  let clientRawRequest = clientRawRequestInput;
   let body;
   try {
     body = await request.json();
@@ -68,8 +89,17 @@ async function handleChatRequest(request, clientRawRequest = null) {
   // combo/alias/provider-model 对，必须剥掉再进解析——能力由 anthropic-beta
   // 请求头原样透传。codex 侧则用 contextMarker 拼回请求侧 id，喂给账号
   // enabledModels 过滤（上游 v0.5.95, 9f41ee75）。
-  const { model: modelStr, contextMarker } = stripModelContextMarker(body.model);
-  if (contextMarker) body.model = modelStr;
+  const { model: originalModel, contextMarker: originalMarker } = stripModelContextMarker(body.model);
+  if (originalMarker) body.model = originalModel;
+
+  // The compact-model preference is private to this gateway (including on
+  // normal turns) — never forward it upstream.
+  const compactModel = getClaudeCompactModel(clientRawRequest, body);
+  if (clientRawRequest?.headers?.[CLAUDE_COMPACT_HEADER] !== undefined) {
+    const headers = { ...clientRawRequest.headers };
+    delete headers[CLAUDE_COMPACT_HEADER];
+    clientRawRequest = { ...clientRawRequest, headers };
+  }
 
   // Request summary is emitted as the unified "▶" line in chatCore (has fmt/thinking/account)
 
@@ -97,11 +127,22 @@ async function handleChatRequest(request, clientRawRequest = null) {
     }
   }
 
-  const limitResponse = await checkApiKeyDailyLimit(apiKey, { request, model: modelStr });
+  const limitResponse = await checkApiKeyDailyLimit(apiKey, { request, model: originalModel });
   if (limitResponse) return limitResponse;
 
-  const accessResponse = await checkApiKeyModelAccess(apiKey, modelStr);
+  // Both the original and the compact target must be authorized BEFORE bypass,
+  // combo expansion or credential lookup; an allowed combo grants its members.
+  const accessResponse = await checkApiKeyModelAccess(apiKey, originalModel);
   if (accessResponse) return accessResponse;
+
+  const { model: modelStr, contextMarker } = compactModel
+    ? stripModelContextMarker(compactModel)
+    : { model: originalModel, contextMarker: originalMarker };
+  if (modelStr !== originalModel) {
+    const compactDenied = await checkApiKeyModelAccess(apiKey, modelStr);
+    if (compactDenied) return compactDenied;
+    body.model = modelStr;
+  }
 
   if (!modelStr) {
     log.warn("CHAT", "Missing model");

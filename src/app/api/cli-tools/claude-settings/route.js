@@ -7,6 +7,7 @@ import fs from "fs/promises";
 import path from "path";
 import os from "os";
 import { DEFAULT_PLUGINS } from "@/shared/constants/coworkPlugins";
+import { claudeCompactConfig, isValidClaudeCompactModel, readCompactHeaders } from "@/shared/constants/claudeCompact";
 
 const execAsync = promisify(exec);
 
@@ -16,6 +17,35 @@ const buildExaMcpEntry = () => ({
   type: EXA_PLUGIN.transport,
   url: EXA_PLUGIN.url,
 });
+
+// Claude Code 2.1.273+ carries a private compaction model header in its settings.
+// chat.js only honors it on explicitly marked Claude Code requests, enforces key
+// access to both targets, and strips it before forwarding upstream.
+function setCompactModel(settings, model) {
+  const env = settings.env;
+  if (model) {
+    const { env: compactEnv, ...preferences } = claudeCompactConfig(model, settings);
+    Object.assign(env, compactEnv);
+    Object.assign(settings, preferences);
+    return;
+  }
+
+  const { model: current, other } = readCompactHeaders(env);
+  const previous = settings._10rCompactRestore;
+  if (!current && !previous) return;
+  if (other) env.ANTHROPIC_CUSTOM_HEADERS = other;
+  else delete env.ANTHROPIC_CUSTOM_HEADERS;
+  if (!previous) return;
+  if (env.CLAUDE_CODE_GATEWAY_HINT_HEADERS === "1") {
+    if (typeof previous.hints === "string") env.CLAUDE_CODE_GATEWAY_HINT_HEADERS = previous.hints;
+    else delete env.CLAUDE_CODE_GATEWAY_HINT_HEADERS;
+  }
+  if (settings.precomputeCompactionEnabled === false) {
+    if (typeof previous.precompute === "boolean") settings.precomputeCompactionEnabled = previous.precompute;
+    else delete settings.precomputeCompactionEnabled;
+  }
+  delete settings._10rCompactRestore;
+}
 
 // Get claude settings path based on OS
 const getClaudeSettingsPath = () => {
@@ -106,8 +136,9 @@ export async function GET() {
 
     return NextResponse.json({
       installed: true,
-      settings: settings,
-      has10Router: has10Router,
+      settings,
+      compactModel: readCompactHeaders(settings?.env).model,
+      has10Router,
       exaMcpEnabled: !!claudeJson?.mcpServers?.exa,
       settingsPath: getClaudeSettingsPath(),
     });
@@ -123,13 +154,16 @@ export async function GET() {
 // POST - Backup old fields and write new settings
 export async function POST(request) {
   try {
-    const { env, exaMcpEnabled, maxContextTokens } = await request.json();
-    
-    if (!env || typeof env !== "object") {
+    const { env, exaMcpEnabled, maxContextTokens, compactModel } = await request.json();
+
+    if (!env || typeof env !== "object" || Array.isArray(env)) {
       return NextResponse.json(
         { error: "Invalid env object" },
         { status: 400 }
       );
+    }
+    if (compactModel !== undefined && compactModel !== "" && !isValidClaudeCompactModel(compactModel)) {
+      return NextResponse.json({ error: "Invalid compact model" }, { status: 400 });
     }
 
     const settingsPath = getClaudeSettingsPath();
@@ -178,6 +212,8 @@ export async function POST(request) {
     } else {
       delete newSettings.env.CLAUDE_CODE_MAX_CONTEXT_TOKENS;
     }
+
+    if (compactModel !== undefined) setCompactModel(newSettings, String(compactModel || "").trim());
 
     // Write new settings
     await fs.writeFile(settingsPath, JSON.stringify(newSettings, null, 2));
@@ -234,6 +270,7 @@ export async function DELETE() {
 
     // Remove specified env fields
     if (currentSettings.env) {
+      setCompactModel(currentSettings, "");
       RESET_ENV_KEYS.forEach((key) => {
         delete currentSettings.env[key];
       });

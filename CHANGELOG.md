@@ -4,6 +4,14 @@
 
 ## Unreleased（随下一版本发布）
 
+- **借鉴上游 9router v0.6.3 的六项修复（2026-12-16，只读重实现，无 merge/cherry-pick）**：上游发布后的一轮定向对照吸收——核对 changelog 与关键 commit 后，只挑对本仓库确有缺口的项按本仓库风格重写，未接的（整套 glass UI 重绘、提示词预设/示例对话、Token Saver 扩容、Cursor h2 代理）留在调研结论，没有一并搬入。
+  - **Ollama 跨分片 UTF-8 乱码**：`open-sse/utils/ollamaTransform.js` 每个网络 chunk 都新建 `TextDecoder`，一个中文或 emoji 恰好落在两个 chunk 之间就会解码成 U+FFFD。现复用单个 decoder 并以 `{stream:true}` 解码，跨 chunk 字符完整保留（回归：中文/emoji/重音符三种场景）。
+  - **受限 API key 让模型测试误报**：`/api/models/test/ping.js` 此前直接取第一个启用 key；所有 key 都设了模型/组合白名单时，随便挑一个很可能无权访问目标模型，测试红的是权限而不是模型。现优先 unrestricted key；都受限时遍历启用 key，复用 `checkApiKeyModelAccess()` 的匹配语义（含 `[1m]` 上下文标记与聊天鉴权同口径），挑真正允许该模型的 key；没有任何兼容 key 时直接返回 403 说明，而不是拿任意 key 试探出误导性失败。同时把测试错误文本显示在兼容供应商模型行下面（此前只有红图标，看不到原因）。
+  - **非流式 Responses 聚合空闲超时**：上游 codex 走「SSE → 缓冲成 JSON」，若上游流中途停住，聚合器的 `reader.read()` 会无限等待——客户端既拿不到结果、组合也无法回退。新增 `open-sse/utils/idleRead.js` 共享 idle-read：每个 chunk 重置一个 120s 空闲窗口（`RESPONSES_JSON_IDLE_TIMEOUT_MS` 可调），超时取消 reader、释放锁，聚合器把它转成带 `code:504` 的 failed 结果，`sseToJsonHandler.js` 识别后返回真 504，组合/账号回退接管。覆盖三个入口：聚合器、Codex 启动预读、以及 `handleForcedSSEToJson` 里用于方言嗅探的 `clone().text()`——后者此前等完整 EOF，等于绕过了聚合器已有的保护。持续有心跳的活流永不触发（每个 chunk 重置计时）；上游 cancel 自身悬挂也不阻塞超时判决。
+  - **Command Code 客户端身份升级**：上游按 `x-command-code-version` 放行，`open-sse/providers/registry/commandcode.js` 与 `shared/commandCodeHeaders.js` 从 1.88.0 抬到 1.96.1（跟随官方 CLI），golden header 基线与 usage 单测同步。
+  - **Claude Code 压缩模型（Compact Model）**：Claude Code 2.1.273+ 在自动/手动/reactive 压缩时可通过私有头把压缩请求单独路由到指定模型。`~/.claude/settings.json` 的 `ANTHROPIC_CUSTOM_HEADERS` 写入 `x-10r-compact-model`，CLI 卡片新增「Compact Model」输入行与模型选择器，GET 回读、清空恢复旧 hints/precompute 设置；`src/sse/handlers/chat.js` 仅在「Claude 客户端 + /v1/messages 端点 + compaction 标记」三重条件同时满足时改路由，校验原模型与 compact 目标都过 key 访问，并把私有头从转发对象里剥掉（不带上游）。与网关自身的服务端超长压缩 `autoCompact.js` 是互补关系（那个由网关主动摘要，这个由客户端发起压缩但换模型生成）。
+  - **配额恢复后自动解锁**：`src/sse/services/auth.js` 新增 `releaseRateLimitFromUsage()`——Usage 页对 429 锁住的连接强制绕缓存真读一次上游额度，确认有容量后释放对应模型锁；只处理 429，401/403/needs-reauth/软失败一律不动，Usage 请求期间若又有新 429 落地则不覆盖新锁。Claude 按具体模型窗口匹配（fable 锁看 weekly fable，无专属窗口时看通用 weekly），其他供应商按各自配额对象判断（Codex 看 limitReached）。接入点复用现有后台错峰/去重体系，不另起轮询。
+
 - **PhanthyCode 积分倍率徽章上线（2026-12-15）**：官网模型选择器有一列「倍率」（按账号积分换算），仪表盘此前一个倍率都不显示——用户只能回官网自己比对。现把倍率接进两条渲染路径：
   - 取值来源是真号目录 `GET /api/phanthy_code/models` 的 `pricing.input_credits_per_million_tokens`（2026-12-15 实测，19 行），换算口径 = 输入积分 ÷ 3000（3000 积分 = 官网 1.00x 基准，即 kimi-k3 的目录价），与官网倍率列逐行核对一致（0.04 / 0.10 / 0.31 / 0.33 / 0.38 / 0.67 / 1.00 / 1.33 / 1.67 / 0.00）。静态表 `open-sse/config/phanthycode.js` 按同一公式派生倍率，不手抄两位小数。
   - 三种状态严格分开：上游发布价格 → 倍率徽章；积分为 0（tier=free）→ 绿色 `free` 徽章；上游没发布价格（官网「价格暂不可用」）→ **不发徽章**，绝不用 0 顶替（那等于对用户谎报免费）。限免行（`pricing_version` = `limited_time_free`，即 Phanthy-fast）另带「限时免费」促销徽章，与常驻免费档 Phai-A1 区分开。
