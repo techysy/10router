@@ -30,7 +30,8 @@ export const DEFAULT_AUTO_OPTIMIZER = {
   rateLimitBaseSeconds: 60,
   rateLimitMaxSeconds: 86400,
   rateLimitBackoffMultiplier: 2,
-  rateLimitAllowAllCoolingFallback: false,
+  // 全冷却时的语义：默认恢复原候选照常请求（fail-open），显式设为 false 才返回 429 且零上游调用。
+  rateLimitAllowAllCoolingFallback: true,
   probeBatchSize: 3,
   probeMaxModelsPerRun: 12,
   probeTimeoutMs: 90000,

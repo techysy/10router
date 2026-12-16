@@ -85,23 +85,31 @@ export function setOptimizerRuntimeSettings(settings) {
 
 // 给长期排序结果叠加实时限流冷却；冷却模型会从实际候选中移除，而不是仅扣分。
 function applyCooldown(result, candidates, context, settings, comboAllowed) {
-  // 组合需要明确授权，适配器使用独立开关；其他调用不启用模型级冷却。
+  // 组合需要明确授权，适配器使用独立开关；其他调用不启用候选过滤。
   const authorized = context.kind === "combo"
     ? comboAllowed
     : context.kind === "adapter" && settings.applyToAdapters !== false;
-  // 未授权或关闭时明确返回禁用策略；展开结果不会改变 models 和 primary 的数组引用。
-  if (!authorized || settings.rateLimitCooldownEnabled === false) {
-    return { ...result, rateLimitPolicy: { enabled: false }, rateLimitAllCooling: false };
+  // 记录与过滤解耦：enabled 只受总开关控制（决定 429 是否落库），filter 才决定是否剔除候选。
+  const enabled = settings.rateLimitCooldownEnabled !== false;
+  // 关闭实时冷却时两者都为假，调用方既不记录也不过滤。
+  if (!enabled) {
+    return { ...result, rateLimitPolicy: { enabled: false, filter: false }, rateLimitAllCooling: false, earliestRateLimitRetryAt: null };
   }
   // 构造本次请求生效的冷却策略。
   const rateLimitPolicy = {
-    enabled: true,
+    enabled,
+    // 未授权组合/关闭适配器时仍记录真实 429，但不改动任何候选。
+    filter: enabled && Boolean(authorized),
     respectRetryAfter: settings.rateLimitRespectRetryAfter,
     baseSeconds: settings.rateLimitBaseSeconds,
     maxSeconds: settings.rateLimitMaxSeconds,
     backoffMultiplier: settings.rateLimitBackoffMultiplier,
     allowAllCoolingFallback: settings.rateLimitAllowAllCoolingFallback,
   };
+  // 未授权过滤时跳过候选检查，保持原有顺序和零额外开销；记录仍由 enabled 驱动。
+  if (!rateLimitPolicy.filter) {
+    return { ...result, rateLimitPolicy, rateLimit: null, rateLimitAllCooling: false, earliestRateLimitRetryAt: null };
+  }
   // 检查长期策略处理后的完整候选，保证 fallback 列表也移除冷却模型。
   const inspection = inspectModelRateLimits(result.models || candidates, {
     ...rateLimitPolicy,
@@ -167,7 +175,7 @@ export function optimizeCandidates(candidates, context = {}) {
     const comboAllowed = !!context.comboName && Array.isArray(settings.comboNames) && settings.comboNames.includes(context.comboName) && settings.applyToCombos !== false;
     // 纯适配器调用必须受适配器开关控制。
     if (context.kind === "adapter" && settings.applyToAdapters === false) {
-      return { models: candidates, primary: candidates, excluded: [], changed: false, reason: "adapter_disabled", rateLimitPolicy: { enabled: false } };
+      return { models: candidates, primary: candidates, excluded: [], changed: false, reason: "adapter_disabled", rateLimitPolicy: { enabled: false, filter: false } };
     }
     // 自动限流规则使用实时信号窗口；手动时长规则直接用配置窗口。
     const rules = withRateLimitWindows(settings.rules || [], settings);

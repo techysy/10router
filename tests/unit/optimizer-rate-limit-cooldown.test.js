@@ -143,3 +143,97 @@ describe("model rate-limit cooldown", () => {
     expect(policy.backoffMultiplier).toBe(4);
   });
 });
+
+// 跨事件合并：新时长不得缩短仍在生效的窗口，窗口内重复信号不得抬高退避。
+describe("model rate-limit cooldown merge rules", () => {
+  // 无响应头的最小策略，基线与上限清晰。
+  const base = { baseSeconds: 60, maxSeconds: 3600, backoffMultiplier: 2, respectRetryAfter: true };
+
+  it("上一次窗口更长时保持原截止时间（600s 后收到 60s 不缩短）", () => {
+    // 首次要求 600 秒。
+    const first = recordModelRateLimit("p/a", { ...base, now: T0, headers: new Headers({ "retry-after": "600" }) });
+    expect(first.expiresAt).toBe(T0 + 600250);
+    // 30 秒后再收到一个更短的 60 秒，截止时间不得提前。
+    const second = recordModelRateLimit("p/b", { ...base, now: T0 + 30000, headers: new Headers({ "retry-after": "60" }) });
+    expect(second.expiresAt).toBe(T0 + 600250);
+    expect(second.cooldownMs).toBe(570250);
+    expect(second.expiresAt - (T0 + 30000)).toBeGreaterThanOrEqual(570000);
+  });
+
+  it("上游给出更长的重置时间时延长窗口", () => {
+    // 首次无头，按基础 60 秒冷却。
+    const first = recordModelRateLimit("p/a", { ...base, now: T0, headers: new Headers() });
+    expect(first.expiresAt).toBe(T0 + 60000);
+    // 30 秒后上游给出 900 秒，窗口必须延长到新的时间点。
+    const second = recordModelRateLimit("p/b", { ...base, now: T0 + 30000, headers: new Headers({ "retry-after": "900" }) });
+    expect(second.expiresAt).toBe(T0 + 30000 + 900250);
+  });
+
+  it("跨三个已过期窗口的连续 429 按 60/120/240 退避", () => {
+    // 第一次：基础 60 秒。
+    const first = recordModelRateLimit("p/a", { ...base, now: T0, headers: new Headers() });
+    expect(first.cooldownMs).toBe(60000);
+    // 窗口过期后再限流：指数从 2 开始。
+    const second = recordModelRateLimit("p/a", { ...base, now: T0 + 61000, headers: new Headers() });
+    expect(second.consecutive).toBe(2);
+    expect(second.cooldownMs).toBe(120000);
+    // 再次过期：指数到 4。
+    const third = recordModelRateLimit("p/a", { ...base, now: T0 + 200000, headers: new Headers() });
+    expect(third.consecutive).toBe(3);
+    expect(third.cooldownMs).toBe(240000);
+  });
+
+  it("窗口内重复 429 不抬高连续次数，只保持原窗口", () => {
+    // 首次 60 秒冷却。
+    recordModelRateLimit("p/a", { ...base, now: T0, headers: new Headers() });
+    // 10 秒后同供应商再次 429，仍处于窗口内。
+    const repeat = recordModelRateLimit("p/b", { ...base, now: T0 + 10000, headers: new Headers() });
+    expect(repeat.consecutive).toBe(1);
+    expect(repeat.cooldownMs).toBe(60000);
+    expect(repeat.expiresAt).toBe(T0 + 70000);
+  });
+
+  it("窗口结束后的新一次 429 回到基础时长", () => {
+    // 先制造一次 120 秒的二级退避。
+    recordModelRateLimit("p/a", { ...base, now: T0, headers: new Headers() });
+    recordModelRateLimit("p/a", { ...base, now: T0 + 61000, headers: new Headers() });
+    // 成功响应清零连续次数。
+    recordModelRateLimitSuccess("p/b", { now: T0 + 200000 });
+    // 清零后的新限流回到基础 60 秒。
+    const fresh = recordModelRateLimit("p/a", { ...base, now: T0 + 300000, headers: new Headers() });
+    expect(fresh.consecutive).toBe(1);
+    expect(fresh.cooldownMs).toBe(60000);
+  });
+
+  it("明确等待时间与退避取较大值，仍受 maxSeconds 封顶", () => {
+    // 退避 60 秒但上游只给 5 秒：必须按退避保护，不能提前放行。
+    const shorter = recordModelRateLimit("p/a", { ...base, now: T0, headers: new Headers({ "retry-after": "5" }) });
+    expect(shorter.source).toBe("retry_after");
+    expect(shorter.cooldownMs).toBe(60000);
+    // 超过上限的等待被截断（基础时长 5 秒，上限 30 秒）。
+    const capped = recordModelRateLimit("q/a", { ...base, baseSeconds: 5, maxSeconds: 30, now: T0, headers: new Headers({ "retry-after": "3600" }) });
+    expect(capped.cooldownMs).toBe(30000);
+    expect(capped.expiresAt).toBe(T0 + 30000);
+  });
+
+  it("记录上报上一次截止时间，便于解释窗口为何未缩短", () => {
+    // 第一条没有历史窗口。
+    const first = recordModelRateLimit("p/a", { ...base, now: T0, headers: new Headers({ "retry-after": "600" }) });
+    expect(first.prevExpiresAt).toBeNull();
+    // 第二条携带上一次截止时间。
+    const second = recordModelRateLimit("p/b", { ...base, now: T0 + 1000, headers: new Headers() });
+    expect(second.prevExpiresAt).toBe(T0 + 600250);
+  });
+
+  it("同一冷却周期内 listed expiresAt 单调不减", () => {
+    // 连续三次信号：显式 600 秒 → 60 秒 → 无头。
+    recordModelRateLimit("p/a", { ...base, now: T0, headers: new Headers({ "retry-after": "600" }) });
+    const before = listProviderRateLimits({ now: T0 + 1000 })[0].expiresAt;
+    recordModelRateLimit("p/b", { ...base, now: T0 + 2000, headers: new Headers({ "retry-after": "60" }) });
+    const middle = listProviderRateLimits({ now: T0 + 3000 })[0].expiresAt;
+    recordModelRateLimit("p/c", { ...base, now: T0 + 4000, headers: new Headers() });
+    const after = listProviderRateLimits({ now: T0 + 5000 })[0].expiresAt;
+    expect(middle).toBeGreaterThanOrEqual(before);
+    expect(after).toBeGreaterThanOrEqual(middle);
+  });
+});
