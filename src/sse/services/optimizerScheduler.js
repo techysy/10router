@@ -59,6 +59,10 @@ async function tick(generation = state.generation) {
 
 // 启动调度器；重复调用复用同一定时器。
 export function startOptimizerScheduler() {
+  // 启动时立即恢复活动动作到内存，不等待第一次分析。
+  // 必须在“环境变量关闭定时器”的早退之前执行：否则重启后已有 active 动作
+  // 不参与请求前排序，直到有人打开面板或手动跑一次分析。
+  refreshOptimizerRuntime({ force: true }).catch(() => {});
   // 测试或特殊部署可显式禁用定时器。
   if (process.env.AUTO_OPTIMIZER_DISABLE_SCHEDULER === "1" || process.env.AUTO_OPTIMIZER_DISABLE_SCHEDULER === "true") return state;
   // 已有定时器时不重复创建。
@@ -81,8 +85,6 @@ export function startOptimizerScheduler() {
   state.started = true;
   // 每次启动使用新代际，使停止前尚未完成的旧 tick 失效。
   state.generation += 1;
-  // 启动时立即恢复活动动作到内存，不等待第一次分析。
-  refreshOptimizerRuntime({ force: true }).catch(() => {});
   // 返回调度状态。
   return state;
 }

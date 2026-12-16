@@ -1,6 +1,7 @@
 // 前置过滤解释（prefilter trace）：把一次请求的候选裁剪、冷却与最终去向汇总成一段中文摘要。
 // 只新增 `[PREFILTER]` 日志行，不修改 logger 与控制台缓冲的既有格式。
-// 状态仅保存在进程内，供日志、单测和 /api/optimizer/prefilter-trace 读取。
+// 状态仅保存在进程内，供日志、单测和 OPTIMIZER/PREFILTER 控制台行读取；
+// 目前没有对外 HTTP 路由，需要时只能从控制台日志或进程内读取。
 
 // 用全局 Symbol 防止开发模式热重载产生多份 trace 表。
 const STATE_KEY = Symbol.for("10router.prefilterTrace.v1");

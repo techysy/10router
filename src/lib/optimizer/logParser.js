@@ -369,6 +369,21 @@ function buildMessageSignature(line, category, facts) {
 /**
  * 内部解析结果同时暴露是否存在显式时间戳，供快照去重使用。
  */
+// 生成不含日志正文的稳定事件指纹。
+// 进程内自增 ID 重启后会从 1 重来，用它做事件身份会让旧覆盖命中新事件；
+// 这里对整行做两路 32 位 FNV-1a（偏移基数不同）拼成 16 位十六进制，
+// 同一行日志在任何进程、任何重启后都得到同一个值，且无需引入额外依赖。
+function fingerprintLine(line) {
+  let left = 0x811c9dc5;
+  let right = 0x01000193;
+  for (let index = 0; index < line.length; index += 1) {
+    const code = line.charCodeAt(index);
+    left = Math.imul(left ^ code, 0x01000193) >>> 0;
+    right = Math.imul(right ^ code, 0x85ebca6b) >>> 0;
+  }
+  return `${left.toString(16).padStart(8, "0")}${right.toString(16).padStart(8, "0")}`;
+}
+
 function analyzeConsoleLine(line, index = 0, nowIso = new Date().toISOString(), entryId = null) {
   // 非字符串和空白行不是日志事件。
   if (typeof line !== "string" || !line.trim()) return null;
@@ -407,6 +422,8 @@ function analyzeConsoleLine(line, index = 0, nowIso = new Date().toISOString(), 
     messageSignature: buildMessageSignature(line, category, { ...queueFacts, ...accountFacts }),
     timestamp,
     entryId: entryId ?? null,
+    // 跨重启稳定的事件身份：只保存日志行的指纹，不保存正文。
+    entryFingerprint: fingerprintLine(line),
     lineIndex: Number.isInteger(index) && index >= 0 ? index : 0,
     allAccountsUnavailable: accountFacts.allAccountsUnavailable,
     queueCount: queueFacts.queueCount,
@@ -463,6 +480,7 @@ function createAggregateBucket(fields = {}) {
     lastSeen: null,
     lastLineIndex: null,
     lastEntryId: null,
+    lastEntryFingerprint: null,
     retryAfterSeconds: null,
     lastRetryAfterSeconds: null,
     maxRetryAfterSeconds: null,
@@ -500,6 +518,8 @@ function updateAggregateBucket(bucket, event) {
     bucket.lastSeen = event.timestamp;
     bucket.lastLineIndex = event.lineIndex;
     bucket.lastEntryId = event.entryId ?? null;
+    // 最近一次事件的稳定指纹，供建议生成跨重启一致的事件身份。
+    bucket.lastEntryFingerprint = event.entryFingerprint ?? null;
   }
   // 有重试秒数时保留最近一次已知值和最大值。
   if (event.retryAfterSeconds !== null && event.retryAfterSeconds !== undefined) {

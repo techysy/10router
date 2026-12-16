@@ -1,6 +1,8 @@
 // 按需、串行、限量的模型能力探针；request 由调用方注入，便于完全 mock。
 
-// 支持的评估维度。
+// 实际启用的评估维度：目前只有 text 标记探针。
+// code/tool/vision 的请求体与断言保留在下方，但不在白名单内，runModelProbes 与
+// /api/optimizer/evaluate 的白名单过滤会让这些分支不可达——文档与面板不得宣称已支持。
 export const PROBE_CAPABILITIES = ["text"];
 
 // 内置 1x1 红色 PNG，仅用于检查视觉输入和基本识别，不读取用户图片。
