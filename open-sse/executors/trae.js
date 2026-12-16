@@ -3,16 +3,11 @@ import { BaseExecutor } from "./base.js";
 import { proxyAwareFetch } from "../utils/proxyFetch.js";
 import { PROVIDERS } from "../config/providers.js";
 import {
-  TRAE_QUERY_MAX_CHARS,
-  TRAE_QUERY_TRIM_NOTE,
-  TRAE_QUERY_SYSTEM_MAX_CHARS,
-  TRAE_TOOL_PROMPT_MAX_CHARS,
-} from "../config/traeConfig.js";
-import {
+  buildTraeToolPrompt,
+  serializeTraeToolHistory,
   parseTraeToolCalls,
   TraeToolCallStreamRecover,
 } from "./traeToolProtocol.js";
-import { buildTraeQuery } from "./traeQuery.js";
 
 // Trae executor — SOLO remote agent API.
 //
@@ -26,93 +21,7 @@ import { buildTraeQuery } from "./traeQuery.js";
 // Auth: header `Authorization: Cloud-IDE-JWT <jwt>` (RS256, ~14-day lifetime).
 // Identity fields for common_params live in credentials.providerSpecificData.
 
-// 上游 SOLO 网关的业务错误码（#212）。这两个码是**确定性拒绝**，重试只会
-// 在上游多造僵尸会话：
-//   991210 operation_in_progress —— query 超长（20000 字符硬上限）或并发建会话
-//        撞车。两种成因上游都**先落库会话再拒绝**，副作用不回滚。
-//   991502 solo_agent_parallel_limit —— 并发运行数超限（Free 账号 = 2）。
-//        它在**建会话之前**就拒，不产生僵尸，所以可以安全地快速失败、交给
-//        combo 回退。
-const TRAE_ERR_OPERATION_IN_PROGRESS = 991210;
-const TRAE_ERR_PARALLEL_LIMIT = 991502;
-
-// 从上游错误体里认出业务码（body 可能是 {code,error:{reason}} 或 {reason,...}）。
-function traeErrorCode(text) {
-  try {
-    const parsed = JSON.parse(text);
-    const code = parsed?.code ?? parsed?.error?.code;
-    if (Number.isFinite(Number(code))) return Number(code);
-  } catch { /* 非 JSON 体，按无业务码处理 */ }
-  const m = String(text || "").match(/\b(99\d{4})\b/);
-  return m ? Number(m[1]) : null;
-}
-
-// 从上游错误体解析 retry_after_seconds（991210 瞬时并发撞车时上游会带上）。
-// 只认正数，且封顶 30s，避免异常大值把请求拖死。
-function traeRetryAfterSeconds(text) {
-  try {
-    const parsed = JSON.parse(text);
-    const s = parsed?.error?.retry_after_seconds ?? parsed?.retry_after_seconds;
-    const n = Number(s);
-    if (Number.isFinite(n) && n > 0) return Math.min(n, 30);
-  } catch { /* 非 JSON 体，无重试提示 */ }
-  return null;
-}
-
-function createSessionError(status, text) {
-  const err = new Error(`[${status}] ${text}`);
-  const code = traeErrorCode(text);
-  if (code !== null) {
-    err.traeCode = code;
-    // 991210 分两种：带 retry_after_seconds 的是「并发建会话撞车」（瞬时态，
-    // 上游明确要求稍后重试），不带的是「query 超长」（确定性拒绝）。只有后者
-    // 才标记 deterministic——前者重试才有意义，判死反而把账号临时拥堵永久化。
-    const retryAfter = traeRetryAfterSeconds(text);
-    if (code === TRAE_ERR_OPERATION_IN_PROGRESS && retryAfter !== null) {
-      err.traeRetryAfter = retryAfter;
-    } else {
-      err.traeDeterministic = code === TRAE_ERR_OPERATION_IN_PROGRESS;
-    }
-  }
-  return err;
-}
-
-// 991210 分两种：带 retry_after_seconds 的是「并发建会话撞车」（瞬时态，账号
-// 拥堵，重试可解），不带的是「query 超长」（确定性拒绝，与账号无关）。991502 =
-// 并发运行数超限（Free 账号 = 2，建会话**之前**就拒，不产生僵尸）。
-//
-// 状态码的选择直接决定上层怎么处理：
-//   991210 + 重试耗尽（带 traeRetryAfter）→ 429。账号当下拥堵——冷却一下、
-//            换个账号/成员是对的，别把它当内容问题放走。
-//   991210（无 traeRetryAfter，query 超长）→ 400。内容问题，不是账号问题——
-//            不该锁账号，也不该让 combo 在这个成员上耗时间。checkFallbackError
-//            把 4xx（非账号级）判为「不冷却、不换号」，正是这里要的语义。
-//   991502 → 429。账号当下并发满了——冷却一下、换个账号/成员是对的。
-function traeErrorStatus(err) {
-  if (err?.traeCode === TRAE_ERR_PARALLEL_LIMIT) return 429;
-  if (err?.traeCode === TRAE_ERR_OPERATION_IN_PROGRESS && err?.traeRetryAfter != null) return 429;
-  if (err?.traeCode === TRAE_ERR_OPERATION_IN_PROGRESS) return 400;
-  return 502;
-}
-
-function traeErrorMessage(err) {
-  const raw = err?.message ? String(err.message) : String(err);
-  if (err?.traeCode === TRAE_ERR_OPERATION_IN_PROGRESS && err?.traeRetryAfter != null) {
-    return `trae rejected the request: the account hit a transient operation_in_progress collision and retries were exhausted. Retry later or use another account. ${raw}`;
-  }
-  if (err?.traeCode === TRAE_ERR_OPERATION_IN_PROGRESS) {
-    return `trae rejected the request: the conversation exceeded the upstream query length limit (${TRAE_QUERY_MAX_CHARS} characters). The gateway trims older turns to fit; a session this long cannot be sent upstream. ${raw}`;
-  }
-  if (err?.traeCode === TRAE_ERR_PARALLEL_LIMIT) {
-    return `trae rejected the request: the account hit its parallel session limit (${TRAE_ERR_PARALLEL_LIMIT}). Retry later or use another account. ${raw}`;
-  }
-  return raw;
-}
-
 const STREAM_TIMEOUT_MS = parseInt(process.env.TRAE_STREAM_TIMEOUT_MS || "300000", 10);
-
-// #212：账号级建会话队列（见 TraeExecutor.withAccountCreateLock）。
-const __traeCreateQueues = new Map();
 const TRAE_UA =
   "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 " +
   "(KHTML, like Gecko) Chrome/149.0.0.0 Safari/537.36";
@@ -144,8 +53,35 @@ function traeDeviceIdentity(psd = {}, accessToken = "") {
 }
 
 // 工具协议块已迁往 traeToolProtocol.js（#108：marker 协议 + 结构化 tool_calls
-// 出口恢复，参照 trae2api-hub 三层方案）。query 组装（含 #212 的长度上限裁剪）
-// 迁往 traeQuery.js。
+// 出口恢复，参照 trae2api-hub 三层方案）。flattenQuery 通过 buildTraeToolPrompt /
+// serializeTraeToolHistory 取注入块与多轮历史。
+
+function flattenQuery(messages, tools = null) {
+  const parts = [];
+  // #108：工具协议三段之①③——格式声明注入 + 多轮历史透传。tool_calls 历史的
+  // marker 形态与 ② 出口解析同源（traeToolProtocol.js）。
+  const toolProtocol = buildTraeToolPrompt(tools);
+  if (toolProtocol.prompt) parts.push(toolProtocol.prompt);
+  for (const block of serializeTraeToolHistory(messages)) parts.push(block);
+  for (const m of messages) {
+    let content = "";
+    if (typeof m.content === "string") content = m.content;
+    else if (Array.isArray(m.content)) {
+      content = m.content
+        .map((p) => {
+          if (typeof p === "string") return p;
+          if (p && typeof p === "object") return String(p.text ?? "");
+          return "";
+        })
+        .join("");
+    }
+    if (m.role === "system") parts.push(`[System]\n${content}`);
+    else if (m.role === "assistant") parts.push(`[Assistant]\n${content}`);
+    else parts.push(content);
+  }
+  // Trae expects query as a JSON-encoded string of typed content blocks.
+  return JSON.stringify([{ type: "text", data: { content: parts.join("\n\n") } }]);
+}
 
 // Trae 标准模型名称映射（服务端的 chat_v3 / ConfigName 严格区分大小写，传错报 4001 config empty）
 const CANONICAL_TRAE_MODELS = {
@@ -337,80 +273,17 @@ export default class TraeExecutor extends BaseExecutor {
       auto_create_project: false,
       origin: "web",
     };
-    // 991210 瞬时并发撞车（带 retry_after_seconds）按上游提示退避后重试，最多 3 次。
-    const MAX_ATTEMPTS = 3;
-    for (let attempt = 0; ; attempt++) {
-      // 同一个 base + 同一份 body 重发建会话请求（query 不变，重试才有意义）。
-      const res = await proxyAwareFetch(`${base}/chat_sessions`, {
-        method: "POST",
-        headers,
-        body: JSON.stringify(body),
-        signal,
-      }, null);
-      // 先把响应体读成文本，再按 HTTP 状态分路解析。
-      const text = await res.text();
-      let json = null;
-      let err = null;
-      if (res.ok) {
-        // HTTP 2xx 才尝试解 JSON；解析失败会像原来一样抛出。
-        json = JSON.parse(text);
-        // 业务码非 0 时同样按错误处理，body 里可能带 retry_after_seconds。
-        if (json?.code !== 0) err = createSessionError(res.status, JSON.stringify(json));
-      } else {
-        // 非 2xx 直接按 HTTP 状态构造错误。
-        err = createSessionError(res.status, text);
-      }
-      if (err) {
-        // 只有「瞬时撞车 + 未达次数上限 + 未中止」才退避重试；否则抛出去。
-        const canRetry = err?.traeRetryAfter && attempt + 1 < MAX_ATTEMPTS && !signal?.aborted;
-        if (!canRetry) throw err;
-        // 按上游给的秒数退避（traeRetryAfterSeconds 已封顶 30s）。
-        await new Promise((r) => setTimeout(r, err.traeRetryAfter * 1000));
-        continue;
-      }
-      return { sessionId: json.data.chat_session_id, messageId: json.data.message_id };
-    }
-  }
-
-  // #212：同账号的建会话排成一条队（见 execute 里的调用点）。
-  //
-  // 键取账号身份（providerSpecificData 里的 userId / email），取不到就退回
-  // token 摘要——不能把不同账号串成一条队（那会让一个慢账号拖住另一个）。
-  // 队列挂在模块级 Map 上：执行器是全局单例，跨请求共享才对（并发是账号级的）。
-  async withAccountCreateLock(credentials, fn) {
-    const psd = credentials?.providerSpecificData || {};
-    const identity = String(psd.userId || psd.email || credentials?.accessToken || "anon");
-    const key = `${this.getProvider() || "trae"}|${identity}`;
-    const prev = __traeCreateQueues.get(key) || Promise.resolve();
-    let release;
-    const gate = new Promise((r) => { release = r; });
-    __traeCreateQueues.set(key, prev.then(() => gate));
-    try {
-      await prev;
-    } catch { /* 前一个失败不该挡住下一个 */ }
-    try {
-      return await fn();
-    } finally {
-      release();
-      // 队尾就是自己时清掉条目，别让 Map 无限长。
-      if (__traeCreateQueues.get(key) === gate) __traeCreateQueues.delete(key);
-    }
-  }
-
-  // #212：失败路径上把已建但没跑完的会话删掉。
-  //
-  // 上游的会话在「建了但这一轮没跑完」时留在 status=1 —— 同样占并发额度。
-  // DELETE /chat_sessions/{id} 是唯一能真正删掉它的方式（POST /stop 对
-  // status=1 的会话回 991201，无效）。正常完成的会话**不删**：那是用户自己在
-  // Trae 网页端能看到的会话历史。
-  async deleteSession(base, headers, sessionId) {
-    if (!sessionId) return;
-    try {
-      await proxyAwareFetch(`${base}/chat_sessions/${sessionId}`, {
-        method: "DELETE",
-        headers,
-      }, null);
-    } catch { /* 清理是尽力而为，失败不影响本次请求的结论 */ }
+    const res = await proxyAwareFetch(`${base}/chat_sessions`, {
+      method: "POST",
+      headers,
+      body: JSON.stringify(body),
+      signal,
+    }, null);
+    const text = await res.text();
+    if (!res.ok) throw new Error(`[${res.status}] ${text}`);
+    const json = JSON.parse(text);
+    if (json?.code !== 0) throw new Error(`Trae create_session: ${JSON.stringify(json)}`);
+    return { sessionId: json.data.chat_session_id, messageId: json.data.message_id };
   }
 
   // createSession 按候选链换站重试（#99 落地要点 3）：国际账号面域名已按区域
@@ -419,12 +292,6 @@ export default class TraeExecutor extends BaseExecutor {
   // （如 GLM-5.3-FlashX）可能未进表。命中 4001 时按 degradeTraeConfigName 降级
   // ConfigName 重试同一 base，逐级直到 auto；降级在日志标注（回复可能不是
   // 请求指定的那个模型）。
-  //
-  // #212：确定性拒绝（991210 且**无** retry_after_seconds，即 query 超长）
-  // **不再换站重试**。上游对超长 query 的拒绝是先落库再拒，换 host 重试只会
-  // 在每个 host 上各造一个僵尸会话——请求本身不会因为换个域名就变短。直接
-  // 失败，让上层按内容问题处理。带 retry_after_seconds 的瞬时撞车已在
-  // createSessionOnBase 里退避重试，不会走到这里。
   async createSession(headers, query, model, psd, signal) {
     let lastErr = new Error("no core host candidates");
     for (const base of this.baseCandidates(psd)) {
@@ -437,7 +304,6 @@ export default class TraeExecutor extends BaseExecutor {
           return session;
         } catch (err) {
           if (signal?.aborted) throw err;
-          if (err?.traeDeterministic) throw err;
           const is4001 = err?.message?.includes("4001") || err?.message?.includes("config item is empty");
           const next = is4001 ? degradeTraeConfigName(configName) : null;
           if (!next || next === configName) { lastErr = err; break; }
@@ -498,18 +364,11 @@ export default class TraeExecutor extends BaseExecutor {
     // 会让并发的国内站 / 国际站请求互相覆盖，token 打到错的一端。
     // base 只作展示兜底；实际 host 由 createSession 换站重试的胜出者决定。
     const base = this.base(psd);
-    // #212：query 在发出去之前就压到上游长度上限以内——上游对超长 query 的拒绝
-    // 会**在上游留下一个 status=1 的僵尸会话**（先落库再拒，副作用不回滚），
-    // 所以拦截必须发生在本地，而不是失败之后善后。
-    const { content: queryContent, allowedNames, trimmed } = buildTraeQuery(body?.messages || [], body?.tools || null);
-    const query = JSON.stringify([{ type: "text", data: { content: queryContent } }]);
-    if (trimmed) {
-      console.warn(`[Trae] query trimmed to ${queryContent.length} chars (limit ${TRAE_QUERY_MAX_CHARS}) — older turns were dropped to stay under the upstream limit`);
-    }
+    const query = flattenQuery(body?.messages || [], body?.tools || null);
     // #108 工具协议三段之②：出口恢复器——把模型输出里的 marker 块转成标准
     // tool_calls（流式 = delta；非流式 = message.tool_calls）。无 tools 的请求
     // allowedNames 为空集，守卫直接 fail-open（原文透传，零开销）。
-    const toolRecover = new TraeToolCallStreamRecover(allowedNames);
+    const toolRecover = new TraeToolCallStreamRecover(body?.tools ? buildTraeToolPrompt(body.tools).allowedNames : new Set());
     const hasTools = Array.isArray(body?.tools) && body.tools.length > 0;
     const responseId = `chatcmpl-trae-${Date.now()}`;
     const created = Math.floor(Date.now() / 1000);
@@ -521,14 +380,9 @@ export default class TraeExecutor extends BaseExecutor {
 
     let session;
     try {
-      // #212：建会话按**账号**串行。上游的并发上限是「账号级」的（Free = 2），
-      // 并发建会话撞车时上游回 991210，而它**先落库再拒**——每次撞车都在上游
-      // 留一个 status=1 的僵尸会话，把账号的并发额度一点点占死。同账号的建会话
-      // 排成一条队，撞车就不会发生（上游因此不再落库僵尸）。
-      session = await this.withAccountCreateLock(credentials, () =>
-        this.createSession(headers, query, model, psd, signal));
+      session = await this.createSession(headers, query, model, psd, signal);
     } catch (err) {
-      return { response: errResponse(traeErrorStatus(err), traeErrorMessage(err)), url: base, headers, transformedBody: body };
+      return { response: errResponse(502, err?.message ? String(err.message) : String(err)), url: base, headers, transformedBody: body };
     }
     const usedBase = session.base || base;
 
@@ -571,14 +425,7 @@ export default class TraeExecutor extends BaseExecutor {
                 if (piece && hasTools) {
                   // #108 ②：文本 delta 过恢复器——正文原样透传，marker 块转
                   // tool_calls delta（OpenAI 流形态，SDK 客户端直接可用）。
-                  //
-                  // #214：**这里只能 feed，不能 flush**。flush() 的语义是「收尾」
-                  // ——它把缓冲无条件吐成正文并复位 inCall。每段 delta 后都 flush
-                  // 等于把刚 hold 住的 marker 前缀立刻冲掉，于是被切碎的
-                  // <|FunctionCallBegin|> 永远拼不起来：tool_calls 不产出，
-                  // finish_reason 恒为 stop，marker 原样流给客户端。
-                  // 收尾的 flush 留在流结束处（下面那段）。
-                  const chunks = toolRecover.feed(piece);
+                  const chunks = [...toolRecover.feed(piece), ...toolRecover.flush()];
                   for (const ch of chunks) {
                     if (ch.tool_calls) {
                       emit({
@@ -613,8 +460,6 @@ export default class TraeExecutor extends BaseExecutor {
               return ev === "done";
             }, signal);
             if (errorEvent) {
-              // #212：这一轮没跑完 → 会话留在上游 status=1，占并发额度。删掉。
-              await this.deleteSession(usedBase, headers, session.sessionId);
               emit({
                 id: responseId,
                 object: "chat.completion.chunk",
@@ -664,8 +509,6 @@ export default class TraeExecutor extends BaseExecutor {
             controller.enqueue(enc.encode("data: [DONE]\n\n"));
             controller.close();
           } catch (err) {
-            // #212：流中途失败（网络/超时/客户端断开）→ 会话留在上游 status=1。
-            await this.deleteSession(usedBase, headers, session.sessionId);
             controller.error(err);
           }
         },
@@ -694,13 +537,9 @@ export default class TraeExecutor extends BaseExecutor {
         return ev === "done";
       }, signal);
     } catch (err) {
-      // #212：流中途失败 → 会话留在上游 status=1，占并发额度。删掉。
-      await this.deleteSession(usedBase, headers, session.sessionId);
       return { response: errResponse(502, err?.message ? String(err.message) : String(err)), url: base, headers, transformedBody: body };
     }
     if (errorEvent) {
-      // #212：同上——上游报了错，这一轮没跑完。
-      await this.deleteSession(usedBase, headers, session.sessionId);
       return { response: errResponse(502, `trae ${errorEvent.code || ""}: ${errorEvent.message || ""}`), url: base, headers, transformedBody: body };
     }
     const content = order.map((i) => thoughts[i]).join("");

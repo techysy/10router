@@ -6,7 +6,6 @@ import { checkFallbackError, formatRetryAfter, withRateLimitHint } from "./accou
 import { gateResponse } from "./sensitiveRetry.js";
 import { unavailableResponse, isTransportFault } from "../utils/error.js";
 import { isTransportCooling, recordTransportFailure, recordTransportSuccess, transportCoolingRemainingMs, resetComboBreaker, resetAllBreakers } from "./comboTransportBreaker.js";
-import { recordModelRateLimit, recordModelRateLimitSuccess, inspectModelRateLimits, buildRateLimitCoolingResponse } from "./modelRateLimitCooldown.js";
 import { getCapabilitiesForModel } from "../providers/capabilities.js";
 import { extractTextContent } from "../translator/formats/gemini.js";
 import { SESSION_ROUND_ROBIN } from "../config/routingStrategies.js";
@@ -83,21 +82,9 @@ function flattenToolHistory(messages) {
     });
 }
 
-// 优化器暂停/排除候选的稳定后置：保留完整 fallback，不删除成员。
-// 全部候选都后置时保持原顺序，确保最终兜底能力仍然可用。
-function deferOptimizerModels(models, optimizerDeferredModels = []) {
-  if (!Array.isArray(models) || models.length <= 1) return models;
-  if (!Array.isArray(optimizerDeferredModels) || optimizerDeferredModels.length === 0) return models;
-  const deferred = new Set(optimizerDeferredModels);
-  const healthy = models.filter((model) => !deferred.has(model));
-  if (healthy.length === 0) return models;
-  const parked = models.filter((model) => deferred.has(model));
-  return [...healthy, ...parked];
-}
-
 // Reorder combo models by capability fit. Stable; never drops a model (fallback intact).
 // Tier 0: satisfies all hard + all soft. Tier 1: all hard only. Tier 2: rest.
-export function reorderByCapabilities(models, required, deferredModels = null) {
+export function reorderByCapabilities(models, required) {
   if (!required || required.size === 0 || !Array.isArray(models) || models.length <= 1) return models;
   const hard = [...required].filter((c) => HARD_CAPS.has(c));
   const soft = [...required].filter((c) => !HARD_CAPS.has(c));
@@ -111,14 +98,10 @@ export function reorderByCapabilities(models, required, deferredModels = null) {
     return soft.every((c) => caps[c] === true) ? 0 : 1;
   };
 
-  // 优化器暂停/排除的模型作为 deferred 集合传入；保留模型键的精确匹配。
-  const deferred = deferredModels instanceof Set ? deferredModels : null;
-  // 先判断是否存在至少一个未后置候选，全部不可用时仍允许最终兜底。
-  const hasPreferred = deferred ? models.some((model) => !deferred.has(model)) : true;
-  // Stable sort by tier；有可用候选时，后置组整体排在可用组之后，避免能力分把排除项重新提到首位。
+  // Stable sort by tier (Array.prototype.sort is stable in modern engines).
   return models
-    .map((m, i) => ({ m, i, t: tierOf(m), d: deferred && hasPreferred && deferred.has(m) ? 1 : 0 }))
-    .sort((a, b) => a.d - b.d || a.t - b.t || a.i - b.i)
+    .map((m, i) => ({ m, i, t: tierOf(m) }))
+    .sort((a, b) => a.t - b.t || a.i - b.i)
     .map((x) => x.m);
 }
 
@@ -451,7 +434,7 @@ export function isZeroContentResponse(data) {
  *   before the gate stops engaging (each replay re-bills the full input context)
  * @returns {Promise<Response>}
  */
-export async function handleComboChat({ body, models, handleSingleModel, log, comboName, comboStrategy, comboStickyLimit = 0, comboStickyWindowMinutes, autoSwitch = true, retryOnEmpty = false, retryOnEmptyLimit = DEFAULT_EMPTY_RETRY_LIMIT, routingIdentity, optimizerDeferredModels = [], modelRateLimitPolicy = null }) {
+export async function handleComboChat({ body, models, handleSingleModel, log, comboName, comboStrategy, comboStickyLimit = 0, comboStickyWindowMinutes, autoSwitch = true, retryOnEmpty = false, retryOnEmptyLimit = DEFAULT_EMPTY_RETRY_LIMIT, routingIdentity }) {
   // Only chat callers opt in (routingIdentity is undefined for the media paths,
   // null = chat without a reliable identity → session plan never engages).
   const bySession = comboStrategy === SESSION_ROUND_ROBIN && routingIdentity !== undefined;
@@ -459,16 +442,11 @@ export async function handleComboChat({ body, models, handleSingleModel, log, co
   let rotatedModels = plan?.order
     || getRotatedModels(models, comboName, comboStrategy === SESSION_ROUND_ROBIN ? "round-robin" : comboStrategy, comboStickyLimit, comboStickyWindowMinutes);
 
-  // 优化器后置必须在轮换/会话计划选首之后立即生效，避免被默认顺序抢先调用暂停/排除模型。
-  rotatedModels = deferOptimizerModels(rotatedModels, optimizerDeferredModels);
-
   // Auto-switch: float models that satisfy the request's required capabilities to the front.
   if (autoSwitch) {
     const required = detectRequiredCapabilities(body);
     if (required.size > 0) {
-      // 优化器已后置的暂停/排除候选不能被能力排序重新提前。
-      const deferredModels = new Set(optimizerDeferredModels);
-      const reordered = reorderByCapabilities(rotatedModels, required, deferredModels);
+      const reordered = reorderByCapabilities(rotatedModels, required);
       if (reordered[0] !== rotatedModels[0]) {
         log.info("COMBO", `auto-switch for [${[...required].join(",")}] → ${reordered[0]}`);
       }
@@ -501,20 +479,9 @@ export async function handleComboChat({ body, models, handleSingleModel, log, co
   let earliestRetryAfter = null;
   let lastStatus = null;
   let emptyRetries = 0; // issue #10: bounded by retryOnEmptyLimit
-  // 记录本轮因实时冷却跳过的模型；全部未请求时用于快速失败响应。
-  const skippedByRateLimit = [];
 
   for (let i = 0; i < rotatedModels.length; i++) {
     const modelStr = rotatedModels[i];
-    // 并发请求可能在本轮开始后才记录限流，尝试前再次检查当前模型。
-    if (modelRateLimitPolicy?.enabled) {
-      const current = inspectModelRateLimits([modelStr], modelRateLimitPolicy);
-      if (!current.available.length && !current.fallbackAllowed) {
-        skippedByRateLimit.push(...current.cooling);
-        log.info("COMBO", `Skip ${modelStr}: rate-limit cooldown, retry in ${Math.ceil(current.cooling[0]?.remainingMs / 1000 || 1)}s`);
-        continue;
-      }
-    }
     log.info("COMBO", `Trying model ${i + 1}/${rotatedModels.length}: ${modelStr}`);
 
     try {
@@ -539,8 +506,6 @@ export async function handleComboChat({ body, models, handleSingleModel, log, co
 
       // Success (2xx) - return response
       if (result.ok) {
-        // 真实 HTTP 2xx 触发供应商恢复统计；冷却期内的并发在途成功不会被误算为到期恢复。
-        if (modelRateLimitPolicy?.enabled) recordModelRateLimitSuccess(modelStr);
         // Success (2xx) - return response unless empty/zero-content on a non-final seat
         const isLastModel = i === rotatedModels.length - 1;
         if (!isLastModel) {
@@ -608,9 +573,8 @@ export async function handleComboChat({ body, models, handleSingleModel, log, co
       // Extract error info from response
       let errorText = result.statusText || "";
       let retryAfter = null;
-      let errorBody = null;
       try {
-        errorBody = await result.clone().json();
+        const errorBody = await result.clone().json();
         errorText = errorBody?.error?.message || errorBody?.error || errorBody?.message || errorText;
         retryAfter = errorBody?.retryAfter || null;
       } catch {
@@ -625,20 +589,6 @@ export async function handleComboChat({ body, models, handleSingleModel, log, co
       // Normalize error text to string (Worker-safe)
       if (typeof errorText !== "string") {
         try { errorText = JSON.stringify(errorText); } catch { errorText = String(errorText); }
-      }
-
-      // 429 是供应商级限流冷却的唯一触发条件；5xx、鉴权和请求错误不混用该窗口。
-      if (result.status === 429 && modelRateLimitPolicy?.enabled) {
-        // 按供应商记录响应头、正文重置时间和跨模型限流间隔，供后续整组跳过及面板展示。
-        const cooled = recordModelRateLimit(modelStr, {
-          ...modelRateLimitPolicy,
-          status: result.status,
-          headers: result.headers,
-          body: errorBody,
-          errorText,
-        });
-        // 日志只输出时长和来源，不输出可能含账号信息的上游响应正文。
-        if (cooled) log.warn("COMBO", `Model ${modelStr} rate-limited; cooldown ${Math.ceil(cooled.cooldownMs / 1000)}s (${cooled.source}), interval ${cooled.lastIntervalMs == null ? "first" : `${Math.round(cooled.lastIntervalMs / 1000)}s`}`);
       }
 
       // Check if should fallback to next model
@@ -678,14 +628,6 @@ export async function handleComboChat({ body, models, handleSingleModel, log, co
     }
   }
 
-  // 本轮所有成员都在尝试前被冷却跳过，且没有任何上游错误时，直接返回统一的 429。
-  if (!lastError && skippedByRateLimit.length) {
-    return buildRateLimitCoolingResponse({
-      cooling: skippedByRateLimit,
-      earliestExpiresAt: Math.min(...skippedByRateLimit.map((record) => record.expiresAt)),
-    });
-  }
-
   // All models failed
   // Use 503 (Service Unavailable) rather than 406 (Not Acceptable) — 406 implies
   // the request itself is invalid, but here the providers are simply unavailable
@@ -700,19 +642,10 @@ export async function handleComboChat({ body, models, handleSingleModel, log, co
   // retry timing below is appended by unavailableResponse as before.
   const msg = withRateLimitHint(lastError || "All combo models unavailable");
 
-  // 合并本轮跳过成员的冷却截止时间，确保存在冷却候选时客户端不会过早重试。
-  const earliestCoolingExpiry = skippedByRateLimit.length
-    ? Math.min(...skippedByRateLimit.map((record) => record.expiresAt))
-    : null;
-  // 将内存冷却时间转换为 unavailableResponse 可接受的 ISO 时间。
-  const coolingRetryAt = earliestCoolingExpiry ? new Date(earliestCoolingExpiry).toISOString() : null;
-  // 优先展示上游明确给出的 Retry-After；没有时使用本地冷却的最早恢复时间，真正跳过仍以各模型截止时间为准。
-  const finalRetryAfter = earliestRetryAfter || coolingRetryAt;
-
-  if (finalRetryAfter) {
-    const retryHuman = formatRetryAfter(finalRetryAfter);
+  if (earliestRetryAfter) {
+    const retryHuman = formatRetryAfter(earliestRetryAfter);
     log.warn("COMBO", `All models failed | ${msg} (${retryHuman})`);
-    return unavailableResponse(status, msg, finalRetryAfter, retryHuman);
+    return unavailableResponse(status, msg, earliestRetryAfter, retryHuman);
   }
 
   log.warn("COMBO", `All models failed | ${msg}`);
@@ -885,7 +818,7 @@ function collectPanel(calls, { minPanel, stragglerGraceMs, panelHardTimeoutMs })
  * @param {Object} [options.tuning] - Override FUSION_DEFAULTS (minPanel, grace, timeout)
  * @returns {Promise<Response>}
  */
-export async function handleFusionChat({ body, models, handleSingleModel, log, comboName, judgeModel, tuning, modelRateLimitPolicy = null }) {
+export async function handleFusionChat({ body, models, handleSingleModel, log, comboName, judgeModel, tuning }) {
   const panel = Array.isArray(models) ? models.filter(Boolean) : [];
   if (panel.length === 0) {
     return new Response(
@@ -931,12 +864,6 @@ export async function handleFusionChat({ body, models, handleSingleModel, log, c
     if (!res) { log.warn("FUSION", `Panel ${model} dropped (straggler/timeout)`); continue; }
     if (res.__timeout) { log.warn("FUSION", `Panel ${model} timed out`); continue; }
     if (res.__error) { log.warn("FUSION", `Panel ${model} threw`, { error: res.__error?.message || String(res.__error) }); continue; }
-    // 并发面板的 429 同样写入供应商冷却；只读取响应头，不打印错误正文。
-    if (res.status === 429 && modelRateLimitPolicy?.enabled) {
-      recordModelRateLimit(model, { ...modelRateLimitPolicy, status: 429, headers: res.headers });
-    } else if (res.ok && modelRateLimitPolicy?.enabled) {
-      recordModelRateLimitSuccess(model);
-    }
     if (!res.ok) { log.warn("FUSION", `Panel ${model} failed`, { status: res.status }); continue; }
     try {
       const json = await res.clone().json();
