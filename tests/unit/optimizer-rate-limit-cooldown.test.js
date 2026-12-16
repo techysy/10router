@@ -7,6 +7,7 @@ import {
   inspectModelRateLimits,
   listProviderRateLimits,
   normalizeModelRateLimitPolicy,
+  MAX_CONSECUTIVE,
   parseRetryAfterMs,
   recordModelRateLimit,
   recordModelRateLimitSuccess,
@@ -235,5 +236,55 @@ describe("model rate-limit cooldown merge rules", () => {
     const after = listProviderRateLimits({ now: T0 + 5000 })[0].expiresAt;
     expect(middle).toBeGreaterThanOrEqual(before);
     expect(after).toBeGreaterThanOrEqual(middle);
+  });
+  it("连续次数封顶在 MAX_CONSECUTIVE，退避不会无限翻倍", () => {
+    // 每次都在窗口过期后再来一次，连续次数应一路升到上限后停住。
+    let now = T0;
+    for (let i = 1; i <= MAX_CONSECUTIVE + 3; i += 1) {
+      const record = recordModelRateLimit("p/a", { ...base, now });
+      expect(record.consecutive).toBe(Math.min(MAX_CONSECUTIVE, i));
+      // 跳过本次窗口，制造“过期后的新一轮”。
+      now = record.expiresAt + 1;
+    }
+    // 达到上限后 consecutive 不再增长，冷却时长也固定在上限对应的退避。
+    const capped = recordModelRateLimit("p/a", { ...base, now });
+    expect(capped.consecutive).toBe(MAX_CONSECUTIVE);
+  });
+
+  it("成功恢复后连续次数归零，下一次限流从 1 重新开始", () => {
+    // 先制造两次过期后的限流（consecutive=2）。
+    const first = recordModelRateLimit("p/a", { ...base, now: T0 });
+    const second = recordModelRateLimit("p/a", { ...base, now: first.expiresAt + 1 });
+    expect(second.consecutive).toBe(2);
+    // 冷却结束后成功：计数归零。
+    const success = recordModelRateLimitSuccess("p/a", { now: second.expiresAt + 1 });
+    expect(success.consecutive).toBe(0);
+    // 再限流时从头开始。
+    const again = recordModelRateLimit("p/a", { ...base, now: second.expiresAt + 2 });
+    expect(again.consecutive).toBe(1);
+  });
+
+  it("dedupeMs 内同模型同状态码的重复信号不重复计数", () => {
+    // 组合层先记一次。
+    const first = recordModelRateLimit("p/a", { ...base, now: T0, status: 429 });
+    expect(first.total).toBe(1);
+    // 账号锁紧接着对同一次 429 再记一次：总数与连续次数都不变。
+    const duplicate = recordModelRateLimit("p/a", { ...base, now: T0 + 200, status: 429, dedupeMs: 5000 });
+    expect(duplicate.total).toBe(1);
+    expect(duplicate.consecutive).toBe(1);
+    // 超出窗口后不再是同一轮事件，总数恢复递增。
+    const later = recordModelRateLimit("p/a", { ...base, now: T0 + 9000, status: 429, dedupeMs: 5000 });
+    expect(later.total).toBe(2);
+  });
+
+  it("账号锁时长作为退避下限，上游 reset 仍然优先", () => {
+    // 上游没有明确 reset 时用账号锁时长兜底。
+    const fromLock = recordModelRateLimit("p/a", { ...base, now: T0, status: 429, fallbackMs: 9000 });
+    expect(fromLock.cooldownMs).toBe(9000);
+    expect(fromLock.source).toBe("backoff");
+    // 上游给出更长的绝对 reset 时以它为准（并加 250ms 余量）。
+    const withReset = recordModelRateLimit("p/b", { ...base, now: T0, status: 429, explicitUntilMs: T0 + 30000, fallbackMs: 9000 });
+    expect(withReset.cooldownMs).toBe(30250);
+    expect(withReset.source).toBe("retry_after");
   });
 });
