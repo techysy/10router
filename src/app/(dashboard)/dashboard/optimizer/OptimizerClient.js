@@ -374,6 +374,19 @@ const TABS = [
   { value: "logs", label: "Console Logs", icon: "terminal" },
 ];
 
+// 同步评估服务端单批上限；超过时拆成多批，避免静默丢弃。
+export const SYNC_EVALUATION_BATCH_LIMIT = 200;
+
+// 按上限切分同步评估模型列表。
+export function splitEvaluationBatches(models, limit = SYNC_EVALUATION_BATCH_LIMIT) {
+  const size = Math.max(1, Number(limit) || SYNC_EVALUATION_BATCH_LIMIT);
+  const batches = [];
+  for (let start = 0; start < models.length; start += size) {
+    batches.push(models.slice(start, start + size));
+  }
+  return batches;
+}
+
 // 手动规则支持的能力范围，保持原有选项不变。
 const RULE_CAPABILITY_OPTIONS = [
   { value: "", label: "All capabilities" },
@@ -487,7 +500,28 @@ const RUN_STATUS = {
   completed: { label: "Completed", tone: "green" },
   failed: { label: "Failed", tone: "red" },
   pending: { label: "Pending", tone: "neutral" },
+  interrupted: { label: "Interrupted", tone: "red" },
 };
+
+// 把服务端评估运行转换为前端任务进度；stats 缺失时给出安全默认值。
+function evaluationTaskFromRun(run) {
+  if (!run) return null;
+  const stats = run.stats && typeof run.stats === "object" ? run.stats : {};
+  return {
+    runId: run.id,
+    status: run.status,
+    total: Number(stats.total) || 0,
+    done: Number(stats.done) || 0,
+    succeeded: Number(stats.succeeded) || 0,
+    failed: Number(stats.failed) || 0,
+    skipped: Number(stats.skipped) || 0,
+    currentModel: stats.currentModel || null,
+    pending: Array.isArray(stats.pending) ? stats.pending : [],
+    stoppedReason: stats.stoppedReason || null,
+    startedAt: run.startedAt || null,
+    finishedAt: run.finishedAt || null,
+  };
+}
 
 // 运行类型对应的中文标签。
 const RUN_TYPE_LABELS = {
@@ -1059,16 +1093,16 @@ export default function OptimizerClient() {
   const [selectedModels, setSelectedModels] = useState([]);
   // 可达性探针卡片搜索词，便于在大目录中定位模型。
   const [probeQuery, setProbeQuery] = useState("");
-  // 全部探测的进度；null 表示未运行。
+  // 全部探测的进度；null 表示未运行。同步分批时使用，后台任务以 evaluationTask 为准。
   const [probeProgress, setProbeProgress] = useState(null);
+  // 服务端后台评估任务：{ runId, status, total, done, succeeded, failed, currentModel, pending }。
+  const [evaluationTask, setEvaluationTask] = useState(null);
   // 当前正在评估的模型，用于列表行实时高亮。
   const [evaluatingIds, setEvaluatingIds] = useState([]);
   // 全部探测是否跳过已有有效结论的模型，默认跳过以避免重复计费。
   const [skipFreshProbe, setSkipFreshProbe] = useState(true);
   // 探针区域常驻错误：不自动消失，保留错误码、影响模型和重试入口。
   const [probeErrors, setProbeErrors] = useState([]);
-  // 熔断后的冷却剩余秒数；0 表示未在冷却。
-  const [probeCooldown, setProbeCooldown] = useState(0);
   // 分数编辑弹窗状态；null 表示关闭。
   const [scoreEditor, setScoreEditor] = useState(null);
   // 是否显示已禁用模型，便于一键重新启用。
@@ -1144,8 +1178,12 @@ export default function OptimizerClient() {
   const [logImportContent, setLogImportContent] = useState("");
   const [logImportBusy, setLogImportBusy] = useState(false);
   const loadSequence = useRef(0);
-  // 全部探测的取消标记；只阻止后续批次。
-  const probeCancelRef = useRef(false);
+  // 只读 load() 的卸载取消控制器；评估请求本身不使用 AbortController。
+  const loadAbortRef = useRef(null);
+  // 防止异步轮询在组件卸载后继续 setState。
+  const mountedRef = useRef(true);
+  // 已从 runtime 恢复过的评估 runId，避免每次 load 都重置用户当前页签。
+  const restoredEvaluationRunRef = useRef(null);
   // 统一确认弹窗状态：{ title, message, confirmText, variant, resolve }。
   const [confirmDialog, setConfirmDialog] = useState(null);
   // 获取全局通知方法，store action 本身保持稳定。
@@ -1212,7 +1250,11 @@ export default function OptimizerClient() {
     // 生成当前请求序号。
     const sequence = loadSequence.current + 1;
     loadSequence.current = sequence;
-    return request("/api/optimizer")
+    // 只读请求可取消：新的 load 会终止上一次未完成的请求，卸载时也会终止。
+    loadAbortRef.current?.abort();
+    const controller = new AbortController();
+    loadAbortRef.current = controller;
+    return request("/api/optimizer", { signal: controller.signal })
       .then((payload) => {
         // 旧请求返回时直接丢弃，避免覆盖较新的状态。
         if (sequence !== loadSequence.current) return payload;
@@ -1228,12 +1270,27 @@ export default function OptimizerClient() {
         return payload;
       })
       .catch((error) => {
+        // 卸载或更新请求导致的取消不是错误。
+        if (error?.name === "AbortError") return null;
         // 只展示最后一次刷新的错误。
         if (sequence === loadSequence.current) setLoadError(error.message);
         if (!options.silent) notify("error", error.message, translate("Refresh failed"));
         return null;
+      })
+      .finally(() => {
+        // 只有仍指向自己的控制器才清空，避免误清后续请求。
+        if (loadAbortRef.current === controller) loadAbortRef.current = null;
       });
   }, [notify, request]);
+
+  // 卸载时取消只读请求；评估任务在服务端，绝不能被这里取消。
+  useEffect(() => {
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+      loadAbortRef.current?.abort();
+    };
+  }, []);
 
   // 首次加载面板数据；开发模式 StrictEffect 重放时只让最后一次加载结束占位。
   useEffect(() => {
@@ -1613,6 +1670,47 @@ export default function OptimizerClient() {
     notify("success", translate("Provider policies cleared"));
   };
 
+  // 同步分批评估：服务端单次最多 200 个模型，超过时按批提交并展示总进度，避免静默截断。
+  const runSyncEvaluation = async (models, { busyKey, errorCode }) => {
+    const batches = splitEvaluationBatches(models);
+    let done = 0;
+    let skipped = 0;
+    let failedBatches = 0;
+    const failedModels = new Set();
+    setBusy(busyKey);
+    setProbeProgress(batches.length > 1 ? { done: 0, total: models.length } : null);
+    try {
+      for (const batch of batches) {
+        // 按批高亮正在评估的模型，批大小最多 200。
+        setEvaluatingIds(batch);
+        try {
+          // 显式传 maxModels，避免服务端默认 12 个上限把剩余模型静默跳过。
+          const payload = await request("/api/optimizer/evaluate", {
+            method: "POST",
+            body: JSON.stringify({ models: batch, maxModels: batch.length }),
+          });
+          skipped += Array.isArray(payload.skipped) ? payload.skipped.length : 0;
+          for (const result of payload.results || []) {
+            if (result?.capability === "text" && result.status && result.status !== "pass") failedModels.add(result.model);
+          }
+        } catch (error) {
+          // 单批失败不阻断后续批次，错误进入常驻错误条。
+          failedBatches += 1;
+          addProbeError({ code: errorCode, message: error.message, models: batch });
+        }
+        done += batch.length;
+        setProbeProgress({ done, total: models.length });
+      }
+      await load({ silent: true });
+      const summary = `${translate("Evaluation complete")}: ${translateTemplate("Probed {probed}, skipped {skipped}, failed {failed}", { probed: done, skipped, failed: failedModels.size })}${failedBatches ? `, ${translate("failed batches")}: ${failedBatches}` : ""}`;
+      notify(failedModels.size || failedBatches ? "warning" : "success", summary);
+    } finally {
+      setBusy("");
+      setProbeProgress(null);
+      setEvaluatingIds([]);
+    }
+  };
+
   // 启动模型评估。
   const evaluate = async () => {
     // 禁用或不在当前可路由目录中的模型不能发起计费探针；服务端还会再次校验。
@@ -1629,27 +1727,10 @@ export default function OptimizerClient() {
       confirmText: translate("Evaluate selected models"),
     });
     if (!confirmed) return;
-    setBusy("evaluate");
-    // 单个/勾选探测也在列表行上实时标记正在评估。
-    setEvaluatingIds(runnableModels);
-    request("/api/optimizer/evaluate", { method: "POST", body: JSON.stringify({ models: runnableModels }) })
-      .then((payload) => {
-        // 结果数按本次实际完成的探针统计；已移除全量评估和同名去重。
-        const completionText = `${translate("Evaluation complete")}: ${payload.results?.length || 0} ${translate("results")}${payload.stoppedReason ? `, ${translate("stopped")}: ${payload.stoppedReason}` : ""}`;
-        notify(
-          payload.stoppedReason ? "warning" : "success",
-          completionText,
-        );
-        return load({ silent: true });
-      })
-      .catch((error) => addProbeError({ code: "evaluate_failed", message: error.message, models: runnableModels }))
-      .finally(() => {
-        setBusy("");
-        setEvaluatingIds([]);
-      });
+    await runSyncEvaluation(runnableModels, { busyKey: "evaluate", errorCode: "evaluate_failed" });
   };
 
-  // 全部探测：分批循环所有启用模型，显示总进度，支持取消和单批失败继续。
+  // 全部探测：启动服务端后台任务并立即返回 runId；页面切换/刷新不中断，进度从运行记录恢复。
   const evaluateAll = async () => {
     // 只探测当前可路由且未手动禁用的模型。
     const enabledModels = (data?.models || []).filter((model) => !model.disabled && !locallyDisabled.has(model.id));
@@ -1686,86 +1767,76 @@ export default function OptimizerClient() {
       confirmText: translate("Probe all models"),
     });
     if (!confirmed) return;
-    // 重置取消标记，允许用户中途停止后续批次。
-    probeCancelRef.current = false;
     setBusy("evaluate-all");
     setProbeProgress({ done: 0, total: targets.length });
-    // 统计失败批次，失败后继续下一批而不是中断全部。
-    let failedBatches = 0;
-    // 按模型统计本次探测中未通过的模型数。
-    const failedModels = new Set();
-    // 批大小与并发数一致，列表高亮正好对应正在进行的请求。
-    const concurrency = Math.max(1, Math.min(4, Number(settings?.probeConcurrency) || 2));
-    const chunkSize = concurrency;
-    // 批间隔用于降低连续撞击同一供应商触发 429 的概率。
-    const batchDelayMs = Math.max(0, Math.min(5000, Number(settings?.probeBatchDelayMs ?? 300)));
-    // 熔断后的冷却从 15 秒开始指数退避到 60 秒，成功一批后重置。
-    let cooldownMs = 15000;
-    let attempted = 0;
+    setEvaluationTask({ runId: null, status: "starting", total: targets.length, done: 0, succeeded: 0, failed: 0, currentModel: null, pending: targets });
     try {
-      for (let start = 0; start < targets.length; start += chunkSize) {
-        // 用户取消后不再发起新批次。
-        if (probeCancelRef.current) break;
-        const chunk = targets.slice(start, start + chunkSize);
-        // 发起前把本批标为正在评估；批大小等于并发数，因此标记与真实在途请求一致。
-        setEvaluatingIds(chunk);
-        try {
-          // 单次探测按并发 3、瞬时错误重试 1 次执行，并放宽本次模型上限，确保整批覆盖。
-          const payload = await request("/api/optimizer/evaluate", {
-            method: "POST",
-            body: JSON.stringify({ models: chunk, maxModels: chunk.length, concurrency, retries: 1 }),
-          });
-          // 失败的判定只看本次返回的 text 结论，未执行（被 maxModels 跳过）不计为失败。
-          for (const result of payload.results || []) {
-            if (result?.capability === "text" && result.status && result.status !== "pass") failedModels.add(result.model);
-          }
-          // 熔断不再静默停止：记录到常驻错误条，冷却后继续下一批。
-          if (payload.stoppedReason) {
-            const circuitOpen = payload.stoppedReason === "rate_limit_circuit_open";
-            addProbeError({
-              code: payload.stoppedReason,
-              message: circuitOpen
-                ? translateTemplate("Two consecutive rate limits opened the circuit; this batch stopped and will retry after a {seconds}s cooldown", { seconds: Math.round(cooldownMs / 1000) })
-                : translate("This batch stopped early; remaining batches continue"),
-              models: chunk,
-            });
-            await waitProbeCooldown(cooldownMs);
-            cooldownMs = Math.min(60000, cooldownMs * 2);
-          } else {
-            cooldownMs = 15000;
-          }
-        } catch (error) {
-          // 单批失败不阻断后续批次，错误进入常驻错误条而不是一闪而过的通知。
-          failedBatches += 1;
-          addProbeError({ code: "batch_failed", message: error.message, models: chunk });
-        } finally {
-          // 本批结束后清除高亮，再开始下一批。
-          setEvaluatingIds([]);
-        }
-        attempted += chunk.length;
-        setProbeProgress({ done: Math.min(attempted, targets.length), total: targets.length });
-        // 每批后刷新卡片，让用户看到已完成的探针结果。
-        await load({ silent: true });
-        // 批次之间等待配置的间隔，最后一批不再等待。
-        if (batchDelayMs > 0 && start + chunkSize < targets.length && !probeCancelRef.current) {
-          await new Promise((resolve) => setTimeout(resolve, batchDelayMs));
-        }
-      }
-      // 结束汇总明确区分实际探测、跳过、失败和取消未测。
-      const summaryText = `${translate("Evaluation complete")}: ${translateTemplate("Probed {probed}, skipped {skipped}, failed {failed}", { probed: attempted, skipped: skippedByFresh, failed: failedModels.size })}${failedBatches ? `, ${translate("failed batches")}: ${failedBatches}` : ""}${probeCancelRef.current ? `, ${translate("cancelled")}: ${targets.length - attempted} ${translate("not probed")}` : ""}`;
-      notify(failedModels.size || failedBatches || probeCancelRef.current ? "warning" : "success", summaryText);
-    } finally {
+      const concurrency = Math.max(1, Math.min(4, Number(settings?.probeConcurrency) || 2));
+      // background 模式立即返回 runId，服务端继续跑；这里绝不给请求加 AbortController。
+      const payload = await request("/api/optimizer/evaluate", {
+        method: "POST",
+        body: JSON.stringify({ models: targets, background: true, maxModels: targets.length, concurrency, retries: 1 }),
+      });
+      const task = evaluationTaskFromRun(payload.run) || {};
+      setEvaluationTask({
+        ...task,
+        runId: payload.runId,
+        status: "running",
+        total: payload.total ?? targets.length,
+        done: task.done || 0,
+        succeeded: task.succeeded || 0,
+        failed: task.failed || 0,
+        currentModel: null,
+        pending: targets,
+      });
+      setProbeProgress({ done: task.done || 0, total: payload.total ?? targets.length });
+      notify("info", translate("Evaluation task started"), translate("Probe all models"));
+    } catch (error) {
       setBusy("");
       setProbeProgress(null);
-      setEvaluatingIds([]);
-      setProbeCooldown(0);
+      setEvaluationTask(null);
+      addProbeError({ code: "evaluate_all_failed", message: error.message, models: targets });
     }
   };
 
-  // 取消全部探测：只停止后续批次，当前批次仍会完成并落库。
-  const cancelEvaluateAll = () => {
-    probeCancelRef.current = true;
-    notify("info", translate("Cancelling after the current batch…"));
+  // 取消后台评估：服务端在当前模型结束后停止，已完成结果保留，剩余模型可继续。
+  const cancelEvaluationTask = async () => {
+    const runId = evaluationTask?.runId;
+    if (!runId) return;
+    try {
+      await request(`/api/optimizer/runs/${encodeURIComponent(runId)}/cancel`, { method: "POST" });
+      notify("info", translate("Cancelling after the current batch…"));
+    } catch (error) {
+      addProbeError({ code: "cancel_failed", message: error.message, models: [] });
+    }
+  };
+
+  // 继续一条中断/未完成的评估运行，只重跑服务端记录的 pending 模型。
+  const resumeEvaluationRun = async (run) => {
+    if (!run?.id || busy) return;
+    setBusy("evaluate-all");
+    try {
+      const payload = await request(`/api/optimizer/runs/${encodeURIComponent(run.id)}/resume`, { method: "POST" });
+      const task = evaluationTaskFromRun(payload.run) || {};
+      const total = payload.total ?? task.total ?? 0;
+      setEvaluationTask({
+        ...task,
+        runId: payload.runId,
+        status: "running",
+        total,
+        done: task.done || 0,
+        succeeded: task.succeeded || 0,
+        failed: task.failed || 0,
+        currentModel: null,
+      });
+      setProbeProgress({ done: task.done || 0, total });
+      // 继续后自动回到模型工具页，避免用户以为任务丢了。
+      setActiveTab("labs");
+      notify("info", translate("Evaluation task started"), translate("Continue unfinished models"));
+    } catch (error) {
+      setBusy("");
+      addProbeError({ code: "resume_failed", message: error.message, models: Array.isArray(run.stats?.pending) ? run.stats.pending : [] });
+    }
   };
 
   // 记录一条常驻探针错误；同码同模型集合的错误合并时间而不是无限堆积。
@@ -1779,17 +1850,6 @@ export default function OptimizerClient() {
 
   // 用户手动关闭错误条；错误不会自动消失。
   const removeProbeError = (id) => setProbeErrors((current) => current.filter((entry) => entry.id !== id));
-
-  // 冷却等待：每秒更新剩余秒数，用户取消时立刻结束。
-  const waitProbeCooldown = async (milliseconds) => {
-    const end = Date.now() + milliseconds;
-    while (Date.now() < end) {
-      if (probeCancelRef.current) break;
-      setProbeCooldown(Math.max(1, Math.ceil((end - Date.now()) / 1000)));
-      await new Promise((resolve) => setTimeout(resolve, 1000));
-    }
-    setProbeCooldown(0);
-  };
 
   // 对错误条里受影响的模型重试一次；成功后移除该错误，失败则更新原因。
   const retryProbeTargets = async (entry) => {
@@ -2227,19 +2287,7 @@ export default function OptimizerClient() {
       confirmText: translate("Test unreachable models"),
     });
     if (!confirmed) return;
-    setBusy("evaluate-unreachable");
-    setEvaluatingIds(unreachableIds);
-    request("/api/optimizer/evaluate", { method: "POST", body: JSON.stringify({ models: unreachableIds }) })
-      .then((payload) => {
-        const completionText = `${translate("Evaluation complete")}: ${payload.results?.length || 0} ${translate("results")}${payload.stoppedReason ? `, ${translate("stopped")}: ${payload.stoppedReason}` : ""}`;
-        notify(payload.stoppedReason ? "warning" : "success", completionText);
-        return load({ silent: true });
-      })
-      .catch((error) => addProbeError({ code: "evaluate_unreachable", message: error.message, models: unreachableIds }))
-      .finally(() => {
-        setBusy("");
-        setEvaluatingIds([]);
-      });
+    await runSyncEvaluation(unreachableIds, { busyKey: "evaluate-unreachable", errorCode: "evaluate_unreachable" });
   };
 
   // 屏蔽供应商的可选项：已配置账号的供应商 + 完整模型目录里出现的供应商，去重后按显示名排序。
@@ -2351,8 +2399,8 @@ export default function OptimizerClient() {
     });
   }, [preview?.reasons, quotaTotals, previewOrder]);
 
-  // 运行记录和统计数据。
-  const runs = data?.runs || [];
+  // 运行记录和统计数据；保持数组引用稳定，避免恢复 effect 每次渲染重复触发。
+  const runs = useMemo(() => data?.runs || [], [data?.runs]);
   const assessments = data?.assessments || [];
   const rules = settings?.rules || [];
   // 运行时调度信息在加载占位之后也可安全使用空对象兜底。
@@ -2361,8 +2409,17 @@ export default function OptimizerClient() {
   const ruleHitMap = useMemo(() => new Map((runtime.ruleHits || []).map((item) => [item.id, item])), [runtime.ruleHits]);
   // 最新一条运行中的分析才可能对应当前进程的唯一分析锁。
   const latestRunningAnalysisId = runs.find((run) => run.status === "running" && run.type === "analysis")?.id;
-  // 标签只统计当前进程确实可能在执行的分析；中断遗留记录单独标识。
-  const runningRuns = runs.filter((run) => run.status === "running" && (run.type !== "analysis" || (runtime.analysisRunning && run.id === latestRunningAnalysisId)));
+  // 服务端仍在执行的评估任务 runId；用于区分后台运行和遗留中断。
+  const activeEvaluationRunId = runtime.evaluationRunId || null;
+  // 最近一次「评估全部」任务，用于完成后/中断后的状态展示。
+  const latestBackgroundEvaluationRun = runs.find((run) => run.type === "evaluation" && run.stats?.mode === "all");
+  // 标签只统计当前进程确实可能在执行的任务；中断遗留记录单独标识。
+  const runningRuns = runs.filter((run) => {
+    if (run.status !== "running") return false;
+    if (run.type === "analysis") return runtime.analysisRunning && run.id === latestRunningAnalysisId;
+    if (run.type === "evaluation") return run.id === activeEvaluationRunId;
+    return true;
+  });
 
   // 用供应商 id 在注册表查友好名；模块级 helper 统一处理 id/alias/display.name。
   const getProviderDisplayName = providerDisplayName;
@@ -2380,6 +2437,82 @@ export default function OptimizerClient() {
     }, 5000);
     return () => window.clearInterval(timer);
   }, [activeTab, runtime.analysisRunning, load]);
+
+  // 进入页面/SPA 返回/刷新后，从 runtime 恢复后台评估任务并自动回到模型工具页。
+  useEffect(() => {
+    const runId = runtime.evaluationRunId;
+    if (!runId || restoredEvaluationRunRef.current === runId) return;
+    restoredEvaluationRunRef.current = runId;
+    const run = runs.find((item) => item.id === runId);
+    const task = evaluationTaskFromRun(run) || {
+      runId,
+      status: "running",
+      total: 0,
+      done: 0,
+      succeeded: 0,
+      failed: 0,
+      currentModel: null,
+      pending: [],
+    };
+    setEvaluationTask(task);
+    setProbeProgress({ done: task.done, total: task.total });
+    setEvaluatingIds(task.currentModel ? [task.currentModel] : []);
+    setBusy((current) => current || "evaluate-all");
+    // 返回页面时直接展示进度，避免用户以为任务丢失。
+    setActiveTab("labs");
+  }, [runtime.evaluationRunId, runs]);
+
+  // 轮询后台评估运行：页面内切 tab 不取消，路由离开则由清理终止轮询（服务端任务继续）。
+  useEffect(() => {
+    const runId = evaluationTask?.runId;
+    const status = evaluationTask?.status;
+    if (!runId || status !== "running") return undefined;
+    let cancelled = false;
+    const controller = new AbortController();
+    let timer = null;
+    const tick = async () => {
+      try {
+        const payload = await request(`/api/optimizer/runs/${encodeURIComponent(runId)}`, { signal: controller.signal });
+        if (cancelled) return;
+        const run = payload?.run;
+        // 运行记录暂不可读时继续重试，避免轮询静默停掉。
+        if (!run) {
+          timer = window.setTimeout(tick, 3000);
+          return;
+        }
+        const next = evaluationTaskFromRun(run);
+        setEvaluationTask(next);
+        setEvaluatingIds(next.currentModel ? [next.currentModel] : []);
+        setProbeProgress({ done: next.done, total: next.total });
+        if (run.status === "running") {
+          timer = window.setTimeout(tick, 2000);
+          return;
+        }
+        // 终态：清理忙碌状态并刷新卡片结果。
+        setBusy("");
+        setProbeProgress(null);
+        setEvaluatingIds([]);
+        if (run.status === "completed") {
+          notify("success", `${translate("Evaluation complete")}: ${next.done}/${next.total}${next.skipped ? ` · ${translate("skipped")} ${next.skipped}` : ""}`);
+        } else if (run.status === "interrupted") {
+          notify("warning", translateTemplate("Evaluation interrupted: {done}/{total}; {count} remaining", { done: next.done, total: next.total, count: next.pending.length }));
+        } else {
+          notify("error", translate("Evaluation failed"), localizeServerMessage(run.error) || run.summary || "");
+        }
+        await load({ silent: true });
+      } catch (error) {
+        if (cancelled || error?.name === "AbortError") return;
+        // 网络抖动继续重试，不把任务误判为失败。
+        timer = window.setTimeout(tick, 3000);
+      }
+    };
+    tick();
+    return () => {
+      cancelled = true;
+      controller.abort();
+      if (timer) window.clearTimeout(timer);
+    };
+  }, [evaluationTask?.runId, evaluationTask?.status, load, notify, request]);
 
   // 首次加载中的占位。
   if (loading) {
@@ -2921,14 +3054,23 @@ export default function OptimizerClient() {
             ) : null}
             <div className="space-y-2.5">
               {runs.map((run) => {
-                // 没有分析锁，或不是最新运行记录时，持久化的 running 更可能是中断遗留。
-                const possiblyInterrupted = run.status === "running" && run.type === "analysis" && (!runtime.analysisRunning || run.id !== latestRunningAnalysisId);
+                // 后台评估任务：用 runtime.evaluationRunId 判断是否仍在执行。
+                const isBackgroundEvaluation = run.type === "evaluation" && run.stats?.mode === "all";
+                // 分析看进程内锁；评估看服务端活动 run；其余类型不判中断。
+                const possiblyInterrupted = run.status === "running" && (
+                  run.type === "analysis"
+                    ? (!runtime.analysisRunning || run.id !== latestRunningAnalysisId)
+                    : isBackgroundEvaluation
+                      ? run.id !== activeEvaluationRunId
+                      : false
+                );
                 // 区分“当前没有任务”和“已有更新任务在执行”两种遗留原因。
-                const supersededRunning = possiblyInterrupted && runtime.analysisRunning && run.id !== latestRunningAnalysisId;
+                const supersededRunning = possiblyInterrupted && run.type === "analysis" && runtime.analysisRunning && run.id !== latestRunningAnalysisId;
                 const status = possiblyInterrupted
                   ? { label: "Possibly interrupted", tone: "red" }
                   : RUN_STATUS[run.status] || { label: run.status || "Unknown", tone: "neutral" };
                 const suggestionItems = run.suggestions?.items || [];
+                const pendingEvaluationModels = isBackgroundEvaluation && Array.isArray(run.stats?.pending) ? run.stats.pending : [];
                 return (
                   <details key={run.id} className="group rounded-xl border border-border bg-surface-2/40 px-3 py-2.5">
                     <summary className="cursor-pointer list-none [&::-webkit-details-marker]:hidden">
@@ -2963,13 +3105,24 @@ export default function OptimizerClient() {
                     <div className="mt-3 space-y-2 border-t border-border-subtle pt-3 text-xs text-text-muted">
                       <div className="text-[11px]">{translate("Started:")}{" "}{formatTime(run.startedAt)}{run.finishedAt ? `${translate("; ended:")} ${formatTime(run.finishedAt)}` : null}</div>
                       <div className="break-all text-[11px]">{translate("Run ID:")} {run.id}</div>
-                      {run.status === "running" ? (
+                      {run.status === "running" && run.type === "analysis" ? (
                         <div className={`rounded-lg px-2.5 py-2 leading-5 ${possiblyInterrupted ? "bg-red-500/10 text-red-600" : "bg-amber-500/10 text-amber-700 dark:text-amber-400"}`}>
                           {possiblyInterrupted
                             ? supersededRunning
                               ? translate("A newer analysis run is executing; only one analysis task is allowed per process, so this older record may be an interrupted leftover and can be deleted.")
                               : translate("No analysis task is running in this process; this record may be an interrupted state left after a service restart. Delete the summary or run analysis again.")
                             : translate("While the task is running, wait and refresh; if it stays unfinished for a long time, it may be an interrupted record left after a restart and the summary can be deleted.")}
+                        </div>
+                      ) : null}
+                      {isBackgroundEvaluation ? (
+                        <div className="space-y-1.5">
+                          <div>{translateTemplate("Progress {done}/{total}", { done: run.stats?.done ?? 0, total: run.stats?.total ?? 0 })} · {translate("Failed")} {run.stats?.failed ?? 0}{run.stats?.currentModel ? ` · ${translateTemplate("Current model: {model}", { model: run.stats.currentModel })}` : ""}</div>
+                          {run.stats?.resumedFrom ? <div className="text-[11px]">{translate("Continued from:")} {run.stats.resumedFrom}</div> : null}
+                          {pendingEvaluationModels.length && run.status !== "running" ? (
+                            <Button size="xs" variant="outline" onClick={() => resumeEvaluationRun(run)}>
+                              {translate("Continue unfinished models")} ({pendingEvaluationModels.length})
+                            </Button>
+                          ) : null}
                         </div>
                       ) : null}
                       {run.type === "analysis" ? (
@@ -3343,18 +3496,31 @@ export default function OptimizerClient() {
               <Button variant="outline" loading={busy === "evaluate-unreachable"} onClick={evaluateUnreachable} disabled={busy === "evaluate-unreachable"}>
                 {busy === "evaluate-unreachable" ? translate("Testing…") : translate("Test unreachable models")}
               </Button>
-              {busy === "evaluate-all" && probeProgress ? (
+              {(evaluationTask?.status === "running" || evaluationTask?.status === "starting") && probeProgress ? (
                 <span className="text-[11px] tabular-nums text-text-muted">
                   {translateTemplate("Progress {done}/{total}", { done: probeProgress.done, total: probeProgress.total })}
+                  {evaluationTask?.currentModel ? ` · ${translateTemplate("Current model: {model}", { model: evaluationTask.currentModel })}` : ""}
+                  {evaluationTask?.failed ? ` · ${translate("Failed")} ${evaluationTask.failed}` : ""}
                   {evaluatingIds.length ? ` · ${translateTemplate("Evaluating {count}", { count: evaluatingIds.length })}` : ""}
-                  {probeCooldown ? ` · ${translateTemplate("Cooling down {seconds}s", { seconds: probeCooldown })}` : ""}
                 </span>
               ) : null}
-              {probeCooldown ? (
-                <span className="text-[11px] text-amber-600">{translateTemplate("Rate limited; retrying after {seconds}s", { seconds: probeCooldown })}</span>
+              {busy !== "evaluate-all" && probeProgress ? (
+                <span className="text-[11px] tabular-nums text-text-muted">
+                  {translateTemplate("Progress {done}/{total}", { done: probeProgress.done, total: probeProgress.total })}
+                </span>
               ) : null}
-              {busy === "evaluate-all" ? (
-                <Button size="sm" variant="ghost" onClick={cancelEvaluateAll}>{translate("Cancel")}</Button>
+              {evaluationTask?.status === "running" || evaluationTask?.status === "starting" ? (
+                <Button size="sm" variant="ghost" onClick={cancelEvaluationTask}>{translate("Cancel")}</Button>
+              ) : null}
+              {(!evaluationTask || (evaluationTask.status !== "running" && evaluationTask.status !== "starting")) && latestBackgroundEvaluationRun && latestBackgroundEvaluationRun.status !== "running" ? (
+                <span className="flex flex-wrap items-center gap-2 text-[11px] text-text-muted">
+                  <span>{translate(RUN_STATUS[latestBackgroundEvaluationRun.status]?.label || latestBackgroundEvaluationRun.status)}: {latestBackgroundEvaluationRun.stats?.done ?? 0}/{latestBackgroundEvaluationRun.stats?.total ?? 0}</span>
+                  {Array.isArray(latestBackgroundEvaluationRun.stats?.pending) && latestBackgroundEvaluationRun.stats.pending.length ? (
+                    <Button size="xs" variant="outline" onClick={() => resumeEvaluationRun(latestBackgroundEvaluationRun)}>
+                      {translate("Continue unfinished models")} ({latestBackgroundEvaluationRun.stats.pending.length})
+                    </Button>
+                  ) : null}
+                </span>
               ) : null}
               <span className="text-[11px] leading-5 text-text-muted">{translate("One lightweight text request per selected model; results update on the same cards.")}</span>
             </div>
