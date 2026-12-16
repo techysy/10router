@@ -1,0 +1,175 @@
+#!/usr/bin/env node
+/**
+ * open-sse 边界检查（白名单闸门）。
+ *
+ * 规则：相对基线分支，open-sse/ 只允许出现白名单内的差异。白名单外的新增、修改、
+ * 删除、重命名一律视为越界，脚本以非 0 退出，用来挡住「顺手改引擎」的提交。
+ *
+ * 检查三个来源（取并集，避免只查已提交内容而漏掉工作区）：
+ *   1. 已提交：git diff --name-only <base>...HEAD -- open-sse
+ *   2. 工作区：git diff --name-only <merge-base> -- open-sse（含 staged + unstaged）
+ *   3. 未跟踪：git ls-files --others --exclude-standard -- open-sse
+ *
+ * 用法：
+ *   node scripts/check-open-sse-boundary.mjs                 # 基线 origin/main
+ *   node scripts/check-open-sse-boundary.mjs --base main
+ *   node scripts/check-open-sse-boundary.mjs --help
+ *
+ * 退出码：0 = 通过；1 = 存在白名单外差异；2 = 基线无法解析 / git 调用失败。
+ */
+import { execFileSync } from "node:child_process";
+import { fileURLToPath } from "node:url";
+import process from "node:process";
+
+/** 白名单：唯一允许与 origin/main 存在差异的 open-sse 文件。 */
+export const OPEN_SSE_WHITELIST = [
+  "open-sse/services/optimizerPolicy.js",
+  "open-sse/services/optimizerProviderAliases.js",
+  "open-sse/services/modelRateLimitCooldown.js",
+  "open-sse/services/prefilterTrace.js",
+  "open-sse/services/combo.js",
+];
+
+const DEFAULT_BASE = "origin/main";
+const SCOPE = "open-sse";
+const TAG = "[open-sse boundary]";
+
+// 约束文档自身不属于引擎代码：它随约束一起演进，不能因为「说明规则」而判自己违规。
+// 除这一条外，open-sse/ 下所有文件都受白名单约束。
+export const BOUNDARY_DOC_EXEMPT = ["open-sse/AGENTS.md"];
+
+function usage() {
+  return [
+    "open-sse 边界检查",
+    "",
+    "用法: node scripts/check-open-sse-boundary.mjs [--base <ref>]",
+    "",
+    "  --base <ref>   比较基线，默认 origin/main",
+    "  -h, --help     显示本帮助",
+    "",
+    "允许的差异（白名单）：",
+    ...OPEN_SSE_WHITELIST.map((file) => `  - ${file}`),
+    "",
+    "豁免（约束文档本身，非引擎代码）：",
+    ...BOUNDARY_DOC_EXEMPT.map((file) => `  - ${file}`),
+  ].join("\n");
+}
+
+function parseArgs(argv) {
+  const options = { base: DEFAULT_BASE, help: false };
+  for (let i = 0; i < argv.length; i++) {
+    const arg = argv[i];
+    if (arg === "-h" || arg === "--help") {
+      options.help = true;
+      continue;
+    }
+    if (arg === "--base") {
+      const value = argv[i + 1];
+      if (!value || value.startsWith("-")) throw new Error("--base 需要一个 ref 参数");
+      options.base = value;
+      i++;
+      continue;
+    }
+    if (arg.startsWith("--base=")) {
+      options.base = arg.slice("--base=".length);
+      continue;
+    }
+    throw new Error(`未知参数: ${arg}`);
+  }
+  return options;
+}
+
+function git(cwd, args) {
+  return execFileSync("git", args, { cwd, encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] }).trim();
+}
+
+function splitLines(text) {
+  return text ? text.split("\n").map((line) => line.trim()).filter(Boolean) : [];
+}
+
+function main() {
+  const options = parseArgs(process.argv.slice(2));
+  if (options.help) {
+    console.log(usage());
+    return 0;
+  }
+
+  const repoRoot = git(process.cwd(), ["rev-parse", "--show-toplevel"]);
+
+  let baseSha;
+  try {
+    baseSha = git(repoRoot, ["rev-parse", "--verify", "--quiet", `${options.base}^{commit}`]);
+  } catch {
+    console.error(`${TAG} 无法解析基线 '${options.base}'。`);
+    console.error(`${TAG} 先确认它存在：git rev-parse --verify ${options.base}；远端分支需要先 git fetch origin。`);
+    return 2;
+  }
+
+  let mergeBase;
+  try {
+    mergeBase = git(repoRoot, ["merge-base", options.base, "HEAD"]);
+  } catch {
+    console.error(`${TAG} '${options.base}' 与 HEAD 没有共同祖先，无法做三点比较。`);
+    return 2;
+  }
+
+  const changed = new Map();
+  const add = (files, source) => {
+    for (const file of files) {
+      const record = changed.get(file) || { sources: new Set() };
+      record.sources.add(source);
+      changed.set(file, record);
+    }
+  };
+
+  try {
+    add(splitLines(git(repoRoot, ["diff", "--name-only", `${options.base}...HEAD`, "--", SCOPE])), "committed");
+    add(splitLines(git(repoRoot, ["diff", "--name-only", mergeBase, "--", SCOPE])), "working-tree");
+    add(splitLines(git(repoRoot, ["ls-files", "--others", "--exclude-standard", "--", SCOPE])), "untracked");
+  } catch (error) {
+    console.error(`${TAG} git 调用失败: ${error?.message || error}`);
+    return 2;
+  }
+
+  const whitelist = new Set(OPEN_SSE_WHITELIST);
+  const exempt = new Set(BOUNDARY_DOC_EXEMPT);
+  const violations = [...changed.keys()].filter((file) => !whitelist.has(file) && !exempt.has(file)).sort();
+  const allowed = [...changed.keys()].filter((file) => whitelist.has(file)).sort();
+  const skippedDocs = [...changed.keys()].filter((file) => exempt.has(file)).sort();
+
+  console.log(`${TAG} base=${options.base} (${baseSha.slice(0, 8)}) merge-base=${mergeBase.slice(0, 8)}`);
+  console.log(`${TAG} 白名单 ${OPEN_SSE_WHITELIST.length} 个文件；当前差异 ${changed.size} 个`);
+
+  for (const file of allowed) {
+    console.log(`  ~ ${file}  (${[...changed.get(file).sources].join(", ")})`);
+  }
+  for (const file of skippedDocs) {
+    console.log(`  = ${file}  (豁免：约束文档)`);
+  }
+
+  if (violations.length === 0) {
+    console.log(`${TAG} PASS：open-sse/ 没有白名单外差异。`);
+    return 0;
+  }
+
+  console.error(`${TAG} FAIL：检测到 ${violations.length} 个白名单外差异：`);
+  for (const file of violations) {
+    console.error(`  ! ${file}  (${[...changed.get(file).sources].join(", ")})`);
+  }
+  console.error(`${TAG} open-sse/ 只允许这些文件存在差异：`);
+  for (const file of OPEN_SSE_WHITELIST) console.error(`  - ${file}`);
+  console.error(`${TAG} 白名单外改动必须先出书面方案、说明为何不能在 src/sse 宿主层实现，并经用户确认（见根 AGENTS.md §1）。`);
+  return 1;
+}
+
+const isDirectRun = process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1];
+if (isDirectRun) {
+  let code;
+  try {
+    code = main();
+  } catch (error) {
+    console.error(`${TAG} ${error?.message || error}`);
+    code = 2;
+  }
+  process.exit(code);
+}

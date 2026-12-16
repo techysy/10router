@@ -2,6 +2,39 @@
 
 Provider-agnostic SSE engine: one OpenAI-style request → any provider (LLM chat, image, embedding, tts, stt, search), streamed back in the client's format.
 
+## Boundary: this directory is whitelist-locked (hard rule)
+
+`open-sse/` is the provider-agnostic engine; `src/` is the host that drives it. The two must not
+bleed into each other, so **diff against `origin/main` is capped to an explicit whitelist**:
+
+```
+open-sse/services/optimizerPolicy.js
+open-sse/services/optimizerProviderAliases.js
+open-sse/services/modelRateLimitCooldown.js
+open-sse/services/prefilterTrace.js
+open-sse/services/combo.js
+```
+
+Check it with `npm run check:open-sse` (→ `scripts/check-open-sse-boundary.mjs`, accepts
+`--base <ref>`, default `origin/main`). It exits non-zero on any other file added, modified or
+deleted under `open-sse/`, and it also covers the working tree and untracked files.
+
+Anything outside that list requires **all three**, in order:
+
+1. a written proposal (file, change, reason);
+2. why it cannot be done in the `src/sse` host layer (capability/timing only — convenience is not a reason);
+3. explicit user sign-off before the commit.
+
+Never do any of these:
+
+- resolve a conflict by taking one side's whole file (`git checkout --theirs`, pasting an old copy);
+- ship "restore code" / "revert to upstream implementation" mass-rollback commits — they silently
+  erase engine-side fixes;
+- `git merge` / `git cherry-pick` an upstream or sibling branch that touches `open-sse/`.
+
+Inside the whitelist, still change only what the task needs: no reformatting, import reordering or
+comment rewording.
+
 ## Request lifecycle (chat)
 
 `handlers/chatCore.js` → `services/model.js` `parseModel` (resolve `provider/model`) → **pre-translate hooks** (`rtk/` tool_result compress, `rtk/headroom.js` proxy compress, `rtk/caveman.js` system inject — all fail-open) → `executors/index.js` `getExecutor(provider)` → `translator/index.js` `translateRequest` (client format → provider format) → `executor.execute()` (streams upstream) → `translateResponse` (provider chunks → client format) → SSE out.
@@ -38,3 +71,13 @@ Provider-agnostic SSE engine: one OpenAI-style request → any provider (LLM cha
 - `registry/index.js` is an auto-generated static import list; regenerate it (don't hand-edit) after adding a `registry/{id}.js`. REGISTRY_TEMPLATE is excluded by design.
 - Special binary/protobuf formats (kiro EventStream, cursor protobuf, commandcode NDJSON) don't round-trip through OpenAI — handle in their executor.
 - `rtk/` + `headroom.js` mutate the request body in-place and are **fail-open**: any error returns null and leaves the body untouched — never throw out of them. RTK skips `is_error`/`status:"error"` tool results to preserve traces.
+
+## Pre-commit checklist
+
+1. `npm run check:open-sse` — boundary gate; a non-zero exit means a non-whitelisted file changed.
+2. `npx eslint .` from the repo root.
+3. `cd tests && npx vitest run unit/<touched-area>.test.js` — targeted suites only.
+4. Regression judgement: `node tests/__baseline__/verify-no-regression.mjs <results.json>`
+   (the full suite is not expected to be green).
+5. Provider registry / alias / OAuth URL changes: re-run the `tests/__baseline__/verify-*.mjs`
+   baselines and `node scripts/audit-capabilities.mjs --check`.
