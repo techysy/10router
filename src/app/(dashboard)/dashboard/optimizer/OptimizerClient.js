@@ -848,8 +848,69 @@ function ScoreLegend() {
   );
 }
 
+// 供应商分组头的三态全选：只处理当前分组内可见且可选的模型，limit 为每供应商上限（0 表示不限制）。
+function ProviderTriState({ provider, ids, selected, onChange, limit = 0 }) {
+  // 受控复选框需要手动同步 indeterminate，checked 只能表达全选/未选。
+  const inputRef = useRef(null);
+  // 已选用集合判断，避免分组较大时反复 includes。
+  const selectedSet = useMemo(() => new Set(selected), [selected]);
+  // 当前分组内已选数量只统计可见模型，搜索过滤后不会把分组外选择算进来。
+  const selectedCount = ids.reduce((count, id) => count + (selectedSet.has(id) ? 1 : 0), 0);
+  // 全部可见模型都选中才算全选；空分组不显示选中态。
+  const allChecked = ids.length > 0 && selectedCount === ids.length;
+  // 有选择但不是全部时显示半选。
+  const indeterminate = selectedCount > 0 && !allChecked;
+  // 每供应商上限：大于 0 时参与限制并在分组头显示 已选 N/上限。
+  const capped = limit > 0;
+  // 已超过上限（例如逐个手动勾选）时用警示色，全选不会再追加。
+  const overLimit = capped && selectedCount > limit;
+  // 同步半选状态；jsdom 与浏览器都通过 DOM 属性表达 indeterminate。
+  useEffect(() => {
+    if (inputRef.current) inputRef.current.indeterminate = indeterminate;
+  }, [indeterminate]);
+  // 全选/取消全选：只增删当前分组内可见的模型，保留其它分组和搜索范围外的选择。
+  const toggle = () => {
+    if (allChecked) {
+      const visible = new Set(ids);
+      onChange(selected.filter((id) => !visible.has(id)));
+      return;
+    }
+    // 已选保持不变，按可见顺序补足到上限；达到上限后不再追加，避免假装全选。
+    const next = [...selected];
+    let count = selectedCount;
+    for (const id of ids) {
+      if (selectedSet.has(id)) continue;
+      if (capped && count >= limit) break;
+      next.push(id);
+      count += 1;
+    }
+    onChange(next);
+  };
+  // 全选控件的可读名称包含供应商显示名，便于逐组操作和测试定位。
+  const label = translateTemplate("Select all models of {provider}", { provider: providerDisplayName(provider) });
+  return (
+    <span className="inline-flex shrink-0 items-center gap-1">
+      <input
+        ref={inputRef}
+        type="checkbox"
+        className="size-3.5 shrink-0 accent-brand-500"
+        checked={allChecked}
+        onChange={toggle}
+        aria-label={label}
+        title={capped && selectedCount >= limit ? translateTemplate("Provider limit reached: at most {limit} models per provider", { limit }) : label}
+        data-provider-select={provider}
+      />
+      {capped ? (
+        <span className={`rounded px-1 py-0.5 tabular-nums text-[10px] ${overLimit ? "bg-amber-500/10 text-amber-600" : "text-text-muted"}`} title={translateTemplate("Selected {selected}/{limit}", { selected: selectedCount, limit })}>
+          {translateTemplate("Selected {selected}/{limit}", { selected: selectedCount, limit })}
+        </span>
+      ) : null}
+    </span>
+  );
+}
+
 // 按供应商分组的紧凑模型网格：探针、手动勾选和适配器候选共用，去掉列表内部滚动条。
-function GroupedModelGrid({ items, emptyText, renderItem, columns = "sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4", renderGroupHeader, sortGroups }) {
+function GroupedModelGrid({ items, emptyText, renderItem, columns = "sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4", renderGroupHeader, renderGroupSelect, sortGroups }) {
   // 按供应商分组并保持稳定排序。
   const groups = useMemo(() => {
     const map = new Map();
@@ -871,6 +932,8 @@ function GroupedModelGrid({ items, emptyText, renderItem, columns = "sm:grid-col
       {groups.map(([provider, list]) => (
         <div key={provider} data-provider-group={provider}>
           <div className="mb-1 flex items-center gap-2 text-[11px] text-text-muted">
+            {/* 供应商级三态全选由调用方决定可选范围与上限。 */}
+            {renderGroupSelect ? renderGroupSelect(provider, list) : null}
             {/* 分组标题统一用注册表友好显示名，与当前供应商策略、规则下拉保持一致。 */}
             <span className="font-medium text-text-main">{providerDisplayName(provider)}</span>
             {/* 分组计数只统计启用模型；展示已禁用项时用 启用/总数 标明。 */}
@@ -889,7 +952,7 @@ function GroupedModelGrid({ items, emptyText, renderItem, columns = "sm:grid-col
 }
 
 // 可搜索的模型多选列表，评估和组合工作台各自维护独立勾选。
-function ModelPicker({ models, selected, onChange, onEditScore }) {
+function ModelPicker({ models, selected, onChange, onEditScore, maxPerProvider = 0 }) {
   // 搜索词只影响当前可见项，不影响已选模型。
   const [query, setQuery] = useState("");
   // 规范化搜索关键词。
@@ -913,7 +976,7 @@ function ModelPicker({ models, selected, onChange, onEditScore }) {
     onChange([...new Set([...selected, ...visibleIds])]);
   };
   return (
-    <div>
+    <div data-model-picker>
       <div className="relative mb-2">
         <span className="material-symbols-outlined pointer-events-none absolute left-2.5 top-1/2 -translate-y-1/2 text-[16px] text-text-muted">search</span>
         <input
@@ -935,9 +998,16 @@ function ModelPicker({ models, selected, onChange, onEditScore }) {
           <button type="button" className="hover:text-text-main" onClick={() => onChange([])} disabled={!selected.length}>{translate("Clear")}</button>
         </div>
       </div>
+      {/* 上限口径与生成请求一致：预览按每供应商上限裁剪，分组全选不会假装选中超出部分。 */}
+      {maxPerProvider > 0 ? (
+        <p className="mb-2 text-[10px] leading-4 text-text-muted">{translateTemplate("Each provider allows at most {limit} models; manually disabled or probe-confirmed unavailable models never enter the preview.", { limit: maxPerProvider })}</p>
+      ) : null}
       <GroupedModelGrid
         items={filtered}
         emptyText={translate("No matching models. Try a different search term.")}
+        renderGroupSelect={(provider, list) => (
+          <ProviderTriState provider={provider} ids={list.map((model) => model.id)} selected={selected} onChange={onChange} limit={maxPerProvider} />
+        )}
         renderItem={(model) => {
           // 供应商内模型名用于紧凑展示，完整 ID 保留在 title 中。
           const leaf = model.id.split("/").slice(1).join("/") || model.id;
@@ -1872,17 +1942,16 @@ export default function OptimizerClient() {
     if (!nameManuallyEdited) setComboName("");
   };
 
-  // 在创建前手动增减预览成员；只改当前预览，不写任何配置。
-  const togglePreviewModel = (model) => {
+  // 整体替换预览名单；单个勾选和供应商级三态全选共用同一套摘要重算。
+  const updatePreviewModels = (resolveNext) => {
     setPreview((current) => {
       // 没有预览时不做任何修改。
       if (!current) return current;
-      // 判断目标模型当前是否入选；旧响应缺少 selected 字段时以 models 为准。
-      const wasSelected = current.models?.includes(model);
-      // 取消时移除，勾选时追加到名单末尾。
-      const models = wasSelected ? (current.models || []).filter((id) => id !== model) : [...new Set([...(current.models || []), model])];
-      // 同步每条原因的选中状态，控制复选框和样式。
-      const reasons = (current.reasons || []).map((reason) => reason.model === model ? { ...reason, selected: !wasSelected } : reason);
+      // 去重后作为新的创建名单。
+      const models = [...new Set(resolveNext(current.models || []))];
+      // 按新名单同步每条原因的选中状态，控制复选框和样式。
+      const selectedSet = new Set(models);
+      const reasons = (current.reasons || []).map((reason) => ({ ...reason, selected: selectedSet.has(reason.model) }));
       // 按手动调整后的名单重新计算供应商数和相对开销，避免沿用旧摘要。
       const selectedReasons = reasons.filter((reason) => reason.selected);
       const providerCount = new Set(selectedReasons.map((reason) => reason.provider || reason.model)).size;
@@ -1899,6 +1968,11 @@ export default function OptimizerClient() {
       // 返回新预览对象，保留原有证据。
       return { ...current, models, reasons, selectionPolicy };
     });
+  };
+
+  // 在创建前手动增减预览成员；只改当前预览，不写任何配置。
+  const togglePreviewModel = (model) => {
+    updatePreviewModels((models) => models.includes(model) ? models.filter((id) => id !== model) : [...models, model]);
   };
 
   // 生成组合预览；档位决定候选分数区间，未指定时沿用当前选择。
@@ -2235,6 +2309,14 @@ export default function OptimizerClient() {
     return Number.isFinite(value) ? value : null;
   };
 
+  // 每供应商上限与生成请求保持一致：输入为空时回退设置默认值，并夹取到 1-8。
+  const comboProviderLimit = useMemo(() => {
+    const raw = Number(comboMaxPerProvider);
+    const fallback = Number(settings?.comboMaxModelsPerProvider);
+    const value = Number.isFinite(raw) && raw > 0 ? raw : fallback;
+    return Number.isFinite(value) && value > 0 ? Math.min(8, Math.max(1, Math.floor(value))) : 2;
+  }, [comboMaxPerProvider, settings?.comboMaxModelsPerProvider]);
+
   // 预览结果排序：供应商按配额总数从多到少，组内按手动序号升序（未填序号排最后），再按分数降序。
   const previewReasonsSorted = useMemo(() => {
     const reasons = preview?.reasons || [];
@@ -2334,7 +2416,7 @@ export default function OptimizerClient() {
     <div className={`flex min-w-0 flex-col gap-5 px-1 sm:px-0 ${dirty ? "pb-20" : ""}`}>
       <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
         <div>
-          <h1 className="text-xl font-semibold tracking-tight text-text-main">{translate("Auto Optimizer")}</h1>
+          <h1 className="text-xl font-semibold tracking-tight text-text-main">{translate("Smart Routing")}</h1>
           <p className="mt-1 max-w-2xl text-xs leading-5 text-text-muted">
             {translate("Adjusts later requests using health status, capability evidence and manual rules; no temporary action rewrites the original combo configuration.")}
           </p>
@@ -3541,6 +3623,7 @@ export default function OptimizerClient() {
                   onEditScore={openScoreEditor}
                   models={modelOptions}
                   selected={workbenchModels}
+                  maxPerProvider={comboProviderLimit}
                   onChange={(next) => {
                     setWorkbenchModels(next);
                     clearPreview();
@@ -3586,7 +3669,7 @@ export default function OptimizerClient() {
               </div>
 
               {preview ? (
-                <div className="space-y-3 rounded-xl border border-border-subtle p-3 text-xs">
+                <div className="space-y-3 rounded-xl border border-border-subtle p-3 text-xs" data-preview-list>
                   {preview.nameError ? <div className="rounded-lg bg-red-500/10 px-2.5 py-2 text-red-600">{localizeServerMessage(preview.nameError)}</div> : null}
                   <div className="flex flex-wrap items-center gap-2 text-text-muted">
                     <Badge tone={preview.models?.length ? "green" : "red"}>{preview.models?.length || 0} {translate("selected models")}</Badge>
@@ -3600,6 +3683,8 @@ export default function OptimizerClient() {
                   ) : null}
                   {/* 生成结果与可达性探针一致：按供应商分组、多行多列，不设内部滚动条，随页面滚动。 */}
                   <p className="text-[10px] leading-4 text-text-muted">{translate("Providers are ordered by quota total; a blank manual order falls back to score. The manual order only affects the preview display.")}</p>
+                  {/* 分组全选沿用每供应商上限，避免把超出上限的候选伪装成会写入的成员。 */}
+                  <p className="text-[10px] leading-4 text-text-muted">{translateTemplate("Each provider allows at most {limit} models in this list; select all keeps extra models unselected.", { limit: comboProviderLimit })}</p>
                   <GroupedModelGrid
                     items={previewReasonsSorted.map((reason) => ({
                       ...reason,
@@ -3607,6 +3692,15 @@ export default function OptimizerClient() {
                     }))}
                     emptyText={translate("No models match the current tier; adjust the tier or candidate scope.")}
                     sortGroups={() => 0}
+                    renderGroupSelect={(provider, list) => (
+                      <ProviderTriState
+                        provider={provider}
+                        ids={list.map((reason) => reason.model)}
+                        selected={preview.models || []}
+                        onChange={(next) => updatePreviewModels(() => next)}
+                        limit={comboProviderLimit}
+                      />
+                    )}
                     renderGroupHeader={(provider) => {
                       const total = providerQuotaTotal(provider);
                       return total != null ? (
