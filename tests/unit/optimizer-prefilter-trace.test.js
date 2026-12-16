@@ -1,0 +1,238 @@
+// 前置过滤解释（prefilter trace）的格式化与生命周期测试；不访问网络与数据库。
+import { beforeEach, describe, expect, it, vi } from "vitest";
+import {
+  MAX_PREFILTER_TRACES,
+  beginTrace,
+  clearTraces,
+  finishTrace,
+  formatCandidateList,
+  formatTrace,
+  getRecentTraces,
+  getTrace,
+  record,
+} from "../../open-sse/services/prefilterTrace.js";
+import { handleComboChat } from "../../open-sse/services/combo.js";
+
+// 每个用例前清空全局 trace 表。
+beforeEach(() => clearTraces());
+
+// 收集 log.info / log.debug 的调用，便于断言“只新增 PREFILTER 行”。
+function collector() {
+  const info = [];
+  const debug = [];
+  return {
+    info: (...args) => info.push(args),
+    debug: (...args) => debug.push(args),
+    warn: () => {},
+    error: () => {},
+    infoCalls: info,
+    debugCalls: debug,
+  };
+}
+
+// 构造成功响应。
+function okResponse() {
+  return new Response(JSON.stringify({ choices: [{ message: { role: "assistant", content: "ok" } }] }), {
+    status: 200,
+    headers: { "content-type": "application/json" },
+  });
+}
+
+// 构造指定状态码的失败响应。
+function failResponse(status) {
+  return new Response(JSON.stringify({ error: { message: `upstream ${status}` } }), {
+    status,
+    headers: { "content-type": "application/json" },
+  });
+}
+
+describe("prefilter trace lifecycle", () => {
+  it("begin 生成唯一短 id，record 覆盖标量并追加尝试", () => {
+    const first = beginTrace({ comboName: "autoModel" });
+    const second = beginTrace({ comboName: "autoModel" });
+    expect(first).not.toBe(second);
+    const trace = record(first, { candidateCount: 3, availableCount: 2, attempt: { model: "p/a", status: 200 } });
+    expect(trace.comboName).toBe("autoModel");
+    expect(trace.candidateCount).toBe(3);
+    expect(trace.attempts).toEqual([{ model: "p/a", status: 200 }]);
+  });
+
+  it("finish 幂等：重复调用只输出一次摘要", () => {
+    const id = beginTrace({ comboName: "c" });
+    const log = collector();
+    expect(finishTrace(id, { outcome: "served", finalModel: "p/a", finalStatus: 200 }, log)).not.toBeNull();
+    expect(finishTrace(id, { outcome: "unavailable", finalStatus: 503 }, log)).toBeNull();
+    const prefilterCalls = log.infoCalls.filter(([tag]) => tag === "PREFILTER");
+    expect(prefilterCalls).toHaveLength(1);
+  });
+
+  it("环形缓冲只保留最近 N 条", () => {
+    for (let i = 0; i < MAX_PREFILTER_TRACES + 5; i++) beginTrace({ comboName: `c${i}` });
+    const recent = getRecentTraces(MAX_PREFILTER_TRACES);
+    expect(recent).toHaveLength(MAX_PREFILTER_TRACES);
+    // 最新的一条排在最前。
+    expect(recent[0].comboName).toBe(`c${MAX_PREFILTER_TRACES + 4}`);
+    // 被淘汰的 id 不再可读。
+    expect(getRecentTraces(MAX_PREFILTER_TRACES).some((trace) => trace.comboName === "c0")).toBe(false);
+  });
+
+  it("未知 id 的 record/finish 都是空操作", () => {
+    expect(record("nope", { candidateCount: 1 })).toBeNull();
+    expect(finishTrace("nope", { outcome: "served" }, collector())).toBeNull();
+    expect(getTrace(null)).toBeNull();
+  });
+});
+
+describe("prefilter trace formatting", () => {
+  it("成功且首个成员就交付时输出单行结果", () => {
+    const id = beginTrace({ comboName: "autoModel", kind: "combo" });
+    record(id, {
+      candidateCount: 3,
+      availableCount: 3,
+      primary: ["trae-cn/deepseek-v4-pro", "quwork/deepseek-v4-pro"],
+      cooling: [],
+      filterEnabled: true,
+    });
+    record(id, { attempt: { model: "trae-cn/deepseek-v4-pro", status: 200 } });
+    const trace = finishTrace(id, { outcome: "served", finalModel: "trae-cn/deepseek-v4-pro", finalStatus: 200 }, collector());
+    const text = formatTrace(trace);
+    expect(text).toContain("req=");
+    expect(text).toContain("combo=autoModel");
+    expect(text).toContain("模型：3 个候选 → 3 个可用");
+    expect(text).toContain("首选：trae-cn/deepseek-v4-pro；备选：quwork/deepseek-v4-pro");
+    expect(text).toContain("第 1 个 trae-cn/deepseek-v4-pro → 200");
+    expect(text).toContain("结果：第 1 个模型 trae-cn/deepseek-v4-pro 成功（200）");
+  });
+
+  it("失败后切换成员时输出切换叙事", () => {
+    const id = beginTrace({ comboName: "autoModel", kind: "combo" });
+    record(id, { candidateCount: 2, availableCount: 2, primary: ["p/a", "q/b"], filterEnabled: true });
+    record(id, { attempt: { model: "p/a", status: 502 } });
+    record(id, { attempt: { model: "q/b", status: 200 } });
+    const trace = finishTrace(id, { outcome: "served", finalModel: "q/b", finalStatus: 200 }, collector());
+    const text = formatTrace(trace);
+    expect(text).toContain("第 1 个 p/a → 502");
+    expect(text).toContain("第 2 个 q/b → 200");
+    expect(text).toContain("第 1 个模型 p/a 失败（502），切到第 2 个 q/b，成功");
+  });
+
+  it("冷却跳过时列出供应商共享冷却与恢复时间", () => {
+    const id = beginTrace({ comboName: "autoModel", kind: "combo" });
+    record(id, {
+      candidateCount: 3,
+      availableCount: 1,
+      primary: ["q/b"],
+      cooling: [{ provider: "p", models: ["p/a", "p/b"], expiresAt: Date.now() + 60000, lastStatus: 502 }],
+      filterEnabled: true,
+    });
+    record(id, { skip: { model: "p/a", reason: "冷却中，60s 后恢复" } });
+    record(id, { attempt: { model: "q/b", status: 200 } });
+    const trace = finishTrace(id, { outcome: "served", finalModel: "q/b", finalStatus: 200 }, collector());
+    const text = formatTrace(trace);
+    expect(text).toContain("冷却 2 个：");
+    expect(text).toContain("p/a、p/b 到");
+    expect(text).toContain("原因 502");
+    // 时间格式固定为 HH:MM:SS。
+    expect(text).toMatch(/\d{2}:\d{2}:\d{2}/);
+    expect(text).toContain("p/a 跳过（冷却中，60s 后恢复）");
+  });
+
+  it("全冷却 fail-open 时标注兜底语义", () => {
+    const id = beginTrace({ comboName: "autoModel", kind: "combo" });
+    record(id, {
+      candidateCount: 2,
+      availableCount: 2,
+      primary: ["p/a"],
+      cooling: [{ provider: "p", models: ["p/a", "p/b"], expiresAt: Date.now() + 1000, lastStatus: 429 }],
+      allCooling: true,
+      fallbackAllowed: true,
+      filterEnabled: true,
+    });
+    record(id, { attempt: { model: "p/a", status: 200 } });
+    const trace = finishTrace(id, { outcome: "served", finalModel: "p/a", finalStatus: 200 }, collector());
+    expect(formatTrace(trace)).toContain("全部冷却，fail-open 恢复原顺序");
+  });
+
+  it("fast_fail 与 filter=off 都有明确说明", () => {
+    const failId = beginTrace({ comboName: "autoModel", kind: "combo" });
+    record(failId, { candidateCount: 2, availableCount: 0, cooling: [{ provider: "p", models: ["p/a", "p/b"], expiresAt: Date.now(), lastStatus: 429 }], filterEnabled: true });
+    const failTrace = finishTrace(failId, { outcome: "fast_fail", finalStatus: 429 }, collector());
+    expect(formatTrace(failTrace)).toContain("全冷却且未启用兜底，直接返回 429（未请求上游）");
+    // 未授权过滤时在标题行标注 filter=off。
+    const offId = beginTrace({ comboName: "autoModel", kind: "combo" });
+    record(offId, { candidateCount: 2, availableCount: 2, filterEnabled: false });
+    const offTrace = finishTrace(offId, { outcome: "decided" }, collector());
+    expect(formatTrace(offTrace)).toContain("filter=off");
+  });
+
+  it("完整候选名单只在 debug 输出中", () => {
+    const id = beginTrace({ comboName: "autoModel" });
+    record(id, { primary: ["p/a"], next: ["q/b"], deferred: ["r/c"] });
+    const trace = finishTrace(id, { outcome: "decided" }, collector());
+    const list = formatCandidateList(trace);
+    expect(list).toContain("首选=p/a");
+    expect(list).toContain("后续=q/b");
+    expect(list).toContain("降权=r/c");
+    // 正常摘要里不出现完整名单。
+    expect(formatTrace(trace)).not.toContain("首选=p/a");
+  });
+
+  it("emit 只调用一次 info 并带 PREFILTER 标签", () => {
+    const id = beginTrace({ comboName: "autoModel" });
+    // 有候选名单时才输出 debug 明细。
+    record(id, { primary: ["p/a"], next: ["q/b"] });
+    const log = collector();
+    finishTrace(id, { outcome: "decided" }, log);
+    const prefilterInfo = log.infoCalls.filter(([tag]) => tag === "PREFILTER");
+    expect(prefilterInfo).toHaveLength(1);
+    expect(prefilterInfo[0][1]).toContain("req=");
+    expect(log.debugCalls.filter(([tag]) => tag === "PREFILTER")).toHaveLength(1);
+  });
+});
+
+describe("prefilter trace combo integration", () => {
+  it("组合换成员后 trace 记录两次尝试与实际交付模型", async () => {
+    const id = beginTrace({ comboName: "autoModel", kind: "combo" });
+    record(id, { candidateCount: 2, availableCount: 2, primary: ["p/a", "q/b"], filterEnabled: true });
+    const log = collector();
+    const attempted = [];
+    const handleSingleModel = vi.fn(async (_body, model) => {
+      attempted.push(model);
+      return model === "p/a" ? failResponse(502) : okResponse();
+    });
+    const response = await handleComboChat({
+      body: { stream: false, messages: [{ role: "user", content: "ping" }] },
+      models: ["p/a", "q/b"],
+      handleSingleModel,
+      log,
+      comboName: "autoModel",
+      comboStrategy: "fallback",
+      comboStickyLimit: 0,
+      modelRateLimitPolicy: { enabled: true, filter: true, baseSeconds: 60, maxSeconds: 3600, prefilterTraceId: id },
+    });
+    expect(response.status).toBe(200);
+    expect(attempted).toEqual(["p/a", "q/b"]);
+    const trace = getTrace(id);
+    expect(trace.outcome).toBe("served");
+    expect(trace.finalModel).toBe("q/b");
+    expect(trace.attempts.map((item) => item.status)).toEqual([502, 200]);
+    // 摘要随交付输出一次。
+    expect(log.infoCalls.filter(([tag]) => tag === "PREFILTER")).toHaveLength(1);
+  });
+
+  it("没有 traceId 时行为不变且不产生 PREFILTER 日志", async () => {
+    const log = collector();
+    const handleSingleModel = vi.fn(async () => okResponse());
+    await handleComboChat({
+      body: { stream: false, messages: [{ role: "user", content: "ping" }] },
+      models: ["p/a"],
+      handleSingleModel,
+      log,
+      comboName: "autoModel",
+      comboStrategy: "fallback",
+      comboStickyLimit: 0,
+      modelRateLimitPolicy: { enabled: true, filter: true, baseSeconds: 60, maxSeconds: 3600 },
+    });
+    expect(log.infoCalls.filter(([tag]) => tag === "PREFILTER")).toHaveLength(0);
+  });
+});

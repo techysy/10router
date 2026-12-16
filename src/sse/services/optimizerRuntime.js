@@ -1,6 +1,7 @@
 // 优化器请求侧内存快照：后台刷新数据库，聊天热路径同步读取。
 import { applyOptimizerPolicy } from "open-sse/services/optimizerPolicy.js";
 import { inspectModelRateLimits, listProviderRateLimits, normalizeRateLimitProvider } from "open-sse/services/modelRateLimitCooldown.js";
+import { beginTrace, finishTrace, record as recordTrace } from "open-sse/services/prefilterTrace.js";
 
 // 使用 global 防止 Next.js 开发热重载产生多份状态。
 if (!global._optimizerRuntimeState) {
@@ -106,8 +107,25 @@ function applyCooldown(result, candidates, context, settings, comboAllowed) {
     backoffMultiplier: settings.rateLimitBackoffMultiplier,
     allowAllCoolingFallback: settings.rateLimitAllowAllCoolingFallback,
   };
+  // 前置过滤解释：开启一条 trace，由组合层补全真实尝试与最终结果。
+  // 只有冷却策略生效时才记录，避免关闭实时冷却时产生无意义的摘要。
+  const traceId = beginTrace({ comboName: context.comboName, kind: context.kind });
+  rateLimitPolicy.prefilterTraceId = traceId;
+  // 组合以外不会进入组合循环，这里直接收尾；组合交给 combo.js 在结束时输出。
+  const finishDecision = () => {
+    if (context.kind !== "combo") finishTrace(traceId, { outcome: "decided" }, null);
+  };
   // 未授权过滤时跳过候选检查，保持原有顺序和零额外开销；记录仍由 enabled 驱动。
   if (!rateLimitPolicy.filter) {
+    recordTrace(traceId, {
+      candidateCount: candidates.length,
+      availableCount: (result.models || candidates).length,
+      primary: (result.primary || []).slice(0, 3),
+      next: (result.models || candidates).slice(1, 3),
+      deferred: (result.excluded || []).map((item) => item.model),
+      filterEnabled: false,
+    });
+    finishDecision();
     return { ...result, rateLimitPolicy, rateLimit: null, rateLimitAllCooling: false, earliestRateLimitRetryAt: null };
   }
   // 检查长期策略处理后的完整候选，保证 fallback 列表也移除冷却模型。
@@ -122,11 +140,32 @@ function applyCooldown(result, candidates, context, settings, comboAllowed) {
   const primary = inspection.fallbackAllowed
     ? result.primary
     : (result.primary || []).filter((model) => !coolingProviders.has(normalizeRateLimitProvider(model)));
+  // 写入决策阶段可解释的数据：候选数、可用数、首选/备选、冷却与降权名单。
+  const tracePatch = {
+    candidateCount: candidates.length,
+    availableCount: inspection.effectiveModels.length,
+    primary: primary.slice(0, 3),
+    next: inspection.effectiveModels.filter((model) => model !== primary[0]).slice(0, 2),
+    cooling: inspection.cooling.map((record) => ({
+      provider: record.provider,
+      models: record.models || [],
+      expiresAt: record.expiresAt,
+      lastStatus: record.lastStatus,
+    })),
+    deferred: (result.excluded || []).map((item) => item.model),
+    allCooling: inspection.allCooling,
+    fallbackAllowed: inspection.fallbackAllowed,
+    filterEnabled: true,
+  };
   // 没有任何冷却命中时保留长期策略的数组引用，维持原有 fail-open 和测试契约。
   if (!inspection.cooling.length) {
+    recordTrace(traceId, tracePatch);
+    finishDecision();
     return { ...result, rateLimitPolicy, rateLimit: inspection, rateLimitAllCooling: false, earliestRateLimitRetryAt: null };
   }
   // 返回带冷却详情的新结果，供聊天层快速失败和状态展示。
+  recordTrace(traceId, tracePatch);
+  finishDecision();
   return {
     ...result,
     models: inspection.effectiveModels,
