@@ -73,9 +73,13 @@ function createHistoryBucket(key, provider, model) {
 }
 
 // 将一天的解析结果转换为跨天桶，并直接从事件构建类别分钟统计。
-function addParsedDay(modelMap, parsed) {
+// minTimestampMinute：小时窗口的截止分钟（"YYYY-MM-DDTHH:mm"）；传入时只统计
+// 该分钟之后且带明确时间的事件，用于"最近 1/2/4/8/12 小时"的短窗口分析。
+function addParsedDay(modelMap, parsed, minTimestampMinute = null) {
   // 只遍历去重、合并后的事件，避免聚合桶和事件重复计数。
   for (const event of parsed.events) {
+    // 短窗口模式下：没有时间戳或早于截止分钟的事件一律不计入，防止旧数据混入。
+    if (minTimestampMinute && (!event.timestamp || String(event.timestamp).slice(0, 16) < minTimestampMinute)) continue;
     // 没有完整模型的事件无法生成模型策略；缺少时间只影响近期统计，不影响历史总计。
     if (!event.key || !event.provider || !event.model) continue;
     // 获取或创建跨天桶。
@@ -186,9 +190,13 @@ export function buildHistoryStrategy(options = {}) {
     if (item.lastSeen && (!latest || item.lastSeen > latest)) return item.lastSeen;
     return latest;
   }, null);
-  // 计算最近 24 小时的截止时间。
+  // 近期窗口大小：小时级分析由 scanHistoryStrategy 传入对应窗口，天级保持 24 小时口径。
+  const recentWindowMs = Number(options.recentWindowMs) > 0 ? Number(options.recentWindowMs) : 24 * 60 * 60 * 1000;
+  // 近期窗口的中文名称，用于摘要和方法说明。
+  const recentWindowLabel = options.recentWindowLabel || "最近 24 小时";
+  // 计算近期窗口的截止时间。
   const newestMilliseconds = newestAt ? Date.parse(newestAt) : NaN;
-  const cutoff = Number.isFinite(newestMilliseconds) ? new Date(newestMilliseconds - 24 * 60 * 60 * 1000).toISOString() : null;
+  const cutoff = Number.isFinite(newestMilliseconds) ? new Date(newestMilliseconds - recentWindowMs).toISOString() : null;
   const cutoffMinute = cutoff ? cutoff.slice(0, 16) : null;
   // 保存按供应商聚合后的候选；同一供应商的多个模型必须合并成一条策略。
   const providerMap = new Map();
@@ -297,7 +305,7 @@ export function buildHistoryStrategy(options = {}) {
       continue;
     }
     // 生成通俗的证据摘要，明确这是供应商级日志信号而不是成功率。
-    const summary = `供应商 ${provider} 的所选日志中有 ${metrics.rateLimits} 次限流、${metrics.queues} 次排队/锁定、${metrics.quotas} 次额度异常、${metrics.serverErrors} 次服务端错误；最近 24 小时（以最后一条可识别日志为基准）有 ${metrics.recentSignals} 次明确异常信号。共覆盖该供应商 ${aggregate.models.length} 个模型，策略对该供应商全部模型生效。${choice.action === "observe" ? "建议先观察或检查网络、账号状态，不直接改变排序。" : "建议在有其他可用模型时降低该供应商的优先级；全部候选不可用时仍会保留兜底。"}`;
+    const summary = `供应商 ${provider} 的所选日志中有 ${metrics.rateLimits} 次限流、${metrics.queues} 次排队/锁定、${metrics.quotas} 次额度异常、${metrics.serverErrors} 次服务端错误；${recentWindowLabel}（以最后一条可识别日志为基准）有 ${metrics.recentSignals} 次明确异常信号。共覆盖该供应商 ${aggregate.models.length} 个模型，策略对该供应商全部模型生效。${choice.action === "observe" ? "建议先观察或检查网络、账号状态，不直接改变排序。" : "建议在有其他可用模型时降低该供应商的优先级；全部候选不可用时仍会保留兜底。"}`;
     // 生成保存到规则中的方法说明。
     const method = `按供应商聚合当前组合成员的明确错误类别；普通 unknown 日志不参与降权。阈值：近期限流/排队至少 3 次，或服务端错误至少 3 次；历史异常未复现只观察。窗口：${options.from || "未知"} 至 ${options.to || "未知"}。`;
     // 构造可编辑的供应商级规则草稿，默认停用，由用户确认后保存启用。
@@ -322,6 +330,8 @@ export function buildHistoryStrategy(options = {}) {
         lastSignalAt: aggregate.lastSignalAt || null,
         maxRetryAfterSeconds: aggregate.maxRetryAfterSeconds || null,
         windowDays: Number(options.days) || null,
+        windowHours: Number(options.windowHours) || null,
+        recentWindowLabel,
         from: options.from || null,
         to: options.to || null,
         generatedAt: options.generatedAt || null,
@@ -356,13 +366,17 @@ export function buildHistoryStrategy(options = {}) {
   // 汇总所有 unknown 行数。
   const unknownEvents = models.reduce((sum, item) => sum + (Number(item.categoryCounts?.unknown) || 0), 0);
   // 生成整体分析摘要；数量口径为“供应商”，与供应商级策略一致。
-  const summary = `已扫描 ${options.files?.length || 0} 个日志日、${options.totalLines || 0} 行日志，覆盖 ${memberships.size} 个当前组合模型、${providerMap.size} 个供应商，生成 ${recommendations.length} 条供应商级可调整建议。带模型身份的 unknown 事件 ${unknownEvents} 次未作为降权依据；现有用量记录只有 ok/success 状态，因此本报告不计算成功率。`;
+  // 主摘要：小时窗口显示小时数，天级窗口显示日志日数，二者只取其一。
+  const scannedRange = options.windowHours ? `最近 ${options.windowHours} 小时` : `${options.files?.length || 0} 个日志日`;
+  const summary = `已扫描 ${scannedRange}、${options.totalLines || 0} 行日志，覆盖 ${memberships.size} 个当前组合模型、${providerMap.size} 个供应商，生成 ${recommendations.length} 条供应商级可调整建议。带模型身份的 unknown 事件 ${unknownEvents} 次未作为降权依据；现有用量记录只有 ok/success 状态，因此本报告不计算成功率。`;
   // 返回可展示、可采纳的完整结果。
   return {
     summary,
     from: options.from || null,
     to: options.to || null,
     days: Number(options.days) || null,
+    hours: Number(options.windowHours) || null,
+    recentWindowLabel,
     generatedAt: options.generatedAt || null,
     newestLogAt: newestAt,
     recentWindowStart: cutoff,
@@ -377,16 +391,20 @@ export function buildHistoryStrategy(options = {}) {
       "同一供应商的多个模型日志会合并成一条供应商级策略，不再一个模型一条规则。",
       "只分析当前组合中的模型，不会从日志里挑选无关供应商。",
       "限流、排队、额度、服务端、网络和授权分别计数；unknown 不参与降权。",
-      "“最近 24 小时”以本窗口最后一条可识别日志为基准，不依赖电脑当前时间。",
+      `“${recentWindowLabel}”以本窗口最后一条可识别日志为基准，不依赖电脑当前时间。`,
       "建议加入后默认停用；可以逐条修改动作、强度和生效组合，保存后才进入路由。",
     ],
   };
 }
 
-// 读取最近 N 个有归档文件的日志日，逐日解析且不删除任何日志。
+// 读取最近 N 个有归档文件的日志日（或最近 N 小时的事件），逐日解析且不删除任何日志。
 export async function scanHistoryStrategy(options = {}) {
   // 日志目录由调用方注入，默认使用项目数据目录由路由层传入。
   const logDir = options.logDir;
+  // 小时级窗口：1～12 小时；与 days 同时传入时以小时窗口为准。
+  const hours = options.hours != null && Number(options.hours) > 0
+    ? Math.max(1, Math.min(12, Number(options.hours)))
+    : null;
   // 最多读取最近 14 个日志日，防止误传超大范围导致长时间阻塞。
   const days = Math.max(1, Math.min(14, Number(options.days) || 3));
   // 组合数据用于限定候选范围。
@@ -401,13 +419,18 @@ export async function scanHistoryStrategy(options = {}) {
     if (error?.code === "ENOENT") fileNames = [];
     else throw error;
   }
-  // 取最新的 N 个日志日，而不是按电脑日期跳过没有日志的日期。
-  const selectedFiles = fileNames.slice(-days);
+  // 小时窗口最多跨 2 个自然日（12 小时 + 本地日切），读最近 2 个归档足够覆盖。
+  const selectedFiles = hours ? fileNames.slice(-2) : fileNames.slice(-days);
   // 跨天模型聚合。
   const modelMap = new Map();
   // 累计扫描行数和可识别事件数。
   let totalLines = 0;
   let eventCount = 0;
+  // 小时窗口的截止分钟：以生成时间为基准往前推 N 小时，不带该时间的旧行会被过滤。
+  const baseTime = Date.parse(options.generatedAt || new Date().toISOString());
+  const cutoffMinute = hours && Number.isFinite(baseTime)
+    ? new Date(baseTime - hours * 60 * 60 * 1000).toISOString().slice(0, 16)
+    : null;
   // 逐个日志日读取，避免一次把整周原文留在内存中。
   for (const name of selectedFiles) {
     // 读取当天日志；归档只用于分析，不会被修改。
@@ -420,8 +443,8 @@ export async function scanHistoryStrategy(options = {}) {
     // 累加统计。
     totalLines += parsed.stats.totalLines || 0;
     eventCount += parsed.stats.eventCount || 0;
-    // 合并当天模型数据。
-    addParsedDay(modelMap, parsed);
+    // 合并当天模型数据；小时窗口下只保留截止分钟之后的事件。
+    addParsedDay(modelMap, parsed, cutoffMinute);
   }
   // 将模型映射转为数组。
   const models = [...modelMap.values()];
@@ -429,11 +452,14 @@ export async function scanHistoryStrategy(options = {}) {
   const dates = selectedFiles.map((name) => name.match(/app-(\d{4}-\d{2}-\d{2})\.log/)?.[1]).filter(Boolean);
   // 生成时间由调用方注入，便于测试。
   const generatedAt = options.generatedAt || new Date().toISOString();
-  // 生成策略结果。
+  // 生成策略结果；小时窗口下近期统计与扫描窗口保持同一口径。
   return buildHistoryStrategy({
     models,
     combos,
-    days,
+    days: hours ? null : days,
+    windowHours: hours,
+    recentWindowMs: hours ? hours * 60 * 60 * 1000 : null,
+    recentWindowLabel: hours ? `最近 ${hours} 小时` : "最近 24 小时",
     files: selectedFiles,
     totalLines,
     eventCount,

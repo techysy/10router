@@ -172,8 +172,10 @@ async function handleChatRequest(request, clientRawRequest = null) {
     const routerCandidates = optimized.primary;
     // 将冷却状态传给决策卡；普通首选集合中的模型通常没有暂停标记。
     const optimizerRisks = new Map((optimized.excluded || []).map((item) => [item.model, { paused: item.paused, excludedByRule: item.excludedByRule, reasons: item.reasons }]));
-    // 有候选被后置时记录脱敏原因，不打印请求正文。
-    if (optimized.excluded?.length) log.info("OPTIMIZER", `Combo "${modelStr}" deprioritized ${optimized.excluded.length} cooling model(s); fallback preserved`);
+    // 有候选被后置时记录脱敏原因，不打印请求正文；中文输出便于观察优化是否生效。
+    if (optimized.excluded?.length) {
+      log.info("OPTIMIZER", `【自动优化】组合 "${modelStr}" 前置策略降权/冷却 ${optimized.excluded.length} 个模型：${optimized.excluded.map((item) => item.model).join(", ")}；完整候选仍保留兜底`);
+    }
     // 全部候选处于限流冷却且不允许最后兜底时，不调用 router、fusion 或任何上游模型。
     if (optimized.rateLimitAllCooling) return buildRateLimitCoolingResponse(optimized.rateLimit);
 
@@ -213,6 +215,8 @@ async function handleChatRequest(request, clientRawRequest = null) {
     // 首选集合为空说明所有主选模型都在冷却，不再让 router 从空名单中决策；完整 fallback 仍可使用未冷却的后置候选。
     if (comboStrategy === "router" && routerCandidates.length > 0) {
       const routerModel = comboStrategies[modelStr]?.routerModel;
+      // 前置策略优化后的首选集合：输出传给策略决策模型的候选，便于确认优化是否真实生效。
+      log.info("OPTIMIZER", `【自动优化】组合 "${modelStr}" 前置策略优化后传给策略模型 ${routerModel || "（未配置）"} 的候选 ${routerCandidates.length} 个：${routerCandidates.join(", ")}`);
       const picked = await runRouterDecision({
         routerModel,
         body,
@@ -222,7 +226,7 @@ async function handleChatRequest(request, clientRawRequest = null) {
         endpoint: request?.url ? new URL(request.url).pathname : "/v1/chat/completions",
       });
       if (picked) {
-        log.info("CHAT", `Combo "${modelStr}" router → ${picked}`);
+        log.info("CHAT", `【自动优化】组合 "${modelStr}" 策略模型最终选择：${picked}`);
         // Chosen member first, everything else keeps the original order so a
         // member failure still falls through the rest of the combo.
         const ordered = [picked, ...optimizedModels.filter((m) => m !== picked)];
