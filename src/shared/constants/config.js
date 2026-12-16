@@ -74,9 +74,10 @@ export const API_ENDPOINTS = {
 };
 
 export const CONSOLE_LOG_CONFIG = {
-  // 控制台日志与优化器分析共用同一缓冲，容量需覆盖默认分析窗口（5000 行），
-  // 否则导入的外部日志会被环形裁剪，导致分析结果为空。
-  maxLines: 5000,
+  // 官方控制台页只渲染最近 200 行，避免把分析用的大缓冲全部挂到 DOM 上。
+  maxLines: 200,
+  // 内存缓冲需覆盖优化器默认分析窗口（5000 行），否则导入日志会被环形裁剪。
+  bufferMaxLines: 5000,
   pollIntervalMs: 1000,
 };
 

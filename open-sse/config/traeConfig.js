@@ -1,4 +1,4 @@
-﻿// Trae (SOLO remote agent) 上游约束 —— 集中一处，执行器与工具协议共用。
+// Trae (SOLO remote agent) 上游约束 —— 集中一处，执行器与工具协议共用。
 //
 // #212：上游对 initial_message.query 的 content 有硬上限（社区实测 20000 字符，
 // 超限返回 409 / 991210 operation_in_progress）。更麻烦的是**副作用不回滚**：

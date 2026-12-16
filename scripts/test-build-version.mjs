@@ -21,7 +21,6 @@
  * Usage:
  *   node scripts/test-build-version.mjs --check
  *   node scripts/test-build-version.mjs 1.1.0-test.1
- *   node scripts/test-build-version.mjs --dry-run 1.1.0-test.1
  *   node scripts/test-build-version.mjs --revert
  */
 import { execFileSync } from "node:child_process";
@@ -158,11 +157,7 @@ function assertVersionOnlyChanges() {
 }
 
 function main() {
-  // `--dry-run` is a modifier, not the target: drop it before reading the
-  // positional argument so `--dry-run X.Y.Z-test.N` still stamps nothing but
-  // validates X.Y.Z-test.N (not the flag) through every gate.
-  const args = process.argv.slice(2).filter((a) => a !== "--dry-run");
-  const arg = args[0];
+  const [, , arg] = process.argv;
 
   if (!arg || arg === "--check" || arg === "-c") {
     const rows = VERSION_FILES.map((f) => `${f}=${readVersion(f)}`);
@@ -187,16 +182,12 @@ function main() {
   }
 
   const force = process.argv.includes("--force");
-  // Validation-only: run every gate, print what would be stamped, write nothing.
-  // The gate unit test uses this so an accepted round cannot rewrite the checkout
-  // (a tagless clone has no release to reject it at the comparison gate).
-  const dryRun = process.argv.includes("--dry-run");
   let target = arg;
 
   // Auto N+1 bumping: `node scripts/test-build-version.mjs --next [coreVersion]`
   if (arg === "--next" || arg === "-n") {
     const released = lastRelease();
-    let core = args[1] && !args[1].startsWith("-") ? args[1] : "";
+    let core = process.argv[3] && !process.argv[3].startsWith("-") ? process.argv[3] : "";
     if (!core) {
       const base = released || readVersion("package.json");
       const [maj, min, pat] = base.split("-")[0].split(".").map(Number);
@@ -242,10 +233,6 @@ function main() {
   const current = readVersion("package.json");
   if (current === target) {
     console.log(`already stamped ${target}`);
-    process.exit(0);
-  }
-  if (dryRun) {
-    console.log(`[dry-run] would stamp ${current} -> ${target} (${VERSION_FILES.length} files, no writes)`);
     process.exit(0);
   }
   for (const file of ["package.json", "cli/package.json", "desktop/package.json"]) {
