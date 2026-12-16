@@ -9,7 +9,7 @@
   "scripts": {
     "dev": "next dev --port 20128",
     "dev:webpack": "next dev --webpack --port 20128",
-    "build": "node --max-old-space-size=6144 node_modules/next/dist/bin/next build --webpack",
+    "build": "node --max-old-space-size=24576 node_modules/next/dist/bin/next build --webpack",
     "prebuild:fpk": "node scripts/sync-manifest-version.mjs",
     "postbuild": "node scripts/copy-standalone-assets.mjs",
     "postbuild:bun": "node scripts/copy-standalone-assets.mjs",
@@ -30,7 +30,6 @@
     "@dnd-kit/utilities": "^3.2.2",
     "@lobehub/icons": "^5.18.0",
     "@monaco-editor/react": "^4.7.0",
-    "@next/swc-win32-x64-msvc": "^16.5.2",
     "@next/third-parties": "^16.2.9",
     "@node-saml/node-saml": "^5.1.0",
     "@xyflow/react": "^12.10.1",
