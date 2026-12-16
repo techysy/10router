@@ -67,10 +67,11 @@ describe("optimizer runtime recovery", () => {
     expect(allowed.primary).toEqual(["q/a"]);
     expect(allowed.rateLimitAllCooling).toBe(false);
     expect(allowed.rateLimitPolicy.enabled).toBe(true);
-    // 未授权组合保持原顺序，也不启用记录策略。
+    // 未授权组合保持原顺序，但仍记录真实 429：记录只受 rateLimitCooldownEnabled 控制。
     const denied = runtime.optimizeCandidates(["p/a", "p/b", "q/a"], { kind: "combo", comboName: "other", nowMs: now + 1000 });
     expect(denied.models).toEqual(["p/a", "p/b", "q/a"]);
-    expect(denied.rateLimitPolicy.enabled).toBe(false);
+    expect(denied.rateLimitPolicy.enabled).toBe(true);
+    expect(denied.rateLimitPolicy.filter).toBe(false);
     // 适配器仍受独立开关控制。
     const adapterOff = runtime.optimizeCandidates(["p/a", "p/b", "q/a"], { kind: "adapter", nowMs: now + 1000, settings: { enabled: false, rules: [], applyToAdapters: false } });
     expect(adapterOff.models).toEqual(["p/a", "p/b", "q/a"]);
