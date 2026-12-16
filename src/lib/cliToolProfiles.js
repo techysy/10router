@@ -24,6 +24,9 @@ const ALLOWED_ENV_KEYS = [
   "ANTHROPIC_DEFAULT_FABLE_MODEL",
   "ANTHROPIC_DEFAULT_HAIKU_MODEL",
   "CLAUDE_CODE_MAX_CONTEXT_TOKENS",
+  // Compact model override rides ANTHROPIC_CUSTOM_HEADERS (claudeCompact.js);
+  // the gateway strips it before forwarding upstream.
+  "ANTHROPIC_CUSTOM_HEADERS",
 ];
 
 const MAX_ENV_VALUE = 512;
@@ -119,6 +122,9 @@ const MATCH_ENV_KEYS = [
   "ANTHROPIC_DEFAULT_SONNET_MODEL",
   "ANTHROPIC_DEFAULT_FABLE_MODEL",
   "ANTHROPIC_DEFAULT_HAIKU_MODEL",
+  // A compact-model override changes what Apply writes; without this a
+  // switched profile would stop auto-matching its own settings file.
+  "ANTHROPIC_CUSTOM_HEADERS",
 ];
 
 export function matchProfileByEnv(profile, env = {}) {

@@ -1,6 +1,6 @@
-import { getProviderConnections, validateApiKey, updateProviderConnection, getSettings, getProxyPools } from "@/lib/localDb";
+import { getProviderConnections, validateApiKey, updateProviderConnection, getSettings, getProxyPools, getProviderConnectionById } from "@/lib/localDb";
 import { resolveConnectionProxyConfig, pickProxyPoolId } from "@/lib/network/connectionProxy";
-import { formatRetryAfter, checkFallbackError, isModelLockActive, buildModelLockUpdate, getModelLockUntil, channelBlockRemainingMs, isNeedsReauthCooling, NEEDS_REAUTH_STATUS, MODEL_LOCK_ALL, extractQuotaResetMs } from "open-sse/services/accountFallback.js";
+import { formatRetryAfter, checkFallbackError, isModelLockActive, buildModelLockUpdate, getModelLockUntil, channelBlockRemainingMs, isNeedsReauthCooling, NEEDS_REAUTH_STATUS, MODEL_LOCK_ALL, MODEL_LOCK_PREFIX, extractQuotaResetMs } from "open-sse/services/accountFallback.js";
 import { MAX_RATE_LIMIT_COOLDOWN_MS, MAX_QUOTA_COOLDOWN_MS } from "open-sse/config/errorConfig.js";
 import { resolveProviderId, FREE_PROVIDERS } from "@/shared/constants/providers.js";
 import { getUsageForProvider } from "open-sse/services/usage.js";
@@ -1271,5 +1271,109 @@ export async function checkApiKeyModelAccess(apiKey, modelStr) {
     log.warn("AUTH", `API key model access check failed (allowing request): ${e.message}`);
     return null;
   }
+}
+
+/**
+ * Release a 429-limited connection once a fresh usage read proves its quota is
+ * back (reset or bought outside 10Router). Only 429 locks are touched: 401/403,
+ * needs-reauth and soft failures stay put. A new 429 landing during the read
+ * wins — the lock is not clobbered by a stale usage answer.
+ *
+ * @param {string} connectionId
+ * @param {object} usage - result of getUsageForProvider
+ * @param {number} readStartedAt - ms timestamp taken before the usage read
+ * @returns {Promise<boolean>} true when at least one lock was cleared
+ */
+const RATE_LIMIT_STATUS = 429;
+
+// Claude's model-specific weekly windows (e.g. weekly fable (7d)). A lock on
+// claude-fable-* maps to "weekly fable (7d)"; sonnet/opus/haiku map to
+// "weekly sonnet (7d)" etc. when present. Returns true only when the window
+// actually shows capacity — an exhausted model window must keep its lock.
+function isClaudeUsageAvailable(usage, model) {
+  const quotas = usage?.quotas;
+  if (!quotas) return false;
+  if (model == null) {
+    return hasQuotaCapacity(quotas);
+  }
+  const lower = String(model).toLowerCase();
+  const MODEL_WINDOW = {
+    "fable": "weekly fable (7d)",
+    "sonnet": "weekly sonnet (7d)",
+    "opus": "weekly opus (7d)",
+    "haiku": "weekly haiku (7d)",
+  };
+  for (const [fragment, windowName] of Object.entries(MODEL_WINDOW)) {
+    if (lower.includes(fragment)) {
+      const w = quotas[windowName];
+      if (w) return getWindowRemainingPercent(w) > 0; // present: capacity decides
+      // No model-specific window for this family — the general weekly window
+      // covers it, not the sibling family's exhausted window.
+      const general = quotas["weekly (7d)"] || quotas["session (5h)"];
+      return general ? getWindowRemainingPercent(general) > 0 : hasQuotaCapacity(quotas);
+    }
+  }
+  return hasQuotaCapacity(quotas);
+}
+
+function getWindowRemainingPercent(window) {
+  if (!window || typeof window !== "object" || window.unlimited) return null;
+  if (typeof window.remainingPercentage === "number") return window.remainingPercentage;
+  const total = Number(window.total);
+  const used = Number(window.used);
+  if (total > 0 && Number.isFinite(used)) return ((total - used) / total) * 100;
+  return null;
+}
+
+/** True only when at least one measured window and none is exhausted. */
+function hasQuotaCapacity(quotas) {
+  const measured = Object.values(quotas || {}).map(getWindowRemainingPercent).filter((v) => v !== null);
+  return measured.length > 0 && measured.every((v) => v > 0);
+}
+
+/**
+ * Whether the fresh usage read proves the limit behind this lock key is free.
+ * Claude's model-specific weekly windows are matched by lock key; other
+ * providers use their normal quota objects (Codex carries limitReached).
+ */
+function isLockReleasedByUsage(provider, usage, lockKey) {
+  if (provider === "codex") return usage.limitReached === false;
+  if (provider === "claude") {
+    const model = lockKey === MODEL_LOCK_ALL ? null : lockKey.slice(MODEL_LOCK_PREFIX.length);
+    return isClaudeUsageAvailable(usage, model);
+  }
+  return hasQuotaCapacity(usage.quotas);
+}
+
+export async function releaseRateLimitFromUsage(connectionId, usage, readStartedAt) {
+  if (!usage?.quotas || usage.message) return false;
+  // Re-read: a fresh 429 may have landed while the usage call was in flight.
+  const conn = await getProviderConnectionById(connectionId);
+  if (!conn || Number(conn.errorCode) !== RATE_LIMIT_STATUS) return false;
+  if (new Date(conn.lastErrorAt).getTime() > readStartedAt) return false;
+
+  const now = Date.now();
+  const lockKeys = Object.keys(conn).filter((k) => k.startsWith(MODEL_LOCK_PREFIX) && conn[k]);
+  const activeLocks = lockKeys.filter((k) => new Date(conn[k]).getTime() > now);
+  let released;
+  if (activeLocks.length) {
+    released = activeLocks.filter((k) => isLockReleasedByUsage(conn.provider, usage, k));
+    if (released.length === 0) return false;
+  } else {
+    // Locks already expired but the 429 status stayed: clear it only when the
+    // usage read actually proves capacity.
+    if (!isLockReleasedByUsage(conn.provider, usage, MODEL_LOCK_ALL)) return false;
+    released = [];
+  }
+
+  const update = Object.fromEntries(lockKeys
+    .filter((k) => released.includes(k) || !activeLocks.includes(k))
+    .map((k) => [k, null]));
+  if (released.length === activeLocks.length) {
+    Object.assign(update, { testStatus: "active", lastError: null, errorCode: null, lastErrorAt: null, backoffLevel: 0 });
+  }
+  await updateProviderConnection(conn.id, update);
+  log.info("AUTH", `${conn.provider} | usage shows quota available, released ${released.length || "stale"} 429 lock(s) for ${conn.id?.slice(0, 8)}`);
+  return true;
 }
 

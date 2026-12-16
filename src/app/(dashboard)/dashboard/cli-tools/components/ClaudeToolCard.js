@@ -7,9 +7,14 @@ import BaseUrlSelect from "./BaseUrlSelect";
 import ApiKeySelect from "./ApiKeySelect";
 import { matchKnownEndpoint } from "./cliEndpointMatch";
 import { matchProfileByEnv } from "@/lib/cliToolProfiles";
+import { claudeCompactConfig, isValidClaudeCompactModel, readCompactHeaders } from "@/shared/constants/claudeCompact";
 import { translate } from "@/i18n/runtime";
 
 const CLOUD_URL = process.env.NEXT_PUBLIC_CLOUD_URL;
+
+// Compact Model row (Claude Code 2.1.273+): compaction requests route to this
+// model instead of the chat one. Empty = default (same as chat).
+const COMPACT_MODEL = { alias: "compact", name: "Compact Model", placeholder: "Default (same as chat)" };
 
 // Context window presets. UI shows the round number; the value written is nudged
 // down 2K to stay safely under the upstream hard cap.
@@ -72,6 +77,7 @@ export default function ClaudeToolCard({
   };
 
   const configStatus = getConfigStatus();
+  const invalidCompactModel = compactModel !== "" && !isValidClaudeCompactModel(compactModel);
 
   useEffect(() => {
     if (apiKeys?.length > 0 && !selectedApiKey) {
@@ -164,6 +170,7 @@ export default function ClaudeToolCard({
       if (tokenFromFile && apiKeys?.some(k => k.key === tokenFromFile)) {
         setSelectedApiKey(tokenFromFile);
       }
+      setCompactModel(readCompactHeaders(env).model || "");
     }
   }, [claudeStatus, apiKeys, tool.defaultModels, onModelMappingChange]);
 
@@ -211,14 +218,18 @@ export default function ClaudeToolCard({
     if (maxContextTokens) {
       env.CLAUDE_CODE_MAX_CONTEXT_TOKENS = maxContextTokens;
     }
+    if (compactModel && isValidClaudeCompactModel(compactModel)) {
+      const { env: compactEnv } = claudeCompactConfig(compactModel, claudeStatus?.settings || {});
+      Object.assign(env, compactEnv);
+    }
     return env;
   };
 
-  const postClaudeSettings = async (env, exa = exaMcpEnabled, ctx = maxContextTokens) => {
+  const postClaudeSettings = async (env, exa = exaMcpEnabled, ctx = maxContextTokens, compact = compactModel) => {
     const res = await fetch("/api/cli-tools/claude-settings", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ env, exaMcpEnabled: exa, maxContextTokens: ctx }),
+      body: JSON.stringify({ env, exaMcpEnabled: exa, maxContextTokens: ctx, compactModel: compact }),
     });
     const data = await res.json().catch(() => ({}));
     return { ok: res.ok, data };
@@ -229,10 +240,16 @@ export default function ClaudeToolCard({
     setMessage(null);
     try {
       const env = buildEnvFromForm();
+      const changedCompact = compactModel !== (claudeStatus?.compactModel || "");
       const { ok, data } = await postClaudeSettings(env);
       if (ok) {
-        setMessage({ type: "success", text: "Settings applied successfully!" });
-        setClaudeStatus(prev => ({ ...prev, hasBackup: true, settings: { ...prev?.settings, env }, exaMcpEnabled }));
+        setMessage({
+          type: "success",
+          text: changedCompact && compactModel
+            ? translate("Settings applied. Restart Claude Code for the Compact Model change.")
+            : "Settings applied successfully!",
+        });
+        setClaudeStatus(prev => ({ ...prev, hasBackup: true, compactModel: compactModel || "", settings: { ...prev?.settings, env }, exaMcpEnabled }));
       } else {
         setMessage({ type: "error", text: data.error || "Failed to apply settings" });
       }
@@ -255,6 +272,7 @@ export default function ClaudeToolCard({
         setSelectedApiKey("");
         setExaMcpEnabled(false);
         setMaxContextTokens("");
+        setCompactModel("");
         setProfileId("");
       } else {
         setMessage({ type: "error", text: data.error || "Failed to reset settings" });
@@ -286,6 +304,7 @@ export default function ClaudeToolCard({
     setSelectedApiKey(token && apiKeys?.some((k) => k.key === token) ? token : "");
     setMaxContextTokens(profile.maxContextTokens || "");
     setExaMcpEnabled(profile.exaMcpEnabled === true);
+    setCompactModel(readCompactHeaders(env).model || "");
   };
 
   const handleSelectProfile = async (id) => {
@@ -296,7 +315,7 @@ export default function ClaudeToolCard({
     fillFormFromProfile(profile);
     setMessage(null);
     try {
-      const { ok, data } = await postClaudeSettings(profile.env, profile.exaMcpEnabled, profile.maxContextTokens);
+      const { ok, data } = await postClaudeSettings(profile.env, profile.exaMcpEnabled, profile.maxContextTokens, readCompactHeaders(profile.env).model || "");
       if (ok) {
         setClaudeStatus(prev => ({
           ...prev,
@@ -381,7 +400,8 @@ export default function ClaudeToolCard({
   };
 
   const handleModelSelect = (model) => {
-    if (currentEditingAlias) onModelMappingChange(currentEditingAlias, model.value);
+    if (currentEditingAlias === COMPACT_MODEL.alias) setCompactModel(model.value);
+    else if (currentEditingAlias) onModelMappingChange(currentEditingAlias, model.value);
   };
 
   // Generate settings.json content for manual copy
@@ -397,11 +417,14 @@ export default function ClaudeToolCard({
     if (maxContextTokens) {
       env.CLAUDE_CODE_MAX_CONTEXT_TOKENS = maxContextTokens;
     }
+    const compact = compactModel && isValidClaudeCompactModel(compactModel)
+      ? claudeCompactConfig(compactModel, claudeStatus?.settings || {})
+      : {};
 
     return [
       {
         filename: "~/.claude/settings.json",
-        content: JSON.stringify({ hasCompletedOnboarding: true, env }, null, 2),
+        content: JSON.stringify({ hasCompletedOnboarding: true, ...compact, env: { ...env, ...compact.env } }, null, 2),
       },
     ];
   };
@@ -567,6 +590,31 @@ export default function ClaudeToolCard({
                   </div>
                 ))}
 
+                {/* Compact Model (compaction requests only) */}
+                <div className="grid grid-cols-1 gap-1.5 sm:grid-cols-[8rem_auto_1fr_auto] sm:items-center sm:gap-2">
+                  <span className="text-xs font-semibold text-text-main sm:text-right sm:text-sm">{translate("Compact Model")}</span>
+                  <span className="material-symbols-outlined hidden text-text-muted text-[14px] sm:inline">arrow_forward</span>
+                  <div className="relative w-full min-w-0">
+                    <input
+                      type="text"
+                      value={compactModel}
+                      onChange={(e) => setCompactModel(e.target.value)}
+                      placeholder={COMPACT_MODEL.placeholder}
+                      aria-invalid={invalidCompactModel}
+                      className="w-full min-w-0 pl-2 pr-7 py-2 bg-surface rounded border border-border text-xs focus:outline-none focus:ring-1 focus:ring-primary/50 sm:py-1.5"
+                    />
+                    {compactModel && <button onClick={() => setCompactModel("")} className="absolute right-1 top-1/2 -translate-y-1/2 p-0.5 text-text-muted hover:text-red-500 rounded transition-colors" title="Clear"><span className="material-symbols-outlined text-[14px]">close</span></button>}
+                  </div>
+                  <button onClick={() => openModelSelector(COMPACT_MODEL.alias)} disabled={!hasActiveProviders} className={`w-full sm:w-auto rounded border px-2 py-2 text-xs transition-colors sm:py-1.5 whitespace-nowrap sm:shrink-0 ${hasActiveProviders ? "bg-surface border-border text-text-main hover:border-primary cursor-pointer" : "opacity-50 cursor-not-allowed border-border"}`}>{translate("Select Model")}</button>
+                </div>
+                {compactModel !== "" && (
+                  <p className={`text-xs sm:pl-[10rem] ${invalidCompactModel ? "text-red-500" : "text-text-muted"}`} role={invalidCompactModel ? "alert" : undefined}>
+                    {invalidCompactModel
+                      ? translate("Enter a valid model ID or combo name.")
+                      : translate("Claude Code 2.1.273+ sends the conversation to this model for compaction. Choose a trusted model with enough context.")}
+                  </p>
+                )}
+
                 {/* Context Window */}
                 <div className="grid grid-cols-1 gap-1.5 sm:grid-cols-[8rem_auto_1fr_auto] sm:items-center sm:gap-2">
                   <span className="text-xs font-semibold text-text-main sm:text-right sm:text-sm">Context window</span>
@@ -613,13 +661,13 @@ export default function ClaudeToolCard({
               )}
 
               <div className="grid grid-cols-1 gap-2 sm:flex sm:items-center">
-                <Button variant="primary" size="sm" onClick={handleApplySettings} disabled={!hasActiveProviders} loading={applying}>
+                <Button variant="primary" size="sm" onClick={handleApplySettings} disabled={!hasActiveProviders || invalidCompactModel} loading={applying}>
                   <span className="material-symbols-outlined text-[14px] mr-1">save</span>Apply
                 </Button>
                 <Button variant="outline" size="sm" onClick={handleResetSettings} disabled={!claudeStatus?.has10Router} loading={restoring}>
                   <span className="material-symbols-outlined text-[14px] mr-1">restore</span>Reset
                 </Button>
-                <Button variant="ghost" size="sm" onClick={() => setShowManualConfigModal(true)}>
+                <Button variant="ghost" size="sm" disabled={invalidCompactModel} onClick={() => setShowManualConfigModal(true)}>
                   <span className="material-symbols-outlined text-[14px] mr-1">content_copy</span>Manual Config
                 </Button>
               </div>

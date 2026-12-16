@@ -38,22 +38,54 @@ function createSilentWavFile() {
   return new Blob([buffer], { type: "audio/wav" });
 }
 
-async function getInternalHeaders() {
+async function getInternalHeaders(model) {
   let apiKey = null;
+  let restrictedRejection = null;
   try {
     const keys = await getApiKeys();
-    apiKey = keys.find((k) => k.isActive !== false)?.key || null;
-  } catch {}
+    const activeKeys = keys.filter((k) => k.isActive !== false && k.key);
+    // Prefer an unrestricted key. When every active key is restricted, choose
+    // one whose allow list actually matches the requested model — otherwise the
+    // test fails on key access, not on the model, and reports a false negative.
+    const unrestricted = activeKeys.find((k) =>
+      !(Array.isArray(k.allowedModels) && k.allowedModels.length > 0)
+      && !(Array.isArray(k.allowedCombos) && k.allowedCombos.length > 0));
+    if (unrestricted) {
+      apiKey = unrestricted.key;
+    } else {
+      // Lazy: auth.js pulls open-sse/index.js which patches global.fetch; a
+      // static import here would wrap the fetch the dashboard tests stub.
+      const { checkApiKeyModelAccess } = await import("@/sse/services/auth.js");
+      for (const key of activeKeys) {
+        const denied = await checkApiKeyModelAccess(key.key, model);
+        if (denied) restrictedRejection ||= denied;
+        else { apiKey = key.key; break; }
+      }
+    }
+  } catch { /* fall back to loopback/CLI-token auth */ }
 
   const headers = { "Content-Type": "application/json" };
   if (apiKey) headers["Authorization"] = `Bearer ${apiKey}`;
+  else if (restrictedRejection) {
+    // No active key permits this model: surface the access denial directly
+    // rather than issuing a request that would be refused on an arbitrary key.
+    const body = await restrictedRejection.clone().json().catch(() => null);
+    restrictedRejection = body?.error?.message || "No active API key allows this model";
+  }
   headers[CLI_TOKEN_HEADER] = await getConsistentMachineId(CLI_TOKEN_SALT);
-  return headers;
+  return { headers, accessDenied: apiKey ? null : restrictedRejection };
 }
 
 export async function pingModelByKind(model, kind, baseUrl = `http://127.0.0.1:${process.env.PORT || UPDATER_CONFIG.appPort}`) {
-  const headers = await getInternalHeaders();
+  // Match the gateway's chat access rule: a [1m] context marker is not part of
+  // the model id, so it is stripped before checking the key's allow list.
+  const { stripModelContextMarker } = await import("open-sse/utils/modelMarkers.js");
+  const accessModel = kind === "llm" ? stripModelContextMarker(model).model : model;
+  const { headers, accessDenied } = await getInternalHeaders(accessModel);
   const start = Date.now();
+  if (accessDenied) {
+    return { ok: false, latencyMs: 0, error: typeof accessDenied === "string" ? accessDenied : "No active API key allows this model", status: 403 };
+  }
 
   if (kind === "embedding") {
     const res = await fetch(`${baseUrl}/api/v1/embeddings`, {

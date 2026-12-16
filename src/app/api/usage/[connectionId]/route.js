@@ -8,6 +8,8 @@ import { extractEarliestPackageExpiry, extractDisplayPackageExpiry } from "open-
 import { extractConnectionBalance } from "open-sse/services/usage/balanceExtractor.js";
 import { isUnrecoverableRefreshError } from "open-sse/services/tokenRefresh.js";
 import { markConnectionNeedsReauth, NEEDS_REAUTH_MESSAGE } from "@/sse/services/tokenRefresh.js";
+// releaseRateLimitFromUsage lives in auth.js, which pulls tokenRefresh.js; a
+// static import here would form a cycle (auth ← tokenRefresh ← this route).
 import { getExecutor } from "open-sse/executors/index.js";
 import { resolveConnectionProxyConfig } from "@/lib/network/connectionProxy";
 import { createUsageResultCache } from "@/lib/usageResultCache";
@@ -229,8 +231,14 @@ async function computeConnectionUsageUncached(connection, { force = false } = {}
       await updateProviderConnection(connection.id, { apiKey: rawCookie });
     };
 
-    // Fetch usage from provider API
-    let usage = await getUsageForProvider(connection, proxyOptions, { force, onRenewed });
+    // Fetch usage from provider API.
+    // A 429-limited account needs a FRESH read to prove its quota came back
+    // (reset or bought outside 10Router) — the shared 5-min result cache would
+    // hand back the same stale numbers that put the lock on.
+    const isRateLimited = Number(connection.errorCode) === 429;
+    const readOptions = { force: force || isRateLimited, onRenewed };
+    let usage = await getUsageForProvider(connection, proxyOptions, readOptions);
+    const readStartedAt = Date.now();
 
     // If provider returned an auth-expired message instead of throwing,
     // force-refresh token and retry once (OAuth only)
@@ -238,9 +246,20 @@ async function computeConnectionUsageUncached(connection, { force = false } = {}
       try {
         const retryResult = await refreshAndUpdateCredentials(connection, true, proxyOptions);
         connection = retryResult.connection;
-        usage = await getUsageForProvider(connection, proxyOptions, { force, onRenewed });
+        usage = await getUsageForProvider(connection, proxyOptions, readOptions);
       } catch (retryError) {
         console.warn(`[Usage] ${connection.provider}: force refresh failed: ${retryError.message}`);
+      }
+    }
+
+    // A fresh read proving capacity releases the stale 429 lock; 401/403 and
+    // soft failures keep it, and a new 429 landing during this read wins.
+    if (isRateLimited) {
+      try {
+        const { releaseRateLimitFromUsage } = await import("@/sse/services/auth.js");
+        await releaseRateLimitFromUsage(connection.id, usage, readStartedAt);
+      } catch (error) {
+        console.warn(`[Usage] ${connection.provider}: failed to release 429 lock: ${error.message}`);
       }
     }
 
