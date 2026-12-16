@@ -278,13 +278,23 @@ describe("model rate-limit cooldown merge rules", () => {
   });
 
   it("账号锁时长作为退避下限，上游 reset 仍然优先", () => {
-    // 上游没有明确 reset 时用账号锁时长兜底。
+    // 上游没有明确 reset 时用账号锁时长兜底，来源标注为账号锁而不是指数退避。
     const fromLock = recordModelRateLimit("p/a", { ...base, now: T0, status: 429, fallbackMs: 9000 });
     expect(fromLock.cooldownMs).toBe(9000);
-    expect(fromLock.source).toBe("backoff");
+    expect(fromLock.source).toBe("account_lock");
     // 上游给出更长的绝对 reset 时以它为准（并加 250ms 余量）。
     const withReset = recordModelRateLimit("p/b", { ...base, now: T0, status: 429, explicitUntilMs: T0 + 30000, fallbackMs: 9000 });
     expect(withReset.cooldownMs).toBe(30250);
     expect(withReset.source).toBe("retry_after");
+  });
+
+  it("409 且无明确 reset 时来源是 account_lock，不是 backoff", () => {
+    // 并发上限这类 409 没有账号锁，调用方会传一个兜底时长。
+    const record = recordModelRateLimit("p/a", { ...base, now: T0, status: 409, fallbackMs: 30000 });
+    expect(record.source).toBe("account_lock");
+    expect(record.lastStatus).toBe(409);
+    // 组合层自己按退避算出来的窗口仍然标 backoff，两种来源可区分。
+    const backoff = recordModelRateLimit("q/b", { ...base, now: T0, status: 429 });
+    expect(backoff.source).toBe("backoff");
   });
 });

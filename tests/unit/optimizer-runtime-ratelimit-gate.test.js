@@ -163,10 +163,10 @@ describe("optimizer rate-limit record/filter gate", () => {
     expect(adapter.models).toEqual([]);
   });
 
-  it("502 冷却后候选减少，单行摘要直接显示 N→N-1", async () => {
+  it("429 冷却后候选减少，单行摘要直接显示 N→N-1", async () => {
     setOptimizerRuntimeSettings(settings());
-    // 模拟上游 502：账号锁与组合层都会写同一条 provider 级记录。
-    recordModelRateLimit("p/a", { baseSeconds: 60, maxSeconds: 3600, status: 502 });
+    // 模拟上游 429：账号锁与组合层都会写同一条 provider 级记录。
+    recordModelRateLimit("p/a", { baseSeconds: 60, maxSeconds: 3600, status: 429 });
     const optimized = optimizeCandidates(["p/a", "q/b"], { kind: "combo", comboName: "daily" });
     // 前置过滤生效：p 的成员被剔除，只剩 q。
     expect(optimized.models).toEqual(["q/b"]);
@@ -177,7 +177,7 @@ describe("optimizer rate-limit record/filter gate", () => {
     expect(line).toContain("模型：2 个候选 → 1 个可用");
     // 被剔除的成员单独列为跳过段，便于直接看出少了谁。
     expect(line).toContain("跳过：p/a（冷却中");
-    expect(line).toContain("（502）");
+    expect(line).toContain("（429）");
     expect(line).not.toContain("\n");
   });
 });

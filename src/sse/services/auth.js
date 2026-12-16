@@ -1013,11 +1013,13 @@ export async function markAccountUnavailable(connectionId, status, errorText, pr
   return { shouldFallback: true, cooldownMs, channelScope: false, unattributed429: unattributed };
 }
 
-// 账号锁之外再补一条供应商级冷却：429/502 直接算限流，
-// 409 只有明确是 “operation in progress” 时才算，避免把参数错误当成限流。
-const PROVIDER_COOLDOWN_STATUSES = new Set([429, 502]);
-// 上游“同一操作正在进行中”的常见措辞（含下划线/空格/连字符写法）。
-const OPERATION_IN_PROGRESS_PATTERN = /operation[\s_-]*in[\s_-]*progress|already[\s_-]*in[\s_-]*progress/i;
+// 账号锁之外再补一条供应商级冷却：只认明确的限流/并发上限信号。
+// - 429：标准限流；
+// - operation_in_progress：同一操作还在跑（含 409 与部分 502 包装）；
+// - solo_agent_parallel_limit / 991210 / 991502：上游并发额度占满。
+// 普通 5xx 只是这一次失败，不代表供应商限流，不能整组跳过。
+const PROVIDER_COOLDOWN_SIGNAL_PATTERN =
+  /operation[\s_-]*in[\s_-]*progress|already[\s_-]*in[\s_-]*progress|solo_agent_parallel_limit|991210|991502/i;
 
 /**
  * 把一次账号级失败同步到供应商冷却表。
@@ -1029,9 +1031,9 @@ async function recordProviderCooldown({ provider, model, status, errorText, cool
   try {
     const numericStatus = Number(status) || 0;
     if (!provider) return null;
-    // 409 只在错误文本明确表示“操作进行中”时才冷却整个供应商。
-    const operationInProgress = OPERATION_IN_PROGRESS_PATTERN.test(String(errorText || ""));
-    if (!PROVIDER_COOLDOWN_STATUSES.has(numericStatus) && !(numericStatus === 409 && operationInProgress)) return null;
+    // 429 直接算；其余状态码必须有明确的限流/并发上限信号。
+    const hasSignal = PROVIDER_COOLDOWN_SIGNAL_PATTERN.test(String(errorText || ""));
+    if (numericStatus !== 429 && !hasSignal) return null;
     // 总开关关闭时不写任何冷却状态，行为与组合层一致。
     const settings = await getSettings();
     if (settings.rateLimitCooldownEnabled === false) return null;
@@ -1047,8 +1049,8 @@ async function recordProviderCooldown({ provider, model, status, errorText, cool
       errorText,
       // 上游给出的绝对重置时间优先。
       explicitUntilMs: resetsAtMs,
-      // 拿不到明确 reset 时沿用账号锁算出的时长；409 没有账号锁，用短冷却。
-      fallbackMs: Number(cooldownMs) > 0 ? cooldownMs : (numericStatus === 409 ? 30000 : 0),
+      // 拿不到明确 reset 时沿用账号锁算出的时长；409 这类没有账号锁，用 30s 兜底。
+      fallbackMs: Number(cooldownMs) > 0 ? cooldownMs : 30000,
       // 组合层与账号锁可能对同一次 429 各记一次。
       dedupeMs: 5000,
     });
