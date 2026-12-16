@@ -9,7 +9,7 @@ import { APP_CONFIG, UPDATER_CONFIG } from "@/shared/constants/config";
 import { MEDIA_PROVIDER_KINDS } from "@/shared/constants/providers";
 import { useCopyToClipboard } from "@/shared/hooks/useCopyToClipboard";
 import { copyTextToClipboard } from "@/shared/utils/clipboard";
-import { translate } from "@/i18n/runtime";
+import { translate, onLocaleChange } from "@/i18n/runtime";
 import useSettingsStore from "@/store/settingsStore";
 import Button from "./Button";
 import Modal, { ConfirmModal } from "./Modal";
@@ -24,7 +24,7 @@ const navItems = [
   { href: "/dashboard/providers", label: "Providers", icon: "dns" },
   // { href: "/dashboard/basic-chat", label: "Basic Chat", icon: "chat" }, // Hidden
   { href: "/dashboard/combos", label: "Combo & Vision Adapter", icon: "layers" },
-  { href: "/dashboard/optimizer", label: "Auto Optimizer", icon: "auto_graph" },
+  { href: "/dashboard/optimizer", label: "Smart Routing", icon: "auto_graph" },
   { href: "/dashboard/usage", label: "Usage", icon: "bar_chart" },
   { href: "/dashboard/quota", label: "Quota Tracker", icon: "data_usage" },
   { href: "/dashboard/token-saver", label: "Token Saver", icon: "savings" },
@@ -78,9 +78,15 @@ export default function Sidebar({ onClose }) {
   const [isUpdating, setIsUpdating] = useState(false);
   const [shutdownCountdown, setShutdownCountdown] = useState(0);
   const [enableTranslator, setEnableTranslator] = useState(false);
+  // 语言切换时重渲染模块名；该词条来自优化器独立词典，不依赖全局文案观察器。
+  const [, setLocaleVersion] = useState(0);
   const { copied, copy } = useCopyToClipboard(2000);
 
   const INSTALL_CMD = UPDATER_CONFIG.installCmdLatest;
+
+  useEffect(() => onLocaleChange(() => {
+    setLocaleVersion((version) => version + 1);
+  }), []);
 
   useEffect(() => {
     useSettingsStore.getState().fetchSettings().then((data) => {
@@ -252,7 +258,7 @@ export default function Sidebar({ onClose }) {
               >
                 {item.icon}
               </span>
-              <span className="text-sm font-medium">{item.label}</span>
+              <span className="text-sm font-medium">{item.href === "/dashboard/optimizer" ? translate(item.label, "optimizer") : item.label}</span>
             </Link>
           ))}
 

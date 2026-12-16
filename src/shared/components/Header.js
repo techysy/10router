@@ -116,7 +116,7 @@ const getPageInfo = (pathname) => {
     };
   if (pathname.includes("/optimizer"))
     return {
-      title: "Auto Optimizer",
+      title: "Smart Routing",
       description: "Analyze rate limits, optimize routing and evaluate model strengths",
       icon: "auto_graph",
       breadcrumbs: [],
@@ -340,7 +340,7 @@ export default function Header({ onMenuClick, onDesktopMenuClick, showMenuButton
                 </span>
               )}
               <h1 className="text-base lg:text-2xl font-semibold tracking-tight truncate">
-                {translate(title)}
+                {pathname === "/dashboard/optimizer" ? translate(title, "optimizer") : translate(title)}
               </h1>
             </div>
             {description && (
