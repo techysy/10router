@@ -619,5 +619,8 @@
   "Update not allowed": "不允許更新",
   "The combo allowlist constrains AI actions and manual rules only. Clearing it means no combo is optimized by rules; real-time rate-limit cooldown still applies to every combo, so an empty allowlist is not \"cooldown off\".": "組合白名單只約束 AI 動作和手動規則。清空授權表示不最佳化任何組合的規則；即時限流冷卻仍對所有組合生效——空白名單不等於關閉冷卻。",
   "Nothing is authorized: rules and AI actions are off for every combo, but the live rate-limit cooldown filter still applies to all combos. To stop it, turn off the combo candidate master switch or the real-time cooldown switch.": "目前未授權任何組合：規則和 AI 動作對全部組合關閉，但即時限流冷卻過濾仍對所有組合生效。若要停用，請關閉「最佳化組合候選」總開關或「即時冷卻」開關。",
-  "Provider {provider} received a {status} at {time}; current cooldown {seconds}s; source: {source}": "供應商 {provider} 在 {time} 收到 {status}，目前冷卻 {seconds}s，來源：{source}"
+  "Provider {provider} received a {status} at {time}; current cooldown {seconds}s; source: {source}": "供應商 {provider} 在 {time} 收到 {status}，目前冷卻 {seconds}s，來源：{source}",
+  "High confidence": "高置信",
+  "Live rate limit": "實時限流",
+  "The creation list was adjusted manually; the provider count and decision cost below are recalculated from the current selection, and the final creation follows the selected list.": "已手動調整建立名單；以下供應商數與決策開銷依目前勾選重新統計，最終建立以勾選名單為準。"
 }

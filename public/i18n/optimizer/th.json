@@ -42,7 +42,6 @@
   "Authorized": "Authorized",
   "Authorized combo": "Authorized combo",
   "Authorized combos have no model members yet; adjust a combo or switch to manual selection": "Authorized combos have no model members yet; adjust a combo or switch to manual selection",
-  "Auto Optimizer": "Auto Optimizer",
   "Auto analysis off": "Auto analysis off",
   "Auto analysis on": "Auto analysis on",
   "Auto-generate when empty": "Auto-generate when empty",
@@ -450,5 +449,11 @@
   "Update combo {name}": "อัปเดตคอมโบ {name}",
   "Combo updated": "อัปเดตคอมโบแล้ว",
   "Update failed": "อัปเดตไม่สำเร็จ",
-  "Two tiers by composite score: Quick 70–79 and Advanced 80+; Auto accepts both. Models below 70 never enter a combo. Preview never writes until you create or update.": "สองระดับตามคะแนนรวม: เร็ว 70–79 และขั้นสูง 80+ ระดับอัตโนมัติรับทั้งสอง โมเดลต่ำกว่า 70 ไม่เข้าร่วม ตัวอย่างจะไม่บันทึกจนกว่าจะสร้างหรืออัปเดต"
+  "Two tiers by composite score: Quick 70–79 and Advanced 80+; Auto accepts both. Models below 70 never enter a combo. Preview never writes until you create or update.": "สองระดับตามคะแนนรวม: เร็ว 70–79 และขั้นสูง 80+ ระดับอัตโนมัติรับทั้งสอง โมเดลต่ำกว่า 70 ไม่เข้าร่วม ตัวอย่างจะไม่บันทึกจนกว่าจะสร้างหรืออัปเดต",
+  "Enabled": "Enabled",
+  "High confidence": "High confidence",
+  "Live rate limit": "Live rate limit",
+  "Score": "Score",
+  "The creation list was adjusted manually; the provider count and decision cost below are recalculated from the current selection, and the final creation follows the selected list.": "The creation list was adjusted manually; the provider count and decision cost below are recalculated from the current selection, and the final creation follows the selected list.",
+  "Undo this run's request policies": "Undo this run's request policies"
 }

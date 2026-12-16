@@ -42,7 +42,6 @@
   "Authorized": "Authorized",
   "Authorized combo": "Authorized combo",
   "Authorized combos have no model members yet; adjust a combo or switch to manual selection": "Authorized combos have no model members yet; adjust a combo or switch to manual selection",
-  "Auto Optimizer": "Auto Optimizer",
   "Auto analysis off": "Auto analysis off",
   "Auto analysis on": "Auto analysis on",
   "Auto-generate when empty": "Auto-generate when empty",
@@ -450,5 +449,11 @@
   "Update combo {name}": "Mettre à jour le combo {name}",
   "Combo updated": "Combo mis à jour",
   "Update failed": "Échec de la mise à jour",
-  "Two tiers by composite score: Quick 70–79 and Advanced 80+; Auto accepts both. Models below 70 never enter a combo. Preview never writes until you create or update.": "Deux niveaux selon le score composite : Rapide 70–79 et Avancé 80+ ; Automatique accepte les deux. Les modèles sous 70 n'entrent jamais. L'aperçu n'écrit qu'à la création ou mise à jour."
+  "Two tiers by composite score: Quick 70–79 and Advanced 80+; Auto accepts both. Models below 70 never enter a combo. Preview never writes until you create or update.": "Deux niveaux selon le score composite : Rapide 70–79 et Avancé 80+ ; Automatique accepte les deux. Les modèles sous 70 n'entrent jamais. L'aperçu n'écrit qu'à la création ou mise à jour.",
+  "Enabled": "Activé",
+  "High confidence": "High confidence",
+  "Live rate limit": "Live rate limit",
+  "Score": "Score",
+  "The creation list was adjusted manually; the provider count and decision cost below are recalculated from the current selection, and the final creation follows the selected list.": "The creation list was adjusted manually; the provider count and decision cost below are recalculated from the current selection, and the final creation follows the selected list.",
+  "Undo this run's request policies": "Undo this run's request policies"
 }

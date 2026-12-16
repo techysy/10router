@@ -42,7 +42,6 @@
   "Authorized": "Authorized",
   "Authorized combo": "Authorized combo",
   "Authorized combos have no model members yet; adjust a combo or switch to manual selection": "Authorized combos have no model members yet; adjust a combo or switch to manual selection",
-  "Auto Optimizer": "Auto Optimizer",
   "Auto analysis off": "Auto analysis off",
   "Auto analysis on": "Auto analysis on",
   "Auto-generate when empty": "Auto-generate when empty",
@@ -449,5 +448,11 @@
   "Update combo {name}": "조합 {name} 업데이트",
   "Combo updated": "조합이 업데이트되었습니다",
   "Update failed": "업데이트 실패",
-  "Two tiers by composite score: Quick 70–79 and Advanced 80+; Auto accepts both. Models below 70 never enter a combo. Preview never writes until you create or update.": "종합 점수로 두 등급: 빠른 70–79, 고급 80+. 자동은 두 등급을 모두 포함하며 70 미만은 조합에 들어가지 않습니다. 미리보기는 저장하지 않으며 생성 또는 업데이트 시에만 기록합니다."
+  "Two tiers by composite score: Quick 70–79 and Advanced 80+; Auto accepts both. Models below 70 never enter a combo. Preview never writes until you create or update.": "종합 점수로 두 등급: 빠른 70–79, 고급 80+. 자동은 두 등급을 모두 포함하며 70 미만은 조합에 들어가지 않습니다. 미리보기는 저장하지 않으며 생성 또는 업데이트 시에만 기록합니다.",
+  "Enabled": "활성화됨",
+  "High confidence": "High confidence",
+  "Live rate limit": "Live rate limit",
+  "Score": "Score",
+  "The creation list was adjusted manually; the provider count and decision cost below are recalculated from the current selection, and the final creation follows the selected list.": "The creation list was adjusted manually; the provider count and decision cost below are recalculated from the current selection, and the final creation follows the selected list.",
+  "Undo this run's request policies": "Undo this run's request policies"
 }
