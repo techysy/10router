@@ -634,5 +634,12 @@
   "{count} shielded": "已屏蔽 {count} 个",
   "The combo allowlist constrains AI actions and manual rules only. Clearing it means no combo is optimized by rules; real-time rate-limit cooldown still applies to every combo, so an empty allowlist is not \"cooldown off\".": "组合白名单只约束 AI 动作和手动规则。清空授权表示不优化任何组合的规则；实时限流冷却仍对所有组合生效——空白名单不等于关闭冷却。",
   "Nothing is authorized: rules and AI actions are off for every combo, but the live rate-limit cooldown filter still applies to all combos. To stop it, turn off the combo candidate master switch or the real-time cooldown switch.": "当前未授权任何组合：规则和 AI 动作对全部组合关闭，但实时限流冷却过滤仍对所有组合生效。若要停用，请关闭“优化组合候选”总开关或“实时冷却”开关。",
-  "Provider {provider} received a {status} at {time}; current cooldown {seconds}s; source: {source}": "供应商 {provider} 在 {time} 收到 {status}，当前冷却 {seconds}s，来源：{source}"
+  "Provider {provider} received a {status} at {time}; current cooldown {seconds}s; source: {source}": "供应商 {provider} 在 {time} 收到 {status}，当前冷却 {seconds}s，来源：{source}",
+  "Interrupted": "已中断",
+  "Continue unfinished models": "继续未完成模型",
+  "Current model: {model}": "当前模型：{model}",
+  "Evaluation task started": "评估任务已启动",
+  "Evaluation interrupted: {done}/{total}; {count} remaining": "评估已中断：完成 {done}/{total}，剩余 {count} 个模型",
+  "Continued from:": "继续自：",
+  "skipped": "跳过"
 }
