@@ -154,7 +154,8 @@ function formatCooling(cooling = []) {
 }
 
 // 生成“结果”行的自然语言描述，覆盖成功、换成员、失败和快速失败。
-function formatOutcome(trace) {
+// 导出供前置过滤视图复用，避免日志摘要与 UI 两处措辞不一致。
+export function describeOutcome(trace) {
   const attempts = trace.attempts || [];
   const finalModel = trace.finalModel || attempts[attempts.length - 1]?.model || "未知模型";
   if (trace.outcome === "served") {
@@ -211,7 +212,7 @@ export function formatTrace(trace) {
   if (steps.length) lines.push(`  尝试：${steps.join("；")}`);
 
   // 结果行始终输出，便于一眼判断这次请求最终落在哪个模型。
-  lines.push(`  结果：${formatOutcome(trace)}`);
+  lines.push(`  结果：${describeOutcome(trace)}`);
   return lines.join("\n");
 }
 
