@@ -652,5 +652,12 @@
   "No logs yet. Generate a combo preview in Combo Tools to see the decision log.": "暂无日志。在组合工具中生成组合预览后即可查看决策日志。",
   "Provider quota total from the quota tracker": "来自配额追踪器的供应商配额总量",
   "Providers are ordered by quota total; a blank manual order falls back to score. The manual order only affects the preview display.": "供应商按配额总量排序；手动序号留空时按分数排序。手动排序只影响预览显示。",
-  "Quota": "配额"
+  "Quota": "配额",
+  "Interrupted": "已中断",
+  "Continue unfinished models": "继续未完成模型",
+  "Current model: {model}": "当前模型：{model}",
+  "Evaluation task started": "评估任务已启动",
+  "Evaluation interrupted: {done}/{total}; {count} remaining": "评估已中断：完成 {done}/{total}，剩余 {count} 个模型",
+  "Continued from:": "继续自：",
+  "skipped": "跳过"
 }

@@ -47,7 +47,7 @@ vi.mock("@/shared/components/Toggle", () => ({
 const optimizerModule = await import("@/app/(dashboard)/dashboard/optimizer/OptimizerClient.js");
 const OptimizerClient = optimizerModule.default;
 // 组合类型判断同样复用面板导出的同一份口径。
-const { isTextCombo } = optimizerModule;
+const { isTextCombo, splitEvaluationBatches } = optimizerModule;
 
 // 导入真实通知 store，用于验证面板操作反馈。
 const { useNotificationStore } = await import("@/store/notificationStore.js");
@@ -426,15 +426,17 @@ describe("optimizer panel", () => {
       if (url.endsWith("/evaluate")) return jsonResponse({ results: [{ id: "assessment-1" }], stoppedReason: "" });
       return jsonResponse(data);
     });
-    // 探针列表按供应商分组后只显示供应商内模型名，取当前可勾选的第一个复选框。
-    await act(async () => container.querySelector('input[type=checkbox]').click());
+    // 探针列表按供应商分组后只显示供应商内模型名，按行 title 的完整 id 勾选 p/a。
+    const modelCheckbox = container.querySelector('label[title="p/a"] input[type=checkbox]');
+    expect(modelCheckbox).toBeTruthy();
+    await act(async () => modelCheckbox.click());
     await act(async () => buttonByText("评估选中模型").click());
     await waitFor(() => Boolean(modalButtonByText("评估选中模型")));
     await act(async () => modalButtonByText("评估选中模型").click());
-    await waitFor(() => container.textContent.includes("评估完成: 1 项结果"));
+    await waitFor(() => container.textContent.includes("评估完成: 实际探测 1 个，跳过 0 个，失败 0 个"));
     const request = fetchMock.mock.calls.find(([url]) => url.endsWith("/evaluate"));
-    // 界面不再提供“全量评估”开关；请求只携带用户勾选的模型。
-    expect(JSON.parse(request[1].body)).toMatchObject({ models: ["p/a"] });
+    // 界面不再提供“全量评估”开关；请求只携带用户勾选的模型，并显式放宽 maxModels。
+    expect(JSON.parse(request[1].body)).toMatchObject({ models: ["p/a"], maxModels: 1 });
     expect(JSON.parse(request[1].body).fullEvaluation).toBeUndefined();
     expect(checkboxByLabel("全量评估每个供应商")).toBeUndefined();
     expect(buttonByText("全量评估选中模型")).toBeUndefined();
@@ -483,23 +485,28 @@ describe("optimizer panel", () => {
     expect(container.textContent).toContain("1/2");
   });
 
-  it("全部探测默认跳过 24 小时内已评估模型并在列表行实时标记正在评估", async () => {
+  it("全部探测启动服务端任务、跳过已评估模型并在列表行实时标记", async () => {
     const data = baseData();
     // p/a 24 小时内已有明确结论，p/b 尚未评估。
-    data.models = [{ id: "p/a" }, { id: "p/b" }];
+    data.models = [{ id: "p/a", provider: "p" }, { id: "p/b", provider: "p" }];
     data.assessments = [{ model: "p/a", capability: "text", status: "pass", latencyMs: 12, assessedAt: new Date().toISOString() }];
     await renderPanel(data);
     await openTab("模型工具");
     // 跳过选项默认勾选。
     const skip = checkboxByLabel("跳过已评估可达性");
     expect(skip?.checked).toBe(true);
-    // 挂起评估请求，便于断言列表行的实时标记。
-    let releaseEvaluate;
+    // 服务端任务运行中：返回当前模型 p/b，便于断言列表行实时标记。
     fetchMock.mockImplementation(async (url) => {
       if (url.endsWith("/evaluate")) {
-        return new Promise((resolve) => {
-          releaseEvaluate = () => resolve(jsonResponse({ results: [{ model: "p/b", capability: "text", status: "pass" }] }));
-        });
+        return jsonResponse({
+          runId: "task-1",
+          total: 1,
+          status: "running",
+          run: { id: "task-1", status: "running", stats: { mode: "all", total: 1, done: 0, pending: ["p/b"] } },
+        }, true, 202);
+      }
+      if (url.includes("/api/optimizer/runs/task-1")) {
+        return jsonResponse({ run: { id: "task-1", status: "running", startedAt: new Date().toISOString(), stats: { mode: "all", total: 1, done: 0, currentModel: "p/b", pending: ["p/b"] } } });
       }
       return jsonResponse(data);
     });
@@ -508,16 +515,12 @@ describe("optimizer panel", () => {
     // 确认框说明本次会跳过已评估的模型。
     expect(document.body.textContent).toContain("跳过 1 个已评估");
     await act(async () => modalButtonByText("全部探测").click());
-    // 只提交未评估的 p/b，列表行出现正在评估标记。
-    await waitFor(() => container.textContent.includes("正在评估"));
+    // 只提交未评估的 p/b，且请求走 background 任务模式。
+    await waitFor(() => fetchMock.mock.calls.some(([url]) => url.endsWith("/evaluate")));
     const evaluateCall = fetchMock.mock.calls.find(([url]) => url.endsWith("/evaluate"));
-    expect(JSON.parse(evaluateCall[1].body).models).toEqual(["p/b"]);
-    await act(async () => {
-      releaseEvaluate();
-      await new Promise((resolve) => setTimeout(resolve, 0));
-    });
-    // 汇总显示实际探测、跳过和失败数量。
-    await waitFor(() => container.textContent.includes("实际探测 1 个，跳过 1 个，失败 0 个"));
+    expect(JSON.parse(evaluateCall[1].body)).toMatchObject({ models: ["p/b"], background: true });
+    // 轮询得到服务端 currentModel 后，列表行出现正在评估标记。
+    await waitFor(() => container.textContent.includes("正在评估"));
   });
 
   it("评分徽标按三档显示颜色与文字标记，图例覆盖低分和无评分", async () => {
@@ -551,14 +554,14 @@ describe("optimizer panel", () => {
     await waitFor(() => Boolean(modalButtonByText("全部探测")));
     await act(async () => modalButtonByText("全部探测").click());
     // 错误条常驻，包含错误码、原因和受影响模型，并提供重试。
-    await waitFor(() => container.textContent.includes("batch_failed"));
+    await waitFor(() => container.textContent.includes("evaluate_all_failed"));
     expect(container.textContent).toContain("network down");
     expect(container.textContent).toContain("影响的模型: p/a");
     expect(buttonByText("重试")).toBeTruthy();
     // 等待多轮刷新后错误仍然存在，不会自动消失。
     await flush();
     await flush();
-    expect(container.textContent).toContain("batch_failed");
+    expect(container.textContent).toContain("evaluate_all_failed");
   });
 
   it("点击评分打开编辑弹窗并把手动评分保存到优化器设置", async () => {
@@ -1012,5 +1015,93 @@ describe("optimizer panel", () => {
     await waitFor(() => fetchMock.mock.calls.some(([, options]) => options.method === "POST" && JSON.parse(options.body).mode === "create"));
     const create = fetchMock.mock.calls.find(([, options]) => options.method === "POST" && JSON.parse(options.body).mode === "create");
     expect(JSON.parse(create[1].body).selectedModels).toEqual(["p/a", "p/b"]);
+  });
+
+  it("全部探测启动服务端任务，请求不带 AbortSignal，卸载后服务端任务仍继续", async () => {
+    const data = baseData();
+    data.models = [{ id: "p/a", name: "a", provider: "p", disabled: false, notRoutable: false, skills: [] }];
+    data.runtime = {};
+    await renderPanel(data);
+    await openTab("模型工具");
+    let evaluateOptions = null;
+    fetchMock.mockImplementation(async (url, options = {}) => {
+      if (url.endsWith("/api/optimizer/evaluate") && options.method === "POST") {
+        evaluateOptions = options;
+        return jsonResponse({
+          runId: "task-1",
+          total: 1,
+          status: "running",
+          run: { id: "task-1", status: "running", stats: { mode: "all", total: 1, done: 0, pending: ["p/a"] } },
+        }, true, 202);
+      }
+      if (url.includes("/api/optimizer/runs/task-1")) {
+        return jsonResponse({ run: { id: "task-1", status: "running", startedAt: new Date().toISOString(), stats: { mode: "all", total: 1, done: 0, pending: ["p/a"] } } });
+      }
+      return jsonResponse(data);
+    });
+    await act(async () => buttonByText("全部探测").click());
+    await waitFor(() => Boolean(modalButtonByText("全部探测")));
+    await act(async () => modalButtonByText("全部探测").click());
+    await waitFor(() => container.textContent.includes("评估任务已启动"));
+    // 评估请求不能带 AbortController 的 signal，否则切页会真的打断服务端任务。
+    expect(evaluateOptions?.signal).toBeUndefined();
+    // 卸载组件模拟 SPA 切页：请求本身没有取消信号，服务端任务不会被中止。
+    await act(async () => root.unmount());
+    expect(evaluateOptions?.signal).toBeUndefined();
+    // 卸载后重新挂一个空 root，交给 afterEach 统一清理。
+    root = createRoot(document.createElement("div"));
+  });
+
+  it("刷新/返回页面时从运行记录恢复后台评估进度并轮询", async () => {
+    const data = baseData();
+    data.models = [{ id: "p/a", name: "a", provider: "p", disabled: false, notRoutable: false, skills: [] }];
+    const activeRun = {
+      id: "task-9",
+      type: "evaluation",
+      status: "running",
+      startedAt: new Date().toISOString(),
+      stats: { mode: "all", total: 10, done: 4, succeeded: 3, failed: 1, currentModel: "p/a", pending: ["p/b"], capabilities: ["text"] },
+    };
+    data.runtime = { evaluationRunning: true, evaluationRunId: "task-9" };
+    data.runs = [activeRun];
+    fetchMock.mockImplementation(async (url) => {
+      if (url.includes("/api/optimizer/runs/task-9")) return jsonResponse({ run: activeRun });
+      return jsonResponse(data);
+    });
+    await act(async () => root.render(React.createElement(React.Fragment, null, React.createElement(OptimizerClient), React.createElement(NotificationSink))));
+    // 运行中的任务会自动切到模型工具页，直接等待探针卡片出现。
+    await waitFor(() => container.textContent.includes("可达性探针"));
+    // 进度来自服务端 run.stats，而非仅组件内存。
+    await waitFor(() => container.textContent.includes("进度 4/10"));
+    expect(container.textContent).toContain("当前模型：p/a");
+    expect(container.textContent).toContain("失败 1");
+    // 自动回到模型工具页并轮询运行记录。
+    await waitFor(() => fetchMock.mock.calls.some(([url]) => String(url).includes("/api/optimizer/runs/task-9")));
+  });
+
+  it("中断的评估记录显示继续未完成入口", async () => {
+    const data = baseData();
+    data.runtime = {};
+    data.runs = [{
+      id: "task-old",
+      type: "evaluation",
+      status: "interrupted",
+      startedAt: "2026-12-13T03:46:24.000Z",
+      finishedAt: "2026-12-13T03:48:24.000Z",
+      stats: { mode: "all", total: 5, done: 3, succeeded: 2, failed: 1, pending: ["p/b", "p/c"] },
+    }];
+    await renderPanel(data);
+    await openTab("运行记录");
+    expect(container.textContent).toContain("已中断");
+    expect(container.textContent).toContain("继续未完成模型 (2)");
+  });
+
+  it("勾选超过单批上限时分批提交，不静默截断", () => {
+    // 201 个模型超过同步单批 200 的上限，应拆成 200 + 1 两批。
+    const models = Array.from({ length: 201 }, (_, index) => `p/m${index}`);
+    const batches = splitEvaluationBatches(models);
+    expect(batches.map((batch) => batch.length)).toEqual([200, 1]);
+    expect(batches[0][0]).toBe("p/m0");
+    expect(batches[1][0]).toBe("p/m200");
   });
 });

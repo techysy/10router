@@ -1,0 +1,1632 @@
+diff --git a/public/i18n/optimizer/zh-CN.json b/public/i18n/optimizer/zh-CN.json
+index 1d38657c..39eb6da4 100644
+--- a/public/i18n/optimizer/zh-CN.json
++++ b/public/i18n/optimizer/zh-CN.json
+@@ -652,5 +652,12 @@
+   "No logs yet. Generate a combo preview in Combo Tools to see the decision log.": "暂无日志。在组合工具中生成组合预览后即可查看决策日志。",
+   "Provider quota total from the quota tracker": "来自配额追踪器的供应商配额总量",
+   "Providers are ordered by quota total; a blank manual order falls back to score. The manual order only affects the preview display.": "供应商按配额总量排序；手动序号留空时按分数排序。手动排序只影响预览显示。",
+-  "Quota": "配额"
++  "Quota": "配额",
++  "Interrupted": "已中断",
++  "Continue unfinished models": "继续未完成模型",
++  "Current model: {model}": "当前模型：{model}",
++  "Evaluation task started": "评估任务已启动",
++  "Evaluation interrupted: {done}/{total}; {count} remaining": "评估已中断：完成 {done}/{total}，剩余 {count} 个模型",
++  "Continued from:": "继续自：",
++  "skipped": "跳过"
+ }
+diff --git a/src/app/(dashboard)/dashboard/optimizer/OptimizerClient.js b/src/app/(dashboard)/dashboard/optimizer/OptimizerClient.js
+index 623f440f..9d0f94ed 100644
+--- a/src/app/(dashboard)/dashboard/optimizer/OptimizerClient.js
++++ b/src/app/(dashboard)/dashboard/optimizer/OptimizerClient.js
+@@ -374,6 +374,19 @@ const TABS = [
+   { value: "logs", label: "Console Logs", icon: "terminal" },
+ ];
+ 
++// 同步评估服务端单批上限；超过时拆成多批，避免静默丢弃。
++export const SYNC_EVALUATION_BATCH_LIMIT = 200;
++
++// 按上限切分同步评估模型列表。
++export function splitEvaluationBatches(models, limit = SYNC_EVALUATION_BATCH_LIMIT) {
++  const size = Math.max(1, Number(limit) || SYNC_EVALUATION_BATCH_LIMIT);
++  const batches = [];
++  for (let start = 0; start < models.length; start += size) {
++    batches.push(models.slice(start, start + size));
++  }
++  return batches;
++}
++
+ // 手动规则支持的能力范围，保持原有选项不变。
+ const RULE_CAPABILITY_OPTIONS = [
+   { value: "", label: "All capabilities" },
+@@ -487,8 +500,29 @@ const RUN_STATUS = {
+   completed: { label: "Completed", tone: "green" },
+   failed: { label: "Failed", tone: "red" },
+   pending: { label: "Pending", tone: "neutral" },
++  interrupted: { label: "Interrupted", tone: "red" },
+ };
+ 
++// 把服务端评估运行转换为前端任务进度；stats 缺失时给出安全默认值。
++function evaluationTaskFromRun(run) {
++  if (!run) return null;
++  const stats = run.stats && typeof run.stats === "object" ? run.stats : {};
++  return {
++    runId: run.id,
++    status: run.status,
++    total: Number(stats.total) || 0,
++    done: Number(stats.done) || 0,
++    succeeded: Number(stats.succeeded) || 0,
++    failed: Number(stats.failed) || 0,
++    skipped: Number(stats.skipped) || 0,
++    currentModel: stats.currentModel || null,
++    pending: Array.isArray(stats.pending) ? stats.pending : [],
++    stoppedReason: stats.stoppedReason || null,
++    startedAt: run.startedAt || null,
++    finishedAt: run.finishedAt || null,
++  };
++}
++
+ // 运行类型对应的中文标签。
+ const RUN_TYPE_LABELS = {
+   analysis: "Rate-limit analysis",
+@@ -1059,16 +1093,16 @@ export default function OptimizerClient() {
+   const [selectedModels, setSelectedModels] = useState([]);
+   // 可达性探针卡片搜索词，便于在大目录中定位模型。
+   const [probeQuery, setProbeQuery] = useState("");
+-  // 全部探测的进度；null 表示未运行。
++  // 全部探测的进度；null 表示未运行。同步分批时使用，后台任务以 evaluationTask 为准。
+   const [probeProgress, setProbeProgress] = useState(null);
++  // 服务端后台评估任务：{ runId, status, total, done, succeeded, failed, currentModel, pending }。
++  const [evaluationTask, setEvaluationTask] = useState(null);
+   // 当前正在评估的模型，用于列表行实时高亮。
+   const [evaluatingIds, setEvaluatingIds] = useState([]);
+   // 全部探测是否跳过已有有效结论的模型，默认跳过以避免重复计费。
+   const [skipFreshProbe, setSkipFreshProbe] = useState(true);
+   // 探针区域常驻错误：不自动消失，保留错误码、影响模型和重试入口。
+   const [probeErrors, setProbeErrors] = useState([]);
+-  // 熔断后的冷却剩余秒数；0 表示未在冷却。
+-  const [probeCooldown, setProbeCooldown] = useState(0);
+   // 分数编辑弹窗状态；null 表示关闭。
+   const [scoreEditor, setScoreEditor] = useState(null);
+   // 是否显示已禁用模型，便于一键重新启用。
+@@ -1144,8 +1178,12 @@ export default function OptimizerClient() {
+   const [logImportContent, setLogImportContent] = useState("");
+   const [logImportBusy, setLogImportBusy] = useState(false);
+   const loadSequence = useRef(0);
+-  // 全部探测的取消标记；只阻止后续批次。
+-  const probeCancelRef = useRef(false);
++  // 只读 load() 的卸载取消控制器；评估请求本身不使用 AbortController。
++  const loadAbortRef = useRef(null);
++  // 防止异步轮询在组件卸载后继续 setState。
++  const mountedRef = useRef(true);
++  // 已从 runtime 恢复过的评估 runId，避免每次 load 都重置用户当前页签。
++  const restoredEvaluationRunRef = useRef(null);
+   // 统一确认弹窗状态：{ title, message, confirmText, variant, resolve }。
+   const [confirmDialog, setConfirmDialog] = useState(null);
+   // 获取全局通知方法，store action 本身保持稳定。
+@@ -1212,7 +1250,11 @@ export default function OptimizerClient() {
+     // 生成当前请求序号。
+     const sequence = loadSequence.current + 1;
+     loadSequence.current = sequence;
+-    return request("/api/optimizer")
++    // 只读请求可取消：新的 load 会终止上一次未完成的请求，卸载时也会终止。
++    loadAbortRef.current?.abort();
++    const controller = new AbortController();
++    loadAbortRef.current = controller;
++    return request("/api/optimizer", { signal: controller.signal })
+       .then((payload) => {
+         // 旧请求返回时直接丢弃，避免覆盖较新的状态。
+         if (sequence !== loadSequence.current) return payload;
+@@ -1228,13 +1270,28 @@ export default function OptimizerClient() {
+         return payload;
+       })
+       .catch((error) => {
++        // 卸载或更新请求导致的取消不是错误。
++        if (error?.name === "AbortError") return null;
+         // 只展示最后一次刷新的错误。
+         if (sequence === loadSequence.current) setLoadError(error.message);
+         if (!options.silent) notify("error", error.message, translate("Refresh failed"));
+         return null;
++      })
++      .finally(() => {
++        // 只有仍指向自己的控制器才清空，避免误清后续请求。
++        if (loadAbortRef.current === controller) loadAbortRef.current = null;
+       });
+   }, [notify, request]);
+ 
++  // 卸载时取消只读请求；评估任务在服务端，绝不能被这里取消。
++  useEffect(() => {
++    mountedRef.current = true;
++    return () => {
++      mountedRef.current = false;
++      loadAbortRef.current?.abort();
++    };
++  }, []);
++
+   // 首次加载面板数据；开发模式 StrictEffect 重放时只让最后一次加载结束占位。
+   useEffect(() => {
+     let active = true;
+@@ -1613,6 +1670,47 @@ export default function OptimizerClient() {
+     notify("success", translate("Provider policies cleared"));
+   };
+ 
++  // 同步分批评估：服务端单次最多 200 个模型，超过时按批提交并展示总进度，避免静默截断。
++  const runSyncEvaluation = async (models, { busyKey, errorCode }) => {
++    const batches = splitEvaluationBatches(models);
++    let done = 0;
++    let skipped = 0;
++    let failedBatches = 0;
++    const failedModels = new Set();
++    setBusy(busyKey);
++    setProbeProgress(batches.length > 1 ? { done: 0, total: models.length } : null);
++    try {
++      for (const batch of batches) {
++        // 按批高亮正在评估的模型，批大小最多 200。
++        setEvaluatingIds(batch);
++        try {
++          // 显式传 maxModels，避免服务端默认 12 个上限把剩余模型静默跳过。
++          const payload = await request("/api/optimizer/evaluate", {
++            method: "POST",
++            body: JSON.stringify({ models: batch, maxModels: batch.length }),
++          });
++          skipped += Array.isArray(payload.skipped) ? payload.skipped.length : 0;
++          for (const result of payload.results || []) {
++            if (result?.capability === "text" && result.status && result.status !== "pass") failedModels.add(result.model);
++          }
++        } catch (error) {
++          // 单批失败不阻断后续批次，错误进入常驻错误条。
++          failedBatches += 1;
++          addProbeError({ code: errorCode, message: error.message, models: batch });
++        }
++        done += batch.length;
++        setProbeProgress({ done, total: models.length });
++      }
++      await load({ silent: true });
++      const summary = `${translate("Evaluation complete")}: ${translateTemplate("Probed {probed}, skipped {skipped}, failed {failed}", { probed: done, skipped, failed: failedModels.size })}${failedBatches ? `, ${translate("failed batches")}: ${failedBatches}` : ""}`;
++      notify(failedModels.size || failedBatches ? "warning" : "success", summary);
++    } finally {
++      setBusy("");
++      setProbeProgress(null);
++      setEvaluatingIds([]);
++    }
++  };
++
+   // 启动模型评估。
+   const evaluate = async () => {
+     // 禁用或不在当前可路由目录中的模型不能发起计费探针；服务端还会再次校验。
+@@ -1629,27 +1727,10 @@ export default function OptimizerClient() {
+       confirmText: translate("Evaluate selected models"),
+     });
+     if (!confirmed) return;
+-    setBusy("evaluate");
+-    // 单个/勾选探测也在列表行上实时标记正在评估。
+-    setEvaluatingIds(runnableModels);
+-    request("/api/optimizer/evaluate", { method: "POST", body: JSON.stringify({ models: runnableModels }) })
+-      .then((payload) => {
+-        // 结果数按本次实际完成的探针统计；已移除全量评估和同名去重。
+-        const completionText = `${translate("Evaluation complete")}: ${payload.results?.length || 0} ${translate("results")}${payload.stoppedReason ? `, ${translate("stopped")}: ${payload.stoppedReason}` : ""}`;
+-        notify(
+-          payload.stoppedReason ? "warning" : "success",
+-          completionText,
+-        );
+-        return load({ silent: true });
+-      })
+-      .catch((error) => addProbeError({ code: "evaluate_failed", message: error.message, models: runnableModels }))
+-      .finally(() => {
+-        setBusy("");
+-        setEvaluatingIds([]);
+-      });
++    await runSyncEvaluation(runnableModels, { busyKey: "evaluate", errorCode: "evaluate_failed" });
+   };
+ 
+-  // 全部探测：分批循环所有启用模型，显示总进度，支持取消和单批失败继续。
++  // 全部探测：启动服务端后台任务并立即返回 runId；页面切换/刷新不中断，进度从运行记录恢复。
+   const evaluateAll = async () => {
+     // 只探测当前可路由且未手动禁用的模型。
+     const enabledModels = (data?.models || []).filter((model) => !model.disabled && !locallyDisabled.has(model.id));
+@@ -1686,86 +1767,76 @@ export default function OptimizerClient() {
+       confirmText: translate("Probe all models"),
+     });
+     if (!confirmed) return;
+-    // 重置取消标记，允许用户中途停止后续批次。
+-    probeCancelRef.current = false;
+     setBusy("evaluate-all");
+     setProbeProgress({ done: 0, total: targets.length });
+-    // 统计失败批次，失败后继续下一批而不是中断全部。
+-    let failedBatches = 0;
+-    // 按模型统计本次探测中未通过的模型数。
+-    const failedModels = new Set();
+-    // 批大小与并发数一致，列表高亮正好对应正在进行的请求。
+-    const concurrency = Math.max(1, Math.min(4, Number(settings?.probeConcurrency) || 2));
+-    const chunkSize = concurrency;
+-    // 批间隔用于降低连续撞击同一供应商触发 429 的概率。
+-    const batchDelayMs = Math.max(0, Math.min(5000, Number(settings?.probeBatchDelayMs ?? 300)));
+-    // 熔断后的冷却从 15 秒开始指数退避到 60 秒，成功一批后重置。
+-    let cooldownMs = 15000;
+-    let attempted = 0;
++    setEvaluationTask({ runId: null, status: "starting", total: targets.length, done: 0, succeeded: 0, failed: 0, currentModel: null, pending: targets });
+     try {
+-      for (let start = 0; start < targets.length; start += chunkSize) {
+-        // 用户取消后不再发起新批次。
+-        if (probeCancelRef.current) break;
+-        const chunk = targets.slice(start, start + chunkSize);
+-        // 发起前把本批标为正在评估；批大小等于并发数，因此标记与真实在途请求一致。
+-        setEvaluatingIds(chunk);
+-        try {
+-          // 单次探测按并发 3、瞬时错误重试 1 次执行，并放宽本次模型上限，确保整批覆盖。
+-          const payload = await request("/api/optimizer/evaluate", {
+-            method: "POST",
+-            body: JSON.stringify({ models: chunk, maxModels: chunk.length, concurrency, retries: 1 }),
+-          });
+-          // 失败的判定只看本次返回的 text 结论，未执行（被 maxModels 跳过）不计为失败。
+-          for (const result of payload.results || []) {
+-            if (result?.capability === "text" && result.status && result.status !== "pass") failedModels.add(result.model);
+-          }
+-          // 熔断不再静默停止：记录到常驻错误条，冷却后继续下一批。
+-          if (payload.stoppedReason) {
+-            const circuitOpen = payload.stoppedReason === "rate_limit_circuit_open";
+-            addProbeError({
+-              code: payload.stoppedReason,
+-              message: circuitOpen
+-                ? translateTemplate("Two consecutive rate limits opened the circuit; this batch stopped and will retry after a {seconds}s cooldown", { seconds: Math.round(cooldownMs / 1000) })
+-                : translate("This batch stopped early; remaining batches continue"),
+-              models: chunk,
+-            });
+-            await waitProbeCooldown(cooldownMs);
+-            cooldownMs = Math.min(60000, cooldownMs * 2);
+-          } else {
+-            cooldownMs = 15000;
+-          }
+-        } catch (error) {
+-          // 单批失败不阻断后续批次，错误进入常驻错误条而不是一闪而过的通知。
+-          failedBatches += 1;
+-          addProbeError({ code: "batch_failed", message: error.message, models: chunk });
+-        } finally {
+-          // 本批结束后清除高亮，再开始下一批。
+-          setEvaluatingIds([]);
+-        }
+-        attempted += chunk.length;
+-        setProbeProgress({ done: Math.min(attempted, targets.length), total: targets.length });
+-        // 每批后刷新卡片，让用户看到已完成的探针结果。
+-        await load({ silent: true });
+-        // 批次之间等待配置的间隔，最后一批不再等待。
+-        if (batchDelayMs > 0 && start + chunkSize < targets.length && !probeCancelRef.current) {
+-          await new Promise((resolve) => setTimeout(resolve, batchDelayMs));
+-        }
+-      }
+-      // 结束汇总明确区分实际探测、跳过、失败和取消未测。
+-      const summaryText = `${translate("Evaluation complete")}: ${translateTemplate("Probed {probed}, skipped {skipped}, failed {failed}", { probed: attempted, skipped: skippedByFresh, failed: failedModels.size })}${failedBatches ? `, ${translate("failed batches")}: ${failedBatches}` : ""}${probeCancelRef.current ? `, ${translate("cancelled")}: ${targets.length - attempted} ${translate("not probed")}` : ""}`;
+-      notify(failedModels.size || failedBatches || probeCancelRef.current ? "warning" : "success", summaryText);
+-    } finally {
++      const concurrency = Math.max(1, Math.min(4, Number(settings?.probeConcurrency) || 2));
++      // background 模式立即返回 runId，服务端继续跑；这里绝不给请求加 AbortController。
++      const payload = await request("/api/optimizer/evaluate", {
++        method: "POST",
++        body: JSON.stringify({ models: targets, background: true, maxModels: targets.length, concurrency, retries: 1 }),
++      });
++      const task = evaluationTaskFromRun(payload.run) || {};
++      setEvaluationTask({
++        ...task,
++        runId: payload.runId,
++        status: "running",
++        total: payload.total ?? targets.length,
++        done: task.done || 0,
++        succeeded: task.succeeded || 0,
++        failed: task.failed || 0,
++        currentModel: null,
++        pending: targets,
++      });
++      setProbeProgress({ done: task.done || 0, total: payload.total ?? targets.length });
++      notify("info", translate("Evaluation task started"), translate("Probe all models"));
++    } catch (error) {
+       setBusy("");
+       setProbeProgress(null);
+-      setEvaluatingIds([]);
+-      setProbeCooldown(0);
++      setEvaluationTask(null);
++      addProbeError({ code: "evaluate_all_failed", message: error.message, models: targets });
+     }
+   };
+ 
+-  // 取消全部探测：只停止后续批次，当前批次仍会完成并落库。
+-  const cancelEvaluateAll = () => {
+-    probeCancelRef.current = true;
+-    notify("info", translate("Cancelling after the current batch…"));
++  // 取消后台评估：服务端在当前模型结束后停止，已完成结果保留，剩余模型可继续。
++  const cancelEvaluationTask = async () => {
++    const runId = evaluationTask?.runId;
++    if (!runId) return;
++    try {
++      await request(`/api/optimizer/runs/${encodeURIComponent(runId)}/cancel`, { method: "POST" });
++      notify("info", translate("Cancelling after the current batch…"));
++    } catch (error) {
++      addProbeError({ code: "cancel_failed", message: error.message, models: [] });
++    }
++  };
++
++  // 继续一条中断/未完成的评估运行，只重跑服务端记录的 pending 模型。
++  const resumeEvaluationRun = async (run) => {
++    if (!run?.id || busy) return;
++    setBusy("evaluate-all");
++    try {
++      const payload = await request(`/api/optimizer/runs/${encodeURIComponent(run.id)}/resume`, { method: "POST" });
++      const task = evaluationTaskFromRun(payload.run) || {};
++      const total = payload.total ?? task.total ?? 0;
++      setEvaluationTask({
++        ...task,
++        runId: payload.runId,
++        status: "running",
++        total,
++        done: task.done || 0,
++        succeeded: task.succeeded || 0,
++        failed: task.failed || 0,
++        currentModel: null,
++      });
++      setProbeProgress({ done: task.done || 0, total });
++      // 继续后自动回到模型工具页，避免用户以为任务丢了。
++      setActiveTab("labs");
++      notify("info", translate("Evaluation task started"), translate("Continue unfinished models"));
++    } catch (error) {
++      setBusy("");
++      addProbeError({ code: "resume_failed", message: error.message, models: Array.isArray(run.stats?.pending) ? run.stats.pending : [] });
++    }
+   };
+ 
+   // 记录一条常驻探针错误；同码同模型集合的错误合并时间而不是无限堆积。
+@@ -1780,17 +1851,6 @@ export default function OptimizerClient() {
+   // 用户手动关闭错误条；错误不会自动消失。
+   const removeProbeError = (id) => setProbeErrors((current) => current.filter((entry) => entry.id !== id));
+ 
+-  // 冷却等待：每秒更新剩余秒数，用户取消时立刻结束。
+-  const waitProbeCooldown = async (milliseconds) => {
+-    const end = Date.now() + milliseconds;
+-    while (Date.now() < end) {
+-      if (probeCancelRef.current) break;
+-      setProbeCooldown(Math.max(1, Math.ceil((end - Date.now()) / 1000)));
+-      await new Promise((resolve) => setTimeout(resolve, 1000));
+-    }
+-    setProbeCooldown(0);
+-  };
+-
+   // 对错误条里受影响的模型重试一次；成功后移除该错误，失败则更新原因。
+   const retryProbeTargets = async (entry) => {
+     if (busy || !entry?.models?.length) return;
+@@ -2227,19 +2287,7 @@ export default function OptimizerClient() {
+       confirmText: translate("Test unreachable models"),
+     });
+     if (!confirmed) return;
+-    setBusy("evaluate-unreachable");
+-    setEvaluatingIds(unreachableIds);
+-    request("/api/optimizer/evaluate", { method: "POST", body: JSON.stringify({ models: unreachableIds }) })
+-      .then((payload) => {
+-        const completionText = `${translate("Evaluation complete")}: ${payload.results?.length || 0} ${translate("results")}${payload.stoppedReason ? `, ${translate("stopped")}: ${payload.stoppedReason}` : ""}`;
+-        notify(payload.stoppedReason ? "warning" : "success", completionText);
+-        return load({ silent: true });
+-      })
+-      .catch((error) => addProbeError({ code: "evaluate_unreachable", message: error.message, models: unreachableIds }))
+-      .finally(() => {
+-        setBusy("");
+-        setEvaluatingIds([]);
+-      });
++    await runSyncEvaluation(unreachableIds, { busyKey: "evaluate-unreachable", errorCode: "evaluate_unreachable" });
+   };
+ 
+   // 屏蔽供应商的可选项：已配置账号的供应商 + 完整模型目录里出现的供应商，去重后按显示名排序。
+@@ -2351,8 +2399,8 @@ export default function OptimizerClient() {
+     });
+   }, [preview?.reasons, quotaTotals, previewOrder]);
+ 
+-  // 运行记录和统计数据。
+-  const runs = data?.runs || [];
++  // 运行记录和统计数据；保持数组引用稳定，避免恢复 effect 每次渲染重复触发。
++  const runs = useMemo(() => data?.runs || [], [data?.runs]);
+   const assessments = data?.assessments || [];
+   const rules = settings?.rules || [];
+   // 运行时调度信息在加载占位之后也可安全使用空对象兜底。
+@@ -2361,8 +2409,17 @@ export default function OptimizerClient() {
+   const ruleHitMap = useMemo(() => new Map((runtime.ruleHits || []).map((item) => [item.id, item])), [runtime.ruleHits]);
+   // 最新一条运行中的分析才可能对应当前进程的唯一分析锁。
+   const latestRunningAnalysisId = runs.find((run) => run.status === "running" && run.type === "analysis")?.id;
+-  // 标签只统计当前进程确实可能在执行的分析；中断遗留记录单独标识。
+-  const runningRuns = runs.filter((run) => run.status === "running" && (run.type !== "analysis" || (runtime.analysisRunning && run.id === latestRunningAnalysisId)));
++  // 服务端仍在执行的评估任务 runId；用于区分后台运行和遗留中断。
++  const activeEvaluationRunId = runtime.evaluationRunId || null;
++  // 最近一次「评估全部」任务，用于完成后/中断后的状态展示。
++  const latestBackgroundEvaluationRun = runs.find((run) => run.type === "evaluation" && run.stats?.mode === "all");
++  // 标签只统计当前进程确实可能在执行的任务；中断遗留记录单独标识。
++  const runningRuns = runs.filter((run) => {
++    if (run.status !== "running") return false;
++    if (run.type === "analysis") return runtime.analysisRunning && run.id === latestRunningAnalysisId;
++    if (run.type === "evaluation") return run.id === activeEvaluationRunId;
++    return true;
++  });
+ 
+   // 用供应商 id 在注册表查友好名；模块级 helper 统一处理 id/alias/display.name。
+   const getProviderDisplayName = providerDisplayName;
+@@ -2381,6 +2438,82 @@ export default function OptimizerClient() {
+     return () => window.clearInterval(timer);
+   }, [activeTab, runtime.analysisRunning, load]);
+ 
++  // 进入页面/SPA 返回/刷新后，从 runtime 恢复后台评估任务并自动回到模型工具页。
++  useEffect(() => {
++    const runId = runtime.evaluationRunId;
++    if (!runId || restoredEvaluationRunRef.current === runId) return;
++    restoredEvaluationRunRef.current = runId;
++    const run = runs.find((item) => item.id === runId);
++    const task = evaluationTaskFromRun(run) || {
++      runId,
++      status: "running",
++      total: 0,
++      done: 0,
++      succeeded: 0,
++      failed: 0,
++      currentModel: null,
++      pending: [],
++    };
++    setEvaluationTask(task);
++    setProbeProgress({ done: task.done, total: task.total });
++    setEvaluatingIds(task.currentModel ? [task.currentModel] : []);
++    setBusy((current) => current || "evaluate-all");
++    // 返回页面时直接展示进度，避免用户以为任务丢失。
++    setActiveTab("labs");
++  }, [runtime.evaluationRunId, runs]);
++
++  // 轮询后台评估运行：页面内切 tab 不取消，路由离开则由清理终止轮询（服务端任务继续）。
++  useEffect(() => {
++    const runId = evaluationTask?.runId;
++    const status = evaluationTask?.status;
++    if (!runId || status !== "running") return undefined;
++    let cancelled = false;
++    const controller = new AbortController();
++    let timer = null;
++    const tick = async () => {
++      try {
++        const payload = await request(`/api/optimizer/runs/${encodeURIComponent(runId)}`, { signal: controller.signal });
++        if (cancelled) return;
++        const run = payload?.run;
++        // 运行记录暂不可读时继续重试，避免轮询静默停掉。
++        if (!run) {
++          timer = window.setTimeout(tick, 3000);
++          return;
++        }
++        const next = evaluationTaskFromRun(run);
++        setEvaluationTask(next);
++        setEvaluatingIds(next.currentModel ? [next.currentModel] : []);
++        setProbeProgress({ done: next.done, total: next.total });
++        if (run.status === "running") {
++          timer = window.setTimeout(tick, 2000);
++          return;
++        }
++        // 终态：清理忙碌状态并刷新卡片结果。
++        setBusy("");
++        setProbeProgress(null);
++        setEvaluatingIds([]);
++        if (run.status === "completed") {
++          notify("success", `${translate("Evaluation complete")}: ${next.done}/${next.total}${next.skipped ? ` · ${translate("skipped")} ${next.skipped}` : ""}`);
++        } else if (run.status === "interrupted") {
++          notify("warning", translateTemplate("Evaluation interrupted: {done}/{total}; {count} remaining", { done: next.done, total: next.total, count: next.pending.length }));
++        } else {
++          notify("error", translate("Evaluation failed"), localizeServerMessage(run.error) || run.summary || "");
++        }
++        await load({ silent: true });
++      } catch (error) {
++        if (cancelled || error?.name === "AbortError") return;
++        // 网络抖动继续重试，不把任务误判为失败。
++        timer = window.setTimeout(tick, 3000);
++      }
++    };
++    tick();
++    return () => {
++      cancelled = true;
++      controller.abort();
++      if (timer) window.clearTimeout(timer);
++    };
++  }, [evaluationTask?.runId, evaluationTask?.status, load, notify, request]);
++
+   // 首次加载中的占位。
+   if (loading) {
+     return (
+@@ -2921,14 +3054,23 @@ export default function OptimizerClient() {
+             ) : null}
+             <div className="space-y-2.5">
+               {runs.map((run) => {
+-                // 没有分析锁，或不是最新运行记录时，持久化的 running 更可能是中断遗留。
+-                const possiblyInterrupted = run.status === "running" && run.type === "analysis" && (!runtime.analysisRunning || run.id !== latestRunningAnalysisId);
++                // 后台评估任务：用 runtime.evaluationRunId 判断是否仍在执行。
++                const isBackgroundEvaluation = run.type === "evaluation" && run.stats?.mode === "all";
++                // 分析看进程内锁；评估看服务端活动 run；其余类型不判中断。
++                const possiblyInterrupted = run.status === "running" && (
++                  run.type === "analysis"
++                    ? (!runtime.analysisRunning || run.id !== latestRunningAnalysisId)
++                    : isBackgroundEvaluation
++                      ? run.id !== activeEvaluationRunId
++                      : false
++                );
+                 // 区分“当前没有任务”和“已有更新任务在执行”两种遗留原因。
+-                const supersededRunning = possiblyInterrupted && runtime.analysisRunning && run.id !== latestRunningAnalysisId;
++                const supersededRunning = possiblyInterrupted && run.type === "analysis" && runtime.analysisRunning && run.id !== latestRunningAnalysisId;
+                 const status = possiblyInterrupted
+                   ? { label: "Possibly interrupted", tone: "red" }
+                   : RUN_STATUS[run.status] || { label: run.status || "Unknown", tone: "neutral" };
+                 const suggestionItems = run.suggestions?.items || [];
++                const pendingEvaluationModels = isBackgroundEvaluation && Array.isArray(run.stats?.pending) ? run.stats.pending : [];
+                 return (
+                   <details key={run.id} className="group rounded-xl border border-border bg-surface-2/40 px-3 py-2.5">
+                     <summary className="cursor-pointer list-none [&::-webkit-details-marker]:hidden">
+@@ -2963,7 +3105,7 @@ export default function OptimizerClient() {
+                     <div className="mt-3 space-y-2 border-t border-border-subtle pt-3 text-xs text-text-muted">
+                       <div className="text-[11px]">{translate("Started:")}{" "}{formatTime(run.startedAt)}{run.finishedAt ? `${translate("; ended:")} ${formatTime(run.finishedAt)}` : null}</div>
+                       <div className="break-all text-[11px]">{translate("Run ID:")} {run.id}</div>
+-                      {run.status === "running" ? (
++                      {run.status === "running" && run.type === "analysis" ? (
+                         <div className={`rounded-lg px-2.5 py-2 leading-5 ${possiblyInterrupted ? "bg-red-500/10 text-red-600" : "bg-amber-500/10 text-amber-700 dark:text-amber-400"}`}>
+                           {possiblyInterrupted
+                             ? supersededRunning
+@@ -2972,6 +3114,17 @@ export default function OptimizerClient() {
+                             : translate("While the task is running, wait and refresh; if it stays unfinished for a long time, it may be an interrupted record left after a restart and the summary can be deleted.")}
+                         </div>
+                       ) : null}
++                      {isBackgroundEvaluation ? (
++                        <div className="space-y-1.5">
++                          <div>{translateTemplate("Progress {done}/{total}", { done: run.stats?.done ?? 0, total: run.stats?.total ?? 0 })} · {translate("Failed")} {run.stats?.failed ?? 0}{run.stats?.currentModel ? ` · ${translateTemplate("Current model: {model}", { model: run.stats.currentModel })}` : ""}</div>
++                          {run.stats?.resumedFrom ? <div className="text-[11px]">{translate("Continued from:")} {run.stats.resumedFrom}</div> : null}
++                          {pendingEvaluationModels.length && run.status !== "running" ? (
++                            <Button size="xs" variant="outline" onClick={() => resumeEvaluationRun(run)}>
++                              {translate("Continue unfinished models")} ({pendingEvaluationModels.length})
++                            </Button>
++                          ) : null}
++                        </div>
++                      ) : null}
+                       {run.type === "analysis" ? (
+                         <div className="space-y-1">
+                           <div>{translate("Cleanup:")} {run.cleanup?.status || "pending"}{translate(", removed")} {run.cleanup?.removed ?? 0} {translate("lines")}{translate("; unparsed")} {run.stats?.unparsedLines ?? 0} {translate("lines")}</div>
+@@ -3343,18 +3496,31 @@ export default function OptimizerClient() {
+               <Button variant="outline" loading={busy === "evaluate-unreachable"} onClick={evaluateUnreachable} disabled={busy === "evaluate-unreachable"}>
+                 {busy === "evaluate-unreachable" ? translate("Testing…") : translate("Test unreachable models")}
+               </Button>
+-              {busy === "evaluate-all" && probeProgress ? (
++              {(evaluationTask?.status === "running" || evaluationTask?.status === "starting") && probeProgress ? (
+                 <span className="text-[11px] tabular-nums text-text-muted">
+                   {translateTemplate("Progress {done}/{total}", { done: probeProgress.done, total: probeProgress.total })}
++                  {evaluationTask?.currentModel ? ` · ${translateTemplate("Current model: {model}", { model: evaluationTask.currentModel })}` : ""}
++                  {evaluationTask?.failed ? ` · ${translate("Failed")} ${evaluationTask.failed}` : ""}
+                   {evaluatingIds.length ? ` · ${translateTemplate("Evaluating {count}", { count: evaluatingIds.length })}` : ""}
+-                  {probeCooldown ? ` · ${translateTemplate("Cooling down {seconds}s", { seconds: probeCooldown })}` : ""}
+                 </span>
+               ) : null}
+-              {probeCooldown ? (
+-                <span className="text-[11px] text-amber-600">{translateTemplate("Rate limited; retrying after {seconds}s", { seconds: probeCooldown })}</span>
++              {busy !== "evaluate-all" && probeProgress ? (
++                <span className="text-[11px] tabular-nums text-text-muted">
++                  {translateTemplate("Progress {done}/{total}", { done: probeProgress.done, total: probeProgress.total })}
++                </span>
++              ) : null}
++              {evaluationTask?.status === "running" || evaluationTask?.status === "starting" ? (
++                <Button size="sm" variant="ghost" onClick={cancelEvaluationTask}>{translate("Cancel")}</Button>
+               ) : null}
+-              {busy === "evaluate-all" ? (
+-                <Button size="sm" variant="ghost" onClick={cancelEvaluateAll}>{translate("Cancel")}</Button>
++              {(!evaluationTask || (evaluationTask.status !== "running" && evaluationTask.status !== "starting")) && latestBackgroundEvaluationRun && latestBackgroundEvaluationRun.status !== "running" ? (
++                <span className="flex flex-wrap items-center gap-2 text-[11px] text-text-muted">
++                  <span>{translate(RUN_STATUS[latestBackgroundEvaluationRun.status]?.label || latestBackgroundEvaluationRun.status)}: {latestBackgroundEvaluationRun.stats?.done ?? 0}/{latestBackgroundEvaluationRun.stats?.total ?? 0}</span>
++                  {Array.isArray(latestBackgroundEvaluationRun.stats?.pending) && latestBackgroundEvaluationRun.stats.pending.length ? (
++                    <Button size="xs" variant="outline" onClick={() => resumeEvaluationRun(latestBackgroundEvaluationRun)}>
++                      {translate("Continue unfinished models")} ({latestBackgroundEvaluationRun.stats.pending.length})
++                    </Button>
++                  ) : null}
++                </span>
+               ) : null}
+               <span className="text-[11px] leading-5 text-text-muted">{translate("One lightweight text request per selected model; results update on the same cards.")}</span>
+             </div>
+diff --git a/src/app/api/optimizer/evaluate/route.js b/src/app/api/optimizer/evaluate/route.js
+index 6359c8ca..6d811cd7 100644
+--- a/src/app/api/optimizer/evaluate/route.js
++++ b/src/app/api/optimizer/evaluate/route.js
+@@ -7,18 +7,23 @@ import { runModelProbes, PROBE_CAPABILITIES } from "@/lib/optimizer/probes.js";
+ import { isModelDisabled } from "@/lib/optimizer/modelIdentity.js";
+ import { buildModelsList } from "@/app/api/v1/models/route.js";
+ import { requestOptimizerProbe } from "@/sse/services/optimizerInternal.js";
++import { startEvaluationTask, isEvaluationTaskRunning, getActiveEvaluationRunId, registerActiveEvaluationRun, unregisterActiveEvaluationRun } from "@/lib/optimizer/evaluationTasks.js";
+ 
+ // 评估任务锁，避免多个浏览器标签并发扫描。
+ let evaluationRunning = null;
+ // 占位值必须是 truthy，用于在第一个 await 之前同步锁住并发窗口。
+ const EVALUATION_PLACEHOLDER = Symbol("evaluating");
+ 
+-// 启动评估并等待当前小批量完成。
++// 启动评估并等待当前小批量完成；background 模式立即返回 runId。
+ export async function POST(request) {
+-  // 已有评估时拒绝并发；必须在任何异步操作之前检查，避免两个并发请求同时通过。
+-  if (evaluationRunning) return NextResponse.json({ error: "已有评估任务正在运行" }, { status: 409 });
++  // 已有同步评估或后台任务时拒绝并发；必须在任何异步操作之前检查。
++  if (evaluationRunning || isEvaluationTaskRunning()) {
++    return NextResponse.json({ error: "已有评估任务正在运行", runId: getActiveEvaluationRunId() }, { status: 409 });
++  }
+   // 在第一个 await 之前同步占位，防止并发启动；truthy Symbol 保证后续检查能拦截。
+   evaluationRunning = EVALUATION_PLACEHOLDER;
++  // 记录同步评估的 runId，供中断对账识别“本进程仍在执行”。
++  let syncRunId = null;
+   // 用 try/finally 保证失败也释放锁。
+   try {
+     // 解析模型和能力选择。
+@@ -62,8 +67,25 @@ export async function POST(request) {
+     if (!models.length) {
+       return NextResponse.json({ error: "所选模型均已手动禁用或当前不可路由", excluded }, { status: 400 });
+     }
++    // 全部评估：启动服务端后台任务并立即返回 runId，页面切换/刷新不影响执行。
++    if (body.background === true || body.mode === "all") {
++      const started = await startEvaluationTask({
++        models,
++        capabilities,
++        settings,
++        concurrency: body.concurrency,
++        retries: body.retries,
++      });
++      if (started.conflict) {
++        return NextResponse.json({ error: "已有评估任务正在运行", runId: started.runId || getActiveEvaluationRunId() }, { status: 409 });
++      }
++      return NextResponse.json({ runId: started.runId, run: started.run, total: started.total, status: "running", excluded }, { status: 202 });
++    }
+     // 创建评估运行，摘要只统计用户勾选并实际执行的数量。
+     const run = await createOptimizerRun({ type: "evaluation", status: "running", summary: `实测 ${models.length} 个模型` });
++    // 标记本进程正在执行，避免中断对账把同步评估误判为遗留。
++    syncRunId = run.id;
++    registerActiveEvaluationRun(run.id);
+     // 用于保存已完成结果。
+     const saved = [];
+     // 收集每条评估的持久化 Promise，返回前确保全部落库。
+@@ -111,7 +133,13 @@ export async function POST(request) {
+   } catch (error) {
+     return NextResponse.json({ error: error?.message || "评估失败" }, { status: 500 });
+   } finally {
+-    // 释放评估锁。
++    // 释放评估锁，并注销本进程的活动 run。
++    unregisterActiveEvaluationRun(syncRunId);
+     evaluationRunning = null;
+   }
+ }
++
++// 查询当前后台评估任务状态，供前端进入页面时恢复。
++export async function GET() {
++  return NextResponse.json({ running: isEvaluationTaskRunning(), runId: getActiveEvaluationRunId() });
++}
+diff --git a/src/app/api/optimizer/route.js b/src/app/api/optimizer/route.js
+index 616b7e52..eff987be 100644
+--- a/src/app/api/optimizer/route.js
++++ b/src/app/api/optimizer/route.js
+@@ -14,6 +14,7 @@ import { getDisabledModels } from "@/lib/disabledModelsDb.js";
+ import { getOptimizerRuntimeStatus, refreshOptimizerRuntime, setOptimizerRuntimeSettings } from "@/sse/services/optimizerRuntime.js";
+ import { getOptimizerSchedulerStatus } from "@/sse/services/optimizerScheduler.js";
+ import { isOptimizerAnalysisRunning } from "@/lib/optimizer/analysisRunner.js";
++import { isEvaluationTaskRunning, getActiveEvaluationRunId, reconcileInterruptedEvaluationRuns } from "@/lib/optimizer/evaluationTasks.js";
+ import { isModelDisabled, modelLeafName } from "@/lib/optimizer/modelIdentity.js";
+ import { generateComboPreview } from "@/lib/optimizer/comboGenerator.js";
+ 
+@@ -21,6 +22,8 @@ import { generateComboPreview } from "@/lib/optimizer/comboGenerator.js";
+ export async function GET() {
+   // 读取全局设置。
+   const settings = await getSettings();
++  // 进入面板时对账上次进程遗留的 running 评估，先落 interrupted 再读取运行列表。
++  await reconcileInterruptedEvaluationRuns().catch(() => []);
+   // 并行读取组合、动作、运行和评估，减少面板等待。
+   const [combos, actions, runs, assessments, connections, nodes] = await Promise.all([
+     getCombos(),
+@@ -106,6 +109,9 @@ export async function GET() {
+       ...getOptimizerRuntimeStatus(),
+       scheduler: getOptimizerSchedulerStatus(),
+       analysisRunning: isOptimizerAnalysisRunning(),
++      // 后台评估任务状态：前端据此恢复轮询和“运行中”提示。
++      evaluationRunning: isEvaluationTaskRunning(),
++      evaluationRunId: getActiveEvaluationRunId(),
+     },
+   });
+ }
+diff --git a/src/app/api/optimizer/runs/[id]/cancel/route.js b/src/app/api/optimizer/runs/[id]/cancel/route.js
+new file mode 100644
+index 00000000..3f6ad63e
+--- /dev/null
++++ b/src/app/api/optimizer/runs/[id]/cancel/route.js
+@@ -0,0 +1,14 @@
++// 取消正在运行的后台评估任务；只停止未完成的模型，已完成结果保留。
++import { NextResponse } from "next/server";
++import { cancelEvaluationTask } from "@/lib/optimizer/evaluationTasks.js";
++
++export async function POST(request, context) {
++  // Next.js 16 的动态路由参数是 Promise。
++  const { id } = await context.params;
++  // 只有当前活动任务可以取消。
++  if (!cancelEvaluationTask(id)) {
++    return NextResponse.json({ error: "评估任务未在运行" }, { status: 409 });
++  }
++  // 返回已接受取消；任务会在当前批次结束后落库为 interrupted。
++  return NextResponse.json({ ok: true, id });
++}
+diff --git a/src/app/api/optimizer/runs/[id]/resume/route.js b/src/app/api/optimizer/runs/[id]/resume/route.js
+new file mode 100644
+index 00000000..8033db44
+--- /dev/null
++++ b/src/app/api/optimizer/runs/[id]/resume/route.js
+@@ -0,0 +1,24 @@
++// 继续一条中断的评估任务：只重跑 stats.pending 中的模型，已完成结果不重跑。
++import { NextResponse } from "next/server";
++import { getSettings } from "@/lib/db/repos/settingsRepo.js";
++import { resumeInterruptedEvaluationRun } from "@/lib/optimizer/evaluationTasks.js";
++
++export async function POST(request, context) {
++  // Next.js 16 的动态路由参数是 Promise。
++  const { id } = await context.params;
++  // 读取最新设置，任务使用与手动评估一致的探针参数。
++  const settings = (await getSettings()).autoOptimizer;
++  const result = await resumeInterruptedEvaluationRun(id, { settings });
++  // 记录不存在。
++  if (!result.found) return NextResponse.json({ error: "运行记录不存在" }, { status: 404 });
++  // 只有评估运行可以继续。
++  if (result.invalid) return NextResponse.json({ error: "该运行不是模型评估" }, { status: 400 });
++  // 没有未完成模型时明确提示，不创建空任务。
++  if (result.empty) return NextResponse.json({ error: "没有未完成的模型" }, { status: 409 });
++  // 已有任务运行时返回冲突并带上正在运行的 runId。
++  if (result.conflict) {
++    return NextResponse.json({ error: "已有评估任务正在运行", runId: result.runId || null }, { status: 409 });
++  }
++  // 立即返回新任务的 runId，前端轮询进度即可。
++  return NextResponse.json({ runId: result.runId, run: result.run, total: result.total, status: "running" }, { status: 202 });
++}
+diff --git a/src/lib/optimizer/evaluationTasks.js b/src/lib/optimizer/evaluationTasks.js
+new file mode 100644
+index 00000000..ba270b47
+--- /dev/null
++++ b/src/lib/optimizer/evaluationTasks.js
+@@ -0,0 +1,338 @@
++// 优化器「评估全部」的服务端任务：立即返回 runId，后台串行/并发执行并持续写入进度。
++import { randomUUID } from "node:crypto";
++import {
++  createOptimizerRun,
++  updateOptimizerRun,
++  getOptimizerRunById,
++  listOptimizerRuns,
++  createOptimizerAssessment,
++} from "@/lib/db/index.js";
++import { runModelProbes, PROBE_CAPABILITIES } from "./probes.js";
++import { requestOptimizerProbe } from "@/sse/services/optimizerInternal.js";
++
++// 当前进程的唯一标识；用于区分“本进程仍在跑”和“上次进程遗留的 running”。
++export const PROCESS_BOOT_ID = randomUUID();
++// 任务模式标记，前端据此区分单次同步评估和评估全部。
++export const EVALUATION_TASK_MODE = "all";
++// 进度落库的最小间隔，避免每个模型都写一次数据库。
++const PROGRESS_FLUSH_MS = 750;
++
++// 当前活动的评估任务；{ runId, starting, controller, promise }。
++let activeTask = null;
++// 本进程内正在执行的评估 run（含路由里的同步单次评估），用于中断对账时跳过。
++const activeRunIds = new Set();
++
++// 登记一个本进程内正在执行的评估 run。
++export function registerActiveEvaluationRun(runId) {
++  if (runId) activeRunIds.add(runId);
++}
++
++// 注销一个已结束的评估 run。
++export function unregisterActiveEvaluationRun(runId) {
++  if (runId) activeRunIds.delete(runId);
++}
++
++// 判断某个 run 是否仍由本进程执行。
++export function isEvaluationRunActive(runId) {
++  return !!runId && activeRunIds.has(runId);
++}
++
++// 当前时间 ISO 字符串。
++function nowIso() {
++  return new Date().toISOString();
++}
++
++// 规范化模型列表。
++function normalizeModels(models) {
++  return [...new Set((Array.isArray(models) ? models : [])
++    .filter((model) => typeof model === "string")
++    .map((model) => model.trim())
++    .filter(Boolean))];
++}
++
++// 是否有评估全部任务在运行。
++export function isEvaluationTaskRunning() {
++  return !!activeTask;
++}
++
++// 当前活动任务的 runId；没有时返回 null。
++export function getActiveEvaluationRunId() {
++  return activeTask?.runId || null;
++}
++
++// 供测试和进程收尾等待任务结束；没有任务时返回已解决的 Promise。
++export function getActiveEvaluationTaskPromise() {
++  return activeTask?.promise || Promise.resolve(null);
++}
++
++// 组装写入 optimizerRuns.stats 的进度快照。
++function buildStats(state, extra = {}) {
++  const pending = state.models.filter((model) => !state.completedModels.has(model));
++  return {
++    mode: EVALUATION_TASK_MODE,
++    total: state.models.length,
++    done: state.completedModels.size,
++    succeeded: state.succeeded,
++    failed: state.failed,
++    pending,
++    currentModel: [...state.inFlight].at(-1) || null,
++    currentModels: [...state.inFlight],
++    capabilities: state.capabilities,
++    concurrency: state.concurrency,
++    retries: state.retries,
++    startedAt: state.startedAt,
++    updatedAt: nowIso(),
++    bootId: PROCESS_BOOT_ID,
++    ...(state.resumedFrom ? { resumedFrom: state.resumedFrom } : {}),
++    ...(state.stoppedReason ? { stoppedReason: state.stoppedReason } : {}),
++    ...extra,
++  };
++}
++
++// 执行后台探针并维护进度、状态和逐条落库。
++async function executeEvaluationTask({ run, state, controller }) {
++  const { models, capabilities, settings, concurrency, retries } = state;
++  // 收集单条评估写入 Promise，结束前统一等待。
++  const writes = [];
++  // 写入失败只记录，不影响任务完成。
++  const writeErrors = [];
++  // 串行化进度写入，避免 SQLite 上并发写乱序。
++  let flushChain = Promise.resolve();
++  // 上次进度落库时间。
++  let lastFlushAt = 0;
++
++  // 把当前内存进度写入运行记录；force 用于开始/结束边界。
++  const flushProgress = (force = false) => {
++    const now = Date.now();
++    if (!force && now - lastFlushAt < PROGRESS_FLUSH_MS) return flushChain;
++    lastFlushAt = now;
++    const stats = buildStats(state);
++    flushChain = flushChain
++      .then(() => updateOptimizerRun(run.id, { stats }))
++      .catch(() => {});
++    return flushChain;
++  };
++
++  try {
++    // 开始前先落一次初始进度，页面刷新即可看到总数。
++    await flushProgress(true);
++
++    const probeResult = await runModelProbes({
++      models,
++      capabilities,
++      settings,
++      concurrency,
++      retries,
++      // 取消由服务端 AbortController 触发，与客户端 HTTP 断连无关。
++      signal: controller.signal,
++      request: async (args) => {
++        // 记录在途模型，进度里展示“当前模型”。
++        state.inFlight.add(args.model);
++        flushProgress(false);
++        try {
++          return await requestOptimizerProbe(args);
++        } finally {
++          state.inFlight.delete(args.model);
++          flushProgress(false);
++        }
++      },
++      onResult: (assessment) => {
++        // 取消后到达的结果不落库，保留为“未完成”以便继续。
++        if (controller.signal.aborted) return;
++        const model = assessment.model;
++        // 同一模型的能力计数；默认只有 text 一种。
++        const count = (state.resultCounts.get(model) || 0) + 1;
++        state.resultCounts.set(model, count);
++        if (assessment.status === "pass") state.modelPassed.add(model);
++        else state.modelFailed.add(model);
++        // 该模型的所有能力都跑完才算完成，避免未来扩展能力时提前计数。
++        if (count >= capabilities.length && !state.completedModels.has(model)) {
++          state.completedModels.add(model);
++          if (state.modelFailed.has(model)) state.failed += 1;
++          else state.succeeded += 1;
++        }
++        // 逐条落库，保证刷新/断连后已完成结果不丢。
++        const write = createOptimizerAssessment({ runId: run.id, ...assessment })
++          .catch((error) => ({ error: error?.message || "评估结果保存失败" }));
++        writes.push(write);
++        flushProgress(false);
++      },
++    });
++
++    // 等待所有单条写入完成再收尾。
++    const writeResults = await Promise.all(writes);
++    for (const item of writeResults) {
++      if (item?.error) writeErrors.push(item.error);
++    }
++    state.stoppedReason = probeResult?.stoppedReason || null;
++
++    const finishedAt = nowIso();
++    const pending = models.filter((model) => !state.completedModels.has(model));
++    // 服务端主动取消记为 interrupted，用户可继续未完成模型。
++    const status = controller.signal.aborted ? "interrupted" : "completed";
++    const summary = status === "interrupted"
++      ? `评估中断：完成 ${state.completedModels.size}/${models.length}，剩余 ${pending.length} 个模型`
++      : `完成 ${state.completedModels.size}/${models.length} 个模型；成功 ${state.succeeded}，失败 ${state.failed}${state.stoppedReason ? `；${state.stoppedReason}` : ""}`;
++
++    // 等待节流中的进度写入，再写最终状态。
++    await flushChain;
++    await updateOptimizerRun(run.id, {
++      status,
++      finishedAt,
++      summary,
++      error: null,
++      stats: buildStats(state, {
++        finishedAt,
++        skipped: probeResult?.skipped?.length || 0,
++        writeErrors,
++        ...(status === "interrupted" ? { statusReason: "cancelled" } : {}),
++      }),
++    });
++    return { status, pending };
++  } catch (error) {
++    // 未预期异常统一标 failed，保留最后一次进度。
++    const message = error?.message || "评估失败";
++    await flushChain.catch(() => {});
++    await updateOptimizerRun(run.id, {
++      status: "failed",
++      finishedAt: nowIso(),
++      summary: `评估失败：${message}`,
++      error: message,
++      stats: buildStats(state, { finishedAt: nowIso(), failedReason: message, writeErrors }),
++    }).catch(() => {});
++    return { status: "failed", pending: buildStats(state).pending };
++  }
++}
++
++// 启动一个后台评估任务；立即返回 runId，不等待探针跑完。
++export async function startEvaluationTask(options = {}) {
++  const models = normalizeModels(options.models);
++  // 已有任务时返回冲突，由调用方映射 409。
++  if (activeTask) return { conflict: true, runId: activeTask.runId || null };
++  if (!models.length) return { conflict: false, empty: true, runId: null };
++
++  const capabilities = (Array.isArray(options.capabilities) ? options.capabilities : PROBE_CAPABILITIES)
++    .filter((capability) => PROBE_CAPABILITIES.includes(capability));
++  // 任务已经过路由校验和数量裁剪，这里强制覆盖单次上限，避免默认 12 个把剩余模型静默跳过。
++  const settings = { ...(options.settings || {}), probeMaxModelsPerRun: models.length };
++  const concurrency = Math.min(4, Math.max(1, Number(options.concurrency ?? settings.probeConcurrency) || 1));
++  const retries = Math.min(3, Math.max(0, Number(options.retries ?? settings.probeRetries) || 0));
++  const startedAt = nowIso();
++
++  // 在第一个 await 之前同步占位，避免两个请求同时启动任务。
++  const slot = { runId: null, starting: true, controller: new AbortController(), promise: null };
++  activeTask = slot;
++
++  // 任务状态：闭包内可变，供进度快照读取。
++  const state = {
++    models,
++    capabilities: capabilities.length ? capabilities : ["text"],
++    settings,
++    concurrency,
++    retries,
++    startedAt,
++    resumedFrom: options.resumedFrom || null,
++    stoppedReason: null,
++    completedModels: new Set(),
++    resultCounts: new Map(),
++    modelPassed: new Set(),
++    modelFailed: new Set(),
++    inFlight: new Set(),
++    succeeded: 0,
++    failed: 0,
++  };
++
++  let run;
++  try {
++    run = await createOptimizerRun({
++      type: "evaluation",
++      status: "running",
++      startedAt,
++      summary: `实测 ${models.length} 个模型`,
++      stats: buildStats(state),
++    });
++    slot.runId = run.id;
++    slot.starting = false;
++    registerActiveEvaluationRun(run.id);
++  } catch (error) {
++    // 创建失败释放占位，避免锁死后续请求。
++    activeTask = null;
++    throw error;
++  }
++
++  slot.promise = executeEvaluationTask({ run, state, controller: slot.controller })
++    .finally(() => {
++      // 任务结束后注销活动 run，并只在仍指向自己时释放占位。
++      unregisterActiveEvaluationRun(run.id);
++      if (activeTask === slot) activeTask = null;
++    });
++
++  return { conflict: false, runId: run.id, run, total: models.length, status: "running" };
++}
++
++// 取消当前任务；只允许取消当前活动 run。
++export function cancelEvaluationTask(runId) {
++  if (!activeTask || activeTask.runId !== runId) return false;
++  activeTask.controller.abort();
++  return true;
++}
++
++// 把上次进程遗留或超时未收尾的 evaluation running 记录标为 interrupted。
++export async function reconcileInterruptedEvaluationRuns(options = {}) {
++  const now = Number(options.now) || Date.now();
++  // 同进程刚启动的任务有占位锁，额外给一个宽限期兜底。
++  const graceMs = Number.isFinite(Number(options.graceMs)) ? Number(options.graceMs) : 15000;
++  const runs = await listOptimizerRuns({ type: "evaluation", limit: 200 });
++  const interrupted = [];
++
++  for (const run of runs) {
++    // 只处理持久化仍为 running、且本进程没有在执行的记录。
++    if (!run || run.status !== "running" || isEvaluationRunActive(run.id)) continue;
++    const stats = run.stats && typeof run.stats === "object" ? run.stats : {};
++    // 其他进程 bootId 的 running 一定是遗留；无 bootId 的旧记录按超时判断。
++    const foreignBoot = typeof stats.bootId === "string" && stats.bootId !== PROCESS_BOOT_ID;
++    const startedAt = Date.parse(run.startedAt || "");
++    const stale = Number.isFinite(startedAt) && now - startedAt > graceMs;
++    if (!foreignBoot && !stale) continue;
++
++    const reason = foreignBoot ? "process_restart" : "stale_timeout";
++    const interruptedAt = new Date(now).toISOString();
++    const updated = await updateOptimizerRun(run.id, {
++      status: "interrupted",
++      finishedAt: interruptedAt,
++      summary: `评估中断：完成 ${stats.done ?? 0}/${stats.total ?? 0}${Array.isArray(stats.pending) ? `，剩余 ${stats.pending.length} 个模型` : ""}`,
++      stats: { ...stats, statusReason: reason, interruptedAt, updatedAt: interruptedAt },
++    }).catch(() => null);
++    if (updated) interrupted.push(updated);
++  }
++  return interrupted;
++}
++
++// 继续一条中断/未完成评估：只重跑 stats.pending 中的模型，已完成结果不重跑。
++export async function resumeInterruptedEvaluationRun(runId, options = {}) {
++  const run = await getOptimizerRunById(runId);
++  if (!run) return { found: false };
++  if (run.type !== "evaluation") return { found: true, invalid: "not_evaluation" };
++  if (run.status === "running") return { found: true, conflict: "still_running" };
++
++  const stats = run.stats && typeof run.stats === "object" ? run.stats : {};
++  const pending = normalizeModels(stats.pending);
++  if (!pending.length) return { found: true, empty: true };
++
++  const started = await startEvaluationTask({
++    models: pending,
++    capabilities: Array.isArray(stats.capabilities) ? stats.capabilities : undefined,
++    settings: options.settings,
++    // 沿用原任务的并发/重试配置，保证批量节奏一致。
++    concurrency: stats.concurrency,
++    retries: stats.retries,
++    resumedFrom: run.id,
++  });
++  if (!started.conflict && started.runId) {
++    // 在原记录上留下继续关系，历史里能追溯。
++    await updateOptimizerRun(run.id, {
++      stats: { ...stats, resumedBy: started.runId, resumedAt: nowIso() },
++    }).catch(() => {});
++  }
++  return { found: true, ...started };
++}
+diff --git a/tests/unit/optimizer-evaluate-route-task.test.js b/tests/unit/optimizer-evaluate-route-task.test.js
+new file mode 100644
+index 00000000..d895d732
+--- /dev/null
++++ b/tests/unit/optimizer-evaluate-route-task.test.js
+@@ -0,0 +1,139 @@
++// 验证评估接口的 background 任务化分支、409 锁、取消与继续接口。
++import { beforeEach, describe, expect, it, vi } from "vitest";
++
++const mocks = vi.hoisted(() => ({
++  startTask: vi.fn(),
++  running: vi.fn(),
++  activeRunId: vi.fn(),
++  registerRun: vi.fn(),
++  unregisterRun: vi.fn(),
++  cancelTask: vi.fn(),
++  resumeTask: vi.fn(),
++  runProbes: vi.fn(),
++  createRun: vi.fn(),
++  updateRun: vi.fn(),
++  createAssessment: vi.fn(),
++  getSettings: vi.fn(),
++  getDisabled: vi.fn(),
++  buildCatalog: vi.fn(),
++}));
++
++vi.mock("@/lib/optimizer/evaluationTasks.js", () => ({
++  startEvaluationTask: mocks.startTask,
++  isEvaluationTaskRunning: mocks.running,
++  getActiveEvaluationRunId: mocks.activeRunId,
++  registerActiveEvaluationRun: mocks.registerRun,
++  unregisterActiveEvaluationRun: mocks.unregisterRun,
++  cancelEvaluationTask: mocks.cancelTask,
++  resumeInterruptedEvaluationRun: mocks.resumeTask,
++  PROCESS_BOOT_ID: "boot-id",
++  EVALUATION_TASK_MODE: "all",
++}));
++
++vi.mock("@/lib/db/index.js", () => ({
++  createOptimizerRun: mocks.createRun,
++  updateOptimizerRun: mocks.updateRun,
++  createOptimizerAssessment: mocks.createAssessment,
++}));
++
++vi.mock("@/lib/db/repos/settingsRepo.js", () => ({
++  getSettings: mocks.getSettings,
++  DEFAULT_AUTO_OPTIMIZER: { comboNames: [] },
++}));
++
++vi.mock("@/lib/disabledModelsDb.js", () => ({ getDisabledModels: mocks.getDisabled }));
++vi.mock("@/app/api/v1/models/route.js", () => ({ buildModelsList: mocks.buildCatalog }));
++vi.mock("@/sse/services/optimizerInternal.js", () => ({ requestOptimizerProbe: vi.fn() }));
++vi.mock("@/lib/optimizer/probes.js", () => ({
++  PROBE_CAPABILITIES: ["text"],
++  runModelProbes: mocks.runProbes,
++}));
++
++const evaluateModule = await import("@/app/api/optimizer/evaluate/route.js");
++const cancelModule = await import("@/app/api/optimizer/runs/[id]/cancel/route.js");
++const resumeModule = await import("@/app/api/optimizer/runs/[id]/resume/route.js");
++
++// 构造统一的路由请求。
++function post(body) {
++  return new Request("http://localhost/api/optimizer/evaluate", { method: "POST", body: JSON.stringify(body) });
++}
++
++// 动态路由参数。
++function context(id) {
++  return { params: Promise.resolve({ id }) };
++}
++
++describe("optimizer evaluate task routes", () => {
++  beforeEach(() => {
++    vi.clearAllMocks();
++    mocks.running.mockReturnValue(false);
++    mocks.activeRunId.mockReturnValue(null);
++    mocks.getSettings.mockResolvedValue({ autoOptimizer: { probeMaxModelsPerRun: 12, probeConcurrency: 2, probeRetries: 0 } });
++    mocks.getDisabled.mockResolvedValue({});
++    mocks.buildCatalog.mockResolvedValue([{ id: "p/a", owned_by: "p" }, { id: "p/b", owned_by: "p" }]);
++    mocks.createRun.mockResolvedValue({ id: "eval-1", status: "running" });
++    mocks.updateRun.mockResolvedValue({ id: "eval-1", status: "completed" });
++    mocks.createAssessment.mockImplementation(async (data) => ({ id: "a1", ...data }));
++    mocks.runProbes.mockResolvedValue({ results: [], skipped: [], stoppedReason: null });
++    mocks.startTask.mockResolvedValue({ conflict: false, runId: "task-1", run: { id: "task-1", status: "running" }, total: 2 });
++    mocks.cancelTask.mockReturnValue(true);
++    mocks.resumeTask.mockResolvedValue({ found: true, runId: "task-2", run: { id: "task-2", status: "running" }, total: 1 });
++  });
++
++  it("background 模式立即返回 runId，并保留同步评估行为", async () => {
++    const started = await evaluateModule.POST(post({ models: ["p/a", "p/b"], background: true }));
++    expect(started.status).toBe(202);
++    expect((await started.json()).runId).toBe("task-1");
++    expect(mocks.startTask).toHaveBeenCalledWith(expect.objectContaining({ models: ["p/a", "p/b"] }));
++
++    // 不带 background 时仍走原有同步探针并等待落库。
++    const sync = await evaluateModule.POST(post({ models: ["p/a"] }));
++    expect(sync.status).toBe(200);
++    expect(mocks.runProbes).toHaveBeenCalled();
++    expect(mocks.createRun).toHaveBeenCalledWith(expect.objectContaining({ type: "evaluation", status: "running" }));
++  });
++
++  it("已有后台任务时拒绝并发并返回活动 runId", async () => {
++    mocks.running.mockReturnValue(true);
++    mocks.activeRunId.mockReturnValue("task-1");
++    const response = await evaluateModule.POST(post({ models: ["p/a"], background: true }));
++    expect(response.status).toBe(409);
++    expect((await response.json()).runId).toBe("task-1");
++    expect(mocks.startTask).not.toHaveBeenCalled();
++  });
++
++  it("GET 返回后台任务状态，供页面恢复", async () => {
++    mocks.running.mockReturnValue(true);
++    mocks.activeRunId.mockReturnValue("task-1");
++    const response = await evaluateModule.GET();
++    expect(response.status).toBe(200);
++    expect(await response.json()).toEqual({ running: true, runId: "task-1" });
++  });
++
++  it("取消接口只在任务运行时成功", async () => {
++    const ok = await cancelModule.POST(post({}), context("task-1"));
++    expect(ok.status).toBe(200);
++    expect(mocks.cancelTask).toHaveBeenCalledWith("task-1");
++
++    mocks.cancelTask.mockReturnValueOnce(false);
++    const conflict = await cancelModule.POST(post({}), context("task-1"));
++    expect(conflict.status).toBe(409);
++  });
++
++  it("继续接口处理不存在、空 pending、冲突和成功", async () => {
++    mocks.resumeTask.mockResolvedValueOnce({ found: false });
++    expect((await resumeModule.POST(post({}), context("x"))).status).toBe(404);
++
++    mocks.resumeTask.mockResolvedValueOnce({ found: true, empty: true });
++    expect((await resumeModule.POST(post({}), context("x"))).status).toBe(409);
++
++    mocks.resumeTask.mockResolvedValueOnce({ found: true, conflict: true, runId: "task-1" });
++    const conflict = await resumeModule.POST(post({}), context("x"));
++    expect(conflict.status).toBe(409);
++    expect((await conflict.json()).runId).toBe("task-1");
++
++    const started = await resumeModule.POST(post({}), context("old"));
++    expect(started.status).toBe(202);
++    expect((await started.json()).runId).toBe("task-2");
++  });
++});
+diff --git a/tests/unit/optimizer-evaluation-tasks.test.js b/tests/unit/optimizer-evaluation-tasks.test.js
+new file mode 100644
+index 00000000..213d15dd
+--- /dev/null
++++ b/tests/unit/optimizer-evaluation-tasks.test.js
+@@ -0,0 +1,159 @@
++// 验证评估全部的服务端任务：立即返回 runId、进度落库、失败/取消状态和中断对账/继续。
++import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
++
++const mocks = vi.hoisted(() => ({
++  createRun: vi.fn(),
++  updateRun: vi.fn(),
++  getRun: vi.fn(),
++  listRuns: vi.fn(),
++  createAssessment: vi.fn(),
++  runProbes: vi.fn(),
++}));
++
++vi.mock("@/lib/db/index.js", () => ({
++  createOptimizerRun: mocks.createRun,
++  updateOptimizerRun: mocks.updateRun,
++  getOptimizerRunById: mocks.getRun,
++  listOptimizerRuns: mocks.listRuns,
++  createOptimizerAssessment: mocks.createAssessment,
++}));
++
++vi.mock("@/lib/optimizer/probes.js", () => ({
++  PROBE_CAPABILITIES: ["text"],
++  runModelProbes: mocks.runProbes,
++}));
++
++vi.mock("@/sse/services/optimizerInternal.js", () => ({
++  requestOptimizerProbe: vi.fn(),
++}));
++
++const tasks = await import("@/lib/optimizer/evaluationTasks.js");
++
++// 等待当前后台任务结束，避免用例间共享模块级任务锁。
++async function settleTask() {
++  await tasks.getActiveEvaluationTaskPromise();
++}
++
++describe("optimizer evaluation tasks", () => {
++  beforeEach(() => {
++    vi.clearAllMocks();
++    mocks.createRun.mockImplementation(async (data) => ({ id: `task-${mocks.createRun.mock.calls.length}`, status: data.status, ...data }));
++    mocks.updateRun.mockImplementation(async (id, patch) => ({ id, status: patch.status || "running", ...patch }));
++    mocks.createAssessment.mockImplementation(async (data) => ({ id: "assessment-1", ...data }));
++    mocks.getRun.mockResolvedValue(null);
++    mocks.listRuns.mockResolvedValue([]);
++  });
++
++  afterEach(async () => {
++    // 取消并等待遗留任务，保证下一条用例从空锁开始。
++    const runId = tasks.getActiveEvaluationRunId();
++    if (runId) tasks.cancelEvaluationTask(runId);
++    await settleTask();
++  });
++
++  it("启动后立即返回 runId，并在后台写入进度和完成状态", async () => {
++    mocks.runProbes.mockImplementation(async ({ models, onResult }) => {
++      for (const model of models) {
++        await onResult({ model, capability: "text", status: model === "p/b" ? "fail" : "pass" });
++      }
++      return { results: models.map((model) => ({ model, capability: "text", status: "pass" })), skipped: [], stoppedReason: null };
++    });
++
++    const started = await tasks.startEvaluationTask({ models: ["p/a", "p/b"], settings: { probeConcurrency: 1 } });
++    // 调用方拿到 runId 时任务还没结束。
++    expect(started.runId).toBe("task-1");
++    expect(started.total).toBe(2);
++    expect(tasks.isEvaluationTaskRunning()).toBe(true);
++
++    await settleTask();
++
++    // 运行记录创建时带 running 和总数。
++    expect(mocks.createRun).toHaveBeenCalledWith(expect.objectContaining({
++      type: "evaluation",
++      status: "running",
++      stats: expect.objectContaining({ mode: "all", total: 2, done: 0, pending: ["p/a", "p/b"] }),
++    }));
++    // 中间进度至少写入过 done/pending。
++    const progressWrites = mocks.updateRun.mock.calls.filter(([, patch]) => patch.stats && patch.status === undefined);
++    expect(progressWrites.length).toBeGreaterThan(0);
++    // 最终状态与统计。
++    const finalPatch = mocks.updateRun.mock.calls.at(-1)[1];
++    expect(finalPatch.status).toBe("completed");
++    expect(finalPatch.stats).toMatchObject({ total: 2, done: 2, succeeded: 1, failed: 1, pending: [], mode: "all" });
++  });
++
++  it("探针异常时记录 failed，不留下 running", async () => {
++    mocks.runProbes.mockRejectedValue(new Error("boom"));
++    const started = await tasks.startEvaluationTask({ models: ["p/a"], settings: {} });
++    expect(started.runId).toBe("task-1");
++    await settleTask();
++    const finalPatch = mocks.updateRun.mock.calls.at(-1)[1];
++    expect(finalPatch.status).toBe("failed");
++    expect(finalPatch.error).toBe("boom");
++    expect(tasks.isEvaluationTaskRunning()).toBe(false);
++  });
++
++  it("取消后标记 interrupted，并保留未完成模型供继续", async () => {
++    let release;
++    mocks.runProbes.mockImplementation(async ({ models, onResult }) => {
++      await onResult({ model: models[0], capability: "text", status: "pass" });
++      // 模拟第二个模型仍在执行，等待用例取消。
++      await new Promise((resolve) => { release = resolve; });
++      return { results: [], skipped: models.slice(1).map((model) => ({ model, reason: "aborted" })), stoppedReason: "aborted" };
++    });
++
++    const started = await tasks.startEvaluationTask({ models: ["p/a", "p/b"], settings: {} });
++    // 等待第一个结果写入后再取消。
++    await vi.waitFor(() => expect(mocks.createAssessment).toHaveBeenCalled());
++    expect(tasks.cancelEvaluationTask(started.runId)).toBe(true);
++    release();
++    await settleTask();
++
++    const finalPatch = mocks.updateRun.mock.calls.at(-1)[1];
++    expect(finalPatch.status).toBe("interrupted");
++    expect(finalPatch.stats.pending).toEqual(["p/b"]);
++    expect(finalPatch.stats.done).toBe(1);
++  });
++
++  it("对账把其他进程遗留的 running 标为 interrupted，跳过本进程活动 run", async () => {
++    mocks.listRuns.mockResolvedValue([
++      { id: "foreign", type: "evaluation", status: "running", startedAt: new Date().toISOString(), stats: { bootId: "other-boot", total: 5, done: 2, pending: ["p/c"] } },
++      { id: "fresh", type: "evaluation", status: "running", startedAt: new Date().toISOString(), stats: { bootId: tasks.PROCESS_BOOT_ID, total: 1, done: 0, pending: [] } },
++      { id: "done", type: "evaluation", status: "completed", startedAt: new Date().toISOString(), stats: {} },
++    ]);
++
++    const interrupted = await tasks.reconcileInterruptedEvaluationRuns({ now: Date.now(), graceMs: 15000 });
++    expect(interrupted).toHaveLength(1);
++    expect(mocks.updateRun).toHaveBeenCalledWith("foreign", expect.objectContaining({
++      status: "interrupted",
++      stats: expect.objectContaining({ statusReason: "process_restart" }),
++    }));
++    expect(mocks.updateRun).not.toHaveBeenCalledWith("fresh", expect.anything());
++  });
++
++  it("继续中断任务只重跑 pending 模型，并回写 resumedBy", async () => {
++    mocks.getRun.mockResolvedValue({
++      id: "old",
++      type: "evaluation",
++      status: "interrupted",
++      stats: { total: 3, done: 1, pending: ["p/b", "p/c"], capabilities: ["text"], concurrency: 1, retries: 0 },
++    });
++    mocks.runProbes.mockResolvedValue({ results: [], skipped: [], stoppedReason: null });
++
++    const result = await tasks.resumeInterruptedEvaluationRun("old", { settings: {} });
++    expect(result.runId).toBe("task-1");
++    // 后台任务在下一个微任务才进入探针，先等待它结束再断言调用参数。
++    await settleTask();
++    expect(mocks.runProbes.mock.calls[0][0].models).toEqual(["p/b", "p/c"]);
++    expect(mocks.updateRun).toHaveBeenCalledWith("old", expect.objectContaining({
++      stats: expect.objectContaining({ resumedBy: "task-1" }),
++    }));
++  });
++
++  it("没有 pending 时拒绝继续，避免创建空任务", async () => {
++    mocks.getRun.mockResolvedValue({ id: "old", type: "evaluation", status: "interrupted", stats: { pending: [] } });
++    const result = await tasks.resumeInterruptedEvaluationRun("old", { settings: {} });
++    expect(result).toMatchObject({ found: true, empty: true });
++    expect(mocks.createRun).not.toHaveBeenCalled();
++  });
++});
+diff --git a/tests/unit/optimizer-panel.test.js b/tests/unit/optimizer-panel.test.js
+index da5708ec..a25aedb2 100644
+--- a/tests/unit/optimizer-panel.test.js
++++ b/tests/unit/optimizer-panel.test.js
+@@ -47,7 +47,7 @@ vi.mock("@/shared/components/Toggle", () => ({
+ const optimizerModule = await import("@/app/(dashboard)/dashboard/optimizer/OptimizerClient.js");
+ const OptimizerClient = optimizerModule.default;
+ // 组合类型判断同样复用面板导出的同一份口径。
+-const { isTextCombo } = optimizerModule;
++const { isTextCombo, splitEvaluationBatches } = optimizerModule;
+ 
+ // 导入真实通知 store，用于验证面板操作反馈。
+ const { useNotificationStore } = await import("@/store/notificationStore.js");
+@@ -426,15 +426,17 @@ describe("optimizer panel", () => {
+       if (url.endsWith("/evaluate")) return jsonResponse({ results: [{ id: "assessment-1" }], stoppedReason: "" });
+       return jsonResponse(data);
+     });
+-    // 探针列表按供应商分组后只显示供应商内模型名，取当前可勾选的第一个复选框。
+-    await act(async () => container.querySelector('input[type=checkbox]').click());
++    // 探针列表按供应商分组后只显示供应商内模型名，按行 title 的完整 id 勾选 p/a。
++    const modelCheckbox = container.querySelector('label[title="p/a"] input[type=checkbox]');
++    expect(modelCheckbox).toBeTruthy();
++    await act(async () => modelCheckbox.click());
+     await act(async () => buttonByText("评估选中模型").click());
+     await waitFor(() => Boolean(modalButtonByText("评估选中模型")));
+     await act(async () => modalButtonByText("评估选中模型").click());
+-    await waitFor(() => container.textContent.includes("评估完成: 1 项结果"));
++    await waitFor(() => container.textContent.includes("评估完成: 实际探测 1 个，跳过 0 个，失败 0 个"));
+     const request = fetchMock.mock.calls.find(([url]) => url.endsWith("/evaluate"));
+-    // 界面不再提供“全量评估”开关；请求只携带用户勾选的模型。
+-    expect(JSON.parse(request[1].body)).toMatchObject({ models: ["p/a"] });
++    // 界面不再提供“全量评估”开关；请求只携带用户勾选的模型，并显式放宽 maxModels。
++    expect(JSON.parse(request[1].body)).toMatchObject({ models: ["p/a"], maxModels: 1 });
+     expect(JSON.parse(request[1].body).fullEvaluation).toBeUndefined();
+     expect(checkboxByLabel("全量评估每个供应商")).toBeUndefined();
+     expect(buttonByText("全量评估选中模型")).toBeUndefined();
+@@ -483,23 +485,28 @@ describe("optimizer panel", () => {
+     expect(container.textContent).toContain("1/2");
+   });
+ 
+-  it("全部探测默认跳过 24 小时内已评估模型并在列表行实时标记正在评估", async () => {
++  it("全部探测启动服务端任务、跳过已评估模型并在列表行实时标记", async () => {
+     const data = baseData();
+     // p/a 24 小时内已有明确结论，p/b 尚未评估。
+-    data.models = [{ id: "p/a" }, { id: "p/b" }];
++    data.models = [{ id: "p/a", provider: "p" }, { id: "p/b", provider: "p" }];
+     data.assessments = [{ model: "p/a", capability: "text", status: "pass", latencyMs: 12, assessedAt: new Date().toISOString() }];
+     await renderPanel(data);
+     await openTab("模型工具");
+     // 跳过选项默认勾选。
+     const skip = checkboxByLabel("跳过已评估可达性");
+     expect(skip?.checked).toBe(true);
+-    // 挂起评估请求，便于断言列表行的实时标记。
+-    let releaseEvaluate;
++    // 服务端任务运行中：返回当前模型 p/b，便于断言列表行实时标记。
+     fetchMock.mockImplementation(async (url) => {
+       if (url.endsWith("/evaluate")) {
+-        return new Promise((resolve) => {
+-          releaseEvaluate = () => resolve(jsonResponse({ results: [{ model: "p/b", capability: "text", status: "pass" }] }));
+-        });
++        return jsonResponse({
++          runId: "task-1",
++          total: 1,
++          status: "running",
++          run: { id: "task-1", status: "running", stats: { mode: "all", total: 1, done: 0, pending: ["p/b"] } },
++        }, true, 202);
++      }
++      if (url.includes("/api/optimizer/runs/task-1")) {
++        return jsonResponse({ run: { id: "task-1", status: "running", startedAt: new Date().toISOString(), stats: { mode: "all", total: 1, done: 0, currentModel: "p/b", pending: ["p/b"] } } });
+       }
+       return jsonResponse(data);
+     });
+@@ -508,16 +515,12 @@ describe("optimizer panel", () => {
+     // 确认框说明本次会跳过已评估的模型。
+     expect(document.body.textContent).toContain("跳过 1 个已评估");
+     await act(async () => modalButtonByText("全部探测").click());
+-    // 只提交未评估的 p/b，列表行出现正在评估标记。
+-    await waitFor(() => container.textContent.includes("正在评估"));
++    // 只提交未评估的 p/b，且请求走 background 任务模式。
++    await waitFor(() => fetchMock.mock.calls.some(([url]) => url.endsWith("/evaluate")));
+     const evaluateCall = fetchMock.mock.calls.find(([url]) => url.endsWith("/evaluate"));
+-    expect(JSON.parse(evaluateCall[1].body).models).toEqual(["p/b"]);
+-    await act(async () => {
+-      releaseEvaluate();
+-      await new Promise((resolve) => setTimeout(resolve, 0));
+-    });
+-    // 汇总显示实际探测、跳过和失败数量。
+-    await waitFor(() => container.textContent.includes("实际探测 1 个，跳过 1 个，失败 0 个"));
++    expect(JSON.parse(evaluateCall[1].body)).toMatchObject({ models: ["p/b"], background: true });
++    // 轮询得到服务端 currentModel 后，列表行出现正在评估标记。
++    await waitFor(() => container.textContent.includes("正在评估"));
+   });
+ 
+   it("评分徽标按三档显示颜色与文字标记，图例覆盖低分和无评分", async () => {
+@@ -551,14 +554,14 @@ describe("optimizer panel", () => {
+     await waitFor(() => Boolean(modalButtonByText("全部探测")));
+     await act(async () => modalButtonByText("全部探测").click());
+     // 错误条常驻，包含错误码、原因和受影响模型，并提供重试。
+-    await waitFor(() => container.textContent.includes("batch_failed"));
++    await waitFor(() => container.textContent.includes("evaluate_all_failed"));
+     expect(container.textContent).toContain("network down");
+     expect(container.textContent).toContain("影响的模型: p/a");
+     expect(buttonByText("重试")).toBeTruthy();
+     // 等待多轮刷新后错误仍然存在，不会自动消失。
+     await flush();
+     await flush();
+-    expect(container.textContent).toContain("batch_failed");
++    expect(container.textContent).toContain("evaluate_all_failed");
+   });
+ 
+   it("点击评分打开编辑弹窗并把手动评分保存到优化器设置", async () => {
+@@ -1013,4 +1016,92 @@ describe("optimizer panel", () => {
+     const create = fetchMock.mock.calls.find(([, options]) => options.method === "POST" && JSON.parse(options.body).mode === "create");
+     expect(JSON.parse(create[1].body).selectedModels).toEqual(["p/a", "p/b"]);
+   });
++
++  it("全部探测启动服务端任务，请求不带 AbortSignal，卸载后服务端任务仍继续", async () => {
++    const data = baseData();
++    data.models = [{ id: "p/a", name: "a", provider: "p", disabled: false, notRoutable: false, skills: [] }];
++    data.runtime = {};
++    await renderPanel(data);
++    await openTab("模型工具");
++    let evaluateOptions = null;
++    fetchMock.mockImplementation(async (url, options = {}) => {
++      if (url.endsWith("/api/optimizer/evaluate") && options.method === "POST") {
++        evaluateOptions = options;
++        return jsonResponse({
++          runId: "task-1",
++          total: 1,
++          status: "running",
++          run: { id: "task-1", status: "running", stats: { mode: "all", total: 1, done: 0, pending: ["p/a"] } },
++        }, true, 202);
++      }
++      if (url.includes("/api/optimizer/runs/task-1")) {
++        return jsonResponse({ run: { id: "task-1", status: "running", startedAt: new Date().toISOString(), stats: { mode: "all", total: 1, done: 0, pending: ["p/a"] } } });
++      }
++      return jsonResponse(data);
++    });
++    await act(async () => buttonByText("全部探测").click());
++    await waitFor(() => Boolean(modalButtonByText("全部探测")));
++    await act(async () => modalButtonByText("全部探测").click());
++    await waitFor(() => container.textContent.includes("评估任务已启动"));
++    // 评估请求不能带 AbortController 的 signal，否则切页会真的打断服务端任务。
++    expect(evaluateOptions?.signal).toBeUndefined();
++    // 卸载组件模拟 SPA 切页：请求本身没有取消信号，服务端任务不会被中止。
++    await act(async () => root.unmount());
++    expect(evaluateOptions?.signal).toBeUndefined();
++    // 卸载后重新挂一个空 root，交给 afterEach 统一清理。
++    root = createRoot(document.createElement("div"));
++  });
++
++  it("刷新/返回页面时从运行记录恢复后台评估进度并轮询", async () => {
++    const data = baseData();
++    data.models = [{ id: "p/a", name: "a", provider: "p", disabled: false, notRoutable: false, skills: [] }];
++    const activeRun = {
++      id: "task-9",
++      type: "evaluation",
++      status: "running",
++      startedAt: new Date().toISOString(),
++      stats: { mode: "all", total: 10, done: 4, succeeded: 3, failed: 1, currentModel: "p/a", pending: ["p/b"], capabilities: ["text"] },
++    };
++    data.runtime = { evaluationRunning: true, evaluationRunId: "task-9" };
++    data.runs = [activeRun];
++    fetchMock.mockImplementation(async (url) => {
++      if (url.includes("/api/optimizer/runs/task-9")) return jsonResponse({ run: activeRun });
++      return jsonResponse(data);
++    });
++    await act(async () => root.render(React.createElement(React.Fragment, null, React.createElement(OptimizerClient), React.createElement(NotificationSink))));
++    // 运行中的任务会自动切到模型工具页，直接等待探针卡片出现。
++    await waitFor(() => container.textContent.includes("可达性探针"));
++    // 进度来自服务端 run.stats，而非仅组件内存。
++    await waitFor(() => container.textContent.includes("进度 4/10"));
++    expect(container.textContent).toContain("当前模型：p/a");
++    expect(container.textContent).toContain("失败 1");
++    // 自动回到模型工具页并轮询运行记录。
++    await waitFor(() => fetchMock.mock.calls.some(([url]) => String(url).includes("/api/optimizer/runs/task-9")));
++  });
++
++  it("中断的评估记录显示继续未完成入口", async () => {
++    const data = baseData();
++    data.runtime = {};
++    data.runs = [{
++      id: "task-old",
++      type: "evaluation",
++      status: "interrupted",
++      startedAt: "2026-12-13T03:46:24.000Z",
++      finishedAt: "2026-12-13T03:48:24.000Z",
++      stats: { mode: "all", total: 5, done: 3, succeeded: 2, failed: 1, pending: ["p/b", "p/c"] },
++    }];
++    await renderPanel(data);
++    await openTab("运行记录");
++    expect(container.textContent).toContain("已中断");
++    expect(container.textContent).toContain("继续未完成模型 (2)");
++  });
++
++  it("勾选超过单批上限时分批提交，不静默截断", () => {
++    // 201 个模型超过同步单批 200 的上限，应拆成 200 + 1 两批。
++    const models = Array.from({ length: 201 }, (_, index) => `p/m${index}`);
++    const batches = splitEvaluationBatches(models);
++    expect(batches.map((batch) => batch.length)).toEqual([200, 1]);
++    expect(batches[0][0]).toBe("p/m0");
++    expect(batches[1][0]).toBe("p/m200");
++  });
+ });
