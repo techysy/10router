@@ -22,10 +22,10 @@ describe("API key endpoint digest wiring", () => {
   it("endpoint page renders one active-model digest above the API keys", () => {
     expect(page).toContain("ActiveModelsDigestCard");
     expect(page).toContain("<ActiveModelsDigestCard keys={keys} />");
-    // 2026-12-11 (user口径): the digest counts a rolling 24h window, not the
-    // calendar day — the label says so too.
-    expect(page).toContain('translate("Active model families (24h)")');
-    expect(page).not.toContain('translate("Active model families today")');
+    // 2026-12-17: the label is back to "today"; the digest data window
+    // remains the rolling 24h window.
+    expect(page).toContain('translate("Active model families today")');
+    expect(page).not.toContain('translate("Active model families (24h)")');
     expect(page).toContain('translate("requests")');
     expect(page).toContain('translate("tokens")');
     // No key/endpoint grouping remains in the digest: models are flattened
