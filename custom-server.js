@@ -67,6 +67,65 @@ function pruneStaleRouteCache(root = __dirname) {
 }
 pruneStaleRouteCache();
 
+// Turbopack externalize 会给 serverExternalPackages 里的模块名追加 hash
+// （如 "better-sqlite3" → "better-sqlite3-90e2652d1716b047"），但 Next build
+// 不会在 node_modules 里创建带 hash 的目录，导致 require("name-hash")
+// 找不到模块。这里在启动前扫描所有 server chunks 自动补建。
+function fixTurbopackExternalHashModules(root = __dirname) {
+  const candidates = [".next", ".next-cli-build"];
+  for (const distDirName of candidates) {
+    const distDir = path.join(root, distDirName);
+    if (!fs.existsSync(distDir)) continue;
+    // 扫描四个可能的 chunks 位置（repo build vs standalone build，各含 ssr 子目录）
+    const chunksDirs = [
+      path.join(distDir, "server", "chunks"),
+      path.join(distDir, "server", "chunks", "ssr"),
+      path.join(distDir, "standalone", ".next", "server", "chunks"),
+      path.join(distDir, "standalone", ".next", "server", "chunks", "ssr"),
+    ];
+    // 收集所有带 hash 的模块名（从所有 .js chunk 文件中扫描，不限 externals 文件名）
+    const needed = new Set();
+    for (const chunksDir of chunksDirs) {
+      if (!fs.existsSync(chunksDir)) continue;
+      for (const file of fs.readdirSync(chunksDir)) {
+        if (!file.endsWith(".js") || file.includes(".map")) continue;
+        const fullPath = path.join(chunksDir, file);
+        let content;
+        try { content = fs.readFileSync(fullPath, "utf8"); } catch { continue; }
+        // 从 require("name-hash") 提取 — hash 至少 16 位十六进制
+        const matches = content.match(/require\(["']([a-zA-Z_@][\w@./-]*)-([a-f0-9]{16,})["']\)/g);
+        if (matches) for (const m of matches) {
+          const nameMatch = m.match(/require\(["'](.+?)["']\)/);
+          if (nameMatch) needed.add(nameMatch[1]);
+        }
+      }
+    }
+    if (!needed.size) continue;
+    // 在 node_modules 里补建
+    const nodeModulesCandidates = [
+      path.join(root, "node_modules"),
+      path.join(distDir, "standalone", "node_modules"),
+    ];
+    for (const hashName of needed) {
+      const baseName = hashName.replace(/-[a-f0-9]+$/, "");
+      for (const nmDir of nodeModulesCandidates) {
+        const hashDir = path.join(nmDir, hashName);
+        if (fs.existsSync(hashDir)) break; // 已经有了
+        const baseDir = path.join(nmDir, baseName);
+        if (!fs.existsSync(baseDir)) continue; // 基础模块也没有
+        try {
+          fs.cpSync(baseDir, hashDir, { recursive: true, force: false });
+          console.log(`[turbopack-external] patched ${baseName} → ${hashName}`);
+        } catch (e) {
+          console.warn(`[turbopack-external] failed to patch ${hashName}: ${e.message}`);
+        }
+        break; // 只在第一个找到的 node_modules 里建
+      }
+    }
+  }
+}
+fixTurbopackExternalHashModules();
+
 let backgroundRefreshStarted = false;
 
 // Apply the outbound proxy from DB settings at boot. This is the Node-side
