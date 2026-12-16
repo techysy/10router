@@ -47,33 +47,59 @@ function traeErrorCode(text) {
   return m ? Number(m[1]) : null;
 }
 
+// 从上游错误体解析 retry_after_seconds（991210 瞬时并发撞车时上游会带上）。
+// 只认正数，且封顶 30s，避免异常大值把请求拖死。
+function traeRetryAfterSeconds(text) {
+  try {
+    const parsed = JSON.parse(text);
+    const s = parsed?.error?.retry_after_seconds ?? parsed?.retry_after_seconds;
+    const n = Number(s);
+    if (Number.isFinite(n) && n > 0) return Math.min(n, 30);
+  } catch { /* 非 JSON 体，无重试提示 */ }
+  return null;
+}
+
 function createSessionError(status, text) {
   const err = new Error(`[${status}] ${text}`);
   const code = traeErrorCode(text);
   if (code !== null) {
     err.traeCode = code;
-    // 确定性拒绝：换 host / 重试都不会变好，只会在上游多造一个僵尸会话。
-    err.traeDeterministic = code === TRAE_ERR_OPERATION_IN_PROGRESS;
+    // 991210 分两种：带 retry_after_seconds 的是「并发建会话撞车」（瞬时态，
+    // 上游明确要求稍后重试），不带的是「query 超长」（确定性拒绝）。只有后者
+    // 才标记 deterministic——前者重试才有意义，判死反而把账号临时拥堵永久化。
+    const retryAfter = traeRetryAfterSeconds(text);
+    if (code === TRAE_ERR_OPERATION_IN_PROGRESS && retryAfter !== null) {
+      err.traeRetryAfter = retryAfter;
+    } else {
+      err.traeDeterministic = code === TRAE_ERR_OPERATION_IN_PROGRESS;
+    }
   }
   return err;
 }
 
-// 991210 = query 超长（确定性拒绝，与账号无关）；991502 = 并发运行数超限
-// （Free 账号 = 2，建会话**之前**就拒，不产生僵尸）。
+// 991210 分两种：带 retry_after_seconds 的是「并发建会话撞车」（瞬时态，账号
+// 拥堵，重试可解），不带的是「query 超长」（确定性拒绝，与账号无关）。991502 =
+// 并发运行数超限（Free 账号 = 2，建会话**之前**就拒，不产生僵尸）。
 //
 // 状态码的选择直接决定上层怎么处理：
-//   991210 → 400。内容问题，不是账号问题——不该锁账号，也不该让 combo 在这个
-//            成员上耗时间。checkFallbackError 把 4xx（非账号级）判为「不冷却、
-//            不换号」，正是这里要的语义。
+//   991210 + 重试耗尽（带 traeRetryAfter）→ 429。账号当下拥堵——冷却一下、
+//            换个账号/成员是对的，别把它当内容问题放走。
+//   991210（无 traeRetryAfter，query 超长）→ 400。内容问题，不是账号问题——
+//            不该锁账号，也不该让 combo 在这个成员上耗时间。checkFallbackError
+//            把 4xx（非账号级）判为「不冷却、不换号」，正是这里要的语义。
 //   991502 → 429。账号当下并发满了——冷却一下、换个账号/成员是对的。
 function traeErrorStatus(err) {
   if (err?.traeCode === TRAE_ERR_PARALLEL_LIMIT) return 429;
+  if (err?.traeCode === TRAE_ERR_OPERATION_IN_PROGRESS && err?.traeRetryAfter != null) return 429;
   if (err?.traeCode === TRAE_ERR_OPERATION_IN_PROGRESS) return 400;
   return 502;
 }
 
 function traeErrorMessage(err) {
   const raw = err?.message ? String(err.message) : String(err);
+  if (err?.traeCode === TRAE_ERR_OPERATION_IN_PROGRESS && err?.traeRetryAfter != null) {
+    return `trae rejected the request: the account hit a transient operation_in_progress collision and retries were exhausted. Retry later or use another account. ${raw}`;
+  }
   if (err?.traeCode === TRAE_ERR_OPERATION_IN_PROGRESS) {
     return `trae rejected the request: the conversation exceeded the upstream query length limit (${TRAE_QUERY_MAX_CHARS} characters). The gateway trims older turns to fit; a session this long cannot be sent upstream. ${raw}`;
   }
@@ -311,17 +337,39 @@ export default class TraeExecutor extends BaseExecutor {
       auto_create_project: false,
       origin: "web",
     };
-    const res = await proxyAwareFetch(`${base}/chat_sessions`, {
-      method: "POST",
-      headers,
-      body: JSON.stringify(body),
-      signal,
-    }, null);
-    const text = await res.text();
-    if (!res.ok) throw createSessionError(res.status, text);
-    const json = JSON.parse(text);
-    if (json?.code !== 0) throw createSessionError(res.status, JSON.stringify(json));
-    return { sessionId: json.data.chat_session_id, messageId: json.data.message_id };
+    // 991210 瞬时并发撞车（带 retry_after_seconds）按上游提示退避后重试，最多 3 次。
+    const MAX_ATTEMPTS = 3;
+    for (let attempt = 0; ; attempt++) {
+      // 同一个 base + 同一份 body 重发建会话请求（query 不变，重试才有意义）。
+      const res = await proxyAwareFetch(`${base}/chat_sessions`, {
+        method: "POST",
+        headers,
+        body: JSON.stringify(body),
+        signal,
+      }, null);
+      // 先把响应体读成文本，再按 HTTP 状态分路解析。
+      const text = await res.text();
+      let json = null;
+      let err = null;
+      if (res.ok) {
+        // HTTP 2xx 才尝试解 JSON；解析失败会像原来一样抛出。
+        json = JSON.parse(text);
+        // 业务码非 0 时同样按错误处理，body 里可能带 retry_after_seconds。
+        if (json?.code !== 0) err = createSessionError(res.status, JSON.stringify(json));
+      } else {
+        // 非 2xx 直接按 HTTP 状态构造错误。
+        err = createSessionError(res.status, text);
+      }
+      if (err) {
+        // 只有「瞬时撞车 + 未达次数上限 + 未中止」才退避重试；否则抛出去。
+        const canRetry = err?.traeRetryAfter && attempt + 1 < MAX_ATTEMPTS && !signal?.aborted;
+        if (!canRetry) throw err;
+        // 按上游给的秒数退避（traeRetryAfterSeconds 已封顶 30s）。
+        await new Promise((r) => setTimeout(r, err.traeRetryAfter * 1000));
+        continue;
+      }
+      return { sessionId: json.data.chat_session_id, messageId: json.data.message_id };
+    }
   }
 
   // #212：同账号的建会话排成一条队（见 execute 里的调用点）。
@@ -372,9 +420,11 @@ export default class TraeExecutor extends BaseExecutor {
   // ConfigName 重试同一 base，逐级直到 auto；降级在日志标注（回复可能不是
   // 请求指定的那个模型）。
   //
-  // #212：确定性拒绝（991210）**不再换站重试**。上游对超长 query 的拒绝是
-  // 先落库再拒，换 host 重试只会在每个 host 上各造一个僵尸会话——请求本身
-  // 不会因为换个域名就变短。直接失败，让上层按内容问题处理。
+  // #212：确定性拒绝（991210 且**无** retry_after_seconds，即 query 超长）
+  // **不再换站重试**。上游对超长 query 的拒绝是先落库再拒，换 host 重试只会
+  // 在每个 host 上各造一个僵尸会话——请求本身不会因为换个域名就变短。直接
+  // 失败，让上层按内容问题处理。带 retry_after_seconds 的瞬时撞车已在
+  // createSessionOnBase 里退避重试，不会走到这里。
   async createSession(headers, query, model, psd, signal) {
     let lastErr = new Error("no core host candidates");
     for (const base of this.baseCandidates(psd)) {
