@@ -183,10 +183,14 @@ export function recordModelRateLimit(model, details = {}) {
   const currentTime = nowMs(details.now);
   // 读取该供应商此前的记录。
   const previous = getState().records.get(provider);
+  // 上一次窗口是否仍未到期：决定本次是同一轮事件的重复信号还是新一轮事件。
+  const stillCooling = isCooling(previous, currentTime);
   // 与上一次任意模型限流的发生间隔；第一次没有间隔。
   const intervalMs = previous?.lastRateLimitAt ? Math.max(0, currentTime - previous.lastRateLimitAt) : null;
-  // 连续次数在供应商维度递增，任一模型成功响应都会将其清零。
-  const consecutive = Math.max(1, (previous?.consecutive || 0) + 1);
+  // 窗口内重复 429 属于同一轮事件，保持原有连续次数；窗口过期后才 +1，避免持续故障被瞬间抬到上限。
+  const consecutive = stillCooling
+    ? Math.max(1, previous.consecutive || 1)
+    : Math.max(1, (previous?.consecutive || 0) + 1);
   // 响应头和正文中的明确重置时间。
   const explicitMs = policy.respectRetryAfter
     ? Math.max(extractRateLimitHeaderMs(details.headers, currentTime), extractRateLimitBodyMs(details.body, details.errorText, currentTime))
@@ -195,10 +199,16 @@ export function recordModelRateLimit(model, details = {}) {
   const exponent = Math.min(10, consecutive - 1);
   // 计算退避时长。
   const backoffMs = policy.baseSeconds * 1000 * Math.pow(policy.backoffMultiplier, exponent);
-  // 有明确重置时间时优先遵守；否则使用连续退避。
-  const requestedMs = explicitMs > 0 ? explicitMs + 250 : backoffMs;
+  // 明确等待时间与退避取较大值：上游给出的时间短于退避时仍然按退避保护。
+  const requestedMs = Math.max(explicitMs > 0 ? explicitMs + 250 : 0, backoffMs);
   // 限制最大冷却，防止异常头导致永久跳过。
   const cooldownMs = Math.min(policy.maxSeconds * 1000, Math.max(1000, Math.round(requestedMs)));
+  // 上一次仍未到期的截止时间不能被本次较短的时长提前打断（跨事件取最晚）。
+  const prevUntil = stillCooling ? previous.expiresAt : 0;
+  // 最终截止时间：取本次与上次未到期的最晚值，再用 maxSeconds 封顶。
+  const expiresAt = Math.min(Math.max(currentTime + cooldownMs, prevUntil), currentTime + policy.maxSeconds * 1000);
+  // 本次记录实际生效的冷却时长（含被上一次窗口延长的部分），供日志与状态列表展示。
+  const effectiveCooldownMs = expiresAt - currentTime;
   // 构造可展示、不可还原原始错误正文的记录。
   const record = {
     provider,
@@ -210,8 +220,10 @@ export function recordModelRateLimit(model, details = {}) {
     lastStatus: Number(details.status) || 429,
     consecutive,
     total: (previous?.total || 0) + 1,
-    cooldownMs,
-    expiresAt: currentTime + cooldownMs,
+    cooldownMs: effectiveCooldownMs,
+    expiresAt,
+    // 上一次的截止时间，供面板与测试解释"为什么这次没有缩短冷却"。
+    prevExpiresAt: previous?.expiresAt || null,
     source: explicitMs > 0 ? "retry_after" : "backoff",
     lastSuccessAt: previous?.lastSuccessAt || null,
     lastSuccessModel: previous?.lastSuccessModel || null,
