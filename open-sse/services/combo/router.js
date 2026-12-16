@@ -74,7 +74,7 @@ export const FLAKY_HEALTH_THRESHOLD = 70;
  *
  * @returns {{state: string, questions: Record<string, object>}}
  */
-export function buildRouterDecisionPayload(body, candidates = [], modelInfoResolver = null, optimizerRisks = null) {
+export function buildRouterDecisionPayload(body, candidates = [], modelInfoResolver = null) {
   const intent = clampText(lastUserText(body));
   const tools = (Array.isArray(body?.tools) ? body.tools : [])
     .map(extractToolName)
@@ -96,19 +96,9 @@ export function buildRouterDecisionPayload(body, candidates = [], modelInfoResol
     // with no data are both unmarked — never fabricate a number, and never
     // make "no data" look like "bad data".
     const flaky = info?.health != null && info.health < FLAKY_HEALTH_THRESHOLD;
-    // 优化器风险按完整模型 ID 查询；无数据时不添加任何新文案。
-    const risk = optimizerRisks instanceof Map ? optimizerRisks.get(String(m)) : null;
-    // 只展示固定类别和原因，不拼接上游错误正文。
-    const optimizerMark = risk?.excludedByRule
-      ? " [excluded from primary selection by a user rule; fallback remains available]"
-      : risk?.paused
-        ? " [temporarily rate-limited by optimizer; fallback remains available]"
-        : risk?.deprioritized
-        ? " [deprioritized by recent optimizer evidence]"
-        : "";
-    const mark = `${flaky
+    const mark = flaky
       ? ` [recently flaky: ${info.health}/100 over recent traffic${info.successRate != null ? `, ${info.successRate}% success` : ""}]`
-      : ""}${optimizerMark}`;
+      : "";
     const label = clampText(info?.name || m, 80);
     return `- ${m} (${label}${ctx ? `,${ctx}` : ""}${caps.length ? `, ${caps.join("/")}` : ""})${mark}`;
   });

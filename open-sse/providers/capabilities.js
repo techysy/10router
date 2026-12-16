@@ -833,11 +833,6 @@ export const PROVIDER_CAPABILITIES = {
     "deepseek-v4.1-flash":         { vision: true, reasoning: true, thinkingFormat: "openai", contextWindow: 1000000, maxOutput: 128000 },
     "gemini-3.1-pro":              { vision: true, reasoning: true, thinkingFormat: "openai", contextWindow: 1000000, maxOutput: 128000 },
     "gemini-3.8-flash":            { vision: true, reasoning: true, thinkingFormat: "openai", contextWindow: 1000000, maxOutput: 128000 },
-    // glm-5.4（2026-12-11 站点公开目录实拉）：裸 id、1M 上下文、supportsVision/
-    // supportsTools 均 true。整家 thinkingFormat 走 openai（网关原样转发
-    // reasoning_effort，历史实测形状），故不能落 canonical 的 zai 思考形状——
-    // 那会让上游收到它不认的 thinking 字段。maxOutput 取本家同族行的 128000。
-    "glm-5.4":                     { vision: true, reasoning: true, thinkingFormat: "openai", contextWindow: 1000000, maxOutput: 128000 },
     "glm-5.3":                     { reasoning: true, thinkingFormat: "openai", contextWindow: 1000000, maxOutput: 128000 },
     "glm-5.3-flash":               { vision: true, reasoning: true, thinkingFormat: "openai", contextWindow: 1000000, maxOutput: 128000 },
     "gpt-5.6-terra":               { vision: true, reasoning: true, thinkingFormat: "openai", contextWindow: 1000000, maxOutput: 128000 },
@@ -846,12 +841,6 @@ export const PROVIDER_CAPABILITIES = {
     "gpt-6.1-sol":                 { vision: true, reasoning: true, thinkingFormat: "openai", contextWindow: 1000000, maxOutput: 128000 },
     "grok-4.7":                    { vision: true, reasoning: true, thinkingFormat: "openai", contextWindow: 500000, maxOutput: 128000 },
     "kimi-k3":                     { vision: true, reasoning: true, thinkingFormat: "openai", contextWindow: 1000000, maxOutput: 65536 },
-    // minimax-m4（2026-12-11 站点公开目录实拉）：裸 id、1M 上下文、视觉与工具
-    // 均支持。与上方 glm-5.4 同理，整家 thinkingFormat 走 openai（历史实测
-    // 网关原样转发 reasoning_effort），不能落 canonical 的 minimax 形状——
-    // 那会向网关发它不认的 MiniMax 专用 thinking 字段。maxOutput 取家族模式
-    // 的 262144（canonical `*minimax-m4*`，能力层其余字段与之一致）。
-    "minimax-m4":                  { vision: true, videoInput: true, reasoning: true, thinkingFormat: "openai", thinkingCanDisable: false, contextWindow: 1000000, maxOutput: 262144 },
     "free/claude-opus-4.6":        { vision: true, reasoning: true, thinkingFormat: "openai", contextWindow: 1000000, maxOutput: 128000 },
     "free/claude-sonnet-4.6":      { vision: true, reasoning: true, thinkingFormat: "openai", contextWindow: 1000000, maxOutput: 128000 },
     "free/deepseek-v4-flash-0731": { reasoning: true, thinkingFormat: "openai", contextWindow: 1000000, maxOutput: 65536 },
