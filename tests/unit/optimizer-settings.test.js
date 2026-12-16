@@ -58,25 +58,25 @@ describe("optimizer settings", () => {
   });
 
   it("限流冷却默认启用，旧配置缺失时兼容，非法时长被限制", () => {
-    // 旧配置没有新字段时使用严格跳过的安全默认值。
+    // 旧配置没有新字段时使用 fail-open 默认：全冷却仍照常请求（D1 定案）。
     const legacy = normalizeAutoOptimizer({ enabled: true });
     expect(legacy.rateLimitCooldownEnabled).toBe(true);
     expect(legacy.rateLimitRespectRetryAfter).toBe(true);
     expect(legacy.rateLimitBaseSeconds).toBe(60);
     expect(legacy.rateLimitMaxSeconds).toBe(86400);
-    expect(legacy.rateLimitAllowAllCoolingFallback).toBe(false);
-    // 用户显式关闭或允许兜底必须保留。
+    expect(legacy.rateLimitAllowAllCoolingFallback).toBe(true);
+    // 用户显式关闭或改为 fail-closed 必须保留。
     const customized = normalizeAutoOptimizer({
       rateLimitCooldownEnabled: false,
       rateLimitRespectRetryAfter: false,
-      rateLimitAllowAllCoolingFallback: true,
+      rateLimitAllowAllCoolingFallback: false,
       rateLimitBaseSeconds: 10,
       rateLimitMaxSeconds: 5,
       rateLimitBackoffMultiplier: 3,
     });
     expect(customized.rateLimitCooldownEnabled).toBe(false);
     expect(customized.rateLimitRespectRetryAfter).toBe(false);
-    expect(customized.rateLimitAllowAllCoolingFallback).toBe(true);
+    expect(customized.rateLimitAllowAllCoolingFallback).toBe(false);
     // 最大冷却不能小于基础冷却。
     expect(customized.rateLimitBaseSeconds).toBe(10);
     expect(customized.rateLimitMaxSeconds).toBe(10);
