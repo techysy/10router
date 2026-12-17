@@ -2,7 +2,6 @@
 import { NextResponse } from "next/server";
 import { getSettings, updateSettings } from "@/lib/db/repos/settingsRepo.js";
 import {
-  listOptimizerActions,
   listOptimizerRuns,
   getLatestOptimizerAssessments,
 } from "@/lib/db/index.js";
@@ -23,10 +22,9 @@ export async function GET() {
   const settings = await getSettings();
   // 进入面板时对账上次进程遗留的 running 评估，先落 interrupted 再读取运行列表。
   await reconcileInterruptedEvaluationRuns().catch(() => []);
-  // 并行读取组合、动作、运行和评估，减少面板等待。
-  const [combos, actions, runs, assessments, connections, nodes] = await Promise.all([
+  // 并行读取组合、运行摘要与评估，减少面板等待。
+  const [combos, runs, assessments, connections, nodes] = await Promise.all([
     getCombos(),
-    listOptimizerActions({ limit: 100 }),
     listOptimizerRuns({ limit: 30 }),
     getLatestOptimizerAssessments(),
     // 已配置账号/凭据的供应商：手动规则下拉只允许从这里选择，不列出注册表全部供应商。
@@ -101,7 +99,6 @@ export async function GET() {
     // 手动规则下拉的数据源：只含有已配置账号/凭据的供应商。
     providers,
     disabledModels: disabled,
-    actions,
     runs,
     assessments,
     runtime: {

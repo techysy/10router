@@ -861,3 +861,36 @@ export function parseLogSnapshot(lines, options = {}) {
     lastSeen: aggregation.lastSeen,
   };
 }
+
+// 给实时缓冲里只有 [HH:mm:ss] 的行补上日期，便于复用 ISO 时间解析。
+export function stampLiveLogLines(lines, generatedAt) {
+  // 没有生成时间时无法合成，原样返回。
+  if (!generatedAt) return lines;
+  // 记录最大可接受时间，超过它的行按前一天处理。
+  const base = Date.parse(generatedAt);
+  // 生成时间非法时原样返回。
+  if (!Number.isFinite(base)) return lines;
+  // 取生成时间的本地年月日作为日期基准。
+  const now = new Date(base);
+  // 记录合成后的结果。
+  const stamped = [];
+  // 遍历所有行，只处理带 [HH:mm:ss] 的行。
+  for (const line of lines) {
+    // 非字符串行原样保留。
+    if (typeof line !== "string") { stamped.push(line); continue; }
+    // 已有 ISO 日期前缀的行不再合成。
+    if (/^\d{4}-\d{2}-\d{2}T/.test(line)) { stamped.push(line); continue; }
+    // 匹配行首或行内的 [HH:mm:ss]。
+    const match = line.match(/\[(\d{2}):(\d{2}):(\d{2})\]/);
+    // 没有时分秒的行原样保留，这类行在小时窗口下不会被计入。
+    if (!match) { stamped.push(line); continue; }
+    // 合成时间：基准日期 + 匹配到的时分秒。
+    const candidate = new Date(now.getFullYear(), now.getMonth(), now.getDate(), Number(match[1]), Number(match[2]), Number(match[3]));
+    // 合成时间晚于生成时间时，视为前一天的同名时间。
+    if (candidate.getTime() > base) candidate.setTime(candidate.getTime() - 24 * 60 * 60 * 1000);
+    // 将 ISO 时间戳插到行首，交给 parseLogSnapshot 的 ISO 识别。
+    stamped.push(candidate.toISOString() + " " + line);
+  }
+  // 返回合成后的行集合。
+  return stamped;
+}

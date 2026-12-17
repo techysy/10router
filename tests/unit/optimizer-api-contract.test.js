@@ -51,13 +51,6 @@ vi.mock("@/lib/db/repos/settingsRepo.js", () => ({
   DEFAULT_AUTO_OPTIMIZER: { comboNames: [], autoDisable: false, autoReorder: false },
 }));
 
-// 替换动作服务，单独验证 HTTP 映射。
-vi.mock("@/lib/optimizer/actionsService.js", () => ({
-  undoOptimizerRun: mocks.undoRun,
-  undoOptimizerAction: mocks.undoAction,
-  releaseOptimizerAction: mocks.releaseAction,
-}));
-
 // 替换组合仓储。
 vi.mock("@/lib/db/repos/combosRepo.js", () => ({
   getCombos: mocks.listCombos,
@@ -86,8 +79,6 @@ vi.mock("@/lib/optimizer/probes.js", () => ({
 // 导入待测路由。
 const runsModule = await import("@/app/api/optimizer/runs/route.js");
 const runDetailModule = await import("@/app/api/optimizer/runs/[id]/route.js");
-const runUndoModule = await import("@/app/api/optimizer/runs/[id]/undo/route.js");
-const actionModule = await import("@/app/api/optimizer/actions/[id]/route.js");
 const evaluateModule = await import("@/app/api/optimizer/evaluate/route.js");
 // 组合生成路由复用同一批组合和目录模拟。
 const generateModule = await import("@/app/api/optimizer/generate/route.js");
@@ -131,25 +122,6 @@ describe("optimizer API contracts", () => {
     const deleted = await runDetailModule.DELETE(new Request("http://localhost"), { params: Promise.resolve({ id: "run-1" }) });
     expect(deleted.status).toBe(200);
     expect(mocks.deleteRun).toHaveBeenCalledWith("run-1");
-  });
-
-  it("批量撤销只返回逐项运行时结果，不存在组合冲突 409", async () => {
-    // 正常撤销返回 200。
-    const ok = await runUndoModule.POST(new Request("http://localhost", { method: "POST" }), { params: Promise.resolve({ id: "run-1" }) });
-    expect(ok.status).toBe(200);
-    // 即使结果里保留旧字段，也不再映射为组合合并冲突。
-    mocks.undoRun.mockResolvedValueOnce({ results: [{ actionId: "a1", ok: false }], conflicts: [], configChanged: false });
-    const partial = await runUndoModule.POST(new Request("http://localhost", { method: "POST" }), { params: Promise.resolve({ id: "run-1" }) });
-    expect(partial.status).toBe(200);
-    expect((await partial.json()).configChanged).toBe(false);
-  });
-
-  it("动作释放与撤销分别调用对应服务", async () => {
-    const release = await actionModule.PATCH(new Request("http://localhost", { method: "PATCH", body: JSON.stringify({ mode: "release" }) }), { params: Promise.resolve({ id: "a1" }) });
-    expect(release.status).toBe(200);
-    expect(mocks.releaseAction).toHaveBeenCalledOnce();
-    await actionModule.PATCH(new Request("http://localhost", { method: "PATCH", body: "{}" }), { params: Promise.resolve({ id: "a1" }) });
-    expect(mocks.undoAction).toHaveBeenCalledOnce();
   });
 
   it("评估拒绝空模型、组合名和不可路由模型", async () => {

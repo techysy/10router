@@ -1,9 +1,8 @@
-// 冷启动手动 job：用户选择范围后一次性生成规则候选（模板优先 → AI 归纳 → 回放验证 → 分级待确认）。
-// 限流类只产 cooldown 校准，不生成持久规则；候选需用户确认后才 upsertRule。
+// 冷启动手动 job：用户选择范围后一次性解析历史错误并写入规则（模板优先 → AI 归纳 → 落库）。
+// 限流类写入带 TTL 的 cooldown 规则并做慢性限流校准；所有规则都会在到期后自动恢复。
 import fs from "node:fs/promises";
 import path from "node:path";
-import { parseLogSnapshot } from "./logParser.js";
-import { stampLiveLogLines } from "./historyAdvisor.js";
+import { parseLogSnapshot, stampLiveLogLines } from "./logParser.js";
 import { normalizeErrorSignature } from "./errorSignature.js";
 import { matchTemplate } from "./ruleTemplates.js";
 import { resolveBestRule } from "./ruleMatcher.js";
@@ -17,9 +16,6 @@ import { isRateLimitCategory } from "./ruleCategories.js";
 import { persistAutoRule } from "./autoRuleWriter.js";
 import { insertAnalysisRecords } from "./analysisRecordRepository.js";
 import { formatRuleEngineLine } from "./ruleEngineLog.js";
-
-// 保持旧导出，测试与调用方继续从本模块读取限流类别判定。
-export { isRateLimitCategory };
 
 // 读取单个日志文件：超过上限时只取末尾部分，避免大文件撑爆内存。
 async function readLogFileTail(filePath, maxBytes) {

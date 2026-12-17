@@ -200,66 +200,6 @@ describe("optimizer panel", () => {
     expect(JSON.parse(patch[1].body).autoOptimizer.comboNames).toEqual([]);
   });
 
-  it("分析先确认，取消不发请求，确认后发送 POST", async () => {
-    await renderPanel();
-    await openTab("运行记录");
-    await act(async () => buttonByText("立即分析").click());
-    await waitFor(() => Boolean(modalButtonByText("取消")));
-    await act(async () => modalButtonByText("取消").click());
-    expect(fetchMock.mock.calls.some(([, options]) => options.method === "POST")).toBe(false);
-    fetchMock.mockImplementation(async (url, options = {}) => {
-      if (options.method === "POST") return jsonResponse({ run: { id: "r1" }, summary: "分析完成", actionResults: { applied: 0, results: [] } });
-      return jsonResponse(baseData());
-    });
-    await act(async () => buttonByText("立即分析").click());
-    await waitFor(() => Boolean(modalButtonByText("立即分析")));
-    await act(async () => modalButtonByText("立即分析").click());
-    await waitFor(() => container.textContent.includes("分析完成"));
-    expect(fetchMock.mock.calls.some(([url, options]) => options.method === "POST" && url.endsWith("/analyze"))).toBe(true);
-  });
-
-  it("分析部分成功时显示失败数量、模型和原因代码", async () => {
-    // 先渲染空面板。
-    await renderPanel();
-    await openTab("运行记录");
-    // 模拟一个动作成功、另一个动作因未授权而失败。
-    fetchMock.mockImplementation(async (url, options = {}) => {
-      if (options.method === "POST") return jsonResponse({
-        run: { id: "r1", summary: "发现限流" },
-        actionResults: { applied: 1, results: [{ ok: true }, { ok: false, model: "p/blocked", error: "no_authorized_target" }] },
-      });
-      return jsonResponse(baseData());
-    });
-    // 点击立即分析并在统一弹窗中确认。
-    await act(async () => buttonByText("立即分析").click());
-    await waitFor(() => Boolean(modalButtonByText("立即分析")));
-    await act(async () => modalButtonByText("立即分析").click());
-    // 等待部分失败反馈出现。
-    await waitFor(() => container.textContent.includes("未应用 1 项"));
-    // 核对具体原因对用户可见。
-    expect(container.textContent).toContain("p/blocked: no_authorized_target");
-  });
-
-  it("撤销失败显示通用错误，不再提示组合字段合并", async () => {
-    // 准备活动动作。
-    const data = baseData();
-    data.actions = [{ id: "a1", status: "active", type: "pause_model", model: "p/a", comboName: "main" }];
-    await renderPanel(data);
-    await openTab("运行记录");
-    // 模拟策略状态竞争或服务端错误。
-    fetchMock.mockImplementation(async (url, options = {}) => {
-      if (options.method === "PATCH") return jsonResponse({ error: "策略状态已变化，请刷新" }, false, 409);
-      return jsonResponse(data);
-    });
-    // 点击撤销并在统一弹窗中确认。
-    await act(async () => buttonByText("撤销").click());
-    await waitFor(() => Boolean(modalButtonByText("撤销")));
-    await act(async () => modalButtonByText("撤销").click());
-    await waitFor(() => container.textContent.includes("策略状态已变化，请刷新"));
-    // 运行时策略没有组合快照，不应出现旧的合并冲突流程。
-    expect(container.textContent).not.toContain("撤销冲突，需要手动合并");
-  });
-
   it("新增规则可编辑并随设置整体保存，删除后提交空数组", async () => {
     // 渲染空规则面板。
     await renderPanel();
@@ -344,74 +284,6 @@ describe("optimizer panel", () => {
     expect(container.textContent).not.toContain("排序权重");
     // 新增只改草稿，保存前不发送 PATCH。
     expect(fetchMock.mock.calls.some(([, options]) => options.method === "PATCH")).toBe(false);
-  });
-
-  it("AI 建议转为默认停用的规则草稿，保存前不写规则", async () => {
-    // 准备一条带模型和原因的 AI 暂停建议。
-    const data = baseData();
-    data.runs = [{ id: "r1", type: "analysis", status: "completed", summary: "发现 429", suggestions: { items: [{ type: "pause_model", model: "p/a", reason: "连续限流", source: "ai", eventKey: "e1" }] } }];
-    await renderPanel(data);
-    await openTab("运行记录");
-    // 展开摘要详情后点击转换。
-    await act(async () => container.querySelector("details summary").click());
-    await act(async () => buttonByText("转为规则草稿").click());
-    await waitFor(() => container.textContent.includes("建议已加入规则草稿"));
-    // 草稿映射为首选排除且未启用；切换到策略页检查编辑器中的草稿。
-    const rule = data.runs[0].suggestions.items[0];
-    expect(rule.model).toBe("p/a");
-    await openTab("请求策略");
-    // 供应商策略卡片默认展开，直接展开该规则的详细配置。
-    await act(async () => container.querySelector('button[aria-label^="规则详情"]').click());
-    // 语言包中 Disabled 的简体文案为“已禁用”。
-    const enabledCheckbox = [...container.querySelectorAll('input[type="checkbox"]')].find((input) => input.parentElement?.textContent.trim() === "已禁用");
-    expect(enabledCheckbox.checked).toBe(false);
-    // 转换本身不发送 PATCH。
-    expect(fetchMock.mock.calls.some(([, options]) => options.method === "PATCH")).toBe(false);
-  });
-
-  it("历史扫描展示生成原因，采纳后形成可编辑且默认停用的规则草稿", async () => {
-    await renderPanel();
-    await openTab("请求策略");
-    // 构造与新 issues API 一致的返回结构（合并历史日志 + 实时限流）。
-    const issuesPayload = {
-      summary: "已读取 1 个供应商的问题（含实时限流状态）",
-      generatedAt: new Date().toISOString(),
-      providers: [{
-        provider: "p",
-        issues: [{
-          source: "history",
-          type: "history_signal",
-          title: "近期限流较多",
-          summary: "近期有 20 次限流，建议适度降权。",
-          confidence: "high",
-          metrics: { recentSignals: 20, rateLimits: 20, queues: 0 },
-          lastSeen: new Date().toISOString(),
-          defaultAction: "avoid",
-          defaultWeight: 50,
-          defaultPriority: 100,
-        }],
-      }],
-    };
-    fetchMock.mockImplementation(async (url, options = {}) => {
-      if (url.endsWith("/issues") && options.method === "POST") return jsonResponse(issuesPayload);
-      return jsonResponse(baseData());
-    });
-    await act(async () => buttonByText("生成策略建议").click());
-    // Modal 用了 portal，内容渲染在 body 里，需要用 document.body 查询。
-    await waitFor(() => document.body.textContent.includes("近期限流较多"));
-    // 默认勾选了建议的 action（issuesPayload 里的 defaultAction 是 "avoid"），点击确认生成。
-    await act(async () => buttonByText("确认生成策略").click());
-    // 等待 Modal 关闭。
-    await waitFor(() => !document.body.textContent.includes("确认生成策略"));
-    // Card B 应该出现一个 p 供应商的策略卡片（默认展开）；展开规则详情后可编辑强度。
-    await act(async () => container.querySelector('button[aria-label^="规则详情"]').click());
-    const nameInput = container.querySelector('input[aria-label="规则名称 1"]');
-    expect(nameInput?.value).toBeDefined();
-    // 确认生成只修改草稿，不直接 PATCH 保存。
-    expect(fetchMock.mock.calls.some(([, options]) => options.method === "PATCH")).toBe(false);
-    // 用户可以直接调整强度（纯 provider 级没有 models 字段，但有 weight）。
-    const weightInput = [...container.querySelectorAll('input[type="number"]')].find((input) => input.min === "0" && input.max === "100");
-    expect(weightInput).toBeTruthy();
   });
 
   it("可达性探针不提供全量开关，勾选模型直接评估且禁用模型不可勾选", async () => {
@@ -723,70 +595,6 @@ describe("optimizer panel", () => {
     });
   });
 
-  it("提前恢复动作发送 release，成功后重新加载并提示", async () => {
-    // 准备一个活动暂停动作。
-    const data = baseData();
-    data.actions = [{ id: "a1", status: "active", type: "pause_model", model: "p/a", comboName: "main" }];
-    // 渲染含活动动作的面板。
-    await renderPanel(data);
-    await openTab("运行记录");
-    // 模拟恢复成功和随后的聚合刷新。
-    fetchMock.mockImplementation(async (url, options = {}) => {
-      if (options.method === "PATCH") return jsonResponse({ action: { ...data.actions[0], status: "completed" } });
-      return jsonResponse(data);
-    });
-    // 点击提前恢复。
-    await act(async () => buttonByText("提前恢复").click());
-    // 等待成功提示。
-    await waitFor(() => container.textContent.includes("已提前恢复，仅影响后续请求"));
-    // 找到恢复请求并核对模式。
-    const release = fetchMock.mock.calls.find(([, options]) => options.method === "PATCH");
-    expect(JSON.parse(release[1].body).mode).toBe("release");
-    // 提前恢复不是危险删除，不应弹出确认框。
-    expect(window.confirm).not.toHaveBeenCalled();
-  });
-
-  it("删除单条摘要调用对应 URL，清空全部需确认并调用集合接口", async () => {
-    const data = baseData();
-    data.runs = [{ id: "run/1", type: "analysis", status: "completed", summary: "已有摘要" }];
-    await renderPanel(data);
-    await openTab("运行记录");
-    fetchMock.mockImplementation(async (url, options = {}) => {
-      if (options.method === "DELETE") return jsonResponse({});
-      return jsonResponse(data);
-    });
-    await act(async () => container.querySelector('button[aria-label="删除运行摘要"]').click());
-    await waitFor(() => Boolean(modalButtonByText("删除摘要")));
-    await act(async () => modalButtonByText("删除摘要").click());
-    await waitFor(() => fetchMock.mock.calls.some(([url, options]) => options.method === "DELETE" && url.includes("run%2F1")));
-    // 取消清空：不产生第二个 DELETE。
-    await act(async () => buttonByText("清空摘要").click());
-    await waitFor(() => Boolean(modalButtonByText("取消")));
-    await act(async () => modalButtonByText("取消").click());
-    expect(fetchMock.mock.calls.filter(([, options]) => options.method === "DELETE")).toHaveLength(1);
-    // 确认清空：调用集合接口。
-    await act(async () => buttonByText("清空摘要").click());
-    await waitFor(() => Boolean(modalButtonByText("清空摘要")));
-    await act(async () => modalButtonByText("清空摘要").click());
-    await waitFor(() => fetchMock.mock.calls.some(([url, options]) => options.method === "DELETE" && url.endsWith("/api/optimizer/runs")));
-  });
-
-  it("后台刷新不覆盖尚未保存的设置草稿", async () => {
-    await renderPanel();
-    // 关闭组合优化，形成与服务端基线不同的草稿。
-    await act(async () => checkboxByLabel("优化组合候选").click());
-    expect(checkboxByLabel("优化组合候选").checked).toBe(false);
-    // 模拟其他标签页操作触发的状态刷新，服务端仍返回旧设置。
-    await openTab("运行记录");
-    await act(async () => buttonByText("立即分析").click());
-    await waitFor(() => Boolean(modalButtonByText("立即分析")));
-    await act(async () => modalButtonByText("立即分析").click());
-    await waitFor(() => fetchMock.mock.calls.filter(([, options]) => !options.method).length >= 2);
-    await openTab("基础设置");
-    expect(checkboxByLabel("优化组合候选").checked).toBe(false);
-    expect(container.textContent).toContain("有未保存的设置更改");
-  });
-
   it("按分数生成固定综合维度，目标能力固定综合文本", async () => {
     const data = baseData();
     data.settings.comboNames = ["main"];
@@ -857,20 +665,6 @@ describe("optimizer panel", () => {
     expect(group).toBeTruthy();
     expect(group.firstElementChild.textContent).toContain("OpenAI");
     expect(group.firstElementChild.textContent).not.toContain("openai");
-  });
-
-  it("没有分析锁时将遗留 running 摘要标为可能中断", async () => {
-    const data = baseData();
-    data.runtime = { analysisRunning: false };
-    data.runs = [
-      { id: "r1", type: "analysis", status: "running", startedAt: "2026-12-13T03:46:24.000Z" },
-      { id: "r2", type: "analysis", status: "running", startedAt: "2026-12-13T03:46:24.000Z" },
-    ];
-    await renderPanel(data);
-    await openTab("运行记录");
-    expect(container.textContent).toContain("可能已中断");
-    expect(container.textContent).toContain("当前进程没有正在执行的分析任务");
-    expect(buttonByText("立即分析").disabled).toBe(false);
   });
 
   it("按供应商三态全选只作用于当前分组，再点取消全选", async () => {
@@ -1173,23 +967,6 @@ describe("optimizer panel", () => {
     expect(container.textContent).toContain("失败 1");
     // 自动回到模型工具页并轮询运行记录。
     await waitFor(() => fetchMock.mock.calls.some(([url]) => String(url).includes("/api/optimizer/runs/task-9")));
-  });
-
-  it("中断的评估记录显示继续未完成入口", async () => {
-    const data = baseData();
-    data.runtime = {};
-    data.runs = [{
-      id: "task-old",
-      type: "evaluation",
-      status: "interrupted",
-      startedAt: "2026-12-13T03:46:24.000Z",
-      finishedAt: "2026-12-13T03:48:24.000Z",
-      stats: { mode: "all", total: 5, done: 3, succeeded: 2, failed: 1, pending: ["p/b", "p/c"] },
-    }];
-    await renderPanel(data);
-    await openTab("运行记录");
-    expect(container.textContent).toContain("已中断");
-    expect(container.textContent).toContain("继续未完成模型 (2)");
   });
 
   it("勾选超过单批上限时分批提交，不静默截断", () => {

@@ -2,7 +2,6 @@
 import { describe, expect, it } from "vitest";
 import { matchTemplate } from "@/lib/optimizer/ruleTemplates.js";
 import { buildInductionPrompt, parseInductionJson, validateInductionOutput } from "@/lib/optimizer/ruleInduction.js";
-import { gradeRuleActivation, sampleEvents, verifyRuleReplay } from "@/lib/optimizer/replayVerifier.js";
 import { canAttemptAiInduction, consumeAiDailyQuota, getAiQuotaUsed, resetAiQuotaStore } from "@/lib/optimizer/aiInductionQuota.js";
 
 describe("ruleTemplates", () => {
@@ -82,58 +81,6 @@ describe("ruleInduction", () => {
     const badStatus = validateInductionOutput({ category: "short_rate_limit", action: "cooldown", match: { status: [200] }, confidence: 0.9 });
     expect(badStatus.ok).toBe(false);
     expect(badStatus.errors).toContain("status_invalid");
-  });
-});
-
-describe("replayVerifier", () => {
-  // 构造一批命中短限流规则的样本事件。
-  function makeEvents(count, overrides = {}) {
-    return Array.from({ length: count }, (_, index) => ({
-      providerCanonical: "loomy",
-      status: 429,
-      normalizedText: "模型服务繁忙",
-      headers: {},
-      category: "short_rate_limit",
-      signature: `sig-${index}`,
-      ...overrides,
-    }));
-  }
-
-  it("采样确定性、排除生成签名并统计误伤率，通过给出分级启用状态", () => {
-    // 规则定义。
-    const rule = { ruleId: "r1", provider: "loomy", category: "short_rate_limit", action: "cooldown", matchJson: { status: [429], bodyContains: ["服务繁忙"] } };
-    // 20 条命中事件，其中 sig-0 是生成样本签名需排除。
-    const events = makeEvents(20);
-    // 全量回放并排除生成样本。
-    const result = verifyRuleReplay({ rule, events, excludeSignatures: ["sig-0"], sampleRate: 1, minHits: 3 });
-    expect(result.verdict).toBe("pass");
-    expect(result.matched).toBe(19);
-    expect(result.falsePositives).toBe(0);
-    expect(result.status).toBe("active");
-    // 采样按步长确定性抽取。
-    const sampled = sampleEvents([...Array(100).keys()], { sampleRate: 0.1, maxEvents: 1000 });
-    expect(sampled).toHaveLength(10);
-    expect(sampled[0]).toBe(0);
-    expect(sampled[1]).toBe(10);
-  });
-
-  it("命中不足与误伤率超标均拒绝上线；高风险动作进入人工审核", () => {
-    // 规则定义。
-    const rule = { ruleId: "r1", provider: "loomy", category: "short_rate_limit", action: "cooldown", matchJson: { status: [429], bodyContains: ["服务繁忙"] } };
-    // 只有 2 条命中 → 命中不足拒绝。
-    const few = verifyRuleReplay({ rule, events: makeEvents(2), sampleRate: 1, minHits: 3 });
-    expect(few.verdict).toBe("reject");
-    expect(few.reason).toBe("insufficient_hits");
-    // 命中事件的真实类别都是 server_error → 误伤率 100% 拒绝。
-    const mismatched = makeEvents(10, { category: "server_error" });
-    const bad = verifyRuleReplay({ rule, events: mismatched, sampleRate: 1, minHits: 3 });
-    expect(bad.verdict).toBe("reject");
-    expect(bad.reason).toBe("false_positive_rate");
-    // exclude 类动作进入 pending_review，avoid 带 24h TTL 短启用。
-    expect(gradeRuleActivation("exclude")).toEqual({ status: "pending_review", ttlMs: null });
-    expect(gradeRuleActivation("excludeAll")).toEqual({ status: "pending_review", ttlMs: null });
-    expect(gradeRuleActivation("avoid")).toEqual({ status: "active", ttlMs: 24 * 60 * 60 * 1000 });
-    expect(gradeRuleActivation("observe")).toEqual({ status: "active", ttlMs: null });
   });
 });
 
