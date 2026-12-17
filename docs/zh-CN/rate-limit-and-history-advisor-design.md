@@ -216,24 +216,24 @@ scanHistoryStrategy({
 
 **实时缓冲** (`consoleLogBuffer.js`)：进程内 `[{id, line}]`，行没有 ISO 前缀，只有部分行有 `[HH:mm:ss]`。`stampLiveLogLines` 用 `generatedAt` 的本地日期合成 ISO 前缀（合成后若 > generatedAt 则减一天处理跨午夜），交给同一个 `parseLogSnapshot`，保证分类口径一致。
 
-**归档 + 实时缓冲去重（评审 P1-1 修后）**：
-custom-server 模式下，同一条 console 行**同时**进实时缓冲和归档文件。历史扫描同时读两者会把同一事件算两遍——metrics 翻倍，阈值误触发。
+**归档 + 实时缓冲去重（2026-12-17 第二轮修后）**：
+custom-server 模式下，同一条 console 行**同时**进实时缓冲和归档文件。历史扫描同时读两者会把同一事件算两遍——metrics 翻倍，阈值误触发；dev 模式或归档停写时又只有缓冲里有最近事件。
 
-修法在 `history/route.js`：
+统一实现在 `src/lib/optimizer/historyLogSource.js`，`history` 与 `issues` 两个路由共用：
 
 ```js
-// 归档目录里有今天的文件 → 不传 liveLines（归档已包含全量）
-// 归档目录里没今天的文件（dev 模式或 custom-server 刚启动）→ 读实时缓冲
-let liveLines = null;
-try {
-  const todayFile = path.join(logDir, `app-${new Date().toISOString().slice(0, 10)}.log`);
-  await fs.access(todayFile);
-} catch {
-  liveLines = getConsoleLogEntries(2000).map((entry) => entry.line);
-}
+const { liveLines, archiveFile, archiveLastWriteAt } = await collectHistoryLogInputs({
+  logDir,
+  bufferLines: getConsoleLogEntries(2000).map((entry) => entry.line),
+});
 ```
 
-这是"按天粗粒度"去重。如果 custom-server 中途 crash 重启，今天的文件被截断，重启后的实时缓冲里有 crash 后新行，但归档里也有 crash 前的行，此时不会重复计数（有今天文件就不读缓冲）。crash 恢复前几分钟的新事件会**等明天归档文件写出来后**才被纳入分析——可接受的 trade-off。
+1. `readArchiveTailLines` 只读最新按天归档的**尾部**（上限 8 MB，从文件中间开始时丢弃截断首行），不把整日归档读进内存；
+2. `pickUnarchivedLines` 从缓冲尾部往回找**最后一条也能在归档尾部找到的行**作为 watermark，只保留它之后的行——既不重复计数，也不丢未落盘的新行；
+3. 尾部窗口内完全没有重叠时保留**完整缓冲**（归档停写或缓冲更新时无法证明覆盖关系，按 P0-1 口径信号优先）；
+4. 目录里没有按天归档（dev 模式）时直接返回完整缓冲。
+
+此前 `history/route.js` 用"归档大小 / 1KB"估算已落盘行数再截取缓冲尾部：归档一大，估算值就把缓冲几乎全部当成已落盘，只留最后几十行，最近几小时的 429（Loomy/Qoder 排查）整段丢失。`issues` 路由则完全没有传 `liveLines`，dev 模式下"生成策略"永远为空。两条路由共用同一入口后，两侧口径一致。
 
 ### 4.2 hours vs days 的差异
 
@@ -346,6 +346,8 @@ buildHistoryStrategy
 | `provider-cooldown-from-account-lock.test.js` | 账号锁同步写入供应商级冷却 |
 | `optimizer-api-contract.test.js` | 对外暴露的冷却状态 API 合同 |
 | `optimizer-history-advisor.test.js` | 12 tests：只覆盖当前组合、同供应商多模型合并、recent 阈值 |
+| `optimizer-history-log-source.test.js` | 8 tests：归档尾部读取（截断首行丢弃）、watermark 去重（有重叠/完全覆盖/无重叠/无归档）、issues 与 history 共用入口 |
+| `optimizer-account-lock-summary.test.js` | 8 tests：账号锁按供应商聚合（全锁/部分锁/无锁）、403/429 原因、注入时间下的到期恢复 |
 
 **回归口径**：不是全绿闸门，以 `verify-no-regression.mjs` 为准。
 
@@ -368,6 +370,7 @@ buildHistoryStrategy
 ### 8.3 historyAdvisor recent 锚定 generatedAt（hours 窗口）
 
 - **行为正确性**：归档老于扫描时间时 recentSignals=0 是正确语义（最近 N 小时确实没信号）。但用户可能会困惑"我记得今天上午有 Loomy 429 啊为什么没出来"——需要 UI 展示归档最新时间戳作为提示。
+  - 已落地：`/api/optimizer/issues` 返回 `newestLogAt`、`recentWindowStart`、`archiveFile`、`archiveLastWriteAt`、`liveLineCount`；“生成策略”弹窗在摘要下方显示「日志窗口 + 最新日志行」，当最新日志行早于窗口起点时追加原因说明，而不是只给一个空列表。
 - **baseSeconds 改 30**：首次无线索 429 冷却从 60s 降到 30s。指数退避一起变温和（30 → 60 → 120 → …）。对频繁短突发更友好，但如果上游需要更长时间才能恢复可能不够。
 - **是否需要 per-provider 调优**：CodeBuddy 可能需要 baseSeconds=60、retryAfterMax=900；Loomy 可能 baseSeconds=15、retryAfterMax=60。当前是全局配置。
 
@@ -389,6 +392,9 @@ buildHistoryStrategy
 | `84caf87d` | `modelRateLimitCooldown.js`, `optimizer-rate-limit-cooldown.test.js` | A Retry-After 封顶 900s + B 短信号截断 + C baseSeconds 60→30 |
 | `aea2b115` | `historyAdvisor.js` | cutoffMinute 不再预过滤 + recent 锚定 generatedAt |
 | **`e038ef20`** | `modelRateLimitCooldown.js`, `optimizer-rate-limit-cooldown.test.js`, `history/route.js` | **响应外部评审 15 条**：优先级覆盖链（非 Math.max）+ quota 护栏 + rawRetryAfterMs/truncated/category 字段 + 归档缓冲去重 + 引擎别名边界确认 |
+| `6d539c04` | `history/route.js`, `optimizer-api-contract.test.js`, `public/i18n/optimizer/*` | 移除历史扫描临时调试输出；排序值升序（小=优先）契约断言与词条补齐 |
+| `b00be570` | `optimizerRuntime.js` | 账号锁只读聚合改用注入时间判定（不再被真实时钟干扰） |
+| `f998de23` | `historyLogSource.js`（新增）, `history/route.js`, `issues/route.js`, `OptimizerClient.js` | 两条路由共用归档尾部 watermark 去重；issues 首次接入实时缓冲；弹窗展示日志窗口/最新日志时间与“窗口内无历史信号”原因 |
 
 全部改动在 `origin/local/optimizer-v1.8.7` 分支（**已 push**，2026-12-17）。
 
