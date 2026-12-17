@@ -150,15 +150,15 @@ describe("model rate-limit cooldown merge rules", () => {
   // 无响应头的最小策略，基线与上限清晰。
   const base = { baseSeconds: 60, maxSeconds: 3600, backoffMultiplier: 2, respectRetryAfter: true };
 
-  it("上一次窗口更长时保持原截止时间（600s 后收到 60s 不缩短）", () => {
-    // 首次要求 600 秒。
+  it("上一次窗口被更长 Retry-After 占坑时，更短的明确信号可以打断", () => {
+    // 首次要求 600 秒（仍在 retryAfterMaxSeconds 封顶内）。
     const first = recordModelRateLimit("p/a", { ...base, now: T0, headers: new Headers({ "retry-after": "600" }) });
     expect(first.expiresAt).toBe(T0 + 600250);
-    // 30 秒后再收到一个更短的 60 秒，截止时间不得提前。
+    // 30 秒后再收到一个更短的 60 秒明确信号，应信任新信号，不继续延长旧窗口。
     const second = recordModelRateLimit("p/b", { ...base, now: T0 + 30000, headers: new Headers({ "retry-after": "60" }) });
-    expect(second.expiresAt).toBe(T0 + 600250);
-    expect(second.cooldownMs).toBe(570250);
-    expect(second.expiresAt - (T0 + 30000)).toBeGreaterThanOrEqual(570000);
+    // 新冷却截断到 now + 60s。
+    expect(second.expiresAt).toBe(T0 + 90250);
+    expect(second.cooldownMs).toBe(60250);
   });
 
   it("上游给出更长的重置时间时延长窗口", () => {
@@ -226,15 +226,19 @@ describe("model rate-limit cooldown merge rules", () => {
     expect(second.prevExpiresAt).toBe(T0 + 600250);
   });
 
-  it("同一冷却周期内 listed expiresAt 单调不减", () => {
-    // 连续三次信号：显式 600 秒 → 60 秒 → 无头。
+  it("明确信号可缩短窗口，无头退避只延长不缩短", () => {
+    // 明确信号 600s → 缩短到明确信号 60s → 无头退避不缩短。
     recordModelRateLimit("p/a", { ...base, now: T0, headers: new Headers({ "retry-after": "600" }) });
     const before = listProviderRateLimits({ now: T0 + 1000 })[0].expiresAt;
+    // 明确信号 60s 可以打断 600s 长窗口。
     recordModelRateLimit("p/b", { ...base, now: T0 + 2000, headers: new Headers({ "retry-after": "60" }) });
     const middle = listProviderRateLimits({ now: T0 + 3000 })[0].expiresAt;
+    // 无头退避没有明确来源，不截断上一个较短窗口，只延长。
     recordModelRateLimit("p/c", { ...base, now: T0 + 4000, headers: new Headers() });
     const after = listProviderRateLimits({ now: T0 + 5000 })[0].expiresAt;
-    expect(middle).toBeGreaterThanOrEqual(before);
+    // 明确信号可以把窗口截短。
+    expect(middle).toBeLessThan(before);
+    // 无头退避没有缩短能力，只延长或保持。
     expect(after).toBeGreaterThanOrEqual(middle);
   });
   it("连续次数封顶在 MAX_CONSECUTIVE，退避不会无限翻倍", () => {
