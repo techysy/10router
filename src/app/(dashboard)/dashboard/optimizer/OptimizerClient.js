@@ -2765,6 +2765,43 @@ export default function OptimizerClient() {
             {settings.applyToCombos === false ? <p className="mt-2 text-[11px] text-amber-600">{translate("The combo candidate master switch is off, so the allowlist cannot be edited; turn it back on to keep using the current allowlist.")}</p> : null}
           </CollapsibleCard>
 
+          <CollapsibleCard
+            title={translate("Real-time rate-limit cooldown")}
+            icon="bolt"
+            description={translate("Applies to every combo and adapter candidate before a request. A 429 only cools the whole provider when the upstream names a provider-level limit (solo_agent_parallel_limit / 991210 / 991502) or two different accounts hit it in the same window; a single account lock stays on that account.")}
+            action={<Badge tone={settings.rateLimitCooldownEnabled === false ? "neutral" : "brand"}>{settings.rateLimitCooldownEnabled === false ? translate("Disabled") : translate("Enabled")}</Badge>}
+            summary={`${settings.rateLimitCooldownEnabled === false ? translate("Disabled") : translate("Enabled")} · ${settings.rateLimitAllowAllCoolingFallback !== false ? translate("Keep requesting when every candidate is cooling") : translate("Fail fast when every candidate is cooling")}`}
+          >
+            <div className="space-y-3">
+              <div className="rounded-xl border border-border-subtle p-3">
+                <Toggle
+                  checked={settings.rateLimitCooldownEnabled !== false}
+                  onChange={(value) => updateSetting("rateLimitCooldownEnabled", value)}
+                  label={translate("Record real-time 429 cooldowns")}
+                  description={translate("When off, no 429 is recorded and no candidate is skipped; rules and AI actions keep working.")}
+                />
+              </div>
+              <div className="rounded-xl border border-border-subtle p-3">
+                <Toggle
+                  checked={settings.rateLimitRespectRetryAfter !== false}
+                  disabled={settings.rateLimitCooldownEnabled === false}
+                  onChange={(value) => updateSetting("rateLimitRespectRetryAfter", value)}
+                  label={translate("Respect upstream Retry-After")}
+                  description={translate("When off, the exponential backoff below decides the window instead of the upstream wait time.")}
+                />
+              </div>
+              <div className="rounded-xl border border-border-subtle p-3">
+                <Toggle
+                  checked={settings.rateLimitAllowAllCoolingFallback !== false}
+                  disabled={settings.rateLimitCooldownEnabled === false}
+                  onChange={(value) => updateSetting("rateLimitAllowAllCoolingFallback", value)}
+                  label={translate("Keep requesting when every candidate is cooling")}
+                  description={translate("Fail-open: an all-cooling request still goes upstream. Turn off to return 429 immediately with zero upstream calls.")}
+                />
+              </div>
+            </div>
+          </CollapsibleCard>
+
           <datalist id="optimizer-router-model-options">
             {modelOptions.map((model) => <option key={model.id} value={model.id} />)}
           </datalist>

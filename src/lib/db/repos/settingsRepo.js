@@ -4,6 +4,12 @@ import { parseJson, stringifyJson } from "../helpers/jsonCol.js";
 const DEFAULT_MITM_ROUTER_BASE = "http://localhost:20128";
 const DEFAULT_HEADROOM_URL = process.env.HEADROOM_URL || "http://localhost:8787";
 
+// 全冷却兜底口径：fail-open（true）——全部候选都在冷却时仍按原顺序请求上游。
+// 运行时（optimizerRuntime / auth）必须显式传这个值；open-sse 的
+// DEFAULT_MODEL_RATE_LIMIT_POLICY 常量目前仍是 false，依赖引擎兜底会让全冷却
+// 变成静默快速失败。彻底消除这个分叉需要一次 open-sse 白名单内改动。
+export const ALL_COOLING_FALLBACK_DEFAULT = true;
+
 // 自动优化器的安全默认配置；具体含义见 docs/plans/OPT-001-auto-optimizer/configs.md。
 export const DEFAULT_AUTO_OPTIMIZER = {
   enabled: false,
@@ -31,7 +37,7 @@ export const DEFAULT_AUTO_OPTIMIZER = {
   rateLimitMaxSeconds: 86400,
   rateLimitBackoffMultiplier: 2,
   // 全冷却时的语义：默认恢复原候选照常请求（fail-open），显式设为 false 才返回 429 且零上游调用。
-  rateLimitAllowAllCoolingFallback: true,
+  rateLimitAllowAllCoolingFallback: ALL_COOLING_FALLBACK_DEFAULT,
   probeBatchSize: 3,
   probeMaxModelsPerRun: 12,
   probeTimeoutMs: 90000,
