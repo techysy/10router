@@ -20,6 +20,7 @@ import { SESSION_ROUND_ROBIN } from "open-sse/config/routingStrategies.js";
 import { accountSessions } from "open-sse/services/sessionAffinity.js";
 import { resolveRequestLocale, serverTranslate } from "@/i18n/serverTranslate.js";
 import { loomyCoreTransportFromPsd } from "./loomyCoreCredential.js";
+import { teleaiChatTransport } from "./teleaiRuntime.js";
 import * as log from "../utils/logger.js";
 
 // Mutex to prevent race conditions during account selection
@@ -861,11 +862,17 @@ export async function getProviderCredentials(provider, excludeConnectionIds = nu
       ? loomyCoreTransportFromPsd(connection.providerSpecificData)
       : null;
 
+    // TeleAI 开放平台是 OpenAI 兼容但不在引擎 registry 里（边界闸门不允许为它
+    // 新增 registry 文件），宿主把 baseUrl/鉴权以 runtimeTransport 交给
+    // DefaultExecutor，`teleai/<model>` 才能真正发到 api-maas。
+    const teleaiTransport = providerId === "teleai" ? teleaiChatTransport(connection) : null;
+
     return {
       authType: connection.authType,
       apiKey: loomyCore ? loomyCore.token : connection.apiKey,
       accessToken: loomyCore ? loomyCore.token : connection.accessToken,
       ...(loomyCore ? { runtimeTransport: loomyCore.runtimeTransport } : {}),
+      ...(teleaiTransport ? { runtimeTransport: teleaiTransport } : {}),
       refreshToken: connection.refreshToken,
       idToken: connection.idToken,
       expiresAt: connection.expiresAt,
