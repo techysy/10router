@@ -203,4 +203,41 @@ describe("optimizer history scan (async, bounded)", () => {
     expect(report.recommendations).toEqual([]);
     expect(report.totalLines).toBe(0);
   });
+
+  it("账号级 2～5 秒短锁按次数聚合到组合里的唯一供应商", async () => {
+    // 账号锁日志只有裸模型名，没有 provider；必须按当前组合唯一归属补齐。
+    const shortLockDir = fs.mkdtempSync(path.join(os.tmpdir(), "optimizer-history-shortlock-"));
+    const lines = Array.from({ length: 5 }, (_, index) => `2026-12-15T12:0${index}:00.000Z [warn] [12:0${index}:00] ⚠️  [AUTH] Loomy-18784012064 locked modelLock_spark-x2.6 for 2s [429]`);
+    fs.writeFileSync(path.join(shortLockDir, "app-2026-12-15.log"), lines.join("\n"), "utf8");
+    const report = await scanHistoryStrategy({
+      hours: 4,
+      generatedAt: "2026-12-15T13:00:00.000Z",
+      combos: [{ name: "daily", models: ["loomy/spark-x2.6"] }],
+      logDir: shortLockDir,
+    });
+    // 供应商从组合反查成功，短锁按次数生成独立建议。
+    expect(report.providerCount).toBe(1);
+    expect(report.recommendations).toHaveLength(1);
+    expect(report.recommendations[0].provider).toBe("loomy");
+    expect(report.recommendations[0].title).toContain("短时繁忙");
+    expect(report.recommendations[0].metrics.shortLocks).toBe(5);
+    expect(report.recommendations[0].recent.shortLocks).toBe(5);
+    fs.rmSync(shortLockDir, { recursive: true, force: true });
+  });
+
+  it("同名模型属于多个供应商时不按账号锁猜归属", async () => {
+    // 组合里 p/a 与 q/a 同名时无法判断锁属于谁，宁可不生成建议。
+    const ambiguousDir = fs.mkdtempSync(path.join(os.tmpdir(), "optimizer-history-ambiguous-"));
+    const lines = Array.from({ length: 5 }, (_, index) => `2026-12-15T12:0${index}:00.000Z [warn] [12:0${index}:00] ⚠️  [AUTH] x locked modelLock_a for 2s [429]`);
+    fs.writeFileSync(path.join(ambiguousDir, "app-2026-12-15.log"), lines.join("\n"), "utf8");
+    const report = await scanHistoryStrategy({
+      hours: 4,
+      generatedAt: "2026-12-15T13:00:00.000Z",
+      combos: [{ name: "daily", models: ["p/a", "q/a"] }],
+      logDir: ambiguousDir,
+    });
+    expect(report.providerCount).toBe(0);
+    expect(report.recommendations).toEqual([]);
+    fs.rmSync(ambiguousDir, { recursive: true, force: true });
+  });
 });

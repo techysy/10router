@@ -9,6 +9,9 @@ import { canonicalProviderId, canonicalModelIdentity } from "./providerAliases.j
 // 与 LLM 转发共用事件循环时必须限量，避免一次面板点击阻塞在途 SSE。
 const MAX_LOG_BYTES_PER_FILE = 5 * 1024 * 1024;
 
+// 2～5 秒的账号锁属于瞬时繁忙：按窗口内次数判断，而不是按单次锁定时长。
+const SHORT_LOCK_MAX_SECONDS = 5;
+
 // 可以作为路由调整依据的明确错误类别；unknown 不参与降权。
 const SIGNAL_CATEGORIES = Object.freeze([
   "short_rate_limit",
@@ -30,6 +33,7 @@ export const HISTORY_METRIC_KEYS = Object.freeze([
   "transportErrors",
   "authErrors",
   "unknownEvents",
+  "shortLocks",
 ]);
 
 // 将对象模型成员或字符串成员统一转换为模型键。
@@ -46,6 +50,37 @@ function comboModelKey(entry) {
   if (entry.provider && !model.includes("/")) return `${entry.provider}/${model}`;
   // 返回模型键。
   return model;
+}
+
+// 从当前组合成员建立「裸模型名 -> 供应商集合」索引。
+// 账号级锁日志只有 modelLock_<裸模型名>、没有 provider；只有该模型在当前组合里
+// 唯一归属一个供应商时才允许反查，避免把同名模型记到别的供应商头上。
+function buildModelProviderIndex(combos) {
+  // 裸模型名用小写作为键，与日志中的模型大小写无关。
+  const index = new Map();
+  // 遍历所有组合成员。
+  for (const combo of combos) {
+    // 没有成员数组的组合不参与反查。
+    for (const entry of Array.isArray(combo?.models) ? combo.models : []) {
+      // 成员统一转成 provider/model 形式。
+      const key = comboModelKey(entry);
+      // 定位分隔符，裸模型名不参与反查。
+      const slash = key.indexOf("/");
+      // 缺少 provider 或模型时跳过。
+      if (slash <= 0) continue;
+      // 供应商按别名归一化，模型名统一小写。
+      const provider = canonicalProviderId(key.slice(0, slash));
+      const model = key.slice(slash + 1).trim().toLowerCase();
+      // 任一侧为空时跳过。
+      if (!provider || !model) continue;
+      // 记录该模型名出现过的供应商。
+      const providers = index.get(model) || new Set();
+      providers.add(provider);
+      index.set(model, providers);
+    }
+  }
+  // 返回反查索引。
+  return index;
 }
 
 // 安全累加普通计数对象。
@@ -69,6 +104,9 @@ function createHistoryBucket(key, provider, model) {
     categoryMinutes: {},
     globalCount: 0,
     accountsLockedCount: 0,
+    // 窗口内 2～5 秒的瞬时短锁次数与分钟分布，单独作为指标。
+    shortLockCount: 0,
+    shortLockMinutes: {},
     maxRetryAfterSeconds: null,
     firstSeen: null,
     lastSeen: null,
@@ -79,15 +117,28 @@ function createHistoryBucket(key, provider, model) {
 // 将一天的解析结果转换为跨天桶，并直接从事件构建类别分钟统计。
 // minTimestampMinute：小时窗口的截止分钟（"YYYY-MM-DDTHH:mm"）；传入时只统计
 // 该分钟之后且带明确时间的事件，用于"最近 1/2/4/8/12 小时"的短窗口分析。
-function addParsedDay(modelMap, parsed, minTimestampMinute = null) {
+function addParsedDay(modelMap, parsed, minTimestampMinute = null, modelProviderIndex = null) {
   // 只遍历去重、合并后的事件，避免聚合桶和事件重复计数。
   for (const event of parsed.events) {
     // 短窗口模式下：没有时间戳或早于截止分钟的事件一律不计入，防止旧数据混入。
     if (minTimestampMinute && (!event.timestamp || String(event.timestamp).slice(0, 16) < minTimestampMinute)) continue;
+    // 账号级短锁只带裸模型名：按当前组合的唯一归属补齐供应商。
+    // 同名模型在组合里属于多个供应商时不猜，仍按无法归属处理。
+    let key = event.key;
+    let provider = event.provider;
+    if (!provider && event.model) {
+      // 读取该模型在组合里出现过的供应商集合。
+      const providers = modelProviderIndex?.get(String(event.model).toLowerCase());
+      // 恰好一个供应商时才反查，并补出完整模型键。
+      if (providers?.size === 1) {
+        provider = [...providers][0];
+        key = `${provider}/${event.model}`;
+      }
+    }
     // 没有完整模型的事件无法生成模型策略；缺少时间只影响近期统计，不影响历史总计。
-    if (!event.key || !event.provider || !event.model) continue;
+    if (!key || !provider || !event.model) continue;
     // 获取或创建跨天桶。
-    const target = modelMap.get(event.key) || createHistoryBucket(event.key, event.provider, event.model);
+    const target = modelMap.get(key) || createHistoryBucket(key, provider, event.model);
     // 总事件数和类别数直接由事件累加。
     target.count += 1;
     increment(target.categoryCounts, event.category);
@@ -97,6 +148,12 @@ function addParsedDay(modelMap, parsed, minTimestampMinute = null) {
     if (event.timestamp) {
       target.categoryMinutes[event.category] ||= {};
       increment(target.categoryMinutes[event.category], String(event.timestamp).slice(0, 16));
+    }
+    // 2～5 秒账号锁属于瞬时繁忙，按次数单独累计，不依赖单次时长阈值。
+    const lockSeconds = Number(event.retryAfterSeconds);
+    if (event.category === "short_rate_limit" && Number.isFinite(lockSeconds) && lockSeconds > 0 && lockSeconds <= SHORT_LOCK_MAX_SECONDS) {
+      target.shortLockCount += 1;
+      if (event.timestamp) increment(target.shortLockMinutes, String(event.timestamp).slice(0, 16));
     }
     // 累加全局队列和账号锁定事件。
     if (event.global) target.globalCount += 1;
@@ -110,8 +167,8 @@ function addParsedDay(modelMap, parsed, minTimestampMinute = null) {
       // 单独记录最后一次明确异常，unknown 不能让用户误以为故障刚刚发生。
       if (SIGNAL_CATEGORIES.includes(event.category) && (!target.lastSignalAt || event.timestamp > target.lastSignalAt)) target.lastSignalAt = event.timestamp;
     }
-    // 写回映射。
-    modelMap.set(event.key, target);
+    // 写回映射；账号锁反查出的键也必须写回，否则只有裸模型名的事件会互相覆盖。
+    modelMap.set(key, target);
   }
 }
 
@@ -123,6 +180,14 @@ function recentCategoryCount(bucket, category, cutoffMinute) {
   const minutes = bucket.categoryMinutes?.[category] || {};
   // 累加不早于截止分钟的记录。
   return Object.entries(minutes).reduce((sum, [minute, count]) => sum + (minute >= cutoffMinute ? count : 0), 0);
+}
+
+// 计算一份分钟分布在截止分钟之后的总数（短锁等独立指标复用）。
+function recentMinuteCount(minutes, cutoffMinute) {
+  // 没有分钟表或截止时间时返回零。
+  if (!cutoffMinute) return 0;
+  // 累加不早于截止分钟的记录。
+  return Object.entries(minutes || {}).reduce((sum, [minute, count]) => sum + (minute >= cutoffMinute ? count : 0), 0);
 }
 
 // 根据信号数量给出适合新手的动作和强度。
@@ -138,6 +203,17 @@ function chooseRecommendation(metrics, recent) {
   // 传输错误可能来自本机网络或代理，只观察并提示排查。
   if (recent.transportErrors >= 3 && recent.transportErrors > recent.rateLimits + recent.queues + recent.serverErrors) {
     return { action: "observe", weight: 20, confidence: "medium", category: "transport", title: "网络连接或超时错误较多" };
+  }
+  // 窗口内反复出现 2～5 秒短锁：属于瞬时繁忙，按次数统计而不是按单次时长。
+  // 单次短锁不生成策略，达到阈值才提示，避免把偶发抖动当成故障。
+  if (recent.shortLocks >= 3) {
+    return {
+      action: "avoid",
+      weight: recent.shortLocks >= 20 ? 50 : 35,
+      confidence: "medium",
+      category: "short_rate_limit",
+      title: "近期频繁短时繁忙（2～5 秒锁）",
+    };
   }
   // 最近仍有限流、排队或模型锁时生成降权建议。
   if (recent.rateLimits + recent.queues >= 3) {
@@ -238,6 +314,8 @@ export function buildHistoryStrategy(options = {}) {
       comboNames: [],
       categories: {},
       categoryMinutes: {},
+      shortLockCount: 0,
+      shortLockMinutes: {},
       lastSeen: null,
       lastSignalAt: null,
       maxRetryAfterSeconds: null,
@@ -250,6 +328,11 @@ export function buildHistoryStrategy(options = {}) {
     for (const [category, minutes] of Object.entries(bucket.categoryMinutes || {})) {
       target.categoryMinutes[category] ||= {};
       for (const [minute, count] of Object.entries(minutes || {})) increment(target.categoryMinutes[category], minute, Number(count) || 0);
+    }
+    // 合并短锁次数及其分钟分布，按供应商统计而不是按单次锁定时长。
+    target.shortLockCount += Number(bucket.shortLockCount) || 0;
+    for (const [minute, count] of Object.entries(bucket.shortLockMinutes || {})) {
+      increment(target.shortLockMinutes, minute, Number(count) || 0);
     }
     // 保留最近事件时间、最近异常时间和最大重试等待时间。
     if (bucket.lastSeen && (!target.lastSeen || bucket.lastSeen > target.lastSeen)) target.lastSeen = bucket.lastSeen;
@@ -279,6 +362,8 @@ export function buildHistoryStrategy(options = {}) {
       transportErrors: Number(categories.transport) || 0,
       authErrors: Number(categories.auth_or_forbidden) || 0,
       unknownEvents: Number(categories.unknown) || 0,
+      // 窗口内 2～5 秒瞬时短锁次数，独立于长限流指标。
+      shortLocks: aggregate.shortLockCount,
     };
     // 计算各类别最近 24 小时数量，分钟表已按供应商合并。
     const recent = {
@@ -288,6 +373,8 @@ export function buildHistoryStrategy(options = {}) {
       serverErrors: recentCategoryCount({ categoryMinutes: aggregate.categoryMinutes }, "server_error", cutoffMinute),
       transportErrors: recentCategoryCount({ categoryMinutes: aggregate.categoryMinutes }, "transport", cutoffMinute),
       authErrors: recentCategoryCount({ categoryMinutes: aggregate.categoryMinutes }, "auth_or_forbidden", cutoffMinute),
+      // 短锁同样按次数统计窗口内分布。
+      shortLocks: recentMinuteCount(aggregate.shortLockMinutes, cutoffMinute),
     };
     // 总信号只包含明确类别，unknown 单独展示。
     metrics.totalSignals = SIGNAL_CATEGORIES.reduce((sum, category) => {
@@ -311,7 +398,7 @@ export function buildHistoryStrategy(options = {}) {
     // 生成通俗的证据摘要，明确这是供应商级日志信号而不是成功率。
     const summary = `供应商 ${provider} 的所选日志中有 ${metrics.rateLimits} 次限流、${metrics.queues} 次排队/锁定、${metrics.quotas} 次额度异常、${metrics.serverErrors} 次服务端错误；${recentWindowLabel}（以最后一条可识别日志为基准）有 ${metrics.recentSignals} 次明确异常信号。共覆盖该供应商 ${aggregate.models.length} 个模型，策略对该供应商全部模型生效。${choice.action === "observe" ? "建议先观察或检查网络、账号状态，不直接改变排序。" : "建议在有其他可用模型时降低该供应商的优先级；全部候选不可用时仍会保留兜底。"}`;
     // 生成保存到规则中的方法说明。
-    const method = `按供应商聚合当前组合成员的明确错误类别；普通 unknown 日志不参与降权。阈值：近期限流/排队至少 3 次，或服务端错误至少 3 次；历史异常未复现只观察。窗口：${options.from || "未知"} 至 ${options.to || "未知"}。`;
+    const method = `按供应商聚合当前组合成员的明确错误类别；普通 unknown 日志不参与降权。阈值：近期限流/排队至少 3 次，窗口内 2～5 秒短锁至少 3 次，或服务端错误至少 3 次；历史异常未复现只观察。窗口：${options.from || "未知"} 至 ${options.to || "未知"}。`;
     // 构造可编辑的供应商级规则草稿，默认停用，由用户确认后保存启用。
     const rule = {
       name: `${choice.action === "observe" ? "观察" : "降权"} · ${provider}`.slice(0, 80),
@@ -451,6 +538,8 @@ export async function scanHistoryStrategy(options = {}) {
   const selectedFiles = hours ? fileNames.slice(-2) : fileNames.slice(-days);
   // 跨天模型聚合。
   const modelMap = new Map();
+  // 账号级锁日志没有 provider，按当前组合成员的唯一归属反查。
+  const modelProviderIndex = buildModelProviderIndex(combos);
   // 累计扫描行数和可识别事件数。
   let totalLines = 0;
   let eventCount = 0;
@@ -474,7 +563,7 @@ export async function scanHistoryStrategy(options = {}) {
     totalLines += parsed.stats.totalLines || 0;
     eventCount += parsed.stats.eventCount || 0;
     // 合并当天模型数据；小时窗口下只保留截止分钟之后的事件。
-    addParsedDay(modelMap, parsed, cutoffMinute);
+    addParsedDay(modelMap, parsed, cutoffMinute, modelProviderIndex);
     // 解析本身是同步的，读完一天就让出一次事件循环，避免连续多日解析占满主线程。
     await yieldToEventLoop();
   }
