@@ -211,58 +211,309 @@ evaluateRoutingError（open-sse/services/errorRouter.js，已有白名单）
 | `settingsRepo.js` | 新设置结构，删除定时分析字段，迁移旧分析模型字段 |
 | `OptimizerClient.js` / `RuleEngineClient.js` / `OptimizerLogView.js` | 页面改为“分析匹配规则”只读视图 + AI 解析记录 + 命中冷却 + 日志新前缀/traceId 联动 |
 
-## 13. Phase 开发计划
+## 13. Phase 开发计划（文件级，每个任务可独立提交）
 
-### Phase 0：文档与数据契约（先做）
+> 每个 Phase 按顺序执行；Phase 内任务按编号顺序提交，每个 commit 只对应一个任务。
+> 白名单：`open-sse/` 可改 11 个文件（已有）；`src/` 全部可改。
 
-| # | 任务 | 验收 |
-|---|---|---|
-| 0.1 | 更新 schema v7 与迁移 012：解析记录表、未知签名解析状态字段、槽位 ruleKey 语义 | 迁移测试通过，旧库可升级且备份恢复列清单同步 |
-| 0.2 | 新设置结构与旧字段迁移（analysisTarget/aiDailyLimit，忽略定时字段） | 设置单测通过，旧配置不崩溃 |
-| 0.3 | 定义结构化条件组 `conditions` 与严格校验 schema | 校验单测覆盖拒绝裸正则/策略字段/幻觉关键词 |
+### Phase 0：数据契约与迁移（先做，不跑业务逻辑）
+
+#### 0.1 Schema v7：新表 + 字段 + 槽位 ruleKey 语义
+
+**改哪些文件**：
+- `src/lib/db/schema.js`：SCHEMA_VERSION=7；新增 `optimizerAiParseRecords` 建表；`optimizerUnknownSignatures` 加 `lastParseAt`/`parseStatus`/`parseError`/`nextRetryAt`/`parseAttempts`；`optimizerActions` 的 `ruleKey` 槽位语义（不再拼接 action）。
+- `src/lib/db/migrations/index.js`：注册迁移 `012-optimizer-realtime-rules.js`。
+- `src/lib/db/migrations/012-optimizer-realtime-rules.js`（新建）：
+  - 建 `optimizerAiParseRecords`：`parseId` TEXT PK、`signature` TEXT NOT NULL、`provider` TEXT、`statusCode` INTEGER、`sampleHash` TEXT、`requestAt` TEXT、`durationMs` INTEGER、`targetType` TEXT、`targetName` TEXT、`resultStatus` TEXT、`matchJson` TEXT、`ruleId` TEXT、`ruleVersion` INTEGER、`overwritten` INTEGER(0/1)、`error` TEXT、`createdAt` TEXT；
+  - `ALTER TABLE optimizerUnknownSignatures ADD COLUMN lastParseAt TEXT;` 等 5 列；
+  - `UPDATE optimizerActions SET ruleKey = 'auto|' || provider || '|' || category WHERE namespace='auto';`（槽位化）；旧 `user_override` 保持原样不迁移；
+  - 历史重复 active 行（同一槽位多条）：保留一条，其余归档并加 `archiveReason='v12_migrate_duplicate'`。
+- `src/lib/db/index.js`：备份恢复列清单同步 6 张旧表 + `optimizerAiParseRecords` + 旧签名 5 新列。
+
+**验收**：新建空库按默认 schema 建表正常；从 v6 库升级迁移不报错；备份恢复 round-trip 正常；可查到新表和新列。
+
+#### 0.2 设置结构与旧字段迁移
+
+**改哪些文件**：
+- `src/lib/db/repos/settingsRepo.js`：
+  - `DEFAULT_AUTO_OPTIMIZER` 改为：`{ enabled: false, analysisTarget: { type: "model", name: "" }, analysisTimeoutMs: 20000, aiDailyLimit: 100, applyToCombos: true, applyToAdapters: true }`；
+  - `normalizeAutoOptimizer` 读取时：若存在旧 `analysisScheduleEnabled`/`analysisIntervalMinutes` 等定时字段**忽略**；若存在旧 `routerModel`/`analysisModel.model`，迁移到 `analysisTarget.name`（`type='model'`）；新字段保存后写回；
+  - 删除 `analysisScheduleEnabled`/`analysisIntervalMinutes`/`minAnalysisIntervalSeconds`/`logWindowLines` 等定时字段的校验与读写。
+- `src/lib/optimizer/analysisModelClient.js`：新增 `resolveAnalysisTarget(target)`：`type='model'` 直接用 `name`；`type='combo'` 查 `comboStrategies[name]` 取第一个成员 model；调用统一走内部 `/api/v1/chat/completions` + `Internal-Auth` 头，请求体加 `x-internal-request: "true"` 跳过规则引擎。
+
+**验收**：旧配置文件升级到新版本不崩溃；定时字段全部被忽略不参与任何调度；`analysisTarget` 单测覆盖 `type='model'`/`type='combo'`/空值回退/旧字段迁移。
+
+#### 0.3 结构化条件组与严格校验 schema
+
+**改哪些文件**：
+- `open-sse/services/ruleMatcher.js`：
+  - `parseRuleMatch` 支持 `conditions: [match1, match2, ...]`（OR），旧单条格式（AND）兼容；
+  - `matchRule` 改为：若有 `conditions` 则逐条 `matchRule` 返回 true 即命中；否则按旧逻辑 AND；
+  - 禁止任何 `regex`/`bodyRegex`/`pattern` 字段——遇到即返回 false。
+- `src/lib/optimizer/ruleEngineLog.js`：新增前缀常量 `AI_PARSE_REQUEST`/`AI_PARSE_RESULT`/`RULE_MISS`/`ERROR_EVENT`（`RULE_HIT`/`COOLDOWN_SET`/`RULE_LIFECYCLE` 已有）；`formatRuleEngineLine` 扩展新前缀字段序列化。
+- `src/lib/optimizer/ruleDraft.js`（重写为**纯校验**，不创建规则）：
+  - `validateParseMatch(match, { expectedStatus, sampleTexts })` → `{ ok, errors }`：
+    - status 必须数组、包含 expectedStatus、范围 100-599；
+    - bodyContains/bodyNotContains/headerContains 必须字符串数组、最多 10 项、单项 1-80 字符；
+    - bodyContains 中每个关键词必须在 sampleTexts 中至少一条包含（大小写不敏感，防幻觉）；
+    - 至少一个区分条件（status 之外至少 bodyContains/headerContains/bodyNotContains 其一有值）；
+    - 任何 regex 字段出现直接 reject。
+  - `validateParseOutput(output, context)` → `{ ok, match?, errors }`：
+    - 只允许顶层 `match` 键，其他顶层键（action/category/confidence/reason/cooldownMs/ttlMs 等）出现即 reject；
+    - `match` 内部同上校验。
+
+**验收**：单测覆盖 reject 正则字段/拒绝策略字段/拒绝幻觉关键词/拒绝无区分条件/拒绝 status 不包含观测值；兼容旧单条 match 格式。
+
+---
 
 ### Phase 1：实时 AI 规则解析
 
-| # | 任务 | 验收 |
-|---|---|---|
-| 1.1 | 重写 AI 解析器：只输出 `{match}`，严格校验；分析目标支持模型或组合 | 单测：含 `bodyRegex`/action 等输出被拒；组合目标走内部 chat |
-| 1.2 | 实时解析服务：首次未命中立即异步触发，单飞、缓存、失败退避（3 次）、日配额、并发限制 | 单测：10 并发同签名只调 1 次 AI；超配额不调用；失败按退避 |
-| 1.3 | 解析成功即覆盖写入槽位规则并立即刷新运行时快照 | 集成测试：首次错误后下一次请求命中，不阻塞首请求 |
-| 1.4 | 日志与持久化：`AI_PARSE_REQUEST/RESULT`、`optimizerAiParseRecords`、`RULE_MISS` 关联 parseId | 日志测试与表查询测试通过 |
+#### 1.1 重写 AI 解析器 prompt 与输出约束
 
-### Phase 2：覆盖式规则与退出机制
+**改哪些文件**：
+- `src/lib/optimizer/aiRuleParser.js`（重写/新建，替换旧 `ruleInduction.js`）：
+  - `buildParsePrompt({ provider, statusCode, signature, samples, retryAfterMs, resetAtMs, accountLockMs })`：
+    - System：严格身份（只输出 JSON，禁止解释/策略/动作），输出 schema 只允许 `{ match: { status: [...], bodyContains: [...], bodyNotContains: [...], headerContains: [...] } }`；明确禁止任何正则语法、禁止 action/category/confidence/reason 等策略字段；
+    - User：给出 provider/status/签名 + 3 条截断样本 + 确定性参数提示（如 "Retry-After=120s 说明是 short_rate_limit，不要在输出里写 short_rate_limit 这个词"）。
+  - `runParse({ input, deps: { callAnalysisModel, validateParseOutput }, nowMs })`：
+    - 调模型 → JSON parse → `validateParseOutput` → 返回 `{ ok:true, match, raw, durationMs }` 或 `{ ok:false, error }`；
+    - 模型异常/超时 → `{ ok:false, error:"model_error" }`；不重试。
+- `src/lib/optimizer/analysisModelClient.js`：（Phase 0 已改）。
 
-| # | 任务 | 验收 |
-|---|---|---|
-| 2.1 | `ruleKey = auto|provider|category` 槽位覆盖 upsert；同签名替换条件组，旧版本归档事件 | 重复解析不新增 active 行；version 递增；旧版本事件可查 |
-| 2.2 | 模板命中与规则命中统一按系统固定策略映射执行，移除 exclude/excludeAll/pending_review 自动路径 | 单测：分类→动作表稳定；限流不落持久规则 |
-| 2.3 | 生命周期补全：所有规则 TTL/maxTtl、avoid 衰减、归档保留期清理任务（默认 30 天） | 定时任务单测：过期归档、超期清理、active 不删 |
-| 2.4 | 旧 v1.2 规则迁移与去重合并 | 迁移测试：重复 active 归档，槽位唯一 |
+**验收**：mock 模型返回含 `bodyRegex` 被拒；含 `action` 被拒；`bodyContains` 含样本不存在关键词被拒；合法输出通过。
 
-### Phase 3：请求路径与调度收敛
+#### 1.2 实时解析服务（单飞 + 退避 + 配额 + 缓存）
 
-| # | 任务 | 验收 |
-|---|---|---|
-| 3.1 | `handleRuleEngineOutcome` 接入实时解析服务；移除未知签名阈值与 5 分钟 AI 轮询 | 请求路径不调 AI 同步阻塞；首次错误即触发解析 |
-| 3.2 | `optimizerScheduler` 只保留运行时刷新/衰减/清理/命中 flush；删除定时分析触发 | scheduler 单测不再调用 AI |
-| 3.3 | `handleComboChat` 行为回归：命中 cooldown/avoid 回退与跳过同供应商；未知错误不阻塞 | combo 回归测试通过 |
+**改哪些文件**：
+- `src/lib/optimizer/realtimeRuleParser.js`（新建，替换旧 `unknownSignatureWorker.js`）：
+  - 模块级单飞 Map：`inflight = new Map(signature → Promise)`；缓存 Map：`resolved = new Map(signature → { result, expiresAt })`（成功缓存 5 分钟，失败 10 分钟）；
+  - `triggerParse(input)`：
+    - 缓存命中 → 直接返回缓存结果（跳过 AI）；
+    - 单飞命中 → 返回 inflight Promise（合并并发）；
+    - 配额检查（`aiDailyLimit` + 日期 key 计数器）→ 用完返回 `{ skipped: "quota" }`；
+    - 构造 inflight Promise → 写 `optimizerUnknownSignatures.parseStatus='parsing', lastParseAt=nowIso`；
+    - 调 `runParse` → 成功调 `applyParseSuccess`（Phase 1.3）→ 写 `optimizerAiParseRecords` + `AI_PARSE_REQUEST/AI_PARSE_RESULT` 日志；
+    - 失败 → 写 `optimizerAiParseRecords`（resultStatus='failed', error）→ 计算退避下次重试时间（10m/1h/24h，超过后 nextRetryAt 置 null 等待清理）→ `optimizerUnknownSignatures.parseStatus='pending', nextRetryAt, parseAttempts++`；
+    - finally → 从 inflight 删除，写 cache（成功 5m，失败按退避）；
+  - `retryDueParses()`（供调度调用）：查 `optimizerUnknownSignatures WHERE parseStatus='pending' AND nextRetryAt <= now`，对每条触发 `triggerParse`；
+  - `dailyParseCount()`：读/写 `optimizerAiParseRecords` 当日计数；
+- `src/lib/db/repos/unknownSignaturesRepo.js`：新增 `markParsing/signParseResult/getPendingParses/getDailyParseCount/updateNextRetry`；
+- `src/lib/db/repos/ruleRepository.js`：新增 `insertParseRecord` 写 `optimizerAiParseRecords`。
 
-### Phase 4：设置、页面与日志模块
+**验收**：单测 10 并发同签名只调 1 次 AI（spy 模型调用）；超配额后 triggerParse 返回 `{skipped:"quota"}` 且不调模型；失败 3 次后 nextRetryAt 置 null；`retryDueParses` 只调到期项；缓存命中跳过 AI。
 
-| # | 任务 | 验收 |
-|---|---|---|
-| 4.1 | 基础设置：删除定时分析 UI/字段；新增分析目标（模型/组合下拉）、超时、每日上限 | 设置页可见项与保存结构符合第 9 节 |
-| 4.2 | 优化器主页面改为“分析匹配规则”：规则只读列表、AI 解析记录、命中与冷却、手动补跑历史日志；移除手动加规则/测试器/候选审核入口及旧策略建议 | UI 文案/按钮验收，无人工新增规则入口 |
-| 4.3 | 日志查看器新增/更新前缀筛选、traceId 链路、解析结果详情 | 日志页可按前缀/traceId 查看完整链路 |
-| 4.4 | i18n 三语言同步新文案 | 词典校验通过 |
+#### 1.3 解析成功 → 槽位覆盖 + 立即刷新运行时
 
-### Phase 5：测试与验收
+**改哪些文件**：
+- `src/lib/optimizer/realtimeRuleParser.js` 中的 `applyParseSuccess(parseResult)`：
+  - 读取运行时快照中的现有槽位规则（同 provider+category）；
+  - 调用 `ruleRepository.upsertSlotRule({ provider, category, matchJson, version, ttlMs, activatedAt, source, signature })` → 返回 `{ rule, overwritten }`；
+  - 写 `optimizerRuleEvents`（`eventType='overwritten'` 若 overwritten，`eventType='created'` 若新建）；
+  - `refreshOptimizerRuntime({ force: true }).catch(()=>null)`（立即刷新，不等 1 分钟定时）；
+  - 写 `AI_PARSE_RESULT ok=true overwritten=true/false version=N ruleId=xxx` 日志 + `RULE_LIFECYCLE eventType=overwritten/created`；
+  - 更新 `optimizerUnknownSignatures.parseStatus='resolved', nextRetryAt=null, parseError=null`；
+- `src/lib/optimizer/ruleRepository.js`：（Phase 2 改，接口先占位）`upsertSlotRule(input)`、`listSlotRules`、`archiveDuplicateSlots`。
 
-| # | 任务 | 验收 |
-|---|---|---|
-| 5.1 | 定向单测 + 集成测试（实时解析/覆盖/TTL/清理/设置/日志） | 新增测试全绿，既有 optimizer 基线无新增回归 |
-| 5.2 | `check:open-sse`、eslint、白名单检查 | 全部通过 |
-| 5.3 | 更新 `docs/验收清单.md` §7 为 v1.3 验收项与实机验证步骤 | 文档与实现一致 |
+**验收**：集成测试用 mock 规则运行时 + mock AI：第一次错误 → AI 返回 match → 槽位创建 + 运行时刷新 → 第二次同签名请求直接命中（不走 AI）；DB 中 active 规则始终只有 1 条（槽位唯一）。
+
+#### 1.4 日志与持久化（AI_PARSE_REQUEST/RESULT）
+
+**改哪些文件**：
+- `src/lib/optimizer/ruleEngineLog.js`：`formatRuleEngineLine` 已在 0.3 扩展；新增 `shouldSampleRuleMiss()`/`shouldSampleErrorEvent()` 保持采样（避免刷屏），但 `AI_PARSE_REQUEST`/`AI_PARSE_RESULT` 不采样（每次都记）。
+- `src/lib/optimizer/cooldownPolicy.js`：**不再**重导出 computeCooldownMs/cooldownDefaults；改为只读校准表 + 把确定性限流解析结果（retryAfterMs/resetAtMs）直接写入 `optimizerCooldownConfig`（provider|category 覆盖表）；
+- `open-sse/services/errorRouter.js`：CATEGORY_COOLDOWN_DEFAULTS 保留（默认值），`resolveCooldownConfig` 优先读宿主传入的 `runtime.cooldownConfigs`（校准覆盖），没有时用默认值——引擎层完全不碰 DB。
+
+**验收**：日志可 grep 到 `[AI_PARSE_REQUEST]` 和 `[AI_PARSE_RESULT]` 带 traceId；`optimizerAiParseRecords` 可查；限流错误能解析出 Retry-After 并写入 `COOLDOWN_SET`（不调 AI）。
+
+---
+
+### Phase 2：槽位覆盖 + 系统策略映射 + 退出清理
+
+#### 2.1 规则槽位覆盖 upsert（ruleKey 改 auto|provider|category）
+
+**改哪些文件**：
+- `src/lib/optimizer/ruleRepository.js`：
+  - 新增 `upsertSlotRule({ provider, category, matchJson, version?, ttlMs, activatedAt?, source, signature })`：
+    - 计算 `ruleKey = 'auto|${provider}|${category}'`；
+    - 查现有 active 行；存在则 version++、替换 matchJson（conditions 合并：同 signature 条件组覆盖，新 signature 追加到 conditions 数组末尾）、刷新 activatedAt=nowIso、ttlMs 默认 24h；不存在则 insert；
+    - 写生命周期事件：overwritten/created；
+  - 新增 `listSlotRules({ provider?, category?, status?, limit? })`：按 ruleKey 前缀过滤；
+  - 新增 `archiveDuplicateSlots()`：查同 ruleKey 多条 active 行，只留 version 最高的，其余归档并记录 archiveReason='duplicate_slot'；
+  - `listActiveErrorRules` 增加 `ruleKey LIKE 'auto|%|%'` 过滤（只取自动槽位）。
+- `src/lib/optimizer/ruleEngine.js`：`evaluateErrorEvent` 匹配后不再累加 ruleKey 中的 action——直接用槽位 rule 的 action（来自第 2.2 节策略映射）。
+
+**验收**：同一 (provider, category) 连续解析 3 次 → DB active 始终 1 条、version=3、conditions 合并 3 个条件组；`listActiveErrorRules` 返回 1 条。
+
+#### 2.2 系统固定策略映射（分类→动作）
+
+**改哪些文件**：
+- `src/lib/optimizer/errorRouter.js`（宿主层，不是 open-sse）：新增 `mapCategoryToAction(category)` → 返回 `{ action, ttlMs, maxTtlMs, decayed?: boolean }`，按第 4 节映射表硬编码（**常量，不做 AI 输出**）；
+- `open-sse/services/errorRouter.js`：`evaluateRoutingError` 从 `runtime` 里读取 `strategyMap`（宿主传入），按 category 取 action——引擎层不内嵌映射表（避免重复维护）；没传 strategyMap 则按默认映射兜底（兼容测试）；
+- `src/lib/optimizer/ruleTemplates.js`：确认模板命中后生成的槽位规则 action 也是 mapCategoryToAction 的结果（不是模板自己硬编码）；
+- 删除路径：所有自动策略生成代码（AI 解析后、模板命中后、未知签名 worker）**不再**写 exclude/excludeAll/pause 等动作；只允许 cooldown/avoid（observe 可选）。
+
+**验收**：单测 cover 所有 category → action 映射表行；AI 解析结果写槽位时 action 由系统映射而非模型输出；限流类模板命中后只写 cooldown 状态 + 校准参数，不生成持久规则。
+
+#### 2.3 TTL + 衰减 + 归档 + 归档清理（生命周期调度）
+
+**改哪些文件**：
+- `src/lib/optimizer/ruleRepository.js`：
+  - `listExpiringSlotRules(nowMs)`：TTL 到期未归档；
+  - `archiveRules(ids, reason, nowIso)`：归档并写生命周期事件；
+  - `listDecayableSlotRules(nowMs)`：avoid 类、命中次数 > 0、距上次衰减 ≥ 6h；
+  - `applyDecay(ids, nowIso)`：权重 ×0.5、衰减步进 +1、步进达到 3 归档；
+  - `listExpiredArchives(retentionDays=30, nowIso)`：归档超保留期；
+  - `purgeArchived(ruleIds)`：从 optimizerActions/optimizerRuleEvents/optimizerAiParseRecords 中硬删；
+- `src/sse/services/optimizerScheduler.js`：
+  - 每 5 分钟（或与现有生命周期调度合并）依次执行：
+    1. `retryDueParses()`（实时解析退避重试）；
+    2. 衰减 avoid 类；
+    3. 归档 TTL 到期；
+    4. 归档清理（保留期 30 天）；
+    5. `flushHitCounters()`；
+  - **删除**：每 5 分钟触发 AI 定时分析轮询（旧 unknownSignatureWorker）。
+- `src/lib/optimizer/ruleLifecycle.js`：状态机补全 `decayed` 状态迁移；归档事件加 `reason` 字段。
+
+**验收**：调度器单测：每 5 分钟跑上述 5 步；不会触发 AI 定时分析；avoid 类 3 步 ×0.5 后归档；归档 30 天后 purge；active 规则永远不被 purge；`retryDueParses` 能取到到期重试项。
+
+#### 2.4 v1.2 旧规则迁移与去重
+
+**改哪些文件**：
+- `src/lib/db/migrations/012-optimizer-realtime-rules.js`（Phase 0 已做，这里补）：`archiveDuplicateSlots` 函数调用；
+- `src/lib/optimizer/ruleRepository.js`：新增 `migrateLegacyAutoRules()`：
+  - 查 namespace='auto' 且 ruleKey 包含 action 的旧 active 规则；
+  - 按 (provider, category) 分组合并 conditions（保留所有条件组，取最高 version/最新 activatedAt）；
+  - 重复槽位归档，只留合并后一条；
+  - 标记 `namespace='auto'` 不变、`ruleKey=auto|provider|category`、`source='migrated'`；
+- **不再新增**用户手动加规则入口；旧 `user_override` 保留原样不迁移但页面隐藏。
+
+**验收**：从 v6 库升级后 `listActiveErrorRules` 返回数量 = min(旧 active 数量，新槽位唯一数量)；旧 namespace='auto' + 含 action 的 ruleKey 全部被合并或归档。
+
+---
+
+### Phase 3：请求路径收敛 + 调度删定时分析
+
+#### 3.1 handleRuleEngineOutcome → 未命中立即触发实时解析
+
+**改哪些文件**：
+- `src/lib/optimizer/ruleEngine.js`：
+  - `handleRuleEngineOutcome({ input, result })`：
+    - **命中**：写 RULE_HIT/COOLDOWN_SET 日志 + 命中计数 + 错误事件（已有）；
+    - **未命中**：写 RULE_MISS/ERROR_EVENT + 错误事件；**立即调** `import("@/lib/optimizer/realtimeRuleParser.js").then(m => m.triggerParse({ ...normalized, traceId: input.traceId, model: input.model })).catch(()=>null)`；
+    - **删除**：旧“入队等 5/10/20 次阈值”逻辑；
+  - 宿主 `evaluateErrorEvent`：不再等待阈值即触发解析。
+- **确认** open-sse `combo.js` 不调 AI（已在 Phase 1.2 保证：ruleEngine 回调只做同步处理，实时解析通过宿主异步触发）。
+
+**验收**：请求路径不同步阻塞（mock runtime.onResult 立即返回）；第一次错误 → RULE_MISS + 立即 triggerParse；同签名第二次请求立即命中（模拟：解析后手动触发运行时刷新）。
+
+#### 3.2 scheduler 只保留刷新/衰减/清理/flush/retryDueParses
+
+**改哪些文件**：
+- `src/sse/services/optimizerScheduler.js`：
+  - 删除旧定时分析触发：`setInterval` 定时调 unknownSignatureWorker 的代码删掉；
+  - 保留：每 1 分钟刷新运行时快照；每 5 分钟跑衰减/归档/清理/retryDueParses/flushHitCounters；
+  - 调度器不再依赖定时分析设置字段（那些字段已在 0.2 normalize 时忽略）。
+
+**验收**：scheduler 单测 spy 定时触发：5 分钟周期里没有任何 AI 调用；刷新运行时快照正常；retryDueParses 能取到到期项。
+
+#### 3.3 combo.js 行为回归
+
+**改哪些文件**：
+- **不改动 open-sse/combo.js**（请求路径规则阻断语义在 Phase 1.2 就已正确：命中 cooldown/avoid 回退 + 跳过同供应商后续成员；未命中时不阻塞请求）；
+- **回归测试**：`tests/unit/combo-rate-limit-cooldown.test.js`、`combo-fusion.test.js`、`optimizer-error-router.test.js` 跑完全绿，且新增 1 条：首次未命中规则 → combo 正常回退下一候选（不因实时解析阻塞）。
+
+**验收**：既有 combo 回归测试全绿；新测试：未命中规则不延迟请求（实时解析异步不阻塞）。
+
+---
+
+### Phase 4：设置 UI + 页面简化 + 日志联动 + i18n
+
+#### 4.1 设置 UI 简化
+
+**改哪些文件**：
+- `src/app/(dashboard)/dashboard/optimizer/OptimizerClient.js`（设置卡片）：
+  - **删除**：定时分析开关、分析间隔、分析周期、自动分析相关 UI 组件与保存字段；
+  - **保留/新增**：
+    - 总开关 `enabled`；
+    - 分析目标：下拉选模型（`type='model'`）或下拉选已有组合（`type='combo'`）——数据来源分别是当前可用模型列表 + `comboStrategies`；
+    - 分析超时（毫秒），范围校验 1000-120000；
+    - 每日 AI 调用上限，范围校验 ≥1；
+  - 保存时调用 `settingsRepo.update({ autoOptimizer: normalizeAutoOptimizer({ ...old, ...new }) })`（0.2 normalize 已兼容旧字段）；
+- i18n 词典：旧定时相关文案标记废弃或删除；新文案：`analysisTarget_label`/`analysisTarget_model`/`analysisTarget_combo`/`analysisTimeoutMs_label`/`aiDailyLimit_label`。
+
+**验收**：设置页打开无定时分析 UI；保存后数据库 settings.autoOptimizer 新结构正确；旧字段不存在或被忽略。
+
+#### 4.2 规则引擎页改为“分析匹配规则”只读
+
+**改哪些文件**：
+- `src/app/(dashboard)/dashboard/optimizer/rules/RuleEngineClient.js`（重写/大改）：
+  - **删除**：手动新建规则表单、草稿测试器、批量回放、候选确认/驳回队列、旧策略建议 tab；
+  - **保留/新增**：
+    - 匹配规则 tab（只读）：槽位规则列表（provider/category/action/version/状态/TTL 剩余/命中/误伤/条件组摘要）；展开看结构化 match/conditions 与生命周期事件；仅允许手动归档（POST/PATCH 到 `POST /api/optimizer/rules/[ruleId]` archived 状态）；
+    - AI 解析记录 tab：按时间倒序展示 `optimizerAiParseRecords`（签名/provider/status/targetType+Name/durationMs/ok/失败原因/ruleId/version/overwritten）；
+    - 命中与冷却 tab：RULE_HIT 统计、当前供应商冷却状态（`inspectModelRateLimits`）、`optimizerCooldownConfig` 校准参数；
+    - 手动补跑历史日志按钮（点击触发一次性解析，走旧 `coldStartJob` 的手动模式但产槽位规则不产候选）；
+- **废弃但暂不删的后端**：
+  - `src/app/api/optimizer/rules/test/route.js`、`src/app/api/optimizer/rules/replay/route.js`、`src/app/api/optimizer/rules/candidates/route.js`、`src/lib/optimizer/ruleDraft.js`、`ruleCandidateService.js`、旧 `POST /api/optimizer/rules`（手动创建）——这些代码**保留但不在页面/设置里暴露**，等 v1.3 全部跑通后在后续 commit 里统一清理。
+
+**验收**：页面无“手动新建规则”按钮、无候选队列、无批量回放、无草稿测试器；归档按钮正常；手动补跑按钮存在且能触发解析。
+
+#### 4.3 日志查看器新前缀 + traceId 链路
+
+**改哪些文件**：
+- `src/app/(dashboard)/dashboard/optimizer/OptimizerLogView.js`：
+  - 规则引擎视图前缀筛选标签更新为：`ERROR_EVENT` / `RULE_HIT` / `RULE_MISS` / `COOLDOWN_SET` / `AI_PARSE_REQUEST` / `AI_PARSE_RESULT` / `RULE_LIFECYCLE`（兼容展示旧 `ANALYZE_*` 前缀）；
+  - 每个规则引擎行加 traceId 列；点击 traceId 可跳转/展开筛选（当前日志中该 traceId 的所有行）；
+  - AI_PARSE_RESULT 行可展开看 match 摘要 + ruleId/version/overwritten；
+- `src/lib/optimizer/ruleEngineLog.js`：采样逻辑：RULE_HIT/COOLDOWN_SET/RULE_MISS/ERROR_EVENT 采样避免刷屏；AI_PARSE_REQUEST/AI_PARSE_RESULT 不采样（每次都写）。
+
+**验收**：日志查看器可切换到规则引擎视图并按新前缀筛选；traceId 点击能看到完整链路（ERROR_EVENT → RULE_MISS → AI_PARSE_REQUEST → AI_PARSE_RESULT → RULE_LIFECYCLE → 下次 RULE_HIT）。
+
+#### 4.4 i18n 三语言同步
+
+**改哪些文件**：
+- `src/lib/i18n/locales/zh-CN.js`、`zh-TW.js`、`ja.js`：
+  - 删除旧定时分析相关 key（`analysisScheduleEnabled_label`/`analysisIntervalMinutes_label` 等）；
+  - 新增 v1.3 设置页、规则引擎页、日志查看器的所有新文案 key；
+- `tests/unit/optimizer-i18n-literals.test.js`：同步更新 expected keys。
+
+**验收**：三语言词典 JSON 解析正常；i18n literals 测试 expected keys 与新文案一致；浏览器切语言能看到正确翻译。
+
+---
+
+### Phase 5：测试 + 验收
+
+#### 5.1 定向单测 + 集成测试
+
+**改哪些文件（新建/更新）**：
+- `tests/unit/optimizer-realtime-parser.test.js`：单飞/缓存/退避/配额/并发 10 次只调 1 次；
+- `tests/unit/optimizer-slot-rules.test.js`：槽位覆盖/条件组合并/version 递增/去重；
+- `tests/unit/optimizer-ttl-cleanup.test.js`：TTL 到期归档/30 天清理/avoid 衰减 3 步归档；
+- `tests/unit/optimizer-rule-lifecycle.test.js`：状态机迁移/overwritten 事件；
+- `tests/unit/optimizer-settings.test.js`：新字段 normalize + 旧字段迁移 + 忽略定时字段；
+- `tests/unit/optimizer-error-router.test.js`：open-sse evaluateRoutingError 接受宿主 strategyMap；
+- `tests/unit/combo-rate-limit-cooldown.test.js`、`combo-fusion.test.js`：回归 + 新增“未命中规则不阻塞请求”。
+
+**验收**：所有新增测试全绿；既有 optimizer 测试基线无新增失败（既有红 baseline 保持不变）。
+
+#### 5.2 提交前门禁
+
+**命令**：
+```bash
+npm run check:open-sse   # 白名单检查
+npx eslint .             # 全量 lint
+cd tests && npx vitest run unit/optimizer-*.test.js unit/combo-*.test.js
+```
+
+**验收**：全部通过。
+
+#### 5.3 docs/验收清单.md 同步 v1.3 验收项
+
+**改哪些文件**：
+- `docs/验收清单.md`：§7 重写为 v1.3 验收项（OPT-RE01~RE09，对应第 14 节验收标准）；
+- `docs/plans/OPT-001-auto-optimizer/rule-engine-v1.3.md`：§14 验收标准保持与清单对应。
+
+**验收**：清单里的每项验收都能在实机操作中观测到结果。
 
 ## 14. 验收标准（可观察行为）
 
