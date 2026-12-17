@@ -236,6 +236,7 @@
   "Select at least one enabled model first": "先に有効なモデルを少なくとも 1 つ選択してください",
   "Selected": "選択済み",
   "Selected {selected}/{limit}": "選択 {selected}/{limit}",
+  "Selected {selected}/{total}": "選択 {selected}/{total}",
   "Sends one lightweight text request to each selected model to verify routing, auth and reachability. Records status (pass/fail/rate_limited/timeout) and latency only; no scores derived, no code/tool/vision/audio probes.": "選択した各モデルに軽量な text リクエストを 1 件送信し、ルーティング、認証、到達性を確認します。status（pass/fail/rate_limited/timeout）とレイテンシのみを記録し、スコアは算出しません。code/tool/vision/audio probe も実行しません。",
   "Settings saved": "設定を保存しました",
   "Shares the name of selected model {model}; extra slots prefer distinct models.": "選択したモデル {model} と同名です。追加の枠では異なるモデルを優先します。",
