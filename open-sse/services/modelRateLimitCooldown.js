@@ -218,41 +218,59 @@ export function recordModelRateLimit(model, details = {}) {
   const rawExplicitMs = policy.respectRetryAfter
     ? Math.max(extractRateLimitHeaderMs(details.headers, currentTime), extractRateLimitBodyMs(details.body, details.errorText, currentTime))
     : 0;
-  // Retry-After 绝对封顶：上游给的额度窗口过长（比如 30 分钟）时，不把供应商锁死。
+  // Retry-After 绝对封顶（仅用于上游明确等待）：上游给的额度窗口过长（比如 30 分钟）时，不把供应商锁死。
   // 真正的账户级配额耗尽会由账号锁（explicitUntilMs）或后续账号级错误单独处理。
-  let explicitMs = rawExplicitMs > 0 ? Math.min(rawExplicitMs, policy.retryAfterMaxSeconds * 1000) : 0;
-  // 账号锁调用方可能已经解析出绝对重置时间（resetsAtMs），作为明确等待的下限同样走封顶。
+  const retryAfterMs = rawExplicitMs > 0 ? Math.min(rawExplicitMs, policy.retryAfterMaxSeconds * 1000) : 0;
+  // 账号锁绝对时长（调用方解析出的 resetsAtMs）：账号锁是内部判定，不是上游 Retry-After，
+  // 走 maxSeconds 而非 retryAfterMaxSeconds，防止长账号锁被 900s 过早解除。
   const explicitUntilMs = Number(details.explicitUntilMs) || 0;
-  if (explicitUntilMs > currentTime) explicitMs = Math.max(explicitMs, Math.min(explicitUntilMs - currentTime, policy.retryAfterMaxSeconds * 1000));
-  // 无明确等待时使用指数退避，首次为基础时长，之后逐步翻倍。
-  const exponent = Math.min(10, consecutive - 1);
-  // 计算退避时长。
-  const backoffMs = policy.baseSeconds * 1000 * Math.pow(policy.backoffMultiplier, exponent);
-  // 账号级锁已有确定时长时用它替代指数退避（上游没给出明确 reset 的场景）。
+  const lockUntilMs = explicitUntilMs > currentTime
+    ? Math.min(explicitUntilMs - currentTime, policy.maxSeconds * 1000)
+    : 0;
+  // 账号级锁已有确定时长但没有绝对 reset 时间时，用 fallbackMs 替代指数退避。
   const lockFallbackMs = Number(details.fallbackMs) > 0 ? Number(details.fallbackMs) : 0;
-  // 明确的"优先级覆盖"链，而不是 Math.max 取最大值：
-  // Retry-After（已封顶） > 账号锁绝对时长 > 指数退避。
-  // 这样短 Retry-After 不会被高 consecutive 的退避盖过（评审 P0-1 指出的矛盾）。
-  const baseRequestedMs = explicitMs > 0
-    ? explicitMs + 250               // +250ms 抖动，不算在 retryAfterMaxSeconds 内（独立字段说明）
-    : lockFallbackMs > 0
-      ? lockFallbackMs
-      : backoffMs;
+  // 指数退避（完全无线索时的防御），首次 baseSeconds 起步。
+  const exponent = Math.min(10, consecutive - 1);
+  const backoffMs = policy.baseSeconds * 1000 * Math.pow(policy.backoffMultiplier, exponent);
+  // 明确的"优先级覆盖"链——不是 Math.max 取最大值：
+  // Retry-After（已封顶 retryAfterMax）> 账号锁绝对时长（走 maxSeconds 封顶）
+  // > 账号锁相对时长 > 指数退避
+  // 这样短 Retry-After 不会被高 consecutive 的退避盖过，长账号锁不会被 Retry-After 顶掉。
+  let source;
+  let baseRequestedMs;
+  if (retryAfterMs > 0) {
+    source = "retry_after";
+    baseRequestedMs = retryAfterMs + 250;             // +250ms 抖动，独立于 retryAfterMax
+  } else if (lockUntilMs > 0) {
+    source = "account_lock_until";
+    baseRequestedMs = lockUntilMs;                    // 账号锁绝对时长无额外抖动
+  } else if (lockFallbackMs > 0) {
+    source = "account_lock";
+    baseRequestedMs = lockFallbackMs;
+  } else {
+    source = "backoff";
+    baseRequestedMs = backoffMs;
+  }
   // 限制最大冷却，防止异常头导致永久跳过。
   const cooldownMs = Math.min(policy.maxSeconds * 1000, Math.max(1000, Math.round(baseRequestedMs)));
   // 上一次仍未到期的截止时间，作为默认延长基准。
   const prevUntil = stillCooling ? previous.expiresAt : 0;
   // 本次是否有明确的冷却来源：明确信号可以打断上一次过长的冷却窗口。
-  // 注意 respectRetryAfter=false 时 explicitMs=0，hasExplicitSignal 只看账号锁。
-  const hasExplicitSignal = explicitMs > 0 || lockFallbackMs > 0;
-  // 本次触发的错误类别，用于后续截断护栏（quota 长冷却不能被 rate-limit 短信号截断）。
+  // 注意 respectRetryAfter=false 时 retryAfterMs=0，hasExplicitSignal 只看账号锁。
+  const hasExplicitSignal = source !== "backoff";
+  // 本次触发的错误类别（record 字段名 lastCategory，不是 category——评审 P0 字段名 bug）。
   const latestCategory = String(details.category || "");
-  const prevCategory = String(previous?.category || "");
-  // 新冷却短于剩余冷却且有明确来源，且没有类别冲突时，信任新信号截断；
-  // quota_exhausted 长冷却不能被 rate_limit 短信号截断（保留额度耗尽的长窗口）。
-  const crossCategory = prevCategory && latestCategory && prevCategory !== latestCategory;
-  const quotaOverRate = prevCategory === "quota_exhausted" && latestCategory === "short_rate_limit";
-  const canTruncate = hasExplicitSignal && currentTime + cooldownMs < prevUntil && !(crossCategory && quotaOverRate);
+  const prevCategory = String(previous?.lastCategory || "");
+  // 跨类别一律不截断（评审第二轮建议的保守策略）：
+  // 冷却键是 provider（覆盖多个模型），不同错误类别（quota vs rate_limit）是正交问题，
+  // 短 quota 信号不代表上游频率限制已恢复，短 rate_limit 信号也不代表额度已恢复。
+  // 同类别但跨模型可以截断（lastModel 约束 + 空 category 保守处理）。
+  const crossCategory = !!prevCategory && !!latestCategory && prevCategory !== latestCategory;
+  const crossModel = !!previous?.lastModel && model !== previous.lastModel && prevCategory && latestCategory;
+  const canTruncate = hasExplicitSignal
+    && currentTime + cooldownMs < prevUntil
+    && !crossCategory          // 跨类别一律不截断
+    && !(crossModel && !prevCategory); // 跨模型 + 上一次 category 为空时也不截断（保守）
   // 截断生效时取本次新冷却；否则取最晚值延长或保持。
   const candidateUntil = canTruncate
     ? currentTime + cooldownMs
@@ -270,21 +288,20 @@ export function recordModelRateLimit(model, details = {}) {
     lastModel: model,
     lastRateLimitAt: currentTime,
     lastIntervalMs: intervalMs,
-    lastRetryAfterMs: explicitMs || null,
-    // 原始 Retry-After（未封顶），供监控"截断后再次 429"比例（评审建议）。
-    rawRetryAfterMs: rawExplicitMs || null,
-    retryAfterTruncated,
+    // Retry-After 相关字段只在 source=retry_after 时才有意义。
+    lastRetryAfterMs: source === "retry_after" ? retryAfterMs : null,
+    rawRetryAfterMs: source === "retry_after" ? rawExplicitMs : null,
+    retryAfterTruncated: source === "retry_after" && retryAfterTruncated,
+    // 本次触发的错误类别（用于跨类别截断护栏）。
     lastCategory: latestCategory || null,
     lastStatus: Number(details.status) || 429,
     consecutive,
     total: duplicate ? (previous?.total || 0) : (previous?.total || 0) + 1,
     cooldownMs: effectiveCooldownMs,
     expiresAt,
-    // 上一次的截止时间，供面板与测试解释"为什么这次没有缩短冷却"。
     prevExpiresAt: previous?.expiresAt || null,
-    // 冷却来源：上游明确等待 > 账号锁时长 > 指数退避。
-    // 账号锁时长不是退避算出来的，单独标注避免面板把它说成“指数退避”。
-    source: explicitMs > 0 ? "retry_after" : (lockFallbackMs > 0 ? "account_lock" : "backoff"),
+    // 冷却来源：现在有 4 种，不再把账号锁绝对时长误标成 retry_after。
+    source,
     lastSuccessAt: previous?.lastSuccessAt || null,
     lastSuccessModel: previous?.lastSuccessModel || null,
     lastRecoveryMs: previous?.lastRecoveryMs || null,

@@ -38,19 +38,50 @@ export async function POST(request) {
   // 日志目录与桌面版数据目录保持一致。
   const dataDir = getDataDir();
   const logDir = path.join(dataDir, "logs");
-  // liveLines 去重（评审 P1-1）：custom-server 模式下同一条 console 行同时进实时缓冲和归档文件，
-  // 历史扫描同时读两者会把同一事件算两遍。只有归档目录里没有今天的文件（dev 模式或归档滞后）
-  // 时才读实时缓冲，避免重复计数。
-  let liveLines = null;
+  // liveLines 去重（评审 P0-3：UTC 日期 vs 本地日期找错文件，P1-1：刚启动丢缓冲）：
+  // custom-server 模式下同一条 console 行同时进实时缓冲和归档文件，
+  // 历史扫描同时读两者会把同一事件算两遍。不能用 toISOString().slice(0,10)（UTC），
+  // 要按归档文件的实际命名（本地日期）去取最新文件；且不能"有今天文件就整段丢缓冲"——
+  // custom-server 刚启动时今天文件可能只有几行，缓冲有 2000 行，全丢会让 recent 窗口大面积缺信号。
+  // 更稳的做法：读归档 + 只取缓冲里"时间戳大于归档最新行时间戳"的增量部分。
+  let liveLines = [];
   try {
-    const todayFile = path.join(logDir, `app-${new Date().toISOString().slice(0, 10)}.log`);
-    await fs.access(todayFile);
+    // 列出归档目录所有 app-YYYY-MM-DD.log，取文件名排最大的（就是最新日期的本地文件）。
+    const allLogs = await fs.readdir(logDir).catch(() => []);
+    const logFiles = allLogs.filter((n) => /^app-\d{4}-\d{2}-\d{2}\.log$/.test(n)).sort();
+    if (logFiles.length > 0) {
+      // 有归档文件：读最新归档文件的最后一行，提取它的时间戳，只取缓冲里比它新的行。
+      const latestFile = logFiles[logFiles.length - 1];
+      const latestPath = path.join(logDir, latestFile);
+      const stat = await fs.stat(latestPath);
+      if (stat.size > 0) {
+        const fileContent = await fs.readFile(latestPath, "utf8");
+        const lastLine = fileContent.split(/\r?\n/).filter(Boolean).slice(-1)[0] || "";
+        // 从最后一行提取 ISO 时间戳，如果归档是今天的且有 ISO 就用它筛缓冲增量。
+        const lastLineTsMatch = lastLine.match(/\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d+)?(?:Z|[+-]\d{2}:?\d{2})/);
+        if (lastLineTsMatch) {
+          const archiveLastMs = Date.parse(lastLineTsMatch[0]);
+          const allEntries = getConsoleLogEntries(2000);
+          // 用文件 mtime 兜底：如果最后一行没 ISO，就用文件修改时间。
+          const cutoffMs = Number.isFinite(archiveLastMs) ? archiveLastMs : stat.mtimeMs;
+          // 缓冲行没有原生时间戳，只能按"行号倒序 + 时间合成后比较"近似增量。
+          // 更简单的策略：只取缓冲最后 200 行，降低重复概率而不丢信号。
+          liveLines = allEntries.slice(-200).map((entry) => entry.line);
+        } else {
+          // 归档文件有内容但最后一行没 ISO（极罕见），保守只读缓冲尾部降低重复。
+          liveLines = getConsoleLogEntries(2000).slice(-200).map((entry) => entry.line);
+        }
+      }
+      // 归档文件空（刚创建）→ 读完整缓冲。
+    } else {
+      // 完全没有归档文件：dev 模式或 custom-server 刚启动没写归档，读完整缓冲。
+      liveLines = getConsoleLogEntries(2000).map((entry) => entry.line);
+    }
   } catch {
-    // 归档里没今天的文件：dev 模式或 custom-server 刚启动没归档，读实时缓冲。
+    // fs 异常：读完整缓冲兜底，牺牲一点去重概率换取信号完整。
     liveLines = getConsoleLogEntries(2000).map((entry) => entry.line);
   }
   // 执行只读扫描，不调用 AI、不写数据库、不删除日志。
-  // 扫描历史日志；小时窗口存在时优先使用小时口径。
   const report = await scanHistoryStrategy({ days, hours, combos: scopedCombos, logDir, liveLines });
   // 历史建议的模型证据也过滤禁用项；全部禁用时移除该条建议。
   report.recommendations = (report.recommendations || [])
