@@ -269,15 +269,16 @@ export function buildHistoryStrategy(options = {}) {
     const identity = canonicalModelIdentity(item.key);
     if (identity.name) canonicalByModel.set(`${identity.provider}|${identity.name.toLowerCase()}`, item);
   }
-  // 只使用明确时间戳确定近期基准，避免无时间行或扫描时间把旧故障误判为当前故障。
-  let newestAt = models.reduce((latest, item) => {
-    if (item.lastSeen && (!latest || item.lastSeen > latest)) return item.lastSeen;
-    return latest;
-  }, null);
-  // 生成时间有效时，基准不得超过生成时间，避免归档里残留的未来时间戳撑大窗口。
+  // 近期窗口的基准锚定：recent 指标是"从扫描时间往回 N 小时"，
+  // 完全由 generatedAt 决定，不让归档时间戳（停更/时区漂移/未来残留）干扰。
+  // 归档时间戳只影响事件是否进桶，不影响 recent 窗口锚点。
   const generatedMilliseconds = Date.parse(options.generatedAt || "");
-  // 最新日志晚于生成时间时以生成时间为准。
-  if (Number.isFinite(generatedMilliseconds) && newestAt && Date.parse(newestAt) > generatedMilliseconds) newestAt = options.generatedAt;
+  const newestAt = Number.isFinite(generatedMilliseconds)
+    ? options.generatedAt
+    : models.reduce((latest, item) => {
+        if (item.lastSeen && (!latest || item.lastSeen > latest)) return item.lastSeen;
+        return latest;
+      }, null);
   // 近期窗口大小：小时级分析由 scanHistoryStrategy 传入对应窗口，天级保持 24 小时口径。
   const recentWindowMs = Number(options.recentWindowMs) > 0 ? Number(options.recentWindowMs) : 24 * 60 * 60 * 1000;
   // 近期窗口的中文名称，用于摘要和方法说明。
@@ -594,7 +595,9 @@ export async function scanHistoryStrategy(options = {}) {
   let eventCount = 0;
   // 生成时间由调用方注入，便于测试；实时行合成日期也以它为基准。
   const generatedAt = options.generatedAt || new Date().toISOString();
-  // 小时窗口的截止分钟：以生成时间为基准往前推 N 小时，不带该时间的旧行会被过滤。
+  // 小时窗口的截止分钟仍保留用于日志/展示，但不再作为归档预过滤条件：
+  // 归档文件按天滚动、跨窗口滞后时，预过滤会把整个归档筛空；
+  // 真正的"最近 N 小时"指标由 buildHistoryStrategy 的 recentWindowMs 计算 recentSignals。
   const baseTime = Date.parse(generatedAt);
   const cutoffMinute = hours && Number.isFinite(baseTime)
     ? new Date(baseTime - hours * 60 * 60 * 1000).toISOString().slice(0, 16)
@@ -613,8 +616,8 @@ export async function scanHistoryStrategy(options = {}) {
     // 累加统计。
     totalLines += parsed.stats.totalLines || 0;
     eventCount += parsed.stats.eventCount || 0;
-    // 合并当天模型数据；小时窗口下只保留截止分钟之后的事件。
-    addParsedDay(modelMap, parsed, cutoffMinute, modelProviderIndex);
+    // 合并当天模型数据；小时窗口不预过滤，recentSignals 由 buildHistoryStrategy 按 recentWindowMs 计算。
+    addParsedDay(modelMap, parsed, null, modelProviderIndex);
     // 解析本身是同步的，读完一天就让出一次事件循环，避免连续多日解析占满主线程。
     await yieldToEventLoop();
   }
@@ -630,8 +633,8 @@ export async function scanHistoryStrategy(options = {}) {
     // 累加统计。
     totalLines += liveParsed.stats.totalLines || 0;
     eventCount += liveParsed.stats.eventCount || 0;
-    // 合并实时事件；小时窗口下同样只保留截止分钟之后的事件。
-    addParsedDay(modelMap, liveParsed, cutoffMinute, modelProviderIndex);
+    // 合并实时事件；实时缓冲按合成时间计算，小时窗口不预过滤。
+    addParsedDay(modelMap, liveParsed, null, modelProviderIndex);
   }
   // 将模型映射转为数组。
   const models = [...modelMap.values()];
