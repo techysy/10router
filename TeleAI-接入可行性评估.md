@@ -216,3 +216,38 @@ registry + executor + 签到调度 + 设置开关，按 §5.1 落地；模型固
 3. TeleAgent：是否接受逆向协议与封号风险；是否已有可用的 SSO JWT + 门户 `operationToken`；是否需要签到/积分页；能否提供一次真实请求的抓包（用于核对签名与 appVersion）。
 4. 计费/额度展示需求（是否要接 usage/积分卡）。
 5. 若走内置：是否批准 `open-sse` 边界例外（新增 registry / executor）。
+
+---
+
+## 八、实施进度（2026-12-18，`local/optimizer-v1.8.7-new`）
+
+### 8.1 已完成（源码 + 单测；未对真实上游发请求）
+
+| 项 | 落点 | 说明 |
+|---|---|---|
+| 内置供应商卡片 | `src/shared/constants/teleaiProviders.js` | `teleai`（apikey，开放平台）/ `teleagent`（cookie，门户）两条目，前者进 `APIKEY_PROVIDERS`，后者进 `WEB_COOKIE_PROVIDERS` |
+| 模型目录 | 同上 | 开放平台 4 个 Chat Completions 模型（本轮补 `Xing4.0-29B-Intent`，大小写原样）；TeleAgent 固定 5 个 |
+| 开放平台聊天可路由 | `src/sse/services/teleaiRuntime.js` + `src/sse/services/auth.js` | 引擎 registry 没有 `teleai`（边界闸门不允许新增 registry），宿主在 `getProviderCredentials` 里把 `runtimeTransport`（`https://api-maas.teleai.com.cn/v1/chat/completions` + Bearer）挂到凭据上，DefaultExecutor 优先消费；baseUrl 只接受 https 覆盖，http/空白回落官方 |
+| `/v1/models` 暴露 | `src/app/api/v1/models/route.js` | 已配置账号的供应商在引擎无模型表时回落到宿主目录；`LOCAL_CHAT_MODEL_PROVIDERS` 限定只有具备聊天端点的供应商进入列表，TeleAgent 不列出 |
+| 探活错误映射 | `validate/route.js`、`[id]/test/testUtils.js` | 401/403 附上游 `message`，402 提示额度/订阅，其他状态保留状态码 + 说明；非 JSON 体不抛错，网络失败仍报 maintenance |
+| 聊天路径错误体 | 无需改动 | 引擎 `parseUpstreamError` 已读 `message` 字段，TeleAI 的 `{success:false,code,message}` 能透出原文 |
+
+证据：`tests/unit/teleai-runtime.test.js`（12 例）、`teleai-model-catalog.test.js`（5 例）、
+`teleai-validation.test.js`（6 例）；`npm run check:open-sse` PASS（未新增 open-sse 文件）。
+
+**未验证（需要真实凭据）**：`/v1/models` 的真实返回结构、真实 chat/SSE 响应、Key 与模型的
+订阅关系、真实 429/402 的表现。
+
+### 8.2 仍未完成（被凭据或决策阻塞）
+
+1. 开放平台：一个已订阅模型的 API Key，用于核对 `/v1/models` 返回结构、4 个模型 id 的实际
+   可用性（大小写、上下文/输出上限、是否只有 text 内容块）。
+2. TeleAgent 聊天适配器：需要
+   - 新增 `open-sse/executors/teleagent.js` + registry 条目（**跨边界，需按 open-sse/AGENTS.md
+     的“提案 → 为何不能放 src → 用户签字”流程**；本轮刻意未做，避免越界）；
+   - SSO JWT（`tokenType=uc_auth_token_ty`）+ 门户 `operationToken`、`appVersion`、
+     `deviceId`/`installId`；
+   - 一次真实请求抓包（核对两步 HMAC、pathname、body hash 与网关 apiKey）；
+   - 明确接受逆向协议的封号/协议漂移风险。
+3. 签到/积分在 UI 的展示口径（是否接 usage 卡、是否要每日定时）。
+
