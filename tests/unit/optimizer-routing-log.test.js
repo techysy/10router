@@ -106,6 +106,21 @@ describe("routing summary parse", () => {
     expect(summary.decision).toBe("none");
   });
 
+  it("解析账号锁只读标注并合并到同一 req 的摘要里", () => {
+    const lockLine = "[12:00:04] ℹ️  [PREFILTER] req=p9 账号锁：quwork（2/2，余额不足，96s 后恢复）、autoclaw（2/2，繁忙，66s）";
+    const trace = parsePrefilterLine(lockLine);
+    expect(trace.accountLocks).toEqual([
+      { provider: "quwork", lockedCount: 2, totalCount: 2, reason: "余额不足", remainingSeconds: 96 },
+      { provider: "autoclaw", lockedCount: 2, totalCount: 2, reason: "繁忙", remainingSeconds: 66 },
+    ]);
+    const summary = buildRoutingSummary([lockLine, PREFILTER.replace("req=p1", "req=p9")]);
+    // 账号锁只补充标注，候选数与结果仍来自真正的摘要行。
+    expect(summary.candidatesBefore).toBe(10);
+    expect(summary.accountLocks.map((entry) => entry.provider)).toEqual(["quwork", "autoclaw"]);
+    // 普通摘要没有账号锁段时保持空数组，视图按“无”展示。
+    expect(parsePrefilterLine(PREFILTER).accountLocks).toEqual([]);
+  });
+
   it("没有 PREFILTER 摘要时返回 null", () => {
     expect(buildRoutingSummary(["[12:00:01] ℹ️  [CHAT] Combo \"main\" router → q/x"])).toBeNull();
     expect(parseRouterLine("[12:00:01] ℹ️  [COMBO] router: unknown routerModel 'x', using fallback order")).toMatchObject({
