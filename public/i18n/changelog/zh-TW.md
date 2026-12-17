@@ -2,7 +2,7 @@
 
 這裡展示面向用戶的關鍵更新；完整開發明細見 [CHANGELOG.md](https://github.com/techysy/10router/blob/main/CHANGELOG.md)。
 
-## Unreleased（隨下一版本發布）
+## v1.8.8（2026-12-17）
 
 ### ✨ 新增
 - **自建節點的模型上限可編輯，上游視窗自動辨識**：自建（OpenAI/Anthropic 相容）節點的模型列此前既沒有上限編輯器，上游 `/models` 回報的視窗也被丟棄——4M 上下文的模型在 `/v1/models` 與組合裡一律按 200K 落底。現在模型列上可以手動設定上下文視窗與最大輸出，匯入時會自動辨識上游回報的視窗（OpenRouter / vLLM / Anthropic / Gemini 多種欄位寫法都認），手動設定永遠優先。

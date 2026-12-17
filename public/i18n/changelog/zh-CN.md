@@ -4,7 +4,7 @@
 
 这里展示面向用户的关键更新；完整开发明细见 [CHANGELOG.md](https://github.com/techysy/10router/blob/main/CHANGELOG.md)。
 
-## Unreleased（随下一版本发布）
+## v1.8.8（2026-12-17）
 
 ### ✨ 新增
 - **自建节点的模型上限可编辑，上游窗口自动识别**：自建（OpenAI/Anthropic 兼容）节点的模型行此前既没有上限编辑器，上游 `/models` 报的窗口也被丢弃——4M 上下文的模型在 `/v1/models` 与组合里一律按 200K 兜底。现在模型行上可以手动设置上下文窗口与最大输出，导入时会自动识别上游报的窗口（OpenRouter / vLLM / Anthropic / Gemini 多种字段写法都认），手动设置始终优先。
