@@ -704,6 +704,8 @@
   "Provider": "プロバイダー",
   "Model": "モデル",
   "Manual sort order (tie-breaker only)": "手動並び順（同点時のみ有効）",
+  "Sort value": "並び順の値",
+  "Sort value (descending; ties keep the original order)": "並び順の値（降順、同点は元の順序を維持）",
   "Ascending": "昇順",
   "Descending": "降順"
 }

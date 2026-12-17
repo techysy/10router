@@ -21,7 +21,7 @@ import Modal, { ConfirmModal } from "@/shared/components/Modal";
 // 可达性结果展示 + 默认基座分 fallback（用于适配器候选筛选与模型评分）。
 import { aggregateModelCapabilityScores, buildCapabilityScores } from "@/lib/optimizer/capabilityScore";
 // 候选排序：分数/供应商/模型列头切换，生成顺序与排序值保持一致。
-import { nextSortState, resolveSortValue, sortCandidateReasons, withCandidateSortValue } from "@/lib/optimizer/comboSort";
+import { nextSortState, resolveSortValue, sortCandidateReasons, sortModelIdsBySortValue, withCandidateSortValue } from "@/lib/optimizer/comboSort";
 // 复用统一的禁用判断，历史评估里残留的模型也能识别出已被手动禁用。
 import { isModelDisabled } from "@/lib/optimizer/modelIdentity";
 // 储值/余额行的识别口径与配额跟踪器一致，避免积分列漏算余额型配额。
@@ -1143,8 +1143,8 @@ export default function OptimizerClient() {
   const [preview, setPreview] = useState(null);
   // 生成预览时实际使用的候选范围，创建时复用，避免预览和写入范围不一致。
   const [previewRequest, setPreviewRequest] = useState(null);
-  // 预览中每个模型的手动排序序号：{ [model]: number }，同分时作为次级排序。
-  const [previewOrder, setPreviewOrder] = useState({});
+  // 预览中每个模型的手动排序值：{ [model]: number }，默认展示评估分或 60，编辑后驱动预览和保存顺序。
+  const [previewSortValues, setPreviewSortValues] = useState({});
   // 候选表列头排序：默认按分数从高到低，点击同一列切换升降序。
   const [candidateSort, setCandidateSort] = useState({ key: "score", direction: "desc" });
   // 授权组合搜索词。
@@ -2008,8 +2008,8 @@ export default function OptimizerClient() {
   const clearPreview = () => {
     setPreview(null);
     setPreviewRequest(null);
-    // 手动排序序号随预览一起清空，重新生成后再从空开始。
-    setPreviewOrder({});
+    // 手动排序值随预览一起清空，重新生成后回到各模型的默认排序值。
+    setPreviewSortValues({});
     // 未手动编辑的名称由后端按能力生成，条件变化后一并清理。
     if (!nameManuallyEdited) setComboName("");
   };
@@ -2079,8 +2079,8 @@ export default function OptimizerClient() {
         setPreview(payload.preview);
         // 记录本次生成的中文日志，供「日志」选项卡查看前置策略与最终入选。
         setComboLogs((current) => [...buildComboLogs(payload.preview, tier), ...current]);
-        // 新预览重置手动排序，避免沿用上一档的旧序号。
-        setPreviewOrder({});
+        // 新预览重置手动排序值，避免沿用上一档的旧值。
+        setPreviewSortValues({});
         // 创建时沿用预览的目标能力、分数维度和候选范围。
         setPreviewRequest({
           targetCapability: "text",
@@ -2108,8 +2108,10 @@ export default function OptimizerClient() {
       body: JSON.stringify({
         mode: "create",
         ...previewRequest,
-        // 提交用户在预览中最终勾选的名单；后端仍会校验授权、禁用和可路由状态。
-        selectedModels: preview.models,
+        // 提交用户在预览中最终勾选的名单，按排序值从高到低排列；后端仍会校验授权、禁用和可路由状态。
+        selectedModels: previewModelsForSave,
+        // 排序值随名单一起提交，后端按同一口径落库，避免保存后顺序回退。
+        sortValues: previewSortValueMap,
         // 名称留空时由后端生成默认名称，避免用户清空输入后无法创建。
         name: preview.name?.trim() || undefined,
       }),
@@ -2148,7 +2150,9 @@ export default function OptimizerClient() {
         // 覆盖：未入选的旧成员会被移除，而不是追加到末尾。
         overwrite: true,
         ...previewRequest,
-        selectedModels: preview.models,
+        // 覆盖顺序与预览一致：按排序值从高到低，同分保持原始顺序。
+        selectedModels: previewModelsForSave,
+        sortValues: previewSortValueMap,
         name: target.name,
       }),
     })
@@ -2380,10 +2384,25 @@ export default function OptimizerClient() {
     return Number.isFinite(value) && value > 0 ? Math.min(8, Math.max(1, Math.floor(value))) : 2;
   }, [comboMaxPerProvider, settings?.comboMaxModelsPerProvider]);
 
-  // 预览候选排序：按当前列头排序值排列；缺分用默认分兜底，同分保持稳定。
+  // 预览候选排序：按当前列头排序值排列；手动编辑的排序值优先，同分保持原顺序。
   const previewReasonsSorted = useMemo(
-    () => sortCandidateReasons(preview?.reasons || [], candidateSort.key, candidateSort.direction, previewOrder),
-    [preview?.reasons, candidateSort, previewOrder],
+    () => sortCandidateReasons(preview?.reasons || [], candidateSort.key, candidateSort.direction, {}, previewSortValues),
+    [preview?.reasons, candidateSort, previewSortValues],
+  );
+
+  // 预览每个模型的最终排序值：默认评估分/60，用户编辑后覆盖；预览和保存共用同一份口径。
+  const previewSortValueMap = useMemo(() => {
+    const map = {};
+    for (const reason of preview?.reasons || []) {
+      map[reason.model] = resolveSortValue(reason, previewSortValues);
+    }
+    return map;
+  }, [preview?.reasons, previewSortValues]);
+
+  // 最终保存顺序：只对当前勾选的模型按排序值从高到低排列，同分保持预览中的原始顺序。
+  const previewModelsForSave = useMemo(
+    () => sortModelIdsBySortValue(preview?.models || [], previewSortValueMap),
+    [preview?.models, previewSortValueMap],
   );
 
   // 运行记录和统计数据；保持数组引用稳定，避免恢复 effect 每次渲染重复触发。
@@ -3943,15 +3962,15 @@ export default function OptimizerClient() {
                           <div className="flex items-center gap-2">
                             <input
                               type="number"
-                              min="1"
+                              min="0"
                               step="1"
-                              aria-label={translate("Manual sort order")}
-                              title={translate("Manual sort order (tie-breaker only)")}
-                              value={previewOrder[reason.model] ?? ""}
-                              placeholder="—"
+                              aria-label={translate("Sort value")}
+                              title={translate("Sort value (descending; ties keep the original order)")}
+                              // 默认显示评估分或 60；手动编辑值优先，清空后回到默认值。
+                              value={previewSortValues[reason.model] ?? sortValue}
                               onChange={(event) => {
                                 const raw = event.target.value;
-                                setPreviewOrder((current) => {
+                                setPreviewSortValues((current) => {
                                   const next = { ...current };
                                   if (raw === "") delete next[reason.model];
                                   else next[reason.model] = raw;

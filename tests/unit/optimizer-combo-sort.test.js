@@ -1,6 +1,6 @@
 // 验证按分数生成组合的排序值兜底、列头切换、同分稳定和生成顺序。
 import { describe, expect, it } from "vitest";
-import { DEFAULT_SORT_VALUE, nextSortState, resolveSortValue, sortCandidateReasons, withCandidateSortValue } from "@/lib/optimizer/comboSort.js";
+import { DEFAULT_SORT_VALUE, nextSortState, resolveSortValue, sortCandidateReasons, sortModelIdsBySortValue, withCandidateSortValue } from "@/lib/optimizer/comboSort.js";
 import { generateComboPreview } from "@/lib/optimizer/comboGenerator.js";
 
 // 构造按分数生成组合所需的最小输入。
@@ -46,6 +46,15 @@ describe("candidate sort value", () => {
     expect(mid.sortValue).toBe(75);
     expect(preview.reasons.every((reason) => Number.isFinite(reason.sortValue))).toBe(true);
   });
+
+  it("手动排序值优先于评分，清空后回退默认值", () => {
+    const reason = { model: "p/a", score: 72 };
+    expect(resolveSortValue(reason, { "p/a": 90 })).toBe(90);
+    // 空字符串表示恢复默认，不能被 Number("") 的 0 覆盖。
+    expect(resolveSortValue(reason, { "p/a": "" })).toBe(72);
+    expect(resolveSortValue({ model: "p/none" }, { "p/none": "88" })).toBe(88);
+    expect(resolveSortValue({ model: "p/none" }, { "p/other": 88 })).toBe(DEFAULT_SORT_VALUE);
+  });
 });
 
 describe("sort header toggling", () => {
@@ -78,6 +87,24 @@ describe("sort header toggling", () => {
     ];
     expect(sortCandidateReasons(reasons, "score", "desc").map((reason) => reason.model)).toEqual(["b", "a", "c"]);
     expect(sortCandidateReasons(reasons, "score", "desc", { c: 1 }).map((reason) => reason.model)).toEqual(["c", "b", "a"]);
+  });
+
+  it("手动排序值参与分数排序，同分保持原顺序", () => {
+    const reasons = [
+      { model: "p/a", score: 85 },
+      { model: "p/b", score: 60 },
+      { model: "p/c", score: 60 },
+    ];
+    // 把无优势的 p/b 手动提高到 90，应排到最前；p/c 保持默认分并与原顺序一致。
+    expect(sortCandidateReasons(reasons, "score", "desc", {}, { "p/b": 90 }).map((reason) => reason.model)).toEqual(["p/b", "p/a", "p/c"]);
+    // 同分时按原索引稳定排序，不受编辑顺序影响。
+    expect(sortCandidateReasons(reasons, "score", "desc", {}, { "p/b": 85 }).map((reason) => reason.model)).toEqual(["p/a", "p/b", "p/c"]);
+  });
+
+  it("保存名单按排序值降序且同分保持原顺序", () => {
+    expect(sortModelIdsBySortValue(["p/a", "p/b", "p/c"], { "p/b": 90 }).map((model) => model)).toEqual(["p/b", "p/a", "p/c"]);
+    // 三个模型同分时保持传入名单顺序。
+    expect(sortModelIdsBySortValue(["p/b", "p/a", "p/c"], { "p/a": 80, "p/b": 80, "p/c": 80 })).toEqual(["p/b", "p/a", "p/c"]);
   });
 });
 
