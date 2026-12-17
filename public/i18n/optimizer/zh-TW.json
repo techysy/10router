@@ -236,6 +236,7 @@
   "Select at least one enabled model first": "請先勾選至少一個未停用模型",
   "Selected": "已選",
   "Selected {selected}/{limit}": "已選 {selected}/{limit}",
+  "Selected {selected}/{total}": "已選 {selected}/{total}",
   "Sends one lightweight text request to each selected model to verify routing, auth and reachability. Records status (pass/fail/rate_limited/timeout) and latency only; no scores derived, no code/tool/vision/audio probes.": "向每個選中模型發送一條輕量 text 請求，驗證路由、鑑權與模型連通性。只記錄 status（pass/fail/rate_limited/timeout）與延遲，不派生分數，不跑 code/tool/vision/audio。",
   "Settings saved": "設定已儲存",
   "Shares the name of selected model {model}; extra slots prefer distinct models.": "与已入选模型 {model} 同名，额外名额优先留给不同模型。",

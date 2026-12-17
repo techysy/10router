@@ -885,7 +885,8 @@ function ScoreLegend() {
 }
 
 // 供应商分组头的三态全选：只处理当前分组内可见且可选的模型，limit 为每供应商上限（0 表示不限制）。
-function ProviderTriState({ provider, ids, selected, onChange, limit = 0 }) {
+// showCount 在不受上限约束的分组（如可达性探针）中显示 已选 n/m。
+function ProviderTriState({ provider, ids, selected, onChange, limit = 0, showCount = false }) {
   // 受控复选框需要手动同步 indeterminate，checked 只能表达全选/未选。
   const inputRef = useRef(null);
   // 已选用集合判断，避免分组较大时反复 includes。
@@ -939,6 +940,10 @@ function ProviderTriState({ provider, ids, selected, onChange, limit = 0 }) {
       {capped ? (
         <span className={`rounded px-1 py-0.5 tabular-nums text-[10px] ${overLimit ? "bg-amber-500/10 text-amber-600" : "text-text-muted"}`} title={translateTemplate("Selected {selected}/{limit}", { selected: selectedCount, limit })}>
           {translateTemplate("Selected {selected}/{limit}", { selected: selectedCount, limit })}
+        </span>
+      ) : showCount ? (
+        <span className="rounded px-1 py-0.5 tabular-nums text-[10px] text-text-muted">
+          {translateTemplate("Selected {selected}/{total}", { selected: selectedCount, total: ids.length })}
         </span>
       ) : null}
     </span>
@@ -3430,6 +3435,16 @@ export default function OptimizerClient() {
               <GroupedModelGrid
                 items={probeCards}
                 emptyText={translate("No matching models. Try a different search term.")}
+                renderGroupSelect={(provider, list) => (
+                  <ProviderTriState
+                    provider={provider}
+                    // 禁用模型不能发起计费探针，全选和计数都只统计可选模型。
+                    ids={list.filter((model) => !model.disabled).map((model) => model.id)}
+                    selected={selectedModels}
+                    onChange={setSelectedModels}
+                    showCount
+                  />
+                )}
                 renderItem={(model) => {
                   const checked = selectedModels.includes(model.id);
                   // 正在评估的模型行高亮，并在行内显示“正在评估”，而不是只在顶部显示进度。
