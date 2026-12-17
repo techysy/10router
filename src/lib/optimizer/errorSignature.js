@@ -66,8 +66,10 @@ export function normalizeErrorText(text) {
   value = value.replace(/\b(req[_\-]?id|request[_\-]?id|trace[_\-]?id|session[_\-]?id|id)\s*[:=]\s*[a-z0-9\-_]+/g, "$1=<id>");
   // 剥离 10 到 13 位 epoch 时间戳。
   value = value.replace(/\b\d{10,13}\b/g, "<epoch>");
-  // 剥离带单位的时长（毫秒/秒/分钟/小时等）。
-  value = value.replace(/\b\d+(?:\.\d+)?\s*(?:ms|msec|milliseconds?|s|sec|secs|seconds?|min|mins|minutes?|h|hr|hrs|hours?)\b/g, "<dur>");
+  // 先合并“2m 47s / 1h 5m”这类复合时长，避免拆成两个占位符。
+  value = value.replace(/\b\d+(?:\.\d+)?\s*(?:h|hr|hrs|hours?|m|min|mins|minutes?)(?:\s+\d+(?:\.\d+)?\s*(?:m|min|mins|minutes?|s|sec|secs|seconds?))?\b/g, "<dur>");
+  // 剥离带单位的时长（毫秒/秒/分钟/小时等，含 2m47s 这类简写）。
+  value = value.replace(/\b\d+(?:\.\d+)?\s*(?:ms|msec|milliseconds?|s|sec|secs|seconds?|min|mins|minutes?|h|hr|hrs|hours?|m)\b/g, "<dur>");
   // 剥离中文时长文案中的数字（如“3 分钟后重试”）。
   value = value.replace(/(\d+(?:\.\d+)?)(?=\s*(?:毫秒|秒钟|秒|分钟|小时|天))/g, "<n>");
   // 剥离剩余纯数字。
@@ -158,13 +160,16 @@ export function extractRetryAfterMs({ headers, body, rawText, nowMs = Date.now()
     const secField = Number(body.retry_after ?? body.retryAfter);
     if (Number.isFinite(secField) && secField > 0) return Math.round(secField * 1000);
   }
-  // 3. 文案中的“N 秒/分钟后重试”。
+  // 3. 文案中的“reset after 2m 47s / 23s”格式（日志与上游文案常见）。
   const text = `${pickText(rawText)} ${typeof body === "string" ? body : ""}`;
+  const resetAfterMatch = text.match(/reset after\s+(?:(\d+(?:\.\d+)?)\s*m\s*)?(\d+(?:\.\d+)?)\s*s/i);
+  if (resetAfterMatch) return Math.round(((Number(resetAfterMatch[1]) || 0) * 60 + Number(resetAfterMatch[2])) * 1000);
+  // 4. 文案中的“N 秒/分钟后重试”。
   const minuteMatch = text.match(/(\d+(?:\.\d+)?)\s*分钟后(?:重试|再试)/);
   if (minuteMatch) return Math.round(Number(minuteMatch[1]) * 60 * 1000);
   const secondMatch = text.match(/(\d+(?:\.\d+)?)\s*(?:秒|s)\s*后(?:重试|再试)/i);
   if (secondMatch) return Math.round(Number(secondMatch[1]) * 1000);
-  // 4. 解析不到时返回 0，由调用方走退避兜底。
+  // 5. 解析不到时返回 0，由调用方走退避兜底。
   return 0;
 }
 

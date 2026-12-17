@@ -257,9 +257,14 @@ node ./node_modules/vitest/vitest.mjs run tests/unit/console-archive.test.js tes
 
 测试：`tests/unit/optimizer-rule-engine.test.js`（13 项）、`tests/unit/optimizer-unknown-signatures.test.js`（3 项）、`optimizer-log-parser.test.js`（6 项）全过；eslint 0 warning。
 
+0.0 signature 样本验证（2026-12-17）：
+
+- 用本地真实日志 `%APPDATA%/10router/logs/app-2026-12-16.log`（9218 行 / 2839 事件）跑归一化：产出 355 个签名；
+- 发现并修复：`reset after 2m 47s` 与 `44s` 签名分裂（复合时长 `2m 47s`/`1h 5m` 合并为 `<dur>`，`reset after Nm Ns` 可提取 retryAfterMs）；
+- 结论：控制台日志同一失败存在 combo/auth/chat/error 多层重复行，`signature` 只应基于结构化 `errorEvent` 生成，不从控制台行派生事件，与方案一致。
+
 剩余：
 
-- 0.0 signature 样本验证（导出真实错误样本 → 检查撞签名）
 - 0.7 `[ERROR_EVENT]`/`[RULE_MISS]` 写入点（依赖 Phase 1 请求路径接入；格式化/解析/采样工具已就绪）
 - Phase 1 接入 `combo.js` 前需按 `AGENTS.md` 申请 open-sse 新文件白名单确认
 
