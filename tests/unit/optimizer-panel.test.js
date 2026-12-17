@@ -950,6 +950,25 @@ describe("optimizer panel", () => {
     expect(container.textContent).toContain("已选 2 / 3 个可用模型");
   });
 
+  it("候选模型表为无评估分模型显示默认排序值 60，有评估分显示真实分", async () => {
+    const data = baseData();
+    data.models = [
+      { id: "p/scored", provider: "p" },
+      { id: "p/no-score", provider: "p" },
+    ];
+    data.assessments = [
+      { model: "p/scored", capability: "text", score: 85, assessedAt: "2026-12-13T00:00:00.000Z" },
+    ];
+    const picker = await openModelPicker(data);
+    const scored = [...picker.querySelectorAll("label")].find((label) => label.textContent.includes("p/scored"));
+    const unscored = [...picker.querySelectorAll("label")].find((label) => label.textContent.includes("p/no-score"));
+    // 有评估分时显示真实分。
+    expect(scored.textContent).toContain("85");
+    // 无评估分时显示默认排序值 60，而不是空值占位符。
+    expect(unscored.textContent).toContain("60");
+    expect(unscored.textContent).not.toContain("—");
+  });
+
   it("搜索过滤后的供应商全选只作用于当前可见模型，清空搜索后状态正确", async () => {
     const data = baseData();
     data.models = [
