@@ -31,6 +31,16 @@
 
 ## R-01（P0）账号级 429 被升级成供应商级最长 24h 的硬剔除
 
+> **状态：已修**，commit `006dedf`（分支 `trae/r01-r02-fix`，基线 `0a70aeb1`）。
+> 落地方式与本节的差异：第 1 条的准入条件**没有**采用「可用账号数 ≤1」，按用户决定改为
+> 「单账号 model lock 一律不写供应商冷却」；多账号证明用进程内 60s 窗口（新增
+> `src/sse/services/accountSignalScope.js`）而不是给引擎 `recordModelRateLimit` 加
+> `sourceScope`（`open-sse/` 不动）。第 2 条改为在 `auth.js` 的调用侧把 `resetsAtMs`
+> 与 `respectRetryAfter` 关掉、`maxSeconds` 夹到 1800，因此 `source` 落 `account_lock`
+> 且 quota 的 24h 不会透传。第 3 条见 `optimizerRuntime.js` 的 `siblingProviders`。
+> 测试：`tests/unit/optimizer-provider-signal-scope.test.js`（3 例）+
+> `tests/unit/provider-cooldown-from-account-lock.test.js`（13 例）。
+
 ### 根因
 
 `markAccountUnavailable()` 在**判断 shouldFallback 之前**无条件把自己看到的限流信号写进「供应商冷却表」：
@@ -86,6 +96,18 @@
 ---
 
 ## R-02（P1）默认配置让「全冷却快速失败」和「成员级并发复查」永远走不到
+
+> **状态：已修**，commit `387611f`。口径定为 **fail-open=true**。
+> 落地方式与本节的差异：`open-sse/services/modelRateLimitCooldown.js:20` 的引擎常量
+> **仍是 `false`**（本次约定不改 `open-sse`）；改为在 `settingsRepo` 抽出
+> `ALL_COOLING_FALLBACK_DEFAULT=true`，`optimizerRuntime` / `auth` 显式按 `!== false`
+> 传值，生产路径永不落到引擎兜底。彻底删除该常量分叉仍需要一次白名单内改动（待办）。
+> 第 2 条「把全冷却与成员是否被剔除解耦」未做：它必须改 `combo.js:516`，而默认
+> fail-open 下成员级复查本来就不会跳过，属 R-14/R-05 的同批工作。
+> 第 3 条已落地：`OptimizerClient.js` 新增「实时限流冷却」卡片，三个开关读写现有
+> settings API，键名与路由未改。测试：`optimizer-routing-fallback.test.js`（8 例，改用
+> 真实 `mergeWithDefaults` 产物，覆盖 true / false / 缺键）+
+> `optimizer-settings.test.js`（9 例）。
 
 ### 根因
 
@@ -311,8 +333,8 @@
 
 | 阶段 | commit 主题 | 覆盖 | 验收 |
 | --- | --- | --- | --- |
-| 1 | `fix(optimizer): 账号级429不再升级为供应商级剔除` | R-01 | 新增 3 组用例绿；`npm run check:open-sse` PASS |
-| 2 | `fix(optimizer): 统一冷却默认值并暴露开关` | R-02（含 R-14 顺带） | 默认值一致性用例绿；面板可读可写 |
+| 1 | `fix(optimizer): 账号级429不再升级为供应商级剔除` | R-01 | **已完成**（`006dedf`）：新增 3 组用例绿；`npm run check:open-sse` PASS |
+| 2 | `fix(optimizer): 统一冷却默认值并暴露开关` | R-02（含 R-14 顺带） | **已完成**（`387611f`）：默认值一致性用例绿；面板可读可写（R-14 未含） |
 | 3 | `fix(combo): 决策失败/超时也记账` | R-03 | 假时钟用例绿；账本 +1 不重复 |
 | 4 | `chore(optimizer): 删除未使用的 optimizerRisks` | R-04（方案 B） | 无行为变化；payload 参数数断言绿 |
 | 5 | `feat(combo): 冷却成员显式记录并可选择性兜底` | R-05 | 默认路径快照不变 |
