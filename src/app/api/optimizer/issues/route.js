@@ -46,11 +46,13 @@ function estimateCooldownSeconds(policy = {}, { consecutive = 1, retryAfterSecon
 
 // 把冷却来源标签翻译成面板可本地化的中文短语（面板侧有对应的正则与词条）。
 function describeCooldownSource(source) {
-  // 上游明确等待。
+  // 上游明确等待（Retry-After / rate-limit-reset 头）。
   if (source === "retry_after") return "上游 Retry-After";
-  // 账号锁算出的时长，不是指数退避。
+  // 账号锁绝对时长（auth 层解析出的 resetsAtMs，不是上游头）。
+  if (source === "account_lock_until") return "账号锁绝对重置时间";
+  // 账号锁相对时长（auth 层 fallbackMs，没有绝对 reset）。
   if (source === "account_lock") return "账号锁时长";
-  // 组合层按连续次数算出的指数退避。
+  // 组合层按连续次数算出的指数退避（完全无线索时的防御）。
   return "指数退避";
 }
 
@@ -175,7 +177,16 @@ async function buildIssuesPayload(body = {}) {
       current.confidence = "high";
       current.title = `当前处于限流冷却中，剩余 ${rl.remainingSeconds}s`;
       current.summary = `${describeRateLimit(provider, rl)}${current.summary ? `；${current.summary}` : ""}`;
-      current.rateLimit = { consecutive: rl.consecutive, total: rl.total, remainingSeconds: rl.remainingSeconds };
+      current.rateLimit = {
+        consecutive: rl.consecutive,
+        total: rl.total,
+        remainingSeconds: rl.remainingSeconds,
+        // 评审 P2-10：透出监控字段供面板显示"为什么冷却这么长"和调参依据。
+        source: rl.source,
+        lastCategory: rl.lastCategory || null,
+        rawRetryAfterMs: rl.rawRetryAfterMs || null,
+        retryAfterTruncated: !!rl.retryAfterTruncated,
+      };
       // 当前实时冷却本身就是本次建议的限流时长口径。
       current.defaultCooldownSeconds = estimateCooldownSeconds(rateLimitPolicy, {
         consecutive: rl.consecutive,
@@ -203,6 +214,15 @@ async function buildIssuesPayload(body = {}) {
         retryAfterSeconds: (rl.lastRetryAfterMs || 0) / 1000,
       }),
       category: "short_rate_limit",
+      rateLimit: {
+        consecutive: rl.consecutive,
+        total: rl.total,
+        remainingSeconds: rl.remainingSeconds,
+        source: rl.source,
+        lastCategory: rl.lastCategory || null,
+        rawRetryAfterMs: rl.rawRetryAfterMs || null,
+        retryAfterTruncated: !!rl.retryAfterTruncated,
+      },
     });
   }
   // 转换成数组输出，按 provider 名排序；每个供应商只有一个 issue。
