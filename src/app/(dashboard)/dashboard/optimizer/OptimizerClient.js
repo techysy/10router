@@ -20,12 +20,14 @@ import { useNotificationStore } from "@/store/notificationStore";
 import Modal, { ConfirmModal } from "@/shared/components/Modal";
 // 可达性结果展示 + 默认基座分 fallback（用于适配器候选筛选与模型评分）。
 import { aggregateModelCapabilityScores, buildCapabilityScores } from "@/lib/optimizer/capabilityScore";
+// 候选排序：分数/供应商/模型列头切换，生成顺序与排序值保持一致。
+import { nextSortState, resolveSortValue, sortCandidateReasons } from "@/lib/optimizer/comboSort";
 // 复用统一的禁用判断，历史评估里残留的模型也能识别出已被手动禁用。
 import { isModelDisabled } from "@/lib/optimizer/modelIdentity";
 // 储值/余额行的识别口径与配额跟踪器一致，避免积分列漏算余额型配额。
 import { isStoredValueRow } from "@/shared/utils/quotaRows";
-// 控制台日志实时查看组件：作为独立 tab 复用，SSE 流式展示服务端运行日志。
-import ConsoleLogClient from "@/app/(dashboard)/dashboard/console-log/ConsoleLogClient";
+// 智能路由专用日志视图：只展示路由决策，不复用官方控制台日志组件。
+import OptimizerLogView from "@/app/(dashboard)/dashboard/optimizer/OptimizerLogView";
 
 // 后端固定错误消息：中文原文对应英文语义 key，再由语言包翻译成当前语言。
 const SERVER_MESSAGE_KEYS = {
@@ -1133,8 +1135,10 @@ export default function OptimizerClient() {
   const [preview, setPreview] = useState(null);
   // 生成预览时实际使用的候选范围，创建时复用，避免预览和写入范围不一致。
   const [previewRequest, setPreviewRequest] = useState(null);
-  // 预览中每个模型的手动排序序号：{ [model]: number }，只影响当前预览展示顺序。
+  // 预览中每个模型的手动排序序号：{ [model]: number }，同分时作为次级排序。
   const [previewOrder, setPreviewOrder] = useState({});
+  // 候选表列头排序：默认按分数从高到低，点击同一列切换升降序。
+  const [candidateSort, setCandidateSort] = useState({ key: "score", direction: "desc" });
   // 授权组合搜索词。
   const [comboQuery, setComboQuery] = useState("");
   // 历史日志扫描范围，默认最近 3 个有归档的日志日。
@@ -2365,39 +2369,11 @@ export default function OptimizerClient() {
     return Number.isFinite(value) && value > 0 ? Math.min(8, Math.max(1, Math.floor(value))) : 2;
   }, [comboMaxPerProvider, settings?.comboMaxModelsPerProvider]);
 
-  // 预览结果排序：供应商按配额总数从多到少，组内按手动序号升序（未填序号排最后），再按分数降序。
-  const previewReasonsSorted = useMemo(() => {
-    const reasons = preview?.reasons || [];
-    if (!reasons.length) return [];
-    // 先按供应商聚组，保留各组原始顺序。
-    const groups = new Map();
-    for (const reason of reasons) {
-      const provider = reason.provider || String(reason.model || "").split("/")[0] || "—";
-      if (!groups.has(provider)) groups.set(provider, []);
-      groups.get(provider).push(reason);
-    }
-    // 供应商排序：配额多者在前，无配额数据排最后，再按显示名稳定兜底。
-    const sortedProviders = [...groups.keys()].sort((left, right) => {
-      const leftQuota = providerQuotaTotal(left);
-      const rightQuota = providerQuotaTotal(right);
-      const leftNum = Number.isFinite(leftQuota) ? leftQuota : -1;
-      const rightNum = Number.isFinite(rightQuota) ? rightQuota : -1;
-      if (rightNum !== leftNum) return rightNum - leftNum;
-      return providerDisplayName(left).localeCompare(providerDisplayName(right));
-    });
-    // 组内排序：手动序号优先，未填或非法序号排最后，再按分数降序。
-    return sortedProviders.flatMap((provider) => {
-      const list = groups.get(provider);
-      return [...list].sort((left, right) => {
-        const leftOrder = previewOrder[left.model];
-        const rightOrder = previewOrder[right.model];
-        const leftNum = Number.isFinite(Number(leftOrder)) ? Number(leftOrder) : Number.MAX_SAFE_INTEGER;
-        const rightNum = Number.isFinite(Number(rightOrder)) ? Number(rightOrder) : Number.MAX_SAFE_INTEGER;
-        if (leftNum !== rightNum) return leftNum - rightNum;
-        return (right.score ?? 0) - (left.score ?? 0);
-      });
-    });
-  }, [preview?.reasons, quotaTotals, previewOrder]);
+  // 预览候选排序：按当前列头排序值排列；缺分用默认分兜底，同分保持稳定。
+  const previewReasonsSorted = useMemo(
+    () => sortCandidateReasons(preview?.reasons || [], candidateSort.key, candidateSort.direction, previewOrder),
+    [preview?.reasons, candidateSort, previewOrder],
+  );
 
   // 运行记录和统计数据；保持数组引用稳定，避免恢复 effect 每次渲染重复触发。
   const runs = useMemo(() => data?.runs || [], [data?.runs]);
@@ -2573,7 +2549,7 @@ export default function OptimizerClient() {
       ) : null}
 
       {activeTab === "logs" ? (
-        <ConsoleLogClient />
+        <OptimizerLogView />
       ) : activeTab === "general" ? (
         <div className="space-y-5">
           <CollapsibleCard
@@ -3885,7 +3861,31 @@ export default function OptimizerClient() {
                     </div>
                   ) : null}
                   {/* 生成结果与可达性探针一致：按供应商分组、多行多列，不设内部滚动条，随页面滚动。 */}
-                  <p className="text-[10px] leading-4 text-text-muted">{translate("Providers are ordered by quota total; a blank manual order falls back to score. The manual order only affects the preview display.")}</p>
+                  <p className="text-[10px] leading-4 text-text-muted">{translate("Click a column header to sort candidates; score ties keep their original order. Generated combos always follow sort value from high to low.")}</p>
+                  {/* 列头排序：分数/供应商/模型，点击同一列切换升降序并显示方向指示器。 */}
+                  <div className="flex flex-wrap items-center gap-1.5" role="group" aria-label={translate("Sort candidates")}>
+                    <span className="mr-1 text-[10px] text-text-muted">{translate("Sort candidates")}</span>
+                    {[
+                      { key: "score", label: "Score" },
+                      { key: "provider", label: "Provider" },
+                      { key: "model", label: "Model" },
+                    ].map((column) => {
+                      const active = candidateSort.key === column.key;
+                      return (
+                        <button
+                          key={column.key}
+                          type="button"
+                          aria-pressed={active}
+                          title={active ? (candidateSort.direction === "asc" ? translate("Ascending") : translate("Descending")) : translate(column.label)}
+                          className={`inline-flex items-center gap-1 rounded-md border px-2 py-1 text-[10px] transition ${active ? "border-brand-500/40 bg-brand-500/10 text-brand-600 dark:text-brand-300" : "border-border bg-surface text-text-muted hover:text-text-main"}`}
+                          onClick={() => setCandidateSort((current) => nextSortState(current, column.key))}
+                        >
+                          {translate(column.label)}
+                          <span aria-hidden="true">{active ? (candidateSort.direction === "asc" ? "▲" : "▼") : "↕"}</span>
+                        </button>
+                      );
+                    })}
+                  </div>
                   {/* 分组全选沿用每供应商上限，避免把超出上限的候选伪装成会写入的成员。 */}
                   <p className="text-[10px] leading-4 text-text-muted">{translateTemplate("Each provider allows at most {limit} models in this list; select all keeps extra models unselected.", { limit: comboProviderLimit })}</p>
                   <GroupedModelGrid
@@ -3915,6 +3915,8 @@ export default function OptimizerClient() {
                     renderItem={(reason) => {
                       const selected = reason.selected !== false && preview.models?.includes(reason.model);
                       const leaf = reason.leafName || String(reason.model).split("/").slice(1).join("/") || reason.model;
+                      // 排序值始终有值：缺失评估分时显示默认分，避免表格出现空分。
+                      const sortValue = Math.round(resolveSortValue(reason));
                       return (
                         <div key={reason.model} className={`rounded-lg border p-2 text-[11px] text-text-main ${selected ? "border-brand-500/20 bg-brand-500/5" : "border-border-subtle bg-surface-2/30 opacity-75"}`}>
                           <div className="flex items-center gap-2">
@@ -3923,7 +3925,7 @@ export default function OptimizerClient() {
                               min="1"
                               step="1"
                               aria-label={translate("Manual sort order")}
-                              title={translate("Manual sort order (display only)")}
+                              title={translate("Manual sort order (tie-breaker only)")}
                               value={previewOrder[reason.model] ?? ""}
                               placeholder="—"
                               onChange={(event) => {
@@ -3941,9 +3943,7 @@ export default function OptimizerClient() {
                             <span className="min-w-0 flex-1">
                               <span className="flex items-center gap-1.5">
                                 <span className="truncate font-medium" title={reason.model}>{leaf}</span>
-                                {reason.score != null ? (
-                                  <Badge tone={reason.score >= 80 ? "green" : reason.score >= 60 ? "brand" : "amber"}>{translate("Score")} {reason.score}</Badge>
-                                ) : null}
+                                <Badge tone={sortValue >= 80 ? "green" : sortValue >= 60 ? "brand" : "amber"}>{translate("Score")} {sortValue}</Badge>
                                 <Badge tone={selected ? "green" : "neutral"}>{selected ? translate("Included") : translate("Not included")}</Badge>
                               </span>
                               <span className="block truncate text-[10px] text-text-muted" title={reason.model}>{reason.model}</span>
