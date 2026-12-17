@@ -1,4 +1,9 @@
 {
+  "Analysis fallback models": "分析降级模型",
+  "Comma-separated models tried in order when the primary analysis model fails. Up to 5 models.": "主分析模型失败时按顺序尝试的降级模型（逗号分隔，最多 5 个）。",
+  "e.g. provider/model-a, provider/model-b": "例如 provider/model-a, provider/model-b",
+  "Analysis request timeout (ms)": "分析请求超时（毫秒）",
+  "Per-attempt timeout for the analysis model. 0 uses the default 20000 ms; range 1000-120000 ms.": "分析模型单次尝试超时；0 使用默认 20000 毫秒，可填范围 1000-120000 毫秒。",
   "Rule Engine": "规则引擎",
   "New Rule / Tester": "新建规则 / 测试器",
   "Rule draft": "规则草稿",

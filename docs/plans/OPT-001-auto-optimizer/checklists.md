@@ -322,10 +322,17 @@ Phase 4b 测试/回放已落地（2026-12-17）：
 - 规则引擎页新增“新建规则 / 测试器”面板：草稿表单（高风险 exclude 需显式确认）、单行测试器、草稿/已存规则批量回放；规则行新增“批量回放”按钮与回放结果展示。
 - 单测 `optimizer-rule-tester.test.js` 6 项通过。
 
+Phase 2.11 分析模型配置 UI 已落地（2026-12-17）：
+
+- `DEFAULT_AUTO_OPTIMIZER.analysisModel = { model, fallbackOrder, timeoutMs }`；
+- `normalizeAutoOptimizer` 校验：主模型裁剪，fallbackOrder 去重/去主模型/最多 5 个，timeoutMs 0 表示默认（20s）或夹取 1000-120000；
+- 优化器通用设置页“AI analysis model”绑定 `analysisModel.model`（旧 `routerModel` 兼容回退），新增“分析降级模型”和“分析请求超时（毫秒）”字段；`resolveAnalysisModelConfig` 直接读取。
+- 单测补充于 `optimizer-settings.test.js`（10 项通过）。
+
 剩余：
 
 - 1.2 `routeError` 接入 `combo.js` 与 COOLDOWN_SET 实际写入点（需按 `AGENTS.md` 申请 open-sse 新文件白名单确认）
-- 2.11 分析模型配置 UI、独立命中统计/误伤审计视图、exclude pending_review 审核队列视图、日志查看器新前缀过滤
+- 独立命中统计/误伤审计视图、exclude pending_review 审核队列视图、日志查看器新前缀过滤
 
 > 边界提醒：v1.2 计划里的 `open-sse/services/errorSignature.js`、`ruleMatcher.js`、`errorRouter.js` 属于白名单外新增文件，Phase 1 接入 `combo.js` 前需按 `AGENTS.md` 单独向用户申请白名单确认。
 

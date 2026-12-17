@@ -165,7 +165,7 @@ signature = `${canonicalProvider}|${status}|${normalizedText}`
 | 2.8 | `analysisModelClient` 单模型 | ✅ 2026-12-17（`analysisModelClient.js`：走本机 `/api/v1/chat/completions` 内部鉴权，非流式，解析 content/usage） |
 | 2.9 | fallback 组合 | ✅ 2026-12-17（`fallbackOrder` 顺序降级，记录每次尝试；兼容旧 `routerModel`） |
 | 2.10 | internal 防递归 | ✅ 复用 `OPTIMIZER_INTERNAL_HEADER` 内部标记与 `isVerifiedOptimizerRequest` 防递归 |
-| 2.11 | 分析模型配置 UI | 待开发（`resolveAnalysisModelConfig` 已支持 `analysisModel` 字段读取） |
+| 2.11 | 分析模型配置 UI | ✅ 2026-12-17（`DEFAULT_AUTO_OPTIMIZER.analysisModel` + `normalizeAutoOptimizer` 校验主模型/fallback 去重最多 5 个/超时 0 或 1s-120s；优化器通用设置页新增“分析降级模型 / 分析请求超时”字段，主模型写入 `analysisModel.model`，旧 `routerModel` 兼容回退） |
 
 ### Phase 3：冷启动手动 Job
 
@@ -211,4 +211,5 @@ signature = `${canonicalProvider}|${status}|${normalizedText}`
 | 2026-12-17 | Phase 3 宿主层：`analysisJobRepository`、`coldStartJob`（聚合/模板/AI/回放/慢性限流校准）、`ruleCandidateService` 确认入规则表；新增 7 项单测通过 | `f4a2b3d9` |
 | 2026-12-17 | Phase 3.5/4a API：`/api/optimizer/rules` 列表+用户创建、`/api/optimizer/rules/[ruleId]` 详情+事件+归档、`/api/optimizer/rules/jobs` 后台执行+轮询、`/api/optimizer/rules/candidates` 批量确认/驳回；冷启动 job 支持 `background=true` | `dfd2395a` |
 | 2026-12-17 | Phase 3.6/4a UI：`/dashboard/optimizer/rules` 规则引擎页（规则列表/详情/归档 + 冷启动范围/供应商/AI 开关、后台轮询、候选批量确认/驳回、未知签名与冷却校准提示）；优化器首页生成策略卡片加入口；zh-CN/zh-TW/ja 词典同步 | `ce2eb9a4` |
-| 2026-12-17 | Phase 4b 测试/回放：`ruleDraft.js` 草稿校验、`POST /api/optimizer/rules/test` 单行测试器、`POST /api/optimizer/rules/replay` 日志批量回放；规则引擎页新增新建/测试/回放面板与回放结果展示（6 项单测通过） | 见提交 |
+| 2026-12-17 | Phase 4b 测试/回放：`ruleDraft.js` 草稿校验、`POST /api/optimizer/rules/test` 单行测试器、`POST /api/optimizer/rules/replay` 日志批量回放；规则引擎页新增新建/测试/回放面板与回放结果展示（6 项单测通过） | `f5a0f3c3` |
+| 2026-12-17 | Phase 2.11 分析模型配置 UI：settingsRepo 增加 `analysisModel` 默认与规范化（fallback 去重最多 5、timeout 0/1s-120s）；设置页通用 tab 增加分析降级模型与超时字段并复用 `resolveAnalysisModelConfig` | 见提交 |

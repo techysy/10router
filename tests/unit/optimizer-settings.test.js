@@ -238,4 +238,24 @@ describe("optimizer settings", () => {
     // 非数组授权范围回退为空。
     expect(normalized.comboNames).toEqual([]);
   });
+
+  it("分析模型配置规范化：主模型/fallback 去重去主模型并限制数量，超时夹取 1s-120s", () => {
+    // 传入带重复、空白与超长列表的分析模型配置。
+    const normalized = normalizeAutoOptimizer({
+      analysisModel: {
+        model: " p/main ",
+        fallbackOrder: [" p/a ", "p/a", "p/main", "", "p/b", "p/c", "p/d", "p/e", "p/f"],
+        timeoutMs: 999999,
+      },
+    });
+    expect(normalized.analysisModel.model).toBe("p/main");
+    expect(normalized.analysisModel.fallbackOrder).toEqual(["p/a", "p/b", "p/c", "p/d", "p/e"]);
+    expect(normalized.analysisModel.timeoutMs).toBe(120000);
+    // 未提供时使用默认空配置。
+    const defaults = normalizeAutoOptimizer({});
+    expect(defaults.analysisModel).toEqual({ model: "", fallbackOrder: [], timeoutMs: 0 });
+    // 过小的非零超时下限 1000ms，0 保持默认语义。
+    expect(normalizeAutoOptimizer({ analysisModel: { model: "x", timeoutMs: 10 } }).analysisModel.timeoutMs).toBe(1000);
+    expect(normalizeAutoOptimizer({ analysisModel: { model: "x", timeoutMs: 0 } }).analysisModel.timeoutMs).toBe(0);
+  });
 });

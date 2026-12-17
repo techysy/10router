@@ -14,6 +14,8 @@ export const ALL_COOLING_FALLBACK_DEFAULT = true;
 export const DEFAULT_AUTO_OPTIMIZER = {
   enabled: false,
   routerModel: "",
+  // 规则归纳/冷启动分析模型配置：主模型 + 顺序降级列表 + 单次调用超时（0 表示默认 20s）。
+  analysisModel: { model: "", fallbackOrder: [], timeoutMs: 0 },
   comboNames: [],
   applyToCombos: true,
   applyToAdapters: true,
@@ -258,6 +260,22 @@ export function normalizeAutoOptimizer(raw) {
   }
   // 决策模型保存去除首尾空白的字符串。
   if (typeof input.routerModel === "string") normalized.routerModel = input.routerModel.trim();
+  // 分析模型配置先深拷贝一份默认值，避免意外共享引用。
+  normalized.analysisModel = { ...DEFAULT_AUTO_OPTIMIZER.analysisModel, fallbackOrder: [...DEFAULT_AUTO_OPTIMIZER.analysisModel.fallbackOrder] };
+  // 仅在输入提供对象时覆盖分析模型配置。
+  if (input.analysisModel && typeof input.analysisModel === "object" && !Array.isArray(input.analysisModel)) {
+    // 主模型去空白。
+    const model = typeof input.analysisModel.model === "string" ? input.analysisModel.model.trim() : "";
+    // fallback 顺序去重、去主模型、限制最多 5 个。
+    const fallbackOrder = Array.isArray(input.analysisModel.fallbackOrder)
+      ? [...new Set(input.analysisModel.fallbackOrder.filter((item) => typeof item === "string" && item.trim()).map((item) => item.trim()))].filter((item) => item !== model).slice(0, 5)
+      : [];
+    // 超时 0 表示默认；非 0 限制在 1 秒到 120 秒之间。
+    const timeoutRaw = Number(input.analysisModel.timeoutMs);
+    const timeoutMs = Number.isFinite(timeoutRaw) && timeoutRaw > 0 ? normalizeBoundedNumber(timeoutRaw, 20000, 1000, 120000) : 0;
+    // 写回规范化配置。
+    normalized.analysisModel = { model, fallbackOrder, timeoutMs };
+  }
   // 授权组合只保留非空且去重的字符串。
   if (Array.isArray(input.comboNames)) normalized.comboNames = [...new Set(input.comboNames.filter((name) => typeof name === "string" && name.trim()).map((name) => name.trim()))];
   // 规则数组整体替换，单条非法项被过滤；同一供应商的重复策略合并为一条。
