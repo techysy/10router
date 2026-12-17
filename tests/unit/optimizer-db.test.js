@@ -117,17 +117,17 @@ describe("optimizer database", () => {
     // 使用临时数据库的真实设置仓库。
     const { getSettings, updateSettings } = await import("@/lib/db/repos/settingsRepo.js");
     // 先保存一条规则和一个其他优化器字段。
-    await updateSettings({ autoOptimizer: { analysisIntervalMinutes: 45, rules: [{ id: "r1", name: "优先 A", action: "prefer", provider: "p", weight: 30 }] } });
+    await updateSettings({ autoOptimizer: { rateLimitBaseSeconds: 45, rules: [{ id: "r1", name: "优先 A", action: "prefer", provider: "p", weight: 30 }] } });
     // 读取确认规则与其他字段均保留。
     const saved = await getSettings();
     expect(saved.autoOptimizer.rules).toHaveLength(1);
     expect(saved.autoOptimizer.rules[0]).toMatchObject({ id: "r1", weight: 30, enabled: true });
-    expect(saved.autoOptimizer.analysisIntervalMinutes).toBe(45);
+    expect(saved.autoOptimizer.rateLimitBaseSeconds).toBe(45);
     // 提交空数组表示删除全部规则，而不是合并保留旧值。
     await updateSettings({ autoOptimizer: { rules: [] } });
     const cleared = await getSettings();
     expect(cleared.autoOptimizer.rules).toEqual([]);
-    expect(cleared.autoOptimizer.analysisIntervalMinutes).toBe(45);
+    expect(cleared.autoOptimizer.rateLimitBaseSeconds).toBe(45);
   });
 
   it("导出再导入保留优化记录", async () => {

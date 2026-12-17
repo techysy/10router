@@ -2566,7 +2566,7 @@ export default function OptimizerClient() {
   }
 
   // 调度器状态缺少字段时使用空对象，保证首次渲染安全。
-  const scheduler = runtime.scheduler || {};
+  // 规则列表用于设置页展示当前生效数量。
   // 手动规则数量用于标签和空状态。
   const enabledRuleCount = rules.filter((rule) => rule.enabled !== false).length;
   // 历史建议中尚未进入授权草稿的组合，用于准确提示规则是否会生效。
@@ -2610,9 +2610,9 @@ export default function OptimizerClient() {
           <CollapsibleCard
             title={translate("AI Analysis and Automation")}
             icon="auto_graph"
-            description={translate("Scheduled analysis of redacted logs generates suggestions. The AI master switch controls background scheduled analysis and temporary AI actions; it does not disable manual request policies and does not affect manual immediate analysis.")}
-            action={<Badge tone={settings.enabled ? "brand" : "neutral"}>{settings.enabled ? translate("Scheduled analysis on") : translate("Scheduled analysis off")}</Badge>}
-            summary={`${settings.enabled ? translate("Scheduled analysis on") : translate("Scheduled analysis off")} · ${settings.analysisIntervalMinutes} ${translate("min")}`}
+            description={translate("The AI master switch controls real-time error rule parsing and temporary AI actions. Automatic log analysis has been removed; history logs are analyzed only when you start a job manually on the rule engine page.")}
+            action={<Badge tone={settings.enabled ? "brand" : "neutral"}>{settings.enabled ? translate("AI rules on") : translate("AI rules off")}</Badge>}
+            summary={`${settings.enabled ? translate("AI rules on") : translate("AI rules off")} · ${translate("Manual history analysis only")}`}
           >
             <div className="space-y-5">
               <div className={`rounded-xl border p-3 transition-colors ${settings.enabled ? "border-brand-500/30 bg-brand-500/5" : "border-border bg-surface-2/30"}`}>
@@ -2627,7 +2627,7 @@ export default function OptimizerClient() {
               <div className="grid gap-5 lg:grid-cols-2">
                 <div className="space-y-3">
                   <div className="text-xs font-semibold text-text-main">{translate("Analysis mode")}</div>
-                  <Field label={translate("AI analysis model")} hint={translate("Each scheduled run calls the analysis model at most once (up to 1200 output tokens). With no AI model configured, only local rules run and no tokens are consumed.")}>
+                  <Field label={translate("AI analysis model")} hint={translate("Used only when a real-time error does not match any template or rule, and by manual history analysis. With no AI model configured, only local rules run and no tokens are consumed.")}>
                     <input
                       list="optimizer-router-model-options"
                       className={inputClassName}
@@ -2661,29 +2661,6 @@ export default function OptimizerClient() {
                       onBlur={() => updateAnalysisModel({ timeoutMs: Math.min(120000, Math.max(0, Number(settings.analysisModel?.timeoutMs) || 0)) })}
                     />
                   </Field>
-                  <Field label={translate("Scheduled analysis interval")} hint={translate("Default 360 minutes (6 hours); minimum 15 minutes, maximum 10080 minutes (7 days). Longer intervals consume fewer tokens.")}>
-                    <div className="relative">
-                      <input
-                        type="number"
-                        min="15"
-                        max="10080"
-                        className={`${inputClassName} pr-12`}
-                        value={settings.analysisIntervalMinutes}
-                        disabled={!settings.enabled || settings.analysisScheduleEnabled === false}
-                        onChange={(event) => updateSetting("analysisIntervalMinutes", Number(event.target.value))}
-                        onBlur={() => updateSetting("analysisIntervalMinutes", Math.min(10080, Math.max(15, Number(settings.analysisIntervalMinutes) || 360)))}
-                      />
-                      <span className="pointer-events-none absolute right-3 top-1/2 -translate-y-1/2 text-[11px] text-text-muted">{translate("min")}</span>
-                    </div>
-                    <span className="mt-1 block text-[11px] text-text-muted">{translateTemplate("≈ {hours} h", { hours: Math.round((Number(settings.analysisIntervalMinutes) || 360) / 60 * 10) / 10 })}</span>
-                  </Field>
-                  <Toggle
-                    checked={settings.analysisScheduleEnabled !== false}
-                    disabled={!settings.enabled}
-                    onChange={(value) => updateSetting("analysisScheduleEnabled", value)}
-                    label={translate("Scheduled analysis (background)")}
-                    description={translate("Turn off to analyze only when you click Analyze now; action expiry and runtime refresh still run.")}
-                  />
                 </div>
 
                 <div className="space-y-3">
@@ -2717,13 +2694,7 @@ export default function OptimizerClient() {
 
               <div className="grid grid-cols-2 gap-2 border-t border-border pt-4 lg:grid-cols-4">
                 <StatCard label={translate("Active actions")} value={`${runtime.activeActions || 0}`} hint={`${assessments.length} ${translate("latest capability assessments")}`} tone={runtime.activeActions ? "amber" : "neutral"} />
-                <StatCard label={translate("Analysis task")} value={runtime.analysisRunning ? translate("Analyzing") : translate("Idle")} hint={runtime.analysisRunning ? translate("The summary refreshes automatically when it finishes") : translate("Only one analysis task runs at a time")} tone={runtime.analysisRunning ? "amber" : "green"} />
-                <StatCard label={translate("Last scheduler check")} value={formatRelative(scheduler.lastTick, clock)} hint={formatTime(scheduler.lastTick)} />
-                <StatCard
-                  label={translate("Next scheduled analysis")}
-                  value={!settings.enabled ? translate("Not scheduled") : settings.analysisScheduleEnabled === false ? translate("Manual only") : formatRelative(scheduler.nextRunAt, clock)}
-                  hint={!settings.enabled ? translate("The AI master switch is off") : settings.analysisScheduleEnabled === false ? translate("Scheduled analysis off") : formatTime(scheduler.nextRunAt)}
-                />
+                <StatCard label={translate("Active rules")} value={`${rules.length}`} hint={translate("Matched before each request; expired rules restore automatically")} tone={rules.length ? "green" : "neutral"} />
               </div>
 
               <div className="space-y-1 text-[11px] leading-5 text-text-muted">

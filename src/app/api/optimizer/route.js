@@ -13,7 +13,6 @@ import { buildModelsList } from "@/app/api/v1/models/route.js";
 import { getDisabledModels } from "@/lib/disabledModelsDb.js";
 import { getOptimizerRuntimeStatus, refreshOptimizerRuntime, setOptimizerRuntimeSettings } from "@/sse/services/optimizerRuntime.js";
 import { getOptimizerSchedulerStatus } from "@/sse/services/optimizerScheduler.js";
-import { isOptimizerAnalysisRunning } from "@/lib/optimizer/analysisRunner.js";
 import { isEvaluationTaskRunning, getActiveEvaluationRunId, reconcileInterruptedEvaluationRuns } from "@/lib/optimizer/evaluationTasks.js";
 import { isModelDisabled, modelLeafName } from "@/lib/optimizer/modelIdentity.js";
 import { generateComboPreview } from "@/lib/optimizer/comboGenerator.js";
@@ -108,7 +107,6 @@ export async function GET() {
     runtime: {
       ...getOptimizerRuntimeStatus(),
       scheduler: getOptimizerSchedulerStatus(),
-      analysisRunning: isOptimizerAnalysisRunning(),
       // 后台评估任务状态：前端据此恢复轮询和“运行中”提示。
       evaluationRunning: isEvaluationTaskRunning(),
       evaluationRunId: getActiveEvaluationRunId(),

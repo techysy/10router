@@ -23,9 +23,6 @@ export const DEFAULT_AUTO_OPTIMIZER = {
   autoReorder: true,
   // 用户可编辑的确定性请求前规则；AI 建议只有经用户采纳或自动执行后才进入这里的运行时动作。
   rules: [],
-  // 后台定时分析默认 6 小时一次；关闭后仅在手动点击时分析，降低 token 消耗。
-  analysisIntervalMinutes: 360,
-  analysisScheduleEnabled: true,
   minAnalysisIntervalSeconds: 60,
   logWindowLines: 5000,
   autoPauseSeconds: 300,
@@ -254,7 +251,7 @@ export function normalizeAutoOptimizer(raw) {
   // 以默认配置为底，逐项覆盖可识别字段。
   const normalized = { ...DEFAULT_AUTO_OPTIMIZER };
   // 布尔开关只接受严格 true，避免字符串 "false" 被误判为开启。
-  for (const key of ["enabled", "applyToCombos", "applyToAdapters", "autoDisable", "autoReorder", "rateLimitCooldownEnabled", "rateLimitRespectRetryAfter", "rateLimitAllowAllCoolingFallback", "analysisScheduleEnabled"]) {
+  for (const key of ["enabled", "applyToCombos", "applyToAdapters", "autoDisable", "autoReorder", "rateLimitCooldownEnabled", "rateLimitRespectRetryAfter", "rateLimitAllowAllCoolingFallback"]) {
     // 仅当输入明确为布尔值时覆盖。
     if (typeof input[key] === "boolean") normalized[key] = input[key];
   }
@@ -283,8 +280,6 @@ export function normalizeAutoOptimizer(raw) {
     const normalizedRules = input.rules.map(normalizeOptimizerRule).filter(Boolean);
     normalized.rules = mergeProviderRules(normalizedRules).slice(0, 100);
   }
-  // 分析周期限制为 15 分钟到 7 天，避免过低间隔持续调用分析模型。
-  normalized.analysisIntervalMinutes = normalizeBoundedNumber(input.analysisIntervalMinutes, normalized.analysisIntervalMinutes, 15, 10080);
   // 最小手动间隔限制为 0 到 1 小时。
   normalized.minAnalysisIntervalSeconds = normalizeBoundedNumber(input.minAnalysisIntervalSeconds, normalized.minAnalysisIntervalSeconds, 0, 3600);
   // 日志读取行数限制为 100 到 20000。
