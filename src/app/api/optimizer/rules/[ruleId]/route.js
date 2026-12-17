@@ -1,6 +1,6 @@
-// 规则详情 API：读取规则详情与生命周期事件；支持手动归档。
+// 规则详情 API：读取规则详情与生命周期事件；支持手动归档与待审规则通过。
 import { NextResponse } from "next/server";
-import { getErrorRuleById, listRuleEvents, archiveRule } from "@/lib/optimizer/ruleRepository.js";
+import { getErrorRuleById, listRuleEvents, archiveRule, approvePendingRule } from "@/lib/optimizer/ruleRepository.js";
 
 // 强制按请求读取最新数据。
 export const dynamic = "force-dynamic";
@@ -32,13 +32,28 @@ export async function PATCH(request, context) {
     const ruleId = params?.ruleId;
     // 解析请求体。
     const body = await request.json().catch(() => ({}));
-    // 目前只支持归档操作。
-    if (body.status !== "archived") return NextResponse.json({ error: "仅支持 status=archived" }, { status: 400 });
-    // 执行归档（不硬删，保留审计）。
-    const result = await archiveRule(ruleId, body.reason || "manual");
-    if (!result.ok) return NextResponse.json({ error: result.reason || "规则不存在" }, { status: 404 });
-    // 返回归档后的规则。
-    return NextResponse.json({ ok: true, rule: result.rule, alreadyArchived: result.alreadyArchived === true });
+    // 归档操作：不硬删，保留审计。
+    if (body.status === "archived") {
+      // 执行归档。
+      const result = await archiveRule(ruleId, body.reason || "manual");
+      if (!result.ok) return NextResponse.json({ error: result.reason || "规则不存在" }, { status: 404 });
+      // 返回归档后的规则。
+      return NextResponse.json({ ok: true, rule: result.rule, alreadyArchived: result.alreadyArchived === true });
+    }
+    // 审核通过操作：仅 pending_review 规则可转 active。
+    if (body.status === "active") {
+      // 执行审核通过。
+      const result = await approvePendingRule(ruleId, body.reason || "manual_approve");
+      if (!result.ok) {
+        // 不存在返回 404，状态不符返回 409。
+        const status = result.reason === "not_found" ? 404 : 409;
+        return NextResponse.json({ error: result.reason || "审核失败", rule: result.rule || null }, { status });
+      }
+      // 返回通过后的规则。
+      return NextResponse.json({ ok: true, rule: result.rule });
+    }
+    // 其他状态不支持。
+    return NextResponse.json({ error: "仅支持 status=archived 或 status=active" }, { status: 400 });
   } catch (error) {
     // 统一错误返回。
     return NextResponse.json({ error: error?.message || "归档规则失败" }, { status: 500 });

@@ -329,10 +329,18 @@ Phase 2.11 分析模型配置 UI 已落地（2026-12-17）：
 - 优化器通用设置页“AI analysis model”绑定 `analysisModel.model`（旧 `routerModel` 兼容回退），新增“分析降级模型”和“分析请求超时（毫秒）”字段；`resolveAnalysisModelConfig` 直接读取。
 - 单测补充于 `optimizer-settings.test.js`（10 项通过）。
 
+Phase 4b 审计/审核队列已落地（2026-12-17）：
+
+- `ruleRepository.approvePendingRule(ruleId, reason, now)`：仅 `pending_review` 可转 `active`，写入 `approved` 生命周期事件；
+- `PATCH /api/optimizer/rules/[ruleId]` 支持 `status=archived`（归档/驳回）与 `status=active`（审核通过）；
+- `GET /api/optimizer/rules/audit`：汇总 `totals`（规则数/各状态数量/总命中/总误伤/总误伤率）、`topHits`（高命中前 20）、`reviewQueue`（pending_review）、`unknownSignatures`（最多 100 条）；
+- 规则引擎页新增“审计与审核”页签：汇总指标、待审队列通过/驳回、高命中规则表、未知签名队列表；
+- 单测补充于 `optimizer-rule-repository.test.js`（9 项通过）。
+
 剩余：
 
 - 1.2 `routeError` 接入 `combo.js` 与 COOLDOWN_SET 实际写入点（需按 `AGENTS.md` 申请 open-sse 新文件白名单确认）
-- 独立命中统计/误伤审计视图、exclude pending_review 审核队列视图、日志查看器新前缀过滤
+- 日志查看器规则引擎前缀结构化过滤（`RULE_HIT/RULE_MISS/ANALYZE_*/RULE_LIFECYCLE` 等）
 
 > 边界提醒：v1.2 计划里的 `open-sse/services/errorSignature.js`、`ruleMatcher.js`、`errorRouter.js` 属于白名单外新增文件，Phase 1 接入 `combo.js` 前需按 `AGENTS.md` 单独向用户申请白名单确认。
 

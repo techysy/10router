@@ -106,6 +106,12 @@ export default function RuleEngineClient() {
   const [replayResult, setReplayResult] = useState(null);
   // 批量回放执行中状态。
   const [replaying, setReplaying] = useState(false);
+  // 审计数据（规则命中/误伤汇总、待审队列、未知签名）。
+  const [auditData, setAuditData] = useState(null);
+  // 审计数据加载状态。
+  const [loadingAudit, setLoadingAudit] = useState(false);
+  // 正在处理的待审规则 id。
+  const [reviewBusyId, setReviewBusyId] = useState(null);
 
   // 监听语言切换事件，实时刷新翻译。
   useEffect(() => {
@@ -146,6 +152,58 @@ export default function RuleEngineClient() {
     // 清理定时器。
     return () => clearTimeout(timer);
   }, [loadRules]);
+
+  // 加载命中审计与待审队列数据。
+  const loadAudit = useCallback(() => {
+    // 开始加载。
+    setLoadingAudit(true);
+    // 请求审计接口。
+    fetch("/api/optimizer/rules/audit")
+      .then((response) => response.json())
+      .then((data) => {
+        // 写入审计数据。
+        if (data.ok) setAuditData(data);
+        else setMessage(data.error || translate("Failed to load audit data"));
+      })
+      .catch(() => setMessage(translate("Failed to load audit data")))
+      .finally(() => setLoadingAudit(false));
+  }, []);
+
+  // 切换到审计页签时加载数据。
+  useEffect(() => {
+    // 非审计页签不加载。
+    if (tab !== "audit") return undefined;
+    // 异步触发加载，避免 effect 内同步 setState。
+    const timer = setTimeout(() => loadAudit(), 0);
+    // 清理定时器。
+    return () => clearTimeout(timer);
+  }, [tab, loadAudit]);
+
+  // 审核待审规则：active 通过，archived 驳回。
+  const reviewRule = (ruleId, status) => {
+    // 防止重复提交。
+    if (reviewBusyId) return;
+    setReviewBusyId(ruleId);
+    // 发送状态变更请求。
+    fetch(`/api/optimizer/rules/${encodeURIComponent(ruleId)}`, {
+      method: "PATCH",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ status, reason: status === "active" ? "manual_approve" : "manual_reject" }),
+    })
+      .then((response) => response.json().then((data) => ({ ok: response.ok, data })))
+      .then(({ ok, data }) => {
+        // 成功提示并刷新审计与规则列表。
+        if (ok && data.ok) {
+          setMessage(translate(status === "active" ? "Rule approved" : "Rule rejected"));
+          loadAudit();
+          loadRules();
+        } else {
+          setMessage(data.error || translate("Review action failed"));
+        }
+      })
+      .catch(() => setMessage(translate("Review action failed")))
+      .finally(() => setReviewBusyId(null));
+  };
 
   // 定时刷新当前时间，驱动剩余 TTL 展示。
   useEffect(() => {
@@ -453,6 +511,7 @@ export default function RuleEngineClient() {
       <div className="flex gap-2">
         <Button size="sm" variant={tab === "rules" ? "primary" : "outline"} onClick={() => setTab("rules")}>{translate("Rules")}</Button>
         <Button size="sm" variant={tab === "candidates" ? "primary" : "outline"} onClick={() => setTab("candidates")}>{translate("Cold-start Candidates")}</Button>
+        <Button size="sm" variant={tab === "audit" ? "primary" : "outline"} onClick={() => setTab("audit")}>{translate("Audit & Review")}</Button>
       </div>
 
       {/* 规则列表 tab */}
@@ -620,7 +679,7 @@ export default function RuleEngineClient() {
             </div>
           ) : null}
         </section>
-      ) : (
+      ) : tab === "candidates" ? (
         /* 冷启动候选 tab */
         <section className="space-y-3 rounded-xl border border-border-subtle bg-surface-2/40 p-3">
           {/* 范围与 AI 开关 */}
@@ -736,6 +795,132 @@ export default function RuleEngineClient() {
               </ul>
             </div>
           ) : null}
+        </section>
+      ) : (
+        /* 审计与待审队列 tab */
+        <section className="space-y-3 rounded-xl border border-border-subtle bg-surface-2/40 p-3">
+          <div className="flex items-center gap-2">
+            <Button size="sm" variant="outline" loading={loadingAudit} onClick={loadAudit}>{translate("Refresh")}</Button>
+            {auditData?.generatedAt ? <span className="text-xs text-text-muted">{auditData.generatedAt}</span> : null}
+          </div>
+
+          {/* 汇总指标 */}
+          {auditData?.totals ? (
+            <div className="grid gap-2 text-xs sm:grid-cols-2 lg:grid-cols-4">
+              <div className="rounded-lg border border-border-subtle bg-surface-1 p-2">{translate("Rules")}: {auditData.totals.rules}</div>
+              <div className="rounded-lg border border-border-subtle bg-surface-1 p-2">{translate("Active")}: {auditData.totals.active} · {translate("Decaying")}: {auditData.totals.decaying}</div>
+              <div className="rounded-lg border border-border-subtle bg-surface-1 p-2">{translate("Pending review")}: {auditData.totals.pendingReview} · {translate("Archived")}: {auditData.totals.archived}</div>
+              <div className="rounded-lg border border-border-subtle bg-surface-1 p-2">{translate("Hits")}: {auditData.totals.totalHits} · {translate("False positive rate")}: {Math.round((auditData.totals.overallFalsePositiveRate || 0) * 100)}%</div>
+            </div>
+          ) : null}
+
+          {/* 待审队列：exclude/excludeAll 等需人工确认的规则 */}
+          <div>
+            <div className="text-xs font-medium text-text-muted">{translate("Pending review queue")}</div>
+            <div className="mt-1 overflow-x-auto">
+              <table className="w-full text-left text-xs text-text-main">
+                <thead className="text-text-muted">
+                  <tr>
+                    <th className="px-2 py-1">{translate("Provider")}</th>
+                    <th className="px-2 py-1">{translate("Category")}</th>
+                    <th className="px-2 py-1">{translate("Action")}</th>
+                    <th className="px-2 py-1">{translate("Match conditions")}</th>
+                    <th className="px-2 py-1">{translate("Source")}</th>
+                    <th className="px-2 py-1">{translate("Actions")}</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {(auditData?.reviewQueue || []).length === 0 ? (
+                    <tr><td colSpan={6} className="px-2 py-3 text-center text-text-muted">{loadingAudit ? translate("Loading…") : translate("No pending review rules")}</td></tr>
+                  ) : auditData.reviewQueue.map((rule) => (
+                    <tr key={rule.ruleId} className="border-t border-border-subtle/50">
+                      <td className="px-2 py-1">{rule.provider || "-"}</td>
+                      <td className="px-2 py-1">{rule.category || "-"}</td>
+                      <td className="px-2 py-1">{rule.action || "-"}</td>
+                      <td className="px-2 py-1"><code className="text-[11px]">{JSON.stringify(rule.match)}</code></td>
+                      <td className="px-2 py-1">{rule.source || "-"}</td>
+                      <td className="px-2 py-1">
+                        <div className="flex gap-1">
+                          <Button size="xs" variant="primary" loading={reviewBusyId === rule.ruleId} onClick={() => reviewRule(rule.ruleId, "active")}>{translate("Approve")}</Button>
+                          <Button size="xs" variant="danger" loading={reviewBusyId === rule.ruleId} onClick={() => reviewRule(rule.ruleId, "archived")}>{translate("Reject")}</Button>
+                        </div>
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          </div>
+
+          {/* 高命中规则审计 */}
+          <div>
+            <div className="text-xs font-medium text-text-muted">{translate("Top hit rules")}</div>
+            <div className="mt-1 overflow-x-auto">
+              <table className="w-full text-left text-xs text-text-main">
+                <thead className="text-text-muted">
+                  <tr>
+                    <th className="px-2 py-1">{translate("Provider")}</th>
+                    <th className="px-2 py-1">{translate("Category")}</th>
+                    <th className="px-2 py-1">{translate("Action")}</th>
+                    <th className="px-2 py-1">{translate("Status")}</th>
+                    <th className="px-2 py-1">{translate("Hits")}</th>
+                    <th className="px-2 py-1">{translate("False positives")}</th>
+                    <th className="px-2 py-1">{translate("False positive rate")}</th>
+                    <th className="px-2 py-1">{translate("Last hit")}</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {(auditData?.topHits || []).length === 0 ? (
+                    <tr><td colSpan={8} className="px-2 py-3 text-center text-text-muted">{loadingAudit ? translate("Loading…") : translate("No rules found")}</td></tr>
+                  ) : auditData.topHits.map((rule) => (
+                    <tr key={rule.ruleId} className="border-t border-border-subtle/50">
+                      <td className="px-2 py-1">{rule.provider || "-"}</td>
+                      <td className="px-2 py-1">{rule.category || "-"}</td>
+                      <td className="px-2 py-1">{rule.action || "-"}</td>
+                      <td className="px-2 py-1">{translate(rule.status || "-")}</td>
+                      <td className="px-2 py-1">{rule.hitCount ?? 0}</td>
+                      <td className="px-2 py-1">{rule.falsePositiveCount ?? 0}</td>
+                      <td className="px-2 py-1">{Math.round((rule.falsePositiveRate || 0) * 100)}%</td>
+                      <td className="px-2 py-1">{rule.lastHitAt || "-"}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          </div>
+
+          {/* 未知签名队列 */}
+          <div>
+            <div className="text-xs font-medium text-text-muted">{translate("Unknown signature queue")}</div>
+            {(auditData?.unknownSignatures || []).length === 0 ? (
+              <div className="mt-1 text-xs text-text-muted">{loadingAudit ? translate("Loading…") : translate("No unknown signatures")}</div>
+            ) : (
+              <div className="mt-1 max-h-60 overflow-auto">
+                <table className="w-full text-left text-[11px] text-text-main">
+                  <thead className="sticky top-0 bg-surface-2 text-text-muted">
+                    <tr>
+                      <th className="px-2 py-1">{translate("Signature")}</th>
+                      <th className="px-2 py-1">{translate("Provider")}</th>
+                      <th className="px-2 py-1">{translate("Count")}</th>
+                      <th className="px-2 py-1">{translate("Queue status")}</th>
+                      <th className="px-2 py-1">{translate("Last seen")}</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {auditData.unknownSignatures.map((item) => (
+                      <tr key={item.signature} className="border-t border-border-subtle/50">
+                        <td className="px-2 py-1 font-mono">{item.signature}</td>
+                        <td className="px-2 py-1">{item.provider || "-"}</td>
+                        <td className="px-2 py-1">{item.count ?? 0}</td>
+                        <td className="px-2 py-1">{item.queueStatus || "-"}</td>
+                        <td className="px-2 py-1">{item.lastSeen || "-"}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            )}
+          </div>
         </section>
       )}
     </div>
