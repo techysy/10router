@@ -232,13 +232,26 @@ export function recordModelRateLimit(model, details = {}) {
   // 指数退避（完全无线索时的防御），首次 baseSeconds 起步。
   const exponent = Math.min(10, consecutive - 1);
   const backoffMs = policy.baseSeconds * 1000 * Math.pow(policy.backoffMultiplier, exponent);
-  // 明确的"优先级覆盖"链——不是 Math.max 取最大值：
-  // Retry-After（已封顶 retryAfterMax）> 账号锁绝对时长（走 maxSeconds 封顶）
-  // > 账号锁相对时长 > 指数退避
-  // 这样短 Retry-After 不会被高 consecutive 的退避盖过，长账号锁不会被 Retry-After 顶掉。
+  // 明确的"优先级+max"链——不再是纯覆盖：
+  // 评审第四轮 P0-2：账号锁绝对时长（resetsAtMs）是内部强信号，不应被上游短 Retry-After 覆盖。
+  // 两者同时存在时取 Math.max(Retry-After 封顶后, 账号锁剩余)，source 标实际决定者。
+  // Retry-After（封顶 retryAfterMax）+250ms 抖动 vs 账号锁绝对时长（maxSeconds 封顶，无抖动）
+  // > 账号锁相对时长（fallbackMs）
+  // > 指数退避（完全无线索时的防御）
   let source;
   let baseRequestedMs;
-  if (retryAfterMs > 0) {
+  if (retryAfterMs > 0 && lockUntilMs > 0) {
+    // 两者同时存在：取较大值，source 标 Retry-After（它有明确来源）+ 备注实际决定者。
+    const retryRequested = retryAfterMs + 250;
+    if (retryRequested >= lockUntilMs) {
+      source = "retry_after";
+      baseRequestedMs = retryRequested;
+    } else {
+      // 账号锁更长：source 标 account_lock_until，但 Retry-After 头仍存在——两者合并取长。
+      source = "account_lock_until";
+      baseRequestedMs = lockUntilMs;
+    }
+  } else if (retryAfterMs > 0) {
     source = "retry_after";
     baseRequestedMs = retryAfterMs + 250;             // +250ms 抖动，独立于 retryAfterMax
   } else if (lockUntilMs > 0) {
@@ -258,19 +271,23 @@ export function recordModelRateLimit(model, details = {}) {
   // 本次是否有明确的冷却来源：明确信号可以打断上一次过长的冷却窗口。
   // 注意 respectRetryAfter=false 时 retryAfterMs=0，hasExplicitSignal 只看账号锁。
   const hasExplicitSignal = source !== "backoff";
-  // 本次触发的错误类别（record 字段名 lastCategory，不是 category——评审 P0 字段名 bug）。
+  // 本次触发的错误类别（record 字段名 lastCategory，不是 category——评审第二轮 P0 字段名 bug）。
   const latestCategory = String(details.category || "");
   const prevCategory = String(previous?.lastCategory || "");
-  // 跨类别一律不截断（评审第二轮建议的保守策略）：
-  // 冷却键是 provider（覆盖多个模型），不同错误类别（quota vs rate_limit）是正交问题，
-  // 短 quota 信号不代表上游频率限制已恢复，短 rate_limit 信号也不代表额度已恢复。
-  // 同类别但跨模型可以截断（lastModel 约束 + 空 category 保守处理）。
-  const crossCategory = !!prevCategory && !!latestCategory && prevCategory !== latestCategory;
-  const crossModel = !!previous?.lastModel && model !== previous.lastModel && prevCategory && latestCategory;
+  // 跨类别一律不截断（评审第二轮：冷却键是 provider 覆盖多个模型，不同错误类别正交）。
+  // 评审第四轮 P0-4：一方 category 为空（未知）时保守不截断；
+  // 双方都为空（测试场景）时放行截断——无法判断不相同。
+  const hasPrev = !!prevCategory;
+  const hasLatest = !!latestCategory;
+  // 一方有一方没有 → 跨类别（保守挡）；双方都有但不同 → 跨类别；双方都有且相同 → 允许截断。
+  const crossCategory = (hasPrev !== hasLatest) || (hasPrev && hasLatest && prevCategory !== latestCategory);
+  // 同类别但跨模型：模型 B 的短信号不代表模型 A 已恢复，也不允许截断（评审第四轮 P0-3）。
+  const crossModel = !!previous?.lastModel && model !== previous.lastModel;
+  // 截断生效条件：明确信号 + 真的更短 + 同类别（两者都非空且相等）+ 同模型。
   const canTruncate = hasExplicitSignal
     && currentTime + cooldownMs < prevUntil
-    && !crossCategory          // 跨类别一律不截断
-    && !(crossModel && !prevCategory); // 跨模型 + 上一次 category 为空时也不截断（保守）
+    && !crossCategory
+    && !crossModel;
   // 截断生效时取本次新冷却；否则取最晚值延长或保持。
   const candidateUntil = canTruncate
     ? currentTime + cooldownMs
