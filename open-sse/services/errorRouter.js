@@ -87,16 +87,21 @@ function resolveCooldownConfig(runtime, rule, normalized, category) {
   return getDefaultCooldownConfig(category);
 }
 
-// 计算 avoid/exclude/pause 类规则的剩余冷却时长：按规则 TTL 计算，缺省 24h，封顶 24h。
+// 计算 avoid/exclude/pause 类规则的剩余冷却时长：按规则 TTL 计算，缺省 24h，封顶 maxTtl 与 24h。
 function computeRuleBlockMs(rule, nowMs) {
   // 规则激活时间。
   const activatedMs = Date.parse(rule?.activatedAt || rule?.createdAt || "");
+  // 规则创建时间，用于 maxTtl 绝对上限。
+  const createdMs = Date.parse(rule?.createdAt || "");
   // TTL 缺省 24 小时。
   const ttlMs = Number(rule?.ttlMs) > 0 ? Number(rule.ttlMs) : AVOID_DEFAULT_TTL_MS;
   // 有激活时间时按剩余 TTL 计算。
   const remaining = Number.isFinite(activatedMs) ? activatedMs + ttlMs - nowMs : ttlMs;
+  // maxTtl 是绝对上限：命中续期不能突破它。
+  const maxTtlMs = Number(rule?.maxTtlMs) > 0 ? Number(rule.maxTtlMs) : ttlMs;
+  const remainingByMax = Number.isFinite(createdMs) ? createdMs + maxTtlMs - nowMs : remaining;
   // 至少 1 秒，最多 24 小时。
-  return Math.min(AVOID_DEFAULT_TTL_MS, Math.max(1000, Math.round(remaining)));
+  return Math.min(AVOID_DEFAULT_TTL_MS, Math.max(1000, Math.round(Math.min(remaining, remainingByMax))));
 }
 
 // 请求路径同步评估一次上游错误：返回匹配结果与冷却决策，并写入供应商级冷却；任何异常 fail-open。

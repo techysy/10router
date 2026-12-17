@@ -102,16 +102,17 @@ describe("runColdStartJob", () => {
     expect(result.stats.normalizedEvents).toBe(16);
     expect(result.stats.distinctSignatures).toBe(3);
     expect(result.stats.duplicates).toBe(13);
-    // 模板写 1 条，限流跳过 1 条，未知失败 1 条。
+    // 模板写 1 条，限流也写 1 条 cooldown，未知失败 1 条。
     expect(result.stats.templateRules).toBe(1);
     expect(result.stats.skippedRateLimit).toBe(1);
+    expect(result.stats.cooldownRules).toBe(1);
     expect(result.stats.failed).toBe(1);
     expect(result.stats.passed).toBe(1);
     expect(result.stats.cooldownOnly).toBe(1);
     expect(result.stats.unknownSignatures).toHaveLength(1);
     expect(result.stats.unknownSignatures[0].signature).toContain("i am a teapot");
-    // 只写授权失败规则，不写候选。
-    expect(deps.persistRule).toHaveBeenCalledTimes(1);
+    // 授权失败与限流各写一条规则，不写候选。
+    expect(deps.persistRule).toHaveBeenCalledTimes(2);
     expect(deps.persistRule.mock.calls[0][0]).toEqual(expect.objectContaining({ provider: "qoder-cn", category: "auth_or_forbidden", action: "cooldown" }));
     expect(deps.saveRuleCandidate).not.toHaveBeenCalled();
     // 每条日志都留下分析记录：2 条非错误、13 条重复、1 条写规则、1 条限流、1 条未知。
@@ -121,7 +122,7 @@ describe("runColdStartJob", () => {
     expect(rows.filter((row) => row.result === "skipped_not_error")).toHaveLength(2);
     expect(rows.filter((row) => row.result === "skipped_duplicate")).toHaveLength(13);
     expect(rows.find((row) => row.category === "auth_or_forbidden").result).toBe("rule_created");
-    expect(rows.find((row) => row.category === "quota_exhausted").result).toBe("skipped_rate_limit");
+    expect(rows.find((row) => row.category === "quota_exhausted").result).toBe("rule_created");
     expect(rows.find((row) => row.signature?.includes("teapot")).result).toBe("skipped_no_model");
     // 非慢性限流不写 cooldown 配置。
     expect(deps.setCooldownConfig).not.toHaveBeenCalled();

@@ -6,7 +6,6 @@ import { matchTemplate } from "./ruleTemplates.js";
 import { buildInductionPrompt, parseInductionJson, validateInductionOutput } from "./ruleInduction.js";
 import { callAnalysisModel, resolveAnalysisModelConfig } from "./analysisModelClient.js";
 import { consumeAiDailyQuota, DEFAULT_AI_DAILY_LIMIT } from "./aiInductionQuota.js";
-import { isRateLimitCategory } from "./ruleCategories.js";
 import { persistAutoRule } from "./autoRuleWriter.js";
 import { formatRuleEngineLine } from "./ruleEngineLog.js";
 import { insertAnalysisRecord } from "./analysisRecordRepository.js";
@@ -117,6 +116,17 @@ function buildContext(input = {}, nowMs = Date.now()) {
   return { normalized, samples, nowMs };
 }
 
+// 把上游 Retry-After / resetAt 换算成冷却窗口；没有明确信号时返回 0 交给类别默认。
+function resolveRateLimitTtlMs(normalized = {}, nowMs = Date.now()) {
+  // 上游可能给出相对秒数或绝对时间。
+  const retryAfterMs = Number(normalized.extracted?.retryAfterMs) || 0;
+  const resetAtMs = Number(normalized.extracted?.resetAtMs) || 0;
+  // 绝对时间换算成剩余毫秒。
+  const resetDeltaMs = resetAtMs > nowMs ? resetAtMs - nowMs : 0;
+  // 取较强的信号。
+  return Math.max(retryAfterMs, resetDeltaMs);
+}
+
 // 执行一次解析：模板 → AI → 写规则；所有分支都返回可记录的结果。
 async function runParse(input, deps) {
   // 当前时间。
@@ -143,16 +153,14 @@ async function runParse(input, deps) {
     signature: normalized.signature,
   });
   if (template) {
-    // 限流类只驱动冷却，不生成持久规则。
-    if (isRateLimitCategory(template.category)) {
-      return { ok: true, skipped: "rate_limit", result: "skipped_rate_limit", source: "template", category: template.category, action: template.action, ...base };
-    }
-    // 写入模板规则。
+    // 写入模板规则；限流类同样落 cooldown 规则，写入后立即刷新运行时。
     const saved = await (deps.persistRule || persistAutoRule)({
       ...template,
       provider: normalized.providerCanonical,
       signature: normalized.signature,
       source: "template",
+      // 上游明确恢复时间优先，其余在写入层按类别封顶。
+      ttlMs: resolveRateLimitTtlMs(normalized, nowMs),
     }, { source: "template", now: new Date(nowMs).toISOString(), upsertRule: deps.upsertRule, refreshRuntime: deps.refreshRuntime });
     // 返回写入结果。
     return {
@@ -195,10 +203,7 @@ async function runParse(input, deps) {
   if (!validated.ok) {
     return { ok: false, skipped: "invalid_output", result: "invalid_ai_output", reason: validated.errors.join(","), aiModel: modelResult.model || null, durationMs: Date.now() - startedAt, ...base };
   }
-  // AI 判定为限流类时不生成持久规则。
-  if (isRateLimitCategory(validated.rule.category)) {
-    return { ok: true, skipped: "rate_limit", result: "skipped_rate_limit", source: "auto", category: validated.rule.category, action: validated.rule.action, aiModel: modelResult.model || null, durationMs: Date.now() - startedAt, ...base };
-  }
+  // AI 判定为限流类时同样写入带 TTL 的 cooldown 规则，立即进入请求路径。
   // 写入 AI 规则（同 ruleKey 覆盖）。
   const saved = await (deps.persistRule || persistAutoRule)({
     provider: normalized.providerCanonical,
@@ -210,6 +215,8 @@ async function runParse(input, deps) {
     extract: validated.rule.extract,
     reason: validated.rule.reason,
     source: "auto",
+    // 限流类别按上游恢复时间起算，其余类别忽略该值。
+    ttlMs: resolveRateLimitTtlMs(normalized, nowMs),
   }, { source: "auto", now: new Date(nowMs).toISOString(), upsertRule: deps.upsertRule, refreshRuntime: deps.refreshRuntime });
   // 返回最终结果，包含 token 用量供上层记录。
   return {

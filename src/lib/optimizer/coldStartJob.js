@@ -378,6 +378,7 @@ async function processColdStartJob({ jobId, params, options, deps, nowIso }) {
       templateRules: 0,
       aiRules: 0,
       skippedRateLimit: 0,
+      cooldownRules: 0,
       failed: 0,
       candidateCount: 0,
       passed: 0,
@@ -395,7 +396,7 @@ async function processColdStartJob({ jobId, params, options, deps, nowIso }) {
     for (const group of pendingGroups) {
       // 模板优先匹配。
       const template = matchTemplate({ providerCanonical: group.provider, status: group.status, rawText: group.samples.join("\n"), signature: group.signature });
-      // 模板命中：限流类只校准冷却，其余直接写规则。
+      // 模板命中：限流类也写 cooldown 规则，同时保留慢性限流校准。
       if (template) {
         if (isRateLimitCategory(template.category)) {
           // 评估慢性限流并写入冷却校准。
@@ -404,10 +405,27 @@ async function processColdStartJob({ jobId, params, options, deps, nowIso }) {
             await deps.setCooldownConfig(calibration);
             stats.cooldownCalibrations.push({ provider: calibration.provider, category: calibration.category, baseSeconds: calibration.baseSeconds });
           }
+          // 写入带 TTL 的 cooldown 规则；慢性限流用校准后的基础时长。
+          const saved = await deps.persistRule({
+            ...template,
+            provider: group.provider,
+            signature: group.signature,
+            source: "template",
+            ttlMs: calibration ? Number(calibration.baseSeconds) * 1000 : 0,
+          }, { source: "template", now: nowIso, upsertRule: deps.upsertRule, refreshRuntime: deps.refreshRuntime });
+          if (saved?.ok) stats.cooldownRules += 1;
+          else stats.failed += 1;
           stats.skippedRateLimit += 1;
           stats.cooldownOnly += 1;
-          outcomeBySignature.set(group.signature, { stage: "template", result: "skipped_rate_limit", reason: "rate_limit_category", category: template.category, action: "cooldown" });
-          console.log(formatRuleEngineLine("ANALYZE_CANDIDATE", { jobId, provider: group.provider, category: template.category, action: "cooldown", source: "template", verdict: "skipped_rate_limit" }));
+          outcomeBySignature.set(group.signature, {
+            stage: "template",
+            result: saved?.ok ? (saved.action === "updated" ? "rule_updated" : "rule_created") : "error",
+            reason: saved?.ok ? null : (saved?.reason || "rule_write_failed"),
+            ruleId: saved?.rule?.ruleId || null,
+            category: template.category,
+            action: "cooldown",
+          });
+          console.log(formatRuleEngineLine("ANALYZE_CANDIDATE", { jobId, provider: group.provider, category: template.category, action: "cooldown", source: "template", verdict: saved?.ok ? (saved.action || "created") : "error" }));
           continue;
         }
         // 写入模板规则。
@@ -458,17 +476,33 @@ async function processColdStartJob({ jobId, params, options, deps, nowIso }) {
         console.log(formatRuleEngineLine("ANALYZE_CANDIDATE", { jobId, provider: group.provider, category: "unknown", source: "auto", verdict: ai.reason }));
         continue;
       }
-      // AI 判定为限流类时同样只做冷却校准。
+      // AI 判定为限流类时同样写 cooldown 规则，保留慢性校准。
       if (isRateLimitCategory(ai.candidate.category)) {
         const calibration = evaluateChronicCooldown(group, ai.candidate.category, nowIso);
         if (calibration) {
           await deps.setCooldownConfig(calibration);
           stats.cooldownCalibrations.push({ provider: calibration.provider, category: calibration.category, baseSeconds: calibration.baseSeconds });
         }
+        const saved = await deps.persistRule({
+          ...ai.candidate,
+          ttlMs: calibration ? Number(calibration.baseSeconds) * 1000 : 0,
+        }, { source: "auto", now: nowIso, upsertRule: deps.upsertRule, refreshRuntime: deps.refreshRuntime });
+        if (saved?.ok) stats.cooldownRules += 1;
+        else stats.failed += 1;
         stats.skippedRateLimit += 1;
         stats.cooldownOnly += 1;
-        outcomeBySignature.set(group.signature, { stage: "ai", result: "skipped_rate_limit", reason: "rate_limit_category", category: ai.candidate.category, action: "cooldown", aiModel: ai.aiModel || null, promptTokens: ai.promptTokens ?? null, completionTokens: ai.completionTokens ?? null });
-        console.log(formatRuleEngineLine("ANALYZE_CANDIDATE", { jobId, provider: group.provider, category: ai.candidate.category, action: "cooldown", source: "auto", verdict: "skipped_rate_limit" }));
+        outcomeBySignature.set(group.signature, {
+          stage: "ai",
+          result: saved?.ok ? (saved.action === "updated" ? "rule_updated" : "rule_created") : "error",
+          reason: saved?.ok ? null : (saved?.reason || "rule_write_failed"),
+          ruleId: saved?.rule?.ruleId || null,
+          category: ai.candidate.category,
+          action: "cooldown",
+          aiModel: ai.aiModel || null,
+          promptTokens: ai.promptTokens ?? null,
+          completionTokens: ai.completionTokens ?? null,
+        });
+        console.log(formatRuleEngineLine("ANALYZE_CANDIDATE", { jobId, provider: group.provider, category: ai.candidate.category, action: "cooldown", source: "auto", verdict: saved?.ok ? (saved.action || "created") : "error" }));
         continue;
       }
       // 写入 AI 规则。

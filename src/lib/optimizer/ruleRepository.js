@@ -125,13 +125,15 @@ export async function upsertRule(input = {}) {
       confidence: input.confidence !== undefined ? Number(input.confidence) : existing.confidence,
       status: input.status || existing.status,
       source: input.source || existing.source,
+      // 新信号覆盖时重新起算 TTL；未提供时保留原激活时间。
+      activatedAt: input.activatedAt || existing.activatedAt || now,
       now,
       id: existing.id,
     };
     // 写回更新。
     db.run(
-      `UPDATE optimizerActions SET matchJson = ?, extractJson = ?, decayJson = ?, evidenceJson = ?, weight = ?, ttlMs = ?, maxTtlMs = ?, confidence = ?, status = ?, source = ?, version = version + 1, updatedAt = ? WHERE id = ?`,
-      [next.matchJson, next.extractJson, next.decayJson, next.evidenceJson, next.weight, next.ttlMs, next.maxTtlMs, next.confidence, next.status, next.source, next.now, next.id],
+      `UPDATE optimizerActions SET matchJson = ?, extractJson = ?, decayJson = ?, evidenceJson = ?, weight = ?, ttlMs = ?, maxTtlMs = ?, confidence = ?, status = ?, source = ?, activatedAt = ?, version = version + 1, updatedAt = ? WHERE id = ?`,
+      [next.matchJson, next.extractJson, next.decayJson, next.evidenceJson, next.weight, next.ttlMs, next.maxTtlMs, next.confidence, next.status, next.source, next.activatedAt, next.now, next.id],
     );
     // 读取更新后的规则。
     const updated = mapRule(db.get(`SELECT * FROM optimizerActions WHERE id = ?`, [existing.id]));
