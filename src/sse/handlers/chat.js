@@ -25,7 +25,7 @@ import { handleComboChat, handleFusionChat, detectRequiredCapabilities } from "o
 import { runRouterDecision } from "./comboRouter.js";
 import { maybeCompactChatBody } from "../services/autoCompact.js";
 import { augmentModelsWithCapacityAdapter, withCapacityAdapterStripping, getActiveAdapterStrategy } from "open-sse/services/capacityAdapter.js";
-import { optimizeCandidates } from "../services/optimizerRuntime.js";
+import { optimizeCandidates, readAccountLocks } from "../services/optimizerRuntime.js";
 import { buildRateLimitCoolingResponse } from "open-sse/services/modelRateLimitCooldown.js";
 import { handleBypassRequest } from "open-sse/utils/bypassHandler.js";
 import { HTTP_STATUS } from "open-sse/config/runtimeConfig.js";
@@ -158,12 +158,17 @@ async function handleChatRequest(request, clientRawRequest = null) {
     const comboStrategy = comboSpecificStrategy || settings.comboStrategy || "fallback";
     const augmentedModels = augmentModelsWithCapacityAdapter(comboModels, requiredCapabilities, settings);
     const adapterAdded = augmentedModels.filter((m) => !comboModels.includes(m));
+    // 账号锁只读标注：只在实时冷却开启时读取，失败返回空数组，不影响请求。
+    const accountLocks = settings.autoOptimizer?.rateLimitCooldownEnabled === false
+      ? []
+      : await readAccountLocks(augmentedModels);
     // 在 router 和 fallback 之前应用内存中的限流/健康策略。
     const optimized = optimizeCandidates(augmentedModels, {
       settings: settings.autoOptimizer,
       comboName: modelStr,
       kind: "combo",
       adapterModels: adapterAdded,
+      accountLocks,
       internal: optimizerInternal,
       targetCapability: optimizerCapability,
     });
@@ -349,12 +354,17 @@ async function handleSingleModelChat(body, modelStr, clientRawRequest = null, re
       const optimizerCapability = getOptimizerRequestCapability(requiredCapabilities, body);
       const augmentedModels = augmentModelsWithCapacityAdapter(comboModels, requiredCapabilities, chatSettings);
       const adapterAdded = augmentedModels.filter((m) => !comboModels.includes(m));
+      // 递归进入组合兜底时同样只读聚合账号锁，保持与顶层一致的标注。
+      const accountLocks = chatSettings.autoOptimizer?.rateLimitCooldownEnabled === false
+        ? []
+        : await readAccountLocks(augmentedModels);
       // 递归进入组合兜底时同样应用优化策略，避免绕过外层候选排序。
       const optimized = optimizeCandidates(augmentedModels, {
         settings: chatSettings.autoOptimizer,
         comboName: modelStr,
         kind: "combo",
         adapterModels: adapterAdded,
+        accountLocks,
         internal: optimizerInternal,
         targetCapability: optimizerCapability,
       });

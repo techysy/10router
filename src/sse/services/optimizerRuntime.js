@@ -2,6 +2,8 @@
 import { applyOptimizerPolicy } from "open-sse/services/optimizerPolicy.js";
 import { inspectModelRateLimits, listProviderRateLimits, normalizeRateLimitProvider } from "open-sse/services/modelRateLimitCooldown.js";
 import { beginTrace, finishTrace, record as recordTrace } from "open-sse/services/prefilterTrace.js";
+import { getModelLockUntil } from "open-sse/services/accountFallback.js";
+import * as log from "../utils/logger.js";
 import { hasUsableSiblingAccount } from "./accountSignalScope.js";
 
 // 使用 global 防止 Next.js 开发热重载产生多份状态。
@@ -85,6 +87,104 @@ export function setOptimizerRuntimeSettings(settings) {
   state.settings = settings || null;
 }
 
+// 账号锁原因文案：只用于摘要标注，不参与任何判定。
+const ACCOUNT_LOCK_REASONS = {
+  429: "繁忙",
+  403: "余额不足",
+  401: "待授权",
+};
+
+// 把候选模型拆成「供应商 + 裸模型名」：账号锁以 modelLock_<裸模型名> 落库。
+function splitCandidateModel(model) {
+  if (typeof model !== "string" || !model.trim()) return null;
+  const provider = normalizeRateLimitProvider(model);
+  if (!provider) return null;
+  const compact = model.trim().replace(/\s+/g, "");
+  const bare = compact.startsWith(`${provider}/`) ? compact.slice(provider.length + 1) : compact;
+  return bare ? { provider, model: bare } : null;
+}
+
+/**
+ * 只读：按供应商聚合账号锁状态，供前置过滤摘要标注「哪些供应商的账号全被锁」。
+ * 只读取 auth.js 已写入的 modelLock_<model> / lastError / errorCode，不写库、
+ * 不改排序、不参与候选过滤；读取失败一律返回空数组。
+ * @param {string[]} models 本次候选（provider/model 形式）
+ * @param {{ connections?: object[], now?: number }} [options] 测试可注入账号列表
+ * @returns {Promise<Array<{ provider: string, locked: number, total: number, earliestRecoveryAt: number|null, lastStatus: number|null }>>}
+ */
+export async function readAccountLocks(models = [], options = {}) {
+  const byProvider = new Map();
+  for (const model of Array.isArray(models) ? models : []) {
+    const parsed = splitCandidateModel(model);
+    if (!parsed) continue;
+    if (!byProvider.has(parsed.provider)) byProvider.set(parsed.provider, new Set());
+    byProvider.get(parsed.provider).add(parsed.model);
+  }
+  if (!byProvider.size) return [];
+  let connections = options.connections;
+  if (!Array.isArray(connections)) {
+    try {
+      const { getProviderConnections } = await import("@/lib/localDb");
+      connections = await getProviderConnections();
+    } catch {
+      // 读不到账号表时保持静默：标注是只读增强，不能影响请求。
+      return [];
+    }
+  }
+  const now = Number.isFinite(options.now) ? options.now : Date.now();
+  const entries = [];
+  for (const [provider, providerModels] of byProvider) {
+    // 只统计仍然启用的账号；停用账号不参与「是否全锁」的判断。
+    const accounts = connections.filter(
+      (conn) => conn && conn.isActive !== false && normalizeRateLimitProvider(conn.provider) === provider,
+    );
+    if (!accounts.length) continue;
+    // 账号要对本次请求涉及的所有候选模型都处于锁定期，才算不可用。
+    const locked = accounts.filter((conn) => [...providerModels].every((model) => getModelLockUntil(conn, model)));
+    if (locked.length !== accounts.length) continue;
+    // 最早恢复时间：每个账号最快能解开哪个候选模型的锁。
+    let earliest = Infinity;
+    for (const conn of locked) {
+      for (const model of providerModels) {
+        const until = getModelLockUntil(conn, model);
+        const ms = until ? new Date(until).getTime() : NaN;
+        if (Number.isFinite(ms)) earliest = Math.min(earliest, ms);
+      }
+    }
+    // 最近一次错误：取 lastErrorAt 最新的账号，用它的 HTTP 状态区分 403/429。
+    const latest = locked
+      .filter((conn) => conn.lastErrorAt)
+      .sort((a, b) => new Date(b.lastErrorAt).getTime() - new Date(a.lastErrorAt).getTime())[0] || locked[0];
+    const status = Number(latest?.errorCode);
+    entries.push({
+      provider,
+      locked: locked.length,
+      total: accounts.length,
+      earliestRecoveryAt: Number.isFinite(earliest) && earliest > now ? earliest : null,
+      lastStatus: Number.isFinite(status) ? status : null,
+    });
+  }
+  return entries;
+}
+
+/**
+ * 把账号锁条目格式化成摘要里的一段只读文案；没有全锁供应商时返回空串，
+ * 调用方据此保持原有日志行不变。
+ */
+export function formatAccountLockSegment(entries = [], nowMs) {
+  const now = Number.isFinite(nowMs) ? nowMs : Date.now();
+  const parts = (Array.isArray(entries) ? entries : [])
+    .filter((entry) => entry && entry.provider && Number(entry.total) > 0)
+    .map((entry) => {
+      const status = Number(entry.lastStatus);
+      const reason = ACCOUNT_LOCK_REASONS[status] || (Number.isFinite(status) ? `错误 ${status}` : "锁定中");
+      const remaining = entry.earliestRecoveryAt ? Math.max(1, Math.ceil((entry.earliestRecoveryAt - now) / 1000)) : null;
+      const tail = remaining ? `${remaining}s 后恢复` : "恢复时间未知";
+      return `${entry.provider}（${entry.locked}/${entry.total}，${reason}，${tail}）`;
+    });
+  return parts.length ? `账号锁：${parts.join("、")}` : "";
+}
+
 // 给长期排序结果叠加实时限流冷却；冷却模型会从实际候选中移除，而不是仅扣分。
 function applyCooldown(result, candidates, context, settings, comboAllowed) {
   // 组合需要明确授权，适配器使用独立开关；其他调用不启用候选过滤。
@@ -117,6 +217,12 @@ function applyCooldown(result, candidates, context, settings, comboAllowed) {
   // 只有冷却策略生效时才记录，避免关闭实时冷却时产生无意义的摘要。
   const traceId = beginTrace({ comboName: context.comboName, kind: context.kind });
   rateLimitPolicy.prefilterTraceId = traceId;
+  // 账号锁只读标注：与“冷却已剔除”区分开——这里只说明哪些供应商的账号全被锁，
+  // 候选数量与跳过逻辑都不变；没有全锁供应商时不输出任何内容。
+  if (context.kind === "combo") {
+    const lockSegment = formatAccountLockSegment(context.accountLocks, context.nowMs);
+    if (lockSegment) log.info("PREFILTER", `req=${traceId} ${lockSegment}`);
+  }
   // 组合以外不会进入组合循环，这里直接收尾；组合交给 combo.js 在结束时输出。
   const finishDecision = () => {
     if (context.kind !== "combo") finishTrace(traceId, { outcome: "decided" }, null);
