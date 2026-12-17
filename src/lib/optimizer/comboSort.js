@@ -1,11 +1,28 @@
-// 按分数生成组合的候选排序纯函数：分数、供应商、模型三个列可切换升降序。
-// 每个候选项都有排序值：优先显式 sortValue，其次评估 score，最后用默认分兜底。
+// 候选排序纯函数：score/provider/model 三列可切换升降序。
+// 排序值 = 100 - 能力分，小 = 优先（符合直觉正序，数字越小排越前）。
+// 例如 90 分模型 sortValue=10，60 分模型 sortValue=40 → 10 排前面。
 
-// 没有评估分且默认评分表也未命中时的兜底分；保证排序值永远非空。
-export const DEFAULT_SORT_VALUE = 60;
+// 默认能力分：无评估分模型的 fallback 分；保证排序值永远非空。
+// 注意：这是能力分，不是排序值。对应排序值 = 100 - DEFAULT_CAPABILITY_SCORE。
+export const DEFAULT_CAPABILITY_SCORE = 60;
+// 向下兼容别名；历史引用点多，暂保留不破坏。
+export const DEFAULT_SORT_VALUE = DEFAULT_CAPABILITY_SCORE;
 
 // 允许排序的列。
 export const CANDIDATE_SORT_KEYS = ["score", "provider", "model"];
+
+// 把能力分转成排序值（小=优先）；缺失时用默认能力分兜底。
+export function capabilityToSortValue(score) {
+  // 数字能力分直接转 100 - score，保留整数。
+  if (typeof score === "number" && Number.isFinite(score)) return Math.round(100 - score);
+  // 字符串能力分尝试解析后再转换。
+  if (typeof score === "string" && score.trim()) {
+    const parsed = Number(score);
+    if (Number.isFinite(parsed)) return Math.round(100 - parsed);
+  }
+  // 默认能力分 60 → 排序值 40。
+  return 100 - DEFAULT_CAPABILITY_SCORE;
+}
 
 // 读取用户手动编辑的排序值；空值和非法值不覆盖默认排序值。
 function readSortValueOverride(overrides, model) {
@@ -14,19 +31,22 @@ function readSortValueOverride(overrides, model) {
   return overrides[model];
 }
 
-// 读取候选项的排序值，缺失或非法时返回默认分。
-// overrides 是 { [model]: 手动排序值 }，只覆盖对应模型，空值回退原评分。
+// 读取候选项的排序值（小=优先）。
+// 优先级：手动覆盖 → reason.sortValue（后端已按 100 - score 计算）→ reason.score → reason.compositeScore → 默认。
 export function resolveSortValue(reason, overrides) {
-  if (!reason || typeof reason !== "object") return DEFAULT_SORT_VALUE;
-  // 手动编辑优先；预览行用 score，模型选择表用 compositeScore，最后回落到默认分。
-  for (const value of [readSortValueOverride(overrides, reason.model), reason.sortValue, reason.score, reason.compositeScore]) {
-    if (typeof value === "number" && Number.isFinite(value)) return value;
-    if (typeof value === "string" && value.trim()) {
-      const parsed = Number(value);
-      if (Number.isFinite(parsed)) return parsed;
-    }
+  // 空 reason 直接返回默认排序值 40。
+  if (!reason || typeof reason !== "object") return 100 - DEFAULT_CAPABILITY_SCORE;
+  // 手动覆盖优先；用户输入的已经是排序值语义。
+  const override = readSortValueOverride(overrides, reason.model);
+  if (override != null && override !== "") {
+    const num = Number(override);
+    if (Number.isFinite(num)) return num;
   }
-  return DEFAULT_SORT_VALUE;
+  // reason.sortValue 由后端 evaluateCandidate 计算，已是 100 - score 语义。
+  if (typeof reason.sortValue === "number" && Number.isFinite(reason.sortValue)) return reason.sortValue;
+  // reason.score / compositeScore 是能力分，要转成排序值。
+  const rawScore = reason.score ?? reason.compositeScore;
+  return capabilityToSortValue(rawScore);
 }
 
 // 给 UI 候选数据补非空 sortValue；候选表、排序和生成顺序共用这个字段。
@@ -35,12 +55,14 @@ export function withCandidateSortValue(candidate) {
 }
 
 // 点击同一列切换升降序，点击新列时使用该列的默认方向。
+// score 列默认升序（小=优先 → 好的模型排前，直觉正序）。
 export function nextSortState(current, key) {
   const activeKey = CANDIDATE_SORT_KEYS.includes(key) ? key : "score";
   if (current?.key === activeKey) {
     return { key: activeKey, direction: current.direction === "asc" ? "desc" : "asc" };
   }
-  return { key: activeKey, direction: activeKey === "score" ? "desc" : "asc" };
+  // score 默认升序（排序值小=好=前）；文本列默认升序。
+  return { key: activeKey, direction: "asc" };
 }
 
 // 模型标识用于最终兜底排序。
@@ -63,13 +85,15 @@ function manualOrderValue(reason, manualOrder) {
 
 // 返回排序后的新数组，不修改入参；同值时按手动序号和原索引保持稳定。
 // sortValueOverrides 用于预览中用户手动编辑的排序值，优先于候选自身评分。
-export function sortCandidateReasons(reasons, key = "score", direction = "desc", manualOrder = {}, sortValueOverrides = null) {
+export function sortCandidateReasons(reasons, key = "score", direction = "asc", manualOrder = {}, sortValueOverrides = null) {
   const list = Array.isArray(reasons) ? reasons : [];
+  // 升序 = 小的排前 = sortValue 小（好模型）在前。
   const ascending = direction === "asc";
   return list
     .map((reason, index) => ({ reason, index }))
     .sort((left, right) => {
       let compared = 0;
+      // 文本列：按供应商或模型名字典序，direction 决定升降。
       if (key === "provider") {
         compared = providerLabel(left.reason).localeCompare(providerLabel(right.reason));
         if (!ascending) compared = -compared;
@@ -77,14 +101,15 @@ export function sortCandidateReasons(reasons, key = "score", direction = "desc",
         compared = modelLabel(left.reason).localeCompare(modelLabel(right.reason));
         if (!ascending) compared = -compared;
       } else {
+        // score 列：ascending=true 时升序（小=前），direction 语义直接对齐。
         compared = ascending
           ? resolveSortValue(left.reason, sortValueOverrides) - resolveSortValue(right.reason, sortValueOverrides)
           : resolveSortValue(right.reason, sortValueOverrides) - resolveSortValue(left.reason, sortValueOverrides);
       }
       if (compared) return compared;
-      // 供应商/模型同列时，分数仍从高到低作为次级排序。
+      // 供应商/模型同列时，排序值小（好模型）作为次级排序，始终升序。
       if (key !== "score") {
-        compared = resolveSortValue(right.reason, sortValueOverrides) - resolveSortValue(left.reason, sortValueOverrides);
+        compared = resolveSortValue(left.reason, sortValueOverrides) - resolveSortValue(right.reason, sortValueOverrides);
         if (compared) return compared;
       }
       // 手动序号只在同分时生效，序号小者在前。
@@ -98,15 +123,17 @@ export function sortCandidateReasons(reasons, key = "score", direction = "desc",
     .map((entry) => entry.reason);
 }
 
-// 生成预览和最终保存的统一顺序：按排序值从高到低，同分保持传入名单的原始顺序。
+// 生成预览和最终保存的统一顺序：按排序值从小到大（小=优先），同分保持传入名单的原始顺序。
 // sortValues 是 { [model]: number }，通常由预览行的默认排序值和手动编辑值合并而成。
 export function sortModelIdsBySortValue(models, sortValues = {}) {
   const list = Array.isArray(models) ? models : [];
   return list
     .map((model, index) => ({ model, index, value: resolveSortValue({ model }, sortValues) }))
     .sort((left, right) => {
-      const compared = right.value - left.value;
+      // 升序：排序值小（好模型）排前。
+      const compared = left.value - right.value;
       if (compared) return compared;
+      // 同分保持原始输入顺序稳定。
       return left.index - right.index;
     })
     .map((entry) => entry.model);

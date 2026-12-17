@@ -991,11 +991,12 @@ describe("optimizer panel", () => {
     const list = container.querySelector("[data-preview-list]");
     const sortInputs = () => [...list.querySelectorAll('input[aria-label="排序值"]')];
     const visibleOrder = () => sortInputs().map((input) => input.closest(".rounded-lg").querySelector("span[title]")?.getAttribute("title"));
-    // 输入框默认值：有评估分用真实分，没有评估分显示 60，不再为空占位。
-    expect(sortInputs().map((input) => input.value)).toEqual(["85", "60"]);
+    // 输入框显示排序值（= 100 - 能力分，小=优先）：p/a(85分)→15，p/b(无分默认60分)→40。
+    expect(sortInputs().map((input) => input.value)).toEqual(["15", "40"]);
+    // 默认 asc 方向：小的排前 → 15(p/a) < 40(p/b) → p/a 在前。
     expect(visibleOrder()).toEqual(["p/a", "p/b"]);
-    // 手动把无评估分模型改为 90，预览立即按降序重排。
-    await setInputValue(sortInputs()[1], "90");
+    // 手动把 p/b 排序值改小到 5（比 p/a 的 15 还小 → 排到最前）。
+    await setInputValue(sortInputs()[1], "5");
     expect(visibleOrder()).toEqual(["p/b", "p/a"]);
     // 创建请求沿用同一份排序值和顺序。
     await act(async () => buttonByText("创建为新组合").click());
@@ -1003,7 +1004,7 @@ describe("optimizer panel", () => {
     const create = fetchMock.mock.calls.find(([, options]) => options.method === "POST" && JSON.parse(options.body).mode === "create");
     const body = JSON.parse(create[1].body);
     expect(body.selectedModels).toEqual(["p/b", "p/a"]);
-    expect(body.sortValues).toMatchObject({ "p/a": 85, "p/b": 90 });
+    expect(body.sortValues).toMatchObject({ "p/a": 15, "p/b": 5 });
   });
 
   it("供应商全选遵循每供应商上限并显示已选 N/上限", async () => {
