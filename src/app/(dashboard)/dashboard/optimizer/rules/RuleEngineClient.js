@@ -6,6 +6,7 @@ import Link from "next/link";
 import Button from "@/shared/components/Button";
 import Toggle from "@/shared/components/Toggle";
 import { translate as translateRuntime, onLocaleChange } from "@/i18n/runtime";
+import { buildRuleLifecycleView } from "@/lib/optimizer/ruleLifecycle.js";
 
 // 词典翻译包装：使用优化器独立语言包。
 function translate(text) {
@@ -112,6 +113,12 @@ export default function RuleEngineClient() {
   const [loadingAudit, setLoadingAudit] = useState(false);
   // 正在处理的待审规则 id。
   const [reviewBusyId, setReviewBusyId] = useState(null);
+  // traceId 时间线查询输入。
+  const [traceIdInput, setTraceIdInput] = useState("");
+  // traceId 时间线结果。
+  const [traceData, setTraceData] = useState(null);
+  // traceId 时间线加载状态。
+  const [loadingTrace, setLoadingTrace] = useState(false);
 
   // 监听语言切换事件，实时刷新翻译。
   useEffect(() => {
@@ -462,6 +469,29 @@ export default function RuleEngineClient() {
       .finally(() => setReplaying(false));
   };
 
+  // 查询 traceId 时间线（错误事件 + 相关日志行）。
+  const loadTrace = () => {
+    // 去除首尾空白。
+    const traceId = String(traceIdInput || "").trim();
+    // 空值提示。
+    if (!traceId) {
+      setMessage(translate("traceId is required"));
+      return;
+    }
+    setLoadingTrace(true);
+    setTraceData(null);
+    // 请求时间线接口。
+    fetch(`/api/optimizer/rules/trace?traceId=${encodeURIComponent(traceId)}`)
+      .then((response) => response.json().then((data) => ({ ok: response.ok, data })))
+      .then(({ ok, data }) => {
+        // 写入结果或错误提示。
+        if (ok && data.ok) setTraceData(data);
+        else setMessage(data.error || translate("Failed to load trace timeline"));
+      })
+      .catch(() => setMessage(translate("Failed to load trace timeline")))
+      .finally(() => setLoadingTrace(false));
+  };
+
   // 计算 TTL 剩余文本。
   const formatRemaining = (rule) => {
     // 时间戳尚未初始化时返回占位符。
@@ -512,6 +542,7 @@ export default function RuleEngineClient() {
         <Button size="sm" variant={tab === "rules" ? "primary" : "outline"} onClick={() => setTab("rules")}>{translate("Rules")}</Button>
         <Button size="sm" variant={tab === "candidates" ? "primary" : "outline"} onClick={() => setTab("candidates")}>{translate("Cold-start Candidates")}</Button>
         <Button size="sm" variant={tab === "audit" ? "primary" : "outline"} onClick={() => setTab("audit")}>{translate("Audit & Review")}</Button>
+        <Button size="sm" variant={tab === "trace" ? "primary" : "outline"} onClick={() => setTab("trace")}>{translate("Trace Timeline")}</Button>
       </div>
 
       {/* 规则列表 tab */}
@@ -627,6 +658,31 @@ export default function RuleEngineClient() {
                       <td colSpan={10} className="px-2 pb-2">
                         {ruleDetail ? (
                           <div className="space-y-2 rounded-lg border border-border-subtle bg-surface-1 p-2">
+                            {/* 生命周期只读状态机：展示当前状态、到达时间与允许迁移 */}
+                            {(() => {
+                              // 计算只读状态机视图。
+                              const lifecycle = buildRuleLifecycleView(ruleDetail.rule || {}, ruleDetail.events || []);
+                              // 渲染状态流。
+                              return (
+                                <div>
+                                  <div className="text-xs font-medium text-text-muted">{translate("Lifecycle state machine")}</div>
+                                  <div className="mt-1 flex flex-wrap items-center gap-1 text-[11px]">
+                                    {lifecycle.states.map((item, index) => (
+                                      <span key={item.state} className="flex items-center gap-1">
+                                        {index > 0 ? <span className="text-text-muted">→</span> : null}
+                                        <span className={`rounded border px-1.5 py-0.5 ${item.current ? "border-brand-500 bg-brand-500/10 font-medium text-text-main" : item.reached ? "border-border-subtle bg-surface-2 text-text-main" : "border-border-subtle/60 text-text-muted"}`}>
+                                          {translate(item.state)}
+                                          {item.timestamp ? <span className="ml-1 text-text-muted">{item.timestamp}</span> : null}
+                                        </span>
+                                      </span>
+                                    ))}
+                                  </div>
+                                  <div className="mt-1 text-[11px] text-text-muted">
+                                    {translate("Allowed transitions")}: {lifecycle.transitions.length ? lifecycle.transitions.map((item) => `${item.to}(${item.trigger})`).join(" / ") : translate("None")}
+                                  </div>
+                                </div>
+                              );
+                            })()}
                             <div className="grid gap-2 md:grid-cols-3">
                               <div>
                                 <div className="font-medium text-text-muted">{translate("Match conditions")}</div>
@@ -796,7 +852,7 @@ export default function RuleEngineClient() {
             </div>
           ) : null}
         </section>
-      ) : (
+      ) : tab === "audit" ? (
         /* 审计与待审队列 tab */
         <section className="space-y-3 rounded-xl border border-border-subtle bg-surface-2/40 p-3">
           <div className="flex items-center gap-2">
@@ -921,6 +977,70 @@ export default function RuleEngineClient() {
               </div>
             )}
           </div>
+        </section>
+      ) : (
+        /* traceId 时间线 tab */
+        <section className="space-y-3 rounded-xl border border-border-subtle bg-surface-2/40 p-3">
+          <div className="flex flex-wrap items-center gap-2">
+            <input className={`${inputClassName} w-72`} placeholder="traceId" value={traceIdInput} onChange={(event) => setTraceIdInput(event.target.value)} />
+            <Button size="sm" variant="primary" loading={loadingTrace} onClick={loadTrace}>{translate("Search")}</Button>
+          </div>
+          {traceData ? (
+            <>
+              {/* 错误事件表 */}
+              <div>
+                <div className="text-xs font-medium text-text-muted">{translate("Error events")} ({traceData.events?.length || 0})</div>
+                <div className="mt-1 overflow-x-auto">
+                  <table className="w-full text-left text-xs text-text-main">
+                    <thead className="text-text-muted">
+                      <tr>
+                        <th className="px-2 py-1">{translate("Time")}</th>
+                        <th className="px-2 py-1">{translate("Provider")}</th>
+                        <th className="px-2 py-1">{translate("Model")}</th>
+                        <th className="px-2 py-1">{translate("Status")}</th>
+                        <th className="px-2 py-1">{translate("Signature")}</th>
+                        <th className="px-2 py-1">ruleId</th>
+                        <th className="px-2 py-1">{translate("Category")}</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {(traceData.events || []).length === 0 ? (
+                        <tr><td colSpan={7} className="px-2 py-3 text-center text-text-muted">{translate("No error events for this traceId")}</td></tr>
+                      ) : traceData.events.map((event) => (
+                        <tr key={event.eventId} className="border-t border-border-subtle/50">
+                          <td className="px-2 py-1">{event.createdAt || "-"}</td>
+                          <td className="px-2 py-1">{event.provider || "-"}</td>
+                          <td className="px-2 py-1">{event.model || "-"}</td>
+                          <td className="px-2 py-1">{event.statusCode ?? "-"}</td>
+                          <td className="px-2 py-1 font-mono text-[11px]">{event.signature || "-"}</td>
+                          <td className="px-2 py-1 font-mono text-[11px]">{event.matchedRuleId || "-"}</td>
+                          <td className="px-2 py-1">{event.category || "-"}</td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              </div>
+              {/* 相关日志行 */}
+              <div>
+                <div className="text-xs font-medium text-text-muted">{translate("Related log lines")} ({traceData.logs?.length || 0})</div>
+                {(traceData.logs || []).length === 0 ? (
+                  <div className="mt-1 text-xs text-text-muted">{translate("No log lines for this traceId")}</div>
+                ) : (
+                  <ul className="mt-1 max-h-64 space-y-1 overflow-auto font-mono text-[11px] text-text-main">
+                    {traceData.logs.map((item, index) => (
+                      <li key={`${index}-${item.raw?.slice(0, 24)}`} className="break-all">
+                        {item.prefix ? <span className="mr-1 text-brand">[{item.prefix}]</span> : null}
+                        {item.raw}
+                      </li>
+                    ))}
+                  </ul>
+                )}
+              </div>
+            </>
+          ) : (
+            <div className="text-xs text-text-muted">{translate("Enter a traceId to view rule events and related logs.")}</div>
+          )}
         </section>
       )}
     </div>

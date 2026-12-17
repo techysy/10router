@@ -183,7 +183,7 @@ signature = `${canonicalProvider}|${status}|${normalizedText}`
 
 ### Phase 4：可视化
 
-- 4a 只读（Phase 1 后）：规则列表 ✅（API + `/dashboard/optimizer/rules` 页面：展示、详情、生命周期事件、归档）；日志联动 ✅（日志查看器规则引擎前缀筛选）；状态机只读视图、traceId 时间线待开发
+- 4a 只读（Phase 1 后）：规则列表 ✅（API + `/dashboard/optimizer/rules` 页面：展示、详情、生命周期事件、归档）；日志联动 ✅（日志查看器规则引擎前缀筛选）；生命周期状态机只读视图 ✅（`ruleLifecycle.js` + 规则详情内状态流/到达时间/允许迁移展示）；traceId 时间线 ✅（`GET /api/optimizer/rules/trace` + 规则引擎页“traceId 时间线”页签，聚合错误事件表与相关日志行）
 - 4b 编辑/测试器（Phase 2 后）：结构化表单 ✅（`POST /api/optimizer/rules` + 规则引擎页“新建规则/测试器”面板，高风险 exclude 需显式确认）；单行测试器 ✅（`POST /api/optimizer/rules/test` + UI 测试事件与结果 JSON）；批量回放 ✅（`POST /api/optimizer/rules/replay` 基于最近日志回放并给出 verdict/matched/误伤率 + UI 展示）；命中统计与误伤审计 ✅（`GET /api/optimizer/rules/audit` 汇总规则命中/误伤率/总误伤率/高命中规则/未知签名队列 + 规则引擎页“审计与审核”页签）；审核队列 ✅（`PATCH /api/optimizer/rules/[ruleId]` 支持 `status=active` 审核通过 `pending_review` 规则并记录生命周期事件；审计页签展示待审队列并支持通过/驳回）；日志联动 ✅（日志查看器支持“路由决策/规则引擎/全部日志”视图切换与 7 类前缀筛选，规则引擎行差异化着色）
 
 ## 7. 验收标准（对应 `docs/验收清单.md` §7）
@@ -215,4 +215,5 @@ signature = `${canonicalProvider}|${status}|${normalizedText}`
 | 2026-12-17 | Phase 2.11 分析模型配置 UI：settingsRepo 增加 `analysisModel` 默认与规范化（fallback 去重最多 5、timeout 0/1s-120s）；设置页通用 tab 增加分析降级模型与超时字段并复用 `resolveAnalysisModelConfig` | `a7246166` |
 | 2026-12-17 | Phase 4b 审计/审核：`approvePendingRule` + PATCH `status=active` 审核通过；`GET /api/optimizer/rules/audit` 命中/误伤汇总、待审队列、高命中规则、未知签名队列；规则引擎页新增“审计与审核”页签（待审规则通过/驳回） | `26251d5d` |
 | 2026-12-17 | Phase 4b 日志联动：`filterRuleEngineLogs` 纯函数；日志查看器支持路由/规则引擎/全部日志视图切换与 7 类前缀筛选，规则引擎前缀行着色展示 | `31cef8e8` |
-| 2026-12-17 | Phase 2.1 未知签名定时轮询：`unknownSignatureWorker`（出队→模板/AI→pending 候选，限流类跳过，AI 尝试/退避/配额门控）；`unknownSignaturesRepo.recordUnknownSignatureAttempt`；`optimizerScheduler` 每 5 分钟轮询；新增 3 项单测通过 | 见提交 |
+| 2026-12-17 | Phase 2.1 未知签名定时轮询：`unknownSignatureWorker`（出队→模板/AI→pending 候选，限流类跳过，AI 尝试/退避/配额门控）；`unknownSignaturesRepo.recordUnknownSignatureAttempt`；`optimizerScheduler` 每 5 分钟轮询；新增 3 项单测通过 | `a56a62d2` |
+| 2026-12-17 | Phase 4a 状态机/traceId 时间线：`ruleLifecycle.js` 只读状态机视图（详情内展示状态流/到达时间/允许迁移）；`listErrorEventsByTraceId` + `GET /api/optimizer/rules/trace` + 规则引擎页“traceId 时间线”页签；新增 5 项单测通过 | 见提交 |
