@@ -2,6 +2,7 @@
 import { NextResponse } from "next/server";
 import { listRuleCandidates } from "@/lib/optimizer/analysisJobRepository.js";
 import { approveRuleCandidate, rejectRuleCandidate } from "@/lib/optimizer/ruleCandidateService.js";
+import { refreshOptimizerRuntime } from "@/sse/services/optimizerRuntime.js";
 
 // 强制按请求读取最新数据。
 export const dynamic = "force-dynamic";
@@ -45,6 +46,8 @@ export async function POST(request) {
     }
     // 汇总成功数量。
     const succeeded = results.filter((item) => item.ok).length;
+    // 有成功确认时异步刷新运行时快照。
+    if (succeeded > 0) refreshOptimizerRuntime({ force: true }).catch(() => {});
     // 返回结果列表。
     return NextResponse.json({ ok: succeeded === results.length, action, succeeded, total: results.length, results });
   } catch (error) {

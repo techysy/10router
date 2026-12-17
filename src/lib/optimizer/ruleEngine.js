@@ -2,7 +2,7 @@
 import { normalizeErrorSignature } from "./errorSignature.js";
 import { resolveBestRule } from "./ruleMatcher.js";
 import { computeCooldownMs, getCooldownConfig } from "./cooldownPolicy.js";
-import { listActiveErrorRules, recordRuleHit } from "./ruleRepository.js";
+import { listActiveErrorRules, recordRuleHit, insertErrorEvent } from "./ruleRepository.js";
 import { upsertUnknownSignature } from "@/lib/db/repos/unknownSignaturesRepo.js";
 import { formatRuleEngineLine, shouldSampleRuleHit, shouldSampleRuleMiss, shouldSampleErrorEvent } from "./ruleEngineLog.js";
 
@@ -125,6 +125,92 @@ export async function evaluateErrorEvent(input = {}) {
   } catch (error) {
     // fail-open：规则引擎任何异常都不阻塞主路由。
     return { matched: false, rule: null, decision: null, failedOpen: true, error: error?.message || String(error) };
+  }
+}
+
+// 处理请求路径引擎层回传的规则评估结果：持久化命中/未知签名/错误事件并输出采样日志。
+export async function handleRuleEngineOutcome(payload = {}) {
+  try {
+    // 解构输入与评估结果。
+    const { input = {}, result } = payload || {};
+    // 缺少结果直接返回。
+    if (!result) return;
+    // 事件时间（毫秒，可注入）。
+    const nowMs = Number.isFinite(input.nowMs) ? input.nowMs : Date.now();
+    // 事件时间 ISO。
+    const nowIso = input.now || new Date(nowMs).toISOString();
+    // 归一化结果优先复用引擎返回值。
+    const normalized = result.normalized || normalizeErrorSignature(input);
+    // 公共日志字段。
+    const baseLog = {
+      traceId: input.traceId,
+      requestId: input.requestId,
+      provider: normalized.providerCanonical,
+      model: input.model,
+      status: normalized.status,
+      sig: normalized.signature,
+      retryAfterMs: normalized.extracted.retryAfterMs || undefined,
+      resetAtMs: normalized.extracted.resetAtMs || undefined,
+    };
+    // 未命中：写入未知签名队列并采样记录日志。
+    if (!result.matched || !result.rule) {
+      // 未知签名入队失败不影响主流程。
+      await upsertUnknownSignature({
+        signature: normalized.signature,
+        provider: normalized.providerCanonical,
+        statusCode: normalized.status,
+        rawLine: input.rawText || input.rawLine,
+        now: nowIso,
+      }).catch(() => null);
+      // 采样输出 RULE_MISS 日志。
+      if (shouldSampleRuleMiss(normalized.signature, nowMs)) console.log(formatRuleEngineLine("RULE_MISS", { ...baseLog, category: "unknown" }));
+      // 采样输出 ERROR_EVENT 日志。
+      if (shouldSampleErrorEvent(normalized.signature, nowMs)) console.log(formatRuleEngineLine("ERROR_EVENT", baseLog));
+    } else {
+      // 命中规则：内存累计命中计数（30s 批量刷盘）。
+      const rule = result.rule;
+      const decision = result.decision || {};
+      const ruleId = rule.ruleId || rule.id;
+      if (ruleId) recordRuleHit(ruleId, nowIso);
+      // 采样输出 RULE_HIT 日志。
+      if (ruleId && shouldSampleRuleHit(ruleId, nowMs)) {
+        console.log(formatRuleEngineLine("RULE_HIT", { ...baseLog, ruleId, category: decision.category, action: decision.action, cooldownMs: decision.cooldownMs }));
+      }
+      // 采样输出 ERROR_EVENT 日志。
+      if (shouldSampleErrorEvent(normalized.signature, nowMs)) {
+        console.log(formatRuleEngineLine("ERROR_EVENT", { ...baseLog, ruleId, category: decision.category, confidence: decision.confidence }));
+      }
+      // 冷却已写入供应商状态时输出 COOLDOWN_SET 日志。
+      if (result.cooldown && Number(decision.cooldownMs) > 0) {
+        console.log(formatRuleEngineLine("COOLDOWN_SET", {
+          ...baseLog,
+          ruleId,
+          category: decision.category,
+          action: decision.action,
+          cooldownMs: result.cooldown.cooldownMs || decision.cooldownMs,
+          source: result.cooldown.source || decision.reason,
+          expiresAt: Number.isFinite(result.cooldown.expiresAt) ? new Date(result.cooldown.expiresAt).toISOString() : undefined,
+        }));
+      }
+    }
+    // 写入错误事件表供 traceId 时间线查询。
+    await insertErrorEvent({
+      traceId: input.traceId,
+      requestId: input.requestId,
+      provider: normalized.providerCanonical,
+      model: input.model,
+      statusCode: normalized.status,
+      rawLine: input.rawText || input.rawLine || null,
+      signature: normalized.signature,
+      matchedRuleId: result.rule?.ruleId || result.rule?.id || null,
+      category: result.decision?.category || null,
+      confidence: result.decision?.confidence,
+      extracted: normalized.extracted,
+      decision: result.decision || null,
+      createdAt: nowIso,
+    }).catch(() => null);
+  } catch {
+    // fail-open：审计持久化失败不影响请求主流程。
   }
 }
 

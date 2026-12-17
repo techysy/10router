@@ -329,6 +329,55 @@ export function recordModelRateLimit(model, details = {}) {
   return { ...record };
 }
 
+// 规则引擎驱动的供应商级冷却：按明确时长写入并保留已有更长窗口，source 标记 rule_engine。
+export function recordRuleCooldown(model, details = {}) {
+  // 从完整模型 ID 提取并规范化供应商。
+  const provider = normalizeRateLimitProvider(model);
+  // 无法识别供应商时不记录。
+  if (!provider) return null;
+  // 读取请求冷却时长。
+  const requested = Number(details.cooldownMs) || 0;
+  // 非正时长不写记录。
+  if (requested <= 0) return null;
+  // 当前时间。
+  const currentTime = nowMs(details.now);
+  // 规则冷却硬上限 24 小时，最小 1 秒。
+  const hardCapMs = 24 * 60 * 60 * 1000;
+  const cooldownMs = Math.min(hardCapMs, Math.max(1000, Math.round(requested)));
+  // 读取既有记录。
+  const previous = getState().records.get(provider);
+  // 既有窗口未到期时作为延长基线，不缩短已有冷却。
+  const prevUntil = isCooling(previous, currentTime) ? previous.expiresAt : 0;
+  // 合并后的到期时间。
+  const expiresAt = Math.max(currentTime + cooldownMs, prevUntil);
+  // 构造冷却记录。
+  const record = {
+    ...(previous || {}),
+    provider,
+    key: provider,
+    lastModel: model,
+    lastRateLimitAt: currentTime,
+    lastIntervalMs: previous?.lastRateLimitAt ? Math.max(0, currentTime - previous.lastRateLimitAt) : null,
+    lastRateLimitMs: previous?.lastRateLimitMs || null,
+    lastCategory: details.category || "unknown",
+    lastStatus: Number(details.status) || 0,
+    consecutive: Math.max(1, previous?.consecutive || 1),
+    total: (previous?.total || 0) + 1,
+    cooldownMs: expiresAt - currentTime,
+    expiresAt,
+    prevExpiresAt: previous?.expiresAt || null,
+    source: details.source || "rule_engine",
+    ruleId: details.ruleId || null,
+    lastSuccessAt: previous?.lastSuccessAt || null,
+    lastSuccessModel: previous?.lastSuccessModel || null,
+    lastRecoveryMs: previous?.lastRecoveryMs || null,
+  };
+  // 写入全局状态表。
+  getState().records.set(provider, record);
+  // 返回记录副本。
+  return { ...record };
+}
+
 // 记录一次成功响应：连续退避清零，但保留累计次数和最近限流间隔供查看。
 export function recordModelRateLimitSuccess(model, details = {}) {
   // 提取供应商，成功状态同样按供应商聚合。

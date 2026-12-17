@@ -203,6 +203,7 @@ async function handleChatRequest(request, clientRawRequest = null) {
         log,
         comboName: modelStr,
         modelRateLimitPolicy: optimized.rateLimitPolicy,
+        ruleEngine: optimized.ruleEngine || null,
         judgeModel: comboStrategies[modelStr]?.judgeModel,
         tuning: comboStrategies[modelStr]?.fusionTuning,
       });
@@ -255,6 +256,7 @@ async function handleChatRequest(request, clientRawRequest = null) {
           retryOnEmptyLimit,
           optimizerDeferredModels: optimized.excluded?.map((item) => item.model) || [],
           modelRateLimitPolicy: optimized.rateLimitPolicy,
+          ruleEngine: optimized.ruleEngine || null,
         });
       }
       log.info("CHAT", `Combo "${modelStr}" router degraded → fallback order`);
@@ -279,6 +281,7 @@ async function handleChatRequest(request, clientRawRequest = null) {
       retryOnEmptyLimit,
       optimizerDeferredModels: optimized.excluded?.map((item) => item.model) || [],
       modelRateLimitPolicy: optimized.rateLimitPolicy,
+      ruleEngine: optimized.ruleEngine || null,
     });
   }
 
@@ -313,6 +316,7 @@ async function handleChatRequest(request, clientRawRequest = null) {
       comboStrategy: getActiveAdapterStrategy(requiredCapabilities, settings),
       optimizerDeferredModels: optimizedSolo.excluded?.map((item) => item.model) || [],
       modelRateLimitPolicy: optimizedSolo.rateLimitPolicy,
+      ruleEngine: optimizedSolo.ruleEngine || null,
     });
   }
 
@@ -391,6 +395,7 @@ async function handleSingleModelChat(body, modelStr, clientRawRequest = null, re
           log,
           comboName: modelStr,
           modelRateLimitPolicy: optimized.rateLimitPolicy,
+          ruleEngine: optimized.ruleEngine || null,
           judgeModel: comboStrategies[modelStr]?.judgeModel,
           tuning: comboStrategies[modelStr]?.fusionTuning,
         });
@@ -418,6 +423,7 @@ async function handleSingleModelChat(body, modelStr, clientRawRequest = null, re
         retryOnEmptyLimit,
         optimizerDeferredModels: optimized.excluded?.map((item) => item.model) || [],
         modelRateLimitPolicy: optimized.rateLimitPolicy,
+        ruleEngine: optimized.ruleEngine || null,
       });
     }
     log.warn("CHAT", "Unknown model", { model: modelStr });

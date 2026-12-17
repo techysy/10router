@@ -1,0 +1,230 @@
+// 错误签名归一化与关键参数提取：纯函数，请求侧与离线分析共用，不碰 DB 与网络。
+import { canonicalProviderId } from "./optimizerProviderAliases.js";
+
+// 签名文本最大长度，防止异常长正文进入签名键。
+const SIGNATURE_MAX_LENGTH = 200;
+
+// 从对象中安全读取指定字段并按字符串输出。
+function pickText(value) {
+  // 只接受字符串和数字，其他类型返回空串。
+  if (typeof value === "string") return value;
+  // 数值状态码等允许转成文本。
+  if (typeof value === "number" && Number.isFinite(value)) return String(value);
+  // 其余类型统一视为空。
+  return "";
+}
+
+// 从常见错误响应结构中提取错误文案，优先结构化字段，其次原始文本。
+export function extractErrorText(body, rawText) {
+  // 原始文本作为兜底来源。
+  const fallback = pickText(rawText);
+  // 字符串 body 直接使用。
+  if (typeof body === "string" && body.trim()) return body;
+  // 对象 body 尝试读取常见错误字段。
+  if (body && typeof body === "object") {
+    // 候选字段按优先级排列。
+    const candidates = [
+      body.message,
+      body.msg,
+      body.error?.message,
+      body.error?.msg,
+      typeof body.error === "string" ? body.error : "",
+      body.detail,
+      body.reason,
+      body.error_description,
+    ];
+    // 返回第一个非空候选字段。
+    for (const candidate of candidates) {
+      const text = pickText(candidate);
+      if (text.trim()) return text;
+    }
+    // 字段都不存在时退回序列化文本（截断防止超大对象）。
+    try {
+      const serialized = JSON.stringify(body);
+      if (serialized && serialized !== "{}") return serialized.slice(0, 2000);
+    } catch {
+      // 循环引用等序列化失败时忽略，继续使用 rawText。
+    }
+  }
+  // 最终退回原始行文本。
+  return fallback;
+}
+
+// 剥离错误文本中的变量部分，得到稳定的归一化文本。
+export function normalizeErrorText(text) {
+  // 非字符串输入返回空串。
+  let value = pickText(text);
+  // 统一小写，避免大小写差异导致签名分裂。
+  value = value.toLowerCase();
+  // 剥离 UUID。
+  value = value.replace(/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/g, "<uuid>");
+  // 剥离 ISO 时间戳（带或不带毫秒/时区）。
+  value = value.replace(/\b\d{4}-\d{2}-\d{2}[t ]\d{2}:\d{2}:\d{2}(?:\.\d+)?(?:z|[+-]\d{2}:?\d{2})?\b/g, "<ts>");
+  // 剥离 URL。
+  value = value.replace(/https?:\/\/[^\s"']+/g, "<url>");
+  // 剥离请求/追踪 ID 等键值对，保留键名。
+  value = value.replace(/\b(req[_\-]?id|request[_\-]?id|trace[_\-]?id|session[_\-]?id|id)\s*[:=]\s*[a-z0-9\-_]+/g, "$1=<id>");
+  // 剥离 10 到 13 位 epoch 时间戳。
+  value = value.replace(/\b\d{10,13}\b/g, "<epoch>");
+  // 先合并“2m 47s / 1h 5m”这类复合时长，避免拆成两个占位符。
+  value = value.replace(/\b\d+(?:\.\d+)?\s*(?:h|hr|hrs|hours?|m|min|mins|minutes?)(?:\s+\d+(?:\.\d+)?\s*(?:m|min|mins|minutes?|s|sec|secs|seconds?))?\b/g, "<dur>");
+  // 剥离带单位的时长（毫秒/秒/分钟/小时等，含 2m47s 这类简写）。
+  value = value.replace(/\b\d+(?:\.\d+)?\s*(?:ms|msec|milliseconds?|s|sec|secs|seconds?|min|mins|minutes?|h|hr|hrs|hours?|m)\b/g, "<dur>");
+  // 剥离中文时长文案中的数字（如“3 分钟后重试”）。
+  value = value.replace(/(\d+(?:\.\d+)?)(?=\s*(?:毫秒|秒钟|秒|分钟|小时|天))/g, "<n>");
+  // 剥离剩余纯数字。
+  value = value.replace(/\b\d+\b/g, "<n>");
+  // 压缩连续空白。
+  value = value.replace(/\s+/g, " ").trim();
+  // 截断到最大长度。
+  return value.slice(0, SIGNATURE_MAX_LENGTH);
+}
+
+// 读取请求头，兼容普通对象、Headers 实例和 "k: v" 字符串数组。
+export function getHeaderValue(headers, name) {
+  // 目标头名统一小写。
+  const target = String(name || "").toLowerCase();
+  // 空请求头或空名称直接返回空串。
+  if (!headers || !target) return "";
+  // Headers 实例支持 get 方法。
+  if (typeof headers.get === "function") {
+    const value = headers.get(name);
+    return value == null ? "" : String(value);
+  }
+  // 数组形式按 "k: v" 拆分查找。
+  if (Array.isArray(headers)) {
+    for (const entry of headers) {
+      const text = pickText(entry);
+      const index = text.indexOf(":");
+      if (index < 0) continue;
+      if (text.slice(0, index).trim().toLowerCase() === target) return text.slice(index + 1).trim();
+    }
+    return "";
+  }
+  // 普通对象忽略大小写比较键名。
+  if (typeof headers === "object") {
+    for (const [key, value] of Object.entries(headers)) {
+      if (key.toLowerCase() === target) return pickText(value);
+    }
+  }
+  // 未命中返回空串。
+  return "";
+}
+
+// 把 Retry-After 值（秒数或 HTTP 日期）转换为毫秒。
+function parseRetryAfterValue(value, nowMs) {
+  // 空值返回 0。
+  if (!value) return 0;
+  // 纯数字按秒处理。
+  const seconds = Number(value);
+  if (Number.isFinite(seconds) && seconds > 0) return Math.round(seconds * 1000);
+  // 否则按 HTTP 日期解析为绝对时间差。
+  const at = Date.parse(value);
+  if (!Number.isFinite(at)) return 0;
+  // 过去时间按 0 处理。
+  return Math.max(0, at - nowMs);
+}
+
+// 把 ISO 或 epoch（秒/毫秒）值转换为绝对毫秒时间戳。
+export function parseAbsoluteTimeMs(value) {
+  // 空值返回 0。
+  if (value == null || value === "") return 0;
+  // 数字直接按大小判断秒或毫秒。
+  if (typeof value === "number" && Number.isFinite(value)) {
+    // 小于 1e12 视为秒级 epoch。
+    return value < 1e12 ? Math.round(value * 1000) : Math.round(value);
+  }
+  // 纯数字字符串同样按秒/毫秒处理。
+  const numeric = Number(value);
+  if (Number.isFinite(numeric) && /^\d+(?:\.\d+)?$/.test(String(value).trim())) {
+    // 小于 1e12 视为秒级 epoch。
+    return numeric < 1e12 ? Math.round(numeric * 1000) : Math.round(numeric);
+  }
+  // 其余按日期字符串解析。
+  const parsed = Date.parse(String(value));
+  return Number.isFinite(parsed) ? parsed : 0;
+}
+
+// 从请求头、body 和文案中提取 Retry-After 对应的毫秒等待时间。
+export function extractRetryAfterMs({ headers, body, rawText, nowMs = Date.now() } = {}) {
+  // 1. 请求头 Retry-After 优先。
+  const header = getHeaderValue(headers, "retry-after");
+  if (header) {
+    const ms = parseRetryAfterValue(header, nowMs);
+    if (ms > 0) return ms;
+  }
+  // 2. body 中的 retry_after_ms / retry_after 字段。
+  if (body && typeof body === "object") {
+    const msField = Number(body.retry_after_ms ?? body.retryAfterMs);
+    if (Number.isFinite(msField) && msField > 0) return Math.round(msField);
+    const secField = Number(body.retry_after ?? body.retryAfter);
+    if (Number.isFinite(secField) && secField > 0) return Math.round(secField * 1000);
+  }
+  // 3. 文案中的“reset after 2m 47s / 23s”格式（日志与上游文案常见）。
+  const text = `${pickText(rawText)} ${typeof body === "string" ? body : ""}`;
+  const resetAfterMatch = text.match(/reset after\s+(?:(\d+(?:\.\d+)?)\s*m\s*)?(\d+(?:\.\d+)?)\s*s/i);
+  if (resetAfterMatch) return Math.round(((Number(resetAfterMatch[1]) || 0) * 60 + Number(resetAfterMatch[2])) * 1000);
+  // 4. 文案中的“N 秒/分钟后重试”。
+  const minuteMatch = text.match(/(\d+(?:\.\d+)?)\s*分钟后(?:重试|再试)/);
+  if (minuteMatch) return Math.round(Number(minuteMatch[1]) * 60 * 1000);
+  const secondMatch = text.match(/(\d+(?:\.\d+)?)\s*(?:秒|s)\s*后(?:重试|再试)/i);
+  if (secondMatch) return Math.round(Number(secondMatch[1]) * 1000);
+  // 5. 解析不到时返回 0，由调用方走退避兜底。
+  return 0;
+}
+
+// 从 body 和文案中提取配额恢复时间（reset_at/resets_at/resetAt）。
+export function extractResetAtMs({ body, rawText } = {}) {
+  // body 对象字段优先。
+  if (body && typeof body === "object") {
+    const raw = body.reset_at ?? body.resets_at ?? body.resetAt ?? body.resetsAt ?? body.error?.reset_at;
+    const parsed = parseAbsoluteTimeMs(raw);
+    if (parsed > 0) return parsed;
+  }
+  // 文案兜底匹配 ISO 时间。
+  const text = pickText(rawText);
+  const isoMatch = text.match(/\d{4}-\d{2}-\d{2}[t ]\d{2}:\d{2}:\d{2}(?:\.\d+)?(?:z|[+-]\d{2}:?\d{2})?/i);
+  if (isoMatch) {
+    const parsed = parseAbsoluteTimeMs(isoMatch[0]);
+    if (parsed > 0) return parsed;
+  }
+  // 没有可解析字段返回 0。
+  return 0;
+}
+
+// 从 body 中提取账号锁定时长（毫秒）。
+export function extractAccountLockMs({ body } = {}) {
+  // 非对象 body 无法提取。
+  if (!body || typeof body !== "object") return 0;
+  // 常见账号锁字段。
+  const raw = body.accountLockMs ?? body.account_lock_ms ?? body.lock_ms;
+  const ms = Number(raw);
+  // 合法正数直接返回。
+  if (Number.isFinite(ms) && ms > 0) return Math.round(ms);
+  // 返回 0 表示未提供。
+  return 0;
+}
+
+// 将一次错误事件归一化为签名、规范供应商、状态码、归一化文本和提取参数。
+export function normalizeErrorSignature(input = {}) {
+  // 规范供应商 ID；未知供应商保留小写原值。
+  const providerCanonical = canonicalProviderId(input.provider) || "unknown";
+  // 状态码统一为整数，无法解析时为 0。
+  const statusCode = Number(input.status ?? input.statusCode) || 0;
+  // 提取错误正文文本。
+  const rawText = extractErrorText(input.body, input.rawText ?? input.rawLine);
+  // 归一化文本并剥离变量。
+  const normalizedText = normalizeErrorText(rawText);
+  // 正文为空时用 unknown 占位，避免签名尾部为空造成歧义。
+  const textPart = normalizedText || "unknown";
+  // 组合签名键：provider|status|text。
+  const signature = `${providerCanonical}|${statusCode}|${textPart}`;
+  // 参数提取不参与签名，失败时返回 0。
+  const extracted = {
+    retryAfterMs: extractRetryAfterMs({ headers: input.headers, body: input.body, rawText, nowMs: input.nowMs }),
+    resetAtMs: extractResetAtMs({ body: input.body, rawText }),
+    accountLockMs: extractAccountLockMs({ body: input.body }),
+  };
+  // 返回完整归一化结果。
+  return { signature, providerCanonical, status: statusCode, normalizedText, extracted };
+}

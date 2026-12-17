@@ -247,4 +247,31 @@ describe("ruleEngine.evaluateErrorEvent", () => {
     expect(Array.isArray(data.topHits)).toBe(true);
     expect(Array.isArray(data.unknownSignatures)).toBe(true);
   }, 20000);
+
+  it("请求路径结果回调：写 COOLDOWN_SET/RULE_HIT 日志与错误事件表供 traceId 查询", async () => {
+    // 导入规则仓储、规则引擎与引擎层路由。
+    const repo = await import("@/lib/optimizer/ruleRepository.js");
+    const engine = await import("@/lib/optimizer/ruleEngine.js");
+    const router = await import("open-sse/services/errorRouter.js");
+    // 创建一条 active cooldown 规则。
+    const created = await repo.upsertRule({ provider: "loomy", category: "server_error", action: "cooldown", namespace: "auto", source: "template", status: "active", matchJson: { status: [500], bodyContains: ["boom"] }, now: "2026-12-17T00:00:00.000Z" });
+    const rule = created.rule;
+    // 构造请求路径输入与运行时。
+    const input = { traceId: "trace-phase12", provider: "loomy", model: "loomy/a", status: 500, rawText: "boom error happened", nowMs: 3000000 };
+    const result = router.evaluateRoutingError(input, { enabled: true, rules: [rule], cooldownConfigs: {}, onResult: () => {} });
+    expect(result.matched).toBe(true);
+    expect(result.cooldown?.provider).toBe("loomy");
+    // 执行宿主结果回调。
+    await engine.handleRuleEngineOutcome({ input, result });
+    // 日志包含 COOLDOWN_SET 与 RULE_HIT。
+    const logs = console.log.mock.calls.map((args) => String(args[0]));
+    expect(logs.some((line) => line.includes("[COOLDOWN_SET]"))).toBe(true);
+    expect(logs.some((line) => line.includes("[RULE_HIT]"))).toBe(true);
+    // 错误事件表可按 traceId 查询。
+    const events = await repo.listErrorEventsByTraceId("trace-phase12");
+    expect(events.length).toBe(1);
+    expect(events[0]).toMatchObject({ traceId: "trace-phase12", matchedRuleId: rule.ruleId, signature: result.signature });
+    // 清理内存命中计数与冷却状态。
+    repo.resetHitCounters();
+  }, 20000);
 });

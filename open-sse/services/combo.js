@@ -6,7 +6,8 @@ import { checkFallbackError, formatRetryAfter, withRateLimitHint } from "./accou
 import { gateResponse } from "./sensitiveRetry.js";
 import { unavailableResponse, isTransportFault } from "../utils/error.js";
 import { isTransportCooling, recordTransportFailure, recordTransportSuccess, transportCoolingRemainingMs, resetComboBreaker, resetAllBreakers } from "./comboTransportBreaker.js";
-import { recordModelRateLimit, recordModelRateLimitSuccess, inspectModelRateLimits, buildRateLimitCoolingResponse } from "./modelRateLimitCooldown.js";
+import { recordModelRateLimit, recordModelRateLimitSuccess, inspectModelRateLimits, buildRateLimitCoolingResponse, normalizeRateLimitProvider } from "./modelRateLimitCooldown.js";
+import { evaluateRoutingError } from "./errorRouter.js";
 import { record as recordPrefilter, finishTrace } from "./prefilterTrace.js";
 import { getCapabilitiesForModel } from "../providers/capabilities.js";
 import { extractTextContent } from "../translator/formats/gemini.js";
@@ -452,7 +453,7 @@ export function isZeroContentResponse(data) {
  *   before the gate stops engaging (each replay re-bills the full input context)
  * @returns {Promise<Response>}
  */
-export async function handleComboChat({ body, models, handleSingleModel, log, comboName, comboStrategy, comboStickyLimit = 0, comboStickyWindowMinutes, autoSwitch = true, retryOnEmpty = false, retryOnEmptyLimit = DEFAULT_EMPTY_RETRY_LIMIT, routingIdentity, optimizerDeferredModels = [], modelRateLimitPolicy = null }) {
+export async function handleComboChat({ body, models, handleSingleModel, log, comboName, comboStrategy, comboStickyLimit = 0, comboStickyWindowMinutes, autoSwitch = true, retryOnEmpty = false, retryOnEmptyLimit = DEFAULT_EMPTY_RETRY_LIMIT, routingIdentity, optimizerDeferredModels = [], modelRateLimitPolicy = null, ruleEngine = null }) {
   // Only chat callers opt in (routingIdentity is undefined for the media paths,
   // null = chat without a reliable identity → session plan never engages).
   const bySession = comboStrategy === SESSION_ROUND_ROBIN && routingIdentity !== undefined;
@@ -504,11 +505,18 @@ export async function handleComboChat({ body, models, handleSingleModel, log, co
   let emptyRetries = 0; // issue #10: bounded by retryOnEmptyLimit
   // 记录本轮因实时冷却跳过的模型；全部未请求时用于快速失败响应。
   const skippedByRateLimit = [];
+  // 记录本轮规则命中后需跳过的供应商（cooldown/avoid/exclude/pause 动作）。
+  const ruleBlockedProviders = new Set();
   // 前置过滤解释：由 optimizeCandidates 生成并通过策略透传；缺失时所有记录调用都是空操作。
   const traceId = modelRateLimitPolicy?.prefilterTraceId || null;
 
   for (let i = 0; i < rotatedModels.length; i++) {
     const modelStr = rotatedModels[i];
+    // 本轮前面成员的规则冷却/避让已覆盖该供应商时直接跳过，避免重复撞错误。
+    if (ruleBlockedProviders.has(normalizeRateLimitProvider(modelStr))) {
+      log.info("COMBO", `Skip ${modelStr}: rule engine blocked provider for this request`);
+      continue;
+    }
     // 并发请求可能在本轮开始后才记录限流，尝试前再次检查当前模型。
     // 只有 filter 为真才跳过候选：未授权组合仍然记录 429，但不得改动执行顺序。
     // 未显式给出 filter 的旧调用方回退到 enabled，保持原有"启用即过滤"的行为。
@@ -658,14 +666,33 @@ export async function handleComboChat({ body, models, handleSingleModel, log, co
         if (cooled) log.warn("COMBO", `Model ${modelStr} rate-limited; cooldown ${Math.ceil(cooled.cooldownMs / 1000)}s (${cooled.source}), interval ${cooled.lastIntervalMs == null ? "first" : `${Math.round(cooled.lastIntervalMs / 1000)}s`}`);
       }
 
+      // 规则引擎同步评估错误：命中 cooldown/avoid/exclude/pause 时写供应商级冷却并阻止继续请求同供应商。
+      const ruleResult = evaluateRoutingError({
+        provider: providerPrefix(modelStr),
+        model: modelStr,
+        status: result.status,
+        headers: result.headers,
+        body: errorBody,
+        rawText: errorText,
+        traceId,
+        nowMs: Date.now(),
+      }, ruleEngine);
+      // 判断规则是否要求阻断当前供应商。
+      const ruleBlocks = Boolean(ruleResult?.matched && ruleResult.decision && ["cooldown", "avoid", "exclude", "excludeAll", "pause"].includes(ruleResult.decision.action));
+      // 阻断时记录供应商，供本轮后续候选跳过。
+      if (ruleBlocks) {
+        ruleBlockedProviders.add(normalizeRateLimitProvider(modelStr));
+        log.warn("COMBO", `Model ${modelStr} blocked by rule ${ruleResult.decision.ruleId || "unknown"} (${ruleResult.decision.action}, ${Math.round((ruleResult.decision.cooldownMs || 0) / 1000)}s)`);
+      }
+
       // Check if should fallback to next model
       const { shouldFallback, cooldownMs, switchMember } = checkFallbackError(result.status, errorText, 0, providerPrefix(modelStr));
 
       // shouldFallback:false is the ACCOUNT layer's verdict (no cooldown, don't
       // walk accounts). switchMember carves out volume/context overflow (issue
       // #187): this member cannot hold the request, the next one may — switch
-      // without touching account state.
-      if (!shouldFallback && !switchMember) {
+      // without touching account state. 规则引擎显式阻断时同样切换到下一个候选。
+      if (!shouldFallback && !switchMember && !ruleBlocks) {
         log.warn("COMBO", `Model ${modelStr} failed (no fallback)`, { status: result.status });
         // 解释链路：账号层判定不切换，原样返回该成员的错误响应。
         finishTrace(traceId, { outcome: "failed_through", finalModel: modelStr, finalStatus: result.status }, log);
@@ -911,7 +938,7 @@ function collectPanel(calls, { minPanel, stragglerGraceMs, panelHardTimeoutMs })
  * @param {Object} [options.tuning] - Override FUSION_DEFAULTS (minPanel, grace, timeout)
  * @returns {Promise<Response>}
  */
-export async function handleFusionChat({ body, models, handleSingleModel, log, comboName, judgeModel, tuning, modelRateLimitPolicy = null }) {
+export async function handleFusionChat({ body, models, handleSingleModel, log, comboName, judgeModel, tuning, modelRateLimitPolicy = null, ruleEngine = null }) {
   const panel = Array.isArray(models) ? models.filter(Boolean) : [];
   if (panel.length === 0) {
     return new Response(
@@ -963,7 +990,29 @@ export async function handleFusionChat({ body, models, handleSingleModel, log, c
     } else if (res.ok && modelRateLimitPolicy?.enabled) {
       recordModelRateLimitSuccess(model);
     }
-    if (!res.ok) { log.warn("FUSION", `Panel ${model} failed`, { status: res.status }); continue; }
+    if (!res.ok) {
+      // 面板失败同样交给规则引擎归一化/匹配，命中规则时写供应商冷却并记录日志。
+      let panelBody = null;
+      let panelText = res.statusText || "";
+      try {
+        panelBody = await res.clone().json();
+        panelText = panelBody?.error?.message || panelBody?.error || panelBody?.message || panelText;
+      } catch {
+        // 解析失败时保留状态文本。
+      }
+      evaluateRoutingError({
+        provider: providerPrefix(model),
+        model,
+        status: res.status,
+        headers: res.headers,
+        body: panelBody,
+        rawText: typeof panelText === "string" ? panelText : String(panelText || ""),
+        traceId: modelRateLimitPolicy?.prefilterTraceId || null,
+        nowMs: Date.now(),
+      }, ruleEngine);
+      log.warn("FUSION", `Panel ${model} failed`, { status: res.status });
+      continue;
+    }
     try {
       const json = await res.clone().json();
       const text = extractPanelText(json);

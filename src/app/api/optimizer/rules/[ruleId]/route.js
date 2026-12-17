@@ -1,6 +1,7 @@
 // 规则详情 API：读取规则详情与生命周期事件；支持手动归档与待审规则通过。
 import { NextResponse } from "next/server";
 import { getErrorRuleById, listRuleEvents, archiveRule, approvePendingRule } from "@/lib/optimizer/ruleRepository.js";
+import { refreshOptimizerRuntime } from "@/sse/services/optimizerRuntime.js";
 
 // 强制按请求读取最新数据。
 export const dynamic = "force-dynamic";
@@ -37,6 +38,8 @@ export async function PATCH(request, context) {
       // 执行归档。
       const result = await archiveRule(ruleId, body.reason || "manual");
       if (!result.ok) return NextResponse.json({ error: result.reason || "规则不存在" }, { status: 404 });
+      // 状态变更后异步刷新运行时快照。
+      refreshOptimizerRuntime({ force: true }).catch(() => {});
       // 返回归档后的规则。
       return NextResponse.json({ ok: true, rule: result.rule, alreadyArchived: result.alreadyArchived === true });
     }
@@ -49,6 +52,8 @@ export async function PATCH(request, context) {
         const status = result.reason === "not_found" ? 404 : 409;
         return NextResponse.json({ error: result.reason || "审核失败", rule: result.rule || null }, { status });
       }
+      // 状态变更后异步刷新运行时快照。
+      refreshOptimizerRuntime({ force: true }).catch(() => {});
       // 返回通过后的规则。
       return NextResponse.json({ ok: true, rule: result.rule });
     }
