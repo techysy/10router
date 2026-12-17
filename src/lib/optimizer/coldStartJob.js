@@ -6,22 +6,19 @@ import { parseLogSnapshot } from "./logParser.js";
 import { stampLiveLogLines } from "./historyAdvisor.js";
 import { normalizeErrorSignature } from "./errorSignature.js";
 import { matchTemplate } from "./ruleTemplates.js";
-import { verifyRuleReplay } from "./replayVerifier.js";
+import { resolveBestRule } from "./ruleMatcher.js";
 import { buildInductionPrompt, parseInductionJson, validateInductionOutput } from "./ruleInduction.js";
 import { callAnalysisModel, resolveAnalysisModelConfig } from "./analysisModelClient.js";
 import { consumeAiDailyQuota, DEFAULT_AI_DAILY_LIMIT } from "./aiInductionQuota.js";
 import { getDefaultCooldownConfig, setCooldownConfig } from "./cooldownPolicy.js";
-import { createAnalysisJob, updateAnalysisJob, saveRuleCandidate } from "./analysisJobRepository.js";
+import { createAnalysisJob, updateAnalysisJob } from "./analysisJobRepository.js";
+import { listActiveErrorRules } from "./ruleRepository.js";
+import { isRateLimitCategory } from "./ruleCategories.js";
+import { persistAutoRule } from "./autoRuleWriter.js";
 import { formatRuleEngineLine } from "./ruleEngineLog.js";
 
-// 限流类类别集合：只驱动 cooldown，不生成持久规则。
-const RATE_LIMIT_CATEGORIES = new Set(["short_rate_limit", "quota_exhausted", "queue"]);
-
-// 判断类别是否为限流类。
-export function isRateLimitCategory(category) {
-  // 集合查找。
-  return RATE_LIMIT_CATEGORIES.has(category);
-}
+// 保持旧导出，测试与调用方继续从本模块读取限流类别判定。
+export { isRateLimitCategory };
 
 // 读取单个日志文件：超过上限时只取末尾部分，避免大文件撑爆内存。
 async function readLogFileTail(filePath, maxBytes) {
@@ -180,48 +177,64 @@ export function evaluateChronicCooldown(group, category, nowIso) {
 }
 
 // AI 归纳单个未知签名：配额检查 → 提示词 → 模型调用 → JSON 解析与校验。
+// 返回 { ok, candidate } 或 { ok:false, reason }，让流水线能记录“为什么没分析”。
 async function induceCandidate({ group, options, deps, nowMs }) {
+  // 配额上限：0 表示当天禁用 AI。
+  const quotaLimit = Number.isFinite(Number(options.dailyAiLimit)) ? Number(options.dailyAiLimit) : DEFAULT_AI_DAILY_LIMIT;
   // 消耗一次当日 AI 配额（可注入 store）。
-  const quota = consumeAiDailyQuota({ nowMs, limit: options.dailyAiLimit || DEFAULT_AI_DAILY_LIMIT, ...(options.quotaStore ? { store: options.quotaStore } : {}) });
-  // 配额耗尽返回 null，交由未知签名提示处理。
-  if (!quota.allowed) return null;
+  const quota = consumeAiDailyQuota({ nowMs, limit: quotaLimit, ...(options.quotaStore ? { store: options.quotaStore } : {}) });
+  // 配额耗尽返回原因。
+  if (!quota.allowed) return { ok: false, reason: "daily_ai_quota_exhausted" };
   // 构造提示词（只带签名与样本）。
   const messages = buildInductionPrompt({ signature: group.signature, samples: group.samples });
   // 调用分析模型（可注入）。
   const callModel = deps.callAnalysisModel || callAnalysisModel;
   // 执行调用。
   const result = await callModel({ config: options.analysisModelConfig || {}, messages });
-  // 调用失败返回 null。
-  if (!result?.ok) return null;
+  // 调用失败返回原因。
+  if (!result?.ok) return { ok: false, reason: result?.error || "ai_failed" };
   // 解析 JSON。
   const parsed = parseInductionJson(result.content);
   // 校验输出。
   const validated = validateInductionOutput(parsed, group.samples);
-  // 校验失败返回 null。
-  if (!validated.ok) return null;
-  // 返回候选结构。
+  // 校验失败返回原因。
+  if (!validated.ok) return { ok: false, reason: `invalid_ai_output:${validated.errors.join(",")}` };
+  // 返回候选结构与 token 用量。
   return {
-    provider: group.provider,
-    category: validated.rule.category,
-    action: validated.rule.action,
-    signature: group.signature,
-    source: "auto",
-    confidence: validated.rule.confidence,
-    match: validated.rule.match,
-    extract: validated.rule.extract,
-    reason: validated.rule.reason,
+    ok: true,
+    aiModel: result.model || null,
+    promptTokens: result.usage?.prompt_tokens ?? null,
+    completionTokens: result.usage?.completion_tokens ?? null,
+    candidate: {
+      provider: group.provider,
+      category: validated.rule.category,
+      action: validated.rule.action,
+      signature: group.signature,
+      source: "auto",
+      confidence: validated.rule.confidence,
+      match: validated.rule.match,
+      extract: validated.rule.extract,
+      reason: validated.rule.reason,
+    },
   };
 }
 
-// 执行一次手动冷启动 job：聚合 → 模板/AI 归纳 → 回放验证 → 候选落库（pending/rejected/cooldown_only）。
+// 判断一条日志事件是否属于错误数据（网络层 status 0 或 4xx/5xx）。
+export function isErrorEvent(event = {}) {
+  const status = Number(event.status ?? event.statusCode);
+  return status === 0 || (Number.isFinite(status) && status >= 400);
+}
+
+// 执行一次手动历史分析 job：筛错误 → 去重 → 查已有规则 → 模板 → 剩余才 AI → 直接写规则。
 // background=true 时创建 job 后立即返回，处理流程在进程内后台继续，由调用方轮询 job 状态。
 export async function runColdStartJob(options = {}) {
   // 可注入依赖集合。
   const deps = {
     createAnalysisJob,
     updateAnalysisJob,
-    saveRuleCandidate,
     setCooldownConfig,
+    listActiveRules: listActiveErrorRules,
+    persistRule: persistAutoRule,
     ...(options.deps || {}),
   };
   // 归一化参数（写入 job 记录）。
@@ -255,6 +268,10 @@ export async function runColdStartJob(options = {}) {
 async function processColdStartJob({ jobId, params, options, deps, nowIso }) {
   // 解析分析模型配置（settings 或显式传入）。
   const analysisModelConfig = options.analysisModelConfig || resolveAnalysisModelConfig(options.settings || {});
+  // 每日 AI 上限：显式参数优先，其次设置，最后默认值。
+  const dailyAiLimit = Number.isFinite(Number(options.dailyAiLimit))
+    ? Number(options.dailyAiLimit)
+    : (Number.isFinite(Number(options.settings?.aiDailyLimit)) ? Number(options.settings.aiDailyLimit) : DEFAULT_AI_DAILY_LIMIT);
   // 输出 job 启动日志。
   console.log(formatRuleEngineLine("ANALYZE_JOB", { jobId, action: "start", mode: params.enableAi ? "template+ai" : "template_only" }));
   try {
@@ -262,13 +279,36 @@ async function processColdStartJob({ jobId, params, options, deps, nowIso }) {
     const events = Array.isArray(options.events)
       ? options.events
       : await collectColdStartEvents({ logDir: options.logDir, hours: params.hours, days: params.days, liveLines: options.liveLines, nowIso, maxBytesPerFile: options.maxBytesPerFile });
-    // 聚合签名。
-    const { normalizedEvents, groups } = aggregateColdStartSignatures(events, { providers: params.providers, models: params.models });
-    // 统计信息。
+    // 第一步：只保留错误数据。
+    const errorEvents = events.filter(isErrorEvent);
+    // 第二步：按签名聚合去重（同时应用供应商/模型范围过滤）。
+    const { normalizedEvents, groups } = aggregateColdStartSignatures(errorEvents, { providers: params.providers, models: params.models });
+    // 第三步：读取当前活跃规则快照。
+    const activeRules = await Promise.resolve((deps.listActiveRules || listActiveErrorRules)()).catch(() => []);
+    // 命中已有规则的签名集合。
+    const matchedSignatures = new Set();
+    // 逐条归一化事件做结构化匹配；同一签名只需判定一次。
+    for (const event of normalizedEvents) {
+      try {
+        const { rule } = resolveBestRule(activeRules, event);
+        if (rule) matchedSignatures.add(event.signature);
+      } catch {
+        // 单条匹配异常不影响整体流水线。
+      }
+    }
+    // 统计信息：每个阶段都保留计数与原因，供 job 详情与后续分析记录复用。
     const stats = {
       totalEvents: events.length,
+      filteredOut: events.length - errorEvents.length,
+      scopeFiltered: errorEvents.length - normalizedEvents.length,
       normalizedEvents: normalizedEvents.length,
       distinctSignatures: groups.length,
+      duplicates: normalizedEvents.length - groups.length,
+      matchedExisting: matchedSignatures.size,
+      templateRules: 0,
+      aiRules: 0,
+      skippedRateLimit: 0,
+      failed: 0,
       candidateCount: 0,
       passed: 0,
       rejected: 0,
@@ -279,87 +319,82 @@ async function processColdStartJob({ jobId, params, options, deps, nowIso }) {
     };
     // 事件毫秒时间戳。
     const nowMs = Date.parse(nowIso) || Date.now();
+    // 第四步：只处理没命中已有规则的签名组。
+    const pendingGroups = groups.filter((group) => !matchedSignatures.has(group.signature));
     // 逐个签名组处理。
-    for (const group of groups) {
+    for (const group of pendingGroups) {
       // 模板优先匹配。
       const template = matchTemplate({ providerCanonical: group.provider, status: group.status, rawText: group.samples.join("\n"), signature: group.signature });
-      // 候选来源：模板未命中时才走 AI 归纳。
-      let candidateSpec = template ? { ...template, source: "template" } : null;
-      // 需要 AI 归纳时调用模型。
-      if (!candidateSpec && params.enableAi) {
-        // 调用 AI 归纳并校验。
-        candidateSpec = await induceCandidate({ group, options: { ...options, analysisModelConfig }, deps, nowMs });
-      }
-      // 模板与 AI 都未覆盖：记录为未知签名候选提示。
-      if (!candidateSpec) {
-        stats.unknownSignatures.push({ signature: group.signature, provider: group.provider, status: group.status, count: group.count, samples: group.samples.slice(0, 3) });
+      // 模板命中：限流类只校准冷却，其余直接写规则。
+      if (template) {
+        if (isRateLimitCategory(template.category)) {
+          // 评估慢性限流并写入冷却校准。
+          const calibration = evaluateChronicCooldown(group, template.category, nowIso);
+          if (calibration) {
+            await deps.setCooldownConfig(calibration);
+            stats.cooldownCalibrations.push({ provider: calibration.provider, category: calibration.category, baseSeconds: calibration.baseSeconds });
+          }
+          stats.skippedRateLimit += 1;
+          stats.cooldownOnly += 1;
+          console.log(formatRuleEngineLine("ANALYZE_CANDIDATE", { jobId, provider: group.provider, category: template.category, action: "cooldown", source: "template", verdict: "skipped_rate_limit" }));
+          continue;
+        }
+        // 写入模板规则。
+        const saved = await deps.persistRule({
+          ...template,
+          provider: group.provider,
+          signature: group.signature,
+          source: "template",
+        }, { source: "template", now: nowIso, upsertRule: deps.upsertRule, refreshRuntime: deps.refreshRuntime });
+        if (saved?.ok) {
+          stats.templateRules += 1;
+          stats.candidateCount += 1;
+          stats.passed += 1;
+          console.log(formatRuleEngineLine("ANALYZE_CANDIDATE", { jobId, provider: group.provider, category: template.category, action: template.action, source: "template", verdict: saved.action || "created" }));
+        } else {
+          stats.failed += 1;
+          stats.rejected += 1;
+          stats.errors.push({ signature: group.signature, reason: saved?.reason || "rule_write_failed" });
+        }
         continue;
       }
-      // 限流类只产 cooldown 校准，不生成持久规则。
-      if (isRateLimitCategory(candidateSpec.category)) {
-        // 评估是否达到慢性限流条件。
-        const calibration = evaluateChronicCooldown(group, candidateSpec.category, nowIso);
+      // 模板未命中：只有显式开启 AI 且还有配额时才分析剩余签名。
+      const ai = params.enableAi
+        ? await induceCandidate({ group, options: { ...options, analysisModelConfig, dailyAiLimit }, deps, nowMs })
+        : { ok: false, reason: "ai_disabled" };
+      if (!ai.ok) {
+        // 记录“为什么没分析”，不写规则。
+        stats.failed += 1;
+        stats.rejected += 1;
+        stats.errors.push({ signature: group.signature, reason: ai.reason });
+        stats.unknownSignatures.push({ signature: group.signature, provider: group.provider, status: group.status, count: group.count, reason: ai.reason, samples: group.samples.slice(0, 3) });
+        console.log(formatRuleEngineLine("ANALYZE_CANDIDATE", { jobId, provider: group.provider, category: "unknown", source: "auto", verdict: ai.reason }));
+        continue;
+      }
+      // AI 判定为限流类时同样只做冷却校准。
+      if (isRateLimitCategory(ai.candidate.category)) {
+        const calibration = evaluateChronicCooldown(group, ai.candidate.category, nowIso);
         if (calibration) {
-          // 写入 cooldown 配置覆盖。
           await deps.setCooldownConfig(calibration);
-          // 记录校准结果。
           stats.cooldownCalibrations.push({ provider: calibration.provider, category: calibration.category, baseSeconds: calibration.baseSeconds });
         }
-        // 候选记录仅作审计（status=cooldown_only，不会进规则表）。
-        await deps.saveRuleCandidate({
-          jobId,
-          provider: group.provider,
-          category: candidateSpec.category,
-          action: "cooldown",
-          match: candidateSpec.match,
-          extract: candidateSpec.extract,
-          source: candidateSpec.source,
-          confidence: candidateSpec.confidence,
-          replay: { verdict: "cooldown_only", calibration: calibration ? { baseSeconds: calibration.baseSeconds } : null },
-          status: "cooldown_only",
-          createdAt: nowIso,
-        });
-        // 统计加一。
+        stats.skippedRateLimit += 1;
         stats.cooldownOnly += 1;
-        stats.candidateCount += 1;
-        // 输出候选日志。
-        console.log(formatRuleEngineLine("ANALYZE_CANDIDATE", { jobId, provider: group.provider, category: candidateSpec.category, action: "cooldown", source: candidateSpec.source, verdict: "cooldown_only" }));
+        console.log(formatRuleEngineLine("ANALYZE_CANDIDATE", { jobId, provider: group.provider, category: ai.candidate.category, action: "cooldown", source: "auto", verdict: "skipped_rate_limit" }));
         continue;
       }
-      // 非限流类：回放验证（排除生成该候选的签名样本）。
-      const ruleForReplay = { ...candidateSpec, provider: group.provider, ruleId: group.signature };
-      const replay = verifyRuleReplay({
-        rule: ruleForReplay,
-        events: normalizedEvents,
-        excludeSignatures: [],
-        excludeEventIds: group.sampleEventIds,
-        sampleRate: params.sampleRate,
-        maxEvents: params.maxEvents,
-        minHits: options.minHits ?? 3,
-        maxFalsePositiveRate: options.maxFalsePositiveRate ?? 0.05,
-      });
-      // 回放通过进 pending 等待用户确认，否则 rejected。
-      const status = replay.verdict === "pass" ? "pending" : "rejected";
-      // 候选落库。
-      await deps.saveRuleCandidate({
-        jobId,
-        provider: group.provider,
-        category: candidateSpec.category,
-        action: candidateSpec.action,
-        match: candidateSpec.match,
-        extract: candidateSpec.extract,
-        source: candidateSpec.source,
-        confidence: candidateSpec.confidence,
-        replay: { ...replay, gradingStatus: replay.status || null, gradingTtlMs: replay.ttlMs ?? null },
-        status,
-        createdAt: nowIso,
-      });
-      // 统计计数。
-      stats.candidateCount += 1;
-      if (status === "pending") stats.passed += 1;
-      else stats.rejected += 1;
-      // 输出候选日志。
-      console.log(formatRuleEngineLine("ANALYZE_CANDIDATE", { jobId, provider: group.provider, category: candidateSpec.category, action: candidateSpec.action, source: candidateSpec.source, verdict: replay.verdict, hits: replay.matched, fpRate: replay.falsePositiveRate }));
+      // 写入 AI 规则。
+      const saved = await deps.persistRule(ai.candidate, { source: "auto", now: nowIso, upsertRule: deps.upsertRule, refreshRuntime: deps.refreshRuntime });
+      if (saved?.ok) {
+        stats.aiRules += 1;
+        stats.candidateCount += 1;
+        stats.passed += 1;
+        console.log(formatRuleEngineLine("ANALYZE_CANDIDATE", { jobId, provider: group.provider, category: ai.candidate.category, action: ai.candidate.action, source: "auto", verdict: saved.action || "created" }));
+      } else {
+        stats.failed += 1;
+        stats.rejected += 1;
+        stats.errors.push({ signature: group.signature, reason: saved?.reason || "rule_write_failed" });
+      }
     }
     // 更新 job 为完成。
     const finishedAt = new Date().toISOString();

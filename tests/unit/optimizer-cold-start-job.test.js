@@ -74,70 +74,107 @@ describe("coldStartJob pure helpers", () => {
 });
 
 describe("runColdStartJob", () => {
-  it("模板优先生成 pending 候选；限流类只产 cooldown_only；未知签名给出提示", async () => {
+  it("先筛错误→去重→查规则；模板写规则、限流跳过、未知不分析", async () => {
     // 构造依赖注入。
     const deps = {
       createAnalysisJob: vi.fn(async () => ({ ok: true, job: { jobId: "job-1" } })),
       updateAnalysisJob: vi.fn(async () => ({ ok: true })),
-      saveRuleCandidate: vi.fn(async (candidate) => ({ ...candidate, candidateId: `c-${candidate.category}` })),
       setCooldownConfig: vi.fn(async () => ({})),
+      listActiveRules: vi.fn(async () => []),
+      persistRule: vi.fn(async () => ({ ok: true, action: "created", rule: { ruleId: "rule-auth" } })),
+      saveRuleCandidate: vi.fn(),
     };
-    // 事件：10 条授权失败 + 5 条配额耗尽 + 1 条未知。
+    // 事件：10 条授权失败 + 5 条配额耗尽 + 1 条未知 + 2 条成功（应被筛掉）。
     const events = [
       ...makeEvents({ count: 10, provider: "qoder-cn", status: 401, category: "auth_or_forbidden", text: "unauthorized invalid api key" }),
       ...makeEvents({ count: 5, provider: "loomy", status: 402, category: "quota_exhausted", text: "insufficient balance" }),
       ...makeEvents({ count: 1, provider: "loomy", status: 418, category: "unknown", text: "i am a teapot" }),
+      ...makeEvents({ count: 2, provider: "loomy", status: 200, category: "unknown", text: "ok" }),
     ];
     // 执行 job（关闭 AI）。
-    const result = await runColdStartJob({ events, enableAi: false, sampleRate: 1, now: "2026-12-17T00:00:00.000Z", deps });
+    const result = await runColdStartJob({ events, enableAi: false, now: "2026-12-17T00:00:00.000Z", deps });
     expect(result.ok).toBe(true);
     expect(result.jobId).toBe("job-1");
-    // 两个候选 + 一个未知签名。
-    expect(result.stats.candidateCount).toBe(2);
+    // 非错误行被筛掉，同签名只分析一次。
+    expect(result.stats.totalEvents).toBe(18);
+    expect(result.stats.filteredOut).toBe(2);
+    expect(result.stats.normalizedEvents).toBe(16);
+    expect(result.stats.distinctSignatures).toBe(3);
+    expect(result.stats.duplicates).toBe(13);
+    // 模板写 1 条，限流跳过 1 条，未知失败 1 条。
+    expect(result.stats.templateRules).toBe(1);
+    expect(result.stats.skippedRateLimit).toBe(1);
+    expect(result.stats.failed).toBe(1);
     expect(result.stats.passed).toBe(1);
     expect(result.stats.cooldownOnly).toBe(1);
     expect(result.stats.unknownSignatures).toHaveLength(1);
     expect(result.stats.unknownSignatures[0].signature).toContain("i am a teapot");
-    // 校验候选入库状态：授权失败 pending，配额耗尽 cooldown_only。
-    const saved = deps.saveRuleCandidate.mock.calls.map(([candidate]) => candidate);
-    const authCandidate = saved.find((candidate) => candidate.category === "auth_or_forbidden");
-    expect(authCandidate.status).toBe("pending");
-    expect(authCandidate.source).toBe("template");
-    expect(authCandidate.replay.verdict).toBe("pass");
-    // 回放排除了 1 条样本事件，剩余 9 条命中。
-    expect(authCandidate.replay.matched).toBe(9);
-    const quotaCandidate = saved.find((candidate) => candidate.category === "quota_exhausted");
-    expect(quotaCandidate.status).toBe("cooldown_only");
-    expect(quotaCandidate.action).toBe("cooldown");
+    // 只写授权失败规则，不写候选。
+    expect(deps.persistRule).toHaveBeenCalledTimes(1);
+    expect(deps.persistRule.mock.calls[0][0]).toEqual(expect.objectContaining({ provider: "qoder-cn", category: "auth_or_forbidden", action: "cooldown" }));
+    expect(deps.saveRuleCandidate).not.toHaveBeenCalled();
     // 非慢性限流不写 cooldown 配置。
     expect(deps.setCooldownConfig).not.toHaveBeenCalled();
     // job 标记完成并带统计。
     expect(deps.updateAnalysisJob).toHaveBeenCalledWith("job-1", expect.objectContaining({ status: "completed" }));
   });
 
-  it("开启 AI 时对模板未命中的签名归纳候选，校验失败/配额耗尽则视为未知", async () => {
-    // 构造依赖注入，AI 返回合法结构化规则。
+  it("命中已有规则时跳过模板与 AI", async () => {
+    // 已有规则能匹配 500 文本。
+    const rules = [{ provider: "loomy", category: "server_error", action: "avoid", matchJson: { status: [500], bodyContains: ["unexpected upstream"] }, status: "active", namespace: "auto", ruleId: "rule-existing" }];
+    const deps = {
+      createAnalysisJob: vi.fn(async () => ({ ok: true, job: { jobId: "job-matched" } })),
+      updateAnalysisJob: vi.fn(async () => ({ ok: true })),
+      listActiveRules: vi.fn(async () => rules),
+      persistRule: vi.fn(),
+      callAnalysisModel: vi.fn(),
+      setCooldownConfig: vi.fn(),
+    };
+    const events = makeEvents({ count: 3, provider: "loomy", status: 500, category: "server_error", text: "unexpected upstream failure" });
+    const result = await runColdStartJob({ events, enableAi: true, now: "2026-12-17T00:00:00.000Z", deps });
+    expect(result.stats.matchedExisting).toBe(1);
+    expect(result.stats.duplicates).toBe(2);
+    expect(result.stats.templateRules).toBe(0);
+    expect(deps.callAnalysisModel).not.toHaveBeenCalled();
+    expect(deps.persistRule).not.toHaveBeenCalled();
+  });
+
+  it("剩余签名才调 AI 并直接写规则，不再产候选", async () => {
+    // AI 返回合法结构化规则。
     const deps = {
       createAnalysisJob: vi.fn(async () => ({ ok: true, job: { jobId: "job-ai" } })),
       updateAnalysisJob: vi.fn(async () => ({ ok: true })),
-      saveRuleCandidate: vi.fn(async (candidate) => candidate),
+      listActiveRules: vi.fn(async () => []),
+      persistRule: vi.fn(async () => ({ ok: true, action: "created", rule: { ruleId: "rule-ai" } })),
+      saveRuleCandidate: vi.fn(),
       setCooldownConfig: vi.fn(async () => ({})),
-      callAnalysisModel: vi.fn(async () => ({ ok: true, content: JSON.stringify({ category: "server_error", action: "observe", match: { status: [500], bodyContains: ["新未知错误"] }, extract: { retryAfterFrom: "none" }, confidence: 0.9, reason: "未知服务端错误" }) })),
+      callAnalysisModel: vi.fn(async () => ({ ok: true, model: "analysis/model", content: JSON.stringify({ category: "server_error", action: "observe", match: { status: [500], bodyContains: ["新未知错误"] }, extract: { retryAfterFrom: "none" }, confidence: 0.9, reason: "未知服务端错误" }) })),
     };
-    // 5 条同一签名的未知 500 错误。
     const events = makeEvents({ count: 5, provider: "loomy", status: 500, category: "server_error", text: "新未知错误" });
-    // 执行带 AI 的 job。
-    const result = await runColdStartJob({ events, enableAi: true, sampleRate: 1, now: "2026-12-17T00:00:00.000Z", deps, analysisModelConfig: { model: "analysis/model" } });
+    const result = await runColdStartJob({ events, enableAi: true, now: "2026-12-17T00:00:00.000Z", deps, analysisModelConfig: { model: "analysis/model" } });
     expect(result.ok).toBe(true);
     expect(deps.callAnalysisModel).toHaveBeenCalledTimes(1);
-    expect(result.stats.passed).toBe(1);
-    const candidate = deps.saveRuleCandidate.mock.calls[0][0];
-    expect(candidate.source).toBe("auto");
-    expect(candidate.category).toBe("server_error");
-    expect(candidate.action).toBe("observe");
-    expect(candidate.status).toBe("pending");
-    // 回放排除 1 条样本事件后命中 4 条。
-    expect(candidate.replay.matched).toBe(4);
+    expect(result.stats.aiRules).toBe(1);
+    expect(result.stats.duplicates).toBe(4);
+    expect(result.stats.failed).toBe(0);
+    expect(deps.persistRule).toHaveBeenCalledWith(expect.objectContaining({ source: "auto", category: "server_error", action: "observe" }), expect.any(Object));
+    expect(deps.saveRuleCandidate).not.toHaveBeenCalled();
+  });
+
+  it("AI 输出非法时不写规则并记录原因", async () => {
+    const deps = {
+      createAnalysisJob: vi.fn(async () => ({ ok: true, job: { jobId: "job-bad-ai" } })),
+      updateAnalysisJob: vi.fn(async () => ({ ok: true })),
+      listActiveRules: vi.fn(async () => []),
+      persistRule: vi.fn(),
+      setCooldownConfig: vi.fn(),
+      callAnalysisModel: vi.fn(async () => ({ ok: true, content: JSON.stringify({ category: "server_error", action: "avoid", match: { status: [500], bodyRegex: "mystery.*" }, confidence: 0.9 }) })),
+    };
+    const events = makeEvents({ count: 2, provider: "loomy", status: 500, category: "server_error", text: "mystery failure" });
+    const result = await runColdStartJob({ events, enableAi: true, now: "2026-12-17T00:00:00.000Z", deps, analysisModelConfig: { model: "analysis/model" } });
+    expect(result.stats.failed).toBe(1);
+    expect(result.stats.errors[0].reason).toContain("invalid_ai_output");
+    expect(deps.persistRule).not.toHaveBeenCalled();
   });
 
   it("background=true 时立即返回 jobId，后台继续执行并标记完成", async () => {
@@ -145,7 +182,7 @@ describe("runColdStartJob", () => {
     const deps = {
       createAnalysisJob: vi.fn(async () => ({ ok: true, job: { jobId: "job-bg" } })),
       updateAnalysisJob: vi.fn(async () => ({ ok: true })),
-      saveRuleCandidate: vi.fn(async (candidate) => candidate),
+      listActiveRules: vi.fn(async () => []),
       setCooldownConfig: vi.fn(async () => ({})),
     };
     // 空事件列表也能完成。
