@@ -13,8 +13,9 @@ import m009 from "./009-delist-croli-connections.js";
 import m010 from "./010-optimizer.js";
 import m011 from "./011-optimizer-rules.js";
 import m012 from "./012-optimizer-analysis-records.js";
+import m013 from "./013-optimizer-rule-restore-baseline.js";
 
-export const MIGRATIONS = [m001, m002, m003, m004, m005, m006, m007, m008, m009, m010, m011, m012].sort((a, b) => a.version - b.version);
+export const MIGRATIONS = [m001, m002, m003, m004, m005, m006, m007, m008, m009, m010, m011, m012, m013].sort((a, b) => a.version - b.version);
 
 export function latestVersion() {
   return MIGRATIONS.length ? MIGRATIONS[MIGRATIONS.length - 1].version : 0;

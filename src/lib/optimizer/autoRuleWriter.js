@@ -38,10 +38,13 @@ export function buildAutoRuleInput(candidate = {}, options = {}) {
   const action = String(candidate.action || "observe").toLowerCase();
   // 读取生命周期配置。
   const lifetime = RULE_LIFETIME[category] || RULE_LIFETIME.unknown;
-  // 上游 Retry-After/resetAt 换算出的窗口优先，但不得超过类别上限。
-  const ttlMs = clampTtl(candidate.ttlMs, lifetime.maxTtlMs) || lifetime.ttlMs;
+  // 降权类统一按 24h 默认、7 天硬上限；其他动作沿用类别生命周期。
+  const isAvoid = action === "avoid";
+  const maxTtlMs = isAvoid ? 7 * DAY_MS : lifetime.maxTtlMs;
+  // 上游 Retry-After/resetAt 换算出的窗口优先，但不得超过上限；降权类至少 24h。
+  const ttlMs = clampTtl(candidate.ttlMs, maxTtlMs) || (isAvoid ? DAY_MS : lifetime.ttlMs);
   // avoid 类附加分段衰减；其他动作为空。
-  const decayJson = action === "avoid" ? { ...AVOID_DECAY } : null;
+  const decayJson = isAvoid ? { ...AVOID_DECAY } : null;
   // 返回规则入参。
   return {
     provider: candidate.provider,
@@ -52,7 +55,10 @@ export function buildAutoRuleInput(candidate = {}, options = {}) {
     extractJson: candidate.extract || {},
     decayJson,
     ttlMs,
-    maxTtlMs: lifetime.maxTtlMs,
+    maxTtlMs,
+    // 降权规则保存写入前基线，到期按基线恢复而不是硬编码 100/active。
+    baselineWeight: isAvoid ? (candidate.baselineWeight ?? candidate.weight ?? 100) : undefined,
+    baselineStatus: isAvoid ? (candidate.baselineStatus || "active") : undefined,
     // 每次写入都重新起算冷却窗口，保证新信号立即生效。
     activatedAt: options.now || candidate.activatedAt || undefined,
     source: options.source || candidate.source || "auto",
