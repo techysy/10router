@@ -625,6 +625,7 @@
   "0 disables the score filter": "0 表示不按分数过滤",
   "Max models per provider": "每供应商最多模型数",
   "Includes the provider representative": "包含供应商代表",
+  "Includes the provider representative; auto-expands max total models when raised high": "包含供应商代表模型；数值调高时会自动放大组合总数上限",
   "Max total models": "组合最多模型数",
   "Hard cap on combo members": "组合成员硬上限",
   "Probe all models": "全部探测",
@@ -826,7 +827,10 @@
   "Model": "模型",
   "Manual sort order (tie-breaker only)": "手动排序（仅同分时生效）",
   "Sort value": "排序值",
-  "Sort value (descending; ties keep the original order)": "排序值（降序；同分保持原顺序）",
+  "Sort value (ascending; smaller numbers rank first; ties keep the original order)": "排序值（升序，数值越小越靠前；同分保持原顺序）",
   "Ascending": "升序",
-  "Descending": "降序"
+  "Descending": "降序",
+  "Log window: {window} · newest log line: {newest}": "日志窗口：{window} · 最新日志行：{newest}",
+  "No archived log lines yet; only the live console buffer is used.": "暂无归档日志，仅使用当前进程的实时控制台缓冲。",
+  "The newest log line ({newest}) is earlier than the window start ({start}); this window has no historical signals. Live rate-limit state is still merged.": "最新日志行（{newest}）早于窗口起点（{start}），因此所选窗口内没有历史信号；实时限流状态仍会合并显示。"
 }

@@ -5,8 +5,10 @@ import { getCombos } from "@/lib/db/repos/combosRepo.js";
 import { getSettings } from "@/lib/db/repos/settingsRepo.js";
 import { getDataDir } from "@/lib/dataDir.js";
 import { scanHistoryStrategy } from "@/lib/optimizer/historyAdvisor";
+import { collectHistoryLogInputs } from "@/lib/optimizer/historyLogSource.js";
 import { canonicalProviderId } from "@/lib/optimizer/providerAliases.js";
 import { isModelDisabled } from "@/lib/optimizer/modelIdentity.js";
+import { getConsoleLogEntries } from "@/lib/consoleLogBuffer.js";
 import { getDisabledModels } from "@/lib/disabledModelsDb.js";
 import { listProviderRateLimits } from "open-sse/services/modelRateLimitCooldown.js";
 
@@ -90,9 +92,15 @@ async function buildIssuesPayload(body = {}) {
   }));
   // 日志目录与 history 接口一致，默认使用数据目录下的 logs。
   const logDir = body.logDir || path.join(getDataDir(), "logs");
+  // 与 history 接口共用同一份日志来源：归档尾部 + 实时缓冲去重。
+  // 此前 issues 完全不读实时缓冲，dev 模式或归档停写时“生成策略”永远没有历史信号。
+  const logInputs = await collectHistoryLogInputs({
+    logDir,
+    bufferLines: getConsoleLogEntries(2000).map((entry) => entry.line),
+  });
   // 合并历史扫描结果和实时限流状态。
   const [historyResult, rateLimits] = await Promise.all([
-    scanHistoryStrategy({ days, hours, combos: scopedCombos, logDir }).catch(() => ({ recommendations: [], summary: "" })),
+    scanHistoryStrategy({ days, hours, combos: scopedCombos, logDir, liveLines: logInputs.liveLines }).catch(() => ({ recommendations: [], summary: "" })),
     Promise.resolve(listProviderRateLimits({})),
   ]);
   // 按 provider 聚合问题；一个供应商只输出一条可生成策略的问题。
@@ -235,6 +243,13 @@ async function buildIssuesPayload(body = {}) {
     days,
     hours,
     logDir,
+    // 日志窗口与归档来源：面板据此解释“最近 N 小时为什么没有历史信号”。
+    newestLogAt: historyResult.newestLogAt || null,
+    recentWindowStart: historyResult.recentWindowStart || null,
+    recentWindowLabel: historyResult.recentWindowLabel || null,
+    archiveFile: logInputs.archiveFile,
+    archiveLastWriteAt: Number.isFinite(logInputs.archiveLastWriteAt) ? new Date(logInputs.archiveLastWriteAt).toISOString() : null,
+    liveLineCount: logInputs.liveLines.length,
     providers,
   };
 }
