@@ -659,5 +659,14 @@
   "Testing…": "測試中…",
   "Which log time range to analyze": "分析哪個時間範圍的日誌",
   "skipped": "跳過",
-  "{count} shielded": "已屏蔽 {count} 個"
+  "{count} shielded": "已屏蔽 {count} 個",
+  "Real-time rate-limit cooldown": "即時限流冷卻",
+  "Applies to every combo and adapter candidate before a request. A 429 only cools the whole provider when the upstream names a provider-level limit (solo_agent_parallel_limit / 991210 / 991502) or two different accounts hit it in the same window; a single account lock stays on that account.": "對每次請求前的組合與適配器候選生效。只有上游明確給出供應商級訊號（solo_agent_parallel_limit / 991210 / 991502），或同一視窗內兩個不同帳號都被限流，才會冷卻整個供應商；單帳號鎖只影響該帳號。",
+  "Record real-time 429 cooldowns": "記錄即時 429 冷卻",
+  "When off, no 429 is recorded and no candidate is skipped; rules and AI actions keep working.": "關閉後不再記錄 429，也不會跳過任何候選；規則和 AI 動作仍然生效。",
+  "Respect upstream Retry-After": "採用上游 Retry-After",
+  "When off, the exponential backoff below decides the window instead of the upstream wait time.": "關閉後按下方的指數退避計算冷卻視窗，不再採用上游給出的等待時間。",
+  "Keep requesting when every candidate is cooling": "全部候選冷卻時仍繼續請求",
+  "Fail fast when every candidate is cooling": "全部候選冷卻時快速失敗",
+  "Fail-open: an all-cooling request still goes upstream. Turn off to return 429 immediately with zero upstream calls.": "fail-open：全部冷卻時仍會請求上游。關閉後立即回傳 429，且不產生任何上游請求。"
 }

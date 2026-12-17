@@ -1,6 +1,6 @@
 // 验证自动优化器默认值和嵌套配置规范化。
 import { describe, expect, it } from "vitest";
-import { DEFAULT_AUTO_OPTIMIZER, mergeWithDefaults, normalizeAutoOptimizer } from "@/lib/db/repos/settingsRepo.js";
+import { ALL_COOLING_FALLBACK_DEFAULT, DEFAULT_AUTO_OPTIMIZER, mergeWithDefaults, normalizeAutoOptimizer } from "@/lib/db/repos/settingsRepo.js";
 
 describe("optimizer settings", () => {
   it("旧设置缺少 autoOptimizer 时保持关闭和空授权", () => {
@@ -86,6 +86,34 @@ describe("optimizer settings", () => {
     expect(bounded.rateLimitBaseSeconds).toBe(1);
     expect(bounded.rateLimitMaxSeconds).toBe(2592000);
     expect(bounded.rateLimitBackoffMultiplier).toBe(4);
+  });
+
+  it("三个冷却开关经真实合并产物保持布尔语义，默认口径为 fail-open", () => {
+    // 面板新增的三个开关都走同一条布尔归一化：字符串 "false" 不能把它误开。
+    const fromStrings = mergeWithDefaults({
+      autoOptimizer: {
+        rateLimitCooldownEnabled: "false",
+        rateLimitRespectRetryAfter: "false",
+        rateLimitAllowAllCoolingFallback: "false",
+      },
+    }).autoOptimizer;
+    expect(fromStrings.rateLimitCooldownEnabled).toBe(true);
+    expect(fromStrings.rateLimitRespectRetryAfter).toBe(true);
+    expect(fromStrings.rateLimitAllowAllCoolingFallback).toBe(ALL_COOLING_FALLBACK_DEFAULT);
+    // 用户显式关闭必须原样保留，运行时据此激活快速失败分支。
+    const explicit = mergeWithDefaults({
+      autoOptimizer: {
+        rateLimitCooldownEnabled: false,
+        rateLimitRespectRetryAfter: false,
+        rateLimitAllowAllCoolingFallback: false,
+      },
+    }).autoOptimizer;
+    expect(explicit.rateLimitCooldownEnabled).toBe(false);
+    expect(explicit.rateLimitRespectRetryAfter).toBe(false);
+    expect(explicit.rateLimitAllowAllCoolingFallback).toBe(false);
+    // 默认值口径与运行时一致：fail-open（true）。
+    expect(DEFAULT_AUTO_OPTIMIZER.rateLimitAllowAllCoolingFallback).toBe(true);
+    expect(ALL_COOLING_FALLBACK_DEFAULT).toBe(true);
   });
 
   it("手动规则规范化并限制声明式字段、权重和能力别名", () => {

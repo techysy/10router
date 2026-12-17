@@ -3,12 +3,13 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { handleComboChat, handleFusionChat } from "../../open-sse/services/combo.js";
 import {
+  DEFAULT_MODEL_RATE_LIMIT_POLICY,
   buildRateLimitCoolingResponse,
   clearProviderRateLimit,
   recordModelRateLimit,
 } from "../../open-sse/services/modelRateLimitCooldown.js";
 import { optimizeCandidates, setOptimizerRuntimeSettings } from "@/sse/services/optimizerRuntime.js";
-import { DEFAULT_AUTO_OPTIMIZER } from "@/lib/db/repos/settingsRepo.js";
+import { DEFAULT_AUTO_OPTIMIZER, mergeWithDefaults } from "@/lib/db/repos/settingsRepo.js";
 
 // 静默组合日志。
 const log = { info() {}, warn() {}, debug() {}, error() {} };
@@ -34,9 +35,19 @@ function handlerWith(script) {
 }
 
 // 授权组合 + 覆盖参数，得到贴近生产的运行时设置。
+// 用真实的 mergeWithDefaults 产物（不是手写扁平对象），确保默认值分叉会被测出来。
 // 总开关必须为 true：实时冷却只在模块启用时才裁剪候选（关闭时只记录不改路由）。
 function settings(overrides = {}) {
-  return { ...DEFAULT_AUTO_OPTIMIZER, enabled: true, comboNames: ["daily"], applyToCombos: true, applyToAdapters: true, ...overrides };
+  return mergeWithDefaults({
+    autoOptimizer: {
+      ...DEFAULT_AUTO_OPTIMIZER,
+      enabled: true,
+      comboNames: ["daily"],
+      applyToCombos: true,
+      applyToAdapters: true,
+      ...overrides,
+    },
+  }).autoOptimizer;
 }
 
 describe("TC-OPT-001-08 all-cooling and fallback", () => {
@@ -56,6 +67,7 @@ describe("TC-OPT-001-08 all-cooling and fallback", () => {
     const optimized = optimizeCandidates(["p/a", "p/b"], { kind: "combo", comboName: "daily", nowMs: T0 + 1000 });
     // 全冷却被标记，但默认兜底恢复原候选。
     expect(optimized.rateLimit.allCooling).toBe(true);
+    expect(optimized.rateLimitPolicy.allowAllCoolingFallback).toBe(true);
     expect(optimized.rateLimitAllCooling).toBe(false);
     expect(optimized.models).toEqual(["p/a", "p/b"]);
     // 首个成员仍会被真实请求。
@@ -79,6 +91,7 @@ describe("TC-OPT-001-08 all-cooling and fallback", () => {
     recordModelRateLimit("p/a", { baseSeconds: 60, headers: new Headers({ "retry-after": "60" }), now: T0 });
     const optimized = optimizeCandidates(["p/a", "p/b"], { kind: "combo", comboName: "daily", nowMs: T0 + 1000 });
     // 快速失败分支被激活：与 chat.js 的接线一致。
+    expect(optimized.rateLimitPolicy.allowAllCoolingFallback).toBe(false);
     expect(optimized.rateLimitAllCooling).toBe(true);
     const response = buildRateLimitCoolingResponse(optimized.rateLimit);
     expect(response.status).toBe(429);
@@ -87,6 +100,26 @@ describe("TC-OPT-001-08 all-cooling and fallback", () => {
     expect(payload.error.code).toBe("model_rate_limit_cooling");
     // 零上游调用：这里不执行组合循环，断言策略本身已无可请求候选。
     expect(optimized.models).toEqual([]);
+  });
+
+  it("调用方漏传全冷却键时仍按 fail-open 处理，不落到引擎的 false 默认", () => {
+    // 旧调用方/旧设置可能没有这个键：运行时必须自己补 fail-open，而不是交给引擎常量。
+    const legacy = settings();
+    delete legacy.rateLimitAllowAllCoolingFallback;
+    setOptimizerRuntimeSettings(legacy);
+    recordModelRateLimit("p/a", { baseSeconds: 60, headers: new Headers({ "retry-after": "60" }), now: T0 });
+    const optimized = optimizeCandidates(["p/a", "p/b"], { kind: "combo", comboName: "daily", nowMs: T0 + 1000 });
+    expect(optimized.rateLimitPolicy.allowAllCoolingFallback).toBe(true);
+    expect(optimized.rateLimitAllCooling).toBe(false);
+    expect(optimized.models).toEqual(["p/a", "p/b"]);
+  });
+
+  it("默认值口径锁死：settingsRepo 为 fail-open，引擎常量只作兜底", () => {
+    // 两个默认值的语义必须一致（fail-open），运行时显式传值后引擎常量不再参与决策。
+    expect(DEFAULT_AUTO_OPTIMIZER.rateLimitAllowAllCoolingFallback).toBe(true);
+    expect(mergeWithDefaults({}).autoOptimizer.rateLimitAllowAllCoolingFallback).toBe(true);
+    // open-sse 的常量仍是 false（白名单内待改）：这条断言防止有人把运行时改回去依赖它。
+    expect(DEFAULT_MODEL_RATE_LIMIT_POLICY.allowAllCoolingFallback).toBe(false);
   });
 
   it("runtime 抛错时返回原数组且顺序不变（fail-open）", () => {

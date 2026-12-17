@@ -659,5 +659,14 @@
   "Testing…": "テスト中…",
   "Which log time range to analyze": "分析するログの時間範囲",
   "skipped": "スキップ",
-  "{count} shielded": "{count} 件をシールド"
+  "{count} shielded": "{count} 件をシールド",
+  "Real-time rate-limit cooldown": "リアルタイムのレート制限クールダウン",
+  "Applies to every combo and adapter candidate before a request. A 429 only cools the whole provider when the upstream names a provider-level limit (solo_agent_parallel_limit / 991210 / 991502) or two different accounts hit it in the same window; a single account lock stays on that account.": "リクエスト前のコンボとアダプター候補すべてに適用されます。上流がプロバイダー単位の制限（solo_agent_parallel_limit / 991210 / 991502）を明示した場合、または同じ時間枠で 2 つの異なるアカウントが制限された場合にのみ、プロバイダー全体をクールダウンします。単一アカウントのロックはそのアカウントだけに留まります。",
+  "Record real-time 429 cooldowns": "リアルタイム 429 クールダウンを記録",
+  "When off, no 429 is recorded and no candidate is skipped; rules and AI actions keep working.": "オフにすると 429 を記録せず、候補もスキップしません。ルールと AI アクションは引き続き動作します。",
+  "Respect upstream Retry-After": "上流の Retry-After を尊重",
+  "When off, the exponential backoff below decides the window instead of the upstream wait time.": "オフにすると、上流の待機時間ではなく下の指数バックオフでクールダウン時間を決めます。",
+  "Keep requesting when every candidate is cooling": "すべての候補がクールダウン中でもリクエストを続行",
+  "Fail fast when every candidate is cooling": "すべての候補がクールダウン中なら即座に失敗",
+  "Fail-open: an all-cooling request still goes upstream. Turn off to return 429 immediately with zero upstream calls.": "fail-open：すべての候補がクールダウン中でも上流へリクエストします。オフにすると上流呼び出しなしで即座に 429 を返します。"
 }
