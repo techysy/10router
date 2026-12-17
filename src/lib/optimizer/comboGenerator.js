@@ -4,6 +4,8 @@
 import { isModelDisabled, modelLeafName, modelProviderName } from "./modelIdentity.js";
 // 复用统一评分口径：综合分为 text/code/tool 平均，图片与音频各取自身分数。
 import { aggregateModelCapabilityScores, applyManualScoreOverrides, buildCapabilityScores, SCORE_CAPABILITY_GROUPS } from "./capabilityScore.js";
+// 每个候选都带一个非空排序值；缺失评分时用默认分兜底。
+import { DEFAULT_SORT_VALUE } from "./comboSort.js";
 
 // 目标能力与现有探针、目录中常见别名的对应关系。
 const CAPABILITY_GROUPS = {
@@ -648,6 +650,8 @@ function evaluateCandidate(candidate, targetCapability, scoreDimension, trafficI
     catalogSupported,
     negativeStatus,
     score,
+    // 排序值始终非空：有分数用分数，缺失时用默认分兜底。
+    sortValue: typeof score === "number" && Number.isFinite(score) ? score : DEFAULT_SORT_VALUE,
     // 标记是否启用分数优先排序，供比较函数使用。
     scoreFirst: Boolean(scoreDimension),
     latencyMs,
@@ -777,6 +781,8 @@ function buildReason(candidate, targetCapability, rank) {
     leafName: candidate.leafName,
     rank,
     score: evaluation.score,
+    // 每个候选都暴露非空排序值，供表格排序和生成顺序复用。
+    sortValue: evaluation.sortValue,
     evidenceSources,
     capabilityStatuses,
     skills,
@@ -949,6 +955,8 @@ function selectComboMembers(candidates, input) {
     model: candidate.id,
     provider: candidate.provider,
     leafName: candidate.leafName,
+    // 未入选候选也保留非空排序值，便于表格和日志统一展示。
+    sortValue: candidate.evaluation?.sortValue ?? DEFAULT_SORT_VALUE,
     reason: candidate.selectionReason,
   }));
   // 计算仅供界面展示的相对决策开销，不虚构 token 或金额。
@@ -1176,6 +1184,16 @@ export function generateComboPreview(options = {}) {
   }
   // 根据供应商覆盖和决策成本选择最终成员，而不是默认加入全部候选。
   const selection = selectComboMembers(candidates, input);
+  // 按分数生成组合时，预览与最终保存顺序统一按排序值从高到低；
+  // 同分按原始索引保持稳定。未启用分数维度的旧调用保留原有证据顺序。
+  if (normalizedScoreDimension) {
+    selection.selected.sort((left, right) => {
+      const scoreDiff = right.evaluation.sortValue - left.evaluation.sortValue;
+      if (scoreDiff) return scoreDiff;
+      if (left.originalIndex !== right.originalIndex) return left.originalIndex - right.originalIndex;
+      return left.id.localeCompare(right.id);
+    });
+  }
   // 最终入选 ID 集合用于给完整理由列表标记是否进入组合。
   const selectedIdSet = new Set(selection.selected.map((candidate) => candidate.id));
   // 将入选原因合并到对应理由，保留未入选候选的证据供用户比较。

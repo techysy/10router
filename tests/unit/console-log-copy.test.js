@@ -89,14 +89,17 @@ describe("console log copy button", () => {
     unmount();
   });
 
-  it("优化器日志 tab 复用同一个组件，因此复制按钮同样可用", () => {
+  it("优化器日志 tab 使用独立视图，不再复用控制台组件", () => {
     const source = readFileSync(
       resolve(process.cwd(), "../src/app/(dashboard)/dashboard/optimizer/OptimizerClient.js"),
       "utf8"
     );
+    // 智能路由只渲染自己的决策日志视图。
     expect(source).toContain(
-      'import ConsoleLogClient from "@/app/(dashboard)/dashboard/console-log/ConsoleLogClient"'
+      'import OptimizerLogView from "@/app/(dashboard)/dashboard/optimizer/OptimizerLogView"'
     );
-    expect(source).toContain("<ConsoleLogClient />");
+    expect(source).toContain("<OptimizerLogView />");
+    // 官方控制台组件不得再进入优化器，否则两个 Tab 又会显示同一份日志。
+    expect(source).not.toContain("ConsoleLogClient");
   });
 });

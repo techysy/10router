@@ -1,0 +1,233 @@
+"use client";
+
+// 智能路由专用日志视图：只展示路由决策相关日志，不复用官方控制台组件。
+import { useEffect, useMemo, useRef, useState } from "react";
+import Badge from "@/shared/components/Badge";
+import Button from "@/shared/components/Button";
+import Card from "@/shared/components/Card";
+import { CONSOLE_LOG_CONFIG } from "@/shared/constants/config";
+import { useCopyToClipboard } from "@/shared/hooks/useCopyToClipboard";
+import { translate as translateRuntime } from "@/i18n/runtime";
+import { buildRoutingSummary, filterRoutingLogs } from "@/lib/optimizer/routingLog";
+
+// 智能路由统一使用 optimizer 独立词典。
+function translate(text) {
+  return translateRuntime(text, "optimizer");
+}
+
+// 带占位符的文案先查词典再填充动态值。
+function translateTemplate(key, values = {}) {
+  let text = translate(key);
+  Object.entries(values).forEach(([name, value]) => {
+    text = text.split(`{${name}}`).join(String(value ?? ""));
+  });
+  return text;
+}
+
+// 决策状态对应的徽标颜色和文案；共享 Badge 使用 variant。
+function decisionMeta(decision) {
+  if (decision === "applied") return { variant: "success", label: "Router applied" };
+  if (decision === "degraded") return { variant: "warning", label: "Router degraded" };
+  if (decision === "fallback") return { variant: "warning", label: "Fallback order" };
+  return { variant: "default", label: "No router decision" };
+}
+
+// 原始日志按标签给一个稳定的颜色，便于快速扫读。
+function lineClassName(line) {
+  if (line.includes("[PREFILTER]")) return "text-cyan-300";
+  if (line.includes("[COMBO]")) return "text-green-400";
+  if (line.includes("[CHAT]")) return "text-blue-400";
+  if (line.includes("[AUTH]")) return "text-yellow-300";
+  return "text-text-muted";
+}
+
+// 摘要卡中的单个字段。
+function SummaryField({ label, children }) {
+  return (
+    <div className="min-w-0 rounded-lg border border-border-subtle bg-surface-2/40 px-2.5 py-2">
+      <div className="text-[10px] font-medium uppercase tracking-wide text-text-muted">{label}</div>
+      <div className="mt-1 break-words text-[11px] leading-5 text-text-main">{children}</div>
+    </div>
+  );
+}
+
+export default function OptimizerLogView() {
+  // 原始日志保持完整顺序，过滤和摘要都在渲染时计算。
+  const [logs, setLogs] = useState([]);
+  // SSE 连接状态。
+  const [connected, setConnected] = useState(false);
+  // 自动刷新关闭时断开 SSE，避免后台继续追加。
+  const [autoRefresh, setAutoRefresh] = useState(true);
+  // 日志容器用于自动滚动到底部。
+  const logRef = useRef(null);
+  const { copied, copy } = useCopyToClipboard();
+
+  // 只渲染过滤后的行；摘要从同一份过滤结果解析，保证两者一致。
+  const filteredLogs = useMemo(() => filterRoutingLogs(logs), [logs]);
+  const summary = useMemo(() => buildRoutingSummary(filteredLogs), [filteredLogs]);
+  const decision = summary ? decisionMeta(summary.decision) : null;
+
+  // 一键复制只包含过滤后的内容。
+  const handleCopy = () => {
+    if (!filteredLogs.length) return;
+    copy(filteredLogs.join("\n"), "optimizer-routing-logs");
+  };
+
+  // 清空服务端控制台缓冲，同时清掉本地视图。
+  const handleClear = async () => {
+    try {
+      await fetch("/api/translator/console-logs", { method: "DELETE" });
+      setLogs([]);
+    } catch (error) {
+      console.error("Failed to clear routing logs:", error);
+    }
+  };
+
+  // 自动刷新开启时订阅现有 SSE；关闭时主动断开。
+  useEffect(() => {
+    if (!autoRefresh) return undefined;
+    const maxLines = CONSOLE_LOG_CONFIG.bufferMaxLines || CONSOLE_LOG_CONFIG.maxLines;
+    const es = new EventSource("/api/translator/console-logs/stream");
+    es.onopen = () => setConnected(true);
+    es.onmessage = (event) => {
+      const message = JSON.parse(event.data);
+      if (message.type === "init") {
+        setLogs(message.logs.slice(-maxLines));
+      } else if (message.type === "line") {
+        setLogs((current) => {
+          const next = [...current, message.line];
+          return next.length > maxLines ? next.slice(-maxLines) : next;
+        });
+      } else if (message.type === "lines") {
+        setLogs((current) => {
+          const next = [...current, ...message.lines];
+          return next.length > maxLines ? next.slice(-maxLines) : next;
+        });
+      } else if (message.type === "clear") {
+        setLogs([]);
+      }
+    };
+    es.onerror = () => setConnected(false);
+    return () => es.close();
+  }, [autoRefresh]);
+
+  // 有新日志时自动滚动到底部。
+  useEffect(() => {
+    if (!logRef.current) return;
+    logRef.current.scrollTop = logRef.current.scrollHeight;
+  }, [filteredLogs]);
+
+  return (
+    <div className="space-y-4">
+      <Card>
+        <div className="flex flex-col gap-2 border-b border-border-subtle px-4 py-3 sm:flex-row sm:items-start sm:justify-between">
+          <div className="min-w-0">
+            <div className="flex flex-wrap items-center gap-2">
+              <span className="text-sm font-semibold text-text-main">{translate("Routing Decision Log")}</span>
+              {decision ? <Badge variant={decision.variant}>{translate(decision.label)}</Badge> : null}
+            </div>
+            <p className="mt-1 max-w-3xl text-[11px] leading-5 text-text-muted">
+              {translate("Latest request summary parsed from the [PREFILTER] trace. Only routing decisions are shown; debug, token, compression and provider-specific noise is hidden.")}
+            </p>
+          </div>
+          <span className={`shrink-0 text-[11px] ${connected ? "text-green-600" : "text-text-muted"}`}>
+            {connected ? translate("Live") : translate("Paused")}
+          </span>
+        </div>
+        {summary ? (
+          <div className="grid gap-2 p-4 sm:grid-cols-2 lg:grid-cols-3">
+            <SummaryField label={translate("Request ID")}>
+              <span className="font-mono">{summary.reqId || translate("None")}</span>
+              {summary.comboName ? <span className="ml-2 text-text-muted">{summary.comboName}</span> : null}
+            </SummaryField>
+            <SummaryField label={translate("Candidates")}>
+              {summary.candidatesBefore == null && summary.candidatesAfter == null
+                ? translate("None")
+                : translateTemplate("{before} → {after}", {
+                    before: summary.candidatesBefore ?? "?",
+                    after: summary.candidatesAfter ?? "?",
+                  })}
+            </SummaryField>
+            <SummaryField label={translate("Cooling models")}>
+              {summary.cooling?.length ? (
+                <span className="space-y-1">
+                  {summary.cooling.map((entry) => (
+                    <span key={`${entry.models.join(",")}-${entry.expiresAt || "na"}`} className="block">
+                      {entry.models.join("、")}
+                      {entry.remainingSeconds != null ? ` · ${translateTemplate("{seconds}s remaining", { seconds: entry.remainingSeconds })}` : ""}
+                      {entry.reason ? <span className="text-text-muted"> ({entry.reason})</span> : null}
+                    </span>
+                  ))}
+                </span>
+              ) : translate("No cooling models")}
+            </SummaryField>
+            <SummaryField label={translate("Router first choice")}>{summary.primary || translate("None")}</SummaryField>
+            <SummaryField label={translate("Router second choice")}>{summary.secondary || translate("None")}</SummaryField>
+            <SummaryField label={translate("Confidence")}>
+              {summary.router?.confidence != null ? Number(summary.router.confidence).toFixed(2) : translate("None")}
+            </SummaryField>
+            <SummaryField label={translate("Attempts")}>
+              {summary.attempts?.length
+                ? summary.attempts.map((attempt) => `${attempt.index}. ${attempt.model} → ${attempt.status}`).join("  ")
+                : translate("None")}
+            </SummaryField>
+            <SummaryField label={translate("Final model")}>{summary.finalModel || translate("None")}</SummaryField>
+            <SummaryField label={translate("Result")}>{summary.result || translate("None")}</SummaryField>
+          </div>
+        ) : (
+          <p className="px-4 py-6 text-[11px] leading-5 text-text-muted">
+            {translate("Waiting for a routing decision. Send a request through a combo to populate this view.")}
+          </p>
+        )}
+      </Card>
+
+      <Card>
+        <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border-subtle px-4 py-3">
+          <div className="flex items-center gap-2 text-xs font-semibold text-text-main">
+            {translate("Filtered logs")}
+            <span className="rounded bg-surface-3 px-1.5 py-0.5 font-mono text-[10px] text-text-muted">{filteredLogs.length}</span>
+          </div>
+          <div className="flex flex-wrap items-center gap-2">
+            <label className="flex cursor-pointer items-center gap-1.5 rounded-lg border border-border bg-surface px-2 py-1 text-[11px] text-text-main">
+              <input
+                type="checkbox"
+                className="size-3.5 accent-brand-500"
+                checked={autoRefresh}
+                onChange={(event) => {
+                  setAutoRefresh(event.target.checked);
+                  if (!event.target.checked) setConnected(false);
+                }}
+              />
+              {translate("Auto refresh")}
+            </label>
+            <Button
+              size="sm"
+              variant="outline"
+              icon={copied === "optimizer-routing-logs" ? "check" : "content_copy"}
+              onClick={handleCopy}
+              disabled={!filteredLogs.length}
+            >
+              {copied === "optimizer-routing-logs" ? translate("Copied!") : translate("Copy")}
+            </Button>
+            <Button size="sm" variant="outline" icon="delete" onClick={handleClear}>
+              {translate("Clear")}
+            </Button>
+          </div>
+        </div>
+        <div ref={logRef} className="h-[calc(100vh-360px)] min-h-64 overflow-y-auto rounded-b-lg bg-black p-4 font-mono text-xs">
+          {filteredLogs.length ? (
+            <div className="space-y-0.5">
+              {filteredLogs.map((line, index) => (
+                <div key={`${index}-${line.slice(0, 32)}`} className={lineClassName(line)}>
+                  {line}
+                </div>
+              ))}
+            </div>
+          ) : (
+            <span className="text-text-muted">{translate("No routing log lines match the filter yet.")}</span>
+          )}
+        </div>
+      </Card>
+    </div>
+  );
+}
