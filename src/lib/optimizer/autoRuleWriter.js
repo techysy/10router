@@ -9,16 +9,27 @@ const DAY_MS = 24 * HOUR_MS;
 // avoid 类默认衰减：每 6 小时权重减半，3 步归零归档。
 export const AVOID_DECAY = Object.freeze({ intervalMs: 6 * HOUR_MS, factor: 0.5, maxSteps: 3 });
 
-// 各错误类别的默认生命周期；限流类不落持久规则，这里给 0 仅作兜底。
+// 各错误类别的默认生命周期；限流类也生成带 TTL 的 cooldown 规则，到期自动退出。
 const RULE_LIFETIME = Object.freeze({
   auth_or_forbidden: { ttlMs: DAY_MS, maxTtlMs: 7 * DAY_MS },
   server_error: { ttlMs: DAY_MS, maxTtlMs: 7 * DAY_MS },
   transport: { ttlMs: HOUR_MS, maxTtlMs: DAY_MS },
   unknown: { ttlMs: DAY_MS, maxTtlMs: 7 * DAY_MS },
-  short_rate_limit: { ttlMs: 0, maxTtlMs: 0 },
-  queue: { ttlMs: 0, maxTtlMs: 0 },
-  quota_exhausted: { ttlMs: 0, maxTtlMs: 0 },
+  // 短时限流：15 分钟内恢复，避免长期挂起。
+  short_rate_limit: { ttlMs: 15 * 60 * 1000, maxTtlMs: 15 * 60 * 1000 },
+  // 排队/并发限制：10 分钟。
+  queue: { ttlMs: 10 * 60 * 1000, maxTtlMs: 10 * 60 * 1000 },
+  // 配额耗尽：按上游恢复周期，最多 24 小时。
+  quota_exhausted: { ttlMs: DAY_MS, maxTtlMs: DAY_MS },
 });
+
+// 把 TTL 夹取到类别上限内，至少 1 秒。
+function clampTtl(value, maxTtlMs) {
+  // 非法值返回 0，由调用方回退类别默认。
+  const numeric = Number(value);
+  if (!Number.isFinite(numeric) || numeric <= 0) return 0;
+  return Math.min(Number(maxTtlMs) || numeric, Math.max(1000, Math.round(numeric)));
+}
 
 // 构造 upsertRule 入参：同 ruleKey 覆盖，高风险动作保持待审。
 export function buildAutoRuleInput(candidate = {}, options = {}) {
@@ -27,6 +38,8 @@ export function buildAutoRuleInput(candidate = {}, options = {}) {
   const action = String(candidate.action || "observe").toLowerCase();
   // 读取生命周期配置。
   const lifetime = RULE_LIFETIME[category] || RULE_LIFETIME.unknown;
+  // 上游 Retry-After/resetAt 换算出的窗口优先，但不得超过类别上限。
+  const ttlMs = clampTtl(candidate.ttlMs, lifetime.maxTtlMs) || lifetime.ttlMs;
   // avoid 类附加分段衰减；其他动作为空。
   const decayJson = action === "avoid" ? { ...AVOID_DECAY } : null;
   // 返回规则入参。
@@ -38,8 +51,10 @@ export function buildAutoRuleInput(candidate = {}, options = {}) {
     matchJson: candidate.match || {},
     extractJson: candidate.extract || {},
     decayJson,
-    ttlMs: lifetime.ttlMs,
+    ttlMs,
     maxTtlMs: lifetime.maxTtlMs,
+    // 每次写入都重新起算冷却窗口，保证新信号立即生效。
+    activatedAt: options.now || candidate.activatedAt || undefined,
     source: options.source || candidate.source || "auto",
     namespace: "auto",
     confidence: candidate.confidence,

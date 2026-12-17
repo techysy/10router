@@ -1,7 +1,8 @@
-// 验证实时解析：模板优先、未命中调 AI、限流跳过、单飞并发合并、配额与非法输出不写规则。
+// 验证实时解析：模板优先、未命中调 AI、限流写 cooldown 规则、单飞并发合并、配额与非法输出不写规则。
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { resetRealtimeParserState, triggerRealtimeParse } from "@/lib/optimizer/realtimeRuleParser.js";
 import { resetAiQuotaStore } from "@/lib/optimizer/aiInductionQuota.js";
+import { buildAutoRuleInput } from "@/lib/optimizer/autoRuleWriter.js";
 
 // 构造一个合法的 AI 归纳输出。
 function aiRule(text = "mystery failure") {
@@ -54,7 +55,7 @@ describe("realtimeRuleParser", () => {
     expect(deps.persistRule).toHaveBeenCalledTimes(1);
   });
 
-  it("限流类模板只跳过，不写持久规则也不调 AI", async () => {
+  it("限流类模板写入带 TTL 的 cooldown 规则并立即刷新", async () => {
     const deps = makeDeps();
     const result = await triggerRealtimeParse({
       provider: "loomy",
@@ -62,8 +63,10 @@ describe("realtimeRuleParser", () => {
       rawText: "Too Many Requests rate limit",
       signature: "loomy|429|rate limit",
     }, deps);
-    expect(result.result).toBe("skipped_rate_limit");
-    expect(deps.persistRule).not.toHaveBeenCalled();
+    expect(result.result).toBe("rule_created");
+    expect(result.action).toBe("cooldown");
+    expect(deps.persistRule).toHaveBeenCalledTimes(1);
+    expect(deps.persistRule.mock.calls[0][0]).toEqual(expect.objectContaining({ provider: "loomy", category: "short_rate_limit", action: "cooldown" }));
     expect(deps.callModel).not.toHaveBeenCalled();
   });
 
@@ -147,5 +150,18 @@ describe("realtimeRuleParser", () => {
     }, deps);
     expect(result.skipped).toBe("disabled");
     expect(deps.callModel).not.toHaveBeenCalled();
+  });
+
+  it("限流类别默认 TTL 受类别上限约束，并重新起算激活时间", () => {
+    const minute = 60 * 1000;
+    // 短时限流默认 15 分钟，上游给出更长窗口也夹到 15 分钟。
+    const short = buildAutoRuleInput({ provider: "p", category: "short_rate_limit", action: "cooldown", ttlMs: 60 * minute }, { now: "2026-12-18T00:00:00.000Z" });
+    expect(short.ttlMs).toBe(15 * minute);
+    expect(short.maxTtlMs).toBe(15 * minute);
+    expect(short.activatedAt).toBe("2026-12-18T00:00:00.000Z");
+    // 配额默认 24 小时，超长窗口被夹到 24 小时。
+    const quota = buildAutoRuleInput({ provider: "p", category: "quota_exhausted", action: "cooldown", ttlMs: 30 * 24 * 60 * minute });
+    expect(quota.ttlMs).toBe(24 * 60 * minute);
+    expect(quota.maxTtlMs).toBe(24 * 60 * minute);
   });
 });
