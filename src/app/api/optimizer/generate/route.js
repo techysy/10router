@@ -76,8 +76,6 @@ export async function POST(request) {
   // 生成预览。
   const effectiveMaxPerProvider = manualSelectionProvided ? 0 : (body.maxPerProvider ?? settings.comboMaxModelsPerProvider);
   const effectiveMaxTotalModels = manualSelectionProvided ? 0 : (body.maxTotalModels ?? settings.comboMaxTotalModels);
-  // 调试日志：确认前端传的值和后端实际用的值一致。
-  console.log(`[generate-preview] body.maxPerProvider=${JSON.stringify(body.maxPerProvider)} manualSelectionProvided=${manualSelectionProvided} effectiveMaxPerProvider=${effectiveMaxPerProvider} effectiveMaxTotalModels=${effectiveMaxTotalModels}`);
   const preview = generateComboPreview({
     // 目标能力固定综合文本；图片/音频默认模型由适配器配置负责。
     targetCapability: "text",
