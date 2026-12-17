@@ -24,6 +24,8 @@ import { aggregateModelCapabilityScores, buildCapabilityScores } from "@/lib/opt
 import { nextSortState, resolveSortValue, sortCandidateReasons, sortModelIdsBySortValue, withCandidateSortValue } from "@/lib/optimizer/comboSort";
 // 复用统一的禁用判断，历史评估里残留的模型也能识别出已被手动禁用。
 import { isModelDisabled } from "@/lib/optimizer/modelIdentity";
+// 供应商别名归一化：屏蔽列表统一按 registry id 比较，避免别名与 id 不匹配。
+import { canonicalProviderId } from "@/lib/optimizer/providerAliases";
 // 储值/余额行的识别口径与配额跟踪器一致，避免积分列漏算余额型配额。
 import { isStoredValueRow } from "@/shared/utils/quotaRows";
 // 智能路由专用日志视图：只展示路由决策，不复用官方控制台日志组件。
@@ -951,7 +953,8 @@ function ProviderTriState({ provider, ids, selected, onChange, limit = 0, showCo
 }
 
 // 按供应商分组的紧凑模型网格：探针、手动勾选和适配器候选共用，去掉列表内部滚动条。
-function GroupedModelGrid({ items, emptyText, renderItem, columns = "sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4", renderGroupHeader, renderGroupSelect, sortGroups }) {
+// selectRight 把分组级全选放到行最右侧，默认仍放在行首。
+function GroupedModelGrid({ items, emptyText, renderItem, columns = "sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4", renderGroupHeader, renderGroupSelect, sortGroups, selectRight = false }) {
   // 按供应商分组并保持稳定排序。
   const groups = useMemo(() => {
     const map = new Map();
@@ -973,8 +976,6 @@ function GroupedModelGrid({ items, emptyText, renderItem, columns = "sm:grid-col
       {groups.map(([provider, list]) => (
         <div key={provider} data-provider-group={provider}>
           <div className="mb-1 flex items-center gap-2 text-[11px] text-text-muted">
-            {/* 供应商级三态全选由调用方决定可选范围与上限。 */}
-            {renderGroupSelect ? renderGroupSelect(provider, list) : null}
             {/* 分组标题统一用注册表友好显示名，与当前供应商策略、规则下拉保持一致。 */}
             <span className="font-medium text-text-main">{providerDisplayName(provider)}</span>
             {/* 分组计数只统计启用模型；展示已禁用项时用 启用/总数 标明。 */}
@@ -982,6 +983,10 @@ function GroupedModelGrid({ items, emptyText, renderItem, columns = "sm:grid-col
               {list.filter((item) => !item.disabled).length}{list.some((item) => item.disabled) ? `/${list.length}` : ""}
             </span>
             {renderGroupHeader ? renderGroupHeader(provider, list) : null}
+            {/* 供应商级三态全选由调用方决定可选范围与上限。 */}
+            {selectRight ? (
+              <span className="ml-auto inline-flex shrink-0">{renderGroupSelect ? renderGroupSelect(provider, list) : null}</span>
+            ) : renderGroupSelect ? renderGroupSelect(provider, list) : null}
           </div>
           <div className={`grid grid-cols-1 gap-1.5 ${columns}`}>
             {list.map((item) => renderItem(item))}
@@ -2253,8 +2258,8 @@ export default function OptimizerClient() {
   // 历史评估里存在、当前目录已下线的模型仍显示卡片，避免结果凭空消失。
   // 被屏蔽的供应商同样不显示，保证屏蔽策略对可达性探针也生效。
   const probeView = useMemo(() => {
-    // 屏蔽供应商集合，与适配器候选和分数组合共用同一口径。
-    const shieldedSet = new Set((settings?.shieldedProviders || []).map((provider) => String(provider).toLowerCase()));
+    // 屏蔽供应商集合：统一归一化到 registry id，alias 与 id 可以互相命中。
+    const shieldedSet = new Set((settings?.shieldedProviders || []).map((provider) => canonicalProviderId(String(provider))));
     const merged = new Map();
     for (const model of modelOptions) {
       merged.set(model.id, { ...model, disabled: model.disabled || locallyDisabled.has(model.id), assessment: latestReachability.get(model.id) || null });
@@ -2279,8 +2284,8 @@ export default function OptimizerClient() {
     const hiddenDisabledCount = all.filter((model) => model.disabled).length;
     const keyword = probeQuery.trim().toLowerCase();
     const cards = all
-      // 屏蔽供应商的模型直接排除，不进入探针视图。
-      .filter((model) => !shieldedSet.has(String(model.provider).toLowerCase()))
+      // 屏蔽供应商的模型直接排除，不进入探针视图；模型 provider 可能是别名，先归一化再比较。
+      .filter((model) => !shieldedSet.has(canonicalProviderId(String(model.provider))))
       .filter((model) => showDisabledProbe || !model.disabled)
       .filter((model) => !keyword || model.id.toLowerCase().includes(keyword));
     return { cards, hiddenDisabledCount };
@@ -2312,29 +2317,34 @@ export default function OptimizerClient() {
   // 屏蔽供应商的可选项：已配置账号的供应商 + 完整模型目录里出现的供应商，去重后按显示名排序。
   // 使用 modelOptions 而非 probeCards，因为 probeCards 自身已被屏蔽过滤，会导致已屏蔽的供应商无法再取消勾选。
   const shieldProviderOptions = useMemo(() => {
+    // 以归一化后的 registry id 作为去重键，避免 alias 与 id 显示成两条同名选项。
     const map = new Map();
     for (const item of configuredProviders) {
-      const key = String(item.provider).toLowerCase();
-      if (key) map.set(key, { provider: item.provider, name: item.name || providerDisplayName(item.provider) });
+      const key = canonicalProviderId(String(item.provider));
+      if (key) map.set(key, { provider: key, name: item.name || providerDisplayName(key) });
     }
     for (const model of modelOptions) {
-      const key = String(model.provider || "").toLowerCase();
+      // 模型 provider 可能是 alias，归一化后再判断是否已有同名供应商。
+      const key = canonicalProviderId(String(model.provider || ""));
       if (key && !map.has(key)) map.set(key, { provider: key, name: providerDisplayName(key) });
     }
     return [...map.values()].sort((left, right) => left.name.localeCompare(right.name));
   }, [configuredProviders, modelOptions]);
 
-  // 屏蔽供应商集合：统一小写，供适配器候选和分数组合的本地即时过滤。
+  // 屏蔽供应商集合：统一归一化为 registry id，供适配器候选和分数组合的本地即时过滤。
   const shieldedProviderSet = useMemo(
-    () => new Set((settings?.shieldedProviders || []).map((provider) => String(provider).toLowerCase())),
+    () => new Set((settings?.shieldedProviders || []).map((provider) => canonicalProviderId(String(provider)))),
     [settings?.shieldedProviders],
   );
 
   // 切换某个供应商的屏蔽状态；变更进入设置草稿，由页面底部的保存按钮统一持久化。
   const toggleShieldedProvider = (provider) => {
-    const key = String(provider).toLowerCase();
+    // 入参与已有值都按规范 id 比较，避免 qwc / qwenwork-cn 这类别名写法重复添加。
+    const key = canonicalProviderId(String(provider));
     const current = settings?.shieldedProviders || [];
-    const next = current.includes(key) ? current.filter((item) => String(item).toLowerCase() !== key) : [...current, key];
+    const next = current.some((item) => canonicalProviderId(String(item)) === key)
+      ? current.filter((item) => canonicalProviderId(String(item)) !== key)
+      : [...current, key];
     updateSetting("shieldedProviders", next);
   };
 
@@ -3346,7 +3356,7 @@ export default function OptimizerClient() {
               <div className="flex items-center justify-between mb-3">
                 <span className="text-[11px] font-medium text-text-muted">{translate("Shield providers from adapter defaults and score combos")}</span>
                 <div className="flex items-center gap-2 text-[11px]">
-                  <button type="button" className="text-brand-500 hover:underline" onClick={() => updateSetting("shieldedProviders", shieldProviderOptions.map((item) => String(item.provider).toLowerCase()))}>
+                  <button type="button" className="text-brand-500 hover:underline" onClick={() => updateSetting("shieldedProviders", shieldProviderOptions.map((item) => canonicalProviderId(String(item.provider))))}>
                     {translate("Select all")}
                   </button>
                   <span className="text-border">|</span>
@@ -3357,7 +3367,7 @@ export default function OptimizerClient() {
               </div>
               <div className="flex flex-wrap gap-1.5">
                 {shieldProviderOptions.map((item) => {
-                  const checked = shieldedProviderSet.has(String(item.provider).toLowerCase());
+                  const checked = shieldedProviderSet.has(canonicalProviderId(String(item.provider)));
                   return (
                     <label
                       key={item.provider}
@@ -3454,6 +3464,7 @@ export default function OptimizerClient() {
               <GroupedModelGrid
                 items={probeCards}
                 emptyText={translate("No matching models. Try a different search term.")}
+                selectRight
                 renderGroupSelect={(provider, list) => (
                   <ProviderTriState
                     provider={provider}
@@ -3616,12 +3627,12 @@ export default function OptimizerClient() {
               // 候选：遍历 modelOptions 用 buildCapabilityScores fallback 拿到 vision/audio 分，≥ 50 的才进候选。
               const visionCandidates = modelOptions
                 .map((m) => ({ id: m.id, provider: m.provider || "", score: capabilityScoresFor(m.id, m.provider || "").vision, unreachable: isUnreachable(m.id) }))
-                .filter((c) => !shieldedProviderSet.has(String(c.provider).toLowerCase()))
+                .filter((c) => !shieldedProviderSet.has(canonicalProviderId(String(c.provider))))
                 .filter((c) => c.score != null && c.score >= 50)
                 .sort((a, b) => b.score - a.score);
               const audioCandidates = modelOptions
                 .map((m) => ({ id: m.id, provider: m.provider || "", score: capabilityScoresFor(m.id, m.provider || "").audio, unreachable: isUnreachable(m.id) }))
-                .filter((c) => !shieldedProviderSet.has(String(c.provider).toLowerCase()))
+                .filter((c) => !shieldedProviderSet.has(canonicalProviderId(String(c.provider))))
                 .filter((c) => c.score != null && c.score >= 50)
                 .sort((a, b) => b.score - a.score);
 
