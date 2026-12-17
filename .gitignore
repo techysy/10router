@@ -140,3 +140,7 @@ desktop/dist2/
 /.trae/
 /.uploads/
 /.attachments/
+
+# 根目录 patch/bundle 生成物（快照工作区常误提交），只忽略根层
+/*.patch
+/*.bundle
