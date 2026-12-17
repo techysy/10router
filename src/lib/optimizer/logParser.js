@@ -172,9 +172,20 @@ function extractIdentity(line) {
   const direct = line.match(/(?<![A-Za-z0-9_./:-])([a-z][a-z0-9_-]{1,31})\/([A-Za-z0-9][A-Za-z0-9._:+-]*(?:\/[A-Za-z0-9._:+-]+)*)/);
   // 对直接候选执行严格拆分。
   const directIdentity = direct ? splitModelToken(`${direct[1]}/${direct[2]}`) : null;
-  // 直接候选有效时返回。
+  // 直接候选有效时返回；显式 provider/model 优先于账号锁的裸模型名。
   if (directIdentity) return withModelKey(directIdentity);
 
+  // 单账号锁行（<连接名> locked modelLock_<model> for 2s [429]）只有裸模型名，
+  // 没有 provider。这里只保留日志里确有的模型，绝不按连接名猜供应商；
+  // 供应商由调用方按当前组合成员唯一归属反查。
+  const accountLock = line.match(/\blocked\s+modelLock_([A-Za-z0-9._:+-]{1,190})\s+for\s+\d/i);
+  // 命中时返回不带键的部分身份，避免这类 429 完全从聚集中消失。
+  if (accountLock) {
+    // 规范化裸模型名；modelLock___all 之类账号级键不满足模型字符集，会被拒绝。
+    const lockedModel = normalizeModel(accountLock[1]);
+    // 只有模型可用时才返回身份。
+    if (lockedModel) return { provider: null, model: lockedModel, key: null };
+  }
   // 分别读取 provider 和裸 model 字段。
   const providerField = line.match(/\bprovider\s*["']?\s*[:=]\s*["']?([a-z0-9_-]+)/i);
   const bareModelField = line.match(/\bmodel(?:Id)?\s*["']?\s*[:=]\s*["']?([A-Za-z0-9][A-Za-z0-9._:+-]*)/i);
@@ -712,6 +723,55 @@ export function parseLogSnapshot(lines, options = {}) {
     if (record.event.key) lastScopedRecord = record;
   }
 
+  // 同一次失败会同时打印请求级 ✗ ERROR 行和账号锁 [AUTH] 行；账号锁行只有裸模型名。
+  // 相邻 4 行内已有同模型同状态的完整身份事件时，把锁定事实并入该事件并丢弃锁行，
+  // 避免一次 429 在“短锁次数”里被算成两次。
+  const keyedByModelStatus = new Map();
+  // 先按「模型 + 状态码」给完整身份事件建索引。
+  for (const record of records) {
+    // 只索引带完整身份的请求级事件。
+    if (!record.event.key || !record.event.model) continue;
+    // 组合索引键，模型名大小写不敏感。
+    const indexKey = `${record.event.model.toLowerCase()}|${record.event.status}`;
+    // 追加到对应列表，保持日志顺序。
+    const list = keyedByModelStatus.get(indexKey) || [];
+    list.push(record);
+    keyedByModelStatus.set(indexKey, list);
+  }
+  // 逐条处理只有模型名的账号锁事件。
+  for (const record of records) {
+    // 已有完整身份或不是账号锁的事件不需要配对。
+    if (record.event.key || !record.event.model || !record.event.accountsLocked) continue;
+    // 读取同模型同状态的请求级事件候选。
+    const candidates = keyedByModelStatus.get(`${record.event.model.toLowerCase()}|${record.event.status}`) || [];
+    // 行距不超过四行，且时间相距不超过三秒才视为同一次失败；只靠行距会把
+    // 同一模型几十秒后的另一次失败并进旧事件，短锁次数会被少算。
+    const lockTime = Date.parse(record.event.timestamp);
+    const match = candidates.find((candidate) => {
+      // 行距约束。
+      if (Math.abs(candidate.event.lineIndex - record.event.lineIndex) > 4) return false;
+      // 两侧都有明确时间时按时间约束；缺少时间时退回行距。
+      const candidateTime = Date.parse(candidate.event.timestamp);
+      if (!Number.isFinite(lockTime) || !Number.isFinite(candidateTime)) return true;
+      // 同一次失败的请求级日志和账号锁日志几乎同时产生。
+      return Math.abs(candidateTime - lockTime) <= 3000;
+    });
+    // 没有对应请求级事件时保留独立锁事件。
+    if (!match) continue;
+    // 账号锁时长比上游错误正文更准确，覆盖请求级事件的等待时间。
+    if (record.event.retryAfterSeconds !== null && record.event.retryAfterSeconds !== undefined) {
+      match.event.retryAfterSeconds = record.event.retryAfterSeconds;
+    }
+    // 锁定事实并入请求级事件。
+    match.event.accountsLocked = true;
+    if (record.event.accountCount !== null && record.event.accountCount !== undefined) {
+      match.event.accountCount = Math.max(match.event.accountCount || 0, record.event.accountCount);
+    }
+    if (record.event.allAccountsUnavailable) match.event.allAccountsUnavailable = true;
+    // 标记锁行不再单独成为事件。
+    record.mergedLock = true;
+  }
+
   // 合并 opencode 等“摘要头 + 缩进错误详情”产生的重复事件。
   const events = [];
   let collapsedHeaderCount = 0;
@@ -719,6 +779,8 @@ export function parseLogSnapshot(lines, options = {}) {
   for (let index = 0; index < records.length; index += 1) {
     // 读取当前记录。
     const record = records[index];
+    // 已并入请求级事件的账号锁行不重复计数。
+    if (record.mergedLock) continue;
     // 读取可能的下一条记录。
     const next = records[index + 1];
     // 判断当前行是否为请求摘要头。
