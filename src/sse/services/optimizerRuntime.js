@@ -2,7 +2,7 @@
 import { applyOptimizerPolicy } from "open-sse/services/optimizerPolicy.js";
 import { inspectModelRateLimits, listProviderRateLimits, normalizeRateLimitProvider } from "open-sse/services/modelRateLimitCooldown.js";
 import { beginTrace, finishTrace, record as recordTrace } from "open-sse/services/prefilterTrace.js";
-import { getModelLockUntil } from "open-sse/services/accountFallback.js";
+import { getModelLockKey, MODEL_LOCK_ALL } from "open-sse/services/accountFallback.js";
 import * as log from "../utils/logger.js";
 import { hasUsableSiblingAccount } from "./accountSignalScope.js";
 
@@ -104,6 +104,23 @@ function splitCandidateModel(model) {
   return bare ? { provider, model: bare } : null;
 }
 
+// 读取账号对某个模型的锁到期时间。
+// 口径与 accountFallback.getModelLockUntil 一致（模型锁与账号级 __all 锁取最晚），
+// 但用调用方注入的 now 判断，避免只读聚合在回放/测试时被真实时钟干扰。
+function readModelLockUntil(connection, model, nowMs) {
+  // 记录仍然有效的锁里最晚的到期时间。
+  let until = 0;
+  // 模型锁与账号级锁都可能生效，取较晚者。
+  for (const key of [getModelLockKey(model), MODEL_LOCK_ALL]) {
+    const expiry = connection?.[key];
+    if (!expiry) continue;
+    const time = new Date(expiry).getTime();
+    if (Number.isFinite(time) && time > nowMs) until = Math.max(until, time);
+  }
+  // 无有效锁时返回 null，与引擎侧语义保持一致。
+  return until ? new Date(until).toISOString() : null;
+}
+
 /**
  * 只读：按供应商聚合账号锁状态，供前置过滤摘要标注「哪些供应商的账号全被锁」。
  * 只读取 auth.js 已写入的 modelLock_<model> / lastError / errorCode，不写库、
@@ -140,13 +157,13 @@ export async function readAccountLocks(models = [], options = {}) {
     );
     if (!accounts.length) continue;
     // 账号要对本次请求涉及的所有候选模型都处于锁定期，才算不可用。
-    const locked = accounts.filter((conn) => [...providerModels].every((model) => getModelLockUntil(conn, model)));
+    const locked = accounts.filter((conn) => [...providerModels].every((model) => readModelLockUntil(conn, model, now)));
     if (locked.length !== accounts.length) continue;
     // 最早恢复时间：每个账号最快能解开哪个候选模型的锁。
     let earliest = Infinity;
     for (const conn of locked) {
       for (const model of providerModels) {
-        const until = getModelLockUntil(conn, model);
+        const until = readModelLockUntil(conn, model, now);
         const ms = until ? new Date(until).getTime() : NaN;
         if (Number.isFinite(ms)) earliest = Math.min(earliest, ms);
       }
