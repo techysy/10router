@@ -1,0 +1,170 @@
+# OPT-001 智能路由规则化改造方案（v1.2 落地版）
+
+> 2026-12-17。把 Optimizer 从“AI 批量出策略建议”改为“实时规则匹配 + 后台 AI 归纳规则 + 规则全生命周期管理 + 规则可视化”。
+>
+> 实施口径以本文件为准（已吸收 7 点 schema/兼容修正与“冷启动改为用户手动 job”决策）；原 v1.2 评审稿见会话附件，不再单独维护。
+
+## 1. 设计红线
+
+1. 请求路径上绝不调 AI；AI 只在后台归纳，并经回放验证才上线。
+2. 限流类信号（`short_rate_limit` / `quota_exhausted`）只驱动 cooldown，不生成持久规则；慢性限流升级是唯一例外且带 TTL。
+3. 所有自动规则必须有退出机制：TTL / 分段衰减 / 归档 / 退出后 7 天冷却期。
+4. AI 输出结构化规则描述（`status`/`bodyContains`/`headerContains`），不直接写裸正则；`bodyRegex` Phase 0-2 驳回。
+5. 自动规则不覆盖用户规则：`namespace` + `ruleKey` 隔离 + 冲突优先级矩阵。
+6. 退出不硬删，只归档（`status='archived'` + `archiveReason` + `archivedAt`）。
+7. 规则用 `ruleKey` 幂等 upsert，不 append。
+8. 分析任务自身错误标记 internal，不触发规则归纳（防递归）。
+9. 失败 fail-open：匹配、入队、AI 归纳出错不阻塞主路由。
+
+## 2. 与现有代码的落地修正（已确认）
+
+| # | 决策 |
+|---|---|
+| 1 | **保留表名 `optimizerActions`，不 rename**；新增列与 6 张新表全部 camelCase，声明在 `src/lib/db/schema.js`，由 `migrate.js` 自动 `ALTER TABLE ADD COLUMN`；不手写 ALTER 迁移 SQL |
+| 2 | 被引用缺列补齐：`ruleKey`、`provider`、`category`、`action`、`weight`、`ttlMs`、`maxTtlMs`、`activatedAt`、`currentStep`、`lastDecayAt`、`evidenceJson` 等 |
+| 3 | 旧状态映射：`active→active`、`expired/released/undone→archived(+archiveReason/archivedAt)`、`override→active + namespace='user'`；`idempotencyKey` 保留，新规则由 `ruleKey` 派生 |
+| 4 | `ruleKey` 隔离：旧行 `ruleKey='migrated|'||idempotencyKey`，新错误规则 `ruleKey='${namespace}|${provider}|${category}|${action}'`，两者格式不撞 |
+| 5 | 同步改既有文件：`optimizerRepo.js`（`matchType` 过滤 / status 查询 / 归档）、`actionsService.js`、`runtimeActions.js`、`db/index.js`（备份恢复列清单 + 6 张新表） |
+| 6 | `lifecycleScheduler.js` 吸收 `expiryService.processExpiredOptimizerActions`，不并存两套调度 |
+| 7 | 文档/UI 路径统一为 `src/app/(dashboard)/dashboard/optimizer/...` |
+| 8 | **冷启动改为用户手动 job**：复用现有“生成策略建议”页，用户选时间范围/供应商/模式，产出候选规则列表，确认后才入库；限流类只校准 cooldown 参数 |
+
+## 3. 数据模型（已落地部分）
+
+- `optimizerActions` 扩展为规则表：
+  - `matchType`: `candidate`（旧动作语义）/ `error_signature`（错误规则语义），两条链路互不干扰
+  - `ruleKey` partial unique index（active/decaying/pending_review）
+  - `provider` / `category` / `action` / `weight` / `signature` / `matchJson` / `compiledJson` / `extractJson` / `decayJson` / `evidenceJson`
+  - 生命周期字段：`ttlMs` / `maxTtlMs` / `activatedAt` / `hitCount` / `lastHitAt` / `falsePositiveCount` / `source` / `namespace` / `confidence` / `archivedAt` / `archiveReason` / `cooldownUntil` / `version` / `currentStep` / `lastDecayAt`
+- 新表（均 camelCase）：
+  - `optimizerCooldownConfig`：`(provider, category)` 级 cooldown 参数覆盖
+  - `optimizerUnknownSignatures`：未知签名队列（去重计数、样本、窗口计数、出队状态）
+  - `optimizerErrorEvents`：错误归一化 + 匹配 + 决策事件
+  - `optimizerRuleEvents`：规则生命周期事件
+  - `optimizerAnalysisJobs`：手动冷启动/分析 job
+  - `optimizerRuleCandidates`：job 产出的候选规则（pending/approved/rejected）
+
+## 4. 规则匹配与生命周期
+
+### 4.1 Signature 归一化
+
+```text
+signature = `${canonicalProvider}|${status}|${normalizedText}`
+```
+- normalizedText：优先 body 错误字段 → 小写 → 剥离 UUID/时间戳/URL/req_id/epoch/时长/数字 → 压缩空白 → 截断 200
+- 参数提取不进入签名：`retryAfterMs`（header → body.retry_after → reset_at → 文案）、`resetAtMs`、`accountLockMs`
+- 中文「服务繁忙」与英文 `service busy` 不跨语言归一（不同签名，靠模板/AI 归纳）
+
+### 4.2 简单匹配器（Phase 0 不上正则）
+
+匹配条件只支持：`status: number[]`、`bodyContains: string[]`、`bodyNotContains: string[]`、`headerContains: string[]`。
+
+### 4.3 冲突优先级矩阵
+
+1. `namespace='user'`（用户手动创建）
+2. `source='template'`
+3. `source='cold_start' | 'auto'`
+4. 同来源：`confidence` 高 > `hitCount` 高 > `createdAt` 早
+
+多规则聚合取最强不叠加，其余记录到 `trace.conflicts`。
+
+### 4.4 未知签名出队（3 条 OR 路径）
+
+- 路径 1：10min 窗口内 ≥5 次
+- 路径 2：累计 ≥10 次
+- 路径 3：慢性兜底——跨度 >24h 且累计 ≥20 次
+
+### 4.5 生命周期
+
+- TTL 到期 / `maxTtlMs` 到期 → 归档
+- `avoid`/`prefer` 分段衰减：每 6h ×0.5，3 次归零归档；再命中重置步进但不重置 `maxTtlMs`（7 天）
+- 归档后 7 天冷却期：同 `ruleKey` 不重新生成（partial unique index + 归档查询）
+- 命中统计：进程内计数 + 30s 批量 flush，不在请求路径写 DB
+
+### 4.6 限流 cooldown
+
+- `CATEGORY_CAPS` 分封顶：`short_rate_limit` 900s（base 30s）、`quota_exhausted` 86400s（不被 900s 截断）、`transport` 300s、`auth_or_forbidden` 3600s、`server_error` 600s
+- provider+category 级覆盖表 `optimizerCooldownConfig`，无配置回退默认
+- 慢性限流升级：同一 provider 连续 ≥3 天、每天 ≥20 次 → 24h TTL avoid 规则（走回放 + 衰减）
+
+### 4.7 AI 归纳（Phase 2）
+
+- 触发：未知签名出队 ∧ 模板未命中 ∧ `aiAttemptCount<3` ∧ 距上次 AI 尝试 >1h ∧ 日配额未耗尽（100/天）
+- 输出严格 JSON：`category/action(cooldown|avoid|observe)/match/extract/confidence/reason`
+- 校验：枚举、confidence≥0.6、`bodyContains` 必须出现在样本中（防幻觉）、AI 不得产出 `exclude/excludeAll`
+- 分析模型配置：单模型 或 fallback 组合（`callAnalysisModel`，不复用 SSE 聊天链）
+- 回放验证：采样 5% / 最多 10000 行，命中<20 再全量；跳过生成样本；`hit>=3` 且 `fpRate<=0.05`
+- 分级启用：`observe/cooldown/rateLimit` 直接 active；`avoid` active + 24h TTL + 衰减；`exclude/excludeAll` → `pending_review`
+
+### 4.8 冷启动手动 job
+
+- 复用现有“生成策略建议”页：范围可选（hours/days、供应商、模型）、模式可选（模板优先/AI 归纳/回放验证）
+- 单 job 防重入、可取消、失败不自动重试
+- 限流类只写 `optimizerCooldownConfig`，不产 avoid 规则
+- 结果进候选列表，用户确认才 `upsertRule`；`exclude/excludeAll` 强制人工审核
+
+### 4.9 日志前缀
+
+`[ERROR_EVENT]`、`[RULE_HIT]`、`[RULE_MISS]`、`[COOLDOWN_SET]`、`[ANALYZE_JOB]`、`[ANALYZE_CANDIDATE]`、`[RULE_LIFECYCLE]`；写现有 `app-YYYY-MM-DD.log`，`[RULE_HIT]` 日志按规则每分钟 ≤1 条采样（DB 全量）。
+
+## 5. 引擎/宿主边界
+
+- 计划引擎层（open-sse）：`errorSignature.js`、`ruleMatcher.js`、`errorRouter.js` 为**白名单外新增文件**，按 `AGENTS.md` 需用户确认后才能改。
+- 当前 Phase 0 先在宿主层 `src/lib/optimizer/` 实现纯函数模块（`errorSignature.js`、`ruleMatcher.js`），不触碰 open-sse 边界；Phase 1 接入 `combo.js` 前单独申请白名单。
+- 宿主层：规则仓储/未知队列/模板/AI 归纳/回放/生命周期/调度/job/API/UI。
+
+## 6. Phase 任务拆解
+
+### Phase 0 前置：signature 样本验证
+
+| # | 任务 | 状态 |
+|---|---|---|
+| 0.0a | 导出 50-100 条真实错误样本 | 待执行（可用 `scripts/` 一次性脚本从日志目录提取） |
+| 0.0b | 跑归一化规则检查撞签名，整理确认表 | 待执行 |
+| 0.0c | 调整归一化规则形成测试基线 | 待执行 |
+
+### Phase 0：基础设施
+
+| # | 任务 | 状态 |
+|---|---|---|
+| 0.1 | schema v6：`optimizerActions` 补列 + 索引 + 6 张新表 | ✅ 2026-12-17（commit f754c804） |
+| 0.2 | 迁移 011：旧状态映射 + `ruleKey`/`namespace` 隔离 | ✅ 2026-12-17 |
+| 0.3 | `normalizeErrorSignature` 纯函数 + 参数提取 | 待开发 |
+| 0.4 | 简单匹配器 + 冲突优先级矩阵 + 性能基准 | 待开发 |
+| 0.5 | 未知签名队列仓储（入队/去重/3 路径出队查询） | 待开发 |
+| 0.6 | 7 类日志前缀与 `logParser` 扩展 | 待开发 |
+| 0.7 | `[ERROR_EVENT]`/`[RULE_MISS]` 写入 | 待开发 |
+
+### Phase 1：实时匹配 + 生命周期
+
+1.1 匹配快照（`errorRulesByProvider` / `candidateRulesByModel`）+ 30s 刷新；1.2 `routeError` 接入 `combo.js`（需 open-sse 白名单确认）；1.3 cooldown category 分封顶；1.4 限流不写规则表；1.5 `optimizerCooldownConfig` 读取；1.6 TTL/衰减/归档调度器；1.7 退出冷却期 + `canGenerateRule`；1.8 `upsertRule`（乐观锁）；1.9 命中统计内存计数 + 30s flush；1.10 生命周期日志行；1.11 日志查看器结构化过滤。
+
+### Phase 2：AI 归纳 + 回放 + 分析模型配置
+
+2.1 出队条件 + 滑动窗口；2.2 模板库 10-15 个；2.3 AI 归纳 + JSON schema 校验；2.4 Prompt + 枚举约束；2.5 回放验证器；2.6 分级启用 + 审核队列；2.7 AI 配额与防抖；2.8 `analysisModelClient` 单模型；2.9 fallback 组合；2.10 internal 防递归；2.11 分析模型配置 UI。
+
+### Phase 3：冷启动手动 Job
+
+3.1 历史日志批量签名聚合；3.2 模板优先 + 分批 AI；3.3 回放验证 + 分级启用；3.4 限流类只写 cooldown 配置；3.5 job API；3.6 生成规则页改造（范围选择 + 候选列表 + 批量启用）；3.7 范围外未处理签名提示；3.8 `[ANALYZE_JOB]`/`[ANALYZE_CANDIDATE]` 日志；3.9 日志查看器分析记录/策略命中 Tab。
+
+### Phase 4：可视化
+
+- 4a 只读（Phase 1 后）：规则列表、日志联动、生命周期状态机只读、traceId 时间线
+- 4b 编辑/测试器（Phase 2 后）：结构化表单、单行测试器、批量回放、命中统计与误伤审计、审核队列
+
+## 7. 验收标准（对应 `docs/验收清单.md` §7）
+
+- 请求路径无 AI 调用；200 条规则匹配 P95 < 1ms
+- 冲突优先级 4 级单测通过，多规则取最强不叠加
+- 限流 quota 不被 900s 截断；限流不生成规则表持久规则
+- 未知签名 3 种出队路径均触发
+- AI 不产出 `bodyRegex` 与 `exclude/excludeAll`；回放采样与跳过生成样本生效
+- 归档后 7 天同 `ruleKey` 不重新生成
+- 冷启动手动 job：单 job 防重入、可取消、范围可选、候选确认后才入库
+- 7 类日志前缀可过滤，同一 traceId 可串联 PREFILTER→ERROR_EVENT→RULE_HIT→COOLDOWN_SET
+
+## 8. 进度记录
+
+| 日期 | 内容 | 提交 |
+|---|---|---|
+| 2026-12-17 | 7 点决策落地 + commit 0：schema v6、迁移 011、repo/actions/db 备份/调度器收敛，定向测试 22 项通过 | `f754c804` |
