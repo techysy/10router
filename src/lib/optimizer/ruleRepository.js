@@ -215,6 +215,26 @@ export async function archiveRule(ruleId, reason = "manual", now = new Date().to
   return { ok: true, rule: updated };
 }
 
+// 审核通过 pending_review 规则（exclude 等高风险动作人工确认后转 active）。
+export async function approvePendingRule(ruleId, reason = "manual_approve", now = new Date().toISOString()) {
+  // 获取数据库适配器。
+  const db = await getAdapter();
+  // 读取当前规则。
+  const existing = mapRule(db.get(`SELECT * FROM optimizerActions WHERE id = ?`, [ruleId]));
+  // 不存在直接返回。
+  if (!existing) return { ok: false, reason: "not_found" };
+  // 非待审状态不可通过审核。
+  if (existing.status !== "pending_review") return { ok: false, reason: "not_pending_review", rule: existing };
+  // 更新为 active 并递增版本。
+  db.run(`UPDATE optimizerActions SET status = 'active', updatedAt = ?, version = version + 1 WHERE id = ?`, [now, ruleId]);
+  // 读取更新后的规则。
+  const updated = mapRule(db.get(`SELECT * FROM optimizerActions WHERE id = ?`, [ruleId]));
+  // 记录审核生命周期事件。
+  await recordRuleEvent(ruleId, "approved", { reason }, now);
+  // 返回结果。
+  return { ok: true, rule: updated };
+}
+
 // 归档 TTL/maxTtl 到期的错误签名规则，返回归档数量。
 export async function archiveExpiredErrorRules(now = new Date().toISOString()) {
   // 获取数据库适配器。

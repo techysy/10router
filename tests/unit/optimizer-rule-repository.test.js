@@ -223,4 +223,28 @@ describe("ruleEngine.evaluateErrorEvent", () => {
     const repo = await import("@/lib/optimizer/ruleRepository.js");
     repo.resetHitCounters();
   }, 20000);
+
+  it("pending_review 规则审核通过转 active，审计接口汇总命中与误伤", async () => {
+    // 导入规则仓储与审计路由。
+    const repo = await import("@/lib/optimizer/ruleRepository.js");
+    const auditRoute = await import("@/app/api/optimizer/rules/audit/route.js");
+    // 创建一条待审 exclude 规则。
+    const created = await repo.upsertRule({ provider: "loomy", category: "auth_or_forbidden", action: "exclude", namespace: "user", source: "user", status: "pending_review", matchJson: { status: [403], bodyContains: ["banned"] }, now: "2026-12-17T00:00:00.000Z" });
+    const ruleId = created.rule.ruleId;
+    // 非待审规则不可重复审核通过。
+    const nonPending = await repo.upsertRule({ provider: "loomy", category: "server_error", action: "observe", namespace: "auto", source: "auto" });
+    expect((await repo.approvePendingRule(nonPending.rule.ruleId)).reason).toBe("not_pending_review");
+    // 审核通过后转 active 并记录事件。
+    const approved = await repo.approvePendingRule(ruleId, "manual_approve", "2026-12-17T00:05:00.000Z");
+    expect(approved.ok).toBe(true);
+    expect(approved.rule.status).toBe("active");
+    // 审计接口返回待审队列与汇总。
+    const response = await auditRoute.GET();
+    const data = await response.json();
+    expect(response.status).toBe(200);
+    expect(data.totals.rules).toBeGreaterThanOrEqual(2);
+    expect(data.totals.pendingReview).toBe(0);
+    expect(Array.isArray(data.topHits)).toBe(true);
+    expect(Array.isArray(data.unknownSignatures)).toBe(true);
+  }, 20000);
 });
