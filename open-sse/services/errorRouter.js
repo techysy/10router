@@ -160,7 +160,15 @@ export function evaluateRoutingError(input = {}, runtime = null) {
     }
     // 返回评估结果。
     return result;
-  } catch {
+  } catch (error) {
+    // 读取/匹配异常也通知宿主一次未命中，让宿主可以立即异步解析；回调异常同样忽略。
+    try {
+      if (typeof runtime?.onResult === "function") {
+        runtime.onResult({ input, result: { matched: false, rule: null, decision: null, failedOpen: true, error: error?.message || String(error) } });
+      }
+    } catch {
+      // 宿主回调失败不影响 fail-open。
+    }
     // fail-open：规则引擎任何异常都不阻塞主路由。
     return null;
   }

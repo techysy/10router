@@ -166,6 +166,21 @@ export async function handleRuleEngineOutcome(payload = {}) {
       if (shouldSampleRuleMiss(normalized.signature, nowMs)) console.log(formatRuleEngineLine("RULE_MISS", { ...baseLog, category: "unknown" }));
       // 采样输出 ERROR_EVENT 日志。
       if (shouldSampleErrorEvent(normalized.signature, nowMs)) console.log(formatRuleEngineLine("ERROR_EVENT", baseLog));
+      // 未命中立即异步触发实时解析：不 await，不阻塞当前请求；同签名单飞由解析器负责。
+      import("./realtimeRuleParser.js")
+        .then((mod) => mod.triggerRealtimeParse({
+          normalized,
+          signature: normalized.signature,
+          provider: normalized.providerCanonical,
+          status: normalized.status,
+          rawText: input.rawText || input.rawLine || "",
+          samples: [input.rawText || input.rawLine].filter(Boolean),
+          traceId: input.traceId,
+          requestId: input.requestId,
+          model: input.model,
+          nowMs,
+        }))
+        .catch(() => null);
     } else {
       // 命中规则：内存累计命中计数（30s 批量刷盘）。
       const rule = result.rule;
