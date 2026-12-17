@@ -34,6 +34,84 @@ export const TRAE_TOOL_DESC_MAX_CHARS = 500;
 // 参数切片更短）。over-budget 时按序尝试。
 export const TRAE_TOOL_PROMPT_FALLBACK_CHARS = [5000, 2500, 1200];
 
+// 必需工具（读文件/列目录/搜索/执行命令）的 schema 保底预算。
+// 工具很多时，普通工具可以摊薄，但这些工具的参数一旦被截断，模型就构造不出
+// 正确的读取/执行参数；因此必需工具的参数 schema 至少保留这么多字符。
+export const TRAE_ESSENTIAL_TOOL_SCHEMA_MIN_CHARS = 600;
+
+// 必需工具的描述也不能被压成空；描述可以短，但要让模型知道工具用途。
+export const TRAE_ESSENTIAL_TOOL_DESC_MIN_CHARS = 120;
+
+// 工具协议块的总预算上限。默认 8000；工具数过多时允许按“必需工具保底 +
+// 每工具固定开销”提高，但不超过这个上限，避免反过来挤掉对话。
+export const TRAE_TOOL_PROMPT_MAX_CHARS_CEILING = 12000;
+
+// 必需工具的识别名。MCP 前缀（mcp__filesystem__read_file）按后缀匹配。
+export const TRAE_ESSENTIAL_TOOL_NAMES = [
+  "read_file",
+  "read",
+  "read_text_file",
+  "list_dir",
+  "list_directory",
+  "ls",
+  "glob",
+  "grep",
+  "search",
+  "search_files",
+  "ripgrep",
+  "bash",
+  "shell",
+  "exec",
+  "run_command",
+  "execute_command",
+  "terminal",
+  "cmd",
+];
+
+// 路径/执行参数永不截断：即使不是 required，也保留这些属性的 schema。
+export const TRAE_PROTECTED_PARAM_NAMES = [
+  "path",
+  "file_path",
+  "filepath",
+  "filename",
+  "dir",
+  "directory",
+  "cwd",
+  "workdir",
+  "root",
+  "command",
+  "cmd",
+  "script",
+  "pattern",
+  "query",
+  "q",
+  "glob",
+];
+
+// 最近工具历史的保底条数。预算不足时优先保最近的 N 条完整工具结果；
+// 剩余预算再按时间倒序补更早的历史。
+export const TRAE_TOOL_HISTORY_MIN = 4;
+
+// 工具历史被裁掉时写给模型的说明。与对话裁剪说明分开，便于日志/测试区分。
+export const TRAE_TOOL_HISTORY_TRIM_NOTE =
+  "[... 10router kept the most recent tool results and omitted older tool history to fit Trae's query limit ...]";
+
+// system 提示里这些段落属于工作区/工具契约，裁剪时必须整段保留。
+export const TRAE_SYSTEM_PROTECTED_MARKERS = [
+  "workspace",
+  "working directory",
+  "workdir",
+  "cwd",
+  "project root",
+  "project directory",
+  "工作区",
+  "工作目录",
+  "项目根",
+  "项目目录",
+  "工具",
+  "tool",
+];
+
 // 系统提示（宿主给的 system prompt）在 query 里的子预算。系统提示决定模型的
 // 行为契约，优先于历史对话；超预算时头尾保留、中段裁掉。
 export const TRAE_QUERY_SYSTEM_MAX_CHARS = 6000;
