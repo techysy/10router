@@ -2521,15 +2521,27 @@ exports[`GOLDEN buildHeaders (default executor providers) > xiaohuanxiong → he
     "Accept": "text/event-stream",
     "Authorization": "Bearer <TOK>",
     "Content-Type": "application/json",
+    "Origin": "https://office.xiaohuanxiong.com",
+    "Referer": "https://office.xiaohuanxiong.com/home",
+    "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/136.0.0.0 Safari/537.36",
+    "X-Raccoon-Language": "zh",
   },
   "nonStream": {
     "Authorization": "Bearer <TOK>",
     "Content-Type": "application/json",
+    "Origin": "https://office.xiaohuanxiong.com",
+    "Referer": "https://office.xiaohuanxiong.com/home",
+    "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/136.0.0.0 Safari/537.36",
+    "X-Raccoon-Language": "zh",
   },
   "oauth": {
     "Accept": "text/event-stream",
     "Authorization": "Bearer <TOK>",
     "Content-Type": "application/json",
+    "Origin": "https://office.xiaohuanxiong.com",
+    "Referer": "https://office.xiaohuanxiong.com/home",
+    "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/136.0.0.0 Safari/537.36",
+    "X-Raccoon-Language": "zh",
   },
 }
 `;
