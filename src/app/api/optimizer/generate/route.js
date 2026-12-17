@@ -74,6 +74,10 @@ export async function POST(request) {
   // 手动勾选非空时只评估这些模型；空数组保留到写分支返回明确错误，不会回退成全量。
   const generationModels = manualSelection || requestedModels;
   // 生成预览。
+  const effectiveMaxPerProvider = manualSelectionProvided ? 0 : (body.maxPerProvider ?? settings.comboMaxModelsPerProvider);
+  const effectiveMaxTotalModels = manualSelectionProvided ? 0 : (body.maxTotalModels ?? settings.comboMaxTotalModels);
+  // 调试日志：确认前端传的值和后端实际用的值一致。
+  console.log(`[generate-preview] body.maxPerProvider=${JSON.stringify(body.maxPerProvider)} manualSelectionProvided=${manualSelectionProvided} effectiveMaxPerProvider=${effectiveMaxPerProvider} effectiveMaxTotalModels=${effectiveMaxTotalModels}`);
   const preview = generateComboPreview({
     // 目标能力固定综合文本；图片/音频默认模型由适配器配置负责。
     targetCapability: "text",
@@ -86,8 +90,8 @@ export async function POST(request) {
     // 被屏蔽的供应商不参与生成，过滤在组合生成器内按供应商执行。
     shieldedProviders: settings.shieldedProviders,
     // 生成标准：只按档位过滤分数；每供应商上限和组合总上限仍可配置，手动勾选时由用户名单决定，不裁剪。
-    maxPerProvider: manualSelectionProvided ? 0 : (body.maxPerProvider ?? settings.comboMaxModelsPerProvider),
-    maxTotalModels: manualSelectionProvided ? 0 : (body.maxTotalModels ?? settings.comboMaxTotalModels),
+    maxPerProvider: effectiveMaxPerProvider,
+    maxTotalModels: effectiveMaxTotalModels,
     models: generationModels.map((id) => ({ id, routable: catalog.ids.includes(id) })),
     assessments,
     catalogCapabilities: body.catalogCapabilities || catalog.capabilities,
