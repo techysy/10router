@@ -7,6 +7,7 @@ import {
   isOpenAICompatibleProvider,
 } from "@/shared/constants/providers";
 import { buildProviderOrderComparator } from "@/shared/utils/modelListOrder";
+import { LOCAL_CHAT_MODEL_PROVIDERS, LOCAL_PROVIDER_MODELS } from "@/shared/constants/teleaiProviders";
 import { getProviderConnections, getProviderNodes, getCombos, getCustomModels, getModelAliases, getSettings } from "@/lib/localDb";
 import { getAllModelCaps } from "@/lib/modelCapsDb";
 import { getDisabledModels } from "@/lib/disabledModelsDb";
@@ -708,7 +709,12 @@ export async function buildModelsList(kindFilter, options = {}) {
         || getProviderAlias(providerId)
         || staticAlias
       ).trim();
-      const providerModels = PROVIDER_MODELS[staticAlias] || [];
+      const providerModels = PROVIDER_MODELS[staticAlias]?.length
+        ? PROVIDER_MODELS[staticAlias]
+        // 宿主侧静态目录（open-sse registry 之外的供应商，如 TeleAI 开放平台）：
+        // 引擎没有它们的模型表，不补这一层的话账号连上了 /v1/models 里也看不到
+        // 可用模型。只列具备聊天端点的那几个（LOCAL_CHAT_MODEL_PROVIDERS）。
+        : (LOCAL_CHAT_MODEL_PROVIDERS.has(providerId) ? (LOCAL_PROVIDER_MODELS[providerId] || []) : []);
       const enabledModels = conn?.providerSpecificData?.enabledModels;
       const hasExplicitEnabledModels =
         Array.isArray(enabledModels) && enabledModels.length > 0;
