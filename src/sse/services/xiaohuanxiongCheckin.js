@@ -3,9 +3,10 @@
 // 协议两步（2026-12 官网现行版 v2 端点，PR #169 当年「13 路径 404」漏判）：
 //   POST /points/v2/daily-claim/prepare → claim_token
 //   POST /points/v2/daily-claim {claim_token, captcha_param} → claimed
-// captcha_param 来自阿里云滑块（服务端无法静默生成）——调度器只走「先不带验证码直领」
-// 的无感路径：服务端风控不严时直接成功；返回 need_captcha 则标「需手动」，引导用户
-// 在连接卡点按钮弹滑块完成（同一份 claimXiaohuanxiongDaily，带 captchaParam + claimToken 重试）。
+// captcha_param 来自阿里云滑块（服务端无法静默生成）。⚠️ 2026-12-15 对真账号打真接口实测：
+// 服务端强制 captcha_param 非空——空串/缺字段一律 HTTP 400 + code 100000 request_body_error，
+// 「不带验证码直领」这条路不存在。故调度轮的无感尝试会归类成 need_captcha：当日闭环记 memoize，
+// 用户在连接卡点按钮弹滑块完成（同一份 claimXiaohuanxiongDaily，带 captchaParam + claimToken 重试）。
 //
 // 当日闭环（claimed / already / need_captcha）的账号 memoize 到设置项
 // xiaohuanxiongDailyDone，当天不再触发；失败不记，下一轮再试。Setting key:
