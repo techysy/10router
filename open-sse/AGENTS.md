@@ -13,7 +13,18 @@ open-sse/services/optimizerProviderAliases.js
 open-sse/services/modelRateLimitCooldown.js
 open-sse/services/prefilterTrace.js
 open-sse/services/combo.js
+open-sse/executors/traeQuery.js
+open-sse/executors/traeToolProtocol.js
+open-sse/config/traeConfig.js
 ```
+
+The last three are a targeted exception (2026-12-17): long conversations used to place
+`assistant.tool_calls` + `role:"tool"` results last and silently drop them, and the tool-schema
+budget could truncate `read_file`'s required `path`; both made the agent unable to see project
+files. The fix has to live in query assembly and the tool protocol layer — `src/sse` only sees
+the final HTTP body. Evidence: two live requests logged
+`[Trae] query trim reasons: ... tool_history_truncated ...` at `08:28:59` and `08:29:34`, both
+HTTP 200, proving truncation is now explicit instead of silent.
 
 Check it with `npm run check:open-sse` (→ `scripts/check-open-sse-boundary.mjs`, accepts
 `--base <ref>`, default `origin/main`). It exits non-zero on any other file added, modified or

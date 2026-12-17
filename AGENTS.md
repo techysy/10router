@@ -7,7 +7,7 @@
 
 `open-sse/` 是**与供应商无关的路由/翻译引擎**，`src/` 是宿主。两者跨边界改动必须由宿主侧解决。
 
-相对 `origin/main`，`open-sse/` **只允许**存在以下 5 个文件的差异：
+相对 `origin/main`，`open-sse/` **只允许**存在以下 8 个文件的差异：
 
 ```
 open-sse/services/optimizerPolicy.js
@@ -15,6 +15,9 @@ open-sse/services/optimizerProviderAliases.js
 open-sse/services/modelRateLimitCooldown.js
 open-sse/services/prefilterTrace.js
 open-sse/services/combo.js
+open-sse/executors/traeQuery.js
+open-sse/executors/traeToolProtocol.js
+open-sse/config/traeConfig.js
 ```
 
 判定命令（等价于脚本 `npm run check:open-sse`）：
@@ -25,6 +28,30 @@ git diff --name-only origin/main...HEAD -- open-sse
 
 唯一豁免：`open-sse/AGENTS.md` 自身（它是约束文档，不是引擎代码，必须随约束一起演进）。
 除它以外，`open-sse/` 下任何文件出现在上面命令的输出里都算越界。
+
+### Trae 工作区上下文例外（2026-12-17 起）
+
+`traeQuery.js`、`traeToolProtocol.js`、`traeConfig.js` 是白名单的**定向例外**，不是
+“顺手改引擎”。原因：
+
+- 长对话时 `traeQuery.js` 把 `assistant.tool_calls` + `role:"tool"` 结果放到预算最后，
+  装不下就静默丢弃，模型因此看不到上一轮 `read_file` 的内容，表现为“读不到项目文件”；
+- `traeToolProtocol.js` 对工具 schema 做总预算压缩，工具多时会把 `read_file` 的
+  `required:["path"]` 等必填/路径参数截掉，工具即使下发也不可用；
+- `traeConfig.js` 是 `open-sse/config` 的唯一常量来源，上述预算/保护标记必须和引擎配置
+  放在一起，`src/` 不能反向被引擎依赖。
+
+为什么不能只在 `src/sse` 包装：`src` 只拿到最终 HTTP body，工具历史顺序、工具 schema 压缩
+和 system 段落裁剪都发生在 query 组装/工具协议层，宿主无法在不复制引擎逻辑的前提下修正。
+
+验证证据（用户实测）：
+
+- 两次请求日志均出现 `[Trae] query trim reasons: ... tool_history_truncated ...`，
+  时间戳 `08:28:59`、`08:29:34`，请求均 HTTP 200 正常；
+- 说明截断不再静默，且工具历史被明确记录，而不是悄悄丢掉。
+
+这三个文件仍只做必要改动，不做格式化/重排；相关回归测试见
+`tests/unit/trae-workspace-context.test.js`。
 
 白名单**之外**的任何改动（新增、删除、重命名、整目录搬迁都算）必须先满足以下三条，缺一不可：
 
