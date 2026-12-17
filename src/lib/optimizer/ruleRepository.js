@@ -371,6 +371,18 @@ export async function getErrorRuleById(ruleId) {
   return mapRule(row);
 }
 
+// 按 traceId 查询错误事件（供 traceId 时间线视图）。
+export async function listErrorEventsByTraceId(traceId, limit = 200) {
+  // 获取数据库适配器。
+  const db = await getAdapter();
+  // 限制返回条数。
+  const safeLimit = Math.min(500, Math.max(1, Number(limit) || 200));
+  // 按时间正序查询并解析 JSON 列。
+  const rows = db.all(`SELECT * FROM optimizerErrorEvents WHERE traceId = ? ORDER BY createdAt ASC LIMIT ?`, [traceId, safeLimit]);
+  // 转换 JSON 字段后返回。
+  return rows.map((row) => ({ ...row, extracted: parseJson(row.extractedJson, null), decision: parseJson(row.decisionJson, null) }));
+}
+
 // 读取实时匹配所需的活跃错误规则快照（active + decaying，按优先级排序交给匹配器）。
 export async function listActiveErrorRules() {
   // 获取数据库适配器。

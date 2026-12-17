@@ -350,11 +350,19 @@ Phase 2.1 未知签名定时轮询已落地（2026-12-17）：
 - `optimizerScheduler` 在定时分析开启时每 5 分钟触发一次轮询（先记时间避免失败风暴）；
 - 单测 `optimizer-unknown-worker.test.js` 3 项 + `optimizer-scheduler-timer.test.js` 4 项全部通过。
 
-剩余：
+Phase 4a 状态机只读视图与 traceId 时间线已落地（2026-12-17）：
+
+- `ruleLifecycle.js`：`RULE_LIFECYCLE_STATES`、`RULE_LIFECYCLE_TRANSITIONS`、`buildRuleLifecycleView(rule, events)`（当前状态、各状态到达/已到达、到达时间、允许迁移）；
+- 规则详情内展示只读状态流与允许迁移；
+- `ruleRepository.listErrorEventsByTraceId(traceId, limit)`：查询 `optimizerErrorEvents`；
+- `GET /api/optimizer/rules/trace?traceId=`：聚合 DB 错误事件 + 当前控制台缓冲中该 traceId 的规则引擎/原始日志行；
+- 规则引擎页新增“traceId 时间线”页签：错误事件表 + 相关日志行；
+- 单测 `optimizer-rule-lifecycle.test.js` 5 项通过。
+
+剩余（仅剩阻塞项）：
 
 - 1.2 `routeError` 接入 `combo.js` 与 COOLDOWN_SET 实际写入点（需按 `AGENTS.md` 申请 open-sse 新文件白名单确认）
 - Phase 1.2 实时请求路径规则执行接线（同上阻塞）
-- Phase 4a 状态机只读视图 / traceId 时间线视图
 
 > 边界提醒：v1.2 计划里的 `open-sse/services/errorSignature.js`、`ruleMatcher.js`、`errorRouter.js` 属于白名单外新增文件，Phase 1 接入 `combo.js` 前需按 `AGENTS.md` 单独向用户申请白名单确认。
 
