@@ -122,6 +122,29 @@ function parseAttempts(segment) {
     .filter(Boolean);
 }
 
+// 解析账号锁段："quwork（2/2，余额不足，96s 后恢复）、autoclaw（2/2，繁忙，66s）"。
+// 这段是只读标注：候选没有被剔除，所以不能和「冷却」混为一谈。
+function parseAccountLocks(segment) {
+  const text = cleanText(segment);
+  if (!text) return [];
+  return text
+    .split("、")
+    .map((part) => part.trim())
+    .filter(Boolean)
+    .map((part) => {
+      const match = part.match(/^(.+?)（(\d+)\/(\d+)(?:，([^，）]+))?(?:，(\d+)s(?: 后恢复)?)?）$/);
+      if (!match) return null;
+      return {
+        provider: match[1].trim(),
+        lockedCount: Number(match[2]),
+        totalCount: Number(match[3]),
+        reason: cleanText(match[4]),
+        remainingSeconds: match[5] ? Number(match[5]) : null,
+      };
+    })
+    .filter(Boolean);
+}
+
 // 解析一行 [PREFILTER] 摘要；debug 级候选名单没有 req=，直接忽略。
 export function parsePrefilterLine(line) {
   if (typeof line !== "string" || !line.includes("[PREFILTER]")) return null;
@@ -139,6 +162,7 @@ export function parsePrefilterLine(line) {
     candidatesBefore: candidates ? Number(candidates[1]) : null,
     candidatesAfter: candidates ? Number(candidates[2]) : null,
     cooling: parseCooling(text.match(/冷却：([^；]*)/)?.[1], readClockSeconds(line)),
+    accountLocks: parseAccountLocks(text.match(/账号锁：([^；]*)/)?.[1]),
     primary: cleanText(text.match(/首选：([^；]*)/)?.[1]),
     secondary: cleanText(text.match(/备选：([^；]*)/)?.[1]),
     attempts: parseAttempts(text.match(/尝试：([^；]*)/)?.[1]),
@@ -210,6 +234,8 @@ export function buildRoutingSummary(lines) {
   let summary = null;
   let lastRouterDecision = null;
   let pendingRouterMeta = null;
+  // 账号锁是独立一行只读标注，按 req 缓存后合并到同一次请求的摘要里。
+  const pendingAccountLocks = new Map();
   for (const line of lines) {
     if (typeof line !== "string") continue;
     if (line.includes("[COMBO]") && line.includes("router:")) {
@@ -240,10 +266,22 @@ export function buildRoutingSummary(lines) {
     if (line.includes("[PREFILTER]")) {
       const trace = parsePrefilterLine(line);
       if (!trace) continue;
+      // 只带账号锁的补充行没有「模型：」段：先按 req 存起来，等真正的摘要行合并，
+      // 避免它把上一条完整摘要（以及 router 结论）顶掉。
+      if (!line.includes("模型：") && trace.accountLocks.length) {
+        pendingAccountLocks.set(trace.reqId, trace.accountLocks);
+        // 上限保护：异常情况下不保留过期条目。
+        if (pendingAccountLocks.size > 20) {
+          pendingAccountLocks.delete(pendingAccountLocks.keys().next().value);
+        }
+        continue;
+      }
+      const accountLocks = trace.accountLocks.length ? trace.accountLocks : (pendingAccountLocks.get(trace.reqId) || []);
+      pendingAccountLocks.delete(trace.reqId);
       const router = lastRouterDecision && (!trace.comboName || !lastRouterDecision.comboName || trace.comboName === lastRouterDecision.comboName)
         ? lastRouterDecision
         : null;
-      summary = mergeSummary(trace, router);
+      summary = mergeSummary({ ...trace, accountLocks }, router);
       // PREFILTER 代表一次请求结束，后续请求必须重新匹配自己的 router 行。
       lastRouterDecision = null;
       pendingRouterMeta = null;
