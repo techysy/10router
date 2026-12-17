@@ -1,4 +1,5 @@
 // 从本机按天归档日志生成只读策略建议。
+import fs from "node:fs/promises";
 import path from "node:path";
 import { NextResponse } from "next/server";
 import { getCombos } from "@/lib/db/repos/combosRepo.js";
@@ -37,8 +38,17 @@ export async function POST(request) {
   // 日志目录与桌面版数据目录保持一致。
   const dataDir = getDataDir();
   const logDir = path.join(dataDir, "logs");
-  // 实时 console 缓冲的最近 2000 行：dev 模式或归档滞后时，近期事件只存在内存里。
-  const liveLines = getConsoleLogEntries(2000).map((entry) => entry.line);
+  // liveLines 去重（评审 P1-1）：custom-server 模式下同一条 console 行同时进实时缓冲和归档文件，
+  // 历史扫描同时读两者会把同一事件算两遍。只有归档目录里没有今天的文件（dev 模式或归档滞后）
+  // 时才读实时缓冲，避免重复计数。
+  let liveLines = null;
+  try {
+    const todayFile = path.join(logDir, `app-${new Date().toISOString().slice(0, 10)}.log`);
+    await fs.access(todayFile);
+  } catch {
+    // 归档里没今天的文件：dev 模式或 custom-server 刚启动没归档，读实时缓冲。
+    liveLines = getConsoleLogEntries(2000).map((entry) => entry.line);
+  }
   // 执行只读扫描，不调用 AI、不写数据库、不删除日志。
   // 扫描历史日志；小时窗口存在时优先使用小时口径。
   const report = await scanHistoryStrategy({ days, hours, combos: scopedCombos, logDir, liveLines });

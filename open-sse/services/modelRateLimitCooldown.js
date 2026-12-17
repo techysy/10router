@@ -214,14 +214,14 @@ export function recordModelRateLimit(model, details = {}) {
   const consecutive = (duplicate || stillCooling)
     ? Math.max(1, previous.consecutive || 1)
     : Math.min(MAX_CONSECUTIVE, Math.max(1, (previous?.consecutive || 0) + 1));
-  // 响应头和正文中的明确重置时间。
-  let explicitMs = policy.respectRetryAfter
+  // 响应头和正文中的明确重置时间（原始值，未封顶，用于 record.rawRetryAfterMs）。
+  const rawExplicitMs = policy.respectRetryAfter
     ? Math.max(extractRateLimitHeaderMs(details.headers, currentTime), extractRateLimitBodyMs(details.body, details.errorText, currentTime))
     : 0;
-  // Retry-After 封顶：上游给的额度窗口过长（比如 30 分钟）时，不把供应商锁死；
-  // 真正的账户级配额耗尽会由账号锁或后续账号级错误单独处理。
-  if (explicitMs > 0) explicitMs = Math.min(explicitMs, policy.retryAfterMaxSeconds * 1000);
-  // 账号锁调用方可能已经解析出绝对重置时间（resetsAtMs），直接作为明确等待的下限。
+  // Retry-After 绝对封顶：上游给的额度窗口过长（比如 30 分钟）时，不把供应商锁死。
+  // 真正的账户级配额耗尽会由账号锁（explicitUntilMs）或后续账号级错误单独处理。
+  let explicitMs = rawExplicitMs > 0 ? Math.min(rawExplicitMs, policy.retryAfterMaxSeconds * 1000) : 0;
+  // 账号锁调用方可能已经解析出绝对重置时间（resetsAtMs），作为明确等待的下限同样走封顶。
   const explicitUntilMs = Number(details.explicitUntilMs) || 0;
   if (explicitUntilMs > currentTime) explicitMs = Math.max(explicitMs, Math.min(explicitUntilMs - currentTime, policy.retryAfterMaxSeconds * 1000));
   // 无明确等待时使用指数退避，首次为基础时长，之后逐步翻倍。
@@ -230,22 +230,39 @@ export function recordModelRateLimit(model, details = {}) {
   const backoffMs = policy.baseSeconds * 1000 * Math.pow(policy.backoffMultiplier, exponent);
   // 账号级锁已有确定时长时用它替代指数退避（上游没给出明确 reset 的场景）。
   const lockFallbackMs = Number(details.fallbackMs) > 0 ? Number(details.fallbackMs) : 0;
-  // 明确等待时间与退避取较大值：上游给出的时间短于退避时仍然按退避保护。
-  const requestedMs = Math.max(explicitMs > 0 ? explicitMs + 250 : 0, lockFallbackMs || backoffMs);
+  // 明确的"优先级覆盖"链，而不是 Math.max 取最大值：
+  // Retry-After（已封顶） > 账号锁绝对时长 > 指数退避。
+  // 这样短 Retry-After 不会被高 consecutive 的退避盖过（评审 P0-1 指出的矛盾）。
+  const baseRequestedMs = explicitMs > 0
+    ? explicitMs + 250               // +250ms 抖动，不算在 retryAfterMaxSeconds 内（独立字段说明）
+    : lockFallbackMs > 0
+      ? lockFallbackMs
+      : backoffMs;
   // 限制最大冷却，防止异常头导致永久跳过。
-  const cooldownMs = Math.min(policy.maxSeconds * 1000, Math.max(1000, Math.round(requestedMs)));
+  const cooldownMs = Math.min(policy.maxSeconds * 1000, Math.max(1000, Math.round(baseRequestedMs)));
   // 上一次仍未到期的截止时间，作为默认延长基准。
   const prevUntil = stillCooling ? previous.expiresAt : 0;
   // 本次是否有明确的冷却来源：明确信号可以打断上一次过长的冷却窗口。
+  // 注意 respectRetryAfter=false 时 explicitMs=0，hasExplicitSignal 只看账号锁。
   const hasExplicitSignal = explicitMs > 0 || lockFallbackMs > 0;
-  // 新冷却短于剩余冷却且有明确来源时，信任新信号；否则取两者最晚值继续延长。
-  const candidateUntil = hasExplicitSignal && currentTime + cooldownMs < prevUntil
+  // 本次触发的错误类别，用于后续截断护栏（quota 长冷却不能被 rate-limit 短信号截断）。
+  const latestCategory = String(details.category || "");
+  const prevCategory = String(previous?.category || "");
+  // 新冷却短于剩余冷却且有明确来源，且没有类别冲突时，信任新信号截断；
+  // quota_exhausted 长冷却不能被 rate_limit 短信号截断（保留额度耗尽的长窗口）。
+  const crossCategory = prevCategory && latestCategory && prevCategory !== latestCategory;
+  const quotaOverRate = prevCategory === "quota_exhausted" && latestCategory === "short_rate_limit";
+  const canTruncate = hasExplicitSignal && currentTime + cooldownMs < prevUntil && !(crossCategory && quotaOverRate);
+  // 截断生效时取本次新冷却；否则取最晚值延长或保持。
+  const candidateUntil = canTruncate
     ? currentTime + cooldownMs
     : Math.max(currentTime + cooldownMs, prevUntil);
   // 最终截止时间用 maxSeconds 封顶。
   const expiresAt = Math.min(candidateUntil, currentTime + policy.maxSeconds * 1000);
   // 本次记录实际生效的冷却时长（含被上一次窗口延长的部分），供日志与状态列表展示。
   const effectiveCooldownMs = expiresAt - currentTime;
+  // Retry-After 是否被封顶（供 record 内监控字段）。
+  const retryAfterTruncated = rawExplicitMs > policy.retryAfterMaxSeconds * 1000;
   // 构造可展示、不可还原原始错误正文的记录。
   const record = {
     provider,
@@ -254,6 +271,10 @@ export function recordModelRateLimit(model, details = {}) {
     lastRateLimitAt: currentTime,
     lastIntervalMs: intervalMs,
     lastRetryAfterMs: explicitMs || null,
+    // 原始 Retry-After（未封顶），供监控"截断后再次 429"比例（评审建议）。
+    rawRetryAfterMs: rawExplicitMs || null,
+    retryAfterTruncated,
+    lastCategory: latestCategory || null,
     lastStatus: Number(details.status) || 429,
     consecutive,
     total: duplicate ? (previous?.total || 0) : (previous?.total || 0) + 1,
