@@ -1057,7 +1057,9 @@ function ModelPicker({ models, selected, onChange, onEditScore, maxPerProvider =
         renderItem={(model) => {
           // 供应商内模型名用于紧凑展示，完整 ID 保留在 title 中。
           const leaf = model.id.split("/").slice(1).join("/") || model.id;
-          // 无评估分时显示默认排序值 60，候选表不允许出现空分。
+          // 能力分：Badge 展示用，决定档位颜色；缺失时回退默认分 60。
+          const capabilityScore = model.compositeScore ?? model.score ?? DEFAULT_SORT_VALUE;
+          // 排序值：路由优先级候选，供后续排序使用；UI 不直接显示。
           const sortValue = Math.round(resolveSortValue(model));
           return (
             <label key={model.id} className={`flex cursor-pointer items-center gap-2 rounded-lg border px-2 py-1.5 text-[11px] ${selected.includes(model.id) ? "border-brand-500/40 bg-brand-500/5" : "border-border-subtle bg-surface"}`}>
@@ -1072,7 +1074,8 @@ function ModelPicker({ models, selected, onChange, onEditScore, maxPerProvider =
                   <span className="truncate font-medium text-text-main" title={model.id}>{leaf}</span>
                   {model.authorized ? <span className="shrink-0 rounded bg-brand-500/10 px-1 py-0.5 text-[10px] text-brand-600">{translate("Authorized combo")}</span> : null}
                   <span className="shrink-0 text-[10px] text-text-muted">{translate("Score")}</span>
-                  <ScoreBadge score={sortValue} onEdit={onEditScore ? () => onEditScore(model.id, model.provider) : undefined} />
+                  {/* Badge 展示能力分（档位筛选用），点击可编辑；排序值在另一处独立编辑。 */}
+                  <ScoreBadge score={Math.round(capabilityScore)} onEdit={onEditScore ? () => onEditScore(model.id, model.provider) : undefined} />
                 </span>
                 <span className="block truncate text-[10px] text-text-muted" title={model.id}>{model.id}</span>
               </span>
@@ -1150,8 +1153,8 @@ export default function OptimizerClient() {
   const [previewRequest, setPreviewRequest] = useState(null);
   // 预览中每个模型的手动排序值：{ [model]: number }，默认展示评估分或 60，编辑后驱动预览和保存顺序。
   const [previewSortValues, setPreviewSortValues] = useState({});
-  // 候选表列头排序：默认按分数从高到低，点击同一列切换升降序。
-  const [candidateSort, setCandidateSort] = useState({ key: "score", direction: "desc" });
+  // 候选表列头排序：默认按分数升序（好的排前，直觉正序），点击同一列切换升降序。
+  const [candidateSort, setCandidateSort] = useState({ key: "score", direction: "asc" });
   // 授权组合搜索词。
   const [comboQuery, setComboQuery] = useState("");
   // 历史日志扫描范围，默认最近 3 个有归档的日志日。
@@ -2113,7 +2116,7 @@ export default function OptimizerClient() {
       body: JSON.stringify({
         mode: "create",
         ...previewRequest,
-        // 提交用户在预览中最终勾选的名单，按排序值从高到低排列；后端仍会校验授权、禁用和可路由状态。
+        // 提交用户在预览中最终勾选的名单，按排序值从小到大（小=优先）排列；后端仍会校验授权、禁用和可路由状态。
         selectedModels: previewModelsForSave,
         // 排序值随名单一起提交，后端按同一口径落库，避免保存后顺序回退。
         sortValues: previewSortValueMap,
@@ -2155,7 +2158,7 @@ export default function OptimizerClient() {
         // 覆盖：未入选的旧成员会被移除，而不是追加到末尾。
         overwrite: true,
         ...previewRequest,
-        // 覆盖顺序与预览一致：按排序值从高到低，同分保持原始顺序。
+        // 覆盖顺序与预览一致：按排序值从小到大（小=优先），同分保持原始顺序。
         selectedModels: previewModelsForSave,
         sortValues: previewSortValueMap,
         name: target.name,
@@ -2409,7 +2412,7 @@ export default function OptimizerClient() {
     return map;
   }, [preview?.reasons, previewSortValues]);
 
-  // 最终保存顺序：只对当前勾选的模型按排序值从高到低排列，同分保持预览中的原始顺序。
+  // 最终保存顺序：只对当前勾选的模型按排序值从小到大（小=优先）排列，同分保持预览中的原始顺序。
   const previewModelsForSave = useMemo(
     () => sortModelIdsBySortValue(preview?.models || [], previewSortValueMap),
     [preview?.models, previewSortValueMap],
@@ -3978,7 +3981,7 @@ export default function OptimizerClient() {
                               min="0"
                               step="1"
                               aria-label={translate("Sort value")}
-                              title={translate("Sort value (descending; ties keep the original order)")}
+                              title={translate("Sort value (ascending; smaller numbers rank first; ties keep the original order)")}
                               // 默认显示评估分或 60；手动编辑值优先，清空后回到默认值。
                               value={previewSortValues[reason.model] ?? sortValue}
                               onChange={(event) => {

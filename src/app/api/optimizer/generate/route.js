@@ -122,7 +122,7 @@ export async function POST(request) {
   const requestedSortValues = body.sortValues && typeof body.sortValues === "object" && !Array.isArray(body.sortValues) ? body.sortValues : {};
   // 预览行和候选 ID 共用的最终排序值映射。
   const sortValueMap = Object.fromEntries((preview.reasons || []).map((reason) => [reason.model, resolveSortValue(reason, requestedSortValues)]));
-  // 最终保存顺序与预览一致：排序值从高到低，同分保持预览中的原始顺序。
+  // 最终保存顺序与预览一致：排序值从小到大（小=优先），同分保持预览中的原始顺序。
   const orderedModels = sortModelIdsBySortValue(preview.models, sortValueMap);
   // 创建新组合时重名必须拒绝，绝不覆盖。
   if (body.mode === "create") {
