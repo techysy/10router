@@ -10,7 +10,8 @@ export const CANDIDATE_SORT_KEYS = ["score", "provider", "model"];
 // 读取候选项的排序值，缺失或非法时返回默认分。
 export function resolveSortValue(reason) {
   if (!reason || typeof reason !== "object") return DEFAULT_SORT_VALUE;
-  for (const value of [reason.sortValue, reason.score]) {
+  // 预览行用 score，模型选择表用 compositeScore；两者都缺失时统一回落到默认分。
+  for (const value of [reason.sortValue, reason.score, reason.compositeScore]) {
     if (typeof value === "number" && Number.isFinite(value)) return value;
     if (typeof value === "string" && value.trim()) {
       const parsed = Number(value);
@@ -18,6 +19,11 @@ export function resolveSortValue(reason) {
     }
   }
   return DEFAULT_SORT_VALUE;
+}
+
+// 给 UI 候选数据补非空 sortValue；候选表、排序和生成顺序共用这个字段。
+export function withCandidateSortValue(candidate) {
+  return { ...candidate, sortValue: resolveSortValue(candidate) };
 }
 
 // 点击同一列切换升降序，点击新列时使用该列的默认方向。
