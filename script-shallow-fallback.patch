@@ -1,0 +1,47 @@
+diff --git a/scripts/check-open-sse-boundary.mjs b/scripts/check-open-sse-boundary.mjs
+index 2d33a56..f81be5f 100644
+--- a/scripts/check-open-sse-boundary.mjs
++++ b/scripts/check-open-sse-boundary.mjs
+@@ -117,12 +117,15 @@ function main() {
+     return 2;
+   }
+ 
+-  let mergeBase;
++  // 浅克隆（--depth=1）下多条分支是互不相连的 graft 根，merge-base 不存在。
++  // 此时退化为两点比较：已提交 = base..HEAD，工作区 = HEAD 相对工作树。
++  // 改动集合的并集语义不变，只是少了「排除基线分支独有提交」这一步。
++  let mergeBase = null;
++  let shallowFallback = false;
+   try {
+     mergeBase = git(repoRoot, ["merge-base", options.base, "HEAD"]);
+   } catch {
+-    console.error(`${TAG} '${options.base}' 与 HEAD 没有共同祖先，无法做三点比较。`);
+-    return 2;
++    shallowFallback = true;
+   }
+ 
+   const changed = new Map();
+@@ -134,9 +137,12 @@ function main() {
+     }
+   };
+ 
++  const committedRange = shallowFallback ? [options.base, "HEAD"] : [`${options.base}...HEAD`];
++  const worktreeBase = shallowFallback ? "HEAD" : mergeBase;
++
+   try {
+-    add(splitLines(git(repoRoot, ["diff", "--name-only", `${options.base}...HEAD`, "--", SCOPE])), "committed");
+-    add(splitLines(git(repoRoot, ["diff", "--name-only", mergeBase, "--", SCOPE])), "working-tree");
++    add(splitLines(git(repoRoot, ["diff", "--name-only", ...committedRange, "--", SCOPE])), "committed");
++    add(splitLines(git(repoRoot, ["diff", "--name-only", worktreeBase, "--", SCOPE])), "working-tree");
+     add(splitLines(git(repoRoot, ["ls-files", "--others", "--exclude-standard", "--", SCOPE])), "untracked");
+   } catch (error) {
+     console.error(`${TAG} git 调用失败: ${error?.message || error}`);
+@@ -149,7 +155,7 @@ function main() {
+   const allowed = [...changed.keys()].filter((file) => whitelist.has(file)).sort();
+   const skippedDocs = [...changed.keys()].filter((file) => exempt.has(file)).sort();
+ 
+-  console.log(`${TAG} base=${options.base} (${baseSha.slice(0, 8)}) merge-base=${mergeBase.slice(0, 8)}`);
++  console.log(`${TAG} base=${options.base} (${baseSha.slice(0, 8)}) ${shallowFallback ? "diff=two-dot（浅克隆，无 merge-base）" : `merge-base=${mergeBase.slice(0, 8)}`}`);
+   console.log(`${TAG} 白名单 ${OPEN_SSE_WHITELIST.length} 个文件；当前差异 ${changed.size} 个`);
+ 
+   for (const file of allowed) {
