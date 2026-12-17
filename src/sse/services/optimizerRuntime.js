@@ -2,6 +2,7 @@
 import { applyOptimizerPolicy } from "open-sse/services/optimizerPolicy.js";
 import { inspectModelRateLimits, listProviderRateLimits, normalizeRateLimitProvider } from "open-sse/services/modelRateLimitCooldown.js";
 import { beginTrace, finishTrace, record as recordTrace } from "open-sse/services/prefilterTrace.js";
+import { hasUsableSiblingAccount } from "./accountSignalScope.js";
 
 // 使用 global 防止 Next.js 开发热重载产生多份状态。
 if (!global._optimizerRuntimeState) {
@@ -108,7 +109,9 @@ function applyCooldown(result, candidates, context, settings, comboAllowed) {
     baseSeconds: settings.rateLimitBaseSeconds,
     maxSeconds: settings.rateLimitMaxSeconds,
     backoffMultiplier: settings.rateLimitBackoffMultiplier,
-    allowAllCoolingFallback: settings.rateLimitAllowAllCoolingFallback,
+    // 全冷却口径统一为 fail-open：只有用户显式关闭才快速失败。
+    // 必须在这里显式给值，不能依赖引擎内仍是 false 的默认常量。
+    allowAllCoolingFallback: settings.rateLimitAllowAllCoolingFallback !== false,
   };
   // 前置过滤解释：开启一条 trace，由组合层补全真实尝试与最终结果。
   // 只有冷却策略生效时才记录，避免关闭实时冷却时产生无意义的摘要。
@@ -139,13 +142,23 @@ function applyCooldown(result, candidates, context, settings, comboAllowed) {
   // 只移除正在冷却的模型；仅被长期降权或后置的模型仍按原策略留在 primary/fallback。
   // 保存正在冷却的供应商正式 ID，primary 也按供应商过滤。
   const coolingProviders = new Set(inspection.cooling.map((record) => record.provider));
-  // 全冷却且允许兜底时保留原主候选，否则剔除冷却供应商的所有模型。
+  // 账号级 429 不该升级成整供应商剔除：该供应商还有别的可用账号时，
+  // 保留它的候选，让账号层去换号，而不是让整个供应商从请求里消失。
+  const siblingProviders = new Set([...coolingProviders].filter((provider) => hasUsableSiblingAccount(provider, { now: context.nowMs })));
+  // 真正需要整组剔除的供应商。
+  const prunedProviders = new Set([...coolingProviders].filter((provider) => !siblingProviders.has(provider)));
+  const baseModels = result.models || candidates;
+  // 全冷却且允许兜底时保留原主候选，否则剔除真正要剔除的供应商。
   const primary = inspection.fallbackAllowed
     ? result.primary
-    : (result.primary || []).filter((model) => !coolingProviders.has(normalizeRateLimitProvider(model)));
+    : (result.primary || []).filter((model) => !prunedProviders.has(normalizeRateLimitProvider(model)));
+  // 实际保留的候选：全冷却兜底时原样返回；否则只保留未被整组剔除的供应商成员。
+  const effectiveModels = inspection.fallbackAllowed
+    ? baseModels
+    : baseModels.filter((model) => !prunedProviders.has(normalizeRateLimitProvider(model)));
   // 被冷却剔除的候选：日志里直接列出“跳过了谁、多久后恢复”，
   // 这样 模型=N→M 的差值不需要读者自己对着冷却名单去减。
-  const droppedModels = candidates.filter((model) => !inspection.effectiveModels.includes(model));
+  const droppedModels = baseModels.filter((model) => !effectiveModels.includes(model));
   const skippedForTrace = droppedModels.map((model) => {
     // 找到覆盖该模型的冷却记录，用最近到期时间换算剩余秒数。
     const record = inspection.cooling.find((entry) => (entry.models || []).includes(model));
@@ -158,9 +171,9 @@ function applyCooldown(result, candidates, context, settings, comboAllowed) {
   // 写入决策阶段可解释的数据：候选数、可用数、首选/备选、冷却与降权名单。
   const tracePatch = {
     candidateCount: candidates.length,
-    availableCount: inspection.effectiveModels.length,
+    availableCount: effectiveModels.length,
     primary: primary.slice(0, 3),
-    next: inspection.effectiveModels.filter((model) => model !== primary[0]).slice(0, 2),
+    next: effectiveModels.filter((model) => model !== primary[0]).slice(0, 2),
     cooling: inspection.cooling.map((record) => ({
       provider: record.provider,
       models: record.models || [],
@@ -183,17 +196,18 @@ function applyCooldown(result, candidates, context, settings, comboAllowed) {
   recordTrace(traceId, tracePatch);
   finishDecision();
   // 冷却确实减少了候选时，changed/reason 必须与事实一致，不能再继承 “disabled”。
-  const cooldownPruned = inspection.effectiveModels.length !== (result.models || candidates).length;
+  const cooldownPruned = effectiveModels.length !== baseModels.length;
   const downgradedReason = cooldownPruned && ["disabled", "unchanged", "no_actions"].includes(result.reason);
   return {
     ...result,
-    models: inspection.effectiveModels,
+    models: effectiveModels,
     primary,
     changed: result.changed === true || cooldownPruned,
     reason: downgradedReason ? "cooldown_filtered" : result.reason,
     rateLimitPolicy,
     rateLimit: inspection,
-    rateLimitAllCooling: inspection.allCooling && !inspection.fallbackAllowed,
+    // 只有真的没有剩余候选时才快速失败；同供应商还有可用账号时不算全冷却。
+    rateLimitAllCooling: inspection.allCooling && !inspection.fallbackAllowed && effectiveModels.length === 0,
     earliestRateLimitRetryAt: inspection.earliestExpiresAt,
   };
 }

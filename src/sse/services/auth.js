@@ -4,6 +4,7 @@ import { formatRetryAfter, checkFallbackError, isModelLockActive, buildModelLock
 import { MAX_RATE_LIMIT_COOLDOWN_MS, MAX_QUOTA_COOLDOWN_MS } from "open-sse/config/errorConfig.js";
 import { resolveProviderId, FREE_PROVIDERS } from "@/shared/constants/providers.js";
 import { recordModelRateLimit } from "open-sse/services/modelRateLimitCooldown.js";
+import { markAccountAvailable, noteAccountRateLimitSignal, recordProviderAccountAvailability } from "./accountSignalScope.js";
 import { getUsageForProvider } from "open-sse/services/usage.js";
 import { extractEarliestPackageExpiry, extractDisplayPackageExpiry } from "open-sse/services/usage/expiryExtractor.js";
 import { extractConnectionBalance, extractDailyGrantAndPermanent } from "open-sse/services/usage/balanceExtractor.js";
@@ -946,7 +947,13 @@ export async function markAccountUnavailable(connectionId, status, errorText, pr
   // 同一次失败既锁账号，也沉淀供应商级冷却：账号锁只挡这条连接，前置过滤
   // 需要“整个供应商已限流”的信号，才能在下一次请求里直接跳过该供应商。
   // 放在 shouldFallback 早退之前：409 operation_in_progress 不算账号锁，但仍是供应商级信号。
-  await recordProviderCooldown({ provider, model, status, errorText, cooldownMs, resetsAtMs });
+  // 账号级 429 只有在同一窗口内由两个不同账号共同证明时才升级为供应商级（见 recordProviderCooldown）。
+  const providerId = provider ? (resolveProviderId(provider) || provider) : null;
+  if (providerId) {
+    // 让前置过滤知道“这个供应商还有没有别的可用账号”：有就不该整组剔除。
+    recordProviderAccountAvailability(providerId, siblingAvailabilityEntries(connections, connectionId, model));
+  }
+  await recordProviderCooldown({ provider: providerId, connectionId, model, status, errorText, cooldownMs, resetsAtMs });
 
   if (!shouldFallback) return { shouldFallback: false, cooldownMs: 0, channelScope: false };
 
@@ -1018,13 +1025,37 @@ export async function markAccountUnavailable(connectionId, status, errorText, pr
 const PROVIDER_COOLDOWN_SIGNAL_PATTERN =
   /operation[\s_-]*in[\s_-]*progress|already[\s_-]*in[\s_-]*progress|solo_agent_parallel_limit|991210|991502/i;
 
+// 账号级 429 汇总出的供应商冷却上限：quota 的 24h 窗口属于账号，不能原样变成
+// 供应商级硬剔除。上游明确给出的供应商级信号（并发上限/操作进行中）不受此限制。
+export const PROVIDER_COOLDOWN_FROM_ACCOUNT_MS = 30 * 60 * 1000;
+
+// 该失败账号之外，同供应商每个账号的可用时间：lockUntilMs 为 0 表示当前就可用。
+// dormant 原因（停用/重新授权/每日赠送耗尽）与锁时长无关，等多久都不该放行。
+function siblingAvailabilityEntries(connections, failingConnectionId, model) {
+  const now = Date.now();
+  return (Array.isArray(connections) ? connections : [])
+    .filter((conn) => conn?.id && conn.id !== failingConnectionId)
+    .map((conn) => {
+      const dormant = conn.isActive === false
+        || isNeedsReauthCooling(conn, now)
+        || (Number.isFinite(conn.dailyGrantRemaining) && conn.dailyGrantRemaining <= 0);
+      const lockUntil = dormant ? null : getModelLockUntil(conn, model);
+      return {
+        connectionId: conn.id,
+        disabled: dormant,
+        lockedUntilMs: lockUntil ? new Date(lockUntil).getTime() : 0,
+      };
+    });
+}
+
 /**
  * 把一次账号级失败同步到供应商冷却表。
  * - key 固定为 provider，不细化到 model；
- * - 时长优先用上游 reset/retry_after，取不到时退回账号锁时长；
+ * - 只有明确的供应商级信号，或同一窗口内两个不同账号都 429，才写供应商冷却；
+ * - 账号级 429 汇总出的冷却不采信上游 quota 窗口，并压到 30 分钟；
  * - dedupeMs 内同模型同状态码的重复信号不重复计数（组合层已记过一次）。
  */
-async function recordProviderCooldown({ provider, model, status, errorText, cooldownMs, resetsAtMs }) {
+async function recordProviderCooldown({ provider, connectionId, model, status, errorText, cooldownMs, resetsAtMs }) {
   try {
     const numericStatus = Number(status) || 0;
     if (!provider) return null;
@@ -1037,19 +1068,33 @@ async function recordProviderCooldown({ provider, model, status, errorText, cool
     const optimizerSettings = (await getSettings())?.autoOptimizer || {};
     if (optimizerSettings.rateLimitCooldownEnabled === false) return null;
     const providerId = resolveProviderId(provider) || provider;
+    // 信号范围：明确的供应商级信号直接按供应商冷却；裸 429 必须由同一窗口内
+    // 两个不同账号共同证明，单账号 model lock 只挡自己的连接，不升级为供应商级。
+    const accountSignalCount = hasSignal ? 0 : noteAccountRateLimitSignal(providerId, connectionId);
+    if (!hasSignal && accountSignalCount < 2) return null;
+    const accountScope = !hasSignal;
+    // 账号级信号：不把 quota 的 24h 窗口透传给供应商冷却，并统一压到 30 分钟。
+    const configuredMaxSeconds = Number(optimizerSettings.rateLimitMaxSeconds) || PROVIDER_COOLDOWN_FROM_ACCOUNT_MS / 1000;
+    const maxSeconds = accountScope
+      ? Math.min(configuredMaxSeconds, PROVIDER_COOLDOWN_FROM_ACCOUNT_MS / 1000)
+      : configuredMaxSeconds;
+    const lockFallbackMs = Number(cooldownMs) > 0 ? cooldownMs : 30000;
     return recordModelRateLimit(`${providerId}/${model || "*"}`, {
       enabled: true,
       status: numericStatus,
-      respectRetryAfter: optimizerSettings.rateLimitRespectRetryAfter !== false,
+      respectRetryAfter: accountScope ? false : optimizerSettings.rateLimitRespectRetryAfter !== false,
       baseSeconds: optimizerSettings.rateLimitBaseSeconds,
-      maxSeconds: optimizerSettings.rateLimitMaxSeconds,
+      maxSeconds,
       backoffMultiplier: optimizerSettings.rateLimitBackoffMultiplier,
-      allowAllCoolingFallback: optimizerSettings.rateLimitAllowAllCoolingFallback,
-      errorText,
-      // 上游给出的绝对重置时间优先。
-      explicitUntilMs: resetsAtMs,
+      // 与 settingsRepo 的 fail-open 默认值对齐，不依赖引擎内部的 false 兜底。
+      allowAllCoolingFallback: optimizerSettings.rateLimitAllowAllCoolingFallback !== false,
+      errorText: accountScope ? undefined : errorText,
+      // 上游给出的绝对重置时间只在明确的供应商级信号下透传。
+      explicitUntilMs: accountScope ? null : resetsAtMs,
       // 拿不到明确 reset 时沿用账号锁算出的时长；409 这类没有账号锁，用 30s 兜底。
-      fallbackMs: Number(cooldownMs) > 0 ? cooldownMs : 30000,
+      fallbackMs: accountScope
+        ? Math.min(lockFallbackMs, PROVIDER_COOLDOWN_FROM_ACCOUNT_MS)
+        : lockFallbackMs,
       // 组合层与账号锁可能对同一次 429 各记一次。
       dedupeMs: 5000,
     });
@@ -1071,6 +1116,8 @@ async function recordProviderCooldown({ provider, model, status, errorText, cool
 export async function clearAccountError(connectionId, currentConnection, model = null) {
   if (!connectionId || connectionId === "noauth") return;
   const conn = currentConnection._connection || currentConnection;
+  // 一次真实成功证明该账号可用：刷新可用性快照，避免前置过滤把它当成永久锁死。
+  markAccountAvailable(conn.provider ? (resolveProviderId(conn.provider) || conn.provider) : "", connectionId);
   const now = Date.now();
   const allLockKeys = Object.keys(conn).filter(k => k.startsWith("modelLock_"));
 
