@@ -5,6 +5,8 @@ User-facing highlights per release. See [CHANGELOG.md](https://github.com/techys
 ## Unreleased (ships with next release)
 
 ### ✨ New
+- **Model limits for hand-made provider nodes, with automatic upstream detection**: model rows of hand-made (OpenAI/Anthropic-compatible) nodes had no limits editor, and a window reported by the upstream `/models` was dropped — a 4M-context model showed up as 200K in `/v1/models` and inside combos. The context window and max output can now be set per row, and the window an upstream reports (OpenRouter / vLLM / Anthropic / Gemini spellings) is detected at import time; a manual value always wins.
+
 
 - **Daily points claim for SenseTime Raccoon**: when the provider was first added in v1.8.4, probing 13 candidate paths all returned 404 and we concluded the site had no daily check-in — the paths were simply wrong. The current v2 endpoints are `POST /points/v2/daily-claim/prepare` (returns a claim_token) followed by `POST /points/v2/daily-claim` (with claim_token + captcha_param). The connection card now has a "daily points" button: when risk control is relaxed it claims straight away; when Aliyun's slider CAPTCHA is required it opens a verification window and continues automatically with the same claim_token once you pass. You can also turn on "Raccoon auto daily points" under Settings → Experimental to let the scheduler try a frictionless claim every 2 hours (±10 min jitter); accounts already claimed, already checked in, or waiting on a manual CAPTCHA are not retried that day, and failures are not recorded so the next tick tries again.
 
@@ -21,6 +23,7 @@ User-facing highlights per release. See [CHANGELOG.md](https://github.com/techys
 - **CreditDaddy entry in the sidebar**: a new "CreditDaddy" row under Community opens a short explainer first — CreditDaddy is the companion app for AI coding accounts (multi-account management and daily credit claiming) — and only jumps to the download page on demand.
 
 ### 🐛 Fixes
+- **Raccoon check-in CAPTCHA and proxy risk control**: the check-in request headers did not match the site's own front end, which made upstream risk control fire (429 / 200109); and the server did not require a non-empty CAPTCHA parameter, so an empty one counted as a successful claim. The headers now match the site, and an empty CAPTCHA is reported as "needs the slider" instead of a false success.
 
 - **Model tests no longer fail on the wrong API key**: with every key restricted to a model allow list, the test used to pick any key and could hit a 403 "model not allowed", looking like the model was broken. It now picks a key that actually allows the model and shows the failure reason under the model row.
 - **Non-streaming requests no longer hang forever when upstream stalls**: Responses-style providers (Codex, etc.) that stream then aggregate into a single answer used to wait indefinitely if the stream stalled; now two minutes without new data is a timeout, the upstream is cancelled, and a combo or backup account takes over.

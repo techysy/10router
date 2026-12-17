@@ -1630,6 +1630,12 @@
     "baseUrl": "https://xiaohuanxiong.com/api/web/llm/v2/chat/completions",
     "validateUrl": "https://xiaohuanxiong.com/api/web/llm/v2/model_catalog",
     "format": "openai",
+    "headers": {
+      "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/136.0.0.0 Safari/537.36",
+      "Referer": "https://office.xiaohuanxiong.com/home",
+      "Origin": "https://office.xiaohuanxiong.com",
+      "X-Raccoon-Language": "zh"
+    },
     "clientId": "raccoon-desktop",
     "tokenUrl": "https://xiaohuanxiong.com/api/web/auth/v1/login_with_authorization_code"
   },

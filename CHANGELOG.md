@@ -4,6 +4,17 @@
 
 ## Unreleased（随下一版本发布）
 
+- **兼容节点的模型上限可手动编辑，并自动识别上游上报的窗口（2026-12-17，#220，外部贡献者 PR + 走查补修）**：自建（OpenAI/Anthropic 兼容）节点的模型行此前既没有上限编辑器，`/models` 上游报的窗口也被丢弃——SubQ Savant 1.4（4M 上下文）这类模型在 `/v1/models` 与组合聚合里一律按 200K 兜底，用户只能自己想办法纠正。
+  - 上游窗口识别：新增共享解析器 `src/shared/utils/upstreamModelCaps.js`，归一 `context_length` / `context_window` / `max_context_length` / `max_model_len` / `contextWindow` / `contextLength` / `max_input_tokens` / `input_token_limit` 与 `max_output_tokens` / `max_completion_tokens` / `max_output_tokens` / `output_token_limit`，并读嵌套的 `top_provider` / `limits` 块。`/api/providers/[id]/models` 在兼容与通用两条路径上都套用它；导入时把结果存进自定义行，已存在的行就地刷新（不动 `enabled`，也不覆盖手动钉住的值）。
+  - 手动编辑：兼容节点模型行复用注册表供应商那一套 `CapsEditor`（上下文窗口 / 最大输出，行上标出当前 ctx 值与「已覆盖」标记），钉住的值按**显示前缀**存放（组合成员拼写的就是它），手动钉住始终压过自动识别值。
+  - 走查补修（本仓在合入前补的四处边界）：
+    - **`/v1/models` 里兼容节点此前被整段丢掉**：`providerMatchesKinds()` 只查静态注册表 `AI_PROVIDERS`，自建节点不在其中 → `serviceKinds` 走 undefined 分支后按 `[llm]` 之外处理，节点的所有模型都进不了列表；同时动态 `/models` 发现只取 id 丢弃了上游报的窗口，200K 兜底赢。现兼容节点按 LLM 参与筛选，动态发现保留解析出的 caps 并写进能力块（手动钉住仍在其上）。
+    - **保存失败时编辑器不再假装成功**：caps 面板保存失败此前照样关闭（用户以为已生效），现保存失败面板保持打开、输入框内容保留，错误照常提示。
+    - **节点改名 / 删除后的残留配置**：兼容节点的钉住值按前缀存放，改前缀会把旧值落空（且日后新建同名节点会继承别人的钉住值），删节点同样留残值。现改名时把钉住值迁到新前缀，删节点时按前缀与节点 id 双键清理。
+  - 验证：新增 `tests/unit/upstream-model-caps-followup.test.js`（7 例）与 `tests/unit/upstream-model-caps-autocompact.test.js`（3 例）；全量回归门 ✅（36 个失败全为已知预期红）、能力审计 `--check` 与三条注册表基线全绿。
+
+- **商汤小浣熊签到验证码与反代风控（2026-12-17）**：小浣熊每日签到的反代请求此前头信息与官网前端不一致，容易触发 429 / 200109 风控；且服务端未强制校验 `captcha_param` 非空，空验证码会被当作直领。现请求头对齐官网前端，并强制 `captcha_param` 非空——空验证码一律归入「需要人工滑块」，不再出现「领到了但其实没领」的假成功。
+
 - **借鉴上游 9router v0.6.3 的六项修复（2026-12-16，只读重实现，无 merge/cherry-pick）**：上游发布后的一轮定向对照吸收——核对 changelog 与关键 commit 后，只挑对本仓库确有缺口的项按本仓库风格重写，未接的（整套 glass UI 重绘、提示词预设/示例对话、Token Saver 扩容、Cursor h2 代理）留在调研结论，没有一并搬入。
   - **Ollama 跨分片 UTF-8 乱码**：`open-sse/utils/ollamaTransform.js` 每个网络 chunk 都新建 `TextDecoder`，一个中文或 emoji 恰好落在两个 chunk 之间就会解码成 U+FFFD。现复用单个 decoder 并以 `{stream:true}` 解码，跨 chunk 字符完整保留（回归：中文/emoji/重音符三种场景）。
   - **受限 API key 让模型测试误报**：`/api/models/test/ping.js` 此前直接取第一个启用 key；所有 key 都设了模型/组合白名单时，随便挑一个很可能无权访问目标模型，测试红的是权限而不是模型。现优先 unrestricted key；都受限时遍历启用 key，复用 `checkApiKeyModelAccess()` 的匹配语义（含 `[1m]` 上下文标记与聊天鉴权同口径），挑真正允许该模型的 key；没有任何兼容 key 时直接返回 403 说明，而不是拿任意 key 试探出误导性失败。同时把测试错误文本显示在兼容供应商模型行下面（此前只有红图标，看不到原因）。
