@@ -21,7 +21,7 @@ import Modal, { ConfirmModal } from "@/shared/components/Modal";
 // 可达性结果展示 + 默认基座分 fallback（用于适配器候选筛选与模型评分）。
 import { aggregateModelCapabilityScores, buildCapabilityScores } from "@/lib/optimizer/capabilityScore";
 // 候选排序：分数/供应商/模型列头切换，生成顺序与排序值保持一致。
-import { nextSortState, resolveSortValue, sortCandidateReasons } from "@/lib/optimizer/comboSort";
+import { nextSortState, resolveSortValue, sortCandidateReasons, withCandidateSortValue } from "@/lib/optimizer/comboSort";
 // 复用统一的禁用判断，历史评估里残留的模型也能识别出已被手动禁用。
 import { isModelDisabled } from "@/lib/optimizer/modelIdentity";
 // 储值/余额行的识别口径与配额跟踪器一致，避免积分列漏算余额型配额。
@@ -1047,6 +1047,8 @@ function ModelPicker({ models, selected, onChange, onEditScore, maxPerProvider =
         renderItem={(model) => {
           // 供应商内模型名用于紧凑展示，完整 ID 保留在 title 中。
           const leaf = model.id.split("/").slice(1).join("/") || model.id;
+          // 无评估分时显示默认排序值 60，候选表不允许出现空分。
+          const sortValue = Math.round(resolveSortValue(model));
           return (
             <label key={model.id} className={`flex cursor-pointer items-center gap-2 rounded-lg border px-2 py-1.5 text-[11px] ${selected.includes(model.id) ? "border-brand-500/40 bg-brand-500/5" : "border-border-subtle bg-surface"}`}>
               <input
@@ -1059,7 +1061,8 @@ function ModelPicker({ models, selected, onChange, onEditScore, maxPerProvider =
                 <span className="flex items-center gap-1.5">
                   <span className="truncate font-medium text-text-main" title={model.id}>{leaf}</span>
                   {model.authorized ? <span className="shrink-0 rounded bg-brand-500/10 px-1 py-0.5 text-[10px] text-brand-600">{translate("Authorized combo")}</span> : null}
-                  <ScoreBadge score={model.compositeScore} onEdit={onEditScore ? () => onEditScore(model.id, model.provider) : undefined} />
+                  <span className="shrink-0 text-[10px] text-text-muted">{translate("Score")}</span>
+                  <ScoreBadge score={sortValue} onEdit={onEditScore ? () => onEditScore(model.id, model.provider) : undefined} />
                 </span>
                 <span className="block truncate text-[10px] text-text-muted" title={model.id}>{model.id}</span>
               </span>
@@ -2218,9 +2221,12 @@ export default function OptimizerClient() {
       const existing = map.get(model);
       map.set(model, existing ? { ...existing, authorized: true } : { id: model, provider: "combo", authorized: true });
     }
-    // 为每个模型附加综合分：优先最近评估，缺失时使用内置基座分 fallback。
+    // 为每个模型附加综合分和排序值：优先最近评估，缺失时用内置基座分或默认分 60 兜底。
     return [...map.values()]
-      .map((model) => ({ ...model, compositeScore: capabilityScoresFor(model.id, model.provider || "").composite }))
+      .map((model) => withCandidateSortValue({
+        ...model,
+        compositeScore: capabilityScoresFor(model.id, model.provider || "").composite,
+      }))
       .sort((a, b) => a.id.localeCompare(b.id));
   }, [data?.models, authorizedModels, capabilityScoresFor]);
 

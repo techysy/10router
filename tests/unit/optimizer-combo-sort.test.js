@@ -1,6 +1,6 @@
 // 验证按分数生成组合的排序值兜底、列头切换、同分稳定和生成顺序。
 import { describe, expect, it } from "vitest";
-import { DEFAULT_SORT_VALUE, nextSortState, resolveSortValue, sortCandidateReasons } from "@/lib/optimizer/comboSort.js";
+import { DEFAULT_SORT_VALUE, nextSortState, resolveSortValue, sortCandidateReasons, withCandidateSortValue } from "@/lib/optimizer/comboSort.js";
 import { generateComboPreview } from "@/lib/optimizer/comboGenerator.js";
 
 // 构造按分数生成组合所需的最小输入。
@@ -27,6 +27,14 @@ describe("candidate sort value", () => {
     expect(resolveSortValue({ score: "82" })).toBe(82);
     expect(resolveSortValue({ sortValue: 0, score: 90 })).toBe(0);
     expect(resolveSortValue({ sortValue: null, score: 90 })).toBe(90);
+  });
+
+  it("UI 候选数据也补齐非空 sortValue：无评估分 60，有评估分真实分", () => {
+    expect(withCandidateSortValue({ id: "p/no-score", compositeScore: null }).sortValue).toBe(DEFAULT_SORT_VALUE);
+    expect(withCandidateSortValue({ id: "p/scored", compositeScore: 86 }).sortValue).toBe(86);
+    // 模型选择表只有 compositeScore 时，统一读取函数也能拿到真实分或默认分。
+    expect(resolveSortValue({ compositeScore: null })).toBe(DEFAULT_SORT_VALUE);
+    expect(resolveSortValue({ compositeScore: 73 })).toBe(73);
   });
 
   it("生成预览给每个候选补齐 sortValue，但保留原始 score 的缺失语义", () => {
