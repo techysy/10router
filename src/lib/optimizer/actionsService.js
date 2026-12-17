@@ -183,7 +183,9 @@ async function recordOverride(action, source, repos) {
     evidence: { eventKey, source, supersedesActionId: action.id },
     beforeSnapshot: null,
     afterSnapshot: null,
-    status: "override",
+    // 新状态机：覆盖记录使用 active + user 命名空间，通过 type=user_override 区分。
+    status: "active",
+    namespace: "user",
     startsAt: new Date().toISOString(),
     expiresAt: null,
   });
@@ -198,8 +200,8 @@ export async function releaseOptimizerAction(actionId, options = {}) {
   const action = await repos.getOptimizerActionById(actionId);
   // 不存在时返回 404。
   if (!action) return { ok: false, status: 404, error: "动作不存在" };
-  // 已结束时保持幂等成功。
-  if (["undone", "released", "expired", "overridden"].includes(action.status)) return { ok: true, action, alreadyFinished: true };
+  // 已结束（含新状态机 archived）时保持幂等成功。
+  if (["undone", "released", "expired", "overridden", "archived"].includes(action.status)) return { ok: true, action, alreadyFinished: true };
   // 标记为 released，使其立即退出请求策略。
   const updated = await repos.updateOptimizerAction(actionId, { status: "released", undoneAt: new Date().toISOString(), undoResult: { mode: "release", configChanged: false } });
   // 记录同事件覆盖。

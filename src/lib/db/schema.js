@@ -3,7 +3,7 @@
 // pre-change safety backup in migrate.js: when the stored version is lower,
 // one lightweight DB backup is taken before applying schema changes. Forgetting
 // to bump only skips that backup — it does NOT break the additive auto-sync.
-export const SCHEMA_VERSION = 5;
+export const SCHEMA_VERSION = 6;
 
 export const PRAGMA_SQL = `
 PRAGMA journal_mode = WAL;
@@ -215,12 +215,61 @@ export const TABLES = {
       undoResult: "TEXT",
       createdAt: "TEXT NOT NULL",
       updatedAt: "TEXT NOT NULL",
+      // 规则引擎区分语义：candidate 为旧动作语义，error_signature 为错误签名规则语义。
+      matchType: "TEXT NOT NULL DEFAULT 'candidate'",
+      // 规则幂等键：migrated|<id> 隔离旧行，新规则使用 namespace|provider|category|action。
+      ruleKey: "TEXT",
+      // 规则作用供应商（canonical id）。
+      provider: "TEXT",
+      // 规则类别：short_rate_limit / quota_exhausted / auth / transport / server_error / unknown。
+      category: "TEXT",
+      // 规则动作：cooldown / avoid / prefer / exclude / excludeAll / observe / pause。
+      action: "TEXT",
+      // avoid/prefer 的权重。
+      weight: "REAL",
+      // 待匹配的错误签名。
+      signature: "TEXT",
+      // 结构化匹配条件 JSON：{status,bodyContains,bodyNotContains,headerContains}。
+      matchJson: "TEXT",
+      // 系统编译后的匹配器 JSON（Phase 0 为空）。
+      compiledJson: "TEXT",
+      // 参数提取配置 JSON：{retryAfterFrom,path,resetAtPath}。
+      extractJson: "TEXT",
+      // 衰减配置 JSON：{intervalMs,factor,maxSteps,resetOnHit}。
+      decayJson: "TEXT",
+      // 规则证据 JSON：入队样本与签名统计。
+      evidenceJson: "TEXT",
+      // 规则 TTL 与最大 TTL（毫秒）。
+      ttlMs: "INTEGER",
+      maxTtlMs: "INTEGER",
+      // 规则激活时间与命中统计。
+      activatedAt: "TEXT",
+      hitCount: "INTEGER DEFAULT 0",
+      lastHitAt: "TEXT",
+      falsePositiveCount: "INTEGER DEFAULT 0",
+      // 规则来源与命名空间隔离。
+      source: "TEXT DEFAULT 'user'",
+      namespace: "TEXT DEFAULT 'user'",
+      confidence: "REAL DEFAULT 1.0",
+      // 生命周期字段：归档时间/原因/冷却期截止/乐观锁/衰减步进。
+      archivedAt: "TEXT",
+      archiveReason: "TEXT",
+      cooldownUntil: "TEXT",
+      version: "INTEGER DEFAULT 1",
+      currentStep: "INTEGER DEFAULT 0",
+      lastDecayAt: "TEXT",
     },
     indexes: [
       "CREATE INDEX IF NOT EXISTS idx_opt_action_status_expiry ON optimizerActions(status, expiresAt)",
       "CREATE INDEX IF NOT EXISTS idx_opt_action_run ON optimizerActions(runId)",
       "CREATE INDEX IF NOT EXISTS idx_opt_action_combo ON optimizerActions(comboId)",
       "CREATE INDEX IF NOT EXISTS idx_opt_action_model ON optimizerActions(model)",
+      // 同一 ruleKey 的活跃规则唯一；归档行不占键，供退出冷却期查询。
+      "CREATE UNIQUE INDEX IF NOT EXISTS idx_optimizer_actions_active_key ON optimizerActions(ruleKey) WHERE ruleKey IS NOT NULL AND status IN ('active','decaying','pending_review')",
+      // 实时匹配按供应商 + 语义 + 状态分桶查询。
+      "CREATE INDEX IF NOT EXISTS idx_optimizer_actions_provider_match ON optimizerActions(provider, matchType, status)",
+      // 退出冷却期查询：同 ruleKey 的归档记录。
+      "CREATE INDEX IF NOT EXISTS idx_optimizer_actions_archived_cooldown ON optimizerActions(ruleKey, status, archivedAt)",
     ],
   },
   optimizerAssessments: {
@@ -241,6 +290,113 @@ export const TABLES = {
     indexes: [
       "CREATE INDEX IF NOT EXISTS idx_opt_assess_model_time ON optimizerAssessments(model, assessedAt DESC)",
       "CREATE INDEX IF NOT EXISTS idx_opt_assess_run ON optimizerAssessments(runId)",
+    ],
+  },
+  // 限流冷却参数覆盖表：provider + category 级覆盖，缺省回退引擎默认值。
+  optimizerCooldownConfig: {
+    columns: {
+      provider: "TEXT NOT NULL",
+      category: "TEXT NOT NULL",
+      baseSeconds: "REAL",
+      retryAfterMaxSeconds: "REAL",
+      maxSeconds: "REAL",
+      backoffMultiplier: "REAL",
+      updatedAt: "TEXT NOT NULL",
+      source: "TEXT DEFAULT 'default'",
+    },
+    primaryKey: "PRIMARY KEY (provider, category)",
+  },
+  // 未知签名队列：未命中任何规则的错误签名去重聚合，供模板/AI 归纳出队。
+  optimizerUnknownSignatures: {
+    columns: {
+      signature: "TEXT PRIMARY KEY",
+      provider: "TEXT NOT NULL",
+      statusCode: "INTEGER",
+      count: "INTEGER DEFAULT 1",
+      firstSeen: "TEXT NOT NULL",
+      lastSeen: "TEXT NOT NULL",
+      sampleLinesJson: "TEXT",
+      windowCountJson: "TEXT",
+      queueStatus: "TEXT DEFAULT 'collecting'",
+      aiAttemptCount: "INTEGER DEFAULT 0",
+      lastAiAttemptAt: "TEXT",
+      resolvedRuleId: "TEXT",
+      createdAt: "TEXT NOT NULL",
+      updatedAt: "TEXT NOT NULL",
+    },
+    indexes: [
+      "CREATE INDEX IF NOT EXISTS idx_unknown_status ON optimizerUnknownSignatures(queueStatus, lastSeen)",
+    ],
+  },
+  // 错误事件表：每条错误归一化 + 匹配 + 决策结果，支持按 ruleId/signature 追溯。
+  optimizerErrorEvents: {
+    columns: {
+      eventId: "TEXT PRIMARY KEY",
+      traceId: "TEXT",
+      requestId: "TEXT",
+      provider: "TEXT",
+      model: "TEXT",
+      statusCode: "INTEGER",
+      rawLine: "TEXT",
+      signature: "TEXT",
+      matchedRuleId: "TEXT",
+      category: "TEXT",
+      confidence: "REAL",
+      extractedJson: "TEXT",
+      decisionJson: "TEXT",
+      createdAt: "TEXT NOT NULL",
+    },
+    indexes: [
+      "CREATE INDEX IF NOT EXISTS idx_events_rule ON optimizerErrorEvents(matchedRuleId, createdAt)",
+      "CREATE INDEX IF NOT EXISTS idx_events_sig ON optimizerErrorEvents(signature, createdAt)",
+    ],
+  },
+  // 规则生命周期事件表：created/activated/hit/decayed/archived/restored 审计。
+  optimizerRuleEvents: {
+    columns: {
+      id: "INTEGER PRIMARY KEY AUTOINCREMENT",
+      ruleId: "TEXT NOT NULL",
+      eventType: "TEXT NOT NULL",
+      payloadJson: "TEXT",
+      createdAt: "TEXT NOT NULL",
+    },
+    indexes: [
+      "CREATE INDEX IF NOT EXISTS idx_rule_events_rule ON optimizerRuleEvents(ruleId, createdAt)",
+    ],
+  },
+  // 冷启动/分析 job 表：手动触发的一次性规则生成任务。
+  optimizerAnalysisJobs: {
+    columns: {
+      jobId: "TEXT PRIMARY KEY",
+      paramsJson: "TEXT NOT NULL",
+      status: "TEXT NOT NULL",
+      statsJson: "TEXT",
+      startedAt: "TEXT",
+      finishedAt: "TEXT",
+      createdBy: "TEXT",
+    },
+    indexes: [
+      "CREATE INDEX IF NOT EXISTS idx_analysis_jobs_status ON optimizerAnalysisJobs(status, startedAt)",
+    ],
+  },
+  // 规则候选表：job 产出、等待用户确认启用的候选规则。
+  optimizerRuleCandidates: {
+    columns: {
+      candidateId: "TEXT PRIMARY KEY",
+      jobId: "TEXT",
+      provider: "TEXT",
+      category: "TEXT",
+      action: "TEXT",
+      matchJson: "TEXT",
+      extractJson: "TEXT",
+      source: "TEXT",
+      confidence: "REAL",
+      replayJson: "TEXT",
+      status: "TEXT DEFAULT 'pending'",
+      createdAt: "TEXT NOT NULL",
+    },
+    indexes: [
+      "CREATE INDEX IF NOT EXISTS idx_rule_candidates_job ON optimizerRuleCandidates(jobId, status)",
     ],
   },
 };

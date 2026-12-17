@@ -42,8 +42,10 @@ export function isMatchingUserOverride(overrides = [], candidate = {}) {
   const eventKey = getSuggestionEventKey(candidate);
   // 查找完全匹配的覆盖记录。
   return overrides.some((override) => {
+    // 兼容旧 status='override' 与迁移后的 active + user 命名空间覆盖记录。
+    const overrideStatus = override.status === "override" || (override.status === "active" && (override.namespace === "user" || override.namespace == null));
     // 只接受覆盖类型的审计记录。
-    if (override.type !== "user_override" || override.status !== "override") return false;
+    if (override.type !== "user_override" || !overrideStatus) return false;
     // 模型必须一致。
     if (override.model !== candidate.model) return false;
     // 事件必须一致，避免屏蔽未来的新故障。
