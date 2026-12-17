@@ -11,11 +11,11 @@ export const RULE_ENGINE_PREFIXES = Object.freeze([
   "RULE_LIFECYCLE",
 ]);
 
-// 高频 [RULE_HIT] 日志采样：每条规则每分钟最多一条。
-const RULE_HIT_SAMPLE_PER_MINUTE = 1;
+// 高频规则引擎日志采样：同一键每分钟最多一条。
+const SAMPLE_PER_MINUTE = 1;
 
-// 采样状态：ruleId → { minute, count }，仅进程内使用。
-const hitSampleState = new Map();
+// 采样状态：采样键 → { minute, count }，仅进程内使用。
+const sampleState = new Map();
 
 // 判断一行日志是否属于规则引擎前缀事件。
 export function detectRuleEnginePrefix(line) {
@@ -130,21 +130,21 @@ export function parseRuleEngineLine(line) {
   return { prefix, fields, raw: line };
 }
 
-// 判断 [RULE_HIT] 是否需要写入日志文件（每规则每分钟最多一条）。
-export function shouldSampleRuleHit(ruleId, nowMs = Date.now()) {
-  // 无规则 id 时仍允许记录（保守放行）。
-  if (!ruleId) return true;
+// 通用采样：同一采样键每分钟最多放行一条。
+function sampleOnce(key, nowMs = Date.now()) {
+  // 无键时保守放行。
+  if (!key) return true;
   // 当前分钟键。
   const minute = Math.floor(nowMs / 60000);
-  // 读取该规则采样状态。
-  const state = hitSampleState.get(ruleId);
+  // 读取采样状态。
+  const state = sampleState.get(key);
   // 新的一分钟重置计数。
   if (!state || state.minute !== minute) {
-    hitSampleState.set(ruleId, { minute, count: 1 });
+    sampleState.set(key, { minute, count: 1 });
     return true;
   }
   // 未达到每分钟上限时继续放行。
-  if (state.count < RULE_HIT_SAMPLE_PER_MINUTE) {
+  if (state.count < SAMPLE_PER_MINUTE) {
     state.count += 1;
     return true;
   }
@@ -152,8 +152,26 @@ export function shouldSampleRuleHit(ruleId, nowMs = Date.now()) {
   return false;
 }
 
+// 判断 [RULE_HIT] 是否需要写入日志文件（每规则每分钟最多一条）。
+export function shouldSampleRuleHit(ruleId, nowMs = Date.now()) {
+  // 按规则维度采样。
+  return sampleOnce(`hit:${ruleId || "unknown"}`, nowMs);
+}
+
+// 判断 [RULE_MISS] 是否需要写入日志文件（同签名每分钟最多一条）。
+export function shouldSampleRuleMiss(signature, nowMs = Date.now()) {
+  // 按签名维度采样。
+  return sampleOnce(`miss:${signature || "unknown"}`, nowMs);
+}
+
+// 判断 [ERROR_EVENT] 是否需要写入日志文件（同签名每分钟最多一条）。
+export function shouldSampleErrorEvent(signature, nowMs = Date.now()) {
+  // 按签名维度采样。
+  return sampleOnce(`err:${signature || "unknown"}`, nowMs);
+}
+
 // 清空采样状态（测试用）。
 export function resetRuleHitSampling() {
   // 清空 Map。
-  hitSampleState.clear();
+  sampleState.clear();
 }

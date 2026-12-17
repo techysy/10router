@@ -2,6 +2,7 @@
 import { getSettings } from "@/lib/db/repos/settingsRepo.js";
 import { executeOptimizerAnalysis, isOptimizerAnalysisRunning } from "@/lib/optimizer/analysisRunner.js";
 import { processExpiredOptimizerActions } from "@/lib/optimizer/expiryService.js";
+import { decayRules, flushRuleHitCounters } from "@/lib/optimizer/lifecycleScheduler.js";
 import { refreshOptimizerRuntime } from "./optimizerRuntime.js";
 
 // 使用 global 防止开发热重载创建多个定时器。
@@ -30,8 +31,11 @@ async function tick(generation = state.generation) {
       state.nextRunAt = null;
       return;
     }
-    // 到期前先恢复临时组合修改，再标记普通动作为 expired。
+    // 到期前先恢复临时组合修改，再标记普通动作为 archived(expired)。
     await processExpiredOptimizerActions().catch(() => {});
+    // 执行一次规则分段衰减与命中计数批量刷盘（失败不影响主流程）。
+    await decayRules().catch(() => {});
+    await flushRuleHitCounters().catch(() => {});
     // 刷新请求侧快照。
     await refreshOptimizerRuntime({ settings, force: true });
     // 仅在“定时分析”开启时才按间隔分析；手动模式只保留到期恢复和运行时刷新。
