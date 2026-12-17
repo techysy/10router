@@ -2865,6 +2865,8 @@ export default function OptimizerClient() {
               </div>
               <p className="mt-1 text-[11px] leading-4 text-text-muted/80">
                 {translate("Unarchived dates are skipped automatically; up to 14 days.")}
+                {" "}
+                <Link href="/dashboard/optimizer/rules" className="font-medium text-brand-500 hover:underline">{translate("Rule Engine")} →</Link>
               </p>
             </div>
           </CollapsibleCard>
