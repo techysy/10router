@@ -9,6 +9,7 @@ const mocks = vi.hoisted(() => ({
   flush: vi.fn(),
   execute: vi.fn(),
   refresh: vi.fn(),
+  pollUnknown: vi.fn(),
 }));
 
 // 模拟设置读取。
@@ -24,6 +25,8 @@ vi.mock("@/lib/optimizer/analysisRunner.js", () => ({
 }));
 // 运行时刷新不访问数据库。
 vi.mock("@/sse/services/optimizerRuntime.js", () => ({ refreshOptimizerRuntime: mocks.refresh }));
+// 未知签名轮询不访问数据库。
+vi.mock("@/lib/optimizer/unknownSignatureWorker.js", () => ({ runUnknownSignaturePoll: mocks.pollUnknown }));
 
 // 导入调度器。
 const scheduler = await import("@/sse/services/optimizerScheduler.js");
@@ -40,6 +43,7 @@ describe("optimizer scheduler", () => {
     mocks.flush.mockResolvedValue({ flushed: 0 });
     mocks.execute.mockResolvedValue({ status: 200 });
     mocks.refresh.mockResolvedValue({});
+    mocks.pollUnknown.mockResolvedValue({ ok: true });
   });
 
   afterEach(() => {
@@ -58,6 +62,8 @@ describe("optimizer scheduler", () => {
     await Promise.resolve();
     expect(mocks.getSettings).toHaveBeenCalled();
     expect(global._optimizerSchedulerState.lastError).toBeNull();
+    // 未知签名轮询随首次 tick 触发一次。
+    expect(mocks.pollUnknown).toHaveBeenCalledTimes(1);
     expect(mocks.execute).toHaveBeenCalledTimes(1);
     await vi.advanceTimersByTimeAsync(60000);
     expect(mocks.execute).toHaveBeenCalledTimes(1);

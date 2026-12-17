@@ -155,12 +155,12 @@ signature = `${canonicalProvider}|${status}|${normalizedText}`
 
 | # | 任务 | 状态 |
 |---|---|---|
-| 2.1 | 出队条件 + 滑动窗口 | 部分 ✅（3 路径出队查询已实现，Phase 2 定时轮询调度待接） |
+| 2.1 | 出队条件 + 滑动窗口 | ✅ 2026-12-17（3 路径出队查询 + `unknownSignatureWorker` 定时轮询：模板匹配/AI 归纳生成待确认候选、限流类跳过、AI 尝试次数与 1h 退避门控；已挂入 `optimizerScheduler` 每 5 分钟轮询） |
 | 2.2 | 模板库 10-15 个 | ✅ 2026-12-17（`ruleTemplates.js` 9 个通用模板：限流/排队/配额/授权/传输/服务端/上下文/内容安全/模型不存在） |
 | 2.3 | AI 归纳 + JSON schema 校验 | ✅ 2026-12-17（`ruleInduction.js` 提示词/解析/校验 + `analysisModelClient.js` 实际模型调用已接） |
 | 2.4 | Prompt + 枚举约束 | ✅ 2026-12-17 |
 | 2.5 | 回放验证器 | ✅ 2026-12-17（`replayVerifier.js`：确定性采样 5%/max 10000、命中<20 回退全量、排除生成签名、误伤率≤5%、命中≥3） |
-| 2.6 | 分级启用 + 审核队列 | 部分 ✅（`gradeRuleActivation`：exclude/excludeAll→pending_review、avoid→active+24h TTL、其余 active；审核队列 UI 待 Phase 4b） |
+| 2.6 | 分级启用 + 审核队列 | ✅ 2026-12-17（`gradeRuleActivation`：exclude/excludeAll→pending_review、avoid→active+24h TTL、其余 active；审核队列 API/UI 已落地：`approvePendingRule` + `/api/optimizer/rules/audit` + 审计与审核页签） |
 | 2.7 | AI 配额与防抖 | ✅ 2026-12-17（`aiInductionQuota.js`：每日 100 次上限 + 单签名最多 3 次 + 1h 退避） |
 | 2.8 | `analysisModelClient` 单模型 | ✅ 2026-12-17（`analysisModelClient.js`：走本机 `/api/v1/chat/completions` 内部鉴权，非流式，解析 content/usage） |
 | 2.9 | fallback 组合 | ✅ 2026-12-17（`fallbackOrder` 顺序降级，记录每次尝试；兼容旧 `routerModel`） |
@@ -214,4 +214,5 @@ signature = `${canonicalProvider}|${status}|${normalizedText}`
 | 2026-12-17 | Phase 4b 测试/回放：`ruleDraft.js` 草稿校验、`POST /api/optimizer/rules/test` 单行测试器、`POST /api/optimizer/rules/replay` 日志批量回放；规则引擎页新增新建/测试/回放面板与回放结果展示（6 项单测通过） | `f5a0f3c3` |
 | 2026-12-17 | Phase 2.11 分析模型配置 UI：settingsRepo 增加 `analysisModel` 默认与规范化（fallback 去重最多 5、timeout 0/1s-120s）；设置页通用 tab 增加分析降级模型与超时字段并复用 `resolveAnalysisModelConfig` | `a7246166` |
 | 2026-12-17 | Phase 4b 审计/审核：`approvePendingRule` + PATCH `status=active` 审核通过；`GET /api/optimizer/rules/audit` 命中/误伤汇总、待审队列、高命中规则、未知签名队列；规则引擎页新增“审计与审核”页签（待审规则通过/驳回） | `26251d5d` |
-| 2026-12-17 | Phase 4b 日志联动：`filterRuleEngineLogs` 纯函数；日志查看器支持路由/规则引擎/全部日志视图切换与 7 类前缀筛选，规则引擎前缀行着色展示 | 见提交 |
+| 2026-12-17 | Phase 4b 日志联动：`filterRuleEngineLogs` 纯函数；日志查看器支持路由/规则引擎/全部日志视图切换与 7 类前缀筛选，规则引擎前缀行着色展示 | `31cef8e8` |
+| 2026-12-17 | Phase 2.1 未知签名定时轮询：`unknownSignatureWorker`（出队→模板/AI→pending 候选，限流类跳过，AI 尝试/退避/配额门控）；`unknownSignaturesRepo.recordUnknownSignatureAttempt`；`optimizerScheduler` 每 5 分钟轮询；新增 3 项单测通过 | 见提交 |

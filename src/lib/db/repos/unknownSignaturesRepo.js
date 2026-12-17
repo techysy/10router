@@ -139,6 +139,23 @@ export async function markUnknownSignatureStatus(signature, queueStatus, now) {
   return getUnknownSignature(signature);
 }
 
+// 记录一次 AI 归纳尝试：累计尝试次数与时间，可选更新队列状态。
+export async function recordUnknownSignatureAttempt(signature, options = {}) {
+  // 获取数据库适配器。
+  const db = await getAdapter();
+  // 记录时间。
+  const updatedAt = nowIso(options.now);
+  // 可选状态：传入时覆盖队列状态。
+  const nextStatus = options.queueStatus || null;
+  // 更新尝试字段。
+  db.run(
+    `UPDATE optimizerUnknownSignatures SET aiAttemptCount = COALESCE(aiAttemptCount, 0) + 1, lastAiAttemptAt = ?, queueStatus = COALESCE(?, queueStatus), updatedAt = ? WHERE signature = ?`,
+    [updatedAt, nextStatus, updatedAt, signature],
+  );
+  // 返回更新后的记录。
+  return getUnknownSignature(signature);
+}
+
 // 计算记录在给定时间点是否满足任一稳定出队条件（纯函数便于单测）。
 export function isDequeueReady(record, nowMs = Date.now(), rules = UNKNOWN_DEQUEUE_RULES) {
   // 非 collecting 状态不再参与出队判定。
