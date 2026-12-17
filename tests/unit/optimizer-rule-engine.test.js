@@ -57,6 +57,17 @@ describe("errorSignature", () => {
     expect(extractRetryAfterMs({ body: { retry_after: 5 } })).toBe(5000);
     // 文案“3 分钟后重试”解析为 180 秒。
     expect(extractRetryAfterMs({ rawText: "请 3 分钟后重试" })).toBe(180000);
+    // 日志文案 "reset after 2m 47s" 解析为 167 秒。
+    expect(extractRetryAfterMs({ rawText: "(reset after 2m 47s)" })).toBe(167000);
+  });
+
+  it("真实日志发现的时长简写 2m47s 与 44s 归一后一致", () => {
+    // 带分钟+秒的账号锁文案。
+    const long = normalizeErrorText("[AUTH] qoder-cn | all 2 accounts locked for qmodel_latest (reset after 2m 47s)");
+    // 仅秒级的账号锁文案。
+    const short = normalizeErrorText("[AUTH] qoder-cn | all 2 accounts locked for qmodel_latest (reset after 44s)");
+    // 不同时长写法归一为同一文本。
+    expect(long).toBe(short);
   });
 
   it("提取 reset_at 与 accountLockMs 参数", () => {
