@@ -195,7 +195,8 @@ function recentMinuteCount(minutes, cutoffMinute) {
 }
 
 // 根据信号数量给出适合新手的动作和强度。
-function chooseRecommendation(metrics, recent) {
+// options: { hours: number|null, days: number } —— 窗口类型，用于区分"全量历史规则"的适用场景
+function chooseRecommendation(metrics, recent, options = {}) {
   // 额度耗尽优先建议降权，不直接永久排除。
   if (recent.quotas > 0) {
     return { action: "avoid", weight: 70, confidence: "high", category: "quota_exhausted", title: "额度或周期配额耗尽" };
@@ -231,7 +232,9 @@ function chooseRecommendation(metrics, recent) {
     return { action: "avoid", weight, confidence: recent.serverErrors >= 20 ? "high" : "medium", category: "server_error", title: "供应商服务端错误较多" };
   }
   // 历史上有明确异常但最近 24 小时未复现，只生成观察建议。
-  if (metrics.totalSignals >= 8 && metrics.recentSignals === 0) {
+  // 评审 P2-6：此规则基于"全量历史 totalSignals"，在 hours 模式下用户只选了最近 N 小时窗口，
+  // 不应该因为几天前的老数据触发"历史未复现"。只有 days 模式（覆盖至少一天以上）才启用。
+  if (!options.hours && metrics.totalSignals >= 8 && recent.totalSignals === 0) {
     return { action: "observe", weight: 20, confidence: "low", category: "historical", title: "早些时候有异常，最近未复现" };
   }
   // 证据不足时不生成策略。
@@ -406,7 +409,8 @@ export function buildHistoryStrategy(options = {}) {
     recent.totalSignals = metrics.recentSignals;
     recent.recentSignals = metrics.recentSignals;
     // 选择动作；证据不足时不生成策略。
-    const choice = chooseRecommendation(metrics, recent);
+    // 把窗口类型传进去，hours 模式不触发"历史未复现"全量规则。
+    const choice = chooseRecommendation(metrics, recent, { hours: options.hours, days: options.days });
     if (!choice) {
       noActionCount += aggregate.models.length;
       continue;
