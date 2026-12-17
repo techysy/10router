@@ -23,6 +23,7 @@ vi.mock("@sse/utils/logger.js", () => ({ debug: vi.fn(), info: vi.fn(), warn: vi
 
 const { markAccountUnavailable } = await import("../../src/sse/services/auth.js");
 const cooldown = await import("open-sse/services/modelRateLimitCooldown.js");
+const { resetAccountSignalScope } = await import("@/sse/services/accountSignalScope.js");
 // 用真实的设置合并产物喂 getSettings，锁住“冷却参数在 autoOptimizer 下”的层级。
 const { mergeWithDefaults } = await import("@/lib/db/repos/settingsRepo.js");
 
@@ -62,6 +63,8 @@ function okResponse() {
 beforeEach(() => {
   vi.clearAllMocks();
   cooldown.clearProviderRateLimit();
+  // 429 聚合窗口是进程内状态：用例之间必须清空，否则上一个用例的信号会凑够“多账号”。
+  resetAccountSignalScope();
   dbMocks.updateProviderConnection.mockResolvedValue(undefined);
   dbMocks.getSettings.mockResolvedValue({});
   dbMocks.getProviderConnections.mockResolvedValue([
@@ -70,8 +73,16 @@ beforeEach(() => {
 });
 
 describe("账号锁同步写入供应商级冷却", () => {
-  it("429 落库为 provider 级记录，key 不细化到 model", async () => {
+  it("同一窗口内两个账号都 429 才写 provider 级记录，key 不细化到 model", async () => {
+    // 单账号 429 只锁自己的连接，不得升级成供应商级剔除。
+    dbMocks.getProviderConnections.mockResolvedValue([
+      { id: "conn-a", provider: "p", name: "p-a", backoffLevel: 0 },
+      { id: "conn-b", provider: "p", name: "p-b", backoffLevel: 0 },
+    ]);
     await markAccountUnavailable("conn-a", 429, "rate limit exceeded", "p", "m1");
+    expect(rows()).toHaveLength(0);
+    // 第二个不同账号在同一窗口内也 429：这才证明整个供应商在限流。
+    await markAccountUnavailable("conn-b", 429, "rate limit exceeded", "p", "m1");
     expect(rows()).toHaveLength(1);
     // 供应商级：无论哪个模型失败，key 都只有 provider。
     expect(rows()[0].provider).toBe("p");
@@ -123,29 +134,28 @@ describe("账号锁同步写入供应商级冷却", () => {
   it("关闭实时冷却总开关后不写任何供应商记录", async () => {
     // 之前这里用扁平假 shape，让层级错位“看起来被测过”；现在必须用真实合并产物。
     dbMocks.getSettings.mockResolvedValue(productionSettings({ rateLimitCooldownEnabled: false }));
-    await markAccountUnavailable("conn-a", 429, "rate limit exceeded", "p", "m1");
+    // 用明确的供应商级信号断言开关本身，而不是依赖“单账号不写”的默认行为。
+    await markAccountUnavailable("conn-a", 502, JSON.stringify({ code: 991502, reason: "solo_agent_parallel_limit" }), "p", "m1");
     expect(rows()).toHaveLength(0);
   });
 
-  it("账号锁冷却使用 autoOptimizer 下的上限，而不是根层默认值", async () => {
-    // 用户把最大冷却设成 1 小时：账号锁路径写入的时长必须受它约束。
+  it("明确供应商级信号的时长使用 autoOptimizer 下的上限，而不是根层默认值", async () => {
+    // 用户把最大冷却设成 1 小时：上游给出 2 小时 reset 时必须被它夹住。
     dbMocks.getSettings.mockResolvedValue(productionSettings({
       rateLimitCooldownEnabled: true,
-      rateLimitRespectRetryAfter: false,
-      rateLimitBaseSeconds: 60,
+      rateLimitRespectRetryAfter: true,
       rateLimitMaxSeconds: 3600,
-      rateLimitBackoffMultiplier: 2,
     }));
-    await markAccountUnavailable("conn-a", 429, "rate limit exceeded", "p", "m1");
+    await markAccountUnavailable("conn-a", 429, "solo_agent_parallel_limit: concurrent runs", "p", "m1", Date.now() + 2 * 60 * 60 * 1000);
     expect(rows()).toHaveLength(1);
     expect(rows()[0].cooldownMs).toBeLessThanOrEqual(3600 * 1000);
-    expect(rows()[0].source).toBe("account_lock");
+    expect(rows()[0].source).toBe("retry_after");
   });
 
   it("根层 rateLimit* 不再生效：关闭开关必须写在 autoOptimizer 下", async () => {
     // 反向断言，防止有人把配置读回根层：根层关掉但 autoOptimizer 保持默认开启时仍然记录。
     dbMocks.getSettings.mockResolvedValue({ ...productionSettings({ rateLimitCooldownEnabled: true }), rateLimitCooldownEnabled: false });
-    await markAccountUnavailable("conn-a", 429, "rate limit exceeded", "p", "m1");
+    await markAccountUnavailable("conn-a", 502, JSON.stringify({ code: 991502, reason: "solo_agent_parallel_limit" }), "p", "m1");
     expect(rows()).toHaveLength(1);
   });
 
@@ -153,7 +163,7 @@ describe("账号锁同步写入供应商级冷却", () => {
     // 组合层先记一次真实 429。
     cooldown.recordModelRateLimit("p/m1", { enabled: true, status: 429 });
     expect(rows()[0].total).toBe(1);
-    // 账号锁紧随其后：总数与连续次数都不变。
+    // 单账号账号锁不再写供应商表：总数与连续次数都不变。
     await markAccountUnavailable("conn-a", 429, "rate limit exceeded", "p", "m1");
     expect(rows()).toHaveLength(1);
     expect(rows()[0].total).toBe(1);
@@ -176,7 +186,7 @@ describe("账号锁同步写入供应商级冷却", () => {
       modelRateLimitPolicy: first.rateLimitPolicy,
       handleSingleModel: async (_body, model) => {
         if (model !== "p/m1") return okResponse();
-        // 真实时序：内层账号锁先记录。
+        // 真实时序：内层账号锁先处理（单账号不升级为供应商级），组合层随后记供应商级 429。
         await markAccountUnavailable("conn-a", 429, "rate limit exceeded", "p", "m1");
         return new Response(JSON.stringify({ error: { message: "rate limit exceeded" } }), {
           status: 429,
