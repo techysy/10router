@@ -133,7 +133,7 @@ signature = `${canonicalProvider}|${status}|${normalizedText}`
 | 0.4 | 简单匹配器 + 冲突优先级矩阵 + 性能基准 | ✅ 2026-12-17（`src/lib/optimizer/ruleMatcher.js`，P95 < 1ms 测试通过） |
 | 0.5 | 未知签名队列仓储（入队/去重/3 路径出队查询） | ✅ 2026-12-17（`src/lib/db/repos/unknownSignaturesRepo.js`） |
 | 0.6 | 7 类日志前缀与 `logParser` 扩展 | ✅ 2026-12-17（`src/lib/optimizer/ruleEngineLog.js`；`logParser` 跳过新前缀行防重复计数） |
-| 0.7 | `[ERROR_EVENT]`/`[RULE_MISS]` 写入 | 工具已就绪（格式化/解析/采样，`evaluateErrorEvent` 已按采样写日志）；请求路径写入点待 1.2 接入 |
+| 0.7 | `[ERROR_EVENT]`/`[RULE_MISS]` 写入 | ✅ 2026-12-17（请求路径结果回调 `handleRuleEngineOutcome` 已按采样写入 `ERROR_EVENT`/`RULE_MISS`，同时持久化 `optimizerErrorEvents`） |
 
 ### Phase 1：实时匹配 + 生命周期
 
