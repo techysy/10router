@@ -6,7 +6,9 @@ import { Button } from "@/shared/components";
 import { useNotificationStore } from "@/store/notificationStore";
 import { getProviderCustomModelRows } from "@/shared/utils/providerCustomModels";
 import { translate } from "@/i18n/runtime";
-function CompatibleModelRow({ modelId, fullModel, copied, onCopy, onDeleteAlias, onToggle, enabled = true, onTest, testResult, isTesting }) {
+import { CapsEditor } from "./ModelRow";
+import { parseUpstreamModelCaps } from "@/shared/utils/upstreamModelCaps";
+function CompatibleModelRow({ modelId, fullModel, copied, onCopy, onDeleteAlias, onToggle, enabled = true, onTest, testResult, isTesting, caps, baseCaps, capsPinned, onSaveCaps }) {
   const testStatus = testResult ? (testResult.ok ? "ok" : "error") : null;
   const borderColor = testStatus === "ok"
     ? "border-green-500/40"
@@ -66,6 +68,22 @@ function CompatibleModelRow({ modelId, fullModel, copied, onCopy, onDeleteAlias,
           <p role="status" className="mt-1 break-words text-xs text-red-500">{testResult.error}</p>
         )}
       </div>
+      {caps?.contextWindow ? (
+        <span className="shrink-0 rounded bg-sidebar px-1.5 py-0.5 font-mono text-[10px] text-text-muted" title={translate("Context window")}>
+          {caps.contextWindow >= 1000000
+            ? `${(caps.contextWindow / 1000000).toFixed(caps.contextWindow % 1000000 ? 2 : 0)}M`
+            : `${Math.round(caps.contextWindow / 1000)}k`} ctx{capsPinned ? " ·" : ""}
+        </span>
+      ) : null}
+      {onSaveCaps && (
+        <CapsEditor
+          caps={caps}
+          baseCaps={baseCaps}
+          pinned={capsPinned}
+          label={fullModel}
+          onSave={onSaveCaps}
+        />
+      )}
       {onToggle && (
         <button
           onClick={onToggle}
@@ -86,7 +104,7 @@ function CompatibleModelRow({ modelId, fullModel, copied, onCopy, onDeleteAlias,
   );
 }
 
-export default function CompatibleModelsSection({ providerStorageAlias, providerDisplayAlias, modelAliases, customModels, copied, onCopy, onDeleteAlias, onAddCustomModel, onToggleCustomModel, onDeleteCustomModel, onBulkCustomModels, connections, isAnthropic }) {
+export default function CompatibleModelsSection({ providerStorageAlias, providerDisplayAlias, modelAliases, customModels, copied, onCopy, onDeleteAlias, onAddCustomModel, onToggleCustomModel, onDeleteCustomModel, onBulkCustomModels, connections, isAnthropic, getCaps, getBaseCaps, onSaveCaps, isCapsPinned }) {
   const notify = useNotificationStore();
   const [newModel, setNewModel] = useState("");
   const [adding, setAdding] = useState(false);
@@ -168,9 +186,18 @@ export default function CompatibleModelsSection({ providerStorageAlias, provider
       for (const model of models) {
         const modelId = model.id || model.name || model.model;
         if (!modelId) continue;
-        if (allModels.some((entry) => entry.id === modelId)) continue;
+        // Upstream-reported window/output (when the /models entry carries
+        // one) rides into the custom row so /v1/models and combo
+        // aggregation pick it up; a manual pin still beats it.
+        const caps = parseUpstreamModelCaps(model);
+        if (allModels.some((entry) => entry.id === modelId)) {
+          // Already known: refresh the auto-detected caps in place,
+          // leaving the enabled flag (and any manual pin) untouched.
+          if (Object.keys(caps).length > 0) await onAddCustomModel(modelId, undefined, caps);
+          continue;
+        }
         // Fetched catalog → add disabled; the user enables on demand.
-        await onAddCustomModel(modelId, false);
+        await onAddCustomModel(modelId, false, caps);
         importedCount += 1;
       }
       if (importedCount === 0) {
@@ -184,6 +211,25 @@ export default function CompatibleModelsSection({ providerStorageAlias, provider
   };
 
   const canImport = connections.some((conn) => conn.isActive !== false);
+
+  // Effective/base caps for one row: the custom row's stored (auto-detected
+  // or imported) values are the base a manual pin replaces; getCaps folds
+  // the pin in. Keyed by the display prefix — that is the spelling combo
+  // members and /v1/models look pins up by.
+  const rowCapsProps = (row) => {
+    if (!getCaps || !onSaveCaps) return {};
+    const key = `${providerDisplayAlias}/${row.id}`;
+    const stored = {
+      ...(row.contextWindow ? { contextWindow: row.contextWindow } : {}),
+      ...(row.maxOutput ? { maxOutput: row.maxOutput } : {}),
+    };
+    return {
+      caps: { ...stored, ...(getCaps(key) || {}) },
+      baseCaps: { ...(getBaseCaps ? getBaseCaps(key) || {} : {}), ...stored },
+      capsPinned: isCapsPinned ? isCapsPinned(row.id) : false,
+      onSaveCaps: (caps) => onSaveCaps(row.id, caps),
+    };
+  };
 
   return (
     <div className="flex flex-col gap-4">
@@ -235,8 +281,9 @@ export default function CompatibleModelsSection({ providerStorageAlias, provider
 
       {enabledRows.length > 0 && (
         <div className="flex flex-col gap-3">
-          {enabledRows.map(({ id, alias, source }) => (
+          {enabledRows.map((row) => { const { id, alias, source } = row; return (
             <CompatibleModelRow
+              {...rowCapsProps(row)}
               key={`${source}-${providerStorageAlias}/${id}`}
               modelId={id}
               fullModel={`${providerDisplayAlias}/${id}`}
@@ -248,7 +295,7 @@ export default function CompatibleModelsSection({ providerStorageAlias, provider
               testResult={modelTestResults[id]}
               isTesting={testingModelId === id}
             />
-          ))}
+          ); })}
         </div>
       )}
 
@@ -256,8 +303,9 @@ export default function CompatibleModelsSection({ providerStorageAlias, provider
       {disabledRows.length > 0 && (
         <div className="flex flex-col gap-3">
           <p className="text-xs text-text-muted">Disabled (activate to expose again):</p>
-          {disabledRows.map(({ id, alias, source }) => (
+          {disabledRows.map((row) => { const { id, alias, source } = row; return (
             <CompatibleModelRow
+              {...rowCapsProps(row)}
               key={`disabled-${source}-${providerStorageAlias}/${id}`}
               modelId={id}
               fullModel={`${providerDisplayAlias}/${id}`}
@@ -270,7 +318,7 @@ export default function CompatibleModelsSection({ providerStorageAlias, provider
               testResult={modelTestResults[id]}
               isTesting={testingModelId === id}
             />
-          ))}
+          ); })}
         </div>
       )}
 
@@ -295,4 +343,8 @@ CompatibleModelsSection.propTypes = {
     isActive: PropTypes.bool,
   })).isRequired,
   isAnthropic: PropTypes.bool,
+  getCaps: PropTypes.func,
+  getBaseCaps: PropTypes.func,
+  onSaveCaps: PropTypes.func,
+  isCapsPinned: PropTypes.func,
 };

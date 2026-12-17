@@ -22,6 +22,7 @@ import { resolveZedModels } from "open-sse/shared/zedAuth.js";
 import codexProvider from "open-sse/providers/registry/codex.js";
 import { buildLobsterAIHeaders, parseLobsterAIModels, refreshLobsterAIToken } from "open-sse/shared/lobsterai/auth.js";
 import { LOBSTERAI_CONFIG } from "open-sse/config/lobsterai.js";
+import { withUpstreamModelCaps } from "@/shared/utils/upstreamModelCaps";
 
 const GEMINI_CLI_MODELS_URL = "https://cloudcode-pa.googleapis.com/v1internal:fetchAvailableModels";
 
@@ -813,7 +814,7 @@ export async function GET(request, { params }) {
       }
 
       const data = await response.json();
-      const models = data.data || data.models || [];
+      const models = withUpstreamModelCaps(data.data || data.models || []);
 
       return NextResponse.json({
         provider: connection.provider,
@@ -858,7 +859,7 @@ export async function GET(request, { params }) {
       }
 
       const data = await response.json();
-      const models = data.data || data.models || [];
+      const models = withUpstreamModelCaps(data.data || data.models || []);
 
       return NextResponse.json({
         provider: connection.provider,
@@ -929,7 +930,7 @@ export async function GET(request, { params }) {
     }
 
     const data = await response.json();
-    const models = config.parseResponse(data);
+    const models = withUpstreamModelCaps(config.parseResponse(data));
 
     return NextResponse.json({
       provider: connection.provider,

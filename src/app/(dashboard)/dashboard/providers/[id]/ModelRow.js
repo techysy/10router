@@ -138,7 +138,7 @@ function CapsField({ label, builtIn, value, onChange, invalid, autoFocus }) {
   );
 }
 
-function CapsEditor({ caps, baseCaps, pinned, label, onSave }) {
+export function CapsEditor({ caps, baseCaps, pinned, label, onSave }) {
   const [open, setOpen] = useState(false);
   const [busy, setBusy] = useState(false);
   const [pos, setPos] = useState(null);
@@ -223,10 +223,13 @@ function CapsEditor({ caps, baseCaps, pinned, label, onSave }) {
   const submit = async (clear) => {
     setBusy(true);
     try {
-      await onSave(clear
+      // onSave resolves falsy when the save failed (the page already toasted
+      // the error) — keep the panel open with the user's numbers still in the
+      // fields instead of closing as if the pin had landed.
+      const ok = await onSave(clear
         ? { contextWindow: null, maxOutput: null }
         : { contextWindow: parsedCw, maxOutput: parsedMo });
-      setOpen(false);
+      if (ok !== false) setOpen(false);
     } finally {
       setBusy(false);
     }
