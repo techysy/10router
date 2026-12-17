@@ -3811,15 +3811,22 @@ export default function OptimizerClient() {
               ) : null}
               {/* 生成标准：档位过滤之外，只保留每供应商上限和总数上限。 */}
               <div className="grid gap-3 sm:grid-cols-2">
-                <Field label={translate("Max models per provider")} hint={translate("Includes the provider representative")}>
+                <Field label={translate("Max models per provider")} hint={translate("Includes the provider representative; auto-expands max total models when raised high")}>
                   <input
                     type="number"
                     min="1"
-                    max="8"
+                    max="100"
                     className={inputClassName}
                     value={comboMaxPerProvider}
                     onChange={(event) => {
-                      setComboMaxPerProvider(event.target.value);
+                      const nextProvider = event.target.value;
+                      // 调大每供应商上限时，自动同步放大总数上限，避免 silent clamp。
+                      const providerNum = Number(nextProvider);
+                      const totalNum = Number(comboMaxTotal);
+                      if (Number.isFinite(providerNum) && providerNum > 0 && (!Number.isFinite(totalNum) || totalNum < providerNum)) {
+                        setComboMaxTotal(String(providerNum));
+                      }
+                      setComboMaxPerProvider(nextProvider);
                       clearPreview();
                     }}
                   />
