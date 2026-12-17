@@ -1,4 +1,8 @@
 {
+  "Routing": "ルーティング",
+  "Rule engine": "ルールエンジン",
+  "All logs": "すべてのログ",
+  "All prefixes": "すべてのプレフィックス",
   "Audit & Review": "監査とレビュー",
   "Rule approved": "ルールを承認しました",
   "Rule rejected": "ルールを却下しました",

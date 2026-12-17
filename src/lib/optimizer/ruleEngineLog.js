@@ -35,6 +35,21 @@ export function isRuleEngineLogLine(line) {
   return detectRuleEnginePrefix(line) !== null;
 }
 
+// 过滤出规则引擎日志行，可按前缀筛选（prefix 为空表示全部前缀）。
+export function filterRuleEngineLogs(lines, prefix = "") {
+  // 非数组输入返回空列表。
+  if (!Array.isArray(lines)) return [];
+  // 按前缀过滤并保持原始顺序。
+  return lines.filter((line) => {
+    // 识别当前行前缀。
+    const detected = detectRuleEnginePrefix(line);
+    // 非规则引擎行直接排除。
+    if (!detected) return false;
+    // 未指定前缀时全部保留。
+    return !prefix || detected === prefix;
+  });
+}
+
 // 序列化单个字段值：对象/数组转紧凑 JSON，含空白的字符串加引号。
 function serializeFieldValue(value) {
   // 字符串值：含空白、引号或等号时用 JSON 字符串包裹。

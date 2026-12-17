@@ -1,4 +1,8 @@
 {
+  "Routing": "路由决策",
+  "Rule engine": "规则引擎",
+  "All logs": "全部日志",
+  "All prefixes": "全部前缀",
   "Audit & Review": "审计与审核",
   "Rule approved": "规则已通过",
   "Rule rejected": "规则已驳回",

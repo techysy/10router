@@ -8,7 +8,7 @@ import {
   extractAccountLockMs,
 } from "@/lib/optimizer/errorSignature.js";
 import { matchRule, matchRules, resolveBestRule } from "@/lib/optimizer/ruleMatcher.js";
-import { RULE_ENGINE_PREFIXES, formatRuleEngineLine, parseRuleEngineLine, shouldSampleRuleHit, resetRuleHitSampling } from "@/lib/optimizer/ruleEngineLog.js";
+import { RULE_ENGINE_PREFIXES, formatRuleEngineLine, parseRuleEngineLine, shouldSampleRuleHit, resetRuleHitSampling, filterRuleEngineLogs } from "@/lib/optimizer/ruleEngineLog.js";
 import { parseConsoleLine } from "@/lib/optimizer/logParser.js";
 
 describe("errorSignature", () => {
@@ -221,5 +221,18 @@ describe("ruleEngineLog", () => {
     expect(shouldSampleRuleHit("r2", nowMs)).toBe(true);
     // 进入下一分钟重新放行。
     expect(shouldSampleRuleHit("r1", nowMs + 60000)).toBe(true);
+  });
+
+  it("日志查看器按规则引擎前缀过滤并保持原始顺序", () => {
+    // 混合路由日志与多种规则引擎前缀行。
+    const hitLine = formatRuleEngineLine("RULE_HIT", { traceId: "t1", ruleId: "r1" });
+    const missLine = formatRuleEngineLine("RULE_MISS", { traceId: "t2", sig: "loomy|500|x" });
+    const lines = ["[COMBO] router: main → p/a", hitLine, missLine, hitLine];
+    // 全部规则引擎行按原顺序返回。
+    expect(filterRuleEngineLogs(lines)).toEqual([hitLine, missLine, hitLine]);
+    // 指定前缀只返回对应行。
+    expect(filterRuleEngineLogs(lines, "RULE_HIT")).toEqual([hitLine, hitLine]);
+    // 非数组输入安全返回空数组。
+    expect(filterRuleEngineLogs(null)).toEqual([]);
   });
 });

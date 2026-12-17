@@ -337,10 +337,16 @@ Phase 4b 审计/审核队列已落地（2026-12-17）：
 - 规则引擎页新增“审计与审核”页签：汇总指标、待审队列通过/驳回、高命中规则表、未知签名队列表；
 - 单测补充于 `optimizer-rule-repository.test.js`（9 项通过）。
 
+Phase 4b 日志联动已落地（2026-12-17）：
+
+- `ruleEngineLog.js` 新增纯函数 `filterRuleEngineLogs(lines, prefix)`；
+- 日志查看器（`OptimizerLogView.js`）新增视图切换：路由决策 / 规则引擎 / 全部日志，以及 7 类规则前缀下拉筛选（`ERROR_EVENT/RULE_HIT/RULE_MISS/COOLDOWN_SET/ANALYZE_JOB/ANALYZE_CANDIDATE/RULE_LIFECYCLE`）；
+- 规则引擎日志行按前缀差异化着色；路由摘要始终基于路由日志，不受规则视图切换影响。
+
 剩余：
 
 - 1.2 `routeError` 接入 `combo.js` 与 COOLDOWN_SET 实际写入点（需按 `AGENTS.md` 申请 open-sse 新文件白名单确认）
-- 日志查看器规则引擎前缀结构化过滤（`RULE_HIT/RULE_MISS/ANALYZE_*/RULE_LIFECYCLE` 等）
+- Phase 1.2 实时请求路径规则执行接线（同上阻塞）
 
 > 边界提醒：v1.2 计划里的 `open-sse/services/errorSignature.js`、`ruleMatcher.js`、`errorRouter.js` 属于白名单外新增文件，Phase 1 接入 `combo.js` 前需按 `AGENTS.md` 单独向用户申请白名单确认。
 
