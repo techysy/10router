@@ -111,7 +111,7 @@ function applyCooldown(result, candidates, context, settings, comboAllowed) {
     backoffMultiplier: settings.rateLimitBackoffMultiplier,
     // 全冷却口径统一为 fail-open：只有用户显式关闭才快速失败。
     // 必须在这里显式给值，不能依赖引擎内仍是 false 的默认常量。
-    allowAllCoolingFallback: settings.rateLimitAllowAllCoolingFallback,
+    allowAllCoolingFallback: settings.rateLimitAllowAllCoolingFallback !== false,
   };
   // 前置过滤解释：开启一条 trace，由组合层补全真实尝试与最终结果。
   // 只有冷却策略生效时才记录，避免关闭实时冷却时产生无意义的摘要。

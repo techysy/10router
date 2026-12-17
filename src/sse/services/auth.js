@@ -1087,7 +1087,7 @@ async function recordProviderCooldown({ provider, connectionId, model, status, e
       maxSeconds,
       backoffMultiplier: optimizerSettings.rateLimitBackoffMultiplier,
       // 与 settingsRepo 的 fail-open 默认值对齐，不依赖引擎内部的 false 兜底。
-      allowAllCoolingFallback: optimizerSettings.rateLimitAllowAllCoolingFallback,
+      allowAllCoolingFallback: optimizerSettings.rateLimitAllowAllCoolingFallback !== false,
       errorText: accountScope ? undefined : errorText,
       // 上游给出的绝对重置时间只在明确的供应商级信号下透传。
       explicitUntilMs: accountScope ? null : resetsAtMs,

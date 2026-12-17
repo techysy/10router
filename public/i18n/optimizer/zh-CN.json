@@ -659,5 +659,14 @@
   "Evaluation task started": "评估任务已启动",
   "Evaluation interrupted: {done}/{total}; {count} remaining": "评估已中断：完成 {done}/{total}，剩余 {count} 个模型",
   "Continued from:": "继续自：",
-  "skipped": "跳过"
+  "skipped": "跳过",
+  "Real-time rate-limit cooldown": "实时限流冷却",
+  "Applies to every combo and adapter candidate before a request. A 429 only cools the whole provider when the upstream names a provider-level limit (solo_agent_parallel_limit / 991210 / 991502) or two different accounts hit it in the same window; a single account lock stays on that account.": "对每次请求前的组合与适配器候选生效。只有上游明确给出供应商级信号（solo_agent_parallel_limit / 991210 / 991502），或同一窗口内两个不同账号都被限流，才会冷却整个供应商；单账号锁只影响该账号。",
+  "Record real-time 429 cooldowns": "记录实时 429 冷却",
+  "When off, no 429 is recorded and no candidate is skipped; rules and AI actions keep working.": "关闭后不再记录 429，也不会跳过任何候选；规则和 AI 动作仍然生效。",
+  "Respect upstream Retry-After": "采用上游 Retry-After",
+  "When off, the exponential backoff below decides the window instead of the upstream wait time.": "关闭后按下方的指数退避计算冷却窗口，不再采用上游给出的等待时间。",
+  "Keep requesting when every candidate is cooling": "全部候选冷却时仍继续请求",
+  "Fail fast when every candidate is cooling": "全部候选冷却时快速失败",
+  "Fail-open: an all-cooling request still goes upstream. Turn off to return 429 immediately with zero upstream calls.": "fail-open：全部冷却时仍会请求上游。关闭后立即返回 429，且不产生任何上游请求。"
 }
