@@ -133,7 +133,7 @@ signature = `${canonicalProvider}|${status}|${normalizedText}`
 | 0.4 | 简单匹配器 + 冲突优先级矩阵 + 性能基准 | ✅ 2026-12-17（`src/lib/optimizer/ruleMatcher.js`，P95 < 1ms 测试通过） |
 | 0.5 | 未知签名队列仓储（入队/去重/3 路径出队查询） | ✅ 2026-12-17（`src/lib/db/repos/unknownSignaturesRepo.js`） |
 | 0.6 | 7 类日志前缀与 `logParser` 扩展 | ✅ 2026-12-17（`src/lib/optimizer/ruleEngineLog.js`；`logParser` 跳过新前缀行防重复计数） |
-| 0.7 | `[ERROR_EVENT]`/`[RULE_MISS]` 写入 | 工具已就绪（格式化/解析/采样）；写入点待 Phase 1 接入请求路径 |
+| 0.7 | `[ERROR_EVENT]`/`[RULE_MISS]` 写入 | 工具已就绪（格式化/解析/采样，`evaluateErrorEvent` 已按采样写日志）；请求路径写入点待 1.2 接入 |
 
 ### Phase 1：实时匹配 + 生命周期
 
@@ -149,7 +149,7 @@ signature = `${canonicalProvider}|${status}|${normalizedText}`
 | 1.8 | `upsertRule`（乐观锁） | ✅ 2026-12-17（`ruleRepository.upsertRule`：ruleKey 幂等、版本乐观锁、用户规则保护、exclude 默认 pending_review） |
 | 1.9 | 命中统计内存计数 + 30s flush | ✅ 2026-12-17（内存 Map 累计 + `flushHitCounters` 批量写回，调度器每分钟触发） |
 | 1.10 | 生命周期日志行 | 部分 ✅（created/updated/archived/decayed + RULE_HIT/MISS/ERROR_EVENT 已写；COOLDOWN_SET 写入点待 1.2 接线） |
-| 1.11 | 日志查看器结构化过滤 | 待开发（Phase 4a） |
+| 1.11 | 日志查看器结构化过滤 | ✅ 2026-12-17（日志查看器支持“路由决策/规则引擎/全部日志”视图切换 + 7 类前缀筛选与差异化着色） |
 
 ### Phase 2：AI 归纳 + 回放 + 分析模型配置
 
@@ -177,9 +177,9 @@ signature = `${canonicalProvider}|${status}|${normalizedText}`
 | 3.4 | 限流类只写 cooldown 配置 | ✅ 2026-12-17（限流类不产规则候选；连续 ≥3 天每天 ≥20 次才写 `optimizerCooldownConfig`） |
 | 3.5 | job/候选 API 与确认流程服务 | ✅ 2026-12-17（仓储/服务 + HTTP 路由：`/api/optimizer/rules/jobs` 后台执行/轮询、`/api/optimizer/rules/candidates` 批量确认/驳回、`/api/optimizer/rules` 列表/用户创建、`/api/optimizer/rules/[ruleId]` 详情/归档） |
 | 3.6 | 生成规则页改造（范围选择 + 候选列表 + 批量启用） | ✅ 2026-12-17（新增 `/dashboard/optimizer/rules` 页面：日志范围/供应商/AI 开关、后台 job 轮询、候选勾选批量确认/驳回、未知签名与冷却校准提示；优化器首页生成策略卡片加入口；规则列表/详情/事件/归档 UI 同步落地） |
-| 3.7 | 范围外未处理签名提示 | 部分 ✅（job stats 输出 `unknownSignatures`；UI 展示待 3.6） |
+| 3.7 | 范围外未处理签名提示 | ✅ 2026-12-17（job stats 输出 `unknownSignatures` + 冷启动候选页展示模板/AI 未覆盖未知签名列表） |
 | 3.8 | `[ANALYZE_JOB]`/`[ANALYZE_CANDIDATE]` 日志 | ✅ 2026-12-17 |
-| 3.9 | 日志查看器分析记录/策略命中 Tab | 待开发（Phase 4a） |
+| 3.9 | 日志查看器分析记录/策略命中 Tab | ✅ 2026-12-17（规则引擎日志视图按 `ERROR_EVENT/RULE_HIT/RULE_MISS/ANALYZE_JOB/ANALYZE_CANDIDATE/RULE_LIFECYCLE/COOLDOWN_SET` 前缀筛选） |
 
 ### Phase 4：可视化
 
