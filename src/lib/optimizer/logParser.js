@@ -1,3 +1,5 @@
+import { isRuleEngineLogLine } from "./ruleEngineLog.js";
+
 // 优化器可识别的固定错误类别。
 export const OPTIMIZER_CATEGORIES = Object.freeze([
   "short_rate_limit",
@@ -398,6 +400,8 @@ function fingerprintLine(line) {
 function analyzeConsoleLine(line, index = 0, nowIso = new Date().toISOString(), entryId = null) {
   // 非字符串和空白行不是日志事件。
   if (typeof line !== "string" || !line.trim()) return null;
+  // 规则引擎新前缀行由 ruleEngineLog 单独解析，旧解析器跳过避免与原始错误行重复计数。
+  if (isRuleEngineLogLine(line)) return null;
   // 提取显式时间戳。
   const explicitTimestamp = extractTimestamp(line);
   // 没有显式时间戳时校验快照时间，非法值退回当前时间。

@@ -8,6 +8,8 @@ import {
   extractAccountLockMs,
 } from "@/lib/optimizer/errorSignature.js";
 import { matchRule, matchRules, resolveBestRule } from "@/lib/optimizer/ruleMatcher.js";
+import { RULE_ENGINE_PREFIXES, formatRuleEngineLine, parseRuleEngineLine, shouldSampleRuleHit, resetRuleHitSampling } from "@/lib/optimizer/ruleEngineLog.js";
+import { parseConsoleLine } from "@/lib/optimizer/logParser.js";
 
 describe("errorSignature", () => {
   it("同一文案不同 req_id 归一成同一签名，缺少 req_id 时签名不同", () => {
@@ -165,5 +167,48 @@ describe("ruleMatcher", () => {
     const p95 = samples[Math.floor(samples.length * 0.95)];
     // 阈值 P95 < 1ms。
     expect(p95).toBeLessThan(1);
+  });
+});
+
+describe("ruleEngineLog", () => {
+  it("7 类前缀格式化后可完整解析回结构化字段", () => {
+    // 七类前缀都能往返序列化。
+    for (const prefix of RULE_ENGINE_PREFIXES) {
+      // 构造包含字符串、数字、对象字段的日志行。
+      const line = formatRuleEngineLine(prefix, { traceId: "t1", status: 429, decision: { action: "cooldown", cooldownMs: 60000 }, note: "含 空格" });
+      // 解析回结构化结果。
+      const parsed = parseRuleEngineLine(line);
+      // 前缀一致。
+      expect(parsed.prefix).toBe(prefix);
+      // 字段值正确还原。
+      expect(parsed.fields.traceId).toBe("t1");
+      expect(parsed.fields.status).toBe(429);
+      expect(parsed.fields.decision).toEqual({ action: "cooldown", cooldownMs: 60000 });
+      expect(parsed.fields.note).toBe("含 空格");
+    }
+  });
+
+  it("旧 logParser 跳过规则引擎前缀行，避免重复计数", () => {
+    // 构造一条带 status=429 的 ERROR_EVENT 行。
+    const line = formatRuleEngineLine("ERROR_EVENT", { traceId: "t1", provider: "loomy", status: 429, signature: "loomy|429|unknown" });
+    // 旧解析器不应识别为错误事件。
+    expect(parseConsoleLine(line)).toBeNull();
+    // 普通错误行仍正常解析。
+    expect(parseConsoleLine("❌ loomy [429]: 模型服务当前繁忙").status).toBe(429);
+  });
+
+  it("[RULE_HIT] 日志每规则每分钟最多一条采样", () => {
+    // 清空采样状态。
+    resetRuleHitSampling();
+    // 固定时间。
+    const nowMs = Date.parse("2026-12-17T10:00:10.000Z");
+    // 同一规则同一分钟第一条放行。
+    expect(shouldSampleRuleHit("r1", nowMs)).toBe(true);
+    // 第二条被采样过滤。
+    expect(shouldSampleRuleHit("r1", nowMs + 1000)).toBe(false);
+    // 其他规则不受影响。
+    expect(shouldSampleRuleHit("r2", nowMs)).toBe(true);
+    // 进入下一分钟重新放行。
+    expect(shouldSampleRuleHit("r1", nowMs + 60000)).toBe(true);
   });
 });

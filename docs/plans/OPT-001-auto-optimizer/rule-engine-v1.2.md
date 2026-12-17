@@ -132,8 +132,8 @@ signature = `${canonicalProvider}|${status}|${normalizedText}`
 | 0.3 | `normalizeErrorSignature` 纯函数 + 参数提取 | ✅ 2026-12-17（`src/lib/optimizer/errorSignature.js`） |
 | 0.4 | 简单匹配器 + 冲突优先级矩阵 + 性能基准 | ✅ 2026-12-17（`src/lib/optimizer/ruleMatcher.js`，P95 < 1ms 测试通过） |
 | 0.5 | 未知签名队列仓储（入队/去重/3 路径出队查询） | ✅ 2026-12-17（`src/lib/db/repos/unknownSignaturesRepo.js`） |
-| 0.6 | 7 类日志前缀与 `logParser` 扩展 | 待开发 |
-| 0.7 | `[ERROR_EVENT]`/`[RULE_MISS]` 写入 | 待开发 |
+| 0.6 | 7 类日志前缀与 `logParser` 扩展 | ✅ 2026-12-17（`src/lib/optimizer/ruleEngineLog.js`；`logParser` 跳过新前缀行防重复计数） |
+| 0.7 | `[ERROR_EVENT]`/`[RULE_MISS]` 写入 | 工具已就绪（格式化/解析/采样）；写入点待 Phase 1 接入请求路径 |
 
 ### Phase 1：实时匹配 + 生命周期
 
@@ -168,4 +168,5 @@ signature = `${canonicalProvider}|${status}|${normalizedText}`
 | 日期 | 内容 | 提交 |
 |---|---|---|
 | 2026-12-17 | 7 点决策落地 + commit 0：schema v6、迁移 011、repo/actions/db 备份/调度器收敛，定向测试 22 项通过 | `f754c804` |
-| 2026-12-17 | Phase 0.3/0.4/0.5：`errorSignature` 归一化+参数提取、`ruleMatcher` 简单匹配器+冲突矩阵+性能基准、未知签名队列仓储+3 路径出队；新增 2 个单测文件 13 项通过 | 见提交 |
+| 2026-12-17 | Phase 0.3/0.4/0.5：`errorSignature` 归一化+参数提取、`ruleMatcher` 简单匹配器+冲突矩阵+性能基准、未知签名队列仓储+3 路径出队；新增 2 个单测文件 13 项通过 | `33a7bfe7` |
+| 2026-12-17 | Phase 0.6：`ruleEngineLog` 7 类前缀格式化/解析 + `[RULE_HIT]` 每规则每分钟采样 + `logParser` 隔离新前缀行；单测补齐 3 项通过 | 见提交 |
