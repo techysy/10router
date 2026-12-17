@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
 import { deleteCustomModelsByProvider, deleteProviderConnectionsByProvider, deleteProviderNode, getProviderConnections, getProviderNodeById, getProviderNodes, updateProviderConnection, updateProviderNode } from "@/models";
+import { clearModelCaps, getModelCapsForProvider, setModelCaps } from "@/lib/modelCapsDb";
 import { checkPrefixConflict } from "@/shared/utils/providerPrefix";
 import { normalizeAuthHeaders, droppedAuthHeaderEndpoints, authHeadersDropWarning } from "@/shared/utils/endpointAuthHeaders";
 
@@ -84,6 +85,20 @@ export async function PUT(request, { params }) {
 
     const updated = await updateProviderNode(id, updates);
 
+    // Compatible-node caps pins are stored under the DISPLAY prefix (that is
+    // the spelling combo members use); a prefix rename would orphan them and
+    // let a later node reusing the old prefix inherit someone else's pins.
+    // Move them to the new prefix when it actually changed.
+    if (node.prefix && node.prefix !== normalizedPrefix) {
+      const legacy = await getModelCapsForProvider(node.prefix).catch(() => ({}));
+      for (const [modelId, caps] of Object.entries(legacy || {})) {
+        try {
+          await setModelCaps(normalizedPrefix, modelId, caps);
+          await setModelCaps(node.prefix, modelId, { contextWindow: null, maxOutput: null });
+        } catch { /* fail-open: the rename itself already succeeded */ }
+      }
+    }
+
     const connections = await getProviderConnections({ provider: id });
     await Promise.all(connections.map((connection) => (
       updateProviderConnection(connection.id, {
@@ -120,6 +135,13 @@ export async function DELETE(request, { params }) {
     await deleteProviderConnectionsByProvider(id);
     await deleteCustomModelsByProvider(id);
     await deleteProviderNode(id);
+    // Drop modelCaps pins keyed under the node's display prefix too — a dead
+    // node's pins must not resurrect on a future node that reuses the prefix
+    // (customModels above are keyed by the node UUID; pins by the prefix).
+    if (node.prefix) {
+      try { await clearModelCaps(node.prefix); } catch { /* fail-open */ }
+    }
+    try { await clearModelCaps(id); } catch { /* fail-open */ }
 
     return NextResponse.json({ success: true });
   } catch (error) {

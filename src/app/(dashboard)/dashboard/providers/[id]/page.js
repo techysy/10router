@@ -1155,24 +1155,31 @@ export default function ProviderDetailPage() {
   // Per-model context-window / max-output pins (kept out of the catalog, in
   // the modelCaps scope). The hook already folds overrides into getCaps, so
   // badges update as soon as refresh() re-reads /api/models/caps.
+  const capsProviderKey = isCompatible ? providerDisplayAlias : providerStorageAlias;
   const isCapsPinned = (modelId) =>
-    !!(overrides?.[providerStorageAlias]?.[modelId] || overrides?.[providerId]?.[modelId]);
+    !!(overrides?.[capsProviderKey]?.[modelId]
+      || overrides?.[providerStorageAlias]?.[modelId]
+      || overrides?.[providerId]?.[modelId]);
+  // Resolves true on success, false when the save failed — the caps editor
+  // keeps its panel open on false rather than closing as if the pin landed.
   const handleSaveModelCaps = async (modelId, caps) => {
     try {
       const res = await fetch("/api/models/caps", {
         method: "PUT",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ provider: providerStorageAlias || providerId, modelId, ...(caps || {}) }),
+        body: JSON.stringify({ provider: capsProviderKey || providerId, modelId, ...(caps || {}) }),
       });
       if (!res.ok) {
         const d = await res.json().catch(() => ({}));
         notify.error(d?.error || "Failed to save model settings");
-        return;
+        return false;
       }
       refresh();
+      return true;
     } catch (error) {
       console.log("Error saving model caps:", error);
       notify.error("Failed to save model settings");
+      return false;
     }
   };
 
@@ -1902,7 +1909,11 @@ export default function ProviderDetailPage() {
           onCopy={copy}
           onSetAlias={handleSetAlias}
           onDeleteAlias={handleDeleteAlias}
-          onAddCustomModel={(modelId, enabled) => handleAddCustomModel(modelId, "llm", providerStorageAlias, {}, enabled)}
+          onAddCustomModel={(modelId, enabled, caps) => handleAddCustomModel(modelId, "llm", providerStorageAlias, caps || {}, enabled)}
+          getCaps={getCaps}
+          getBaseCaps={getBaseCaps}
+          onSaveCaps={handleSaveModelCaps}
+          isCapsPinned={isCapsPinned}
           onToggleCustomModel={handleToggleCustomModel}
           onDeleteCustomModel={(modelId) => handleDeleteCustomModel(modelId, "llm", providerStorageAlias)}
           onBulkCustomModels={handleBulkCustomModels}
