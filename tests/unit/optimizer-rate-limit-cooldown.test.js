@@ -206,15 +206,20 @@ describe("model rate-limit cooldown merge rules", () => {
     expect(fresh.cooldownMs).toBe(60000);
   });
 
-  it("明确等待时间与退避取较大值，仍受 maxSeconds 封顶", () => {
-    // 退避 60 秒但上游只给 5 秒：必须按退避保护，不能提前放行。
+  it("明确 Retry-After 覆盖退避（优先级链），过长 Retry-After 仍受封顶", () => {
+    // 评审 P0-1：显式 Retry-After 是上游直接的等待指令，必须覆盖退避，
+    // 不能被高 consecutive 的退避盖过。上游说 5 秒就等 5 秒，
+    // 退避是"完全无线索时的防御"，不是"任何时候都比上游信号硬"。
     const shorter = recordModelRateLimit("p/a", { ...base, now: T0, headers: new Headers({ "retry-after": "5" }) });
     expect(shorter.source).toBe("retry_after");
-    expect(shorter.cooldownMs).toBe(60000);
-    // 超过上限的等待被截断（基础时长 5 秒，上限 30 秒）。
+    // 5s + 250ms 抖动，不再被 60s 退避盖过。
+    expect(shorter.cooldownMs).toBe(5250);
+    // Retry-After 过长（1h）时先被 retryAfterMaxSeconds=900s 封顶，
+    // 再被 maxSeconds=30s 收紧——双重封顶都生效。
     const capped = recordModelRateLimit("q/a", { ...base, baseSeconds: 5, maxSeconds: 30, now: T0, headers: new Headers({ "retry-after": "3600" }) });
     expect(capped.cooldownMs).toBe(30000);
     expect(capped.expiresAt).toBe(T0 + 30000);
+    expect(capped.retryAfterTruncated).toBe(true);
   });
 
   it("记录上报上一次截止时间，便于解释窗口为何未缩短", () => {
