@@ -3,7 +3,7 @@
 // pre-change safety backup in migrate.js: when the stored version is lower,
 // one lightweight DB backup is taken before applying schema changes. Forgetting
 // to bump only skips that backup — it does NOT break the additive auto-sync.
-export const SCHEMA_VERSION = 7;
+export const SCHEMA_VERSION = 8;
 
 export const PRAGMA_SQL = `
 PRAGMA journal_mode = WAL;
@@ -254,6 +254,11 @@ export const TABLES = {
       // 生命周期字段：归档时间/原因/冷却期截止/乐观锁/衰减步进。
       archivedAt: "TEXT",
       archiveReason: "TEXT",
+      // 降权恢复基线：到期按写入前权重/状态恢复，并记录实际恢复结果。
+      baselineWeight: "REAL",
+      baselineStatus: "TEXT",
+      restoredAt: "TEXT",
+      restoredWeight: "REAL",
       cooldownUntil: "TEXT",
       version: "INTEGER DEFAULT 1",
       currentStep: "INTEGER DEFAULT 0",

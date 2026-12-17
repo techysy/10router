@@ -158,8 +158,8 @@ export async function upsertRule(input = {}) {
       id, idempotencyKey, type, scope, status, startsAt, createdAt, updatedAt,
       matchType, ruleKey, provider, category, action, weight, signature,
       matchJson, compiledJson, extractJson, decayJson, evidenceJson,
-      ttlMs, maxTtlMs, activatedAt, hitCount, falsePositiveCount, source, namespace, confidence, version, currentStep
-    ) VALUES(?, ?, 'error_rule', 'provider', ?, ?, ?, ?, 'error_signature', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, 0, ?, ?, ?, 1, 0)`,
+      ttlMs, maxTtlMs, activatedAt, hitCount, falsePositiveCount, source, namespace, confidence, baselineWeight, baselineStatus, version, currentStep
+    ) VALUES(?, ?, 'error_rule', 'provider', ?, ?, ?, ?, 'error_signature', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, 0, ?, ?, ?, ?, ?, 1, 0)`,
     [
       id,
       `${ruleKey}#${id}`,
@@ -184,6 +184,9 @@ export async function upsertRule(input = {}) {
       source,
       namespace,
       input.confidence != null ? Number(input.confidence) : 1.0,
+      // 降权基线只在创建时写入，更新分支不覆盖。
+      input.baselineWeight != null ? Number(input.baselineWeight) : null,
+      input.baselineStatus || null,
     ],
   );
   // 读取新规则。
@@ -194,7 +197,7 @@ export async function upsertRule(input = {}) {
   return { ok: true, action: "created", rule: created };
 }
 
-// 归档规则（TTL/衰减/手动），不硬删除，保留统计与审计。
+// 归档规则（TTL/衰减/手动），不硬删除；同时按基线恢复权重并记录恢复审计。
 export async function archiveRule(ruleId, reason = "manual", now = new Date().toISOString()) {
   // 获取数据库适配器。
   const db = await getAdapter();
@@ -204,13 +207,26 @@ export async function archiveRule(ruleId, reason = "manual", now = new Date().to
   if (!existing) return { ok: false, reason: "not_found" };
   // 已归档时幂等返回。
   if (existing.status === "archived") return { ok: true, rule: existing, alreadyArchived: true };
-  // 更新为归档状态。
+  // 恢复目标：优先写入前基线，其次规则自身权重，最后回退 100。
+  const restoredWeight = existing.baselineWeight != null
+    ? Number(existing.baselineWeight)
+    : (existing.weight != null ? Number(existing.weight) : 100);
+  // 更新为归档状态并记录恢复结果。
   db.run(
-    `UPDATE optimizerActions SET status = 'archived', archiveReason = ?, archivedAt = ?, updatedAt = ?, version = version + 1 WHERE id = ?`,
-    [reason, now, now, ruleId],
+    `UPDATE optimizerActions SET status = 'archived', archiveReason = ?, archivedAt = ?, updatedAt = ?, restoredAt = ?, restoredWeight = ?, version = version + 1 WHERE id = ?`,
+    [reason, now, now, now, restoredWeight, ruleId],
   );
   // 读取更新后的规则。
   const updated = mapRule(db.get(`SELECT * FROM optimizerActions WHERE id = ?`, [ruleId]));
+  // 记录恢复事件：恢复前后的权重/状态必须可追溯。
+  await recordRuleEvent(ruleId, "restored", {
+    reason,
+    previousWeight: existing.weight != null ? Number(existing.weight) : null,
+    restoredWeight,
+    previousStatus: existing.status,
+    baselineWeight: existing.baselineWeight != null ? Number(existing.baselineWeight) : null,
+    baselineStatus: existing.baselineStatus || null,
+  }, now);
   // 记录归档生命周期事件（含命中统计便于审计）。
   await recordRuleEvent(ruleId, "archived", { reason, hitCount: updated.hitCount, falsePositiveCount: updated.falsePositiveCount }, now);
   // 返回结果。

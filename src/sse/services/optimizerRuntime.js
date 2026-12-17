@@ -51,6 +51,20 @@ function recordRuleHits(ruleMatches = []) {
   }
 }
 
+// 判断规则是否已到期：请求侧快照必须排除过期规则，避免重启后到期降权继续生效。
+function isExpiredRule(rule, nowMs) {
+  // 激活时间与创建时间（绝对时间，停机不会延长 TTL）。
+  const activatedMs = Date.parse(rule?.activatedAt || rule?.createdAt || "");
+  const createdMs = Date.parse(rule?.createdAt || "");
+  // TTL 与 maxTtl（毫秒）。
+  const ttlMs = Number(rule?.ttlMs) || 0;
+  const maxTtlMs = Number(rule?.maxTtlMs) || 0;
+  // 任一绝对窗口到期即视为过期。
+  if (ttlMs > 0 && Number.isFinite(activatedMs) && nowMs >= activatedMs + ttlMs) return true;
+  if (maxTtlMs > 0 && Number.isFinite(createdMs) && nowMs >= createdMs + maxTtlMs) return true;
+  return false;
+}
+
 // 刷新动作和评估快照；失败时保留上一份可用数据。
 export async function refreshOptimizerRuntime(options = {}) {
   // 已有刷新任务时复用同一个 Promise，避免并发查询。
@@ -70,7 +84,9 @@ export async function refreshOptimizerRuntime(options = {}) {
     // 读取每个模型最新能力评估。
     const assessments = await db.getLatestOptimizerAssessments();
     // 读取活跃错误规则与冷却参数覆盖（失败时回退空集合，不阻塞运行时刷新）。
-    const errorRules = await ruleRepo.listActiveErrorRules().catch(() => []);
+    // 过期规则即使尚未被调度归档，也不得进入请求路径。
+    const nowMs = Date.now();
+    const errorRules = (await ruleRepo.listActiveErrorRules().catch(() => [])).filter((rule) => !isExpiredRule(rule, nowMs));
     const cooldownConfigs = await cooldownPolicy.listCooldownConfigs().catch(() => ({}));
     // 保存设置和快照。
     state.settings = settings;

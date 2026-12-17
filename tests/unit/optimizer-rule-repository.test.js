@@ -123,6 +123,38 @@ describe("ruleRepository", () => {
     expect(active.some((rule) => rule.ruleId === excludeRule.rule.ruleId)).toBe(false);
   }, 20000);
 
+  it("降权到期归档时按写入前基线恢复权重并记录 restored 事件", async () => {
+    // 导入规则仓储。
+    const repo = await import("@/lib/optimizer/ruleRepository.js");
+    // 创建带 1 小时 TTL 的降权规则，并记录写入前基线 42。
+    const created = await repo.upsertRule({
+      provider: "loomy",
+      category: "server_error",
+      action: "avoid",
+      namespace: "auto",
+      source: "auto",
+      ttlMs: 60 * 60 * 1000,
+      maxTtlMs: 7 * 24 * 60 * 60 * 1000,
+      baselineWeight: 42,
+      baselineStatus: "decaying",
+      now: "2026-12-01T00:00:00.000Z",
+    });
+    expect(created.ok).toBe(true);
+    // 到期前不归档。
+    expect((await repo.archiveExpiredErrorRules("2026-12-01T00:59:00.000Z")).expired).toBe(0);
+    // 到期后归档并恢复基线。
+    expect((await repo.archiveExpiredErrorRules("2026-12-01T01:01:00.000Z")).expired).toBe(1);
+    const archived = await repo.getErrorRuleById(created.rule.ruleId);
+    expect(archived.status).toBe("archived");
+    expect(archived.restoredWeight).toBe(42);
+    expect(archived.restoredAt).toBe("2026-12-01T01:01:00.000Z");
+    // 恢复事件可追溯恢复前后的权重与状态。
+    const events = await repo.listRuleEvents(created.rule.ruleId);
+    const restored = events.find((event) => event.eventType === "restored");
+    expect(restored).toBeTruthy();
+    expect(restored.payload).toMatchObject({ reason: "ttl", restoredWeight: 42, previousStatus: "active", baselineStatus: "decaying" });
+  }, 20000);
+
   it("归档后 7 天内禁止同 ruleKey 重新生成，超过后允许", async () => {
     // 导入规则仓储。
     const repo = await import("@/lib/optimizer/ruleRepository.js");
