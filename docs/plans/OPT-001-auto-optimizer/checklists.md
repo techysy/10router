@@ -243,12 +243,21 @@ node ./node_modules/vitest/vitest.mjs run tests/unit/console-archive.test.js tes
 
 验证：`tests/unit/optimizer-db.test.js`、`optimizer-actions.test.js`、`optimizer-scheduler-timer.test.js`、`optimizer-event-identity.test.js` → 4 文件 22 项全过；改动文件 eslint 0 error；`npm run check:open-sse` PASS。全量 optimizer 相关 33 文件：282 通过 / 5 失败，失败均在既有红基线文件（account-lock-summary、api-contract、i18n-literals），与本次改动无关。
 
-### 11.2 下一步（Phase 0 剩余）
+### 11.2 Phase 0 后续（2026-12-17 续做）
+
+已完成（宿主层，未触碰 open-sse 白名单）：
+
+| 项 | 文件 | 结果 |
+|---|---|---|
+| 0.3 signature 归一化 | `src/lib/optimizer/errorSignature.js` | `provider\|status\|normalizedText` 签名；剥离 UUID/时间戳/URL/req_id/epoch/时长/数字；提取 retryAfter/resetAt/accountLock 不进签名 |
+| 0.4 简单匹配器 + 冲突矩阵 | `src/lib/optimizer/ruleMatcher.js` | status/bodyContains/bodyNotContains/headerContains；user > template > auto、同源 confidence/hitCount/createdAt；`resolveBestRule` 取最强不叠加；200 规则 P95 < 1ms |
+| 0.5 未知签名队列仓储 | `src/lib/db/repos/unknownSignaturesRepo.js`（经 `db/index.js` 导出） | 去重计数、样本最多 5 条、分钟窗口计数、`isDequeueReady` 三路径（10min≥5 / 累计≥10 / 跨 24h 且≥20）+ 7 天过期过滤 |
+
+测试：`tests/unit/optimizer-rule-engine.test.js`（10 项）、`tests/unit/optimizer-unknown-signatures.test.js`（3 项）全过；eslint 0 warning。
+
+剩余：
 
 - 0.0 signature 样本验证（导出真实错误样本 → 检查撞签名）
-- 0.3 `errorSignature` 签名归一化 + 参数提取（宿主层 `src/lib/optimizer/`，暂不动 open-sse 白名单）
-- 0.4 简单匹配器 + 冲突优先级矩阵 + 200 条规则性能基准
-- 0.5 未知签名队列仓储 + 3 路径出队
 - 0.6 7 类日志前缀 + `logParser` 扩展
 - 0.7 `[ERROR_EVENT]`/`[RULE_MISS]` 写入
 

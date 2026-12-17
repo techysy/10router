@@ -97,6 +97,12 @@ export {
   DEFAULT_AUTO_OPTIMIZER, normalizeAutoOptimizer,
 } from "./repos/settingsRepo.js";
 
+// Optimizer rule engine: unknown signature queue
+export {
+  UNKNOWN_DEQUEUE_RULES, upsertUnknownSignature, getUnknownSignature, listUnknownSignatures,
+  markUnknownSignatureStatus, isDequeueReady, listDequeueReadySignatures,
+} from "./repos/unknownSignaturesRepo.js";
+
 // Export/import full DB
 //
 // These two bypass connectionsRepo on purpose (they move whole tables), which
