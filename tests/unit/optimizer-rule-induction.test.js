@@ -3,6 +3,7 @@ import { describe, expect, it } from "vitest";
 import { matchTemplate } from "@/lib/optimizer/ruleTemplates.js";
 import { buildInductionPrompt, parseInductionJson, validateInductionOutput } from "@/lib/optimizer/ruleInduction.js";
 import { gradeRuleActivation, sampleEvents, verifyRuleReplay } from "@/lib/optimizer/replayVerifier.js";
+import { canAttemptAiInduction, consumeAiDailyQuota, getAiQuotaUsed, resetAiQuotaStore } from "@/lib/optimizer/aiInductionQuota.js";
 
 describe("ruleTemplates", () => {
   it("通用模板按 status + 关键词命中并输出结构化条件", () => {
@@ -133,5 +134,31 @@ describe("replayVerifier", () => {
     expect(gradeRuleActivation("excludeAll")).toEqual({ status: "pending_review", ttlMs: null });
     expect(gradeRuleActivation("avoid")).toEqual({ status: "active", ttlMs: 24 * 60 * 60 * 1000 });
     expect(gradeRuleActivation("observe")).toEqual({ status: "active", ttlMs: null });
+  });
+});
+
+describe("aiInductionQuota", () => {
+  it("按尝试次数、退避间隔与每日配额限制 AI 归纳调用", () => {
+    // 基准时间。
+    const nowMs = Date.parse("2026-12-17T10:00:00.000Z");
+    // 正常记录允许尝试。
+    expect(canAttemptAiInduction({ record: { aiAttemptCount: 0, lastAiAttemptAt: null }, nowMs, quotaUsed: 0 })).toEqual({ allowed: true, reason: "ok" });
+    // 达到最大尝试次数拒绝。
+    expect(canAttemptAiInduction({ record: { aiAttemptCount: 3, lastAiAttemptAt: "2026-12-17T08:00:00.000Z" }, nowMs, quotaUsed: 0 }).reason).toBe("max_attempts");
+    // 1 小时内重复尝试被退避。
+    expect(canAttemptAiInduction({ record: { aiAttemptCount: 1, lastAiAttemptAt: "2026-12-17T09:30:00.000Z" }, nowMs, quotaUsed: 0 }).reason).toBe("backoff");
+    // 超过 1 小时后允许。
+    expect(canAttemptAiInduction({ record: { aiAttemptCount: 1, lastAiAttemptAt: "2026-12-17T08:30:00.000Z" }, nowMs, quotaUsed: 0 }).allowed).toBe(true);
+    // 配额耗尽拒绝。
+    expect(canAttemptAiInduction({ record: { aiAttemptCount: 0 }, nowMs, quotaUsed: 100 }).reason).toBe("daily_quota");
+    // 每日配额按日期分桶，用注入 store 验证。
+    const store = new Map();
+    resetAiQuotaStore(store);
+    expect(consumeAiDailyQuota({ nowMs, limit: 2, store })).toMatchObject({ allowed: true, used: 1 });
+    expect(consumeAiDailyQuota({ nowMs, limit: 2, store })).toMatchObject({ allowed: true, used: 2 });
+    expect(consumeAiDailyQuota({ nowMs, limit: 2, store })).toMatchObject({ allowed: false, used: 2 });
+    expect(getAiQuotaUsed({ nowMs, store })).toBe(2);
+    // 第二天重置。
+    expect(consumeAiDailyQuota({ nowMs: nowMs + 24 * 3600 * 1000, limit: 2, store })).toMatchObject({ allowed: true, used: 1 });
   });
 });

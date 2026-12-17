@@ -157,19 +157,29 @@ signature = `${canonicalProvider}|${status}|${normalizedText}`
 |---|---|---|
 | 2.1 | 出队条件 + 滑动窗口 | 部分 ✅（3 路径出队查询已实现，Phase 2 定时轮询调度待接） |
 | 2.2 | 模板库 10-15 个 | ✅ 2026-12-17（`ruleTemplates.js` 9 个通用模板：限流/排队/配额/授权/传输/服务端/上下文/内容安全/模型不存在） |
-| 2.3 | AI 归纳 + JSON schema 校验 | 部分 ✅（`ruleInduction.js` 提示词构造、JSON 解析、输出校验：枚举/置信度/样本存在性/禁正则/禁 exclude；实际模型调用待接 `analysisModelClient`） |
+| 2.3 | AI 归纳 + JSON schema 校验 | ✅ 2026-12-17（`ruleInduction.js` 提示词/解析/校验 + `analysisModelClient.js` 实际模型调用已接） |
 | 2.4 | Prompt + 枚举约束 | ✅ 2026-12-17 |
 | 2.5 | 回放验证器 | ✅ 2026-12-17（`replayVerifier.js`：确定性采样 5%/max 10000、命中<20 回退全量、排除生成签名、误伤率≤5%、命中≥3） |
 | 2.6 | 分级启用 + 审核队列 | 部分 ✅（`gradeRuleActivation`：exclude/excludeAll→pending_review、avoid→active+24h TTL、其余 active；审核队列 UI 待 Phase 4b） |
-| 2.7 | AI 配额与防抖 | 待开发 |
-| 2.8 | `analysisModelClient` 单模型 | 待开发 |
-| 2.9 | fallback 组合 | 待开发 |
-| 2.10 | internal 防递归 | 待开发 |
-| 2.11 | 分析模型配置 UI | 待开发 |
+| 2.7 | AI 配额与防抖 | ✅ 2026-12-17（`aiInductionQuota.js`：每日 100 次上限 + 单签名最多 3 次 + 1h 退避） |
+| 2.8 | `analysisModelClient` 单模型 | ✅ 2026-12-17（`analysisModelClient.js`：走本机 `/api/v1/chat/completions` 内部鉴权，非流式，解析 content/usage） |
+| 2.9 | fallback 组合 | ✅ 2026-12-17（`fallbackOrder` 顺序降级，记录每次尝试；兼容旧 `routerModel`） |
+| 2.10 | internal 防递归 | ✅ 复用 `OPTIMIZER_INTERNAL_HEADER` 内部标记与 `isVerifiedOptimizerRequest` 防递归 |
+| 2.11 | 分析模型配置 UI | 待开发（`resolveAnalysisModelConfig` 已支持 `analysisModel` 字段读取） |
 
 ### Phase 3：冷启动手动 Job
 
-3.1 历史日志批量签名聚合；3.2 模板优先 + 分批 AI；3.3 回放验证 + 分级启用；3.4 限流类只写 cooldown 配置；3.5 job API；3.6 生成规则页改造（范围选择 + 候选列表 + 批量启用）；3.7 范围外未处理签名提示；3.8 `[ANALYZE_JOB]`/`[ANALYZE_CANDIDATE]` 日志；3.9 日志查看器分析记录/策略命中 Tab。
+| # | 任务 | 状态 |
+|---|---|---|
+| 3.1 | 历史日志批量签名聚合 | ✅ 2026-12-17（`coldStartJob.js`：`collectColdStartEvents` + `aggregateColdStartSignatures`，支持 hours/days/供应商/模型范围） |
+| 3.2 | 模板优先 + AI 归纳 | ✅ 2026-12-17（模板未命中且开启 `enableAi` 才调用 `analysisModelClient`，受每日配额约束） |
+| 3.3 | 回放验证 + 分级启用 | ✅ 2026-12-17（`verifyRuleReplay` 排除样本事件实例而非整类签名；候选落库 `pending/rejected/cooldown_only`） |
+| 3.4 | 限流类只写 cooldown 配置 | ✅ 2026-12-17（限流类不产规则候选；连续 ≥3 天每天 ≥20 次才写 `optimizerCooldownConfig`） |
+| 3.5 | job/候选 API 与确认流程服务 | 部分 ✅（`analysisJobRepository.js` + `ruleCandidateService.approveRuleCandidate/rejectRuleCandidate`；HTTP 路由待接） |
+| 3.6 | 生成规则页改造（范围选择 + 候选列表 + 批量启用） | 待开发（UI） |
+| 3.7 | 范围外未处理签名提示 | 部分 ✅（job stats 输出 `unknownSignatures`；UI 展示待 3.6） |
+| 3.8 | `[ANALYZE_JOB]`/`[ANALYZE_CANDIDATE]` 日志 | ✅ 2026-12-17 |
+| 3.9 | 日志查看器分析记录/策略命中 Tab | 待开发（Phase 4a） |
 
 ### Phase 4：可视化
 
@@ -196,4 +206,6 @@ signature = `${canonicalProvider}|${status}|${normalizedText}`
 | 2026-12-17 | Phase 0.6：`ruleEngineLog` 7 类前缀格式化/解析 + `[RULE_HIT]` 每规则每分钟采样 + `logParser` 隔离新前缀行；单测补齐 3 项通过 | `c7768ccb` |
 | 2026-12-17 | Phase 0.0 真实日志样本验证 + 复合时长归一化修复 | `24fd60a0` |
 | 2026-12-17 | Phase 1 宿主层：`cooldownPolicy`、`ruleRepository`（upsert/归档/冷却期/衰减/TTL/命中计数）、`ruleEngine`（快照+evaluateErrorEvent）、调度器接入衰减与刷盘；新增 8 项单测通过 | `c3b40baf` |
-| 2026-12-17 | Phase 2 宿主纯逻辑：`ruleTemplates` 模板库、`ruleInduction` 提示词/校验、`replayVerifier` 回放与分级启用；新增 6 项单测通过 | 见提交 |
+| 2026-12-17 | Phase 2 宿主纯逻辑：`ruleTemplates` 模板库、`ruleInduction` 提示词/校验、`replayVerifier` 回放与分级启用；新增 6 项单测通过 | `19b76548` |
+| 2026-12-17 | Phase 2.7-2.10：`analysisModelClient` 单模型/fallback + `aiInductionQuota` 配额防抖；新增 4 项单测通过 | 见提交 |
+| 2026-12-17 | Phase 3 宿主层：`analysisJobRepository`、`coldStartJob`（聚合/模板/AI/回放/慢性限流校准）、`ruleCandidateService` 确认入规则表；新增 7 项单测通过 | 见提交 |

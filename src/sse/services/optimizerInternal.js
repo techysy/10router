@@ -34,7 +34,7 @@ export function getOptimizerBaseUrl() {
 }
 
 // 生成内部请求头；API Key 存在时使用活动 Key，CLI token 用于本机鉴权。
-async function buildInternalHeaders() {
+export async function buildInternalHeaders() {
   // 读取活动 API Key，失败时仍可尝试 CLI token。
   let apiKey = null;
   try {

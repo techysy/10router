@@ -282,11 +282,22 @@ Phase 2 宿主纯逻辑已落地（2026-12-17）：
 | 回放验证器 | `src/lib/optimizer/replayVerifier.js` | 确定性采样（5%/max 10000）、命中<20 回退全量、排除生成签名、误伤率≤5%、命中≥3；`gradeRuleActivation` 分级启用 |
 | 测试 | `tests/unit/optimizer-rule-induction.test.js` | 6 项通过 |
 
+Phase 2.7-2.10 与 Phase 3 宿主层已落地（2026-12-17）：
+
+| 项 | 文件 | 结果 |
+|---|---|---|
+| 分析模型客户端 | `src/lib/optimizer/analysisModelClient.js` | 走本机 `/api/v1/chat/completions` 内部鉴权（复用 `optimizerInternal.buildInternalHeaders`），单模型 + `fallbackOrder` 顺序降级，解析 content/usage，兼容旧 `routerModel` |
+| AI 配额防抖 | `src/lib/optimizer/aiInductionQuota.js` | 每日 100 次上限（UTC 日期分桶）+ 单签名最多 3 次 + 1h 退避 |
+| 分析 job/候选仓储 | `src/lib/optimizer/analysisJobRepository.js` | job 单实例防重入（running 冲突 409）、状态/统计更新、候选保存/列表/状态更新 |
+| 手动冷启动 job | `src/lib/optimizer/coldStartJob.js` | 范围可选（hours/days/供应商/模型）→ 签名聚合 → 模板优先 → AI 归纳（可选）→ 回放验证（排除样本事件实例）→ 候选 `pending/rejected/cooldown_only`；限流类不产规则，连续 ≥3 天每天 ≥20 次才写 cooldown 配置 |
+| 候选确认服务 | `src/lib/optimizer/ruleCandidateService.js` | `approveRuleCandidate` 确认后 `upsertRule` 入库（avoid 带 24h TTL + 6h×0.5 衰减、exclude 确认后转 active）；`rejectRuleCandidate` 驳回 |
+| 回放排除修正 | `src/lib/optimizer/replayVerifier.js` | 新增 `excludeEventIds`：只排除生成候选所用的少量样本事件，不再排除整类签名 |
+| 测试 | `tests/unit/optimizer-analysis-model.test.js`（3）、`optimizer-rule-induction.test.js`（7）、`optimizer-cold-start-job.test.js`（7） | 全部通过 |
+
 剩余：
 
 - 1.2 `routeError` 接入 `combo.js` 与 COOLDOWN_SET 实际写入点（需按 `AGENTS.md` 申请 open-sse 新文件白名单确认）
-- 2.7 AI 配额与防抖、2.8/2.9 分析模型客户端、2.10 internal 防递归、2.11 配置 UI
-- Phase 3 手动冷启动 job、Phase 4 可视化
+- 2.11 分析模型配置 UI、3.5 HTTP 路由（job/candidates 确认 API）、3.6 生成规则页改造、Phase 4 可视化
 
 > 边界提醒：v1.2 计划里的 `open-sse/services/errorSignature.js`、`ruleMatcher.js`、`errorRouter.js` 属于白名单外新增文件，Phase 1 接入 `combo.js` 前需按 `AGENTS.md` 单独向用户申请白名单确认。
 
