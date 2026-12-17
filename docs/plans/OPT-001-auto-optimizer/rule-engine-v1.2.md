@@ -176,15 +176,15 @@ signature = `${canonicalProvider}|${status}|${normalizedText}`
 | 3.3 | 回放验证 + 分级启用 | ✅ 2026-12-17（`verifyRuleReplay` 排除样本事件实例而非整类签名；候选落库 `pending/rejected/cooldown_only`） |
 | 3.4 | 限流类只写 cooldown 配置 | ✅ 2026-12-17（限流类不产规则候选；连续 ≥3 天每天 ≥20 次才写 `optimizerCooldownConfig`） |
 | 3.5 | job/候选 API 与确认流程服务 | ✅ 2026-12-17（仓储/服务 + HTTP 路由：`/api/optimizer/rules/jobs` 后台执行/轮询、`/api/optimizer/rules/candidates` 批量确认/驳回、`/api/optimizer/rules` 列表/用户创建、`/api/optimizer/rules/[ruleId]` 详情/归档） |
-| 3.6 | 生成规则页改造（范围选择 + 候选列表 + 批量启用） | 待开发（UI） |
+| 3.6 | 生成规则页改造（范围选择 + 候选列表 + 批量启用） | ✅ 2026-12-17（新增 `/dashboard/optimizer/rules` 页面：日志范围/供应商/AI 开关、后台 job 轮询、候选勾选批量确认/驳回、未知签名与冷却校准提示；优化器首页生成策略卡片加入口；规则列表/详情/事件/归档 UI 同步落地） |
 | 3.7 | 范围外未处理签名提示 | 部分 ✅（job stats 输出 `unknownSignatures`；UI 展示待 3.6） |
 | 3.8 | `[ANALYZE_JOB]`/`[ANALYZE_CANDIDATE]` 日志 | ✅ 2026-12-17 |
 | 3.9 | 日志查看器分析记录/策略命中 Tab | 待开发（Phase 4a） |
 
 ### Phase 4：可视化
 
-- 4a 只读（Phase 1 后）：规则列表（API ✅：`GET /api/optimizer/rules`、`GET /api/optimizer/rules/[ruleId]` 含生命周期事件；UI 页面、日志联动、状态机只读、traceId 时间线待开发）
-- 4b 编辑/测试器（Phase 2 后）：结构化表单（创建/归档 API 已备：`POST /api/optimizer/rules`、`PATCH /api/optimizer/rules/[ruleId]`）、单行测试器、批量回放、命中统计与误伤审计、审核队列（UI 待开发）
+- 4a 只读（Phase 1 后）：规则列表 ✅（API + `/dashboard/optimizer/rules` 页面：展示、详情、生命周期事件、归档）；日志联动、状态机只读视图、traceId 时间线待开发
+- 4b 编辑/测试器（Phase 2 后）：结构化表单（创建/归档 API 已备：`POST /api/optimizer/rules`、`PATCH /api/optimizer/rules/[ruleId]`；创建表单 UI 待接）、单行测试器、批量回放、命中统计与误伤审计、审核队列（UI 待开发）
 
 ## 7. 验收标准（对应 `docs/验收清单.md` §7）
 
@@ -209,4 +209,5 @@ signature = `${canonicalProvider}|${status}|${normalizedText}`
 | 2026-12-17 | Phase 2 宿主纯逻辑：`ruleTemplates` 模板库、`ruleInduction` 提示词/校验、`replayVerifier` 回放与分级启用；新增 6 项单测通过 | `19b76548` |
 | 2026-12-17 | Phase 2.7-2.10：`analysisModelClient` 单模型/fallback + `aiInductionQuota` 配额防抖；新增 4 项单测通过 | 见提交 |
 | 2026-12-17 | Phase 3 宿主层：`analysisJobRepository`、`coldStartJob`（聚合/模板/AI/回放/慢性限流校准）、`ruleCandidateService` 确认入规则表；新增 7 项单测通过 | `f4a2b3d9` |
-| 2026-12-17 | Phase 3.5/4a API：`/api/optimizer/rules` 列表+用户创建、`/api/optimizer/rules/[ruleId]` 详情+事件+归档、`/api/optimizer/rules/jobs` 后台执行+轮询、`/api/optimizer/rules/candidates` 批量确认/驳回；冷启动 job 支持 `background=true` | 见提交 |
+| 2026-12-17 | Phase 3.5/4a API：`/api/optimizer/rules` 列表+用户创建、`/api/optimizer/rules/[ruleId]` 详情+事件+归档、`/api/optimizer/rules/jobs` 后台执行+轮询、`/api/optimizer/rules/candidates` 批量确认/驳回；冷启动 job 支持 `background=true` | `dfd2395a` |
+| 2026-12-17 | Phase 3.6/4a UI：`/dashboard/optimizer/rules` 规则引擎页（规则列表/详情/归档 + 冷启动范围/供应商/AI 开关、后台轮询、候选批量确认/驳回、未知签名与冷却校准提示）；优化器首页生成策略卡片加入口；zh-CN/zh-TW/ja 词典同步 | 见提交 |

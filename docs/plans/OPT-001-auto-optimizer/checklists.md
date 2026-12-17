@@ -306,10 +306,18 @@ Phase 3.5 / 4a API 已落地（2026-12-17）：
 
 `runColdStartJob` 新增 `background: true` 模式，后台处理不阻塞 HTTP 请求。
 
+Phase 3.6 / 4a UI 已落地（2026-12-17）：
+
+- 新增 `/dashboard/optimizer/rules` 页面（`RuleEngineClient.js`）：
+  - 规则列表：状态筛选、provider/category/action/source/status/hitCount/误伤率/剩余 TTL/最近命中展示；展开详情查看 match/extract/decay 与生命周期事件；支持手动归档。
+  - 冷启动候选：日志范围（1h~14d）、可选供应商过滤、未知签名 AI 归纳开关；启动后后台轮询 job 状态并展示统计、候选表格勾选批量确认/驳回、未覆盖签名与仅冷却校准提示。
+- 优化器首页“生成策略建议”卡片增加规则引擎入口链接。
+- 词典 `public/i18n/optimizer/{zh-CN,zh-TW,ja}.json` 补充新文案。
+
 剩余：
 
 - 1.2 `routeError` 接入 `combo.js` 与 COOLDOWN_SET 实际写入点（需按 `AGENTS.md` 申请 open-sse 新文件白名单确认）
-- 2.11 分析模型配置 UI、3.6 生成规则页改造（范围选择+候选列表确认）、4a/4b UI（规则列表/详情测试器/日志联动/状态机/回放）
+- 2.11 分析模型配置 UI、4b 编辑/测试器（结构化创建表单 UI、单行测试器、批量回放、命中统计/误伤审计、审核队列、日志查看器新前缀过滤）
 
 > 边界提醒：v1.2 计划里的 `open-sse/services/errorSignature.js`、`ruleMatcher.js`、`errorRouter.js` 属于白名单外新增文件，Phase 1 接入 `combo.js` 前需按 `AGENTS.md` 单独向用户申请白名单确认。
 
