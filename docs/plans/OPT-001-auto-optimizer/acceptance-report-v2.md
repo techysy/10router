@@ -1,0 +1,181 @@
+# OPT-001 智能路由 v2 验收测试报告
+
+- 分支：`local/optimizer-v1.8.7-new`
+- 验收提交：`6ae1cc5f`（含 `7ae78766` 限流即时生效、`8dd32030` TTL 基线恢复、`1460e6a7` 删除未知签名/候选链路）
+- 验收依据：[requirements-v2.md](./requirements-v2.md)、[docs/验收清单.md](../../验收清单.md) §8（OPT-RE10～RE14）
+- 执行日期：2026-12-18
+- 执行方式：vitest 验收用例 + 真实 `next dev` 服务 HTTP 验证
+- 业务代码改动：无（仅新增验收测试与本报告）
+
+## 1. 总体结论
+
+**OPT-001 v2 尚未闭环：5 条验收项中 1 条通过、2 条部分通过、2 条失败。**
+
+| 验收项 | 结论 | 通过/失败用例 | 主要原因 |
+|---|---|---|---|
+| OPT-RE10 旧版清零与单一权威 | **失败** | 1 / 3 | 旧设置字段 `minAnalysisIntervalSeconds`、`logWindowLines` 仍在默认值、设置 API 与读取路径；候选审核与未知签名轮询已删除 |
+| OPT-RE11 定时分析移除，历史日志仅手动 | **通过** | 3 / 0 | 24 小时 tick 零 AI、零日志读取、零历史 job；仅手动 job 入口；启动与首次 tick 不分析 |
+| OPT-RE12 解析后立即生效（含限流类） | **部分通过** | 4 / 1 | 非限流类与限流类都能立即命中；但快照刷新失败仍静默返回成功 |
+| OPT-RE13 覆盖一致性与并发 | **失败** | 1 / 2 | 同 `(provider, category)` 不同 `action` 会留下两条 active；不同签名覆盖时旧条件既不合并也无替换审计 |
+| OPT-RE14 avoid/降权 TTL 上限与自动恢复 | **条件通过** | 5 / 1 | 基线、59/61 分钟恢复、30 天夹取、重启过期、restored 事件均通过；但 24h/7d 常量仍硬编码在宿主/引擎文件，未集中到 `open-sse/config` |
+| 补充项：分析记录可追溯 | **部分通过** | 3 / 1 | 历史 job 的非错误/重复/命中规则/AI 失败/配额记录齐全；实时解析同签名重复报错不留记录；历史记录 `jobId` 为空 |
+
+验收用例合计 **25 条：17 通过，8 失败**。相关既有优化器测试（6 个套件、36 条）全部通过，说明失败集中在 v2 口径的遗留差异，不是测试环境或基线本身导致。
+
+## 2. 执行环境与限制
+
+- Node `v22.23.4`，npm `10.9.9`，Next.js `16.3.3`（Turbopack）。
+- 依赖：`npm ci` 成功；`tests/` 目录因 npm 10 的 arborist 缺陷需用
+  `npm install --no-save --legacy-peer-deps vitest@4.1.12 esbuild` 安装测试运行器。
+- 真实服务：`DATA_DIR=/tmp/10router-e2e JWT_SECRET=... INITIAL_PASSWORD=... npm run dev`，
+  通过 `https_proxy=http://127.0.0.1:18080` 启动，服务正常监听 `20128`，迁移 #1～#14 全部执行成功。
+- 未覆盖：真实上游 429/500 错误链路（没有可用供应商凭据，且不希望消耗真实模型额度）；
+  真实 AI 模型调用（验收中使用 mock 返回值）；7 天 TTL 真实等待（使用注入时间/伪造时钟）；
+  OS 级进程重启（通过关闭数据库、清空全局运行时状态并重新加载模块模拟）；浏览器 DOM 视觉检查
+  （使用 HTTP API + 源码静态检查）。
+
+## 3. 验收用例执行结果
+
+复现命令：
+
+```bash
+cd tests
+npx vitest run unit/optimizer-acceptance-v2.test.js unit/optimizer-acceptance-scheduler-v2.test.js --reporter=verbose
+```
+
+测试文件：
+
+- [optimizer-acceptance-v2.test.js](../../../tests/unit/optimizer-acceptance-v2.test.js)
+- [optimizer-acceptance-scheduler-v2.test.js](../../../tests/unit/optimizer-acceptance-scheduler-v2.test.js)
+
+### OPT-RE10 旧版清零与单一权威（4 条，1 通过 3 失败）
+
+| 用例 | 期望 | 实际 | 结果 |
+|---|---|---|---|
+| RE10-1 默认设置与规范化 | `DEFAULT_AUTO_OPTIMIZER` / `normalizeAutoOptimizer` 不含旧字段 | 仍含 `minAnalysisIntervalSeconds: 60`、`logWindowLines: 5000` | 失败 |
+| RE10-2 设置保存/读取 JSON | `getSettings()` 不回填旧字段 | 仍回填 | 失败 |
+| RE10-3 运行时代码静态扫描 | 无旧字段、5/10/20、旧轮询 worker | 仍命中 3 处旧字段读取/归一化 | 失败 |
+| RE10-4 候选审核入口 | 候选确认/驳回 API 与 UI 不再是生产入口 | API 已删除（404），UI 入口已移除 | 通过 |
+
+证据：
+
+- [settingsRepo.js](../../../src/lib/db/repos/settingsRepo.js#L26-L27) 默认值仍定义 `minAnalysisIntervalSeconds`、`logWindowLines`；
+  [settingsRepo.js](../../../src/lib/db/repos/settingsRepo.js#L284-L286) 仍做归一化写回。
+- [analysisService.js](../../../src/lib/optimizer/analysisService.js#L62) 仍读取 `settings.logWindowLines`。
+- 真实服务 `GET /api/settings` 返回的 `autoOptimizer` 仍包含
+  `"minAnalysisIntervalSeconds":60,"logWindowLines":5000`。
+- 已确认清零的部分：`unknownSignatureWorker.js`、`unknownSignaturesRepo.js` 的出队阈值已删除；
+  `GET /api/optimizer/rules/candidates` 返回 `404`；规则页不再有候选确认/驳回入口。
+
+### OPT-RE11 定时分析移除，历史日志仅手动（3 条，全部通过）
+
+| 用例 | 期望 | 实际 | 结果 |
+|---|---|---|---|
+| RE11-1 24 小时 tick | 仅到期/衰减/刷盘/快照，AI/日志/历史 job 均为 0 | 生命周期调用 >1440 次；所有分析入口 0 次 | 通过 |
+| RE11-2 启动与首次 tick | 不自动分析 | 0 次 AI/历史 job | 通过 |
+| RE11-3 单一手动入口 | 调度器不引用分析/AI/日志模块；`runColdStartJob` 仅 jobs 路由调用 | 源码检查通过 | 通过 |
+
+证据：
+
+- [optimizerScheduler.js](../../../src/sse/services/optimizerScheduler.js#L1-L6) 只导入设置、到期、衰减、刷盘、运行时刷新；
+  [optimizerScheduler.js](../../../src/sse/services/optimizerScheduler.js#L16-L47) tick 内没有任何日志读取或 AI 调用。
+- 真实服务启动及运行期间日志没有自动 `ANALYZE_JOB`；手动
+  `POST /api/optimizer/rules/jobs` 后日志才出现 `ANALYZE_JOB ... action=start/completed`。
+
+### OPT-RE12 解析后立即生效（含限流类）（5 条，4 通过 1 失败）
+
+| 用例 | 期望 | 实际 | 结果 |
+|---|---|---|---|
+| RE12-1 未命中立即异步触发 | 未命中立即异步触发且不阻塞；命中不触发 | 未命中已异步触发；命中不触发 | 通过 |
+| RE12-2 非限流类立即命中 | 写规则后不推进调度时间，下一次同签名 `RULE_HIT` | 下一次请求命中 `server_error` 规则 | 通过 |
+| RE12-3 限流类立即命中 | 429 解析后冷却/规则立即进入请求路径 | 下一次同签名 429 命中 cooldown 规则 | 通过 |
+| RE12-4 快照刷新失败 | 不得静默返回成功 | 刷新抛错后仍返回 `ok: true` | **失败** |
+| RE12-5 命中现有规则 | 按规则处理，不再调 AI | 已命中并跳过 AI | 通过 |
+
+证据：
+
+- 限流类已改为写入带 TTL 的 cooldown 规则并立即刷新：
+  [realtimeRuleParser.js](../../../src/lib/optimizer/realtimeRuleParser.js#L156-L163)、
+  [realtimeRuleParser.js](../../../src/lib/optimizer/realtimeRuleParser.js#L206-L219)；
+  [autoRuleWriter.js](../../../src/lib/optimizer/autoRuleWriter.js#L19-L23) 为限流类配置 10～15 分钟 TTL。
+- [autoRuleWriter.js](../../../src/lib/optimizer/autoRuleWriter.js#L64-L66) 快照刷新使用 `.catch(() => null)` 吞掉失败，仍返回写入成功，
+  不符合“刷新失败必须记录明确原因，不得静默返回成功”。
+
+### OPT-RE13 覆盖一致性与并发（3 条，1 通过 2 失败）
+
+| 用例 | 期望 | 实际 | 结果 |
+|---|---|---|---|
+| RE13-1 不同 action 同槽位 | 同 `(provider, category)` 只有 1 条 active | `avoid` 与 `cooldown` 各留 1 条，共 2 条 | **失败** |
+| RE13-2 连续 3 个不同签名 | version 递增；旧签名仍命中或替换有审计 | version 递增；旧签名不命中，`updated` 事件也没有旧条件摘要 | **失败** |
+| RE13-3 并发 10 次写同 ruleKey | 不产生两条 active | 唯一索引保证 1 条 active | 通过 |
+
+证据：
+
+- [ruleRepository.js](../../../src/lib/optimizer/ruleRepository.js#L21-L25) `ruleKey` 含 `action`，动作变化即生成新键，无法保证同 provider/category 唯一。
+- [ruleRepository.js](../../../src/lib/optimizer/ruleRepository.js#L117-L141) 更新分支直接覆盖 `matchJson`，
+  [ruleRepository.js](../../../src/lib/optimizer/ruleRepository.js#L141) 只记录 `{ ruleKey, version }`，没有旧条件摘要或 `overwritten` 事件。
+- 并发保护依赖 [schema.js](../../../src/lib/db/schema.js#L273) 的 active 唯一索引，因此 active 计数为 1。
+
+### OPT-RE14 avoid/降权 TTL 上限与自动恢复（6 条，5 通过 1 失败）
+
+| 用例 | 期望 | 实际 | 结果 |
+|---|---|---|---|
+| RE14-1 写入前基线 | 保存 `baselineWeight` / `baselineStatus` 或等价字段 | 已保存 55 / active | 通过 |
+| RE14-2 1 小时 TTL 59/61 分钟 | 59 分钟生效；61 分钟恢复基线并退出匹配 | 59 分钟 active；61 分钟 archived，`restoredWeight=55` | 通过 |
+| RE14-3 30 天 TTL | 夹到 7 天硬上限 | `ttlMs`/`maxTtlMs` 均夹到 7 天 | 通过 |
+| RE14-4 进程重启 | 重启后过期规则在首个请求前不生效 | 运行时快照过滤过期规则，首个请求不命中 | 通过 |
+| RE14-5 生命周期事件 | 有 `expired/restored` 事件并记录前后权重 | `restored` 事件含 `previousWeight`/`restoredWeight`/`baselineWeight` | 通过 |
+| RE14-6 常量集中 | 24h/7d 常量来自 `open-sse/config` | 仍硬编码在 `autoRuleWriter.js` 与 `errorRouter.js` | **失败** |
+
+证据：
+
+- 基线字段与迁移：[schema.js](../../../src/lib/db/schema.js#L255-L261)、
+  [013-optimizer-rule-restore-baseline.js](../../../src/lib/db/migrations/013-optimizer-rule-restore-baseline.js)。
+- 到期恢复：[ruleRepository.js](../../../src/lib/optimizer/ruleRepository.js#L201-L235) 写入 `restoredAt`/`restoredWeight` 并记录 `restored` 事件；
+  [optimizerRuntime.js](../../../src/sse/services/optimizerRuntime.js#L55-L65) 在刷新时过滤已过期规则。
+- 30 天夹取：[autoRuleWriter.js](../../../src/lib/optimizer/autoRuleWriter.js#L27-L54)。
+- 遗留：`HOUR_MS`/`DAY_MS`、`7 * DAY_MS` 仍在 [autoRuleWriter.js](../../../src/lib/optimizer/autoRuleWriter.js#L5-L23)，
+  `AVOID_DEFAULT_TTL_MS = 24h` 仍在 [errorRouter.js](../../../open-sse/services/errorRouter.js#L72)，未进入 `open-sse/config`。
+- 次要观察：`buildAutoRuleInput` 未把 `candidate.weight` 写入规则，`restored` 事件里的 `previousWeight` 会是 `null/0`；
+  基线 `baselineWeight` 与恢复值 `restoredWeight` 仍然正确。
+
+### 补充项：分析记录可追溯（4 条，3 通过 1 失败）
+
+| 用例 | 期望 | 实际 | 结果 |
+|---|---|---|---|
+| A-1 历史 job 全类型记录 | 非错误、重复、命中规则、AI 失败都有结果与原因；重复/命中签名不调 AI | 全部满足；重复与命中签名未调用 AI | 通过 |
+| A-2 历史 job 配额超限 | 不调 AI，记录 `skipped_quota` 与原因 | 满足 | 通过 |
+| A-3 实时解析重复报错 | 同签名第二次报错也留记录 | 命中 5 分钟缓存后直接返回，没有新记录 | **失败** |
+| A-4 实时解析 AI 失败/配额 | 写入 `ai_failed` / `skipped_quota` 与原因 | 满足 | 通过 |
+
+证据：
+
+- 历史 job 的记录构造覆盖完整：[coldStartJob.js](../../../src/lib/optimizer/coldStartJob.js#L270-L333)。
+- 实时解析缓存直接返回、跳过 `recordOutcome`：[realtimeRuleParser.js](../../../src/lib/optimizer/realtimeRuleParser.js#L247-L248)。
+- 真实服务手动 job 产生的分析记录中 `jobId` 为 `null`，而页面支持按 `jobId` 过滤
+  （[RuleEngineClient.js](<../../../src/app/(dashboard)/dashboard/optimizer/rules/RuleEngineClient.js#L201-L207>)），
+  导致 job 详情按 jobId 查不到记录；记录本身可按 `entryFingerprint` 查到。
+
+## 4. 关键问题清单（按严重度）
+
+1. **P0 同槽位覆盖不唯一**：`ruleKey` 含 `action`，不同动作会产生两条 active；同 action 覆盖时旧签名条件被静默替换，
+   违反 RE13 与 REQ-03 的覆盖唯一性/审计要求。
+2. **P1 旧版没有清零**：`minAnalysisIntervalSeconds`、`logWindowLines` 仍在默认值、设置 API 和读取路径，
+   违反 RE10/REQ-01。候选审核与未知签名轮询已删除，这部分已通过。
+3. **P1 刷新失败被吞**：规则已落库但快照刷新失败仍返回成功，下一请求不会命中，违反 RE12。
+4. **P1 TTL 常量未集中**：24h/7d 常量仍散落在 `autoRuleWriter.js` 与 `errorRouter.js`，未进入 `open-sse/config`，
+   不满足 REQ-04 的常量集中要求。
+5. **P2 实时重复报错无分析记录**：只记录首次解析终态，无法按第二次日志追溯。
+6. **P2 分析记录缺 `jobId`**：历史 job 记录全部 `jobId: null`，页面 jobId 过滤与 job 详情联动失效。
+7. **P2 avoid 规则自身 weight 未持久化**：`buildAutoRuleInput` 丢弃 `candidate.weight`，`restored` 事件的前置权重为空；
+   基线/恢复值本身正确。
+
+## 5. 未覆盖与后续建议
+
+- 未覆盖真实上游错误链路：需要在有可用供应商账号的环境中触发 429/500/quota/queue，观察真实日志与请求级 `RULE_MISS → AI → RULE_HIT`。
+- 未覆盖真实 AI 归纳：验收用 mock 模型输出，未验证真实模型 JSON 稳定性、超时与 token 配额。
+- 未覆盖 24 小时真实墙钟与 7 天真实到期：分别用 1440 次 fake timer 与注入 `now` 模拟。
+- 未做浏览器 DOM 截图：设置页/规则页入口使用源码扫描 + HTTP API 验证；如需视觉证据，可再补 Playwright/DOM 断言。
+
+建议修复顺序：先做 RE13 覆盖唯一性（P0），再清理 RE10 旧字段与 RE12 刷新失败（P1），
+最后把 TTL 常量迁入 `open-sse/config` 并补实时重复记录、`jobId`、avoid 权重持久化（P1/P2）。
