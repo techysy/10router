@@ -708,5 +708,8 @@
   "Sort value": "並び順の値",
   "Sort value (ascending; smaller numbers rank first; ties keep the original order)": "並び順の値（昇順、数値が小さいほど優先、同値は元の順序を維持）",
   "Ascending": "昇順",
-  "Descending": "降順"
+  "Descending": "降順",
+  "Log window: {window} · newest log line: {newest}": "ログ範囲：{window} · 最新のログ行：{newest}",
+  "No archived log lines yet; only the live console buffer is used.": "アーカイブされたログがまだないため、現在のプロセスのリアルタイムコンソールバッファのみを使用します。",
+  "The newest log line ({newest}) is earlier than the window start ({start}); this window has no historical signals. Live rate-limit state is still merged.": "最新のログ行（{newest}）が範囲の開始時刻（{start}）より前のため、この範囲には履歴シグナルがありません。リアルタイムのレート制限状態は引き続き統合されます。"
 }

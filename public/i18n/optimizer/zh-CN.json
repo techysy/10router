@@ -708,5 +708,8 @@
   "Sort value": "排序值",
   "Sort value (ascending; smaller numbers rank first; ties keep the original order)": "排序值（升序，数值越小越靠前；同分保持原顺序）",
   "Ascending": "升序",
-  "Descending": "降序"
+  "Descending": "降序",
+  "Log window: {window} · newest log line: {newest}": "日志窗口：{window} · 最新日志行：{newest}",
+  "No archived log lines yet; only the live console buffer is used.": "暂无归档日志，仅使用当前进程的实时控制台缓冲。",
+  "The newest log line ({newest}) is earlier than the window start ({start}); this window has no historical signals. Live rate-limit state is still merged.": "最新日志行（{newest}）早于窗口起点（{start}），因此所选窗口内没有历史信号；实时限流状态仍会合并显示。"
 }

@@ -2563,6 +2563,8 @@ export default function OptimizerClient() {
   const missingHistoryCombos = historyReport
     ? [...new Set(historyReport.recommendations.flatMap((item) => item.comboNames || []).filter((name) => !settings.comboNames?.includes(name)))]
     : [];
+  // 问题弹窗的日志窗口标签：小时窗口优先，否则按天；避免把服务端中文摘要直接放进多语言页面。
+  const issuesWindowLabel = issuesPayload ? (issuesPayload.hours ? `${issuesPayload.hours}h` : `${issuesPayload.days}d`) : "";
 
   return (
     <div className={`flex min-w-0 flex-col gap-5 px-1 sm:px-0 ${dirty ? "pb-20" : ""}`}>
@@ -4205,6 +4207,21 @@ export default function OptimizerClient() {
           <div className="max-h-[65vh] overflow-y-auto pr-2 custom-scrollbar">
             <div className="mb-3 rounded-lg border border-brand-500/20 bg-brand-500/5 px-3 py-2 text-[11px] text-brand-700 dark:text-brand-300">
               {localizeServerMessage(issuesPayload.summary)}
+              {/* 日志窗口与归档来源：解释“最近 N 小时为什么没有历史信号”，不只给一个空列表。 */}
+              <p className="mt-1 text-text-muted">
+                {issuesPayload.newestLogAt
+                  ? translateTemplate("Log window: {window} · newest log line: {newest}", { window: issuesWindowLabel, newest: formatTime(issuesPayload.newestLogAt) })
+                  : translate("No archived log lines yet; only the live console buffer is used.")}
+              </p>
+              {/* 归档最新时间早于窗口起点时给出明确原因，避免被误判为分析失败。 */}
+              {issuesPayload.newestLogAt && issuesPayload.recentWindowStart && Date.parse(issuesPayload.newestLogAt) < Date.parse(issuesPayload.recentWindowStart) ? (
+                <p className="mt-1 text-amber-600 dark:text-amber-400">
+                  {translateTemplate("The newest log line ({newest}) is earlier than the window start ({start}); this window has no historical signals. Live rate-limit state is still merged.", {
+                    newest: formatTime(issuesPayload.newestLogAt),
+                    start: formatTime(issuesPayload.recentWindowStart),
+                  })}
+                </p>
+              ) : null}
             </div>
             {/* 供应商维度两列网格，避免每个供应商占一整行。 */}
             <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
