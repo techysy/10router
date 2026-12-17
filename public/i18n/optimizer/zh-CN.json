@@ -842,5 +842,20 @@
   "Descending": "降序",
   "Log window: {window} · newest log line: {newest}": "日志窗口：{window} · 最新日志行：{newest}",
   "No archived log lines yet; only the live console buffer is used.": "暂无归档日志，仅使用当前进程的实时控制台缓冲。",
-  "The newest log line ({newest}) is earlier than the window start ({start}); this window has no historical signals. Live rate-limit state is still merged.": "最新日志行（{newest}）早于窗口起点（{start}），因此所选窗口内没有历史信号；实时限流状态仍会合并显示。"
+  "The newest log line ({newest}) is earlier than the window start ({start}); this window has no historical signals. Live rate-limit state is still merged.": "最新日志行（{newest}）早于窗口起点（{start}），因此所选窗口内没有历史信号；实时限流状态仍会合并显示。",
+  "The AI master switch controls real-time error rule parsing and temporary AI actions. Automatic log analysis has been removed; history logs are analyzed only when you start a job manually on the rule engine page.": "AI 总开关控制实时错误规则解析与临时 AI 动作。自动日志分析已移除；历史日志只在你到规则页手动启动任务时才分析。",
+  "AI rules on": "AI 规则已开启",
+  "AI rules off": "AI 规则已关闭",
+  "Manual history analysis only": "仅手动历史分析",
+  "When on, a real-time error that matches no template or rule may be sent to AI and its result written back immediately. When off, only local templates and rules run.": "开启后，未命中模板或规则的实时错误会交给 AI 解析，结果立即写回；关闭后只运行本地模板与规则。",
+  "Used only when a real-time error does not match any template or rule, and by manual history analysis. With no AI model configured, only local rules run and no tokens are consumed.": "仅在实时错误未命中模板或规则、以及手动历史分析时使用。未配置 AI 模型时只运行本地规则，不消耗 token。",
+  "Active rules": "生效规则",
+  "Matched before each request; expired rules restore automatically": "每次请求前匹配；到期规则自动恢复",
+  "History Analysis": "历史分析",
+  "History logs are no longer analyzed on a schedule or from this page. Open the rule engine and start a manual analysis job; errors are filtered, deduplicated, matched against existing rules, and only unmatched signatures are sent to AI.": "历史日志不再定时分析，也不在本页分析。请到规则页手动启动分析任务：先筛错误、去重、匹配现有规则，只有未命中的签名才交给 AI。",
+  "Real-time rule matching, manual history analysis and rule lifecycle management.": "实时规则匹配、手动历史分析与规则生命周期管理。",
+  "Template rules": "模板规则",
+  "AI rules": "AI 规则",
+  "Cooldown rules": "冷却规则",
+  "Chronic rate-limit cooldown calibration": "慢性限流冷却校准"
 }

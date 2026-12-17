@@ -3,7 +3,8 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { aggregateColdStartSignatures, evaluateChronicCooldown, isRateLimitCategory, runColdStartJob } from "@/lib/optimizer/coldStartJob.js";
+import { aggregateColdStartSignatures, evaluateChronicCooldown, runColdStartJob } from "@/lib/optimizer/coldStartJob.js";
+import { isRateLimitCategory } from "@/lib/optimizer/ruleCategories.js";
 
 // 保存原始数据目录。
 const originalDataDir = process.env.DATA_DIR;

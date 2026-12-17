@@ -1,18 +1,9 @@
-// 规则列表与用户规则创建 API：读取 error_signature 规则，或由用户通过结构化条件创建/更新规则。
+// 规则列表 API：只读查询 error_signature 规则；规则写入统一由实时解析/历史分析产生。
 import { NextResponse } from "next/server";
-import { listErrorRules, upsertRule } from "@/lib/optimizer/ruleRepository.js";
-import { INDUCTION_CATEGORIES } from "@/lib/optimizer/ruleInduction.js";
-import { normalizeRuleMatch, USER_RULE_ACTIONS } from "@/lib/optimizer/ruleDraft.js";
-import { refreshOptimizerRuntime } from "@/sse/services/optimizerRuntime.js";
+import { listErrorRules } from "@/lib/optimizer/ruleRepository.js";
 
 // 强制按请求读取最新数据，不缓存规则列表。
 export const dynamic = "force-dynamic";
-
-// avoid 类用户规则默认分段衰减配置：每 6h ×0.5，3 步归零归档。
-const AVOID_DECAY = { intervalMs: 6 * 60 * 60 * 1000, factor: 0.5, maxSteps: 3 };
-
-// avoid 类最大 TTL：7 天。
-const AVOID_MAX_TTL_MS = 7 * 24 * 60 * 60 * 1000;
 
 // GET：按状态/供应商/类别查询错误规则列表。
 export async function GET(request) {
@@ -37,62 +28,5 @@ export async function GET(request) {
   } catch (error) {
     // 统一错误返回。
     return NextResponse.json({ error: error?.message || "读取规则失败" }, { status: 500 });
-  }
-}
-
-// POST：用户创建/更新结构化规则（namespace=user，自动规则不可覆盖）。
-export async function POST(request) {
-  try {
-    // 解析请求体。
-    const body = await request.json().catch(() => ({}));
-    // 必填字段校验。
-    const provider = String(body.provider || "").trim();
-    const category = String(body.category || "").trim();
-    const action = String(body.action || "").trim();
-    if (!provider || !category || !action) return NextResponse.json({ error: "provider/category/action 必填" }, { status: 400 });
-    // 类别与动作白名单校验。
-    if (!INDUCTION_CATEGORIES.includes(category)) return NextResponse.json({ error: `category 不合法：${category}` }, { status: 400 });
-    if (!USER_RULE_ACTIONS.includes(action)) return NextResponse.json({ error: `action 不合法：${action}` }, { status: 400 });
-    // 校验结构化匹配条件。
-    const matchCheck = normalizeRuleMatch(body.match || {});
-    if (!matchCheck.ok) return NextResponse.json({ error: "匹配条件不合法", errors: matchCheck.errors }, { status: 400 });
-    // 数值字段校验（可选）。
-    const weight = body.weight != null ? Number(body.weight) : null;
-    if (weight != null && (!Number.isFinite(weight) || weight < 0)) return NextResponse.json({ error: "weight 必须是非负数字" }, { status: 400 });
-    const ttlMs = body.ttlMs != null ? Number(body.ttlMs) : null;
-    const maxTtlMs = body.maxTtlMs != null ? Number(body.maxTtlMs) : action === "avoid" ? AVOID_MAX_TTL_MS : null;
-    // 用户规则：namespace=user，source=user；exclude 类由用户显式创建可直接 active，但默认仍走 pending_review 除非 confirm=true。
-    const status = action === "exclude" || action === "excludeAll" ? (body.confirm === true ? "active" : "pending_review") : "active";
-    // 写入规则表（ruleKey 幂等）。
-    const result = await upsertRule({
-      provider,
-      category,
-      action,
-      matchJson: matchCheck.match,
-      extractJson: body.extract || {},
-      decayJson: action === "avoid" ? (body.decay || AVOID_DECAY) : (body.decay || null),
-      ttlMs,
-      maxTtlMs,
-      weight: weight ?? (action === "avoid" || action === "prefer" ? 100 : null),
-      confidence: body.confidence != null ? Number(body.confidence) : 1,
-      namespace: "user",
-      source: "user",
-      status,
-      signature: body.signature || null,
-      evidenceJson: body.evidence ? { note: body.evidence } : null,
-      version: body.version,
-    });
-    // upsert 拒绝时按原因返回。
-    if (!result.ok) {
-      const code = result.reason === "archive_cooldown" ? 409 : result.reason === "version_conflict" ? 409 : 400;
-      return NextResponse.json({ error: result.reason, existing: result.existing || null }, { status: code });
-    }
-    // 规则变更后异步刷新请求路径运行时快照，失败不阻塞响应。
-    refreshOptimizerRuntime({ force: true }).catch(() => {});
-    // 返回创建/更新后的规则。
-    return NextResponse.json({ ok: true, action: result.action, rule: result.rule }, { status: result.action === "created" ? 201 : 200 });
-  } catch (error) {
-    // 统一错误返回。
-    return NextResponse.json({ error: error?.message || "创建规则失败" }, { status: 500 });
   }
 }

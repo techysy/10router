@@ -239,17 +239,6 @@ function translate(text) {
   return translateRuntime(text, "optimizer");
 }
 
-// 把下拉框的日志范围值（如 "1h"、"3d"）解析成后端参数：小时窗口优先，天级退回。
-function historyRangeToBody(range) {
-  // "Nh" 形式解析成小时窗口（1～12）。
-  if (typeof range === "string" && /^\d+h$/.test(range)) {
-    return { hours: Number(range.slice(0, -1)) };
-  }
-  // 数字或 "Nd" 形式解析成天级窗口；非法值退回 3 天。
-  const days = Number(typeof range === "string" ? range.replace(/d$/, "") : range) || 3;
-  return { days };
-}
-
 // 根据组合预览结果生成中文日志，说明档位过滤、屏蔽供应商等前置策略是否生效，以及最终入选模型。
 function buildComboLogs(preview, tier) {
   // 档位的中文显示名，未知档位原样保留。
@@ -373,7 +362,6 @@ function ensureUniqueRuleIds(rules) {
 const TABS = [
   { value: "general", label: "General Settings", icon: "tune" },
   { value: "rules", label: "Request Policies", icon: "route" },
-  { value: "runs", label: "Run Logs", icon: "history" },
   { value: "labs", label: "Model Tools", icon: "science" },
   { value: "logs", label: "Console Logs", icon: "terminal" },
 ];
@@ -1157,15 +1145,6 @@ export default function OptimizerClient() {
   const [candidateSort, setCandidateSort] = useState({ key: "score", direction: "asc" });
   // 授权组合搜索词。
   const [comboQuery, setComboQuery] = useState("");
-  // 历史日志扫描范围，默认最近 3 个有归档的日志日。
-  // 日志时间范围下拉框的当前值：支持小时（1h/2h/4h/8h/12h）和天级（1d/3d/7d/14d）两种口径。
-  const [historyRange, setHistoryRange] = useState("3d");
-  // 历史扫描结果，仅保存在当前页面会话。
-  const [historyReport, setHistoryReport] = useState(null);
-  // 已勾选准备加入规则草稿的历史建议 ID。
-  const [selectedHistory, setSelectedHistory] = useState([]);
-  // 已加入规则草稿的历史建议 ID，避免重复添加。
-  const [adoptedHistory, setAdoptedHistory] = useState([]);
   // 已展开高级参数的规则 ID。
   const [expandedRules, setExpandedRules] = useState([]);
   // 新增手动规则弹窗的草稿；null 表示关闭，确认后才写入规则列表。
@@ -1175,14 +1154,6 @@ export default function OptimizerClient() {
   // 分组视图中已展开的供应商卡片 key。
   // 供应商策略卡片默认全部展开；这里只记录用户手动收起的供应商，刷新/保存都不会重置。
   const [collapsedProviders, setCollapsedProviders] = useState([]);
-  // 生成策略弹窗：是否打开。
-  const [issuesOpen, setIssuesOpen] = useState(false);
-  // 生成策略弹窗：加载状态。
-  const [issuesLoading, setIssuesLoading] = useState(false);
-  // 生成策略弹窗：原始数据（按 provider 分组的 issues 列表）。
-  const [issuesPayload, setIssuesPayload] = useState(null);
-  // 生成策略弹窗：每个 issue 的勾选和手动调整（Map key 用 provider + issue.index 合成）。
-  const [issueSelections, setIssueSelections] = useState({});
   // 适配器默认配置草稿（Labs tab 的 Card B 用，顶层 useState，不能嵌套在 IIFE 里）。
   const [capAdapterDraft, setCapAdapterDraft] = useState({});
   // 供应商配额总数映射：{ [provider]: number }，进入模型工具页时按需加载。
@@ -1192,11 +1163,6 @@ export default function OptimizerClient() {
   // 使用解构空值占位（[, setter]）是官网模块的一致模式，避免 ESLint 报"声明未使用"。
   const [, setLocaleTick] = useState(0);
   // 请求序号用于忽略过期的并发刷新响应。
-  // 外部日志导入表单状态。
-  const [logImportOpen, setLogImportOpen] = useState(false);
-  const [logImportPath, setLogImportPath] = useState("");
-  const [logImportContent, setLogImportContent] = useState("");
-  const [logImportBusy, setLogImportBusy] = useState(false);
   const loadSequence = useRef(0);
   // 只读 load() 的卸载取消控制器；评估请求本身不使用 AbortController。
   const loadAbortRef = useRef(null);
@@ -1243,27 +1209,6 @@ export default function OptimizerClient() {
       return null;
     });
   }, []);
-
-  // 调用导入端点把文件或粘贴文本追加到 consoleLogBuffer。
-  const importLogs = useCallback(() => {
-    if (!logImportPath && !logImportContent.trim()) {
-      notify("error", translate("Enter a file path or paste log text"));
-      return;
-    }
-    setLogImportBusy(true);
-    const body = {};
-    if (logImportPath.trim()) body.path = logImportPath.trim();
-    if (logImportContent.trim()) body.content = logImportContent;
-    request("/api/optimizer/logs/import", { method: "POST", body: JSON.stringify(body) })
-      .then((payload) => {
-        notify("success", `${translate("Imported")} ${payload.imported} ${translate("log entries")} (${translate("Source")}: ${payload.source})`);
-        setLogImportPath("");
-        setLogImportContent("");
-        setLogImportOpen(false);
-      })
-      .catch((error) => notify("error", error.message, translate("Log import failed")))
-      .finally(() => setLogImportBusy(false));
-  }, [logImportPath, logImportContent, notify, request]);
 
   // 加载聚合状态；默认不弹错误，避免后台轮询打扰用户。
   const load = useCallback((options = {}) => {
@@ -1442,247 +1387,6 @@ export default function OptimizerClient() {
       },
     ]);
     setRuleDraft(null);
-  };
-
-  // 打开"生成策略"弹窗：调用 /api/optimizer/issues 合并历史和实时限流。
-  const openIssuesModal = () => {
-    setIssuesOpen(true);
-    setIssuesLoading(true);
-    setIssuesPayload(null);
-    setIssueSelections({});
-    request("/api/optimizer/issues", { method: "POST", body: JSON.stringify(historyRangeToBody(historyRange)) })
-      .then((payload) => {
-        setIssuesPayload(payload);
-        // 初始化选择：默认勾选所有有 defaultAction 的 issue，动作用建议值。
-        const init = {};
-        (payload.providers || []).forEach((providerGroup) => {
-          (providerGroup.issues || []).forEach((issue, index) => {
-            const key = `${providerGroup.provider}|${index}`;
-            if (issue.defaultAction && issue.defaultAction !== "observe") {
-              init[key] = {
-                selected: true,
-                action: issue.defaultAction,
-                weight: issue.defaultWeight,
-                priority: issue.defaultPriority,
-                // 限流建议直接带上按实时信号估算出的时长，并允许用户修改。
-                cooldownSeconds: Number(issue.defaultCooldownSeconds) || 0,
-              };
-            }
-          });
-        });
-        setIssueSelections(init);
-      })
-      .catch((error) => notify("error", error.message, translate("Policy generation failed")))
-      .finally(() => setIssuesLoading(false));
-  };
-
-  // 切换单个 issue 的勾选状态。
-  const toggleIssue = (provider, index, patch) => {
-    const key = `${provider}|${index}`;
-    setIssueSelections((current) => ({
-      ...current,
-      [key]: {
-        ...(current[key] || { selected: false, action: "avoid", weight: 30, priority: 100 }),
-        ...patch,
-      },
-    }));
-  };
-
-  // 把弹窗里勾选的问题转换成 provider 级规则，合并进当前设置草稿。
-  const confirmIssues = () => {
-    if (!issuesPayload?.providers?.length) {
-      setIssuesOpen(false);
-      return;
-    }
-    const newRules = [];
-    issuesPayload.providers.forEach((providerGroup) => {
-      providerGroup.issues.forEach((issue, index) => {
-        const key = `${providerGroup.provider}|${index}`;
-        const selection = issueSelections[key];
-        if (!selection?.selected) return;
-        newRules.push({
-          id: createRuleId("issue"),
-          // 名称使用稳定的英文模板，供应商部分用友好显示名，展示时再按当前语言转换。
-          name: `${RULE_ACTIONS[selection.action]?.label || selection.action} · ${providerDisplayName(providerGroup.provider)}`,
-          enabled: true,
-          action: selection.action,
-          provider: providerGroup.provider,
-          capabilities: [],
-          // 只有 prefer/avoid 的权重参与排序；限流等非权重动作不再保存无效权重。
-          weight: actionUsesWeight(selection.action) ? (selection.weight ?? 30) : 0,
-          // 限流动作按估算时长开启窗口，到期自动恢复；其他动作不保存时长。
-          cooldownSeconds: actionUsesCooldown(selection.action) ? Math.max(0, Math.min(2592000, Number(selection.cooldownSeconds) || 0)) : 0,
-          cooldownStartedAt: actionUsesCooldown(selection.action) ? new Date().toISOString() : null,
-          priority: selection.priority ?? 100,
-          source: "history",
-          reason: issue.title,
-          evidence: {
-            summary: issue.summary,
-            metrics: issue.metrics,
-            lastSeen: issue.lastSeen,
-          },
-        });
-      });
-    });
-    if (!newRules.length) {
-      notify("info", translate("No issues were selected; closed"));
-      setIssuesOpen(false);
-      return;
-    }
-    // 同一供应商只保留一条策略：生成结果替换该供应商的旧草稿，其他供应商不受影响。
-    const generatedProviders = new Set(newRules.map((rule) => rule.provider));
-    const keptRules = (settings.rules || []).filter((rule) => !generatedProviders.has(rule.provider));
-    updateSetting("rules", [...keptRules, ...newRules]);
-    notify("success", `${translate("Generated")} ${newRules.length} ${translate("provider policies; they take effect after saving")}`, translate("Policies generated"));
-    setIssuesOpen(false);
-  };
-
-  // 将 AI 建议加入可编辑规则草稿，不直接写组合或持久化；从 suggestion.model 提取纯 provider。
-  const suggestionToRule = (suggestion) => {
-    // 暂停映射为首选排除，重排映射为有限优先，观察建议保持仅记录不参与排序。
-    const action = suggestion.type === "pause_model" ? "exclude" : suggestion.type === "reorder_model" ? "prefer" : "observe";
-    const rules = settings.rules || [];
-    // 从 "openai/gpt-4o" 提取 "openai"；没有 "/" 时整体作为 provider。
-    const modelKey = suggestion.model || "";
-    const slashIndex = modelKey.indexOf("/");
-    const provider = slashIndex >= 0 ? modelKey.slice(0, slashIndex).toLowerCase() : modelKey.toLowerCase();
-    // 追加一条带来源和原因的声明式规则。
-    updateSetting("rules", [
-      ...rules,
-      {
-        id: createRuleId("ai"),
-        name: `AI · ${suggestion.type} · ${suggestion.model}`,
-        enabled: false,
-        action,
-        provider,
-        capabilities: suggestion.capability ? [suggestion.capability] : [],
-        weight: 30,
-        priority: 100,
-        source: suggestion.source || "ai",
-        reason: suggestion.reason || "",
-      },
-    ]);
-    notify("info", translate("Suggestion added to the rule draft and disabled by default; adjust it and click Save Settings to apply"), translate("Draft added"));
-  };
-
-  // 扫描历史归档日志，只生成建议，不清理日志也不写运行记录。
-  const scanHistory = () => {
-    setBusy("history-scan");
-    request("/api/optimizer/history", { method: "POST", body: JSON.stringify(historyRangeToBody(historyRange)) })
-      .then((payload) => {
-        setHistoryReport(payload);
-        // 默认勾选近期有明确异常的降权建议，观察项由用户自行选择。
-        setSelectedHistory(payload.recommendations?.filter((item) => item.defaultSelected).map((item) => item.id) || []);
-        setAdoptedHistory([]);
-        notify("success", `${translate("Generated")} ${payload.recommendations?.length || 0} ${translate("adjustable suggestions; scanning does not clear logs or change routing")}`, translate("History analysis complete"));
-      })
-      .catch((error) => notify("error", error.message, translate("History analysis failed")))
-      .finally(() => setBusy(""));
-  };
-
-  // 将选中的历史建议一次性加入规则草稿。
-  const adoptHistory = () => {
-    if (!historyReport || !selectedHistory.length) return;
-    // 找出本次勾选且尚未加入的建议。
-    const items = historyReport.recommendations.filter((item) => selectedHistory.includes(item.id) && !adoptedHistory.includes(item.id));
-    if (!items.length) {
-      notify("info", translate("The selected suggestions are already in the rule draft; adjust them in the list below"));
-      return;
-    }
-    // 为每条建议生成独立规则 ID，其余字段完整保留。
-    const additions = items.map((item) => ({ ...item.rule, id: createRuleId("history") }));
-    updateSetting("rules", [...(settings.rules || []), ...additions]);
-    // 记录已采纳项并取消勾选，防止重复加入。
-    setAdoptedHistory((current) => [...current, ...items.map((item) => item.id)]);
-    setSelectedHistory([]);
-    notify("info", `${translate("Added")} ${items.length} ${translate("disabled drafts; adjust the action, strength and scope, then click Save Settings at the bottom")}`, translate("Confirm and save"));
-  };
-
-  // 将扫描建议涉及的组合加入授权草稿，仍需用户点击保存后生效。
-  const authorizeHistoryCombos = () => {
-    if (!historyReport) return;
-    // 汇总全部建议涉及的组合，避免只授权当前勾选项造成误解。
-    const names = historyReport.recommendations.flatMap((item) => item.comboNames || []);
-    updateSetting("comboNames", [...new Set([...(settings.comboNames || []), ...names])]);
-    notify("info", translate("Related combos were added to the authorization draft; check the general settings and click Save Settings"));
-  };
-
-  // 立即分析日志；显式申请应用运行时策略，使总开关关闭时手动分析仍可生成活动动作。
-  const analyze = async () => {
-    const confirmed = await askConfirm({
-      title: translate("Analyze now"),
-      message: translate("Analyze the current console buffer? After the summary is saved, the analyzed live logs are cleared (date archives are kept). Executable suggestions also create temporary runtime policies. Continue?"),
-      confirmText: translate("Analyze now"),
-    });
-    if (!confirmed) return;
-    setBusy("analyze");
-    request("/api/optimizer/analyze", { method: "POST", body: JSON.stringify({ force: true, apply: true }) })
-      .then((payload) => {
-        // 统计逐项执行失败，确保部分成功不会只显示一个模糊的警告色。
-        const failed = describeFailedActions(payload.actionResults?.results);
-        // 没有建议时必须把具体原因告诉用户，而不是只显示“摘要已生成”。
-        const noSuggestion = payload.run?.stats?.diagnostics?.noSuggestionReason;
-        const reasonText = noSuggestion ? `; ${translate("No suggestions:")} ${translate(NO_SUGGESTION_REASONS[noSuggestion] || noSuggestion)}` : "";
-        const runIdText = payload.run?.id ? ` (${translate("Run ID:")} ${payload.run.id})` : "";
-        const text = `${translate("Analysis complete")}: ${localizeServerMessage(payload.run?.summary) || translate("Summary generated")}; ${translate("Runtime policies")} ${payload.actionResults?.applied ?? 0} ${translate("applied")}${failed.count ? `; ${translate("Not applied")} ${failed.count} ${translate("items:")} ${failed.details}` : ""}${reasonText}${runIdText}`;
-        notify(failed.count ? "warning" : "success", text, failed.count ? translate("Analysis complete, some policies were not applied") : translate("Analysis complete"));
-        return load({ silent: true });
-      })
-      .catch((error) => notify("error", error.message, translate("Analysis failed")))
-      .finally(() => setBusy(""));
-  };
-
-  // 执行动作的提前恢复或撤销。
-  const actionRequest = async (id, mode) => {
-    // 撤销需要确认；提前恢复不弹确认，避免误触阻断正常恢复。
-    if (mode === "undo") {
-      const confirmed = await askConfirm({
-        title: translate("Undo"),
-        message: translate("Undo this runtime policy? Combo members and manual disables are not modified."),
-        confirmText: translate("Undo"),
-        variant: "danger",
-      });
-      if (!confirmed) return;
-    }
-    setBusy(`action-${id}-${mode}`);
-    request(`/api/optimizer/actions/${encodeURIComponent(id)}`, { method: "PATCH", body: JSON.stringify({ mode }) })
-      .then(() => {
-        notify("success", mode === "release" ? translate("Restored early; only later requests are affected and combo configuration is unchanged") : translate("Runtime policy undone; combo configuration was not modified"));
-        return load({ silent: true });
-      })
-      .catch((error) => notify("error", error.message, translate("Operation failed")))
-      .finally(() => setBusy(""));
-  };
-
-  // 删除单条摘要。
-  const deleteRun = async (id) => {
-    const confirmed = await askConfirm({
-      title: translate("Delete summary"),
-      message: translate("Delete this summary? Executed actions and audit records are kept."),
-      confirmText: translate("Delete summary"),
-      variant: "danger",
-    });
-    if (!confirmed) return;
-    request(`/api/optimizer/runs/${encodeURIComponent(id)}`, { method: "DELETE" })
-      .then(() => load({ silent: true }))
-      .catch((error) => notify("error", error.message, translate("Delete failed")));
-  };
-
-  // 清空全部摘要。
-  const clearRuns = async () => {
-    const confirmed = await askConfirm({
-      title: translate("Clear run summaries"),
-      message: translate("Clear all run summaries? Active actions and assessment records are not deleted."),
-      confirmText: translate("Clear run summaries"),
-      variant: "danger",
-    });
-    if (!confirmed) return;
-    request("/api/optimizer/runs", { method: "DELETE" })
-      .then(() => {
-        notify("success", translate("Run summaries cleared"));
-        return load({ silent: true });
-      })
-      .catch((error) => notify("error", error.message, translate("Clear failed")));
   };
 
   // 一键清空全部供应商策略：只清草稿，点保存后才生效，与删除单条规则的口径一致。
@@ -2210,22 +1914,6 @@ export default function OptimizerClient() {
     return [...new Set(combos.filter((combo) => names.has(combo.name)).flatMap((combo) => combo.models || []))];
   }, [authorizedComboNames, combos]);
 
-  // 活动动作只显示未结束或已应用状态。
-  const activeActions = useMemo(
-    () => (data?.actions || []).filter((action) => action.status === "active" || action.status === "completed"),
-    [data],
-  );
-
-  // 最近结束的策略（到期、提前恢复、撤销）用于证明这条链路确实工作过，
-  // 避免所有动作到期后卡片变成空白，让用户误以为功能没有实现。
-  const recentRecovery = useMemo(() => {
-    const time = (action) => Date.parse(action.undoneAt || action.expiresAt || action.startsAt || 0) || 0;
-    return (data?.actions || [])
-      .filter((action) => ["expired", "released", "undone", "overridden"].includes(action.status))
-      .sort((left, right) => time(right) - time(left))
-      .slice(0, 8);
-  }, [data]);
-
   // 评估分数映射用于给三处模型列表显示综合分。
   const assessmentScoreMap = useMemo(() => aggregateModelCapabilityScores(data?.assessments || []), [data?.assessments]);
   // 手动评分优先于评估记录和默认评分表；缺失字段回退到原口径。
@@ -2428,27 +2116,21 @@ export default function OptimizerClient() {
     [preview?.models, previewSortValueMap],
   );
 
-  // 运行记录和统计数据；保持数组引用稳定，避免恢复 effect 每次渲染重复触发。
+  // 运行摘要：评估任务恢复进度仍依赖后端 runs 列表。
   const runs = useMemo(() => data?.runs || [], [data?.runs]);
+  // 运行记录和统计数据；保持数组引用稳定，避免恢复 effect 每次渲染重复触发。
   const assessments = data?.assessments || [];
   const rules = settings?.rules || [];
   // 运行时调度信息在加载占位之后也可安全使用空对象兜底。
   const runtime = data?.runtime || {};
   // 规则命中统计（进程内累计）：用于证明 observe 规则确实命中了哪些模型。
   const ruleHitMap = useMemo(() => new Map((runtime.ruleHits || []).map((item) => [item.id, item])), [runtime.ruleHits]);
-  // 最新一条运行中的分析才可能对应当前进程的唯一分析锁。
-  const latestRunningAnalysisId = runs.find((run) => run.status === "running" && run.type === "analysis")?.id;
   // 服务端仍在执行的评估任务 runId；用于区分后台运行和遗留中断。
   const activeEvaluationRunId = runtime.evaluationRunId || null;
   // 最近一次「评估全部」任务，用于完成后/中断后的状态展示。
   const latestBackgroundEvaluationRun = runs.find((run) => run.type === "evaluation" && run.stats?.mode === "all");
   // 标签只统计当前进程确实可能在执行的任务；中断遗留记录单独标识。
-  const runningRuns = runs.filter((run) => {
-    if (run.status !== "running") return false;
-    if (run.type === "analysis") return runtime.analysisRunning && run.id === latestRunningAnalysisId;
-    if (run.type === "evaluation") return run.id === activeEvaluationRunId;
-    return true;
-  });
+  const runningRuns = runs.filter((run) => run.status === "running" && run.type !== "analysis" && run.id === activeEvaluationRunId);
 
   // 用供应商 id 在注册表查友好名；模块级 helper 统一处理 id/alias/display.name。
   const getProviderDisplayName = providerDisplayName;
@@ -2458,15 +2140,6 @@ export default function OptimizerClient() {
     const unsubscribe = onLocaleChange(() => setLocaleTick((t) => t + 1));
     return unsubscribe;
   }, []);
-  // 仅在运行记录标签页且当前进程确实有分析任务时轮询，避免遗留 running 记录造成无限请求。
-  useEffect(() => {
-    if (activeTab !== "runs" || !runtime.analysisRunning) return undefined;
-    const timer = window.setInterval(() => {
-      if (!document.hidden) load({ silent: true });
-    }, 5000);
-    return () => window.clearInterval(timer);
-  }, [activeTab, runtime.analysisRunning, load]);
-
   // 进入页面/SPA 返回/刷新后，从 runtime 恢复后台评估任务并自动回到模型工具页。
   useEffect(() => {
     const runId = runtime.evaluationRunId;
@@ -2569,12 +2242,6 @@ export default function OptimizerClient() {
   // 规则列表用于设置页展示当前生效数量。
   // 手动规则数量用于标签和空状态。
   const enabledRuleCount = rules.filter((rule) => rule.enabled !== false).length;
-  // 历史建议中尚未进入授权草稿的组合，用于准确提示规则是否会生效。
-  const missingHistoryCombos = historyReport
-    ? [...new Set(historyReport.recommendations.flatMap((item) => item.comboNames || []).filter((name) => !settings.comboNames?.includes(name)))]
-    : [];
-  // 问题弹窗的日志窗口标签：小时窗口优先，否则按天；避免把服务端中文摘要直接放进多语言页面。
-  const issuesWindowLabel = issuesPayload ? (issuesPayload.hours ? `${issuesPayload.hours}h` : `${issuesPayload.days}d`) : "";
 
   return (
     <div className={`flex min-w-0 flex-col gap-5 px-1 sm:px-0 ${dirty ? "pb-20" : ""}`}>
@@ -2620,7 +2287,7 @@ export default function OptimizerClient() {
                   checked={settings.enabled}
                   onChange={(value) => updateSetting("enabled", value)}
                   label={translate("Enable AI analysis and automatic actions")}
-                  description={translate("Runs background analysis on the interval and creates temporary policies; when off, scheduled analysis and AI actions stop while manual immediate analysis and manual rules stay available")}
+                  description={translate("When on, a real-time error that matches no template or rule may be sent to AI and its result written back immediately. When off, only local templates and rules run.")}
                 />
               </div>
 
@@ -2837,45 +2504,15 @@ export default function OptimizerClient() {
 
 {activeTab === "rules" ? (
         <div className="space-y-5">
-          {/* ===== Card A: 生成策略建议（弹窗式） ===== */}
+          {/* ===== Card A: 历史分析入口（只引导到规则页，不在此页生成策略） ===== */}
           <CollapsibleCard
-            title={translate("Generate Policy Suggestions")}
+            title={translate("History Analysis")}
             icon="auto_awesome"
-            description={translate("Merge historical log signals and live rate-limit state into a checkable issue list per provider. Confirming converts them into policy rules.")}
-            action={<Badge tone="green">{translate("Takes effect after saving")}</Badge>}
+            description={translate("History logs are no longer analyzed on a schedule or from this page. Open the rule engine and start a manual analysis job; errors are filtered, deduplicated, matched against existing rules, and only unmatched signatures are sent to AI.")}
+            action={<Badge tone="neutral">{translate("Manual only")}</Badge>}
           >
-            <div className="rounded-xl border border-border-subtle bg-surface-2/40 p-3">
-              {/* 日志范围与生成按钮同一行：统一 h-9 高度、垂直居中；窄屏按列堆叠且都占满宽度。 */}
-              <div className="flex flex-col gap-3 sm:flex-row sm:flex-wrap sm:items-center">
-                <span className="text-xs font-medium text-text-muted sm:w-52">{translate("Which log time range to analyze")}</span>
-                <select
-                  className={`${inputClassName} shrink-0 sm:w-44`}
-                  value={historyRange}
-                  onChange={(event) => setHistoryRange(event.target.value)}
-                  disabled={issuesLoading}
-                >
-                  <option value="1h">{translate("Last 1 hour")}</option>
-                  <option value="2h">{translate("Last 2 hours")}</option>
-                  <option value="4h">{translate("Last 4 hours")}</option>
-                  <option value="8h">{translate("Last 8 hours")}</option>
-                  <option value="12h">{translate("Last 12 hours")}</option>
-                  <option value="1d">{translate("Last 1 day")}</option>
-                  <option value="3d">{translate("Last 3 days")}</option>
-                  <option value="7d">{translate("Last 7 days")}</option>
-                  <option value="14d">{translate("Last 14 days")}</option>
-                </select>
-                <Button icon="auto_awesome" loading={issuesLoading} onClick={openIssuesModal} className="shrink-0">
-                  {issuesLoading ? translate("Merging logs and rate-limit state…") : translate("Generate Policy Suggestions")}
-                </Button>
-                <p className="text-[11px] leading-5 text-text-muted sm:ml-auto sm:max-w-sm sm:text-right">
-                  {translate("Each issue is pre-checked by default; you can change the action. Confirming generates provider policy cards below.")}
-                </p>
-              </div>
-              <p className="mt-1 text-[11px] leading-4 text-text-muted/80">
-                {translate("Unarchived dates are skipped automatically; up to 14 days.")}
-                {" "}
-                <Link href="/dashboard/optimizer/rules" className="font-medium text-brand-500 hover:underline">{translate("Rule Engine")} →</Link>
-              </p>
+            <div className="rounded-xl border border-border-subtle bg-surface-2/40 p-3 text-[11px] leading-5 text-text-muted">
+              <Link href="/dashboard/optimizer/rules" className="font-medium text-brand-500 hover:underline">{translate("Rule Engine")} →</Link>
             </div>
           </CollapsibleCard>
 
@@ -3058,269 +2695,6 @@ export default function OptimizerClient() {
                 </div>
               );
             })()}
-          </CollapsibleCard>
-        </div>
-      ) : null}
-
-      {activeTab === "runs" ? (
-        <div className="space-y-5">
-          <CollapsibleCard
-            title={translate("Rate-limit Analysis and Summaries")}
-            icon="analytics"
-            description={translate("Only redacted aggregate statistics are given to the AI; the live console buffer is cleared only after the summary is persisted, while date archives, request details and usage records are kept.")}
-            action={(
-              <>
-                <Button size="sm" variant="outline" icon="delete_sweep" onClick={clearRuns} disabled={!runs.length}>{translate("Clear summaries")}</Button>
-                <Button size="sm" variant="outline" icon="upload_file" onClick={() => setLogImportOpen((v) => !v)}>{translate("Import external logs")}</Button>
-                <Button size="sm" icon="play_arrow" loading={busy === "analyze"} disabled={runtime.analysisRunning} onClick={analyze}>{runtime.analysisRunning ? translate("Analyzing") : translate("Analyze now")}</Button>
-              </>
-            )}
-          >
-            {dirty ? (
-              <div className="mb-3 rounded-lg border border-amber-500/20 bg-amber-500/5 px-3 py-2 text-[11px] text-amber-700 dark:text-amber-400">
-                {translate("There are unsaved setting drafts; immediate and scheduled analysis still use the last saved configuration.")}
-              </div>
-            ) : null}
-            {/* 外部日志导入表单：开发环境没有 console 拦截的真实进程日志时，
-                可手动导入安装版日志文件或粘贴内容。导入后调用"立即分析"即可。 */}
-            {logImportOpen ? (
-              <div className="mb-4 rounded-xl border border-border-subtle bg-surface-2/40 p-3">
-                <div className="mb-2 flex flex-wrap items-center gap-2">
-                  <span className="text-xs font-semibold text-text-main">{translate("Import external logs")}</span>
-                  <span className="text-[11px] text-text-muted">{translate("Pick one: an absolute path (Windows drive:\\ or UNC), or paste the text directly.")}</span>
-                </div>
-                <div className="space-y-2">
-                  <div>
-                    <label className="mb-1 block text-[11px] text-text-muted">{translate("Absolute log file path (readable by the server process)")}</label>
-                    <input
-                      className={inputClassName}
-                      placeholder="F:\10Router\logs\router.log"
-                      value={logImportPath}
-                      onChange={(event) => setLogImportPath(event.target.value)}
-                      disabled={logImportBusy}
-                    />
-                  </div>
-                  <div>
-                    <label className="mb-1 block text-[11px] text-text-muted">{translate("Or paste the log text directly")}</label>
-                    <textarea
-                      className={inputClassName + " min-h-[80px] font-mono text-[11px]"}
-                      placeholder={translate("(paste multi-line logs; empty lines are dropped and long lines are truncated to 4000 characters)")}
-                      value={logImportContent}
-                      onChange={(event) => setLogImportContent(event.target.value)}
-                      disabled={logImportBusy}
-                    />
-                  </div>
-                  <div className="flex items-center gap-2">
-                    <Button size="sm" icon="upload_file" loading={logImportBusy} onClick={importLogs}>{translate("Import and append to the buffer")}</Button>
-                    <Button size="sm" variant="outline" onClick={() => { setLogImportOpen(false); setLogImportPath(""); setLogImportContent(""); }} disabled={logImportBusy}>{translate("Cancel")}</Button>
-                    <span className="ml-auto text-[11px] text-text-muted">{translate("Click Analyze now after importing to process them.")}</span>
-                  </div>
-                </div>
-              </div>
-            ) : null}
-            <div className="space-y-2.5">
-              {runs.map((run) => {
-                // 后台评估任务：用 runtime.evaluationRunId 判断是否仍在执行。
-                const isBackgroundEvaluation = run.type === "evaluation" && run.stats?.mode === "all";
-                // 分析看进程内锁；评估看服务端活动 run；其余类型不判中断。
-                const possiblyInterrupted = run.status === "running" && (
-                  run.type === "analysis"
-                    ? (!runtime.analysisRunning || run.id !== latestRunningAnalysisId)
-                    : isBackgroundEvaluation
-                      ? run.id !== activeEvaluationRunId
-                      : false
-                );
-                // 区分“当前没有任务”和“已有更新任务在执行”两种遗留原因。
-                const supersededRunning = possiblyInterrupted && run.type === "analysis" && runtime.analysisRunning && run.id !== latestRunningAnalysisId;
-                const status = possiblyInterrupted
-                  ? { label: "Possibly interrupted", tone: "red" }
-                  : RUN_STATUS[run.status] || { label: run.status || "Unknown", tone: "neutral" };
-                const suggestionItems = run.suggestions?.items || [];
-                const pendingEvaluationModels = isBackgroundEvaluation && Array.isArray(run.stats?.pending) ? run.stats.pending : [];
-                return (
-                  <details key={run.id} className="group rounded-xl border border-border bg-surface-2/40 px-3 py-2.5">
-                    <summary className="cursor-pointer list-none [&::-webkit-details-marker]:hidden">
-                      <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
-                        <div className="flex min-w-0 items-start gap-2">
-                          <span className="material-symbols-outlined mt-0.5 shrink-0 text-[17px] text-text-muted transition-transform group-open:rotate-180">expand_more</span>
-                          <div className="min-w-0">
-                            <div className="flex flex-wrap items-center gap-2">
-                              <Badge tone={status.tone} dot>{translate(status.label)}</Badge>
-                              <Badge>{translate(RUN_TYPE_LABELS[run.type]) || run.type || translate("Run record")}</Badge>
-                            </div>
-                            <div className="mt-1 break-words text-sm font-medium text-text-main">{localizeServerMessage(run.summary) || (run.type === "evaluation" ? translate("Model capability probe") : run.type === "analysis" ? translate("Log rate-limit analysis") : translate("Waiting for summary"))}</div>
-                          </div>
-                        </div>
-                        <div className="flex shrink-0 items-center justify-between gap-2 pl-7 sm:justify-end sm:pl-0">
-                          <span className="text-[11px] text-text-muted" title={formatTime(run.startedAt)}>{formatRelative(run.startedAt, clock)}</span>
-                          <button
-                            type="button"
-                            aria-label={translate("Delete run summary")}
-                            className="flex size-7 items-center justify-center rounded-lg text-text-muted hover:bg-red-500/10 hover:text-red-500"
-                            onClick={(event) => {
-                              event.preventDefault();
-                              deleteRun(run.id);
-                            }}
-                          >
-                            <span className="material-symbols-outlined text-[16px]">delete</span>
-                          </button>
-                        </div>
-                      </div>
-                    </summary>
-
-                    <div className="mt-3 space-y-2 border-t border-border-subtle pt-3 text-xs text-text-muted">
-                      <div className="text-[11px]">{translate("Started:")}{" "}{formatTime(run.startedAt)}{run.finishedAt ? `${translate("; ended:")} ${formatTime(run.finishedAt)}` : null}</div>
-                      <div className="break-all text-[11px]">{translate("Run ID:")} {run.id}</div>
-                      {run.status === "running" && run.type === "analysis" ? (
-                        <div className={`rounded-lg px-2.5 py-2 leading-5 ${possiblyInterrupted ? "bg-red-500/10 text-red-600" : "bg-amber-500/10 text-amber-700 dark:text-amber-400"}`}>
-                          {possiblyInterrupted
-                            ? supersededRunning
-                              ? translate("A newer analysis run is executing; only one analysis task is allowed per process, so this older record may be an interrupted leftover and can be deleted.")
-                              : translate("No analysis task is running in this process; this record may be an interrupted state left after a service restart. Delete the summary or run analysis again.")
-                            : translate("While the task is running, wait and refresh; if it stays unfinished for a long time, it may be an interrupted record left after a restart and the summary can be deleted.")}
-                        </div>
-                      ) : null}
-                      {isBackgroundEvaluation ? (
-                        <div className="space-y-1.5">
-                          <div>{translateTemplate("Progress {done}/{total}", { done: run.stats?.done ?? 0, total: run.stats?.total ?? 0 })} · {translate("Failed")} {run.stats?.failed ?? 0}{run.stats?.currentModel ? ` · ${translateTemplate("Current model: {model}", { model: run.stats.currentModel })}` : ""}</div>
-                          {run.stats?.resumedFrom ? <div className="text-[11px]">{translate("Continued from:")} {run.stats.resumedFrom}</div> : null}
-                          {pendingEvaluationModels.length && run.status !== "running" ? (
-                            <Button size="xs" variant="outline" onClick={() => resumeEvaluationRun(run)}>
-                              {translate("Continue unfinished models")} ({pendingEvaluationModels.length})
-                            </Button>
-                          ) : null}
-                        </div>
-                      ) : null}
-                      {run.type === "analysis" ? (
-                        <div className="space-y-1">
-                          <div>{translate("Cleanup:")} {run.cleanup?.status || "pending"}{translate(", removed")} {run.cleanup?.removed ?? 0} {translate("lines")}{translate("; unparsed")} {run.stats?.unparsedLines ?? 0} {translate("lines")}</div>
-                          <div>
-                            {translate("Diagnostics:")} {run.stats?.analyzedLines ?? 0} {translate("log lines")} · {run.stats?.diagnostics?.modelBuckets ?? run.stats?.models?.length ?? 0} {translate("model buckets")} · {run.stats?.diagnostics?.providerBuckets ?? 0} {translate("providers")} · {suggestionItems.length} {translate("suggestions")}
-                            {run.stats?.diagnostics?.ignoredByScope ? ` · ${run.stats.diagnostics.ignoredByScope} ${translate("ignored by candidate scope")}` : ""}
-                            {run.stats?.diagnostics?.rejectedAiSuggestions ? ` · ${run.stats.diagnostics.rejectedAiSuggestions} ${translate("AI suggestions rejected")}` : ""}
-                          </div>
-                          {run.stats?.diagnostics?.noSuggestionReason ? (
-                            <div className="text-amber-600">
-                              {translate("Why no suggestions:")} {translate(NO_SUGGESTION_REASONS[run.stats.diagnostics.noSuggestionReason] || run.stats.diagnostics.noSuggestionReason)}
-                            </div>
-                          ) : null}
-                        </div>
-                      ) : null}
-                      {run.degradation?.length ? <div className="text-amber-600">{translate("Degraded:")} {run.degradation.map((item) => localizeServerMessage(item.message || item.code)).join("; ")}</div> : null}
-                      {run.error ? <div className="break-words text-red-600">{translate("Error:")} {localizeServerMessage(run.error)}</div> : null}
-
-                      <div className="space-y-1.5">
-                        {suggestionItems.map((suggestion, index) => (
-                          <div key={`${suggestion.model}-${index}`} className="rounded-lg bg-surface p-2.5 text-text-main">
-                            <div className="flex flex-wrap items-center gap-2">
-                              <Badge tone="brand">{suggestion.source || "AI"}</Badge>
-                              <span className="text-xs font-medium">{translate(SUGGESTION_TYPE_LABELS[suggestion.type]) || suggestion.type}</span>
-                              <span className="min-w-0 break-all text-xs">{suggestion.model}</span>
-                              {suggestion.durationSeconds ? <span className="text-[11px] text-text-muted">{suggestion.durationSeconds}s</span> : null}
-                              <button type="button" className="ml-auto shrink-0 text-[11px] text-brand-500 hover:underline" onClick={() => suggestionToRule(suggestion)}>{translate("Convert to rule draft")}</button>
-                            </div>
-                            <div className="mt-1 break-words text-[11px] leading-5 text-text-muted">{localizeServerMessage(suggestion.reason)}</div>
-                            {suggestion.evidence?.models?.length ? (
-                              <div className="mt-0.5 break-words text-[10px] text-text-muted">{translate("Affected models")}: {suggestion.evidence.models.join(", ")}</div>
-                            ) : null}
-                          </div>
-                        ))}
-                        {run.suggestions?.rejected?.length ? <div className="text-amber-600">{translate("Rejected")} {run.suggestions.rejected.length} {translate("out-of-scope or invalid suggestions")}</div> : null}
-                      </div>
-
-                      {run.type === "analysis" && suggestionItems.length ? (
-                        <Button
-                          size="xs"
-                          variant="outline"
-                          onClick={() => request(`/api/optimizer/runs/${run.id}/undo`, { method: "POST" })
-                            .then((payload) => {
-                              const failed = describeFailedActions(payload.results);
-                              notify(
-                                failed.count ? "warning" : "success",
-                                failed.count
-                                  ? `${translate("Undo complete:")} ${payload.results?.length - failed.count || 0} ${translate("done; failed:")} ${failed.count} ${translate("items:")} ${failed.details}`
-                                  : translate("The request policies of this run were undone; combo configuration is unchanged"),
-                              );
-                              return load({ silent: true });
-                            })
-                            .catch((error) => notify("error", error.message, translate("Undo failed")))}
-                        >
-                          {translate("Undo this run's request policies")}
-                        </Button>
-                      ) : null}
-                    </div>
-                  </details>
-                );
-              })}
-              {!runs.length ? (
-                <div className="flex flex-col items-center px-6 py-12 text-center">
-                  <div className="flex size-11 items-center justify-center rounded-full bg-surface-2 text-text-muted">
-                    <span className="material-symbols-outlined text-[22px]">query_stats</span>
-                  </div>
-                  <h3 className="mt-3 text-sm font-medium text-text-main">{translate("No run summaries yet")}</h3>
-                  <p className="mt-1 max-w-md text-xs leading-5 text-text-muted">{translate("Click Analyze now to produce the first rate-limit pattern; with scheduled AI analysis enabled, summaries appear automatically on the interval.")}</p>
-                </div>
-              ) : null}
-            </div>
-          </CollapsibleCard>
-
-          <CollapsibleCard
-            title={translate("Automatic Temporary Actions")}
-            icon="restore"
-            description={translate("Analysis turns suggestions into temporary runtime actions. They affect pre-request ordering until they expire and never modify combo configuration.")}
-            summary={`${runtime.activeActions || 0} ${translate("Active actions")}`}
-          >
-            {/* 与请求策略规则的差异说明：避免用户误以为两处重复展示。 */}
-            <div className="mb-3 space-y-1.5 rounded-xl border border-border-subtle bg-surface-2/40 px-3 py-2.5 text-[11px] leading-5 text-text-muted">
-              <p><span className="font-medium text-text-main">{translate("Long-term rules")}:</span> {translate("provider-level declarations in Request Policies; confirmed by the user and kept until edited.")}</p>
-              <p><span className="font-medium text-text-main">{translate("Temporary actions")}:</span> {translate("generated by analysis for a specific model (pause/reorder), carrying runId, expiry, evidence and an idempotency key.")}</p>
-              <p><span className="font-medium text-text-main">{translate("Recovery and undo")}:</span> {translate("ends an action immediately and records user_override so the same event is not re-applied; combo members and manual disables are never changed.")}</p>
-              <p><span className="font-medium text-text-main">{translate("Audit")}:</span> {translate("finished actions keep their reason and end time below.")}</p>
-            </div>
-            <div className="space-y-2">
-              {activeActions.map((action) => (
-                <div key={action.id} className="flex flex-col gap-2 rounded-xl border border-border p-3 sm:flex-row sm:items-center sm:justify-between">
-                  <div className="min-w-0 text-xs">
-                    <div className="flex flex-wrap items-center gap-2">
-                      <span className="truncate text-sm font-medium text-text-main">{action.model || action.comboName}</span>
-                      <Badge tone={action.status === "active" ? "amber" : "green"}>{action.type === "pause_model" ? translate("Temporary pause") : action.type === "reorder_model" ? translate("Reorder") : action.type}</Badge>
-                    </div>
-                    <div className="mt-1 break-words text-text-muted">
-                      {localizeServerMessage(action.reason) || translate("No reason")} · {translate("Expires")} {formatTime(action.expiresAt)} · {translate("Combo")} {action.comboName || translate("Optimizer scope")}
-                    </div>
-                  </div>
-                  <div className="flex shrink-0 gap-2">
-                    {action.status === "active" ? (
-                      <Button size="xs" variant="outline" loading={busy === `action-${action.id}-release`} onClick={() => actionRequest(action.id, "release")}>{translate("Early Restore")}</Button>
-                    ) : null}
-                    <Button size="xs" variant="ghost" loading={busy === `action-${action.id}-undo`} onClick={() => actionRequest(action.id, "undo")}>{translate("Undo")}</Button>
-                  </div>
-                </div>
-              ))}
-              {!activeActions.length ? (
-                <div className="rounded-xl border border-dashed border-border px-4 py-8 text-center text-xs leading-5 text-text-muted">
-                  <p>{translate("No active or applied policies.")}</p>
-                  <p className="mt-1">{translate("Manual analysis creates temporary policies only for suggestions with an authorized target; declarative rules configured in Request Policies apply directly after saving.")}</p>
-                </div>
-              ) : null}
-              {recentRecovery.length ? (
-                <div className="mt-3 border-t border-border-subtle pt-3">
-                  <div className="mb-2 text-[11px] font-medium text-text-muted">{translate("Recently finished policies")}</div>
-                  <div className="space-y-1.5">
-                    {recentRecovery.map((action) => (
-                      <div key={action.id} className="flex flex-wrap items-center gap-2 rounded-lg bg-surface-2/40 px-3 py-2 text-[11px]">
-                        <span className="min-w-0 break-all font-medium text-text-main">{action.model || action.comboName}</span>
-                        <Badge tone={action.status === "expired" ? "neutral" : action.status === "undone" ? "red" : "green"}>
-                          {translate(action.status === "expired" ? "Expired" : action.status === "released" ? "Restored early" : action.status === "undone" ? "Undone" : "Overridden")}
-                        </Badge>
-                        <span className="text-text-muted">{localizeServerMessage(action.reason) || translate("No reason")}</span>
-                        <span className="ml-auto text-text-muted">{formatTime(action.undoneAt || action.expiresAt)}</span>
-                      </div>
-                    ))}
-                  </div>
-                </div>
-              ) : null}
-            </div>
           </CollapsibleCard>
         </div>
       ) : null}
@@ -4185,123 +3559,6 @@ export default function OptimizerClient() {
             ) : null}
           </div>
         ) : null}
-      </Modal>
-
-      {/* ===== 生成策略弹窗 ===== */}
-      <Modal
-        isOpen={issuesOpen}
-        onClose={() => setIssuesOpen(false)}
-        title={translate("Generate policies for these providers")}
-        size="2xl"
-        closeOnOverlay
-        footer={
-          <div className="flex w-full items-center justify-between gap-3">
-            <span className="text-[11px] text-text-muted">
-              {translate("Checked items convert to provider-level policy rules and take effect after saving.")}
-            </span>
-            <div className="flex gap-2">
-              <Button size="sm" variant="ghost" onClick={() => setIssuesOpen(false)}>{translate("Cancel")}</Button>
-              <Button size="sm" icon="check" onClick={confirmIssues}>{translate("Confirm and generate policies")}</Button>
-            </div>
-          </div>
-        }
-      >
-        {issuesLoading ? (
-          <div className="flex items-center justify-center py-12 text-sm text-text-muted">
-            <span className="material-symbols-outlined mr-2 animate-spin text-[18px]">progress_activity</span>
-            {translate("Merging historical logs and live rate-limit state…")}
-          </div>
-        ) : issuesPayload?.providers?.length ? (
-          <div className="max-h-[65vh] overflow-y-auto pr-2 custom-scrollbar">
-            <div className="mb-3 rounded-lg border border-brand-500/20 bg-brand-500/5 px-3 py-2 text-[11px] text-brand-700 dark:text-brand-300">
-              {localizeServerMessage(issuesPayload.summary)}
-              {/* 日志窗口与归档来源：解释“最近 N 小时为什么没有历史信号”，不只给一个空列表。 */}
-              <p className="mt-1 text-text-muted">
-                {issuesPayload.newestLogAt
-                  ? translateTemplate("Log window: {window} · newest log line: {newest}", { window: issuesWindowLabel, newest: formatTime(issuesPayload.newestLogAt) })
-                  : translate("No archived log lines yet; only the live console buffer is used.")}
-              </p>
-              {/* 归档最新时间早于窗口起点时给出明确原因，避免被误判为分析失败。 */}
-              {issuesPayload.newestLogAt && issuesPayload.recentWindowStart && Date.parse(issuesPayload.newestLogAt) < Date.parse(issuesPayload.recentWindowStart) ? (
-                <p className="mt-1 text-amber-600 dark:text-amber-400">
-                  {translateTemplate("The newest log line ({newest}) is earlier than the window start ({start}); this window has no historical signals. Live rate-limit state is still merged.", {
-                    newest: formatTime(issuesPayload.newestLogAt),
-                    start: formatTime(issuesPayload.recentWindowStart),
-                  })}
-                </p>
-              ) : null}
-            </div>
-            {/* 供应商维度两列网格，避免每个供应商占一整行。 */}
-            <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
-            {issuesPayload.providers.map((providerGroup) => (
-              <div key={providerGroup.provider} className="rounded-xl border border-border bg-surface">
-                <div className="flex items-center gap-2 border-b border-border-subtle px-3 py-2">
-                  <span className="text-sm font-semibold text-text-main">{getProviderDisplayName(providerGroup.provider)}</span>
-                  <Badge tone="neutral">{providerGroup.issues.length} {translate("issues")}</Badge>
-                </div>
-                <div className="grid grid-cols-1 gap-2 p-3">
-                  {providerGroup.issues
-                    .map((issue, index) => ({ issue, index }))
-                    // 待观察(observe)建议排到最后，其余保持原有顺序稳定不变。
-                    .sort((a, b) => ((a.issue.defaultAction === "observe") ? 1 : 0) - ((b.issue.defaultAction === "observe") ? 1 : 0))
-                    .map(({ issue, index }) => {
-                    const key = `${providerGroup.provider}|${index}`;
-                    const sel = issueSelections[key] || { selected: false, action: issue.defaultAction || "avoid", weight: issue.defaultWeight || 30, priority: issue.defaultPriority || 100, cooldownSeconds: Number(issue.defaultCooldownSeconds) || 0 };
-                    const tone = issue.source === "rate_limit" ? "amber" : issue.confidence === "high" ? "green" : "neutral";
-                    return (
-                      <div key={index} className={`rounded-lg border px-3 py-2.5 ${sel.selected ? "border-brand-500/40 bg-brand-500/5" : "border-border-subtle"}`}>
-                        <div className="flex items-start gap-2">
-                          <input type="checkbox" className="mt-1 size-4 shrink-0 accent-brand-500" checked={sel.selected} onChange={(event) => toggleIssue(providerGroup.provider, index, { selected: event.target.checked })} />
-                          <div className="min-w-0 flex-1">
-                            <div className="flex flex-wrap items-center gap-1.5">
-                              <Badge tone={tone}>{translate(issue.source === "rate_limit" ? "Live rate limit" : issue.confidence === "high" ? "High confidence" : "Reference")}</Badge>
-                              <Badge>{translate(RULE_ACTIONS[issue.defaultAction]?.label) || issue.defaultAction || translate("Observe")}</Badge>
-                              {issue.source === "rate_limit" ? <Badge tone="amber">{translate("Cooling down")}</Badge> : null}
-                            </div>
-                            <p className="mt-1 text-[12px] leading-5 text-text-main">{localizeServerMessage(issue.title)}</p>
-                            {issue.summary ? <p className="mt-1 text-[11px] text-text-muted">{localizeServerMessage(issue.summary)}</p> : null}
-                            {/* 选中后可调整动作和强度 */}
-                            {sel.selected ? (
-                              <div className="mt-2 flex flex-wrap items-center gap-2">
-                                <span className="text-[11px] text-text-muted">{translate("Action:")}</span>
-                                <select className={inputClassName.replace("h-9", "h-8") + " w-auto min-w-[100px]"} value={sel.action} onChange={(event) => toggleIssue(providerGroup.provider, index, { action: event.target.value })}>
-                                  {Object.entries(RULE_ACTIONS).map(([value, meta]) => (
-                                    <option key={value} value={value}>{translate(meta.label)}</option>
-                                  ))}
-                                </select>
-                                {/* 只有 prefer/avoid 使用排序权重；限流展示按时长排除的窗口。 */}
-                                {actionUsesWeight(sel.action) ? (
-                                  <>
-                                    <span className="ml-2 text-[11px] text-text-muted">{translate("Sorting weight:")}</span>
-                                    <input type="number" min="0" max="100" aria-label={translate("Sorting weight")} className={inputClassName.replace("h-9", "h-8") + " w-20"} value={sel.weight} onChange={(event) => toggleIssue(providerGroup.provider, index, { weight: Math.max(0, Math.min(100, Number(event.target.value) || 0)) })} />
-                                  </>
-                                ) : actionUsesCooldown(sel.action) ? (
-                                  <>
-                                    <span className="ml-2 text-[11px] text-text-muted">{translate("Rate-limit window (seconds)")}</span>
-                                    <input type="number" min="0" max="2592000" aria-label={translate("Rate-limit window (seconds)")} className={inputClassName.replace("h-9", "h-8") + " w-24"} value={Math.max(0, Number(sel.cooldownSeconds) || 0)} onChange={(event) => toggleIssue(providerGroup.provider, index, { cooldownSeconds: Math.max(0, Math.min(2592000, Number(event.target.value) || 0)) })} />
-                                    <span className="text-[11px] leading-5 text-text-muted">{translate("Estimated from the live signal; 0 follows it automatically.")}</span>
-                                  </>
-                                ) : (
-                                  <span className="ml-2 text-[11px] leading-5 text-text-muted">{translate(RULE_ACTIONS[sel.action]?.description)}</span>
-                                )}
-                              </div>
-                            ) : null}
-                          </div>
-                        </div>
-                      </div>
-                    );
-                  })}
-                </div>
-              </div>
-            ))}
-            </div>
-          </div>
-        ) : (
-          <div className="rounded-xl border border-dashed border-border px-6 py-12 text-center text-xs leading-5 text-text-muted">
-            <p>{translate("No problem signals found for any provider.")}</p>
-            <p className="mt-1">{translate("Recent logs may show no clear anomaly and no live rate-limit state.")}</p>
-          </div>
-        )}
       </Modal>
 
       {dirty ? (
