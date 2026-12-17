@@ -263,10 +263,20 @@ node ./node_modules/vitest/vitest.mjs run tests/unit/console-archive.test.js tes
 - 发现并修复：`reset after 2m 47s` 与 `44s` 签名分裂（复合时长 `2m 47s`/`1h 5m` 合并为 `<dur>`，`reset after Nm Ns` 可提取 retryAfterMs）；
 - 结论：控制台日志同一失败存在 combo/auth/chat/error 多层重复行，`signature` 只应基于结构化 `errorEvent` 生成，不从控制台行派生事件，与方案一致。
 
+Phase 1 宿主层已完成（2026-12-17）：
+
+| 项 | 文件 | 结果 |
+|---|---|---|
+| 冷却策略 | `src/lib/optimizer/cooldownPolicy.js` | category 分封顶（quota 86400s 不被 900s 截断）、账号锁优先、provider+category 覆盖表读写 |
+| 规则仓储 | `src/lib/optimizer/ruleRepository.js` | `upsertRule`（ruleKey 幂等 + 版本乐观锁 + 用户规则保护 + exclude 默认 pending_review）、`archiveRule`、7 天归档冷却期、TTL/分段衰减、命中计数内存累计 + `flushHitCounters`、`listActiveErrorRules` |
+| 规则引擎运行时 | `src/lib/optimizer/ruleEngine.js` | 30s 快照缓存（刷新失败保留旧快照）、`evaluateErrorEvent`（归一化→匹配→cooldown 决策→未知入队→采样日志，fail-open） |
+| 生命周期调度 | `src/lib/optimizer/lifecycleScheduler.js`、`src/sse/services/optimizerScheduler.js` | 到期归档（candidate + error 规则 TTL/maxTtl）、衰减、命中刷盘接入每分钟 tick |
+| 测试 | `tests/unit/optimizer-rule-repository.test.js` | 8 项通过（冷却策略、覆盖配置、upsert 幂等/保护、归档冷却期、TTL/衰减、命中刷盘、evaluateErrorEvent） |
+
 剩余：
 
-- 0.7 `[ERROR_EVENT]`/`[RULE_MISS]` 写入点（依赖 Phase 1 请求路径接入；格式化/解析/采样工具已就绪）
-- Phase 1 接入 `combo.js` 前需按 `AGENTS.md` 申请 open-sse 新文件白名单确认
+- 1.2 `routeError` 接入 `combo.js` 与 COOLDOWN_SET 实际写入点（需按 `AGENTS.md` 申请 open-sse 新文件白名单确认）
+- Phase 2 AI 归纳 + 回放验证、Phase 3 手动冷启动 job、Phase 4 可视化
 
 > 边界提醒：v1.2 计划里的 `open-sse/services/errorSignature.js`、`ruleMatcher.js`、`errorRouter.js` 属于白名单外新增文件，Phase 1 接入 `combo.js` 前需按 `AGENTS.md` 单独向用户申请白名单确认。
 

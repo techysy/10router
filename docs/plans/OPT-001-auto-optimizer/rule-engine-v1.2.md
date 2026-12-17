@@ -137,7 +137,19 @@ signature = `${canonicalProvider}|${status}|${normalizedText}`
 
 ### Phase 1：实时匹配 + 生命周期
 
-1.1 匹配快照（`errorRulesByProvider` / `candidateRulesByModel`）+ 30s 刷新；1.2 `routeError` 接入 `combo.js`（需 open-sse 白名单确认）；1.3 cooldown category 分封顶；1.4 限流不写规则表；1.5 `optimizerCooldownConfig` 读取；1.6 TTL/衰减/归档调度器；1.7 退出冷却期 + `canGenerateRule`；1.8 `upsertRule`（乐观锁）；1.9 命中统计内存计数 + 30s flush；1.10 生命周期日志行；1.11 日志查看器结构化过滤。
+| # | 任务 | 状态 |
+|---|---|---|
+| 1.1 | 匹配快照 + 30s 刷新 | ✅ 2026-12-17（`ruleEngine.getRuleSnapshot`：30s 快照缓存，刷新失败保留旧快照） |
+| 1.2 | `routeError` 接入 `combo.js` | 待开发（需 open-sse 新文件白名单确认） |
+| 1.3 | cooldown category 分封顶 | ✅ 2026-12-17（`cooldownPolicy.computeCooldownMs`；quota 86400s 不被 900s 截断；账号锁优先） |
+| 1.4 | 限流不写规则表 | ✅ 设计与实现边界（限流只产生 cooldown 决策，不调用 `upsertRule`） |
+| 1.5 | `optimizerCooldownConfig` 读取/覆盖 | ✅ 2026-12-17（`getCooldownConfig` / `setCooldownConfig`，缺省回退类别默认值） |
+| 1.6 | TTL/衰减/归档调度器 | ✅ 2026-12-17（`lifecycleScheduler.expireRules/decayRules/flushRuleHitCounters`，已接入 `optimizerScheduler.tick`） |
+| 1.7 | 退出冷却期 + `canGenerateRule` | ✅ 2026-12-17（`isRuleInArchiveCooldown`；归档 7 天内同 ruleKey upsert 返回 `archive_cooldown`） |
+| 1.8 | `upsertRule`（乐观锁） | ✅ 2026-12-17（`ruleRepository.upsertRule`：ruleKey 幂等、版本乐观锁、用户规则保护、exclude 默认 pending_review） |
+| 1.9 | 命中统计内存计数 + 30s flush | ✅ 2026-12-17（内存 Map 累计 + `flushHitCounters` 批量写回，调度器每分钟触发） |
+| 1.10 | 生命周期日志行 | 部分 ✅（created/updated/archived/decayed + RULE_HIT/MISS/ERROR_EVENT 已写；COOLDOWN_SET 写入点待 1.2 接线） |
+| 1.11 | 日志查看器结构化过滤 | 待开发（Phase 4a） |
 
 ### Phase 2：AI 归纳 + 回放 + 分析模型配置
 
@@ -169,4 +181,6 @@ signature = `${canonicalProvider}|${status}|${normalizedText}`
 |---|---|---|
 | 2026-12-17 | 7 点决策落地 + commit 0：schema v6、迁移 011、repo/actions/db 备份/调度器收敛，定向测试 22 项通过 | `f754c804` |
 | 2026-12-17 | Phase 0.3/0.4/0.5：`errorSignature` 归一化+参数提取、`ruleMatcher` 简单匹配器+冲突矩阵+性能基准、未知签名队列仓储+3 路径出队；新增 2 个单测文件 13 项通过 | `33a7bfe7` |
-| 2026-12-17 | Phase 0.6：`ruleEngineLog` 7 类前缀格式化/解析 + `[RULE_HIT]` 每规则每分钟采样 + `logParser` 隔离新前缀行；单测补齐 3 项通过 | 见提交 |
+| 2026-12-17 | Phase 0.6：`ruleEngineLog` 7 类前缀格式化/解析 + `[RULE_HIT]` 每规则每分钟采样 + `logParser` 隔离新前缀行；单测补齐 3 项通过 | `c7768ccb` |
+| 2026-12-17 | Phase 0.0 真实日志样本验证 + 复合时长归一化修复 | `24fd60a0` |
+| 2026-12-17 | Phase 1 宿主层：`cooldownPolicy`、`ruleRepository`（upsert/归档/冷却期/衰减/TTL/命中计数）、`ruleEngine`（快照+evaluateErrorEvent）、调度器接入衰减与刷盘；新增 8 项单测通过 | 见提交 |
