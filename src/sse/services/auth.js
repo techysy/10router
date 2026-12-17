@@ -1059,7 +1059,18 @@ async function recordProviderCooldown({ provider, connectionId, model, status, e
   try {
     const numericStatus = Number(status) || 0;
     if (!provider) return null;
-    // 429 直接算；其余状态码必须有明确的限流/并发上限信号。
+    // 状态码白名单：只有真正的限流/频率/余额/服务不可用错误才触发供应商级冷却。
+    // 400 Bad Request / 404 Not Found / 405 Method Not Allowed 等属于客户端错误，
+    // 哪怕响应体里碰巧带 "rate limit" / "locked" 片段也不应该锁供应商。
+    // 429 频率限制、402 余额不足、401/403 授权/权限、
+    // 409 并行/资源冲突（solo_agent_parallel_limit 等 operation_in_progress）、
+    // 502/503/504 服务不可用/超时 才是合法冷却状态。
+    const isCooldownStatus = numericStatus === 429 || numericStatus === 402
+      || numericStatus === 401 || numericStatus === 403 || numericStatus === 409
+      || numericStatus === 502 || numericStatus === 503 || numericStatus === 504;
+    if (!isCooldownStatus) return null;
+    // 白名单内的状态：429 直接算；其余（402/401/403/502/503/504）必须有明确的限流/并发/余额信号文本，
+    // 避免 auth 层把偶然的 errorText 片段当成限流信号。
     const hasSignal = PROVIDER_COOLDOWN_SIGNAL_PATTERN.test(String(errorText || ""));
     if (numericStatus !== 429 && !hasSignal) return null;
     // 实时冷却关闭时不写任何冷却状态，与组合层读取同一组配置。
