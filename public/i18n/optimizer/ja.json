@@ -488,6 +488,7 @@
   "0 disables the score filter": "0 でスコアフィルターを無効化",
   "Max models per provider": "プロバイダーあたりの最大モデル数",
   "Includes the provider representative": "プロバイダー代表を含みます",
+  "Includes the provider representative; auto-expands max total models when raised high": "プロバイダー代表モデルを含み、値を大きくすると組み合わせ総数の上限も自動で拡大します",
   "Max total models": "コンボ全体の最大モデル数",
   "Hard cap on combo members": "コンボメンバーの上限",
   "Probe all models": "すべてのモデルをプローブ",
@@ -705,7 +706,7 @@
   "Model": "モデル",
   "Manual sort order (tie-breaker only)": "手動並び順（同点時のみ有効）",
   "Sort value": "並び順の値",
-  "Sort value (descending; ties keep the original order)": "並び順の値（降順、同点は元の順序を維持）",
+  "Sort value (ascending; smaller numbers rank first; ties keep the original order)": "並び順の値（昇順、数値が小さいほど優先、同値は元の順序を維持）",
   "Ascending": "昇順",
   "Descending": "降順"
 }

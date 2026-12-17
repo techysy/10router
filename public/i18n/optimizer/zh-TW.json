@@ -488,6 +488,7 @@
   "0 disables the score filter": "0 表示不按分數過濾",
   "Max models per provider": "每供應商最多模型數",
   "Includes the provider representative": "包含供應商代表",
+  "Includes the provider representative; auto-expands max total models when raised high": "包含供應商代表模型；數值調高時會自動放大組合總數上限",
   "Max total models": "組合最多模型數",
   "Hard cap on combo members": "組合成員硬上限",
   "Probe all models": "全部探測",
@@ -705,7 +706,7 @@
   "Model": "模型",
   "Manual sort order (tie-breaker only)": "手動排序（僅同分時生效）",
   "Sort value": "排序值",
-  "Sort value (descending; ties keep the original order)": "排序值（降序；同分保持原順序）",
+  "Sort value (ascending; smaller numbers rank first; ties keep the original order)": "排序值（升序，數值越小越前面；同分保持原順序）",
   "Ascending": "升序",
   "Descending": "降序"
 }
