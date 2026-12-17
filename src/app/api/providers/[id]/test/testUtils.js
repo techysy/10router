@@ -49,6 +49,7 @@ import { fetchOrcaTermBilling, refreshOrcaTermToken } from "open-sse/shared/orca
 import { fetchLobsterAIQuota, refreshLobsterAIToken } from "open-sse/shared/lobsterai/auth.js";
 import { buildAccountValidationMessage } from "open-sse/utils/error.js";
 import { fetchTeleagentDailyStatus, parseTeleagentCredential } from "@/sse/services/teleagentCheckin.js";
+import { describeTeleaiProbeError } from "@/sse/services/teleaiRuntime.js";
 
 // OAuth provider test endpoints
 const OAUTH_TEST_CONFIG = {
@@ -1683,7 +1684,7 @@ export async function testApiKeyConnection(connection, effectiveProxy = null, op
           headers: { Authorization: `Bearer ${connection.apiKey}` },
         }, effectiveProxy);
         const valid = res.ok;
-        return { valid, error: valid ? null : (res.status === 401 || res.status === 403 ? "Invalid API key" : `HTTP ${res.status}`) };
+        return { valid, error: valid ? null : describeTeleaiProbeError(res.status, await res.text()) };
       }
       case "teleagent": {
         // 门户只有 cookie 鉴权：用 checkDayTask 做只读探活（不触发领取）。

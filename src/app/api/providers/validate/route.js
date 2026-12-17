@@ -9,6 +9,7 @@ import { resolveQoderCredentials, resolveQoderModels } from "open-sse/services/q
 import { normalizeProviderId } from "@/lib/providerNormalization";
 import { resolveEndpointAuthHeaders } from "@/shared/utils/endpointAuthHeaders";
 import { fetchTeleagentDailyStatus, parseTeleagentCredential } from "@/sse/services/teleagentCheckin.js";
+import { describeTeleaiProbeError } from "@/sse/services/teleaiRuntime.js";
 
 // Probe a webSearch/webFetch provider using its searchConfig/fetchConfig.
 // Returns true if API key is accepted (status !== 401 && !== 403).
@@ -270,7 +271,9 @@ export async function POST(request) {
           });
           return NextResponse.json({
             valid: res.ok,
-            error: res.ok ? null : (res.status === 401 || res.status === 403 ? "Invalid API key" : `HTTP ${res.status}`),
+            // 开放平台错误体是 {success:false,code,httpStatus,message}，只看状态码
+            // 会丢掉“Key 为空 / 未订阅模型”这类关键信息。
+            error: res.ok ? null : describeTeleaiProbeError(res.status, await res.text()),
           });
         } catch {
           return NextResponse.json({
