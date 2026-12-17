@@ -50,6 +50,7 @@ export const TELEAGENT_PROVIDER = {
 export const TELEAI_PROVIDER_MODELS = [
   { id: "Xing4.1-Preview", name: "Xing 4.1 Preview" },
   { id: "Xing4.0-29B-A4B", name: "Xing 4.0 29B A4B" },
+  { id: "Xing4.0-29B-Intent", name: "Xing 4.0 29B Intent" },
   { id: "TeleChat3-438B-A24B", name: "TeleChat3 438B A24B" },
 ];
 
@@ -65,3 +66,8 @@ export const LOCAL_PROVIDER_MODELS = {
   [TELEAI_PROVIDER.id]: TELEAI_PROVIDER_MODELS,
   [TELEAGENT_PROVIDER.id]: TELEAGENT_PROVIDER_MODELS,
 };
+
+// /v1/models 只应暴露“真能调用”的模型。TeleAgent 目前只有门户签到/积分，
+// 没有聊天网关适配器（见 TeleAI-接入可行性评估.md §5），把它列出去只会让
+// 客户端拿到必然失败的模型 id，所以宿主侧目录里只有开放平台可进入该列表。
+export const LOCAL_CHAT_MODEL_PROVIDERS = new Set([TELEAI_PROVIDER.id]);
