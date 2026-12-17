@@ -314,10 +314,18 @@ Phase 3.6 / 4a UI 已落地（2026-12-17）：
 - 优化器首页“生成策略建议”卡片增加规则引擎入口链接。
 - 词典 `public/i18n/optimizer/{zh-CN,zh-TW,ja}.json` 补充新文案。
 
+Phase 4b 测试/回放已落地（2026-12-17）：
+
+- `src/lib/optimizer/ruleDraft.js`：用户草稿规则校验（禁止裸正则、category/action 白名单、至少一个结构化匹配条件）。
+- `POST /api/optimizer/rules/test`：单行事件测试草稿/已存规则，返回命中、归一化签名与决策（含 cooldown 计算）。
+- `POST /api/optimizer/rules/replay`：在最近日志（1h~14d，支持 provider/model 过滤）上回放草稿/已存规则，返回 verdict/matched/falsePositives/falsePositiveRate。
+- 规则引擎页新增“新建规则 / 测试器”面板：草稿表单（高风险 exclude 需显式确认）、单行测试器、草稿/已存规则批量回放；规则行新增“批量回放”按钮与回放结果展示。
+- 单测 `optimizer-rule-tester.test.js` 6 项通过。
+
 剩余：
 
 - 1.2 `routeError` 接入 `combo.js` 与 COOLDOWN_SET 实际写入点（需按 `AGENTS.md` 申请 open-sse 新文件白名单确认）
-- 2.11 分析模型配置 UI、4b 编辑/测试器（结构化创建表单 UI、单行测试器、批量回放、命中统计/误伤审计、审核队列、日志查看器新前缀过滤）
+- 2.11 分析模型配置 UI、独立命中统计/误伤审计视图、exclude pending_review 审核队列视图、日志查看器新前缀过滤
 
 > 边界提醒：v1.2 计划里的 `open-sse/services/errorSignature.js`、`ruleMatcher.js`、`errorRouter.js` 属于白名单外新增文件，Phase 1 接入 `combo.js` 前需按 `AGENTS.md` 单独向用户申请白名单确认。
 

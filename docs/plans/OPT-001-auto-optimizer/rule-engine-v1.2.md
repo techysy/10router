@@ -184,7 +184,7 @@ signature = `${canonicalProvider}|${status}|${normalizedText}`
 ### Phase 4：可视化
 
 - 4a 只读（Phase 1 后）：规则列表 ✅（API + `/dashboard/optimizer/rules` 页面：展示、详情、生命周期事件、归档）；日志联动、状态机只读视图、traceId 时间线待开发
-- 4b 编辑/测试器（Phase 2 后）：结构化表单（创建/归档 API 已备：`POST /api/optimizer/rules`、`PATCH /api/optimizer/rules/[ruleId]`；创建表单 UI 待接）、单行测试器、批量回放、命中统计与误伤审计、审核队列（UI 待开发）
+- 4b 编辑/测试器（Phase 2 后）：结构化表单 ✅（`POST /api/optimizer/rules` + 规则引擎页“新建规则/测试器”面板，高风险 exclude 需显式确认）；单行测试器 ✅（`POST /api/optimizer/rules/test` + UI 测试事件与结果 JSON）；批量回放 ✅（`POST /api/optimizer/rules/replay` 基于最近日志回放并给出 verdict/matched/误伤率 + UI 展示）；命中统计与误伤审计（列表/详情已展示 hitCount/误伤率/生命周期事件，独立审计视图待开发）；审核队列（冷启动候选批量确认已落地，exclude pending_review 规则筛选/审核视图待完善）
 
 ## 7. 验收标准（对应 `docs/验收清单.md` §7）
 
@@ -210,4 +210,5 @@ signature = `${canonicalProvider}|${status}|${normalizedText}`
 | 2026-12-17 | Phase 2.7-2.10：`analysisModelClient` 单模型/fallback + `aiInductionQuota` 配额防抖；新增 4 项单测通过 | 见提交 |
 | 2026-12-17 | Phase 3 宿主层：`analysisJobRepository`、`coldStartJob`（聚合/模板/AI/回放/慢性限流校准）、`ruleCandidateService` 确认入规则表；新增 7 项单测通过 | `f4a2b3d9` |
 | 2026-12-17 | Phase 3.5/4a API：`/api/optimizer/rules` 列表+用户创建、`/api/optimizer/rules/[ruleId]` 详情+事件+归档、`/api/optimizer/rules/jobs` 后台执行+轮询、`/api/optimizer/rules/candidates` 批量确认/驳回；冷启动 job 支持 `background=true` | `dfd2395a` |
-| 2026-12-17 | Phase 3.6/4a UI：`/dashboard/optimizer/rules` 规则引擎页（规则列表/详情/归档 + 冷启动范围/供应商/AI 开关、后台轮询、候选批量确认/驳回、未知签名与冷却校准提示）；优化器首页生成策略卡片加入口；zh-CN/zh-TW/ja 词典同步 | 见提交 |
+| 2026-12-17 | Phase 3.6/4a UI：`/dashboard/optimizer/rules` 规则引擎页（规则列表/详情/归档 + 冷启动范围/供应商/AI 开关、后台轮询、候选批量确认/驳回、未知签名与冷却校准提示）；优化器首页生成策略卡片加入口；zh-CN/zh-TW/ja 词典同步 | `ce2eb9a4` |
+| 2026-12-17 | Phase 4b 测试/回放：`ruleDraft.js` 草稿校验、`POST /api/optimizer/rules/test` 单行测试器、`POST /api/optimizer/rules/replay` 日志批量回放；规则引擎页新增新建/测试/回放面板与回放结果展示（6 项单测通过） | 见提交 |

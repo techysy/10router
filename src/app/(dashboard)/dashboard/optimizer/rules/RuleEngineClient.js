@@ -43,6 +43,18 @@ const STATUS_FILTERS = [
   { value: "", label: "All" },
 ];
 
+// 可选错误类别。
+const CATEGORIES = ["short_rate_limit", "queue", "quota_exhausted", "auth_or_forbidden", "transport", "server_error", "unknown"];
+
+// 可选动作。
+const ACTIONS = ["cooldown", "avoid", "prefer", "exclude", "excludeAll", "observe", "pause"];
+
+// 将逗号/换行分隔的文本拆成去空数组。
+function splitList(text) {
+  // 支持中英文逗号与换行分隔。
+  return String(text || "").split(/[,\n，]/).map((item) => item.trim()).filter(Boolean);
+}
+
 export default function RuleEngineClient() {
   // 语言切换重渲染触发器。
   const [, setLocaleTick] = useState(0);
@@ -76,6 +88,24 @@ export default function RuleEngineClient() {
   const [candidates, setCandidates] = useState([]);
   // 已勾选的候选 id 集合。
   const [selectedCandidateIds, setSelectedCandidateIds] = useState([]);
+  // 是否展开新建规则/测试器面板。
+  const [showCreate, setShowCreate] = useState(false);
+  // 草稿规则表单状态。
+  const [draft, setDraft] = useState({ provider: "", category: "server_error", action: "avoid", status: "", bodyContains: "", bodyNotContains: "", headerContains: "", confirm: false });
+  // 保存草稿规则中状态。
+  const [savingRule, setSavingRule] = useState(false);
+  // 单行测试事件输入。
+  const [testEvent, setTestEvent] = useState({ provider: "", status: "500", body: "" });
+  // 单行测试结果。
+  const [testResult, setTestResult] = useState(null);
+  // 单行测试执行中状态。
+  const [testing, setTesting] = useState(false);
+  // 批量回放日志范围。
+  const [replayRange, setReplayRange] = useState("3d");
+  // 批量回放结果。
+  const [replayResult, setReplayResult] = useState(null);
+  // 批量回放执行中状态。
+  const [replaying, setReplaying] = useState(false);
 
   // 监听语言切换事件，实时刷新翻译。
   useEffect(() => {
@@ -293,6 +323,87 @@ export default function RuleEngineClient() {
       .catch(() => setMessage(translate("Failed to confirm candidates")));
   };
 
+  // 构造当前草稿规则请求体。
+  const buildDraftRuleBody = () => {
+    // 解析状态码并过滤非法值。
+    const status = splitList(draft.status).map((value) => Number(value)).filter((value) => Number.isInteger(value));
+    // 返回结构化规则对象。
+    return {
+      provider: String(draft.provider || "").trim(),
+      category: draft.category,
+      action: draft.action,
+      match: {
+        status,
+        bodyContains: splitList(draft.bodyContains),
+        bodyNotContains: splitList(draft.bodyNotContains),
+        headerContains: splitList(draft.headerContains),
+      },
+    };
+  };
+
+  // 保存草稿规则（POST /api/optimizer/rules）。
+  const saveDraftRule = () => {
+    // 防重复提交。
+    if (savingRule) return;
+    setSavingRule(true);
+    setMessage("");
+    // 提交创建请求。
+    fetch("/api/optimizer/rules", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ ...buildDraftRuleBody(), confirm: draft.confirm === true }) })
+      .then((response) => response.json().then((data) => ({ ok: response.ok, data })))
+      .then(({ ok, data }) => {
+        // 成功提示并刷新列表。
+        if (ok && data.ok) {
+          setMessage(translate("Rule created"));
+          setShowCreate(false);
+          loadRules();
+        } else {
+          setMessage(data.error || translate("Failed to create rule"));
+        }
+      })
+      .catch(() => setMessage(translate("Failed to create rule")))
+      .finally(() => setSavingRule(false));
+  };
+
+  // 单行测试当前草稿规则。
+  const testDraftRule = () => {
+    // 防重复提交。
+    if (testing) return;
+    setTesting(true);
+    setTestResult(null);
+    // 构造事件输入。
+    const event = { provider: String(testEvent.provider || draft.provider || "").trim(), status: Number(testEvent.status) || 500, body: testEvent.body };
+    // 调用测试接口。
+    fetch("/api/optimizer/rules/test", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ rule: buildDraftRuleBody(), event }) })
+      .then((response) => response.json().then((data) => ({ ok: response.ok, data })))
+      .then(({ ok, data }) => {
+        // 展示结果或错误。
+        if (ok && data.ok) setTestResult(data);
+        else setMessage(data.error || translate("Failed to test rule"));
+      })
+      .catch(() => setMessage(translate("Failed to test rule")))
+      .finally(() => setTesting(false));
+  };
+
+  // 批量回放草稿或已存规则。
+  const replayRule = (ruleId) => {
+    // 防重复提交。
+    if (replaying) return;
+    setReplaying(true);
+    setReplayResult(null);
+    // 构造回放请求体。
+    const body = { ...rangeToBody(replayRange), ...(ruleId ? { ruleId } : { rule: buildDraftRuleBody() }) };
+    // 调用回放接口。
+    fetch("/api/optimizer/rules/replay", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) })
+      .then((response) => response.json().then((data) => ({ ok: response.ok, data })))
+      .then(({ ok, data }) => {
+        // 展示结果或错误。
+        if (ok && data.ok) setReplayResult({ ...data, target: ruleId || "draft" });
+        else setMessage(data.error || translate("Failed to replay rule"));
+      })
+      .catch(() => setMessage(translate("Failed to replay rule")))
+      .finally(() => setReplaying(false));
+  };
+
   // 计算 TTL 剩余文本。
   const formatRemaining = (rule) => {
     // 时间戳尚未初始化时返回占位符。
@@ -355,7 +466,63 @@ export default function RuleEngineClient() {
               ))}
             </select>
             <Button size="sm" variant="outline" onClick={loadRules} loading={loadingRules}>{translate("Refresh")}</Button>
+            <Button size="sm" variant={showCreate ? "outline" : "primary"} onClick={() => setShowCreate((value) => !value)} className="ml-auto">{translate("New Rule / Tester")}</Button>
           </div>
+
+          {/* 新建规则 + 单行测试器 + 批量回放面板 */}
+          {showCreate ? (
+            <div className="mt-3 space-y-3 rounded-lg border border-border-subtle bg-surface-1 p-3">
+              <div className="text-xs font-medium text-text-muted">{translate("Rule draft")}</div>
+              {/* 草稿规则字段 */}
+              <div className="grid gap-2 md:grid-cols-3">
+                <input className={inputClassName} placeholder={translate("Provider")} value={draft.provider} onChange={(event) => setDraft((prev) => ({ ...prev, provider: event.target.value }))} />
+                <select className={inputClassName} value={draft.category} onChange={(event) => setDraft((prev) => ({ ...prev, category: event.target.value }))}>
+                  {CATEGORIES.map((item) => (<option key={item} value={item}>{item}</option>))}
+                </select>
+                <select className={inputClassName} value={draft.action} onChange={(event) => setDraft((prev) => ({ ...prev, action: event.target.value }))}>
+                  {ACTIONS.map((item) => (<option key={item} value={item}>{item}</option>))}
+                </select>
+                <input className={inputClassName} placeholder={translate("Status codes (comma separated)")} value={draft.status} onChange={(event) => setDraft((prev) => ({ ...prev, status: event.target.value }))} />
+                <input className={inputClassName} placeholder={translate("Body contains (comma separated)")} value={draft.bodyContains} onChange={(event) => setDraft((prev) => ({ ...prev, bodyContains: event.target.value }))} />
+                <input className={inputClassName} placeholder={translate("Body must not contain (comma separated)")} value={draft.bodyNotContains} onChange={(event) => setDraft((prev) => ({ ...prev, bodyNotContains: event.target.value }))} />
+                <input className={inputClassName} placeholder={translate("Header contains (comma separated)")} value={draft.headerContains} onChange={(event) => setDraft((prev) => ({ ...prev, headerContains: event.target.value }))} />
+                {/* 高风险动作需要显式确认 */}
+                {draft.action === "exclude" || draft.action === "excludeAll" ? (
+                  <label className="flex items-center gap-2 text-xs text-text-muted">
+                    <input type="checkbox" checked={draft.confirm === true} onChange={(event) => setDraft((prev) => ({ ...prev, confirm: event.target.checked }))} />
+                    {translate("Confirm high-risk exclude action")}
+                  </label>
+                ) : null}
+              </div>
+              <div className="flex flex-wrap items-center gap-2">
+                <Button size="sm" variant="primary" loading={savingRule} onClick={saveDraftRule}>{translate("Save Rule")}</Button>
+                <Button size="sm" variant="outline" loading={replaying} onClick={() => replayRule(null)}>{translate("Batch Replay")}</Button>
+                <select className={inputClassName} value={replayRange} onChange={(event) => setReplayRange(event.target.value)}>
+                  {RANGES.map((item) => (<option key={item.value} value={item.value}>{translate(item.label)}</option>))}
+                </select>
+              </div>
+
+              {/* 单行测试器 */}
+              <div className="border-t border-border-subtle/60 pt-2">
+                <div className="text-xs font-medium text-text-muted">{translate("Test event")}</div>
+                <div className="mt-1 grid gap-2 md:grid-cols-4">
+                  <input className={inputClassName} placeholder={translate("Provider")} value={testEvent.provider} onChange={(event) => setTestEvent((prev) => ({ ...prev, provider: event.target.value }))} />
+                  <input className={inputClassName} placeholder="status" value={testEvent.status} onChange={(event) => setTestEvent((prev) => ({ ...prev, status: event.target.value }))} />
+                  <input className={`${inputClassName} md:col-span-2`} placeholder="body / error message" value={testEvent.body} onChange={(event) => setTestEvent((prev) => ({ ...prev, body: event.target.value }))} />
+                </div>
+                <div className="mt-2 flex items-center gap-2">
+                  <Button size="sm" variant="outline" loading={testing} onClick={testDraftRule}>{testing ? translate("Testing…") : translate("Test Rule")}</Button>
+                  {testResult ? (
+                    <span className="text-xs text-text-muted">{translate("Matched")}: {String(testResult.matched)} · {testResult.signature} {testResult.decision ? `· ${testResult.decision.action}` : ""}</span>
+                  ) : null}
+                </div>
+                {testResult ? (
+                  <pre className="mt-2 max-h-40 overflow-auto rounded border border-border-subtle bg-surface-2/40 p-2 text-[11px]">{pretty({ matched: testResult.matched, decision: testResult.decision, signature: testResult.signature, normalized: testResult.normalized?.extracted })}</pre>
+                ) : null}
+              </div>
+            </div>
+          ) : null}
+
           {/* 规则表格 */}
           <div className="mt-3 overflow-x-auto">
             <table className="w-full text-left text-xs text-text-main">
@@ -390,6 +557,7 @@ export default function RuleEngineClient() {
                     <td className="px-2 py-1">
                       <div className="flex gap-1">
                         <Button size="xs" variant="outline" onClick={() => toggleRuleDetail(rule.ruleId)}>{translate("Rule details")}</Button>
+                        <Button size="xs" variant="outline" loading={replaying} onClick={() => replayRule(rule.ruleId)}>{translate("Batch Replay")}</Button>
                         {rule.status !== "archived" ? (
                           <Button size="xs" variant="danger" onClick={() => archiveRule(rule.ruleId)}>{translate("Archive")}</Button>
                         ) : null}
@@ -433,6 +601,24 @@ export default function RuleEngineClient() {
               </tbody>
             </table>
           </div>
+
+          {/* 批量回放结果 */}
+          {replayResult ? (
+            <div className="mt-3 rounded-lg border border-border-subtle bg-surface-1 p-2 text-xs">
+              <div className="flex items-center justify-between">
+                <span className="font-medium text-text-muted">{translate("Replay result")}</span>
+                <Button size="xs" variant="ghost" onClick={() => setReplayResult(null)}>{translate("Close")}</Button>
+              </div>
+              <div className="mt-1 flex flex-wrap gap-3 text-text-main">
+                <span>{translate("Verdict")}: {replayResult.replay?.verdict || "-"}</span>
+                <span>{translate("Matched")}: {replayResult.replay?.matched ?? 0}</span>
+                <span>{translate("False positives")}: {replayResult.replay?.falsePositives ?? 0}</span>
+                <span>{translate("False positive rate")}: {replayResult.replay?.falsePositiveRate != null ? `${Math.round(replayResult.replay.falsePositiveRate * 100)}%` : "-"}</span>
+                <span>{translate("Total events")}: {replayResult.normalizedEvents ?? replayResult.totalEvents ?? 0}</span>
+                {replayResult.replay?.reason ? <span>reason: {replayResult.replay.reason}</span> : null}
+              </div>
+            </div>
+          ) : null}
         </section>
       ) : (
         /* 冷启动候选 tab */
