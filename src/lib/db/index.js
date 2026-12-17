@@ -97,10 +97,9 @@ export {
   DEFAULT_AUTO_OPTIMIZER, normalizeAutoOptimizer,
 } from "./repos/settingsRepo.js";
 
-// Optimizer rule engine: unknown signature queue
+// Optimizer rule engine: unknown signature audit
 export {
-  UNKNOWN_DEQUEUE_RULES, upsertUnknownSignature, getUnknownSignature, listUnknownSignatures,
-  markUnknownSignatureStatus, isDequeueReady, listDequeueReadySignatures,
+  upsertUnknownSignature, getUnknownSignature, listUnknownSignatures,
 } from "./repos/unknownSignaturesRepo.js";
 
 // Export/import full DB
@@ -191,12 +190,6 @@ export async function exportDb() {
       paramsJson: parseJson(r.paramsJson, null),
       statsJson: parseJson(r.statsJson, null),
     })),
-    optimizerRuleCandidates: db.all(`SELECT * FROM optimizerRuleCandidates`).map((r) => ({
-      ...r,
-      matchJson: parseJson(r.matchJson, null),
-      extractJson: parseJson(r.extractJson, null),
-      replayJson: parseJson(r.replayJson, null),
-    })),
     // 分析记录为可审计数据，随配置备份导出。
     optimizerAnalysisRecords: db.all(`SELECT * FROM optimizerAnalysisRecords`),
   };
@@ -219,7 +212,6 @@ const OPTIMIZER_IMPORT_COLUMNS = {
   optimizerErrorEvents: ["eventId", "traceId", "requestId", "provider", "model", "statusCode", "rawLine", "signature", "matchedRuleId", "category", "confidence", "extractedJson", "decisionJson", "createdAt"],
   optimizerRuleEvents: ["id", "ruleId", "eventType", "payloadJson", "createdAt"],
   optimizerAnalysisJobs: ["jobId", "paramsJson", "status", "statsJson", "startedAt", "finishedAt", "createdBy"],
-  optimizerRuleCandidates: ["candidateId", "jobId", "provider", "category", "action", "matchJson", "extractJson", "source", "confidence", "replayJson", "status", "createdAt"],
   optimizerAnalysisRecords: ["id", "source", "jobId", "traceId", "requestId", "entryId", "entryFingerprint", "provider", "model", "statusCode", "signature", "rawLine", "stage", "result", "reason", "ruleId", "category", "action", "aiModel", "promptTokens", "completionTokens", "durationMs", "createdAt"],
 };
 
@@ -355,10 +347,6 @@ export async function importDb(payload) {
     if (Array.isArray(payload.optimizerAnalysisJobs)) {
       db.run(`DELETE FROM optimizerAnalysisJobs`);
       restoreOptimizerBackupRows(db, "optimizerAnalysisJobs", payload.optimizerAnalysisJobs, new Set(["paramsJson", "statsJson"]));
-    }
-    if (Array.isArray(payload.optimizerRuleCandidates)) {
-      db.run(`DELETE FROM optimizerRuleCandidates`);
-      restoreOptimizerBackupRows(db, "optimizerRuleCandidates", payload.optimizerRuleCandidates, new Set(["matchJson", "extractJson", "replayJson"]));
     }
     // 分析记录：旧备份不含该数组时保留现有记录不动。
     if (Array.isArray(payload.optimizerAnalysisRecords)) {

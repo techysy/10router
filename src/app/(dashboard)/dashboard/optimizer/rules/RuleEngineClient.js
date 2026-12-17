@@ -1,6 +1,6 @@
 "use client";
 
-// 规则引擎面板：规则列表/详情/归档 + 手动冷启动 job（范围选择、候选确认、未知签名提示）。
+// 规则引擎面板：规则列表/详情/归档 + 手动历史分析 job（范围选择、任务统计）。
 import { useCallback, useEffect, useState } from "react";
 import Link from "next/link";
 import Button from "@/shared/components/Button";
@@ -59,7 +59,7 @@ function splitList(text) {
 export default function RuleEngineClient() {
   // 语言切换重渲染触发器。
   const [, setLocaleTick] = useState(0);
-  // 当前 tab：rules / candidates。
+  // 当前 tab：rules / history / audit / trace / records。
   const [tab, setTab] = useState("rules");
   // 规则列表数据。
   const [rules, setRules] = useState([]);
@@ -85,10 +85,6 @@ export default function RuleEngineClient() {
   const [activeJobId, setActiveJobId] = useState(null);
   // 最近一次任务对象。
   const [job, setJob] = useState(null);
-  // 最近一次任务的候选列表。
-  const [candidates, setCandidates] = useState([]);
-  // 已勾选的候选 id 集合。
-  const [selectedCandidateIds, setSelectedCandidateIds] = useState([]);
   // 是否展开新建规则/测试器面板。
   const [showCreate, setShowCreate] = useState(false);
   // 草稿规则表单状态。
@@ -274,17 +270,14 @@ export default function RuleEngineClient() {
     let timer = null;
     // 轮询函数。
     const poll = () => {
-      // 查询任务详情与候选。
+      // 查询任务详情。
       fetch(`/api/optimizer/rules/jobs?jobId=${encodeURIComponent(activeJobId)}`)
         .then((response) => response.json())
         .then((data) => {
           // 已停止时忽略结果。
           if (stopped) return;
-          // 更新任务与候选。
-          if (data.job) {
-            setJob(data.job);
-            setCandidates(Array.isArray(data.candidates) ? data.candidates : []);
-          }
+          // 更新任务。
+          if (data.job) setJob(data.job);
           // 仍在运行则继续轮询。
           if (data.job && data.job.status === "running") {
             timer = setTimeout(poll, 1500);
@@ -312,11 +305,8 @@ export default function RuleEngineClient() {
     };
   }, [activeJobId, loadRules]);
 
-  // 设置活动 job 并清空旧候选与勾选。
+  // 设置活动 job。
   const setJobIdAndClear = (jobId) => {
-    // 清空候选和勾选状态。
-    setCandidates([]);
-    setSelectedCandidateIds([]);
     // 记录任务并开始轮询。
     setActiveJobId(jobId);
   };
@@ -387,47 +377,6 @@ export default function RuleEngineClient() {
   };
 
   // 勾选/取消勾选候选。
-  const toggleCandidate = (candidateId) => {
-    // 已勾选则移除，否则追加。
-    setSelectedCandidateIds((prev) => (prev.includes(candidateId) ? prev.filter((id) => id !== candidateId) : [...prev, candidateId]));
-  };
-
-  // 全选/清空 pending 候选。
-  const toggleSelectAll = () => {
-    // 只允许勾选 pending 候选。
-    const pendingIds = candidates.filter((item) => item.status === "pending").map((item) => item.candidateId);
-    // 全部已选时清空，否则全选。
-    setSelectedCandidateIds((prev) => (prev.length >= pendingIds.length ? [] : pendingIds));
-  };
-
-  // 批量确认或驳回候选。
-  const confirmCandidates = (action) => {
-    // 无勾选时直接返回。
-    if (!selectedCandidateIds.length) return;
-    // 提交批量处理请求。
-    fetch("/api/optimizer/rules/candidates", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ ids: selectedCandidateIds, action }) })
-      .then((response) => response.json().then((data) => ({ ok: response.ok, data })))
-      .then(({ ok, data }) => {
-        // 成功提示并刷新候选与规则列表。
-        if (ok) {
-          setMessage(translate("Candidates confirmed"));
-          setSelectedCandidateIds([]);
-          // 重新拉取当前 job 的候选。
-          if (job?.jobId) {
-            fetch(`/api/optimizer/rules/candidates?jobId=${encodeURIComponent(job.jobId)}`)
-              .then((response) => response.json())
-              .then((list) => setCandidates(Array.isArray(list.candidates) ? list.candidates : []))
-              .catch(() => {});
-          }
-          // 刷新规则列表。
-          loadRules();
-        } else {
-          setMessage(data.error || translate("Failed to confirm candidates"));
-        }
-      })
-      .catch(() => setMessage(translate("Failed to confirm candidates")));
-  };
-
   // 构造当前草稿规则请求体。
   const buildDraftRuleBody = () => {
     // 解析状态码并过滤非法值。
@@ -567,7 +516,7 @@ export default function RuleEngineClient() {
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div>
           <h1 className="text-lg font-semibold text-text-main">{translate("Rule Engine")}</h1>
-          <p className="text-xs text-text-muted">{translate("Real-time rule matching, cold-start rule candidates and rule lifecycle management.")}</p>
+          <p className="text-xs text-text-muted">{translate("Real-time rule matching, manual history analysis and rule lifecycle management.")}</p>
         </div>
         <Link href="/dashboard/optimizer" className="text-xs text-brand hover:underline">
           ← {translate("Back to Optimizer")}
@@ -580,7 +529,7 @@ export default function RuleEngineClient() {
       {/* Tab 切换 */}
       <div className="flex gap-2">
         <Button size="sm" variant={tab === "rules" ? "primary" : "outline"} onClick={() => setTab("rules")}>{translate("Rules")}</Button>
-        <Button size="sm" variant={tab === "candidates" ? "primary" : "outline"} onClick={() => setTab("candidates")}>{translate("Cold-start Candidates")}</Button>
+        <Button size="sm" variant={tab === "history" ? "primary" : "outline"} onClick={() => setTab("history")}>{translate("History Analysis")}</Button>
         <Button size="sm" variant={tab === "audit" ? "primary" : "outline"} onClick={() => setTab("audit")}>{translate("Audit & Review")}</Button>
         <Button size="sm" variant={tab === "trace" ? "primary" : "outline"} onClick={() => setTab("trace")}>{translate("Trace Timeline")}</Button>
         <Button size="sm" variant={tab === "records" ? "primary" : "outline"} onClick={() => setTab("records")}>{translate("Analysis Records")}</Button>
@@ -776,8 +725,8 @@ export default function RuleEngineClient() {
             </div>
           ) : null}
         </section>
-      ) : tab === "candidates" ? (
-        /* 冷启动候选 tab */
+      ) : tab === "history" ? (
+        /* 手动历史分析 tab：唯一的历史日志入口，不产出待确认候选 */
         <section className="space-y-3 rounded-xl border border-border-subtle bg-surface-2/40 p-3">
           {/* 范围与 AI 开关 */}
           <div className="flex flex-wrap items-end gap-3">
@@ -805,69 +754,19 @@ export default function RuleEngineClient() {
           {/* 任务状态与统计 */}
           {job ? (
             <div className="rounded-lg border border-border-subtle bg-surface-1 p-2 text-xs text-text-muted">
-              <div>{translate("Status")}: {translate(job.status || "-")} · {translate("Candidates")}: {candidates.length}</div>
+              <div>{translate("Status")}: {translate(job.status || "-")}</div>
               {stats ? (
                 <div className="mt-1 flex flex-wrap gap-3">
                   <span>{translate("Total events")}: {stats.totalEvents ?? 0}</span>
                   <span>{translate("Distinct signatures")}: {stats.distinctSignatures ?? 0}</span>
-                  <span>{translate("Passed")}: {stats.passed ?? 0}</span>
+                  <span>{translate("Template rules")}: {stats.templateRules ?? 0}</span>
+                  <span>{translate("AI rules")}: {stats.aiRules ?? 0}</span>
+                  <span>{translate("Cooldown rules")}: {stats.cooldownRules ?? 0}</span>
                   <span>{translate("Rejected")}: {stats.rejected ?? 0}</span>
-                  <span>{translate("Cooldown only")}: {stats.cooldownOnly ?? 0}</span>
                 </div>
               ) : null}
             </div>
           ) : null}
-
-          {/* 候选批量操作 */}
-          {candidates.length ? (
-            <div className="flex flex-wrap items-center gap-2">
-              <Button size="sm" variant="outline" onClick={toggleSelectAll}>{translate("Select")}</Button>
-              <Button size="sm" variant="primary" disabled={!selectedCandidateIds.length} onClick={() => confirmCandidates("approve")}>{translate("Approve selected")}</Button>
-              <Button size="sm" variant="danger" disabled={!selectedCandidateIds.length} onClick={() => confirmCandidates("reject")}>{translate("Reject selected")}</Button>
-            </div>
-          ) : null}
-
-          {/* 候选表格 */}
-          <div className="overflow-x-auto">
-            <table className="w-full text-left text-xs text-text-main">
-              <thead className="text-text-muted">
-                <tr>
-                  <th className="px-2 py-1"> </th>
-                  <th className="px-2 py-1">{translate("Provider")}</th>
-                  <th className="px-2 py-1">{translate("Category")}</th>
-                  <th className="px-2 py-1">{translate("Action")}</th>
-                  <th className="px-2 py-1">{translate("Source")}</th>
-                  <th className="px-2 py-1">{translate("Hits")}</th>
-                  <th className="px-2 py-1">{translate("False positive rate")}</th>
-                  <th className="px-2 py-1">{translate("Status")}</th>
-                </tr>
-              </thead>
-              <tbody>
-                {candidates.length === 0 ? (
-                  <tr><td colSpan={8} className="px-2 py-4 text-center text-text-muted">{translate("No candidates yet. Select a log range and start a rule analysis job.")}</td></tr>
-                ) : candidates.map((candidate) => {
-                  // 仅 pending 候选可勾选确认。
-                  const selectable = candidate.status === "pending";
-                  // 回放命中与误伤率。
-                  const replay = candidate.replay || {};
-                  return (
-                    <tr key={candidate.candidateId} className="border-t border-border-subtle/50">
-                      <td className="px-2 py-1">
-                        <input type="checkbox" disabled={!selectable} checked={selectedCandidateIds.includes(candidate.candidateId)} onChange={() => toggleCandidate(candidate.candidateId)} />
-                      </td>
-                      <td className="px-2 py-1">{candidate.provider || "-"}</td>
-                      <td className="px-2 py-1">{candidate.category || "-"}</td>
-                      <td className="px-2 py-1">{candidate.action || "-"}</td>
-                      <td className="px-2 py-1">{candidate.source || "-"}</td>
-                      <td className="px-2 py-1">{replay.matched ?? "-"}</td>
-                      <td className="px-2 py-1">{replay.falsePositiveRate != null ? `${Math.round(replay.falsePositiveRate * 100)}%` : "-"}</td>
-                      <td className="px-2 py-1">{translate(candidate.status === "cooldown_only" ? "Cooldown only" : candidate.status || "-")}</td>
-                    </tr>
-                  );
-                })}
-              </tbody>
-            </table>
-          </div>
 
           {/* 范围外未覆盖签名提示 */}
           {stats?.unknownSignatures?.length ? (
@@ -881,10 +780,10 @@ export default function RuleEngineClient() {
             </div>
           ) : null}
 
-          {/* 限流类只做 cooldown 校准提示 */}
+          {/* 慢性限流校准提示 */}
           {stats?.cooldownCalibrations?.length ? (
             <div className="rounded-lg border border-border-subtle bg-surface-1 p-2">
-              <div className="text-xs font-medium text-text-muted">{translate("Cooldown-only rate-limit signals (no persistent rules created)")}</div>
+              <div className="text-xs font-medium text-text-muted">{translate("Chronic rate-limit cooldown calibration")}</div>
               <ul className="mt-1 space-y-1 text-[11px] text-text-main">
                 {stats.cooldownCalibrations.map((item) => (
                   <li key={`${item.provider}-${item.category}`}>{item.provider} · {item.category} · baseSeconds={item.baseSeconds}</li>

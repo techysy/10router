@@ -1,31 +1,28 @@
-// 冷启动手动 job API：创建任务（后台执行）、查询任务与候选列表。
+// 冷启动手动 job API：创建任务（后台执行）、查询任务状态。
 import path from "node:path";
 import { NextResponse } from "next/server";
 import { getDataDir } from "@/lib/dataDir.js";
 import { getSettings } from "@/lib/db/repos/settingsRepo.js";
 import { getConsoleLogEntries } from "@/lib/consoleLogBuffer.js";
 import { runColdStartJob } from "@/lib/optimizer/coldStartJob.js";
-import { listAnalysisJobs, getAnalysisJob, listRuleCandidates } from "@/lib/optimizer/analysisJobRepository.js";
+import { listAnalysisJobs, getAnalysisJob } from "@/lib/optimizer/analysisJobRepository.js";
 
-// 强制按请求读取最新数据，不缓存任务与候选。
+// 强制按请求读取最新数据，不缓存任务。
 export const dynamic = "force-dynamic";
 
-// GET：列出最近 job；传 jobId 时返回任务详情与候选列表。
+// GET：列出最近 job；传 jobId 时返回任务详情。
 export async function GET(request) {
   try {
     // 解析查询参数。
     const { searchParams } = new URL(request.url);
     const jobId = searchParams.get("jobId");
-    // 指定 jobId：返回详情 + 候选。
+    // 指定 jobId：返回详情。
     if (jobId) {
       // 查询任务。
       const job = await getAnalysisJob(jobId);
       if (!job) return NextResponse.json({ error: "任务不存在" }, { status: 404 });
-      // 查询该任务候选（可按状态过滤）。
-      const status = searchParams.get("status") || undefined;
-      const candidates = await listRuleCandidates({ jobId, status, limit: searchParams.get("limit") });
-      // 返回详情与候选。
-      return NextResponse.json({ job, candidates });
+      // 返回详情。
+      return NextResponse.json({ job });
     }
     // 无 jobId：返回最近任务列表。
     const jobs = await listAnalysisJobs({ limit: searchParams.get("limit") });

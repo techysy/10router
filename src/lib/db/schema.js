@@ -384,26 +384,6 @@ export const TABLES = {
       "CREATE INDEX IF NOT EXISTS idx_analysis_jobs_status ON optimizerAnalysisJobs(status, startedAt)",
     ],
   },
-  // 规则候选表：job 产出、等待用户确认启用的候选规则。
-  optimizerRuleCandidates: {
-    columns: {
-      candidateId: "TEXT PRIMARY KEY",
-      jobId: "TEXT",
-      provider: "TEXT",
-      category: "TEXT",
-      action: "TEXT",
-      matchJson: "TEXT",
-      extractJson: "TEXT",
-      source: "TEXT",
-      confidence: "REAL",
-      replayJson: "TEXT",
-      status: "TEXT DEFAULT 'pending'",
-      createdAt: "TEXT NOT NULL",
-    },
-    indexes: [
-      "CREATE INDEX IF NOT EXISTS idx_rule_candidates_job ON optimizerRuleCandidates(jobId, status)",
-    ],
-  },
   // 分析记录表：逐条日志/签名的分析结果与未分析原因，支持按 job/trace/签名查询。
   optimizerAnalysisRecords: {
     columns: {
