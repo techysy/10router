@@ -1,4 +1,9 @@
 {
+  "Analysis fallback models": "分析フォールバックモデル",
+  "Comma-separated models tried in order when the primary analysis model fails. Up to 5 models.": "主分析モデルが失敗した際に順に試すフォールバックモデル（カンマ区切り、最大 5 個）。",
+  "e.g. provider/model-a, provider/model-b": "例: provider/model-a, provider/model-b",
+  "Analysis request timeout (ms)": "分析リクエストのタイムアウト（ms）",
+  "Per-attempt timeout for the analysis model. 0 uses the default 20000 ms; range 1000-120000 ms.": "分析モデルの 1 回の試行タイムアウト。0 は既定の 20000 ms、範囲は 1000-120000 ms。",
   "Rule Engine": "ルールエンジン",
   "New Rule / Tester": "新規ルール / テスター",
   "Rule draft": "ルール草案",

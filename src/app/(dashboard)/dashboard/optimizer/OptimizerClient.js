@@ -1375,6 +1375,16 @@ export default function OptimizerClient() {
     setSettings((current) => ({ ...current, [key]: value }));
   };
 
+  // 修改分析模型配置（主模型 / fallback 顺序 / 超时）。
+  const updateAnalysisModel = (patch) => {
+    setSettings((current) => {
+      // 读取当前分析模型配置，缺失时按默认结构初始化。
+      const currentModel = current.analysisModel && typeof current.analysisModel === "object" ? current.analysisModel : { model: "", fallbackOrder: [], timeoutMs: 0 };
+      // 合并补丁并返回新设置对象。
+      return { ...current, analysisModel: { ...currentModel, ...patch } };
+    });
+  };
+
   // 修改单条规则的部分字段。
   const updateRule = (id, patch) => {
     const rules = (settings.rules || []).map((rule) => {
@@ -2619,9 +2629,34 @@ export default function OptimizerClient() {
                     <input
                       list="optimizer-router-model-options"
                       className={inputClassName}
-                      value={settings.routerModel || ""}
-                      onChange={(event) => updateSetting("routerModel", event.target.value)}
+                      value={settings.analysisModel?.model || settings.routerModel || ""}
+                      onChange={(event) => updateAnalysisModel({ model: event.target.value })}
                       placeholder={translate("e.g. provider/model, or leave empty")}
+                    />
+                  </Field>
+                  <Field label={translate("Analysis fallback models")} hint={translate("Comma-separated models tried in order when the primary analysis model fails. Up to 5 models.")}>
+                    <input
+                      key={(settings.analysisModel?.fallbackOrder || []).join(",")}
+                      className={inputClassName}
+                      defaultValue={(settings.analysisModel?.fallbackOrder || []).join(", ")}
+                      placeholder={translate("e.g. provider/model-a, provider/model-b")}
+                      onBlur={(event) => {
+                        // 拆分逗号/换行并去空白。
+                        const list = String(event.target.value || "").split(/[,\n，]/).map((item) => item.trim()).filter(Boolean);
+                        // 去重并限制最多 5 个。
+                        updateAnalysisModel({ fallbackOrder: [...new Set(list)].slice(0, 5) });
+                      }}
+                    />
+                  </Field>
+                  <Field label={translate("Analysis request timeout (ms)")} hint={translate("Per-attempt timeout for the analysis model. 0 uses the default 20000 ms; range 1000-120000 ms.")}>
+                    <input
+                      type="number"
+                      min="0"
+                      max="120000"
+                      className={inputClassName}
+                      value={settings.analysisModel?.timeoutMs || 0}
+                      onChange={(event) => updateAnalysisModel({ timeoutMs: Number(event.target.value) || 0 })}
+                      onBlur={() => updateAnalysisModel({ timeoutMs: Math.min(120000, Math.max(0, Number(settings.analysisModel?.timeoutMs) || 0)) })}
                     />
                   </Field>
                   <Field label={translate("Scheduled analysis interval")} hint={translate("Default 360 minutes (6 hours); minimum 15 minutes, maximum 10080 minutes (7 days). Longer intervals consume fewer tokens.")}>
