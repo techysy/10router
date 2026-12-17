@@ -1,0 +1,169 @@
+// 验证错误签名归一化、参数提取、结构化匹配器和冲突优先级矩阵（Phase 0 0.3/0.4）。
+import { describe, expect, it } from "vitest";
+import {
+  normalizeErrorSignature,
+  normalizeErrorText,
+  extractRetryAfterMs,
+  extractResetAtMs,
+  extractAccountLockMs,
+} from "@/lib/optimizer/errorSignature.js";
+import { matchRule, matchRules, resolveBestRule } from "@/lib/optimizer/ruleMatcher.js";
+
+describe("errorSignature", () => {
+  it("同一文案不同 req_id 归一成同一签名，缺少 req_id 时签名不同", () => {
+    // 两个仅 req_id 不同的样本。
+    const first = normalizeErrorSignature({ provider: "loomy", status: 429, rawText: "模型服务当前繁忙 req_id=abc123" });
+    const second = normalizeErrorSignature({ provider: "loomy", status: 429, rawText: "模型服务当前繁忙 req_id=xyz789" });
+    // req_id 被剥离，签名一致。
+    expect(first.signature).toBe(second.signature);
+    expect(first.signature).toMatch(/^loomy\|429\|模型服务当前繁忙 req_id=<id>$/);
+    // 没有 req_id 的样本签名不同。
+    const bare = normalizeErrorSignature({ provider: "loomy", status: 429, rawText: "模型服务当前繁忙" });
+    expect(bare.signature).not.toBe(first.signature);
+  });
+
+  it("剥离 UUID、时间戳、URL、数字和时长，并截断到 200 字符", () => {
+    // 混合变量文本。
+    const text = normalizeErrorText("Error at 2026-12-17T10:23:45Z https://api.example.com/v1?x=1 id=550e8400-e29b-41d4-a716-446655440000 wait 30s code 500");
+    // 变量全部替换为占位符。
+    expect(text).toContain("<ts>");
+    expect(text).toContain("<url>");
+    expect(text).toContain("<uuid>");
+    expect(text).toContain("<dur>");
+    expect(text).toContain("<n>");
+    // 超长文本截断。
+    expect(normalizeErrorText("a".repeat(500)).length).toBe(200);
+  });
+
+  it("中文与英文错误文案不跨语言归一", () => {
+    // 中文样本。
+    const zh = normalizeErrorSignature({ provider: "loomy", status: 429, rawText: "服务繁忙" });
+    // 英文样本。
+    const en = normalizeErrorSignature({ provider: "loomy", status: 429, rawText: "service busy" });
+    // 两个签名不同，靠模板或 AI 归纳统一类别。
+    expect(zh.signature).not.toBe(en.signature);
+  });
+
+  it("Retry-After 不进入签名，但提取为毫秒", () => {
+    // 带 Retry-After 头的 429 事件。
+    const result = normalizeErrorSignature({ provider: "loomy", status: 429, headers: { "Retry-After": "1800" }, rawText: "too many requests" });
+    // 签名不包含 1800。
+    expect(result.signature).not.toContain("1800");
+    // 提取为 1800 秒。
+    expect(result.extracted.retryAfterMs).toBe(1800000);
+    // 数字形式的 body.retry_after 同样生效。
+    expect(extractRetryAfterMs({ body: { retry_after: 5 } })).toBe(5000);
+    // 文案“3 分钟后重试”解析为 180 秒。
+    expect(extractRetryAfterMs({ rawText: "请 3 分钟后重试" })).toBe(180000);
+  });
+
+  it("提取 reset_at 与 accountLockMs 参数", () => {
+    // ISO 时间与 epoch 都能解析为绝对毫秒。
+    expect(extractResetAtMs({ body: { reset_at: "2026-12-18T00:00:00Z" } })).toBe(Date.parse("2026-12-18T00:00:00Z"));
+    expect(extractResetAtMs({ body: { reset_at: 1797580000 } })).toBe(1797580000 * 1000);
+    // 账号锁字段直接读取毫秒。
+    expect(extractAccountLockMs({ body: { accountLockMs: 60000 } })).toBe(60000);
+    // 缺失时返回 0。
+    expect(extractAccountLockMs({})).toBe(0);
+  });
+
+  it("provider 经 canonicalProviderId 归一化", () => {
+    // 别名泛化为正式供应商 id。
+    const result = normalizeErrorSignature({ provider: "loomy", status: 500, rawText: "boom" });
+    // 合法 provider 保留自身 id。
+    expect(result.providerCanonical).toBe("loomy");
+    // 空 provider 回退 unknown。
+    expect(normalizeErrorSignature({ status: 500, rawText: "boom" }).providerCanonical).toBe("unknown");
+  });
+});
+
+describe("ruleMatcher", () => {
+  it("结构化条件全部满足才命中", () => {
+    // 事件：429 + 服务繁忙 + 特定请求头。
+    const event = {
+      providerCanonical: "loomy",
+      status: 429,
+      normalizedText: "模型服务当前繁忙",
+      headers: { "x-ratelimit-remaining": "0" },
+    };
+    // 完整匹配条件的规则。
+    const rule = {
+      ruleId: "r1",
+      provider: "loomy",
+      namespace: "auto",
+      matchJson: { status: [429], bodyContains: ["服务当前繁忙"], bodyNotContains: ["余额不足"], headerContains: ["x-ratelimit-remaining: 0"] },
+    };
+    // 命中。
+    expect(matchRule(rule, event)).toBe(true);
+    // 供应商不同不命中。
+    expect(matchRule({ ...rule, provider: "other" }, event)).toBe(false);
+    // 状态不同不命中。
+    expect(matchRule({ ...rule, matchJson: { status: [500] } }, event)).toBe(false);
+    // bodyNotContains 命中排除词时不匹配。
+    expect(matchRule({ ...rule, matchJson: { bodyNotContains: ["繁忙"] } }, event)).toBe(false);
+    // headerContains 不满足时不匹配。
+    expect(matchRule({ ...rule, matchJson: { headerContains: ["x-ratelimit-remaining: 10"] } }, event)).toBe(false);
+  });
+
+  it("冲突优先级：user > template > 自动 > confidence/hitCount/createdAt", () => {
+    // 准备四条不同来源的规则，均命中同一事件。
+    const event = { providerCanonical: "loomy", status: 429, normalizedText: "服务繁忙", headers: {} };
+    const base = { provider: "loomy", matchJson: { status: [429], bodyContains: ["服务繁忙"] } };
+    const rules = [
+      { ...base, ruleId: "auto-high", namespace: "auto", source: "auto", confidence: 0.99, hitCount: 100 },
+      { ...base, ruleId: "template", source: "template", confidence: 0.5 },
+      { ...base, ruleId: "user-low", namespace: "user", source: "user", confidence: 0.1 },
+      { ...base, ruleId: "auto-low", namespace: "auto", source: "auto", confidence: 0.6, hitCount: 1 },
+    ];
+    // 按优先级排序后的顺序。
+    const ordered = matchRules(rules, event).map((rule) => rule.ruleId);
+    expect(ordered).toEqual(["user-low", "template", "auto-high", "auto-low"]);
+    // 多规则聚合取最强，其余作为冲突记录。
+    const best = resolveBestRule(rules, event);
+    expect(best.rule.ruleId).toBe("user-low");
+    expect(best.conflicts).toEqual(["template", "auto-high", "auto-low"]);
+  });
+
+  it("同来源内按置信度、命中数、创建时间排序", () => {
+    // 三条同来源自动规则。
+    const event = { providerCanonical: "loomy", status: 429, normalizedText: "服务繁忙", headers: {} };
+    const base = { provider: "loomy", namespace: "auto", source: "auto", matchJson: { bodyContains: ["服务繁忙"] } };
+    const rules = [
+      { ...base, ruleId: "old", confidence: 0.8, hitCount: 5, createdAt: "2026-01-01T00:00:00Z" },
+      { ...base, ruleId: "new", confidence: 0.8, hitCount: 5, createdAt: "2026-02-01T00:00:00Z" },
+      { ...base, ruleId: "high-hit", confidence: 0.8, hitCount: 9, createdAt: "2026-03-01T00:00:00Z" },
+      { ...base, ruleId: "high-conf", confidence: 0.95, hitCount: 1, createdAt: "2026-03-01T00:00:00Z" },
+    ];
+    // 期望顺序：高置信度 > 高命中数 > 创建早的。
+    const ordered = matchRules(rules, event).map((rule) => rule.ruleId);
+    expect(ordered).toEqual(["high-conf", "high-hit", "old", "new"]);
+  });
+
+  it("200 条规则匹配 P95 < 1ms", () => {
+    // 构造 200 条混合条件规则。
+    const rules = Array.from({ length: 200 }, (_, index) => ({
+      ruleId: `r${index}`,
+      provider: index % 2 === 0 ? "loomy" : "qoder",
+      namespace: "auto",
+      source: "auto",
+      confidence: 0.5 + (index % 10) * 0.05,
+      hitCount: index,
+      matchJson: { status: [429 + (index % 3)], bodyContains: [`err${index % 7}`], headerContains: [`x-key: v${index % 5}`] },
+    }));
+    // 事件命中最后几条规则。
+    const event = { providerCanonical: "loomy", status: 429, normalizedText: "err0", headers: { "x-key": "v0" } };
+    // 记录每次匹配耗时。
+    const samples = [];
+    for (let i = 0; i < 1000; i += 1) {
+      // 使用高精度计时。
+      const start = performance.now();
+      matchRules(rules, event);
+      samples.push(performance.now() - start);
+    }
+    // 排序后取 P95。
+    samples.sort((a, b) => a - b);
+    const p95 = samples[Math.floor(samples.length * 0.95)];
+    // 阈值 P95 < 1ms。
+    expect(p95).toBeLessThan(1);
+  });
+});
