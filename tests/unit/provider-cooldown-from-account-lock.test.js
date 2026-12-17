@@ -140,16 +140,13 @@ describe("账号锁同步写入供应商级冷却", () => {
   });
 
   it("明确供应商级信号的时长使用 autoOptimizer 下的上限，而不是根层默认值", async () => {
-    // 用户把最大冷却设成 1 小时：上游给出 2 小时 reset 时必须被它夹住。
-    dbMocks.getSettings.mockResolvedValue(productionSettings({
-      rateLimitCooldownEnabled: true,
-      rateLimitRespectRetryAfter: true,
-      rateLimitMaxSeconds: 3600,
-    }));
+    // 用户把最大冷却设成 1 小时：账号锁绝对时长（2 小时 reset）必须被 maxSeconds 夹住。
+    // 注意：账号锁绝对时长走 maxSeconds 封顶（不是 retryAfterMaxSeconds=900s），
+    // 因为账号锁是内部判定，不是上游 Retry-After。
     await markAccountUnavailable("conn-a", 429, "solo_agent_parallel_limit: concurrent runs", "p", "m1", Date.now() + 2 * 60 * 60 * 1000);
     expect(rows()).toHaveLength(1);
     expect(rows()[0].cooldownMs).toBeLessThanOrEqual(3600 * 1000);
-    expect(rows()[0].source).toBe("retry_after");
+    expect(rows()[0].source).toBe("account_lock_until");
   });
 
   it("根层 rateLimit* 不再生效：关闭开关必须写在 autoOptimizer 下", async () => {

@@ -286,15 +286,22 @@ describe("model rate-limit cooldown merge rules", () => {
     expect(later.total).toBe(2);
   });
 
-  it("账号锁时长作为退避下限，上游 reset 仍然优先", () => {
+  it("账号锁时长作为退避下限，账号锁绝对时长不再被误标成 retry_after", () => {
     // 上游没有明确 reset 时用账号锁时长兜底，来源标注为账号锁而不是指数退避。
     const fromLock = recordModelRateLimit("p/a", { ...base, now: T0, status: 429, fallbackMs: 9000 });
     expect(fromLock.cooldownMs).toBe(9000);
     expect(fromLock.source).toBe("account_lock");
-    // 上游给出更长的绝对 reset 时以它为准（并加 250ms 余量）。
-    const withReset = recordModelRateLimit("p/b", { ...base, now: T0, status: 429, explicitUntilMs: T0 + 30000, fallbackMs: 9000 });
-    expect(withReset.cooldownMs).toBe(30250);
-    expect(withReset.source).toBe("retry_after");
+    // 只有账号锁绝对时长（explicitUntilMs）没有 Retry-After 头时：
+    // 新逻辑 source="account_lock_until"（不再误标成 retry_after），
+    // 且账号锁走 maxSeconds 封顶（不被 retryAfterMaxSeconds 夹住），不加 250ms 抖动。
+    const withLockUntil = recordModelRateLimit("p/b", { ...base, now: T0, status: 429, explicitUntilMs: T0 + 30000, fallbackMs: 9000 });
+    expect(withLockUntil.cooldownMs).toBe(30000);   // 精确值，无 250ms 抖动
+    expect(withLockUntil.source).toBe("account_lock_until");
+    // Retry-After 头 + explicitUntilMs 同时存在时 Retry-After 优先：
+    // source 回到 retry_after，且 Retry-After 走 retryAfterMaxSeconds 封顶 +250ms。
+    const withRetryAfter = recordModelRateLimit("p/c", { ...base, now: T0, status: 429, headers: new Headers({ "retry-after": "25" }), explicitUntilMs: T0 + 30000 });
+    expect(withRetryAfter.cooldownMs).toBe(25250);   // Retry-After 25s + 250ms 抖动
+    expect(withRetryAfter.source).toBe("retry_after");
   });
 
   it("409 且无明确 reset 时来源是 account_lock，不是 backoff", () => {
