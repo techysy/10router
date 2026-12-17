@@ -226,6 +226,34 @@ node ./node_modules/vitest/vitest.mjs run tests/unit/console-archive.test.js tes
 - `optimize-rules-tab-design.md` §2.3、§2.5 已同步改为“只按显式 provider，不再兼容 models 反推”。
 - i18n 新约定：优化器词条只写入 `public/i18n/optimizer/`，不得再批量写入其他模块的全局 literals；公共词条才放 `public/i18n/literals/`。
 
+## 11. 2026-12-17 规则引擎改造（v1.2）
+
+> 方案与任务拆解见 [rule-engine-v1.2.md](./rule-engine-v1.2.md)；验收条目见 `docs/验收清单.md` §7。分支 `local/optimizer-v1.8.7`。
+
+### 11.1 已完成（commit 0，`f754c804`）
+
+| 项 | 文件 | 结果 |
+|---|---|---|
+| schema v6 | `src/lib/db/schema.js` | `optimizerActions` 保留表名 + 补 27 个 camelCase 规则/生命周期列；新增 3 个索引（含活跃 `ruleKey` partial unique）；新增 6 张表 `optimizerCooldownConfig`/`optimizerUnknownSignatures`/`optimizerErrorEvents`/`optimizerRuleEvents`/`optimizerAnalysisJobs`/`optimizerRuleCandidates` |
+| 迁移 011 | `src/lib/db/migrations/011-optimizer-rules.js`、`migrations/index.js` | 旧状态映射（`override→active+namespace=user`、`expired/released/undone→archived`）+ `namespace=migrated` 隔离 + `ruleKey='migrated|'||idempotencyKey`；临时内存库模拟 5 种旧状态映射验证通过 |
+| 仓储兼容 | `src/lib/db/repos/optimizerRepo.js` | `listActiveOptimizerActions` 仅 candidate 且排除 `user_override`；`listOptimizerUserOverrides` 改 `namespace='user' AND status='active'`；`expireOptimizerActions` 归档 `archived(expired)`；`listOptimizerActions` 支持 `matchType` 过滤；解析 5 个新 JSON 列 |
+| 动作/覆盖 | `src/lib/optimizer/actionsService.js`、`runtimeActions.js` | 新覆盖记录写 `status:'active'+namespace:'user'`；`isMatchingUserOverride` 兼容旧 `override` 与新 `active+user_override`；`release` 幂等终态补 `archived` |
+| 备份恢复 | `src/lib/db/index.js` | `optimizerActions` 导入列清单补新列；导出/导入 6 张新表；旧备份无动作时归档而非过期 |
+| 调度器收敛 | `src/lib/optimizer/lifecycleScheduler.js`、`expiryService.js` | `expireRules` 为唯一到期入口，`expiryService.processExpiredOptimizerActions` 改为薄包装 |
+
+验证：`tests/unit/optimizer-db.test.js`、`optimizer-actions.test.js`、`optimizer-scheduler-timer.test.js`、`optimizer-event-identity.test.js` → 4 文件 22 项全过；改动文件 eslint 0 error；`npm run check:open-sse` PASS。全量 optimizer 相关 33 文件：282 通过 / 5 失败，失败均在既有红基线文件（account-lock-summary、api-contract、i18n-literals），与本次改动无关。
+
+### 11.2 下一步（Phase 0 剩余）
+
+- 0.0 signature 样本验证（导出真实错误样本 → 检查撞签名）
+- 0.3 `errorSignature` 签名归一化 + 参数提取（宿主层 `src/lib/optimizer/`，暂不动 open-sse 白名单）
+- 0.4 简单匹配器 + 冲突优先级矩阵 + 200 条规则性能基准
+- 0.5 未知签名队列仓储 + 3 路径出队
+- 0.6 7 类日志前缀 + `logParser` 扩展
+- 0.7 `[ERROR_EVENT]`/`[RULE_MISS]` 写入
+
+> 边界提醒：v1.2 计划里的 `open-sse/services/errorSignature.js`、`ruleMatcher.js`、`errorRouter.js` 属于白名单外新增文件，Phase 1 接入 `combo.js` 前需按 `AGENTS.md` 单独向用户申请白名单确认。
+
 ## 9. 2026-12-15 修复轮：OPT-R01～R14
 
 > 分支 `local/optimizer-fix-r01-r14`（基于 `origin/local/optimizer-v1.8.7`）。本轮以用户可观察行为为准，不以“改了字段/文案”作为完成依据；用户实例证据未提供的条目仍保持“待验收”。
