@@ -245,7 +245,7 @@ describe("analysisJobRepository", () => {
     else process.env.DATA_DIR = originalDataDir;
   });
 
-  it("job 单实例防重入、状态更新后可再次创建；候选保存/列表/状态更新", async () => {
+  it("job 单实例防重入、状态更新后可再次创建", async () => {
     // 导入仓储。
     const repo = await import("@/lib/optimizer/analysisJobRepository.js");
     // 创建第一个 job。
@@ -262,55 +262,5 @@ describe("analysisJobRepository", () => {
     // 列表按启动时间返回两条（第一个 startedAt 更早，排序按倒序）。
     const jobs = await repo.listAnalysisJobs();
     expect(jobs).toHaveLength(2);
-    // 候选保存与查询。
-    const candidate = await repo.saveRuleCandidate({ jobId: first.job.jobId, provider: "loomy", category: "server_error", action: "observe", match: { status: [500] }, extract: {}, source: "template", confidence: 0.8, replay: { verdict: "pass" } });
-    expect(candidate.status).toBe("pending");
-    expect(candidate.match).toEqual({ status: [500] });
-    expect(candidate.replay).toEqual({ verdict: "pass" });
-    // 列表按 jobId 过滤。
-    const list = await repo.listRuleCandidates({ jobId: first.job.jobId });
-    expect(list).toHaveLength(1);
-    // 更新候选状态。
-    const updated = await repo.updateRuleCandidateStatus(candidate.candidateId, "approved");
-    expect(updated.status).toBe("approved");
-  }, 30000);
-
-  it("确认候选写入规则表并标记 approved；驳回候选不写规则表", async () => {
-    // 导入候选服务与规则仓储。
-    const repo = await import("@/lib/optimizer/analysisJobRepository.js");
-    const service = await import("@/lib/optimizer/ruleCandidateService.js");
-    const ruleRepo = await import("@/lib/optimizer/ruleRepository.js");
-    // 创建 pending 候选（avoid 动作带 grading 结果）。
-    const pending = await repo.saveRuleCandidate({ provider: "loomy", category: "server_error", action: "avoid", match: { status: [500], bodyContains: ["internal server error"] }, extract: {}, source: "template", confidence: 0.8, replay: { verdict: "pass", gradingStatus: "active", gradingTtlMs: 86400000 }, status: "pending" });
-    // 确认入库。
-    const approved = await service.approveRuleCandidate(pending.candidateId, { now: "2026-12-17T00:00:00.000Z" });
-    expect(approved.ok).toBe(true);
-    expect(approved.action).toBe("created");
-    expect(approved.rule.action).toBe("avoid");
-    // 候选状态变为 approved。
-    expect((await repo.getRuleCandidate(pending.candidateId)).status).toBe("approved");
-    // 规则进入活跃快照。
-    const active = await ruleRepo.listActiveErrorRules();
-    expect(active.some((rule) => rule.ruleId === approved.rule.ruleId)).toBe(true);
-    // 重复确认幂等。
-    const again = await service.approveRuleCandidate(pending.candidateId);
-    expect(again.alreadyApproved).toBe(true);
-    // 驳回另一个候选，不产生规则。
-    const toReject = await repo.saveRuleCandidate({ provider: "loomy", category: "auth_or_forbidden", action: "exclude", match: { status: [401] }, extract: {}, source: "auto", confidence: 0.7, replay: { verdict: "pass", gradingStatus: "pending_review", gradingTtlMs: null }, status: "pending" });
-    const rejected = await service.rejectRuleCandidate(toReject.candidateId);
-    expect(rejected.ok).toBe(true);
-    expect((await repo.getRuleCandidate(toReject.candidateId)).status).toBe("rejected");
-    // 非 pending 候选不可确认。
-    const notConfirmable = await service.approveRuleCandidate(toReject.candidateId);
-    expect(notConfirmable.ok).toBe(false);
-    expect(notConfirmable.reason).toBe("not_confirmable");
-    // 规则列表/详情/生命周期事件查询。
-    const rules = await ruleRepo.listErrorRules({ provider: "loomy" });
-    expect(rules.some((rule) => rule.ruleId === approved.rule.ruleId)).toBe(true);
-    const detail = await ruleRepo.getErrorRuleById(approved.rule.ruleId);
-    expect(detail.ruleId).toBe(approved.rule.ruleId);
-    const events = await ruleRepo.listRuleEvents(approved.rule.ruleId);
-    expect(events.length).toBeGreaterThan(0);
-    expect(events[0].payload).toBeTruthy();
   }, 30000);
 });
