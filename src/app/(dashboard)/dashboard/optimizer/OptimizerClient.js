@@ -21,7 +21,7 @@ import Modal, { ConfirmModal } from "@/shared/components/Modal";
 // 可达性结果展示 + 默认基座分 fallback（用于适配器候选筛选与模型评分）。
 import { aggregateModelCapabilityScores, buildCapabilityScores } from "@/lib/optimizer/capabilityScore";
 // 候选排序：分数/供应商/模型列头切换，生成顺序与排序值保持一致。
-import { nextSortState, resolveSortValue, sortCandidateReasons, sortModelIdsBySortValue, withCandidateSortValue } from "@/lib/optimizer/comboSort";
+import { DEFAULT_SORT_VALUE, nextSortState, resolveSortValue, sortCandidateReasons, sortModelIdsBySortValue, withCandidateSortValue } from "@/lib/optimizer/comboSort";
 // 复用统一的禁用判断，历史评估里残留的模型也能识别出已被手动禁用。
 import { isModelDisabled } from "@/lib/optimizer/modelIdentity";
 // 供应商别名归一化：屏蔽列表统一按 registry id 比较，避免别名与 id 不匹配。
@@ -3966,7 +3966,9 @@ export default function OptimizerClient() {
                     renderItem={(reason) => {
                       const selected = reason.selected !== false && preview.models?.includes(reason.model);
                       const leaf = reason.leafName || String(reason.model).split("/").slice(1).join("/") || reason.model;
-                      // 排序值始终有值：缺失评估分时显示默认分，避免表格出现空分。
+                      // 能力分：展示用，决定档位徽标颜色和档位筛选；缺失时显示默认分。
+                      const capabilityScore = reason.score ?? DEFAULT_SORT_VALUE;
+                      // 排序值：路由优先级，可独立编辑，默认等于能力分。
                       const sortValue = Math.round(resolveSortValue(reason));
                       return (
                         <div key={reason.model} className={`rounded-lg border p-2 text-[11px] text-text-main ${selected ? "border-brand-500/20 bg-brand-500/5" : "border-border-subtle bg-surface-2/30 opacity-75"}`}>
@@ -3994,7 +3996,7 @@ export default function OptimizerClient() {
                             <span className="min-w-0 flex-1">
                               <span className="flex items-center gap-1.5">
                                 <span className="truncate font-medium" title={reason.model}>{leaf}</span>
-                                <Badge tone={sortValue >= 80 ? "green" : sortValue >= 60 ? "brand" : "amber"}>{translate("Score")} {sortValue}</Badge>
+                                <Badge tone={capabilityScore >= 80 ? "green" : capabilityScore >= 60 ? "brand" : "amber"}>{translate("Score")} {Math.round(capabilityScore)}</Badge>
                                 <Badge tone={selected ? "green" : "neutral"}>{selected ? translate("Included") : translate("Not included")}</Badge>
                               </span>
                               <span className="block truncate text-[10px] text-text-muted" title={reason.model}>{reason.model}</span>
