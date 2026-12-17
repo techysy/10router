@@ -8,7 +8,8 @@ import Card from "@/shared/components/Card";
 import { CONSOLE_LOG_CONFIG } from "@/shared/constants/config";
 import { useCopyToClipboard } from "@/shared/hooks/useCopyToClipboard";
 import { translate as translateRuntime } from "@/i18n/runtime";
-import { buildRoutingSummary, filterRoutingLogs } from "@/lib/optimizer/routingLog";
+import { buildRoutingSummary, filterRoutingLogs, isRoutingLogLine } from "@/lib/optimizer/routingLog";
+import { detectRuleEnginePrefix, filterRuleEngineLogs, RULE_ENGINE_PREFIXES } from "@/lib/optimizer/ruleEngineLog";
 
 // 智能路由统一使用 optimizer 独立词典。
 function translate(text) {
@@ -38,6 +39,12 @@ function lineClassName(line) {
   if (line.includes("[COMBO]")) return "text-green-400";
   if (line.includes("[CHAT]")) return "text-blue-400";
   if (line.includes("[AUTH]")) return "text-yellow-300";
+  if (line.includes("[RULE_HIT]")) return "text-emerald-400";
+  if (line.includes("[RULE_MISS]")) return "text-amber-300";
+  if (line.includes("[ERROR_EVENT]")) return "text-red-400";
+  if (line.includes("[COOLDOWN_SET]")) return "text-orange-400";
+  if (line.includes("[ANALYZE_JOB]") || line.includes("[ANALYZE_CANDIDATE]")) return "text-purple-400";
+  if (line.includes("[RULE_LIFECYCLE]")) return "text-cyan-400";
   return "text-text-muted";
 }
 
@@ -58,19 +65,37 @@ export default function OptimizerLogView() {
   const [connected, setConnected] = useState(false);
   // 自动刷新关闭时断开 SSE，避免后台继续追加。
   const [autoRefresh, setAutoRefresh] = useState(true);
+  // 日志视图模式：routing 路由决策 / rule 规则引擎 / all 两者合并。
+  const [viewMode, setViewMode] = useState("routing");
+  // 规则引擎前缀筛选（空串表示全部前缀）。
+  const [rulePrefix, setRulePrefix] = useState("");
   // 日志容器用于自动滚动到底部。
   const logRef = useRef(null);
   const { copied, copy } = useCopyToClipboard();
 
-  // 只渲染过滤后的行；摘要从同一份过滤结果解析，保证两者一致。
-  const filteredLogs = useMemo(() => filterRoutingLogs(logs), [logs]);
-  const summary = useMemo(() => buildRoutingSummary(filteredLogs), [filteredLogs]);
+  // 路由决策日志（摘要始终基于该列表解析）。
+  const routingLogs = useMemo(() => filterRoutingLogs(logs), [logs]);
+  // 规则引擎日志（按前缀筛选）。
+  const ruleLogs = useMemo(() => filterRuleEngineLogs(logs, rulePrefix), [logs, rulePrefix]);
+  // 按当前视图模式得到最终展示行。
+  const filteredLogs = useMemo(() => {
+    // 路由视图。
+    if (viewMode === "routing") return routingLogs;
+    // 规则引擎视图。
+    if (viewMode === "rule") return ruleLogs;
+    // 合并视图：保留原始顺序并按前缀/路由规则过滤。
+    return logs.filter((line) => isRoutingLogLine(line) || detectRuleEnginePrefix(line) !== null);
+  }, [viewMode, routingLogs, ruleLogs, logs]);
+  // 摘要只解析路由日志，切换规则视图不影响摘要。
+  const summary = useMemo(() => buildRoutingSummary(routingLogs), [routingLogs]);
   const decision = summary ? decisionMeta(summary.decision) : null;
+  // 复制目标标识随视图变化。
+  const copyTarget = `optimizer-${viewMode}-logs`;
 
   // 一键复制只包含过滤后的内容。
   const handleCopy = () => {
     if (!filteredLogs.length) return;
-    copy(filteredLogs.join("\n"), "optimizer-routing-logs");
+    copy(filteredLogs.join("\n"), copyTarget);
   };
 
   // 清空服务端控制台缓冲，同时清掉本地视图。
@@ -209,6 +234,29 @@ export default function OptimizerLogView() {
             <span className="rounded bg-surface-3 px-1.5 py-0.5 font-mono text-[10px] text-text-muted">{filteredLogs.length}</span>
           </div>
           <div className="flex flex-wrap items-center gap-2">
+            {/* 视图切换：路由决策 / 规则引擎 / 合并 */}
+            <select
+              className="h-8 rounded-lg border border-border bg-surface px-2 text-[11px] text-text-main"
+              value={viewMode}
+              onChange={(event) => setViewMode(event.target.value)}
+            >
+              <option value="routing">{translate("Routing")}</option>
+              <option value="rule">{translate("Rule engine")}</option>
+              <option value="all">{translate("All logs")}</option>
+            </select>
+            {/* 规则引擎前缀筛选，仅在非路由视图显示 */}
+            {viewMode !== "routing" ? (
+              <select
+                className="h-8 rounded-lg border border-border bg-surface px-2 text-[11px] text-text-main"
+                value={rulePrefix}
+                onChange={(event) => setRulePrefix(event.target.value)}
+              >
+                <option value="">{translate("All prefixes")}</option>
+                {RULE_ENGINE_PREFIXES.map((prefix) => (
+                  <option key={prefix} value={prefix}>{prefix}</option>
+                ))}
+              </select>
+            ) : null}
             <label className="flex cursor-pointer items-center gap-1.5 rounded-lg border border-border bg-surface px-2 py-1 text-[11px] text-text-main">
               <input
                 type="checkbox"
@@ -224,11 +272,11 @@ export default function OptimizerLogView() {
             <Button
               size="sm"
               variant="outline"
-              icon={copied === "optimizer-routing-logs" ? "check" : "content_copy"}
+              icon={copied === copyTarget ? "check" : "content_copy"}
               onClick={handleCopy}
               disabled={!filteredLogs.length}
             >
-              {copied === "optimizer-routing-logs" ? translate("Copied!") : translate("Copy")}
+              {copied === copyTarget ? translate("Copied!") : translate("Copy")}
             </Button>
             <Button size="sm" variant="outline" icon="delete" onClick={handleClear}>
               {translate("Clear")}

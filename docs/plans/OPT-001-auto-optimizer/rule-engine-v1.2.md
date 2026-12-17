@@ -213,4 +213,5 @@ signature = `${canonicalProvider}|${status}|${normalizedText}`
 | 2026-12-17 | Phase 3.6/4a UI：`/dashboard/optimizer/rules` 规则引擎页（规则列表/详情/归档 + 冷启动范围/供应商/AI 开关、后台轮询、候选批量确认/驳回、未知签名与冷却校准提示）；优化器首页生成策略卡片加入口；zh-CN/zh-TW/ja 词典同步 | `ce2eb9a4` |
 | 2026-12-17 | Phase 4b 测试/回放：`ruleDraft.js` 草稿校验、`POST /api/optimizer/rules/test` 单行测试器、`POST /api/optimizer/rules/replay` 日志批量回放；规则引擎页新增新建/测试/回放面板与回放结果展示（6 项单测通过） | `f5a0f3c3` |
 | 2026-12-17 | Phase 2.11 分析模型配置 UI：settingsRepo 增加 `analysisModel` 默认与规范化（fallback 去重最多 5、timeout 0/1s-120s）；设置页通用 tab 增加分析降级模型与超时字段并复用 `resolveAnalysisModelConfig` | `a7246166` |
-| 2026-12-17 | Phase 4b 审计/审核：`approvePendingRule` + PATCH `status=active` 审核通过；`GET /api/optimizer/rules/audit` 命中/误伤汇总、待审队列、高命中规则、未知签名队列；规则引擎页新增“审计与审核”页签（待审规则通过/驳回） | 见提交 |
+| 2026-12-17 | Phase 4b 审计/审核：`approvePendingRule` + PATCH `status=active` 审核通过；`GET /api/optimizer/rules/audit` 命中/误伤汇总、待审队列、高命中规则、未知签名队列；规则引擎页新增“审计与审核”页签（待审规则通过/驳回） | `26251d5d` |
+| 2026-12-17 | Phase 4b 日志联动：`filterRuleEngineLogs` 纯函数；日志查看器支持路由/规则引擎/全部日志视图切换与 7 类前缀筛选，规则引擎前缀行着色展示 | 见提交 |
