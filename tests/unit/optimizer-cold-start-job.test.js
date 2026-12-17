@@ -140,6 +140,22 @@ describe("runColdStartJob", () => {
     expect(candidate.replay.matched).toBe(4);
   });
 
+  it("background=true 时立即返回 jobId，后台继续执行并标记完成", async () => {
+    // 注入最小依赖。
+    const deps = {
+      createAnalysisJob: vi.fn(async () => ({ ok: true, job: { jobId: "job-bg" } })),
+      updateAnalysisJob: vi.fn(async () => ({ ok: true })),
+      saveRuleCandidate: vi.fn(async (candidate) => candidate),
+      setCooldownConfig: vi.fn(async () => ({})),
+    };
+    // 空事件列表也能完成。
+    const result = await runColdStartJob({ events: [], background: true, deps, now: "2026-12-17T00:00:00.000Z" });
+    expect(result).toMatchObject({ ok: true, jobId: "job-bg", running: true, status: 202 });
+    // 等待后台微任务跑完。
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    expect(deps.updateAnalysisJob).toHaveBeenCalledWith("job-bg", expect.objectContaining({ status: "completed" }));
+  });
+
   it("已有运行中 job 时返回 409 防重入", async () => {
     // 创建 job 返回冲突。
     const deps = { createAnalysisJob: vi.fn(async () => ({ ok: false, reason: "job_running", job: { jobId: "running-1" } })) };
@@ -227,5 +243,13 @@ describe("analysisJobRepository", () => {
     const notConfirmable = await service.approveRuleCandidate(toReject.candidateId);
     expect(notConfirmable.ok).toBe(false);
     expect(notConfirmable.reason).toBe("not_confirmable");
+    // 规则列表/详情/生命周期事件查询。
+    const rules = await ruleRepo.listErrorRules({ provider: "loomy" });
+    expect(rules.some((rule) => rule.ruleId === approved.rule.ruleId)).toBe(true);
+    const detail = await ruleRepo.getErrorRuleById(approved.rule.ruleId);
+    expect(detail.ruleId).toBe(approved.rule.ruleId);
+    const events = await ruleRepo.listRuleEvents(approved.rule.ruleId);
+    expect(events.length).toBeGreaterThan(0);
+    expect(events[0].payload).toBeTruthy();
   }, 30000);
 });

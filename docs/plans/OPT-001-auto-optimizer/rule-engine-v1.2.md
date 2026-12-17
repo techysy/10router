@@ -175,7 +175,7 @@ signature = `${canonicalProvider}|${status}|${normalizedText}`
 | 3.2 | 模板优先 + AI 归纳 | ✅ 2026-12-17（模板未命中且开启 `enableAi` 才调用 `analysisModelClient`，受每日配额约束） |
 | 3.3 | 回放验证 + 分级启用 | ✅ 2026-12-17（`verifyRuleReplay` 排除样本事件实例而非整类签名；候选落库 `pending/rejected/cooldown_only`） |
 | 3.4 | 限流类只写 cooldown 配置 | ✅ 2026-12-17（限流类不产规则候选；连续 ≥3 天每天 ≥20 次才写 `optimizerCooldownConfig`） |
-| 3.5 | job/候选 API 与确认流程服务 | 部分 ✅（`analysisJobRepository.js` + `ruleCandidateService.approveRuleCandidate/rejectRuleCandidate`；HTTP 路由待接） |
+| 3.5 | job/候选 API 与确认流程服务 | ✅ 2026-12-17（仓储/服务 + HTTP 路由：`/api/optimizer/rules/jobs` 后台执行/轮询、`/api/optimizer/rules/candidates` 批量确认/驳回、`/api/optimizer/rules` 列表/用户创建、`/api/optimizer/rules/[ruleId]` 详情/归档） |
 | 3.6 | 生成规则页改造（范围选择 + 候选列表 + 批量启用） | 待开发（UI） |
 | 3.7 | 范围外未处理签名提示 | 部分 ✅（job stats 输出 `unknownSignatures`；UI 展示待 3.6） |
 | 3.8 | `[ANALYZE_JOB]`/`[ANALYZE_CANDIDATE]` 日志 | ✅ 2026-12-17 |
@@ -183,8 +183,8 @@ signature = `${canonicalProvider}|${status}|${normalizedText}`
 
 ### Phase 4：可视化
 
-- 4a 只读（Phase 1 后）：规则列表、日志联动、生命周期状态机只读、traceId 时间线
-- 4b 编辑/测试器（Phase 2 后）：结构化表单、单行测试器、批量回放、命中统计与误伤审计、审核队列
+- 4a 只读（Phase 1 后）：规则列表（API ✅：`GET /api/optimizer/rules`、`GET /api/optimizer/rules/[ruleId]` 含生命周期事件；UI 页面、日志联动、状态机只读、traceId 时间线待开发）
+- 4b 编辑/测试器（Phase 2 后）：结构化表单（创建/归档 API 已备：`POST /api/optimizer/rules`、`PATCH /api/optimizer/rules/[ruleId]`）、单行测试器、批量回放、命中统计与误伤审计、审核队列（UI 待开发）
 
 ## 7. 验收标准（对应 `docs/验收清单.md` §7）
 
@@ -208,4 +208,5 @@ signature = `${canonicalProvider}|${status}|${normalizedText}`
 | 2026-12-17 | Phase 1 宿主层：`cooldownPolicy`、`ruleRepository`（upsert/归档/冷却期/衰减/TTL/命中计数）、`ruleEngine`（快照+evaluateErrorEvent）、调度器接入衰减与刷盘；新增 8 项单测通过 | `c3b40baf` |
 | 2026-12-17 | Phase 2 宿主纯逻辑：`ruleTemplates` 模板库、`ruleInduction` 提示词/校验、`replayVerifier` 回放与分级启用；新增 6 项单测通过 | `19b76548` |
 | 2026-12-17 | Phase 2.7-2.10：`analysisModelClient` 单模型/fallback + `aiInductionQuota` 配额防抖；新增 4 项单测通过 | 见提交 |
-| 2026-12-17 | Phase 3 宿主层：`analysisJobRepository`、`coldStartJob`（聚合/模板/AI/回放/慢性限流校准）、`ruleCandidateService` 确认入规则表；新增 7 项单测通过 | 见提交 |
+| 2026-12-17 | Phase 3 宿主层：`analysisJobRepository`、`coldStartJob`（聚合/模板/AI/回放/慢性限流校准）、`ruleCandidateService` 确认入规则表；新增 7 项单测通过 | `f4a2b3d9` |
+| 2026-12-17 | Phase 3.5/4a API：`/api/optimizer/rules` 列表+用户创建、`/api/optimizer/rules/[ruleId]` 详情+事件+归档、`/api/optimizer/rules/jobs` 后台执行+轮询、`/api/optimizer/rules/candidates` 批量确认/驳回；冷启动 job 支持 `background=true` | 见提交 |

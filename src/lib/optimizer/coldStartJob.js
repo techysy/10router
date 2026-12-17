@@ -214,6 +214,7 @@ async function induceCandidate({ group, options, deps, nowMs }) {
 }
 
 // 执行一次手动冷启动 job：聚合 → 模板/AI 归纳 → 回放验证 → 候选落库（pending/rejected/cooldown_only）。
+// background=true 时创建 job 后立即返回，处理流程在进程内后台继续，由调用方轮询 job 状态。
 export async function runColdStartJob(options = {}) {
   // 可注入依赖集合。
   const deps = {
@@ -236,13 +237,24 @@ export async function runColdStartJob(options = {}) {
   };
   // 当前时间。
   const nowIso = options.now || new Date().toISOString();
-  // 解析分析模型配置（settings 或显式传入）。
-  const analysisModelConfig = options.analysisModelConfig || resolveAnalysisModelConfig(options.settings || {});
   // 创建 job；已有运行中任务时直接返回 409。
   const created = await deps.createAnalysisJob({ params, createdBy: params.createdBy, now: nowIso });
   if (!created.ok) return { ok: false, status: 409, reason: created.reason, job: created.job };
   // job 主键。
   const jobId = created.job.jobId;
+  // 后台模式：不阻塞 HTTP 请求，立即返回 jobId 供轮询。
+  if (options.background === true) {
+    processColdStartJob({ jobId, params, options, deps, nowIso }).catch(() => null);
+    return { ok: true, jobId, running: true, status: 202 };
+  }
+  // 同步模式：等待处理完成并返回统计（测试/脚本使用）。
+  return processColdStartJob({ jobId, params, options, deps, nowIso });
+}
+
+// 冷启动 job 实际处理流程（可后台运行）。
+async function processColdStartJob({ jobId, params, options, deps, nowIso }) {
+  // 解析分析模型配置（settings 或显式传入）。
+  const analysisModelConfig = options.analysisModelConfig || resolveAnalysisModelConfig(options.settings || {});
   // 输出 job 启动日志。
   console.log(formatRuleEngineLine("ANALYZE_JOB", { jobId, action: "start", mode: params.enableAi ? "template+ai" : "template_only" }));
   try {
