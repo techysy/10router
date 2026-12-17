@@ -1696,5 +1696,11 @@
     "timeoutMs": 120000,
     "clientId": "phanthy-code-cli",
     "tokenUrl": "https://code.phanthy.com/oauth/token"
+  },
+  "hopscotch": {
+    "baseUrl": "https://api.hopscotchlabs.ai/v1/chat/completions",
+    "validateUrl": "https://api.hopscotchlabs.ai/v1/models",
+    "thinkingFormat": "openai",
+    "format": "openai"
   }
 }
