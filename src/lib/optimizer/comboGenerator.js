@@ -2,6 +2,8 @@
 
 // 复用统一的供应商和禁用模型身份判断。
 import { isModelDisabled, modelLeafName, modelProviderName } from "./modelIdentity.js";
+// 供应商别名归一化：屏蔽列表与候选 provider 可能是 alias，需统一到 registry id 再比较。
+import { canonicalProviderId } from "./providerAliases.js";
 // 复用统一评分口径：综合分为 text/code/tool 平均，图片与音频各取自身分数。
 import { aggregateModelCapabilityScores, applyManualScoreOverrides, buildCapabilityScores, SCORE_CAPABILITY_GROUPS } from "./capabilityScore.js";
 // 每个候选都带一个非空排序值；缺失评分时用默认分兜底。
@@ -1052,8 +1054,8 @@ export function generateComboPreview(options = {}) {
   const allowedRefs = allowedProvided ? buildReferenceSet(input.allowedModels) : null;
   // 将手动禁用列表转换为别名集合。
   const disabledRefs = buildReferenceSet(input.manuallyDisabled);
-  // 被屏蔽的供应商集合：供应商标识统一为小写，避免大小写导致漏判。
-  const shieldedProviders = new Set(toArray(input.shieldedProviders).map((provider) => String(provider).trim().toLowerCase()).filter(Boolean));
+  // 被屏蔽的供应商集合：统一归一化为 registry id，避免 alias 与 id 写法不同导致漏判。
+  const shieldedProviders = new Set(toArray(input.shieldedProviders).map((provider) => canonicalProviderId(String(provider))).filter(Boolean));
   // 保存通过范围过滤的候选。
   const candidates = [];
   // 保存所有被排除条目及机器可读原因。
@@ -1089,8 +1091,8 @@ export function generateComboPreview(options = {}) {
       excluded.push({ model: candidate.id, reason: "combo_disabled" });
       return;
     }
-    // 用户勾选屏蔽的供应商不参与生成，直接排除并记录原因。
-    if (shieldedProviders.has(String(candidate.provider).toLowerCase())) {
+    // 用户勾选屏蔽的供应商不参与生成，直接排除并记录原因；候选 provider 可能是 alias，先归一化。
+    if (shieldedProviders.has(canonicalProviderId(String(candidate.provider)))) {
       excluded.push({ model: candidate.id, reason: "provider_shielded" });
       return;
     }

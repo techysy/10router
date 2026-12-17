@@ -6,6 +6,8 @@ import { getDataDir } from "@/lib/dataDir.js";
 import { scanHistoryStrategy } from "@/lib/optimizer/historyAdvisor.js";
 import { isModelDisabled } from "@/lib/optimizer/modelIdentity.js";
 import { getDisabledModels } from "@/lib/disabledModelsDb.js";
+// 实时 console 缓冲：dev 模式或归档滞后时近期事件只在内存里。
+import { getConsoleLogEntries } from "@/lib/consoleLogBuffer.js";
 
 // 强制按请求读取最新文件，不缓存分析结果。
 export const dynamic = "force-dynamic";
@@ -35,9 +37,11 @@ export async function POST(request) {
   // 日志目录与桌面版数据目录保持一致。
   const dataDir = getDataDir();
   const logDir = path.join(dataDir, "logs");
+  // 实时 console 缓冲的最近 2000 行：dev 模式或归档滞后时，近期事件只存在内存里。
+  const liveLines = getConsoleLogEntries(2000).map((entry) => entry.line);
   // 执行只读扫描，不调用 AI、不写数据库、不删除日志。
   // 扫描历史日志；小时窗口存在时优先使用小时口径。
-  const report = await scanHistoryStrategy({ days, hours, combos: scopedCombos, logDir });
+  const report = await scanHistoryStrategy({ days, hours, combos: scopedCombos, logDir, liveLines });
   // 历史建议的模型证据也过滤禁用项；全部禁用时移除该条建议。
   report.recommendations = (report.recommendations || [])
     .map((recommendation) => {

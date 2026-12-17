@@ -135,8 +135,12 @@ function addParsedDay(modelMap, parsed, minTimestampMinute = null, modelProvider
         key = `${provider}/${event.model}`;
       }
     }
-    // 没有完整模型的事件无法生成模型策略；缺少时间只影响近期统计，不影响历史总计。
-    if (!key || !provider || !event.model) continue;
+    // 没有模型键的供应商级事件（如 ❌ loomy [429]）归入以供应商为键的桶，供后续按组合成员映射。
+    if (!key) key = provider || null;
+    // 供应商也缺失时无法归属，跳过。
+    if (!key || !provider) continue;
+    // 供应商级事件的模型名留空，由 buildHistoryStrategy 按组合成员补齐。
+    if (!event.model && !key.startsWith("provider:")) key = `provider:${provider}`;
     // 获取或创建跨天桶。
     const target = modelMap.get(key) || createHistoryBucket(key, provider, event.model);
     // 总事件数和类别数直接由事件累加。
@@ -266,10 +270,14 @@ export function buildHistoryStrategy(options = {}) {
     if (identity.name) canonicalByModel.set(`${identity.provider}|${identity.name.toLowerCase()}`, item);
   }
   // 只使用明确时间戳确定近期基准，避免无时间行或扫描时间把旧故障误判为当前故障。
-  const newestAt = models.reduce((latest, item) => {
+  let newestAt = models.reduce((latest, item) => {
     if (item.lastSeen && (!latest || item.lastSeen > latest)) return item.lastSeen;
     return latest;
   }, null);
+  // 生成时间有效时，基准不得超过生成时间，避免归档里残留的未来时间戳撑大窗口。
+  const generatedMilliseconds = Date.parse(options.generatedAt || "");
+  // 最新日志晚于生成时间时以生成时间为准。
+  if (Number.isFinite(generatedMilliseconds) && newestAt && Date.parse(newestAt) > generatedMilliseconds) newestAt = options.generatedAt;
   // 近期窗口大小：小时级分析由 scanHistoryStrategy 传入对应窗口，天级保持 24 小时口径。
   const recentWindowMs = Number(options.recentWindowMs) > 0 ? Number(options.recentWindowMs) : 24 * 60 * 60 * 1000;
   // 近期窗口的中文名称，用于摘要和方法说明。
@@ -298,6 +306,13 @@ export function buildHistoryStrategy(options = {}) {
     if (!bucket && !model.includes("/")) {
       const matches = models.filter((item) => item.key.endsWith(`/${model}`));
       if (matches.length === 1) bucket = matches[0];
+    }
+    // 模型桶缺失时退回供应商级桶：❌ loomy [429] 这类只带供应商的 429 也要进入该供应商的证据。
+    if (!bucket && model.includes("/")) {
+      // 供应商级桶以 provider:<id> 为键，供应商按别名归一化。
+      const providerKey = `provider:${canonicalProviderId(model.slice(0, model.indexOf("/")))}`;
+      // 存在供应商级桶时直接使用。
+      if (modelByKey.has(providerKey)) bucket = modelByKey.get(providerKey);
     }
     // 没有日志时不生成建议。
     if (!bucket) {
@@ -488,6 +503,40 @@ export function buildHistoryStrategy(options = {}) {
   };
 }
 
+// 为实时缓冲区中无 ISO 前缀的日志行合成带时区时间：按 generatedAt 的本地日期 + [HH:mm:ss]。
+// 合成时间晚于 generatedAt 时视为前一天，避免跨午夜时把时间算到未来。
+export function stampLiveLogLines(lines, generatedAt) {
+  // 没有生成时间时无法合成，原样返回。
+  if (!generatedAt) return lines;
+  // 记录最大可接受时间，超过它的行按前一天处理。
+  const base = Date.parse(generatedAt);
+  // 生成时间非法时原样返回。
+  if (!Number.isFinite(base)) return lines;
+  // 取生成时间的本地年月日作为日期基准。
+  const now = new Date(base);
+  // 记录合成后的结果。
+  const stamped = [];
+  // 遍历所有行，只处理带 [HH:mm:ss] 的行。
+  for (const line of lines) {
+    // 非字符串行原样保留。
+    if (typeof line !== "string") { stamped.push(line); continue; }
+    // 已有 ISO 日期前缀的行不再合成。
+    if (/^\d{4}-\d{2}-\d{2}T/.test(line)) { stamped.push(line); continue; }
+    // 匹配行首或行内的 [HH:mm:ss]。
+    const match = line.match(/\[(\d{2}):(\d{2}):(\d{2})\]/);
+    // 没有时分秒的行原样保留，这类行在小时窗口下不会被计入。
+    if (!match) { stamped.push(line); continue; }
+    // 合成时间：基准日期 + 匹配到的时分秒。
+    const candidate = new Date(now.getFullYear(), now.getMonth(), now.getDate(), Number(match[1]), Number(match[2]), Number(match[3]));
+    // 合成时间晚于生成时间时，视为前一天的同名时间。
+    if (candidate.getTime() > base) candidate.setTime(candidate.getTime() - 24 * 60 * 60 * 1000);
+    // 将 ISO 时间戳插到行首，交给 parseLogSnapshot 的 ISO 识别。
+    stamped.push(candidate.toISOString() + " " + line);
+  }
+  // 返回合成后的行集合。
+  return stamped;
+}
+
 // 读取单个日志文件，超过上限时只读开头部分（统计口径仍是“已读取的文本”）。
 async function readLogFileBounded(filePath, maxBytes) {
   // 先取大小，避免为超大文件分配整块缓冲。
@@ -543,8 +592,10 @@ export async function scanHistoryStrategy(options = {}) {
   // 累计扫描行数和可识别事件数。
   let totalLines = 0;
   let eventCount = 0;
+  // 生成时间由调用方注入，便于测试；实时行合成日期也以它为基准。
+  const generatedAt = options.generatedAt || new Date().toISOString();
   // 小时窗口的截止分钟：以生成时间为基准往前推 N 小时，不带该时间的旧行会被过滤。
-  const baseTime = Date.parse(options.generatedAt || new Date().toISOString());
+  const baseTime = Date.parse(generatedAt);
   const cutoffMinute = hours && Number.isFinite(baseTime)
     ? new Date(baseTime - hours * 60 * 60 * 1000).toISOString().slice(0, 16)
     : null;
@@ -567,12 +618,25 @@ export async function scanHistoryStrategy(options = {}) {
     // 解析本身是同步的，读完一天就让出一次事件循环，避免连续多日解析占满主线程。
     await yieldToEventLoop();
   }
+  // 实时缓冲行：归档只在 custom-server 模式下写入，dev 模式或归档滞后时近期事件只存在于内存中。
+  const liveLines = Array.isArray(options.liveLines) ? options.liveLines : [];
+  // 有实时行时先合成 ISO 时间，再交给同一解析器，保证分类口径一致。
+  if (liveLines.length) {
+    // 生成时间作为合成日期的基准。
+    const liveParsed = parseLogSnapshot(stampLiveLogLines(liveLines, generatedAt).join("\n"), {
+      nowIso: generatedAt,
+      explicitTimestampsOnly: true,
+    });
+    // 累加统计。
+    totalLines += liveParsed.stats.totalLines || 0;
+    eventCount += liveParsed.stats.eventCount || 0;
+    // 合并实时事件；小时窗口下同样只保留截止分钟之后的事件。
+    addParsedDay(modelMap, liveParsed, cutoffMinute, modelProviderIndex);
+  }
   // 将模型映射转为数组。
   const models = [...modelMap.values()];
   // 提取文件日期作为展示窗口。
   const dates = selectedFiles.map((name) => name.match(/app-(\d{4}-\d{2}-\d{2})\.log/)?.[1]).filter(Boolean);
-  // 生成时间由调用方注入，便于测试。
-  const generatedAt = options.generatedAt || new Date().toISOString();
   // 生成策略结果；小时窗口下近期统计与扫描窗口保持同一口径。
   return buildHistoryStrategy({
     models,
