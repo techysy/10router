@@ -153,7 +153,19 @@ signature = `${canonicalProvider}|${status}|${normalizedText}`
 
 ### Phase 2：AI 归纳 + 回放 + 分析模型配置
 
-2.1 出队条件 + 滑动窗口；2.2 模板库 10-15 个；2.3 AI 归纳 + JSON schema 校验；2.4 Prompt + 枚举约束；2.5 回放验证器；2.6 分级启用 + 审核队列；2.7 AI 配额与防抖；2.8 `analysisModelClient` 单模型；2.9 fallback 组合；2.10 internal 防递归；2.11 分析模型配置 UI。
+| # | 任务 | 状态 |
+|---|---|---|
+| 2.1 | 出队条件 + 滑动窗口 | 部分 ✅（3 路径出队查询已实现，Phase 2 定时轮询调度待接） |
+| 2.2 | 模板库 10-15 个 | ✅ 2026-12-17（`ruleTemplates.js` 9 个通用模板：限流/排队/配额/授权/传输/服务端/上下文/内容安全/模型不存在） |
+| 2.3 | AI 归纳 + JSON schema 校验 | 部分 ✅（`ruleInduction.js` 提示词构造、JSON 解析、输出校验：枚举/置信度/样本存在性/禁正则/禁 exclude；实际模型调用待接 `analysisModelClient`） |
+| 2.4 | Prompt + 枚举约束 | ✅ 2026-12-17 |
+| 2.5 | 回放验证器 | ✅ 2026-12-17（`replayVerifier.js`：确定性采样 5%/max 10000、命中<20 回退全量、排除生成签名、误伤率≤5%、命中≥3） |
+| 2.6 | 分级启用 + 审核队列 | 部分 ✅（`gradeRuleActivation`：exclude/excludeAll→pending_review、avoid→active+24h TTL、其余 active；审核队列 UI 待 Phase 4b） |
+| 2.7 | AI 配额与防抖 | 待开发 |
+| 2.8 | `analysisModelClient` 单模型 | 待开发 |
+| 2.9 | fallback 组合 | 待开发 |
+| 2.10 | internal 防递归 | 待开发 |
+| 2.11 | 分析模型配置 UI | 待开发 |
 
 ### Phase 3：冷启动手动 Job
 
@@ -183,4 +195,5 @@ signature = `${canonicalProvider}|${status}|${normalizedText}`
 | 2026-12-17 | Phase 0.3/0.4/0.5：`errorSignature` 归一化+参数提取、`ruleMatcher` 简单匹配器+冲突矩阵+性能基准、未知签名队列仓储+3 路径出队；新增 2 个单测文件 13 项通过 | `33a7bfe7` |
 | 2026-12-17 | Phase 0.6：`ruleEngineLog` 7 类前缀格式化/解析 + `[RULE_HIT]` 每规则每分钟采样 + `logParser` 隔离新前缀行；单测补齐 3 项通过 | `c7768ccb` |
 | 2026-12-17 | Phase 0.0 真实日志样本验证 + 复合时长归一化修复 | `24fd60a0` |
-| 2026-12-17 | Phase 1 宿主层：`cooldownPolicy`、`ruleRepository`（upsert/归档/冷却期/衰减/TTL/命中计数）、`ruleEngine`（快照+evaluateErrorEvent）、调度器接入衰减与刷盘；新增 8 项单测通过 | 见提交 |
+| 2026-12-17 | Phase 1 宿主层：`cooldownPolicy`、`ruleRepository`（upsert/归档/冷却期/衰减/TTL/命中计数）、`ruleEngine`（快照+evaluateErrorEvent）、调度器接入衰减与刷盘；新增 8 项单测通过 | `c3b40baf` |
+| 2026-12-17 | Phase 2 宿主纯逻辑：`ruleTemplates` 模板库、`ruleInduction` 提示词/校验、`replayVerifier` 回放与分级启用；新增 6 项单测通过 | 见提交 |

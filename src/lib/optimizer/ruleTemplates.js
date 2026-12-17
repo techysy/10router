@@ -1,0 +1,70 @@
+// 规则模板库：人类预置的通用错误模板，未知签名优先走模板匹配，命中则无需 AI 归纳。
+// 模板只产出结构化 match 条件与动作，不写裸正则。
+
+// 模板定义列表：status 任一命中 + 正文关键词任一命中即命中模板。
+export const RULE_TEMPLATES = Object.freeze([
+  // 中文/英文短时限流。
+  { templateId: "tpl-short-rate-limit", category: "short_rate_limit", action: "cooldown", status: [429], keywords: ["too many requests", "rate limit", "rate_limit", "请求过于频繁", "服务繁忙", "模型服务当前繁忙", "限流"], confidence: 0.9, extract: { retryAfterFrom: "auto" } },
+  // 排队限流（含 qoder 文案与 operation_in_progress）。
+  { templateId: "tpl-queue-throttle", category: "queue", action: "cooldown", status: [409, 429], keywords: ["queue throttle", "throttle", "排队", "operation_in_progress", "parallel_limit"], confidence: 0.85, extract: { retryAfterFrom: "auto" } },
+  // 配额/余额耗尽。
+  { templateId: "tpl-quota-exhausted", category: "quota_exhausted", action: "cooldown", status: [402, 429, 403], keywords: ["quota", "insufficient balance", "insufficient_quota", "usage limit", "余额不足", "额度耗尽", "额度不足", "credit"], confidence: 0.9, extract: { retryAfterFrom: "body" } },
+  // 授权/权限失败。
+  { templateId: "tpl-auth-forbidden", category: "auth_or_forbidden", action: "cooldown", status: [401, 403], keywords: ["unauthorized", "invalid api key", "invalid token", "token expired", "forbidden", "permission denied", "鉴权失败", "未授权"], confidence: 0.85, extract: {} },
+  // 网络/连接层超时。
+  { templateId: "tpl-transport-timeout", category: "transport", action: "cooldown", status: [0, 408, 502, 504], keywords: ["fetch failed", "econnreset", "etimedout", "socket hang up", "timeout", "timed out", "network error", "connection reset"], confidence: 0.8, extract: {} },
+  // 上游服务端错误。
+  { templateId: "tpl-server-error", category: "server_error", action: "cooldown", status: [500, 502, 503, 504], keywords: ["internal server error", "bad gateway", "service unavailable", "gateway timeout", "overloaded", "服务不可用"], confidence: 0.8, extract: {} },
+  // 上下文超长（客户端参数问题，只观察不降权）。
+  { templateId: "tpl-context-length", category: "unknown", action: "observe", status: [400], keywords: ["context length", "context_length_exceeded", "maximum context", "token limit", "too many tokens"], confidence: 0.85, extract: {} },
+  // 内容安全拦截（只观察，关闭 autoban 时可避免误伤）。
+  { templateId: "tpl-content-policy", category: "unknown", action: "observe", status: [400, 403], keywords: ["content policy", "content_filter", "safety", "violates", "敏感内容"], confidence: 0.8, extract: {} },
+  // 模型不存在/下线（观察，不自动降权）。
+  { templateId: "tpl-model-not-found", category: "unknown", action: "observe", status: [404], keywords: ["model not found", "no such model", "model does not exist", "模型不存在"], confidence: 0.85, extract: {} },
+]);
+
+// 从请求头和文本中忽略大小写查找模板关键词，返回第一个命中的关键词。
+function findKeyword(keywords, text) {
+  // 统一小写文本。
+  const lowered = String(text || "").toLowerCase();
+  // 按模板顺序查找首个出现的关键词。
+  for (const keyword of keywords) {
+    // 小写关键词做包含判断。
+    if (lowered.includes(String(keyword).toLowerCase())) return keyword;
+  }
+  // 未命中返回空。
+  return null;
+}
+
+// 模板匹配：返回首个命中的候选规则结构，未命中返回 null。
+export function matchTemplate(event = {}) {
+  // 规范供应商。
+  const provider = event.providerCanonical || event.provider;
+  // 非 2xx 才参与模板匹配（status 为 0 表示网络层错误）。
+  const status = Number(event.status ?? event.statusCode) || 0;
+  // 事件文本统一来源。
+  const text = String(event.normalizedText ?? event.rawText ?? event.rawLine ?? "");
+  // 依次遍历模板。
+  for (const template of RULE_TEMPLATES) {
+    // status 条件必须命中（事件 status 为 0 时只匹配包含 0 的模板）。
+    if (!template.status.includes(status)) continue;
+    // 查找命中的关键词。
+    const keyword = findKeyword(template.keywords, text);
+    // 关键词未命中跳过该模板。
+    if (!keyword) continue;
+    // 返回结构化候选规则。
+    return {
+      provider,
+      category: template.category,
+      action: template.action,
+      signature: event.signature,
+      source: "template",
+      confidence: template.confidence,
+      match: { status: [status], bodyContains: [keyword], bodyNotContains: [], headerContains: [] },
+      extract: template.extract || {},
+      reason: `template:${template.templateId}`,
+    };
+  }
+  // 所有模板都未命中。
+  return null;
+}

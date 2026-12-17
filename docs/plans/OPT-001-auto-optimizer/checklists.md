@@ -273,10 +273,20 @@ Phase 1 宿主层已完成（2026-12-17）：
 | 生命周期调度 | `src/lib/optimizer/lifecycleScheduler.js`、`src/sse/services/optimizerScheduler.js` | 到期归档（candidate + error 规则 TTL/maxTtl）、衰减、命中刷盘接入每分钟 tick |
 | 测试 | `tests/unit/optimizer-rule-repository.test.js` | 8 项通过（冷却策略、覆盖配置、upsert 幂等/保护、归档冷却期、TTL/衰减、命中刷盘、evaluateErrorEvent） |
 
+Phase 2 宿主纯逻辑已落地（2026-12-17）：
+
+| 项 | 文件 | 结果 |
+|---|---|---|
+| 模板库 | `src/lib/optimizer/ruleTemplates.js` | 9 个通用模板（限流/排队/配额/授权/传输/服务端/上下文/内容安全/模型不存在），输出结构化 match 条件与动作 |
+| AI 归纳校验 | `src/lib/optimizer/ruleInduction.js` | 提示词只带签名+最多 5 条样本；JSON 解析；校验枚举/置信度≥0.6/关键词必须在样本中出现/禁止 bodyRegex/禁止 exclude 类动作；auth 归一 |
+| 回放验证器 | `src/lib/optimizer/replayVerifier.js` | 确定性采样（5%/max 10000）、命中<20 回退全量、排除生成签名、误伤率≤5%、命中≥3；`gradeRuleActivation` 分级启用 |
+| 测试 | `tests/unit/optimizer-rule-induction.test.js` | 6 项通过 |
+
 剩余：
 
 - 1.2 `routeError` 接入 `combo.js` 与 COOLDOWN_SET 实际写入点（需按 `AGENTS.md` 申请 open-sse 新文件白名单确认）
-- Phase 2 AI 归纳 + 回放验证、Phase 3 手动冷启动 job、Phase 4 可视化
+- 2.7 AI 配额与防抖、2.8/2.9 分析模型客户端、2.10 internal 防递归、2.11 配置 UI
+- Phase 3 手动冷启动 job、Phase 4 可视化
 
 > 边界提醒：v1.2 计划里的 `open-sse/services/errorSignature.js`、`ruleMatcher.js`、`errorRouter.js` 属于白名单外新增文件，Phase 1 接入 `combo.js` 前需按 `AGENTS.md` 单独向用户申请白名单确认。
 
