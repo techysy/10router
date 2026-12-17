@@ -343,10 +343,18 @@ Phase 4b 日志联动已落地（2026-12-17）：
 - 日志查看器（`OptimizerLogView.js`）新增视图切换：路由决策 / 规则引擎 / 全部日志，以及 7 类规则前缀下拉筛选（`ERROR_EVENT/RULE_HIT/RULE_MISS/COOLDOWN_SET/ANALYZE_JOB/ANALYZE_CANDIDATE/RULE_LIFECYCLE`）；
 - 规则引擎日志行按前缀差异化着色；路由摘要始终基于路由日志，不受规则视图切换影响。
 
+Phase 2.1 未知签名定时轮询已落地（2026-12-17）：
+
+- `unknownSignaturesRepo.recordUnknownSignatureAttempt`：累计 `aiAttemptCount`、记录 `lastAiAttemptAt`，可更新队列状态；
+- `unknownSignatureWorker.runUnknownSignaturePoll`：查询 3 条出队路径命中的 collecting 记录 → 模板优先 → 未命中且满足门控（`aiAttemptCount<3`、距上次 >1h、日配额未耗尽）时调分析模型 → 校验输出 → 保存 `pending` 候选并标记签名 `resolved`；限流类只标记 `resolved` 不生成持久规则；单条失败不影响其余记录；
+- `optimizerScheduler` 在定时分析开启时每 5 分钟触发一次轮询（先记时间避免失败风暴）；
+- 单测 `optimizer-unknown-worker.test.js` 3 项 + `optimizer-scheduler-timer.test.js` 4 项全部通过。
+
 剩余：
 
 - 1.2 `routeError` 接入 `combo.js` 与 COOLDOWN_SET 实际写入点（需按 `AGENTS.md` 申请 open-sse 新文件白名单确认）
 - Phase 1.2 实时请求路径规则执行接线（同上阻塞）
+- Phase 4a 状态机只读视图 / traceId 时间线视图
 
 > 边界提醒：v1.2 计划里的 `open-sse/services/errorSignature.js`、`ruleMatcher.js`、`errorRouter.js` 属于白名单外新增文件，Phase 1 接入 `combo.js` 前需按 `AGENTS.md` 单独向用户申请白名单确认。
 

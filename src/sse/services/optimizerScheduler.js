@@ -3,11 +3,12 @@ import { getSettings } from "@/lib/db/repos/settingsRepo.js";
 import { executeOptimizerAnalysis, isOptimizerAnalysisRunning } from "@/lib/optimizer/analysisRunner.js";
 import { processExpiredOptimizerActions } from "@/lib/optimizer/expiryService.js";
 import { decayRules, flushRuleHitCounters } from "@/lib/optimizer/lifecycleScheduler.js";
+import { runUnknownSignaturePoll } from "@/lib/optimizer/unknownSignatureWorker.js";
 import { refreshOptimizerRuntime } from "./optimizerRuntime.js";
 
 // 使用 global 防止开发热重载创建多个定时器。
 if (!global._optimizerSchedulerState) {
-  global._optimizerSchedulerState = { timer: null, firstTimer: null, running: false, lastTick: null, nextRunAt: null, lastAnalysisAt: 0, started: false, generation: 0 };
+  global._optimizerSchedulerState = { timer: null, firstTimer: null, running: false, lastTick: null, nextRunAt: null, lastAnalysisAt: 0, lastUnknownPollAt: 0, started: false, generation: 0 };
 }
 
 // 获取全局调度状态。
@@ -40,6 +41,13 @@ async function tick(generation = state.generation) {
     await refreshOptimizerRuntime({ settings, force: true });
     // 仅在“定时分析”开启时才按间隔分析；手动模式只保留到期恢复和运行时刷新。
     const scheduleEnabled = settings.analysisScheduleEnabled !== false;
+    // 定时分析开启时每 5 分钟轮询一次未知签名出队，生成待确认候选。
+    const unknownPollIntervalMs = 5 * 60 * 1000;
+    if (scheduleEnabled && (!state.lastUnknownPollAt || Date.now() - state.lastUnknownPollAt >= unknownPollIntervalMs)) {
+      // 先记录尝试时间，避免失败时每分钟重试。
+      state.lastUnknownPollAt = Date.now();
+      await runUnknownSignaturePoll({ settings }).catch(() => {});
+    }
     // 只有到达配置的分析间隔才启动，避免每分钟重复分析和清理。
     const intervalMs = Math.max(15, Number(settings.analysisIntervalMinutes) || 360) * 60000;
     // 首次启动允许分析；之后以上次定时启动时间为准。
