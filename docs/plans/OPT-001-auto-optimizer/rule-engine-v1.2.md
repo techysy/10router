@@ -183,8 +183,8 @@ signature = `${canonicalProvider}|${status}|${normalizedText}`
 
 ### Phase 4：可视化
 
-- 4a 只读（Phase 1 后）：规则列表 ✅（API + `/dashboard/optimizer/rules` 页面：展示、详情、生命周期事件、归档）；日志联动、状态机只读视图、traceId 时间线待开发
-- 4b 编辑/测试器（Phase 2 后）：结构化表单 ✅（`POST /api/optimizer/rules` + 规则引擎页“新建规则/测试器”面板，高风险 exclude 需显式确认）；单行测试器 ✅（`POST /api/optimizer/rules/test` + UI 测试事件与结果 JSON）；批量回放 ✅（`POST /api/optimizer/rules/replay` 基于最近日志回放并给出 verdict/matched/误伤率 + UI 展示）；命中统计与误伤审计 ✅（`GET /api/optimizer/rules/audit` 汇总规则命中/误伤率/总误伤率/高命中规则/未知签名队列 + 规则引擎页“审计与审核”页签）；审核队列 ✅（`PATCH /api/optimizer/rules/[ruleId]` 支持 `status=active` 审核通过 `pending_review` 规则并记录生命周期事件；审计页签展示待审队列并支持通过/驳回）
+- 4a 只读（Phase 1 后）：规则列表 ✅（API + `/dashboard/optimizer/rules` 页面：展示、详情、生命周期事件、归档）；日志联动 ✅（日志查看器规则引擎前缀筛选）；状态机只读视图、traceId 时间线待开发
+- 4b 编辑/测试器（Phase 2 后）：结构化表单 ✅（`POST /api/optimizer/rules` + 规则引擎页“新建规则/测试器”面板，高风险 exclude 需显式确认）；单行测试器 ✅（`POST /api/optimizer/rules/test` + UI 测试事件与结果 JSON）；批量回放 ✅（`POST /api/optimizer/rules/replay` 基于最近日志回放并给出 verdict/matched/误伤率 + UI 展示）；命中统计与误伤审计 ✅（`GET /api/optimizer/rules/audit` 汇总规则命中/误伤率/总误伤率/高命中规则/未知签名队列 + 规则引擎页“审计与审核”页签）；审核队列 ✅（`PATCH /api/optimizer/rules/[ruleId]` 支持 `status=active` 审核通过 `pending_review` 规则并记录生命周期事件；审计页签展示待审队列并支持通过/驳回）；日志联动 ✅（日志查看器支持“路由决策/规则引擎/全部日志”视图切换与 7 类前缀筛选，规则引擎行差异化着色）
 
 ## 7. 验收标准（对应 `docs/验收清单.md` §7）
 
