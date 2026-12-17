@@ -62,7 +62,7 @@ function NotificationSink() {
 // 构造面板所需的最小完整数据。
 function baseData() {
   return {
-    settings: { enabled: false, applyToCombos: true, applyToAdapters: true, autoDisable: true, autoReorder: true, comboNames: [], rules: [], analysisIntervalMinutes: 30 },
+    settings: { enabled: false, applyToCombos: true, applyToAdapters: true, autoDisable: true, autoReorder: true, comboNames: [], rules: [] },
     combos: [],
     runs: [],
     actions: [],

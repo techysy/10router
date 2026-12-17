@@ -1,4 +1,4 @@
-// 验证后台调度首次延迟、周期间隔和停止行为，不使用真实计时器等待。
+// 验证后台调度只做生命周期维护：首次延迟、周期执行、停止和环境变量关闭。
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 // 保存调度依赖的模拟函数。
@@ -7,7 +7,6 @@ const mocks = vi.hoisted(() => ({
   expire: vi.fn(),
   decay: vi.fn(),
   flush: vi.fn(),
-  execute: vi.fn(),
   refresh: vi.fn(),
 }));
 
@@ -17,11 +16,6 @@ vi.mock("@/lib/db/repos/settingsRepo.js", () => ({ getSettings: mocks.getSetting
 vi.mock("@/lib/optimizer/expiryService.js", () => ({ processExpiredOptimizerActions: mocks.expire }));
 // 生命周期衰减与命中刷盘不访问数据库。
 vi.mock("@/lib/optimizer/lifecycleScheduler.js", () => ({ decayRules: mocks.decay, flushRuleHitCounters: mocks.flush }));
-// 分析执行器不执行真实分析；isRunning 固定为 false。
-vi.mock("@/lib/optimizer/analysisRunner.js", () => ({
-  executeOptimizerAnalysis: mocks.execute,
-  isOptimizerAnalysisRunning: vi.fn(() => false),
-}));
 // 运行时刷新不访问数据库。
 vi.mock("@/sse/services/optimizerRuntime.js", () => ({ refreshOptimizerRuntime: mocks.refresh }));
 
@@ -33,12 +27,10 @@ describe("optimizer scheduler", () => {
     vi.clearAllMocks();
     vi.useFakeTimers();
     scheduler.stopOptimizerScheduler();
-    global._optimizerSchedulerState.lastAnalysisAt = 0;
-    mocks.getSettings.mockResolvedValue({ autoOptimizer: { enabled: true, analysisScheduleEnabled: true, analysisIntervalMinutes: 30 } });
+    mocks.getSettings.mockResolvedValue({ autoOptimizer: { enabled: true } });
     mocks.expire.mockResolvedValue({ expired: 0 });
     mocks.decay.mockResolvedValue({ decayed: 0, archived: 0 });
     mocks.flush.mockResolvedValue({ flushed: 0 });
-    mocks.execute.mockResolvedValue({ status: 200 });
     mocks.refresh.mockResolvedValue({});
   });
 
@@ -47,7 +39,7 @@ describe("optimizer scheduler", () => {
     vi.useRealTimers();
   });
 
-  it("启动后 15 秒执行首次分析，30 分钟内的 tick 不重复执行", async () => {
+  it("启动后 15 秒执行一次生命周期维护，之后每 60 秒一次", async () => {
     const state = scheduler.startOptimizerScheduler();
     expect(state.timer).not.toBeNull();
     expect(state.firstTimer).not.toBeNull();
@@ -57,30 +49,30 @@ describe("optimizer scheduler", () => {
     await Promise.resolve();
     await Promise.resolve();
     expect(mocks.getSettings).toHaveBeenCalled();
+    expect(mocks.expire).toHaveBeenCalledTimes(1);
+    expect(mocks.decay).toHaveBeenCalledTimes(1);
+    expect(mocks.flush).toHaveBeenCalledTimes(1);
+    expect(mocks.refresh).toHaveBeenCalledWith({ settings: { enabled: true }, force: true });
     expect(global._optimizerSchedulerState.lastError).toBeNull();
-    // 未知签名不再随调度器轮询；实时解析由请求路径未命中触发。
-    expect(mocks.execute).toHaveBeenCalledTimes(1);
+    // 再推进一分钟触发下一次周期检查。
     await vi.advanceTimersByTimeAsync(60000);
-    expect(mocks.execute).toHaveBeenCalledTimes(1);
-    // 首次分析发生在 15 秒，30 分钟周期后的下一次整分钟检查位于 31 分钟。
-    await vi.advanceTimersByTimeAsync(30 * 60000);
-    expect(mocks.execute).toHaveBeenCalledTimes(2);
+    await vi.runAllTicks();
+    await Promise.resolve();
+    await Promise.resolve();
+    expect(mocks.expire).toHaveBeenCalledTimes(2);
   });
 
-  it("关闭定时分析后只执行到期恢复，不再按间隔分析", async () => {
-    mocks.getSettings.mockResolvedValue({ autoOptimizer: { enabled: true, analysisScheduleEnabled: false, analysisIntervalMinutes: 30 } });
+  it("总开关关闭时只刷新设置，不执行到期/衰减/刷盘", async () => {
+    mocks.getSettings.mockResolvedValue({ autoOptimizer: { enabled: false } });
     scheduler.startOptimizerScheduler();
     await vi.advanceTimersByTimeAsync(15000);
     await vi.runAllTicks();
     await Promise.resolve();
     await Promise.resolve();
-    // 到期动作仍需处理，保证临时动作能按时恢复。
-    expect(mocks.expire).toHaveBeenCalled();
-    // 手动模式下不启动定时分析，也没有下次计划时间。
-    expect(mocks.execute).not.toHaveBeenCalled();
-    expect(global._optimizerSchedulerState.nextRunAt).toBeNull();
-    await vi.advanceTimersByTimeAsync(60 * 60000);
-    expect(mocks.execute).not.toHaveBeenCalled();
+    expect(mocks.refresh).toHaveBeenCalledWith({ settings: { enabled: false } });
+    expect(mocks.expire).not.toHaveBeenCalled();
+    expect(mocks.decay).not.toHaveBeenCalled();
+    expect(mocks.flush).not.toHaveBeenCalled();
   });
 
   it("停止后取消尚未触发的首次任务，且不创建重复周期任务", async () => {
@@ -88,7 +80,7 @@ describe("optimizer scheduler", () => {
     scheduler.startOptimizerScheduler();
     scheduler.stopOptimizerScheduler();
     await vi.advanceTimersByTimeAsync(120000);
-    expect(mocks.execute).not.toHaveBeenCalled();
+    expect(mocks.expire).not.toHaveBeenCalled();
     scheduler.startOptimizerScheduler();
     expect(global._optimizerSchedulerState.timer).not.toBeNull();
   });

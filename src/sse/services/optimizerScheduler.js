@@ -1,19 +1,19 @@
-// 自动优化器后台调度：单实例定时器、最小间隔和重启恢复。
+// 自动优化器后台调度：单实例定时器，只维护规则生命周期与运行时快照。
+// 定时日志分析已按 v2 口径移除：这里不读日志、不调用 AI、不创建历史分析 job。
 import { getSettings } from "@/lib/db/repos/settingsRepo.js";
-import { executeOptimizerAnalysis, isOptimizerAnalysisRunning } from "@/lib/optimizer/analysisRunner.js";
 import { processExpiredOptimizerActions } from "@/lib/optimizer/expiryService.js";
 import { decayRules, flushRuleHitCounters } from "@/lib/optimizer/lifecycleScheduler.js";
 import { refreshOptimizerRuntime } from "./optimizerRuntime.js";
 
 // 使用 global 防止开发热重载创建多个定时器。
 if (!global._optimizerSchedulerState) {
-  global._optimizerSchedulerState = { timer: null, firstTimer: null, running: false, lastTick: null, nextRunAt: null, lastAnalysisAt: 0, started: false, generation: 0 };
+  global._optimizerSchedulerState = { timer: null, firstTimer: null, running: false, lastTick: null, started: false, generation: 0 };
 }
 
 // 获取全局调度状态。
 const state = global._optimizerSchedulerState;
 
-// 执行一次定时检查；未启用或未到间隔时不分析。
+// 执行一次生命周期维护：到期恢复、分段衰减、命中刷盘和运行时刷新。
 async function tick(generation = state.generation) {
   // 防止 tick 自身重入；停止或重启后的旧代际直接退出。
   if (state.running || generation !== state.generation) return;
@@ -23,12 +23,11 @@ async function tick(generation = state.generation) {
   try {
     // 读取最新设置。
     const settings = (await getSettings()).autoOptimizer;
-    // 异步读取期间若已停止或重启，旧检查不得继续刷新或启动分析。
+    // 异步读取期间若已停止或重启，旧检查不得继续刷新。
     if (generation !== state.generation) return;
-    // 关闭时不执行分析，但仍刷新设置让请求策略立即透传。
+    // 关闭时不执行生命周期维护，但仍刷新设置让请求策略立即透传。
     if (!settings.enabled) {
       await refreshOptimizerRuntime({ settings });
-      state.nextRunAt = null;
       return;
     }
     // 到期前先恢复临时组合修改，再标记普通动作为 archived(expired)。
@@ -36,23 +35,8 @@ async function tick(generation = state.generation) {
     // 执行一次规则分段衰减与命中计数批量刷盘（失败不影响主流程）。
     await decayRules().catch(() => {});
     await flushRuleHitCounters().catch(() => {});
-    // 刷新请求侧快照。
+    // 刷新请求侧快照，让归档/恢复后的规则立即退出或进入匹配。
     await refreshOptimizerRuntime({ settings, force: true });
-    // 仅在“定时分析”开启时才按间隔分析；手动模式只保留到期恢复和运行时刷新。
-    const scheduleEnabled = settings.analysisScheduleEnabled !== false;
-    // 未知签名不再定时轮询：请求路径未命中时由 realtimeRuleParser 立即异步解析。
-    // 只有到达配置的分析间隔才启动，避免每分钟重复分析和清理。
-    const intervalMs = Math.max(15, Number(settings.analysisIntervalMinutes) || 360) * 60000;
-    // 首次启动允许分析；之后以上次定时启动时间为准。
-    const due = scheduleEnabled && (!state.lastAnalysisAt || Date.now() - state.lastAnalysisAt >= intervalMs);
-    // 到点且没有分析任务时启动；最小间隔仍由执行器兜底。
-    if (due && !isOptimizerAnalysisRunning()) {
-      // 记录本次定时尝试，失败后也等待下一个完整周期，避免错误时每分钟重试。
-      state.lastAnalysisAt = Date.now();
-      await executeOptimizerAnalysis({ settings, force: false });
-    }
-    // 下次运行时间按剩余间隔计算；手动模式下不展示计划时间。
-    state.nextRunAt = scheduleEnabled ? new Date((state.lastAnalysisAt || Date.now()) + intervalMs).toISOString() : null;
   } catch (error) {
     // 后台错误不能影响服务进程。
     state.lastError = error?.message || "optimizer scheduler failed";
@@ -64,7 +48,7 @@ async function tick(generation = state.generation) {
 
 // 启动调度器；重复调用复用同一定时器。
 export function startOptimizerScheduler() {
-  // 启动时立即恢复活动动作到内存，不等待第一次分析。
+  // 启动时立即恢复活动动作到内存，不等待第一次调度。
   // 必须在“环境变量关闭定时器”的早退之前执行：否则重启后已有 active 动作
   // 不参与请求前排序，直到有人打开面板或手动跑一次分析。
   refreshOptimizerRuntime({ force: true }).catch(() => {});
@@ -82,7 +66,7 @@ export function startOptimizerScheduler() {
   state.firstTimer = first;
   // 定时器不阻止进程退出。
   first.unref?.();
-  // 每 60 秒检查一次是否到达用户配置的分析间隔。
+  // 每 60 秒执行一次生命周期维护。
   state.timer = setInterval(() => {
     tick().catch(() => {});
   }, 60000);
@@ -103,7 +87,6 @@ export function stopOptimizerScheduler() {
   if (state.firstTimer) clearTimeout(state.firstTimer);
   state.firstTimer = null;
   state.started = false;
-  state.nextRunAt = null;
   // 使正在等待数据库的旧 tick 失效，并允许下次启动获得干净的运行锁。
   state.generation += 1;
   state.running = false;
@@ -114,5 +97,5 @@ export function stopOptimizerScheduler() {
 // 返回面板可展示的调度信息。
 export function getOptimizerSchedulerStatus() {
   // 返回不含敏感信息的状态。
-  return { started: !!state.started, lastTick: state.lastTick || null, nextRunAt: state.nextRunAt || null, running: state.running, lastError: state.lastError || null };
+  return { started: !!state.started, lastTick: state.lastTick || null, running: state.running, lastError: state.lastError || null };
 }

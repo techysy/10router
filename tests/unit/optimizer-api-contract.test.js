@@ -48,7 +48,7 @@ vi.mock("@/lib/db/repos/optimizerRepo.js", () => ({
 // 设置仓储只返回关闭自动写入的安全默认值。
 vi.mock("@/lib/db/repos/settingsRepo.js", () => ({
   getSettings: mocks.getSettings,
-  DEFAULT_AUTO_OPTIMIZER: { comboNames: [], autoDisable: false, autoReorder: false, analysisIntervalMinutes: 30 },
+  DEFAULT_AUTO_OPTIMIZER: { comboNames: [], autoDisable: false, autoReorder: false },
 }));
 
 // 替换动作服务，单独验证 HTTP 映射。
@@ -57,9 +57,6 @@ vi.mock("@/lib/optimizer/actionsService.js", () => ({
   undoOptimizerAction: mocks.undoAction,
   releaseOptimizerAction: mocks.releaseAction,
 }));
-
-// 替换分析执行器，避免启动真实 AI 或日志清理。
-vi.mock("@/lib/optimizer/analysisRunner.js", () => ({ executeOptimizerAnalysis: mocks.analyze }));
 
 // 替换组合仓储。
 vi.mock("@/lib/db/repos/combosRepo.js", () => ({
@@ -91,7 +88,6 @@ const runsModule = await import("@/app/api/optimizer/runs/route.js");
 const runDetailModule = await import("@/app/api/optimizer/runs/[id]/route.js");
 const runUndoModule = await import("@/app/api/optimizer/runs/[id]/undo/route.js");
 const actionModule = await import("@/app/api/optimizer/actions/[id]/route.js");
-const analyzeModule = await import("@/app/api/optimizer/analyze/route.js");
 const evaluateModule = await import("@/app/api/optimizer/evaluate/route.js");
 // 组合生成路由复用同一批组合和目录模拟。
 const generateModule = await import("@/app/api/optimizer/generate/route.js");
@@ -154,12 +150,6 @@ describe("optimizer API contracts", () => {
     expect(mocks.releaseAction).toHaveBeenCalledOnce();
     await actionModule.PATCH(new Request("http://localhost", { method: "PATCH", body: "{}" }), { params: Promise.resolve({ id: "a1" }) });
     expect(mocks.undoAction).toHaveBeenCalledOnce();
-  });
-
-  it("分析接口透传 409 和 429，不改成统一成功", async () => {
-    mocks.analyze.mockResolvedValueOnce({ status: 409, error: "running" });
-    const response = await analyzeModule.POST(new Request("http://localhost", { method: "POST", body: "{}" }));
-    expect(response.status).toBe(409);
   });
 
   it("评估拒绝空模型、组合名和不可路由模型", async () => {
