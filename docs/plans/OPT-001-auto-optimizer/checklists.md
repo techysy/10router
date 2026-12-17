@@ -317,3 +317,35 @@ node ./node_modules/vitest/vitest.mjs run tests/unit/console-archive.test.js tes
 - Lint：根目录 `npx eslint .` → 434 problems（147 errors / 287 warnings，均为历史问题），**本轮改动文件 0 条**。
 - i18n：新增 17 个可见 key 已同步 `zh-CN/zh-TW/ja`（各 495 条）；`OptimizerClient.js` 的 `translate()` key 在三份词典缺失 0（脚本正则误报的 2 条为历史转义字符串，非新增）。
 - 新增/调整断言：固定综合维度（无图片/音频按钮）、组合最低分与两级上限、探针并发/顺序/进度/瞬时重试、设置默认值与夹取。
+
+## 12. 2026-12-17 收尾轮：调试清理、账号锁时钟、历史日志来源
+
+> 分支 `local/optimizer-v1.8.7`，接在 `8089514a`（两个 `debug:` 排查提交）之后。验收编号与逐项说明见 `docs/验收清单.md` §6.20。
+
+### 12.1 逐项改动
+
+| 编号 | 文件 | 改动 | 提交 |
+|---|---|---|---|
+| OPT-R30 | `src/app/api/optimizer/history/route.js` | 删除排查 Loomy/Qoder recent 窗口用的临时 `console.log`，接口恢复纯只读 | `6d539c04` |
+| OPT-R31 | `tests/unit/optimizer-api-contract.test.js` | 排序值升序（小=优先）契约断言与用例名，同分保持预览顺序 | `6d539c04` |
+| OPT-R32 | `public/i18n/optimizer/{zh-CN,zh-TW,ja}.json` | 补齐“每供应商上限说明”“排序值升序说明”，删除被替换的降序 key | `6d539c04` |
+| OPT-R33 | `src/sse/services/optimizerRuntime.js` | 新增 `readModelLockUntil(..., nowMs)`，账号锁聚合与最早恢复都用注入时间；未改 `open-sse` | `b00be570` |
+| OPT-R34 | `src/lib/optimizer/historyLogSource.js`（新增）、`src/app/api/optimizer/{history,issues}/route.js` | 归档尾部 watermark 去重；`issues` 首次接入实时缓冲 | `f998de23` |
+| OPT-R35 | `src/app/api/optimizer/issues/route.js`、`OptimizerClient.js`、三份词典 | 返回并展示 `newestLogAt` / `recentWindowStart` / `archiveFile` 等；窗口内无历史信号时给出原因 | `f998de23` |
+
+### 12.2 实际测试结果
+
+- 起点（未改动时）`cd tests && npx vitest run optimizer`：30 个文件通过、3 个文件失败、5 例红
+  （`optimizer-account-lock-summary` 3 例、`optimizer-api-contract` 1 例、`optimizer-i18n-literals` 1 例）。
+- 改动后 optimizer 定向：**34 个文件 / 295 例全部通过**（新增 `optimizer-history-log-source.test.js` 8 例）。
+- 全量：`npx vitest run --reporter=json --outputFile=/tmp/vitest-full.json` → **8529 项：8405 通过 / 35 失败 / 89 跳过**。
+- 回归闸门：`node tests/__baseline__/verify-no-regression.mjs /tmp/vitest-full.json` 输出
+  `REGRESSION: 1 test pass→fail` + `MISSING: 1 test no longer runs`，两项均与 optimizer 无关且在本轮起点之前已存在：
+  1. `provider-rate-limit-http.integration.test.js` 的“跨模型跳过…”一例：在 `8089514a` 的独立 worktree 上同样失败（`expected 2 to be 1`，首轮 p 供应商收到两次请求），不是本轮引入；
+  2. `endpoint-digest-24h-window.test.js` 的用例名在 `0acb9075`（改回 today 文案）从 `says 24h, not today` 改为 `says today, not 24h`，而 `tests/__baseline__/known-inventory.json` 最后更新于 `ee83de08`，闸门按旧名判“用例消失”。
+- Lint：本轮改动文件 `npx eslint` 0 问题。
+- 边界：`npm run check:open-sse` PASS（未改引擎白名单外文件）。
+
+### 12.3 未验证（保持待验收）
+
+- 真实供应商 429、真实归档 + 安装版浏览器表现、全量构建；本轮未构建、未连接真实数据库，也未替用户执行分析/探针。
