@@ -828,9 +828,10 @@ function readSelectionPolicy(input, providerCount, candidateCount) {
 
 // 按供应商覆盖、模型去重和额外名额选择最终成员。
 function selectComboMembers(candidates, input) {
-  // 读取可选的生成标准；0 表示不启用对应限制，保持旧调用行为不变。
-  const maxPerProvider = Math.max(0, Math.floor(Number(input.maxPerProvider) || 0));
-  const maxTotalModels = Math.max(0, Math.floor(Number(input.maxTotalModels) || 0));
+  // 档位模式判断：scoreTier 是 fast/advanced/auto 时视为档位模式，
+  // 档位筛选后同档候选的供应商数本来就少，需要放大参数避免每供应商只出 1 个模型。
+  const tierMode = typeof input.scoreTier === "string"
+    && ["fast", "advanced", "auto"].includes(input.scoreTier.toLowerCase());
   // 按供应商分组，排序沿用候选证据和流量比较结果。
   const groups = new Map();
   // 逐个候选加入对应供应商组。
@@ -842,6 +843,24 @@ function selectComboMembers(candidates, input) {
     // 加入当前候选。
     groups.get(provider).push(candidate);
   }
+  // 档位模式参数放大：档位筛选后同档候选的供应商数本来就少，
+  // 如果还用默认的 extraMembers=2 和 maxPerProvider=0，会导致每供应商只出 1 个模型。
+  // 以下放大仅在用户未显式传入对应参数时生效，不覆盖手动设置。
+  // 档位模式时，若用户未显式设置每供应商上限，默认设为 2，保证每供应商至少能出 2 个同档候选。
+  if (tierMode && input.maxPerProvider === undefined) {
+    input.maxPerProvider = 2;
+  }
+  // 档位模式时，若用户未显式设置额外名额，设为供应商数，让每供应商至少能有一个备用名额。
+  if (tierMode && input.extraMembers === undefined && input.backupCount === undefined) {
+    input.extraMembers = groups.size;
+  }
+  // 档位模式时，若决策预算还够，放大到供应商数 * 2，配合 maxPerProvider=2 使用。
+  if (tierMode && input.decisionBudget === undefined) {
+    input.decisionBudget = Math.max(8, groups.size * 2);
+  }
+  // 读取可选的生成标准；0 表示不启用对应限制，保持旧调用行为不变。
+  const maxPerProvider = Math.max(0, Math.floor(Number(input.maxPerProvider) || 0));
+  const maxTotalModels = Math.max(0, Math.floor(Number(input.maxTotalModels) || 0));
   // 读取数量策略。
   const policy = readSelectionPolicy(input, groups.size, candidates.length);
   // 保存最终入选模型。
