@@ -2539,7 +2539,7 @@ export default function OptimizerClient() {
         </div>
       </div>
 
-      <SegmentedTabs tabs={TABS.map((tab) => ({ ...tab, label: translate(tab.label) }))} value={activeTab} onChange={setActiveTab} runningCount={runningRuns.length} ruleCount={rules.length} />
+      <SegmentedTabs sticky tabs={TABS.map((tab) => ({ ...tab, label: translate(tab.label) }))} value={activeTab} onChange={setActiveTab} runningCount={runningRuns.length} ruleCount={rules.length} />
 
       {loadError ? (
         <div className="flex flex-col gap-2 rounded-xl border border-amber-500/30 bg-amber-500/10 px-3 py-2 text-xs text-amber-700 sm:flex-row sm:items-center sm:justify-between dark:text-amber-400">
@@ -4250,8 +4250,9 @@ export default function OptimizerClient() {
 }
 
 // 标签导航单独封装，保持主组件 JSX 更清晰。
-function SegmentedTabs({ tabs, value, onChange, runningCount, ruleCount }) {
-  return (
+// sticky 只用于页面顶部主选项卡；模型工具内的子选项卡保持原布局。
+function SegmentedTabs({ tabs, value, onChange, runningCount, ruleCount, sticky = false }) {
+  const tablist = (
     <div role="tablist" aria-label={translate("Optimizer settings sections")} className="flex w-full items-center gap-1 overflow-x-auto rounded-[12px] bg-surface-2 p-1 custom-scrollbar sm:w-fit">
       {tabs.map((tab) => {
         const active = value === tab.value;
@@ -4272,6 +4273,13 @@ function SegmentedTabs({ tabs, value, onChange, runningCount, ruleCount }) {
           </button>
         );
       })}
+    </div>
+  );
+  if (!sticky) return tablist;
+  // 吸顶容器：DashboardLayout 的滚动容器不会裁剪 sticky，背景/模糊/底部分隔线避免内容透出。
+  return (
+    <div className="sticky top-0 z-30 border-b border-border-subtle bg-bg/90 py-2 backdrop-blur">
+      {tablist}
     </div>
   );
 }
