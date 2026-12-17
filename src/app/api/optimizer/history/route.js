@@ -89,6 +89,11 @@ export async function POST(request) {
   }
   // 执行只读扫描，不调用 AI、不写数据库、不删除日志。
   const report = await scanHistoryStrategy({ days, hours, combos: scopedCombos, logDir, liveLines });
+  // 调试日志：直接打印按供应商聚合的 recent 指标，确认窗口内计数是否正确。
+  console.log(`[history-scan] hours=${hours ?? "(null)"} days=${days} providers_in_combo=${scopedCombos.map(c => `${c.name}(${c.models?.length ?? 0})`).join(", ")} recommendations=${report.recommendations?.length ?? 0}`);
+  if (report.recommendations?.length > 0) {
+    console.log(`[history-scan] per-provider:`, report.recommendations.map(r => `${r.provider || r.comboName || "?"} action=${r.action} category=${r.category} weight=${r.weight} models=${r.models?.join(",") || "?"}`).join(" | "));
+  }
   // 历史建议的模型证据也过滤禁用项；全部禁用时移除该条建议。
   report.recommendations = (report.recommendations || [])
     .map((recommendation) => {
