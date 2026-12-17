@@ -2,11 +2,13 @@
 
 > 优先级：P1（能显著减少限流等待和无效重试；自动写操作仅限优化审计/策略表，组合配置只能由用户在快速/高级工作台显式保存）
 >
-> **2026-12-17 规则化改造（v1.3 自动化实时版，现行权威）**：Optimizer 改为"请求报错实时规则化"：固定模板/结构化解析优先，未匹配错误**立即触发 AI 只做结构化规则解析**（禁止裸正则、不输出策略），系统按固定映射执行 cooldown/avoid；同一 `(provider, category)` 规则槽位覆盖更新不追加；所有规则带 TTL/衰减/归档/定期清理退出；删除定时分析与手动加规则/候选审核入口，页面改为只读"分析匹配规则"并保留手动补跑历史日志。
+> **2026-12-18 需求口径 v2（现行唯一权威）**：v1.2/v1.3 的旧口径全部作废，旧版从未投入使用，不保留兼容与迁移。本轮以 [requirements-v2.md](./requirements-v2.md) 为唯一需求与验收依据，四条硬要求是：旧版清零、定时日志分析彻底移除（历史日志只手动触发）、规则解析后立即生效（含限流类）、`avoid`／降权 TTL 上限并到期恢复原权重与状态。
 >
-> **完整开发方案与文件级 Phase 计划见 [rule-engine-v1.3.md](./rule-engine-v1.3.md)**。本文件保留 v1.3 之前的历史背景与改动清单作为上下文参考。
+> **2026-12-17 规则化改造（v1.3，已作废）**：以下 v1.3 描述仅作历史背景；其中“定时分析、候选审核、限流不生成持久规则、兼容迁移”等结论不再有效，冲突处以 v2 为准。
 >
-> **2026-12-18 实时链路最小闭环（现行执行依据）**：本轮按 [realtime-pipeline-v1.4.md](./realtime-pipeline-v1.4.md) 实施“报错即匹配 → 未命中即异步 AI → 历史日志手动四段流水线 → 分析记录可查”。该文档只覆盖用户口述的 4 条流程，未覆盖的 v1.3 事项（槽位键改造、页面大改、归档清理）继续留在本文件与 v1.3 中待排期。
+> **完整开发方案与文件级 Phase 计划见 [rule-engine-v1.3.md](./rule-engine-v1.3.md)（历史参考，已作废）**。本文件保留 v1.3 之前的历史背景与改动清单作为上下文参考。
+>
+> **2026-12-18 实时链路最小闭环（v1.4 实现记录，已不再是验收依据）**：本轮按 [realtime-pipeline-v1.4.md](./realtime-pipeline-v1.4.md) 实施过“报错即匹配 → 未命中即异步 AI → 历史日志手动四段流水线 → 分析记录可查”。该文档的 Phase 拆分可参考，但其“不做 AI 协议重写/不改槽位键/保留定时分析/不做 30 天清理”等取舍与 v2 冲突，冲突处以 [requirements-v2.md](./requirements-v2.md) 为准。
 
 ## 1. 需求背景
 
@@ -22,9 +24,11 @@ v1.2 实现了规则引擎框架（errorSignature/ruleMatcher/errorRouter 已落
 - `src/lib/consoleLogBuffer.js` 支持读取和清空当前缓冲；`consoleArchiveStandalone.mjs` 独立按日追加。清空缓冲不等于删除归档。
 - v1.2 完成的引擎层：`errorSignature.js`（归一化）、`ruleMatcher.js`（结构化匹配）、`errorRouter.js`（错误路由）、`combo.js` 失败分支接入、`modelRateLimitCooldown.js` 新增 `recordRuleCooldown`。这些文件保留不动，v1.3 扩展 `ruleMatcher` 支持 `conditions` 条件组、`errorRouter` 接受宿主 strategyMap。
 
-## 3. v1.3 改动清单（文件级）
+## 3. 历史：v1.3 改动清单（已作废）
 
-完整的文件级改动清单见 `rule-engine-v1.3.md` Phase 0-5。核心改动范围：
+> 本节仅作历史对照；实际开发与验收以 [requirements-v2.md](./requirements-v2.md) 为准。以下“槽位 ruleKey、AI 只输出 match、删除定时分析、候选审核移除”等未完成项不再是兼容包袱，按 v2 重新定义，不做旧数据迁移。
+
+完整的文件级改动清单见 `rule-engine-v1.3.md` Phase 0-5（该文档已作废）。核心改动范围：
 
 | 模块 / 文件 | 处理方式 |
 |---|---|
@@ -45,9 +49,11 @@ v1.2 实现了规则引擎框架（errorSignature/ruleMatcher/errorRouter 已落
 
 ## 4. 验收标准
 
-v1.3 验收项与实机验证步骤见：
-- `rule-engine-v1.3.md` §14（可观察行为 9 条）
-- `docs/验收清单.md` §7（OPT-RE01～RE09）
+现行验收项见：
+- [requirements-v2.md](./requirements-v2.md) §2（REQ-01～REQ-04 需求条目）与 §3（OPT-RE10～OPT-RE14 可验收项）
+- `docs/验收清单.md` §8（OPT-RE10～RE14，现行）；§7 的 OPT-RE01～RE09 已全部废弃
+
+旧 v1.3 的 `rule-engine-v1.3.md` §14 与 `docs/验收清单.md` §7 不再作为验收依据。
 
 ## 5. 提交前门禁（按 AGENTS.md §2）
 

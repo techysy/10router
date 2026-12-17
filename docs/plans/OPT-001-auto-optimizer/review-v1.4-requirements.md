@@ -1,5 +1,7 @@
 # OPT-001 v1.4 需求评审：覆盖完整性与边界闭合
 
+> **2026-12-18 后续说明**：需求口径已变更为 [requirements-v2.md](./requirements-v2.md)（现行唯一权威）。本文是变更前的静态评审记录，仅作追溯；§7 建议的 OPT-RE10～RE14 编号已被 v2 重新定义，冲突处以 v2 为准。
+
 > 评审对象：`local/optimizer-v1.8.7-new`，tip `a7c21d45`（阶段一/二/三已提交）
 >
 > 评审依据：`realtime-pipeline-v1.4.md`、`rule-engine-v1.3.md`、`plan.md`、`docs/验收清单.md` §7（OPT-RE01～RE09），并逐项对照 `realtimeRuleParser.js`、`coldStartJob.js`、`ruleEngine.js`、`analysisRecordRepository.js`、`/api/optimizer/analysis-records`、迁移 `012`。
