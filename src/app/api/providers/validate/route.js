@@ -8,6 +8,7 @@ import { buildCommandCodeHeaders } from "open-sse/shared/commandCodeHeaders.js";
 import { resolveQoderCredentials, resolveQoderModels } from "open-sse/services/qoderModels.js";
 import { normalizeProviderId } from "@/lib/providerNormalization";
 import { resolveEndpointAuthHeaders } from "@/shared/utils/endpointAuthHeaders";
+import { fetchTeleagentDailyStatus, parseTeleagentCredential } from "@/sse/services/teleagentCheckin.js";
 
 // Probe a webSearch/webFetch provider using its searchConfig/fetchConfig.
 // Returns true if API key is accepted (status !== 401 && !== 403).
@@ -257,6 +258,41 @@ export async function POST(request) {
         return NextResponse.json({
           valid: mediaResult,
           error: mediaResult ? null : "Invalid API key",
+        });
+      }
+
+      // TeleAI 开放平台：OpenAI 兼容 /v1/models。
+      if (provider === "teleai") {
+        try {
+          const res = await fetch("https://api-maas.teleai.com.cn/v1/models", {
+            headers: { Authorization: `Bearer ${apiKey}` },
+            signal: AbortSignal.timeout(8000),
+          });
+          return NextResponse.json({
+            valid: res.ok,
+            error: res.ok ? null : (res.status === 401 || res.status === 403 ? "Invalid API key" : `HTTP ${res.status}`),
+          });
+        } catch {
+          return NextResponse.json({
+            valid: false,
+            error: "Endpoint unreachable — the provider may be under maintenance, try again later",
+            maintenance: true,
+          });
+        }
+      }
+
+      // TeleAgent：门户 operationToken / Cookie，用 checkDayTask 只读探活。
+      if (provider === "teleagent") {
+        const cred = parseTeleagentCredential(apiKey);
+        if (!cred.operationToken) {
+          return NextResponse.json({ valid: false, error: "Portal credential missing — paste operationToken / Cookie" });
+        }
+        const probe = await fetchTeleagentDailyStatus(cred);
+        return NextResponse.json({
+          valid: probe.ok,
+          error: probe.ok
+            ? null
+            : (probe.authExpired ? "Portal session expired — re-import operationToken / Cookie" : probe.error),
         });
       }
 

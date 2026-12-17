@@ -428,6 +428,8 @@ export default function ProvidersPage() {
     // lingxi likewise: pasted WPS session cookie (authType "cookie"), synced
     // from CreditDaddy or captured in a browser session — no OAuth flow.
     if (key === "lingxi") return ["cookie"];
+    // TeleAgent: portal operationToken / Cookie import (authType "cookie").
+    if (key === "teleagent") return ["cookie"];
     const modes = info?.authModes;
     // Free-tier and API-key providers default to supporting apikey even when the
     // registry entry omits authModes (e.g. cloudflare-ai, byteplus, ollama,
@@ -453,6 +455,7 @@ export default function ProvidersPage() {
       ...OAUTH_PROVIDERS,
       ...(WEB_COOKIE_PROVIDERS.dumate ? { dumate: WEB_COOKIE_PROVIDERS.dumate } : {}),
       ...(WEB_COOKIE_PROVIDERS.lingxi ? { lingxi: WEB_COOKIE_PROVIDERS.lingxi } : {}),
+      ...(WEB_COOKIE_PROVIDERS.teleagent ? { teleagent: WEB_COOKIE_PROVIDERS.teleagent } : {}),
       ...(FREE_TIER_PROVIDERS.loomy ? { loomy: FREE_TIER_PROVIDERS.loomy } : {}),
     }).filter(([, info]) => !info.hidden && matchSearch(info.name)),
   ).filter(([key, info]) => matchesStatusFilter(getProviderStats(key, dualAuthTypes(info, key)), info, key));
