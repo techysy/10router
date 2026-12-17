@@ -80,6 +80,7 @@ describe("runColdStartJob", () => {
       createAnalysisJob: vi.fn(async () => ({ ok: true, job: { jobId: "job-1" } })),
       updateAnalysisJob: vi.fn(async () => ({ ok: true })),
       setCooldownConfig: vi.fn(async () => ({})),
+      recordAnalysis: vi.fn(async () => 0),
       listActiveRules: vi.fn(async () => []),
       persistRule: vi.fn(async () => ({ ok: true, action: "created", rule: { ruleId: "rule-auth" } })),
       saveRuleCandidate: vi.fn(),
@@ -113,6 +114,15 @@ describe("runColdStartJob", () => {
     expect(deps.persistRule).toHaveBeenCalledTimes(1);
     expect(deps.persistRule.mock.calls[0][0]).toEqual(expect.objectContaining({ provider: "qoder-cn", category: "auth_or_forbidden", action: "cooldown" }));
     expect(deps.saveRuleCandidate).not.toHaveBeenCalled();
+    // 每条日志都留下分析记录：2 条非错误、13 条重复、1 条写规则、1 条限流、1 条未知。
+    expect(result.stats.records).toBe(18);
+    const rows = deps.recordAnalysis.mock.calls[0][0];
+    expect(rows).toHaveLength(18);
+    expect(rows.filter((row) => row.result === "skipped_not_error")).toHaveLength(2);
+    expect(rows.filter((row) => row.result === "skipped_duplicate")).toHaveLength(13);
+    expect(rows.find((row) => row.category === "auth_or_forbidden").result).toBe("rule_created");
+    expect(rows.find((row) => row.category === "quota_exhausted").result).toBe("skipped_rate_limit");
+    expect(rows.find((row) => row.signature?.includes("teapot")).result).toBe("skipped_no_model");
     // 非慢性限流不写 cooldown 配置。
     expect(deps.setCooldownConfig).not.toHaveBeenCalled();
     // job 标记完成并带统计。
@@ -129,6 +139,7 @@ describe("runColdStartJob", () => {
       persistRule: vi.fn(),
       callAnalysisModel: vi.fn(),
       setCooldownConfig: vi.fn(),
+      recordAnalysis: vi.fn(async () => 0),
     };
     const events = makeEvents({ count: 3, provider: "loomy", status: 500, category: "server_error", text: "unexpected upstream failure" });
     const result = await runColdStartJob({ events, enableAi: true, now: "2026-12-17T00:00:00.000Z", deps });
@@ -137,6 +148,11 @@ describe("runColdStartJob", () => {
     expect(result.stats.templateRules).toBe(0);
     expect(deps.callAnalysisModel).not.toHaveBeenCalled();
     expect(deps.persistRule).not.toHaveBeenCalled();
+    // 同签名 3 条日志都记录“已有规则命中”。
+    const rows = deps.recordAnalysis.mock.calls[0][0];
+    expect(rows).toHaveLength(3);
+    expect(rows.every((row) => row.result === "skipped_existing_rule")).toBe(true);
+    expect(rows[0].ruleId).toBe("rule-existing");
   });
 
   it("剩余签名才调 AI 并直接写规则，不再产候选", async () => {
@@ -148,6 +164,7 @@ describe("runColdStartJob", () => {
       persistRule: vi.fn(async () => ({ ok: true, action: "created", rule: { ruleId: "rule-ai" } })),
       saveRuleCandidate: vi.fn(),
       setCooldownConfig: vi.fn(async () => ({})),
+      recordAnalysis: vi.fn(async () => 0),
       callAnalysisModel: vi.fn(async () => ({ ok: true, model: "analysis/model", content: JSON.stringify({ category: "server_error", action: "observe", match: { status: [500], bodyContains: ["新未知错误"] }, extract: { retryAfterFrom: "none" }, confidence: 0.9, reason: "未知服务端错误" }) })),
     };
     const events = makeEvents({ count: 5, provider: "loomy", status: 500, category: "server_error", text: "新未知错误" });
@@ -159,6 +176,10 @@ describe("runColdStartJob", () => {
     expect(result.stats.failed).toBe(0);
     expect(deps.persistRule).toHaveBeenCalledWith(expect.objectContaining({ source: "auto", category: "server_error", action: "observe" }), expect.any(Object));
     expect(deps.saveRuleCandidate).not.toHaveBeenCalled();
+    // 逐条记录：1 条代表事件写规则，4 条同签名标记重复。
+    const rows = deps.recordAnalysis.mock.calls[0][0];
+    expect(rows.filter((row) => row.result === "rule_created")).toHaveLength(1);
+    expect(rows.filter((row) => row.result === "skipped_duplicate")).toHaveLength(4);
   });
 
   it("AI 输出非法时不写规则并记录原因", async () => {
@@ -169,6 +190,7 @@ describe("runColdStartJob", () => {
       persistRule: vi.fn(),
       setCooldownConfig: vi.fn(),
       callAnalysisModel: vi.fn(async () => ({ ok: true, content: JSON.stringify({ category: "server_error", action: "avoid", match: { status: [500], bodyRegex: "mystery.*" }, confidence: 0.9 }) })),
+      recordAnalysis: vi.fn(async () => 0),
     };
     const events = makeEvents({ count: 2, provider: "loomy", status: 500, category: "server_error", text: "mystery failure" });
     const result = await runColdStartJob({ events, enableAi: true, now: "2026-12-17T00:00:00.000Z", deps, analysisModelConfig: { model: "analysis/model" } });
@@ -184,6 +206,7 @@ describe("runColdStartJob", () => {
       updateAnalysisJob: vi.fn(async () => ({ ok: true })),
       listActiveRules: vi.fn(async () => []),
       setCooldownConfig: vi.fn(async () => ({})),
+      recordAnalysis: vi.fn(async () => 0),
     };
     // 空事件列表也能完成。
     const result = await runColdStartJob({ events: [], background: true, deps, now: "2026-12-17T00:00:00.000Z" });

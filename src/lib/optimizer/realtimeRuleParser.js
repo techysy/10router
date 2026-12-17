@@ -9,6 +9,7 @@ import { consumeAiDailyQuota, DEFAULT_AI_DAILY_LIMIT } from "./aiInductionQuota.
 import { isRateLimitCategory } from "./ruleCategories.js";
 import { persistAutoRule } from "./autoRuleWriter.js";
 import { formatRuleEngineLine } from "./ruleEngineLog.js";
+import { insertAnalysisRecord } from "./analysisRecordRepository.js";
 
 // 成功缓存 5 分钟，失败缓存 10 分钟；同签名重复错误直接复用结果。
 const SUCCESS_CACHE_MS = 5 * 60 * 1000;
@@ -32,6 +33,55 @@ async function readSettings(deps) {
   // 只缓存 autoOptimizer 段。
   settingsCache = { value: settings.autoOptimizer || {}, loadedAt: Date.now() };
   return settingsCache.value;
+}
+
+// 根据结果推断分析阶段，写入分析记录供页面筛选。
+function stageOf(result = {}) {
+  if (result.result === "skipped_quota") return "quota";
+  if (result.result === "skipped_no_model") return "ai";
+  if (result.result === "ai_failed" || result.result === "invalid_ai_output") return "ai";
+  if (result.result === "error") return "error";
+  if (result.source === "template") return "template";
+  return "ai";
+}
+
+// 把实时解析结果落成一条分析记录；失败不影响主流程。
+async function recordOutcome(input, result, deps) {
+  // 显式关闭记录时直接返回。
+  if (deps.recordAnalysis === false) return;
+  // 选择记录函数（可注入测试）。
+  const record = deps.recordAnalysis || insertAnalysisRecord;
+  // 组装记录。
+  const entryFingerprint = input.entryFingerprint || result.signature || null;
+  const recordRow = {
+    source: "realtime",
+    traceId: input.traceId || null,
+    requestId: input.requestId || null,
+    entryId: input.entryId || null,
+    entryFingerprint,
+    provider: result.provider || null,
+    model: input.model || null,
+    statusCode: result.status ?? null,
+    signature: result.signature || null,
+    rawLine: input.rawText || input.rawLine || null,
+    stage: stageOf(result),
+    result: result.result || result.skipped || "unknown",
+    reason: result.reason || null,
+    ruleId: result.ruleId || null,
+    category: result.category || null,
+    action: result.action || null,
+    aiModel: result.aiModel || null,
+    promptTokens: result.promptTokens ?? null,
+    completionTokens: result.completionTokens ?? null,
+    durationMs: result.durationMs ?? null,
+    createdAt: new Date(input.nowMs || Date.now()).toISOString(),
+  };
+  // 落库失败只忽略，不影响解析结果。
+  try {
+    await record(recordRow);
+  } catch {
+    // 记录失败不向上抛出。
+  }
 }
 
 // 输出一条实时解析结果日志，便于日志页按前缀观察。
@@ -193,9 +243,11 @@ export async function triggerRealtimeParse(input = {}, deps = {}) {
   // 启动解析任务。
   const promise = runParse({ ...input, normalized }, deps)
     .catch((error) => ({ ok: false, skipped: "exception", result: "error", reason: error?.message || "realtime_parse_failed", provider: normalized.providerCanonical, signature, status: normalized.status }))
-    .then((result) => {
+    .then(async (result) => {
       // 日志输出所有终态。
       logParseOutcome(result);
+      // 每条终态落一条分析记录（逐条日志可查）。
+      await recordOutcome(input, result, deps);
       // 成功/失败都短期缓存，避免同签名风暴；跳过配额/禁用不缓存，便于配额恢复后重试。
       if (!["quota", "disabled"].includes(result.skipped)) {
         cache.set(signature, { result, expiresAt: Date.now() + (result.ok ? SUCCESS_CACHE_MS : FAILURE_CACHE_MS) });

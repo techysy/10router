@@ -120,6 +120,11 @@ export default function RuleEngineClient() {
   // traceId 时间线加载状态。
   const [loadingTrace, setLoadingTrace] = useState(false);
 
+  // 分析记录页签：列表、过滤条件与加载状态。
+  const [analysisRecords, setAnalysisRecords] = useState([]);
+  const [recordFilters, setRecordFilters] = useState({ source: "", result: "", signature: "", jobId: "" });
+  const [loadingRecords, setLoadingRecords] = useState(false);
+
   // 监听语言切换事件，实时刷新翻译。
   useEffect(() => {
     // 订阅语言变更。
@@ -185,6 +190,41 @@ export default function RuleEngineClient() {
     // 清理定时器。
     return () => clearTimeout(timer);
   }, [tab, loadAudit]);
+
+  // 加载分析记录，支持按来源/结果/签名/job 过滤。
+  const loadAnalysisRecords = useCallback(() => {
+    // 开始加载。
+    setLoadingRecords(true);
+    // 构造查询参数。
+    const params = new URLSearchParams();
+    // 逐项写入非空过滤条件。
+    for (const key of ["source", "result", "signature", "jobId"]) {
+      if (recordFilters[key]) params.set(key, recordFilters[key]);
+    }
+    // 限制返回条数。
+    params.set("limit", "300");
+    // 请求分析记录接口。
+    fetch(`/api/optimizer/analysis-records?${params.toString()}`)
+      .then((response) => response.json())
+      .then((data) => {
+        // 写入记录列表。
+        setAnalysisRecords(Array.isArray(data.records) ? data.records : []);
+        // 接口错误提示。
+        if (data.error) setMessage(data.error);
+      })
+      .catch(() => setMessage(translate("Failed to load analysis records")))
+      .finally(() => setLoadingRecords(false));
+  }, [recordFilters]);
+
+  // 切换到分析记录页签时加载。
+  useEffect(() => {
+    // 非当前页签不加载。
+    if (tab !== "records") return undefined;
+    // 异步触发，避免 effect 内同步 setState。
+    const timer = setTimeout(() => loadAnalysisRecords(), 0);
+    // 清理定时器。
+    return () => clearTimeout(timer);
+  }, [tab, loadAnalysisRecords]);
 
   // 审核待审规则：active 通过，archived 驳回。
   const reviewRule = (ruleId, status) => {
@@ -543,6 +583,7 @@ export default function RuleEngineClient() {
         <Button size="sm" variant={tab === "candidates" ? "primary" : "outline"} onClick={() => setTab("candidates")}>{translate("Cold-start Candidates")}</Button>
         <Button size="sm" variant={tab === "audit" ? "primary" : "outline"} onClick={() => setTab("audit")}>{translate("Audit & Review")}</Button>
         <Button size="sm" variant={tab === "trace" ? "primary" : "outline"} onClick={() => setTab("trace")}>{translate("Trace Timeline")}</Button>
+        <Button size="sm" variant={tab === "records" ? "primary" : "outline"} onClick={() => setTab("records")}>{translate("Analysis Records")}</Button>
       </div>
 
       {/* 规则列表 tab */}
@@ -976,6 +1017,60 @@ export default function RuleEngineClient() {
                 </table>
               </div>
             )}
+          </div>
+        </section>
+      ) : tab === "records" ? (
+        /* 分析记录 tab：逐条日志是否分析、结果与原因 */
+        <section className="space-y-3 rounded-xl border border-border-subtle bg-surface-2/40 p-3">
+          {/* 过滤条件 */}
+          <div className="flex flex-wrap items-center gap-2">
+            <select className={inputClassName} value={recordFilters.source} onChange={(event) => setRecordFilters((prev) => ({ ...prev, source: event.target.value }))}>
+              <option value="">{translate("All sources")}</option>
+              <option value="realtime">realtime</option>
+              <option value="history">history</option>
+            </select>
+            <input className={inputClassName} placeholder={translate("Filter by result")} value={recordFilters.result} onChange={(event) => setRecordFilters((prev) => ({ ...prev, result: event.target.value }))} />
+            <input className={`${inputClassName} w-64`} placeholder={translate("Filter by signature")} value={recordFilters.signature} onChange={(event) => setRecordFilters((prev) => ({ ...prev, signature: event.target.value }))} />
+            <input className={inputClassName} placeholder={translate("Filter by jobId")} value={recordFilters.jobId} onChange={(event) => setRecordFilters((prev) => ({ ...prev, jobId: event.target.value }))} />
+            <Button size="sm" variant="outline" loading={loadingRecords} onClick={loadAnalysisRecords}>{translate("Refresh")}</Button>
+            <span className="ml-auto text-xs text-text-muted">{translate("Total")}: {analysisRecords.length}</span>
+          </div>
+          {/* 记录表格 */}
+          <div className="overflow-x-auto">
+            <table className="w-full text-left text-xs text-text-main">
+              <thead className="text-text-muted">
+                <tr>
+                  <th className="px-2 py-1">{translate("Time")}</th>
+                  <th className="px-2 py-1">{translate("Source")}</th>
+                  <th className="px-2 py-1">{translate("Stage")}</th>
+                  <th className="px-2 py-1">{translate("Result")}</th>
+                  <th className="px-2 py-1">{translate("Provider")}</th>
+                  <th className="px-2 py-1">{translate("Model")}</th>
+                  <th className="px-2 py-1">{translate("Status")}</th>
+                  <th className="px-2 py-1">{translate("Signature")}</th>
+                  <th className="px-2 py-1">ruleId</th>
+                  <th className="px-2 py-1">{translate("Reason")}</th>
+                </tr>
+              </thead>
+              <tbody>
+                {analysisRecords.length === 0 ? (
+                  <tr><td colSpan={10} className="px-2 py-3 text-center text-text-muted">{translate("No analysis records")}</td></tr>
+                ) : analysisRecords.map((record) => (
+                  <tr key={record.id} className="border-t border-border-subtle/50">
+                    <td className="px-2 py-1 whitespace-nowrap">{record.createdAt || "-"}</td>
+                    <td className="px-2 py-1">{record.source || "-"}</td>
+                    <td className="px-2 py-1">{record.stage || "-"}</td>
+                    <td className="px-2 py-1">{record.result || "-"}</td>
+                    <td className="px-2 py-1">{record.provider || "-"}</td>
+                    <td className="px-2 py-1">{record.model || "-"}</td>
+                    <td className="px-2 py-1">{record.statusCode ?? "-"}</td>
+                    <td className="px-2 py-1 font-mono text-[11px] break-all max-w-[22rem]">{record.signature || "-"}</td>
+                    <td className="px-2 py-1 font-mono text-[11px]">{record.ruleId || "-"}</td>
+                    <td className="px-2 py-1 text-text-muted">{record.reason || "-"}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
           </div>
         </section>
       ) : (

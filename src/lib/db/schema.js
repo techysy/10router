@@ -3,7 +3,7 @@
 // pre-change safety backup in migrate.js: when the stored version is lower,
 // one lightweight DB backup is taken before applying schema changes. Forgetting
 // to bump only skips that backup — it does NOT break the additive auto-sync.
-export const SCHEMA_VERSION = 6;
+export const SCHEMA_VERSION = 7;
 
 export const PRAGMA_SQL = `
 PRAGMA journal_mode = WAL;
@@ -397,6 +397,41 @@ export const TABLES = {
     },
     indexes: [
       "CREATE INDEX IF NOT EXISTS idx_rule_candidates_job ON optimizerRuleCandidates(jobId, status)",
+    ],
+  },
+  // 分析记录表：逐条日志/签名的分析结果与未分析原因，支持按 job/trace/签名查询。
+  optimizerAnalysisRecords: {
+    columns: {
+      id: "TEXT PRIMARY KEY",
+      source: "TEXT NOT NULL",
+      jobId: "TEXT",
+      traceId: "TEXT",
+      requestId: "TEXT",
+      entryId: "TEXT",
+      entryFingerprint: "TEXT",
+      provider: "TEXT",
+      model: "TEXT",
+      statusCode: "INTEGER",
+      signature: "TEXT",
+      rawLine: "TEXT",
+      stage: "TEXT NOT NULL",
+      result: "TEXT NOT NULL",
+      reason: "TEXT",
+      ruleId: "TEXT",
+      category: "TEXT",
+      action: "TEXT",
+      aiModel: "TEXT",
+      promptTokens: "INTEGER",
+      completionTokens: "INTEGER",
+      durationMs: "INTEGER",
+      createdAt: "TEXT NOT NULL",
+    },
+    indexes: [
+      "CREATE INDEX IF NOT EXISTS idx_analysis_records_source ON optimizerAnalysisRecords(source, createdAt DESC)",
+      "CREATE INDEX IF NOT EXISTS idx_analysis_records_signature ON optimizerAnalysisRecords(signature, createdAt DESC)",
+      "CREATE INDEX IF NOT EXISTS idx_analysis_records_job ON optimizerAnalysisRecords(jobId, result)",
+      "CREATE INDEX IF NOT EXISTS idx_analysis_records_trace ON optimizerAnalysisRecords(traceId)",
+      "CREATE INDEX IF NOT EXISTS idx_analysis_records_fingerprint ON optimizerAnalysisRecords(entryFingerprint)",
     ],
   },
 };
