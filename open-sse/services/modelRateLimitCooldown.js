@@ -14,8 +14,11 @@ const STATE_KEY = Symbol.for("10router.providerRateLimitCooldown.v2");
 export const DEFAULT_MODEL_RATE_LIMIT_POLICY = Object.freeze({
   enabled: true,
   respectRetryAfter: true,
-  baseSeconds: 60,
+  baseSeconds: 30,
   maxSeconds: 86400,
+  // 上游 Retry-After 的绝对封顶（秒）；再长的等待只可能是额度窗口重置，
+  // 用封顶保护避免上游给一次超长值就把该供应商锁半小时以上。
+  retryAfterMaxSeconds: 900,
   backoffMultiplier: 2,
   allowAllCoolingFallback: false,
 });
@@ -70,12 +73,20 @@ export function normalizeModelRateLimitPolicy(raw = {}) {
   const baseSeconds = Math.round(boundedNumber(input.baseSeconds, DEFAULT_MODEL_RATE_LIMIT_POLICY.baseSeconds, 1, 3600));
   // 最大冷却允许 1 秒到 30 天，并保证不小于基础值。
   const requestedMax = Math.round(boundedNumber(input.maxSeconds, DEFAULT_MODEL_RATE_LIMIT_POLICY.maxSeconds, 1, 2592000));
+  // Retry-After 封顶：允许 10 秒到 2 小时，默认 15 分钟，单独控制避免上游长额度窗口把供应商锁死。
+  const retryAfterMaxSeconds = Math.round(boundedNumber(
+    input.retryAfterMaxSeconds,
+    DEFAULT_MODEL_RATE_LIMIT_POLICY.retryAfterMaxSeconds,
+    10,
+    7200,
+  ));
   // 返回完整策略。
   return {
     enabled: input.enabled !== false,
     respectRetryAfter: input.respectRetryAfter !== false,
     baseSeconds,
     maxSeconds: Math.max(baseSeconds, requestedMax),
+    retryAfterMaxSeconds: Math.min(retryAfterMaxSeconds, requestedMax),
     backoffMultiplier: boundedNumber(input.backoffMultiplier, DEFAULT_MODEL_RATE_LIMIT_POLICY.backoffMultiplier, 1, 4),
     allowAllCoolingFallback: input.allowAllCoolingFallback === true,
   };
@@ -207,9 +218,12 @@ export function recordModelRateLimit(model, details = {}) {
   let explicitMs = policy.respectRetryAfter
     ? Math.max(extractRateLimitHeaderMs(details.headers, currentTime), extractRateLimitBodyMs(details.body, details.errorText, currentTime))
     : 0;
+  // Retry-After 封顶：上游给的额度窗口过长（比如 30 分钟）时，不把供应商锁死；
+  // 真正的账户级配额耗尽会由账号锁或后续账号级错误单独处理。
+  if (explicitMs > 0) explicitMs = Math.min(explicitMs, policy.retryAfterMaxSeconds * 1000);
   // 账号锁调用方可能已经解析出绝对重置时间（resetsAtMs），直接作为明确等待的下限。
   const explicitUntilMs = Number(details.explicitUntilMs) || 0;
-  if (explicitUntilMs > currentTime) explicitMs = Math.max(explicitMs, explicitUntilMs - currentTime);
+  if (explicitUntilMs > currentTime) explicitMs = Math.max(explicitMs, Math.min(explicitUntilMs - currentTime, policy.retryAfterMaxSeconds * 1000));
   // 无明确等待时使用指数退避，首次为基础时长，之后逐步翻倍。
   const exponent = Math.min(10, consecutive - 1);
   // 计算退避时长。
@@ -220,10 +234,16 @@ export function recordModelRateLimit(model, details = {}) {
   const requestedMs = Math.max(explicitMs > 0 ? explicitMs + 250 : 0, lockFallbackMs || backoffMs);
   // 限制最大冷却，防止异常头导致永久跳过。
   const cooldownMs = Math.min(policy.maxSeconds * 1000, Math.max(1000, Math.round(requestedMs)));
-  // 上一次仍未到期的截止时间不能被本次较短的时长提前打断（跨事件取最晚）。
+  // 上一次仍未到期的截止时间，作为默认延长基准。
   const prevUntil = stillCooling ? previous.expiresAt : 0;
-  // 最终截止时间：取本次与上次未到期的最晚值，再用 maxSeconds 封顶。
-  const expiresAt = Math.min(Math.max(currentTime + cooldownMs, prevUntil), currentTime + policy.maxSeconds * 1000);
+  // 本次是否有明确的冷却来源：明确信号可以打断上一次过长的冷却窗口。
+  const hasExplicitSignal = explicitMs > 0 || lockFallbackMs > 0;
+  // 新冷却短于剩余冷却且有明确来源时，信任新信号；否则取两者最晚值继续延长。
+  const candidateUntil = hasExplicitSignal && currentTime + cooldownMs < prevUntil
+    ? currentTime + cooldownMs
+    : Math.max(currentTime + cooldownMs, prevUntil);
+  // 最终截止时间用 maxSeconds 封顶。
+  const expiresAt = Math.min(candidateUntil, currentTime + policy.maxSeconds * 1000);
   // 本次记录实际生效的冷却时长（含被上一次窗口延长的部分），供日志与状态列表展示。
   const effectiveCooldownMs = expiresAt - currentTime;
   // 构造可展示、不可还原原始错误正文的记录。
