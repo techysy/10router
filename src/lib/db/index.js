@@ -154,10 +154,42 @@ export async function exportDb() {
       beforeSnapshot: parseJson(r.beforeSnapshot, null),
       afterSnapshot: parseJson(r.afterSnapshot, null),
       undoResult: parseJson(r.undoResult, null),
+      matchJson: parseJson(r.matchJson, null),
+      compiledJson: parseJson(r.compiledJson, null),
+      extractJson: parseJson(r.extractJson, null),
+      decayJson: parseJson(r.decayJson, null),
+      evidenceJson: parseJson(r.evidenceJson, null),
     })),
     optimizerAssessments: db.all(`SELECT * FROM optimizerAssessments`).map((r) => ({
       ...r,
       evidence: parseJson(r.evidence, null),
+    })),
+    // 规则引擎六张新表：表为空时导出空数组，恢复逻辑据此判断是否替换。
+    optimizerCooldownConfig: db.all(`SELECT * FROM optimizerCooldownConfig`),
+    optimizerUnknownSignatures: db.all(`SELECT * FROM optimizerUnknownSignatures`).map((r) => ({
+      ...r,
+      sampleLinesJson: parseJson(r.sampleLinesJson, null),
+      windowCountJson: parseJson(r.windowCountJson, null),
+    })),
+    optimizerErrorEvents: db.all(`SELECT * FROM optimizerErrorEvents`).map((r) => ({
+      ...r,
+      extractedJson: parseJson(r.extractedJson, null),
+      decisionJson: parseJson(r.decisionJson, null),
+    })),
+    optimizerRuleEvents: db.all(`SELECT * FROM optimizerRuleEvents`).map((r) => ({
+      ...r,
+      payloadJson: parseJson(r.payloadJson, null),
+    })),
+    optimizerAnalysisJobs: db.all(`SELECT * FROM optimizerAnalysisJobs`).map((r) => ({
+      ...r,
+      paramsJson: parseJson(r.paramsJson, null),
+      statsJson: parseJson(r.statsJson, null),
+    })),
+    optimizerRuleCandidates: db.all(`SELECT * FROM optimizerRuleCandidates`).map((r) => ({
+      ...r,
+      matchJson: parseJson(r.matchJson, null),
+      extractJson: parseJson(r.extractJson, null),
+      replayJson: parseJson(r.replayJson, null),
     })),
   };
 
@@ -172,8 +204,14 @@ export async function exportDb() {
 // 优化器备份允许恢复的列名固定在代码中，避免把备份对象的键直接拼进 SQL。
 const OPTIMIZER_IMPORT_COLUMNS = {
   optimizerRuns: ["id", "type", "status", "startedAt", "finishedAt", "summary", "stats", "suggestions", "cleanup", "degradation", "error", "createdAt"],
-  optimizerActions: ["id", "runId", "idempotencyKey", "type", "scope", "comboId", "comboName", "model", "reason", "evidence", "beforeSnapshot", "afterSnapshot", "status", "startsAt", "expiresAt", "undoneAt", "undoResult", "createdAt", "updatedAt"],
+  optimizerActions: ["id", "runId", "idempotencyKey", "type", "scope", "comboId", "comboName", "model", "reason", "evidence", "beforeSnapshot", "afterSnapshot", "status", "startsAt", "expiresAt", "undoneAt", "undoResult", "createdAt", "updatedAt", "matchType", "ruleKey", "provider", "category", "action", "weight", "signature", "matchJson", "compiledJson", "extractJson", "decayJson", "evidenceJson", "ttlMs", "maxTtlMs", "activatedAt", "hitCount", "lastHitAt", "falsePositiveCount", "source", "namespace", "confidence", "archivedAt", "archiveReason", "cooldownUntil", "version", "currentStep", "lastDecayAt"],
   optimizerAssessments: ["id", "runId", "model", "capability", "status", "evidenceSource", "score", "latencyMs", "errorCategory", "evidence", "assessedAt", "createdAt"],
+  optimizerCooldownConfig: ["provider", "category", "baseSeconds", "retryAfterMaxSeconds", "maxSeconds", "backoffMultiplier", "updatedAt", "source"],
+  optimizerUnknownSignatures: ["signature", "provider", "statusCode", "count", "firstSeen", "lastSeen", "sampleLinesJson", "windowCountJson", "queueStatus", "aiAttemptCount", "lastAiAttemptAt", "resolvedRuleId", "createdAt", "updatedAt"],
+  optimizerErrorEvents: ["eventId", "traceId", "requestId", "provider", "model", "statusCode", "rawLine", "signature", "matchedRuleId", "category", "confidence", "extractedJson", "decisionJson", "createdAt"],
+  optimizerRuleEvents: ["id", "ruleId", "eventType", "payloadJson", "createdAt"],
+  optimizerAnalysisJobs: ["jobId", "paramsJson", "status", "statsJson", "startedAt", "finishedAt", "createdBy"],
+  optimizerRuleCandidates: ["candidateId", "jobId", "provider", "category", "action", "matchJson", "extractJson", "source", "confidence", "replayJson", "status", "createdAt"],
 };
 
 // 恢复一张优化器备份表，JSON 列在写入前重新序列化。
@@ -276,17 +314,42 @@ export async function importDb(payload) {
       db.run(`DELETE FROM optimizerRuns`);
       restoreOptimizerBackupRows(db, "optimizerRuns", payload.optimizerRuns, new Set(["stats", "suggestions", "cleanup", "degradation"]));
     }
-    // 恢复动作快照和撤销状态；旧备份没有动作时结束现有活动动作，避免作用于新组合。
+    // 恢复动作快照和撤销状态；旧备份没有动作时归档现有活动动作，避免作用于新组合。
     if (Array.isArray(payload.optimizerActions)) {
       db.run(`DELETE FROM optimizerActions`);
-      restoreOptimizerBackupRows(db, "optimizerActions", payload.optimizerActions, new Set(["evidence", "beforeSnapshot", "afterSnapshot", "undoResult"]));
+      restoreOptimizerBackupRows(db, "optimizerActions", payload.optimizerActions, new Set(["evidence", "beforeSnapshot", "afterSnapshot", "undoResult", "matchJson", "compiledJson", "extractJson", "decayJson", "evidenceJson"]));
     } else {
-      db.run(`UPDATE optimizerActions SET status = 'expired', updatedAt = ? WHERE status = 'active'`, [new Date().toISOString()]);
+      db.run(`UPDATE optimizerActions SET status = 'archived', archiveReason = 'restored', archivedAt = ?, updatedAt = ? WHERE status = 'active'`, [new Date().toISOString(), new Date().toISOString()]);
     }
     // 恢复模型能力评估证据。
     if (Array.isArray(payload.optimizerAssessments)) {
       db.run(`DELETE FROM optimizerAssessments`);
       restoreOptimizerBackupRows(db, "optimizerAssessments", payload.optimizerAssessments, new Set(["evidence"]));
+    }
+    // 恢复规则引擎六张新表；旧备份不含这些数组时保留现有数据不动。
+    if (Array.isArray(payload.optimizerCooldownConfig)) {
+      db.run(`DELETE FROM optimizerCooldownConfig`);
+      restoreOptimizerBackupRows(db, "optimizerCooldownConfig", payload.optimizerCooldownConfig, new Set());
+    }
+    if (Array.isArray(payload.optimizerUnknownSignatures)) {
+      db.run(`DELETE FROM optimizerUnknownSignatures`);
+      restoreOptimizerBackupRows(db, "optimizerUnknownSignatures", payload.optimizerUnknownSignatures, new Set(["sampleLinesJson", "windowCountJson"]));
+    }
+    if (Array.isArray(payload.optimizerErrorEvents)) {
+      db.run(`DELETE FROM optimizerErrorEvents`);
+      restoreOptimizerBackupRows(db, "optimizerErrorEvents", payload.optimizerErrorEvents, new Set(["extractedJson", "decisionJson"]));
+    }
+    if (Array.isArray(payload.optimizerRuleEvents)) {
+      db.run(`DELETE FROM optimizerRuleEvents`);
+      restoreOptimizerBackupRows(db, "optimizerRuleEvents", payload.optimizerRuleEvents, new Set(["payloadJson"]));
+    }
+    if (Array.isArray(payload.optimizerAnalysisJobs)) {
+      db.run(`DELETE FROM optimizerAnalysisJobs`);
+      restoreOptimizerBackupRows(db, "optimizerAnalysisJobs", payload.optimizerAnalysisJobs, new Set(["paramsJson", "statsJson"]));
+    }
+    if (Array.isArray(payload.optimizerRuleCandidates)) {
+      db.run(`DELETE FROM optimizerRuleCandidates`);
+      restoreOptimizerBackupRows(db, "optimizerRuleCandidates", payload.optimizerRuleCandidates, new Set(["matchJson", "extractJson", "replayJson"]));
     }
   });
 

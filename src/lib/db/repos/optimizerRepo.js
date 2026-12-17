@@ -5,8 +5,8 @@ import { parseJson, stringifyJson } from "../helpers/jsonCol.js";
 
 // 运行记录中需要 JSON 序列化的字段。
 const RUN_JSON_FIELDS = new Set(["stats", "suggestions", "cleanup", "degradation"]);
-// 动作记录中需要 JSON 序列化的字段。
-const ACTION_JSON_FIELDS = new Set(["evidence", "beforeSnapshot", "afterSnapshot", "undoResult"]);
+// 动作记录中需要 JSON 序列化的字段（含规则引擎新增 JSON 列）。
+const ACTION_JSON_FIELDS = new Set(["evidence", "beforeSnapshot", "afterSnapshot", "undoResult", "matchJson", "compiledJson", "extractJson", "decayJson", "evidenceJson"]);
 // 评估记录中需要 JSON 序列化的字段。
 const ASSESSMENT_JSON_FIELDS = new Set(["evidence"]);
 
@@ -254,8 +254,8 @@ export async function getOptimizerActionByIdempotencyKey(key) {
 export async function updateOptimizerAction(id, patch = {}) {
   // 获取数据库适配器。
   const db = await getAdapter();
-  // 限定可更新字段。
-  const allowed = new Set(["status", "expiresAt", "undoneAt", "undoResult", "afterSnapshot", "updatedAt"]);
+  // 限定可更新字段，包含规则生命周期相关字段。
+  const allowed = new Set(["status", "expiresAt", "undoneAt", "undoResult", "afterSnapshot", "updatedAt", "archivedAt", "archiveReason", "cooldownUntil", "activatedAt", "ttlMs", "maxTtlMs", "weight", "hitCount", "lastHitAt", "falsePositiveCount", "currentStep", "lastDecayAt", "version"]);
   // 收集 SET 片段。
   const assignments = [];
   // 收集参数。
@@ -311,6 +311,11 @@ export async function listOptimizerActions(options = {}) {
     clauses.push(`model = ?`);
     params.push(options.model);
   }
+  // 规则语义过滤：candidate 旧动作 / error_signature 错误规则。
+  if (options.matchType) {
+    clauses.push(`matchType = ?`);
+    params.push(options.matchType);
+  }
   // 拼接可选 WHERE。
   const where = clauses.length ? `WHERE ${clauses.join(" AND ")}` : ``;
   // 限制返回数量，单页最多 500；批量撤销通过 offset 遍历所有页。
@@ -329,8 +334,8 @@ export async function listOptimizerActions(options = {}) {
 export async function listActiveOptimizerActions() {
   // 获取数据库适配器。
   const db = await getAdapter();
-  // 只取活动状态，避免已撤销动作进入热路径。
-  const rows = db.all(`SELECT * FROM optimizerActions WHERE status = 'active' ORDER BY startsAt DESC`);
+  // 只取活动状态且限定 candidate 语义，避免错误规则与用户覆盖进入候选排序热路径。
+  const rows = db.all(`SELECT * FROM optimizerActions WHERE status = 'active' AND matchType = 'candidate' AND type != 'user_override' ORDER BY startsAt DESC`);
   // 返回动作对象。
   return rows.map(mapAction);
 }
@@ -339,20 +344,20 @@ export async function listActiveOptimizerActions() {
 export async function listOptimizerUserOverrides() {
   // 获取数据库适配器。
   const db = await getAdapter();
-  // 只读取覆盖类型，避免把普通动作误当成永久用户偏好。
-  const rows = db.all(`SELECT * FROM optimizerActions WHERE type = 'user_override' AND status = 'override' ORDER BY createdAt DESC LIMIT 1000`);
+  // 只读取覆盖类型，迁移后 override 已映射为 active + user 命名空间。
+  const rows = db.all(`SELECT * FROM optimizerActions WHERE type = 'user_override' AND namespace = 'user' AND status = 'active' ORDER BY createdAt DESC LIMIT 1000`);
   // 还原证据 JSON。
   return rows.map(mapAction);
 }
 
-// 将已经到期的活动动作标记为 expired。
+// 将已经到期的 candidate 活动动作归档（archiveReason=expired）。
 export async function expireOptimizerActions(now = nowIso()) {
   // 获取数据库适配器。
   const db = await getAdapter();
-  // 批量更新到期记录，保留审计内容。
+  // 批量归档到期记录，保留审计内容。
   const result = db.run(
-    `UPDATE optimizerActions SET status = 'expired', updatedAt = ? WHERE status = 'active' AND expiresAt IS NOT NULL AND expiresAt <= ?`,
-    [now, now],
+    `UPDATE optimizerActions SET status = 'archived', archiveReason = 'expired', archivedAt = ?, updatedAt = ? WHERE status = 'active' AND matchType = 'candidate' AND type != 'user_override' AND expiresAt IS NOT NULL AND expiresAt <= ?`,
+    [now, now, now],
   );
   // 返回影响行数。
   return { expired: result?.changes ?? null };
