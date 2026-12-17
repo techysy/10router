@@ -704,6 +704,8 @@
   "Provider": "供應商",
   "Model": "模型",
   "Manual sort order (tie-breaker only)": "手動排序（僅同分時生效）",
+  "Sort value": "排序值",
+  "Sort value (descending; ties keep the original order)": "排序值（降序；同分保持原順序）",
   "Ascending": "升序",
   "Descending": "降序"
 }

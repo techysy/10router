@@ -965,6 +965,47 @@ describe("optimizer panel", () => {
     expect(headerBox.indeterminate).toBe(false);
     expect(pGroup.firstElementChild.textContent).toContain("已选 2/2");
   });
+
+  it("候选排序值输入框默认显示评估分或 60，手改后预览与创建按该值降序", async () => {
+    const data = baseData();
+    data.settings.comboNames = ["main"];
+    data.combos = [{ id: "c1", name: "main", models: ["p/a", "p/b"] }];
+    const preview = {
+      name: "optimizer-main",
+      models: ["p/a", "p/b"],
+      reasons: [
+        { model: "p/a", provider: "p", leafName: "a", score: 85, selected: true, selectionReason: "供应商代表" },
+        { model: "p/b", provider: "p", leafName: "b", score: null, selected: true, selectionReason: "额外备用" },
+      ],
+    };
+    await renderPanel(data);
+    // renderPanel 会先重置 fetch 实现，必须在其后覆盖，才能让生成预览拿到上面的响应。
+    fetchMock.mockImplementation(async (url, options = {}) => {
+      if (options.method === "POST" && JSON.parse(options.body).mode === "create") return jsonResponse({ combo: { id: "c1", name: "optimizer-main" } });
+      if (options.method === "POST") return jsonResponse({ preview });
+      return jsonResponse(data);
+    });
+    await openTab("模型工具");
+    await act(async () => buttonByText("高级档（80+）").click());
+    await waitFor(() => Boolean(container.querySelector("[data-preview-list]")));
+    const list = container.querySelector("[data-preview-list]");
+    const sortInputs = () => [...list.querySelectorAll('input[aria-label="排序值"]')];
+    const visibleOrder = () => sortInputs().map((input) => input.closest(".rounded-lg").querySelector("span[title]")?.getAttribute("title"));
+    // 输入框默认值：有评估分用真实分，没有评估分显示 60，不再为空占位。
+    expect(sortInputs().map((input) => input.value)).toEqual(["85", "60"]);
+    expect(visibleOrder()).toEqual(["p/a", "p/b"]);
+    // 手动把无评估分模型改为 90，预览立即按降序重排。
+    await setInputValue(sortInputs()[1], "90");
+    expect(visibleOrder()).toEqual(["p/b", "p/a"]);
+    // 创建请求沿用同一份排序值和顺序。
+    await act(async () => buttonByText("创建为新组合").click());
+    await waitFor(() => fetchMock.mock.calls.some(([, options]) => options.method === "POST" && JSON.parse(options.body).mode === "create"));
+    const create = fetchMock.mock.calls.find(([, options]) => options.method === "POST" && JSON.parse(options.body).mode === "create");
+    const body = JSON.parse(create[1].body);
+    expect(body.selectedModels).toEqual(["p/b", "p/a"]);
+    expect(body.sortValues).toMatchObject({ "p/a": 85, "p/b": 90 });
+  });
+
   it("供应商全选遵循每供应商上限并显示已选 N/上限", async () => {
     const data = baseData();
     data.models = [

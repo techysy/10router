@@ -249,6 +249,34 @@ describe("optimizer API contracts", () => {
     expect(mocks.createCombo).toHaveBeenCalledTimes(1);
   });
 
+  it("创建和更新按提交的排序值降序落库，同分保持预览顺序", async () => {
+    mocks.createCombo.mockImplementation(async (data) => ({ id: "created", ...data }));
+    // 手动改过的排序值必须影响最终落库顺序，而不是服务端评分顺序。
+    const created = await generateModule.POST(new Request("http://localhost", {
+      method: "POST",
+      body: JSON.stringify({ mode: "create", models: ["p/a", "p/b"], name: "sorted", sortValues: { "p/a": 70, "p/b": 90 } }),
+    }));
+    expect(created.status).toBe(200);
+    expect(mocks.createCombo.mock.calls[0][0].models).toEqual(["p/b", "p/a"]);
+    // 同分时保持预览中的原始顺序。
+    mocks.createCombo.mockClear();
+    const tied = await generateModule.POST(new Request("http://localhost", {
+      method: "POST",
+      body: JSON.stringify({ mode: "create", models: ["p/a", "p/b"], name: "tied", sortValues: { "p/a": 75, "p/b": 75 } }),
+    }));
+    expect(tied.status).toBe(200);
+    expect(mocks.createCombo.mock.calls[0][0].models).toEqual(["p/a", "p/b"]);
+    // 覆盖更新同样按排序值降序写入组合成员。
+    const target = { id: "c1", name: "main", models: ["p/a", "p/b"], updatedAt: "2026-12-13T00:00:00.000Z" };
+    mocks.listCombos.mockResolvedValue([target]);
+    const updated = await generateModule.POST(new Request("http://localhost", {
+      method: "POST",
+      body: JSON.stringify({ mode: "update", comboId: "c1", confirmUpdate: true, overwrite: true, expectedUpdatedAt: target.updatedAt, models: ["p/a", "p/b"], sortValues: { "p/a": 60, "p/b": 95 } }),
+    }));
+    expect(updated.status).toBe(200);
+    expect(mocks.updateCombo.mock.calls[0][1].models).toEqual(["p/b", "p/a"]);
+  });
+
   it("工作台更新可用显式候选覆盖成员，未覆盖时保留原成员并处理版本冲突", async () => {
     // 目标组合包含两个成员，目录中另有一个不属于该组合的模型。
     const target = { id: "c1", name: "main", models: ["p/a", "p/c"], updatedAt: "2026-12-13T00:00:00.000Z" };
