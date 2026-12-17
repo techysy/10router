@@ -859,8 +859,22 @@ function selectComboMembers(candidates, input) {
     input.decisionBudget = Math.max(8, groups.size * 2);
   }
   // 读取可选的生成标准；0 表示不启用对应限制，保持旧调用行为不变。
-  const maxPerProvider = Math.max(0, Math.floor(Number(input.maxPerProvider) || 0));
-  const maxTotalModels = Math.max(0, Math.floor(Number(input.maxTotalModels) || 0));
+  let maxPerProvider = Math.max(0, Math.floor(Number(input.maxPerProvider) || 0));
+  let maxTotalModels = Math.max(0, Math.floor(Number(input.maxTotalModels) || 0));
+  // 联动：只在 maxTotalModels 是"未显式设置"时才自动放开，尊重用户显式小值。
+  // 判断"未显式设置"：input.maxTotalModels === undefined 或显式传 0（无限制）。
+  // 用户显式传了 maxTotalModels（比如想硬夹到 1）时，保持用户意图，不自动放大。
+  const totalNotExplicit = input.maxTotalModels === undefined
+    || Number(input.maxTotalModels) === 0
+    || !Number.isFinite(Number(input.maxTotalModels));
+  if (maxPerProvider > 0 && totalNotExplicit) {
+    // 用户调大每供应商上限后，自动放开总数上限，避免 silent clamp。
+    // 比如 maxPerProvider=123 × 5 供应商 = 615，总数上限需要至少 615。
+    const minimumTotal = groups.size * maxPerProvider;
+    if (maxTotalModels < minimumTotal) {
+      maxTotalModels = Math.max(maxTotalModels, Math.ceil(minimumTotal * 1.2));
+    }
+  }
   // 读取数量策略。
   const policy = readSelectionPolicy(input, groups.size, candidates.length);
   // 保存最终入选模型。
