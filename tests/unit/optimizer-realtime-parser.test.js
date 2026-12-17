@@ -26,6 +26,7 @@ function makeDeps(overrides = {}) {
     settings: { enabled: true, analysisModel: { model: "test/analysis" }, aiDailyLimit: 100 },
     callModel: vi.fn(async () => aiRule()),
     persistRule: vi.fn(async () => ({ ok: true, action: "created", rule: { ruleId: "rule-1" } })),
+    recordAnalysis: vi.fn(async () => ({})),
     quotaStore: new Map(),
     ...overrides,
   };
@@ -80,6 +81,9 @@ describe("realtimeRuleParser", () => {
     expect(result.promptTokens).toBe(40);
     expect(deps.callModel).toHaveBeenCalledTimes(1);
     expect(deps.persistRule).toHaveBeenCalledWith(expect.objectContaining({ category: "server_error", action: "avoid", provider: "loomy" }), expect.any(Object));
+    // 终态写一条可查询的分析记录。
+    expect(deps.recordAnalysis).toHaveBeenCalledWith(expect.objectContaining({ source: "realtime", stage: "ai", result: "rule_created" }));
+    expect(deps.recordAnalysis.mock.calls[0][0].signature).toContain("loomy|500|upstream mystery failure");
   });
 
   it("同签名并发只调用一次 AI", async () => {

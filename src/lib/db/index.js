@@ -197,6 +197,8 @@ export async function exportDb() {
       extractJson: parseJson(r.extractJson, null),
       replayJson: parseJson(r.replayJson, null),
     })),
+    // 分析记录为可审计数据，随配置备份导出。
+    optimizerAnalysisRecords: db.all(`SELECT * FROM optimizerAnalysisRecords`),
   };
 
   for (const r of db.all(`SELECT key, value FROM kv WHERE scope = 'modelAliases'`)) out.modelAliases[r.key] = parseJson(r.value);
@@ -218,6 +220,7 @@ const OPTIMIZER_IMPORT_COLUMNS = {
   optimizerRuleEvents: ["id", "ruleId", "eventType", "payloadJson", "createdAt"],
   optimizerAnalysisJobs: ["jobId", "paramsJson", "status", "statsJson", "startedAt", "finishedAt", "createdBy"],
   optimizerRuleCandidates: ["candidateId", "jobId", "provider", "category", "action", "matchJson", "extractJson", "source", "confidence", "replayJson", "status", "createdAt"],
+  optimizerAnalysisRecords: ["id", "source", "jobId", "traceId", "requestId", "entryId", "entryFingerprint", "provider", "model", "statusCode", "signature", "rawLine", "stage", "result", "reason", "ruleId", "category", "action", "aiModel", "promptTokens", "completionTokens", "durationMs", "createdAt"],
 };
 
 // 恢复一张优化器备份表，JSON 列在写入前重新序列化。
@@ -356,6 +359,11 @@ export async function importDb(payload) {
     if (Array.isArray(payload.optimizerRuleCandidates)) {
       db.run(`DELETE FROM optimizerRuleCandidates`);
       restoreOptimizerBackupRows(db, "optimizerRuleCandidates", payload.optimizerRuleCandidates, new Set(["matchJson", "extractJson", "replayJson"]));
+    }
+    // 分析记录：旧备份不含该数组时保留现有记录不动。
+    if (Array.isArray(payload.optimizerAnalysisRecords)) {
+      db.run(`DELETE FROM optimizerAnalysisRecords`);
+      restoreOptimizerBackupRows(db, "optimizerAnalysisRecords", payload.optimizerAnalysisRecords, new Set());
     }
   });
 

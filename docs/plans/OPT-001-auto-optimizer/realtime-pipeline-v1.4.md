@@ -129,7 +129,7 @@
 | signature | TEXT | 归一化错误签名 |
 | rawLine | TEXT | 截断后的日志样本（≤1000 字符） |
 | stage | TEXT NOT NULL | `filter` / `dedupe` / `match` / `template` / `ai` / `quota` / `error` |
-| result | TEXT NOT NULL | `rule_created` / `rule_updated` / `rule_matched` / `template_rule` / `skipped_not_error` / `skipped_duplicate` / `skipped_existing_rule` / `skipped_rate_limit` / `skipped_quota` / `skipped_no_model` / `ai_failed` / `invalid_ai_output` / `error` |
+| result | TEXT NOT NULL | `rule_created` / `rule_updated` / `rule_matched` / `template_rule` / `skipped_not_error` / `skipped_duplicate` / `skipped_existing_rule` / `skipped_out_of_scope` / `skipped_rate_limit` / `skipped_quota` / `skipped_no_model` / `ai_failed` / `invalid_ai_output` / `error` |
 | reason | TEXT | 可读原因 |
 | ruleId | TEXT | 写入/命中的规则 ID |
 | category | TEXT | 规则类别 |

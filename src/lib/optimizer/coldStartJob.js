@@ -15,6 +15,7 @@ import { createAnalysisJob, updateAnalysisJob } from "./analysisJobRepository.js
 import { listActiveErrorRules } from "./ruleRepository.js";
 import { isRateLimitCategory } from "./ruleCategories.js";
 import { persistAutoRule } from "./autoRuleWriter.js";
+import { insertAnalysisRecords } from "./analysisRecordRepository.js";
 import { formatRuleEngineLine } from "./ruleEngineLog.js";
 
 // 保持旧导出，测试与调用方继续从本模块读取限流类别判定。
@@ -235,6 +236,7 @@ export async function runColdStartJob(options = {}) {
     setCooldownConfig,
     listActiveRules: listActiveErrorRules,
     persistRule: persistAutoRule,
+    recordAnalysis: insertAnalysisRecords,
     ...(options.deps || {}),
   };
   // 归一化参数（写入 job 记录）。
@@ -264,6 +266,72 @@ export async function runColdStartJob(options = {}) {
   return processColdStartJob({ jobId, params, options, deps, nowIso });
 }
 
+// 构造历史分析的逐条日志记录：每条日志都能看到是否分析、结果和原因。
+function buildHistoryAnalysisRecords({ events = [], matchedRules, outcomeBySignature, nowIso }) {
+  // 记录列表。
+  const records = [];
+  // 已出现过的签名，用于标记重复日志。
+  const seenSignatures = new Set();
+  // 逐条事件生成记录。
+  for (const event of events) {
+    // 原始文本优先 messageSignature，其次原始行。
+    const rawText = String(event.messageSignature || event.rawLine || event.raw || event.message || "");
+    // 公共字段。
+    const base = {
+      source: "history",
+      traceId: event.traceId || null,
+      requestId: event.requestId || null,
+      entryId: event.entryId || null,
+      entryFingerprint: event.entryFingerprint || event.entryId || null,
+      provider: event.provider || null,
+      model: event.model || null,
+      statusCode: event.status ?? null,
+      signature: null,
+      rawLine: rawText || null,
+      ruleId: null,
+      category: event.category || null,
+      action: null,
+      aiModel: null,
+      promptTokens: null,
+      completionTokens: null,
+      durationMs: null,
+      createdAt: event.timestamp || nowIso,
+    };
+    // 非错误日志：记录被筛掉及原因。
+    if (!isErrorEvent(event)) {
+      records.push({ ...base, stage: "filter", result: "skipped_not_error", reason: "status_not_error" });
+      continue;
+    }
+    // 归一化签名。
+    const normalized = normalizeErrorSignature({ provider: event.provider, status: event.status, rawText, headers: event.headers });
+    base.signature = normalized.signature;
+    base.provider = normalized.providerCanonical;
+    base.statusCode = normalized.status;
+    // 命中已有规则：所有同签名日志都记录规则 ID。
+    if (matchedRules?.has(normalized.signature)) {
+      records.push({ ...base, stage: "match", result: "skipped_existing_rule", reason: "matched_existing_rule", ruleId: matchedRules.get(normalized.signature) });
+      continue;
+    }
+    // 读取该签名的分析终态。
+    const outcome = outcomeBySignature?.get(normalized.signature);
+    if (!outcome) {
+      // 被供应商/模型范围过滤掉。
+      records.push({ ...base, stage: "filter", result: "skipped_out_of_scope", reason: "provider_or_model_filtered" });
+      continue;
+    }
+    // 同签名只有第一条进入分析，其余标记重复。
+    if (seenSignatures.has(normalized.signature)) {
+      records.push({ ...base, stage: "dedupe", result: "skipped_duplicate", reason: "same_signature_already_analyzed" });
+      continue;
+    }
+    // 代表事件写分析终态。
+    seenSignatures.add(normalized.signature);
+    records.push({ ...base, ...outcome });
+  }
+  // 返回逐条记录。
+  return records;
+}
+
 // 冷启动 job 实际处理流程（可后台运行）。
 async function processColdStartJob({ jobId, params, options, deps, nowIso }) {
   // 解析分析模型配置（settings 或显式传入）。
@@ -285,17 +353,19 @@ async function processColdStartJob({ jobId, params, options, deps, nowIso }) {
     const { normalizedEvents, groups } = aggregateColdStartSignatures(errorEvents, { providers: params.providers, models: params.models });
     // 第三步：读取当前活跃规则快照。
     const activeRules = await Promise.resolve((deps.listActiveRules || listActiveErrorRules)()).catch(() => []);
-    // 命中已有规则的签名集合。
-    const matchedSignatures = new Set();
+    // 命中已有规则的签名 → 规则 ID，供逐条记录回溯。
+    const matchedRules = new Map();
     // 逐条归一化事件做结构化匹配；同一签名只需判定一次。
     for (const event of normalizedEvents) {
       try {
         const { rule } = resolveBestRule(activeRules, event);
-        if (rule) matchedSignatures.add(event.signature);
+        if (rule && !matchedRules.has(event.signature)) matchedRules.set(event.signature, rule.ruleId || null);
       } catch {
         // 单条匹配异常不影响整体流水线。
       }
     }
+    // 每个签名的分析终态，供逐条日志记录复用。
+    const outcomeBySignature = new Map();
     // 统计信息：每个阶段都保留计数与原因，供 job 详情与后续分析记录复用。
     const stats = {
       totalEvents: events.length,
@@ -304,7 +374,7 @@ async function processColdStartJob({ jobId, params, options, deps, nowIso }) {
       normalizedEvents: normalizedEvents.length,
       distinctSignatures: groups.length,
       duplicates: normalizedEvents.length - groups.length,
-      matchedExisting: matchedSignatures.size,
+      matchedExisting: matchedRules.size,
       templateRules: 0,
       aiRules: 0,
       skippedRateLimit: 0,
@@ -320,7 +390,7 @@ async function processColdStartJob({ jobId, params, options, deps, nowIso }) {
     // 事件毫秒时间戳。
     const nowMs = Date.parse(nowIso) || Date.now();
     // 第四步：只处理没命中已有规则的签名组。
-    const pendingGroups = groups.filter((group) => !matchedSignatures.has(group.signature));
+    const pendingGroups = groups.filter((group) => !matchedRules.has(group.signature));
     // 逐个签名组处理。
     for (const group of pendingGroups) {
       // 模板优先匹配。
@@ -336,6 +406,7 @@ async function processColdStartJob({ jobId, params, options, deps, nowIso }) {
           }
           stats.skippedRateLimit += 1;
           stats.cooldownOnly += 1;
+          outcomeBySignature.set(group.signature, { stage: "template", result: "skipped_rate_limit", reason: "rate_limit_category", category: template.category, action: "cooldown" });
           console.log(formatRuleEngineLine("ANALYZE_CANDIDATE", { jobId, provider: group.provider, category: template.category, action: "cooldown", source: "template", verdict: "skipped_rate_limit" }));
           continue;
         }
@@ -356,6 +427,15 @@ async function processColdStartJob({ jobId, params, options, deps, nowIso }) {
           stats.rejected += 1;
           stats.errors.push({ signature: group.signature, reason: saved?.reason || "rule_write_failed" });
         }
+        // 记录该签名的模板处理终态。
+        outcomeBySignature.set(group.signature, {
+          stage: "template",
+          result: saved?.ok ? (saved.action === "updated" ? "rule_updated" : "rule_created") : "error",
+          reason: saved?.ok ? null : (saved?.reason || "rule_write_failed"),
+          ruleId: saved?.rule?.ruleId || null,
+          category: template.category,
+          action: template.action,
+        });
         continue;
       }
       // 模板未命中：只有显式开启 AI 且还有配额时才分析剩余签名。
@@ -368,6 +448,13 @@ async function processColdStartJob({ jobId, params, options, deps, nowIso }) {
         stats.rejected += 1;
         stats.errors.push({ signature: group.signature, reason: ai.reason });
         stats.unknownSignatures.push({ signature: group.signature, provider: group.provider, status: group.status, count: group.count, reason: ai.reason, samples: group.samples.slice(0, 3) });
+        // 记录 AI 未分析的具体原因。
+        outcomeBySignature.set(group.signature, {
+          stage: "ai",
+          result: ai.reason === "daily_ai_quota_exhausted" ? "skipped_quota" : ai.reason === "ai_disabled" ? "skipped_no_model" : ai.reason.startsWith("invalid_ai_output") ? "invalid_ai_output" : "ai_failed",
+          reason: ai.reason,
+          category: "unknown",
+        });
         console.log(formatRuleEngineLine("ANALYZE_CANDIDATE", { jobId, provider: group.provider, category: "unknown", source: "auto", verdict: ai.reason }));
         continue;
       }
@@ -380,6 +467,7 @@ async function processColdStartJob({ jobId, params, options, deps, nowIso }) {
         }
         stats.skippedRateLimit += 1;
         stats.cooldownOnly += 1;
+        outcomeBySignature.set(group.signature, { stage: "ai", result: "skipped_rate_limit", reason: "rate_limit_category", category: ai.candidate.category, action: "cooldown", aiModel: ai.aiModel || null, promptTokens: ai.promptTokens ?? null, completionTokens: ai.completionTokens ?? null });
         console.log(formatRuleEngineLine("ANALYZE_CANDIDATE", { jobId, provider: group.provider, category: ai.candidate.category, action: "cooldown", source: "auto", verdict: "skipped_rate_limit" }));
         continue;
       }
@@ -395,7 +483,24 @@ async function processColdStartJob({ jobId, params, options, deps, nowIso }) {
         stats.rejected += 1;
         stats.errors.push({ signature: group.signature, reason: saved?.reason || "rule_write_failed" });
       }
+      // 记录该签名的 AI 处理终态与 token 用量。
+      outcomeBySignature.set(group.signature, {
+        stage: "ai",
+        result: saved?.ok ? (saved.action === "updated" ? "rule_updated" : "rule_created") : "error",
+        reason: saved?.ok ? null : (saved?.reason || "rule_write_failed"),
+        ruleId: saved?.rule?.ruleId || null,
+        category: ai.candidate.category,
+        action: ai.candidate.action,
+        aiModel: ai.aiModel || null,
+        promptTokens: ai.promptTokens ?? null,
+        completionTokens: ai.completionTokens ?? null,
+      });
     }
+    // 逐条日志落分析记录：非错误、超出范围、命中已有规则、重复、代表事件结果都保留。
+    const records = buildHistoryAnalysisRecords({ events, matchedRules, outcomeBySignature, nowIso });
+    stats.records = records.length;
+    // 记录写入失败不影响 job 完成状态。
+    await Promise.resolve((deps.recordAnalysis || insertAnalysisRecords)(records)).catch(() => null);
     // 更新 job 为完成。
     const finishedAt = new Date().toISOString();
     await deps.updateAnalysisJob(jobId, { status: "completed", stats, finishedAt });
