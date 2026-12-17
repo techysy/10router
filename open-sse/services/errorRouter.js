@@ -1,0 +1,167 @@
+// 错误路由引擎：错误归一化 → 规则匹配 → 冷却/避让决策与供应商级冷却写入，全程 fail-open。
+import { normalizeErrorSignature } from "./errorSignature.js";
+import { resolveBestRule } from "./ruleMatcher.js";
+import { recordRuleCooldown } from "./modelRateLimitCooldown.js";
+
+// 各错误类别的冷却默认参数；quota_exhausted 不被 900s 截断。
+export const CATEGORY_COOLDOWN_DEFAULTS = Object.freeze({
+  // 短时限流：基础 30s，Retry-After 与总冷却封顶 900s。
+  short_rate_limit: Object.freeze({ baseSeconds: 30, retryAfterMaxSeconds: 900, maxSeconds: 900, backoffMultiplier: 2 }),
+  // 配额耗尽：按上游 resetAt，封顶 24h，不套用 900s 限流封顶。
+  quota_exhausted: Object.freeze({ baseSeconds: 60, retryAfterMaxSeconds: 86400, maxSeconds: 86400, backoffMultiplier: 2 }),
+  // 排队限流：封顶 10 分钟。
+  queue: Object.freeze({ baseSeconds: 30, retryAfterMaxSeconds: 600, maxSeconds: 600, backoffMultiplier: 2 }),
+  // 授权/权限失败：封顶 1 小时。
+  auth_or_forbidden: Object.freeze({ baseSeconds: 60, retryAfterMaxSeconds: 3600, maxSeconds: 3600, backoffMultiplier: 2 }),
+  // 传输错误：封顶 5 分钟。
+  transport: Object.freeze({ baseSeconds: 15, retryAfterMaxSeconds: 300, maxSeconds: 300, backoffMultiplier: 2 }),
+  // 服务端错误：封顶 10 分钟。
+  server_error: Object.freeze({ baseSeconds: 15, retryAfterMaxSeconds: 600, maxSeconds: 600, backoffMultiplier: 2 }),
+  // 未知类别：保守 10 分钟封顶。
+  unknown: Object.freeze({ baseSeconds: 30, retryAfterMaxSeconds: 600, maxSeconds: 600, backoffMultiplier: 2 }),
+});
+
+// 读取某类别默认冷却参数，未登记类别回退 unknown。
+export function getDefaultCooldownConfig(category) {
+  // 命中已登记类别。
+  const config = CATEGORY_COOLDOWN_DEFAULTS[category];
+  // 未登记时回退 unknown 默认值。
+  return config || CATEGORY_COOLDOWN_DEFAULTS.unknown;
+}
+
+// 计算冷却时长（毫秒），返回时长与决策原因。
+export function computeCooldownMs({ category, extracted = {}, config, attempt = 0, nowMs = Date.now() } = {}) {
+  // 缺省配置按类别默认值补齐。
+  const base = config || getDefaultCooldownConfig(category);
+  // 各字段转数字，非法值归零。
+  const maxMs = (Number(base.maxSeconds) || 0) * 1000;
+  const retryCapMs = (Number(base.retryAfterMaxSeconds) || 0) * 1000;
+  const baseMs = (Number(base.baseSeconds) || 0) * 1000;
+  const multiplier = Number(base.backoffMultiplier) > 0 ? Number(base.backoffMultiplier) : 2;
+  // 指数退避时长，受 maxMs 封顶。
+  const backoffMs = Math.min(maxMs || baseMs, baseMs * multiplier ** Math.max(0, attempt));
+  // 上游 Retry-After，按类别封顶（quota 使用 24h 封顶，不被 900s 截断）。
+  const retryRaw = Number(extracted.retryAfterMs) || 0;
+  const retryMs = retryRaw > 0 ? Math.min(retryRaw, retryCapMs || retryRaw) : 0;
+  // 上游 resetAt 绝对时间与当前时间差，受 maxMs 封顶。
+  const resetRaw = Number(extracted.resetAtMs) || 0;
+  const resetDeltaMs = resetRaw > nowMs ? resetRaw - nowMs : 0;
+  const resetMs = resetDeltaMs > 0 ? Math.min(resetDeltaMs, maxMs || resetDeltaMs) : 0;
+  // 上游明确信号取较强者。
+  const upstreamMs = Math.max(retryMs, resetMs);
+  // 账号锁绝对时长，优先级最高且不被上游短信号覆盖。
+  const accountLockMs = Number(extracted.accountLockMs) || 0;
+  // 有账号锁时取账号锁与上游信号的较大值。
+  if (accountLockMs > 0) {
+    // 最终时长至少为账号锁。
+    return { cooldownMs: Math.max(accountLockMs, upstreamMs), reason: upstreamMs > accountLockMs ? "account_lock+upstream" : "account_lock" };
+  }
+  // 有上游明确信号时直接采用。
+  if (upstreamMs > 0) {
+    // 区分来源便于日志排查。
+    return { cooldownMs: upstreamMs, reason: retryMs >= resetMs ? "retry_after" : "reset_at" };
+  }
+  // 无明确信号走指数退避兜底。
+  return { cooldownMs: backoffMs, reason: "exponential_backoff" };
+}
+
+// 需要按错误规则驱动供应商冷却/避让/排除的动作集合。
+const BLOCKING_ACTIONS = new Set(["cooldown", "avoid", "exclude", "excludeAll", "pause"]);
+
+// 避让/排除/暂停类动作的默认冷却上限（24 小时）。
+const AVOID_DEFAULT_TTL_MS = 24 * 60 * 60 * 1000;
+
+// 读取冷却配置：优先 provider|category 覆盖，其次 canonical|category 覆盖，最后回退默认。
+function resolveCooldownConfig(runtime, rule, normalized, category) {
+  // 读取覆盖表。
+  const configs = runtime?.cooldownConfigs;
+  // 没有覆盖表直接使用类别默认。
+  if (!configs || typeof configs !== "object") return getDefaultCooldownConfig(category);
+  // 依次尝试规则 provider 与事件规范 provider。
+  const keyCandidates = [`${rule.provider}|${category}`, `${normalized.providerCanonical}|${category}`];
+  // 返回第一个命中的覆盖配置。
+  for (const key of keyCandidates) {
+    if (configs[key]) return configs[key];
+  }
+  // 无覆盖时回退默认。
+  return getDefaultCooldownConfig(category);
+}
+
+// 计算 avoid/exclude/pause 类规则的剩余冷却时长：按规则 TTL 计算，缺省 24h，封顶 24h。
+function computeRuleBlockMs(rule, nowMs) {
+  // 规则激活时间。
+  const activatedMs = Date.parse(rule?.activatedAt || rule?.createdAt || "");
+  // TTL 缺省 24 小时。
+  const ttlMs = Number(rule?.ttlMs) > 0 ? Number(rule.ttlMs) : AVOID_DEFAULT_TTL_MS;
+  // 有激活时间时按剩余 TTL 计算。
+  const remaining = Number.isFinite(activatedMs) ? activatedMs + ttlMs - nowMs : ttlMs;
+  // 至少 1 秒，最多 24 小时。
+  return Math.min(AVOID_DEFAULT_TTL_MS, Math.max(1000, Math.round(remaining)));
+}
+
+// 请求路径同步评估一次上游错误：返回匹配结果与冷却决策，并写入供应商级冷却；任何异常 fail-open。
+export function evaluateRoutingError(input = {}, runtime = null) {
+  try {
+    // 未启用规则运行时直接透传。
+    if (!runtime || runtime.enabled === false) return null;
+    // 当前时间毫秒。
+    const nowMs = Number.isFinite(input.nowMs) ? input.nowMs : Date.now();
+    // 归一化错误签名与关键参数。
+    const normalized = normalizeErrorSignature({ ...input, nowMs });
+    // 读取规则快照。
+    const rules = Array.isArray(runtime.rules) ? runtime.rules : [];
+    // 匹配并按冲突优先级取最强规则。
+    const { rule, conflicts } = resolveBestRule(rules, { ...normalized, headers: input.headers });
+    // 初始化决策与冷却记录。
+    let decision = null;
+    let cooldown = null;
+    // 命中规则时计算动作决策。
+    if (rule) {
+      // 动作与类别。
+      const action = rule.action || rule.type || "observe";
+      const category = rule.category || "unknown";
+      // 基础决策结构。
+      decision = { action, category, ruleId: rule.ruleId ?? rule.id ?? null, reason: "rule_matched", confidence: Number(rule.confidence) || 0 };
+      // cooldown 动作按类别封顶与上游信号计算时长。
+      if (action === "cooldown") {
+        // 读取覆盖或默认冷却配置。
+        const config = resolveCooldownConfig(runtime, rule, normalized, category);
+        // 计算冷却时长。
+        const computed = computeCooldownMs({ category, extracted: normalized.extracted, config, attempt: Number(input.attempt) || 0, nowMs });
+        // 写入决策。
+        decision.cooldownMs = computed.cooldownMs;
+        decision.reason = computed.reason;
+      } else if (BLOCKING_ACTIONS.has(action)) {
+        // 避让/排除/暂停类：按规则剩余 TTL 驱动供应商级冷却。
+        decision.cooldownMs = computeRuleBlockMs(rule, nowMs);
+        decision.reason = `${action}_rule`;
+      }
+      // 有冷却时长且能识别模型时写入供应商级冷却，供后续候选跳过。
+      if (decision.cooldownMs > 0 && input.model) {
+        cooldown = recordRuleCooldown(input.model, {
+          cooldownMs: decision.cooldownMs,
+          category,
+          status: normalized.status,
+          now: nowMs,
+          source: "rule_engine",
+          ruleId: decision.ruleId,
+        });
+      }
+    }
+    // 组装结果。
+    const result = { matched: Boolean(rule), rule: rule || null, decision, signature: normalized.signature, normalized, conflicts, cooldown };
+    // 通知宿主记录命中/未知队列/日志/错误事件；回调异常不影响路由。
+    if (typeof runtime.onResult === "function") {
+      try {
+        runtime.onResult({ input, result });
+      } catch {
+        // 宿主回调失败忽略。
+      }
+    }
+    // 返回评估结果。
+    return result;
+  } catch {
+    // fail-open：规则引擎任何异常都不阻塞主路由。
+    return null;
+  }
+}

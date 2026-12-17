@@ -359,10 +359,17 @@ Phase 4a 状态机只读视图与 traceId 时间线已落地（2026-12-17）：
 - 规则引擎页新增“traceId 时间线”页签：错误事件表 + 相关日志行；
 - 单测 `optimizer-rule-lifecycle.test.js` 5 项通过。
 
-剩余（仅剩阻塞项）：
+Phase 1.2/1.10 请求路径接线已落地（2026-12-17，用户授权新增 3 个 open-sse 文件）：
 
-- 1.2 `routeError` 接入 `combo.js` 与 COOLDOWN_SET 实际写入点（需按 `AGENTS.md` 申请 open-sse 新文件白名单确认）
-- Phase 1.2 实时请求路径规则执行接线（同上阻塞）
+- `open-sse/services/errorSignature.js`、`ruleMatcher.js`：纯函数实现下沉，宿主层 `src/lib/optimizer/*` 统一 re-export；
+- `open-sse/services/errorRouter.js`：`evaluateRoutingError` 同步归一化→匹配→冷却/避让决策→写供应商级冷却→回调宿主；`CATEGORY_COOLDOWN_DEFAULTS`/`computeCooldownMs` 同步下沉，宿主 `cooldownPolicy.js` re-export；
+- `open-sse/services/modelRateLimitCooldown.js` 新增 `recordRuleCooldown`（规则冷却写入并保留已有更长窗口，24h 上限）；
+- `open-sse/services/combo.js`：失败分支与 fusion 面板调用 `evaluateRoutingError`，命中 `cooldown/avoid/exclude/excludeAll/pause` 时回退下一候选并跳过同供应商其余成员；
+- 宿主 `optimizeCandidates` 注入 `ruleEngine` 运行时（活跃规则快照 + 冷却覆盖 + 异步 `handleRuleEngineOutcome` 回调）；`handleRuleEngineOutcome` 记录 RULE_HIT/RULE_MISS/ERROR_EVENT/COOLDOWN_SET 日志、命中计数、未知签名队列与 `optimizerErrorEvents` 错误事件；
+- 规则创建/审核/归档 API 成功后异步刷新运行时快照；
+- 白名单脚本与 `AGENTS.md`/`open-sse/AGENTS.md` 已同步为 11 个文件；新增 `optimizer-error-router.test.js` 5 项 + 仓储回调测试 1 项通过。
+
+计划内全部任务已完成，剩用户实机验收（OPT-RE01~RE10）。
 
 > 边界提醒：v1.2 计划里的 `open-sse/services/errorSignature.js`、`ruleMatcher.js`、`errorRouter.js` 属于白名单外新增文件，Phase 1 接入 `combo.js` 前需按 `AGENTS.md` 单独向用户申请白名单确认。
 

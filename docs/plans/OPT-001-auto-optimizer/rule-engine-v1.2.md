@@ -109,9 +109,9 @@ signature = `${canonicalProvider}|${status}|${normalizedText}`
 
 ## 5. 引擎/宿主边界
 
-- 计划引擎层（open-sse）：`errorSignature.js`、`ruleMatcher.js`、`errorRouter.js` 为**白名单外新增文件**，按 `AGENTS.md` 需用户确认后才能改。
-- 当前 Phase 0 先在宿主层 `src/lib/optimizer/` 实现纯函数模块（`errorSignature.js`、`ruleMatcher.js`），不触碰 open-sse 边界；Phase 1 接入 `combo.js` 前单独申请白名单。
-- 宿主层：规则仓储/未知队列/模板/AI 归纳/回放/生命周期/调度/job/API/UI。
+- 引擎层（open-sse）：`errorSignature.js`、`ruleMatcher.js`、`errorRouter.js` 已获用户授权并加入白名单（共 11 个文件），三文件不依赖 `src/`。
+- 宿主层 `src/lib/optimizer/errorSignature.js` / `ruleMatcher.js` 统一 re-export 引擎实现，`cooldownPolicy.js` 的冷却计算同样 re-export `errorRouter.js`，避免双份漂移。
+- 宿主层：规则仓储/未知队列/模板/AI 归纳/回放/生命周期/调度/job/API/UI；请求路径规则运行时（规则快照/冷却覆盖/结果回调）由 `optimizeCandidates` 注入 `handleComboChat`。
 
 ## 6. Phase 任务拆解
 
@@ -140,7 +140,7 @@ signature = `${canonicalProvider}|${status}|${normalizedText}`
 | # | 任务 | 状态 |
 |---|---|---|
 | 1.1 | 匹配快照 + 30s 刷新 | ✅ 2026-12-17（`ruleEngine.getRuleSnapshot`：30s 快照缓存，刷新失败保留旧快照） |
-| 1.2 | `routeError` 接入 `combo.js` | 待开发（需 open-sse 新文件白名单确认） |
+| 1.2 | `routeError` 接入 `combo.js` | ✅ 2026-12-17（用户授权新增 `errorSignature.js`/`ruleMatcher.js`/`errorRouter.js`；`combo.js` 失败分支与 fusion 面板同步评估错误规则，命中 cooldown/avoid/exclude/pause 写供应商级冷却并跳过同供应商后续候选；宿主通过 `optimizeCandidates` 注入 `ruleEngine` 运行时与异步结果回调） |
 | 1.3 | cooldown category 分封顶 | ✅ 2026-12-17（`cooldownPolicy.computeCooldownMs`；quota 86400s 不被 900s 截断；账号锁优先） |
 | 1.4 | 限流不写规则表 | ✅ 设计与实现边界（限流只产生 cooldown 决策，不调用 `upsertRule`） |
 | 1.5 | `optimizerCooldownConfig` 读取/覆盖 | ✅ 2026-12-17（`getCooldownConfig` / `setCooldownConfig`，缺省回退类别默认值） |
@@ -148,7 +148,7 @@ signature = `${canonicalProvider}|${status}|${normalizedText}`
 | 1.7 | 退出冷却期 + `canGenerateRule` | ✅ 2026-12-17（`isRuleInArchiveCooldown`；归档 7 天内同 ruleKey upsert 返回 `archive_cooldown`） |
 | 1.8 | `upsertRule`（乐观锁） | ✅ 2026-12-17（`ruleRepository.upsertRule`：ruleKey 幂等、版本乐观锁、用户规则保护、exclude 默认 pending_review） |
 | 1.9 | 命中统计内存计数 + 30s flush | ✅ 2026-12-17（内存 Map 累计 + `flushHitCounters` 批量写回，调度器每分钟触发） |
-| 1.10 | 生命周期日志行 | 部分 ✅（created/updated/archived/decayed + RULE_HIT/MISS/ERROR_EVENT 已写；COOLDOWN_SET 写入点待 1.2 接线） |
+| 1.10 | 生命周期日志行 | ✅ 2026-12-17（created/updated/archived/decayed + RULE_HIT/MISS/ERROR_EVENT + COOLDOWN_SET 写入点已接入请求路径；`optimizerErrorEvents` 持久化供 traceId 时间线查询） |
 | 1.11 | 日志查看器结构化过滤 | ✅ 2026-12-17（日志查看器支持“路由决策/规则引擎/全部日志”视图切换 + 7 类前缀筛选与差异化着色） |
 
 ### Phase 2：AI 归纳 + 回放 + 分析模型配置
@@ -216,4 +216,5 @@ signature = `${canonicalProvider}|${status}|${normalizedText}`
 | 2026-12-17 | Phase 4b 审计/审核：`approvePendingRule` + PATCH `status=active` 审核通过；`GET /api/optimizer/rules/audit` 命中/误伤汇总、待审队列、高命中规则、未知签名队列；规则引擎页新增“审计与审核”页签（待审规则通过/驳回） | `26251d5d` |
 | 2026-12-17 | Phase 4b 日志联动：`filterRuleEngineLogs` 纯函数；日志查看器支持路由/规则引擎/全部日志视图切换与 7 类前缀筛选，规则引擎前缀行着色展示 | `31cef8e8` |
 | 2026-12-17 | Phase 2.1 未知签名定时轮询：`unknownSignatureWorker`（出队→模板/AI→pending 候选，限流类跳过，AI 尝试/退避/配额门控）；`unknownSignaturesRepo.recordUnknownSignatureAttempt`；`optimizerScheduler` 每 5 分钟轮询；新增 3 项单测通过 | `a56a62d2` |
-| 2026-12-17 | Phase 4a 状态机/traceId 时间线：`ruleLifecycle.js` 只读状态机视图（详情内展示状态流/到达时间/允许迁移）；`listErrorEventsByTraceId` + `GET /api/optimizer/rules/trace` + 规则引擎页“traceId 时间线”页签；新增 5 项单测通过 | 见提交 |
+| 2026-12-17 | Phase 4a 状态机/traceId 时间线：`ruleLifecycle.js` 只读状态机视图（详情内展示状态流/到达时间/允许迁移）；`listErrorEventsByTraceId` + `GET /api/optimizer/rules/trace` + 规则引擎页“traceId 时间线”页签；新增 5 项单测通过 | `0ea69966` |
+| 2026-12-17 | Phase 1.2/1.10 请求路径接线：新增 open-sse `errorSignature.js`/`ruleMatcher.js`/`errorRouter.js`（白名单扩至 11 文件）；`combo.js` 失败分支/fusion 面板接入规则评估；`recordRuleCooldown` 写供应商冷却；宿主 `handleRuleEngineOutcome` 写日志/命中/未知签名/错误事件；`optimizeCandidates` 注入 `ruleEngine` 运行时；新增 6 项单测通过 | 见提交 |

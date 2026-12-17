@@ -3,6 +3,7 @@ import { NextResponse } from "next/server";
 import { listErrorRules, upsertRule } from "@/lib/optimizer/ruleRepository.js";
 import { INDUCTION_CATEGORIES } from "@/lib/optimizer/ruleInduction.js";
 import { normalizeRuleMatch, USER_RULE_ACTIONS } from "@/lib/optimizer/ruleDraft.js";
+import { refreshOptimizerRuntime } from "@/sse/services/optimizerRuntime.js";
 
 // 强制按请求读取最新数据，不缓存规则列表。
 export const dynamic = "force-dynamic";
@@ -86,6 +87,8 @@ export async function POST(request) {
       const code = result.reason === "archive_cooldown" ? 409 : result.reason === "version_conflict" ? 409 : 400;
       return NextResponse.json({ error: result.reason, existing: result.existing || null }, { status: code });
     }
+    // 规则变更后异步刷新请求路径运行时快照，失败不阻塞响应。
+    refreshOptimizerRuntime({ force: true }).catch(() => {});
     // 返回创建/更新后的规则。
     return NextResponse.json({ ok: true, action: result.action, rule: result.rule }, { status: result.action === "created" ? 201 : 200 });
   } catch (error) {

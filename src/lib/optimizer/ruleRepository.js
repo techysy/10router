@@ -371,6 +371,37 @@ export async function getErrorRuleById(ruleId) {
   return mapRule(row);
 }
 
+// 写入一条错误事件记录（供 traceId 时间线审计；失败由调用方 fail-open）。
+export async function insertErrorEvent(input = {}) {
+  // 获取数据库适配器。
+  const db = await getAdapter();
+  // 生成事件唯一 ID。
+  const eventId = input.eventId || `evt_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`;
+  // 写入事件行。
+  db.run(
+    `INSERT OR REPLACE INTO optimizerErrorEvents(eventId, traceId, requestId, provider, model, statusCode, rawLine, signature, matchedRuleId, category, confidence, extractedJson, decisionJson, createdAt)
+     VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+    [
+      eventId,
+      input.traceId || null,
+      input.requestId || null,
+      input.provider || null,
+      input.model || null,
+      Number(input.statusCode) || 0,
+      input.rawLine || null,
+      input.signature || null,
+      input.matchedRuleId || null,
+      input.category || null,
+      Number.isFinite(Number(input.confidence)) ? Number(input.confidence) : null,
+      stringifyJson(input.extracted),
+      stringifyJson(input.decision),
+      input.createdAt || new Date().toISOString(),
+    ],
+  );
+  // 返回事件 ID。
+  return eventId;
+}
+
 // 按 traceId 查询错误事件（供 traceId 时间线视图）。
 export async function listErrorEventsByTraceId(traceId, limit = 200) {
   // 获取数据库适配器。

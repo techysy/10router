@@ -7,7 +7,7 @@
 
 `open-sse/` 是**与供应商无关的路由/翻译引擎**，`src/` 是宿主。两者跨边界改动必须由宿主侧解决。
 
-相对 `origin/main`，`open-sse/` **只允许**存在以下 8 个文件的差异：
+相对 `origin/main`，`open-sse/` **只允许**存在以下 11 个文件的差异：
 
 ```
 open-sse/services/optimizerPolicy.js
@@ -15,10 +15,18 @@ open-sse/services/optimizerProviderAliases.js
 open-sse/services/modelRateLimitCooldown.js
 open-sse/services/prefilterTrace.js
 open-sse/services/combo.js
+open-sse/services/errorSignature.js
+open-sse/services/ruleMatcher.js
+open-sse/services/errorRouter.js
 open-sse/executors/traeQuery.js
 open-sse/executors/traeToolProtocol.js
 open-sse/config/traeConfig.js
 ```
+
+2026-12-17 定向新增错误路由三文件（用户已明确授权）：`errorSignature.js`（错误签名归一化）、
+`ruleMatcher.js`（结构化规则匹配）、`errorRouter.js`（请求路径错误路由与冷却决策），
+由 `combo.js` 在失败分支同步调用；宿主通过 `optimizeCandidates` 返回的 `ruleEngine` 运行时注入规则快照、
+冷却覆盖与结果回调，引擎层不反向依赖 `src/`。
 
 判定命令（等价于脚本 `npm run check:open-sse`）：
 

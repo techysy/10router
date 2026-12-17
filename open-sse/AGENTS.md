@@ -13,10 +13,20 @@ open-sse/services/optimizerProviderAliases.js
 open-sse/services/modelRateLimitCooldown.js
 open-sse/services/prefilterTrace.js
 open-sse/services/combo.js
+open-sse/services/errorSignature.js
+open-sse/services/ruleMatcher.js
+open-sse/services/errorRouter.js
 open-sse/executors/traeQuery.js
 open-sse/executors/traeToolProtocol.js
 open-sse/config/traeConfig.js
 ```
+
+The three error-routing files are an authorized targeted exception (2026-12-17, user sign-off):
+`errorSignature.js` normalizes upstream error signatures, `ruleMatcher.js` matches structured
+rules only (no bare regex), and `errorRouter.js` evaluates error rules and writes provider-level
+cooldowns. `combo.js` invokes them synchronously in its failure branch; the host injects the
+rule snapshot, cooldown overrides and event callback via the per-request `ruleEngine` runtime,
+so the engine never imports from `src/`.
 
 The last three are a targeted exception (2026-12-17): long conversations used to place
 `assistant.tool_calls` + `role:"tool"` results last and silently drop them, and the tool-schema

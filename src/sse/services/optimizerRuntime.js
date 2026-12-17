@@ -9,7 +9,8 @@ import { hasUsableSiblingAccount } from "./accountSignalScope.js";
 // 使用 global 防止 Next.js 开发热重载产生多份状态。
 if (!global._optimizerRuntimeState) {
   global._optimizerRuntimeState = {
-    snapshot: { actions: [], assessments: [], traffic: {}, loadedAt: 0 },
+    snapshot: { actions: [], assessments: [], errorRules: [], traffic: {}, loadedAt: 0 },
+    cooldownConfigs: {},
     refreshPromise: null,
     lastError: null,
     settings: null,
@@ -22,6 +23,8 @@ if (!global._optimizerRuntimeState) {
 const state = global._optimizerRuntimeState;
 // 兼容热重载后缺少新字段的旧全局状态。
 if (!state.ruleHits) state.ruleHits = {};
+if (!Array.isArray(state.snapshot.errorRules)) state.snapshot.errorRules = [];
+if (!state.cooldownConfigs || typeof state.cooldownConfigs !== "object") state.cooldownConfigs = {};
 
 // 记录本次请求命中的规则，最多保留 200 条规则，避免长期运行无限增长。
 function recordRuleHits(ruleMatches = []) {
@@ -52,11 +55,13 @@ function recordRuleHits(ruleMatches = []) {
 export async function refreshOptimizerRuntime(options = {}) {
   // 已有刷新任务时复用同一个 Promise，避免并发查询。
   if (state.refreshPromise && !options.force) return state.refreshPromise;
-  // 动态导入数据库，避免纯策略测试初始化 SQLite。
+  // 动态导入数据库与规则模块，避免纯策略测试初始化 SQLite。
   state.refreshPromise = Promise.all([
     import("@/lib/db/index.js"),
     import("@/lib/db/repos/settingsRepo.js"),
-  ]).then(async ([db, settingsRepo]) => {
+    import("@/lib/optimizer/ruleRepository.js"),
+    import("@/lib/optimizer/cooldownPolicy.js"),
+  ]).then(async ([db, settingsRepo, ruleRepo, cooldownPolicy]) => {
     // 读取设置。
     const settings = options.settings || (await settingsRepo.getSettings()).autoOptimizer;
     // 活动动作由手动“立即分析”显式产生，和 AI 总开关无关：
@@ -64,9 +69,13 @@ export async function refreshOptimizerRuntime(options = {}) {
     const actions = await db.listActiveOptimizerActions();
     // 读取每个模型最新能力评估。
     const assessments = await db.getLatestOptimizerAssessments();
+    // 读取活跃错误规则与冷却参数覆盖（失败时回退空集合，不阻塞运行时刷新）。
+    const errorRules = await ruleRepo.listActiveErrorRules().catch(() => []);
+    const cooldownConfigs = await cooldownPolicy.listCooldownConfigs().catch(() => ({}));
     // 保存设置和快照。
     state.settings = settings;
-    state.snapshot = { actions, assessments, traffic: {}, loadedAt: Date.now() };
+    state.cooldownConfigs = cooldownConfigs || {};
+    state.snapshot = { actions, assessments, errorRules: Array.isArray(errorRules) ? errorRules : [], traffic: {}, loadedAt: Date.now() };
     state.lastError = null;
     return state.snapshot;
   }).catch((error) => {
@@ -342,6 +351,28 @@ function withRateLimitWindows(rules = [], settings = {}) {
   });
 }
 
+// 构造请求路径规则引擎运行时：规则快照 + 冷却覆盖 + 异步结果回调（失败 fail-open）。
+function buildRuleEngineRuntime(settings, context) {
+  // 总开关关闭或内部请求不启用规则路由。
+  if (!settings || settings.enabled === false || context.internal) return null;
+  // 适配器关闭优化时同样不启用。
+  if (context.kind === "adapter" && settings.applyToAdapters === false) return null;
+  // 组合关闭优化时不启用。
+  if (context.kind === "combo" && context.comboName && settings.applyToCombos === false) return null;
+  // 返回运行时对象（回调异步处理持久化/日志，不阻塞请求）。
+  return {
+    enabled: true,
+    rules: Array.isArray(state.snapshot.errorRules) ? state.snapshot.errorRules : [],
+    cooldownConfigs: state.cooldownConfigs || {},
+    onResult: (payload) => {
+      // 动态导入宿主规则引擎处理器，避免热路径静态依赖。
+      import("@/lib/optimizer/ruleEngine.js")
+        .then((mod) => mod.handleRuleEngineOutcome(payload))
+        .catch(() => null);
+    },
+  };
+}
+
 // 同步应用策略；任何异常都回退原候选，绝不阻断聊天。
 export function optimizeCandidates(candidates, context = {}) {
   try {
@@ -351,6 +382,8 @@ export function optimizeCandidates(candidates, context = {}) {
     if (context.internal) return { models: candidates, primary: candidates, excluded: [], changed: false, reason: "internal_request" };
     // 设置尚未加载时完全透传。
     if (!settings) return { models: candidates, primary: candidates, excluded: [], changed: false, reason: "settings_unavailable" };
+    // 构建规则引擎运行时（供 combo.js 错误路由使用）。
+    const ruleEngine = buildRuleEngineRuntime(settings, context);
     // 确定当前组合原成员是否允许优化；空白名单表示不授权任何组合。
     const comboNames = Array.isArray(settings.comboNames) ? settings.comboNames : [];
     const comboAllowed = !!context.comboName && comboNames.includes(context.comboName) && settings.applyToCombos !== false;
@@ -377,7 +410,7 @@ export function optimizeCandidates(candidates, context = {}) {
         changed: false,
         reason: settings.enabled === false ? "disabled" : "no_actions",
       };
-      return applyCooldown(passthrough, candidates, context, settings, cooldownAuthorized);
+      return { ...applyCooldown(passthrough, candidates, context, settings, cooldownAuthorized), ruleEngine };
     }
     // 调用纯策略函数得到长期排序结果。
     const result = applyOptimizerPolicy(candidates, {
@@ -400,7 +433,7 @@ export function optimizeCandidates(candidates, context = {}) {
     // 叠加实时冷却后返回；命中的规则（含 observe）计入面板可见的命中证据。
     const finalResult = applyCooldown(result, candidates, context, settings, cooldownAuthorized);
     recordRuleHits(result.ruleMatches);
-    return finalResult;
+    return { ...finalResult, ruleEngine };
   } catch {
     // 热路径异常时原样返回候选。
     return { models: candidates, primary: candidates, excluded: [], changed: false, reason: "fail_open" };
