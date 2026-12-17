@@ -59,13 +59,23 @@ function isFalsePositive(rule, event) {
 }
 
 // 回放验证候选规则：返回命中数、误伤率、采样信息和是否通过。
-export function verifyRuleReplay({ rule, events = [], excludeSignatures = [], sampleRate = DEFAULT_SAMPLE_RATE, maxEvents = DEFAULT_MAX_EVENTS, minHits = DEFAULT_MIN_HITS, maxFalsePositiveRate = DEFAULT_MAX_FALSE_POSITIVE_RATE, fullScanThreshold = 20 } = {}) {
+export function verifyRuleReplay({ rule, events = [], excludeSignatures = [], excludeEventIds = [], sampleRate = DEFAULT_SAMPLE_RATE, maxEvents = DEFAULT_MAX_EVENTS, minHits = DEFAULT_MIN_HITS, maxFalsePositiveRate = DEFAULT_MAX_FALSE_POSITIVE_RATE, fullScanThreshold = 20 } = {}) {
   // 缺少规则直接拒绝。
   if (!rule) return { verdict: "reject", reason: "missing_rule" };
-  // 排除用于生成该规则的样本签名，避免过拟合。
+  // 排除用于生成该规则的样本签名（可选场景），避免过拟合。
   const excluded = new Set(excludeSignatures || []);
+  // 排除用于生成该规则的少量样本事件实例，其余同签名事件仍参与回放。
+  const excludedIds = new Set(excludeEventIds || []);
   // 过滤掉生成样本。
-  const filtered = (Array.isArray(events) ? events : []).filter((event) => !event?.signature || !excluded.has(event.signature));
+  const filtered = (Array.isArray(events) ? events : []).filter((event) => {
+    // 签名级排除。
+    if (event?.signature && excluded.has(event.signature)) return false;
+    // 事件实例级排除。
+    const eventId = event?.eventId ?? event?.entryFingerprint ?? event?.id ?? null;
+    if (eventId && excludedIds.has(eventId)) return false;
+    // 其余事件保留。
+    return true;
+  });
   // 先按采样比例跑一遍。
   const sampled = sampleEvents(filtered, { sampleRate, maxEvents });
   // 统计匹配函数。
