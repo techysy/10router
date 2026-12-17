@@ -253,13 +253,15 @@ node ./node_modules/vitest/vitest.mjs run tests/unit/console-archive.test.js tes
 | 0.4 简单匹配器 + 冲突矩阵 | `src/lib/optimizer/ruleMatcher.js` | status/bodyContains/bodyNotContains/headerContains；user > template > auto、同源 confidence/hitCount/createdAt；`resolveBestRule` 取最强不叠加；200 规则 P95 < 1ms |
 | 0.5 未知签名队列仓储 | `src/lib/db/repos/unknownSignaturesRepo.js`（经 `db/index.js` 导出） | 去重计数、样本最多 5 条、分钟窗口计数、`isDequeueReady` 三路径（10min≥5 / 累计≥10 / 跨 24h 且≥20）+ 7 天过期过滤 |
 
-测试：`tests/unit/optimizer-rule-engine.test.js`（10 项）、`tests/unit/optimizer-unknown-signatures.test.js`（3 项）全过；eslint 0 warning。
+| 0.6 规则引擎日志 | `src/lib/optimizer/ruleEngineLog.js`、`logParser.js` | 7 类前缀格式化/解析；`[RULE_HIT]` 每规则每分钟采样；旧 `logParser` 跳过新前缀行避免重复计数 |
+
+测试：`tests/unit/optimizer-rule-engine.test.js`（13 项）、`tests/unit/optimizer-unknown-signatures.test.js`（3 项）、`optimizer-log-parser.test.js`（6 项）全过；eslint 0 warning。
 
 剩余：
 
 - 0.0 signature 样本验证（导出真实错误样本 → 检查撞签名）
-- 0.6 7 类日志前缀 + `logParser` 扩展
-- 0.7 `[ERROR_EVENT]`/`[RULE_MISS]` 写入
+- 0.7 `[ERROR_EVENT]`/`[RULE_MISS]` 写入点（依赖 Phase 1 请求路径接入；格式化/解析/采样工具已就绪）
+- Phase 1 接入 `combo.js` 前需按 `AGENTS.md` 申请 open-sse 新文件白名单确认
 
 > 边界提醒：v1.2 计划里的 `open-sse/services/errorSignature.js`、`ruleMatcher.js`、`errorRouter.js` 属于白名单外新增文件，Phase 1 接入 `combo.js` 前需按 `AGENTS.md` 单独向用户申请白名单确认。
 
