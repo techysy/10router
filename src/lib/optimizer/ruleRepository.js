@@ -293,6 +293,64 @@ export async function decayErrorRules(now = new Date().toISOString()) {
   return { decayed, archived };
 }
 
+// 按条件查询错误签名规则列表（供规则可视化/审计）。
+export async function listErrorRules(options = {}) {
+  // 获取数据库适配器。
+  const db = await getAdapter();
+  // 过滤条件与参数。
+  const clauses = [`matchType = 'error_signature'`];
+  const params = [];
+  // 状态过滤（支持单个或数组）。
+  if (options.status) {
+    // 数组用 IN 查询。
+    if (Array.isArray(options.status)) {
+      clauses.push(`status IN (${options.status.map(() => "?").join(",")})`);
+      params.push(...options.status);
+    } else {
+      clauses.push(`status = ?`);
+      params.push(options.status);
+    }
+  }
+  // 供应商过滤。
+  if (options.provider) {
+    clauses.push(`provider = ?`);
+    params.push(options.provider);
+  }
+  // 类别过滤。
+  if (options.category) {
+    clauses.push(`category = ?`);
+    params.push(options.category);
+  }
+  // 限制数量。
+  const limit = Math.min(500, Math.max(1, Number(options.limit) || 200));
+  // 按更新时间倒序查询。
+  const rows = db.all(`SELECT * FROM optimizerActions WHERE ${clauses.join(" AND ")} ORDER BY updatedAt DESC LIMIT ?`, [...params, limit]);
+  // 返回规则列表。
+  return rows.map(mapRule);
+}
+
+// 查询某条规则的生命周期事件列表（供详情页/审计）。
+export async function listRuleEvents(ruleId, limit = 50) {
+  // 获取数据库适配器。
+  const db = await getAdapter();
+  // 限制返回数量。
+  const safeLimit = Math.min(200, Math.max(1, Number(limit) || 50));
+  // 按时间倒序查询。
+  const rows = db.all(`SELECT * FROM optimizerRuleEvents WHERE ruleId = ? ORDER BY createdAt DESC, id DESC LIMIT ?`, [ruleId, safeLimit]);
+  // 解析 payload 并返回。
+  return rows.map((row) => ({ ...row, payload: parseJson(row.payloadJson, null) }));
+}
+
+// 按 ruleId 查询错误规则详情。
+export async function getErrorRuleById(ruleId) {
+  // 获取数据库适配器。
+  const db = await getAdapter();
+  // 查询单条错误规则。
+  const row = db.get(`SELECT * FROM optimizerActions WHERE id = ? AND matchType = 'error_signature'`, [ruleId]);
+  // 返回规则对象。
+  return mapRule(row);
+}
+
 // 读取实时匹配所需的活跃错误规则快照（active + decaying，按优先级排序交给匹配器）。
 export async function listActiveErrorRules() {
   // 获取数据库适配器。

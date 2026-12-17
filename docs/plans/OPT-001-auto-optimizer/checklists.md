@@ -294,10 +294,22 @@ Phase 2.7-2.10 与 Phase 3 宿主层已落地（2026-12-17）：
 | 回放排除修正 | `src/lib/optimizer/replayVerifier.js` | 新增 `excludeEventIds`：只排除生成候选所用的少量样本事件，不再排除整类签名 |
 | 测试 | `tests/unit/optimizer-analysis-model.test.js`（3）、`optimizer-rule-induction.test.js`（7）、`optimizer-cold-start-job.test.js`（7） | 全部通过 |
 
+Phase 3.5 / 4a API 已落地（2026-12-17）：
+
+| 路由 | 能力 |
+|---|---|
+| `GET /api/optimizer/rules` | 按 status/provider/category 查规则列表 + 状态计数 |
+| `POST /api/optimizer/rules` | 用户结构化创建/更新规则（namespace=user，校验条件、禁止裸正则；exclude 默认 pending_review） |
+| `GET/PATCH /api/optimizer/rules/[ruleId]` | 规则详情 + 生命周期事件；手动归档（不硬删） |
+| `GET/POST /api/optimizer/rules/jobs` | 创建冷启动 job（验证 hours/days，后台执行返回 202+jobId，409 防重入）；列表/按 jobId 查详情+候选 |
+| `GET/POST /api/optimizer/rules/candidates` | 候选列表；按 ids 批量确认（upsertRule 入库）或驳回 |
+
+`runColdStartJob` 新增 `background: true` 模式，后台处理不阻塞 HTTP 请求。
+
 剩余：
 
 - 1.2 `routeError` 接入 `combo.js` 与 COOLDOWN_SET 实际写入点（需按 `AGENTS.md` 申请 open-sse 新文件白名单确认）
-- 2.11 分析模型配置 UI、3.5 HTTP 路由（job/candidates 确认 API）、3.6 生成规则页改造、Phase 4 可视化
+- 2.11 分析模型配置 UI、3.6 生成规则页改造（范围选择+候选列表确认）、4a/4b UI（规则列表/详情测试器/日志联动/状态机/回放）
 
 > 边界提醒：v1.2 计划里的 `open-sse/services/errorSignature.js`、`ruleMatcher.js`、`errorRouter.js` 属于白名单外新增文件，Phase 1 接入 `combo.js` 前需按 `AGENTS.md` 单独向用户申请白名单确认。
 
