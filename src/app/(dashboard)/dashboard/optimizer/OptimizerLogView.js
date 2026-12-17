@@ -125,6 +125,9 @@ export default function OptimizerLogView() {
             <div className="flex flex-wrap items-center gap-2">
               <span className="text-sm font-semibold text-text-main">{translate("Routing Decision Log")}</span>
               {decision ? <Badge variant={decision.variant}>{translate(decision.label)}</Badge> : null}
+              {summary?.accountLocks?.length ? (
+                <Badge variant="warning">{translate("Account locks")}</Badge>
+              ) : null}
             </div>
             <p className="mt-1 max-w-3xl text-[11px] leading-5 text-text-muted">
               {translate("Latest request summary parsed from the [PREFILTER] trace. Only routing decisions are shown; debug, token, compression and provider-specific noise is hidden.")}
@@ -160,6 +163,24 @@ export default function OptimizerLogView() {
                   ))}
                 </span>
               ) : translate("No cooling models")}
+            </SummaryField>
+            <SummaryField label={translate("Account locks")}>
+              {summary.accountLocks?.length ? (
+                <span className="space-y-1">
+                  {summary.accountLocks.map((entry) => (
+                    <span key={entry.provider} className="flex flex-wrap items-center gap-1">
+                      <Badge variant="warning">{translate("Account locks")}</Badge>
+                      <span>{entry.provider}</span>
+                      <span className="text-text-muted">{entry.lockedCount}/{entry.totalCount}</span>
+                      {entry.reason ? <span className="text-text-muted">({entry.reason})</span> : null}
+                      {entry.remainingSeconds != null
+                        ? <span className="text-text-muted">{translateTemplate("{seconds}s remaining", { seconds: entry.remainingSeconds })}</span>
+                        : null}
+                    </span>
+                  ))}
+                  <span className="block text-text-muted">{translate("Logged only; candidates are not removed.")}</span>
+                </span>
+              ) : translate("None")}
             </SummaryField>
             <SummaryField label={translate("Router first choice")}>{summary.primary || translate("None")}</SummaryField>
             <SummaryField label={translate("Router second choice")}>{summary.secondary || translate("None")}</SummaryField>
