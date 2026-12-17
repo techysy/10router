@@ -2,7 +2,7 @@
 
 User-facing highlights per release. See [CHANGELOG.md](https://github.com/techysy/10router/blob/main/CHANGELOG.md) for the full developer log.
 
-## Unreleased (ships with next release)
+## v1.8.8 (2026-12-17)
 
 ### ✨ New
 - **Model limits for hand-made provider nodes, with automatic upstream detection**: model rows of hand-made (OpenAI/Anthropic-compatible) nodes had no limits editor, and a window reported by the upstream `/models` was dropped — a 4M-context model showed up as 200K in `/v1/models` and inside combos. The context window and max output can now be set per row, and the window an upstream reports (OpenRouter / vLLM / Anthropic / Gemini spellings) is detected at import time; a manual value always wins.

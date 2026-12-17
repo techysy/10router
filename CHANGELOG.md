@@ -2,7 +2,7 @@
 
 > 面向用户的精简更新见 [`public/i18n/changelog/`](https://github.com/techysy/10router/tree/main/public/i18n/changelog)（`en.md` / `zh-CN.md` / `zh-TW.md`，仪表盘「Change Log」按界面语言加载对应文件）。本文件为完整开发日志，按版本从上往下排列。
 
-## Unreleased（随下一版本发布）
+## v1.8.8（2026-12-17）
 
 - **兼容节点的模型上限可手动编辑，并自动识别上游上报的窗口（2026-12-17，#220，外部贡献者 PR + 走查补修）**：自建（OpenAI/Anthropic 兼容）节点的模型行此前既没有上限编辑器，`/models` 上游报的窗口也被丢弃——SubQ Savant 1.4（4M 上下文）这类模型在 `/v1/models` 与组合聚合里一律按 200K 兜底，用户只能自己想办法纠正。
   - 上游窗口识别：新增共享解析器 `src/shared/utils/upstreamModelCaps.js`，归一 `context_length` / `context_window` / `max_context_length` / `max_model_len` / `contextWindow` / `contextLength` / `max_input_tokens` / `input_token_limit` 与 `max_output_tokens` / `max_completion_tokens` / `max_output_tokens` / `output_token_limit`，并读嵌套的 `top_provider` / `limits` 块。`/api/providers/[id]/models` 在兼容与通用两条路径上都套用它；导入时把结果存进自定义行，已存在的行就地刷新（不动 `enabled`，也不覆盖手动钉住的值）。
