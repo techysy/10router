@@ -21,13 +21,25 @@ import { execFileSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
 import process from "node:process";
 
-/** 白名单：唯一允许与 origin/main 存在差异的 open-sse 文件。 */
+/**
+ * 白名单：唯一允许与 origin/main 存在差异的 open-sse 文件。
+ *
+ * 2026-12-17 定向扩展（3 个 Trae 工作区上下文文件）：
+ * - executors/traeQuery.js：工具历史优先保留，截断不再静默；
+ * - executors/traeToolProtocol.js：必需工具 schema 保底，path/required 不截；
+ * - config/traeConfig.js：上述预算/保护标记的唯一常量来源。
+ * 实测日志：`[Trae] query trim reasons: ... tool_history_truncated ...`
+ * 出现在 08:28:59 / 08:29:34，请求均 200；详见根 AGENTS.md §1。
+ */
 export const OPEN_SSE_WHITELIST = [
   "open-sse/services/optimizerPolicy.js",
   "open-sse/services/optimizerProviderAliases.js",
   "open-sse/services/modelRateLimitCooldown.js",
   "open-sse/services/prefilterTrace.js",
   "open-sse/services/combo.js",
+  "open-sse/executors/traeQuery.js",
+  "open-sse/executors/traeToolProtocol.js",
+  "open-sse/config/traeConfig.js",
 ];
 
 const DEFAULT_BASE = "origin/main";
