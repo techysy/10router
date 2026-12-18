@@ -142,3 +142,23 @@
 - 页面视觉重构、文案润色、i18n 全量补齐，除非直接影响 RE10～RE14 的可观察结果。
 - 历史数据的迁移、兼容、回滚；旧版本从未投入使用，本地旧数据允许清空重建。
 - 与四条硬要求无关的排序、探测、组合生成策略调整。
+
+## 7. 评审补充项判定（2026-12-18）
+
+> 本表用于关闭评审中未进入 v2 正文的条目，避免“看起来该做但没人拍板”的悬空项。判定只有三种：已实现、未纳入 v2、与 v2 冲突不做。
+
+| 评审项 | 判定 | 依据 / 理由 |
+|---|---|---|
+| 未知签名三路径出队（窗口≥5 / 累计≥10 / 慢性 >24h 且 ≥20） | 与 REQ-03 冲突，不做 | REQ-03 要求“未命中立即异步交给 AI”，REQ-01 明确废弃 5/10/20 出队阈值。当前实时链路已无阈值门控，只有同签名单飞、结果短缓存与每日 AI 配额。 |
+| 限流不写规则、只走瞬态 cooldown | 与 REQ-03 冲突，不做 | REQ-03 明确“包括限流在内的所有错误类型”都要动态更新；模板/AI 命中限流会写入带 TTL 的 cooldown 规则并立即刷新，同时 `errorRouter` 写供应商级冷却。 |
+| 回放验证（采样、跳过生成样本、误伤率 ≤5%、最小命中 3） | 未纳入 v2 | v1.3 的批量回放已从页面与 API 移除；v2 只保留手动历史 job。误伤率/最小命中阈值属于离线采样策略，会把“立即解析”改成阈值轮询，与 REQ-03 冲突。 |
+| 慢性限流升级（连续多日高频限流才升级） | 已实现，仅限手动历史分析链路 | `src/lib/optimizer/coldStartJob.js` 的 `evaluateChronicRateLimit`（连续 ≥3 天每天 ≥20 次）；实时链路不做升级，避免引入阈值门控。 |
+| 分级验证（按风险分级走不同验证流程） | 未纳入 v2，不做 | 当前已有结构校验（禁裸正则/禁策略字段）、`bodyContains` 样本校验与置信度阈值，足以作为上线门槛；分级流程没有需求来源。 |
+| AI 置信度阈值 | 已实现 | `src/lib/optimizer/ruleInduction.js`：`INDUCTION_MIN_CONFIDENCE = 0.6`，低于阈值判为非法输出。 |
+| `bodyContains` 必须来自样本原文 | 已实现 | 同文件 `appearsInSamples` 对每条关键词做样本包含校验，缺失即判幻觉。 |
+| 分析调用 `internal=true` 防递归 | 已实现 | `src/sse/services/optimizerInternal.js` 使用专用头 `x-10r-internal-optimizer` + 本机 CLI token；`optimizerRuntime` 对 internal 请求跳过优化器改写。 |
+| 日志 7 类固定前缀 | 已实现 | `src/lib/optimizer/ruleEngineLog.js`：`ERROR_EVENT / RULE_HIT / RULE_MISS / COOLDOWN_SET / ANALYZE_JOB / ANALYZE_CANDIDATE / RULE_LIFECYCLE`。 |
+| 查看器三 Tab | 已实现 | `OptimizerLogView` 提供路由决策 / 规则引擎 / 合并三种视图，规则视图支持前缀筛选。 |
+| 可视化 4b（规则引擎页多视图） | 已实现 | `RuleEngineClient` 提供规则列表、历史分析、审计与复核、Trace 时间线、分析记录五个子页签。 |
+| `pending_review` 范围文档化 | 本次补充，行为不变 | 仅 `exclude` / `excludeAll` 进入 `pending_review`，人工通过后转 `active`；`cooldown` / `avoid` / `observe` 直接 `active`；AI 归纳禁止产出 `exclude` / `excludeAll`。 |
+
