@@ -83,7 +83,6 @@ describe("migration 006: mimo-desktop session rows flip untested → active", ()
     const m006 = MIGRATIONS.find((m) => m.version === 6);
     expect(m006?.name).toBe("mimo-desktop-session-active");
     // 010（自动优化三表）之后的最新水位
-    expect(MIGRATIONS.at(-1).version).toBe(10);
-    expect(MIGRATIONS.at(-1).name).toBe("auto-optimizer");
+    expect(MIGRATIONS.at(-1).version).toBe(17);
   });
 });

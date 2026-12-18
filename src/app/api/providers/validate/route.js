@@ -8,7 +8,7 @@ import { buildCommandCodeHeaders } from "open-sse/shared/commandCodeHeaders.js";
 import { resolveQoderCredentials, resolveQoderModels } from "open-sse/services/qoderModels.js";
 import { normalizeProviderId } from "@/lib/providerNormalization";
 import { resolveEndpointAuthHeaders } from "@/shared/utils/endpointAuthHeaders";
-import { fetchTeleagentDailyStatus, parseTeleagentCredential } from "@/sse/services/teleagentCheckin.js";import { describeTeleaiProbeError } from "@/sse/services/teleaiRuntime.js";
+import { describeTeleaiProbeError } from "@/sse/services/teleaiRuntime.js";
 
 // Probe a webSearch/webFetch provider using its searchConfig/fetchConfig.
 // Returns true if API key is accepted (status !== 401 && !== 403).
@@ -281,32 +281,6 @@ export async function POST(request) {
             maintenance: true,
           });
         }
-      }
-
-      // TeleAgent：门户 operationToken / Cookie，用 checkDayTask 只读探活。
-      // SSO JWT 与门户 token 分开：门户可用但缺 SSO 时仍算保存成功（仅签到），
-      // 只是明确警告聊天暂不可用。
-      if (provider === "teleagent") {
-        const cred = parseTeleagentCredential(apiKey);
-        if (!cred.portalToken) {
-          return NextResponse.json({
-            valid: false,
-            error: "Portal credential missing — paste operationToken / Cookie (or use browser/desktop authorization for chat)",
-          });
-        }
-        const probe = await fetchTeleagentDailyStatus(cred);
-        if (!probe.ok) {
-          return NextResponse.json({
-            valid: false,
-            error: probe.authExpired
-              ? "Portal session expired — re-import operationToken / Cookie"
-              : probe.error,
-          });
-        }
-        return NextResponse.json({
-          valid: true,
-          warnings: cred.ssoToken ? [] : ["SSO JWT missing — chat unavailable until browser login or desktop import"],
-        });
       }
 
       // System One decision-lane providers (drex / v1m / thx): serviceKinds is

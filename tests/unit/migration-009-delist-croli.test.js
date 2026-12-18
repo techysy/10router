@@ -98,8 +98,8 @@ describe("migration 009: croli rows are deactivated, nothing else moves", () => 
     const { MIGRATIONS } = await import("@/lib/db/migrations/index.js");
     const m009 = MIGRATIONS.find((m) => m.version === 9);
     expect(m009?.name).toBe("delist-croli-connections");
-    expect(MIGRATIONS.at(-1).version).toBe(10);
-    expect(MIGRATIONS.at(-1).name).toBe("auto-optimizer");
+    // 最新的 schema 水位由后续迁移推进；这里只锁排序与 009 自身仍在链上。
+    expect(MIGRATIONS.at(-1).version).toBe(17);
     // the delisting row never re-activates and runs last
     expect(MIGRATIONS.map((m) => m.version)).toEqual([...MIGRATIONS.map((m) => m.version)].sort((a, b) => a - b));
   });

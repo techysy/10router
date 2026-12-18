@@ -20,7 +20,6 @@ import { DEFAULT_HEADROOM_URL } from "@/lib/headroom/detect";
 import { getTransform as getPxpipeTransform } from "@/lib/pxpipe/loader.js";
 import { appendPxpipeEvent } from "@/lib/pxpipe/events.js";
 import { errorResponse, unavailableResponse, markTransportFault } from "open-sse/utils/error.js";
-import { isTeleagentModel, TELEAGENT_MODEL_IDS } from "open-sse/config/teleagentConfig.js";
 import { upstreamResponseHeaders } from "open-sse/utils/upstreamHeaders.js";
 import { handleComboChat, handleFusionChat, detectRequiredCapabilities } from "open-sse/services/combo.js";
 import { runRouterDecision } from "./comboRouter.js";
@@ -527,17 +526,6 @@ async function handleSingleModelChat(body, modelStr, clientRawRequest = null, re
   }
 
   const { provider, model } = modelInfo;
-
-  // TeleAgent 目录是白名单：未知 id 绝不能透传到上游（既浪费签名请求，
-  // 也会让上游把「猜 id」当成自动化行为）。
-  if (provider === "teleagent" && !isTeleagentModel(model)) {
-    // 动态拼接可用模型列表，避免与 teleagentConfig.js 漂移。
-    const available = Array.from(TELEAGENT_MODEL_IDS).join(", ");
-    return errorResponse(
-      HTTP_STATUS.NOT_FOUND,
-      `Unknown TeleAgent model: "${model}". Use one of: ${available}.`,
-    );
-  }
 
   // Routing shown in the unified "▶" line (client model → provider/model)
 

@@ -46,7 +46,6 @@ import { AtomCodeExecutor } from "./atomcode.js";
 import { ClixadExecutor } from "./clixad.js";
 import { FreePiExecutor } from "./freepi.js";
 import { LobsterAIExecutor } from "./lobsterai.js";
-import { TeleagentExecutor } from "./teleagent.js";
 import { PhanthyCodeExecutor } from "./phanthycode.js";
 
 const executors = {
@@ -119,7 +118,6 @@ const executors = {
   lingxi: new LingxiExecutor(),
   lx: new LingxiExecutor(), // Alias for lingxi
   mu: new MuseWebExecutor(),
-  teleagent: new TeleagentExecutor(),
 };
 
 const defaultCache = new Map();
@@ -168,5 +166,4 @@ export { default as WindsurfExecutor } from "./windsurf.js";
 export { DevinCliExecutor } from "./devin-cli.js";
 export { CapyExecutor } from "./capy.js";
 export { AmazonQuickExecutor } from "./amazonquick.js";
-export { TeleagentExecutor } from "./teleagent.js";
 export { PhanthyCodeExecutor } from "./phanthycode.js";
