@@ -1,0 +1,251 @@
+// @vitest-environment jsdom
+// 验证模型工具独立模块的页签、屏蔽、适配器、组合生成和日志交互。
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import React from "react";
+import { act } from "react";
+import { createRoot } from "react-dom/client";
+
+// 测试环境固定模拟 zh-CN：模型工具使用独立词典，公共词条回退 literals。
+vi.mock("@/i18n/runtime", async () => {
+  const modelToolsCN = (await import("../../public/i18n/model-tools/zh-CN.json")).default;
+  const globalCN = (await import("../../public/i18n/literals/zh-CN.json")).default;
+  return {
+    translate: (text, namespace) => {
+      if (typeof text !== "string" || !text.trim()) return text;
+      if (namespace === "model-tools" && modelToolsCN[text.trim()]) return modelToolsCN[text.trim()];
+      return globalCN[text.trim()] || text;
+    },
+    onLocaleChange: () => () => {},
+  };
+});
+
+// 将通用按钮替换为原生按钮。
+vi.mock("@/shared/components/Button", () => ({
+  default: ({ children, loading, variant, size, icon, iconRight, fullWidth, ...props }) => React.createElement("button", { ...props, type: "button", disabled: props.disabled || loading }, children),
+}));
+
+// 导入真实面板组件。
+const ModelToolsClient = (await import("@/app/(dashboard)/dashboard/model-tools/ModelToolsClient.js")).default;
+
+const { useNotificationStore } = await import("@/store/notificationStore.js");
+
+// 通知出口，模拟全局通知区域。
+function NotificationSink() {
+  const notifications = useNotificationStore((state) => state.notifications);
+  return React.createElement("div", null, notifications.map((item) => React.createElement("div", { key: item.id }, item.message)));
+}
+
+// 构造模型工具所需的最小数据。
+function baseData() {
+  return {
+    settings: {
+      shieldedProviders: [],
+      modelScores: {},
+      comboNames: [],
+      comboMaxModelsPerProvider: 2,
+      comboMaxTotalModels: 16,
+      probeConcurrency: 2,
+      capacityAdapter: { vision: { models: [] }, audioInput: { models: [] } },
+    },
+    models: [
+      { id: "p/a", provider: "p", leafName: "a", disabled: false, notRoutable: false, skills: [] },
+      { id: "p/b", provider: "p", leafName: "b", disabled: false, notRoutable: false, skills: [] },
+    ],
+    combos: [],
+    providers: [{ provider: "p", accounts: 1, name: "P" }],
+    disabledModels: {},
+    assessments: [],
+    evaluationRuns: [],
+    generationRuns: [],
+    runtime: {},
+  };
+}
+
+function jsonResponse(payload, ok = true, status = 200) {
+  return { ok, status, json: async () => payload };
+}
+
+async function flush() {
+  await act(async () => {
+    await new Promise((resolve) => setTimeout(resolve, 0));
+  });
+}
+
+async function waitFor(predicate) {
+  for (let attempt = 0; attempt < 30; attempt += 1) {
+    if (predicate()) return;
+    await flush();
+  }
+  throw new Error("界面状态在等待后仍未满足条件");
+}
+
+function buttonByText(text) {
+  return [...document.querySelectorAll("button")].find((button) => button.textContent.includes(text));
+}
+
+describe("model tools panel", () => {
+  let container;
+  let root;
+  let fetchMock;
+  let data;
+
+  beforeEach(() => {
+    global.IS_REACT_ACT_ENVIRONMENT = true;
+    useNotificationStore.getState().clearAll();
+    container = document.createElement("div");
+    document.body.appendChild(container);
+    root = createRoot(container);
+    fetchMock = vi.fn();
+    global.fetch = fetchMock;
+    data = baseData();
+  });
+
+  afterEach(async () => {
+    await act(async () => root.unmount());
+    container.remove();
+    vi.restoreAllMocks();
+  });
+
+  // 渲染模型工具并等待首次加载完成。
+  async function renderPanel(nextData = data) {
+    data = nextData;
+    fetchMock.mockImplementation(async (url, options = {}) => {
+      if (url === "/api/model-tools" && options.method === "PATCH") {
+        const body = JSON.parse(options.body);
+        // 合并提交的设置，模拟服务端返回。
+        const patch = body.autoOptimizer || {};
+        const capacity = body.capacityAdapter;
+        return jsonResponse({
+          settings: {
+            ...data.settings,
+            ...patch,
+            ...(capacity ? { capacityAdapter: { ...data.settings.capacityAdapter, ...capacity } } : {}),
+          },
+        });
+      }
+      if (url === "/api/model-tools") return jsonResponse(data);
+      if (url === "/api/usage/quotas") return jsonResponse({ connections: [] });
+      if (String(url).includes("/api/optimizer/assessments")) return jsonResponse({ assessments: [] });
+      return jsonResponse(data);
+    });
+    await act(async () => root.render(React.createElement(React.Fragment, null, React.createElement(ModelToolsClient), React.createElement(NotificationSink))));
+    await waitFor(() => container.querySelector("h1")?.textContent === "模型工具");
+  }
+
+  it("默认进入供应商与可达性，四个页签均可切换", async () => {
+    await renderPanel();
+    // 顶部四个页签。
+    for (const label of ["供应商与可达性", "适配器默认模型", "按分数生成组合", "日志"]) {
+      expect(buttonByText(label)).toBeTruthy();
+    }
+    // 默认子页签为可达性测试。
+    expect(buttonByText("可达性测试").getAttribute("aria-selected")).toBe("true");
+    // 适配器页签显示视觉/音频两个子页签。
+    await act(async () => buttonByText("适配器默认模型").click());
+    expect(buttonByText("视觉适配器")).toBeTruthy();
+    expect(buttonByText("音频适配器")).toBeTruthy();
+    // 日志页签显示两类日志。
+    await act(async () => buttonByText("日志").click());
+    expect(buttonByText("可达性测试日志")).toBeTruthy();
+    expect(buttonByText("按分数生成组合日志")).toBeTruthy();
+  });
+
+  it("屏蔽供应商草稿通过统一保存栏提交", async () => {
+    await renderPanel();
+    await act(async () => buttonByText("屏蔽供应商").click());
+    await waitFor(() => Boolean(buttonByText("搜索供应商")) || Boolean(container.querySelector('label input[type="checkbox"]')));
+    const providerCheckbox = [...container.querySelectorAll('label input[type="checkbox"]')].find((input) => input.parentElement?.textContent.includes("P"));
+    expect(providerCheckbox).toBeTruthy();
+    await act(async () => providerCheckbox.click());
+    // 出现未保存保存栏。
+    await waitFor(() => Boolean(buttonByText("保存更改")));
+    await act(async () => buttonByText("保存更改").click());
+    await waitFor(() => fetchMock.mock.calls.some(([url, options]) => url === "/api/model-tools" && options?.method === "PATCH"));
+    const patch = fetchMock.mock.calls.find(([url, options]) => url === "/api/model-tools" && options?.method === "PATCH");
+    expect(JSON.parse(patch[1].body).autoOptimizer.shieldedProviders).toEqual(["p"]);
+  });
+
+  it("适配器默认模型可选择候选并保存到 capacityAdapter", async () => {
+    data.settings.modelScores = { "p/a": { composite: 88, vision: 90, audio: 80 } };
+    await renderPanel(data);
+    await act(async () => buttonByText("适配器默认模型").click());
+    await waitFor(() => container.querySelectorAll("[data-provider-group] input[type=checkbox]").length > 0);
+    const candidate = container.querySelector("[data-provider-group] input[type=checkbox]");
+    await act(async () => candidate.click());
+    await waitFor(() => Boolean(buttonByText("保存更改")));
+    await act(async () => buttonByText("保存更改").click());
+    await waitFor(() => fetchMock.mock.calls.some(([url, options]) => url === "/api/model-tools" && options?.method === "PATCH"));
+    const patch = fetchMock.mock.calls.find(([url, options]) => url === "/api/model-tools" && options?.method === "PATCH");
+    expect(JSON.parse(patch[1].body).capacityAdapter.vision.models).toContain("p/a");
+  });
+
+  it("按分数生成组合可预览并创建，日志 runId 随预览返回", async () => {
+    data.settings.comboNames = ["c1"];
+    data.settings.modelScores = { "p/a": { composite: 88, vision: 90, audio: 80 } };
+    data.combos = [{ id: "c1", name: "c1", kind: "llm", models: ["p/a"], updatedAt: "2026-12-18T00:00:00.000Z" }];
+    await renderPanel(data);
+    fetchMock.mockImplementation(async (url, options = {}) => {
+      if (url === "/api/optimizer/generate") {
+        const body = JSON.parse(options.body);
+        if (body.mode === "create") return jsonResponse({ combo: { id: "c2", name: "Auto" }, preview: {} });
+        return jsonResponse({
+          logRunId: "run-g1",
+          preview: {
+            name: "Auto",
+            models: ["p/a"],
+            reasons: [{ model: "p/a", provider: "p", score: 88, selected: true, skills: [] }],
+            selectionPolicy: { providerCount: 1, selectedCount: 1, omittedCount: 0 },
+            evidenceSummary: { eligibleModels: 1 },
+          },
+        });
+      }
+      if (url === "/api/model-tools") return jsonResponse(data);
+      return jsonResponse(data);
+    });
+    await act(async () => buttonByText("按分数生成组合").click());
+    await act(async () => buttonByText("高级档（80+）").click());
+    await waitFor(() => Boolean(container.querySelector("[data-preview-list]")));
+    expect(container.querySelector("[data-preview-list]").textContent).toContain("p/a");
+    await act(async () => buttonByText("使用自动名称创建").click());
+    await waitFor(() => fetchMock.mock.calls.some(([url, options]) => url === "/api/optimizer/generate" && JSON.parse(options.body).mode === "create"));
+    const create = fetchMock.mock.calls.find(([url, options]) => url === "/api/optimizer/generate" && JSON.parse(options.body).mode === "create");
+    expect(JSON.parse(create[1].body).selectedModels).toEqual(["p/a"]);
+    expect(JSON.parse(create[1].body).logRunId).toBe("run-g1");
+  });
+
+  it("日志页签展示可达性日志和持久化的组合生成日志", async () => {
+    data.evaluationRuns = [{
+      id: "e1",
+      type: "evaluation",
+      status: "completed",
+      startedAt: "2026-12-18T00:00:00.000Z",
+      finishedAt: "2026-12-18T00:01:00.000Z",
+      stats: { mode: "all", total: 2, done: 2, succeeded: 2, failed: 0, pending: [] },
+    }];
+    data.generationRuns = [{
+      id: "g1",
+      type: "generation",
+      status: "completed",
+      startedAt: "2026-12-18T00:02:00.000Z",
+      stats: {
+        tier: "advanced",
+        candidateCount: 2,
+        excluded: [{ model: "p/b", reason: "provider_shielded" }],
+        selectedModels: ["p/a"],
+        outcome: { status: "created", comboId: "c2" },
+      },
+    }];
+    await renderPanel(data);
+    await act(async () => buttonByText("日志").click());
+    // 默认可达性日志。
+    expect(container.textContent).toContain("e1");
+    await act(async () => buttonByText("按分数生成组合日志").click());
+    await waitFor(() => container.textContent.includes("g1"));
+    expect(container.textContent).toContain("排除模型");
+    // 展开详情展示最终模型与排除原因。
+    const detailButton = buttonByText("运行详情");
+    await act(async () => detailButton.click());
+    await waitFor(() => container.textContent.includes("p/b (provider_shielded)"));
+    expect(container.textContent).toContain("p/a");
+  });
+});
