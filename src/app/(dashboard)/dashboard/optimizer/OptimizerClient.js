@@ -16,8 +16,6 @@ import Toggle from "@/shared/components/Toggle";
 import Tooltip from "@/shared/components/Tooltip";
 // 全局通知用于保存、分析和错误反馈。
 import { useNotificationStore } from "@/store/notificationStore";
-// 通用弹窗组件：生成策略问题列表用（default export）。
-import Modal, { ConfirmModal } from "@/shared/components/Modal";
 // 智能路由专用日志视图：只展示路由决策，不复用官方控制台日志组件。
 import OptimizerLogView from "@/app/(dashboard)/dashboard/optimizer/OptimizerLogView";
 // 规则引擎面板：作为智能路由下的一个页签，不再单独占一页。
@@ -283,6 +281,34 @@ const TABS = [
   { value: "logs", label: "Console Logs", icon: "terminal" },
 ];
 
+// 历史分析可选的日志时间范围；与规则引擎 job API 的 hours/days 参数一一对应。
+const HISTORY_RANGES = [
+  { value: "1h", hours: 1, label: "Last 1 hour" },
+  { value: "2h", hours: 2, label: "Last 2 hours" },
+  { value: "4h", hours: 4, label: "Last 4 hours" },
+  { value: "12h", hours: 12, label: "Last 12 hours" },
+  { value: "1d", days: 1, label: "Last 1 day" },
+  { value: "3d", days: 3, label: "Last 3 days" },
+  { value: "7d", days: 7, label: "Last 7 days" },
+  { value: "14d", days: 14, label: "Last 14 days" },
+];
+
+// 把范围值转换为 job API 请求体。
+function historyRangeToBody(value) {
+  const item = HISTORY_RANGES.find((range) => range.value === value) || HISTORY_RANGES[5];
+  return item.hours ? { hours: item.hours } : { days: item.days };
+}
+
+// 把毫秒时长转成简短文本，运行中耗时按秒刷新。
+function formatDuration(ms) {
+  const total = Math.max(0, Math.floor(Number(ms) / 1000) || 0);
+  if (total < 60) return `${total}s`;
+  const minutes = Math.floor(total / 60);
+  const seconds = total % 60;
+  if (minutes < 60) return `${minutes}m ${String(seconds).padStart(2, "0")}s`;
+  return `${Math.floor(minutes / 60)}h ${String(minutes % 60).padStart(2, "0")}m`;
+}
+
 // 同步评估服务端单批上限；超过时拆成多批，避免静默丢弃。
 export const SYNC_EVALUATION_BATCH_LIMIT = 200;
 
@@ -364,26 +390,6 @@ export function isTextCombo(combo) {
   const providers = [...new Set((combo?.models || []).map((model) => String(model).split("/")[0]).filter(Boolean))];
   if (!providers.length) return true;
   return providers.some((provider) => !providerIsMediaOnly(provider));
-}
-
-// 规则/新增弹窗共用的供应商下拉：只列已配置账号/凭据的供应商，显示名 + 账号数。
-// 历史规则的目标已不在当前账号列表中时保留原值，避免静默清空。
-function ProviderSelect({ value, onChange, ariaLabel, options }) {
-  const current = typeof value === "string" ? value : "";
-  // 只信任调用方传入的已配置供应商列表。
-  const list = Array.isArray(options) ? options : [];
-  const known = list.some((option) => option.provider === current);
-  return (
-    <select aria-label={ariaLabel} className={inputClassName} value={current} onChange={(event) => onChange(event.target.value)}>
-      <option value="">{translate("Select a provider…")}</option>
-      {current && !known ? <option value={current}>{providerDisplayName(current)}</option> : null}
-      {list.map((option) => (
-        <option key={option.provider} value={option.provider}>
-          {translateTemplate("{name} · {count} accounts", { name: option.name || providerDisplayName(option.provider), count: option.accounts })}
-        </option>
-      ))}
-    </select>
-  );
 }
 
 // 规则来源的中文标签。
@@ -641,12 +647,20 @@ export default function OptimizerClient() {
   const [loadError, setLoadError] = useState("");
   // 当前标签页。
   const [activeTab, setActiveTab] = useState("general");
+  // 从控制台日志或分析记录跳转请求追踪时携带的 traceId。
+  const [engineTraceId, setEngineTraceId] = useState("");
   // 授权组合搜索词。
   const [comboQuery, setComboQuery] = useState("");
-  // 已展开高级参数的规则 ID。
-  const [expandedRules, setExpandedRules] = useState([]);
-  // 新增手动规则弹窗的草稿；null 表示关闭，确认后才写入规则列表。
-  const [ruleDraft, setRuleDraft] = useState(null);
+  // 历史分析：范围、供应商范围（空数组表示全部）、AI 归纳与任务状态。
+  // 任务状态放在父组件，切换页签时轮询不会中断。
+  const [historyRange, setHistoryRange] = useState("3d");
+  const [historyProviders, setHistoryProviders] = useState([]);
+  const [historyEnableAi, setHistoryEnableAi] = useState(false);
+  const [historyStarting, setHistoryStarting] = useState(false);
+  const [historyJobId, setHistoryJobId] = useState(null);
+  const [historyJob, setHistoryJob] = useState(null);
+  // 运行中耗时：只在任务运行期间按秒刷新。
+  const [historyNow, setHistoryNow] = useState(0);
   // 相对时间在挂载后取得浏览器时钟，并每分钟刷新一次。
   const [clock, setClock] = useState(null);
   // 分组视图中已展开的供应商卡片 key。
@@ -662,8 +676,6 @@ export default function OptimizerClient() {
   const loadAbortRef = useRef(null);
   // 防止异步轮询在组件卸载后继续 setState。
   const mountedRef = useRef(true);
-  // 统一确认弹窗状态：{ title, message, confirmText, variant, resolve }。
-  const [confirmDialog, setConfirmDialog] = useState(null);
   // 获取全局通知方法，store action 本身保持稳定。
   const addNotification = useNotificationStore((state) => state.addNotification);
 
@@ -687,19 +699,6 @@ export default function OptimizerClient() {
       });
     }
     return payload;
-  }, []);
-
-  // 统一确认弹窗：返回 Promise<boolean>，替代浏览器原生 confirm。
-  const askConfirm = useCallback((options) => new Promise((resolve) => {
-    setConfirmDialog({ variant: "primary", confirmText: translate("Confirm"), ...options, resolve });
-  }), []);
-
-  // 关闭确认弹窗并回传用户选择。
-  const settleConfirm = useCallback((value) => {
-    setConfirmDialog((current) => {
-      current?.resolve?.(value);
-      return null;
-    });
   }, []);
 
   // 加载聚合状态；默认不弹错误，避免后台轮询打扰用户。
@@ -838,61 +837,31 @@ export default function OptimizerClient() {
     updateSetting("rules", rules);
   };
 
-  // 打开新增规则弹窗；确认前不写入草稿，避免误点后留下空规则。
-  const addRule = () => {
-    const rules = settings.rules || [];
-    setRuleDraft({
-      name: `${translate("Custom rule")} ${rules.length + 1}`,
-      provider: "",
-      action: "prefer",
-      weight: 20,
-      // 0 表示跟随供应商实时限流信号自动计算窗口。
-      cooldownSeconds: 0,
-    });
+  // 启动手动历史分析；任务在服务端后台执行，这里只保存 jobId 并开始轮询。
+  const startHistoryAnalysis = () => {
+    if (historyStarting) return;
+    setHistoryStarting(true);
+    const body = {
+      ...historyRangeToBody(historyRange),
+      enableAi: historyEnableAi,
+      ...(historyProviders.length ? { providers: historyProviders } : {}),
+    };
+    request("/api/optimizer/rules/jobs", { method: "POST", body: JSON.stringify(body) })
+      .then((payload) => {
+        setHistoryJobId(payload.jobId);
+        setHistoryJob({ jobId: payload.jobId, status: "running", startedAt: new Date().toISOString(), stats: null });
+        notify("info", translate("Analysis task started"));
+      })
+      .catch((error) => notify("error", error.message, translate("Failed to start analysis")))
+      .finally(() => setHistoryStarting(false));
   };
 
-  // 确认新增：供应商必选，空 provider 的规则不会匹配任何模型。
-  const confirmAddRule = () => {
-    if (!ruleDraft?.provider) return;
-    const rules = settings.rules || [];
-    const action = ruleDraft.action;
-    updateSetting("rules", [
-      ...rules,
-      {
-        id: createRuleId("manual"),
-        name: ruleDraft.name.trim() || `${translate("Custom rule")} ${rules.length + 1}`,
-        enabled: true,
-        action,
-        provider: ruleDraft.provider,
-        capabilities: [],
-        // 非 prefer/avoid 不使用权重，落库为 0，避免再出现无意义的“强度 50”。
-        weight: actionUsesWeight(action) ? Math.max(0, Math.min(100, Number(ruleDraft.weight) || 0)) : 0,
-        // 限流时长：0 表示跟随实时信号；手动值从当前时间开始计时，到期自动恢复。
-        cooldownSeconds: actionUsesCooldown(action) ? Math.max(0, Math.min(2592000, Number(ruleDraft.cooldownSeconds) || 0)) : 0,
-        cooldownStartedAt: actionUsesCooldown(action) ? new Date().toISOString() : null,
-        priority: 100,
-        source: "manual",
-        reason: "",
-      },
-    ]);
-    setRuleDraft(null);
+  // 切换一个供应商范围；空数组代表全部供应商。
+  const toggleHistoryProvider = (provider) => {
+    setHistoryProviders((current) => current.includes(provider)
+      ? current.filter((item) => item !== provider)
+      : [...current, provider]);
   };
-
-  // 一键清空全部供应商策略：只清草稿，点保存后才生效，与删除单条规则的口径一致。
-  const clearAllRules = async () => {
-    const count = (settings.rules || []).length;
-    if (!count) return;
-    const confirmed = await askConfirm({
-      title: `${translate("Clear all provider policies")} (${count})`,
-      message: translate("Clear all provider policies? This clears the draft only; changes take effect after saving."),
-      confirmText: translate("Clear all"),
-      variant: "danger",
-    });
-    if (!confirmed) return;
-    updateSetting("rules", []);
-    notify("success", translate("Provider policies cleared"));
-  };
-
 
   // 重新进行首次加载，用于加载失败后的重试。
   const retryLoad = () => {
@@ -935,6 +904,52 @@ export default function OptimizerClient() {
     return unsubscribe;
   }, []);
 
+  // 轮询历史分析 job；任务状态由父组件持有，切换页签不会丢失。
+  useEffect(() => {
+    if (!historyJobId) return undefined;
+    let stopped = false;
+    let timer = null;
+    const poll = () => {
+      fetch(`/api/optimizer/rules/jobs?jobId=${encodeURIComponent(historyJobId)}`)
+        .then((response) => response.json())
+        .then((data) => {
+          if (stopped) return;
+          if (data.job) setHistoryJob(data.job);
+          if (data.job && data.job.status === "running") {
+            timer = setTimeout(poll, 1500);
+          } else if (data.job) {
+            // 任务结束后停止轮询，并给出完成/失败反馈。
+            setHistoryJobId(null);
+            notify(
+              data.job.status === "completed" ? "success" : "error",
+              translate(data.job.status === "completed" ? "Analysis task completed" : "Analysis task failed"),
+            );
+          } else {
+            setHistoryJobId(null);
+          }
+        })
+        .catch(() => {
+          if (!stopped) timer = setTimeout(poll, 2500);
+        });
+    };
+    poll();
+    return () => {
+      stopped = true;
+      if (timer) clearTimeout(timer);
+    };
+  }, [historyJobId, notify]);
+
+  // 任务运行期间每秒刷新一次耗时；结束后停止计时。
+  useEffect(() => {
+    if (historyJob?.status !== "running") return undefined;
+    const kickoff = window.setTimeout(() => setHistoryNow(Date.now()), 0);
+    const timer = window.setInterval(() => setHistoryNow(Date.now()), 1000);
+    return () => {
+      window.clearTimeout(kickoff);
+      window.clearInterval(timer);
+    };
+  }, [historyJob?.status]);
+
   // 旧入口兼容：?tab=labs 重定向到模型工具；?tab=engine 由独立的规则页跳转而来。
   useEffect(() => {
     if (typeof window === "undefined") return;
@@ -948,8 +963,13 @@ export default function OptimizerClient() {
       return;
     }
     if (tab === "engine") {
+      // 请求追踪跳转可同时携带 traceId。
+      const traceId = params.get("trace");
       // 放到下一帧切换，避免在 effect 内同步 setState 触发级联渲染。
-      const timer = window.setTimeout(() => setActiveTab("engine"), 0);
+      const timer = window.setTimeout(() => {
+        if (traceId) setEngineTraceId(traceId);
+        setActiveTab("engine");
+      }, 0);
       return () => window.clearTimeout(timer);
     }
   }, []);
@@ -1213,33 +1233,138 @@ export default function OptimizerClient() {
 
 {activeTab === "rules" ? (
         <div className="space-y-5">
-          {/* ===== Card A: 历史分析入口（只引导到规则页，不在此页生成策略） ===== */}
+          {/* ===== Card A: 手动历史分析（产出规则引擎的规则，不在此页生成供应商策略） ===== */}
           <CollapsibleCard
             title={translate("History Analysis")}
             icon="auto_awesome"
-            description={translate("History logs are no longer analyzed on a schedule or from this page. Open the rule engine and start a manual analysis job; errors are filtered, deduplicated, matched against existing rules, and only unmatched signatures are sent to AI.")}
-            action={<Badge tone="neutral">{translate("Manual only")}</Badge>}
+            description={translate("Run a manual history-log analysis: filter errors, deduplicate, match existing rules, and only send unmatched signatures to templates and AI. The output is written to the rule engine's rules; it never creates or edits the legacy provider policies below.")}
+            action={(
+              <Badge tone={historyJob?.status === "running" ? "amber" : historyJob?.status === "completed" ? "green" : historyJob?.status === "failed" ? "red" : "neutral"} dot={historyJob?.status === "running"}>
+                {historyJob ? translate(historyJob.status === "running" ? "Running" : historyJob.status === "completed" ? "Completed" : historyJob.status === "failed" ? "Failed" : "Pending") : translate("Manual only")}
+              </Badge>
+            )}
+            summary={`${translate("Manual only")} · ${historyJob ? translate(historyJob.status === "running" ? "Running" : historyJob.status === "completed" ? "Completed" : historyJob.status === "failed" ? "Failed" : "Pending") : "3d"}`}
           >
-            <div className="rounded-xl border border-border-subtle bg-surface-2/40 p-3 text-[11px] leading-5 text-text-muted">
-              <button type="button" className="font-medium text-brand-500 hover:underline" onClick={() => setActiveTab("engine")}>{translate("Rule Engine")} →</button>
+            <div className="space-y-4">
+              <div className="grid gap-3 lg:grid-cols-2">
+                <Field label={translate("Analyze Range")}>
+                  <select className={inputClassName} value={historyRange} onChange={(event) => setHistoryRange(event.target.value)}>
+                    {HISTORY_RANGES.map((item) => (
+                      <option key={item.value} value={item.value}>{translate(item.label)}</option>
+                    ))}
+                  </select>
+                </Field>
+                <Field
+                  label={translate("Providers")}
+                  hint={translate("Only providers with configured accounts or credentials are listed; leave all unselected to analyze every provider.")}
+                >
+                  <div className="flex max-h-24 flex-wrap gap-1.5 overflow-y-auto rounded-lg border border-border-subtle bg-surface-2/30 p-2 custom-scrollbar">
+                    <button
+                      type="button"
+                      aria-pressed={!historyProviders.length}
+                      className={`h-7 rounded-full border px-2.5 text-[11px] transition ${!historyProviders.length ? "border-brand-500 bg-brand-500/15 font-medium text-brand-600" : "border-border text-text-muted hover:text-text-main"}`}
+                      onClick={() => setHistoryProviders([])}
+                    >
+                      {translate("All providers")}
+                    </button>
+                    {configuredProviders.map((item) => {
+                      const active = historyProviders.includes(item.provider);
+                      return (
+                        <button
+                          key={item.provider}
+                          type="button"
+                          aria-pressed={active}
+                          className={`h-7 rounded-full border px-2.5 text-[11px] transition ${active ? "border-brand-500 bg-brand-500/15 font-medium text-brand-600" : "border-border text-text-muted hover:text-text-main"}`}
+                          onClick={() => toggleHistoryProvider(item.provider)}
+                        >
+                          {item.name} · {item.accounts}
+                        </button>
+                      );
+                    })}
+                    {!configuredProviders.length ? <span className="px-1 text-[11px] text-text-muted">{translate("No provider has configured accounts yet; the analysis runs on all providers.")}</span> : null}
+                  </div>
+                </Field>
+              </div>
+
+              <div className="flex flex-wrap items-center gap-3">
+                <div className="flex items-center gap-2 rounded-xl border border-border-subtle px-3 py-2">
+                  <Toggle checked={historyEnableAi} onChange={setHistoryEnableAi} />
+                  <span className="text-xs text-text-muted">{translate("Enable AI induction for unknown signatures")}</span>
+                </div>
+                <Button size="sm" variant="primary" icon="play_arrow" loading={historyStarting} disabled={Boolean(historyJobId)} onClick={startHistoryAnalysis}>
+                  {historyStarting ? translate("Starting analysis…") : translate("Start Rule Analysis")}
+                </Button>
+              </div>
+
+              {/* 任务状态：运行中显示已处理/总数与耗时，结束后显示统计。 */}
+              {historyJob ? (
+                <div className="rounded-xl border border-border-subtle bg-surface-2/40 p-3">
+                  <div className="flex flex-wrap items-center gap-x-4 gap-y-2 text-xs">
+                    <span className="flex items-center gap-1.5 font-medium text-text-main">
+                      {translate("Job status")}
+                      <Badge tone={historyJob.status === "running" ? "amber" : historyJob.status === "completed" ? "green" : historyJob.status === "failed" ? "red" : "neutral"} dot={historyJob.status === "running"}>
+                        {translate(historyJob.status === "running" ? "Running" : historyJob.status === "completed" ? "Completed" : historyJob.status === "failed" ? "Failed" : "Pending")}
+                      </Badge>
+                    </span>
+                    <span className="text-text-muted">
+                      {translate("Processed")}: {`${Number(historyJob.stats?.processed) || 0}/${Number(historyJob.stats?.total) || Number(historyJob.stats?.distinctSignatures) || Number(historyJob.stats?.totalEvents) || 0}`}
+                    </span>
+                    <span className="text-text-muted">
+                      {translate("Elapsed")}: {historyJob.status === "running"
+                        ? formatDuration((historyNow || Date.parse(historyJob.startedAt) || 0) - (Date.parse(historyJob.startedAt) || 0))
+                        : formatDuration((Date.parse(historyJob.finishedAt) || Date.parse(historyJob.startedAt) || 0) - (Date.parse(historyJob.startedAt) || 0))}
+                    </span>
+                  </div>
+                  {historyJob.stats ? (
+                    <div className="mt-3 grid grid-cols-2 gap-2 sm:grid-cols-4 lg:grid-cols-7">
+                      <StatCard label={translate("Total events")} value={`${historyJob.stats.totalEvents ?? 0}`} />
+                      <StatCard label={translate("Distinct signatures")} value={`${historyJob.stats.distinctSignatures ?? 0}`} />
+                      <StatCard label={translate("Template rules")} value={`${historyJob.stats.templateRules ?? 0}`} tone={historyJob.stats.templateRules ? "green" : "neutral"} />
+                      <StatCard label={translate("AI rules")} value={`${historyJob.stats.aiRules ?? 0}`} tone={historyJob.stats.aiRules ? "green" : "neutral"} />
+                      <StatCard label={translate("Skipped")} value={`${["filteredOut", "scopeFiltered", "matchedExisting", "duplicates", "skippedRateLimit"].reduce((sum, key) => sum + (Number(historyJob.stats[key]) || 0), 0)}`} />
+                      <StatCard label={translate("Unknown signatures")} value={`${historyJob.stats.unknownSignatures?.length ?? 0}`} tone={historyJob.stats.unknownSignatures?.length ? "amber" : "neutral"} />
+                      <StatCard label={translate("Cooldown calibrations")} value={`${historyJob.stats.cooldownCalibrations?.length ?? 0}`} />
+                    </div>
+                  ) : null}
+                </div>
+              ) : null}
+
+              {historyJob?.stats?.unknownSignatures?.length ? (
+                <div className="rounded-xl border border-border-subtle p-3">
+                  <div className="text-xs font-medium text-text-muted">{translate("Unknown signatures not covered by templates or AI")}</div>
+                  <ul className="mt-1 max-h-40 space-y-1 overflow-auto text-[11px] text-text-main custom-scrollbar">
+                    {historyJob.stats.unknownSignatures.slice(0, 50).map((item) => (
+                      <li key={item.signature}>{item.provider || translate("Unrecognized")} · {item.count} · {item.signature}</li>
+                    ))}
+                  </ul>
+                </div>
+              ) : null}
+
+              {historyJob?.stats?.cooldownCalibrations?.length ? (
+                <div className="rounded-xl border border-border-subtle p-3">
+                  <div className="text-xs font-medium text-text-muted">{translate("Chronic rate-limit cooldown calibration")}</div>
+                  <ul className="mt-1 space-y-1 text-[11px] text-text-main">
+                    {historyJob.stats.cooldownCalibrations.map((item) => (
+                      <li key={`${item.provider}-${item.category}`}>{item.provider} · {item.category} · baseSeconds={item.baseSeconds}</li>
+                    ))}
+                  </ul>
+                </div>
+              ) : null}
             </div>
           </CollapsibleCard>
 
           {/* ===== Card B: 当前供应商策略（只显示有 rules 的 provider） ===== */}
+          {/* ===== Card B: 旧手动供应商策略（只读；没有旧规则时整张卡不渲染） ===== */}
+          {rules.length ? (
           <CollapsibleCard
             title={translate("Current Provider Policies")}
             icon="groups"
-            description={translate("Policies are configured per provider and apply to every model of that provider before a request; one provider keeps one aggregated policy. Changes take effect after saving.")}
-            action={
-              <div className="flex items-center gap-2">
-                <Button size="sm" variant="outline" icon="add" onClick={addRule}>{translate("Add Manual Rule")}</Button>
-                <Button size="sm" variant="danger" icon="delete" onClick={clearAllRules} disabled={!(settings?.rules?.length)}>{translate("Clear All")}</Button>
-              </div>
-            }
+            description={translate("Legacy provider policies saved by older versions. They are read-only here: you can disable or delete a rule, but new rules are written by the rule engine and history analysis.")}
+            action={<Badge tone="neutral">{rules.length} {translate("policies")}</Badge>}
+            summary={`${rules.length} ${translate("policies")}`}
           >
             {(() => {
               // 按 provider 分组当前 rules；空 provider 的归到「手动规则」分组。
-              const rules = settings?.rules || [];
               const byProvider = new Map();
               rules.forEach((rule) => {
                 const providerKey = rule.provider ? rule.provider : "__manual__";
@@ -1259,14 +1384,6 @@ export default function OptimizerClient() {
                 return a.provider.localeCompare(b.provider);
               });
 
-              if (!providerGroups.length) {
-                return (
-                  <div className="rounded-xl border border-dashed border-border px-6 py-12 text-center text-xs leading-5 text-text-muted">
-                    <p>{translate("No provider policies yet.")}</p>
-                    <p className="mt-1">{translate('Click "Generate Policy Suggestions" above or add a rule manually.')}</p>
-                  </div>
-                );
-              }
               return (
                 // 1 行两列卡片网格，每个供应商一张卡片。
                 <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
@@ -1308,79 +1425,26 @@ export default function OptimizerClient() {
                             {group.rules.map((rule, ruleIndex) => {
                               const weightedAction = actionUsesWeight(rule.action);
                               const cooldownAction = actionUsesCooldown(rule.action);
-                              // 规则卡片默认只显示简要摘要，点击「详细」才展开完整配置。
-                              const ruleExpanded = expandedRules.includes(rule.id);
                               return (
                                 <div key={rule.id} className={`rounded-lg border p-2.5 text-[11px] ${rule.enabled === false ? "border-border-subtle bg-surface-2/20 opacity-70" : "border-border bg-surface"}`}>
-                                  {/* 简要区：启用状态、名称、来源、动作、强度与详细按钮，始终可见。 */}
+                                  {/* 只读展示：可停用/删除，不再提供新建或编辑入口。 */}
                                   <div className="flex flex-wrap items-center gap-1.5">
                                     <label className="flex cursor-pointer items-center gap-1">
                                       <input type="checkbox" className="size-3.5 accent-brand-500" checked={rule.enabled !== false} onChange={(event) => updateRule(rule.id, { enabled: event.target.checked })} />
                                       <span>{rule.enabled === false ? translate("Disabled") : translate("Enabled")}</span>
                                     </label>
-                                    <input aria-label={`${translate("Rule name")} ${ruleIndex + 1}`} className="h-6 min-w-20 flex-1 rounded border border-transparent bg-transparent px-1 text-xs font-medium text-text-main outline-none hover:border-border focus:border-brand-500/60" value={rule.name} onChange={(event) => updateRule(rule.id, { name: event.target.value })} />
+                                    <span className="min-w-0 flex-1 truncate text-xs font-medium text-text-main" title={localizeServerMessage(rule.name)}>
+                                      {localizeServerMessage(rule.name) || translate("Unnamed rule")}
+                                    </span>
                                     <Badge tone={rule.source === "ai" || rule.source === "history" ? "brand" : "neutral"}>{translate(RULE_SOURCE_LABELS[rule.source]) || rule.source || translate("Manual")}</Badge>
                                     <Badge tone={rule.action === "prefer" ? "green" : rule.action === "avoid" ? "amber" : rule.action === "excludeAll" ? "red" : rule.action === "rateLimit" ? "amber" : "neutral"}>{translate(RULE_ACTIONS[rule.action]?.label) || rule.action}</Badge>
                                     <button type="button" aria-label={`${translate("Delete rule")} ${ruleIndex + 1}`} className="text-text-muted hover:text-red-500" onClick={() => updateSetting("rules", rules.filter((it) => it.id !== rule.id))}>
                                       <span className="material-symbols-outlined text-[14px]">delete</span>
                                     </button>
-                                    <button type="button" aria-label={`${translate("Rule details")} ${ruleIndex + 1}`} className="ml-auto text-[11px] font-medium text-brand-500 hover:underline" onClick={() => {
-                                      setExpandedRules((current) => ruleExpanded
-                                        ? current.filter((key) => key !== rule.id)
-                                        : [...current, rule.id]);
-                                    }}>
-                                      {ruleExpanded ? translate("Collapse details") : translate("Details")}
-                                    </button>
                                   </div>
-                                  {/* 详细区：点击「详细」后才显示具体配置字段。 */}
-                                  {ruleExpanded ? (
-                                    <>
-                                      <div className="mt-2 grid gap-2 sm:grid-cols-5">
-                                      {/* provider 下拉：只列已配置账号/凭据的供应商。 */}
-                                      <Field className="sm:col-span-2" label={translate("Target provider")}>
-                                        <ProviderSelect
-                                          ariaLabel={translate("Target provider")}
-                                          options={configuredProviders}
-                                          value={rule.provider || ""}
-                                          onChange={(provider) => updateRule(rule.id, { provider })}
-                                        />
-                                      </Field>
-                                      <Field className="sm:col-span-3" label={translate("Action")}>
-                                        <select className={inputClassName} value={rule.action} onChange={(event) => updateRule(rule.id, { action: event.target.value })}>
-                                          {Object.entries(RULE_ACTIONS).map(([value, meta]) => <option key={value} value={value}>{translate(meta.label)}</option>)}
-                                        </select>
-                                      </Field>
-                                      {/* 只有 prefer/avoid 使用排序权重；其余动作不显示无意义的强度字段。 */}
-                                      {weightedAction ? (
-                                        <Field className="sm:col-span-5" label={translate("Sorting weight (0–100)")} hint={translate("50 means a 50-point score shift; Prefer moves matching models earlier, Demote moves them later.")}>
-                                          <input type="number" min="0" max="100" className={inputClassName} value={Math.abs(Number(rule.weight) || 0)} onChange={(event) => updateRule(rule.id, { weight: Math.max(0, Math.min(100, Number(event.target.value))) })} />
-                                        </Field>
-                                      ) : null}
-                                      {/* 限流是按时长的临时排除：0 秒跟随实时信号，正数从保存/启用时刻开始计时。 */}
-                                      {cooldownAction ? (
-                                        <Field className="sm:col-span-5" label={translate("Rate-limit window (seconds)")} hint={translate("0 follows the provider's live signal: Retry-After, or base × multiplier^(n-1) capped by max. A positive value excludes the provider for exactly that many seconds from the moment you save or re-enable the rule, then restores it automatically.")}>
-                                          <input
-                                            type="number"
-                                            min="0"
-                                            max="2592000"
-                                            className={inputClassName}
-                                            value={Math.max(0, Number(rule.cooldownSeconds) || 0)}
-                                            onChange={(event) => updateRule(rule.id, { cooldownSeconds: Math.max(0, Math.min(2592000, Number(event.target.value) || 0)) })}
-                                          />
-                                          <p className="mt-1 text-[11px] leading-5 text-text-muted">{rateLimitWindowLabel(rule, clock)}</p>
-                                        </Field>
-                                      ) : null}
-                                    </div>
-                                    {!weightedAction ? (
-                                      <p className="mt-2 text-[11px] leading-5 text-text-muted">{translate(RULE_ACTIONS[rule.action]?.description)}</p>
-                                    ) : null}
-                                    </>
-                                  ) : null}
-                                  {rule.action === "observe" ? (
-                                    <p className="mt-2 text-[11px] leading-5 text-text-muted">{translate("Observe only records how often the rule matches; it never changes candidate order. If the count stays 0, the rule is not detecting anything and can be deleted.")}</p>
-                                  ) : null}
-                                  {/* 命中证据：observe 只记录命中、不改排序，因此必须能看到命中次数和最近命中。 */}
                                   <div className="mt-1.5 flex flex-wrap items-center gap-2 text-text-muted">
+                                    {weightedAction ? <span>{translate("Sorting weight")} {Math.abs(Number(rule.weight) || 0)}</span> : null}
+                                    {cooldownAction ? <span>{rateLimitWindowLabel(rule, clock)}</span> : null}
                                     {rule.action === "observe" ? <span>{translate("Observe only records matches and never changes candidate order")}</span> : null}
                                     <span>
                                       {(() => {
@@ -1405,96 +1469,13 @@ export default function OptimizerClient() {
               );
             })()}
           </CollapsibleCard>
+          ) : null}
         </div>
       ) : null}
 
       {activeTab === "engine" ? (
-        <RuleEngineClient />
+        <RuleEngineClient initialTraceId={engineTraceId} />
       ) : null}
-
-      {/* ===== 新增手动规则弹窗 ===== */}
-      <Modal
-        isOpen={Boolean(ruleDraft)}
-        onClose={() => setRuleDraft(null)}
-        title={translate("Add Manual Rule")}
-        size="lg"
-        closeOnOverlay
-        footer={
-          <div className="flex w-full flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
-            <span className="text-[11px] text-text-muted">{translate("A rule only matches models of the selected provider; changes take effect after saving.")}</span>
-            <div className="flex shrink-0 gap-2 sm:justify-end">
-              <Button size="sm" variant="ghost" onClick={() => setRuleDraft(null)}>{translate("Cancel")}</Button>
-              <Button size="sm" icon="add" disabled={!ruleDraft?.provider} onClick={confirmAddRule}>{translate("Add rule")}</Button>
-            </div>
-          </div>
-        }
-      >
-        {ruleDraft ? (
-          <div className="space-y-3">
-            <Field label={translate("Rule name")}>
-              <input
-                aria-label={translate("Rule name")}
-                className={inputClassName}
-                value={ruleDraft.name}
-                onChange={(event) => setRuleDraft((current) => ({ ...current, name: event.target.value }))}
-              />
-            </Field>
-            <Field label={translate("Target provider")} hint={translate("Only providers with configured accounts or credentials are listed; a rule matches models by provider.")}>
-              <ProviderSelect
-                ariaLabel={translate("Target provider")}
-                options={configuredProviders}
-                value={ruleDraft.provider}
-                onChange={(provider) => setRuleDraft((current) => ({ ...current, provider }))}
-              />
-            </Field>
-            {!configuredProviders.length ? (
-              <p className="text-[11px] leading-5 text-amber-600">{translate("No provider has configured accounts or credentials yet. Add an account on the providers page before creating a rule.")}</p>
-            ) : null}
-            <Field label={translate("Action")} hint={translate(RULE_ACTIONS[ruleDraft.action]?.description)}>
-              <select
-                aria-label={translate("Action")}
-                className={inputClassName}
-                value={ruleDraft.action}
-                onChange={(event) => setRuleDraft((current) => ({ ...current, action: event.target.value }))}
-              >
-                {Object.entries(RULE_ACTIONS).map(([value, meta]) => <option key={value} value={value}>{translate(meta.label)}</option>)}
-              </select>
-            </Field>
-            {actionUsesWeight(ruleDraft.action) ? (
-              <Field label={translate("Sorting weight (0–100)")} hint={translate("50 means a 50-point score shift; Prefer moves matching models earlier, Demote moves them later.")}>
-                <input
-                  aria-label={translate("Sorting weight (0–100)")}
-                  type="number"
-                  min="0"
-                  max="100"
-                  className={inputClassName}
-                  value={ruleDraft.weight}
-                  onChange={(event) => setRuleDraft((current) => ({ ...current, weight: Math.max(0, Math.min(100, Number(event.target.value) || 0)) }))}
-                />
-              </Field>
-            ) : null}
-            {actionUsesCooldown(ruleDraft.action) ? (
-              <Field label={translate("Rate-limit window (seconds)")} hint={translate("0 follows the provider's live signal: Retry-After, or base × multiplier^(n-1) capped by max. A positive value excludes the provider for exactly that many seconds from the moment you save or re-enable the rule, then restores it automatically.")}>
-                <input
-                  aria-label={translate("Rate-limit window (seconds)")}
-                  type="number"
-                  min="0"
-                  max="2592000"
-                  className={inputClassName}
-                  value={ruleDraft.cooldownSeconds}
-                  onChange={(event) => setRuleDraft((current) => ({ ...current, cooldownSeconds: Math.max(0, Math.min(2592000, Number(event.target.value) || 0)) }))}
-                />
-              </Field>
-            ) : null}
-            {!actionUsesWeight(ruleDraft.action) && !actionUsesCooldown(ruleDraft.action) ? (
-              <p className="text-[11px] leading-5 text-text-muted">{translate("This action does not use a sorting weight.")}</p>
-            ) : null}
-            {!ruleDraft.provider ? (
-              <p className="text-[11px] leading-5 text-amber-600">{translate("Select a provider to enable Add rule; a rule without a provider never matches a model.")}</p>
-            ) : null}
-          </div>
-        ) : null}
-      </Modal>
 
       {dirty ? (
         <div className="fixed inset-x-4 bottom-4 z-40 mx-auto flex max-w-xl items-center justify-between gap-3 rounded-2xl border border-border bg-surface/95 px-3 py-2.5 shadow-[0_12px_40px_rgba(0,0,0,0.18)] backdrop-blur-md lg:left-auto lg:right-8 lg:mx-0 lg:w-[520px]">
@@ -1513,18 +1494,6 @@ export default function OptimizerClient() {
           </div>
         </div>
       ) : null}
-
-      {/* 统一确认弹窗：替代浏览器原生 confirm，样式与页面一致。 */}
-      <ConfirmModal
-        isOpen={Boolean(confirmDialog)}
-        onClose={() => settleConfirm(false)}
-        onConfirm={() => settleConfirm(true)}
-        title={confirmDialog?.title || translate("Confirm")}
-        message={confirmDialog?.message || ""}
-        confirmText={confirmDialog?.confirmText || translate("Confirm")}
-        cancelText={translate("Cancel")}
-        variant={confirmDialog?.variant || "primary"}
-      />
     </div>
   );
 }

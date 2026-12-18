@@ -89,24 +89,6 @@ async function flush() {
   });
 }
 
-// 触发 React 受控输入：必须走原型 setter，直接赋值不会触发 onChange。
-async function setInputValue(input, value) {
-  const setter = Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype, "value").set;
-  await act(async () => {
-    setter.call(input, value);
-    input.dispatchEvent(new Event("input", { bubbles: true }));
-  });
-}
-
-// 触发 React 受控下拉：供应商/动作都使用原生 select。
-async function setSelectValue(select, value) {
-  const setter = Object.getOwnPropertyDescriptor(window.HTMLSelectElement.prototype, "value").set;
-  await act(async () => {
-    setter.call(select, value);
-    select.dispatchEvent(new Event("change", { bubbles: true }));
-  });
-}
-
 // 轮询等待界面满足断言条件。
 async function waitFor(predicate) {
   for (let attempt = 0; attempt < 30; attempt += 1) {
@@ -119,12 +101,6 @@ async function waitFor(predicate) {
 // 按可见文字查找按钮。
 function buttonByText(text) {
   return [...document.querySelectorAll("button")].find((button) => button.textContent.includes(text));
-}
-
-// 在统一确认弹窗内按文字查找按钮。
-function modalButtonByText(text) {
-  const modal = document.body.querySelector(".theme-modal");
-  return [...(modal?.querySelectorAll("button") || [])].find((button) => button.textContent.trim() === text);
 }
 
 // 按文字查找复选框。
@@ -191,90 +167,47 @@ describe("optimizer panel", () => {
     expect(JSON.parse(patch[1].body).autoOptimizer.comboNames).toEqual([]);
   });
 
-  it("新增规则可编辑并随设置整体保存，删除后提交空数组", async () => {
-    // 渲染空规则面板。
+  it("没有旧规则时不渲染空策略卡，也没有手动新增入口", async () => {
     await renderPanel();
     await openTab("请求策略");
-    // 点击新增只打开弹窗，确认前不写入任何规则。
-    await act(async () => buttonByText("新增手动规则").click());
-    await waitFor(() => Boolean(document.body.querySelector(".theme-modal")));
-    expect(document.body.querySelector(".theme-modal").textContent).toContain("新增手动规则");
-    // 供应商是注册表下拉，必须选中已知供应商后才能提交。
-    const modal = document.body.querySelector(".theme-modal");
-    const providerSelect = modal.querySelector('select[aria-label="目标供应商"]');
-    expect(providerSelect?.tagName).toBe("SELECT");
-    expect(modalButtonByText("添加规则").disabled).toBe(true);
-    await setSelectValue(providerSelect, "openai");
-    // 规则名称在弹窗内填写。
-    await setInputValue(modal.querySelector('input[aria-label="规则名称"]'), "视觉优先");
-    await act(async () => modalButtonByText("添加规则").click());
-    await waitFor(() => !document.body.querySelector(".theme-modal"));
-    // 供应商策略卡片默认展开，直接展开该规则的详细配置。
-    await act(async () => container.querySelector('button[aria-label^="规则详情"]').click());
+    // 首卡是历史分析，且使用供应商多选而不是逗号分隔文本框。
+    expect(container.textContent).toContain("历史分析");
+    expect(container.textContent).toContain("全部供应商");
+    expect(container.textContent).toContain("OpenAI · 2");
+    expect(container.querySelector('input[placeholder="loomy, qoder-cn"]')).toBeNull();
+    // 没有旧 settings.rules 时整张策略卡不渲染。
+    expect(container.textContent).not.toContain("当前供应商策略");
+    expect(buttonByText("新增手动规则")).toBeUndefined();
+    expect(buttonByText("清空全部")).toBeUndefined();
+  });
+
+  it("旧手动策略只读：可停用和删除，随设置整体保存", async () => {
+    const data = baseData();
+    data.settings.rules = [{ id: "r1", name: "视觉优先", action: "prefer", provider: "openai", enabled: true, weight: 20, priority: 100, capabilities: [] }];
+    await renderPanel(data);
+    await openTab("请求策略");
+    // 规则名称只读展示，不再有名称输入框或编辑入口。
+    expect(container.textContent).toContain("视觉优先");
+    expect(container.querySelector('input[aria-label="规则名称 1"]')).toBeNull();
+    expect(buttonByText("新增手动规则")).toBeUndefined();
+    // 保存接口返回本次提交的规则，模拟真实持久化。
+    fetchMock.mockImplementation(async (url, options = {}) => {
+      if (options.method === "PATCH") return jsonResponse({ settings: { ...data.settings, rules: JSON.parse(options.body).autoOptimizer.rules } });
+      return jsonResponse(data);
+    });
     // 取消第一条规则的默认启用状态。
     const enabledCheckbox = [...container.querySelectorAll('input[type="checkbox"]')].find((input) => input.parentElement?.textContent.trim() === "已启用");
     await act(async () => enabledCheckbox.click());
-    // 规则详细区的供应商同样是下拉，不再是自由输入框。
-    expect(container.querySelector('select[aria-label="目标供应商"]')).toBeTruthy();
-    expect(container.querySelector('input[placeholder="例如 openai"]')).toBeNull();
-    // 保存设置并让随后的 GET 返回已保存规则，模拟真实持久化。
-    let savedRules = [];
-    fetchMock.mockImplementation(async (url, options = {}) => {
-      if (options.method === "PATCH") {
-        savedRules = JSON.parse(options.body).autoOptimizer.rules;
-        return jsonResponse({ settings: { ...baseData().settings, rules: savedRules } });
-      }
-      return jsonResponse({ ...baseData(), settings: { ...baseData().settings, rules: savedRules } });
-    });
     await act(async () => buttonByText("保存设置").click());
     await waitFor(() => fetchMock.mock.calls.some(([, options]) => options.method === "PATCH"));
-    await waitFor(() => container.querySelector('input[aria-label="规则名称 1"]')?.value === "视觉优先");
     const patch = fetchMock.mock.calls.find(([, options]) => options.method === "PATCH");
-    const rules = JSON.parse(patch[1].body).autoOptimizer.rules;
-    expect(rules).toHaveLength(1);
-    expect(rules[0]).toMatchObject({ name: "视觉优先", enabled: false, action: "prefer", provider: "openai", weight: 20 });
-    // 删除当前唯一规则后再次保存，必须明确提交空数组。
+    expect(JSON.parse(patch[1].body).autoOptimizer.rules[0]).toMatchObject({ id: "r1", name: "视觉优先", enabled: false });
+    // 删除当前唯一旧规则后再次保存，必须明确提交空数组。
     await act(async () => container.querySelector('button[aria-label^="删除规则"]').click());
     await act(async () => buttonByText("保存设置").click());
+    await waitFor(() => fetchMock.mock.calls.filter(([, options]) => options.method === "PATCH").length >= 2);
     const patches = fetchMock.mock.calls.filter(([, options]) => options.method === "PATCH");
-    const latestRules = JSON.parse(patches.at(-1)[1].body).autoOptimizer.rules;
-    expect(latestRules).toEqual([]);
-  });
-
-  it("新增弹窗只列已配置账号的供应商，限流可填时长且与完全排除分开", async () => {
-    await renderPanel();
-    await openTab("请求策略");
-    await act(async () => buttonByText("新增手动规则").click());
-    await waitFor(() => Boolean(document.body.querySelector(".theme-modal")));
-    const modal = document.body.querySelector(".theme-modal");
-    // 供应商下拉只来自已配置账号/凭据的供应商，并显示账号数。
-    const providerSelect = modal.querySelector('select[aria-label="目标供应商"]');
-    expect(providerSelect?.tagName).toBe("SELECT");
-    expect(providerSelect.options.length).toBe(3);
-    expect(providerSelect.textContent).toContain("OpenAI · 2 个账号");
-    expect(providerSelect.textContent).toContain("P · 1 个账号");
-    expect(modal.querySelector('input[placeholder="例如 openai"]')).toBeNull();
-    await setSelectValue(providerSelect, "openai");
-    await setSelectValue(modal.querySelector('select[aria-label="操作"]'), "rateLimit");
-    // 限流是按时长的临时排除：出现时长输入，并说明 0 秒跟随实时信号。
-    const cooldownInput = modal.querySelector('input[aria-label="限流时长（秒）"]');
-    expect(cooldownInput).toBeTruthy();
-    expect(modal.textContent).toContain("限流（临时排除，到期自动恢复）");
-    expect(modal.textContent).toContain("0 秒表示跟随供应商实时限流信号");
-    expect(modal.querySelector('input[type="number"]')).toBeTruthy();
-    // 完全排除是独立动作，不展示时长的语义。
-    await setSelectValue(modal.querySelector('select[aria-label="操作"]'), "excludeAll");
-    expect(modal.querySelector('input[aria-label="限流时长（秒）"]')).toBeNull();
-    expect(modal.textContent).toContain("完全排除（不进兜底）");
-    expect(modal.textContent).toContain("不会自动到期");
-    await act(async () => modalButtonByText("添加规则").click());
-    await waitFor(() => !document.body.querySelector(".theme-modal"));
-    // 供应商卡片默认展开，动作名和摘要直接可见，不再出现无意义的“排序权重/强度”。
-    expect(container.textContent).toContain("OpenAI");
-    expect(container.textContent).toContain("完全排除（不进兜底）");
-    expect(container.textContent).not.toContain("排序权重");
-    // 新增只改草稿，保存前不发送 PATCH。
-    expect(fetchMock.mock.calls.some(([, options]) => options.method === "PATCH")).toBe(false);
+    expect(JSON.parse(patches.at(-1)[1].body).autoOptimizer.rules).toEqual([]);
   });
 
 
@@ -295,16 +228,16 @@ describe("optimizer panel", () => {
     data.settings.rules = [{ id: "r1", name: "观察 · p", action: "observe", provider: "p", enabled: true, weight: 20, priority: 100, capabilities: [] }];
     await renderPanel(data);
     await openTab("请求策略");
-    // 默认展开：规则详情入口直接可见，卡片提供收起操作。
-    expect(container.querySelector('button[aria-label^="规则详情"]')).toBeTruthy();
+    // 默认展开：规则名称直接可见，卡片提供收起操作。
+    expect(container.textContent).toContain("观察 · p");
     expect(container.textContent).toContain("收起详情");
     // 先制造一次未保存变更，让底部保存条出现。
     const enabledCheckbox = [...container.querySelectorAll('input[type="checkbox"]')].find((input) => input.parentElement?.textContent.trim() === "已启用");
     await act(async () => enabledCheckbox.click());
-    // 手动收起后只显示摘要。
+    // 手动收起后只显示摘要；规则名称仍在折叠摘要里。
     await act(async () => buttonByText("收起详情").click());
-    expect(container.querySelector('button[aria-label^="规则详情"]')).toBeNull();
     expect(container.textContent).toContain("展开详情");
+    expect(container.textContent).toContain("观察 · p");
     // 保存触发 PATCH + 重新 GET，收起状态不能被数据刷新重置。
     fetchMock.mockImplementation(async (url, options = {}) => {
       if (options.method === "PATCH") return jsonResponse({ settings: data.settings });
@@ -314,7 +247,6 @@ describe("optimizer panel", () => {
     await waitFor(() => fetchMock.mock.calls.some(([, options]) => options.method === "PATCH"));
     await waitFor(() => fetchMock.mock.calls.filter(([, options]) => !options.method || options.method === "GET").length > 1);
     expect(container.textContent).toContain("展开详情");
-    expect(container.querySelector('button[aria-label^="规则详情"]')).toBeNull();
   });
 
   it("勾选超过单批上限时分批提交，不静默截断", () => {

@@ -399,8 +399,16 @@ async function processColdStartJob({ jobId, params, options, deps, nowIso }) {
     const nowMs = Date.parse(nowIso) || Date.now();
     // 第四步：只处理没命中已有规则的签名组。
     const pendingGroups = groups.filter((group) => !matchedRules.has(group.signature));
+    // 运行中进度：已处理签名组 / 待处理签名组总数，供前端轮询展示。
+    stats.total = pendingGroups.length;
+    stats.processed = 0;
     // 逐个签名组处理。
-    for (const group of pendingGroups) {
+    for (const [groupIndex, group] of pendingGroups.entries()) {
+      stats.processed = groupIndex;
+      // 每 5 组落一次进度，避免高频写库；完成时统一写最终统计。
+      if (groupIndex > 0 && groupIndex % 5 === 0) {
+        await Promise.resolve(deps.updateAnalysisJob(jobId, { stats: { ...stats } })).catch(() => null);
+      }
       // 模板优先匹配。
       const template = matchTemplate({ providerCanonical: group.provider, status: group.status, rawText: group.samples.join("\n"), signature: group.signature });
       // 模板命中：限流类也写 cooldown 规则，同时保留慢性限流校准。
@@ -543,6 +551,7 @@ async function processColdStartJob({ jobId, params, options, deps, nowIso }) {
         completionTokens: ai.completionTokens ?? null,
       });
     }
+    stats.processed = pendingGroups.length;
     // 逐条日志落分析记录：非错误、超出范围、命中已有规则、重复、代表事件结果都保留。
     const records = buildHistoryAnalysisRecords({ jobId, events, matchedRules, outcomeBySignature, nowIso });
     stats.records = records.length;
