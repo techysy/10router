@@ -217,7 +217,7 @@ export const TABLES = {
       updatedAt: "TEXT NOT NULL",
       // 规则引擎区分语义：candidate 为旧动作语义，error_signature 为错误签名规则语义。
       matchType: "TEXT NOT NULL DEFAULT 'candidate'",
-      // 规则幂等键：migrated|<id> 隔离旧行，新规则使用 namespace|provider|category|action。
+      // 规则幂等键：migrated|<id> 隔离旧行，新规则使用 namespace|provider|category（动作变化共用同一槽位）。
       ruleKey: "TEXT",
       // 规则作用供应商（canonical id）。
       provider: "TEXT",
