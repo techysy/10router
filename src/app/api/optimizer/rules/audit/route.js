@@ -50,8 +50,13 @@ export async function GET() {
       statusCode: item.statusCode,
       count: Number(item.count) || 0,
       queueStatus: item.queueStatus,
+      // AI 归纳尝试次数与最后尝试时间，便于前端展示与判断是否已停止识别。
+      aiAttemptCount: Number(item.aiAttemptCount) || 0,
+      lastAiAttemptAt: item.lastAiAttemptAt,
       firstSeen: item.firstSeen,
       lastSeen: item.lastSeen,
+      // 样本原始日志行，供“复制日志”按钮使用。
+      sampleLines: Array.isArray(item.sampleLines) ? item.sampleLines : [],
     }));
     // 返回审计结果。
     return NextResponse.json({

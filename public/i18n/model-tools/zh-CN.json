@@ -263,5 +263,8 @@
   "Hide details": "收起详情",
   "Delete this log? This cannot be undone.": "删除这条日志？此操作无法撤销。",
   "Clear all logs of this type? This cannot be undone.": "清空该类型的全部日志？此操作无法撤销。",
-  "Skip rate-limited providers": "跳过已限流的供应商"
+  "Skip rate-limited providers": "跳过已限流的供应商",
+  "All routable models": "全部可路由模型",
+  "Uses all {count} routable models from connected providers; shielded providers are excluded.": "使用已连接供应商的全部 {count} 个可路由模型；被屏蔽的供应商不参与。",
+  "No routable models found; connect a provider or switch to manual selection": "没有可路由的模型；请先连接供应商或切换到手动选择"
 }

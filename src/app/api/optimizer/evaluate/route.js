@@ -84,11 +84,10 @@ export async function POST(request) {
     if (!models.length) {
       return NextResponse.json({ error: "所选模型均已手动禁用或当前不可路由", excluded }, { status: 400 });
     }
-    // 是否跳过当前处于限流冷却中的供应商；设置项可覆盖为 false 以强制测试。
-    const skipCooldownProviders = body.skipCooldownProviders !== undefined
-      ? Boolean(body.skipCooldownProviders)
-      : Boolean(settings.probeSkipCooldownProviders);
-    // 默认禁用，避免后端静默跳过用户明确想测的模型（需前端 UI 显式开启）。
+    // 可达性探针默认跳过当前处于限流冷却中的供应商；只有请求显式传 false 才强制探测。
+    // 旧存档里可能持久化过 false，这里不再把它当作“显式关闭”，避免升级后仍重复测限流模型。
+    const skipCooldownProviders = body.skipCooldownProviders === false ? false : true;
+    // 冷却跳过的最终开关。
     const effectiveSkip = skipCooldownProviders;
     // 计算活跃冷却供应商集合（仅在开启时查询）。
     let activeCoolingProviders = [];

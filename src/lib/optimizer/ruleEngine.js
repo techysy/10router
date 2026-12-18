@@ -3,7 +3,7 @@ import { normalizeErrorSignature } from "./errorSignature.js";
 import { resolveBestRule } from "./ruleMatcher.js";
 import { computeCooldownMs, getCooldownConfig } from "./cooldownPolicy.js";
 import { listActiveErrorRules, recordRuleHit, insertErrorEvent } from "./ruleRepository.js";
-import { upsertUnknownSignature } from "@/lib/db/repos/unknownSignaturesRepo.js";
+import { upsertUnknownSignature, getUnknownSignature, bumpUnknownSignatureAttempt } from "@/lib/db/repos/unknownSignaturesRepo.js";
 import { formatRuleEngineLine, shouldSampleRuleHit, shouldSampleRuleMiss, shouldSampleErrorEvent } from "./ruleEngineLog.js";
 
 // 规则快照缓存，避免请求路径频繁读 DB。
@@ -179,6 +179,15 @@ export async function handleRuleEngineOutcome(payload = {}) {
           requestId: input.requestId,
           model: input.model,
           nowMs,
+        }, {
+          // 从未知签名表读回尝试次数，跨重启继续累计。
+          loadAttemptRecord: (signature) => getUnknownSignature(signature).then((row) => (row ? {
+            aiAttemptCount: row.aiAttemptCount,
+            lastAiAttemptAt: row.lastAiAttemptAt,
+            queueStatus: row.queueStatus,
+          } : null)).catch(() => null),
+          // 每次尝试后写回次数、时间与队列状态（到上限标记 exhausted）。
+          saveAttempt: (signature, details) => bumpUnknownSignatureAttempt(signature, details).catch(() => null),
         }))
         .catch(() => null);
     } else {

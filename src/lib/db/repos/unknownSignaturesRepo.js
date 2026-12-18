@@ -72,6 +72,28 @@ export async function getUnknownSignature(signature) {
   return mapRow(row);
 }
 
+// 记录一次 AI 归纳尝试：持久化尝试次数与最后尝试时间，达到上限时把队列状态标记为 exhausted。
+export async function bumpUnknownSignatureAttempt(signature, details = {}) {
+  // 获取数据库适配器。
+  const db = await getAdapter();
+  // 签名为空无法更新。
+  if (!signature) throw new Error("unknown signature requires signature");
+  // 当前时间用作更新时间。
+  const now = nowIso(details.now);
+  // 尝试次数与最后尝试时间由调用方给出。
+  const count = Number(details.aiAttemptCount) || 0;
+  const lastAttemptAt = details.lastAiAttemptAt || now;
+  // 达到上限时标记 exhausted，之后不再自动识别。
+  const queueStatus = details.queueStatus || "collecting";
+  // 写回尝试记录。
+  db.run(
+    `UPDATE optimizerUnknownSignatures SET aiAttemptCount = ?, lastAiAttemptAt = ?, queueStatus = ?, updatedAt = ? WHERE signature = ?`,
+    [count, lastAttemptAt, queueStatus, now, signature],
+  );
+  // 返回更新后的记录。
+  return getUnknownSignature(signature);
+}
+
 // 查询审计列表。
 export async function listUnknownSignatures(options = {}) {
   // 获取数据库适配器。

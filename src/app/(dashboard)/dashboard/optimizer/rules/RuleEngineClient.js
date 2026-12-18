@@ -27,6 +27,28 @@ function translateTemplate(key, values = {}) {
   return text;
 }
 
+// 把一条未知签名记录拼成可复制的完整日志，便于直接粘贴到反馈或工单。
+function buildUnknownSignatureLog(item = {}) {
+  // 基础字段逐行输出。
+  const lines = [
+    `signature: ${item.signature || "-"}`,
+    `provider: ${item.provider || "-"}`,
+    `status: ${item.statusCode ?? "-"}`,
+    `count: ${item.count ?? 0}`,
+    `queueStatus: ${item.queueStatus || "-"}`,
+    `aiAttemptCount: ${item.aiAttemptCount ?? 0}`,
+    `lastAiAttemptAt: ${item.lastAiAttemptAt || "-"}`,
+    `firstSeen: ${item.firstSeen || "-"}`,
+    `lastSeen: ${item.lastSeen || "-"}`,
+  ];
+  // 附上采样的原始错误行。
+  if (Array.isArray(item.sampleLines) && item.sampleLines.length) {
+    lines.push("samples:", ...item.sampleLines);
+  }
+  // 用换行拼接。
+  return lines.join("\n");
+}
+
 // 分析记录结果分组：与 summary chip 一一对应。
 const RESULT_GROUPS = [
   { key: "created", label: "Rules created", results: ["rule_created", "rule_updated"] },
@@ -835,6 +857,14 @@ export default function RuleEngineClient({ initialTraceId = "" } = {}) {
                               icon={copied === `sig-${item.signature}` ? "check" : "content_copy"}
                               onClick={() => copy(item.signature, `sig-${item.signature}`)}
                             />
+                            {/* 复制整条日志（含样本行），方便反馈问题时直接粘贴 */}
+                            <Button
+                              size="xs"
+                              variant="ghost"
+                              className="shrink-0 !h-6 !px-1"
+                              icon={copied === `log-${item.signature}` ? "check" : "article"}
+                              onClick={() => copy(buildUnknownSignatureLog(item), `log-${item.signature}`)}
+                            />
                           </div>
                         </td>
                         <td className={TD_CLASS}>{getProviderDisplayName(item.provider)}</td>
@@ -863,6 +893,16 @@ export default function RuleEngineClient({ initialTraceId = "" } = {}) {
             <input className={`${inputClassName} w-64`} placeholder={translate("Filter by signature")} value={recordFilters.signature} onChange={(event) => setRecordFilters((prev) => ({ ...prev, signature: event.target.value }))} />
             <input className={inputClassName} placeholder={translate("Filter by jobId")} value={recordFilters.jobId} onChange={(event) => setRecordFilters((prev) => ({ ...prev, jobId: event.target.value }))} />
             <Button size="sm" variant="outline" loading={loadingRecords} onClick={() => loadAnalysisRecords(0)}>{translate("Refresh")}</Button>
+            {/* 复制当前筛选后可见的分析记录，便于整段粘贴排查 */}
+            <Button
+              size="sm"
+              variant="outline"
+              icon={copied === "records-copy" ? "check" : "content_copy"}
+              disabled={!visibleRecords.length}
+              onClick={() => copy(JSON.stringify(visibleRecords, null, 2), "records-copy")}
+            >
+              {translate("Copy visible")}
+            </Button>
             <label className="flex items-center gap-1.5 text-[11px] text-text-muted">
               <input type="checkbox" className="size-3.5 accent-brand-500" checked={hideNonError} onChange={(event) => setHideNonError(event.target.checked)} />
               {translate("Hide non-error logs")}

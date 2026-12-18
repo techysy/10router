@@ -830,5 +830,9 @@
   "Manual": "手动",
   "Realtime": "实时",
   "History": "历史",
-  "User": "用户"
+  "User": "用户",
+  "Copy visible": "复制当前可见记录",
+  "Smart Routing master switch": "智能路由总开关",
+  "On": "已开启",
+  "Off": "已关闭"
 }

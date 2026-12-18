@@ -138,10 +138,24 @@ export function locateTeleagentDesktop(deps = {}) {
       path.join(root, "updater.json"),
     ]);
     // Cookies 兜底（Electron 运行时锁 SQLite 时读不到）
-    const cookieDb = firstExisting(fsImpl, [
+    // 主 Cookies 在 root/Network/Cookies；Electron 多账户分区还会在
+    // Partitions/<scope>/Network/Cookies 里存独立 Cookies DB
+    const cookieCandidates = [
       path.join(root, "Cookies"),
       path.join(root, "Network", "Cookies"),
-    ]);
+    ];
+    // 动态扫描 Partitions 下各 scope 的 Cookies
+    try {
+      const partitionsDir = path.join(root, "Partitions");
+      if (fsImpl.existsSync(partitionsDir)) {
+        for (const entry of fsImpl.readdirSync(partitionsDir, { withFileTypes: true })) {
+          if (!entry.isDirectory()) continue;
+          cookieCandidates.push(path.join(partitionsDir, entry.name, "Network", "Cookies"));
+          cookieCandidates.push(path.join(partitionsDir, entry.name, "Cookies"));
+        }
+      }
+    } catch { /* unreadable */ }
+    const cookieDb = firstExisting(fsImpl, cookieCandidates);
 
     // 重要：只要 root 存在就算"已安装"，tokenFile 可以是 null（probe 里 hasSession 单独判断）
     return { platform, root, tokenFile, deviceMetaFile, instanceMarkerFile, cookieDb };
@@ -413,9 +427,11 @@ async function readTokenFile(location, deps) {
     return {
       // JWT 本身就是 SSO token（聊天网关用）
       ssoToken: jwt,
-      // portalToken 可能需要从别处取——v3.x token.json 只给 SSO JWT
-      portalToken: "",
-      operToken: "",
+      // v3.x 客户端实测：SSO JWT 同时也是门户 operationToken（X-Token）
+      // 不再分离 tokenType；claims.attr 是 operToken（Cookie 字段）
+      portalToken: jwt,
+      // operToken 从 JWT payload.attr 提取（base64url blob，长度 144）
+      operToken: String(claims?.attr || ""),
       portalUserId: String(claims?.accountId || claims?.userId || claims?.sub || ""),
       // deviceId/installId 从 device-meta.json 读（在 readTeleagentDesktopCredential 里合并）
       deviceId: "",
@@ -450,9 +466,10 @@ async function readTokenFile(location, deps) {
       if (plain.includes(".")) {
         const claims = parseJwtClaims(plain);
         return {
+          // 纯 JWT 场景同 v3.x：SSO JWT 同时也是门户 operationToken
           ssoToken: plain,
-          portalToken: "",
-          operToken: "",
+          portalToken: plain,
+          operToken: String(claims?.attr || ""),
           portalUserId: String(claims?.accountId || claims?.userId || claims?.sub || ""),
           deviceId: "",
           installId: "",
@@ -641,26 +658,37 @@ export async function readTeleagentDesktopCredential(deps = {}) {
   // 1. 从 device-meta.json 读 deviceId/installId（如果有）
   const deviceMeta = await readDeviceMetaFile(location, deps);
 
-  // 2. 读 token.json → 解 encryptedToken → 拿 JWT + claims
+  // 2. 读 token.json → 解 encryptedToken → 拿 SSO JWT + claims
+  //    v3.x 的 SSO JWT 同时也是门户 operationToken，claims.attr 是 operToken
   const fromToken = await readTokenFile(location, deps);
 
   // 3. 读客户端真实 appVersion（签名必需，版本不匹配直接 40104）
   const clientAppVersion = await readClientAppVersion(location, deps);
 
-  // 4. 组装最终凭据
-  const portalUserId = fromToken.portalUserId || extractUserIdFromSsoJwt(fromToken.ssoToken);
+  // 4. Chromium Cookies 兜底：token.json 没给的 portal 凭据，从 Cookies SQLite 里补
+  //    对已在 Electron 里登录过门户的用户，这里能拿到真正的 operationToken/operToken
+  //    注意：Electron 运行时可能锁 Cookies DB——readCookieDb 内部吞异常返回 null
+  const fromCookie = await readCookieDb(location, deps);
+
+  // 5. 合并：token.json 优先（它是客户端自己用的），Cookies 补空
   const merged = {
     ssoToken: fromToken.ssoToken,
-    portalToken: fromToken.portalToken,
-    operToken: fromToken.operToken,
-    portalUserId: portalUserId,
-    // deviceId/installId：优先 device-meta.json → 旧 token.json → 兜底派
+    // portalToken：token.json 里的 SSO JWT 或 Cookies 里的 operationToken
+    portalToken: fromToken.portalToken || fromCookie?.portalToken || "",
+    // operToken：claims.attr 或 Cookies 里的 operToken
+    operToken: fromToken.operToken || fromCookie?.operToken || "",
+    portalUserId: fromToken.portalUserId
+      || fromCookie?.portalUserId
+      || extractUserIdFromSsoJwt(fromToken.ssoToken),
+    // deviceId/installId：优先 device-meta.json → 旧 token.json → Cookies → 兜底派
     deviceId: fromToken.deviceId
       || deviceMeta?.deviceId
-      || deriveDeviceIdentity(portalUserId).deviceId,
+      || fromCookie?.deviceId
+      || deriveDeviceIdentity(fromToken.portalUserId).deviceId,
     installId: fromToken.installId
       || deviceMeta?.installId
-      || deriveDeviceIdentity(portalUserId).installId,
+      || fromCookie?.installId
+      || deriveDeviceIdentity(fromToken.portalUserId).installId,
     // appVersion：优先客户端 instance-marker.json → token.json 内嵌
     appVersion: clientAppVersion || fromToken.appVersion,
     _claims: fromToken._claims,

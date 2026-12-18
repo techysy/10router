@@ -28,8 +28,8 @@ async function buildCatalog() {
 function buildGenerationStats({ body, preview, requestedModels }) {
   return {
     tier: body.scoreTier || null,
-    // 候选范围：显式模型为手动选择，其余按授权组合处理。
-    source: Array.isArray(body.models) && body.models.length ? "selected" : "authorized",
+    // 候选范围：显式模型为手动选择，useCatalog 为实时全量目录，其余按授权组合处理。
+    source: Array.isArray(body.models) && body.models.length ? "selected" : body.useCatalog === true ? "catalog" : "authorized",
     targetMode: body.comboId ? "update" : "create",
     targetComboId: body.comboId || null,
     name: preview?.name || body.name || null,
@@ -71,26 +71,28 @@ export async function POST(request) {
   const workbenchTarget = body.comboId ? combos.find((combo) => combo.id === body.comboId) : null;
   // 自动优化授权组合成员，仅供优化器面板中未指定范围时使用。
   const authorizedComboModels = [...new Set(combos.filter((combo) => settings.comboNames.includes(combo.name)).flatMap((combo) => combo.models))];
-  // 新建工作台可显式要求只读预览完整可路由目录；创建和更新不得借此扩大范围。
-  const useCatalog = body.useCatalog === true && body.mode === "preview";
-  // 更新时优先使用显式候选，其次才回退到目标组合现有成员；创建/预览按目录或授权范围取候选。
+  // “全部可路由模型”范围可用于预览、创建和更新；目录由服务端每次实时构建，
+  // 后续新增供应商无需前端刷新快照即可自动纳入，避免“加了供应商就生成不到”。
+  const useCatalog = body.useCatalog === true;
+  // 显式候选优先；其次是实时目录；“全部可路由模型”必须压过更新目标的现有成员，
+  // 否则新增供应商的模型会被旧组合成员范围挡住。
   const explicitModels = Array.isArray(body.models) && body.models.length ? body.models : null;
   const requestedModels = explicitModels
     ? explicitModels
-    : workbenchTarget
-      ? workbenchTarget.models
-      : useCatalog
-        ? catalog.ids
+    : useCatalog
+      ? catalog.ids
+      : workbenchTarget
+        ? workbenchTarget.models
         : settings.comboNames?.length ? authorizedComboModels : [];
   // 没有显式范围时不扫描全部供应商，避免意外生成到未选择的模型。
   if (!requestedModels.length) return NextResponse.json({ error: "请先勾选模型或选择至少一个组合" }, { status: 400 });
-  // 显式候选、目录预览和授权集合分别形成不可越界的白名单。
+  // 显式候选、“全部可路由模型”实时目录和授权集合分别形成不可越界的白名单。
   const allowedModels = explicitModels
     ? new Set(explicitModels)
-    : workbenchTarget
-      ? new Set(workbenchTarget.models)
-      : useCatalog
-        ? new Set(catalog.ids)
+    : useCatalog
+      ? new Set(catalog.ids)
+      : workbenchTarget
+        ? new Set(workbenchTarget.models)
         : settings.comboNames?.length ? new Set(authorizedComboModels) : null;
   // 展开手动禁用映射为 provider/model 列表。
   const manuallyDisabled = Object.entries(disabled || {}).flatMap(([provider, models]) => Array.isArray(models) ? models.map((model) => `${provider}/${model}`) : []);

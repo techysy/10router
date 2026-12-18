@@ -616,7 +616,7 @@ export default function ModelToolsClient() {
   const [targetComboId, setTargetComboId] = useState("");
   const [comboMaxPerProvider, setComboMaxPerProvider] = useState("2");
   const [comboMaxTotal, setComboMaxTotal] = useState("16");
-  const [workbenchSource, setWorkbenchSource] = useState("authorized");
+  const [workbenchSource, setWorkbenchSource] = useState("catalog");
   const [workbenchModels, setWorkbenchModels] = useState([]);
   const [comboName, setComboName] = useState("");
   const [nameManuallyEdited, setNameManuallyEdited] = useState(false);
@@ -856,6 +856,15 @@ export default function ModelToolsClient() {
     () => new Set((settings?.shieldedProviders || []).map((provider) => canonicalProviderId(String(provider)))),
     [settings?.shieldedProviders],
   );
+
+  // 全部可路由候选数量：用于“全部可路由模型”范围提示。
+  const catalogCandidateCount = useMemo(() => (data?.models || []).filter((model) => (
+    model?.id
+    && !model.disabled
+    && !model.notRoutable
+    && !locallyDisabled.has(model.id)
+    && !shieldedProviderSet.has(canonicalProviderId(String(model.provider || model.owned_by || "")))
+  )).length, [data?.models, locallyDisabled, shieldedProviderSet]);
 
   // 探针卡片视图。
   const probeView = useMemo(() => {
@@ -1317,6 +1326,11 @@ export default function ModelToolsClient() {
         return null;
       }
       return { models: workbenchModels };
+    }
+    // 全部可路由模型：把范围交给服务端在生成时实时构建目录，
+    // 后续新增供应商的模型会自动进入候选，不再依赖前端加载时的模型快照。
+    if (workbenchSource === "catalog") {
+      return { useCatalog: true };
     }
     const names = savedSettings?.comboNames || [];
     if (!names.length) {
@@ -2043,6 +2057,7 @@ export default function ModelToolsClient() {
                   clearPreview();
                 }}
               >
+                <option value="catalog">{translate("All routable models")}</option>
                 <option value="authorized">{translate("Members of authorized combos")}</option>
                 <option value="selected">{translate("Manually selected models")}</option>
               </select>
@@ -2058,6 +2073,10 @@ export default function ModelToolsClient() {
                   clearPreview();
                 }}
               />
+            ) : workbenchSource === "catalog" ? (
+              <div className="rounded-xl border border-border-subtle bg-surface-2/40 px-3 py-2.5 text-[11px] leading-5 text-text-muted">
+                {translateTemplate("Uses all {count} routable models from connected providers; shielded providers are excluded.", { count: catalogCandidateCount })}
+              </div>
             ) : authorizedComboNames.length ? (
               <div className="rounded-xl border border-border-subtle bg-surface-2/40 px-3 py-2.5 text-[11px] leading-5 text-text-muted">
                 {translate("Uses the most recently saved")} {authorizedComboNames.length} {translate("authorized combos")}: {authorizedComboNames.join(", ")}
