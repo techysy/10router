@@ -214,6 +214,19 @@ export default function ExperimentalClient() {
               }
             />
 
+            {/* 商汤小浣熊每日积分签到 — 服务端只走无验证码直领；需滑块验证的账号在连接卡手动领取。 */}
+            <CheckinCard
+              title={translate("Xiaohuanxiong auto daily points")}
+              desc={translate("Auto-claim the SenseTime Raccoon daily points (no-CAPTCHA direct path only; accounts needing the slider CAPTCHA are marked for manual claim on the connection card)")}
+              checked={settings.xiaohuanxiongCheckin === true}
+              onToggle={() =>
+                patch(
+                  { xiaohuanxiongCheckin: !(settings.xiaohuanxiongCheckin === true) },
+                  "Error toggling Xiaohuanxiong auto daily points:"
+                )
+              }
+            />
+
             {/* LobsterAI（有道龙虾）每日积分礼 — client-activity check-in, gated on
                 context.state.claimedToday (never blind-fires check_in). */}
             <CheckinCard

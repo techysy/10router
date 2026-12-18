@@ -37,6 +37,7 @@ export const EXEMPT_PROVIDERS = new Set([
   "opencode-go", "qoder", "qoder-cn", "kilo-gateway",        // credit plans
   "qwenwork", "qwenwork-cn",                                 // 千问办公团队积分制（price_factor 是积分倍率，非 USD rate sheet；同 qoder 口径）
   "codebuddy-intl", "codebuddy-cn",                          // credit multipliers, no USD rate sheet
+  "phanthycode",                                             // 积分制（官网「倍率」列 = 输入积分/3000），无 USD rate sheet；同 qoder/codebuddy 口径
   "ollama", "lmstudio", "vllm",                              // local, free
   "cloudflare-ai", "github", "bazaarlink", "opencode", "iflow", // free tiers
   "cline", "clinepass", "cursor", "windsurf", "devin-cli", "commandcode", // subscription/credit plans

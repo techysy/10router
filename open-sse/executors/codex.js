@@ -13,6 +13,7 @@ import { DEFAULT_RETRY_CONFIG, HTTP_STATUS, resolveRetryEntry } from "../config/
 import { dbg } from "../utils/debugLog.js";
 import { resolveSessionId } from "../utils/sessionManager.js";
 import { stripCodexUnsupportedPatterns } from "../utils/codexToolSchema.js";
+import { readWithIdleTimeout, ResponsesJsonIdleTimeoutError } from "../utils/idleRead.js";
 
 // SSE error patterns inside 200-OK bodies. Some retry same account first; capacity rotates accounts.
 const CODEX_SSE_RETRY_PATTERNS = ["server_is_overloaded", "service_unavailable_error"];
@@ -300,6 +301,10 @@ export class CodexExecutor extends BaseExecutor {
     while (true) {
       const result = await super.execute(args);
       const peek = await this._peekSseTransientError(result.response);
+      if (peek.timeoutError) {
+        result.response = codexSseErrorResponse(HTTP_STATUS.GATEWAY_TIMEOUT, peek.timeoutError.message);
+        return result;
+      }
       if (!peek.matched) {
         // Replace body with re-assembled stream (prefix bytes already read + rest)
         if (peek.replacementBody) {
@@ -341,7 +346,7 @@ export class CodexExecutor extends BaseExecutor {
     let accountFallback = false;
     try {
       while (text.length < CODEX_SSE_PEEK_BYTES) {
-        const { done, value } = await reader.read();
+        const { done, value } = await readWithIdleTimeout(reader);
         if (done) break;
         chunks.push(value);
         text += decoder.decode(value, { stream: true });
@@ -353,6 +358,12 @@ export class CodexExecutor extends BaseExecutor {
         if (CODEX_SSE_USER_OUTPUT_PATTERNS.some(p => lowerText.includes(p))) break;
       }
     } catch (e) {
+      if (e instanceof ResponsesJsonIdleTimeoutError) {
+        // Non-streaming client: answer a routable timeout instead of returning
+        // the (empty) buffered chunks as a successful 200.
+        try { reader.releaseLock(); } catch { /* cancelled */ }
+        return { timeoutError: e, matched: null, message: null, accountFallback: false, replacementBody: null };
+      }
       dbg("CODEX", `peek read error: ${e.message}`);
     }
 

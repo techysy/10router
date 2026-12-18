@@ -9,6 +9,7 @@ import { Card, Button, Badge, Input, Modal, CardSkeleton, OAuthModal, KiroOAuthW
 import { OAUTH_PROVIDERS, APIKEY_PROVIDERS, FREE_PROVIDERS, FREE_TIER_PROVIDERS, WEB_COOKIE_PROVIDERS, getProviderAlias, isOpenAICompatibleProvider, isAnthropicCompatibleProvider, AI_PROVIDERS } from "@/shared/constants/providers";
 import { getModelsByProviderId, getModelKind } from "@/shared/constants/models";
 import { mergeQoderLivePricing } from "@/shared/utils/qoderLivePricing";
+import { mergePhanthyLivePricing } from "@/shared/utils/phanthyLivePricing";
 import OffPeakBanner from "./OffPeakBanner";
 import { getThinkingLevels } from "open-sse/providers/thinkingLevels.js";
 import { useCopyToClipboard } from "@/shared/hooks/useCopyToClipboard";
@@ -578,6 +579,11 @@ export default function ProviderDetailPage() {
   // 让「付费模型」一目了然（用户 2026-11-22）。
   const isQoderFamily = providerId === "qoder" || providerId === "qoder-cn"
     || providerId === "qwenwork" || providerId === "qwenwork-cn";
+  // PhanthyCode 按积分计价，官网模型选择器有「倍率」列（输入积分 ÷ 3000）。
+  // 账号目录逐行带 pricing，静态表已抄同一份积分 —— live 目录只作校准
+  // （上游改价/加模型时不必等发版），不套 qoder 的促销规则（PhanthyCode
+  // 没有夜间窗口，也没有带日期的限免窗口）。
+  const isPhanthyFamily = providerId === "phanthycode";
   // "Fetch official catalog" import button scope: qoder family (live catalog)
   // and xiaomi-mimo (public /v1/models). mimo-x client previews are filtered
   // server-side in resolveMimoModels, so the import can never shadow them.
@@ -590,7 +596,9 @@ export default function ProviderDetailPage() {
     ? liveModels
     : isQoderFamily
       ? mergeQoderLivePricing(staticModels, liveModels)
-      : staticModels;
+      : isPhanthyFamily
+        ? mergePhanthyLivePricing(staticModels, liveModels)
+        : staticModels;
   // One shared off-peak window for the whole list (Qoder attaches the same
   // promotion object to every discounted model).
   const offPeakPromotion = isQoderFamily ? (models.find((m) => m.promotion)?.promotion || null) : null;
@@ -1057,8 +1065,10 @@ export default function ProviderDetailPage() {
   // promo-aware rateMultiplier / promotion objects the multiplier badges,
   // green free badge and off-peak banner render from (server already
   // rewrites price_factor into rateMultiplier — the client does no pricing).
+  // PhanthyCode joins them: its live rows carry the credit multiplier the
+  // badges render (server already divides the upstream credits by 3000).
   useEffect(() => {
-    if (providerId !== "cursor" && !isQoderFamily) {
+    if (providerId !== "cursor" && !isQoderFamily && !isPhanthyFamily) {
       setLiveModels([]);
       return;
     }
@@ -1153,24 +1163,31 @@ export default function ProviderDetailPage() {
   // Per-model context-window / max-output pins (kept out of the catalog, in
   // the modelCaps scope). The hook already folds overrides into getCaps, so
   // badges update as soon as refresh() re-reads /api/models/caps.
+  const capsProviderKey = isCompatible ? providerDisplayAlias : providerStorageAlias;
   const isCapsPinned = (modelId) =>
-    !!(overrides?.[providerStorageAlias]?.[modelId] || overrides?.[providerId]?.[modelId]);
+    !!(overrides?.[capsProviderKey]?.[modelId]
+      || overrides?.[providerStorageAlias]?.[modelId]
+      || overrides?.[providerId]?.[modelId]);
+  // Resolves true on success, false when the save failed — the caps editor
+  // keeps its panel open on false rather than closing as if the pin landed.
   const handleSaveModelCaps = async (modelId, caps) => {
     try {
       const res = await fetch("/api/models/caps", {
         method: "PUT",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ provider: providerStorageAlias || providerId, modelId, ...(caps || {}) }),
+        body: JSON.stringify({ provider: capsProviderKey || providerId, modelId, ...(caps || {}) }),
       });
       if (!res.ok) {
         const d = await res.json().catch(() => ({}));
         notify.error(d?.error || "Failed to save model settings");
-        return;
+        return false;
       }
       refresh();
+      return true;
     } catch (error) {
       console.log("Error saving model caps:", error);
       notify.error("Failed to save model settings");
+      return false;
     }
   };
 
@@ -1902,7 +1919,11 @@ export default function ProviderDetailPage() {
           onCopy={copy}
           onSetAlias={handleSetAlias}
           onDeleteAlias={handleDeleteAlias}
-          onAddCustomModel={(modelId, enabled) => handleAddCustomModel(modelId, "llm", providerStorageAlias, {}, enabled)}
+          onAddCustomModel={(modelId, enabled, caps) => handleAddCustomModel(modelId, "llm", providerStorageAlias, caps || {}, enabled)}
+          getCaps={getCaps}
+          getBaseCaps={getBaseCaps}
+          onSaveCaps={handleSaveModelCaps}
+          isCapsPinned={isCapsPinned}
           onToggleCustomModel={handleToggleCustomModel}
           onDeleteCustomModel={(modelId) => handleDeleteCustomModel(modelId, "llm", providerStorageAlias)}
           onBulkCustomModels={handleBulkCustomModels}

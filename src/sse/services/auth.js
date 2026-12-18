@@ -1,10 +1,8 @@
-import { getProviderConnections, validateApiKey, updateProviderConnection, getSettings, getProxyPools } from "@/lib/localDb";
+import { getProviderConnections, validateApiKey, updateProviderConnection, getSettings, getProxyPools, getProviderConnectionById } from "@/lib/localDb";
 import { resolveConnectionProxyConfig, pickProxyPoolId } from "@/lib/network/connectionProxy";
-import { formatRetryAfter, checkFallbackError, isModelLockActive, buildModelLockUpdate, getModelLockUntil, channelBlockRemainingMs, isNeedsReauthCooling, NEEDS_REAUTH_STATUS, MODEL_LOCK_ALL, extractQuotaResetMs } from "open-sse/services/accountFallback.js";
+import { formatRetryAfter, checkFallbackError, isModelLockActive, buildModelLockUpdate, getModelLockUntil, channelBlockRemainingMs, isNeedsReauthCooling, NEEDS_REAUTH_STATUS, MODEL_LOCK_ALL, MODEL_LOCK_PREFIX, extractQuotaResetMs } from "open-sse/services/accountFallback.js";
 import { MAX_RATE_LIMIT_COOLDOWN_MS, MAX_QUOTA_COOLDOWN_MS } from "open-sse/config/errorConfig.js";
 import { resolveProviderId, FREE_PROVIDERS } from "@/shared/constants/providers.js";
-import { recordModelRateLimit } from "open-sse/services/modelRateLimitCooldown.js";
-import { markAccountAvailable, noteAccountRateLimitSignal, recordProviderAccountAvailability } from "./accountSignalScope.js";
 import { getUsageForProvider } from "open-sse/services/usage.js";
 import { extractEarliestPackageExpiry, extractDisplayPackageExpiry } from "open-sse/services/usage/expiryExtractor.js";
 import { extractConnectionBalance, extractDailyGrantAndPermanent } from "open-sse/services/usage/balanceExtractor.js";
@@ -20,7 +18,6 @@ import { SESSION_ROUND_ROBIN } from "open-sse/config/routingStrategies.js";
 import { accountSessions } from "open-sse/services/sessionAffinity.js";
 import { resolveRequestLocale, serverTranslate } from "@/i18n/serverTranslate.js";
 import { loomyCoreTransportFromPsd } from "./loomyCoreCredential.js";
-import { teleaiChatTransport } from "./teleaiRuntime.js";
 import * as log from "../utils/logger.js";
 
 // Mutex to prevent race conditions during account selection
@@ -451,8 +448,6 @@ export async function getProviderCredentials(provider, excludeConnectionIds = nu
       // once the cooldown lapses the account is probed again, and a re-auth
       // clears the mark immediately — see accountFallback.isNeedsReauthCooling.
       if (isNeedsReauthCooling(c)) return false;
-      // TeleAgent 纯门户连接只能签到/查积分：没有聊天 SSO JWT，调用必然 401。
-      if (providerId === "teleagent" && c.providerSpecificData?.chatEnabled === false) return false;
       // codex：账号勾选了 enabledModels 白名单时，按请求侧 id 过滤——[1m]
       // 变体与普通 id 是两个勾选位，后端会对没勾选长上下文的账号 400
       // （errorConfig 里 codex 专属规则负责换号）。
@@ -474,16 +469,6 @@ export async function getProviderCredentials(provider, excludeConnectionIds = nu
     });
 
     if (availableConnections.length === 0) {
-      // 全部是纯门户（仅签到）连接：不是「没有凭据」，也不是限流；给出可读的
-      // 降级说明，而不是裸 404。错误码沿用调用路径的 TELEAGENT_SSO_MISSING。
-      if (providerId === "teleagent" && !connections.some((c) => c.providerSpecificData?.chatEnabled !== false)) {
-        log.warn("AUTH", `${provider} | all ${connections.length} accounts are portal-only (check-in only)`);
-        return {
-          portalOnlyChat: true,
-          lastError: "TeleAgent 连接仅完成门户签到，缺少聊天 SSO JWT（TELEAGENT_SSO_MISSING）。请用「浏览器登录」或本机客户端重新连接后再聊天。",
-          lastErrorCode: 401,
-        };
-      }
       // Find earliest lock expiry across all connections for retry timing
       const lockedConns = connections.filter(c => isModelLockActive(c, model));
       // Same for accounts cooling after a dead refresh token — without this a
@@ -874,17 +859,11 @@ export async function getProviderCredentials(provider, excludeConnectionIds = nu
       ? loomyCoreTransportFromPsd(connection.providerSpecificData)
       : null;
 
-    // TeleAI 开放平台是 OpenAI 兼容但不在引擎 registry 里（边界闸门不允许为它
-    // 新增 registry 文件），宿主把 baseUrl/鉴权以 runtimeTransport 交给
-    // DefaultExecutor，`teleai/<model>` 才能真正发到 api-maas。
-    const teleaiTransport = providerId === "teleai" ? teleaiChatTransport(connection) : null;
-
     return {
       authType: connection.authType,
       apiKey: loomyCore ? loomyCore.token : connection.apiKey,
       accessToken: loomyCore ? loomyCore.token : connection.accessToken,
       ...(loomyCore ? { runtimeTransport: loomyCore.runtimeTransport } : {}),
-      ...(teleaiTransport ? { runtimeTransport: teleaiTransport } : {}),
       refreshToken: connection.refreshToken,
       idToken: connection.idToken,
       expiresAt: connection.expiresAt,
@@ -963,17 +942,6 @@ export async function markAccountUnavailable(connectionId, status, errorText, pr
   } else {
     ({ shouldFallback, cooldownMs, newBackoffLevel, channelScope } = checkFallbackError(status, errorText, backoffLevel, resolveProviderId(provider)));
   }
-  // 同一次失败既锁账号，也沉淀供应商级冷却：账号锁只挡这条连接，前置过滤
-  // 需要“整个供应商已限流”的信号，才能在下一次请求里直接跳过该供应商。
-  // 放在 shouldFallback 早退之前：409 operation_in_progress 不算账号锁，但仍是供应商级信号。
-  // 账号级 429 只有在同一窗口内由两个不同账号共同证明时才升级为供应商级（见 recordProviderCooldown）。
-  const providerId = provider ? (resolveProviderId(provider) || provider) : null;
-  if (providerId) {
-    // 让前置过滤知道“这个供应商还有没有别的可用账号”：有就不该整组剔除。
-    recordProviderAccountAvailability(providerId, siblingAvailabilityEntries(connections, connectionId, model));
-  }
-  await recordProviderCooldown({ provider: providerId, connectionId, model, status, errorText, cooldownMs, resetsAtMs });
-
   if (!shouldFallback) return { shouldFallback: false, cooldownMs: 0, channelScope: false };
 
   // #147：Google 伪 429 标记透传。当前账号照常锁（下面走 backoff 路径），
@@ -1036,104 +1004,6 @@ export async function markAccountUnavailable(connectionId, status, errorText, pr
   return { shouldFallback: true, cooldownMs, channelScope: false, unattributed429: unattributed };
 }
 
-// 账号锁之外再补一条供应商级冷却：只认明确的限流/并发上限信号。
-// - 429：标准限流；
-// - operation_in_progress：同一操作还在跑（含 409 与部分 502 包装）；
-// - solo_agent_parallel_limit / 991210 / 991502：上游并发额度占满。
-// 普通 5xx 只是这一次失败，不代表供应商限流，不能整组跳过。
-const PROVIDER_COOLDOWN_SIGNAL_PATTERN =
-  /operation[\s_-]*in[\s_-]*progress|already[\s_-]*in[\s_-]*progress|solo_agent_parallel_limit|991210|991502/i;
-
-// 账号级 429 汇总出的供应商冷却上限：quota 的 24h 窗口属于账号，不能原样变成
-// 供应商级硬剔除。上游明确给出的供应商级信号（并发上限/操作进行中）不受此限制。
-export const PROVIDER_COOLDOWN_FROM_ACCOUNT_MS = 30 * 60 * 1000;
-
-// 该失败账号之外，同供应商每个账号的可用时间：lockUntilMs 为 0 表示当前就可用。
-// dormant 原因（停用/重新授权/每日赠送耗尽）与锁时长无关，等多久都不该放行。
-function siblingAvailabilityEntries(connections, failingConnectionId, model) {
-  const now = Date.now();
-  return (Array.isArray(connections) ? connections : [])
-    .filter((conn) => conn?.id && conn.id !== failingConnectionId)
-    .map((conn) => {
-      const dormant = conn.isActive === false
-        || isNeedsReauthCooling(conn, now)
-        || (Number.isFinite(conn.dailyGrantRemaining) && conn.dailyGrantRemaining <= 0);
-      const lockUntil = dormant ? null : getModelLockUntil(conn, model);
-      return {
-        connectionId: conn.id,
-        disabled: dormant,
-        lockedUntilMs: lockUntil ? new Date(lockUntil).getTime() : 0,
-      };
-    });
-}
-
-/**
- * 把一次账号级失败同步到供应商冷却表。
- * - key 固定为 provider，不细化到 model；
- * - 只有明确的供应商级信号，或同一窗口内两个不同账号都 429，才写供应商冷却；
- * - 账号级 429 汇总出的冷却不采信上游 quota 窗口，并压到 30 分钟；
- * - dedupeMs 内同模型同状态码的重复信号不重复计数（组合层已记过一次）。
- */
-async function recordProviderCooldown({ provider, connectionId, model, status, errorText, cooldownMs, resetsAtMs }) {
-  try {
-    const numericStatus = Number(status) || 0;
-    if (!provider) return null;
-    // 状态码白名单：只有真正的限流/频率/余额/服务不可用错误才触发供应商级冷却。
-    // 400 Bad Request / 404 Not Found / 405 Method Not Allowed 等属于客户端错误，
-    // 哪怕响应体里碰巧带 "rate limit" / "locked" 片段也不应该锁供应商。
-    // 429 频率限制、402 余额不足、401/403 授权/权限、
-    // 409 并行/资源冲突（solo_agent_parallel_limit 等 operation_in_progress）、
-    // 502/503/504 服务不可用/超时 才是合法冷却状态。
-    const isCooldownStatus = numericStatus === 429 || numericStatus === 402
-      || numericStatus === 401 || numericStatus === 403 || numericStatus === 409
-      || numericStatus === 502 || numericStatus === 503 || numericStatus === 504;
-    if (!isCooldownStatus) return null;
-    // 白名单内的状态：429 直接算；其余（402/401/403/502/503/504）必须有明确的限流/并发/余额信号文本，
-    // 避免 auth 层把偶然的 errorText 片段当成限流信号。
-    const hasSignal = PROVIDER_COOLDOWN_SIGNAL_PATTERN.test(String(errorText || ""));
-    if (numericStatus !== 429 && !hasSignal) return null;
-    // 实时冷却关闭时不写任何冷却状态，与组合层读取同一组配置。
-    // 冷却参数全部位于 settings.autoOptimizer，根层没有这些键：
-    // 读根层会让面板里的开关/上限对直连 429 完全失效。
-    const optimizerSettings = (await getSettings())?.autoOptimizer || {};
-    if (optimizerSettings.rateLimitCooldownEnabled === false) return null;
-    const providerId = resolveProviderId(provider) || provider;
-    // 信号范围：明确的供应商级信号直接按供应商冷却；裸 429 必须由同一窗口内
-    // 两个不同账号共同证明，单账号 model lock 只挡自己的连接，不升级为供应商级。
-    const accountSignalCount = hasSignal ? 0 : noteAccountRateLimitSignal(providerId, connectionId);
-    if (!hasSignal && accountSignalCount < 2) return null;
-    const accountScope = !hasSignal;
-    // 账号级信号：不把 quota 的 24h 窗口透传给供应商冷却，并统一压到 30 分钟。
-    const configuredMaxSeconds = Number(optimizerSettings.rateLimitMaxSeconds) || PROVIDER_COOLDOWN_FROM_ACCOUNT_MS / 1000;
-    const maxSeconds = accountScope
-      ? Math.min(configuredMaxSeconds, PROVIDER_COOLDOWN_FROM_ACCOUNT_MS / 1000)
-      : configuredMaxSeconds;
-    const lockFallbackMs = Number(cooldownMs) > 0 ? cooldownMs : 30000;
-    return recordModelRateLimit(`${providerId}/${model || "*"}`, {
-      enabled: true,
-      status: numericStatus,
-      respectRetryAfter: accountScope ? false : optimizerSettings.rateLimitRespectRetryAfter !== false,
-      baseSeconds: optimizerSettings.rateLimitBaseSeconds,
-      maxSeconds,
-      backoffMultiplier: optimizerSettings.rateLimitBackoffMultiplier,
-      // 与 settingsRepo 的 fail-open 默认值对齐，不依赖引擎内部的 false 兜底。
-      allowAllCoolingFallback: optimizerSettings.rateLimitAllowAllCoolingFallback !== false,
-      errorText: accountScope ? undefined : errorText,
-      // 上游给出的绝对重置时间只在明确的供应商级信号下透传。
-      explicitUntilMs: accountScope ? null : resetsAtMs,
-      // 拿不到明确 reset 时沿用账号锁算出的时长；409 这类没有账号锁，用 30s 兜底。
-      fallbackMs: accountScope
-        ? Math.min(lockFallbackMs, PROVIDER_COOLDOWN_FROM_ACCOUNT_MS)
-        : lockFallbackMs,
-      // 组合层与账号锁可能对同一次 429 各记一次。
-      dedupeMs: 5000,
-    });
-  } catch {
-    // 冷却记录永远不能影响主流程。
-    return null;
-  }
-}
-
 /**
  * Clear account error status on successful request.
  * - Clears modelLock_${model} (the model that just succeeded)
@@ -1146,8 +1016,6 @@ async function recordProviderCooldown({ provider, connectionId, model, status, e
 export async function clearAccountError(connectionId, currentConnection, model = null) {
   if (!connectionId || connectionId === "noauth") return;
   const conn = currentConnection._connection || currentConnection;
-  // 一次真实成功证明该账号可用：刷新可用性快照，避免前置过滤把它当成永久锁死。
-  markAccountAvailable(conn.provider ? (resolveProviderId(conn.provider) || conn.provider) : "", connectionId);
   const now = Date.now();
   const allLockKeys = Object.keys(conn).filter(k => k.startsWith("modelLock_"));
 
@@ -1403,5 +1271,109 @@ export async function checkApiKeyModelAccess(apiKey, modelStr) {
     log.warn("AUTH", `API key model access check failed (allowing request): ${e.message}`);
     return null;
   }
+}
+
+/**
+ * Release a 429-limited connection once a fresh usage read proves its quota is
+ * back (reset or bought outside 10Router). Only 429 locks are touched: 401/403,
+ * needs-reauth and soft failures stay put. A new 429 landing during the read
+ * wins — the lock is not clobbered by a stale usage answer.
+ *
+ * @param {string} connectionId
+ * @param {object} usage - result of getUsageForProvider
+ * @param {number} readStartedAt - ms timestamp taken before the usage read
+ * @returns {Promise<boolean>} true when at least one lock was cleared
+ */
+const RATE_LIMIT_STATUS = 429;
+
+// Claude's model-specific weekly windows (e.g. weekly fable (7d)). A lock on
+// claude-fable-* maps to "weekly fable (7d)"; sonnet/opus/haiku map to
+// "weekly sonnet (7d)" etc. when present. Returns true only when the window
+// actually shows capacity — an exhausted model window must keep its lock.
+function isClaudeUsageAvailable(usage, model) {
+  const quotas = usage?.quotas;
+  if (!quotas) return false;
+  if (model == null) {
+    return hasQuotaCapacity(quotas);
+  }
+  const lower = String(model).toLowerCase();
+  const MODEL_WINDOW = {
+    "fable": "weekly fable (7d)",
+    "sonnet": "weekly sonnet (7d)",
+    "opus": "weekly opus (7d)",
+    "haiku": "weekly haiku (7d)",
+  };
+  for (const [fragment, windowName] of Object.entries(MODEL_WINDOW)) {
+    if (lower.includes(fragment)) {
+      const w = quotas[windowName];
+      if (w) return getWindowRemainingPercent(w) > 0; // present: capacity decides
+      // No model-specific window for this family — the general weekly window
+      // covers it, not the sibling family's exhausted window.
+      const general = quotas["weekly (7d)"] || quotas["session (5h)"];
+      return general ? getWindowRemainingPercent(general) > 0 : hasQuotaCapacity(quotas);
+    }
+  }
+  return hasQuotaCapacity(quotas);
+}
+
+function getWindowRemainingPercent(window) {
+  if (!window || typeof window !== "object" || window.unlimited) return null;
+  if (typeof window.remainingPercentage === "number") return window.remainingPercentage;
+  const total = Number(window.total);
+  const used = Number(window.used);
+  if (total > 0 && Number.isFinite(used)) return ((total - used) / total) * 100;
+  return null;
+}
+
+/** True only when at least one measured window and none is exhausted. */
+function hasQuotaCapacity(quotas) {
+  const measured = Object.values(quotas || {}).map(getWindowRemainingPercent).filter((v) => v !== null);
+  return measured.length > 0 && measured.every((v) => v > 0);
+}
+
+/**
+ * Whether the fresh usage read proves the limit behind this lock key is free.
+ * Claude's model-specific weekly windows are matched by lock key; other
+ * providers use their normal quota objects (Codex carries limitReached).
+ */
+function isLockReleasedByUsage(provider, usage, lockKey) {
+  if (provider === "codex") return usage.limitReached === false;
+  if (provider === "claude") {
+    const model = lockKey === MODEL_LOCK_ALL ? null : lockKey.slice(MODEL_LOCK_PREFIX.length);
+    return isClaudeUsageAvailable(usage, model);
+  }
+  return hasQuotaCapacity(usage.quotas);
+}
+
+export async function releaseRateLimitFromUsage(connectionId, usage, readStartedAt) {
+  if (!usage?.quotas || usage.message) return false;
+  // Re-read: a fresh 429 may have landed while the usage call was in flight.
+  const conn = await getProviderConnectionById(connectionId);
+  if (!conn || Number(conn.errorCode) !== RATE_LIMIT_STATUS) return false;
+  if (new Date(conn.lastErrorAt).getTime() > readStartedAt) return false;
+
+  const now = Date.now();
+  const lockKeys = Object.keys(conn).filter((k) => k.startsWith(MODEL_LOCK_PREFIX) && conn[k]);
+  const activeLocks = lockKeys.filter((k) => new Date(conn[k]).getTime() > now);
+  let released;
+  if (activeLocks.length) {
+    released = activeLocks.filter((k) => isLockReleasedByUsage(conn.provider, usage, k));
+    if (released.length === 0) return false;
+  } else {
+    // Locks already expired but the 429 status stayed: clear it only when the
+    // usage read actually proves capacity.
+    if (!isLockReleasedByUsage(conn.provider, usage, MODEL_LOCK_ALL)) return false;
+    released = [];
+  }
+
+  const update = Object.fromEntries(lockKeys
+    .filter((k) => released.includes(k) || !activeLocks.includes(k))
+    .map((k) => [k, null]));
+  if (released.length === activeLocks.length) {
+    Object.assign(update, { testStatus: "active", lastError: null, errorCode: null, lastErrorAt: null, backoffLevel: 0 });
+  }
+  await updateProviderConnection(conn.id, update);
+  log.info("AUTH", `${conn.provider} | usage shows quota available, released ${released.length || "stale"} 429 lock(s) for ${conn.id?.slice(0, 8)}`);
+  return true;
 }
 

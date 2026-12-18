@@ -310,6 +310,62 @@ export default function ConnectionRow({ connection, proxyPools, isOAuth, isFirst
     }
   };
 
+  // 商汤小浣熊每日积分签到：两步 prepare + claim，需滑块验证码时弹独立窗口
+  // （/api/oauth/xiaohuanxiong/captcha），postMessage 回传 param 后带 claimToken 重试。
+  const [xhxClaiming, setXhxClaiming] = useState(false);
+  const [xhxClaimResult, setXhxClaimResult] = useState(null);
+  const xhxPendingRef = useRef(null);
+  const showXhxDailyClaim = connection.provider === "xiaohuanxiong" && !connection.external;
+
+  const doXhxClaim = async (captchaParam = "", claimToken = null) => {
+    const response = await fetch(`/api/usage/${connection.id}/xiaohuanxiong-daily-claim`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ captchaParam, claimToken }),
+    });
+    const result = await response.json().catch(() => ({}));
+    if (!response.ok) throw new Error(result.error || result.message || "领取失败，请稍后重试");
+    return result;
+  };
+
+  useEffect(() => {
+    const onMessage = (event) => {
+      if (event.origin !== window.location.origin) return;
+      const d = event.data;
+      if (!d || d.type !== "xhx-captcha" || typeof d.token !== "string") return;
+      const pending = xhxPendingRef.current;
+      if (!pending) return;
+      xhxPendingRef.current = null;
+      doXhxClaim(d.token, pending.claimToken)
+        .then(setXhxClaimResult)
+        .catch((error) => setXhxClaimResult({ claimed: false, outcome: "failed", points: 0, balance: null, message: error.message || "领取失败" }))
+        .finally(() => setXhxClaiming(false));
+    };
+    window.addEventListener("message", onMessage);
+    return () => window.removeEventListener("message", onMessage);
+  });
+
+  const handleXhxDailyClaim = async () => {
+    if (xhxClaiming) return;
+    setXhxClaiming(true);
+    setXhxClaimResult(null);
+    try {
+      const result = await doXhxClaim();
+      if (result.outcome === "need_captcha" && result.claimToken) {
+        // 服务端无法静默过滑块：弹独立验证窗，等 postMessage 回来再带 claimToken 重试
+        xhxPendingRef.current = { claimToken: result.claimToken };
+        window.open("/api/oauth/xiaohuanxiong/captcha", "xhx-captcha", "width=460,height=600,noopener=false");
+        setXhxClaimResult({ claimed: false, outcome: "need_captcha", points: 0, balance: null, message: "请在弹出的窗口中完成滑块验证，验证后自动继续领取" });
+        return;
+      }
+      setXhxClaimResult(result);
+      setXhxClaiming(false);
+    } catch (error) {
+      setXhxClaimResult({ claimed: false, outcome: "failed", points: 0, balance: null, message: error.message || "领取失败，请稍后重试" });
+      setXhxClaiming(false);
+    }
+  };
+
   // QuWork 每日签到积分：状态门控（status → can_claim 才 claim），与实验功能页
   // 的自动签到（quworkCheckin 调度器，默认关闭）同一份实现。仅有账号 token 的连接可签到。
   const [quworkClaiming, setQuworkClaiming] = useState(false);
@@ -650,6 +706,21 @@ export default function ConnectionRow({ connection, proxyPools, isOAuth, isFirst
               <span>{teleagentCheckinResult.message}</span>
             </p>
           )}
+          {xhxClaimResult && (
+            <p
+              className={`mt-1 flex items-center gap-1 text-[11px] ${
+                xhxClaimResult.claimed ? "text-green-600 dark:text-green-400" : "text-text-muted"
+              }`}
+            >
+              <span className="material-symbols-outlined shrink-0 text-[12px]">
+                {xhxClaimResult.claimed ? "check_circle" : "info"}
+              </span>
+              <span>
+                {xhxClaimResult.message}
+                {typeof xhxClaimResult.balance === "number" && ` · 余额 ${xhxClaimResult.balance} 积分`}
+              </span>
+            </p>
+          )}
           {quworkAccountBits.length > 0 && (
             <p className="mt-1 flex items-center gap-1 text-[11px] text-text-muted">
               <span className="material-symbols-outlined shrink-0 text-[12px]">{quworkPsd.quworkWechatBound ? "verified_user" : "person_alert"}</span>
@@ -780,6 +851,22 @@ export default function ConnectionRow({ connection, proxyPools, isOAuth, isFirst
               >
                 <span className={`material-symbols-outlined text-[18px] ${quworkClaiming ? "animate-spin" : ""}`}>
                   {quworkClaiming ? "progress_activity" : "redeem"}
+                </span>
+                <span className="text-[10px] leading-tight">每日领积分</span>
+              </button>
+            </Tooltip>
+          )}
+          {showXhxDailyClaim && (
+            <Tooltip text="商汤小浣熊每日积分签到（两步领取；需滑块验证时弹窗完成）">
+              <button
+                type="button"
+                onClick={handleXhxDailyClaim}
+                disabled={xhxClaiming}
+                aria-label="每日领积分"
+                className="flex w-full flex-col items-center rounded px-2 py-1 text-text-muted transition-colors hover:bg-black/5 hover:text-primary dark:hover:bg-white/5 disabled:cursor-not-allowed disabled:opacity-60"
+              >
+                <span className={`material-symbols-outlined text-[18px] ${xhxClaiming ? "animate-spin" : ""}`}>
+                  {xhxClaiming ? "progress_activity" : "redeem"}
                 </span>
                 <span className="text-[10px] leading-tight">每日领积分</span>
               </button>

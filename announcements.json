@@ -7,7 +7,7 @@
     "link": "可选，显示「了解更多」按钮",
     "note": "id 唯一且不变更（未读红点与已读标记依赖它）；本文件推送到 main 即生效，无需发版；条数纪律：公告只放「持续生效/仍需用户行动」的内容，功能发布类随版本进更新日志，不留长挂；展示门禁：弹窗只渲染最新 10 条（AnnouncementsModal MAX_DISPLAY_ITEMS，超出自动收起），正文一两句话讲完，细节走链接或更新日志"
   },
-  "updatedAt": "2026-11-28",
+  "updatedAt": "2026-12-16",
   "items": [
     {
       "id": "2026-11-16-license-agpl-notice",
@@ -108,6 +108,15 @@
       "titleEn": "On a free Trae account only Doubao is reachable; this catalog round isn't live-verified",
       "bodyEn": "Trae intl now follows the official list, everything locked except Auto Mode and Doubao Seed-2.1-Turbo (Lite / Pro / Pro+ / Ultra), so a free account's real reach finally shows in the badges; CN gained three locked rows plus corrected DeepSeek rates and off-peak window (22:00–08:00 Beijing). Trae exposes no readable catalog, so these figures come from screenshots and aren't live-verified. Ships with the next release (shipped in v1.8.5).",
       "link": "https://www.trae.ai"
+    },
+    {
+      "id": "2026-12-16-xiaohuanxiong-risk-notice",
+      "date": "2026-12-16",
+      "level": "warning",
+      "title": "商汤小浣熊：签到需手动滑块，反代可能触发 429 风控",
+      "body": "小浣熊每日签到已强制滑块验证码（静默无法通过），请在 CreditDaddy 面板手动点「立即领取」。反代调用可能触发 429「检测到异常调用或非官方客户端访问」（账号临时限制几小时后自动解除），建议仅作备用源，避免高并发。",
+      "titleEn": "SenseTime Raccoon: manual slider for check-in, proxy may trigger 429",
+      "bodyEn": "Raccoon daily check-in now requires a manual slider CAPTCHA — click \"Claim\" in CreditDaddy. Proxy calls may trip a 429 \"non-official client\" restriction (auto-lifts after a few hours); use as a fallback source only, avoid high concurrency."
     }
   ]
 }

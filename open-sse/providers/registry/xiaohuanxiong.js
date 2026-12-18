@@ -37,6 +37,15 @@ export default {
     baseUrl: "https://xiaohuanxiong.com/api/web/llm/v2/chat/completions",
     validateUrl: "https://xiaohuanxiong.com/api/web/llm/v2/model_catalog",
     format: "openai",
+    // 上游风控按客户端指纹打分（200109「异常调用或非官方客户端访问」→ 账号临时封几小时）。
+    // DefaultExecutor 默认只发 Content-Type + Authorization，裸得像个脚本——对齐官网前端
+    // 请求头压低风控分（2026-12-15 实测 429/200109 后加）。
+    headers: {
+      "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/136.0.0.0 Safari/537.36",
+      Referer: "https://office.xiaohuanxiong.com/home",
+      Origin: "https://office.xiaohuanxiong.com",
+      "X-Raccoon-Language": "zh",
+    },
   },
   features: {
     usage: true,

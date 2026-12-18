@@ -1710,17 +1710,26 @@ export async function sumAllApiKeyTokensSince(sinceIso) {
   );
 }
 
+// Bucket for usage rows that carry no API key at all. Synced/imported usage
+// (the Mirasim ledger, ZCode exports, a 9r backup) is written without an
+// apiKeyHash, so a digest keyed only by hash could never show it — the
+// "active model families" card silently dropped every synced call. Such rows
+// are grouped under this key instead and the route hands them to the card
+// separately, so the per-key digests stay strictly one-bucket-per-key.
+export const KEYLESS_DIGEST_BUCKET = "__no_api_key__";
+
 // Per-key endpoint digest for the Endpoint & Key page. A 10Router API key is
 // the credential an agent (Mirasim, Claude Code, …) uses to call our gateway;
-// its own usage rows record which API endpoint was called. Group today's rows
-// by (key hash, endpoint) and name the busiest model inside each endpoint.
+// its own usage rows record which API endpoint was called. Group the window's
+// rows by (key hash, endpoint) and name the busiest model inside each endpoint.
+// Rows with no key (synced usage) go to KEYLESS_DIGEST_BUCKET, never to a key.
 // Zero-token rate-limit rejections are not active usage.
 export async function getAllApiKeyEndpointDigests(sinceIso) {
   const db = await getAdapter();
   const rows = db.all(
     `SELECT apiKeyHash, endpoint, provider, model, promptTokens, completionTokens, tokens
      FROM usageHistory
-     WHERE timestamp >= ? AND apiKeyHash IS NOT NULL`,
+     WHERE timestamp >= ?`,
     [sinceIso]
   );
   const byHash = new Map();
@@ -1732,10 +1741,11 @@ export async function getAllApiKeyEndpointDigests(sinceIso) {
     if (!total) continue;
     const endpoint = r.endpoint || "Unknown";
     const rawModel = r.model || "unknown";
-    let keyBucket = byHash.get(r.apiKeyHash);
+    const bucketId = r.apiKeyHash || KEYLESS_DIGEST_BUCKET;
+    let keyBucket = byHash.get(bucketId);
     if (!keyBucket) {
       keyBucket = { requests: 0, tokens: 0, endpoints: new Map() };
-      byHash.set(r.apiKeyHash, keyBucket);
+      byHash.set(bucketId, keyBucket);
     }
     keyBucket.requests++;
     keyBucket.tokens += total;

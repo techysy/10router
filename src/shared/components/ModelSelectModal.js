@@ -33,9 +33,10 @@ const NO_AUTH_PROVIDER_IDS = Object.keys(FREE_PROVIDERS).filter(
 // 需要按账号拉取 live 目录的供应商（Cursor 的可选模型随账号订阅浮动；Zed 的
 // 静态 registry 目录是空的、靠 passthrough 透传，由 modelsUrl 实时下发；
 // QwenWork 的目录按账号套餐浮动且静态表只是兜底 —— 用户手建别名只有 4 个时
-// 组合选择器会远落后于详情页的 live 目录，2026-11-23 用户报）。静态
+// 组合选择器会远落后于详情页的 live 目录，2026-11-23 用户报；PhanthyCode
+// 的账号目录逐行带积分价，倍率徽章要跟官网「倍率」列同口径）。静态
 // 目录只作拉取失败/为空时的兜底 —— 不同账号可能拿到不同的模型清单。
-const LIVE_CATALOG_PROVIDERS = ["cursor", "zed", "qwenwork", "qwenwork-cn"];
+const LIVE_CATALOG_PROVIDERS = ["cursor", "zed", "qwenwork", "qwenwork-cn", "phanthycode"];
 
 // 上游促销徽章文案（「限免」/「会员限免」/「首发上线」/「限时1折」），按当前
 // 语言取。详情页 ModelRow 走同一个 promotionBadgeNote，两处口径必须一致：
@@ -386,22 +387,33 @@ export default function ModelSelectModal({
           const providerLiveModels = (liveCatalogModels[providerId] || []).filter((m) => m?.id);
           if (providerLiveModels.length > 0) {
             const livePrefix = `${providerId}/`;
-            combined = combined.concat(
-              providerLiveModels
-                .map((m) => {
-                  const modelKey = m.id.startsWith(livePrefix) ? m.id.slice(livePrefix.length) : m.id;
-                  return {
-                    id: modelKey,
-                    name: m.name || modelKey,
-                    value: `${alias}/${modelKey}`,
-                    rateMultiplier: m.rateMultiplier,
-                    originalRateMultiplier: m.originalRateMultiplier,
-                    promotion: m.promotion,
-                    isLive: true,
-                  };
-                })
-                .filter((m) => !seen.has(m.value)),
-            );
+            const liveRows = providerLiveModels.map((m) => {
+              const modelKey = m.id.startsWith(livePrefix) ? m.id.slice(livePrefix.length) : m.id;
+              return {
+                id: modelKey,
+                name: m.name || modelKey,
+                value: `${alias}/${modelKey}`,
+                rateMultiplier: m.rateMultiplier,
+                originalRateMultiplier: m.originalRateMultiplier,
+                promotion: m.promotion,
+                isLive: true,
+              };
+            });
+            // 目录行与已有行同 id 时并进去（字段补缺不覆盖），别让去重把
+            // 倍率徽章吃掉：phanthycode 的静态表与 live 目录 id 全等，
+            // 之前的 concat+filter 会把所有 live 行丢掉 → 徽章永远不亮。
+            const liveByValue = new Map(liveRows.map((m) => [m.value, m]));
+            combined = combined.map((row) => {
+              const live = liveByValue.get(row.value);
+              if (!live) return row;
+              const next = { ...row };
+              for (const field of ["rateMultiplier", "originalRateMultiplier", "promotion"]) {
+                if (next[field] === undefined && live[field] !== undefined) next[field] = live[field];
+              }
+              next.isLive = true;
+              return next;
+            });
+            combined = combined.concat(liveRows.filter((m) => !seen.has(m.value)));
           }
         }
 
