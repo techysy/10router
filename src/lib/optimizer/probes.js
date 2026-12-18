@@ -142,8 +142,7 @@ export async function runModelProbes(options = {}) {
   const capabilities = (options.capabilities || PROBE_CAPABILITIES).filter((capability) => PROBE_CAPABILITIES.includes(capability));
   // 保存所有结果。
   const results = [];
-  // 保存被跳过的模型。
-  const skipped = [];
+  // skipped 已在上方声明（含 provider_cooling 预跳过项）。
   // 连续限流计数。
   let consecutiveRateLimits = 0;
   // 停止原因。
