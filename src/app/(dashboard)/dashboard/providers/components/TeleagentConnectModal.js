@@ -32,12 +32,15 @@ export default function TeleagentConnectModal({ isOpen, onClose, onConnected }) 
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const [result, setResult] = useState(null);
+  const [saved, setSaved] = useState(null);
   const [probe, setProbe] = useState(null);
   const [capture, setCapture] = useState(null);
   const [paste, setPaste] = useState("");
   const [preview, setPreview] = useState(null);
   const openedAt = useRef(0);
   const pollTimer = useRef(null);
+  const loginRequested = useRef(false);
+  const attemptRef = useRef(0);
 
   const cleanup = () => {
     if (pollTimer.current) clearInterval(pollTimer.current);
@@ -65,6 +68,23 @@ export default function TeleagentConnectModal({ isOpen, onClose, onConnected }) 
     if (onConnected) onConnected();
   };
 
+  // 返回上一步：只停止轮询与清除当步错误，保留已选路径、已填内容、捕获 token。
+  // 成功页返回时把结果收进 saved（连接已在服务端落库），允许重新选择方式。
+  const goBack = () => {
+    cleanup();
+    attemptRef.current += 1;
+    setBusy(false);
+    setError("");
+    if (result) {
+      setSaved(result);
+      setResult(null);
+      // 成功时捕获令牌已被服务端消费；重新选路径要换一张新令牌，避免复用过期会话。
+      setCapture(null);
+      loginRequested.current = false;
+    }
+    setMode("choose");
+  };
+
   const request = async (url, options) => {
     const res = await fetch(url, options);
     const body = await res.json().catch(() => ({}));
@@ -86,13 +106,20 @@ export default function TeleagentConnectModal({ isOpen, onClose, onConnected }) 
   // A. 浏览器登录
   const startBrowser = async () => {
     if (!ensureRisk()) return;
+    cleanup();
+    const attempt = ++attemptRef.current;
+    if (!loginRequested.current) openedAt.current = Date.now();
     setMode("browser");
     setError("");
     const current = capture || await request("/api/oauth/teleagent/capture-init", { method: "POST" });
     if (!capture) setCapture(current);
     if (typeof window !== "undefined" && window.sessionPool?.login) {
       setBusy(true);
-      await window.sessionPool.login("teleagent", 1, current.captureId);
+      // 返回后再次进入时复用已打开的登录窗，不再重复开窗。
+      if (!loginRequested.current) {
+        loginRequested.current = true;
+        await window.sessionPool.login("teleagent", 1, current.captureId);
+      }
       // 桌面壳在 session-capture 里直接落库；轮询连接列表比 capture-status 更可靠。
       pollTimer.current = setInterval(async () => {
         try {
@@ -120,6 +147,14 @@ export default function TeleagentConnectModal({ isOpen, onClose, onConnected }) 
             headers: { "Content-Type": "application/json" },
             body: JSON.stringify({ captureId: current.captureId, source: "browser-session" }),
           });
+          if (attempt !== attemptRef.current) {
+            // 用户已返回：服务端落库成功，保留结果提示并丢弃已消费的捕获令牌。
+            setSaved(body.connection);
+            setCapture(null);
+            loginRequested.current = false;
+            setBusy(false);
+            return;
+          }
           finish(body.connection);
         }
         if (j.status === "expired") {
@@ -134,6 +169,7 @@ export default function TeleagentConnectModal({ isOpen, onClose, onConnected }) 
   // B. 本机客户端
   const importDesktop = async () => {
     if (!ensureRisk()) return;
+    const attempt = ++attemptRef.current;
     setBusy(true);
     setError("");
     try {
@@ -142,6 +178,7 @@ export default function TeleagentConnectModal({ isOpen, onClose, onConnected }) 
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({}),
       });
+      if (attempt !== attemptRef.current) return;
       finish(body.connection);
     } catch (e) {
       setError(String(e?.message || e));
@@ -167,6 +204,7 @@ export default function TeleagentConnectModal({ isOpen, onClose, onConnected }) 
 
   const commitPaste = async () => {
     if (!ensureRisk()) return;
+    const attempt = ++attemptRef.current;
     setBusy(true);
     setError("");
     try {
@@ -175,6 +213,7 @@ export default function TeleagentConnectModal({ isOpen, onClose, onConnected }) 
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ credential: paste, source: "paste" }),
       });
+      if (attempt !== attemptRef.current) return;
       finish(body.connection);
     } catch (e) {
       setError(String(e?.message || e));
@@ -184,13 +223,20 @@ export default function TeleagentConnectModal({ isOpen, onClose, onConnected }) 
 
   const close = () => {
     cleanup();
+    attemptRef.current += 1;
     onClose();
+  };
+
+  // Esc 层级：成功页/路径步 → 返回上一步；第一步 → 关闭弹窗。
+  const handleEscape = () => {
+    if (result || mode !== "choose") goBack();
+    else close();
   };
 
   const bookmarklet = capture?.bookmarklet || "";
 
   return (
-    <Modal isOpen={isOpen} title="连接 TeleAgent" onClose={close}>
+    <Modal isOpen={isOpen} title="连接 TeleAgent" onClose={close} onEscape={handleEscape}>
       <div className="flex flex-col gap-4 text-sm">
         <div className="rounded-lg border border-amber-500/30 bg-amber-500/10 p-3 text-xs leading-relaxed">
           <p className="font-medium">非官方接口风险</p>
@@ -210,18 +256,22 @@ export default function TeleagentConnectModal({ isOpen, onClose, onConnected }) 
               已连接{result.name ? `：${result.name}` : ""}
               {result.portalUserIdMasked ? `（${result.portalUserIdMasked}）` : ""}
             </p>
-            <div className="flex justify-end">
-              <Button size="sm" variant="primary" onClick={close}>完成</Button>
-            </div>
+            <p className="text-xs text-text-muted">连接已保存。可以返回重新选择接入方式继续添加，或直接完成。</p>
           </div>
         ) : (
           <>
             {mode === "choose" && (
               <div className="flex flex-col gap-3">
+                {saved && (
+                  <p className="rounded-lg border border-green-500/30 bg-green-500/10 p-2 text-xs text-green-600 dark:text-green-400">
+                    已保存{saved.name ? `「${saved.name}」` : "上一条连接"}，可继续选择其他方式添加。
+                  </p>
+                )}
                 <button type="button" onClick={startBrowser} className="rounded-lg border border-black/10 p-3 text-left hover:border-blue-500 dark:border-white/10">
-                  <p className="font-medium">A. 浏览器登录（推荐）</p>
+                  <p className="font-medium">A. 浏览器登录（桌面壳内直读）</p>
                   <p className="mt-1 text-xs text-text-muted">
-                    在本机窗口里登录 agent.teleai.com.cn，登录后自动读取 Cookie；普通浏览器用一次性书签回传。
+                    在桌面壳的 TeleAgent 登录窗里登录，登录后自动读取 Cookie。
+                    普通浏览器才使用书签回传；书签只是兼容方式，后续可能移除。
                   </p>
                 </button>
                 <button type="button" onClick={() => { setMode("desktop"); setError(""); }} className="rounded-lg border border-black/10 p-3 text-left hover:border-blue-500 dark:border-white/10">
@@ -244,6 +294,7 @@ export default function TeleagentConnectModal({ isOpen, onClose, onConnected }) 
                   <p>已请求在桌面壳内打开 TeleAgent 登录窗。登录成功后窗口会自动回传；若未自动完成，关窗后再试。</p>
                 ) : (
                   <>
+                    <p className="font-medium">兼容方式：一次性书签（不是默认路径，后续可能移除）</p>
                     <p>① 把这个按钮拖到书签栏（只需一次）：</p>
                     {bookmarklet ? (
                       <a
@@ -300,11 +351,19 @@ export default function TeleagentConnectModal({ isOpen, onClose, onConnected }) 
             )}
 
             {error && <p className="text-xs text-red-500" style={{ wordBreak: "break-word" }}>{error}</p>}
-            <div className="flex justify-end">
-              <Button size="sm" variant="ghost" onClick={close}>关闭</Button>
-            </div>
           </>
         )}
+
+        <div className="flex justify-end gap-2">
+          {(result || mode !== "choose") && (
+            <Button size="sm" variant="ghost" icon="arrow_back" onClick={goBack}>
+              返回
+            </Button>
+          )}
+          <Button size="sm" variant={result ? "primary" : "ghost"} onClick={close}>
+            {result ? "完成" : "关闭"}
+          </Button>
+        </div>
       </div>
     </Modal>
   );

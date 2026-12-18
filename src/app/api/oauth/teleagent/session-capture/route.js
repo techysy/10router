@@ -9,9 +9,10 @@
 
 import { NextResponse } from "next/server";
 import {
+  clearTeleagentCapture,
   createTeleagentCaptureSession,
+  peekTeleagentCaptureCredential,
   storeTeleagentCapture,
-  takeTeleagentCaptureCredential,
 } from "../captureStore.js";
 import { parseTeleagentCredential } from "@/sse/services/teleagentCredential.js";
 import {
@@ -38,7 +39,7 @@ export async function POST(request) {
   if (!storeTeleagentCapture(captureId, cookie, { slot })) {
     return NextResponse.json({ error: "Capture session expired" }, { status: 410 });
   }
-  const raw = takeTeleagentCaptureCredential(captureId);
+  const raw = peekTeleagentCaptureCredential(captureId);
   if (!raw) return NextResponse.json({ error: "Capture session expired" }, { status: 410 });
 
   const parsed = parseTeleagentCredential(raw);
@@ -58,6 +59,7 @@ export async function POST(request) {
       source: "browser-session",
       cookieSlot: slot,
     });
+    clearTeleagentCapture(captureId);
     return NextResponse.json({
       ok: true,
       captureId,

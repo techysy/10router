@@ -9,6 +9,7 @@ import Tooltip from "./Tooltip";
 export default function Modal({
   isOpen,
   onClose,
+  onEscape,
   title,
   children,
   footer,
@@ -37,11 +38,13 @@ export default function Modal({
 
   useEffect(() => {
     const handleEscape = (e) => {
-      if (e.key === "Escape" && isOpen) onClose();
+      // Multi-step dialogs can walk back one level before closing; the X /
+      // overlay still call onClose directly.
+      if (e.key === "Escape" && isOpen) (onEscape || onClose)();
     };
     document.addEventListener("keydown", handleEscape);
     return () => document.removeEventListener("keydown", handleEscape);
-  }, [isOpen, onClose]);
+  }, [isOpen, onClose, onEscape]);
 
   if (!isOpen || typeof document === "undefined") return null;
 

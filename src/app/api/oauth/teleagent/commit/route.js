@@ -13,7 +13,10 @@ import {
   safeTeleagentConnection,
   upsertTeleagentConnection,
 } from "@/sse/services/teleagentConnection.js";
-import { takeTeleagentCaptureCredential } from "../captureStore.js";
+import {
+  clearTeleagentCapture,
+  peekTeleagentCaptureCredential,
+} from "../captureStore.js";
 
 export async function POST(request) {
   let body;
@@ -26,7 +29,7 @@ export async function POST(request) {
   const captureId = String(body?.captureId || "");
   let capturedCredential = "";
   if (captureId) {
-    capturedCredential = takeTeleagentCaptureCredential(captureId) || "";
+    capturedCredential = peekTeleagentCaptureCredential(captureId) || "";
     if (!capturedCredential) {
       return NextResponse.json(
         { error: "Capture session expired or empty — re-open the connection dialog", code: "TELEAGENT_CAPTURE_EXPIRED" },
@@ -52,6 +55,8 @@ export async function POST(request) {
       installId: body?.installId,
       appVersion: body?.appVersion,
     });
+    // 只有落库成功才消费捕获会话；失败时保留，允许用户重试而不丢 token。
+    if (captureId) clearTeleagentCapture(captureId);
     return NextResponse.json({
       ok: true,
       created: result.created,
