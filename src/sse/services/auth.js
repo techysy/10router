@@ -451,6 +451,8 @@ export async function getProviderCredentials(provider, excludeConnectionIds = nu
       // once the cooldown lapses the account is probed again, and a re-auth
       // clears the mark immediately — see accountFallback.isNeedsReauthCooling.
       if (isNeedsReauthCooling(c)) return false;
+      // TeleAgent 纯门户连接只能签到/查积分：没有聊天 SSO JWT，调用必然 401。
+      if (providerId === "teleagent" && c.providerSpecificData?.chatEnabled === false) return false;
       // codex：账号勾选了 enabledModels 白名单时，按请求侧 id 过滤——[1m]
       // 变体与普通 id 是两个勾选位，后端会对没勾选长上下文的账号 400
       // （errorConfig 里 codex 专属规则负责换号）。
@@ -472,6 +474,16 @@ export async function getProviderCredentials(provider, excludeConnectionIds = nu
     });
 
     if (availableConnections.length === 0) {
+      // 全部是纯门户（仅签到）连接：不是「没有凭据」，也不是限流；给出可读的
+      // 降级说明，而不是裸 404。错误码沿用调用路径的 TELEAGENT_SSO_MISSING。
+      if (providerId === "teleagent" && !connections.some((c) => c.providerSpecificData?.chatEnabled !== false)) {
+        log.warn("AUTH", `${provider} | all ${connections.length} accounts are portal-only (check-in only)`);
+        return {
+          portalOnlyChat: true,
+          lastError: "TeleAgent 连接仅完成门户签到，缺少聊天 SSO JWT（TELEAGENT_SSO_MISSING）。请用「浏览器登录」或本机客户端重新连接后再聊天。",
+          lastErrorCode: 401,
+        };
+      }
       // Find earliest lock expiry across all connections for retry timing
       const lockedConns = connections.filter(c => isModelLockActive(c, model));
       // Same for accounts cooling after a dead refresh token — without this a

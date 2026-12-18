@@ -1,4 +1,4 @@
-// TeleAgent 浏览器捕获的一次性暂存（内存，TTL 120s，不落盘、不进日志）。
+// TeleAgent 浏览器捕获的一次性暂存（内存，TTL 10 分钟，不落盘、不进日志）。
 //
 // 设计：书签在 agent.teleai.com.cn 上读 document.cookie，POST 到本机
 // /api/oauth/teleagent/capture?ot=...；服务端用一次性 ot 换取 captureId，
@@ -8,7 +8,7 @@
 import crypto from "node:crypto";
 import { parseTeleagentCredential, maskTeleagentUserId } from "@/sse/services/teleagentCredential.js";
 
-const TTL_MS = 120_000;
+const TTL_MS = 10 * 60 * 1000;
 const MAX_SESSIONS = 32;
 
 const sessions = new Map();
@@ -32,7 +32,7 @@ function pruneOverflow() {
   }
 }
 
-export function createTeleagentCaptureSession() {
+export function createTeleagentCaptureSession({ riskNotice = null } = {}) {
   const now = Date.now();
   sweep(now);
   pruneOverflow();
@@ -48,6 +48,9 @@ export function createTeleagentCaptureSession() {
     createdAt: now,
     expiresAt: now + TTL_MS,
     slot: null,
+    // 桌面壳路径由 session-capture 直接落库，风险同意在 capture-init 时随会话存下，
+    // 与凭据同生命周期；提交成功后一起写入 providerSpecificData.riskNotice。
+    riskNotice: riskNotice && typeof riskNotice === "object" ? riskNotice : null,
   };
   sessions.set(captureId, session);
   otIndex.set(ot, captureId);
@@ -124,6 +127,14 @@ export function peekTeleagentCaptureCredential(captureId) {
   const session = sessions.get(String(captureId || ""));
   if (!session || session.status !== "captured" || !session.credential) return null;
   return session.credential;
+}
+
+/** 读取捕获会话上的风险同意记录（桌面壳 session-capture 直接落库时使用）。 */
+export function getTeleagentCaptureRiskNotice(captureId) {
+  sweep();
+  const session = sessions.get(String(captureId || ""));
+  if (!session || session.expiresAt <= Date.now()) return null;
+  return session.riskNotice || null;
 }
 
 /** 取走原始凭据（一次），之后状态查询返回 expired。 */

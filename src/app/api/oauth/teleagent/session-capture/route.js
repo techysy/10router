@@ -11,6 +11,7 @@ import { NextResponse } from "next/server";
 import {
   clearTeleagentCapture,
   createTeleagentCaptureSession,
+  getTeleagentCaptureRiskNotice,
   peekTeleagentCaptureCredential,
   storeTeleagentCapture,
 } from "../captureStore.js";
@@ -62,6 +63,7 @@ export async function POST(request) {
       portalUserId: parsed.portalUserId,
       source: "browser-session",
       cookieSlot: slot,
+      riskNotice: getTeleagentCaptureRiskNotice(captureId),
     });
     clearTeleagentCapture(captureId);
     // 桌面壳与客户端同机：能读到网关 apiKey 就一并补上。

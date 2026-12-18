@@ -1,7 +1,7 @@
 import { v4 as uuidv4 } from "uuid";
 import { getAdapter } from "../driver.js";
 import { parseJson, stringifyJson } from "../helpers/jsonCol.js";
-import { getDisabledByProvider, disableModels } from "./disabledModelsRepo.js";
+import { getDisabledByProvider, disableModels, enableModels } from "./disabledModelsRepo.js";
 import {
   encryptConnectionData,
   decryptConnectionData,
@@ -325,8 +325,16 @@ export async function createProviderConnection(data) {
         .filter((m) => !m.kind || m.kind === "llm")
         .map((m) => m.id);
       if (llmIds.length > 0) {
-        const existing = await getDisabledByProvider(alias);
-        if (existing.length === 0) await disableModels(alias, llmIds);
+        // TeleAgent 聊天可用连接默认启用目录内全部模型（设计 §7.2）；仅签到的
+        // 连接由 /v1/models 的 SSO 校验过滤，不靠「默认全禁用」来隔离，否则
+        // 新连接进来模型全关、/v1/models 为空。enableModels 同时清掉旧版本
+        // 首次连接时可能写入的禁用行。
+        if (data.provider === "teleagent") {
+          await enableModels(alias, llmIds);
+        } else {
+          const existing = await getDisabledByProvider(alias);
+          if (existing.length === 0) await disableModels(alias, llmIds);
+        }
       }
     } catch (error) {
       // Fail-open: a registry hiccup must never block adding a connection.

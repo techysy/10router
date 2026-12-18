@@ -24,7 +24,9 @@ function bookmarklet(origin, ot) {
 }
 
 export async function POST(request) {
-  const session = createTeleagentCaptureSession();
+  // 风险同意随捕获会话保存在服务端，桌面壳 session-capture 落库时一并写入。
+  const body = await request.json().catch(() => ({}));
+  const session = createTeleagentCaptureSession({ riskNotice: body?.riskNotice || null });
   const origin = new URL(request.url).origin;
   const link = bookmarklet(origin, session.ot);
   return NextResponse.json({

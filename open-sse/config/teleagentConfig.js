@@ -83,6 +83,10 @@ export const TELEAGENT_MODEL_CATALOG = {
 
 export const TELEAGENT_MODEL_IDS = new Set(TELEAGENT_MODELS.map((m) => m.id));
 
+// 风险知情同意文案版本（设计 §6.1）。选择页展示与 commit 服务端校验共用这一份，
+// 避免文案改了版本号没跟上。
+export const TELEAGENT_RISK_NOTICE_VERSION = "teleagent-risk-2026-12-18.1";
+
 export function isTeleagentModel(model) {
   if (typeof model !== "string") return false;
   const id = model.includes("/") ? model.slice(model.lastIndexOf("/") + 1) : model;

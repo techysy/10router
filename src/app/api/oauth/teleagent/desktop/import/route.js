@@ -54,6 +54,7 @@ export async function POST(request) {
       ...read,
       source: "desktop-client",
       connectionId: body?.connectionId || null,
+      riskNotice: body?.riskNotice || null,
     });
     // 能从同一台机器读到网关 apiKey 就自动补上；读不到不阻断连接。
     const gateway = body?.gatewayApiKey
