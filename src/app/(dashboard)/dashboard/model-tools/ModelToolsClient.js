@@ -86,6 +86,21 @@ const RUN_STATUS = {
   interrupted: { label: "Interrupted", tone: "red" },
 };
 
+// 组合生成排除原因：把后端的机器码翻成界面可读文案。
+const EXCLUSION_REASON_LABELS = {
+  below_tier_min: "Below tier minimum",
+  above_tier_max: "Above tier maximum",
+  no_score_for_tier: "No score for tier",
+  unavailable_failed_probe: "Unavailable (failed probe)",
+  not_routable: "Not routable",
+  manually_disabled: "Manually disabled",
+  combo_disabled: "Disabled in target combo",
+  provider_shielded: "Provider shielded",
+  outside_allowed_models: "Outside candidate scope",
+  duplicate_model: "Duplicate model",
+  empty_model: "Empty model",
+};
+
 // 可达性状态对应的图标、颜色和文案。
 function probeStatusMeta(status) {
   const value = String(status || "unknown").toLowerCase();
@@ -904,7 +919,8 @@ export default function ModelToolsClient() {
         if (!active) return;
         const totals = new Map();
         for (const connection of payload?.connections || []) {
-          const provider = String(connection.provider || "").toLowerCase();
+          // 与候选侧统一用 registry id 归一化，别名（如 trae）不会漏掉积分。
+          const provider = canonicalProviderId(String(connection.provider || ""));
           if (!provider) continue;
           const total = (connection.quotas || [])
             .filter((quota) => quota?.detailOnly !== true)
@@ -921,19 +937,42 @@ export default function ModelToolsClient() {
   }, [view.tab, quotaTotals, request]);
 
   const providerQuotaTotal = (provider) => {
-    const key = String(provider || "").toLowerCase();
+    const key = canonicalProviderId(String(provider || ""));
     if (!key || !quotaTotals) return null;
     const value = quotaTotals[key];
     return Number.isFinite(value) ? value : null;
   };
 
-  // 每供应商上限。
+  // 每供应商上限：输入值决定请求与提示；0 表示不限（与生成器口径一致），不再偷偷夹到 8。
   const comboProviderLimit = useMemo(() => {
     const raw = Number(comboMaxPerProvider);
     const fallback = Number(settings?.comboMaxModelsPerProvider);
     const value = Number.isFinite(raw) && raw > 0 ? raw : fallback;
-    return Number.isFinite(value) && value > 0 ? Math.min(8, Math.max(1, Math.floor(value))) : 2;
+    return Number.isFinite(value) && value > 0 ? Math.min(100, Math.max(1, Math.floor(value))) : 2;
   }, [comboMaxPerProvider, settings?.comboMaxModelsPerProvider]);
+
+  // 首次加载后把已保存的两个上限回填到输入框，避免界面永远显示硬编码默认值。
+  // 首次加载后把已保存的两个上限回填到输入框，避免界面永远显示硬编码默认值。
+  const savedPerProvider = useMemo(() => Number(settings?.comboMaxModelsPerProvider), [settings]);
+  const savedTotal = useMemo(() => Number(settings?.comboMaxTotalModels), [settings]);
+  useEffect(() => {
+    if (!Number.isFinite(savedPerProvider)) return;
+    setComboMaxPerProvider(String(savedPerProvider > 0 ? Math.floor(savedPerProvider) : 2));
+    if (!Number.isFinite(savedTotal)) return;
+    setComboMaxTotal(String(savedTotal > 0 ? Math.floor(savedTotal) : 16));
+  }, [savedPerProvider, savedTotal]);
+
+  // 预览供应商分组顺序：配额总数高的排前面，缺失配额的排后面；组内保持当前列排序。
+  const sortPreviewGroups = useCallback(([left], [right]) => {
+    const leftTotal = providerQuotaTotal(left);
+    const rightTotal = providerQuotaTotal(right);
+    if (leftTotal != null && rightTotal != null && leftTotal !== rightTotal) return rightTotal - leftTotal;
+    if (leftTotal != null && rightTotal == null) return -1;
+    if (leftTotal == null && rightTotal != null) return 1;
+    return String(left).localeCompare(String(right));
+    // providerQuotaTotal 只依赖 quotaTotals，这里按它重建比较器即可。
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [quotaTotals]);
 
   // 预览排序与最终保存名单。
   const previewReasonsSorted = useMemo(
@@ -1330,8 +1369,8 @@ export default function ModelToolsClient() {
         scoreDimension: "composite",
         scoreTier: tier,
         extraMembers: memberPolicy,
-        maxPerProvider: Number(comboMaxPerProvider) || undefined,
-        maxTotalModels: Number(comboMaxTotal) || undefined,
+        maxPerProvider: comboMaxPerProvider === "" ? undefined : Number(comboMaxPerProvider),
+        maxTotalModels: comboMaxTotal === "" ? undefined : Number(comboMaxTotal),
         ...scope,
         comboId: comboTarget === "update" ? targetComboId || undefined : undefined,
         name: nameManuallyEdited ? comboName.trim() || undefined : undefined,
@@ -1345,8 +1384,8 @@ export default function ModelToolsClient() {
           scoreDimension: "composite",
           scoreTier: tier,
           extraMembers: memberPolicy,
-          maxPerProvider: Number(comboMaxPerProvider) || undefined,
-          maxTotalModels: Number(comboMaxTotal) || undefined,
+          maxPerProvider: comboMaxPerProvider === "" ? undefined : Number(comboMaxPerProvider),
+          maxTotalModels: comboMaxTotal === "" ? undefined : Number(comboMaxTotal),
           ...scope,
           logRunId: payload.logRunId || undefined,
         });
@@ -1943,8 +1982,11 @@ export default function ModelToolsClient() {
                     const totalNum = Number(comboMaxTotal);
                     if (Number.isFinite(providerNum) && providerNum > 0 && (!Number.isFinite(totalNum) || totalNum < providerNum)) {
                       setComboMaxTotal(String(providerNum));
+                      updateSetting("comboMaxTotalModels", providerNum);
                     }
                     setComboMaxPerProvider(nextProvider);
+                    // 同步写入设置草稿，保存后刷新仍保留，避免每次预览只在本次请求生效。
+                    if (Number.isFinite(providerNum) && providerNum >= 0) updateSetting("comboMaxModelsPerProvider", providerNum);
                     clearPreview();
                   }}
                 />
@@ -1957,7 +1999,11 @@ export default function ModelToolsClient() {
                   className={inputClassName}
                   value={comboMaxTotal}
                   onChange={(event) => {
-                    setComboMaxTotal(event.target.value);
+                    const nextTotal = event.target.value;
+                    setComboMaxTotal(nextTotal);
+                    // 同步写入设置草稿，保存后刷新仍保留。
+                    const totalNum = Number(nextTotal);
+                    if (Number.isFinite(totalNum) && totalNum >= 0) updateSetting("comboMaxTotalModels", totalNum);
                     clearPreview();
                   }}
                 />
@@ -2063,13 +2109,14 @@ export default function ModelToolsClient() {
                   })}
                 </div>
                 <p className="text-[10px] leading-4 text-text-muted">{translateTemplate("Each provider allows at most {limit} models in this list; select all keeps extra models unselected.", { limit: comboProviderLimit })}</p>
+                <p className="text-[10px] leading-4 text-text-muted">{translate("Provider groups are ordered by quota total from the quota tracker; models inside keep the selected sort.")}</p>
                 <GroupedModelGrid
                   items={previewReasonsSorted.map((reason) => ({
                     ...reason,
                     provider: reason.provider || String(reason.model || "").split("/")[0] || "—",
                   }))}
                   emptyText={translate("No models match the current tier; adjust the tier or candidate scope.")}
-                  sortGroups={() => 0}
+                  sortGroups={sortPreviewGroups}
                   renderGroupSelect={(provider, list) => (
                     <ProviderTriState
                       provider={provider}
@@ -2119,6 +2166,8 @@ export default function ModelToolsClient() {
                               <span className="truncate font-medium" title={reason.model}>{leaf}</span>
                               <Badge tone={capabilityScore >= 80 ? "green" : capabilityScore >= 60 ? "brand" : "amber"}>{translate("Score")} {Math.round(capabilityScore)}</Badge>
                               <Badge tone={selected ? "green" : "neutral"}>{selected ? translate("Included") : translate("Not included")}</Badge>
+                              {reason.rateLimited ? <Badge tone="amber">{translate("Rate limited")}</Badge> : null}
+                              {reason.unscored ? <Badge tone="neutral">{translate("No score")}</Badge> : null}
                             </span>
                             <span className="block truncate text-[10px] text-text-muted" title={reason.model}>{reason.model}</span>
                           </span>
@@ -2137,6 +2186,22 @@ export default function ModelToolsClient() {
                     );
                   }}
                 />
+                {preview.excluded?.length ? (
+                  <details className="rounded-xl border border-border-subtle bg-surface-2/40 px-3 py-2 text-[10px] leading-4 text-text-muted">
+                    <summary className="cursor-pointer font-medium text-text-main">
+                      {translateTemplate("Excluded {count} candidates", { count: preview.excluded.length })}
+                    </summary>
+                    <ul className="mt-1 space-y-0.5">
+                      {preview.excluded.map((entry) => (
+                        <li key={`${entry.model}-${entry.reason}`} className="break-all">
+                          <span className="font-mono">{entry.model}</span>
+                          {" · "}
+                          {translate(EXCLUSION_REASON_LABELS[entry.reason] || "Unknown")}
+                        </li>
+                      ))}
+                    </ul>
+                  </details>
+                ) : null}
                 {comboTarget === "update" ? (
                   <Button
                     fullWidth
