@@ -132,6 +132,11 @@ export function locateTeleagentDesktop(deps = {}) {
       path.join(root, "app-auth", "device-meta.json"),
       path.join(root, "desktop-device-id.json"),
     ]);
+    // 客户端版本：instance-marker.json 含 version 字段（3.2.0+ 有）
+    const instanceMarkerFile = firstExisting(fsImpl, [
+      path.join(root, "instance-marker.json"),
+      path.join(root, "updater.json"),
+    ]);
     // Cookies 兜底（Electron 运行时锁 SQLite 时读不到）
     const cookieDb = firstExisting(fsImpl, [
       path.join(root, "Cookies"),
@@ -139,9 +144,9 @@ export function locateTeleagentDesktop(deps = {}) {
     ]);
 
     // 重要：只要 root 存在就算"已安装"，tokenFile 可以是 null（probe 里 hasSession 单独判断）
-    return { platform, root, tokenFile, deviceMetaFile, cookieDb };
+    return { platform, root, tokenFile, deviceMetaFile, instanceMarkerFile, cookieDb };
   }
-  return { platform, root: null, tokenFile: null, deviceMetaFile: null, cookieDb: null };
+  return { platform, root: null, tokenFile: null, deviceMetaFile: null, instanceMarkerFile: null, cookieDb: null };
 }
 
 function firstExisting(fsImpl, candidates) {
@@ -554,6 +559,25 @@ async function readDeviceMetaFile(location, deps) {
 }
 
 /**
+ * 读客户端 appVersion。
+ * 优先 instance-marker.json: { version: "3.2.0", pid, startedAt }
+ * 兜底 updater.json: { lastVersion: "3.2.0" }
+ * 返回纯版本字符串，找不到返回空串。
+ */
+async function readClientAppVersion(location, deps) {
+  if (!location.instanceMarkerFile) return "";
+  try {
+    const fsImpl = resolveFs(deps);
+    const raw = await fsImpl.promises.readFile(location.instanceMarkerFile, "utf8");
+    const json = JSON.parse(raw);
+    // instance-marker 用 version，updater 用 lastVersion
+    return String(json?.version || json?.lastVersion || "");
+  } catch {
+    return "";
+  }
+}
+
+/**
  * 探测 TeleAgent 客户端状态（不读取/解密凭据）。
  */
 export function probeTeleagentDesktop(deps = {}) {
@@ -620,7 +644,10 @@ export async function readTeleagentDesktopCredential(deps = {}) {
   // 2. 读 token.json → 解 encryptedToken → 拿 JWT + claims
   const fromToken = await readTokenFile(location, deps);
 
-  // 3. 组装最终凭据
+  // 3. 读客户端真实 appVersion（签名必需，版本不匹配直接 40104）
+  const clientAppVersion = await readClientAppVersion(location, deps);
+
+  // 4. 组装最终凭据
   const portalUserId = fromToken.portalUserId || extractUserIdFromSsoJwt(fromToken.ssoToken);
   const merged = {
     ssoToken: fromToken.ssoToken,
@@ -634,7 +661,8 @@ export async function readTeleagentDesktopCredential(deps = {}) {
     installId: fromToken.installId
       || deviceMeta?.installId
       || deriveDeviceIdentity(portalUserId).installId,
-    appVersion: fromToken.appVersion,
+    // appVersion：优先客户端 instance-marker.json → token.json 内嵌
+    appVersion: clientAppVersion || fromToken.appVersion,
     _claims: fromToken._claims,
   };
 
