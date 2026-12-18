@@ -192,6 +192,7 @@ import p189 from "./orcaterm.js";
 import p190 from "./quwork.js";
 import p191 from "./zcode-cn.js";
 import p192 from "./lobsterai.js";
+import p193 from "./teleagent.js";
 
 export default [
   p0,
@@ -387,4 +388,5 @@ export default [
   p190,
   p191,
   p192,
+  p193,
 ];
