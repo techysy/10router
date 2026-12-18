@@ -955,7 +955,7 @@ export default function OptimizerClient() {
           >
             <div className="space-y-4">
               <Field label={translate("Analyze Range")}>
-                <select className={inputClassName} value={historyRange} onChange={(event) => setHistoryRange(event.target.value)}>
+                <select className={`${inputClassName} w-auto min-w-[12rem] max-w-[18rem]`} value={historyRange} onChange={(event) => setHistoryRange(event.target.value)}>
                   {HISTORY_RANGES.map((item) => (
                     <option key={item.value} value={item.value}>{translate(item.label)}</option>
                   ))}
