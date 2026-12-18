@@ -672,8 +672,10 @@ function compareCandidates(left, right) {
     const rightScore = right.evaluation.score;
     // 双方分数都存在且不同，分高者排前。
     if (leftScore != null && rightScore != null && leftScore !== rightScore) return rightScore - leftScore;
-    // 单方有分数时，有分数者排前。
-    if (leftScore != null || rightScore != null) return rightScore != null ? -1 : 1;
+    // 单方有分数时，有分数者排前（两个方向都必须成立，否则比较器不满足反对称性，
+    // 无评分模型会因为排序输入顺序不同抢占已评分模型的供应商代表名额）。
+    if (leftScore == null && rightScore != null) return 1;
+    if (leftScore != null && rightScore == null) return -1;
   }
   // 分数缺失或旧能力模式下，比较目标能力证据等级。
   if (left.evaluation.evidenceRank !== right.evaluation.evidenceRank) {
@@ -793,6 +795,10 @@ function buildReason(candidate, targetCapability, rank) {
     evidenceLevel: evaluation.probePass ? "strong" : evaluation.reusedProbePass ? "reused_name" : evaluation.catalogSupported ? "catalog" : evaluation.source ? "assessment" : evaluation.traffic.available ? "traffic_auxiliary" : "none",
     latencyMs: evaluation.latencyMs,
     successRate: evaluation.traffic.successRate,
+    // 档位内没有评分（例如探针因限流熔断被跳过）的候选保留展示并标注。
+    unscored: Boolean(evaluation.unscored),
+    // 最近一次评估被上游限流：只用于排序提示和标注，不参与排除。
+    rateLimited: evaluation.status === "rate_limited",
     rationale,
     selectionReason: "",
   };
@@ -1189,7 +1195,9 @@ export function generateComboPreview(options = {}) {
   }
   // 按证据、成功率、延迟和原始顺序排序；sort 只作用于新建候选数组。
   candidates.sort(compareCandidates);
-  // 分数档位是唯一的分数过滤：fast 只收 70–79，advanced 只收 80+，auto 收 70+（高分优先）；低于 70 不进入任何档位。
+  // 分数档位是唯一的分数过滤：fast 只收 70–79，advanced 只收 80+，auto 收 70+（高分优先）。
+  // 无评分的模型不再整条剔除：探针可能因上游限流熔断被跳过而没有分数，
+  // 把“暂时没有分”当成“不可用”会让限流模型从所有档位永久消失。只标注并排在末尾。
   const tierRanges = { fast: [70, 80], advanced: [80, Infinity], auto: [70, Infinity] };
   const tier = typeof input.scoreTier === "string" ? input.scoreTier.toLowerCase() : "";
   if (Object.prototype.hasOwnProperty.call(tierRanges, tier)) {
@@ -1200,9 +1208,10 @@ export function generateComboPreview(options = {}) {
     for (const candidate of candidates) {
       // 分数统一取当前维度的评分；综合维度下就是综合分。
       const score = candidate.evaluation.score;
-      // 没有分数记录的模型无法证明达到档位，明确排除并记录原因。
+      // 没有分数记录的模型保留为候选并打标，不参与分数区间过滤。
       if (typeof score !== "number" || !Number.isFinite(score)) {
-        excluded.push({ model: candidate.id, reason: "no_score_for_tier" });
+        candidate.evaluation.unscored = true;
+        inTier.push(candidate);
         continue;
       }
       // 低于 70 或高于快速档上限的模型不进入该档。
@@ -1276,6 +1285,8 @@ export function generateComboPreview(options = {}) {
     if (evaluation.catalogSupported && evaluation.negativeStatus) riskTags.add(`catalog_assessment_conflict:${candidate.id}`);
     // 限流和超时不解释为永久无能力，但需要进入风险提示。
     if (["rate_limited", "timeout"].includes(evaluation.status)) riskTags.add(`${evaluation.status}:${candidate.id}`);
+    // 没有评分的候选保留在档位里，但需要明确标注，避免被误读为“已评分且合格”。
+    if (evaluation.unscored) riskTags.add(`unscored:${candidate.id}`);
   }
   // 生成默认名称，optimizer 前缀用于识别自动生成组合。
   const targetNamePart = (targetCapability || "combo").replace(/[^a-zA-Z0-9_-]+/g, "-") || "combo";
@@ -1307,6 +1318,9 @@ export function generateComboPreview(options = {}) {
     catalogOnlyModels: candidates.filter((candidate) => candidate.evaluation.catalogSupported && !candidate.evaluation.probePass && !candidate.evaluation.reusedProbePass).map((candidate) => candidate.id),
     trafficAssistedModels: candidates.filter((candidate) => candidate.evaluation.traffic.available).map((candidate) => candidate.id),
     unknownModels: candidates.filter((candidate) => !candidate.evaluation.probePass && !candidate.evaluation.catalogSupported && candidate.evaluation.status === "unknown").map((candidate) => candidate.id),
+    // 档位内无评分与被限流的候选单独暴露，供界面标注而不是隐性剔除。
+    unscoredModels: candidates.filter((candidate) => candidate.evaluation.unscored).map((candidate) => candidate.id),
+    rateLimitedModels: candidates.filter((candidate) => candidate.evaluation.status === "rate_limited").map((candidate) => candidate.id),
     statusCounts,
     excludedCount: excluded.length,
   };

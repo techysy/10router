@@ -76,21 +76,46 @@ describe("generateComboPreview 分数档位", () => {
     maxTotalModels: 16,
   });
 
-  it("快速档只收 70–79，高级档只收 80+，低于 70 与无评分都被排除", () => {
-    // 快速档只保留中档模型。
+  it("快速档只收 70–79，高级档只收 80+；低于 70 被排除，无评分保留并标注", () => {
+    // 快速档保留中档模型；无评分模型保留为候选（限流熔断跳过探针时不整条消失）。
     const fast = generateComboPreview(tierInput("fast"));
-    expect(fast.models).toEqual(["p/mid"]);
+    expect(fast.models).toEqual(["p/mid", "p/none"]);
     expect(fast.excluded).toEqual(expect.arrayContaining([
+      { model: "p/high", reason: "above_tier_max" },
       { model: "p/low", reason: "below_tier_min" },
-      { model: "p/none", reason: "no_score_for_tier" },
     ]));
-    // 高级档只保留高档模型，中档不能越界进入。
+    // 无评分候选带 unscored 标注，并排在已评分候选之后。
+    const unscored = fast.reasons.find((reason) => reason.model === "p/none");
+    expect(unscored.unscored).toBe(true);
+    expect(fast.evidenceSummary.unscoredModels).toEqual(["p/none"]);
+    // 高级档只保留高档模型，中档不能越界进入；无评分同样保留。
     const advanced = generateComboPreview(tierInput("advanced"));
-    expect(advanced.models).toEqual(["p/high"]);
+    expect(advanced.models).toEqual(["p/high", "p/none"]);
     expect(advanced.excluded).toContainEqual({ model: "p/mid", reason: "below_tier_min" });
-    // 自动档接受两档且高分优先。
+    // 自动档接受两档且高分优先；每供应商上限 2 只影响入选，不影响候选展示。
     const auto = generateComboPreview(tierInput("auto"));
     expect(auto.models).toEqual(["p/high", "p/mid"]);
+    expect(auto.excluded).toEqual([{ model: "p/low", reason: "below_tier_min" }]);
+    expect(auto.reasons.map((reason) => reason.model)).toEqual(["p/high", "p/mid", "p/none"]);
+  });
+
+  it("限流（rate_limited）只标注不排除", () => {
+    const input = {
+      ...tierInput("auto"),
+      models: ["p/limited", "p/ok"],
+      assessments: [
+        { model: "p/limited", capability: "text", status: "rate_limited", evidenceSource: "probe", assessedAt: "2026-12-18T00:00:00.000Z" },
+        { model: "p/ok", capability: "text", score: 88, assessedAt: "2026-12-18T00:00:00.000Z" },
+      ],
+    };
+    const preview = generateComboPreview(input);
+    // 限流模型不会出现在 excluded 里。
+    expect(preview.excluded).toEqual([]);
+    const limited = preview.reasons.find((reason) => reason.model === "p/limited");
+    expect(limited.rateLimited).toBe(true);
+    // 探针限流且无分 → 标注 unscored，仍然保留在候选列表。
+    expect(limited.unscored).toBe(true);
+    expect(preview.evidenceSummary.rateLimitedModels).toEqual(["p/limited"]);
   });
 
   it("两个档位都受每供应商上限和组合总数上限约束", () => {
