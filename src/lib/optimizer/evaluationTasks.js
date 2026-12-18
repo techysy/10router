@@ -123,6 +123,9 @@ async function executeEvaluationTask({ run, state, controller }) {
       settings,
       concurrency,
       retries,
+      // 跳过当前冷却中的供应商模型。
+      skipProviders: state.skipProviders,
+      modelProviderOf: state.modelProviderOf,
       // 取消由服务端 AbortController 触发，与客户端 HTTP 断连无关。
       signal: controller.signal,
       request: async (args) => {
@@ -233,6 +236,9 @@ export async function startEvaluationTask(options = {}) {
     startedAt,
     resumedFrom: options.resumedFrom || null,
     stoppedReason: null,
+    // 跳过当前冷却中的供应商模型；由调用方透传，在 runModelProbes 前置过滤。
+    skipProviders: Array.isArray(options.skipProviders) ? options.skipProviders : [],
+    modelProviderOf: typeof options.modelProviderOf === "function" ? options.modelProviderOf : null,
     completedModels: new Set(),
     resultCounts: new Map(),
     modelPassed: new Set(),
