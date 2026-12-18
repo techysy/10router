@@ -254,7 +254,9 @@ async function keychainPassword(deps) {
 
 /**
  * Windows DPAPI 解密（opencode 版）。
- * PowerShell 脚本从 stdin 读 base64，避免敏感信息出现在命令行 argv。
+ * 用 -EncodedCommand 彻底绕开多行脚本转义问题：
+ * PowerShell base64(UTF-16LE 编码的脚本) → -EncodedCommand 参数。
+ * 脚本从 stdin 读 base64，避免敏感信息出现在命令行 argv。
  */
 const DPAPI_SCRIPT = [
   "$ErrorActionPreference = 'Stop'",
@@ -264,10 +266,13 @@ const DPAPI_SCRIPT = [
   "  $clear = [System.Security.Cryptography.ProtectedData]::Unprotect($wrapped, $null, [System.Security.Cryptography.DataProtectionScope]::CurrentUser)",
   "  [Console]::Out.Write([Convert]::ToBase64String($clear))",
   "} catch {",
-  "  [Console]::Error.Write('DPAPI decryption failed')",
+  "  [Console]::Error.Write('DPAPI decryption failed: ' + $_.Exception.Message)",
   "  exit 1",
   "}",
 ].join("\n");
+
+// PowerShell -EncodedCommand 要求 UTF-16LE + base64
+const DPAPI_ENCODED = Buffer.from(DPAPI_SCRIPT, "utf16le").toString("base64");
 
 async function decryptDpapi(buffer, deps) {
   const b64 = Buffer.from(buffer).toString("base64");
@@ -277,17 +282,18 @@ async function decryptDpapi(buffer, deps) {
   );
   try {
     const runner = deps.runCommand || execFileAsync;
+    // -EncodedCommand 彻底绕开多行脚本转义
     const result = await runner(psPath,
-      ["-NoLogo", "-NoProfile", "-NonInteractive", "-Command", DPAPI_SCRIPT],
+      ["-NoLogo", "-NoProfile", "-NonInteractive", "-EncodedCommand", DPAPI_ENCODED],
       { input: b64, timeout: 15000, windowsHide: true },
     );
     const stdout = String(result?.stdout ?? "");
     const stderr = String(result?.stderr ?? "");
-    console.log("[DPAPI DEBUG] stdout=", stdout.slice(0, 80), "stderr=", stderr.slice(0, 80), "rc=", result?.code);
-    if (stderr.includes("DPAPI decryption failed")) throw new Error("DPAPI PowerShell script failed: " + stderr);
+    if (stderr.includes("DPAPI decryption failed")) throw new Error("PowerShell script error: " + stderr.trim());
+    if (!stdout.trim()) throw new Error("DPAPI returned empty stdout, stderr=" + stderr.trim());
     return Buffer.from(stdout.trim(), "base64");
   } catch (e) {
-    console.error("[DPAPI DEBUG] exception:", e.message);
+    console.error("[DPAPI FAIL]", e.message?.slice(0, 200));
     throw e;
   }
 }
