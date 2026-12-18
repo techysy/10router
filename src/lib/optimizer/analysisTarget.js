@@ -89,15 +89,43 @@ export function expandComboToCandidates({ comboName, combos = [], availableModel
   const stats = { total: 0, skipped: 0, expandedNested: false };
   expandMembers({ combo, combosByName, availableModels, isDisabled, depth: 0, seen: new Set(), out, stats });
   const capped = out.slice(0, maxCandidates);
-  if (out.length > capped.length) stats.skipped += out.length - capped.length;
-  if (!capped.length) return { ok: false, reason: "combo_no_usable_members", candidates: [], combo, skipped: stats.skipped, expandedNested: stats.expandedNested };
+  // 超过候选上限的成员单独计数：不能并入 skipped，否则会把上限截断误报成禁用/不可路由。
+  const truncated = out.length - capped.length;
+  if (!capped.length) return { ok: false, reason: "combo_no_usable_members", candidates: [], combo, skipped: stats.skipped, truncated: 0, expandedNested: stats.expandedNested };
   return {
     ok: true,
     candidates: capped,
     combo,
     comboUpdatedAt: combo.updatedAt || null,
     skipped: stats.skipped,
+    truncated,
     expandedNested: stats.expandedNested,
+  };
+}
+
+// 读取上一次保存的组合候选链；来源不是同名组合、链首为空时返回 null。
+function savedComboChain({ previous, comboName, combosByName, maxCandidates }) {
+  if (!previous || typeof previous !== "object") return null;
+  const previousSource = previous.source && typeof previous.source === "object" ? previous.source : null;
+  if (previousSource?.type !== "combo") return null;
+  const previousComboName = String(previousSource.comboName || "").trim();
+  if (previousComboName !== comboName) return null;
+  const previousModel = typeof previous.model === "string" ? previous.model.trim() : "";
+  // 旧配置把组合名写在 model 里时没有可复用的具体模型链，交给组合展开。
+  if (!previousModel || combosByName.has(previousModel)) return null;
+  const previousFallback = Array.isArray(previous.fallbackOrder)
+    ? [...new Set(previous.fallbackOrder.filter((item) => typeof item === "string" && item.trim()).map((item) => item.trim()))]
+      .filter((item) => item !== previousModel)
+      .slice(0, maxCandidates - 1)
+    : [];
+  return {
+    model: previousModel,
+    fallbackOrder: previousFallback,
+    source: {
+      type: "combo",
+      comboName,
+      comboUpdatedAt: typeof previousSource.comboUpdatedAt === "string" && previousSource.comboUpdatedAt ? previousSource.comboUpdatedAt : null,
+    },
   };
 }
 
@@ -111,7 +139,7 @@ export function describeComboSource({ source, combos = [] } = {}) {
 }
 
 // 保存时解析分析目标：组合展开成具体模型链，单模型保持原样。
-export function resolveAnalysisTarget({ analysisModel, combos = [], availableModels, isDisabled, maxCandidates = ANALYSIS_MAX_CANDIDATES } = {}) {
+export function resolveAnalysisTarget({ analysisModel, previousAnalysisModel, combos = [], availableModels, isDisabled, maxCandidates = ANALYSIS_MAX_CANDIDATES } = {}) {
   const input = analysisModel && typeof analysisModel === "object" ? analysisModel : {};
   const model = typeof input.model === "string" ? input.model.trim() : "";
   const fallbackOrder = Array.isArray(input.fallbackOrder)
@@ -131,10 +159,25 @@ export function resolveAnalysisTarget({ analysisModel, combos = [], availableMod
     maxOutputTokens: input.maxOutputTokens,
   };
   if (comboName) {
+    const combo = combosByName.get(comboName);
+    if (!combo) return { ok: false, error: "combo_not_found", comboName };
+    // 已保存过同名组合链时：除非本次保存来自“同步最新成员”，否则原样保留旧链。
+    const saved = savedComboChain({ previous: previousAnalysisModel, comboName, combosByName, maxCandidates });
+    if (saved) {
+      const snapshotMatches = !!(source?.comboUpdatedAt && combo.updatedAt && source.comboUpdatedAt === combo.updatedAt);
+      const sameChain = model === saved.model
+        && fallbackOrder.length === saved.fallbackOrder.length
+        && fallbackOrder.every((item, index) => item === saved.fallbackOrder[index]);
+      // 无关设置保存（快照仍是旧版本）或本次没有改链：保留旧链与旧版本快照，只更新预算。
+      if (!snapshotMatches || sameChain) {
+        return { ok: true, outdated: !snapshotMatches, analysisModel: { ...saved, ...budgets } };
+      }
+    }
     const expanded = expandComboToCandidates({ comboName, combos, availableModels, isDisabled, maxCandidates });
     if (!expanded.ok) return { ok: false, error: expanded.reason, comboName };
     return {
       ok: true,
+      outdated: false,
       analysisModel: {
         model: expanded.candidates[0],
         fallbackOrder: expanded.candidates.slice(1),
@@ -145,12 +188,12 @@ export function resolveAnalysisTarget({ analysisModel, combos = [], availableMod
       expandedNested: expanded.expandedNested,
     };
   }
-  // 单模型：主模型 + 用户手填的备用链（去重、去主模型、最多 5 个）。
+  // 单模型目标只试一个模型：备用链一律清空，避免从组合切回模型后残留旧候选链。
   return {
     ok: true,
     analysisModel: {
       model,
-      fallbackOrder: fallbackOrder.filter((item) => item !== model).slice(0, maxCandidates - 1),
+      fallbackOrder: [],
       source: { type: "model" },
       ...budgets,
     },

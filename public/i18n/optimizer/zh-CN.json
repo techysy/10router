@@ -727,6 +727,7 @@
   "Primary": "主",
   "Fallback": "备",
   "Disabled or unroutable members are skipped.": "已禁用或不可路由的成员会自动跳过。",
+  "At most {max} candidates are kept; members from the {next}th onward are truncated.": "最多保留 {max} 个候选，从第 {next} 个起被截断。",
   "Nested combos are expanded to concrete models.": "嵌套组合会展开为具体模型。",
   "Max attempts": "最多尝试",
   "Per-attempt timeout": "单次超时",

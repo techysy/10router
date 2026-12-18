@@ -7,6 +7,7 @@ import { ANALYSIS_BUDGET_DEFAULTS } from "@/lib/optimizer/analysisTarget.js";
 export const DEFAULT_ANALYSIS_TIMEOUT_MS = ANALYSIS_BUDGET_DEFAULTS.timeoutMs;
 
 // 解析分析模型候选顺序：主模型优先，其后为去重后的 fallbackOrder，最多 5 个。
+// source.type === "model" 表示单模型目标，只尝试主模型，不展开备用链。
 export function resolveAnalysisCandidates(config = {}, fallbackModel = "") {
   // 候选列表。
   const list = [];
@@ -14,8 +15,10 @@ export function resolveAnalysisCandidates(config = {}, fallbackModel = "") {
   const primary = config?.model || config?.routerModel || fallbackModel;
   // 主模型存在时先加入。
   if (typeof primary === "string" && primary.trim()) list.push(primary.trim());
+  // 单模型目标不追加备用链，避免残留候选链让运行时多试其它模型。
+  const fallback = config?.source?.type === "model" ? [] : (Array.isArray(config?.fallbackOrder) ? config.fallbackOrder : []);
   // 追加 fallback 列表并去重。
-  for (const item of Array.isArray(config?.fallbackOrder) ? config.fallbackOrder : []) {
+  for (const item of fallback) {
     // 非字符串或空串跳过。
     if (typeof item !== "string" || !item.trim()) continue;
     // 已存在则不重复追加。
