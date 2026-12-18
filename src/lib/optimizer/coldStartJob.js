@@ -402,6 +402,8 @@ async function processColdStartJob({ jobId, params, options, deps, nowIso }) {
     // 运行中进度：已处理签名组 / 待处理签名组总数，供前端轮询展示。
     stats.total = pendingGroups.length;
     stats.processed = 0;
+    // 先写入一次 0/总数，避免任务刚启动时界面显示 0/0。
+    await Promise.resolve(deps.updateAnalysisJob(jobId, { stats: { ...stats } })).catch(() => null);
     // 逐个签名组处理。
     for (const [groupIndex, group] of pendingGroups.entries()) {
       stats.processed = groupIndex;

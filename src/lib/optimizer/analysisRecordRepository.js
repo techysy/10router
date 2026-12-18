@@ -109,6 +109,14 @@ function buildWhere(filters = {}) {
       params.push(String(filters[key]));
     }
   }
+  // 多值结果过滤：页面的汇总 chip 一次可能对应多个 result。
+  const results = Array.isArray(filters.results)
+    ? filters.results.map((item) => String(item || "").trim()).filter(Boolean)
+    : [];
+  if (results.length) {
+    where.push(`result IN (${results.map(() => "?").join(", ")})`);
+    params.push(...results);
+  }
   // 返回 WHERE 片段与参数。
   return { clause: where.length ? `WHERE ${where.join(" AND ")}` : "", params };
 }
@@ -160,4 +168,15 @@ export async function summarizeAnalysisRecords(filters = {}) {
   const rows = db.all(`SELECT result, COUNT(*) AS count FROM optimizerAnalysisRecords ${clause} GROUP BY result`, params);
   // 转成对象。
   return Object.fromEntries(rows.map((row) => [row.result, Number(row.count) || 0]));
+}
+
+// 清空分析记录：只删 optimizerAnalysisRecords，不触碰规则、事件、任务与设置。
+export async function clearAnalysisRecords(filters = {}) {
+  // 获取数据库适配器。
+  const db = await getAdapter();
+  // 构造与列表一致的条件，支持“清空筛选结果”。
+  const { clause, params } = buildWhere(filters);
+  // 执行删除并返回受影响行数。
+  const result = db.run(`DELETE FROM optimizerAnalysisRecords ${clause}`, params);
+  return Number(result?.changes) || 0;
 }

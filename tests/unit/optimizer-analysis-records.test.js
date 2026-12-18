@@ -110,6 +110,25 @@ describe("analysisRecordRepository", () => {
     expect(legacy.attempts).toEqual([]);
   }, 30000);
 
+  it("results 多值过滤与 clearAnalysisRecords 只删分析记录", async () => {
+    const repo = await import("@/lib/optimizer/analysisRecordRepository.js");
+    await repo.insertAnalysisRecords([
+      record({ signature: "a", result: "rule_created" }),
+      record({ signature: "b", result: "skipped_duplicate" }),
+      record({ signature: "c", result: "skipped_not_error", source: "history" }),
+      record({ signature: "d", result: "skipped_existing_rule", source: "history" }),
+    ]);
+    // 汇总 chip 对应的多值过滤。
+    expect(await repo.listAnalysisRecords({ results: ["rule_created", "skipped_duplicate"] })).toHaveLength(2);
+    expect(await repo.countAnalysisRecords({ results: ["rule_created", "skipped_duplicate"] })).toBe(2);
+    // 按筛选清空：只删 source=history 的两条。
+    expect(await repo.clearAnalysisRecords({ source: "history" })).toBe(2);
+    expect(await repo.countAnalysisRecords({})).toBe(2);
+    // 无筛选清空剩余记录。
+    expect(await repo.clearAnalysisRecords({})).toBe(2);
+    expect(await repo.countAnalysisRecords({})).toBe(0);
+  }, 30000);
+
   it("无记录时返回空数组与 0", async () => {
     // 导入仓储。
     const repo = await import("@/lib/optimizer/analysisRecordRepository.js");
