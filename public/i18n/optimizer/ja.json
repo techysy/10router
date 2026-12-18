@@ -842,5 +842,20 @@
   "Descending": "降順",
   "Log window: {window} · newest log line: {newest}": "ログ範囲：{window} · 最新のログ行：{newest}",
   "No archived log lines yet; only the live console buffer is used.": "アーカイブされたログがまだないため、現在のプロセスのリアルタイムコンソールバッファのみを使用します。",
-  "The newest log line ({newest}) is earlier than the window start ({start}); this window has no historical signals. Live rate-limit state is still merged.": "最新のログ行（{newest}）が範囲の開始時刻（{start}）より前のため、この範囲には履歴シグナルがありません。リアルタイムのレート制限状態は引き続き統合されます。"
+  "The newest log line ({newest}) is earlier than the window start ({start}); this window has no historical signals. Live rate-limit state is still merged.": "最新のログ行（{newest}）が範囲の開始時刻（{start}）より前のため、この範囲には履歴シグナルがありません。リアルタイムのレート制限状態は引き続き統合されます。",
+  "The AI master switch controls real-time error rule parsing and temporary AI actions. Automatic log analysis has been removed; history logs are analyzed only when you start a job manually on the rule engine page.": "AI マスタースイッチはリアルタイムのエラー規則解析と一時的な AI アクションを制御します。自動ログ解析は削除されました。履歴ログはルール画面で手動でジョブを開始した場合のみ解析されます。",
+  "AI rules on": "AI ルールはオン",
+  "AI rules off": "AI ルールはオフ",
+  "Manual history analysis only": "手動の履歴分析のみ",
+  "When on, a real-time error that matches no template or rule may be sent to AI and its result written back immediately. When off, only local templates and rules run.": "オンの場合、テンプレートやルールに一致しないリアルタイムエラーを AI に送り、結果を即時反映します。オフの場合はローカルのテンプレートとルールのみ実行します。",
+  "Used only when a real-time error does not match any template or rule, and by manual history analysis. With no AI model configured, only local rules run and no tokens are consumed.": "リアルタイムエラーがテンプレートやルールに一致しない場合と、手動の履歴分析でのみ使用されます。AI モデル未設定時はローカルルールのみで、token を消費しません。",
+  "Active rules": "有効なルール",
+  "Matched before each request; expired rules restore automatically": "各リクエスト前に照合し、期限切れのルールは自動的に復元されます",
+  "History Analysis": "履歴分析",
+  "History logs are no longer analyzed on a schedule or from this page. Open the rule engine and start a manual analysis job; errors are filtered, deduplicated, matched against existing rules, and only unmatched signatures are sent to AI.": "履歴ログは定時分析されず、このページでも分析されません。ルール画面で手動で分析ジョブを開始してください。エラーを絞り込み、重複を除き、既存ルールと照合し、未一致の署名のみ AI に送ります。",
+  "Real-time rule matching, manual history analysis and rule lifecycle management.": "リアルタイムのルール照合、手動の履歴分析、ルールのライフサイクル管理。",
+  "Template rules": "テンプレートルール",
+  "AI rules": "AI ルール",
+  "Cooldown rules": "クールダウンルール",
+  "Chronic rate-limit cooldown calibration": "慢性的なレート制限のクールダウン調整"
 }
