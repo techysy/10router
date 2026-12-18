@@ -86,6 +86,11 @@ const RUN_STATUS = {
   interrupted: { label: "Interrupted", tone: "red" },
 };
 
+// 判断运行是否由用户暂停：status=interrupted 且 statusReason=paused。
+function isPausedRun(run) {
+  return run?.status === "interrupted" && run?.stats?.statusReason === "paused";
+}
+
 // 组合生成排除原因：把后端的机器码翻成界面可读文案。
 const EXCLUSION_REASON_LABELS = {
   below_tier_min: "Below tier minimum",
@@ -1163,9 +1168,23 @@ export default function ModelToolsClient() {
     }
   };
 
+  // 暂停后台评估：不再领取新模型，当前在途模型完成后落库为 paused。
+  const pauseEvaluationTask = async (run) => {
+    // 优先使用日志行传入的 runId，其次当前活动任务。
+    const runId = run?.id || evaluationTask?.runId;
+    if (!runId) return;
+    try {
+      await request(`/api/optimizer/runs/${encodeURIComponent(runId)}/pause`, { method: "POST" });
+      notify("info", translate("Pausing after the current model…"));
+    } catch (error) {
+      addProbeError({ code: "pause_failed", message: error.message, models: [] });
+    }
+  };
+
   // 取消后台评估。
-  const cancelEvaluationTask = async () => {
-    const runId = evaluationTask?.runId;
+  const cancelEvaluationTask = async (run) => {
+    // 优先使用日志行传入的 runId，其次当前活动任务。
+    const runId = run?.id || evaluationTask?.runId;
     if (!runId) return;
     try {
       await request(`/api/optimizer/runs/${encodeURIComponent(runId)}/cancel`, { method: "POST" });
@@ -1537,7 +1556,12 @@ export default function ModelToolsClient() {
         if (run.status === "completed") {
           notify("success", `${translate("Evaluation complete")}: ${next.done}/${next.total}${next.skipped ? ` · ${translate("skipped")} ${next.skipped}` : ""}`);
         } else if (run.status === "interrupted") {
-          notify("warning", translateTemplate("Evaluation interrupted: {done}/{total}; {count} remaining", { done: next.done, total: next.total, count: next.pending.length }));
+          // 暂停与取消共用 interrupted 状态，通过 statusReason 区分提示。
+          if (run.stats?.statusReason === "paused") {
+            notify("warning", translateTemplate("Evaluation paused: {done}/{total}; {count} remaining", { done: next.done, total: next.total, count: next.pending.length }));
+          } else {
+            notify("warning", translateTemplate("Evaluation interrupted: {done}/{total}; {count} remaining", { done: next.done, total: next.total, count: next.pending.length }));
+          }
         } else {
           notify("error", translate("Evaluation failed"), run.error || run.summary || "");
         }
@@ -1775,7 +1799,10 @@ export default function ModelToolsClient() {
               </span>
             ) : null}
             {evaluationTask?.status === "running" || evaluationTask?.status === "starting" ? (
-              <Button size="sm" variant="ghost" onClick={cancelEvaluationTask}>{translate("Cancel")}</Button>
+              <>
+                <Button size="sm" variant="outline" onClick={() => pauseEvaluationTask()}>{translate("Pause")}</Button>
+                <Button size="sm" variant="ghost" onClick={() => cancelEvaluationTask()}>{translate("Cancel")}</Button>
+              </>
             ) : null}
             {(!evaluationTask || (evaluationTask.status !== "running" && evaluationTask.status !== "starting")) && latestBackgroundEvaluationRun && latestBackgroundEvaluationRun.status !== "running" ? (
               <span className="flex flex-wrap items-center gap-2 text-[11px] text-text-muted">
@@ -2281,6 +2308,7 @@ export default function ModelToolsClient() {
           detailLoading={logDetailLoading}
           onOpen={openLogDetail}
           onResume={resumeEvaluationRun}
+          onPause={pauseEvaluationTask}
           onCancel={cancelEvaluationTask}
           onDelete={deleteRun}
           onClear={() => clearRuns("evaluation")}
@@ -2467,14 +2495,21 @@ function AdapterDefaultsPanel({ capability, models, selected, onChange, onEditSc
 }
 
 // 可达性测试日志。
-function ReachabilityLogsPanel({ runs, statusFilter, onStatusFilter, openRunId, detail, detailLoading, onOpen, onResume, onCancel, onDelete, onClear, busy }) {
-  const filtered = useMemo(() => runs.filter((run) => !statusFilter || run.status === statusFilter), [runs, statusFilter]);
+function ReachabilityLogsPanel({ runs, statusFilter, onStatusFilter, openRunId, detail, detailLoading, onOpen, onResume, onPause, onCancel, onDelete, onClear, busy }) {
+  // 状态过滤同时区分继续的 paused 与取消的 interrupted。
+  const filtered = useMemo(() => runs.filter((run) => {
+    if (!statusFilter) return true;
+    if (statusFilter === "paused") return isPausedRun(run);
+    if (statusFilter === "interrupted") return run.status === "interrupted" && !isPausedRun(run);
+    return run.status === statusFilter;
+  }), [runs, statusFilter]);
   const statuses = [
     { value: "", label: "All statuses" },
     { value: "running", label: "Running" },
     { value: "completed", label: "Completed" },
     { value: "failed", label: "Failed" },
     { value: "interrupted", label: "Interrupted" },
+    { value: "paused", label: "Paused" },
   ];
   return (
     <CollapsibleCard
@@ -2498,7 +2533,8 @@ function ReachabilityLogsPanel({ runs, statusFilter, onStatusFilter, openRunId, 
         <ul className="space-y-2">
           {filtered.map((run) => {
             const task = evaluationTaskFromRun(run);
-            const status = RUN_STATUS[run.status] || { label: run.status, tone: "neutral" };
+            const pausedRun = isPausedRun(run);
+            const status = pausedRun ? { label: "Paused", tone: "amber" } : (RUN_STATUS[run.status] || { label: run.status, tone: "neutral" });
             const trigger = run.stats?.mode === "all" ? "Probe all models" : "Evaluate selected models";
             const open = openRunId === run.id;
             return (
@@ -2514,6 +2550,7 @@ function ReachabilityLogsPanel({ runs, statusFilter, onStatusFilter, openRunId, 
                     <button type="button" className="text-brand-500 hover:underline" onClick={() => (open ? onOpen("") : onOpen(run.id))}>
                       {open ? translate("Hide details") : translate("Run details")}
                     </button>
+                    {run.status === "running" ? <button type="button" className="text-text-main hover:underline" onClick={() => onPause(run)}>{translate("Pause")}</button> : null}
                     {run.status === "running" ? <button type="button" className="text-text-muted hover:text-text-main" onClick={() => onCancel(run)}>{translate("Cancel")}</button> : null}
                     {run.status !== "running" && Array.isArray(run.stats?.pending) && run.stats.pending.length ? (
                       <button type="button" className="text-brand-500 hover:underline disabled:opacity-40" disabled={Boolean(busy)} onClick={() => onResume(run)}>{translate("Continue unfinished models")}</button>

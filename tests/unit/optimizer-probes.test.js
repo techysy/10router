@@ -42,6 +42,23 @@ describe("optimizer probes", () => {
     expect(request).toHaveBeenCalledTimes(2);
   });
 
+  it("暂停回调返回 true 时不再领取后续模型并标记暂停", async () => {
+    // 第一次请求完成后暂停。
+    const request = vi.fn(async () => text("OPTIMIZER_OK"));
+    // 执行两个模型，首个完成后 shouldPause 变真。
+    const result = await runModelProbes({
+      models: ["p/a", "p/b"],
+      capabilities: ["text"],
+      settings: { probeMaxModelsPerRun: 12 },
+      request,
+      shouldPause: () => request.mock.calls.length >= 1,
+    });
+    // 只请求了第一个模型。
+    expect(request).toHaveBeenCalledTimes(1);
+    // 停止原因标记 paused。
+    expect(result.stoppedReason).toBe("paused");
+  });
+
   it("超过单次模型上限的条目只记录跳过", async () => {
     const request = vi.fn(async () => text("OPTIMIZER_OK"));
     const result = await runModelProbes({ models: ["p/a", "p/b"], capabilities: ["text"], settings: { probeMaxModelsPerRun: 1 }, request });
