@@ -1,8 +1,10 @@
 # TeleAgent 接入独立验收报告
 
 - 分支：`local/optimizer-v1.8.7-new`
-- 验收提交：`1a53ca0e`（TeleAgent 接入完成后的最新提交）
-- 对照基线：`48064f84`（《TeleAgent 双路径接入实施方案》落库提交）
+- **第二轮复验提交：`a43cc014`**（修复提交，2026-12-18）
+- 推送时远端已前进到 `0314432`；`a43cc014..0314432` 的 17 个文件差异不涉及 `teleagent`、`errorRedaction`、`/v1/models`、`connectionsRepo`，本轮结论仍适用
+- 第一轮验收提交：`1a53ca0e`（保留原始结论作对照）
+- 对照基线：`48064f84`（第一轮；当前仓库为单提交快照，已无该对象，第二轮改按修复项回归）
 - 需求依据：[requirements-teleagent-provider.md](./requirements-teleagent-provider.md)
 - 设计依据：[design-teleagent-provider.md](./design-teleagent-provider.md)
 - 实施方案：[implementation-teleagent-provider.md](./implementation-teleagent-provider.md)
@@ -12,7 +14,84 @@
 
 ---
 
-## 1. 结论
+## 0. 第二轮复验结论（a43cc014）
+
+本轮只验修复项，不重复第一轮已通过的门户签到/迁移/加密主干。代码层面结论：**第一轮可判定的向导、风险同意、错误脱敏、默认模型启用、纯门户降级均已修复通过；剩余只有必须真机验证的 5 项，不计失败。**
+
+### 0.1 五个重点逐项
+
+| # | 复验项 | 结论 | 证据 |
+|---|---|---|---|
+| 1 | 错误响应不再残留 token；200 JSON/SSE 不被误改 | **通过** | 统一出口 [errorRedaction.js](../../src/sse/services/errorRedaction.js#L127-L154) 被 [chat.js](../../src/sse/handlers/chat.js#L53-L58) 及 9 个多模态 handler 包裹；实测 `operationToken/operToken/accessToken/JWT/Cookie/apiKey/Authorization` 全部掩码；200 JSON 返回同一 Response，SSE 正常正文原样、仅 error 事件掩码 |
+| 2 | `commit` 缺/旧 `riskNotice` 返回 400；`session-capture` 留痕 | **通过（commit）／通过（经 capture-init 的 session-capture）** | 实测无 riskNotice=400、旧版本=400、正确版本=200；`session-capture` 回写 `riskNotice{version,agreedAt,source}`。裸 `session-capture` 不经 capture-init 仍无留痕（见 0.4 残留） |
+| 3 | 向导风险置灰、B probe 置灰/重新检测、失败一键切换、5/10/15 分钟超时、书签 10 分钟 | **通过（代码+浏览器）／超时未实等** | 未勾风险时 A/B 均 `disabled` 且 `opacity-50`；B 在 Linux 显示“未安装/不支持”+原因+“重新检测”且禁用；错误区有“改用浏览器登录/改用从本机客户端读取/粘贴凭据”；`armTimer` 为 A 5 分钟、书签 10 分钟、B 15 秒；书签页实测“10 分钟有效” |
+| 4 | 新连接模型默认启用；纯门户 `chatEnabled=false`、不进 `/v1/models`、聊天 `TELEAGENT_SSO_MISSING` | **通过（前两项）／部分通过（聊天错误码）** | 新 SSO 连接后 `/v1/models` 立即返回 5 个 teleagent 模型；纯门户连接 `chatEnabled=false`、删除 SSO 连接后 `/v1/models` 为 0；聊天返回 401 且正文含 `TELEAGENT_SSO_MISSING`，但 JSON `error.code` 仍是 `invalid_api_key`（见 0.4 残留） |
+| 5 | 真实签名/模型 id、Keychain/DPAPI、桌面壳 sessionPool、CDP 真窗口、网关 apiKey 被上游接受 | **需真机，不判失败** | 沙箱无真实账号/桌面系统/上游 key；本轮只验到代码路径与错误分支 |
+
+### 0.2 本轮复跑
+
+- 定向：`17` 个 TeleAgent 相关测试文件、`129` 条用例全部通过。
+- 全量：`8740` 条 / `39` 失败。失败集中在 translator、live 网络、cursor 自动导入、db 并发等既有模块，**没有一条 TeleAgent 或 errorRedaction 用例失败**；当前快照无 `48064f84` 基线对象，故未做该 commit 的差集。
+- `npm run check:open-sse`：PASS；`npm run build`：PASS（`next build` 编译成功，postbuild 资源复制完成）。
+
+### 0.3 浏览器复测截图
+
+- [未勾风险：A/B 置灰，B 显示不支持与重新检测](./assets/teleagent-acceptance/02-choose-no-risk.png)
+- [勾选风险后：A 可点，B 仍因平台不支持而置灰](./assets/teleagent-acceptance/03-b-unsupported.png)
+- [高级书签：10 分钟有效](./assets/teleagent-acceptance/05-bookmark-10min.png)
+
+### 0.4 本轮剩余残留（不阻塞“代码层面通过”，但需记录）
+
+1. **纯门户聊天错误码未透传**：响应正文含 `TELEAGENT_SSO_MISSING`，但 `error.code` 是 `invalid_api_key`；按“错误码必须为 TELEAGENT_SSO_MISSING”的严格口径只算部分通过。
+2. **裸 `session-capture` 无留痕**：必须先经 `capture-init` 携带 riskNotice；直接 POST 且不带 captureId 时能创建无 `riskNotice` 的连接（需要本机 CLI token）。
+3. **风险勾选跨关闭保留**：勾选 → 关闭 → 重开仍为选中；服务端每次仍要求新的 `agreedAt`，安全上不构成绕过，但“第二条连接重新确认”的 UX 仍不彻底。
+4. **B 路径直接落库**：`desktop/import` 仍是读取成功后立即 upsert，没有第一轮报告里的“stash → 复核 → commit”；本轮用户未要求改，保留记录。
+5. **未声明端点仍未门禁**：`imageGeneration` 仍按 provider 取凭据，没有按 `serviceKinds` 拦截；第一轮 `/v1/images/generations` 走到 teleagent 聊天执行器的问题未在本次修复范围内复核。
+
+### 0.5 关键实测输出
+
+```text
+POST /api/oauth/teleagent/commit  (无 riskNotice)
+→ 400 {"code":"TELEAGENT_RISK_NOTICE_REQUIRED", ...}
+
+POST /api/oauth/teleagent/commit  (riskNotice.version=teleagent-risk-2020-01-01)
+→ 400 同上
+
+POST /api/oauth/teleagent/commit  (当前版本 + agreedAt)
+→ 200 {created:true, connection:{chatEnabled:true,
+       riskNotice:{version:"teleagent-risk-2026-12-18.1",source:"paste"}, ...}}
+
+GET /v1/models  (刚连接完，未手工启用)
+→ teleagent/chat-pro, chat-flagship, chat-flash, chat-lite, chat-nano
+
+POST commit 纯门户（operationToken，无 SSO）
+→ 200 {chatEnabled:false, hasSso:false, riskNotice:{...}}
+删掉唯一 SSO 连接后 GET /v1/models → teleagent 数量 0
+POST /v1/chat/completions → 401，正文含 TELEAGENT_SSO_MISSING，error.code=invalid_api_key
+
+POST /api/oauth/teleagent/capture-init（带 riskNotice）→ captureId，TTL 10 分钟
+POST /api/oauth/teleagent/session-capture → 200 riskNotice.source="browser-session"
+
+redactSecrets(...)
+→ operationToken=***; operToken=***; accessToken=***; Cookie: ***;
+   apiKey=***; Authorization: *** ***
+200 JSON 包装前后为同一 Response；SSE 正常 delta 原样，仅 error 事件掩码
+```
+
+### 0.6 ACC 变化（相对第一轮）
+
+| 编号 | 第一轮 | 第二轮 |
+|---|---|---|
+| ACC-TA-001/006 | 部分通过/不通过 | 001 聊天模型与默认启用通过（未声明端点仍按第一轮记不通过）；006 通过 |
+| ACC-TA-002/013/018/020/021 | 不通过 | 通过（置灰、原因、重检测、一键切换、超时、风险强制） |
+| ACC-TA-011 | 不通过 | 通过（服务端 400 + `riskNotice` 留痕） |
+| ACC-TA-012 | 部分通过 | 通过（统一错误脱敏；裸 session-capture 见 0.4） |
+| ACC-TA-007/010/014/016/017 | 无法验证 | **需真机**（不判失败） |
+| ACC-TA-003/005/008/009 | 部分/不通过 | 003/005 通过；008 目录刷新入口仍缺；009 402/封禁持久化未在本轮重点内重验 |
+
+---
+
+## 1. 第一轮结论（保留作对照）
 
 **当前不能判定 TeleAgent 聊天“可用”。**
 
@@ -52,7 +131,9 @@
 
 ---
 
-## 3. 需求与验收项逐条判定
+## 3. 需求与验收项逐条判定（第一轮 1a53ca0e）
+
+> 本节保留第一轮判定；已修复项以 §0 的第二轮结论为准。
 
 判定口径：**通过** = 有代码/测试/实测证据且符合需求；**不通过** = 实现与需求/设计冲突或关键判定缺失；**无法验证** = 需要真实账号/系统/环境，报告明确写出缺什么。
 
@@ -213,20 +294,20 @@
 
 ```bash
 cd tests && npx vitest run \
-  unit/teleagent-signing.test.js unit/teleagent-errors.test.js unit/teleagent-rate-limit.test.js \
-  unit/teleagent-identity.test.js unit/teleagent-credential.test.js unit/teleagent-desktop.test.js \
-  unit/teleagent-commit-route.test.js unit/teleagent-session-capture.test.js unit/teleagent-capture-store.test.js \
-  unit/migration-015-teleagent-credentials.test.js unit/providers-route-secret-stripping.test.js \
-  unit/teleagent-checkin.test.js unit/teleagent-checkin-route.test.js
+  unit/teleagent-*.test.js \
+  unit/migration-015-teleagent-credentials.test.js \
+  unit/providers-route-secret-stripping.test.js
 ```
 
-结果：**13 个文件、93 条用例全部通过**（5.29s）。
+结果：第二轮（a43cc014）执行 `unit/teleagent-*.test.js` + 迁移 015 + provider 脱敏，**17 个文件、129 条用例全部通过**（6.48s）。第一轮为 13 文件 93 条。
 
 注意：这些用例由本次接入同批提交，能证明实现自洽，但不能替代真实上游验收；签名 fixture 是测试内独立 HMAC 参考实现，不是真实抓包。
 
 ### 4.3 全量测试与基线对照
 
-同一份 `tests/` 依赖，在 HEAD 与独立 worktree（`git worktree add /tmp/10router-base 48064f84`）各跑一次：
+> 第二轮说明：仓库已重置为单提交快照（`a43cc014` 为根提交），`48064f84` 对象不存在，因此无法再做该 commit 的 worktree 差集；下表保留第一轮对照，第二轮只给绝对结果。
+
+第一轮：同一份 `tests/` 依赖，在 HEAD 与独立 worktree（`git worktree add /tmp/10router-base 48064f84`）各跑一次：
 
 | 指标 | HEAD `1a53ca0e` | 基线 `48064f84` |
 |---|---|---|
@@ -251,6 +332,8 @@ cd tests && npx vitest run \
 
 **结论：TeleAgent 的 92 条新增测试全部通过；没有由 TeleAgent 引入的全量新增失败。** 但仓库回归闸门自身需要更新基线，否则会持续误报。
 
+**第二轮（a43cc014）全量：** `8740` 条 / `39` 失败。与第一轮不是同一棵测试树（快照重建，增加 57 条），因此不宣称“新增 1 条失败”；可确认的是 39 条失败中没有 TeleAgent 测试、没有 `teleagent-error-redaction`、没有 `providers-route-secret-stripping`，失败集中在既有 translator/live 网络/cursor/db 并发等模块。为避免 4 worker 下的 `ERR_IPC_CHANNEL_CLOSED`，第二轮用 `--maxWorkers=1` 单 worker 跑完。
+
 ### 4.4 `npm run build`
 
 ```text
@@ -264,6 +347,8 @@ cd tests && npx vitest run \
 ```
 
 `BUILD_EXIT:0`，生产构建通过；TeleAgent 详情页为动态路由（`ƒ /dashboard/providers/[id]`）。
+
+第二轮（a43cc014）复跑同样 `BUILD_EXIT:0`：`✓ Compiled successfully`，`postbuild` 的 standalone 资源复制全部完成。
 
 ---
 
@@ -294,7 +379,7 @@ cd tests && npx vitest run \
 | 私钥/令牌写入日志 | 未发现 | TeleAgent 新服务/路由/执行器无 `console.*`/`log.*` 打印 token；`proxyFetch` 调试只打印 URL 与 body 长度 |
 | `providerConnections.data` 加密 | 通过 | §5：DB 文件无明文，字段 `enc:v1:` |
 | `GET /api/providers` / `[id]` 脱敏 | 通过 | `portalToken/operToken` 删除，只回 `hasTeleagentSso/hasTeleagentPortal`，测试覆盖 |
-| 错误信息回显上游敏感字段 | **不通过** | `upstreamMessage()` 只去换行/截断 600 字符，不做脱敏；实测把 `operationToken=SUPER_SECRET_PORTAL_TOKEN` 原样拼进返回 message：[teleagent.js](../../open-sse/executors/teleagent.js#L125-L128) |
+| 错误信息回显上游敏感字段 | **第二轮已修复：通过** | 执行器仍保留上游原文，但宿主出口 [errorRedaction.js](../../src/sse/services/errorRedaction.js#L39-L45) 统一掩码 `operationToken/operToken/accessToken/JWT/Cookie/apiKey/Authorization`；第一轮实测暴露的 `operationToken=SUPER_SECRET_PORTAL_TOKEN` 现输出 `operationToken=***` |
 | 会话捕获接口鉴权 | 基本通过（有风险提示） | guard 对 `/api/oauth/*` 要求 CLI token 或登录；但路由内 `authorized()` 只判 header 是否存在，依赖 guard 先行校验；`requireLogin=false` 时该假设需复核：[session-capture/route.js](../../src/app/api/oauth/teleagent/session-capture/route.js#L22-L27) |
 | 书签捕获 CORS/OT | 通过 | 仅 `*.teleai.com.cn` 与 loopback；`ot` 一次性、TTL 120s |
 
