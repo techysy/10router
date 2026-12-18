@@ -173,12 +173,26 @@ export function getProvidersByKind(kind) {
     .sort((a, b) => (a.priority ?? a.mediaPriority ?? 999) - (b.priority ?? b.mediaPriority ?? 999));
 }
 
-// Derive từ registry features flags
-// 配额跟踪器的可用性判定：只要具备任一用量能力（usage / usageCookie / usageApikey）即视为支持。
-// 仅筛 features.usage 会漏掉只声明 usageCookie 的供应商（如 TeleAgent 门户签到）。
-export const USAGE_SUPPORTED_PROVIDERS = REGISTRY
-  .filter(r => r.features?.usage || r.features?.usageCookie || r.features?.usageApikey)
-  .map(r => r.id);
+// registry 派生的配额支持供应商列表
+const _USAGE_SUPPORTED_FROM_REGISTRY = REGISTRY
+  .filter((r) => r.features?.usage || r.features?.usageCookie || r.features?.usageApikey)
+  .map((r) => r.id);
+
+// 注册表漏声明 features 但 handler 已实现的供应商列表。
+// 当 registry 层补完 features.usage 后，这里的条目应逐一删除。
+const USAGE_FORCED_PROVIDERS = [
+  "lobsterai",        // 有 getLobsterAIUsage，但 registry 无 features
+  "atomcode",         // 有 getAtomCodeUsage，但 registry 无 features
+  "clixad",           // 有 getClixadUsage，但 registry 无 features
+  "freepi",           // 有 getFreePiUsage，但 registry 无 features
+  "iflow",            // 有 getIflowUsage，但 registry 无 features
+  "xiaomi-tokenplan", // 有 getXiaomiTokenPlanUsage，但 registry 无 features
+  "alitp-intl",       // 有 getAlibabaTokenPlanUsage，但 registry 无 features
+  "alitp-cn",         // 有 getAlibabaTokenPlanUsage，但 registry 无 features
+];
+
+// 合并 registry 派生 + 手动补全，去重后导出。
+export const USAGE_SUPPORTED_PROVIDERS = [...new Set([..._USAGE_SUPPORTED_FROM_REGISTRY, ...USAGE_FORCED_PROVIDERS])];
 
 export const USAGE_APIKEY_PROVIDERS = REGISTRY
   .filter(r => r.features?.usageApikey)
