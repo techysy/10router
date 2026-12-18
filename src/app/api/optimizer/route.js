@@ -113,7 +113,7 @@ export async function GET() {
 }
 
 // 保存分析模型：组合在这里展开成具体模型链，避免把组合名写进运行时配置。
-async function normalizeAnalysisModelSave(analysisModel) {
+async function normalizeAnalysisModelSave(analysisModel, previousAnalysisModel) {
   // 读取组合、禁用模型与当前可路由目录；目录抓取失败时不额外过滤。
   const [combos, disabled, catalog] = await Promise.all([
     getCombos().catch(() => []),
@@ -126,8 +126,8 @@ async function normalizeAnalysisModelSave(analysisModel) {
   const availableModels = models.length
     ? new Set(models.filter((model) => !isModelDisabled(disabled, model.id, model.owned_by)).map((model) => model.id))
     : null;
-  // 纯函数负责展开、去重、限制 5 个与失败原因。
-  const resolved = resolveAnalysisTarget({ analysisModel, combos, availableModels });
+  // 纯函数负责展开、去重、限制 5 个与失败原因；旧配置用于判断是否需要重算已保存的链。
+  const resolved = resolveAnalysisTarget({ analysisModel, previousAnalysisModel, combos, availableModels });
   if (!resolved.ok) {
     // 中文原因由前端映射成当前语言。
     const messages = {
@@ -146,8 +146,10 @@ export async function PATCH(request) {
   const body = await request.json();
   // 只允许更新 autoOptimizer，不能通过此接口修改其他系统设置。
   if (!body || typeof body.autoOptimizer !== "object") return NextResponse.json({ error: "缺少 autoOptimizer 配置" }, { status: 400 });
+  // 先读旧配置：组合成员已变化时保留保存时的候选链，不因为保存无关设置而静默改链。
+  const current = await getSettings();
   // 组合目标先展开成具体模型链；媒体组合与零可用成员直接拒绝。
-  const analysis = await normalizeAnalysisModelSave(body.autoOptimizer.analysisModel);
+  const analysis = await normalizeAnalysisModelSave(body.autoOptimizer.analysisModel, current.autoOptimizer?.analysisModel);
   if (!analysis.ok) return NextResponse.json({ error: analysis.error }, { status: 400 });
   // 更新设置仓库，仓库负责嵌套合并和规范化。
   const settings = await updateSettings({ autoOptimizer: { ...body.autoOptimizer, analysisModel: analysis.analysisModel } });
@@ -155,8 +157,8 @@ export async function PATCH(request) {
   setOptimizerRuntimeSettings(settings.autoOptimizer);
   // 强制刷新动作和评估快照。
   await refreshOptimizerRuntime({ force: true });
-  // 返回最新配置。
-  return NextResponse.json({ settings: settings.autoOptimizer, runtime: getOptimizerRuntimeStatus() });
+  // 返回最新配置；组合已过期时前端沿用既有的“组合已更新”提示。
+  return NextResponse.json({ settings: settings.autoOptimizer, runtime: getOptimizerRuntimeStatus(), analysisOutdated: analysis.outdated === true });
 }
 
 // 开发期间清空优化器三张数据库表。
