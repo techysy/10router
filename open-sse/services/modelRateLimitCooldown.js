@@ -21,6 +21,8 @@ export const DEFAULT_MODEL_RATE_LIMIT_POLICY = Object.freeze({
   retryAfterMaxSeconds: 900,
   backoffMultiplier: 2,
   allowAllCoolingFallback: false,
+  // 模型级冷却总开关：默认开启，错误文本点名候选模型时只冷却该模型。
+  modelScopeEnabled: true,
 });
 
 // 获取全局冷却状态；records 以规范化后的供应商 ID 为键。
@@ -89,7 +91,45 @@ export function normalizeModelRateLimitPolicy(raw = {}) {
     retryAfterMaxSeconds: Math.min(retryAfterMaxSeconds, requestedMax),
     backoffMultiplier: boundedNumber(input.backoffMultiplier, DEFAULT_MODEL_RATE_LIMIT_POLICY.backoffMultiplier, 1, 4),
     allowAllCoolingFallback: input.allowAllCoolingFallback === true,
+    // 模型级冷却准入开关：显式 false 时强制回退 provider scope。
+    modelScopeEnabled: input.modelScopeEnabled !== false,
   };
+}
+
+// 提取模型 ID 的模型段，用于构造 modelUntil 键。
+function rateLimitModelPart(model) {
+  // 非字符串或空白返回空串。
+  if (typeof model !== "string") return "";
+  // 去除首尾空白。
+  const text = model.trim();
+  // 空值返回空串。
+  if (!text) return "";
+  // 含斜杠时按完整 ID 解析模型段，解析失败退回最后一段。
+  if (text.includes("/")) {
+    try {
+      const parsed = parseModel(text);
+      if (parsed?.model) return parsed.model;
+    } catch {
+      // 解析异常时按字符串切分兜底。
+    }
+    return text.slice(text.lastIndexOf("/") + 1);
+  }
+  // 无斜杠时整体就是模型段。
+  return text;
+}
+
+// 构造 modelUntil 的键：规范化供应商 + 模型段。
+function modelUntilKey(provider, model) {
+  // 拼接供应商与模型段，保证不同供应商同名模型互不影响。
+  return `${provider}/${rateLimitModelPart(model)}`;
+}
+
+// 过滤 modelUntil 中已到期的条目，避免表无限增长。
+function pruneModelUntil(map, currentTime) {
+  // 非对象按空表处理。
+  const source = map && typeof map === "object" ? map : {};
+  // 仅保留截止时间晚于当前时间的条目。
+  return Object.fromEntries(Object.entries(source).filter(([, until]) => Number(until) > currentTime));
 }
 
 // 解析标准 Retry-After：数字按秒，也支持 HTTP 日期。
@@ -198,8 +238,14 @@ export function recordModelRateLimit(model, details = {}) {
   const currentTime = nowMs(details.now);
   // 读取该供应商此前的记录。
   const previous = getState().records.get(provider);
+  // 只有显式请求 model scope 且总开关未关闭时才降级为模型级冷却。
+  const scope = details.scope === "model" && policy.modelScopeEnabled !== false ? "model" : "provider";
+  // 计算模型级冷却键；scope 为 provider 时键不参与写入，仅用于清理已到期条目。
+  const modelKey = modelUntilKey(provider, details.model || model);
+  // 该模型自身是否仍在模型级冷却窗口内。
+  const modelStillCooling = scope === "model" && Number(previous?.modelUntil?.[modelKey]) > currentTime;
   // 上一次窗口是否仍未到期：决定本次是同一轮事件的重复信号还是新一轮事件。
-  const stillCooling = isCooling(previous, currentTime);
+  const stillCooling = isCooling(previous, currentTime) || modelStillCooling;
   // 与上一次任意模型限流的发生间隔；第一次没有间隔。
   const intervalMs = previous?.lastRateLimitAt ? Math.max(0, currentTime - previous.lastRateLimitAt) : null;
   // 同一模型、同一状态码在极短时间内的第二次信号（例如组合层与账号锁各记一次），
@@ -267,7 +313,7 @@ export function recordModelRateLimit(model, details = {}) {
   // 限制最大冷却，防止异常头导致永久跳过。
   const cooldownMs = Math.min(policy.maxSeconds * 1000, Math.max(1000, Math.round(baseRequestedMs)));
   // 上一次仍未到期的截止时间，作为默认延长基准。
-  const prevUntil = stillCooling ? previous.expiresAt : 0;
+  const prevUntil = isCooling(previous, currentTime) ? previous.expiresAt : 0;
   // 本次是否有明确的冷却来源：明确信号可以打断上一次过长的冷却窗口。
   // 注意 respectRetryAfter=false 时 retryAfterMs=0，hasExplicitSignal 只看账号锁。
   const hasExplicitSignal = source !== "backoff";
@@ -292,10 +338,32 @@ export function recordModelRateLimit(model, details = {}) {
   const candidateUntil = canTruncate
     ? currentTime + cooldownMs
     : Math.max(currentTime + cooldownMs, prevUntil);
-  // 最终截止时间用 maxSeconds 封顶。
-  const expiresAt = Math.min(candidateUntil, currentTime + policy.maxSeconds * 1000);
+  // provider 级最终截止时间用 maxSeconds 封顶。
+  const providerExpiresAt = Math.min(candidateUntil, currentTime + policy.maxSeconds * 1000);
+  // 模型级已有窗口作为延长基线（仅 scope=model 时使用）。
+  const prevModelUntil = scope === "model" && Number(previous?.modelUntil?.[modelKey]) > currentTime
+    ? Number(previous.modelUntil[modelKey])
+    : 0;
+  // 模型级截断规则：明确信号 + 更短 + 同类别（模型级键已限定同一模型）。
+  const canTruncateModel = hasExplicitSignal
+    && currentTime + cooldownMs < prevModelUntil
+    && !crossCategory;
+  // 模型级合并后的截止时间。
+  const candidateModelUntil = canTruncateModel
+    ? currentTime + cooldownMs
+    : Math.max(currentTime + cooldownMs, prevModelUntil);
+  // 模型级截止时间同样用 maxSeconds 封顶。
+  const modelExpiresAt = Math.min(candidateModelUntil, currentTime + policy.maxSeconds * 1000);
+  // 模型级冷却不改写 provider 级窗口，仅保留原有 provider 截止时间。
+  const preservedProviderExpiresAt = previous?.expiresAt || 0;
   // 本次记录实际生效的冷却时长（含被上一次窗口延长的部分），供日志与状态列表展示。
-  const effectiveCooldownMs = expiresAt - currentTime;
+  const effectiveCooldownMs = scope === "model"
+    ? modelExpiresAt - currentTime
+    : providerExpiresAt - currentTime;
+  // 保留未到期的模型级窗口，并清理已到期条目。
+  const nextModelUntil = pruneModelUntil(previous?.modelUntil, currentTime);
+  // scope=model 时写入当前模型的截止时间，不影响同供应商其他模型。
+  if (scope === "model") nextModelUntil[modelKey] = modelExpiresAt;
   // Retry-After 是否被封顶（供 record 内监控字段）。
   const retryAfterTruncated = rawExplicitMs > policy.retryAfterMaxSeconds * 1000;
   // 构造可展示、不可还原原始错误正文的记录。
@@ -315,13 +383,18 @@ export function recordModelRateLimit(model, details = {}) {
     consecutive,
     total: duplicate ? (previous?.total || 0) : (previous?.total || 0) + 1,
     cooldownMs: effectiveCooldownMs,
-    expiresAt,
+    // provider scope 写 provider 级 expiresAt；model scope 保持原 provider 级窗口不变。
+    expiresAt: scope === "model" ? preservedProviderExpiresAt : providerExpiresAt,
     prevExpiresAt: previous?.expiresAt || null,
     // 冷却来源：现在有 4 种，不再把账号锁绝对时长误标成 retry_after。
     source,
     lastSuccessAt: previous?.lastSuccessAt || null,
     lastSuccessModel: previous?.lastSuccessModel || null,
     lastRecoveryMs: previous?.lastRecoveryMs || null,
+    // 本次写入的冷却作用域，便于日志与状态展示区分。
+    lastScope: scope,
+    // 模型级冷却表：键为 "<provider>/<modelPart>"，值为绝对截止时间。
+    modelUntil: nextModelUntil,
   };
   // 写入全局供应商表。
   getState().records.set(provider, record);
@@ -329,7 +402,8 @@ export function recordModelRateLimit(model, details = {}) {
   return { ...record };
 }
 
-// 规则引擎驱动的供应商级冷却：按明确时长写入并保留已有更长窗口，source 标记 rule_engine。
+// 规则引擎驱动的冷却：按明确时长写入并保留已有更长窗口，source 标记 rule_engine；
+// scope=model 时只写模型级 modelUntil，不改写 provider 级整组窗口。
 export function recordRuleCooldown(model, details = {}) {
   // 从完整模型 ID 提取并规范化供应商。
   const provider = normalizeRateLimitProvider(model);
@@ -346,10 +420,24 @@ export function recordRuleCooldown(model, details = {}) {
   const cooldownMs = Math.min(hardCapMs, Math.max(1000, Math.round(requested)));
   // 读取既有记录。
   const previous = getState().records.get(provider);
-  // 既有窗口未到期时作为延长基线，不缩短已有冷却。
+  // 读取作用域，只有显式 model 且能解析出模型段时才使用模型级。
+  const scope = details.scope === "model" && rateLimitModelPart(details.model || model) ? "model" : "provider";
+  // 模型级冷却键。
+  const modelKey = modelUntilKey(provider, details.model || model);
+  // provider 级延长基线。
   const prevUntil = isCooling(previous, currentTime) ? previous.expiresAt : 0;
-  // 合并后的到期时间。
-  const expiresAt = Math.max(currentTime + cooldownMs, prevUntil);
+  // provider 级合并结果。
+  const providerExpiresAt = Math.max(currentTime + cooldownMs, prevUntil);
+  // 模型级延长基线。
+  const prevModelUntil = scope === "model" && Number(previous?.modelUntil?.[modelKey]) > currentTime
+    ? Number(previous.modelUntil[modelKey])
+    : 0;
+  // 模型级合并结果。
+  const modelExpiresAt = Math.max(currentTime + cooldownMs, prevModelUntil);
+  // 保留未到期的模型级窗口并清理已到期条目。
+  const nextModelUntil = pruneModelUntil(previous?.modelUntil, currentTime);
+  // 模型级写入当前模型截止时间。
+  if (scope === "model") nextModelUntil[modelKey] = modelExpiresAt;
   // 构造冷却记录。
   const record = {
     ...(previous || {}),
@@ -363,14 +451,20 @@ export function recordRuleCooldown(model, details = {}) {
     lastStatus: Number(details.status) || 0,
     consecutive: Math.max(1, previous?.consecutive || 1),
     total: (previous?.total || 0) + 1,
-    cooldownMs: expiresAt - currentTime,
-    expiresAt,
+    // 模型级只展示模型窗口时长，provider 级维持原聚合口径。
+    cooldownMs: scope === "model" ? modelExpiresAt - currentTime : providerExpiresAt - currentTime,
+    // 模型级不改写 provider 级 expiresAt。
+    expiresAt: scope === "model" ? (previous?.expiresAt || 0) : providerExpiresAt,
     prevExpiresAt: previous?.expiresAt || null,
     source: details.source || "rule_engine",
     ruleId: details.ruleId || null,
     lastSuccessAt: previous?.lastSuccessAt || null,
     lastSuccessModel: previous?.lastSuccessModel || null,
     lastRecoveryMs: previous?.lastRecoveryMs || null,
+    // 本次写入的作用域。
+    lastScope: scope,
+    // 模型级冷却表。
+    modelUntil: nextModelUntil,
   };
   // 写入全局状态表。
   getState().records.set(provider, record);
@@ -445,6 +539,8 @@ export function recordModelRateLimitSuccess(model, details = {}) {
     lastSuccessAt: currentTime,
     lastSuccessModel: model,
     lastRecoveryMs: recovered,
+    // 成功时清理已到期的模型级窗口，仍在窗口内的条目保留。
+    modelUntil: pruneModelUntil(previous.modelUntil, currentTime),
   };
   // 写回供应商记录。
   getState().records.set(provider, next);
@@ -479,17 +575,32 @@ export function inspectModelRateLimits(models = [], options = {}) {
     // 提取供应商并读取该供应商的共享记录。
     const provider = normalizeRateLimitProvider(model);
     const record = getState().records.get(provider);
-    // 冷却中则加入该供应商的跳过列表。
+    // 匹配顺序固定：provider 级窗口优先，命中则整组剔除（覆盖 model 级）。
     if (isCooling(record, currentTime)) {
       let coolingRecord = coolingByProvider.get(provider);
       if (!coolingRecord) {
-        coolingRecord = { ...record, remainingMs: record.expiresAt - currentTime, models: [] };
+        coolingRecord = { ...record, remainingMs: record.expiresAt - currentTime, models: [], scope: "provider" };
         coolingByProvider.set(provider, coolingRecord);
         cooling.push(coolingRecord);
       }
       coolingRecord.models.push(model);
     } else {
-      available.push(model);
+      // provider 级未冷却时，再查该模型的 modelUntil 窗口。
+      const modelKey = modelUntilKey(provider, model);
+      const modelUntil = Number(record?.modelUntil?.[modelKey]) || 0;
+      // 模型级窗口命中只剔除该模型，同供应商其他模型继续可用。
+      if (modelUntil > currentTime) {
+        cooling.push({
+          ...record,
+          provider,
+          scope: "model",
+          models: [model],
+          expiresAt: modelUntil,
+          remainingMs: modelUntil - currentTime,
+        });
+      } else {
+        available.push(model);
+      }
     }
   }
   // 所有候选模型所属供应商都在冷却时，才称为全部冷却。
@@ -512,12 +623,25 @@ export function listProviderRateLimits(options = {}) {
   const currentTime = nowMs(options.now);
   // 读取全部记录并转换为带剩余秒数的数组。
   return [...getState().records.values()]
-    .map((record) => ({
-      ...record,
-      active: isCooling(record, currentTime),
-      remainingMs: Math.max(0, record.expiresAt - currentTime),
-      remainingSeconds: Math.max(0, Math.ceil((record.expiresAt - currentTime) / 1000)),
-    }))
+    .map((record) => {
+      // provider 级窗口与模型级窗口中取最晚截止时间作为展示口径。
+      const modelExpiries = Object.values(record.modelUntil || {})
+        .map((value) => Number(value))
+        .filter((value) => Number.isFinite(value));
+      // 计算记录整体最晚截止时间。
+      const latestUntil = Math.max(Number(record.expiresAt) || 0, ...modelExpiries);
+      // provider 级或任一模型级仍在窗口内都视为活跃。
+      const active = isCooling(record, currentTime) || modelExpiries.some((until) => until > currentTime);
+      // 剩余毫秒不小于 0。
+      const remainingMs = Math.max(0, latestUntil - currentTime);
+      // 返回附带统一展示字段的记录。
+      return {
+        ...record,
+        active,
+        remainingMs,
+        remainingSeconds: Math.max(0, Math.ceil(remainingMs / 1000)),
+      };
+    })
     .sort((left, right) => right.lastRateLimitAt - left.lastRateLimitAt)
     .slice(0, 100);
 }

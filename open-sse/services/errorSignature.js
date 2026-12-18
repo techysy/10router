@@ -205,6 +205,97 @@ export function extractAccountLockMs({ body } = {}) {
   return 0;
 }
 
+// 转义正则元字符，避免候选模型名中的符号影响匹配。
+function escapeRegExp(value) {
+  // 使用标准字符类转义所有特殊字符。
+  return String(value).replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+}
+
+// 提取候选模型 ID 的模型段（最后一段）。
+function candidateModelPart(candidate) {
+  // 非字符串或空白候选直接忽略。
+  if (typeof candidate !== "string") return "";
+  // 统一去除首尾空白。
+  const text = candidate.trim();
+  // 空值返回空串。
+  if (!text) return "";
+  // 含斜杠时取最后一段，否则整体就是模型段。
+  return text.includes("/") ? text.slice(text.lastIndexOf("/") + 1) : text;
+}
+
+// 用候选模型段反查错误文本，多个命中按最长、最先出现、候选顺序决胜。
+function matchCandidateInText(errorText, candidates) {
+  // 空白文本无法反查。
+  if (!errorText || typeof errorText !== "string") return null;
+  // 收集所有命中候选。
+  const matches = [];
+  // 遍历候选集，候选集顺序用于最终平局决胜。
+  candidates.forEach((candidate, order) => {
+    // 提取该候选的模型段。
+    const modelPart = candidateModelPart(candidate);
+    // 空模型段跳过。
+    if (!modelPart) return;
+    // 大小写不敏感地匹配模型段，并要求模型段两侧不是标识符字符，避免 "a" 命中 "rate" 这类误判。
+    const match = new RegExp(`(?<![A-Za-z0-9_.-])${escapeRegExp(modelPart)}(?![A-Za-z0-9_.-])`, "i").exec(errorText);
+    // 未命中不收集。
+    if (!match) return;
+    // 记录候选、模型段长度、出现位置与候选顺序。
+    matches.push({ candidate, partLength: modelPart.length, index: match.index, order });
+  });
+  // 无命中返回 null。
+  if (!matches.length) return null;
+  // 先取最长模型段，再取文本中最先出现，最后取候选集顺序靠前。
+  matches.sort((left, right) => right.partLength - left.partLength
+    || left.index - right.index
+    || left.order - right.order);
+  // 返回胜出候选的完整模型 ID。
+  return matches[0].candidate;
+}
+
+// 读取响应体中的 model/model_id 并匹配候选集。
+function matchCandidateInBody(body, candidates) {
+  // 只处理对象响应体。
+  if (!body || typeof body !== "object") return null;
+  // 读取常见模型字段。
+  const raw = body.model ?? body.model_id ?? body.error?.model ?? body.error?.model_id;
+  // 非字符串或空白不参与匹配。
+  if (typeof raw !== "string" || !raw.trim()) return null;
+  // 归一化为小写去空白。
+  const normalized = raw.trim().toLowerCase();
+  // 先尝试完整 ID 精确匹配。
+  const direct = candidates.find((candidate) => candidate.trim().toLowerCase() === normalized);
+  // 命中直接返回。
+  if (direct) return direct;
+  // 再尝试只比较模型段。
+  const byPart = candidates.find((candidate) => candidateModelPart(candidate).toLowerCase() === normalized);
+  // 返回匹配候选或 null。
+  return byPart || null;
+}
+
+// 从错误文本与响应体中识别被点名的候选模型；无法确定时返回 null（回退 provider scope）。
+export function extractModelFromError(errorText, body, candidates) {
+  // 清理候选列表，仅保留非空字符串。
+  const list = Array.isArray(candidates)
+    ? candidates.filter((candidate) => typeof candidate === "string" && candidate.trim())
+    : [];
+  // 没有候选集无法判断是否在候选内，直接回退 provider 级。
+  if (!list.length) return null;
+  // b) 响应体 model/model_id 字段精确命中候选集。
+  const byBody = matchCandidateInBody(body, list);
+  // 命中响应体字段优先返回。
+  if (byBody) return byBody;
+  // 统一错误文本。
+  const text = typeof errorText === "string" ? errorText : pickText(errorText);
+  // a) 独立候选集反查：错误文本包含候选模型段即判定点名。
+  const byText = matchCandidateInText(text, list);
+  // 命中候选集反查则返回完整候选 ID。
+  if (byText) return byText;
+  // c) 点名模式（is still queued / model ... busy / unavailable）是 a 的收紧条件：
+  // 两者共用 matchCandidateInText，仅是否要求前置点名模式不同；a 独立执行后此处无需重复，
+  // 找不到候选时统一返回 null 回退 provider scope。
+  return null;
+}
+
 // 将一次错误事件归一化为签名、规范供应商、状态码、归一化文本和提取参数。
 export function normalizeErrorSignature(input = {}) {
   // 规范供应商 ID；未知供应商保留小写原值。

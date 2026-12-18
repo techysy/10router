@@ -1,5 +1,5 @@
 // 错误路由引擎：错误归一化 → 规则匹配 → 冷却/避让决策与供应商级冷却写入，全程 fail-open。
-import { normalizeErrorSignature } from "./errorSignature.js";
+import { normalizeErrorSignature, extractErrorText, extractModelFromError } from "./errorSignature.js";
 import { resolveBestRule } from "./ruleMatcher.js";
 import { recordRuleCooldown } from "./modelRateLimitCooldown.js";
 import { OPTIMIZER_RULE_TTL } from "../config/optimizerRules.js";
@@ -114,6 +114,10 @@ export function evaluateRoutingError(input = {}, runtime = null) {
     const nowMs = Number.isFinite(input.nowMs) ? input.nowMs : Date.now();
     // 归一化错误签名与关键参数。
     const normalized = normalizeErrorSignature({ ...input, nowMs });
+    // 读取候选集：优先调用方传入，否则仅当前模型，用于限定模型级 scope 的合法范围。
+    const candidates = Array.isArray(input.candidates) && input.candidates.length
+      ? input.candidates
+      : (input.model ? [input.model] : []);
     // 读取规则快照。
     const rules = Array.isArray(runtime.rules) ? runtime.rules : [];
     // 匹配并按冲突优先级取最强规则。
@@ -121,6 +125,10 @@ export function evaluateRoutingError(input = {}, runtime = null) {
     // 初始化决策与冷却记录。
     let decision = null;
     let cooldown = null;
+    // 初始化冷却作用域，默认供应商级。
+    let cooldownScope = "provider";
+    // 初始化模型级冷却的目标模型。
+    let cooldownModel = null;
     // 命中规则时计算动作决策。
     if (rule) {
       // 动作与类别。
@@ -137,12 +145,24 @@ export function evaluateRoutingError(input = {}, runtime = null) {
         // 写入决策。
         decision.cooldownMs = computed.cooldownMs;
         decision.reason = computed.reason;
+        // 由引擎层统一判定作用域：错误文本/响应体点名候选模型时只冷却该模型。
+        const errorText = extractErrorText(input.body, input.rawText ?? input.rawLine ?? "");
+        // 在候选集内反查被点名的模型。
+        const extractedModel = extractModelFromError(errorText, input.body, candidates);
+        // 点名命中时降级为模型级冷却。
+        cooldownScope = extractedModel ? "model" : "provider";
+        // 记录目标模型，未命中时为 null。
+        cooldownModel = extractedModel;
+        // 决策上暴露作用域，便于日志与测试验证。
+        decision.scope = cooldownScope;
+        // 决策上暴露点名模型。
+        decision.model = extractedModel;
       } else if (BLOCKING_ACTIONS.has(action)) {
         // 避让/排除/暂停类：按规则剩余 TTL 驱动供应商级冷却。
         decision.cooldownMs = computeRuleBlockMs(rule, nowMs);
         decision.reason = `${action}_rule`;
       }
-      // 有冷却时长且能识别模型时写入供应商级冷却，供后续候选跳过。
+      // 有冷却时长且能识别模型时写入冷却，规则路径与 429 路径共用同一 scope 判定。
       if (decision.cooldownMs > 0 && input.model) {
         cooldown = recordRuleCooldown(input.model, {
           cooldownMs: decision.cooldownMs,
@@ -151,6 +171,9 @@ export function evaluateRoutingError(input = {}, runtime = null) {
           now: nowMs,
           source: "rule_engine",
           ruleId: decision.ruleId,
+          // 传入统一判定的作用域与目标模型。
+          scope: cooldownScope,
+          model: cooldownModel || undefined,
         });
       }
     }
