@@ -14,7 +14,16 @@ describe("analysisTarget", () => {
     expect(result.ok).toBe(true);
     expect(result.candidates).toEqual(["p/a", "p/b"]);
     expect(result.skipped).toBe(1);
+    // 被跳过成员带原因，供 UI 显示删除线与 title。
+    expect(result.skippedMembers).toEqual([{ model: "p/c", reason: "combo_disabled" }]);
     expect(result.comboUpdatedAt).toBe("2026-12-18T10:00:00.000Z");
+  });
+
+  it("不可路由成员带独立跳过原因", () => {
+    const combos = [combo("analysis", ["p/a", "p/x"])];
+    const result = expandComboToCandidates({ comboName: "analysis", combos, availableModels: new Set(["p/a"]) });
+    expect(result.candidates).toEqual(["p/a"]);
+    expect(result.skippedMembers).toEqual([{ model: "p/x", reason: "not_routable" }]);
   });
 
   it("嵌套组合递归展开，循环引用不会死循环", () => {

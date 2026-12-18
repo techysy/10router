@@ -40,13 +40,13 @@ export function isTextCombo(combo) {
   return providers.some((provider) => !providerIsMediaOnly(provider));
 }
 
-// 组合成员是否可用：组合自身禁用、全局禁用或当前不可路由都记为跳过。
-function memberUsable(member, combo, availableModels, isDisabled) {
-  if (!member || typeof member !== "string") return false;
-  if (Array.isArray(combo?.disabledModels) && combo.disabledModels.includes(member)) return false;
-  if (availableModels && !availableModels.has(member)) return false;
-  if (typeof isDisabled === "function" && isDisabled(member)) return false;
-  return true;
+// 组合成员被跳过时的原因；空字符串表示可用。
+function memberSkipReason(member, combo, availableModels, isDisabled) {
+  if (!member || typeof member !== "string") return "invalid";
+  if (Array.isArray(combo?.disabledModels) && combo.disabledModels.includes(member)) return "combo_disabled";
+  if (availableModels && !availableModels.has(member)) return "not_routable";
+  if (typeof isDisabled === "function" && isDisabled(member)) return "disabled";
+  return "";
 }
 
 // 递归展开组合为具体模型；最多 2 层嵌套，循环引用直接跳过。
@@ -62,14 +62,17 @@ function expandMembers({ combo, combosByName, availableModels, isDisabled, depth
       stats.expandedNested = true;
       if (!isTextCombo(nested)) {
         stats.skipped += 1;
+        stats.skippedMembers.push({ model: id, reason: "nested_not_text" });
         continue;
       }
       expandMembers({ combo: nested, combosByName, availableModels, isDisabled, depth: depth + 1, seen, out, stats });
       continue;
     }
     stats.total += 1;
-    if (!memberUsable(id, combo, availableModels, isDisabled)) {
+    const skipReason = memberSkipReason(id, combo, availableModels, isDisabled);
+    if (skipReason) {
       stats.skipped += 1;
+      stats.skippedMembers.push({ model: id, reason: skipReason });
       continue;
     }
     if (!out.includes(id)) out.push(id);
@@ -86,18 +89,19 @@ export function expandComboToCandidates({ comboName, combos = [], availableModel
   if (!combo) return { ok: false, reason: "combo_not_found", candidates: [] };
   if (!isTextCombo(combo)) return { ok: false, reason: "combo_not_text", candidates: [] };
   const out = [];
-  const stats = { total: 0, skipped: 0, expandedNested: false };
+  const stats = { total: 0, skipped: 0, skippedMembers: [], expandedNested: false };
   expandMembers({ combo, combosByName, availableModels, isDisabled, depth: 0, seen: new Set(), out, stats });
   const capped = out.slice(0, maxCandidates);
   // 超过候选上限的成员单独计数：不能并入 skipped，否则会把上限截断误报成禁用/不可路由。
   const truncated = out.length - capped.length;
-  if (!capped.length) return { ok: false, reason: "combo_no_usable_members", candidates: [], combo, skipped: stats.skipped, truncated: 0, expandedNested: stats.expandedNested };
+  if (!capped.length) return { ok: false, reason: "combo_no_usable_members", candidates: [], combo, skipped: stats.skipped, skippedMembers: stats.skippedMembers, truncated: 0, expandedNested: stats.expandedNested };
   return {
     ok: true,
     candidates: capped,
     combo,
     comboUpdatedAt: combo.updatedAt || null,
     skipped: stats.skipped,
+    skippedMembers: stats.skippedMembers,
     truncated,
     expandedNested: stats.expandedNested,
   };
