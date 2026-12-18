@@ -262,5 +262,6 @@
   "Capability probe runs with per-model results, status and latency.": "能力探针运行记录，包含逐模型结果、状态和延迟。",
   "Hide details": "收起详情",
   "Delete this log? This cannot be undone.": "删除这条日志？此操作无法撤销。",
-  "Clear all logs of this type? This cannot be undone.": "清空该类型的全部日志？此操作无法撤销。"
+  "Clear all logs of this type? This cannot be undone.": "清空该类型的全部日志？此操作无法撤销。",
+  "Skip rate-limited providers": "跳过已限流的供应商"
 }

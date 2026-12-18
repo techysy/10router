@@ -742,7 +742,18 @@ export default function RuleEngineClient({ initialTraceId = "" } = {}) {
                       <td className={TD_CLASS}>{getProviderDisplayName(rule.provider)}</td>
                       <td className={TD_CLASS}>{categoryLabel(rule.category)}</td>
                       <td className={TD_CLASS}>{actionLabel(rule.action)}</td>
-                      <td className={TD_CLASS}><code className="text-[11px]">{JSON.stringify(rule.match)}</code></td>
+                      <td className={TD_CLASS}>
+                        <div className="flex items-center gap-1">
+                          <code className="max-w-[18rem] truncate text-[11px]" title={JSON.stringify(rule.match)}>{JSON.stringify(rule.match)}</code>
+                          <Button
+                            size="xs"
+                            variant="ghost"
+                            className="shrink-0 !h-6 !px-1"
+                            icon={copied === `match-${rule.ruleId}` ? "check" : "content_copy"}
+                            onClick={() => copy(JSON.stringify(rule.match), `match-${rule.ruleId}`)}
+                          />
+                        </div>
+                      </td>
                       <td className={TD_CLASS}>{sourceLabel(rule.source)}</td>
                       <td className={TD_CLASS}>
                         <div className="flex gap-1">
@@ -931,7 +942,20 @@ export default function RuleEngineClient({ initialTraceId = "" } = {}) {
                       <td className={TD_CLASS}>{record.provider ? getProviderDisplayName(record.provider) : <UnrecognizedValue />}</td>
                       <td className={TD_CLASS}>{record.model || <UnrecognizedValue />}</td>
                       <td className={TD_CLASS}>{record.statusCode ?? "-"}</td>
-                      <td className={`${TD_CLASS} max-w-[22rem] truncate font-mono text-[11px]`} title={record.signature || undefined}>{record.signature || <UnrecognizedValue />}</td>
+                      <td className={TD_CLASS}>
+                        {record.signature ? (
+                          <div className="flex items-center gap-1">
+                            <code className="max-w-[18rem] truncate font-mono text-[11px]" title={record.signature}>{record.signature}</code>
+                            <Button
+                              size="xs"
+                              variant="ghost"
+                              className="shrink-0 !h-6 !px-1"
+                              icon={copied === `rec-${record.id}` ? "check" : "content_copy"}
+                              onClick={(event) => { event.stopPropagation(); copy(record.signature, `rec-${record.id}`); }}
+                            />
+                          </div>
+                        ) : <UnrecognizedValue />}
+                      </td>
                       <td className={`${TD_CLASS} font-mono text-[11px]`}>{record.ruleId || "-"}</td>
                       <td className={`${TD_CLASS} text-text-muted`}>{record.reason || "-"}</td>
                       <td className={`${TD_CLASS} font-mono text-[11px]`}>{record.aiTarget || "-"}</td>
