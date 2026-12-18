@@ -103,9 +103,31 @@ export function classifyProbeResponse(capability, response, elapsedMs) {
 // 执行一次模型的全部能力探针；单个模型内部严格串行，可按并发度并行多个模型。
 export async function runModelProbes(options = {}) {
   // 读取模型列表并去重。
-  const models = [...new Set((options.models || []).filter((model) => typeof model === "string" && model.trim()).map((model) => model.trim()))];
+  let models = [...new Set((options.models || []).filter((model) => typeof model === "string" && model.trim()).map((model) => model.trim()))];
   // 读取设置，提供保守默认值。
   const settings = options.settings || {};
+  // 判断某个 provider 是否需要跳过。
+  const skipProviders = new Set((options.skipProviders || []).filter((provider) => typeof provider === "string" && provider.trim()).map((provider) => provider.trim()));
+  // 提供 modelId → provider 映射的回调；不传时跳过 provider 过滤。
+  const modelProviderOf = typeof options.modelProviderOf === "function" ? options.modelProviderOf : null;
+  // 跳过的模型集合，用于记录跳过原因。
+  const skipped = [];
+  // 如果有跳过配置，从模型列表里过滤掉对应 provider 的模型。
+  if (skipProviders.size > 0 && modelProviderOf) {
+    const filtered = models.filter((modelId) => {
+      const provider = modelProviderOf(modelId);
+      if (provider && skipProviders.has(provider)) {
+        skipped.push({ model: modelId, reason: "provider_cooling", provider });
+        return false;
+      }
+      return true;
+    });
+    models = filtered;
+    // 如果所有模型都被冷却跳过，直接返回空结果。
+    if (!models.length) {
+      return { results: [], skipped, stoppedReason: "all_providers_cooling" };
+    }
+  }
   // 限制单次模型数量。
   const maxModels = Math.max(1, Number(settings.probeMaxModelsPerRun) || 12);
   // 单批大小仅用于进度/分组。
