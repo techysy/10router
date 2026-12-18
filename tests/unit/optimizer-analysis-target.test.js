@@ -50,9 +50,9 @@ describe("analysisTarget", () => {
     expect(resolved.analysisModel.model).toBe("p/a");
     expect(resolved.analysisModel.fallbackOrder).toEqual(["p/b", "p/c"]);
     expect(resolved.analysisModel.source).toEqual({ type: "combo", comboName: "analysis", comboUpdatedAt: "2026-12-18T10:00:00.000Z" });
-    // 单模型保存时来源是 model，备用链一律清空：从组合切回模型不得残留候选链。
+    // 单模型保存时来源是 model，备用链去重去主模型；组合残留链由前端在切换时清空。
     const single = resolveAnalysisTarget({ analysisModel: { model: "p/x", fallbackOrder: ["p/y", "p/x", "p/z"] }, combos });
-    expect(single.analysisModel).toMatchObject({ model: "p/x", fallbackOrder: [], source: { type: "model" } });
+    expect(single.analysisModel).toMatchObject({ model: "p/x", fallbackOrder: ["p/y", "p/z"], source: { type: "model" } });
   });
 
   it("组合变更检测返回 changed / deleted / ok", () => {
