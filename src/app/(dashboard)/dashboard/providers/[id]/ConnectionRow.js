@@ -192,6 +192,13 @@ export default function ConnectionRow({ connection, proxyPools, isOAuth, isFirst
           ? "Cookie"
           : "API Key";
   const secondaryAuthLabel = isSessionPlusKey ? translate("Browser sign-in") : null;
+  // TeleAgent 两条凭据必须分开显示：聊天 SSO JWT 与门户 operationToken 是
+  // 两种身份。门户 token 永不展示原文；旧行标记 needs-reauth。
+  const isTeleagent = connection.provider === "teleagent";
+  const hasTeleagentSso = connection.hasTeleagentSso
+    ?? (rawToken.length > 0 && connection.teleagentLegacyPortalAsChat !== true);
+  const hasTeleagentPortal = connection.hasTeleagentPortal ?? false;
+  const teleagentLegacy = connection.teleagentLegacyPortalAsChat === true;
   // Multi-account readability: MiMo rows otherwise read as a bare
   // "6786673@xiaomi" address. Prefer an explicit name, then the Xiaomi account
   // id in a friendlier shape, then whatever identity the row carries.
@@ -490,6 +497,27 @@ export default function ConnectionRow({ connection, proxyPools, isOAuth, isFirst
             <Badge variant="default" size="sm">
               {authLabel}
             </Badge>
+            {isTeleagent && (
+              <>
+                <Badge
+                  variant={hasTeleagentSso ? "success" : "warning"}
+                  size="sm"
+                  title={translate("Chat requires a TeleAgent SSO JWT; the portal operationToken cannot chat")}
+                >
+                  {hasTeleagentSso ? "聊天 SSO" : "未授权聊天"}
+                </Badge>
+                {hasTeleagentPortal && (
+                  <Badge variant="info" size="sm" title={translate("Portal operationToken is only used for daily check-in")}>
+                    签到凭据
+                  </Badge>
+                )}
+                {teleagentLegacy && (
+                  <Badge variant="error" size="sm" title={translate("This row used the portal token as a chat JWT — re-authorize")}>
+                    需重新授权
+                  </Badge>
+                )}
+              </>
+            )}
             {secondaryAuthLabel && (
               <Badge variant="default" size="sm">
                 {secondaryAuthLabel}

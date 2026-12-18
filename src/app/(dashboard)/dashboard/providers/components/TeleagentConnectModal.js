@@ -1,0 +1,317 @@
+"use client";
+
+// TeleAgent 连接向导（三条路径，用户显式选择，失败不自动切换）。
+//
+// A 浏览器登录：桌面壳内开 TeleAgent 登录窗，关窗前每 1.5s 自动收割；普通浏览器
+//   用一次性书签把 document.cookie 回传到本机 capture 端点。
+// B 本机客户端：从已登录的 TeleAgent 客户端读 token.json / Cookie（macOS/Windows）。
+// C 粘贴：operationToken / 完整 Cookie / Cookie-Editor JSON。
+//
+// 风险提示必须显式勾选；所有请求都只回布尔量，token 不进入 React state。
+
+import { useEffect, useRef, useState } from "react";
+import PropTypes from "prop-types";
+import { Button, Modal } from "@/shared/components";
+import { TELEAGENT_MODEL_CATALOG } from "open-sse/config/teleagentConfig.js";
+
+const RISK_VERSION = TELEAGENT_MODEL_CATALOG.version;
+
+const DESKTOP_MESSAGES = {
+  DESKTOP_UNSUPPORTED: "自动读取只支持 macOS / Windows。请改用浏览器登录或粘贴。",
+  DESKTOP_NOT_INSTALLED: "没有检测到 TeleAgent 桌面客户端。请先安装并登录，或改用浏览器登录。",
+  DESKTOP_NO_SESSION: "客户端已安装但没有本地登录会话。请打开 TeleAgent 客户端登录后再试。",
+  DESKTOP_KEYCHAIN_DENIED: "macOS 钥匙串拒绝了访问。请在系统弹窗里允许后重试。",
+  DESKTOP_DECRYPT_FAILED: "客户端会话解密失败。请重新登录客户端后再试。",
+  DESKTOP_TOKEN_INVALID: "客户端会话里没有可用的 TeleAgent 登录态。请重新登录后再试。",
+  TELEAGENT_SSO_MISSING: "只拿到门户 operationToken，缺少聊天 SSO JWT。请用浏览器登录或从客户端读取。",
+};
+
+export default function TeleagentConnectModal({ isOpen, onClose, onConnected }) {
+  const [mode, setMode] = useState("choose");
+  const [risk, setRisk] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+  const [result, setResult] = useState(null);
+  const [probe, setProbe] = useState(null);
+  const [capture, setCapture] = useState(null);
+  const [paste, setPaste] = useState("");
+  const [preview, setPreview] = useState(null);
+  const openedAt = useRef(0);
+  const pollTimer = useRef(null);
+
+  const cleanup = () => {
+    if (pollTimer.current) clearInterval(pollTimer.current);
+    pollTimer.current = null;
+  };
+
+  useEffect(() => {
+    if (!isOpen) return;
+    openedAt.current = Date.now();
+    fetch("/api/oauth/teleagent/desktop/probe")
+      .then((r) => r.json())
+      .then((j) => setProbe(j))
+      .catch(() => setProbe(null));
+    fetch("/api/oauth/teleagent/capture-init", { method: "POST" })
+      .then((r) => r.json())
+      .then((j) => { if (j?.ot) setCapture(j); })
+      .catch(() => {});
+    return cleanup;
+  }, [isOpen]);
+
+  const finish = (connection) => {
+    cleanup();
+    setResult(connection);
+    setBusy(false);
+    if (onConnected) onConnected();
+  };
+
+  const request = async (url, options) => {
+    const res = await fetch(url, options);
+    const body = await res.json().catch(() => ({}));
+    if (!res.ok || body.ok === false) {
+      const mapped = DESKTOP_MESSAGES[body.code] || body.error || `HTTP ${res.status}`;
+      throw new Error(mapped);
+    }
+    return body;
+  };
+
+  const ensureRisk = () => {
+    if (!risk) {
+      setError("请先勾选风险确认：这是非官方接口，可能触发上游风控或封号。");
+      return false;
+    }
+    return true;
+  };
+
+  // A. 浏览器登录
+  const startBrowser = async () => {
+    if (!ensureRisk()) return;
+    setMode("browser");
+    setError("");
+    const current = capture || await request("/api/oauth/teleagent/capture-init", { method: "POST" });
+    if (!capture) setCapture(current);
+    if (typeof window !== "undefined" && window.sessionPool?.login) {
+      setBusy(true);
+      await window.sessionPool.login("teleagent", 1, current.captureId);
+      // 桌面壳在 session-capture 里直接落库；轮询连接列表比 capture-status 更可靠。
+      pollTimer.current = setInterval(async () => {
+        try {
+          const r = await fetch("/api/providers");
+          const j = await r.json().catch(() => ({}));
+          const hit = (j.connections || []).find(
+            (c) => c.provider === "teleagent" && new Date(c.updatedAt || 0).getTime() > openedAt.current,
+          );
+          if (hit) finish({ name: hit.name, portalUserIdMasked: "已连接" });
+        } catch { /* transient */ }
+      }, 1500);
+      return;
+    }
+    // 普通浏览器：显示一次性书签，用户手动点击后轮询状态并提交。
+    setBusy(false);
+    pollTimer.current = setInterval(async () => {
+      try {
+        const r = await fetch(`/api/oauth/teleagent/capture-status?captureId=${encodeURIComponent(current.captureId)}`);
+        const j = await r.json().catch(() => ({}));
+        if (j.status === "captured") {
+          cleanup();
+          setBusy(true);
+          const body = await request("/api/oauth/teleagent/commit", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ captureId: current.captureId, source: "browser-session" }),
+          });
+          finish(body.connection);
+        }
+        if (j.status === "expired") {
+          cleanup();
+          setBusy(false);
+          setError("捕获令牌已过期，请关闭弹窗重开。");
+        }
+      } catch { /* transient */ }
+    }, 1500);
+  };
+
+  // B. 本机客户端
+  const importDesktop = async () => {
+    if (!ensureRisk()) return;
+    setBusy(true);
+    setError("");
+    try {
+      const body = await request("/api/oauth/teleagent/desktop/import", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({}),
+      });
+      finish(body.connection);
+    } catch (e) {
+      setError(String(e?.message || e));
+      setBusy(false);
+    }
+  };
+
+  // C. 粘贴
+  const previewPaste = async () => {
+    setError("");
+    try {
+      const body = await request("/api/oauth/teleagent/paste", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ credential: paste }),
+      });
+      setPreview(body);
+    } catch (e) {
+      setPreview(null);
+      setError(String(e?.message || e));
+    }
+  };
+
+  const commitPaste = async () => {
+    if (!ensureRisk()) return;
+    setBusy(true);
+    setError("");
+    try {
+      const body = await request("/api/oauth/teleagent/commit", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ credential: paste, source: "paste" }),
+      });
+      finish(body.connection);
+    } catch (e) {
+      setError(String(e?.message || e));
+      setBusy(false);
+    }
+  };
+
+  const close = () => {
+    cleanup();
+    onClose();
+  };
+
+  const bookmarklet = capture?.bookmarklet || "";
+
+  return (
+    <Modal isOpen={isOpen} title="连接 TeleAgent" onClose={close}>
+      <div className="flex flex-col gap-4 text-sm">
+        <div className="rounded-lg border border-amber-500/30 bg-amber-500/10 p-3 text-xs leading-relaxed">
+          <p className="font-medium">非官方接口风险</p>
+          <p className="mt-1 text-text-muted">
+            TeleAgent 消费端没有开放 API。连接会复用你本人登录后的凭据，可能违反服务条款并触发限流或封禁。
+            本项目不做登录模拟，也不会自动在三条路径之间切换。模型目录版本 {RISK_VERSION}（真机核对后更新）。
+          </p>
+          <label className="mt-2 flex items-center gap-2">
+            <input type="checkbox" checked={risk} onChange={(e) => setRisk(e.target.checked)} />
+            我已了解风险，使用自己的账号并自行承担后果
+          </label>
+        </div>
+
+        {result ? (
+          <div className="flex flex-col gap-3">
+            <p className="text-green-500">
+              已连接{result.name ? `：${result.name}` : ""}
+              {result.portalUserIdMasked ? `（${result.portalUserIdMasked}）` : ""}
+            </p>
+            <div className="flex justify-end">
+              <Button size="sm" variant="primary" onClick={close}>完成</Button>
+            </div>
+          </div>
+        ) : (
+          <>
+            {mode === "choose" && (
+              <div className="flex flex-col gap-3">
+                <button type="button" onClick={startBrowser} className="rounded-lg border border-black/10 p-3 text-left hover:border-blue-500 dark:border-white/10">
+                  <p className="font-medium">A. 浏览器登录（推荐）</p>
+                  <p className="mt-1 text-xs text-text-muted">
+                    在本机窗口里登录 agent.teleai.com.cn，登录后自动读取 Cookie；普通浏览器用一次性书签回传。
+                  </p>
+                </button>
+                <button type="button" onClick={() => { setMode("desktop"); setError(""); }} className="rounded-lg border border-black/10 p-3 text-left hover:border-blue-500 dark:border-white/10">
+                  <p className="font-medium">B. 从本机客户端读取</p>
+                  <p className="mt-1 text-xs text-text-muted">
+                    读取已登录的 TeleAgent 桌面客户端会话（macOS / Windows，只读）。
+                    {probe ? ` 当前：${probe.installed ? (probe.hasSession ? "已检测到会话" : "已安装未登录") : "未安装/不支持"}` : ""}
+                  </p>
+                </button>
+                <button type="button" onClick={() => { setMode("paste"); setError(""); }} className="rounded-lg border border-black/10 p-3 text-left hover:border-blue-500 dark:border-white/10">
+                  <p className="font-medium">C. 粘贴凭据</p>
+                  <p className="mt-1 text-xs text-text-muted">operationToken / 完整 Cookie / Cookie-Editor JSON。</p>
+                </button>
+              </div>
+            )}
+
+            {mode === "browser" && (
+              <div className="flex flex-col gap-3 text-xs leading-relaxed">
+                {typeof window !== "undefined" && window.sessionPool?.login ? (
+                  <p>已请求在桌面壳内打开 TeleAgent 登录窗。登录成功后窗口会自动回传；若未自动完成，关窗后再试。</p>
+                ) : (
+                  <>
+                    <p>① 把这个按钮拖到书签栏（只需一次）：</p>
+                    {bookmarklet ? (
+                      <a
+                        ref={(el) => { if (el && el.getAttribute("href") !== bookmarklet) el.setAttribute("href", bookmarklet); }}
+                        href="#"
+                        onClick={(e) => e.preventDefault()}
+                        className="inline-flex w-fit cursor-move select-none items-center gap-1 rounded-md bg-blue-600 px-2 py-0.5 text-xs text-white no-underline hover:bg-blue-500"
+                      >
+                        捕获 TeleAgent 会话
+                      </a>
+                    ) : <span className="text-text-muted">生成中…</span>}
+                    <p>② 打开并登录 agent.teleai.com.cn，然后点一次书签；Cookie 会回传到本机弹窗。</p>
+                    <p className="text-text-muted">书签令牌 2 分钟有效，过期关闭弹窗重开。</p>
+                  </>
+                )}
+                {busy && <p className="text-blue-500">等待登录完成…</p>}
+              </div>
+            )}
+
+            {mode === "desktop" && (
+              <div className="flex flex-col gap-3 text-xs">
+                <p className="text-text-muted">
+                  {probe?.message || "将读取本机 TeleAgent 客户端的 token.json；读不到时尝试 Chromium Cookies。"}
+                </p>
+                <Button size="sm" variant="primary" onClick={importDesktop} disabled={busy}>
+                  {busy ? "正在读取…" : "从本机客户端读取"}
+                </Button>
+              </div>
+            )}
+
+            {mode === "paste" && (
+              <div className="flex flex-col gap-3">
+                <textarea
+                  value={paste}
+                  onChange={(e) => setPaste(e.target.value)}
+                  rows={4}
+                  spellCheck={false}
+                  placeholder="operationToken=…; operToken=…; userId=…; accessToken=…"
+                  className="w-full rounded-lg border border-black/10 bg-transparent px-3 py-2 font-mono text-xs outline-none focus:border-blue-500 dark:border-white/10"
+                />
+                {preview && (
+                  <p className="text-xs text-text-muted">
+                    识别结果：聊天 SSO {preview.hasSso ? "有" : "无"} / 门户 token {preview.hasPortal ? "有" : "无"} / 账号 {preview.portalUserIdMasked}
+                    {preview.warnings?.map((w) => <span key={w} className="block text-amber-500">{w}</span>)}
+                  </p>
+                )}
+                <div className="flex justify-end gap-2">
+                  <Button size="sm" variant="ghost" onClick={previewPaste} disabled={!paste.trim() || busy}>解析</Button>
+                  <Button size="sm" variant="primary" onClick={commitPaste} disabled={!paste.trim() || busy}>
+                    {busy ? "正在保存…" : "保存连接"}
+                  </Button>
+                </div>
+              </div>
+            )}
+
+            {error && <p className="text-xs text-red-500" style={{ wordBreak: "break-word" }}>{error}</p>}
+            <div className="flex justify-end">
+              <Button size="sm" variant="ghost" onClick={close}>关闭</Button>
+            </div>
+          </>
+        )}
+      </div>
+    </Modal>
+  );
+}
+
+TeleagentConnectModal.propTypes = {
+  isOpen: PropTypes.bool.isRequired,
+  onClose: PropTypes.func.isRequired,
+  onConnected: PropTypes.func,
+};
