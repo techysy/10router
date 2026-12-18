@@ -1,0 +1,749 @@
+[11:49:52] ℹ️  [COMBO] Model cbai/deepseek-v4.1-flash streaming (HTTP 200)
+[11:49:52] ℹ️  [PREFILTER] req=pebmsol combo=autoModel kind=combo 模型：17 个候选 → 16 个可用；冷却：mcode/MiniMax-M3.1-Flash 到 10:03:52（0）；首选：qdc/qmodel_latest；备选：qd/mmodel_latest；跳过：mcode/MiniMax-M3.1-Flash（冷却中，80042s 后恢复）；尝试：第 1 次 cbai/deepseek-v4.1-flash → 200；结果：第 1 个模型 cbai/deepseek-v4.1-flash 成功（200）
+[11:49:52] ℹ️  [COMBO] Model cbai/deepseek-v4.1-flash succeeded
+[11:49:53] ℹ️  [COMBO] Model cbai/deepseek-v4.1-flash succeeded
+[11:49:53] ℹ️  [COMBO] Model cbai/deepseek-v4.1-flash streaming (HTTP 200)
+[11:49:53] ℹ️  [PREFILTER] req=pedzsaz combo=autoModel kind=combo 模型：17 个候选 → 16 个可用；冷却：mcode/MiniMax-M3.1-Flash 到 10:03:52（0）；首选：qdc/qmodel_latest；备选：qd/mmodel_latest；跳过：mcode/MiniMax-M3.1-Flash（冷却中，80042s 后恢复）；尝试：第 1 次 cbai/deepseek-v4.1-flash → 200；结果：第 1 个模型 cbai/deepseek-v4.1-flash 成功（200）
+[11:49:54] ℹ️  [COMBO] Model cbai/deepseek-v4.1-flash succeeded
+[11:49:55] ℹ️  [COMBO] router: codiv/openjev-0.1 → cbai/deepseek-v4.1-flash of 16 candidates (conf 0.60, next cbcn/deepseek-v4-pro 0.26)
+[11:49:55] ℹ️  [CHAT] Combo "autoModel" router → cbai/deepseek-v4.1-flash
+[11:49:55] ℹ️  [COMBO] Trying model 1/16: cbai/deepseek-v4.1-flash
+[11:49:55] ℹ️  [COMBO] router: codiv/openjev-0.1 → cbai/deepseek-v4.1-flash of 16 candidates (conf 0.60, next cbcn/deepseek-v4-pro 0.24)
+[11:49:55] ℹ️  [CHAT] Combo "autoModel" router → cbai/deepseek-v4.1-flash
+[11:49:55] ℹ️  [COMBO] Trying model 1/16: cbai/deepseek-v4.1-flash
+[11:49:56] ℹ️  [COMBO] router: codiv/openjev-0.1 → cbai/deepseek-v4.1-flash of 16 candidates (conf 0.59, next cbcn/deepseek-v4-pro 0.25)
+[11:49:56] ℹ️  [CHAT] Combo "autoModel" router → cbai/deepseek-v4.1-flash
+[11:49:56] ℹ️  [COMBO] Trying model 1/16: cbai/deepseek-v4.1-flash
+[11:49:56] ℹ️  [COMBO] Model cbai/deepseek-v4.1-flash streaming (HTTP 200)
+[11:49:56] ℹ️  [PREFILTER] req=peeotqe combo=autoModel kind=combo 模型：17 个候选 → 16 个可用；冷却：mcode/MiniMax-M3.1-Flash 到 10:03:52（0）；首选：qdc/qmodel_latest；备选：qd/mmodel_latest；跳过：mcode/MiniMax-M3.1-Flash（冷却中，80039s 后恢复）；尝试：第 1 次 cbai/deepseek-v4.1-flash → 200；结果：第 1 个模型 cbai/deepseek-v4.1-flash 成功（200）
+[11:49:56] ℹ️  [COMBO] Model cbai/deepseek-v4.1-flash streaming (HTTP 200)
+[11:49:56] ℹ️  [PREFILTER] req=pef951i combo=autoModel kind=combo 模型：17 个候选 → 16 个可用；冷却：mcode/MiniMax-M3.1-Flash 到 10:03:52（0）；首选：qdc/qmodel_latest；备选：qd/mmodel_latest；跳过：mcode/MiniMax-M3.1-Flash（冷却中，80039s 后恢复）；尝试：第 1 次 cbai/deepseek-v4.1-flash → 200；结果：第 1 个模型 cbai/deepseek-v4.1-flash 成功（200）
+[11:49:57] ℹ️  [COMBO] Model cbai/deepseek-v4.1-flash succeeded
+[11:49:57] ℹ️  [COMBO] router: codiv/openjev-0.1 → cbai/deepseek-v4.1-flash of 16 candidates (conf 0.59, next cbcn/deepseek-v4-pro 0.25)
+[11:49:57] ℹ️  [CHAT] Combo "autoModel" router → cbai/deepseek-v4.1-flash
+[11:49:57] ℹ️  [COMBO] Trying model 1/16: cbai/deepseek-v4.1-flash
+[11:49:57] ℹ️  [COMBO] Model cbai/deepseek-v4.1-flash succeeded
+[11:49:58] ℹ️  [COMBO] Model cbai/deepseek-v4.1-flash streaming (HTTP 200)
+[11:49:58] ℹ️  [PREFILTER] req=peg6rph combo=autoModel kind=combo 模型：17 个候选 → 16 个可用；冷却：mcode/MiniMax-M3.1-Flash 到 10:03:52（0）；首选：qdc/qmodel_latest；备选：qd/mmodel_latest；跳过：mcode/MiniMax-M3.1-Flash（冷却中，80038s 后恢复）；尝试：第 1 次 cbai/deepseek-v4.1-flash → 200；结果：第 1 个模型 cbai/deepseek-v4.1-flash 成功（200）
+[11:49:58] ℹ️  [COMBO] Model cbai/deepseek-v4.1-flash streaming (HTTP 200)
+[11:49:58] ℹ️  [PREFILTER] req=pehkxab combo=autoModel kind=combo 模型：17 个候选 → 16 个可用；冷却：mcode/MiniMax-M3.1-Flash 到 10:03:52（0）；首选：qdc/qmodel_latest；备选：qd/mmodel_latest；跳过：mcode/MiniMax-M3.1-Flash（冷却中，80037s 后恢复）；尝试：第 1 次 cbai/deepseek-v4.1-flash → 200；结果：第 1 个模型 cbai/deepseek-v4.1-flash 成功（200）
+[11:49:58] ℹ️  [COMBO] Model cbai/deepseek-v4.1-flash succeeded
+[11:49:58] ℹ️  [COMBO] Model cbai/deepseek-v4.1-flash succeeded
+[11:49:59] ℹ️  [COMBO] router: codiv/openjev-0.1 → cbai/deepseek-v4.1-flash of 16 candidates (conf 0.59, next cbcn/deepseek-v4-pro 0.24)
+[11:49:59] ℹ️  [CHAT] Combo "autoModel" router → cbai/deepseek-v4.1-flash
+[11:49:59] ℹ️  [COMBO] Trying model 1/16: cbai/deepseek-v4.1-flash
+[11:50:00] ℹ️  [COMBO] router: codiv/openjev-0.1 → cbai/deepseek-v4.1-flash of 16 candidates (conf 0.60, next cbcn/deepseek-v4-pro 0.24)
+[11:50:00] ℹ️  [CHAT] Combo "autoModel" router → cbai/deepseek-v4.1-flash
+[11:50:00] ℹ️  [COMBO] Trying model 1/16: cbai/deepseek-v4.1-flash
+[11:50:00] ℹ️  [COMBO] router: codiv/openjev-0.1 → cbai/deepseek-v4.1-flash of 16 candidates (conf 0.60, next cbcn/deepseek-v4-pro 0.24)
+[11:50:00] ℹ️  [CHAT] Combo "autoModel" router → cbai/deepseek-v4.1-flash
+[11:50:00] ℹ️  [COMBO] Trying model 1/16: cbai/deepseek-v4.1-flash
+[11:50:00] ℹ️  [COMBO] router: codiv/openjev-0.1 → cbai/deepseek-v4.1-flash of 16 candidates (conf 0.59, next cbcn/deepseek-v4-pro 0.25)
+[11:50:00] ℹ️  [CHAT] Combo "autoModel" router → cbai/deepseek-v4.1-flash
+[11:50:00] ℹ️  [COMBO] Trying model 1/16: cbai/deepseek-v4.1-flash
+[11:50:01] ℹ️  [COMBO] Model cbai/deepseek-v4.1-flash streaming (HTTP 200)
+[11:50:01] ℹ️  [PREFILTER] req=peinhcb combo=autoModel kind=combo 模型：17 个候选 → 16 个可用；冷却：mcode/MiniMax-M3.1-Flash 到 10:03:52（0）；首选：qdc/qmodel_latest；备选：qd/mmodel_latest；跳过：mcode/MiniMax-M3.1-Flash（冷却中，80035s 后恢复）；尝试：第 1 次 cbai/deepseek-v4.1-flash → 200；结果：第 1 个模型 cbai/deepseek-v4.1-flash 成功（200）
+[11:50:01] ℹ️  [COMBO] Model cbai/deepseek-v4.1-flash streaming (HTTP 200)
+[11:50:01] ℹ️  [PREFILTER] req=pejoea5 combo=autoModel kind=combo 模型：17 个候选 → 16 个可用；冷却：mcode/MiniMax-M3.1-Flash 到 10:03:52（0）；首选：qdc/qmodel_latest；备选：qd/mmodel_latest；跳过：mcode/MiniMax-M3.1-Flash（冷却中，80034s 后恢复）；尝试：第 1 次 cbai/deepseek-v4.1-flash → 200；结果：第 1 个模型 cbai/deepseek-v4.1-flash 成功（200）
+[11:50:01] ℹ️  [COMBO] Model cbai/deepseek-v4.1-flash succeeded
+[11:50:01] ℹ️  [COMBO] Model cbai/deepseek-v4.1-flash streaming (HTTP 200)
+[11:50:01] ℹ️  [PREFILTER] req=pely5ov combo=autoModel kind=combo 模型：17 个候选 → 16 个可用；冷却：mcode/MiniMax-M3.1-Flash 到 10:03:52（0）；首选：qdc/qmodel_latest；备选：qd/mmodel_latest；跳过：mcode/MiniMax-M3.1-Flash（冷却中，80034s 后恢复）；尝试：第 1 次 cbai/deepseek-v4.1-flash → 200；结果：第 1 个模型 cbai/deepseek-v4.1-flash 成功（200）
+[11:50:01] ℹ️  [COMBO] Model cbai/deepseek-v4.1-flash streaming (HTTP 200)
+[11:50:01] ℹ️  [PREFILTER] req=pek5tr9 combo=autoModel kind=combo 模型：17 个候选 → 16 个可用；冷却：mcode/MiniMax-M3.1-Flash 到 10:03:52（0）；首选：qdc/qmodel_latest；备选：qd/mmodel_latest；跳过：mcode/MiniMax-M3.1-Flash（冷却中，80034s 后恢复）；尝试：第 1 次 cbai/deepseek-v4.1-flash → 200；结果：第 1 个模型 cbai/deepseek-v4.1-flash 成功（200）
+[11:50:01] ℹ️  [COMBO] Model cbai/deepseek-v4.1-flash succeeded
+[11:50:02] ℹ️  [COMBO] Model cbai/deepseek-v4.1-flash succeeded
+[11:50:02] ℹ️  [COMBO] Model cbai/deepseek-v4.1-flash succeeded
+[11:50:03] ℹ️  [COMBO] router: codiv/openjev-0.1 → cbai/deepseek-v4.1-flash of 16 candidates (conf 0.59, next cbcn/deepseek-v4-pro 0.27)
+[11:50:03] ℹ️  [CHAT] Combo "autoModel" router → cbai/deepseek-v4.1-flash
+[11:50:03] ℹ️  [COMBO] Trying model 1/16: cbai/deepseek-v4.1-flash
+[11:50:03] ℹ️  [COMBO] router: codiv/openjev-0.1 → cbai/deepseek-v4.1-flash of 16 candidates (conf 0.59, next cbcn/deepseek-v4-pro 0.24)
+[11:50:03] ℹ️  [CHAT] Combo "autoModel" router → cbai/deepseek-v4.1-flash
+[11:50:03] ℹ️  [COMBO] Trying model 1/16: cbai/deepseek-v4.1-flash
+[11:50:04] ℹ️  [COMBO] router: codiv/openjev-0.1 → cbai/deepseek-v4.1-flash of 16 candidates (conf 0.59, next cbcn/deepseek-v4-pro 0.25)
+[11:50:04] ℹ️  [CHAT] Combo "autoModel" router → cbai/deepseek-v4.1-flash
+[11:50:04] ℹ️  [COMBO] Trying model 1/16: cbai/deepseek-v4.1-flash
+[11:50:04] ℹ️  [COMBO] router: codiv/openjev-0.1 → cbai/deepseek-v4.1-flash of 16 candidates (conf 0.59, next cbcn/deepseek-v4-pro 0.25)
+[11:50:04] ℹ️  [CHAT] Combo "autoModel" router → cbai/deepseek-v4.1-flash
+[11:50:04] ℹ️  [COMBO] Trying model 1/16: cbai/deepseek-v4.1-flash
+[11:50:04] ℹ️  [COMBO] Model cbai/deepseek-v4.1-flash streaming (HTTP 200)
+[11:50:04] ℹ️  [PREFILTER] req=pemdqu0 combo=autoModel kind=combo 模型：17 个候选 → 16 个可用；冷却：mcode/MiniMax-M3.1-Flash 到 10:03:52（0）；首选：qdc/qmodel_latest；备选：qd/mmodel_latest；跳过：mcode/MiniMax-M3.1-Flash（冷却中，80031s 后恢复）；尝试：第 1 次 cbai/deepseek-v4.1-flash → 200；结果：第 1 个模型 cbai/deepseek-v4.1-flash 成功（200）
+[11:50:05] ℹ️  [COMBO] Model cbai/deepseek-v4.1-flash succeeded
+[11:50:05] ℹ️  [COMBO] Model cbai/deepseek-v4.1-flash streaming (HTTP 200)
+[11:50:05] ℹ️  [PREFILTER] req=peo8a2j combo=autoModel kind=combo 模型：17 个候选 → 16 个可用；冷却：mcode/MiniMax-M3.1-Flash 到 10:03:52（0）；首选：qdc/qmodel_latest；备选：qd/mmodel_latest；跳过：mcode/MiniMax-M3.1-Flash（冷却中，80030s 后恢复）；尝试：第 1 次 cbai/deepseek-v4.1-flash → 200；结果：第 1 个模型 cbai/deepseek-v4.1-flash 成功（200）
+[11:50:05] ℹ️  [COMBO] Model cbai/deepseek-v4.1-flash streaming (HTTP 200)
+[11:50:05] ℹ️  [PREFILTER] req=pen4e60 combo=autoModel kind=combo 模型：17 个候选 → 16 个可用；冷却：mcode/MiniMax-M3.1-Flash 到 10:03:52（0）；首选：qdc/qmodel_latest；备选：qd/mmodel_latest；跳过：mcode/MiniMax-M3.1-Flash（冷却中，80030s 后恢复）；尝试：第 1 次 cbai/deepseek-v4.1-flash → 200；结果：第 1 个模型 cbai/deepseek-v4.1-flash 成功（200）
+[11:50:05] ℹ️  [COMBO] Model cbai/deepseek-v4.1-flash succeeded
+[11:50:05] ℹ️  [COMBO] Model cbai/deepseek-v4.1-flash streaming (HTTP 200)
+[11:50:05] ℹ️  [PREFILTER] req=pep9ask combo=autoModel kind=combo 模型：17 个候选 → 16 个可用；冷却：mcode/MiniMax-M3.1-Flash 到 10:03:52（0）；首选：qdc/qmodel_latest；备选：qd/mmodel_latest；跳过：mcode/MiniMax-M3.1-Flash（冷却中，80030s 后恢复）；尝试：第 1 次 cbai/deepseek-v4.1-flash → 200；结果：第 1 个模型 cbai/deepseek-v4.1-flash 成功（200）
+[11:50:06] ℹ️  [COMBO] Model cbai/deepseek-v4.1-flash succeeded
+[11:50:06] ℹ️  [COMBO] Model cbai/deepseek-v4.1-flash succeeded
+[11:50:07] ℹ️  [COMBO] router: codiv/openjev-0.1 → cbai/deepseek-v4.1-flash of 16 candidates (conf 0.59, next cbcn/deepseek-v4-pro 0.25)
+[11:50:07] ℹ️  [CHAT] Combo "autoModel" router → cbai/deepseek-v4.1-flash
+[11:50:07] ℹ️  [COMBO] Trying model 1/16: cbai/deepseek-v4.1-flash
+[11:50:07] ℹ️  [COMBO] router: codiv/openjev-0.1 → cbai/deepseek-v4.1-flash of 16 candidates (conf 0.59, next cbcn/deepseek-v4-pro 0.24)
+[11:50:07] ℹ️  [CHAT] Combo "autoModel" router → cbai/deepseek-v4.1-flash
+[11:50:07] ℹ️  [COMBO] Trying model 1/16: cbai/deepseek-v4.1-flash
+[11:50:08] ℹ️  [COMBO] router: codiv/openjev-0.1 → cbai/deepseek-v4.1-flash of 16 candidates (conf 0.60, next cbcn/deepseek-v4-pro 0.23)
+[11:50:08] ℹ️  [CHAT] Combo "autoModel" router → cbai/deepseek-v4.1-flash
+[11:50:08] ℹ️  [COMBO] Trying model 1/16: cbai/deepseek-v4.1-flash
+[11:50:08] ℹ️  [COMBO] router: codiv/openjev-0.1 → cbai/deepseek-v4.1-flash of 16 candidates (conf 0.59, next cbcn/deepseek-v4-pro 0.24)
+[11:50:08] ℹ️  [CHAT] Combo "autoModel" router → cbai/deepseek-v4.1-flash
+[11:50:08] ℹ️  [COMBO] Trying model 1/16: cbai/deepseek-v4.1-flash
+[11:50:08] ℹ️  [COMBO] Model cbai/deepseek-v4.1-flash streaming (HTTP 200)
+[11:50:08] ℹ️  [PREFILTER] req=peq2y5a combo=autoModel kind=combo 模型：17 个候选 → 16 个可用；冷却：mcode/MiniMax-M3.1-Flash 到 10:03:52（0）；首选：qdc/qmodel_latest；备选：qd/mmodel_latest；跳过：mcode/MiniMax-M3.1-Flash（冷却中，80027s 后恢复）；尝试：第 1 次 cbai/deepseek-v4.1-flash → 200；结果：第 1 个模型 cbai/deepseek-v4.1-flash 成功（200）
+[11:50:08] ℹ️  [COMBO] Model cbai/deepseek-v4.1-flash succeeded
+[11:50:09] ℹ️  [COMBO] Model cbai/deepseek-v4.1-flash streaming (HTTP 200)
+[11:50:09] ℹ️  [PREFILTER] req=perqy7t combo=autoModel kind=combo 模型：17 个候选 → 16 个可用；冷却：mcode/MiniMax-M3.1-Flash 到 10:03:52（0）；首选：qdc/qmodel_latest；备选：qd/mmodel_latest；跳过：mcode/MiniMax-M3.1-Flash（冷却中，80026s 后恢复）；尝试：第 1 次 cbai/deepseek-v4.1-flash → 200；结果：第 1 个模型 cbai/deepseek-v4.1-flash 成功（200）
+[11:50:09] ℹ️  [COMBO] Model cbai/deepseek-v4.1-flash succeeded
+[11:50:09] ℹ️  [COMBO] Model cbai/deepseek-v4.1-flash streaming (HTTP 200)
+[11:50:09] ℹ️  [PREFILTER] req=pesjhsy combo=autoModel kind=combo 模型：17 个候选 → 16 个可用；冷却：mcode/MiniMax-M3.1-Flash 到 10:03:52（0）；首选：qdc/qmodel_latest；备选：qd/mmodel_latest；跳过：mcode/MiniMax-M3.1-Flash（冷却中，80026s 后恢复）；尝试：第 1 次 cbai/deepseek-v4.1-flash → 200；结果：第 1 个模型 cbai/deepseek-v4.1-flash 成功（200）
+[11:50:09] ℹ️  [COMBO] Model cbai/deepseek-v4.1-flash streaming (HTTP 200)
+[11:50:09] ℹ️  [PREFILTER] req=petstms combo=autoModel kind=combo 模型：17 个候选 → 16 个可用；冷却：mcode/MiniMax-M3.1-Flash 到 10:03:52（0）；首选：qdc/qmodel_latest；备选：qd/mmodel_latest；跳过：mcode/MiniMax-M3.1-Flash（冷却中，80026s 后恢复）；尝试：第 1 次 cbai/deepseek-v4.1-flash → 200；结果：第 1 个模型 cbai/deepseek-v4.1-flash 成功（200）
+[11:50:09] ℹ️  [COMBO] Model cbai/deepseek-v4.1-flash succeeded
+[11:50:10] ℹ️  [COMBO] Model cbai/deepseek-v4.1-flash succeeded
+[11:50:11] ℹ️  [COMBO] router: codiv/openjev-0.1 → cbai/deepseek-v4.1-flash of 16 candidates (conf 0.60, next cbcn/deepseek-v4-pro 0.24)
+[11:50:11] ℹ️  [CHAT] Combo "autoModel" router → cbai/deepseek-v4.1-flash
+[11:50:11] ℹ️  [COMBO] Trying model 1/16: cbai/deepseek-v4.1-flash
+[11:50:11] ℹ️  [COMBO] router: codiv/openjev-0.1 → cbai/deepseek-v4.1-flash of 16 candidates (conf 0.59, next cbcn/deepseek-v4-pro 0.24)
+[11:50:11] ℹ️  [CHAT] Combo "autoModel" router → cbai/deepseek-v4.1-flash
+[11:50:11] ℹ️  [COMBO] Trying model 1/16: cbai/deepseek-v4.1-flash
+[11:50:11] ℹ️  [COMBO] router: codiv/openjev-0.1 → cbai/deepseek-v4.1-flash of 16 candidates (conf 0.59, next cbcn/deepseek-v4-pro 0.25)
+[11:50:11] ℹ️  [CHAT] Combo "autoModel" router → cbai/deepseek-v4.1-flash
+[11:50:11] ℹ️  [COMBO] Trying model 1/16: cbai/deepseek-v4.1-flash
+[11:50:12] ℹ️  [COMBO] Model cbai/deepseek-v4.1-flash streaming (HTTP 200)
+[11:50:12] ℹ️  [PREFILTER] req=peumnzb combo=autoModel kind=combo 模型：17 个候选 → 16 个可用；冷却：mcode/MiniMax-M3.1-Flash 到 10:03:52（0）；首选：qdc/qmodel_latest；备选：qd/mmodel_latest；跳过：mcode/MiniMax-M3.1-Flash（冷却中，80023s 后恢复）；尝试：第 1 次 cbai/deepseek-v4.1-flash → 200；结果：第 1 个模型 cbai/deepseek-v4.1-flash 成功（200）
+[11:50:12] ℹ️  [COMBO] Model cbai/deepseek-v4.1-flash succeeded
+[11:50:12] ℹ️  [COMBO] Model cbai/deepseek-v4.1-flash streaming (HTTP 200)
+[11:50:12] ℹ️  [PREFILTER] req=pevynf7 combo=autoModel kind=combo 模型：17 个候选 → 16 个可用；冷却：mcode/MiniMax-M3.1-Flash 到 10:03:52（0）；首选：qdc/qmodel_latest；备选：qd/mmodel_latest；跳过：mcode/MiniMax-M3.1-Flash（冷却中，80023s 后恢复）；尝试：第 1 次 cbai/deepseek-v4.1-flash → 200；结果：第 1 个模型 cbai/deepseek-v4.1-flash 成功（200）
+[11:50:12] ℹ️  [COMBO] router: codiv/openjev-0.1 → cbai/deepseek-v4.1-flash of 16 candidates (conf 0.60, next cbcn/deepseek-v4-pro 0.25)
+[11:50:12] ℹ️  [CHAT] Combo "autoModel" router → cbai/deepseek-v4.1-flash
+[11:50:12] ℹ️  [COMBO] Trying model 1/16: cbai/deepseek-v4.1-flash
+[11:50:13] ℹ️  [COMBO] Model cbai/deepseek-v4.1-flash succeeded
+[11:50:13] ℹ️  [COMBO] Model cbai/deepseek-v4.1-flash streaming (HTTP 200)
+[11:50:13] ℹ️  [PREFILTER] req=pew5mba combo=autoModel kind=combo 模型：17 个候选 → 16 个可用；冷却：mcode/MiniMax-M3.1-Flash 到 10:03:52（0）；首选：qdc/qmodel_latest；备选：qd/mmodel_latest；跳过：mcode/MiniMax-M3.1-Flash（冷却中，80022s 后恢复）；尝试：第 1 次 cbai/deepseek-v4.1-flash → 200；结果：第 1 个模型 cbai/deepseek-v4.1-flash 成功（200）
+[11:50:13] ℹ️  [COMBO] Model cbai/deepseek-v4.1-flash succeeded
+[11:50:13] ℹ️  [COMBO] Model cbai/deepseek-v4.1-flash streaming (HTTP 200)
+[11:50:13] ℹ️  [PREFILTER] req=pex8ada combo=autoModel kind=combo 模型：17 个候选 → 16 个可用；冷却：mcode/MiniMax-M3.1-Flash 到 10:03:52（0）；首选：qdc/qmodel_latest；备选：qd/mmodel_latest；跳过：mcode/MiniMax-M3.1-Flash（冷却中，80022s 后恢复）；尝试：第 1 次 cbai/deepseek-v4.1-flash → 200；结果：第 1 个模型 cbai/deepseek-v4.1-flash 成功（200）
+[11:50:14] ℹ️  [COMBO] Model cbai/deepseek-v4.1-flash succeeded
+[11:50:14] ℹ️  [COMBO] router: codiv/openjev-0.1 → cbai/deepseek-v4.1-flash of 16 candidates (conf 0.59, next cbcn/deepseek-v4-pro 0.25)
+[11:50:14] ℹ️  [CHAT] Combo "autoModel" router → cbai/deepseek-v4.1-flash
+[11:50:14] ℹ️  [COMBO] Trying model 1/16: cbai/deepseek-v4.1-flash
+[11:50:15] ℹ️  [COMBO] router: codiv/openjev-0.1 → cbai/deepseek-v4.1-flash of 16 candidates (conf 0.60, next cbcn/deepseek-v4-pro 0.26)
+[11:50:15] ℹ️  [CHAT] Combo "autoModel" router → cbai/deepseek-v4.1-flash
+[11:50:15] ℹ️  [COMBO] Trying model 1/16: cbai/deepseek-v4.1-flash
+[11:50:15] ℹ️  [COMBO] router: codiv/openjev-0.1 → cbai/deepseek-v4.1-flash of 16 candidates (conf 0.60, next cbcn/deepseek-v4-pro 0.24)
+[11:50:15] ℹ️  [CHAT] Combo "autoModel" router → cbai/deepseek-v4.1-flash
+[11:50:15] ℹ️  [COMBO] Trying model 1/16: cbai/deepseek-v4.1-flash
+[11:50:16] ℹ️  [COMBO] router: codiv/openjev-0.1 → cbai/deepseek-v4.1-flash of 16 candidates (conf 0.59, next cbcn/deepseek-v4-pro 0.26)
+[11:50:16] ℹ️  [CHAT] Combo "autoModel" router → cbai/deepseek-v4.1-flash
+[11:50:16] ℹ️  [COMBO] Trying model 1/16: cbai/deepseek-v4.1-flash
+[11:50:16] ℹ️  [COMBO] Model cbai/deepseek-v4.1-flash streaming (HTTP 200)
+[11:50:16] ℹ️  [PREFILTER] req=pey20iw combo=autoModel kind=combo 模型：17 个候选 → 16 个可用；冷却：mcode/MiniMax-M3.1-Flash 到 10:03:52（0）；首选：qdc/qmodel_latest；备选：qd/mmodel_latest；跳过：mcode/MiniMax-M3.1-Flash（冷却中，80020s 后恢复）；尝试：第 1 次 cbai/deepseek-v4.1-flash → 200；结果：第 1 个模型 cbai/deepseek-v4.1-flash 成功（200）
+[11:50:17] ℹ️  [COMBO] Model cbai/deepseek-v4.1-flash succeeded
+[11:50:17] ℹ️  [COMBO] Model cbai/deepseek-v4.1-flash streaming (HTTP 200)
+[11:50:17] ℹ️  [PREFILTER] req=pf0gsiv combo=autoModel kind=combo 模型：17 个候选 → 16 个可用；冷却：mcode/MiniMax-M3.1-Flash 到 10:03:52（0）；首选：qdc/qmodel_latest；备选：qd/mmodel_latest；跳过：mcode/MiniMax-M3.1-Flash（冷却中，80019s 后恢复）；尝试：第 1 次 cbai/deepseek-v4.1-flash → 200；结果：第 1 个模型 cbai/deepseek-v4.1-flash 成功（200）
+[11:50:17] ℹ️  [COMBO] Model cbai/deepseek-v4.1-flash succeeded
+[11:50:17] ℹ️  [COMBO] Model cbai/deepseek-v4.1-flash streaming (HTTP 200)
+[11:50:17] ℹ️  [PREFILTER] req=pezl10l combo=autoModel kind=combo 模型：17 个候选 → 16 个可用；冷却：mcode/MiniMax-M3.1-Flash 到 10:03:52（0）；首选：qdc/qmodel_latest；备选：qd/mmodel_latest；跳过：mcode/MiniMax-M3.1-Flash（冷却中，80019s 后恢复）；尝试：第 1 次 cbai/deepseek-v4.1-flash → 200；结果：第 1 个模型 cbai/deepseek-v4.1-flash 成功（200）
+[11:50:17] ℹ️  [COMBO] Model cbai/deepseek-v4.1-flash succeeded
+[11:50:17] ℹ️  [COMBO] Model cbai/deepseek-v4.1-flash streaming (HTTP 200)
+[11:50:17] ℹ️  [PREFILTER] req=pf1gjbs combo=autoModel kind=combo 模型：17 个候选 → 16 个可用；冷却：mcode/MiniMax-M3.1-Flash 到 10:03:52（0）；首选：qdc/qmodel_latest；备选：qd/mmodel_latest；跳过：mcode/MiniMax-M3.1-Flash（冷却中，80018s 后恢复）；尝试：第 1 次 cbai/deepseek-v4.1-flash → 200；结果：第 1 个模型 cbai/deepseek-v4.1-flash 成功（200）
+[11:50:17] ℹ️  [COMBO] Model cbai/deepseek-v4.1-flash succeeded
+[11:50:19] ℹ️  [COMBO] router: codiv/openjev-0.1 → cbai/deepseek-v4.1-flash of 16 candidates (conf 0.60, next cbcn/deepseek-v4-pro 0.25)
+[11:50:19] ℹ️  [CHAT] Combo "autoModel" router → cbai/deepseek-v4.1-flash
+[11:50:19] ℹ️  [COMBO] Trying model 1/16: cbai/deepseek-v4.1-flash
+[11:50:19] ℹ️  [COMBO] router: codiv/openjev-0.1 → cbai/deepseek-v4.1-flash of 16 candidates (conf 0.60, next cbcn/deepseek-v4-pro 0.24)
+[11:50:19] ℹ️  [CHAT] Combo "autoModel" router → cbai/deepseek-v4.1-flash
+[11:50:19] ℹ️  [COMBO] Trying model 1/16: cbai/deepseek-v4.1-flash
+[11:50:19] ℹ️  [COMBO] router: codiv/openjev-0.1 → cbai/deepseek-v4.1-flash of 16 candidates (conf 0.59, next cbcn/deepseek-v4-pro 0.24)
+[11:50:19] ℹ️  [CHAT] Combo "autoModel" router → cbai/deepseek-v4.1-flash
+[11:50:19] ℹ️  [COMBO] Trying model 1/16: cbai/deepseek-v4.1-flash
+[11:50:20] ℹ️  [COMBO] router: codiv/openjev-0.1 → cbai/deepseek-v4.1-flash of 16 candidates (conf 0.60, next cbcn/deepseek-v4-pro 0.25)
+[11:50:20] ℹ️  [CHAT] Combo "autoModel" router → cbai/deepseek-v4.1-flash
+[11:50:20] ℹ️  [COMBO] Trying model 1/16: cbai/deepseek-v4.1-flash
+[11:50:20] ℹ️  [COMBO] Model cbai/deepseek-v4.1-flash streaming (HTTP 200)
+[11:50:20] ℹ️  [PREFILTER] req=pf2ohch combo=autoModel kind=combo 模型：17 个候选 → 16 个可用；冷却：mcode/MiniMax-M3.1-Flash 到 10:03:52（0）；首选：qdc/qmodel_latest；备选：qd/mmodel_latest；跳过：mcode/MiniMax-M3.1-Flash（冷却中，80015s 后恢复）；尝试：第 1 次 cbai/deepseek-v4.1-flash → 200；结果：第 1 个模型 cbai/deepseek-v4.1-flash 成功（200）
+[11:50:20] ℹ️  [COMBO] Model cbai/deepseek-v4.1-flash streaming (HTTP 200)
+[11:50:20] ℹ️  [PREFILTER] req=pf41hu5 combo=autoModel kind=combo 模型：17 个候选 → 16 个可用；冷却：mcode/MiniMax-M3.1-Flash 到 10:03:52（0）；首选：qdc/qmodel_latest；备选：qd/mmodel_latest；跳过：mcode/MiniMax-M3.1-Flash（冷却中，80015s 后恢复）；尝试：第 1 次 cbai/deepseek-v4.1-flash → 200；结果：第 1 个模型 cbai/deepseek-v4.1-flash 成功（200）
+[11:50:20] ℹ️  [COMBO] Model cbai/deepseek-v4.1-flash streaming (HTTP 200)
+[11:50:20] ℹ️  [PREFILTER] req=pf3x269 combo=autoModel kind=combo 模型：17 个候选 → 16 个可用；冷却：mcode/MiniMax-M3.1-Flash 到 10:03:52（0）；首选：qdc/qmodel_latest；备选：qd/mmodel_latest；跳过：mcode/MiniMax-M3.1-Flash（冷却中，80015s 后恢复）；尝试：第 1 次 cbai/deepseek-v4.1-flash → 200；结果：第 1 个模型 cbai/deepseek-v4.1-flash 成功（200）
+[11:50:21] ℹ️  [COMBO] Model cbai/deepseek-v4.1-flash succeeded
+[11:50:21] ℹ️  [COMBO] Model cbai/deepseek-v4.1-flash succeeded
+[11:50:21] ℹ️  [COMBO] Model cbai/deepseek-v4.1-flash succeeded
+[11:50:21] ℹ️  [COMBO] Model cbai/deepseek-v4.1-flash streaming (HTTP 200)
+[11:50:21] ℹ️  [PREFILTER] req=pf57nvj combo=autoModel kind=combo 模型：17 个候选 → 16 个可用；冷却：mcode/MiniMax-M3.1-Flash 到 10:03:52（0）；首选：qdc/qmodel_latest；备选：qd/mmodel_latest；跳过：mcode/MiniMax-M3.1-Flash（冷却中，80014s 后恢复）；尝试：第 1 次 cbai/deepseek-v4.1-flash → 200；结果：第 1 个模型 cbai/deepseek-v4.1-flash 成功（200）
+[11:50:22] ℹ️  [COMBO] Model cbai/deepseek-v4.1-flash succeeded
+[11:50:22] ℹ️  [COMBO] router: codiv/openjev-0.1 → cbai/deepseek-v4.1-flash of 16 candidates (conf 0.60, next cbcn/deepseek-v4-pro 0.25)
+[11:50:22] ℹ️  [CHAT] Combo "autoModel" router → cbai/deepseek-v4.1-flash
+[11:50:22] ℹ️  [COMBO] Trying model 1/16: cbai/deepseek-v4.1-flash
+[11:50:23] ℹ️  [COMBO] router: codiv/openjev-0.1 → cbai/deepseek-v4.1-flash of 16 candidates (conf 0.60, next cbcn/deepseek-v4-pro 0.25)
+[11:50:23] ℹ️  [CHAT] Combo "autoModel" router → cbai/deepseek-v4.1-flash
+[11:50:23] ℹ️  [COMBO] Trying model 1/16: cbai/deepseek-v4.1-flash
+[11:50:23] ℹ️  [COMBO] router: codiv/openjev-0.1 → cbai/deepseek-v4.1-flash of 16 candidates (conf 0.59, next cbcn/deepseek-v4-pro 0.24)
+[11:50:23] ℹ️  [CHAT] Combo "autoModel" router → cbai/deepseek-v4.1-flash
+[11:50:23] ℹ️  [COMBO] Trying model 1/16: cbai/deepseek-v4.1-flash
+[11:50:23] ℹ️  [COMBO] Model cbai/deepseek-v4.1-flash streaming (HTTP 200)
+[11:50:23] ℹ️  [PREFILTER] req=pf6edzi combo=autoModel kind=combo 模型：17 个候选 → 16 个可用；冷却：mcode/MiniMax-M3.1-Flash 到 10:03:52（0）；首选：qdc/qmodel_latest；备选：qd/mmodel_latest；跳过：mcode/MiniMax-M3.1-Flash（冷却中，80011s 后恢复）；尝试：第 1 次 cbai/deepseek-v4.1-flash → 200；结果：第 1 个模型 cbai/deepseek-v4.1-flash 成功（200）
+[11:50:23] ℹ️  [COMBO] router: codiv/openjev-0.1 → cbai/deepseek-v4.1-flash of 16 candidates (conf 0.60, next cbcn/deepseek-v4-pro 0.25)
+[11:50:23] ℹ️  [CHAT] Combo "autoModel" router → cbai/deepseek-v4.1-flash
+[11:50:23] ℹ️  [COMBO] Trying model 1/16: cbai/deepseek-v4.1-flash
+[11:50:24] ℹ️  [COMBO] Model cbai/deepseek-v4.1-flash succeeded
+[11:50:24] ℹ️  [COMBO] Model cbai/deepseek-v4.1-flash streaming (HTTP 200)
+[11:50:24] ℹ️  [PREFILTER] req=pf757jl combo=autoModel kind=combo 模型：17 个候选 → 16 个可用；冷却：mcode/MiniMax-M3.1-Flash 到 10:03:52（0）；首选：qdc/qmodel_latest；备选：qd/mmodel_latest；跳过：mcode/MiniMax-M3.1-Flash（冷却中，80011s 后恢复）；尝试：第 1 次 cbai/deepseek-v4.1-flash → 200；结果：第 1 个模型 cbai/deepseek-v4.1-flash 成功（200）
+[11:50:24] ℹ️  [COMBO] Model cbai/deepseek-v4.1-flash streaming (HTTP 200)
+[11:50:24] ℹ️  [PREFILTER] req=pf8546p combo=autoModel kind=combo 模型：17 个候选 → 16 个可用；冷却：mcode/MiniMax-M3.1-Flash 到 10:03:52（0）；首选：qdc/qmodel_latest；备选：qd/mmodel_latest；跳过：mcode/MiniMax-M3.1-Flash（冷却中，80011s 后恢复）；尝试：第 1 次 cbai/deepseek-v4.1-flash → 200；结果：第 1 个模型 cbai/deepseek-v4.1-flash 成功（200）
+[11:50:25] ℹ️  [COMBO] Model cbai/deepseek-v4.1-flash succeeded
+[11:50:25] ℹ️  [COMBO] Model cbai/deepseek-v4.1-flash succeeded
+[11:50:25] ℹ️  [COMBO] Model cbai/deepseek-v4.1-flash streaming (HTTP 200)
+[11:50:25] ℹ️  [PREFILTER] req=pf97mbw combo=autoModel kind=combo 模型：17 个候选 → 16 个可用；冷却：mcode/MiniMax-M3.1-Flash 到 10:03:52（0）；首选：qdc/qmodel_latest；备选：qd/mmodel_latest；跳过：mcode/MiniMax-M3.1-Flash（冷却中，80010s 后恢复）；尝试：第 1 次 cbai/deepseek-v4.1-flash → 200；结果：第 1 个模型 cbai/deepseek-v4.1-flash 成功（200）
+[11:50:25] ℹ️  [COMBO] Model cbai/deepseek-v4.1-flash succeeded
+[11:50:26] ℹ️  [COMBO] router: codiv/openjev-0.1 → cbai/deepseek-v4.1-flash of 16 candidates (conf 0.59, next cbcn/deepseek-v4-pro 0.24)
+[11:50:26] ℹ️  [CHAT] Combo "autoModel" router → cbai/deepseek-v4.1-flash
+[11:50:26] ℹ️  [COMBO] Trying model 1/16: cbai/deepseek-v4.1-flash
+[11:50:27] ℹ️  [COMBO] router: codiv/openjev-0.1 → cbai/deepseek-v4.1-flash of 16 candidates (conf 0.60, next cbcn/deepseek-v4-pro 0.26)
+[11:50:27] ℹ️  [CHAT] Combo "autoModel" router → cbai/deepseek-v4.1-flash
+[11:50:27] ℹ️  [COMBO] Trying model 1/16: cbai/deepseek-v4.1-flash
+[11:50:27] ℹ️  [COMBO] router: codiv/openjev-0.1 → cbai/deepseek-v4.1-flash of 16 candidates (conf 0.60, next cbcn/deepseek-v4-pro 0.24)
+[11:50:27] ℹ️  [CHAT] Combo "autoModel" router → cbai/deepseek-v4.1-flash
+[11:50:27] ℹ️  [COMBO] Trying model 1/16: cbai/deepseek-v4.1-flash
+[11:50:27] ℹ️  [COMBO] Model cbai/deepseek-v4.1-flash streaming (HTTP 200)
+[11:50:27] ℹ️  [PREFILTER] req=pfaosd1 combo=autoModel kind=combo 模型：17 个候选 → 16 个可用；冷却：mcode/MiniMax-M3.1-Flash 到 10:03:52（0）；首选：qdc/qmodel_latest；备选：qd/mmodel_latest；跳过：mcode/MiniMax-M3.1-Flash（冷却中，80008s 后恢复）；尝试：第 1 次 cbai/deepseek-v4.1-flash → 200；结果：第 1 个模型 cbai/deepseek-v4.1-flash 成功（200）
+[11:50:27] ℹ️  [COMBO] Model cbai/deepseek-v4.1-flash succeeded
+[11:50:27] ℹ️  [COMBO] router: codiv/openjev-0.1 → cbai/deepseek-v4.1-flash of 16 candidates (conf 0.60, next cbcn/deepseek-v4-pro 0.26)
+[11:50:27] ℹ️  [CHAT] Combo "autoModel" router → cbai/deepseek-v4.1-flash
+[11:50:27] ℹ️  [COMBO] Trying model 1/16: cbai/deepseek-v4.1-flash
+[11:50:28] ℹ️  [COMBO] Model cbai/deepseek-v4.1-flash streaming (HTTP 200)
+[11:50:28] ℹ️  [PREFILTER] req=pfcqggf combo=autoModel kind=combo 模型：17 个候选 → 16 个可用；冷却：mcode/MiniMax-M3.1-Flash 到 10:03:52（0）；首选：qdc/qmodel_latest；备选：qd/mmodel_latest；跳过：mcode/MiniMax-M3.1-Flash（冷却中，80007s 后恢复）；尝试：第 1 次 cbai/deepseek-v4.1-flash → 200；结果：第 1 个模型 cbai/deepseek-v4.1-flash 成功（200）
+[11:50:28] ℹ️  [COMBO] Model cbai/deepseek-v4.1-flash succeeded
+[11:50:28] ℹ️  [COMBO] Model cbai/deepseek-v4.1-flash streaming (HTTP 200)
+[11:50:28] ℹ️  [PREFILTER] req=pfbyo63 combo=autoModel kind=combo 模型：17 个候选 → 16 个可用；冷却：mcode/MiniMax-M3.1-Flash 到 10:03:52（0）；首选：qdc/qmodel_latest；备选：qd/mmodel_latest；跳过：mcode/MiniMax-M3.1-Flash（冷却中，80007s 后恢复）；尝试：第 1 次 cbai/deepseek-v4.1-flash → 200；结果：第 1 个模型 cbai/deepseek-v4.1-flash 成功（200）
+[11:50:28] ℹ️  [COMBO] Model cbai/deepseek-v4.1-flash streaming (HTTP 200)
+[11:50:28] ℹ️  [PREFILTER] req=pfdxrtv combo=autoModel kind=combo 模型：17 个候选 → 16 个可用；冷却：mcode/MiniMax-M3.1-Flash 到 10:03:52（0）；首选：qdc/qmodel_latest；备选：qd/mmodel_latest；跳过：mcode/MiniMax-M3.1-Flash（冷却中，80006s 后恢复）；尝试：第 1 次 cbai/deepseek-v4.1-flash → 200；结果：第 1 个模型 cbai/deepseek-v4.1-flash 成功（200）
+[11:50:29] ℹ️  [COMBO] Model cbai/deepseek-v4.1-flash succeeded
+[11:50:29] ℹ️  [COMBO] router: codiv/openjev-0.1 → cbai/deepseek-v4.1-flash of 16 candidates (conf 0.59, next cbcn/deepseek-v4-pro 0.25)
+[11:50:29] ℹ️  [CHAT] Combo "autoModel" router → cbai/deepseek-v4.1-flash
+[11:50:29] ℹ️  [COMBO] Trying model 1/16: cbai/deepseek-v4.1-flash
+[11:50:29] ℹ️  [COMBO] Model cbai/deepseek-v4.1-flash succeeded
+[11:50:30] ℹ️  [COMBO] Model cbai/deepseek-v4.1-flash streaming (HTTP 200)
+[11:50:30] ℹ️  [PREFILTER] req=pfet7v4 combo=autoModel kind=combo 模型：17 个候选 → 16 个可用；冷却：mcode/MiniMax-M3.1-Flash 到 10:03:52（0）；首选：qdc/qmodel_latest；备选：qd/mmodel_latest；跳过：mcode/MiniMax-M3.1-Flash（冷却中，80005s 后恢复）；尝试：第 1 次 cbai/deepseek-v4.1-flash → 200；结果：第 1 个模型 cbai/deepseek-v4.1-flash 成功（200）
+[11:50:30] ℹ️  [COMBO] Model cbai/deepseek-v4.1-flash succeeded
+[11:50:31] ℹ️  [COMBO] router: codiv/openjev-0.1 → cbai/deepseek-v4.1-flash of 16 candidates (conf 0.59, next cbcn/deepseek-v4-pro 0.27)
+[11:50:31] ℹ️  [CHAT] Combo "autoModel" router → cbai/deepseek-v4.1-flash
+[11:50:31] ℹ️  [COMBO] Trying model 1/16: cbai/deepseek-v4.1-flash
+[11:50:31] ℹ️  [COMBO] router: codiv/openjev-0.1 → cbai/deepseek-v4.1-flash of 16 candidates (conf 0.59, next cbcn/deepseek-v4-pro 0.27)
+[11:50:31] ℹ️  [CHAT] Combo "autoModel" router → cbai/deepseek-v4.1-flash
+[11:50:31] ℹ️  [COMBO] Trying model 1/16: cbai/deepseek-v4.1-flash
+[11:50:32] ℹ️  [COMBO] Model cbai/deepseek-v4.1-flash streaming (HTTP 200)
+[11:50:32] ℹ️  [PREFILTER] req=pff49oc combo=autoModel kind=combo 模型：17 个候选 → 16 个可用；冷却：mcode/MiniMax-M3.1-Flash 到 10:03:52（0）；首选：qdc/qmodel_latest；备选：qd/mmodel_latest；跳过：mcode/MiniMax-M3.1-Flash（冷却中，80004s 后恢复）；尝试：第 1 次 cbai/deepseek-v4.1-flash → 200；结果：第 1 个模型 cbai/deepseek-v4.1-flash 成功（200）
+[11:50:32] ℹ️  [COMBO] router: codiv/openjev-0.1 → cbai/deepseek-v4.1-flash of 16 candidates (conf 0.59, next cbcn/deepseek-v4-pro 0.25)
+[11:50:32] ℹ️  [CHAT] Combo "autoModel" router → cbai/deepseek-v4.1-flash
+[11:50:32] ℹ️  [COMBO] Trying model 1/16: cbai/deepseek-v4.1-flash
+[11:50:32] ℹ️  [COMBO] Model cbai/deepseek-v4.1-flash streaming (HTTP 200)
+[11:50:32] ℹ️  [PREFILTER] req=pfge1mj combo=autoModel kind=combo 模型：17 个候选 → 16 个可用；冷却：mcode/MiniMax-M3.1-Flash 到 10:03:52（0）；首选：qdc/qmodel_latest；备选：qd/mmodel_latest；跳过：mcode/MiniMax-M3.1-Flash（冷却中，80003s 后恢复）；尝试：第 1 次 cbai/deepseek-v4.1-flash → 200；结果：第 1 个模型 cbai/deepseek-v4.1-flash 成功（200）
+[11:50:32] ℹ️  [COMBO] Model cbai/deepseek-v4.1-flash succeeded
+[11:50:32] ℹ️  [COMBO] Model cbai/deepseek-v4.1-flash succeeded
+[11:50:32] ℹ️  [COMBO] router: codiv/openjev-0.1 → cbcn/deepseek-v4-pro of 14 candidates (conf 0.61, next cbai/deepseek-v4.1-flash 0.40)
+[11:50:32] ℹ️  [CHAT] Combo "autoModel" router → cbcn/deepseek-v4-pro
+[11:50:32] ℹ️  [COMBO] Trying model 1/14: cbcn/deepseek-v4-pro
+[11:50:33] ℹ️  [COMBO] Model cbai/deepseek-v4.1-flash streaming (HTTP 200)
+[11:50:33] ℹ️  [PREFILTER] req=pfhora4 combo=autoModel kind=combo 模型：17 个候选 → 16 个可用；冷却：mcode/MiniMax-M3.1-Flash 到 10:03:52（0）；首选：qdc/qmodel_latest；备选：qd/mmodel_latest；跳过：mcode/MiniMax-M3.1-Flash（冷却中，80003s 后恢复）；尝试：第 1 次 cbai/deepseek-v4.1-flash → 200；结果：第 1 个模型 cbai/deepseek-v4.1-flash 成功（200）
+[11:50:34] ℹ️  [COMBO] Model cbai/deepseek-v4.1-flash succeeded
+[11:50:34] ℹ️  [COMBO] router: codiv/openjev-0.1 → cbcn/deepseek-v4-pro of 14 candidates (conf 0.62, next cbai/deepseek-v4.1-flash 0.39)
+[11:50:34] ℹ️  [CHAT] Combo "autoModel" router → cbcn/deepseek-v4-pro
+[11:50:34] ℹ️  [COMBO] Trying model 1/14: cbcn/deepseek-v4-pro
+[11:50:34] ℹ️  [COMBO] router: codiv/openjev-0.1 → cbcn/deepseek-v4-pro of 14 candidates (conf 0.62, next cbai/deepseek-v4.1-flash 0.39)
+[11:50:34] ℹ️  [CHAT] Combo "autoModel" router → cbcn/deepseek-v4-pro
+[11:50:34] ℹ️  [COMBO] Trying model 1/14: cbcn/deepseek-v4-pro
+[11:50:36] ℹ️  [COMBO] router: codiv/openjev-0.1 → cbcn/deepseek-v4-pro of 14 candidates (conf 0.62, next cbai/deepseek-v4.1-flash 0.40)
+[11:50:36] ℹ️  [CHAT] Combo "autoModel" router → cbcn/deepseek-v4-pro
+[11:50:36] ℹ️  [COMBO] Trying model 1/14: cbcn/deepseek-v4-pro
+[11:50:38] ℹ️  [COMBO] Model cbcn/deepseek-v4-pro streaming (HTTP 200)
+[11:50:38] ℹ️  [PREFILTER] req=pfiio3w combo=autoModel kind=combo 模型：15 个候选 → 14 个可用；冷却：mcode/MiniMax-M3.1-Flash 到 10:03:52（0）；首选：loomy/spark-x2.6；备选：qdc/qmodel_latest；跳过：mcode/MiniMax-M3.1-Flash（冷却中，80002s 后恢复）；尝试：第 1 次 cbcn/deepseek-v4-pro → 200；结果：第 1 个模型 cbcn/deepseek-v4-pro 成功（200）
+[11:50:38] ℹ️  [COMBO] Model cbcn/deepseek-v4-pro succeeded
+[11:50:40] ℹ️  [COMBO] router: codiv/openjev-0.1 → cbcn/deepseek-v4-pro of 14 candidates (conf 0.62, next cbai/deepseek-v4.1-flash 0.38)
+[11:50:40] ℹ️  [CHAT] Combo "autoModel" router → cbcn/deepseek-v4-pro
+[11:50:40] ℹ️  [COMBO] Trying model 1/14: cbcn/deepseek-v4-pro
+[11:50:40] ℹ️  [COMBO] Model cbcn/deepseek-v4-pro streaming (HTTP 200)
+[11:50:40] ℹ️  [PREFILTER] req=pfknytw combo=autoModel kind=combo 模型：15 个候选 → 14 个可用；冷却：mcode/MiniMax-M3.1-Flash 到 10:03:52（0）；首选：loomy/spark-x2.6；备选：qdc/qmodel_latest；跳过：mcode/MiniMax-M3.1-Flash（冷却中，80000s 后恢复）；尝试：第 1 次 cbcn/deepseek-v4-pro → 200；结果：第 1 个模型 cbcn/deepseek-v4-pro 成功（200）
+[11:50:40] ℹ️  [COMBO] Model cbcn/deepseek-v4-pro streaming (HTTP 200)
+[11:50:41] ℹ️  [PREFILTER] req=pfj2x1k combo=autoModel kind=combo 模型：15 个候选 → 14 个可用；冷却：mcode/MiniMax-M3.1-Flash 到 10:03:52（0）；首选：loomy/spark-x2.6；备选：qdc/qmodel_latest；跳过：mcode/MiniMax-M3.1-Flash（冷却中，80000s 后恢复）；尝试：第 1 次 cbcn/deepseek-v4-pro → 200；结果：第 1 个模型 cbcn/deepseek-v4-pro 成功（200）
+[11:50:41] ℹ️  [COMBO] Model cbcn/deepseek-v4-pro succeeded
+[11:50:42] ℹ️  [COMBO] Model cbcn/deepseek-v4-pro streaming (HTTP 200)
+[11:50:42] ℹ️  [PREFILTER] req=pfmwdeg combo=autoModel kind=combo 模型：15 个候选 → 14 个可用；冷却：mcode/MiniMax-M3.1-Flash 到 10:03:52（0）；首选：loomy/spark-x2.6；备选：qdc/qmodel_latest；跳过：mcode/MiniMax-M3.1-Flash（冷却中，79993s 后恢复）；尝试：第 1 次 cbcn/deepseek-v4-pro → 200；结果：第 1 个模型 cbcn/deepseek-v4-pro 成功（200）
+[11:50:42] ℹ️  [COMBO] Model cbcn/deepseek-v4-pro streaming (HTTP 200)
+[11:50:42] ℹ️  [PREFILTER] req=pflxz1j combo=autoModel kind=combo 模型：15 个候选 → 14 个可用；冷却：mcode/MiniMax-M3.1-Flash 到 10:03:52（0）；首选：loomy/spark-x2.6；备选：qdc/qmodel_latest；跳过：mcode/MiniMax-M3.1-Flash（冷却中，79998s 后恢复）；尝试：第 1 次 cbcn/deepseek-v4-pro → 200；结果：第 1 个模型 cbcn/deepseek-v4-pro 成功（200）
+[11:50:42] ℹ️  [COMBO] Model cbcn/deepseek-v4-pro succeeded
+[11:50:43] ℹ️  [COMBO] router: codiv/openjev-0.1 → cbcn/deepseek-v4-pro of 14 candidates (conf 0.62, next cbai/deepseek-v4.1-flash 0.38)
+[11:50:43] ℹ️  [CHAT] Combo "autoModel" router → cbcn/deepseek-v4-pro
+[11:50:43] ℹ️  [COMBO] Trying model 1/14: cbcn/deepseek-v4-pro
+[11:50:44] ℹ️  [COMBO] Model cbcn/deepseek-v4-pro succeeded
+[11:50:44] ℹ️  [COMBO] router: codiv/openjev-0.1 → cbcn/deepseek-v4-pro of 14 candidates (conf 0.62, next cbai/deepseek-v4.1-flash 0.39)
+[11:50:44] ℹ️  [CHAT] Combo "autoModel" router → cbcn/deepseek-v4-pro
+[11:50:44] ℹ️  [COMBO] Trying model 1/14: cbcn/deepseek-v4-pro
+[11:50:46] ℹ️  [COMBO] router: codiv/openjev-0.1 → cbcn/deepseek-v4-pro of 14 candidates (conf 0.61, next cbai/deepseek-v4.1-flash 0.38)
+[11:50:46] ℹ️  [CHAT] Combo "autoModel" router → cbcn/deepseek-v4-pro
+[11:50:46] ℹ️  [COMBO] Trying model 1/14: cbcn/deepseek-v4-pro
+[11:50:46] ℹ️  [COMBO] Model cbcn/deepseek-v4-pro streaming (HTTP 200)
+[11:50:46] ℹ️  [PREFILTER] req=pfo6ujk combo=autoModel kind=combo 模型：15 个候选 → 14 个可用；冷却：mcode/MiniMax-M3.1-Flash 到 10:03:52（0）；首选：loomy/spark-x2.6；备选：qdc/qmodel_latest；跳过：mcode/MiniMax-M3.1-Flash（冷却中，79990s 后恢复）；尝试：第 1 次 cbcn/deepseek-v4-pro → 200；结果：第 1 个模型 cbcn/deepseek-v4-pro 成功（200）
+[11:50:47] ℹ️  [COMBO] Model cbcn/deepseek-v4-pro succeeded
+[11:50:47] ℹ️  [COMBO] Model cbcn/deepseek-v4-pro streaming (HTTP 200)
+[11:50:47] ℹ️  [PREFILTER] req=pfn3jej combo=autoModel kind=combo 模型：15 个候选 → 14 个可用；冷却：mcode/MiniMax-M3.1-Flash 到 10:03:52（0）；首选：loomy/spark-x2.6；备选：qdc/qmodel_latest；跳过：mcode/MiniMax-M3.1-Flash（冷却中，79991s 后恢复）；尝试：第 1 次 cbcn/deepseek-v4-pro → 200；结果：第 1 个模型 cbcn/deepseek-v4-pro 成功（200）
+[11:50:48] ℹ️  [COMBO] Model cbcn/deepseek-v4-pro streaming (HTTP 200)
+[11:50:48] ℹ️  [PREFILTER] req=pfp6kqw combo=autoModel kind=combo 模型：15 个候选 → 14 个可用；冷却：mcode/MiniMax-M3.1-Flash 到 10:03:52（0）；首选：loomy/spark-x2.6；备选：qdc/qmodel_latest；跳过：mcode/MiniMax-M3.1-Flash（冷却中，79988s 后恢复）；尝试：第 1 次 cbcn/deepseek-v4-pro → 200；结果：第 1 个模型 cbcn/deepseek-v4-pro 成功（200）
+[11:50:48] ℹ️  [COMBO] Model cbcn/deepseek-v4-pro succeeded
+[11:50:49] ℹ️  [COMBO] Model cbcn/deepseek-v4-pro succeeded
+[11:50:50] ℹ️  [COMBO] Model cbcn/deepseek-v4-pro succeeded
+[11:50:50] ℹ️  [COMBO] router: codiv/openjev-0.1 → cbcn/deepseek-v4-pro of 14 candidates (conf 0.61, next cbai/deepseek-v4.1-flash 0.39)
+[11:50:50] ℹ️  [CHAT] Combo "autoModel" router → cbcn/deepseek-v4-pro
+[11:50:50] ℹ️  [COMBO] Trying model 1/14: cbcn/deepseek-v4-pro
+[11:50:52] ℹ️  [COMBO] router: codiv/openjev-0.1 → cbcn/deepseek-v4-pro of 14 candidates (conf 0.62, next cbai/deepseek-v4.1-flash 0.40)
+[11:50:52] ℹ️  [CHAT] Combo "autoModel" router → cbcn/deepseek-v4-pro
+[11:50:52] ℹ️  [COMBO] Trying model 1/14: cbcn/deepseek-v4-pro
+[11:50:52] ℹ️  [COMBO] router: codiv/openjev-0.1 → cbcn/deepseek-v4-pro of 14 candidates (conf 0.62, next cbai/deepseek-v4.1-flash 0.40)
+[11:50:52] ℹ️  [CHAT] Combo "autoModel" router → cbcn/deepseek-v4-pro
+[11:50:52] ℹ️  [COMBO] Trying model 1/14: cbcn/deepseek-v4-pro
+[11:50:52] ℹ️  [COMBO] Model cbcn/deepseek-v4-pro streaming (HTTP 200)
+[11:50:52] ℹ️  [PREFILTER] req=pfqkw5t combo=autoModel kind=combo 模型：15 个候选 → 14 个可用；冷却：mcode/MiniMax-M3.1-Flash 到 10:03:52（0）；首选：loomy/spark-x2.6；备选：qdc/qmodel_latest；跳过：mcode/MiniMax-M3.1-Flash（冷却中，79983s 后恢复）；尝试：第 1 次 cbcn/deepseek-v4-pro → 200；结果：第 1 个模型 cbcn/deepseek-v4-pro 成功（200）
+[11:50:52] ℹ️  [COMBO] router: codiv/openjev-0.1 → cbcn/deepseek-v4-pro of 14 candidates (conf 0.63, next cbai/deepseek-v4.1-flash 0.39)
+[11:50:52] ℹ️  [CHAT] Combo "autoModel" router → cbcn/deepseek-v4-pro
+[11:50:52] ℹ️  [COMBO] Trying model 1/14: cbcn/deepseek-v4-pro
+[11:50:53] ℹ️  [COMBO] Model cbcn/deepseek-v4-pro succeeded
+[11:50:53] ℹ️  [COMBO] Model cbcn/deepseek-v4-pro streaming (HTTP 200)
+[11:50:53] ℹ️  [PREFILTER] req=pfr2xai combo=autoModel kind=combo 模型：15 个候选 → 14 个可用；冷却：mcode/MiniMax-M3.1-Flash 到 10:03:52（0）；首选：loomy/spark-x2.6；备选：qdc/qmodel_latest；跳过：mcode/MiniMax-M3.1-Flash（冷却中，79983s 后恢复）；尝试：第 1 次 cbcn/deepseek-v4-pro → 200；结果：第 1 个模型 cbcn/deepseek-v4-pro 成功（200）
+[11:50:54] ℹ️  [COMBO] Model cbcn/deepseek-v4-pro streaming (HTTP 200)
+[11:50:54] ℹ️  [PREFILTER] req=pfsorti combo=autoModel kind=combo 模型：15 个候选 → 14 个可用；冷却：mcode/MiniMax-M3.1-Flash 到 10:03:52（0）；首选：loomy/spark-x2.6；备选：qdc/qmodel_latest；跳过：mcode/MiniMax-M3.1-Flash（冷却中，79982s 后恢复）；尝试：第 1 次 cbcn/deepseek-v4-pro → 200；结果：第 1 个模型 cbcn/deepseek-v4-pro 成功（200）
+[11:50:54] ℹ️  [COMBO] Model cbcn/deepseek-v4-pro succeeded
+[11:50:55] ℹ️  [COMBO] router: codiv/openjev-0.1 → cbcn/deepseek-v4-pro of 14 candidates (conf 0.63, next cbai/deepseek-v4.1-flash 0.39)
+[11:50:55] ℹ️  [CHAT] Combo "autoModel" router → cbcn/deepseek-v4-pro
+[11:50:55] ℹ️  [COMBO] Trying model 1/14: cbcn/deepseek-v4-pro
+[11:50:55] ℹ️  [COMBO] Model cbcn/deepseek-v4-pro streaming (HTTP 200)
+[11:50:55] ℹ️  [PREFILTER] req=pftb6r4 combo=autoModel kind=combo 模型：15 个候选 → 14 个可用；冷却：mcode/MiniMax-M3.1-Flash 到 10:03:52（0）；首选：loomy/spark-x2.6；备选：qdc/qmodel_latest；跳过：mcode/MiniMax-M3.1-Flash（冷却中，79982s 后恢复）；尝试：第 1 次 cbcn/deepseek-v4-pro → 200；结果：第 1 个模型 cbcn/deepseek-v4-pro 成功（200）
+[11:50:56] ℹ️  [COMBO] Model cbcn/deepseek-v4-pro succeeded
+[11:50:56] ℹ️  [COMBO] router: codiv/openjev-0.1 → cbcn/deepseek-v4-pro of 14 candidates (conf 0.62, next cbai/deepseek-v4.1-flash 0.41)
+[11:50:56] ℹ️  [CHAT] Combo "autoModel" router → cbcn/deepseek-v4-pro
+[11:50:56] ℹ️  [COMBO] Trying model 1/14: cbcn/deepseek-v4-pro
+[11:50:58] ℹ️  [COMBO] Model cbcn/deepseek-v4-pro succeeded
+[11:50:58] ℹ️  [COMBO] router: codiv/openjev-0.1 → cbcn/deepseek-v4-pro of 14 candidates (conf 0.62, next cbai/deepseek-v4.1-flash 0.38)
+[11:50:58] ℹ️  [CHAT] Combo "autoModel" router → cbcn/deepseek-v4-pro
+[11:50:58] ℹ️  [COMBO] Trying model 1/14: cbcn/deepseek-v4-pro
+[11:50:59] ℹ️  [COMBO] Model cbcn/deepseek-v4-pro streaming (HTTP 200)
+[11:50:59] ℹ️  [PREFILTER] req=pfu8rc8 combo=autoModel kind=combo 模型：15 个候选 → 14 个可用；冷却：mcode/MiniMax-M3.1-Flash 到 10:03:52（0）；首选：loomy/spark-x2.6；备选：qdc/qmodel_latest；跳过：mcode/MiniMax-M3.1-Flash（冷却中，79979s 后恢复）；尝试：第 1 次 cbcn/deepseek-v4-pro → 200；结果：第 1 个模型 cbcn/deepseek-v4-pro 成功（200）
+[11:50:59] ℹ️  [COMBO] router: codiv/openjev-0.1 → cbcn/deepseek-v4-pro of 14 candidates (conf 0.62, next cbai/deepseek-v4.1-flash 0.40)
+[11:50:59] ℹ️  [CHAT] Combo "autoModel" router → cbcn/deepseek-v4-pro
+[11:50:59] ℹ️  [COMBO] Trying model 1/14: cbcn/deepseek-v4-pro
+[11:51:00] ℹ️  [COMBO] Model cbcn/deepseek-v4-pro streaming (HTTP 200)
+[11:51:00] ℹ️  [PREFILTER] req=pfwmd3f combo=autoModel kind=combo 模型：15 个候选 → 14 个可用；冷却：mcode/MiniMax-M3.1-Flash 到 10:03:52（0）；首选：loomy/spark-x2.6；备选：qdc/qmodel_latest；跳过：mcode/MiniMax-M3.1-Flash（冷却中，79976s 后恢复）；尝试：第 1 次 cbcn/deepseek-v4-pro → 200；结果：第 1 个模型 cbcn/deepseek-v4-pro 成功（200）
+[11:51:00] ℹ️  [COMBO] Model cbcn/deepseek-v4-pro succeeded
+[11:51:00] ℹ️  [COMBO] Model cbcn/deepseek-v4-pro succeeded
+[11:51:01] ℹ️  [COMBO] Model cbcn/deepseek-v4-pro streaming (HTTP 200)
+[11:51:01] ℹ️  [PREFILTER] req=pfv69d5 combo=autoModel kind=combo 模型：15 个候选 → 14 个可用；冷却：mcode/MiniMax-M3.1-Flash 到 10:03:52（0）；首选：loomy/spark-x2.6；备选：qdc/qmodel_latest；跳过：mcode/MiniMax-M3.1-Flash（冷却中，79977s 后恢复）；尝试：第 1 次 cbcn/deepseek-v4-pro → 200；结果：第 1 个模型 cbcn/deepseek-v4-pro 成功（200）
+[11:51:01] ℹ️  [COMBO] Model cbcn/deepseek-v4-pro streaming (HTTP 200)
+[11:51:01] ℹ️  [PREFILTER] req=pfxyovx combo=autoModel kind=combo 模型：15 个候选 → 14 个可用；冷却：mcode/MiniMax-M3.1-Flash 到 10:03:52（0）；首选：loomy/spark-x2.6；备选：qdc/qmodel_latest；跳过：mcode/MiniMax-M3.1-Flash（冷却中，79974s 后恢复）；尝试：第 1 次 cbcn/deepseek-v4-pro → 200；结果：第 1 个模型 cbcn/deepseek-v4-pro 成功（200）
+[11:51:01] ℹ️  [COMBO] Model cbcn/deepseek-v4-pro succeeded
+[11:51:02] ℹ️  [COMBO] router: codiv/openjev-0.1 → cbcn/deepseek-v4-pro of 14 candidates (conf 0.62, next cbai/deepseek-v4.1-flash 0.42)
+[11:51:02] ℹ️  [CHAT] Combo "autoModel" router → cbcn/deepseek-v4-pro
+[11:51:02] ℹ️  [COMBO] Trying model 1/14: cbcn/deepseek-v4-pro
+[11:51:03] ℹ️  [COMBO] router: codiv/openjev-0.1 → cbcn/deepseek-v4-pro of 14 candidates (conf 0.61, next cbai/deepseek-v4.1-flash 0.38)
+[11:51:03] ℹ️  [CHAT] Combo "autoModel" router → cbcn/deepseek-v4-pro
+[11:51:03] ℹ️  [COMBO] Trying model 1/14: cbcn/deepseek-v4-pro
+[11:51:03] ℹ️  [COMBO] router: codiv/openjev-0.1 → cbcn/deepseek-v4-pro of 14 candidates (conf 0.62, next cbai/deepseek-v4.1-flash 0.39)
+[11:51:03] ℹ️  [CHAT] Combo "autoModel" router → cbcn/deepseek-v4-pro
+[11:51:03] ℹ️  [COMBO] Trying model 1/14: cbcn/deepseek-v4-pro
+[11:51:04] ℹ️  [COMBO] Model cbcn/deepseek-v4-pro streaming (HTTP 200)
+[11:51:04] ℹ️  [PREFILTER] req=pfygnqr combo=autoModel kind=combo 模型：15 个候选 → 14 个可用；冷却：mcode/MiniMax-M3.1-Flash 到 10:03:52（0）；首选：loomy/spark-x2.6；备选：qdc/qmodel_latest；跳过：mcode/MiniMax-M3.1-Flash（冷却中，79972s 后恢复）；尝试：第 1 次 cbcn/deepseek-v4-pro → 200；结果：第 1 个模型 cbcn/deepseek-v4-pro 成功（200）
+[11:51:05] ℹ️  [COMBO] Model cbcn/deepseek-v4-pro streaming (HTTP 200)
+[11:51:05] ℹ️  [PREFILTER] req=pfzamte combo=autoModel kind=combo 模型：15 个候选 → 14 个可用；冷却：mcode/MiniMax-M3.1-Flash 到 10:03:52（0）；首选：loomy/spark-x2.6；备选：qdc/qmodel_latest；跳过：mcode/MiniMax-M3.1-Flash（冷却中，79971s 后恢复）；尝试：第 1 次 cbcn/deepseek-v4-pro → 200；结果：第 1 个模型 cbcn/deepseek-v4-pro 成功（200）
+[11:51:06] ℹ️  [COMBO] Model cbcn/deepseek-v4-pro streaming (HTTP 200)
+[11:51:06] ℹ️  [PREFILTER] req=pg0676k combo=autoModel kind=combo 模型：15 个候选 → 14 个可用；冷却：mcode/MiniMax-M3.1-Flash 到 10:03:52（0）；首选：loomy/spark-x2.6；备选：qdc/qmodel_latest；跳过：mcode/MiniMax-M3.1-Flash（冷却中，79970s 后恢复）；尝试：第 1 次 cbcn/deepseek-v4-pro → 200；结果：第 1 个模型 cbcn/deepseek-v4-pro 成功（200）
+[11:51:06] ℹ️  [COMBO] Model cbcn/deepseek-v4-pro succeeded
+[11:51:06] ℹ️  [COMBO] Model cbcn/deepseek-v4-pro succeeded
+[11:51:07] ℹ️  [COMBO] Model cbcn/deepseek-v4-pro succeeded
+[11:51:08] ℹ️  [COMBO] router: codiv/openjev-0.1 → cbcn/deepseek-v4-pro of 14 candidates (conf 0.62, next cbai/deepseek-v4.1-flash 0.36)
+[11:51:08] ℹ️  [CHAT] Combo "autoModel" router → cbcn/deepseek-v4-pro
+[11:51:08] ℹ️  [COMBO] Trying model 1/14: cbcn/deepseek-v4-pro
+[11:51:09] ℹ️  [COMBO] router: codiv/openjev-0.1 → cbcn/deepseek-v4-pro of 14 candidates (conf 0.62, next cbai/deepseek-v4.1-flash 0.41)
+[11:51:09] ℹ️  [CHAT] Combo "autoModel" router → cbcn/deepseek-v4-pro
+[11:51:09] ℹ️  [COMBO] Trying model 1/14: cbcn/deepseek-v4-pro
+[11:51:10] ℹ️  [COMBO] router: codiv/openjev-0.1 → cbcn/deepseek-v4-pro of 14 candidates (conf 0.61, next cbai/deepseek-v4.1-flash 0.44)
+[11:51:10] ℹ️  [CHAT] Combo "autoModel" router → cbcn/deepseek-v4-pro
+[11:51:10] ℹ️  [COMBO] Trying model 1/14: cbcn/deepseek-v4-pro
+[11:51:11] ℹ️  [COMBO] Model cbcn/deepseek-v4-pro streaming (HTTP 200)
+[11:51:11] ℹ️  [PREFILTER] req=pg2q4da combo=autoModel kind=combo 模型：15 个候选 → 14 个可用；冷却：mcode/MiniMax-M3.1-Flash 到 10:03:52（0）；首选：loomy/spark-x2.6；备选：qdc/qmodel_latest；跳过：mcode/MiniMax-M3.1-Flash（冷却中，79965s 后恢复）；尝试：第 1 次 cbcn/deepseek-v4-pro → 200；结果：第 1 个模型 cbcn/deepseek-v4-pro 成功（200）
+[11:51:11] ℹ️  [COMBO] Model cbcn/deepseek-v4-pro streaming (HTTP 200)
+[11:51:11] ℹ️  [PREFILTER] req=pg1axpa combo=autoModel kind=combo 模型：15 个候选 → 14 个可用；冷却：mcode/MiniMax-M3.1-Flash 到 10:03:52（0）；首选：loomy/spark-x2.6；备选：qdc/qmodel_latest；跳过：mcode/MiniMax-M3.1-Flash（冷却中，79965s 后恢复）；尝试：第 1 次 cbcn/deepseek-v4-pro → 200；结果：第 1 个模型 cbcn/deepseek-v4-pro 成功（200）
+[11:51:11] ℹ️  [COMBO] Model cbcn/deepseek-v4-pro succeeded
+[11:51:12] ℹ️  [COMBO] Model cbcn/deepseek-v4-pro succeeded
+[11:51:13] ℹ️  [COMBO] Model cbcn/deepseek-v4-pro streaming (HTTP 200)
+[11:51:13] ℹ️  [PREFILTER] req=pg32w16 combo=autoModel kind=combo 模型：15 个候选 → 14 个可用；冷却：mcode/MiniMax-M3.1-Flash 到 10:03:52（0）；首选：loomy/spark-x2.6；备选：qdc/qmodel_latest；跳过：mcode/MiniMax-M3.1-Flash（冷却中，79965s 后恢复）；尝试：第 1 次 cbcn/deepseek-v4-pro → 200；结果：第 1 个模型 cbcn/deepseek-v4-pro 成功（200）
+[11:51:15] ℹ️  [COMBO] router: codiv/openjev-0.1 → cbcn/deepseek-v4-pro of 14 candidates (conf 0.62, next cbai/deepseek-v4.1-flash 0.41)
+[11:51:15] ℹ️  [CHAT] Combo "autoModel" router → cbcn/deepseek-v4-pro
+[11:51:15] ℹ️  [COMBO] Trying model 1/14: cbcn/deepseek-v4-pro
+[11:51:15] ℹ️  [COMBO] router: codiv/openjev-0.1 → cbcn/deepseek-v4-pro of 14 candidates (conf 0.61, next cbai/deepseek-v4.1-flash 0.41)
+[11:51:15] ℹ️  [CHAT] Combo "autoModel" router → cbcn/deepseek-v4-pro
+[11:51:15] ℹ️  [COMBO] Trying model 1/14: cbcn/deepseek-v4-pro
+[11:51:16] ℹ️  [COMBO] Model cbcn/deepseek-v4-pro succeeded
+[11:51:17] ℹ️  [COMBO] Model cbcn/deepseek-v4-pro streaming (HTTP 200)
+[11:51:17] ℹ️  [PREFILTER] req=pg5b4w4 combo=autoModel kind=combo 模型：15 个候选 → 14 个可用；冷却：mcode/MiniMax-M3.1-Flash 到 10:03:52（0）；首选：loomy/spark-x2.6；备选：qdc/qmodel_latest；跳过：mcode/MiniMax-M3.1-Flash（冷却中，79960s 后恢复）；尝试：第 1 次 cbcn/deepseek-v4-pro → 200；结果：第 1 个模型 cbcn/deepseek-v4-pro 成功（200）
+[11:51:18] ℹ️  [COMBO] router: codiv/openjev-0.1 → cbcn/deepseek-v4-pro of 14 candidates (conf 0.61, next cbai/deepseek-v4.1-flash 0.38)
+[11:51:18] ℹ️  [CHAT] Combo "autoModel" router → cbcn/deepseek-v4-pro
+[11:51:18] ℹ️  [COMBO] Trying model 1/14: cbcn/deepseek-v4-pro
+[11:51:19] ℹ️  [COMBO] Model cbcn/deepseek-v4-pro succeeded
+[11:51:20] ℹ️  [COMBO] Model cbcn/deepseek-v4-pro streaming (HTTP 200)
+[11:51:20] ℹ️  [PREFILTER] req=pg41zrb combo=autoModel kind=combo 模型：15 个候选 → 14 个可用；冷却：mcode/MiniMax-M3.1-Flash 到 10:03:52（0）；首选：loomy/spark-x2.6；备选：qdc/qmodel_latest；跳过：mcode/MiniMax-M3.1-Flash（冷却中，79960s 后恢复）；尝试：第 1 次 cbcn/deepseek-v4-pro → 200；结果：第 1 个模型 cbcn/deepseek-v4-pro 成功（200）
+[11:51:21] ℹ️  [COMBO] Model cbcn/deepseek-v4-pro succeeded
+[11:51:21] ℹ️  [COMBO] router: codiv/openjev-0.1 → cbcn/deepseek-v4-pro of 14 candidates (conf 0.62, next cbai/deepseek-v4.1-flash 0.40)
+[11:51:21] ℹ️  [CHAT] Combo "autoModel" router → cbcn/deepseek-v4-pro
+[11:51:21] ℹ️  [COMBO] Trying model 1/14: cbcn/deepseek-v4-pro
+[11:51:23] ℹ️  [COMBO] Model cbcn/deepseek-v4-pro streaming (HTTP 200)
+[11:51:23] ℹ️  [PREFILTER] req=pg7bsop combo=autoModel kind=combo 模型：15 个候选 → 14 个可用；冷却：mcode/MiniMax-M3.1-Flash 到 10:03:52（0）；首选：loomy/spark-x2.6；备选：qdc/qmodel_latest；跳过：mcode/MiniMax-M3.1-Flash（冷却中，79953s 后恢复）；尝试：第 1 次 cbcn/deepseek-v4-pro → 200；结果：第 1 个模型 cbcn/deepseek-v4-pro 成功（200）
+[11:51:23] ℹ️  [COMBO] Model cbcn/deepseek-v4-pro streaming (HTTP 200)
+[11:51:23] ℹ️  [PREFILTER] req=pg6ed5t combo=autoModel kind=combo 模型：15 个候选 → 14 个可用；冷却：mcode/MiniMax-M3.1-Flash 到 10:03:52（0）；首选：loomy/spark-x2.6；备选：qdc/qmodel_latest；跳过：mcode/MiniMax-M3.1-Flash（冷却中，79956s 后恢复）；尝试：第 1 次 cbcn/deepseek-v4-pro → 200；结果：第 1 个模型 cbcn/deepseek-v4-pro 成功（200）
+[11:51:24] ℹ️  [COMBO] router: codiv/openjev-0.1 → cbcn/deepseek-v4-pro of 14 candidates (conf 0.69, next cbai/deepseek-v4.1-flash 0.19)
+[11:51:24] ℹ️  [CHAT] Combo "autoModel" router → cbcn/deepseek-v4-pro
+[11:51:24] ℹ️  [COMBO] Trying model 1/14: cbcn/deepseek-v4-pro
+[11:51:26] ℹ️  [COMBO] Model cbcn/deepseek-v4-pro succeeded
+[11:51:27] ℹ️  [COMBO] Model cbcn/deepseek-v4-pro streaming (HTTP 200)
+[11:51:27] ℹ️  [PREFILTER] req=pg8srek combo=autoModel kind=combo 模型：15 个候选 → 14 个可用；冷却：mcode/MiniMax-M3.1-Flash 到 10:03:52（0）；首选：loomy/spark-x2.6；备选：qdc/qmodel_latest；跳过：mcode/MiniMax-M3.1-Flash（冷却中，79950s 后恢复）；尝试：第 1 次 cbcn/deepseek-v4-pro → 200；结果：第 1 个模型 cbcn/deepseek-v4-pro 成功（200）
+[11:51:28] ℹ️  [COMBO] router: codiv/openjev-0.1 → cbcn/deepseek-v4-pro of 14 candidates (conf 0.62, next cbai/deepseek-v4.1-flash 0.42)
+[11:51:28] ℹ️  [CHAT] Combo "autoModel" router → cbcn/deepseek-v4-pro
+[11:51:28] ℹ️  [COMBO] Trying model 1/14: cbcn/deepseek-v4-pro
+[11:51:29] ℹ️  [COMBO] Model cbcn/deepseek-v4-pro streaming (HTTP 200)
+[11:51:29] ℹ️  [PREFILTER] req=pg9gor3 combo=autoModel kind=combo 模型：15 个候选 → 14 个可用；冷却：mcode/MiniMax-M3.1-Flash 到 10:03:52（0）；首选：loomy/spark-x2.6；备选：qdc/qmodel_latest；跳过：mcode/MiniMax-M3.1-Flash（冷却中，79946s 后恢复）；尝试：第 1 次 cbcn/deepseek-v4-pro → 200；结果：第 1 个模型 cbcn/deepseek-v4-pro 成功（200）
+[11:51:32] ℹ️  [COMBO] Model cbcn/deepseek-v4-pro succeeded
+[11:51:34] ℹ️  [COMBO] router: codiv/openjev-0.1 → cbcn/deepseek-v4-pro of 14 candidates (conf 0.61, next cbai/deepseek-v4.1-flash 0.43)
+[11:51:34] ℹ️  [CHAT] Combo "autoModel" router → cbcn/deepseek-v4-pro
+[11:51:34] ℹ️  [COMBO] Trying model 1/14: cbcn/deepseek-v4-pro
+[11:51:41] ℹ️  [COMBO] Model cbcn/deepseek-v4-pro streaming (HTTP 200)
+[11:51:41] ℹ️  [PREFILTER] req=pga8ne9 combo=autoModel kind=combo 模型：15 个候选 → 14 个可用；冷却：mcode/MiniMax-M3.1-Flash 到 10:03:52（0）；首选：loomy/spark-x2.6；备选：qdc/qmodel_latest；跳过：mcode/MiniMax-M3.1-Flash（冷却中，79940s 后恢复）；尝试：第 1 次 cbcn/deepseek-v4-pro → 200；结果：第 1 个模型 cbcn/deepseek-v4-pro 成功（200）
+[11:51:43] ℹ️  [COMBO] Model cbcn/deepseek-v4-pro succeeded
+[11:51:45] ℹ️  [COMBO] router: codiv/openjev-0.1 → cbcn/deepseek-v4-pro of 14 candidates (conf 0.62, next cbai/deepseek-v4.1-flash 0.42)
+[11:51:45] ℹ️  [CHAT] Combo "autoModel" router → cbcn/deepseek-v4-pro
+[11:51:45] ℹ️  [COMBO] Trying model 1/14: cbcn/deepseek-v4-pro
+[11:51:50] ℹ️  [COMBO] Model cbcn/deepseek-v4-pro streaming (HTTP 200)
+[11:51:50] ℹ️  [PREFILTER] req=pgb77zy combo=autoModel kind=combo 模型：15 个候选 → 14 个可用；冷却：mcode/MiniMax-M3.1-Flash 到 10:03:52（0）；首选：loomy/spark-x2.6；备选：qdc/qmodel_latest；跳过：mcode/MiniMax-M3.1-Flash（冷却中，79929s 后恢复）；尝试：第 1 次 cbcn/deepseek-v4-pro → 200；结果：第 1 个模型 cbcn/deepseek-v4-pro 成功（200）
+[11:51:51] ℹ️  [COMBO] Model cbcn/deepseek-v4-pro succeeded
+[11:51:54] ℹ️  [COMBO] router: codiv/openjev-0.1 → cbcn/deepseek-v4-pro of 14 candidates (conf 0.62, next cbai/deepseek-v4.1-flash 0.39)
+[11:51:54] ℹ️  [CHAT] Combo "autoModel" router → cbcn/deepseek-v4-pro
+[11:51:54] ℹ️  [COMBO] Trying model 1/14: cbcn/deepseek-v4-pro
+[11:51:54] ℹ️  [COMBO] Model cbcn/deepseek-v4-pro succeeded
+[11:51:55] ℹ️  [COMBO] router: codiv/openjev-0.1 → cbcn/deepseek-v4-pro of 14 candidates (conf 0.61, next cbai/deepseek-v4.1-flash 0.39)
+[11:51:55] ℹ️  [CHAT] Combo "autoModel" router → cbcn/deepseek-v4-pro
+[11:51:55] ℹ️  [COMBO] Trying model 1/14: cbcn/deepseek-v4-pro
+[11:51:55] ℹ️  [COMBO] Model cbcn/deepseek-v4-pro streaming (HTTP 200)
+[11:51:55] ℹ️  [PREFILTER] req=pgc3l8w combo=autoModel kind=combo 模型：15 个候选 → 14 个可用；冷却：mcode/MiniMax-M3.1-Flash 到 10:03:52（0）；首选：loomy/spark-x2.6；备选：qdc/qmodel_latest；跳过：mcode/MiniMax-M3.1-Flash（冷却中，79921s 后恢复）；尝试：第 1 次 cbcn/deepseek-v4-pro → 200；结果：第 1 个模型 cbcn/deepseek-v4-pro 成功（200）
+[11:51:57] ℹ️  [COMBO] Model cbcn/deepseek-v4-pro succeeded
+[11:51:57] ℹ️  [COMBO] Model cbcn/deepseek-v4-pro succeeded
+[11:51:57] ℹ️  [COMBO] Model cbcn/deepseek-v4-pro streaming (HTTP 200)
+[11:51:57] ℹ️  [PREFILTER] req=pgdjxl5 combo=autoModel kind=combo 模型：15 个候选 → 14 个可用；冷却：mcode/MiniMax-M3.1-Flash 到 10:03:52（0）；首选：loomy/spark-x2.6；备选：qdc/qmodel_latest；跳过：mcode/MiniMax-M3.1-Flash（冷却中，79918s 后恢复）；尝试：第 1 次 cbcn/deepseek-v4-pro → 200；结果：第 1 个模型 cbcn/deepseek-v4-pro 成功（200）
+[11:51:59] ℹ️  [COMBO] router: codiv/openjev-0.1 → cbcn/deepseek-v4-pro of 14 candidates (conf 0.61, next cbai/deepseek-v4.1-flash 0.41)
+[11:51:59] ℹ️  [CHAT] Combo "autoModel" router → cbcn/deepseek-v4-pro
+[11:51:59] ℹ️  [COMBO] Trying model 1/14: cbcn/deepseek-v4-pro
+[11:51:59] ℹ️  [COMBO] Model cbcn/deepseek-v4-pro succeeded
+[11:52:01] ℹ️  [COMBO] router: codiv/openjev-0.1 → cbcn/deepseek-v4-pro of 14 candidates (conf 0.62, next cbai/deepseek-v4.1-flash 0.40)
+[11:52:01] ℹ️  [CHAT] Combo "autoModel" router → cbcn/deepseek-v4-pro
+[11:52:01] ℹ️  [COMBO] Trying model 1/14: cbcn/deepseek-v4-pro
+[11:52:01] ℹ️  [COMBO] Model cbcn/deepseek-v4-pro streaming (HTTP 200)
+[11:52:01] ℹ️  [PREFILTER] req=pgemiem combo=autoModel kind=combo 模型：15 个候选 → 14 个可用；冷却：mcode/MiniMax-M3.1-Flash 到 10:03:52（0）；首选：loomy/spark-x2.6；备选：qdc/qmodel_latest；跳过：mcode/MiniMax-M3.1-Flash（冷却中，79915s 后恢复）；尝试：第 1 次 cbcn/deepseek-v4-pro → 200；结果：第 1 个模型 cbcn/deepseek-v4-pro 成功（200）
+[11:52:03] ℹ️  [COMBO] Model cbcn/deepseek-v4-pro succeeded
+[11:52:05] ℹ️  [COMBO] router: codiv/openjev-0.1 → cbcn/deepseek-v4-pro of 14 candidates (conf 0.63, next cbai/deepseek-v4.1-flash 0.41)
+[11:52:05] ℹ️  [CHAT] Combo "autoModel" router → cbcn/deepseek-v4-pro
+[11:52:05] ℹ️  [COMBO] Trying model 1/14: cbcn/deepseek-v4-pro
+[11:52:06] ℹ️  [COMBO] Model cbcn/deepseek-v4-pro streaming (HTTP 200)
+[11:52:06] ℹ️  [PREFILTER] req=pggkxec combo=autoModel kind=combo 模型：15 个候选 → 14 个可用；冷却：mcode/MiniMax-M3.1-Flash 到 10:03:52（0）；首选：loomy/spark-x2.6；备选：qdc/qmodel_latest；跳过：mcode/MiniMax-M3.1-Flash（冷却中，79909s 后恢复）；尝试：第 1 次 cbcn/deepseek-v4-pro → 200；结果：第 1 个模型 cbcn/deepseek-v4-pro 成功（200）
+[11:52:08] ℹ️  [COMBO] Model cbcn/deepseek-v4-pro streaming (HTTP 200)
+[11:52:08] ℹ️  [PREFILTER] req=pgfz87j combo=autoModel kind=combo 模型：15 个候选 → 14 个可用；冷却：mcode/MiniMax-M3.1-Flash 到 10:03:52（0）；首选：loomy/spark-x2.6；备选：qdc/qmodel_latest；跳过：mcode/MiniMax-M3.1-Flash（冷却中，79912s 后恢复）；尝试：第 1 次 cbcn/deepseek-v4-pro → 200；结果：第 1 个模型 cbcn/deepseek-v4-pro 成功（200）
+[11:52:09] ℹ️  [COMBO] Model cbcn/deepseek-v4-pro succeeded
+[11:52:10] ℹ️  [COMBO] Model cbcn/deepseek-v4-pro succeeded
+[11:52:10] ℹ️  [COMBO] Model cbcn/deepseek-v4-pro succeeded
+[11:52:11] ℹ️  [COMBO] router: codiv/openjev-0.1 → cbcn/deepseek-v4-pro of 14 candidates (conf 0.62, next cbai/deepseek-v4.1-flash 0.37)
+[11:52:11] ℹ️  [CHAT] Combo "autoModel" router → cbcn/deepseek-v4-pro
+[11:52:11] ℹ️  [COMBO] Trying model 1/14: cbcn/deepseek-v4-pro
+[11:52:12] ℹ️  [COMBO] router: codiv/openjev-0.1 → cbcn/deepseek-v4-pro of 14 candidates (conf 0.61, next cbai/deepseek-v4.1-flash 0.41)
+[11:52:12] ℹ️  [CHAT] Combo "autoModel" router → cbcn/deepseek-v4-pro
+[11:52:12] ℹ️  [COMBO] Trying model 1/14: cbcn/deepseek-v4-pro
+[11:52:13] ℹ️  [COMBO] Model cbcn/deepseek-v4-pro streaming (HTTP 200)
+[11:52:13] ℹ️  [PREFILTER] req=pghjzc0 combo=autoModel kind=combo 模型：15 个候选 → 14 个可用；冷却：mcode/MiniMax-M3.1-Flash 到 10:03:52（0）；首选：loomy/spark-x2.6；备选：qdc/qmodel_latest；跳过：mcode/MiniMax-M3.1-Flash（冷却中，79903s 后恢复）；尝试：第 1 次 cbcn/deepseek-v4-pro → 200；结果：第 1 个模型 cbcn/deepseek-v4-pro 成功（200）
+[11:52:14] ℹ️  [COMBO] Model cbcn/deepseek-v4-pro succeeded
+[11:52:15] ℹ️  [COMBO] Model cbcn/deepseek-v4-pro streaming (HTTP 200)
+[11:52:15] ℹ️  [PREFILTER] req=pgidbg9 combo=autoModel kind=combo 模型：15 个候选 → 14 个可用；冷却：mcode/MiniMax-M3.1-Flash 到 10:03:52（0）；首选：loomy/spark-x2.6；备选：qdc/qmodel_latest；跳过：mcode/MiniMax-M3.1-Flash（冷却中，79902s 后恢复）；尝试：第 1 次 cbcn/deepseek-v4-pro → 200；结果：第 1 个模型 cbcn/deepseek-v4-pro 成功（200）
+[11:52:17] ℹ️  [COMBO] Model cbcn/deepseek-v4-pro succeeded
+[11:52:17] ℹ️  [COMBO] router: codiv/openjev-0.1 → cbcn/deepseek-v4-pro of 14 candidates (conf 0.61, next cbai/deepseek-v4.1-flash 0.39)
+[11:52:17] ℹ️  [CHAT] Combo "autoModel" router → cbcn/deepseek-v4-pro
+[11:52:17] ℹ️  [COMBO] Trying model 1/14: cbcn/deepseek-v4-pro
+[11:52:18] ℹ️  [COMBO] Model cbcn/deepseek-v4-pro streaming (HTTP 200)
+[11:52:18] ℹ️  [PREFILTER] req=pgj8cxv combo=autoModel kind=combo 模型：15 个候选 → 14 个可用；冷却：mcode/MiniMax-M3.1-Flash 到 10:03:52（0）；首选：loomy/spark-x2.6；备选：qdc/qmodel_latest；跳过：mcode/MiniMax-M3.1-Flash（冷却中，79898s 后恢复）；尝试：第 1 次 cbcn/deepseek-v4-pro → 200；结果：第 1 个模型 cbcn/deepseek-v4-pro 成功（200）
+[11:52:19] ℹ️  [COMBO] router: codiv/openjev-0.1 → cbcn/deepseek-v4-pro of 14 candidates (conf 0.62, next cbai/deepseek-v4.1-flash 0.40)
+[11:52:19] ℹ️  [CHAT] Combo "autoModel" router → cbcn/deepseek-v4-pro
+[11:52:19] ℹ️  [COMBO] Trying model 1/14: cbcn/deepseek-v4-pro
+[11:52:20] ℹ️  [COMBO] Model cbcn/deepseek-v4-pro succeeded
+[11:52:21] ℹ️  [COMBO] Model cbcn/deepseek-v4-pro streaming (HTTP 200)
+[11:52:21] ℹ️  [PREFILTER] req=pgk1pr3 combo=autoModel kind=combo 模型：15 个候选 → 14 个可用；冷却：mcode/MiniMax-M3.1-Flash 到 10:03:52（0）；首选：loomy/spark-x2.6；备选：qdc/qmodel_latest；跳过：mcode/MiniMax-M3.1-Flash（冷却中，79895s 后恢复）；尝试：第 1 次 cbcn/deepseek-v4-pro → 200；结果：第 1 个模型 cbcn/deepseek-v4-pro 成功（200）
+[11:52:22] ℹ️  [COMBO] router: codiv/openjev-0.1 → cbcn/deepseek-v4-pro of 14 candidates (conf 0.62, next cbai/deepseek-v4.1-flash 0.38)
+[11:52:22] ℹ️  [CHAT] Combo "autoModel" router → cbcn/deepseek-v4-pro
+[11:52:22] ℹ️  [COMBO] Trying model 1/14: cbcn/deepseek-v4-pro
+[11:52:23] ℹ️  [COMBO] Model cbcn/deepseek-v4-pro succeeded
+[11:52:25] ℹ️  [COMBO] router: codiv/openjev-0.1 → cbcn/deepseek-v4-pro of 14 candidates (conf 0.62, next cbai/deepseek-v4.1-flash 0.40)
+[11:52:25] ℹ️  [CHAT] Combo "autoModel" router → cbcn/deepseek-v4-pro
+[11:52:25] ℹ️  [COMBO] Trying model 1/14: cbcn/deepseek-v4-pro
+[11:52:25] ℹ️  [COMBO] Model cbcn/deepseek-v4-pro streaming (HTTP 200)
+[11:52:25] ℹ️  [PREFILTER] req=pgl0dz6 combo=autoModel kind=combo 模型：15 个候选 → 14 个可用；冷却：mcode/MiniMax-M3.1-Flash 到 10:03:52（0）；首选：loomy/spark-x2.6；备选：qdc/qmodel_latest；跳过：mcode/MiniMax-M3.1-Flash（冷却中，79892s 后恢复）；尝试：第 1 次 cbcn/deepseek-v4-pro → 200；结果：第 1 个模型 cbcn/deepseek-v4-pro 成功（200）
+[11:52:26] ℹ️  [COMBO] Model cbcn/deepseek-v4-pro succeeded
+[11:52:27] ℹ️  [COMBO] Model cbcn/deepseek-v4-pro streaming (HTTP 200)
+[11:52:27] ℹ️  [PREFILTER] req=pgmbt98 combo=autoModel kind=combo 模型：15 个候选 → 14 个可用；冷却：mcode/MiniMax-M3.1-Flash 到 10:03:52（0）；首选：loomy/spark-x2.6；备选：qdc/qmodel_latest；跳过：mcode/MiniMax-M3.1-Flash（冷却中，79889s 后恢复）；尝试：第 1 次 cbcn/deepseek-v4-pro → 200；结果：第 1 个模型 cbcn/deepseek-v4-pro 成功（200）
+[11:52:28] ℹ️  [COMBO] router: codiv/openjev-0.1 → cbcn/deepseek-v4-pro of 14 candidates (conf 0.63, next cbai/deepseek-v4.1-flash 0.39)
+[11:52:28] ℹ️  [CHAT] Combo "autoModel" router → cbcn/deepseek-v4-pro
+[11:52:28] ℹ️  [COMBO] Trying model 1/14: cbcn/deepseek-v4-pro
+[11:52:30] ℹ️  [COMBO] Model cbcn/deepseek-v4-pro streaming (HTTP 200)
+[11:52:30] ℹ️  [PREFILTER] req=pgnnxg0 combo=autoModel kind=combo 模型：15 个候选 → 14 个可用；冷却：mcode/MiniMax-M3.1-Flash 到 10:03:52（0）；首选：loomy/spark-x2.6；备选：qdc/qmodel_latest；跳过：mcode/MiniMax-M3.1-Flash（冷却中，79885s 后恢复）；尝试：第 1 次 cbcn/deepseek-v4-pro → 200；结果：第 1 个模型 cbcn/deepseek-v4-pro 成功（200）
+[11:52:31] ℹ️  [COMBO] Model cbcn/deepseek-v4-pro succeeded
+[11:52:33] ℹ️  [COMBO] router: codiv/openjev-0.1 → cbcn/deepseek-v4-pro of 14 candidates (conf 0.62, next cbai/deepseek-v4.1-flash 0.37)
+[11:52:33] ℹ️  [CHAT] Combo "autoModel" router → cbcn/deepseek-v4-pro
+[11:52:33] ℹ️  [COMBO] Trying model 1/14: cbcn/deepseek-v4-pro
+[11:52:34] ℹ️  [COMBO] Model cbcn/deepseek-v4-pro streaming (HTTP 200)
+[11:52:34] ℹ️  [PREFILTER] req=pgorue6 combo=autoModel kind=combo 模型：15 个候选 → 14 个可用；冷却：mcode/MiniMax-M3.1-Flash 到 10:03:52（0）；首选：loomy/spark-x2.6；备选：qdc/qmodel_latest；跳过：mcode/MiniMax-M3.1-Flash（冷却中，79881s 后恢复）；尝试：第 1 次 cbcn/deepseek-v4-pro → 200；结果：第 1 个模型 cbcn/deepseek-v4-pro 成功（200）
+[11:52:35] ℹ️  [COMBO] Model cbcn/deepseek-v4-pro succeeded
+[11:52:37] ℹ️  [COMBO] router: codiv/openjev-0.1 → cbcn/deepseek-v4-pro of 14 candidates (conf 0.62, next cbai/deepseek-v4.1-flash 0.38)
+[11:52:37] ℹ️  [CHAT] Combo "autoModel" router → cbcn/deepseek-v4-pro
+[11:52:37] ℹ️  [COMBO] Trying model 1/14: cbcn/deepseek-v4-pro
+[11:52:39] ℹ️  [COMBO] Model cbcn/deepseek-v4-pro streaming (HTTP 200)
+[11:52:39] ℹ️  [PREFILTER] req=pgp2kn0 combo=autoModel kind=combo 模型：15 个候选 → 14 个可用；冷却：mcode/MiniMax-M3.1-Flash 到 10:03:52（0）；首选：loomy/spark-x2.6；备选：qdc/qmodel_latest；跳过：mcode/MiniMax-M3.1-Flash（冷却中，79876s 后恢复）；尝试：第 1 次 cbcn/deepseek-v4-pro → 200；结果：第 1 个模型 cbcn/deepseek-v4-pro 成功（200）
+[11:52:42] ℹ️  [COMBO] Model cbcn/deepseek-v4-pro succeeded
+[11:52:44] ℹ️  [COMBO] router: codiv/openjev-0.1 → cbcn/deepseek-v4-pro of 14 candidates (conf 0.68, next cbai/deepseek-v4.1-flash 0.20)
+[11:52:44] ℹ️  [CHAT] Combo "autoModel" router → cbcn/deepseek-v4-pro
+[11:52:44] ℹ️  [COMBO] Trying model 1/14: cbcn/deepseek-v4-pro
+[11:52:45] ℹ️  [COMBO] router: codiv/openjev-0.1 → cbcn/deepseek-v4-pro of 14 candidates (conf 0.62, next cbai/deepseek-v4.1-flash 0.38)
+[11:52:45] ℹ️  [CHAT] Combo "autoModel" router → cbcn/deepseek-v4-pro
+[11:52:45] ℹ️  [COMBO] Trying model 1/14: cbcn/deepseek-v4-pro
+[11:52:46] ℹ️  [COMBO] Model cbcn/deepseek-v4-pro streaming (HTTP 200)
+[11:52:46] ℹ️  [PREFILTER] req=pgq68yt combo=autoModel kind=combo 模型：15 个候选 → 14 个可用；冷却：mcode/MiniMax-M3.1-Flash 到 10:03:52（0）；首选：loomy/spark-x2.6；备选：qdc/qmodel_latest；跳过：mcode/MiniMax-M3.1-Flash（冷却中，79870s 后恢复）；尝试：第 1 次 cbcn/deepseek-v4-pro → 200；结果：第 1 个模型 cbcn/deepseek-v4-pro 成功（200）
+[11:52:47] ℹ️  [COMBO] Model cbcn/deepseek-v4-pro streaming (HTTP 200)
+[11:52:47] ℹ️  [PREFILTER] req=pgrmq6c combo=autoModel kind=combo 模型：15 个候选 → 14 个可用；冷却：mcode/MiniMax-M3.1-Flash 到 10:03:52（0）；首选：loomy/spark-x2.6；备选：qdc/qmodel_latest；跳过：mcode/MiniMax-M3.1-Flash（冷却中，79870s 后恢复）；尝试：第 1 次 cbcn/deepseek-v4-pro → 200；结果：第 1 个模型 cbcn/deepseek-v4-pro 成功（200）
+[11:52:48] ℹ️  [COMBO] Model cbcn/deepseek-v4-pro succeeded
+[11:52:51] ℹ️  [COMBO] Model cbcn/deepseek-v4-pro succeeded
+[11:52:51] ℹ️  [COMBO] router: codiv/openjev-0.1 → cbcn/deepseek-v4-pro of 14 candidates (conf 0.62, next cbai/deepseek-v4.1-flash 0.37)
+[11:52:51] ℹ️  [CHAT] Combo "autoModel" router → cbcn/deepseek-v4-pro
+[11:52:51] ℹ️  [COMBO] Trying model 1/14: cbcn/deepseek-v4-pro
+[11:52:52] ℹ️  [COMBO] Model cbcn/deepseek-v4-pro streaming (HTTP 200)
+[11:52:52] ℹ️  [PREFILTER] req=pgs2n8h combo=autoModel kind=combo 模型：15 个候选 → 14 个可用；冷却：mcode/MiniMax-M3.1-Flash 到 10:03:52（0）；首选：loomy/spark-x2.6；备选：qdc/qmodel_latest；跳过：mcode/MiniMax-M3.1-Flash（冷却中，79863s 后恢复）；尝试：第 1 次 cbcn/deepseek-v4-pro → 200；结果：第 1 个模型 cbcn/deepseek-v4-pro 成功（200）
+[11:52:53] ℹ️  [COMBO] router: codiv/openjev-0.1 → cbcn/deepseek-v4-pro of 14 candidates (conf 0.62, next cbai/deepseek-v4.1-flash 0.39)
+[11:52:53] ℹ️  [CHAT] Combo "autoModel" router → cbcn/deepseek-v4-pro
+[11:52:53] ℹ️  [COMBO] Trying model 1/14: cbcn/deepseek-v4-pro
+[11:52:56] ℹ️  [COMBO] Model cbcn/deepseek-v4-pro succeeded
+[11:52:56] ℹ️  [COMBO] Model cbcn/deepseek-v4-pro streaming (HTTP 200)
+[11:52:56] ℹ️  [PREFILTER] req=pgtjyhh combo=autoModel kind=combo 模型：15 个候选 → 14 个可用；冷却：mcode/MiniMax-M3.1-Flash 到 10:03:52（0）；首选：loomy/spark-x2.6；备选：qdc/qmodel_latest；跳过：mcode/MiniMax-M3.1-Flash（冷却中，79861s 后恢复）；尝试：第 1 次 cbcn/deepseek-v4-pro → 200；结果：第 1 个模型 cbcn/deepseek-v4-pro 成功（200）
+[11:52:57] ℹ️  [COMBO] Model cbcn/deepseek-v4-pro succeeded
+[11:52:58] ℹ️  [COMBO] router: codiv/openjev-0.1 → cbcn/deepseek-v4-pro of 14 candidates (conf 0.61, next cbai/deepseek-v4.1-flash 0.39)
+[11:52:58] ℹ️  [CHAT] Combo "autoModel" router → cbcn/deepseek-v4-pro
+[11:52:58] ℹ️  [COMBO] Trying model 1/14: cbcn/deepseek-v4-pro
+[11:52:59] ℹ️  [COMBO] router: codiv/openjev-0.1 → cbcn/deepseek-v4-pro of 14 candidates (conf 0.61, next cbai/deepseek-v4.1-flash 0.41)
+[11:52:59] ℹ️  [CHAT] Combo "autoModel" router → cbcn/deepseek-v4-pro
+[11:52:59] ℹ️  [COMBO] Trying model 1/14: cbcn/deepseek-v4-pro
+[11:53:00] ℹ️  [COMBO] Model cbcn/deepseek-v4-pro streaming (HTTP 200)
+[11:53:00] ℹ️  [PREFILTER] req=pgupaty combo=autoModel kind=combo 模型：15 个候选 → 14 个可用；冷却：mcode/MiniMax-M3.1-Flash 到 10:03:52（0）；首选：loomy/spark-x2.6；备选：qdc/qmodel_latest；跳过：mcode/MiniMax-M3.1-Flash（冷却中，79856s 后恢复）；尝试：第 1 次 cbcn/deepseek-v4-pro → 200；结果：第 1 个模型 cbcn/deepseek-v4-pro 成功（200）
+[11:53:01] ℹ️  [COMBO] Model cbcn/deepseek-v4-pro streaming (HTTP 200)
+[11:53:01] ℹ️  [PREFILTER] req=pgvqk53 combo=autoModel kind=combo 模型：15 个候选 → 14 个可用；冷却：mcode/MiniMax-M3.1-Flash 到 10:03:52（0）；首选：loomy/spark-x2.6；备选：qdc/qmodel_latest；跳过：mcode/MiniMax-M3.1-Flash（冷却中，79855s 后恢复）；尝试：第 1 次 cbcn/deepseek-v4-pro → 200；结果：第 1 个模型 cbcn/deepseek-v4-pro 成功（200）
+[11:53:01] ℹ️  [COMBO] Model cbcn/deepseek-v4-pro succeeded
+[11:53:03] ℹ️  [COMBO] Model cbcn/deepseek-v4-pro succeeded
+[11:53:04] ℹ️  [COMBO] router: codiv/openjev-0.1 → cbcn/deepseek-v4-pro of 14 candidates (conf 0.69, next cbai/deepseek-v4.1-flash 0.19)
+[11:53:04] ℹ️  [CHAT] Combo "autoModel" router → cbcn/deepseek-v4-pro
+[11:53:04] ℹ️  [COMBO] Trying model 1/14: cbcn/deepseek-v4-pro
+[11:53:06] ℹ️  [COMBO] router: codiv/openjev-0.1 → cbcn/deepseek-v4-pro of 14 candidates (conf 0.63, next cbai/deepseek-v4.1-flash 0.38)
+[11:53:06] ℹ️  [CHAT] Combo "autoModel" router → cbcn/deepseek-v4-pro
+[11:53:06] ℹ️  [COMBO] Trying model 1/14: cbcn/deepseek-v4-pro
+[11:53:06] ℹ️  [COMBO] Model cbcn/deepseek-v4-pro streaming (HTTP 200)
+[11:53:06] ℹ️  [PREFILTER] req=pgwgaf9 combo=autoModel kind=combo 模型：15 个候选 → 14 个可用；冷却：mcode/MiniMax-M3.1-Flash 到 10:03:52（0）；首选：loomy/spark-x2.6；备选：qdc/qmodel_latest；跳过：mcode/MiniMax-M3.1-Flash（冷却中，79850s 后恢复）；尝试：第 1 次 cbcn/deepseek-v4-pro → 200；结果：第 1 个模型 cbcn/deepseek-v4-pro 成功（200）
+[11:53:09] ℹ️  [COMBO] Model cbcn/deepseek-v4-pro streaming (HTTP 200)
+[11:53:09] ℹ️  [PREFILTER] req=pgxnoo3 combo=autoModel kind=combo 模型：15 个候选 → 14 个可用；冷却：mcode/MiniMax-M3.1-Flash 到 10:03:52（0）；首选：loomy/spark-x2.6；备选：qdc/qmodel_latest；跳过：mcode/MiniMax-M3.1-Flash（冷却中，79849s 后恢复）；尝试：第 1 次 cbcn/deepseek-v4-pro → 200；结果：第 1 个模型 cbcn/deepseek-v4-pro 成功（200）
+[11:53:12] ℹ️  [COMBO] Model cbcn/deepseek-v4-pro succeeded
+[11:53:14] ℹ️  [COMBO] router: codiv/openjev-0.1 → cbcn/deepseek-v4-pro of 14 candidates (conf 0.62, next cbai/deepseek-v4.1-flash 0.38)
+[11:53:14] ℹ️  [CHAT] Combo "autoModel" router → cbcn/deepseek-v4-pro
+[11:53:14] ℹ️  [COMBO] Trying model 1/14: cbcn/deepseek-v4-pro
+[11:53:15] ℹ️  [COMBO] Model cbcn/deepseek-v4-pro streaming (HTTP 200)
+[11:53:15] ℹ️  [PREFILTER] req=pgy2z3x combo=autoModel kind=combo 模型：15 个候选 → 14 个可用；冷却：mcode/MiniMax-M3.1-Flash 到 10:03:52（0）；首选：loomy/spark-x2.6；备选：qdc/qmodel_latest；跳过：mcode/MiniMax-M3.1-Flash（冷却中，79840s 后恢复）；尝试：第 1 次 cbcn/deepseek-v4-pro → 200；结果：第 1 个模型 cbcn/deepseek-v4-pro 成功（200）
+[11:53:18] ℹ️  [COMBO] Model cbcn/deepseek-v4-pro succeeded
+[11:53:21] ℹ️  [COMBO] router: codiv/openjev-0.1 → cbcn/deepseek-v4-pro of 14 candidates (conf 0.61, next cbai/deepseek-v4.1-flash 0.40)
+[11:53:21] ℹ️  [CHAT] Combo "autoModel" router → cbcn/deepseek-v4-pro
+[11:53:21] ℹ️  [COMBO] Trying model 1/14: cbcn/deepseek-v4-pro
+[11:53:23] ℹ️  [COMBO] Model cbcn/deepseek-v4-pro streaming (HTTP 200)
+[11:53:23] ℹ️  [PREFILTER] req=pgz5x9y combo=autoModel kind=combo 模型：15 个候选 → 14 个可用；冷却：mcode/MiniMax-M3.1-Flash 到 10:03:52（0）；首选：loomy/spark-x2.6；备选：qdc/qmodel_latest；跳过：mcode/MiniMax-M3.1-Flash（冷却中，79833s 后恢复）；尝试：第 1 次 cbcn/deepseek-v4-pro → 200；结果：第 1 个模型 cbcn/deepseek-v4-pro 成功（200）
+[11:53:33] ℹ️  [COMBO] Model cbcn/deepseek-v4-pro succeeded
+[11:53:38] ℹ️  [COMBO] Model cbcn/deepseek-v4-pro succeeded
+[11:53:41] ℹ️  [COMBO] router: codiv/openjev-0.1 → cbcn/deepseek-v4-pro of 14 candidates (conf 0.61, next cbai/deepseek-v4.1-flash 0.39)
+[11:53:41] ℹ️  [CHAT] Combo "autoModel" router → cbcn/deepseek-v4-pro
+[11:53:41] ℹ️  [COMBO] Trying model 1/14: cbcn/deepseek-v4-pro
+[11:53:43] ℹ️  [COMBO] Model cbcn/deepseek-v4-pro streaming (HTTP 200)
+[11:53:43] ℹ️  [PREFILTER] req=ph0rs4w combo=autoModel kind=combo 模型：15 个候选 → 14 个可用；冷却：mcode/MiniMax-M3.1-Flash 到 10:03:52（0）；首选：loomy/spark-x2.6；备选：qdc/qmodel_latest；跳过：mcode/MiniMax-M3.1-Flash（冷却中，79813s 后恢复）；尝试：第 1 次 cbcn/deepseek-v4-pro → 200；结果：第 1 个模型 cbcn/deepseek-v4-pro 成功（200）
+[11:53:44] ℹ️  [COMBO] Model cbcn/deepseek-v4-pro succeeded
+[11:53:46] ℹ️  [COMBO] router: codiv/openjev-0.1 → cbcn/deepseek-v4-pro of 14 candidates (conf 0.61, next cbai/deepseek-v4.1-flash 0.38)
+[11:53:46] ℹ️  [CHAT] Combo "autoModel" router → cbcn/deepseek-v4-pro
+[11:53:46] ℹ️  [COMBO] Trying model 1/14: cbcn/deepseek-v4-pro
+[11:53:47] ℹ️  [COMBO] Model cbcn/deepseek-v4-pro streaming (HTTP 200)
+[11:53:47] ℹ️  [PREFILTER] req=ph1o1j5 combo=autoModel kind=combo 模型：15 个候选 → 14 个可用；冷却：mcode/MiniMax-M3.1-Flash 到 10:03:52（0）；首选：loomy/spark-x2.6；备选：qdc/qmodel_latest；跳过：mcode/MiniMax-M3.1-Flash（冷却中，79808s 后恢复）；尝试：第 1 次 cbcn/deepseek-v4-pro → 200；结果：第 1 个模型 cbcn/deepseek-v4-pro 成功（200）
+[11:53:48] ℹ️  [COMBO] Model cbcn/deepseek-v4-pro succeeded
+[11:53:50] ℹ️  [COMBO] router: codiv/openjev-0.1 → cbcn/deepseek-v4-pro of 14 candidates (conf 0.62, next cbai/deepseek-v4.1-flash 0.41)
+[11:53:50] ℹ️  [CHAT] Combo "autoModel" router → cbcn/deepseek-v4-pro
+[11:53:50] ℹ️  [COMBO] Trying model 1/14: cbcn/deepseek-v4-pro
+[11:53:52] ℹ️  [COMBO] Model cbcn/deepseek-v4-pro streaming (HTTP 200)
+[11:53:52] ℹ️  [PREFILTER] req=ph277ae combo=autoModel kind=combo 模型：15 个候选 → 14 个可用；冷却：mcode/MiniMax-M3.1-Flash 到 10:03:52（0）；首选：loomy/spark-x2.6；备选：qdc/qmodel_latest；跳过：mcode/MiniMax-M3.1-Flash（冷却中，79804s 后恢复）；尝试：第 1 次 cbcn/deepseek-v4-pro → 200；结果：第 1 个模型 cbcn/deepseek-v4-pro 成功（200）
+[11:53:54] ℹ️  [COMBO] Model cbcn/deepseek-v4-pro succeeded
+[11:53:56] ℹ️  [COMBO] router: codiv/openjev-0.1 → cbcn/deepseek-v4-pro of 14 candidates (conf 0.62, next cbai/deepseek-v4.1-flash 0.40)
+[11:53:56] ℹ️  [CHAT] Combo "autoModel" router → cbcn/deepseek-v4-pro
+[11:53:56] ℹ️  [COMBO] Trying model 1/14: cbcn/deepseek-v4-pro
+[11:53:59] ℹ️  [COMBO] Model cbcn/deepseek-v4-pro streaming (HTTP 200)
+[11:53:59] ℹ️  [PREFILTER] req=ph3f8io combo=autoModel kind=combo 模型：15 个候选 → 14 个可用；冷却：mcode/MiniMax-M3.1-Flash 到 10:03:52（0）；首选：loomy/spark-x2.6；备选：qdc/qmodel_latest；跳过：mcode/MiniMax-M3.1-Flash（冷却中，79798s 后恢复）；尝试：第 1 次 cbcn/deepseek-v4-pro → 200；结果：第 1 个模型 cbcn/deepseek-v4-pro 成功（200）
+[11:54:01] ℹ️  [COMBO] Model cbcn/deepseek-v4-pro succeeded
+[11:54:03] ℹ️  [COMBO] router: codiv/openjev-0.1 → cbcn/deepseek-v4-pro of 14 candidates (conf 0.62, next cbai/deepseek-v4.1-flash 0.40)
+[11:54:03] ℹ️  [CHAT] Combo "autoModel" router → cbcn/deepseek-v4-pro
+[11:54:03] ℹ️  [COMBO] Trying model 1/14: cbcn/deepseek-v4-pro
+[11:54:05] ℹ️  [COMBO] Model cbcn/deepseek-v4-pro streaming (HTTP 200)
+[11:54:05] ℹ️  [PREFILTER] req=ph4mnh1 combo=autoModel kind=combo 模型：15 个候选 → 14 个可用；冷却：mcode/MiniMax-M3.1-Flash 到 10:03:52（0）；首选：loomy/spark-x2.6；备选：qdc/qmodel_latest；跳过：mcode/MiniMax-M3.1-Flash（冷却中，79791s 后恢复）；尝试：第 1 次 cbcn/deepseek-v4-pro → 200；结果：第 1 个模型 cbcn/deepseek-v4-pro 成功（200）
+[11:54:07] ℹ️  [COMBO] Model cbcn/deepseek-v4-pro succeeded
+[11:54:09] ℹ️  [COMBO] router: codiv/openjev-0.1 → cbcn/deepseek-v4-pro of 14 candidates (conf 0.62, next cbai/deepseek-v4.1-flash 0.40)
+[11:54:09] ℹ️  [CHAT] Combo "autoModel" router → cbcn/deepseek-v4-pro
+[11:54:09] ℹ️  [COMBO] Trying model 1/14: cbcn/deepseek-v4-pro
+[11:54:12] ℹ️  [COMBO] Model cbcn/deepseek-v4-pro streaming (HTTP 200)
+[11:54:12] ℹ️  [PREFILTER] req=ph5dowq combo=autoModel kind=combo 模型：15 个候选 → 14 个可用；冷却：mcode/MiniMax-M3.1-Flash 到 10:03:52（0）；首选：loomy/spark-x2.6；备选：qdc/qmodel_latest；跳过：mcode/MiniMax-M3.1-Flash（冷却中，79785s 后恢复）；尝试：第 1 次 cbcn/deepseek-v4-pro → 200；结果：第 1 个模型 cbcn/deepseek-v4-pro 成功（200）
+[11:54:13] ℹ️  [COMBO] Model cbcn/deepseek-v4-pro succeeded
+[11:54:16] ℹ️  [COMBO] router: codiv/openjev-0.1 → cbcn/deepseek-v4-pro of 14 candidates (conf 0.62, next cbai/deepseek-v4.1-flash 0.39)
+[11:54:16] ℹ️  [CHAT] Combo "autoModel" router → cbcn/deepseek-v4-pro
+[11:54:16] ℹ️  [COMBO] Trying model 1/14: cbcn/deepseek-v4-pro
+[11:54:18] ℹ️  [COMBO] Model cbcn/deepseek-v4-pro streaming (HTTP 200)
+[11:54:18] ℹ️  [PREFILTER] req=ph6i699 combo=autoModel kind=combo 模型：15 个候选 → 14 个可用；冷却：mcode/MiniMax-M3.1-Flash 到 10:03:52（0）；首选：loomy/spark-x2.6；备选：qdc/qmodel_latest；跳过：mcode/MiniMax-M3.1-Flash（冷却中，79779s 后恢复）；尝试：第 1 次 cbcn/deepseek-v4-pro → 200；结果：第 1 个模型 cbcn/deepseek-v4-pro 成功（200）
+[11:54:20] ℹ️  [COMBO] Model cbcn/deepseek-v4-pro succeeded
+[11:54:24] ℹ️  [COMBO] router: codiv/openjev-0.1 → cbcn/deepseek-v4-pro of 14 candidates (conf 0.61, next cbai/deepseek-v4.1-flash 0.37)
+[11:54:24] ℹ️  [CHAT] Combo "autoModel" router → cbcn/deepseek-v4-pro
+[11:54:24] ℹ️  [COMBO] Trying model 1/14: cbcn/deepseek-v4-pro
+[11:54:26] ℹ️  [COMBO] Model cbcn/deepseek-v4-pro streaming (HTTP 200)
+[11:54:26] ℹ️  [PREFILTER] req=ph734xx combo=autoModel kind=combo 模型：15 个候选 → 14 个可用；冷却：mcode/MiniMax-M3.1-Flash 到 10:03:52（0）；首选：loomy/spark-x2.6；备选：qdc/qmodel_latest；跳过：mcode/MiniMax-M3.1-Flash（冷却中，79771s 后恢复）；尝试：第 1 次 cbcn/deepseek-v4-pro → 200；结果：第 1 个模型 cbcn/deepseek-v4-pro 成功（200）
+[11:54:28] ℹ️  [COMBO] Model cbcn/deepseek-v4-pro succeeded
+[11:54:31] ℹ️  [COMBO] router: codiv/openjev-0.1 → cbcn/deepseek-v4-pro of 14 candidates (conf 0.62, next cbai/deepseek-v4.1-flash 0.39)
+[11:54:31] ℹ️  [CHAT] Combo "autoModel" router → cbcn/deepseek-v4-pro
+[11:54:31] ℹ️  [COMBO] Trying model 1/14: cbcn/deepseek-v4-pro
+[11:54:32] ℹ️  [COMBO] Model cbcn/deepseek-v4-pro streaming (HTTP 200)
+[11:54:32] ℹ️  [PREFILTER] req=ph87opb combo=autoModel kind=combo 模型：15 个候选 → 14 个可用；冷却：mcode/MiniMax-M3.1-Flash 到 10:03:52（0）；首选：loomy/spark-x2.6；备选：qdc/qmodel_latest；跳过：mcode/MiniMax-M3.1-Flash（冷却中，79763s 后恢复）；尝试：第 1 次 cbcn/deepseek-v4-pro → 200；结果：第 1 个模型 cbcn/deepseek-v4-pro 成功（200）
+[11:54:35] ℹ️  [COMBO] Model cbcn/deepseek-v4-pro succeeded
+[11:54:38] ℹ️  [COMBO] router: codiv/openjev-0.1 → cbcn/deepseek-v4-pro of 14 candidates (conf 0.62, next cbai/deepseek-v4.1-flash 0.38)
+[11:54:38] ℹ️  [CHAT] Combo "autoModel" router → cbcn/deepseek-v4-pro
+[11:54:38] ℹ️  [COMBO] Trying model 1/14: cbcn/deepseek-v4-pro
+[11:54:39] ℹ️  [COMBO] Model cbcn/deepseek-v4-pro streaming (HTTP 200)
+[11:54:39] ℹ️  [PREFILTER] req=ph969ld combo=autoModel kind=combo 模型：15 个候选 → 14 个可用；冷却：mcode/MiniMax-M3.1-Flash 到 10:03:52（0）；首选：loomy/spark-x2.6；备选：qdc/qmodel_latest；跳过：mcode/MiniMax-M3.1-Flash（冷却中，79757s 后恢复）；尝试：第 1 次 cbcn/deepseek-v4-pro → 200；结果：第 1 个模型 cbcn/deepseek-v4-pro 成功（200）
+[11:54:57] ℹ️  [COMBO] Model cbcn/deepseek-v4-pro succeeded
+[11:54:58] ℹ️  [COMBO] Model cbcn/deepseek-v4-pro succeeded
+[11:55:00] ℹ️  [COMBO] router: codiv/openjev-0.1 → cbcn/deepseek-v4-pro of 14 candidates (conf 0.63, next cbai/deepseek-v4.1-flash 0.43)
+[11:55:00] ℹ️  [CHAT] Combo "autoModel" router → cbcn/deepseek-v4-pro
+[11:55:00] ℹ️  [COMBO] Trying model 1/14: cbcn/deepseek-v4-pro
+[11:55:02] ℹ️  [COMBO] Model cbcn/deepseek-v4-pro streaming (HTTP 200)
+[11:55:02] ℹ️  [PREFILTER] req=phabc38 combo=autoModel kind=combo 模型：15 个候选 → 14 个可用；冷却：mcode/MiniMax-M3.1-Flash 到 10:03:52（0）；首选：loomy/spark-x2.6；备选：qdc/qmodel_latest；跳过：mcode/MiniMax-M3.1-Flash（冷却中，79735s 后恢复）；尝试：第 1 次 cbcn/deepseek-v4-pro → 200；结果：第 1 个模型 cbcn/deepseek-v4-pro 成功（200）
+[11:55:03] ℹ️  [COMBO] Model cbcn/deepseek-v4-pro succeeded
+[11:55:06] ℹ️  [COMBO] router: codiv/openjev-0.1 → cbcn/deepseek-v4-pro of 14 candidates (conf 0.62, next cbai/deepseek-v4.1-flash 0.41)
+[11:55:06] ℹ️  [CHAT] Combo "autoModel" router → cbcn/deepseek-v4-pro
+[11:55:06] ℹ️  [COMBO] Trying model 1/14: cbcn/deepseek-v4-pro
+[11:55:09] ℹ️  [COMBO] Model cbcn/deepseek-v4-pro streaming (HTTP 200)
+[11:55:09] ℹ️  [PREFILTER] req=phbcrtk combo=autoModel kind=combo 模型：15 个候选 → 14 个可用；冷却：mcode/MiniMax-M3.1-Flash 到 10:03:52（0）；首选：loomy/spark-x2.6；备选：qdc/qmodel_latest；跳过：mcode/MiniMax-M3.1-Flash（冷却中，79728s 后恢复）；尝试：第 1 次 cbcn/deepseek-v4-pro → 200；结果：第 1 个模型 cbcn/deepseek-v4-pro 成功（200）
+[11:55:10] ℹ️  [COMBO] Model cbcn/deepseek-v4-pro succeeded
+[11:55:12] ℹ️  [COMBO] router: codiv/openjev-0.1 → cbcn/deepseek-v4-pro of 14 candidates (conf 0.62, next cbai/deepseek-v4.1-flash 0.40)
+[11:55:12] ℹ️  [CHAT] Combo "autoModel" router → cbcn/deepseek-v4-pro
+[11:55:12] ℹ️  [COMBO] Trying model 1/14: cbcn/deepseek-v4-pro
+[11:55:14] ℹ️  [COMBO] Model cbcn/deepseek-v4-pro streaming (HTTP 200)
+[11:55:14] ℹ️  [PREFILTER] req=phcwbz7 combo=autoModel kind=combo 模型：15 个候选 → 14 个可用；冷却：mcode/MiniMax-M3.1-Flash 到 10:03:52（0）；首选：loomy/spark-x2.6；备选：qdc/qmodel_latest；跳过：mcode/MiniMax-M3.1-Flash（冷却中，79722s 后恢复）；尝试：第 1 次 cbcn/deepseek-v4-pro → 200；结果：第 1 个模型 cbcn/deepseek-v4-pro 成功（200）
+[11:56:31] ℹ️  [COMBO] Model cbcn/deepseek-v4-pro succeeded
+[11:56:35] ℹ️  [COMBO] router: codiv/openjev-0.1 → cbcn/deepseek-v4-pro of 14 candidates (conf 0.62, next cbai/deepseek-v4.1-flash 0.38)
+[11:56:35] ℹ️  [CHAT] Combo "autoModel" router → cbcn/deepseek-v4-pro
+[11:56:35] ℹ️  [COMBO] Trying model 1/14: cbcn/deepseek-v4-pro
+[11:56:38] ℹ️  [COMBO] Model cbcn/deepseek-v4-pro streaming (HTTP 200)
+[11:56:38] ℹ️  [PREFILTER] req=phdxk7j combo=autoModel kind=combo 模型：15 个候选 → 14 个可用；冷却：mcode/MiniMax-M3.1-Flash 到 10:03:52（0）；首选：loomy/spark-x2.6；备选：qdc/qmodel_latest；跳过：mcode/MiniMax-M3.1-Flash（冷却中，79640s 后恢复）；尝试：第 1 次 cbcn/deepseek-v4-pro → 200；结果：第 1 个模型 cbcn/deepseek-v4-pro 成功（200）
+[11:56:38] ℹ️  [COMBO] Model cbcn/deepseek-v4-pro succeeded
+[11:56:41] ℹ️  [COMBO] router: codiv/openjev-0.1 → cbcn/deepseek-v4-pro of 14 candidates (conf 0.62, next cbai/deepseek-v4.1-flash 0.39)
+[11:56:41] ℹ️  [CHAT] Combo "autoModel" router → cbcn/deepseek-v4-pro
+[11:56:41] ℹ️  [COMBO] Trying model 1/14: cbcn/deepseek-v4-pro
+[11:56:42] ℹ️  [COMBO] Model cbcn/deepseek-v4-pro streaming (HTTP 200)
+[11:56:42] ℹ️  [PREFILTER] req=phep6k6 combo=autoModel kind=combo 模型：15 个候选 → 14 个可用；冷却：mcode/MiniMax-M3.1-Flash 到 10:03:52（0）；首选：loomy/spark-x2.6；备选：qdc/qmodel_latest；跳过：mcode/MiniMax-M3.1-Flash（冷却中，79634s 后恢复）；尝试：第 1 次 cbcn/deepseek-v4-pro → 200；结果：第 1 个模型 cbcn/deepseek-v4-pro 成功（200）
+[11:56:55] ℹ️  [COMBO] Model cbcn/deepseek-v4-pro succeeded
+[11:56:59] ℹ️  [COMBO] router: codiv/openjev-0.1 → cbcn/deepseek-v4-pro of 14 candidates (conf 0.62, next cbai/deepseek-v4.1-flash 0.40)
+[11:56:59] ℹ️  [CHAT] Combo "autoModel" router → cbcn/deepseek-v4-pro
+[11:56:59] ℹ️  [COMBO] Trying model 1/14: cbcn/deepseek-v4-pro
+[11:57:01] ℹ️  [COMBO] Model cbcn/deepseek-v4-pro streaming (HTTP 200)
+[11:57:01] ℹ️  [PREFILTER] req=phf7ta2 combo=autoModel kind=combo 模型：15 个候选 → 14 个可用；冷却：mcode/MiniMax-M3.1-Flash 到 10:03:52（0）；首选：loomy/spark-x2.6；备选：qdc/qmodel_latest；跳过：mcode/MiniMax-M3.1-Flash（冷却中，79617s 后恢复）；尝试：第 1 次 cbcn/deepseek-v4-pro → 200；结果：第 1 个模型 cbcn/deepseek-v4-pro 成功（200）
+[11:57:13] ℹ️  [COMBO] Model cbcn/deepseek-v4-pro succeeded
+[11:57:16] ℹ️  [COMBO] router: codiv/openjev-0.1 → cbcn/deepseek-v4-pro of 14 candidates (conf 0.61, next cbai/deepseek-v4.1-flash 0.40)
+[11:57:16] ℹ️  [CHAT] Combo "autoModel" router → cbcn/deepseek-v4-pro
+[11:57:16] ℹ️  [COMBO] Trying model 1/14: cbcn/deepseek-v4-pro
+[11:57:18] ℹ️  [COMBO] Model cbcn/deepseek-v4-pro streaming (HTTP 200)
+[11:57:18] ℹ️  [PREFILTER] req=phga3u2 combo=autoModel kind=combo 模型：15 个候选 → 14 个可用；冷却：mcode/MiniMax-M3.1-Flash 到 10:03:52（0）；首选：loomy/spark-x2.6；备选：qdc/qmodel_latest；跳过：mcode/MiniMax-M3.1-Flash（冷却中，79599s 后恢复）；尝试：第 1 次 cbcn/deepseek-v4-pro → 200；结果：第 1 个模型 cbcn/deepseek-v4-pro 成功（200）
+[11:57:44] ℹ️  [COMBO] Model cbcn/deepseek-v4-pro succeeded
+[11:57:46] ℹ️  [COMBO] router: codiv/openjev-0.1 → cbcn/deepseek-v4-pro of 14 candidates (conf 0.62, next cbai/deepseek-v4.1-flash 0.41)
+[11:57:46] ℹ️  [CHAT] Combo "autoModel" router → cbcn/deepseek-v4-pro
+[11:57:46] ℹ️  [COMBO] Trying model 1/14: cbcn/deepseek-v4-pro
+[11:57:48] ℹ️  [COMBO] Model cbcn/deepseek-v4-pro streaming (HTTP 200)
+[11:57:48] ℹ️  [PREFILTER] req=phh8qi1 combo=autoModel kind=combo 模型：15 个候选 → 14 个可用；冷却：mcode/MiniMax-M3.1-Flash 到 10:03:52（0）；首选：loomy/spark-x2.6；备选：qdc/qmodel_latest；跳过：mcode/MiniMax-M3.1-Flash（冷却中，79568s 后恢复）；尝试：第 1 次 cbcn/deepseek-v4-pro → 200；结果：第 1 个模型 cbcn/deepseek-v4-pro 成功（200）
+[11:57:49] ℹ️  [COMBO] Model cbcn/deepseek-v4-pro succeeded
+[11:57:51] ℹ️  [COMBO] router: codiv/openjev-0.1 → cbcn/deepseek-v4-pro of 14 candidates (conf 0.62, next cbai/deepseek-v4.1-flash 0.41)
+[11:57:51] ℹ️  [CHAT] Combo "autoModel" router → cbcn/deepseek-v4-pro
+[11:57:51] ℹ️  [COMBO] Trying model 1/14: cbcn/deepseek-v4-pro
+[11:57:53] ℹ️  [COMBO] Model cbcn/deepseek-v4-pro streaming (HTTP 200)
+[11:57:53] ℹ️  [PREFILTER] req=phi9lxd combo=autoModel kind=combo 模型：15 个候选 → 14 个可用；冷却：mcode/MiniMax-M3.1-Flash 到 10:03:52（0）；首选：loomy/spark-x2.6；备选：qdc/qmodel_latest；跳过：mcode/MiniMax-M3.1-Flash（冷却中，79563s 后恢复）；尝试：第 1 次 cbcn/deepseek-v4-pro → 200；结果：第 1 个模型 cbcn/deepseek-v4-pro 成功（200）
+[11:58:22] ℹ️  [COMBO] Model cbcn/deepseek-v4-pro succeeded
+[11:58:24] ℹ️  [COMBO] router: codiv/openjev-0.1 → cbcn/deepseek-v4-pro of 14 candidates (conf 0.64, next cbai/deepseek-v4.1-flash 0.37)
+[11:58:24] ℹ️  [CHAT] Combo "autoModel" router → cbcn/deepseek-v4-pro
+[11:58:24] ℹ️  [COMBO] Trying model 1/14: cbcn/deepseek-v4-pro
+[11:58:25] ⚠️  [AUTH] codebuddy-cn | channel blocked for 60s (strike 1) — aborting account fallback
+[11:58:25] ⚠️  [COMBO] Model cbcn/deepseek-v4-pro failed, trying next {"status":400}
+[11:58:25] ℹ️  [COMBO] Trying model 2/14: loomy/spark-x2.6
+[11:58:56] ℹ️  [COMBO] Model loomy/spark-x2.6 streaming (HTTP 200)
+[11:58:56] ℹ️  [PREFILTER] req=phju797 combo=autoModel kind=combo 模型：15 个候选 → 14 个可用；冷却：mcode/MiniMax-M3.1-Flash 到 10:03:52（0）；首选：loomy/spark-x2.6；备选：qdc/qmodel_latest；跳过：mcode/MiniMax-M3.1-Flash（冷却中，79530s 后恢复）；尝试：第 1 次 cbcn/deepseek-v4-pro → 400、第 2 次 loomy/spark-x2.6 → 200；结果：第 1 个模型 cbcn/deepseek-v4-pro 失败（400），切到第 2 个 loomy/spark-x2.6，成功
+[11:59:26] ⚠️  [AUTH] Qoder-19150260860 locked modelLock_qfmodel for 60s [429]
+[11:59:26] ⚠️  [AUTH] Qoder-18784012064 locked modelLock_qfmodel for 60s [429]
+[11:59:26] ⚠️  [AUTH] qoder-cn | all 2 accounts locked for qfmodel (reset after 1m) | lastError=[429]: [429] qoder qfmodel is still queued upstrea
+[11:59:57] ℹ️  [COMBO] router: codiv/openjev-0.1 → cbcn/deepseek-v4-pro of 12 candidates (conf 0.69, next cbai/deepseek-v4.1-flash 0.14)
+[11:59:57] ℹ️  [CHAT] Combo "autoModel" router → cbcn/deepseek-v4-pro
+[11:59:57] ℹ️  [COMBO] Trying model 1/12: cbcn/deepseek-v4-pro
+[11:59:58] ⚠️  [AUTH] codebuddy-cn | channel blocked for 600s (strike 2, escalated) — aborting account fallback
+[11:59:58] ⚠️  [COMBO] Model cbcn/deepseek-v4-pro blocked by rule c59e0043-1a8f-471c-a3d1-a48452a4247a (cooldown, 600s)
+[11:59:58] ⚠️  [COMBO] Model cbcn/deepseek-v4-pro failed, trying next {"status":400}
+[11:59:58] ℹ️  [COMBO] Trying model 2/12: loomy/spark-x2.6
+[12:00:11] ℹ️  [COMBO] Model loomy/spark-x2.6 streaming (HTTP 200)
+[12:00:11] ℹ️  [PREFILTER] req=phkz4pb combo=autoModel kind=combo 模型：15 个候选 → 12 个可用；冷却：qdc/qmodel_latest、qdc/qfmodel 到 12:00:26（429） | mcode/MiniMax-M3.1-Flash 到 10:03:52（0）；首选：loomy/spark-x2.6；备选：qd/mmodel_latest；跳过：qdc/qmodel_latest（冷却中，32s 后恢复）、qdc/qfmodel（冷却中，32s 后恢复）、mcode/MiniMax-M3.1-Flash（冷却中，79438s 后恢复）；尝试：第 1 次 cbcn/deepseek-v4-pro → 400、第 2 次 loomy/spark-x2.6 → 200；结果：第 1 个模型 cbcn/deepseek-v4-pro 失败（400），切到第 2 个 loomy/spark-x2.6，成功
+[12:00:28] ℹ️  [COMBO] Model loomy/spark-x2.6 succeeded
+[12:00:30] ℹ️  [COMBO] router: codiv/openjev-0.1 → cbcn/deepseek-v4-pro of 14 candidates (conf 0.63, next cbai/deepseek-v4.1-flash 0.37)
+[12:00:30] ℹ️  [CHAT] Combo "autoModel" router → cbcn/deepseek-v4-pro
+[12:00:30] ℹ️  [COMBO] Trying model 1/14: cbcn/deepseek-v4-pro
+[12:00:30] ⚠️  [AUTH] codebuddy-cn | channel blocked (reset after 9m 28s) — skipping all accounts
+[12:00:30] ⚠️  [COMBO] Model cbcn/deepseek-v4-pro failed, trying next {"status":503}
+[12:00:30] ℹ️  [COMBO] Trying model 2/14: loomy/spark-x2.6
+[12:00:31] ⚠️  [AUTH] Loomy-18784012064 locked modelLock_spark-x2.6 for 2s [429]
+[12:01:11] ⚠️  [AUTH] Loomy-19150260860 locked modelLock_spark-x2.6 for 30s [502]
+[12:01:11] ⚠️  [AUTH] loomy | all 2 accounts locked for spark-x2.6 (reset after 30s) | lastError=[502]: fetch connect timeout
+[12:01:11] ⚠️  [COMBO] Model loomy/spark-x2.6 failed, trying next {"status":502}
+[12:01:11] ℹ️  [COMBO] Trying model 3/14: qdc/qmodel_latest
+[12:02:12] ⚠️  [AUTH] Qoder-19150260860 locked modelLock_qmodel_latest for 60s [429]
+[12:02:12] ⚠️  [AUTH] Qoder-18784012064 locked modelLock_qmodel_latest for 64s [429]
+[12:02:12] ⚠️  [AUTH] qoder-cn | all 2 accounts locked for qmodel_latest (reset after 1m) | lastError=[429]: [429] qoder qmodel_latest is still queued u
+[12:02:12] ⚠️  [COMBO] Model qdc/qmodel_latest rate-limited; cooldown 64s (retry_after), interval 0s
+[12:02:12] ⚠️  [COMBO] Model qdc/qmodel_latest failed, trying next {"status":429}
+[12:02:12] ℹ️  [COMBO] Trying model 4/14: qd/mmodel_latest
+[12:02:57] ℹ️  [COMBO] router: codiv/openjev-0.1 → cbcn/deepseek-v4-pro of 12 candidates (conf 0.72, next cbai/deepseek-v4.1-flash 0.12)
+[12:02:57] ℹ️  [CHAT] Combo "autoModel" router → cbcn/deepseek-v4-pro
+[12:02:57] ℹ️  [COMBO] Trying model 1/12: cbcn/deepseek-v4-pro
+[12:02:57] ⚠️  [AUTH] codebuddy-cn | channel blocked (reset after 7m 1s) — skipping all accounts
+[12:02:57] ⚠️  [COMBO] Model cbcn/deepseek-v4-pro failed, trying next {"status":503}
+[12:02:57] ℹ️  [COMBO] Trying model 2/12: loomy/spark-x2.6
+[12:03:14] ⚠️  [AUTH] 赵修曌 locked modelLock_mmodel_latest for 300s [429]
+[12:03:14] ⚠️  [AUTH] qoder | all 1 accounts locked for mmodel_latest (reset after 5m) | lastError=[429]: qoder queue throttle (10605), retry after 6
+[12:03:14] ⚠️  [COMBO] Model qd/mmodel_latest rate-limited; cooldown 301s (retry_after), interval first
+[12:03:14] ⚠️  [COMBO] Model qd/mmodel_latest failed, trying next {"status":429}
+[12:03:14] ℹ️  [COMBO] Trying model 5/14: qdc/qfmodel
+[12:03:20] ℹ️  [COMBO] Model qdc/qfmodel streaming (HTTP 200)
+[12:03:20] ℹ️  [PREFILTER] req=phlliug combo=autoModel kind=combo 模型：15 个候选 → 14 个可用；冷却：mcode/MiniMax-M3.1-Flash 到 10:03:52（0） | cbcn/deepseek-v4-pro、cbcn/minimax-m3.1-flash 到 12:09:58（400）；首选：loomy/spark-x2.6；备选：qdc/qmodel_latest；跳过：mcode/MiniMax-M3.1-Flash（冷却中，79404s 后恢复）；尝试：第 1 次 cbcn/deepseek-v4-pro → 503、第 2 次 loomy/spark-x2.6 → 502、第 3 次 qdc/qmodel_latest → 429、第 4 次 qd/mmodel_latest → 429、第 5 次 qdc/qfmodel → 200；结果：第 1 个模型 cbcn/deepseek-v4-pro 失败（503），切到第 5 个 qdc/qfmodel，成功
+[12:03:33] ℹ️  [COMBO] Model loomy/spark-x2.6 streaming (HTTP 200)
+[12:03:33] ℹ️  [PREFILTER] req=phmdxvo combo=autoModel kind=combo 模型：15 个候选 → 12 个可用；冷却：qdc/qmodel_latest、qdc/qfmodel 到 12:03:16（429） | mcode/MiniMax-M3.1-Flash 到 10:03:52（0） | cbcn/deepseek-v4-pro、cbcn/minimax-m3.1-flash 到 12:09:58（400）；首选：loomy/spark-x2.6；备选：qd/mmodel_latest；跳过：qdc/qmodel_latest（冷却中，22s 后恢复）、qdc/qfmodel（冷却中，22s 后恢复）、mcode/MiniMax-M3.1-Flash（冷却中，79258s 后恢复）；尝试：第 1 次 cbcn/deepseek-v4-pro → 503、第 2 次 loomy/spark-x2.6 → 200；结果：第 1 个模型 cbcn/deepseek-v4-pro 失败（503），切到第 2 个 loomy/spark-x2.6，成功
+[12:03:35] ℹ️  [COMBO] Model qdc/qfmodel succeeded
+[12:03:54] ℹ️  [COMBO] Model loomy/spark-x2.6 succeeded
+[12:03:57] ℹ️  [COMBO] router: codiv/openjev-0.1 → cbcn/deepseek-v4-pro of 12 candidates (conf 0.64, next cbai/deepseek-v4.1-flash 0.26)
+[12:03:57] ℹ️  [CHAT] Combo "autoModel" router → cbcn/deepseek-v4-pro
+[12:03:57] ℹ️  [COMBO] Trying model 1/12: cbcn/deepseek-v4-pro
+[12:03:57] ⚠️  [AUTH] codebuddy-cn | channel blocked (reset after 6m 2s) — skipping all accounts
+[12:03:57] ⚠️  [COMBO] Model cbcn/deepseek-v4-pro failed, trying next {"status":503}
+[12:03:57] ℹ️  [COMBO] Trying model 2/12: loomy/spark-x2.6
+[12:04:20] ℹ️  [COMBO] Model loomy/spark-x2.6 streaming (HTTP 200)
+[12:04:20] ℹ️  [PREFILTER] req=phnboye combo=autoModel kind=combo 模型：15 个候选 → 12 个可用；冷却：qd/mmodel_latest、qd/gfmodel 到 12:08:14（429） | mcode/MiniMax-M3.1-Flash 到 10:03:52（0） | cbcn/deepseek-v4-pro、cbcn/minimax-m3.1-flash 到 12:09:58（400）；首选：loomy/spark-x2.6；备选：qdc/qmodel_latest；跳过：qd/mmodel_latest（冷却中，260s 后恢复）、qd/gfmodel（冷却中，260s 后恢复）、mcode/MiniMax-M3.1-Flash（冷却中，79198s 后恢复）；尝试：第 1 次 cbcn/deepseek-v4-pro → 503、第 2 次 loomy/spark-x2.6 → 200；结果：第 1 个模型 cbcn/deepseek-v4-pro 失败（503），切到第 2 个 loomy/spark-x2.6，成功
+[12:05:42] ℹ️  [COMBO] Model loomy/spark-x2.6 succeeded
