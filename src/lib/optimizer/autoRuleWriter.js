@@ -83,7 +83,13 @@ export async function persistAutoRule(candidate = {}, options = {}) {
   const result = await upsert(buildAutoRuleInput(candidate, options));
   // 只有写入成功才刷新快照，避免无效刷新。
   if (result?.ok) {
-    await Promise.resolve(refresh({ force: true })).catch(() => null);
+    try {
+      // 刷新失败必须如实返回，不能把“规则已落库但运行时未更新”伪装成成功。
+      await refresh({ force: true });
+    } catch (error) {
+      // 返回明确失败原因，调用方据此记录 AI_PARSE/RULE_MISS 终态并重试。
+      return { ok: false, reason: `refresh_failed: ${error?.message || "runtime refresh failed"}`, rule: result.rule || null, action: result.action || null };
+    }
   }
   // 返回写入结果。
   return result;
