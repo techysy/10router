@@ -7,13 +7,16 @@
     "node": ">=20.18.1"
   },
   "scripts": {
+    "predev": "node scripts/clean-next.mjs",
     "dev": "next dev --port 20128",
+    "predev:webpack": "node scripts/clean-next.mjs",
     "dev:webpack": "next dev --webpack --port 20128",
     "build": "node --max-old-space-size=24576 node_modules/next/dist/bin/next build --webpack",
     "prebuild:fpk": "node scripts/sync-manifest-version.mjs",
     "postbuild": "node scripts/copy-standalone-assets.mjs",
     "postbuild:bun": "node scripts/copy-standalone-assets.mjs",
     "start": "node custom-server.js --port 20127",
+    "predev:bun": "node scripts/clean-next.mjs",
     "dev:bun": "bun --bun next dev --webpack --port 20127",
     "build:bun": "bun --bun next build --webpack",
     "start:bun": "bun ./.next/standalone/custom-server.js",
