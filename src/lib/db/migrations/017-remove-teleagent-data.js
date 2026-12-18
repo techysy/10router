@@ -15,9 +15,13 @@
 //   2. Delete provider-scoped kv rows (disabled list, caps, custom models,
 //      pricing, aliases). Fail-open per statement — a missing table in an old
 //      database must not break the chain.
-//   3. Strip `teleagent/*` members from combos.models and apiKeys.allowedModels
-//      (JSON arrays). We do NOT delete the combo/key row itself — the user may
-//      have other members and should see the "member no longer resolves" hint.
+//   3. Strip `teleagent/*` members from combos.models / combos.disabledModels
+//      and apiKeys.allowedModels (JSON arrays), and delete provider=teleagent
+//      rows from optimizerCooldownConfig. We do NOT delete the combo/key row
+//      itself — the user may have other members and should see the "member
+//      no longer resolves" hint. Fail-open per row: a failed write logs a
+//      warning and leaves that row untouched; these are display-layer
+//      cleanups, not safety-critical removal.
 //
 // Idempotent: every DELETE is keyed to provider id; deactivate skips rows
 // already inactive; strip-then-write leaves rows unchanged when no teleagent
@@ -33,32 +37,43 @@ const PREFIX = `${PROVIDER}|%`;
 // bare string like "teleagent/chat-pro" becomes the JSON literal `"teleagent/chat-pro"`
 // — meaning LIKE must match with the leading quote. This was the original bug
 // (P1-1): the pre-fix `LIKE 'teleagent/%'` never hit because all alias values
-// are JSON-quoted.
-const MODEL_ALIAS_VALUE_PREFIX = `"%${PROVIDER}/%`;
+// are JSON-quoted. Anchored on the quote so values merely containing
+// "teleagent/" mid-string are not hit. Unquoted legacy values (only possible
+// via manual DB edits) are intentionally not matched.
+const MODEL_ALIAS_VALUE_PREFIX = `"${PROVIDER}/%`;
 
 // Delist reason stamped into each disabled connection's data blob — mirrors the
 // croli precedent (migration 009) so UI/admin tools can filter delisted rows.
 const DELIST_REASON = "teleagent_delisted_2026-12-19";
 
-// KV deletion statements — intentionally kept fail-open (missing table = skip)
+// KV deletion statements — intentionally kept fail-open (missing table = skip).
+// Each entry carries its scope label directly for logging, instead of
+// back-inferring it from the SQL text with a fragile regex.
 const KV_STATEMENTS = [
   // Provider-level disabled models list (scope keyed by provider id)
-  [`DELETE FROM kv WHERE scope = 'disabledModels' AND key = ?`, [PROVIDER]],
+  ["disabledModels", `DELETE FROM kv WHERE scope = 'disabledModels' AND key = ?`, [PROVIDER]],
   // Model capability overrides keyed by "teleagent|<model>"
-  [`DELETE FROM kv WHERE scope = 'modelCaps' AND key LIKE ?`, [PREFIX]],
+  ["modelCaps", `DELETE FROM kv WHERE scope = 'modelCaps' AND key LIKE ?`, [PREFIX]],
   // Custom model definitions keyed by "teleagent|<model>"
-  [`DELETE FROM kv WHERE scope = 'customModels' AND key LIKE ?`, [PREFIX]],
+  ["customModels", `DELETE FROM kv WHERE scope = 'customModels' AND key LIKE ?`, [PREFIX]],
   // Provider-level pricing table (keyed by provider id)
-  [`DELETE FROM kv WHERE scope = 'pricing' AND key = ?`, [PROVIDER]],
+  ["pricing", `DELETE FROM kv WHERE scope = 'pricing' AND key = ?`, [PROVIDER]],
   // Model aliases whose JSON-quoted value starts with "teleagent/" — must
   // match with leading quote because stringifyJson always wraps strings.
-  [`DELETE FROM kv WHERE scope = 'modelAliases' AND value LIKE ?`, [MODEL_ALIAS_VALUE_PREFIX]],
+  ["modelAliases", `DELETE FROM kv WHERE scope = 'modelAliases' AND value LIKE ?`, [MODEL_ALIAS_VALUE_PREFIX]],
 ];
 
 // Helper: read JSON array column, filter out any entry that starts with
 // "teleagent/", write back if changed. Returns { scanned, strippedRows }.
-// Used for combos.models and apiKeys.allowedModels — both are TEXT columns
-// storing JSON arrays, neither of which the original 017 touched (P1-3 gap).
+// Used for combos.models / combos.disabledModels and apiKeys.allowedModels —
+// both are TEXT columns storing JSON arrays, neither of which the original
+// 017 touched (P1-3 gap).
+//
+// Failure policy: fail-open, same as Phase 2 kv cleanup. These are display-
+// layer cleanups, not safety-critical data removal. A write failure must not
+// drag the whole migration down and leave schemaVersion stuck below 17; the
+// operator sees a console warning and the residual entry stays visible in UI
+// (which already handles unknown providers gracefully).
 function stripTeleagentPrefixFromJsonArrayColumn(db, table, column) {
   // Read all rows where the column contains teleagent/ entries
   let rows;
@@ -67,10 +82,11 @@ function stripTeleagentPrefixFromJsonArrayColumn(db, table, column) {
   } catch (err) {
     // Table or column missing — old schema, skip silently
     console.warn(`[migration] remove-teleagent-data: cannot read ${table}.${column}:`, err?.message || err);
-    return { scanned: 0, strippedRows: 0 };
+    return { scanned: 0, strippedRows: 0, writeFailed: 0 };
   }
 
   let strippedRows = 0;
+  let writeFailed = 0;
   for (const row of rows) {
     let arr;
     try {
@@ -86,17 +102,24 @@ function stripTeleagentPrefixFromJsonArrayColumn(db, table, column) {
 
     // Only write back if something was actually removed
     if (cleaned.length !== arr.length) {
-      db.run(`UPDATE ${table} SET ${column} = ? WHERE id = ?`, [JSON.stringify(cleaned), row.id]);
-      strippedRows += 1;
+      try {
+        db.run(`UPDATE ${table} SET ${column} = ? WHERE id = ?`, [JSON.stringify(cleaned), row.id]);
+        strippedRows += 1;
+      } catch (err) {
+        // Single-row write failure — fail-open, leave this row untouched and
+        // keep going so the migration itself still completes.
+        console.warn(`[migration] remove-teleagent-data: failed to strip ${table}.${column} for id=${row.id}:`, err?.message || err);
+        writeFailed += 1;
+      }
     }
   }
-  return { scanned: rows.length, strippedRows };
+  return { scanned: rows.length, strippedRows, writeFailed };
 }
 
-const migration = {
-  version: 17,
-  name: "remove-teleagent-data",
-  up(db) {
+// Shared purge entry: runs all three phases. Also called after legacy JSON
+// import and backup restore (importDb) so removed-provider rows written back
+// later cannot resurrect teleagent data.
+export function purgeRemovedProviderData(db) {
     // --- Phase 1: connections — safety critical, do NOT fail-open ---
     let connectionRows;
     try {
@@ -153,30 +176,54 @@ const migration = {
       // better-sqlite3 returns { changes: N } for run()
       deleteCount = result?.changes ?? (connectionRows.length - deactivatedCount);
     } catch (err) {
-      throw new Error(`remove-teleagent-data: failed to delete teleagent connections: ${err?.message || err}. Connections were deactivated but not removed — manual intervention required.`);
+      // The whole migration runs inside a transaction, so the earlier
+      // deactivation is rolled back together with this failure.
+      throw new Error(`remove-teleagent-data: failed to delete teleagent connections: ${err?.message || err}. Transaction rolled back, no changes applied — manual intervention required.`);
     }
 
     console.log(`[migration] remove-teleagent-data: connections deactivated=${deactivatedCount} deleted=${deleteCount} total=${connectionRows.length}`);
 
     // --- Phase 2: provider-scoped kv rows — fail-open, table may be missing ---
-    for (const [sql, params] of KV_STATEMENTS) {
+    for (const [scope, sql, params] of KV_STATEMENTS) {
       try {
         const result = db.run(sql, params);
-        const match = sql.match(/FROM\s+kv\s+WHERE\s+scope\s*=\s*'([^']+)'/);
-        const scope = match ? match[1] : "kv";
         console.log(`[migration] remove-teleagent-data: deleted ${result?.changes ?? "?"} kv rows scope=${scope}`);
       } catch (error) {
-        console.warn("[migration] remove-teleagent-data: kv statement failed:", error?.message || error);
+        console.warn(`[migration] remove-teleagent-data: kv statement failed scope=${scope}:`, error?.message || error);
       }
     }
 
     // --- Phase 3: strip teleagent members from combos and apiKey whitelists ---
-    // Neither table is dropped, only rows that had teleagent/* entries get cleaned
+    // Neither table is dropped, only rows that had teleagent/* entries get cleaned.
+    // Fail-open per row: a failed write logs a warning and leaves that row
+    // untouched instead of aborting the whole migration.
     const comboResult = stripTeleagentPrefixFromJsonArrayColumn(db, "combos", "models");
-    console.log(`[migration] remove-teleagent-data: combos scanned=${comboResult.scanned} stripped=${comboResult.strippedRows}`);
+    console.log(`[migration] remove-teleagent-data: combos scanned=${comboResult.scanned} stripped=${comboResult.strippedRows} writeFailed=${comboResult.writeFailed ?? 0}`);
 
     const keyResult = stripTeleagentPrefixFromJsonArrayColumn(db, "apiKeys", "allowedModels");
-    console.log(`[migration] remove-teleagent-data: apiKeys scanned=${keyResult.scanned} stripped=${keyResult.strippedRows}`);
+    console.log(`[migration] remove-teleagent-data: apiKeys scanned=${keyResult.scanned} stripped=${keyResult.strippedRows} writeFailed=${keyResult.writeFailed ?? 0}`);
+
+    // --- Phase 3.5: combos.disabledModels and optimizerCooldownConfig ---
+    // Both carry provider-scoped cleanup that the original 017 missed:
+    // combos.disabledModels is a JSON array just like combos.models, and
+    // optimizerCooldownConfig keeps per-provider cooldown rows that would
+    // linger with no executor left to honor them. Fail-open for both.
+    const comboDisabledResult = stripTeleagentPrefixFromJsonArrayColumn(db, "combos", "disabledModels");
+    console.log(`[migration] remove-teleagent-data: combos.disabledModels scanned=${comboDisabledResult.scanned} stripped=${comboDisabledResult.strippedRows} writeFailed=${comboDisabledResult.writeFailed ?? 0}`);
+
+    try {
+      const cooldownResult = db.run(`DELETE FROM optimizerCooldownConfig WHERE provider = ?`, [PROVIDER]);
+      console.log(`[migration] remove-teleagent-data: optimizerCooldownConfig deleted=${cooldownResult?.changes ?? 0}`);
+    } catch (error) {
+      console.warn("[migration] remove-teleagent-data: optimizerCooldownConfig cleanup failed:", error?.message || error);
+    }
+}
+
+const migration = {
+  version: 17,
+  name: "remove-teleagent-data",
+  up(db) {
+    purgeRemovedProviderData(db);
   },
 };
 

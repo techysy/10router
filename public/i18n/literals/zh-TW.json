@@ -132,6 +132,8 @@
   "Import": "導入",
   "Refresh": "刷新",
   "Back": "返回",
+  "Back to provider list": "返回供應商列表",
+  "This provider has been removed from 10Router (upstream account banned, chat gateway and check-in are both unavailable). Old connections and model configurations were cleaned up automatically during upgrade; historical usage records are kept for reconciliation.": "該供應商已從 10Router 中移除（上游帳號封禁，聊天閘道與簽到均無法使用）。升級時已自動清理舊連線與模型設定；歷史用量紀錄保留用於對帳。",
   "Next": "下一個",
   "Previous": "上一個",
   "Submit": "提交",
