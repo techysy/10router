@@ -3,7 +3,6 @@ import "open-sse/index.js";
 
 import { getProviderConnectionById, updateProviderConnection } from "@/lib/localDb";
 import { getUsageForProvider } from "open-sse/services/usage.js";
-import { getTeleagentUsage } from "@/sse/services/teleagentUsage.js";
 import { extractDailyGrantAndPermanent } from "open-sse/services/usage/balanceExtractor.js";
 import { extractEarliestPackageExpiry, extractDisplayPackageExpiry } from "open-sse/services/usage/expiryExtractor.js";
 import { extractConnectionBalance } from "open-sse/services/usage/balanceExtractor.js";
@@ -239,18 +238,7 @@ async function computeConnectionUsageUncached(connection, { force = false } = {}
     // hand back the same stale numbers that put the lock on.
     const isRateLimited = Number(connection.errorCode) === 429;
     const readOptions = { force: force || isRateLimited, onRenewed };
-    // TeleAgent 的 usage 在 src 层：消费端逆向门户签到接口，绕过 open-sse 白名单。
-    let usage;
-    if (connection.provider === "teleagent") {
-      try {
-        usage = await getTeleagentUsage(connection);
-      } catch (teleagentError) {
-        console.warn(`[Usage] teleagent: ${teleagentError.message}`);
-        usage = { quotas: [], message: `TeleAgent usage 查询失败：${teleagentError.message}` };
-      }
-    } else {
-      usage = await getUsageForProvider(connection, proxyOptions, readOptions);
-    }
+    let usage = await getUsageForProvider(connection, proxyOptions, readOptions);
     const readStartedAt = Date.now();
 
     // If provider returned an auth-expired message instead of throwing,

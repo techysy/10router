@@ -197,15 +197,6 @@ export const ALLOWLIST = {
   "xiaohuanxiong/raccoon-405a1c": "no public spec (internal id)",
   "xiaohuanxiong/sn-sensenova-6-8-flash": "no public spec (sn- prefixed)",
   "xiaohuanxiong/sn-sensenova-6-8-flash-lite": "no public spec (sn- prefixed)",
-
-  // TeleAgent（天翼 AI 消费端）2026-12-18 目录：模型 id 与上下文/输出上限来自
-  // 桌面端 TeleAgent.jsonc 与参考实现公开表，能力字段（vision/tools/reasoning）
-  // 尚需真机逐模型核对，因此保留地板值。复核日期 2026-12-18；核对后删除对应条目。
-  "teleagent/chat-pro": "no public spec (catalog 2026-12-18, review pending)",
-  "teleagent/chat-flagship": "no public spec (catalog 2026-12-18, review pending)",
-  "teleagent/chat-flash": "no public spec (catalog 2026-12-18, review pending)",
-  "teleagent/chat-lite": "no public spec (catalog 2026-12-18, review pending)",
-  "teleagent/chat-nano": "no public spec (catalog 2026-12-18, review pending)",
 };
 
 // Media-kind models (kind: "image" | "video" | "tts" | …) are excluded from

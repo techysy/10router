@@ -17,6 +17,7 @@ docs/zh-CN/archive/
 ├── open-issues-status.md               # 2026-09-11 阶段性 Issue 快照（#12、#13、#14 现均已修复关闭）
 ├── zcode-plan-proxy-feasibility.md      # ZCode 订阅渠道接入可行性分析（结论：方案不可行已关闭）
 ├── catpaw-10router-feasibility.md       # 美团妙手（CatPaw）接入 10Router 可行性报告（调研结项，未实施反代）
+├── teleagent-removed/                   # TeleAgent 供应商移除归档（2026-12-19，账号封禁，功能整套删除）
 ├── contributors-cache-residue.md       # GitHub 贡献者页面幽灵数据诊断（已自愈）
 └── contributors-cache-residue.en.md    # （英文版）Contributors cache residue diagnosis
 ```
@@ -48,6 +49,9 @@ docs/zh-CN/archive/
   区分普通 AgentService、NoCode 与账户额度接口；确认客户端 SDK 层回答增量字段，同时记录原始 HTTP 协议与创建请求尚未验证。由于未发现增量签到额度、仅能消费有限的现有余额且反代闭环证据不足，决定不实施 provider / executor。
 - [**Contributors 页面残留上游贡献者**](contributors-cache-residue.md)（[English](contributors-cache-residue.en.md)）：
   fork detach 之后 GitHub 侧边栏残留 248 名贡献者的排查记录，结论为等待缓存自愈，无需改动 git 历史。
+- [**TeleAgent 供应商移除归档**](teleagent-removed/README.md)：
+  账号封禁后整套移除此供应商（open-sse 执行器/注册表/常量、OAuth 捕获与提交路由、连接弹窗、签到与用量分支），
+  并新增幂等迁移清理残留连接与模型记录；原需求、设计、实现、验收与截图仅作历史留存。
 
 ---
 

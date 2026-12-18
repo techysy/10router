@@ -22,19 +22,9 @@ open-sse/executors/traeQuery.js
 open-sse/executors/traeToolProtocol.js
 open-sse/config/traeConfig.js
 open-sse/config/optimizerRules.js
-open-sse/config/teleagentConfig.js
-open-sse/providers/registry/teleagent.js
-open-sse/executors/teleagent.js
 open-sse/executors/index.js
 open-sse/providers/registry/index.js
 ```
-
-2026-12-18 定向新增 TeleAgent 聊天接入（用户书面授权）：`teleagentConfig.js` 是网关
-地址/签名版本/设备头/限流与模型目录的唯一常量来源；`registry/teleagent.js` 是注册表
-条目；`executors/teleagent.js` 在两段 HMAC 中签名「翻译后的最终 body」，宿主拿不到该
-对象也没有 per-attempt nonce 注入口；`executors/index.js` 仅新增 import/map/export 三行。
-`providers/registry/index.js` 是脚本生成物，新增条目后由
-`node scripts/generate-registry-index.mjs` 重新生成，不是手改。
 
 2026-12-18 定向新增 `open-sse/config/optimizerRules.js`（用户已明确授权）：它是自动规则 TTL/衰减常量的
 唯一来源，宿主 `autoRuleWriter.js` 与引擎 `errorRouter.js` 共用，避免 24h/7d 在两处硬编码漂移。

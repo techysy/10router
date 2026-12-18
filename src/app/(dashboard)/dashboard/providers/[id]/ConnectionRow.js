@@ -192,13 +192,6 @@ export default function ConnectionRow({ connection, proxyPools, isOAuth, isFirst
           ? "Cookie"
           : "API Key";
   const secondaryAuthLabel = isSessionPlusKey ? translate("Browser sign-in") : null;
-  // TeleAgent 两条凭据必须分开显示：聊天 SSO JWT 与门户 operationToken 是
-  // 两种身份。门户 token 永不展示原文；旧行标记 needs-reauth。
-  const isTeleagent = connection.provider === "teleagent";
-  const hasTeleagentSso = connection.hasTeleagentSso
-    ?? (rawToken.length > 0 && connection.teleagentLegacyPortalAsChat !== true);
-  const hasTeleagentPortal = connection.hasTeleagentPortal ?? false;
-  const teleagentLegacy = connection.teleagentLegacyPortalAsChat === true;
   // Multi-account readability: MiMo rows otherwise read as a bare
   // "6786673@xiaomi" address. Prefer an explicit name, then the Xiaomi account
   // id in a friendlier shape, then whatever identity the row carries.
@@ -476,29 +469,6 @@ export default function ConnectionRow({ connection, proxyPools, isOAuth, isFirst
     }
   };
 
-  // TeleAgent 门户手动签到（operationToken / Cookie）：服务端先查 checkDayTask，
-  // 未签才调 checkTask，领完复查；重复点击由服务端幂等门控 + in-flight 锁兜住。
-  const [teleagentCheckingIn, setTeleagentCheckingIn] = useState(false);
-  const [teleagentCheckinResult, setTeleagentCheckinResult] = useState(null);
-  const showTeleagentCheckin = connection.provider === "teleagent" && !connection.external;
-
-  const handleTeleagentCheckin = async () => {
-    if (teleagentCheckingIn) return;
-    setTeleagentCheckingIn(true);
-    try {
-      const response = await fetch(`/api/usage/${connection.id}/teleagent-checkin`, { method: "POST" });
-      const result = await response.json().catch(() => ({}));
-      if (!response.ok) {
-        throw new Error(result.error || result.message || "签到失败，请稍后重试");
-      }
-      setTeleagentCheckinResult(result);
-    } catch (error) {
-      setTeleagentCheckinResult({ status: "failed", claimed: false, message: error.message || "签到失败，请稍后重试" });
-    } finally {
-      setTeleagentCheckingIn(false);
-    }
-  };
-
   const getStatusVariant = () => getConnectionStatusVariant(connection.isActive, effectiveStatus);
 
   const getOneByOneVariant = () => {
@@ -553,27 +523,6 @@ export default function ConnectionRow({ connection, proxyPools, isOAuth, isFirst
             <Badge variant="default" size="sm">
               {authLabel}
             </Badge>
-            {isTeleagent && (
-              <>
-                <Badge
-                  variant={hasTeleagentSso ? "success" : "warning"}
-                  size="sm"
-                  title={translate("Chat requires a TeleAgent SSO JWT; the portal operationToken cannot chat")}
-                >
-                  {hasTeleagentSso ? "聊天 SSO" : (hasTeleagentPortal ? "仅签到" : "未授权聊天")}
-                </Badge>
-                {hasTeleagentPortal && (
-                  <Badge variant="info" size="sm" title={translate("Portal operationToken is only used for daily check-in")}>
-                    签到凭据
-                  </Badge>
-                )}
-                {teleagentLegacy && (
-                  <Badge variant="error" size="sm" title={translate("This row used the portal token as a chat JWT — re-authorize")}>
-                    需重新授权
-                  </Badge>
-                )}
-              </>
-            )}
             {secondaryAuthLabel && (
               <Badge variant="default" size="sm">
                 {secondaryAuthLabel}
@@ -690,20 +639,6 @@ export default function ConnectionRow({ connection, proxyPools, isOAuth, isFirst
                 {quworkClaimResult.message}
                 {typeof quworkClaimResult.balance === "number" && ` · 余额 ${quworkClaimResult.balance} 积分`}
               </span>
-            </p>
-          )}
-          {teleagentCheckinResult && (
-            <p
-              className={`mt-1 flex items-center gap-1 text-[11px] ${
-                teleagentCheckinResult.status === "failed"
-                  ? "text-text-muted"
-                  : "text-green-600 dark:text-green-400"
-              }`}
-            >
-              <span className="material-symbols-outlined shrink-0 text-[12px]">
-                {teleagentCheckinResult.status === "failed" ? "info" : "check_circle"}
-              </span>
-              <span>{teleagentCheckinResult.message}</span>
             </p>
           )}
           {xhxClaimResult && (
@@ -920,27 +855,6 @@ export default function ConnectionRow({ connection, proxyPools, isOAuth, isFirst
               >
                 <span className={`material-symbols-outlined text-[18px] ${lingxiCheckingIn ? "animate-spin" : ""}`}>
                   {lingxiCheckingIn ? "progress_activity" : "task_alt"}
-                </span>
-                <span className="text-[10px] leading-tight">每日签到</span>
-              </button>
-            </Tooltip>
-          )}
-          {showTeleagentCheckin && (
-            <Tooltip
-              text={
-                teleagentCheckinResult?.message ||
-                "TeleAgent 每日签到（门户 checkDayTask 门控，未签才领取并复查）"
-              }
-            >
-              <button
-                type="button"
-                onClick={handleTeleagentCheckin}
-                disabled={teleagentCheckingIn}
-                aria-label="每日签到"
-                className="flex w-full flex-col items-center rounded px-2 py-1 text-text-muted transition-colors hover:bg-black/5 hover:text-primary dark:hover:bg-white/5 disabled:cursor-not-allowed disabled:opacity-60"
-              >
-                <span className={`material-symbols-outlined text-[18px] ${teleagentCheckingIn ? "animate-spin" : ""}`}>
-                  {teleagentCheckingIn ? "progress_activity" : "task_alt"}
                 </span>
                 <span className="text-[10px] leading-tight">每日签到</span>
               </button>

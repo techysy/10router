@@ -1,7 +1,6 @@
 // TeleAI 开放平台在 /v1/models 的可用性契约：
 // 宿主持有模型目录（引擎 registry 里没有 teleai），如果这条路径不回落到宿主
 // 目录，账号连上后客户端拿到的模型列表里就没有任何 teleai/*，等于“连了但用不了”。
-// TeleAgent 只有门户签到、没有聊天适配器，必须**不**出现在这里。
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const mocks = vi.hoisted(() => ({
@@ -27,7 +26,7 @@ vi.mock("@/lib/modelCapsDb", () => ({ getAllModelCaps: mocks.getAllModelCaps }))
 vi.mock("@/lib/disabledModelsDb", () => ({ getDisabledModels: mocks.getDisabledModels }));
 
 const { buildModelsList } = await import("../../src/app/api/v1/models/route.js");
-const { TELEAI_PROVIDER_MODELS, LOCAL_PROVIDER_MODELS } = await import(
+const { TELEAI_PROVIDER_MODELS } = await import(
   "../../src/shared/constants/teleaiProviders.js"
 );
 
@@ -75,24 +74,5 @@ describe("TeleAI 模型目录", () => {
     const ids = (await buildModelsList([LLM_KIND])).map((m) => m.id);
     expect(ids).toContain("teleai/Xing4.1-Preview");
     expect(ids).not.toContain("teleai/Xing4.0-29B-Intent");
-  });
-
-  it("TeleAgent 不出现在 /v1/models（只有门户签到，没有聊天端点）", async () => {
-    mocks.getProviderConnections.mockResolvedValue([
-      { id: "teleagent-1", provider: "teleagent", authType: "cookie", apiKey: "operationToken=x", isActive: true, providerSpecificData: {} },
-    ]);
-
-    const ids = (await buildModelsList([LLM_KIND])).map((m) => m.id);
-    expect(ids.some((id) => id.startsWith("teleagent/"))).toBe(false);
-  });
-
-  it("宿主目录本身仍保留 TeleAgent 条目给供应商管理页展示", () => {
-    expect(LOCAL_PROVIDER_MODELS.teleagent.map((m) => m.id)).toEqual([
-      "chat-pro",
-      "chat-flagship",
-      "chat-flash",
-      "chat-lite",
-      "chat-nano",
-    ]);
   });
 });
