@@ -30,6 +30,8 @@ export { parseTeleagentCredential };
 export const TELEAGENT_PORTAL_BASE = "https://agent.teleai.com.cn/meter/super-agent/user/portal";
 export const TELEAGENT_STATUS_PATH = "/companyStore/v2/checkDayTask";
 export const TELEAGENT_CLAIM_PATH = "/companyStore/checkTask";
+export const TELEAGENT_POINTS_PATH = "/points/detail";
+export const TELEAGENT_USER_CENTER_PATH = "/companyStore/userCenter";
 
 const DEFAULT_TIMEOUT_MS = 15000;
 const AUTH_EXPIRED_CODES = new Set([401, 40101, 40108, 40109, 40112]);
@@ -111,11 +113,62 @@ async function portalRequest(cred, path, { query, timeoutMs = DEFAULT_TIMEOUT_MS
   return { ok: true, status: res.status, json, error: null, authExpired: false };
 }
 
+/** 归一化 /points/detail：当前积分余额 + 最近到期时间。 */
+export function parsePointsDetail(payload) {
+  // 兼容 data 包裹与顶层平铺两种返回形态。
+  const data = payload?.data ?? payload ?? {};
+  // pointsBalance 缺失或非法时返回 null，由调用方改用 userCenter 兜底。
+  const balance = Number(data.pointsBalance);
+  // 活跃积分分组：用于提取最早到期时间。
+  const groups = Array.isArray(data.groups) ? data.groups : [];
+  // 遍历所有活跃桶，挑出最早的 effectiveEnd。
+  let soonestExpiry = null;
+  for (const group of groups) {
+    for (const item of group?.active ?? []) {
+      const end = item?.effectiveEnd;
+      if (typeof end === "string" && end && (soonestExpiry === null || end < soonestExpiry)) {
+        soonestExpiry = end;
+      }
+    }
+  }
+  return {
+    balance: Number.isFinite(balance) && balance >= 0 ? balance : null,
+    expiresAt: soonestExpiry,
+    userRole: data.userRole ?? null,
+  };
+}
+
+/** 归一化 /companyStore/userCenter：套餐名 / 余额 / 并发上限 / 到期日。 */
+export function parseUserCenter(payload) {
+  const data = payload?.data ?? payload ?? {};
+  const balance = data.current_points_balance != null ? Number(data.current_points_balance) : null;
+  return {
+    planName: data.plan_display_name ?? data.planName ?? null,
+    balance: Number.isFinite(balance) && balance >= 0 ? balance : null,
+    maxConcurrentTasks: data.max_concurrent_tasks ?? data.maxConcurrentTasks ?? null,
+    endDate: data.end_date ?? data.endDate ?? null,
+  };
+}
+
 /** 读取当日签到状态（只读）。 */
 export async function fetchTeleagentDailyStatus(cred, deps = {}) {
   const res = await portalRequest(cred, TELEAGENT_STATUS_PATH, deps);
   if (!res.ok) return { ...res, status: null };
   return { ...res, status: parseDailyStatus(res.json) };
+}
+
+/** 读取当前积分余额与到期信息（只读）。 */
+export async function fetchTeleagentPoints(cred, deps = {}) {
+  const res = await portalRequest(cred, TELEAGENT_POINTS_PATH, deps);
+  if (!res.ok) return { ...res, points: null };
+  return { ...res, points: parsePointsDetail(res.json) };
+}
+
+/** 读取账号套餐与余额兜底信息（只读）。 */
+export async function fetchTeleagentUserCenter(cred, deps = {}) {
+  const res = await portalRequest(cred, TELEAGENT_USER_CENTER_PATH, deps);
+  if (!res.ok) return { ...res, center: null };
+  return { ...res, center: parseUserCenter(res.json) };
 }
 
 async function claimTeleagentDaily(cred, deps = {}) {
