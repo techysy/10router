@@ -15,6 +15,7 @@ import { getOptimizerSchedulerStatus } from "@/sse/services/optimizerScheduler.j
 import { isEvaluationTaskRunning, getActiveEvaluationRunId, reconcileInterruptedEvaluationRuns } from "@/lib/optimizer/evaluationTasks.js";
 import { isModelDisabled, modelLeafName } from "@/lib/optimizer/modelIdentity.js";
 import { generateComboPreview } from "@/lib/optimizer/comboGenerator.js";
+import { resolveAnalysisTarget } from "@/lib/optimizer/analysisTarget.js";
 
 // 返回面板需要的设置、组合、模型、动作、摘要和评估。
 export async function GET() {
@@ -111,14 +112,45 @@ export async function GET() {
   });
 }
 
+// 保存分析模型：组合在这里展开成具体模型链，避免把组合名写进运行时配置。
+async function normalizeAnalysisModelSave(analysisModel) {
+  // 读取组合、禁用模型与当前可路由目录；目录抓取失败时不额外过滤。
+  const [combos, disabled, catalog] = await Promise.all([
+    getCombos().catch(() => []),
+    getDisabledModels().catch(() => []),
+    buildModelsList(["llm"], { skipDynamicFetch: true }).catch(() => []),
+  ]);
+  // 只保留具体模型，组合自身不能作为成员。
+  const models = catalog.filter((model) => model?.id && model.owned_by !== "combo");
+  // 目录为空时不做可用性过滤，避免供应商接口抖动误判全部成员不可用。
+  const availableModels = models.length
+    ? new Set(models.filter((model) => !isModelDisabled(disabled, model.id, model.owned_by)).map((model) => model.id))
+    : null;
+  // 纯函数负责展开、去重、限制 5 个与失败原因。
+  const resolved = resolveAnalysisTarget({ analysisModel, combos, availableModels });
+  if (!resolved.ok) {
+    // 中文原因由前端映射成当前语言。
+    const messages = {
+      combo_not_found: "组合不存在，请同步最新成员或转为模型链",
+      combo_not_text: "只能选择文本/通用组合",
+      combo_no_usable_members: "组合没有可用成员",
+    };
+    return { ok: false, error: messages[resolved.error] || "分析模型配置无效" };
+  }
+  return resolved;
+}
+
 // 更新优化器设置，保留其他全局设置和未提供字段。
 export async function PATCH(request) {
   // 解析请求体。
   const body = await request.json();
   // 只允许更新 autoOptimizer，不能通过此接口修改其他系统设置。
   if (!body || typeof body.autoOptimizer !== "object") return NextResponse.json({ error: "缺少 autoOptimizer 配置" }, { status: 400 });
+  // 组合目标先展开成具体模型链；媒体组合与零可用成员直接拒绝。
+  const analysis = await normalizeAnalysisModelSave(body.autoOptimizer.analysisModel);
+  if (!analysis.ok) return NextResponse.json({ error: analysis.error }, { status: 400 });
   // 更新设置仓库，仓库负责嵌套合并和规范化。
-  const settings = await updateSettings({ autoOptimizer: body.autoOptimizer });
+  const settings = await updateSettings({ autoOptimizer: { ...body.autoOptimizer, analysisModel: analysis.analysisModel } });
   // 立即更新请求侧设置。
   setOptimizerRuntimeSettings(settings.autoOptimizer);
   // 强制刷新动作和评估快照。

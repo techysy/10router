@@ -14,8 +14,9 @@ export const ALL_COOLING_FALLBACK_DEFAULT = true;
 export const DEFAULT_AUTO_OPTIMIZER = {
   enabled: false,
   routerModel: "",
-  // 规则归纳/冷启动分析模型配置：主模型 + 顺序降级列表 + 单次调用超时（0 表示默认 20s）。
-  analysisModel: { model: "", fallbackOrder: [], timeoutMs: 0 },
+  // 规则归纳/冷启动分析模型配置：具体模型候选链 + 预算 + 来源快照（组合/单模型）。
+  // timeoutMs=0 表示默认 20s；总预算、最多尝试、每次输出上限都有安全默认值。
+  analysisModel: { model: "", fallbackOrder: [], timeoutMs: 0, totalTimeoutMs: 45000, maxAttempts: 3, maxOutputTokens: 1200, source: { type: "model" } },
   comboNames: [],
   applyToCombos: true,
   applyToAdapters: true,
@@ -256,7 +257,11 @@ export function normalizeAutoOptimizer(raw) {
   // 决策模型保存去除首尾空白的字符串。
   if (typeof input.routerModel === "string") normalized.routerModel = input.routerModel.trim();
   // 分析模型配置先深拷贝一份默认值，避免意外共享引用。
-  normalized.analysisModel = { ...DEFAULT_AUTO_OPTIMIZER.analysisModel, fallbackOrder: [...DEFAULT_AUTO_OPTIMIZER.analysisModel.fallbackOrder] };
+  normalized.analysisModel = {
+    ...DEFAULT_AUTO_OPTIMIZER.analysisModel,
+    fallbackOrder: [...DEFAULT_AUTO_OPTIMIZER.analysisModel.fallbackOrder],
+    source: { ...DEFAULT_AUTO_OPTIMIZER.analysisModel.source },
+  };
   // 仅在输入提供对象时覆盖分析模型配置。
   if (input.analysisModel && typeof input.analysisModel === "object" && !Array.isArray(input.analysisModel)) {
     // 主模型去空白。
@@ -268,8 +273,20 @@ export function normalizeAutoOptimizer(raw) {
     // 超时 0 表示默认；非 0 限制在 1 秒到 120 秒之间。
     const timeoutRaw = Number(input.analysisModel.timeoutMs);
     const timeoutMs = Number.isFinite(timeoutRaw) && timeoutRaw > 0 ? normalizeBoundedNumber(timeoutRaw, 20000, 1000, 120000) : 0;
+    // 整轮总预算：5 秒到 3 分钟，未提供时回落 45 秒。
+    const totalTimeoutMs = normalizeBoundedNumber(input.analysisModel.totalTimeoutMs, DEFAULT_AUTO_OPTIMIZER.analysisModel.totalTimeoutMs, 5000, 180000);
+    // 最多尝试次数：1 到 5 次，避免无上限串行。
+    const maxAttempts = normalizeBoundedNumber(input.analysisModel.maxAttempts, DEFAULT_AUTO_OPTIMIZER.analysisModel.maxAttempts, 1, 5);
+    // 每次输出上限：256 到 2000 tokens。
+    const maxOutputTokens = normalizeBoundedNumber(input.analysisModel.maxOutputTokens, DEFAULT_AUTO_OPTIMIZER.analysisModel.maxOutputTokens, 256, 2000);
+    // 来源快照：组合记录名称和保存时的组合版本，单模型只记类型。
+    const inputSource = input.analysisModel.source && typeof input.analysisModel.source === "object" ? input.analysisModel.source : null;
+    const comboName = inputSource?.type === "combo" && typeof inputSource.comboName === "string" ? inputSource.comboName.trim().slice(0, 80) : "";
+    const source = comboName
+      ? { type: "combo", comboName, comboUpdatedAt: typeof inputSource.comboUpdatedAt === "string" ? inputSource.comboUpdatedAt : null }
+      : { type: "model" };
     // 写回规范化配置。
-    normalized.analysisModel = { model, fallbackOrder, timeoutMs };
+    normalized.analysisModel = { model, fallbackOrder, timeoutMs, totalTimeoutMs, maxAttempts, maxOutputTokens, source };
   }
   // 授权组合只保留非空且去重的字符串。
   if (Array.isArray(input.comboNames)) normalized.comboNames = [...new Set(input.comboNames.filter((name) => typeof name === "string" && name.trim()).map((name) => name.trim()))];

@@ -6,7 +6,7 @@ import { getAdapter } from "@/lib/db/driver.js";
 const RECORD_COLUMNS = [
   "id", "source", "jobId", "traceId", "requestId", "entryId", "entryFingerprint",
   "provider", "model", "statusCode", "signature", "rawLine", "stage", "result", "reason",
-  "ruleId", "category", "action", "aiModel", "promptTokens", "completionTokens", "durationMs", "createdAt",
+  "ruleId", "category", "action", "aiModel", "aiTarget", "attemptsJson", "promptTokens", "completionTokens", "durationMs", "createdAt",
 ];
 
 // 插入语句在模块加载时固定下来。
@@ -15,6 +15,13 @@ const INSERT_SQL = `INSERT INTO optimizerAnalysisRecords(${RECORD_COLUMNS.join("
 // 数字字段统一转 Number/null，避免 SQLite 存字符串。
 function numberOrNull(value) {
   return Number.isFinite(Number(value)) ? Number(value) : null;
+}
+
+// 把尝试明细序列化为 JSON 字符串；数组直接序列化，字符串原样保留。
+function attemptsToJson(value) {
+  if (Array.isArray(value)) return value.length ? JSON.stringify(value).slice(0, 8000) : null;
+  if (typeof value === "string" && value.trim()) return value.slice(0, 8000);
+  return null;
 }
 
 // 把记录对象转成固定列参数。
@@ -44,6 +51,8 @@ function toParams(record = {}, fallbackId) {
     record.category || null,
     record.action || null,
     record.aiModel || null,
+    record.aiTarget || null,
+    attemptsToJson(record.attempts ?? record.attemptsJson),
     numberOrNull(record.promptTokens),
     numberOrNull(record.completionTokens),
     numberOrNull(record.durationMs),
@@ -77,6 +86,17 @@ export async function insertAnalysisRecord(record = {}) {
   return withId;
 }
 
+// 反序列化尝试明细；损坏的 JSON 不影响记录列表。
+function parseAttemptsJson(value) {
+  if (typeof value !== "string" || !value.trim()) return [];
+  try {
+    const parsed = JSON.parse(value);
+    return Array.isArray(parsed) ? parsed : [];
+  } catch {
+    return [];
+  }
+}
+
 // 构造查询条件，所有值走参数绑定。
 function buildWhere(filters = {}) {
   // 条件片段与参数。
@@ -107,13 +127,14 @@ export async function listAnalysisRecords(filters = {}) {
     `SELECT * FROM optimizerAnalysisRecords ${clause} ORDER BY createdAt DESC LIMIT ? OFFSET ?`,
     [...params, limit, offset],
   );
-  // 数字字段恢复为 Number。
+  // 数字字段恢复为 Number；尝试明细反序列化为数组，旧记录保持空数组。
   return rows.map((row) => ({
     ...row,
     statusCode: row.statusCode === null ? null : Number(row.statusCode),
     promptTokens: row.promptTokens === null ? null : Number(row.promptTokens),
     completionTokens: row.completionTokens === null ? null : Number(row.completionTokens),
     durationMs: row.durationMs === null ? null : Number(row.durationMs),
+    attempts: parseAttemptsJson(row.attemptsJson),
   }));
 }
 

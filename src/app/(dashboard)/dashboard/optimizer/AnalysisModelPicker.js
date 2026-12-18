@@ -1,0 +1,273 @@
+"use client";
+
+// 分析模型选择器：可选具体模型或文本/通用组合，组合保存时展开为具体模型候选链。
+// 只负责交互与预览；保存时的权威展开由 /api/optimizer PATCH 完成。
+import { useMemo, useState } from "react";
+import PropTypes from "prop-types";
+import { Popover } from "@/shared/components/PopoverMenu";
+import Button from "@/shared/components/Button";
+import { cn } from "@/shared/utils/cn";
+import {
+  ANALYSIS_BUDGET_DEFAULTS,
+  ANALYSIS_MAX_CANDIDATES,
+  describeComboSource,
+  expandComboToCandidates,
+  isTextCombo,
+} from "@/lib/optimizer/analysisTarget.js";
+
+// 把毫秒渲染成秒，预算摘要与一句话说明共用。
+function secondsOf(value, fallback) {
+  const numeric = Number(value);
+  const ms = Number.isFinite(numeric) && numeric > 0 ? numeric : fallback;
+  return Math.round(ms / 1000);
+}
+
+// 读取预算字段：0 或缺失时回落到默认值。
+function budgetOf(value, key) {
+  const numeric = Number(value);
+  return Number.isFinite(numeric) && numeric > 0 ? numeric : ANALYSIS_BUDGET_DEFAULTS[key];
+}
+
+// 触发器样式与输入框保持一致。
+const TRIGGER_CLASS = "flex h-9 w-full items-center justify-between gap-2 rounded-lg border border-border bg-surface-2/60 px-3 text-xs text-text-main";
+
+export default function AnalysisModelPicker({ value = {}, models = [], combos = [], onChange, translate = (text) => text }) {
+  // 下拉开关。
+  const [open, setOpen] = useState(false);
+  // 搜索关键词。
+  const [query, setQuery] = useState("");
+  // 当前可路由模型集合：禁用或不可路由成员不进入候选链。
+  const availableModels = useMemo(() => new Set(
+    (models || []).filter((model) => model?.id && !model.disabled && !model.notRoutable).map((model) => model.id),
+  ), [models]);
+  // 只有文本/通用组合可以作为分析目标。
+  const textCombos = useMemo(() => (combos || []).filter(isTextCombo), [combos]);
+  // 当前选中的组合名：source 优先，兼容旧配置直接写组合名。
+  const selectedComboName = value?.source?.type === "combo"
+    ? String(value.source.comboName || "")
+    : (textCombos.find((combo) => combo.name === value?.model)?.name || "");
+  // 组合变化状态：已更新/已删除时不静默改链。
+  const comboStatus = useMemo(
+    () => describeComboSource({ source: value?.source, combos }),
+    [value?.source, combos],
+  );
+  // 当前候选链：组合按成员重算，单模型按主模型 + 备用链展示。
+  const chain = (() => {
+    if (selectedComboName) {
+      const expanded = expandComboToCandidates({ comboName: selectedComboName, combos, availableModels });
+      return expanded.ok
+        ? { candidates: expanded.candidates, skipped: expanded.skipped, expandedNested: expanded.expandedNested }
+        : { candidates: [], skipped: expanded.skipped || 0, expandedNested: false };
+    }
+    const list = [];
+    if (value?.model) list.push(value.model);
+    for (const item of Array.isArray(value?.fallbackOrder) ? value.fallbackOrder : []) {
+      if (item && !list.includes(item)) list.push(item);
+    }
+    return { candidates: list.slice(0, ANALYSIS_MAX_CANDIDATES), skipped: 0, expandedNested: false };
+  })();
+
+  // 预算摘要。
+  const perAttemptSeconds = secondsOf(value?.timeoutMs, ANALYSIS_BUDGET_DEFAULTS.timeoutMs);
+  const totalSeconds = secondsOf(value?.totalTimeoutMs, ANALYSIS_BUDGET_DEFAULTS.totalTimeoutMs);
+  const maxAttempts = budgetOf(value?.maxAttempts, "maxAttempts");
+  const maxOutputTokens = budgetOf(value?.maxOutputTokens, "maxOutputTokens");
+  const worstTokens = maxAttempts * maxOutputTokens;
+
+  // 搜索过滤：模型按 ID/名称匹配，组合按名称匹配。
+  const keyword = query.trim().toLowerCase();
+  const filteredModels = useMemo(() => (models || [])
+    .filter((model) => model?.id && (!keyword || model.id.toLowerCase().includes(keyword) || String(model.name || "").toLowerCase().includes(keyword)))
+    .slice(0, 60), [models, keyword]);
+  const filteredCombos = useMemo(() => textCombos
+    .filter((combo) => !keyword || combo.name.toLowerCase().includes(keyword))
+    .slice(0, 40), [textCombos, keyword]);
+
+  // 选择具体模型：清空组合来源，保留用户已填的备用链。
+  const selectModel = (modelId) => {
+    setOpen(false);
+    onChange?.({ ...value, model: modelId, source: { type: "model" } });
+  };
+
+  // 选择组合：立即展开成候选链，保存时服务端会再展开一次作为权威结果。
+  const selectCombo = (combo) => {
+    const expanded = expandComboToCandidates({ comboName: combo.name, combos, availableModels });
+    if (!expanded.ok) return;
+    setOpen(false);
+    onChange?.({
+      ...value,
+      model: expanded.candidates[0],
+      fallbackOrder: expanded.candidates.slice(1),
+      source: { type: "combo", comboName: combo.name, comboUpdatedAt: combo.updatedAt || null },
+    });
+  };
+
+  // 组合已更新：按当前成员重新展开并保存新的版本快照。
+  const syncCombo = () => {
+    const combo = textCombos.find((item) => item.name === selectedComboName);
+    if (!combo) return;
+    selectCombo(combo);
+  };
+
+  // 组合已删除：保留当前链，只把来源改成单模型。
+  const convertToModelChain = () => {
+    onChange?.({ ...value, source: { type: "model" } });
+  };
+
+  // 修改预算字段。
+  const updateBudget = (key, raw) => {
+    const numeric = Number(raw);
+    onChange?.({ ...value, [key]: Number.isFinite(numeric) ? numeric : 0 });
+  };
+
+  return (
+    <div className="space-y-2">
+      <div className="relative">
+        <button type="button" className={TRIGGER_CLASS} onClick={() => setOpen((current) => !current)}>
+          <span className="flex min-w-0 items-center gap-1.5">
+            {selectedComboName ? (
+              <>
+                <span className="shrink-0 rounded bg-brand-500/10 px-1.5 py-0.5 text-[10px] text-brand-600">{translate("Combo")}</span>
+                <span className="truncate">{selectedComboName}</span>
+              </>
+            ) : (
+              <span className={cn("truncate", value?.model ? "font-mono text-[11px]" : "text-text-muted")}>{value?.model || translate("Select a model or combo")}</span>
+            )}
+          </span>
+          <span className="material-symbols-outlined shrink-0 text-[18px] text-text-muted">expand_more</span>
+        </button>
+        <Popover open={open} onClose={() => setOpen(false)} className="min-w-[280px] max-w-[420px]">
+          <div className="p-1">
+            <div className="relative">
+              <span className="material-symbols-outlined pointer-events-none absolute left-2 top-1/2 -translate-y-1/2 text-[16px] text-text-muted">search</span>
+              <input
+                autoFocus
+                className="h-8 w-full rounded-lg border border-border bg-surface pl-8 pr-3 text-xs text-text-main"
+                placeholder={translate("Search models or combos…")}
+                value={query}
+                onChange={(event) => setQuery(event.target.value)}
+              />
+            </div>
+          </div>
+          <div className="max-h-[340px] overflow-y-auto">
+            {filteredCombos.length ? (
+              <>
+                <div className="sticky top-0 bg-surface/95 px-2 py-1 text-[11px] text-text-muted backdrop-blur">{translate("Combos")}</div>
+                {filteredCombos.map((combo) => {
+                  const expanded = expandComboToCandidates({ comboName: combo.name, combos, availableModels });
+                  const usable = expanded.ok ? expanded.candidates.length : 0;
+                  return (
+                    <button
+                      key={combo.name}
+                      type="button"
+                      disabled={!usable}
+                      onClick={() => selectCombo(combo)}
+                      className="flex w-full items-center gap-2 rounded-lg px-2.5 py-2 text-left text-xs text-text hover:bg-black/[0.04] disabled:opacity-50 dark:hover:bg-white/[0.06]"
+                    >
+                      <span className="material-symbols-outlined text-[16px] text-text-muted">layers</span>
+                      <span className="min-w-0 flex-1">
+                        <span className="block truncate">{combo.name}</span>
+                        <span className="mt-0.5 block text-[11px] text-text-muted">
+                          {usable ? `${usable}/${(combo.models || []).length}` : translate("Combo has no usable members")}
+                        </span>
+                      </span>
+                    </button>
+                  );
+                })}
+              </>
+            ) : null}
+            {filteredModels.length ? (
+              <>
+                <div className="sticky top-0 bg-surface/95 px-2 py-1 text-[11px] text-text-muted backdrop-blur">{translate("Models")}</div>
+                {filteredModels.map((model) => (
+                  <button
+                    key={model.id}
+                    type="button"
+                    onClick={() => selectModel(model.id)}
+                    className="flex w-full items-center gap-2 rounded-lg px-2.5 py-2 text-left text-xs text-text hover:bg-black/[0.04] dark:hover:bg-white/[0.06]"
+                  >
+                    <span className="min-w-0 flex-1">
+                      <span className="block truncate">{model.name || model.id}</span>
+                      <span className="mt-0.5 block truncate font-mono text-[11px] text-text-muted">{model.id}</span>
+                    </span>
+                  </button>
+                ))}
+              </>
+            ) : null}
+            {!filteredCombos.length && !filteredModels.length ? (
+              <div className="px-3 py-4 text-center text-[11px] text-text-muted">{translate("No matching models or combos")}</div>
+            ) : null}
+          </div>
+        </Popover>
+      </div>
+
+      {/* 组合成员变化提示：不静默改链 */}
+      {comboStatus.status === "changed" ? (
+        <div className="flex flex-wrap items-center gap-2 rounded-xl border border-amber-500/30 bg-amber-500/10 px-3 py-2 text-xs text-amber-700 dark:text-amber-400">
+          <span className="min-w-0 flex-1">{translate("The combo changed after this chain was saved. Analysis keeps using the saved chain until you sync.")}</span>
+          <Button size="sm" variant="outline" onClick={syncCombo}>{translate("Sync latest members")}</Button>
+        </div>
+      ) : null}
+      {comboStatus.status === "deleted" ? (
+        <div className="flex flex-wrap items-center gap-2 rounded-xl border border-amber-500/30 bg-amber-500/10 px-3 py-2 text-xs text-amber-700 dark:text-amber-400">
+          <span className="min-w-0 flex-1">{translate("The combo was deleted. Analysis keeps using the saved chain.")}</span>
+          <Button size="sm" variant="outline" onClick={convertToModelChain}>{translate("Convert to model chain")}</Button>
+        </div>
+      ) : null}
+
+      {/* 候选链预览与预算摘要 */}
+      {chain.candidates.length ? (
+        <div className="space-y-2 rounded-xl border border-border-subtle bg-surface-2/40 p-3">
+          <div className="text-[11px] text-text-muted">{translate("Analysis candidate chain (tried in order)")}</div>
+          <div className="flex flex-wrap items-center gap-2">
+            {chain.candidates.map((model, index) => (
+              <span key={model} className="rounded-lg border border-border bg-surface px-2 py-1 font-mono text-[11px] text-text-main">
+                <span className="mr-1 text-text-muted">{index === 0 ? translate("Primary") : `${translate("Fallback")} ${index}`}</span>
+                {model}
+              </span>
+            ))}
+          </div>
+          {chain.skipped > 0 ? <div className="text-[11px] text-amber-600 dark:text-amber-400">{translate("Disabled or unroutable members are skipped.")} ({chain.skipped})</div> : null}
+          {chain.expandedNested ? <div className="text-[11px] text-text-muted">{translate("Nested combos are expanded to concrete models.")}</div> : null}
+          <div className="text-[11px] text-text-muted">
+            {`${translate("Max attempts")} ${maxAttempts}/${Math.max(chain.candidates.length, maxAttempts)} · ${translate("Per-attempt timeout")} ${perAttemptSeconds}s · ${translate("Total budget")} ${totalSeconds}s · ${translate("Max output tokens per attempt")} ${maxOutputTokens}`}
+          </div>
+          <div className="text-[11px] text-text-muted">
+            {selectedComboName
+              ? translate("A combo is more resilient but slower and costlier: if one model is unavailable it tries the next, up to {attempts} models, about {seconds}s and {tokens} tokens.")
+                .replace("{attempts}", String(maxAttempts)).replace("{seconds}", String(totalSeconds)).replace("{tokens}", String(worstTokens))
+              : translate("A single model is fastest and cheapest; if it is unreachable, analysis is skipped for this round.")}
+          </div>
+        </div>
+      ) : null}
+
+      {/* 预算字段 */}
+      <div className="grid grid-cols-2 gap-2 lg:grid-cols-4">
+        <label className="space-y-1 text-[11px] text-text-muted">
+          <span>{translate("Per-attempt timeout")} (ms)</span>
+          <input className="h-9 w-full rounded-lg border border-border bg-surface-2/60 px-2 text-xs text-text-main" type="number" min="0" max="120000" value={value?.timeoutMs || 0} onChange={(event) => updateBudget("timeoutMs", event.target.value)} />
+        </label>
+        <label className="space-y-1 text-[11px] text-text-muted">
+          <span>{translate("Total budget")} (ms)</span>
+          <input className="h-9 w-full rounded-lg border border-border bg-surface-2/60 px-2 text-xs text-text-main" type="number" min="5000" max="180000" value={value?.totalTimeoutMs || ANALYSIS_BUDGET_DEFAULTS.totalTimeoutMs} onChange={(event) => updateBudget("totalTimeoutMs", event.target.value)} />
+        </label>
+        <label className="space-y-1 text-[11px] text-text-muted">
+          <span>{translate("Max attempts")}</span>
+          <input className="h-9 w-full rounded-lg border border-border bg-surface-2/60 px-2 text-xs text-text-main" type="number" min="1" max="5" value={value?.maxAttempts || ANALYSIS_BUDGET_DEFAULTS.maxAttempts} onChange={(event) => updateBudget("maxAttempts", event.target.value)} />
+        </label>
+        <label className="space-y-1 text-[11px] text-text-muted">
+          <span>{translate("Max output tokens per attempt")}</span>
+          <input className="h-9 w-full rounded-lg border border-border bg-surface-2/60 px-2 text-xs text-text-main" type="number" min="256" max="2000" value={value?.maxOutputTokens || ANALYSIS_BUDGET_DEFAULTS.maxOutputTokens} onChange={(event) => updateBudget("maxOutputTokens", event.target.value)} />
+        </label>
+      </div>
+    </div>
+  );
+}
+
+AnalysisModelPicker.propTypes = {
+  value: PropTypes.object,
+  models: PropTypes.array,
+  combos: PropTypes.array,
+  onChange: PropTypes.func,
+  translate: PropTypes.func,
+};

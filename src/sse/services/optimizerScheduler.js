@@ -57,7 +57,8 @@ export function startOptimizerScheduler() {
   // 重复调用 start 时只跑一次，避免测试/热重载重复写生命周期事件。
   if (!state.startupExpiryDone) {
     state.startupExpiryDone = true;
-    processExpiredOptimizerActions()
+    // 记录启动恢复 Promise，便于启动编排等待；错误已内部吞掉，不影响进程。
+    state.startupExpiry = processExpiredOptimizerActions()
       .catch(() => {})
       .then(() => refreshOptimizerRuntime({ force: true }))
       .catch(() => {});
