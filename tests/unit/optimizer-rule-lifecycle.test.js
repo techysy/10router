@@ -2,6 +2,8 @@
 import { describe, expect, it } from "vitest";
 import { buildRuleLifecycleView, RULE_LIFECYCLE_STATES, RULE_LIFECYCLE_TRANSITIONS } from "@/lib/optimizer/ruleLifecycle.js";
 import { GET as traceGet } from "../../src/app/api/optimizer/rules/trace/route.js";
+import { GET as tracesGet } from "../../src/app/api/optimizer/rules/traces/route.js";
+import { beginTrace, clearTraces, finishTrace, record } from "../../open-sse/services/prefilterTrace.js";
 
 describe("ruleLifecycle.buildRuleLifecycleView", () => {
   it("状态与迁移表覆盖 pending_review/active/decaying/archived", () => {
@@ -58,5 +60,18 @@ describe("api /api/optimizer/rules/trace", () => {
     const data = await response.json();
     expect(response.status).toBe(400);
     expect(data.error).toContain("traceId");
+  });
+
+  it("最近请求列表只读返回 prefilterTrace 摘要", async () => {
+    clearTraces();
+    // 构造一条已完成的请求追踪。
+    const traceId = beginTrace({ comboName: "main", kind: "llm" });
+    record(traceId, { candidateCount: 5, availableCount: 3, finalModel: "p/a" });
+    finishTrace(traceId, { outcome: "served", finalStatus: 200, finalModel: "p/a" });
+    const response = await tracesGet({ url: "http://localhost/api/optimizer/rules/traces?limit=50" });
+    const data = await response.json();
+    expect(response.status).toBe(200);
+    expect(data.traces[0]).toMatchObject({ id: traceId, comboName: "main", candidateCount: 5, availableCount: 3, outcome: "served", finalModel: "p/a" });
+    clearTraces();
   });
 });
