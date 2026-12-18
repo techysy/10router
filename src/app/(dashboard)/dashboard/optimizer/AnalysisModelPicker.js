@@ -51,20 +51,22 @@ export default function AnalysisModelPicker({ value = {}, models = [], combos = 
     () => describeComboSource({ source: value?.source, combos }),
     [value?.source, combos],
   );
-  // 当前候选链：组合按成员重算，单模型按主模型 + 备用链展示。
+  // 当前候选链：组合按成员重算，单模型目标只保留主模型（备用链属于组合展开结果）。
   const chain = (() => {
     if (selectedComboName) {
+      // 组合成员已变化但未同步：展示与运行时一致的已保存链，等用户显式点“同步最新成员”。
+      if (comboStatus.status === "changed" && value?.model) {
+        const saved = [value.model, ...(Array.isArray(value?.fallbackOrder) ? value.fallbackOrder : [])];
+        return { candidates: saved.slice(0, ANALYSIS_MAX_CANDIDATES), skipped: 0, truncated: 0, expandedNested: false };
+      }
       const expanded = expandComboToCandidates({ comboName: selectedComboName, combos, availableModels });
       return expanded.ok
-        ? { candidates: expanded.candidates, skipped: expanded.skipped, expandedNested: expanded.expandedNested }
-        : { candidates: [], skipped: expanded.skipped || 0, expandedNested: false };
+        ? { candidates: expanded.candidates, skipped: expanded.skipped, truncated: expanded.truncated, expandedNested: expanded.expandedNested }
+        : { candidates: [], skipped: expanded.skipped || 0, truncated: 0, expandedNested: false };
     }
     const list = [];
     if (value?.model) list.push(value.model);
-    for (const item of Array.isArray(value?.fallbackOrder) ? value.fallbackOrder : []) {
-      if (item && !list.includes(item)) list.push(item);
-    }
-    return { candidates: list.slice(0, ANALYSIS_MAX_CANDIDATES), skipped: 0, expandedNested: false };
+    return { candidates: list.slice(0, ANALYSIS_MAX_CANDIDATES), skipped: 0, truncated: 0, expandedNested: false };
   })();
 
   // 预算摘要。
@@ -83,10 +85,10 @@ export default function AnalysisModelPicker({ value = {}, models = [], combos = 
     .filter((combo) => !keyword || combo.name.toLowerCase().includes(keyword))
     .slice(0, 40), [textCombos, keyword]);
 
-  // 选择具体模型：清空组合来源，保留用户已填的备用链。
+  // 选择具体模型：清空组合来源与组合展开的备用链，单模型目标只试一个模型。
   const selectModel = (modelId) => {
     setOpen(false);
-    onChange?.({ ...value, model: modelId, source: { type: "model" } });
+    onChange?.({ ...value, model: modelId, fallbackOrder: [], source: { type: "model" } });
   };
 
   // 选择组合：立即展开成候选链，保存时服务端会再展开一次作为权威结果。
@@ -109,9 +111,9 @@ export default function AnalysisModelPicker({ value = {}, models = [], combos = 
     selectCombo(combo);
   };
 
-  // 组合已删除：保留当前链，只把来源改成单模型。
+  // 组合已删除：转为单模型目标，只保留链首模型（source.type=model 时候选链必须归零）。
   const convertToModelChain = () => {
-    onChange?.({ ...value, source: { type: "model" } });
+    onChange?.({ ...value, fallbackOrder: [], source: { type: "model" } });
   };
 
   // 修改预算字段。
@@ -228,6 +230,13 @@ export default function AnalysisModelPicker({ value = {}, models = [], combos = 
             ))}
           </div>
           {chain.skipped > 0 ? <div className="text-[11px] text-amber-600 dark:text-amber-400">{translate("Disabled or unroutable members are skipped.")} ({chain.skipped})</div> : null}
+          {chain.truncated > 0 ? (
+            <div className="text-[11px] text-amber-600 dark:text-amber-400">
+              {translate("At most {max} candidates are kept; members from the {next}th onward are truncated.")
+                .replace("{max}", String(ANALYSIS_MAX_CANDIDATES))
+                .replace("{next}", String(ANALYSIS_MAX_CANDIDATES + 1))}
+            </div>
+          ) : null}
           {chain.expandedNested ? <div className="text-[11px] text-text-muted">{translate("Nested combos are expanded to concrete models.")}</div> : null}
           <div className="text-[11px] text-text-muted">
             {`${translate("Max attempts")} ${maxAttempts}/${Math.max(chain.candidates.length, maxAttempts)} · ${translate("Per-attempt timeout")} ${perAttemptSeconds}s · ${translate("Total budget")} ${totalSeconds}s · ${translate("Max output tokens per attempt")} ${maxOutputTokens}`}
