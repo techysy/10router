@@ -810,5 +810,6 @@
   "Nested combo is not a text combo": "ネストされた組み合わせはテキスト組み合わせではありません",
   "Invalid member": "無効なメンバー",
   "Skipped:": "スキップ理由：",
-  "Disabled or unroutable member": "無効またはルーティング不可のメンバー"
+  "Disabled or unroutable member": "無効またはルーティング不可のメンバー",
+  "Request Trace": "リクエスト追跡"
 }

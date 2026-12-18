@@ -810,5 +810,6 @@
   "Nested combo is not a text combo": "嵌套组合不是文本组合",
   "Invalid member": "无效成员",
   "Skipped:": "跳过原因：",
-  "Disabled or unroutable member": "成员已禁用或不可路由"
+  "Disabled or unroutable member": "成员已禁用或不可路由",
+  "Request Trace": "请求追踪"
 }
