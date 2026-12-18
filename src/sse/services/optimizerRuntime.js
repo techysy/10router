@@ -1,6 +1,7 @@
 // 优化器请求侧内存快照：后台刷新数据库，聊天热路径同步读取。
 import { applyOptimizerPolicy } from "open-sse/services/optimizerPolicy.js";
-import { inspectModelRateLimits, listProviderRateLimits, normalizeRateLimitProvider } from "open-sse/services/modelRateLimitCooldown.js";
+import { inspectModelRateLimits, listProviderRateLimits, normalizeRateLimitProvider, restoreProviderCooldown } from "open-sse/services/modelRateLimitCooldown.js";
+import { OPTIMIZER_RULE_TTL } from "open-sse/config/optimizerRules.js";
 import { beginTrace, finishTrace, record as recordTrace } from "open-sse/services/prefilterTrace.js";
 import { getModelLockKey, MODEL_LOCK_ALL } from "open-sse/services/accountFallback.js";
 import * as log from "../utils/logger.js";
@@ -65,6 +66,45 @@ function isExpiredRule(rule, nowMs) {
   return false;
 }
 
+// 需要按规则驱动供应商冷却的动作集合，与 open-sse/services/errorRouter.js 保持一致。
+const BLOCKING_RULE_ACTIONS = new Set(["cooldown", "avoid", "exclude", "excludeall", "pause"]);
+
+// 计算规则剩余阻断时长：按 TTL 与 maxTtl 取更早到期者，最多 24 小时。
+function ruleBlockRemainingMs(rule, nowMs) {
+  // 规则激活时间与创建时间。
+  const activatedMs = Date.parse(rule?.activatedAt || rule?.createdAt || "");
+  const createdMs = Date.parse(rule?.createdAt || "");
+  // TTL 缺省 24 小时。
+  const ttlMs = Number(rule?.ttlMs) > 0 ? Number(rule.ttlMs) : OPTIMIZER_RULE_TTL.avoidDefaultMs;
+  // 激活后的剩余时间。
+  const remaining = Number.isFinite(activatedMs) ? activatedMs + ttlMs - nowMs : ttlMs;
+  // maxTtl 是绝对上限。
+  const maxTtlMs = Number(rule?.maxTtlMs) > 0 ? Number(rule.maxTtlMs) : ttlMs;
+  const remainingByMax = Number.isFinite(createdMs) ? createdMs + maxTtlMs - nowMs : remaining;
+  // 与错误路由保持一致：至少 0，最多 24 小时。
+  return Math.min(OPTIMIZER_RULE_TTL.avoidDefaultMs, Math.max(0, Math.min(remaining, remainingByMax)));
+}
+
+// 进程重启后把仍在生效的 cooldown/avoid/exclude 规则重建进内存冷却表。
+// 内存表在重启后为空，不重建会导致首个请求跳过规则、直接打向已被阻断的供应商。
+function restoreBlockingRuleCooldowns(rules, nowMs) {
+  for (const rule of rules || []) {
+    // 只恢复会阻断请求的动作。
+    if (!BLOCKING_RULE_ACTIONS.has(String(rule?.action || "").toLowerCase())) continue;
+    // 剩余时长必须为正。
+    const remaining = ruleBlockRemainingMs(rule, nowMs);
+    if (remaining <= 0) continue;
+    // 写入供应商级冷却；已有更晚窗口时只延长。
+    restoreProviderCooldown(rule.provider, {
+      expiresAt: nowMs + remaining,
+      category: rule.category,
+      source: "rule_restore",
+      ruleId: rule.ruleId || rule.id || null,
+      now: nowMs,
+    });
+  }
+}
+
 // 刷新动作和评估快照；失败时保留上一份可用数据。
 export async function refreshOptimizerRuntime(options = {}) {
   // 已有刷新任务时复用同一个 Promise，避免并发查询。
@@ -92,6 +132,8 @@ export async function refreshOptimizerRuntime(options = {}) {
     state.settings = settings;
     state.cooldownConfigs = cooldownConfigs || {};
     state.snapshot = { actions, assessments, errorRules: Array.isArray(errorRules) ? errorRules : [], traffic: {}, loadedAt: Date.now() };
+    // 启动/刷新时按剩余 TTL 重建规则驱动的供应商冷却，保证重启后首个请求也遵守规则。
+    restoreBlockingRuleCooldowns(state.snapshot.errorRules, nowMs);
     state.lastError = null;
     return state.snapshot;
   }).catch((error) => {
