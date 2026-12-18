@@ -83,10 +83,6 @@ function ConnectionRow({ connection, proxyPools, isOAuth, isFirst, isLast, onMov
 
   const noProxyText = boundProxyPool?.noProxy || connection.providerSpecificData?.connectionNoProxy || "";
   const proxyBadgeVariant = boundProxyPool?.isActive === true ? "success" : (boundProxyPoolId || hasLegacyProxy) ? "error" : "default";
-  // 纯门户连接只能签到/查积分：列表上显式标注，避免用户以为聊天可用。
-  const teleagentCheckinOnly = connection.provider === "teleagent"
-    && connection.hasTeleagentPortal === true
-    && connection.hasTeleagentSso !== true;
 
   // Single source of truth for the cooldown reading (issue #46) — this was a
   // second hand-rolled copy of the rule in ConnectionRow.js and
@@ -158,9 +154,6 @@ function ConnectionRow({ connection, proxyPools, isOAuth, isFirst, isLast, onMov
               {connection.isActive === false ? "disabled" : (statusLabel || "Unknown")}
             </Badge>
             {hasAnyProxy && <Badge variant={proxyBadgeVariant} size="sm">Proxy</Badge>}
-            {teleagentCheckinOnly && (
-              <Badge variant="warning" size="sm" title="只保存了门户 operationToken，聊天需要 SSO JWT">仅签到</Badge>
-            )}
             {countdown.date && (
               <Badge
                 variant="outline"

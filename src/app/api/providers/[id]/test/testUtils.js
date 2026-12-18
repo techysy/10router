@@ -49,8 +49,6 @@ import { testQuworkConnection } from "./quworkConnection.js";
 import { fetchOrcaTermBilling, refreshOrcaTermToken } from "open-sse/shared/orcaterm/auth.js";
 import { fetchLobsterAIQuota, refreshLobsterAIToken } from "open-sse/shared/lobsterai/auth.js";
 import { buildAccountValidationMessage } from "open-sse/utils/error.js";
-import { fetchTeleagentDailyStatus } from "@/sse/services/teleagentCheckin.js";
-import { readTeleagentCredential } from "@/sse/services/teleagentCredential.js";
 import { describeTeleaiProbeError } from "@/sse/services/teleaiRuntime.js";
 
 // OAuth provider test endpoints
@@ -1687,35 +1685,6 @@ export async function testApiKeyConnection(connection, effectiveProxy = null, op
         }, effectiveProxy);
         const valid = res.ok;
         return { valid, error: valid ? null : describeTeleaiProbeError(res.status, await res.text()) };
-      }
-      case "teleagent": {
-        // 门户只有 cookie 鉴权：用 checkDayTask 做只读探活（不触发领取）。
-        // SSO JWT 的存在性单独判断，不能再拿聊天 JWT 冒充门户 token。
-        const cred = readTeleagentCredential(connection);
-        if (!cred.portalToken) {
-          if (cred.hasSso) {
-            return {
-              valid: true,
-              warnings: ["Portal credential missing — daily check-in unavailable; chat is verified on the first request"],
-            };
-          }
-          return { valid: false, error: "Portal credential missing — paste operationToken / Cookie" };
-        }
-        const probe = await fetchTeleagentDailyStatus(cred, {
-          fetch: (url, init) => fetchWithConnectionProxy(url, init, effectiveProxy),
-        });
-        if (!probe.ok) {
-          return {
-            valid: false,
-            error: probe.authExpired
-              ? "Portal session expired — re-import operationToken / Cookie"
-              : probe.error,
-          };
-        }
-        return {
-          valid: true,
-          warnings: cred.hasSso ? [] : ["SSO JWT missing — chat unavailable until browser login or desktop import"],
-        };
       }
       case "grok-web": {
         const token = connection.apiKey.startsWith("sso=") ? connection.apiKey.slice(4) : connection.apiKey;
