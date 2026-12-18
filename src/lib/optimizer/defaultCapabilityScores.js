@@ -119,6 +119,29 @@ export const DEFAULT_SCORE_BASES = [
   // Kimi K2.5 及更早（轻量）
   { provider: "kimi", patterns: [/kimi.*k2/i], composite: 72, vision: 65 },
 
+  // ============ TeleAgent（天翼 AI 消费端网关） ============
+  // 真实基座模型：能力与对应供应商原生端点一致，分数复用基座评分
+  // xing4.1-preview - 电信星辰 4.1 Preview，1M context / 128K maxOutput，
+  //   比现有 xing4.0(29B MoE) 强不少，composite 高于 xing4.0 的 72 给 76
+  { provider: "teleagent", patterns: [/xing4(\.|-)?1.*preview/i, /xing.*4(\.|-)?1/i], composite: 76, vision: null },
+  // qwen4-max - 阿里巴巴通义千问 4 Max，与 DashScope 原生端点基座相同
+  { provider: "teleagent", patterns: [/qwen4-?max/i], composite: 84, vision: 80 },
+  // kimi-k3.1-pro-a - Moonshot Kimi K3.1 Pro 的 TeleAgent 专属变体（带 -a 后缀）
+  { provider: "teleagent", patterns: [/kimi.*k3(\.|-)?1.*pro.*-a$/i, /kimi.*k3(\.|-)?1.*pro/i], composite: 82, vision: 75 },
+  //
+  // 档位别名（代理层动态路由，不固定到某个基座）：能力取决于网关调度策略，
+  // 分数略低于对应档位可能路由到的最强真实基座，体现路由层的不确定性
+  // chat-flagship - 旗舰档，路由到最强可用模型（qwen4-max / kimi-k3.1-pro / xing4.1-preview）
+  { provider: "teleagent", patterns: [/^chat-flagship$/i], composite: 80, vision: 75 },
+  // chat-pro - 智能档，路由到主力模型
+  { provider: "teleagent", patterns: [/^chat-pro$/i], composite: 76, vision: 70 },
+  // chat-flash - 极速档，高速低延迟（config 无 vision 标记）
+  { provider: "teleagent", patterns: [/^chat-flash$/i], composite: 70, vision: null },
+  // chat-lite - 轻量档，低 context（100K）低成本
+  { provider: "teleagent", patterns: [/^chat-lite$/i], composite: 66, vision: null },
+  // chat-nano - 轻速档，最低成本档位
+  { provider: "teleagent", patterns: [/^chat-nano$/i], composite: 62, vision: null },
+
   // ============ 国产：MiniMax ============
   // MiniMax M4（旗舰 Pro 档）
   { provider: "minimax", patterns: [/minimax.*m4/i], composite: 82, vision: 75 },

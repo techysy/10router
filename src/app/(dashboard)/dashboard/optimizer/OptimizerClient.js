@@ -966,11 +966,11 @@ export default function OptimizerClient() {
                   label={translate("Providers")}
                   hint={translate("Only providers with configured accounts or credentials are listed; leave all unselected to analyze every provider.")}
                 >
-                  <div className="flex flex-wrap gap-1.5 rounded-lg border border-border-subtle bg-surface-2/30 p-2 custom-scrollbar">
+                  <div className="flex flex-col gap-1.5 rounded-lg border border-border-subtle bg-surface-2/30 p-2 custom-scrollbar max-h-[260px] overflow-y-auto">
                     <button
                       type="button"
                       aria-pressed={!historyProviders.length}
-                      className={`h-7 rounded-full border px-2.5 text-[11px] transition ${!historyProviders.length ? "border-brand-500 bg-brand-500/15 font-medium text-brand-600" : "border-border text-text-muted hover:text-text-main"}`}
+                      className={`flex w-full justify-start h-7 rounded-full border px-2.5 text-[11px] transition ${!historyProviders.length ? "border-brand-500 bg-brand-500/15 font-medium text-brand-600" : "border-border text-text-muted hover:text-text-main"}`}
                       onClick={() => setHistoryProviders([])}
                     >
                       {translate("All providers")}
@@ -982,7 +982,7 @@ export default function OptimizerClient() {
                           key={item.provider}
                           type="button"
                           aria-pressed={active}
-                          className={`h-7 rounded-full border px-2.5 text-[11px] transition ${active ? "border-brand-500 bg-brand-500/15 font-medium text-brand-600" : "border-border text-text-muted hover:text-text-main"}`}
+                          className={`flex w-full justify-start h-7 rounded-full border px-2.5 text-[11px] transition ${active ? "border-brand-500 bg-brand-500/15 font-medium text-brand-600" : "border-border text-text-muted hover:text-text-main"}`}
                           onClick={() => toggleHistoryProvider(item.provider)}
                         >
                           {item.name} · {item.accounts}

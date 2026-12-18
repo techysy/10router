@@ -60,27 +60,22 @@ export default function AnalysisModelPicker({ value = {}, models = [], combos = 
     () => describeComboSource({ source: value?.source, combos }),
     [value?.source, combos],
   );
-  // 当前候选链：组合按成员重算，单模型目标只保留主模型（备用链属于组合展开结果）。
+  // 当前候选链：始终优先使用保存的链（value.model + fallbackOrder），
+  // 确保用户拖拽排序的自定义顺序被保留。comboStatus 变化时仍会显示同步提示。
   const chain = (() => {
+    // 如果有已保存的链，优先使用（可能是用户拖拽排序后的结果）
+    if (value?.model) {
+      const saved = [value.model, ...(Array.isArray(value?.fallbackOrder) ? value.fallbackOrder : [])];
+      return { candidates: saved.slice(0, ANALYSIS_MAX_CANDIDATES), skipped: 0, skippedMembers: [], truncated: 0, expandedNested: false };
+    }
+    // 首次无保存链时：组合展开或空状态
     if (selectedComboName) {
-      // 组合成员已变化但未同步：展示与运行时一致的已保存链，等用户显式点“同步最新成员”。
-      if (comboStatus.status === "changed" && value?.model) {
-        const saved = [value.model, ...(Array.isArray(value?.fallbackOrder) ? value.fallbackOrder : [])];
-        return { candidates: saved.slice(0, ANALYSIS_MAX_CANDIDATES), skipped: 0, skippedMembers: [], truncated: 0, expandedNested: false };
-      }
       const expanded = expandComboToCandidates({ comboName: selectedComboName, combos, availableModels });
       return expanded.ok
         ? { candidates: expanded.candidates, skipped: expanded.skipped, skippedMembers: expanded.skippedMembers || [], truncated: expanded.truncated, expandedNested: expanded.expandedNested }
         : { candidates: [], skipped: expanded.skipped || 0, skippedMembers: expanded.skippedMembers || [], truncated: 0, expandedNested: false };
     }
-    // 单模型目标：主模型 + 用户显式填写的备用链（组合残留链在切换模型时已清空）。
-    const list = [];
-    if (value?.model) list.push(value.model);
-    // 单模型目标下,把用户显式填写的备用链去重后并入候选列表
-    for (const item of Array.isArray(value?.fallbackOrder) ? value.fallbackOrder : []) {
-      if (item && !list.includes(item)) list.push(item);
-    }
-    return { candidates: list.slice(0, ANALYSIS_MAX_CANDIDATES), skipped: 0, skippedMembers: [], truncated: 0, expandedNested: false };
+    return { candidates: [], skipped: 0, skippedMembers: [], truncated: 0, expandedNested: false };
   })();
 
   // 候选链条目：主/备选按顺序编号，被跳过成员以删除线附在链尾。
@@ -94,6 +89,57 @@ export default function AnalysisModelPicker({ value = {}, models = [], combos = 
   const [lineStarts, setLineStarts] = useState([]);
   const chainKey = chainItems.map((item) => item.key).join("|");
   const chainItemCount = chainItems.length;
+
+  // 拖拽排序状态
+  const [dragIndex, setDragIndex] = useState(null);
+  const [dragOverIndex, setDragOverIndex] = useState(null);
+
+  // 拖拽开始：记录被拖拽条目的候选列表下标
+  const handleDragStart = (event, index) => {
+    setDragIndex(index);
+    event.dataTransfer.effectAllowed = "move";
+    event.dataTransfer.setData("text/plain", String(index));
+  };
+
+  // 拖拽经过：记录当前悬停位置
+  const handleDragOver = (event, index) => {
+    event.preventDefault();
+    event.dataTransfer.dropEffect = "move";
+    if (dragOverIndex !== index) setDragOverIndex(index);
+  };
+
+  // 拖拽离开：清除悬停标记
+  const handleDragLeave = () => {
+    setDragOverIndex(null);
+  };
+
+  // 拖拽放下：重新排序候选链
+  const handleDrop = (event, dropIndex) => {
+    event.preventDefault();
+    if (dragIndex === null || dragIndex === dropIndex) {
+      setDragIndex(null);
+      setDragOverIndex(null);
+      return;
+    }
+    // 构造新的候选顺序
+    const candidates = [...chain.candidates];
+    const [moved] = candidates.splice(dragIndex, 1);
+    candidates.splice(dropIndex, 0, moved);
+    // 更新 value：第一个变主模型，后面变备用链
+    onChange?.({
+      ...value,
+      model: candidates[0],
+      fallbackOrder: candidates.slice(1),
+    });
+    setDragIndex(null);
+    setDragOverIndex(null);
+  };
+
+  // 拖拽结束：清理所有状态
+  const handleDragEnd = () => {
+    setDragIndex(null);
+    setDragOverIndex(null);
+  };
 
   // 测量 chip 的 offsetTop，换行时隐藏行首连接符。
   useEffect(() => {
@@ -130,7 +176,7 @@ export default function AnalysisModelPicker({ value = {}, models = [], combos = 
     .filter((combo) => !keyword || combo.name.toLowerCase().includes(keyword))
     .slice(0, 40), [textCombos, keyword]);
 
-  // 选择具体模型：清空组合来源与组合展开的备用链，避免“模型 → 组合 → 模型”后残留候选链。
+  // 选择具体模型：清空组合来源与组合展开的备用链，避免"模型 → 组合 → 模型"后残留候选链。
   const selectModel = (modelId) => {
     setOpen(false);
     onChange?.({ ...value, model: modelId, fallbackOrder: [], source: { type: "model" } });
@@ -265,7 +311,10 @@ export default function AnalysisModelPicker({ value = {}, models = [], combos = 
       {/* 候选链预览与预算摘要 */}
       {chain.candidates.length ? (
         <div className="space-y-2 rounded-xl border border-border-subtle bg-surface-2/40 p-3">
-          <div className="text-[11px] text-text-muted">{translate("Analysis candidate chain (tried in order)")}</div>
+          <div className="flex items-center justify-between">
+            <div className="text-[11px] text-text-muted">{translate("Analysis candidate chain (tried in order)")}</div>
+            <div className="text-[10px] text-text-muted">{translate("Drag to reorder")}</div>
+          </div>
           <div className="flex flex-wrap items-center gap-1.5">
             {chainItems.map((item, position) => (
               <Fragment key={item.key}>
@@ -274,9 +323,17 @@ export default function AnalysisModelPicker({ value = {}, models = [], combos = 
                 {item.kind === "candidate" ? (
                   <span
                     ref={(node) => { chipRefs.current[position] = node; }}
+                    draggable
+                    onDragStart={(event) => handleDragStart(event, item.index)}
+                    onDragOver={(event) => handleDragOver(event, item.index)}
+                    onDragLeave={handleDragLeave}
+                    onDrop={(event) => handleDrop(event, item.index)}
+                    onDragEnd={handleDragEnd}
                     className={cn(
-                      "inline-flex h-7 shrink-0 items-center gap-1.5 rounded-full border px-2.5 font-mono text-[11px]",
+                      "inline-flex h-7 shrink-0 cursor-grab items-center gap-1.5 rounded-full border px-2.5 font-mono text-[11px] transition-all",
                       item.index === 0 ? "border-brand-500 bg-brand-500/15 text-brand-600" : "border-border bg-surface text-text-main",
+                      dragIndex === item.index && "opacity-40 scale-95",
+                      dragOverIndex === item.index && "ring-2 ring-brand-500 ring-offset-1 ring-offset-transparent",
                     )}
                   >
                     <span className={cn(

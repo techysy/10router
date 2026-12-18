@@ -28,6 +28,10 @@ export function buildInductionPrompt({ signature, samples = [], historyStats = n
     `action 必须是：${INDUCTION_ACTIONS.join(" | ")}；禁止输出 exclude/excludeAll。`,
     "禁止输出 bodyRegex/正则；bodyContains 中的每条关键词必须原样出现在给定样本里。",
     "confidence 范围 0-1，不确定时给低分。",
+    // unknown 签名专门指导：必须提取 bodyContains，不要留空。
+    "重要：即使 category 选 unknown，也必须根据样本里的错误消息提取具体的 bodyContains 关键词（如 invalid parameter / model not found / bad request 等），不要留空 bodyContains。",
+    "unknown 签名可能带 status 后缀（如 unknown_s400, unknown_s404），把后缀中的数字写入 match.status，同时根据错误性质选动作：客户端参数/内容问题选 observe，服务端/网关问题选 cooldown。",
+    "category 选 unknown 时，优先尝试根据样本中的错误类型归入更具体的类别（如 408/422/424/428 归 transport，5xx 归 server_error），只有确实无法归类时才保留 unknown。",
   ].join("\n");
   // 用户输入只保留签名、最多 5 条样本与历史统计。
   const user = JSON.stringify({ signature, samples: samples.slice(0, 5), historyStats });

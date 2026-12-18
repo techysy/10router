@@ -349,6 +349,8 @@ function classifyEvent(line, status, retryAfterSeconds, accountFacts) {
   if (status === 429 || RATE_RE.test(line) || retryAfterSeconds !== null || accountFacts.accountsLocked) return "short_rate_limit";
   // 401、403 和权限语义归为鉴权或禁止访问。
   if (status === 401 || status === 403 || AUTH_RE.test(line)) return "auth_or_forbidden";
+  // 请求超时/请求体处理失败归为传输/请求错误。
+  if (status === 408 || status === 422 || status === 424 || status === 428) return "transport";
   // 无 HTTP 响应的连接故障归为传输错误。
   if (TRANSPORT_RE.test(line)) return "transport";
   // 其余 5xx 归为上游服务错误。
@@ -360,7 +362,7 @@ function classifyEvent(line, status, retryAfterSeconds, accountFacts) {
 /**
  * 生成只含固定类别、原因代码和范围的安全签名。
  */
-function buildMessageSignature(line, category, facts) {
+function buildMessageSignature(line, category, facts, status = null) {
   // 默认使用错误类别作为原因。
   let reason = category;
   // 按顺序匹配第一个已知原因。
@@ -370,6 +372,11 @@ function buildMessageSignature(line, category, facts) {
       reason = rule.name;
       break;
     }
+  }
+  // unknown 类别追加 status 码后缀，让不同 status 的 unknown 错误被分开归纳。
+  // AI 分析时能按 status 分组提取 bodyContains，规则匹配也更精确。
+  if (category === "unknown" && status !== null && status !== undefined) {
+    reason = `${reason}_s${status}`;
   }
   // qoder 数字业务码只允许 10605 这一已知安全值。
   const qoderCode = reason === "qoder_queue_throttle" && /\b10605\b/.test(line) ? ":10605" : "";
@@ -434,7 +441,7 @@ function analyzeConsoleLine(line, index = 0, nowIso = new Date().toISOString(), 
     accountsLocked: accountFacts.accountsLocked,
     accountCount: accountFacts.accountCount,
     queue: queueFacts.queue,
-    messageSignature: buildMessageSignature(line, category, { ...queueFacts, ...accountFacts }),
+    messageSignature: buildMessageSignature(line, category, { ...queueFacts, ...accountFacts }, status),
     timestamp,
     entryId: entryId ?? null,
     // 跨重启稳定的事件身份：只保存日志行的指纹，不保存正文。
