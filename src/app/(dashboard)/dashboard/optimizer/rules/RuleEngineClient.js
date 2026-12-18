@@ -71,7 +71,8 @@ export default function RuleEngineClient() {
   const [starting, setStarting] = useState(false);
   // 当前正在轮询的 jobId。
   const [activeJobId, setActiveJobId] = useState(null);
-  // 最近一次任务对象。
+  // 最近一次任务对象：轮询 `/api/optimizer/rules/jobs` 后写入，供任务统计展示。
+  const [job, setJob] = useState(null);
   // 审计数据（规则命中/误伤汇总、待审队列、未知签名）。
   const [auditData, setAuditData] = useState(null);
   // 审计数据加载状态。
