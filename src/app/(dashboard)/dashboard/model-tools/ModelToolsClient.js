@@ -1,0 +1,2560 @@
+"use client";
+
+// 模型工具独立模块：供应商与可达性、适配器默认模型、按分数生成组合和日志。
+import { useCallback, useEffect, useId, useMemo, useRef, useState } from "react";
+// 运行时国际化：translate 找不到 key 时原样返回。
+import { translate as translateRuntime, onLocaleChange } from "@/i18n/runtime";
+// 供应商注册表：用 id 查友好显示名。
+import REGISTRY from "open-sse/providers/registry/index.js";
+// 统一按钮组件。
+import Button from "@/shared/components/Button";
+// 全局通知用于保存、分析和错误反馈。
+import { useNotificationStore } from "@/store/notificationStore";
+// 通用弹窗组件。
+import Modal, { ConfirmModal } from "@/shared/components/Modal";
+// 可达性结果展示 + 默认基座分 fallback。
+import { aggregateModelCapabilityScores, buildCapabilityScores } from "@/lib/optimizer/capabilityScore";
+// 候选排序：分数/供应商/模型列头切换。
+import { DEFAULT_SORT_VALUE, nextSortState, resolveSortValue, sortCandidateReasons, sortModelIdsBySortValue, withCandidateSortValue } from "@/lib/optimizer/comboSort";
+// 复用统一的禁用判断。
+import { isModelDisabled } from "@/lib/optimizer/modelIdentity";
+// 供应商别名归一化。
+import { canonicalProviderId } from "@/lib/optimizer/providerAliases";
+// 储值/余额行的识别口径与配额跟踪器一致。
+import { isStoredValueRow } from "@/shared/utils/quotaRows";
+
+// 模型工具使用独立词典，未命中时回退公共词典，不回退 optimizer。
+function translate(text) {
+  return translateRuntime(text, "model-tools");
+}
+
+// 翻译带 {name} 占位符的模板。
+function translateTemplate(key, values = {}) {
+  let text = translate(key);
+  Object.entries(values).forEach(([name, value]) => {
+    text = text.split(`{${name}}`).join(String(value ?? ""));
+  });
+  return text;
+}
+
+// 在注册表里按 id/alias 查供应商条目。
+function findProviderEntry(pid) {
+  if (!pid || pid === "__global__") return null;
+  return REGISTRY.find((entry) => entry.id === pid || entry.alias === pid || (entry.aliases && entry.aliases.includes(pid))) || null;
+}
+
+// 供应商显示名：注册表的 display.name 是唯一来源，查不到时回退到 id。
+function providerDisplayName(pid) {
+  if (!pid || pid === "__global__") return pid;
+  const entry = findProviderEntry(pid);
+  return entry?.display?.name || entry?.name || pid;
+}
+
+// 文本/通用组合的显式 kind。
+const TEXT_COMBO_KINDS = new Set(["llm", "text", "chat", "combo"]);
+
+// 供应商主能力：注册表 serviceKinds 完全不含 llm 时视为媒体供应商。
+function providerIsMediaOnly(pid) {
+  const entry = findProviderEntry(pid);
+  const kinds = Array.isArray(entry?.serviceKinds) ? entry.serviceKinds : [];
+  if (!kinds.length) return false;
+  return !kinds.includes("llm");
+}
+
+// 判断组合能否作为更新目标。
+function isTextCombo(combo) {
+  const kind = typeof combo?.kind === "string" ? combo.kind.trim().toLowerCase() : "";
+  if (kind) return TEXT_COMBO_KINDS.has(kind);
+  const providers = [...new Set((combo?.models || []).map((model) => String(model).split("/")[0]).filter(Boolean))];
+  if (!providers.length) return true;
+  return providers.some((provider) => !providerIsMediaOnly(provider));
+}
+
+// 统一输入框样式。
+const inputClassName =
+  "h-9 w-full rounded-lg border border-border bg-surface-2/60 px-3 text-sm text-text-main outline-none transition focus:border-brand-500/60 focus:ring-2 focus:ring-brand-500/10 disabled:cursor-not-allowed disabled:opacity-50";
+
+// 稳定的空数组引用。
+const EMPTY_ARRAY = [];
+
+// 运行状态对应的颜色和文案。
+const RUN_STATUS = {
+  running: { label: "Running", tone: "amber" },
+  completed: { label: "Completed", tone: "green" },
+  failed: { label: "Failed", tone: "red" },
+  pending: { label: "Pending", tone: "neutral" },
+  interrupted: { label: "Interrupted", tone: "red" },
+};
+
+// 可达性状态对应的图标、颜色和文案。
+function probeStatusMeta(status) {
+  const value = String(status || "unknown").toLowerCase();
+  if (value === "pass") return { emoji: "✅", tone: "text-green-600", label: translate("Reachable") };
+  if (value === "fail" || value === "failed") return { emoji: "❌", tone: "text-red-500", label: translate("Unavailable") };
+  if (value === "rate_limited") return { emoji: "⚠️", tone: "text-amber-600", label: translate("Rate limited") };
+  if (value === "timeout") return { emoji: "⏱️", tone: "text-amber-600", label: translate("Timeout") };
+  if (value === "error" || value === "unsupported") return { emoji: "❌", tone: "text-red-500", label: translate("Error") };
+  if (value === "unknown") return { emoji: "⚪", tone: "text-text-muted", label: translate("Not probed yet") };
+  return { emoji: "❓", tone: "text-text-muted", label: translate("Unknown") };
+}
+
+// 评分档位：高档 >=80、中档 70-79、低档 60-69、低于 60 警示。
+function scoreTierMeta(score, evaluating = false) {
+  if (evaluating) return { key: "evaluating", marker: "", label: "Evaluating", className: "border-brand-500/40 bg-brand-500/15 text-brand-600" };
+  if (score == null || !Number.isFinite(Number(score))) return { key: "none", marker: "—", label: "No score", className: "border border-dashed border-border bg-surface-3 text-text-muted" };
+  const value = Number(score);
+  if (value >= 80) return { key: "high", marker: "高", label: "High tier", className: "border-emerald-700 bg-emerald-700 text-white" };
+  if (value >= 70) return { key: "mid", marker: "中", label: "Mid tier", className: "border-sky-300 bg-sky-100 text-sky-800" };
+  if (value >= 60) return { key: "low", marker: "低", label: "Low tier", className: "border-indigo-300 bg-indigo-100 text-indigo-800" };
+  return { key: "below", marker: "!", label: "Below 60", className: "border-rose-300 bg-rose-100 text-rose-800" };
+}
+
+// 把服务端评估运行转换为前端任务进度。
+function evaluationTaskFromRun(run) {
+  if (!run) return null;
+  const stats = run.stats && typeof run.stats === "object" ? run.stats : {};
+  return {
+    runId: run.id,
+    status: run.status,
+    total: Number(stats.total) || 0,
+    done: Number(stats.done) || 0,
+    succeeded: Number(stats.succeeded) || 0,
+    failed: Number(stats.failed) || 0,
+    skipped: Number(stats.skipped) || 0,
+    currentModel: stats.currentModel || null,
+    pending: Array.isArray(stats.pending) ? stats.pending : [],
+    stoppedReason: stats.stoppedReason || null,
+    startedAt: run.startedAt || null,
+    finishedAt: run.finishedAt || null,
+  };
+}
+
+// 取出每个模型最近一次 text 可达性结论。
+function latestTextAssessments(assessments) {
+  const map = new Map();
+  for (const assessment of assessments || []) {
+    if (assessment.capability !== "text" || !assessment.model) continue;
+    const known = map.get(assessment.model);
+    if (!known || Date.parse(assessment.assessedAt || 0) > Date.parse(known.assessedAt || 0)) {
+      map.set(assessment.model, assessment);
+    }
+  }
+  return map;
+}
+
+// 同步评估服务端单批上限；超过时拆成多批提交。
+const SYNC_EVALUATION_BATCH_LIMIT = 200;
+
+// 按上限切分同步评估模型列表。
+function splitEvaluationBatches(models, limit = SYNC_EVALUATION_BATCH_LIMIT) {
+  const size = Math.max(1, Number(limit) || SYNC_EVALUATION_BATCH_LIMIT);
+  const batches = [];
+  for (let start = 0; start < models.length; start += size) {
+    batches.push(models.slice(start, start + size));
+  }
+  return batches;
+}
+
+// 可达性结论有效期与“已评估”判定口径。
+const PROBE_FRESH_TTL_MS = 24 * 60 * 60 * 1000;
+const PROBE_DECISIVE_STATUSES = new Set(["pass", "fail", "timeout", "rate_limited"]);
+
+// 格式化完整时间。
+function formatTime(value) {
+  if (!value) return "—";
+  const date = new Date(value);
+  return Number.isNaN(date.getTime()) ? "—" : date.toLocaleString("zh-CN", { hour12: false });
+}
+
+// 格式化耗时。
+function formatDuration(startedAt, finishedAt) {
+  const start = Date.parse(startedAt || "");
+  const end = Date.parse(finishedAt || "") || Date.now();
+  if (!Number.isFinite(start)) return "—";
+  const seconds = Math.max(0, Math.round((end - start) / 1000));
+  if (seconds < 60) return `${seconds}s`;
+  const minutes = Math.floor(seconds / 60);
+  if (minutes < 60) return `${minutes}m ${seconds % 60}s`;
+  return `${Math.floor(minutes / 60)}h ${minutes % 60}m`;
+}
+
+// 页面标签定义。
+const TABS = [
+  { value: "providers", label: "Providers & Reachability", icon: "dns" },
+  { value: "adapters", label: "Adapter Default Models", icon: "tune" },
+  { value: "combos", label: "Generate Combos by Score", icon: "auto_awesome" },
+  { value: "logs", label: "Logs", icon: "receipt_long" },
+];
+
+// 子页签定义。
+const SUB_TABS = {
+  providers: [
+    { value: "probe", label: "Reachability Test", icon: "fact_check" },
+    { value: "shield", label: "Shielded Providers", icon: "block" },
+  ],
+  adapters: [
+    { value: "vision", label: "Vision adapter", icon: "image" },
+    { value: "audio", label: "Audio adapter", icon: "graphic_eq" },
+  ],
+  logs: [
+    { value: "reachability", label: "Reachability Logs", icon: "fact_check" },
+    { value: "generation", label: "Combo Generation Logs", icon: "auto_awesome" },
+  ],
+};
+
+// 默认页签与子页签。
+const DEFAULT_VIEW = { tab: "providers", sub: "probe" };
+
+// 解析 URL 中的页签状态。
+function readViewFromUrl() {
+  if (typeof window === "undefined") return { ...DEFAULT_VIEW };
+  const params = new URLSearchParams(window.location.search);
+  const tab = TABS.some((item) => item.value === params.get("tab")) ? params.get("tab") : DEFAULT_VIEW.tab;
+  const subList = SUB_TABS[tab] || [];
+  const sub = subList.some((item) => item.value === params.get("sub")) ? params.get("sub") : (subList[0]?.value || "");
+  return { tab, sub };
+}
+
+// 把页签状态写回 URL，保持刷新/分享可复现。
+function writeViewToUrl(tab, sub) {
+  if (typeof window === "undefined") return;
+  const params = new URLSearchParams(window.location.search);
+  params.set("tab", tab);
+  if (sub) params.set("sub", sub);
+  else params.delete("sub");
+  const query = params.toString();
+  window.history.replaceState(null, "", `${window.location.pathname}${query ? `?${query}` : ""}`);
+}
+
+// 可折叠卡片。
+function CollapsibleCard({ title, description, icon, action, summary, children }) {
+  const [open, setOpen] = useState(true);
+  const contentId = useId();
+  const headingId = useId();
+  const toggle = () => setOpen((current) => !current);
+  return (
+    <section className="rounded-2xl border border-border bg-surface p-4 shadow-sm sm:p-5">
+      <div className={`flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between ${open ? "mb-4" : ""}`}>
+        <div
+          role="button"
+          tabIndex={0}
+          className="flex min-w-0 cursor-pointer items-start gap-3 rounded-lg text-left outline-none focus-visible:ring-2 focus-visible:ring-brand-500/40"
+          aria-expanded={open}
+          aria-controls={contentId}
+          onClick={toggle}
+          onKeyDown={(event) => {
+            if (event.key === "Enter" || event.key === " ") {
+              event.preventDefault();
+              toggle();
+            }
+          }}
+        >
+          {icon ? (
+            <div className="flex size-9 shrink-0 items-center justify-center rounded-[10px] bg-surface-2 text-text-muted">
+              <span className="material-symbols-outlined text-[20px]">{icon}</span>
+            </div>
+          ) : null}
+          <div className="min-w-0">
+            <h2 id={headingId} className="text-base font-semibold text-text-main">{title}</h2>
+            {description ? (
+              <p className={`mt-1 max-w-2xl text-xs leading-5 text-text-muted ${open ? "" : "line-clamp-1"}`}>
+                {open ? description : (summary || description)}
+              </p>
+            ) : null}
+          </div>
+        </div>
+        <div className="flex shrink-0 flex-wrap items-center gap-2">
+          {action}
+          <button
+            type="button"
+            className="flex size-8 items-center justify-center rounded-lg text-text-muted outline-none transition hover:bg-surface-2 hover:text-text-main focus-visible:ring-2 focus-visible:ring-brand-500/40"
+            aria-expanded={open}
+            aria-controls={contentId}
+            aria-label={open ? translate("Collapse section") : translate("Expand section")}
+            title={open ? translate("Collapse section") : translate("Expand section")}
+            onClick={toggle}
+          >
+            <span className={`material-symbols-outlined text-[20px] transition-transform ${open ? "" : "-rotate-90"}`}>expand_more</span>
+          </button>
+        </div>
+      </div>
+      <div id={contentId} role="region" aria-labelledby={headingId} hidden={!open}>
+        {children}
+      </div>
+    </section>
+  );
+}
+
+// 状态标签。
+function Badge({ children, tone = "neutral", dot = false }) {
+  const tones = {
+    neutral: "bg-surface-2 text-text-muted",
+    green: "bg-green-500/10 text-green-600 dark:text-green-400",
+    amber: "bg-amber-500/10 text-amber-600 dark:text-amber-400",
+    red: "bg-red-500/10 text-red-600 dark:text-red-400",
+    brand: "bg-brand-500/10 text-brand-600",
+  };
+  return (
+    <span className={`inline-flex shrink-0 items-center gap-1.5 rounded-full px-2 py-0.5 text-[11px] font-medium ${tones[tone]}`}>
+      {dot ? <span className="size-1.5 rounded-full bg-current" /> : null}
+      {children}
+    </span>
+  );
+}
+
+// 表单字段容器。
+function Field({ label, hint, children, className = "" }) {
+  return (
+    <label className={`block ${className}`}>
+      <span className="mb-1.5 flex items-center gap-1 text-xs font-medium text-text-muted">{label}</span>
+      {children}
+      {hint ? <span className="mt-1 block text-[11px] leading-4 text-text-muted/80">{hint}</span> : null}
+    </label>
+  );
+}
+
+// 统一的评分徽标；传入 onEdit 时变成可点击的评分编辑入口。
+function ScoreBadge({ score, onEdit, title, evaluating = false }) {
+  const tier = scoreTierMeta(score, evaluating);
+  const missing = score == null || !Number.isFinite(Number(score));
+  const content = missing ? "—" : Math.round(score);
+  const accessibleLabel = evaluating
+    ? translateTemplate("Evaluating; current score {score}", { score: missing ? translate("No score") : Math.round(score) })
+    : `${translate(tier.label)}: ${missing ? translate("No score") : Math.round(score)}`;
+  const marker = evaluating
+    ? <span className="size-1.5 animate-pulse rounded-full bg-brand-500" />
+    : <span aria-hidden="true" className="font-semibold">{tier.marker}</span>;
+  if (onEdit) {
+    return (
+      <button
+        type="button"
+        title={title || translate("Edit scores")}
+        aria-label={`${accessibleLabel}; ${title || translate("Edit scores")}`}
+        className={`inline-flex shrink-0 items-center gap-1 rounded border px-1.5 py-0.5 text-[10px] font-medium tabular-nums hover:ring-1 hover:ring-brand-500/50 ${tier.className}`}
+        onClick={(event) => {
+          event.preventDefault();
+          event.stopPropagation();
+          onEdit();
+        }}
+      >
+        {marker}{content}
+      </button>
+    );
+  }
+  return (
+    <span aria-label={accessibleLabel} className={`inline-flex shrink-0 items-center gap-1 rounded border px-1.5 py-0.5 text-[10px] font-medium tabular-nums ${tier.className}`}>
+      {marker}{content}
+    </span>
+  );
+}
+
+// 评分图例。
+function ScoreLegend() {
+  const entries = [
+    { score: 85, label: "High tier 80–89 (Pro / Max / flagship; 90+ uses the same style)" },
+    { score: 75, label: "Mid tier 70–79 (Flash / mainstream / value)" },
+    { score: 65, label: "Low tier 60–69 (Lite / previous gen / basic)" },
+    { score: 50, label: "Below 60 (needs caution)" },
+    { score: null, label: "No score yet; click any badge to add one" },
+    { score: 75, evaluating: true, label: "Evaluating" },
+  ];
+  return (
+    <div className="mb-3 flex flex-wrap items-center gap-x-4 gap-y-1.5 rounded-lg border border-border-subtle bg-surface-2/40 px-3 py-2 text-[11px] text-text-muted" aria-label={translate("Score tiers")}>
+      <span className="font-medium text-text-main">{translate("Score tiers")}</span>
+      {entries.map((entry) => (
+        <span key={entry.label} className="inline-flex items-center gap-1.5">
+          <ScoreBadge score={entry.score} evaluating={Boolean(entry.evaluating)} />
+          <span>{translate(entry.label)}</span>
+        </span>
+      ))}
+    </div>
+  );
+}
+
+// 供应商分组头的三态全选。
+function ProviderTriState({ provider, ids, selected, onChange, limit = 0, showCount = false }) {
+  const inputRef = useRef(null);
+  const selectedSet = useMemo(() => new Set(selected), [selected]);
+  const selectedCount = ids.reduce((count, id) => count + (selectedSet.has(id) ? 1 : 0), 0);
+  const allChecked = ids.length > 0 && selectedCount === ids.length;
+  const indeterminate = selectedCount > 0 && !allChecked;
+  const capped = limit > 0;
+  const overLimit = capped && selectedCount > limit;
+  useEffect(() => {
+    if (inputRef.current) inputRef.current.indeterminate = indeterminate;
+  }, [indeterminate]);
+  const toggle = () => {
+    if (allChecked) {
+      const visible = new Set(ids);
+      onChange(selected.filter((id) => !visible.has(id)));
+      return;
+    }
+    const next = [...selected];
+    let count = selectedCount;
+    for (const id of ids) {
+      if (selectedSet.has(id)) continue;
+      if (capped && count >= limit) break;
+      next.push(id);
+      count += 1;
+    }
+    onChange(next);
+  };
+  const label = translateTemplate("Select all models of {provider}", { provider: providerDisplayName(provider) });
+  return (
+    <span className="inline-flex shrink-0 items-center gap-1">
+      <input
+        ref={inputRef}
+        type="checkbox"
+        className="size-3.5 shrink-0 accent-brand-500"
+        checked={allChecked}
+        onChange={toggle}
+        aria-label={label}
+        title={capped && selectedCount >= limit ? translateTemplate("Provider limit reached: at most {limit} models per provider", { limit }) : label}
+        data-provider-select={provider}
+      />
+      {capped ? (
+        <span className={`rounded px-1 py-0.5 tabular-nums text-[10px] ${overLimit ? "bg-amber-500/10 text-amber-600" : "text-text-muted"}`} title={translateTemplate("Selected {selected}/{limit}", { selected: selectedCount, limit })}>
+          {translateTemplate("Selected {selected}/{limit}", { selected: selectedCount, limit })}
+        </span>
+      ) : showCount ? (
+        <span className="rounded px-1 py-0.5 tabular-nums text-[10px] text-text-muted">
+          {translateTemplate("Selected {selected}/{total}", { selected: selectedCount, total: ids.length })}
+        </span>
+      ) : null}
+    </span>
+  );
+}
+
+// 按供应商分组的紧凑模型网格。
+function GroupedModelGrid({ items, emptyText, renderItem, columns = "sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4", renderGroupHeader, renderGroupSelect, sortGroups, selectRight = false }) {
+  const groups = useMemo(() => {
+    const map = new Map();
+    for (const item of items) {
+      const provider = item.provider || String(item.id || "").split("/")[0] || "—";
+      if (!map.has(provider)) map.set(provider, []);
+      map.get(provider).push(item);
+    }
+    return [...map.entries()].sort(sortGroups || (([left], [right]) => String(left).localeCompare(String(right))));
+  }, [items, sortGroups]);
+  if (!items.length) {
+    return <div className="rounded-xl border border-dashed border-border px-4 py-6 text-center text-xs text-text-muted">{emptyText}</div>;
+  }
+  return (
+    <div className="space-y-3">
+      {groups.map(([provider, list]) => (
+        <div key={provider} data-provider-group={provider}>
+          <div className="mb-1 flex items-center gap-2 text-[11px] text-text-muted">
+            <span className="font-medium text-text-main">{providerDisplayName(provider)}</span>
+            <span className="rounded bg-surface-3 px-1.5 py-0.5 tabular-nums">
+              {list.filter((item) => !item.disabled).length}{list.some((item) => item.disabled) ? `/${list.length}` : ""}
+            </span>
+            {renderGroupHeader ? renderGroupHeader(provider, list) : null}
+            {selectRight ? (
+              <span className="ml-auto inline-flex shrink-0">{renderGroupSelect ? renderGroupSelect(provider, list) : null}</span>
+            ) : renderGroupSelect ? renderGroupSelect(provider, list) : null}
+          </div>
+          <div className={`grid grid-cols-1 gap-1.5 ${columns}`}>
+            {list.map((item) => renderItem(item))}
+          </div>
+        </div>
+      ))}
+    </div>
+  );
+}
+
+// 可搜索的模型多选列表。
+function ModelPicker({ models, selected, onChange, onEditScore, maxPerProvider = 0 }) {
+  const [query, setQuery] = useState("");
+  const keyword = query.trim().toLowerCase();
+  const selectableModels = useMemo(() => models.filter((model) => !model.disabled), [models]);
+  const filtered = useMemo(
+    () => selectableModels.filter((model) => !keyword || model.id.toLowerCase().includes(keyword) || String(model.provider || "").toLowerCase().includes(keyword) || providerDisplayName(model.provider || "").toLowerCase().includes(keyword)),
+    [selectableModels, keyword],
+  );
+  const allVisibleSelected = filtered.length > 0 && filtered.every((model) => selected.includes(model.id));
+  const toggleVisible = () => {
+    const visibleIds = filtered.map((model) => model.id);
+    if (allVisibleSelected) {
+      onChange(selected.filter((id) => !visibleIds.includes(id)));
+      return;
+    }
+    onChange([...new Set([...selected, ...visibleIds])]);
+  };
+  return (
+    <div data-model-picker>
+      <div className="relative mb-2">
+        <span className="material-symbols-outlined pointer-events-none absolute left-2.5 top-1/2 -translate-y-1/2 text-[16px] text-text-muted">search</span>
+        <input
+          type="search"
+          value={query}
+          onChange={(event) => setQuery(event.target.value)}
+          placeholder={translate("Search model ID or provider")}
+          aria-label={translate("Search models")}
+          className={`${inputClassName} pl-8`}
+        />
+      </div>
+      <div className="mb-2 flex items-center justify-between gap-2 text-[11px] text-text-muted">
+        <span>{translate("Selected")} {selected.length} / {selectableModels.length} {translate("available models")}{models.length > selectableModels.length ? `; ${translate("hidden")} ${models.length - selectableModels.length} ${translate("disabled items")}` : ""}</span>
+        <div className="flex shrink-0 items-center gap-2">
+          <button type="button" className="text-brand-500 hover:underline" onClick={toggleVisible} disabled={!filtered.length}>
+            {allVisibleSelected ? translate("Deselect current results") : translate("Select all current results")}
+          </button>
+          <span className="text-border">|</span>
+          <button type="button" className="hover:text-text-main" onClick={() => onChange([])} disabled={!selected.length}>{translate("Clear")}</button>
+        </div>
+      </div>
+      {maxPerProvider > 0 ? (
+        <p className="mb-2 text-[10px] leading-4 text-text-muted">{translateTemplate("Each provider allows at most {limit} models; manually disabled or probe-confirmed unavailable models never enter the preview.", { limit: maxPerProvider })}</p>
+      ) : null}
+      <GroupedModelGrid
+        items={filtered}
+        emptyText={translate("No matching models. Try a different search term.")}
+        renderGroupSelect={(provider, list) => (
+          <ProviderTriState provider={provider} ids={list.map((model) => model.id)} selected={selected} onChange={onChange} limit={maxPerProvider} />
+        )}
+        renderItem={(model) => {
+          const leaf = model.id.split("/").slice(1).join("/") || model.id;
+          const capabilityScore = model.compositeScore ?? model.score ?? DEFAULT_SORT_VALUE;
+          return (
+            <label key={model.id} className={`flex cursor-pointer items-center gap-2 rounded-lg border px-2 py-1.5 text-[11px] ${selected.includes(model.id) ? "border-brand-500/40 bg-brand-500/5" : "border-border-subtle bg-surface"}`}>
+              <input
+                type="checkbox"
+                className="size-3.5 shrink-0 accent-brand-500"
+                checked={selected.includes(model.id)}
+                onChange={(event) => onChange(event.target.checked ? [...selected, model.id] : selected.filter((id) => id !== model.id))}
+              />
+              <span className="min-w-0 flex-1">
+                <span className="flex items-center gap-1.5">
+                  <span className="truncate font-medium text-text-main" title={model.id}>{leaf}</span>
+                  {model.authorized ? <span className="shrink-0 rounded bg-brand-500/10 px-1 py-0.5 text-[10px] text-brand-600">{translate("Authorized combo")}</span> : null}
+                  <span className="shrink-0 text-[10px] text-text-muted">{translate("Score")}</span>
+                  <ScoreBadge score={Math.round(capabilityScore)} onEdit={onEditScore ? () => onEditScore(model.id, model.provider) : undefined} />
+                </span>
+                <span className="block truncate text-[10px] text-text-muted" title={model.id}>{model.id}</span>
+              </span>
+            </label>
+          );
+        }}
+      />
+    </div>
+  );
+}
+
+// 页签导航。
+function SegmentedTabs({ tabs, value, onChange }) {
+  return (
+    <div role="tablist" aria-label={translate("Model Tools")} className="flex w-full items-center gap-1 overflow-x-auto rounded-[12px] bg-surface-2 p-1 custom-scrollbar sm:w-fit">
+      {tabs.map((tab) => {
+        const active = value === tab.value;
+        return (
+          <button
+            key={tab.value}
+            type="button"
+            role="tab"
+            aria-selected={active}
+            onClick={() => onChange(tab.value)}
+            className={`flex h-9 shrink-0 items-center gap-1.5 rounded-[9px] px-3 text-xs font-medium transition-all sm:px-4 sm:text-sm ${active ? "bg-surface text-text-main shadow-sm" : "text-text-muted hover:text-text-main"}`}
+          >
+            <span className="material-symbols-outlined text-[16px]">{tab.icon}</span>
+            {translate(tab.label)}
+          </button>
+        );
+      })}
+    </div>
+  );
+}
+
+// 主组件。
+export default function ModelToolsClient() {
+  // 聚合数据。
+  const [data, setData] = useState(null);
+  // 设置草稿：屏蔽供应商、适配器默认模型、组合上限和手动评分。
+  const [settings, setSettings] = useState(null);
+  // 最近一次保存的设置。
+  const [savedSettings, setSavedSettings] = useState(null);
+  const [loading, setLoading] = useState(true);
+  const [busy, setBusy] = useState("");
+  const [loadError, setLoadError] = useState("");
+  // 当前页签与子页签。
+  const [view, setView] = useState({ ...DEFAULT_VIEW });
+  // 可达性探针状态。
+  const [selectedModels, setSelectedModels] = useState([]);
+  const [probeQuery, setProbeQuery] = useState("");
+  const [probeProgress, setProbeProgress] = useState(null);
+  const [evaluationTask, setEvaluationTask] = useState(null);
+  const [evaluatingIds, setEvaluatingIds] = useState([]);
+  const [skipFreshProbe, setSkipFreshProbe] = useState(true);
+  const [probeErrors, setProbeErrors] = useState([]);
+  const [showDisabledProbe, setShowDisabledProbe] = useState(false);
+  const [locallyDisabled, setLocallyDisabled] = useState(() => new Set());
+  // 评分编辑弹窗。
+  const [scoreEditor, setScoreEditor] = useState(null);
+  // 屏蔽供应商搜索词。
+  const [shieldQuery, setShieldQuery] = useState("");
+  // 组合生成状态。
+  const [memberPolicy, setMemberPolicy] = useState("2");
+  const [scoreTier, setScoreTier] = useState("");
+  const [comboTarget, setComboTarget] = useState("create");
+  const [targetComboId, setTargetComboId] = useState("");
+  const [comboMaxPerProvider, setComboMaxPerProvider] = useState("2");
+  const [comboMaxTotal, setComboMaxTotal] = useState("16");
+  const [workbenchSource, setWorkbenchSource] = useState("authorized");
+  const [workbenchModels, setWorkbenchModels] = useState([]);
+  const [comboName, setComboName] = useState("");
+  const [nameManuallyEdited, setNameManuallyEdited] = useState(false);
+  const [preview, setPreview] = useState(null);
+  const [previewRequest, setPreviewRequest] = useState(null);
+  const [previewSortValues, setPreviewSortValues] = useState({});
+  const [candidateSort, setCandidateSort] = useState({ key: "score", direction: "asc" });
+  const [comboQuery, setComboQuery] = useState("");
+  // 日志状态。
+  const [logStatusFilter, setLogStatusFilter] = useState("");
+  const [logTierFilter, setLogTierFilter] = useState("");
+  const [logRunId, setLogRunId] = useState("");
+  const [logDetail, setLogDetail] = useState(null);
+  const [logDetailLoading, setLogDetailLoading] = useState(false);
+  // 配额总数映射。
+  const [quotaTotals, setQuotaTotals] = useState(null);
+  // 统一确认弹窗。
+  const [confirmDialog, setConfirmDialog] = useState(null);
+  // 语言切换触发器。
+  const [, setLocaleTick] = useState(0);
+  // 请求序号，忽略过期响应。
+  const loadSequence = useRef(0);
+  const loadAbortRef = useRef(null);
+  const mountedRef = useRef(true);
+  const restoredEvaluationRunRef = useRef(null);
+  const addNotification = useNotificationStore((state) => state.addNotification);
+
+  const notify = useCallback((type, message, title) => {
+    addNotification({ type, message, title });
+  }, [addNotification]);
+
+  // 统一请求 JSON。
+  const request = useCallback(async (url, options = {}) => {
+    const response = await fetch(url, {
+      cache: "no-store",
+      ...options,
+      headers: { "Content-Type": "application/json", ...(options.headers || {}) },
+    });
+    const payload = await response.json().catch(() => ({}));
+    if (!response.ok) {
+      throw Object.assign(new Error(payload.error || `${translate("Request failed")} (${response.status})`), {
+        payload,
+        status: response.status,
+      });
+    }
+    return payload;
+  }, []);
+
+  // 统一确认弹窗。
+  const askConfirm = useCallback((options) => new Promise((resolve) => {
+    setConfirmDialog({ variant: "primary", confirmText: translate("Confirm"), ...options, resolve });
+  }), []);
+
+  const settleConfirm = useCallback((value) => {
+    setConfirmDialog((current) => {
+      current?.resolve?.(value);
+      return null;
+    });
+  }, []);
+
+  // 加载模型工具聚合数据。
+  const load = useCallback((options = {}) => {
+    const sequence = loadSequence.current + 1;
+    loadSequence.current = sequence;
+    loadAbortRef.current?.abort();
+    const controller = new AbortController();
+    loadAbortRef.current = controller;
+    return request("/api/model-tools", { signal: controller.signal })
+      .then((payload) => {
+        if (sequence !== loadSequence.current) return payload;
+        setData(payload);
+        setLoadError("");
+        setSettings((current) => current ?? payload.settings);
+        setSavedSettings((current) => current ?? payload.settings);
+        return payload;
+      })
+      .catch((error) => {
+        if (error?.name === "AbortError") return null;
+        if (sequence === loadSequence.current) setLoadError(error.message);
+        if (!options.silent) notify("error", error.message, translate("Refresh failed"));
+        return null;
+      })
+      .finally(() => {
+        if (loadAbortRef.current === controller) loadAbortRef.current = null;
+      });
+  }, [notify, request]);
+
+  // 卸载清理。
+  useEffect(() => {
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+      loadAbortRef.current?.abort();
+    };
+  }, []);
+
+  // 首次加载。
+  useEffect(() => {
+    let active = true;
+    load({ silent: true }).finally(() => {
+      if (active) setLoading(false);
+    });
+    return () => {
+      active = false;
+    };
+  }, [load]);
+
+  // 从 URL 恢复页签状态，并监听浏览器前进/后退。
+  useEffect(() => {
+    setView(readViewFromUrl());
+    const onPop = () => setView(readViewFromUrl());
+    window.addEventListener("popstate", onPop);
+    return () => window.removeEventListener("popstate", onPop);
+  }, []);
+
+  // 语言切换订阅。
+  useEffect(() => {
+    const unsubscribe = onLocaleChange(() => setLocaleTick((t) => t + 1));
+    return unsubscribe;
+  }, []);
+
+  // 切换页签时同步 URL 并清理日志详情。
+  const setActiveView = (tab, sub) => {
+    const nextSub = sub ?? (SUB_TABS[tab]?.[0]?.value || "");
+    setView({ tab, sub: nextSub });
+    writeViewToUrl(tab, nextSub);
+    if (tab !== "logs") {
+      setLogDetail(null);
+      setLogRunId("");
+    }
+  };
+
+  // 是否存在未保存变更。
+  const dirty = useMemo(
+    () => !!settings && !!savedSettings && JSON.stringify(settings) !== JSON.stringify(savedSettings),
+    [settings, savedSettings],
+  );
+
+  // 保存设置子集，只提交发生变化的字段。
+  const saveSettings = () => {
+    if (busy === "save" || !settings) return;
+    const submitted = settings;
+    const patch = {};
+    for (const key of ["shieldedProviders", "modelScores", "comboMaxModelsPerProvider", "comboMaxTotalModels"]) {
+      if (JSON.stringify(submitted?.[key]) !== JSON.stringify(savedSettings?.[key])) patch[key] = submitted?.[key];
+    }
+    if (JSON.stringify(submitted?.capacityAdapter) !== JSON.stringify(savedSettings?.capacityAdapter)) {
+      patch.capacityAdapter = submitted?.capacityAdapter;
+    }
+    setBusy("save");
+    request("/api/model-tools", { method: "PATCH", body: JSON.stringify({
+      autoOptimizer: {
+        shieldedProviders: submitted.shieldedProviders,
+        modelScores: submitted.modelScores,
+        comboMaxModelsPerProvider: submitted.comboMaxModelsPerProvider,
+        comboMaxTotalModels: submitted.comboMaxTotalModels,
+      },
+      capacityAdapter: patch.capacityAdapter,
+    }) })
+      .then((payload) => {
+        setSavedSettings(payload.settings);
+        setSettings((current) => JSON.stringify(current) === JSON.stringify(submitted) ? payload.settings : current);
+        setPreview(null);
+        setPreviewRequest(null);
+        notify("success", translate("Adapter defaults saved"), translate("Saved"));
+        return load({ silent: true });
+      })
+      .catch((error) => notify("error", error.message, translate("Save failed")))
+      .finally(() => setBusy(""));
+  };
+
+  // 还原未保存修改。
+  const discardChanges = () => {
+    if (!savedSettings) return;
+    setSettings(savedSettings);
+    notify("info", translate("Unsaved changes"));
+  };
+
+  // 修改设置草稿。
+  const updateSetting = (key, value) => {
+    setSettings((current) => ({ ...current, [key]: value }));
+  };
+
+  // 组合、模型等派生数据。
+  const combos = data?.combos || EMPTY_ARRAY;
+  const assessments = data?.assessments || EMPTY_ARRAY;
+  const runs = useMemo(() => data?.evaluationRuns || EMPTY_ARRAY, [data?.evaluationRuns]);
+  const generationRuns = useMemo(() => data?.generationRuns || EMPTY_ARRAY, [data?.generationRuns]);
+  const configuredProviders = useMemo(() => (data?.providers || [])
+    .filter((item) => item && typeof item.provider === "string" && item.provider)
+    .map((item) => ({ ...item, name: item.name || providerDisplayName(item.provider) })), [data?.providers]);
+
+  // 授权组合与目标组合。
+  const authorizedComboNames = savedSettings?.comboNames || EMPTY_ARRAY;
+  const authorizedModels = useMemo(() => {
+    const names = new Set(authorizedComboNames);
+    return [...new Set(combos.filter((combo) => names.has(combo.name)).flatMap((combo) => combo.models || []))];
+  }, [authorizedComboNames, combos]);
+  const targetCombo = comboTarget === "update" ? combos.find((combo) => combo.id === targetComboId) || null : null;
+  const targetComboOptions = useMemo(() => combos.filter(isTextCombo), [combos]);
+  const targetComboIsMedia = Boolean(targetCombo && !isTextCombo(targetCombo));
+
+  // 评估分数映射。
+  const assessmentScoreMap = useMemo(() => aggregateModelCapabilityScores(assessments), [assessments]);
+  const capabilityScoresFor = useCallback((modelId, provider = "") => {
+    const base = buildCapabilityScores(assessmentScoreMap, modelId, provider);
+    const manual = (settings?.modelScores || {})[modelId];
+    if (!manual) return base;
+    return {
+      composite: typeof manual.composite === "number" ? manual.composite : base.composite,
+      vision: typeof manual.vision === "number" ? manual.vision : base.vision,
+      audio: typeof manual.audio === "number" ? manual.audio : base.audio,
+    };
+  }, [assessmentScoreMap, settings?.modelScores]);
+
+  // 模型列表。
+  const modelOptions = useMemo(() => {
+    const map = new Map();
+    for (const model of data?.models || []) map.set(model.id, { ...model, authorized: false });
+    for (const model of authorizedModels) {
+      const existing = map.get(model);
+      map.set(model, existing ? { ...existing, authorized: true } : { id: model, provider: "combo", authorized: true });
+    }
+    return [...map.values()]
+      .map((model) => withCandidateSortValue({
+        ...model,
+        compositeScore: capabilityScoresFor(model.id, model.provider || "").composite,
+      }))
+      .sort((a, b) => a.id.localeCompare(b.id));
+  }, [data?.models, authorizedModels, capabilityScoresFor]);
+
+  // 每个模型最近一次 text 结论。
+  const latestReachability = useMemo(() => latestTextAssessments(assessments), [assessments]);
+
+  // 屏蔽供应商集合。
+  const shieldedProviderSet = useMemo(
+    () => new Set((settings?.shieldedProviders || []).map((provider) => canonicalProviderId(String(provider)))),
+    [settings?.shieldedProviders],
+  );
+
+  // 探针卡片视图。
+  const probeView = useMemo(() => {
+    const merged = new Map();
+    for (const model of modelOptions) {
+      merged.set(model.id, { ...model, disabled: model.disabled || locallyDisabled.has(model.id), assessment: latestReachability.get(model.id) || null });
+    }
+    for (const [modelId, assessment] of latestReachability) {
+      if (merged.has(modelId)) continue;
+      const disabled = locallyDisabled.has(modelId) || isModelDisabled(data?.disabledModels, modelId);
+      merged.set(modelId, {
+        id: modelId,
+        provider: modelId.split("/")[0],
+        authorized: false,
+        disabled,
+        assessment,
+      });
+    }
+    const all = [...merged.values()].map((model) => ({
+      ...model,
+      compositeScore: model.compositeScore ?? capabilityScoresFor(model.id, model.provider || "").composite,
+    }));
+    const hiddenDisabledCount = all.filter((model) => model.disabled).length;
+    const keyword = probeQuery.trim().toLowerCase();
+    const cards = all
+      .filter((model) => !shieldedProviderSet.has(canonicalProviderId(String(model.provider))))
+      .filter((model) => showDisabledProbe || !model.disabled)
+      .filter((model) => !keyword || model.id.toLowerCase().includes(keyword));
+    return { cards, hiddenDisabledCount };
+  }, [modelOptions, probeQuery, latestReachability, showDisabledProbe, capabilityScoresFor, locallyDisabled, data?.disabledModels, shieldedProviderSet]);
+  const probeCards = probeView.cards;
+
+  // 屏蔽供应商可选项。
+  const shieldProviderOptions = useMemo(() => {
+    const map = new Map();
+    for (const item of configuredProviders) {
+      const key = canonicalProviderId(String(item.provider));
+      if (key) map.set(key, { provider: key, name: item.name || providerDisplayName(key) });
+    }
+    for (const model of modelOptions) {
+      const key = canonicalProviderId(String(model.provider || ""));
+      if (key && !map.has(key)) map.set(key, { provider: key, name: providerDisplayName(key) });
+    }
+    return [...map.values()].sort((left, right) => left.name.localeCompare(right.name));
+  }, [configuredProviders, modelOptions]);
+
+  // 屏蔽供应商搜索过滤。
+  const filteredShieldOptions = useMemo(() => {
+    const keyword = shieldQuery.trim().toLowerCase();
+    return shieldProviderOptions.filter((item) => !keyword || item.name.toLowerCase().includes(keyword) || item.provider.toLowerCase().includes(keyword));
+  }, [shieldProviderOptions, shieldQuery]);
+
+  // 切换屏蔽状态，进入草稿。
+  const toggleShieldedProvider = (provider) => {
+    const key = canonicalProviderId(String(provider));
+    const current = settings?.shieldedProviders || [];
+    const next = current.some((item) => canonicalProviderId(String(item)) === key)
+      ? current.filter((item) => canonicalProviderId(String(item)) !== key)
+      : [...current, key];
+    updateSetting("shieldedProviders", next);
+  };
+
+  // 按需读取配额总数。
+  useEffect(() => {
+    if (view.tab !== "combos" || quotaTotals) return;
+    let active = true;
+    request("/api/usage/quotas")
+      .then((payload) => {
+        if (!active) return;
+        const totals = new Map();
+        for (const connection of payload?.connections || []) {
+          const provider = String(connection.provider || "").toLowerCase();
+          if (!provider) continue;
+          const total = (connection.quotas || [])
+            .filter((quota) => quota?.detailOnly !== true)
+            .reduce((sum, quota) => {
+              if (isStoredValueRow(quota)) return sum + (Number(quota?.remainingNum ?? quota?.remaining) || 0);
+              return sum + (Number(quota?.totalNum ?? quota?.total) || 0);
+            }, 0);
+          totals.set(provider, (totals.get(provider) || 0) + total);
+        }
+        setQuotaTotals(Object.fromEntries(totals));
+      })
+      .catch(() => {});
+    return () => { active = false; };
+  }, [view.tab, quotaTotals, request]);
+
+  const providerQuotaTotal = (provider) => {
+    const key = String(provider || "").toLowerCase();
+    if (!key || !quotaTotals) return null;
+    const value = quotaTotals[key];
+    return Number.isFinite(value) ? value : null;
+  };
+
+  // 每供应商上限。
+  const comboProviderLimit = useMemo(() => {
+    const raw = Number(comboMaxPerProvider);
+    const fallback = Number(settings?.comboMaxModelsPerProvider);
+    const value = Number.isFinite(raw) && raw > 0 ? raw : fallback;
+    return Number.isFinite(value) && value > 0 ? Math.min(8, Math.max(1, Math.floor(value))) : 2;
+  }, [comboMaxPerProvider, settings?.comboMaxModelsPerProvider]);
+
+  // 预览排序与最终保存名单。
+  const previewReasonsSorted = useMemo(
+    () => sortCandidateReasons(preview?.reasons || [], candidateSort.key, candidateSort.direction, {}, previewSortValues),
+    [preview?.reasons, candidateSort, previewSortValues],
+  );
+  const previewSortValueMap = useMemo(() => {
+    const map = {};
+    for (const reason of preview?.reasons || []) {
+      map[reason.model] = resolveSortValue(reason, previewSortValues);
+    }
+    return map;
+  }, [preview?.reasons, previewSortValues]);
+  const previewModelsForSave = useMemo(
+    () => sortModelIdsBySortValue(preview?.models || [], previewSortValueMap),
+    [preview?.models, previewSortValueMap],
+  );
+
+  // 运行任务状态。
+  const runtime = data?.runtime || {};
+  const activeEvaluationRunId = runtime.evaluationRunId || null;
+  const latestBackgroundEvaluationRun = runs.find((run) => run.stats?.mode === "all");
+  const runningEvaluationRun = runs.find((run) => run.status === "running" && run.id === activeEvaluationRunId) || null;
+
+  // 记录常驻探针错误。
+  const addProbeError = useCallback((entry) => {
+    setProbeErrors((current) => {
+      const signature = `${entry.code}|${(entry.models || []).join(",")}`;
+      const next = current.filter((item) => `${item.code}|${(item.models || []).join(",")}` !== signature);
+      return [{ id: `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`, at: new Date().toISOString(), ...entry }, ...next].slice(0, 20);
+    });
+  }, []);
+  const removeProbeError = (id) => setProbeErrors((current) => current.filter((entry) => entry.id !== id));
+
+  // 同步分批评估。
+  const runSyncEvaluation = async (models, { busyKey, errorCode }) => {
+    const batches = splitEvaluationBatches(models);
+    let done = 0;
+    let skipped = 0;
+    let failedBatches = 0;
+    const failedModels = new Set();
+    setBusy(busyKey);
+    setProbeProgress(batches.length > 1 ? { done: 0, total: models.length } : null);
+    try {
+      for (const batch of batches) {
+        setEvaluatingIds(batch);
+        try {
+          const payload = await request("/api/optimizer/evaluate", {
+            method: "POST",
+            body: JSON.stringify({ models: batch, maxModels: batch.length }),
+          });
+          skipped += Array.isArray(payload.skipped) ? payload.skipped.length : 0;
+          for (const result of payload.results || []) {
+            if (result?.capability === "text" && result.status && result.status !== "pass") failedModels.add(result.model);
+          }
+        } catch (error) {
+          failedBatches += 1;
+          addProbeError({ code: errorCode, message: error.message, models: batch });
+        }
+        done += batch.length;
+        setProbeProgress({ done, total: models.length });
+      }
+      await load({ silent: true });
+      const summary = `${translate("Evaluation complete")}: ${translateTemplate("Probed {probed}, skipped {skipped}, failed {failed}", { probed: done, skipped, failed: failedModels.size })}${failedBatches ? `, ${translate("failed batches")}: ${failedBatches}` : ""}`;
+      notify(failedModels.size || failedBatches ? "warning" : "success", summary);
+    } finally {
+      setBusy("");
+      setProbeProgress(null);
+      setEvaluatingIds([]);
+    }
+  };
+
+  // 评估所选模型。
+  const evaluate = async () => {
+    const enabledIds = new Set((data?.models || []).filter((model) => !model.disabled && !locallyDisabled.has(model.id)).map((model) => model.id));
+    const runnableModels = selectedModels.filter((id) => enabledIds.has(id));
+    if (!runnableModels.length) {
+      notify("error", translate("Select at least one enabled model first"), translate("Cannot start the evaluation"));
+      return;
+    }
+    const confirmed = await askConfirm({
+      title: translate("Evaluate selected models"),
+      message: `${translate("Will test")} ${runnableModels.length} ${translate("models; each runs one lightweight text request and consumes real model usage. Continue?")}`,
+      confirmText: translate("Evaluate selected models"),
+    });
+    if (!confirmed) return;
+    await runSyncEvaluation(runnableModels, { busyKey: "evaluate", errorCode: "evaluate_failed" });
+  };
+
+  // 全部探测：启动服务端后台任务。
+  const evaluateAll = async () => {
+    const enabledModels = (data?.models || []).filter((model) => !model.disabled && !locallyDisabled.has(model.id));
+    const enabledIds = enabledModels.map((model) => model.id);
+    if (!enabledIds.length) {
+      notify("error", translate("Select at least one enabled model first"), translate("Cannot start the evaluation"));
+      return;
+    }
+    const latestByModel = latestTextAssessments(data?.assessments);
+    const isFresh = (modelId) => {
+      const assessment = latestByModel.get(modelId);
+      if (!assessment) return false;
+      if (!PROBE_DECISIVE_STATUSES.has(String(assessment.status || "").toLowerCase())) return false;
+      const assessedAt = Date.parse(assessment.assessedAt || 0);
+      return Number.isFinite(assessedAt) && Date.now() - assessedAt <= PROBE_FRESH_TTL_MS;
+    };
+    const pendingIds = skipFreshProbe ? enabledIds.filter((modelId) => !isFresh(modelId)) : enabledIds;
+    const providerById = new Map(enabledModels.map((model) => [model.id, model.provider]));
+    const targets = [];
+    const buckets = new Map();
+    for (const id of pendingIds) {
+      const provider = providerById.get(id) || "";
+      if (!buckets.has(provider)) buckets.set(provider, []);
+      buckets.get(provider).push(id);
+    }
+    let added = true;
+    while (added) {
+      added = false;
+      for (const bucket of buckets.values()) {
+        if (bucket.length) {
+          targets.push(bucket.shift());
+          added = true;
+        }
+      }
+    }
+    const skippedByFresh = enabledIds.length - targets.length;
+    if (!targets.length) {
+      notify("info", translateTemplate("All {count} models already have a reachability result within 24 hours; uncheck \"Skip already-evaluated\" to re-test", { count: enabledIds.length }));
+      return;
+    }
+    const confirmed = await askConfirm({
+      title: translate("Probe all models"),
+      message: `${translate("Will test")} ${targets.length} ${translate("models; each runs one lightweight text request and consumes real model usage. Continue?")}${skippedByFresh ? ` (${translateTemplate("Skipped {count} already-evaluated", { count: skippedByFresh })})` : ""}`,
+      confirmText: translate("Probe all models"),
+    });
+    if (!confirmed) return;
+    setBusy("evaluate-all");
+    setProbeProgress({ done: 0, total: targets.length });
+    setEvaluationTask({ runId: null, status: "starting", total: targets.length, done: 0, succeeded: 0, failed: 0, currentModel: null, pending: targets });
+    try {
+      const concurrency = Math.max(1, Math.min(4, Number(settings?.probeConcurrency) || 2));
+      const payload = await request("/api/optimizer/evaluate", {
+        method: "POST",
+        body: JSON.stringify({ models: targets, background: true, maxModels: targets.length, concurrency, retries: 1 }),
+      });
+      const task = evaluationTaskFromRun(payload.run) || {};
+      setEvaluationTask({
+        ...task,
+        runId: payload.runId,
+        status: "running",
+        total: payload.total ?? targets.length,
+        done: task.done || 0,
+        succeeded: task.succeeded || 0,
+        failed: task.failed || 0,
+        currentModel: null,
+        pending: targets,
+      });
+      setProbeProgress({ done: task.done || 0, total: payload.total ?? targets.length });
+      notify("info", translate("Evaluation task started"), translate("Probe all models"));
+    } catch (error) {
+      setBusy("");
+      setProbeProgress(null);
+      setEvaluationTask(null);
+      addProbeError({ code: "evaluate_all_failed", message: error.message, models: targets });
+    }
+  };
+
+  // 取消后台评估。
+  const cancelEvaluationTask = async () => {
+    const runId = evaluationTask?.runId;
+    if (!runId) return;
+    try {
+      await request(`/api/optimizer/runs/${encodeURIComponent(runId)}/cancel`, { method: "POST" });
+      notify("info", translate("Cancelling after the current batch…"));
+    } catch (error) {
+      addProbeError({ code: "cancel_failed", message: error.message, models: [] });
+    }
+  };
+
+  // 继续未完成评估。
+  const resumeEvaluationRun = async (run) => {
+    if (!run?.id || busy) return;
+    setBusy("evaluate-all");
+    try {
+      const payload = await request(`/api/optimizer/runs/${encodeURIComponent(run.id)}/resume`, { method: "POST" });
+      const task = evaluationTaskFromRun(payload.run) || {};
+      const total = payload.total ?? task.total ?? 0;
+      setEvaluationTask({ ...task, runId: payload.runId, status: "running", total, done: task.done || 0, succeeded: task.succeeded || 0, failed: task.failed || 0, currentModel: null });
+      setProbeProgress({ done: task.done || 0, total });
+      setActiveView("providers", "probe");
+      notify("info", translate("Evaluation task started"), translate("Continue unfinished models"));
+    } catch (error) {
+      setBusy("");
+      addProbeError({ code: "resume_failed", message: error.message, models: Array.isArray(run.stats?.pending) ? run.stats.pending : [] });
+    }
+  };
+
+  // 重试错误条中的模型。
+  const retryProbeTargets = async (entry) => {
+    if (busy || !entry?.models?.length) return;
+    const concurrency = Math.max(1, Math.min(4, Number(settings?.probeConcurrency) || 2));
+    setBusy("probe-retry");
+    try {
+      const payload = await request("/api/optimizer/evaluate", {
+        method: "POST",
+        body: JSON.stringify({ models: entry.models, maxModels: entry.models.length, concurrency, retries: 1 }),
+      });
+      if (payload.stoppedReason) {
+        setProbeErrors((current) => current.map((item) => item.id === entry.id ? { ...item, code: payload.stoppedReason, message: translate("The provider is still rate limiting; later requests are cooled down"), at: new Date().toISOString() } : item));
+      } else {
+        removeProbeError(entry.id);
+      }
+      await load({ silent: true });
+    } catch (error) {
+      setProbeErrors((current) => current.map((item) => item.id === entry.id ? { ...item, message: error.message, at: new Date().toISOString() } : item));
+    } finally {
+      setBusy("");
+    }
+  };
+
+  // 一键重测不可达模型。
+  const evaluateUnreachable = async () => {
+    const unreachableIds = probeCards
+      .filter((model) => !model.disabled && !model.notRoutable)
+      .filter((model) => {
+        const status = String(model.assessment?.status || "").toLowerCase();
+        return status === "fail" || status === "failed" || status === "error" || status === "unsupported";
+      })
+      .map((model) => model.id);
+    if (!unreachableIds.length) {
+      notify("info", translate("No unreachable models to test"), translate("Nothing to test"));
+      return;
+    }
+    const confirmed = await askConfirm({
+      title: translate("Test unreachable models"),
+      message: `${translate("Will test")} ${unreachableIds.length} ${translate("models; each runs one lightweight text request and consumes real model usage. Continue?")}`,
+      confirmText: translate("Test unreachable models"),
+    });
+    if (!confirmed) return;
+    await runSyncEvaluation(unreachableIds, { busyKey: "evaluate-unreachable", errorCode: "evaluate_unreachable" });
+  };
+
+  // 评分编辑。
+  const openScoreEditor = (modelId, provider = "") => {
+    const scores = capabilityScoresFor(modelId, provider);
+    setScoreEditor({ modelId, provider, composite: scores.composite ?? "", vision: scores.vision ?? "", audio: scores.audio ?? "", error: "" });
+  };
+  const persistModelScores = async (nextScores, successMessage) => {
+    setBusy("score");
+    try {
+      const payload = await request("/api/model-tools", { method: "PATCH", body: JSON.stringify({ autoOptimizer: { modelScores: nextScores } }) });
+      setSettings((current) => ({ ...current, modelScores: payload.settings.modelScores }));
+      setSavedSettings((current) => ({ ...current, modelScores: payload.settings.modelScores }));
+      setScoreEditor(null);
+      notify("success", successMessage);
+      await load({ silent: true });
+    } catch (error) {
+      setScoreEditor((current) => current ? { ...current, error: error.message } : current);
+    } finally {
+      setBusy("");
+    }
+  };
+  const saveScoreEditor = () => {
+    if (!scoreEditor) return;
+    const values = {};
+    for (const key of ["composite", "vision", "audio"]) {
+      const raw = scoreEditor[key];
+      if (raw === "" || raw === null || raw === undefined) continue;
+      const numeric = Number(raw);
+      if (!Number.isFinite(numeric)) continue;
+      values[key] = Math.max(0, Math.min(100, Math.round(numeric)));
+    }
+    const nextScores = { ...(settings?.modelScores || {}) };
+    if (Object.keys(values).length) nextScores[scoreEditor.modelId] = values;
+    else delete nextScores[scoreEditor.modelId];
+    persistModelScores(nextScores, translate("Model scores saved"));
+  };
+  const resetModelScore = () => {
+    if (!scoreEditor) return;
+    const nextScores = { ...(settings?.modelScores || {}) };
+    delete nextScores[scoreEditor.modelId];
+    persistModelScores(nextScores, translate("Model scores reset to defaults"));
+  };
+
+  // 禁用/启用模型。
+  const toggleModelDisabled = async (model) => {
+    const providerAlias = model.provider || model.id.split("/")[0];
+    const leafName = model.leafName || model.id.split("/").slice(1).join("/") || model.id;
+    const shouldEnable = Boolean(model.disabled) && !model.notRoutable;
+    try {
+      if (shouldEnable) {
+        await request(`/api/models/disabled?providerAlias=${encodeURIComponent(providerAlias)}&id=${encodeURIComponent(leafName)}`, { method: "DELETE" });
+      } else {
+        await request("/api/models/disabled", { method: "POST", body: JSON.stringify({ providerAlias, ids: [leafName] }) });
+      }
+      setLocallyDisabled((current) => {
+        const next = new Set(current);
+        if (shouldEnable) next.delete(model.id);
+        else next.add(model.id);
+        return next;
+      });
+      if (!shouldEnable) setSelectedModels((current) => current.filter((id) => id !== model.id));
+      notify("success", shouldEnable ? translate("Model enabled") : translate("Model disabled"));
+      await load({ silent: true });
+    } catch (error) {
+      notify("error", error.message, translate("Operation failed"));
+    }
+  };
+
+  // 适配器草稿读写。
+  const capacityDraft = settings?.capacityAdapter || {};
+  const adapterModels = (capability) => capacityDraft?.[capability]?.models || [];
+  const setAdapterModels = (capability, models) => {
+    setSettings((current) => ({
+      ...current,
+      capacityAdapter: {
+        ...(current.capacityAdapter || {}),
+        [capability]: { ...(current.capacityAdapter?.[capability] || {}), models },
+      },
+    }));
+  };
+
+  // 构造组合候选范围。
+  const buildWorkbenchRequest = () => {
+    if (workbenchSource === "selected") {
+      if (!workbenchModels.length) {
+        notify("error", translate("Select at least one candidate model first"), translate("Cannot generate the preview"));
+        return null;
+      }
+      return { models: workbenchModels };
+    }
+    const names = savedSettings?.comboNames || [];
+    if (!names.length) {
+      if (comboTarget === "update" && targetCombo?.models?.length) return { models: targetCombo.models };
+      notify("error", translate("Authorize at least one combo in the general settings, or switch to manual model selection"), translate("No candidate scope available"));
+      return null;
+    }
+    const nameSet = new Set(names);
+    const models = [...new Set(combos.filter((combo) => nameSet.has(combo.name)).flatMap((combo) => combo.models || []))];
+    if (!models.length) {
+      if (comboTarget === "update" && targetCombo?.models?.length) return { models: targetCombo.models };
+      notify("error", translate("Authorized combos have no model members yet; adjust a combo or switch to manual selection"), translate("No candidate models available"));
+      return null;
+    }
+    if (comboTarget === "update" && targetCombo?.models?.length) {
+      return { models: [...new Set([...models, ...targetCombo.models])] };
+    }
+    return { models };
+  };
+
+  // 清空过期预览。
+  const clearPreview = () => {
+    setPreview(null);
+    setPreviewRequest(null);
+    setPreviewSortValues({});
+    if (!nameManuallyEdited) setComboName("");
+  };
+
+  // 调整预览成员。
+  const updatePreviewModels = (resolveNext) => {
+    setPreview((current) => {
+      if (!current) return current;
+      const models = [...new Set(resolveNext(current.models || []))];
+      const selectedSet = new Set(models);
+      const reasons = (current.reasons || []).map((reason) => ({ ...reason, selected: selectedSet.has(reason.model) }));
+      const selectedReasons = reasons.filter((reason) => reason.selected);
+      const providerCount = new Set(selectedReasons.map((reason) => reason.provider || reason.model)).size;
+      const decisionCostLevel = models.length <= 4 ? "low" : models.length <= 8 ? "medium" : "high";
+      const selectionPolicy = current.selectionPolicy ? {
+        ...current.selectionPolicy,
+        providerCount,
+        selectedCount: models.length,
+        omittedCount: reasons.filter((reason) => reason.selected === false).length,
+        decisionCostLevel,
+        manuallyAdjusted: true,
+        note: "The creation list was adjusted manually; the provider count and decision cost below are recalculated from the current selection, and the final creation follows the selected list.",
+      } : current.selectionPolicy;
+      return { ...current, models, reasons, selectionPolicy };
+    });
+  };
+  const togglePreviewModel = (model) => {
+    updatePreviewModels((models) => models.includes(model) ? models.filter((id) => id !== model) : [...models, model]);
+  };
+
+  // 生成预览；服务端会同时落一条组合生成日志。
+  const generatePreview = (tier = scoreTier) => {
+    setScoreTier(tier);
+    const scope = buildWorkbenchRequest();
+    if (!scope) return;
+    setBusy("preview");
+    request("/api/optimizer/generate", {
+      method: "POST",
+      body: JSON.stringify({
+        targetCapability: "text",
+        scoreDimension: "composite",
+        scoreTier: tier,
+        extraMembers: memberPolicy,
+        maxPerProvider: Number(comboMaxPerProvider) || undefined,
+        maxTotalModels: Number(comboMaxTotal) || undefined,
+        ...scope,
+        comboId: comboTarget === "update" ? targetComboId || undefined : undefined,
+        name: nameManuallyEdited ? comboName.trim() || undefined : undefined,
+      }),
+    })
+      .then((payload) => {
+        setPreview(payload.preview);
+        setPreviewSortValues({});
+        setPreviewRequest({
+          targetCapability: "text",
+          scoreDimension: "composite",
+          scoreTier: tier,
+          extraMembers: memberPolicy,
+          maxPerProvider: Number(comboMaxPerProvider) || undefined,
+          maxTotalModels: Number(comboMaxTotal) || undefined,
+          ...scope,
+          logRunId: payload.logRunId || undefined,
+        });
+        if (!nameManuallyEdited && payload.preview?.name) setComboName(payload.preview.name);
+        if (payload.preview?.nameError) notify("warning", payload.preview.nameError, translate("Name needs adjustment"));
+        // 刷新组合生成日志，保证刷新页面后仍能看到本次预览。
+        return load({ silent: true });
+      })
+      .catch((error) => notify("error", error.message, translate("Preview failed")))
+      .finally(() => setBusy(""));
+  };
+
+  // 创建组合。
+  const createCombo = () => {
+    if (!preview?.models?.length || !previewRequest) return;
+    setBusy("create-combo");
+    request("/api/optimizer/generate", {
+      method: "POST",
+      body: JSON.stringify({
+        mode: "create",
+        ...previewRequest,
+        selectedModels: previewModelsForSave,
+        sortValues: previewSortValueMap,
+        name: preview.name?.trim() || undefined,
+      }),
+    })
+      .then((payload) => {
+        notify("success", `${translate("Combo created")} ${payload.combo.name}${translate(", you can keep adjusting it on the combos page")}`, translate("Combo created"));
+        setPreview(null);
+        setPreviewRequest(null);
+        setComboName("");
+        setNameManuallyEdited(false);
+        return load({ silent: true });
+      })
+      .catch((error) => notify("error", error.message, translate("Create failed")))
+      .finally(() => setBusy(""));
+  };
+
+  // 更新组合。
+  const updateExistingCombo = () => {
+    const target = (data?.combos || []).find((combo) => combo.id === targetComboId);
+    if (!target || !preview?.models?.length || !previewRequest) return;
+    if (!isTextCombo(target)) {
+      notify("error", translate("Media combos cannot be updated by the optimizer; choose a text/general combo"), translate("Update not allowed"));
+      return;
+    }
+    setBusy("update-combo");
+    request("/api/optimizer/generate", {
+      method: "POST",
+      body: JSON.stringify({
+        mode: "update",
+        comboId: target.id,
+        expectedUpdatedAt: target.updatedAt,
+        confirmUpdate: true,
+        overwrite: true,
+        ...previewRequest,
+        selectedModels: previewModelsForSave,
+        sortValues: previewSortValueMap,
+        name: target.name,
+      }),
+    })
+      .then((payload) => {
+        notify("success", `${translate("Combo updated")} ${payload.combo.name}`, translate("Combo updated"));
+        setPreview(null);
+        setPreviewRequest(null);
+        return load({ silent: true });
+      })
+      .catch((error) => notify("error", error.message, translate("Update failed")))
+      .finally(() => setBusy(""));
+  };
+
+  // 重试首次加载。
+  const retryLoad = () => {
+    setLoading(true);
+    load({ silent: true }).finally(() => setLoading(false));
+  };
+
+  // 从 runtime 恢复后台评估任务。
+  useEffect(() => {
+    const runId = runtime.evaluationRunId;
+    if (!runId || restoredEvaluationRunRef.current === runId) return;
+    restoredEvaluationRunRef.current = runId;
+    const run = runs.find((item) => item.id === runId);
+    const task = evaluationTaskFromRun(run) || { runId, status: "running", total: 0, done: 0, succeeded: 0, failed: 0, currentModel: null, pending: [] };
+    setEvaluationTask(task);
+    setProbeProgress({ done: task.done, total: task.total });
+    setEvaluatingIds(task.currentModel ? [task.currentModel] : []);
+    setBusy((current) => current || "evaluate-all");
+    setActiveView("providers", "probe");
+  }, [runtime.evaluationRunId, runs]);
+
+  // 轮询后台评估运行。
+  useEffect(() => {
+    const runId = evaluationTask?.runId;
+    const status = evaluationTask?.status;
+    if (!runId || status !== "running") return undefined;
+    let cancelled = false;
+    const controller = new AbortController();
+    let timer = null;
+    const tick = async () => {
+      try {
+        const payload = await request(`/api/optimizer/runs/${encodeURIComponent(runId)}`, { signal: controller.signal });
+        if (cancelled) return;
+        const run = payload?.run;
+        if (!run) {
+          timer = window.setTimeout(tick, 3000);
+          return;
+        }
+        const next = evaluationTaskFromRun(run);
+        setEvaluationTask(next);
+        setEvaluatingIds(next.currentModel ? [next.currentModel] : []);
+        setProbeProgress({ done: next.done, total: next.total });
+        if (run.status === "running") {
+          timer = window.setTimeout(tick, 2000);
+          return;
+        }
+        setBusy("");
+        setProbeProgress(null);
+        setEvaluatingIds([]);
+        if (run.status === "completed") {
+          notify("success", `${translate("Evaluation complete")}: ${next.done}/${next.total}${next.skipped ? ` · ${translate("skipped")} ${next.skipped}` : ""}`);
+        } else if (run.status === "interrupted") {
+          notify("warning", translateTemplate("Evaluation interrupted: {done}/{total}; {count} remaining", { done: next.done, total: next.total, count: next.pending.length }));
+        } else {
+          notify("error", translate("Evaluation failed"), run.error || run.summary || "");
+        }
+        await load({ silent: true });
+      } catch (error) {
+        if (cancelled || error?.name === "AbortError") return;
+        timer = window.setTimeout(tick, 3000);
+      }
+    };
+    tick();
+    return () => {
+      cancelled = true;
+      controller.abort();
+      if (timer) window.clearTimeout(timer);
+    };
+  }, [evaluationTask?.runId, evaluationTask?.status, load, notify, request]);
+
+  // 加载某条可达性日志的明细。
+  const openLogDetail = async (runId) => {
+    setLogRunId(runId);
+    setLogDetail(null);
+    setLogDetailLoading(true);
+    try {
+      const payload = await request(`/api/optimizer/assessments?runId=${encodeURIComponent(runId)}`);
+      setLogDetail(Array.isArray(payload.assessments) ? payload.assessments : []);
+    } catch (error) {
+      notify("error", error.message);
+    } finally {
+      setLogDetailLoading(false);
+    }
+  };
+
+  // 删除单条日志。
+  const deleteRun = async (runId) => {
+    const confirmed = await askConfirm({
+      title: translate("Delete log"),
+      message: translate("Delete this log? This cannot be undone."),
+      confirmText: translate("Delete log"),
+      variant: "danger",
+    });
+    if (!confirmed) return;
+    try {
+      await request(`/api/optimizer/runs/${encodeURIComponent(runId)}`, { method: "DELETE" });
+      if (logRunId === runId) {
+        setLogRunId("");
+        setLogDetail(null);
+      }
+      await load({ silent: true });
+      notify("success", translate("Delete log"));
+    } catch (error) {
+      notify("error", error.message);
+    }
+  };
+
+  // 清空某类日志。
+  const clearRuns = async (type) => {
+    const confirmed = await askConfirm({
+      title: translate("Clear logs"),
+      message: translate("Clear all logs of this type? This cannot be undone."),
+      confirmText: translate("Clear logs"),
+      variant: "danger",
+    });
+    if (!confirmed) return;
+    try {
+      await request(`/api/optimizer/runs?type=${encodeURIComponent(type)}`, { method: "DELETE" });
+      setLogRunId("");
+      setLogDetail(null);
+      await load({ silent: true });
+      notify("success", translate("Clear logs"));
+    } catch (error) {
+      notify("error", error.message);
+    }
+  };
+
+  // 首次加载占位。
+  if (loading) {
+    return (
+      <div className="flex min-h-48 items-center justify-center gap-2 text-sm text-text-muted">
+        <span className="material-symbols-outlined animate-spin text-[18px]">progress_activity</span>
+        {translate("Loading optimizer status…")}
+      </div>
+    );
+  }
+
+  // 加载失败占位。
+  if (!settings) {
+    return (
+      <div className="mx-auto max-w-lg rounded-2xl border border-red-500/30 bg-red-500/5 p-6 text-center">
+        <span className="material-symbols-outlined text-[32px] text-red-500">error</span>
+        <h1 className="mt-2 text-base font-semibold text-text-main">{translate("Cannot load optimizer settings")}</h1>
+        <p className="mt-1 text-xs leading-5 text-text-muted">{loadError || translate("Check the service log or the database connection and retry.")}</p>
+        <Button size="sm" className="mt-4" onClick={retryLoad}>{translate("Reload")}</Button>
+      </div>
+    );
+  }
+
+  return (
+    <div className={`flex min-w-0 flex-col gap-5 px-1 sm:px-0 ${dirty ? "pb-20" : ""}`}>
+      {/* 页头 */}
+      <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
+        <div>
+          <h1 className="text-xl font-semibold tracking-tight text-text-main">{translate("Model Tools")}</h1>
+          <p className="mt-1 max-w-2xl text-xs leading-5 text-text-muted">
+            {translate("Model Tools is now a standalone module. Reachability tests, adapter defaults and score-based combo generation have moved here.")}
+          </p>
+        </div>
+        <div className="flex flex-wrap items-center gap-2">
+          <span className={`inline-flex items-center gap-1 text-[11px] ${dirty ? "text-amber-600" : "text-text-muted"}`}>
+            <span className={`size-1.5 rounded-full ${dirty ? "bg-amber-500" : "bg-green-500"}`} />
+            {dirty ? translate("Unsaved changes") : translate("Settings saved")}
+          </span>
+          <a href="/dashboard/optimizer" className="inline-flex items-center gap-1 text-[11px] text-brand-500 hover:underline">
+            <span className="material-symbols-outlined text-[16px]">arrow_back</span>
+            {translate("Back to Smart Routing")}
+          </a>
+        </div>
+      </div>
+
+      <SegmentedTabs tabs={TABS} value={view.tab} onChange={(tab) => setActiveView(tab)} />
+
+      {loadError ? (
+        <div className="flex flex-col gap-2 rounded-xl border border-amber-500/30 bg-amber-500/10 px-3 py-2 text-xs text-amber-700 sm:flex-row sm:items-center sm:justify-between dark:text-amber-400">
+          <span>{translate("Status refresh failed:")}{" "}{loadError}{translate(". The page still shows the last successfully loaded data.")}</span>
+          <button type="button" className="shrink-0 font-medium hover:underline" onClick={retryLoad}>{translate("Retry now")}</button>
+        </div>
+      ) : null}
+
+      {SUB_TABS[view.tab] ? (
+        <SegmentedTabs tabs={SUB_TABS[view.tab]} value={view.sub} onChange={(sub) => setActiveView(view.tab, sub)} />
+      ) : null}
+
+      {/* 页签 ①：供应商与可达性 */}
+      {view.tab === "providers" && view.sub === "shield" ? (
+        <div className="space-y-5">
+          <CollapsibleCard
+            title={translate("Shield Provider")}
+            icon="block"
+            description={translate("Select providers to shield globally; shielded providers are hidden from reachability probe, adapter defaults, and score-based combo generation. Takes effect after saving.")}
+            action={shieldedProviderSet.size ? <Badge tone="amber">{translateTemplate("{count} shielded", { count: shieldedProviderSet.size })}</Badge> : null}
+          >
+            {!shieldProviderOptions.length ? (
+              <div className="rounded-xl border border-dashed border-border px-4 py-6 text-center text-xs text-text-muted">{translate("No providers available to shield")}</div>
+            ) : (
+              <>
+                {shieldedProviderSet.size >= shieldProviderOptions.length ? (
+                  <div className="mb-3 rounded-xl border border-amber-500/30 bg-amber-500/10 px-3 py-2 text-[11px] leading-5 text-amber-700 dark:text-amber-400">
+                    {translate("All providers are shielded; reachability tests, adapter defaults and score combos will have no candidates.")}
+                  </div>
+                ) : null}
+                <div className="mb-3 flex flex-col gap-2 sm:flex-row sm:items-center">
+                  <input
+                    type="search"
+                    value={shieldQuery}
+                    onChange={(event) => setShieldQuery(event.target.value)}
+                    placeholder={translate("Search providers")}
+                    aria-label={translate("Search providers")}
+                    className={`${inputClassName} h-8 text-xs sm:max-w-xs`}
+                  />
+                  <div className="flex items-center gap-2 text-[11px] sm:ml-auto">
+                    <button type="button" className="text-brand-500 hover:underline" onClick={() => updateSetting("shieldedProviders", shieldProviderOptions.map((item) => canonicalProviderId(String(item.provider))))}>
+                      {translate("Select all")}
+                    </button>
+                    <span className="text-border">|</span>
+                    <button type="button" className="text-text-muted hover:text-text-main" onClick={() => updateSetting("shieldedProviders", [])}>
+                      {translate("Clear")}
+                    </button>
+                  </div>
+                </div>
+                <div className="flex flex-wrap gap-1.5">
+                  {filteredShieldOptions.map((item) => {
+                    const checked = shieldedProviderSet.has(canonicalProviderId(String(item.provider)));
+                    return (
+                      <label
+                        key={item.provider}
+                        className={`flex cursor-pointer items-center gap-1.5 rounded-full border px-2.5 py-1 text-[11px] ${checked ? "border-amber-500/40 bg-amber-500/10 text-amber-700" : "border-border bg-surface text-text-main hover:border-brand-500/40"}`}
+                      >
+                        <input
+                          type="checkbox"
+                          className="size-3.5 shrink-0 accent-amber-500"
+                          checked={checked}
+                          onChange={() => toggleShieldedProvider(item.provider)}
+                        />
+                        <span className="truncate">{item.name}</span>
+                      </label>
+                    );
+                  })}
+                </div>
+              </>
+            )}
+          </CollapsibleCard>
+        </div>
+      ) : null}
+
+      {view.tab === "providers" && view.sub === "probe" ? (
+        <CollapsibleCard
+          title={translate("Reachability Probe")}
+          icon="fact_check"
+          description={translate("Sends one lightweight text request to each selected model to verify routing, auth and reachability. Records status (pass/fail/rate_limited/timeout) and latency only; no scores derived, no code/tool/vision/audio probes.")}
+          action={<Badge tone="amber">{translate("Probe incurs real usage")}</Badge>}
+          summary={`${probeCards.filter((model) => !model.disabled).length} ${translate("available models")}`}
+        >
+          <ScoreLegend />
+          {probeErrors.length ? (
+            <div className="mb-3 space-y-1.5" role="alert" aria-label={translate("Probe errors")}>
+              {probeErrors.map((entry) => (
+                <div key={entry.id} className="rounded-lg border border-red-500/30 bg-red-500/5 px-3 py-2 text-[11px]">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <Badge tone="red">{translate("Error")}</Badge>
+                    <span className="font-mono font-medium text-red-500">{entry.code}</span>
+                    <span className="min-w-0 flex-1 break-words text-text-muted">{entry.message}</span>
+                    <span className="shrink-0 tabular-nums text-text-muted">{formatTime(entry.at)}</span>
+                    <button type="button" className="shrink-0 text-brand-500 hover:underline disabled:opacity-40" disabled={Boolean(busy)} onClick={() => retryProbeTargets(entry)}>{translate("Retry")}</button>
+                    <button type="button" className="shrink-0 text-text-muted hover:text-text-main" onClick={() => removeProbeError(entry.id)}>{translate("Dismiss")}</button>
+                  </div>
+                  {entry.models?.length ? (
+                    <div className="mt-1 break-all text-text-muted">{translate("Affected models")}: {entry.models.join(", ")}</div>
+                  ) : null}
+                </div>
+              ))}
+            </div>
+          ) : null}
+          <div className="flex flex-col gap-2 sm:flex-row sm:items-center">
+            <input
+              type="search"
+              value={probeQuery}
+              onChange={(event) => setProbeQuery(event.target.value)}
+              placeholder={translate("Search models")}
+              aria-label={translate("Search models")}
+              className={`${inputClassName} h-8 text-xs sm:max-w-xs`}
+            />
+            <div className="flex items-center gap-2 text-[11px]">
+              <button
+                type="button"
+                className="text-brand-500 hover:underline disabled:opacity-40"
+                disabled={!probeCards.some((model) => !model.disabled)}
+                onClick={() => setSelectedModels((current) => [...new Set([...current, ...probeCards.filter((model) => !model.disabled).map((model) => model.id)])])}
+              >
+                {translate("Select all")}
+              </button>
+              <span className="text-border">|</span>
+              <button
+                type="button"
+                className="text-text-muted hover:text-text-main disabled:opacity-40"
+                disabled={!selectedModels.length}
+                onClick={() => setSelectedModels((current) => current.filter((id) => !probeCards.some((model) => model.id === id)))}
+              >
+                {translate("Deselect all")}
+              </button>
+            </div>
+            <span className="text-[11px] text-text-muted sm:ml-auto">{selectedModels.length} {translate("selected models")}</span>
+          </div>
+          {probeView.hiddenDisabledCount ? (
+            <div className="mt-1 flex items-center gap-2 text-[11px] text-text-muted">
+              <span>{translateTemplate("Hidden {count} disabled models", { count: probeView.hiddenDisabledCount })}</span>
+              <button type="button" className="text-brand-500 hover:underline" onClick={() => setShowDisabledProbe((current) => !current)}>
+                {showDisabledProbe ? translate("Hide disabled models") : translate("Show disabled models")}
+              </button>
+            </div>
+          ) : null}
+          <div className="mt-3">
+            <GroupedModelGrid
+              items={probeCards}
+              emptyText={translate("No matching models. Try a different search term.")}
+              selectRight
+              renderGroupSelect={(provider, list) => (
+                <ProviderTriState
+                  provider={provider}
+                  ids={list.filter((model) => !model.disabled).map((model) => model.id)}
+                  selected={selectedModels}
+                  onChange={setSelectedModels}
+                  showCount
+                />
+              )}
+              renderItem={(model) => {
+                const checked = selectedModels.includes(model.id);
+                const evaluating = evaluatingIds.includes(model.id);
+                const meta = probeStatusMeta(model.assessment?.status);
+                const locked = model.disabled;
+                const leaf = model.id.split("/").slice(1).join("/") || model.id;
+                return (
+                  <label
+                    key={model.id}
+                    className={`flex items-center gap-2 rounded-lg border px-2 py-1.5 text-[11px] transition ${locked ? "cursor-not-allowed border-border-subtle bg-surface-2/40 opacity-50" : "cursor-pointer " + (evaluating ? "border-brand-500 bg-brand-500/10 ring-1 ring-brand-500/40" : checked ? "border-brand-500/40 bg-brand-500/5" : "border-border-subtle bg-surface")}`}
+                    title={locked ? translate("Manually disabled or not routable; the probe cannot run") : model.id}
+                  >
+                    <input
+                      type="checkbox"
+                      className="size-3.5 shrink-0 accent-brand-500"
+                      checked={checked}
+                      disabled={locked}
+                      onChange={(event) => setSelectedModels((current) => event.target.checked
+                        ? [...new Set([...current, model.id])]
+                        : current.filter((id) => id !== model.id))}
+                    />
+                    <span className="min-w-0 flex-1">
+                      <span className="flex items-center gap-1.5">
+                        <span className="truncate font-medium text-text-main" title={model.id}>{leaf}</span>
+                        {evaluating ? <span className="inline-flex shrink-0 items-center gap-1 rounded bg-brand-500/15 px-1.5 py-0.5 text-[10px] font-medium text-brand-500"><span className="size-1.5 animate-pulse rounded-full bg-brand-500" />{translate("Evaluating")}</span> : null}
+                        {model.authorized ? <Badge>{translate("Authorized")}</Badge> : null}
+                        {locked ? <Badge tone="neutral">{translate("Disabled")}</Badge> : null}
+                        <ScoreBadge score={model.compositeScore} evaluating={evaluating} title={translate("Composite score; click to edit composite, vision and audio")} onEdit={() => openScoreEditor(model.id, model.provider)} />
+                      </span>
+                      <span className="mt-0.5 flex flex-wrap items-center gap-1.5 text-[10px] text-text-muted">
+                        <span className={`font-medium ${meta.tone}`}>{meta.emoji} {meta.label}</span>
+                        <span className="tabular-nums">{model.assessment?.latencyMs ?? "—"} ms</span>
+                        {model.assessment?.errorCategory ? <span className="break-all text-red-500">{model.assessment.errorCategory}</span> : null}
+                      </span>
+                    </span>
+                    {model.notRoutable ? null : (
+                      <button
+                        type="button"
+                        className="shrink-0 rounded border border-border px-1.5 py-0.5 text-[10px] text-text-muted hover:border-brand-500/50 hover:text-text-main"
+                        onClick={(event) => {
+                          event.preventDefault();
+                          event.stopPropagation();
+                          toggleModelDisabled(model);
+                        }}
+                      >
+                        {model.disabled ? translate("Enable") : translate("Disable")}
+                      </button>
+                    )}
+                  </label>
+                );
+              }}
+            />
+          </div>
+          <div className="mt-3 flex flex-wrap items-center gap-2">
+            <label
+              className="flex items-center gap-2 text-[11px] text-text-muted"
+              title={translate("Counts as evaluated when the latest text probe within 24 hours returned pass, fail, timeout or rate_limited; uncheck to re-test every enabled model.")}
+            >
+              <input
+                type="checkbox"
+                className="size-3.5 accent-brand-500"
+                aria-label={translate("Skip already-evaluated reachability")}
+                checked={skipFreshProbe}
+                onChange={(event) => setSkipFreshProbe(event.target.checked)}
+              />
+              {translate("Skip already-evaluated reachability")}
+            </label>
+            <Button loading={busy === "evaluate"} onClick={evaluate}>
+              {busy === "evaluate" ? translate("Evaluating…") : translate("Evaluate selected models")}
+            </Button>
+            <Button variant="outline" loading={busy === "evaluate-all"} onClick={evaluateAll} disabled={busy === "evaluate-all"}>
+              {busy === "evaluate-all" ? translate("Probing all…") : translate("Probe all models")}
+            </Button>
+            <Button variant="outline" loading={busy === "evaluate-unreachable"} onClick={evaluateUnreachable} disabled={busy === "evaluate-unreachable"}>
+              {busy === "evaluate-unreachable" ? translate("Testing…") : translate("Test unreachable models")}
+            </Button>
+            {(evaluationTask?.status === "running" || evaluationTask?.status === "starting") && probeProgress ? (
+              <span className="text-[11px] tabular-nums text-text-muted">
+                {translateTemplate("Progress {done}/{total}", { done: probeProgress.done, total: probeProgress.total })}
+                {evaluationTask?.currentModel ? ` · ${translateTemplate("Current model: {model}", { model: evaluationTask.currentModel })}` : ""}
+                {evaluationTask?.failed ? ` · ${translate("Failed")} ${evaluationTask.failed}` : ""}
+                {evaluatingIds.length ? ` · ${translateTemplate("Evaluating {count}", { count: evaluatingIds.length })}` : ""}
+              </span>
+            ) : null}
+            {busy !== "evaluate-all" && probeProgress ? (
+              <span className="text-[11px] tabular-nums text-text-muted">
+                {translateTemplate("Progress {done}/{total}", { done: probeProgress.done, total: probeProgress.total })}
+              </span>
+            ) : null}
+            {evaluationTask?.status === "running" || evaluationTask?.status === "starting" ? (
+              <Button size="sm" variant="ghost" onClick={cancelEvaluationTask}>{translate("Cancel")}</Button>
+            ) : null}
+            {(!evaluationTask || (evaluationTask.status !== "running" && evaluationTask.status !== "starting")) && latestBackgroundEvaluationRun && latestBackgroundEvaluationRun.status !== "running" ? (
+              <span className="flex flex-wrap items-center gap-2 text-[11px] text-text-muted">
+                <span>{translate(RUN_STATUS[latestBackgroundEvaluationRun.status]?.label || latestBackgroundEvaluationRun.status)}: {latestBackgroundEvaluationRun.stats?.done ?? 0}/{latestBackgroundEvaluationRun.stats?.total ?? 0}</span>
+                {Array.isArray(latestBackgroundEvaluationRun.stats?.pending) && latestBackgroundEvaluationRun.stats.pending.length ? (
+                  <Button size="xs" variant="outline" onClick={() => resumeEvaluationRun(latestBackgroundEvaluationRun)}>
+                    {translate("Continue unfinished models")} ({latestBackgroundEvaluationRun.stats.pending.length})
+                  </Button>
+                ) : null}
+              </span>
+            ) : null}
+            <span className="text-[11px] leading-5 text-text-muted">{translate("One lightweight text request per selected model; results update on the same cards.")}</span>
+          </div>
+        </CollapsibleCard>
+      ) : null}
+
+      {/* 页签 ②：适配器默认模型 */}
+      {view.tab === "adapters" ? (
+        <AdapterDefaultsPanel
+          capability={view.sub === "audio" ? "audioInput" : "vision"}
+          models={modelOptions}
+          selected={adapterModels(view.sub === "audio" ? "audioInput" : "vision")}
+          onChange={(models) => setAdapterModels(view.sub === "audio" ? "audioInput" : "vision", models)}
+          onEditScore={openScoreEditor}
+          scoreFor={capabilityScoresFor}
+          shieldedProviderSet={shieldedProviderSet}
+          latestReachability={latestReachability}
+        />
+      ) : null}
+
+      {/* 页签 ③：按分数生成组合 */}
+      {view.tab === "combos" ? (
+        <CollapsibleCard
+          title={translate("Generate Combos by Score")}
+          icon="auto_awesome"
+          description={translate("Two tiers by composite score: Quick 70–79 and Advanced 80+; Auto accepts both. Models below 70 never enter a combo. Preview never writes until you create or update.")}
+        >
+          <div className="space-y-3">
+            <div className="grid gap-3 sm:grid-cols-2">
+              <Field label={translate("Score dimension")} hint={translate("Only the composite score is used. Image and audio defaults are configured in Adapter Default Models below.")}>
+                <div aria-label={translate("Score dimension")} className="flex h-9 items-center rounded-lg border border-border bg-surface-2/40 px-3 text-xs font-medium text-text-main">
+                  {translate("Composite (overall)")}
+                </div>
+              </Field>
+              <Field label={translate("New combo name")} hint={translate("Auto-generated when empty")}>
+                <input
+                  className={inputClassName}
+                  value={comboName}
+                  disabled={comboTarget === "update"}
+                  placeholder={translate("Auto-generate when empty")}
+                  onChange={(event) => {
+                    const value = event.target.value;
+                    setNameManuallyEdited(true);
+                    setComboName(value);
+                    setPreview((current) => current ? { ...current, name: value, nameError: null } : current);
+                  }}
+                />
+              </Field>
+            </div>
+            <div className="grid gap-3 sm:grid-cols-2">
+              <Field label={translate("Generate target")}>
+                <select
+                  className={inputClassName}
+                  value={comboTarget}
+                  onChange={(event) => {
+                    setComboTarget(event.target.value);
+                    setTargetComboId("");
+                    clearPreview();
+                  }}
+                >
+                  <option value="create">{translate("Create as new combo")}</option>
+                  <option value="update">{translate("Update existing combo")}</option>
+                </select>
+              </Field>
+              {comboTarget === "update" ? (
+                <Field label={translate("Target combo to update")} hint={translate("Members of the selected combo will be overwritten by this preview; name and other settings stay unchanged. Only text/general combos are listed.")}>
+                  <select
+                    className={inputClassName}
+                    value={targetComboId}
+                    onChange={(event) => {
+                      setTargetComboId(event.target.value);
+                      clearPreview();
+                    }}
+                  >
+                    <option value="">{translate("Select a combo")}</option>
+                    {targetComboOptions.map((combo) => (
+                      <option key={combo.id} value={combo.id}>{combo.name} ({combo.models?.length || 0})</option>
+                    ))}
+                    {targetCombo && targetComboIsMedia ? (
+                      <option value={targetCombo.id}>{targetCombo.name} ({targetCombo.models?.length || 0}) · {translate("Media combo, not updatable")}</option>
+                    ) : null}
+                  </select>
+                </Field>
+              ) : null}
+            </div>
+            {comboTarget === "update" && targetCombo ? (
+              targetComboIsMedia ? (
+                <div className="rounded-xl border border-red-500/20 bg-red-500/5 px-3 py-2 text-[11px] leading-5 text-red-600 dark:text-red-400">
+                  {translate("This combo is marked as a media combo (image/audio/video or another non-text kind), so Model Tools cannot overwrite it. Choose a text/general combo.")}
+                </div>
+              ) : (
+                <div className="rounded-xl border border-brand-500/20 bg-brand-500/5 px-3 py-2 text-[11px] leading-5 text-brand-700 dark:text-brand-300">
+                  {translate("Will update")}: <span className="font-medium">{targetCombo.name}</span> · {targetCombo.models?.length || 0} {translate("models")}
+                </div>
+              )
+            ) : null}
+            <div className="grid gap-3 sm:grid-cols-2">
+              <Field label={translate("Max models per provider")} hint={translate("Includes the provider representative; auto-expands max total models when raised high")}>
+                <input
+                  type="number"
+                  min="1"
+                  max="100"
+                  className={inputClassName}
+                  value={comboMaxPerProvider}
+                  onChange={(event) => {
+                    const nextProvider = event.target.value;
+                    const providerNum = Number(nextProvider);
+                    const totalNum = Number(comboMaxTotal);
+                    if (Number.isFinite(providerNum) && providerNum > 0 && (!Number.isFinite(totalNum) || totalNum < providerNum)) {
+                      setComboMaxTotal(String(providerNum));
+                    }
+                    setComboMaxPerProvider(nextProvider);
+                    clearPreview();
+                  }}
+                />
+              </Field>
+              <Field label={translate("Max total models")} hint={translate("Hard cap on combo members")}>
+                <input
+                  type="number"
+                  min="1"
+                  max="100"
+                  className={inputClassName}
+                  value={comboMaxTotal}
+                  onChange={(event) => {
+                    setComboMaxTotal(event.target.value);
+                    clearPreview();
+                  }}
+                />
+              </Field>
+            </div>
+            <Field label={translate("Candidate model scope")}>
+              <select
+                className={inputClassName}
+                value={workbenchSource}
+                onChange={(event) => {
+                  setWorkbenchSource(event.target.value);
+                  clearPreview();
+                }}
+              >
+                <option value="authorized">{translate("Members of authorized combos")}</option>
+                <option value="selected">{translate("Manually selected models")}</option>
+              </select>
+            </Field>
+            {workbenchSource === "selected" ? (
+              <ModelPicker
+                onEditScore={openScoreEditor}
+                models={modelOptions}
+                selected={workbenchModels}
+                maxPerProvider={comboProviderLimit}
+                onChange={(next) => {
+                  setWorkbenchModels(next);
+                  clearPreview();
+                }}
+              />
+            ) : authorizedComboNames.length ? (
+              <div className="rounded-xl border border-border-subtle bg-surface-2/40 px-3 py-2.5 text-[11px] leading-5 text-text-muted">
+                {translate("Uses the most recently saved")} {authorizedComboNames.length} {translate("authorized combos")}: {authorizedComboNames.join(", ")}
+              </div>
+            ) : (
+              <div className="rounded-xl border border-amber-500/20 bg-amber-500/5 px-3 py-2.5 text-[11px] leading-5 text-amber-700 dark:text-amber-400">
+                {translate("No combo is authorized yet. Grant access in Basic settings.")}
+              </div>
+            )}
+
+            <div className="rounded-xl border border-border-subtle bg-surface-2/40 p-3">
+              <p className="mb-2 text-[11px] font-medium text-text-muted">{translate("Choose a tier:")}</p>
+              <div className="grid gap-2 sm:grid-cols-3">
+                {[
+                  { value: "fast", label: translate("Quick tier (70–79)") },
+                  { value: "advanced", label: translate("Advanced tier (80+)") },
+                  { value: "auto", label: translate("Auto tier (70+)") },
+                ].map((option) => (
+                  <button
+                    key={option.value}
+                    type="button"
+                    disabled={busy === "preview"}
+                    aria-pressed={scoreTier === option.value}
+                    className={`rounded-lg border bg-surface px-3 py-2 text-left text-xs transition hover:border-brand-500/50 hover:bg-brand-500/5 disabled:opacity-50 ${scoreTier === option.value ? "border-brand-500/60 ring-1 ring-brand-500/30" : "border-border"}`}
+                    onClick={() => {
+                      setMemberPolicy("2");
+                      generatePreview(option.value);
+                    }}
+                  >
+                    <div className="font-medium text-text-main">{option.label}</div>
+                  </button>
+                ))}
+              </div>
+            </div>
+
+            {preview ? (
+              <div className="space-y-3 rounded-xl border border-border-subtle p-3 text-xs" data-preview-list>
+                {preview.nameError ? <div className="rounded-lg bg-red-500/10 px-2.5 py-2 text-red-600">{preview.nameError}</div> : null}
+                <div className="flex flex-wrap items-center gap-2 text-text-muted">
+                  <Badge tone={preview.models?.length ? "green" : "red"}>{preview.models?.length || 0} {translate("selected models")}</Badge>
+                  {preview.selectionPolicy ? <Badge tone="brand">{preview.selectionPolicy.providerCount} {translate("providers")}</Badge> : null}
+                  {preview.selectionPolicy ? <Badge tone="amber">{translate("Decision cost")} {translate({ low: "Low cost", medium: "Medium cost", high: "High cost" }[preview.selectionPolicy.decisionCostLevel]) || translate("Unknown")}</Badge> : null}
+                  <button type="button" className="ml-auto text-[11px] text-brand-500 hover:underline" onClick={() => setActiveView("logs", "generation")}>
+                    {translate("View logs")}
+                  </button>
+                </div>
+                {preview.selectionPolicy?.note ? (
+                  <div className="rounded-lg bg-brand-500/10 px-2.5 py-2 text-[11px] leading-5 text-brand-700 dark:text-brand-300">
+                    {translate(preview.selectionPolicy.note)}
+                  </div>
+                ) : null}
+                <p className="text-[10px] leading-4 text-text-muted">{translate("Click a column header to sort candidates; score ties keep their original order. Generated combos always follow sort value from high to low.")}</p>
+                <div className="flex flex-wrap items-center gap-1.5" role="group" aria-label={translate("Sort candidates")}>
+                  <span className="mr-1 text-[10px] text-text-muted">{translate("Sort candidates")}</span>
+                  {[
+                    { key: "score", label: "Score" },
+                    { key: "provider", label: "Provider" },
+                    { key: "model", label: "Model" },
+                  ].map((column) => {
+                    const active = candidateSort.key === column.key;
+                    return (
+                      <button
+                        key={column.key}
+                        type="button"
+                        aria-pressed={active}
+                        title={active ? (candidateSort.direction === "asc" ? translate("Ascending") : translate("Descending")) : translate(column.label)}
+                        className={`inline-flex items-center gap-1 rounded-md border px-2 py-1 text-[10px] transition ${active ? "border-brand-500/40 bg-brand-500/10 text-brand-600 dark:text-brand-300" : "border-border bg-surface text-text-muted hover:text-text-main"}`}
+                        onClick={() => setCandidateSort((current) => nextSortState(current, column.key))}
+                      >
+                        {translate(column.label)}
+                        <span aria-hidden="true">{active ? (candidateSort.direction === "asc" ? "▲" : "▼") : "↕"}</span>
+                      </button>
+                    );
+                  })}
+                </div>
+                <p className="text-[10px] leading-4 text-text-muted">{translateTemplate("Each provider allows at most {limit} models in this list; select all keeps extra models unselected.", { limit: comboProviderLimit })}</p>
+                <GroupedModelGrid
+                  items={previewReasonsSorted.map((reason) => ({
+                    ...reason,
+                    provider: reason.provider || String(reason.model || "").split("/")[0] || "—",
+                  }))}
+                  emptyText={translate("No models match the current tier; adjust the tier or candidate scope.")}
+                  sortGroups={() => 0}
+                  renderGroupSelect={(provider, list) => (
+                    <ProviderTriState
+                      provider={provider}
+                      ids={list.map((reason) => reason.model)}
+                      selected={preview.models || []}
+                      onChange={(next) => updatePreviewModels(() => next)}
+                      limit={comboProviderLimit}
+                    />
+                  )}
+                  renderGroupHeader={(provider) => {
+                    const total = providerQuotaTotal(provider);
+                    return total != null ? (
+                      <span className="rounded-full border border-brand-500/20 bg-brand-500/5 px-1.5 py-0.5 tabular-nums text-[10px] text-brand-700 dark:text-brand-300" title={translate("Provider quota total from the quota tracker")}>
+                        {translate("Quota")} {total.toLocaleString()}
+                      </span>
+                    ) : null;
+                  }}
+                  renderItem={(reason) => {
+                    const selected = reason.selected !== false && preview.models?.includes(reason.model);
+                    const leaf = reason.leafName || String(reason.model).split("/").slice(1).join("/") || reason.model;
+                    const capabilityScore = reason.score ?? DEFAULT_SORT_VALUE;
+                    const sortValue = Math.round(resolveSortValue(reason));
+                    return (
+                      <div key={reason.model} className={`rounded-lg border p-2 text-[11px] text-text-main ${selected ? "border-brand-500/20 bg-brand-500/5" : "border-border-subtle bg-surface-2/30 opacity-75"}`}>
+                        <div className="flex items-center gap-2">
+                          <input
+                            type="number"
+                            min="0"
+                            step="1"
+                            aria-label={translate("Sort value")}
+                            title={translate("Sort value (ascending; smaller numbers rank first; ties keep the original order)")}
+                            value={previewSortValues[reason.model] ?? sortValue}
+                            onChange={(event) => {
+                              const raw = event.target.value;
+                              setPreviewSortValues((current) => {
+                                const next = { ...current };
+                                if (raw === "") delete next[reason.model];
+                                else next[reason.model] = raw;
+                                return next;
+                              });
+                            }}
+                            className="h-6 w-10 shrink-0 rounded border border-border bg-surface px-1 text-center text-[10px] tabular-nums text-text-main"
+                          />
+                          <input type="checkbox" className="size-3.5 shrink-0 accent-brand-500" checked={selected} onChange={() => togglePreviewModel(reason.model)} />
+                          <span className="min-w-0 flex-1">
+                            <span className="flex items-center gap-1.5">
+                              <span className="truncate font-medium" title={reason.model}>{leaf}</span>
+                              <Badge tone={capabilityScore >= 80 ? "green" : capabilityScore >= 60 ? "brand" : "amber"}>{translate("Score")} {Math.round(capabilityScore)}</Badge>
+                              <Badge tone={selected ? "green" : "neutral"}>{selected ? translate("Included") : translate("Not included")}</Badge>
+                            </span>
+                            <span className="block truncate text-[10px] text-text-muted" title={reason.model}>{reason.model}</span>
+                          </span>
+                        </div>
+                        {reason.skills?.length ? (
+                          <div className="mt-1 flex flex-wrap gap-1">
+                            {reason.skills.map((skill) => (
+                              <span key={`${skill.capability}-${skill.level}`} className="rounded bg-surface-3 px-1.5 py-0.5 text-[10px] text-text-muted">
+                                {translate({ text: "Text", code: "Code", tool: "Tool calls", structured: "Structured", vision: "Vision", audio: "Audio", pdf: "PDF", video: "Video" }[skill.capability]) || skill.capability} · {translate({ verified: "Verified probe", reused: "Shared from same leaf", catalog: "Catalog support", assessment: "Assessment reference" }[skill.level]) || skill.level}
+                              </span>
+                            ))}
+                          </div>
+                        ) : null}
+                        {reason.selectionReason ? <div className="mt-1 text-[10px] leading-4 text-text-muted">{reason.selectionReason}</div> : null}
+                      </div>
+                    );
+                  }}
+                />
+                {comboTarget === "update" ? (
+                  <Button
+                    fullWidth
+                    loading={busy === "update-combo"}
+                    disabled={!preview.models?.length || !targetCombo || targetComboIsMedia}
+                    onClick={updateExistingCombo}
+                  >
+                    {targetCombo ? translateTemplate("Update combo {name}", { name: targetCombo.name }) : translate("Select a combo")}
+                  </Button>
+                ) : (
+                  <Button fullWidth loading={busy === "create-combo"} disabled={!preview.models?.length || !!preview.nameError} onClick={createCombo}>
+                    {preview.name?.trim() ? translate("Create as new combo") : translate("Create with auto name")}
+                  </Button>
+                )}
+              </div>
+            ) : (
+              <div className="rounded-xl border border-dashed border-border px-4 py-6 text-center text-xs leading-5 text-text-muted">
+                {translate('Preview is generated after choosing a tier. It never writes to the database until you click "Create".')}
+              </div>
+            )}
+          </div>
+        </CollapsibleCard>
+      ) : null}
+
+      {/* 页签 ④：日志 */}
+      {view.tab === "logs" && view.sub === "reachability" ? (
+        <ReachabilityLogsPanel
+          runs={runs}
+          statusFilter={logStatusFilter}
+          onStatusFilter={setLogStatusFilter}
+          openRunId={logRunId}
+          detail={logDetail}
+          detailLoading={logDetailLoading}
+          onOpen={openLogDetail}
+          onResume={resumeEvaluationRun}
+          onCancel={cancelEvaluationTask}
+          onDelete={deleteRun}
+          onClear={() => clearRuns("evaluation")}
+          busy={busy}
+        />
+      ) : null}
+
+      {view.tab === "logs" && view.sub === "generation" ? (
+        <ComboGenerationLogsPanel
+          runs={generationRuns}
+          tierFilter={logTierFilter}
+          onTierFilter={setLogTierFilter}
+          openRunId={logRunId}
+          onOpen={(runId) => { setLogRunId(runId); setLogDetail(null); }}
+          onDelete={deleteRun}
+          onClear={() => clearRuns("generation")}
+        />
+      ) : null}
+
+      {/* 评分编辑弹窗 */}
+      <Modal
+        isOpen={Boolean(scoreEditor)}
+        onClose={() => setScoreEditor(null)}
+        title={translate("Edit model scores")}
+        size="sm"
+        footer={
+          <div className="flex w-full items-center justify-between gap-2">
+            <Button size="sm" variant="ghost" onClick={resetModelScore} disabled={busy === "score"}>{translate("Reset to defaults")}</Button>
+            <div className="flex gap-2">
+              <Button size="sm" variant="ghost" onClick={() => setScoreEditor(null)}>{translate("Cancel")}</Button>
+              <Button size="sm" icon="save" onClick={saveScoreEditor} loading={busy === "score"}>{translate("Save scores")}</Button>
+            </div>
+          </div>
+        }
+      >
+        {scoreEditor ? (
+          <div className="space-y-3 text-xs">
+            <p className="break-all font-medium text-text-main">{scoreEditor.modelId}</p>
+            <p className="text-text-muted">{translate("Scores are stored in optimizer settings and override assessment records and built-in defaults. Leave a field empty to keep the existing value.")}</p>
+            {[["composite", translate("Composite score")], ["vision", translate("Vision score")], ["audio", translate("Audio score")]].map(([key, label]) => (
+              <label key={key} className="block">
+                <span className="mb-1 block text-[11px] text-text-muted">{label}</span>
+                <input
+                  type="number"
+                  min="0"
+                  max="100"
+                  step="1"
+                  aria-label={label}
+                  value={scoreEditor[key]}
+                  onChange={(event) => setScoreEditor((current) => ({ ...current, [key]: event.target.value }))}
+                  className={`${inputClassName} h-9 text-sm`}
+                />
+              </label>
+            ))}
+            {scoreEditor.error ? <p className="break-words text-red-500">{scoreEditor.error}</p> : null}
+          </div>
+        ) : null}
+      </Modal>
+
+      {/* 未保存提示栏 */}
+      {dirty ? (
+        <div className="fixed inset-x-4 bottom-4 z-40 mx-auto flex max-w-xl items-center justify-between gap-3 rounded-2xl border border-border bg-surface/95 px-3 py-2.5 shadow-[0_12px_40px_rgba(0,0,0,0.18)] backdrop-blur-md lg:left-auto lg:right-8 lg:mx-0 lg:w-[520px]">
+          <div className="flex min-w-0 items-center gap-2 text-xs">
+            <span className="flex size-7 shrink-0 items-center justify-center rounded-full bg-amber-500/10 text-amber-600">
+              <span className="material-symbols-outlined text-[17px]">edit_note</span>
+            </span>
+            <div className="min-w-0">
+              <div className="font-medium text-text-main">{translate("Unsaved changes")}</div>
+              <div className="truncate text-[11px] text-text-muted">{translate("Changes take effect immediately after saving; unsaved content does not affect request routing.")}</div>
+            </div>
+          </div>
+          <div className="flex shrink-0 items-center gap-2">
+            <Button size="sm" variant="ghost" onClick={discardChanges} disabled={busy === "save"}>{translate("Revert")}</Button>
+            <Button size="sm" icon="save" loading={busy === "save"} onClick={saveSettings}>{translate("Save changes")}</Button>
+          </div>
+        </div>
+      ) : null}
+
+      <ConfirmModal
+        isOpen={Boolean(confirmDialog)}
+        onClose={() => settleConfirm(false)}
+        onConfirm={() => settleConfirm(true)}
+        title={confirmDialog?.title || translate("Confirm")}
+        message={confirmDialog?.message || ""}
+        confirmText={confirmDialog?.confirmText || translate("Confirm")}
+        cancelText={translate("Cancel")}
+        variant={confirmDialog?.variant || "primary"}
+      />
+    </div>
+  );
+}
+
+// 适配器默认模型面板：候选来自内置基础评分表。
+function AdapterDefaultsPanel({ capability, models, selected, onChange, onEditScore, scoreFor, shieldedProviderSet, latestReachability }) {
+  const [query, setQuery] = useState("");
+  const keyword = query.trim().toLowerCase();
+  // 探针明确失败才算不可达。
+  const isUnreachable = (modelId) => {
+    const assessment = latestReachability.get(modelId);
+    if (!assessment) return false;
+    const status = String(assessment.status || "").toLowerCase();
+    return status === "fail" || status === "failed" || status === "error" || status === "unsupported";
+  };
+  const candidates = useMemo(() => models
+    .map((model) => ({
+      id: model.id,
+      provider: model.provider || "",
+      score: scoreFor(model.id, model.provider || "")[capability === "audioInput" ? "audio" : "vision"],
+      unreachable: isUnreachable(model.id),
+    }))
+    .filter((candidate) => !shieldedProviderSet.has(canonicalProviderId(String(candidate.provider))))
+    .filter((candidate) => candidate.score != null && candidate.score >= 50)
+    .sort((a, b) => b.score - a.score)
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  , [models, capability, scoreFor, shieldedProviderSet, latestReachability]);
+  const filtered = useMemo(() => candidates.filter((candidate) => !keyword
+    || candidate.id.toLowerCase().includes(keyword)
+    || providerDisplayName(candidate.provider).toLowerCase().includes(keyword)), [candidates, keyword]);
+  const selectableIds = filtered.filter((candidate) => !candidate.unreachable).map((candidate) => candidate.id);
+  const toggle = (modelId) => {
+    onChange(selected.includes(modelId) ? selected.filter((id) => id !== modelId) : [...selected, modelId]);
+  };
+  const emptyText = translate("No built-in high-score candidates. Adjust scores or choose a model with a higher base score.");
+  return (
+    <CollapsibleCard
+      title={translate(capability === "audioInput" ? "Audio adapter" : "Vision adapter")}
+      icon="tune"
+      description={translate("Configure default model pools for vision and audio adapters. Candidates come from the built-in base score table.")}
+      action={<Badge tone="brand">{selected.length} {translate("defaults")}</Badge>}
+    >
+      <div className="mb-2 flex flex-col gap-2 sm:flex-row sm:items-center">
+        <input
+          type="search"
+          value={query}
+          onChange={(event) => setQuery(event.target.value)}
+          placeholder={translate("Search candidate models")}
+          aria-label={translate("Search candidate models")}
+          className={`${inputClassName} h-8 text-xs sm:max-w-xs`}
+        />
+        <div className="flex items-center gap-2 text-[11px] sm:ml-auto">
+          <button type="button" className="text-brand-500 hover:underline disabled:opacity-40" disabled={!selectableIds.length} onClick={() => onChange([...new Set([...selected, ...selectableIds])])}>
+            {translate("Select all")}
+          </button>
+          <span className="text-border">|</span>
+          <button type="button" className="text-text-muted hover:text-text-main disabled:opacity-40" disabled={!selected.length} onClick={() => onChange([])}>
+            {translate("Deselect all")}
+          </button>
+        </div>
+      </div>
+      {selected.length ? (
+        <div className="mb-2 flex flex-wrap gap-1">
+          {selected.map((modelId) => (
+            <span key={modelId} className="inline-flex items-center gap-1 rounded-full border border-border bg-surface px-2 py-0.5 text-[11px] text-text-main">
+              {modelId}
+              <button type="button" className="text-text-muted hover:text-red-500" onClick={() => toggle(modelId)}>×</button>
+            </span>
+          ))}
+        </div>
+      ) : (
+        <div className="mb-2 text-[11px] text-text-muted">{translate("No defaults yet; pick from the list below.")}</div>
+      )}
+      <GroupedModelGrid
+        items={filtered}
+        emptyText={candidates.length ? translate("No candidates match this capability.") : emptyText}
+        renderItem={(candidate) => {
+          const checked = selected.includes(candidate.id);
+          const leaf = candidate.id.split("/").slice(1).join("/") || candidate.id;
+          return (
+            <label key={candidate.id} className={`flex items-center gap-2 rounded-lg border px-2 py-1.5 text-[11px] ${candidate.unreachable ? "cursor-not-allowed border-border-subtle bg-surface-2/40 opacity-50" : "cursor-pointer " + (checked ? "border-brand-500/40 bg-brand-500/5" : "border-border-subtle bg-surface")}`}>
+              <input type="checkbox" className="size-3.5 shrink-0 accent-brand-500" checked={checked} disabled={candidate.unreachable} onChange={() => toggle(candidate.id)} />
+              <span className="min-w-0 flex-1">
+                <span className="flex items-center gap-1.5">
+                  <span className="truncate font-medium text-text-main" title={candidate.unreachable ? translate("Probe confirmed unreachable; greyed out and not selectable") : candidate.id}>{leaf}</span>
+                  <ScoreBadge score={candidate.score} onEdit={() => onEditScore(candidate.id, candidate.provider)} />
+                </span>
+                <span className="block truncate text-[10px] text-text-muted" title={candidate.id}>{candidate.unreachable ? translate("Unreachable") : candidate.id}</span>
+              </span>
+            </label>
+          );
+        }}
+      />
+    </CollapsibleCard>
+  );
+}
+
+// 可达性测试日志。
+function ReachabilityLogsPanel({ runs, statusFilter, onStatusFilter, openRunId, detail, detailLoading, onOpen, onResume, onCancel, onDelete, onClear, busy }) {
+  const filtered = useMemo(() => runs.filter((run) => !statusFilter || run.status === statusFilter), [runs, statusFilter]);
+  const statuses = [
+    { value: "", label: "All statuses" },
+    { value: "running", label: "Running" },
+    { value: "completed", label: "Completed" },
+    { value: "failed", label: "Failed" },
+    { value: "interrupted", label: "Interrupted" },
+  ];
+  return (
+    <CollapsibleCard
+      title={translate("Reachability Logs")}
+      icon="fact_check"
+      description={translate("Capability probe runs with per-model results, status and latency.")}
+      action={runs.length ? <Button size="sm" variant="outline" icon="delete_sweep" onClick={onClear}>{translate("Clear logs")}</Button> : null}
+    >
+      <div className="mb-3 flex flex-wrap items-center gap-2 text-[11px]">
+        <label className="flex items-center gap-1.5 text-text-muted">
+          {translate("Filter by status")}
+          <select className="h-8 rounded-lg border border-border bg-surface px-2 text-xs text-text-main" value={statusFilter} onChange={(event) => onStatusFilter(event.target.value)}>
+            {statuses.map((item) => <option key={item.value} value={item.value}>{translate(item.label)}</option>)}
+          </select>
+        </label>
+        <span className="text-text-muted">{translate("Retention")}: 50</span>
+      </div>
+      {!filtered.length ? (
+        <div className="rounded-xl border border-dashed border-border px-4 py-6 text-center text-xs text-text-muted">{translate("No reachability logs yet")}</div>
+      ) : (
+        <ul className="space-y-2">
+          {filtered.map((run) => {
+            const task = evaluationTaskFromRun(run);
+            const status = RUN_STATUS[run.status] || { label: run.status, tone: "neutral" };
+            const trigger = run.stats?.mode === "all" ? "Probe all models" : "Evaluate selected models";
+            const open = openRunId === run.id;
+            return (
+              <li key={run.id} className="rounded-xl border border-border-subtle bg-surface-2/30 p-3 text-[11px]">
+                <div className="flex flex-wrap items-center gap-2">
+                  <Badge tone={status.tone} dot>{translate(status.label)}</Badge>
+                  <span className="font-medium text-text-main">{translate(trigger)}</span>
+                  <span className="tabular-nums text-text-muted">{task.done}/{task.total}</span>
+                  {task.failed ? <span className="text-red-500">{translate("Failed")} {task.failed}</span> : null}
+                  <span className="tabular-nums text-text-muted">{formatTime(run.startedAt)}</span>
+                  <span className="text-text-muted">{translate("Duration")} {formatDuration(run.startedAt, run.finishedAt)}</span>
+                  <div className="ml-auto flex items-center gap-2">
+                    <button type="button" className="text-brand-500 hover:underline" onClick={() => (open ? onOpen("") : onOpen(run.id))}>
+                      {open ? translate("Hide details") : translate("Run details")}
+                    </button>
+                    {run.status === "running" ? <button type="button" className="text-text-muted hover:text-text-main" onClick={() => onCancel(run)}>{translate("Cancel")}</button> : null}
+                    {run.status !== "running" && Array.isArray(run.stats?.pending) && run.stats.pending.length ? (
+                      <button type="button" className="text-brand-500 hover:underline disabled:opacity-40" disabled={Boolean(busy)} onClick={() => onResume(run)}>{translate("Continue unfinished models")}</button>
+                    ) : null}
+                    <button type="button" className="text-text-muted hover:text-red-500" onClick={() => onDelete(run.id)}>{translate("Delete log")}</button>
+                  </div>
+                </div>
+                <div className="mt-1 flex flex-wrap items-center gap-3 text-[10px] text-text-muted">
+                  <span>{translate("Run ID:")} {run.id}</span>
+                  <button
+                    type="button"
+                    className="text-brand-500 hover:underline"
+                    onClick={() => {
+                      if (navigator?.clipboard?.writeText) navigator.clipboard.writeText(run.id).catch(() => {});
+                    }}
+                  >
+                    {translate("Copy run ID")}
+                  </button>
+                  {run.stats?.stoppedReason ? <span className="text-amber-600">{run.stats.stoppedReason}</span> : null}
+                </div>
+                {open ? (
+                  <div className="mt-2 space-y-1">
+                    {detailLoading ? <div className="text-text-muted">{translate("Loading optimizer status…")}</div> : null}
+                    {!detailLoading && Array.isArray(detail) && detail.length ? detail.map((assessment) => {
+                      const meta = probeStatusMeta(assessment.status);
+                      return (
+                        <div key={`${assessment.model}-${assessment.capability}-${assessment.assessedAt}`} className="flex flex-wrap items-center gap-2 rounded-lg border border-border-subtle bg-surface px-2 py-1">
+                          <span className="min-w-0 flex-1 truncate font-mono text-[10px] text-text-main" title={assessment.model}>{assessment.model}</span>
+                          <span className="text-[10px] text-text-muted">{assessment.capability}</span>
+                          <span className={`text-[10px] font-medium ${meta.tone}`}>{meta.emoji} {meta.label}</span>
+                          <span className="tabular-nums text-[10px] text-text-muted">{assessment.latencyMs ?? "—"} ms</span>
+                          {assessment.errorCategory ? <span className="text-[10px] text-red-500">{assessment.errorCategory}</span> : null}
+                        </div>
+                      );
+                    }) : null}
+                    {!detailLoading && (!Array.isArray(detail) || !detail.length) ? <div className="text-text-muted">{translate("No reachability logs yet")}</div> : null}
+                  </div>
+                ) : null}
+              </li>
+            );
+          })}
+        </ul>
+      )}
+    </CollapsibleCard>
+  );
+}
+
+// 组合生成日志。
+function ComboGenerationLogsPanel({ runs, tierFilter, onTierFilter, openRunId, onOpen, onDelete, onClear }) {
+  const filtered = useMemo(() => runs.filter((run) => !tierFilter || run.stats?.tier === tierFilter), [runs, tierFilter]);
+  const outcomeLabel = (outcome) => ({
+    preview: "Preview",
+    created: "Combo created",
+    updated: "Combo updated",
+    failed: "Failed",
+  }[outcome] || outcome);
+  return (
+    <CollapsibleCard
+      title={translate("Combo Generation Logs")}
+      icon="auto_awesome"
+      description={translate("Generate combo decision logs for tier filtering, shielded providers, exclusions and final members.")}
+      action={runs.length ? <Button size="sm" variant="outline" icon="delete_sweep" onClick={onClear}>{translate("Clear logs")}</Button> : null}
+    >
+      <div className="mb-3 flex flex-wrap items-center gap-2 text-[11px]">
+        <label className="flex items-center gap-1.5 text-text-muted">
+          {translate("Filter by tier")}
+          <select className="h-8 rounded-lg border border-border bg-surface px-2 text-xs text-text-main" value={tierFilter} onChange={(event) => onTierFilter(event.target.value)}>
+            <option value="">{translate("All tiers")}</option>
+            <option value="fast">{translate("Quick tier (70–79)")}</option>
+            <option value="advanced">{translate("Advanced tier (80+)")}</option>
+            <option value="auto">{translate("Auto tier (70+)")}</option>
+          </select>
+        </label>
+        <span className="text-text-muted">{translate("Retention")}: 50</span>
+      </div>
+      {!filtered.length ? (
+        <div className="rounded-xl border border-dashed border-border px-4 py-6 text-center text-xs text-text-muted">{translate("No generation logs yet. Generate a preview in Generate Combos by Score.")}</div>
+      ) : (
+        <ul className="space-y-2">
+          {filtered.map((run) => {
+            const stats = run.stats && typeof run.stats === "object" ? run.stats : {};
+            const status = RUN_STATUS[run.status] || { label: run.status, tone: "neutral" };
+            const open = openRunId === run.id;
+            const tierLabel = { fast: "Quick tier (70–79)", advanced: "Advanced tier (80+)", auto: "Auto tier (70+)" }[stats.tier] || stats.tier || "—";
+            return (
+              <li key={run.id} className="rounded-xl border border-border-subtle bg-surface-2/30 p-3 text-[11px]">
+                <div className="flex flex-wrap items-center gap-2">
+                  <Badge tone={status.tone} dot>{translate(status.label)}</Badge>
+                  <span className="font-medium text-text-main">{translate("Tier")}: {translate(tierLabel)}</span>
+                  <span className="text-text-muted">{translate("Generated at")} {formatTime(run.startedAt)}</span>
+                  <div className="ml-auto flex items-center gap-2">
+                    <button type="button" className="text-brand-500 hover:underline" onClick={() => onOpen(open ? "" : run.id)}>
+                      {open ? translate("Hide details") : translate("Run details")}
+                    </button>
+                    <button type="button" className="text-text-muted hover:text-red-500" onClick={() => onDelete(run.id)}>{translate("Delete log")}</button>
+                  </div>
+                </div>
+                <div className="mt-1 flex flex-wrap items-center gap-3 text-[10px] text-text-muted">
+                  <span>{stats.candidateCount ?? 0} {translate("models")}</span>
+                  <span>{translate("Excluded models")}: {Array.isArray(stats.excluded) ? stats.excluded.length : 0}</span>
+                  <span>{translate("Final models")}: {Array.isArray(stats.selectedModels) ? stats.selectedModels.length : 0}</span>
+                  <span>{translate("Run ID:")} {run.id}</span>
+                  <button
+                    type="button"
+                    className="text-brand-500 hover:underline"
+                    onClick={() => {
+                      if (navigator?.clipboard?.writeText) navigator.clipboard.writeText(run.id).catch(() => {});
+                    }}
+                  >
+                    {translate("Copy run ID")}
+                  </button>
+                </div>
+                {open ? (
+                  <div className="mt-2 space-y-1 text-[10px]">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <Badge tone={stats.outcome?.status === "failed" ? "red" : "green"}>{translate(outcomeLabel(stats.outcome?.status || (run.status === "failed" ? "failed" : "preview")))}</Badge>
+                      {stats.name ? <span className="text-text-muted">{stats.name}</span> : null}
+                    </div>
+                    {Array.isArray(stats.selectedModels) && stats.selectedModels.length ? (
+                      <div className="break-all text-text-main">{translate("Final models")}: {stats.selectedModels.join(", ")}</div>
+                    ) : null}
+                    {Array.isArray(stats.excluded) && stats.excluded.length ? (
+                      <div className="break-all text-text-muted">
+                        {translate("Excluded models")}: {stats.excluded.map((item) => `${item.model} (${item.reason})`).join(", ")}
+                      </div>
+                    ) : null}
+                    {run.error ? <div className="text-red-500">{run.error}</div> : null}
+                  </div>
+                ) : null}
+              </li>
+            );
+          })}
+        </ul>
+      )}
+    </CollapsibleCard>
+  );
+}
