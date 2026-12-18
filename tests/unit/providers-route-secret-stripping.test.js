@@ -219,6 +219,7 @@ describe("TeleAgent credential stripping", () => {
         deviceId: "abcdef123456",
         installId: "11111111-2222-4333-8444-555555555555",
         appVersion: "3.0.1",
+        gatewayApiKey: "gateway-secret-123",
       },
     });
 
@@ -228,11 +229,13 @@ describe("TeleAgent credential stripping", () => {
     expect(conn.hasTeleagentPortal).toBe(true);
     expect(conn.providerSpecificData?.portalToken).toBeUndefined();
     expect(conn.providerSpecificData?.operToken).toBeUndefined();
+    expect(conn.providerSpecificData?.gatewayApiKey).toBeUndefined();
     expect(conn.providerSpecificData?.portalUserId).toBe("portal-user-123");
     expect(conn.accessToken).toBeUndefined();
     const dump = JSON.stringify(conn);
     expect(dump).not.toContain(portalToken);
     expect(dump).not.toContain("oper-secret-value");
+    expect(dump).not.toContain("gateway-secret-123");
     expect(dump).not.toContain(ssoToken);
   });
 

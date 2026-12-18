@@ -43,6 +43,9 @@ export default function TeleagentConnectModal({ isOpen, onClose, onConnected }) 
   const [capture, setCapture] = useState(null);
   const [paste, setPaste] = useState("");
   const [preview, setPreview] = useState(null);
+  const [gatewayKey, setGatewayKey] = useState("");
+  const [gatewaySource, setGatewaySource] = useState("");
+  const [gatewayError, setGatewayError] = useState("");
   const [inShell] = useState(() => typeof window !== "undefined" && !!window.sessionPool?.login);
   const [isLocal] = useState(() => typeof window !== "undefined"
     && /^(localhost|127\.0\.0\.1|\[::1\])$/i.test(window.location.hostname));
@@ -68,6 +71,15 @@ export default function TeleagentConnectModal({ isOpen, onClose, onConnected }) 
       .then((r) => r.json())
       .then((j) => { if (j?.ot) setCapture(j); })
       .catch(() => {});
+    fetch("/api/oauth/teleagent/gateway-key")
+      .then((r) => r.json())
+      .then((j) => {
+        if (j?.found && j.apiKey) {
+          setGatewayKey(j.apiKey);
+          setGatewaySource(j.source || "本机客户端");
+        }
+      })
+      .catch(() => {});
     return cleanup;
   }, [isOpen]);
 
@@ -75,6 +87,16 @@ export default function TeleagentConnectModal({ isOpen, onClose, onConnected }) 
     cleanup();
     setResult(connection);
     setBusy(false);
+    if (gatewayKey.trim() && connection?.id) {
+      fetch("/api/oauth/teleagent/gateway-key", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ connectionId: connection.id, apiKey: gatewayKey.trim() }),
+      })
+        .then((r) => r.json().then((j) => ({ ok: r.ok, j })))
+        .then(({ ok, j }) => { if (!ok) setGatewayError(j?.error || "网关 apiKey 保存失败"); })
+        .catch((e) => setGatewayError(String(e?.message || e)));
+    }
     if (onConnected) onConnected();
   };
 
@@ -143,7 +165,7 @@ export default function TeleagentConnectModal({ isOpen, onClose, onConnected }) 
         const hit = (j.connections || []).find(
           (c) => c.provider === "teleagent" && new Date(c.updatedAt || 0).getTime() > openedAt.current,
         );
-        if (hit && attempt === attemptRef.current) finish({ name: hit.name, portalUserIdMasked: "已连接" });
+        if (hit && attempt === attemptRef.current) finish(hit);
       } catch { /* transient */ }
     }, 1500);
   };
@@ -244,7 +266,7 @@ export default function TeleagentConnectModal({ isOpen, onClose, onConnected }) 
       const body = await request("/api/oauth/teleagent/desktop/import", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({}),
+        body: JSON.stringify({ gatewayApiKey: gatewayKey.trim() || undefined }),
       });
       if (attempt !== attemptRef.current) return;
       finish(body.connection);
@@ -279,7 +301,11 @@ export default function TeleagentConnectModal({ isOpen, onClose, onConnected }) 
       const body = await request("/api/oauth/teleagent/commit", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ credential: paste, source: "paste" }),
+        body: JSON.stringify({
+          credential: paste,
+          source: "paste",
+          gatewayApiKey: gatewayKey.trim() || undefined,
+        }),
       });
       if (attempt !== attemptRef.current) return;
       finish(body.connection);
@@ -319,6 +345,24 @@ export default function TeleagentConnectModal({ isOpen, onClose, onConnected }) 
           </label>
         </div>
 
+        <div className="rounded-lg border border-black/10 p-3 text-xs dark:border-white/10">
+          <p className="font-medium">网关 apiKey（仅用于让上游认出官方客户端形态）</p>
+          <p className="mt-1 text-text-muted">
+            不是账号密码。优先从本机 TeleAgent 客户端自动读取；读不到时向分享者索取后填入。
+            缺失时聊天会返回「40105 类：未配置网关 apiKey」。
+          </p>
+          <input
+            type="password"
+            value={gatewayKey}
+            onChange={(e) => { setGatewayKey(e.target.value); setGatewaySource(""); setGatewayError(""); }}
+            placeholder="网关 apiKey（可留空，之后在连接页补）"
+            className="mt-2 w-full rounded-lg border border-black/10 bg-transparent px-3 py-2 font-mono text-xs outline-none focus:border-blue-500 dark:border-white/10"
+          />
+          {gatewaySource && (
+            <p className="mt-1 text-green-600 dark:text-green-400">已从 {gatewaySource} 自动填入。</p>
+          )}
+        </div>
+
         {result ? (
           <div className="flex flex-col gap-3">
             <p className="text-green-500">
@@ -326,6 +370,7 @@ export default function TeleagentConnectModal({ isOpen, onClose, onConnected }) 
               {result.portalUserIdMasked ? `（${result.portalUserIdMasked}）` : ""}
             </p>
             <p className="text-xs text-text-muted">连接已保存。可以返回重新选择接入方式继续添加，或直接完成。</p>
+            {gatewayError && <p className="text-xs text-red-500">{gatewayError}</p>}
           </div>
         ) : (
           <>

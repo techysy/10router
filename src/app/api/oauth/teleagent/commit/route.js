@@ -17,6 +17,10 @@ import {
   clearTeleagentCapture,
   peekTeleagentCaptureCredential,
 } from "../captureStore.js";
+import {
+  readTeleagentGatewayKeyFromClient,
+  saveTeleagentGatewayKey,
+} from "@/sse/services/teleagentGatewayKey.js";
 
 export async function POST(request) {
   let body;
@@ -57,6 +61,12 @@ export async function POST(request) {
     });
     // 只有落库成功才消费捕获会话；失败时保留，允许用户重试而不丢 token。
     if (captureId) clearTeleagentCapture(captureId);
+    // 网关 apiKey 是可选的「客户端形态」字段，失败不阻断连接保存。
+    const gatewayKey = String(body?.gatewayApiKey || "").trim()
+      || readTeleagentGatewayKeyFromClient().key;
+    if (gatewayKey) {
+      await saveTeleagentGatewayKey(result.connection.id, gatewayKey).catch(() => null);
+    }
     return NextResponse.json({
       ok: true,
       created: result.created,

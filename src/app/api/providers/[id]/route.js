@@ -82,6 +82,7 @@ function toSafeConnection(connection) {
   // TeleAgent 门户 token 是秘密：只回布尔量，不回原文。
   delete psd.portalToken;
   delete psd.operToken;
+  delete psd.gatewayApiKey;
   const teleagent = connection.provider === "teleagent" ? readTeleagentCredential(connection) : null;
   const rawToken = typeof connection.accessToken === "string" ? connection.accessToken : "";
   const result = {

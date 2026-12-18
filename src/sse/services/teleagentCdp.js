@@ -16,6 +16,10 @@ import os from "node:os";
 import path from "node:path";
 import { parseTeleagentCredential } from "./teleagentCredential.js";
 import { safeTeleagentConnection, upsertTeleagentConnection } from "./teleagentConnection.js";
+import {
+  readTeleagentGatewayKeyFromClient,
+  saveTeleagentGatewayKey,
+} from "./teleagentGatewayKey.js";
 import { TELEAGENT_LOGIN_URL } from "open-sse/config/teleagentConfig.js";
 
 export const CDP_ERROR_CODES = {
@@ -177,6 +181,11 @@ async function defaultPersist(parsed) {
     portalUserId: parsed.portalUserId,
     source: "browser-session",
   });
+  // CDP 跑在本机：顺带从同一台机器的客户端读网关 apiKey。
+  const gateway = readTeleagentGatewayKeyFromClient();
+  if (gateway.key) {
+    await saveTeleagentGatewayKey(result.connection.id, gateway.key).catch(() => null);
+  }
   return safeTeleagentConnection(result.connection);
 }
 

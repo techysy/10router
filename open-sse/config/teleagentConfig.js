@@ -34,7 +34,11 @@ export const TELEAGENT_BODY_HASH_ENCODING = "hex";
 // D-14：网关 apiKey 是桌面端内置常量，来源与轮换策略待真机核对。允许环境变量
 // 覆盖；缺失时执行器直接报配置错误，绝不发不带 Authorization 的请求。
 export const TELEAGENT_GATEWAY_API_KEY_ENV = "TELEAGENT_GATEWAY_API_KEY";
-export function resolveTeleagentGatewayApiKey(env = process.env) {
+export function resolveTeleagentGatewayApiKey(env = process.env, credentials = null) {
+  const stored = credentials?.providerSpecificData?.gatewayApiKey
+    ?? credentials?.gatewayApiKey
+    ?? "";
+  if (typeof stored === "string" && stored.trim()) return stored.trim();
   const value = env?.[TELEAGENT_GATEWAY_API_KEY_ENV];
   return typeof value === "string" ? value.trim() : "";
 }
