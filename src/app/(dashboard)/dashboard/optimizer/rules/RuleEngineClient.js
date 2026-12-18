@@ -669,7 +669,7 @@ export default function RuleEngineClient({ initialTraceId = "" } = {}) {
                 </thead>
                 <tbody>
                   {(auditData?.reviewQueue || []).length === 0 ? (
-                    <tr><td colSpan={6} className="px-2 py-3 text-center text-text-muted">{loadingAudit ? translate("Loading…") : translate("No pending review rules")}</td></tr>
+                    <tr><td colSpan={6} className="px-3 py-6 text-center text-text-muted">{loadingAudit ? translate("Loading…") : translate("No pending review rules")}</td></tr>
                   ) : auditData.reviewQueue.map((rule) => (
                     <tr key={rule.ruleId} className={ROW_CLASS}>
                       <td className={TD_CLASS}>{rule.provider || "-"}</td>
@@ -709,7 +709,7 @@ export default function RuleEngineClient({ initialTraceId = "" } = {}) {
                 </thead>
                 <tbody>
                   {(auditData?.topHits || []).length === 0 ? (
-                    <tr><td colSpan={8} className="px-2 py-3 text-center text-text-muted">{loadingAudit ? translate("Loading…") : translate("No rules found")}</td></tr>
+                    <tr><td colSpan={8} className="px-3 py-6 text-center text-text-muted">{loadingAudit ? translate("Loading…") : translate("No rules found")}</td></tr>
                   ) : auditData.topHits.map((rule) => (
                     <tr key={rule.ruleId} className={ROW_CLASS}>
                       <td className={TD_CLASS}>{rule.provider || "-"}</td>
@@ -747,7 +747,7 @@ export default function RuleEngineClient({ initialTraceId = "" } = {}) {
                   <tbody>
                     {auditData.unknownSignatures.map((item) => (
                       <tr key={item.signature} className={ROW_CLASS}>
-                        <td className="px-2 py-1 font-mono">{item.signature}</td>
+                        <td className={`${TD_CLASS} font-mono`}>{item.signature}</td>
                         <td className={TD_CLASS}>{item.provider || "-"}</td>
                         <td className={TD_CLASS}>{item.count ?? 0}</td>
                         <td className={TD_CLASS}>{item.queueStatus || "-"}</td>
