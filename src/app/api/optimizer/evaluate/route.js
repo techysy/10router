@@ -9,6 +9,22 @@ import { buildModelsList } from "@/app/api/v1/models/route.js";
 import { requestOptimizerProbe } from "@/sse/services/optimizerInternal.js";
 import { startEvaluationTask, isEvaluationTaskRunning, getActiveEvaluationRunId, registerActiveEvaluationRun, unregisterActiveEvaluationRun } from "@/lib/optimizer/evaluationTasks.js";
 import { listProviderRateLimits } from "open-sse/services/modelRateLimitCooldown.js";
+import REGISTRY from "open-sse/providers/registry/index.js";
+
+// 构建 alias/outputAlias → canonical provider id 映射（与冷却记录 key 一致）。
+const ALIAS_TO_CANONICAL = (() => {
+  const map = new Map();
+  for (const entry of REGISTRY) {
+    if (!entry?.id) continue;
+    // canonical id 自身。
+    map.set(entry.id, entry.id);
+    // 所有别名也指向 canonical id。
+    for (const alias of (entry.alias || [])) {
+      map.set(String(alias), entry.id);
+    }
+  }
+  return map;
+})();
 
 // 评估任务锁，避免多个浏览器标签并发扫描。
 let evaluationRunning = null;
@@ -84,8 +100,14 @@ export async function POST(request) {
         .filter((entry) => entry.active)
         .map((entry) => entry.provider);
       // 从可路由目录构建 modelId → provider 映射。
+      // buildModelsList 的 emit 不设置 model.provider，只有 id/owned_by；
+      // owned_by 可能是 alias 或 outputAlias，必须归一化为 canonical registry id
+      // 才能和冷却记录的 provider key 精确匹配。
       for (const model of catalog) {
-        if (model?.id) modelProviderMap.set(model.id, model.provider || "");
+        if (!model?.id) continue;
+        const raw = model.provider || model.owned_by || "";
+        const canonical = raw ? (ALIAS_TO_CANONICAL.get(raw) || raw) : "";
+        modelProviderMap.set(model.id, canonical);
       }
     }
     // 全部评估：启动服务端后台任务并立即返回 runId，页面切换/刷新不影响执行。

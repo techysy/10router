@@ -45,10 +45,20 @@ export default function AnalysisModelPicker({ value = {}, models = [], combos = 
   const [open, setOpen] = useState(false);
   // 搜索关键词。
   const [query, setQuery] = useState("");
-  // 当前可路由模型集合：禁用或不可路由成员不进入候选链。
+  // 当前处于限流冷却中的供应商集合：显示层自动把这些 provider 的模型排到链尾。
+  const [coolingProviders, setCoolingProviders] = useState(() => new Set());
+  // 可路由模型集合：禁用或不可路由成员不进入候选链。
   const availableModels = useMemo(() => new Set(
     (models || []).filter((model) => model?.id && !model.disabled && !model.notRoutable).map((model) => model.id),
   ), [models]);
+  // modelId → provider 映射：用于候选链排序时判断模型所属供应商。
+  const modelProviderOf = useMemo(() => {
+    const map = new Map();
+    for (const model of (models || [])) {
+      if (model?.id && model.provider) map.set(model.id, model.provider);
+    }
+    return map;
+  }, [models]);
   // 只有文本/通用组合可以作为分析目标。
   const textCombos = useMemo(() => (combos || []).filter(isTextCombo), [combos]);
   // 当前选中的组合名：source 优先，兼容旧配置直接写组合名。
@@ -78,9 +88,52 @@ export default function AnalysisModelPicker({ value = {}, models = [], combos = 
     return { candidates: [], skipped: 0, skippedMembers: [], truncated: 0, expandedNested: false };
   })();
 
+  // 冷却状态驱动的候选链自动重排：
+  // 仅在首次展开组合、无保存链时生效（已保存链直接用用户顺序，尊重手动拖拽）。
+  // cooling provider 的模型移到链尾，主模型不在冷却则保持首位。
+  const orderedCandidates = useMemo(() => {
+    // 有保存链时直接用保存顺序（用户可能手动拖拽过）。
+    if (value?.model) return chain.candidates;
+    if (coolingProviders.size === 0) return chain.candidates;
+    const head = chain.candidates[0];
+    // 把非冷却的放前面、冷却的放后面，各自保持内部相对顺序。
+    const nonCooling = [];
+    const cooling = [];
+    for (const model of chain.candidates) {
+      const provider = modelProviderOf.get(model);
+      if (provider && coolingProviders.has(provider)) {
+        cooling.push(model);
+      } else {
+        nonCooling.push(model);
+      }
+    }
+    // 如果原主模型刚好在冷却，仍固定在首位。
+    if (head && cooling.includes(head)) {
+      const headIndex = cooling.indexOf(head);
+      cooling.splice(headIndex, 1);
+      return [head, ...nonCooling, ...cooling];
+    }
+    return [...nonCooling, ...cooling];
+  }, [chain.candidates, coolingProviders, value?.model, modelProviderOf]);
+
+  // 后台拉取限流冷却状态：30 秒刷新一次。
+  useEffect(() => {
+    let cancelled = false;
+    const fetchCooling = () => {
+      fetch("/api/optimizer/rate-limits").then((res) => res.ok ? res.json() : null).then((json) => {
+        if (cancelled || !json?.success) return;
+        const active = (json.rateLimits || []).filter((entry) => entry?.active).map((entry) => entry.provider);
+        setCoolingProviders(new Set(active));
+      }).catch(() => {});
+    };
+    fetchCooling();
+    const timer = setInterval(fetchCooling, 30_000);
+    return () => { cancelled = true; clearInterval(timer); };
+  }, []);
+
   // 候选链条目：主/备选按顺序编号，被跳过成员以删除线附在链尾。
   const chainItems = [
-    ...chain.candidates.map((model, index) => ({ key: `candidate-${index}-${model}`, model, index, kind: "candidate" })),
+    ...orderedCandidates.map((model, index) => ({ key: `candidate-${index}-${model}`, model, index, kind: "candidate" })),
     ...chain.skippedMembers.map((member, index) => ({ key: `skipped-${index}-${member.model}`, model: member.model, reason: member.reason, kind: "skipped" })),
   ];
   // 每个 chip 的 DOM 引用，用于检测换行位置。
@@ -121,8 +174,8 @@ export default function AnalysisModelPicker({ value = {}, models = [], combos = 
       setDragOverIndex(null);
       return;
     }
-    // 构造新的候选顺序
-    const candidates = [...chain.candidates];
+    // 构造新的候选顺序（基于当前显示的 orderedCandidates）
+    const candidates = [...orderedCandidates];
     const [moved] = candidates.splice(dragIndex, 1);
     candidates.splice(dropIndex, 0, moved);
     // 更新 value：第一个变主模型，后面变备用链
@@ -343,6 +396,12 @@ export default function AnalysisModelPicker({ value = {}, models = [], combos = 
                       {item.index + 1}
                     </span>
                     <span className="max-w-[18rem] truncate">{item.model}</span>
+                    {coolingProviders.has(modelProviderOf.get(item.model)) ? (
+                      <span className="inline-flex items-center gap-1 rounded bg-amber-500/15 px-1.5 py-0.5 text-[9px] font-medium text-amber-600">
+                        <span className="size-1.5 rounded-full bg-amber-500" />
+                        {translate("Cooling")}
+                      </span>
+                    ) : null}
                     {item.index === 0 ? <span className="rounded bg-brand-500/15 px-1 py-0.5 text-[9px] font-medium text-brand-600">{translate("Primary")}</span> : null}
                   </span>
                 ) : (
