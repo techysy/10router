@@ -8,6 +8,7 @@ import { isModelDisabled } from "@/lib/optimizer/modelIdentity.js";
 import { buildModelsList } from "@/app/api/v1/models/route.js";
 import { requestOptimizerProbe } from "@/sse/services/optimizerInternal.js";
 import { startEvaluationTask, isEvaluationTaskRunning, getActiveEvaluationRunId, registerActiveEvaluationRun, unregisterActiveEvaluationRun } from "@/lib/optimizer/evaluationTasks.js";
+import { listProviderRateLimits } from "open-sse/services/modelRateLimitCooldown.js";
 
 // 评估任务锁，避免多个浏览器标签并发扫描。
 let evaluationRunning = null;

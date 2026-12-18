@@ -43,8 +43,10 @@ export async function POST(request) {
     read = await readTeleagentDesktopCredential();
   } catch (error) {
     const code = error instanceof TeleagentDesktopError ? error.code : DESKTOP_ERROR_CODES.DECRYPT_FAILED;
+    // 临时 debug：把 cause 也返回（上线前删掉）
+    const detail = error?.cause?.message ? ` | cause: ${error.cause.message}` : "";
     return NextResponse.json(
-      { error: error?.message || "Failed to read the TeleAgent client session", code },
+      { error: (error?.message || "Failed to read the TeleAgent client session") + detail, code },
       { status: STATUS_BY_CODE[code] || 500 },
     );
   }
