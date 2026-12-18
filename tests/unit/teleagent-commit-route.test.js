@@ -142,6 +142,39 @@ describe("POST /api/oauth/teleagent/commit", () => {
     expect(stored.providerSpecificData.portalToken).toBe(PORTAL);
   });
 
+  it("keeps the captured credential when a commit fails, so the user can retry", async () => {
+    const {
+      createTeleagentCaptureSession,
+      authorizeTeleagentCapture,
+      storeTeleagentCapture,
+    } = await import("@/app/api/oauth/teleagent/captureStore.js");
+    const session = createTeleagentCaptureSession();
+    authorizeTeleagentCapture(session.ot);
+    storeTeleagentCapture(session.captureId, `operationToken=${PORTAL}; userId=portal-user-123; accessToken=${SSO}`);
+
+    const repo = await import("@/lib/db/repos/connectionsRepo.js");
+    const other = await repo.createProviderConnection({
+      provider: "lingxi",
+      authType: "cookie",
+      name: "retry-target",
+      apiKey: "cookie",
+    });
+    const failed = await commit(jsonRequest("http://localhost/api/oauth/teleagent/commit", {
+      captureId: session.captureId,
+      connectionId: other.id,
+      source: "browser-session",
+    }));
+    expect(failed.status).toBe(404);
+
+    // 同一个 captureId 再提交：凭据没有被消费掉。
+    const retried = await commit(jsonRequest("http://localhost/api/oauth/teleagent/commit", {
+      captureId: session.captureId,
+      source: "browser-session",
+    }));
+    expect(retried.status).toBe(200);
+    expect((await retried.json()).ok).toBe(true);
+  });
+
   it("rejects an unknown source and a non-teleagent target", async () => {
     const badSource = await commit(jsonRequest("http://localhost/api/oauth/teleagent/commit", {
       credential: `operationToken=${PORTAL}; userId=portal-user-123; accessToken=${SSO}`,

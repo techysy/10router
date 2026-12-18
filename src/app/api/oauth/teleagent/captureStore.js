@@ -118,15 +118,19 @@ export function getTeleagentCaptureStatus(captureId) {
   };
 }
 
+/** 读取原始凭据但不消费：落库失败时用户还能重试，不会把已捕获的 token 弄丢。 */
+export function peekTeleagentCaptureCredential(captureId) {
+  sweep();
+  const session = sessions.get(String(captureId || ""));
+  if (!session || session.status !== "captured" || !session.credential) return null;
+  return session.credential;
+}
+
 /** 取走原始凭据（一次），之后状态查询返回 expired。 */
 export function takeTeleagentCaptureCredential(captureId) {
-  sweep();
-  const id = String(captureId || "");
-  const session = sessions.get(id);
-  if (!session || session.status !== "captured" || !session.credential) return null;
-  const credential = session.credential;
-  sessions.delete(id);
-  otIndex.delete(session.ot);
+  const credential = peekTeleagentCaptureCredential(captureId);
+  if (!credential) return null;
+  clearTeleagentCapture(captureId);
   return credential;
 }
 

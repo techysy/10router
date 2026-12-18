@@ -4,6 +4,7 @@ import {
   authorizeTeleagentCapture,
   createTeleagentCaptureSession,
   getTeleagentCaptureStatus,
+  peekTeleagentCaptureCredential,
   storeTeleagentCapture,
   takeTeleagentCaptureCredential,
 } from "@/app/api/oauth/teleagent/captureStore.js";
@@ -39,6 +40,17 @@ describe("teleagent capture store", () => {
     });
     expect(JSON.stringify(status)).not.toContain(PORTAL);
     expect(JSON.stringify(status)).not.toContain(SSO);
+  });
+
+  it("peeks without consuming so a failed save can retry", () => {
+    const { captureId, ot } = createTeleagentCaptureSession();
+    authorizeTeleagentCapture(ot);
+    storeTeleagentCapture(captureId, CREDENTIAL);
+    expect(peekTeleagentCaptureCredential(captureId)).toBe(CREDENTIAL);
+    expect(peekTeleagentCaptureCredential(captureId)).toBe(CREDENTIAL);
+    expect(getTeleagentCaptureStatus(captureId).status).toBe("captured");
+    expect(takeTeleagentCaptureCredential(captureId)).toBe(CREDENTIAL);
+    expect(peekTeleagentCaptureCredential(captureId)).toBeNull();
   });
 
   it("takes the credential once", () => {
