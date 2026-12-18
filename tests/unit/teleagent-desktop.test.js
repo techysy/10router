@@ -133,15 +133,29 @@ describe("readTeleagentDesktopCredential", () => {
     ).rejects.toMatchObject({ code: DESKTOP_ERROR_CODES.DECRYPT_FAILED });
   });
 
-  it("rejects a session without an account id instead of inventing one", async () => {
-    const home = path.join(tempHome, "mac-no-user");
+  it("rejects a session without an account id even inside the SSO JWT", async () => {
+    const home = path.join(tempHome, "mac-no-user-anywhere");
+    // SSO JWT payload 里没有 sub/userId，token.json 也没有 —— 真的没有 account id
+    const noUserSso = jwt({ tokenType: "uc_auth_token_ty" });
     writeFile(
       path.join(home, "Library", "Application Support", "TeleAgent", "token.json"),
-      JSON.stringify({ accessToken: SSO, operationToken: PORTAL }),
+      JSON.stringify({ accessToken: noUserSso, operationToken: PORTAL }),
     );
     await expect(
       readTeleagentDesktopCredential({ platform: "darwin", home }),
     ).rejects.toMatchObject({ code: DESKTOP_ERROR_CODES.TOKEN_INVALID });
+  });
+
+  it("extracts account id from SSO JWT payload when token.json omits it", async () => {
+    const home = path.join(tempHome, "mac-user-in-jwt");
+    // token.json 里没有显式 userId，但 SSO JWT payload 有 sub 字段
+    writeFile(
+      path.join(home, "Library", "Application Support", "TeleAgent", "token.json"),
+      JSON.stringify({ accessToken: SSO, operationToken: PORTAL }),
+    );
+    const cred = await readTeleagentDesktopCredential({ platform: "darwin", home });
+    expect(cred.portalUserId).toBe("portal-user-123");
+    expect(cred.ssoToken).toBe(SSO);
   });
 
   it("reports no session when the client profile has no token file", async () => {
