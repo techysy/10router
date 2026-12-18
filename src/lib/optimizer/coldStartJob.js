@@ -263,7 +263,7 @@ export async function runColdStartJob(options = {}) {
 }
 
 // 构造历史分析的逐条日志记录：每条日志都能看到是否分析、结果和原因。
-function buildHistoryAnalysisRecords({ events = [], matchedRules, outcomeBySignature, nowIso }) {
+function buildHistoryAnalysisRecords({ jobId = null, events = [], matchedRules, outcomeBySignature, nowIso }) {
   // 记录列表。
   const records = [];
   // 已出现过的签名，用于标记重复日志。
@@ -275,6 +275,8 @@ function buildHistoryAnalysisRecords({ events = [], matchedRules, outcomeBySigna
     // 公共字段。
     const base = {
       source: "history",
+      // 任务 id 必须落库，页面按 jobId 过滤才能查到本次分析记录。
+      jobId,
       traceId: event.traceId || null,
       requestId: event.requestId || null,
       entryId: event.entryId || null,
@@ -527,7 +529,7 @@ async function processColdStartJob({ jobId, params, options, deps, nowIso }) {
       });
     }
     // 逐条日志落分析记录：非错误、超出范围、命中已有规则、重复、代表事件结果都保留。
-    const records = buildHistoryAnalysisRecords({ events, matchedRules, outcomeBySignature, nowIso });
+    const records = buildHistoryAnalysisRecords({ jobId, events, matchedRules, outcomeBySignature, nowIso });
     stats.records = records.length;
     // 记录写入失败不影响 job 完成状态。
     await Promise.resolve((deps.recordAnalysis || insertAnalysisRecords)(records)).catch(() => null);
