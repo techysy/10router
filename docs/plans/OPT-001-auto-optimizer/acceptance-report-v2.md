@@ -9,6 +9,8 @@
 - 业务代码改动：无（仅新增验收测试与本报告）
 
 > **复核更新（2026-12-18，代码提交 `c8a53726`，分支 `e5b0a440` 仅文档）**：前次验收的 8 条失败已全部关闭。独立重跑 2 个用例文件 **25/25 通过**；抽查 ruleKey、`/api/settings`、刷新失败三处实现均符合要求；优化器全量 **320/320 通过**（需先 `git fetch origin tag v1.8.7`，否则 i18n 基线用例会因缺少本地 tag 报环境错误）。§1～§5 保留 `6ae1cc5f` 的初次验收记录作为对照，最新复核结论见 **§7**。
+>
+> **第二批边角复核（2026-12-18）**：另写 8 条独立边角用例，**6 通过 / 2 失败**；失败集中在并发重复记录与重启后基线恢复，见 **§8**。因此当前不能宣称 RE12/RE14 已全部闭环。
 
 ## 1. 初次验收结论（`6ae1cc5f`，已被 §6/§7 复核更新）
 
@@ -387,4 +389,112 @@ Error: 找不到 v1.8.7 基线引用：v1.8.7, origin/v1.8.7
 - 三条关键实现抽查均与修复说明一致，未发现“只改测试不改实现”或“实现与报告不符”的情况。
 - 优化器全量 320 条通过，但需要 `v1.8.7` tag；这是复核中唯一的环境注意事项。
 - 仍未覆盖真实上游错误链路、真实 AI 模型调用、7 天真实到期和浏览器 DOM 视觉检查，验收边界与 §2 一致。
-- 复核结论：**验收通过（25/25，320/320）**；初次结论中的失败项作为历史记录保留，不再代表当前分支状态。
+- 复核结论：**基础验收通过（25/25，320/320）**；但 §8 第二批边角用例发现 2 个新缺口，整体验收暂不闭环。初次结论中的失败项作为历史记录保留，不再代表当前分支状态。
+
+
+## 8. 第二批独立边角用例（2026-12-18）
+
+### 8.1 设计方法与边界
+
+- 只依据 [requirements-v2.md](./requirements-v2.md) 与 [docs/验收清单.md](../../验收清单.md) §8 的条文设计断言，未按实现细节调整预期。
+- 新建独立文件 [optimizer-acceptance-v2-edge.test.js](../../../tests/unit/optimizer-acceptance-v2-edge.test.js)，**未修改**前两批用例。
+- 重点覆盖上一批 25 条没有覆盖或只做了弱断言的边角：默认 24h 整点、10 并发实时解析的记录、配额耗尽后的确定性规则、手工回写旧设置、重启后基线恢复。
+- 业务代码未改动。
+
+### 8.2 执行结果（原始输出）
+
+命令：
+
+```bash
+cd tests
+npx vitest run unit/optimizer-acceptance-v2-edge.test.js --reporter=verbose
+```
+
+原始输出（节选）：
+
+```text
+✓ OPT-RE13 边角：同槽位 3 个不同签名 > active 始终 1 条，version 递增；旧条件仍命中或每条覆盖都有旧条件审计
+× OPT-RE12/RE13 边角：同签名 10 并发 > 只调 1 次 AI，其余 9 次都落 skipped_duplicate_live 记录
+✓ OPT-RE14 边角：默认 24h 与 7 天夹取 > 23h59m 仍生效；24h 整点到期并按基线恢复；24h01m 保持归档
+✓ OPT-RE14 边角：默认 24h 与 7 天夹取 > 30 天 TTL 与 maxTtlMs 都被夹到 7 天
+✓ OPT-RE12 边角：配额耗尽 > 当天配额用尽后不再调 AI，但 429 确定性规则仍立即生效
+✓ 分析记录边角：非错误/重复/已命中规则 > 三类日志都有正确的 result、reason 与 jobId，重复和已命中不调 AI
+× OPT-RE14 边角：进程重启后按基线恢复 > 停机期间过期的 avoid 在首请求前归档并恢复写入前权重与状态
+✓ OPT-RE10 边角：旧设置手工回写数据库 > 读取路径会丢弃手工写入的旧定时分析字段，但保留合法 v2 字段
+
+ Test Files  1 failed (1)
+      Tests  2 failed | 6 passed (8)
+```
+
+加入优化器全量后：
+
+```text
+ Test Files  1 failed | 36 passed (37)
+      Tests  2 failed | 326 passed (328)
+```
+
+### 8.3 逐条结果
+
+| # | 边角场景 | 结果 | 关键证据 |
+|---|---|---|---|
+| 1 | 同 `(provider, category)` 连续 3 个不同签名 | 通过 | active 始终 1 条；version=1/2/3；旧条件未命中时，`updated` 事件能查到每条旧条件摘要 |
+| 2 | 同签名 10 次并发实时报错 | **失败** | AI 只调 1 次、规则只写 1 条，但 10 个结果全部是 `rule_created`，分析记录只有 1 条，`skipped_duplicate_live` 为 0 |
+| 3 | 默认 24h 的 23h59m / 24h / 24h01m | 通过 | 23h59m 仍 active 且可命中；24h 整点 archived、`restoredWeight=55`；24h01m 保持 archived 且不重复恢复 |
+| 4 | 30 天 TTL 与 maxTtlMs | 通过 | 两者都被夹到精确 7 天（604800000ms） |
+| 5 | 配额耗尽当天 + 确定性 429 规则 | 通过 | 首次 AI 后配额用尽，第二个未知签名不调 AI；429 模板仍写规则并立即命中 |
+| 6 | 非错误/重复/已命中规则的分析记录 | 通过 | 三者 result 分别为 `skipped_not_error`/`skipped_duplicate`/`skipped_existing_rule`，reason 非空，jobId 与本次 job 一致；重复和命中不调 AI |
+| 7 | 进程重启后已过期 avoid 的基线恢复 | **失败** | 重启后的启动刷新只在请求路径排除过期规则，数据库仍是 `status=active, restoredWeight=null`；首次 tick 后才归档并恢复 55 |
+| 8 | 手工把旧设置写回数据库 | 通过 | 原始行确认写入 600/5000 等旧值；`getSettings()` 返回对象不含四个旧字段，合法 `enabled=true` 保留 |
+
+### 8.4 两个失败项的细节
+
+#### F1（RE12/RE13）同签名并发只返回“成功”，没有 9 条重复记录
+
+实际观察：
+
+```text
+callModel 调用次数：1
+persistRule 调用次数：1
+results：10 × { result: "rule_created", ... }
+analysis records：1 × { result: "rule_created", ... }
+skipped_duplicate_live：0
+```
+
+10 个并发调用被单飞锁合并，等待者直接复用了首个解析的结果，因此既没有 `skipped_duplicate_live` 结果，也没有对应分析记录。
+这不影响“只调一次 AI”，但无法按单条并发日志追溯其余 9 次报错，和本批验收要求的“其余落 skipped_duplicate_live 且都有记录”不一致。
+
+#### F2（RE14）重启后首请求前没有按基线恢复
+
+实际观察：
+
+```text
+重启后启动刷新：status=active, restoredWeight=null
+首请求是否命中：false（运行时按时间排除了过期规则）
+首次生命周期 tick 后：status=archived, restoredWeight=55, baselineStatus=active, restored 事件存在
+```
+
+即“可路由性”在首请求前已恢复，但数据库里的规则权重/状态和 `restored` 审计要等首次 tick 才恢复。
+`startOptimizerScheduler()` 启动时只调用 `refreshOptimizerRuntime`，没有执行 `processExpiredOptimizerActions()`；
+首次 tick 延迟 15 秒，因此存在“重启后首请求前未按基线恢复”的窗口，不满足 REQ-04/RE14 的“进程启动时执行、首请求前恢复”。
+
+### 8.5 这批比上一批多覆盖了什么
+
+| 上一批 25 条的覆盖 | 第二批新增覆盖 |
+|---|---|
+| 3 个不同签名只验证“旧签名命中或有替换审计” | 额外锁定 active=1、version 精确 1/2/3，并要求每条旧 token 都能在事件里追溯 |
+| 只测 10 个并发 `upsertRule` 不产生两条 active | 改为 10 个并发实时解析：AI 调用数、规则写入数、每个等待者的结果、9 条 `skipped_duplicate_live` 记录 |
+| 用 1 小时 TTL 验证 59/61 分钟 | 用默认 24 小时验证 23h59m、24h 整点、24h01m，覆盖默认值与整点边界 |
+| 30 天 TTL 只断言 `<= 7 天` | 断言 `ttlMs` 与 `maxTtlMs` 都精确等于 7 天 |
+| 历史 job 配额为 0 时跳过 AI | 先真实消耗当天配额，再验证第二个未知签名跳过；同时验证 429 确定性规则不受配额影响并能命中 |
+| 只断言三类记录“存在” | 按 entryFingerprint 精确断言 result/reason/jobId，并验证重复、已命中签名不进入 AI prompt |
+| 重启只验证“过期规则不再命中” | 进一步验证 `restoredWeight=55`、`baselineStatus=active`、`restored` 事件，并区分启动刷新与首次 tick |
+| 默认值与 API 层验证旧字段不存在 | 直接把旧字段手工写进 SQLite，再验证读取路径会清洗，证明不是“默认值恰好没有” |
+
+### 8.6 结论
+
+- 第二批 8 条边角用例 **6 通过、2 失败**，新增套件当前为红色。
+- 两个失败均为可观察行为缺口，不是用例环境问题：
+  1. 并发等待者没有 `skipped_duplicate_live` 记录；
+  2. 重启启动窗口内没有按基线恢复 TTL 规则。
+- 其余 6 条边角通过，说明默认 24h 边界、7 天夹取、配额与确定性规则、历史记录、手工旧设置清洗均符合 v2 口径。
+- 在 F1/F2 修复前，OPT-001 v2 整体不能宣称全部闭环；基础 25 条与 320 条回归仍保持通过。
