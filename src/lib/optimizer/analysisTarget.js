@@ -176,6 +176,24 @@ export function resolveAnalysisTarget({ analysisModel, previousAnalysisModel, co
       if (!snapshotMatches || sameChain) {
         return { ok: true, outdated: !snapshotMatches, analysisModel: { ...saved, ...budgets } };
       }
+      // combo 没改但用户手动调了链顺序（拖拽排序）：尊重用户顺序，只刷新快照时间。
+      if (snapshotMatches) {
+        const savedSet = new Set([saved.model, ...saved.fallbackOrder]);
+        const userSet = new Set([model, ...fallbackOrder]);
+        const sameMembers = savedSet.size === userSet.size && [...savedSet].every((item) => userSet.has(item));
+        if (sameMembers) {
+          return {
+            ok: true,
+            outdated: false,
+            analysisModel: {
+              model: model || saved.model,
+              fallbackOrder: fallbackOrder.length ? fallbackOrder : saved.fallbackOrder,
+              source: { type: "combo", comboName, comboUpdatedAt: combo.updatedAt || null },
+              ...budgets,
+            },
+          };
+        }
+      }
     }
     const expanded = expandComboToCandidates({ comboName, combos, availableModels, isDisabled, maxCandidates });
     if (!expanded.ok) return { ok: false, error: expanded.reason, comboName };
