@@ -327,16 +327,17 @@ export function autoClassifyError({ status, errorText = "", body = null } = {}) 
   if (!status) return null;
   // 统一处理 body 和 errorText，合并后转小写便于匹配。
   const combined = `${extractErrorText(body, errorText)} ${typeof body === "string" ? body : ""}`.toLowerCase();
+  // 账号被永久/长期停用/封禁（非暂时限流）：封顶 24h。
+  // 包含 LobsterAI "账号暂时无法使用相关服务"、小浣熊 "检测到异常调用/非官方客户端"。
+  if (/账号.*无法使用|账号.*停用|账号.*封禁|永久.*停用|永久.*ban|permanent.*(?:ban|disable|deactivate)|account.*(?:disabled|suspended|blocked|banned)|非官方客户端|异常调用.*限制|账号.*临时.*限制/.test(combined)) {
+    return { category: "account_disabled", action: "cooldown", reason: "auto:account_disabled" };
+  }
   // 持久化凭据缺失：404 + no active credentials / no credentials 或 401 + invalid credentials。
   if (
     (status === 404 || status === 401) &&
     /no\s+(?:active\s+)?credentials|credential.*(?:missing|invalid|not\s*found)|api\s*key.*(?:missing|invalid|not\s*found)/i.test(combined)
   ) {
     return { category: "auth_or_forbidden", action: "cooldown", reason: "auto:no_credentials" };
-  }
-  // 账号被永久/长时间停用（非暂时限流）。
-  if (/账号.*无法使用|账号.*停用|永久.*停用|permanent.*(?:ban|disable|deactivate)|account.*(?:disabled|suspended|blocked)/i.test(combined)) {
-    return { category: "auth_or_forbidden", action: "cooldown", reason: "auto:account_disabled" };
   }
   // 额度/余额耗尽信号：402/403 + quota exhausted / insufficient balance / out of credits。
   if ((status === 402 || status === 403) && /quota.*(?:exhaust|out)|insufficient.*(?:balance|credit)|out\s*of\s*credit|额度.*耗尽|余额.*不足/i.test(combined)) {

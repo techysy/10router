@@ -4,16 +4,20 @@ import { resolveBestRule } from "./ruleMatcher.js";
 import { recordRuleCooldown } from "./modelRateLimitCooldown.js";
 import { OPTIMIZER_RULE_TTL } from "../config/optimizerRules.js";
 
-// 各错误类别的冷却默认参数；quota_exhausted 不被 900s 截断。
+// 各错误类别的冷却默认参数；quota_exhausted 与 account_disabled 不被短期截断。
 export const CATEGORY_COOLDOWN_DEFAULTS = Object.freeze({
   // 短时限流：基础 30s，Retry-After 与总冷却封顶 900s。
   short_rate_limit: Object.freeze({ baseSeconds: 30, retryAfterMaxSeconds: 900, maxSeconds: 900, backoffMultiplier: 2 }),
   // 配额耗尽：按上游 resetAt，封顶 24h，不套用 900s 限流封顶。
   quota_exhausted: Object.freeze({ baseSeconds: 60, retryAfterMaxSeconds: 86400, maxSeconds: 86400, backoffMultiplier: 2 }),
+  // 账号被风控/停用/封禁：封顶 24h，基础 1h（无上游信号时用 1h 兜底）。
+  // Retry-After 特别短（如 84s）但文案暗示"几小时后恢复"的场景，
+  // computeCooldownMs 会在该类别下忽略短 Retry-After，改用 baseSeconds 兜底。
+  account_disabled: Object.freeze({ baseSeconds: 3600, retryAfterMaxSeconds: 86400, maxSeconds: 86400, backoffMultiplier: 2 }),
   // 排队限流：封顶 10 分钟。
   queue: Object.freeze({ baseSeconds: 30, retryAfterMaxSeconds: 600, maxSeconds: 600, backoffMultiplier: 2 }),
-  // 授权/权限失败：封顶 1 小时。
-  auth_or_forbidden: Object.freeze({ baseSeconds: 60, retryAfterMaxSeconds: 3600, maxSeconds: 3600, backoffMultiplier: 2 }),
+  // 授权/权限失败：封顶 24h（之前 1h 太短，404 no-credentials 这类持久凭据缺失需要更长隔离）。
+  auth_or_forbidden: Object.freeze({ baseSeconds: 60, retryAfterMaxSeconds: 86400, maxSeconds: 86400, backoffMultiplier: 2 }),
   // 传输错误：封顶 5 分钟。
   transport: Object.freeze({ baseSeconds: 15, retryAfterMaxSeconds: 300, maxSeconds: 300, backoffMultiplier: 2 }),
   // 服务端错误：封顶 10 分钟。
@@ -42,7 +46,10 @@ export function computeCooldownMs({ category, extracted = {}, config, attempt = 
   // 指数退避时长，受 maxMs 封顶。
   const backoffMs = Math.min(maxMs || baseMs, baseMs * multiplier ** Math.max(0, attempt));
   // 上游 Retry-After，按类别封顶（quota 使用 24h 封顶，不被 900s 截断）。
-  const retryRaw = Number(extracted.retryAfterMs) || 0;
+  let retryRaw = Number(extracted.retryAfterMs) || 0;
+  // account_disabled 类：上游 Retry-After 如果短于 baseMs（如 84s < 3600s），说明上游给的是
+  // 账号层临时锁时长而非真正封禁时长，忽略它改用 base 兜底（1h）。
+  if (category === "account_disabled" && retryRaw > 0 && retryRaw < baseMs) retryRaw = 0;
   const retryMs = retryRaw > 0 ? Math.min(retryRaw, retryCapMs || retryRaw) : 0;
   // 上游 resetAt 绝对时间与当前时间差，受 maxMs 封顶。
   const resetRaw = Number(extracted.resetAtMs) || 0;
