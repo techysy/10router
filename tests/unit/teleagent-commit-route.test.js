@@ -1,0 +1,166 @@
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
+import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
+
+const originalDataDir = process.env.DATA_DIR;
+let tempDir;
+let commit;
+let paste;
+let getConnections;
+let getById;
+
+function b64url(value) {
+  return Buffer.from(JSON.stringify(value)).toString("base64url");
+}
+
+function jwt(payload) {
+  return `${b64url({ alg: "none", typ: "JWT" })}.${b64url(payload)}.signature`;
+}
+
+const PORTAL = jwt({ tokenType: "portal", userId: "portal-user-123" });
+const SSO = jwt({ tokenType: "uc_auth_token_ty", sub: "portal-user-123" });
+
+function jsonRequest(url, body) {
+  return new Request(url, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(body),
+  });
+}
+
+beforeAll(async () => {
+  tempDir = fs.mkdtempSync(path.join(os.tmpdir(), "10router-teleagent-commit-"));
+  process.env.DATA_DIR = tempDir;
+  vi.resetModules();
+  const db = await import("@/lib/db/index.js");
+  await db.initDb();
+  const repo = await import("@/lib/db/repos/connectionsRepo.js");
+  getConnections = (opts) => repo.getProviderConnections(opts);
+  getById = (id) => repo.getProviderConnectionById(id);
+  ({ POST: commit } = await import("@/app/api/oauth/teleagent/commit/route.js"));
+  ({ POST: paste } = await import("@/app/api/oauth/teleagent/paste/route.js"));
+});
+
+afterAll(() => {
+  if (tempDir) { try { fs.rmSync(tempDir, { recursive: true, force: true }); } catch {} }
+  if (originalDataDir === undefined) delete process.env.DATA_DIR;
+  else process.env.DATA_DIR = originalDataDir;
+});
+
+describe("POST /api/oauth/teleagent/paste", () => {
+  it("previews a full cookie without echoing secrets", async () => {
+    const res = await paste(jsonRequest("http://localhost/api/oauth/teleagent/paste", {
+      credential: `operationToken=${PORTAL}; operToken=oper-1; userId=portal-user-123; accessToken=${SSO}`,
+    }));
+    expect(res.status).toBe(200);
+    const body = await res.json();
+    expect(body).toMatchObject({
+      ok: true,
+      hasSso: true,
+      hasPortal: true,
+      operToken: true,
+      portalUserIdMasked: "por****123",
+    });
+    const dump = JSON.stringify(body);
+    expect(dump).not.toContain(PORTAL);
+    expect(dump).not.toContain(SSO);
+    expect(dump).not.toContain("oper-1");
+  });
+
+  it("warns when only the portal token is pasted", async () => {
+    const res = await paste(jsonRequest("http://localhost/api/oauth/teleagent/paste", { credential: PORTAL }));
+    expect(res.status).toBe(200);
+    const body = await res.json();
+    expect(body.hasSso).toBe(false);
+    expect(body.warnings[0]).toContain("SSO JWT missing");
+  });
+});
+
+describe("POST /api/oauth/teleagent/commit", () => {
+  it("creates a connection with stable identity and redacted response", async () => {
+    const res = await commit(jsonRequest("http://localhost/api/oauth/teleagent/commit", {
+      credential: `operationToken=${PORTAL}; operToken=oper-1; userId=portal-user-123; accessToken=${SSO}`,
+      source: "paste",
+    }));
+    expect(res.status).toBe(200);
+    const body = await res.json();
+    expect(body.created).toBe(true);
+    expect(body.connection).toMatchObject({
+      hasSso: true,
+      hasPortal: true,
+      portalUserIdMasked: "por****123",
+      authMethod: "paste",
+    });
+    expect(JSON.stringify(body)).not.toContain(PORTAL);
+    expect(JSON.stringify(body)).not.toContain(SSO);
+
+    const stored = await getById(body.connection.id);
+    expect(stored.accessToken).toBe(SSO);
+    expect(stored.providerSpecificData.portalToken).toBe(PORTAL);
+    expect(stored.providerSpecificData.deviceId).toBe(body.connection.deviceId);
+    expect(stored.providerSpecificData.installId).toBe(body.connection.installId);
+    expect(stored.providerSpecificData.appVersion).toBe("3.0.1");
+  });
+
+  it("re-commits into the same account and never rotates device identity", async () => {
+    const first = (await getConnections({ provider: "teleagent" }))[0];
+    const res = await commit(jsonRequest("http://localhost/api/oauth/teleagent/commit", {
+      credential: `operationToken=${PORTAL}; userId=portal-user-123; accessToken=${SSO}`,
+      source: "browser-session",
+    }));
+    expect(res.status).toBe(200);
+    const body = await res.json();
+    expect(body.created).toBe(false);
+    expect(body.connection.id).toBe(first.id);
+    expect(body.connection.deviceId).toBe(first.providerSpecificData.deviceId);
+    expect(body.connection.installId).toBe(first.providerSpecificData.installId);
+    expect((await getConnections({ provider: "teleagent" })).length).toBe(1);
+  });
+
+  it("rejects portal-only credentials instead of pretending chat works", async () => {
+    const res = await commit(jsonRequest("http://localhost/api/oauth/teleagent/commit", {
+      credential: PORTAL,
+      source: "paste",
+      portalUserId: "portal-user-123",
+    }));
+    expect(res.status).toBe(400);
+    const body = await res.json();
+    expect(body.code).toBe("TELEAGENT_SSO_MISSING");
+  });
+
+  it("keeps an existing SSO JWT when a later portal-only commit refreshes check-in", async () => {
+    const existing = (await getConnections({ provider: "teleagent" }))[0];
+    const res = await commit(jsonRequest("http://localhost/api/oauth/teleagent/commit", {
+      connectionId: existing.id,
+      credential: `operationToken=${PORTAL}; userId=portal-user-123`,
+      source: "paste",
+    }));
+    expect(res.status).toBe(200);
+    const stored = await getById(existing.id);
+    expect(stored.accessToken).toBe(SSO);
+    expect(stored.providerSpecificData.portalToken).toBe(PORTAL);
+  });
+
+  it("rejects an unknown source and a non-teleagent target", async () => {
+    const badSource = await commit(jsonRequest("http://localhost/api/oauth/teleagent/commit", {
+      credential: `operationToken=${PORTAL}; userId=portal-user-123; accessToken=${SSO}`,
+      source: "magic",
+    }));
+    expect(badSource.status).toBe(400);
+
+    const repo = await import("@/lib/db/repos/connectionsRepo.js");
+    const other = await repo.createProviderConnection({
+      provider: "lingxi",
+      authType: "cookie",
+      name: "other",
+      apiKey: "cookie",
+    });
+    const badTarget = await commit(jsonRequest("http://localhost/api/oauth/teleagent/commit", {
+      connectionId: other.id,
+      credential: `operationToken=${PORTAL}; userId=portal-user-123; accessToken=${SSO}`,
+      source: "paste",
+    }));
+    expect(badTarget.status).toBe(404);
+  });
+});
