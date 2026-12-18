@@ -2,6 +2,12 @@
 
 User-facing highlights per release. See [CHANGELOG.md](https://github.com/techysy/10router/blob/main/CHANGELOG.md) for the full developer log.
 
+## Unreleased (ships with next release)
+
+### 🎨 UI
+
+- **Announcements now stack in a single column**: the announcements dialog used to lay its cards out in two columns on desktop, squeezing each announcement into half a column — the title wrapped constantly and the body read as a series of narrow strips. Announcements now stack in one column, each taking a full row, with the title, date, body and "Learn more" reading top to bottom as one block; the text column inside the dialog is capped too, so the line length stays comfortable. The number of announcements, the unread dot and the "latest 10 only" rule are unchanged.
+
 ## v1.8.8 (2026-12-17)
 
 ### ✨ New

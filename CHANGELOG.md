@@ -2,6 +2,10 @@
 
 > 面向用户的精简更新见 [`public/i18n/changelog/`](https://github.com/techysy/10router/tree/main/public/i18n/changelog)（`en.md` / `zh-CN.md` / `zh-TW.md`，仪表盘「Change Log」按界面语言加载对应文件）。本文件为完整开发日志，按版本从上往下排列。
 
+## Unreleased（随下一版本发布）
+
+- **公告弹窗改单列（2026-12-18）**：公告此前在宽屏下用两列网格排版（`grid grid-cols-1 gap-2 lg:grid-cols-2`），每条公告被压成半栏宽——标题频繁折行，正文读起来是一截一截的，日期也被挤到标题边上。现改为**全尺寸单列**（`mx-auto grid w-full max-w-3xl grid-cols-1 gap-2`）：一条公告占满一行，标题 / 日期 / 正文 / 「了解更多」自上而下连成一段阅读；列宽封顶 `max-w-3xl` 并居中，避免正文在宽弹窗里拉成一条长行。`lg:col-span-2` 那条只在双列下才有意义的跨度类一并去掉。改动只涉 `src/shared/components/AnnouncementsModal.js` 的容器类名，公告数据源（`announcements.json`）、未读红点与展示门禁（最新 10 条）均未动。回归测试 `tests/unit/announcements-single-column.test.js`（3 例）钉住「没有多列断点 / 保留可读列宽 / 不留遗留跨度类」。
+
 ## v1.8.8（2026-12-17）
 
 - **兼容节点的模型上限可手动编辑，并自动识别上游上报的窗口（2026-12-17，#220，外部贡献者 PR + 走查补修）**：自建（OpenAI/Anthropic 兼容）节点的模型行此前既没有上限编辑器，`/models` 上游报的窗口也被丢弃——SubQ Savant 1.4（4M 上下文）这类模型在 `/v1/models` 与组合聚合里一律按 200K 兜底，用户只能自己想办法纠正。

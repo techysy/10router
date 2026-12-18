@@ -220,14 +220,19 @@ export default function AnnouncementsModal({ isOpen, onClose }) {
     const shown = items.slice(0, MAX_DISPLAY_ITEMS);
     const hidden = items.length - shown.length;
     return (
-      <div className="grid grid-cols-1 gap-2 lg:grid-cols-2">
+      // Single column on every screen size: the two-column grid split each
+      // announcement into a narrow half, which left titles wrapping mid-word
+      // and bodies reading as a column of stubs. One column keeps a full
+      // announcement (title + body + link) on one line of reading, and the
+      // capped width keeps the body text from stretching the full dialog.
+      <div className="mx-auto grid w-full max-w-3xl grid-cols-1 gap-2">
         {stale && (
           <p className="rounded-lg bg-amber-500/10 px-3 py-2 text-xs text-amber-600 dark:text-amber-400">
             {translate("Showing the last cached copy — the live feed is unreachable right now.")}
           </p>
         )}
         {hidden > 0 && (
-          <p className="rounded-lg bg-black/5 dark:bg-white/5 px-3 py-2 text-xs text-text-muted lg:col-span-2">
+          <p className="rounded-lg bg-black/5 dark:bg-white/5 px-3 py-2 text-xs text-text-muted">
             {translate("Showing the latest 10 announcements — older entries are hidden.")}
           </p>
         )}
