@@ -242,9 +242,22 @@ export async function triggerRealtimeParse(input = {}, deps = {}) {
   const signature = normalized.signature;
   // 没有签名无法归并，直接返回。
   if (!signature) return { ok: false, skipped: "no_signature", reason: "signature_unavailable" };
-  // 缓存命中直接返回。
+  // 缓存命中：仍然为本次日志落一条记录，避免“第二次报错查不到”。
   const cached = cache.get(signature);
-  if (cached && cached.expiresAt > Date.now()) return cached.result;
+  if (cached && cached.expiresAt > Date.now()) {
+    const repeat = {
+      ...cached.result,
+      // 终态标记为重复命中缓存，保留原解析结果供排查。
+      result: "skipped_duplicate_live",
+      reason: "cached_recent_parse",
+      durationMs: 0,
+      cachedResult: cached.result?.result || cached.result?.skipped || null,
+    };
+    // 记录本次重复日志并输出日志。
+    await recordOutcome(input, repeat, deps);
+    logParseOutcome(repeat);
+    return cached.result;
+  }
   // 同签名已有解析进行中时复用同一个 Promise。
   if (inflight.has(signature)) return inflight.get(signature);
   // 启动解析任务。
