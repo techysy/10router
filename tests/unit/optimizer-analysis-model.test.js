@@ -18,6 +18,10 @@ describe("analysisModelClient", () => {
   it("候选顺序：主模型优先，fallbackOrder 去重；兼容旧 routerModel", () => {
     // 新配置带主模型与 fallback。
     expect(resolveAnalysisCandidates({ model: "a/b", fallbackOrder: ["c/d", "a/b", "e/f", ""] })).toEqual(["a/b", "c/d", "e/f"]);
+    // source.type=model 是单模型目标：即使残留 fallbackOrder，也只试主模型。
+    expect(resolveAnalysisCandidates({ model: "a/b", fallbackOrder: ["c/d", "e/f"], source: { type: "model" } })).toEqual(["a/b"]);
+    // 组合目标仍按展开后的候选链降级。
+    expect(resolveAnalysisCandidates({ model: "a/b", fallbackOrder: ["c/d"], source: { type: "combo", comboName: "combo" } })).toEqual(["a/b", "c/d"]);
     // 仅旧 routerModel。
     expect(resolveAnalysisCandidates({}, "old/model")).toEqual(["old/model"]);
     // 新配置解析（预算字段有默认值）。

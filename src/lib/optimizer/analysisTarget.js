@@ -186,12 +186,12 @@ export function resolveAnalysisTarget({ analysisModel, previousAnalysisModel, co
       expandedNested: expanded.expandedNested,
     };
   }
-  // 单模型：主模型 + 用户手填的备用链（去重、去主模型、最多 5 个）。
+  // 单模型目标只试一个模型：备用链一律清空，避免从组合切回模型后残留旧候选链。
   return {
     ok: true,
     analysisModel: {
       model,
-      fallbackOrder: fallbackOrder.filter((item) => item !== model).slice(0, maxCandidates - 1),
+      fallbackOrder: [],
       source: { type: "model" },
       ...budgets,
     },
