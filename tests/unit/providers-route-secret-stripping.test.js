@@ -95,6 +95,31 @@ describe("GET /api/providers credential stripping", () => {
     expect(dump).not.toContain("api-key-secret-000");
     expect(dump).not.toContain(PASS_TOKEN);
   });
+
+  it("strips legacy teleagent token fields unconditionally", async () => {
+    // 残留 teleagent 连接可能带三类旧凭据字段，按字段名无条件剥离。
+    await connectionsRepo.createProviderConnection({
+      provider: "xiaomi-mimo",
+      name: "MiMo legacy tokens",
+      accessToken: REAL_KEY,
+      providerSpecificData: {
+        portalToken: "REDACTED_TEST_SECRET",
+        operToken: "REDACTED_TEST_SECRET",
+        gatewayApiKey: "REDACTED_TEST_SECRET",
+        mimoUserId: "777",
+      },
+    });
+
+    const conns = await listConnections();
+    const conn = conns.find((c) => c.name === "MiMo legacy tokens");
+    expect(conn).toBeTruthy();
+    // 三个旧凭据字段都不应回显。
+    expect(conn.providerSpecificData?.portalToken).toBeUndefined();
+    expect(conn.providerSpecificData?.operToken).toBeUndefined();
+    expect(conn.providerSpecificData?.gatewayApiKey).toBeUndefined();
+    // 其他非敏感字段仍正常返回。
+    expect(conn.providerSpecificData?.mimoUserId).toBe("777");
+  });
 });
 
 describe("GET/PUT /api/providers/[id] credential stripping", () => {
@@ -193,5 +218,26 @@ describe("GET/PUT /api/providers/[id] credential stripping", () => {
     const stored = await connectionsRepo.getProviderConnectionById(id);
     expect(stored.providerSpecificData?.mimoPassToken).toBe(PASS_TOKEN);
     expect(stored.isActive).toBe(false);
+  });
+
+  it("single GET strips legacy teleagent token fields unconditionally", async () => {
+    // 单条查询路由与列表路由保持同样的字段剥离。
+    await connectionsRepo.createProviderConnection({
+      provider: "xiaomi-mimo",
+      name: "MiMo single legacy tokens",
+      providerSpecificData: {
+        portalToken: "REDACTED_TEST_SECRET",
+        operToken: "REDACTED_TEST_SECRET",
+        gatewayApiKey: "REDACTED_TEST_SECRET",
+      },
+    });
+    const id = await idByName("MiMo single legacy tokens");
+    const res = await getById(null, routeParams(id));
+    expect(res.status).toBe(200);
+    const { connection } = await res.json();
+    // 三个旧凭据字段都不应回显。
+    expect(connection.providerSpecificData?.portalToken).toBeUndefined();
+    expect(connection.providerSpecificData?.operToken).toBeUndefined();
+    expect(connection.providerSpecificData?.gatewayApiKey).toBeUndefined();
   });
 });

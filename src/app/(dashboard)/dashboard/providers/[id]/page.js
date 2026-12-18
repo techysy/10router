@@ -2181,11 +2181,12 @@ export default function ProviderDetailPage() {
         <div className="text-center py-20">
           <h2 className="text-lg font-semibold text-text-main mb-2">{removedName}</h2>
           <p className="text-text-muted text-sm max-w-md mx-auto leading-relaxed">
-            该供应商已从 10Router 中移除（上游账号封禁，聊天网关与签到均不可用）。
-            升级时已自动清理旧连接与模型配置；历史用量记录保留用于对账。
+            {translate(
+              "This provider has been removed from 10Router (upstream account banned, chat gateway and check-in are both unavailable). Old connections and model configurations were cleaned up automatically during upgrade; historical usage records are kept for reconciliation."
+            )}
           </p>
           <Link href="/dashboard/providers" className="text-primary mt-4 inline-block">
-            返回供应商列表
+            {translate("Back to provider list")}
           </Link>
         </div>
       );

@@ -202,6 +202,8 @@
   "Back": "返回",
   "Back to CLI Tools": "返回 CLI 工具",
   "Back to Providers": "返回提供商",
+  "Back to provider list": "返回供应商列表",
+  "This provider has been removed from 10Router (upstream account banned, chat gateway and check-in are both unavailable). Old connections and model configurations were cleaned up automatically during upgrade; historical usage records are kept for reconciliation.": "该供应商已从 10Router 中移除（上游账号封禁，聊天网关与签到均不可用）。升级时已自动清理旧连接与模型配置；历史用量记录保留用于对账。",
   "Base URL": "基础 URL",
   "Batch Import": "批量导入",
   "Batch Import Proxies": "批量导入代理",
