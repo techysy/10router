@@ -727,6 +727,7 @@
   "Primary": "メイン",
   "Fallback": "予備",
   "Disabled or unroutable members are skipped.": "無効またはルーティング不可のメンバーはスキップされます。",
+  "At most {max} candidates are kept; members from the {next}th onward are truncated.": "候補は最大 {max} 件まで保持し、{next} 番目以降は切り捨てられます。",
   "Nested combos are expanded to concrete models.": "ネストした組み合わせは具体的なモデルに展開されます。",
   "Max attempts": "最大試行回数",
   "Per-attempt timeout": "1回あたりのタイムアウト",

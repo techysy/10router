@@ -32,6 +32,9 @@ describe("analysisTarget", () => {
     const combos = [combo("big", ["p/1", "p/2", "p/3", "p/4", "p/5", "p/6", "p/7"])];
     const result = expandComboToCandidates({ comboName: "big", combos });
     expect(result.candidates).toEqual(["p/1", "p/2", "p/3", "p/4", "p/5"]);
+    // 上限截断单独计数，不能和“禁用/不可路由跳过”混为一谈。
+    expect(result.truncated).toBe(2);
+    expect(result.skipped).toBe(0);
   });
 
   it("媒体组合与零可用成员组合被拒绝", () => {

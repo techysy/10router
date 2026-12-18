@@ -57,16 +57,16 @@ export default function AnalysisModelPicker({ value = {}, models = [], combos = 
       // 组合成员已变化但未同步：展示与运行时一致的已保存链，等用户显式点“同步最新成员”。
       if (comboStatus.status === "changed" && value?.model) {
         const saved = [value.model, ...(Array.isArray(value?.fallbackOrder) ? value.fallbackOrder : [])];
-        return { candidates: saved.slice(0, ANALYSIS_MAX_CANDIDATES), skipped: 0, expandedNested: false };
+        return { candidates: saved.slice(0, ANALYSIS_MAX_CANDIDATES), skipped: 0, truncated: 0, expandedNested: false };
       }
       const expanded = expandComboToCandidates({ comboName: selectedComboName, combos, availableModels });
       return expanded.ok
-        ? { candidates: expanded.candidates, skipped: expanded.skipped, expandedNested: expanded.expandedNested }
-        : { candidates: [], skipped: expanded.skipped || 0, expandedNested: false };
+        ? { candidates: expanded.candidates, skipped: expanded.skipped, truncated: expanded.truncated, expandedNested: expanded.expandedNested }
+        : { candidates: [], skipped: expanded.skipped || 0, truncated: 0, expandedNested: false };
     }
     const list = [];
     if (value?.model) list.push(value.model);
-    return { candidates: list.slice(0, ANALYSIS_MAX_CANDIDATES), skipped: 0, expandedNested: false };
+    return { candidates: list.slice(0, ANALYSIS_MAX_CANDIDATES), skipped: 0, truncated: 0, expandedNested: false };
   })();
 
   // 预算摘要。
@@ -230,6 +230,13 @@ export default function AnalysisModelPicker({ value = {}, models = [], combos = 
             ))}
           </div>
           {chain.skipped > 0 ? <div className="text-[11px] text-amber-600 dark:text-amber-400">{translate("Disabled or unroutable members are skipped.")} ({chain.skipped})</div> : null}
+          {chain.truncated > 0 ? (
+            <div className="text-[11px] text-amber-600 dark:text-amber-400">
+              {translate("At most {max} candidates are kept; members from the {next}th onward are truncated.")
+                .replace("{max}", String(ANALYSIS_MAX_CANDIDATES))
+                .replace("{next}", String(ANALYSIS_MAX_CANDIDATES + 1))}
+            </div>
+          ) : null}
           {chain.expandedNested ? <div className="text-[11px] text-text-muted">{translate("Nested combos are expanded to concrete models.")}</div> : null}
           <div className="text-[11px] text-text-muted">
             {`${translate("Max attempts")} ${maxAttempts}/${Math.max(chain.candidates.length, maxAttempts)} · ${translate("Per-attempt timeout")} ${perAttemptSeconds}s · ${translate("Total budget")} ${totalSeconds}s · ${translate("Max output tokens per attempt")} ${maxOutputTokens}`}

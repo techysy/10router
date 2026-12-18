@@ -89,14 +89,16 @@ export function expandComboToCandidates({ comboName, combos = [], availableModel
   const stats = { total: 0, skipped: 0, expandedNested: false };
   expandMembers({ combo, combosByName, availableModels, isDisabled, depth: 0, seen: new Set(), out, stats });
   const capped = out.slice(0, maxCandidates);
-  if (out.length > capped.length) stats.skipped += out.length - capped.length;
-  if (!capped.length) return { ok: false, reason: "combo_no_usable_members", candidates: [], combo, skipped: stats.skipped, expandedNested: stats.expandedNested };
+  // 超过候选上限的成员单独计数：不能并入 skipped，否则会把上限截断误报成禁用/不可路由。
+  const truncated = out.length - capped.length;
+  if (!capped.length) return { ok: false, reason: "combo_no_usable_members", candidates: [], combo, skipped: stats.skipped, truncated: 0, expandedNested: stats.expandedNested };
   return {
     ok: true,
     candidates: capped,
     combo,
     comboUpdatedAt: combo.updatedAt || null,
     skipped: stats.skipped,
+    truncated,
     expandedNested: stats.expandedNested,
   };
 }
