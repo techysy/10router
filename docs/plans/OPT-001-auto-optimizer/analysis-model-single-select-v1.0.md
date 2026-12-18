@@ -27,11 +27,11 @@
 
 ### 1.1 入口与组件
 
-- 页面入口：智能路由页的「基础设置」页签，`src/app/(dashboard)/dashboard/optimizer/OptimizerClient.js:363`
-  （`General Settings` 的中文词条为「基础设置」，`public/i18n/optimizer/zh-CN.json:464`）。
-- 「AI 分析模型」字段：`OptimizerClient.js:2297-2305`。
-- 「分析降级模型」字段：`OptimizerClient.js:2306-2319`。
-- 字段建议列表：`<datalist id="optimizer-router-model-options">`，`OptimizerClient.js:2499-2501`。
+- 页面入口：智能路由页的「基础设置」页签，`src/app/(dashboard)/dashboard/optimizer/OptimizerClient.js:273`
+  （`General Settings` 的中文词条为「基础设置」，`public/i18n/optimizer/zh-CN.json:406`）。
+- 「AI 分析模型」字段：`OptimizerClient.js:1038-1046`。
+- 「分析降级模型」字段：`OptimizerClient.js:1047-1061`。
+- 字段建议列表：`<datalist id="optimizer-router-model-options">`，`OptimizerClient.js:1240-1242`。
 
 当前控件**不是真正的下拉选择器**，而是：
 
@@ -48,9 +48,9 @@
 
 ### 1.2 取值来源
 
-- 建议列表来自 `modelOptions`：`OptimizerClient.js:1932-1946`。
+- 建议列表来自 `modelOptions`：`OptimizerClient.js:917-918`。
 - `modelOptions` 的底座是 `/api/optimizer` 返回的 `data.models`；该接口已经排除了组合：
-  `src/app/api/optimizer/route.js:54-56`
+  `src/app/api/optimizer/route.js:55-56`
   ```js
   // 只保留具体模型，避免把组合自身当成评估成员。
   const catalogModels = catalog.filter((model) => model?.id && model.owned_by !== "combo");
@@ -63,9 +63,9 @@
 有四条实际路径，任意一条都能把组合名写进配置并真的按组合调用：
 
 1. **自由输入**：控件是 `<input list>`，不是 `<select>`。用户手输组合名（例如 `my-combo`）后 `onChange` 直接写入 `analysisModel.model`，没有任何白名单校验。
-2. **旧字段带进来**：UI 取值是 `settings.analysisModel?.model || settings.routerModel || ""`（`OptimizerClient.js:2301`）。历史配置如果只在 `routerModel` 里存了组合名，打开页面就会显示为当前值。
-3. **降级列表**：`fallbackOrder` 是逗号分隔的自由文本（`OptimizerClient.js:2306-2319`），同样可以输入组合名。
-4. **API 直写**：`PATCH /api/optimizer` 只要求 `autoOptimizer` 是对象（`src/app/api/optimizer/route.js:115-121`）；`normalizeAutoOptimizer` 对 `analysisModel.model` / `fallbackOrder` 只做去空白、去重、限 5 个（`src/lib/db/repos/settingsRepo.js:256-273`），**没有校验是否为组合**。
+2. **旧字段带进来**：UI 取值是 `settings.analysisModel?.model || settings.routerModel || ""`（`OptimizerClient.js:1042`）。历史配置如果只在 `routerModel` 里存了组合名，打开页面就会显示为当前值。
+3. **降级列表**：`fallbackOrder` 是逗号分隔的自由文本（`OptimizerClient.js:1047-1061`），同样可以输入组合名。
+4. **API 直写**：`PATCH /api/optimizer` 只要求 `autoOptimizer` 是对象（`src/app/api/optimizer/route.js:115-121`）；`normalizeAutoOptimizer` 对 `analysisModel.model` / `fallbackOrder` 只做去空白、去重、限 5 个（`src/lib/db/repos/settingsRepo.js:250-272`），**没有校验是否为组合**。
 
 组合名之所以“能跑”，是因为分析客户端把模型名原样发给本机 OpenAI 兼容入口：
 
@@ -79,7 +79,7 @@
   });
   ```
 - `/v1/models` 会把组合名也作为模型 ID 暴露，`owned_by` 为 `"combo"`：
-  `src/app/api/v1/models/route.js:601-609`。
+  `src/app/api/v1/models/route.js:603-633`。
 - 所以 `model: "my-combo"` 是合法请求，会进入组合路由（fallback / round-robin / router 等），而不是单模型调用。
 
 **结论**：当前不是“下拉里点了组合”，而是“控件允许自由文本 + 后端不校验 + 本机入口接受组合名”。只把下拉选项里的组合去掉，并不能解决问题；必须同时限制输入形态、保存校验和运行时调用。
@@ -94,8 +94,8 @@
     analysisModel: { model: "", fallbackOrder: [], timeoutMs: 0 },
   ```
   新装默认 `enabled: false`、主模型为空、降级列表为空。
-- UI 显示值：`settings.analysisModel?.model || settings.routerModel || ""`（`OptimizerClient.js:2301`）。两者都为空时就是空字符串。
-- 运行时解析：`resolveAnalysisModelConfig`（`src/lib/optimizer/analysisModelClient.js:112-126`）
+- UI 显示值：`settings.analysisModel?.model || settings.routerModel || ""`（`OptimizerClient.js:1042`）。两者都为空时就是空字符串。
+- 运行时解析：`resolveAnalysisModelConfig`（`src/lib/optimizer/analysisModelClient.js:113-126`）
   ```js
   model: analysis.model || settings.routerModel || ""
   ```
@@ -217,7 +217,7 @@
 
 ### 3.3 分组与搜索
 
-- **分组**：按供应商显示名分组，使用现有 `providerDisplayName(pid)`（`OptimizerClient.js:426-430`）。
+- **分组**：按供应商显示名分组，使用现有 `providerDisplayName(pid)`（`OptimizerClient.js:335-339`）。
 - **组顺序**：按供应商显示名 `localeCompare` 升序；当前已选模型所在的组置顶。
 - **组内顺序**：当前选中项置顶，其余按模型显示名/ID 升序。
 - **搜索匹配**：模型 ID、模型显示名、供应商 ID、供应商显示名，全部不区分大小写。
@@ -317,7 +317,7 @@
 
 ### 4.3 UI 表现
 
-在「AI 分析与自动化」卡片内、分析方式区域上方显示琥珀色提示条（复用现有 `loadError` 提示条样式，`OptimizerClient.js:2266-2270`）：
+在「AI 分析与自动化」卡片内、分析方式区域上方显示琥珀色提示条（复用现有 `loadError` 提示条样式，`OptimizerClient.js:1007-1013`）：
 
 > 已保存的分析模型是组合「{name}」。组合不能用于分析，AI 分析已停用。请选择一个具体模型。
 
@@ -405,7 +405,7 @@
 
 ### 5.3 服务端错误映射
 
-沿用现有后端中文错误 → 前端英文键的映射方式（`OptimizerClient.js:35-50` 的 `SERVER_MESSAGE_KEYS`），新增：
+沿用现有后端中文错误 → 前端英文键的映射方式（`OptimizerClient.js:27-55` 的 `SERVER_MESSAGE_KEYS`），新增：
 
 ```js
 "分析模型必须是具体模型，不能是组合": "Analysis model must be a concrete model, not a combo",
@@ -431,7 +431,7 @@ API 返回建议：
 
 | 文件 | 改动 | 风险/说明 |
 |---|---|---|
-| `src/app/(dashboard)/dashboard/optimizer/OptimizerClient.js` | 替换主模型 `<input list>` 为 `SingleModelSelect`；降级输入增加校验；历史组合提示条；保存前校验与按钮禁用；保存时清空 `routerModel` | 页面主文件，改动集中在 2294-2331 与保存栏 3564-3579 |
+| `src/app/(dashboard)/dashboard/optimizer/OptimizerClient.js` | 替换主模型 `<input list>` 为 `SingleModelSelect`；降级输入增加校验；历史组合提示条；保存前校验与按钮禁用；保存时清空 `routerModel` | 页面主文件，改动集中在 1035-1072 与保存栏 1531-1545 |
 | `src/app/(dashboard)/dashboard/optimizer/SingleModelSelect.js`（新增） | 可搜索、按供应商分组的单选下拉；支持空值、禁用、错误、无模型状态；键盘与 aria | 仅本页使用，先不提升为 shared；视觉复用 `Popover` |
 | `src/app/api/optimizer/route.js` | PATCH 前校验 `analysisModel.model`、`routerModel`（新字段为空时的实际生效值）与 `fallbackOrder`；组合/非法值返回 400；不写库 | 不能让 API 成为绕过入口 |
 | `src/lib/optimizer/analysisModelPolicy.js`（新增或并入现有模块） | 纯函数：`isComboName`、`validateAnalysisModelSelection`、`filterAnalysisCandidates` | 供 API、UI 服务端、运行时共用同一判定 |
@@ -452,8 +452,8 @@ API 返回建议：
 
 | 条款 | 现状 | 影响 |
 |---|---|---|
-| `docs/plans/OPT-001-auto-optimizer/rule-engine-v1.3.md:9` | 用户原始目标第 4 条写「分析目标可选模型或组合」 | 与本次口径直接冲突；该文档已整体作废，但“锁定”措辞容易被误读，建议加注「其中‘或组合’已废弃」 |
-| `rule-engine-v1.3.md:149、209、241-246` | 设计 `analysisTarget.type` 为 `"model"` / `"combo"`，组合取第一个成员 | 与本次冲突；文档已作废，建议在对应段落标「已废弃」 |
+| `docs/plans/OPT-001-auto-optimizer/rule-engine-v1.3.md:14` | 用户原始目标第 4 条写「分析目标可选模型或组合」 | 与本次口径直接冲突；该文档已整体作废，但“锁定”措辞容易被误读，建议加注「其中‘或组合’已废弃」 |
+| `rule-engine-v1.3.md:149、209、241-246、440` | 设计 `analysisTarget.type` 为 `"model"` / `"combo"`，组合取第一个成员 | 与本次冲突；文档已作废，建议在对应段落标「已废弃」 |
 | `docs/plans/OPT-001-auto-optimizer/plan.md:45-46` | 写「支持 targetType=model/combo」 | 同上；plan 顶部已声明 v1.3 作废，但文件级表格仍可能被照抄 |
 | `docs/验收清单.md §7 OPT-RE07`（第 420 行） | 「分析目标可选择模型或已有组合」，状态已废弃 | 不构成现行冲突；建议在该行备注「组合选项随 2026-12-18 口径一并废弃」 |
 | `docs/plans/OPT-001-auto-optimizer/review-v1.4-requirements.md:49` | OPT-RE07 写「可选模型或已有组合」，状态不通过 | 历史评审，已被 requirements-v2 取代；不需要改，但不要据此恢复组合 |
@@ -462,7 +462,7 @@ API 返回建议：
 
 **建议修订（不静默覆盖）**：
 
-1. 在 `rule-engine-v1.3.md` 第 9 条后加一句：
+1. 在 `rule-engine-v1.3.md` 第 4 条后（第 14 行）加一句：
    > 2026-12-18 补充：分析目标仅允许具体模型；「或组合」作废，理由见 `analysis-model-single-select-v1.0.md`。
 2. 在 `docs/验收清单.md` OPT-RE07 状态列补一句：
    > 组合选项随 2026-12-18 口径一并废弃。
