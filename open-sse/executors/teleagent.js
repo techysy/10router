@@ -164,15 +164,10 @@ export class TeleagentExecutor extends BaseExecutor {
   }
 
   buildHeaders(credentials, stream = true, url = TELEAGENT_CHAT_URL, model, body) {
+    // gateway apiKey 变为可选：SSO JWT (X-Token) 是聊天网关主鉴权，
+    // Authorization: Bearer <apiKey> 仅用于让上游识别"官方客户端形态"。
+    // 缺失时跳过该头请求仍可发出（上游会把它当作未识别客户端处理）。
     const apiKey = resolveTeleagentGatewayApiKey(process.env, credentials);
-    if (!apiKey) {
-      throw teleagentError(
-        "TELEAGENT_GATEWAY_KEY_MISSING",
-        401,
-        "TeleAgent gateway apiKey is not configured. 在连接里填入网关 apiKey（仅用于让上游识别官方客户端形态），"
-        + "或从本机 TeleAgent 客户端自动读取；也可设置 " + TELEAGENT_GATEWAY_API_KEY_ENV + "。",
-      );
-    }
 
     const token = credentials?.accessToken;
     if (!isTeleagentSsoJwt(token)) {
@@ -208,10 +203,10 @@ export class TeleagentExecutor extends BaseExecutor {
       bodyStr,
     });
 
-    return {
+    // 基础 headers（任何情况下都必需）
+    const headers = {
       [TELEAGENT_HEADER_NAMES.contentType]: "application/json",
       [TELEAGENT_HEADER_NAMES.accept]: stream ? "text/event-stream" : "application/json",
-      [TELEAGENT_HEADER_NAMES.authorization]: `Bearer ${apiKey}`,
       [TELEAGENT_HEADER_NAMES.token]: token,
       [TELEAGENT_HEADER_NAMES.appVersion]: appVersion,
       [TELEAGENT_HEADER_NAMES.routeTarget]: TELEAGENT_ROUTE_TARGET,
@@ -223,6 +218,11 @@ export class TeleagentExecutor extends BaseExecutor {
       [TELEAGENT_HEADER_NAMES.signVersion]: TELEAGENT_SIGN_VERSION,
       [TELEAGENT_HEADER_NAMES.runUnitType]: TELEAGENT_RUN_UNIT_TYPE,
     };
+    // apiKey 可选：存在时才加 Authorization 头
+    if (apiKey) {
+      headers[TELEAGENT_HEADER_NAMES.authorization] = `Bearer ${apiKey}`;
+    }
+    return headers;
   }
 
   async execute(args) {
@@ -264,15 +264,8 @@ export class TeleagentExecutor extends BaseExecutor {
     }
     const psd = credentials?.providerSpecificData || {};
 
-    // 网关 apiKey 缺失 → 签名请求必被 401。直接给可行动错误。
+    // gateway apiKey 变为可选（与 buildHeaders 对齐）：缺失时跳过 Authorization 头。
     const apiKey = resolveTeleagentGatewayApiKey(process.env, credentials);
-    if (!apiKey) {
-      return {
-        error: "configuration_error",
-        status: 401,
-        message: "TeleAgent gateway apiKey 未配置，无法调 token-refresh。",
-      };
-    }
     if (!psd.deviceId || !psd.installId) {
       return {
         error: "configuration_error",
@@ -305,23 +298,24 @@ export class TeleagentExecutor extends BaseExecutor {
         TELEAGENT_TOKEN_REFRESH_URL,
         {
           method: "POST",
-          headers: {
-            [TELEAGENT_HEADER_NAMES.contentType]: "application/json",
-            [TELEAGENT_HEADER_NAMES.accept]: "application/json",
-            [TELEAGENT_HEADER_NAMES.authorization]: `Bearer ${apiKey}`,
-            [TELEAGENT_HEADER_NAMES.token]: token,
-            [TELEAGENT_HEADER_NAMES.appVersion]: appVersion,
-            [TELEAGENT_HEADER_NAMES.routeTarget]: TELEAGENT_ROUTE_TARGET,
-            [TELEAGENT_HEADER_NAMES.deviceId]: psd.deviceId,
-            [TELEAGENT_HEADER_NAMES.installId]: psd.installId,
-            [TELEAGENT_HEADER_NAMES.timestamp]: String(ts),
-            [TELEAGENT_HEADER_NAMES.nonce]: nonce,
-            [TELEAGENT_HEADER_NAMES.signature]: signature,
-            [TELEAGENT_HEADER_NAMES.signVersion]: TELEAGENT_SIGN_VERSION,
-            [TELEAGENT_HEADER_NAMES.runUnitType]: TELEAGENT_RUN_UNIT_TYPE,
-            "X-OS-Type": process.platform,
-            "User-Agent": "super-agent/1.0",
-          },
+          headers: Object.fromEntries([
+            [TELEAGENT_HEADER_NAMES.contentType, "application/json"],
+            [TELEAGENT_HEADER_NAMES.accept, "application/json"],
+            // apiKey 可选：缺失时跳过 Authorization
+            ...(apiKey ? [[TELEAGENT_HEADER_NAMES.authorization, `Bearer ${apiKey}`]] : []),
+            [TELEAGENT_HEADER_NAMES.token, token],
+            [TELEAGENT_HEADER_NAMES.appVersion, appVersion],
+            [TELEAGENT_HEADER_NAMES.routeTarget, TELEAGENT_ROUTE_TARGET],
+            [TELEAGENT_HEADER_NAMES.deviceId, psd.deviceId],
+            [TELEAGENT_HEADER_NAMES.installId, psd.installId],
+            [TELEAGENT_HEADER_NAMES.timestamp, String(ts)],
+            [TELEAGENT_HEADER_NAMES.nonce, nonce],
+            [TELEAGENT_HEADER_NAMES.signature, signature],
+            [TELEAGENT_HEADER_NAMES.signVersion, TELEAGENT_SIGN_VERSION],
+            [TELEAGENT_HEADER_NAMES.runUnitType, TELEAGENT_RUN_UNIT_TYPE],
+            ["X-OS-Type", process.platform],
+            ["User-Agent", "super-agent/1.0"],
+          ]),
           body: bodyStr,
           signal: AbortSignal.timeout(TELEAGENT_TIMEOUT_MS),
         },
