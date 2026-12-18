@@ -78,8 +78,8 @@ function shouldMergeProviderSpecificData(existing, incoming, hasLegacyProxy, has
 function toSafeConnection(connection) {
   const psd = { ...(connection.providerSpecificData || {}) };
   delete psd.mimoPassToken;
-  // Legacy teleagent token fields — strip unconditionally by field name so
-  // any residual row (import/restore path) cannot echo them back.
+  // TeleAgent 已移除，但历史备份/残留行仍可能带着这三项秘密；无论
+  // provider 是什么都先剥掉，避免任何路径把它们回吐给前端。
   delete psd.portalToken;
   delete psd.operToken;
   delete psd.gatewayApiKey;
