@@ -7,6 +7,13 @@
  * combo.js's existing reorderByCapabilities then floats a capable pool model to the
  * front only when none of the original models can handle the request — so this
  * never overrides a combo that already has a member covering the capability.
+ *
+ * Second role (issue #215): the same pool models are handed to the combo as
+ * LAST-RESORT seats (getCapabilityFallbackModels) — inserted before the first
+ * member that cannot read the request's media. A combo member that covers the
+ * capability keeps its seat and stays in front; but when it dies mid-request,
+ * the request still reaches a capable model instead of being degraded into one
+ * whose media was stripped.
  */
 import { getCapabilitiesForModel } from "../providers/capabilities.js";
 
@@ -85,6 +92,34 @@ function modelSatisfies(modelStr, requiredHard) {
   return requiredHard.every((c) => caps[c] === true);
 }
 
+// Public form of the check above (combo.js uses it to tell a capable member
+// from a media-stripping one).
+export function modelSatisfiesCapabilities(modelStr, requiredHard) {
+  if (!Array.isArray(requiredHard) || requiredHard.length === 0) return true;
+  return modelSatisfies(modelStr, requiredHard);
+}
+
+// Pool models that can serve EVERY required hard capability. They are the
+// last-resort seats for a request whose media the combo's own members cannot
+// all read (or whose capable member dies mid-request) — issue #215.
+export function getCapabilityFallbackModels(requiredCapabilities, settings) {
+  const hard = [...(requiredCapabilities || [])].filter((c) => HARD_CAPS.has(c));
+  if (hard.length === 0) return [];
+  const seen = new Set();
+  const out = [];
+  for (const cap of hard) {
+    const { enabled, models: pool } = getCapacityAdapterConfig(cap, settings);
+    if (!enabled) continue;
+    for (const m of pool) {
+      if (seen.has(m)) continue;
+      seen.add(m);
+      if (!modelSatisfies(m, hard)) continue;
+      out.push(m);
+    }
+  }
+  return out;
+}
+
 // Prepend capacity-adapter models as priority candidates when NONE of the
 // original models (combo members, or the single target model) can satisfy the
 // request's required capabilities. Adapter models go FIRST (priority); the
@@ -112,6 +147,10 @@ function blockLength(content) {
   return 0;
 }
 
+const hasBlock = (m, type) => Array.isArray(m?.content) && m.content.some((b) => b?.type === type);
+const hasToolResult = (m) => m?.role === "tool" || hasBlock(m, "tool_result");
+const hasToolCall = (m) => (Array.isArray(m?.tool_calls) && m.tool_calls.length > 0) || hasBlock(m, "tool_use");
+
 // Trim history to fit a (possibly smaller) context window by dropping the MIDDLE.
 // Preserves: all system/instruction messages (head), and the trailing user run
 // carrying the media the switch happened for (tail). Older middle turns between
@@ -133,8 +172,11 @@ export function stripHistoryForContext(body, contextWindow) {
   const isAssistant = (r) => r === "assistant" || r === "model";
   let i = rest.length - 1;
   while (i >= 0 && !isAssistant(rest[i]?.role)) i--;
-  const tail = rest.slice(i + 1);          // current user turn (has media) — always kept
-  const older = rest.slice(0, i + 1);      // everything before it
+  // Current user turn (has media) — always kept. When it answers a tool call, the assistant
+  // message that issued the call stays with it: a tool_result without its tool_use is a 400.
+  const split = i >= 0 && hasToolResult(rest[i + 1]) ? i : i + 1;
+  const tail = rest.slice(split);
+  const older = rest.slice(0, split);      // everything before it
   if (older.length === 0) return body;
 
   const contentOf = (m) => m.content ?? m.parts;
@@ -151,6 +193,11 @@ export function stripHistoryForContext(body, contextWindow) {
   while (total > budgetChars && head.length > 0) {
     const dropped = head.pop();
     total -= blockLength(contentOf(dropped));
+  }
+
+  // A kept prefix must not end on a tool call whose result sits in the dropped middle.
+  if (head.length < older.length) {
+    while (head.length > 0 && hasToolCall(head[head.length - 1])) head.pop();
   }
 
   if (head.length === older.length) return body;

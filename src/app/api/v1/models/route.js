@@ -7,8 +7,7 @@ import {
   isOpenAICompatibleProvider,
 } from "@/shared/constants/providers";
 import { buildProviderOrderComparator } from "@/shared/utils/modelListOrder";
-import { LOCAL_CHAT_MODEL_PROVIDERS, LOCAL_PROVIDER_MODELS } from "@/shared/constants/teleaiProviders";
-import { isTeleagentSsoJwt } from "open-sse/executors/teleagent.js";
+import { parseUpstreamModelCaps } from "@/shared/utils/upstreamModelCaps";
 import { getProviderConnections, getProviderNodes, getCombos, getCustomModels, getModelAliases, getSettings } from "@/lib/localDb";
 import { getAllModelCaps } from "@/lib/modelCapsDb";
 import { getDisabledModels } from "@/lib/disabledModelsDb";
@@ -16,6 +15,7 @@ import { resolveKiroModels } from "open-sse/services/kiroModels.js";
 import { resolveKimchiModels } from "open-sse/services/kimchiModels.js";
 import { resolveQoderModels } from "open-sse/services/qoderModels.js";
 import { resolveQwenWorkModels } from "open-sse/services/qwenworkModels.js";
+import { resolvePhanthyCodeModels } from "open-sse/services/phanthycodeModels.js";
 import { resolveMeooModels } from "open-sse/services/meooModels.js";
 import { resolveDeepaiModels } from "open-sse/services/deepaiModels.js";
 import { resolveCopilotModels } from "open-sse/services/copilotModels.js";
@@ -78,6 +78,20 @@ const LIVE_MODEL_RESOLVERS = {
   },
   "qwenwork-cn": async (conn) => {
     const result = await resolveQwenWorkModels({
+      provider: conn.provider,
+      accessToken: conn.accessToken,
+      refreshToken: conn.refreshToken,
+      email: conn.email,
+      displayName: conn.displayName,
+      providerSpecificData: conn.providerSpecificData || {}
+    });
+    if (!result?.models?.length) return null;
+    return {
+      models: result.models.map((m) => ({ id: m.id, name: m.name })),
+    };
+  },
+  phanthycode: async (conn) => {
+    const result = await resolvePhanthyCodeModels({
       provider: conn.provider,
       accessToken: conn.accessToken,
       refreshToken: conn.refreshToken,
@@ -276,7 +290,7 @@ function inferKindFromUnknownModelId(modelId) {
   return LLM_KIND;
 }
 
-async function fetchCompatibleModelIds(connection) {
+async function fetchCompatibleModels(connection) {
   if (!connection?.apiKey) return [];
 
   const baseUrl = typeof connection?.providerSpecificData?.baseUrl === "string"
@@ -319,24 +333,46 @@ async function fetchCompatibleModelIds(connection) {
     if (!response.ok) return [];
 
     const data = await response.json();
+    // Keep the per-model entries (not just the ids): upstream-reported
+    // limits (context_length / max_model_len / top_provider…, one parser for
+    // every spelling) ride in as `caps` so /v1/models can publish the real
+    // window instead of the 200K floor.
     const rawModels = parseOpenAIStyleModels(data);
-
-    return Array.from(
-      new Set(
-        rawModels
-          .map((model) => model?.id || model?.name || model?.model)
-          .filter((modelId) => typeof modelId === "string" && modelId.trim() !== "")
-      )
-    );
+    const seen = new Set();
+    const out = [];
+    for (const model of rawModels) {
+      const modelId = model?.id || model?.name || model?.model;
+      if (typeof modelId !== "string" || modelId.trim() === "") continue;
+      const trimmed = modelId.trim();
+      if (seen.has(trimmed)) continue;
+      seen.add(trimmed);
+      const caps = parseUpstreamModelCaps(model);
+      out.push(Object.keys(caps).length > 0 ? { id: trimmed, caps } : { id: trimmed });
+    }
+    return out;
   } catch {
     return [];
   }
+}
+
+function fetchCompatibleModelIds(connection) {
+  return fetchCompatibleModels(connection).then((models) => models.map((m) => m.id));
 }
 
 // Provider matches kindFilter when its serviceKinds intersect the requested kinds.
 // LLM is the default kind for providers missing serviceKinds.
 function providerMatchesKinds(providerId, kindFilter) {
   const provider = AI_PROVIDERS[providerId];
+  if (!provider) {
+    // Compatible nodes (openai-compatible-* / anthropic-compatible-*) are not
+    // in the static registry; they serve user-added LLM models only (other
+    // kinds are filtered per-model). Without this, a compatible node was
+    // dropped from /v1/models outright — upstream-reported windows never
+    // reached the client.
+    if (isOpenAICompatibleProvider(providerId) || isAnthropicCompatibleProvider(providerId)) {
+      return kindFilter.includes(LLM_KIND);
+    }
+  }
   const kinds = Array.isArray(provider?.serviceKinds) && provider.serviceKinds.length > 0
     ? provider.serviceKinds
     : [LLM_KIND];
@@ -455,11 +491,6 @@ export async function buildModelsList(kindFilter, options = {}) {
 
   const activeConnectionByProvider = new Map();
   for (const conn of connections) {
-    // TeleAgent 门户-only 连接可签到但不可聊天：不把必然 401 的模型 id
-    // 暴露给客户端。SSO JWT 必须是真正的聊天凭据（tokenType 校验），
-    // chatEnabled=false 的连接同样跳过。
-    if (conn.provider === "teleagent"
-      && (conn.providerSpecificData?.chatEnabled === false || !isTeleagentSsoJwt(conn.accessToken))) continue;
     if (!activeConnectionByProvider.has(conn.provider)) {
       activeConnectionByProvider.set(conn.provider, conn);
     }
@@ -543,11 +574,42 @@ export async function buildModelsList(kindFilter, options = {}) {
   // Pass the dashboard-pinned caps as resolveCaps so a member's user override
   // (e.g. a pinned 1M window) reaches the combo aggregate, not only the member row.
   // Hoisted out of the loop: it only reads `capsOverrides`, which is invariant.
+  // Custom rows are keyed by storage alias (node UUID for compatible
+  // nodes) while combo members spell the display prefix — index both.
+  const customCapsByFull = new Map();
+  const prefixToProvider = new Map();
+  for (const [providerId, conn] of activeConnectionByProvider.entries()) {
+    const prefix = conn?.providerSpecificData?.prefix;
+    if (prefix) prefixToProvider.set(String(prefix).trim(), providerId);
+  }
+  for (const cm of customModels) {
+    if (!cm?.id || !cm?.providerAlias) continue;
+    const cw = posNum(cm.contextWindow);
+    const mo = posNum(cm.maxOutput);
+    if (!cw && !mo) continue;
+    const caps = { ...(cw ? { contextWindow: cw } : {}), ...(mo ? { maxOutput: mo } : {}) };
+    customCapsByFull.set(`${cm.providerAlias}/${cm.id}`, caps);
+  }
   const resolvePinnedCaps = (fullId) => {
     const slash = fullId.indexOf("/");
-    if (slash === -1) return null;
-    const pinned = capsOverrides[fullId.slice(0, slash)]?.[fullId.slice(slash + 1)];
-    return pinned && (pinned.contextWindow || pinned.maxOutput) ? pinned : null;
+    if (slash === -1) {
+      // A nested combo (bare name with no slash) — aggregateComboCapabilities
+      // recurses into it itself. Returning null here is what keeps the
+      // recursion: a bare name never carries a provider prefix to look up.
+      return null;
+    }
+    const alias = fullId.slice(0, slash);
+    const modelId = fullId.slice(slash + 1);
+    const pinned = capsOverrides[alias]?.[modelId]
+      || capsOverrides[prefixToProvider.get(alias)]?.[modelId];
+    if (pinned && (pinned.contextWindow || pinned.maxOutput)) return pinned;
+    // Auto-detected/imported window on the custom row reaches the combo
+    // aggregate too; a manual pin above still beats it. Compatible-node rows
+    // are stored under the node UUID, so the prefix→node-id spelling resolves
+    // to the same row.
+    return customCapsByFull.get(fullId)
+      || customCapsByFull.get(`${prefixToProvider.get(alias)}/${modelId}`)
+      || null;
   };
 
   // One shape for "attach capabilities + the snake_case token trio to a model
@@ -715,12 +777,7 @@ export async function buildModelsList(kindFilter, options = {}) {
         || getProviderAlias(providerId)
         || staticAlias
       ).trim();
-      const providerModels = PROVIDER_MODELS[staticAlias]?.length
-        ? PROVIDER_MODELS[staticAlias]
-        // 宿主侧静态目录（open-sse registry 之外的供应商，如 TeleAI 开放平台）：
-        // 引擎没有它们的模型表，不补这一层的话账号连上了 /v1/models 里也看不到
-        // 可用模型。只列具备聊天端点的那几个（LOCAL_CHAT_MODEL_PROVIDERS）。
-        : (LOCAL_CHAT_MODEL_PROVIDERS.has(providerId) ? (LOCAL_PROVIDER_MODELS[providerId] || []) : []);
+      const providerModels = PROVIDER_MODELS[staticAlias] || [];
       const enabledModels = conn?.providerSpecificData?.enabledModels;
       const hasExplicitEnabledModels =
         Array.isArray(enabledModels) && enabledModels.length > 0;
@@ -746,9 +803,13 @@ export async function buildModelsList(kindFilter, options = {}) {
         : providerModels.map((model) => model.id);
 
       // Dynamic upstream fetch for compatible nodes. This is a credential-backed
-      // discovery operation, not a user-imported model catalog.
+      // discovery operation, not a user-imported model catalog. Entries may
+      // carry `caps` parsed from the upstream /models payload.
+      let dynamicCapsById = new Map();
       if (isCompatibleProvider && rawModelIds.length === 0 && !skipDynamicFetch) {
-        rawModelIds = await fetchCompatibleModelIds(conn);
+        const fetched = await fetchCompatibleModels(conn);
+        rawModelIds = fetched.map((m) => m.id);
+        dynamicCapsById = new Map(fetched.filter((m) => m.caps).map((m) => [m.id, m.caps]));
       }
 
       // Config-driven live catalog override (e.g. Kiro returns dynamic
@@ -866,9 +927,12 @@ export async function buildModelsList(kindFilter, options = {}) {
         const globalCaps = kind === LLM_KIND ? getCapabilitiesForModel(providerId, modelId) : null;
         const serviceCaps = capabilitiesFromServiceKind(customKind || liveKind);
         const discoveredCaps = liveCapabilitiesById.get(modelId);
+        // Upstream-reported limits (compatible node /models payload) ride in
+        // below the manual pin but beat the catalogue floor.
+        const upstreamCaps = dynamicCapsById.get(modelId);
         const caps = globalCaps
-          ? { ...globalCaps, ...(serviceCaps || {}), ...(discoveredCaps || {}) }
-          : (serviceCaps || discoveredCaps || null);
+          ? { ...globalCaps, ...(serviceCaps || {}), ...(discoveredCaps || {}), ...(upstreamCaps || {}) }
+          : (serviceCaps || discoveredCaps || upstreamCaps || null);
         if (caps) model.capabilities = caps;
         // Token limits under the snake_case names the OpenAI/OpenRouter
         // convention uses. `capabilities.contextWindow` is camelCase and nested,

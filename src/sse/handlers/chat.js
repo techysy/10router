@@ -10,7 +10,7 @@ import {
   checkApiKeyDailyLimit,
   checkApiKeyModelAccess,
 } from "../services/auth.js";
-import { getSettings, getChannelBlock, setChannelBlock, clearChannelBlock, updateProviderConnection } from "@/lib/localDb";
+import { getSettings, getChannelBlock, setChannelBlock, clearChannelBlock } from "@/lib/localDb";
 import { buildChannelBlock, channelBlockRemainingMs, formatRetryAfter, withChannelScopeHint, withRateLimitHint, withInsufficientBalanceHint, isInsufficientBalanceText, withZeroQuotaHint } from "open-sse/services/accountFallback.js";
 import { CHANNEL_BLOCK_MS } from "open-sse/config/errorConfig.js";
 import { getModelInfo, getComboModels } from "../services/model.js";
@@ -20,42 +20,46 @@ import { DEFAULT_HEADROOM_URL } from "@/lib/headroom/detect";
 import { getTransform as getPxpipeTransform } from "@/lib/pxpipe/loader.js";
 import { appendPxpipeEvent } from "@/lib/pxpipe/events.js";
 import { errorResponse, unavailableResponse, markTransportFault } from "open-sse/utils/error.js";
+import { isTeleagentModel, TELEAGENT_MODEL_IDS } from "open-sse/config/teleagentConfig.js";
 import { upstreamResponseHeaders } from "open-sse/utils/upstreamHeaders.js";
 import { handleComboChat, handleFusionChat, detectRequiredCapabilities } from "open-sse/services/combo.js";
 import { runRouterDecision } from "./comboRouter.js";
 import { maybeCompactChatBody } from "../services/autoCompact.js";
-import { augmentModelsWithCapacityAdapter, withCapacityAdapterStripping, getActiveAdapterStrategy } from "open-sse/services/capacityAdapter.js";
-import { optimizeCandidates, readAccountLocks } from "../services/optimizerRuntime.js";
-import { buildRateLimitCoolingResponse } from "open-sse/services/modelRateLimitCooldown.js";
+import { augmentModelsWithCapacityAdapter, withCapacityAdapterStripping, getActiveAdapterStrategy, getCapabilityFallbackModels } from "open-sse/services/capacityAdapter.js";
 import { handleBypassRequest } from "open-sse/utils/bypassHandler.js";
 import { HTTP_STATUS } from "open-sse/config/runtimeConfig.js";
 import { detectFormatByEndpoint } from "open-sse/translator/formats.js";
 import * as log from "../utils/logger.js";
 import { updateProviderCredentials, checkAndRefreshToken, persistRefreshedCredentials, markConnectionNeedsReauth } from "../services/tokenRefresh.js";
-import {
-  acquireTeleagentSlot,
-  recordTeleagentAuthFailure,
-  recordTeleagentAuthSuccess,
-} from "../services/teleagentRateLimit.js";
-import { mapTeleagentFailure, teleagentLocalLimitBody } from "../services/teleagentErrors.js";
-import { isTeleagentModel, TELEAGENT_MODEL_IDS } from "open-sse/config/teleagentConfig.js";
 import { getProjectIdForConnection } from "open-sse/services/projectId.js";
 import { stripModelContextMarker } from "open-sse/utils/modelMarkers.js";
+import { detectClientTool } from "open-sse/utils/clientDetector.js";
+import { CLAUDE_COMPACT_HEADER, CLAUDE_COMPACT_TRIGGERS, isValidClaudeCompactModel } from "@/shared/constants/claudeCompact.js";
 import { INTERNAL_COMPACTION_HEADER } from "@/sse/services/autoCompact.js";
-import { isVerifiedOptimizerRequest } from "@/sse/services/optimizerInternal.js";
-import { getOptimizerRequestCapability } from "@/lib/optimizer/requestCapability.js";
 import { getClientIp } from "@/lib/auth/loginLimiter.js";
 import { createRoutingIdentity, routingCaller } from "open-sse/services/sessionAffinity.js";
 import { onSessionResponse, observeSessionResponse } from "open-sse/services/sessionResponse.js";
-import { finishTrace } from "open-sse/services/prefilterTrace.js";
-import { redactUpstreamErrorResponse } from "../services/errorRedaction.js";
 
 export async function handleChat(request, clientRawRequest = null) {
-  // 统一出口：上游 error.message 里的 operationToken / JWT / Cookie / apiKey
-  // 不能原样回给前端；所有 chat 形态路由都经过这里。
-  return redactUpstreamErrorResponse(
-    await observeSessionResponse(await handleChatRequest(request, clientRawRequest)),
-  );
+  return observeSessionResponse(await handleChatRequest(request, clientRawRequest));
+}
+
+/**
+ * Resolve the compact-model override written by the CLI-tools dashboard.
+ * Only honored on a genuinely-marked Claude Code compaction request: the
+ * client tool must be Claude, the endpoint is /v1/messages, the compaction
+ * trigger header is present, and (when sent) the request class must say
+ * "compaction". Anything else keeps the chat model untouched.
+ */
+function getClaudeCompactModel({ headers, endpoint }, body) {
+  const model = headers?.[CLAUDE_COMPACT_HEADER];
+  if (!model || !isValidClaudeCompactModel(model)) return null;
+  if (!/^\/(?:api\/)?v1\/(?:v1\/)?messages\/?$/.test(endpoint || "")) return null;
+  if (detectClientTool(headers, body) !== "claude") return null;
+  if (!CLAUDE_COMPACT_TRIGGERS.includes(headers["x-claude-code-compaction"])) return null;
+  const requestClass = headers["x-claude-code-request-class"];
+  if (requestClass && requestClass !== "compaction") return null;
+  return model.trim();
 }
 
 /**
@@ -63,7 +67,8 @@ export async function handleChat(request, clientRawRequest = null) {
  * Supports: OpenAI, Claude, Gemini, OpenAI Responses API formats
  * Format detection and translation handled by translator
  */
-async function handleChatRequest(request, clientRawRequest = null) {
+async function handleChatRequest(request, clientRawRequestInput = null) {
+  let clientRawRequest = clientRawRequestInput;
   let body;
   try {
     body = await request.json();
@@ -85,8 +90,17 @@ async function handleChatRequest(request, clientRawRequest = null) {
   // combo/alias/provider-model 对，必须剥掉再进解析——能力由 anthropic-beta
   // 请求头原样透传。codex 侧则用 contextMarker 拼回请求侧 id，喂给账号
   // enabledModels 过滤（上游 v0.5.95, 9f41ee75）。
-  const { model: modelStr, contextMarker } = stripModelContextMarker(body.model);
-  if (contextMarker) body.model = modelStr;
+  const { model: originalModel, contextMarker: originalMarker } = stripModelContextMarker(body.model);
+  if (originalMarker) body.model = originalModel;
+
+  // The compact-model preference is private to this gateway (including on
+  // normal turns) — never forward it upstream.
+  const compactModel = getClaudeCompactModel(clientRawRequest, body);
+  if (clientRawRequest?.headers?.[CLAUDE_COMPACT_HEADER] !== undefined) {
+    const headers = { ...clientRawRequest.headers };
+    delete headers[CLAUDE_COMPACT_HEADER];
+    clientRawRequest = { ...clientRawRequest, headers };
+  }
 
   // Request summary is emitted as the unified "▶" line in chatCore (has fmt/thinking/account)
 
@@ -114,11 +128,22 @@ async function handleChatRequest(request, clientRawRequest = null) {
     }
   }
 
-  const limitResponse = await checkApiKeyDailyLimit(apiKey, { request, model: modelStr });
+  const limitResponse = await checkApiKeyDailyLimit(apiKey, { request, model: originalModel });
   if (limitResponse) return limitResponse;
 
-  const accessResponse = await checkApiKeyModelAccess(apiKey, modelStr);
+  // Both the original and the compact target must be authorized BEFORE bypass,
+  // combo expansion or credential lookup; an allowed combo grants its members.
+  const accessResponse = await checkApiKeyModelAccess(apiKey, originalModel);
   if (accessResponse) return accessResponse;
+
+  const { model: modelStr, contextMarker } = compactModel
+    ? stripModelContextMarker(compactModel)
+    : { model: originalModel, contextMarker: originalMarker };
+  if (modelStr !== originalModel) {
+    const compactDenied = await checkApiKeyModelAccess(apiKey, modelStr);
+    if (compactDenied) return compactDenied;
+    body.model = modelStr;
+  }
 
   if (!modelStr) {
     log.warn("CHAT", "Missing model");
@@ -130,9 +155,7 @@ async function handleChatRequest(request, clientRawRequest = null) {
   const bypassResponse = handleBypassRequest(body, modelStr, userAgent, !!settings.ccFilterNaming);
   if (bypassResponse) return bypassResponse.response || bypassResponse;
 
-  // 内部标记必须同时携带本机 CLI token，外部客户端伪造请求头不能获得绕过能力。
-  const optimizerInternal = await isVerifiedOptimizerRequest(request);
-  const routingIdentity = request.headers.get(INTERNAL_COMPACTION_HEADER) !== "1" && !optimizerInternal
+  const routingIdentity = request.headers.get(INTERNAL_COMPACTION_HEADER) !== "1"
     ? createRoutingIdentity(body, request.headers, routingCaller(apiKey, apiKey ? null : getClientIp(request)))
     : null;
 
@@ -142,24 +165,19 @@ async function handleChatRequest(request, clientRawRequest = null) {
   // "prompt is too long". Fail-open by design: any error keeps the original
   // request byte-identical. The internal summary call carries a guard header
   // so it can never recurse into this layer.
-  // 优化器的小样本探针和内部分析不触发上下文压缩，避免额外模型调用和摘要副作用。
-  if (!optimizerInternal) {
-    try {
-      await maybeCompactChatBody({
-        request,
-        body,
-        modelStr,
-        endpoint: clientRawRequest?.endpoint,
-        settings,
-      });
-    } catch (e) {
-      log.warn("COMPACT", `skipped: ${e?.message || e}`);
-    }
+  try {
+    await maybeCompactChatBody({
+      request,
+      body,
+      modelStr,
+      endpoint: clientRawRequest?.endpoint,
+      settings,
+    });
+  } catch (e) {
+    log.warn("COMPACT", `skipped: ${e?.message || e}`);
   }
 
   const requiredCapabilities = detectRequiredCapabilities(body);
-  // 将请求结构归一为策略能力分组。
-  const optimizerCapability = getOptimizerRequestCapability(requiredCapabilities, body);
 
   // Check if model is a combo (has multiple models with fallback)
   const comboModels = await getComboModels(modelStr);
@@ -170,40 +188,19 @@ async function handleChatRequest(request, clientRawRequest = null) {
     const comboStrategy = comboSpecificStrategy || settings.comboStrategy || "fallback";
     const augmentedModels = augmentModelsWithCapacityAdapter(comboModels, requiredCapabilities, settings);
     const adapterAdded = augmentedModels.filter((m) => !comboModels.includes(m));
-    // 账号锁只读标注：只在实时冷却开启时读取，失败返回空数组，不影响请求。
-    const accountLocks = settings.autoOptimizer?.rateLimitCooldownEnabled === false
-      ? []
-      : await readAccountLocks(augmentedModels);
-    // 在 router 和 fallback 之前应用内存中的限流/健康策略。
-    const optimized = optimizeCandidates(augmentedModels, {
-      settings: settings.autoOptimizer,
-      comboName: modelStr,
-      kind: "combo",
-      adapterModels: adapterAdded,
-      accountLocks,
-      internal: optimizerInternal,
-      targetCapability: optimizerCapability,
-    });
-    // 完整顺序保留所有原候选，供首选失败后的 fallback 使用。
-    const optimizedModels = optimized.models;
-    // router 只在未冷却的首选集合中决策。
-    const routerCandidates = optimized.primary;
-    // 将冷却状态传给决策卡；普通首选集合中的模型通常没有暂停标记。
-    const optimizerRisks = new Map((optimized.excluded || []).map((item) => [item.model, { paused: item.paused, excludedByRule: item.excludedByRule, reasons: item.reasons }]));
-    // 有候选被后置时记录脱敏原因，不打印请求正文。
-    if (optimized.excluded?.length) log.info("OPTIMIZER", `Combo "${modelStr}" deprioritized ${optimized.excluded.length} cooling model(s); fallback preserved`);
-    // 全部候选处于限流冷却且不允许最后兜底时，不调用 router、fusion 或任何上游模型。
-    if (optimized.rateLimitAllCooling) {
-      // 前置过滤解释：快速失败也输出摘要，说明“没有请求任何上游”。
-      finishTrace(optimized.rateLimitPolicy?.prefilterTraceId, { outcome: "fast_fail", finalStatus: 429 }, log);
-      return buildRateLimitCoolingResponse(optimized.rateLimit);
-    }
+    // Capacity-adapter pool models that can serve the request's capabilities.
+    // They join the combo as LAST-RESORT seats (before the first member that
+    // cannot read the media): the combo's own capable member keeps its seat, but
+    // a failing capable member no longer degrades the request into a
+    // media-stripped one (issue #215).
+    const capabilityFallbacks = getCapabilityFallbackModels(requiredCapabilities, settings);
+    const adapterModels = [...new Set([...adapterAdded, ...capabilityFallbacks])];
 
     if (comboStrategy === "fusion") {
-      log.info("CHAT", `Combo "${modelStr}" with ${optimizedModels.length} models (strategy: fusion)`);
+      log.info("CHAT", `Combo "${modelStr}" with ${comboModels.length} models (strategy: fusion)`);
       return handleFusionChat({
         body,
-        models: optimizedModels,
+        models: comboModels,
         handleSingleModel: (b, m, isPanel) => {
           let cleanRawReq = clientRawRequest;
           if (isPanel && clientRawRequest) {
@@ -214,8 +211,6 @@ async function handleChatRequest(request, clientRawRequest = null) {
         },
         log,
         comboName: modelStr,
-        modelRateLimitPolicy: optimized.rateLimitPolicy,
-        ruleEngine: optimized.ruleEngine || null,
         judgeModel: comboStrategies[modelStr]?.judgeModel,
         tuning: comboStrategies[modelStr]?.fusionTuning,
       });
@@ -233,14 +228,12 @@ async function handleChatRequest(request, clientRawRequest = null) {
     // member answers, then that member runs the normal combo pipeline. A
     // failed / off-catalog / timed-out decision degrades to the untouched
     // fallback order — the advisory call never takes availability down.
-    // 首选集合为空说明所有主选模型都在冷却，不再让 router 从空名单中决策；完整 fallback 仍可使用未冷却的后置候选。
-    if (comboStrategy === "router" && routerCandidates.length > 0) {
+    if (comboStrategy === "router") {
       const routerModel = comboStrategies[modelStr]?.routerModel;
       const picked = await runRouterDecision({
         routerModel,
         body,
-        candidates: routerCandidates,
-        optimizerRisks,
+        candidates: augmentedModels,
         apiKey,
         endpoint: request?.url ? new URL(request.url).pathname : "/v1/chat/completions",
       });
@@ -248,13 +241,13 @@ async function handleChatRequest(request, clientRawRequest = null) {
         log.info("CHAT", `Combo "${modelStr}" router → ${picked}`);
         // Chosen member first, everything else keeps the original order so a
         // member failure still falls through the rest of the combo.
-        const ordered = [picked, ...optimizedModels.filter((m) => m !== picked)];
+        const ordered = [picked, ...augmentedModels.filter((m) => m !== picked)];
         return handleComboChat({
           body,
           models: ordered,
           handleSingleModel: withCapacityAdapterStripping(
             (b, m, seat) => handleSingleModelChat(b, m, clientRawRequest, request, apiKey, { comboSeat: true, comboLastSeat: seat?.lastSeat === true, routingIdentity, comboLegLabel: m }),
-            adapterAdded
+            adapterModels
           ),
           log,
           comboName: modelStr,
@@ -266,22 +259,20 @@ async function handleChatRequest(request, clientRawRequest = null) {
           comboStickyWindowMinutes,
           retryOnEmpty,
           retryOnEmptyLimit,
-          optimizerDeferredModels: optimized.excluded?.map((item) => item.model) || [],
-          modelRateLimitPolicy: optimized.rateLimitPolicy,
-          ruleEngine: optimized.ruleEngine || null,
+          capabilityFallbacks,
         });
       }
       log.info("CHAT", `Combo "${modelStr}" router degraded → fallback order`);
       // fall through to the normal handleComboChat below
     }
 
-    log.info("CHAT", `Combo "${modelStr}" with ${optimizedModels.length} models (strategy: ${comboStrategy}, sticky: ${comboStickyLimit}, window: ${comboStickyWindowMinutes}m)`);
+    log.info("CHAT", `Combo "${modelStr}" with ${augmentedModels.length} models (strategy: ${comboStrategy}, sticky: ${comboStickyLimit}, window: ${comboStickyWindowMinutes}m)`);
     return handleComboChat({
       body,
-      models: optimizedModels,
+      models: augmentedModels,
       handleSingleModel: withCapacityAdapterStripping(
         (b, m, seat) => handleSingleModelChat(b, m, clientRawRequest, request, apiKey, { comboSeat: true, comboLastSeat: seat?.lastSeat === true, routingIdentity, comboLegLabel: m }),
-        adapterAdded
+        adapterModels
       ),
       log,
       comboName: modelStr,
@@ -291,9 +282,7 @@ async function handleChatRequest(request, clientRawRequest = null) {
       comboStickyWindowMinutes,
       retryOnEmpty,
       retryOnEmptyLimit,
-      optimizerDeferredModels: optimized.excluded?.map((item) => item.model) || [],
-      modelRateLimitPolicy: optimized.rateLimitPolicy,
-      ruleEngine: optimized.ruleEngine || null,
+      capabilityFallbacks
     });
   }
 
@@ -302,33 +291,17 @@ async function handleChatRequest(request, clientRawRequest = null) {
   const soloAugmented = augmentModelsWithCapacityAdapter([modelStr], requiredCapabilities, settings);
   if (soloAugmented.length > 1) {
     const adapterAdded = soloAugmented.filter((m) => m !== modelStr);
-    // 单模型触发视觉/音频适配器时，同样在首个候选前应用限流策略。
-    const optimizedSolo = optimizeCandidates(soloAugmented, {
-      settings: settings.autoOptimizer,
-      kind: "adapter",
-      internal: optimizerInternal,
-      targetCapability: optimizerCapability,
-    });
-    // 适配器候选全部冷却时直接返回，不再请求原模型或适配器。
-    if (optimizedSolo.rateLimitAllCooling) {
-      // 前置过滤解释：适配器路径的快速失败同样留下摘要。
-      finishTrace(optimizedSolo.rateLimitPolicy?.prefilterTraceId, { outcome: "fast_fail", finalStatus: 429 }, log);
-      return buildRateLimitCoolingResponse(optimizedSolo.rateLimit);
-    }
-    log.info("CHAT", `Capacity adapter for [${[...requiredCapabilities].join(",")}] on "${modelStr}" → trying ${optimizedSolo.models.join(", ")}`);
+    log.info("CHAT", `Capacity adapter for [${[...requiredCapabilities].join(",")}] on "${modelStr}" → trying ${soloAugmented.join(", ")}`);
     return handleComboChat({
       body,
-      models: optimizedSolo.models,
+      models: soloAugmented,
       handleSingleModel: withCapacityAdapterStripping(
         (b, m, seat) => handleSingleModelChat(b, m, clientRawRequest, request, apiKey, { comboSeat: true, comboLastSeat: seat?.lastSeat === true, routingIdentity, comboLegLabel: m }),
         adapterAdded
       ),
       log,
       comboName: modelStr,
-      comboStrategy: getActiveAdapterStrategy(requiredCapabilities, settings),
-      optimizerDeferredModels: optimizedSolo.excluded?.map((item) => item.model) || [],
-      modelRateLimitPolicy: optimizedSolo.rateLimitPolicy,
-      ruleEngine: optimizedSolo.ruleEngine || null,
+      comboStrategy: getActiveAdapterStrategy(requiredCapabilities, settings)
     });
   }
 
@@ -359,43 +332,22 @@ async function handleSingleModelChat(body, modelStr, clientRawRequest = null, re
     const comboModels = await getComboModels(modelStr);
     if (comboModels) {
       const chatSettings = await getSettings();
-      // 递归组合分支重新校验内部来源，不能引用外层 handleChatRequest 的局部变量。
-      const optimizerInternal = await isVerifiedOptimizerRequest(request);
       // Check for combo-specific strategy first, fallback to global
       const comboStrategies = chatSettings.comboStrategies || {};
       const comboSpecificStrategy = comboStrategies[modelStr]?.fallbackStrategy;
       const comboStrategy = comboSpecificStrategy || chatSettings.comboStrategy || "fallback";
       const requiredCapabilities = detectRequiredCapabilities(body);
-      // 递归分支重新计算能力分组，保持与外层一致。
-      const optimizerCapability = getOptimizerRequestCapability(requiredCapabilities, body);
       const augmentedModels = augmentModelsWithCapacityAdapter(comboModels, requiredCapabilities, chatSettings);
       const adapterAdded = augmentedModels.filter((m) => !comboModels.includes(m));
-      // 递归进入组合兜底时同样只读聚合账号锁，保持与顶层一致的标注。
-      const accountLocks = chatSettings.autoOptimizer?.rateLimitCooldownEnabled === false
-        ? []
-        : await readAccountLocks(augmentedModels);
-      // 递归进入组合兜底时同样应用优化策略，避免绕过外层候选排序。
-      const optimized = optimizeCandidates(augmentedModels, {
-        settings: chatSettings.autoOptimizer,
-        comboName: modelStr,
-        kind: "combo",
-        adapterModels: adapterAdded,
-        accountLocks,
-        internal: optimizerInternal,
-        targetCapability: optimizerCapability,
-      });
-      // 递归入口同样在全部冷却时快速失败，且 fusion 使用剔除冷却成员后的名单。
-      if (optimized.rateLimitAllCooling) {
-        // 前置过滤解释：递归入口的快速失败也输出摘要。
-        finishTrace(optimized.rateLimitPolicy?.prefilterTraceId, { outcome: "fast_fail", finalStatus: 429 }, log);
-        return buildRateLimitCoolingResponse(optimized.rateLimit);
-      }
+      // Last-resort capable seats from the capacity-adapter pool (issue #215).
+      const capabilityFallbacks = getCapabilityFallbackModels(requiredCapabilities, chatSettings);
+      const adapterModels = [...new Set([...adapterAdded, ...capabilityFallbacks])];
 
       if (comboStrategy === "fusion") {
-        log.info("CHAT", `Combo "${modelStr}" with ${optimized.models.length} models (strategy: fusion)`);
+        log.info("CHAT", `Combo "${modelStr}" with ${comboModels.length} models (strategy: fusion)`);
         return handleFusionChat({
           body,
-          models: optimized.models,
+          models: comboModels,
           handleSingleModel: (b, m, isPanel) => {
             let cleanRawReq = clientRawRequest;
             if (isPanel && clientRawRequest) {
@@ -406,8 +358,6 @@ async function handleSingleModelChat(body, modelStr, clientRawRequest = null, re
           },
           log,
           comboName: modelStr,
-          modelRateLimitPolicy: optimized.rateLimitPolicy,
-          ruleEngine: optimized.ruleEngine || null,
           judgeModel: comboStrategies[modelStr]?.judgeModel,
           tuning: comboStrategies[modelStr]?.fusionTuning,
         });
@@ -417,13 +367,13 @@ async function handleSingleModelChat(body, modelStr, clientRawRequest = null, re
       const comboStickyWindowMinutes = comboStrategies[modelStr]?.stickyWindowMinutes ?? chatSettings.comboStickyWindowMinutes;
       const retryOnEmpty = comboStrategies[modelStr]?.retryOnEmpty ?? chatSettings.comboRetryOnEmpty ?? false;
       const retryOnEmptyLimit = comboStrategies[modelStr]?.retryOnEmptyLimit ?? chatSettings.comboRetryOnEmptyLimit;
-      log.info("CHAT", `Combo "${modelStr}" with ${optimized.models.length} models (strategy: ${comboStrategy}, sticky: ${comboStickyLimit}, window: ${comboStickyWindowMinutes}m)`);
+      log.info("CHAT", `Combo "${modelStr}" with ${augmentedModels.length} models (strategy: ${comboStrategy}, sticky: ${comboStickyLimit}, window: ${comboStickyWindowMinutes}m)`);
       return handleComboChat({
         body,
-        models: optimized.models,
+        models: augmentedModels,
         handleSingleModel: withCapacityAdapterStripping(
           (b, m, seat) => handleSingleModelChat(b, m, clientRawRequest, request, apiKey, { comboSeat: true, comboLastSeat: seat?.lastSeat === true, routingIdentity, comboLegLabel: m }),
-          adapterAdded
+          adapterModels
         ),
         log,
         comboName: modelStr,
@@ -433,9 +383,7 @@ async function handleSingleModelChat(body, modelStr, clientRawRequest = null, re
         comboStickyWindowMinutes,
         retryOnEmpty,
         retryOnEmptyLimit,
-        optimizerDeferredModels: optimized.excluded?.map((item) => item.model) || [],
-        modelRateLimitPolicy: optimized.rateLimitPolicy,
-        ruleEngine: optimized.ruleEngine || null,
+        capabilityFallbacks
       });
     }
     log.warn("CHAT", "Unknown model", { model: modelStr });
@@ -527,12 +475,6 @@ async function handleSingleModelChat(body, modelStr, clientRawRequest = null, re
       routingIdentity,
     });
 
-    // TeleAgent 只有「仅签到」连接：不冒充无限流，也不发上游，直接给可读错误。
-    if (credentials?.portalOnlyChat) {
-      log.warn("CHAT", `[${provider}/${model}] portal-only connection cannot chat`);
-      return errorResponse(HTTP_STATUS.UNAUTHORIZED, credentials.lastError);
-    }
-
     // All accounts unavailable
     if (!credentials || credentials.allRateLimited) {
       if (credentials?.allRateLimited) {
@@ -597,30 +539,6 @@ async function handleSingleModelChat(body, modelStr, clientRawRequest = null, re
     }
 
     // Use shared chatCore
-    // TeleAgent 本地风控：并发/每分钟/最小间隔。超限在发请求前就拒绝，
-    // 不写 markAccountUnavailable、不换号；401 熔断由失败分支处理。
-    const teleagentGate = provider === "teleagent"
-      ? acquireTeleagentSlot(credentials.connectionId, refreshedCredentials.providerSpecificData)
-      : null;
-    if (teleagentGate && !teleagentGate.ok) {
-      log.warn("CHAT", `[teleagent] local limit (${teleagentGate.reason}) — request rejected before upstream`);
-      if (teleagentGate.status === 401) {
-        return errorResponse(HTTP_STATUS.UNAUTHORIZED, teleagentGate.message);
-      }
-      const retryAfterSec = Math.max(1, Math.ceil((teleagentGate.retryAfterMs || 1000) / 1000));
-      return new Response(
-        JSON.stringify(teleagentLocalLimitBody(teleagentGate.message, teleagentGate.retryAfterMs)),
-        {
-          status: 429,
-          headers: {
-            "Content-Type": "application/json",
-            "Access-Control-Allow-Origin": "*",
-            "Retry-After": String(retryAfterSec),
-          },
-        },
-      );
-    }
-
     const chatSettings = await getSettings();
     const providerThinking = (chatSettings.providerThinking || {})[provider] || null;
     const result = await handleChatCore({
@@ -688,41 +606,11 @@ async function handleSingleModelChat(body, modelStr, clientRawRequest = null, re
         await clearChannelBlock(provider);
         if (hadBlock) await invalidateQuotaCache(provider);
       }
-    }).finally(() => {
-      if (teleagentGate?.ok) teleagentGate.release();
     });
 
     if (result.success) {
-      if (provider === "teleagent") recordTeleagentAuthSuccess(credentials.connectionId);
       if (credentials.commitSession) onSessionResponse(result.response, credentials.commitSession);
       return result.response;
-    }
-
-    // TeleAgent：401/403/模型无权不进入账号轮换（换号只会放大风控签名）。
-    // 连续 401 到阈值才写 needs-reauth + 10 分钟熔断，避免一次抖动就锁号。
-    if (provider === "teleagent") {
-      const mapped = mapTeleagentFailure(result);
-      if (mapped.markNeedsReauth) {
-        const breaker = recordTeleagentAuthFailure(credentials.connectionId);
-        if (breaker.tripped) {
-          const psd = {
-            ...(refreshedCredentials.providerSpecificData || {}),
-            teleagentAuthFailedAt: new Date().toISOString(),
-          };
-          updateProviderConnection(credentials.connectionId, { providerSpecificData: psd }).catch(() => {});
-          await markConnectionNeedsReauth(credentials.connectionId, {
-            provider,
-            reason: { error: "invalid_grant", message: "three consecutive TeleAgent 401s" },
-            log,
-          }).catch(() => {});
-          log.warn("AUTH", `[teleagent] breaker open after ${breaker.count} consecutive 401s`);
-        }
-        return errorResponse(mapped.status, mapped.message);
-      }
-      if (mapped.noFallback) {
-        log.warn("CHAT", `[teleagent] ${mapped.code} — no account fallback`);
-        return errorResponse(mapped.status, mapped.message);
-      }
     }
 
     // #176: classify this account's failure for the seat-level verdict. A

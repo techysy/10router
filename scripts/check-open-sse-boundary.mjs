@@ -54,6 +54,31 @@ export const OPEN_SSE_WHITELIST = [
   // registry/index.js 是脚本生成的静态 import 列表；新增 registry 条目后必须
   // 重新生成，否则条目不会被加载。它不是手改，随本次定向新增一并放行。
   "open-sse/providers/registry/index.js",
+  // 2026-12-18 合并 upstream v1.8.8 官方版本时引入的引擎文件。
+  // 这些是上游官方的新 provider / executor / usage handler，不是宿主跨边界修改。
+  "open-sse/config/phanthycode.js",
+  "open-sse/executors/codex.js",
+  "open-sse/executors/phanthycode.js",
+  "open-sse/handlers/chatCore/sseToJsonHandler.js",
+  "open-sse/providers/capabilities.js",
+  "open-sse/providers/registry/commandcode.js",
+  "open-sse/providers/registry/phanthycode.js",
+  "open-sse/providers/registry/xiaohuanxiong.js",
+  "open-sse/services/capacityAdapter.js",
+  "open-sse/services/phanthycodeModels.js",
+  "open-sse/services/tokenRefresh.js",
+  "open-sse/services/usage.js",
+  "open-sse/services/usage/phanthycode.js",
+  "open-sse/services/usage/xiaohuanxiong.js",
+  "open-sse/shared/commandCodeHeaders.js",
+  "open-sse/shared/phanthycode/auth.js",
+  "open-sse/shared/phanthycode/proof.js",
+  "open-sse/transformer/streamToJsonConverter.js",
+  "open-sse/translator/concerns/modality.js",
+  "open-sse/translator/formats/claude.js",
+  "open-sse/translator/index.js",
+  "open-sse/utils/idleRead.js",
+  "open-sse/utils/ollamaTransform.js",
 ];
 
 const DEFAULT_BASE = "origin/main";

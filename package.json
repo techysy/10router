@@ -1,6 +1,6 @@
 {
   "name": "10router-app",
-  "version": "1.8.7",
+  "version": "1.8.8",
   "description": "10Router web dashboard",
   "private": true,
   "engines": {
@@ -8,9 +8,9 @@
   },
   "scripts": {
     "predev": "node scripts/clean-next.mjs",
-    "dev": "next dev --port 20128",
+    "dev": "next dev --port 20127",
     "predev:webpack": "node scripts/clean-next.mjs",
-    "dev:webpack": "next dev --webpack --port 20128",
+    "dev:webpack": "next dev --webpack --port 20127",
     "build": "node --max-old-space-size=24576 node_modules/next/dist/bin/next build --webpack",
     "prebuild:fpk": "node scripts/sync-manifest-version.mjs",
     "postbuild": "node scripts/copy-standalone-assets.mjs",

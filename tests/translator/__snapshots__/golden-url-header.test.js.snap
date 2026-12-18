@@ -1949,6 +1949,28 @@ exports[`GOLDEN buildHeaders (default executor providers) > perplexity-agent →
 }
 `;
 
+exports[`GOLDEN buildHeaders (default executor providers) > phanthycode → headers (apiKey / oauth) 1`] = `
+{
+  "apiKey": {
+    "Accept": "text/event-stream",
+    "Content-Type": "application/json",
+    "anthropic-version": "2023-06-01",
+    "x-api-key": "<CRED>",
+  },
+  "nonStream": {
+    "Content-Type": "application/json",
+    "anthropic-version": "2023-06-01",
+    "x-api-key": "<CRED>",
+  },
+  "oauth": {
+    "Accept": "text/event-stream",
+    "Content-Type": "application/json",
+    "anthropic-version": "2023-06-01",
+    "x-api-key": "<CRED>",
+  },
+}
+`;
+
 exports[`GOLDEN buildHeaders (default executor providers) > poolside → headers (apiKey / oauth) 1`] = `
 {
   "apiKey": {
@@ -2527,15 +2549,27 @@ exports[`GOLDEN buildHeaders (default executor providers) > xiaohuanxiong → he
     "Accept": "text/event-stream",
     "Authorization": "Bearer <TOK>",
     "Content-Type": "application/json",
+    "Origin": "https://office.xiaohuanxiong.com",
+    "Referer": "https://office.xiaohuanxiong.com/home",
+    "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/136.0.0.0 Safari/537.36",
+    "X-Raccoon-Language": "zh",
   },
   "nonStream": {
     "Authorization": "Bearer <TOK>",
     "Content-Type": "application/json",
+    "Origin": "https://office.xiaohuanxiong.com",
+    "Referer": "https://office.xiaohuanxiong.com/home",
+    "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/136.0.0.0 Safari/537.36",
+    "X-Raccoon-Language": "zh",
   },
   "oauth": {
     "Accept": "text/event-stream",
     "Authorization": "Bearer <TOK>",
     "Content-Type": "application/json",
+    "Origin": "https://office.xiaohuanxiong.com",
+    "Referer": "https://office.xiaohuanxiong.com/home",
+    "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/136.0.0.0 Safari/537.36",
+    "X-Raccoon-Language": "zh",
   },
 }
 `;
@@ -3244,6 +3278,13 @@ exports[`GOLDEN buildUrl (default executor providers) > perplexity-agent → url
 {
   "nonStream": "https://api.perplexity.ai/v1/responses",
   "stream": "https://api.perplexity.ai/v1/responses",
+}
+`;
+
+exports[`GOLDEN buildUrl (default executor providers) > phanthycode → url (stream + non-stream) 1`] = `
+{
+  "nonStream": "https://code.phanthy.com/v1/messages?beta=true",
+  "stream": "https://code.phanthy.com/v1/messages?beta=true",
 }
 `;
 

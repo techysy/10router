@@ -1,5 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { convertResponsesStreamToJson, convertResponsesSSETextToJson, looksLikeResponsesSSE } from "../../transformer/streamToJsonConverter.js";
+import { ResponsesJsonIdleTimeoutError, readWithIdleTimeout } from "../../utils/idleRead.js";
 import { createErrorResult } from "../../utils/error.js";
 import { hasCompletedSSEChatTurn } from "../../utils/completedChatTurn.js";
 import { HTTP_STATUS } from "../../config/runtimeConfig.js";
@@ -257,9 +258,29 @@ export async function handleForcedSSEToJson({ providerResponse, sourceFormat, ta
   // Responses events the chat-shaped aggregator cannot read. Sniff the raw body so
   // this branch owns every Responses-SSE answer instead of returning null and letting
   // the chat parser drop every event into empty content.
+  // #192/#192b: the sniff consumes the clone fully — an upstream that stalls
+  // mid-stream would hang before the converter even starts. Read the clone's
+  // body chunk-by-chunk with the shared idle timeout; a stall rejects with
+  // ResponsesJsonIdleTimeoutError so we answer a routable 504 directly.
+  const sniffSSE = async () => {
+    const clone = providerResponse.clone();
+    const reader = clone.body.getReader();
+    const decoder = new TextDecoder();
+    let text = "";
+    try {
+      for (;;) {
+        const { done, value } = await readWithIdleTimeout(reader);
+        if (done) break;
+        text += decoder.decode(value, { stream: true });
+      }
+      return looksLikeResponsesSSE(text);
+    } finally {
+      try { reader.releaseLock(); } catch { /* cancelled on timeout */ }
+    }
+  };
   const isCodexResponsesApi = isResponsesProvider(provider)
     || targetFormat === FORMATS.OPENAI_RESPONSES
-    || looksLikeResponsesSSE(await providerResponse.clone().text());
+    || (await sniffSSE());
   if (isCodexResponsesApi) {
     try {
       const jsonResponse = await convertResponsesStreamToJson(providerResponse.body);
@@ -268,8 +289,11 @@ export async function handleForcedSSEToJson({ providerResponse, sourceFormat, ta
       // error instead (its message when present, else the bare fact).
       if (jsonResponse?.status === "failed" || jsonResponse?.error) {
         const message = jsonResponse.error?.message || "Upstream Responses stream failed";
-        appendLog({ status: `FAILED ${HTTP_STATUS.BAD_GATEWAY}` });
-        return createErrorResult(HTTP_STATUS.BAD_GATEWAY, message, null, upstreamResponseHeaders(providerResponse.headers));
+        // A stalled stream carries code 504 from the idle guard; that is a
+        // routable timeout (combos/accounts fall back), not a generic 502.
+        const status = jsonResponse.error?.code === 504 ? HTTP_STATUS.GATEWAY_TIMEOUT : HTTP_STATUS.BAD_GATEWAY;
+        appendLog({ status: `FAILED ${status}` });
+        return createErrorResult(status, message, null, upstreamResponseHeaders(providerResponse.headers));
       }
       if (jsonResponse?.status === "completed" && typeof onCompletedResponse === "function") {
         Promise.resolve().then(onCompletedResponse).catch((error) => {

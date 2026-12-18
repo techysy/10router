@@ -351,7 +351,7 @@
     "forceStream": true,
     "headers": {
       "User-Agent": "cli",
-      "x-command-code-version": "1.88.0",
+      "x-command-code-version": "1.96.1",
       "x-cli-environment": "production",
       "x-cli-surface": "cli",
       "x-taste-learning": "false"
@@ -1630,6 +1630,12 @@
     "baseUrl": "https://xiaohuanxiong.com/api/web/llm/v2/chat/completions",
     "validateUrl": "https://xiaohuanxiong.com/api/web/llm/v2/model_catalog",
     "format": "openai",
+    "headers": {
+      "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/136.0.0.0 Safari/537.36",
+      "Referer": "https://office.xiaohuanxiong.com/home",
+      "Origin": "https://office.xiaohuanxiong.com",
+      "X-Raccoon-Language": "zh"
+    },
     "clientId": "raccoon-desktop",
     "tokenUrl": "https://xiaohuanxiong.com/api/web/auth/v1/login_with_authorization_code"
   },
@@ -1682,31 +1688,12 @@
       "X-LobsterAI-Client-Version": "2026.12.3"
     }
   },
-  "teleagent": {
-    "baseUrl": "https://agent.teleai.com.cn/superCowork/sapi/api/v1/chat/completions",
-    "format": "openai",
+  "phanthycode": {
+    "baseUrl": "https://code.phanthy.com/v1/messages?beta=true",
+    "format": "claude",
+    "forceStream": true,
     "timeoutMs": 120000,
-    "retry": {
-      "429": {
-        "attempts": 0
-      },
-      "500": {
-        "attempts": 0
-      },
-      "502": {
-        "attempts": 0
-      },
-      "503": {
-        "attempts": 0
-      },
-      "504": {
-        "attempts": 0
-      }
-    },
-    "headers": {
-      "User-Agent": "super-agent/1.0",
-      "X-Route-Target": "ops-gateway",
-      "X-Teleai-Run-Unit-Type": "agent_loop"
-    }
+    "clientId": "phanthy-code-cli",
+    "tokenUrl": "https://code.phanthy.com/oauth/token"
   }
 }

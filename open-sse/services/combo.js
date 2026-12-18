@@ -14,10 +14,21 @@ import { extractTextContent } from "../translator/formats/gemini.js";
 import { SESSION_ROUND_ROBIN } from "../config/routingStrategies.js";
 import { comboSessions } from "./sessionAffinity.js";
 import { onSessionResponse } from "./sessionResponse.js";
+import { modelSatisfiesCapabilities } from "./capacityAdapter.js";
+import { CLAUDE_BLOCK, RESPONSES_ITEM } from "../translator/schema/blocks.js";
 
 // Hard capabilities = input modalities; missing one drops request data (e.g. image
 // stripped). Must be prioritized. Soft (e.g. search) only degrades a feature.
 const HARD_CAPS = new Set(["vision", "pdf", "audioInput", "videoInput"]);
+
+// Tool outputs carry their own payload array: Claude's tool_result.content and
+// Responses' function_call_output.output / custom_tool_call_output.output.
+// Media nested there is still media the model is asked to read (issue #215).
+const TOOL_OUTPUT_BLOCKS = new Set([
+  CLAUDE_BLOCK.TOOL_RESULT,
+  RESPONSES_ITEM.FUNCTION_CALL_OUTPUT,
+  RESPONSES_ITEM.CUSTOM_TOOL_CALL_OUTPUT,
+]);
 
 // Only SSE / JSON bodies can be classified by the empty-response gate (issue #10);
 // binary payloads (audio, images) must never be buffered or rewrapped.
@@ -41,6 +52,14 @@ function providerPrefix(modelStr) {
 // Prefixes used when flattening tool turns into plain prose for panel models.
 const TOOL_CALL_PREFIX = "[Called tools: ";
 const TOOL_RESULT_PREFIX = "[Tool result: ";
+
+// Bind the session to the member that answered — but only when it really is one
+// of the combo's members. A capacity-fallback seat (a capacity-adapter pool
+// model) is not a member and must not become the session's bound model.
+function commitSessionMember(plan, modelStr, members) {
+  if (!plan || !Array.isArray(members) || !members.includes(modelStr)) return null;
+  return (ids) => plan.commit(modelStr, ids);
+}
 
 // Flatten tool turns into prose so panel models keep the context but can't loop
 // on tools: drop the request's tools, turn tool/function results into assistant
@@ -192,6 +211,15 @@ export function detectRequiredCapabilities(body) {
     }
     // gemini parts: inlineData/fileData carry a mime
     addByMime(b.inlineData?.mimeType || b.fileData?.mimeType);
+
+    // Tool outputs nest their own payload array (Claude tool_result.content,
+    // Responses function_call_output.output / custom_tool_call_output.output).
+    // Media inside it is media the model is asked to read — a screenshot handed
+    // back by a tool counts exactly like one attached to the prompt (#215).
+    if (TOOL_OUTPUT_BLOCKS.has(t)) {
+      scanContent(b.content);
+      scanContent(b.output);
+    }
   };
 
   const scanContent = (content) => {
@@ -234,7 +262,12 @@ export function detectRequiredCapabilities(body) {
 
   // Modalities: current user turn only (trailing user run across each known shape).
   for (const m of trailingUserItems(body.messages)) scanMessage(m);              // openai / claude / hermes / ollama
-  for (const it of trailingUserItems(body.input)) scanContent(it.content);       // responses
+  for (const it of trailingUserItems(body.input)) {                               // responses
+    scanContent(it?.content);
+    // A trailing function_call_output / custom_tool_call_output item carries
+    // its payload in `output`, not in `content` (#215).
+    if (TOOL_OUTPUT_BLOCKS.has(it?.type)) scanContent(it.output);
+  }
   const contents = body.contents || body.request?.contents;                      // gemini / antigravity
   for (const c of trailingUserItems(contents)) scanContent(c.parts);
 
@@ -451,9 +484,13 @@ export function isZeroContentResponse(data) {
  *   empty content-filtered stream, fall through to the next model instead of returning the blank answer
  * @param {number} [options.retryOnEmptyLimit=2] - How many models ONE request may burn on empty answers
  *   before the gate stops engaging (each replay re-bills the full input context)
+ * @param {string[]} [options.capabilityFallbacks=[]] - Capacity-adapter pool models that satisfy the
+ *   request's required capabilities. They are inserted as last-resort seats BEFORE the first member
+ *   that cannot serve the request, so a failing capable member does not degrade the request into a
+ *   media-stripped one (issue #215).
  * @returns {Promise<Response>}
  */
-export async function handleComboChat({ body, models, handleSingleModel, log, comboName, comboStrategy, comboStickyLimit = 0, comboStickyWindowMinutes, autoSwitch = true, retryOnEmpty = false, retryOnEmptyLimit = DEFAULT_EMPTY_RETRY_LIMIT, routingIdentity, optimizerDeferredModels = [], modelRateLimitPolicy = null, ruleEngine = null }) {
+export async function handleComboChat({ body, models, handleSingleModel, log, comboName, comboStrategy, comboStickyLimit = 0, comboStickyWindowMinutes, autoSwitch = true, retryOnEmpty = false, retryOnEmptyLimit = DEFAULT_EMPTY_RETRY_LIMIT, routingIdentity, optimizerDeferredModels = [], modelRateLimitPolicy = null, ruleEngine = null, capabilityFallbacks = [] }) {
   // Only chat callers opt in (routingIdentity is undefined for the media paths,
   // null = chat without a reliable identity → session plan never engages).
   const bySession = comboStrategy === SESSION_ROUND_ROBIN && routingIdentity !== undefined;
@@ -465,8 +502,8 @@ export async function handleComboChat({ body, models, handleSingleModel, log, co
   rotatedModels = deferOptimizerModels(rotatedModels, optimizerDeferredModels);
 
   // Auto-switch: float models that satisfy the request's required capabilities to the front.
+  const required = detectRequiredCapabilities(body);
   if (autoSwitch) {
-    const required = detectRequiredCapabilities(body);
     if (required.size > 0) {
       // 优化器已后置的暂停/排除候选不能被能力排序重新提前。
       const deferredModels = new Set(optimizerDeferredModels);
@@ -494,6 +531,31 @@ export async function handleComboChat({ body, models, handleSingleModel, log, co
     if (cooled.length && healthy.length) {
       rotatedModels = [...healthy, ...cooled];
       log.warn("COMBO", `${cooled.length}/${rotatedModels.length} member(s) transport-dead, deferred to the back: ${cooled.map((m) => `${m}(${Math.round(transportCoolingRemainingMs(comboName, m) / 1000)}s)`).join(", ")}`);
+    }
+  }
+
+  // Capability fallback (issue #215, related boundary): the combo's own
+  // capable member can fail (504 / 403 / empty answer). Falling straight onto
+  // a member that cannot read the media strips the image and the model answers
+  // "I can't see it" — the request asked for the picture. The capacity-adapter
+  // pool models are therefore inserted right BEFORE the first member that
+  // cannot serve the request: the combo's own capable members keep their
+  // seats (the pool never overrides them), and a capable model still gets the
+  // request when the combo's member dies. Runs AFTER auto-switch and the
+  // transport breaker so both keep their say over the front seats.
+  const fallbackSeats = new Set();
+  if (Array.isArray(capabilityFallbacks) && capabilityFallbacks.length > 0 && required.size > 0) {
+    const hard = [...required].filter((c) => HARD_CAPS.has(c));
+    if (hard.length > 0) {
+      const canServe = (m) => modelSatisfiesCapabilities(m, hard);
+      const extra = capabilityFallbacks.filter((m) => !rotatedModels.includes(m) && canServe(m));
+      if (extra.length > 0) {
+        const firstIncapable = rotatedModels.findIndex((m) => !canServe(m));
+        const at = firstIncapable === -1 ? rotatedModels.length : firstIncapable;
+        rotatedModels = [...rotatedModels.slice(0, at), ...extra, ...rotatedModels.slice(at)];
+        for (const m of extra) fallbackSeats.add(m);
+        log.info("COMBO", `capability fallback for [${hard.join(",")}] → ${extra.join(", ")}`);
+      }
     }
   }
 
@@ -609,7 +671,7 @@ export async function handleComboChat({ body, models, handleSingleModel, log, co
           }
           if (isStream) log.info("COMBO", `Model ${modelStr} streaming (HTTP ${result.status})`);
           else log.info("COMBO", `Model ${modelStr} succeeded`);
-          if (plan) onSessionResponse(gate.response, (ids) => plan.commit(modelStr, ids), result);
+          if (plan) onSessionResponse(gate.response, commitSessionMember(plan, modelStr, models), result);
           else if (routingIdentity && gate.response !== result) onSessionResponse(gate.response, null, result);
           // 解释链路：到此确定由当前成员交付，输出摘要后返回。
           finishTrace(traceId, { outcome: "served", finalModel: modelStr, finalStatus: result.status }, log);
@@ -620,7 +682,7 @@ export async function handleComboChat({ body, models, handleSingleModel, log, co
         }
         if (isStream) log.info("COMBO", `Model ${modelStr} streaming (HTTP ${result.status})`);
         else log.info("COMBO", `Model ${modelStr} succeeded`);
-        if (plan) onSessionResponse(result, (ids) => plan.commit(modelStr, ids));
+        if (plan) onSessionResponse(result, commitSessionMember(plan, modelStr, models));
         // 解释链路：正常 2xx 交付，记录最终成员与状态。
         finishTrace(traceId, { outcome: "served", finalModel: modelStr, finalStatus: result.status }, log);
         return result;
@@ -693,6 +755,15 @@ export async function handleComboChat({ body, models, handleSingleModel, log, co
       // #187): this member cannot hold the request, the next one may — switch
       // without touching account state. 规则引擎显式阻断时同样切换到下一个候选。
       if (!shouldFallback && !switchMember && !ruleBlocks) {
+        // A capability-fallback seat is strictly additive: it must never end the
+        // round on its own error — the remaining members still get their turn
+        // (and the error stays in lastError/lastStatus for the final answer).
+        if (fallbackSeats.has(modelStr)) {
+          lastError = errorText || String(result.status);
+          lastStatus = result.status;
+          log.warn("COMBO", `Capability fallback ${modelStr} failed (no fallback), trying next`, { status: result.status });
+          continue;
+        }
         log.warn("COMBO", `Model ${modelStr} failed (no fallback)`, { status: result.status });
         // 解释链路：账号层判定不切换，原样返回该成员的错误响应。
         finishTrace(traceId, { outcome: "failed_through", finalModel: modelStr, finalStatus: result.status }, log);

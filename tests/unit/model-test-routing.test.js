@@ -7,7 +7,18 @@ const mocks = vi.hoisted(() => ({
 
 vi.mock("@/lib/localDb", () => ({
   getApiKeys: mocks.getApiKeys,
+  // checkApiKeyModelAccess() does a dynamic import of getApiKeyByKey to resolve
+  // the key record; reuse the getApiKeys fixture so the two stay consistent.
+  getApiKeyByKey: async (key) => (await mocks.getApiKeys()).find((k) => k.key === key) || null,
 }));
+
+// Keep the real access-check semantics so a restricted key with a matching
+// allow list is chosen. Stub the dynamic imports it pulls in lazily.
+vi.mock("@/sse/services/model.js", () => ({
+  getComboModels: async () => null,
+}));
+vi.mock("@/lib/db/index.js", () => ({}));
+vi.mock("@/lib/network/connectionProxy", () => ({}));
 
 vi.mock("@/shared/utils/machineId", () => ({
   getConsistentMachineId: mocks.getConsistentMachineId,
@@ -42,6 +53,69 @@ describe("model test route kind routing", () => {
 
   afterEach(() => {
     global.fetch = originalFetch;
+  });
+
+  it("selects a restricted key whose allow list matches the model when no unrestricted key exists", async () => {
+    mocks.getApiKeys.mockResolvedValue([
+      { key: "sk-other", isActive: true, allowedModels: ["openai/gpt-4o"] },
+      { key: "sk-inactive", isActive: false, allowedModels: ["custom/model"] },
+      { key: "sk-match", isActive: true, allowedModels: ["custom/model"] },
+    ]);
+    const spy = vi.fn().mockResolvedValue(new Response(JSON.stringify({
+      choices: [{ message: { role: "assistant", content: "ok" } }],
+    }), { status: 200, headers: { "Content-Type": "application/json" } }));
+    global.fetch = spy;
+
+    const { POST } = await import("../../src/app/api/models/test/route.js");
+    const res = await POST(new Request("http://localhost/api/models/test", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ model: "custom/model" }),
+    }));
+    const body = await res.json();
+    expect(body.ok).toBe(true);
+    expect(spy).toHaveBeenCalledWith(
+      expect.stringContaining("/api/v1/chat/completions"),
+      expect.objectContaining({ headers: expect.objectContaining({ Authorization: "Bearer sk-match" }) }),
+    );
+  });
+
+  it("returns a 403 access error without calling the gateway when no active key allows the model", async () => {
+    mocks.getApiKeys.mockResolvedValue([
+      { key: "sk-other", isActive: true, allowedModels: ["openai/gpt-4o"] },
+    ]);
+    const { POST } = await import("../../src/app/api/models/test/route.js");
+    const res = await POST(new Request("http://localhost/api/models/test", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ model: "custom/model" }),
+    }));
+    const body = await res.json();
+    expect(body.ok).toBe(false);
+    expect(body.status).toBe(403);
+    expect(global.fetch).not.toHaveBeenCalled();
+  });
+
+  it("matches the [1m] context marker like the gateway chat rule", async () => {
+    mocks.getApiKeys.mockResolvedValue([
+      { key: "sk-base", isActive: true, allowedModels: ["custom/model"] },
+    ]);
+    const spy = vi.fn().mockResolvedValue(new Response(JSON.stringify({
+      choices: [{ message: { role: "assistant", content: "ok" } }],
+    }), { status: 200, headers: { "Content-Type": "application/json" } }));
+    global.fetch = spy;
+    const { POST } = await import("../../src/app/api/models/test/route.js");
+    const res = await POST(new Request("http://localhost/api/models/test", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ model: "custom/model[1m]" }),
+    }));
+    const body = await res.json();
+    expect(body.ok).toBe(true);
+    expect(spy).toHaveBeenCalledWith(
+      expect.stringContaining("/api/v1/chat/completions"),
+      expect.objectContaining({ headers: expect.objectContaining({ Authorization: "Bearer sk-base" }) }),
+    );
   });
 
   it("routes image model tests to /api/v1/images/generations", async () => {

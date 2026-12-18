@@ -284,6 +284,17 @@ export async function PATCH(request) {
           .catch((error) => console.warn("[QuworkCheckin] stop failed:", error.message));
       }
     }
+    if (Object.prototype.hasOwnProperty.call(body, "xiaohuanxiongCheckin")) {
+      if (settings.xiaohuanxiongCheckin === true) {
+        import("@/sse/services/xiaohuanxiongCheckin.js")
+          .then(({ startXiaohuanxiongCheckin }) => startXiaohuanxiongCheckin())
+          .catch((error) => console.warn("[XiaohuanxiongCheckin] start failed:", error.message));
+      } else {
+        import("@/sse/services/xiaohuanxiongCheckin.js")
+          .then(({ stopXiaohuanxiongCheckin }) => stopXiaohuanxiongCheckin())
+          .catch((error) => console.warn("[XiaohuanxiongCheckin] stop failed:", error.message));
+      }
+    }
 
     // Daily-grant midnight reset (每日赠送积分优先 policy). Keyed off the
     // providerStrategies patch: any change that leaves at least one provider

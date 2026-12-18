@@ -13,7 +13,7 @@
 // from here, so the threshold carries margin. Every failure mode is
 // fail-open: a broken summary leaves the original request untouched.
 // ───────────────────────────────────────────────────────────────────────────
-import { getCustomModels, getCombos } from "@/lib/localDb";
+import { getCustomModels, getCombos, getProviderConnections } from "@/lib/localDb";
 import { getAllModelCaps } from "@/lib/modelCapsDb";
 import { ALIAS_TO_ID } from "@/shared/constants/providers";
 import { getCapabilitiesForModel, aggregateComboCapabilities } from "open-sse/providers/capabilities.js";
@@ -229,14 +229,24 @@ async function loadResolutionMaps() {
   let caps = {};
   let customs = [];
   let combos = [];
+  let connections = [];
   try { caps = await getAllModelCaps() || {}; } catch { /* fail-open */ }
   try { customs = await getCustomModels() || []; } catch { /* fail-open */ }
   try { combos = await getCombos() || []; } catch { /* fail-open */ }
+  try { connections = await getProviderConnections() || []; } catch { /* fail-open */ }
+  // Compatible-node custom rows are keyed by node UUID; requests spell the
+  // display prefix. Map prefix → provider id so the row is findable.
+  const prefixToProvider = new Map();
+  for (const conn of connections) {
+    const prefix = conn?.providerSpecificData?.prefix;
+    if (prefix && conn?.provider) prefixToProvider.set(String(prefix).trim(), conn.provider);
+  }
   const comboByName = Object.fromEntries((combos || []).map((c) => [c?.name, c?.models]));
   windowCache = {
     at: now,
     caps,
     customs: buildCustomIndex(customs),
+    prefixToProvider,
     combos: combos || [],
     comboByName,
   };
@@ -254,7 +264,7 @@ const positiveInt = (v) => {
 export async function resolveModelWindow(modelStr) {
   const s = String(modelStr || "");
   const slash = s.indexOf("/");
-  const { caps, customs, combos, comboByName } = await loadResolutionMaps();
+  const { caps, customs, combos, comboByName, prefixToProvider } = await loadResolutionMaps();
 
   // If the model string has no slash, it may be a combo (e.g. "my-fast-combo").
   // Combos aggregate member capabilities: min contextWindow / max maxOutput.
@@ -278,8 +288,11 @@ export async function resolveModelWindow(modelStr) {
         if (positiveInt(pinned.maxOutput)) out.maxOutput = positiveInt(pinned.maxOutput);
         return out;
       }
+      const mNodeId = prefixToProvider?.get(mAlias);
       const customRow = customs.get(`${mAlias}::${mModelId}`) || customs.get(`${mProviderId}::${mModelId}`)
-        || customs.get(`${mAlias}::${mBaseId}`) || customs.get(`${mProviderId}::${mBaseId}`);
+        || (mNodeId ? customs.get(`${mNodeId}::${mModelId}`) : null)
+        || customs.get(`${mAlias}::${mBaseId}`) || customs.get(`${mProviderId}::${mBaseId}`)
+        || (mNodeId ? customs.get(`${mNodeId}::${mBaseId}`) : null);
       if (customRow && (positiveInt(customRow.contextWindow) || positiveInt(customRow.maxOutput))) {
         const out = {};
         if (positiveInt(customRow.contextWindow)) out.contextWindow = positiveInt(customRow.contextWindow);
@@ -312,8 +325,11 @@ export async function resolveModelWindow(modelStr) {
   if (pinned && (positiveInt(pinned.contextWindow) || positiveInt(pinned.maxOutput))) {
     return { contextWindow: positiveInt(pinned.contextWindow), maxOutput: positiveInt(pinned.maxOutput) };
   }
+  const nodeId = prefixToProvider?.get(alias);
   const customRow = customs.get(`${alias}::${modelId}`) || customs.get(`${providerId}::${modelId}`)
-    || customs.get(`${alias}::${baseId}`) || customs.get(`${providerId}::${baseId}`);
+    || (nodeId ? customs.get(`${nodeId}::${modelId}`) : null)
+    || customs.get(`${alias}::${baseId}`) || customs.get(`${providerId}::${baseId}`)
+    || (nodeId ? customs.get(`${nodeId}::${baseId}`) : null);
   const c = getCapabilitiesForModel(providerId, baseId !== modelId ? baseId : modelId) || {};
   const contextWindow = positiveInt(customRow?.contextWindow) ?? (positiveInt(c.contextWindow) || null);
   const maxOutput = positiveInt(customRow?.maxOutput) ?? (positiveInt(c.maxOutput) || null);

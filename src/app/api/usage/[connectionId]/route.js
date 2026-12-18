@@ -3,16 +3,18 @@ import "open-sse/index.js";
 
 import { getProviderConnectionById, updateProviderConnection } from "@/lib/localDb";
 import { getUsageForProvider } from "open-sse/services/usage.js";
+import { getTeleagentUsage } from "@/sse/services/teleagentUsage.js";
 import { extractDailyGrantAndPermanent } from "open-sse/services/usage/balanceExtractor.js";
 import { extractEarliestPackageExpiry, extractDisplayPackageExpiry } from "open-sse/services/usage/expiryExtractor.js";
 import { extractConnectionBalance } from "open-sse/services/usage/balanceExtractor.js";
 import { isUnrecoverableRefreshError } from "open-sse/services/tokenRefresh.js";
 import { markConnectionNeedsReauth, NEEDS_REAUTH_MESSAGE } from "@/sse/services/tokenRefresh.js";
+// releaseRateLimitFromUsage lives in auth.js, which pulls tokenRefresh.js; a
+// static import here would form a cycle (auth ← tokenRefresh ← this route).
 import { getExecutor } from "open-sse/executors/index.js";
 import { resolveConnectionProxyConfig } from "@/lib/network/connectionProxy";
 import { createUsageResultCache } from "@/lib/usageResultCache";
 import { USAGE_APIKEY_PROVIDERS, USAGE_COOKIE_PROVIDERS } from "@/shared/constants/providers";
-import { getTeleagentUsage } from "@/sse/services/teleagentUsage.js";
 
 // Detect auth-expired messages returned by usage providers instead of throwing
 const AUTH_EXPIRED_PATTERNS = ["expired", "authentication", "unauthorized", "401", "re-authorize"];
@@ -230,10 +232,13 @@ async function computeConnectionUsageUncached(connection, { force = false } = {}
       await updateProviderConnection(connection.id, { apiKey: rawCookie });
     };
 
-    // TeleAgent 的 usage handler 在 src 层：消费端逆向，门户签到接口是唯一
-    // 可公开查询的额度相关数据源（累计积分 + 签到状态），没有可用余额 API。
-    // 绕过 open-sse USAGE_HANDLERS 白名单（usage.js 无 teleagent 条目，
-    // 且 open-sse/services/usage 不在白名单范围内）。
+    // Fetch usage from provider API.
+    // A 429-limited account needs a FRESH read to prove its quota came back
+    // (reset or bought outside 10Router) — the shared 5-min result cache would
+    // hand back the same stale numbers that put the lock on.
+    const isRateLimited = Number(connection.errorCode) === 429;
+    const readOptions = { force: force || isRateLimited, onRenewed };
+    // TeleAgent 的 usage 在 src 层：消费端逆向门户签到接口，绕过 open-sse 白名单。
     let usage;
     if (connection.provider === "teleagent") {
       try {
@@ -243,8 +248,9 @@ async function computeConnectionUsageUncached(connection, { force = false } = {}
         usage = { quotas: [], message: `TeleAgent usage 查询失败：${teleagentError.message}` };
       }
     } else {
-      usage = await getUsageForProvider(connection, proxyOptions, { force, onRenewed });
+      usage = await getUsageForProvider(connection, proxyOptions, readOptions);
     }
+    const readStartedAt = Date.now();
 
     // If provider returned an auth-expired message instead of throwing,
     // force-refresh token and retry once (OAuth only)
@@ -252,9 +258,20 @@ async function computeConnectionUsageUncached(connection, { force = false } = {}
       try {
         const retryResult = await refreshAndUpdateCredentials(connection, true, proxyOptions);
         connection = retryResult.connection;
-        usage = await getUsageForProvider(connection, proxyOptions, { force, onRenewed });
+        usage = await getUsageForProvider(connection, proxyOptions, readOptions);
       } catch (retryError) {
         console.warn(`[Usage] ${connection.provider}: force refresh failed: ${retryError.message}`);
+      }
+    }
+
+    // A fresh read proving capacity releases the stale 429 lock; 401/403 and
+    // soft failures keep it, and a new 429 landing during this read wins.
+    if (isRateLimited) {
+      try {
+        const { releaseRateLimitFromUsage } = await import("@/sse/services/auth.js");
+        await releaseRateLimitFromUsage(connection.id, usage, readStartedAt);
+      } catch (error) {
+        console.warn(`[Usage] ${connection.provider}: failed to release 429 lock: ${error.message}`);
       }
     }
 

@@ -6,6 +6,7 @@ import os from "node:os";
 import path from "node:path";
 import { describe, it, expect, beforeAll, afterAll } from "vitest";
 import { vi } from "vitest";
+import { KEYLESS_DIGEST_BUCKET } from "@/lib/db/repos/usageRepo.js";
 
 const hashApiKey = async (key) => (await import("@/lib/db/crypto/apiKeyIdentity.js")).hashApiKey(key);
 
@@ -67,6 +68,50 @@ describe("getAllApiKeyEndpointDigests", () => {
     ]);
     expect(digests[hashA].endpoints[1].topModel.rawModel).toBe("gpt-astra");
     expect(digests[hashB]).toMatchObject({ activeEndpoints: 1, requests: 1, tokens: 2 });
+  });
+
+  it("keeps keyless (synced/imported) rows in their own bucket, never under a key", async () => {
+    const adapter = await (await import("@/lib/db/driver.js")).getAdapter();
+    adapter.run(`DELETE FROM usageHistory`);
+    const stamp = new Date().toISOString();
+    const { importUsageRows } = await import("@/lib/db/repos/usageRepo.js");
+
+    // What the Mirasim ledger sync writes: provider "mirasim-antigravity",
+    // endpoint "mirasim://antigravity", no apiKey / apiKeyHash, meta.imported.
+    const synced = await importUsageRows([
+      {
+        timestamp: stamp, provider: "mirasim-antigravity", model: "gemini-4-hydrogen",
+        endpoint: "mirasim://antigravity", status: "ok",
+        tokens: { prompt_tokens: 47859, completion_tokens: 664 },
+        meta: { imported: true, source: "mirasim" },
+      },
+      {
+        timestamp: stamp, provider: "mirasim-antigravity", model: "gemini-4-hydrogen",
+        endpoint: "mirasim://antigravity", status: "ok",
+        tokens: { prompt_tokens: 1000, completion_tokens: 100 },
+        meta: { imported: true, source: "mirasim" },
+      },
+    ]);
+    expect(synced.imported).toBe(2);
+
+    const hashA = await hashApiKey("hash-a");
+    await db.saveRequestUsage({
+      provider: "demo", model: "claude-fable", endpoint: "/v1/messages", status: "ok", timestamp: stamp,
+      tokens: { prompt_tokens: 10, completion_tokens: 5 },
+      usageKey: "key-digest-keyed-1",
+      apiKey: "hash-a",
+    });
+
+    const digests = await db.getAllApiKeyEndpointDigests(db.localRolling24hIso());
+    expect(Object.keys(digests).sort()).toEqual([hashA, KEYLESS_DIGEST_BUCKET].sort());
+    // The synced calls are counted, under the keyless bucket only.
+    expect(digests[KEYLESS_DIGEST_BUCKET]).toMatchObject({ activeEndpoints: 1, requests: 2, tokens: 49623 });
+    expect(digests[KEYLESS_DIGEST_BUCKET].endpoints[0]).toMatchObject({
+      endpoint: "mirasim://antigravity", requests: 2, tokens: 49623,
+      topModel: { rawModel: "gemini-4-hydrogen", provider: "mirasim-antigravity", requests: 2, tokens: 49623 },
+    });
+    // …and the keyed digest is untouched by them.
+    expect(digests[hashA]).toMatchObject({ activeEndpoints: 1, requests: 1, tokens: 15 });
   });
 
   it("returns an empty map when nobody called today", async () => {
