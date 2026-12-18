@@ -531,6 +531,17 @@ export async function proxy(request) {
     return NextResponse.next();
   }
 
+  // TeleAgent bookmarklet capture: same one-time-ot pattern. The route consumes
+  // the ot minted by /api/oauth/teleagent/capture-init; no dashboard session can
+  // cross the TeleAgent origin, so the ot is the authorization.
+  if (
+    pathname === "/api/oauth/teleagent/capture" &&
+    (request.method === "OPTIONS" ||
+      (request.method === "POST" && new URL(request.url).searchParams.get("ot")))
+  ) {
+    return NextResponse.next();
+  }
+
   // Deny-by-default for /api/* — public allow-list bypasses, everything else requires auth.
   if (pathname.startsWith("/api/")) {
     if (isPublicApi(pathname)) return NextResponse.next();

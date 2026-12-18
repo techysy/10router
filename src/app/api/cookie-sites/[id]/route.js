@@ -8,6 +8,8 @@
 import { NextResponse } from "next/server";
 import { getProviderConnections, updateProviderConnection, deleteProviderConnection } from "@/lib/db/index.js";
 import { getCookieSite, SESSION_POOL_SLOTS } from "../cookieSiteRegistry.js";
+import { parseTeleagentCredential } from "@/sse/services/teleagentCredential.js";
+import { upsertTeleagentConnection } from "@/sse/services/teleagentConnection.js";
 
 // capture 的授权 = 本机 CLI token（壳上报）。guard 已验过 token 真伪，此处只判存在。
 function authorized(request) {
@@ -31,6 +33,28 @@ export async function POST(request, { params }) {
   const cookie = String(body?.cookie || "").trim();
   if (!cookie) return NextResponse.json({ error: "cookie 不能为空" }, { status: 400 });
   if (!authorized(request)) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+
+  // TeleAgent 的 Cookie 里有门户 token 和聊天 SSO JWT 两种身份，必须拆开落库；
+  // 通用分支只塞 apiKey 会让聊天一直 401。
+  if (site.provider === "teleagent") {
+    const parsed = parseTeleagentCredential(cookie);
+    try {
+      const result = await upsertTeleagentConnection({
+        ssoToken: parsed.ssoToken,
+        portalToken: parsed.portalToken,
+        operToken: parsed.operToken,
+        portalUserId: parsed.portalUserId,
+        source: "browser-session",
+        cookieSlot: slot,
+      });
+      return NextResponse.json({ ok: true, updated: !result.created, id: result.connection.id, slot });
+    } catch (error) {
+      return NextResponse.json(
+        { error: error?.message || "Failed to save the TeleAgent connection", code: error?.code },
+        { status: error?.status || 500 },
+      );
+    }
+  }
 
   const all = await getProviderConnections({ provider: site.provider });
   // 归户：同站点 + 同槽 + 同账号键 → 更新；否则新建一行（异槽 = 分行）。

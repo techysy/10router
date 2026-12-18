@@ -24,6 +24,13 @@ export const COOKIE_SITES = [
     provider: 'dumate',
     accountKey: 'dumateAccountKey',
   },
+  {
+    id: 'teleagent',
+    name: 'TeleAgent',
+    loginUrl: 'https://agent.teleai.com.cn/teleagent-space',
+    provider: 'teleagent',
+    accountKey: 'portalUserId',
+  },
 ];
 
 export const getCookieSite = (id) => COOKIE_SITES.find((s) => s.id === id) || null;

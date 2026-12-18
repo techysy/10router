@@ -797,30 +797,72 @@ function readCliTokenForReport() {
 // 关窗时收割该持久分区的全量 cookie(不过滤 URL——带 Path 域的会话 cookie 按 URL
 // 过滤会丢),带 slot 上报 /api/cookie-sites/<site>(POST=capture)。持久分区不擦存储
 // (复用登录态正是其意义);由面板「清除会话」显式抹除。
-async function harvestCookieSiteSession(ses, siteId, slot) {
+async function harvestCookieSiteSession(ses, siteId, slot, captureId) {
     let all = [];
     try { all = await ses.cookies.get({}); } catch { /* 分区已随窗销毁 */ }
     const cookie = serializeSessionCookies(all);
     if (!cookie) return { ok: false, error: 'empty' };
+    // TeleAgent 需要把 SSO JWT 与门户 token 分开落库，走专用捕获端点；
+    // 通用 cookie-sites 分支只写 apiKey，聊天会一直 401。
+    const isTeleagent = siteId === 'teleagent';
+    const endpoint = isTeleagent
+        ? `${BASE_URL}/api/oauth/teleagent/session-capture`
+        : `${BASE_URL}/api/cookie-sites/${encodeURIComponent(siteId)}`;
     const token = readCliTokenForReport();
     try {
-        const r = await net.fetch(`${BASE_URL}/api/cookie-sites/${encodeURIComponent(siteId)}`, {
+        const r = await net.fetch(endpoint, {
             method: 'POST',
             headers: { 'Content-Type': 'application/json', ...(token ? { 'x-10r-cli-token': token } : {}) },
-            body: JSON.stringify({ cookie, slot }),
-            signal: AbortSignal.timeout(10000),
+            body: JSON.stringify({ cookie, slot, ...(captureId ? { captureId } : {}) }),
+            signal: AbortSignal.timeout(15000),
         });
         const detail = await r.json().catch(() => ({}));
-        return { ok: r.ok, status: r.status, error: detail.error || (r.ok ? '' : `HTTP ${r.status}`) };
+        return {
+            ok: r.ok,
+            status: r.status,
+            captureId: detail.captureId || captureId || '',
+            error: detail.error || (r.ok ? '' : `HTTP ${r.status}`),
+        };
     } catch (e) {
         return { ok: false, error: e?.cause?.code || e?.message || String(e) };
     }
 }
 
+// TeleAgent 登录后 Cookie 需要「打开着就自动捕获」：每 1.5s 轮询一次分区，
+// 一旦出现门户/SSO 键立即上报一次；关窗时再兜底一次。其它站点保持原有
+// 「关窗收割」语义，避免无谓的写库。
+function startTeleagentAutoCapture(ses, siteId, slot, captureId, isClosed) {
+    let captured = false;
+    let stopped = false;
+    const timer = setInterval(async () => {
+        if (stopped || captured || isClosed()) return;
+        let all = [];
+        try { all = await ses.cookies.get({}); } catch { return; }
+        const cookie = serializeSessionCookies(all);
+        if (!cookie || !/(?:^|[;\s])(operationToken|accessToken)\s*=/i.test(cookie)) return;
+        captured = true;
+        const res = await harvestCookieSiteSession(ses, siteId, slot, captureId);
+        if (!res.ok) captured = false;
+        try {
+            if (win && !win.isDestroyed()) {
+                win.webContents.send('cookie-site:captured', {
+                    site: siteId, slot, ok: res.ok, captureId: res.captureId || captureId || '',
+                    error: res.error || '',
+                });
+            }
+        } catch { /* 主窗已关 */ }
+    }, 1500);
+    return () => {
+        stopped = true;
+        clearInterval(timer);
+        return captured;
+    };
+}
+
 // 打开站点登录窗(会话池入口):persistKey → 持久分区复用登录态;slot 计标题。
 // 与 attachWindowOpenRouting 的一次性授权窗区分:那是仪表盘 window.open 的跨域兜底,
 // 本窗由「会话池 / 登录」显式打开,可重复使用。
-function openSiteLoginWindow(site, slot) {
+function openSiteLoginWindow(site, slot, captureId) {
     const persistKey = cookieSitePersistKey(site.id, slot);
     const n = cookieSiteSlotOf(persistKey);
     const ses = session.fromPartition('persist:' + persistKey);
@@ -846,14 +888,25 @@ function openSiteLoginWindow(site, slot) {
         }
         return { action: 'deny' };
     });
+    let stopAutoCapture = null;
+    let closed = false;
+    if (site.id === 'teleagent') {
+        stopAutoCapture = startTeleagentAutoCapture(ses, site.id, n, captureId, () => closed);
+    }
     authWin.on('closed', () => {
+        closed = true;
+        const autoCaptured = stopAutoCapture ? stopAutoCapture() : false;
         // 注册站点:收割上报(落连接行,面板可见)。通用网址:不 harvest——
         // 持久分区自存 Cookie,同槽再开直接复用登录态。
         if (!site.provider) return;
-        harvestCookieSiteSession(ses, site.id, n).then((res) => {
+        if (autoCaptured) return; // 打开期间已自动捕获成功，关窗不再重复写库
+        harvestCookieSiteSession(ses, site.id, n, captureId).then((res) => {
             try {
                 if (win && !win.isDestroyed()) {
-                    win.webContents.send('cookie-site:captured', { site: site.id, slot: n, ok: res.ok, error: res.error || '' });
+                    win.webContents.send('cookie-site:captured', {
+                        site: site.id, slot: n, ok: res.ok, captureId: res.captureId || captureId || '',
+                        error: res.error || '',
+                    });
                 }
             } catch { /* 主窗已关 */ }
             notify(tr('sessionPool.open'), tr(res.ok ? 'sessionPool.captured' : 'sessionPool.captureFailed', { name: site.name, n }));
@@ -1843,6 +1896,7 @@ document.getElementById('go').addEventListener('click', go);
 const SHELL_COOKIE_SITES = [
     { id: 'lingxi', name: 'WPS 灵犀', loginUrl: 'https://lingxi.kdocs.cn', provider: 'lingxi' },
     { id: 'dumate', name: 'DuMate 百度搭子', loginUrl: 'https://dumate.baidu.com', provider: 'dumate' },
+    { id: 'teleagent', name: 'TeleAgent', loginUrl: 'https://agent.teleai.com.cn/teleagent-space', provider: 'teleagent' },
 ];
 
 // 通用网址 → 合成站点:分区键按 host 派生(u-<host>),槽位语义与站点槽一致;
@@ -1907,10 +1961,10 @@ ipcMain.on('site-pick', (e, pick) => {
     if (sitePromptWin && !sitePromptWin.isDestroyed()) sitePromptWin.close();
     openSiteLoginWindow(site, pick?.slot || 1);
 });
-ipcMain.handle('session-pool:login', (e, siteId, slot) => {
+ipcMain.handle('session-pool:login', (e, siteId, slot, captureId) => {
     const site = SHELL_COOKIE_SITES.find((s) => s.id === siteId);
     if (!site) return { ok: false, error: 'unknown site' };
-    openSiteLoginWindow(site, slot);
+    openSiteLoginWindow(site, slot, captureId);
     return { ok: true, site: siteId, slot: Math.min(Math.max(Number(slot) || 1, 1), SESSION_POOL_SLOTS) };
 });
 
