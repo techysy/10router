@@ -102,6 +102,14 @@ export function findTeleagentChrome(deps = {}) {
     }
   }
   if (platform === "linux") {
+    // 优先真实二进制，避开发行版/托管环境里的启动器包装脚本。
+    for (const candidate of ["/opt/google/chrome/chrome", "/usr/bin/google-chrome-stable", "/usr/bin/chromium"]) {
+      try {
+        if (fsImpl.existsSync(candidate)) return candidate;
+      } catch {
+        // keep looking
+      }
+    }
     return findInPath(["google-chrome", "google-chrome-stable", "chromium", "chromium-browser", "microsoft-edge"], env, fsImpl);
   }
   return "";
