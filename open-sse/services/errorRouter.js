@@ -2,6 +2,7 @@
 import { normalizeErrorSignature } from "./errorSignature.js";
 import { resolveBestRule } from "./ruleMatcher.js";
 import { recordRuleCooldown } from "./modelRateLimitCooldown.js";
+import { OPTIMIZER_RULE_TTL } from "../config/optimizerRules.js";
 
 // 各错误类别的冷却默认参数；quota_exhausted 不被 900s 截断。
 export const CATEGORY_COOLDOWN_DEFAULTS = Object.freeze({
@@ -69,7 +70,7 @@ export function computeCooldownMs({ category, extracted = {}, config, attempt = 
 const BLOCKING_ACTIONS = new Set(["cooldown", "avoid", "exclude", "excludeAll", "pause"]);
 
 // 避让/排除/暂停类动作的默认冷却上限（24 小时）。
-const AVOID_DEFAULT_TTL_MS = 24 * 60 * 60 * 1000;
+const AVOID_DEFAULT_TTL_MS = OPTIMIZER_RULE_TTL.avoidDefaultMs;
 
 // 读取冷却配置：优先 provider|category 覆盖，其次 canonical|category 覆盖，最后回退默认。
 function resolveCooldownConfig(runtime, rule, normalized, category) {
