@@ -7,7 +7,7 @@ import { getUsageForProvider } from "open-sse/services/usage.js";
 import { extractEarliestPackageExpiry, extractDisplayPackageExpiry } from "open-sse/services/usage/expiryExtractor.js";
 import { extractAccountQuotaSignals } from "@/lib/optimizer/accountQuotaSignals.js";
 import { recordModelRateLimit } from "open-sse/services/modelRateLimitCooldown.js";
-import { markAccountAvailable, noteAccountRateLimitSignal, recordProviderAccountAvailability } from "./accountSignalScope.js";
+import { getAccountSignalModels, markAccountAvailable, noteAccountRateLimitSignal, recordProviderAccountAvailability } from "./accountSignalScope.js";
 import { extractConnectionBalance, extractDailyGrantAndPermanent } from "open-sse/services/usage/balanceExtractor.js";
 import { getProviderQuotaCategory, PROVIDER_QUOTA_TYPES } from "open-sse/config/providerCategories.js";
 import { selectRelayCarrier } from "open-sse/services/relaySelection.js";
@@ -941,8 +941,9 @@ function siblingAvailabilityEntries(connections, failingConnectionId, model) {
 
 /**
  * 把一次账号级失败同步到供应商冷却表。
- * - key 固定为 provider，不细化到 model；
- * - 只有明确的供应商级信号，或同一窗口内两个不同账号都 429，才写供应商冷却；
+ * - 显式供应商级信号（并发上限/操作进行中）或无模型时写 provider 级整组冷却；
+ * - 裸 429 同窗口同模型两个不同账号 → 只写该模型的 modelUntil（不误伤同供应商其他模型）；
+ * - 裸 429 同窗口跨模型两个账号 → 说明可能是供应商整体限流，回退 provider 级；
  * - 账号级 429 汇总出的冷却不采信上游 quota 窗口，并压到 30 分钟；
  * - dedupeMs 内同模型同状态码的重复信号不重复计数（组合层已记过一次）。
  */
@@ -969,11 +970,17 @@ async function recordProviderCooldown({ provider, connectionId, model, status, e
     // 规范化供应商 ID。
     const providerId = resolveProviderId(provider) || provider;
     // 明确信号直接按供应商冷却；裸 429 需同窗口两个不同账号证明。
-    const accountSignalCount = hasSignal ? 0 : noteAccountRateLimitSignal(providerId, connectionId);
+    const accountSignalCount = hasSignal ? 0 : noteAccountRateLimitSignal(providerId, connectionId, { model });
     // 裸 429 单账号不升级为供应商级。
     if (!hasSignal && accountSignalCount < 2) return null;
     // 是否为账号级 429 汇总。
     const accountScope = !hasSignal;
+    // 窗口内信号覆盖的模型集合：仅同模型聚合才细化到模型级。
+    const signalModels = accountScope ? getAccountSignalModels(providerId) : [];
+    // 本次模型文本归一。
+    const modelText = typeof model === "string" ? model.trim() : "";
+    // 同模型聚合（且带模型信息）时只冷却该模型；跨模型/无模型回退 provider 级整组冷却。
+    const modelScoped = accountScope && Boolean(modelText) && signalModels.length === 1 && signalModels[0] === modelText;
     // 读取配置的最大冷却秒数，缺省用 30 分钟。
     const configuredMaxSeconds = Number(optimizerSettings.rateLimitMaxSeconds) || PROVIDER_COOLDOWN_FROM_ACCOUNT_MS / 1000;
     // 账号级 429 汇总后的上限压到 30 分钟。
@@ -982,7 +989,7 @@ async function recordProviderCooldown({ provider, connectionId, model, status, e
       : configuredMaxSeconds;
     // 拿不到明确 reset 时沿用账号锁算出的时长。
     const lockFallbackMs = Number(cooldownMs) > 0 ? cooldownMs : 30000;
-    // 写入供应商级冷却记录。
+    // 写入冷却记录：同模型聚合写 modelUntil，其余写 provider 级整组冷却。
     return recordModelRateLimit(`${providerId}/${model || "*"}`, {
       enabled: true,
       status: numericStatus,
@@ -1001,6 +1008,10 @@ async function recordProviderCooldown({ provider, connectionId, model, status, e
         : lockFallbackMs,
       // 组合层与账号锁可能对同一次 429 各记一次。
       dedupeMs: 5000,
+      // 作用域：同模型账号聚合只剔该模型，其余整组剔除。
+      scope: modelScoped ? "model" : "provider",
+      // 模型级冷却时显式指定目标模型。
+      model: modelScoped ? modelText : undefined,
     });
   } catch {
     // 冷却记录永远不能影响主流程。

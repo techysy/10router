@@ -73,7 +73,7 @@ beforeEach(() => {
 });
 
 describe("账号锁同步写入供应商级冷却", () => {
-  it("同一窗口内两个账号都 429 才写 provider 级记录，key 不细化到 model", async () => {
+  it("同一窗口内两个账号同模型 429 → 写模型级冷却，不误伤同供应商其他模型", async () => {
     // 单账号 429 只锁自己的连接，不得升级成供应商级剔除。
     dbMocks.getProviderConnections.mockResolvedValue([
       { id: "conn-a", provider: "p", name: "p-a", backoffLevel: 0 },
@@ -81,14 +81,30 @@ describe("账号锁同步写入供应商级冷却", () => {
     ]);
     await markAccountUnavailable("conn-a", 429, "rate limit exceeded", "p", "m1");
     expect(rows()).toHaveLength(0);
-    // 第二个不同账号在同一窗口内也 429：这才证明整个供应商在限流。
+    // 第二个不同账号在同一窗口内也撞同一个模型 429：只细化冷却该模型。
     await markAccountUnavailable("conn-b", 429, "rate limit exceeded", "p", "m1");
     expect(rows()).toHaveLength(1);
-    // 供应商级：无论哪个模型失败，key 都只有 provider。
+    // 记录仍挂 provider 名下，但作用域为模型级，不写 provider 级 expiresAt。
     expect(rows()[0].provider).toBe("p");
     expect(rows()[0].key).toBe("p");
     expect(rows()[0].lastStatus).toBe(429);
+    expect(rows()[0].lastScope).toBe("model");
+    expect(rows()[0].expiresAt).toBe(0);
+    expect(rows()[0].modelUntil["p/m1"]).toBeGreaterThan(Date.now());
     expect(rows()[0].cooldownMs).toBeGreaterThan(0);
+  });
+
+  it("跨模型两账号裸 429 → 回退供应商级整组冷却", async () => {
+    dbMocks.getProviderConnections.mockResolvedValue([
+      { id: "conn-a", provider: "p", name: "p-a", backoffLevel: 0 },
+      { id: "conn-b", provider: "p", name: "p-b", backoffLevel: 0 },
+    ]);
+    // 两个账号分别在不同模型上 429：说明很可能是供应商整体限流。
+    await markAccountUnavailable("conn-a", 429, "rate limit exceeded", "p", "m1");
+    await markAccountUnavailable("conn-b", 429, "rate limit exceeded", "p", "m2");
+    expect(rows()).toHaveLength(1);
+    expect(rows()[0].lastScope).toBe("provider");
+    expect(rows()[0].expiresAt).toBeGreaterThan(Date.now());
   });
 
   it("普通 502 不写供应商冷却", async () => {

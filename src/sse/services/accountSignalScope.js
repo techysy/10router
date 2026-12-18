@@ -38,7 +38,7 @@ function normalizeKey(provider) {
  * 调用方只有在计数 ≥ 2 时才应把冷却升级到供应商维度。
  * @param {string} provider 供应商正式 ID
  * @param {string} connectionId 本次失败账号
- * @param {{ now?: number, windowMs?: number }} [options]
+ * @param {{ now?: number, windowMs?: number, model?: string }} [options]
  * @returns {number} 窗口内不同账号数（无法登记时为 0）
  */
 export function noteAccountRateLimitSignal(provider, connectionId, options = {}) {
@@ -46,6 +46,8 @@ export function noteAccountRateLimitSignal(provider, connectionId, options = {})
   if (!key || !connectionId) return 0;
   const now = positiveNumber(options.now, Date.now());
   const windowMs = positiveNumber(options.windowMs, positiveNumber(process.env.OPTIMIZER_ACCOUNT_SIGNAL_WINDOW_MS, DEFAULT_ACCOUNT_SIGNAL_WINDOW_MS));
+  // 记录本次信号对应的模型，用于区分同模型限流与跨模型（供应商整体）限流。
+  const model = typeof options.model === "string" ? options.model.trim() : "";
   const state = getState();
   let window = state.signals.get(key);
   if (!window) {
@@ -53,11 +55,37 @@ export function noteAccountRateLimitSignal(provider, connectionId, options = {})
     state.signals.set(key, window);
   }
   // 过期信号不参与计数，顺便限制内存增长。
-  for (const [id, at] of window) {
+  for (const [id, entry] of window) {
+    // 兼容旧格式（直接存时间戳）。
+    const at = typeof entry === "number" ? entry : entry?.at;
     if (!(now - at <= windowMs)) window.delete(id);
   }
-  window.set(connectionId, now);
+  window.set(connectionId, { at: now, model });
   return window.size;
+}
+
+/**
+ * 读取窗口内不同账号信号覆盖的模型集合（去重、仅保留非空模型）。
+ * 返回长度 1 表示所有信号都指向同一个模型，可细化到模型级冷却；多于 1 个或含空模型时按供应商级处理。
+ * @param {string} provider 供应商正式 ID
+ * @param {{ now?: number, windowMs?: number }} [options]
+ * @returns {string[]} 窗口内出现过的模型列表
+ */
+export function getAccountSignalModels(provider, options = {}) {
+  const key = normalizeKey(provider);
+  if (!key) return [];
+  const now = positiveNumber(options.now, Date.now());
+  const windowMs = positiveNumber(options.windowMs, positiveNumber(process.env.OPTIMIZER_ACCOUNT_SIGNAL_WINDOW_MS, DEFAULT_ACCOUNT_SIGNAL_WINDOW_MS));
+  const window = getState().signals.get(key);
+  if (!window) return [];
+  const models = new Set();
+  for (const entry of window.values()) {
+    // 兼容旧格式（直接存时间戳，无模型信息）。
+    if (typeof entry === "number") continue;
+    if (!(now - entry?.at <= windowMs)) continue;
+    if (entry.model) models.add(entry.model);
+  }
+  return [...models];
 }
 
 /**

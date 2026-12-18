@@ -98,12 +98,37 @@ describe("R-01 账号级 429 的供应商作用域", () => {
     const quotaText = JSON.stringify({ error: { message: "quota exceeded", quotaResetDelay: "24h" } });
     await markAccountUnavailable("conn-a", 429, quotaText, "p", "m1", resetsAtMs);
     expect(rows()).toHaveLength(0);
-    // 两个账号在同一窗口内都撞上 quota，才按供应商记录一次。
+    // 同窗口两个账号在同一模型上撞 quota：只写该模型的 modelUntil，且压到 30 分钟。
     await markAccountUnavailable("conn-b", 429, quotaText, "p", "m1", resetsAtMs);
     expect(rows()).toHaveLength(1);
     expect(rows()[0].source).toBe("account_lock");
+    expect(rows()[0].lastScope).toBe("model");
+    expect(rows()[0].expiresAt).toBe(0);
+    expect(rows()[0].modelUntil["p/m1"]).toBeGreaterThan(Date.now());
     expect(rows()[0].cooldownMs).toBeLessThanOrEqual(PROVIDER_COOLDOWN_FROM_ACCOUNT_MS);
-    expect(rows()[0].expiresAt - Date.now()).toBeLessThanOrEqual(PROVIDER_COOLDOWN_FROM_ACCOUNT_MS + 1000);
+  });
+
+  it("同模型两账号裸 429 → 只冷却该模型，同供应商其他模型保留", async () => {
+    // 两个账号都在 m1 上 429：只写 m1 的模型级冷却。
+    await markAccountUnavailable("conn-a", 429, "rate limit exceeded", "p", "m1");
+    await markAccountUnavailable("conn-b", 429, "rate limit exceeded", "p", "m1");
+    expect(rows()).toHaveLength(1);
+    expect(rows()[0].lastScope).toBe("model");
+    expect(rows()[0].expiresAt).toBe(0);
+    expect(rows()[0].modelUntil["p/m1"]).toBeGreaterThan(Date.now());
+    setOptimizerRuntimeSettings(runtimeSettings());
+    // m1 被剔，同供应商 m2 不受波及。
+    const optimized = optimizeCandidates(["p/m1", "p/m2", "q/m3"], { kind: "combo", comboName: "daily" });
+    expect(optimized.models).toEqual(["p/m2", "q/m3"]);
+  });
+
+  it("跨模型两账号裸 429 → 回退供应商级整组冷却", async () => {
+    // 两个账号分别在不同模型上 429：按供应商整体限流处理。
+    await markAccountUnavailable("conn-a", 429, "rate limit exceeded", "p", "m1");
+    await markAccountUnavailable("conn-b", 429, "rate limit exceeded", "p", "m2");
+    expect(rows()).toHaveLength(1);
+    expect(rows()[0].lastScope).toBe("provider");
+    expect(rows()[0].expiresAt).toBeGreaterThan(Date.now());
   });
 
   it("明确 991502 仍按供应商冷却，即使只有一个账号", async () => {
