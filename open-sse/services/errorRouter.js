@@ -1,5 +1,5 @@
 // 错误路由引擎：错误归一化 → 规则匹配 → 冷却/避让决策与供应商级冷却写入，全程 fail-open。
-import { normalizeErrorSignature, extractErrorText, extractModelFromError } from "./errorSignature.js";
+import { normalizeErrorSignature, extractErrorText, extractModelFromError, autoClassifyError } from "./errorSignature.js";
 import { resolveBestRule } from "./ruleMatcher.js";
 import { recordRuleCooldown } from "./modelRateLimitCooldown.js";
 import { OPTIMIZER_RULE_TTL } from "../config/optimizerRules.js";
@@ -176,8 +176,45 @@ export function evaluateRoutingError(input = {}, runtime = null) {
           model: cooldownModel || undefined,
         });
       }
+    } else {
+      // 规则模板未命中：用内置分类器做 fallback，兜底处理持久化错误。
+      const fallback = autoClassifyError({ status: normalized.status, errorText: input.rawText ?? input.rawLine, body: input.body });
+      // 分类器返回有效动作时，直接写入冷却（不走规则存储）。
+      if (fallback && fallback.action === "cooldown" && input.model) {
+        // 分类 → 配置 → 时长，复用规则路径的同一套管道。
+        const config = getDefaultCooldownConfig(fallback.category);
+        const computed = computeCooldownMs({ category: fallback.category, extracted: normalized.extracted, config, attempt: Number(input.attempt) || 0, nowMs });
+        // 统一判定作用域：文本点名候选模型时只冷却该模型，否则回退供应商级。
+        const errorText = extractErrorText(input.body, input.rawText ?? input.rawLine ?? "");
+        const extractedModel = extractModelFromError(errorText, input.body, candidates);
+        const scope = extractedModel ? "model" : "provider";
+        // 写入冷却，标记来源为 auto_classifier。
+        cooldown = recordRuleCooldown(input.model, {
+          cooldownMs: computed.cooldownMs,
+          category: fallback.category,
+          status: normalized.status,
+          now: nowMs,
+          source: "auto_classifier",
+          // 自动分类没有 ruleId 字段。
+          scope,
+          model: extractedModel || undefined,
+        });
+        // 组装决策结构（rule=null 但 decision 有值，宿主能识别这是自动分类兜底）。
+        decision = {
+          action: "cooldown",
+          category: fallback.category,
+          ruleId: null,
+          reason: fallback.reason,
+          confidence: 0.9,
+          cooldownMs: computed.cooldownMs,
+          scope,
+          model: extractedModel,
+          autoClassified: true,
+        };
+      }
     }
-    // 组装结果。
+    // 组装结果。matched=true 表示规则模板命中；autoClassified 兜底时 matched 仍为 false，
+    // 但 decision 和 cooldown 有值——宿主 handleRuleEngineOutcome 已兼容 decision!=null 的情况。
     const result = { matched: Boolean(rule), rule: rule || null, decision, signature: normalized.signature, normalized, conflicts, cooldown };
     // 通知宿主记录命中/未知队列/日志/错误事件；回调异常不影响路由。
     if (typeof runtime.onResult === "function") {

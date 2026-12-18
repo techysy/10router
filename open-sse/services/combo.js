@@ -747,7 +747,8 @@ export async function handleComboChat({ body, models, handleSingleModel, log, co
         nowMs: Date.now(),
       }, ruleEngine);
       // 判断规则是否要求阻断当前供应商。
-      const ruleBlocks = Boolean(ruleResult?.matched && ruleResult.decision && ["cooldown", "avoid", "exclude", "excludeAll", "pause"].includes(ruleResult.decision.action));
+      // matched=true 是规则模板命中；auto_classifier 兜底时 matched=false 但 decision.action=cooldown。
+      const ruleBlocks = Boolean(ruleResult && ruleResult.decision && ["cooldown", "avoid", "exclude", "excludeAll", "pause"].includes(ruleResult.decision.action));
       // 阻断时记录供应商，供本轮后续候选跳过。
       if (ruleBlocks) {
         ruleBlockedProviders.add(normalizeRateLimitProvider(modelStr));

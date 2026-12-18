@@ -319,3 +319,45 @@ export function normalizeErrorSignature(input = {}) {
   // 返回完整归一化结果。
   return { signature, providerCanonical, status: statusCode, normalizedText, extracted };
 }
+
+// 内置错误分类器：当规则模板未命中时，按 status + errorText 自动判断类别与动作。
+// 不依赖宿主层规则存储，纯引擎侧的持久化错误兜底。
+export function autoClassifyError({ status, errorText = "", body = null } = {}) {
+  // 空输入直接返回 null。
+  if (!status) return null;
+  // 统一处理 body 和 errorText，合并后转小写便于匹配。
+  const combined = `${extractErrorText(body, errorText)} ${typeof body === "string" ? body : ""}`.toLowerCase();
+  // 持久化凭据缺失：404 + no active credentials / no credentials 或 401 + invalid credentials。
+  if (
+    (status === 404 || status === 401) &&
+    /no\s+(?:active\s+)?credentials|credential.*(?:missing|invalid|not\s*found)|api\s*key.*(?:missing|invalid|not\s*found)/i.test(combined)
+  ) {
+    return { category: "auth_or_forbidden", action: "cooldown", reason: "auto:no_credentials" };
+  }
+  // 账号被永久/长时间停用（非暂时限流）。
+  if (/账号.*无法使用|账号.*停用|永久.*停用|permanent.*(?:ban|disable|deactivate)|account.*(?:disabled|suspended|blocked)/i.test(combined)) {
+    return { category: "auth_or_forbidden", action: "cooldown", reason: "auto:account_disabled" };
+  }
+  // 额度/余额耗尽信号：402/403 + quota exhausted / insufficient balance / out of credits。
+  if ((status === 402 || status === 403) && /quota.*(?:exhaust|out)|insufficient.*(?:balance|credit)|out\s*of\s*credit|额度.*耗尽|余额.*不足/i.test(combined)) {
+    return { category: "quota_exhausted", action: "cooldown", reason: "auto:quota_exhausted" };
+  }
+  // 上游 quota exceeded（含中文"配额已用完"）。
+  if (/quota\s*exceeded|配额.*耗尽|配额.*用完|额度.*已用完/i.test(combined)) {
+    return { category: "quota_exhausted", action: "cooldown", reason: "auto:quota_exceeded" };
+  }
+  // 短时限流 429（通常应该走 recordModelRateLimit，但规则模板未命中时兜底）。
+  if (status === 429) {
+    return { category: "short_rate_limit", action: "cooldown", reason: "auto:429" };
+  }
+  // 401（非 credentials 模式，纯授权失败）。
+  if (status === 401) {
+    return { category: "auth_or_forbidden", action: "cooldown", reason: "auto:401" };
+  }
+  // 403（非 quota 模式，纯禁止访问）。
+  if (status === 403) {
+    return { category: "auth_or_forbidden", action: "cooldown", reason: "auto:403" };
+  }
+  // 未命中任何内置模式返回 null，让调用方决定怎么处理。
+  return null;
+}
