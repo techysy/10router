@@ -31,6 +31,7 @@ import {
   buildNeedsReauthUpdate,
   NEEDS_REAUTH_COOLDOWN_MS,
 } from "open-sse/services/accountFallback.js";
+import { getExecutor } from "open-sse/executors/index.js";
 
 export const TOKEN_EXPIRY_BUFFER_MS = BUFFER_MS;
 
@@ -377,6 +378,17 @@ export async function markConnectionNeedsReauth(connectionId, options = {}) {
  *   (used by background scheduler which applies a larger lead). Request path omits this.
  * @returns {Promise<object>} updated credentials object
  */
+function normalizeTeleagentRefresh(result) {
+  if (!result || typeof result !== "object" || !result.accessToken) return result;
+  const next = { accessToken: String(result.accessToken) };
+  if (result.expiresAt) next.expiresAt = result.expiresAt;
+  if (Number.isFinite(Number(result.expiresIn))) {
+    next.expiresIn = Number(result.expiresIn);
+    next.expiresAt = new Date(Date.now() + next.expiresIn * 1000).toISOString();
+  }
+  return next;
+}
+
 export async function checkAndRefreshToken(provider, credentials, options = {}) {
   let creds = { ...credentials };
   if (!creds.connectionId && creds.id) {
@@ -418,7 +430,11 @@ export async function checkAndRefreshToken(provider, credentials, options = {}) 
       lastRefreshAt: creds.lastRefreshAt || null,
     });
 
-    const newCreds = await _refreshProviderCredentials(provider, creds, log);
+    const newCreds = provider === "teleagent"
+      // TeleAgent 的聊天 JWT 续期只在执行器里实现（X-Token=SSO JWT、设备头、
+      // 门户 token 不参与）。宿主在这里委派，避免两套刷新逻辑漂移。
+      ? normalizeTeleagentRefresh(await getExecutor("teleagent").refreshCredentials(creds, log))
+      : await _refreshProviderCredentials(provider, creds, log);
     // Unrecoverable: the whole token family is revoked upstream (invalid_grant /
     // refresh_token_reused). Not a transient refresh miss — nothing retries this
     // back to life. Fall through with the current (possibly stale) credentials so

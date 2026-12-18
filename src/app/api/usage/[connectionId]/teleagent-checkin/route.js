@@ -1,6 +1,6 @@
 // TeleAgent 手动每日签到（门户 operationToken / Cookie）。
 // 与自动调度无关：只有用户点击连接行里的「每日签到」才会触发。
-import { getProviderConnectionById, updateProviderConnection } from "@/lib/localDb";
+import { getProviderConnectionById } from "@/lib/localDb";
 import { checkinTeleagentConnection } from "@/sse/services/teleagentCheckin.js";
 
 /**
@@ -22,17 +22,6 @@ export async function POST(request, { params }) {
     }
 
     const result = await checkinTeleagentConnection(connection);
-
-    // 续期成功才落库；写回可再解析的 Cookie 形式，不影响其它连接字段。
-    if (result.refreshedCookie) {
-      try {
-        await updateProviderConnection(connectionId, { apiKey: result.refreshedCookie });
-      } catch (error) {
-        console.warn(`[TeleAgent Checkin] persist refreshed token failed: ${error.message}`);
-      }
-      delete result.refreshedCookie;
-    }
-
     return Response.json(result);
   } catch (error) {
     console.warn(`[TeleAgent Checkin] ${error.message}`);

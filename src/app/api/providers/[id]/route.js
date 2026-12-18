@@ -6,6 +6,7 @@ import {
   deleteProviderConnection,
 } from "@/models";
 import { proxyPoolUrlError } from "@/lib/network/outboundProxy.js";
+import { readTeleagentCredential } from "@/sse/services/teleagentCredential.js";
 
 function normalizeProxyConfig(body = {}) {
   const hasAnyProxyField =
@@ -78,6 +79,10 @@ function shouldMergeProviderSpecificData(existing, incoming, hasLegacyProxy, has
 function toSafeConnection(connection) {
   const psd = { ...(connection.providerSpecificData || {}) };
   delete psd.mimoPassToken;
+  // TeleAgent 门户 token 是秘密：只回布尔量，不回原文。
+  delete psd.portalToken;
+  delete psd.operToken;
+  const teleagent = connection.provider === "teleagent" ? readTeleagentCredential(connection) : null;
   const rawToken = typeof connection.accessToken === "string" ? connection.accessToken : "";
   const result = {
     ...connection,
@@ -85,6 +90,13 @@ function toSafeConnection(connection) {
     // True only for a REAL key — the session placeholder is not a key.
     hasAccessToken: rawToken.length > 0 && !rawToken.startsWith("mimo-desktop-session"),
     hasDesktopSession: Boolean(connection.providerSpecificData?.mimoPassToken),
+    ...(teleagent
+      ? {
+          hasTeleagentSso: teleagent.hasSso,
+          hasTeleagentPortal: teleagent.hasPortal,
+          teleagentLegacyPortalAsChat: teleagent.legacyPortalAsChat,
+        }
+      : {}),
   };
   delete result.apiKey;
   delete result.accessToken;

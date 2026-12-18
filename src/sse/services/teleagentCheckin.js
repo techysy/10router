@@ -16,98 +16,26 @@
 //
 // 幂等：先查后领、领完复查；同一连接并发点击走 in-flight 复用，只打一次 claim。
 
-import crypto from "crypto";
 import { proxyAwareFetch } from "../../../open-sse/utils/proxyFetch.js";
 import { resolveConnectionProxyConfig } from "../../lib/network/connectionProxy.js";
+import {
+  parseTeleagentCredential,
+  readTeleagentCredential,
+  buildTeleagentRequestCookie,
+} from "./teleagentCredential.js";
+
+export { parseTeleagentCredential };
 
 export const TELEAGENT_PORTAL_BASE = "https://agent.teleai.com.cn/meter/super-agent/user/portal";
 export const TELEAGENT_STATUS_PATH = "/companyStore/v2/checkDayTask";
 export const TELEAGENT_CLAIM_PATH = "/companyStore/checkTask";
-export const TELEAGENT_TOKEN_REFRESH_URL = "https://agent.teleai.com.cn/superCowork/sapi/cowork/auth/token-refresh";
 
 const DEFAULT_TIMEOUT_MS = 15000;
-const APP_VERSION = "3.0.1";
 const AUTH_EXPIRED_CODES = new Set([401, 40101, 40108, 40109, 40112]);
 
 // 同一连接的手动签到串行化：并发双击复用同一个 Promise，避免两条 status 都读到
 // 「未签」后各打一次 claim。完成后释放，下一次点击重新走状态门控。
 const inflight = new Map();
-
-function decodeJwtPayload(token) {
-  const payload = String(token || "").split(".")[1];
-  if (!payload) return null;
-  try {
-    const normalized = payload.replace(/-/g, "+").replace(/_/g, "/");
-    return JSON.parse(Buffer.from(normalized, "base64").toString("utf8"));
-  } catch {
-    return null;
-  }
-}
-
-function unquote(value) {
-  const text = String(value || "").trim();
-  return /^".*"$/.test(text) ? text.slice(1, -1) : text;
-}
-
-/**
- * 解析用户粘贴的凭据：完整 Cookie 头或裸 operationToken。
- * userId 优先取 Cookie 里的 userId，其次从 operationToken JWT 的常见 claim 推导。
- */
-export function parseTeleagentCredential(input) {
-  const raw = typeof input === "string" ? input.trim() : "";
-  if (!raw) return { operationToken: "", operToken: "", userId: "", cookieHeader: "" };
-
-  const stripped = raw.replace(/^cookie:\s*/i, "").trim();
-  const jar = {};
-  const looksLikeCookie = /(?:^|[;\s])(operationToken|operToken|userId|x-token|accessToken)\s*=/i.test(stripped);
-  if (looksLikeCookie) {
-    for (const chunk of stripped.split(/[;\n]/)) {
-      const idx = chunk.indexOf("=");
-      if (idx <= 0) continue;
-      const name = chunk.slice(0, idx).trim();
-      const value = unquote(chunk.slice(idx + 1));
-      if (name && value) jar[name] = value;
-    }
-  }
-
-  let operationToken = jar.operationToken || jar["x-token"] || jar.accessToken || "";
-  if (!operationToken) operationToken = stripped.replace(/^bearer\s+/i, "").trim();
-
-  const claims = decodeJwtPayload(operationToken) || {};
-  const userInfo = claims.userInfo || claims.user || {};
-  const userId = String(
-    jar.userId
-    || claims.userId
-    || claims.accountId
-    || claims.uid
-    || userInfo.userId
-    || userInfo.accountId
-    || "",
-  );
-
-  return {
-    operationToken,
-    operToken: jar.operToken || "",
-    userId,
-    cookieHeader: buildRequestCookieHeader({ operationToken, operToken: jar.operToken || "" }),
-  };
-}
-
-// 发给门户的 Cookie 只带参考实现里的两个键；userId 走独立请求头。
-function buildRequestCookieHeader({ operationToken, operToken }) {
-  const parts = [];
-  if (operToken) parts.push(`operToken=${operToken}`);
-  if (operationToken) parts.push(`operationToken=${operationToken}`);
-  return parts.join("; ");
-}
-
-/** 续期成功后落库用的可再解析格式（userId 也写进去，避免下次丢失）。 */
-export function buildCredentialCookieString({ operationToken, operToken, userId }) {
-  const parts = [`operationToken=${operationToken}`];
-  if (operToken) parts.push(`operToken=${operToken}`);
-  if (userId) parts.push(`userId=${userId}`);
-  return parts.join("; ");
-}
 
 /** 归一化 checkDayTask 响应；兼容 data / 顶层与 snake_case / camelCase。 */
 export function parseDailyStatus(payload) {
@@ -135,13 +63,13 @@ async function portalRequest(cred, path, { query, timeoutMs = DEFAULT_TIMEOUT_MS
   for (const [key, value] of Object.entries(query || {})) url.searchParams.set(key, String(value));
 
   const headers = {
-    "X-Token": cred.operationToken,
+    "X-Token": cred.portalToken,
     Accept: "application/json",
     "User-Agent": "Mozilla/5.0 TeleAgent",
     Referer: "https://agent.teleai.com.cn/teleagent-space",
   };
-  if (cred.userId) headers.userId = cred.userId;
-  const cookieHeader = buildRequestCookieHeader(cred);
+  if (cred.portalUserId) headers.userId = cred.portalUserId;
+  const cookieHeader = buildTeleagentRequestCookie(cred);
   if (cookieHeader) headers.Cookie = cookieHeader;
 
   let res;
@@ -191,42 +119,6 @@ export async function fetchTeleagentDailyStatus(cred, deps = {}) {
 
 async function claimTeleagentDaily(cred, deps = {}) {
   return portalRequest(cred, TELEAGENT_CLAIM_PATH, { ...deps, query: { type: "daily_login" } });
-}
-
-/**
- * 聊天 JWT 续期端点（magpie login.mjs 口径）。门户 token 与聊天 JWT 分离，
- * 这里按需求先尝试；响应没有 accessToken 或非 2xx 一律视为失败。
- */
-export async function refreshTeleagentToken(token, deps = {}) {
-  const fetchFn = deps.fetch;
-  if (typeof fetchFn !== "function") return { ok: false, error: "No fetch available" };
-  const deviceId = crypto.createHash("sha256").update(`teleagent-device:${token}`).digest("hex").slice(0, 12);
-  try {
-    const res = await fetchFn(TELEAGENT_TOKEN_REFRESH_URL, {
-      method: "POST",
-      headers: {
-        "Content-Type": "application/json",
-        "X-Token": token,
-        "X-Timestamp": String(Math.floor(Date.now() / 1000)),
-        "X-Nonce": crypto.randomUUID(),
-        "X-App-Version": APP_VERSION,
-        "X-OS-Type": process.platform,
-        "X-SuperAgent-Device-Id": deviceId,
-        "User-Agent": "super-agent/1.0",
-      },
-      body: "",
-      signal: AbortSignal.timeout(DEFAULT_TIMEOUT_MS),
-    });
-    const json = await res.json().catch(() => null);
-    const data = json?.data ?? {};
-    const nextToken = data.accessToken || data.token || "";
-    if (!res.ok || !nextToken) {
-      return { ok: false, status: res.status, error: `续期失败：HTTP ${res.status}（可能需要重新导入）` };
-    }
-    return { ok: true, token: String(nextToken), expiresIn: data.expiresIn ?? null };
-  } catch (error) {
-    return { ok: false, status: 0, error: `续期失败：${error?.message || "Network error"}` };
-  }
 }
 
 const failed = (message, extra = {}) => ({
@@ -279,9 +171,9 @@ async function runCheckin(connection, deps) {
     connectionId: connection?.id,
     account: connection?.name || connection?.email || connection?.id,
   };
-  const credential = parseTeleagentCredential(connection?.apiKey || connection?.accessToken);
-  if (!credential.operationToken) {
-    return { ...base, ...failed("未导入 operationToken / Cookie —— 在供应商页的 Cookie Value 中粘贴门户凭据") };
+  const credential = readTeleagentCredential(connection);
+  if (!credential.portalToken) {
+    return { ...base, ...failed("未导入 operationToken / Cookie —— 在供应商页粘贴门户凭据（与聊天 SSO JWT 分开）") };
   }
 
   let fetchFn = deps.fetch;
@@ -294,28 +186,17 @@ async function runCheckin(connection, deps) {
     }
   }
 
-  let outcome = await attemptCheckin(credential, fetchFn);
+  const outcome = await attemptCheckin(credential, fetchFn);
   if (!outcome.authExpired) return { ...base, ...outcome, authExpired: undefined };
 
-  const refresh = await refreshTeleagentToken(credential.operationToken, { fetch: fetchFn });
-  if (!refresh.ok) {
-    return {
-      ...base,
-      ...failed("签到凭据已过期，自动续期失败，请重新导入 operationToken / Cookie"),
-      authExpired: true,
-    };
-  }
-
-  const renewed = { ...credential, operationToken: refresh.token };
-  outcome = await attemptCheckin(renewed, fetchFn);
-  if (outcome.authExpired) {
-    return {
-      ...base,
-      ...failed("签到凭据已过期，续期后仍无效，请重新导入 operationToken / Cookie"),
-      authExpired: true,
-    };
-  }
-  return { ...base, ...outcome, authExpired: undefined, refreshedCookie: buildCredentialCookieString(renewed) };
+  // 门户 token 过期只提示重新授权门户凭据；聊天 JWT 的续期由执行器单独负责，
+  // 两者不互相清除（TA-REQ-003/008）。旧版「用 operationToken 调 token-refresh」
+  // 已下线：那个端点刷的是聊天 JWT，拿门户 token 去调只会 401/风控。
+  return {
+    ...base,
+    ...failed("门户登录凭据已过期（operationToken）。请在供应商页重新授权或重新导入门户 Cookie；聊天凭据不受影响。"),
+    authExpired: true,
+  };
 }
 
 /**
