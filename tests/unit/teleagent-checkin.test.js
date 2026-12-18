@@ -2,8 +2,7 @@
 // 与 magpie-teleagent-login 的 lib/login.mjs：
 //   GET  /companyStore/v2/checkDayTask           先查
 //   GET  /companyStore/checkTask?type=daily_login 后领
-//   POST /superCowork/sapi/cowork/auth/token-refresh 过期续期
-// 覆盖：状态解析、已签幂等、领后复查、过期续期、并发双击只领一次。
+// 覆盖：状态解析、已签幂等、领后复查、门户过期只提示重新授权、并发双击只领一次。
 import { describe, it, expect, vi, beforeEach } from "vitest";
 
 const { proxyFetchMock } = vi.hoisted(() => ({ proxyFetchMock: vi.fn() }));
@@ -16,7 +15,6 @@ vi.mock("../../src/lib/network/connectionProxy.js", () => ({
 
 const STATUS_MARK = "/companyStore/v2/checkDayTask";
 const CLAIM_MARK = "/companyStore/checkTask";
-const REFRESH_MARK = "/superCowork/sapi/cowork/auth/token-refresh";
 
 const PORTAL = (
   dailyTask = {},
@@ -83,7 +81,14 @@ describe("TeleAgent — 凭据解析", () => {
 
   it("空输入返回空凭据，不抛错", async () => {
     const { parseTeleagentCredential } = await import("../../src/sse/services/teleagentCheckin.js");
-    expect(parseTeleagentCredential("")).toEqual({ operationToken: "", operToken: "", userId: "", cookieHeader: "" });
+    expect(parseTeleagentCredential("")).toMatchObject({
+      ssoToken: "",
+      portalToken: "",
+      operationToken: "",
+      operToken: "",
+      userId: "",
+      cookieHeader: "",
+    });
   });
 });
 
@@ -187,47 +192,16 @@ describe("TeleAgent — 签到流程", () => {
     expect(fetchFn.calls.some((c) => c.url.includes(CLAIM_MARK))).toBe(false);
   });
 
-  it("token 过期 → 先打 token-refresh，续期成功后用新 token 重试并返回新 Cookie", async () => {
+  it("门户 token 过期 → 只提示重新授权，绝不再拿门户 token 调 chat token-refresh", async () => {
     const { checkinTeleagentConnection } = await import("../../src/sse/services/teleagentCheckin.js");
-    let refreshed = false;
-    let claimed = false;
-    const fetchFn = scriptedFetch((url, init) => {
-      if (url.includes(REFRESH_MARK)) {
-        expect(init.method).toBe("POST");
-        expect(init.headers["X-Token"]).toBe("op-token");
-        refreshed = true;
-        return HTTP_JSON({ code: 200, data: { accessToken: "op-token-new" } });
-      }
-      if (url.includes(STATUS_MARK)) {
-        if (!refreshed) return HTTP_JSON({ code: 401, msg: "未登录" });
-        expect(init.headers["X-Token"]).toBe("op-token-new");
-        return PORTAL({ claimed_today: claimed, total_claimed_points: claimed ? 400 : 300 });
-      }
-      if (url.includes(CLAIM_MARK)) {
-        claimed = true;
-        return HTTP_JSON({ code: 200, data: {} });
-      }
-      throw new Error(`unexpected url ${url}`);
-    });
-
+    const fetchFn = scriptedFetch(() => HTTP_JSON({ code: 401, msg: "未登录" }));
     const result = await checkinTeleagentConnection(conn({ id: "ta-refresh" }), { fetch: fetchFn });
-    expect(result.status).toBe("checked-in");
-    expect(result.points).toBe(100);
-    expect(result.refreshedCookie).toContain("operationToken=op-token-new");
-    expect(result.refreshedCookie).toContain("operToken=oper-token");
-    expect(result.refreshedCookie).toContain("userId=2092131099330392064");
-    expect(fetchFn.calls.filter((c) => c.url.includes(REFRESH_MARK)).length).toBe(1);
-  });
-
-  it("token 过期且续期失败 → failed，提示重新导入", async () => {
-    const { checkinTeleagentConnection } = await import("../../src/sse/services/teleagentCheckin.js");
-    const fetchFn = scriptedFetch((url) => {
-      if (url.includes(REFRESH_MARK)) return HTTP_JSON({ code: 40111, msg: "expired" }, 401);
-      return HTTP_JSON({ code: 401, msg: "未登录" });
-    });
-    const result = await checkinTeleagentConnection(conn({ id: "ta-refresh-fail" }), { fetch: fetchFn });
     expect(result.status).toBe("failed");
-    expect(result.message).toContain("重新导入");
+    expect(result.authExpired).toBe(true);
+    expect(result.message).toContain("重新授权");
+    expect(fetchFn.calls.length).toBe(1);
+    expect(fetchFn.calls.some((c) => c.url.includes("/token-refresh"))).toBe(false);
+    expect(result.refreshedCookie).toBeUndefined();
   });
 
   it("未导入凭据 → failed，指路 Cookie Value，不发请求", async () => {

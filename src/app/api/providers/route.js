@@ -10,6 +10,7 @@ import { APIKEY_PROVIDERS } from "@/shared/constants/config";
 import { AI_PROVIDERS, FREE_TIER_PROVIDERS, WEB_COOKIE_PROVIDERS, isOpenAICompatibleProvider, isAnthropicCompatibleProvider, isCustomEmbeddingProvider } from "@/shared/constants/providers";
 import { normalizeProviderId, normalizeProviderSpecificData } from "@/lib/providerNormalization";
 import { proxyPoolUrlError } from "@/lib/network/outboundProxy.js";
+import { readTeleagentCredential } from "@/sse/services/teleagentCredential.js";
 
 export const dynamic = "force-dynamic";
 
@@ -88,6 +89,11 @@ export async function GET() {
       // key here cannot wipe the stored value on an edit roundtrip.
       const psd = { ...(c.providerSpecificData || {}) };
       delete psd.mimoPassToken;
+      // TeleAgent 把门户 token 结构化存进 psd；它们和 accessToken 一样是秘密，
+      // 出站只回布尔量（TA-REQ-010 / 设计 §5.2）。
+      delete psd.portalToken;
+      delete psd.operToken;
+      const teleagent = c.provider === "teleagent" ? readTeleagentCredential(c) : null;
       // Meoo rows carry two live secrets inside providerSpecificData: the
       // pasted control-plane API key and the resolved project service AK.
       // Neither may ride along to dashboard consumers (same reasoning as
@@ -109,6 +115,13 @@ export async function GET() {
         // True only for a REAL key — the session placeholder is not a key.
         hasAccessToken: rawToken.length > 0 && !rawToken.startsWith("mimo-desktop-session"),
         hasDesktopSession: Boolean(c.providerSpecificData?.mimoPassToken),
+        ...(teleagent
+          ? {
+              hasTeleagentSso: teleagent.hasSso,
+              hasTeleagentPortal: teleagent.hasPortal,
+              teleagentLegacyPortalAsChat: teleagent.legacyPortalAsChat,
+            }
+          : {}),
       };
     });
 
