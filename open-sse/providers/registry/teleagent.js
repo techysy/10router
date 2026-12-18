@@ -50,5 +50,8 @@ export default {
       "X-Teleai-Run-Unit-Type": "agent_loop",
     },
   },
+  // 消费端逆向，只有门户签到接口可读（累计积分 + 签到状态），
+  // 当前可用余额没有公开 API——usage handler 返回签到状态 + 说明。
+  features: { usageCookie: true },
   models: TELEAGENT_MODEL_CATALOG.models,
 };

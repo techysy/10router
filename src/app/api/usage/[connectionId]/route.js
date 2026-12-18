@@ -12,6 +12,7 @@ import { getExecutor } from "open-sse/executors/index.js";
 import { resolveConnectionProxyConfig } from "@/lib/network/connectionProxy";
 import { createUsageResultCache } from "@/lib/usageResultCache";
 import { USAGE_APIKEY_PROVIDERS, USAGE_COOKIE_PROVIDERS } from "@/shared/constants/providers";
+import { getTeleagentUsage } from "@/sse/services/teleagentUsage.js";
 
 // Detect auth-expired messages returned by usage providers instead of throwing
 const AUTH_EXPIRED_PATTERNS = ["expired", "authentication", "unauthorized", "401", "re-authorize"];
@@ -229,8 +230,21 @@ async function computeConnectionUsageUncached(connection, { force = false } = {}
       await updateProviderConnection(connection.id, { apiKey: rawCookie });
     };
 
-    // Fetch usage from provider API
-    let usage = await getUsageForProvider(connection, proxyOptions, { force, onRenewed });
+    // TeleAgent 的 usage handler 在 src 层：消费端逆向，门户签到接口是唯一
+    // 可公开查询的额度相关数据源（累计积分 + 签到状态），没有可用余额 API。
+    // 绕过 open-sse USAGE_HANDLERS 白名单（usage.js 无 teleagent 条目，
+    // 且 open-sse/services/usage 不在白名单范围内）。
+    let usage;
+    if (connection.provider === "teleagent") {
+      try {
+        usage = await getTeleagentUsage(connection);
+      } catch (teleagentError) {
+        console.warn(`[Usage] teleagent: ${teleagentError.message}`);
+        usage = { quotas: [], message: `TeleAgent usage 查询失败：${teleagentError.message}` };
+      }
+    } else {
+      usage = await getUsageForProvider(connection, proxyOptions, { force, onRenewed });
+    }
 
     // If provider returned an auth-expired message instead of throwing,
     // force-refresh token and retry once (OAuth only)

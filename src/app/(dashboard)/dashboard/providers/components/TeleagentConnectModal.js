@@ -1,11 +1,14 @@
 "use client";
 
-// TeleAgent 连接向导（三条路径，用户显式选择，失败不自动切换）。
+// TeleAgent 连接向导。弹窗壳与其它供应商的登录弹窗一致（顶部 tab 选主路径 +
+// 底部按钮），不额外做 A/B/C 编号，避免看起来像另一个产品。
 //
-// A 浏览器登录：桌面壳内开 TeleAgent 登录窗，关窗前每 1.5s 自动收割；普通浏览器
-//   用一次性书签把 document.cookie 回传到本机 capture 端点。
-// B 本机客户端：从已登录的 TeleAgent 客户端读 token.json / Cookie（macOS/Windows）。
-// C 粘贴：operationToken / 完整 Cookie / Cookie-Editor JSON。
+// 主路径（默认「浏览器登录」）：
+//   浏览器登录：桌面壳内开 TeleAgent 隔离登录窗，关窗前每 1.5s 自动收割；
+//     本机部署（localhost）用一次性临时 Chrome + CDP 读 HttpOnly Cookie。
+//   本机客户端：从已登录的 TeleAgent 客户端读 token.json / Cookie（macOS/Windows）。
+// 高级选项（默认折叠）：粘贴凭据、一次性书签（依赖 document.cookie，读不到
+//   HttpOnly 的 SSO JWT，仅兜底）、网关 apiKey。
 //
 // 风险提示必须显式勾选；所有请求都只回布尔量，token 不进入 React state。
 
@@ -33,7 +36,7 @@ const DESKTOP_MESSAGES = {
 };
 
 export default function TeleagentConnectModal({ isOpen, onClose, onConnected }) {
-  const [mode, setMode] = useState("choose");
+  const [mode, setMode] = useState("browser");
   const [risk, setRisk] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
@@ -41,6 +44,8 @@ export default function TeleagentConnectModal({ isOpen, onClose, onConnected }) 
   const [saved, setSaved] = useState(null);
   const [probe, setProbe] = useState(null);
   const [capture, setCapture] = useState(null);
+  const [cdpLastCookies, setCdpLastCookies] = useState([]);
+  const [cdpLastParsed, setCdpLastParsed] = useState(null);
   const [paste, setPaste] = useState("");
   const [preview, setPreview] = useState(null);
   const [gatewayKey, setGatewayKey] = useState("");
@@ -49,6 +54,9 @@ export default function TeleagentConnectModal({ isOpen, onClose, onConnected }) 
   const [inShell] = useState(() => typeof window !== "undefined" && !!window.sessionPool?.login);
   const [isLocal] = useState(() => typeof window !== "undefined"
     && /^(localhost|127\.0\.0\.1|\[::1\])$/i.test(window.location.hostname));
+  // 能否由服务端自动打开浏览器：桌面壳开隔离窗口，本机部署开临时 Chrome；
+  // 远程部署（10Router 在 NAS/服务器）Chrome 会开在服务端，用户看不到，只能粘贴/书签。
+  const canAutoOpenBrowser = inShell || isLocal;
   const openedAt = useRef(0);
   const pollTimer = useRef(null);
   const loginRequested = useRef(false);
@@ -147,7 +155,7 @@ export default function TeleagentConnectModal({ isOpen, onClose, onConnected }) 
   };
 
   // 返回上一步：只停止轮询与清除当步错误，保留已选路径、已填内容、捕获 token。
-  // 成功页返回时把结果收进 saved（连接已在服务端落库），允许重新选择方式。
+  // 成功页返回时把结果收进 saved（连接已在服务端落库），回到默认的主路径页。
   const goBack = () => {
     cleanup();
     cancelCdp();
@@ -164,7 +172,7 @@ export default function TeleagentConnectModal({ isOpen, onClose, onConnected }) 
       loginRequested.current = false;
       shellCaptureRef.current = null;
     }
-    setMode("choose");
+    setMode("browser");
   };
 
   const request = async (url, options) => {
@@ -196,8 +204,8 @@ export default function TeleagentConnectModal({ isOpen, onClose, onConnected }) 
   const startBrowser = async () => {
     if (!ensureRisk()) return;
     if (typeof window === "undefined" || !window.sessionPool?.login) {
-      setMode("choose");
-      setError("当前不在桌面壳内，浏览器登录不可用。请用粘贴凭据，或在高级选项里使用书签。");
+      setMode("browser");
+      setError("当前不在桌面壳内，浏览器登录不可用。请用高级选项里的「粘贴凭据」或「一次性书签」。");
       return;
     }
     cleanup();
@@ -205,17 +213,23 @@ export default function TeleagentConnectModal({ isOpen, onClose, onConnected }) 
     if (!loginRequested.current) openedAt.current = Date.now();
     setMode("browser");
     setError("");
+    setBusy(true);
     let current = shellCaptureRef.current;
     if (!current || !loginRequested.current) {
+      // 捕获令牌申请失败要退回未开始态并给出原因，否则按钮会停在等待中。
       current = await request("/api/oauth/teleagent/capture-init", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ riskNotice: riskNoticePayload("browser-session") }),
+      }).catch((e) => {
+        setBusy(false);
+        setError(String(e?.message || e));
+        return null;
       });
+      if (!current) return;
       shellCaptureRef.current = current;
       setCapture(current);
     }
-    setBusy(true);
     // 返回后再次进入时复用已打开的登录窗，不再重复开窗。
     if (!loginRequested.current) {
       loginRequested.current = true;
@@ -249,6 +263,10 @@ export default function TeleagentConnectModal({ isOpen, onClose, onConnected }) 
 
   const startCdp = async () => {
     if (!ensureRisk()) return;
+    if (!canAutoOpenBrowser) {
+      setError("当前 10Router 不运行在这台电脑上，Chrome 会开在服务器端你看不到。请改用「本机客户端」或高级选项里的粘贴凭据/书签。");
+      return;
+    }
     cleanup();
     const attempt = ++attemptRef.current;
     setMode("browser");
@@ -263,6 +281,9 @@ export default function TeleagentConnectModal({ isOpen, onClose, onConnected }) 
           const r = await fetch(`/api/oauth/teleagent/cdp/status?sessionId=${encodeURIComponent(cdpSessionId.current)}`);
           const j = await r.json().catch(() => ({}));
           if (attempt !== attemptRef.current) return;
+          // 保存调试字段，UI 显示当前读到了哪些 Cookie、解析到哪一步。
+          setCdpLastCookies(j.lastCookies || []);
+          setCdpLastParsed(j.lastParsed || null);
           if (j.status === "captured") {
             cleanup();
             disarmTimer();
@@ -344,6 +365,10 @@ export default function TeleagentConnectModal({ isOpen, onClose, onConnected }) 
   // B. 本机客户端
   const importDesktop = async () => {
     if (!ensureRisk()) return;
+    if (bUnavailable) {
+      setError(bUnavailableReason || "本机客户端不可用，请改用浏览器登录或高级选项里的粘贴凭据。");
+      return;
+    }
     cleanup();
     disarmTimer();
     const attempt = ++attemptRef.current;
@@ -426,19 +451,24 @@ export default function TeleagentConnectModal({ isOpen, onClose, onConnected }) 
     onClose();
   };
 
-  // Esc 层级：成功页/路径步 → 返回上一步；第一步 → 关闭弹窗。
+  // Esc 层级：成功页/高级步 → 返回主路径；已在主路径 → 关闭弹窗。
   const handleEscape = () => {
-    if (result || mode !== "choose") goBack();
+    if (result || mode !== "browser") goBack();
     else close();
   };
 
   const bookmarklet = capture?.bookmarklet || "";
   const bUnavailable = probe?.supported === false || probe?.installed === false;
-  const bUnavailableReason = probe?.supported === false
-    ? "当前平台未提供 TeleAgent 桌面端，请用「浏览器登录」。"
+  // 探测失败时的原因文案；远程部署连浏览器路径也开不了，兜底指向高级选项。
+  const desktopHint = probe?.supported === false
+    ? "当前平台未提供 TeleAgent 桌面端。"
     : probe?.installed === false
-      ? "未检测到本机 TeleAgent 客户端。安装并登录客户端后点「重新检测」；若 10Router 部署在 NAS/服务器，请用「浏览器登录」。"
+      ? "未检测到本机 TeleAgent 客户端。安装并登录客户端后点「重新检测」。"
       : "";
+  const remoteFallback = !canAutoOpenBrowser
+    ? "当前 10Router 不运行在这台电脑上，请改用高级选项里的「粘贴凭据」或「一次性书签」。"
+    : "";
+  const bUnavailableReason = `${desktopHint}${remoteFallback}`;
   const reprobe = () => {
     setProbe(null);
     fetch("/api/oauth/teleagent/desktop/probe")
@@ -446,40 +476,42 @@ export default function TeleagentConnectModal({ isOpen, onClose, onConnected }) 
       .then((j) => setProbe(j))
       .catch(() => setProbe(null));
   };
+  // 主路径切换：切 tab 只清当步错误，不动已开始的轮询与已捕获的令牌。
+  const switchMode = (next) => {
+    setError("");
+    setMode(next);
+  };
+
+  // 顶部 tab 条，样式与 QuWork 等供应商的登录弹窗保持一致。
+  const tabBtn = (id, label) => (
+    <button
+      type="button"
+      onClick={() => switchMode(id)}
+      className={`flex-1 rounded-md px-3 py-1.5 text-sm transition-colors ${mode === id ? "bg-primary text-white" : "text-text-muted hover:bg-black/5 dark:hover:bg-white/5"}`}
+    >
+      {label}
+    </button>
+  );
+
   const elapsedSec = startedAt ? Math.max(0, Math.floor((nowTick - startedAt) / 1000)) : 0;
   const formatClock = (sec) => `${String(Math.floor(sec / 60)).padStart(2, "0")}:${String(sec % 60).padStart(2, "0")}`;
 
   return (
-    <Modal isOpen={isOpen} title="连接 TeleAgent" onClose={close} onEscape={handleEscape}>
+    <Modal isOpen={isOpen} title="TeleAgent 登录" onClose={close} onEscape={handleEscape}>
       <div className="flex flex-col gap-4 text-sm">
+        <p className="text-xs text-text-muted leading-relaxed">
+          用你自己的 TeleAgent 账号登录，凭据只保存在本机 10Router；登录成功后会自动创建连接。
+        </p>
         <div className="rounded-lg border border-amber-500/30 bg-amber-500/10 p-3 text-xs leading-relaxed">
           <p className="font-medium">非官方接口风险</p>
           <p className="mt-1 text-text-muted">
             TeleAgent 消费端没有开放 API。连接会复用你本人登录后的凭据，可能违反服务条款并触发限流或封禁。
-            本项目不做登录模拟，也不会自动在三条路径之间切换。风险文案版本 {RISK_VERSION}。
+            本项目不做登录模拟，也不会自动在几种方式之间切换。风险文案版本 {RISK_VERSION}。
           </p>
           <label className="mt-2 flex items-center gap-2">
             <input type="checkbox" checked={risk} onChange={(e) => setRisk(e.target.checked)} />
             我已阅读并理解上述风险，仍要连接 TeleAgent
           </label>
-        </div>
-
-        <div className="rounded-lg border border-black/10 p-3 text-xs dark:border-white/10">
-          <p className="font-medium">网关 apiKey（仅用于让上游认出官方客户端形态）</p>
-          <p className="mt-1 text-text-muted">
-            不是账号密码。优先从本机 TeleAgent 客户端自动读取；读不到时向分享者索取后填入。
-            缺失时聊天会返回「40105 类：未配置网关 apiKey」。
-          </p>
-          <input
-            type="password"
-            value={gatewayKey}
-            onChange={(e) => { setGatewayKey(e.target.value); setGatewaySource(""); setGatewayError(""); }}
-            placeholder="网关 apiKey（可留空，之后在连接页补）"
-            className="mt-2 w-full rounded-lg border border-black/10 bg-transparent px-3 py-2 font-mono text-xs outline-none focus:border-blue-500 dark:border-white/10"
-          />
-          {gatewaySource && (
-            <p className="mt-1 text-green-600 dark:text-green-400">已从 {gatewaySource} 自动填入。</p>
-          )}
         </div>
 
         {result ? (
@@ -493,68 +525,17 @@ export default function TeleagentConnectModal({ isOpen, onClose, onConnected }) 
           </div>
         ) : (
           <>
-            {mode === "choose" && (
-              <div className="flex flex-col gap-3">
-                {saved && (
-                  <p className="rounded-lg border border-green-500/30 bg-green-500/10 p-2 text-xs text-green-600 dark:text-green-400">
-                    已保存{saved.name ? `「${saved.name}」` : "上一条连接"}，可继续选择其他方式添加。
-                  </p>
-                )}
-                {(inShell || isLocal) && (
-                  <button
-                    type="button"
-                    onClick={inShell ? startBrowser : startCdp}
-                    disabled={!risk}
-                    className={`rounded-lg border border-black/10 p-3 text-left dark:border-white/10 ${risk ? "hover:border-blue-500" : "cursor-not-allowed opacity-50"}`}
-                  >
-                    <p className="font-medium">
-                      A. 浏览器登录{inShell ? "（桌面壳内自动捕获）" : "（临时 Chrome 窗口）"}
-                    </p>
-                    <p className="mt-1 text-xs text-text-muted">
-                      {inShell
-                        ? "在桌面壳的 TeleAgent 隔离窗口里登录，登录后自动关窗回传 Cookie。"
-                        : "打开独立临时 Chrome 窗口，服务端通过 CDP 读取 HttpOnly Cookie；登录后自动关窗并删除临时 profile。"}
-                    </p>
-                  </button>
-                )}
-                <div className="flex flex-col gap-1">
-                  <button
-                    type="button"
-                    onClick={() => { setMode("desktop"); setError(""); }}
-                    disabled={!risk || bUnavailable}
-                    className={`rounded-lg border border-black/10 p-3 text-left dark:border-white/10 ${!risk || bUnavailable ? "cursor-not-allowed opacity-50" : "hover:border-blue-500"}`}
-                  >
-                    <p className="font-medium">{inShell || isLocal ? "B" : "A"}. 从本机客户端读取</p>
-                    <p className="mt-1 text-xs text-text-muted">
-                      读取已登录的 TeleAgent 桌面客户端会话（macOS / Windows，只读）。
-                      {probe ? ` 当前：${probe.installed ? (probe.hasSession ? "已检测到会话" : "已安装未登录") : "未安装/不支持"}` : ""}
-                    </p>
-                    {bUnavailableReason && <p className="mt-1 text-xs text-amber-600 dark:text-amber-400">{bUnavailableReason}</p>}
-                  </button>
-                  {bUnavailable && (
-                    <button type="button" onClick={reprobe} className="self-start text-xs text-blue-500 underline">
-                      重新检测
-                    </button>
-                  )}
-                </div>
-                <button type="button" onClick={() => { setMode("paste"); setError(""); }} className="rounded-lg border border-black/10 p-3 text-left hover:border-blue-500 dark:border-white/10">
-                  <p className="font-medium">{inShell || isLocal ? "C" : "B"}. 粘贴凭据{!inShell && !isLocal ? "（默认）" : ""}</p>
-                  <p className="mt-1 text-xs text-text-muted">
-                    F12 → Application → Cookies → 复制 x-token（聊天 SSO）和 operationToken（门户签到）。
-                  </p>
-                </button>
-                <details className="rounded-lg border border-black/10 p-3 text-xs dark:border-white/10">
-                  <summary className="cursor-pointer text-text-muted">
-                    高级选项：一次性书签（兼容方式，后续可能移除）
-                  </summary>
-                  <div className="mt-2 flex flex-col gap-2">
-                    <p className="text-text-muted">
-                      书签依赖 <code>document.cookie</code>，读不到 HttpOnly 的 SSO JWT，只作为兜底。
-                    </p>
-                    <Button size="sm" variant="ghost" onClick={() => startBookmark()}>使用书签捕获</Button>
-                  </div>
-                </details>
+            {(mode === "browser" || mode === "desktop") && (
+              <div className="flex gap-1 rounded-lg bg-bg-alt p-1">
+                {tabBtn("browser", "浏览器登录")}
+                {tabBtn("desktop", "本机客户端")}
               </div>
+            )}
+
+            {saved && (
+              <p className="rounded-lg border border-green-500/30 bg-green-500/10 p-2 text-xs text-green-600 dark:text-green-400">
+                已保存{saved.name ? `「${saved.name}」` : "上一条连接"}，可继续添加下一个账号。
+              </p>
             )}
 
             {mode === "browser" && (
@@ -571,7 +552,7 @@ export default function TeleagentConnectModal({ isOpen, onClose, onConnected }) 
                       <Button size="sm" variant="ghost" onClick={goBack}>取消</Button>
                     </div>
                   </div>
-                ) : (
+                ) : busy ? (
                   <>
                     <p>
                       {inShell
@@ -580,7 +561,55 @@ export default function TeleagentConnectModal({ isOpen, onClose, onConnected }) 
                     </p>
                     {!inShell && <p className="text-text-muted">最长等待 5 分钟；提前关窗或超时会停止并给出原因。</p>}
                     {phase === "waiting" && <p className="text-text-muted">已用 {formatClock(elapsedSec)} / 05:00</p>}
-                    {busy && <p className="text-blue-500">等待登录完成…</p>}
+                    <p className="text-blue-500">等待登录完成…</p>
+                    {!inShell && (cdpLastCookies.length > 0 || cdpLastParsed) && (
+                      <div className="mt-2 rounded-lg border border-black/10 bg-black/5 p-2 text-[11px] leading-relaxed dark:border-white/10 dark:bg-white/5">
+                        {cdpLastCookies.length > 0 && (
+                          <p>Cookie 命中 ({cdpLastCookies.length})：<code className="font-mono">{cdpLastCookies.join(", ")}</code></p>
+                        )}
+                        {cdpLastParsed && (
+                          <p className="mt-1">
+                            解析结果：
+                            SSO {cdpLastParsed.hasSso ? <span className="text-green-500">✓</span> : <span className="text-red-500">✗</span>}
+                            门户 {cdpLastParsed.hasPortal ? <span className="text-green-500">✓</span> : <span className="text-red-500">✗</span>}
+                            oper {cdpLastParsed.hasOper ? <span className="text-green-500">✓</span> : <span className="text-zinc-400">—</span>}
+                            userId {cdpLastParsed.hasUserId ? <span className="text-green-500">✓</span> : <span className="text-red-500">✗</span>}
+                          </p>
+                        )}
+                        {cdpLastParsed && !cdpLastParsed.hasSso && !cdpLastParsed.hasPortal && (
+                          <p className="mt-1 text-amber-500">登录后 Cookie 还没落到 teleai.com.cn 域，可能在别的域名下。</p>
+                        )}
+                        {cdpLastParsed && cdpLastParsed.hasPortal && !cdpLastParsed.hasSso && (
+                          <p className="mt-1 text-amber-500">只拿到门户 token，聊天 SSO JWT 还没生成——请继续完成登录流程直到进入聊天界面。</p>
+                        )}
+                        {cdpLastParsed && cdpLastParsed.hasSso && !cdpLastParsed.hasPortal && (
+                          <p className="mt-1 text-amber-500">只拿到 SSO JWT，门户 token 缺失——可能是登录流程没走完门户签到环节。</p>
+                        )}
+                      </div>
+                    )}
+                  </>
+                ) : (
+                  <>
+                    <p>
+                      {inShell
+                        ? "在桌面壳的 TeleAgent 隔离窗口里登录，窗口关闭前会自动回传 Cookie。"
+                        : "打开一个独立的临时 Chrome 窗口，服务端通过 CDP 读取 HttpOnly Cookie；登录后自动关窗并删除临时 profile。"}
+                    </p>
+                    {!canAutoOpenBrowser && (
+                      <p className="text-amber-600 dark:text-amber-400">
+                        当前 10Router 不运行在这台电脑上，无法自动打开登录窗口。请改用「本机客户端」，
+                        或在高级选项里粘贴凭据 / 使用一次性书签。
+                      </p>
+                    )}
+                    <Button
+                      size="sm"
+                      variant="primary"
+                      fullWidth
+                      onClick={inShell ? startBrowser : startCdp}
+                      disabled={busy}
+                    >
+                      打开浏览器并登录
+                    </Button>
                   </>
                 )}
               </div>
@@ -632,18 +661,24 @@ export default function TeleagentConnectModal({ isOpen, onClose, onConnected }) 
                     </p>
                     <div className="flex flex-wrap gap-2">
                       <Button size="sm" variant="primary" onClick={importDesktop}>重试</Button>
-                      {(inShell || isLocal) && (
-                        <Button size="sm" variant="ghost" onClick={inShell ? startBrowser : startCdp}>改用浏览器登录</Button>
+                      {canAutoOpenBrowser && (
+                        <Button size="sm" variant="ghost" onClick={() => switchMode("browser")}>改用浏览器登录</Button>
                       )}
                     </div>
                   </div>
+                ) : busy ? (
+                  <p className="text-blue-500">正在读取本机客户端会话…</p>
                 ) : (
                   <>
                     <p className="text-text-muted">
+                      读取已登录的 TeleAgent 桌面客户端会话（macOS / Windows，只读）。
+                      {probe ? ` 当前：${probe.installed ? (probe.hasSession ? "已检测到会话" : "已安装未登录") : "未安装/不支持"}` : ""}
+                    </p>
+                    <p className="text-text-muted">
                       {probe?.message || "将读取本机 TeleAgent 客户端的 token.json；读不到时尝试 Chromium Cookies。"}
                     </p>
-                    <Button size="sm" variant="primary" onClick={importDesktop} disabled={busy || bUnavailable}>
-                      {busy ? "正在读取…" : "从本机客户端读取"}
+                    <Button size="sm" variant="primary" fullWidth onClick={importDesktop} disabled={busy}>
+                      从本机客户端读取
                     </Button>
                   </>
                 )}
@@ -687,35 +722,75 @@ export default function TeleagentConnectModal({ isOpen, onClose, onConnected }) 
               </div>
             )}
 
+            {(mode === "browser" || mode === "desktop") && (
+              <details className="rounded-lg border border-black/10 p-3 text-xs dark:border-white/10">
+                <summary className="cursor-pointer text-text-muted">
+                  高级选项：粘贴凭据 / 一次性书签 / 网关 apiKey
+                </summary>
+                <div className="mt-3 flex flex-col gap-3">
+                  <div className="flex flex-col gap-2">
+                    <p className="font-medium">粘贴凭据</p>
+                    <p className="text-text-muted">
+                      F12 → Application → Cookies → 复制 <code>x-token</code>（聊天 SSO）和
+                      <code>operationToken</code>（门户签到）。
+                    </p>
+                    <Button size="sm" variant="ghost" onClick={() => switchMode("paste")}>打开粘贴面板</Button>
+                  </div>
+                  <div className="flex flex-col gap-2">
+                    <p className="font-medium">一次性书签（兼容方式，后续可能移除）</p>
+                    <p className="text-text-muted">
+                      书签依赖 <code>document.cookie</code>，读不到 HttpOnly 的 SSO JWT，只作为兜底。
+                    </p>
+                    <Button size="sm" variant="ghost" onClick={() => startBookmark()}>生成书签并捕获</Button>
+                  </div>
+                  <div className="flex flex-col gap-1">
+                    <p className="font-medium">网关 apiKey（仅用于让上游认出官方客户端形态）</p>
+                    <p className="text-text-muted">
+                      不是账号密码。优先从本机 TeleAgent 客户端自动读取；读不到时向分享者索取后填入。
+                      缺失时聊天会返回「40105 类：未配置网关 apiKey」。
+                    </p>
+                    <input
+                      type="password"
+                      value={gatewayKey}
+                      onChange={(e) => { setGatewayKey(e.target.value); setGatewaySource(""); setGatewayError(""); }}
+                      placeholder="网关 apiKey（可留空，之后在连接页补）"
+                      className="mt-2 w-full rounded-lg border border-black/10 bg-transparent px-3 py-2 font-mono text-xs outline-none focus:border-blue-500 dark:border-white/10"
+                    />
+                    {gatewaySource && (
+                      <p className="mt-1 text-green-600 dark:text-green-400">已从 {gatewaySource} 自动填入。</p>
+                    )}
+                  </div>
+                </div>
+              </details>
+            )}
+
             {error && (
               <div className="flex flex-col gap-2 rounded-lg border border-red-500/30 bg-red-500/10 p-2">
                 <p className="text-xs text-red-500" style={{ wordBreak: "break-word" }}>{error}</p>
-                {mode !== "choose" && (
-                  <div className="flex flex-wrap gap-2">
-                    {mode === "desktop" && (inShell || isLocal) && (
-                      <Button size="sm" variant="ghost" onClick={inShell ? startBrowser : startCdp}>
-                        改用浏览器登录
-                      </Button>
-                    )}
-                    {(mode === "browser" || mode === "bookmark") && !bUnavailable && (
-                      <Button size="sm" variant="ghost" onClick={importDesktop}>
-                        改用从本机客户端读取
-                      </Button>
-                    )}
-                    {mode !== "paste" && (
-                      <Button size="sm" variant="ghost" onClick={() => { disarmTimer(); setError(""); setMode("paste"); }}>
-                        粘贴凭据
-                      </Button>
-                    )}
-                  </div>
-                )}
+                <div className="flex flex-wrap gap-2">
+                  {mode !== "browser" && canAutoOpenBrowser && (
+                    <Button size="sm" variant="ghost" onClick={() => switchMode("browser")}>
+                      改用浏览器登录
+                    </Button>
+                  )}
+                  {mode !== "desktop" && !bUnavailable && (
+                    <Button size="sm" variant="ghost" onClick={importDesktop}>
+                      改用从本机客户端读取
+                    </Button>
+                  )}
+                  {mode !== "paste" && (
+                    <Button size="sm" variant="ghost" onClick={() => { disarmTimer(); switchMode("paste"); }}>
+                      粘贴凭据
+                    </Button>
+                  )}
+                </div>
               </div>
             )}
           </>
         )}
 
         <div className="flex justify-end gap-2">
-          {(result || mode !== "choose") && (
+          {(result || mode !== "browser") && (
             <Button size="sm" variant="ghost" icon="arrow_back" onClick={goBack}>
               返回
             </Button>

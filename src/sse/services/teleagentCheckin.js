@@ -18,6 +18,7 @@
 
 import { proxyAwareFetch } from "../../../open-sse/utils/proxyFetch.js";
 import { resolveConnectionProxyConfig } from "../../lib/network/connectionProxy.js";
+import { TELEAGENT_LOGIN_URL } from "../../../open-sse/config/teleagentConfig.js";
 import {
   parseTeleagentCredential,
   readTeleagentCredential,
@@ -66,7 +67,7 @@ async function portalRequest(cred, path, { query, timeoutMs = DEFAULT_TIMEOUT_MS
     "X-Token": cred.portalToken,
     Accept: "application/json",
     "User-Agent": "Mozilla/5.0 TeleAgent",
-    Referer: "https://agent.teleai.com.cn/teleagent-space",
+    Referer: TELEAGENT_LOGIN_URL,
   };
   if (cred.portalUserId) headers.userId = cred.portalUserId;
   const cookieHeader = buildTeleagentRequestCookie(cred);

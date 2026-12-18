@@ -249,17 +249,55 @@ export class TeleagentExecutor extends BaseExecutor {
 
   /**
    * 聊天 JWT 续期：X-Token 必须是 SSO JWT，绝不复用门户 operationToken。
+   *
+   * token-refresh 端点归聊天网关 /superCowork/sapi 管辖，与 chat/completions
+   * 同属一个鉴权域——所以它也需要完整的网关 apiKey + device/installId + 两段
+   * HMAC 签名，缺任何一个都会被网关直接 401。
+   *
    * 只返回新 accessToken/expiresIn；operationToken 保持不变（TA-REQ-003）。
    */
   async refreshCredentials(credentials, log, proxyOptions = null) {
+    // SSO JWT 缺失直接返回 invalid_grant：上层会标记 needs-reauth。
     const token = credentials?.accessToken;
     if (!isTeleagentSsoJwt(token)) {
       return { error: "invalid_grant", status: 401, message: "TeleAgent SSO JWT missing; re-authorization required" };
     }
     const psd = credentials?.providerSpecificData || {};
+
+    // 网关 apiKey 缺失 → 签名请求必被 401。直接给可行动错误。
+    const apiKey = resolveTeleagentGatewayApiKey(process.env, credentials);
+    if (!apiKey) {
+      return {
+        error: "configuration_error",
+        status: 401,
+        message: "TeleAgent gateway apiKey 未配置，无法调 token-refresh。",
+      };
+    }
+    if (!psd.deviceId || !psd.installId) {
+      return {
+        error: "configuration_error",
+        status: 400,
+        message: "TeleAgent connection 缺少 deviceId / installId，无法调 token-refresh。",
+      };
+    }
+
     const appVersion = psd.appVersion || TELEAGENT_DEFAULT_APP_VERSION;
     const ts = TELEAGENT_TS_UNIT === "milliseconds" ? Date.now() : Math.floor(Date.now() / 1000);
     const nonce = crypto.randomUUID();
+    // token-refresh 端点的 body 是空 JSON 对象（参考实现）。
+    const body = {};
+    const bodyStr = JSON.stringify(body);
+    const pathname = new URL(TELEAGENT_TOKEN_REFRESH_URL).pathname;
+    const { signature } = signTeleagent({
+      token,
+      installId: psd.installId,
+      ts,
+      nonce,
+      method: "POST",
+      pathname,
+      appVersion,
+      bodyStr,
+    });
 
     let response;
     try {
@@ -268,16 +306,23 @@ export class TeleagentExecutor extends BaseExecutor {
         {
           method: "POST",
           headers: {
-            "Content-Type": "application/json",
+            [TELEAGENT_HEADER_NAMES.contentType]: "application/json",
+            [TELEAGENT_HEADER_NAMES.accept]: "application/json",
+            [TELEAGENT_HEADER_NAMES.authorization]: `Bearer ${apiKey}`,
             [TELEAGENT_HEADER_NAMES.token]: token,
-            "X-Timestamp": String(ts),
-            "X-Nonce": nonce,
-            "X-App-Version": appVersion,
+            [TELEAGENT_HEADER_NAMES.appVersion]: appVersion,
+            [TELEAGENT_HEADER_NAMES.routeTarget]: TELEAGENT_ROUTE_TARGET,
+            [TELEAGENT_HEADER_NAMES.deviceId]: psd.deviceId,
+            [TELEAGENT_HEADER_NAMES.installId]: psd.installId,
+            [TELEAGENT_HEADER_NAMES.timestamp]: String(ts),
+            [TELEAGENT_HEADER_NAMES.nonce]: nonce,
+            [TELEAGENT_HEADER_NAMES.signature]: signature,
+            [TELEAGENT_HEADER_NAMES.signVersion]: TELEAGENT_SIGN_VERSION,
+            [TELEAGENT_HEADER_NAMES.runUnitType]: TELEAGENT_RUN_UNIT_TYPE,
             "X-OS-Type": process.platform,
-            "X-SuperAgent-Device-Id": psd.deviceId || "",
             "User-Agent": "super-agent/1.0",
           },
-          body: "",
+          body: bodyStr,
           signal: AbortSignal.timeout(TELEAGENT_TIMEOUT_MS),
         },
         proxyOptions,

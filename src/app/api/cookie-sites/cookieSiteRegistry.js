@@ -27,7 +27,7 @@ export const COOKIE_SITES = [
   {
     id: 'teleagent',
     name: 'TeleAgent',
-    loginUrl: 'https://agent.teleai.com.cn/teleagent-space',
+    loginUrl: 'https://agent.teleai.com.cn/teleagent',
     provider: 'teleagent',
     accountKey: 'portalUserId',
   },

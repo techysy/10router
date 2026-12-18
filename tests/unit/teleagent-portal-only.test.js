@@ -87,7 +87,7 @@ describe("TeleAgent 纯门户连接降级", () => {
   });
 
   it("聊天选号跳过纯门户连接，并给出可读的 TELEAGENT_SSO_MISSING 说明", async () => {
-    const credentials = await getProviderCredentials("teleagent", new Set(), "chat-pro");
+    const credentials = await getProviderCredentials("teleagent", new Set(), "Xing4.1-Preview");
     expect(credentials?.portalOnlyChat).toBe(true);
     expect(credentials?.lastErrorCode).toBe(401);
     expect(credentials?.lastError).toContain("TELEAGENT_SSO_MISSING");
@@ -103,13 +103,13 @@ describe("TeleAgent 纯门户连接降级", () => {
     expect(connection.providerSpecificData.chatEnabled).toBe(true);
     expect(safe(connection).chatEnabled).toBe(true);
 
-    const credentials = await getProviderCredentials("teleagent", new Set(), "chat-pro");
+    const credentials = await getProviderCredentials("teleagent", new Set(), "Xing4.1-Preview");
     expect(credentials?.portalOnlyChat).toBeUndefined();
     expect(credentials?.connectionId).toBe(connection.id);
 
     const models = await buildModelsList(["llm"]);
     const ids = models.map((m) => m.id);
-    expect(ids).toContain("teleagent/chat-pro");
+    expect(ids).toContain("teleagent/Xing4.1-Preview");
     expect((await getConnections({ provider: "teleagent" })).length).toBe(2);
   });
 });

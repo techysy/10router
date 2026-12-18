@@ -188,7 +188,9 @@ export async function upsertTeleagentConnection({
       accessToken: effectiveSso,
       apiKey,
       providerSpecificData,
-      testStatus: "unknown",
+      // 凭据刚通过 CDP/粘贴/桌面路径拿到，理论上可用。
+      // 第一次请求失败会由 chatCore / baseExecutor 覆盖成 error / needs-reauth。
+      testStatus: "active",
       resetErrorState: true,
     });
     if (!updated) {
@@ -205,7 +207,8 @@ export async function upsertTeleagentConnection({
     apiKey,
     priority: 1,
     isActive: true,
-    testStatus: "unknown",
+    // 新连接：凭据刚拿到，理论上可用；首请求失败再降级。
+    testStatus: "active",
     providerSpecificData,
   });
   return { created: true, connection: created };

@@ -14,6 +14,7 @@ import crypto from "node:crypto";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
+import { isTeleagentSsoJwt } from "open-sse/executors/teleagent.js";
 import { parseTeleagentCredential } from "./teleagentCredential.js";
 import { safeTeleagentConnection, upsertTeleagentConnection } from "./teleagentConnection.js";
 import {
@@ -137,6 +138,24 @@ export function teleagentCookiesToCredential(cookies) {
   const header = relevant.map((cookie) => `${cookie.name}=${cookie.value}`).join("; ");
   if (!header) return null;
   const parsed = parseTeleagentCredential(header);
+  // 如果按 Cookie header 常规键名没拿到 SSO JWT，遍历所有条目把任何"长得像 SSO JWT"的 value 抓出来。
+  // 站点改版后 SSO JWT 可能换了 key 名（比如挪到 localStorage 叫别的名字）。
+  if (!parsed.ssoToken) {
+    for (const cookie of relevant) {
+      const value = String(cookie?.value || "");
+      if (isTeleagentSsoJwt(value)) {
+        parsed.ssoToken = value;
+        // userId 也可能在 SSO JWT payload 里——parseTeleagentCredential 自己有兜底，这里再补一层。
+        if (!parsed.portalUserId) {
+          try {
+            const payload = JSON.parse(Buffer.from(value.split(".")[1].replace(/-/g, "+").replace(/_/g, "/"), "base64").toString("utf8"));
+            parsed.portalUserId = String(payload?.userId || payload?.uid || payload?.accountId || "");
+          } catch { /* not a valid JWT payload */ }
+        }
+        break;
+      }
+    }
+  }
   if (!parsed.ssoToken && !parsed.portalToken) return null;
   return parsed;
 }
@@ -174,8 +193,48 @@ async function defaultReadCookies(port, deps = {}) {
       ws.send(JSON.stringify({ id, method, params }));
     });
     await send("Network.enable");
-    const result = await send("Network.getAllCookies");
-    return result?.cookies || [];
+    // 拿到 Cookie（HttpOnly 包含在内）。
+    const cookieResult = await send("Network.getAllCookies");
+    const cookies = cookieResult?.cookies || [];
+
+    // 同时查 localStorage / sessionStorage——站点改版后 SSO JWT 可能不再作为 Cookie 返回。
+    // Storage.getDOMStorageItems 需要一个 storageId，先拿到 frameId，再枚举 storage。
+    const storageNames = new Set(["localStorage", "sessionStorage"]);
+    const storageEntries = [];
+    try {
+      const domains = await send("DOMStorage.enable").catch(() => null);
+      const framesInfo = await send("Page.getFrameTree").catch(() => null);
+      const frameId = framesInfo?.frameTree?.frame?.id || "main";
+      // 两种写法：Storage.getStorageId (v128+) 或 Storage.getDOMStorageItems 直接 storageId。
+      for (const name of storageNames) {
+        try {
+          const items = await send("Storage.getDOMStorageItems", {
+            storageId: { frameId, isLocalStorage: name === "localStorage" },
+          });
+          for (const entry of items?.entries || []) {
+            if (Array.isArray(entry) && entry.length === 2) {
+              storageEntries.push({ name: String(entry[0]), value: String(entry[1]), fromStorage: name });
+            }
+          }
+        } catch {
+          // v128 之前的 CDP 协议没有 Storage，跳过。
+        }
+      }
+    } catch {
+      // Storage 域不可用，只用 Cookie。
+    }
+    // 把 Storage 条目合并进 cookies 数组，teleagentCookiesToCredential 统一处理。
+    // 注意：给 Storage 条目打 domain 标记，让 teleagentCookiesToCredential 的域名过滤能过。
+    for (const entry of storageEntries) {
+      if (!/(sso|token|auth|credential|session|user)/i.test(entry.name)) continue;
+      cookies.push({
+        name: entry.name,
+        value: entry.value,
+        domain: ".teleai.com.cn",
+        fromStorage: entry.fromStorage,
+      });
+    }
+    return cookies;
   } finally {
     try { ws.close(); } catch { /* already closed */ }
   }
@@ -203,6 +262,9 @@ function publicSession(session) {
     status: session.status,
     errorCode: session.errorCode || "",
     message: session.error || "",
+    // 调试：返回上次轮询的 Cookie 名和解析结果，方便前端显示"卡在哪一步"。
+    lastCookies: session.lastCookies || [],
+    lastParsed: session.lastParsed || null,
     ...(session.connection ? { connection: session.connection } : {}),
   };
 }
@@ -262,7 +324,22 @@ async function runSession(session) {
       }
       try {
         const cookies = await session.deps.readCookies(port, session.deps);
+        // 只保留相关域名 Cookie / Storage 条目的名字，不回传 value，避免日志里泄漏凭据。
+        session.lastCookies = (cookies || [])
+          .filter((c) => /(^|\.)teleai\.com\.cn$/i.test(String(c?.domain || "").replace(/^\./, "")))
+          .map((c) => {
+            const label = String(c?.name || "").slice(0, 32);
+            if (c?.fromStorage) return `${label} (${c.fromStorage})`;
+            return label;
+          })
+          .filter(Boolean);
         const parsed = teleagentCookiesToCredential(cookies);
+        session.lastParsed = parsed ? {
+          hasSso: Boolean(parsed.ssoToken),
+          hasPortal: Boolean(parsed.portalToken),
+          hasUserId: Boolean(parsed.portalUserId),
+          hasOper: Boolean(parsed.operToken),
+        } : null;
         if (parsed?.ssoToken && parsed?.portalToken && parsed?.portalUserId) {
           const connection = await session.deps.persist(parsed);
           session.connection = connection;

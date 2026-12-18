@@ -219,8 +219,8 @@ export default function ProviderDetailPage() {
   };
 
   const triggerAddConnection = () => {
-    // TeleAgent 必须走三路径向导（浏览器/桌面客户端/粘贴）；通用的「粘贴 API Key」
-    // 表单会把门户 operationToken 误当聊天凭据。
+    // TeleAgent 必须走自己的登录向导（浏览器 / 本机客户端 / 高级项里的粘贴）；
+    // 通用的「粘贴 API Key」表单会把门户 operationToken 误当聊天凭据。
     if (providerId === "teleagent") {
       setShowTeleagentModal(true);
       return;
@@ -1797,7 +1797,7 @@ export default function ProviderDetailPage() {
                   setShowTeleagentModal(true);
                 } : null}
                 reauthIcon={providerId === "lingxi" ? "cookie" : undefined}
-                reauthTitle={providerId === "lingxi" ? "Re-capture the WPS session cookie" : providerId === "teleagent" ? "重新授权 TeleAgent（浏览器登录 / 本机客户端 / 粘贴）" : undefined}
+                reauthTitle={providerId === "lingxi" ? "Re-capture the WPS session cookie" : providerId === "teleagent" ? "重新授权 TeleAgent" : undefined}
                 reauthLabel={providerId === "lingxi" ? "Re-capture" : providerId === "teleagent" ? "重新授权" : undefined}
                 onSlotLogin={!!WEB_COOKIE_PROVIDERS[providerId] ? (slot) => {
                   // 会话池（#150）：壳内站点登录窗（持久分区，槽位独立）。
