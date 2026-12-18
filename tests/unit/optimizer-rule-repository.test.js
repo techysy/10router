@@ -85,7 +85,7 @@ describe("ruleRepository", () => {
     const first = await repo.upsertRule({ provider: "loomy", category: "short_rate_limit", action: "avoid", weight: 70, matchJson: { status: [429], bodyContains: ["繁忙"] }, source: "auto", namespace: "auto", confidence: 0.8, now: "2026-12-17T00:00:00.000Z" });
     expect(first.ok).toBe(true);
     expect(first.action).toBe("created");
-    expect(first.rule.ruleKey).toBe("auto|loomy|short_rate_limit|avoid");
+    expect(first.rule.ruleKey).toBe("auto|loomy|short_rate_limit");
     // 再次 upsert 同一 ruleKey。
     const second = await repo.upsertRule({ provider: "loomy", category: "short_rate_limit", action: "avoid", weight: 50, matchJson: { status: [429] }, source: "auto", namespace: "auto", confidence: 0.9, version: 1, now: "2026-12-17T01:00:00.000Z" });
     expect(second.ok).toBe(true);
