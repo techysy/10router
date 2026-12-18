@@ -152,6 +152,20 @@ describe("optimizer panel", () => {
     expect(container.textContent).not.toContain("自动优化");
   });
 
+  it("规则引擎页签使用分段控件与统一卡片，不再重复标题", async () => {
+    await renderPanel();
+    await openTab("规则引擎");
+    await waitFor(() => container.textContent.includes("状态筛选"));
+    // 子页签统一为分段控件，包含请求追踪与分析记录。
+    expect(container.textContent).toContain("请求追踪");
+    expect(container.textContent).toContain("分析记录");
+    // 归档说明常驻在状态筛选旁。
+    expect(container.textContent).toContain("归档 = 停用这条规则并撤销它对排序的影响");
+    // 不再渲染内部重复的 h1 与副标题。
+    expect(container.querySelectorAll("h1")).toHaveLength(1);
+    expect(container.textContent).not.toContain("实时规则匹配、手动历史分析和规则生命周期管理。");
+  });
+
   it("保存设置发出 PATCH 并显示成功反馈", async () => {
     await renderPanel();
     // 先修改一个开关，使保存栏出现。
