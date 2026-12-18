@@ -152,8 +152,33 @@ export async function handleRuleEngineOutcome(payload = {}) {
       retryAfterMs: normalized.extracted.retryAfterMs || undefined,
       resetAtMs: normalized.extracted.resetAtMs || undefined,
     };
-    // 未命中：写入未知签名队列并采样记录日志。
-    if (!result.matched || !result.rule) {
+    // 自动分类器兜底：引擎没有命中规则对象，但已产出 autoClassified 的冷却决策。
+    const autoDecision = !result.matched && result.decision?.autoClassified ? result.decision : null;
+    // 自动分类命中：按命中语义记录日志与冷却，避免再入未知队列/AI 解析。
+    if (autoDecision) {
+      // 用 auto:<category> 作为虚拟 ruleId，便于日志与采样区分。
+      const ruleId = `auto:${autoDecision.category || "unknown"}`;
+      // 采样输出 RULE_HIT 日志。
+      if (shouldSampleRuleHit(ruleId, nowMs)) {
+        console.log(formatRuleEngineLine("RULE_HIT", { ...baseLog, ruleId, category: autoDecision.category, action: autoDecision.action, cooldownMs: autoDecision.cooldownMs }));
+      }
+      // 采样输出 ERROR_EVENT 日志。
+      if (shouldSampleErrorEvent(normalized.signature, nowMs)) {
+        console.log(formatRuleEngineLine("ERROR_EVENT", { ...baseLog, ruleId, category: autoDecision.category, confidence: autoDecision.confidence }));
+      }
+      // 冷却已写入供应商状态时输出 COOLDOWN_SET 日志。
+      if (result.cooldown && Number(autoDecision.cooldownMs) > 0) {
+        console.log(formatRuleEngineLine("COOLDOWN_SET", {
+          ...baseLog,
+          ruleId,
+          category: autoDecision.category,
+          action: autoDecision.action,
+          cooldownMs: result.cooldown.cooldownMs || autoDecision.cooldownMs,
+          source: result.cooldown.source || autoDecision.reason,
+          expiresAt: Number.isFinite(result.cooldown.expiresAt) ? new Date(result.cooldown.expiresAt).toISOString() : undefined,
+        }));
+      }
+    } else if (!result.matched || !result.rule) {
       // 未知签名入队失败不影响主流程。
       await upsertUnknownSignature({
         signature: normalized.signature,
@@ -226,7 +251,7 @@ export async function handleRuleEngineOutcome(payload = {}) {
       statusCode: normalized.status,
       rawLine: input.rawText || input.rawLine || null,
       signature: normalized.signature,
-      matchedRuleId: result.rule?.ruleId || result.rule?.id || null,
+      matchedRuleId: result.rule?.ruleId || result.rule?.id || (result.decision?.autoClassified ? `auto:${result.decision.category || "unknown"}` : null),
       category: result.decision?.category || null,
       confidence: result.decision?.confidence,
       extracted: normalized.extracted,

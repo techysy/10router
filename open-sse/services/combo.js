@@ -752,7 +752,9 @@ export async function handleComboChat({ body, models, handleSingleModel, log, co
       // 阻断时记录供应商，供本轮后续候选跳过。
       if (ruleBlocks) {
         ruleBlockedProviders.add(normalizeRateLimitProvider(modelStr));
-        log.warn("COMBO", `Model ${modelStr} blocked by rule ${ruleResult.decision.ruleId || "unknown"} (${ruleResult.decision.action}, ${Math.round((ruleResult.decision.cooldownMs || 0) / 1000)}s)`);
+        // 自动分类器兜底没有 ruleId，用 auto:<category> 标识以便日志区分于真实规则。
+        const ruleLabel = ruleResult.decision.ruleId || (ruleResult.decision.autoClassified ? `auto:${ruleResult.decision.category || "classifier"}` : "unknown");
+        log.warn("COMBO", `Model ${modelStr} blocked by rule ${ruleLabel} (${ruleResult.decision.action}, ${Math.round((ruleResult.decision.cooldownMs || 0) / 1000)}s)`);
       }
 
       // Check if should fallback to next model
