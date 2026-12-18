@@ -1604,6 +1604,55 @@ export default function ModelToolsClient() {
       {/* 页签 ①：供应商与可达性（探针与屏蔽供应商合并为单页） */}
       {view.tab === "providers" ? (
         <CollapsibleCard
+          title={translate("Shield Provider")}
+          icon="block"
+          description={translate("Select providers to shield globally; shielded providers are hidden from reachability probe, adapter defaults, and score-based combo generation. Takes effect after saving.")}
+          action={shieldedProviderSet.size ? <Badge tone="amber">{translateTemplate("{count} shielded", { count: shieldedProviderSet.size })}</Badge> : null}
+        >
+          {!shieldProviderOptions.length ? (
+            <div className="rounded-xl border border-dashed border-border px-4 py-6 text-center text-xs text-text-muted">{translate("No providers available to shield")}</div>
+          ) : (
+            <>
+              {shieldedProviderSet.size >= shieldProviderOptions.length ? (
+                <div className="mb-3 rounded-xl border border-amber-500/30 bg-amber-500/10 px-3 py-2 text-[11px] leading-5 text-amber-700 dark:text-amber-400">
+                  {translate("All providers are shielded; reachability tests, adapter defaults and score combos will have no candidates.")}
+                </div>
+              ) : null}
+              <div className="mb-3 flex items-center gap-2 text-[11px]">
+                <button type="button" className="text-brand-500 hover:underline" onClick={() => updateSetting("shieldedProviders", shieldProviderOptions.map((item) => canonicalProviderId(String(item.provider))))}>
+                  {translate("Select all")}
+                </button>
+                <span className="text-border">|</span>
+                <button type="button" className="text-text-muted hover:text-text-main" onClick={() => updateSetting("shieldedProviders", [])}>
+                  {translate("Clear")}
+                </button>
+              </div>
+              <div className="flex flex-wrap gap-1.5">
+                {shieldProviderOptions.map((item) => {
+                  const checked = shieldedProviderSet.has(canonicalProviderId(String(item.provider)));
+                  return (
+                    <label
+                      key={item.provider}
+                      className={`flex cursor-pointer items-center gap-1.5 rounded-full border px-2.5 py-1 text-[11px] ${checked ? "border-amber-500/40 bg-amber-500/10 text-amber-700 dark:text-amber-400" : "border-border bg-surface text-text-main hover:border-brand-500/40"}`}
+                    >
+                      <input
+                        type="checkbox"
+                        className="size-3.5 shrink-0 accent-amber-500"
+                        checked={checked}
+                        onChange={() => toggleShieldedProvider(item.provider)}
+                      />
+                      <span className="truncate">{item.name}</span>
+                    </label>
+                  );
+                })}
+              </div>
+            </>
+          )}
+        </CollapsibleCard>
+      ) : null}
+
+      {view.tab === "providers" ? (
+        <CollapsibleCard
           title={translate("Reachability Probe")}
           icon="fact_check"
           description={translate("Sends one lightweight text request to each selected model to verify routing, auth and reachability. Records status (pass/fail/rate_limited/timeout) and latency only; no scores derived, no code/tool/vision/audio probes.")}
@@ -1787,55 +1836,6 @@ export default function ModelToolsClient() {
               }}
             />
           </div>
-        </CollapsibleCard>
-      ) : null}
-
-      {view.tab === "providers" ? (
-        <CollapsibleCard
-          title={translate("Shield Provider")}
-          icon="block"
-          description={translate("Select providers to shield globally; shielded providers are hidden from reachability probe, adapter defaults, and score-based combo generation. Takes effect after saving.")}
-          action={shieldedProviderSet.size ? <Badge tone="amber">{translateTemplate("{count} shielded", { count: shieldedProviderSet.size })}</Badge> : null}
-        >
-          {!shieldProviderOptions.length ? (
-            <div className="rounded-xl border border-dashed border-border px-4 py-6 text-center text-xs text-text-muted">{translate("No providers available to shield")}</div>
-          ) : (
-            <>
-              {shieldedProviderSet.size >= shieldProviderOptions.length ? (
-                <div className="mb-3 rounded-xl border border-amber-500/30 bg-amber-500/10 px-3 py-2 text-[11px] leading-5 text-amber-700 dark:text-amber-400">
-                  {translate("All providers are shielded; reachability tests, adapter defaults and score combos will have no candidates.")}
-                </div>
-              ) : null}
-              <div className="mb-3 flex items-center gap-2 text-[11px]">
-                <button type="button" className="text-brand-500 hover:underline" onClick={() => updateSetting("shieldedProviders", shieldProviderOptions.map((item) => canonicalProviderId(String(item.provider))))}>
-                  {translate("Select all")}
-                </button>
-                <span className="text-border">|</span>
-                <button type="button" className="text-text-muted hover:text-text-main" onClick={() => updateSetting("shieldedProviders", [])}>
-                  {translate("Clear")}
-                </button>
-              </div>
-              <div className="flex flex-wrap gap-1.5">
-                {shieldProviderOptions.map((item) => {
-                  const checked = shieldedProviderSet.has(canonicalProviderId(String(item.provider)));
-                  return (
-                    <label
-                      key={item.provider}
-                      className={`flex cursor-pointer items-center gap-1.5 rounded-full border px-2.5 py-1 text-[11px] ${checked ? "border-amber-500/40 bg-amber-500/10 text-amber-700 dark:text-amber-400" : "border-border bg-surface text-text-main hover:border-brand-500/40"}`}
-                    >
-                      <input
-                        type="checkbox"
-                        className="size-3.5 shrink-0 accent-amber-500"
-                        checked={checked}
-                        onChange={() => toggleShieldedProvider(item.provider)}
-                      />
-                      <span className="truncate">{item.name}</span>
-                    </label>
-                  );
-                })}
-              </div>
-            </>
-          )}
         </CollapsibleCard>
       ) : null}
 
