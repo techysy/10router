@@ -258,8 +258,22 @@ export async function triggerRealtimeParse(input = {}, deps = {}) {
     logParseOutcome(repeat);
     return cached.result;
   }
-  // 同签名已有解析进行中时复用同一个 Promise。
-  if (inflight.has(signature)) return inflight.get(signature);
+  // 同签名已有解析进行中时复用同一个 Promise，但每个等待者都要留下自己的记录。
+  if (inflight.has(signature)) {
+    const shared = await inflight.get(signature);
+    // 等待者复用首个解析结果，必须标记为重复而不是伪装成自己创建了规则。
+    const repeat = {
+      ...shared,
+      result: "skipped_duplicate_live",
+      reason: "inflight_duplicate",
+      durationMs: 0,
+      cachedResult: shared?.result || shared?.skipped || null,
+    };
+    // 每条并发日志各落一条记录，满足按单条日志追溯。
+    await recordOutcome(input, repeat, deps);
+    logParseOutcome(repeat);
+    return repeat;
+  }
   // 启动解析任务。
   const promise = runParse({ ...input, normalized }, deps)
     .catch((error) => ({ ok: false, skipped: "exception", result: "error", reason: error?.message || "realtime_parse_failed", provider: normalized.providerCanonical, signature, status: normalized.status }))
