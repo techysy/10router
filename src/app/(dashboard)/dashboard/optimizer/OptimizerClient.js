@@ -275,7 +275,6 @@ function ensureUniqueRuleIds(rules) {
 // 面板标签定义，图标与项目 Material Symbols 保持一致。
 const TABS = [
   { value: "general", label: "General Settings", icon: "tune" },
-  { value: "rules", label: "Request Policies", icon: "route" },
   // 规则引擎合并为同级页签：规则列表和分析记录各占一个页签。
   { value: "engine", label: "Rule Engine", icon: "account_tree" },
   { value: "logs", label: "Console Logs", icon: "terminal" },
@@ -335,28 +334,6 @@ const RULE_CAPABILITY_OPTIONS = [
 ];
 
 
-// 规则动作的名称和实际路由语义。
-const RULE_ACTIONS = {
-  prefer: { label: "Prefer", description: "Subtracts the sorting weight: a higher weight moves matching models earlier." },
-  avoid: { label: "Demote", description: "Adds the sorting weight: a higher weight moves matching models later." },
-  exclude: { label: "Exclude from primary", description: "Fallback-only when alternatives exist; still used if every candidate fails." },
-  observe: { label: "Observe only", description: "Records a rule match without changing candidate order." },
-  // 按时长的临时排除：窗口内首选与兜底都不进，到期自动恢复；0 秒跟随实时限流信号。
-  rateLimit: { label: "Rate limit (temporary exclusion)", description: "Excludes matching models from primary and fallback for a limited window, then restores them automatically. 0 seconds follows the provider's live rate-limit signal: Retry-After, or base × multiplier^(n-1) capped by the max cooldown." },
-  // 与限流完全独立：只要规则启用就持续排除，不会自动到期。
-  excludeAll: { label: "Exclude completely (no fallback)", description: "Removes matching models from both primary and fallback until this rule is disabled; it does not expire and has no cooldown." },
-};
-
-// 只有 prefer/avoid 的 weight 会参与排序；其他动作保存的 weight 不生效，也不在界面展示。
-function actionUsesWeight(action) {
-  return action === "prefer" || action === "avoid";
-}
-
-// 只有限流动作使用窗口时长。
-function actionUsesCooldown(action) {
-  return action === "rateLimit";
-}
-
 // 在注册表里按 id/alias 查供应商条目，用于显示名和下拉选项。
 function findProviderEntry(pid) {
   if (!pid || pid === "__global__") return null;
@@ -391,21 +368,6 @@ export function isTextCombo(combo) {
   if (!providers.length) return true;
   return providers.some((provider) => !providerIsMediaOnly(provider));
 }
-
-// 规则来源的中文标签。
-const RULE_SOURCE_LABELS = {
-  manual: "Manual",
-  ai: "AI suggestion",
-  rule: "Realtime rule",
-  history: "Log-generated",
-};
-
-// 历史建议可信度的中文展示。
-const HISTORY_CONFIDENCE_LABELS = {
-  high: "Strong evidence",
-  medium: "Reference",
-  low: "Observe first",
-};
 
 // 运行状态对应的颜色和文案。
 const RUN_STATUS = {
@@ -584,52 +546,6 @@ function formatTime(value) {
   return Number.isNaN(date.getTime()) ? "—" : date.toLocaleString("zh-CN", { hour12: false });
 }
 
-// 将时间转换为相对描述，完整时间通过 title 展示。
-function formatRelative(value, now) {
-  // 没有时间时显示未安排。
-  if (!value) return translate("Not scheduled");
-  const date = new Date(value);
-  // 非法时间回退到占位符。
-  if (Number.isNaN(date.getTime())) return "—";
-  // 首次渲染尚未取得浏览器时钟时显示完整日期，避免渲染期读取当前时间。
-  if (!now) return date.toLocaleDateString("zh-CN");
-  const diff = date.getTime() - now;
-  // 未来时间单独处理，用于下次分析。
-  const future = diff > 0;
-  const seconds = Math.abs(diff) / 1000;
-  // 一分钟内统一显示刚刚或即将。
-  if (seconds < 60) return future ? translate("Any moment") : translate("Just now");
-  const minutes = Math.floor(seconds / 60);
-  // 一小时内按分钟显示。
-  if (minutes < 60) return future ? `${minutes} ${translate("min later")}` : `${minutes} ${translate("min ago")}`;
-  const hours = Math.floor(minutes / 60);
-  // 一天内按小时显示。
-  if (hours < 24) return future ? `${hours} ${translate("hr later")}` : `${hours} ${translate("hr ago")}`;
-  const days = Math.floor(hours / 24);
-  // 七天内按天显示。
-  if (days < 7) return future ? `${days} ${translate("days later")}` : `${days} ${translate("days ago")}`;
-  // 更早的记录直接显示日期。
-  return date.toLocaleDateString("zh-CN");
-}
-
-// 限流窗口的界面解释：0 秒表示跟随实时信号；手动时长显示剩余时间和到期恢复。
-function rateLimitWindowLabel(rule, now) {
-  const seconds = Number(rule.cooldownSeconds) || 0;
-  // 自动模式不保存具体时长，由运行时按 Retry-After/退避注入。
-  if (seconds <= 0) return translate("Auto: follows the provider's live rate-limit signal");
-  const start = Date.parse(rule.cooldownStartedAt || rule.createdAt || "");
-  // 起点不可解析时只回显配置时长。
-  if (!Number.isFinite(start)) return translateTemplate("{seconds}s window", { seconds });
-  const expiresAt = start + seconds * 1000;
-  // 首次渲染还没有浏览器时钟时显示具体到期时间。
-  if (!now) return translateTemplate("Window ends {time}", { time: new Date(expiresAt).toLocaleString("zh-CN") });
-  const remaining = Math.max(0, Math.ceil((expiresAt - now) / 1000));
-  // 到期后自动恢复，不再进入首选和兜底。
-  return remaining > 0
-    ? translateTemplate("Temporarily excluded · {seconds}s remaining", { seconds: remaining })
-    : translate("Window ended; the provider is restored");
-}
-
 
 // 面板主组件。
 export default function OptimizerClient() {
@@ -664,8 +580,7 @@ export default function OptimizerClient() {
   // 相对时间在挂载后取得浏览器时钟，并每分钟刷新一次。
   const [clock, setClock] = useState(null);
   // 分组视图中已展开的供应商卡片 key。
-  // 供应商策略卡片默认全部展开；这里只记录用户手动收起的供应商，刷新/保存都不会重置。
-  const [collapsedProviders, setCollapsedProviders] = useState([]);
+
   // 需要确认的是，前面是否已经 return 过？——React hooks 顺序必须稳定，不能在任何条件 return 之后加新 hooks。
   // 语言切换触发器：setLocaleTick 在 onLocaleChange 回调里被调用，强制组件 re-render。
   // 使用解构空值占位（[, setter]）是官网模块的一致模式，避免 ESLint 报"声明未使用"。
@@ -891,12 +806,6 @@ export default function OptimizerClient() {
   const rules = settings?.rules || [];
   // 运行时调度信息在加载占位之后也可安全使用空对象兜底。
   const runtime = data?.runtime || {};
-  // 规则命中统计（进程内累计）：用于证明 observe 规则确实命中了哪些模型。
-  const ruleHitMap = useMemo(() => new Map((runtime.ruleHits || []).map((item) => [item.id, item])), [runtime.ruleHits]);
-  // 服务端仍在执行的评估任务 runId；用于区分后台运行和遗留中断。
-
-  // 用供应商 id 在注册表查友好名；模块级 helper 统一处理 id/alias/display.name。
-  const getProviderDisplayName = providerDisplayName;
 
   // 语言切换订阅：切换后 setLocaleTick 触发 re-render，所有 translate() 重新求值。
   useEffect(() => {
@@ -1032,6 +941,126 @@ export default function OptimizerClient() {
         <OptimizerLogView />
       ) : activeTab === "general" ? (
         <div className="space-y-5">
+          {/* ===== Card 1: 历史分析（手动触发，产出规则引擎的 error_signature 规则） ===== */}
+          <CollapsibleCard
+            title={translate("History Analysis")}
+            icon="auto_awesome"
+            description={translate("Run a manual history-log analysis: filter errors, deduplicate, match existing rules, and only send unmatched signatures to templates and AI. The output is written to the rule engine's rules; it never creates or edits the legacy provider policies below.")}
+            action={(
+              <Badge tone={historyJob?.status === "running" ? "amber" : historyJob?.status === "completed" ? "green" : historyJob?.status === "failed" ? "red" : "neutral"} dot={historyJob?.status === "running"}>
+                {historyJob ? translate(historyJob.status === "running" ? "Running" : historyJob.status === "completed" ? "Completed" : historyJob.status === "failed" ? "Failed" : "Pending") : translate("Manual only")}
+              </Badge>
+            )}
+            summary={`${translate("Manual only")} · ${historyJob ? translate(historyJob.status === "running" ? "Running" : historyJob.status === "completed" ? "Completed" : historyJob.status === "failed" ? "Failed" : "Pending") : "3d"}`}
+          >
+            <div className="space-y-4">
+              <div className="grid gap-3 lg:grid-cols-2">
+                <Field label={translate("Analyze Range")}>
+                  <select className={inputClassName} value={historyRange} onChange={(event) => setHistoryRange(event.target.value)}>
+                    {HISTORY_RANGES.map((item) => (
+                      <option key={item.value} value={item.value}>{translate(item.label)}</option>
+                    ))}
+                  </select>
+                </Field>
+                <Field
+                  label={translate("Providers")}
+                  hint={translate("Only providers with configured accounts or credentials are listed; leave all unselected to analyze every provider.")}
+                >
+                  <div className="flex flex-wrap gap-1.5 rounded-lg border border-border-subtle bg-surface-2/30 p-2 custom-scrollbar">
+                    <button
+                      type="button"
+                      aria-pressed={!historyProviders.length}
+                      className={`h-7 rounded-full border px-2.5 text-[11px] transition ${!historyProviders.length ? "border-brand-500 bg-brand-500/15 font-medium text-brand-600" : "border-border text-text-muted hover:text-text-main"}`}
+                      onClick={() => setHistoryProviders([])}
+                    >
+                      {translate("All providers")}
+                    </button>
+                    {configuredProviders.map((item) => {
+                      const active = historyProviders.includes(item.provider);
+                      return (
+                        <button
+                          key={item.provider}
+                          type="button"
+                          aria-pressed={active}
+                          className={`h-7 rounded-full border px-2.5 text-[11px] transition ${active ? "border-brand-500 bg-brand-500/15 font-medium text-brand-600" : "border-border text-text-muted hover:text-text-main"}`}
+                          onClick={() => toggleHistoryProvider(item.provider)}
+                        >
+                          {item.name} · {item.accounts}
+                        </button>
+                      );
+                    })}
+                    {!configuredProviders.length ? <span className="px-1 text-[11px] text-text-muted">{translate("No provider has configured accounts yet; the analysis runs on all providers.")}</span> : null}
+                  </div>
+                </Field>
+              </div>
+
+              <div className="flex flex-wrap items-center gap-3">
+                <div className="flex items-center gap-2 rounded-xl border border-border-subtle px-3 py-2">
+                  <Toggle checked={historyEnableAi} onChange={setHistoryEnableAi} />
+                  <span className="text-xs text-text-muted">{translate("Enable AI induction for unknown signatures")}</span>
+                </div>
+                <Button size="sm" variant="primary" icon="play_arrow" loading={historyStarting} disabled={Boolean(historyJobId)} onClick={startHistoryAnalysis}>
+                  {historyStarting ? translate("Starting analysis…") : translate("Start Rule Analysis")}
+                </Button>
+              </div>
+
+              {/* 任务状态：运行中显示已处理/总数与耗时，结束后显示统计。 */}
+              {historyJob ? (
+                <div className="rounded-xl border border-border-subtle bg-surface-2/40 p-3">
+                  <div className="flex flex-wrap items-center gap-x-4 gap-y-2 text-xs">
+                    <span className="flex items-center gap-1.5 font-medium text-text-main">
+                      {translate("Job status")}
+                      <Badge tone={historyJob.status === "running" ? "amber" : historyJob.status === "completed" ? "green" : historyJob.status === "failed" ? "red" : "neutral"} dot={historyJob.status === "running"}>
+                        {translate(historyJob.status === "running" ? "Running" : historyJob.status === "completed" ? "Completed" : historyJob.status === "failed" ? "Failed" : "Pending")}
+                      </Badge>
+                    </span>
+                    <span className="text-text-muted">
+                      {translate("Processed")}: {`${Number(historyJob.stats?.processed) || 0}/${Number(historyJob.stats?.total) || Number(historyJob.stats?.distinctSignatures) || Number(historyJob.stats?.totalEvents) || 0}`}
+                    </span>
+                    <span className="text-text-muted">
+                      {translate("Elapsed")}: {historyJob.status === "running"
+                        ? formatDuration((historyNow || Date.parse(historyJob.startedAt) || 0) - (Date.parse(historyJob.startedAt) || 0))
+                        : formatDuration((Date.parse(historyJob.finishedAt) || Date.parse(historyJob.startedAt) || 0) - (Date.parse(historyJob.startedAt) || 0))}
+                    </span>
+                  </div>
+                  {historyJob.stats ? (
+                    <div className="mt-3 grid grid-cols-2 gap-2 sm:grid-cols-4 lg:grid-cols-7">
+                      <StatCard label={translate("Total events")} value={`${historyJob.stats.totalEvents ?? 0}`} />
+                      <StatCard label={translate("Distinct signatures")} value={`${historyJob.stats.distinctSignatures ?? 0}`} />
+                      <StatCard label={translate("Template rules")} value={`${historyJob.stats.templateRules ?? 0}`} tone={historyJob.stats.templateRules ? "green" : "neutral"} />
+                      <StatCard label={translate("AI rules")} value={`${historyJob.stats.aiRules ?? 0}`} tone={historyJob.stats.aiRules ? "green" : "neutral"} />
+                      <StatCard label={translate("Skipped")} value={`${["filteredOut", "scopeFiltered", "matchedExisting", "duplicates", "skippedRateLimit"].reduce((sum, key) => sum + (Number(historyJob.stats[key]) || 0), 0)}`} />
+                      <StatCard label={translate("Unknown signatures")} value={`${historyJob.stats.unknownSignatures?.length ?? 0}`} tone={historyJob.stats.unknownSignatures?.length ? "amber" : "neutral"} />
+                      <StatCard label={translate("Cooldown calibrations")} value={`${historyJob.stats.cooldownCalibrations?.length ?? 0}`} />
+                    </div>
+                  ) : null}
+                </div>
+              ) : null}
+
+              {historyJob?.stats?.unknownSignatures?.length ? (
+                <div className="rounded-xl border border-border-subtle p-3">
+                  <div className="text-xs font-medium text-text-muted">{translate("Unknown signatures not covered by templates or AI")}</div>
+                  <ul className="mt-1 max-h-40 space-y-1 overflow-auto text-[11px] text-text-main custom-scrollbar">
+                    {historyJob.stats.unknownSignatures.slice(0, 50).map((item) => (
+                      <li key={item.signature}>{item.provider || translate("Unrecognized")} · {item.count} · {item.signature}</li>
+                    ))}
+                  </ul>
+                </div>
+              ) : null}
+
+              {historyJob?.stats?.cooldownCalibrations?.length ? (
+                <div className="rounded-xl border border-border-subtle p-3">
+                  <div className="text-xs font-medium text-text-muted">{translate("Chronic rate-limit cooldown calibration")}</div>
+                  <ul className="mt-1 space-y-1 text-[11px] text-text-main">
+                    {historyJob.stats.cooldownCalibrations.map((item) => (
+                      <li key={`${item.provider}-${item.category}`}>{item.provider} · {item.category} · baseSeconds={item.baseSeconds}</li>
+                    ))}
+                  </ul>
+                </div>
+              ) : null}
+            </div>
+          </CollapsibleCard>
+
           <CollapsibleCard
             title={translate("AI Analysis and Automation")}
             icon="auto_graph"
@@ -1228,248 +1257,6 @@ export default function OptimizerClient() {
               </div>
             </div>
           </CollapsibleCard>
-        </div>
-      ) : null}
-
-{activeTab === "rules" ? (
-        <div className="space-y-5">
-          {/* ===== Card A: 手动历史分析（产出规则引擎的规则，不在此页生成供应商策略） ===== */}
-          <CollapsibleCard
-            title={translate("History Analysis")}
-            icon="auto_awesome"
-            description={translate("Run a manual history-log analysis: filter errors, deduplicate, match existing rules, and only send unmatched signatures to templates and AI. The output is written to the rule engine's rules; it never creates or edits the legacy provider policies below.")}
-            action={(
-              <Badge tone={historyJob?.status === "running" ? "amber" : historyJob?.status === "completed" ? "green" : historyJob?.status === "failed" ? "red" : "neutral"} dot={historyJob?.status === "running"}>
-                {historyJob ? translate(historyJob.status === "running" ? "Running" : historyJob.status === "completed" ? "Completed" : historyJob.status === "failed" ? "Failed" : "Pending") : translate("Manual only")}
-              </Badge>
-            )}
-            summary={`${translate("Manual only")} · ${historyJob ? translate(historyJob.status === "running" ? "Running" : historyJob.status === "completed" ? "Completed" : historyJob.status === "failed" ? "Failed" : "Pending") : "3d"}`}
-          >
-            <div className="space-y-4">
-              <div className="grid gap-3 lg:grid-cols-2">
-                <Field label={translate("Analyze Range")}>
-                  <select className={inputClassName} value={historyRange} onChange={(event) => setHistoryRange(event.target.value)}>
-                    {HISTORY_RANGES.map((item) => (
-                      <option key={item.value} value={item.value}>{translate(item.label)}</option>
-                    ))}
-                  </select>
-                </Field>
-                <Field
-                  label={translate("Providers")}
-                  hint={translate("Only providers with configured accounts or credentials are listed; leave all unselected to analyze every provider.")}
-                >
-                  <div className="flex max-h-24 flex-wrap gap-1.5 overflow-y-auto rounded-lg border border-border-subtle bg-surface-2/30 p-2 custom-scrollbar">
-                    <button
-                      type="button"
-                      aria-pressed={!historyProviders.length}
-                      className={`h-7 rounded-full border px-2.5 text-[11px] transition ${!historyProviders.length ? "border-brand-500 bg-brand-500/15 font-medium text-brand-600" : "border-border text-text-muted hover:text-text-main"}`}
-                      onClick={() => setHistoryProviders([])}
-                    >
-                      {translate("All providers")}
-                    </button>
-                    {configuredProviders.map((item) => {
-                      const active = historyProviders.includes(item.provider);
-                      return (
-                        <button
-                          key={item.provider}
-                          type="button"
-                          aria-pressed={active}
-                          className={`h-7 rounded-full border px-2.5 text-[11px] transition ${active ? "border-brand-500 bg-brand-500/15 font-medium text-brand-600" : "border-border text-text-muted hover:text-text-main"}`}
-                          onClick={() => toggleHistoryProvider(item.provider)}
-                        >
-                          {item.name} · {item.accounts}
-                        </button>
-                      );
-                    })}
-                    {!configuredProviders.length ? <span className="px-1 text-[11px] text-text-muted">{translate("No provider has configured accounts yet; the analysis runs on all providers.")}</span> : null}
-                  </div>
-                </Field>
-              </div>
-
-              <div className="flex flex-wrap items-center gap-3">
-                <div className="flex items-center gap-2 rounded-xl border border-border-subtle px-3 py-2">
-                  <Toggle checked={historyEnableAi} onChange={setHistoryEnableAi} />
-                  <span className="text-xs text-text-muted">{translate("Enable AI induction for unknown signatures")}</span>
-                </div>
-                <Button size="sm" variant="primary" icon="play_arrow" loading={historyStarting} disabled={Boolean(historyJobId)} onClick={startHistoryAnalysis}>
-                  {historyStarting ? translate("Starting analysis…") : translate("Start Rule Analysis")}
-                </Button>
-              </div>
-
-              {/* 任务状态：运行中显示已处理/总数与耗时，结束后显示统计。 */}
-              {historyJob ? (
-                <div className="rounded-xl border border-border-subtle bg-surface-2/40 p-3">
-                  <div className="flex flex-wrap items-center gap-x-4 gap-y-2 text-xs">
-                    <span className="flex items-center gap-1.5 font-medium text-text-main">
-                      {translate("Job status")}
-                      <Badge tone={historyJob.status === "running" ? "amber" : historyJob.status === "completed" ? "green" : historyJob.status === "failed" ? "red" : "neutral"} dot={historyJob.status === "running"}>
-                        {translate(historyJob.status === "running" ? "Running" : historyJob.status === "completed" ? "Completed" : historyJob.status === "failed" ? "Failed" : "Pending")}
-                      </Badge>
-                    </span>
-                    <span className="text-text-muted">
-                      {translate("Processed")}: {`${Number(historyJob.stats?.processed) || 0}/${Number(historyJob.stats?.total) || Number(historyJob.stats?.distinctSignatures) || Number(historyJob.stats?.totalEvents) || 0}`}
-                    </span>
-                    <span className="text-text-muted">
-                      {translate("Elapsed")}: {historyJob.status === "running"
-                        ? formatDuration((historyNow || Date.parse(historyJob.startedAt) || 0) - (Date.parse(historyJob.startedAt) || 0))
-                        : formatDuration((Date.parse(historyJob.finishedAt) || Date.parse(historyJob.startedAt) || 0) - (Date.parse(historyJob.startedAt) || 0))}
-                    </span>
-                  </div>
-                  {historyJob.stats ? (
-                    <div className="mt-3 grid grid-cols-2 gap-2 sm:grid-cols-4 lg:grid-cols-7">
-                      <StatCard label={translate("Total events")} value={`${historyJob.stats.totalEvents ?? 0}`} />
-                      <StatCard label={translate("Distinct signatures")} value={`${historyJob.stats.distinctSignatures ?? 0}`} />
-                      <StatCard label={translate("Template rules")} value={`${historyJob.stats.templateRules ?? 0}`} tone={historyJob.stats.templateRules ? "green" : "neutral"} />
-                      <StatCard label={translate("AI rules")} value={`${historyJob.stats.aiRules ?? 0}`} tone={historyJob.stats.aiRules ? "green" : "neutral"} />
-                      <StatCard label={translate("Skipped")} value={`${["filteredOut", "scopeFiltered", "matchedExisting", "duplicates", "skippedRateLimit"].reduce((sum, key) => sum + (Number(historyJob.stats[key]) || 0), 0)}`} />
-                      <StatCard label={translate("Unknown signatures")} value={`${historyJob.stats.unknownSignatures?.length ?? 0}`} tone={historyJob.stats.unknownSignatures?.length ? "amber" : "neutral"} />
-                      <StatCard label={translate("Cooldown calibrations")} value={`${historyJob.stats.cooldownCalibrations?.length ?? 0}`} />
-                    </div>
-                  ) : null}
-                </div>
-              ) : null}
-
-              {historyJob?.stats?.unknownSignatures?.length ? (
-                <div className="rounded-xl border border-border-subtle p-3">
-                  <div className="text-xs font-medium text-text-muted">{translate("Unknown signatures not covered by templates or AI")}</div>
-                  <ul className="mt-1 max-h-40 space-y-1 overflow-auto text-[11px] text-text-main custom-scrollbar">
-                    {historyJob.stats.unknownSignatures.slice(0, 50).map((item) => (
-                      <li key={item.signature}>{item.provider || translate("Unrecognized")} · {item.count} · {item.signature}</li>
-                    ))}
-                  </ul>
-                </div>
-              ) : null}
-
-              {historyJob?.stats?.cooldownCalibrations?.length ? (
-                <div className="rounded-xl border border-border-subtle p-3">
-                  <div className="text-xs font-medium text-text-muted">{translate("Chronic rate-limit cooldown calibration")}</div>
-                  <ul className="mt-1 space-y-1 text-[11px] text-text-main">
-                    {historyJob.stats.cooldownCalibrations.map((item) => (
-                      <li key={`${item.provider}-${item.category}`}>{item.provider} · {item.category} · baseSeconds={item.baseSeconds}</li>
-                    ))}
-                  </ul>
-                </div>
-              ) : null}
-            </div>
-          </CollapsibleCard>
-
-          {/* ===== Card B: 当前供应商策略（只显示有 rules 的 provider） ===== */}
-          {/* ===== Card B: 旧手动供应商策略（只读；没有旧规则时整张卡不渲染） ===== */}
-          {rules.length ? (
-          <CollapsibleCard
-            title={translate("Current Provider Policies")}
-            icon="groups"
-            description={translate("Legacy provider policies saved by older versions. They are read-only here: you can disable or delete a rule, but new rules are written by the rule engine and history analysis.")}
-            action={<Badge tone="neutral">{rules.length} {translate("policies")}</Badge>}
-            summary={`${rules.length} ${translate("policies")}`}
-          >
-            {(() => {
-              // 按 provider 分组当前 rules；空 provider 的归到「手动规则」分组。
-              const byProvider = new Map();
-              rules.forEach((rule) => {
-                const providerKey = rule.provider ? rule.provider : "__manual__";
-                const list = byProvider.get(providerKey) || [];
-                list.push(rule);
-                byProvider.set(providerKey, list);
-              });
-              // 转成数组，非 provider 的手动规则排在最后。
-              const providerGroups = [...byProvider.entries()].map(([providerKey, providerRules]) => ({
-                provider: providerKey,
-                displayName: providerKey === "__manual__" ? translate("Manual rule (no provider)") : getProviderDisplayName(providerKey),
-                rules: providerRules,
-              })).sort((a, b) => {
-                // __manual__ 永远排在最后。
-                if (a.provider === "__manual__") return 1;
-                if (b.provider === "__manual__") return -1;
-                return a.provider.localeCompare(b.provider);
-              });
-
-              return (
-                // 1 行两列卡片网格，每个供应商一张卡片。
-                <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
-                  {providerGroups.map((group) => {
-                    // 默认展开：只有用户手动收起的供应商才折叠，状态不随数据刷新丢失。
-                    const cardExpanded = !collapsedProviders.includes(group.provider);
-                    const toggleCardExpanded = () => {
-                      setCollapsedProviders((current) => cardExpanded
-                        ? [...current, group.provider]
-                        : current.filter((key) => key !== group.provider));
-                    };
-                    return (
-                      <div key={group.provider} className="rounded-xl border border-border bg-surface">
-                        <button type="button" className="flex w-full flex-wrap items-center gap-2 px-4 py-3 text-left" onClick={toggleCardExpanded}>
-                          <span className="text-sm font-semibold text-text-main">{group.displayName}</span>
-                          {group.rules.length ? (
-                            <Badge tone="neutral">{group.rules.length} {translate("policies")}</Badge>
-                          ) : null}
-                          <span className="ml-auto flex items-center gap-0.5 text-[11px] text-brand-500 hover:underline">
-                            {cardExpanded ? translate("Collapse details") : translate("Expand details")}
-                            <span className={`material-symbols-outlined text-[14px] transition-transform ${cardExpanded ? "rotate-180" : ""}`}>expand_more</span>
-                          </span>
-                        </button>
-                        {!cardExpanded ? (
-                          <div className="border-t border-border-subtle px-4 py-2 text-[11px] leading-5 text-text-muted">
-                            {/* 折叠态直接显示前两条规则的名称、动作和权重，超出部分用 +N 提示。 */}
-                            {group.rules.slice(0, 2).map((rule) => (
-                              <span key={rule.id} className="mr-2 inline-block">
-                                {localizeServerMessage(rule.name) || translate("Unnamed rule")} · {translate(RULE_ACTIONS[rule.action]?.label) || rule.action}
-                                {actionUsesWeight(rule.action) ? ` · ${translate("Sorting weight")} ${Math.abs(Number(rule.weight) || 0)}` : ""}
-                                {actionUsesCooldown(rule.action) ? ` · ${Number(rule.cooldownSeconds) > 0 ? translateTemplate("{seconds}s window", { seconds: rule.cooldownSeconds }) : translate("Auto rate-limit window")}` : ""}
-                              </span>
-                            ))}
-                            {group.rules.length > 2 ? <span>+{group.rules.length - 2}</span> : null}
-                          </div>
-                        ) : null}
-                        {cardExpanded ? (
-                          <div className="space-y-2 border-t border-border-subtle px-4 py-3">
-                            {group.rules.map((rule, ruleIndex) => {
-                              const weightedAction = actionUsesWeight(rule.action);
-                              const cooldownAction = actionUsesCooldown(rule.action);
-                              return (
-                                <div key={rule.id} className={`rounded-lg border p-2.5 text-[11px] ${rule.enabled === false ? "border-border-subtle bg-surface-2/20 opacity-70" : "border-border bg-surface"}`}>
-                                  {/* 只读展示：可停用/删除，不再提供新建或编辑入口。 */}
-                                  <div className="flex flex-wrap items-center gap-1.5">
-                                    <label className="flex cursor-pointer items-center gap-1">
-                                      <input type="checkbox" className="size-3.5 accent-brand-500" checked={rule.enabled !== false} onChange={(event) => updateRule(rule.id, { enabled: event.target.checked })} />
-                                      <span>{rule.enabled === false ? translate("Disabled") : translate("Enabled")}</span>
-                                    </label>
-                                    <span className="min-w-0 flex-1 truncate text-xs font-medium text-text-main" title={localizeServerMessage(rule.name)}>
-                                      {localizeServerMessage(rule.name) || translate("Unnamed rule")}
-                                    </span>
-                                    <Badge tone={rule.source === "ai" || rule.source === "history" ? "brand" : "neutral"}>{translate(RULE_SOURCE_LABELS[rule.source]) || rule.source || translate("Manual")}</Badge>
-                                    <Badge tone={rule.action === "prefer" ? "green" : rule.action === "avoid" ? "amber" : rule.action === "excludeAll" ? "red" : rule.action === "rateLimit" ? "amber" : "neutral"}>{translate(RULE_ACTIONS[rule.action]?.label) || rule.action}</Badge>
-                                    <button type="button" aria-label={`${translate("Delete rule")} ${ruleIndex + 1}`} className="text-text-muted hover:text-red-500" onClick={() => updateSetting("rules", rules.filter((it) => it.id !== rule.id))}>
-                                      <span className="material-symbols-outlined text-[14px]">delete</span>
-                                    </button>
-                                  </div>
-                                  <div className="mt-1.5 flex flex-wrap items-center gap-2 text-text-muted">
-                                    {weightedAction ? <span>{translate("Sorting weight")} {Math.abs(Number(rule.weight) || 0)}</span> : null}
-                                    {cooldownAction ? <span>{rateLimitWindowLabel(rule, clock)}</span> : null}
-                                    {rule.action === "observe" ? <span>{translate("Observe only records matches and never changes candidate order")}</span> : null}
-                                    <span>
-                                      {(() => {
-                                        const hit = ruleHitMap.get(rule.id);
-                                        if (!hit) return translate("No routing hits recorded in this process yet");
-                                        return `${translate("Routing hits:")} ${hit.count} · ${translate("Last hit:")} ${formatRelative(hit.lastHitAt, clock)}${hit.models?.length ? ` · ${hit.models.slice(0, 3).join(", ")}` : ""}`;
-                                      })()}
-                                    </span>
-                                  </div>
-                                  {(rule.evidence?.summary || rule.reason) ? (
-                                    <p className="mt-1.5 text-text-muted">{localizeServerMessage(rule.evidence?.summary || rule.reason)}</p>
-                                  ) : null}
-                                </div>
-                              );
-                            })}
-                          </div>
-                        ) : null}
-                      </div>
-                    );
-                  })}
-                </div>
-              );
-            })()}
-          </CollapsibleCard>
-          ) : null}
         </div>
       ) : null}
 
