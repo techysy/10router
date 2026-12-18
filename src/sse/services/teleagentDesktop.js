@@ -275,11 +275,21 @@ async function decryptDpapi(buffer, deps) {
     process.env.SystemRoot || process.env.SYSTEMROOT || "C:\\Windows",
     "System32", "WindowsPowerShell", "v1.0", "powershell.exe",
   );
-  const stdout = await defaultRun(deps, psPath,
-    ["-NoLogo", "-NoProfile", "-NonInteractive", "-Command", DPAPI_SCRIPT],
-    { input: b64 },
-  );
-  return Buffer.from(String(stdout).trim(), "base64");
+  try {
+    const runner = deps.runCommand || execFileAsync;
+    const result = await runner(psPath,
+      ["-NoLogo", "-NoProfile", "-NonInteractive", "-Command", DPAPI_SCRIPT],
+      { input: b64, timeout: 15000, windowsHide: true },
+    );
+    const stdout = String(result?.stdout ?? "");
+    const stderr = String(result?.stderr ?? "");
+    console.log("[DPAPI DEBUG] stdout=", stdout.slice(0, 80), "stderr=", stderr.slice(0, 80), "rc=", result?.code);
+    if (stderr.includes("DPAPI decryption failed")) throw new Error("DPAPI PowerShell script failed: " + stderr);
+    return Buffer.from(stdout.trim(), "base64");
+  } catch (e) {
+    console.error("[DPAPI DEBUG] exception:", e.message);
+    throw e;
+  }
 }
 
 /**

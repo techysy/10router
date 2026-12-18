@@ -9,6 +9,8 @@ import Tooltip from "@/shared/components/Tooltip";
 import { useCopyToClipboard } from "@/shared/hooks/useCopyToClipboard";
 import { translate as translateRuntime, onLocaleChange } from "@/i18n/runtime";
 import { buildRuleLifecycleView } from "@/lib/optimizer/ruleLifecycle.js";
+// 供应商注册表：用 id / alias 查友好显示名。
+import REGISTRY from "open-sse/providers/registry/index.js";
 
 // 词典翻译包装：使用优化器独立语言包。
 function translate(text) {
@@ -61,6 +63,71 @@ const STATUS_META = {
   pending_review: { variant: "info", label: "Pending review" },
   archived: { variant: "default", label: "Archived" },
 };
+
+// 查注册表条目：支持 id / alias / aliases 三种匹配。
+function findProviderEntry(pid) {
+  if (!pid || pid === "__global__" || pid === "unknown") return null;
+  return REGISTRY.find((entry) => entry.id === pid || entry.alias === pid || (entry.aliases && entry.aliases.includes(pid))) || null;
+}
+
+// 供应商友好名称：优先用注册表 display.name，查不到回退传入值。
+function getProviderDisplayName(pid) {
+  if (!pid) return "-";
+  const entry = findProviderEntry(pid);
+  return entry?.display?.name || entry?.name || pid;
+}
+
+// 类别翻译词典：后端 category 枚举 → 翻译 key（key 本身也是英文，translate 查词典得中文）。
+const CATEGORY_LABELS = {
+  short_rate_limit: "Short rate limit",
+  queue: "Queue",
+  quota_exhausted: "Quota exhausted",
+  auth_or_forbidden: "Auth / forbidden",
+  transport: "Transport",
+  server_error: "Server error",
+  unknown: "Unknown",
+};
+
+// 操作翻译词典。
+const ACTION_LABELS = {
+  cooldown: "Cooldown only",
+  avoid: "Avoid",
+  observe: "Observe",
+  exclude: "Exclude from primary",
+  excludeAll: "Exclude entirely",
+  precooldown: "Pre-cooldown",
+};
+
+// 来源翻译词典。
+const SOURCE_LABELS = {
+  auto: "Auto",
+  template: "Template",
+  manual: "Manual",
+  realtime: "Realtime",
+  history: "History",
+  user: "User",
+};
+
+// 取类别显示名：词典有则翻译，否则原样返回。
+function categoryLabel(category) {
+  if (!category) return "-";
+  const key = CATEGORY_LABELS[category] || category;
+  return translate(key);
+}
+
+// 取操作显示名。
+function actionLabel(action) {
+  if (!action) return "-";
+  const key = ACTION_LABELS[action] || action;
+  return translate(key);
+}
+
+// 取来源显示名。
+function sourceLabel(source) {
+  if (!source) return "-";
+  const key = SOURCE_LABELS[source] || source;
+  return translate(key);
+}
 
 // 状态徽标组件。
 function StatusBadge({ status }) {
@@ -609,10 +676,10 @@ export default function RuleEngineClient({ initialTraceId = "" } = {}) {
                   <tr><td colSpan={10} className="px-3 py-6 text-center text-text-muted">{loadingRules ? translate("Loading…") : translate("No rules found")}</td></tr>
                 ) : rules.map((rule) => (
                   <tr key={rule.ruleId} className={ROW_CLASS}>
-                    <td className={TD_CLASS}>{rule.provider || "-"}</td>
-                    <td className={TD_CLASS}>{rule.category || "-"}</td>
-                    <td className={TD_CLASS}>{rule.action || "-"}</td>
-                    <td className={TD_CLASS}>{rule.source || "-"}</td>
+                    <td className={TD_CLASS}>{getProviderDisplayName(rule.provider)}</td>
+                    <td className={TD_CLASS}>{categoryLabel(rule.category)}</td>
+                    <td className={TD_CLASS}>{actionLabel(rule.action)}</td>
+                    <td className={TD_CLASS}>{sourceLabel(rule.source)}</td>
                     <td className={TD_CLASS}><StatusBadge status={rule.status} /></td>
                     <td className={TD_CLASS}>{rule.hitCount ?? 0}</td>
                     <td className={TD_CLASS}>{rule.hitCount > 0 ? `${Math.round(((rule.falsePositiveCount || 0) / rule.hitCount) * 100)}%` : "0%"}</td>
@@ -672,11 +739,11 @@ export default function RuleEngineClient({ initialTraceId = "" } = {}) {
                     <tr><td colSpan={6} className="px-3 py-6 text-center text-text-muted">{loadingAudit ? translate("Loading…") : translate("No pending review rules")}</td></tr>
                   ) : auditData.reviewQueue.map((rule) => (
                     <tr key={rule.ruleId} className={ROW_CLASS}>
-                      <td className={TD_CLASS}>{rule.provider || "-"}</td>
-                      <td className={TD_CLASS}>{rule.category || "-"}</td>
-                      <td className={TD_CLASS}>{rule.action || "-"}</td>
+                      <td className={TD_CLASS}>{getProviderDisplayName(rule.provider)}</td>
+                      <td className={TD_CLASS}>{categoryLabel(rule.category)}</td>
+                      <td className={TD_CLASS}>{actionLabel(rule.action)}</td>
                       <td className={TD_CLASS}><code className="text-[11px]">{JSON.stringify(rule.match)}</code></td>
-                      <td className={TD_CLASS}>{rule.source || "-"}</td>
+                      <td className={TD_CLASS}>{sourceLabel(rule.source)}</td>
                       <td className={TD_CLASS}>
                         <div className="flex gap-1">
                           <Button size="xs" variant="primary" loading={reviewBusyId === rule.ruleId} onClick={() => reviewRule(rule.ruleId, "active")}>{translate("Approve")}</Button>
@@ -712,9 +779,9 @@ export default function RuleEngineClient({ initialTraceId = "" } = {}) {
                     <tr><td colSpan={8} className="px-3 py-6 text-center text-text-muted">{loadingAudit ? translate("Loading…") : translate("No rules found")}</td></tr>
                   ) : auditData.topHits.map((rule) => (
                     <tr key={rule.ruleId} className={ROW_CLASS}>
-                      <td className={TD_CLASS}>{rule.provider || "-"}</td>
-                      <td className={TD_CLASS}>{rule.category || "-"}</td>
-                      <td className={TD_CLASS}>{rule.action || "-"}</td>
+                      <td className={TD_CLASS}>{getProviderDisplayName(rule.provider)}</td>
+                      <td className={TD_CLASS}>{categoryLabel(rule.category)}</td>
+                      <td className={TD_CLASS}>{actionLabel(rule.action)}</td>
                       <td className={TD_CLASS}>{translate(rule.status || "-")}</td>
                       <td className={TD_CLASS}>{rule.hitCount ?? 0}</td>
                       <td className={TD_CLASS}>{rule.falsePositiveCount ?? 0}</td>
@@ -747,8 +814,19 @@ export default function RuleEngineClient({ initialTraceId = "" } = {}) {
                   <tbody>
                     {auditData.unknownSignatures.map((item) => (
                       <tr key={item.signature} className={ROW_CLASS}>
-                        <td className={`${TD_CLASS} font-mono`}>{item.signature}</td>
-                        <td className={TD_CLASS}>{item.provider || "-"}</td>
+                        <td className={`${TD_CLASS} font-mono`}>
+                          <div className="flex items-center gap-1.5">
+                            <span className="break-all">{item.signature}</span>
+                            <Button
+                              size="xs"
+                              variant="ghost"
+                              className="shrink-0 !h-6 !px-1"
+                              icon={copied === `sig-${item.signature}` ? "check" : "content_copy"}
+                              onClick={() => copy(item.signature, `sig-${item.signature}`)}
+                            />
+                          </div>
+                        </td>
+                        <td className={TD_CLASS}>{getProviderDisplayName(item.provider)}</td>
                         <td className={TD_CLASS}>{item.count ?? 0}</td>
                         <td className={TD_CLASS}>{item.queueStatus || "-"}</td>
                         <td className={TD_CLASS}>{item.lastSeen || "-"}</td>
@@ -847,10 +925,10 @@ export default function RuleEngineClient({ initialTraceId = "" } = {}) {
                       onClick={() => setExpandedRecordId((current) => (current === record.id ? null : record.id))}
                     >
                       <td className={TD_CLASS}>{record.createdAt || "-"}</td>
-                      <td className={TD_CLASS}>{record.source || "-"}</td>
+                      <td className={TD_CLASS}>{sourceLabel(record.source)}</td>
                       <td className={TD_CLASS}>{record.stage || "-"}</td>
                       <td className={TD_CLASS}>{record.result || "-"}</td>
-                      <td className={TD_CLASS}>{record.provider || <UnrecognizedValue />}</td>
+                      <td className={TD_CLASS}>{record.provider ? getProviderDisplayName(record.provider) : <UnrecognizedValue />}</td>
                       <td className={TD_CLASS}>{record.model || <UnrecognizedValue />}</td>
                       <td className={TD_CLASS}>{record.statusCode ?? "-"}</td>
                       <td className={`${TD_CLASS} max-w-[22rem] truncate font-mono text-[11px]`} title={record.signature || undefined}>{record.signature || <UnrecognizedValue />}</td>
@@ -1069,9 +1147,9 @@ export default function RuleEngineClient({ initialTraceId = "" } = {}) {
             return (
               <>
                 <div className="flex flex-wrap items-center gap-2">
-                  <span className="text-base font-semibold text-text-main">{rule.provider || translate("Unrecognized")}</span>
-                  <Badge variant="default" size="sm">{rule.category || "-"}</Badge>
-                  <Badge variant="info" size="sm">{rule.action || "-"}</Badge>
+                  <span className="text-base font-semibold text-text-main">{getProviderDisplayName(rule.provider)}</span>
+                  <Badge variant="default" size="sm">{categoryLabel(rule.category)}</Badge>
+                  <Badge variant="info" size="sm">{actionLabel(rule.action)}</Badge>
                   <StatusBadge status={rule.status} />
                   <span className="text-[11px] text-text-muted">v{rule.version ?? 1}</span>
                 </div>
@@ -1080,7 +1158,7 @@ export default function RuleEngineClient({ initialTraceId = "" } = {}) {
                   <Summary label={translate("False positive rate")} value={fpRate} />
                   <Summary label={translate("TTL remaining")} value={formatRemaining(rule)} />
                   <Summary label={translate("Last hit")} value={formatTime(rule.lastHitAt)} />
-                  <Summary label={translate("Source")} value={rule.source || "-"} />
+                  <Summary label={translate("Source")} value={sourceLabel(rule.source)} />
                   <Summary label="ruleKey" value={rule.ruleKey || "-"} mono />
                 </div>
                 {/* 生命周期状态机只读展示 */}

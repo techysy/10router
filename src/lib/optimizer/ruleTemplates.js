@@ -20,7 +20,15 @@ export const RULE_TEMPLATES = Object.freeze([
   // 内容安全拦截（只观察，关闭 autoban 时可避免误伤）。
   { templateId: "tpl-content-policy", category: "unknown", action: "observe", status: [400, 403], keywords: ["content policy", "content_filter", "safety", "violates", "敏感内容"], confidence: 0.8, extract: {} },
   // 模型不存在/下线（观察，不自动降权）。
-  { templateId: "tpl-model-not-found", category: "unknown", action: "observe", status: [404], keywords: ["model not found", "no such model", "model does not exist", "模型不存在"], confidence: 0.85, extract: {} },
+  { templateId: "tpl-model-not-found", category: "unknown", action: "observe", status: [404, 410], keywords: ["model not found", "no such model", "model does not exist", "模型不存在", "model gone", "deleted"], confidence: 0.85, extract: {} },
+  // 请求参数缺失/格式错误（400 通用）。
+  { templateId: "tpl-invalid-parameter", category: "unknown", action: "observe", status: [400], keywords: ["invalid parameter", "invalid request", "missing parameter", "required field", "bad request", "malformed", "参数错误", "缺少参数"], confidence: 0.7, extract: {} },
+  // 请求内容不支持/不可处理（416/422 等）。
+  { templateId: "tpl-content-unsupported", category: "unknown", action: "observe", status: [415, 416, 422], keywords: ["unsupported", "not supported", "unprocessable", "content type", "requested range"], confidence: 0.7, extract: {} },
+  // 客户端提前断开连接（498）。
+  { templateId: "tpl-client-disconnect", category: "transport", action: "observe", status: [498], keywords: ["client closed", "client disconnected", "connection closed"], confidence: 0.75, extract: {} },
+  // 供应商网关层错误（527/529/540/545/548/555/563/581/585 等边缘状态码）。
+  { templateId: "tpl-provider-gateway", category: "server_error", action: "cooldown", status: [527, 529, 540, 545, 548, 555, 563, 581, 585], keywords: ["upstream", "origin", "gateway", "edge", "proxy", "provider"], confidence: 0.75, extract: {} },
 ]);
 
 // 从请求头和文本中忽略大小写查找模板关键词，返回第一个命中的关键词。
