@@ -218,6 +218,11 @@ export async function runModelProbes(options = {}) {
         stoppedReason = stoppedReason || "aborted";
         return;
       }
+      // 暂停时不再领取新模型，等待在途模型自然完成并落库。
+      if (options.shouldPause?.()) {
+        stoppedReason = stoppedReason || "paused";
+        return;
+      }
       // 熔断后不再领取新模型。
       if (stoppedReason) return;
       // 领取下一个模型。

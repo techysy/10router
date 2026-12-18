@@ -90,7 +90,7 @@ function buildStats(state, extra = {}) {
 }
 
 // 执行后台探针并维护进度、状态和逐条落库。
-async function executeEvaluationTask({ run, state, controller }) {
+async function executeEvaluationTask({ run, state, controller, shouldPause }) {
   const { models, capabilities, settings, concurrency, retries } = state;
   // 收集单条评估写入 Promise，结束前统一等待。
   const writes = [];
@@ -128,6 +128,8 @@ async function executeEvaluationTask({ run, state, controller }) {
       modelProviderOf: state.modelProviderOf,
       // 取消由服务端 AbortController 触发，与客户端 HTTP 断连无关。
       signal: controller.signal,
+      // 暂停只在领取下一个模型前生效，不打断在途请求。
+      shouldPause,
       request: async (args) => {
         // 记录在途模型，进度里展示“当前模型”。
         state.inFlight.add(args.model);
@@ -171,11 +173,15 @@ async function executeEvaluationTask({ run, state, controller }) {
 
     const finishedAt = nowIso();
     const pending = models.filter((model) => !state.completedModels.has(model));
-    // 服务端主动取消记为 interrupted，用户可继续未完成模型。
-    const status = controller.signal.aborted ? "interrupted" : "completed";
-    const summary = status === "interrupted"
-      ? `评估中断：完成 ${state.completedModels.size}/${models.length}，剩余 ${pending.length} 个模型`
-      : `完成 ${state.completedModels.size}/${models.length} 个模型；成功 ${state.succeeded}，失败 ${state.failed}${state.stoppedReason ? `；${state.stoppedReason}` : ""}`;
+    // 暂停请求只在仍有未完成模型时算中断，避免刚好跑完却被标暂停。
+    const paused = !controller.signal.aborted && Boolean(shouldPause?.()) && pending.length > 0;
+    // 服务端主动取消/暂停记为 interrupted，用户可继续未完成模型。
+    const status = controller.signal.aborted || paused ? "interrupted" : "completed";
+    const summary = paused
+      ? `评估已暂停：完成 ${state.completedModels.size}/${models.length}，剩余 ${pending.length} 个模型`
+      : status === "interrupted"
+        ? `评估中断：完成 ${state.completedModels.size}/${models.length}，剩余 ${pending.length} 个模型`
+        : `完成 ${state.completedModels.size}/${models.length} 个模型；成功 ${state.succeeded}，失败 ${state.failed}${state.stoppedReason ? `；${state.stoppedReason}` : ""}`;
 
     // 等待节流中的进度写入，再写最终状态。
     await flushChain;
@@ -188,7 +194,8 @@ async function executeEvaluationTask({ run, state, controller }) {
         finishedAt,
         skipped: probeResult?.skipped?.length || 0,
         writeErrors,
-        ...(status === "interrupted" ? { statusReason: "cancelled" } : {}),
+        // 区分用户暂停与取消，前端据此展示不同提示。
+        ...(paused ? { statusReason: "paused" } : status === "interrupted" ? { statusReason: "cancelled" } : {}),
       }),
     });
     return { status, pending };
@@ -223,7 +230,7 @@ export async function startEvaluationTask(options = {}) {
   const startedAt = nowIso();
 
   // 在第一个 await 之前同步占位，避免两个请求同时启动任务。
-  const slot = { runId: null, starting: true, controller: new AbortController(), promise: null };
+  const slot = { runId: null, starting: true, controller: new AbortController(), pauseRequested: false, promise: null };
   activeTask = slot;
 
   // 任务状态：闭包内可变，供进度快照读取。
@@ -266,7 +273,13 @@ export async function startEvaluationTask(options = {}) {
     throw error;
   }
 
-  slot.promise = executeEvaluationTask({ run, state, controller: slot.controller })
+  slot.promise = executeEvaluationTask({
+    run,
+    state,
+    controller: slot.controller,
+    // 每次领取新模型前检查暂停标记。
+    shouldPause: () => slot.pauseRequested,
+  })
     .finally(() => {
       // 任务结束后注销活动 run，并只在仍指向自己时释放占位。
       unregisterActiveEvaluationRun(run.id);
@@ -274,6 +287,15 @@ export async function startEvaluationTask(options = {}) {
     });
 
   return { conflict: false, runId: run.id, run, total: models.length, status: "running" };
+}
+
+// 暂停当前任务：不再领取新模型，等当前在途模型完成后记为 interrupted（statusReason=paused）。
+export function pauseEvaluationTask(runId) {
+  // 只允许暂停当前活动 run。
+  if (!activeTask || activeTask.runId !== runId) return false;
+  // 标记暂停请求。
+  activeTask.pauseRequested = true;
+  return true;
 }
 
 // 取消当前任务；只允许取消当前活动 run。

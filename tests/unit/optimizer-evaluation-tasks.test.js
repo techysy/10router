@@ -115,6 +115,37 @@ describe("optimizer evaluation tasks", () => {
     expect(finalPatch.stats.done).toBe(1);
   });
 
+  it("暂停后不再领取新模型，最终记为 interrupted 且 statusReason=paused", async () => {
+    // 手动控制探针何时结束，模拟在途模型完成。
+    let release;
+    mocks.runProbes.mockImplementation(async ({ models, onResult, shouldPause }) => {
+      // 先完成第一个模型。
+      await onResult({ model: models[0], capability: "text", status: "pass" });
+      // 等待用例触发暂停。
+      await new Promise((resolve) => { release = resolve; });
+      // 暂停标记已置位时模拟 worker 退出。
+      return { results: [], skipped: shouldPause?.() ? models.slice(1).map((model) => ({ model, reason: "paused" })) : [], stoppedReason: shouldPause?.() ? "paused" : null };
+    });
+    // 启动后台任务。
+    const started = await tasks.startEvaluationTask({ models: ["p/a", "p/b"], settings: {} });
+    // 等待第一个结果写入。
+    await vi.waitFor(() => expect(mocks.createAssessment).toHaveBeenCalled());
+    // 错误 runId 不能暂停。
+    expect(tasks.pauseEvaluationTask("wrong-id")).toBe(false);
+    // 正确 runId 接受暂停。
+    expect(tasks.pauseEvaluationTask(started.runId)).toBe(true);
+    // 放行在途模型。
+    release();
+    // 等待任务收尾。
+    await settleTask();
+    // 读取最终落库状态。
+    const finalPatch = mocks.updateRun.mock.calls.at(-1)[1];
+    expect(finalPatch.status).toBe("interrupted");
+    expect(finalPatch.stats.statusReason).toBe("paused");
+    expect(finalPatch.stats.pending).toEqual(["p/b"]);
+    expect(finalPatch.stats.done).toBe(1);
+  });
+
   it("对账把其他进程遗留的 running 标为 interrupted，跳过本进程活动 run", async () => {
     mocks.listRuns.mockResolvedValue([
       { id: "foreign", type: "evaluation", status: "running", startedAt: new Date().toISOString(), stats: { bootId: "other-boot", total: 5, done: 2, pending: ["p/c"] } },
