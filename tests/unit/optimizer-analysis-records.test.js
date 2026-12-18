@@ -89,6 +89,27 @@ describe("analysisRecordRepository", () => {
     expect(row.rawLine).toHaveLength(1000);
   }, 30000);
 
+  it("aiTarget 与 attemptsJson 可写入并反序列化，旧记录保持空数组", async () => {
+    const repo = await import("@/lib/optimizer/analysisRecordRepository.js");
+    // 带尝试明细的新记录。
+    await repo.insertAnalysisRecord(record({
+      aiTarget: "analysis-combo",
+      attempts: [
+        { model: "p/a", ok: false, status: 429, durationMs: 1200, promptTokens: null, completionTokens: null, error: "http_429" },
+        { model: "p/b", ok: true, status: 200, durationMs: 9000, promptTokens: 30, completionTokens: 12, error: null },
+      ],
+    }));
+    // 不带尝试明细的旧记录。
+    await repo.insertAnalysisRecord(record({ signature: "old|500|legacy", aiTarget: null }));
+    const [fresh] = await repo.listAnalysisRecords({ signature: "loomy|500|mystery failure" });
+    expect(fresh.aiTarget).toBe("analysis-combo");
+    expect(fresh.attempts).toHaveLength(2);
+    expect(fresh.attempts[0]).toMatchObject({ model: "p/a", status: 429, promptTokens: null, error: "http_429" });
+    const [legacy] = await repo.listAnalysisRecords({ signature: "old|500|legacy" });
+    expect(legacy.aiTarget).toBeNull();
+    expect(legacy.attempts).toEqual([]);
+  }, 30000);
+
   it("无记录时返回空数组与 0", async () => {
     // 导入仓储。
     const repo = await import("@/lib/optimizer/analysisRecordRepository.js");

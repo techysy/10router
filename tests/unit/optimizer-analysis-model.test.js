@@ -20,10 +20,18 @@ describe("analysisModelClient", () => {
     expect(resolveAnalysisCandidates({ model: "a/b", fallbackOrder: ["c/d", "a/b", "e/f", ""] })).toEqual(["a/b", "c/d", "e/f"]);
     // 仅旧 routerModel。
     expect(resolveAnalysisCandidates({}, "old/model")).toEqual(["old/model"]);
-    // 新配置解析。
-    expect(resolveAnalysisModelConfig({ analysisModel: { model: "m1", fallbackOrder: ["m2"] }, routerModel: "legacy" })).toEqual({ model: "m1", fallbackOrder: ["m2"], timeoutMs: 0 });
+    // 新配置解析（预算字段有默认值）。
+    expect(resolveAnalysisModelConfig({ analysisModel: { model: "m1", fallbackOrder: ["m2"] }, routerModel: "legacy" })).toMatchObject({
+      model: "m1",
+      fallbackOrder: ["m2"],
+      timeoutMs: 0,
+      totalTimeoutMs: 45000,
+      maxAttempts: 3,
+      maxOutputTokens: 1200,
+      source: { type: "model" },
+    });
     // 旧配置回退。
-    expect(resolveAnalysisModelConfig({ routerModel: "legacy" })).toEqual({ model: "legacy", fallbackOrder: [], timeoutMs: 0 });
+    expect(resolveAnalysisModelConfig({ routerModel: "legacy" })).toMatchObject({ model: "legacy", fallbackOrder: [], timeoutMs: 0 });
   });
 
   it("主模型成功时直接返回并带 usage；失败时按 fallbackOrder 降级", async () => {
@@ -49,6 +57,57 @@ describe("analysisModelClient", () => {
     expect(requests).toEqual(["m/fail", "m/ok"]);
     // 记录失败尝试。
     expect(result.attempts[0]).toMatchObject({ model: "m/fail", ok: false, status: 500, error: "http_500" });
+    // 汇总只累加已知 usage。
+    expect(result.totalPromptTokens).toBe(10);
+    expect(result.totalCompletionTokens).toBe(20);
+    expect(result.usageComplete).toBe(false);
+  });
+
+  it("最多尝试次数限制请求数，不会把候选链跑满", async () => {
+    // 记录实际请求的模型。
+    const requests = [];
+    // 所有候选都返回 429。
+    const fetchImpl = vi.fn(async (_url, init) => {
+      requests.push(JSON.parse(init.body).model);
+      return mockResponse(429, "rate limited");
+    });
+    // 5 个候选、最多 3 次尝试。
+    const result = await callAnalysisModel({
+      config: { model: "m/1", fallbackOrder: ["m/2", "m/3", "m/4", "m/5"], maxAttempts: 3, totalTimeoutMs: 45000 },
+      messages: [],
+      fetchImpl,
+      deps: { buildHeaders: async () => ({}), baseUrl: "http://x" },
+    });
+    // 只请求前 3 个具体模型。
+    expect(requests).toEqual(["m/1", "m/2", "m/3"]);
+    expect(result.ok).toBe(false);
+    // 全不可达原因与尝试明细。
+    expect(result.skipped).toBe("all_candidates_unreachable");
+    expect(result.attempts).toHaveLength(3);
+    expect(result.attempts.every((attempt) => attempt.durationMs >= 0)).toBe(true);
+    // 目标归因是链首具体模型。
+    expect(result.aiTarget).toBe("m/1");
+  });
+
+  it("总预算耗尽时返回 budget_exhausted 并停止尝试", async () => {
+    // 注入时钟：每次读取跳 30 秒，模拟预算耗尽。
+    let tick = 0;
+    const now = () => {
+      tick += 30000;
+      return tick;
+    };
+    // 每个候选都会失败。
+    const fetchImpl = vi.fn(async () => mockResponse(500, "boom"));
+    const result = await callAnalysisModel({
+      config: { model: "m/1", fallbackOrder: ["m/2", "m/3"], maxAttempts: 3, totalTimeoutMs: 45000 },
+      messages: [],
+      fetchImpl,
+      deps: { buildHeaders: async () => ({}), baseUrl: "http://x", now },
+    });
+    expect(result.ok).toBe(false);
+    expect(result.skipped).toBe("budget_exhausted");
+    // 预算不足后不再发起新的尝试。
+    expect(result.attempts).toHaveLength(1);
   });
 
   it("全部失败或未配置模型时返回 ok:false", async () => {

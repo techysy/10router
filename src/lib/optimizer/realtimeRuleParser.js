@@ -72,6 +72,8 @@ async function recordOutcome(input, result, deps) {
     category: result.category || null,
     action: result.action || null,
     aiModel: result.aiModel || null,
+    aiTarget: result.aiTarget || null,
+    attempts: Array.isArray(result.attempts) ? result.attempts : null,
     promptTokens: result.promptTokens ?? null,
     completionTokens: result.completionTokens ?? null,
     durationMs: result.durationMs ?? null,
@@ -211,8 +213,21 @@ async function runParse(input, deps) {
   } catch (error) {
     return { ok: false, skipped: "model_error", result: "ai_failed", reason: error?.message || "model_error", ...base };
   }
-  // 模型失败。
-  if (!modelResult?.ok) return { ok: false, skipped: "model_error", result: "ai_failed", reason: modelResult?.error || "model_error", aiModel: modelResult?.model || null, durationMs: Date.now() - startedAt, ...base };
+  // 模型失败：优先记录预算/全不可达原因，并带上每次尝试明细。
+  if (!modelResult?.ok) return {
+    ok: false,
+    skipped: "model_error",
+    result: "ai_failed",
+    reason: modelResult?.skipped || modelResult?.error || "model_error",
+    aiModel: modelResult?.model || null,
+    aiTarget: modelResult?.aiTarget || null,
+    attempts: modelResult?.attempts || null,
+    promptTokens: modelResult?.totalPromptTokens ?? null,
+    completionTokens: modelResult?.totalCompletionTokens ?? null,
+    usageComplete: modelResult?.usageComplete ?? false,
+    durationMs: Date.now() - startedAt,
+    ...base,
+  };
   // 解析并校验输出。
   const validated = validateInductionOutput(parseInductionJson(modelResult.content), samples);
   if (!validated.ok) {
@@ -243,8 +258,11 @@ async function runParse(input, deps) {
     ruleId: saved?.rule?.ruleId || null,
     reason: saved?.reason || validated.rule.reason,
     aiModel: modelResult.model || null,
-    promptTokens: modelResult.usage?.prompt_tokens ?? null,
-    completionTokens: modelResult.usage?.completion_tokens ?? null,
+    aiTarget: modelResult.aiTarget || null,
+    attempts: modelResult.attempts || null,
+    promptTokens: modelResult.totalPromptTokens ?? modelResult.usage?.prompt_tokens ?? null,
+    completionTokens: modelResult.totalCompletionTokens ?? modelResult.usage?.completion_tokens ?? null,
+    usageComplete: modelResult.usageComplete ?? true,
     durationMs: Date.now() - startedAt,
     ...base,
   };

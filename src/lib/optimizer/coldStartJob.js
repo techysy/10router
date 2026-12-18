@@ -188,8 +188,15 @@ async function induceCandidate({ group, options, deps, nowMs }) {
   const callModel = deps.callAnalysisModel || callAnalysisModel;
   // 执行调用。
   const result = await callModel({ config: options.analysisModelConfig || {}, messages });
-  // 调用失败返回原因。
-  if (!result?.ok) return { ok: false, reason: result?.error || "ai_failed" };
+  // 调用失败返回原因；预算/全不可达原因与尝试明细一并带回，供记录展示。
+  if (!result?.ok) return {
+    ok: false,
+    reason: result?.skipped || result?.error || "ai_failed",
+    aiTarget: result?.aiTarget || null,
+    attempts: result?.attempts || null,
+    promptTokens: result?.totalPromptTokens ?? null,
+    completionTokens: result?.totalCompletionTokens ?? null,
+  };
   // 解析 JSON。
   const parsed = parseInductionJson(result.content);
   // 校验输出。
@@ -200,8 +207,10 @@ async function induceCandidate({ group, options, deps, nowMs }) {
   return {
     ok: true,
     aiModel: result.model || null,
-    promptTokens: result.usage?.prompt_tokens ?? null,
-    completionTokens: result.usage?.completion_tokens ?? null,
+    aiTarget: result.aiTarget || null,
+    attempts: result.attempts || null,
+    promptTokens: result.totalPromptTokens ?? result.usage?.prompt_tokens ?? null,
+    completionTokens: result.totalCompletionTokens ?? result.usage?.completion_tokens ?? null,
     candidate: {
       provider: group.provider,
       category: validated.rule.category,
@@ -470,6 +479,8 @@ async function processColdStartJob({ jobId, params, options, deps, nowIso }) {
           result: ai.reason === "daily_ai_quota_exhausted" ? "skipped_quota" : ai.reason === "ai_disabled" ? "skipped_no_model" : ai.reason.startsWith("invalid_ai_output") ? "invalid_ai_output" : "ai_failed",
           reason: ai.reason,
           category: "unknown",
+          aiTarget: ai.aiTarget || null,
+          attempts: ai.attempts || null,
         });
         console.log(formatRuleEngineLine("ANALYZE_CANDIDATE", { jobId, provider: group.provider, category: "unknown", source: "auto", verdict: ai.reason }));
         continue;
@@ -497,6 +508,8 @@ async function processColdStartJob({ jobId, params, options, deps, nowIso }) {
           category: ai.candidate.category,
           action: "cooldown",
           aiModel: ai.aiModel || null,
+          aiTarget: ai.aiTarget || null,
+          attempts: ai.attempts || null,
           promptTokens: ai.promptTokens ?? null,
           completionTokens: ai.completionTokens ?? null,
         });
@@ -524,6 +537,8 @@ async function processColdStartJob({ jobId, params, options, deps, nowIso }) {
         category: ai.candidate.category,
         action: ai.candidate.action,
         aiModel: ai.aiModel || null,
+        aiTarget: ai.aiTarget || null,
+        attempts: ai.attempts || null,
         promptTokens: ai.promptTokens ?? null,
         completionTokens: ai.completionTokens ?? null,
       });

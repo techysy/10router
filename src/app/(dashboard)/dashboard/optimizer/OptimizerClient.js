@@ -22,6 +22,8 @@ import Modal, { ConfirmModal } from "@/shared/components/Modal";
 import OptimizerLogView from "@/app/(dashboard)/dashboard/optimizer/OptimizerLogView";
 // 规则引擎面板：作为智能路由下的一个页签，不再单独占一页。
 import RuleEngineClient from "@/app/(dashboard)/dashboard/optimizer/rules/RuleEngineClient";
+// 分析模型选择器：可选具体模型或文本组合，组合保存时展开为候选链。
+import AnalysisModelPicker from "@/app/(dashboard)/dashboard/optimizer/AnalysisModelPicker";
 
 // 后端固定错误消息：中文原文对应英文语义 key，再由语言包翻译成当前语言。
 const SERVER_MESSAGE_KEYS = {
@@ -42,6 +44,10 @@ const SERVER_MESSAGE_KEYS = {
   "组合已被修改，请刷新差异后重试": "The combo was modified; refresh the differences and try again",
   "日志范围必须是 1～14 之间的整数": "Log range must be an integer between 1 and 14",
   "缺少 autoOptimizer 配置": "Missing autoOptimizer configuration",
+  "组合不存在，请同步最新成员或转为模型链": "The combo no longer exists; sync the latest members or convert to a model chain",
+  "只能选择文本/通用组合": "Only text or general combos can be used for analysis",
+  "组合没有可用成员": "The combo has no usable members",
+  "分析模型配置无效": "Invalid analysis model configuration",
   "仅开发环境允许清空优化器数据": "Clearing optimizer data is allowed only in development",
   "请传 all=1 确认清空": "Pass all=1 to confirm clearing",
   "运行记录不存在": "Run record not found",
@@ -911,12 +917,6 @@ export default function OptimizerClient() {
     return combos.filter((combo) => !keyword || combo.name.toLowerCase().includes(keyword));
   }, [combos, comboQuery]);
 
-  // 分析模型选择的可选模型：只用于基础设置里的 datalist 提示。
-  const modelOptions = useMemo(() => (data?.models || []).map((model) => ({ ...model })), [data?.models]);
-
-
-
-
   // 运行记录和统计数据；保持数组引用稳定，避免恢复 effect 每次渲染重复触发。
   const assessments = data?.assessments || [];
   const rules = settings?.rules || [];
@@ -1033,37 +1033,12 @@ export default function OptimizerClient() {
                 <div className="space-y-3">
                   <div className="text-xs font-semibold text-text-main">{translate("Analysis mode")}</div>
                   <Field label={translate("AI analysis model")} hint={translate("Used only when a real-time error does not match any template or rule, and by manual history analysis. With no AI model configured, only local rules run and no tokens are consumed.")}>
-                    <input
-                      list="optimizer-router-model-options"
-                      className={inputClassName}
-                      value={settings.analysisModel?.model || settings.routerModel || ""}
-                      onChange={(event) => updateAnalysisModel({ model: event.target.value })}
-                      placeholder={translate("e.g. provider/model, or leave empty")}
-                    />
-                  </Field>
-                  <Field label={translate("Analysis fallback models")} hint={translate("Comma-separated models tried in order when the primary analysis model fails. Up to 5 models.")}>
-                    <input
-                      key={(settings.analysisModel?.fallbackOrder || []).join(",")}
-                      className={inputClassName}
-                      defaultValue={(settings.analysisModel?.fallbackOrder || []).join(", ")}
-                      placeholder={translate("e.g. provider/model-a, provider/model-b")}
-                      onBlur={(event) => {
-                        // 拆分逗号/换行并去空白。
-                        const list = String(event.target.value || "").split(/[,\n，]/).map((item) => item.trim()).filter(Boolean);
-                        // 去重并限制最多 5 个。
-                        updateAnalysisModel({ fallbackOrder: [...new Set(list)].slice(0, 5) });
-                      }}
-                    />
-                  </Field>
-                  <Field label={translate("Analysis request timeout (ms)")} hint={translate("Per-attempt timeout for the analysis model. 0 uses the default 20000 ms; range 1000-120000 ms.")}>
-                    <input
-                      type="number"
-                      min="0"
-                      max="120000"
-                      className={inputClassName}
-                      value={settings.analysisModel?.timeoutMs || 0}
-                      onChange={(event) => updateAnalysisModel({ timeoutMs: Number(event.target.value) || 0 })}
-                      onBlur={() => updateAnalysisModel({ timeoutMs: Math.min(120000, Math.max(0, Number(settings.analysisModel?.timeoutMs) || 0)) })}
+                    <AnalysisModelPicker
+                      value={settings.analysisModel || {}}
+                      models={data?.models || EMPTY_ARRAY}
+                      combos={combos}
+                      onChange={updateAnalysisModel}
+                      translate={translate}
                     />
                   </Field>
                 </div>
@@ -1233,10 +1208,6 @@ export default function OptimizerClient() {
               </div>
             </div>
           </CollapsibleCard>
-
-          <datalist id="optimizer-router-model-options">
-            {modelOptions.map((model) => <option key={model.id} value={model.id} />)}
-          </datalist>
         </div>
       ) : null}
 

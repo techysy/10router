@@ -251,9 +251,22 @@ describe("optimizer settings", () => {
     expect(normalized.analysisModel.model).toBe("p/main");
     expect(normalized.analysisModel.fallbackOrder).toEqual(["p/a", "p/b", "p/c", "p/d", "p/e"]);
     expect(normalized.analysisModel.timeoutMs).toBe(120000);
-    // 未提供时使用默认空配置。
+    // 未提供时使用默认空配置与预算默认值。
     const defaults = normalizeAutoOptimizer({});
-    expect(defaults.analysisModel).toEqual({ model: "", fallbackOrder: [], timeoutMs: 0 });
+    expect(defaults.analysisModel).toEqual({
+      model: "",
+      fallbackOrder: [],
+      timeoutMs: 0,
+      totalTimeoutMs: 45000,
+      maxAttempts: 3,
+      maxOutputTokens: 1200,
+      source: { type: "model" },
+    });
+    // 预算越界会被夹取到安全区间。
+    const bounded = normalizeAutoOptimizer({ analysisModel: { model: "x", totalTimeoutMs: 1, maxAttempts: 9, maxOutputTokens: 99999 } }).analysisModel;
+    expect(bounded.totalTimeoutMs).toBe(5000);
+    expect(bounded.maxAttempts).toBe(5);
+    expect(bounded.maxOutputTokens).toBe(2000);
     // 过小的非零超时下限 1000ms，0 保持默认语义。
     expect(normalizeAutoOptimizer({ analysisModel: { model: "x", timeoutMs: 10 } }).analysisModel.timeoutMs).toBe(1000);
     expect(normalizeAutoOptimizer({ analysisModel: { model: "x", timeoutMs: 0 } }).analysisModel.timeoutMs).toBe(0);

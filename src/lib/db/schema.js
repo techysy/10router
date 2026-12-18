@@ -406,6 +406,8 @@ export const TABLES = {
       category: "TEXT",
       action: "TEXT",
       aiModel: "TEXT",
+      aiTarget: "TEXT",
+      attemptsJson: "TEXT",
       promptTokens: "INTEGER",
       completionTokens: "INTEGER",
       durationMs: "INTEGER",

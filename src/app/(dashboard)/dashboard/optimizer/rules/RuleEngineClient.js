@@ -1,8 +1,7 @@
 "use client";
 
 // 规则引擎面板：规则列表/详情/归档 + 手动历史分析 job（范围选择、任务统计）。
-import { useCallback, useEffect, useState } from "react";
-import Link from "next/link";
+import { Fragment, useCallback, useEffect, useState } from "react";
 import Button from "@/shared/components/Button";
 import Toggle from "@/shared/components/Toggle";
 import { translate as translateRuntime, onLocaleChange } from "@/i18n/runtime";
@@ -89,6 +88,8 @@ export default function RuleEngineClient() {
   // 分析记录页签：列表、过滤条件与加载状态。
   const [analysisRecords, setAnalysisRecords] = useState([]);
   const [recordFilters, setRecordFilters] = useState({ source: "", result: "", signature: "", jobId: "" });
+  // 展开查看尝试明细的分析记录 id。
+  const [expandedRecordId, setExpandedRecordId] = useState(null);
   const [loadingRecords, setLoadingRecords] = useState(false);
 
   // 监听语言切换事件，实时刷新翻译。
@@ -400,15 +401,12 @@ export default function RuleEngineClient() {
   // 渲染页面主体。
   return (
     <div className="space-y-4">
-      {/* 顶部标题与返回入口 */}
+      {/* 顶部标题：规则引擎已是智能路由页签，不再提供返回入口 */}
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div>
           <h1 className="text-lg font-semibold text-text-main">{translate("Rule Engine")}</h1>
           <p className="text-xs text-text-muted">{translate("Real-time rule matching, manual history analysis and rule lifecycle management.")}</p>
         </div>
-        <Link href="/dashboard/optimizer" className="text-xs text-brand hover:underline">
-          ← {translate("Back to Optimizer")}
-        </Link>
       </div>
 
       {/* 操作提示条 */}
@@ -763,24 +761,54 @@ export default function RuleEngineClient() {
                   <th className="px-2 py-1">{translate("Signature")}</th>
                   <th className="px-2 py-1">ruleId</th>
                   <th className="px-2 py-1">{translate("Reason")}</th>
+                  <th className="px-2 py-1">{translate("Target")}</th>
+                  <th className="px-2 py-1">{translate("Hit model")}</th>
+                  <th className="px-2 py-1">{translate("Total tokens")}</th>
+                  <th className="px-2 py-1">{translate("Attempt details")}</th>
                 </tr>
               </thead>
               <tbody>
                 {analysisRecords.length === 0 ? (
-                  <tr><td colSpan={10} className="px-2 py-3 text-center text-text-muted">{translate("No analysis records")}</td></tr>
+                  <tr><td colSpan={14} className="px-2 py-3 text-center text-text-muted">{translate("No analysis records")}</td></tr>
                 ) : analysisRecords.map((record) => (
-                  <tr key={record.id} className="border-t border-border-subtle/50">
-                    <td className="px-2 py-1 whitespace-nowrap">{record.createdAt || "-"}</td>
-                    <td className="px-2 py-1">{record.source || "-"}</td>
-                    <td className="px-2 py-1">{record.stage || "-"}</td>
-                    <td className="px-2 py-1">{record.result || "-"}</td>
-                    <td className="px-2 py-1">{record.provider || "-"}</td>
-                    <td className="px-2 py-1">{record.model || "-"}</td>
-                    <td className="px-2 py-1">{record.statusCode ?? "-"}</td>
-                    <td className="px-2 py-1 font-mono text-[11px] break-all max-w-[22rem]">{record.signature || "-"}</td>
-                    <td className="px-2 py-1 font-mono text-[11px]">{record.ruleId || "-"}</td>
-                    <td className="px-2 py-1 text-text-muted">{record.reason || "-"}</td>
-                  </tr>
+                  <Fragment key={record.id}>
+                    <tr
+                      className="cursor-pointer border-t border-border-subtle/50 hover:bg-surface-2/60"
+                      onClick={() => setExpandedRecordId((current) => (current === record.id ? null : record.id))}
+                    >
+                      <td className="px-2 py-1 whitespace-nowrap">{record.createdAt || "-"}</td>
+                      <td className="px-2 py-1">{record.source || "-"}</td>
+                      <td className="px-2 py-1">{record.stage || "-"}</td>
+                      <td className="px-2 py-1">{record.result || "-"}</td>
+                      <td className="px-2 py-1">{record.provider || "-"}</td>
+                      <td className="px-2 py-1">{record.model || "-"}</td>
+                      <td className="px-2 py-1">{record.statusCode ?? "-"}</td>
+                      <td className="px-2 py-1 font-mono text-[11px] break-all max-w-[22rem]">{record.signature || "-"}</td>
+                      <td className="px-2 py-1 font-mono text-[11px]">{record.ruleId || "-"}</td>
+                      <td className="px-2 py-1 text-text-muted">{record.reason || "-"}</td>
+                      <td className="px-2 py-1 font-mono text-[11px]">{record.aiTarget || "-"}</td>
+                      <td className="px-2 py-1 font-mono text-[11px]">{record.aiModel || "-"}</td>
+                      <td className="px-2 py-1">{(Number(record.promptTokens) || 0) + (Number(record.completionTokens) || 0) || "-"}</td>
+                      <td className="px-2 py-1">{record.attempts?.length ?? 0}</td>
+                    </tr>
+                    {expandedRecordId === record.id ? (
+                      <tr key={`${record.id}-detail`} className="border-t border-border-subtle/30 bg-surface-2/30">                        <td colSpan={14} className="px-3 py-2">
+                          {record.attempts?.length ? (
+                            <div className="space-y-1">
+                              {record.attempts.map((attempt, index) => (
+                                <div key={`${record.id}-${index}`} className="font-mono text-[11px] text-text-main">
+                                  {`${index + 1}. ${attempt.model || "-"} · ${attempt.status ?? attempt.error ?? "-"} · ${attempt.durationMs ?? "-"}ms · ${attempt.promptTokens ?? "—"}/${attempt.completionTokens ?? "—"} tokens`}
+                                  {attempt.promptTokens == null ? <span className="text-text-muted">{` · ${translate("Usage not returned (may still be billed)")}`}</span> : null}
+                                </div>
+                              ))}
+                            </div>
+                          ) : (
+                            <div className="text-[11px] text-text-muted">{translate("No attempts recorded")}</div>
+                          )}
+                        </td>
+                      </tr>
+                    ) : null}
+                  </Fragment>
                 ))}
               </tbody>
             </table>
