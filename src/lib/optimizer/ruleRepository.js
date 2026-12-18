@@ -7,6 +7,10 @@ import { formatRuleEngineLine } from "./ruleEngineLog.js";
 // 归档后不允许同 ruleKey 重新生成的冷却期（7 天）。
 export const ARCHIVE_COOLDOWN_MS = 7 * 24 * 60 * 60 * 1000;
 
+// 正常生命周期归档不进 7 天冷却：TTL 到期本就是规则自然结束，
+// 若继续冷却会让 15 分钟的限流规则在 7 天内无法重新建立。
+export const ARCHIVE_COOLDOWN_EXEMPT_REASONS = Object.freeze(["ttl", "max_ttl", "cooldown_expired"]);
+
 // 规则命名空间。
 export const RULE_NAMESPACES = Object.freeze({ user: "user", auto: "auto", migrated: "migrated" });
 
@@ -76,10 +80,12 @@ export async function getRecentArchivedRule(ruleKey, nowMs = Date.now(), cooldow
   const db = await getAdapter();
   // 冷却期起点。
   const cutoff = new Date(nowMs - cooldownMs).toISOString();
-  // 查询冷却期内归档的同键规则。
+  // 生命周期到期归档（ttl/max_ttl/cooldown_expired）是规则自然结束，不计入 7 天冷却。
+  const exemptPlaceholders = ARCHIVE_COOLDOWN_EXEMPT_REASONS.map(() => "?").join(", ");
+  // 查询冷却期内、且非生命周期归档的同键规则。
   const row = db.get(
-    `SELECT * FROM optimizerActions WHERE ruleKey = ? AND status = 'archived' AND archivedAt IS NOT NULL AND archivedAt > ? ORDER BY archivedAt DESC LIMIT 1`,
-    [ruleKey, cutoff],
+    `SELECT * FROM optimizerActions WHERE ruleKey = ? AND status = 'archived' AND archivedAt IS NOT NULL AND archivedAt > ? AND (archiveReason IS NULL OR archiveReason NOT IN (${exemptPlaceholders})) ORDER BY archivedAt DESC LIMIT 1`,
+    [ruleKey, cutoff, ...ARCHIVE_COOLDOWN_EXEMPT_REASONS],
   );
   // 返回规则对象。
   return mapRule(row);
