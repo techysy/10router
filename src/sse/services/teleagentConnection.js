@@ -66,6 +66,7 @@ export async function upsertTeleagentConnection({
   deviceId,
   installId,
   appVersion,
+  cookieSlot = null,
 } = {}) {
   if (!TELEAGENT_SOURCES.has(source)) {
     throw connectionError(400, "TELEAGENT_SOURCE_INVALID", "source must be browser-session, desktop-client or paste");
@@ -125,8 +126,10 @@ export async function upsertTeleagentConnection({
     TELEAGENT_DEFAULT_APP_VERSION,
   );
   const now = new Date().toISOString();
+  const slot = Number.isInteger(Number(cookieSlot)) && Number(cookieSlot) >= 1 ? Number(cookieSlot) : null;
   const providerSpecificData = {
     ...existingPsd,
+    ...(slot ? { cookieSlot: slot } : {}),
     portalToken: effectivePortal,
     operToken: operToken || existingPsd.operToken || "",
     portalUserId: accountId,
@@ -150,7 +153,11 @@ export async function upsertTeleagentConnection({
   let targetId = connectionId;
   if (!targetId) {
     const pool = await getProviderConnections({ provider: "teleagent" });
-    const hit = (pool || []).find((c) => c.providerSpecificData?.portalUserId === accountId);
+    const hit = (pool || []).find((c) => {
+      if (c.providerSpecificData?.portalUserId !== accountId) return false;
+      if (!slot) return true;
+      return Number(c.providerSpecificData?.cookieSlot) === slot;
+    });
     if (hit) targetId = hit.id;
   }
 

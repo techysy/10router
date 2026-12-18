@@ -13,6 +13,7 @@ import {
   safeTeleagentConnection,
   upsertTeleagentConnection,
 } from "@/sse/services/teleagentConnection.js";
+import { takeTeleagentCaptureCredential } from "../captureStore.js";
 
 export async function POST(request) {
   let body;
@@ -22,7 +23,19 @@ export async function POST(request) {
     return NextResponse.json({ error: "Invalid JSON body" }, { status: 400 });
   }
 
-  const rawCredential = body?.credential || body?.cookie || body?.apiKey || "";
+  const captureId = String(body?.captureId || "");
+  let capturedCredential = "";
+  if (captureId) {
+    capturedCredential = takeTeleagentCaptureCredential(captureId) || "";
+    if (!capturedCredential) {
+      return NextResponse.json(
+        { error: "Capture session expired or empty — re-open the connection dialog", code: "TELEAGENT_CAPTURE_EXPIRED" },
+        { status: 410 },
+      );
+    }
+  }
+
+  const rawCredential = capturedCredential || body?.credential || body?.cookie || body?.apiKey || "";
   const parsed = rawCredential
     ? parseTeleagentCredential(rawCredential)
     : { ssoToken: "", portalToken: "", operToken: "", portalUserId: "" };
