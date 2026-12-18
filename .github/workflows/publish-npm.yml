@@ -89,6 +89,7 @@ jobs:
           # fails with a 404 on the registry PUT — and the published bytes are
           # then provably the same ones the artifact carries.
           rm -rf dist
+          mkdir -p dist
           npm pack --pack-destination dist
           ls -la dist/
 
