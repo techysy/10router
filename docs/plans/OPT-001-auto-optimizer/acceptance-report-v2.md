@@ -11,6 +11,8 @@
 
 **OPT-001 v2 尚未闭环：5 条验收项中 1 条通过、2 条部分通过、2 条失败。**
 
+> 2026-12-18 复测更新：报告中 8 条失败用例已逐项修复，25/25 全部通过，详见 [§6 修复后状态](#6-修复后状态2026-12-18-复测)。本节保留修复前结论作为基线。
+
 | 验收项 | 结论 | 通过/失败用例 | 主要原因 |
 |---|---|---|---|
 | OPT-RE10 旧版清零与单一权威 | **失败** | 1 / 3 | 旧设置字段 `minAnalysisIntervalSeconds`、`logWindowLines` 仍在默认值、设置 API 与读取路径；候选审核与未知签名轮询已删除 |
@@ -179,3 +181,41 @@ npx vitest run unit/optimizer-acceptance-v2.test.js unit/optimizer-acceptance-sc
 
 建议修复顺序：先做 RE13 覆盖唯一性（P0），再清理 RE10 旧字段与 RE12 刷新失败（P1），
 最后把 TTL 常量迁入 `open-sse/config` 并补实时重复记录、`jobId`、avoid 权重持久化（P1/P2）。
+
+## 6. 修复后状态（2026-12-18 复测）
+
+- 复测提交：`c8a53726`（基线 `ca327b2f` 上按项修复，未 force）
+- 复现命令：`cd tests && npx vitest run unit/optimizer-acceptance-v2.test.js unit/optimizer-acceptance-scheduler-v2.test.js --reporter=verbose`
+- 复测结果：**25 条用例全部通过（25 passed / 0 failed）**
+- 回归：`unit/optimizer-*.test.js` **320 passed / 320**；`npm run check:open-sse` PASS
+
+### 6.1 8 条失败用例与修复提交
+
+| 失败用例 | 修复提交 | 修复内容 |
+|---|---|---|
+| RE10-1 默认设置与规范化仍含旧字段 | `63cebe31` | 删除 `DEFAULT_AUTO_OPTIMIZER` 中 `minAnalysisIntervalSeconds`、`logWindowLines` |
+| RE10-2 设置保存/读取仍回填旧字段 | `63cebe31` | 删除 `normalizeAutoOptimizer` 对两个旧字段的归一化写回，读取路径统一走 normalize |
+| RE10-3 静态扫描命中旧字段/旧阈值 | `63cebe31` | 运行时代码中旧字段读取清零，扫描结果为空 |
+| RE12-4 快照刷新失败仍返回成功 | `d9a8447f` | `persistAutoRule` 捕获刷新异常并返回 `{ ok:false, reason:"refresh_failed: …" }` |
+| RE13-1 同 `(provider, category)` 不同 action 留两条 active | `b9cb5e76` | `ruleKey` 改为 `namespace|provider|category` 稳定槽位，动作变化走同一行覆盖 |
+| RE13-2 不同签名覆盖无旧条件审计 | `b9cb5e76` | 覆盖时同步 `action`/`signature`，`updated` 事件写入 `previousMatch`/`previousSignature`/`previousAction` 快照 |
+| RE14-6 24h/7d 常量仍硬编码 | `ede6c37b` | 新增 `open-sse/config/optimizerRules.js` 作为唯一常量来源，`autoRuleWriter` 与 `errorRouter` 改为引用 |
+| A-3 实时解析同签名第二次报错无记录 | `4dfe83ea` | 缓存命中时仍落一条 `skipped_duplicate_live`（原因 `cached_recent_parse`），不重复调 AI |
+
+### 6.2 报告问题清单中的其余两项
+
+| 问题 | 修复提交 | 说明 |
+|---|---|---|
+| 历史分析记录 `jobId` 为空，页面按 jobId 过滤查不到 | `4dfe83ea` | `buildHistoryAnalysisRecords` 透传本次 job 的 `jobId` |
+| avoid 规则自身 `weight` 未持久化，`restored` 事件前置权重为空 | `ede6c37b` | `buildAutoRuleInput` 写入 `weight`，基线/恢复值保持不变 |
+
+补充：`c8a53726` 补齐规则页新增文案的 zh-TW / ja 词典，使全量优化器测试恢复全绿。
+
+### 6.3 仍未覆盖（与第 2 节一致，不因本次修复而消除）
+
+- **真实上游错误链路**：未用真实供应商触发 429/500/quota/queue，`RULE_MISS → AI → RULE_HIT` 仍只有单测与 mock 证据。
+- **真实 AI 模型调用**：AI 归纳仍使用 mock 返回值，真实模型的 JSON 稳定性、超时与 token 消耗未验证。
+- **真实墙钟 TTL**：1 小时/7 天到期仍使用注入时间与 fake timer 模拟，未等待真实时间流逝；进程重启为模块级模拟，非 OS 级重启。
+- **浏览器 DOM 视觉检查**：入口移除与页面结构用源码扫描 + HTTP API 验证，未做截图或 Playwright 断言。
+
+因此本报告结论更新为：**v2 验收口径下的 25 条用例已闭环**；上述真实环境项需在有供应商凭据与真实模型额度的环境中另行验收。
