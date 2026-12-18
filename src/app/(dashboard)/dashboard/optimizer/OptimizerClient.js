@@ -579,6 +579,8 @@ export default function OptimizerClient() {
   const [historyNow, setHistoryNow] = useState(0);
   // 相对时间在挂载后取得浏览器时钟，并每分钟刷新一次。
   const [clock, setClock] = useState(null);
+  // 实时冷却列表：从 /api/optimizer/rate-limits 拉取，每 10 秒刷新一次。
+  const [rateLimits, setRateLimits] = useState([]);
   // 分组视图中已展开的供应商卡片 key。
 
   // 需要确认的是，前面是否已经 return 过？——React hooks 顺序必须稳定，不能在任何条件 return 之后加新 hooks。
@@ -683,6 +685,36 @@ export default function OptimizerClient() {
       window.clearTimeout(initialTimer);
       window.clearInterval(timer);
     };
+  }, []);
+
+  // 每 10 秒拉取一次实时冷却状态；仅页面内展示，不写数据库。
+  useEffect(() => {
+    let cancelled = false;
+    const fetchLimits = () => {
+      fetch("/api/optimizer/rate-limits")
+        .then((res) => res.ok ? res.json() : null)
+        .then((json) => {
+          if (cancelled || !json) return;
+          setRateLimits(json.rateLimits || []);
+        })
+        .catch(() => {});
+    };
+    fetchLimits();
+    const timer = setInterval(fetchLimits, 10_000);
+    return () => { cancelled = true; clearInterval(timer); };
+  }, []);
+
+  // 手动解除一个或全部供应商的冷却，解除后自动刷新列表。
+  const clearCooldown = useCallback((providerId) => {
+    // 参数为 "all" 或具体供应商 ID。
+    const target = providerId || "all";
+    return fetch(`/api/optimizer/rate-limits?provider=${encodeURIComponent(target)}`, { method: "DELETE" })
+      .then((res) => res.ok ? res.json() : null)
+      .then((json) => {
+        if (json?.rateLimits) setRateLimits(json.rateLimits);
+        return json;
+      })
+      .catch(() => null);
   }, []);
 
   // 是否存在未保存的设置变更。
@@ -1269,6 +1301,57 @@ export default function OptimizerClient() {
                   label={translate("Keep requesting when every candidate is cooling")}
                   description={translate("Fail-open: an all-cooling request still goes upstream. Turn off to return 429 immediately with zero upstream calls.")}
                 />
+              </div>
+              {/* 实时冷却状态列表：活跃冷却显示在上，历史记录折叠在空态提示里。 */}
+              <div className="rounded-xl border border-border-subtle p-3">
+                <div className="mb-2 flex items-center justify-between">
+                  <div className="text-xs font-medium text-text-muted">{translate("Active cooldowns")}</div>
+                  {rateLimits.some((entry) => entry?.active) ? (
+                    <Button size="sm" variant="ghost" onClick={() => clearCooldown("all")}>{translate("Clear all")}</Button>
+                  ) : null}
+                </div>
+                {rateLimits.some((entry) => entry?.active) ? (
+                  <ul className="space-y-1.5">
+                    {rateLimits.filter((entry) => entry?.active).map((entry) => (
+                      <li key={entry.provider} className="flex items-center justify-between gap-2 rounded-lg bg-surface-2/40 px-2.5 py-1.5">
+                        <div className="flex min-w-0 items-center gap-2">
+                          <span className="size-1.5 shrink-0 rounded-full bg-amber-500" />
+                          <span className="truncate text-xs text-text-main">{providerDisplayName(entry.provider)}</span>
+                          {entry.consecutive > 1 ? (
+                            <span className="shrink-0 rounded bg-amber-500/10 px-1 py-0.5 text-[9px] text-amber-600">×{entry.consecutive}</span>
+                          ) : null}
+                        </div>
+                        <div className="flex shrink-0 items-center gap-2">
+                          <span className="font-mono text-[11px] text-amber-600">{entry.remainingSeconds}s</span>
+                          <button
+                            type="button"
+                            className="rounded px-1.5 py-0.5 text-[10px] text-text-muted hover:bg-surface-3 hover:text-text-main"
+                            onClick={() => clearCooldown(entry.provider)}
+                            title={translate("Clear this cooldown")}
+                          >
+                            {translate("Clear")}
+                          </button>
+                        </div>
+                      </li>
+                    ))}
+                  </ul>
+                ) : (
+                  <div className="rounded-lg bg-surface-2/40 px-3 py-2 text-center text-[11px] text-text-muted">{translate("No active cooldowns")}</div>
+                )}
+                {rateLimits.some((entry) => !entry?.active) ? (
+                  <details className="mt-2 text-[11px] text-text-muted">
+                    <summary className="cursor-pointer select-none">{translate("{count} recent cooldown(s) already expired").replace("{count}", String(rateLimits.filter((entry) => !entry?.active).length))}</summary>
+                    <ul className="mt-1 space-y-0.5 pl-3">
+                      {rateLimits.filter((entry) => !entry?.active).map((entry) => (
+                        <li key={entry.provider} className="flex items-center gap-1.5">
+                          <span className="truncate">{providerDisplayName(entry.provider)}</span>
+                          <span className="text-text-muted/60">—</span>
+                          <span className="font-mono text-[10px]">{entry.remainingSeconds}s</span>
+                        </li>
+                      ))}
+                    </ul>
+                  </details>
+                ) : null}
               </div>
             </div>
           </CollapsibleCard>

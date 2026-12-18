@@ -112,7 +112,7 @@ export default function AnalysisModelPicker({ value = {}, models = [], combos = 
     let cancelled = false;
     const fetchCooling = () => {
       fetch("/api/optimizer/rate-limits").then((res) => res.ok ? res.json() : null).then((json) => {
-        if (cancelled || !json?.success) return;
+        if (cancelled || !json) return;
         const active = (json.rateLimits || []).filter((entry) => entry?.active).map((entry) => entry.provider);
         setCoolingProviders(new Set(active));
       }).catch(() => {});
