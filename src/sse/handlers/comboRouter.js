@@ -82,20 +82,27 @@ const DECISION_TIMEOUT_MS = (() => {
   return Number.isFinite(raw) && raw > 0 ? raw : 8000;
 })();
 
-function withDecisionTimeout(promise) {
+function withDecisionTimeout(promise, state, logTag) {
   let timer;
   const budget = new Promise((resolve) => {
-    timer = setTimeout(() => resolve(null), DECISION_TIMEOUT_MS);
+    timer = setTimeout(() => {
+      // 预算到点：标记已放弃，抑制迟到决策的成功日志与记账。
+      state.abandoned = true;
+      log.warn(logTag, "router: decision budget exceeded, abandoned");
+      resolve(null);
+    }, DECISION_TIMEOUT_MS);
   });
   return Promise.race([promise, budget]).finally(() => clearTimeout(timer));
 }
 
 // Exported entry: the race above turns a hung decision into a null → fallback.
 export function runRouterDecision(opts) {
-  return withDecisionTimeout(decisionOnce(opts));
+  // 超时后内部决策可能仍在执行，共享 abandoned 标志供 decisionOnce 检查。
+  const state = { abandoned: false };
+  return withDecisionTimeout(decisionOnce(opts, state), state, opts?.logTag || "COMBO");
 }
 
-async function decisionOnce({ routerModel, body, candidates, optimizerRisks = null, logTag = "COMBO", apiKey = null, endpoint = "/v1/chat/completions" }) {
+async function decisionOnce({ routerModel, body, candidates, logTag = "COMBO", apiKey = null, endpoint = "/v1/chat/completions" }, state = { abandoned: false }) {
   try {
     if (!routerModel || !candidates?.length) return null;
 
@@ -115,7 +122,7 @@ async function decisionOnce({ routerModel, body, candidates, optimizerRisks = nu
       const health = card.provider ? healthByKey.get(`${card.provider}|${card.model}`) : null;
       capsMap.set(m, health ? { ...card, ...health } : card);
     }
-    const payload = buildRouterDecisionPayload(body, candidates, (id) => capsMap.get(id) || null, optimizerRisks);
+    const payload = buildRouterDecisionPayload(body, candidates, (id) => capsMap.get(id) || null);
     const decisionBody = { ...payload, model: `${modelInfo.provider}/${modelInfo.model}` };
 
     const credentials = await getProviderCredentials(modelInfo.provider, new Set(), modelInfo.model);
@@ -134,12 +141,17 @@ async function decisionOnce({ routerModel, body, candidates, optimizerRisks = nu
       },
     });
 
+    // 已超时放弃的决策即使内部完成，也不再打印成功日志或写成功记账。
+    if (state.abandoned) return null;
+
     if (!result?.success) {
       log.warn(logTag, `router: decision failed (${result?.status}: ${result?.error || "unknown"}), using fallback order`);
       return null;
     }
 
     const decisionJson = await result.response.json().catch(() => null);
+    // 解析响应期间若预算已到点，同样放弃记账与后续成功日志。
+    if (state.abandoned) return null;
 
     // The decision is a real upstream call — put it in the usage ledger so the
     // "+1 call per request" cost of the router lane is visible in the same
@@ -184,7 +196,8 @@ async function decisionOnce({ routerModel, body, candidates, optimizerRisks = nu
     return guarded;
   } catch (e) {
     // Router is advisory — swallow everything (including JSON read failures).
-    log.warn(logTag, `router: decision errored (${e?.message || e}), using fallback order`);
+    // 已放弃的决策不再输出迟到错误日志，避免与 degraded 日志重复。
+    if (!state.abandoned) log.warn(logTag, `router: decision errored (${e?.message || e}), using fallback order`);
     return null;
   }
 }

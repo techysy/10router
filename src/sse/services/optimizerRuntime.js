@@ -6,6 +6,7 @@ import { beginTrace, finishTrace, record as recordTrace } from "open-sse/service
 import { getModelLockKey, MODEL_LOCK_ALL } from "open-sse/services/accountFallback.js";
 import * as log from "../utils/logger.js";
 import { hasUsableSiblingAccount } from "./accountSignalScope.js";
+import { rankCandidatesByL2 } from "@/lib/optimizer/l2Ranking.js";
 
 // 使用 global 防止 Next.js 开发热重载产生多份状态。
 if (!global._optimizerRuntimeState) {
@@ -17,6 +18,10 @@ if (!global._optimizerRuntimeState) {
     settings: null,
     // 规则命中统计：只记录 ID、次数、最近时间和命中模型，供面板展示“观察”是否有用。
     ruleHits: {},
+    // L2 健康因子缓存：键为 provider|modelPart，60 秒 TTL 异步刷新。
+    l2HealthCache: new Map(),
+    l2HealthCacheAt: 0,
+    l2HealthRefreshing: false,
   };
 }
 
@@ -26,6 +31,46 @@ const state = global._optimizerRuntimeState;
 if (!state.ruleHits) state.ruleHits = {};
 if (!Array.isArray(state.snapshot.errorRules)) state.snapshot.errorRules = [];
 if (!state.cooldownConfigs || typeof state.cooldownConfigs !== "object") state.cooldownConfigs = {};
+if (!(state.l2HealthCache instanceof Map)) state.l2HealthCache = new Map();
+if (!Number.isFinite(state.l2HealthCacheAt)) state.l2HealthCacheAt = 0;
+
+// 异步刷新 L2 健康因子缓存；不阻塞请求，失败时保留旧缓存并退避 60 秒。
+function maybeRefreshL2Health() {
+  // 60 秒内已刷新或正在刷新时跳过。
+  if (state.l2HealthRefreshing || Date.now() - (state.l2HealthCacheAt || 0) < 60_000) return;
+  // 标记刷新中，避免并发重复查询。
+  state.l2HealthRefreshing = true;
+  // 动态导入用量看板，避免纯策略测试初始化数据库。
+  import("@/lib/usageDb.js")
+    .then((mod) => mod.getUsageDashboard({ minRequests: 10 }))
+    .then((dash) => {
+      // 构造新的健康因子映射。
+      const next = new Map();
+      // 逐个模型记录写入 provider|modelPart 键。
+      for (const row of dash?.models || []) {
+        // 规范化供应商并取模型段。
+        const provider = normalizeRateLimitProvider(row?.provider || "");
+        // 提取模型段。
+        const part = typeof row?.model === "string" ? row.model.split("/").pop() : "";
+        // 键完整才写入。
+        if (!provider || !part) continue;
+        // 保存健康分与成功率。
+        next.set(`${provider}|${part}`, { health: row.score, successRate: row.successRate });
+      }
+      // 替换缓存。
+      state.l2HealthCache = next;
+      // 记录刷新时间。
+      state.l2HealthCacheAt = Date.now();
+    })
+    .catch(() => {
+      // 读取失败同样记录刷新时间，60 秒后再试。
+      state.l2HealthCacheAt = Date.now();
+    })
+    .finally(() => {
+      // 释放刷新标记。
+      state.l2HealthRefreshing = false;
+    });
+}
 
 // 记录本次请求命中的规则，最多保留 200 条规则，避免长期运行无限增长。
 function recordRuleHits(ruleMatches = []) {
@@ -296,6 +341,8 @@ function applyCooldown(result, candidates, context, settings, comboAllowed) {
     // 全冷却口径统一为 fail-open：只有用户显式关闭才快速失败。
     // 必须在这里显式给值，不能依赖引擎内仍是 false 的默认常量。
     allowAllCoolingFallback: settings.rateLimitAllowAllCoolingFallback !== false,
+    // 模型级冷却总开关：默认开启，可由 settings 显式关闭。
+    modelScopeEnabled: settings.modelScopeCooldownEnabled !== false,
   };
   // 前置过滤解释：开启一条 trace，由组合层补全真实尝试与最终结果。
   // 只有冷却策略生效时才记录，避免关闭实时冷却时产生无意义的摘要。
@@ -330,26 +377,105 @@ function applyCooldown(result, candidates, context, settings, comboAllowed) {
     now: context.nowMs,
   });
   // 只移除正在冷却的模型；仅被长期降权或后置的模型仍按原策略留在 primary/fallback。
-  // 保存正在冷却的供应商正式 ID，primary 也按供应商过滤。
-  const coolingProviders = new Set(inspection.cooling.map((record) => record.provider));
+  // provider 级冷却整组剔除；model 级冷却只剔除被点名的模型。
+  const providerCooling = inspection.cooling.filter((record) => record.scope !== "model");
+  // 收集模型级冷却命中的具体模型 ID。
+  const modelCoolingModels = new Set(inspection.cooling
+    .filter((record) => record.scope === "model")
+    .flatMap((record) => record.models || []));
+  // 保存正在 provider 级冷却的供应商正式 ID，primary 也按供应商过滤。
+  const coolingProviders = new Set(providerCooling.map((record) => record.provider));
   // 账号级 429 不该升级成整供应商剔除：该供应商还有别的可用账号时，
   // 保留它的候选，让账号层去换号，而不是让整个供应商从请求里消失。
   const siblingProviders = new Set([...coolingProviders].filter((provider) => hasUsableSiblingAccount(provider, { now: context.nowMs })));
   // 真正需要整组剔除的供应商。
   const prunedProviders = new Set([...coolingProviders].filter((provider) => !siblingProviders.has(provider)));
+  // 读取供应商级额度信号（可选）：用于 L0 额度耗尽剔除与 L2 额度加权。
+  const quotaSignals = context.quotaSignals || null;
+  // 收集额度耗尽的供应商集合。
+  const quotaExhaustedProviders = new Set();
+  // 整理 Map 或普通对象形式的额度信号。
+  if (quotaSignals) {
+    // 统一转成可遍历条目。
+    const entries = quotaSignals instanceof Map ? quotaSignals.entries() : Object.entries(quotaSignals);
+    // 遍历每个供应商信号。
+    for (const [provider, signal] of entries) {
+      // 标记额度耗尽的供应商（规范化 ID）。
+      if (signal?.quotaExhausted) quotaExhaustedProviders.add(normalizeRateLimitProvider(provider));
+    }
+  }
   const baseModels = result.models || candidates;
-  // 全冷却且允许兜底时保留原主候选，否则剔除真正要剔除的供应商。
-  const primary = inspection.fallbackAllowed
+  // 全冷却且允许兜底时保留原主候选，否则同时剔除整组冷却、模型级冷却与额度耗尽供应商。
+  const primaryBeforeQuota = inspection.fallbackAllowed
     ? result.primary
-    : (result.primary || []).filter((model) => !prunedProviders.has(normalizeRateLimitProvider(model)));
-  // 实际保留的候选：全冷却兜底时原样返回；否则只保留未被整组剔除的供应商成员。
-  const effectiveModels = inspection.fallbackAllowed
+    : (result.primary || []).filter((model) => !prunedProviders.has(normalizeRateLimitProvider(model)) && !modelCoolingModels.has(model));
+  // 冷却过滤后的候选（额度剔除前的基线，用于兜底不空转）。
+  const coolingFilteredModels = inspection.fallbackAllowed
     ? baseModels
-    : baseModels.filter((model) => !prunedProviders.has(normalizeRateLimitProvider(model)));
-  // 被冷却剔除的候选：日志里直接列出“跳过了谁、多久后恢复”，
-  // 这样 模型=N→M 的差值不需要读者自己对着冷却名单去减。
+    : baseModels.filter((model) => !prunedProviders.has(normalizeRateLimitProvider(model)) && !modelCoolingModels.has(model));
+  // 额度耗尽的模型列表（供日志解释）。
+  const quotaExhaustedModels = coolingFilteredModels.filter((model) => quotaExhaustedProviders.has(normalizeRateLimitProvider(model)));
+  // 初步应用额度耗尽 L0 过滤。
+  let effectiveModels = quotaExhaustedModels.length
+    ? coolingFilteredModels.filter((model) => !quotaExhaustedProviders.has(normalizeRateLimitProvider(model)))
+    : coolingFilteredModels;
+  // 目标首选集合同步剔除额度耗尽模型。
+  let primary = quotaExhaustedModels.length
+    ? primaryBeforeQuota.filter((model) => !quotaExhaustedProviders.has(normalizeRateLimitProvider(model)))
+    : primaryBeforeQuota;
+  // 兜底不空转：仅因额度耗尽被清空时回落到冷却过滤后的顺序，避免返回空列表。
+  const quotaFallback = quotaExhaustedModels.length > 0 && effectiveModels.length === 0 && coolingFilteredModels.length > 0;
+  // 触发兜底时恢复冷却过滤后的候选与首选。
+  if (quotaFallback) {
+    // 候选回落到原顺序。
+    effectiveModels = coolingFilteredModels;
+    // 首选同样回落。
+    primary = primaryBeforeQuota;
+  }
+  // L2 排序（2a 保守三因子 / 2b 追加额度两项）：在冷却剔除与 L0 额度过滤之后、返回之前排序可用候选。
+  let rankedModels = effectiveModels;
+  // 首选顺序同步按 L2 排名重排。
+  let rankedPrimary = primary;
+  // 记录 L2 评分明细，供 trace 与日志解释。
+  let l2Diagnostics = [];
+  // 全冷却兜底时保留原顺序；候选为空时无需排序。
+  if (settings.l2RankingEnabled !== false && !inspection.fallbackAllowed && effectiveModels.length > 0) {
+    // 触发健康缓存异步刷新（不阻塞本次排序）。
+    maybeRefreshL2Health();
+    // 执行加权排序。
+    const l2 = rankCandidatesByL2(effectiveModels, {
+      settings,
+      nowMs: context.nowMs,
+      assessments: state.snapshot.assessments,
+      healthByKey: state.l2HealthCache,
+      records: listProviderRateLimits({ now: context.nowMs }),
+      quotaSignals,
+    });
+    // 有顺序变化时使用排序后的候选。
+    if (l2.changed) rankedModels = l2.models;
+    // 按排序结果映射首选顺序，保持首选集合成员不变。
+    const orderIndex = new Map(l2.models.map((model, index) => [model, index]));
+    // 对首选数组按名次排序。
+    rankedPrimary = [...primary].sort((left, right) => (orderIndex.get(left) ?? Number.MAX_SAFE_INTEGER) - (orderIndex.get(right) ?? Number.MAX_SAFE_INTEGER));
+    // 保存评分明细。
+    l2Diagnostics = l2.diagnostics;
+    // 每次排序输出一行可解释日志，便于事后验证是否生效。
+    const top = l2Diagnostics[0];
+    // 仅在排序真正改变顺序时打印一行，避免无变化请求刷屏且不破坏既有摘要契约。
+    if (top && l2.changed) log.info("PREFILTER", `req=${traceId} L2 rank pick=${top.model} score=${top.score} terms=${JSON.stringify(top.terms)} changed=${l2.changed}`);
+  }
+  // 每次发生 L0 额度淘汰时输出一行可解释日志。
+  if (quotaExhaustedModels.length > 0 && !quotaFallback) {
+    // 日志列出被额度耗尽的候选。
+    log.info("PREFILTER", `req=${traceId} L0 quota exhausted skipped=${quotaExhaustedModels.join(",")}`);
+  }
+  // 被 L0 遗漏/淘汰的候选：日志里直接列出“跳过了谁、多久后恢复”或额度耗尽原因。
   const droppedModels = baseModels.filter((model) => !effectiveModels.includes(model));
   const skippedForTrace = droppedModels.map((model) => {
+    // 额度耗尽的模型优先给出额度原因。
+    if (quotaExhaustedProviders.has(normalizeRateLimitProvider(model))) {
+      return { model, reason: "额度耗尽（L0）" };
+    }
     // 找到覆盖该模型的冷却记录，用最近到期时间换算剩余秒数。
     const record = inspection.cooling.find((entry) => (entry.models || []).includes(model));
     const remainingMs = record ? Math.max(0, record.expiresAt - (context.nowMs || Date.now())) : 0;
@@ -362,38 +488,64 @@ function applyCooldown(result, candidates, context, settings, comboAllowed) {
   const tracePatch = {
     candidateCount: candidates.length,
     availableCount: effectiveModels.length,
-    primary: primary.slice(0, 3),
-    next: effectiveModels.filter((model) => model !== primary[0]).slice(0, 2),
+    primary: rankedPrimary.slice(0, 3),
+    next: rankedModels.filter((model) => model !== rankedPrimary[0]).slice(0, 2),
     cooling: inspection.cooling.map((record) => ({
       provider: record.provider,
       models: record.models || [],
+      scope: record.scope || "provider",
       expiresAt: record.expiresAt,
       lastStatus: record.lastStatus,
     })),
     deferred: (result.excluded || []).map((item) => item.model),
+    // L0 额度耗尽被淘汰的模型与是否触发兜底，便于事后核对。
+    quotaExhausted: quotaExhaustedModels,
+    quotaFallback,
     skipped: skippedForTrace,
     allCooling: inspection.allCooling,
     fallbackAllowed: inspection.fallbackAllowed,
     filterEnabled: true,
+    l2: l2Diagnostics.length ? { pick: rankedModels[0] || null, terms: l2Diagnostics.slice(0, 5) } : undefined,
   };
-  // 没有任何冷却命中时保留长期策略的数组引用，维持原有 fail-open 和测试契约。
+  // 没有任何冷却命中时仍应用 L2 排序，并保持原有 fail-open 语义。
   if (!inspection.cooling.length) {
     recordTrace(traceId, tracePatch);
     finishDecision();
-    return { ...result, rateLimitPolicy, rateLimit: inspection, rateLimitAllCooling: false, earliestRateLimitRetryAt: null };
+    // 无冷却场景下 L2 也可能改变顺序，changed/reason 需同步。
+    const l2ChangedNoCooling = rankedModels.some((model, index) => model !== effectiveModels[index]);
+    return {
+      ...result,
+      models: rankedModels,
+      primary: rankedPrimary,
+      // L2 评分明细透出给 L3 门控判断分差。
+      l2Ranking: l2Diagnostics,
+      // L2 重排时标记 changed。
+      changed: result.changed === true || l2ChangedNoCooling,
+      // L2 重排且原因为未生效类时改为 l2_ranked。
+      reason: l2ChangedNoCooling && ["disabled", "unchanged", "no_actions"].includes(result.reason) ? "l2_ranked" : result.reason,
+      rateLimitPolicy,
+      rateLimit: inspection,
+      rateLimitAllCooling: false,
+      earliestRateLimitRetryAt: null,
+    };
   }
   // 返回带冷却详情的新结果，供聊天层快速失败和状态展示。
   recordTrace(traceId, tracePatch);
   finishDecision();
   // 冷却确实减少了候选时，changed/reason 必须与事实一致，不能再继承 “disabled”。
   const cooldownPruned = effectiveModels.length !== baseModels.length;
-  const downgradedReason = cooldownPruned && ["disabled", "unchanged", "no_actions"].includes(result.reason);
+  // 合并冷却与 L2 的变化标记。
+  const l2Changed = rankedModels.some((model, index) => model !== effectiveModels[index]);
+  // 冷却或 L2 触发重排时标记 changed。
+  const downgradedReason = (cooldownPruned || l2Changed) && ["disabled", "unchanged", "no_actions"].includes(result.reason);
   return {
     ...result,
-    models: effectiveModels,
-    primary,
-    changed: result.changed === true || cooldownPruned,
-    reason: downgradedReason ? "cooldown_filtered" : result.reason,
+    models: rankedModels,
+    primary: rankedPrimary,
+    // L2 评分明细透出给 L3 门控判断分差。
+    l2Ranking: l2Diagnostics,
+    changed: result.changed === true || cooldownPruned || l2Changed,
+    reason: downgradedReason ? (cooldownPruned ? "cooldown_filtered" : "l2_ranked") : result.reason,
     rateLimitPolicy,
     rateLimit: inspection,
     // 只有真的没有剩余候选时才快速失败；同供应商还有可用账号时不算全冷却。

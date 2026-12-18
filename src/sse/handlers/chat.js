@@ -25,6 +25,13 @@ import { upstreamResponseHeaders } from "open-sse/utils/upstreamHeaders.js";
 import { handleComboChat, handleFusionChat, detectRequiredCapabilities } from "open-sse/services/combo.js";
 import { runRouterDecision } from "./comboRouter.js";
 import { maybeCompactChatBody } from "../services/autoCompact.js";
+import { optimizeCandidates, readAccountLocks } from "../services/optimizerRuntime.js";
+import { readProviderQuotaSignals } from "@/lib/optimizer/providerQuotaSignals.js";
+import { evaluateL3Gate } from "@/lib/optimizer/l3Gate.js";
+import { buildRateLimitCoolingResponse } from "open-sse/services/modelRateLimitCooldown.js";
+import { isVerifiedOptimizerRequest } from "@/sse/services/optimizerInternal.js";
+import { getOptimizerRequestCapability } from "@/lib/optimizer/requestCapability.js";
+import { finishTrace } from "open-sse/services/prefilterTrace.js";
 import { augmentModelsWithCapacityAdapter, withCapacityAdapterStripping, getActiveAdapterStrategy, getCapabilityFallbackModels } from "open-sse/services/capacityAdapter.js";
 import { handleBypassRequest } from "open-sse/utils/bypassHandler.js";
 import { HTTP_STATUS } from "open-sse/config/runtimeConfig.js";
@@ -155,7 +162,9 @@ async function handleChatRequest(request, clientRawRequestInput = null) {
   const bypassResponse = handleBypassRequest(body, modelStr, userAgent, !!settings.ccFilterNaming);
   if (bypassResponse) return bypassResponse.response || bypassResponse;
 
-  const routingIdentity = request.headers.get(INTERNAL_COMPACTION_HEADER) !== "1"
+  // 内部标记必须同时携带本机 CLI token，外部客户端伪造请求头不能获得绕过能力。
+  const optimizerInternal = await isVerifiedOptimizerRequest(request);
+  const routingIdentity = request.headers.get(INTERNAL_COMPACTION_HEADER) !== "1" && !optimizerInternal
     ? createRoutingIdentity(body, request.headers, routingCaller(apiKey, apiKey ? null : getClientIp(request)))
     : null;
 
@@ -165,19 +174,24 @@ async function handleChatRequest(request, clientRawRequestInput = null) {
   // "prompt is too long". Fail-open by design: any error keeps the original
   // request byte-identical. The internal summary call carries a guard header
   // so it can never recurse into this layer.
-  try {
-    await maybeCompactChatBody({
-      request,
-      body,
-      modelStr,
-      endpoint: clientRawRequest?.endpoint,
-      settings,
-    });
-  } catch (e) {
-    log.warn("COMPACT", `skipped: ${e?.message || e}`);
+  // 优化器的小样本探针和内部分析不触发上下文压缩，避免额外模型调用和摘要副作用。
+  if (!optimizerInternal) {
+    try {
+      await maybeCompactChatBody({
+        request,
+        body,
+        modelStr,
+        endpoint: clientRawRequest?.endpoint,
+        settings,
+      });
+    } catch (e) {
+      log.warn("COMPACT", `skipped: ${e?.message || e}`);
+    }
   }
 
   const requiredCapabilities = detectRequiredCapabilities(body);
+  // 将请求结构归一为策略能力分组。
+  const optimizerCapability = getOptimizerRequestCapability(requiredCapabilities, body);
 
   // Check if model is a combo (has multiple models with fallback)
   const comboModels = await getComboModels(modelStr);
@@ -195,12 +209,43 @@ async function handleChatRequest(request, clientRawRequestInput = null) {
     // media-stripped one (issue #215).
     const capabilityFallbacks = getCapabilityFallbackModels(requiredCapabilities, settings);
     const adapterModels = [...new Set([...adapterAdded, ...capabilityFallbacks])];
+    // 冷却总开关关闭时不再读取账号锁，避免额外的数据库查询。
+    const accountLocks = settings.autoOptimizer?.rateLimitCooldownEnabled === false
+      ? []
+      : await readAccountLocks(augmentedModels);
+    // 读取供应商级额度信号，供 L0 额度耗尽与 L2 额度加权使用。
+    const quotaSignals = await readProviderQuotaSignals(augmentedModels, {
+      creditBalanceThreshold: settings.autoOptimizer?.creditBalanceThreshold,
+    });
+    // 在 router、fusion 与 fallback 之前应用内存中的限流/健康策略。
+    const optimized = optimizeCandidates(augmentedModels, {
+      settings: settings.autoOptimizer,
+      comboName: modelStr,
+      kind: "combo",
+      adapterModels: adapterAdded,
+      accountLocks,
+      quotaSignals,
+      internal: optimizerInternal,
+      targetCapability: optimizerCapability,
+    });
+    // 完整顺序保留所有可用候选，供首选失败后的 fallback 使用。
+    const optimizedModels = optimized.models;
+    // router 只在未冷却的首选集合中决策。
+    const routerCandidates = optimized.primary;
+    // 有候选被后置时记录脱敏原因，不打印请求正文。
+    if (optimized.excluded?.length) log.info("OPTIMIZER", `Combo "${modelStr}" deprioritized ${optimized.excluded.length} cooling model(s); fallback preserved`);
+    // 全部候选处于限流冷却且不允许最后兜底时，不调用 router、fusion 或任何上游模型。
+    if (optimized.rateLimitAllCooling) {
+      // 前置过滤解释：快速失败也输出摘要，说明“没有请求任何上游”。
+      finishTrace(optimized.rateLimitPolicy?.prefilterTraceId, { outcome: "fast_fail", finalStatus: 429 }, log);
+      return buildRateLimitCoolingResponse(optimized.rateLimit);
+    }
 
     if (comboStrategy === "fusion") {
-      log.info("CHAT", `Combo "${modelStr}" with ${comboModels.length} models (strategy: fusion)`);
+      log.info("CHAT", `Combo "${modelStr}" with ${optimizedModels.length} models (strategy: fusion)`);
       return handleFusionChat({
         body,
-        models: comboModels,
+        models: optimizedModels,
         handleSingleModel: (b, m, isPanel) => {
           let cleanRawReq = clientRawRequest;
           if (isPanel && clientRawRequest) {
@@ -211,6 +256,8 @@ async function handleChatRequest(request, clientRawRequestInput = null) {
         },
         log,
         comboName: modelStr,
+        modelRateLimitPolicy: optimized.rateLimitPolicy,
+        ruleEngine: optimized.ruleEngine || null,
         judgeModel: comboStrategies[modelStr]?.judgeModel,
         tuning: comboStrategies[modelStr]?.fusionTuning,
       });
@@ -226,22 +273,47 @@ async function handleChatRequest(request, clientRawRequestInput = null) {
 
     // Router strategy (issue #73): a System One decision model picks WHICH
     // member answers, then that member runs the normal combo pipeline. A
-    // failed / off-catalog / timed-out decision degrades to the untouched
+    // failed / off-catalog / timed-out decision degrades to the optimized
     // fallback order — the advisory call never takes availability down.
-    if (comboStrategy === "router") {
+    // 首选集合为空说明所有主选模型都在冷却，不再让 router 从空名单中决策；完整 fallback 仍可使用未冷却的后置候选。
+    if (comboStrategy === "router" && routerCandidates.length > 0) {
       const routerModel = comboStrategies[modelStr]?.routerModel;
-      const picked = await runRouterDecision({
-        routerModel,
-        body,
-        candidates: augmentedModels,
-        apiKey,
-        endpoint: request?.url ? new URL(request.url).pathname : "/v1/chat/completions",
+      // 能力歧义判定：工具调用或视觉/音频请求必须保留决策模型判断，不直接走 top1。
+      const capabilitySet = new Set(Array.from(requiredCapabilities || []));
+      // 存在工具或非纯文本能力时视为歧义。
+      const hasAmbiguity = (Array.isArray(body?.tools) && body.tools.length > 0)
+        || ["vision", "image", "audio", "tts", "transcription"].some((cap) => capabilitySet.has(cap));
+      // L2 排序后的分差门控：分差 >= margin 且无歧义时直接选 top1，跳过决策模型调用。
+      const gate = evaluateL3Gate({
+        candidates: routerCandidates,
+        diagnostics: optimized.l2Ranking || [],
+        settings: settings.autoOptimizer || {},
+        ambiguity: hasAmbiguity,
       });
+      // 记录最终选中的模型。
+      let picked = null;
+      // 门控命中时直接使用 top1，不调用决策模型、不写决策记账。
+      if (gate.skip) {
+        // 直接取门控给出的首选。
+        picked = gate.pick;
+        // 输出可解释日志，便于统计决策调用率。
+        log.info("CHAT", `Combo "${modelStr}" router margin-gated → ${picked} (reason: ${gate.reason}, gap: ${gate.gap === null ? "n/a" : gate.gap.toFixed(3)})`);
+      } else {
+        // 歧义或分差不足时仅喂 top-K 给决策模型。
+        picked = await runRouterDecision({
+          routerModel,
+          body,
+          candidates: gate.candidates,
+          apiKey,
+          endpoint: request?.url ? new URL(request.url).pathname : "/v1/chat/completions",
+        });
+      }
       if (picked) {
-        log.info("CHAT", `Combo "${modelStr}" router → ${picked}`);
-        // Chosen member first, everything else keeps the original order so a
+        // 仅在线路经过决策模型时打印 router → 日志；门控跳过已单独记账。
+        if (!gate.skip) log.info("CHAT", `Combo "${modelStr}" router → ${picked}`);
+        // Chosen member first, everything else keeps the optimized order so a
         // member failure still falls through the rest of the combo.
-        const ordered = [picked, ...augmentedModels.filter((m) => m !== picked)];
+        const ordered = [picked, ...optimizedModels.filter((m) => m !== picked)];
         return handleComboChat({
           body,
           models: ordered,
@@ -259,17 +331,20 @@ async function handleChatRequest(request, clientRawRequestInput = null) {
           comboStickyWindowMinutes,
           retryOnEmpty,
           retryOnEmptyLimit,
+          optimizerDeferredModels: optimized.excluded?.map((item) => item.model) || [],
+          modelRateLimitPolicy: optimized.rateLimitPolicy,
+          ruleEngine: optimized.ruleEngine || null,
           capabilityFallbacks,
         });
       }
       log.info("CHAT", `Combo "${modelStr}" router degraded → fallback order`);
-      // fall through to the normal handleComboChat below
+      // fall through to the normal handleComboChat below (still using optimizedModels)
     }
 
-    log.info("CHAT", `Combo "${modelStr}" with ${augmentedModels.length} models (strategy: ${comboStrategy}, sticky: ${comboStickyLimit}, window: ${comboStickyWindowMinutes}m)`);
+    log.info("CHAT", `Combo "${modelStr}" with ${optimizedModels.length} models (strategy: ${comboStrategy}, sticky: ${comboStickyLimit}, window: ${comboStickyWindowMinutes}m)`);
     return handleComboChat({
       body,
-      models: augmentedModels,
+      models: optimizedModels,
       handleSingleModel: withCapacityAdapterStripping(
         (b, m, seat) => handleSingleModelChat(b, m, clientRawRequest, request, apiKey, { comboSeat: true, comboLastSeat: seat?.lastSeat === true, routingIdentity, comboLegLabel: m }),
         adapterModels
@@ -282,6 +357,9 @@ async function handleChatRequest(request, clientRawRequestInput = null) {
       comboStickyWindowMinutes,
       retryOnEmpty,
       retryOnEmptyLimit,
+      optimizerDeferredModels: optimized.excluded?.map((item) => item.model) || [],
+      modelRateLimitPolicy: optimized.rateLimitPolicy,
+      ruleEngine: optimized.ruleEngine || null,
       capabilityFallbacks
     });
   }
@@ -291,17 +369,38 @@ async function handleChatRequest(request, clientRawRequestInput = null) {
   const soloAugmented = augmentModelsWithCapacityAdapter([modelStr], requiredCapabilities, settings);
   if (soloAugmented.length > 1) {
     const adapterAdded = soloAugmented.filter((m) => m !== modelStr);
-    log.info("CHAT", `Capacity adapter for [${[...requiredCapabilities].join(",")}] on "${modelStr}" → trying ${soloAugmented.join(", ")}`);
+    // 读取适配器候选的供应商级额度信号。
+    const quotaSignalsSolo = await readProviderQuotaSignals(soloAugmented, {
+      creditBalanceThreshold: settings.autoOptimizer?.creditBalanceThreshold,
+    });
+    // 单模型触发视觉/音频适配器时，同样在首个候选前应用限流策略。
+    const optimizedSolo = optimizeCandidates(soloAugmented, {
+      settings: settings.autoOptimizer,
+      kind: "adapter",
+      quotaSignals: quotaSignalsSolo,
+      internal: optimizerInternal,
+      targetCapability: optimizerCapability,
+    });
+    // 适配器候选全部冷却时直接返回，不再请求原模型或适配器。
+    if (optimizedSolo.rateLimitAllCooling) {
+      // 前置过滤解释：适配器路径的快速失败同样留下摘要。
+      finishTrace(optimizedSolo.rateLimitPolicy?.prefilterTraceId, { outcome: "fast_fail", finalStatus: 429 }, log);
+      return buildRateLimitCoolingResponse(optimizedSolo.rateLimit);
+    }
+    log.info("CHAT", `Capacity adapter for [${[...requiredCapabilities].join(",")}] on "${modelStr}" → trying ${optimizedSolo.models.join(", ")}`);
     return handleComboChat({
       body,
-      models: soloAugmented,
+      models: optimizedSolo.models,
       handleSingleModel: withCapacityAdapterStripping(
         (b, m, seat) => handleSingleModelChat(b, m, clientRawRequest, request, apiKey, { comboSeat: true, comboLastSeat: seat?.lastSeat === true, routingIdentity, comboLegLabel: m }),
         adapterAdded
       ),
       log,
       comboName: modelStr,
-      comboStrategy: getActiveAdapterStrategy(requiredCapabilities, settings)
+      comboStrategy: getActiveAdapterStrategy(requiredCapabilities, settings),
+      optimizerDeferredModels: optimizedSolo.excluded?.map((item) => item.model) || [],
+      modelRateLimitPolicy: optimizedSolo.rateLimitPolicy,
+      ruleEngine: optimizedSolo.ruleEngine || null,
     });
   }
 
@@ -332,22 +431,51 @@ async function handleSingleModelChat(body, modelStr, clientRawRequest = null, re
     const comboModels = await getComboModels(modelStr);
     if (comboModels) {
       const chatSettings = await getSettings();
+      // 递归组合分支重新校验内部来源，不能引用外层 handleChatRequest 的局部变量。
+      const optimizerInternal = await isVerifiedOptimizerRequest(request);
       // Check for combo-specific strategy first, fallback to global
       const comboStrategies = chatSettings.comboStrategies || {};
       const comboSpecificStrategy = comboStrategies[modelStr]?.fallbackStrategy;
       const comboStrategy = comboSpecificStrategy || chatSettings.comboStrategy || "fallback";
       const requiredCapabilities = detectRequiredCapabilities(body);
+      // 递归分支重新计算能力分组，保持与外层一致。
+      const optimizerCapability = getOptimizerRequestCapability(requiredCapabilities, body);
       const augmentedModels = augmentModelsWithCapacityAdapter(comboModels, requiredCapabilities, chatSettings);
       const adapterAdded = augmentedModels.filter((m) => !comboModels.includes(m));
       // Last-resort capable seats from the capacity-adapter pool (issue #215).
       const capabilityFallbacks = getCapabilityFallbackModels(requiredCapabilities, chatSettings);
       const adapterModels = [...new Set([...adapterAdded, ...capabilityFallbacks])];
+      // 递归进入组合兜底时同样只读聚合账号锁，保持与顶层一致的标注。
+      const accountLocks = chatSettings.autoOptimizer?.rateLimitCooldownEnabled === false
+        ? []
+        : await readAccountLocks(augmentedModels);
+      // 递归分支同样读取供应商级额度信号。
+      const quotaSignals = await readProviderQuotaSignals(augmentedModels, {
+        creditBalanceThreshold: chatSettings.autoOptimizer?.creditBalanceThreshold,
+      });
+      // 递归进入组合兜底时同样应用优化策略，避免绕过外层候选排序。
+      const optimized = optimizeCandidates(augmentedModels, {
+        settings: chatSettings.autoOptimizer,
+        comboName: modelStr,
+        kind: "combo",
+        adapterModels: adapterAdded,
+        accountLocks,
+        quotaSignals,
+        internal: optimizerInternal,
+        targetCapability: optimizerCapability,
+      });
+      // 递归入口同样在全部冷却时快速失败，且 fusion 使用剔除冷却成员后的名单。
+      if (optimized.rateLimitAllCooling) {
+        // 前置过滤解释：递归入口的快速失败也输出摘要。
+        finishTrace(optimized.rateLimitPolicy?.prefilterTraceId, { outcome: "fast_fail", finalStatus: 429 }, log);
+        return buildRateLimitCoolingResponse(optimized.rateLimit);
+      }
 
       if (comboStrategy === "fusion") {
-        log.info("CHAT", `Combo "${modelStr}" with ${comboModels.length} models (strategy: fusion)`);
+        log.info("CHAT", `Combo "${modelStr}" with ${optimized.models.length} models (strategy: fusion)`);
         return handleFusionChat({
           body,
-          models: comboModels,
+          models: optimized.models,
           handleSingleModel: (b, m, isPanel) => {
             let cleanRawReq = clientRawRequest;
             if (isPanel && clientRawRequest) {
@@ -358,6 +486,8 @@ async function handleSingleModelChat(body, modelStr, clientRawRequest = null, re
           },
           log,
           comboName: modelStr,
+          modelRateLimitPolicy: optimized.rateLimitPolicy,
+          ruleEngine: optimized.ruleEngine || null,
           judgeModel: comboStrategies[modelStr]?.judgeModel,
           tuning: comboStrategies[modelStr]?.fusionTuning,
         });
@@ -367,10 +497,10 @@ async function handleSingleModelChat(body, modelStr, clientRawRequest = null, re
       const comboStickyWindowMinutes = comboStrategies[modelStr]?.stickyWindowMinutes ?? chatSettings.comboStickyWindowMinutes;
       const retryOnEmpty = comboStrategies[modelStr]?.retryOnEmpty ?? chatSettings.comboRetryOnEmpty ?? false;
       const retryOnEmptyLimit = comboStrategies[modelStr]?.retryOnEmptyLimit ?? chatSettings.comboRetryOnEmptyLimit;
-      log.info("CHAT", `Combo "${modelStr}" with ${augmentedModels.length} models (strategy: ${comboStrategy}, sticky: ${comboStickyLimit}, window: ${comboStickyWindowMinutes}m)`);
+      log.info("CHAT", `Combo "${modelStr}" with ${optimized.models.length} models (strategy: ${comboStrategy}, sticky: ${comboStickyLimit}, window: ${comboStickyWindowMinutes}m)`);
       return handleComboChat({
         body,
-        models: augmentedModels,
+        models: optimized.models,
         handleSingleModel: withCapacityAdapterStripping(
           (b, m, seat) => handleSingleModelChat(b, m, clientRawRequest, request, apiKey, { comboSeat: true, comboLastSeat: seat?.lastSeat === true, routingIdentity, comboLegLabel: m }),
           adapterModels
@@ -383,6 +513,9 @@ async function handleSingleModelChat(body, modelStr, clientRawRequest = null, re
         comboStickyWindowMinutes,
         retryOnEmpty,
         retryOnEmptyLimit,
+        optimizerDeferredModels: optimized.excluded?.map((item) => item.model) || [],
+        modelRateLimitPolicy: optimized.rateLimitPolicy,
+        ruleEngine: optimized.ruleEngine || null,
         capabilityFallbacks
       });
     }

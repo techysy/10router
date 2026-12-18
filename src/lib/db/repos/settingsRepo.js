@@ -54,6 +54,17 @@ export const DEFAULT_AUTO_OPTIMIZER = {
   // 组合生成标准：只按档位（快速/高级/自动）过滤；供应商上限包含代表，总数是硬上限。
   comboMaxModelsPerProvider: 2,
   comboMaxTotalModels: 16,
+  // P1 模型级冷却总开关：默认开启，错误点名模型时只冷却该模型。
+  modelScopeCooldownEnabled: true,
+  // P2 L2 排序总开关与 2b 额度加权开关（默认 2a 三因子，观察后再开启 2b）。
+  l2RankingEnabled: true,
+  l2QuotaWeightingEnabled: false,
+  // L2 额度余量在纯储值账号上的折算阈值。
+  creditBalanceThreshold: 1000,
+  // P2 L3 决策门控：分差 >= margin 时跳过决策模型调用。
+  l3MarginGateEnabled: true,
+  l3Margin: 0.08,
+  l3TopK: 6,
   historyLimit: 2000,
   summaryRetention: 50,
 };
@@ -316,6 +327,17 @@ export function normalizeAutoOptimizer(raw) {
   normalized.rateLimitMaxSeconds = Math.max(normalized.rateLimitMaxSeconds, normalized.rateLimitBaseSeconds);
   // 退避倍数限制为 1 到 4，避免连续限流后时间失控。
   normalized.rateLimitBackoffMultiplier = normalizeBoundedNumber(input.rateLimitBackoffMultiplier, normalized.rateLimitBackoffMultiplier, 1, 4);
+  // P1/P2 新增布尔开关：仅接受严格布尔值。
+  for (const key of ["modelScopeCooldownEnabled", "l2RankingEnabled", "l2QuotaWeightingEnabled", "l3MarginGateEnabled"]) {
+    // 输入明确为布尔值时覆盖默认。
+    if (typeof input[key] === "boolean") normalized[key] = input[key];
+  }
+  // 储值余额折算阈值限制在 1 到 1 亿之间。
+  normalized.creditBalanceThreshold = normalizeBoundedNumber(input.creditBalanceThreshold, normalized.creditBalanceThreshold, 1, 100000000);
+  // L3 margin 限制在 0 到 1 之间，保留小数。
+  normalized.l3Margin = normalizeBoundedNumber(input.l3Margin, normalized.l3Margin, 0, 1, false);
+  // L3 top-K 限制在 5 到 8 之间（设计建议区间）。
+  normalized.l3TopK = normalizeBoundedNumber(input.l3TopK, normalized.l3TopK, 5, 8);
   // 每批探针限制为 1 到 5 个模型。
   normalized.probeBatchSize = normalizeBoundedNumber(input.probeBatchSize, normalized.probeBatchSize, 1, 5);
   // 单次评估限制为 1 到 50 个模型。

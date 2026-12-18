@@ -8,6 +8,7 @@ import { unavailableResponse, isTransportFault } from "../utils/error.js";
 import { isTransportCooling, recordTransportFailure, recordTransportSuccess, transportCoolingRemainingMs, resetComboBreaker, resetAllBreakers } from "./comboTransportBreaker.js";
 import { recordModelRateLimit, recordModelRateLimitSuccess, inspectModelRateLimits, buildRateLimitCoolingResponse, normalizeRateLimitProvider } from "./modelRateLimitCooldown.js";
 import { evaluateRoutingError } from "./errorRouter.js";
+import { extractModelFromError } from "./errorSignature.js";
 import { record as recordPrefilter, finishTrace } from "./prefilterTrace.js";
 import { getCapabilitiesForModel } from "../providers/capabilities.js";
 import { extractTextContent } from "../translator/formats/gemini.js";
@@ -714,13 +715,18 @@ export async function handleComboChat({ body, models, handleSingleModel, log, co
       // solo_agent_parallel_limit（991210/991502）这类并发上限信号的 409/502。
       // 普通 5xx、鉴权和请求错误不进入该窗口（账号层也只对明确信号记账）。
       if (result.status === 429 && modelRateLimitPolicy?.enabled) {
-        // 按供应商记录响应头、正文重置时间和跨模型限流间隔，供后续整组跳过及面板展示。
+        // 由引擎层统一判定作用域：错误文本点名候选模型时只冷却该模型，否则回退供应商级。
+        const extractedModel = extractModelFromError(errorText, errorBody, models);
+        // 按作用域记录响应头、正文重置时间和跨模型限流间隔，供后续跳过及面板展示。
         const cooled = recordModelRateLimit(modelStr, {
           ...modelRateLimitPolicy,
           status: result.status,
           headers: result.headers,
           body: errorBody,
           errorText,
+          // scope/model 由统一判定入口传入，调用点不自行判断。
+          scope: extractedModel ? "model" : "provider",
+          model: extractedModel || undefined,
           // 账号层通常已为同一次 429 记过账：短时间内同模型同状态码不再重复计数。
           dedupeMs: 5000,
         });
@@ -732,6 +738,7 @@ export async function handleComboChat({ body, models, handleSingleModel, log, co
       const ruleResult = evaluateRoutingError({
         provider: providerPrefix(modelStr),
         model: modelStr,
+        candidates: models,
         status: result.status,
         headers: result.headers,
         body: errorBody,
@@ -1055,14 +1062,8 @@ export async function handleFusionChat({ body, models, handleSingleModel, log, c
     if (!res) { log.warn("FUSION", `Panel ${model} dropped (straggler/timeout)`); continue; }
     if (res.__timeout) { log.warn("FUSION", `Panel ${model} timed out`); continue; }
     if (res.__error) { log.warn("FUSION", `Panel ${model} threw`, { error: res.__error?.message || String(res.__error) }); continue; }
-    // 并发面板的 429 同样写入供应商冷却；只读取响应头，不打印错误正文。
-    if (res.status === 429 && modelRateLimitPolicy?.enabled) {
-      recordModelRateLimit(model, { ...modelRateLimitPolicy, status: 429, headers: res.headers });
-    } else if (res.ok && modelRateLimitPolicy?.enabled) {
-      recordModelRateLimitSuccess(model);
-    }
     if (!res.ok) {
-      // 面板失败同样交给规则引擎归一化/匹配，命中规则时写供应商冷却并记录日志。
+      // 先解析失败响应体，供 429 作用域判定与规则引擎共用。
       let panelBody = null;
       let panelText = res.statusText || "";
       try {
@@ -1071,9 +1072,30 @@ export async function handleFusionChat({ body, models, handleSingleModel, log, c
       } catch {
         // 解析失败时保留状态文本。
       }
+      // 并发面板的 429 同样写入冷却；错误文本点名候选模型时只冷却该模型。
+      if (res.status === 429 && modelRateLimitPolicy?.enabled) {
+        // 由统一入口在候选面板内反查被点名的模型。
+        const extractedModel = extractModelFromError(
+          typeof panelText === "string" ? panelText : String(panelText || ""),
+          panelBody,
+          panel
+        );
+        // 按判定作用域写入冷却记录。
+        recordModelRateLimit(model, {
+          ...modelRateLimitPolicy,
+          status: 429,
+          headers: res.headers,
+          body: panelBody,
+          errorText: typeof panelText === "string" ? panelText : String(panelText || ""),
+          scope: extractedModel ? "model" : "provider",
+          model: extractedModel || undefined,
+        });
+      }
+      // 面板失败同样交给规则引擎归一化/匹配，命中规则时写冷却并记录日志。
       evaluateRoutingError({
         provider: providerPrefix(model),
         model,
+        candidates: panel,
         status: res.status,
         headers: res.headers,
         body: panelBody,
@@ -1083,6 +1105,9 @@ export async function handleFusionChat({ body, models, handleSingleModel, log, c
       }, ruleEngine);
       log.warn("FUSION", `Panel ${model} failed`, { status: res.status });
       continue;
+    }
+    if (res.ok && modelRateLimitPolicy?.enabled) {
+      recordModelRateLimitSuccess(model);
     }
     try {
       const json = await res.clone().json();
