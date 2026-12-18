@@ -26,7 +26,9 @@ function referenceSignature({ token, installId, ts, nonce, pathname, appVersion,
     appVersion,
     bodyHash,
   ].join("\n");
-  return crypto.createHmac("sha256", Buffer.from(firstDigest, "hex")).update(secondMessage, "utf8").digest("hex");
+  // magpie sign.mjs 直接用 k1（hex 字符串）当第二段 HMAC key，
+  // 不是 Buffer.from(hex, "hex") —— 两种 key 结果完全不同
+  return crypto.createHmac("sha256", firstDigest).update(secondMessage, "utf8").digest("hex");
 }
 
 const CHAT_URL = "https://agent.teleai.com.cn/superCowork/sapi/api/v1/chat/completions";

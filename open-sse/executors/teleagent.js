@@ -116,7 +116,9 @@ export function signTeleagent({
     String(appVersion || TELEAGENT_DEFAULT_APP_VERSION),
     bodyHash,
   ].join("\n");
-  const signature = hmac("sha256", digestToKey(digestOne, TELEAGENT_DIGEST_ENCODING), messageTwo, TELEAGENT_SIGNATURE_ENCODING);
+  // 第二段 key：magpie sign.mjs 直接用 k1（hex 字符串）当 HMAC key，
+  // 不是 digestToKey 转成 Buffer——两种 key 算法结果完全不同！
+  const signature = hmac("sha256", digestOne, messageTwo, TELEAGENT_SIGNATURE_ENCODING);
   return { signature, digestOne, bodyHash, messageTwo };
 }
 
