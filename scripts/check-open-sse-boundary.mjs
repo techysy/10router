@@ -45,6 +45,15 @@ export const OPEN_SSE_WHITELIST = [
   "open-sse/config/traeConfig.js",
   // 2026-12-18 用户授权：规则 TTL/衰减常量的唯一来源（OPT-RE14 常量集中）。
   "open-sse/config/optimizerRules.js",
+  // 2026-12-18 用户授权：TeleAgent 聊天接入的定向白名单（签名/设备头/续期必须在
+  // 执行器内，签名对象是翻译后的最终 body，宿主拿不到；见实施方案 §1.3）。
+  "open-sse/config/teleagentConfig.js",
+  "open-sse/providers/registry/teleagent.js",
+  "open-sse/executors/teleagent.js",
+  "open-sse/executors/index.js",
+  // registry/index.js 是脚本生成的静态 import 列表；新增 registry 条目后必须
+  // 重新生成，否则条目不会被加载。它不是手改，随本次定向新增一并放行。
+  "open-sse/providers/registry/index.js",
 ];
 
 const DEFAULT_BASE = "origin/main";

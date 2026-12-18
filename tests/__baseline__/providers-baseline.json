@@ -1681,5 +1681,32 @@
       "X-LobsterAI-Client-Capabilities": "virtual-models-v1,kimi-k3-agentic-v1,thinking-level-control-v1,upstream-error-details-v1,context-window-selection-v1",
       "X-LobsterAI-Client-Version": "2026.12.3"
     }
+  },
+  "teleagent": {
+    "baseUrl": "https://agent.teleai.com.cn/superCowork/sapi/api/v1/chat/completions",
+    "format": "openai",
+    "timeoutMs": 120000,
+    "retry": {
+      "429": {
+        "attempts": 0
+      },
+      "500": {
+        "attempts": 0
+      },
+      "502": {
+        "attempts": 0
+      },
+      "503": {
+        "attempts": 0
+      },
+      "504": {
+        "attempts": 0
+      }
+    },
+    "headers": {
+      "User-Agent": "super-agent/1.0",
+      "X-Route-Target": "ops-gateway",
+      "X-Teleai-Run-Unit-Type": "agent_loop"
+    }
   }
 }
