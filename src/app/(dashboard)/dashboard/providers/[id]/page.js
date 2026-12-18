@@ -6,7 +6,7 @@ import Link from "next/link";
 import Image from "next/image";
 import { getProviderIconSrc, markProviderIconMissing, getCompatibleNodeFaviconSrc } from "@/shared/utils/providerIcon";
 import { Card, Button, Badge, Input, Modal, CardSkeleton, OAuthModal, KiroOAuthWrapper, CursorAuthModal, ZedAuthModal, XiaomiMimoAuthModal, DeepaiAuthModal, IFlowCookieModal, GitLabAuthModal, LobsterAIAuthModal, Toggle, Select, EditConnectionModal, NoAuthProxyCard, ConfirmModal, InviteCodeChip, Tooltip } from "@/shared/components";
-import { OAUTH_PROVIDERS, APIKEY_PROVIDERS, FREE_PROVIDERS, FREE_TIER_PROVIDERS, WEB_COOKIE_PROVIDERS, getProviderAlias, isOpenAICompatibleProvider, isAnthropicCompatibleProvider, AI_PROVIDERS } from "@/shared/constants/providers";
+import { OAUTH_PROVIDERS, APIKEY_PROVIDERS, FREE_PROVIDERS, FREE_TIER_PROVIDERS, WEB_COOKIE_PROVIDERS, getProviderAlias, isOpenAICompatibleProvider, isAnthropicCompatibleProvider, AI_PROVIDERS, REMOVED_PROVIDER_DISPLAY_NAMES } from "@/shared/constants/providers";
 import { getModelsByProviderId, getModelKind } from "@/shared/constants/models";
 import { mergeQoderLivePricing } from "@/shared/utils/qoderLivePricing";
 import { mergePhanthyLivePricing } from "@/shared/utils/phanthyLivePricing";
@@ -2173,6 +2173,23 @@ export default function ProviderDetailPage() {
 }
 
   if (!providerInfo) {
+    // Known removed provider — give a contextual message instead of the
+    // generic "not found", so bookmarks/old links explain themselves.
+    const removedName = REMOVED_PROVIDER_DISPLAY_NAMES[providerId];
+    if (removedName) {
+      return (
+        <div className="text-center py-20">
+          <h2 className="text-lg font-semibold text-text-main mb-2">{removedName}</h2>
+          <p className="text-text-muted text-sm max-w-md mx-auto leading-relaxed">
+            该供应商已从 10Router 中移除（上游账号封禁，聊天网关与签到均不可用）。
+            升级时已自动清理旧连接与模型配置；历史用量记录保留用于对账。
+          </p>
+          <Link href="/dashboard/providers" className="text-primary mt-4 inline-block">
+            返回供应商列表
+          </Link>
+        </div>
+      );
+    }
     return (
       <div className="text-center py-20">
         <p className="text-text-muted">Provider not found</p>
