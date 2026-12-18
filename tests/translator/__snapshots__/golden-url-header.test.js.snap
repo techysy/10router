@@ -2202,6 +2202,34 @@ exports[`GOLDEN buildHeaders (default executor providers) > stepfun-plan-cn → 
 }
 `;
 
+exports[`GOLDEN buildHeaders (default executor providers) > teleagent → headers (apiKey / oauth) 1`] = `
+{
+  "apiKey": {
+    "Accept": "text/event-stream",
+    "Authorization": "Bearer <TOK>",
+    "Content-Type": "application/json",
+    "User-Agent": "super-agent/1.0",
+    "X-Route-Target": "ops-gateway",
+    "X-Teleai-Run-Unit-Type": "agent_loop",
+  },
+  "nonStream": {
+    "Authorization": "Bearer <TOK>",
+    "Content-Type": "application/json",
+    "User-Agent": "super-agent/1.0",
+    "X-Route-Target": "ops-gateway",
+    "X-Teleai-Run-Unit-Type": "agent_loop",
+  },
+  "oauth": {
+    "Accept": "text/event-stream",
+    "Authorization": "Bearer <TOK>",
+    "Content-Type": "application/json",
+    "User-Agent": "super-agent/1.0",
+    "X-Route-Target": "ops-gateway",
+    "X-Teleai-Run-Unit-Type": "agent_loop",
+  },
+}
+`;
+
 exports[`GOLDEN buildHeaders (default executor providers) > tencent → headers (apiKey / oauth) 1`] = `
 {
   "apiKey": {
@@ -3307,6 +3335,13 @@ exports[`GOLDEN buildUrl (default executor providers) > stepfun-plan-cn → url 
 {
   "nonStream": "https://api.stepfun.com/step_plan/v1/chat/completions",
   "stream": "https://api.stepfun.com/step_plan/v1/chat/completions",
+}
+`;
+
+exports[`GOLDEN buildUrl (default executor providers) > teleagent → url (stream + non-stream) 1`] = `
+{
+  "nonStream": "https://agent.teleai.com.cn/superCowork/sapi/api/v1/chat/completions",
+  "stream": "https://agent.teleai.com.cn/superCowork/sapi/api/v1/chat/completions",
 }
 `;
 
