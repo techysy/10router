@@ -8,6 +8,7 @@ import {
 } from "@/shared/constants/providers";
 import { buildProviderOrderComparator } from "@/shared/utils/modelListOrder";
 import { LOCAL_CHAT_MODEL_PROVIDERS, LOCAL_PROVIDER_MODELS } from "@/shared/constants/teleaiProviders";
+import { isTeleagentSsoJwt } from "open-sse/executors/teleagent.js";
 import { getProviderConnections, getProviderNodes, getCombos, getCustomModels, getModelAliases, getSettings } from "@/lib/localDb";
 import { getAllModelCaps } from "@/lib/modelCapsDb";
 import { getDisabledModels } from "@/lib/disabledModelsDb";
@@ -454,6 +455,9 @@ export async function buildModelsList(kindFilter, options = {}) {
 
   const activeConnectionByProvider = new Map();
   for (const conn of connections) {
+    // TeleAgent 门户-only 连接可签到但不可聊天：不把必然 401 的模型 id
+    // 暴露给客户端。SSO JWT 必须是真正的聊天凭据（tokenType 校验）。
+    if (conn.provider === "teleagent" && !isTeleagentSsoJwt(conn.accessToken)) continue;
     if (!activeConnectionByProvider.has(conn.provider)) {
       activeConnectionByProvider.set(conn.provider, conn);
     }

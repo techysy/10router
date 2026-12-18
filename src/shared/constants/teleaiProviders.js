@@ -1,11 +1,12 @@
 // 天翼 AI 系供应商的 UI/模型静态登记（2026-12-17）。
 //
-// 只走 src：open-sse 的 registry 是脚本生成的引擎配置，本次不新增 executor、
-// 不接聊天路由，因此这两个条目只用于供应商管理/凭据/模型目录展示。
+// 只走 src：供应商管理/凭据/模型目录展示。TeleAgent 的聊天执行器在 open-sse
+// （定向白名单），模型目录以 open-sse/config/teleagentConfig.js 为唯一来源。
 // 模型清单来源：
 //   - TeleAI 开放平台：官方文档「首次调用 API / 接入 TeleAgent」列出的
 //     Chat Completions 模型（api-maas.teleai.com.cn/v1）。
-//   - TeleAgent：opencode-teleagent-auth / magpie-teleagent-login 的 MODELS 常量。
+//   - TeleAgent：桌面端 TeleAgent.jsonc / 参考实现 MODELS 常量。
+import { TELEAGENT_MODELS } from "open-sse/config/teleagentConfig.js";
 
 export const TELEAI_PROVIDER = {
   id: "teleai",
@@ -54,20 +55,13 @@ export const TELEAI_PROVIDER_MODELS = [
   { id: "TeleChat3-438B-A24B", name: "TeleChat3 438B A24B" },
 ];
 
-export const TELEAGENT_PROVIDER_MODELS = [
-  { id: "chat-pro", name: "智能 (chat-pro)" },
-  { id: "chat-flagship", name: "旗舰 (chat-flagship)" },
-  { id: "chat-flash", name: "极速 (chat-flash)" },
-  { id: "chat-lite", name: "轻量 (chat-lite)" },
-  { id: "chat-nano", name: "轻速 (chat-nano)" },
-];
+export const TELEAGENT_PROVIDER_MODELS = TELEAGENT_MODELS.map(({ id, name }) => ({ id, name }));
 
 export const LOCAL_PROVIDER_MODELS = {
   [TELEAI_PROVIDER.id]: TELEAI_PROVIDER_MODELS,
   [TELEAGENT_PROVIDER.id]: TELEAGENT_PROVIDER_MODELS,
 };
 
-// /v1/models 只应暴露“真能调用”的模型。TeleAgent 目前只有门户签到/积分，
-// 没有聊天网关适配器（见 TeleAI-接入可行性评估.md §5），把它列出去只会让
-// 客户端拿到必然失败的模型 id，所以宿主侧目录里只有开放平台可进入该列表。
-export const LOCAL_CHAT_MODEL_PROVIDERS = new Set([TELEAI_PROVIDER.id]);
+// /v1/models 只应暴露“真能调用”的模型。TeleAgent 有聊天执行器，但只有拿到
+// SSO JWT 的连接才可用；门户-only 连接在路由里被过滤掉（见 models/route.js）。
+export const LOCAL_CHAT_MODEL_PROVIDERS = new Set([TELEAI_PROVIDER.id, TELEAGENT_PROVIDER.id]);
