@@ -817,7 +817,7 @@ export default function RuleEngineClient({ initialTraceId = "" } = {}) {
           </div>
 
           {/* 记录表格 */}
-          <div className="overflow-x-auto overscroll-x-contain custom-scrollbar">
+          <div className="max-h-[480px] overflow-auto overscroll-contain custom-scrollbar">
             <table className="w-full min-w-[1680px] text-left text-xs text-text-main">
               <thead className="sticky top-0 z-10 bg-surface text-text-muted">
                 <tr>
@@ -980,7 +980,7 @@ export default function RuleEngineClient({ initialTraceId = "" } = {}) {
                           >
                             {copied === `trace-${trace.id}` ? translate("Copied!") : translate("Copy")}
                           </Button>
-                          <Button size="xs" variant="outline" onClick={(event) => { event.stopPropagation(); loadTraceById(trace.id); }}>{translate("View details")}</Button>
+                          <Button size="xs" variant="outline" onClick={(event) => { event.stopPropagation(); setExpandedTraceId(trace.id); loadTraceById(trace.id); setTimeout(() => { document.getElementById("trace-timeline")?.scrollIntoView({ behavior: "smooth", block: "start" }); }, 50); }}>{translate("View details")}</Button>
                         </div>
                       </td>
                     </tr>
@@ -1004,7 +1004,7 @@ export default function RuleEngineClient({ initialTraceId = "" } = {}) {
 
           {/* traceId 详情：错误事件与日志按时间合并的竖向时间线 */}
           {traceData ? (
-            <div className="rounded-xl border border-border-subtle p-3">
+            <div id="trace-timeline" className="rounded-xl border border-border-subtle p-3">
               <div className="flex flex-wrap items-center gap-2 text-xs font-semibold text-text-main">
                 {translate("Trace timeline")}
                 <span className="font-mono text-[11px] text-text-muted">{traceData.traceId}</span>

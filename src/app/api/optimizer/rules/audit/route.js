@@ -1,6 +1,6 @@
 // 规则命中统计与误伤审计 API：汇总规则命中/误伤率、待审队列与未知签名。
 import { NextResponse } from "next/server";
-import { listErrorRules } from "@/lib/optimizer/ruleRepository.js";
+import { listErrorRules, flushHitCounters } from "@/lib/optimizer/ruleRepository.js";
 import { listUnknownSignatures } from "@/lib/db/repos/unknownSignaturesRepo.js";
 
 // 强制按请求读取最新数据。
@@ -21,6 +21,8 @@ function withFalsePositiveRate(rule) {
 // GET：返回规则审计汇总、待审队列与未知签名列表。
 export async function GET() {
   try {
+    // 查询前先把进程内累计的命中计数刷盘，避免调度器 60 秒间隙内看到 hitCount=0。
+    await flushHitCounters().catch(() => {});
     // 查询全部错误签名规则（含归档，最多 500 条）。
     const rulesRaw = await listErrorRules({ limit: 500 });
     // 附加误伤率。
