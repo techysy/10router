@@ -10,7 +10,7 @@ import {
   checkApiKeyDailyLimit,
   checkApiKeyModelAccess,
 } from "../services/auth.js";
-import { getSettings, getChannelBlock, setChannelBlock, clearChannelBlock } from "@/lib/localDb";
+import { getSettings, getChannelBlock, setChannelBlock, clearChannelBlock, updateProviderConnection } from "@/lib/localDb";
 import { buildChannelBlock, channelBlockRemainingMs, formatRetryAfter, withChannelScopeHint, withRateLimitHint, withInsufficientBalanceHint, isInsufficientBalanceText, withZeroQuotaHint } from "open-sse/services/accountFallback.js";
 import { CHANNEL_BLOCK_MS } from "open-sse/config/errorConfig.js";
 import { getModelInfo, getComboModels } from "../services/model.js";
@@ -32,6 +32,13 @@ import { HTTP_STATUS } from "open-sse/config/runtimeConfig.js";
 import { detectFormatByEndpoint } from "open-sse/translator/formats.js";
 import * as log from "../utils/logger.js";
 import { updateProviderCredentials, checkAndRefreshToken, persistRefreshedCredentials, markConnectionNeedsReauth } from "../services/tokenRefresh.js";
+import {
+  acquireTeleagentSlot,
+  recordTeleagentAuthFailure,
+  recordTeleagentAuthSuccess,
+} from "../services/teleagentRateLimit.js";
+import { mapTeleagentFailure, teleagentLocalLimitBody } from "../services/teleagentErrors.js";
+import { isTeleagentModel } from "open-sse/config/teleagentConfig.js";
 import { getProjectIdForConnection } from "open-sse/services/projectId.js";
 import { stripModelContextMarker } from "open-sse/utils/modelMarkers.js";
 import { INTERNAL_COMPACTION_HEADER } from "@/sse/services/autoCompact.js";
@@ -435,6 +442,15 @@ async function handleSingleModelChat(body, modelStr, clientRawRequest = null, re
 
   const { provider, model } = modelInfo;
 
+  // TeleAgent 目录是白名单：未知 id 绝不能透传到上游（既浪费签名请求，
+  // 也会让上游把「猜 id」当成自动化行为）。
+  if (provider === "teleagent" && !isTeleagentModel(model)) {
+    return errorResponse(
+      HTTP_STATUS.NOT_FOUND,
+      `Unknown TeleAgent model: "${model}". Use one of: chat-pro, chat-flagship, chat-flash, chat-lite, chat-nano.`,
+    );
+  }
+
   // Routing shown in the unified "▶" line (client model → provider/model)
 
   // Extract userAgent from request
@@ -568,6 +584,30 @@ async function handleSingleModelChat(body, modelStr, clientRawRequest = null, re
     }
 
     // Use shared chatCore
+    // TeleAgent 本地风控：并发/每分钟/最小间隔。超限在发请求前就拒绝，
+    // 不写 markAccountUnavailable、不换号；401 熔断由失败分支处理。
+    const teleagentGate = provider === "teleagent"
+      ? acquireTeleagentSlot(credentials.connectionId, refreshedCredentials.providerSpecificData)
+      : null;
+    if (teleagentGate && !teleagentGate.ok) {
+      log.warn("CHAT", `[teleagent] local limit (${teleagentGate.reason}) — request rejected before upstream`);
+      if (teleagentGate.status === 401) {
+        return errorResponse(HTTP_STATUS.UNAUTHORIZED, teleagentGate.message);
+      }
+      const retryAfterSec = Math.max(1, Math.ceil((teleagentGate.retryAfterMs || 1000) / 1000));
+      return new Response(
+        JSON.stringify(teleagentLocalLimitBody(teleagentGate.message, teleagentGate.retryAfterMs)),
+        {
+          status: 429,
+          headers: {
+            "Content-Type": "application/json",
+            "Access-Control-Allow-Origin": "*",
+            "Retry-After": String(retryAfterSec),
+          },
+        },
+      );
+    }
+
     const chatSettings = await getSettings();
     const providerThinking = (chatSettings.providerThinking || {})[provider] || null;
     const result = await handleChatCore({
@@ -635,11 +675,41 @@ async function handleSingleModelChat(body, modelStr, clientRawRequest = null, re
         await clearChannelBlock(provider);
         if (hadBlock) await invalidateQuotaCache(provider);
       }
+    }).finally(() => {
+      if (teleagentGate?.ok) teleagentGate.release();
     });
 
     if (result.success) {
+      if (provider === "teleagent") recordTeleagentAuthSuccess(credentials.connectionId);
       if (credentials.commitSession) onSessionResponse(result.response, credentials.commitSession);
       return result.response;
+    }
+
+    // TeleAgent：401/403/模型无权不进入账号轮换（换号只会放大风控签名）。
+    // 连续 401 到阈值才写 needs-reauth + 10 分钟熔断，避免一次抖动就锁号。
+    if (provider === "teleagent") {
+      const mapped = mapTeleagentFailure(result);
+      if (mapped.markNeedsReauth) {
+        const breaker = recordTeleagentAuthFailure(credentials.connectionId);
+        if (breaker.tripped) {
+          const psd = {
+            ...(refreshedCredentials.providerSpecificData || {}),
+            teleagentAuthFailedAt: new Date().toISOString(),
+          };
+          updateProviderConnection(credentials.connectionId, { providerSpecificData: psd }).catch(() => {});
+          await markConnectionNeedsReauth(credentials.connectionId, {
+            provider,
+            reason: { error: "invalid_grant", message: "three consecutive TeleAgent 401s" },
+            log,
+          }).catch(() => {});
+          log.warn("AUTH", `[teleagent] breaker open after ${breaker.count} consecutive 401s`);
+        }
+        return errorResponse(mapped.status, mapped.message);
+      }
+      if (mapped.noFallback) {
+        log.warn("CHAT", `[teleagent] ${mapped.code} — no account fallback`);
+        return errorResponse(mapped.status, mapped.message);
+      }
     }
 
     // #176: classify this account's failure for the seat-level verdict. A
