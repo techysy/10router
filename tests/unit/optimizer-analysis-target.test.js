@@ -59,4 +59,45 @@ describe("analysisTarget", () => {
     expect(describeComboSource({ source: { type: "combo", comboName: "gone" }, combos }).status).toBe("deleted");
     expect(describeComboSource({ source: { type: "model" }, combos }).status).toBe("none");
   });
+
+  it("组合成员变化但未同步时，保存无关设置保留原链与旧快照", () => {
+    const savedAt = "2026-12-18T10:00:00.000Z";
+    // 组合成员已从 5 个改成 [p/a, p/b]。
+    const combos = [combo("analysis", ["p/a", "p/b"], { updatedAt: "2026-12-18T11:00:00.000Z" })];
+    const previous = { model: "p/a", fallbackOrder: ["p/b", "p/c", "p/d", "p/e"], source: { type: "combo", comboName: "analysis", comboUpdatedAt: savedAt } };
+    // 只改了预算，成员链仍是保存时的内容。
+    const resolved = resolveAnalysisTarget({ analysisModel: { ...previous, maxAttempts: 2 }, previousAnalysisModel: previous, combos });
+    expect(resolved.ok).toBe(true);
+    // 明确标记已过期，交给页面提示“组合已更新”。
+    expect(resolved.outdated).toBe(true);
+    expect(resolved.analysisModel.model).toBe("p/a");
+    expect(resolved.analysisModel.fallbackOrder).toEqual(["p/b", "p/c", "p/d", "p/e"]);
+    // 版本快照不刷新，否则变更提示会消失。
+    expect(resolved.analysisModel.source).toEqual({ type: "combo", comboName: "analysis", comboUpdatedAt: savedAt });
+    // 预算照常保存。
+    expect(resolved.analysisModel.maxAttempts).toBe(2);
+  });
+
+  it("快照一致且未改链时不重算；只有显式同步（快照更新）才按最新成员改链", () => {
+    const savedAt = "2026-12-18T10:00:00.000Z";
+    const currentAt = "2026-12-18T11:00:00.000Z";
+    const combos = [combo("analysis", ["p/a", "p/b"], { updatedAt: currentAt })];
+    const payload = { model: "p/a", fallbackOrder: ["p/c"], source: { type: "combo", comboName: "analysis", comboUpdatedAt: savedAt } };
+    const previous = { ...payload, fallbackOrder: ["p/c", "p/d"] };
+    // 快照落后：即使用户把链改掉，也保留已保存的链。
+    const stale = resolveAnalysisTarget({ analysisModel: payload, previousAnalysisModel: previous, combos });
+    expect(stale.analysisModel.fallbackOrder).toEqual(["p/c", "p/d"]);
+    expect(stale.outdated).toBe(true);
+    // 快照一致且链未变：可用性变化也不触发重算。
+    const unchanged = resolveAnalysisTarget({ analysisModel: { ...previous, source: { ...payload.source, comboUpdatedAt: currentAt } }, previousAnalysisModel: { ...previous, source: { ...payload.source, comboUpdatedAt: currentAt } }, combos, availableModels: new Set(["p/a"]) });
+    expect(unchanged.ok).toBe(true);
+    expect(unchanged.outdated).toBe(false);
+    expect(unchanged.analysisModel.fallbackOrder).toEqual(["p/c", "p/d"]);
+    // 快照更新且链变化：用户点了“同步最新成员”，按最新成员展开。
+    const synced = resolveAnalysisTarget({ analysisModel: { model: "p/a", fallbackOrder: ["p/b"], source: { type: "combo", comboName: "analysis", comboUpdatedAt: currentAt } }, previousAnalysisModel: previous, combos });
+    expect(synced.outdated).toBe(false);
+    expect(synced.analysisModel.model).toBe("p/a");
+    expect(synced.analysisModel.fallbackOrder).toEqual(["p/b"]);
+    expect(synced.analysisModel.source).toEqual({ type: "combo", comboName: "analysis", comboUpdatedAt: currentAt });
+  });
 });
