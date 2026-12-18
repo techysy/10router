@@ -1,9 +1,12 @@
 "use client";
 
-// 规则引擎面板：规则列表/详情/归档 + 手动历史分析 job（范围选择、任务统计）。
-import { Fragment, useCallback, useEffect, useState } from "react";
+// 规则引擎面板：规则列表/详情/归档 + 审计、请求追踪与分析记录。
+import { Fragment, useCallback, useEffect, useMemo, useState } from "react";
 import Button from "@/shared/components/Button";
-import Toggle from "@/shared/components/Toggle";
+import Badge from "@/shared/components/Badge";
+import Modal, { ConfirmModal } from "@/shared/components/Modal";
+import Tooltip from "@/shared/components/Tooltip";
+import { useCopyToClipboard } from "@/shared/hooks/useCopyToClipboard";
 import { translate as translateRuntime, onLocaleChange } from "@/i18n/runtime";
 import { buildRuleLifecycleView } from "@/lib/optimizer/ruleLifecycle.js";
 
@@ -13,28 +16,83 @@ function translate(text) {
   return translateRuntime(text, "optimizer");
 }
 
-// 可选的日志时间范围。
-const RANGES = [
-  { value: "1h", hours: 1, label: "Last 1 hour" },
-  { value: "2h", hours: 2, label: "Last 2 hours" },
-  { value: "4h", hours: 4, label: "Last 4 hours" },
-  { value: "12h", hours: 12, label: "Last 12 hours" },
-  { value: "1d", days: 1, label: "Last 1 day" },
-  { value: "3d", days: 3, label: "Last 3 days" },
-  { value: "7d", days: 7, label: "Last 7 days" },
-  { value: "14d", days: 14, label: "Last 14 days" },
-];
-
-// 将范围值转换为 API 请求体。
-function rangeToBody(value) {
-  // 查找对应范围定义。
-  const item = RANGES.find((range) => range.value === value) || RANGES[5];
-  // 小时优先，否则天数。
-  return item.hours ? { hours: item.hours } : { days: item.days };
-}
-
 // 通用输入框样式。
 const inputClassName = "h-9 rounded-lg border border-border-subtle bg-surface-1 px-3 text-sm text-text-main outline-none focus:border-brand";
+
+// 子页签：规则、审计、请求追踪、分析记录。
+const TABS = [
+  { value: "rules", label: "Rules", icon: "rule" },
+  { value: "audit", label: "Audit & Review", icon: "fact_check" },
+  { value: "trace", label: "Request Trace", icon: "route" },
+  { value: "records", label: "Analysis Records", icon: "list_alt" },
+];
+
+// 统一表头/单元格样式，规则、审计与记录表共用。
+const TH_CLASS = "whitespace-nowrap px-3 py-2 text-left text-[11px] font-medium text-text-muted";
+const TD_CLASS = "whitespace-nowrap px-3 py-2";
+const ROW_CLASS = "border-t border-border-subtle/60 align-middle hover:bg-surface-2/40";
+
+// 规则状态徽标：不再直接显示英文枚举。
+const STATUS_META = {
+  active: { variant: "success", label: "Active" },
+  decaying: { variant: "warning", label: "Decaying" },
+  pending_review: { variant: "info", label: "Pending review" },
+  archived: { variant: "default", label: "Archived" },
+};
+
+// 状态徽标组件。
+function StatusBadge({ status }) {
+  const meta = STATUS_META[status] || { variant: "default", label: status || "-" };
+  return <Badge variant={meta.variant} size="sm">{translate(meta.label)}</Badge>;
+}
+
+// 统一的页签内容容器。
+function Panel({ children }) {
+  return <section className="rounded-2xl border border-border bg-surface p-4 shadow-sm sm:p-5">{children}</section>;
+}
+
+// 规则详情摘要格。
+function Summary({ label, value, mono = false }) {
+  return (
+    <div className="min-w-0 rounded-lg border border-border-subtle bg-surface-2/40 px-2.5 py-2">
+      <div className="text-[10px] font-medium uppercase tracking-wide text-text-muted">{label}</div>
+      <div className={`mt-1 break-words text-[11px] leading-5 text-text-main ${mono ? "font-mono" : ""}`}>{value}</div>
+    </div>
+  );
+}
+
+// 规则详情中的 JSON 区块：带复制按钮。
+function JsonBlock({ title, value, id, copied, copy }) {
+  const text = JSON.stringify(value ?? null, null, 2);
+  return (
+    <div className="min-w-0 rounded-xl border border-border-subtle p-3">
+      <div className="flex items-center justify-between gap-2">
+        <div className="text-xs font-medium text-text-muted">{title}</div>
+        <Button size="xs" variant="ghost" icon={copied === id ? "check" : "content_copy"} onClick={() => copy(text, id)}>
+          {copied === id ? translate("Copied!") : translate("Copy")}
+        </Button>
+      </div>
+      <pre className="mt-2 max-h-56 overflow-auto whitespace-pre-wrap break-all font-mono text-[11px] text-text-main custom-scrollbar">{text}</pre>
+    </div>
+  );
+}
+
+// 统一的完整时间展示；非法值回退原始文本。
+function formatTime(value) {
+  if (!value) return "-";
+  const date = new Date(value);
+  return Number.isNaN(date.getTime()) ? String(value) : date.toLocaleString("zh-CN", { hour12: false });
+}
+
+// 请求追踪结果的中文标签。
+const TRACE_OUTCOME_LABELS = {
+  served: "Served",
+  failed_through: "Failed through",
+  unavailable: "Unavailable",
+  fast_fail: "Fast fail",
+  decided: "Decided",
+  open: "Unfinished",
+};
 
 // 规则状态筛选项。
 const STATUS_FILTERS = [
@@ -43,10 +101,10 @@ const STATUS_FILTERS = [
   { value: "", label: "All" },
 ];
 
-export default function RuleEngineClient() {
+export default function RuleEngineClient({ initialTraceId = "" } = {}) {
   // 语言切换重渲染触发器。
   const [, setLocaleTick] = useState(0);
-  // 当前 tab：rules / history / audit / trace / records。
+  // 当前 tab：rules / audit / trace / records。
   const [tab, setTab] = useState("rules");
   // 规则列表数据。
   const [rules, setRules] = useState([]);
@@ -54,36 +112,40 @@ export default function RuleEngineClient() {
   const [loadingRules, setLoadingRules] = useState(false);
   // 规则状态过滤值。
   const [statusFilter, setStatusFilter] = useState(STATUS_FILTERS[0].value);
-  // 展开的规则详情。
-  const [expandedRuleId, setExpandedRuleId] = useState(null);
+  // 当前打开的规则详情弹窗 id。
+  const [detailRuleId, setDetailRuleId] = useState(null);
   // 规则详情数据（含生命周期事件）。
   const [ruleDetail, setRuleDetail] = useState(null);
+  // 规则详情加载状态。
+  const [detailLoading, setDetailLoading] = useState(false);
+  // 待确认归档的规则 id。
+  const [archiveTarget, setArchiveTarget] = useState(null);
+  // 归档请求进行中。
+  const [archiveBusy, setArchiveBusy] = useState(false);
   // 操作提示信息。
   const [message, setMessage] = useState("");
-  // 冷启动范围选择。
-  const [range, setRange] = useState("3d");
-  // 是否对未知签名启用 AI 归纳。
-  const [enableAi, setEnableAi] = useState(false);
-  // 供应商过滤输入（逗号分隔）。
-  const [providersInput, setProvidersInput] = useState("");
-  // 启动中状态。
-  const [starting, setStarting] = useState(false);
-  // 当前正在轮询的 jobId。
-  const [activeJobId, setActiveJobId] = useState(null);
-  // 最近一次任务对象：轮询 `/api/optimizer/rules/jobs` 后写入，供任务统计展示。
-  const [job, setJob] = useState(null);
   // 审计数据（规则命中/误伤汇总、待审队列、未知签名）。
   const [auditData, setAuditData] = useState(null);
   // 审计数据加载状态。
   const [loadingAudit, setLoadingAudit] = useState(false);
   // 正在处理的待审规则 id。
   const [reviewBusyId, setReviewBusyId] = useState(null);
-  // traceId 时间线查询输入。
+  // 手动按 ID 查询（默认折叠）。
+  const [traceQueryOpen, setTraceQueryOpen] = useState(false);
+  // traceId 查询输入。
   const [traceIdInput, setTraceIdInput] = useState("");
   // traceId 时间线结果。
   const [traceData, setTraceData] = useState(null);
   // traceId 时间线加载状态。
   const [loadingTrace, setLoadingTrace] = useState(false);
+  // 最近请求列表（进程内 prefilterTrace）。
+  const [recentTraces, setRecentTraces] = useState([]);
+  // 最近请求加载状态。
+  const [loadingTraces, setLoadingTraces] = useState(false);
+  // 展开查看明细的最近请求 id。
+  const [expandedTraceId, setExpandedTraceId] = useState(null);
+  // 复制反馈。
+  const { copied, copy } = useCopyToClipboard();
 
   // 分析记录页签：列表、过滤条件与加载状态。
   const [analysisRecords, setAnalysisRecords] = useState([]);
@@ -157,6 +219,12 @@ export default function RuleEngineClient() {
     // 清理定时器。
     return () => clearTimeout(timer);
   }, [tab, loadAudit]);
+
+  // 首次加载审计汇总，供页签徽标显示待审数。
+  useEffect(() => {
+    const timer = setTimeout(() => loadAudit(), 0);
+    return () => clearTimeout(timer);
+  }, [loadAudit]);
 
   // 加载分析记录，支持按来源/结果/签名/job 过滤。
   const loadAnalysisRecords = useCallback(() => {
@@ -232,93 +300,11 @@ export default function RuleEngineClient() {
     };
   }, []);
 
-  // 轮询当前冷启动任务状态，完成后刷新规则列表。
-  useEffect(() => {
-    // 无活动任务时不轮询。
-    if (!activeJobId) return undefined;
-    // 停止标记，避免卸载后继续更新。
-    let stopped = false;
-    let timer = null;
-    // 轮询函数。
-    const poll = () => {
-      // 查询任务详情。
-      fetch(`/api/optimizer/rules/jobs?jobId=${encodeURIComponent(activeJobId)}`)
-        .then((response) => response.json())
-        .then((data) => {
-          // 已停止时忽略结果。
-          if (stopped) return;
-          // 更新任务。
-          if (data.job) setJob(data.job);
-          // 仍在运行则继续轮询。
-          if (data.job && data.job.status === "running") {
-            timer = setTimeout(poll, 1500);
-          } else if (data.job) {
-            // 结束：停止轮询并刷新规则列表。
-            setActiveJobId(null);
-            setMessage(data.job.status === "completed" ? translate("Analysis task completed") : translate("Analysis task failed"));
-            loadRules();
-          } else {
-            // 任务不存在时停止。
-            setActiveJobId(null);
-          }
-        })
-        .catch(() => {
-          // 网络异常稍后重试。
-          if (!stopped) timer = setTimeout(poll, 2500);
-        });
-    };
-    // 启动第一次轮询。
-    poll();
-    // 清理定时器。
-    return () => {
-      stopped = true;
-      if (timer) clearTimeout(timer);
-    };
-  }, [activeJobId, loadRules]);
-
-  // 设置活动 job。
-  const setJobIdAndClear = (jobId) => {
-    // 记录任务并开始轮询。
-    setActiveJobId(jobId);
-  };
-
-  // 启动冷启动 job。
-  const startJob = () => {
-    // 防止重复点击。
-    if (starting) return;
-    setStarting(true);
-    setMessage("");
-    // 解析供应商过滤（逗号分隔）。
-    const providers = providersInput.split(",").map((item) => item.trim()).filter(Boolean);
-    // 构造请求体。
-    const body = { ...rangeToBody(range), enableAi, ...(providers.length ? { providers } : {}) };
-    // 提交创建任务请求。
-    fetch("/api/optimizer/rules/jobs", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) })
-      .then((response) => response.json().then((data) => ({ ok: response.ok, data })))
-      .then(({ ok, data }) => {
-        // 成功后开始轮询。
-        if (ok && data.jobId) {
-          setJobIdAndClear(data.jobId);
-          setMessage(translate("Analysis task started"));
-        } else {
-          setMessage(data.error || translate("Failed to start analysis"));
-        }
-      })
-      .catch(() => setMessage(translate("Failed to start analysis")))
-      .finally(() => setStarting(false));
-  };
-
-  // 展开/收起规则详情并加载事件。
-  const toggleRuleDetail = (ruleId) => {
-    // 已展开则收起。
-    if (expandedRuleId === ruleId) {
-      setExpandedRuleId(null);
-      setRuleDetail(null);
-      return;
-    }
-    // 展开并请求详情。
-    setExpandedRuleId(ruleId);
+  // 打开规则详情弹窗并加载生命周期事件。
+  const openRuleDetail = (ruleId) => {
+    setDetailRuleId(ruleId);
     setRuleDetail(null);
+    setDetailLoading(true);
     fetch(`/api/optimizer/rules/${encodeURIComponent(ruleId)}`)
       .then((response) => response.json())
       .then((data) => {
@@ -326,49 +312,123 @@ export default function RuleEngineClient() {
         if (data.rule) setRuleDetail(data);
         else setMessage(data.error || translate("Failed to load rule details"));
       })
-      .catch(() => setMessage(translate("Failed to load rule details")));
+      .catch(() => setMessage(translate("Failed to load rule details")))
+      .finally(() => setDetailLoading(false));
   };
 
-  // 手动归档规则。
-  const archiveRule = (ruleId) => {
-    // 发送归档请求。
+  // 关闭详情弹窗。
+  const closeRuleDetail = () => {
+    setDetailRuleId(null);
+    setRuleDetail(null);
+    setDetailLoading(false);
+  };
+
+  // 归档规则：二次确认后提交。
+  const confirmArchiveRule = () => {
+    const ruleId = archiveTarget;
+    if (!ruleId || archiveBusy) return;
+    setArchiveBusy(true);
     fetch(`/api/optimizer/rules/${encodeURIComponent(ruleId)}`, { method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ status: "archived", reason: "manual" }) })
       .then((response) => response.json().then((data) => ({ ok: response.ok, data })))
       .then(({ ok, data }) => {
-        // 成功提示并刷新。
         if (ok && data.ok) {
           setMessage(translate("Rule archived"));
-          setExpandedRuleId(null);
+          setArchiveTarget(null);
+          closeRuleDetail();
           loadRules();
+          loadAudit();
         } else {
           setMessage(data.error || translate("Failed to archive rule"));
         }
       })
-      .catch(() => setMessage(translate("Failed to archive rule")));
+      .catch(() => setMessage(translate("Failed to archive rule")))
+      .finally(() => setArchiveBusy(false));
   };
 
-  // 查询 traceId 时间线（错误事件 + 相关日志行）。
-  const loadTrace = () => {
-    // 去除首尾空白。
-    const traceId = String(traceIdInput || "").trim();
-    // 空值提示。
-    if (!traceId) {
+  // 按 traceId 查询时间线（错误事件 + 相关日志行）。
+  const loadTraceById = (traceId) => {
+    const id = String(traceId || "").trim();
+    if (!id) {
       setMessage(translate("traceId is required"));
       return;
     }
     setLoadingTrace(true);
     setTraceData(null);
-    // 请求时间线接口。
-    fetch(`/api/optimizer/rules/trace?traceId=${encodeURIComponent(traceId)}`)
+    fetch(`/api/optimizer/rules/trace?traceId=${encodeURIComponent(id)}`)
       .then((response) => response.json().then((data) => ({ ok: response.ok, data })))
       .then(({ ok, data }) => {
-        // 写入结果或错误提示。
         if (ok && data.ok) setTraceData(data);
         else setMessage(data.error || translate("Failed to load trace timeline"));
       })
       .catch(() => setMessage(translate("Failed to load trace timeline")))
       .finally(() => setLoadingTrace(false));
   };
+
+  // 手动输入查询。
+  const loadTrace = () => loadTraceById(traceIdInput);
+
+  // 最近请求列表：只读 prefilterTrace 进程内环形缓冲。
+  const loadRecentTraces = useCallback(() => {
+    setLoadingTraces(true);
+    fetch("/api/optimizer/rules/traces?limit=50")
+      .then((response) => response.json())
+      .then((data) => {
+        setRecentTraces(Array.isArray(data.traces) ? data.traces : []);
+        if (data.error) setMessage(data.error);
+      })
+      .catch(() => setMessage(translate("Failed to load recent requests")))
+      .finally(() => setLoadingTraces(false));
+  }, []);
+
+  // 切到请求追踪页签时加载最近请求。
+  useEffect(() => {
+    if (tab !== "trace") return undefined;
+    const timer = setTimeout(() => loadRecentTraces(), 0);
+    return () => clearTimeout(timer);
+  }, [tab, loadRecentTraces]);
+
+  // 外部传入 traceId（控制台日志或分析记录）时直接定位追踪详情。
+  useEffect(() => {
+    if (!initialTraceId) return undefined;
+    // 下一次事件循环再切换，避免在 effect 内同步 setState 触发级联渲染。
+    const timer = setTimeout(() => {
+      setTab("trace");
+      setTraceIdInput(initialTraceId);
+      loadTraceById(initialTraceId);
+    }, 0);
+    return () => clearTimeout(timer);
+  }, [initialTraceId]);
+
+  // 从分析记录跳转追踪。
+  const openTrace = (traceId) => {
+    setTab("trace");
+    setTraceIdInput(traceId);
+    loadTraceById(traceId);
+  };
+
+  // 把错误事件与日志按时间合并成竖向时间线。
+  const traceTimeline = useMemo(() => {
+    if (!traceData) return [];
+    // 把 HH:MM:SS 转成当天秒数，用于与事件时间比较。
+    const secondsOf = (value) => {
+      const match = String(value || "").match(/(\d{2}):(\d{2}):(\d{2})/);
+      return match ? Number(match[1]) * 3600 + Number(match[2]) * 60 + Number(match[3]) : null;
+    };
+    const items = [];
+    (traceData.events || []).forEach((event) => {
+      const date = new Date(event.createdAt);
+      items.push({
+        kind: "event",
+        order: Number.isNaN(date.getTime()) ? 0 : date.getHours() * 3600 + date.getMinutes() * 60 + date.getSeconds(),
+        time: Number.isNaN(date.getTime()) ? "" : event.createdAt,
+        event,
+      });
+    });
+    (traceData.logs || []).forEach((log, index) => {
+      items.push({ kind: "log", order: secondsOf(log.raw) ?? Number.MAX_SAFE_INTEGER - index, time: String(log.raw || "").match(/\d{2}:\d{2}:\d{2}/)?.[0] || "", log });
+    });
+    return items.sort((left, right) => left.order - right.order);
+  }, [traceData]);
 
   // 计算 TTL 剩余文本。
   const formatRemaining = (rule) => {
@@ -395,35 +455,38 @@ export default function RuleEngineClient() {
   // 格式化 JSON 展示。
   const pretty = (value) => JSON.stringify(value ?? null, null, 2);
 
-  // 任务统计信息（未知签名与 cooldown 校准）。
-  const stats = job?.stats || null;
-
   // 渲染页面主体。
   return (
     <div className="space-y-4">
-      {/* 顶部标题：规则引擎已是智能路由页签，不再提供返回入口 */}
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        <div>
-          <h1 className="text-lg font-semibold text-text-main">{translate("Rule Engine")}</h1>
-          <p className="text-xs text-text-muted">{translate("Real-time rule matching, manual history analysis and rule lifecycle management.")}</p>
-        </div>
-      </div>
-
       {/* 操作提示条 */}
       {message ? <div className="rounded-lg border border-border-subtle bg-surface-2/60 px-3 py-2 text-xs text-text-muted">{message}</div> : null}
 
-      {/* Tab 切换 */}
-      <div className="flex gap-2">
-        <Button size="sm" variant={tab === "rules" ? "primary" : "outline"} onClick={() => setTab("rules")}>{translate("Rules")}</Button>
-        <Button size="sm" variant={tab === "history" ? "primary" : "outline"} onClick={() => setTab("history")}>{translate("History Analysis")}</Button>
-        <Button size="sm" variant={tab === "audit" ? "primary" : "outline"} onClick={() => setTab("audit")}>{translate("Audit & Review")}</Button>
-        <Button size="sm" variant={tab === "trace" ? "primary" : "outline"} onClick={() => setTab("trace")}>{translate("Trace Timeline")}</Button>
-        <Button size="sm" variant={tab === "records" ? "primary" : "outline"} onClick={() => setTab("records")}>{translate("Analysis Records")}</Button>
+      {/* 子页签：与智能路由顶部 tab 使用同一分段控件样式 */}
+      <div role="tablist" aria-label={translate("Rule engine sections")} className="flex w-full items-center gap-1 overflow-x-auto rounded-[12px] bg-surface-2 p-1 custom-scrollbar sm:w-fit">
+        {TABS.map((item) => {
+          const active = tab === item.value;
+          // 规则页签显示规则数，审计页签显示待审数。
+          const count = item.value === "rules" ? rules.length : item.value === "audit" ? (Number(auditData?.totals?.pendingReview) || 0) : 0;
+          return (
+            <button
+              key={item.value}
+              type="button"
+              role="tab"
+              aria-selected={active}
+              onClick={() => setTab(item.value)}
+              className={`flex h-9 shrink-0 items-center gap-1.5 rounded-[9px] px-3 text-xs font-medium transition-all ${active ? "bg-surface text-text-main shadow-sm" : "text-text-muted hover:text-text-main"}`}
+            >
+              <span className="material-symbols-outlined text-[16px]">{item.icon}</span>
+              {translate(item.label)}
+              {count ? <Badge variant={active ? "primary" : "default"} size="xs">{count}</Badge> : null}
+            </button>
+          );
+        })}
       </div>
 
       {/* 规则列表 tab */}
       {tab === "rules" ? (
-        <section className="rounded-xl border border-border-subtle bg-surface-2/40 p-3">
+        <Panel>
           <div className="flex flex-wrap items-center gap-2">
             <span className="text-xs text-text-muted">{translate("Status filter")}</span>
             <select className={inputClassName} value={statusFilter} onChange={(event) => setStatusFilter(event.target.value)}>
@@ -433,180 +496,61 @@ export default function RuleEngineClient() {
             </select>
             <Button size="sm" variant="outline" onClick={loadRules} loading={loadingRules}>{translate("Refresh")}</Button>
           </div>
+          {/* 归档说明常驻，避免用户误以为归档只是换个筛选条件。 */}
+          <p className="mt-2 text-[11px] leading-5 text-text-muted">
+            {translate("Archive = disable this rule and remove its effect on ordering; the record is kept for auditing, and after a manual archive the same error type will not be rebuilt automatically for 7 days.")}
+          </p>
 
           {/* 规则表格 */}
-          <div className="mt-3 overflow-x-auto">
-            <table className="w-full text-left text-xs text-text-main">
-              <thead className="text-text-muted">
+          <div className="mt-3 overflow-x-auto custom-scrollbar">
+            <table className="w-full min-w-[1200px] text-left text-xs text-text-main">
+              <thead className="sticky top-0 bg-surface text-text-muted">
                 <tr>
-                  <th className="px-2 py-1">{translate("Provider")}</th>
-                  <th className="px-2 py-1">{translate("Category")}</th>
-                  <th className="px-2 py-1">{translate("Action")}</th>
-                  <th className="px-2 py-1">{translate("Source")}</th>
-                  <th className="px-2 py-1">{translate("Status")}</th>
-                  <th className="px-2 py-1">{translate("Hits")}</th>
-                  <th className="px-2 py-1">{translate("False positive rate")}</th>
-                  <th className="px-2 py-1">{translate("TTL remaining")}</th>
-                  <th className="px-2 py-1">{translate("Last hit")}</th>
-                  <th className="px-2 py-1">{translate("Actions")}</th>
+                  <th className={TH_CLASS}>{translate("Provider")}</th>
+                  <th className={TH_CLASS}>{translate("Category")}</th>
+                  <th className={TH_CLASS}>{translate("Action")}</th>
+                  <th className={TH_CLASS}>{translate("Source")}</th>
+                  <th className={TH_CLASS}>{translate("Status")}</th>
+                  <th className={TH_CLASS}>{translate("Hits")}</th>
+                  <th className={TH_CLASS}>{translate("False positive rate")}</th>
+                  <th className={TH_CLASS}>{translate("TTL remaining")}</th>
+                  <th className={TH_CLASS}>{translate("Last hit")}</th>
+                  <th className={TH_CLASS}>{translate("Actions")}</th>
                 </tr>
               </thead>
               <tbody>
                 {rules.length === 0 ? (
-                  <tr><td colSpan={10} className="px-2 py-4 text-center text-text-muted">{loadingRules ? translate("Loading…") : translate("No rules found")}</td></tr>
+                  <tr><td colSpan={10} className="px-3 py-6 text-center text-text-muted">{loadingRules ? translate("Loading…") : translate("No rules found")}</td></tr>
                 ) : rules.map((rule) => (
-                  <tr key={rule.ruleId} className="border-t border-border-subtle/50 align-top">
-                    <td className="px-2 py-1">{rule.provider || "-"}</td>
-                    <td className="px-2 py-1">{rule.category || "-"}</td>
-                    <td className="px-2 py-1">{rule.action || "-"}</td>
-                    <td className="px-2 py-1">{rule.source || "-"}</td>
-                    <td className="px-2 py-1">{translate(rule.status || "-")}</td>
-                    <td className="px-2 py-1">{rule.hitCount ?? 0}</td>
-                    <td className="px-2 py-1">{rule.hitCount > 0 ? `${Math.round(((rule.falsePositiveCount || 0) / rule.hitCount) * 100)}%` : "0%"}</td>
-                    <td className="px-2 py-1">{formatRemaining(rule)}</td>
-                    <td className="px-2 py-1">{rule.lastHitAt || "-"}</td>
-                    <td className="px-2 py-1">
-                      <div className="flex gap-1">
-                        <Button size="xs" variant="outline" onClick={() => toggleRuleDetail(rule.ruleId)}>{translate("Rule details")}</Button>
+                  <tr key={rule.ruleId} className={ROW_CLASS}>
+                    <td className={TD_CLASS}>{rule.provider || "-"}</td>
+                    <td className={TD_CLASS}>{rule.category || "-"}</td>
+                    <td className={TD_CLASS}>{rule.action || "-"}</td>
+                    <td className={TD_CLASS}>{rule.source || "-"}</td>
+                    <td className={TD_CLASS}><StatusBadge status={rule.status} /></td>
+                    <td className={TD_CLASS}>{rule.hitCount ?? 0}</td>
+                    <td className={TD_CLASS}>{rule.hitCount > 0 ? `${Math.round(((rule.falsePositiveCount || 0) / rule.hitCount) * 100)}%` : "0%"}</td>
+                    <td className={TD_CLASS}>{formatRemaining(rule)}</td>
+                    <td className={TD_CLASS}>{formatTime(rule.lastHitAt)}</td>
+                    <td className={TD_CLASS}>
+                      <div className="flex items-center gap-1">
+                        <Button size="xs" variant="ghost" onClick={() => openRuleDetail(rule.ruleId)}>{translate("Rule details")}</Button>
                         {rule.status !== "archived" ? (
-                          <Button size="xs" variant="danger" onClick={() => archiveRule(rule.ruleId)}>{translate("Archive")}</Button>
+                          <Tooltip text={translate("Disable and remove from the active list; this cannot be undone.")}>
+                            <Button size="xs" variant="outline" className="border-red-500/30 text-red-600 hover:bg-red-500/10" onClick={() => setArchiveTarget(rule.ruleId)}>{translate("Archive")}</Button>
+                          </Tooltip>
                         ) : null}
                       </div>
                     </td>
-                    {/* 展开详情行 */}
-                    {expandedRuleId === rule.ruleId ? (
-                      <td colSpan={10} className="px-2 pb-2">
-                        {ruleDetail ? (
-                          <div className="space-y-2 rounded-lg border border-border-subtle bg-surface-1 p-2">
-                            {/* 生命周期只读状态机：展示当前状态、到达时间与允许迁移 */}
-                            {(() => {
-                              // 计算只读状态机视图。
-                              const lifecycle = buildRuleLifecycleView(ruleDetail.rule || {}, ruleDetail.events || []);
-                              // 渲染状态流。
-                              return (
-                                <div>
-                                  <div className="text-xs font-medium text-text-muted">{translate("Lifecycle state machine")}</div>
-                                  <div className="mt-1 flex flex-wrap items-center gap-1 text-[11px]">
-                                    {lifecycle.states.map((item, index) => (
-                                      <span key={item.state} className="flex items-center gap-1">
-                                        {index > 0 ? <span className="text-text-muted">→</span> : null}
-                                        <span className={`rounded border px-1.5 py-0.5 ${item.current ? "border-brand-500 bg-brand-500/10 font-medium text-text-main" : item.reached ? "border-border-subtle bg-surface-2 text-text-main" : "border-border-subtle/60 text-text-muted"}`}>
-                                          {translate(item.state)}
-                                          {item.timestamp ? <span className="ml-1 text-text-muted">{item.timestamp}</span> : null}
-                                        </span>
-                                      </span>
-                                    ))}
-                                  </div>
-                                  <div className="mt-1 text-[11px] text-text-muted">
-                                    {translate("Allowed transitions")}: {lifecycle.transitions.length ? lifecycle.transitions.map((item) => `${item.to}(${item.trigger})`).join(" / ") : translate("None")}
-                                  </div>
-                                </div>
-                              );
-                            })()}
-                            <div className="grid gap-2 md:grid-cols-3">
-                              <div>
-                                <div className="font-medium text-text-muted">{translate("Match conditions")}</div>
-                                <pre className="max-h-40 overflow-auto text-[11px]">{pretty(ruleDetail.rule?.match)}</pre>
-                              </div>
-                              <div>
-                                <div className="font-medium text-text-muted">{translate("Extract config")}</div>
-                                <pre className="max-h-40 overflow-auto text-[11px]">{pretty(ruleDetail.rule?.extract)}</pre>
-                              </div>
-                              <div>
-                                <div className="font-medium text-text-muted">{translate("Decay config")}</div>
-                                <pre className="max-h-40 overflow-auto text-[11px]">{pretty(ruleDetail.rule?.decay)}</pre>
-                              </div>
-                            </div>
-                            <div>
-                              <div className="font-medium text-text-muted">{translate("Lifecycle events")}</div>
-                              <ul className="max-h-40 space-y-1 overflow-auto text-[11px]">
-                                {(ruleDetail.events || []).map((event) => (
-                                  <li key={event.id}>{event.createdAt} · {event.eventType} · {JSON.stringify(event.payload)}</li>
-                                ))}
-                              </ul>
-                            </div>
-                          </div>
-                        ) : (
-                          <div className="text-text-muted">{translate("Loading…")}</div>
-                        )}
-                      </td>
-                    ) : null}
                   </tr>
                 ))}
               </tbody>
             </table>
           </div>
-        </section>
-      ) : tab === "history" ? (
-        /* 手动历史分析 tab：唯一的历史日志入口，不产出待确认候选 */
-        <section className="space-y-3 rounded-xl border border-border-subtle bg-surface-2/40 p-3">
-          {/* 范围与 AI 开关 */}
-          <div className="flex flex-wrap items-end gap-3">
-            <div className="flex flex-col gap-1">
-              <span className="text-xs text-text-muted">{translate("Analyze Range")}</span>
-              <select className={inputClassName} value={range} onChange={(event) => setRange(event.target.value)}>
-                {RANGES.map((item) => (
-                  <option key={item.value} value={item.value}>{translate(item.label)}</option>
-                ))}
-              </select>
-            </div>
-            <div className="flex flex-col gap-1">
-              <span className="text-xs text-text-muted">{translate("Providers (comma separated, optional)")}</span>
-              <input className={`${inputClassName} w-64`} value={providersInput} onChange={(event) => setProvidersInput(event.target.value)} placeholder="loomy, qoder-cn" />
-            </div>
-            <div className="flex items-center gap-2 pb-2">
-              <Toggle checked={enableAi} onChange={setEnableAi} />
-              <span className="text-xs text-text-muted">{translate("Enable AI induction for unknown signatures")}</span>
-            </div>
-            <Button size="sm" variant="primary" loading={starting} onClick={startJob} className="mb-0.5">
-              {starting ? translate("Starting analysis…") : translate("Start Rule Analysis")}
-            </Button>
-          </div>
-
-          {/* 任务状态与统计 */}
-          {job ? (
-            <div className="rounded-lg border border-border-subtle bg-surface-1 p-2 text-xs text-text-muted">
-              <div>{translate("Status")}: {translate(job.status || "-")}</div>
-              {stats ? (
-                <div className="mt-1 flex flex-wrap gap-3">
-                  <span>{translate("Total events")}: {stats.totalEvents ?? 0}</span>
-                  <span>{translate("Distinct signatures")}: {stats.distinctSignatures ?? 0}</span>
-                  <span>{translate("Template rules")}: {stats.templateRules ?? 0}</span>
-                  <span>{translate("AI rules")}: {stats.aiRules ?? 0}</span>
-                  <span>{translate("Cooldown rules")}: {stats.cooldownRules ?? 0}</span>
-                  <span>{translate("Rejected")}: {stats.rejected ?? 0}</span>
-                </div>
-              ) : null}
-            </div>
-          ) : null}
-
-          {/* 范围外未覆盖签名提示 */}
-          {stats?.unknownSignatures?.length ? (
-            <div className="rounded-lg border border-border-subtle bg-surface-1 p-2">
-              <div className="text-xs font-medium text-text-muted">{translate("Unknown signatures not covered by templates or AI")}</div>
-              <ul className="mt-1 max-h-40 space-y-1 overflow-auto text-[11px] text-text-main">
-                {stats.unknownSignatures.slice(0, 50).map((item) => (
-                  <li key={item.signature}>{item.provider} · {item.count} · {item.signature}</li>
-                ))}
-              </ul>
-            </div>
-          ) : null}
-
-          {/* 慢性限流校准提示 */}
-          {stats?.cooldownCalibrations?.length ? (
-            <div className="rounded-lg border border-border-subtle bg-surface-1 p-2">
-              <div className="text-xs font-medium text-text-muted">{translate("Chronic rate-limit cooldown calibration")}</div>
-              <ul className="mt-1 space-y-1 text-[11px] text-text-main">
-                {stats.cooldownCalibrations.map((item) => (
-                  <li key={`${item.provider}-${item.category}`}>{item.provider} · {item.category} · baseSeconds={item.baseSeconds}</li>
-                ))}
-              </ul>
-            </div>
-          ) : null}
-        </section>
+        </Panel>
       ) : tab === "audit" ? (
         /* 审计与待审队列 tab */
-        <section className="space-y-3 rounded-xl border border-border-subtle bg-surface-2/40 p-3">
+        <section className="space-y-3 rounded-2xl border border-border bg-surface p-4 shadow-sm sm:p-5">
           <div className="flex items-center gap-2">
             <Button size="sm" variant="outline" loading={loadingAudit} onClick={loadAudit}>{translate("Refresh")}</Button>
             {auditData?.generatedAt ? <span className="text-xs text-text-muted">{auditData.generatedAt}</span> : null}
@@ -629,25 +573,25 @@ export default function RuleEngineClient() {
               <table className="w-full text-left text-xs text-text-main">
                 <thead className="text-text-muted">
                   <tr>
-                    <th className="px-2 py-1">{translate("Provider")}</th>
-                    <th className="px-2 py-1">{translate("Category")}</th>
-                    <th className="px-2 py-1">{translate("Action")}</th>
-                    <th className="px-2 py-1">{translate("Match conditions")}</th>
-                    <th className="px-2 py-1">{translate("Source")}</th>
-                    <th className="px-2 py-1">{translate("Actions")}</th>
+                    <th className={TH_CLASS}>{translate("Provider")}</th>
+                    <th className={TH_CLASS}>{translate("Category")}</th>
+                    <th className={TH_CLASS}>{translate("Action")}</th>
+                    <th className={TH_CLASS}>{translate("Match conditions")}</th>
+                    <th className={TH_CLASS}>{translate("Source")}</th>
+                    <th className={TH_CLASS}>{translate("Actions")}</th>
                   </tr>
                 </thead>
                 <tbody>
                   {(auditData?.reviewQueue || []).length === 0 ? (
                     <tr><td colSpan={6} className="px-2 py-3 text-center text-text-muted">{loadingAudit ? translate("Loading…") : translate("No pending review rules")}</td></tr>
                   ) : auditData.reviewQueue.map((rule) => (
-                    <tr key={rule.ruleId} className="border-t border-border-subtle/50">
-                      <td className="px-2 py-1">{rule.provider || "-"}</td>
-                      <td className="px-2 py-1">{rule.category || "-"}</td>
-                      <td className="px-2 py-1">{rule.action || "-"}</td>
-                      <td className="px-2 py-1"><code className="text-[11px]">{JSON.stringify(rule.match)}</code></td>
-                      <td className="px-2 py-1">{rule.source || "-"}</td>
-                      <td className="px-2 py-1">
+                    <tr key={rule.ruleId} className={ROW_CLASS}>
+                      <td className={TD_CLASS}>{rule.provider || "-"}</td>
+                      <td className={TD_CLASS}>{rule.category || "-"}</td>
+                      <td className={TD_CLASS}>{rule.action || "-"}</td>
+                      <td className={TD_CLASS}><code className="text-[11px]">{JSON.stringify(rule.match)}</code></td>
+                      <td className={TD_CLASS}>{rule.source || "-"}</td>
+                      <td className={TD_CLASS}>
                         <div className="flex gap-1">
                           <Button size="xs" variant="primary" loading={reviewBusyId === rule.ruleId} onClick={() => reviewRule(rule.ruleId, "active")}>{translate("Approve")}</Button>
                           <Button size="xs" variant="danger" loading={reviewBusyId === rule.ruleId} onClick={() => reviewRule(rule.ruleId, "archived")}>{translate("Reject")}</Button>
@@ -667,29 +611,29 @@ export default function RuleEngineClient() {
               <table className="w-full text-left text-xs text-text-main">
                 <thead className="text-text-muted">
                   <tr>
-                    <th className="px-2 py-1">{translate("Provider")}</th>
-                    <th className="px-2 py-1">{translate("Category")}</th>
-                    <th className="px-2 py-1">{translate("Action")}</th>
-                    <th className="px-2 py-1">{translate("Status")}</th>
-                    <th className="px-2 py-1">{translate("Hits")}</th>
-                    <th className="px-2 py-1">{translate("False positives")}</th>
-                    <th className="px-2 py-1">{translate("False positive rate")}</th>
-                    <th className="px-2 py-1">{translate("Last hit")}</th>
+                    <th className={TH_CLASS}>{translate("Provider")}</th>
+                    <th className={TH_CLASS}>{translate("Category")}</th>
+                    <th className={TH_CLASS}>{translate("Action")}</th>
+                    <th className={TH_CLASS}>{translate("Status")}</th>
+                    <th className={TH_CLASS}>{translate("Hits")}</th>
+                    <th className={TH_CLASS}>{translate("False positives")}</th>
+                    <th className={TH_CLASS}>{translate("False positive rate")}</th>
+                    <th className={TH_CLASS}>{translate("Last hit")}</th>
                   </tr>
                 </thead>
                 <tbody>
                   {(auditData?.topHits || []).length === 0 ? (
                     <tr><td colSpan={8} className="px-2 py-3 text-center text-text-muted">{loadingAudit ? translate("Loading…") : translate("No rules found")}</td></tr>
                   ) : auditData.topHits.map((rule) => (
-                    <tr key={rule.ruleId} className="border-t border-border-subtle/50">
-                      <td className="px-2 py-1">{rule.provider || "-"}</td>
-                      <td className="px-2 py-1">{rule.category || "-"}</td>
-                      <td className="px-2 py-1">{rule.action || "-"}</td>
-                      <td className="px-2 py-1">{translate(rule.status || "-")}</td>
-                      <td className="px-2 py-1">{rule.hitCount ?? 0}</td>
-                      <td className="px-2 py-1">{rule.falsePositiveCount ?? 0}</td>
-                      <td className="px-2 py-1">{Math.round((rule.falsePositiveRate || 0) * 100)}%</td>
-                      <td className="px-2 py-1">{rule.lastHitAt || "-"}</td>
+                    <tr key={rule.ruleId} className={ROW_CLASS}>
+                      <td className={TD_CLASS}>{rule.provider || "-"}</td>
+                      <td className={TD_CLASS}>{rule.category || "-"}</td>
+                      <td className={TD_CLASS}>{rule.action || "-"}</td>
+                      <td className={TD_CLASS}>{translate(rule.status || "-")}</td>
+                      <td className={TD_CLASS}>{rule.hitCount ?? 0}</td>
+                      <td className={TD_CLASS}>{rule.falsePositiveCount ?? 0}</td>
+                      <td className={TD_CLASS}>{Math.round((rule.falsePositiveRate || 0) * 100)}%</td>
+                      <td className={TD_CLASS}>{rule.lastHitAt || "-"}</td>
                     </tr>
                   ))}
                 </tbody>
@@ -707,21 +651,21 @@ export default function RuleEngineClient() {
                 <table className="w-full text-left text-[11px] text-text-main">
                   <thead className="sticky top-0 bg-surface-2 text-text-muted">
                     <tr>
-                      <th className="px-2 py-1">{translate("Signature")}</th>
-                      <th className="px-2 py-1">{translate("Provider")}</th>
-                      <th className="px-2 py-1">{translate("Count")}</th>
-                      <th className="px-2 py-1">{translate("Queue status")}</th>
-                      <th className="px-2 py-1">{translate("Last seen")}</th>
+                      <th className={TH_CLASS}>{translate("Signature")}</th>
+                      <th className={TH_CLASS}>{translate("Provider")}</th>
+                      <th className={TH_CLASS}>{translate("Count")}</th>
+                      <th className={TH_CLASS}>{translate("Queue status")}</th>
+                      <th className={TH_CLASS}>{translate("Last seen")}</th>
                     </tr>
                   </thead>
                   <tbody>
                     {auditData.unknownSignatures.map((item) => (
-                      <tr key={item.signature} className="border-t border-border-subtle/50">
+                      <tr key={item.signature} className={ROW_CLASS}>
                         <td className="px-2 py-1 font-mono">{item.signature}</td>
-                        <td className="px-2 py-1">{item.provider || "-"}</td>
-                        <td className="px-2 py-1">{item.count ?? 0}</td>
-                        <td className="px-2 py-1">{item.queueStatus || "-"}</td>
-                        <td className="px-2 py-1">{item.lastSeen || "-"}</td>
+                        <td className={TD_CLASS}>{item.provider || "-"}</td>
+                        <td className={TD_CLASS}>{item.count ?? 0}</td>
+                        <td className={TD_CLASS}>{item.queueStatus || "-"}</td>
+                        <td className={TD_CLASS}>{item.lastSeen || "-"}</td>
                       </tr>
                     ))}
                   </tbody>
@@ -732,7 +676,7 @@ export default function RuleEngineClient() {
         </section>
       ) : tab === "records" ? (
         /* 分析记录 tab：逐条日志是否分析、结果与原因 */
-        <section className="space-y-3 rounded-xl border border-border-subtle bg-surface-2/40 p-3">
+        <section className="space-y-3 rounded-2xl border border-border bg-surface p-4 shadow-sm sm:p-5">
           {/* 过滤条件 */}
           <div className="flex flex-wrap items-center gap-2">
             <select className={inputClassName} value={recordFilters.source} onChange={(event) => setRecordFilters((prev) => ({ ...prev, source: event.target.value }))}>
@@ -751,20 +695,20 @@ export default function RuleEngineClient() {
             <table className="w-full text-left text-xs text-text-main">
               <thead className="text-text-muted">
                 <tr>
-                  <th className="px-2 py-1">{translate("Time")}</th>
-                  <th className="px-2 py-1">{translate("Source")}</th>
-                  <th className="px-2 py-1">{translate("Stage")}</th>
-                  <th className="px-2 py-1">{translate("Result")}</th>
-                  <th className="px-2 py-1">{translate("Provider")}</th>
-                  <th className="px-2 py-1">{translate("Model")}</th>
-                  <th className="px-2 py-1">{translate("Status")}</th>
-                  <th className="px-2 py-1">{translate("Signature")}</th>
-                  <th className="px-2 py-1">ruleId</th>
-                  <th className="px-2 py-1">{translate("Reason")}</th>
-                  <th className="px-2 py-1">{translate("Target")}</th>
-                  <th className="px-2 py-1">{translate("Hit model")}</th>
-                  <th className="px-2 py-1">{translate("Total tokens")}</th>
-                  <th className="px-2 py-1">{translate("Attempt details")}</th>
+                  <th className={TH_CLASS}>{translate("Time")}</th>
+                  <th className={TH_CLASS}>{translate("Source")}</th>
+                  <th className={TH_CLASS}>{translate("Stage")}</th>
+                  <th className={TH_CLASS}>{translate("Result")}</th>
+                  <th className={TH_CLASS}>{translate("Provider")}</th>
+                  <th className={TH_CLASS}>{translate("Model")}</th>
+                  <th className={TH_CLASS}>{translate("Status")}</th>
+                  <th className={TH_CLASS}>{translate("Signature")}</th>
+                  <th className={TH_CLASS}>ruleId</th>
+                  <th className={TH_CLASS}>{translate("Reason")}</th>
+                  <th className={TH_CLASS}>{translate("Target")}</th>
+                  <th className={TH_CLASS}>{translate("Hit model")}</th>
+                  <th className={TH_CLASS}>{translate("Total tokens")}</th>
+                  <th className={TH_CLASS}>{translate("Attempt details")}</th>
                 </tr>
               </thead>
               <tbody>
@@ -777,19 +721,26 @@ export default function RuleEngineClient() {
                       onClick={() => setExpandedRecordId((current) => (current === record.id ? null : record.id))}
                     >
                       <td className="px-2 py-1 whitespace-nowrap">{record.createdAt || "-"}</td>
-                      <td className="px-2 py-1">{record.source || "-"}</td>
-                      <td className="px-2 py-1">{record.stage || "-"}</td>
-                      <td className="px-2 py-1">{record.result || "-"}</td>
-                      <td className="px-2 py-1">{record.provider || "-"}</td>
-                      <td className="px-2 py-1">{record.model || "-"}</td>
-                      <td className="px-2 py-1">{record.statusCode ?? "-"}</td>
+                      <td className={TD_CLASS}>{record.source || "-"}</td>
+                      <td className={TD_CLASS}>{record.stage || "-"}</td>
+                      <td className={TD_CLASS}>{record.result || "-"}</td>
+                      <td className={TD_CLASS}>{record.provider || "-"}</td>
+                      <td className={TD_CLASS}>{record.model || "-"}</td>
+                      <td className={TD_CLASS}>{record.statusCode ?? "-"}</td>
                       <td className="px-2 py-1 font-mono text-[11px] break-all max-w-[22rem]">{record.signature || "-"}</td>
                       <td className="px-2 py-1 font-mono text-[11px]">{record.ruleId || "-"}</td>
                       <td className="px-2 py-1 text-text-muted">{record.reason || "-"}</td>
                       <td className="px-2 py-1 font-mono text-[11px]">{record.aiTarget || "-"}</td>
                       <td className="px-2 py-1 font-mono text-[11px]">{record.aiModel || "-"}</td>
-                      <td className="px-2 py-1">{(Number(record.promptTokens) || 0) + (Number(record.completionTokens) || 0) || "-"}</td>
-                      <td className="px-2 py-1">{record.attempts?.length ?? 0}</td>
+                      <td className={TD_CLASS}>{(Number(record.promptTokens) || 0) + (Number(record.completionTokens) || 0) || "-"}</td>
+                      <td className={TD_CLASS}>
+                        <div className="flex items-center gap-1.5">
+                          <span>{record.attempts?.length ?? 0}</span>
+                          {record.traceId ? (
+                            <Button size="xs" variant="ghost" onClick={(event) => { event.stopPropagation(); openTrace(record.traceId); }}>{translate("Trace")}</Button>
+                          ) : null}
+                        </div>
+                      </td>
                     </tr>
                     {expandedRecordId === record.id ? (
                       <tr key={`${record.id}-detail`} className="border-t border-border-subtle/30 bg-surface-2/30">                        <td colSpan={14} className="px-3 py-2">
@@ -815,70 +766,236 @@ export default function RuleEngineClient() {
           </div>
         </section>
       ) : (
-        /* traceId 时间线 tab */
-        <section className="space-y-3 rounded-xl border border-border-subtle bg-surface-2/40 p-3">
-          <div className="flex flex-wrap items-center gap-2">
-            <input className={`${inputClassName} w-72`} placeholder="traceId" value={traceIdInput} onChange={(event) => setTraceIdInput(event.target.value)} />
-            <Button size="sm" variant="primary" loading={loadingTrace} onClick={loadTrace}>{translate("Search")}</Button>
+        /* 请求追踪 tab：默认最近请求列表，手动按 ID 查询默认折叠 */
+        <section className="space-y-4 rounded-2xl border border-border bg-surface p-4 shadow-sm sm:p-5">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="flex items-center gap-2 text-xs font-semibold text-text-main">
+              {translate("Recent requests")}
+              <Badge variant="default" size="xs">{recentTraces.length}</Badge>
+            </div>
+            <div className="flex flex-wrap items-center gap-2">
+              <Button size="sm" variant="outline" loading={loadingTraces} onClick={loadRecentTraces}>{translate("Refresh")}</Button>
+              <Button size="sm" variant="ghost" icon={traceQueryOpen ? "expand_less" : "search"} onClick={() => setTraceQueryOpen((current) => !current)}>
+                {translate("Search by ID")}
+              </Button>
+            </div>
           </div>
-          {traceData ? (
-            <>
-              {/* 错误事件表 */}
-              <div>
-                <div className="text-xs font-medium text-text-muted">{translate("Error events")} ({traceData.events?.length || 0})</div>
-                <div className="mt-1 overflow-x-auto">
-                  <table className="w-full text-left text-xs text-text-main">
-                    <thead className="text-text-muted">
-                      <tr>
-                        <th className="px-2 py-1">{translate("Time")}</th>
-                        <th className="px-2 py-1">{translate("Provider")}</th>
-                        <th className="px-2 py-1">{translate("Model")}</th>
-                        <th className="px-2 py-1">{translate("Status")}</th>
-                        <th className="px-2 py-1">{translate("Signature")}</th>
-                        <th className="px-2 py-1">ruleId</th>
-                        <th className="px-2 py-1">{translate("Category")}</th>
+
+          {traceQueryOpen ? (
+            <div className="rounded-xl border border-border-subtle p-3">
+              <div className="flex flex-wrap items-center gap-2">
+                <input className={`${inputClassName} w-72`} placeholder="traceId" value={traceIdInput} onChange={(event) => setTraceIdInput(event.target.value)} />
+                <Button size="sm" variant="primary" loading={loadingTrace} onClick={loadTrace}>{translate("Search")}</Button>
+              </div>
+              <p className="mt-2 text-[11px] leading-5 text-text-muted">
+                {translate("traceId is kept for the last 50 requests in this process only; copy it from the console log after a restart.")}
+              </p>
+            </div>
+          ) : null}
+
+          {/* 最近请求列表：默认收起，点击行展开明细 */}
+          <div className="overflow-x-auto custom-scrollbar">
+            <table className="w-full min-w-[960px] text-left text-xs text-text-main">
+              <thead className="sticky top-0 bg-surface text-text-muted">
+                <tr>
+                  <th className={TH_CLASS}>{translate("Time")}</th>
+                  <th className={TH_CLASS}>{translate("Combo")}</th>
+                  <th className={TH_CLASS}>{translate("Candidates")}</th>
+                  <th className={TH_CLASS}>{translate("Result")}</th>
+                  <th className={TH_CLASS}>{translate("Final model")}</th>
+                  <th className={TH_CLASS}>traceId</th>
+                  <th className={TH_CLASS}>{translate("Actions")}</th>
+                </tr>
+              </thead>
+              <tbody>
+                {recentTraces.length === 0 ? (
+                  <tr><td colSpan={7} className="px-3 py-6 text-center text-text-muted">{loadingTraces ? translate("Loading…") : translate("No recent requests in this process yet.")}</td></tr>
+                ) : recentTraces.map((trace) => (
+                  <Fragment key={trace.id}>
+                    <tr className={`${ROW_CLASS} cursor-pointer`} onClick={() => setExpandedTraceId((current) => current === trace.id ? null : trace.id)}>
+                      <td className={TD_CLASS}>{formatTime(trace.startedAt)}</td>
+                      <td className={TD_CLASS}>{trace.comboName || "-"}</td>
+                      <td className={TD_CLASS}>{`${trace.candidateCount ?? 0} → ${trace.availableCount ?? 0}`}</td>
+                      <td className={TD_CLASS}>
+                        <Badge variant={trace.outcome === "served" ? "success" : trace.outcome === "unavailable" || trace.outcome === "failed_through" ? "error" : trace.outcome === "fast_fail" ? "warning" : "default"} size="sm">
+                          {translate(TRACE_OUTCOME_LABELS[trace.outcome] || "Unfinished")}
+                        </Badge>
+                      </td>
+                      <td className={TD_CLASS}>{trace.finalModel || "-"}</td>
+                      <td className={`${TD_CLASS} font-mono`}>{trace.id}</td>
+                      <td className={TD_CLASS}>
+                        <div className="flex items-center gap-1">
+                          <Button
+                            size="xs"
+                            variant="ghost"
+                            icon={copied === `trace-${trace.id}` ? "check" : "content_copy"}
+                            onClick={(event) => { event.stopPropagation(); copy(trace.id, `trace-${trace.id}`); }}
+                          >
+                            {copied === `trace-${trace.id}` ? translate("Copied!") : translate("Copy")}
+                          </Button>
+                          <Button size="xs" variant="outline" onClick={(event) => { event.stopPropagation(); loadTraceById(trace.id); }}>{translate("View details")}</Button>
+                        </div>
+                      </td>
+                    </tr>
+                    {expandedTraceId === trace.id ? (
+                      <tr key={`${trace.id}-detail`} className="border-t border-border-subtle/30 bg-surface-2/30">
+                        <td colSpan={7} className="px-3 py-2">
+                          <div className="grid gap-2 text-[11px] sm:grid-cols-2 lg:grid-cols-4">
+                            <div><span className="text-text-muted">{translate("Attempts")}: </span>{trace.attempts?.length ? trace.attempts.map((attempt) => `${attempt.model} → ${attempt.status ?? "?"}`).join(" · ") : translate("None")}</div>
+                            <div><span className="text-text-muted">{translate("Skipped")}: </span>{trace.skipped?.length ? trace.skipped.map((skip) => `${skip.model}（${skip.reason || translate("Cooling")}）`).join(" · ") : translate("None")}</div>
+                            <div><span className="text-text-muted">{translate("Cooling")}: </span>{trace.cooling?.length ? trace.cooling.map((entry) => (entry.models?.length ? entry.models.join("、") : entry.provider)).join(" · ") : translate("None")}</div>
+                            <div><span className="text-text-muted">{translate("Final status")}: </span>{trace.finalStatus ?? "-"}</div>
+                          </div>
+                        </td>
                       </tr>
-                    </thead>
-                    <tbody>
-                      {(traceData.events || []).length === 0 ? (
-                        <tr><td colSpan={7} className="px-2 py-3 text-center text-text-muted">{translate("No error events for this traceId")}</td></tr>
-                      ) : traceData.events.map((event) => (
-                        <tr key={event.eventId} className="border-t border-border-subtle/50">
-                          <td className="px-2 py-1">{event.createdAt || "-"}</td>
-                          <td className="px-2 py-1">{event.provider || "-"}</td>
-                          <td className="px-2 py-1">{event.model || "-"}</td>
-                          <td className="px-2 py-1">{event.statusCode ?? "-"}</td>
-                          <td className="px-2 py-1 font-mono text-[11px]">{event.signature || "-"}</td>
-                          <td className="px-2 py-1 font-mono text-[11px]">{event.matchedRuleId || "-"}</td>
-                          <td className="px-2 py-1">{event.category || "-"}</td>
-                        </tr>
-                      ))}
-                    </tbody>
-                  </table>
-                </div>
+                    ) : null}
+                  </Fragment>
+                ))}
+              </tbody>
+            </table>
+          </div>
+
+          {/* traceId 详情：错误事件与日志按时间合并的竖向时间线 */}
+          {traceData ? (
+            <div className="rounded-xl border border-border-subtle p-3">
+              <div className="flex flex-wrap items-center gap-2 text-xs font-semibold text-text-main">
+                {translate("Trace timeline")}
+                <span className="font-mono text-[11px] text-text-muted">{traceData.traceId}</span>
+                <Button
+                  size="xs"
+                  variant="ghost"
+                  icon={copied === `trace-detail-${traceData.traceId}` ? "check" : "content_copy"}
+                  onClick={() => copy(traceData.traceId, `trace-detail-${traceData.traceId}`)}
+                >
+                  {copied === `trace-detail-${traceData.traceId}` ? translate("Copied!") : translate("Copy")}
+                </Button>
               </div>
-              {/* 相关日志行 */}
-              <div>
-                <div className="text-xs font-medium text-text-muted">{translate("Related log lines")} ({traceData.logs?.length || 0})</div>
-                {(traceData.logs || []).length === 0 ? (
-                  <div className="mt-1 text-xs text-text-muted">{translate("No log lines for this traceId")}</div>
-                ) : (
-                  <ul className="mt-1 max-h-64 space-y-1 overflow-auto font-mono text-[11px] text-text-main">
-                    {traceData.logs.map((item, index) => (
-                      <li key={`${index}-${item.raw?.slice(0, 24)}`} className="break-all">
-                        {item.prefix ? <span className="mr-1 text-brand">[{item.prefix}]</span> : null}
-                        {item.raw}
-                      </li>
-                    ))}
-                  </ul>
-                )}
-              </div>
-            </>
-          ) : (
-            <div className="text-xs text-text-muted">{translate("Enter a traceId to view rule events and related logs.")}</div>
-          )}
+              {traceTimeline.length ? (
+                <ol className="mt-3 max-h-[420px] space-y-3 overflow-y-auto border-l border-border pl-4 custom-scrollbar">
+                  {traceTimeline.map((item, index) => (
+                    <li key={`${item.kind}-${index}`} className="relative">
+                      <span className={`absolute -left-[21px] top-2 size-2 rounded-full ${item.kind === "event" ? "bg-red-500" : "bg-brand-500"}`} />
+                      <div className="flex flex-wrap items-center gap-2 text-[11px]">
+                        <Badge variant={item.kind === "event" ? "error" : "default"} size="xs">{item.kind === "event" ? translate("Error event") : translate("Log")}</Badge>
+                        <span className="text-text-muted">{item.time || "-"}</span>
+                        {item.kind === "event" ? (
+                          <>
+                            <span className="text-text-main">{item.event.provider || "-"} / {item.event.model || "-"}</span>
+                            <span className="text-text-muted">{item.event.statusCode ?? "-"}</span>
+                            <span className="font-mono text-text-muted">{item.event.signature || "-"}</span>
+                          </>
+                        ) : item.log.prefix ? <span className="text-brand">[{item.log.prefix}]</span> : null}
+                      </div>
+                      <div className="mt-1 break-all font-mono text-[11px] text-text-main">
+                        {item.kind === "event" ? (item.event.category || item.event.matchedRuleId || translate("Error event")) : item.log.raw}
+                      </div>
+                    </li>
+                  ))}
+                </ol>
+              ) : <div className="mt-2 text-[11px] text-text-muted">{translate("No error events or log lines for this traceId")}</div>}
+            </div>
+          ) : null}
         </section>
       )}
+
+      {/* 规则详情弹窗：避免把详情塞进表格行导致列错位 */}
+      <Modal
+        isOpen={Boolean(detailRuleId)}
+        onClose={closeRuleDetail}
+        title={translate("Rule details")}
+        size="full"
+        footer={(
+          <div className="flex w-full items-center justify-between gap-2">
+            {ruleDetail?.rule && ruleDetail.rule.status !== "archived" ? (
+              <Button size="sm" variant="outline" className="border-red-500/30 text-red-600 hover:bg-red-500/10" onClick={() => setArchiveTarget(ruleDetail.rule.ruleId)}>{translate("Archive")}</Button>
+            ) : <span />}
+            <Button size="sm" variant="ghost" onClick={closeRuleDetail}>{translate("Close")}</Button>
+          </div>
+        )}
+      >
+        <div className="max-h-[85vh] space-y-4 overflow-y-auto custom-scrollbar">
+          {detailLoading ? <div className="text-xs text-text-muted">{translate("Loading…")}</div> : ruleDetail?.rule ? (() => {
+            const rule = ruleDetail.rule;
+            // 生命周期只读展示。
+            const lifecycle = buildRuleLifecycleView(rule, ruleDetail.events || []);
+            const fpRate = rule.hitCount > 0 ? `${Math.round(((rule.falsePositiveCount || 0) / rule.hitCount) * 100)}%` : "0%";
+            return (
+              <>
+                <div className="flex flex-wrap items-center gap-2">
+                  <span className="text-base font-semibold text-text-main">{rule.provider || translate("Unrecognized")}</span>
+                  <Badge variant="default" size="sm">{rule.category || "-"}</Badge>
+                  <Badge variant="info" size="sm">{rule.action || "-"}</Badge>
+                  <StatusBadge status={rule.status} />
+                  <span className="text-[11px] text-text-muted">v{rule.version ?? 1}</span>
+                </div>
+                <div className="grid grid-cols-2 gap-2 sm:grid-cols-3 lg:grid-cols-6">
+                  <Summary label={translate("Hits")} value={`${rule.hitCount ?? 0}`} />
+                  <Summary label={translate("False positive rate")} value={fpRate} />
+                  <Summary label={translate("TTL remaining")} value={formatRemaining(rule)} />
+                  <Summary label={translate("Last hit")} value={formatTime(rule.lastHitAt)} />
+                  <Summary label={translate("Source")} value={rule.source || "-"} />
+                  <Summary label="ruleKey" value={rule.ruleKey || "-"} mono />
+                </div>
+                {/* 生命周期状态机只读展示 */}
+                <div className="rounded-xl border border-border-subtle p-3">
+                  <div className="text-xs font-medium text-text-muted">{translate("Lifecycle state machine")}</div>
+                  <div className="mt-1 flex flex-wrap items-center gap-1 text-[11px]">
+                    {lifecycle.states.map((item, index) => (
+                      <span key={item.state} className="flex items-center gap-1">
+                        {index > 0 ? <span className="text-text-muted">→</span> : null}
+                        <span className={`rounded border px-1.5 py-0.5 ${item.current ? "border-brand-500 bg-brand-500/10 font-medium text-text-main" : item.reached ? "border-border-subtle bg-surface-2 text-text-main" : "border-border-subtle/60 text-text-muted"}`}>
+                          {translate(STATUS_META[item.state]?.label || item.state)}
+                          {item.timestamp ? <span className="ml-1 text-text-muted">{formatTime(item.timestamp)}</span> : null}
+                        </span>
+                      </span>
+                    ))}
+                  </div>
+                  <div className="mt-1 text-[11px] text-text-muted">
+                    {translate("Allowed transitions")}: {lifecycle.transitions.length ? lifecycle.transitions.map((item) => `${item.to}(${item.trigger})`).join(" / ") : translate("None")}
+                  </div>
+                </div>
+                <div className="grid gap-3 md:grid-cols-2">
+                  <JsonBlock title={translate("Match conditions")} value={rule.match} id="rule-match" copied={copied} copy={copy} />
+                  <JsonBlock title={translate("Extract config")} value={rule.extract} id="rule-extract" copied={copied} copy={copy} />
+                  <JsonBlock title={translate("Decay config")} value={rule.decay} id="rule-decay" copied={copied} copy={copy} />
+                </div>
+                <div>
+                  <div className="text-xs font-medium text-text-muted">{translate("Lifecycle events")}</div>
+                  <ol className="mt-2 space-y-2 border-l border-border pl-4">
+                    {(ruleDetail.events || []).slice().sort((left, right) => String(left.createdAt || "").localeCompare(String(right.createdAt || ""))).map((event) => (
+                      <li key={event.id} className="relative">
+                        <span className="absolute -left-[21px] top-2 size-2 rounded-full bg-brand-500" />
+                        <div className="flex flex-wrap items-center gap-2 text-[11px]">
+                          <Badge variant="default" size="xs">{event.eventType}</Badge>
+                          <span className="text-text-muted">{formatTime(event.createdAt)}</span>
+                        </div>
+                        <details className="mt-1 text-[11px] text-text-muted">
+                          <summary className="cursor-pointer select-none">{translate("Payload")}</summary>
+                          <pre className="mt-1 max-h-40 overflow-auto whitespace-pre-wrap break-all custom-scrollbar">{pretty(event.payload)}</pre>
+                        </details>
+                      </li>
+                    ))}
+                    {!(ruleDetail.events || []).length ? <li className="text-[11px] text-text-muted">{translate("No lifecycle events")}</li> : null}
+                  </ol>
+                </div>
+              </>
+            );
+          })() : <div className="text-xs text-text-muted">{translate("Failed to load rule details")}</div>}
+        </div>
+      </Modal>
+
+      {/* 归档二次确认：文案固定，避免误操作 */}
+      <ConfirmModal
+        isOpen={Boolean(archiveTarget)}
+        onClose={() => { if (!archiveBusy) setArchiveTarget(null); }}
+        onConfirm={confirmArchiveRule}
+        title={translate("Archive this rule?")}
+        message={translate("After archiving, matching stops immediately and the original weight is restored; the record is kept for auditing, and after a manual archive the same error type will not be rebuilt automatically for 7 days. This action cannot be undone.")}
+        confirmText={translate("Archive")}
+        cancelText={translate("Cancel")}
+        variant="danger"
+        loading={archiveBusy}
+      />
     </div>
   );
 }
