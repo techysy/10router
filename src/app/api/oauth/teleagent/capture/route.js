@@ -21,6 +21,7 @@ function corsHeaders(request) {
   return {
     "Access-Control-Allow-Origin": origin,
     "Access-Control-Allow-Credentials": "false",
+    "Access-Control-Allow-Private-Network": "true",
     Vary: "Origin",
   };
 }
@@ -32,6 +33,7 @@ export async function OPTIONS(request) {
       ...corsHeaders(request),
       "Access-Control-Allow-Methods": "POST, OPTIONS",
       "Access-Control-Allow-Headers": "Content-Type",
+      "Access-Control-Allow-Private-Network": "true",
       "Access-Control-Max-Age": "86400",
     },
   });
