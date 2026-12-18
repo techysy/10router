@@ -64,8 +64,12 @@ export default function AnalysisModelPicker({ value = {}, models = [], combos = 
         ? { candidates: expanded.candidates, skipped: expanded.skipped, truncated: expanded.truncated, expandedNested: expanded.expandedNested }
         : { candidates: [], skipped: expanded.skipped || 0, truncated: 0, expandedNested: false };
     }
+    // 单模型目标：主模型 + 用户显式填写的备用链（组合残留链在切换模型时已清空）。
     const list = [];
     if (value?.model) list.push(value.model);
+    for (const item of Array.isArray(value?.fallbackOrder) ? value.fallbackOrder : []) {
+      if (item && !list.includes(item)) list.push(item);
+    }
     return { candidates: list.slice(0, ANALYSIS_MAX_CANDIDATES), skipped: 0, truncated: 0, expandedNested: false };
   })();
 
@@ -85,7 +89,7 @@ export default function AnalysisModelPicker({ value = {}, models = [], combos = 
     .filter((combo) => !keyword || combo.name.toLowerCase().includes(keyword))
     .slice(0, 40), [textCombos, keyword]);
 
-  // 选择具体模型：清空组合来源与组合展开的备用链，单模型目标只试一个模型。
+  // 选择具体模型：清空组合来源与组合展开的备用链，避免“模型 → 组合 → 模型”后残留候选链。
   const selectModel = (modelId) => {
     setOpen(false);
     onChange?.({ ...value, model: modelId, fallbackOrder: [], source: { type: "model" } });
@@ -111,9 +115,9 @@ export default function AnalysisModelPicker({ value = {}, models = [], combos = 
     selectCombo(combo);
   };
 
-  // 组合已删除：转为单模型目标，只保留链首模型（source.type=model 时候选链必须归零）。
+  // 组合已删除：保留当前链，只把来源改成单模型。
   const convertToModelChain = () => {
-    onChange?.({ ...value, fallbackOrder: [], source: { type: "model" } });
+    onChange?.({ ...value, source: { type: "model" } });
   };
 
   // 修改预算字段。
