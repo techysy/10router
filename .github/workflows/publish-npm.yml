@@ -74,7 +74,32 @@ jobs:
           npm install --no-audit --no-fund
           npm --prefix cli install --no-audit --no-fund
 
-      - name: Build and publish @techysy/10router via Trusted Publishing
+      - name: Pack @techysy/10router tarball
+        id: pack
+        working-directory: cli
+        env:
+          VERSION: ${{ steps.meta.outputs.version }}
+        run: |
+          set -euo pipefail
+          # Pack once and publish THAT tarball, instead of letting `npm publish`
+          # rebuild. Two reasons: the packed tarball can be uploaded as an
+          # artifact, so it can be published from a machine holding a
+          # package-scoped token when the npm-side Trusted Publisher for this
+          # workflow is not (yet) configured — `npm publish --provenance` then
+          # fails with a 404 on the registry PUT — and the published bytes are
+          # then provably the same ones the artifact carries.
+          rm -rf dist
+          npm pack --pack-destination dist
+          ls -la dist/
+
+      - name: Upload npm tarball artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: npm-tarball
+          path: cli/dist/*.tgz
+          if-no-files-found: error
+
+      - name: Publish @techysy/10router via Trusted Publishing
         working-directory: cli
         env:
           VERSION: ${{ steps.meta.outputs.version }}
@@ -82,12 +107,13 @@ jobs:
           DRY_RUN: ${{ steps.meta.outputs.dry_run }}
         run: |
           set -euo pipefail
+          TARBALL="$(ls dist/techysy-10router-*.tgz)"
           if [ "${DRY_RUN}" = "true" ]; then
-            npm publish --dry-run --provenance --tag "${DIST_TAG}"
+            npm publish "${TARBALL}" --dry-run --provenance --tag "${DIST_TAG}"
             exit 0
           fi
           if npm view "@techysy/10router@${VERSION}" version --registry https://registry.npmjs.org >/dev/null 2>&1; then
             echo "ERROR: @techysy/10router@${VERSION} is already published on npm."
             exit 1
           fi
-          npm publish --provenance --tag "${DIST_TAG}"
+          npm publish "${TARBALL}" --provenance --tag "${DIST_TAG}"
