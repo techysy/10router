@@ -7,7 +7,7 @@ import { refreshOptimizerRuntime } from "./optimizerRuntime.js";
 
 // 使用 global 防止开发热重载创建多个定时器。
 if (!global._optimizerSchedulerState) {
-  global._optimizerSchedulerState = { timer: null, firstTimer: null, running: false, lastTick: null, started: false, generation: 0 };
+  global._optimizerSchedulerState = { timer: null, firstTimer: null, running: false, lastTick: null, started: false, generation: 0, startupExpiryDone: false };
 }
 
 // 获取全局调度状态。
@@ -52,6 +52,16 @@ export function startOptimizerScheduler() {
   // 必须在“环境变量关闭定时器”的早退之前执行：否则重启后已有 active 动作
   // 不参与请求前排序，直到有人打开面板或手动跑一次分析。
   refreshOptimizerRuntime({ force: true }).catch(() => {});
+  // 启动窗口也要做一次过期处理：停机期间到期的 avoid 必须在首请求前归档并恢复基线，
+  // 不能等 15 秒后的首次 tick；完成后再刷新一次快照，确保内存与数据库一致。
+  // 重复调用 start 时只跑一次，避免测试/热重载重复写生命周期事件。
+  if (!state.startupExpiryDone) {
+    state.startupExpiryDone = true;
+    processExpiredOptimizerActions()
+      .catch(() => {})
+      .then(() => refreshOptimizerRuntime({ force: true }))
+      .catch(() => {});
+  }
   // 测试或特殊部署可显式禁用定时器。
   if (process.env.AUTO_OPTIMIZER_DISABLE_SCHEDULER === "1" || process.env.AUTO_OPTIMIZER_DISABLE_SCHEDULER === "true") return state;
   // 已有定时器时不重复创建。
@@ -87,6 +97,8 @@ export function stopOptimizerScheduler() {
   if (state.firstTimer) clearTimeout(state.firstTimer);
   state.firstTimer = null;
   state.started = false;
+  // 下次 start 视为一次新的启动窗口，重新执行过期恢复。
+  state.startupExpiryDone = false;
   // 使正在等待数据库的旧 tick 失效，并允许下次启动获得干净的运行锁。
   state.generation += 1;
   state.running = false;
