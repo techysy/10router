@@ -68,6 +68,26 @@ export async function POST(request) {
     if (!models.length) {
       return NextResponse.json({ error: "所选模型均已手动禁用或当前不可路由", excluded }, { status: 400 });
     }
+    // 是否跳过当前处于限流冷却中的供应商；设置项可覆盖为 false 以强制测试。
+    const skipCooldownProviders = body.skipCooldownProviders !== undefined
+      ? Boolean(body.skipCooldownProviders)
+      : Boolean(settings.probeSkipCooldownProviders);
+    // 默认禁用，避免后端静默跳过用户明确想测的模型（需前端 UI 显式开启）。
+    const effectiveSkip = skipCooldownProviders;
+    // 计算活跃冷却供应商集合（仅在开启时查询）。
+    let activeCoolingProviders = [];
+    let modelProviderMap = new Map();
+    if (effectiveSkip) {
+      // 查询当前进程内处于冷却期的供应商。
+      const rateLimits = listProviderRateLimits();
+      activeCoolingProviders = rateLimits
+        .filter((entry) => entry.active)
+        .map((entry) => entry.provider);
+      // 从可路由目录构建 modelId → provider 映射。
+      for (const model of catalog) {
+        if (model?.id) modelProviderMap.set(model.id, model.provider || "");
+      }
+    }
     // 全部评估：启动服务端后台任务并立即返回 runId，页面切换/刷新不影响执行。
     if (body.background === true || body.mode === "all") {
       const started = await startEvaluationTask({
@@ -76,11 +96,13 @@ export async function POST(request) {
         settings,
         concurrency: body.concurrency,
         retries: body.retries,
+        skipProviders: activeCoolingProviders,
+        modelProviderOf: modelProviderMap.size > 0 ? (modelId) => modelProviderMap.get(modelId) || "" : null,
       });
       if (started.conflict) {
         return NextResponse.json({ error: "已有评估任务正在运行", runId: started.runId || getActiveEvaluationRunId() }, { status: 409 });
       }
-      return NextResponse.json({ runId: started.runId, run: started.run, total: started.total, status: "running", excluded }, { status: 202 });
+      return NextResponse.json({ runId: started.runId, run: started.run, total: started.total, status: "running", excluded, skippedProviders: activeCoolingProviders.length }, { status: 202 });
     }
     // 创建评估运行，摘要只统计用户勾选并实际执行的数量。
     const run = await createOptimizerRun({ type: "evaluation", status: "running", summary: `实测 ${models.length} 个模型` });
@@ -99,6 +121,9 @@ export async function POST(request) {
       // 全部探测可显式提高并发和瞬时错误重试；单探测不传时仍为串行。
       concurrency: body.concurrency,
       retries: body.retries,
+      // 跳过当前冷却中的供应商模型。
+      skipProviders: activeCoolingProviders,
+      modelProviderOf: modelProviderMap.size > 0 ? (modelId) => modelProviderMap.get(modelId) || "" : null,
       request: requestOptimizerProbe,
       onResult: (result) => {
         // 每条结果独立持久化，避免中途限流丢失。
