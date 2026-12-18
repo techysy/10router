@@ -90,8 +90,14 @@ jobs:
           # then provably the same ones the artifact carries.
           rm -rf dist
           mkdir -p dist
+          # `npm pack` does NOT run prepublishOnly — only `npm publish` does.
+          # Without this explicit build the tarball ships cli/ WITHOUT the
+          # Next standalone bundle (62 files instead of ~4000), so build
+          # first, exactly like prepublishOnly would have.
+          npm run build
           npm pack --pack-destination dist
           ls -la dist/
+          echo "files in tarball: $(tar tzf dist/*.tgz | wc -l)"
 
       - name: Upload npm tarball artifact
         uses: actions/upload-artifact@v4
