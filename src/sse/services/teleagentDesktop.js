@@ -53,11 +53,16 @@ export function teleagentDesktopPaths(platform, home, env = {}) {
   if (platform === "win32") {
     const roaming = env.APPDATA || path.join(home, "AppData", "Roaming");
     const local = env.LOCALAPPDATA || path.join(home, "AppData", "Local");
+    // 2026-12-18 v3.2.0 新版把 userData-dir 改成 Linux XDG 风格：
+    // %USERPROFILE%\.local\share\TeleAgent（Electron 进程命令行 --user-data-dir 确认）。
+    // 老版用 %APPDATA%/TeleAgent 或 %LOCALAPPDATA%/TeleAgent，一并保留兜底。
     return {
       roots: [
+        path.join(home, ".local", "share", "TeleAgent"),
         path.join(roaming, "TeleAgent"),
         path.join(local, "TeleAgent"),
         path.join(roaming, "TeleAgent-Space"),
+        path.join(home, ".config", "TeleAgent"),
       ],
       tokenFile: null,
       cookieDb: null,
@@ -74,10 +79,15 @@ function candidateFiles(root) {
       path.join(root, "user-data", "token.json"),
     ],
     cookies: [
-      path.join(root, "Network", "Cookies"),
+      // v3.2.0 新版：Cookies 直接在 userData-dir 根目录（Electron Chromium 标准位置）
       path.join(root, "Cookies"),
+      path.join(root, "Network", "Cookies"),
       path.join(root, "Default", "Network", "Cookies"),
       path.join(root, "user-data", "Network", "Cookies"),
+    ],
+    // v3.2.0 新增：deviceId 单独存 desktop-device-id.json
+    desktopDeviceId: [
+      path.join(root, "desktop-device-id.json"),
     ],
   };
 }
@@ -112,7 +122,7 @@ function resolveEnv(deps) {
 export function locateTeleagentDesktop(deps = {}) {
   const platform = resolvePlatform(deps);
   const paths = teleagentDesktopPaths(platform, resolveHome(deps), resolveEnv(deps));
-  if (!paths.roots.length) return { platform, root: null, tokenFile: null, cookieDb: null };
+  if (!paths.roots.length) return { platform, root: null, tokenFile: null, cookieDb: null, desktopDeviceIdFile: null };
   const fsImpl = resolveFs(deps);
   for (const root of paths.roots) {
     try {
@@ -126,9 +136,11 @@ export function locateTeleagentDesktop(deps = {}) {
       root,
       tokenFile: firstExisting(fsImpl, files.token),
       cookieDb: firstExisting(fsImpl, files.cookies),
+      // v3.2.0 新增：desktop-device-id.json 提供 deviceId
+      desktopDeviceIdFile: firstExisting(fsImpl, files.desktopDeviceId),
     };
   }
-  return { platform, root: null, tokenFile: null, cookieDb: null };
+  return { platform, root: null, tokenFile: null, cookieDb: null, desktopDeviceIdFile: null };
 }
 
 function hasAnyTokenShape(value) {
@@ -406,7 +418,9 @@ export function probeTeleagentDesktop(deps = {}) {
       message: "TeleAgent desktop client was not found on this machine.",
     };
   }
-  const hasSession = Boolean(location.tokenFile || location.cookieDb);
+  // 新版 v3.2.0 可能不落盘 token.json/Cookies DB，但有 desktop-device-id.json +
+  // .config/TeleAgent/users/ 配置目录也算"有会话"——客户端只是把凭据存在内存里。
+  const hasSession = Boolean(location.tokenFile || location.cookieDb || location.desktopDeviceIdFile);
   return {
     supported: true,
     installed: true,
@@ -415,11 +429,28 @@ export function probeTeleagentDesktop(deps = {}) {
     profilePath: location.root,
     tokenFile: Boolean(location.tokenFile),
     cookieDb: Boolean(location.cookieDb),
+    desktopDeviceIdFile: Boolean(location.desktopDeviceIdFile),
     ...(hasSession ? {} : {
       errorCode: DESKTOP_ERROR_CODES.NO_SESSION,
       message: "The TeleAgent client is installed but has no local session. Open it and sign in first.",
     }),
   };
+}
+
+/**
+ * 读取 desktop-device-id.json（v3.2.0 新增，独立于 token/Cookies）。
+ */
+async function readDesktopDeviceId(location, deps) {
+  if (!location.desktopDeviceIdFile) return null;
+  try {
+    const fsImpl = resolveFs(deps);
+    const raw = await fsImpl.promises.readFile(location.desktopDeviceIdFile, "utf8");
+    const json = JSON.parse(raw);
+    const id = String(json?.deviceId || json?.device_id || "");
+    return id || null;
+  } catch {
+    return null;
+  }
 }
 
 /**
@@ -441,6 +472,9 @@ export async function readTeleagentDesktopCredential(deps = {}) {
     );
   }
 
+  // 从 desktop-device-id.json 补 deviceId（v3.2.0 新增的独立文件）。
+  const deviceIdFromJson = await readDesktopDeviceId(location, deps);
+
   let fromToken = null;
   if (location.tokenFile) {
     fromToken = await readTokenFile(location, deps);
@@ -448,24 +482,39 @@ export async function readTeleagentDesktopCredential(deps = {}) {
   const needsCookies = !fromToken || !fromToken.ssoToken;
   const fromCookies = needsCookies ? await readCookieDb(location, deps) : null;
 
+  // 先把 ssoToken 算出来——后面 extractUserIdFromSsoJwt 要用，不能在 merged 对象字面量里引用
+  // 未初始化完成的 merged（会触发 ReferenceError）。
+  const ssoToken = fromToken?.ssoToken || fromCookies?.ssoToken || "";
+  const portalToken = fromToken?.portalToken || fromCookies?.portalToken || "";
+  const operToken = fromToken?.operToken || fromCookies?.operToken || "";
+
   const merged = {
-    ssoToken: fromToken?.ssoToken || fromCookies?.ssoToken || "",
-    portalToken: fromToken?.portalToken || fromCookies?.portalToken || "",
-    operToken: fromToken?.operToken || fromCookies?.operToken || "",
-    portalUserId: fromToken?.portalUserId || fromCookies?.portalUserId || "",
-    deviceId: fromToken?.deviceId || fromCookies?.deviceId || "",
+    ssoToken,
+    portalToken,
+    operToken,
+    // portalUserId 四源兜底：token.json → Cookies → SSO JWT payload
+    portalUserId: fromToken?.portalUserId || fromCookies?.portalUserId || extractUserIdFromSsoJwt(ssoToken) || "",
+    // deviceId 三源兜底：token.json → Cookies → desktop-device-id.json
+    deviceId: fromToken?.deviceId || fromCookies?.deviceId || deviceIdFromJson || "",
     installId: fromToken?.installId || fromCookies?.installId || "",
     appVersion: fromToken?.appVersion || fromCookies?.appVersion || "",
   };
 
   if (!merged.ssoToken && !merged.portalToken) {
+    // v3.2.0 新版可能没 token.json 也没 Cookies DB（客户端内存存凭据或锁了 SQLite），
+    // 但有 desktop-device-id.json。这种情况提示用户先关掉客户端再试。
+    const running = await isTeleagentRunning().catch(() => false);
+    if (running || location.desktopDeviceIdFile) {
+      throw new TeleagentDesktopError(
+        DESKTOP_ERROR_CODES.NO_SESSION,
+        running
+          ? "TeleAgent 客户端正在运行，凭据被锁住。请先完全退出客户端（托盘图标右键退出），然后再试。"
+          : "TeleAgent 客户端目录已找到但凭据文件不存在。请先在客户端里登录，退出后再试。",
+      );
+    }
     throw new TeleagentDesktopError(
-      location.tokenFile
-        ? DESKTOP_ERROR_CODES.TOKEN_INVALID
-        : DESKTOP_ERROR_CODES.NO_SESSION,
-      location.tokenFile
-        ? "TeleAgent client session was found but contains no usable credential. Sign in again, then retry."
-        : "The TeleAgent client has no local session. Open it and sign in first.",
+      DESKTOP_ERROR_CODES.NO_SESSION,
+      "The TeleAgent client has no local session. Open it and sign in first.",
     );
   }
   if (!merged.portalUserId) {
@@ -475,6 +524,44 @@ export async function readTeleagentDesktopCredential(deps = {}) {
     );
   }
   return merged;
+}
+
+/**
+ * 从 SSO JWT payload 里解出 userId（payload.sub 或 payload.userId）。
+ * v3.2.0 的 JWT payload 通常有 userId 字段。
+ */
+function extractUserIdFromSsoJwt(jwt) {
+  if (!jwt) return "";
+  const parts = jwt.split(".");
+  if (parts.length !== 3) return "";
+  try {
+    const payload = JSON.parse(atob(parts[1].replace(/-/g, "+").replace(/_/g, "/")));
+    return String(payload?.userId || payload?.sub || payload?.uid || "");
+  } catch {
+    return "";
+  }
+}
+
+/**
+ * 检测 TeleAgent Electron 进程是否在跑（Windows 用 tasklist，macOS 用 pgrep）。
+ */
+async function isTeleagentRunning() {
+  try {
+    if (process.platform === "win32") {
+      const { execFile } = await import("node:child_process");
+      const { promisify } = await import("node:util");
+      const execFileAsync = promisify(execFile);
+      const result = await execFileAsync("tasklist.exe", ["/FI", "IMAGENAME eq TeleAgent.exe"], { windowsHide: true });
+      return /TeleAgent\.exe/.test(String(result.stdout || ""));
+    }
+    const { execFile } = await import("node:child_process");
+    const { promisify } = await import("node:util");
+    const execFileAsync = promisify(execFile);
+    await execFileAsync("pgrep", ["-f", "TeleAgent"], { windowsHide: true });
+    return true;
+  } catch {
+    return false;
+  }
 }
 
 export const __test__ = {
