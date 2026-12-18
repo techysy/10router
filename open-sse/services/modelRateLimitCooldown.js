@@ -378,6 +378,48 @@ export function recordRuleCooldown(model, details = {}) {
   return { ...record };
 }
 
+// 启动时恢复规则驱动的供应商冷却：进程重启后内存表为空，但数据库里的 active
+// cooldown/avoid/exclude 规则仍在，必须按剩余 TTL 重建，否则首个请求会再次撞上
+// 已被规则挡住的供应商。只延长、不缩短已有窗口。
+export function restoreProviderCooldown(provider, details = {}) {
+  // 规范化供应商；无法识别时不写入。
+  const key = normalizeRateLimitProvider(provider);
+  if (!key) return null;
+  // 目标到期时间（绝对毫秒）。
+  const currentTime = nowMs(details.now);
+  const requestedUntil = Number(details.expiresAt) || 0;
+  // 已到期或没有有效时长的规则不恢复。
+  if (!(requestedUntil > currentTime)) return null;
+  // 规则冷却同样受 24 小时硬上限约束，避免异常 TTL 长期锁死。
+  const hardCapUntil = currentTime + 24 * 60 * 60 * 1000;
+  const until = Math.min(requestedUntil, hardCapUntil);
+  // 读取既有记录。
+  const previous = getState().records.get(key);
+  // 已有更晚的窗口时保留更晚值。
+  const expiresAt = Math.max(until, isCooling(previous, currentTime) ? previous.expiresAt : 0);
+  // 构造恢复记录；不伪造新的限流事件，保留原有观测字段。
+  const record = {
+    ...(previous || {}),
+    provider: key,
+    key,
+    lastModel: previous?.lastModel || null,
+    lastRateLimitAt: previous?.lastRateLimitAt || currentTime,
+    lastCategory: details.category || previous?.lastCategory || "unknown",
+    lastStatus: Number(details.status) || previous?.lastStatus || 0,
+    consecutive: Math.max(1, previous?.consecutive || 1),
+    total: previous?.total || 0,
+    cooldownMs: expiresAt - currentTime,
+    expiresAt,
+    prevExpiresAt: previous?.expiresAt || null,
+    source: details.source || "rule_restore",
+    ruleId: details.ruleId || null,
+  };
+  // 写入全局状态表。
+  getState().records.set(key, record);
+  // 返回记录副本。
+  return { ...record };
+}
+
 // 记录一次成功响应：连续退避清零，但保留累计次数和最近限流间隔供查看。
 export function recordModelRateLimitSuccess(model, details = {}) {
   // 提取供应商，成功状态同样按供应商聚合。
