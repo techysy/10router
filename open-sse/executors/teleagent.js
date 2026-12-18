@@ -43,8 +43,14 @@ function digestToKey(digest, encoding) {
 
 /**
  * 判断一个值是否 TeleAgent 的 SSO JWT。
- * 门户 operationToken 也是三段 JWT，但 payload 没有 `tokenType=uc_auth_token_ty`；
- * 绝不能仅凭「三段」把它当聊天凭据使用（TA-REQ-003）。
+ *
+ * 两种 SSO 形态：
+ *   1. Web SSO（浏览器登录）：payload 有 tokenType = "uc_auth_token_ty"
+ *   2. 客户端 SSO（v3.x token.json 解出）：payload 没有 tokenType 字段，
+ *      但有 tenant + accountId + userId —— magpie PROTOCOL.md 用它签名聊天网关
+ *
+ * 门户 operationToken 也是三段 JWT，但 tokenType = "portal"；
+ * 绝不能把它当聊天凭据使用（TA-REQ-003）。
  */
 export function isTeleagentSsoJwt(token) {
   if (typeof token !== "string") return false;
@@ -53,7 +59,13 @@ export function isTeleagentSsoJwt(token) {
   try {
     const normalized = parts[1].replace(/-/g, "+").replace(/_/g, "/");
     const payload = JSON.parse(Buffer.from(normalized, "base64").toString("utf8"));
-    return payload?.tokenType === AUTH_TOKEN_TYPE;
+    // Web SSO：tokenType 明确为 uc_auth_token_ty
+    if (payload?.tokenType === AUTH_TOKEN_TYPE) return true;
+    // tokenType 存在但不是 uc_auth_token_ty → portal 等非聊天 token
+    if (payload?.tokenType) return false;
+    // 客户端 SSO：没有 tokenType 但有 tenant + accountId/userId
+    // （magpie 签名用的就是这种 JWT 的第三段当 HMAC key）
+    return Boolean(payload?.tenant && (payload?.accountId || payload?.userId));
   } catch {
     return false;
   }
