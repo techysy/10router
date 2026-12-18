@@ -8,7 +8,10 @@
 // apiKey 来源）单独收敛为常量，核对后只改这里一处（D-16 / D-14）。
 
 export const TELEAGENT_GATEWAY_BASE = "https://agent.teleai.com.cn/superCowork/sapi";
-export const TELEAGENT_LOGIN_URL = "https://agent.teleai.com.cn/teleagent-space";
+// 2026-12-18 实测：/teleagent-space 已下线（服务器仍回 200，但返回的是星辰智能体
+// 平台通用壳，前端路由无此路径 → 浏览器渲染 404）。产品入口为 /teleagent，与官方
+// login.mjs 的 middle 回跳目标 redirect_url=https://agent.teleai.com.cn/teleagent 一致。
+export const TELEAGENT_LOGIN_URL = "https://agent.teleai.com.cn/teleagent";
 export const TELEAGENT_CHAT_PATH = "/api/v1/chat/completions";
 export const TELEAGENT_TOKEN_REFRESH_PATH = "/cowork/auth/token-refresh";
 export const TELEAGENT_CHAT_URL = `${TELEAGENT_GATEWAY_BASE}${TELEAGENT_CHAT_PATH}`;

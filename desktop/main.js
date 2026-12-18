@@ -1896,7 +1896,7 @@ document.getElementById('go').addEventListener('click', go);
 const SHELL_COOKIE_SITES = [
     { id: 'lingxi', name: 'WPS 灵犀', loginUrl: 'https://lingxi.kdocs.cn', provider: 'lingxi' },
     { id: 'dumate', name: 'DuMate 百度搭子', loginUrl: 'https://dumate.baidu.com', provider: 'dumate' },
-    { id: 'teleagent', name: 'TeleAgent', loginUrl: 'https://agent.teleai.com.cn/teleagent-space', provider: 'teleagent' },
+    { id: 'teleagent', name: 'TeleAgent', loginUrl: 'https://agent.teleai.com.cn/teleagent', provider: 'teleagent' },
 ];
 
 // 通用网址 → 合成站点:分区键按 host 派生(u-<host>),槽位语义与站点槽一致;

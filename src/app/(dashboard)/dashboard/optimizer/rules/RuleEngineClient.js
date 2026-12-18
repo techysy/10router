@@ -16,6 +16,28 @@ function translate(text) {
   return translateRuntime(text, "optimizer");
 }
 
+// 带占位符的文案先查词典再填充动态值。
+function translateTemplate(key, values = {}) {
+  let text = translate(key);
+  Object.entries(values).forEach(([name, value]) => {
+    text = text.split(`{${name}}`).join(String(value ?? ""));
+  });
+  return text;
+}
+
+// 分析记录结果分组：与 summary chip 一一对应。
+const RESULT_GROUPS = [
+  { key: "created", label: "Rules created", results: ["rule_created", "rule_updated"] },
+  { key: "existing", label: "Skipped: existing rule", results: ["skipped_existing_rule"] },
+  { key: "notError", label: "Not an error", results: ["skipped_not_error"] },
+  { key: "duplicate", label: "Duplicate", results: ["skipped_duplicate", "skipped_duplicate_live"] },
+  { key: "outOfScope", label: "Out of scope", results: ["skipped_out_of_scope"] },
+  { key: "failed", label: "Failed", results: ["error", "ai_failed", "invalid_ai_output", "skipped_quota", "skipped_no_model", "skipped_ai_backoff"] },
+];
+
+// 单页加载条数。
+const RECORD_PAGE_SIZE = 200;
+
 // 通用输入框样式。
 const inputClassName = "h-9 rounded-lg border border-border-subtle bg-surface-1 px-3 text-sm text-text-main outline-none focus:border-brand";
 
@@ -44,6 +66,15 @@ const STATUS_META = {
 function StatusBadge({ status }) {
   const meta = STATUS_META[status] || { variant: "default", label: status || "-" };
   return <Badge variant={meta.variant} size="sm">{translate(meta.label)}</Badge>;
+}
+
+// 空供应商/模型：不猜测，明确标注为未识别并解释原因。
+function UnrecognizedValue() {
+  return (
+    <Tooltip text={translate("This log line contains no provider or model field; the record is kept as-is instead of guessing.")}>
+      <span className="text-text-muted underline decoration-dotted underline-offset-2">{translate("Unrecognized")}</span>
+    </Tooltip>
+  );
 }
 
 // 统一的页签内容容器。
@@ -147,12 +178,23 @@ export default function RuleEngineClient({ initialTraceId = "" } = {}) {
   // 复制反馈。
   const { copied, copy } = useCopyToClipboard();
 
-  // 分析记录页签：列表、过滤条件与加载状态。
+  // 分析记录页签：列表、总数、汇总、过滤条件与加载状态。
   const [analysisRecords, setAnalysisRecords] = useState([]);
+  const [recordsTotal, setRecordsTotal] = useState(0);
+  const [recordsSummary, setRecordsSummary] = useState({});
   const [recordFilters, setRecordFilters] = useState({ source: "", result: "", signature: "", jobId: "" });
+  // 结果汇总 chip 的当前分组。
+  const [resultGroup, setResultGroup] = useState("");
+  // 默认隐藏非错误日志，避免正常请求淹没分析结果。
+  const [hideNonError, setHideNonError] = useState(true);
   // 展开查看尝试明细的分析记录 id。
   const [expandedRecordId, setExpandedRecordId] = useState(null);
   const [loadingRecords, setLoadingRecords] = useState(false);
+  // 加载更多进行中。
+  const [loadingMore, setLoadingMore] = useState(false);
+  // 清空记录二次确认与进行中状态。
+  const [clearConfirmOpen, setClearConfirmOpen] = useState(false);
+  const [clearingRecords, setClearingRecords] = useState(false);
 
   // 监听语言切换事件，实时刷新翻译。
   useEffect(() => {
@@ -226,40 +268,84 @@ export default function RuleEngineClient({ initialTraceId = "" } = {}) {
     return () => clearTimeout(timer);
   }, [loadAudit]);
 
-  // 加载分析记录，支持按来源/结果/签名/job 过滤。
-  const loadAnalysisRecords = useCallback(() => {
-    // 开始加载。
-    setLoadingRecords(true);
-    // 构造查询参数。
+  // 构造分析记录查询参数；offset > 0 表示加载更多。
+  const buildRecordParams = useCallback((offset, limit) => {
     const params = new URLSearchParams();
     // 逐项写入非空过滤条件。
     for (const key of ["source", "result", "signature", "jobId"]) {
       if (recordFilters[key]) params.set(key, recordFilters[key]);
     }
-    // 限制返回条数。
-    params.set("limit", "300");
-    // 请求分析记录接口。
-    fetch(`/api/optimizer/analysis-records?${params.toString()}`)
+    // 结果汇总 chip 对应多个 result 值。
+    const group = RESULT_GROUPS.find((item) => item.key === resultGroup);
+    if (group) params.set("results", group.results.join(","));
+    // 分页参数由服务端夹取范围。
+    params.set("limit", String(limit));
+    params.set("offset", String(offset));
+    return params;
+  }, [recordFilters, resultGroup]);
+
+  // 加载分析记录：offset=0 覆盖列表，offset>0 追加下一页。
+  const loadAnalysisRecords = useCallback((offset = 0) => {
+    const append = offset > 0;
+    if (append) setLoadingMore(true);
+    else setLoadingRecords(true);
+    fetch(`/api/optimizer/analysis-records?${buildRecordParams(offset, RECORD_PAGE_SIZE).toString()}`)
       .then((response) => response.json())
       .then((data) => {
-        // 写入记录列表。
-        setAnalysisRecords(Array.isArray(data.records) ? data.records : []);
-        // 接口错误提示。
+        const list = Array.isArray(data.records) ? data.records : [];
+        setAnalysisRecords((current) => (append ? [...current, ...list] : list));
+        // 总数与汇总以 API 为准，不能用当前页长度。
+        setRecordsTotal(Number(data.total) || 0);
+        setRecordsSummary(data.summaryAll || {});
         if (data.error) setMessage(data.error);
       })
       .catch(() => setMessage(translate("Failed to load analysis records")))
-      .finally(() => setLoadingRecords(false));
-  }, [recordFilters]);
+      .finally(() => {
+        if (append) setLoadingMore(false);
+        else setLoadingRecords(false);
+      });
+  }, [buildRecordParams]);
 
-  // 切换到分析记录页签时加载。
+  // 切换到分析记录页签或筛选变化时重新加载第一页。
   useEffect(() => {
     // 非当前页签不加载。
     if (tab !== "records") return undefined;
     // 异步触发，避免 effect 内同步 setState。
-    const timer = setTimeout(() => loadAnalysisRecords(), 0);
+    const timer = setTimeout(() => loadAnalysisRecords(0), 0);
     // 清理定时器。
     return () => clearTimeout(timer);
   }, [tab, loadAnalysisRecords]);
+
+  // 清空当前筛选条件下的分析记录。
+  const clearRecords = () => {
+    if (clearingRecords) return;
+    setClearingRecords(true);
+    fetch(`/api/optimizer/analysis-records?${buildRecordParams(0, 1).toString()}`, { method: "DELETE" })
+      .then((response) => response.json().then((data) => ({ ok: response.ok, data })))
+      .then(({ ok, data }) => {
+        if (ok && data.ok) {
+          setMessage(translateTemplate("Deleted {count} analysis records", { count: data.deleted ?? 0 }));
+          setClearConfirmOpen(false);
+          setExpandedRecordId(null);
+          loadAnalysisRecords(0);
+        } else {
+          setMessage(data.error || translate("Failed to clear analysis records"));
+        }
+      })
+      .catch(() => setMessage(translate("Failed to clear analysis records")))
+      .finally(() => setClearingRecords(false));
+  };
+
+  // 是否存在实际筛选条件（隐藏非错误只是展示开关，不算筛选）。
+  const hasRecordFilters = Boolean(resultGroup) || Object.values(recordFilters).some(Boolean);
+  // 默认隐藏非错误日志；选择“非错误”chip 时自然只显示该组。
+  const visibleRecords = useMemo(() => (hideNonError && !resultGroup
+    ? analysisRecords.filter((record) => record.result !== "skipped_not_error")
+    : analysisRecords), [analysisRecords, hideNonError, resultGroup]);
+  const hiddenNonErrorCount = analysisRecords.length - visibleRecords.length;
+  // 汇总 chip 计数来自不受 result 分组影响的 summaryAll。
+  const summaryCount = (group) => group.results.reduce((sum, key) => sum + (Number(recordsSummary[key]) || 0), 0);
+  const summaryTotal = Object.values(recordsSummary).reduce((sum, count) => sum + (Number(count) || 0), 0);
 
   // 审核待审规则：active 通过，archived 驳回。
   const reviewRule = (ruleId, status) => {
@@ -583,7 +669,7 @@ export default function RuleEngineClient({ initialTraceId = "" } = {}) {
                 </thead>
                 <tbody>
                   {(auditData?.reviewQueue || []).length === 0 ? (
-                    <tr><td colSpan={6} className="px-2 py-3 text-center text-text-muted">{loadingAudit ? translate("Loading…") : translate("No pending review rules")}</td></tr>
+                    <tr><td colSpan={6} className="px-3 py-6 text-center text-text-muted">{loadingAudit ? translate("Loading…") : translate("No pending review rules")}</td></tr>
                   ) : auditData.reviewQueue.map((rule) => (
                     <tr key={rule.ruleId} className={ROW_CLASS}>
                       <td className={TD_CLASS}>{rule.provider || "-"}</td>
@@ -623,7 +709,7 @@ export default function RuleEngineClient({ initialTraceId = "" } = {}) {
                 </thead>
                 <tbody>
                   {(auditData?.topHits || []).length === 0 ? (
-                    <tr><td colSpan={8} className="px-2 py-3 text-center text-text-muted">{loadingAudit ? translate("Loading…") : translate("No rules found")}</td></tr>
+                    <tr><td colSpan={8} className="px-3 py-6 text-center text-text-muted">{loadingAudit ? translate("Loading…") : translate("No rules found")}</td></tr>
                   ) : auditData.topHits.map((rule) => (
                     <tr key={rule.ruleId} className={ROW_CLASS}>
                       <td className={TD_CLASS}>{rule.provider || "-"}</td>
@@ -661,7 +747,7 @@ export default function RuleEngineClient({ initialTraceId = "" } = {}) {
                   <tbody>
                     {auditData.unknownSignatures.map((item) => (
                       <tr key={item.signature} className={ROW_CLASS}>
-                        <td className="px-2 py-1 font-mono">{item.signature}</td>
+                        <td className={`${TD_CLASS} font-mono`}>{item.signature}</td>
                         <td className={TD_CLASS}>{item.provider || "-"}</td>
                         <td className={TD_CLASS}>{item.count ?? 0}</td>
                         <td className={TD_CLASS}>{item.queueStatus || "-"}</td>
@@ -687,13 +773,53 @@ export default function RuleEngineClient({ initialTraceId = "" } = {}) {
             <input className={inputClassName} placeholder={translate("Filter by result")} value={recordFilters.result} onChange={(event) => setRecordFilters((prev) => ({ ...prev, result: event.target.value }))} />
             <input className={`${inputClassName} w-64`} placeholder={translate("Filter by signature")} value={recordFilters.signature} onChange={(event) => setRecordFilters((prev) => ({ ...prev, signature: event.target.value }))} />
             <input className={inputClassName} placeholder={translate("Filter by jobId")} value={recordFilters.jobId} onChange={(event) => setRecordFilters((prev) => ({ ...prev, jobId: event.target.value }))} />
-            <Button size="sm" variant="outline" loading={loadingRecords} onClick={loadAnalysisRecords}>{translate("Refresh")}</Button>
-            <span className="ml-auto text-xs text-text-muted">{translate("Total")}: {analysisRecords.length}</span>
+            <Button size="sm" variant="outline" loading={loadingRecords} onClick={() => loadAnalysisRecords(0)}>{translate("Refresh")}</Button>
+            <label className="flex items-center gap-1.5 text-[11px] text-text-muted">
+              <input type="checkbox" className="size-3.5 accent-brand-500" checked={hideNonError} onChange={(event) => setHideNonError(event.target.checked)} />
+              {translate("Hide non-error logs")}
+            </label>
+            <Button
+              size="sm"
+              variant="outline"
+              className="border-red-500/30 text-red-600 hover:bg-red-500/10"
+              icon="delete"
+              disabled={loadingRecords || recordsTotal === 0}
+              onClick={() => setClearConfirmOpen(true)}
+            >
+              {hasRecordFilters
+                ? `${translate("Clear filtered results")} (${recordsTotal})`
+                : `${translate("Clear all records")} (${recordsTotal})`}
+            </Button>
           </div>
+
+          {/* 结果汇总 chip：点击即筛选 */}
+          <div className="flex flex-wrap items-center gap-1.5">
+            <button
+              type="button"
+              onClick={() => setResultGroup("")}
+              className={`flex h-7 items-center gap-1.5 rounded-full border px-2.5 text-[11px] transition ${!resultGroup ? "border-brand-500 bg-brand-500/15 font-medium text-brand-600" : "border-border text-text-muted hover:text-text-main"}`}
+            >
+              {translate("All")}
+              <span className="font-mono">{summaryTotal}</span>
+            </button>
+            {RESULT_GROUPS.map((group) => (
+              <button
+                key={group.key}
+                type="button"
+                onClick={() => setResultGroup((current) => (current === group.key ? "" : group.key))}
+                className={`flex h-7 items-center gap-1.5 rounded-full border px-2.5 text-[11px] transition ${resultGroup === group.key ? "border-brand-500 bg-brand-500/15 font-medium text-brand-600" : "border-border text-text-muted hover:text-text-main"}`}
+              >
+                {translate(group.label)}
+                <span className="font-mono">{summaryCount(group)}</span>
+              </button>
+            ))}
+            <span className="ml-auto text-xs text-text-muted">{translate("Total")}: {recordsTotal}</span>
+          </div>
+
           {/* 记录表格 */}
-          <div className="overflow-x-auto">
-            <table className="w-full text-left text-xs text-text-main">
-              <thead className="text-text-muted">
+          <div className="overflow-x-auto overscroll-x-contain custom-scrollbar">
+            <table className="w-full min-w-[1680px] text-left text-xs text-text-main">
+              <thead className="sticky top-0 z-10 bg-surface text-text-muted">
                 <tr>
                   <th className={TH_CLASS}>{translate("Time")}</th>
                   <th className={TH_CLASS}>{translate("Source")}</th>
@@ -712,26 +838,26 @@ export default function RuleEngineClient({ initialTraceId = "" } = {}) {
                 </tr>
               </thead>
               <tbody>
-                {analysisRecords.length === 0 ? (
-                  <tr><td colSpan={14} className="px-2 py-3 text-center text-text-muted">{translate("No analysis records")}</td></tr>
-                ) : analysisRecords.map((record) => (
+                {visibleRecords.length === 0 ? (
+                  <tr><td colSpan={14} className="px-3 py-6 text-center text-text-muted">{loadingRecords ? translate("Loading…") : translate("No analysis records")}</td></tr>
+                ) : visibleRecords.map((record) => (
                   <Fragment key={record.id}>
                     <tr
-                      className="cursor-pointer border-t border-border-subtle/50 hover:bg-surface-2/60"
+                      className={`${ROW_CLASS} cursor-pointer`}
                       onClick={() => setExpandedRecordId((current) => (current === record.id ? null : record.id))}
                     >
-                      <td className="px-2 py-1 whitespace-nowrap">{record.createdAt || "-"}</td>
+                      <td className={TD_CLASS}>{record.createdAt || "-"}</td>
                       <td className={TD_CLASS}>{record.source || "-"}</td>
                       <td className={TD_CLASS}>{record.stage || "-"}</td>
                       <td className={TD_CLASS}>{record.result || "-"}</td>
-                      <td className={TD_CLASS}>{record.provider || "-"}</td>
-                      <td className={TD_CLASS}>{record.model || "-"}</td>
+                      <td className={TD_CLASS}>{record.provider || <UnrecognizedValue />}</td>
+                      <td className={TD_CLASS}>{record.model || <UnrecognizedValue />}</td>
                       <td className={TD_CLASS}>{record.statusCode ?? "-"}</td>
-                      <td className="px-2 py-1 font-mono text-[11px] break-all max-w-[22rem]">{record.signature || "-"}</td>
-                      <td className="px-2 py-1 font-mono text-[11px]">{record.ruleId || "-"}</td>
-                      <td className="px-2 py-1 text-text-muted">{record.reason || "-"}</td>
-                      <td className="px-2 py-1 font-mono text-[11px]">{record.aiTarget || "-"}</td>
-                      <td className="px-2 py-1 font-mono text-[11px]">{record.aiModel || "-"}</td>
+                      <td className={`${TD_CLASS} max-w-[22rem] truncate font-mono text-[11px]`} title={record.signature || undefined}>{record.signature || <UnrecognizedValue />}</td>
+                      <td className={`${TD_CLASS} font-mono text-[11px]`}>{record.ruleId || "-"}</td>
+                      <td className={`${TD_CLASS} text-text-muted`}>{record.reason || "-"}</td>
+                      <td className={`${TD_CLASS} font-mono text-[11px]`}>{record.aiTarget || "-"}</td>
+                      <td className={`${TD_CLASS} font-mono text-[11px]`}>{record.aiModel || "-"}</td>
                       <td className={TD_CLASS}>{(Number(record.promptTokens) || 0) + (Number(record.completionTokens) || 0) || "-"}</td>
                       <td className={TD_CLASS}>
                         <div className="flex items-center gap-1.5">
@@ -743,19 +869,29 @@ export default function RuleEngineClient({ initialTraceId = "" } = {}) {
                       </td>
                     </tr>
                     {expandedRecordId === record.id ? (
-                      <tr key={`${record.id}-detail`} className="border-t border-border-subtle/30 bg-surface-2/30">                        <td colSpan={14} className="px-3 py-2">
-                          {record.attempts?.length ? (
-                            <div className="space-y-1">
-                              {record.attempts.map((attempt, index) => (
-                                <div key={`${record.id}-${index}`} className="font-mono text-[11px] text-text-main">
-                                  {`${index + 1}. ${attempt.model || "-"} · ${attempt.status ?? attempt.error ?? "-"} · ${attempt.durationMs ?? "-"}ms · ${attempt.promptTokens ?? "—"}/${attempt.completionTokens ?? "—"} tokens`}
-                                  {attempt.promptTokens == null ? <span className="text-text-muted">{` · ${translate("Usage not returned (may still be billed)")}`}</span> : null}
-                                </div>
-                              ))}
+                      <tr key={`${record.id}-detail`} className="border-t border-border-subtle/30 bg-surface-2/30">
+                        <td colSpan={14} className="px-3 py-2">
+                          <div className="space-y-2">
+                            {record.attempts?.length ? (
+                              <div className="space-y-1">
+                                {record.attempts.map((attempt, index) => (
+                                  <div key={`${record.id}-${index}`} className="font-mono text-[11px] text-text-main">
+                                    {`${index + 1}. ${attempt.model || "-"} · ${attempt.status ?? attempt.error ?? "-"} · ${attempt.durationMs ?? "-"}ms · ${attempt.promptTokens ?? "—"}/${attempt.completionTokens ?? "—"} tokens`}
+                                    {attempt.promptTokens == null ? <span className="text-text-muted">{` · ${translate("Usage not returned (may still be billed)")}`}</span> : null}
+                                  </div>
+                                ))}
+                              </div>
+                            ) : (
+                              <div className="text-[11px] text-text-muted">{translate("No attempts recorded")}</div>
+                            )}
+                            {/* 展开行补原始日志摘要，便于核对解析结果 */}
+                            <div className="text-[11px] text-text-muted">
+                              <span className="font-medium">{translate("Raw log")}: </span>
+                              {record.rawLine
+                                ? <span className="break-all font-mono text-text-main">{record.rawLine}</span>
+                                : translate("Not recorded")}
                             </div>
-                          ) : (
-                            <div className="text-[11px] text-text-muted">{translate("No attempts recorded")}</div>
-                          )}
+                          </div>
                         </td>
                       </tr>
                     ) : null}
@@ -763,6 +899,17 @@ export default function RuleEngineClient({ initialTraceId = "" } = {}) {
                 ))}
               </tbody>
             </table>
+          </div>
+
+          {/* 分页与隐藏提示 */}
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <span className="text-[11px] text-text-muted">
+              {translateTemplate("Showing {shown} of {total}", { shown: visibleRecords.length, total: recordsTotal })}
+              {hiddenNonErrorCount ? ` · ${translateTemplate("Hidden {count} non-error logs", { count: hiddenNonErrorCount })}` : ""}
+            </span>
+            {analysisRecords.length < recordsTotal ? (
+              <Button size="sm" variant="outline" loading={loadingMore} onClick={() => loadAnalysisRecords(analysisRecords.length)}>{translate("Load more")}</Button>
+            ) : null}
           </div>
         </section>
       ) : (
@@ -995,6 +1142,19 @@ export default function RuleEngineClient({ initialTraceId = "" } = {}) {
         cancelText={translate("Cancel")}
         variant="danger"
         loading={archiveBusy}
+      />
+
+      {/* 清空分析记录：只删分析记录，不影响规则/配置/日志/任务历史 */}
+      <ConfirmModal
+        isOpen={clearConfirmOpen}
+        onClose={() => { if (!clearingRecords) setClearConfirmOpen(false); }}
+        onConfirm={clearRecords}
+        title={translate("Clear analysis records?")}
+        message={translateTemplate("This permanently deletes {count} analysis records; rules, provider settings, console logs, and job history are not affected. This action cannot be undone.", { count: recordsTotal })}
+        confirmText={translate("Clear")}
+        cancelText={translate("Cancel")}
+        variant="danger"
+        loading={clearingRecords}
       />
     </div>
   );
