@@ -165,8 +165,30 @@ export default function OptimizerLogView() {
         {summary ? (
           <div className="grid gap-2 p-4 sm:grid-cols-2 lg:grid-cols-3">
             <SummaryField label={translate("Request ID")}>
-              <span className="font-mono">{summary.reqId || translate("None")}</span>
-              {summary.comboName ? <span className="ml-2 text-text-muted">{summary.comboName}</span> : null}
+              <span className="flex flex-wrap items-center gap-2">
+                <span className="font-mono">{summary.reqId || translate("None")}</span>
+                {summary.reqId ? (
+                  <span className="flex items-center gap-1.5">
+                    <button
+                      type="button"
+                      className="text-text-muted hover:text-text-main"
+                      title={translate("Copy traceId")}
+                      aria-label={translate("Copy traceId")}
+                      onClick={() => copy(summary.reqId, "summary-req-id")}
+                    >
+                      <span className="material-symbols-outlined text-[14px]">{copied === "summary-req-id" ? "check" : "content_copy"}</span>
+                    </button>
+                    <button
+                      type="button"
+                      className="font-medium text-brand-500 hover:underline"
+                      onClick={() => { window.location.href = `/dashboard/optimizer?tab=engine&trace=${encodeURIComponent(summary.reqId)}`; }}
+                    >
+                      {translate("View trace")}
+                    </button>
+                  </span>
+                ) : null}
+                {summary.comboName ? <span className="text-text-muted">{summary.comboName}</span> : null}
+              </span>
             </SummaryField>
             <SummaryField label={translate("Candidates")}>
               {summary.candidatesBefore == null && summary.candidatesAfter == null
