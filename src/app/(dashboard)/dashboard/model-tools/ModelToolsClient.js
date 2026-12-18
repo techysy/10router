@@ -186,12 +186,8 @@ const TABS = [
   { value: "logs", label: "Logs", icon: "receipt_long" },
 ];
 
-// 子页签定义。
+// 子页签定义；「供应商与可达性」已合并为单页，不再有子页签。
 const SUB_TABS = {
-  providers: [
-    { value: "probe", label: "Reachability Test", icon: "fact_check" },
-    { value: "shield", label: "Shielded Providers", icon: "block" },
-  ],
   adapters: [
     { value: "vision", label: "Vision adapter", icon: "image" },
     { value: "audio", label: "Audio adapter", icon: "graphic_eq" },
@@ -203,7 +199,7 @@ const SUB_TABS = {
 };
 
 // 默认页签与子页签。
-const DEFAULT_VIEW = { tab: "providers", sub: "probe" };
+const DEFAULT_VIEW = { tab: "providers", sub: "" };
 
 // 解析 URL 中的页签状态。
 function readViewFromUrl() {
@@ -540,9 +536,9 @@ function ModelPicker({ models, selected, onChange, onEditScore, maxPerProvider =
   );
 }
 
-// 页签导航。
-function SegmentedTabs({ tabs, value, onChange }) {
-  return (
+// 页签导航：与 OptimizerClient 的主页签保持同一套样式与吸顶行为。
+function SegmentedTabs({ tabs, value, onChange, sticky = false }) {
+  const tablist = (
     <div role="tablist" aria-label={translate("Model Tools")} className="flex w-full items-center gap-1 overflow-x-auto rounded-[12px] bg-surface-2 p-1 custom-scrollbar sm:w-fit">
       {tabs.map((tab) => {
         const active = value === tab.value;
@@ -560,6 +556,13 @@ function SegmentedTabs({ tabs, value, onChange }) {
           </button>
         );
       })}
+    </div>
+  );
+  if (!sticky) return tablist;
+  // 吸顶容器：与 OptimizerClient 相同，滚动时页签固定在顶部。
+  return (
+    <div className="sticky top-0 z-30 border-b border-border-subtle bg-bg/90 py-2 backdrop-blur">
+      {tablist}
     </div>
   );
 }
@@ -589,8 +592,6 @@ export default function ModelToolsClient() {
   const [locallyDisabled, setLocallyDisabled] = useState(() => new Set());
   // 评分编辑弹窗。
   const [scoreEditor, setScoreEditor] = useState(null);
-  // 屏蔽供应商搜索词。
-  const [shieldQuery, setShieldQuery] = useState("");
   // 组合生成状态。
   const [memberPolicy, setMemberPolicy] = useState("2");
   const [scoreTier, setScoreTier] = useState("");
@@ -884,12 +885,6 @@ export default function ModelToolsClient() {
     return [...map.values()].sort((left, right) => left.name.localeCompare(right.name));
   }, [configuredProviders, modelOptions]);
 
-  // 屏蔽供应商搜索过滤。
-  const filteredShieldOptions = useMemo(() => {
-    const keyword = shieldQuery.trim().toLowerCase();
-    return shieldProviderOptions.filter((item) => !keyword || item.name.toLowerCase().includes(keyword) || item.provider.toLowerCase().includes(keyword));
-  }, [shieldProviderOptions, shieldQuery]);
-
   // 切换屏蔽状态，进入草稿。
   const toggleShieldedProvider = (provider) => {
     const key = canonicalProviderId(String(provider));
@@ -1127,7 +1122,7 @@ export default function ModelToolsClient() {
       const total = payload.total ?? task.total ?? 0;
       setEvaluationTask({ ...task, runId: payload.runId, status: "running", total, done: task.done || 0, succeeded: task.succeeded || 0, failed: task.failed || 0, currentModel: null });
       setProbeProgress({ done: task.done || 0, total });
-      setActiveView("providers", "probe");
+      setActiveView("providers");
       notify("info", translate("Evaluation task started"), translate("Continue unfinished models"));
     } catch (error) {
       setBusy("");
@@ -1440,7 +1435,7 @@ export default function ModelToolsClient() {
     setProbeProgress({ done: task.done, total: task.total });
     setEvaluatingIds(task.currentModel ? [task.currentModel] : []);
     setBusy((current) => current || "evaluate-all");
-    setActiveView("providers", "probe");
+    setActiveView("providers");
   }, [runtime.evaluationRunId, runs]);
 
   // 轮询后台评估运行。
@@ -1593,7 +1588,7 @@ export default function ModelToolsClient() {
         </div>
       </div>
 
-      <SegmentedTabs tabs={TABS} value={view.tab} onChange={(tab) => setActiveView(tab)} />
+      <SegmentedTabs sticky tabs={TABS} value={view.tab} onChange={(tab) => setActiveView(tab)} />
 
       {loadError ? (
         <div className="flex flex-col gap-2 rounded-xl border border-amber-500/30 bg-amber-500/10 px-3 py-2 text-xs text-amber-700 sm:flex-row sm:items-center sm:justify-between dark:text-amber-400">
@@ -1606,69 +1601,8 @@ export default function ModelToolsClient() {
         <SegmentedTabs tabs={SUB_TABS[view.tab]} value={view.sub} onChange={(sub) => setActiveView(view.tab, sub)} />
       ) : null}
 
-      {/* 页签 ①：供应商与可达性 */}
-      {view.tab === "providers" && view.sub === "shield" ? (
-        <div className="space-y-5">
-          <CollapsibleCard
-            title={translate("Shield Provider")}
-            icon="block"
-            description={translate("Select providers to shield globally; shielded providers are hidden from reachability probe, adapter defaults, and score-based combo generation. Takes effect after saving.")}
-            action={shieldedProviderSet.size ? <Badge tone="amber">{translateTemplate("{count} shielded", { count: shieldedProviderSet.size })}</Badge> : null}
-          >
-            {!shieldProviderOptions.length ? (
-              <div className="rounded-xl border border-dashed border-border px-4 py-6 text-center text-xs text-text-muted">{translate("No providers available to shield")}</div>
-            ) : (
-              <>
-                {shieldedProviderSet.size >= shieldProviderOptions.length ? (
-                  <div className="mb-3 rounded-xl border border-amber-500/30 bg-amber-500/10 px-3 py-2 text-[11px] leading-5 text-amber-700 dark:text-amber-400">
-                    {translate("All providers are shielded; reachability tests, adapter defaults and score combos will have no candidates.")}
-                  </div>
-                ) : null}
-                <div className="mb-3 flex flex-col gap-2 sm:flex-row sm:items-center">
-                  <input
-                    type="search"
-                    value={shieldQuery}
-                    onChange={(event) => setShieldQuery(event.target.value)}
-                    placeholder={translate("Search providers")}
-                    aria-label={translate("Search providers")}
-                    className={`${inputClassName} h-8 text-xs sm:max-w-xs`}
-                  />
-                  <div className="flex items-center gap-2 text-[11px] sm:ml-auto">
-                    <button type="button" className="text-brand-500 hover:underline" onClick={() => updateSetting("shieldedProviders", shieldProviderOptions.map((item) => canonicalProviderId(String(item.provider))))}>
-                      {translate("Select all")}
-                    </button>
-                    <span className="text-border">|</span>
-                    <button type="button" className="text-text-muted hover:text-text-main" onClick={() => updateSetting("shieldedProviders", [])}>
-                      {translate("Clear")}
-                    </button>
-                  </div>
-                </div>
-                <div className="flex flex-wrap gap-1.5">
-                  {filteredShieldOptions.map((item) => {
-                    const checked = shieldedProviderSet.has(canonicalProviderId(String(item.provider)));
-                    return (
-                      <label
-                        key={item.provider}
-                        className={`flex cursor-pointer items-center gap-1.5 rounded-full border px-2.5 py-1 text-[11px] ${checked ? "border-amber-500/40 bg-amber-500/10 text-amber-700" : "border-border bg-surface text-text-main hover:border-brand-500/40"}`}
-                      >
-                        <input
-                          type="checkbox"
-                          className="size-3.5 shrink-0 accent-amber-500"
-                          checked={checked}
-                          onChange={() => toggleShieldedProvider(item.provider)}
-                        />
-                        <span className="truncate">{item.name}</span>
-                      </label>
-                    );
-                  })}
-                </div>
-              </>
-            )}
-          </CollapsibleCard>
-        </div>
-      ) : null}
-
-      {view.tab === "providers" && view.sub === "probe" ? (
+      {/* 页签 ①：供应商与可达性（探针与屏蔽供应商合并为单页） */}
+      {view.tab === "providers" ? (
         <CollapsibleCard
           title={translate("Reachability Probe")}
           icon="fact_check"
@@ -1676,6 +1610,58 @@ export default function ModelToolsClient() {
           action={<Badge tone="amber">{translate("Probe incurs real usage")}</Badge>}
           summary={`${probeCards.filter((model) => !model.disabled).length} ${translate("available models")}`}
         >
+          {/* 操作栏置顶：进入页面即可开始/停止测试，不必滚到底部。 */}
+          <div className="mb-3 flex flex-wrap items-center gap-2">
+            <label
+              className="flex items-center gap-2 text-[11px] text-text-muted"
+              title={translate("Counts as evaluated when the latest text probe within 24 hours returned pass, fail, timeout or rate_limited; uncheck to re-test every enabled model.")}
+            >
+              <input
+                type="checkbox"
+                className="size-3.5 accent-brand-500"
+                aria-label={translate("Skip already-evaluated reachability")}
+                checked={skipFreshProbe}
+                onChange={(event) => setSkipFreshProbe(event.target.checked)}
+              />
+              {translate("Skip already-evaluated reachability")}
+            </label>
+            <Button loading={busy === "evaluate"} onClick={evaluate}>
+              {busy === "evaluate" ? translate("Evaluating…") : translate("Evaluate selected models")}
+            </Button>
+            <Button variant="outline" loading={busy === "evaluate-all"} onClick={evaluateAll} disabled={busy === "evaluate-all"}>
+              {busy === "evaluate-all" ? translate("Probing all…") : translate("Probe all models")}
+            </Button>
+            <Button variant="outline" loading={busy === "evaluate-unreachable"} onClick={evaluateUnreachable} disabled={busy === "evaluate-unreachable"}>
+              {busy === "evaluate-unreachable" ? translate("Testing…") : translate("Test unreachable models")}
+            </Button>
+            {(evaluationTask?.status === "running" || evaluationTask?.status === "starting") && probeProgress ? (
+              <span className="text-[11px] tabular-nums text-text-muted">
+                {translateTemplate("Progress {done}/{total}", { done: probeProgress.done, total: probeProgress.total })}
+                {evaluationTask?.currentModel ? ` · ${translateTemplate("Current model: {model}", { model: evaluationTask.currentModel })}` : ""}
+                {evaluationTask?.failed ? ` · ${translate("Failed")} ${evaluationTask.failed}` : ""}
+                {evaluatingIds.length ? ` · ${translateTemplate("Evaluating {count}", { count: evaluatingIds.length })}` : ""}
+              </span>
+            ) : null}
+            {busy !== "evaluate-all" && probeProgress ? (
+              <span className="text-[11px] tabular-nums text-text-muted">
+                {translateTemplate("Progress {done}/{total}", { done: probeProgress.done, total: probeProgress.total })}
+              </span>
+            ) : null}
+            {evaluationTask?.status === "running" || evaluationTask?.status === "starting" ? (
+              <Button size="sm" variant="ghost" onClick={cancelEvaluationTask}>{translate("Cancel")}</Button>
+            ) : null}
+            {(!evaluationTask || (evaluationTask.status !== "running" && evaluationTask.status !== "starting")) && latestBackgroundEvaluationRun && latestBackgroundEvaluationRun.status !== "running" ? (
+              <span className="flex flex-wrap items-center gap-2 text-[11px] text-text-muted">
+                <span>{translate(RUN_STATUS[latestBackgroundEvaluationRun.status]?.label || latestBackgroundEvaluationRun.status)}: {latestBackgroundEvaluationRun.stats?.done ?? 0}/{latestBackgroundEvaluationRun.stats?.total ?? 0}</span>
+                {Array.isArray(latestBackgroundEvaluationRun.stats?.pending) && latestBackgroundEvaluationRun.stats.pending.length ? (
+                  <Button size="xs" variant="outline" onClick={() => resumeEvaluationRun(latestBackgroundEvaluationRun)}>
+                    {translate("Continue unfinished models")} ({latestBackgroundEvaluationRun.stats.pending.length})
+                  </Button>
+                ) : null}
+              </span>
+            ) : null}
+            <span className="text-[11px] leading-5 text-text-muted">{translate("One lightweight text request per selected model; results update on the same cards.")}</span>
+          </div>
           <ScoreLegend />
           {probeErrors.length ? (
             <div className="mb-3 space-y-1.5" role="alert" aria-label={translate("Probe errors")}>
@@ -1801,57 +1787,55 @@ export default function ModelToolsClient() {
               }}
             />
           </div>
-          <div className="mt-3 flex flex-wrap items-center gap-2">
-            <label
-              className="flex items-center gap-2 text-[11px] text-text-muted"
-              title={translate("Counts as evaluated when the latest text probe within 24 hours returned pass, fail, timeout or rate_limited; uncheck to re-test every enabled model.")}
-            >
-              <input
-                type="checkbox"
-                className="size-3.5 accent-brand-500"
-                aria-label={translate("Skip already-evaluated reachability")}
-                checked={skipFreshProbe}
-                onChange={(event) => setSkipFreshProbe(event.target.checked)}
-              />
-              {translate("Skip already-evaluated reachability")}
-            </label>
-            <Button loading={busy === "evaluate"} onClick={evaluate}>
-              {busy === "evaluate" ? translate("Evaluating…") : translate("Evaluate selected models")}
-            </Button>
-            <Button variant="outline" loading={busy === "evaluate-all"} onClick={evaluateAll} disabled={busy === "evaluate-all"}>
-              {busy === "evaluate-all" ? translate("Probing all…") : translate("Probe all models")}
-            </Button>
-            <Button variant="outline" loading={busy === "evaluate-unreachable"} onClick={evaluateUnreachable} disabled={busy === "evaluate-unreachable"}>
-              {busy === "evaluate-unreachable" ? translate("Testing…") : translate("Test unreachable models")}
-            </Button>
-            {(evaluationTask?.status === "running" || evaluationTask?.status === "starting") && probeProgress ? (
-              <span className="text-[11px] tabular-nums text-text-muted">
-                {translateTemplate("Progress {done}/{total}", { done: probeProgress.done, total: probeProgress.total })}
-                {evaluationTask?.currentModel ? ` · ${translateTemplate("Current model: {model}", { model: evaluationTask.currentModel })}` : ""}
-                {evaluationTask?.failed ? ` · ${translate("Failed")} ${evaluationTask.failed}` : ""}
-                {evaluatingIds.length ? ` · ${translateTemplate("Evaluating {count}", { count: evaluatingIds.length })}` : ""}
-              </span>
-            ) : null}
-            {busy !== "evaluate-all" && probeProgress ? (
-              <span className="text-[11px] tabular-nums text-text-muted">
-                {translateTemplate("Progress {done}/{total}", { done: probeProgress.done, total: probeProgress.total })}
-              </span>
-            ) : null}
-            {evaluationTask?.status === "running" || evaluationTask?.status === "starting" ? (
-              <Button size="sm" variant="ghost" onClick={cancelEvaluationTask}>{translate("Cancel")}</Button>
-            ) : null}
-            {(!evaluationTask || (evaluationTask.status !== "running" && evaluationTask.status !== "starting")) && latestBackgroundEvaluationRun && latestBackgroundEvaluationRun.status !== "running" ? (
-              <span className="flex flex-wrap items-center gap-2 text-[11px] text-text-muted">
-                <span>{translate(RUN_STATUS[latestBackgroundEvaluationRun.status]?.label || latestBackgroundEvaluationRun.status)}: {latestBackgroundEvaluationRun.stats?.done ?? 0}/{latestBackgroundEvaluationRun.stats?.total ?? 0}</span>
-                {Array.isArray(latestBackgroundEvaluationRun.stats?.pending) && latestBackgroundEvaluationRun.stats.pending.length ? (
-                  <Button size="xs" variant="outline" onClick={() => resumeEvaluationRun(latestBackgroundEvaluationRun)}>
-                    {translate("Continue unfinished models")} ({latestBackgroundEvaluationRun.stats.pending.length})
-                  </Button>
-                ) : null}
-              </span>
-            ) : null}
-            <span className="text-[11px] leading-5 text-text-muted">{translate("One lightweight text request per selected model; results update on the same cards.")}</span>
-          </div>
+        </CollapsibleCard>
+      ) : null}
+
+      {view.tab === "providers" ? (
+        <CollapsibleCard
+          title={translate("Shield Provider")}
+          icon="block"
+          description={translate("Select providers to shield globally; shielded providers are hidden from reachability probe, adapter defaults, and score-based combo generation. Takes effect after saving.")}
+          action={shieldedProviderSet.size ? <Badge tone="amber">{translateTemplate("{count} shielded", { count: shieldedProviderSet.size })}</Badge> : null}
+        >
+          {!shieldProviderOptions.length ? (
+            <div className="rounded-xl border border-dashed border-border px-4 py-6 text-center text-xs text-text-muted">{translate("No providers available to shield")}</div>
+          ) : (
+            <>
+              {shieldedProviderSet.size >= shieldProviderOptions.length ? (
+                <div className="mb-3 rounded-xl border border-amber-500/30 bg-amber-500/10 px-3 py-2 text-[11px] leading-5 text-amber-700 dark:text-amber-400">
+                  {translate("All providers are shielded; reachability tests, adapter defaults and score combos will have no candidates.")}
+                </div>
+              ) : null}
+              <div className="mb-3 flex items-center gap-2 text-[11px]">
+                <button type="button" className="text-brand-500 hover:underline" onClick={() => updateSetting("shieldedProviders", shieldProviderOptions.map((item) => canonicalProviderId(String(item.provider))))}>
+                  {translate("Select all")}
+                </button>
+                <span className="text-border">|</span>
+                <button type="button" className="text-text-muted hover:text-text-main" onClick={() => updateSetting("shieldedProviders", [])}>
+                  {translate("Clear")}
+                </button>
+              </div>
+              <div className="flex flex-wrap gap-1.5">
+                {shieldProviderOptions.map((item) => {
+                  const checked = shieldedProviderSet.has(canonicalProviderId(String(item.provider)));
+                  return (
+                    <label
+                      key={item.provider}
+                      className={`flex cursor-pointer items-center gap-1.5 rounded-full border px-2.5 py-1 text-[11px] ${checked ? "border-amber-500/40 bg-amber-500/10 text-amber-700 dark:text-amber-400" : "border-border bg-surface text-text-main hover:border-brand-500/40"}`}
+                    >
+                      <input
+                        type="checkbox"
+                        className="size-3.5 shrink-0 accent-amber-500"
+                        checked={checked}
+                        onChange={() => toggleShieldedProvider(item.provider)}
+                      />
+                      <span className="truncate">{item.name}</span>
+                    </label>
+                  );
+                })}
+              </div>
+            </>
+          )}
         </CollapsibleCard>
       ) : null}
 
@@ -2170,7 +2154,7 @@ export default function ModelToolsClient() {
               </div>
             ) : (
               <div className="rounded-xl border border-dashed border-border px-4 py-6 text-center text-xs leading-5 text-text-muted">
-                {translate('Preview is generated after choosing a tier. It never writes to the database until you click "Create".')}
+                {translate("Preview is generated after choosing a tier. It never writes to the database until you click \"Create\".")}
               </div>
             )}
           </div>
@@ -2340,9 +2324,9 @@ function AdapterDefaultsPanel({ capability, models, selected, onChange, onEditSc
       {selected.length ? (
         <div className="mb-2 flex flex-wrap gap-1">
           {selected.map((modelId) => (
-            <span key={modelId} className="inline-flex items-center gap-1 rounded-full border border-border bg-surface px-2 py-0.5 text-[11px] text-text-main">
+            <span key={modelId} className="inline-flex items-center gap-1 rounded-full border border-brand-500 bg-brand-500 px-2 py-0.5 text-[11px] font-medium text-white shadow-sm">
               {modelId}
-              <button type="button" className="text-text-muted hover:text-red-500" onClick={() => toggle(modelId)}>×</button>
+              <button type="button" className="text-white/80 hover:text-white" onClick={() => toggle(modelId)}>×</button>
             </span>
           ))}
         </div>
@@ -2356,7 +2340,7 @@ function AdapterDefaultsPanel({ capability, models, selected, onChange, onEditSc
           const checked = selected.includes(candidate.id);
           const leaf = candidate.id.split("/").slice(1).join("/") || candidate.id;
           return (
-            <label key={candidate.id} className={`flex items-center gap-2 rounded-lg border px-2 py-1.5 text-[11px] ${candidate.unreachable ? "cursor-not-allowed border-border-subtle bg-surface-2/40 opacity-50" : "cursor-pointer " + (checked ? "border-brand-500/40 bg-brand-500/5" : "border-border-subtle bg-surface")}`}>
+            <label key={candidate.id} className={`flex items-center gap-2 rounded-lg border px-2 py-1.5 text-[11px] ${candidate.unreachable ? "cursor-not-allowed border-border-subtle bg-surface-2/40 opacity-50" : "cursor-pointer " + (checked ? "border-brand-500 bg-brand-500/10 ring-1 ring-brand-500/40" : "border-border-subtle bg-surface")}`}>
               <input type="checkbox" className="size-3.5 shrink-0 accent-brand-500" checked={checked} disabled={candidate.unreachable} onChange={() => toggle(candidate.id)} />
               <span className="min-w-0 flex-1">
                 <span className="flex items-center gap-1.5">
