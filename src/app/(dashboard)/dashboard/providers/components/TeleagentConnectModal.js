@@ -24,6 +24,12 @@ const DESKTOP_MESSAGES = {
   DESKTOP_DECRYPT_FAILED: "客户端会话解密失败。请重新登录客户端后再试。",
   DESKTOP_TOKEN_INVALID: "客户端会话里没有可用的 TeleAgent 登录态。请重新登录后再试。",
   TELEAGENT_SSO_MISSING: "只拿到门户 operationToken，缺少聊天 SSO JWT。请用浏览器登录或从客户端读取。",
+  TELEAGENT_CHROME_NOT_FOUND: "未找到 Chrome/Chromium。请安装 Chrome，或改用粘贴凭据。",
+  TELEAGENT_CDP_START_FAILED: "临时 Chrome 启动失败。请检查本机 Chrome 是否可运行，或改用粘贴凭据。",
+  TELEAGENT_CDP_TIMEOUT: "等待登录 5 分钟超时，临时窗口已关闭。请重试或改用粘贴凭据。",
+  TELEAGENT_CDP_WINDOW_CLOSED: "临时 Chrome 窗口在登录完成前被关闭。请重试。",
+  TELEAGENT_CDP_SSO_MISSING: "只读到门户 operationToken，没读到 HttpOnly 的聊天 SSO JWT。请确认登录的是聊天页。",
+  TELEAGENT_CDP_ALREADY_RUNNING: "已有临时 Chrome 窗口在等待登录，请先完成或关闭它。",
 };
 
 export default function TeleagentConnectModal({ isOpen, onClose, onConnected }) {
@@ -38,10 +44,13 @@ export default function TeleagentConnectModal({ isOpen, onClose, onConnected }) 
   const [paste, setPaste] = useState("");
   const [preview, setPreview] = useState(null);
   const [inShell] = useState(() => typeof window !== "undefined" && !!window.sessionPool?.login);
+  const [isLocal] = useState(() => typeof window !== "undefined"
+    && /^(localhost|127\.0\.0\.1|\[::1\])$/i.test(window.location.hostname));
   const openedAt = useRef(0);
   const pollTimer = useRef(null);
   const loginRequested = useRef(false);
   const attemptRef = useRef(0);
+  const cdpSessionId = useRef("");
 
   const cleanup = () => {
     if (pollTimer.current) clearInterval(pollTimer.current);
@@ -73,6 +82,7 @@ export default function TeleagentConnectModal({ isOpen, onClose, onConnected }) 
   // 成功页返回时把结果收进 saved（连接已在服务端落库），允许重新选择方式。
   const goBack = () => {
     cleanup();
+    cancelCdp();
     attemptRef.current += 1;
     setBusy(false);
     setError("");
@@ -136,6 +146,51 @@ export default function TeleagentConnectModal({ isOpen, onClose, onConnected }) 
         if (hit && attempt === attemptRef.current) finish({ name: hit.name, portalUserIdMasked: "已连接" });
       } catch { /* transient */ }
     }, 1500);
+  };
+
+  // 纯浏览器（服务在本机）：临时 Chrome + CDP 读 HttpOnly Cookie。
+  const cancelCdp = () => {
+    const sessionId = cdpSessionId.current;
+    if (!sessionId) return;
+    cdpSessionId.current = "";
+    fetch("/api/oauth/teleagent/cdp/cancel", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ sessionId }),
+    }).catch(() => {});
+  };
+
+  const startCdp = async () => {
+    if (!ensureRisk()) return;
+    cleanup();
+    const attempt = ++attemptRef.current;
+    setMode("browser");
+    setError("");
+    setBusy(true);
+    try {
+      const started = await request("/api/oauth/teleagent/cdp/start", { method: "POST" });
+      cdpSessionId.current = started.sessionId;
+      pollTimer.current = setInterval(async () => {
+        try {
+          const r = await fetch(`/api/oauth/teleagent/cdp/status?sessionId=${encodeURIComponent(cdpSessionId.current)}`);
+          const j = await r.json().catch(() => ({}));
+          if (attempt !== attemptRef.current) return;
+          if (j.status === "captured") {
+            cleanup();
+            cdpSessionId.current = "";
+            finish(j.connection);
+          } else if (j.status === "failed" || j.status === "expired") {
+            cleanup();
+            cdpSessionId.current = "";
+            setBusy(false);
+            setError(DESKTOP_MESSAGES[j.errorCode] || j.message || "临时 Chrome 捕获失败。");
+          }
+        } catch { /* transient */ }
+      }, 1000);
+    } catch (e) {
+      setBusy(false);
+      setError(String(e?.message || e));
+    }
   };
 
   // 高级选项：一次性书签（兼容路径，不再是默认）。
@@ -236,6 +291,7 @@ export default function TeleagentConnectModal({ isOpen, onClose, onConnected }) 
 
   const close = () => {
     cleanup();
+    cancelCdp();
     attemptRef.current += 1;
     onClose();
   };
@@ -280,23 +336,27 @@ export default function TeleagentConnectModal({ isOpen, onClose, onConnected }) 
                     已保存{saved.name ? `「${saved.name}」` : "上一条连接"}，可继续选择其他方式添加。
                   </p>
                 )}
-                {inShell && (
-                  <button type="button" onClick={startBrowser} className="rounded-lg border border-black/10 p-3 text-left hover:border-blue-500 dark:border-white/10">
-                    <p className="font-medium">A. 浏览器登录（桌面壳内自动捕获）</p>
+                {(inShell || isLocal) && (
+                  <button type="button" onClick={inShell ? startBrowser : startCdp} className="rounded-lg border border-black/10 p-3 text-left hover:border-blue-500 dark:border-white/10">
+                    <p className="font-medium">
+                      A. 浏览器登录{inShell ? "（桌面壳内自动捕获）" : "（临时 Chrome 窗口）"}
+                    </p>
                     <p className="mt-1 text-xs text-text-muted">
-                      在桌面壳的 TeleAgent 隔离窗口里登录，登录后自动关窗回传 Cookie。
+                      {inShell
+                        ? "在桌面壳的 TeleAgent 隔离窗口里登录，登录后自动关窗回传 Cookie。"
+                        : "打开独立临时 Chrome 窗口，服务端通过 CDP 读取 HttpOnly Cookie；登录后自动关窗并删除临时 profile。"}
                     </p>
                   </button>
                 )}
                 <button type="button" onClick={() => { setMode("desktop"); setError(""); }} className="rounded-lg border border-black/10 p-3 text-left hover:border-blue-500 dark:border-white/10">
-                  <p className="font-medium">{inShell ? "B" : "A"}. 从本机客户端读取</p>
+                  <p className="font-medium">{inShell || isLocal ? "B" : "A"}. 从本机客户端读取</p>
                   <p className="mt-1 text-xs text-text-muted">
                     读取已登录的 TeleAgent 桌面客户端会话（macOS / Windows，只读）。
                     {probe ? ` 当前：${probe.installed ? (probe.hasSession ? "已检测到会话" : "已安装未登录") : "未安装/不支持"}` : ""}
                   </p>
                 </button>
                 <button type="button" onClick={() => { setMode("paste"); setError(""); }} className="rounded-lg border border-black/10 p-3 text-left hover:border-blue-500 dark:border-white/10">
-                  <p className="font-medium">{inShell ? "C" : "B"}. 粘贴凭据{!inShell ? "（默认）" : ""}</p>
+                  <p className="font-medium">{inShell || isLocal ? "C" : "B"}. 粘贴凭据{!inShell && !isLocal ? "（默认）" : ""}</p>
                   <p className="mt-1 text-xs text-text-muted">
                     F12 → Application → Cookies → 复制 x-token（聊天 SSO）和 operationToken（门户签到）。
                   </p>
@@ -317,7 +377,12 @@ export default function TeleagentConnectModal({ isOpen, onClose, onConnected }) 
 
             {mode === "browser" && (
               <div className="flex flex-col gap-3 text-xs leading-relaxed">
-                <p>已请求在桌面壳内打开 TeleAgent 登录窗。登录成功后窗口会自动回传；若未自动完成，关窗后再试。</p>
+                <p>
+                  {inShell
+                    ? "已请求在桌面壳内打开 TeleAgent 登录窗。登录成功后窗口会自动回传；若未自动完成，关窗后再试。"
+                    : "已打开临时 Chrome 窗口。请在该窗口登录 agent.teleai.com.cn；服务端每秒通过 CDP 读取 Cookie，成功后会自动关窗并删除临时 profile。"}
+                </p>
+                {!inShell && <p className="text-text-muted">最长等待 5 分钟；提前关窗或超时会停止并给出原因。</p>}
                 {busy && <p className="text-blue-500">等待登录完成…</p>}
               </div>
             )}

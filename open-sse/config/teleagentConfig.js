@@ -8,6 +8,7 @@
 // apiKey 来源）单独收敛为常量，核对后只改这里一处（D-16 / D-14）。
 
 export const TELEAGENT_GATEWAY_BASE = "https://agent.teleai.com.cn/superCowork/sapi";
+export const TELEAGENT_LOGIN_URL = "https://agent.teleai.com.cn/teleagent-space";
 export const TELEAGENT_CHAT_PATH = "/api/v1/chat/completions";
 export const TELEAGENT_TOKEN_REFRESH_PATH = "/cowork/auth/token-refresh";
 export const TELEAGENT_CHAT_URL = `${TELEAGENT_GATEWAY_BASE}${TELEAGENT_CHAT_PATH}`;
