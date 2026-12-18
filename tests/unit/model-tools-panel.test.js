@@ -140,8 +140,11 @@ describe("model tools panel", () => {
     for (const label of ["供应商与可达性", "适配器默认模型", "按分数生成组合", "日志"]) {
       expect(buttonByText(label)).toBeTruthy();
     }
-    // 默认子页签为可达性测试。
-    expect(buttonByText("可达性测试").getAttribute("aria-selected")).toBe("true");
+    // 供应商与可达性合并为单页：探针与屏蔽供应商同屏，且没有子页签。
+    expect(container.textContent).toContain("可达性探针");
+    expect(container.textContent).toContain("屏蔽供应商");
+    expect(buttonByText("可达性测试")).toBeFalsy();
+    expect([...container.querySelectorAll("button")].some((button) => button.textContent.includes("屏蔽供应商"))).toBe(false);
     // 适配器页签显示视觉/音频两个子页签。
     await act(async () => buttonByText("适配器默认模型").click());
     expect(buttonByText("视觉适配器")).toBeTruthy();
@@ -152,10 +155,11 @@ describe("model tools panel", () => {
     expect(buttonByText("按分数生成组合日志")).toBeTruthy();
   });
 
-  it("屏蔽供应商草稿通过统一保存栏提交", async () => {
+  it("屏蔽供应商草稿通过统一保存栏提交，且不再提供搜索框", async () => {
     await renderPanel();
-    await act(async () => buttonByText("屏蔽供应商").click());
-    await waitFor(() => Boolean(buttonByText("搜索供应商")) || Boolean(container.querySelector('label input[type="checkbox"]')));
+    await waitFor(() => Boolean([...container.querySelectorAll('label input[type="checkbox"]')].find((input) => input.parentElement?.textContent.includes("P"))));
+    // 屏蔽供应商已不再提供搜索框。
+    expect(container.querySelector('input[type="search"][placeholder="搜索供应商"]')).toBeFalsy();
     const providerCheckbox = [...container.querySelectorAll('label input[type="checkbox"]')].find((input) => input.parentElement?.textContent.includes("P"));
     expect(providerCheckbox).toBeTruthy();
     await act(async () => providerCheckbox.click());
