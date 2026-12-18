@@ -5,7 +5,7 @@ import { normalizeErrorSignature } from "./errorSignature.js";
 import { matchTemplate } from "./ruleTemplates.js";
 import { buildInductionPrompt, parseInductionJson, validateInductionOutput } from "./ruleInduction.js";
 import { callAnalysisModel, resolveAnalysisModelConfig } from "./analysisModelClient.js";
-import { consumeAiDailyQuota, DEFAULT_AI_DAILY_LIMIT } from "./aiInductionQuota.js";
+import { canAttemptAiInduction, consumeAiDailyQuota, DEFAULT_AI_DAILY_LIMIT } from "./aiInductionQuota.js";
 import { persistAutoRule } from "./autoRuleWriter.js";
 import { formatRuleEngineLine } from "./ruleEngineLog.js";
 import { insertAnalysisRecord } from "./analysisRecordRepository.js";
@@ -18,6 +18,8 @@ const FAILURE_CACHE_MS = 10 * 60 * 1000;
 const inflight = new Map();
 // 结果缓存：signature → { result, expiresAt }。
 const cache = new Map();
+// AI 归纳尝试记录：signature → { aiAttemptCount, lastAiAttemptAt }，用于 1 小时退避与单签名 3 次上限。
+const aiAttempts = new Map();
 // 设置短缓存，避免每条错误都读一次数据库。
 let settingsCache = { value: null, loadedAt: 0 };
 
@@ -178,6 +180,14 @@ async function runParse(input, deps) {
   const config = resolveAnalysisModelConfig(settings);
   // 未配置模型时不调 AI，明确记录原因。
   if (!config.model) return { ok: false, skipped: "no_model", result: "skipped_no_model", reason: "analysis_model_not_configured", ...base };
+  // 单签名 AI 归纳退避：1 小时内不重复尝试，单签名最多 3 次，避免失败签名无限消耗 token。
+  const attemptStore = deps.aiAttempts instanceof Map ? deps.aiAttempts : aiAttempts;
+  const attemptRecord = attemptStore.get(normalized.signature) || {};
+  const gate = (deps.canAttemptAiInduction || canAttemptAiInduction)({ record: attemptRecord, nowMs });
+  if (!gate.allowed) {
+    // 退避/次数上限都不写入缓存，时间窗口过后仍可重新触发。
+    return { ok: false, skipped: "ai_backoff", result: "skipped_ai_backoff", reason: gate.reason, ...base };
+  }
   // 每日配额：超限只记录，不调用 AI。
   const quotaLimit = Number.isFinite(Number(settings.aiDailyLimit)) ? Number(settings.aiDailyLimit) : DEFAULT_AI_DAILY_LIMIT;
   const quota = (deps.consumeQuota || consumeAiDailyQuota)({
@@ -186,6 +196,11 @@ async function runParse(input, deps) {
     ...(deps.quotaStore ? { store: deps.quotaStore } : {}),
   });
   if (!quota.allowed) return { ok: false, skipped: "quota", result: "skipped_quota", reason: "daily_ai_quota_exhausted", ...base };
+  // 配额通过后再计一次尝试：失败/非法输出同样消耗一次退避额度。
+  attemptStore.set(normalized.signature, {
+    aiAttemptCount: (Number(attemptRecord.aiAttemptCount) || 0) + 1,
+    lastAiAttemptAt: new Date(nowMs).toISOString(),
+  });
   // 构造提示词（只带签名与样本）。
   const messages = buildInductionPrompt({ signature: normalized.signature, samples });
   // 调用分析模型。
@@ -282,8 +297,8 @@ export async function triggerRealtimeParse(input = {}, deps = {}) {
       logParseOutcome(result);
       // 每条终态落一条分析记录（逐条日志可查）。
       await recordOutcome(input, result, deps);
-      // 成功/失败都短期缓存，避免同签名风暴；跳过配额/禁用不缓存，便于配额恢复后重试。
-      if (!["quota", "disabled"].includes(result.skipped)) {
+      // 成功/失败都短期缓存，避免同签名风暴；跳过配额/禁用/退避不缓存，便于窗口过后重试。
+      if (!["quota", "disabled", "ai_backoff"].includes(result.skipped)) {
         cache.set(signature, { result, expiresAt: Date.now() + (result.ok ? SUCCESS_CACHE_MS : FAILURE_CACHE_MS) });
       }
       return result;
@@ -301,5 +316,6 @@ export async function triggerRealtimeParse(input = {}, deps = {}) {
 export function resetRealtimeParserState() {
   inflight.clear();
   cache.clear();
+  aiAttempts.clear();
   settingsCache = { value: null, loadedAt: 0 };
 }
