@@ -23,8 +23,6 @@ export const DEFAULT_AUTO_OPTIMIZER = {
   autoReorder: true,
   // 用户可编辑的确定性请求前规则；AI 建议只有经用户采纳或自动执行后才进入这里的运行时动作。
   rules: [],
-  minAnalysisIntervalSeconds: 60,
-  logWindowLines: 5000,
   autoPauseSeconds: 300,
   minPauseSeconds: 60,
   maxPauseSeconds: 21600,
@@ -280,10 +278,6 @@ export function normalizeAutoOptimizer(raw) {
     const normalizedRules = input.rules.map(normalizeOptimizerRule).filter(Boolean);
     normalized.rules = mergeProviderRules(normalizedRules).slice(0, 100);
   }
-  // 最小手动间隔限制为 0 到 1 小时。
-  normalized.minAnalysisIntervalSeconds = normalizeBoundedNumber(input.minAnalysisIntervalSeconds, normalized.minAnalysisIntervalSeconds, 0, 3600);
-  // 日志读取行数限制为 100 到 20000。
-  normalized.logWindowLines = normalizeBoundedNumber(input.logWindowLines, normalized.logWindowLines, 100, 20000);
   // 默认暂停时长限制为 30 秒到 6 小时。
   normalized.autoPauseSeconds = normalizeBoundedNumber(input.autoPauseSeconds, normalized.autoPauseSeconds, 30, 21600);
   // 最小暂停时长限制为 10 秒到 6 小时。
