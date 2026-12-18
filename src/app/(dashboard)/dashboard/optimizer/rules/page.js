@@ -1,8 +1,7 @@
-// 规则引擎页面入口：规则列表/详情 + 手动冷启动候选。
-import RuleEngineClient from "./RuleEngineClient";
+// 规则引擎已合并到智能路由页签；旧地址直接重定向，不再提供独立页面。
+import { redirect } from "next/navigation";
 
-// 服务端页面只负责挂载客户端交互组件。
+// 服务端重定向到智能路由的规则引擎页签。
 export default function OptimizerRulesPage() {
-  // 返回客户端面板。
-  return <RuleEngineClient />;
+  redirect("/dashboard/optimizer?tab=engine");
 }

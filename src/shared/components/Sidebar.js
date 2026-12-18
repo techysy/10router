@@ -25,6 +25,8 @@ const navItems = [
   // { href: "/dashboard/basic-chat", label: "Basic Chat", icon: "chat" }, // Hidden
   { href: "/dashboard/combos", label: "Combo & Vision Adapter", icon: "layers" },
   { href: "/dashboard/optimizer", label: "Smart Routing", icon: "auto_graph" },
+  // 模型工具作为一级菜单，紧跟智能路由。
+  { href: "/dashboard/model-tools", label: "Model Tools", icon: "science" },
   { href: "/dashboard/usage", label: "Usage", icon: "bar_chart" },
   { href: "/dashboard/quota", label: "Quota Tracker", icon: "data_usage" },
   { href: "/dashboard/token-saver", label: "Token Saver", icon: "savings" },
@@ -258,7 +260,7 @@ export default function Sidebar({ onClose }) {
               >
                 {item.icon}
               </span>
-              <span className="text-sm font-medium">{item.href === "/dashboard/optimizer" ? translate(item.label, "optimizer") : item.label}</span>
+              <span className="text-sm font-medium">{item.href === "/dashboard/optimizer" ? translate(item.label, "optimizer") : item.href === "/dashboard/model-tools" ? translate(item.label, "model-tools") : item.label}</span>
             </Link>
           ))}
 

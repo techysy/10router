@@ -18,11 +18,7 @@ const BASELINE_REFS = ["v1.8.7", "origin/v1.8.7"];
 const MIGRATED_EXCLUSIVE = [
   "AI suggestion",
   "All capabilities",
-  "Assessment reference",
   "Balanced: rep + 2 distinct backups",
-  "Capability probe",
-  "Catalog support",
-  "Combo generation",
   "Completed",
   "Continue observing",
   "Default option balancing provider coverage, failover, and decision cost.",
@@ -32,14 +28,10 @@ const MIGRATED_EXCLUSIVE = [
   "Full: rep + 5 distinct backups",
   "General Settings",
   "High confidence",
-  "High cost",
   "Live rate limit",
   "Log-generated",
-  "Low cost",
-  "Medium cost",
   "Minimal decision input; ensures one available entry per provider.",
   "Minimal: per-provider rep only",
-  "Model Tools",
   "More candidates; decision complexity grows with larger input.",
   "Observe first",
   "Observe only",
@@ -53,23 +45,35 @@ const MIGRATED_EXCLUSIVE = [
   "Reference",
   "Request Policies",
   "Run Logs",
-  "Score",
-  "Shared from same leaf",
   "Strong evidence",
-  "Structured",
   "Structured output",
   "Text",
   "The creation list was adjusted manually; the provider count and decision cost below are recalculated from the current selection, and the final creation follows the selected list.",
   "Tool calls",
   "Undo this run's request policies",
   "Use only when explicitly needed; no de-duplication or count trimming.",
-  "Verified probe",
   "Video input",
   "applied",
-  "hidden",
   "lines",
   "results",
   "suggestions",
+];
+
+// 已按 i18n-key-migration.csv 迁移到 model-tools 的词条，必须从 optimizer 词典删除。
+const MOVED_TO_MODEL_TOOLS = [
+  "Assessment reference",
+  "Capability probe",
+  "Catalog support",
+  "Combo generation",
+  "High cost",
+  "Low cost",
+  "Medium cost",
+  "Model Tools",
+  "Score",
+  "Shared from same leaf",
+  "Structured",
+  "Verified probe",
+  "hidden",
 ];
 
 
@@ -216,8 +220,18 @@ describe("optimizer i18n literals baseline guard", () => {
     expect(leftovers).toEqual([]);
   });
 
-  it("zh-TW / ja 覆盖 zh-CN 的 optimizer 键集", () => {
-    const source = readJson(path.join(OPTIMIZER_DIR, "zh-CN.json"));
+  it("已迁移到 model-tools 的 key 不再留在 optimizer 词典", () => {
+    const leftovers = [];
+    for (const locale of LOCALES) {
+      const optimizer = readJson(path.join(OPTIMIZER_DIR, `${locale}.json`));
+      for (const key of MOVED_TO_MODEL_TOOLS) {
+        if (key in optimizer) leftovers.push(`${locale}: ${key}`);
+      }
+    }
+    expect(leftovers).toEqual([]);
+  });
+
+  it("zh-TW / ja 覆盖 zh-CN 的 optimizer 键集", () => {    const source = readJson(path.join(OPTIMIZER_DIR, "zh-CN.json"));
     for (const locale of ["zh-TW", "ja"]) {
       const target = readJson(path.join(OPTIMIZER_DIR, `${locale}.json`));
       const missing = Object.keys(source).filter((key) => !(key in target));

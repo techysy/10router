@@ -3,6 +3,7 @@ import { NextResponse } from "next/server";
 import { getCombos, createCombo, updateCombo } from "@/lib/db/repos/combosRepo.js";
 import { getLatestOptimizerAssessments } from "@/lib/db/repos/optimizerRepo.js";
 import { getSettings } from "@/lib/db/repos/settingsRepo.js";
+import { createOptimizerRun, updateOptimizerRun, pruneOptimizerRuns } from "@/lib/db/index.js";
 import { buildModelsList } from "@/app/api/v1/models/route.js";
 import { getDisabledModels } from "@/lib/disabledModelsDb.js";
 import { generateComboPreview } from "@/lib/optimizer/comboGenerator.js";
@@ -21,6 +22,34 @@ async function buildCatalog() {
   for (const model of concrete) capabilities[model.id] = model.capabilities || {};
   // 返回模型 ID 和能力目录。
   return { ids: concrete.map((model) => model.id), capabilities };
+}
+
+// 把组合预览转成结构化生成日志，stats 里只存字段，不存中文句子。
+function buildGenerationStats({ body, preview, requestedModels }) {
+  return {
+    tier: body.scoreTier || null,
+    // 候选范围：显式模型为手动选择，其余按授权组合处理。
+    source: Array.isArray(body.models) && body.models.length ? "selected" : "authorized",
+    targetMode: body.comboId ? "update" : "create",
+    targetComboId: body.comboId || null,
+    name: preview?.name || body.name || null,
+    candidateCount: requestedModels.length,
+    excluded: Array.isArray(preview?.excluded) ? preview.excluded.slice(0, 500) : [],
+    eligibleCount: preview?.evidenceSummary?.eligibleModels ?? preview?.reasons?.length ?? 0,
+    selectedModels: Array.isArray(preview?.models) ? preview.models : [],
+    selectionPolicy: preview?.selectionPolicy || null,
+    outcome: { status: "preview" },
+  };
+}
+
+// 回写生成日志的最终写入结果；日志失败不影响组合写入。
+async function finalizeGenerationRun(logRunId, stats, outcome) {
+  if (!logRunId || typeof updateOptimizerRun !== "function") return;
+  try {
+    await updateOptimizerRun(logRunId, { stats: { ...stats, outcome } });
+  } catch {
+    // 生成日志只是审计信息，写入失败不阻断组合操作。
+  }
 }
 
 // 生成预览或执行创建/更新。
@@ -103,7 +132,20 @@ export async function POST(request) {
     name: body.name,
   });
   // 预览只读取候选，不执行写入；更新目标的额外授权在下方写分支检查。
-  if (body.mode !== "create" && body.mode !== "update") return NextResponse.json({ preview });
+  // 每次预览都落一条 generation 运行记录，解决刷新后组合生成日志丢失的问题。
+  const generationStats = buildGenerationStats({ body, preview, requestedModels });
+  let logRunId = null;
+  try {
+    if (typeof createOptimizerRun === "function") {
+      const run = await createOptimizerRun({ type: "generation", status: "completed", summary: "组合生成预览", stats: generationStats });
+      logRunId = run?.id || null;
+      // 只保留最近 50 条组合生成日志。
+      if (typeof pruneOptimizerRuns === "function") await pruneOptimizerRuns(50, "generation");
+    }
+  } catch {
+    // 日志写入失败不影响预览和组合写入。
+  }
+  if (body.mode !== "create" && body.mode !== "update") return NextResponse.json({ preview, logRunId });
   // 更新已有组合必须明确提供 comboId、客户端携带的预期版本号，并确认差异。
   if (body.mode === "update" && (!body.comboId || body.confirmUpdate !== true || typeof body.expectedUpdatedAt !== "string" || !body.expectedUpdatedAt)) {
     return NextResponse.json({ error: "更新已有组合必须提供 comboId、expectedUpdatedAt 并确认差异" }, { status: 400 });
@@ -134,8 +176,10 @@ export async function POST(request) {
     // 用户主动创建的配置不属于自动优化动作，不写入优化器撤销队列。
     // 刷新组合调度状态。
     resetComboRotation(combo.name);
+    // 回写生成日志的最终写入结果。
+    await finalizeGenerationRun(body.logRunId || logRunId, generationStats, { status: "created", comboId: combo.id, comboName: combo.name });
     // 返回新组合和预览。
-    return NextResponse.json({ combo, preview });
+    return NextResponse.json({ combo, preview, logRunId: body.logRunId || logRunId });
   }
   // 已在写入前验证目标存在和用户确认标记。
   const target = updateTarget;
@@ -155,6 +199,8 @@ export async function POST(request) {
   // 用户明确保存的配置更新不进入运行时优化动作队列。
   // 刷新调度状态。
   resetComboRotation(target.name);
+  // 回写生成日志的最终写入结果。
+  await finalizeGenerationRun(body.logRunId || logRunId, generationStats, { status: "updated", comboId: combo.id, comboName: combo.name });
   // 返回更新结果。
-  return NextResponse.json({ combo, preview });
+  return NextResponse.json({ combo, preview, logRunId: body.logRunId || logRunId });
 }
