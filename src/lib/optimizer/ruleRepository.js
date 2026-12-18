@@ -18,10 +18,11 @@ export const RULE_STATUSES = Object.freeze({
   pendingReview: "pending_review",
 });
 
-// 构建规则幂等键：namespace|provider|category|action。
-export function buildRuleKey({ namespace = "auto", provider, category, action }) {
-  // 拼接四段键，空值按 unknown 占位。
-  return `${namespace || "auto"}|${provider || "unknown"}|${category || "unknown"}|${action || "observe"}`;
+// 构建规则幂等键：namespace|provider|category。
+// action 不参与槽位：同一供应商同一错误类别只能有一条生效规则，动作变化时覆盖旧规则。
+export function buildRuleKey({ namespace = "auto", provider, category }) {
+  // 拼接三段键，空值按 unknown 占位。
+  return `${namespace || "auto"}|${provider || "unknown"}|${category || "unknown"}`;
 }
 
 // 数据库行转换为规则对象（JSON 字段解析 + ruleId 别名）。
@@ -104,7 +105,7 @@ export async function upsertRule(input = {}) {
   // 必填字段校验。
   if (!input.provider || !input.category || !input.action) return { ok: false, reason: "invalid_rule" };
   // 计算幂等键，显式传入优先。
-  const ruleKey = input.ruleKey || buildRuleKey({ namespace, provider: input.provider, category: input.category, action: input.action });
+  const ruleKey = input.ruleKey || buildRuleKey({ namespace, provider: input.provider, category: input.category });
   // 查找活跃同键规则。
   const existing = await getRuleByKey(ruleKey);
   // 命中已有规则：走更新分支。
@@ -119,6 +120,10 @@ export async function upsertRule(input = {}) {
       extractJson: input.extractJson !== undefined ? stringifyJson(input.extractJson) : existing.extractJson,
       decayJson: input.decayJson !== undefined ? stringifyJson(input.decayJson) : existing.decayJson,
       evidenceJson: input.evidenceJson !== undefined ? stringifyJson(input.evidenceJson) : existing.evidenceJson,
+      // 同一槽位动作变化时随之覆盖，避免旧动作继续生效。
+      action: input.action || existing.action,
+      // 签名跟随最新一次错误，便于追溯当前槽位由哪个签名驱动。
+      signature: input.signature !== undefined ? input.signature : existing.signature,
       weight: input.weight !== undefined ? Number(input.weight) : existing.weight,
       ttlMs: input.ttlMs !== undefined ? Number(input.ttlMs) : existing.ttlMs,
       maxTtlMs: input.maxTtlMs !== undefined ? Number(input.maxTtlMs) : existing.maxTtlMs,
@@ -132,13 +137,22 @@ export async function upsertRule(input = {}) {
     };
     // 写回更新。
     db.run(
-      `UPDATE optimizerActions SET matchJson = ?, extractJson = ?, decayJson = ?, evidenceJson = ?, weight = ?, ttlMs = ?, maxTtlMs = ?, confidence = ?, status = ?, source = ?, activatedAt = ?, version = version + 1, updatedAt = ? WHERE id = ?`,
-      [next.matchJson, next.extractJson, next.decayJson, next.evidenceJson, next.weight, next.ttlMs, next.maxTtlMs, next.confidence, next.status, next.source, next.activatedAt, next.now, next.id],
+      `UPDATE optimizerActions SET action = ?, signature = ?, matchJson = ?, extractJson = ?, decayJson = ?, evidenceJson = ?, weight = ?, ttlMs = ?, maxTtlMs = ?, confidence = ?, status = ?, source = ?, activatedAt = ?, version = version + 1, updatedAt = ? WHERE id = ?`,
+      [next.action, next.signature, next.matchJson, next.extractJson, next.decayJson, next.evidenceJson, next.weight, next.ttlMs, next.maxTtlMs, next.confidence, next.status, next.source, next.activatedAt, next.now, next.id],
     );
     // 读取更新后的规则。
     const updated = mapRule(db.get(`SELECT * FROM optimizerActions WHERE id = ?`, [existing.id]));
-    // 记录更新生命周期事件。
-    await recordRuleEvent(existing.id, "updated", { ruleKey, version: updated.version }, now);
+    // 记录更新生命周期事件：保留被替换的旧条件/签名/动作快照，避免静默覆盖。
+    await recordRuleEvent(existing.id, "updated", {
+      ruleKey,
+      version: updated.version,
+      previousAction: existing.action,
+      nextAction: updated.action,
+      previousSignature: existing.signature || null,
+      nextSignature: updated.signature || null,
+      previousMatch: existing.match || null,
+      nextMatch: updated.match || null,
+    }, now);
     // 返回更新结果。
     return { ok: true, action: "updated", rule: updated };
   }
