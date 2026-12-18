@@ -4,6 +4,11 @@
 
 ## v1.8.8（2026-12-17）
 
+- **TeleAgent 供应商整体移除（2026-12-19）**：上游账号封禁，聊天网关与门户签到均不可用。移除范围：注册表 provider 条目 / connect flow（OAuth + 桌面 cookie 收割 + CDP + paste + capture + gateway-key）/ 供应商卡片 / 模型目录 / 签到按钮 / provider-scoped API（签到、额度、OAuth 回调）/ 桌面端 `SHELL_COOKIE_SITES` 与自动捕获路径 / webCookie 分区 / i18n 词条 / provider 图标。TeleAI（天翼开放平台）独立供应商未被误删。
+  - **迁移 017（`src/lib/db/migrations/017-remove-teleagent-data.js`）**：安全优先——先按 croli 先例把残留 `provider="teleagent"` 行逐个 `isActive=0` 并在 data blob 里塞 `delistReason: "teleagent_delisted_2026-12-19"`，再 DELETE；DELETE 失败时 **throw**（不吞错），避免残留行被 DefaultExecutor 回退到 `PROVIDERS.openai` 把用户凭据发到 api.openai.com。同时清理 `kv` 里 disabledModels / modelCaps / customModels / pricing / modelAliases，模型别名的 LIKE 匹配必须带 JSON 引号前缀（`LIKE '"teleagent/%'`），因为 `stringifyJson` 会把裸字符串 `"teleagent/chat-pro"` 存成带引号的 JSON 字面量；原始写法 `LIKE 'teleagent/%'` 永远删不到。额外处理 combos.models 与 apiKeys.allowedModels（JSON 数组），剔除 `teleagent/*` 条目，**不删行**（用户可能还有其他成员）。每类操作 console.log 行数。
+  - **已知缺口（本次补上）**：原始 017 有三处缺陷——① 模型别名 LIKE 方向写反（永远删不到）；② providerConnections 删除失败被 try/catch 吞掉，残留凭据有安全隐患；③ 组合成员与 API Key 白名单完全未处理，升级后用户看到"静默坏掉"。评审报告另附归档文档废弃横幅、用量页显示名、已移除供应商详情页文案等 UI 补修。
+  - **分支混入说明**：本次移除提交之外，同一分支另有两笔全局行为变更（`6873a59b` 自动错误分类 + 渠道风控分类、`25e75f0b` 账号级 429 聚合细化到模型级），不属于移除范围但随分支一起发布；稳定版不受影响。
+
 - **兼容节点的模型上限可手动编辑，并自动识别上游上报的窗口（2026-12-17，#220，外部贡献者 PR + 走查补修）**：自建（OpenAI/Anthropic 兼容）节点的模型行此前既没有上限编辑器，`/models` 上游报的窗口也被丢弃——SubQ Savant 1.4（4M 上下文）这类模型在 `/v1/models` 与组合聚合里一律按 200K 兜底，用户只能自己想办法纠正。
   - 上游窗口识别：新增共享解析器 `src/shared/utils/upstreamModelCaps.js`，归一 `context_length` / `context_window` / `max_context_length` / `max_model_len` / `contextWindow` / `contextLength` / `max_input_tokens` / `input_token_limit` 与 `max_output_tokens` / `max_completion_tokens` / `max_output_tokens` / `output_token_limit`，并读嵌套的 `top_provider` / `limits` 块。`/api/providers/[id]/models` 在兼容与通用两条路径上都套用它；导入时把结果存进自定义行，已存在的行就地刷新（不动 `enabled`，也不覆盖手动钉住的值）。
   - 手动编辑：兼容节点模型行复用注册表供应商那一套 `CapsEditor`（上下文窗口 / 最大输出，行上标出当前 ctx 值与「已覆盖」标记），钉住的值按**显示前缀**存放（组合成员拼写的就是它），手动钉住始终压过自动识别值。
