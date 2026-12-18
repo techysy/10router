@@ -962,6 +962,26 @@ export function parseQuotaData(provider, data) {
         }
         break;
 
+      case "teleagent":
+        // TeleAgent 的 quotas 是数组（积分余额 + 签到状态行）；
+        // 逐行保留原始名称与旗标，并把顶层 checkinToday 下发到行上供卡面徽章识别。
+        if (Array.isArray(data.quotas)) {
+          data.quotas.forEach((quota) => {
+            normalizedQuotas.push({
+              name: quota.name,
+              used: quota.used || 0,
+              total: quota.total || 0,
+              resetAt: quota.resetAt || null,
+              recurring: quota.recurring === true,
+              detailOnly: quota.detailOnly === true,
+              ...(quota.isCreditBalance !== undefined ? { isCreditBalance: quota.isCreditBalance === true } : {}),
+              ...(quota.expiringBatch ? { expiringBatch: quota.expiringBatch } : {}),
+              ...(data.checkinToday === true ? { checkinToday: true } : {}),
+            });
+          });
+        }
+        break;
+
       case "trae":
       case "trae-cn":
         // Trae CN 积分到期桶（用户定版 2026-11-19，Lingxi/MiniMax 账本先例）——
