@@ -1,7 +1,7 @@
 // Provider definitions
 import REGISTRY from "open-sse/providers/registry/index.js";
 import { RISK_NOTICE } from "@/shared/constants/providersDisplay.js";
-import { TELEAI_PROVIDER, TELEAGENT_PROVIDER } from "@/shared/constants/teleaiProviders.js";
+import { TELEAI_PROVIDER } from "@/shared/constants/teleaiProviders.js";
 
 const MEDIA_ENTRY_KEYS = [
   "serviceKinds", "ttsConfig", "sttConfig", "embeddingConfig",
@@ -81,8 +81,7 @@ export const OAUTH_PROVIDERS = byCategory("oauth");
 export const APIKEY_PROVIDERS = { ...byCategory("apikey"), [TELEAI_PROVIDER.id]: TELEAI_PROVIDER };
 
 // Web Cookie Providers (use browser session cookie instead of API key)
-// TeleAgent：门户 operationToken / Cookie 连接（签到用），与聊天 SSO 凭据分离。
-export const WEB_COOKIE_PROVIDERS = { ...byCategory("webCookie"), [TELEAGENT_PROVIDER.id]: TELEAGENT_PROVIDER };
+export const WEB_COOKIE_PROVIDERS = byCategory("webCookie");
 
 // Media provider kinds — each kind maps to a route and endpoint config
 export const MEDIA_PROVIDER_KINDS = [

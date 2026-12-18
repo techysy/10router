@@ -32,7 +32,6 @@ import OrcaTermOAuthModal from "@/shared/components/OrcaTermOAuthModal";
 import LingxiCaptureModal from "../components/LingxiCaptureModal";
 import SessionPoolModal from "./SessionPoolModal";
 import AddApiKeyModal from "./AddApiKeyModal";
-import TeleagentConnectModal from "../components/TeleagentConnectModal";
 import LoomySmsModal from "../components/LoomySmsModal";
 import LoomyWechatModal from "../components/LoomyWechatModal";
 import CapyLoginModal from "../components/CapyLoginModal";
@@ -110,7 +109,6 @@ export default function ProviderDetailPage() {
   const [lingxiCaptureConnectionId, setLingxiCaptureConnectionId] = useState(null);
   const [showSessionPool, setShowSessionPool] = useState(false);
   const [showAddApiKeyModal, setShowAddApiKeyModal] = useState(false);
-  const [showTeleagentModal, setShowTeleagentModal] = useState(false);
   const [showLoomySmsModal, setShowLoomySmsModal] = useState(false);
   const [showLoomyWechatModal, setShowLoomyWechatModal] = useState(false);
   const [showCapyLoginModal, setShowCapyLoginModal] = useState(false);
@@ -220,12 +218,6 @@ export default function ProviderDetailPage() {
   };
 
   const triggerAddConnection = () => {
-    // TeleAgent 必须走自己的登录向导（浏览器 / 本机客户端 / 高级项里的粘贴）；
-    // 通用的「粘贴 API Key」表单会把门户 operationToken 误当聊天凭据。
-    if (providerId === "teleagent") {
-      setShowTeleagentModal(true);
-      return;
-    }
     // Capy has no browser-OAuth authorize URL: login is the dashboard email-code flow.
     if (providerId === "capy") {
       setShowCapyLoginModal(true);
@@ -1810,12 +1802,10 @@ export default function ProviderDetailPage() {
                 } : providerId === "lingxi" ? () => {
                   setLingxiCaptureConnectionId(conn.id);
                   setShowLingxiCaptureModal(true);
-                } : providerId === "teleagent" ? () => {
-                  setShowTeleagentModal(true);
                 } : null}
                 reauthIcon={providerId === "lingxi" ? "cookie" : undefined}
-                reauthTitle={providerId === "lingxi" ? "Re-capture the WPS session cookie" : providerId === "teleagent" ? "重新授权 TeleAgent" : undefined}
-                reauthLabel={providerId === "lingxi" ? "Re-capture" : providerId === "teleagent" ? "重新授权" : undefined}
+                reauthTitle={providerId === "lingxi" ? "Re-capture the WPS session cookie" : undefined}
+                reauthLabel={providerId === "lingxi" ? "Re-capture" : undefined}
                 onSlotLogin={!!WEB_COOKIE_PROVIDERS[providerId] ? (slot) => {
                   // 会话池（#150）：壳内站点登录窗（持久分区，槽位独立）。
                   const siteId = providerId === "lingxi" ? "lingxi" : providerId === "dumate" ? "dumate" : providerId;
@@ -3120,13 +3110,6 @@ export default function ProviderDetailPage() {
           connectionId={lingxiCaptureConnectionId}
           onSuccess={refreshAfterConnectionChange}
           onClose={() => setShowLingxiCaptureModal(false)}
-        />
-      )}
-      {providerId === "teleagent" && (
-        <TeleagentConnectModal
-          isOpen={showTeleagentModal}
-          onClose={() => setShowTeleagentModal(false)}
-          onConnected={refreshAfterConnectionChange}
         />
       )}
       <AddApiKeyModal

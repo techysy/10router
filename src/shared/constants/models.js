@@ -17,7 +17,7 @@ import { AI_PROVIDERS, isOpenAICompatibleProvider } from "./providers.js";
 import { LOCAL_PROVIDER_MODELS } from "./teleaiProviders.js";
 import { PROVIDER_MODELS as MODELS } from "open-sse/config/providerModels.js";
 
-// 宿主侧静态模型目录（open-sse registry 之外的供应商，如 TeleAI / TeleAgent）。
+// 宿主侧静态模型目录（open-sse registry 之外的供应商，如 TeleAI）。
 // 只覆盖 UI 模型列表；路由/executor 仍走引擎自己的注册表。
 export function getModelsByProviderId(providerId) {
   return LOCAL_PROVIDER_MODELS[providerId] || getRegistryModelsByProviderId(providerId);

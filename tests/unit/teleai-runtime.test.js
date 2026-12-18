@@ -92,15 +92,6 @@ describe("getProviderCredentials 接线", () => {
     });
   });
 
-  it("teleagent（门户 cookie）不注入 chat transport，避免把 cookie 当 Bearer 发出去", async () => {
-    mocks.getProviderConnections.mockResolvedValue([{
-      id: "teleagent-1", provider: "teleagent", apiKey: "operationToken=abc", priority: 1, isActive: true,
-      providerSpecificData: {},
-    }]);
-    const res = await getProviderCredentials("teleagent");
-    expect(res.runtimeTransport).toBeUndefined();
-  });
-
   it("其他供应商不受影响（loomy 之外不出现 teleai transport）", async () => {
     mocks.getProviderConnections.mockResolvedValue([{
       id: "openai-1", provider: "openai", apiKey: "sk-openai", priority: 1, isActive: true,
