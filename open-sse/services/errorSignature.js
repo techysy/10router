@@ -332,19 +332,23 @@ export function autoClassifyError({ status, errorText = "", body = null } = {}) 
   if (/账号.*无法使用|账号.*停用|账号.*封禁|永久.*停用|永久.*ban|permanent.*(?:ban|disable|deactivate)|account.*(?:disabled|suspended|blocked|banned)|非官方客户端|异常调用.*限制|账号.*临时.*限制/.test(combined)) {
     return { category: "account_disabled", action: "cooldown", reason: "auto:account_disabled" };
   }
+  // 上游渠道级安全风控（CodeBuddy 11128 unapproved channel / 上游渠道风控临时冷却中）：与账号无关的渠道级拦截。
+  if (/unapproved channel|illegal api invocation|渠道级安全风控|渠道风控/.test(combined)) {
+    return { category: "auth_or_forbidden", action: "cooldown", reason: "auto:channel_risk" };
+  }
   // 持久化凭据缺失：404 + no active credentials / no credentials 或 401 + invalid credentials。
   if (
     (status === 404 || status === 401) &&
     /no\s+(?:active\s+)?credentials|credential.*(?:missing|invalid|not\s*found)|api\s*key.*(?:missing|invalid|not\s*found)/i.test(combined)
   ) {
-    return { category: "auth_or_forbidden", action: "cooldown", reason: "auto:no_credentials" };
+    return { category: "no_credentials", action: "cooldown", reason: "auto:no_credentials" };
   }
   // 额度/余额耗尽信号：402/403 + quota exhausted / insufficient balance / out of credits。
   if ((status === 402 || status === 403) && /quota.*(?:exhaust|out)|insufficient.*(?:balance|credit)|out\s*of\s*credit|额度.*耗尽|余额.*不足/i.test(combined)) {
     return { category: "quota_exhausted", action: "cooldown", reason: "auto:quota_exhausted" };
   }
-  // 上游 quota exceeded（含中文"配额已用完"）。
-  if (/quota\s*exceeded|配额.*耗尽|配额.*用完|额度.*已用完/i.test(combined)) {
+  // 上游 quota exceeded / 余额或积分耗尽（任意状态码，含英文 Credits exhausted 与中文"配额已用完"）。
+  if (/quota\s*exceeded|credits?\s+(?:are\s+)?exhaust|insufficient\s+credits?|out\s+of\s+credits?|配额.*耗尽|配额.*用完|额度.*已用完|余额.*耗尽/i.test(combined)) {
     return { category: "quota_exhausted", action: "cooldown", reason: "auto:quota_exceeded" };
   }
   // 短时限流 429（通常应该走 recordModelRateLimit，但规则模板未命中时兜底）。

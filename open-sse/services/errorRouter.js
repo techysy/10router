@@ -16,8 +16,10 @@ export const CATEGORY_COOLDOWN_DEFAULTS = Object.freeze({
   account_disabled: Object.freeze({ baseSeconds: 3600, retryAfterMaxSeconds: 86400, maxSeconds: 86400, backoffMultiplier: 2 }),
   // 排队限流：封顶 10 分钟。
   queue: Object.freeze({ baseSeconds: 30, retryAfterMaxSeconds: 600, maxSeconds: 600, backoffMultiplier: 2 }),
-  // 授权/权限失败：封顶 24h（之前 1h 太短，404 no-credentials 这类持久凭据缺失需要更长隔离）。
+  // 授权/权限失败：封顶 24h（401/403 等，优先按上游 Retry-After）。
   auth_or_forbidden: Object.freeze({ baseSeconds: 60, retryAfterMaxSeconds: 86400, maxSeconds: 86400, backoffMultiplier: 2 }),
+  // 凭据缺失（网关无可用连接）：配置态问题不会自行恢复，基础 1h、封顶 24h，避免每分钟重复撞 404。
+  no_credentials: Object.freeze({ baseSeconds: 3600, retryAfterMaxSeconds: 86400, maxSeconds: 86400, backoffMultiplier: 2 }),
   // 传输错误：封顶 5 分钟。
   transport: Object.freeze({ baseSeconds: 15, retryAfterMaxSeconds: 300, maxSeconds: 300, backoffMultiplier: 2 }),
   // 服务端错误：封顶 10 分钟。
@@ -75,6 +77,9 @@ export function computeCooldownMs({ category, extracted = {}, config, attempt = 
 
 // 需要按错误规则驱动供应商冷却/避让/排除的动作集合。
 const BLOCKING_ACTIONS = new Set(["cooldown", "avoid", "exclude", "excludeAll", "pause"]);
+
+// 自动分类器识别出的持久化错误类别：命中通用规则时允许覆盖其类别以获得正确冷却时长。
+const AUTO_OVERRIDE_CATEGORIES = new Set(["account_disabled", "quota_exhausted", "no_credentials"]);
 
 // 避让/排除/暂停类动作的默认冷却上限（24 小时）。
 const AVOID_DEFAULT_TTL_MS = OPTIMIZER_RULE_TTL.avoidDefaultMs;
@@ -136,11 +141,14 @@ export function evaluateRoutingError(input = {}, runtime = null) {
     let cooldownScope = "provider";
     // 初始化模型级冷却的目标模型。
     let cooldownModel = null;
+    // 自动分类器结果：规则未命中时作为兜底，规则命中时用于更高严重度类别覆盖。
+    const auto = autoClassifyError({ status: normalized.status, errorText: input.rawText ?? input.rawLine, body: input.body });
     // 命中规则时计算动作决策。
     if (rule) {
       // 动作与类别。
       const action = rule.action || rule.type || "observe";
-      const category = rule.category || "unknown";
+      // 通用 429 模板可能把账号停用/额度耗尽等持久化错误归到短限流，自动分类更具体时用其类别计算冷却。
+      const category = action === "cooldown" && auto && AUTO_OVERRIDE_CATEGORIES.has(auto.category) ? auto.category : (rule.category || "unknown");
       // 基础决策结构。
       decision = { action, category, ruleId: rule.ruleId ?? rule.id ?? null, reason: "rule_matched", confidence: Number(rule.confidence) || 0 };
       // cooldown 动作按类别封顶与上游信号计算时长。
@@ -185,7 +193,7 @@ export function evaluateRoutingError(input = {}, runtime = null) {
       }
     } else {
       // 规则模板未命中：用内置分类器做 fallback，兜底处理持久化错误。
-      const fallback = autoClassifyError({ status: normalized.status, errorText: input.rawText ?? input.rawLine, body: input.body });
+      const fallback = auto;
       // 分类器返回有效动作时，直接写入冷却（不走规则存储）。
       if (fallback && fallback.action === "cooldown" && input.model) {
         // 分类 → 配置 → 时长，复用规则路径的同一套管道。
