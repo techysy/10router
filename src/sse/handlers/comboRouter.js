@@ -119,7 +119,7 @@ async function decisionOnce({ routerModel, body, candidates, optimizerRisks = nu
     const decisionBody = { ...payload, model: `${modelInfo.provider}/${modelInfo.model}` };
 
     const credentials = await getProviderCredentials(modelInfo.provider, new Set(), modelInfo.model);
-    if (!credentials || credentials.allRateLimited) {
+    if (!credentials || credentials.allRateLimited || credentials.portalOnlyChat) {
       log.warn(logTag, `router: no usable credentials for ${routerModel}, using fallback order`);
       return null;
     }

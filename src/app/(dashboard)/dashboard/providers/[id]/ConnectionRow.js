@@ -504,7 +504,7 @@ export default function ConnectionRow({ connection, proxyPools, isOAuth, isFirst
                   size="sm"
                   title={translate("Chat requires a TeleAgent SSO JWT; the portal operationToken cannot chat")}
                 >
-                  {hasTeleagentSso ? "聊天 SSO" : "未授权聊天"}
+                  {hasTeleagentSso ? "聊天 SSO" : (hasTeleagentPortal ? "仅签到" : "未授权聊天")}
                 </Badge>
                 {hasTeleagentPortal && (
                   <Badge variant="info" size="sm" title={translate("Portal operationToken is only used for daily check-in")}>

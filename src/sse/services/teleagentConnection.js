@@ -9,7 +9,7 @@ import {
   getProviderConnections,
   updateProviderConnection,
 } from "@/lib/localDb";
-import { TELEAGENT_DEFAULT_APP_VERSION } from "open-sse/config/teleagentConfig.js";
+import { TELEAGENT_DEFAULT_APP_VERSION, TELEAGENT_RISK_NOTICE_VERSION } from "open-sse/config/teleagentConfig.js";
 import {
   buildTeleagentCredentialCookie,
   maskTeleagentUserId,
@@ -30,6 +30,24 @@ function connectionError(status, code, message) {
   return error;
 }
 
+/**
+ * 规整风险同意记录：版本必须等于当前文案版本，确认时间必须可解析。
+ * 已存在记录时（重新授权）补 renewedAt，首次连接不写。
+ */
+export function normalizeTeleagentRiskNotice(input, existing = null, now = new Date().toISOString()) {
+  if (!input || typeof input !== "object") return existing || null;
+  const version = String(input.version || "");
+  const agreedAt = String(input.agreedAt || "");
+  if (version !== TELEAGENT_RISK_NOTICE_VERSION) return existing || null;
+  if (!agreedAt || Number.isNaN(new Date(agreedAt).getTime())) return existing || null;
+  return {
+    version,
+    agreedAt,
+    source: String(input.source || existing?.source || ""),
+    ...(existing ? { renewedAt: now } : {}),
+  };
+}
+
 export function safeTeleagentConnection(connection) {
   const cred = readTeleagentCredential(connection);
   const psd = connection.providerSpecificData || {};
@@ -41,6 +59,9 @@ export function safeTeleagentConnection(connection) {
     isActive: connection.isActive !== false,
     hasSso: cred.hasSso,
     hasPortal: cred.hasPortal,
+    // 纯门户连接只能签到/查积分；聊天路由与 /v1/models 都按这个标记降级。
+    chatEnabled: cred.hasSso && psd.chatEnabled !== false,
+    riskNotice: psd.riskNotice || null,
     portalUserIdMasked: maskTeleagentUserId(cred.portalUserId),
     deviceId: psd.deviceId || "",
     installId: psd.installId || "",
@@ -67,6 +88,7 @@ export async function upsertTeleagentConnection({
   installId,
   appVersion,
   cookieSlot = null,
+  riskNotice = null,
 } = {}) {
   if (!TELEAGENT_SOURCES.has(source)) {
     throw connectionError(400, "TELEAGENT_SOURCE_INVALID", "source must be browser-session, desktop-client or paste");
@@ -90,13 +112,10 @@ export async function upsertTeleagentConnection({
       "No TeleAgent credential found — provide an SSO JWT / operationToken / Cookie",
     );
   }
-  if (!effectiveSso) {
-    throw connectionError(
-      400,
-      "TELEAGENT_SSO_MISSING",
-      "SSO JWT missing — portal token alone can check in but cannot chat. Use browser login or desktop import.",
-    );
-  }
+  // 纯门户 token 允许落库，但显式降级为「仅签到」：chatEnabled=false 让列表、
+  // /v1/models 与聊天路由都能一致地跳过它。真正调用缺 SSO 时仍由执行器抛
+  // TELEAGENT_SSO_MISSING（错误码保留，用于调用路径而不是保存路径）。
+  const chatEnabled = Boolean(effectiveSso);
 
   const accountId = String(portalUserId || existingCred?.portalUserId || "");
   if (!accountId) {
@@ -127,6 +146,7 @@ export async function upsertTeleagentConnection({
   );
   const now = new Date().toISOString();
   const slot = Number.isInteger(Number(cookieSlot)) && Number(cookieSlot) >= 1 ? Number(cookieSlot) : null;
+  const nextRiskNotice = normalizeTeleagentRiskNotice(riskNotice, existingPsd.riskNotice, now);
   const providerSpecificData = {
     ...existingPsd,
     ...(slot ? { cookieSlot: slot } : {}),
@@ -141,6 +161,8 @@ export async function upsertTeleagentConnection({
     connectedAt: existingPsd.connectedAt || now,
     lastVerifiedAt: now,
     legacyPortalAsChat: false,
+    chatEnabled,
+    ...(nextRiskNotice ? { riskNotice: nextRiskNotice } : {}),
   };
   const apiKey = effectivePortal
     ? buildTeleagentCredentialCookie({

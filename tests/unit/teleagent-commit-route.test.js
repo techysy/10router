@@ -19,7 +19,18 @@ function jwt(payload) {
 }
 
 const PORTAL = jwt({ tokenType: "portal", userId: "portal-user-123" });
+const PORTAL_ONLY = jwt({ tokenType: "portal", userId: "portal-only-999" });
 const SSO = jwt({ tokenType: "uc_auth_token_ty", sub: "portal-user-123" });
+
+const RISK = {
+  version: "teleagent-risk-2026-12-18.1",
+  agreedAt: "2026-12-18T00:00:00.000Z",
+  source: "paste",
+};
+
+function withRisk(body) {
+  return { riskNotice: { ...RISK, source: body.source || "paste" }, ...body };
+}
 
 function jsonRequest(url, body) {
   return new Request(url, {
@@ -79,11 +90,11 @@ describe("POST /api/oauth/teleagent/paste", () => {
 
 describe("POST /api/oauth/teleagent/commit", () => {
   it("creates a connection with stable identity and redacted response", async () => {
-    const res = await commit(jsonRequest("http://localhost/api/oauth/teleagent/commit", {
+    const res = await commit(jsonRequest("http://localhost/api/oauth/teleagent/commit", withRisk({
       credential: `operationToken=${PORTAL}; operToken=oper-1; userId=portal-user-123; accessToken=${SSO}`,
       source: "paste",
       gatewayApiKey: "gateway-test-key-123",
-    }));
+    })));
     expect(res.status).toBe(200);
     const body = await res.json();
     expect(body.created).toBe(true);
@@ -103,14 +114,20 @@ describe("POST /api/oauth/teleagent/commit", () => {
     expect(stored.providerSpecificData.installId).toBe(body.connection.installId);
     expect(stored.providerSpecificData.appVersion).toBe("3.0.1");
     expect(stored.providerSpecificData.gatewayApiKey).toBe("gateway-test-key-123");
+    expect(stored.providerSpecificData.chatEnabled).toBe(true);
+    expect(stored.providerSpecificData.riskNotice).toMatchObject({
+      version: "teleagent-risk-2026-12-18.1",
+      agreedAt: "2026-12-18T00:00:00.000Z",
+      source: "paste",
+    });
   });
 
   it("re-commits into the same account and never rotates device identity", async () => {
     const first = (await getConnections({ provider: "teleagent" }))[0];
-    const res = await commit(jsonRequest("http://localhost/api/oauth/teleagent/commit", {
+    const res = await commit(jsonRequest("http://localhost/api/oauth/teleagent/commit", withRisk({
       credential: `operationToken=${PORTAL}; userId=portal-user-123; accessToken=${SSO}`,
       source: "browser-session",
-    }));
+    })));
     expect(res.status).toBe(200);
     const body = await res.json();
     expect(body.created).toBe(false);
@@ -120,28 +137,62 @@ describe("POST /api/oauth/teleagent/commit", () => {
     expect((await getConnections({ provider: "teleagent" })).length).toBe(1);
   });
 
-  it("rejects portal-only credentials instead of pretending chat works", async () => {
+  it("rejects a commit without a risk consent record", async () => {
     const res = await commit(jsonRequest("http://localhost/api/oauth/teleagent/commit", {
-      credential: PORTAL,
+      credential: `operationToken=${PORTAL}; userId=portal-user-123; accessToken=${SSO}`,
       source: "paste",
-      portalUserId: "portal-user-123",
     }));
     expect(res.status).toBe(400);
     const body = await res.json();
-    expect(body.code).toBe("TELEAGENT_SSO_MISSING");
+    expect(body.code).toBe("TELEAGENT_RISK_NOTICE_REQUIRED");
+  });
+
+  it("rejects a stale risk notice version", async () => {
+    const res = await commit(jsonRequest("http://localhost/api/oauth/teleagent/commit", {
+      credential: `operationToken=${PORTAL}; userId=portal-user-123; accessToken=${SSO}`,
+      source: "paste",
+      riskNotice: { ...RISK, version: "teleagent-risk-2026-01-01.0" },
+    }));
+    expect(res.status).toBe(400);
+    expect((await res.json()).code).toBe("TELEAGENT_RISK_NOTICE_REQUIRED");
+  });
+
+  it("stores a portal-only credential with chatEnabled=false instead of pretending chat works", async () => {
+    const res = await commit(jsonRequest("http://localhost/api/oauth/teleagent/commit", withRisk({
+      credential: PORTAL_ONLY,
+      source: "paste",
+      portalUserId: "portal-only-999",
+    })));
+    expect(res.status).toBe(200);
+    const body = await res.json();
+    expect(body.connection).toMatchObject({
+      hasSso: false,
+      hasPortal: true,
+      chatEnabled: false,
+      portalUserIdMasked: "por****999",
+    });
+    const stored = await getById(body.connection.id);
+    expect(stored.providerSpecificData.chatEnabled).toBe(false);
+    expect(stored.accessToken).toBeFalsy();
   });
 
   it("keeps an existing SSO JWT when a later portal-only commit refreshes check-in", async () => {
     const existing = (await getConnections({ provider: "teleagent" }))[0];
-    const res = await commit(jsonRequest("http://localhost/api/oauth/teleagent/commit", {
+    const res = await commit(jsonRequest("http://localhost/api/oauth/teleagent/commit", withRisk({
       connectionId: existing.id,
       credential: `operationToken=${PORTAL}; userId=portal-user-123`,
       source: "paste",
-    }));
+    })));
     expect(res.status).toBe(200);
     const stored = await getById(existing.id);
     expect(stored.accessToken).toBe(SSO);
     expect(stored.providerSpecificData.portalToken).toBe(PORTAL);
+    expect(stored.providerSpecificData.chatEnabled).toBe(true);
+    expect(stored.providerSpecificData.riskNotice).toMatchObject({
+      version: "teleagent-risk-2026-12-18.1",
+      agreedAt: "2026-12-18T00:00:00.000Z",
+      source: "paste",
+    });
   });
 
   it("keeps the captured credential when a commit fails, so the user can retry", async () => {
@@ -161,27 +212,48 @@ describe("POST /api/oauth/teleagent/commit", () => {
       name: "retry-target",
       apiKey: "cookie",
     });
-    const failed = await commit(jsonRequest("http://localhost/api/oauth/teleagent/commit", {
+    const failed = await commit(jsonRequest("http://localhost/api/oauth/teleagent/commit", withRisk({
       captureId: session.captureId,
       connectionId: other.id,
       source: "browser-session",
-    }));
+    })));
     expect(failed.status).toBe(404);
 
     // 同一个 captureId 再提交：凭据没有被消费掉。
-    const retried = await commit(jsonRequest("http://localhost/api/oauth/teleagent/commit", {
+    const retried = await commit(jsonRequest("http://localhost/api/oauth/teleagent/commit", withRisk({
       captureId: session.captureId,
       source: "browser-session",
-    }));
+    })));
     expect(retried.status).toBe(200);
     expect((await retried.json()).ok).toBe(true);
   });
 
+  it("records the risk notice bundled with the desktop-shell capture session", async () => {
+    const { createTeleagentCaptureSession } = await import("@/app/api/oauth/teleagent/captureStore.js");
+    const session = createTeleagentCaptureSession({ riskNotice: RISK });
+    const { POST: sessionCapture } = await import("@/app/api/oauth/teleagent/session-capture/route.js");
+    const res = await sessionCapture(new Request("http://localhost/api/oauth/teleagent/session-capture", {
+      method: "POST",
+      headers: { "Content-Type": "application/json", "x-10r-cli-token": "test" },
+      body: JSON.stringify({
+        cookie: `operationToken=${PORTAL}; userId=portal-user-123; accessToken=${SSO}`,
+        captureId: session.captureId,
+      }),
+    }));
+    expect(res.status).toBe(200);
+    const body = await res.json();
+    const stored = await getById(body.connection.id);
+    expect(stored.providerSpecificData.riskNotice).toMatchObject({
+      version: RISK.version,
+      agreedAt: RISK.agreedAt,
+    });
+  });
+
   it("rejects an unknown source and a non-teleagent target", async () => {
-    const badSource = await commit(jsonRequest("http://localhost/api/oauth/teleagent/commit", {
+    const badSource = await commit(jsonRequest("http://localhost/api/oauth/teleagent/commit", withRisk({
       credential: `operationToken=${PORTAL}; userId=portal-user-123; accessToken=${SSO}`,
       source: "magic",
-    }));
+    })));
     expect(badSource.status).toBe(400);
 
     const repo = await import("@/lib/db/repos/connectionsRepo.js");
@@ -191,11 +263,11 @@ describe("POST /api/oauth/teleagent/commit", () => {
       name: "other",
       apiKey: "cookie",
     });
-    const badTarget = await commit(jsonRequest("http://localhost/api/oauth/teleagent/commit", {
+    const badTarget = await commit(jsonRequest("http://localhost/api/oauth/teleagent/commit", withRisk({
       connectionId: other.id,
       credential: `operationToken=${PORTAL}; userId=portal-user-123; accessToken=${SSO}`,
       source: "paste",
-    }));
+    })));
     expect(badTarget.status).toBe(404);
   });
 });

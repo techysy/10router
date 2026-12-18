@@ -6,6 +6,7 @@
 // 安全：响应不回任何 token；apiKey 兼容串落库后由 provider 路由脱敏。
 
 import { NextResponse } from "next/server";
+import { TELEAGENT_RISK_NOTICE_VERSION } from "open-sse/config/teleagentConfig.js";
 import {
   parseTeleagentCredential,
 } from "@/sse/services/teleagentCredential.js";
@@ -30,6 +31,21 @@ export async function POST(request) {
     return NextResponse.json({ error: "Invalid JSON body" }, { status: 400 });
   }
 
+  // 风险同意必须由服务端强制：只靠 UI 勾选可以被直接 POST 绕过。
+  const riskNotice = body?.riskNotice;
+  const riskVersion = String(riskNotice?.version || "");
+  const agreedAt = String(riskNotice?.agreedAt || "");
+  if (riskVersion !== TELEAGENT_RISK_NOTICE_VERSION || !agreedAt || Number.isNaN(new Date(agreedAt).getTime())) {
+    return NextResponse.json(
+      {
+        error: "风险确认缺失或版本不匹配：请先阅读并勾选风险说明，再保存连接。",
+        code: "TELEAGENT_RISK_NOTICE_REQUIRED",
+      },
+      { status: 400 },
+    );
+  }
+  const source = String(body?.source || "paste");
+
   const captureId = String(body?.captureId || "");
   let capturedCredential = "";
   if (captureId) {
@@ -53,11 +69,12 @@ export async function POST(request) {
       portalToken: String(body?.portalToken || parsed.portalToken || ""),
       operToken: String(body?.operToken || parsed.operToken || ""),
       portalUserId: String(body?.portalUserId || parsed.portalUserId || ""),
-      source: String(body?.source || "paste"),
+      source,
       connectionId: body?.connectionId || null,
       deviceId: body?.deviceId,
       installId: body?.installId,
       appVersion: body?.appVersion,
+      riskNotice: { version: riskVersion, agreedAt, source },
     });
     // 只有落库成功才消费捕获会话；失败时保留，允许用户重试而不丢 token。
     if (captureId) clearTeleagentCapture(captureId);

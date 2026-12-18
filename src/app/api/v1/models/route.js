@@ -456,8 +456,10 @@ export async function buildModelsList(kindFilter, options = {}) {
   const activeConnectionByProvider = new Map();
   for (const conn of connections) {
     // TeleAgent 门户-only 连接可签到但不可聊天：不把必然 401 的模型 id
-    // 暴露给客户端。SSO JWT 必须是真正的聊天凭据（tokenType 校验）。
-    if (conn.provider === "teleagent" && !isTeleagentSsoJwt(conn.accessToken)) continue;
+    // 暴露给客户端。SSO JWT 必须是真正的聊天凭据（tokenType 校验），
+    // chatEnabled=false 的连接同样跳过。
+    if (conn.provider === "teleagent"
+      && (conn.providerSpecificData?.chatEnabled === false || !isTeleagentSsoJwt(conn.accessToken))) continue;
     if (!activeConnectionByProvider.has(conn.provider)) {
       activeConnectionByProvider.set(conn.provider, conn);
     }
