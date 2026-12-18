@@ -2,8 +2,6 @@
 
 > **2026-12-18 起作废（历史文档）**：本文的 v1.3 口径已被 [requirements-v2.md](./requirements-v2.md) 取代，不再作为开发或验收依据。本文中“定时分析、候选审核、限流不生成持久规则、保留兼容/迁移、旧 v1.2 规则迁移”等结论全部失效，不得据此继续开发；冲突处以 v2 为准。
 >
-> **2026-12-18 补充（AI 分析模型组合已废弃）**：本文所有“分析目标可选模型或组合”的表述（§1 第 4 条、§9 的 `analysisTarget.type`、§12/§13 的 `targetType=model/combo`、§15 的“下拉选已有组合”）一律废弃。AI 分析模型只允许单个具体模型；组合会带来多模型排队、耗时与 token 不可控、规则无法归因。设计与验收见 [analysis-model-single-select-v1.0.md](./analysis-model-single-select-v1.0.md)。
->
 > 2026-12-17。本文件是 v1.3 阶段的计划，取代 [rule-engine-v1.2.md](./rule-engine-v1.2.md)（v1.2 仅作历史记录，不再作为开发依据）。
 >
 > 核心修正：从“批量日志 + AI 归纳策略 + 候选人工确认”改为“**请求报错实时规则化**：固定解析/模板优先，未识别错误**立即触发 AI 只做结构化规则解析**，系统按固定映射执行策略，规则覆盖更新并带完整退出与清理机制”。
@@ -14,7 +12,6 @@
 2. **AI 只做规则解析，不做策略分析**：AI 只输出结构化匹配条件（`status` / `bodyContains` / `bodyNotContains` / `headerContains`）；**禁止生成裸正则、禁止输出 category/action/confidence/reason 等策略字段**。策略由系统固定映射表决定。
 3. **省 token**：模板/正则解析优先；相同签名单飞、缓存、失败退避、日配额；只有真正未匹配的错误才调用 AI。
 4. **AI 分析目标可选模型或组合**：基础设置中删除定时分析相关配置，仅保留总开关、分析目标（单模型或已有组合）、超时与安全上限。
-   > **2026-12-18 废弃**：组合选项作废，分析目标只允许单个具体模型；理由见 [analysis-model-single-select-v1.0.md](./analysis-model-single-select-v1.0.md)。
 5. **请求策略改为“分析匹配规则”**：自动化处理，**不提供手动新增规则、手动测试器、候选确认队列等人工入口**；页面展示匹配规则、AI 解析记录/结果、策略命中与冷却记录，保留用户手动补跑历史日志（不自动定时）。
 6. **覆盖而不是追加**：同一 `(provider, category)` 只保留一条自动策略槽位；新的解析结果覆盖更新该规则版本，不新增第二条 active 规则。
 7. **退出机制**：所有自动规则都有 TTL / 分段衰减 / 归档 / 归档保留期后定期清理；限流与冷却到期自动解除，不永久存在。
@@ -150,7 +147,6 @@ evaluateRoutingError（open-sse/services/errorRouter.js，已有白名单）
 - **保留/调整**：
   - `enabled`：自动规则总开关；
   - `analysisTarget`：分析目标，`{ type: "model" | "combo", name: string }`，UI 下拉可选单个模型或已有组合；调用仍走本机内部 `/api/v1/chat/completions`（请求标记 internal，跳过规则引擎防递归）；
-    > **2026-12-18 废弃**：`type: "combo"` 及“可选已有组合”作废；只允许 `type: "model"`，见 [analysis-model-single-select-v1.0.md](./analysis-model-single-select-v1.0.md)。
   - `analysisTimeoutMs`：默认 20s，范围 1000-120000；
   - `aiDailyLimit`：每日 AI 解析次数上限，默认 100；
   - 旧 `analysisModel.model/fallbackOrder/routerModel` 字段做迁移兼容（读取时映射到新 target，保存新结构后忽略旧字段）。
@@ -210,7 +206,7 @@ evaluateRoutingError（open-sse/services/errorRouter.js，已有白名单）
 | `unknownSignatureWorker.js` | 重写为实时解析服务/改为 `realtimeRuleParser.js`（单飞、缓存、退避、配额、并发限制）；不再由 5 分钟调度触发 |
 | `optimizerScheduler.js` | 删除定时 AI 分析轮询；保留刷新运行时、衰减、归档、归档清理、命中 flush |
 | `ruleInduction.js` | 重写为 `aiRuleParser.js`：prompt/输出只允许 `match` 结构化条件，严格校验禁止裸正则和策略字段 |
-| `analysisModelClient.js` | 支持 targetType=model/combo，继续走内部鉴权 chat 接口（**2026-12-18 废弃组合：只允许具体模型**） |
+| `analysisModelClient.js` | 支持 targetType=model/combo，继续走内部鉴权 chat 接口 |
 | `coldStartJob.js` | 改为手动补跑历史日志解析（不再产候选确认）；不自动定时 |
 | `ruleCandidateService.js` / 候选审核 API/UI | 废弃并从页面移除（表可保留不写） |
 | `ruleDraft.js`、`/rules/test`、`/rules/replay`、`POST /rules` 手写创建 | 移除或仅内部复用；页面不提供手动加规则入口 |
@@ -442,7 +438,6 @@ evaluateRoutingError（open-sse/services/errorRouter.js，已有白名单）
   - **保留/新增**：
     - 总开关 `enabled`；
     - 分析目标：下拉选模型（`type='model'`）或下拉选已有组合（`type='combo'`）——数据来源分别是当前可用模型列表 + `comboStrategies`；
-      > **2026-12-18 废弃**：不允许选组合，只允许具体模型；不得恢复 `type='combo'` 或 `comboStrategies` 下拉。
     - 分析超时（毫秒），范围校验 1000-120000；
     - 每日 AI 调用上限，范围校验 ≥1；
   - 保存时调用 `settingsRepo.update({ autoOptimizer: normalizeAutoOptimizer({ ...old, ...new }) })`（0.2 normalize 已兼容旧字段）；
