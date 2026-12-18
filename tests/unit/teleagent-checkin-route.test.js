@@ -1,6 +1,6 @@
 // TeleAgent 手动签到路由契约：
 //   POST /api/usage/[connectionId]/teleagent-checkin
-// 只做连接校验 + 结果透传；续期后的 Cookie 落回 providerConnections（加密存储）。
+// 只做连接校验 + 结果透传；聊天 JWT 续期已统一交给执行器，签到路由不再写库。
 import { describe, it, expect, vi, beforeEach } from "vitest";
 
 const { dbMock, serviceMock } = vi.hoisted(() => ({
@@ -66,7 +66,7 @@ describe("TeleAgent 签到路由契约", () => {
     expect(await res.json()).toMatchObject({ status: "failed", message: expect.stringContaining("重新导入") });
   });
 
-  it("续期成功 → 把新 Cookie 写回连接，响应里不暴露内部字段", async () => {
+  it("旧 refreshedCookie 字段不再写库，也不会出现在响应里", async () => {
     dbMock.getProviderConnectionById.mockResolvedValue({ id: "ta-1", provider: "teleagent" });
     serviceMock.mockResolvedValue({
       status: "checked-in",
@@ -75,25 +75,22 @@ describe("TeleAgent 签到路由契约", () => {
       message: "签到成功，+100 积分",
       refreshedCookie: "operationToken=new; operToken=op; userId=42",
     });
-    dbMock.updateProviderConnection.mockResolvedValue({});
     const res = await POST(req(), ctx());
     const body = await res.json();
-    expect(dbMock.updateProviderConnection).toHaveBeenCalledWith("ta-1", {
-      apiKey: "operationToken=new; operToken=op; userId=42",
-    });
+    expect(dbMock.updateProviderConnection).not.toHaveBeenCalled();
     expect(body.refreshedCookie).toBeUndefined();
     expect(body.status).toBe("checked-in");
   });
 
-  it("落库失败不影响签到结果", async () => {
+  it("服务返回 needs-reauth 时原样透传，不触发写库", async () => {
     dbMock.getProviderConnectionById.mockResolvedValue({ id: "ta-1", provider: "teleagent" });
     serviceMock.mockResolvedValue({
-      status: "checked-in", claimed: true, points: 100, message: "签到成功", refreshedCookie: "operationToken=new",
+      status: "failed", claimed: false, points: 0, message: "门户登录凭据已过期", authExpired: true,
     });
-    dbMock.updateProviderConnection.mockRejectedValue(new Error("db write failed"));
     const res = await POST(req(), ctx());
     expect(res.status).toBe(200);
-    expect(await res.json()).toMatchObject({ status: "checked-in" });
+    expect(await res.json()).toMatchObject({ status: "failed", authExpired: true });
+    expect(dbMock.updateProviderConnection).not.toHaveBeenCalled();
   });
 
   it("服务异常 → 500", async () => {

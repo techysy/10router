@@ -22,6 +22,8 @@ export async function POST(request, { params }) {
     }
 
     const result = await checkinTeleagentConnection(connection);
+    // 续期已下线；即使旧服务实现回传了内部字段，也不能出站。
+    delete result.refreshedCookie;
     return Response.json(result);
   } catch (error) {
     console.warn(`[TeleAgent Checkin] ${error.message}`);
