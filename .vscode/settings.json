@@ -1,20 +1,22 @@
 {
-  "css.lint.unknownAtRules": "ignore",
-  "sonarlint.rules": {
-    "css:S4662": {
-      "level": "off"
-    },
-    "javascript:S6747": {
-      "level": "off"
-    },
-    "javascript:S7764": {
-      "level": "off"
-    },
-    "javascript:S6772": {
-      "level": "off"
-    },
-    "javascript:S3776": {
-      "level": "off"
-    }
+  // 项目级 Trae 性能优化
+  "files.watcherExclude": {
+    "**/.git/objects/**": true,
+    "**/node_modules/**": true,
+    "**/.cache/**": true,
+    "**/dist/**": true,
+    "**/build/**": true,
+    "**/coverage/**": true,
+    "**/.next/**": true,
+    "**/.nuxt/**": true,
+    "**/.output/**": true,
+    "**/.turbo/**": true,
+    "**/vendor/**": true
+  },
+  "search.exclude": {
+    "**/node_modules": true,
+    "**/dist": true,
+    "**/build": true,
+    "**/.cache": true
   }
 }
