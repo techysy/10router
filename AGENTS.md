@@ -7,7 +7,7 @@
 
 `open-sse/` 是**与供应商无关的路由/翻译引擎**，`src/` 是宿主。两者跨边界改动必须由宿主侧解决。
 
-相对 `origin/main`，`open-sse/` **只允许**存在以下 11 个文件的差异：
+相对 `origin/main`，`open-sse/` **只允许**存在以下 12 个文件的差异：
 
 ```
 open-sse/services/optimizerPolicy.js
@@ -21,7 +21,11 @@ open-sse/services/errorRouter.js
 open-sse/executors/traeQuery.js
 open-sse/executors/traeToolProtocol.js
 open-sse/config/traeConfig.js
+open-sse/config/optimizerRules.js
 ```
+
+2026-12-18 定向新增 `open-sse/config/optimizerRules.js`（用户已明确授权）：它是自动规则 TTL/衰减常量的
+唯一来源，宿主 `autoRuleWriter.js` 与引擎 `errorRouter.js` 共用，避免 24h/7d 在两处硬编码漂移。
 
 2026-12-17 定向新增错误路由三文件（用户已明确授权）：`errorSignature.js`（错误签名归一化）、
 `ruleMatcher.js`（结构化规则匹配）、`errorRouter.js`（请求路径错误路由与冷却决策），

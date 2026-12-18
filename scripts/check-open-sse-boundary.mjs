@@ -43,6 +43,8 @@ export const OPEN_SSE_WHITELIST = [
   "open-sse/executors/traeQuery.js",
   "open-sse/executors/traeToolProtocol.js",
   "open-sse/config/traeConfig.js",
+  // 2026-12-18 用户授权：规则 TTL/衰减常量的唯一来源（OPT-RE14 常量集中）。
+  "open-sse/config/optimizerRules.js",
 ];
 
 const DEFAULT_BASE = "origin/main";
