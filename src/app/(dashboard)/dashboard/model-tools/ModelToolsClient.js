@@ -602,6 +602,8 @@ export default function ModelToolsClient() {
   const [evaluationTask, setEvaluationTask] = useState(null);
   const [evaluatingIds, setEvaluatingIds] = useState([]);
   const [skipFreshProbe, setSkipFreshProbe] = useState(true);
+  // 跳过当前处于限流冷却中的供应商模型（探针发出前由后端查询进程内冷却状态并过滤）。
+  const [skipCooldownProviders, setSkipCooldownProviders] = useState(false);
   const [probeErrors, setProbeErrors] = useState([]);
   const [showDisabledProbe, setShowDisabledProbe] = useState(false);
   const [locallyDisabled, setLocallyDisabled] = useState(() => new Set());
@@ -1022,7 +1024,12 @@ export default function ModelToolsClient() {
         try {
           const payload = await request("/api/optimizer/evaluate", {
             method: "POST",
-            body: JSON.stringify({ models: batch, maxModels: batch.length }),
+            body: JSON.stringify({
+              models: batch,
+              maxModels: batch.length,
+              // 跳过当前处于限流冷却中的供应商模型。
+              skipCooldownProviders,
+            }),
           });
           skipped += Array.isArray(payload.skipped) ? payload.skipped.length : 0;
           for (const result of payload.results || []) {
