@@ -1,13 +1,16 @@
 # OPT-001 智能路由 v2 验收测试报告
 
 - 分支：`local/optimizer-v1.8.7-new`
-- 验收提交：`6ae1cc5f`（含 `7ae78766` 限流即时生效、`8dd32030` TTL 基线恢复、`1460e6a7` 删除未知签名/候选链路）
+- 初次验收提交：`6ae1cc5f`（含 `7ae78766` 限流即时生效、`8dd32030` TTL 基线恢复、`1460e6a7` 删除未知签名/候选链路）
+- 复核提交：`c8a53726`（含 `b9cb5e76`/`63cebe31`/`d9a8447f`/`ede6c37b`/`4dfe83ea` 修复）
 - 验收依据：[requirements-v2.md](./requirements-v2.md)、[docs/验收清单.md](../../验收清单.md) §8（OPT-RE10～RE14）
 - 执行日期：2026-12-18
 - 执行方式：vitest 验收用例 + 真实 `next dev` 服务 HTTP 验证
 - 业务代码改动：无（仅新增验收测试与本报告）
 
-## 1. 总体结论
+> **复核更新（2026-12-18，代码提交 `c8a53726`，分支 `e5b0a440` 仅文档）**：前次验收的 8 条失败已全部关闭。独立重跑 2 个用例文件 **25/25 通过**；抽查 ruleKey、`/api/settings`、刷新失败三处实现均符合要求；优化器全量 **320/320 通过**（需先 `git fetch origin tag v1.8.7`，否则 i18n 基线用例会因缺少本地 tag 报环境错误）。§1～§5 保留 `6ae1cc5f` 的初次验收记录作为对照，最新复核结论见 **§7**。
+
+## 1. 初次验收结论（`6ae1cc5f`，已被 §6/§7 复核更新）
 
 **OPT-001 v2 尚未闭环：5 条验收项中 1 条通过、2 条部分通过、2 条失败。**
 
@@ -184,6 +187,8 @@ npx vitest run unit/optimizer-acceptance-v2.test.js unit/optimizer-acceptance-sc
 
 ## 6. 修复后状态（2026-12-18 复测）
 
+> 以下为架构方复测自述，独立复核见 §7。
+
 - 复测提交：`c8a53726`（基线 `ca327b2f` 上按项修复，未 force）
 - 复现命令：`cd tests && npx vitest run unit/optimizer-acceptance-v2.test.js unit/optimizer-acceptance-scheduler-v2.test.js --reporter=verbose`
 - 复测结果：**25 条用例全部通过（25 passed / 0 failed）**
@@ -219,3 +224,167 @@ npx vitest run unit/optimizer-acceptance-v2.test.js unit/optimizer-acceptance-sc
 - **浏览器 DOM 视觉检查**：入口移除与页面结构用源码扫描 + HTTP API 验证，未做截图或 Playwright 断言。
 
 因此本报告结论更新为：**v2 验收口径下的 25 条用例已闭环**；上述真实环境项需在有供应商凭据与真实模型额度的环境中另行验收。
+
+## 7. 独立复核（代码提交 `c8a53726`，分支 `e5b0a440` 仅文档）
+
+### 7.1 复核范围
+
+- `git fetch origin local/optimizer-v1.8.7-new` 后代码快进到 `c8a53726`；分支最新 `e5b0a440` 仅新增报告 §6，不改业务代码。包含 `b9cb5e76`（ruleKey）、
+  `63cebe31`（删除旧设置字段）、`d9a8447f`（刷新失败）、`ede6c37b`（TTL 常量）、`4dfe83ea`（重复记录/jobId）等修复。
+- 独立重跑本次验收编写的两个文件，**未修改断言**；`git diff --name-only ca327b2f HEAD | grep acceptance` 无输出，
+  修复提交没有改动验收用例。
+- 三条关键实现采用「源码抽查 + 定向用例」双重验证；`/api/settings` 另起真实 `next dev` 服务用 HTTP 验证。
+
+### 7.2 验收用例重跑（原始输出）
+
+命令：
+
+```bash
+cd tests
+npx vitest run unit/optimizer-acceptance-v2.test.js unit/optimizer-acceptance-scheduler-v2.test.js --reporter=verbose
+```
+
+原始输出：
+
+```text
+ Test Files  2 passed (2)
+      Tests  25 passed (25)
+   Start at  08:06:09
+   Duration  4.77s
+```
+
+其中包括前次失败的 8 条：
+
+```text
+✓ OPT-RE10 默认设置与规范化结果不再包含旧定时分析字段
+✓ OPT-RE10 保存设置后返回的 JSON 不再回填旧字段
+✓ OPT-RE10 运行时代码不再保留旧字段、5/10/20 出队阈值与旧轮询 worker
+✓ OPT-RE12 运行时快照刷新失败不得静默返回成功
+✓ OPT-RE13 同一 (provider, category) 不同 action 只能有一条生效规则
+✓ OPT-RE13 连续 3 个不同签名：version 递增，旧签名条件仍可命中或有替换审计
+✓ OPT-RE14 TTL 默认值与 7 天上限必须集中在 open-sse/config
+✓ 分析记录可按单条日志追溯 > 实时解析：同签名重复报错也要留下可查记录
+```
+
+### 7.3 抽查 1：ruleKey 不再含 action，覆盖保留旧条件快照
+
+[ruleRepository.js](../../../src/lib/optimizer/ruleRepository.js#L21-L25) 现在的键只有三段：
+
+```js
+// 构建规则幂等键：namespace|provider|category。
+// action 不参与槽位：同一供应商同一错误类别只能有一条生效规则，动作变化时覆盖旧规则。
+export function buildRuleKey({ namespace = "auto", provider, category }) {
+  return `${namespace || "auto"}|${provider || "unknown"}|${category || "unknown"}`;
+}
+```
+
+更新分支写回 `action`/`signature`，并在 `updated` 事件里保留被替换的旧条件：
+
+```js
+await recordRuleEvent(existing.id, "updated", {
+  ruleKey,
+  version: updated.version,
+  previousAction: existing.action,
+  nextAction: updated.action,
+  previousSignature: existing.signature || null,
+  nextSignature: updated.signature || null,
+  previousMatch: existing.match || null,
+  nextMatch: updated.match || null,
+}, now);
+```
+
+定向用例原始输出：
+
+```text
+✓ unit/optimizer-acceptance-v2.test.js > OPT-RE13 覆盖一致性与并发
+  > 同一 (provider, category) 不同 action 只能有一条生效规则
+✓ unit/optimizer-acceptance-v2.test.js > OPT-RE13 覆盖一致性与并发
+  > 连续 3 个不同签名：version 递增，旧签名条件仍可命中或有替换审计
+ Test Files  1 passed (1)
+      Tests  1 passed (1)
+```
+
+结论：**符合**。`action` 已移出槽位，同槽位动作变化会覆盖为一条规则；`updated` 事件包含 `previousMatch`/`nextMatch`，
+旧条件可追溯。
+
+### 7.4 抽查 2：`/api/settings` 不再返回旧字段
+
+启动真实服务（迁移 #1～#14 全部应用），登录后请求 `GET /api/settings`，返回 `HTTP 200`：
+
+```text
+HTTP:200
+{
+  "minAnalysisIntervalSeconds": { "present": false, "value": null },
+  "logWindowLines":            { "present": false, "value": null },
+  "analysisScheduleEnabled":   { "present": false, "value": null },
+  "analysisIntervalMinutes":   { "present": false, "value": null }
+}
+```
+
+源码侧 `grep -n "logWindowLines\|minAnalysisInterval" src/lib/db/repos/settingsRepo.js src/lib/optimizer/analysisService.js`
+无命中，且 `src/lib/optimizer/analysisService.js` 已删除。
+
+结论：**符合**。默认值、读取路径、真实 API 均不再暴露旧定时分析字段。
+
+### 7.5 抽查 3：刷新失败必须返回失败
+
+[autoRuleWriter.js](../../../src/lib/optimizer/autoRuleWriter.js#L65-L82) 现在明确返回失败原因：
+
+```js
+if (result?.ok) {
+  try {
+    await refresh({ force: true });
+  } catch (error) {
+    return {
+      ok: false,
+      reason: `refresh_failed: ${error?.message || "runtime refresh failed"}`,
+      rule: result.rule || null,
+      action: result.action || null,
+    };
+  }
+}
+```
+
+定向用例原始输出：
+
+```text
+✓ unit/optimizer-acceptance-v2.test.js > OPT-RE12 解析后立即生效（含限流类）
+  > 运行时快照刷新失败不得静默返回成功
+ Test Files  1 passed (1)
+      Tests  1 passed (1)
+```
+
+结论：**符合**。刷新异常不再被吞掉，调用方可以拿到 `ok: false` 和 `refresh_failed` 原因。
+
+### 7.6 优化器全量 320 条复核
+
+首次直接运行 `npx vitest run unit/optimizer-*.test.js`：
+
+```text
+FAIL  unit/optimizer-i18n-literals.test.js > optimizer i18n literals baseline guard
+      > literals 相对 v1.8.7 只新增公共文案 key
+Error: 找不到 v1.8.7 基线引用：v1.8.7, origin/v1.8.7
+ Test Files  1 failed | 35 passed (36)
+      Tests  1 failed | 319 passed (320)
+```
+
+确认远端存在 `refs/tags/v1.8.7` 后执行 `git fetch origin tag v1.8.7`，再次运行：
+
+```text
+ Test Files  36 passed (36)
+      Tests  320 passed (320)
+   Start at  08:08:18
+   Duration  11.35s
+```
+
+结论：**320 条全绿可复现，但依赖本地先 fetch `v1.8.7` tag**；缺少 tag 时那条失败是环境依赖，不是业务断言失败。
+建议 CI/新环境在跑优化器全量前显式 `git fetch --tags`。
+
+### 7.7 复核结论
+
+- 前次报告中的 8 条失败（RE10 旧字段、RE12 刷新失败、RE13 覆盖一致性、RE14 常量集中、实时重复记录）
+  在 `c8a53726` 上**全部关闭**，25/25 用例通过。
+- 三条关键实现抽查均与修复说明一致，未发现“只改测试不改实现”或“实现与报告不符”的情况。
+- 优化器全量 320 条通过，但需要 `v1.8.7` tag；这是复核中唯一的环境注意事项。
+- 仍未覆盖真实上游错误链路、真实 AI 模型调用、7 天真实到期和浏览器 DOM 视觉检查，验收边界与 §2 一致。
+- 复核结论：**验收通过（25/25，320/320）**；初次结论中的失败项作为历史记录保留，不再代表当前分支状态。
