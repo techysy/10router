@@ -37,6 +37,7 @@ export default function TeleagentConnectModal({ isOpen, onClose, onConnected }) 
   const [capture, setCapture] = useState(null);
   const [paste, setPaste] = useState("");
   const [preview, setPreview] = useState(null);
+  const [inShell] = useState(() => typeof window !== "undefined" && !!window.sessionPool?.login);
   const openedAt = useRef(0);
   const pollTimer = useRef(null);
   const loginRequested = useRef(false);
@@ -103,9 +104,14 @@ export default function TeleagentConnectModal({ isOpen, onClose, onConnected }) 
     return true;
   };
 
-  // A. 浏览器登录
+  // A. 桌面壳内浏览器登录：只走 sessionPool 隔离窗口，不再提示书签。
   const startBrowser = async () => {
     if (!ensureRisk()) return;
+    if (typeof window === "undefined" || !window.sessionPool?.login) {
+      setMode("choose");
+      setError("当前不在桌面壳内，浏览器登录不可用。请用粘贴凭据，或在高级选项里使用书签。");
+      return;
+    }
     cleanup();
     const attempt = ++attemptRef.current;
     if (!loginRequested.current) openedAt.current = Date.now();
@@ -113,27 +119,34 @@ export default function TeleagentConnectModal({ isOpen, onClose, onConnected }) 
     setError("");
     const current = capture || await request("/api/oauth/teleagent/capture-init", { method: "POST" });
     if (!capture) setCapture(current);
-    if (typeof window !== "undefined" && window.sessionPool?.login) {
-      setBusy(true);
-      // 返回后再次进入时复用已打开的登录窗，不再重复开窗。
-      if (!loginRequested.current) {
-        loginRequested.current = true;
-        await window.sessionPool.login("teleagent", 1, current.captureId);
-      }
-      // 桌面壳在 session-capture 里直接落库；轮询连接列表比 capture-status 更可靠。
-      pollTimer.current = setInterval(async () => {
-        try {
-          const r = await fetch("/api/providers");
-          const j = await r.json().catch(() => ({}));
-          const hit = (j.connections || []).find(
-            (c) => c.provider === "teleagent" && new Date(c.updatedAt || 0).getTime() > openedAt.current,
-          );
-          if (hit) finish({ name: hit.name, portalUserIdMasked: "已连接" });
-        } catch { /* transient */ }
-      }, 1500);
-      return;
+    setBusy(true);
+    // 返回后再次进入时复用已打开的登录窗，不再重复开窗。
+    if (!loginRequested.current) {
+      loginRequested.current = true;
+      await window.sessionPool.login("teleagent", 1, current.captureId);
     }
-    // 普通浏览器：显示一次性书签，用户手动点击后轮询状态并提交。
+    // 桌面壳在 session-capture 里直接落库；轮询连接列表比 capture-status 更可靠。
+    pollTimer.current = setInterval(async () => {
+      try {
+        const r = await fetch("/api/providers");
+        const j = await r.json().catch(() => ({}));
+        const hit = (j.connections || []).find(
+          (c) => c.provider === "teleagent" && new Date(c.updatedAt || 0).getTime() > openedAt.current,
+        );
+        if (hit && attempt === attemptRef.current) finish({ name: hit.name, portalUserIdMasked: "已连接" });
+      } catch { /* transient */ }
+    }, 1500);
+  };
+
+  // 高级选项：一次性书签（兼容路径，不再是默认）。
+  const startBookmark = async () => {
+    if (!ensureRisk()) return;
+    cleanup();
+    const attempt = ++attemptRef.current;
+    setMode("bookmark");
+    setError("");
+    const current = capture || await request("/api/oauth/teleagent/capture-init", { method: "POST" });
+    if (!capture) setCapture(current);
     setBusy(false);
     pollTimer.current = setInterval(async () => {
       try {
@@ -267,50 +280,65 @@ export default function TeleagentConnectModal({ isOpen, onClose, onConnected }) 
                     已保存{saved.name ? `「${saved.name}」` : "上一条连接"}，可继续选择其他方式添加。
                   </p>
                 )}
-                <button type="button" onClick={startBrowser} className="rounded-lg border border-black/10 p-3 text-left hover:border-blue-500 dark:border-white/10">
-                  <p className="font-medium">A. 浏览器登录（桌面壳内直读）</p>
-                  <p className="mt-1 text-xs text-text-muted">
-                    在桌面壳的 TeleAgent 登录窗里登录，登录后自动读取 Cookie。
-                    普通浏览器才使用书签回传；书签只是兼容方式，后续可能移除。
-                  </p>
-                </button>
+                {inShell && (
+                  <button type="button" onClick={startBrowser} className="rounded-lg border border-black/10 p-3 text-left hover:border-blue-500 dark:border-white/10">
+                    <p className="font-medium">A. 浏览器登录（桌面壳内自动捕获）</p>
+                    <p className="mt-1 text-xs text-text-muted">
+                      在桌面壳的 TeleAgent 隔离窗口里登录，登录后自动关窗回传 Cookie。
+                    </p>
+                  </button>
+                )}
                 <button type="button" onClick={() => { setMode("desktop"); setError(""); }} className="rounded-lg border border-black/10 p-3 text-left hover:border-blue-500 dark:border-white/10">
-                  <p className="font-medium">B. 从本机客户端读取</p>
+                  <p className="font-medium">{inShell ? "B" : "A"}. 从本机客户端读取</p>
                   <p className="mt-1 text-xs text-text-muted">
                     读取已登录的 TeleAgent 桌面客户端会话（macOS / Windows，只读）。
                     {probe ? ` 当前：${probe.installed ? (probe.hasSession ? "已检测到会话" : "已安装未登录") : "未安装/不支持"}` : ""}
                   </p>
                 </button>
                 <button type="button" onClick={() => { setMode("paste"); setError(""); }} className="rounded-lg border border-black/10 p-3 text-left hover:border-blue-500 dark:border-white/10">
-                  <p className="font-medium">C. 粘贴凭据</p>
-                  <p className="mt-1 text-xs text-text-muted">operationToken / 完整 Cookie / Cookie-Editor JSON。</p>
+                  <p className="font-medium">{inShell ? "C" : "B"}. 粘贴凭据{!inShell ? "（默认）" : ""}</p>
+                  <p className="mt-1 text-xs text-text-muted">
+                    F12 → Application → Cookies → 复制 x-token（聊天 SSO）和 operationToken（门户签到）。
+                  </p>
                 </button>
+                <details className="rounded-lg border border-black/10 p-3 text-xs dark:border-white/10">
+                  <summary className="cursor-pointer text-text-muted">
+                    高级选项：一次性书签（兼容方式，后续可能移除）
+                  </summary>
+                  <div className="mt-2 flex flex-col gap-2">
+                    <p className="text-text-muted">
+                      书签依赖 <code>document.cookie</code>，读不到 HttpOnly 的 SSO JWT，只作为兜底。
+                    </p>
+                    <Button size="sm" variant="ghost" onClick={startBookmark}>使用书签捕获</Button>
+                  </div>
+                </details>
               </div>
             )}
 
             {mode === "browser" && (
               <div className="flex flex-col gap-3 text-xs leading-relaxed">
-                {typeof window !== "undefined" && window.sessionPool?.login ? (
-                  <p>已请求在桌面壳内打开 TeleAgent 登录窗。登录成功后窗口会自动回传；若未自动完成，关窗后再试。</p>
-                ) : (
-                  <>
-                    <p className="font-medium">兼容方式：一次性书签（不是默认路径，后续可能移除）</p>
-                    <p>① 把这个按钮拖到书签栏（只需一次）：</p>
-                    {bookmarklet ? (
-                      <a
-                        ref={(el) => { if (el && el.getAttribute("href") !== bookmarklet) el.setAttribute("href", bookmarklet); }}
-                        href="#"
-                        onClick={(e) => e.preventDefault()}
-                        className="inline-flex w-fit cursor-move select-none items-center gap-1 rounded-md bg-blue-600 px-2 py-0.5 text-xs text-white no-underline hover:bg-blue-500"
-                      >
-                        捕获 TeleAgent 会话
-                      </a>
-                    ) : <span className="text-text-muted">生成中…</span>}
-                    <p>② 打开并登录 agent.teleai.com.cn，然后点一次书签；Cookie 会回传到本机弹窗。</p>
-                    <p className="text-text-muted">书签令牌 2 分钟有效，过期关闭弹窗重开。</p>
-                  </>
-                )}
+                <p>已请求在桌面壳内打开 TeleAgent 登录窗。登录成功后窗口会自动回传；若未自动完成，关窗后再试。</p>
                 {busy && <p className="text-blue-500">等待登录完成…</p>}
+              </div>
+            )}
+
+            {mode === "bookmark" && (
+              <div className="flex flex-col gap-3 text-xs leading-relaxed">
+                <p className="font-medium">兼容方式：一次性书签（不是默认路径）</p>
+                <p>① 把这个按钮拖到书签栏（只需一次）：</p>
+                {bookmarklet ? (
+                  <a
+                    ref={(el) => { if (el && el.getAttribute("href") !== bookmarklet) el.setAttribute("href", bookmarklet); }}
+                    href="#"
+                    onClick={(e) => e.preventDefault()}
+                    className="inline-flex w-fit cursor-move select-none items-center gap-1 rounded-md bg-blue-600 px-2 py-0.5 text-xs text-white no-underline hover:bg-blue-500"
+                  >
+                    捕获 TeleAgent 会话
+                  </a>
+                ) : <span className="text-text-muted">生成中…</span>}
+                <p>② 打开并登录 agent.teleai.com.cn，然后点一次书签；Cookie 会回传到本机弹窗。</p>
+                <p className="text-text-muted">书签令牌 2 分钟有效，过期关闭弹窗重开。</p>
+                {busy && <p className="text-blue-500">正在保存…</p>}
               </div>
             )}
 
@@ -327,19 +355,31 @@ export default function TeleagentConnectModal({ isOpen, onClose, onConnected }) 
 
             {mode === "paste" && (
               <div className="flex flex-col gap-3">
+                <p className="text-xs text-text-muted">
+                  逐步操作：在 agent.teleai.com.cn 登录后按 F12 → Application → Cookies → 选中该站点，
+                  复制 <code>x-token</code>（聊天 SSO）和 <code>operationToken</code>（门户签到），
+                  拼成 <code>x-token=…; operationToken=…</code> 粘贴到下面。
+                </p>
                 <textarea
                   value={paste}
                   onChange={(e) => setPaste(e.target.value)}
                   rows={4}
                   spellCheck={false}
-                  placeholder="operationToken=…; operToken=…; userId=…; accessToken=…"
+                  placeholder="x-token=…; operationToken=…; operToken=…; userId=…"
                   className="w-full rounded-lg border border-black/10 bg-transparent px-3 py-2 font-mono text-xs outline-none focus:border-blue-500 dark:border-white/10"
                 />
                 {preview && (
-                  <p className="text-xs text-text-muted">
-                    识别结果：聊天 SSO {preview.hasSso ? "有" : "无"} / 门户 token {preview.hasPortal ? "有" : "无"} / 账号 {preview.portalUserIdMasked}
+                  <div className="text-xs text-text-muted">
+                    <p className={preview.hasSso ? "text-green-600 dark:text-green-400" : "text-amber-600 dark:text-amber-400"}>
+                      {preview.hasSso
+                        ? "已识别 SSO JWT：可以聊天。"
+                        : "未识别 SSO JWT：只能签到，聊天不可用。"}
+                    </p>
+                    <p className="mt-1">
+                      门户 token {preview.hasPortal ? "有" : "无"} / 账号 {preview.portalUserIdMasked}
+                    </p>
                     {preview.warnings?.map((w) => <span key={w} className="block text-amber-500">{w}</span>)}
-                  </p>
+                  </div>
                 )}
                 <div className="flex justify-end gap-2">
                   <Button size="sm" variant="ghost" onClick={previewPaste} disabled={!paste.trim() || busy}>解析</Button>
