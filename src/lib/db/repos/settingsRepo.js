@@ -45,6 +45,8 @@ export const DEFAULT_AUTO_OPTIMIZER = {
   probeRetries: 1,
   // 全部探测每批之间的间隔，降低连续撞击同一供应商触发 429 的概率。
   probeBatchDelayMs: 300,
+  // 可达性探针跳过当前处于限流冷却中的供应商模型（默认关闭，避免静默跳过用户明确想测的目标）。
+  probeSkipCooldownProviders: false,
   // 用户手动编辑的模型评分：{ "provider/model": { composite, vision, audio } }，缺省时走评估记录或默认评分表。
   modelScores: {},
   // 被屏蔽的供应商列表：这些供应商不参与适配器默认模型和按分数生成组合。
