@@ -174,8 +174,10 @@ export function getProvidersByKind(kind) {
 }
 
 // Derive từ registry features flags
+// 配额跟踪器的可用性判定：只要具备任一用量能力（usage / usageCookie / usageApikey）即视为支持。
+// 仅筛 features.usage 会漏掉只声明 usageCookie 的供应商（如 TeleAgent 门户签到）。
 export const USAGE_SUPPORTED_PROVIDERS = REGISTRY
-  .filter(r => r.features?.usage)
+  .filter(r => r.features?.usage || r.features?.usageCookie || r.features?.usageApikey)
   .map(r => r.id);
 
 export const USAGE_APIKEY_PROVIDERS = REGISTRY

@@ -96,9 +96,9 @@ describe("analysisTarget", () => {
     const combos = [combo("analysis", ["p/a", "p/b"], { updatedAt: currentAt })];
     const payload = { model: "p/a", fallbackOrder: ["p/c"], source: { type: "combo", comboName: "analysis", comboUpdatedAt: savedAt } };
     const previous = { ...payload, fallbackOrder: ["p/c", "p/d"] };
-    // 快照落后：即使用户把链改掉，也保留已保存的链。
+    // 快照落后但用户拖拽改了链：尊重用户链，仍标记需要同步最新成员。
     const stale = resolveAnalysisTarget({ analysisModel: payload, previousAnalysisModel: previous, combos });
-    expect(stale.analysisModel.fallbackOrder).toEqual(["p/c", "p/d"]);
+    expect(stale.analysisModel.fallbackOrder).toEqual(["p/c"]);
     expect(stale.outdated).toBe(true);
     // 快照一致且链未变：可用性变化也不触发重算。
     const unchanged = resolveAnalysisTarget({ analysisModel: { ...previous, source: { ...payload.source, comboUpdatedAt: currentAt } }, previousAnalysisModel: { ...previous, source: { ...payload.source, comboUpdatedAt: currentAt } }, combos, availableModels: new Set(["p/a"]) });
@@ -111,5 +111,37 @@ describe("analysisTarget", () => {
     expect(synced.analysisModel.model).toBe("p/a");
     expect(synced.analysisModel.fallbackOrder).toEqual(["p/b"]);
     expect(synced.analysisModel.source).toEqual({ type: "combo", comboName: "analysis", comboUpdatedAt: currentAt });
+  });
+
+  it("同步后成员与顺序未变时仍然刷新快照，避免提示循环出现", () => {
+    const savedAt = "2026-12-18T10:00:00.000Z";
+    const currentAt = "2026-12-18T11:00:00.000Z";
+    const combos = [combo("analysis", ["p/a", "p/b"], { updatedAt: currentAt })];
+    const previous = { model: "p/a", fallbackOrder: ["p/b"], source: { type: "combo", comboName: "analysis", comboUpdatedAt: savedAt } };
+    // 点了“同步最新成员”：展开结果与旧链完全一致，但带来了新的组合版本快照。
+    const synced = resolveAnalysisTarget({
+      analysisModel: { model: "p/a", fallbackOrder: ["p/b"], source: { type: "combo", comboName: "analysis", comboUpdatedAt: currentAt } },
+      previousAnalysisModel: previous,
+      combos,
+    });
+    expect(synced.ok).toBe(true);
+    expect(synced.outdated).toBe(false);
+    // 快照必须刷新到最新版本，否则页面会一直提示“组合已发生变化”。
+    expect(synced.analysisModel.source).toEqual({ type: "combo", comboName: "analysis", comboUpdatedAt: currentAt });
+  });
+
+  it("组合未变化时拖拽排序保存立即生效", () => {
+    const at = "2026-12-18T10:00:00.000Z";
+    const combos = [combo("analysis", ["p/a", "p/b"], { updatedAt: at })];
+    const previous = { model: "p/a", fallbackOrder: ["p/b"], source: { type: "combo", comboName: "analysis", comboUpdatedAt: at } };
+    // 用户把 p/b 拖到首位后保存。
+    const dragged = resolveAnalysisTarget({
+      analysisModel: { model: "p/b", fallbackOrder: ["p/a"], source: { type: "combo", comboName: "analysis", comboUpdatedAt: at } },
+      previousAnalysisModel: previous,
+      combos,
+    });
+    expect(dragged.analysisModel.model).toBe("p/b");
+    expect(dragged.analysisModel.fallbackOrder).toEqual(["p/a"]);
+    expect(dragged.outdated).toBe(false);
   });
 });

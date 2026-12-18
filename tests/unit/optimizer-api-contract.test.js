@@ -178,17 +178,22 @@ describe("optimizer API contracts", () => {
     rateLimitStore.clearProviderRateLimit();
   });
 
-  it("工作台目录预览只读，useCatalog 不能扩大创建范围", async () => {
+  it("工作台目录预览与创建都使用实时目录，且只在目录范围内取候选", async () => {
     // 目录预览无需白名单即可使用真实可路由目录。
     const preview = await generateModule.POST(new Request("http://localhost", { method: "POST", body: JSON.stringify({ mode: "preview", useCatalog: true, targetCapability: "tool" }) }));
     expect(preview.status).toBe(200);
     const payload = await preview.json();
     expect(payload.preview.models).toEqual(expect.arrayContaining(["p/a", "p/b"]));
     expect(mocks.createCombo).not.toHaveBeenCalled();
-    // 创建时伪造 useCatalog 不会扫描全目录；没有显式模型或授权组合应拒绝。
+    // “全部可路由模型”范围允许直接创建：候选只能来自实时目录，组合自身 main 被排除。
+    // 新增供应商无需前端快照，服务端每次生成都会重新构建目录。
+    mocks.createCombo.mockImplementation(async (data) => ({ id: "created", ...data }));
     const create = await generateModule.POST(new Request("http://localhost", { method: "POST", body: JSON.stringify({ mode: "create", useCatalog: true, name: "generated", targetCapability: "tool" }) }));
-    expect(create.status).toBe(400);
-    expect(mocks.createCombo).not.toHaveBeenCalled();
+    expect(create.status).toBe(200);
+    expect(mocks.createCombo).toHaveBeenCalledTimes(1);
+    const createdModels = mocks.createCombo.mock.calls[0][0].models;
+    expect(createdModels).toEqual(expect.arrayContaining(["p/a", "p/b"]));
+    expect(createdModels).not.toContain("main");
   });
 
   it("手动 selectedModels 决定创建名单，空名单不会回退为自动全量", async () => {

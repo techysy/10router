@@ -2,6 +2,7 @@
 // 不经过 SSE 聊天链，不复用用户对话上下文；支持单次超时、整轮总预算、最多尝试次数和每次输出上限。
 import { buildInternalHeaders, getOptimizerBaseUrl } from "@/sse/services/optimizerInternal.js";
 import { ANALYSIS_BUDGET_DEFAULTS } from "@/lib/optimizer/analysisTarget.js";
+import { inspectModelRateLimits } from "open-sse/services/modelRateLimitCooldown.js";
 
 // 默认分析调用超时（毫秒）。
 export const DEFAULT_ANALYSIS_TIMEOUT_MS = ANALYSIS_BUDGET_DEFAULTS.timeoutMs;
@@ -23,6 +24,26 @@ export function resolveAnalysisCandidates(config = {}, fallbackModel = "") {
   }
   // 返回候选顺序，最多 5 个。
   return list.slice(0, 5);
+}
+
+// 把处于限流冷却中的供应商候选移到链尾：优先尝试已知可用的上游。
+function orderCandidatesByCooldown(candidates) {
+  // 读取进程内供应商冷却状态。
+  const inspection = inspectModelRateLimits(candidates);
+  // 没有冷却候选时保持原顺序。
+  if (!inspection.cooling?.length) return candidates;
+  // 冷却中的具体模型集合，由冷却记录直接给出，避免重新解析供应商别名。
+  const coolingModels = new Set(inspection.cooling.flatMap((record) => record.models || []));
+  // 可请求候选与冷却候选分组，各自保持相对顺序。
+  const ready = [];
+  const cooling = [];
+  // 逐个候选分流。
+  for (const model of candidates) {
+    if (coolingModels.has(model)) cooling.push(model);
+    else ready.push(model);
+  }
+  // 非冷却在前、冷却在后。
+  return [...ready, ...cooling];
 }
 
 // 从响应 JSON 中提取助手文本，兼容字符串与分片内容。
@@ -63,7 +84,8 @@ export async function callAnalysisModel({
   aiTarget,
 } = {}) {
   // 解析候选模型顺序；运行时只接受具体模型，不把组合名发进请求体。
-  const candidates = resolveAnalysisCandidates(config);
+  // 限流冷却中的供应商排在链尾，避免把有限尝试次数先耗在已知限流的上游。
+  const candidates = orderCandidatesByCooldown(resolveAnalysisCandidates(config));
   // 本次配置目标：组合名或主模型 ID，用于记录归因。
   const target = aiTarget || (config.source?.type === "combo" ? config.source.comboName : "") || config.model || null;
   // 无可用模型直接失败。

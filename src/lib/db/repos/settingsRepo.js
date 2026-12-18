@@ -45,8 +45,8 @@ export const DEFAULT_AUTO_OPTIMIZER = {
   probeRetries: 1,
   // 全部探测每批之间的间隔，降低连续撞击同一供应商触发 429 的概率。
   probeBatchDelayMs: 300,
-  // 可达性探针跳过当前处于限流冷却中的供应商模型（默认关闭，避免静默跳过用户明确想测的目标）。
-  probeSkipCooldownProviders: false,
+  // 可达性探针默认跳过当前处于限流冷却中的供应商模型，避免刚被 429 的上游又被探针连续撞击。
+  probeSkipCooldownProviders: true,
   // 用户手动编辑的模型评分：{ "provider/model": { composite, vision, audio } }，缺省时走评估记录或默认评分表。
   modelScores: {},
   // 被屏蔽的供应商列表：这些供应商不参与适配器默认模型和按分数生成组合。
@@ -252,7 +252,7 @@ export function normalizeAutoOptimizer(raw) {
   // 以默认配置为底，逐项覆盖可识别字段。
   const normalized = { ...DEFAULT_AUTO_OPTIMIZER };
   // 布尔开关只接受严格 true，避免字符串 "false" 被误判为开启。
-  for (const key of ["enabled", "applyToCombos", "applyToAdapters", "autoDisable", "autoReorder", "rateLimitCooldownEnabled", "rateLimitRespectRetryAfter", "rateLimitAllowAllCoolingFallback"]) {
+  for (const key of ["enabled", "applyToCombos", "applyToAdapters", "autoDisable", "autoReorder", "rateLimitCooldownEnabled", "rateLimitRespectRetryAfter", "rateLimitAllowAllCoolingFallback", "probeSkipCooldownProviders"]) {
     // 仅当输入明确为布尔值时覆盖。
     if (typeof input[key] === "boolean") normalized[key] = input[key];
   }

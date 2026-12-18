@@ -5,7 +5,7 @@ import { normalizeErrorSignature } from "./errorSignature.js";
 import { matchTemplate } from "./ruleTemplates.js";
 import { buildInductionPrompt, parseInductionJson, validateInductionOutput } from "./ruleInduction.js";
 import { callAnalysisModel, resolveAnalysisModelConfig } from "./analysisModelClient.js";
-import { canAttemptAiInduction, consumeAiDailyQuota, DEFAULT_AI_DAILY_LIMIT } from "./aiInductionQuota.js";
+import { canAttemptAiInduction, consumeAiDailyQuota, DEFAULT_AI_DAILY_LIMIT, AI_MAX_ATTEMPTS_PER_SIGNATURE } from "./aiInductionQuota.js";
 import { persistAutoRule } from "./autoRuleWriter.js";
 import { formatRuleEngineLine } from "./ruleEngineLog.js";
 import { insertAnalysisRecord } from "./analysisRecordRepository.js";
@@ -184,9 +184,21 @@ async function runParse(input, deps) {
   if (!config.model) return { ok: false, skipped: "no_model", result: "skipped_no_model", reason: "analysis_model_not_configured", ...base };
   // 单签名 AI 归纳退避：1 小时内不重复尝试，单签名最多 3 次，避免失败签名无限消耗 token。
   const attemptStore = deps.aiAttempts instanceof Map ? deps.aiAttempts : aiAttempts;
-  const attemptRecord = attemptStore.get(normalized.signature) || {};
+  // 优先读取持久化尝试记录（跨重启生效），否则回退到进程内记录。
+  const persistedAttempt = deps.loadAttemptRecord
+    ? await deps.loadAttemptRecord(normalized.signature).catch(() => null)
+    : null;
+  const attemptRecord = persistedAttempt || attemptStore.get(normalized.signature) || {};
   const gate = (deps.canAttemptAiInduction || canAttemptAiInduction)({ record: attemptRecord, nowMs });
   if (!gate.allowed) {
+    // 次数上限：把持久化队列状态标记为 exhausted，之后不再自动识别。
+    if (gate.reason === "max_attempts" && deps.saveAttempt) {
+      await deps.saveAttempt(normalized.signature, {
+        aiAttemptCount: Number(attemptRecord.aiAttemptCount) || AI_MAX_ATTEMPTS_PER_SIGNATURE,
+        lastAiAttemptAt: attemptRecord.lastAiAttemptAt || new Date(nowMs).toISOString(),
+        queueStatus: "exhausted",
+      }).catch(() => null);
+    }
     // 退避/次数上限都不写入缓存，时间窗口过后仍可重新触发。
     return { ok: false, skipped: "ai_backoff", result: "skipped_ai_backoff", reason: gate.reason, ...base };
   }
@@ -199,10 +211,16 @@ async function runParse(input, deps) {
   });
   if (!quota.allowed) return { ok: false, skipped: "quota", result: "skipped_quota", reason: "daily_ai_quota_exhausted", ...base };
   // 配额通过后再计一次尝试：失败/非法输出同样消耗一次退避额度。
-  attemptStore.set(normalized.signature, {
+  const nextAttempt = {
     aiAttemptCount: (Number(attemptRecord.aiAttemptCount) || 0) + 1,
     lastAiAttemptAt: new Date(nowMs).toISOString(),
-  });
+  };
+  // 达到上限时同步标记队列状态，页面上不再显示为待识别。
+  nextAttempt.queueStatus = nextAttempt.aiAttemptCount >= AI_MAX_ATTEMPTS_PER_SIGNATURE ? "exhausted" : "collecting";
+  // 更新进程内记录。
+  attemptStore.set(normalized.signature, nextAttempt);
+  // 持久化尝试记录，跨重启继续累计，次数到达上限后自动停止识别。
+  if (deps.saveAttempt) await deps.saveAttempt(normalized.signature, nextAttempt).catch(() => null);
   // 构造提示词（只带签名与样本）。
   const messages = buildInductionPrompt({ signature: normalized.signature, samples });
   // 调用分析模型。

@@ -165,34 +165,36 @@ export function resolveAnalysisTarget({ analysisModel, previousAnalysisModel, co
   if (comboName) {
     const combo = combosByName.get(comboName);
     if (!combo) return { ok: false, error: "combo_not_found", comboName };
-    // 已保存过同名组合链时：除非本次保存来自“同步最新成员”，否则原样保留旧链。
+    // 已保存过同名组合链时：区分「无关设置保存」「拖拽改链」「同步最新成员」三种情况。
     const saved = savedComboChain({ previous: previousAnalysisModel, comboName, combosByName, maxCandidates });
     if (saved) {
-      const snapshotMatches = !!(source?.comboUpdatedAt && combo.updatedAt && source.comboUpdatedAt === combo.updatedAt);
+      // 已存快照与本次请求携带的快照。
+      const savedSnapshot = saved.source.comboUpdatedAt || null;
+      const incomingSnapshot = typeof source?.comboUpdatedAt === "string" && source.comboUpdatedAt ? source.comboUpdatedAt : null;
+      // 客户端携带了与已存快照不同的新版本（点了“同步最新成员”）时需要落库新快照。
+      const snapshotRefreshed = !!(incomingSnapshot && incomingSnapshot !== savedSnapshot);
+      // 本次请求的链是否与已存链完全一致（未拖拽、未手动改成员）。
       const sameChain = model === saved.model
         && fallbackOrder.length === saved.fallbackOrder.length
         && fallbackOrder.every((item, index) => item === saved.fallbackOrder[index]);
-      // 无关设置保存（快照仍是旧版本）或本次没有改链：保留旧链与旧版本快照，只更新预算。
-      if (!snapshotMatches || sameChain) {
+      // 本次请求快照是否已与当前组合一致。
+      const snapshotMatches = !!(incomingSnapshot && combo.updatedAt && incomingSnapshot === combo.updatedAt);
+      // 未改链且未同步：保留旧链与旧快照，只更新预算，并按快照判断是否需要提示同步。
+      if (sameChain && !snapshotRefreshed) {
         return { ok: true, outdated: !snapshotMatches, analysisModel: { ...saved, ...budgets } };
       }
-      // combo 没改但用户手动调了链顺序（拖拽排序）：尊重用户顺序，只刷新快照时间。
-      if (snapshotMatches) {
-        const savedSet = new Set([saved.model, ...saved.fallbackOrder]);
-        const userSet = new Set([model, ...fallbackOrder]);
-        const sameMembers = savedSet.size === userSet.size && [...savedSet].every((item) => userSet.has(item));
-        if (sameMembers) {
-          return {
-            ok: true,
-            outdated: false,
-            analysisModel: {
-              model: model || saved.model,
-              fallbackOrder: fallbackOrder.length ? fallbackOrder : saved.fallbackOrder,
-              source: { type: "combo", comboName, comboUpdatedAt: combo.updatedAt || null },
-              ...budgets,
-            },
-          };
-        }
+      // 拖拽排序或同步带来了显式链：尊重用户链并落库本次快照（同步时刷新到最新版本）。
+      if (model) {
+        return {
+          ok: true,
+          outdated: !snapshotMatches,
+          analysisModel: {
+            model,
+            fallbackOrder: fallbackOrder.slice(0, maxCandidates - 1),
+            source: { type: "combo", comboName, comboUpdatedAt: incomingSnapshot || combo.updatedAt || null },
+            ...budgets,
+          },
+        };
       }
     }
     const expanded = expandComboToCandidates({ comboName, combos, availableModels, isDisabled, maxCandidates });

@@ -262,5 +262,9 @@
   "Capability probe runs with per-model results, status and latency.": "能力プローブの実行記録です。モデルごとの結果、ステータス、レイテンシを含みます。",
   "Hide details": "詳細を閉じる",
   "Delete this log? This cannot be undone.": "このログを削除しますか？この操作は元に戻せません。",
-  "Clear all logs of this type? This cannot be undone.": "この種類のログをすべて消去しますか？この操作は元に戻せません。"
+  "Clear all logs of this type? This cannot be undone.": "この種類のログをすべて消去しますか？この操作は元に戻せません。",
+  "All routable models": "ルーティング可能なすべてのモデル",
+  "Uses all {count} routable models from connected providers; shielded providers are excluded.": "接続済みプロバイダーのルーティング可能なモデル {count} 件をすべて使用します。シールドされたプロバイダーは除外されます。",
+  "No routable models found; connect a provider or switch to manual selection": "ルーティング可能なモデルがありません。プロバイダーを接続するか、手動選択に切り替えてください",
+  "Skip rate-limited providers": "レート制限中のプロバイダーをスキップ"
 }

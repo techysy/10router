@@ -89,13 +89,10 @@ export default function AnalysisModelPicker({ value = {}, models = [], combos = 
   })();
 
   // 冷却状态驱动的候选链自动重排：
-  // 仅在首次展开组合、无保存链时生效（已保存链直接用用户顺序，尊重手动拖拽）。
-  // cooling provider 的模型移到链尾，主模型不在冷却则保持首位。
+  // 无论是否有已保存链，冷却中的供应商模型统一移到链尾，
+  // 保证分析按“先试可用、最后再试限流中”的顺序执行。
   const orderedCandidates = useMemo(() => {
-    // 有保存链时直接用保存顺序（用户可能手动拖拽过）。
-    if (value?.model) return chain.candidates;
     if (coolingProviders.size === 0) return chain.candidates;
-    const head = chain.candidates[0];
     // 把非冷却的放前面、冷却的放后面，各自保持内部相对顺序。
     const nonCooling = [];
     const cooling = [];
@@ -107,14 +104,8 @@ export default function AnalysisModelPicker({ value = {}, models = [], combos = 
         nonCooling.push(model);
       }
     }
-    // 如果原主模型刚好在冷却，仍固定在首位。
-    if (head && cooling.includes(head)) {
-      const headIndex = cooling.indexOf(head);
-      cooling.splice(headIndex, 1);
-      return [head, ...nonCooling, ...cooling];
-    }
     return [...nonCooling, ...cooling];
-  }, [chain.candidates, coolingProviders, value?.model, modelProviderOf]);
+  }, [chain.candidates, coolingProviders, modelProviderOf]);
 
   // 后台拉取限流冷却状态：30 秒刷新一次。
   useEffect(() => {

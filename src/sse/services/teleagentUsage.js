@@ -48,6 +48,19 @@ export async function getTeleagentUsage(connection) {
   const status = res.status || {};
   // 累计签到积分可以作为 quota 行（但不是可用余额，只是打卡记录）。
   const quotas = [];
+  // 下一次本地零点的 ISO 时间：签到周期重置点，避免卡片被判为“已耗尽”。
+  const nextReset = new Date();
+  nextReset.setHours(24, 0, 0, 0);
+  // 今日签到状态始终产出一行：即使“隐藏无配额卡片”开启，这个真实账号也不会被一起隐藏。
+  // detailOnly=true 让它只进逐包明细，不占卡面头部额度条（避免出现假余额感）。
+  quotas.push({
+    name: "今日签到",
+    used: status.claimedToday === true ? 1 : 0,
+    total: 1,
+    recurring: true,
+    resetAt: nextReset.toISOString(),
+    detailOnly: true,
+  });
   if (status.totalPoints > 0) {
     quotas.push({
       name: "累计签到积分",

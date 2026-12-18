@@ -262,5 +262,9 @@
   "Capability probe runs with per-model results, status and latency.": "能力探針執行記錄，包含逐模型結果、狀態與延遲。",
   "Hide details": "收合詳情",
   "Delete this log? This cannot be undone.": "刪除這條日誌？此操作無法復原。",
-  "Clear all logs of this type? This cannot be undone.": "清空此類型的全部日誌？此操作無法復原。"
+  "Clear all logs of this type? This cannot be undone.": "清空此類型的全部日誌？此操作無法復原。",
+  "All routable models": "全部可路由模型",
+  "Uses all {count} routable models from connected providers; shielded providers are excluded.": "使用已連線供應商的全部 {count} 個可路由模型；被屏蔽的供應商不參與。",
+  "No routable models found; connect a provider or switch to manual selection": "沒有可路由的模型；請先連線供應商或切換到手動選擇",
+  "Skip rate-limited providers": "跳過已限流的供應商"
 }

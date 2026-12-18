@@ -691,12 +691,14 @@ export default function OptimizerClient() {
     [settings, savedSettings],
   );
 
-  // 保存全部优化器设置。
-  const saveSettings = () => {
+  // 保存全部优化器设置；patch 用于总开关这类需要立即持久化的单字段切换。
+  const saveSettings = (patch = null) => {
     // 防止重复提交。
     if (busy === "save") return;
     // 记录本次提交的快照，用于识别请求期间是否又产生了新编辑。
-    const submittedSettings = settings;
+    const submittedSettings = patch ? { ...settings, ...patch } : settings;
+    // 带补丁时先乐观更新草稿，开关状态立即可见。
+    if (patch) setSettings(submittedSettings);
     setBusy("save");
     request("/api/optimizer", { method: "PATCH", body: JSON.stringify({ autoOptimizer: submittedSettings }) })
       .then((payload) => {
@@ -709,6 +711,12 @@ export default function OptimizerClient() {
       })
       .catch((error) => notify("error", error.message, translate("Save failed")))
       .finally(() => setBusy(""));
+  };
+
+  // 智能路由总开关：一键切换并立即保存，不等底部“保存设置”。
+  const toggleMasterEnabled = (value) => {
+    // 复用保存流程，把 enabled 作为补丁强制写入；只改开关时等同于一次即时保存。
+    saveSettings({ enabled: value });
   };
 
   // 放弃当前草稿并还原到最近一次保存的设置。
@@ -920,7 +928,16 @@ export default function OptimizerClient() {
           </p>
         </div>
         <div className="flex flex-wrap items-center gap-2">
-          <Badge tone={settings.enabled ? "green" : "neutral"} dot>{settings.enabled ? translate("Auto analysis on") : translate("Auto analysis off")}</Badge>
+          {/* 智能路由总开关：一键开启/关闭，点击即保存 */}
+          <div className="flex items-center gap-2 rounded-xl border border-border-subtle bg-surface-2/40 px-3 py-2">
+            <Toggle checked={settings.enabled === true} disabled={busy === "save"} onChange={toggleMasterEnabled} />
+            <div className="leading-tight">
+              <div className="text-xs font-medium text-text-main">{translate("Smart Routing master switch")}</div>
+              <div className={`text-[11px] ${settings.enabled ? "text-green-600 dark:text-green-400" : "text-text-muted"}`}>
+                {settings.enabled ? translate("On") : translate("Off")}
+              </div>
+            </div>
+          </div>
           <span className={`inline-flex items-center gap-1 text-[11px] ${dirty ? "text-amber-600" : "text-text-muted"}`}>
             <span className={`size-1.5 rounded-full ${dirty ? "bg-amber-500" : "bg-green-500"}`} />
             {dirty ? translate("Unsaved changes") : translate("Settings saved")}
@@ -1275,7 +1292,7 @@ export default function OptimizerClient() {
           </div>
           <div className="flex shrink-0 items-center gap-2">
             <Button size="sm" variant="ghost" onClick={discardChanges} disabled={busy === "save"}>{translate("Revert")}</Button>
-            <Button size="sm" icon="save" loading={busy === "save"} onClick={saveSettings}>{translate("Save Settings")}</Button>
+            <Button size="sm" icon="save" loading={busy === "save"} onClick={() => saveSettings()}>{translate("Save Settings")}</Button>
           </div>
         </div>
       ) : null}
