@@ -219,6 +219,7 @@
   "No candidate models available": "利用可能な候補モデルがありません",
   "Name needs adjustment": "名前の調整が必要です",
   "Preview failed": "プレビューに失敗しました",
+  "Preview is generated after choosing a tier. It never writes to the database until you click \"Create\".": "段階を選ぶとプレビューが生成されます。「作成」をクリックするまでデータベースへは書き込みません。",
   "Combo created": "コンボを作成しました",
   ", you can keep adjusting it on the combos page": "、コンボページで引き続き調整できます",
   "Create failed": "作成に失敗しました",

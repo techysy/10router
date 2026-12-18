@@ -219,6 +219,7 @@
   "No candidate models available": "沒有可用候選模型",
   "Name needs adjustment": "名稱需要調整",
   "Preview failed": "預覽失敗",
+  "Preview is generated after choosing a tier. It never writes to the database until you click \"Create\".": "選擇檔位後產生預覽；點擊「建立」前不會寫入資料庫。",
   "Combo created": "已建立組合",
   ", you can keep adjusting it on the combos page": "，可在組合頁繼續調整",
   "Create failed": "建立失敗",
