@@ -2,7 +2,7 @@
 
 // 分析模型选择器：可选具体模型或文本/通用组合，组合保存时展开为具体模型候选链。
 // 只负责交互与预览；保存时的权威展开由 /api/optimizer PATCH 完成。
-import { useMemo, useState } from "react";
+import { Fragment, useEffect, useMemo, useRef, useState } from "react";
 import PropTypes from "prop-types";
 import { Popover } from "@/shared/components/PopoverMenu";
 import Button from "@/shared/components/Button";
@@ -14,6 +14,15 @@ import {
   expandComboToCandidates,
   isTextCombo,
 } from "@/lib/optimizer/analysisTarget.js";
+
+// 被跳过成员的 title 文案。
+const SKIP_REASON_LABELS = {
+  combo_disabled: "Disabled in this combo",
+  not_routable: "Disabled or currently unroutable",
+  disabled: "Globally disabled",
+  nested_not_text: "Nested combo is not a text combo",
+  invalid: "Invalid member",
+};
 
 // 把毫秒渲染成秒，预算摘要与一句话说明共用。
 function secondsOf(value, fallback) {
@@ -57,17 +66,47 @@ export default function AnalysisModelPicker({ value = {}, models = [], combos = 
       // 组合成员已变化但未同步：展示与运行时一致的已保存链，等用户显式点“同步最新成员”。
       if (comboStatus.status === "changed" && value?.model) {
         const saved = [value.model, ...(Array.isArray(value?.fallbackOrder) ? value.fallbackOrder : [])];
-        return { candidates: saved.slice(0, ANALYSIS_MAX_CANDIDATES), skipped: 0, truncated: 0, expandedNested: false };
+        return { candidates: saved.slice(0, ANALYSIS_MAX_CANDIDATES), skipped: 0, skippedMembers: [], truncated: 0, expandedNested: false };
       }
       const expanded = expandComboToCandidates({ comboName: selectedComboName, combos, availableModels });
       return expanded.ok
-        ? { candidates: expanded.candidates, skipped: expanded.skipped, truncated: expanded.truncated, expandedNested: expanded.expandedNested }
-        : { candidates: [], skipped: expanded.skipped || 0, truncated: 0, expandedNested: false };
+        ? { candidates: expanded.candidates, skipped: expanded.skipped, skippedMembers: expanded.skippedMembers || [], truncated: expanded.truncated, expandedNested: expanded.expandedNested }
+        : { candidates: [], skipped: expanded.skipped || 0, skippedMembers: expanded.skippedMembers || [], truncated: 0, expandedNested: false };
     }
     const list = [];
     if (value?.model) list.push(value.model);
-    return { candidates: list.slice(0, ANALYSIS_MAX_CANDIDATES), skipped: 0, truncated: 0, expandedNested: false };
+    return { candidates: list.slice(0, ANALYSIS_MAX_CANDIDATES), skipped: 0, skippedMembers: [], truncated: 0, expandedNested: false };
   })();
+
+  // 候选链条目：主/备选按顺序编号，被跳过成员以删除线附在链尾。
+  const chainItems = [
+    ...chain.candidates.map((model, index) => ({ key: `candidate-${index}-${model}`, model, index, kind: "candidate" })),
+    ...chain.skippedMembers.map((member, index) => ({ key: `skipped-${index}-${member.model}`, model: member.model, reason: member.reason, kind: "skipped" })),
+  ];
+  // 每个 chip 的 DOM 引用，用于检测换行位置。
+  const chipRefs = useRef([]);
+  // 换行后位于行首的 chip 下标：连接符在这些位置隐藏。
+  const [lineStarts, setLineStarts] = useState([]);
+  const chainKey = chainItems.map((item) => item.key).join("|");
+
+  // 测量 chip 的 offsetTop，换行时隐藏行首连接符。
+  useEffect(() => {
+    const measure = () => {
+      const starts = [];
+      for (let index = 1; index < chipRefs.current.length; index += 1) {
+        const current = chipRefs.current[index];
+        const previous = chipRefs.current[index - 1];
+        if (current && previous && current.offsetTop !== previous.offsetTop) starts.push(index);
+      }
+      setLineStarts(starts);
+    };
+    const frame = requestAnimationFrame(measure);
+    window.addEventListener("resize", measure);
+    return () => {
+      cancelAnimationFrame(frame);
+      window.removeEventListener("resize", measure);
+    };
+  }, [chainKey]);
 
   // 预算摘要。
   const perAttemptSeconds = secondsOf(value?.timeoutMs, ANALYSIS_BUDGET_DEFAULTS.timeoutMs);
@@ -221,12 +260,38 @@ export default function AnalysisModelPicker({ value = {}, models = [], combos = 
       {chain.candidates.length ? (
         <div className="space-y-2 rounded-xl border border-border-subtle bg-surface-2/40 p-3">
           <div className="text-[11px] text-text-muted">{translate("Analysis candidate chain (tried in order)")}</div>
-          <div className="flex flex-wrap items-center gap-2">
-            {chain.candidates.map((model, index) => (
-              <span key={model} className="rounded-lg border border-border bg-surface px-2 py-1 font-mono text-[11px] text-text-main">
-                <span className="mr-1 text-text-muted">{index === 0 ? translate("Primary") : `${translate("Fallback")} ${index}`}</span>
-                {model}
-              </span>
+          <div className="flex flex-wrap items-center gap-1.5">
+            {chainItems.map((item, position) => (
+              <Fragment key={item.key}>
+                {/* 换行时隐藏连接符，避免行首出现孤立的 › */}
+                {position > 0 && !lineStarts.includes(position) ? <span aria-hidden="true" className="text-text-muted">›</span> : null}
+                {item.kind === "candidate" ? (
+                  <span
+                    ref={(node) => { chipRefs.current[position] = node; }}
+                    className={cn(
+                      "inline-flex h-7 shrink-0 items-center gap-1.5 rounded-full border px-2.5 font-mono text-[11px]",
+                      item.index === 0 ? "border-brand-500 bg-brand-500/15 text-brand-600" : "border-border bg-surface text-text-main",
+                    )}
+                  >
+                    <span className={cn(
+                      "inline-flex size-4 shrink-0 items-center justify-center rounded-full text-[9px] font-semibold",
+                      item.index === 0 ? "bg-brand-500 text-white" : "bg-surface-2 text-text-muted",
+                    )}>
+                      {item.index + 1}
+                    </span>
+                    <span className="max-w-[18rem] truncate">{item.model}</span>
+                    {item.index === 0 ? <span className="rounded bg-brand-500/15 px-1 py-0.5 text-[9px] font-medium text-brand-600">{translate("Primary")}</span> : null}
+                  </span>
+                ) : (
+                  <span
+                    ref={(node) => { chipRefs.current[position] = node; }}
+                    title={`${translate("Skipped:")} ${translate(SKIP_REASON_LABELS[item.reason] || "Disabled or unroutable member")}`}
+                    className="inline-flex h-7 shrink-0 items-center rounded-full border border-border bg-surface px-2.5 font-mono text-[11px] text-text-main opacity-45 line-through"
+                  >
+                    {item.model}
+                  </span>
+                )}
+              </Fragment>
             ))}
           </div>
           {chain.skipped > 0 ? <div className="text-[11px] text-amber-600 dark:text-amber-400">{translate("Disabled or unroutable members are skipped.")} ({chain.skipped})</div> : null}
