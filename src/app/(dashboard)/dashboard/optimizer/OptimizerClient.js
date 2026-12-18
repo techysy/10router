@@ -954,45 +954,43 @@ export default function OptimizerClient() {
             summary={`${translate("Manual only")} · ${historyJob ? translate(historyJob.status === "running" ? "Running" : historyJob.status === "completed" ? "Completed" : historyJob.status === "failed" ? "Failed" : "Pending") : "3d"}`}
           >
             <div className="space-y-4">
-              <div className="grid gap-3 lg:grid-cols-2">
-                <Field label={translate("Analyze Range")}>
-                  <select className={inputClassName} value={historyRange} onChange={(event) => setHistoryRange(event.target.value)}>
-                    {HISTORY_RANGES.map((item) => (
-                      <option key={item.value} value={item.value}>{translate(item.label)}</option>
-                    ))}
-                  </select>
-                </Field>
-                <Field
-                  label={translate("Providers")}
-                  hint={translate("Only providers with configured accounts or credentials are listed; leave all unselected to analyze every provider.")}
-                >
-                  <div className="flex flex-col gap-1.5 rounded-lg border border-border-subtle bg-surface-2/30 p-2 custom-scrollbar max-h-[260px] overflow-y-auto">
-                    <button
-                      type="button"
-                      aria-pressed={!historyProviders.length}
-                      className={`flex w-full justify-start h-7 rounded-full border px-2.5 text-[11px] transition ${!historyProviders.length ? "border-brand-500 bg-brand-500/15 font-medium text-brand-600" : "border-border text-text-muted hover:text-text-main"}`}
-                      onClick={() => setHistoryProviders([])}
-                    >
-                      {translate("All providers")}
-                    </button>
-                    {configuredProviders.map((item) => {
-                      const active = historyProviders.includes(item.provider);
-                      return (
-                        <button
-                          key={item.provider}
-                          type="button"
-                          aria-pressed={active}
-                          className={`flex w-full justify-start h-7 rounded-full border px-2.5 text-[11px] transition ${active ? "border-brand-500 bg-brand-500/15 font-medium text-brand-600" : "border-border text-text-muted hover:text-text-main"}`}
-                          onClick={() => toggleHistoryProvider(item.provider)}
-                        >
-                          {item.name} · {item.accounts}
-                        </button>
-                      );
-                    })}
-                    {!configuredProviders.length ? <span className="px-1 text-[11px] text-text-muted">{translate("No provider has configured accounts yet; the analysis runs on all providers.")}</span> : null}
-                  </div>
-                </Field>
-              </div>
+              <Field label={translate("Analyze Range")}>
+                <select className={inputClassName} value={historyRange} onChange={(event) => setHistoryRange(event.target.value)}>
+                  {HISTORY_RANGES.map((item) => (
+                    <option key={item.value} value={item.value}>{translate(item.label)}</option>
+                  ))}
+                </select>
+              </Field>
+              <Field
+                label={translate("Providers")}
+                hint={translate("Only providers with configured accounts or credentials are listed; leave all unselected to analyze every provider.")}
+              >
+                <div className="flex flex-wrap gap-1.5 rounded-lg border border-border-subtle bg-surface-2/30 p-2 custom-scrollbar max-h-[260px] overflow-y-auto">
+                  <button
+                    type="button"
+                    aria-pressed={!historyProviders.length}
+                    className={`h-7 rounded-full border px-2.5 text-[11px] transition ${!historyProviders.length ? "border-brand-500 bg-brand-500/15 font-medium text-brand-600" : "border-border text-text-muted hover:text-text-main"}`}
+                    onClick={() => setHistoryProviders([])}
+                  >
+                    {translate("All providers")}
+                  </button>
+                  {configuredProviders.map((item) => {
+                    const active = historyProviders.includes(item.provider);
+                    return (
+                      <button
+                        key={item.provider}
+                        type="button"
+                        aria-pressed={active}
+                        className={`h-7 rounded-full border px-2.5 text-[11px] transition ${active ? "border-brand-500 bg-brand-500/15 font-medium text-brand-600" : "border-border text-text-muted hover:text-text-main"}`}
+                        onClick={() => toggleHistoryProvider(item.provider)}
+                      >
+                        {item.name} · {item.accounts}
+                      </button>
+                    );
+                  })}
+                  {!configuredProviders.length ? <span className="px-1 text-[11px] text-text-muted">{translate("No provider has configured accounts yet; the analysis runs on all providers.")}</span> : null}
+                </div>
+              </Field>
 
               <div className="flex flex-wrap items-center gap-3">
                 <div className="flex items-center gap-2 rounded-xl border border-border-subtle px-3 py-2">

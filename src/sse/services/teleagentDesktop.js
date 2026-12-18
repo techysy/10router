@@ -254,48 +254,35 @@ async function keychainPassword(deps) {
 
 /**
  * Windows DPAPI 解密（opencode 版）。
- * 用 -EncodedCommand 彻底绕开多行脚本转义问题：
- * PowerShell base64(UTF-16LE 编码的脚本) → -EncodedCommand 参数。
- * 脚本从 stdin 读 base64，避免敏感信息出现在命令行 argv。
+ * 完全绕开 stdin 管道在 Node.js exec 里的不可靠性：
+ * 把 base64 输入直接写进 PowerShell 脚本字符串里，
+ * 然后 UTF-16LE + base64 编成 -EncodedCommand 参数。
+ * 没有 stdin、没有临时文件、没有多行转义——最安全的方式。
  */
-const DPAPI_SCRIPT = [
-  "$ErrorActionPreference = 'Stop'",
-  "try {",
-  "  Add-Type -AssemblyName System.Security",
-  "  $wrapped = [Convert]::FromBase64String([Console]::In.ReadToEnd().Trim())",
-  "  $clear = [System.Security.Cryptography.ProtectedData]::Unprotect($wrapped, $null, [System.Security.Cryptography.DataProtectionScope]::CurrentUser)",
-  "  [Console]::Out.Write([Convert]::ToBase64String($clear))",
-  "} catch {",
-  "  [Console]::Error.Write('DPAPI decryption failed: ' + $_.Exception.Message)",
-  "  exit 1",
-  "}",
-].join("\n");
-
-// PowerShell -EncodedCommand 要求 UTF-16LE + base64
-const DPAPI_ENCODED = Buffer.from(DPAPI_SCRIPT, "utf16le").toString("base64");
-
 async function decryptDpapi(buffer, deps) {
   const b64 = Buffer.from(buffer).toString("base64");
+  // 把 base64 直接嵌进 PowerShell 脚本，EncodedCommand 一次性带齐
+  const script = [
+    "$ErrorActionPreference = 'Stop'",
+    "Add-Type -AssemblyName System.Security",
+    `$wrapped = [Convert]::FromBase64String('${b64}')`,
+    "$clear = [System.Security.Cryptography.ProtectedData]::Unprotect($wrapped, $null, [System.Security.Cryptography.DataProtectionScope]::CurrentUser)",
+    "[Console]::Out.Write([Convert]::ToBase64String($clear))",
+  ].join("\n");
+  const encoded = Buffer.from(script, "utf16le").toString("base64");
   const psPath = path.win32.join(
     process.env.SystemRoot || process.env.SYSTEMROOT || "C:\\Windows",
     "System32", "WindowsPowerShell", "v1.0", "powershell.exe",
   );
-  try {
-    const runner = deps.runCommand || execFileAsync;
-    // -EncodedCommand 彻底绕开多行脚本转义
-    const result = await runner(psPath,
-      ["-NoLogo", "-NoProfile", "-NonInteractive", "-EncodedCommand", DPAPI_ENCODED],
-      { input: b64, timeout: 15000, windowsHide: true },
-    );
-    const stdout = String(result?.stdout ?? "");
-    const stderr = String(result?.stderr ?? "");
-    if (stderr.includes("DPAPI decryption failed")) throw new Error("PowerShell script error: " + stderr.trim());
-    if (!stdout.trim()) throw new Error("DPAPI returned empty stdout, stderr=" + stderr.trim());
-    return Buffer.from(stdout.trim(), "base64");
-  } catch (e) {
-    console.error("[DPAPI FAIL]", e.message?.slice(0, 200));
-    throw e;
-  }
+  const runner = deps.runCommand || execFileAsync;
+  // 不用 try-catch，让 execFileAsync 的 reject 冒泡成 Command failed Error
+  const result = await runner(psPath,
+    ["-NoLogo", "-NoProfile", "-NonInteractive", "-EncodedCommand", encoded],
+    { timeout: 15000, windowsHide: true },
+  );
+  const stdout = String(result?.stdout ?? result ?? "").trim();
+  if (!stdout) throw new Error("DPAPI returned empty output");
+  return Buffer.from(stdout, "base64");
 }
 
 /**

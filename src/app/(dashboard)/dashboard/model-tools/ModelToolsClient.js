@@ -1122,7 +1122,15 @@ export default function ModelToolsClient() {
       const concurrency = Math.max(1, Math.min(4, Number(settings?.probeConcurrency) || 2));
       const payload = await request("/api/optimizer/evaluate", {
         method: "POST",
-        body: JSON.stringify({ models: targets, background: true, maxModels: targets.length, concurrency, retries: 1 }),
+        body: JSON.stringify({
+          models: targets,
+          background: true,
+          maxModels: targets.length,
+          concurrency,
+          retries: 1,
+          // 跳过当前处于限流冷却中的供应商模型。
+          skipCooldownProviders,
+        }),
       });
       const task = evaluationTaskFromRun(payload.run) || {};
       setEvaluationTask({
@@ -1719,6 +1727,16 @@ export default function ModelToolsClient() {
                 onChange={(event) => setSkipFreshProbe(event.target.checked)}
               />
               {translate("Skip already-evaluated reachability")}
+            </label>
+            <label className="inline-flex items-center gap-1.5 text-[11px] text-text-muted">
+              <input
+                type="checkbox"
+                className="size-3.5 accent-brand-500"
+                aria-label={translate("Skip rate-limited providers")}
+                checked={skipCooldownProviders}
+                onChange={(event) => setSkipCooldownProviders(event.target.checked)}
+              />
+              {translate("Skip rate-limited providers")}
             </label>
             <Button loading={busy === "evaluate"} onClick={evaluate}>
               {busy === "evaluate" ? translate("Evaluating…") : translate("Evaluate selected models")}
