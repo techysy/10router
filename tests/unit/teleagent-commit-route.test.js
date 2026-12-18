@@ -82,6 +82,7 @@ describe("POST /api/oauth/teleagent/commit", () => {
     const res = await commit(jsonRequest("http://localhost/api/oauth/teleagent/commit", {
       credential: `operationToken=${PORTAL}; operToken=oper-1; userId=portal-user-123; accessToken=${SSO}`,
       source: "paste",
+      gatewayApiKey: "gateway-test-key-123",
     }));
     expect(res.status).toBe(200);
     const body = await res.json();
@@ -101,6 +102,7 @@ describe("POST /api/oauth/teleagent/commit", () => {
     expect(stored.providerSpecificData.deviceId).toBe(body.connection.deviceId);
     expect(stored.providerSpecificData.installId).toBe(body.connection.installId);
     expect(stored.providerSpecificData.appVersion).toBe("3.0.1");
+    expect(stored.providerSpecificData.gatewayApiKey).toBe("gateway-test-key-123");
   });
 
   it("re-commits into the same account and never rotates device identity", async () => {

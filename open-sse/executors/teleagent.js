@@ -164,12 +164,13 @@ export class TeleagentExecutor extends BaseExecutor {
   }
 
   buildHeaders(credentials, stream = true, url = TELEAGENT_CHAT_URL, model, body) {
-    const apiKey = resolveTeleagentGatewayApiKey();
+    const apiKey = resolveTeleagentGatewayApiKey(process.env, credentials);
     if (!apiKey) {
       throw teleagentError(
         "TELEAGENT_GATEWAY_KEY_MISSING",
-        500,
-        `TeleAgent gateway apiKey is not configured (${TELEAGENT_GATEWAY_API_KEY_ENV})`,
+        401,
+        "TeleAgent gateway apiKey is not configured. 在连接里填入网关 apiKey（仅用于让上游识别官方客户端形态），"
+        + "或从本机 TeleAgent 客户端自动读取；也可设置 " + TELEAGENT_GATEWAY_API_KEY_ENV + "。",
       );
     }
 

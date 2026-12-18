@@ -19,6 +19,10 @@ import {
   safeTeleagentConnection,
   upsertTeleagentConnection,
 } from "@/sse/services/teleagentConnection.js";
+import {
+  readTeleagentGatewayKeyFromClient,
+  saveTeleagentGatewayKey,
+} from "@/sse/services/teleagentGatewayKey.js";
 
 function authorized(request) {
   return Boolean(request.headers.get("x-10r-cli-token") || request.headers.get("x-9r-cli-token"));
@@ -60,6 +64,11 @@ export async function POST(request) {
       cookieSlot: slot,
     });
     clearTeleagentCapture(captureId);
+    // 桌面壳与客户端同机：能读到网关 apiKey 就一并补上。
+    const gateway = readTeleagentGatewayKeyFromClient();
+    if (gateway.key) {
+      await saveTeleagentGatewayKey(result.connection.id, gateway.key).catch(() => null);
+    }
     return NextResponse.json({
       ok: true,
       captureId,

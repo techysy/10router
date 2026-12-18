@@ -16,6 +16,10 @@ import {
   safeTeleagentConnection,
   upsertTeleagentConnection,
 } from "@/sse/services/teleagentConnection.js";
+import {
+  readTeleagentGatewayKeyFromClient,
+  saveTeleagentGatewayKey,
+} from "@/sse/services/teleagentGatewayKey.js";
 
 const STATUS_BY_CODE = {
   [DESKTOP_ERROR_CODES.UNSUPPORTED]: 400,
@@ -51,6 +55,13 @@ export async function POST(request) {
       source: "desktop-client",
       connectionId: body?.connectionId || null,
     });
+    // 能从同一台机器读到网关 apiKey 就自动补上；读不到不阻断连接。
+    const gateway = body?.gatewayApiKey
+      ? { key: String(body.gatewayApiKey) }
+      : readTeleagentGatewayKeyFromClient();
+    if (gateway?.key) {
+      await saveTeleagentGatewayKey(result.connection.id, gateway.key).catch(() => null);
+    }
     return NextResponse.json({
       ok: true,
       created: result.created,

@@ -6,6 +6,22 @@ import {
 } from "@/sse/services/teleagentErrors.js";
 
 describe("mapTeleagentFailure", () => {
+  it("maps a missing gateway apiKey to 40105 guidance, not a bare 401", () => {
+    const mapped = mapTeleagentFailure({
+      status: 401,
+      error: "TeleAgent gateway apiKey is not configured. 在连接里填入网关 apiKey",
+    });
+    expect(mapped).toMatchObject({
+      status: 401,
+      code: "gateway_key_missing",
+      teleagentCode: 40105,
+      noFallback: true,
+      markNeedsReauth: false,
+    });
+    expect(mapped.message).toContain("未配置");
+    expect(mapped.message).toContain("不是你的账号密码");
+  });
+
   it("maps 40104 to a version/signature mismatch with actionable wording", () => {
     const mapped = mapTeleagentFailure({
       status: 401,

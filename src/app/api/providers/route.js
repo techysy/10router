@@ -93,6 +93,8 @@ export async function GET() {
       // 出站只回布尔量（TA-REQ-010 / 设计 §5.2）。
       delete psd.portalToken;
       delete psd.operToken;
+      // 网关 apiKey 同样是密钥（只是官方客户端形态），不能出站。
+      delete psd.gatewayApiKey;
       const teleagent = c.provider === "teleagent" ? readTeleagentCredential(c) : null;
       // Meoo rows carry two live secrets inside providerSpecificData: the
       // pasted control-plane API key and the resolved project service AK.

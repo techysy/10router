@@ -12,6 +12,21 @@ export const TELEAGENT_LOCAL_LIMIT_CODE = "TELEAGENT_LOCAL_RATE_LIMIT";
  */
 export function mapTeleagentFailure(result) {
   const status = Number(result?.status) || 502;
+  const raw = String(result?.error || "");
+  // 本机缺网关 apiKey 不是上游 401：把它归到 40105 类并提供获取指引。
+  if (/gateway apiKey|GATEWAY_KEY_MISSING/i.test(raw)) {
+    return {
+      status: 401,
+      message:
+        "未配置 TeleAgent 网关 apiKey（对应上游 40105 类）。请在连接页填入网关 apiKey，"
+        + "可从本机 TeleAgent 客户端自动读取，或向分享者索取；这不是你的账号密码。",
+      code: "gateway_key_missing",
+      teleagentCode: 40105,
+      noFallback: true,
+      markNeedsReauth: false,
+      retryable: false,
+    };
+  }
   let parsed;
   try {
     parsed = getExecutor("teleagent").parseError({ status, headers: result?.headers || {} }, String(result?.error || ""));
