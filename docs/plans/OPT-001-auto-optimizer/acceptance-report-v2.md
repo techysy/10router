@@ -3,6 +3,7 @@
 - 分支：`local/optimizer-v1.8.7-new`
 - 初次验收提交：`6ae1cc5f`（含 `7ae78766` 限流即时生效、`8dd32030` TTL 基线恢复、`1460e6a7` 删除未知签名/候选链路）
 - 复核提交：`c8a53726`（含 `b9cb5e76`/`63cebe31`/`d9a8447f`/`ede6c37b`/`4dfe83ea` 修复）
+- 两条缺口修复复核：`d7db1c82`（含 `c5cb5153`/`d7db1c82`）
 - 验收依据：[requirements-v2.md](./requirements-v2.md)、[docs/验收清单.md](../../验收清单.md) §8（OPT-RE10～RE14）
 - 执行日期：2026-12-18
 - 执行方式：vitest 验收用例 + 真实 `next dev` 服务 HTTP 验证
@@ -10,7 +11,7 @@
 
 > **复核更新（2026-12-18，代码提交 `c8a53726`，分支 `e5b0a440` 仅文档）**：前次验收的 8 条失败已全部关闭。独立重跑 2 个用例文件 **25/25 通过**；抽查 ruleKey、`/api/settings`、刷新失败三处实现均符合要求；优化器全量 **320/320 通过**（需先 `git fetch origin tag v1.8.7`，否则 i18n 基线用例会因缺少本地 tag 报环境错误）。§1～§5 保留 `6ae1cc5f` 的初次验收记录作为对照，最新复核结论见 **§7**。
 >
-> **第二批边角复核（2026-12-18）**：另写 8 条独立边角用例，**6 通过 / 2 失败**；失败集中在并发重复记录与重启后基线恢复，见 **§8**。因此当前不能宣称 RE12/RE14 已全部闭环。
+> **第二批边角复核（2026-12-18）**：另写 8 条独立边角用例，**6 通过 / 2 失败**；失败集中在并发重复记录与重启后基线恢复，见 **§8**。因此当前不能宣称 RE12/RE14 已全部闭环。**该结论已于 `d7db1c82` 复核关闭，见 §9。**
 
 ## 1. 初次验收结论（`6ae1cc5f`，已被 §6/§7 复核更新）
 
@@ -389,10 +390,12 @@ Error: 找不到 v1.8.7 基线引用：v1.8.7, origin/v1.8.7
 - 三条关键实现抽查均与修复说明一致，未发现“只改测试不改实现”或“实现与报告不符”的情况。
 - 优化器全量 320 条通过，但需要 `v1.8.7` tag；这是复核中唯一的环境注意事项。
 - 仍未覆盖真实上游错误链路、真实 AI 模型调用、7 天真实到期和浏览器 DOM 视觉检查，验收边界与 §2 一致。
-- 复核结论：**基础验收通过（25/25，320/320）**；但 §8 第二批边角用例发现 2 个新缺口，整体验收暂不闭环。初次结论中的失败项作为历史记录保留，不再代表当前分支状态。
+- 复核结论：**基础验收通过（25/25，320/320）**；但 §8 第二批边角用例发现 2 个新缺口，整体验收暂不闭环；这两个缺口已在 `d7db1c82` 关闭，见 §9。初次结论中的失败项作为历史记录保留，不再代表当前分支状态。
 
 
 ## 8. 第二批独立边角用例（2026-12-18）
+
+> 2026-12-18 复核更新：F1/F2 已在 `d7db1c82` 修复并独立复跑通过，见 **§9**。本节保留修复前记录。
 
 ### 8.1 设计方法与边界
 
@@ -498,3 +501,102 @@ skipped_duplicate_live：0
   2. 重启启动窗口内没有按基线恢复 TTL 规则。
 - 其余 6 条边角通过，说明默认 24h 边界、7 天夹取、配额与确定性规则、历史记录、手工旧设置清洗均符合 v2 口径。
 - 在 F1/F2 修复前，OPT-001 v2 整体不能宣称全部闭环；基础 25 条与 320 条回归仍保持通过。
+
+
+## 9. 两条缺口修复复核（`d7db1c82`）
+
+### 9.1 复核对象与用例文件完整性
+
+- 最新提交：`d7db1c82 fix(optimizer): 启动窗口先恢复过期规则基线`
+- 修复提交：`c5cb5153`（并发等待者记录重复解析）、`d7db1c82`（启动时先恢复过期规则基线）
+- 校验用例是否被修复提交改动：
+
+```bash
+git diff --name-only 840f8c96 HEAD -- tests
+```
+
+原始输出：
+
+```text
+tests/unit/optimizer-scheduler-timer.test.js
+```
+
+`d7db1c82` 确实改了一个既有测试文件，但**不是本次验收的三套文件**。单独限定三套文件的输出为空：
+
+```bash
+git diff --name-only 840f8c96 HEAD -- \
+  tests/unit/optimizer-acceptance-v2.test.js \
+  tests/unit/optimizer-acceptance-scheduler-v2.test.js \
+  tests/unit/optimizer-acceptance-v2-edge.test.js
+```
+
+```text
+(empty)
+```
+
+结论：**三套验收用例文件未被修复提交改动**；额外变动的 `optimizer-scheduler-timer.test.js` 属于调度器启动行为的配套测试，不影响本次断言。
+
+### 9.2 三套验收复跑（原始输出）
+
+```bash
+cd tests
+npx vitest run \
+  unit/optimizer-acceptance-v2.test.js \
+  unit/optimizer-acceptance-scheduler-v2.test.js \
+  unit/optimizer-acceptance-v2-edge.test.js \
+  --reporter=verbose
+```
+
+```text
+ Test Files  3 passed (3)
+      Tests  33 passed (33)
+```
+
+10 并发与重启两条边角用例均通过：
+
+```text
+✓ OPT-RE12/RE13 边角：同签名 10 并发 > 只调 1 次 AI，其余 9 次都落 skipped_duplicate_live 记录
+✓ OPT-RE14 边角：进程重启后按基线恢复 > 停机期间过期的 avoid 在首请求前归档并恢复写入前权重与状态
+```
+
+### 9.3 10 并发实际记录分布（原始输出）
+
+为避免改动已提交的验收文件，使用一次性检查用例复现同一并发场景，抓取记录后删除，未提交。
+
+原始输出：
+
+```text
+EDGE_CONCURRENCY={"callModel":1,"persistRule":1,"resultDistribution":{"rule_created":1,"skipped_duplicate_live":9},"recordCount":10,"recordDistribution":{"rule_created":1,"skipped_duplicate_live":9},"recordReasons":["并发复核","inflight_duplicate","inflight_duplicate","inflight_duplicate","inflight_duplicate","inflight_duplicate","inflight_duplicate","inflight_duplicate","inflight_duplicate","inflight_duplicate"]}
+```
+
+核对结果：
+
+- AI 调用：**1 次**
+- 规则写入：**1 次**
+- 返回结果：`rule_created` × 1，`skipped_duplicate_live` × 9
+- 分析记录：**10 条**（`rule_created` × 1，`skipped_duplicate_live` × 9）
+- 9 条重复记录的原因均为 `inflight_duplicate`
+
+与验收要求“1 条 `rule_created` + 9 条 `skipped_duplicate_live`”**完全一致**。
+
+### 9.4 优化器全量回归
+
+```bash
+cd tests
+npx vitest run unit/optimizer-*.test.js --reporter=dot
+```
+
+原始输出：
+
+```text
+ Test Files  37 passed (37)
+      Tests  328 passed (328)
+```
+
+### 9.5 复核结论
+
+- `c5cb5153` 已让 10 个并发等待者各自落 `skipped_duplicate_live` 记录，实际分布为 1 + 9，AI 仍只调用 1 次。
+- `d7db1c82` 已让重启启动阶段先完成过期规则归档与基线恢复，边角用例通过；首请求前可见 `restoredWeight=55`，不再等首次 tick。
+- 三套验收 **33/33**、优化器全量 **328/328** 均独立复现通过。
+- 三套验收文件未被修复提交改动；`d7db1c82` 额外改动了 `optimizer-scheduler-timer.test.js`，已在 §9.1 明确记录。
+- 复核结论：**两条缺口已关闭，验收通过**。真实上游错误链路、真实 AI 模型、真实 7 天墙钟与浏览器 DOM 视觉检查仍未覆盖，边界与 §2 一致。
