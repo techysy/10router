@@ -173,42 +173,50 @@ export async function upsertRule(input = {}) {
   // 实际状态。
   const status = input.status || defaultStatus;
   // 插入新行（补齐旧表 NOT NULL 列，idempotencyKey 由 ruleKey 派生）。
-  db.run(
-    `INSERT INTO optimizerActions(
-      id, idempotencyKey, type, scope, status, startsAt, createdAt, updatedAt,
-      matchType, ruleKey, provider, category, action, weight, signature,
-      matchJson, compiledJson, extractJson, decayJson, evidenceJson,
-      ttlMs, maxTtlMs, activatedAt, hitCount, falsePositiveCount, source, namespace, confidence, baselineWeight, baselineStatus, version, currentStep
-    ) VALUES(?, ?, 'error_rule', 'provider', ?, ?, ?, ?, 'error_signature', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, 0, ?, ?, ?, ?, ?, 1, 0)`,
-    [
-      id,
-      `${ruleKey}#${id}`,
-      status,
-      now,
-      now,
-      now,
-      ruleKey,
-      input.provider,
-      input.category,
-      input.action,
-      input.weight != null ? Number(input.weight) : null,
-      input.signature || null,
-      stringifyJson(input.matchJson || {}),
-      input.compiledJson !== undefined ? stringifyJson(input.compiledJson) : null,
-      input.extractJson !== undefined ? stringifyJson(input.extractJson) : null,
-      input.decayJson !== undefined ? stringifyJson(input.decayJson) : null,
-      input.evidenceJson !== undefined ? stringifyJson(input.evidenceJson) : null,
-      input.ttlMs != null ? Number(input.ttlMs) : null,
-      input.maxTtlMs != null ? Number(input.maxTtlMs) : null,
-      now,
-      source,
-      namespace,
-      input.confidence != null ? Number(input.confidence) : 1.0,
-      // 降权基线只在创建时写入，更新分支不覆盖。
-      input.baselineWeight != null ? Number(input.baselineWeight) : null,
-      input.baselineStatus || null,
-    ],
-  );
+  try {
+    db.run(
+      `INSERT INTO optimizerActions(
+        id, idempotencyKey, type, scope, status, startsAt, createdAt, updatedAt,
+        matchType, ruleKey, provider, category, action, weight, signature,
+        matchJson, compiledJson, extractJson, decayJson, evidenceJson,
+        ttlMs, maxTtlMs, activatedAt, hitCount, falsePositiveCount, source, namespace, confidence, baselineWeight, baselineStatus, version, currentStep
+      ) VALUES(?, ?, 'error_rule', 'provider', ?, ?, ?, ?, 'error_signature', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, 0, ?, ?, ?, ?, ?, 1, 0)`,
+      [
+        id,
+        `${ruleKey}#${id}`,
+        status,
+        now,
+        now,
+        now,
+        ruleKey,
+        input.provider,
+        input.category,
+        input.action,
+        input.weight != null ? Number(input.weight) : null,
+        input.signature || null,
+        stringifyJson(input.matchJson || {}),
+        input.compiledJson !== undefined ? stringifyJson(input.compiledJson) : null,
+        input.extractJson !== undefined ? stringifyJson(input.extractJson) : null,
+        input.decayJson !== undefined ? stringifyJson(input.decayJson) : null,
+        input.evidenceJson !== undefined ? stringifyJson(input.evidenceJson) : null,
+        input.ttlMs != null ? Number(input.ttlMs) : null,
+        input.maxTtlMs != null ? Number(input.maxTtlMs) : null,
+        now,
+        source,
+        namespace,
+        input.confidence != null ? Number(input.confidence) : 1.0,
+        // 降权基线只在创建时写入，更新分支不覆盖。
+        input.baselineWeight != null ? Number(input.baselineWeight) : null,
+        input.baselineStatus || null,
+      ],
+    );
+  } catch (error) {
+    // 并发下两个不同签名同槽位可能同时走新建分支；唯一索引只允许一条 active。
+    // 后到者改为更新已存在规则，避免把唯一索引异常抛给请求链路。
+    const raced = await getRuleByKey(ruleKey);
+    if (raced) return upsertRule({ ...input, ruleKey });
+    throw error;
+  }
   // 读取新规则。
   const created = mapRule(db.get(`SELECT * FROM optimizerActions WHERE id = ?`, [id]));
   // 记录创建生命周期事件。
