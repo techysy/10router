@@ -37,110 +37,139 @@ export class TeleagentDesktopError extends Error {
   }
 }
 
+/**
+ * 按平台返回 TeleAgent Electron userData-dir 候选根目录。
+ * v3.2.0（2026-12）实测 Windows 用 Linux XDG 风格：
+ *   %USERPROFILE%\.local\share\TeleAgent
+ * macOS 传统路径：
+ *   ~/Library/Application Support/TeleAgent
+ */
 export function teleagentDesktopPaths(platform, home, env = {}) {
   if (platform === "darwin") {
     const support = path.join(home, "Library", "Application Support");
     return {
       roots: [
+        path.join(home, ".local", "share", "TeleAgent"),
         path.join(support, "TeleAgent"),
         path.join(support, "TeleAgent-Space"),
-        path.join(support, "teleagent"),
       ],
-      tokenFile: null,
-      cookieDb: null,
     };
   }
   if (platform === "win32") {
     const roaming = env.APPDATA || path.join(home, "AppData", "Roaming");
     const local = env.LOCALAPPDATA || path.join(home, "AppData", "Local");
-    // 2026-12-18 v3.2.0 新版把 userData-dir 改成 Linux XDG 风格：
-    // %USERPROFILE%\.local\share\TeleAgent（Electron 进程命令行 --user-data-dir 确认）。
-    // 老版用 %APPDATA%/TeleAgent 或 %LOCALAPPDATA%/TeleAgent，一并保留兜底。
     return {
       roots: [
+        // v3.2.0 新版（Electron --user-data-dir 实测）
         path.join(home, ".local", "share", "TeleAgent"),
+        // 旧版兜底
         path.join(roaming, "TeleAgent"),
         path.join(local, "TeleAgent"),
-        path.join(roaming, "TeleAgent-Space"),
-        path.join(home, ".config", "TeleAgent"),
       ],
-      tokenFile: null,
-      cookieDb: null,
     };
   }
-  return { roots: [], tokenFile: null, cookieDb: null };
+  return { roots: [] };
 }
 
-function candidateFiles(root) {
-  return {
-    token: [
-      path.join(root, "token.json"),
-      path.join(root, "session.json"),
-      path.join(root, "user-data", "token.json"),
-    ],
-    cookies: [
-      // v3.2.0 新版：Cookies 直接在 userData-dir 根目录（Electron Chromium 标准位置）
+/**
+ * 读 current-owner.json 拿到当前登录的账号 scope 目录名（如 v1_public_2131331889199759360）。
+ * 没有 current-owner.json 时扫描 users/ 下有 app-auth/token.json 的目录取 mtime 最新。
+ */
+function resolveScope(dataRoot, fsImpl) {
+  // 优先 current-owner.json
+  const ownerFile = path.join(dataRoot, "current-owner.json");
+  try {
+    if (fsImpl.existsSync(ownerFile)) {
+      const owner = JSON.parse(fsImpl.readFileSync(ownerFile, "utf8"));
+      if (typeof owner?.ownerDir === "string" && owner.ownerDir.length > 0) return owner.ownerDir;
+    }
+  } catch { /* 回退扫描 */ }
+
+  // 扫描 users/
+  const usersDir = path.join(dataRoot, "users");
+  try {
+    if (!fsImpl.existsSync(usersDir)) return null;
+    const entries = fsImpl.readdirSync(usersDir, { withFileTypes: true });
+    let candidates = [];
+    for (const entry of entries) {
+      if (!entry.isDirectory()) continue;
+      const tokenFile = path.join(usersDir, entry.name, "app-auth", "token.json");
+      try {
+        if (fsImpl.existsSync(tokenFile)) {
+          const st = fsImpl.statSync(tokenFile);
+          candidates.push({ name: entry.name, mtime: st.mtimeMs });
+        }
+      } catch { /* unreadable */ }
+    }
+    if (candidates.length === 0) return null;
+    if (candidates.length === 1) return candidates[0].name;
+    candidates.sort((a, b) => b.mtime - a.mtime);
+    return candidates[0].name;
+  } catch { return null; }
+}
+
+/**
+ * locateTeleagentDesktop 返回完整的凭据文件路径。
+ * 核心：dataRoot + scope → users/<scope>/app-auth/token.json + app-auth/device-meta.json
+ */
+export function locateTeleagentDesktop(deps = {}) {
+  const platform = resolvePlatform(deps);
+  const paths = teleagentDesktopPaths(platform, resolveHome(deps), resolveEnv(deps));
+  if (!paths.roots.length) return { platform, root: null, tokenFile: null, deviceMetaFile: null, cookieDb: null };
+  const fsImpl = resolveFs(deps);
+  for (const root of paths.roots) {
+    let exists = false;
+    try { exists = fsImpl.existsSync(root); } catch { continue; }
+    if (!exists) continue;
+
+    const scope = resolveScope(root, fsImpl);
+    const tokenFile = scope
+      ? firstExisting(fsImpl, [path.join(root, "users", scope, "app-auth", "token.json")])
+      // 兜底扫描所有 users/<dir>/app-auth/token.json
+      : firstExisting(fsImpl, listUserTokenCandidates(root, fsImpl));
+    // device-meta.json 全局在 root/app-auth/ 下
+    const deviceMetaFile = firstExisting(fsImpl, [
+      path.join(root, "app-auth", "device-meta.json"),
+      path.join(root, "desktop-device-id.json"),
+    ]);
+    // Cookies 兜底（Electron 运行时锁 SQLite 时读不到）
+    const cookieDb = firstExisting(fsImpl, [
       path.join(root, "Cookies"),
       path.join(root, "Network", "Cookies"),
-      path.join(root, "Default", "Network", "Cookies"),
-      path.join(root, "user-data", "Network", "Cookies"),
-    ],
-    // v3.2.0 新增：deviceId 单独存 desktop-device-id.json
-    desktopDeviceId: [
-      path.join(root, "desktop-device-id.json"),
-    ],
-  };
+    ]);
+
+    // 重要：只要 root 存在就算"已安装"，tokenFile 可以是 null（probe 里 hasSession 单独判断）
+    return { platform, root, tokenFile, deviceMetaFile, cookieDb };
+  }
+  return { platform, root: null, tokenFile: null, deviceMetaFile: null, cookieDb: null };
 }
 
 function firstExisting(fsImpl, candidates) {
   for (const candidate of candidates) {
-    try {
-      if (fsImpl.existsSync(candidate)) return candidate;
-    } catch {
-      // unreadable path → keep looking
-    }
+    try { if (fsImpl.existsSync(candidate)) return candidate; } catch { /* unreadable */ }
   }
   return null;
 }
 
-function resolvePlatform(deps) {
-  return deps.platform || process.platform;
-}
+function resolvePlatform(deps) { return deps.platform || process.platform; }
+function resolveHome(deps) { return deps.home || os.homedir(); }
+function resolveFs(deps) { return deps.fs || fs; }
+function resolveEnv(deps) { return deps.env || process.env; }
 
-function resolveHome(deps) {
-  return deps.home || os.homedir();
-}
-
-function resolveFs(deps) {
-  return deps.fs || fs;
-}
-
-function resolveEnv(deps) {
-  return deps.env || process.env;
-}
-
-export function locateTeleagentDesktop(deps = {}) {
-  const platform = resolvePlatform(deps);
-  const paths = teleagentDesktopPaths(platform, resolveHome(deps), resolveEnv(deps));
-  if (!paths.roots.length) return { platform, root: null, tokenFile: null, cookieDb: null, desktopDeviceIdFile: null };
-  const fsImpl = resolveFs(deps);
-  for (const root of paths.roots) {
-    try {
-      if (!fsImpl.existsSync(root)) continue;
-    } catch {
-      continue;
+/** 扫描 users/ 下所有可能的 token.json 路径（兜底用）。 */
+function listUserTokenCandidates(root, fsImpl) {
+  const out = [];
+  const usersDir = path.join(root, "users");
+  try {
+    if (fsImpl.existsSync(usersDir)) {
+      for (const entry of fsImpl.readdirSync(usersDir, { withFileTypes: true })) {
+        if (!entry.isDirectory()) continue;
+        out.push(path.join(usersDir, entry.name, "app-auth", "token.json"));
+        out.push(path.join(usersDir, entry.name, "token.json"));
+      }
     }
-    const files = candidateFiles(root);
-    return {
-      platform,
-      root,
-      tokenFile: firstExisting(fsImpl, files.token),
-      cookieDb: firstExisting(fsImpl, files.cookies),
-      // v3.2.0 新增：desktop-device-id.json 提供 deviceId
-      desktopDeviceIdFile: firstExisting(fsImpl, files.desktopDeviceId),
-    };
-  }
-  return { platform, root: null, tokenFile: null, cookieDb: null, desktopDeviceIdFile: null };
+  } catch { /* ignore */ }
+  return out;
 }
 
 function hasAnyTokenShape(value) {
@@ -193,12 +222,13 @@ function macSafeStorageKey(password) {
 }
 
 function decryptMacSafeStorage(buffer, password) {
-  const text = buffer.toString("utf8");
-  const body = text.startsWith("v10") ? Buffer.from(text.slice(3), "base64") : buffer;
-  if (!body.length) throw new Error("empty safeStorage payload");
-  const iv = Buffer.from(" ".repeat(16), "utf8");
+  // macOS safeStorage v10：PBKDF2-SHA1(saltysalt,1003,16) → AES-128-CBC(key, iv=16空格)
+  const body = buffer.toString("utf8");
+  if (!body.startsWith("v10")) throw new Error("not safeStorage v10");
+  const cipher = Buffer.from(body.slice(3), "base64");
+  const iv = Buffer.alloc(16, 0x20);
   const decipher = crypto.createDecipheriv("aes-128-cbc", macSafeStorageKey(password), iv);
-  return Buffer.concat([decipher.update(body), decipher.final()]).toString("utf8");
+  return Buffer.concat([decipher.update(cipher), decipher.final()]).toString("utf8");
 }
 
 async function defaultRun(deps, file, args, options = {}) {
@@ -214,9 +244,7 @@ async function keychainPassword(deps) {
       const stdout = await defaultRun(deps, "/usr/bin/security", ["find-generic-password", "-s", service, "-w"]);
       const value = stdout.trim();
       if (value) return value;
-    } catch {
-      // try the next service
-    }
+    } catch { /* next */ }
   }
   throw new TeleagentDesktopError(
     DESKTOP_ERROR_CODES.KEYCHAIN_DENIED,
@@ -224,45 +252,77 @@ async function keychainPassword(deps) {
   );
 }
 
-function decryptDpapi(buffer, deps) {
+/**
+ * Windows DPAPI 解密（opencode 版）。
+ * PowerShell 脚本从 stdin 读 base64，避免敏感信息出现在命令行 argv。
+ */
+const DPAPI_SCRIPT = [
+  "$ErrorActionPreference = 'Stop'",
+  "try {",
+  "  Add-Type -AssemblyName System.Security",
+  "  $wrapped = [Convert]::FromBase64String([Console]::In.ReadToEnd().Trim())",
+  "  $clear = [System.Security.Cryptography.ProtectedData]::Unprotect($wrapped, $null, [System.Security.Cryptography.DataProtectionScope]::CurrentUser)",
+  "  [Console]::Out.Write([Convert]::ToBase64String($clear))",
+  "} catch {",
+  "  [Console]::Error.Write('DPAPI decryption failed')",
+  "  exit 1",
+  "}",
+].join("\n");
+
+async function decryptDpapi(buffer, deps) {
   const b64 = Buffer.from(buffer).toString("base64");
-  const script = [
-    "Add-Type -AssemblyName System.Security;",
-    `$b=[Convert]::FromBase64String('${b64}');`,
-    "$p=[System.Security.Cryptography.ProtectedData]::Unprotect($b,$null,'CurrentUser');",
-    "[Convert]::ToBase64String($p)",
-  ].join(" ");
-  return defaultRun(deps, "powershell.exe", ["-NoProfile", "-NonInteractive", "-Command", script])
-    .then((stdout) => Buffer.from(String(stdout).trim(), "base64"));
-}
-
-async function windowsLocalStateKey(deps, root) {
-  const localState = path.join(root, "Local State");
-  const raw = await resolveFs(deps).promises.readFile(localState, "utf8");
-  const json = JSON.parse(raw);
-  const encryptedKey = json?.os_crypt?.encrypted_key;
-  if (!encryptedKey) throw new Error("Local State has no os_crypt.encrypted_key");
-  const buf = Buffer.from(encryptedKey, "base64");
-  if (buf.subarray(0, 5).toString("ascii") === "DPAPI") {
-    return decryptDpapi(buf.subarray(5), deps);
-  }
-  return buf;
-}
-
-function decryptWindowsGcm(buffer, key) {
-  const text = buffer.toString("latin1");
-  const body = text.startsWith("v10") || text.startsWith("v20") ? Buffer.from(text.slice(3), "base64") : buffer;
-  const nonce = body.subarray(0, 12);
-  const ciphertext = body.subarray(12, body.length - 16);
-  const tag = body.subarray(body.length - 16);
-  const decipher = crypto.createDecipheriv("aes-256-gcm", key, nonce);
-  decipher.setAuthTag(tag);
-  return Buffer.concat([decipher.update(ciphertext), decipher.final()]).toString("utf8");
+  const psPath = path.win32.join(
+    process.env.SystemRoot || process.env.SYSTEMROOT || "C:\\Windows",
+    "System32", "WindowsPowerShell", "v1.0", "powershell.exe",
+  );
+  const stdout = await defaultRun(deps, psPath,
+    ["-NoLogo", "-NoProfile", "-NonInteractive", "-Command", DPAPI_SCRIPT],
+    { input: b64 },
+  );
+  return Buffer.from(String(stdout).trim(), "base64");
 }
 
 /**
- * 默认解密器 —— 真实 Keychain/DPAPI 路径，沙箱内不可验证。
- * 测试通过 deps.decryptPayload 注入替身。
+ * 从 Local State 解出 Chromium profile key。
+ * 格式：base64("DPAPI" + DPAPI(32字节 AES-256 key))
+ */
+async function windowsProfileKey(deps, root) {
+  const localState = path.join(root, "Local State");
+  let json;
+  try {
+    json = JSON.parse(await resolveFs(deps).promises.readFile(localState, "utf8"));
+  } catch {
+    throw new Error("无法读取 TeleAgent 的 Local State");
+  }
+  const wrapped = Buffer.from(String(json?.os_crypt?.encrypted_key || ""), "base64");
+  if (wrapped.length < 5 || wrapped.subarray(0, 5).toString("ascii") !== "DPAPI") {
+    throw new Error("Local State 里没有有效的 DPAPI key");
+  }
+  const key = await decryptDpapi(wrapped.subarray(5), deps);
+  if (key.length !== 32) throw new Error(`DPAPI key 长度无效：${key.length}`);
+  return key;
+}
+
+/**
+ * safeStorage v10 / Chromium C/E/D 版统一格式：
+ *   v10(3) + nonce(12) + AES-256-GCM(ciphertext) + tag(16)
+ * token 和 cookie 都走这个格式。
+ */
+function decryptSafeStorageV10(buffer, key) {
+  if (!buffer || buffer.length < 31) throw new Error("safeStorage buffer 太短");
+  if (buffer.subarray(0, 3).toString("ascii") !== "v10") throw new Error("不是 safeStorage v10 格式");
+  if (buffer.length < 3 + 12 + 16) throw new Error("safeStorage buffer 不完整");
+  const nonce = buffer.subarray(3, 15);
+  const tag = buffer.subarray(buffer.length - 16);
+  const ciphertext = buffer.subarray(15, buffer.length - 16);
+  const decipher = crypto.createDecipheriv("aes-256-gcm", key, nonce);
+  decipher.setAuthTag(tag);
+  return Buffer.concat([decipher.update(ciphertext), decipher.final()]);
+}
+
+/**
+ * 默认解密器。测试通过 deps.decryptPayload 注入替身。
+ * kind: "gcm" = safeStorage v10（AES-256-GCM），"cbc" = 旧 Chromium DPAPI。
  */
 async function defaultDecryptPayload({ buffer, platform, root, kind, deps }) {
   if (platform === "darwin") {
@@ -270,12 +330,9 @@ async function defaultDecryptPayload({ buffer, platform, root, kind, deps }) {
     return decryptMacSafeStorage(buffer, password);
   }
   if (platform === "win32") {
-    if (kind === "cookie") {
-      const key = await windowsLocalStateKey(deps, root);
-      return decryptWindowsGcm(buffer, key);
-    }
-    const plain = await decryptDpapi(buffer, deps);
-    return plain.toString("utf8");
+    // Windows safeStorage v10 统一走 AES-256-GCM，key 从 Local State → DPAPI 解出
+    const key = await windowsProfileKey(deps, root);
+    return decryptSafeStorageV10(buffer, key);
   }
   throw new TeleagentDesktopError(DESKTOP_ERROR_CODES.UNSUPPORTED, "Unsupported desktop platform");
 }
@@ -288,7 +345,7 @@ async function decryptWith(deps, args) {
     if (error instanceof TeleagentDesktopError) throw error;
     throw new TeleagentDesktopError(
       DESKTOP_ERROR_CODES.DECRYPT_FAILED,
-      "Failed to decrypt the TeleAgent client session. Re-open the client, sign in again, then retry.",
+      "无法解密 TeleAgent 客户端凭据。请确认客户端已登录，且用同一 Windows 用户运行 10router。",
       { cause: error },
     );
   }
@@ -296,49 +353,128 @@ async function decryptWith(deps, args) {
 
 // ─── token.json ──────────────────────────────────────────────────────────────
 
+/**
+ * 解析 users/<scope>/app-auth/token.json（Electron safeStorage 加密格式）。
+ *
+ * 结构（v3.2.0 实测）：
+ *   {
+ *     "version": 1,
+ *     "encrypted": true,
+ *     "scheme": "safe_storage",
+ *     "encryptedToken": "djEwx5cz...",   // base64(safeStorage v10 blob)
+ *     "encryptedMeta": "djEwVyqr..."    // base64(safeStorage v10 blob)，可选的元数据
+ *   }
+ *
+ * safeStorage v10 blob 格式：
+ *   v10(3) + nonce(12) + AES-256-GCM(ciphertext) + tag(16)
+ *   Windows key 来源：Local State → os_crypt.encrypted_key → DPAPI 解密 → 32 字节 key
+ *   macOS key 来源：钥匙串 "TeleAgent Safe Storage" → PBKDF2-SHA1(saltysalt, 1003, 16) → AES-128-CBC key
+ *
+ * 解密后明文：`<tenant>:<JWT>`，冒号分隔。JWT payload 里有 accountId / accountName / exp。
+ */
 async function readTokenFile(location, deps) {
   const fsImpl = resolveFs(deps);
-  const raw = await fsImpl.promises.readFile(location.tokenFile);
-  const text = raw.toString("utf8");
-  let payload;
+  const raw = await fsImpl.promises.readFile(location.tokenFile, "utf8");
+  let envelope;
   try {
-    payload = JSON.parse(text);
+    envelope = JSON.parse(raw);
   } catch {
-    // Encrypted blob saved as raw bytes.
-    const decrypted = await decryptWith(deps, {
-      buffer: raw,
-      platform: location.platform,
-      root: location.root,
-      kind: "token",
-    });
-    try {
-      payload = JSON.parse(decrypted);
-    } catch {
-      throw new TeleagentDesktopError(
-        DESKTOP_ERROR_CODES.DECRYPT_FAILED,
-        "TeleAgent token.json decrypted to an unrecognized payload.",
-      );
-    }
+    throw new TeleagentDesktopError(
+      DESKTOP_ERROR_CODES.TOKEN_INVALID,
+      "TeleAgent token.json 不是合法 JSON。",
+    );
   }
 
-  if (!hasAnyTokenShape(payload)) {
-    const encoded = payload?.encryptedData || payload?.encrypted_data || payload?.data;
-    if (!encoded) return null;
+  // 1. 新版 v3.x：encryptedToken + safe_storage scheme
+  if (envelope?.encryptedToken && envelope.scheme === "safe_storage") {
+    const encryptedToken = envelope.encryptedToken;
+    const buffer = Buffer.from(String(encryptedToken), "base64");
+    const decrypted = await decryptWith(deps, {
+      buffer,
+      platform: location.platform,
+      root: location.root,
+      // safeStorage v10 统一走 gcm（AES-256-GCM），无论 token 还是 cookie
+      kind: "gcm",
+    });
+    // 明文可能是 `<tenant>:<JWT>` 或纯 JWT。decryptWith 返回 Buffer，先 toString。
+    const plain = (Buffer.isBuffer(decrypted) ? decrypted.toString("utf8") : String(decrypted)).trim();
+    const colonIdx = plain.indexOf(":");
+    const jwt = colonIdx > 0 ? plain.slice(colonIdx + 1) : plain;
+    // 解析 JWT claims
+    const claims = parseJwtClaims(jwt);
+    return {
+      // JWT 本身就是 SSO token（聊天网关用）
+      ssoToken: jwt,
+      // portalToken 可能需要从别处取——v3.x token.json 只给 SSO JWT
+      portalToken: "",
+      operToken: "",
+      portalUserId: String(claims?.accountId || claims?.userId || claims?.sub || ""),
+      // deviceId/installId 从 device-meta.json 读（在 readTeleagentDesktopCredential 里合并）
+      deviceId: "",
+      installId: "",
+      appVersion: "",
+      // 保留原始 claims 供上层用
+      _claims: claims,
+    };
+  }
+
+  // 2. 旧版：明文 JSON payload
+  if (hasAnyTokenShape(envelope)) {
+    return normalizeTokenPayload(envelope);
+  }
+
+  // 3. 兜底：encryptedData / encrypted_data / data 字段里可能是二次加密
+  const encoded = envelope?.encryptedData || envelope?.encrypted_data || envelope?.data;
+  if (encoded) {
     const buffer = Buffer.from(String(encoded), "base64");
     const decrypted = await decryptWith(deps, {
       buffer,
       platform: location.platform,
       root: location.root,
-      kind: "token",
+      kind: "gcm",
     });
     try {
-      payload = JSON.parse(decrypted);
+      const payload = JSON.parse(Buffer.isBuffer(decrypted) ? decrypted.toString("utf8") : String(decrypted));
+      if (hasAnyTokenShape(payload)) return normalizeTokenPayload(payload);
     } catch {
-      // Some clients store a bare token string after decryption.
-      payload = { accessToken: decrypted.trim() };
+      // 纯 JWT 字符串
+      const plain = (Buffer.isBuffer(decrypted) ? decrypted.toString("utf8") : String(decrypted)).trim();
+      if (plain.includes(".")) {
+        const claims = parseJwtClaims(plain);
+        return {
+          ssoToken: plain,
+          portalToken: "",
+          operToken: "",
+          portalUserId: String(claims?.accountId || claims?.userId || claims?.sub || ""),
+          deviceId: "",
+          installId: "",
+          appVersion: "",
+        };
+      }
     }
   }
-  return normalizeTokenPayload(payload);
+
+  throw new TeleagentDesktopError(
+    DESKTOP_ERROR_CODES.TOKEN_INVALID,
+    "TeleAgent token.json 无法识别的格式。",
+  );
+}
+
+/**
+ * 解析 JWT claims（不校验签名）。
+ */
+function parseJwtClaims(jwt) {
+  if (!jwt || typeof jwt !== "string") return null;
+  const parts = jwt.split(".");
+  if (parts.length !== 3) return null;
+  try {
+    // base64url → base64 → JSON
+    const padded = parts[1].replace(/-/g, "+").replace(/_/g, "/");
+    const buffer = Buffer.from(padded, "base64");
+    return JSON.parse(buffer.toString("utf8"));
+  } catch {
+    return null;
+  }
 }
 
 // ─── Chromium Cookies 兜底 ───────────────────────────────────────────────────
@@ -395,14 +531,33 @@ async function readCookieDb(location, deps) {
   }
 }
 
+/**
+ * 读 app-auth/device-meta.json（v3.2.0 全局设备元数据）。
+ * 格式：{ "deviceId": "080058000005", "installId": "db96e821-..." }
+ */
+async function readDeviceMetaFile(location, deps) {
+  if (!location.deviceMetaFile) return null;
+  try {
+    const fsImpl = resolveFs(deps);
+    const raw = await fsImpl.promises.readFile(location.deviceMetaFile, "utf8");
+    const json = JSON.parse(raw);
+    return {
+      deviceId: String(json?.deviceId || json?.device_id || ""),
+      installId: String(json?.installId || json?.install_id || ""),
+    };
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * 探测 TeleAgent 客户端状态（不读取/解密凭据）。
+ */
 export function probeTeleagentDesktop(deps = {}) {
   const platform = resolvePlatform(deps);
   if (platform !== "darwin" && platform !== "win32") {
     return {
-      supported: false,
-      installed: false,
-      hasSession: false,
-      platform,
+      supported: false, installed: false, hasSession: false, platform,
       errorCode: DESKTOP_ERROR_CODES.UNSUPPORTED,
       message: "Automatic local reading is only available on macOS and Windows.",
     };
@@ -410,163 +565,120 @@ export function probeTeleagentDesktop(deps = {}) {
   const location = locateTeleagentDesktop(deps);
   if (!location.root) {
     return {
-      supported: true,
-      installed: false,
-      hasSession: false,
-      platform,
+      supported: true, installed: false, hasSession: false, platform,
       errorCode: DESKTOP_ERROR_CODES.NOT_INSTALLED,
       message: "TeleAgent desktop client was not found on this machine.",
     };
   }
-  // 新版 v3.2.0 可能不落盘 token.json/Cookies DB，但有 desktop-device-id.json +
-  // .config/TeleAgent/users/ 配置目录也算"有会话"——客户端只是把凭据存在内存里。
-  const hasSession = Boolean(location.tokenFile || location.cookieDb || location.desktopDeviceIdFile);
+  // 只要有 token.json（即使是加密的）就算已登录
+  const hasSession = Boolean(location.tokenFile);
   return {
-    supported: true,
-    installed: true,
-    hasSession,
-    platform,
+    supported: true, installed: true, hasSession, platform,
     profilePath: location.root,
     tokenFile: Boolean(location.tokenFile),
+    deviceMetaFile: Boolean(location.deviceMetaFile),
     cookieDb: Boolean(location.cookieDb),
-    desktopDeviceIdFile: Boolean(location.desktopDeviceIdFile),
     ...(hasSession ? {} : {
       errorCode: DESKTOP_ERROR_CODES.NO_SESSION,
-      message: "The TeleAgent client is installed but has no local session. Open it and sign in first.",
+      message: "TeleAgent client found but has no login. Sign in first.",
     }),
   };
 }
 
 /**
- * 读取 desktop-device-id.json（v3.2.0 新增，独立于 token/Cookies）。
- */
-async function readDesktopDeviceId(location, deps) {
-  if (!location.desktopDeviceIdFile) return null;
-  try {
-    const fsImpl = resolveFs(deps);
-    const raw = await fsImpl.promises.readFile(location.desktopDeviceIdFile, "utf8");
-    const json = JSON.parse(raw);
-    const id = String(json?.deviceId || json?.device_id || "");
-    return id || null;
-  } catch {
-    return null;
-  }
-}
-
-/**
- * 读取本机客户端凭据。失败抛 TeleagentDesktopError（带 code），绝不返回假 token。
+ * 读取本机客户端凭据。核心路径：
+ *   1. 从 users/<scope>/app-auth/token.json 读 encryptedToken
+ *   2. Windows: Local State → DPAPI → AES-256 key → AES-256-GCM 解
+ *      macOS:   钥匙串 "TeleAgent Safe Storage" → PBKDF2 → AES-128-CBC 解
+ *   3. 明文 `<tenant>:<JWT>` → split(":") → JWT → parse claims
+ *   4. deviceId/installId 从 app-auth/device-meta.json 读
+ *
+ * 全程只读、无网络、无写入。
  */
 export async function readTeleagentDesktopCredential(deps = {}) {
   const platform = resolvePlatform(deps);
   if (platform !== "darwin" && platform !== "win32") {
-    throw new TeleagentDesktopError(
-      DESKTOP_ERROR_CODES.UNSUPPORTED,
-      "Automatic local reading is only available on macOS and Windows.",
-    );
+    throw new TeleagentDesktopError(DESKTOP_ERROR_CODES.UNSUPPORTED,
+      "Automatic local reading is only available on macOS and Windows.");
   }
   const location = locateTeleagentDesktop(deps);
   if (!location.root) {
-    throw new TeleagentDesktopError(
-      DESKTOP_ERROR_CODES.NOT_INSTALLED,
-      "TeleAgent desktop client was not found on this machine.",
-    );
+    throw new TeleagentDesktopError(DESKTOP_ERROR_CODES.NOT_INSTALLED,
+      "TeleAgent desktop client was not found on this machine.");
+  }
+  if (!location.tokenFile) {
+    throw new TeleagentDesktopError(DESKTOP_ERROR_CODES.NO_SESSION,
+      "TeleAgent client is installed but has no login session. Open it and sign in first.");
   }
 
-  // 从 desktop-device-id.json 补 deviceId（v3.2.0 新增的独立文件）。
-  const deviceIdFromJson = await readDesktopDeviceId(location, deps);
+  // 1. 从 device-meta.json 读 deviceId/installId（如果有）
+  const deviceMeta = await readDeviceMetaFile(location, deps);
 
-  let fromToken = null;
-  if (location.tokenFile) {
-    fromToken = await readTokenFile(location, deps);
-  }
-  const needsCookies = !fromToken || !fromToken.ssoToken;
-  const fromCookies = needsCookies ? await readCookieDb(location, deps) : null;
+  // 2. 读 token.json → 解 encryptedToken → 拿 JWT + claims
+  const fromToken = await readTokenFile(location, deps);
 
-  // 先把 ssoToken 算出来——后面 extractUserIdFromSsoJwt 要用，不能在 merged 对象字面量里引用
-  // 未初始化完成的 merged（会触发 ReferenceError）。
-  const ssoToken = fromToken?.ssoToken || fromCookies?.ssoToken || "";
-  const portalToken = fromToken?.portalToken || fromCookies?.portalToken || "";
-  const operToken = fromToken?.operToken || fromCookies?.operToken || "";
-
+  // 3. 组装最终凭据
+  const portalUserId = fromToken.portalUserId || extractUserIdFromSsoJwt(fromToken.ssoToken);
   const merged = {
-    ssoToken,
-    portalToken,
-    operToken,
-    // portalUserId 四源兜底：token.json → Cookies → SSO JWT payload
-    portalUserId: fromToken?.portalUserId || fromCookies?.portalUserId || extractUserIdFromSsoJwt(ssoToken) || "",
-    // deviceId 三源兜底：token.json → Cookies → desktop-device-id.json
-    deviceId: fromToken?.deviceId || fromCookies?.deviceId || deviceIdFromJson || "",
-    installId: fromToken?.installId || fromCookies?.installId || "",
-    appVersion: fromToken?.appVersion || fromCookies?.appVersion || "",
+    ssoToken: fromToken.ssoToken,
+    portalToken: fromToken.portalToken,
+    operToken: fromToken.operToken,
+    portalUserId: portalUserId,
+    // deviceId/installId：优先 device-meta.json → 旧 token.json → 兜底派
+    deviceId: fromToken.deviceId
+      || deviceMeta?.deviceId
+      || deriveDeviceIdentity(portalUserId).deviceId,
+    installId: fromToken.installId
+      || deviceMeta?.installId
+      || deriveDeviceIdentity(portalUserId).installId,
+    appVersion: fromToken.appVersion,
+    _claims: fromToken._claims,
   };
 
-  if (!merged.ssoToken && !merged.portalToken) {
-    // v3.2.0 新版可能没 token.json 也没 Cookies DB（客户端内存存凭据或锁了 SQLite），
-    // 但有 desktop-device-id.json。这种情况提示用户先关掉客户端再试。
-    const running = await isTeleagentRunning().catch(() => false);
-    if (running || location.desktopDeviceIdFile) {
-      throw new TeleagentDesktopError(
-        DESKTOP_ERROR_CODES.NO_SESSION,
-        running
-          ? "TeleAgent 客户端正在运行，凭据被锁住。请先完全退出客户端（托盘图标右键退出），然后再试。"
-          : "TeleAgent 客户端目录已找到但凭据文件不存在。请先在客户端里登录，退出后再试。",
-      );
-    }
-    throw new TeleagentDesktopError(
-      DESKTOP_ERROR_CODES.NO_SESSION,
-      "The TeleAgent client has no local session. Open it and sign in first.",
-    );
+  if (!merged.ssoToken) {
+    throw new TeleagentDesktopError(DESKTOP_ERROR_CODES.TOKEN_INVALID,
+      "TeleAgent token.json 解密后没有 SSO JWT。请重新登录客户端再试。");
   }
   if (!merged.portalUserId) {
-    throw new TeleagentDesktopError(
-      DESKTOP_ERROR_CODES.TOKEN_INVALID,
-      "TeleAgent client session has no account id. Sign in again, then retry.",
-    );
+    throw new TeleagentDesktopError(DESKTOP_ERROR_CODES.TOKEN_INVALID,
+      "TeleAgent 凭据里解析不到 accountId。请重新登录客户端再试。");
   }
   return merged;
 }
 
 /**
- * 从 SSO JWT payload 里解出 userId（payload.sub 或 payload.userId）。
- * v3.2.0 的 JWT payload 通常有 userId 字段。
+ * 从 SSO JWT payload 里解出 userId（payload.accountId / userId / sub）。
  */
 function extractUserIdFromSsoJwt(jwt) {
-  if (!jwt) return "";
+  if (!jwt || typeof jwt !== "string") return "";
   const parts = jwt.split(".");
   if (parts.length !== 3) return "";
   try {
-    const payload = JSON.parse(atob(parts[1].replace(/-/g, "+").replace(/_/g, "/")));
-    return String(payload?.userId || payload?.sub || payload?.uid || "");
-  } catch {
-    return "";
-  }
+    const claims = parseJwtClaims(jwt);
+    return String(claims?.accountId || claims?.userId || claims?.sub || "");
+  } catch { return ""; }
 }
 
 /**
- * 检测 TeleAgent Electron 进程是否在跑（Windows 用 tasklist，macOS 用 pgrep）。
+ * 由 seed（推荐 accountId）确定性派生 deviceId/installId（magpie login.mjs 算法）。
+ * 同一账号每次得到同一组值，deviceId 改了会被风控。
  */
-async function isTeleagentRunning() {
-  try {
-    if (process.platform === "win32") {
-      const { execFile } = await import("node:child_process");
-      const { promisify } = await import("node:util");
-      const execFileAsync = promisify(execFile);
-      const result = await execFileAsync("tasklist.exe", ["/FI", "IMAGENAME eq TeleAgent.exe"], { windowsHide: true });
-      return /TeleAgent\.exe/.test(String(result.stdout || ""));
-    }
-    const { execFile } = await import("node:child_process");
-    const { promisify } = await import("node:util");
-    const execFileAsync = promisify(execFile);
-    await execFileAsync("pgrep", ["-f", "TeleAgent"], { windowsHide: true });
-    return true;
-  } catch {
-    return false;
-  }
+export function deriveDeviceIdentity(seed) {
+  const s = String(seed || "teleagent");
+  const deviceId = crypto.createHash("sha256").update(`teleagent-device:${s}`).digest("hex").slice(0, 12);
+  const h = crypto.createHash("sha256").update(`teleagent-install:${s}`).digest();
+  h[6] = (h[6] & 0x0f) | 0x40;  // UUID v4 version
+  h[8] = (h[8] & 0x3f) | 0x80;  // UUID variant
+  const hex = h.toString("hex");
+  const installId = `${hex.slice(0, 8)}-${hex.slice(8, 12)}-${hex.slice(12, 16)}-${hex.slice(16, 20)}-${hex.slice(20, 32)}`;
+  return { deviceId, installId };
 }
 
 export const __test__ = {
+  decryptSafeStorageV10,
   decryptMacSafeStorage,
-  decryptWindowsGcm,
+  parseJwtClaims,
+  deriveDeviceIdentity,
   hasAnyTokenShape,
   normalizeTokenPayload,
   macSafeStorageKey,
