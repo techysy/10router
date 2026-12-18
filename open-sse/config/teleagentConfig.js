@@ -67,19 +67,23 @@ export const TELEAGENT_ROUTE_TARGET = "ops-gateway";
 export const TELEAGENT_RUN_UNIT_TYPE = "agent_loop";
 
 // 目录单一事实源（设计 §7.1）。宿主的详情页 / /v1/models / 执行器都读这一份。
-// 上下文与输出上限来自参考实现公开表（TeleAI-接入可行性评估.md §4.3），
-// 能力字段（vision）标注为「参考实现实测」，真机发布验收仍需逐模型复测。
+// 2026-12-18 真机核对：客户端（Windows 桌面端 v3.0.1）可见的 model ID 不是内部
+// chat-pro/chat-flagship，而是直接暴露 Xing4.1-Preview / Qwen4-Max / Kimi K3.1 Pro
+// 等上游供应商标识（注意 Kimi 的 model id 本身就带空格，和客户端显示名一致）。
+// 客户端把这些按"尝鲜/旗舰/极速"档位分类展示，但聊天网关接受的 model 参数就是
+// 这些原始 ID。
+//
+// contextWindow / maxOutput 参考开放平台公开表 + 实测档位，vision 字段待真机
+// 发布验收逐模型复测。
 export const TELEAGENT_MODELS = [
-  { id: "chat-pro", name: "智能 (chat-pro)", contextWindow: 400000, maxOutput: 65536, vision: true },
-  { id: "chat-flagship", name: "旗舰 (chat-flagship)", contextWindow: 400000, maxOutput: 65536, vision: false },
-  { id: "chat-flash", name: "极速 (chat-flash)", contextWindow: 400000, maxOutput: 65536, vision: true },
-  { id: "chat-lite", name: "轻量 (chat-lite)", contextWindow: 100000, maxOutput: 16384, vision: false },
-  { id: "chat-nano", name: "轻速 (chat-nano)", contextWindow: 100000, maxOutput: 16384, vision: false },
+  { id: "Xing4.1-Preview", name: "尝鲜 Xing4.1-Preview (限时免费)", contextWindow: 285000, maxOutput: 8192, vision: true },
+  { id: "Qwen4-Max", name: "旗舰 Qwen4-Max", contextWindow: 128000, maxOutput: 8192, vision: true },
+  { id: "Kimi K3.1 Pro", name: "极速 Kimi K3.1 Pro", contextWindow: 128000, maxOutput: 8192, vision: true },
 ];
 
 export const TELEAGENT_MODEL_CATALOG = {
-  version: "2026-12-18.1",
-  source: "TeleAgent 桌面端 TeleAgent.jsonc / 参考实现 MODELS 常量",
+  version: "2026-12-18.2",
+  source: "TeleAgent Windows 客户端 v3.0.1 模型选择面板 + 聊天网关实测",
   reviewedAt: "2026-12-18",
   models: TELEAGENT_MODELS,
 };

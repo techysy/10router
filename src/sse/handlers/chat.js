@@ -38,7 +38,7 @@ import {
   recordTeleagentAuthSuccess,
 } from "../services/teleagentRateLimit.js";
 import { mapTeleagentFailure, teleagentLocalLimitBody } from "../services/teleagentErrors.js";
-import { isTeleagentModel } from "open-sse/config/teleagentConfig.js";
+import { isTeleagentModel, TELEAGENT_MODEL_IDS } from "open-sse/config/teleagentConfig.js";
 import { getProjectIdForConnection } from "open-sse/services/projectId.js";
 import { stripModelContextMarker } from "open-sse/utils/modelMarkers.js";
 import { INTERNAL_COMPACTION_HEADER } from "@/sse/services/autoCompact.js";
@@ -450,9 +450,11 @@ async function handleSingleModelChat(body, modelStr, clientRawRequest = null, re
   // TeleAgent 目录是白名单：未知 id 绝不能透传到上游（既浪费签名请求，
   // 也会让上游把「猜 id」当成自动化行为）。
   if (provider === "teleagent" && !isTeleagentModel(model)) {
+    // 动态拼接可用模型列表，避免与 teleagentConfig.js 漂移。
+    const available = Array.from(TELEAGENT_MODEL_IDS).join(", ");
     return errorResponse(
       HTTP_STATUS.NOT_FOUND,
-      `Unknown TeleAgent model: "${model}". Use one of: chat-pro, chat-flagship, chat-flash, chat-lite, chat-nano.`,
+      `Unknown TeleAgent model: "${model}". Use one of: ${available}.`,
     );
   }
 
