@@ -88,12 +88,13 @@ export default function AnalysisModelPicker({ value = {}, models = [], combos = 
   // 换行后位于行首的 chip 下标：连接符在这些位置隐藏。
   const [lineStarts, setLineStarts] = useState([]);
   const chainKey = chainItems.map((item) => item.key).join("|");
+  const chainItemCount = chainItems.length;
 
   // 测量 chip 的 offsetTop，换行时隐藏行首连接符。
   useEffect(() => {
     const measure = () => {
       const starts = [];
-      for (let index = 1; index < chipRefs.current.length; index += 1) {
+      for (let index = 1; index < chainItemCount; index += 1) {
         const current = chipRefs.current[index];
         const previous = chipRefs.current[index - 1];
         if (current && previous && current.offsetTop !== previous.offsetTop) starts.push(index);
@@ -106,7 +107,7 @@ export default function AnalysisModelPicker({ value = {}, models = [], combos = 
       cancelAnimationFrame(frame);
       window.removeEventListener("resize", measure);
     };
-  }, [chainKey]);
+  }, [chainKey, chainItemCount]);
 
   // 预算摘要。
   const perAttemptSeconds = secondsOf(value?.timeoutMs, ANALYSIS_BUDGET_DEFAULTS.timeoutMs);
