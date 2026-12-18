@@ -1,3 +1,5 @@
+> **已废弃（2026-12-19）**：TeleAgent 供应商已整体移除，本文仅作历史追溯。文中需求/验收条目（如 TA-REQ-*、ACC-TA-*）全部作废，所述代码路径、接口、配置均已删除；相对链接可能失效。
+
 # TeleAI 接入 10Router 可行性评估
 
 - 基线：`origin/local/optimizer-v1.8.7`（已 fetch，`bec184f`）。当前工作区 HEAD 为 `ee83de0`，本文引用的关键文件与基线逐字节一致；`open-sse/AGENTS.md`、`package.json`、`initializeApp.js` 有少量版本差异，涉及处已按基线行号标注。

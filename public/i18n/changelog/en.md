@@ -4,6 +4,14 @@ User-facing highlights per release. See [CHANGELOG.md](https://github.com/techys
 
 ## v1.8.8 (2026-12-17)
 
+### 🗑️ Removed
+- **TeleAgent provider removed wholesale**: the upstream account was banned and both chat and portal check-in are unusable. The provider entry, connect flows, models, check-in button and related APIs are gone; existing connections and per-provider model settings are cleaned up on upgrade (irreversible). Upgrade notes:
+  - Official v1.8.7 / v1.8.8 stable builds never included TeleAgent — no action needed there.
+  - `1.8.8-optimizer` preview/beta users: connections and model settings (disabled list, context/output overrides, custom models, custom pricing, aliases) are auto-deleted on upgrade. **This is irreversible.**
+  - Manual follow-up: any combo member still pointing at `teleagent/*` will be silently skipped; an API key whose allowed list contains only `teleagent/*` will reject all models with "model not allowed". Remove these from the Combos and API Keys pages.
+  - Historical usage records are kept for auditing; no new TeleAgent calls will be produced.
+- **Global behavioural changes in the same branch**: two unrelated feature commits landed here alongside the removal — ① the smart error classifier now recognises channel risk, quota exhaustion, account disabled and missing credentials, and picks a cooldown duration accordingly; ② account-level 429 aggregation is refined to model-level when multiple accounts hit the same model, falling back to provider-level only across different models. Neither affects the stable release.
+
 ### ✨ New
 - **Model limits for hand-made provider nodes, with automatic upstream detection**: model rows of hand-made (OpenAI/Anthropic-compatible) nodes had no limits editor, and a window reported by the upstream `/models` was dropped — a 4M-context model showed up as 200K in `/v1/models` and inside combos. The context window and max output can now be set per row, and the window an upstream reports (OpenRouter / vLLM / Anthropic / Gemini spellings) is detected at import time; a manual value always wins.
 
