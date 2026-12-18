@@ -49,7 +49,8 @@ describe("optimizer scheduler", () => {
     await Promise.resolve();
     await Promise.resolve();
     expect(mocks.getSettings).toHaveBeenCalled();
-    expect(mocks.expire).toHaveBeenCalledTimes(1);
+    // 启动窗口先做一次过期处理，15 秒 tick 再做一次。
+    expect(mocks.expire).toHaveBeenCalledTimes(2);
     expect(mocks.decay).toHaveBeenCalledTimes(1);
     expect(mocks.flush).toHaveBeenCalledTimes(1);
     expect(mocks.refresh).toHaveBeenCalledWith({ settings: { enabled: true }, force: true });
@@ -59,10 +60,10 @@ describe("optimizer scheduler", () => {
     await vi.runAllTicks();
     await Promise.resolve();
     await Promise.resolve();
-    expect(mocks.expire).toHaveBeenCalledTimes(2);
+    expect(mocks.expire).toHaveBeenCalledTimes(3);
   });
 
-  it("总开关关闭时只刷新设置，不执行到期/衰减/刷盘", async () => {
+  it("总开关关闭时只刷新设置，启动仍做一次过期恢复，不执行衰减/刷盘", async () => {
     mocks.getSettings.mockResolvedValue({ autoOptimizer: { enabled: false } });
     scheduler.startOptimizerScheduler();
     await vi.advanceTimersByTimeAsync(15000);
@@ -70,7 +71,8 @@ describe("optimizer scheduler", () => {
     await Promise.resolve();
     await Promise.resolve();
     expect(mocks.refresh).toHaveBeenCalledWith({ settings: { enabled: false } });
-    expect(mocks.expire).not.toHaveBeenCalled();
+    // 总开关关闭仍要在启动时恢复停机期间到期的基线，但不做衰减与刷盘。
+    expect(mocks.expire).toHaveBeenCalledTimes(1);
     expect(mocks.decay).not.toHaveBeenCalled();
     expect(mocks.flush).not.toHaveBeenCalled();
   });
@@ -80,7 +82,11 @@ describe("optimizer scheduler", () => {
     scheduler.startOptimizerScheduler();
     scheduler.stopOptimizerScheduler();
     await vi.advanceTimersByTimeAsync(120000);
-    expect(mocks.expire).not.toHaveBeenCalled();
+    await vi.runAllTicks();
+    await Promise.resolve();
+    await Promise.resolve();
+    // 只有启动窗口那一次过期处理，重复 start 不会重复执行。
+    expect(mocks.expire).toHaveBeenCalledTimes(1);
     scheduler.startOptimizerScheduler();
     expect(global._optimizerSchedulerState.timer).not.toBeNull();
   });
