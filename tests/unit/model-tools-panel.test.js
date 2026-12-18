@@ -98,6 +98,8 @@ describe("model tools panel", () => {
     fetchMock = vi.fn();
     global.fetch = fetchMock;
     data = baseData();
+    // 页签状态写在 URL 上，测试之间必须重置，避免串状态。
+    window.history.replaceState(null, "", "/dashboard/model-tools");
   });
 
   afterEach(async () => {
@@ -206,7 +208,7 @@ describe("model tools panel", () => {
     await act(async () => buttonByText("高级档（80+）").click());
     await waitFor(() => Boolean(container.querySelector("[data-preview-list]")));
     expect(container.querySelector("[data-preview-list]").textContent).toContain("p/a");
-    await act(async () => buttonByText("使用自动名称创建").click());
+    await act(async () => buttonByText("创建为新组合").click());
     await waitFor(() => fetchMock.mock.calls.some(([url, options]) => url === "/api/optimizer/generate" && JSON.parse(options.body).mode === "create"));
     const create = fetchMock.mock.calls.find(([url, options]) => url === "/api/optimizer/generate" && JSON.parse(options.body).mode === "create");
     expect(JSON.parse(create[1].body).selectedModels).toEqual(["p/a"]);

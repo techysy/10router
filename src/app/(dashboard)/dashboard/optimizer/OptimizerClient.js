@@ -784,9 +784,6 @@ export default function OptimizerClient() {
         setSavedSettings(payload.settings);
         // 请求期间若继续编辑，保留较新的草稿；否则用规范化后的服务端设置替换。
         setSettings((current) => JSON.stringify(current) === JSON.stringify(submittedSettings) ? payload.settings : current);
-        // 授权范围可能已变化，只作废旧预览，不清空用户可能正在编辑的名称。
-        setPreview(null);
-        setPreviewRequest(null);
         notify("success", translate("Optimizer settings saved and applied"), translate("Saved"));
         return load({ silent: true });
       })
