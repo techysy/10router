@@ -7,6 +7,7 @@ import { getSettings } from "@/lib/localDb";
 import { getModelInfo, getComboModels } from "../services/model.js";
 import { handleTtsCore } from "open-sse/handlers/ttsCore.js";
 import { errorResponse, unavailableResponse } from "open-sse/utils/error.js";
+import { withErrorRedaction } from "../services/errorRedaction.js";
 import { HTTP_STATUS } from "open-sse/config/runtimeConfig.js";
 import { AI_PROVIDERS } from "@/shared/constants/providers";
 import { handleComboChat } from "open-sse/services/combo.js";
@@ -19,7 +20,9 @@ const CREDENTIALED_PROVIDERS = new Set(
     .map(([id]) => id)
 );
 
-export async function handleTts(request) {
+export const handleTts = withErrorRedaction(handleTtsImpl);
+
+async function handleTtsImpl(request) {
   let body;
   try {
     body = await request.json();

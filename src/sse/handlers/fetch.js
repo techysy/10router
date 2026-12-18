@@ -11,6 +11,7 @@ import { getSettings, getCombos } from "@/lib/localDb";
 import { AI_PROVIDERS, resolveProviderId } from "@/shared/constants/providers.js";
 import { handleFetchCore } from "open-sse/handlers/fetch/index.js";
 import { errorResponse, unavailableResponse } from "open-sse/utils/error.js";
+import { withErrorRedaction } from "../services/errorRedaction.js";
 import { HTTP_STATUS } from "open-sse/config/runtimeConfig.js";
 import * as log from "../utils/logger.js";
 import { checkAndRefreshToken, persistRefreshedCredentials } from "../services/tokenRefresh.js";
@@ -23,7 +24,9 @@ import { assertPublicUrl } from "@/shared/utils/ssrfGuard.js";
  *
  * @param {Request} request
  */
-export async function handleFetch(request) {
+export const handleFetch = withErrorRedaction(handleFetchImpl);
+
+async function handleFetchImpl(request) {
   let body;
   try {
     body = await request.json();

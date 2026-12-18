@@ -11,6 +11,7 @@ import { getSettings } from "@/lib/localDb";
 import { getModelInfo, getComboModels } from "../services/model.js";
 import { handleImageGenerationCore } from "open-sse/handlers/imageGenerationCore.js";
 import { errorResponse, unavailableResponse } from "open-sse/utils/error.js";
+import { withErrorRedaction } from "../services/errorRedaction.js";
 import { HTTP_STATUS } from "open-sse/config/runtimeConfig.js";
 import { checkAndRefreshToken, persistRefreshedCredentials, markConnectionNeedsReauth } from "../services/tokenRefresh.js";
 import { handleComboChat } from "open-sse/services/combo.js";
@@ -23,7 +24,9 @@ const NO_AUTH_PROVIDERS = new Set(["sdwebui", "comfyui", "veoaifree-web"]);
  * Handle image generation request
  * @param {Request} request
  */
-export async function handleImageGeneration(request) {
+export const handleImageGeneration = withErrorRedaction(handleImageGenerationImpl);
+
+async function handleImageGenerationImpl(request) {
   let body;
   try {
     body = await request.json();

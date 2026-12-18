@@ -48,9 +48,14 @@ import { getClientIp } from "@/lib/auth/loginLimiter.js";
 import { createRoutingIdentity, routingCaller } from "open-sse/services/sessionAffinity.js";
 import { onSessionResponse, observeSessionResponse } from "open-sse/services/sessionResponse.js";
 import { finishTrace } from "open-sse/services/prefilterTrace.js";
+import { redactUpstreamErrorResponse } from "../services/errorRedaction.js";
 
 export async function handleChat(request, clientRawRequest = null) {
-  return observeSessionResponse(await handleChatRequest(request, clientRawRequest));
+  // 统一出口：上游 error.message 里的 operationToken / JWT / Cookie / apiKey
+  // 不能原样回给前端；所有 chat 形态路由都经过这里。
+  return redactUpstreamErrorResponse(
+    await observeSessionResponse(await handleChatRequest(request, clientRawRequest)),
+  );
 }
 
 /**
@@ -519,6 +524,12 @@ async function handleSingleModelChat(body, modelStr, clientRawRequest = null, re
       preferredConnectionId,
       routingIdentity,
     });
+
+    // TeleAgent 只有「仅签到」连接：不冒充无限流，也不发上游，直接给可读错误。
+    if (credentials?.portalOnlyChat) {
+      log.warn("CHAT", `[${provider}/${model}] portal-only connection cannot chat`);
+      return errorResponse(HTTP_STATUS.UNAUTHORIZED, credentials.lastError);
+    }
 
     // All accounts unavailable
     if (!credentials || credentials.allRateLimited) {
