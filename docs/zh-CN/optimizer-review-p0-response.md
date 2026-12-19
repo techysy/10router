@@ -327,7 +327,11 @@ npx vitest run --reporter=default unit/optimizer-*.test.js unit/model-tools-*.te
 - 结果级 `source`：`none`（两者都未命中）/ `failed_open`（引擎异常）。
 - `matched` 与 `autoClassified` 保留，旧调用方不受影响。
 - `ruleEngine` 的自动分类补判与 `matchedRuleId` 改用 `source === "auto"`。
-- 测试：`optimizer-decision-source.test.js` 覆盖 rule / auto / none / failed_open。
+- 不变式（契约 1）：
+  - `result.source` 始终有值；
+  - `result.decision` 非空时，`result.source === result.decision.source`；
+  - `result.decision` 为空时，`result.source` 只能是 `none` 或 `failed_open`。
+- 测试：`optimizer-decision-source.test.js` 覆盖 rule / auto / none / failed_open，并对四类结果逐条断言上述不变式。
 
 ### 8.2 P1-11 `failedOpen` 不入未知队列 — `a887c30a`
 
