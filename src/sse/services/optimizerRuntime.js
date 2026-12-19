@@ -10,6 +10,26 @@ import { rankCandidatesByL2 } from "@/lib/optimizer/l2Ranking.js";
 // 繁忙度慢变量：记录限流/冷却信号并在成员成功时衰减。
 import { recordModelBusy, recordModelSuccess } from "@/lib/optimizer/modelBusyness.js";
 
+// 规则引擎模块预加载：高频错误下复用同一个 Promise，避免每次 onResult 都创建新 Promise。
+let ruleEngineModulePromise = null;
+
+function loadRuleEngineModule() {
+  // 首次调用才发起动态 import，后续复用。
+  if (!ruleEngineModulePromise) {
+    ruleEngineModulePromise = import("@/lib/optimizer/ruleEngine.js").catch((error) => {
+      // 加载失败时清空，允许后续请求重试。
+      ruleEngineModulePromise = null;
+      throw error;
+    });
+  }
+  return ruleEngineModulePromise;
+}
+
+// 仅供测试验证预加载 Promise 复用，业务代码不要调用。
+export function _getRuleEngineModulePromise() {
+  return loadRuleEngineModule();
+}
+
 // 使用 global 防止 Next.js 开发热重载产生多份状态。
 if (!global._optimizerRuntimeState) {
   global._optimizerRuntimeState = {
@@ -119,6 +139,26 @@ function isExpiredRule(rule, nowMs) {
 // 需要按规则驱动供应商冷却的动作集合，与 open-sse/services/errorRouter.js 保持一致。
 const BLOCKING_RULE_ACTIONS = new Set(["cooldown", "avoid", "exclude", "excludeall", "pause"]);
 
+// 作用域缺失类告警按规则去重：同一规则只报一次，补上作用域后清除告警状态。
+function warnCooldownScopeOnce(rule, code, message) {
+  // 惰性初始化，兼容已有全局状态（热重载后可能没有该集合）。
+  if (!(state.cooldownScopeWarned instanceof Set)) state.cooldownScopeWarned = new Set();
+  const ruleKey = rule?.ruleId || rule?.id || `${rule?.provider || "unknown"}|${rule?.category || "unknown"}`;
+  const token = `${code}:${ruleKey}`;
+  // 同一规则同一告警只输出一次。
+  if (state.cooldownScopeWarned.has(token)) return;
+  state.cooldownScopeWarned.add(token);
+  log.warn(code, message);
+}
+
+// 作用域恢复成功后清除该规则的告警状态，后续再次缺失时可重新告警。
+function clearCooldownScopeWarnings(rule) {
+  if (!(state.cooldownScopeWarned instanceof Set)) return;
+  const ruleKey = rule?.ruleId || rule?.id || `${rule?.provider || "unknown"}|${rule?.category || "unknown"}`;
+  state.cooldownScopeWarned.delete(`COOLDOWN_SCOPE_UNKNOWN:${ruleKey}`);
+  state.cooldownScopeWarned.delete(`COOLDOWN_MODEL_MISSING:${ruleKey}`);
+}
+
 // 进程重启后把仍在生效的 cooldown/avoid/exclude 规则重建进内存冷却表。
 // 只使用规则最近一次实际冷却的 cooldownUntil；规则 TTL 是生命周期窗口，不是冷却时长。
 // 历史规则没有 cooldownUntil 时跳过，不用 TTL 兜底，避免把 30s 限流放大成 15 分钟。
@@ -134,14 +174,16 @@ function restoreBlockingRuleCooldowns(rules, nowMs) {
     // 读取规则最近一次实际冷却的作用域；缺失时无法判断是否模型级，跳过并记录日志。
     const scope = String(rule?.cooldownScope || "").toLowerCase();
     if (scope !== "provider" && scope !== "model") {
-      log.warn("COOLDOWN_SCOPE_UNKNOWN", `provider=${rule.provider} ruleId=${rule.ruleId || rule.id || "unknown"}`);
+      warnCooldownScopeOnce(rule, "COOLDOWN_SCOPE_UNKNOWN", `provider=${rule.provider} ruleId=${rule.ruleId || rule.id || "unknown"}`);
       continue;
     }
+    // 作用域已补齐：清除该规则之前的缺失告警，后续再缺失可重新告警。
+    clearCooldownScopeWarnings(rule);
     // 模型级规则只写模型级冷却表，绝不升级为供应商级整组剔除。
     if (scope === "model") {
       // 缺少目标模型时无法重建 modelUntil 键，跳过而不是退回供应商级。
       if (!rule.cooldownModel) {
-        log.warn("COOLDOWN_MODEL_MISSING", `provider=${rule.provider} ruleId=${rule.ruleId || rule.id || "unknown"}`);
+        warnCooldownScopeOnce(rule, "COOLDOWN_MODEL_MISSING", `provider=${rule.provider} ruleId=${rule.ruleId || rule.id || "unknown"}`);
         continue;
       }
       restoreModelCooldown(rule.cooldownModel, {
@@ -670,8 +712,8 @@ function buildRuleEngineRuntime(settings, context) {
           // 繁忙度记录失败忽略。
         }
       }
-      // 动态导入宿主规则引擎处理器，避免热路径静态依赖。
-      import("@/lib/optimizer/ruleEngine.js")
+      // 复用预加载的宿主规则引擎处理器，避免高频错误反复创建 Promise。
+      loadRuleEngineModule()
         .then((mod) => mod.handleRuleEngineOutcome(payload))
         .catch(() => null);
     },

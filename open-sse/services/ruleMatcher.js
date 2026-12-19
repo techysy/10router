@@ -114,8 +114,8 @@ export function compareRules(left, right) {
   // 命中次数多的靠前。
   const hitDiff = (Number(right?.hitCount) || 0) - (Number(left?.hitCount) || 0);
   if (hitDiff !== 0) return hitDiff;
-  // 创建更早的靠前，保持稳定。
-  return String(left?.createdAt || "").localeCompare(String(right?.createdAt || ""));
+  // 创建更晚的靠前：同置信度/命中数时给新规则让位，避免老规则长期锁死（P1-7）。
+  return String(right?.createdAt || "").localeCompare(String(left?.createdAt || ""));
 }
 
 // 匹配候选规则并返回按冲突优先级排序的命中列表。
