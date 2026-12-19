@@ -2,6 +2,8 @@
 import { getAdapter } from "./driver.js";
 import { stringifyJson, parseJson } from "./helpers/jsonCol.js";
 import { isRemovedProvider, isRemovedModel, stripRemovedModels } from "./helpers/teleagentResidue.js";
+import { purgeRemovedProviderData } from "./migrations/017-remove-teleagent-data.js";
+import { purgeTeleaiData } from "./migrations/018-remove-teleai-data.js";
 import {
   encryptConnectionData,
   decryptConnectionData,
@@ -359,8 +361,9 @@ export async function importDb(payload) {
       db.run(`DELETE FROM optimizerAnalysisRecords`);
       restoreOptimizerBackupRows(db, "optimizerAnalysisRecords", payload.optimizerAnalysisRecords, new Set());
     }
-    // 恢复旧备份后清除已移除供应商（teleagent）的残留连接与配置，避免 017 清理被写回。
+    // 恢复旧备份后清除已移除供应商（teleagent、teleai）的残留连接与配置。
     purgeRemovedProviderData(db);
+    purgeTeleaiData(db);
   });
 
   return await exportDb();

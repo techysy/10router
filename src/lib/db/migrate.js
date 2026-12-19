@@ -4,6 +4,7 @@ import { LEGACY_FILES, DB_DIR } from "./paths.js";
 import { TABLES, buildCreateTableSql, SCHEMA_VERSION } from "./schema.js";
 import { MIGRATIONS, latestVersion } from "./migrations/index.js";
 import { purgeRemovedProviderData } from "./migrations/017-remove-teleagent-data.js";
+import { purgeTeleaiData } from "./migrations/018-remove-teleai-data.js";
 import { getMetaSync, setMetaSync } from "./helpers/metaStore.js";
 import { makeBackupDir, backupFile, backupDbLite, pruneOldBackups } from "./backup.js";
 import { getAppVersion } from "./version.js";
@@ -280,9 +281,10 @@ export async function runMigrationOnce(adapter) {
         importLegacyUsage(adapter, legacyUsage);
         importLegacyDisabled(adapter, legacyDisabled);
         importLegacyDetails(adapter, legacyDetails);
-        // Legacy JSON may still carry teleagent rows — purge right after import,
-        // since migration 017 already ran earlier and will not re-run.
+        // Legacy JSON may still carry teleagent / teleai rows — purge right after import,
+        // since migrations 017/018 already ran earlier and will not re-run.
         purgeRemovedProviderData(adapter);
+        purgeTeleaiData(adapter);
         setMetaSync(adapter, "appVersion", getAppVersion());
         setMetaSync(adapter, "backupSchemaVersion", SCHEMA_VERSION);
         setMetaSync(adapter, "migratedAt", new Date().toISOString());
