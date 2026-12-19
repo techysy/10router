@@ -222,6 +222,10 @@ export function rankCandidatesByL2(models = [], options = {}) {
   const nowMs = Number.isFinite(Number(options.nowMs)) ? Number(options.nowMs) : Date.now();
   // 读取手动评分配置。
   const manualScores = options.settings?.modelScores || {};
+  // 读取免费模型列表并规范化为集合，兼容完整模型 ID 与模型段。
+  const freeModels = Array.isArray(options.settings?.freeModels) ? options.settings.freeModels : [];
+  // 构造去空白后的免费模型集合。
+  const freeSet = new Set(freeModels.filter((model) => typeof model === "string" && model.trim()).map((model) => model.trim()));
   // 聚合评估记录得到 (model|capability) → 分数映射。
   const scoreMap = aggregateModelCapabilityScores(Array.isArray(options.assessments) ? options.assessments : []);
   // 调用方注入的成功记录。
@@ -287,6 +291,8 @@ export function rankCandidatesByL2(models = [], options = {}) {
     terms.busyness = Number(clamp01(busyness.score).toFixed(4));
     // 能力档位。
     const rawTier = tierForCapability(capability.raw);
+    // 是否勾选为免费模型，免费模型默认优先级高于任何能力档位。
+    const free = freeSet.has(model) || freeSet.has(modelPart(model));
     // 高档繁忙模型整体后置到所有正常模型之后；中档繁忙只在同档内通过健康分降权。
     const busyBucket = busyness.level === "high" ? 1 : 0;
     // 返回评分结果。
@@ -296,7 +302,8 @@ export function rankCandidatesByL2(models = [], options = {}) {
       capability: capability.value,
       capabilityRaw: capability.raw,
       tier: rawTier,
-      effectiveTier: rawTier,
+      effectiveTier: free ? 5 : rawTier,
+      free,
       busyBucket,
       busyness,
       cacheAffinity,
@@ -324,6 +331,7 @@ export function rankCandidatesByL2(models = [], options = {}) {
       model: item.model,
       tier: item.tier,
       effectiveTier: item.effectiveTier,
+      free: item.free,
       busyLevel: item.busyness?.level || "low",
       busyScore: Number((item.busyness?.score || 0).toFixed(4)),
       score: Number(item.score.toFixed(4)),

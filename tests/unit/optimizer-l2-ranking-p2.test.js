@@ -362,3 +362,75 @@ describe("optimizeCandidates 内部 L0/L2 集成", () => {
     expect(optimized.models).toEqual(["p/a", "q/b"]);
   });
 });
+
+describe("L2 免费模型优先", () => {
+  // 高能力付费模型与低能力免费模型的对照评分。
+  const modelScores = { "p/free": { composite: 50 }, "q/paid": { composite: 95 } };
+
+  it("勾选免费后低分模型排到高档付费模型之前", () => {
+    // 传入 freeModels，低分免费模型应排前。
+    const ranked = rankCandidatesByL2(["q/paid", "p/free"], {
+      settings: { modelScores, freeModels: ["p/free"] },
+      nowMs: NOW,
+    });
+    // 免费模型排第一。
+    expect(ranked.models[0]).toBe("p/free");
+    // 诊断首项标记为免费。
+    expect(ranked.diagnostics[0].free).toBe(true);
+    // 免费模型有效档位高于最高能力档 4。
+    expect(ranked.diagnostics[0].effectiveTier).toBe(5);
+    // 原始能力档仍为 0。
+    expect(ranked.diagnostics[0].tier).toBe(0);
+  });
+
+  it("免费模型高繁忙时仍整体后置到正常模型之后", () => {
+    // 注入免费模型高繁忙。
+    const busyness = new Map([["p/free", { level: "high", score: 1 }]]);
+    // 执行排序。
+    const ranked = rankCandidatesByL2(["p/free", "q/paid"], {
+      settings: { modelScores, freeModels: ["p/free"] },
+      nowMs: NOW,
+      busyness,
+    });
+    // 付费正常模型排前。
+    expect(ranked.models[0]).toBe("q/paid");
+    // 免费模型在后。
+    expect(ranked.models[1]).toBe("p/free");
+  });
+
+  it("未配置 freeModels 时排序保持原样", () => {
+    // 不传免费列表。
+    const ranked = rankCandidatesByL2(["p/free", "q/paid"], {
+      settings: { modelScores },
+      nowMs: NOW,
+    });
+    // 高档付费模型仍排前。
+    expect(ranked.models[0]).toBe("q/paid");
+    // 无免费标记。
+    expect(ranked.diagnostics.every((item) => item.free === false)).toBe(true);
+  });
+
+  it("freeModels 支持模型段匹配，空或无关列表不影响排序", () => {
+    // 仅写模型段 "free"。
+    const byPart = rankCandidatesByL2(["q/paid", "p/free"], {
+      settings: { modelScores, freeModels: ["free"] },
+      nowMs: NOW,
+    });
+    // 模型段命中。
+    expect(byPart.models[0]).toBe("p/free");
+    // 无关模型 ID 不影响。
+    const unrelated = rankCandidatesByL2(["p/free", "q/paid"], {
+      settings: { modelScores, freeModels: ["p/other"] },
+      nowMs: NOW,
+    });
+    // 保持高档付费在前。
+    expect(unrelated.models[0]).toBe("q/paid");
+    // 空列表不影响。
+    const empty = rankCandidatesByL2(["p/free", "q/paid"], {
+      settings: { modelScores, freeModels: [] },
+      nowMs: NOW,
+    });
+    // 保持高档付费在前。
+    expect(empty.models[0]).toBe("q/paid");
+  });
+});

@@ -49,6 +49,8 @@ export const DEFAULT_AUTO_OPTIMIZER = {
   probeSkipCooldownProviders: true,
   // 用户手动编辑的模型评分：{ "provider/model": { composite, vision, audio } }，缺省时走评估记录或默认评分表。
   modelScores: {},
+  // 被勾选为免费的模型 ID 列表：这些模型在智能路由 L2 排序中默认优先级更高。
+  freeModels: [],
   // 被屏蔽的供应商列表：这些供应商不参与适配器默认模型和按分数生成组合。
   shieldedProviders: [],
   // 组合生成标准：只按档位（快速/高级/自动）过滤；供应商上限包含代表，总数是硬上限。
@@ -105,6 +107,14 @@ function normalizeModelScores(raw) {
     if (Object.keys(entry).length) result[modelId] = entry;
   }
   return result;
+}
+
+// 规范化免费模型列表：只保留非空、去重且限制长度的模型 ID。
+function normalizeFreeModels(raw) {
+  // 非数组输入视为未配置免费模型。
+  if (!Array.isArray(raw)) return [];
+  // 去空白、去空值、去重并限制最多 500 个模型。
+  return [...new Set(raw.filter((model) => typeof model === "string" && model.trim()).map((model) => model.trim().slice(0, 200)))].slice(0, 500);
 }
 
 // 规范化单条可配置策略，只允许声明式字段，杜绝 AI 或 API 注入可执行代码。
@@ -354,6 +364,8 @@ export function normalizeAutoOptimizer(raw) {
   normalized.probeBatchDelayMs = normalizeBoundedNumber(input.probeBatchDelayMs, normalized.probeBatchDelayMs, 0, 5000);
   // 手动评分只保留合法模型键和 0～100 的数值，最多 500 个模型。
   normalized.modelScores = normalizeModelScores(input.modelScores);
+  // 免费模型只保留合法的模型 ID 列表。
+  normalized.freeModels = normalizeFreeModels(input.freeModels);
   // 屏蔽供应商只保留非空且去重的字符串。
   if (Array.isArray(input.shieldedProviders)) {
     normalized.shieldedProviders = [...new Set(input.shieldedProviders.filter((provider) => typeof provider === "string" && provider.trim()).map((provider) => provider.trim().toLowerCase()))];

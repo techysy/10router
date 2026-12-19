@@ -91,6 +91,16 @@ function isPausedRun(run) {
   return run?.status === "interrupted" && run?.stats?.statusReason === "paused";
 }
 
+// 判断运行是否可以继续未完成模型：仅中断或失败且仍有待测模型、且未被其它运行接管。
+// 完成态即使因限流跳过留下 pending（stoppedReason 非空），也不提供常驻恢复入口，
+// 这类跳过应由「测试不可达模型」或重新「探测全部」处理，避免按钮永远存在。
+function isResumableRun(run) {
+  if (!run || run.status === "running" || run.status === "completed" || run.status === "pending") return false;
+  // 已被新运行通过 resumedBy 接管，防止反复重跑同一批模型。
+  if (run.stats?.resumedBy) return false;
+  return Array.isArray(run.stats?.pending) && run.stats.pending.length > 0;
+}
+
 // 组合生成排除原因：把后端的机器码翻成界面可读文案。
 const EXCLUSION_REASON_LABELS = {
   below_tier_min: "Below tier minimum",
@@ -517,6 +527,8 @@ function ProviderTriState({ provider, ids, selected, onChange, limit = 0, showCo
 
 // 按供应商分组的紧凑模型网格。
 function GroupedModelGrid({ items, emptyText, renderItem, columns = "sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4", renderGroupHeader, renderGroupSelect, sortGroups, selectRight = false }) {
+  // 记录折叠的供应商集合，缺省全部展开。
+  const [collapsedProviders, setCollapsedProviders] = useState(() => new Set());
   const groups = useMemo(() => {
     const map = new Map();
     for (const item of items) {
@@ -526,28 +538,62 @@ function GroupedModelGrid({ items, emptyText, renderItem, columns = "sm:grid-col
     }
     return [...map.entries()].sort(sortGroups || (([left], [right]) => String(left).localeCompare(String(right))));
   }, [items, sortGroups]);
+  // 切换单个供应商的折叠状态。
+  const toggleGroup = (provider) => {
+    setCollapsedProviders((current) => {
+      const next = new Set(current);
+      if (next.has(provider)) next.delete(provider);
+      else next.add(provider);
+      return next;
+    });
+  };
+  // 分组为空时显示空状态。
   if (!items.length) {
     return <div className="rounded-xl border border-dashed border-border px-4 py-6 text-center text-xs text-text-muted">{emptyText}</div>;
   }
+  // 全部展开或全部折叠。
+  const setAllCollapsed = (collapse) => setCollapsedProviders(collapse ? new Set(groups.map(([provider]) => provider)) : new Set());
   return (
     <div className="space-y-3">
-      {groups.map(([provider, list]) => (
-        <div key={provider} data-provider-group={provider}>
-          <div className="mb-1 flex items-center gap-2 text-[11px] text-text-muted">
-            <span className="font-medium text-text-main">{providerDisplayName(provider)}</span>
-            <span className="rounded bg-surface-3 px-1.5 py-0.5 tabular-nums">
-              {list.filter((item) => !item.disabled).length}{list.some((item) => item.disabled) ? `/${list.length}` : ""}
-            </span>
-            {renderGroupHeader ? renderGroupHeader(provider, list) : null}
-            {selectRight ? (
-              <span className="ml-auto inline-flex shrink-0">{renderGroupSelect ? renderGroupSelect(provider, list) : null}</span>
-            ) : renderGroupSelect ? renderGroupSelect(provider, list) : null}
-          </div>
-          <div className={`grid grid-cols-1 gap-1.5 ${columns}`}>
-            {list.map((item) => renderItem(item))}
-          </div>
+      {groups.length > 1 ? (
+        <div className="flex items-center gap-2 text-[11px] text-text-muted">
+          <button type="button" className="text-brand-500 hover:underline" onClick={() => setAllCollapsed(true)}>{translate("Collapse all")}</button>
+          <span className="text-border">|</span>
+          <button type="button" className="text-brand-500 hover:underline" onClick={() => setAllCollapsed(false)}>{translate("Expand all")}</button>
         </div>
-      ))}
+      ) : null}
+      {groups.map(([provider, list]) => {
+        const collapsed = collapsedProviders.has(provider);
+        return (
+          <div key={provider} data-provider-group={provider}>
+            <div className="mb-1 flex items-center gap-2 text-[11px] text-text-muted">
+              <button
+                type="button"
+                className="flex size-5 shrink-0 items-center justify-center rounded text-text-muted outline-none transition hover:bg-surface-2 hover:text-text-main focus-visible:ring-2 focus-visible:ring-brand-500/40"
+                aria-expanded={!collapsed}
+                aria-label={collapsed ? translate("Expand section") : translate("Collapse section")}
+                title={collapsed ? translate("Expand section") : translate("Collapse section")}
+                onClick={() => toggleGroup(provider)}
+              >
+                <span className={`material-symbols-outlined text-[16px] transition-transform ${collapsed ? "-rotate-90" : ""}`}>expand_more</span>
+              </button>
+              <span className="font-medium text-text-main">{providerDisplayName(provider)}</span>
+              <span className="rounded bg-surface-3 px-1.5 py-0.5 tabular-nums">
+                {list.filter((item) => !item.disabled).length}{list.some((item) => item.disabled) ? `/${list.length}` : ""}
+              </span>
+              {renderGroupHeader ? renderGroupHeader(provider, list) : null}
+              {selectRight ? (
+                <span className="ml-auto inline-flex shrink-0">{renderGroupSelect ? renderGroupSelect(provider, list) : null}</span>
+              ) : renderGroupSelect ? renderGroupSelect(provider, list) : null}
+            </div>
+            {collapsed ? null : (
+              <div className={`grid grid-cols-1 gap-1.5 ${columns}`}>
+                {list.map((item) => renderItem(item))}
+              </div>
+            )}
+          </div>
+        );
+      })}
     </div>
   );
 }
@@ -1414,6 +1460,35 @@ export default function ModelToolsClient() {
     }
   };
 
+  // 切换免费模型标记并即时保存到服务端。
+  const toggleFreeModel = (modelId, checked) => {
+    // 读取当前免费模型列表。
+    const currentList = Array.isArray(settings?.freeModels) ? settings.freeModels : [];
+    // 勾选则加入，取消则移除。
+    const nextFreeModels = checked
+      ? [...new Set([...currentList, modelId])]
+      : currentList.filter((id) => id !== modelId);
+    // 标记忙碌状态。
+    setBusy("free");
+    // 提交 PATCH 并链式处理结果。
+    request("/api/model-tools", { method: "PATCH", body: JSON.stringify({ autoOptimizer: { freeModels: nextFreeModels } }) })
+      // 成功时同步本地设置并通知。
+      .then((payload) => {
+        // 合并服务端返回的免费模型列表。
+        setSettings((current) => ({ ...current, freeModels: payload.settings.freeModels }));
+        // 同步已保存快照。
+        setSavedSettings((current) => ({ ...current, freeModels: payload.settings.freeModels }));
+        // 成功提示。
+        notify("success", translate("Free model setting saved"));
+        // 静默刷新数据。
+        return load({ silent: true });
+      })
+      // 失败时提示错误。
+      .catch((error) => notify("error", error.message, translate("Save failed")))
+      // 无论结果如何都清除忙碌状态。
+      .finally(() => setBusy(""));
+  };
+
   // 适配器草稿读写。
   const capacityDraft = settings?.capacityAdapter || {};
   const adapterModels = (capability) => capacityDraft?.[capability]?.models || [];
@@ -1842,7 +1917,7 @@ export default function ModelToolsClient() {
           summary={`${probeCards.filter((model) => !model.disabled).length} ${translate("available models")}`}
         >
           {/* 操作栏置顶：进入页面即可开始/停止测试，不必滚到底部。 */}
-          <div className="mb-3 flex flex-wrap items-center gap-2">
+          <div className="sticky top-[60px] z-20 mb-3 flex flex-wrap items-center gap-2 rounded-lg bg-bg/95 px-2 py-2 backdrop-blur">
             <label
               className="flex items-center gap-2 text-[11px] text-text-muted"
               title={translate("Counts as evaluated when the latest text probe within 24 hours returned pass, fail, timeout or rate_limited; uncheck to re-test every enabled model.")}
@@ -1897,7 +1972,7 @@ export default function ModelToolsClient() {
             {(!evaluationTask || (evaluationTask.status !== "running" && evaluationTask.status !== "starting")) && latestBackgroundEvaluationRun && latestBackgroundEvaluationRun.status !== "running" ? (
               <span className="flex flex-wrap items-center gap-2 text-[11px] text-text-muted">
                 <span>{translate(RUN_STATUS[latestBackgroundEvaluationRun.status]?.label || latestBackgroundEvaluationRun.status)}: {latestBackgroundEvaluationRun.stats?.done ?? 0}/{latestBackgroundEvaluationRun.stats?.total ?? 0}</span>
-                {Array.isArray(latestBackgroundEvaluationRun.stats?.pending) && latestBackgroundEvaluationRun.stats.pending.length ? (
+                {isResumableRun(latestBackgroundEvaluationRun) ? (
                   <Button size="xs" variant="outline" onClick={() => resumeEvaluationRun(latestBackgroundEvaluationRun)}>
                     {translate("Continue unfinished models")} ({latestBackgroundEvaluationRun.stats.pending.length})
                   </Button>
@@ -1985,6 +2060,8 @@ export default function ModelToolsClient() {
                 const meta = probeStatusMeta(model.assessment?.status);
                 const busyMeta = busynessBadgeMeta(model.busyness);
                 const locked = model.disabled;
+                // 是否勾选为免费模型。
+                const free = (settings?.freeModels || []).includes(model.id);
                 const leaf = model.id.split("/").slice(1).join("/") || model.id;
                 return (
                   <label
@@ -2008,6 +2085,7 @@ export default function ModelToolsClient() {
                         {evaluating ? <span className="inline-flex shrink-0 items-center gap-1 rounded bg-brand-500/15 px-1.5 py-0.5 text-[10px] font-medium text-brand-500"><span className="size-1.5 animate-pulse rounded-full bg-brand-500" />{translate("Evaluating")}</span> : null}
                         {model.authorized ? <Badge>{translate("Authorized")}</Badge> : null}
                         {locked ? <Badge tone="neutral">{translate("Disabled")}</Badge> : null}
+                        {free ? <Badge tone="green">{translate("Free")}</Badge> : null}
                         <ScoreBadge score={model.compositeScore} evaluating={evaluating} title={translate("Composite score; click to edit composite, vision and audio")} onEdit={() => openScoreEditor(model.id, model.provider)} />
                       </span>
                       <span className="mt-0.5 flex flex-wrap items-center gap-1.5 text-[10px] text-text-muted">
@@ -2017,17 +2095,35 @@ export default function ModelToolsClient() {
                       </span>
                     </span>
                     {model.notRoutable ? null : (
-                      <button
-                        type="button"
-                        className="shrink-0 rounded border border-border px-1.5 py-0.5 text-[10px] text-text-muted hover:border-brand-500/50 hover:text-text-main"
-                        onClick={(event) => {
-                          event.preventDefault();
-                          event.stopPropagation();
-                          toggleModelDisabled(model);
-                        }}
-                      >
-                        {model.disabled ? translate("Enable") : translate("Disable")}
-                      </button>
+                      <span className="flex shrink-0 items-center gap-1">
+                        <span
+                          className="flex cursor-pointer items-center gap-1 text-[10px] text-text-muted"
+                          title={translate("Free model; higher priority in smart routing")}
+                          onClick={(event) => event.stopPropagation()}
+                        >
+                          <input
+                            type="checkbox"
+                            className="size-3 accent-emerald-600"
+                            checked={free}
+                            onChange={(event) => {
+                              event.stopPropagation();
+                              toggleFreeModel(model.id, event.target.checked);
+                            }}
+                          />
+                          <span>{translate("Free")}</span>
+                        </span>
+                        <button
+                          type="button"
+                          className="shrink-0 rounded border border-border px-1.5 py-0.5 text-[10px] text-text-muted hover:border-brand-500/50 hover:text-text-main"
+                          onClick={(event) => {
+                            event.preventDefault();
+                            event.stopPropagation();
+                            toggleModelDisabled(model);
+                          }}
+                        >
+                          {model.disabled ? translate("Enable") : translate("Disable")}
+                        </button>
+                      </span>
                     )}
                   </label>
                 );
@@ -2671,7 +2767,7 @@ function ReachabilityLogsPanel({ runs, busynessByModel = null, statusFilter, onS
                     </button>
                     {run.status === "running" ? <button type="button" className="text-text-main hover:underline" onClick={() => onPause(run)}>{translate("Pause")}</button> : null}
                     {run.status === "running" ? <button type="button" className="text-text-muted hover:text-text-main" onClick={() => onCancel(run)}>{translate("Cancel")}</button> : null}
-                    {run.status !== "running" && Array.isArray(run.stats?.pending) && run.stats.pending.length ? (
+                    {isResumableRun(run) ? (
                       <button type="button" className="text-brand-500 hover:underline disabled:opacity-40" disabled={Boolean(busy)} onClick={() => onResume(run)}>{translate("Continue unfinished models")}</button>
                     ) : null}
                     <button type="button" className="text-text-muted hover:text-red-500" onClick={() => onDelete(run.id)}>{translate("Delete log")}</button>
