@@ -46,6 +46,23 @@ describe("errorSignature", () => {
     expect(zh.signature).not.toBe(en.signature);
   });
 
+  it("候选模型 ID 的版本数字不参与归一化，避免 gpt-4 / gpt-5 签名碰撞", () => {
+    // 同一供应商下两个只差版本号的候选模型。
+    const candidates = ["p/gpt-4", "p/gpt-5", "p/claude-3-opus"];
+    const four = normalizeErrorSignature({ provider: "p", status: 404, rawText: "gpt-4 not found", candidates });
+    const five = normalizeErrorSignature({ provider: "p", status: 404, rawText: "gpt-5 not found", candidates });
+    // 模型段被保护后保留版本号，不再变成 gpt-<n>。
+    expect(four.normalizedText).toBe("gpt-4 not found");
+    expect(five.normalizedText).toBe("gpt-5 not found");
+    // 不同模型版本得到不同签名。
+    expect(four.signature).not.toBe(five.signature);
+    // claude-3-opus 同样保留版本数字。
+    const claude = normalizeErrorSignature({ provider: "p", status: 404, rawText: "claude-3-opus unavailable", candidates });
+    expect(claude.normalizedText).toBe("claude-3-opus unavailable");
+    // 未提供候选集时维持旧行为：数字仍是变量。
+    expect(normalizeErrorText("gpt-4 not found")).toBe("gpt-<n> not found");
+  });
+
   it("Retry-After 不进入签名，但提取为毫秒", () => {
     // 带 Retry-After 头的 429 事件。
     const result = normalizeErrorSignature({ provider: "loomy", status: 429, headers: { "Retry-After": "1800" }, rawText: "too many requests" });
