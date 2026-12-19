@@ -344,11 +344,24 @@ npx vitest run --reporter=default unit/optimizer-*.test.js unit/model-tools-*.te
 - `match.status` 为单个数字或数字字符串时归一为单元素数组再按数值比较；此前这类条件被静默忽略，规则会匹配所有状态码。
 - 测试：`optimizer-rule-engine.test.js` 新增 `status` 单数字/数字字符串用例。
 
-### 8.4 P2-12 保留待办
+### 8.4 P1-7 同优先级规则新规则优先 — `fb30b224`
+
+- `compareRules` 在置信度、命中数相同后改用 `createdAt` 降序，新规则不再被老规则长期压住。
+- 其余排序键（来源优先级 > 置信度 > 命中数）不变。
+- 测试：`optimizer-rule-engine.test.js` 的同来源排序用例改为高置信度 > 高命中数 > 更新创建。
+- P1-8 `busyBucket` 不做顺手修，单独评估。
+
+### 8.5 P1-12 规则引擎模块预加载 — `4074f05e`
+
+- `optimizerRuntime` 模块级缓存 `loadRuleEngineModule()` 的 Promise，`onResult` 复用它；加载失败时清空，允许后续重试。
+- 测试：`optimizer-rule-engine-loader.test.js` 断言两次调用返回同一个 Promise 实例，并解析出 `handleRuleEngineOutcome`。
+- 仅测试导出 `_getRuleEngineModulePromise`，业务代码不调用。
+
+### 8.6 P2-12 保留待办
 
 `bodyContains` 目前是 `includes` 子串匹配。改成词边界会改变中文、模型 ID、错误码的匹配行为，不属于零风险一行修，本轮不做；建议单独设计“精确词 / 子串”两种匹配模式。
 
-### 8.5 P1 分支验证
+### 8.7 P1 分支验证
 
 - 定向测试：58 文件 / 414 用例 / 406 通过 / 8 失败；失败用例名与基线逐项一致，见 §6.5。
 - `npm run check:open-sse` → PASS：白名单 37，实际差异 13（12 代码 + AGENTS 豁免）；P1 只改 `errorRouter.js`、`ruleMatcher.js`，均在白名单内。
