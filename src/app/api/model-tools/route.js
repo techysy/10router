@@ -90,6 +90,8 @@ export async function GET() {
       // 模型工具只读写这些字段，分析/规则配置仍归智能路由。
       shieldedProviders: autoOptimizer.shieldedProviders || [],
       modelScores: autoOptimizer.modelScores || {},
+      // 免费模型列表，供前端勾选状态回显。
+      freeModels: autoOptimizer.freeModels || [],
       comboMaxModelsPerProvider: autoOptimizer.comboMaxModelsPerProvider,
       comboMaxTotalModels: autoOptimizer.comboMaxTotalModels,
       // 组合授权范围用于候选范围提示。
@@ -139,6 +141,8 @@ export async function PATCH(request) {
     settings: {
       shieldedProviders: autoOptimizer.shieldedProviders || [],
       modelScores: autoOptimizer.modelScores || {},
+      // 免费模型列表，供前端勾选状态回显。
+      freeModels: autoOptimizer.freeModels || [],
       comboMaxModelsPerProvider: autoOptimizer.comboMaxModelsPerProvider,
       comboMaxTotalModels: autoOptimizer.comboMaxTotalModels,
       comboNames: autoOptimizer.comboNames || [],

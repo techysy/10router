@@ -130,6 +130,17 @@ describe("optimizer database", () => {
     expect(cleared.autoOptimizer.rateLimitBaseSeconds).toBe(45);
   });
 
+  it("免费模型列表可由局部更新持久化", async () => {
+    // 使用临时数据库的真实设置仓库。
+    const { getSettings, updateSettings } = await import("@/lib/db/repos/settingsRepo.js");
+    // 模拟模型工具勾选免费模型：只提交 freeModels 子字段。
+    const saved = await updateSettings({ autoOptimizer: { freeModels: ["p/a", "p/a", " p/b "] } });
+    // 返回值应保留规范化后的免费模型列表。
+    expect(saved.autoOptimizer.freeModels).toEqual(["p/a", "p/b"]);
+    // 重新读取确认已真正写入数据库。
+    expect((await getSettings()).autoOptimizer.freeModels).toEqual(["p/a", "p/b"]);
+  });
+
   it("导出再导入保留优化记录", async () => {
     // 初始化备份相关仓库。
     const dbModule = await import("@/lib/db/index.js");
