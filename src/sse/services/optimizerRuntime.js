@@ -161,12 +161,20 @@ export async function refreshOptimizerRuntime(options = {}) {
     const nowMs = Date.now();
     // 启动判定必须在覆盖 snapshot 之前完成：周期刷新不能重复恢复冷却。
     const isStartupRefresh = !state.snapshot.loadedAt;
-    const errorRules = (await ruleRepo.listActiveErrorRules().catch(() => [])).filter((rule) => !isExpiredRule(rule, nowMs));
+    // 规则查询失败时保留旧快照，不能用空数组覆盖（fail-open）；
+    // 只有查询成功且确实没有规则时才真正清空。
+    let errorRules = Array.isArray(state.snapshot.errorRules) ? state.snapshot.errorRules : [];
+    try {
+      errorRules = await ruleRepo.listActiveErrorRules();
+    } catch {
+      // 保留旧规则，等待下一次刷新重试。
+    }
+    const activeErrorRules = errorRules.filter((rule) => !isExpiredRule(rule, nowMs));
     const cooldownConfigs = await cooldownPolicy.listCooldownConfigs().catch(() => ({}));
     // 保存设置和快照。
     state.settings = settings;
     state.cooldownConfigs = cooldownConfigs || {};
-    state.snapshot = { actions, assessments, errorRules: Array.isArray(errorRules) ? errorRules : [], traffic: {}, loadedAt: Date.now() };
+    state.snapshot = { actions, assessments, errorRules: Array.isArray(activeErrorRules) ? activeErrorRules : [], traffic: {}, loadedAt: Date.now() };
     // 只在进程启动后的首次刷新恢复一次：每次刷新都恢复会把 expiresAt 反复延后，冷却永不结束。
     if (isStartupRefresh) restoreBlockingRuleCooldowns(state.snapshot.errorRules, nowMs);
     state.lastError = null;
