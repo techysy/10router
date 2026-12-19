@@ -52,6 +52,14 @@ export async function collectColdStartEvents(options = {}) {
   const maxBytes = Math.max(1024, Number(options.maxBytesPerFile) || 5 * 1024 * 1024);
   // 生成时间。
   const nowIso = options.nowIso || new Date().toISOString();
+  // 当前时间毫秒，用于计算窗口起点。
+  const nowMs = Date.parse(nowIso) || Date.now();
+  // 计算窗口时长（毫秒）：hours 优先，否则 days 天。
+  const windowMs = hours
+    ? Number(hours) * 60 * 60 * 1000
+    : Number(days) * 24 * 60 * 60 * 1000;
+  // 窗口起点毫秒。
+  const cutoffMs = nowMs - windowMs;
   // 收集日志文件名。
   let fileNames = [];
   try {
@@ -83,8 +91,30 @@ export async function collectColdStartEvents(options = {}) {
     // 收集实时事件。
     if (Array.isArray(liveParsed?.events)) events.push(...liveParsed.events);
   }
-  // 返回事件列表。
-  return events;
+  // 事件级时间窗口过滤：按 cutoffMs 丢弃过期事件和无时间戳事件。
+  // 之前只按文件数粗选，归档文件尾部可能混合几天前的旧行；无时间戳事件
+  // 因 explicitTimestampsOnly 已被置 null，没有参照基准，一并丢弃。
+  const filtered = events.filter((event) => {
+    // 无时间戳事件（含显式置 null 的）直接丢弃。
+    if (!event.timestamp) return false;
+    // 尝试解析时间戳。
+    const eventMs = Date.parse(event.timestamp);
+    // 解析失败或早于 cutoffMs 的事件丢弃。
+    if (!Number.isFinite(eventMs) || eventMs < cutoffMs) return false;
+    return true;
+  });
+  // 输出过滤日志，便于排查窗口是否生效。
+  if (filtered.length !== events.length) {
+    console.log(formatRuleEngineLine("COLLECT_EVENTS", {
+      total: events.length,
+      inWindow: filtered.length,
+      dropped: events.length - filtered.length,
+      window: hours ? `${hours}h` : `${days}d`,
+      cutoff: new Date(cutoffMs).toISOString(),
+    }));
+  }
+  // 返回时间窗口过滤后的事件列表。
+  return filtered;
 }
 
 // 按签名聚合事件：过滤范围、归一化签名、统计次数/时间跨度/样本/按天计数。
