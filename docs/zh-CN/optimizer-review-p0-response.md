@@ -280,6 +280,7 @@ npx vitest run --reporter=default unit/optimizer-*.test.js unit/model-tools-*.te
   - `optimizerActions` 增加 `cooldownScope`、`cooldownModel`；
   - `setRuleCooldownUntil` 同时持久化作用域与目标模型；
   - 新增 `restoreModelCooldown`，只写 `modelUntil`，绝不改 `expiresAt`；
+  - 幂等比较对象是 **model 级当前窗口** `previous.modelUntil[modelKey]`；`getProviderCooldownExpiresAt` 只读 `record.expiresAt`，不读 `modelUntil`，因此模型级恢复不会把 provider 整体剔除；
   - 恢复按 `cooldownScope` 分流：provider → provider 表，model → model 表；缺失作用域或缺失目标模型时跳过并输出 `COOLDOWN_SCOPE_UNKNOWN` / `COOLDOWN_MODEL_MISSING`，**不拿供应商级兜底**。
 - 测试：`optimizer-review-model-restore.test.js` 断言模型级只影响 model 表、同供应商其他模型仍可用、provider 级行为不变、无作用域历史规则跳过。
 
@@ -325,5 +326,11 @@ npx vitest run --reporter=default unit/optimizer-*.test.js unit/model-tools-*.te
 
 ### 7.8 P1 迭代
 - 分支：`fix/optimizer-review-p1`（基于本分支）。
+- §8.1 契约 1 `source` 不变式在 P1 分支（本分支无 §8，测试文件也只在 P1）：
+  - `result.source` 始终有值；
+  - `result.decision` 非空时，`result.source === result.decision.source`；
+  - `result.decision` 为空时，`result.source` 只能是 `none` 或 `failed_open`；
+  - 测试：P1 分支 `tests/unit/optimizer-decision-source.test.js`，rule / auto / none / failed_open 四类各一例并逐条断言上述不变式。
+- §8.2–§8.7（P1-11、P2-14、P1-7、P1-12、P2-12 待办、P1 验证）同样只在 P1 分支文档，P0 不含这些代码提交。
 - P2-12 `bodyContains` 子串边界不做顺手修：改词边界会影响中文关键词、模型 ID 与错误码，需单独设计匹配语义，保留待办。
 - 合并顺序：先 `fix/optimizer-review-p0`（确认 1/2/3 + 文档），再 `fix/optimizer-review-p1`（P1-2/P1-11/P2-14 + 文档 §8）。
