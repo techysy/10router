@@ -46,10 +46,10 @@ describe("重启恢复按冷却作用域分流", () => {
   it("模型级只写模型表且不剔除供应商，供应商级仍整组恢复", async () => {
     const repo = await import("@/lib/optimizer/ruleRepository.js");
     const { refreshOptimizerRuntime } = await import("@/sse/services/optimizerRuntime.js");
-    const { inspectModelRateLimits, listProviderRateLimits } = await import("open-sse/services/modelRateLimitCooldown.js");
+    const { inspectModelRateLimits, listProviderRateLimits, getProviderCooldownExpiresAt } = await import("open-sse/services/modelRateLimitCooldown.js");
     const now = Date.now();
     const until = now + 5 * MINUTE;
-    await seedRule(repo, {
+    const openaiRule = await seedRule(repo, {
       provider: "openai", signature: "openai|500|model", until,
       details: { scope: "model", model: "openai/gpt-4" },
     });
@@ -62,9 +62,11 @@ describe("重启恢复按冷却作用域分流", () => {
 
     await refreshOptimizerRuntime({ force: true });
 
-    // provider 表没有 openai 窗口，模型级恢复没有升级作用域。
+    // provider 表没有 openai 窗口，模型级恢复没有升级作用域；
+    // getProviderCooldownExpiresAt 只读 expiresAt，不会把 modelUntil 当 provider 窗口返回。
     const providerRecord = listProviderRateLimits({ now: Date.now() }).find((record) => record.provider === "openai");
     expect(providerRecord?.expiresAt || 0).toBe(0);
+    expect(getProviderCooldownExpiresAt("openai")).toBe(0);
     // 只有被点名的模型进入冷却，同供应商其他模型仍可用。
     const modelInspection = inspectModelRateLimits(["openai/gpt-4", "openai/gpt-4o"], { now: Date.now() });
     expect(modelInspection.available).toEqual(["openai/gpt-4o"]);
@@ -78,5 +80,19 @@ describe("重启恢复按冷却作用域分流", () => {
     const providerInspection = inspectModelRateLimits(["anthropic/claude-4", "anthropic/claude-4o"], { now: Date.now() });
     expect(providerInspection.available).toEqual([]);
     expect(providerInspection.cooling[0]).toMatchObject({ provider: "anthropic", scope: "provider" });
+
+    // 幂等比较用 model 级当前窗口：更早的规则截止时间不缩短，更晚的才延长。
+    await repo.setRuleCooldownUntil(openaiRule.ruleId, new Date(now + MINUTE).toISOString(), new Date().toISOString(), { scope: "model", model: "openai/gpt-4" });
+    await refreshOptimizerRuntime({ force: true });
+    expect(inspectModelRateLimits(["openai/gpt-4"], { now: Date.now() }).cooling[0]?.expiresAt).toBe(until);
+    // provider 窗口仍不受影响。
+    expect(getProviderCooldownExpiresAt("openai")).toBe(0);
+    const laterUntil = now + 10 * MINUTE;
+    await repo.setRuleCooldownUntil(openaiRule.ruleId, new Date(laterUntil).toISOString(), new Date().toISOString(), { scope: "model", model: "openai/gpt-4" });
+    await refreshOptimizerRuntime({ force: true });
+    expect(inspectModelRateLimits(["openai/gpt-4"], { now: Date.now() }).cooling[0]?.expiresAt).toBe(laterUntil);
+    // 其他供应商的 provider 窗口不被模型级恢复影响。
+    expect(getProviderCooldownExpiresAt("anthropic")).toBe(until);
+    expect(getProviderCooldownExpiresAt("openai")).toBe(0);
   }, 20000);
 });
