@@ -53,18 +53,25 @@ export function extractErrorText(body, rawText) {
 // 保护候选模型 ID 中的版本数字：gpt-4 / claude-3-opus 不能被 \b\d+\b 抹成 <n>。
 // 先替换成不含数字的占位符，变量归一化结束后再还原，避免不同模型签名碰撞。
 function protectModelTokens(value, candidates) {
-  // 只保护带数字的候选模型段，且按长度降序优先匹配更长的模型名。
-  const parts = [...new Set((Array.isArray(candidates) ? candidates : [])
-    .map((candidate) => candidateModelPart(candidate).toLowerCase())
-    .filter((part) => part.length >= 2 && /\d/.test(part)))]
-    .sort((left, right) => right.length - left.length);
+  // 同时保护完整候选 ID 与模型段；只处理带数字的候选。
+  const needles = [];
+  for (const candidate of Array.isArray(candidates) ? candidates : []) {
+    if (typeof candidate !== "string" || !candidate.trim()) continue;
+    const text = candidate.trim();
+    for (const needle of [text, candidateModelPart(text)]) {
+      if (needle.length >= 2 && /\d/.test(needle)) needles.push(needle.toLowerCase());
+    }
+  }
+  // 去重并按长度降序优先匹配更长的模型名。
+  const parts = [...new Set(needles)].sort((left, right) => right.length - left.length);
   // 记录占位符与原始模型段，供归一化后还原。
   const restored = [];
   let text = value;
   for (const part of parts) {
     // 占位符不包含数字，避免被后续纯数字正则再次替换。
     const marker = `\u0000model${"x".repeat(restored.length)}\u0000`;
-    const source = `(?<![A-Za-z0-9_.-])${escapeRegExp(part)}(?![A-Za-z0-9_.-])`;
+    // 边界包含 /：模型段不能在 provider/model 中跨段命中，完整候选 ID 仍可命中。
+    const source = `(?<![A-Za-z0-9_.\\/-])${escapeRegExp(part)}(?![A-Za-z0-9_.\\/-])`;
     // 未出现在文本中的候选不占用占位符。
     if (!new RegExp(source).test(text)) continue;
     text = text.replace(new RegExp(source, "g"), marker);
@@ -262,16 +269,25 @@ function matchCandidateInText(errorText, candidates) {
   const matches = [];
   // 遍历候选集，候选集顺序用于最终平局决胜。
   candidates.forEach((candidate, order) => {
+    // 统一清理候选文本。
+    const text = typeof candidate === "string" ? candidate.trim() : "";
+    // 空候选跳过。
+    if (!text) return;
     // 提取该候选的模型段。
-    const modelPart = candidateModelPart(candidate);
-    // 空模型段跳过。
-    if (!modelPart) return;
-    // 大小写不敏感地匹配模型段，并要求模型段两侧不是标识符字符，避免 "a" 命中 "rate" 这类误判。
-    const match = new RegExp(`(?<![A-Za-z0-9_.-])${escapeRegExp(modelPart)}(?![A-Za-z0-9_.-])`, "i").exec(errorText);
-    // 未命中不收集。
-    if (!match) return;
-    // 记录候选、模型段长度、出现位置与候选顺序。
-    matches.push({ candidate, partLength: modelPart.length, index: match.index, order });
+    const modelPart = candidateModelPart(text);
+    // 完整 ID 与模型段都尝试；完整 ID 更长，优先胜出。
+    const needles = new Set([modelPart]);
+    if (text.includes("/")) needles.add(text);
+    for (const needle of needles) {
+      // 空模型段跳过。
+      if (!needle) continue;
+      // 边界包含 /：模型段不能命中 provider/model 中的子串（P1-6）。
+      const match = new RegExp(`(?<![A-Za-z0-9_.\\/-])${escapeRegExp(needle)}(?![A-Za-z0-9_.\\/-])`, "i").exec(errorText);
+      // 未命中不收集。
+      if (!match) continue;
+      // 记录候选、匹配长度、出现位置与候选顺序。
+      matches.push({ candidate, partLength: needle.length, index: match.index, order });
+    }
   });
   // 无命中返回 null。
   if (!matches.length) return null;
@@ -335,8 +351,12 @@ export function normalizeErrorSignature(input = {}) {
   const statusCode = Number(input.status ?? input.statusCode) || 0;
   // 提取错误正文文本。
   const rawText = extractErrorText(input.body, input.rawText ?? input.rawLine);
+  // 候选集缺失时用当前 model 兜底，保证单模型请求也能保护版本数字。
+  const candidates = Array.isArray(input.candidates) && input.candidates.length
+    ? input.candidates
+    : (input.model ? [input.model] : []);
   // 归一化文本并剥离变量；候选模型 ID 中的版本数字会被保护。
-  const normalizedText = normalizeErrorText(rawText, input.candidates);
+  const normalizedText = normalizeErrorText(rawText, candidates);
   // 正文为空时用 unknown 占位，避免签名尾部为空造成歧义。
   const textPart = normalizedText || "unknown";
   // 组合签名键：provider|status|text。
@@ -385,6 +405,14 @@ export function autoClassifyError({ status, errorText = "", body = null } = {}) 
   // 排队型限流（isqueued/operation_in_progress/parallel_limit 等）：只做短退避，不按长限流冷却。
   if (/isqueued["'\s:]*true|queue\s*throttle|operation[\s_-]*in[\s_-]*progress|parallel_limit|排队(?:限流|中|等待)|in\s+queue/i.test(combined)) {
     return { category: "queue", action: "cooldown", reason: "auto:queue" };
+  }
+  // 网络传输错误：供应商整体不可达，换账号无效，应冷却整组供应商。
+  if (/econnreset|econnrefused|etimedout|socket\s*hang\s*up|connection\s*(?:reset|refused|closed)|fetch\s*failed|network\s*error/i.test(combined)) {
+    return { category: "transport", action: "cooldown", reason: "auto:transport" };
+  }
+  // 5xx：上游服务端整体错误，模板未覆盖时也要写冷却，避免继续打故障供应商。
+  if (status >= 500) {
+    return { category: "server_error", action: "cooldown", reason: "auto:server_error" };
   }
   // 模型不存在/下线：属于配置态问题，按长冷却并提示更换或禁用模型。
   if (status === 404 && /model.*(?:not\s*found|not\s*exist|does\s*not\s*exist|unavailable|gone|deleted)|no\s+such\s+model|模型.*(?:不存在|未找到|已下线|不可用)/i.test(combined)) {

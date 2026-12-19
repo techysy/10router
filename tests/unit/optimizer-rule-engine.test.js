@@ -6,8 +6,11 @@ import {
   extractRetryAfterMs,
   extractResetAtMs,
   extractAccountLockMs,
+  extractModelFromError,
 } from "@/lib/optimizer/errorSignature.js";
 import { matchRule, matchRules, resolveBestRule } from "@/lib/optimizer/ruleMatcher.js";
+import { evaluateRoutingError } from "open-sse/services/errorRouter.js";
+import { evaluateErrorEvent } from "@/lib/optimizer/ruleEngine.js";
 import { RULE_ENGINE_PREFIXES, formatRuleEngineLine, parseRuleEngineLine, shouldSampleRuleHit, resetRuleHitSampling, filterRuleEngineLogs } from "@/lib/optimizer/ruleEngineLog.js";
 import { parseConsoleLine } from "@/lib/optimizer/logParser.js";
 
@@ -61,6 +64,21 @@ describe("errorSignature", () => {
     expect(claude.normalizedText).toBe("claude-3-opus unavailable");
     // 未提供候选集时维持旧行为：数字仍是变量。
     expect(normalizeErrorText("gpt-4 not found")).toBe("gpt-<n> not found");
+  });
+
+  it("candidates 为空时用 input.model 兜底保护模型版本数字", () => {
+    // 单模型请求不再依赖调用方显式传 candidates。
+    const four = normalizeErrorSignature({ provider: "p", status: 404, model: "p/gpt-4", rawText: "gpt-4 not found" });
+    const five = normalizeErrorSignature({ provider: "p", status: 404, model: "p/gpt-5", rawText: "gpt-5 not found" });
+    expect(four.normalizedText).toBe("gpt-4 not found");
+    expect(four.signature).not.toBe(five.signature);
+  });
+
+  it("模型边界包含 /：llama-3 不跨段命中 meta-llama/llama-3", () => {
+    // 候选只有模型段时，不能把完整 ID 中的子串当成点名。
+    expect(extractModelFromError("meta-llama/llama-3 not found", null, ["llama-3"])).toBeNull();
+    // 完整候选 ID 仍可正常命中。
+    expect(extractModelFromError("meta-llama/llama-3 not found", null, ["meta-llama/llama-3"])).toBe("meta-llama/llama-3");
   });
 
   it("Retry-After 不进入签名，但提取为毫秒", () => {
@@ -222,6 +240,37 @@ describe("ruleMatcher", () => {
     const p95 = samples[Math.floor(samples.length * 0.95)];
     // 阈值 P95 < 1ms。
     expect(p95).toBeLessThan(1);
+  });
+});
+
+describe("模型版本保护的两条入口", () => {
+  const runtime = {
+    enabled: true,
+    rules: [{ ruleId: "r", provider: "p", category: "transient_not_found", action: "cooldown", matchJson: { status: [404], bodyContains: ["not found"] } }],
+    cooldownConfigs: {},
+  };
+
+  it("combo 入口：candidates 为空时用 model 兜底，gpt-4/gpt-5 签名不同", () => {
+    const four = evaluateRoutingError({ provider: "p", model: "p/gpt-4", status: 404, rawText: "gpt-4 not found", nowMs: 1000 }, runtime);
+    const five = evaluateRoutingError({ provider: "p", model: "p/gpt-5", status: 404, rawText: "gpt-5 not found", nowMs: 1000 }, runtime);
+    expect(four.normalized.normalizedText).toBe("gpt-4 not found");
+    expect(four.signature).not.toBe(five.signature);
+  });
+
+  it("combo 入口：候选 llama-3 不跨 / 命中 meta-llama/llama-3", () => {
+    const result = evaluateRoutingError({
+      provider: "p", model: "p/llama-3", status: 404,
+      rawText: "meta-llama/llama-3 not found", candidates: ["llama-3"], nowMs: 1000,
+    }, runtime);
+    expect(result.decision.scope).toBe("provider");
+    expect(result.decision.model).toBeNull();
+  });
+
+  it("evaluateErrorEvent 入口同样用 model 兜底保护版本数字", async () => {
+    const rule = { ruleId: "r", provider: "p", action: "observe", matchJson: { status: [404], bodyContains: ["gpt-4"] } };
+    const result = await evaluateErrorEvent({ provider: "p", model: "p/gpt-4", status: 404, rawText: "gpt-4 not found", rules: [rule], nowMs: 1000 });
+    expect(result.matched).toBe(true);
+    expect(result.normalized.normalizedText).toBe("gpt-4 not found");
   });
 });
 

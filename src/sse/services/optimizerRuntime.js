@@ -1,6 +1,7 @@
 // 优化器请求侧内存快照：后台刷新数据库，聊天热路径同步读取。
 import { applyOptimizerPolicy } from "open-sse/services/optimizerPolicy.js";
-import { inspectModelRateLimits, listProviderRateLimits, normalizeRateLimitProvider, restoreProviderCooldown } from "open-sse/services/modelRateLimitCooldown.js";
+import { getProviderCooldownExpiresAt, inspectModelRateLimits, listProviderRateLimits, normalizeRateLimitProvider, restoreProviderCooldown } from "open-sse/services/modelRateLimitCooldown.js";
+import { ACCOUNT_SCOPED_ERROR_CATEGORIES } from "open-sse/config/optimizerRules.js";
 import { beginTrace, finishTrace, record as recordTrace } from "open-sse/services/prefilterTrace.js";
 import { getModelLockKey, MODEL_LOCK_ALL } from "open-sse/services/accountFallback.js";
 import * as log from "../utils/logger.js";
@@ -14,6 +15,8 @@ if (!global._optimizerRuntimeState) {
   global._optimizerRuntimeState = {
     snapshot: { actions: [], assessments: [], errorRules: [], traffic: {}, loadedAt: 0 },
     cooldownConfigs: {},
+    // 规则查询成功并完成一次恢复后置 true；查询失败必须保持 false。
+    startupRestoreDone: false,
     refreshPromise: null,
     lastError: null,
     settings: null,
@@ -32,6 +35,7 @@ const state = global._optimizerRuntimeState;
 if (!state.ruleHits) state.ruleHits = {};
 if (!Array.isArray(state.snapshot.errorRules)) state.snapshot.errorRules = [];
 if (!state.cooldownConfigs || typeof state.cooldownConfigs !== "object") state.cooldownConfigs = {};
+if (typeof state.startupRestoreDone !== "boolean") state.startupRestoreDone = false;
 if (!(state.l2HealthCache instanceof Map)) state.l2HealthCache = new Map();
 if (!Number.isFinite(state.l2HealthCacheAt)) state.l2HealthCacheAt = 0;
 
@@ -127,10 +131,14 @@ function restoreBlockingRuleCooldowns(rules, nowMs) {
     // 读取规则记录的冷却截止时间；缺失或非法时跳过。
     const until = Date.parse(rule?.cooldownUntil || "");
     if (!Number.isFinite(until) || until <= nowMs) continue;
+    // 幂等增量恢复：只有规则截止时间晚于当前冷却表时才写，避免重复刷新延后窗口。
+    if (until <= getProviderCooldownExpiresAt(rule.provider)) continue;
     // 写入供应商级冷却；已有更晚窗口时只延长。
     restoreProviderCooldown(rule.provider, {
       expiresAt: until,
       category: rule.category,
+      // 规则阻断默认按供应商整体处理；账号级类别才允许保留兄弟账号。
+      scopeKind: ACCOUNT_SCOPED_COOLDOWN_CATEGORIES.has(String(rule.category || "").toLowerCase()) ? "account" : "provider",
       source: "rule_restore",
       ruleId: rule.ruleId || rule.id || null,
       now: nowMs,
@@ -159,13 +167,14 @@ export async function refreshOptimizerRuntime(options = {}) {
     // 读取活跃错误规则与冷却参数覆盖（失败时回退空集合，不阻塞运行时刷新）。
     // 过期规则即使尚未被调度归档，也不得进入请求路径。
     const nowMs = Date.now();
-    // 启动判定必须在覆盖 snapshot 之前完成：周期刷新不能重复恢复冷却。
-    const isStartupRefresh = !state.snapshot.loadedAt;
     // 规则查询失败时保留旧快照，不能用空数组覆盖（fail-open）；
     // 只有查询成功且确实没有规则时才真正清空。
     let errorRules = Array.isArray(state.snapshot.errorRules) ? state.snapshot.errorRules : [];
+    // 只有查询成功才允许恢复冷却；失败时 startupRestoreDone 保持 false，下一次刷新重试。
+    let rulesLoaded = false;
     try {
       errorRules = await ruleRepo.listActiveErrorRules();
+      rulesLoaded = true;
     } catch {
       // 保留旧规则，等待下一次刷新重试。
     }
@@ -175,8 +184,12 @@ export async function refreshOptimizerRuntime(options = {}) {
     state.settings = settings;
     state.cooldownConfigs = cooldownConfigs || {};
     state.snapshot = { actions, assessments, errorRules: Array.isArray(activeErrorRules) ? activeErrorRules : [], traffic: {}, loadedAt: Date.now() };
-    // 只在进程启动后的首次刷新恢复一次：每次刷新都恢复会把 expiresAt 反复延后，冷却永不结束。
-    if (isStartupRefresh) restoreBlockingRuleCooldowns(state.snapshot.errorRules, nowMs);
+    // 每次成功读取规则后做幂等增量恢复：只补写比当前冷却表更晚的规则截止时间，
+    // 连续刷新不会延长窗口；运行中新增的 cooldownUntil 也能在下次刷新恢复。
+    if (rulesLoaded) {
+      state.startupRestoreDone = true;
+      restoreBlockingRuleCooldowns(state.snapshot.errorRules, nowMs);
+    }
     state.lastError = null;
     return state.snapshot;
   }).catch((error) => {
@@ -314,10 +327,15 @@ export function formatAccountLockSegment(entries = [], nowMs) {
 
 // 供应商级冷却里，只有账号级信号允许保留兄弟账号候选：这些错误换账号可能恢复。
 // transport/server_error/model_missing 等代表供应商整体故障，换账号无效，必须整组剔除。
-const ACCOUNT_SCOPED_COOLDOWN_CATEGORIES = new Set(["short_rate_limit", "quota_exhausted", "account_disabled", "auth_or_forbidden", "no_credentials"]);
+const ACCOUNT_SCOPED_COOLDOWN_CATEGORIES = new Set(ACCOUNT_SCOPED_ERROR_CATEGORIES);
 
-// 判断一条供应商级冷却是否属于账号级信号；裸 429 没有 category 时按账号级处理。
+// 判断一条供应商级冷却是否属于账号级信号；显式 scopeKind 优先，类别仅作旧记录兜底。
 function isAccountScopedCooldown(record) {
+  // 显式作用域来源优先：写入方决定换账号是否有用。
+  const scopeKind = String(record?.lastScopeKind || "").toLowerCase();
+  if (scopeKind === "account") return true;
+  if (scopeKind === "provider") return false;
+  // 旧记录没有 scopeKind 时回退类别；裸 429 无类别按账号级处理。
   const category = String(record?.lastCategory || "").toLowerCase();
   return !category || ACCOUNT_SCOPED_COOLDOWN_CATEGORIES.has(category);
 }
@@ -395,6 +413,13 @@ function applyCooldown(result, candidates, context, settings, comboAllowed) {
   const coolingProviders = new Set(providerCooling.map((record) => record.provider));
   // 每个供应商只保留一条冷却记录，用于判断本次冷却的来源类别。
   const coolingByProvider = new Map(providerCooling.map((record) => [record.provider, record]));
+  // 作用域不一致告警：provider 级冷却却带账号级类别，说明写入方漏传 scopeKind。
+  for (const [provider, record] of coolingByProvider) {
+    const category = String(record?.lastCategory || "").toLowerCase();
+    if (record?.lastScope === "provider" && ACCOUNT_SCOPED_COOLDOWN_CATEGORIES.has(category)) {
+      log.warn("COOLDOWN_SCOPE_MISMATCH", `provider=${provider} category=${category} scopeKind=${record.lastScopeKind || "missing"}`);
+    }
+  }
   // 账号级 429/额度/停用不该升级成整供应商剔除：该供应商还有别的可用账号时，
   // 保留它的候选，让账号层去换号，而不是让整个供应商从请求里消失。
   // 传输/服务器错误换账号无效，即使有兄弟账号也整组剔除，避免 502 供应商被持续打。

@@ -1,5 +1,15 @@
 // 自动规则 TTL/衰减的唯一常量来源：宿主写入层与引擎错误路由共用，避免两处硬编码漂移。
 // 2026-12-18 用户明确授权新增本文件（REQ-04 / OPT-RE14 常量集中）。
+// 账号级错误类别：这些错误换账号可能恢复，供应商级冷却可保留兄弟账号候选。
+// transport / server_error / unknown / model_missing 等属于供应商整体故障，必须整组剔除。
+export const ACCOUNT_SCOPED_ERROR_CATEGORIES = Object.freeze([
+  "short_rate_limit",
+  "quota_exhausted",
+  "account_disabled",
+  "auth_or_forbidden",
+  "no_credentials",
+]);
+
 export const OPTIMIZER_RULE_TTL = Object.freeze({
   // 基础时间单位（毫秒）。
   hourMs: 60 * 60 * 1000,
