@@ -36,6 +36,18 @@ function runtimeFor(category, status) {
   };
 }
 
+// 不变式：result.source 始终有值；decision 非空时与 decision.source 一致；
+// decision 为空时只能是 none / failed_open。
+function expectSourceInvariant(result) {
+  expect(typeof result.source).toBe("string");
+  expect(result.source.length).toBeGreaterThan(0);
+  if (result.decision) {
+    expect(result.source).toBe(result.decision.source);
+  } else {
+    expect(["none", "failed_open"]).toContain(result.source);
+  }
+}
+
 describe("decision.source", () => {
   it("规则命中为 rule，自动分类为 auto，未命中为 none", async () => {
     const { evaluateRoutingError } = await import("open-sse/services/errorRouter.js");
@@ -46,6 +58,7 @@ describe("decision.source", () => {
     expect(ruleHit.matched).toBe(true);
     expect(ruleHit.decision.source).toBe("rule");
     expect(ruleHit.source).toBe("rule");
+    expectSourceInvariant(ruleHit);
     // 规则未命中、自动分类兜底。
     const auto = evaluateRoutingError({
       provider: "p", model: "p/a", status: 502, rawText: "socket hang up", nowMs: NOW,
@@ -54,12 +67,14 @@ describe("decision.source", () => {
     expect(auto.decision.source).toBe("auto");
     expect(auto.source).toBe("auto");
     expect(auto.decision.autoClassified).toBe(true);
+    expectSourceInvariant(auto);
     // 两者都未命中：决策为空，来源 none。
     const none = evaluateRoutingError({
       provider: "p", model: "p/a", status: 400, rawText: "invalid request", nowMs: NOW,
     }, { enabled: true, rules: [], cooldownConfigs: {} });
     expect(none.decision).toBeNull();
     expect(none.source).toBe("none");
+    expectSourceInvariant(none);
   });
 
   it("引擎异常时回调 result.source 为 failed_open", async () => {
@@ -71,6 +86,8 @@ describe("decision.source", () => {
     }, runtime);
     expect(result).toBeNull();
     expect(onResult).toHaveBeenCalledTimes(1);
-    expect(onResult.mock.calls[0][0].result.source).toBe("failed_open");
+    const failed = onResult.mock.calls[0][0].result;
+    expect(failed.source).toBe("failed_open");
+    expectSourceInvariant(failed);
   });
 });
