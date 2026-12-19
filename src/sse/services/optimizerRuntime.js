@@ -1,6 +1,6 @@
 // 优化器请求侧内存快照：后台刷新数据库，聊天热路径同步读取。
 import { applyOptimizerPolicy } from "open-sse/services/optimizerPolicy.js";
-import { getProviderCooldownExpiresAt, inspectModelRateLimits, listProviderRateLimits, normalizeRateLimitProvider, restoreProviderCooldown } from "open-sse/services/modelRateLimitCooldown.js";
+import { getProviderCooldownExpiresAt, inspectModelRateLimits, listProviderRateLimits, normalizeRateLimitProvider, restoreModelCooldown, restoreProviderCooldown } from "open-sse/services/modelRateLimitCooldown.js";
 import { ACCOUNT_SCOPED_ERROR_CATEGORIES } from "open-sse/config/optimizerRules.js";
 import { beginTrace, finishTrace, record as recordTrace } from "open-sse/services/prefilterTrace.js";
 import { getModelLockKey, MODEL_LOCK_ALL } from "open-sse/services/accountFallback.js";
@@ -131,6 +131,28 @@ function restoreBlockingRuleCooldowns(rules, nowMs) {
     // 读取规则记录的冷却截止时间；缺失或非法时跳过。
     const until = Date.parse(rule?.cooldownUntil || "");
     if (!Number.isFinite(until) || until <= nowMs) continue;
+    // 读取规则最近一次实际冷却的作用域；缺失时无法判断是否模型级，跳过并记录日志。
+    const scope = String(rule?.cooldownScope || "").toLowerCase();
+    if (scope !== "provider" && scope !== "model") {
+      log.warn("COOLDOWN_SCOPE_UNKNOWN", `provider=${rule.provider} ruleId=${rule.ruleId || rule.id || "unknown"}`);
+      continue;
+    }
+    // 模型级规则只写模型级冷却表，绝不升级为供应商级整组剔除。
+    if (scope === "model") {
+      // 缺少目标模型时无法重建 modelUntil 键，跳过而不是退回供应商级。
+      if (!rule.cooldownModel) {
+        log.warn("COOLDOWN_MODEL_MISSING", `provider=${rule.provider} ruleId=${rule.ruleId || rule.id || "unknown"}`);
+        continue;
+      }
+      restoreModelCooldown(rule.cooldownModel, {
+        provider: rule.provider,
+        expiresAt: until,
+        category: rule.category,
+        ruleId: rule.ruleId || rule.id || null,
+        now: nowMs,
+      });
+      continue;
+    }
     // 幂等增量恢复：只有规则截止时间晚于当前冷却表时才写，避免重复刷新延后窗口。
     if (until <= getProviderCooldownExpiresAt(rule.provider)) continue;
     // 写入供应商级冷却；已有更晚窗口时只延长。
