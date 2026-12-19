@@ -10,6 +10,26 @@ import { rankCandidatesByL2 } from "@/lib/optimizer/l2Ranking.js";
 // 繁忙度慢变量：记录限流/冷却信号并在成员成功时衰减。
 import { recordModelBusy, recordModelSuccess } from "@/lib/optimizer/modelBusyness.js";
 
+// 规则引擎模块预加载：高频错误下复用同一个 Promise，避免每次 onResult 都创建新 Promise。
+let ruleEngineModulePromise = null;
+
+function loadRuleEngineModule() {
+  // 首次调用才发起动态 import，后续复用。
+  if (!ruleEngineModulePromise) {
+    ruleEngineModulePromise = import("@/lib/optimizer/ruleEngine.js").catch((error) => {
+      // 加载失败时清空，允许后续请求重试。
+      ruleEngineModulePromise = null;
+      throw error;
+    });
+  }
+  return ruleEngineModulePromise;
+}
+
+// 仅供测试验证预加载 Promise 复用，业务代码不要调用。
+export function _getRuleEngineModulePromise() {
+  return loadRuleEngineModule();
+}
+
 // 使用 global 防止 Next.js 开发热重载产生多份状态。
 if (!global._optimizerRuntimeState) {
   global._optimizerRuntimeState = {
@@ -670,8 +690,8 @@ function buildRuleEngineRuntime(settings, context) {
           // 繁忙度记录失败忽略。
         }
       }
-      // 动态导入宿主规则引擎处理器，避免热路径静态依赖。
-      import("@/lib/optimizer/ruleEngine.js")
+      // 复用预加载的宿主规则引擎处理器，避免高频错误反复创建 Promise。
+      loadRuleEngineModule()
         .then((mod) => mod.handleRuleEngineOutcome(payload))
         .catch(() => null);
     },
