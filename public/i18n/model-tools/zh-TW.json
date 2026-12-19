@@ -274,5 +274,13 @@
   "Skip rate-limited providers": "跳過已限流的供應商",
   "Frequently busy": "經常繁忙",
   "Moderately busy": "偶發繁忙",
-  "Busyness: {count1h} rate limits in 1h, {count24h} in 24h; cooldown ratio {ratio}%": "繁忙度：近 1 小時限流 {count1h} 次，近 24 小時 {count24h} 次；冷卻佔比 {ratio}%"
+  "Busyness: {count1h} rate limits in 1h, {count24h} in 24h; cooldown ratio {ratio}%": "繁忙度：近 1 小時限流 {count1h} 次，近 24 小時 {count24h} 次；冷卻佔比 {ratio}%",
+  "Cooling down, {remaining}": "冷卻中，剩餘 {remaining}",
+  "{h}h {m}m left": "{h} 小時 {m} 分鐘",
+  "{m}m {s}s left": "{m} 分鐘 {s} 秒",
+  "; {count1h} in 1h, {count24h} in 24h": "；近 1 小時 {count1h} 次，近 24 小時 {count24h} 次",
+  "Busy dot legend": "繁忙標識說明",
+  "Busy dot": "繁忙標識",
+  "Frequently busy or cooling down": "經常繁忙或冷卻中",
+  "Shown as a top-right dot on each card": "顯示在每張卡片右上角"
 }

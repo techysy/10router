@@ -274,5 +274,13 @@
   "No routable models found; connect a provider or switch to manual selection": "没有可路由的模型；请先连接供应商或切换到手动选择",
   "Frequently busy": "经常繁忙",
   "Moderately busy": "偶发繁忙",
-  "Busyness: {count1h} rate limits in 1h, {count24h} in 24h; cooldown ratio {ratio}%": "繁忙度：近 1 小时限流 {count1h} 次，近 24 小时 {count24h} 次；冷却占比 {ratio}%"
+  "Busyness: {count1h} rate limits in 1h, {count24h} in 24h; cooldown ratio {ratio}%": "繁忙度：近 1 小时限流 {count1h} 次，近 24 小时 {count24h} 次；冷却占比 {ratio}%",
+  "Cooling down, {remaining}": "冷却中，剩余 {remaining}",
+  "{h}h {m}m left": "{h} 小时 {m} 分钟",
+  "{m}m {s}s left": "{m} 分钟 {s} 秒",
+  "; {count1h} in 1h, {count24h} in 24h": "；近 1 小时 {count1h} 次，近 24 小时 {count24h} 次",
+  "Busy dot legend": "繁忙标识说明",
+  "Busy dot": "繁忙标识",
+  "Frequently busy or cooling down": "经常繁忙或冷却中",
+  "Shown as a top-right dot on each card": "显示在每张卡片右上角"
 }

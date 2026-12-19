@@ -274,5 +274,13 @@
   "Skip rate-limited providers": "レート制限中のプロバイダーをスキップ",
   "Frequently busy": "頻繁に混雑",
   "Moderately busy": "やや混雑",
-  "Busyness: {count1h} rate limits in 1h, {count24h} in 24h; cooldown ratio {ratio}%": "混雑度：直近1時間のレート制限 {count1h} 回、直近24時間 {count24h} 回、クールダウン比率 {ratio}%"
+  "Busyness: {count1h} rate limits in 1h, {count24h} in 24h; cooldown ratio {ratio}%": "混雑度：直近1時間のレート制限 {count1h} 回、直近24時間 {count24h} 回、クールダウン比率 {ratio}%",
+  "Cooling down, {remaining}": "クールダウン中、残り {remaining}",
+  "{h}h {m}m left": "残り {h} 時間 {m} 分",
+  "{m}m {s}s left": "残り {m} 分 {s} 秒",
+  "; {count1h} in 1h, {count24h} in 24h": "、直近1時間 {count1h} 回、直近24時間 {count24h} 回",
+  "Busy dot legend": "混雑ドット凡例",
+  "Busy dot": "混雑ドット",
+  "Frequently busy or cooling down": "頻繁に混雑、またはクールダウン中",
+  "Shown as a top-right dot on each card": "各カード右上にドットで表示されます"
 }
