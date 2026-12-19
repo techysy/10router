@@ -46,7 +46,7 @@ export async function buildRuleDecision(rule, normalized, options = {}) {
   const action = rule.action || rule.type || "observe";
   const category = rule.category || "unknown";
   // 基础决策。
-  const decision = { action, category, ruleId: rule.ruleId, reason: "rule_matched", confidence: Number(rule.confidence) || 0 };
+  const decision = { action, category, ruleId: rule.ruleId, reason: "rule_matched", confidence: Number(rule.confidence) || 0, source: "rule" };
   // 只有 cooldown 动作计算冷却时长。
   if (action === "cooldown") {
     // 读取供应商+类别级冷却配置。
@@ -106,7 +106,7 @@ export async function evaluateErrorEvent(input = {}) {
       // 采样输出 ERROR_EVENT 日志。
       if (shouldSampleErrorEvent(normalized.signature, nowMs)) console.log(formatRuleEngineLine("ERROR_EVENT", baseLog));
       // 返回未命中结果。
-      return { matched: false, rule: null, decision: null, signature: normalized.signature, normalized, conflicts: [] };
+      return { matched: false, rule: null, decision: null, signature: normalized.signature, normalized, conflicts: [], source: "none" };
     }
     // 命中：计算动作决策。
     const decision = await buildRuleDecision(rule, normalized, { nowMs, attempt: input.attempt, cooldownConfig: input.cooldownConfig });
@@ -121,10 +121,10 @@ export async function evaluateErrorEvent(input = {}) {
       console.log(formatRuleEngineLine("ERROR_EVENT", { ...baseLog, ruleId: rule.ruleId, category: decision.category, confidence: decision.confidence }));
     }
     // 返回命中结果。
-    return { matched: true, rule, decision, signature: normalized.signature, normalized, conflicts };
+    return { matched: true, rule, decision, signature: normalized.signature, normalized, conflicts, source: "rule" };
   } catch (error) {
     // fail-open：规则引擎任何异常都不阻塞主路由。
-    return { matched: false, rule: null, decision: null, failedOpen: true, error: error?.message || String(error) };
+    return { matched: false, rule: null, decision: null, failedOpen: true, source: "failed_open", error: error?.message || String(error) };
   }
 }
 
@@ -152,8 +152,8 @@ export async function handleRuleEngineOutcome(payload = {}) {
       retryAfterMs: normalized.extracted.retryAfterMs || undefined,
       resetAtMs: normalized.extracted.resetAtMs || undefined,
     };
-    // 自动分类器兜底：引擎没有命中规则对象，但已产出 autoClassified 的冷却决策。
-    const autoDecision = !result.matched && result.decision?.autoClassified ? result.decision : null;
+    // 自动分类器兜底：引擎没有命中规则对象，但已产出 source=auto 的冷却决策。
+    const autoDecision = !result.matched && result.decision?.source === "auto" ? result.decision : null;
     // 自动分类命中：按命中语义记录日志与冷却，避免再入未知队列/AI 解析。
     if (autoDecision) {
       // 用 auto:<category> 作为虚拟 ruleId，便于日志与采样区分。
@@ -260,7 +260,7 @@ export async function handleRuleEngineOutcome(payload = {}) {
       statusCode: normalized.status,
       rawLine: input.rawText || input.rawLine || null,
       signature: normalized.signature,
-      matchedRuleId: result.rule?.ruleId || result.rule?.id || (result.decision?.autoClassified ? `auto:${result.decision.category || "unknown"}` : null),
+      matchedRuleId: result.rule?.ruleId || result.rule?.id || (result.decision?.source === "auto" ? `auto:${result.decision.category || "unknown"}` : null),
       category: result.decision?.category || null,
       confidence: result.decision?.confidence,
       extracted: normalized.extracted,
