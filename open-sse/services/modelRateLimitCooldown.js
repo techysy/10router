@@ -465,6 +465,8 @@ export function recordRuleCooldown(model, details = {}) {
     lastRecoveryMs: previous?.lastRecoveryMs || null,
     // 本次写入的作用域。
     lastScope: scope,
+    // 规则冷却连续失败次数：记录在写入前的值 +1，供下一次计算指数退避 attempt。
+    consecutiveFails: Math.max(0, Number(previous?.consecutiveFails) || 0) + 1,
     // 显式作用域来源：account 表示换账号可能恢复，provider 表示供应商整体故障。
     lastScopeKind: details.scopeKind === "account" || details.scopeKind === "provider" ? details.scopeKind : null,
     // 模型级冷却表。
@@ -547,6 +549,7 @@ export function recordModelRateLimitSuccess(model, details = {}) {
       lastCategory: null,
       lastStatus: 0,
       consecutive: 0,
+      consecutiveFails: 0,
       total: 0,
       cooldownMs: 0,
       expiresAt: 0,
@@ -573,6 +576,8 @@ export function recordModelRateLimitSuccess(model, details = {}) {
   const next = {
     ...previous,
     consecutive: stillCooling ? previous.consecutive || 0 : 0,
+    // 真正恢复后的成功清零规则退避次数；冷却中的在途成功保持原值。
+    consecutiveFails: stillCooling ? previous.consecutiveFails || 0 : 0,
     lastSuccessAt: currentTime,
     lastSuccessModel: model,
     lastRecoveryMs: recovered,
@@ -652,6 +657,15 @@ export function inspectModelRateLimits(models = [], options = {}) {
   const skippedModels = available.length || !fallbackAllowed ? cooling.flatMap((record) => record.models) : [];
   // 返回检查结果。
   return { enabled: true, policy, now: currentTime, available, cooling, allCooling, effectiveModels, skippedModels, earliestExpiresAt, fallbackAllowed };
+}
+
+// 读取某个供应商连续规则冷却失败次数；供错误路由计算指数退避 attempt。
+export function getProviderConsecutiveFails(provider) {
+  // 规范化供应商键；无法识别时返回 0。
+  const key = normalizeRateLimitProvider(provider);
+  if (!key) return 0;
+  // 只返回非负整数。
+  return Math.max(0, Math.floor(Number(getState().records.get(key)?.consecutiveFails) || 0));
 }
 
 // 读取某个供应商当前冷却记录的到期时间；无记录或已到期返回 0。
