@@ -172,7 +172,7 @@ export function evaluateRoutingError(input = {}, runtime = null) {
       // 通用 429 模板可能把账号停用/额度耗尽等错误归到短限流，自动分类更具体时用其类别计算冷却。
       const category = action === "cooldown" && auto && AUTO_OVERRIDE_CATEGORIES.has(auto.category) ? auto.category : (rule.category || "unknown");
       // 基础决策结构。
-      decision = { action, category, ruleId: rule.ruleId ?? rule.id ?? null, reason: action === "observe" && rule.action !== "observe" ? "request_scoped_400" : "rule_matched", confidence: Number(rule.confidence) || 0 };
+      decision = { action, category, ruleId: rule.ruleId ?? rule.id ?? null, reason: action === "observe" && rule.action !== "observe" ? "request_scoped_400" : "rule_matched", confidence: Number(rule.confidence) || 0, source: "rule" };
       // cooldown 动作按类别封顶与上游信号计算时长。
       if (action === "cooldown") {
         // 读取覆盖或默认冷却配置。
@@ -249,13 +249,15 @@ export function evaluateRoutingError(input = {}, runtime = null) {
           cooldownMs: computed.cooldownMs,
           scope,
           model: extractedModel,
+          // 新入口用 source 区分决策来源；autoClassified 保留给旧调用方。
+          source: "auto",
           autoClassified: true,
         };
       }
     }
     // 组装结果。matched=true 表示规则模板命中；autoClassified 兜底时 matched 仍为 false，
     // 但 decision 和 cooldown 有值——宿主 handleRuleEngineOutcome 已兼容 decision!=null 的情况。
-    const result = { matched: Boolean(rule), rule: rule || null, decision, signature: normalized.signature, normalized, conflicts, cooldown };
+    const result = { matched: Boolean(rule), rule: rule || null, decision, signature: normalized.signature, normalized, conflicts, cooldown, source: decision?.source || "none" };
     // 通知宿主记录命中/未知队列/日志/错误事件；回调异常不影响路由。
     if (typeof runtime.onResult === "function") {
       try {
@@ -270,7 +272,7 @@ export function evaluateRoutingError(input = {}, runtime = null) {
     // 读取/匹配异常也通知宿主一次未命中，让宿主可以立即异步解析；回调异常同样忽略。
     try {
       if (typeof runtime?.onResult === "function") {
-        runtime.onResult({ input, result: { matched: false, rule: null, decision: null, failedOpen: true, error: error?.message || String(error) } });
+        runtime.onResult({ input, result: { matched: false, rule: null, decision: null, failedOpen: true, source: "failed_open", error: error?.message || String(error) } });
       }
     } catch {
       // 宿主回调失败不影响 fail-open。
