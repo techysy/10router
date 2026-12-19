@@ -3,13 +3,11 @@ import path from "node:path";
 import { LEGACY_FILES, DB_DIR } from "./paths.js";
 import { TABLES, buildCreateTableSql, SCHEMA_VERSION } from "./schema.js";
 import { MIGRATIONS, latestVersion } from "./migrations/index.js";
-import { purgeRemovedProviderData } from "./migrations/017-remove-teleagent-data.js";
 import { purgeTeleaiData } from "./migrations/018-remove-teleai-data.js";
 import { getMetaSync, setMetaSync } from "./helpers/metaStore.js";
 import { makeBackupDir, backupFile, backupDbLite, pruneOldBackups } from "./backup.js";
 import { getAppVersion } from "./version.js";
 import { stringifyJson } from "./helpers/jsonCol.js";
-import { isRemovedProvider, isRemovedModel, stripRemovedModels } from "./helpers/teleagentResidue.js";
 import { encryptConnectionData } from "./crypto/credentialCipher.js";
 
 // Marker file: prevents re-importing legacy JSON when user wipes data.sqlite.
@@ -122,7 +120,7 @@ function importLegacyMain(adapter, data) {
     adapter.run(`INSERT INTO settings(id, data) VALUES(1, ?) ON CONFLICT(id) DO UPDATE SET data = excluded.data`, [stringifyJson(data.settings)]);
   }
 
-  importWithAssertion(adapter, "providerConnections", (data.providerConnections || []).filter((c) => !isRemovedProvider(c?.provider)), (c) => {
+  importWithAssertion(adapter, "providerConnections", data.providerConnections || [], (c) => {
     const { id, provider, authType, name, email, priority, isActive, createdAt, updatedAt, ...rest } = c;
     adapter.run(
       `INSERT OR REPLACE INTO providerConnections(id, provider, authType, name, email, priority, isActive, data, createdAt, updatedAt) VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
@@ -156,16 +154,14 @@ function importLegacyMain(adapter, data) {
   importWithAssertion(adapter, "combos", data.combos || [], (c) => {
     adapter.run(
       `INSERT OR REPLACE INTO combos(id, name, kind, models, createdAt, updatedAt) VALUES(?, ?, ?, ?, ?, ?)`,
-      [c.id, c.name, c.kind || null, stringifyJson(stripRemovedModels(c.models || [])), c.createdAt || new Date().toISOString(), c.updatedAt || new Date().toISOString()]
+      [c.id, c.name, c.kind || null, stringifyJson(c.models || []), c.createdAt || new Date().toISOString(), c.updatedAt || new Date().toISOString()]
     );
   }, (c) => ({ id: c.id ?? null, name: c.name ?? null }));
 
   for (const [alias, model] of Object.entries(data.modelAliases || {})) {
-    if (isRemovedModel(model)) continue;
     adapter.run(`INSERT OR REPLACE INTO kv(scope, key, value) VALUES('modelAliases', ?, ?)`, [alias, stringifyJson(model)]);
   }
   for (const m of data.customModels || []) {
-    if (isRemovedProvider(m?.providerAlias)) continue;
     const k = `${m.providerAlias}|${m.id}|${m.type || "llm"}`;
     adapter.run(`INSERT OR REPLACE INTO kv(scope, key, value) VALUES('customModels', ?, ?)`, [k, stringifyJson(m)]);
   }
@@ -173,7 +169,6 @@ function importLegacyMain(adapter, data) {
     adapter.run(`INSERT OR REPLACE INTO kv(scope, key, value) VALUES('mitmAlias', ?, ?)`, [tool, stringifyJson(mappings || {})]);
   }
   for (const [provider, models] of Object.entries(data.pricing || {})) {
-    if (isRemovedProvider(provider)) continue;
     adapter.run(`INSERT OR REPLACE INTO kv(scope, key, value) VALUES('pricing', ?, ?)`, [provider, stringifyJson(models || {})]);
   }
 }
@@ -207,7 +202,6 @@ function importLegacyUsage(adapter, data) {
 function importLegacyDisabled(adapter, data) {
   if (!data || typeof data.disabled !== "object") return;
   for (const [provider, ids] of Object.entries(data.disabled)) {
-    if (isRemovedProvider(provider)) continue;
     adapter.run(`INSERT OR REPLACE INTO kv(scope, key, value) VALUES('disabledModels', ?, ?)`, [provider, stringifyJson(ids || [])]);
   }
 }
@@ -281,9 +275,8 @@ export async function runMigrationOnce(adapter) {
         importLegacyUsage(adapter, legacyUsage);
         importLegacyDisabled(adapter, legacyDisabled);
         importLegacyDetails(adapter, legacyDetails);
-        // Legacy JSON may still carry teleagent / teleai rows — purge right after import,
-        // since migrations 017/018 already ran earlier and will not re-run.
-        purgeRemovedProviderData(adapter);
+        // Legacy JSON may still carry teleai rows — purge right after import,
+        // since migration 018 already ran earlier and will not re-run.
         purgeTeleaiData(adapter);
         setMetaSync(adapter, "appVersion", getAppVersion());
         setMetaSync(adapter, "backupSchemaVersion", SCHEMA_VERSION);

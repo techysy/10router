@@ -2,7 +2,7 @@ import { NextResponse } from "next/server";
 import { getDistinctProviders } from "@/lib/requestDetailsDb";
 import { getProviderNodes } from "@/lib/localDb";
 import { getAdapter } from "@/lib/db/driver";
-import { AI_PROVIDERS, getProviderByAlias, REMOVED_PROVIDER_DISPLAY_NAMES } from "@/shared/constants/providers";
+import { AI_PROVIDERS, getProviderByAlias } from "@/shared/constants/providers";
 
 /**
  * GET /api/usage/providers
@@ -41,10 +41,6 @@ export async function GET() {
         const providerConfig = getProviderByAlias(providerId) || AI_PROVIDERS[providerId];
         if (providerConfig?.name) {
           name = providerConfig.name;
-        } else if (REMOVED_PROVIDER_DISPLAY_NAMES[providerId]) {
-          // Removed provider with usage history — show the marked-off name
-          // instead of the raw id, so admins recognise it at a glance.
-          name = REMOVED_PROVIDER_DISPLAY_NAMES[providerId];
         }
       }
       return { id: providerId, name };

@@ -121,14 +121,6 @@ export const AUTH_METHODS = {
   cookie: { id: "cookie" },
 };
 
-// Display-name override for providers that were removed from the registry but
-// whose usage history still lives in the database — keeps the usage page from
-// showing bare lowercase ids like "teleagent". Keys match the former registry
-// id; values are the grayed-out display strings for the history-only rows.
-export const REMOVED_PROVIDER_DISPLAY_NAMES = {
-  teleagent: "TeleAgent（已移除）",
-};
-
 // Helper: Get provider by alias
 export function getProviderByAlias(alias) {
   for (const provider of Object.values(AI_PROVIDERS)) {

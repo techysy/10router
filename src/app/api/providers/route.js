@@ -88,11 +88,6 @@ export async function GET() {
       // key here cannot wipe the stored value on an edit roundtrip.
       const psd = { ...(c.providerSpecificData || {}) };
       delete psd.mimoPassToken;
-      // TeleAgent 已移除，但历史备份/残留行仍可能带着这三项秘密；无论
-      // provider 是什么都先剥掉，避免任何路径把它们回吐给前端。
-      delete psd.portalToken;
-      delete psd.operToken;
-      delete psd.gatewayApiKey;
       // Meoo rows carry two live secrets inside providerSpecificData: the
       // pasted control-plane API key and the resolved project service AK.
       // Neither may ride along to dashboard consumers (same reasoning as
