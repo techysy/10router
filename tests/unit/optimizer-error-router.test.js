@@ -43,7 +43,7 @@ describe("open-sse errorRouter.evaluateRoutingError", () => {
     clearProviderRateLimit("loomy");
   });
 
-  it("未命中规则时仅回调宿主，不写冷却", () => {
+  it("未命中规则且自动分类不识别时仅回调宿主，不写冷却", () => {
     // 清理历史冷却状态。
     clearProviderRateLimit("loomy");
     // 规则与错误不匹配。
@@ -54,8 +54,8 @@ describe("open-sse errorRouter.evaluateRoutingError", () => {
       cooldownConfigs: {},
       onResult,
     };
-    // 执行评估。
-    const result = engineEvaluate({ provider: "loomy", model: "loomy/a", status: 500, rawText: "new unknown error", nowMs: 2000000 }, runtime);
+    // 400 且文案无已知类别：自动分类返回 null，不写冷却（5xx 已由 auto:server_error 接管）。
+    const result = engineEvaluate({ provider: "loomy", model: "loomy/a", status: 400, rawText: "new unknown error", nowMs: 2000000 }, runtime);
     expect(result.matched).toBe(false);
     expect(onResult).toHaveBeenCalledWith(expect.objectContaining({ result: expect.objectContaining({ matched: false }) }));
     expect(listProviderRateLimits().some((item) => item.provider === "loomy")).toBe(false);

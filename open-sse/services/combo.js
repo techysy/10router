@@ -7,7 +7,7 @@ import { gateResponse } from "./sensitiveRetry.js";
 import { unavailableResponse, isTransportFault } from "../utils/error.js";
 import { isTransportCooling, recordTransportFailure, recordTransportSuccess, transportCoolingRemainingMs, resetComboBreaker, resetAllBreakers } from "./comboTransportBreaker.js";
 import { recordModelRateLimit, recordModelRateLimitSuccess, inspectModelRateLimits, buildRateLimitCoolingResponse, normalizeRateLimitProvider } from "./modelRateLimitCooldown.js";
-import { evaluateRoutingError, computeCooldownMs, getDefaultCooldownConfig } from "./errorRouter.js";
+import { evaluateRoutingError, computeCooldownMs, getDefaultCooldownConfig, scopeKindForCategory } from "./errorRouter.js";
 import { extractModelFromError, autoClassifyError } from "./errorSignature.js";
 import { record as recordPrefilter, finishTrace, updateLastAttempt } from "./prefilterTrace.js";
 import { getCapabilitiesForModel } from "../providers/capabilities.js";
@@ -738,6 +738,8 @@ export async function handleComboChat({ body, models, handleSingleModel, log, co
           backoffMultiplier: config.backoffMultiplier,
           errorText,
           scope: "provider",
+          // 业务错误类别决定换账号是否有用。
+          scopeKind: scopeKindForCategory(auto.category),
           dedupeMs: 5000,
           fallbackMs: computed.cooldownMs,
         });
@@ -937,6 +939,8 @@ export async function handleComboChat({ body, models, handleSingleModel, log, co
           errorText,
           // scope/model 由统一判定入口传入，调用点不自行判断。
           scope: extractedModel ? "model" : "provider",
+          // 上游 429 是账号级信号：同供应商其他账号可能仍然可用。
+          scopeKind: "account",
           model: extractedModel || undefined,
           // 账号层通常已为同一次 429 记过账：短时间内同模型同状态码不再重复计数。
           dedupeMs: 5000,
@@ -1302,6 +1306,8 @@ export async function handleFusionChat({ body, models, handleSingleModel, log, c
           body: panelBody,
           errorText: typeof panelText === "string" ? panelText : String(panelText || ""),
           scope: extractedModel ? "model" : "provider",
+          // 并发面板的 429 同样按账号级信号处理。
+          scopeKind: "account",
           model: extractedModel || undefined,
         });
       }
