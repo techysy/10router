@@ -94,7 +94,20 @@ git diff --name-only origin/main...HEAD -- open-sse
 5. 改了 provider registry / alias / OAuth URL 时，额外跑 `tests/__baseline__/verify-*.mjs` 与
    `node scripts/audit-capabilities.mjs --check`。
 
-## 3. 其它既有边界（长期有效，不因本次新增而放宽）
+## 3. 跑完门禁就地清理，不留垃圾
+
+门禁/测试/打包产物一律 `rmSync(force:true)` 物理删除，**不要**走回收站
+（`Remove-Item` 带 `RecycleOption`、资源管理器删除、`shell.Recycle` 都会进 `$Recycle.Bin`，
+本机 D 盘回收站已积到 21GB）：
+
+1. 每次门禁收尾跑 `npm run sweep:tmp`（清 `%TEMP%` 下 `10router-*` / `optimizer-*`
+   超过 6 小时的残留，这些是测试 `mkdtempSync` 没删掉的目录）；
+2. 收工或大改后跑 `npm run sweep:all`（额外清 `.next`、`.next-cli-build`、`desktop/dist*` 等
+   工作区构建产物，约 3.8GB，可再生）；
+3. 新增测试用 `mkdtempSync` 建目录时必须在 `afterEach`/`afterAll` 里 `rmSync(force:true)`，
+   别只依赖临时目录被系统回收。
+
+## 4. 其它既有边界（长期有效，不因本次新增而放宽）
 
 - 纯 JavaScript ESM，无 TypeScript；`@/*` → `src/*`。
 - `open-sse/config/` 是唯一常量来源，禁止在别处硬编码模型名、超时、上限。
