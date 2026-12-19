@@ -1013,6 +1013,8 @@ async function recordProviderCooldown({ provider, connectionId, model, status, e
       dedupeMs: 5000,
       // 作用域：同模型账号聚合只剔该模型，其余整组剔除。
       scope: modelScoped ? "model" : "provider",
+      // 账号锁信号属于账号级：同供应商其他账号可能仍然可用。
+      scopeKind: "account",
       // 模型级冷却时显式指定目标模型。
       model: modelScoped ? modelText : undefined,
     });
