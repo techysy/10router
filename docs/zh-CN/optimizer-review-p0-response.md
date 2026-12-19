@@ -12,7 +12,8 @@
 | 基线分支 | `local/optimizer-remove-teleagent-v1.8.8` |
 | 基线哈希 | `2933d76726aad57fe6590c6504002328fac63ce8` |
 | 修复分支 | `fix/optimizer-review-p0` |
-| 提交序列 | `e0e9bdbc` P0-1 → `35fcbd76` P0-2 → `f7d0760e` P0-3 → `51b1fcf4` P0-6 → `b04909b0` P0-7 → `89877b1a` P0-8 |
+| 提交序列（首轮） | `e0e9bdbc` P0-1 → `35fcbd76` P0-2 → `f7d0760e` P0-3 → `51b1fcf4` P0-6 → `b04909b0` P0-7 → `89877b1a` P0-8 |
+| 提交序列（第二轮） | `78063d84` 风险 1（P0-2×P0-6）→ `603c45b5` 风险 3（P0-7 兜底 + P1-6）→ `f291ede0` 风险 2（scopeKind）→ `acf9c892` P1-1 → `02ed1f69` P1-10 |
 
 P0-4 与 P0-5 经代码核对**不成立**，未产生代码提交；结论与证据见下表。
 
@@ -34,13 +35,14 @@ P0-4 与 P0-5 经代码核对**不成立**，未产生代码提交；结论与�
 - 影响：
   1. `restoreProviderCooldown` 取 `max(新窗口, 旧窗口)`，周期刷新会把 `expiresAt` 反复往后推，冷却可能永不结束；
   2. TTL 不是冷却时长：`transport` 规则 TTL 1h / 冷却 300s，`short_rate_limit` TTL 15m / 冷却 15m，`quota_exhausted` TTL 24h / 冷却 24h，恢复后会把短冷却放大。
-- 修复：
-  - `isStartupRefresh = !state.snapshot.loadedAt`，只在启动后首次刷新恢复一次（`L163/L179`）；
-  - 删除 `ruleBlockRemainingMs`，恢复只读规则 `cooldownUntil` 绝对时间（`L121-L139`）；
+- 修复（首轮 `35fcbd76`，第二轮风险 1 调整为 `78063d84`）：
+  - 删除 `ruleBlockRemainingMs`，恢复只读规则 `cooldownUntil` 绝对时间；
+  - `state.startupRestoreDone` 只在 `listActiveErrorRules` 成功时置 true；查询失败不恢复、不置位；
+  - 每次成功刷新做幂等增量恢复：仅当规则 `cooldownUntil` 晚于当前冷却表 `expiresAt` 时写入，连续刷新不延长；
   - 规则命中产生冷却后由 `handleRuleEngineOutcome` 回写 `cooldownUntil`（[ruleEngine.js](file:///workspace/10router-f67p9nzt/src/lib/optimizer/ruleEngine.js#L245-L248)），仓储新增 `setRuleCooldownUntil`（[ruleRepository.js](file:///workspace/10router-f67p9nzt/src/lib/optimizer/ruleRepository.js#L475-L486)）；
   - 历史规则没有 `cooldownUntil` 时跳过，不用 TTL 兜底；顺带补 `!rule.provider` 保护（评审 P2-16）。
-- 测试：[optimizer-review-cooldown-restore.test.js](file:///workspace/10router-f67p9nzt/tests/unit/optimizer-review-cooldown-restore.test.js)
-  覆盖「只按 cooldownUntil 恢复 / 无字段跳过 / 已到期跳过 / 周期刷新不重复恢复 / 命中回写」。
+- 测试：[optimizer-review-cooldown-restore.test.js](file:///workspace/10router-f67p9nzt/tests/unit/optimizer-review-cooldown-restore.test.js)、[optimizer-review-startup-restore-gate.test.js](file:///workspace/10router-f67p9nzt/tests/unit/optimizer-review-startup-restore-gate.test.js)
+  覆盖「只按 cooldownUntil 恢复 / 无字段跳过 / 已到期跳过 / 连续刷新不延长 / 运行中新增可恢复 / 查询失败不恢复 / 命中回写」。
 
 ### P0-3 `siblingProviders` 对 transport/server_error 也保留候选 — 确认（已修 `f7d0760e`）
 
@@ -48,9 +50,9 @@ P0-4 与 P0-5 经代码核对**不成立**，未产生代码提交；结论与�
 - 原代码：`siblingProviders = coolingProviders.filter(hasUsableSiblingAccount)`，对账号级 429 与供应商级 transport/server_error 一视同仁。
 - 影响：502 / `ECONNRESET` 供应商只要还有第二个账号就继续被请求，故障放大。
 - 冷却记录的实际字段：`recordRuleCooldown` / `recordModelRateLimit` 写入 `lastCategory`、`lastScope`（provider|model）与 `source`；`inspectModelRateLimits` 会把这些字段透出到 `inspection.cooling`。
-- 修复：新增 `ACCOUNT_SCOPED_COOLDOWN_CATEGORIES`（短限流/额度/账号停用/鉴权/凭据）与 `isAccountScopedCooldown`；只有账号级类别且 `hasUsableSiblingAccount` 为真才保留候选。`transport`、`server_error`、`unknown`、`model_missing` 等一律进 `prunedProviders`。裸 429 无 `category`（`lastCategory` 为空）按账号级处理。
+- 修复（首轮 `f7d0760e`，第二轮风险 2 升级为显式作用域 `f291ede0`）：新增 `ACCOUNT_SCOPED_ERROR_CATEGORIES` 与 `isAccountScopedCooldown`；冷却记录写入 `lastScopeKind`（account/provider），判断时优先读它，`lastCategory` 只作旧记录 fallback。只有账号级冷却且 `hasUsableSiblingAccount` 为真才保留候选；`transport`、`server_error`、`unknown`、`model_missing` 等一律进 `prunedProviders`。裸 429 无 category 仍按账号级处理。provider 级冷却却带账号级类别时输出 `COOLDOWN_SCOPE_MISMATCH` 告警。
 - 测试：[optimizer-sibling-scope.test.js](file:///workspace/10router-f67p9nzt/tests/unit/optimizer-sibling-scope.test.js)
-  transport / server_error 整组剔除；`short_rate_limit` 与裸 429 保留兄弟账号。
+  transport / server_error 整组剔除；`short_rate_limit` 与裸 429 保留兄弟账号；显式 provider/account 两个方向各一例。
 
 ### P0-4 `listActiveErrorRules` 是否过滤 pending_review — 不成立（无需改代码）
 
@@ -80,7 +82,7 @@ P0-4 与 P0-5 经代码核对**不成立**，未产生代码提交；结论与�
 - 位置：[errorSignature.js](file:///workspace/10router-f67p9nzt/open-sse/services/errorSignature.js#L55-L112)
 - 原代码：`normalizeErrorText` 末尾 `value.replace(/\b\d+\b/g, "<n>")`，`gpt-4 → gpt-<n>`、`claude-3-opus → claude-<n>-opus`；签名键为 `provider|status|normalizedText`。
 - 影响：`gpt-4 not found` 与 `gpt-5 not found` 得到同一签名，规则命中后无法区分模型；未知签名队列也会把不同模型合并。
-- 修复：归一化前把**候选集中带数字的模型段**替换成不含数字的占位符（`protectModelTokens`），变量归一化后还原；候选按长度降序保护。`normalizeErrorSignature` 把 `input.candidates` 传给 `normalizeErrorText`。未提供候选集时保持旧行为。
+- 修复（首轮 `b04909b0`，第二轮补兜底 `603c45b5`）：归一化前把候选集中带数字的模型段替换成不含数字的占位符（`protectModelTokens`），变量归一化后还原；`normalizeErrorSignature` 优先用 `input.candidates`，为空时用 `input.model` 单元素兜底，仍为空才保持旧行为。模型边界包含 `/`，完整候选 ID 与模型段分别匹配。
 - 测试：`tests/unit/optimizer-rule-engine.test.js` 新增 `gpt-4`/`gpt-5`/`claude-3-opus` 签名不碰撞用例，并锁定「无候选集仍归一为 `<n>`」。
 
 ### P0-8 `bodyContains` 只匹配归一化文本 — 确认（已修 `89877b1a`）
@@ -107,16 +109,16 @@ P0-4 与 P0-5 经代码核对**不成立**，未产生代码提交；结论与�
 
 | # | 结论 | 代码证据 / 说明 | 排期 |
 |---|---|---|---|
-| P1-1 `attempt` 来源缺失 | 确认 | `errorRouter.js:171,213` 用 `Number(input.attempt) \|\| 0`；`combo.js` 三处 `evaluateRoutingError`（704/949/1309）都不传 `attempt`，规则引擎路径的指数退避恒为 `baseMs`。429 直连路径另有 `recordModelRateLimit` 的 `consecutive` 退避，不受影响 | 待排期 |
+| P1-1 `attempt` 来源缺失 | 确认 → **已修** | `recordRuleCooldown` 现记录 `consecutiveFails`，`getProviderConsecutiveFails` 供 `errorRouter` 计算 attempt；显式 `input.attempt` 仍优先。quota 60→120→240s、transport 15→30→60s 已测（`acf9c892`） | 已闭环 |
 | P1-2 `matched` 语义混淆 | 确认 | `errorRouter.js:245` 仅 `Boolean(rule)`；自动分类时 `matched=false` 但 `decision` 非空（230-240）；`ruleEngine.js:156` 用 `autoClassified` 补判。建议引入 `source` 枚举 | 待排期 |
-| P1-3 `recordModelBusy` events 统计 | 不成立 | `modelBusyness.js:187-196` 无条件追加事件，`computeView` 直接按窗口计数（`:138-142`）；`source` 只影响 `probe` 增量（`:181`）。不存在「count1h 永远为 0」，文档表述需修正 | 仅文档 |
+| P1-3 `recordModelBusy` events 统计 | 不成立 | `modelBusyness.js:187-196` 无条件追加事件（transport / server_error / 限流都进 events），`computeView` 直接按窗口计数（`:138-142`）；`source` 只影响 `probe` 增量（`:181`）。不存在「count1h 永远为 0」，文档表述已在本轮修正 | 仅文档 |
 | P1-4 `listActiveErrorRules` 不含 decaying | 不成立 | WHERE 为 `status IN ('active','decaying')`（`ruleRepository.js:468`）；衰减后仍返回，见 `optimizer-rule-repository.test.js:221-227` | — |
 | P1-5 model ID 数据契约缺失 | 部分确认 | 代码实际统一为 `"provider/model"` 字符串：`splitCandidateModel`（`optimizerRuntime.js:208-215`）、`candidateModelPart`（`errorSignature.js:246-255`）；`candidates` 是字符串数组。缺的是文档契约，不是代码不一致 | 文档待办 |
-| P1-6 模型边界负字符集不含 `/` | 确认 | `errorSignature.js:270` 的 `[A-Za-z0-9_.-]` 不含 `/`，`meta-llama/llama-3` 中的 `llama-3` 会命中候选 `llama-3` | 待排期 |
+| P1-6 模型边界负字符集不含 `/` | 确认 → **已修** | 边界负字符集补 `/`，候选 `llama-3` 不再命中 `meta-llama/llama-3` 的子串；完整候选 ID 仍优先命中（`603c45b5`） | 已闭环 |
 | P1-7 同优先级老规则双重偏见 | 确认 | `ruleMatcher.js:112-117`：`hitCount` 降序后 `createdAt` 升序，新规则永远竞争不过老规则 | 待排期 |
 | P1-8 `busyBucket` 沉底过激 | 确认 | `l2Ranking.js:291,311-314`：`busyBucket` 是第一排序键，tier 4 高繁忙会排到 tier 0 正常模型之后 | 待排期 |
 | P1-9 `settings` 可能 undefined | 不成立 | `settingsRepo.getSettings()` 始终经过 `mergeWithDefaults`（`settingsRepo.js:505-524`）补齐 `autoOptimizer`；调度器只传 `getSettings().autoOptimizer`（`optimizerScheduler.js:25`） | — |
-| P1-10 自动分类缺 transport/server_error | 确认 | `autoClassifyError`（`errorSignature.js:356-412`）无 5xx / ECONNRESET 分支；`auto=null` 且无规则时不写冷却（`errorRouter.js:206-242`） | 待排期 |
+| P1-10 自动分类缺 transport/server_error | 确认 → **已修** | `autoClassifyError` 新增 transport（ECONNRESET/ECONNREFUSED/ETIMEDOUT/socket hang up 等）与 `status >= 500` 的 server_error；模板未覆盖时也会写冷却（`02ed1f69`） | 已闭环 |
 | P1-11 `failedOpen` 未单独处理 | 确认 | `errorRouter.js:260` 回传 `failedOpen:true`；`ruleEngine.js:181-217` 只按 `!matched` 入未知队列并触发 AI 解析，未区分引擎故障 | 待排期 |
 | P1-12 `onResult` 动态 import | 确认 | `optimizerRuntime.js:626-627` 每次回调 `import("@/lib/optimizer/ruleEngine.js")`；建议运行时初始化时预加载 | 待排期 |
 
@@ -128,6 +130,7 @@ P0-4 与 P0-5 经代码核对**不成立**，未产生代码提交；结论与�
 - 排序/组合解释：P2-5 `sortPenalty*` 消费点、P2-6 `cacheAffinity` 来源、P2-7 `rawHealth` 来源、P2-8 `effectiveTier` 公式、P2-9 topK 供应商多样性、P2-10 `body.functions`。
 - 错误路由细节：P2-11 `account_disabled` 判据、P2-12 `bodyContains` 子串边界、P2-13 `evaluateRoutingError` 输入契约、P2-14 `status` 数字兼容、P2-15 `refreshPromise` 并发覆盖、P2-17 `cooldown_expired` 场景。
 - 文档/可观测：P2-18 AI 缓存语义、P2-19 `scopeConfidence` 日志位置、P2-20 回放日志 schema、P2-21 出队阈值校准、P2-22 `authorized` 语义。
+- UI 文案：`model-tools.model.busyness.rateLimits1h`（“rate limits in 1h”）与实际统计口径不完全一致；按第二轮评审只列待办，不强行改 UI。
 
 ### 文档缺口（评审 §4 的 14 项）
 
@@ -163,15 +166,15 @@ npx vitest run --reporter=dot unit/optimizer-*.test.js unit/model-tools-*.test.j
 | 环境 | 文件 | 用例 | 通过 | 失败 |
 |---|---|---|---|---|
 | 基线 `2933d767`（不含新增测试） | 48 | 378 | 370 | 8 |
-| 修复分支 | 51 | 390 | 382 | 8 |
+| 修复分支（第二轮后） | 54 | 406 | 398 | 8 |
 
 失败文件两边完全一致，均为既有基线红，不是本次引入：
 
-- `optimizer-i18n-literals.test.js`（2）
-- `optimizer-panel.test.js`（5）
-- `optimizer-rule-repository.test.js > 归档后 7 天内禁止同 ruleKey 重新生成`（1；`archiveRule` 用 `ttl` 豁免 reason，和本次改动无关）
+- `optimizer-i18n-literals.test.js`：`中英文词条键集合一致`、`所有词条在中文资源中存在`
+- `optimizer-panel.test.js`：`渲染 5 个 Tab`、`默认展示模型组合 Tab`、`切换中英文后标题变化`、`渲染主排序表与实时排序表`、`RankingTable 显示 L1/L2 分与原始状态`
+- `optimizer-rule-repository.test.js`：`归档后 7 天内禁止同 ruleKey 重新生成`（`archiveRule` 用 `ttl` 豁免 reason，与本次改动无关）
 
-新增 12 个用例全部通过（P0-1 2 个、P0-2 3 个、P0-3 4 个、P0-6 2 个、P0-7 1 个、P0-8 1 个）。
+新增 28 个用例全部通过（首轮 12 个；第二轮新增 16 个：启动恢复门禁 1、P0-7 兜底 2 + 两条入口 3、scopeKind 2、P1-1 4、P1-10 4）。
 
 补充冷却集成测试：
 
@@ -184,13 +187,81 @@ npx vitest run --reporter=dot unit/provider-rate-limit-http.integration.test.js 
 
 ### 边界与 lint
 
-- `npm run check:open-sse` → **PASS**：`open-sse/` 仅白名单内 13 个文件差异（含本次 `errorSignature.js`、`ruleMatcher.js`），无越界。
-- `npx eslint` 对本次改动的 11 个源/测试文件 → 0 错误。
+- `npm run check:open-sse` → **PASS**：白名单共 37 个文件；`open-sse/` 实际差异为 **12 个白名单代码文件 + `AGENTS.md`（豁免）**，共 13 行输出，无越界。12 个代码文件：`optimizerRules.js`、`traeConfig.js`、`traeQuery.js`、`traeToolProtocol.js`、`combo.js`、`errorRouter.js`、`errorSignature.js`、`modelRateLimitCooldown.js`、`optimizerPolicy.js`、`optimizerProviderAliases.js`、`prefilterTrace.js`、`ruleMatcher.js`。
+- `npx eslint` 对两轮改动的 14 个源/测试文件 → 0 错误。
 
 ## 5. 给下一位评审的阅读顺序
 
-1. 先看 P0-2/P0-6 同一函数：`refreshOptimizerRuntime` 现在区分「启动首次刷新」与「周期刷新」，且规则查询失败不再清空快照。
-2. 再看 P0-3：`isAccountScopedCooldown` 依赖冷却记录的 `lastCategory`；如果后续给 `recordRuleCooldown` 增加显式 `reason/scopeKind`，这里应改为读显式字段，而不是继续猜 category。
-3. P0-7 的保护只在调用方传入 `candidates` 时生效；`combo.js` 的三处 `evaluateRoutingError` 已传 `candidates`，`evaluateErrorEvent` 若被新调用方使用需自行传。
+1. 先看 P0-2/P0-6 同一函数：`refreshOptimizerRuntime` 现在以 `startupRestoreDone` 记录「是否成功读取过规则」，查询失败既不置位也不恢复；每次成功刷新做幂等增量恢复，只写比当前冷却表更晚的 `cooldownUntil`。
+2. 再看 P0-3：`isAccountScopedCooldown` 优先读 `lastScopeKind`（account/provider），`lastCategory` 只作旧记录 fallback；`provider` 级冷却带账号级类别时会输出 `COOLDOWN_SCOPE_MISMATCH`，便于发现漏传 `scopeKind` 的写入方。
+3. P0-7 的保护有两层：调用方传 `candidates` 时保护候选模型段；未传时用 `input.model` 兜底。模型边界包含 `/`，`llama-3` 不会跨段命中 `meta-llama/llama-3`，完整候选 ID 仍可命中。
 4. P0-8 让 `bodyContains` 同时匹配原始文本；如果后续要限制敏感信息，应在写入规则时校验关键词，而不是退回只匹配归一化文本。
-5. P1 表中「不成立」的三项（P1-3/P1-4/P1-9）已给出代码位置，可直接复核，不需要再跑测试。
+5. P1 表中原「不成立」的三项（P1-3/P1-4/P1-9）可直接复核，不需要再跑测试；P1-1/P1-6/P1-10 已在第二轮闭环。
+
+## 6. 第二轮评审闭环
+
+### 6.1 风险 1：启动恢复与规则查询失败（P0-2 × P0-6）— 已修 `78063d84`
+
+- 原问题：`loadedAt` 在 `listActiveErrorRules` 的 catch 之后仍无条件赋值，首次查询失败也会被当成「已加载」；启动恢复与规则查询失败处理互相干扰。
+- 修复：
+  - 新增 `state.startupRestoreDone`，只在规则查询**成功**时置 true；
+  - 查询失败：保留旧快照、不恢复、不置 done，下一次刷新重试；
+  - 恢复改为幂等增量：每次成功刷新都可恢复，但仅当规则 `cooldownUntil` 晚于当前冷却表 `expiresAt` 时写入；
+  - `getProviderCooldownExpiresAt` 提供当前窗口，连续 refresh 不会延长，也不会重复缩短。
+- 测试：`optimizer-review-startup-restore-gate.test.js`（首次失败不恢复、第二次成功恢复）；`optimizer-review-cooldown-restore.test.js`（连续 refresh 不延长、运行中新增 cooldownUntil 下次恢复）。
+
+### 6.2 风险 2：显式冷却作用域（P0-3）— 已修 `f291ede0`
+
+- 原问题：`isAccountScopedCooldown` 只能根据 `lastCategory` 猜作用域，写入方无法表达「类别看起来像账号级、但本次应整组剔除」或反之。
+- 修复：
+  - `open-sse/config/optimizerRules.js` 新增唯一类别集合 `ACCOUNT_SCOPED_ERROR_CATEGORIES`；
+  - `recordRuleCooldown` / `recordModelRateLimit` / `restoreProviderCooldown` 记录 `lastScopeKind`；
+  - `errorRouter` 按类别映射，`combo` 的 429 与 `auth` 的账号锁显式传 `account`；
+  - 判断时 `scopeKind` 优先，`lastCategory` 仅兜底；
+  - `lastScope === "provider"` 且类别在账号级集合内时输出 `COOLDOWN_SCOPE_MISMATCH`。
+- 测试：`optimizer-sibling-scope.test.js` 两个方向——显式 provider 压过账号类别（假阳性，剔除 + 告警）、显式 account 压过 transport（假阴性，保留兄弟账号）。
+
+### 6.3 风险 3：签名模型版本保护与边界（P0-7 / P1-6）— 已修 `603c45b5`
+
+- 回退链：`candidates` → `input.model` → 旧行为（无候选时不保护）。
+- 边界补 `/`，完整候选 ID 与模型段分别匹配；`combo`（`evaluateRoutingError`）与 `evaluateErrorEvent` 两条入口均有回归。
+- 测试：`optimizer-rule-engine.test.js`（单模型兜底 gpt-4/gpt-5 签名不同、`meta-llama/llama-3` 边界、两条入口）。
+
+### 6.4 P1-1 / P1-10 提前修复
+
+| 项 | 提交 | 修复要点 | 测试 |
+|---|---|---|---|
+| P1-1 attempt 缺失 | `acf9c892` | `recordRuleCooldown` 写 `consecutiveFails`，`errorRouter` 未显式传 attempt 时读取；成功恢复清零 | quota 60→120→240s、transport 15→30→60s、显式 attempt 优先、成功清零 |
+| P1-10 自动分类缺 transport/server_error | `02ed1f69` | 新增 transport 正则与 `status >= 500`；排在 account/quota/queue 之后 | 直接分类 4 例、`evaluateRoutingError` 无规则兜底 2 例 |
+
+### 6.5 失败用例对比（基线与当前逐项同名）
+
+命令（两边相同）：
+
+```bash
+cd tests
+npx vitest run --reporter=default unit/optimizer-*.test.js unit/model-tools-*.test.js \
+  unit/model-scope-cooldown.test.js unit/combo-rate-limit-cooldown.test.js
+```
+
+| 失败文件 | 失败用例 | 基线 | 当前 | 与本次改动关系 |
+|---|---|---|---|---|
+| `optimizer-i18n-literals.test.js` | `中英文词条键集合一致` | 失败 | 失败 | 词条文件既有缺口 |
+| `optimizer-i18n-literals.test.js` | `所有词条在中文资源中存在` | 失败 | 失败 | 同上 |
+| `optimizer-panel.test.js` | `渲染 5 个 Tab` | 失败 | 失败 | 面板渲染既有缺口 |
+| `optimizer-panel.test.js` | `默认展示模型组合 Tab` | 失败 | 失败 | 同上 |
+| `optimizer-panel.test.js` | `切换中英文后标题变化` | 失败 | 失败 | 同上 |
+| `optimizer-panel.test.js` | `渲染主排序表与实时排序表` | 失败 | 失败 | 同上 |
+| `optimizer-panel.test.js` | `RankingTable 显示 L1/L2 分与原始状态` | 失败 | 失败 | 同上 |
+| `optimizer-rule-repository.test.js` | `归档后 7 天内禁止同 ruleKey 重新生成` | 失败 | 失败 | `archiveRule` 使用 `ttl` 豁免 reason，未改动 |
+
+### 6.6 白名单计数
+
+- 白名单：37 个文件。
+- 实际差异：12 个白名单代码文件 + `AGENTS.md`（豁免）= 13 行输出；无白名单外文件。
+- 第二轮新改的 `open-sse/` 文件：`optimizerRules.js`、`errorRouter.js`、`errorSignature.js`、`modelRateLimitCooldown.js`、`combo.js`，均在白名单内。
+
+### 6.7 第二轮未修项
+
+- UI 文案 `model-tools.model.busyness.rateLimits1h`（“rate limits in 1h”）与实际统计口径不完全一致，但改 UI 会牵动文案与 i18n，本轮按评审要求只列为 P2 待办。
+- P1-2/P1-7/P1-8/P1-11/P1-12 与 P2-1..P2-22 仍按首轮表格待排期；本轮未做零风险 P1 顺手修，避免扩大改动面。
