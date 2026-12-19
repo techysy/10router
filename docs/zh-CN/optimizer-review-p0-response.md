@@ -14,7 +14,7 @@
 | 修复分支 | `fix/optimizer-review-p0` |
 | 提交序列（首轮） | `e0e9bdbc` P0-1 → `35fcbd76` P0-2 → `f7d0760e` P0-3 → `51b1fcf4` P0-6 → `b04909b0` P0-7 → `89877b1a` P0-8 |
 | 提交序列（第二轮） | `78063d84` 风险 1（P0-2×P0-6）→ `603c45b5` 风险 3（P0-7 兜底 + P1-6）→ `f291ede0` 风险 2（scopeKind）→ `acf9c892` P1-1 → `02ed1f69` P1-10 |
-| 提交序列（第三轮确认） | `fc04aa4c` 确认 1（冷却作用域分流）→ `88eb30d9` 确认 2（lastScopeKind）→ `33b26d0e` 确认 3（同窗口不累加） |
+| 提交序列（第三轮确认） | `fc04aa4c` 确认 1（冷却作用域分流）→ `88eb30d9` 确认 2（lastScopeKind）→ `33b26d0e` 确认 3（同窗口不累加）→ `4d7cd187` 第三轮确认文档 |
 
 P0-4 与 P0-5 经代码核对**不成立**，未产生代码提交；结论与证据见下表。
 
@@ -129,7 +129,7 @@ P0-4 与 P0-5 经代码核对**不成立**，未产生代码提交；结论与�
 
 - 可访问性/视觉：P2-1 `BusyDot aria-hidden`、P2-2 命中区域、P2-3 硬编码颜色、P2-4 `aria-label` 覆盖图例。
 - 排序/组合解释：P2-5 `sortPenalty*` 消费点、P2-6 `cacheAffinity` 来源、P2-7 `rawHealth` 来源、P2-8 `effectiveTier` 公式、P2-9 topK 供应商多样性、P2-10 `body.functions`。
-- 错误路由细节：P2-11 `account_disabled` 判据、P2-12 `bodyContains` 子串边界（**待办**：改成词边界会影响中文与模型 ID，不做顺手修）、P2-13 `evaluateRoutingError` 输入契约、P2-14 `status` 数字兼容（**已修**，P1 分支单独提交）、P2-15 `refreshPromise` 并发覆盖、P2-17 `cooldown_expired` 场景。
+- 错误路由细节：P2-11 `account_disabled` 判据、P2-12 `bodyContains` 子串边界（**待办**：改成词边界会影响中文与模型 ID，不做顺手修）、P2-13 `evaluateRoutingError` 输入契约、P2-14 `status` 数字兼容（**已修**，P1 分支单独提交；显式 `status: 0` 是合法状态码，不作通配，通配请省略 `status` 或传空数组）、P2-15 `refreshPromise` 并发覆盖、P2-17 `cooldown_expired` 场景。
 - 文档/可观测：P2-18 AI 缓存语义、P2-19 `scopeConfidence` 日志位置、P2-20 回放日志 schema、P2-21 出队阈值校准、P2-22 `authorized` 语义。
 - UI 文案：`model-tools.model.busyness.rateLimits1h`（“rate limits in 1h”）与实际统计口径不完全一致；按第二轮评审只列待办，不强行改 UI。
 
@@ -169,7 +169,7 @@ npx vitest run --reporter=dot unit/optimizer-*.test.js unit/model-tools-*.test.j
 | 基线 `2933d767`（不含新增测试） | 48 | 378 | 370 | 8 |
 | 修复分支（第三轮后） | 58 | 414 | 406 | 8 |
 
-失败文件与用例名两边逐项一致，均为既有基线红，不是本次引入：
+失败文件与用例名两边逐项一致（用例名以 §6.5 为准，若测试改名以最新实际名称为准），均为既有基线红，不是本次引入：
 
 - `optimizer-i18n-literals.test.js`：`literals 相对 v1.8.7 只新增公共文案 key`、`优化器组件通过 translate 引用的静态 key 在 zh-CN 源词典中存在`
 - `optimizer-panel.test.js`：`保存设置发出 PATCH 并显示成功反馈`、`没有旧规则时不渲染空策略卡，也没有手动新增入口`、`旧手动策略只读：可停用和删除，随设置整体保存`、`规则卡片展示观察语义与路由命中证据`、`供应商策略卡片默认展开，手动收起后保存刷新不会被重置`
@@ -256,7 +256,7 @@ npx vitest run --reporter=default unit/optimizer-*.test.js unit/model-tools-*.te
 | `optimizer-panel.test.js` | `供应商策略卡片默认展开，手动收起后保存刷新不会被重置` | 失败 | 失败 | 同上 |
 | `optimizer-rule-repository.test.js` | `归档后 7 天内禁止同 ruleKey 重新生成，超过后允许` | 失败 | 失败 | `archiveRule` 使用 `ttl` 豁免 reason，未改动 |
 
-计数说明：第三轮评审提到的“rule-repository 8 个红”与实际不符。该文件在基线与当前均只有 **1 个**失败用例；8 是三条文件（2 + 5 + 1）的失败总数。
+计数说明：8 是三条文件失败数之和（i18n 2 + panel 5 + rule-repository 1），rule-repository 本身只有 1 个失败用例；基线与当前一致。
 
 ### 6.6 白名单计数
 
@@ -310,9 +310,20 @@ npx vitest run --reporter=default unit/optimizer-*.test.js unit/model-tools-*.te
 - 不写回规则表：现有回写路径只记录 `cooldownUntil/cooldownScope/cooldownModel`，没有安全的失败计数列；强行复用会把“重启恢复”与“退避状态”耦合，风险大于收益。本轮只记录为已知限制。
 - 规则表已有 `cooldownUntil` 恢复，所以重启不会丢冷却窗口，只会丢退避进度。
 
-### 7.6 P1 迭代
+### 7.6 第四轮契约 2 核查：不存在作用域升级（测试提交 `d5949a23`）
 
+- `restoreModelCooldown` 的幂等比较读的是 `previous.modelUntil[modelKey]`，即 **model 级**当前窗口，没有复用 provider 的 `getProviderCooldownExpiresAt`。
+- `modelUntil` 存在 provider 冷却记录的字段里；`getProviderCooldownExpiresAt` 只返回 `record.expiresAt`，不会把 `modelUntil` 当成 provider 窗口，因此不会间接剔除整个供应商。
+- 回归测试锁定：只有 `modelUntil` 时 provider 到期时间为 0、同供应商其他模型可用；规则截止时间早于 model 窗口不缩短、晚于才延长；其他供应商 provider 窗口不受影响。
+- 结论：不是误读，代码无需修改。
+
+### 7.7 告警去重（`ed8f95b2`）
+
+- `COOLDOWN_SCOPE_UNKNOWN` / `COOLDOWN_MODEL_MISSING` 改为按 `ruleId`（缺失时 `provider|category`）去重，同一规则只报一次。
+- 规则补上作用域后清除告警状态；后续再次缺失可重新告警。
+- 测试覆盖连续 refresh 只报一次、补齐后清除、再次缺失重报。
+
+### 7.8 P1 迭代
 - 分支：`fix/optimizer-review-p1`（基于本分支）。
-- P1-2 `decision.source`、P1-11 `failedOpen` 不入未知队列、P2-14 `status` 数字兼容已在该分支实现；提交与测试见该分支文档 §8（rebase 后哈希以该分支为准）。
 - P2-12 `bodyContains` 子串边界不做顺手修：改词边界会影响中文关键词、模型 ID 与错误码，需单独设计匹配语义，保留待办。
 - 合并顺序：先 `fix/optimizer-review-p0`（确认 1/2/3 + 文档），再 `fix/optimizer-review-p1`（P1-2/P1-11/P2-14 + 文档 §8）。
