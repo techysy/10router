@@ -15,6 +15,7 @@
 | 提交序列（首轮） | `e0e9bdbc` P0-1 → `35fcbd76` P0-2 → `f7d0760e` P0-3 → `51b1fcf4` P0-6 → `b04909b0` P0-7 → `89877b1a` P0-8 |
 | 提交序列（第二轮） | `78063d84` 风险 1（P0-2×P0-6）→ `603c45b5` 风险 3（P0-7 兜底 + P1-6）→ `f291ede0` 风险 2（scopeKind）→ `acf9c892` P1-1 → `02ed1f69` P1-10 |
 | 提交序列（第三轮确认） | `fc04aa4c` 确认 1（冷却作用域分流）→ `88eb30d9` 确认 2（lastScopeKind）→ `33b26d0e` 确认 3（同窗口不累加）→ `4d7cd187` 第三轮确认文档 |
+| 提交序列（第四轮确认） | `d5949a23` 契约 2 回归测试 → `ed8f95b2` 作用域告警去重 → `66a3ffa8` 文档对账 |
 
 P0-4 与 P0-5 经代码核对**不成立**，未产生代码提交；结论与证据见下表。
 
@@ -167,7 +168,8 @@ npx vitest run --reporter=dot unit/optimizer-*.test.js unit/model-tools-*.test.j
 | 环境 | 文件 | 用例 | 通过 | 失败 |
 |---|---|---|---|---|
 | 基线 `2933d767`（不含新增测试） | 48 | 378 | 370 | 8 |
-| 修复分支（第三轮后） | 58 | 414 | 406 | 8 |
+| P0 分支（不含 P1 测试） | 58 | 414 | 406 | 8 |
+| P1 分支（含 P1 测试） | 59 | 415 | 407 | 8 |
 
 失败文件与用例名两边逐项一致（用例名以 §6.5 为准，若测试改名以最新实际名称为准），均为既有基线红，不是本次引入：
 
@@ -326,11 +328,12 @@ npx vitest run --reporter=default unit/optimizer-*.test.js unit/model-tools-*.te
 
 ### 7.8 P1 迭代
 - 分支：`fix/optimizer-review-p1`（基于本分支）。
-- §8.1 契约 1 `source` 不变式在 P1 分支（本分支无 §8，测试文件也只在 P1）：
+- §8.1 契约 1 `source` 不变式：P0 分支在本节给出摘要，P1 分支详见 §8.1；测试文件只在 P1。
   - `result.source` 始终有值；
   - `result.decision` 非空时，`result.source === result.decision.source`；
   - `result.decision` 为空时，`result.source` 只能是 `none` 或 `failed_open`；
   - 测试：P1 分支 `tests/unit/optimizer-decision-source.test.js`，rule / auto / none / failed_open 四类各一例并逐条断言上述不变式。
-- §8.2–§8.7（P1-11、P2-14、P1-7、P1-12、P2-12 待办、P1 验证）同样只在 P1 分支文档，P0 不含这些代码提交。
+- §8.2–§8.7（P1-11、P2-14、P1-7、P1-12、P2-12 待办、P1 验证）只在 P1 分支文档，P0 不含这些代码提交。
+- 定向测试计数：P0 分支 58 文件 / 414 用例 / 406 通过 / 8 失败；P1 分支新增 loader 用例后为 59 / 415 / 407 / 8。
 - P2-12 `bodyContains` 子串边界不做顺手修：改词边界会影响中文关键词、模型 ID 与错误码，需单独设计匹配语义，保留待办。
 - 合并顺序：先 `fix/optimizer-review-p0`（确认 1/2/3 + 文档），再 `fix/optimizer-review-p1`（P1-2/P1-11/P2-14 + 文档 §8）。
