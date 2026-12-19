@@ -1,6 +1,6 @@
 # 10Router 智能路由与模型工具评审回应（P0 修复 / P1 对账 / P2 待办）
 
-> 评审输入：外部《评审意见：10Router 智能路由与模型工具》（P0-1..P0-8、P1-1..P1-12、P2-1..P2-22、文档缺口 14 项）。
+> 评审输入：外部《评审意见：10Router 智能路由与模型工具》（P0-1..P0-8、P1-1..P1-12、P2-1..P2-22、文档缺口 14 项），以及第二轮、第三轮补充评审。
 > 对账基线：`local/optimizer-remove-teleagent-v1.8.8` @ `2933d76726aad57fe6590c6504002328fac63ce8`（2026-12-19 16:25 +0800，当前最新 `local/*`）。
 > 修复分支：`fix/optimizer-review-p0`（从上述基线切出，未动 `main`，未创建 `trae/*`，未 merge/cherry-pick 上游）。
 > 判定口径：**确认**（代码确实有问题）/ **部分确认**（方向对但描述或范围有偏差）/ **不成立**（当前代码已正确或文档误读）。
@@ -14,6 +14,7 @@
 | 修复分支 | `fix/optimizer-review-p0` |
 | 提交序列（首轮） | `e0e9bdbc` P0-1 → `35fcbd76` P0-2 → `f7d0760e` P0-3 → `51b1fcf4` P0-6 → `b04909b0` P0-7 → `89877b1a` P0-8 |
 | 提交序列（第二轮） | `78063d84` 风险 1（P0-2×P0-6）→ `603c45b5` 风险 3（P0-7 兜底 + P1-6）→ `f291ede0` 风险 2（scopeKind）→ `acf9c892` P1-1 → `02ed1f69` P1-10 |
+| 提交序列（第三轮确认） | `fc04aa4c` 确认 1（冷却作用域分流）→ `88eb30d9` 确认 2（lastScopeKind）→ `33b26d0e` 确认 3（同窗口不累加） |
 
 P0-4 与 P0-5 经代码核对**不成立**，未产生代码提交；结论与证据见下表。
 
@@ -110,7 +111,7 @@ P0-4 与 P0-5 经代码核对**不成立**，未产生代码提交；结论与�
 | # | 结论 | 代码证据 / 说明 | 排期 |
 |---|---|---|---|
 | P1-1 `attempt` 来源缺失 | 确认 → **已修** | `recordRuleCooldown` 现记录 `consecutiveFails`，`getProviderConsecutiveFails` 供 `errorRouter` 计算 attempt；显式 `input.attempt` 仍优先。quota 60→120→240s、transport 15→30→60s 已测（`acf9c892`） | 已闭环 |
-| P1-2 `matched` 语义混淆 | 确认 | `errorRouter.js:245` 仅 `Boolean(rule)`；自动分类时 `matched=false` 但 `decision` 非空（230-240）；`ruleEngine.js:156` 用 `autoClassified` 补判。建议引入 `source` 枚举 | 待排期 |
+| P1-2 `matched` 语义混淆 | 确认 → **已修（P1 分支）** | `decision.source` 取值 rule/auto，结果级补充 none/failed_open；`matched` 与 `autoClassified` 保留兼容；`ruleEngine` 补判改用 source（见 §8） | 已闭环 |
 | P1-3 `recordModelBusy` events 统计 | 不成立 | `modelBusyness.js:187-196` 无条件追加事件（transport / server_error / 限流都进 events），`computeView` 直接按窗口计数（`:138-142`）；`source` 只影响 `probe` 增量（`:181`）。不存在「count1h 永远为 0」，文档表述已在本轮修正 | 仅文档 |
 | P1-4 `listActiveErrorRules` 不含 decaying | 不成立 | WHERE 为 `status IN ('active','decaying')`（`ruleRepository.js:468`）；衰减后仍返回，见 `optimizer-rule-repository.test.js:221-227` | — |
 | P1-5 model ID 数据契约缺失 | 部分确认 | 代码实际统一为 `"provider/model"` 字符串：`splitCandidateModel`（`optimizerRuntime.js:208-215`）、`candidateModelPart`（`errorSignature.js:246-255`）；`candidates` 是字符串数组。缺的是文档契约，不是代码不一致 | 文档待办 |
@@ -119,7 +120,7 @@ P0-4 与 P0-5 经代码核对**不成立**，未产生代码提交；结论与�
 | P1-8 `busyBucket` 沉底过激 | 确认 | `l2Ranking.js:291,311-314`：`busyBucket` 是第一排序键，tier 4 高繁忙会排到 tier 0 正常模型之后 | 待排期 |
 | P1-9 `settings` 可能 undefined | 不成立 | `settingsRepo.getSettings()` 始终经过 `mergeWithDefaults`（`settingsRepo.js:505-524`）补齐 `autoOptimizer`；调度器只传 `getSettings().autoOptimizer`（`optimizerScheduler.js:25`） | — |
 | P1-10 自动分类缺 transport/server_error | 确认 → **已修** | `autoClassifyError` 新增 transport（ECONNRESET/ECONNREFUSED/ETIMEDOUT/socket hang up 等）与 `status >= 500` 的 server_error；模板未覆盖时也会写冷却（`02ed1f69`） | 已闭环 |
-| P1-11 `failedOpen` 未单独处理 | 确认 | `errorRouter.js:260` 回传 `failedOpen:true`；`ruleEngine.js:181-217` 只按 `!matched` 入未知队列并触发 AI 解析，未区分引擎故障 | 待排期 |
+| P1-11 `failedOpen` 未单独处理 | 确认 → **已修（P1 分支）** | `handleRuleEngineOutcome` 的未命中分支增加 `failedOpen` 守卫，不再写未知签名、不再触发实时 AI 解析（见 §8） | 已闭环 |
 | P1-12 `onResult` 动态 import | 确认 | `optimizerRuntime.js:626-627` 每次回调 `import("@/lib/optimizer/ruleEngine.js")`；建议运行时初始化时预加载 | 待排期 |
 
 ## 3. P2 与文档缺口待办（本轮不展开）
@@ -128,7 +129,7 @@ P0-4 与 P0-5 经代码核对**不成立**，未产生代码提交；结论与�
 
 - 可访问性/视觉：P2-1 `BusyDot aria-hidden`、P2-2 命中区域、P2-3 硬编码颜色、P2-4 `aria-label` 覆盖图例。
 - 排序/组合解释：P2-5 `sortPenalty*` 消费点、P2-6 `cacheAffinity` 来源、P2-7 `rawHealth` 来源、P2-8 `effectiveTier` 公式、P2-9 topK 供应商多样性、P2-10 `body.functions`。
-- 错误路由细节：P2-11 `account_disabled` 判据、P2-12 `bodyContains` 子串边界、P2-13 `evaluateRoutingError` 输入契约、P2-14 `status` 数字兼容、P2-15 `refreshPromise` 并发覆盖、P2-17 `cooldown_expired` 场景。
+- 错误路由细节：P2-11 `account_disabled` 判据、P2-12 `bodyContains` 子串边界（**待办**：改成词边界会影响中文与模型 ID，不做顺手修）、P2-13 `evaluateRoutingError` 输入契约、P2-14 `status` 数字兼容（**已修**，P1 分支单独提交）、P2-15 `refreshPromise` 并发覆盖、P2-17 `cooldown_expired` 场景。
 - 文档/可观测：P2-18 AI 缓存语义、P2-19 `scopeConfidence` 日志位置、P2-20 回放日志 schema、P2-21 出队阈值校准、P2-22 `authorized` 语义。
 - UI 文案：`model-tools.model.busyness.rateLimits1h`（“rate limits in 1h”）与实际统计口径不完全一致；按第二轮评审只列待办，不强行改 UI。
 
@@ -166,15 +167,15 @@ npx vitest run --reporter=dot unit/optimizer-*.test.js unit/model-tools-*.test.j
 | 环境 | 文件 | 用例 | 通过 | 失败 |
 |---|---|---|---|---|
 | 基线 `2933d767`（不含新增测试） | 48 | 378 | 370 | 8 |
-| 修复分支（第二轮后） | 54 | 406 | 398 | 8 |
+| 修复分支（第三轮后） | 58 | 414 | 406 | 8 |
 
-失败文件两边完全一致，均为既有基线红，不是本次引入：
+失败文件与用例名两边逐项一致，均为既有基线红，不是本次引入：
 
-- `optimizer-i18n-literals.test.js`：`中英文词条键集合一致`、`所有词条在中文资源中存在`
-- `optimizer-panel.test.js`：`渲染 5 个 Tab`、`默认展示模型组合 Tab`、`切换中英文后标题变化`、`渲染主排序表与实时排序表`、`RankingTable 显示 L1/L2 分与原始状态`
-- `optimizer-rule-repository.test.js`：`归档后 7 天内禁止同 ruleKey 重新生成`（`archiveRule` 用 `ttl` 豁免 reason，与本次改动无关）
+- `optimizer-i18n-literals.test.js`：`literals 相对 v1.8.7 只新增公共文案 key`、`优化器组件通过 translate 引用的静态 key 在 zh-CN 源词典中存在`
+- `optimizer-panel.test.js`：`保存设置发出 PATCH 并显示成功反馈`、`没有旧规则时不渲染空策略卡，也没有手动新增入口`、`旧手动策略只读：可停用和删除，随设置整体保存`、`规则卡片展示观察语义与路由命中证据`、`供应商策略卡片默认展开，手动收起后保存刷新不会被重置`
+- `optimizer-rule-repository.test.js`：`归档后 7 天内禁止同 ruleKey 重新生成，超过后允许`（1 个；`archiveRule` 用 `ttl` 豁免 reason，与本次改动无关）
 
-新增 28 个用例全部通过（首轮 12 个；第二轮新增 16 个：启动恢复门禁 1、P0-7 兜底 2 + 两条入口 3、scopeKind 2、P1-1 4、P1-10 4）。
+第三轮新增 8 个用例：模型级恢复 1、同窗口退避 3、decision.source 2、failed-open 队列 1、status 数字兼容 1；另将原退避序列用例改为按真实重试节奏触发。
 
 补充冷却集成测试：
 
@@ -246,22 +247,72 @@ npx vitest run --reporter=default unit/optimizer-*.test.js unit/model-tools-*.te
 
 | 失败文件 | 失败用例 | 基线 | 当前 | 与本次改动关系 |
 |---|---|---|---|---|
-| `optimizer-i18n-literals.test.js` | `中英文词条键集合一致` | 失败 | 失败 | 词条文件既有缺口 |
-| `optimizer-i18n-literals.test.js` | `所有词条在中文资源中存在` | 失败 | 失败 | 同上 |
-| `optimizer-panel.test.js` | `渲染 5 个 Tab` | 失败 | 失败 | 面板渲染既有缺口 |
-| `optimizer-panel.test.js` | `默认展示模型组合 Tab` | 失败 | 失败 | 同上 |
-| `optimizer-panel.test.js` | `切换中英文后标题变化` | 失败 | 失败 | 同上 |
-| `optimizer-panel.test.js` | `渲染主排序表与实时排序表` | 失败 | 失败 | 同上 |
-| `optimizer-panel.test.js` | `RankingTable 显示 L1/L2 分与原始状态` | 失败 | 失败 | 同上 |
-| `optimizer-rule-repository.test.js` | `归档后 7 天内禁止同 ruleKey 重新生成` | 失败 | 失败 | `archiveRule` 使用 `ttl` 豁免 reason，未改动 |
+| `optimizer-i18n-literals.test.js` | `literals 相对 v1.8.7 只新增公共文案 key` | 失败 | 失败 | 词条文件既有缺口 |
+| `optimizer-i18n-literals.test.js` | `优化器组件通过 translate 引用的静态 key 在 zh-CN 源词典中存在` | 失败 | 失败 | 同上 |
+| `optimizer-panel.test.js` | `保存设置发出 PATCH 并显示成功反馈` | 失败 | 失败 | 面板渲染既有缺口 |
+| `optimizer-panel.test.js` | `没有旧规则时不渲染空策略卡，也没有手动新增入口` | 失败 | 失败 | 同上 |
+| `optimizer-panel.test.js` | `旧手动策略只读：可停用和删除，随设置整体保存` | 失败 | 失败 | 同上 |
+| `optimizer-panel.test.js` | `规则卡片展示观察语义与路由命中证据` | 失败 | 失败 | 同上 |
+| `optimizer-panel.test.js` | `供应商策略卡片默认展开，手动收起后保存刷新不会被重置` | 失败 | 失败 | 同上 |
+| `optimizer-rule-repository.test.js` | `归档后 7 天内禁止同 ruleKey 重新生成，超过后允许` | 失败 | 失败 | `archiveRule` 使用 `ttl` 豁免 reason，未改动 |
+
+计数说明：第三轮评审提到的“rule-repository 8 个红”与实际不符。该文件在基线与当前均只有 **1 个**失败用例；8 是三条文件（2 + 5 + 1）的失败总数。
 
 ### 6.6 白名单计数
 
-- 白名单：37 个文件。
-- 实际差异：12 个白名单代码文件 + `AGENTS.md`（豁免）= 13 行输出；无白名单外文件。
-- 第二轮新改的 `open-sse/` 文件：`optimizerRules.js`、`errorRouter.js`、`errorSignature.js`、`modelRateLimitCooldown.js`、`combo.js`，均在白名单内。
+- 白名单全集：37 个文件（`OPEN_SSE_WHITELIST`，脚本第 34-77 行）。
+- 实际差异：12 个白名单代码文件 + `AGENTS.md`（`BOUNDARY_DOC_EXEMPT` 豁免）= 脚本输出 13 行；无白名单外文件。
+- 原文档/评审里的“14 个文件”是误记：既不是白名单全集（37），也不是实际差异（13）。本轮没有扩白名单，新增的 `open-sse/` 改动只落在既有条目：`errorRouter.js`、`ruleMatcher.js`、`modelRateLimitCooldown.js`。
 
 ### 6.7 第二轮未修项
 
 - UI 文案 `model-tools.model.busyness.rateLimits1h`（“rate limits in 1h”）与实际统计口径不完全一致，但改 UI 会牵动文案与 i18n，本轮按评审要求只列为 P2 待办。
 - P1-2/P1-7/P1-8/P1-11/P1-12 与 P2-1..P2-22 仍按首轮表格待排期；本轮未做零风险 P1 顺手修，避免扩大改动面。
+
+## 7. 第三轮评审确认（P0 合并前）
+
+### 7.1 确认 1：模型级冷却恢复被升级为供应商级 — 真 bug，已修 `fc04aa4c`
+
+- 现象：`restoreBlockingRuleCooldowns` 原先直接把每条规则的 `cooldownUntil` 交给 `restoreProviderCooldown`，没有按作用域分流。
+- 根因：规则表只有 `cooldownUntil`，没有记录这次冷却是模型级还是供应商级；而实时命中时作用域由错误文本是否点名候选模型决定（`errorRouter.js` 的 `cooldownScope`）。
+- 影响：一次只应冷却 `provider/model` 的规则，在进程重启后会把整个供应商写进 provider 级表，`siblingProviders` 也救不回来，供应商被整组剔除。
+- 修复：
+  - `optimizerActions` 增加 `cooldownScope`、`cooldownModel`；
+  - `setRuleCooldownUntil` 同时持久化作用域与目标模型；
+  - 新增 `restoreModelCooldown`，只写 `modelUntil`，绝不改 `expiresAt`；
+  - 恢复按 `cooldownScope` 分流：provider → provider 表，model → model 表；缺失作用域或缺失目标模型时跳过并输出 `COOLDOWN_SCOPE_UNKNOWN` / `COOLDOWN_MODEL_MISSING`，**不拿供应商级兜底**。
+- 测试：`optimizer-review-model-restore.test.js` 断言模型级只影响 model 表、同供应商其他模型仍可用、provider 级行为不变、无作用域历史规则跳过。
+
+### 7.2 确认 2：`COOLDOWN_SCOPE_MISMATCH` 判据字段 — 真笔误，已修 `88eb30d9`
+
+- `lastScope` 的取值是 `provider/model`（冷却粒度）；`lastScopeKind` 才是 `account/provider`（换账号是否有用）。
+- 原判断用 `lastScope === "provider"`，会把显式 `account` 的供应商级冷却误报为不一致，同时模型级冷却根本不会进入判断。
+- 修复为 `lastScopeKind === "provider"`，与 `isAccountScopedCooldown` 一致；测试断言记录字段名，并验证显式 account 不触发告警。
+
+### 7.3 确认 3：`consecutiveFails` 语义 — 原实现每次命中都累加，已按评审口径调整 `33b26d0e`
+
+- 原实现：`recordRuleCooldown` 每次命中都 `+1`，同窗口内重试/并发重复命中会快速放大退避。
+- 评审提出的“冷却过期后重置为 1”确实与指数退避目标冲突：若失败都发生在窗口过期后，attempt 永远是 1。
+- 最终语义：
+  - 成功恢复清零（沿用 `recordModelRateLimitSuccess`）；
+  - **同一冷却窗口内重复命中不累加**（保持原值，至少 1）；
+  - **冷却过期后的新失败继续累加**（1 → 2 → 3）。
+- 测试：`optimizer-cooldown-backoff-window.test.js` 覆盖同窗口重复（含同毫秒并发重复）、窗口过期累加、成功清零、模型级单独计数；`optimizer-rule-backoff-attempt.test.js` 改为每次冷却结束后再触发下一次失败，符合真实重试节奏。
+
+### 7.4 白名单口径
+
+- `OPEN_SSE_WHITELIST` 全集 **37** 个文件；实际差异 **13** 行 = 12 个代码文件 + `AGENTS.md` 豁免。
+- “14 个文件”是误记，本轮未扩白名单，详见 §6.6。
+
+### 7.5 已知限制：`consecutiveFails` 仅内存
+
+- 只存在于进程内冷却记录，进程重启后首次失败 attempt 回到 1（`baseMs`），第二次窗口过期后的失败才开始 2、3 增长。
+- 不写回规则表：现有回写路径只记录 `cooldownUntil/cooldownScope/cooldownModel`，没有安全的失败计数列；强行复用会把“重启恢复”与“退避状态”耦合，风险大于收益。本轮只记录为已知限制。
+- 规则表已有 `cooldownUntil` 恢复，所以重启不会丢冷却窗口，只会丢退避进度。
+
+### 7.6 P1 迭代
+
+- 分支：`fix/optimizer-review-p1`（基于本分支）。
+- P1-2 `decision.source`、P1-11 `failedOpen` 不入未知队列、P2-14 `status` 数字兼容已在该分支实现；提交与测试见该分支文档 §8（rebase 后哈希以该分支为准）。
+- P2-12 `bodyContains` 子串边界不做顺手修：改词边界会影响中文关键词、模型 ID 与错误码，需单独设计匹配语义，保留待办。
+- 合并顺序：先 `fix/optimizer-review-p0`（确认 1/2/3 + 文档），再 `fix/optimizer-review-p1`（P1-2/P1-11/P2-14 + 文档 §8）。
