@@ -304,6 +304,16 @@ export function formatAccountLockSegment(entries = [], nowMs) {
   return parts.length ? `账号锁：${parts.join("、")}` : "";
 }
 
+// 供应商级冷却里，只有账号级信号允许保留兄弟账号候选：这些错误换账号可能恢复。
+// transport/server_error/model_missing 等代表供应商整体故障，换账号无效，必须整组剔除。
+const ACCOUNT_SCOPED_COOLDOWN_CATEGORIES = new Set(["short_rate_limit", "quota_exhausted", "account_disabled", "auth_or_forbidden", "no_credentials"]);
+
+// 判断一条供应商级冷却是否属于账号级信号；裸 429 没有 category 时按账号级处理。
+function isAccountScopedCooldown(record) {
+  const category = String(record?.lastCategory || "").toLowerCase();
+  return !category || ACCOUNT_SCOPED_COOLDOWN_CATEGORIES.has(category);
+}
+
 // 给长期排序结果叠加实时限流冷却；冷却模型会从实际候选中移除，而不是仅扣分。
 function applyCooldown(result, candidates, context, settings, comboAllowed) {
   // 组合需要明确授权，适配器使用独立开关；其他调用不启用候选过滤。
@@ -375,9 +385,13 @@ function applyCooldown(result, candidates, context, settings, comboAllowed) {
     .flatMap((record) => record.models || []));
   // 保存正在 provider 级冷却的供应商正式 ID，primary 也按供应商过滤。
   const coolingProviders = new Set(providerCooling.map((record) => record.provider));
-  // 账号级 429 不该升级成整供应商剔除：该供应商还有别的可用账号时，
+  // 每个供应商只保留一条冷却记录，用于判断本次冷却的来源类别。
+  const coolingByProvider = new Map(providerCooling.map((record) => [record.provider, record]));
+  // 账号级 429/额度/停用不该升级成整供应商剔除：该供应商还有别的可用账号时，
   // 保留它的候选，让账号层去换号，而不是让整个供应商从请求里消失。
-  const siblingProviders = new Set([...coolingProviders].filter((provider) => hasUsableSiblingAccount(provider, { now: context.nowMs })));
+  // 传输/服务器错误换账号无效，即使有兄弟账号也整组剔除，避免 502 供应商被持续打。
+  const siblingProviders = new Set([...coolingProviders].filter((provider) => isAccountScopedCooldown(coolingByProvider.get(provider))
+    && hasUsableSiblingAccount(provider, { now: context.nowMs })));
   // 真正需要整组剔除的供应商。
   const prunedProviders = new Set([...coolingProviders].filter((provider) => !siblingProviders.has(provider)));
   // 读取供应商级额度信号（可选）：用于 L0 额度耗尽剔除与 L2 额度加权。
