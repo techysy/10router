@@ -470,20 +470,24 @@ export async function listActiveErrorRules() {
   return rows.map(mapRule);
 }
 
-// 记录规则最近一次实际冷却的截止时间，供进程重启后按真实冷却窗口恢复。
+// 记录规则最近一次实际冷却的截止时间与作用域，供进程重启后按真实冷却窗口恢复。
 // 注意：这是「冷却截止时间」，不是规则生命周期 TTL。
-export async function setRuleCooldownUntil(ruleId, cooldownUntil, now = new Date().toISOString()) {
+export async function setRuleCooldownUntil(ruleId, cooldownUntil, now = new Date().toISOString(), details = {}) {
   // 缺少规则 ID 时无法定位行。
   if (!ruleId) return null;
+  // 只接受明确作用域；未知作用域恢复时跳过，绝不升级成供应商级。
+  const scope = details?.scope === "model" || details?.scope === "provider" ? details.scope : null;
+  // 模型级冷却必须记录目标模型，否则无法重建 modelUntil 键。
+  const model = scope === "model" && details?.model ? String(details.model) : null;
   // 获取数据库适配器。
   const db = await getAdapter();
-  // 写入冷却截止时间并推进版本更新时间。
+  // 写入冷却截止时间、作用域与目标模型，并推进版本更新时间。
   db.run(
-    `UPDATE optimizerActions SET cooldownUntil = ?, updatedAt = ? WHERE id = ?`,
-    [cooldownUntil || null, now, ruleId],
+    `UPDATE optimizerActions SET cooldownUntil = ?, cooldownScope = ?, cooldownModel = ?, updatedAt = ? WHERE id = ?`,
+    [cooldownUntil || null, scope, model, now, ruleId],
   );
   // 返回写入结果，调用方通常不需要等待细节。
-  return { ok: true, ruleId, cooldownUntil: cooldownUntil || null };
+  return { ok: true, ruleId, cooldownUntil: cooldownUntil || null, scope, model };
 }
 
 // 进程内命中计数缓存：ruleId → { hits, falsePositives, lastHitAt }，避免请求路径写 DB。

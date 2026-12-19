@@ -50,7 +50,7 @@ describe("规则查询成功才允许启动恢复", () => {
       matchJson: { status: [500] }, ttlMs: 24 * 60 * MINUTE, maxTtlMs: 7 * 24 * 60 * MINUTE,
       source: "auto", namespace: "auto", now: new Date(now).toISOString(),
     });
-    await actualRepo.setRuleCooldownUntil(rule.rule.ruleId, new Date(now + 5 * MINUTE).toISOString(), new Date(now).toISOString());
+    await actualRepo.setRuleCooldownUntil(rule.rule.ruleId, new Date(now + 5 * MINUTE).toISOString(), new Date(now).toISOString(), { scope: "provider" });
     // 第一次查询抛错：保留旧快照，但不恢复、不置 done。
     mocks.listRules.mockRejectedValueOnce(new Error("db locked"));
     await runtime.refreshOptimizerRuntime({ force: true });

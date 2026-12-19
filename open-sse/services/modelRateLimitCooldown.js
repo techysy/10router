@@ -434,6 +434,13 @@ export function recordRuleCooldown(model, details = {}) {
   const prevModelUntil = scope === "model" && Number(previous?.modelUntil?.[modelKey]) > currentTime
     ? Number(previous.modelUntil[modelKey])
     : 0;
+  // 同一冷却窗口内的重复命中不累加退避次数；窗口过期后的新失败才继续累加（第三轮确认 3）。
+  // 若每次失败都发生在窗口过期后，attempt 仍会从 1 递增到 2、3，指数退避不会失效。
+  const sameCooldownWindow = scope === "model" ? prevModelUntil > 0 : prevUntil > 0;
+  // 上一次连续失败次数。
+  const previousFails = Math.max(0, Number(previous?.consecutiveFails) || 0);
+  // 同窗口保持原值（至少 1），新窗口 +1。
+  const consecutiveFails = sameCooldownWindow ? Math.max(1, previousFails) : previousFails + 1;
   // 模型级合并结果。
   const modelExpiresAt = Math.max(currentTime + cooldownMs, prevModelUntil);
   // 保留未到期的模型级窗口并清理已到期条目。
@@ -465,8 +472,8 @@ export function recordRuleCooldown(model, details = {}) {
     lastRecoveryMs: previous?.lastRecoveryMs || null,
     // 本次写入的作用域。
     lastScope: scope,
-    // 规则冷却连续失败次数：记录在写入前的值 +1，供下一次计算指数退避 attempt。
-    consecutiveFails: Math.max(0, Number(previous?.consecutiveFails) || 0) + 1,
+    // 规则冷却连续失败次数：同一冷却窗口内重复命中不累加，窗口过期后的新失败继续累加。
+    consecutiveFails,
     // 显式作用域来源：account 表示换账号可能恢复，provider 表示供应商整体故障。
     lastScopeKind: details.scopeKind === "account" || details.scopeKind === "provider" ? details.scopeKind : null,
     // 模型级冷却表。
@@ -517,6 +524,56 @@ export function restoreProviderCooldown(provider, details = {}) {
     lastScopeKind: details.scopeKind === "account" || details.scopeKind === "provider"
       ? details.scopeKind
       : (previous?.lastScopeKind || null),
+  };
+  // 写入全局状态表。
+  getState().records.set(key, record);
+  // 返回记录副本。
+  return { ...record };
+}
+
+// 启动时恢复规则驱动的模型级冷却：只写 modelUntil，绝不改写 provider 级 expiresAt。
+// 模型级规则被错误恢复成供应商级会让整个供应商被剔除，因此单独入口。
+export function restoreModelCooldown(model, details = {}) {
+  // 供应商优先取显式值；仅当模型是完整 "provider/model" 时才从模型解析。
+  const key = normalizeRateLimitProvider(details.provider || model);
+  // 模型段用于构造 modelUntil 键；缺失时无法恢复。
+  const targetModel = details.model || model;
+  const modelPart = rateLimitModelPart(targetModel);
+  if (!key || !modelPart) return null;
+  // 目标到期时间（绝对毫秒）。
+  const currentTime = nowMs(details.now);
+  const requestedUntil = Number(details.expiresAt) || 0;
+  // 已到期或没有有效时长时不恢复。
+  if (!(requestedUntil > currentTime)) return null;
+  // 与规则冷却一致，受 24 小时硬上限约束。
+  const until = Math.min(requestedUntil, currentTime + 24 * 60 * 60 * 1000);
+  const modelKey = modelUntilKey(key, targetModel);
+  const previous = getState().records.get(key);
+  const previousModelUntil = Number(previous?.modelUntil?.[modelKey]) || 0;
+  // 幂等增量：已有更晚的模型窗口时不重复写入，也不缩短。
+  if (until <= previousModelUntil) return previous ? { ...previous } : null;
+  // 保留未到期的其他模型窗口并清理已到期条目。
+  const nextModelUntil = pruneModelUntil(previous?.modelUntil, currentTime);
+  nextModelUntil[modelKey] = until;
+  // 构造恢复记录：provider 级 expiresAt 保持原值，只补模型级窗口。
+  const record = {
+    ...(previous || {}),
+    provider: key,
+    key,
+    lastModel: previous?.lastModel || targetModel,
+    lastRateLimitAt: previous?.lastRateLimitAt || currentTime,
+    lastCategory: details.category || previous?.lastCategory || "unknown",
+    lastStatus: Number(details.status) || previous?.lastStatus || 0,
+    total: previous?.total || 0,
+    // provider 级窗口沿用旧值，不因模型级恢复而整组冷却。
+    expiresAt: previous?.expiresAt || 0,
+    source: details.source || "rule_restore",
+    ruleId: details.ruleId || null,
+    lastScope: "model",
+    lastScopeKind: details.scopeKind === "account" || details.scopeKind === "provider"
+      ? details.scopeKind
+      : (previous?.lastScopeKind || null),
+    modelUntil: nextModelUntil,
   };
   // 写入全局状态表。
   getState().records.set(key, record);

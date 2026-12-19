@@ -20,12 +20,16 @@ function runtimeFor(category, status) {
 }
 
 // 连续触发同一条规则，返回每次决策的冷却毫秒。
+// 真实重试发生在冷却窗口过期之后；同窗口重复命中不累加次数（第三轮确认 3）。
 function cooldownSeries(category, status, text, times = 3) {
   const runtime = runtimeFor(category, status);
-  return Array.from({ length: times }, (_, index) => {
+  let now = NOW;
+  return Array.from({ length: times }, () => {
     const result = evaluateRoutingError({
-      provider: "p", model: "p/a", status, rawText: text, nowMs: NOW + index * 1000,
+      provider: "p", model: "p/a", status, rawText: text, nowMs: now,
     }, runtime);
+    // 下一次失败推进到本次冷却结束后 1 秒。
+    now += result.decision.cooldownMs + 1000;
     return result.decision.cooldownMs;
   });
 }
