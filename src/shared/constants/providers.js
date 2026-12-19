@@ -1,7 +1,6 @@
 // Provider definitions
 import REGISTRY from "open-sse/providers/registry/index.js";
 import { RISK_NOTICE } from "@/shared/constants/providersDisplay.js";
-import { TELEAI_PROVIDER } from "@/shared/constants/teleaiProviders.js";
 
 const MEDIA_ENTRY_KEYS = [
   "serviceKinds", "ttsConfig", "sttConfig", "embeddingConfig",
@@ -76,9 +75,7 @@ export const THINKING_CONFIG = {
 };
 
 export const OAUTH_PROVIDERS = byCategory("oauth");
-// TeleAI 开放平台：标准 API Key 供应商，静态模型目录（docs: api-maas.teleai.com.cn/v1）。
-// registry 在 open-sse 内且本次不动引擎，所以宿主侧追加一条 UI/连接条目。
-export const APIKEY_PROVIDERS = { ...byCategory("apikey"), [TELEAI_PROVIDER.id]: TELEAI_PROVIDER };
+export const APIKEY_PROVIDERS = { ...byCategory("apikey") };
 
 // Web Cookie Providers (use browser session cookie instead of API key)
 export const WEB_COOKIE_PROVIDERS = byCategory("webCookie");

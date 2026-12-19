@@ -49,7 +49,6 @@ import { testQuworkConnection } from "./quworkConnection.js";
 import { fetchOrcaTermBilling, refreshOrcaTermToken } from "open-sse/shared/orcaterm/auth.js";
 import { fetchLobsterAIQuota, refreshLobsterAIToken } from "open-sse/shared/lobsterai/auth.js";
 import { buildAccountValidationMessage } from "open-sse/utils/error.js";
-import { describeTeleaiProbeError } from "@/sse/services/teleaiRuntime.js";
 
 // OAuth provider test endpoints
 const OAUTH_TEST_CONFIG = {
@@ -1677,14 +1676,6 @@ export async function testApiKeyConnection(connection, effectiveProxy = null, op
         }, effectiveProxy);
         const valid = res.status === 200;
         return { valid, error: valid ? null : "WPS session expired — re-capture from a logged-in lingxi.kdocs.cn browser" };
-      }
-      case "teleai": {
-        // 天翼AI开放平台（星辰 MaaS）OpenAI 兼容 /v1/models。
-        const res = await fetchWithConnectionProxy("https://api-maas.teleai.com.cn/v1/models", {
-          headers: { Authorization: `Bearer ${connection.apiKey}` },
-        }, effectiveProxy);
-        const valid = res.ok;
-        return { valid, error: valid ? null : describeTeleaiProbeError(res.status, await res.text()) };
       }
       case "grok-web": {
         const token = connection.apiKey.startsWith("sso=") ? connection.apiKey.slice(4) : connection.apiKey;
