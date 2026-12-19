@@ -192,9 +192,9 @@ describe("ruleMatcher", () => {
       { ...base, ruleId: "high-hit", confidence: 0.8, hitCount: 9, createdAt: "2026-03-01T00:00:00Z" },
       { ...base, ruleId: "high-conf", confidence: 0.95, hitCount: 1, createdAt: "2026-03-01T00:00:00Z" },
     ];
-    // 期望顺序：高置信度 > 高命中数 > 创建早的。
+    // 期望顺序：高置信度 > 高命中数 > 创建更晚的（新规则优先，P1-7）。
     const ordered = matchRules(rules, event).map((rule) => rule.ruleId);
-    expect(ordered).toEqual(["high-conf", "high-hit", "old", "new"]);
+    expect(ordered).toEqual(["high-conf", "high-hit", "new", "old"]);
   });
 
   it("bodyContains 同时匹配原始文本中的数字/时长/UUID 关键词", () => {
