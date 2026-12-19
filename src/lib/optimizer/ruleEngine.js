@@ -178,7 +178,7 @@ export async function handleRuleEngineOutcome(payload = {}) {
           expiresAt: Number.isFinite(result.cooldown.expiresAt) ? new Date(result.cooldown.expiresAt).toISOString() : undefined,
         }));
       }
-    } else if (!result.matched || !result.rule) {
+    } else if (!result.failedOpen && (!result.matched || !result.rule)) {
       // 未知签名入队失败不影响主流程。
       await upsertUnknownSignature({
         signature: normalized.signature,
