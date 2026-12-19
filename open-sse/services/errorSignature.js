@@ -50,12 +50,39 @@ export function extractErrorText(body, rawText) {
   return fallback;
 }
 
+// 保护候选模型 ID 中的版本数字：gpt-4 / claude-3-opus 不能被 \b\d+\b 抹成 <n>。
+// 先替换成不含数字的占位符，变量归一化结束后再还原，避免不同模型签名碰撞。
+function protectModelTokens(value, candidates) {
+  // 只保护带数字的候选模型段，且按长度降序优先匹配更长的模型名。
+  const parts = [...new Set((Array.isArray(candidates) ? candidates : [])
+    .map((candidate) => candidateModelPart(candidate).toLowerCase())
+    .filter((part) => part.length >= 2 && /\d/.test(part)))]
+    .sort((left, right) => right.length - left.length);
+  // 记录占位符与原始模型段，供归一化后还原。
+  const restored = [];
+  let text = value;
+  for (const part of parts) {
+    // 占位符不包含数字，避免被后续纯数字正则再次替换。
+    const marker = `\u0000model${"x".repeat(restored.length)}\u0000`;
+    const source = `(?<![A-Za-z0-9_.-])${escapeRegExp(part)}(?![A-Za-z0-9_.-])`;
+    // 未出现在文本中的候选不占用占位符。
+    if (!new RegExp(source).test(text)) continue;
+    text = text.replace(new RegExp(source, "g"), marker);
+    restored.push({ marker, part });
+  }
+  return { text, restored };
+}
+
 // 剥离错误文本中的变量部分，得到稳定的归一化文本。
-export function normalizeErrorText(text) {
+// candidates 可选：提供时保护其中的模型 ID，避免版本数字被当作变量。
+export function normalizeErrorText(text, candidates = []) {
   // 非字符串输入返回空串。
   let value = pickText(text);
   // 统一小写，避免大小写差异导致签名分裂。
   value = value.toLowerCase();
+  // 先保护候选模型 ID，归一化后再还原。
+  const protectedModels = protectModelTokens(value, candidates);
+  value = protectedModels.text;
   // 剥离 UUID。
   value = value.replace(/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/g, "<uuid>");
   // 剥离 ISO 时间戳（带或不带毫秒/时区）。
@@ -74,6 +101,10 @@ export function normalizeErrorText(text) {
   value = value.replace(/(\d+(?:\.\d+)?)(?=\s*(?:毫秒|秒钟|秒|分钟|小时|天))/g, "<n>");
   // 剥离剩余纯数字。
   value = value.replace(/\b\d+\b/g, "<n>");
+  // 还原被保护的模型 ID，保留版本号差异。
+  for (const { marker, part } of protectedModels.restored) {
+    value = value.split(marker).join(part);
+  }
   // 压缩连续空白。
   value = value.replace(/\s+/g, " ").trim();
   // 截断到最大长度。
@@ -304,8 +335,8 @@ export function normalizeErrorSignature(input = {}) {
   const statusCode = Number(input.status ?? input.statusCode) || 0;
   // 提取错误正文文本。
   const rawText = extractErrorText(input.body, input.rawText ?? input.rawLine);
-  // 归一化文本并剥离变量。
-  const normalizedText = normalizeErrorText(rawText);
+  // 归一化文本并剥离变量；候选模型 ID 中的版本数字会被保护。
+  const normalizedText = normalizeErrorText(rawText, input.candidates);
   // 正文为空时用 unknown 占位，避免签名尾部为空造成歧义。
   const textPart = normalizedText || "unknown";
   // 组合签名键：provider|status|text。
@@ -316,8 +347,8 @@ export function normalizeErrorSignature(input = {}) {
     resetAtMs: extractResetAtMs({ body: input.body, rawText }),
     accountLockMs: extractAccountLockMs({ body: input.body }),
   };
-  // 返回完整归一化结果。
-  return { signature, providerCanonical, status: statusCode, normalizedText, extracted };
+  // 返回完整归一化结果；rawText 供规则匹配同时匹配原始文案。
+  return { signature, providerCanonical, status: statusCode, normalizedText, rawText, extracted };
 }
 
 // 内置错误分类器：当规则模板未命中时，按 status + errorText 自动判断类别与动作。
