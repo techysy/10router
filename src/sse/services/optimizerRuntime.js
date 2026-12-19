@@ -1,6 +1,7 @@
 // 优化器请求侧内存快照：后台刷新数据库，聊天热路径同步读取。
 import { applyOptimizerPolicy } from "open-sse/services/optimizerPolicy.js";
 import { getProviderCooldownExpiresAt, inspectModelRateLimits, listProviderRateLimits, normalizeRateLimitProvider, restoreProviderCooldown } from "open-sse/services/modelRateLimitCooldown.js";
+import { ACCOUNT_SCOPED_ERROR_CATEGORIES } from "open-sse/config/optimizerRules.js";
 import { beginTrace, finishTrace, record as recordTrace } from "open-sse/services/prefilterTrace.js";
 import { getModelLockKey, MODEL_LOCK_ALL } from "open-sse/services/accountFallback.js";
 import * as log from "../utils/logger.js";
@@ -136,6 +137,8 @@ function restoreBlockingRuleCooldowns(rules, nowMs) {
     restoreProviderCooldown(rule.provider, {
       expiresAt: until,
       category: rule.category,
+      // 规则阻断默认按供应商整体处理；账号级类别才允许保留兄弟账号。
+      scopeKind: ACCOUNT_SCOPED_COOLDOWN_CATEGORIES.has(String(rule.category || "").toLowerCase()) ? "account" : "provider",
       source: "rule_restore",
       ruleId: rule.ruleId || rule.id || null,
       now: nowMs,
@@ -324,10 +327,15 @@ export function formatAccountLockSegment(entries = [], nowMs) {
 
 // 供应商级冷却里，只有账号级信号允许保留兄弟账号候选：这些错误换账号可能恢复。
 // transport/server_error/model_missing 等代表供应商整体故障，换账号无效，必须整组剔除。
-const ACCOUNT_SCOPED_COOLDOWN_CATEGORIES = new Set(["short_rate_limit", "quota_exhausted", "account_disabled", "auth_or_forbidden", "no_credentials"]);
+const ACCOUNT_SCOPED_COOLDOWN_CATEGORIES = new Set(ACCOUNT_SCOPED_ERROR_CATEGORIES);
 
-// 判断一条供应商级冷却是否属于账号级信号；裸 429 没有 category 时按账号级处理。
+// 判断一条供应商级冷却是否属于账号级信号；显式 scopeKind 优先，类别仅作旧记录兜底。
 function isAccountScopedCooldown(record) {
+  // 显式作用域来源优先：写入方决定换账号是否有用。
+  const scopeKind = String(record?.lastScopeKind || "").toLowerCase();
+  if (scopeKind === "account") return true;
+  if (scopeKind === "provider") return false;
+  // 旧记录没有 scopeKind 时回退类别；裸 429 无类别按账号级处理。
   const category = String(record?.lastCategory || "").toLowerCase();
   return !category || ACCOUNT_SCOPED_COOLDOWN_CATEGORIES.has(category);
 }
@@ -405,6 +413,13 @@ function applyCooldown(result, candidates, context, settings, comboAllowed) {
   const coolingProviders = new Set(providerCooling.map((record) => record.provider));
   // 每个供应商只保留一条冷却记录，用于判断本次冷却的来源类别。
   const coolingByProvider = new Map(providerCooling.map((record) => [record.provider, record]));
+  // 作用域不一致告警：provider 级冷却却带账号级类别，说明写入方漏传 scopeKind。
+  for (const [provider, record] of coolingByProvider) {
+    const category = String(record?.lastCategory || "").toLowerCase();
+    if (record?.lastScope === "provider" && ACCOUNT_SCOPED_COOLDOWN_CATEGORIES.has(category)) {
+      log.warn("COOLDOWN_SCOPE_MISMATCH", `provider=${provider} category=${category} scopeKind=${record.lastScopeKind || "missing"}`);
+    }
+  }
   // 账号级 429/额度/停用不该升级成整供应商剔除：该供应商还有别的可用账号时，
   // 保留它的候选，让账号层去换号，而不是让整个供应商从请求里消失。
   // 传输/服务器错误换账号无效，即使有兄弟账号也整组剔除，避免 502 供应商被持续打。

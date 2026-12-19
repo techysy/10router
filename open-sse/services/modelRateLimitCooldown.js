@@ -393,6 +393,8 @@ export function recordModelRateLimit(model, details = {}) {
     lastRecoveryMs: previous?.lastRecoveryMs || null,
     // 本次写入的冷却作用域，便于日志与状态展示区分。
     lastScope: scope,
+    // 显式作用域来源：account 表示换账号可能恢复，provider 表示供应商整体故障。
+    lastScopeKind: details.scopeKind === "account" || details.scopeKind === "provider" ? details.scopeKind : null,
     // 模型级冷却表：键为 "<provider>/<modelPart>"，值为绝对截止时间。
     modelUntil: nextModelUntil,
   };
@@ -463,6 +465,8 @@ export function recordRuleCooldown(model, details = {}) {
     lastRecoveryMs: previous?.lastRecoveryMs || null,
     // 本次写入的作用域。
     lastScope: scope,
+    // 显式作用域来源：account 表示换账号可能恢复，provider 表示供应商整体故障。
+    lastScopeKind: details.scopeKind === "account" || details.scopeKind === "provider" ? details.scopeKind : null,
     // 模型级冷却表。
     modelUntil: nextModelUntil,
   };
@@ -507,6 +511,10 @@ export function restoreProviderCooldown(provider, details = {}) {
     prevExpiresAt: previous?.expiresAt || null,
     source: details.source || "rule_restore",
     ruleId: details.ruleId || null,
+    // 恢复时保留显式作用域来源；缺省回退旧记录。
+    lastScopeKind: details.scopeKind === "account" || details.scopeKind === "provider"
+      ? details.scopeKind
+      : (previous?.lastScopeKind || null),
   };
   // 写入全局状态表。
   getState().records.set(key, record);

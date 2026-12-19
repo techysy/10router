@@ -2,7 +2,7 @@
 import { normalizeErrorSignature, extractErrorText, extractModelFromError, autoClassifyError } from "./errorSignature.js";
 import { resolveBestRule } from "./ruleMatcher.js";
 import { recordRuleCooldown } from "./modelRateLimitCooldown.js";
-import { OPTIMIZER_RULE_TTL } from "../config/optimizerRules.js";
+import { OPTIMIZER_RULE_TTL, ACCOUNT_SCOPED_ERROR_CATEGORIES } from "../config/optimizerRules.js";
 
 // 各错误类别的冷却默认参数；quota_exhausted 与 account_disabled 不被短期截断。
 export const CATEGORY_COOLDOWN_DEFAULTS = Object.freeze({
@@ -91,6 +91,11 @@ const PERSISTENT_400_CATEGORIES = new Set(["account_disabled", "quota_exhausted"
 
 // 避让/排除/暂停类动作的默认冷却上限（24 小时）。
 const AVOID_DEFAULT_TTL_MS = OPTIMIZER_RULE_TTL.avoidDefaultMs;
+
+// 读取类别对应的冷却作用域：账号级类别换账号可能恢复，其余按供应商整体处理。
+export function scopeKindForCategory(category) {
+  return ACCOUNT_SCOPED_ERROR_CATEGORIES.includes(String(category || "")) ? "account" : "provider";
+}
 
 // 读取冷却配置：优先 provider|category 覆盖，其次 canonical|category 覆盖，最后回退默认。
 function resolveCooldownConfig(runtime, rule, normalized, category) {
@@ -198,6 +203,8 @@ export function evaluateRoutingError(input = {}, runtime = null) {
           now: nowMs,
           source: "rule_engine",
           ruleId: decision.ruleId,
+          // 显式作用域来源：换账号是否有用由类别决定，供前置过滤保留/剔除兄弟账号。
+          scopeKind: scopeKindForCategory(category),
           // 传入统一判定的作用域与目标模型。
           scope: cooldownScope,
           model: cooldownModel || undefined,
@@ -223,6 +230,7 @@ export function evaluateRoutingError(input = {}, runtime = null) {
           now: nowMs,
           source: "auto_classifier",
           // 自动分类没有 ruleId 字段。
+          scopeKind: scopeKindForCategory(fallback.category),
           scope,
           model: extractedModel || undefined,
         });
