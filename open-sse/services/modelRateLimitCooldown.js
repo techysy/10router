@@ -646,6 +646,18 @@ export function inspectModelRateLimits(models = [], options = {}) {
   return { enabled: true, policy, now: currentTime, available, cooling, allCooling, effectiveModels, skippedModels, earliestExpiresAt, fallbackAllowed };
 }
 
+// 读取某个供应商当前冷却记录的到期时间；无记录或已到期返回 0。
+// 供规则恢复做幂等判断：只有规则的 cooldownUntil 更晚时才写入，避免重复延长。
+export function getProviderCooldownExpiresAt(provider, options = {}) {
+  // 规范化供应商键；无法识别时返回 0。
+  const key = normalizeRateLimitProvider(provider);
+  if (!key) return 0;
+  // 读取当前记录。
+  const record = getState().records.get(key);
+  // 只返回有效数字。
+  return Number(record?.expiresAt) || 0;
+}
+
 // 返回状态 API 可序列化的冷却与近期记录。
 export function listProviderRateLimits(options = {}) {
   // 当前时间。

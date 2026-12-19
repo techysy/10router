@@ -72,7 +72,7 @@ describe("启动时恢复规则驱动的供应商冷却", () => {
     clearProviderRateLimit("all");
   }, 20000);
 
-  it("周期刷新不重复恢复，避免 expiresAt 被反复延后", async () => {
+  it("连续 refresh 不延长窗口，运行中新增的 cooldownUntil 下次刷新可恢复", async () => {
     const repo = await import("@/lib/optimizer/ruleRepository.js");
     const { refreshOptimizerRuntime } = await import("@/sse/services/optimizerRuntime.js");
     const { listProviderRateLimits, clearProviderRateLimit } = await import("open-sse/services/modelRateLimitCooldown.js");
@@ -83,15 +83,23 @@ describe("启动时恢复规则驱动的供应商冷却", () => {
       ttlMs: 24 * 60 * MINUTE, maxTtlMs: 7 * 24 * 60 * MINUTE, source: "auto", namespace: "auto",
       now: new Date(now).toISOString(),
     });
-    await repo.setRuleCooldownUntil(rule.rule.ruleId, new Date(now + 5 * MINUTE).toISOString(), new Date(now).toISOString());
-    // 第一次刷新属于启动恢复。
+    const firstUntil = now + 5 * MINUTE;
+    await repo.setRuleCooldownUntil(rule.rule.ruleId, new Date(firstUntil).toISOString(), new Date(now).toISOString());
+    // 第一次刷新恢复。
     await refreshOptimizerRuntime({ force: true });
-    expect(listProviderRateLimits({ now: Date.now() }).some((record) => record.provider === "openai" && record.active)).toBe(true);
-    // 清空内存冷却表并延长规则记录；周期刷新不能再把旧规则恢复回来。
-    clearProviderRateLimit("all");
-    await repo.setRuleCooldownUntil(rule.rule.ruleId, new Date(now + 10 * MINUTE).toISOString(), new Date(now).toISOString());
+    const first = listProviderRateLimits({ now: Date.now() }).find((record) => record.provider === "openai");
+    expect(first?.expiresAt).toBe(firstUntil);
+    // 连续刷新使用同一 cooldownUntil，不得把窗口往后推。
     await refreshOptimizerRuntime({ force: true });
-    expect(listProviderRateLimits({ now: Date.now() }).some((record) => record.provider === "openai" && record.active)).toBe(false);
+    await refreshOptimizerRuntime({ force: true });
+    const stable = listProviderRateLimits({ now: Date.now() }).find((record) => record.provider === "openai");
+    expect(stable?.expiresAt).toBe(firstUntil);
+    // 运行中规则记录被更新为更晚的截止时间，下次刷新应增量恢复。
+    const secondUntil = now + 10 * MINUTE;
+    await repo.setRuleCooldownUntil(rule.rule.ruleId, new Date(secondUntil).toISOString(), new Date(now).toISOString());
+    await refreshOptimizerRuntime({ force: true });
+    const extended = listProviderRateLimits({ now: Date.now() }).find((record) => record.provider === "openai");
+    expect(extended?.expiresAt).toBe(secondUntil);
     clearProviderRateLimit("all");
   }, 20000);
 
