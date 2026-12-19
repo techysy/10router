@@ -436,9 +436,10 @@ function applyCooldown(result, candidates, context, settings, comboAllowed) {
   // 每个供应商只保留一条冷却记录，用于判断本次冷却的来源类别。
   const coolingByProvider = new Map(providerCooling.map((record) => [record.provider, record]));
   // 作用域不一致告警：provider 级冷却却带账号级类别，说明写入方漏传 scopeKind。
+  // 判据必须是 lastScopeKind（account/provider）；lastScope 表示 provider/model，语义不同。
   for (const [provider, record] of coolingByProvider) {
     const category = String(record?.lastCategory || "").toLowerCase();
-    if (record?.lastScope === "provider" && ACCOUNT_SCOPED_COOLDOWN_CATEGORIES.has(category)) {
+    if (record?.lastScopeKind === "provider" && ACCOUNT_SCOPED_COOLDOWN_CATEGORIES.has(category)) {
       log.warn("COOLDOWN_SCOPE_MISMATCH", `provider=${provider} category=${category} scopeKind=${record.lastScopeKind || "missing"}`);
     }
   }
