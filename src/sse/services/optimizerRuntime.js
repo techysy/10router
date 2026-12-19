@@ -1,6 +1,6 @@
 // 优化器请求侧内存快照：后台刷新数据库，聊天热路径同步读取。
 import { applyOptimizerPolicy } from "open-sse/services/optimizerPolicy.js";
-import { inspectModelRateLimits, listProviderRateLimits, normalizeRateLimitProvider, restoreProviderCooldown } from "open-sse/services/modelRateLimitCooldown.js";
+import { getProviderCooldownExpiresAt, inspectModelRateLimits, listProviderRateLimits, normalizeRateLimitProvider, restoreProviderCooldown } from "open-sse/services/modelRateLimitCooldown.js";
 import { beginTrace, finishTrace, record as recordTrace } from "open-sse/services/prefilterTrace.js";
 import { getModelLockKey, MODEL_LOCK_ALL } from "open-sse/services/accountFallback.js";
 import * as log from "../utils/logger.js";
@@ -14,6 +14,8 @@ if (!global._optimizerRuntimeState) {
   global._optimizerRuntimeState = {
     snapshot: { actions: [], assessments: [], errorRules: [], traffic: {}, loadedAt: 0 },
     cooldownConfigs: {},
+    // 规则查询成功并完成一次恢复后置 true；查询失败必须保持 false。
+    startupRestoreDone: false,
     refreshPromise: null,
     lastError: null,
     settings: null,
@@ -32,6 +34,7 @@ const state = global._optimizerRuntimeState;
 if (!state.ruleHits) state.ruleHits = {};
 if (!Array.isArray(state.snapshot.errorRules)) state.snapshot.errorRules = [];
 if (!state.cooldownConfigs || typeof state.cooldownConfigs !== "object") state.cooldownConfigs = {};
+if (typeof state.startupRestoreDone !== "boolean") state.startupRestoreDone = false;
 if (!(state.l2HealthCache instanceof Map)) state.l2HealthCache = new Map();
 if (!Number.isFinite(state.l2HealthCacheAt)) state.l2HealthCacheAt = 0;
 
@@ -127,6 +130,8 @@ function restoreBlockingRuleCooldowns(rules, nowMs) {
     // 读取规则记录的冷却截止时间；缺失或非法时跳过。
     const until = Date.parse(rule?.cooldownUntil || "");
     if (!Number.isFinite(until) || until <= nowMs) continue;
+    // 幂等增量恢复：只有规则截止时间晚于当前冷却表时才写，避免重复刷新延后窗口。
+    if (until <= getProviderCooldownExpiresAt(rule.provider)) continue;
     // 写入供应商级冷却；已有更晚窗口时只延长。
     restoreProviderCooldown(rule.provider, {
       expiresAt: until,
@@ -159,13 +164,14 @@ export async function refreshOptimizerRuntime(options = {}) {
     // 读取活跃错误规则与冷却参数覆盖（失败时回退空集合，不阻塞运行时刷新）。
     // 过期规则即使尚未被调度归档，也不得进入请求路径。
     const nowMs = Date.now();
-    // 启动判定必须在覆盖 snapshot 之前完成：周期刷新不能重复恢复冷却。
-    const isStartupRefresh = !state.snapshot.loadedAt;
     // 规则查询失败时保留旧快照，不能用空数组覆盖（fail-open）；
     // 只有查询成功且确实没有规则时才真正清空。
     let errorRules = Array.isArray(state.snapshot.errorRules) ? state.snapshot.errorRules : [];
+    // 只有查询成功才允许恢复冷却；失败时 startupRestoreDone 保持 false，下一次刷新重试。
+    let rulesLoaded = false;
     try {
       errorRules = await ruleRepo.listActiveErrorRules();
+      rulesLoaded = true;
     } catch {
       // 保留旧规则，等待下一次刷新重试。
     }
@@ -175,8 +181,12 @@ export async function refreshOptimizerRuntime(options = {}) {
     state.settings = settings;
     state.cooldownConfigs = cooldownConfigs || {};
     state.snapshot = { actions, assessments, errorRules: Array.isArray(activeErrorRules) ? activeErrorRules : [], traffic: {}, loadedAt: Date.now() };
-    // 只在进程启动后的首次刷新恢复一次：每次刷新都恢复会把 expiresAt 反复延后，冷却永不结束。
-    if (isStartupRefresh) restoreBlockingRuleCooldowns(state.snapshot.errorRules, nowMs);
+    // 每次成功读取规则后做幂等增量恢复：只补写比当前冷却表更晚的规则截止时间，
+    // 连续刷新不会延长窗口；运行中新增的 cooldownUntil 也能在下次刷新恢复。
+    if (rulesLoaded) {
+      state.startupRestoreDone = true;
+      restoreBlockingRuleCooldowns(state.snapshot.errorRules, nowMs);
+    }
     state.lastError = null;
     return state.snapshot;
   }).catch((error) => {
