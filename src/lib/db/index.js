@@ -1,8 +1,6 @@
 // Public API barrel — all DB functions
 import { getAdapter } from "./driver.js";
 import { stringifyJson, parseJson } from "./helpers/jsonCol.js";
-import { isRemovedProvider, isRemovedModel, stripRemovedModels } from "./helpers/teleagentResidue.js";
-import { purgeRemovedProviderData } from "./migrations/017-remove-teleagent-data.js";
 import { purgeTeleaiData } from "./migrations/018-remove-teleai-data.js";
 import {
   encryptConnectionData,
@@ -266,9 +264,7 @@ export async function importDb(payload) {
       db.run(`INSERT INTO settings(id, data) VALUES(1, ?) ON CONFLICT(id) DO UPDATE SET data = excluded.data`, [stringifyJson(payload.settings)]);
     }
 
-    // 备份可能来自 TeleAgent 移除之前：恢复时直接丢弃该供应商的连接，
-    // 不能指望迁移 017 之后还会再跑一次。
-    for (const c of (payload.providerConnections || []).filter((c) => !isRemovedProvider(c?.provider))) {
+    for (const c of (payload.providerConnections || [])) {
       const { id, provider, authType, name, email, priority, isActive, createdAt, updatedAt, ...rest } = c;
       db.run(
         `INSERT OR REPLACE INTO providerConnections(id, provider, authType, name, email, priority, isActive, data, createdAt, updatedAt) VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
@@ -292,22 +288,20 @@ export async function importDb(payload) {
     for (const k of payload.apiKeys || []) {
       db.run(
         `INSERT OR REPLACE INTO apiKeys(id, key, name, machineId, isActive, dailyTokenLimit, allowedModels, allowedCombos, createdAt) VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-        [k.id, k.key, k.name || null, k.machineId || null, k.isActive === false ? 0 : 1, k.dailyTokenLimit || null, stringifyJson(stripRemovedModels(k.allowedModels) ?? null), stringifyJson(k.allowedCombos ?? null), k.createdAt || new Date().toISOString()]
+        [k.id, k.key, k.name || null, k.machineId || null, k.isActive === false ? 0 : 1, k.dailyTokenLimit || null, stringifyJson(k.allowedModels ?? null), stringifyJson(k.allowedCombos ?? null), k.createdAt || new Date().toISOString()]
       );
     }
     for (const c of payload.combos || []) {
       db.run(
         `INSERT OR REPLACE INTO combos(id, name, kind, models, disabledModels, createdAt, updatedAt) VALUES(?, ?, ?, ?, ?, ?, ?)`,
         // 旧备份没有 disabledModels 字段：持久化为空数组，而不是丢失禁用状态
-        [c.id, c.name, c.kind || null, stringifyJson(stripRemovedModels(c.models || [])), stringifyJson(Array.isArray(c.disabledModels) ? c.disabledModels : []), c.createdAt || new Date().toISOString(), c.updatedAt || new Date().toISOString()]
+        [c.id, c.name, c.kind || null, stringifyJson(c.models || []), stringifyJson(Array.isArray(c.disabledModels) ? c.disabledModels : []), c.createdAt || new Date().toISOString(), c.updatedAt || new Date().toISOString()]
       );
     }
     for (const [a, m] of Object.entries(payload.modelAliases || {})) {
-      if (isRemovedModel(m)) continue;
       db.run(`INSERT OR REPLACE INTO kv(scope, key, value) VALUES('modelAliases', ?, ?)`, [a, stringifyJson(m)]);
     }
     for (const m of payload.customModels || []) {
-      if (isRemovedProvider(m?.providerAlias)) continue;
       const k = `${m.providerAlias}|${m.id}|${m.type || "llm"}`;
       db.run(`INSERT OR REPLACE INTO kv(scope, key, value) VALUES('customModels', ?, ?)`, [k, stringifyJson(m)]);
     }
@@ -315,7 +309,6 @@ export async function importDb(payload) {
       db.run(`INSERT OR REPLACE INTO kv(scope, key, value) VALUES('mitmAlias', ?, ?)`, [tool, stringifyJson(mappings || {})]);
     }
     for (const [provider, models] of Object.entries(payload.pricing || {})) {
-      if (isRemovedProvider(provider)) continue;
       db.run(`INSERT OR REPLACE INTO kv(scope, key, value) VALUES('pricing', ?, ?)`, [provider, stringifyJson(models || {})]);
     }
     // 只有显式携带数组的新版备份才清空并替换对应优化器表。
@@ -361,8 +354,7 @@ export async function importDb(payload) {
       db.run(`DELETE FROM optimizerAnalysisRecords`);
       restoreOptimizerBackupRows(db, "optimizerAnalysisRecords", payload.optimizerAnalysisRecords, new Set());
     }
-    // 恢复旧备份后清除已移除供应商（teleagent、teleai）的残留连接与配置。
-    purgeRemovedProviderData(db);
+    // 恢复旧备份后清除已移除供应商 teleai 的残留连接与配置。
     purgeTeleaiData(db);
   });
 

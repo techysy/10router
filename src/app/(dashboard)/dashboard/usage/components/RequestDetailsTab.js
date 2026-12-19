@@ -8,7 +8,7 @@ import Pagination from "@/shared/components/Pagination";
 import { cn } from "@/shared/utils/cn";
 import { getInputTokens, getCachedTokens, getCacheCreationTokens } from "@/shared/utils/usageDisplay";
 import { modelDisplayName } from "@/shared/utils/modelDisplayName";
-import { AI_PROVIDERS, getProviderByAlias, REMOVED_PROVIDER_DISPLAY_NAMES } from "@/shared/constants/providers";
+import { AI_PROVIDERS, getProviderByAlias } from "@/shared/constants/providers";
 import UsageDashboard from "./UsageDashboard";
 
 let providerNameCache = null;
@@ -51,9 +51,7 @@ function getProviderName(providerId, cache) {
   }
 
   const providerConfig = getProviderByAlias(providerId) || AI_PROVIDERS[providerId];
-  // Registry miss — maybe a removed provider with history; fall back to the
-  // removed-providers display map before giving up and showing the raw id.
-  return providerConfig?.name || REMOVED_PROVIDER_DISPLAY_NAMES[providerId] || providerId;
+  return providerConfig?.name || providerId;
 }
 
 function CollapsibleSection({ title, children, defaultOpen = false, icon = null }) {
