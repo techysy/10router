@@ -316,3 +316,35 @@ npx vitest run --reporter=default unit/optimizer-*.test.js unit/model-tools-*.te
 - P1-2 `decision.source`、P1-11 `failedOpen` 不入未知队列、P2-14 `status` 数字兼容已在该分支实现；提交与测试见该分支文档 §8（rebase 后哈希以该分支为准）。
 - P2-12 `bodyContains` 子串边界不做顺手修：改词边界会影响中文关键词、模型 ID 与错误码，需单独设计匹配语义，保留待办。
 - 合并顺序：先 `fix/optimizer-review-p0`（确认 1/2/3 + 文档），再 `fix/optimizer-review-p1`（P1-2/P1-11/P2-14 + 文档 §8）。
+
+## 8. 第三轮 P1 迭代落地
+
+分支 `fix/optimizer-review-p1`，基于 `fix/optimizer-review-p0` 的 `4d7cd187`。
+
+### 8.1 P1-2 `decision.source` — `2fc10129`
+
+- `decision.source`：`rule`（规则命中）/ `auto`（自动分类兜底）。
+- 结果级 `source`：`none`（两者都未命中）/ `failed_open`（引擎异常）。
+- `matched` 与 `autoClassified` 保留，旧调用方不受影响。
+- `ruleEngine` 的自动分类补判与 `matchedRuleId` 改用 `source === "auto"`。
+- 测试：`optimizer-decision-source.test.js` 覆盖 rule / auto / none / failed_open。
+
+### 8.2 P1-11 `failedOpen` 不入未知队列 — `a887c30a`
+
+- `handleRuleEngineOutcome` 未命中分支增加 `!result.failedOpen` 守卫。
+- 引擎异常不再写未知签名，也就不会触发同一分支里的实时 AI 解析；普通未命中行为不变。
+- 测试：`optimizer-failedopen-skip-queue.test.js` 断言 fail-open 无未知签名、普通未命中仍有。
+
+### 8.3 P2-14 `status` 数字兼容 — `49cbeaef`
+
+- `match.status` 为单个数字或数字字符串时归一为单元素数组再按数值比较；此前这类条件被静默忽略，规则会匹配所有状态码。
+- 测试：`optimizer-rule-engine.test.js` 新增 `status` 单数字/数字字符串用例。
+
+### 8.4 P2-12 保留待办
+
+`bodyContains` 目前是 `includes` 子串匹配。改成词边界会改变中文、模型 ID、错误码的匹配行为，不属于零风险一行修，本轮不做；建议单独设计“精确词 / 子串”两种匹配模式。
+
+### 8.5 P1 分支验证
+
+- 定向测试：58 文件 / 414 用例 / 406 通过 / 8 失败；失败用例名与基线逐项一致，见 §6.5。
+- `npm run check:open-sse` → PASS：白名单 37，实际差异 13（12 代码 + AGENTS 豁免）；P1 只改 `errorRouter.js`、`ruleMatcher.js`，均在白名单内。
