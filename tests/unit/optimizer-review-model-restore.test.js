@@ -8,6 +8,7 @@ const MINUTE = 60 * 1000;
 const runtime = await import("@/sse/services/optimizerRuntime.js");
 let tempDir;
 let originalDataDir;
+let warnSpy;
 
 beforeEach(async () => {
   originalDataDir = process.env.DATA_DIR;
@@ -18,7 +19,9 @@ beforeEach(async () => {
   clearProviderRateLimit("all");
   global._optimizerRuntimeState.snapshot = { actions: [], assessments: [], errorRules: [], traffic: {}, loadedAt: 0 };
   global._optimizerRuntimeState.startupRestoreDone = false;
+  global._optimizerRuntimeState.cooldownScopeWarned = new Set();
   vi.spyOn(console, "log").mockImplementation(() => {});
+  warnSpy = vi.spyOn(console, "warn").mockImplementation(() => {});
 });
 
 afterEach(async () => {
@@ -46,15 +49,15 @@ describe("重启恢复按冷却作用域分流", () => {
   it("模型级只写模型表且不剔除供应商，供应商级仍整组恢复", async () => {
     const repo = await import("@/lib/optimizer/ruleRepository.js");
     const { refreshOptimizerRuntime } = await import("@/sse/services/optimizerRuntime.js");
-    const { inspectModelRateLimits, listProviderRateLimits } = await import("open-sse/services/modelRateLimitCooldown.js");
+    const { inspectModelRateLimits, listProviderRateLimits, getProviderCooldownExpiresAt } = await import("open-sse/services/modelRateLimitCooldown.js");
     const now = Date.now();
     const until = now + 5 * MINUTE;
-    await seedRule(repo, {
+    const openaiRule = await seedRule(repo, {
       provider: "openai", signature: "openai|500|model", until,
       details: { scope: "model", model: "openai/gpt-4" },
     });
     // 历史规则没有 cooldownScope：跳过，不退回供应商级。
-    await seedRule(repo, { provider: "google", signature: "google|500|legacy", until, details: {} });
+    const googleRule = await seedRule(repo, { provider: "google", signature: "google|500|legacy", until, details: {} });
     await seedRule(repo, {
       provider: "anthropic", signature: "anthropic|500|provider", until,
       details: { scope: "provider" },
@@ -62,9 +65,11 @@ describe("重启恢复按冷却作用域分流", () => {
 
     await refreshOptimizerRuntime({ force: true });
 
-    // provider 表没有 openai 窗口，模型级恢复没有升级作用域。
+    // provider 表没有 openai 窗口，模型级恢复没有升级作用域；
+    // getProviderCooldownExpiresAt 只读 expiresAt，不会把 modelUntil 当 provider 窗口返回。
     const providerRecord = listProviderRateLimits({ now: Date.now() }).find((record) => record.provider === "openai");
     expect(providerRecord?.expiresAt || 0).toBe(0);
+    expect(getProviderCooldownExpiresAt("openai")).toBe(0);
     // 只有被点名的模型进入冷却，同供应商其他模型仍可用。
     const modelInspection = inspectModelRateLimits(["openai/gpt-4", "openai/gpt-4o"], { now: Date.now() });
     expect(modelInspection.available).toEqual(["openai/gpt-4o"]);
@@ -78,5 +83,35 @@ describe("重启恢复按冷却作用域分流", () => {
     const providerInspection = inspectModelRateLimits(["anthropic/claude-4", "anthropic/claude-4o"], { now: Date.now() });
     expect(providerInspection.available).toEqual([]);
     expect(providerInspection.cooling[0]).toMatchObject({ provider: "anthropic", scope: "provider" });
+
+    // 幂等比较用 model 级当前窗口：更早的规则截止时间不缩短，更晚的才延长。
+    await repo.setRuleCooldownUntil(openaiRule.ruleId, new Date(now + MINUTE).toISOString(), new Date().toISOString(), { scope: "model", model: "openai/gpt-4" });
+    await refreshOptimizerRuntime({ force: true });
+    expect(inspectModelRateLimits(["openai/gpt-4"], { now: Date.now() }).cooling[0]?.expiresAt).toBe(until);
+    // provider 窗口仍不受影响。
+    expect(getProviderCooldownExpiresAt("openai")).toBe(0);
+    const laterUntil = now + 10 * MINUTE;
+    await repo.setRuleCooldownUntil(openaiRule.ruleId, new Date(laterUntil).toISOString(), new Date().toISOString(), { scope: "model", model: "openai/gpt-4" });
+    await refreshOptimizerRuntime({ force: true });
+    expect(inspectModelRateLimits(["openai/gpt-4"], { now: Date.now() }).cooling[0]?.expiresAt).toBe(laterUntil);
+    // 其他供应商的 provider 窗口不被模型级恢复影响。
+    expect(getProviderCooldownExpiresAt("anthropic")).toBe(until);
+    expect(getProviderCooldownExpiresAt("openai")).toBe(0);
+
+    // 作用域缺失告警按 ruleId 去重：连续多次 refresh 对同一规则只报一次。
+    const googleWarnings = () => warnSpy.mock.calls.filter((args) => {
+      const line = args.map((arg) => String(arg)).join(" ");
+      return line.includes("COOLDOWN_SCOPE_UNKNOWN") && line.includes("provider=google");
+    }).length;
+    expect(googleWarnings()).toBe(1);
+    // 规则补上作用域后清除告警状态，并正常恢复 provider 窗口。
+    await repo.setRuleCooldownUntil(googleRule.ruleId, new Date(until).toISOString(), new Date().toISOString(), { scope: "provider" });
+    await refreshOptimizerRuntime({ force: true });
+    expect(getProviderCooldownExpiresAt("google")).toBe(until);
+    expect(googleWarnings()).toBe(1);
+    // 再次缺失作用域时允许重新告警。
+    await repo.setRuleCooldownUntil(googleRule.ruleId, new Date(until).toISOString(), new Date().toISOString(), {});
+    await refreshOptimizerRuntime({ force: true });
+    expect(googleWarnings()).toBe(2);
   }, 20000);
 });
