@@ -5,6 +5,8 @@ import { getDisabledModels } from "@/lib/disabledModelsDb.js";
 import { createOptimizerRun, createOptimizerAssessment, updateOptimizerRun } from "@/lib/db/index.js";
 import { runModelProbes, PROBE_CAPABILITIES } from "@/lib/optimizer/probes.js";
 import { isModelDisabled } from "@/lib/optimizer/modelIdentity.js";
+// 繁忙度慢变量：探针限流/超时累计繁忙，通过后衰减。
+import { recordModelBusy, recordModelSuccess } from "@/lib/optimizer/modelBusyness.js";
 import { buildModelsList } from "@/app/api/v1/models/route.js";
 import { requestOptimizerProbe } from "@/sse/services/optimizerInternal.js";
 import { startEvaluationTask, isEvaluationTaskRunning, getActiveEvaluationRunId, registerActiveEvaluationRun, unregisterActiveEvaluationRun } from "@/lib/optimizer/evaluationTasks.js";
@@ -147,6 +149,17 @@ export async function POST(request) {
       modelProviderOf: modelProviderMap.size > 0 ? (modelId) => modelProviderMap.get(modelId) || "" : null,
       request: requestOptimizerProbe,
       onResult: (result) => {
+        // 探针结果同步更新繁忙度：限流/超时记为繁忙，通过则衰减。
+        try {
+          // 通过视为模型恢复，衰减繁忙分。
+          if (result.status === "pass") recordModelSuccess(result.model);
+          // 限流视为繁忙信号。
+          else if (result.status === "rate_limited") recordModelBusy(result.model, { source: "probe", category: "short_rate_limit", status: 429 });
+          // 超时或传输错误视为轻度繁忙信号。
+          else if (result.status === "timeout" || result.errorCategory === "transport") recordModelBusy(result.model, { source: "probe", category: result.errorCategory || "timeout", status: 0 });
+        } catch {
+          // 繁忙度记录失败不影响探针保存。
+        }
         // 每条结果独立持久化，避免中途限流丢失。
         const write = createOptimizerAssessment({ runId: run.id, ...result })
           .then((assessment) => saved.push(assessment))

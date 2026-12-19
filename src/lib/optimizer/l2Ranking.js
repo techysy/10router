@@ -2,6 +2,8 @@
 // 只负责把已通过 L0 冷却剔除的候选按加权分排序，不做冷却剔除与规则注入。
 import { normalizeRateLimitProvider } from "open-sse/services/modelRateLimitCooldown.js";
 import { aggregateModelCapabilityScores, buildCapabilityScores } from "./capabilityScore.js";
+// 繁忙度慢变量：高繁忙模型在同档降权，达到高档阈值时允许跨能力档位降级。
+import { getModelBusyness, BUSYNESS_TUNING } from "./modelBusyness.js";
 
 // 2a 默认权重：先验证能力+缓存+健康基本盘。
 export const DEFAULT_L2_WEIGHTS = Object.freeze({
@@ -241,8 +243,14 @@ export function rankCandidatesByL2(models = [], options = {}) {
     const capability = capabilityFactor(model, scoreMap, manualScores);
     // 缓存亲和因子。
     const cacheAffinity = cacheAffinityFactor(model, recordsByProvider, nowMs);
-    // 健康因子。
-    const health = healthFactor(model, options.healthByKey);
+    // 原始健康因子。
+    const rawHealth = healthFactor(model, options.healthByKey);
+    // 读取繁忙度慢变量（含近期活跃冷却）。
+    const busyness = options.busyness instanceof Map
+      ? (options.busyness.get(model) || getModelBusyness(model, { nowMs, includeCooldown: false }))
+      : getModelBusyness(model, { nowMs, includeCooldown: false });
+    // 繁忙度折算后的健康因子：越繁忙健康分越低。
+    const health = clamp01(rawHealth * (1 - BUSYNESS_TUNING.healthPenaltyRatio * clamp01(busyness.score)));
     // 读取供应商额度信号。
     const signal = quotaSignalFor(model, options.quotaSignals);
     // 额度信号是否新鲜。
@@ -275,13 +283,22 @@ export function rankCandidatesByL2(models = [], options = {}) {
     const terms = {};
     // 逐项写入明细。
     for (const item of items) terms[item.key] = Number(item.value.toFixed(4));
+    // 附加繁忙度明细，便于日志解释。
+    terms.busyness = Number(clamp01(busyness.score).toFixed(4));
+    // 能力档位。
+    const rawTier = tierForCapability(capability.raw);
+    // 高档繁忙模型整体后置到所有正常模型之后；中档繁忙只在同档内通过健康分降权。
+    const busyBucket = busyness.level === "high" ? 1 : 0;
     // 返回评分结果。
     return {
       model,
       index,
       capability: capability.value,
       capabilityRaw: capability.raw,
-      tier: tierForCapability(capability.raw),
+      tier: rawTier,
+      effectiveTier: rawTier,
+      busyBucket,
+      busyness,
       cacheAffinity,
       health,
       quotaRemaining: quotaValue,
@@ -290,8 +307,9 @@ export function rankCandidatesByL2(models = [], options = {}) {
       terms,
     };
   });
-  // 排序：先按能力档位（过期/额度不得跨档越级），同档按加权分，同分保持原顺序。
-  const sorted = [...scored].sort((left, right) => right.tier - left.tier
+  // 排序：先按繁忙桶（高繁忙整体后置），再按能力档位，同档按加权分，同分保持原顺序。
+  const sorted = [...scored].sort((left, right) => left.busyBucket - right.busyBucket
+    || right.effectiveTier - left.effectiveTier
     || right.score - left.score
     || left.index - right.index);
   // 输出排序后模型数组。
@@ -305,6 +323,9 @@ export function rankCandidatesByL2(models = [], options = {}) {
     diagnostics: sorted.map((item) => ({
       model: item.model,
       tier: item.tier,
+      effectiveTier: item.effectiveTier,
+      busyLevel: item.busyness?.level || "low",
+      busyScore: Number((item.busyness?.score || 0).toFixed(4)),
       score: Number(item.score.toFixed(4)),
       terms: item.terms,
     })),

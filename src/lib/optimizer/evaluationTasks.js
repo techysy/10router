@@ -9,6 +9,8 @@ import {
 } from "@/lib/db/index.js";
 import { runModelProbes, PROBE_CAPABILITIES } from "./probes.js";
 import { requestOptimizerProbe } from "@/sse/services/optimizerInternal.js";
+// 繁忙度慢变量：探针限流/超时累计繁忙，通过后衰减。
+import { recordModelBusy, recordModelSuccess } from "./modelBusyness.js";
 
 // 当前进程的唯一标识；用于区分“本进程仍在跑”和“上次进程遗留的 running”。
 export const PROCESS_BOOT_ID = randomUUID();
@@ -145,6 +147,17 @@ async function executeEvaluationTask({ run, state, controller, shouldPause }) {
         // 取消后到达的结果不落库，保留为“未完成”以便继续。
         if (controller.signal.aborted) return;
         const model = assessment.model;
+        // 探针结果同步更新繁忙度：限流/超时记为繁忙，通过则衰减。
+        try {
+          // 通过视为恢复。
+          if (assessment.status === "pass") recordModelSuccess(model);
+          // 限流视为繁忙。
+          else if (assessment.status === "rate_limited") recordModelBusy(model, { source: "probe", category: "short_rate_limit", status: 429 });
+          // 超时或传输错误视为轻度繁忙。
+          else if (assessment.status === "timeout" || assessment.errorCategory === "transport") recordModelBusy(model, { source: "probe", category: assessment.errorCategory || "timeout", status: 0 });
+        } catch {
+          // 繁忙度记录失败不影响任务。
+        }
         // 同一模型的能力计数；默认只有 text 一种。
         const count = (state.resultCounts.get(model) || 0) + 1;
         state.resultCounts.set(model, count);

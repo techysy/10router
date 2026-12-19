@@ -11,6 +11,8 @@ import { getOptimizerRuntimeStatus, refreshOptimizerRuntime, setOptimizerRuntime
 import { isEvaluationTaskRunning, getActiveEvaluationRunId, reconcileInterruptedEvaluationRuns } from "@/lib/optimizer/evaluationTasks.js";
 import { isModelDisabled, modelLeafName } from "@/lib/optimizer/modelIdentity.js";
 import { generateComboPreview } from "@/lib/optimizer/comboGenerator.js";
+// 繁忙度慢变量：模型工具展示每个模型的近期限流与繁忙级别。
+import { buildBusynessMap } from "@/lib/optimizer/modelBusyness.js";
 
 // 返回模型工具需要的设置、组合、模型、评估和两类运行记录。
 export async function GET() {
@@ -66,6 +68,8 @@ export async function GET() {
       if (!modelMap.has(id)) modelMap.set(id, { id, owned_by: id.split("/")[0], capabilities: null, notRoutable: true });
     }
   }
+  // 构建所有模型的繁忙度索引（含当前活跃冷却）。
+  const busynessMap = buildBusynessMap([...modelMap.keys()], { includeCooldown: true });
   const models = [...modelMap.values()].map((model) => ({
     id: model.id,
     name: model.name || model.id.split("/").pop(),
@@ -75,6 +79,8 @@ export async function GET() {
     disabled: model.notRoutable === true || !catalogIds.has(model.id) || isModelDisabled(disabled, model.id, model.owned_by),
     notRoutable: model.notRoutable === true || !catalogIds.has(model.id),
     skills: skillsByModel.get(model.id) || [],
+    // 繁忙度视图：供面板展示近期繁忙级别、限流次数与冷却状态。
+    busyness: busynessMap.get(model.id) || null,
   }));
   // 刷新运行时快照，不阻塞响应。
   refreshOptimizerRuntime({ settings: settings.autoOptimizer }).catch(() => {});

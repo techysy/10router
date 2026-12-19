@@ -6,7 +6,7 @@ export const RULE_TEMPLATES = Object.freeze([
   // 中文/英文短时限流。
   { templateId: "tpl-short-rate-limit", category: "short_rate_limit", action: "cooldown", status: [429], keywords: ["too many requests", "rate limit", "rate_limit", "请求过于频繁", "服务繁忙", "模型服务当前繁忙", "限流"], confidence: 0.9, extract: { retryAfterFrom: "auto" } },
   // 排队限流（含 qoder 文案与 operation_in_progress）。
-  { templateId: "tpl-queue-throttle", category: "queue", action: "cooldown", status: [409, 429], keywords: ["queue throttle", "throttle", "排队", "operation_in_progress", "parallel_limit"], confidence: 0.85, extract: { retryAfterFrom: "auto" } },
+  { templateId: "tpl-queue-throttle", category: "queue", action: "cooldown", status: [409, 429], keywords: ["queue throttle", "throttle", "isqueued", "排队", "operation_in_progress", "parallel_limit"], confidence: 0.85, extract: { retryAfterFrom: "auto" } },
   // 配额/余额耗尽。
   { templateId: "tpl-quota-exhausted", category: "quota_exhausted", action: "cooldown", status: [402, 429, 403], keywords: ["quota", "insufficient balance", "insufficient_quota", "usage limit", "余额不足", "额度耗尽", "额度不足", "credit"], confidence: 0.9, extract: { retryAfterFrom: "body" } },
   // 授权/权限失败。

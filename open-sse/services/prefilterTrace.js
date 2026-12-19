@@ -100,6 +100,18 @@ export function record(id, patch = {}) {
   return trace;
 }
 
+// 修正最近一次尝试的字段（例如 200 业务错误被识别后改写为真实失败状态）。
+export function updateLastAttempt(id, patch = {}) {
+  // 读取 trace。
+  const trace = getTrace(id);
+  // 没有尝试记录时忽略。
+  if (!trace || !Array.isArray(trace.attempts) || !trace.attempts.length) return null;
+  // 更新最后一次尝试。
+  Object.assign(trace.attempts[trace.attempts.length - 1], patch);
+  // 返回更新后的 trace。
+  return trace;
+}
+
 // 结束一条 trace；重复调用是幂等的，只有第一次会写结果并输出日志。
 export function finishTrace(id, patch = {}, log = null) {
   const trace = getTrace(id);
@@ -185,6 +197,11 @@ function formatOutcome(trace) {
   return "未完成（请求未经过组合循环）";
 }
 
+// 摘要截断上限：超过后在行内只展示前若干项并标注总数，完整明细走 debug。
+const SUMMARY_COOLING_LIMIT = 3;
+const SUMMARY_SKIPPED_LIMIT = 3;
+const SUMMARY_ATTEMPT_LIMIT = 4;
+
 // 生成单行摘要：字段之间用“；”分隔，整段可直接复制粘贴。
 // 字段名保持中文，冷却/跳过为空时也保留字段，避免读者以为漏打。
 // 不包含时间戳与级别，前缀由 logger 统一添加。
@@ -199,26 +216,33 @@ export function formatTrace(trace) {
   // 候选规模：输入 → 实际可用；全冷却兜底时补一句显式说明。
   const fallbackNote = trace.allCooling && trace.fallbackAllowed ? "（全部冷却，fail-open 恢复原顺序）" : "";
   parts.push(`模型：${trace.candidateCount || 0} 个候选 → ${trace.availableCount || 0} 个可用${fallbackNote}`);
-  // 冷却名单：一个供应商一段，列出共享冷却的模型、恢复时间与原因码。
-  parts.push(`冷却：${formatCooling(trace.cooling) || "无"}`);
+  // 冷却摘要：只展示前 3 个供应商，其余用总数概括，避免每行日志刷屏。
+  const coolingEntries = Array.isArray(trace.cooling) ? trace.cooling : [];
+  const coolingBrief = formatCooling(coolingEntries.slice(0, SUMMARY_COOLING_LIMIT));
+  const coolingMore = coolingEntries.length > SUMMARY_COOLING_LIMIT ? ` 等共 ${coolingEntries.length} 组` : "";
+  parts.push(`冷却：${coolingBrief ? `${coolingBrief}${coolingMore}` : "无"}`);
   // 首选与备选：优先 primary，缺失时退回完整顺序里的下一个可用成员。
   const primary = trace.primary || [];
   const first = primary[0];
   const second = primary[1] || (trace.next || [])[0];
   parts.push(`首选：${first || "无"}`);
   parts.push(`备选：${second || "无"}`);
-  // 被冷却跳过的成员与真实尝试分开两段，避免与“尝试”语义混淆。
-  const skipped = (trace.skipped || []).map((skip) => `${skip.model}（${skip.reason || "冷却中"}）`);
-  parts.push(`跳过：${skipped.length ? skipped.join("、") : "无"}`);
-  // 尝试：按发生顺序列出每个成员的返回码。
-  const attempts = (trace.attempts || []).map((attempt, index) => `第 ${index + 1} 次 ${attempt.model} → ${attempt.status ?? "?"}`);
-  parts.push(`尝试：${attempts.length ? attempts.join("、") : "无"}`);
+  // 被冷却跳过的成员只展示前 3 个，其余给出总数。
+  const skippedAll = (trace.skipped || []).map((skip) => `${skip.model}（${skip.reason || "冷却中"}）`);
+  const skippedBrief = skippedAll.slice(0, SUMMARY_SKIPPED_LIMIT).join("、");
+  const skippedMore = skippedAll.length > SUMMARY_SKIPPED_LIMIT ? ` 等共 ${skippedAll.length} 个` : "";
+  parts.push(`跳过：${skippedBrief ? `${skippedBrief}${skippedMore}` : "无"}`);
+  // 尝试：只列前 4 次返回码，其余给出总数。
+  const attemptsAll = (trace.attempts || []).map((attempt, index) => `第 ${index + 1} 次 ${attempt.model} → ${attempt.status ?? "?"}`);
+  const attemptsBrief = attemptsAll.slice(0, SUMMARY_ATTEMPT_LIMIT).join("、");
+  const attemptsMore = attemptsAll.length > SUMMARY_ATTEMPT_LIMIT ? ` 等共 ${attemptsAll.length} 次` : "";
+  parts.push(`尝试：${attemptsBrief ? `${attemptsBrief}${attemptsMore}` : "无"}`);
   // 结果始终输出，便于一眼判断这次请求最终落在哪个模型。
   parts.push(`结果：${formatOutcome(trace)}`);
   return `${head.join(" ")} ${parts.join("；")}`;
 }
 
-// 生成完整候选名单，仅在 debug 级别输出。
+// 生成完整候选名单与冷却明细，仅在 debug 级别输出。
 export function formatCandidateList(trace) {
   if (!trace) return "";
   const parts = [];
@@ -227,6 +251,11 @@ export function formatCandidateList(trace) {
   if ((trace.deferred || []).length) parts.push(`降权=${trace.deferred.join(",")}`);
   const cooled = (trace.cooling || []).flatMap((entry) => entry.models || []);
   if (cooled.length) parts.push(`冷却=${cooled.join(",")}`);
+  // 完整冷却明细与跳过名单。
+  const coolingFull = formatCooling(trace.cooling || []);
+  if (coolingFull) parts.push(`冷却明细=${coolingFull}`);
+  const skipped = (trace.skipped || []).map((skip) => `${skip.model}(${skip.reason || "冷却中"})`);
+  if (skipped.length) parts.push(`跳过=${skipped.join(",")}`);
   return parts.join(" | ");
 }
 

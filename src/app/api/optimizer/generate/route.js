@@ -8,6 +8,8 @@ import { buildModelsList } from "@/app/api/v1/models/route.js";
 import { getDisabledModels } from "@/lib/disabledModelsDb.js";
 import { generateComboPreview } from "@/lib/optimizer/comboGenerator.js";
 import { resolveSortValue, sortModelIdsBySortValue } from "@/lib/optimizer/comboSort.js";
+// 繁忙度慢变量：组合生成按繁忙度降权，把经常限流的模型后置。
+import { buildBusynessMap } from "@/lib/optimizer/modelBusyness.js";
 import { resetComboRotation } from "open-sse/services/combo.js";
 
 // 构造当前可路由模型目录及能力映射，键为完整模型名。
@@ -107,7 +109,11 @@ export async function POST(request) {
   // 生成预览。
   const effectiveMaxPerProvider = manualSelectionProvided ? 0 : (body.maxPerProvider ?? settings.comboMaxModelsPerProvider);
   const effectiveMaxTotalModels = manualSelectionProvided ? 0 : (body.maxTotalModels ?? settings.comboMaxTotalModels);
+  // 构建候选模型的繁忙度索引（含当前活跃冷却），供生成器降权与标注。
+  const busyness = buildBusynessMap(generationModels, { includeCooldown: true });
   const preview = generateComboPreview({
+    // 注入繁忙度索引。
+    busyness,
     // 目标能力固定综合文本；图片/音频默认模型由适配器配置负责。
     targetCapability: "text",
     // 分数维度固定综合，不再接受图片/音频维度。

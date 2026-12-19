@@ -271,5 +271,8 @@
   "All routable models": "ルーティング可能なすべてのモデル",
   "Uses all {count} routable models from connected providers; shielded providers are excluded.": "接続済みプロバイダーのルーティング可能なモデル {count} 件をすべて使用します。シールドされたプロバイダーは除外されます。",
   "No routable models found; connect a provider or switch to manual selection": "ルーティング可能なモデルがありません。プロバイダーを接続するか、手動選択に切り替えてください",
-  "Skip rate-limited providers": "レート制限中のプロバイダーをスキップ"
+  "Skip rate-limited providers": "レート制限中のプロバイダーをスキップ",
+  "Frequently busy": "頻繁に混雑",
+  "Moderately busy": "やや混雑",
+  "Busyness: {count1h} rate limits in 1h, {count24h} in 24h; cooldown ratio {ratio}%": "混雑度：直近1時間のレート制限 {count1h} 回、直近24時間 {count24h} 回、クールダウン比率 {ratio}%"
 }

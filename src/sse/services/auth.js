@@ -7,6 +7,8 @@ import { getUsageForProvider } from "open-sse/services/usage.js";
 import { extractEarliestPackageExpiry, extractDisplayPackageExpiry } from "open-sse/services/usage/expiryExtractor.js";
 import { extractAccountQuotaSignals } from "@/lib/optimizer/accountQuotaSignals.js";
 import { recordModelRateLimit } from "open-sse/services/modelRateLimitCooldown.js";
+// 账号级停用识别与上游恢复时间解析，避免把账号停用降级为按模型 2 分钟短锁。
+import { autoClassifyError, extractResetAtMs } from "open-sse/services/errorSignature.js";
 import { getAccountSignalModels, markAccountAvailable, noteAccountRateLimitSignal, recordProviderAccountAvailability } from "./accountSignalScope.js";
 import { extractConnectionBalance, extractDailyGrantAndPermanent } from "open-sse/services/usage/balanceExtractor.js";
 import { getProviderQuotaCategory, PROVIDER_QUOTA_TYPES } from "open-sse/config/providerCategories.js";
@@ -947,7 +949,7 @@ function siblingAvailabilityEntries(connections, failingConnectionId, model) {
  * - 账号级 429 汇总出的冷却不采信上游 quota 窗口，并压到 30 分钟；
  * - dedupeMs 内同模型同状态码的重复信号不重复计数（组合层已记过一次）。
  */
-async function recordProviderCooldown({ provider, connectionId, model, status, errorText, cooldownMs, resetsAtMs }) {
+async function recordProviderCooldown({ provider, connectionId, model, status, errorText, cooldownMs, resetsAtMs, accountDisabled = false }) {
   try {
     // 统一状态码。
     const numericStatus = Number(status) || 0;
@@ -959,8 +961,8 @@ async function recordProviderCooldown({ provider, connectionId, model, status, e
       || numericStatus === 502 || numericStatus === 503 || numericStatus === 504;
     // 非白名单状态直接忽略。
     if (!isCooldownStatus) return null;
-    // 非 429 必须命中明确并发/限流文本信号。
-    const hasSignal = PROVIDER_COOLDOWN_SIGNAL_PATTERN.test(String(errorText || ""));
+    // 非 429 必须命中明确并发/限流文本信号；账号停用也视为明确信号。
+    const hasSignal = accountDisabled || PROVIDER_COOLDOWN_SIGNAL_PATTERN.test(String(errorText || ""));
     // 非 429 且无信号不记录。
     if (numericStatus !== 429 && !hasSignal) return null;
     // 冷却参数位于 settings.autoOptimizer，根层同名键不生效。
@@ -983,25 +985,26 @@ async function recordProviderCooldown({ provider, connectionId, model, status, e
     const modelScoped = accountScope && Boolean(modelText) && signalModels.length === 1 && signalModels[0] === modelText;
     // 读取配置的最大冷却秒数，缺省用 30 分钟。
     const configuredMaxSeconds = Number(optimizerSettings.rateLimitMaxSeconds) || PROVIDER_COOLDOWN_FROM_ACCOUNT_MS / 1000;
-    // 账号级 429 汇总后的上限压到 30 分钟。
-    const maxSeconds = accountScope
-      ? Math.min(configuredMaxSeconds, PROVIDER_COOLDOWN_FROM_ACCOUNT_MS / 1000)
-      : configuredMaxSeconds;
+    // 账号级 429 汇总后的上限压到 30 分钟；账号停用允许按恢复时间最长 24 小时。
+    const maxSeconds = accountDisabled
+      ? Math.max(configuredMaxSeconds, 24 * 60 * 60)
+      : (accountScope ? Math.min(configuredMaxSeconds, PROVIDER_COOLDOWN_FROM_ACCOUNT_MS / 1000) : configuredMaxSeconds);
     // 拿不到明确 reset 时沿用账号锁算出的时长。
     const lockFallbackMs = Number(cooldownMs) > 0 ? cooldownMs : 30000;
     // 写入冷却记录：同模型聚合写 modelUntil，其余写 provider 级整组冷却。
     return recordModelRateLimit(`${providerId}/${model || "*"}`, {
       enabled: true,
       status: numericStatus,
-      respectRetryAfter: accountScope ? false : optimizerSettings.rateLimitRespectRetryAfter !== false,
+      // 账号停用不采信上游短 Retry-After，避免把长停用截短。
+      respectRetryAfter: accountDisabled ? false : (accountScope ? false : optimizerSettings.rateLimitRespectRetryAfter !== false),
       baseSeconds: optimizerSettings.rateLimitBaseSeconds,
       maxSeconds,
       backoffMultiplier: optimizerSettings.rateLimitBackoffMultiplier,
       // 与 settingsRepo 的默认值对齐，不依赖引擎内部兜底。
       allowAllCoolingFallback: optimizerSettings.rateLimitAllowAllCoolingFallback !== false,
       errorText: accountScope ? undefined : errorText,
-      // 上游绝对重置时间只在明确供应商级信号下透传。
-      explicitUntilMs: accountScope ? null : resetsAtMs,
+      // 上游绝对重置时间只在明确供应商级信号下透传；账号停用直接用账号锁时长兜底。
+      explicitUntilMs: accountDisabled ? Date.now() + lockFallbackMs : (accountScope ? null : resetsAtMs),
       // 账号级信号压到 30 分钟以内。
       fallbackMs: accountScope
         ? Math.min(lockFallbackMs, PROVIDER_COOLDOWN_FROM_ACCOUNT_MS)
@@ -1067,6 +1070,27 @@ export async function markAccountUnavailable(connectionId, status, errorText, pr
   } else {
     ({ shouldFallback, cooldownMs, newBackoffLevel, channelScope } = checkFallbackError(status, errorText, backoffLevel, resolveProviderId(provider)));
   }
+  // 账号级停用识别：统一升级为整账号锁并按上游恢复时间冷却（1 小时起，24 小时封顶）。
+  const accountDisabledClass = autoClassifyError({ status, errorText });
+  // 是否命中账号停用类错误。
+  const accountDisabled = accountDisabledClass?.category === "account_disabled";
+  // 命中时覆盖按状态码算出的短冷却与模型级作用域。
+  if (accountDisabled) {
+    // 必须切换到下一个账号/成员。
+    shouldFallback = true;
+    // 账号停用不是渠道级错误。
+    channelScope = false;
+    // 尝试从文案中解析上游给出的恢复时间。
+    const resetAt = extractResetAtMs({ rawText: typeof errorText === "string" ? errorText : "" });
+    // 当前时间戳。
+    const now = Date.now();
+    // 有未来恢复时间时按剩余时长，封顶 24 小时；无则用 1 小时兜底。
+    const resetMs = resetAt > now ? Math.min(resetAt - now, 24 * 60 * 60 * 1000) : 60 * 60 * 1000;
+    // 至少 1 小时，避免短信号反复重试撞停用账号。
+    cooldownMs = Math.max(60 * 60 * 1000, resetMs);
+    // 账号级冷却不使用退避级别。
+    newBackoffLevel = 0;
+  }
   // 同一次失败既锁账号，也沉淀供应商级冷却：前置过滤需要整供应商限流信号。
   // 放在 shouldFallback 早退之前：409 operation_in_progress 不算账号锁，但仍是供应商级信号。
   const providerId = provider ? (resolveProviderId(provider) || provider) : null;
@@ -1076,7 +1100,7 @@ export async function markAccountUnavailable(connectionId, status, errorText, pr
     recordProviderAccountAvailability(providerId, siblingAvailabilityEntries(connections, connectionId, model));
   }
   // 同步写入供应商级冷却；裸 429 单账号不会升级。
-  await recordProviderCooldown({ provider: providerId, connectionId, model, status, errorText, cooldownMs, resetsAtMs });
+  await recordProviderCooldown({ provider: providerId, connectionId, model, status, errorText, cooldownMs, resetsAtMs, accountDisabled });
   if (!shouldFallback) return { shouldFallback: false, cooldownMs: 0, channelScope: false };
 
   // #147：Google 伪 429 标记透传。当前账号照常锁（下面走 backoff 路径），
@@ -1104,7 +1128,8 @@ export async function markAccountUnavailable(connectionId, status, errorText, pr
   // Keep enough of the upstream text for the UI to extract reset info and verification URLs.
   // Verification URLs (e.g. Google VALIDATION_REQUIRED) can easily exceed 600 characters.
   const reason = typeof errorText === "string" ? errorText.slice(0, 1000) : "Provider error";
-  const lockModel = githubResetAtMs ? null : model;
+  // 账号停用属于整账号状态，写账号级锁而不是仅锁触发模型。
+  const lockModel = githubResetAtMs || accountDisabled ? null : model;
   const lockUpdate = buildModelLockUpdate(lockModel, cooldownMs);
 
   // The account-level testStatus is only honest for an ACCOUNT-wide lock.

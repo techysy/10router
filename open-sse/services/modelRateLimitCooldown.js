@@ -522,10 +522,39 @@ export function recordModelRateLimitSuccess(model, details = {}) {
   if (!provider) return null;
   // 读取历史记录。
   const previous = getState().records.get(provider);
-  // 不存在时直接返回。
-  if (!previous) return null;
   // 当前时间。
   const currentTime = nowMs(details.now);
+  // 从未限流过的供应商也记录最近成功时间，确保 L2 缓存亲和因子能正常参与计算。
+  if (!previous) {
+    // 构造仅含成功标记的最小记录，不产生任何冷却窗口。
+    const created = {
+      provider,
+      key: provider,
+      lastModel: model,
+      lastRateLimitAt: 0,
+      lastIntervalMs: 0,
+      lastRetryAfterMs: null,
+      rawRetryAfterMs: null,
+      retryAfterTruncated: false,
+      lastCategory: null,
+      lastStatus: 0,
+      consecutive: 0,
+      total: 0,
+      cooldownMs: 0,
+      expiresAt: 0,
+      prevExpiresAt: null,
+      source: "success_only",
+      lastSuccessAt: currentTime,
+      lastSuccessModel: model,
+      lastRecoveryMs: null,
+      lastScope: null,
+      modelUntil: {},
+    };
+    // 写回供应商记录。
+    getState().records.set(provider, created);
+    // 返回副本。
+    return { ...created };
+  }
   // 并发面板可能在冷却窗口内返回成功；此时只记录成功，不把它误算为到期后的恢复。
   const stillCooling = isCooling(previous, currentTime);
   // 只有冷却已经结束后的成功，才记录从最近限流到恢复的观察时间。
@@ -621,8 +650,10 @@ export function inspectModelRateLimits(models = [], options = {}) {
 export function listProviderRateLimits(options = {}) {
   // 当前时间。
   const currentTime = nowMs(options.now);
-  // 读取全部记录并转换为带剩余秒数的数组。
+  // 读取全部记录并转换为带剩余秒数的数组；默认不暴露只有成功时间、从未限流过的记录。
   return [...getState().records.values()]
+    // 仅成功记录默认过滤，L2 缓存亲和等内部调用可显式包含。
+    .filter((record) => options.includeSuccessOnly || record.lastRateLimitAt || record.total > 0)
     .map((record) => {
       // provider 级窗口与模型级窗口中取最晚截止时间作为展示口径。
       const modelExpiries = Object.values(record.modelUntil || {})

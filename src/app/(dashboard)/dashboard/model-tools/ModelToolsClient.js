@@ -118,6 +118,34 @@ function probeStatusMeta(status) {
   return { emoji: "❓", tone: "text-text-muted", label: translate("Unknown") };
 }
 
+// 繁忙度徽标：冷却中或高档繁忙用红色，中档用琥珀色，低档不展示。
+function busynessBadgeMeta(busyness) {
+  // 无数据返回 null。
+  if (!busyness) return null;
+  // 读取繁忙级别。
+  const level = String(busyness.level || "low").toLowerCase();
+  // 冷却中或高档繁忙。
+  if (busyness.cooling || level === "high") return { tone: "red", label: translate("Frequently busy") };
+  // 中档繁忙。
+  if (level === "medium") return { tone: "amber", label: translate("Moderately busy") };
+  // 其余不展示。
+  return null;
+}
+
+// 繁忙度悬浮说明：近 1 小时与 24 小时限流次数、冷却占比。
+function busynessTooltip(busyness) {
+  // 无数据返回空串。
+  if (!busyness) return "";
+  // 完成率换算为百分比。
+  const ratio = Math.round((Number(busyness.cooldownRatio1h) || 0) * 100);
+  // 组装可读说明。
+  return translateTemplate("Busyness: {count1h} rate limits in 1h, {count24h} in 24h; cooldown ratio {ratio}%", {
+    count1h: Number(busyness.count1h) || 0,
+    count24h: Number(busyness.count24h) || 0,
+    ratio,
+  });
+}
+
 // 评分档位：高档 >=80、中档 70-79、低档 60-69、低于 60 警示。
 function scoreTierMeta(score, evaluating = false) {
   if (evaluating) return { key: "evaluating", marker: "", label: "Evaluating", className: "border-brand-500/40 bg-brand-500/15 text-brand-600" };
@@ -479,7 +507,7 @@ function GroupedModelGrid({ items, emptyText, renderItem, columns = "sm:grid-col
 }
 
 // 可搜索的模型多选列表。
-function ModelPicker({ models, selected, onChange, onEditScore, maxPerProvider = 0 }) {
+function ModelPicker({ models, selected, onChange, onEditScore, maxPerProvider = 0, latestReachability = null }) {
   const [query, setQuery] = useState("");
   const keyword = query.trim().toLowerCase();
   const selectableModels = useMemo(() => models.filter((model) => !model.disabled), [models]);
@@ -531,6 +559,11 @@ function ModelPicker({ models, selected, onChange, onEditScore, maxPerProvider =
         renderItem={(model) => {
           const leaf = model.id.split("/").slice(1).join("/") || model.id;
           const capabilityScore = model.compositeScore ?? model.score ?? DEFAULT_SORT_VALUE;
+          // 繁忙度徽标：展示该模型近期限流与冷却状态。
+          const busyMeta = busynessBadgeMeta(model.busyness);
+          // 最近一次探针结论：仅展示需要警惕的非通过状态。
+          const assessment = latestReachability?.get(model.id) || null;
+          const probeMeta = assessment && !["pass"].includes(String(assessment.status || "").toLowerCase()) ? probeStatusMeta(assessment.status) : null;
           return (
             <label key={model.id} className={`flex cursor-pointer items-center gap-2 rounded-lg border px-2 py-1.5 text-[11px] ${selected.includes(model.id) ? "border-brand-500/40 bg-brand-500/5" : "border-border-subtle bg-surface"}`}>
               <input
@@ -543,6 +576,8 @@ function ModelPicker({ models, selected, onChange, onEditScore, maxPerProvider =
                 <span className="flex items-center gap-1.5">
                   <span className="truncate font-medium text-text-main" title={model.id}>{leaf}</span>
                   {model.authorized ? <span className="shrink-0 rounded bg-brand-500/10 px-1 py-0.5 text-[10px] text-brand-600">{translate("Authorized combo")}</span> : null}
+                  {busyMeta ? <span className="shrink-0" title={busynessTooltip(model.busyness)}><Badge tone={busyMeta.tone}>{busyMeta.label}</Badge></span> : null}
+                  {probeMeta ? <span className={`shrink-0 text-[10px] font-medium ${probeMeta.tone}`} title={assessment?.errorCategory || ""}>{probeMeta.emoji} {probeMeta.label}</span> : null}
                   <span className="shrink-0 text-[10px] text-text-muted">{translate("Score")}</span>
                   <ScoreBadge score={Math.round(capabilityScore)} onEdit={onEditScore ? () => onEditScore(model.id, model.provider) : undefined} />
                 </span>
@@ -837,13 +872,19 @@ export default function ModelToolsClient() {
     };
   }, [assessmentScoreMap, settings?.modelScores]);
 
+  // 模型繁忙度映射：来自接口返回的 models[].busyness，供各面板统一展示与查询。
+  const busynessByModel = useMemo(
+    () => new Map((data?.models || []).map((model) => [model.id, model.busyness || null])),
+    [data?.models],
+  );
+
   // 模型列表。
   const modelOptions = useMemo(() => {
     const map = new Map();
     for (const model of data?.models || []) map.set(model.id, { ...model, authorized: false });
     for (const model of authorizedModels) {
       const existing = map.get(model);
-      map.set(model, existing ? { ...existing, authorized: true } : { id: model, provider: "combo", authorized: true });
+      map.set(model, existing ? { ...existing, authorized: true } : { id: model, provider: "combo", authorized: true, busyness: busynessByModel.get(model) || null });
     }
     return [...map.values()]
       .map((model) => withCandidateSortValue({
@@ -851,7 +892,7 @@ export default function ModelToolsClient() {
         compositeScore: capabilityScoresFor(model.id, model.provider || "").composite,
       }))
       .sort((a, b) => a.id.localeCompare(b.id));
-  }, [data?.models, authorizedModels, capabilityScoresFor]);
+  }, [data?.models, authorizedModels, capabilityScoresFor, busynessByModel]);
 
   // 每个模型最近一次 text 结论。
   const latestReachability = useMemo(() => latestTextAssessments(assessments), [assessments]);
@@ -880,12 +921,15 @@ export default function ModelToolsClient() {
     for (const [modelId, assessment] of latestReachability) {
       if (merged.has(modelId)) continue;
       const disabled = locallyDisabled.has(modelId) || isModelDisabled(data?.disabledModels, modelId);
+      // 评估记录里出现但目录未返回的模型补齐繁忙度信息。
       merged.set(modelId, {
         id: modelId,
         provider: modelId.split("/")[0],
         authorized: false,
         disabled,
         assessment,
+        // 补齐繁忙度，保证所有显示模型的卡片都有该信息。
+        busyness: busynessByModel.get(modelId) || null,
       });
     }
     const all = [...merged.values()].map((model) => ({
@@ -899,7 +943,7 @@ export default function ModelToolsClient() {
       .filter((model) => showDisabledProbe || !model.disabled)
       .filter((model) => !keyword || model.id.toLowerCase().includes(keyword));
     return { cards, hiddenDisabledCount };
-  }, [modelOptions, probeQuery, latestReachability, showDisabledProbe, capabilityScoresFor, locallyDisabled, data?.disabledModels, shieldedProviderSet]);
+  }, [modelOptions, probeQuery, latestReachability, showDisabledProbe, capabilityScoresFor, locallyDisabled, data?.disabledModels, shieldedProviderSet, busynessByModel]);
   const probeCards = probeView.cards;
 
   // 屏蔽供应商可选项。
@@ -1892,6 +1936,7 @@ export default function ModelToolsClient() {
                 const checked = selectedModels.includes(model.id);
                 const evaluating = evaluatingIds.includes(model.id);
                 const meta = probeStatusMeta(model.assessment?.status);
+                const busyMeta = busynessBadgeMeta(model.busyness);
                 const locked = model.disabled;
                 const leaf = model.id.split("/").slice(1).join("/") || model.id;
                 return (
@@ -1915,6 +1960,7 @@ export default function ModelToolsClient() {
                         {evaluating ? <span className="inline-flex shrink-0 items-center gap-1 rounded bg-brand-500/15 px-1.5 py-0.5 text-[10px] font-medium text-brand-500"><span className="size-1.5 animate-pulse rounded-full bg-brand-500" />{translate("Evaluating")}</span> : null}
                         {model.authorized ? <Badge>{translate("Authorized")}</Badge> : null}
                         {locked ? <Badge tone="neutral">{translate("Disabled")}</Badge> : null}
+                        {busyMeta ? <span title={busynessTooltip(model.busyness)}><Badge tone={busyMeta.tone}>{busyMeta.label}</Badge></span> : null}
                         <ScoreBadge score={model.compositeScore} evaluating={evaluating} title={translate("Composite score; click to edit composite, vision and audio")} onEdit={() => openScoreEditor(model.id, model.provider)} />
                       </span>
                       <span className="mt-0.5 flex flex-wrap items-center gap-1.5 text-[10px] text-text-muted">
@@ -2093,6 +2139,7 @@ export default function ModelToolsClient() {
               <ModelPicker
                 onEditScore={openScoreEditor}
                 models={modelOptions}
+                latestReachability={latestReachability}
                 selected={workbenchModels}
                 maxPerProvider={comboProviderLimit}
                 onChange={(next) => {
@@ -2238,6 +2285,7 @@ export default function ModelToolsClient() {
                               <Badge tone={capabilityScore >= 80 ? "green" : capabilityScore >= 60 ? "brand" : "amber"}>{translate("Score")} {Math.round(capabilityScore)}</Badge>
                               <Badge tone={selected ? "green" : "neutral"}>{selected ? translate("Included") : translate("Not included")}</Badge>
                               {reason.rateLimited ? <Badge tone="amber">{translate("Rate limited")}</Badge> : null}
+                              {busynessBadgeMeta(reason.busyness) ? <span title={busynessTooltip(reason.busyness)}><Badge tone={busynessBadgeMeta(reason.busyness).tone}>{busynessBadgeMeta(reason.busyness).label}</Badge></span> : null}
                               {reason.unscored ? <Badge tone="neutral">{translate("No score")}</Badge> : null}
                             </span>
                             <span className="block truncate text-[10px] text-text-muted" title={reason.model}>{reason.model}</span>
@@ -2301,6 +2349,7 @@ export default function ModelToolsClient() {
       {view.tab === "logs" && view.sub === "reachability" ? (
         <ReachabilityLogsPanel
           runs={runs}
+          busynessByModel={busynessByModel}
           statusFilter={logStatusFilter}
           onStatusFilter={setLogStatusFilter}
           openRunId={logRunId}
@@ -2319,6 +2368,7 @@ export default function ModelToolsClient() {
       {view.tab === "logs" && view.sub === "generation" ? (
         <ComboGenerationLogsPanel
           runs={generationRuns}
+          busynessByModel={busynessByModel}
           tierFilter={logTierFilter}
           onTierFilter={setLogTierFilter}
           openRunId={logRunId}
@@ -2418,6 +2468,11 @@ function AdapterDefaultsPanel({ capability, models, selected, onChange, onEditSc
       provider: model.provider || "",
       score: scoreFor(model.id, model.provider || "")[capability === "audioInput" ? "audio" : "vision"],
       unreachable: isUnreachable(model.id),
+      // 繁忙度信息：来自模型接口，用于在候选列表中提示经常限流的模型。
+      busyness: model.busyness || null,
+      // 最近探针状态：用于展示限流/超时等需要关注的信息。
+      probeStatus: latestReachability.get(model.id)?.status || null,
+      probeError: latestReachability.get(model.id)?.errorCategory || null,
     }))
     .filter((candidate) => !shieldedProviderSet.has(canonicalProviderId(String(candidate.provider))))
     .filter((candidate) => candidate.score != null && candidate.score >= 50)
@@ -2427,6 +2482,8 @@ function AdapterDefaultsPanel({ capability, models, selected, onChange, onEditSc
   const filtered = useMemo(() => candidates.filter((candidate) => !keyword
     || candidate.id.toLowerCase().includes(keyword)
     || providerDisplayName(candidate.provider).toLowerCase().includes(keyword)), [candidates, keyword]);
+  // 已选模型到繁忙度的映射，供选中标签展示繁忙提示。
+  const busynessById = useMemo(() => new Map(candidates.map((candidate) => [candidate.id, candidate.busyness])), [candidates]);
   const selectableIds = filtered.filter((candidate) => !candidate.unreachable).map((candidate) => candidate.id);
   const toggle = (modelId) => {
     onChange(selected.includes(modelId) ? selected.filter((id) => id !== modelId) : [...selected, modelId]);
@@ -2460,12 +2517,18 @@ function AdapterDefaultsPanel({ capability, models, selected, onChange, onEditSc
       </div>
       {selected.length ? (
         <div className="mb-2 flex flex-wrap gap-1">
-          {selected.map((modelId) => (
-            <span key={modelId} className="inline-flex items-center gap-1 rounded-full border border-brand-500 bg-brand-500 px-2 py-0.5 text-[11px] font-medium text-white shadow-sm">
-              {modelId}
-              <button type="button" className="text-white/80 hover:text-white" onClick={() => toggle(modelId)}>×</button>
-            </span>
-          ))}
+          {selected.map((modelId) => {
+            // 读取该模型的繁忙度，中高繁忙时在选中标签上提示。
+            const busyness = busynessById.get(modelId) || null;
+            const busyMeta = busynessBadgeMeta(busyness);
+            return (
+              <span key={modelId} title={busyMeta ? busynessTooltip(busyness) : modelId} className="inline-flex items-center gap-1 rounded-full border border-brand-500 bg-brand-500 px-2 py-0.5 text-[11px] font-medium text-white shadow-sm">
+                {modelId}
+                {busyMeta ? <span className="rounded bg-white/20 px-1 text-[9px]">{busyMeta.label}</span> : null}
+                <button type="button" className="text-white/80 hover:text-white" onClick={() => toggle(modelId)}>×</button>
+              </span>
+            );
+          })}
         </div>
       ) : (
         <div className="mb-2 text-[11px] text-text-muted">{translate("No defaults yet; pick from the list below.")}</div>
@@ -2476,12 +2539,18 @@ function AdapterDefaultsPanel({ capability, models, selected, onChange, onEditSc
         renderItem={(candidate) => {
           const checked = selected.includes(candidate.id);
           const leaf = candidate.id.split("/").slice(1).join("/") || candidate.id;
+          // 繁忙度徽标。
+          const busyMeta = busynessBadgeMeta(candidate.busyness);
+          // 探针非通过状态提示。
+          const probeMeta = candidate.probeStatus && String(candidate.probeStatus).toLowerCase() !== "pass" ? probeStatusMeta(candidate.probeStatus) : null;
           return (
             <label key={candidate.id} className={`flex items-center gap-2 rounded-lg border px-2 py-1.5 text-[11px] ${candidate.unreachable ? "cursor-not-allowed border-border-subtle bg-surface-2/40 opacity-50" : "cursor-pointer " + (checked ? "border-brand-500 bg-brand-500/10 ring-1 ring-brand-500/40" : "border-border-subtle bg-surface")}`}>
               <input type="checkbox" className="size-3.5 shrink-0 accent-brand-500" checked={checked} disabled={candidate.unreachable} onChange={() => toggle(candidate.id)} />
               <span className="min-w-0 flex-1">
                 <span className="flex items-center gap-1.5">
                   <span className="truncate font-medium text-text-main" title={candidate.unreachable ? translate("Probe confirmed unreachable; greyed out and not selectable") : candidate.id}>{leaf}</span>
+                  {busyMeta ? <span className="shrink-0" title={busynessTooltip(candidate.busyness)}><Badge tone={busyMeta.tone}>{busyMeta.label}</Badge></span> : null}
+                  {probeMeta ? <span className={`shrink-0 text-[10px] font-medium ${probeMeta.tone}`} title={candidate.probeError || ""}>{probeMeta.emoji} {probeMeta.label}</span> : null}
                   <ScoreBadge score={candidate.score} onEdit={() => onEditScore(candidate.id, candidate.provider)} />
                 </span>
                 <span className="block truncate text-[10px] text-text-muted" title={candidate.id}>{candidate.unreachable ? translate("Unreachable") : candidate.id}</span>
@@ -2495,7 +2564,7 @@ function AdapterDefaultsPanel({ capability, models, selected, onChange, onEditSc
 }
 
 // 可达性测试日志。
-function ReachabilityLogsPanel({ runs, statusFilter, onStatusFilter, openRunId, detail, detailLoading, onOpen, onResume, onPause, onCancel, onDelete, onClear, busy }) {
+function ReachabilityLogsPanel({ runs, busynessByModel = null, statusFilter, onStatusFilter, openRunId, detail, detailLoading, onOpen, onResume, onPause, onCancel, onDelete, onClear, busy }) {
   // 状态过滤同时区分继续的 paused 与取消的 interrupted。
   const filtered = useMemo(() => runs.filter((run) => {
     if (!statusFilter) return true;
@@ -2576,9 +2645,13 @@ function ReachabilityLogsPanel({ runs, statusFilter, onStatusFilter, openRunId, 
                     {detailLoading ? <div className="text-text-muted">{translate("Loading optimizer status…")}</div> : null}
                     {!detailLoading && Array.isArray(detail) && detail.length ? detail.map((assessment) => {
                       const meta = probeStatusMeta(assessment.status);
+                      // 繁忙度徽标：展示该模型当前/近期繁忙状态。
+                      const busyness = busynessByModel?.get(assessment.model) || null;
+                      const busyMeta = busynessBadgeMeta(busyness);
                       return (
                         <div key={`${assessment.model}-${assessment.capability}-${assessment.assessedAt}`} className="flex flex-wrap items-center gap-2 rounded-lg border border-border-subtle bg-surface px-2 py-1">
                           <span className="min-w-0 flex-1 truncate font-mono text-[10px] text-text-main" title={assessment.model}>{assessment.model}</span>
+                          {busyMeta ? <span className="shrink-0" title={busynessTooltip(busyness)}><Badge tone={busyMeta.tone}>{busyMeta.label}</Badge></span> : null}
                           <span className="text-[10px] text-text-muted">{assessment.capability}</span>
                           <span className={`text-[10px] font-medium ${meta.tone}`}>{meta.emoji} {meta.label}</span>
                           <span className="tabular-nums text-[10px] text-text-muted">{assessment.latencyMs ?? "—"} ms</span>
@@ -2599,7 +2672,7 @@ function ReachabilityLogsPanel({ runs, statusFilter, onStatusFilter, openRunId, 
 }
 
 // 组合生成日志。
-function ComboGenerationLogsPanel({ runs, tierFilter, onTierFilter, openRunId, onOpen, onDelete, onClear }) {
+function ComboGenerationLogsPanel({ runs, busynessByModel = null, tierFilter, onTierFilter, openRunId, onOpen, onDelete, onClear }) {
   const filtered = useMemo(() => runs.filter((run) => !tierFilter || run.stats?.tier === tierFilter), [runs, tierFilter]);
   const outcomeLabel = (outcome) => ({
     preview: "Preview",
@@ -2670,7 +2743,20 @@ function ComboGenerationLogsPanel({ runs, tierFilter, onTierFilter, openRunId, o
                       {stats.name ? <span className="text-text-muted">{stats.name}</span> : null}
                     </div>
                     {Array.isArray(stats.selectedModels) && stats.selectedModels.length ? (
-                      <div className="break-all text-text-main">{translate("Final models")}: {stats.selectedModels.join(", ")}</div>
+                      <div className="flex flex-wrap items-center gap-1.5 break-all text-text-main">
+                        <span>{translate("Final models")}:</span>
+                        {stats.selectedModels.map((modelId) => {
+                          // 读取该模型当前繁忙度，仅对中高繁忙展示徽标。
+                          const busyness = busynessByModel?.get(modelId) || null;
+                          const busyMeta = busynessBadgeMeta(busyness);
+                          return (
+                            <span key={modelId} className="inline-flex items-center gap-1">
+                              <span title={busyMeta ? busynessTooltip(busyness) : modelId}>{modelId}</span>
+                              {busyMeta ? <Badge tone={busyMeta.tone}>{busyMeta.label}</Badge> : null}
+                            </span>
+                          );
+                        })}
+                      </div>
                     ) : null}
                     {Array.isArray(stats.excluded) && stats.excluded.length ? (
                       <div className="break-all text-text-muted">
