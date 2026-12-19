@@ -7,7 +7,7 @@
 
 `open-sse/` 是**与供应商无关的路由/翻译引擎**，`src/` 是宿主。两者跨边界改动必须由宿主侧解决。
 
-相对 `origin/main`，`open-sse/` **只允许**存在以下 12 个文件的差异：
+相对 `origin/main`，`open-sse/` **只允许**存在以下 15 个文件的差异：
 
 ```
 open-sse/services/optimizerPolicy.js
@@ -22,9 +22,17 @@ open-sse/executors/traeQuery.js
 open-sse/executors/traeToolProtocol.js
 open-sse/config/traeConfig.js
 open-sse/config/optimizerRules.js
+open-sse/config/errorConfig.js
 open-sse/executors/index.js
 open-sse/providers/registry/index.js
 ```
+
+2026-12-19 定向新增 `open-sse/config/errorConfig.js`（用户已签收）：`ERROR_RULES` 只被
+`accountFallback.checkFallbackError` 在引擎内部读取，宿主层拿不到该调用时机，无法在返回后修正
+突发保护（`RequestBurstTooFast` / `System protection triggered` / `limit_burst_rate`）的冷却语义；
+该文案若落到 `{ status: 429, backoff: true }` 会走指数退避，把几秒即恢复的渠道长时间锁死。
+新增规则带 `channelScope: true`（停止对同渠道 sibling 账号连坐试探）+ `BURST_COOLDOWN_MS`（8s）短冷却。
+宿主侧对应的自动分类与短冷却默认值已在 `errorSignature.js` / `errorRouter.js`（白名单内）落地。
 
 2026-12-18 定向新增 `open-sse/config/optimizerRules.js`（用户已明确授权）：它是自动规则 TTL/衰减常量的
 唯一来源，宿主 `autoRuleWriter.js` 与引擎 `errorRouter.js` 共用，避免 24h/7d 在两处硬编码漂移。

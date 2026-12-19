@@ -16,6 +16,9 @@ export const CATEGORY_COOLDOWN_DEFAULTS = Object.freeze({
   account_disabled: Object.freeze({ baseSeconds: 3600, retryAfterMaxSeconds: 86400, maxSeconds: 86400, backoffMultiplier: 2 }),
   // 排队限流：只做短退避，上游长 Retry-After 也压到 60 秒。
   queue: Object.freeze({ baseSeconds: 30, retryAfterMaxSeconds: 60, maxSeconds: 120, backoffMultiplier: 2 }),
+  // 突发保护（斜率限流）：上游按“请求增长斜率”拒绝，几秒到几十秒即可回落。
+  // 短冷却 8s、封顶 30s，避免用 429 的长退避把已恢复的供应商长时间锁死。
+  burst_rate_limit: Object.freeze({ baseSeconds: 8, retryAfterMaxSeconds: 15, maxSeconds: 30, backoffMultiplier: 2 }),
   // 模型不存在/下线：配置态问题，长冷却（6 小时起，封顶 24 小时）。
   model_missing: Object.freeze({ baseSeconds: 21600, retryAfterMaxSeconds: 86400, maxSeconds: 86400, backoffMultiplier: 2 }),
   // 瞬时 404：网关/路径临时不可达，短冷却。
@@ -84,7 +87,7 @@ const BLOCKING_ACTIONS = new Set(["cooldown", "avoid", "exclude", "excludeAll", 
 
 // 自动分类器识别出的错误类别：命中通用规则时允许覆盖其类别以获得正确冷却时长。
 // 加入 queue/404 分类，避免历史长冷却规则把排队限流或瞬时 404 压成长时间剔除。
-const AUTO_OVERRIDE_CATEGORIES = new Set(["account_disabled", "quota_exhausted", "no_credentials", "queue", "model_missing", "transient_not_found"]);
+const AUTO_OVERRIDE_CATEGORIES = new Set(["account_disabled", "quota_exhausted", "no_credentials", "queue", "model_missing", "transient_not_found", "burst_rate_limit"]);
 
 // 400 请求级错误允许保持冷却的持久化类别（其余 400 一律只观察不冷却）。
 const PERSISTENT_400_CATEGORIES = new Set(["account_disabled", "quota_exhausted", "no_credentials", "model_missing"]);

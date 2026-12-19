@@ -387,6 +387,13 @@ export function autoClassifyError({ status, errorText = "", body = null } = {}) 
   if (/unapproved channel|illegal api invocation|渠道级安全风控|渠道风控/.test(combined)) {
     return { category: "auth_or_forbidden", action: "cooldown", reason: "auto:channel_risk" };
   }
+  // 上游突发保护（斜率限流）：RequestBurstTooFast / System protection triggered /
+  // limit_burst_rate 等文案描述的是“请求增长太快”，既不是额度耗尽、也不是账号问题。
+  // 归类为 burst_rate_limit 走短冷却，让智能路由与冷却表能“看见”它；若归到 429
+  // 长退避，会在上游几秒已恢复时仍长时间剔除该供应商。
+  if (/request\s*burst|system\s*protection\s*trigger|limit[\s_-]?burst[\s_-]?rate|突发|请求量激增/i.test(combined)) {
+    return { category: "burst_rate_limit", action: "cooldown", reason: "auto:burst_rate_limit" };
+  }
   // 持久化凭据缺失：404 + no active credentials / no credentials 或 401 + invalid credentials。
   if (
     (status === 404 || status === 401) &&

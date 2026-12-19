@@ -45,6 +45,10 @@ export const OPEN_SSE_WHITELIST = [
   "open-sse/config/traeConfig.js",
   // 2026-12-18 用户授权：规则 TTL/衰减常量的唯一来源（OPT-RE14 常量集中）。
   "open-sse/config/optimizerRules.js",
+  // 2026-12-19 用户签收：突发保护（斜率限流）文本规则的唯一来源。ERROR_RULES 只被
+  // accountFallback.checkFallbackError 在引擎内部读取，宿主层拿不到该调用时机，
+  // 无法在返回后修正 burst 的冷却语义（能力/时序限制，非工程便利）。
+  "open-sse/config/errorConfig.js",
   "open-sse/executors/index.js",
   // registry/index.js 是脚本生成的静态 import 列表；新增 registry 条目后必须
   // 重新生成，否则条目不会被加载。它不是手改，随本次定向新增一并放行。

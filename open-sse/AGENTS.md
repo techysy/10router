@@ -19,9 +19,18 @@ open-sse/services/errorRouter.js
 open-sse/executors/traeQuery.js
 open-sse/executors/traeToolProtocol.js
 open-sse/config/traeConfig.js
+open-sse/config/errorConfig.js
 open-sse/executors/index.js
 open-sse/providers/registry/index.js
 ```
+
+`open-sse/config/errorConfig.js` is an authorized targeted exception (2026-12-19, user sign-off):
+`ERROR_RULES` is read only inside `accountFallback.checkFallbackError`, so the host cannot correct
+the cooldown semantics afterwards. Without an explicit rule, burst-protection wording
+(`RequestBurstTooFast` / `System protection triggered` / `limit_burst_rate`) falls into
+`{ status: 429, backoff: true }` and applies exponential backoff to a limit that clears in seconds.
+The added rules carry `channelScope: true` and the 8s `BURST_COOLDOWN_MS`. Host-side counterparts
+(auto classification + short cooldown defaults) live in `errorSignature.js` / `errorRouter.js`.
 
 The three error-routing files are an authorized targeted exception (2026-12-17, user sign-off):
 `errorSignature.js` normalizes upstream error signatures, `ruleMatcher.js` matches structured
