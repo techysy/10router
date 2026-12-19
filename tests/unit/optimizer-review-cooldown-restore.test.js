@@ -45,7 +45,7 @@ describe("启动时恢复规则驱动的供应商冷却", () => {
       now: new Date(now).toISOString(),
     });
     const untilMs = now + 5 * MINUTE;
-    await repo.setRuleCooldownUntil(withCooldown.rule.ruleId, new Date(untilMs).toISOString(), new Date(now).toISOString());
+    await repo.setRuleCooldownUntil(withCooldown.rule.ruleId, new Date(untilMs).toISOString(), new Date(now).toISOString(), { scope: "provider" });
     // 没有 cooldownUntil 的历史规则：即使 TTL 还有 24h 也不能恢复。
     await repo.upsertRule({
       provider: "anthropic", category: "server_error", action: "avoid",
@@ -60,7 +60,7 @@ describe("启动时恢复规则驱动的供应商冷却", () => {
       ttlMs: 24 * 60 * MINUTE, maxTtlMs: 7 * 24 * 60 * MINUTE, source: "auto", namespace: "auto",
       now: new Date(now).toISOString(),
     });
-    await repo.setRuleCooldownUntil(expired.rule.ruleId, new Date(now - MINUTE).toISOString(), new Date(now).toISOString());
+    await repo.setRuleCooldownUntil(expired.rule.ruleId, new Date(now - MINUTE).toISOString(), new Date(now).toISOString(), { scope: "provider" });
     // 首次刷新等价于进程启动。
     await refreshOptimizerRuntime({ force: true });
     const cooling = listProviderRateLimits({ now: Date.now() });
@@ -84,7 +84,7 @@ describe("启动时恢复规则驱动的供应商冷却", () => {
       now: new Date(now).toISOString(),
     });
     const firstUntil = now + 5 * MINUTE;
-    await repo.setRuleCooldownUntil(rule.rule.ruleId, new Date(firstUntil).toISOString(), new Date(now).toISOString());
+    await repo.setRuleCooldownUntil(rule.rule.ruleId, new Date(firstUntil).toISOString(), new Date(now).toISOString(), { scope: "provider" });
     // 第一次刷新恢复。
     await refreshOptimizerRuntime({ force: true });
     const first = listProviderRateLimits({ now: Date.now() }).find((record) => record.provider === "openai");
@@ -96,7 +96,7 @@ describe("启动时恢复规则驱动的供应商冷却", () => {
     expect(stable?.expiresAt).toBe(firstUntil);
     // 运行中规则记录被更新为更晚的截止时间，下次刷新应增量恢复。
     const secondUntil = now + 10 * MINUTE;
-    await repo.setRuleCooldownUntil(rule.rule.ruleId, new Date(secondUntil).toISOString(), new Date(now).toISOString());
+    await repo.setRuleCooldownUntil(rule.rule.ruleId, new Date(secondUntil).toISOString(), new Date(now).toISOString(), { scope: "provider" });
     await refreshOptimizerRuntime({ force: true });
     const extended = listProviderRateLimits({ now: Date.now() }).find((record) => record.provider === "openai");
     expect(extended?.expiresAt).toBe(secondUntil);
@@ -113,12 +113,15 @@ describe("启动时恢复规则驱动的供应商冷却", () => {
       matchJson: { status: [429], bodyContains: ["busy"] }, now: new Date(now).toISOString(),
     });
     const rule = created.rule;
-    const input = { traceId: "trace-p02", provider: "loomy", model: "loomy/a", status: 429, rawText: "busy", nowMs: now };
+    const input = { traceId: "trace-p02", provider: "loomy", model: "loomy/a", status: 429, rawText: "busy loomy/a", nowMs: now };
     const result = router.evaluateRoutingError(input, { enabled: true, rules: [rule], cooldownConfigs: {}, onResult: () => {} });
     expect(result.cooldown?.cooldownMs).toBe(30000);
     await engine.handleRuleEngineOutcome({ input, result });
     const stored = await repo.getErrorRuleById(rule.ruleId);
     expect(stored.cooldownUntil).toBe(new Date(now + 30000).toISOString());
+    // 作用域一并落库，重启恢复时不会把模型级冷却升级成供应商级。
+    expect(stored.cooldownScope).toBe("model");
+    expect(stored.cooldownModel).toBe("loomy/a");
     repo.resetHitCounters();
   }, 20000);
 });

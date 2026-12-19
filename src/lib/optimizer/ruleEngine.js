@@ -240,11 +240,14 @@ export async function handleRuleEngineOutcome(payload = {}) {
           source: result.cooldown.source || decision.reason,
           expiresAt: Number.isFinite(result.cooldown.expiresAt) ? new Date(result.cooldown.expiresAt).toISOString() : undefined,
         }));
-        // 记录规则最近一次实际冷却截止时间，供进程重启后按真实窗口恢复；
-        // 不能用规则 TTL 代替冷却时长（P0-2）。
+        // 记录规则最近一次实际冷却截止时间与作用域，供进程重启后按真实窗口恢复；
+        // 不能用规则 TTL 代替冷却时长（P0-2），也不能把模型级冷却升级为供应商级（第三轮确认 1）。
         const cooldownUntilMs = Number(result.cooldown.lastRateLimitAt || 0) + Number(result.cooldown.cooldownMs || decision.cooldownMs || 0);
         if (ruleId && cooldownUntilMs > 0) {
-          await setRuleCooldownUntil(ruleId, new Date(cooldownUntilMs).toISOString()).catch(() => null);
+          await setRuleCooldownUntil(ruleId, new Date(cooldownUntilMs).toISOString(), new Date().toISOString(), {
+            scope: decision.scope || result.cooldown.lastScope || "provider",
+            model: decision.model || null,
+          }).catch(() => null);
         }
       }
     }

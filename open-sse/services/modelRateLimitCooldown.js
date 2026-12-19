@@ -524,6 +524,56 @@ export function restoreProviderCooldown(provider, details = {}) {
   return { ...record };
 }
 
+// 启动时恢复规则驱动的模型级冷却：只写 modelUntil，绝不改写 provider 级 expiresAt。
+// 模型级规则被错误恢复成供应商级会让整个供应商被剔除，因此单独入口。
+export function restoreModelCooldown(model, details = {}) {
+  // 供应商优先取显式值；仅当模型是完整 "provider/model" 时才从模型解析。
+  const key = normalizeRateLimitProvider(details.provider || model);
+  // 模型段用于构造 modelUntil 键；缺失时无法恢复。
+  const targetModel = details.model || model;
+  const modelPart = rateLimitModelPart(targetModel);
+  if (!key || !modelPart) return null;
+  // 目标到期时间（绝对毫秒）。
+  const currentTime = nowMs(details.now);
+  const requestedUntil = Number(details.expiresAt) || 0;
+  // 已到期或没有有效时长时不恢复。
+  if (!(requestedUntil > currentTime)) return null;
+  // 与规则冷却一致，受 24 小时硬上限约束。
+  const until = Math.min(requestedUntil, currentTime + 24 * 60 * 60 * 1000);
+  const modelKey = modelUntilKey(key, targetModel);
+  const previous = getState().records.get(key);
+  const previousModelUntil = Number(previous?.modelUntil?.[modelKey]) || 0;
+  // 幂等增量：已有更晚的模型窗口时不重复写入，也不缩短。
+  if (until <= previousModelUntil) return previous ? { ...previous } : null;
+  // 保留未到期的其他模型窗口并清理已到期条目。
+  const nextModelUntil = pruneModelUntil(previous?.modelUntil, currentTime);
+  nextModelUntil[modelKey] = until;
+  // 构造恢复记录：provider 级 expiresAt 保持原值，只补模型级窗口。
+  const record = {
+    ...(previous || {}),
+    provider: key,
+    key,
+    lastModel: previous?.lastModel || targetModel,
+    lastRateLimitAt: previous?.lastRateLimitAt || currentTime,
+    lastCategory: details.category || previous?.lastCategory || "unknown",
+    lastStatus: Number(details.status) || previous?.lastStatus || 0,
+    total: previous?.total || 0,
+    // provider 级窗口沿用旧值，不因模型级恢复而整组冷却。
+    expiresAt: previous?.expiresAt || 0,
+    source: details.source || "rule_restore",
+    ruleId: details.ruleId || null,
+    lastScope: "model",
+    lastScopeKind: details.scopeKind === "account" || details.scopeKind === "provider"
+      ? details.scopeKind
+      : (previous?.lastScopeKind || null),
+    modelUntil: nextModelUntil,
+  };
+  // 写入全局状态表。
+  getState().records.set(key, record);
+  // 返回记录副本。
+  return { ...record };
+}
+
 // 记录一次成功响应：连续退避清零，但保留累计次数和最近限流间隔供查看。
 export function recordModelRateLimitSuccess(model, details = {}) {
   // 提取供应商，成功状态同样按供应商聚合。
