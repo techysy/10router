@@ -132,13 +132,38 @@ function busynessBadgeMeta(busyness) {
   return null;
 }
 
-// 繁忙度悬浮说明：近 1 小时与 24 小时限流次数、冷却占比。
+// tone 到圆点颜色的映射（与 busynessBadgeMeta 保持一致）。
+const BUSY_DOT_COLOR = {
+  red: "bg-red-500 shadow-[0_0_0_2px_rgba(239,68,68,0.25)]",
+  amber: "bg-amber-500 shadow-[0_0_0_2px_rgba(245,158,11,0.25)]",
+};
+
+// 卡片右上角的繁忙度圆点指示器：不占空间，hover 显示完整 tooltip。
+function BusyDot({ tone }) {
+  const color = BUSY_DOT_COLOR[tone] || BUSY_DOT_COLOR.red;
+  return <span className={`inline-block size-1.5 rounded-full ${color}`} aria-hidden="true" />;
+}
+
+// 繁忙度悬浮说明：冷却中优先显示剩余时长，否则展示限流统计。
 function busynessTooltip(busyness) {
   // 无数据返回空串。
   if (!busyness) return "";
-  // 完成率换算为百分比。
+  // 冷却中优先展示剩余时长（events 可能为空，冷却来自 transport/账号停用等非限流类信号）。
+  if (busyness.cooling) {
+    // 计算剩余冷却秒数。
+    const remainingSec = Math.max(0, Math.floor((Number(busyness.coolingUntil) || 0 - Date.now()) / 1000));
+    // 格式化为可读时长。
+    const remainingText = remainingSec >= 3600
+      ? translateTemplate("{h}h {m}m left", { h: Math.floor(remainingSec / 3600), m: Math.floor((remainingSec % 3600) / 60) })
+      : translateTemplate("{m}m {s}s left", { m: Math.floor(remainingSec / 60), s: remainingSec % 60 });
+    // 同时附带 events 统计（如果有）。
+    const eventsHint = (busyness.count1h > 0 || busyness.count24h > 0)
+      ? translateTemplate("; {count1h} in 1h, {count24h} in 24h", { count1h: busyness.count1h, count24h: busyness.count24h })
+      : "";
+    return translateTemplate("Cooling down, {remaining}", { remaining: remainingText }) + eventsHint;
+  }
+  // 非冷却状态展示限流统计。
   const ratio = Math.round((Number(busyness.cooldownRatio1h) || 0) * 100);
-  // 组装可读说明。
   return translateTemplate("Busyness: {count1h} rate limits in 1h, {count24h} in 24h; cooldown ratio {ratio}%", {
     count1h: Number(busyness.count1h) || 0,
     count24h: Number(busyness.count24h) || 0,
@@ -415,6 +440,26 @@ function ScoreLegend() {
   );
 }
 
+// 繁忙度图例：和评分档位并列展示。
+function BusyLegend() {
+  const entries = [
+    { tone: "red", label: translate("Frequently busy or cooling down") },
+    { tone: "amber", label: translate("Moderately busy") },
+  ];
+  return (
+    <div className="mb-3 flex flex-wrap items-center gap-x-4 gap-y-1.5 rounded-lg border border-border-subtle bg-surface-2/40 px-3 py-2 text-[11px] text-text-muted" aria-label={translate("Busy dot legend")}>
+      <span className="font-medium text-text-main">{translate("Busy dot")}</span>
+      {entries.map((entry) => (
+        <span key={entry.label} className="inline-flex items-center gap-1.5">
+          <span className="inline-block size-2 rounded-full" style={{ backgroundColor: entry.tone === "red" ? "#ef4444" : "#f59e0b" }} />
+          <span>{entry.label}</span>
+        </span>
+      ))}
+      <span className="text-text-subtle">{translate("Shown as a top-right dot on each card")}</span>
+    </div>
+  );
+}
+
 // 供应商分组头的三态全选。
 function ProviderTriState({ provider, ids, selected, onChange, limit = 0, showCount = false }) {
   const inputRef = useRef(null);
@@ -565,7 +610,8 @@ function ModelPicker({ models, selected, onChange, onEditScore, maxPerProvider =
           const assessment = latestReachability?.get(model.id) || null;
           const probeMeta = assessment && !["pass"].includes(String(assessment.status || "").toLowerCase()) ? probeStatusMeta(assessment.status) : null;
           return (
-            <label key={model.id} className={`flex cursor-pointer items-center gap-2 rounded-lg border px-2 py-1.5 text-[11px] ${selected.includes(model.id) ? "border-brand-500/40 bg-brand-500/5" : "border-border-subtle bg-surface"}`}>
+            <label key={model.id} className={`relative flex cursor-pointer items-center gap-2 rounded-lg border px-2 py-1.5 text-[11px] ${selected.includes(model.id) ? "border-brand-500/40 bg-brand-500/5" : "border-border-subtle bg-surface"}`}>
+              {busyMeta ? <span className="pointer-events-none absolute top-1 right-1 z-10" title={busynessTooltip(model.busyness)}><BusyDot tone={busyMeta.tone} /></span> : null}
               <input
                 type="checkbox"
                 className="size-3.5 shrink-0 accent-brand-500"
@@ -576,7 +622,6 @@ function ModelPicker({ models, selected, onChange, onEditScore, maxPerProvider =
                 <span className="flex items-center gap-1.5">
                   <span className="truncate font-medium text-text-main" title={model.id}>{leaf}</span>
                   {model.authorized ? <span className="shrink-0 rounded bg-brand-500/10 px-1 py-0.5 text-[10px] text-brand-600">{translate("Authorized combo")}</span> : null}
-                  {busyMeta ? <span className="shrink-0" title={busynessTooltip(model.busyness)}><Badge tone={busyMeta.tone}>{busyMeta.label}</Badge></span> : null}
                   {probeMeta ? <span className={`shrink-0 text-[10px] font-medium ${probeMeta.tone}`} title={assessment?.errorCategory || ""}>{probeMeta.emoji} {probeMeta.label}</span> : null}
                   <span className="shrink-0 text-[10px] text-text-muted">{translate("Score")}</span>
                   <ScoreBadge score={Math.round(capabilityScore)} onEdit={onEditScore ? () => onEditScore(model.id, model.provider) : undefined} />
@@ -1861,6 +1906,7 @@ export default function ModelToolsClient() {
             <span className="text-[11px] leading-5 text-text-muted">{translate("One lightweight text request per selected model; results update on the same cards.")}</span>
           </div>
           <ScoreLegend />
+          <BusyLegend />
           {probeErrors.length ? (
             <div className="mb-3 space-y-1.5" role="alert" aria-label={translate("Probe errors")}>
               {probeErrors.map((entry) => (
@@ -1942,9 +1988,10 @@ export default function ModelToolsClient() {
                 return (
                   <label
                     key={model.id}
-                    className={`flex items-center gap-2 rounded-lg border px-2 py-1.5 text-[11px] transition ${locked ? "cursor-not-allowed border-border-subtle bg-surface-2/40 opacity-50" : "cursor-pointer " + (evaluating ? "border-brand-500 bg-brand-500/10 ring-1 ring-brand-500/40" : checked ? "border-brand-500/40 bg-brand-500/5" : "border-border-subtle bg-surface")}`}
+                    className={`relative flex items-center gap-2 rounded-lg border px-2 py-1.5 text-[11px] transition ${locked ? "cursor-not-allowed border-border-subtle bg-surface-2/40 opacity-50" : "cursor-pointer " + (evaluating ? "border-brand-500 bg-brand-500/10 ring-1 ring-brand-500/40" : checked ? "border-brand-500/40 bg-brand-500/5" : "border-border-subtle bg-surface")}`}
                     title={locked ? translate("Manually disabled or not routable; the probe cannot run") : model.id}
                   >
+                    {busyMeta ? <span className="pointer-events-none absolute top-1 right-1 z-10" title={busynessTooltip(model.busyness)}><BusyDot tone={busyMeta.tone} /></span> : null}
                     <input
                       type="checkbox"
                       className="size-3.5 shrink-0 accent-brand-500"
@@ -1960,7 +2007,6 @@ export default function ModelToolsClient() {
                         {evaluating ? <span className="inline-flex shrink-0 items-center gap-1 rounded bg-brand-500/15 px-1.5 py-0.5 text-[10px] font-medium text-brand-500"><span className="size-1.5 animate-pulse rounded-full bg-brand-500" />{translate("Evaluating")}</span> : null}
                         {model.authorized ? <Badge>{translate("Authorized")}</Badge> : null}
                         {locked ? <Badge tone="neutral">{translate("Disabled")}</Badge> : null}
-                        {busyMeta ? <span title={busynessTooltip(model.busyness)}><Badge tone={busyMeta.tone}>{busyMeta.label}</Badge></span> : null}
                         <ScoreBadge score={model.compositeScore} evaluating={evaluating} title={translate("Composite score; click to edit composite, vision and audio")} onEdit={() => openScoreEditor(model.id, model.provider)} />
                       </span>
                       <span className="mt-0.5 flex flex-wrap items-center gap-1.5 text-[10px] text-text-muted">
@@ -2258,7 +2304,11 @@ export default function ModelToolsClient() {
                     const capabilityScore = reason.score ?? DEFAULT_SORT_VALUE;
                     const sortValue = Math.round(resolveSortValue(reason));
                     return (
-                      <div key={reason.model} className={`rounded-lg border p-2 text-[11px] text-text-main ${selected ? "border-brand-500/20 bg-brand-500/5" : "border-border-subtle bg-surface-2/30 opacity-75"}`}>
+                      <div key={reason.model} className={`relative rounded-lg border p-2 text-[11px] text-text-main ${selected ? "border-brand-500/20 bg-brand-500/5" : "border-border-subtle bg-surface-2/30 opacity-75"}`}>
+                        {(() => {
+                          const busyMeta = busynessBadgeMeta(reason.busyness);
+                          return busyMeta ? <span className="pointer-events-none absolute top-1 right-1 z-10" title={busynessTooltip(reason.busyness)}><BusyDot tone={busyMeta.tone} /></span> : null;
+                        })()}
                         <div className="flex items-center gap-2">
                           <input
                             type="number"
@@ -2285,7 +2335,6 @@ export default function ModelToolsClient() {
                               <Badge tone={capabilityScore >= 80 ? "green" : capabilityScore >= 60 ? "brand" : "amber"}>{translate("Score")} {Math.round(capabilityScore)}</Badge>
                               <Badge tone={selected ? "green" : "neutral"}>{selected ? translate("Included") : translate("Not included")}</Badge>
                               {reason.rateLimited ? <Badge tone="amber">{translate("Rate limited")}</Badge> : null}
-                              {busynessBadgeMeta(reason.busyness) ? <span title={busynessTooltip(reason.busyness)}><Badge tone={busynessBadgeMeta(reason.busyness).tone}>{busynessBadgeMeta(reason.busyness).label}</Badge></span> : null}
                               {reason.unscored ? <Badge tone="neutral">{translate("No score")}</Badge> : null}
                             </span>
                             <span className="block truncate text-[10px] text-text-muted" title={reason.model}>{reason.model}</span>
@@ -2544,12 +2593,12 @@ function AdapterDefaultsPanel({ capability, models, selected, onChange, onEditSc
           // 探针非通过状态提示。
           const probeMeta = candidate.probeStatus && String(candidate.probeStatus).toLowerCase() !== "pass" ? probeStatusMeta(candidate.probeStatus) : null;
           return (
-            <label key={candidate.id} className={`flex items-center gap-2 rounded-lg border px-2 py-1.5 text-[11px] ${candidate.unreachable ? "cursor-not-allowed border-border-subtle bg-surface-2/40 opacity-50" : "cursor-pointer " + (checked ? "border-brand-500 bg-brand-500/10 ring-1 ring-brand-500/40" : "border-border-subtle bg-surface")}`}>
+            <label key={candidate.id} className={`relative flex items-center gap-2 rounded-lg border px-2 py-1.5 text-[11px] ${candidate.unreachable ? "cursor-not-allowed border-border-subtle bg-surface-2/40 opacity-50" : "cursor-pointer " + (checked ? "border-brand-500 bg-brand-500/10 ring-1 ring-brand-500/40" : "border-border-subtle bg-surface")}`}>
+              {busyMeta ? <span className="pointer-events-none absolute top-1 right-1 z-10" title={busynessTooltip(candidate.busyness)}><BusyDot tone={busyMeta.tone} /></span> : null}
               <input type="checkbox" className="size-3.5 shrink-0 accent-brand-500" checked={checked} disabled={candidate.unreachable} onChange={() => toggle(candidate.id)} />
               <span className="min-w-0 flex-1">
                 <span className="flex items-center gap-1.5">
                   <span className="truncate font-medium text-text-main" title={candidate.unreachable ? translate("Probe confirmed unreachable; greyed out and not selectable") : candidate.id}>{leaf}</span>
-                  {busyMeta ? <span className="shrink-0" title={busynessTooltip(candidate.busyness)}><Badge tone={busyMeta.tone}>{busyMeta.label}</Badge></span> : null}
                   {probeMeta ? <span className={`shrink-0 text-[10px] font-medium ${probeMeta.tone}`} title={candidate.probeError || ""}>{probeMeta.emoji} {probeMeta.label}</span> : null}
                   <ScoreBadge score={candidate.score} onEdit={() => onEditScore(candidate.id, candidate.provider)} />
                 </span>
