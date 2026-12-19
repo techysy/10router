@@ -25,7 +25,9 @@
     "cli:publish": "npm --prefix cli run publish:cli",
     "test-version": "node scripts/test-build-version.mjs",
     "audit:release-notes": "node scripts/audit-release-notes.mjs",
-    "check:open-sse": "node scripts/check-open-sse-boundary.mjs"
+    "check:open-sse": "node scripts/check-open-sse-boundary.mjs",
+    "sweep:tmp": "node scripts/sweep-tmp.mjs",
+    "sweep:all": "node scripts/sweep-tmp.mjs --all --with-workspace"
   },
   "dependencies": {
     "@dnd-kit/core": "^6.3.1",
