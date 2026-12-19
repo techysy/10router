@@ -63,10 +63,11 @@ export function matchRule(rule, event) {
   if (rule.provider !== event?.providerCanonical) return false;
   // 读取结构化条件。
   const match = parseRuleMatch(rule);
-  // status 条件非空时必须包含事件状态码。
-  if (Array.isArray(match.status) && match.status.length) {
+  // status 条件非空时必须包含事件状态码；同时兼容单个数字与数字字符串。
+  const statusList = match.status == null ? [] : (Array.isArray(match.status) ? match.status : [match.status]);
+  if (statusList.length) {
     // 统一转数字比较，避免字符串/数字差异。
-    const statuses = match.status.map((value) => Number(value));
+    const statuses = statusList.map((value) => Number(value));
     if (!statuses.includes(Number(event?.status))) return false;
   }
   // 读取事件文本用于包含判断。

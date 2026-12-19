@@ -53,9 +53,11 @@ describe("siblingProviders 冷却作用域", () => {
 
   it("显式 provider 作用域优先于账号级类别，并输出作用域不一致告警", () => {
     // 假阳性方向：类别看起来像账号级，但写入方明确标记为 provider。
-    recordRuleCooldown("p/a", {
+    const record = recordRuleCooldown("p/a", {
       cooldownMs: 60_000, category: "short_rate_limit", scope: "provider", scopeKind: "provider", source: "rule_engine", now: NOW,
     });
+    // 判据读 lastScopeKind，而不是 lastScope（provider/model）。
+    expect(record?.lastScopeKind).toBe("provider");
     expect(run().models).toEqual(["q/x"]);
     expect(warnSpy.mock.calls.some((args) => String(args[0]).includes("COOLDOWN_SCOPE_MISMATCH"))).toBe(true);
   });

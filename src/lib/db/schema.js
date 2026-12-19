@@ -260,6 +260,10 @@ export const TABLES = {
       restoredAt: "TEXT",
       restoredWeight: "REAL",
       cooldownUntil: "TEXT",
+      // 最近一次规则冷却的作用域与目标模型：重启恢复时按原作用域写回，
+      // 避免模型级冷却被升级成供应商级（第三轮确认 1）。
+      cooldownScope: "TEXT",
+      cooldownModel: "TEXT",
       version: "INTEGER DEFAULT 1",
       currentStep: "INTEGER DEFAULT 0",
       lastDecayAt: "TEXT",
