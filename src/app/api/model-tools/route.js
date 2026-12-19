@@ -38,10 +38,19 @@ export async function GET() {
     current.accounts += 1;
     providerAccountMap.set(provider, current);
   }
-  // 自定义兼容节点用节点名作为展示名。
+  // 自定义兼容节点的展示名索引：同时覆盖节点 ID（连接 provider）与 owned_by 前缀（模型 provider）。
+  const nodeNames = new Map();
   for (const node of nodes) {
-    const current = providerAccountMap.get(node.id);
-    if (current && node.name) current.name = node.name;
+    if (!node || !node.name) continue;
+    // 节点 ID 作为连接 provider 的键。
+    if (node.id) nodeNames.set(String(node.id).trim().toLowerCase(), node.name);
+    // 前缀作为模型 owned_by 的键，前端借此把模型映射到友好名称。
+    if (node.prefix) nodeNames.set(String(node.prefix).trim().toLowerCase(), node.name);
+  }
+  // 自定义兼容节点用节点名作为展示名。
+  for (const [providerKey, entry] of providerAccountMap) {
+    const name = nodeNames.get(providerKey);
+    if (name) entry.name = name;
   }
   const providers = [...providerAccountMap.values()]
     .sort((left, right) => String(left.name || left.provider).localeCompare(String(right.name || right.provider)));
@@ -90,8 +99,8 @@ export async function GET() {
       // 模型工具只读写这些字段，分析/规则配置仍归智能路由。
       shieldedProviders: autoOptimizer.shieldedProviders || [],
       modelScores: autoOptimizer.modelScores || {},
-      // 免费模型列表，供前端勾选状态回显。
-      freeModels: autoOptimizer.freeModels || [],
+      // 逐模型排序值映射，前端据此回显并预填组合排序。
+      modelSortValues: autoOptimizer.modelSortValues || {},
       comboMaxModelsPerProvider: autoOptimizer.comboMaxModelsPerProvider,
       comboMaxTotalModels: autoOptimizer.comboMaxTotalModels,
       // 组合授权范围用于候选范围提示。
@@ -103,6 +112,8 @@ export async function GET() {
     combos: combos.map((combo) => ({ id: combo.id, name: combo.name, kind: combo.kind, models: combo.models, disabledModels: combo.disabledModels, updatedAt: combo.updatedAt })),
     models,
     providers,
+    // 自定义节点展示名：键为小写前缀/节点 ID，前端据此把 owned_by 映射到友好名称。
+    providerNames: Object.fromEntries(nodeNames),
     disabledModels: disabled,
     assessments,
     evaluationRuns,
@@ -141,8 +152,8 @@ export async function PATCH(request) {
     settings: {
       shieldedProviders: autoOptimizer.shieldedProviders || [],
       modelScores: autoOptimizer.modelScores || {},
-      // 免费模型列表，供前端勾选状态回显。
-      freeModels: autoOptimizer.freeModels || [],
+      // 逐模型排序值映射，前端据此回显并预填组合排序。
+      modelSortValues: autoOptimizer.modelSortValues || {},
       comboMaxModelsPerProvider: autoOptimizer.comboMaxModelsPerProvider,
       comboMaxTotalModels: autoOptimizer.comboMaxTotalModels,
       comboNames: autoOptimizer.comboNames || [],

@@ -43,11 +43,17 @@ function findProviderEntry(pid) {
   return REGISTRY.find((entry) => entry.id === pid || entry.alias === pid || (entry.aliases && entry.aliases.includes(pid))) || null;
 }
 
-// 供应商显示名：注册表的 display.name 是唯一来源，查不到时回退到 id。
+// 自定义兼容节点的展示名缓存：由 /api/model-tools 的 providerNames 填充。
+const KNOWN_PROVIDER_NAMES = new Map();
+
+// 供应商显示名：注册表 display.name 优先，其次自定义节点名，最后回退到 id。
 function providerDisplayName(pid) {
   if (!pid || pid === "__global__") return pid;
   const entry = findProviderEntry(pid);
-  return entry?.display?.name || entry?.name || pid;
+  if (entry?.display?.name || entry?.name) return entry.display?.name || entry.name;
+  // 自定义节点模型 owned_by 是前缀，按小写匹配节点名。
+  const known = KNOWN_PROVIDER_NAMES.get(String(pid).trim().toLowerCase());
+  return known || pid;
 }
 
 // 文本/通用组合的显式 kind。
@@ -128,7 +134,7 @@ function probeStatusMeta(status) {
   return { emoji: "❓", tone: "text-text-muted", label: translate("Unknown") };
 }
 
-// 繁忙度徽标：冷却中或高档繁忙用红色，中档用琥珀色，低档不展示。
+// 繁忙度徽标：冷却中或高档繁忙用红色，中档用琥珀色，低档空闲用绿色。
 function busynessBadgeMeta(busyness) {
   // 无数据返回 null。
   if (!busyness) return null;
@@ -138,14 +144,15 @@ function busynessBadgeMeta(busyness) {
   if (busyness.cooling || level === "high") return { tone: "red", label: translate("Frequently busy") };
   // 中档繁忙。
   if (level === "medium") return { tone: "amber", label: translate("Moderately busy") };
-  // 其余不展示。
-  return null;
+  // 低档：空闲或仅有极少限流记录，展示绿色作为健康标识。
+  return { tone: "green", label: translate("Idle") };
 }
 
 // tone 到圆点颜色的映射（与 busynessBadgeMeta 保持一致）。
 const BUSY_DOT_COLOR = {
   red: "bg-red-500 shadow-[0_0_0_2px_rgba(239,68,68,0.25)]",
   amber: "bg-amber-500 shadow-[0_0_0_2px_rgba(245,158,11,0.25)]",
+  green: "bg-emerald-500 shadow-[0_0_0_2px_rgba(16,185,129,0.25)]",
 };
 
 // 卡片右上角的繁忙度圆点指示器：不占空间，hover 显示完整 tooltip。
@@ -607,6 +614,36 @@ function ModelPicker({ models, selected, onChange, onEditScore, maxPerProvider =
     () => selectableModels.filter((model) => !keyword || model.id.toLowerCase().includes(keyword) || String(model.provider || "").toLowerCase().includes(keyword) || providerDisplayName(model.provider || "").toLowerCase().includes(keyword)),
     [selectableModels, keyword],
   );
+  // 把候选模型的 provider 映射做成一次查找：key = model.id，value = provider 前缀，避免每条规则重复 split。
+  const idToProvider = useMemo(() => {
+    const map = new Map();
+    for (const model of selectableModels) map.set(model.id, model.provider || String(model.id).split("/")[0]);
+    return map;
+  }, [selectableModels]);
+  // 每个供应商的候选模型有序列表（按当前列表顺序），用于 enforce 时按可见顺序裁剪。
+  const providerOrder = useMemo(() => {
+    const order = new Map();
+    for (const model of selectableModels) {
+      const provider = model.provider || String(model.id).split("/")[0];
+      if (!order.has(provider)) order.set(provider, []);
+      order.get(provider).push(model.id);
+    }
+    return order;
+  }, [selectableModels]);
+  // 内部限流：按 provider 分组，每组只保留 maxPerProvider 个，超出者取消勾选；不改动未超限的顺序。
+  const enforce = (next) => {
+    if (!maxPerProvider || maxPerProvider <= 0) return next;
+    const providerCounts = new Map();
+    const result = [];
+    for (const id of next) {
+      const provider = idToProvider.get(id) || String(id).split("/")[0];
+      const count = (providerCounts.get(provider) || 0) + 1;
+      if (count > maxPerProvider) continue;
+      providerCounts.set(provider, count);
+      result.push(id);
+    }
+    return result;
+  };
   const allVisibleSelected = filtered.length > 0 && filtered.every((model) => selected.includes(model.id));
   const toggleVisible = () => {
     const visibleIds = filtered.map((model) => model.id);
@@ -614,7 +651,7 @@ function ModelPicker({ models, selected, onChange, onEditScore, maxPerProvider =
       onChange(selected.filter((id) => !visibleIds.includes(id)));
       return;
     }
-    onChange([...new Set([...selected, ...visibleIds])]);
+    onChange(enforce([...new Set([...selected, ...visibleIds])]));
   };
   return (
     <div data-model-picker>
@@ -663,7 +700,11 @@ function ModelPicker({ models, selected, onChange, onEditScore, maxPerProvider =
                 type="checkbox"
                 className="size-3.5 shrink-0 accent-brand-500"
                 checked={selected.includes(model.id)}
-                onChange={(event) => onChange(event.target.checked ? [...selected, model.id] : selected.filter((id) => id !== model.id))}
+                onChange={(event) => {
+                const next = event.target.checked ? [...selected, model.id] : selected.filter((id) => id !== model.id);
+                // 单个模型勾选也要走 per-provider 限流，避免绕过供应商级全选框直接勾出超限。
+                onChange(enforce(next));
+              }}
               />
               <span className="min-w-0 flex-1">
                 <span className="flex items-center gap-1.5">
@@ -746,8 +787,8 @@ export default function ModelToolsClient() {
   const [scoreTier, setScoreTier] = useState("");
   const [comboTarget, setComboTarget] = useState("create");
   const [targetComboId, setTargetComboId] = useState("");
-  const [comboMaxPerProvider, setComboMaxPerProvider] = useState("2");
-  const [comboMaxTotal, setComboMaxTotal] = useState("16");
+  const [comboMaxPerProvider, setComboMaxPerProvider] = useState("3");
+  const [comboMaxTotal, setComboMaxTotal] = useState("20");
   const [workbenchSource, setWorkbenchSource] = useState("catalog");
   const [workbenchModels, setWorkbenchModels] = useState([]);
   const [comboName, setComboName] = useState("");
@@ -863,6 +904,15 @@ export default function ModelToolsClient() {
     window.addEventListener("popstate", onPop);
     return () => window.removeEventListener("popstate", onPop);
   }, []);
+
+  // 缓存自定义兼容节点展示名，供 providerDisplayName 按 owned_by 前缀解析友好名称。
+  useEffect(() => {
+    const names = data?.providerNames;
+    if (!names || typeof names !== "object") return;
+    for (const [key, name] of Object.entries(names)) {
+      if (name) KNOWN_PROVIDER_NAMES.set(String(key).trim().toLowerCase(), name);
+    }
+  }, [data]);
 
   // 语言切换订阅。
   useEffect(() => {
@@ -1100,7 +1150,7 @@ export default function ModelToolsClient() {
     const raw = Number(comboMaxPerProvider);
     const fallback = Number(settings?.comboMaxModelsPerProvider);
     const value = Number.isFinite(raw) && raw > 0 ? raw : fallback;
-    return Number.isFinite(value) && value > 0 ? Math.min(100, Math.max(1, Math.floor(value))) : 2;
+    return Number.isFinite(value) && value > 0 ? Math.min(100, Math.max(1, Math.floor(value))) : 3;
   }, [comboMaxPerProvider, settings?.comboMaxModelsPerProvider]);
 
   // 首次加载后把已保存的两个上限回填到输入框，避免界面永远显示硬编码默认值。
@@ -1460,26 +1510,29 @@ export default function ModelToolsClient() {
     }
   };
 
-  // 切换免费模型标记并即时保存到服务端。
-  const toggleFreeModel = (modelId, checked) => {
-    // 读取当前免费模型列表。
-    const currentList = Array.isArray(settings?.freeModels) ? settings.freeModels : [];
-    // 勾选则加入，取消则移除。
-    const nextFreeModels = checked
-      ? [...new Set([...currentList, modelId])]
-      : currentList.filter((id) => id !== modelId);
+  // 更新单个模型的排序值并即时保存到服务端；空值表示恢复默认（100 减综合评分）。
+  const updateModelSortValue = (modelId, rawValue) => {
+    // 读取当前排序值映射，缺省为空对象。
+    const currentMap = settings?.modelSortValues && typeof settings.modelSortValues === "object" ? settings.modelSortValues : {};
+    // 构造下一版映射：空串移除，数字取整并保证非负。
+    const nextMap = { ...currentMap };
+    if (rawValue === "" || rawValue === null || rawValue === undefined) delete nextMap[modelId];
+    else {
+      const num = Number(rawValue);
+      if (Number.isFinite(num)) nextMap[modelId] = Math.max(0, Math.round(num));
+    }
     // 标记忙碌状态。
-    setBusy("free");
+    setBusy("sortValue");
     // 提交 PATCH 并链式处理结果。
-    request("/api/model-tools", { method: "PATCH", body: JSON.stringify({ autoOptimizer: { freeModels: nextFreeModels } }) })
+    request("/api/model-tools", { method: "PATCH", body: JSON.stringify({ autoOptimizer: { modelSortValues: nextMap } }) })
       // 成功时同步本地设置并通知。
       .then((payload) => {
-        // 合并服务端返回的免费模型列表。
-        setSettings((current) => ({ ...current, freeModels: payload.settings.freeModels }));
+        // 合并服务端返回的排序值映射。
+        setSettings((current) => ({ ...current, modelSortValues: payload.settings.modelSortValues }));
         // 同步已保存快照。
-        setSavedSettings((current) => ({ ...current, freeModels: payload.settings.freeModels }));
+        setSavedSettings((current) => ({ ...current, modelSortValues: payload.settings.modelSortValues }));
         // 成功提示。
-        notify("success", translate("Free model setting saved"));
+        notify("success", translate("Sort value saved"));
         // 静默刷新数据。
         return load({ silent: true });
       })
@@ -1591,7 +1644,8 @@ export default function ModelToolsClient() {
     })
       .then((payload) => {
         setPreview(payload.preview);
-        setPreviewSortValues({});
+        // 预填持久化的 per-model 排序值，避免每次生成组合后再手工重排。
+        setPreviewSortValues({ ...(settings?.modelSortValues || {}) });
         setPreviewRequest({
           targetCapability: "text",
           scoreDimension: "composite",
@@ -2060,8 +2114,9 @@ export default function ModelToolsClient() {
                 const meta = probeStatusMeta(model.assessment?.status);
                 const busyMeta = busynessBadgeMeta(model.busyness);
                 const locked = model.disabled;
-                // 是否勾选为免费模型。
-                const free = (settings?.freeModels || []).includes(model.id);
+                // 排序值默认取 100 减综合评分，可手动覆盖。
+                const sortDefault = model.compositeScore == null ? "" : String(Math.max(0, Math.round(100 - model.compositeScore)));
+                const sortValueInput = settings?.modelSortValues?.[model.id] ?? "";
                 const leaf = model.id.split("/").slice(1).join("/") || model.id;
                 return (
                   <label
@@ -2085,7 +2140,6 @@ export default function ModelToolsClient() {
                         {evaluating ? <span className="inline-flex shrink-0 items-center gap-1 rounded bg-brand-500/15 px-1.5 py-0.5 text-[10px] font-medium text-brand-500"><span className="size-1.5 animate-pulse rounded-full bg-brand-500" />{translate("Evaluating")}</span> : null}
                         {model.authorized ? <Badge>{translate("Authorized")}</Badge> : null}
                         {locked ? <Badge tone="neutral">{translate("Disabled")}</Badge> : null}
-                        {free ? <Badge tone="green">{translate("Free")}</Badge> : null}
                         <ScoreBadge score={model.compositeScore} evaluating={evaluating} title={translate("Composite score; click to edit composite, vision and audio")} onEdit={() => openScoreEditor(model.id, model.provider)} />
                       </span>
                       <span className="mt-0.5 flex flex-wrap items-center gap-1.5 text-[10px] text-text-muted">
@@ -2098,19 +2152,23 @@ export default function ModelToolsClient() {
                       <span className="flex shrink-0 items-center gap-1">
                         <span
                           className="flex cursor-pointer items-center gap-1 text-[10px] text-text-muted"
-                          title={translate("Free model; higher priority in smart routing")}
+                          title={translate("Sort value (ascending; smaller numbers rank first); defaults to 100 minus the composite score")}
                           onClick={(event) => event.stopPropagation()}
                         >
+                          <span>{translate("Sort")}</span>
                           <input
-                            type="checkbox"
-                            className="size-3 accent-emerald-600"
-                            checked={free}
+                            type="number"
+                            min="0"
+                            step="1"
+                            aria-label={translate("Sort value")}
+                            placeholder={sortDefault}
+                            value={sortValueInput}
                             onChange={(event) => {
                               event.stopPropagation();
-                              toggleFreeModel(model.id, event.target.checked);
+                              updateModelSortValue(model.id, event.target.value);
                             }}
+                            className="h-6 w-12 shrink-0 rounded border border-border bg-surface px-1 text-center text-[10px] tabular-nums text-text-main"
                           />
-                          <span>{translate("Free")}</span>
                         </span>
                         <button
                           type="button"
