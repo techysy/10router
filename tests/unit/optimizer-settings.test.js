@@ -33,8 +33,8 @@ describe("optimizer settings", () => {
     // 新配置未提供时使用安全默认值；最低分配置已删除，生成只按档位过滤。
     const defaults = normalizeAutoOptimizer({});
     expect(defaults).toMatchObject({
-      comboMaxModelsPerProvider: 2,
-      comboMaxTotalModels: 16,
+      comboMaxModelsPerProvider: 3,
+      comboMaxTotalModels: 20,
       probeConcurrency: 2,
       probeRetries: 1,
     });
