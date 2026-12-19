@@ -406,6 +406,14 @@ export function autoClassifyError({ status, errorText = "", body = null } = {}) 
   if (/isqueued["'\s:]*true|queue\s*throttle|operation[\s_-]*in[\s_-]*progress|parallel_limit|排队(?:限流|中|等待)|in\s+queue/i.test(combined)) {
     return { category: "queue", action: "cooldown", reason: "auto:queue" };
   }
+  // 网络传输错误：供应商整体不可达，换账号无效，应冷却整组供应商。
+  if (/econnreset|econnrefused|etimedout|socket\s*hang\s*up|connection\s*(?:reset|refused|closed)|fetch\s*failed|network\s*error/i.test(combined)) {
+    return { category: "transport", action: "cooldown", reason: "auto:transport" };
+  }
+  // 5xx：上游服务端整体错误，模板未覆盖时也要写冷却，避免继续打故障供应商。
+  if (status >= 500) {
+    return { category: "server_error", action: "cooldown", reason: "auto:server_error" };
+  }
   // 模型不存在/下线：属于配置态问题，按长冷却并提示更换或禁用模型。
   if (status === 404 && /model.*(?:not\s*found|not\s*exist|does\s*not\s*exist|unavailable|gone|deleted)|no\s+such\s+model|模型.*(?:不存在|未找到|已下线|不可用)/i.test(combined)) {
     return { category: "model_missing", action: "cooldown", reason: "auto:model_missing" };
