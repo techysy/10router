@@ -20,12 +20,13 @@ export function parseRuleMatch(rule) {
   return raw && typeof raw === "object" ? raw : {};
 }
 
-// 把事件归一化文本转成小写，便于包含匹配。
+// 把事件文本转成小写，便于包含匹配。
+// 同时拼接归一化文本与原始正文：数字/时长/UUID 在归一化文本中已变成占位符，
+// 只匹配归一化文本会让含这些片段的关键词永远不命中（P0-8）。
 function lowerText(event) {
-  // 优先使用归一化文本，其次原始正文。
-  const text = event?.normalizedText ?? event?.rawText ?? event?.rawLine ?? "";
-  // 统一小写并转字符串。
-  return String(text).toLowerCase();
+  const parts = [event?.normalizedText, event?.rawText, event?.rawLine]
+    .filter((part) => typeof part === "string" && part);
+  return parts.join("\n").toLowerCase();
 }
 
 // 判断事件请求头是否包含某个 "key: value" 子串（忽略大小写）。
