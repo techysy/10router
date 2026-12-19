@@ -146,13 +146,13 @@ function BusyDot({ tone, title }) {
 }
 
 // 繁忙度悬浮说明：冷却中优先显示剩余时长，否则展示限流统计。
-function busynessTooltip(busyness) {
+export function busynessTooltip(busyness) {
   // 无数据返回空串。
   if (!busyness) return "";
   // 冷却中优先展示剩余时长（events 可能为空，冷却来自 transport/账号停用等非限流类信号）。
   if (busyness.cooling) {
     // 计算剩余冷却秒数。
-    const remainingSec = Math.max(0, Math.floor((Number(busyness.coolingUntil) || 0 - Date.now()) / 1000));
+    const remainingSec = Math.max(0, Math.floor(((Number(busyness.coolingUntil) || 0) - Date.now()) / 1000));
     // 格式化为可读时长。
     const remainingText = remainingSec >= 3600
       ? translateTemplate("{h}h {m}m left", { h: Math.floor(remainingSec / 3600), m: Math.floor((remainingSec % 3600) / 60) })

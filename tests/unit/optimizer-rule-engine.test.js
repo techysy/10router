@@ -46,6 +46,23 @@ describe("errorSignature", () => {
     expect(zh.signature).not.toBe(en.signature);
   });
 
+  it("候选模型 ID 的版本数字不参与归一化，避免 gpt-4 / gpt-5 签名碰撞", () => {
+    // 同一供应商下两个只差版本号的候选模型。
+    const candidates = ["p/gpt-4", "p/gpt-5", "p/claude-3-opus"];
+    const four = normalizeErrorSignature({ provider: "p", status: 404, rawText: "gpt-4 not found", candidates });
+    const five = normalizeErrorSignature({ provider: "p", status: 404, rawText: "gpt-5 not found", candidates });
+    // 模型段被保护后保留版本号，不再变成 gpt-<n>。
+    expect(four.normalizedText).toBe("gpt-4 not found");
+    expect(five.normalizedText).toBe("gpt-5 not found");
+    // 不同模型版本得到不同签名。
+    expect(four.signature).not.toBe(five.signature);
+    // claude-3-opus 同样保留版本数字。
+    const claude = normalizeErrorSignature({ provider: "p", status: 404, rawText: "claude-3-opus unavailable", candidates });
+    expect(claude.normalizedText).toBe("claude-3-opus unavailable");
+    // 未提供候选集时维持旧行为：数字仍是变量。
+    expect(normalizeErrorText("gpt-4 not found")).toBe("gpt-<n> not found");
+  });
+
   it("Retry-After 不进入签名，但提取为毫秒", () => {
     // 带 Retry-After 头的 429 事件。
     const result = normalizeErrorSignature({ provider: "loomy", status: 429, headers: { "Retry-After": "1800" }, rawText: "too many requests" });
@@ -150,6 +167,33 @@ describe("ruleMatcher", () => {
     // 期望顺序：高置信度 > 高命中数 > 创建早的。
     const ordered = matchRules(rules, event).map((rule) => rule.ruleId);
     expect(ordered).toEqual(["high-conf", "high-hit", "old", "new"]);
+  });
+
+  it("bodyContains 同时匹配原始文本中的数字/时长/UUID 关键词", () => {
+    // 归一化文本里数字已变成 <n>，原始正文仍保留关键词。
+    const event = {
+      providerCanonical: "p",
+      status: 429,
+      normalizedText: "quota exceeded <n>",
+      rawText: "Quota exceeded 100 requests",
+      headers: {},
+    };
+    const base = { ruleId: "r1", provider: "p", matchJson: { bodyContains: ["quota exceeded 100"] } };
+    expect(matchRule(base, event)).toBe(true);
+    // 时长关键词 "2m 47s" 在归一化文本中是 <dur>，原始正文仍可命中。
+    expect(matchRule({ ...base, matchJson: { bodyContains: ["2m 47s"] } }, {
+      ...event,
+      normalizedText: "reset after <dur>",
+      rawText: "reset after 2m 47s",
+    })).toBe(true);
+    // UUID 关键词同样回退原始正文。
+    expect(matchRule({ ...base, matchJson: { bodyContains: ["550e8400-e29b-41d4-a716-446655440000"] } }, {
+      ...event,
+      normalizedText: "id <uuid>",
+      rawText: "id 550e8400-e29b-41d4-a716-446655440000",
+    })).toBe(true);
+    // 两个文本都没有的关键词仍然不命中。
+    expect(matchRule({ ...base, matchJson: { bodyContains: ["quota exceeded 999"] } }, event)).toBe(false);
   });
 
   it("200 条规则匹配 P95 < 1ms", () => {

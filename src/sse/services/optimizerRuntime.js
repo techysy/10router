@@ -1,7 +1,6 @@
 // 优化器请求侧内存快照：后台刷新数据库，聊天热路径同步读取。
 import { applyOptimizerPolicy } from "open-sse/services/optimizerPolicy.js";
 import { inspectModelRateLimits, listProviderRateLimits, normalizeRateLimitProvider, restoreProviderCooldown } from "open-sse/services/modelRateLimitCooldown.js";
-import { OPTIMIZER_RULE_TTL } from "open-sse/config/optimizerRules.js";
 import { beginTrace, finishTrace, record as recordTrace } from "open-sse/services/prefilterTrace.js";
 import { getModelLockKey, MODEL_LOCK_ALL } from "open-sse/services/accountFallback.js";
 import * as log from "../utils/logger.js";
@@ -116,34 +115,21 @@ function isExpiredRule(rule, nowMs) {
 // 需要按规则驱动供应商冷却的动作集合，与 open-sse/services/errorRouter.js 保持一致。
 const BLOCKING_RULE_ACTIONS = new Set(["cooldown", "avoid", "exclude", "excludeall", "pause"]);
 
-// 计算规则剩余阻断时长：按 TTL 与 maxTtl 取更早到期者，最多 24 小时。
-function ruleBlockRemainingMs(rule, nowMs) {
-  // 规则激活时间与创建时间。
-  const activatedMs = Date.parse(rule?.activatedAt || rule?.createdAt || "");
-  const createdMs = Date.parse(rule?.createdAt || "");
-  // TTL 缺省 24 小时。
-  const ttlMs = Number(rule?.ttlMs) > 0 ? Number(rule.ttlMs) : OPTIMIZER_RULE_TTL.avoidDefaultMs;
-  // 激活后的剩余时间。
-  const remaining = Number.isFinite(activatedMs) ? activatedMs + ttlMs - nowMs : ttlMs;
-  // maxTtl 是绝对上限。
-  const maxTtlMs = Number(rule?.maxTtlMs) > 0 ? Number(rule.maxTtlMs) : ttlMs;
-  const remainingByMax = Number.isFinite(createdMs) ? createdMs + maxTtlMs - nowMs : remaining;
-  // 与错误路由保持一致：至少 0，最多 24 小时。
-  return Math.min(OPTIMIZER_RULE_TTL.avoidDefaultMs, Math.max(0, Math.min(remaining, remainingByMax)));
-}
-
 // 进程重启后把仍在生效的 cooldown/avoid/exclude 规则重建进内存冷却表。
-// 内存表在重启后为空，不重建会导致首个请求跳过规则、直接打向已被阻断的供应商。
+// 只使用规则最近一次实际冷却的 cooldownUntil；规则 TTL 是生命周期窗口，不是冷却时长。
+// 历史规则没有 cooldownUntil 时跳过，不用 TTL 兜底，避免把 30s 限流放大成 15 分钟。
 function restoreBlockingRuleCooldowns(rules, nowMs) {
   for (const rule of rules || []) {
+    // 缺少供应商的规则无法定位冷却键。
+    if (!rule?.provider) continue;
     // 只恢复会阻断请求的动作。
     if (!BLOCKING_RULE_ACTIONS.has(String(rule?.action || "").toLowerCase())) continue;
-    // 剩余时长必须为正。
-    const remaining = ruleBlockRemainingMs(rule, nowMs);
-    if (remaining <= 0) continue;
+    // 读取规则记录的冷却截止时间；缺失或非法时跳过。
+    const until = Date.parse(rule?.cooldownUntil || "");
+    if (!Number.isFinite(until) || until <= nowMs) continue;
     // 写入供应商级冷却；已有更晚窗口时只延长。
     restoreProviderCooldown(rule.provider, {
-      expiresAt: nowMs + remaining,
+      expiresAt: until,
       category: rule.category,
       source: "rule_restore",
       ruleId: rule.ruleId || rule.id || null,
@@ -173,14 +159,24 @@ export async function refreshOptimizerRuntime(options = {}) {
     // 读取活跃错误规则与冷却参数覆盖（失败时回退空集合，不阻塞运行时刷新）。
     // 过期规则即使尚未被调度归档，也不得进入请求路径。
     const nowMs = Date.now();
-    const errorRules = (await ruleRepo.listActiveErrorRules().catch(() => [])).filter((rule) => !isExpiredRule(rule, nowMs));
+    // 启动判定必须在覆盖 snapshot 之前完成：周期刷新不能重复恢复冷却。
+    const isStartupRefresh = !state.snapshot.loadedAt;
+    // 规则查询失败时保留旧快照，不能用空数组覆盖（fail-open）；
+    // 只有查询成功且确实没有规则时才真正清空。
+    let errorRules = Array.isArray(state.snapshot.errorRules) ? state.snapshot.errorRules : [];
+    try {
+      errorRules = await ruleRepo.listActiveErrorRules();
+    } catch {
+      // 保留旧规则，等待下一次刷新重试。
+    }
+    const activeErrorRules = errorRules.filter((rule) => !isExpiredRule(rule, nowMs));
     const cooldownConfigs = await cooldownPolicy.listCooldownConfigs().catch(() => ({}));
     // 保存设置和快照。
     state.settings = settings;
     state.cooldownConfigs = cooldownConfigs || {};
-    state.snapshot = { actions, assessments, errorRules: Array.isArray(errorRules) ? errorRules : [], traffic: {}, loadedAt: Date.now() };
-    // 启动/刷新时按剩余 TTL 重建规则驱动的供应商冷却，保证重启后首个请求也遵守规则。
-    restoreBlockingRuleCooldowns(state.snapshot.errorRules, nowMs);
+    state.snapshot = { actions, assessments, errorRules: Array.isArray(activeErrorRules) ? activeErrorRules : [], traffic: {}, loadedAt: Date.now() };
+    // 只在进程启动后的首次刷新恢复一次：每次刷新都恢复会把 expiresAt 反复延后，冷却永不结束。
+    if (isStartupRefresh) restoreBlockingRuleCooldowns(state.snapshot.errorRules, nowMs);
     state.lastError = null;
     return state.snapshot;
   }).catch((error) => {
@@ -316,6 +312,16 @@ export function formatAccountLockSegment(entries = [], nowMs) {
   return parts.length ? `账号锁：${parts.join("、")}` : "";
 }
 
+// 供应商级冷却里，只有账号级信号允许保留兄弟账号候选：这些错误换账号可能恢复。
+// transport/server_error/model_missing 等代表供应商整体故障，换账号无效，必须整组剔除。
+const ACCOUNT_SCOPED_COOLDOWN_CATEGORIES = new Set(["short_rate_limit", "quota_exhausted", "account_disabled", "auth_or_forbidden", "no_credentials"]);
+
+// 判断一条供应商级冷却是否属于账号级信号；裸 429 没有 category 时按账号级处理。
+function isAccountScopedCooldown(record) {
+  const category = String(record?.lastCategory || "").toLowerCase();
+  return !category || ACCOUNT_SCOPED_COOLDOWN_CATEGORIES.has(category);
+}
+
 // 给长期排序结果叠加实时限流冷却；冷却模型会从实际候选中移除，而不是仅扣分。
 function applyCooldown(result, candidates, context, settings, comboAllowed) {
   // 组合需要明确授权，适配器使用独立开关；其他调用不启用候选过滤。
@@ -387,9 +393,13 @@ function applyCooldown(result, candidates, context, settings, comboAllowed) {
     .flatMap((record) => record.models || []));
   // 保存正在 provider 级冷却的供应商正式 ID，primary 也按供应商过滤。
   const coolingProviders = new Set(providerCooling.map((record) => record.provider));
-  // 账号级 429 不该升级成整供应商剔除：该供应商还有别的可用账号时，
+  // 每个供应商只保留一条冷却记录，用于判断本次冷却的来源类别。
+  const coolingByProvider = new Map(providerCooling.map((record) => [record.provider, record]));
+  // 账号级 429/额度/停用不该升级成整供应商剔除：该供应商还有别的可用账号时，
   // 保留它的候选，让账号层去换号，而不是让整个供应商从请求里消失。
-  const siblingProviders = new Set([...coolingProviders].filter((provider) => hasUsableSiblingAccount(provider, { now: context.nowMs })));
+  // 传输/服务器错误换账号无效，即使有兄弟账号也整组剔除，避免 502 供应商被持续打。
+  const siblingProviders = new Set([...coolingProviders].filter((provider) => isAccountScopedCooldown(coolingByProvider.get(provider))
+    && hasUsableSiblingAccount(provider, { now: context.nowMs })));
   // 真正需要整组剔除的供应商。
   const prunedProviders = new Set([...coolingProviders].filter((provider) => !siblingProviders.has(provider)));
   // 读取供应商级额度信号（可选）：用于 L0 额度耗尽剔除与 L2 额度加权。
