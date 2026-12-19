@@ -169,6 +169,33 @@ describe("ruleMatcher", () => {
     expect(ordered).toEqual(["high-conf", "high-hit", "old", "new"]);
   });
 
+  it("bodyContains 同时匹配原始文本中的数字/时长/UUID 关键词", () => {
+    // 归一化文本里数字已变成 <n>，原始正文仍保留关键词。
+    const event = {
+      providerCanonical: "p",
+      status: 429,
+      normalizedText: "quota exceeded <n>",
+      rawText: "Quota exceeded 100 requests",
+      headers: {},
+    };
+    const base = { ruleId: "r1", provider: "p", matchJson: { bodyContains: ["quota exceeded 100"] } };
+    expect(matchRule(base, event)).toBe(true);
+    // 时长关键词 "2m 47s" 在归一化文本中是 <dur>，原始正文仍可命中。
+    expect(matchRule({ ...base, matchJson: { bodyContains: ["2m 47s"] } }, {
+      ...event,
+      normalizedText: "reset after <dur>",
+      rawText: "reset after 2m 47s",
+    })).toBe(true);
+    // UUID 关键词同样回退原始正文。
+    expect(matchRule({ ...base, matchJson: { bodyContains: ["550e8400-e29b-41d4-a716-446655440000"] } }, {
+      ...event,
+      normalizedText: "id <uuid>",
+      rawText: "id 550e8400-e29b-41d4-a716-446655440000",
+    })).toBe(true);
+    // 两个文本都没有的关键词仍然不命中。
+    expect(matchRule({ ...base, matchJson: { bodyContains: ["quota exceeded 999"] } }, event)).toBe(false);
+  });
+
   it("200 条规则匹配 P95 < 1ms", () => {
     // 构造 200 条混合条件规则。
     const rules = Array.from({ length: 200 }, (_, index) => ({
