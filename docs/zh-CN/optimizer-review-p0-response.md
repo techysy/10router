@@ -16,7 +16,6 @@
 | 提交序列（第二轮） | `78063d84` 风险 1（P0-2×P0-6）→ `603c45b5` 风险 3（P0-7 兜底 + P1-6）→ `f291ede0` 风险 2（scopeKind）→ `acf9c892` P1-1 → `02ed1f69` P1-10 |
 | 提交序列（第三轮确认） | `fc04aa4c` 确认 1（冷却作用域分流）→ `88eb30d9` 确认 2（lastScopeKind）→ `33b26d0e` 确认 3（同窗口不累加）→ `4d7cd187` 第三轮确认文档 |
 | 提交序列（第四轮确认） | `d5949a23` 契约 2 回归测试 → `ed8f95b2` 作用域告警去重 → `66a3ffa8` 文档对账 |
-| 提交序列（第四轮确认） | `d5949a23` 契约 2 回归测试 → `ed8f95b2` 作用域告警去重 → `66a3ffa8` 文档对账 |
 
 P0-4 与 P0-5 经代码核对**不成立**，未产生代码提交；结论与证据见下表。
 
@@ -341,7 +340,7 @@ npx vitest run --reporter=default unit/optimizer-*.test.js unit/model-tools-*.te
 
 ## 8. 第三轮 P1 迭代落地
 
-分支 `fix/optimizer-review-p1`，初始基于 `fix/optimizer-review-p0` 的 `4d7cd187`；第四轮 P0 前进后，通过 merge commit `84a40368` 合入 P0 的 `d5949a23..66a3ffa8`，未 force。
+分支 `fix/optimizer-review-p1`，初始基于 `fix/optimizer-review-p0` 的 `4d7cd187`；第四轮 P0 前进后，通过 merge commit `84a40368` 合入 P0 的 `d5949a23..66a3ffa8`；第五轮 P0 文档补齐后，再次 merge 合入 P0 的 `09c659d4`，均未 force。
 
 ### 8.1 P1-2 `decision.source` — `2fc10129`
 
