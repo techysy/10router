@@ -2,7 +2,10 @@
 // 禁止 AI 输出裸正则、禁止自动产出 exclude/excludeAll。
 
 // 允许的错误类别（auth 归一为 auth_or_forbidden）。
+// 允许 AI 归纳的错误类别；burst_rate_limit 与引擎侧 autoClassifyError
+// 产出的 category 保持一致，让 AI 归纳的规则能正确命中突发保护文案。
 export const INDUCTION_CATEGORIES = Object.freeze([
+  "burst_rate_limit",
   "short_rate_limit",
   "queue",
   "quota_exhausted",
