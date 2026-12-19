@@ -139,9 +139,10 @@ const BUSY_DOT_COLOR = {
 };
 
 // 卡片右上角的繁忙度圆点指示器：不占空间，hover 显示完整 tooltip。
-function BusyDot({ tone }) {
+function BusyDot({ tone, title }) {
   const color = BUSY_DOT_COLOR[tone] || BUSY_DOT_COLOR.red;
-  return <span className={`inline-block size-1.5 rounded-full ${color}`} aria-hidden="true" />;
+  // 圆点本体开启指针事件以承接 title 悬浮提示，外层容器仍是穿透点击。
+  return <span className={`pointer-events-auto inline-block size-1.5 rounded-full ${color}`} title={title} aria-hidden="true" />;
 }
 
 // 繁忙度悬浮说明：冷却中优先显示剩余时长，否则展示限流统计。
@@ -611,7 +612,7 @@ function ModelPicker({ models, selected, onChange, onEditScore, maxPerProvider =
           const probeMeta = assessment && !["pass"].includes(String(assessment.status || "").toLowerCase()) ? probeStatusMeta(assessment.status) : null;
           return (
             <label key={model.id} className={`relative flex cursor-pointer items-center gap-2 rounded-lg border px-2 py-1.5 text-[11px] ${selected.includes(model.id) ? "border-brand-500/40 bg-brand-500/5" : "border-border-subtle bg-surface"}`}>
-              {busyMeta ? <span className="pointer-events-none absolute top-1 right-1 z-10" title={busynessTooltip(model.busyness)}><BusyDot tone={busyMeta.tone} /></span> : null}
+              {busyMeta ? <span className="pointer-events-none absolute top-0.5 right-1 z-10"><BusyDot tone={busyMeta.tone} title={busynessTooltip(model.busyness)} /></span> : null}
               <input
                 type="checkbox"
                 className="size-3.5 shrink-0 accent-brand-500"
@@ -1991,7 +1992,7 @@ export default function ModelToolsClient() {
                     className={`relative flex items-center gap-2 rounded-lg border px-2 py-1.5 text-[11px] transition ${locked ? "cursor-not-allowed border-border-subtle bg-surface-2/40 opacity-50" : "cursor-pointer " + (evaluating ? "border-brand-500 bg-brand-500/10 ring-1 ring-brand-500/40" : checked ? "border-brand-500/40 bg-brand-500/5" : "border-border-subtle bg-surface")}`}
                     title={locked ? translate("Manually disabled or not routable; the probe cannot run") : model.id}
                   >
-                    {busyMeta ? <span className="pointer-events-none absolute top-1 right-1 z-10" title={busynessTooltip(model.busyness)}><BusyDot tone={busyMeta.tone} /></span> : null}
+                    {busyMeta ? <span className="pointer-events-none absolute top-0.5 right-1 z-10"><BusyDot tone={busyMeta.tone} title={busynessTooltip(model.busyness)} /></span> : null}
                     <input
                       type="checkbox"
                       className="size-3.5 shrink-0 accent-brand-500"
@@ -2307,7 +2308,7 @@ export default function ModelToolsClient() {
                       <div key={reason.model} className={`relative rounded-lg border p-2 text-[11px] text-text-main ${selected ? "border-brand-500/20 bg-brand-500/5" : "border-border-subtle bg-surface-2/30 opacity-75"}`}>
                         {(() => {
                           const busyMeta = busynessBadgeMeta(reason.busyness);
-                          return busyMeta ? <span className="pointer-events-none absolute top-1 right-1 z-10" title={busynessTooltip(reason.busyness)}><BusyDot tone={busyMeta.tone} /></span> : null;
+                          return busyMeta ? <span className="pointer-events-none absolute top-0.5 right-1 z-10"><BusyDot tone={busyMeta.tone} title={busynessTooltip(reason.busyness)} /></span> : null;
                         })()}
                         <div className="flex items-center gap-2">
                           <input
@@ -2594,7 +2595,7 @@ function AdapterDefaultsPanel({ capability, models, selected, onChange, onEditSc
           const probeMeta = candidate.probeStatus && String(candidate.probeStatus).toLowerCase() !== "pass" ? probeStatusMeta(candidate.probeStatus) : null;
           return (
             <label key={candidate.id} className={`relative flex items-center gap-2 rounded-lg border px-2 py-1.5 text-[11px] ${candidate.unreachable ? "cursor-not-allowed border-border-subtle bg-surface-2/40 opacity-50" : "cursor-pointer " + (checked ? "border-brand-500 bg-brand-500/10 ring-1 ring-brand-500/40" : "border-border-subtle bg-surface")}`}>
-              {busyMeta ? <span className="pointer-events-none absolute top-1 right-1 z-10" title={busynessTooltip(candidate.busyness)}><BusyDot tone={busyMeta.tone} /></span> : null}
+              {busyMeta ? <span className="pointer-events-none absolute top-0.5 right-1 z-10"><BusyDot tone={busyMeta.tone} title={busynessTooltip(candidate.busyness)} /></span> : null}
               <input type="checkbox" className="size-3.5 shrink-0 accent-brand-500" checked={checked} disabled={candidate.unreachable} onChange={() => toggle(candidate.id)} />
               <span className="min-w-0 flex-1">
                 <span className="flex items-center gap-1.5">
