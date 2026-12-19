@@ -3,6 +3,8 @@
 
 // 模板定义列表：status 任一命中 + 正文关键词任一命中即命中模板。
 export const RULE_TEMPLATES = Object.freeze([
+  // 突发保护（斜率限流）：必须排在 short_rate_limit 之前，否则 RequestBurstTooFast 中的 rate 会被通用限流先吃掉。
+  { templateId: "tpl-burst-rate-limit", category: "burst_rate_limit", action: "cooldown", status: [429], keywords: ["requestbursttoofast", "system protection triggered", "limit_burst_rate", "突发保护", "请求量激增", "burst too fast"], confidence: 0.95, extract: {} },
   // 中文/英文短时限流。
   { templateId: "tpl-short-rate-limit", category: "short_rate_limit", action: "cooldown", status: [429], keywords: ["too many requests", "rate limit", "rate_limit", "请求过于频繁", "服务繁忙", "模型服务当前繁忙", "限流"], confidence: 0.9, extract: { retryAfterFrom: "auto" } },
   // 排队限流（含 qoder 文案与 operation_in_progress）。
