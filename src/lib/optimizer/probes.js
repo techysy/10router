@@ -1,4 +1,6 @@
 // 按需、串行、限量的模型能力探针；request 由调用方注入，便于完全 mock。
+// 引入繁忙度慢变量：高繁忙模型探测顺序后置，并按供应商交叉调度避免连续撞击同一家。
+import { getModelBusyness } from "./modelBusyness.js";
 
 // 实际启用的评估维度：目前只有 text 标记探针。
 // code/tool/vision 的请求体与断言保留在下方，但不在白名单内，runModelProbes 与
@@ -100,6 +102,59 @@ export function classifyProbeResponse(capability, response, elapsedMs) {
   return { status: "unknown", errorCategory: "unsupported_probe", evidence: {} };
 }
 
+// 构造探针调度顺序：繁忙度低者优先，同繁忙度保持输入顺序，再按供应商轮转交叉调度。
+export function buildProbeSchedule(models = [], options = {}) {
+  // 当前时间。
+  const nowMs = Number.isFinite(Number(options.nowMs)) ? Number(options.nowMs) : Date.now();
+  // 供应商解析函数：优先使用调用方映射，否则按斜杠前缀。
+  const providerOf = typeof options.providerOf === "function"
+    ? options.providerOf
+    : (model) => String(model).split("/")[0] || "";
+  // 读取每个模型的繁忙分并保留原始索引。
+  const entries = (Array.isArray(models) ? models : []).map((model, index) => ({
+    model,
+    index,
+    provider: providerOf(model) || "__unknown__",
+    busyScore: getModelBusyness(model, { nowMs, includeCooldown: false }).score,
+  }));
+  // 先按繁忙分升序稳定排序：低繁忙优先，同分按原顺序。
+  const sorted = entries.sort((left, right) => left.busyScore - right.busyScore || left.index - right.index);
+  // 按供应商分组，组内保持已排序顺序。
+  const groups = new Map();
+  // 逐个放入对应供应商组。
+  for (const entry of sorted) {
+    // 首次出现时创建数组。
+    if (!groups.has(entry.provider)) groups.set(entry.provider, []);
+    // 追加到组尾。
+    groups.get(entry.provider).push(entry);
+  }
+  // 供应商轮转队列：按组首次出现顺序排列，避免依赖供应商名字典序。
+  const groupQueue = [...groups.values()];
+  // 轮转输出列表。
+  const schedule = [];
+  // 逐个轮次从每组取一个模型，实现跨供应商交叉调度。
+  let round = 0;
+  // 直到所有组取完。
+  while (schedule.length < entries.length) {
+    // 本轮是否还有可取项。
+    let advanced = false;
+    // 逐组尝试取当前轮次的模型。
+    for (const group of groupQueue) {
+      // 组内没有本轮模型时跳过。
+      if (round >= group.length) continue;
+      // 追加模型并标记有进展。
+      schedule.push(group[round].model);
+      advanced = true;
+    }
+    // 防止死循环。
+    if (!advanced) break;
+    // 进入下一轮。
+    round += 1;
+  }
+  // 返回调度顺序。
+  return schedule;
+}
+
 // 执行一次模型的全部能力探针；单个模型内部严格串行，可按并发度并行多个模型。
 export async function runModelProbes(options = {}) {
   // 读取模型列表并去重。
@@ -152,6 +207,8 @@ export async function runModelProbes(options = {}) {
   if (models.length > maxModels) {
     skipped.push(...models.slice(maxModels).map((model) => ({ model, reason: "max_models_per_run" })));
   }
+  // 探针实际调度顺序：高繁忙模型后置，并按供应商交叉轮转。
+  const probeQueue = buildProbeSchedule(runnable, { nowMs: options.nowMs, providerOf: modelProviderOf });
   // 共享游标，保证每个模型只被一个 worker 取得。
   let cursor = 0;
   // 已完成模型数，用于进度回调。
@@ -232,8 +289,8 @@ export async function runModelProbes(options = {}) {
       if (index >= runnable.length) return;
       // 串行模式保留原有批边界回调。
       if (concurrency === 1 && index > 0 && index % batchSize === 0) options.onBatchBoundary?.({ completedModels: index, batchSize });
-      // 探测当前模型。
-      await probeModel(runnable[index]);
+      // 探测当前模型（按繁忙度与供应商交叉后的调度顺序）。
+      await probeModel(probeQueue[index]);
       // 更新完成数和进度。
       completedModels += 1;
       options.onProgress?.({ completed: completedModels, total });
@@ -243,7 +300,7 @@ export async function runModelProbes(options = {}) {
   await Promise.all(Array.from({ length: Math.min(concurrency, Math.max(1, runnable.length)) }, worker));
   // 停止或中止时，未领取的模型统一记录跳过原因。
   if (stoppedReason && cursor < runnable.length) {
-    skipped.push(...runnable.slice(cursor).map((model) => ({ model, reason: stoppedReason })));
+    skipped.push(...probeQueue.slice(cursor).map((model) => ({ model, reason: stoppedReason })));
   }
   // 按原始模型顺序返回结果，保证调用方展示稳定。
   const order = new Map(runnable.map((model, index) => [model, index]));

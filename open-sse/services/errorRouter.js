@@ -14,8 +14,12 @@ export const CATEGORY_COOLDOWN_DEFAULTS = Object.freeze({
   // Retry-After 特别短（如 84s）但文案暗示"几小时后恢复"的场景，
   // computeCooldownMs 会在该类别下忽略短 Retry-After，改用 baseSeconds 兜底。
   account_disabled: Object.freeze({ baseSeconds: 3600, retryAfterMaxSeconds: 86400, maxSeconds: 86400, backoffMultiplier: 2 }),
-  // 排队限流：封顶 10 分钟。
-  queue: Object.freeze({ baseSeconds: 30, retryAfterMaxSeconds: 600, maxSeconds: 600, backoffMultiplier: 2 }),
+  // 排队限流：只做短退避，上游长 Retry-After 也压到 60 秒。
+  queue: Object.freeze({ baseSeconds: 30, retryAfterMaxSeconds: 60, maxSeconds: 120, backoffMultiplier: 2 }),
+  // 模型不存在/下线：配置态问题，长冷却（6 小时起，封顶 24 小时）。
+  model_missing: Object.freeze({ baseSeconds: 21600, retryAfterMaxSeconds: 86400, maxSeconds: 86400, backoffMultiplier: 2 }),
+  // 瞬时 404：网关/路径临时不可达，短冷却。
+  transient_not_found: Object.freeze({ baseSeconds: 60, retryAfterMaxSeconds: 300, maxSeconds: 300, backoffMultiplier: 2 }),
   // 授权/权限失败：封顶 24h（401/403 等，优先按上游 Retry-After）。
   auth_or_forbidden: Object.freeze({ baseSeconds: 60, retryAfterMaxSeconds: 86400, maxSeconds: 86400, backoffMultiplier: 2 }),
   // 凭据缺失（网关无可用连接）：配置态问题不会自行恢复，基础 1h、封顶 24h，避免每分钟重复撞 404。
@@ -78,8 +82,12 @@ export function computeCooldownMs({ category, extracted = {}, config, attempt = 
 // 需要按错误规则驱动供应商冷却/避让/排除的动作集合。
 const BLOCKING_ACTIONS = new Set(["cooldown", "avoid", "exclude", "excludeAll", "pause"]);
 
-// 自动分类器识别出的持久化错误类别：命中通用规则时允许覆盖其类别以获得正确冷却时长。
-const AUTO_OVERRIDE_CATEGORIES = new Set(["account_disabled", "quota_exhausted", "no_credentials"]);
+// 自动分类器识别出的错误类别：命中通用规则时允许覆盖其类别以获得正确冷却时长。
+// 加入 queue/404 分类，避免历史长冷却规则把排队限流或瞬时 404 压成长时间剔除。
+const AUTO_OVERRIDE_CATEGORIES = new Set(["account_disabled", "quota_exhausted", "no_credentials", "queue", "model_missing", "transient_not_found"]);
+
+// 400 请求级错误允许保持冷却的持久化类别（其余 400 一律只观察不冷却）。
+const PERSISTENT_400_CATEGORIES = new Set(["account_disabled", "quota_exhausted", "no_credentials", "model_missing"]);
 
 // 避让/排除/暂停类动作的默认冷却上限（24 小时）。
 const AVOID_DEFAULT_TTL_MS = OPTIMIZER_RULE_TTL.avoidDefaultMs;
@@ -145,12 +153,16 @@ export function evaluateRoutingError(input = {}, runtime = null) {
     const auto = autoClassifyError({ status: normalized.status, errorText: input.rawText ?? input.rawLine, body: input.body });
     // 命中规则时计算动作决策。
     if (rule) {
-      // 动作与类别。
-      const action = rule.action || rule.type || "observe";
-      // 通用 429 模板可能把账号停用/额度耗尽等持久化错误归到短限流，自动分类更具体时用其类别计算冷却。
+      // 动作与类别；模型不存在的观察类规则升级为长冷却。
+      let action = rule.action || rule.type || "observe";
+      // 模型不存在属于配置态错误，需要阻止继续撞 404。
+      if (action === "observe" && auto && auto.category === "model_missing") action = "cooldown";
+      // 400 请求级错误（上下文超限/参数错误等）不做长冷却，除非自动分类识别出持久化类别。
+      if (action === "cooldown" && normalized.status === 400 && !(auto && PERSISTENT_400_CATEGORIES.has(auto.category))) action = "observe";
+      // 通用 429 模板可能把账号停用/额度耗尽等错误归到短限流，自动分类更具体时用其类别计算冷却。
       const category = action === "cooldown" && auto && AUTO_OVERRIDE_CATEGORIES.has(auto.category) ? auto.category : (rule.category || "unknown");
       // 基础决策结构。
-      decision = { action, category, ruleId: rule.ruleId ?? rule.id ?? null, reason: "rule_matched", confidence: Number(rule.confidence) || 0 };
+      decision = { action, category, ruleId: rule.ruleId ?? rule.id ?? null, reason: action === "observe" && rule.action !== "observe" ? "request_scoped_400" : "rule_matched", confidence: Number(rule.confidence) || 0 };
       // cooldown 动作按类别封顶与上游信号计算时长。
       if (action === "cooldown") {
         // 读取覆盖或默认冷却配置。

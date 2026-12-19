@@ -8,6 +8,8 @@ import { canonicalProviderId } from "./providerAliases.js";
 import { aggregateModelCapabilityScores, applyManualScoreOverrides, buildCapabilityScores, SCORE_CAPABILITY_GROUPS } from "./capabilityScore.js";
 // 每个候选都带一个非空排序值；缺失评分时用默认分兜底。
 import { capabilityToSortValue } from "./comboSort.js";
+// 繁忙度慢变量：高繁忙模型在生成组合时降权并标注风险。
+import { BUSYNESS_TUNING, busynessKey } from "./modelBusyness.js";
 
 // 目标能力与现有探针、目录中常见别名的对应关系。
 const CAPABILITY_GROUPS = {
@@ -588,9 +590,26 @@ function readDimensionScore(candidate, dimension, scoreMap) {
   return scores[dimension] ?? null;
 }
 
+// 从繁忙度索引读取候选的繁忙度条目，索引支持 Map 与普通对象。
+function readBusynessEntry(candidate, busyness) {
+  // 空索引返回 null。
+  if (!busyness) return null;
+  // 候选别名键集合：完整 ID、模型段、provider|modelPart。
+  const keys = [candidate.id, busynessKey(candidate.id), ...(candidate.aliases || [])].filter(Boolean);
+  // 逐个尝试命中。
+  for (const key of keys) {
+    // Map 形态直接读取。
+    if (busyness instanceof Map && busyness.has(key)) return busyness.get(key);
+    // 普通对象按键读取。
+    if (busyness && typeof busyness === "object" && Object.prototype.hasOwnProperty.call(busyness, key)) return busyness[key];
+  }
+  // 未命中返回 null。
+  return null;
+}
+
 // 读取候选的目标能力证据、流量和排序分。
 // targetCapability 决定强证据/目录/缺失能力；scoreDimension 非空时额外决定排序分。
-function evaluateCandidate(candidate, targetCapability, scoreDimension, trafficIndex, scoreMap) {
+function evaluateCandidate(candidate, targetCapability, scoreDimension, trafficIndex, scoreMap, busynessIndex = null) {
   // 读取目标能力最近评估，没有记录时使用 null。
   const assessment = candidate.latestAssessments.get(targetCapability) || null;
   // 评估状态统一为小写，缺省为 unknown。
@@ -641,6 +660,16 @@ function evaluateCandidate(candidate, targetCapability, scoreDimension, trafficI
   if (!probePass && !reusedProbePass && (otherPass || (catalogSupported && negativeStatus))) evidenceRank = 2;
   // 明确失败或不支持且没有目录声明时排在未知候选之后。
   if (!probePass && !catalogSupported && negativeStatus) evidenceRank = 4;
+  // 读取候选繁忙度条目。
+  const busyEntry = readBusynessEntry(candidate, busynessIndex);
+  // 繁忙分夹取到 0-1。
+  const busyScore = Math.min(1, Math.max(0, Number(busyEntry?.score) || 0));
+  // 繁忙级别：优先使用条目级别，缺失时按阈值推导。
+  const busyLevel = busyEntry?.level || (busyScore >= BUSYNESS_TUNING.highThreshold ? "high" : busyScore >= BUSYNESS_TUNING.mediumThreshold ? "medium" : "low");
+  // 排序惩罚：高档繁忙降一档，中档繁忙轻度降权；无繁忙数据时为 0。
+  const busyPenalty = busyLevel === "high" ? BUSYNESS_TUNING.sortPenaltyHigh : busyLevel === "medium" ? BUSYNESS_TUNING.sortPenaltyMedium : 0;
+  // 参与排序的有效分：能力分减去繁忙惩罚，无能力分时保持 null。
+  const rankScore = typeof score === "number" && Number.isFinite(score) ? score - busyPenalty : null;
   // 保存排序和解释所需的内部结果。
   candidate.evaluation = {
     assessment,
@@ -652,8 +681,21 @@ function evaluateCandidate(candidate, targetCapability, scoreDimension, trafficI
     catalogSupported,
     negativeStatus,
     score,
-    // 排序值 = 100 - 能力分，小=优先；无分时默认 40（100-60）。
-    sortValue: capabilityToSortValue(score),
+    // 有效排序分：展示仍用原始能力分，排序使用扣减繁忙惩罚后的分数。
+    rankScore,
+    // 繁忙度信息：只做排序降权与风险标注，不做硬排除。
+    busyness: {
+      score: Number(busyScore.toFixed(4)),
+      level: busyLevel,
+      count1h: Number(busyEntry?.count1h) || 0,
+      count24h: Number(busyEntry?.count24h) || 0,
+      cooldownRatio1h: Number(busyEntry?.cooldownRatio1h) || 0,
+      cooling: busyEntry?.cooling === true,
+      lastCategory: busyEntry?.lastCategory || null,
+    },
+    busyLevel,
+    // 排序值 = 100 - 有效分，小=优先；无分时默认 40（100-60）。
+    sortValue: capabilityToSortValue(rankScore),
     // 标记是否启用分数优先排序，供比较函数使用。
     scoreFirst: Boolean(scoreDimension),
     latencyMs,
@@ -667,9 +709,9 @@ function compareCandidates(left, right) {
   // 读取是否启用了独立分数排序模式。
   const scoreFirst = left.evaluation.scoreFirst;
   if (scoreFirst) {
-    // 首选比较所选分数维度的分值，分高者优先。
-    const leftScore = left.evaluation.score;
-    const rightScore = right.evaluation.score;
+    // 首选比较所选分数维度的有效分（能力分扣减繁忙惩罚），分高者优先。
+    const leftScore = left.evaluation.rankScore ?? left.evaluation.score;
+    const rightScore = right.evaluation.rankScore ?? right.evaluation.score;
     // 双方分数都存在且不同，分高者排前。
     if (leftScore != null && rightScore != null && leftScore !== rightScore) return rightScore - leftScore;
     // 单方有分数时，有分数者排前（两个方向都必须成立，否则比较器不满足反对称性，
@@ -799,6 +841,10 @@ function buildReason(candidate, targetCapability, rank) {
     unscored: Boolean(evaluation.unscored),
     // 最近一次评估被上游限流：只用于排序提示和标注，不参与排除。
     rateLimited: evaluation.status === "rate_limited",
+    // 繁忙度信息：供界面标注与排序解释。
+    busyness: evaluation.busyness || null,
+    // 繁忙级别：high / medium / low。
+    busyLevel: evaluation.busyLevel || "low",
     rationale,
     selectionReason: "",
   };
@@ -1182,6 +1228,8 @@ export function generateComboPreview(options = {}) {
   for (const candidate of availableCandidates) candidates.push(candidate);
   // 建立近期流量索引。
   const trafficIndex = indexTrafficStats(input.trafficStats);
+  // 读取调用方注入的繁忙度索引（Map 或普通对象）。
+  const busynessIndex = input.busyness || null;
   // 把评估行聚合为 (model|capability) → 分数映射，供各维度统一取分。
   const scoreMap = aggregateModelCapabilityScores(toArray(assessments));
   // 面板里手动编辑的评分优先于评估记录和默认评分表。
@@ -1191,7 +1239,7 @@ export function generateComboPreview(options = {}) {
     // 提取并保存该候选的目录声明。
     candidate.catalogCapabilities = readCatalogCapabilities(candidate, catalogCapabilities);
     // 计算目标能力证据、排序分、延迟和流量。
-    evaluateCandidate(candidate, targetCapability, normalizedScoreDimension, trafficIndex, scoreMap);
+    evaluateCandidate(candidate, targetCapability, normalizedScoreDimension, trafficIndex, scoreMap, busynessIndex);
   }
   // 按证据、成功率、延迟和原始顺序排序；sort 只作用于新建候选数组。
   candidates.sort(compareCandidates);
@@ -1285,6 +1333,9 @@ export function generateComboPreview(options = {}) {
     if (evaluation.catalogSupported && evaluation.negativeStatus) riskTags.add(`catalog_assessment_conflict:${candidate.id}`);
     // 限流和超时不解释为永久无能力，但需要进入风险提示。
     if (["rate_limited", "timeout"].includes(evaluation.status)) riskTags.add(`${evaluation.status}:${candidate.id}`);
+    // 经常繁忙的模型保留候选资格但标注风险，提醒可能频繁回退。
+    if (evaluation.busyLevel === "high") riskTags.add(`high_busy:${candidate.id}`);
+    else if (evaluation.busyLevel === "medium") riskTags.add(`busy:${candidate.id}`);
     // 没有评分的候选保留在档位里，但需要明确标注，避免被误读为“已评分且合格”。
     if (evaluation.unscored) riskTags.add(`unscored:${candidate.id}`);
   }
@@ -1321,6 +1372,8 @@ export function generateComboPreview(options = {}) {
     // 档位内无评分与被限流的候选单独暴露，供界面标注而不是隐性剔除。
     unscoredModels: candidates.filter((candidate) => candidate.evaluation.unscored).map((candidate) => candidate.id),
     rateLimitedModels: candidates.filter((candidate) => candidate.evaluation.status === "rate_limited").map((candidate) => candidate.id),
+    // 高繁忙候选单独暴露，提示这些模型可能频繁触发回退。
+    busyModels: candidates.filter((candidate) => candidate.evaluation.busyLevel === "high").map((candidate) => candidate.id),
     statusCounts,
     excludedCount: excluded.length,
   };

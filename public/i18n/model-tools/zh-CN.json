@@ -271,5 +271,8 @@
   "Skip rate-limited providers": "跳过已限流的供应商",
   "All routable models": "全部可路由模型",
   "Uses all {count} routable models from connected providers; shielded providers are excluded.": "使用已连接供应商的全部 {count} 个可路由模型；被屏蔽的供应商不参与。",
-  "No routable models found; connect a provider or switch to manual selection": "没有可路由的模型；请先连接供应商或切换到手动选择"
+  "No routable models found; connect a provider or switch to manual selection": "没有可路由的模型；请先连接供应商或切换到手动选择",
+  "Frequently busy": "经常繁忙",
+  "Moderately busy": "偶发繁忙",
+  "Busyness: {count1h} rate limits in 1h, {count24h} in 24h; cooldown ratio {ratio}%": "繁忙度：近 1 小时限流 {count1h} 次，近 24 小时 {count24h} 次；冷却占比 {ratio}%"
 }

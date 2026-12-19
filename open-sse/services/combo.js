@@ -7,9 +7,9 @@ import { gateResponse } from "./sensitiveRetry.js";
 import { unavailableResponse, isTransportFault } from "../utils/error.js";
 import { isTransportCooling, recordTransportFailure, recordTransportSuccess, transportCoolingRemainingMs, resetComboBreaker, resetAllBreakers } from "./comboTransportBreaker.js";
 import { recordModelRateLimit, recordModelRateLimitSuccess, inspectModelRateLimits, buildRateLimitCoolingResponse, normalizeRateLimitProvider } from "./modelRateLimitCooldown.js";
-import { evaluateRoutingError } from "./errorRouter.js";
-import { extractModelFromError } from "./errorSignature.js";
-import { record as recordPrefilter, finishTrace } from "./prefilterTrace.js";
+import { evaluateRoutingError, computeCooldownMs, getDefaultCooldownConfig } from "./errorRouter.js";
+import { extractModelFromError, autoClassifyError } from "./errorSignature.js";
+import { record as recordPrefilter, finishTrace, updateLastAttempt } from "./prefilterTrace.js";
 import { getCapabilitiesForModel } from "../providers/capabilities.js";
 import { extractTextContent } from "../translator/formats/gemini.js";
 import { SESSION_ROUND_ROBIN } from "../config/routingStrategies.js";
@@ -36,6 +36,127 @@ const TOOL_OUTPUT_BLOCKS = new Set([
 function isGateableContent(res) {
   const ct = String(res?.headers?.get?.("content-type") || "").toLowerCase();
   return ct.includes("event-stream") || ct.includes("json");
+}
+
+// 从已解析的上游响应块识别业务错误，返回错误文本；正常数据块返回 null。
+function extractInlineErrorPayload(payload) {
+  // 只处理对象载荷。
+  if (!payload || typeof payload !== "object" || Array.isArray(payload)) return null;
+  // 错误帧标记：error 字段、error 类型或被标记 success=false。
+  const isErrorFrame = Boolean(payload.error)
+    || payload.type === "error"
+    || payload.type === "response.failed"
+    || payload.success === false;
+  // 非错误帧直接返回 null。
+  if (!isErrorFrame) return null;
+  // 读取错误对象或文本。
+  const raw = payload.error ?? payload;
+  // 字符串错误直接返回。
+  if (typeof raw === "string" && raw.trim()) return raw.trim();
+  // 对象错误按常见字段提取。
+  if (raw && typeof raw === "object") {
+    // 候选消息字段。
+    const candidates = [raw.message, raw.msg, raw.error_description, raw.detail, raw.reason, payload.message];
+    // 返回首个非空字符串字段。
+    for (const candidate of candidates) {
+      // 非空即可用。
+      if (typeof candidate === "string" && candidate.trim()) return candidate.trim();
+    }
+    // 兜底序列化错误对象。
+    try {
+      const serialized = JSON.stringify(raw);
+      // 排除空对象。
+      if (serialized && serialized !== "{}") return serialized.slice(0, 500);
+    } catch {
+      // 序列化失败忽略。
+    }
+  }
+  // 无法提取时给出通用文本。
+  return "upstream returned an error payload";
+}
+
+// 窥探 2xx SSE 流头部：在有限时间内检测流内业务错误帧，不消费原始响应。
+async function peekStreamInlineError(response) {
+  // 无克隆能力时跳过。
+  if (!response?.body || typeof response.clone !== "function") return null;
+  // 克隆响应，避免影响原始流。
+  let clone;
+  try {
+    clone = response.clone();
+  } catch {
+    return null;
+  }
+  // 读取克隆流。
+  const reader = clone.body?.getReader?.();
+  // 无法读取时跳过。
+  if (!reader) return null;
+  // 解码器。
+  const decoder = new TextDecoder();
+  // 累积文本缓存。
+  let buffer = "";
+  // 超时定时器句柄。
+  let timer = null;
+  // 超时竞争 Promise，避免慢首包拖慢响应头返回。
+  const timeout = new Promise((resolve) => {
+    timer = setTimeout(() => resolve({ timeout: true }), 400);
+  });
+  try {
+    // 最多读取 3 个分片。
+    for (let index = 0; index < 3; index += 1) {
+      // 在超时与读取之间竞争。
+      const outcome = await Promise.race([reader.read(), timeout]);
+      // 超时或流结束则停止。
+      if (!outcome || outcome.timeout || outcome.done) break;
+      // 追加解码文本。
+      if (outcome.value) buffer += decoder.decode(outcome.value, { stream: true });
+      // 逐行检查 SSE data 帧。
+      for (const rawLine of buffer.split(/\r?\n/)) {
+        // 只处理 data 行。
+        const line = rawLine.trim();
+        if (!line.startsWith("data:")) continue;
+        // 读取载荷。
+        const payload = line.slice(5).trim();
+        if (!payload || payload === "[DONE]") continue;
+        // 尝试解析 JSON 帧。
+        try {
+          const parsed = JSON.parse(payload);
+          // 错误帧检测（兼容 antigravity response 包装）。
+          const errorText = extractInlineErrorPayload(parsed) || (parsed?.response ? extractInlineErrorPayload(parsed.response) : null);
+          // 命中错误帧直接返回错误文本。
+          if (errorText) return errorText;
+          // 看到正常数据帧即可判定不是错误流。
+          return null;
+        } catch {
+          // 半截行继续等待后续分片。
+        }
+      }
+    }
+  } catch {
+    // 读取异常按无内联错误处理。
+  } finally {
+    // 清理定时器。
+    if (timer) clearTimeout(timer);
+    // 取消克隆流，释放上游资源但保留原始流。
+    try {
+      reader.cancel().catch(() => null);
+    } catch {
+      // 取消失败忽略。
+    }
+  }
+  // 未发现错误。
+  return null;
+}
+
+// 200 业务错误的客户端可见状态码：按错误文案映射到更贴近真实语义的状态。
+function inlineErrorSyntheticStatus(errorText) {
+  // 统一小写便于匹配。
+  const text = String(errorText || "").toLowerCase();
+  // 账号停用/鉴权类。
+  if (/账号.*(?:无法使用|停用|封禁)|非官方客户端|forbidden|unauthorized|permission denied|invalid api key/.test(text)) return 403;
+  // 限流/额度类。
+  if (/quota|rate\s*limit|too many requests|限流|频繁|isqueued/.test(text)) return 429;
+  // 其余按上游网关错误处理。
+  return 502;
 }
 
 // Issue #10 review requirement: a replay re-bills the FULL input context (the
@@ -573,6 +694,63 @@ export async function handleComboChat({ body, models, handleSingleModel, log, co
   // 前置过滤解释：由 optimizeCandidates 生成并通过策略透传；缺失时所有记录调用都是空操作。
   const traceId = modelRateLimitPolicy?.prefilterTraceId || null;
 
+  // 处理 HTTP 200 响应中的业务错误正文/流内错误帧：改写尝试状态、走规则引擎冷却并阻断同供应商。
+  const handleInlineBusinessError = ({ modelStr, rawStatus, body, errorText }) => {
+    // 映射客户端可见状态码。
+    const syntheticStatus = inlineErrorSyntheticStatus(errorText);
+    // 修正前置过滤摘要里的尝试状态，避免显示“失败（200）”造成误读。
+    updateLastAttempt(traceId, { status: syntheticStatus, inlineError: true });
+    // 交给规则引擎与自动分类器判定冷却。
+    const ruleResult = evaluateRoutingError({
+      provider: providerPrefix(modelStr),
+      model: modelStr,
+      candidates: models,
+      status: syntheticStatus,
+      headers: null,
+      body: body || null,
+      rawText: errorText,
+      traceId,
+      nowMs: Date.now(),
+    }, ruleEngine);
+    // 读取需要阻断供应商的决策动作集合。
+    const blocking = ruleResult?.decision && ["cooldown", "avoid", "exclude", "excludeAll", "pause"].includes(ruleResult.decision.action);
+    // 需要阻断时记录供应商，避免本轮继续撞。
+    if (blocking) {
+      ruleBlockedProviders.add(normalizeRateLimitProvider(modelStr));
+      // 日志标识规则或自动分类类别。
+      const ruleLabel = ruleResult.decision.ruleId || (ruleResult.decision.autoClassified ? `auto:${ruleResult.decision.category || "classifier"}` : "unknown");
+      log.warn("COMBO", `Model ${modelStr} blocked by rule ${ruleLabel} (${ruleResult.decision.action}, ${Math.round((ruleResult.decision.cooldownMs || 0) / 1000)}s)`);
+    } else {
+      // 规则引擎未给出冷却决策时，尝试自动分类兜底，避免 200 业务错误无冷却。
+      const auto = autoClassifyError({ status: syntheticStatus, errorText, body });
+      // 自动分类给出冷却动作时写入供应商级冷却。
+      if (auto?.action === "cooldown") {
+        // 读取类别冷却配置。
+        const config = getDefaultCooldownConfig(auto.category);
+        // 计算冷却时长。
+        const computed = computeCooldownMs({ category: auto.category, extracted: {}, config, nowMs: Date.now() });
+        // 写入供应商级冷却记录。
+        recordModelRateLimit(modelStr, {
+          enabled: true,
+          status: syntheticStatus,
+          baseSeconds: config.baseSeconds,
+          maxSeconds: config.maxSeconds,
+          backoffMultiplier: config.backoffMultiplier,
+          errorText,
+          scope: "provider",
+          dedupeMs: 5000,
+          fallbackMs: computed.cooldownMs,
+        });
+        // 阻断同供应商后续成员。
+        ruleBlockedProviders.add(normalizeRateLimitProvider(modelStr));
+      }
+    }
+    // 输出业务错误告警（截断文案避免刷屏）。
+    log.warn("COMBO", `Model ${modelStr} failed: ${String(errorText).slice(0, 240)}`, { status: rawStatus, syntheticStatus });
+    // 返回真实状态码供最终响应使用。
+    return { status: syntheticStatus };
+  };
+
   for (let i = 0; i < rotatedModels.length; i++) {
     const modelStr = rotatedModels[i];
     // 本轮前面成员的规则冷却/避让已覆盖该供应商时直接跳过，避免重复撞错误。
@@ -619,43 +797,76 @@ export async function handleComboChat({ body, models, handleSingleModel, log, co
 
       // Success (2xx) - return response
       if (result.ok) {
-        // 真实 HTTP 2xx 触发供应商恢复统计；冷却期内的并发在途成功不会被误算为到期恢复。
-        if (modelRateLimitPolicy?.enabled) recordModelRateLimitSuccess(modelStr);
         // Success (2xx) - return response unless empty/zero-content on a non-final seat
         const isLastModel = i === rotatedModels.length - 1;
-        if (!isLastModel) {
-          const contentType = result.headers?.get?.("content-type") || "";
-          if (contentType.includes("application/json")) {
-            try {
-              const peekBody = await result.clone().json();
-              if (isZeroContentResponse(peekBody)) {
-                log.warn("COMBO", `Model ${modelStr} returned HTTP 200 with zero usable content, falling back to next model`);
-                lastError = "Zero usable content";
-                lastStatus = 200;
-                continue;
-              }
-            } catch {
-              // Ignore JSON parse errors
+        // 是否存在后续可切换成员。
+        const hasFallback = i < rotatedModels.length - 1;
+        // 响应内容类型。
+        const contentType = result.headers?.get?.("content-type") || "";
+        // 是否为流式响应。
+        const isStream = contentType.includes("text/event-stream");
+        // 最终交付给客户端的响应（门控后可能被重建）。
+        let effectiveResult = result;
+
+        // 非流式 JSON：检测 200 业务错误正文与空内容；业务错误在最后一个成员也要识别。
+        if (!isStream && contentType.includes("application/json")) {
+          try {
+            const peekBody = await result.clone().json();
+            // 先检测业务错误（例如账号被停用的 200 响应）。
+            const inlineError = extractInlineErrorPayload(peekBody);
+            // 命中业务错误时走错误路由并切换到下一个模型。
+            if (inlineError) {
+              const routed = handleInlineBusinessError({ modelStr, rawStatus: result.status, body: peekBody, errorText: inlineError });
+              lastError = inlineError;
+              lastStatus = routed.status;
+              continue;
             }
+            // 非最后成员的空内容按原有逻辑切换下一个模型。
+            if (!isLastModel && isZeroContentResponse(peekBody)) {
+              log.warn("COMBO", `Model ${modelStr} returned HTTP 200 with zero usable content, falling back to next model`);
+              lastError = "Zero usable content";
+              lastStatus = 200;
+              continue;
+            }
+          } catch {
+            // Ignore JSON parse errors
           }
         }
 
-        // Issue #10: some providers signal a content-safety kill with a *successful*
-        // stream that ends with zero output tokens — `result.ok` alone would hand the
-        // client a blank answer. When the combo opted in AND a fallback model remains,
-        // peek at the stream head: "terminal with no valuable content" falls through
-        // to the next model. The abandoned attempt is consumed to its terminal, so
-        // its usage still gets logged; the gate replays buffered bytes losslessly on
-        // commit. Never engages on the last model — an empty answer beats a synthetic
-        // 5xx for clients that tolerate empty completions.
-        const hasFallback = i < rotatedModels.length - 1;
-        // result.ok on a streaming Response only means the stream STARTED (HTTP
-        // 2xx head). A mid-stream upstream failure still arrives as 200, so
-        // claiming "succeeded" here books failures as successes. Only a complete
-        // non-streaming body is a success at this point; streaming legs report
-        // their real outcome from onStreamComplete (streamingHandler).
-        const isStream = (result.headers?.get?.("content-type") || "").includes("text/event-stream");
-        if (retryOnEmpty && hasFallback && emptyRetries < retryOnEmptyLimit && isGateableContent(result)) {
+        // Issue #10: stream head gate. Peek streaming 2xx head for in-band
+        // business error frames (a 200 SSE stream can carry an account-disabled
+        // message); empty-retry behavior stays behind the retryOnEmpty opt-in.
+        const canEmptyRetry = retryOnEmpty && hasFallback && emptyRetries < retryOnEmptyLimit;
+        if (isStream && result.body) {
+          // 先探测流内业务错误帧（不消费原始流）。
+          const streamInlineError = await peekStreamInlineError(result);
+          // 命中流内错误帧时按业务错误路由并切换下一个模型。
+          if (streamInlineError) {
+            const routed = handleInlineBusinessError({ modelStr, rawStatus: result.status, body: null, errorText: streamInlineError });
+            lastError = streamInlineError;
+            lastStatus = routed.status;
+            continue;
+          }
+          // 原有空回答重试门控（仅 retryOnEmpty 启用且非最后成员时生效）。
+          if (canEmptyRetry) {
+            const gate = await gateResponse(result);
+            if (gate.action === "retry") {
+              emptyRetries++;
+              lastError = "empty response (content filtered or zero output tokens)";
+              const nextModel = rotatedModels[i + 1];
+              const sameVendor = providerPrefix(nextModel) === providerPrefix(modelStr);
+              log.warn(
+                "COMBO",
+                `Model ${modelStr} ended with an empty filtered answer, trying next` +
+                  (sameVendor ? ` (WARNING: ${nextModel} is the same provider — likely the same filter)` : "") +
+                  ` [empty-retry ${emptyRetries}/${retryOnEmptyLimit}]`
+              );
+              continue;
+            }
+            if (gate.response) effectiveResult = gate.response;
+          }
+        } else if (canEmptyRetry && isGateableContent(result)) {
+          // 非流式 JSON 启用空回答重试：复用门控检测空内容。
           const gate = await gateResponse(result);
           if (gate.action === "retry") {
             emptyRetries++;
@@ -670,23 +881,23 @@ export async function handleComboChat({ body, models, handleSingleModel, log, co
             );
             continue;
           }
-          if (isStream) log.info("COMBO", `Model ${modelStr} streaming (HTTP ${result.status})`);
-          else log.info("COMBO", `Model ${modelStr} succeeded`);
-          if (plan) onSessionResponse(gate.response, commitSessionMember(plan, modelStr, models), result);
-          else if (routingIdentity && gate.response !== result) onSessionResponse(gate.response, null, result);
-          // 解释链路：到此确定由当前成员交付，输出摘要后返回。
-          finishTrace(traceId, { outcome: "served", finalModel: modelStr, finalStatus: result.status }, log);
-          return gate.response;
+          if (gate.response) effectiveResult = gate.response;
         }
+
+        // 到这里才是真正成功：更新供应商恢复统计与繁忙度，避免把 200 业务错误记成成功。
+        if (modelRateLimitPolicy?.enabled) recordModelRateLimitSuccess(modelStr);
         if (retryOnEmpty && hasFallback && emptyRetries >= retryOnEmptyLimit) {
           log.warn("COMBO", `Model ${modelStr}: empty-retry budget (${retryOnEmptyLimit}) exhausted, returning response as-is`);
         }
         if (isStream) log.info("COMBO", `Model ${modelStr} streaming (HTTP ${result.status})`);
         else log.info("COMBO", `Model ${modelStr} succeeded`);
-        if (plan) onSessionResponse(result, commitSessionMember(plan, modelStr, models));
+        if (plan) onSessionResponse(effectiveResult, commitSessionMember(plan, modelStr, models));
+        else if (routingIdentity && effectiveResult !== result) onSessionResponse(effectiveResult, null, result);
+        // 通知宿主记录成员成功，用于衰减繁忙度慢变量。
+        if (ruleEngine && typeof ruleEngine.onSuccess === "function") ruleEngine.onSuccess(modelStr);
         // 解释链路：正常 2xx 交付，记录最终成员与状态。
-        finishTrace(traceId, { outcome: "served", finalModel: modelStr, finalStatus: result.status }, log);
-        return result;
+        finishTrace(traceId, { outcome: "served", finalModel: modelStr, finalStatus: effectiveResult.status }, log);
+        return effectiveResult;
       }
 
       // Extract error info from response

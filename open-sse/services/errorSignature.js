@@ -351,6 +351,18 @@ export function autoClassifyError({ status, errorText = "", body = null } = {}) 
   if (/quota\s*exceeded|credits?\s+(?:are\s+)?exhaust|insufficient\s+credits?|out\s+of\s+credits?|配额.*耗尽|配额.*用完|额度.*已用完|余额.*耗尽/i.test(combined)) {
     return { category: "quota_exhausted", action: "cooldown", reason: "auto:quota_exceeded" };
   }
+  // 排队型限流（isqueued/operation_in_progress/parallel_limit 等）：只做短退避，不按长限流冷却。
+  if (/isqueued["'\s:]*true|queue\s*throttle|operation[\s_-]*in[\s_-]*progress|parallel_limit|排队(?:限流|中|等待)|in\s+queue/i.test(combined)) {
+    return { category: "queue", action: "cooldown", reason: "auto:queue" };
+  }
+  // 模型不存在/下线：属于配置态问题，按长冷却并提示更换或禁用模型。
+  if (status === 404 && /model.*(?:not\s*found|not\s*exist|does\s*not\s*exist|unavailable|gone|deleted)|no\s+such\s+model|模型.*(?:不存在|未找到|已下线|不可用)/i.test(combined)) {
+    return { category: "model_missing", action: "cooldown", reason: "auto:model_missing" };
+  }
+  // 其余 404：网关/路径/瞬时不存在，用短冷却，避免被长规则误伤。
+  if (status === 404) {
+    return { category: "transient_not_found", action: "cooldown", reason: "auto:404" };
+  }
   // 短时限流 429（通常应该走 recordModelRateLimit，但规则模板未命中时兜底）。
   if (status === 429) {
     return { category: "short_rate_limit", action: "cooldown", reason: "auto:429" };

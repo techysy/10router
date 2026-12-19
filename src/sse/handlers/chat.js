@@ -230,7 +230,16 @@ async function handleChatRequest(request, clientRawRequestInput = null) {
     // 完整顺序保留所有可用候选，供首选失败后的 fallback 使用。
     const optimizedModels = optimized.models;
     // router 只在未冷却的首选集合中决策。
-    const routerCandidates = optimized.primary;
+    let routerCandidates = optimized.primary;
+    // 高繁忙模型不参与决策模型候选，只在全部候选都高繁忙时保留原集合。
+    const highBusyModels = new Set((optimized.l2Ranking || []).filter((row) => row.busyLevel === "high").map((row) => row.model));
+    // 存在稳定候选时把高繁忙模型从决策集合中剔除，避免 router 反复点选刚失败过的模型。
+    if (highBusyModels.size) {
+      // 过滤后的稳定候选。
+      const stableCandidates = routerCandidates.filter((model) => !highBusyModels.has(model));
+      // 仅当仍有稳定候选时替换。
+      if (stableCandidates.length) routerCandidates = stableCandidates;
+    }
     // 有候选被后置时记录脱敏原因，不打印请求正文。
     if (optimized.excluded?.length) log.info("OPTIMIZER", `Combo "${modelStr}" deprioritized ${optimized.excluded.length} cooling model(s); fallback preserved`);
     // 全部候选处于限流冷却且不允许最后兜底时，不调用 router、fusion 或任何上游模型。

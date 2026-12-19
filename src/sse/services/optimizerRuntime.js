@@ -7,6 +7,8 @@ import { getModelLockKey, MODEL_LOCK_ALL } from "open-sse/services/accountFallba
 import * as log from "../utils/logger.js";
 import { hasUsableSiblingAccount } from "./accountSignalScope.js";
 import { rankCandidatesByL2 } from "@/lib/optimizer/l2Ranking.js";
+// 繁忙度慢变量：记录限流/冷却信号并在成员成功时衰减。
+import { recordModelBusy, recordModelSuccess } from "@/lib/optimizer/modelBusyness.js";
 
 // 使用 global 防止 Next.js 开发热重载产生多份状态。
 if (!global._optimizerRuntimeState) {
@@ -448,7 +450,7 @@ function applyCooldown(result, candidates, context, settings, comboAllowed) {
       nowMs: context.nowMs,
       assessments: state.snapshot.assessments,
       healthByKey: state.l2HealthCache,
-      records: listProviderRateLimits({ now: context.nowMs }),
+      records: listProviderRateLimits({ now: context.nowMs, includeSuccessOnly: true }),
       quotaSignals,
     });
     // 有顺序变化时使用排序后的候选。
@@ -592,10 +594,38 @@ function buildRuleEngineRuntime(settings, context) {
     rules: Array.isArray(state.snapshot.errorRules) ? state.snapshot.errorRules : [],
     cooldownConfigs: state.cooldownConfigs || {},
     onResult: (payload) => {
+      // 同步记录成功写入冷却的繁忙信号，刷新繁忙度慢变量。
+      const result = payload?.result;
+      // 仅冷却决策算繁忙信号。
+      if (result && (result.cooldown || result.decision?.action === "cooldown")) {
+        // 写入繁忙度，失败不影响请求。
+        try {
+          // 记录模型、冷却时长、类别与状态。
+          recordModelBusy(payload.input?.model, {
+            nowMs: Number.isFinite(Number(payload.input?.nowMs)) ? Number(payload.input.nowMs) : Date.now(),
+            cooldownMs: result.cooldown?.cooldownMs || result.decision?.cooldownMs || 0,
+            category: result.decision?.category || null,
+            status: result.normalized?.status ?? payload.input?.status ?? 0,
+            source: "cooling",
+          });
+        } catch {
+          // 繁忙度记录失败忽略。
+        }
+      }
       // 动态导入宿主规则引擎处理器，避免热路径静态依赖。
       import("@/lib/optimizer/ruleEngine.js")
         .then((mod) => mod.handleRuleEngineOutcome(payload))
         .catch(() => null);
+    },
+    // 成员请求成功后回调：按成功衰减繁忙分。
+    onSuccess: (model) => {
+      // 异常不影响主路由。
+      try {
+        // 衰减繁忙度。
+        recordModelSuccess(model);
+      } catch {
+        // 忽略统计异常。
+      }
     },
   };
 }

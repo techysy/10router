@@ -94,6 +94,24 @@ describe("账号锁同步写入供应商级冷却", () => {
     expect(rows()[0].cooldownMs).toBeGreaterThan(0);
   });
 
+  it("账号停用文案按账号级整锁并按恢复时间冷却，同时写供应商冷却", async () => {
+    // 账号停用文案带明确的恢复时间。
+    const result = await markAccountUnavailable("conn-a", 403, "账号暂时无法使用相关服务，预计于 2099-01-01 00:00:00 (UTC+08:00) 恢复。", "p", "kimi-k3");
+    // 必须切换成员且冷却至少 1 小时、最长 24 小时。
+    expect(result.shouldFallback).toBe(true);
+    expect(result.cooldownMs).toBeGreaterThanOrEqual(60 * 60 * 1000);
+    expect(result.cooldownMs).toBeLessThanOrEqual(24 * 60 * 60 * 1000);
+    // 账号级整锁而不是仅锁 kimi-k3 模型。
+    const update = dbMocks.updateProviderConnection.mock.calls[0][1];
+    expect(Object.keys(update)).toContain("modelLock___all");
+    expect(update.testStatus).toBe("unavailable");
+    expect(Object.keys(update)).not.toContain("modelLock_kimi-k3");
+    // 供应商级冷却同步写入且存活。
+    expect(rows()).toHaveLength(1);
+    expect(rows()[0].lastScope).toBe("provider");
+    expect(rows()[0].expiresAt - Date.now()).toBeGreaterThanOrEqual(60 * 60 * 1000);
+  });
+
   it("跨模型两账号裸 429 → 回退供应商级整组冷却", async () => {
     dbMocks.getProviderConnections.mockResolvedValue([
       { id: "conn-a", provider: "p", name: "p-a", backoffLevel: 0 },
