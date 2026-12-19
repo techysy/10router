@@ -8,6 +8,7 @@ const MINUTE = 60 * 1000;
 const runtime = await import("@/sse/services/optimizerRuntime.js");
 let tempDir;
 let originalDataDir;
+let warnSpy;
 
 beforeEach(async () => {
   originalDataDir = process.env.DATA_DIR;
@@ -18,7 +19,9 @@ beforeEach(async () => {
   clearProviderRateLimit("all");
   global._optimizerRuntimeState.snapshot = { actions: [], assessments: [], errorRules: [], traffic: {}, loadedAt: 0 };
   global._optimizerRuntimeState.startupRestoreDone = false;
+  global._optimizerRuntimeState.cooldownScopeWarned = new Set();
   vi.spyOn(console, "log").mockImplementation(() => {});
+  warnSpy = vi.spyOn(console, "warn").mockImplementation(() => {});
 });
 
 afterEach(async () => {
@@ -54,7 +57,7 @@ describe("重启恢复按冷却作用域分流", () => {
       details: { scope: "model", model: "openai/gpt-4" },
     });
     // 历史规则没有 cooldownScope：跳过，不退回供应商级。
-    await seedRule(repo, { provider: "google", signature: "google|500|legacy", until, details: {} });
+    const googleRule = await seedRule(repo, { provider: "google", signature: "google|500|legacy", until, details: {} });
     await seedRule(repo, {
       provider: "anthropic", signature: "anthropic|500|provider", until,
       details: { scope: "provider" },
@@ -94,5 +97,21 @@ describe("重启恢复按冷却作用域分流", () => {
     // 其他供应商的 provider 窗口不被模型级恢复影响。
     expect(getProviderCooldownExpiresAt("anthropic")).toBe(until);
     expect(getProviderCooldownExpiresAt("openai")).toBe(0);
+
+    // 作用域缺失告警按 ruleId 去重：连续多次 refresh 对同一规则只报一次。
+    const googleWarnings = () => warnSpy.mock.calls.filter((args) => {
+      const line = args.map((arg) => String(arg)).join(" ");
+      return line.includes("COOLDOWN_SCOPE_UNKNOWN") && line.includes("provider=google");
+    }).length;
+    expect(googleWarnings()).toBe(1);
+    // 规则补上作用域后清除告警状态，并正常恢复 provider 窗口。
+    await repo.setRuleCooldownUntil(googleRule.ruleId, new Date(until).toISOString(), new Date().toISOString(), { scope: "provider" });
+    await refreshOptimizerRuntime({ force: true });
+    expect(getProviderCooldownExpiresAt("google")).toBe(until);
+    expect(googleWarnings()).toBe(1);
+    // 再次缺失作用域时允许重新告警。
+    await repo.setRuleCooldownUntil(googleRule.ruleId, new Date(until).toISOString(), new Date().toISOString(), {});
+    await refreshOptimizerRuntime({ force: true });
+    expect(googleWarnings()).toBe(2);
   }, 20000);
 });
