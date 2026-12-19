@@ -22,7 +22,7 @@ import { appendPxpipeEvent } from "@/lib/pxpipe/events.js";
 import { errorResponse, unavailableResponse, markTransportFault } from "open-sse/utils/error.js";
 import { upstreamResponseHeaders } from "open-sse/utils/upstreamHeaders.js";
 import { handleComboChat, handleFusionChat, detectRequiredCapabilities } from "open-sse/services/combo.js";
-import { runRouterDecision } from "./comboRouter.js";
+import { routeComboRequest } from "./comboRouter.js";
 import { maybeCompactChatBody } from "../services/autoCompact.js";
 import { optimizeCandidates, readAccountLocks } from "../services/optimizerRuntime.js";
 import { readProviderQuotaSignals } from "@/lib/optimizer/providerQuotaSignals.js";
@@ -307,14 +307,46 @@ async function handleChatRequest(request, clientRawRequestInput = null) {
         // 输出可解释日志，便于统计决策调用率。
         log.info("CHAT", `Combo "${modelStr}" router margin-gated → ${picked} (reason: ${gate.reason}, gap: ${gate.gap === null ? "n/a" : gate.gap.toFixed(3)})`);
       } else {
-        // 歧义或分差不足时仅喂 top-K 给决策模型。
-        picked = await runRouterDecision({
+        // 歧义或分差不足时仅喂 top-K 给决策模型；具体走哪条决策路径由决策模式决定。
+        const route = await routeComboRequest({
           routerModel,
           body,
           candidates: gate.candidates,
+          optimizedModels,
           apiKey,
           endpoint: request?.url ? new URL(request.url).pathname : "/v1/chat/completions",
+          logTag: "CHAT",
+          modelRateLimitPolicy: optimized.rateLimitPolicy,
         });
+        // 记录最终选中的模型。
+        picked = route?.picked || null;
+        // 决策路径给出了重排后的候选顺序（失败排除同渠道 / 缓存未命中健康排序），
+        // 直接按该顺序走 fallback，决策不再主导本次请求。
+        if (route?.ordered?.length && !picked) {
+          // 输出可解释日志，区分降级来源。
+          log.info("CHAT", `Combo "${modelStr}" router ${route.degradedReason || "degraded"} → ordered fallback (${route.ordered.length} models)`);
+          // 用重排后的顺序走 fallback，首个主调用不打决策模型所在渠道。
+          return handleComboChat({
+            body,
+            models: route.ordered,
+            handleSingleModel: withCapacityAdapterStripping(
+              (b, m, seat) => handleSingleModelChat(b, m, clientRawRequest, request, apiKey, { comboSeat: true, comboLastSeat: seat?.lastSeat === true, routingIdentity, comboLegLabel: m }),
+              adapterModels
+            ),
+            log,
+            comboName: modelStr,
+            comboStrategy: "fallback",
+            routingIdentity,
+            comboStickyLimit,
+            comboStickyWindowMinutes,
+            retryOnEmpty,
+            retryOnEmptyLimit,
+            optimizerDeferredModels: optimized.excluded?.map((item) => item.model) || [],
+            modelRateLimitPolicy: optimized.rateLimitPolicy,
+            ruleEngine: optimized.ruleEngine || null,
+            capabilityFallbacks,
+          });
+        }
       }
       if (picked) {
         // 仅在线路经过决策模型时打印 router → 日志；门控跳过已单独记账。

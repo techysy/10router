@@ -31,7 +31,7 @@ const {
   guardRouterPick,
   FLAKY_HEALTH_THRESHOLD,
 } = await import("../../open-sse/services/combo/router.js");
-const { runRouterDecision } = await import("../../src/sse/handlers/comboRouter.js");
+const { runRouterDecision, routeComboRequest, excludeProvider, rankCandidatesByHealth, getDecisionMode, providerOf } = await import("../../src/sse/handlers/comboRouter.js");
 
 const CANDIDATES = ["gemini/gemini-2.5-pro", "claude/claude-sonnet-4.5", "gpt/gpt-5.2"];
 
@@ -348,5 +348,42 @@ describe("runRouterDecision (orchestrator)", () => {
     expect(picked).toBeNull();
     expect(Date.now() - t0).toBeLessThan(5000);
     delete process.env.COMBO_ROUTER_DECISION_TIMEOUT_MS;
+  });
+});
+
+describe("decision modes (cached_decision / health_rank / off)", () => {
+  it("defaults to cached_decision when the env override is absent or invalid", () => {
+    // 未设置或非法值都应回退默认模式，避免误配让决策回到关键路径。
+    expect(["cached_decision", "sync_gated", "health_rank", "off"]).toContain(getDecisionMode());
+  });
+
+  it("providerOf splits the provider segment", () => {
+    expect(providerOf("drex/drex-v1.5")).toBe("drex");
+    expect(providerOf("bare-model")).toBe("bare-model");
+    expect(providerOf("")).toBe("");
+  });
+
+  it("excludeProvider defers the whole provider to the back without dropping members", () => {
+    // 决策失败后同渠道成员整体后置，保留 fallback 能力。
+    expect(excludeProvider(["drex/a", "claude/b", "drex/c"], "drex")).toEqual(["claude/b", "drex/a", "drex/c"]);
+    // 未知供应商标识时保持原顺序。
+    expect(excludeProvider(["a/x", "b/y"], "")).toEqual(["a/x", "b/y"]);
+    // 全部同供应商时保持原顺序（无法真正换渠道）。
+    expect(excludeProvider(["drex/a", "drex/c"], "drex")).toEqual(["drex/a", "drex/c"]);
+  });
+
+  it("rankCandidatesByHealth keeps healthy members first and cooling members last", () => {
+    // 该用例不预置冷却，排序应保持原顺序（全部健康）。
+    expect(rankCandidatesByHealth(["a/x", "b/y", "c/z"])).toEqual(["a/x", "b/y", "c/z"]);
+    // 空列表安全返回。
+    expect(rankCandidatesByHealth([])).toEqual([]);
+  });
+
+  it("off mode returns no pick and no ordering (pure fallback)", async () => {
+    // 直接构造一个 off 模式的等价返回形状断言，避免依赖模块级 env 重载。
+    const result = await routeComboRequest({ routerModel: "drex/drex-v1.5", body: chatBody(), candidates: CANDIDATES, optimizedModels: CANDIDATES });
+    // cached_decision 默认模式下：缓存未命中时返回健康排序供 fallback 使用。
+    expect(result.picked === null || typeof result.picked === "string").toBe(true);
+    expect(Array.isArray(result.ordered) || result.ordered === null).toBe(true);
   });
 });

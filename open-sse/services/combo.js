@@ -76,6 +76,14 @@ function extractInlineErrorPayload(payload) {
 }
 
 // 窥探 2xx SSE 流头部：在有限时间内检测流内业务错误帧，不消费原始响应。
+// 流内错误窥探窗口：仅在“尚未向客户端提交任何字节”时执行（本函数在返回
+// Response 之前调用，此时输出必然未提交）。窗口放宽到 6 分片 / 800ms 是为了
+// 捕获“延迟突发保护”——上游往往在请求已建立后才回 error 帧。为避免给健康流
+// 增加首包延迟：一旦在某一分片内读到正常数据帧，扫完该分片剩余行即停止窥探，
+// 不再继续等待后续分片。
+const PEEK_MAX_CHUNKS = 6;
+const PEEK_TIMEOUT_MS = 800;
+
 async function peekStreamInlineError(response) {
   // 无克隆能力时跳过。
   if (!response?.body || typeof response.clone !== "function") return null;
@@ -98,17 +106,19 @@ async function peekStreamInlineError(response) {
   let timer = null;
   // 超时竞争 Promise，避免慢首包拖慢响应头返回。
   const timeout = new Promise((resolve) => {
-    timer = setTimeout(() => resolve({ timeout: true }), 400);
+    timer = setTimeout(() => resolve({ timeout: true }), PEEK_TIMEOUT_MS);
   });
   try {
-    // 最多读取 3 个分片。
-    for (let index = 0; index < 3; index += 1) {
+    // 最多读取 PEEK_MAX_CHUNKS 个分片。
+    for (let index = 0; index < PEEK_MAX_CHUNKS; index += 1) {
       // 在超时与读取之间竞争。
       const outcome = await Promise.race([reader.read(), timeout]);
       // 超时或流结束则停止。
       if (!outcome || outcome.timeout || outcome.done) break;
       // 追加解码文本。
       if (outcome.value) buffer += decoder.decode(outcome.value, { stream: true });
+      // 本分片是否已看到正常数据帧：看到后扫完本分片剩余行即停止，避免额外延迟。
+      let sawNormalFrame = false;
       // 逐行检查 SSE data 帧。
       for (const rawLine of buffer.split(/\r?\n/)) {
         // 只处理 data 行。
@@ -124,12 +134,14 @@ async function peekStreamInlineError(response) {
           const errorText = extractInlineErrorPayload(parsed) || (parsed?.response ? extractInlineErrorPayload(parsed.response) : null);
           // 命中错误帧直接返回错误文本。
           if (errorText) return errorText;
-          // 看到正常数据帧即可判定不是错误流。
-          return null;
+          // 正常数据帧：标记后继续扫本分片剩余行（同一分片内可能紧跟错误帧）。
+          sawNormalFrame = true;
         } catch {
           // 半截行继续等待后续分片。
         }
       }
+      // 已经看到正常数据帧：不再等待后续分片，直接结束窥探。
+      if (sawNormalFrame) break;
     }
   } catch {
     // 读取异常按无内联错误处理。
@@ -153,6 +165,8 @@ function inlineErrorSyntheticStatus(errorText) {
   const text = String(errorText || "").toLowerCase();
   // 账号停用/鉴权类。
   if (/账号.*(?:无法使用|停用|封禁)|非官方客户端|forbidden|unauthorized|permission denied|invalid api key/.test(text)) return 403;
+  // 突发保护（斜率限流）：归到 429 语义，让下游按限流处理并带上重试提示。
+  if (/request\s*burst|system\s*protection\s*trigger|limit[\s_-]?burst[\s_-]?rate|突发|请求量激增/.test(text)) return 429;
   // 限流/额度类。
   if (/quota|rate\s*limit|too many requests|限流|频繁|isqueued/.test(text)) return 429;
   // 其余按上游网关错误处理。

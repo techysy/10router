@@ -4,6 +4,14 @@
 
 ## v1.8.8（2026-12-17）
 
+- **智能路由突发保护修复（2026-12-19）**：Trae Agent 场景下开启智能路由后频繁被上游突发保护文案（`RequestBurstTooFast` / `System protection triggered` / `limit_burst_rate` / 中文「请求量激增」）打断。四层联动修复：
+  - **决策路径三重刹车**（宿主 `src/sse/handlers/comboRouter.js`）：四模式可切换（默认 `cached_decision`，缓存命中零决策调用；`sync_gated` 带刹车），并发闸门 per-provider ≤2，冷却感知跳过，决策结果二次校验冷却——避免「决策调用 → burst → 降级撞同渠道」的因果链。环境变量开关：`COMBO_ROUTER_DECISION_MODE` / `COMBO_ROUTER_DECISION_MAX_INFLIGHT`（默认 2）/ `COMBO_HEALTH_MIN_REQUESTS`（默认 5）。日志关键字：`router: gate skipped` / `router: decision failed (kind=burst)` / `router: gate rejected picked … (cooling)` / `Combo "…" router cache_miss → ordered fallback`。
+  - **burst 自动分类 + 短冷却**（引擎白名单 `errorSignature.js` / `errorRouter.js`）：突发保护文本在 `status === 429` 之前被拦截，分类成 `burst_rate_limit` → 8–30s 短冷却（而非普通 429 的指数退避），同渠道 sibling 账号不再连坐。日志关键字：`auto:burst_rate_limit` / `Model xxx blocked by rule auto:burst_rate_limit (cooldown, 8s)`。
+  - **流式中段 burst 可见**（引擎白名单 `combo.js`）：`peekStreamInlineError` 窗口从 3/400ms 扩到 6 分片 / 800ms，扫完当前分片剩余行即停（不等待后续分片）——同批到达的正常帧与 burst 错误帧同时被看到，健康流零首包延迟。
+  - **ERROR_RULES 文本规则（`open-sse/config/errorConfig.js`，白名单外定向授权）**：4 条 `channelScope: true` + `BURST_COOLDOWN_MS=8s` 规则，小写子串匹配。宿主层拿不到 `checkFallbackError` 调用时机，无法在返回后修正 burst 的冷却语义，故引擎侧定向新增（详见根 `AGENTS.md` §1 授权说明）。
+  - 验证：新增 4 组定向测试（`combo-router` 5 项决策模式 / `optimizer-error-router` burst 短冷却 / `realname-gate-hint` 3 项 burst 文本规则 / `optimizer-l2-ranking-p2` 72 行排序补充），76 全绿；`check:open-sse` PASS；`eslint` PASS。
+  - 观测日志（建议上线后 grep）：`router: gate skipped (router model cooling)` / `router: gate skipped (provider … inflight=…)` / `auto:burst_rate_limit` / `burst_rate_limit`。
+
 - **TeleAgent 供应商整体移除（2026-12-19）**：上游账号封禁，聊天网关与门户签到均不可用。移除范围：注册表 provider 条目 / connect flow（OAuth + 桌面 cookie 收割 + CDP + paste + capture + gateway-key）/ 供应商卡片 / 模型目录 / 签到按钮 / provider-scoped API（签到、额度、OAuth 回调）/ 桌面端 `SHELL_COOKIE_SITES` 与自动捕获路径 / webCookie 分区 / i18n 词条 / provider 图标。
 - **TeleAI 开放平台（天翼 MaaS）整体移除（2026-12-19）**：上游账号封禁，`api-maas.teleai.com.cn` 不可用。移除范围：宿主侧 `teleaiProviders.js`（provider 卡片 + 静态模型目录）/ `teleaiRuntime.js`（runtimeTransport 装配 + 探活错误映射）/ `auth.js` runtimeTransport 注入 / `providers.js` APIKEY_PROVIDERS 追加 / `models.js` 宿主模型目录合并层 / `validate/route.js` 与 `[id]/test/testUtils.js` 里的 teleai 探活分支 / docs 归档目录 `teleagent-removed/`（含可行性评估文档）。
   - **迁移 018（`src/lib/db/migrations/018-remove-teleai-data.js`）**：与 017 同模板——先逐个停用（isActive=0 + delistReason）再批量 DELETE providerConnections；清 kv 行（disabledModels / modelCaps / customModels / pricing / modelAliases，模型别名 LIKE 匹配带 JSON 引号前缀）；剥离 combos.models / combos.disabledModels / apiKeys.allowedModels 里的 `teleai/*` 成员；删 optimizerCooldownConfig 残留冷却记录。db/index.js 和 migrate.js 的 purge 入口同步调用。

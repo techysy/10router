@@ -70,6 +70,12 @@ const COOLDOWN = {
   short: 5 * 1000,
 };
 
+// 突发保护（斜率限流）冷却时长。上游（如火山引擎 RequestBurstTooFast /
+// System protection triggered）判定的是“请求增长斜率”，几秒到几十秒内流量
+// 平缓即恢复，与额度耗尽不同。用 8s 短冷却让渠道级暂停后能快速重探，
+// 而不是走 429 的指数退避把已恢复的渠道长时间锁死。
+export const BURST_COOLDOWN_MS = 8 * 1000;
+
 // Channel-level (provider-wide) block durations (ms).
 // Some upstreams reject a *request shape* or an *egress fingerprint* rather than
 // an account — CodeBuddy's 11128 "unapproved channel" answers identically for
@@ -180,6 +186,15 @@ export const ERROR_RULES = [
   // Clixad 托管在 Render，Render WAF 按请求内容回 403 HTML（路径穿越、; curl … | bash、
   // JNDI、反引号+curl -fL 等字样）。是这一次请求的内容问题，不是账号：cooldown 0，不锁账号、combo 立即穿透。
   { text: "web application firewall", cooldownMs: 0 },
+  // 上游突发保护（斜率限流）：RequestBurstTooFast / System protection triggered /
+  // limit_burst_rate。描述的是“请求增长太快”，不是额度耗尽也不是账号问题；
+  // 必须排在下方 `{ text: "rate limit", backoff: true }` 之前，否则会走指数退避
+  // 把几秒即恢复的渠道长时间剔除。channelScope: true = 停止对同渠道 sibling
+  // 账号连坐试探（那个 burst 本身就是上游风控的反应）。text 为小写子串匹配。
+  { text: "requestbursttoofast",      channelScope: true, cooldownMs: BURST_COOLDOWN_MS },
+  { text: "system protection triggered", channelScope: true, cooldownMs: BURST_COOLDOWN_MS },
+  { text: "limit_burst_rate",         channelScope: true, cooldownMs: BURST_COOLDOWN_MS },
+  { text: "请求量激增",               channelScope: true, cooldownMs: BURST_COOLDOWN_MS },
   { text: "rate limit",               backoff: true },
   { text: "too many requests",        backoff: true },
   { text: "quota exceeded",           backoff: true },

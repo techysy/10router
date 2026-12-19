@@ -130,3 +130,29 @@ describe("extractRealnameVerificationUrl", () => {
     expect(extractRealnameVerificationUrl(123)).toBeNull();
   });
 });
+
+// 突发保护（斜率限流）在账号层必须落到短冷却 + 渠道级 scope，不能走 429 指数退避。
+// 4028 是 Trae 侧包装码，网关看到的是上游原始文案，因此规则按文案匹配（小写子串）。
+describe("burst protection text rules", () => {
+  it("RequestBurstTooFast → 8s channel-scoped cooldown, not 429 backoff", () => {
+    const verdict = checkFallbackError(429, "RequestBurstTooFast: System protection triggered", 0, "volcengine");
+    expect(verdict.shouldFallback).toBe(true);
+    expect(verdict.channelScope).toBe(true);
+    expect(verdict.cooldownMs).toBe(8000);
+    // 指数退避会翻转 backoffLevel，短冷却规则不应标记 backoff。
+    expect(verdict.newBackoffLevel).toBeUndefined();
+  });
+
+  it("lowercase and mixed-case wordings both match (rules are lowercased substrings)", () => {
+    expect(checkFallbackError(429, "system protection triggered", 0, "volcengine").cooldownMs).toBe(8000);
+    expect(checkFallbackError(429, "limit_burst_rate exceeded", 0, "volcengine").cooldownMs).toBe(8000);
+    expect(checkFallbackError(429, "请求量激增，请稍后重试", 0, "volcengine").cooldownMs).toBe(8000);
+  });
+
+  it("a plain 429 still keeps exponential backoff (no over-reach)", () => {
+    const verdict = checkFallbackError(429, "Too Many Requests", 0, "volcengine");
+    expect(verdict.cooldownMs).toBeGreaterThan(0);
+    expect(verdict.cooldownMs).not.toBe(8000);
+    expect(verdict.newBackoffLevel).toBeGreaterThan(0);
+  });
+});

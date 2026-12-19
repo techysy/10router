@@ -61,6 +61,26 @@ describe("open-sse errorRouter.evaluateRoutingError", () => {
     expect(listProviderRateLimits().some((item) => item.provider === "loomy")).toBe(false);
   });
 
+  it("突发保护文本命中 burst_rate_limit 并写入短冷却", () => {
+    // 清理历史冷却状态。
+    clearProviderRateLimit("loomy");
+    // 空规则运行时走自动分类。
+    const onResult = vi.fn();
+    const runtime = { enabled: true, rules: [], cooldownConfigs: {}, onResult };
+    // 上游斜率限流文案（Trae 侧 4028 的原始来源）。
+    const result = engineEvaluate({ provider: "loomy", model: "loomy/a", status: 429, rawText: "RequestBurstTooFast: System protection triggered", nowMs: 2000000 }, runtime);
+    // 自动分类识别为突发保护。
+    expect(result.decision).toMatchObject({ category: "burst_rate_limit", autoClassified: true });
+    // 短冷却：8s 起，封顶 30s，远小于 429 的指数退避。
+    expect(result.decision.cooldownMs).toBeGreaterThanOrEqual(8000);
+    expect(result.decision.cooldownMs).toBeLessThanOrEqual(30000);
+    // 写入供应商冷却记录。
+    const record = listProviderRateLimits().find((item) => item.provider === "loomy");
+    expect(record).toBeTruthy();
+    // 清理本次写入。
+    clearProviderRateLimit("loomy");
+  });
+
   it("avoid 规则按剩余 TTL 写冷却且封顶 24h", () => {
     // 清理历史冷却状态。
     clearProviderRateLimit("loomy");
