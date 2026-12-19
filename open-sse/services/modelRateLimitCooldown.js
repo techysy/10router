@@ -434,6 +434,13 @@ export function recordRuleCooldown(model, details = {}) {
   const prevModelUntil = scope === "model" && Number(previous?.modelUntil?.[modelKey]) > currentTime
     ? Number(previous.modelUntil[modelKey])
     : 0;
+  // 同一冷却窗口内的重复命中不累加退避次数；窗口过期后的新失败才继续累加（第三轮确认 3）。
+  // 若每次失败都发生在窗口过期后，attempt 仍会从 1 递增到 2、3，指数退避不会失效。
+  const sameCooldownWindow = scope === "model" ? prevModelUntil > 0 : prevUntil > 0;
+  // 上一次连续失败次数。
+  const previousFails = Math.max(0, Number(previous?.consecutiveFails) || 0);
+  // 同窗口保持原值（至少 1），新窗口 +1。
+  const consecutiveFails = sameCooldownWindow ? Math.max(1, previousFails) : previousFails + 1;
   // 模型级合并结果。
   const modelExpiresAt = Math.max(currentTime + cooldownMs, prevModelUntil);
   // 保留未到期的模型级窗口并清理已到期条目。
@@ -465,8 +472,8 @@ export function recordRuleCooldown(model, details = {}) {
     lastRecoveryMs: previous?.lastRecoveryMs || null,
     // 本次写入的作用域。
     lastScope: scope,
-    // 规则冷却连续失败次数：记录在写入前的值 +1，供下一次计算指数退避 attempt。
-    consecutiveFails: Math.max(0, Number(previous?.consecutiveFails) || 0) + 1,
+    // 规则冷却连续失败次数：同一冷却窗口内重复命中不累加，窗口过期后的新失败继续累加。
+    consecutiveFails,
     // 显式作用域来源：account 表示换账号可能恢复，provider 表示供应商整体故障。
     lastScopeKind: details.scopeKind === "account" || details.scopeKind === "provider" ? details.scopeKind : null,
     // 模型级冷却表。
