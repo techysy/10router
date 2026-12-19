@@ -2,7 +2,7 @@
 import { normalizeErrorSignature } from "./errorSignature.js";
 import { resolveBestRule } from "./ruleMatcher.js";
 import { computeCooldownMs, getCooldownConfig } from "./cooldownPolicy.js";
-import { listActiveErrorRules, recordRuleHit, insertErrorEvent } from "./ruleRepository.js";
+import { listActiveErrorRules, recordRuleHit, insertErrorEvent, setRuleCooldownUntil } from "./ruleRepository.js";
 import { upsertUnknownSignature, getUnknownSignature, bumpUnknownSignatureAttempt } from "@/lib/db/repos/unknownSignaturesRepo.js";
 import { formatRuleEngineLine, shouldSampleRuleHit, shouldSampleRuleMiss, shouldSampleErrorEvent } from "./ruleEngineLog.js";
 
@@ -240,6 +240,12 @@ export async function handleRuleEngineOutcome(payload = {}) {
           source: result.cooldown.source || decision.reason,
           expiresAt: Number.isFinite(result.cooldown.expiresAt) ? new Date(result.cooldown.expiresAt).toISOString() : undefined,
         }));
+        // 记录规则最近一次实际冷却截止时间，供进程重启后按真实窗口恢复；
+        // 不能用规则 TTL 代替冷却时长（P0-2）。
+        const cooldownUntilMs = Number(result.cooldown.lastRateLimitAt || 0) + Number(result.cooldown.cooldownMs || decision.cooldownMs || 0);
+        if (ruleId && cooldownUntilMs > 0) {
+          await setRuleCooldownUntil(ruleId, new Date(cooldownUntilMs).toISOString()).catch(() => null);
+        }
       }
     }
     // 写入错误事件表供 traceId 时间线查询。
