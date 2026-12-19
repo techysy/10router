@@ -126,6 +126,16 @@ describe("errorSignature", () => {
 });
 
 describe("ruleMatcher", () => {
+  it("status 支持单个数字与数字字符串", () => {
+    const event = { providerCanonical: "loomy", status: 429, normalizedText: "busy", headers: {} };
+    const base = { ruleId: "r-status", provider: "loomy" };
+    // 单个数字不再被忽略。
+    expect(matchRule({ ...base, matchJson: { status: 429 } }, event)).toBe(true);
+    expect(matchRule({ ...base, matchJson: { status: 500 } }, event)).toBe(false);
+    // 数字字符串按数值比较。
+    expect(matchRule({ ...base, matchJson: { status: "429" } }, event)).toBe(true);
+  });
+
   it("结构化条件全部满足才命中", () => {
     // 事件：429 + 服务繁忙 + 特定请求头。
     const event = {
