@@ -15,6 +15,7 @@
 | 提交序列（首轮） | `e0e9bdbc` P0-1 → `35fcbd76` P0-2 → `f7d0760e` P0-3 → `51b1fcf4` P0-6 → `b04909b0` P0-7 → `89877b1a` P0-8 |
 | 提交序列（第二轮） | `78063d84` 风险 1（P0-2×P0-6）→ `603c45b5` 风险 3（P0-7 兜底 + P1-6）→ `f291ede0` 风险 2（scopeKind）→ `acf9c892` P1-1 → `02ed1f69` P1-10 |
 | 提交序列（第三轮确认） | `fc04aa4c` 确认 1（冷却作用域分流）→ `88eb30d9` 确认 2（lastScopeKind）→ `33b26d0e` 确认 3（同窗口不累加）→ `4d7cd187` 第三轮确认文档 |
+| 提交序列（第四轮确认） | `d5949a23` 契约 2 回归测试 → `ed8f95b2` 作用域告警去重 → `66a3ffa8` 文档对账 |
 
 P0-4 与 P0-5 经代码核对**不成立**，未产生代码提交；结论与证据见下表。
 
@@ -167,7 +168,7 @@ npx vitest run --reporter=dot unit/optimizer-*.test.js unit/model-tools-*.test.j
 | 环境 | 文件 | 用例 | 通过 | 失败 |
 |---|---|---|---|---|
 | 基线 `2933d767`（不含新增测试） | 48 | 378 | 370 | 8 |
-| 修复分支（第三轮后） | 58 | 414 | 406 | 8 |
+| 修复分支（第四轮后） | 59 | 415 | 407 | 8 |
 
 失败文件与用例名两边逐项一致（用例名以 §6.5 为准，若测试改名以最新实际名称为准），均为既有基线红，不是本次引入：
 
@@ -175,7 +176,7 @@ npx vitest run --reporter=dot unit/optimizer-*.test.js unit/model-tools-*.test.j
 - `optimizer-panel.test.js`：`保存设置发出 PATCH 并显示成功反馈`、`没有旧规则时不渲染空策略卡，也没有手动新增入口`、`旧手动策略只读：可停用和删除，随设置整体保存`、`规则卡片展示观察语义与路由命中证据`、`供应商策略卡片默认展开，手动收起后保存刷新不会被重置`
 - `optimizer-rule-repository.test.js`：`归档后 7 天内禁止同 ruleKey 重新生成，超过后允许`（1 个；`archiveRule` 用 `ttl` 豁免 reason，与本次改动无关）
 
-第三轮新增 8 个用例：模型级恢复 1、同窗口退避 3、decision.source 2、failed-open 队列 1、status 数字兼容 1；另将原退避序列用例改为按真实重试节奏触发。
+第三轮新增 8 个用例：模型级恢复 1、同窗口退避 3、decision.source 2、failed-open 队列 1、status 数字兼容 1；另将原退避序列用例改为按真实重试节奏触发。第四轮新增 1 个规则引擎预加载用例。
 
 补充冷却集成测试：
 
@@ -330,7 +331,7 @@ npx vitest run --reporter=default unit/optimizer-*.test.js unit/model-tools-*.te
 
 ## 8. 第三轮 P1 迭代落地
 
-分支 `fix/optimizer-review-p1`，基于 `fix/optimizer-review-p0` 的 `4d7cd187`。
+分支 `fix/optimizer-review-p1`，初始基于 `fix/optimizer-review-p0` 的 `4d7cd187`；第四轮 P0 前进后，通过 merge commit `84a40368` 合入 P0 的 `d5949a23..66a3ffa8`，未 force。
 
 ### 8.1 P1-2 `decision.source` — `2fc10129`
 
@@ -362,7 +363,7 @@ npx vitest run --reporter=default unit/optimizer-*.test.js unit/model-tools-*.te
 - 测试：`optimizer-rule-engine.test.js` 的同来源排序用例改为高置信度 > 高命中数 > 更新创建。
 - P1-8 `busyBucket` 不做顺手修，单独评估。
 
-### 8.5 P1-12 规则引擎模块预加载 — `4074f05e`
+### 8.5 P1-12 规则引擎模块预加载 — `3523dd79`
 
 - `optimizerRuntime` 模块级缓存 `loadRuleEngineModule()` 的 Promise，`onResult` 复用它；加载失败时清空，允许后续重试。
 - 测试：`optimizer-rule-engine-loader.test.js` 断言两次调用返回同一个 Promise 实例，并解析出 `handleRuleEngineOutcome`。
@@ -374,5 +375,5 @@ npx vitest run --reporter=default unit/optimizer-*.test.js unit/model-tools-*.te
 
 ### 8.7 P1 分支验证
 
-- 定向测试：58 文件 / 414 用例 / 406 通过 / 8 失败；失败用例名与基线逐项一致，见 §6.5。
+- 定向测试：59 文件 / 415 用例 / 407 通过 / 8 失败；失败用例名与基线逐项一致，见 §6.5。
 - `npm run check:open-sse` → PASS：白名单 37，实际差异 13（12 代码 + AGENTS 豁免）；P1 只改 `errorRouter.js`、`ruleMatcher.js`，均在白名单内。
