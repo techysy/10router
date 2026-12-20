@@ -29,6 +29,20 @@ describe("optimizer settings", () => {
     expect(normalized.summaryRetention).toBe(DEFAULT_AUTO_OPTIMIZER.summaryRetention);
   });
 
+  it("免费模型白名单与供应商排序值被规范化保留", () => {
+    // 输入包含重复、空白与非法排序值。
+    const normalized = normalizeAutoOptimizer({
+      freeModels: ["p/a", " p/a ", "", "q/b"],
+      providerOrder: { p: 5, q: "abc", R: "12.6" },
+    });
+    // 免费模型去重去空保留。
+    expect(normalized.freeModels).toEqual(["p/a", "q/b"]);
+    // 供应商排序值只保留有限数字并夹为整数，键转小写。
+    expect(normalized.providerOrder).toEqual({ p: 5, r: 13 });
+    // 未提供时免费列表默认为空数组。
+    expect(normalizeAutoOptimizer({}).freeModels).toEqual([]);
+  });
+
   it("组合生成标准与全部探测参数有默认值并被夹取", () => {
     // 新配置未提供时使用安全默认值；最低分配置已删除，生成只按档位过滤。
     const defaults = normalizeAutoOptimizer({});

@@ -120,6 +120,23 @@ describe("optimizer evaluate task routes", () => {
     }
   });
 
+  it("includeDisabled=true 时允许探测被手动禁用的模型", async () => {
+    // 模拟 p/a 已手动禁用。
+    mocks.getDisabled.mockResolvedValue({ p: ["a"] });
+    // 同步探测并显式包含禁用模型。
+    const response = await evaluateModule.POST(post({ models: ["p/a"], includeDisabled: true }));
+    expect(response.status).toBe(200);
+    // 目录读取时必须传入 includeDisabled 选项。
+    expect(mocks.buildCatalog).toHaveBeenCalledWith(["llm"], expect.objectContaining({ includeDisabled: true }));
+    // 探针确实收到了被禁用的模型。
+    expect(mocks.runProbes).toHaveBeenCalledWith(expect.objectContaining({ models: ["p/a"] }));
+    // 未显式包含时仍然排除禁用模型：请求的模型全被排除，返回无可探测模型。
+    mocks.runProbes.mockClear();
+    const withoutDisabled = await evaluateModule.POST(post({ models: ["p/a"] }));
+    expect(withoutDisabled.status).toBe(400);
+    expect(mocks.runProbes).not.toHaveBeenCalled();
+  });
+
   it("已有后台任务时拒绝并发并返回活动 runId", async () => {
     mocks.running.mockReturnValue(true);
     mocks.activeRunId.mockReturnValue("task-1");

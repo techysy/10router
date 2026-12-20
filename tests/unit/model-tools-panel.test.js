@@ -199,6 +199,34 @@ describe("model tools panel", () => {
     expect(body.includeDisabled).toBe(true);
   });
 
+  it("已完成的旧评估 run 不会残留“正在评估”状态", async () => {
+    const stale = baseData();
+    stale.runtime = { evaluationRunId: "run-old" };
+    stale.evaluationRuns = [{ id: "run-old", status: "completed", stats: { done: 2, total: 2, currentModel: "p/a" }, finishedAt: new Date().toISOString() }];
+    await renderPanel(stale);
+    await flush();
+    // 卡片本身不再显示“正在评估”，且没有停止按钮。
+    const staleCard = container.querySelector('[data-probe-model="p/a"]');
+    expect(staleCard.textContent).not.toContain("正在评估");
+    expect(container.querySelector('button[aria-label="停止评估"]')).toBeNull();
+  });
+
+  it("评估进行中显示停止按钮，点击后取消并重置状态", async () => {
+    const running = baseData();
+    running.runtime = { evaluationRunId: "run-1" };
+    running.evaluationRuns = [{ id: "run-1", status: "running", stats: { done: 0, total: 2, currentModel: "p/a" }, startedAt: new Date().toISOString() }];
+    await renderPanel(running);
+    await flush();
+    // 停止按钮在评估进行中出现。
+    const stopButton = container.querySelector('button[aria-label="停止评估"]');
+    expect(stopButton).toBeTruthy();
+    // 点击后调用取消接口。
+    await act(async () => stopButton.click());
+    await flush();
+    const cancelCall = fetchMock.mock.calls.find(([url, options]) => String(url).includes("/api/optimizer/runs/run-1/cancel") && options?.method === "POST");
+    expect(cancelCall).toBeTruthy();
+  });
+
   it("同组卡片使用等高骨架", async () => {
     await renderPanel();
     const cards = [...container.querySelectorAll("[data-probe-model]")];

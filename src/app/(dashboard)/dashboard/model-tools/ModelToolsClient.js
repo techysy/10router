@@ -788,6 +788,8 @@ export default function ModelToolsClient() {
         runId = info?.runId || null;
       }
       if (runId) {
+        // 记录已停止的 runId，防止刷新时恢复逻辑把刚取消的任务又显示为运行中。
+        restoredEvaluationRunRef.current = runId;
         // 调用取消接口中止后台或同步探针。
         await request(`/api/optimizer/runs/${encodeURIComponent(runId)}/cancel`, { method: "POST" });
       }
