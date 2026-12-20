@@ -700,6 +700,8 @@ function applyCooldown(result, candidates, context, settings, comboAllowed) {
         quotaSignals,
         // 注入速率余量快照函数。
         headroomFn,
+        // 免费模型 ID 列表：跳过 quota 维度（额度永远充足）。
+        freeModels: Array.isArray(settings.freeModels) ? settings.freeModels : [],
       });
       // SWRR 改变顺序时同步更新。
       if (swrrResult && swrrResult.length === rankedModels.length) {

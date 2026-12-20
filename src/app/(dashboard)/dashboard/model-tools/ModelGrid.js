@@ -233,7 +233,7 @@ function GroupedModelGridDnd({ items, emptyText, renderItem, columns = "sm:grid-
     );
   }
 
-  // 组内可拖拽卡片：把手绝对定位左上角，hover 显示。
+  // 组内可拖拽卡片：把手绝对定位左上角，默认半透明常驻提示，hover 时全亮。
   function SortableCard({ item, index }) {
     // 当前卡片的拖拽 key。
     const key = getItemDndKey(item);
@@ -243,7 +243,7 @@ function GroupedModelGridDnd({ items, emptyText, renderItem, columns = "sm:grid-
     const style = { transform: CSS.Transform.toString(transform), transition, opacity: isDragging ? 0.75 : undefined };
     // 渲染带把手的卡片包装。
     return (
-      <div style={style} className="relative group">
+      <div style={style} className="relative">
         <span
           ref={setActivatorNodeRef}
           {...attributes}
@@ -251,7 +251,7 @@ function GroupedModelGridDnd({ items, emptyText, renderItem, columns = "sm:grid-
           role="button"
           tabIndex={0}
           aria-label={`${translate("Drag model")} ${key}`}
-          className="pointer-events-none absolute left-1 top-1 z-10 flex size-4 cursor-grab items-center justify-center rounded bg-surface/80 text-text-muted opacity-0 transition hover:opacity-100 active:cursor-grabbing group-hover:pointer-events-auto group-hover:opacity-100"
+          className="pointer-events-auto absolute left-1 top-1 z-10 flex size-4 cursor-grab items-center justify-center rounded bg-surface/70 text-text-muted opacity-50 transition hover:opacity-100 active:cursor-grabbing"
         >
           <span className="material-symbols-outlined text-[12px]">drag_indicator</span>
         </span>

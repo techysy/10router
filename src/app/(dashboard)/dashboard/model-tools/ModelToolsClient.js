@@ -850,6 +850,41 @@ export default function ModelToolsClient() {
     }
   };
 
+  // 切换免费模型标识：加入/移除 settings.autoOptimizer.freeModels 数组。
+  // 免费模型在 SWRR 权重计算里跳过 quota 维度（额度永远充足）。
+  const toggleFreeModel = async (modelId) => {
+    // 读取当前免费模型列表，兼容旧数据非数组情况。
+    const current = Array.isArray(settings?.freeModels) ? [...settings.freeModels] : [];
+    // 判断当前是否已标记为免费。
+    const isFree = current.includes(modelId);
+    // 构造下一版数组：已标记则移除，未标记则追加。
+    const nextFreeModels = isFree
+      ? current.filter((id) => id !== modelId)
+      : [...current, modelId];
+    // 标记忙碌状态。
+    setBusy("sortValue");
+    // 提交 PATCH 保存免费模型数组。
+    request("/api/model-tools", { method: "PATCH", body: JSON.stringify({ autoOptimizer: { freeModels: nextFreeModels } }) })
+      // 成功时同步本地设置与快照。
+      .then((payload) => {
+        // 合并服务端返回的免费模型列表。
+        setSettings((prev) => ({ ...prev, freeModels: payload.settings.freeModels }));
+        // 同步已保存快照。
+        setSavedSettings((prev) => ({ ...prev, freeModels: payload.settings.freeModels }));
+        // 通知用户操作结果。
+        notify("success", isFree ? translate("Removed from free tier") : translate("Marked as free"));
+      })
+      // 失败时恢复本地状态并提示。
+      .catch((error) => {
+        // 恢复失败状态。
+        setSettings((prev) => ({ ...prev, freeModels: current }));
+        // 通知用户。
+        notify("error", error.message, translate("Operation failed"));
+      })
+      // 无论成功失败清理忙碌状态。
+      .finally(() => setBusy(""));
+  };
+
   // 更新单个模型的排序值并即时保存到服务端；空值表示恢复默认（100 减综合评分）。
   const updateModelSortValue = (modelId, rawValue) => {
     // 读取当前排序值映射，缺省为空对象。
@@ -1430,6 +1465,8 @@ export default function ModelToolsClient() {
           settings={settings}
           updateModelSortValue={updateModelSortValue}
           toggleModelDisabled={toggleModelDisabled}
+          toggleFreeModel={toggleFreeModel}
+          freeModels={settings?.freeModels || []}
         />
       ) : null}
 

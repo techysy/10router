@@ -189,23 +189,33 @@ export function busynessTooltip(busyness) {
 }
 
 // 评分档位：高档 >=80、中档 70-79、低档 60-69、低于 60 警示。
+// 恢复档位差异色——与可达性探针状态胶囊、繁忙度竖线构成三级视觉信号：
+//   high   = emerald 绿（最值得信任）
+//   mid    = sky 蓝（主力/性价比）
+//   low    = slate 灰（上一代/基础）
+//   below  = rose 红（谨慎使用）
+const TIER_CLASS_HIGH = "border-emerald-200 bg-emerald-50 text-emerald-700 dark:border-emerald-500/40 dark:bg-emerald-500/10 dark:text-emerald-400";
+const TIER_CLASS_MID = "border-sky-200 bg-sky-50 text-sky-700 dark:border-sky-500/40 dark:bg-sky-500/10 dark:text-sky-400";
+const TIER_CLASS_LOW = "border-slate-200 bg-slate-100 text-slate-600 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-300";
+const TIER_CLASS_BELOW = "border-rose-200 bg-rose-50 text-rose-700 dark:border-rose-500/40 dark:bg-rose-500/10 dark:text-rose-400";
+// 无分数/评估中保留中性灰，避免空态误读为某档位。
+const TIER_CLASS_NEUTRAL = "border border-slate-200 bg-slate-100 text-slate-600 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-300";
+
 export function scoreTierMeta(score, evaluating = false) {
-  // 评分只做中性灰蓝信息，不按分值染成绿/橙/红/紫。
-  const neutral = "border border-slate-200 bg-slate-100 text-slate-600 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-300";
   // 评估中。
-  if (evaluating) return { key: "evaluating", marker: "", label: "Evaluating", className: neutral };
+  if (evaluating) return { key: "evaluating", marker: "", label: "Evaluating", className: TIER_CLASS_NEUTRAL };
   // 无分数。
-  if (score == null || !Number.isFinite(Number(score))) return { key: "none", marker: "—", label: "No score", className: neutral };
+  if (score == null || !Number.isFinite(Number(score))) return { key: "none", marker: "—", label: "No score", className: TIER_CLASS_NEUTRAL };
   // 转为数值。
   const value = Number(score);
-  // 高档。
-  if (value >= 80) return { key: "high", marker: translate("High"), label: "High tier", className: neutral };
-  // 中档。
-  if (value >= 70) return { key: "mid", marker: translate("Mid"), label: "Mid tier", className: neutral };
-  // 低档。
-  if (value >= 60) return { key: "low", marker: translate("Low"), label: "Low tier", className: neutral };
-  // 低于 60。
-  return { key: "below", marker: "!", label: "Below 60", className: neutral };
+  // 高档：emerald 绿。
+  if (value >= 80) return { key: "high", marker: translate("High"), label: "High tier", className: TIER_CLASS_HIGH };
+  // 中档：sky 蓝。
+  if (value >= 70) return { key: "mid", marker: translate("Mid"), label: "Mid tier", className: TIER_CLASS_MID };
+  // 低档：slate 灰。
+  if (value >= 60) return { key: "low", marker: translate("Low"), label: "Low tier", className: TIER_CLASS_LOW };
+  // 低于 60：rose 红警示。
+  return { key: "below", marker: "!", label: "Below 60", className: TIER_CLASS_BELOW };
 }
 
 // 把服务端评估运行转换为前端任务进度。

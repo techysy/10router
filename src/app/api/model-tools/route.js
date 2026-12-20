@@ -42,6 +42,8 @@ export async function GET() {
       modelScores: autoOptimizer.modelScores || {},
       // 逐模型排序值映射，前端据此回显并预填组合排序。
       modelSortValues: autoOptimizer.modelSortValues || {},
+      // 手动标记的免费模型 ID 列表；免费模型在 SWRR 里跳过 quota 维度。
+      freeModels: Array.isArray(autoOptimizer.freeModels) ? autoOptimizer.freeModels : [],
       comboMaxModelsPerProvider: autoOptimizer.comboMaxModelsPerProvider,
       comboMaxTotalModels: autoOptimizer.comboMaxTotalModels,
       // 组合授权范围用于候选范围提示。
@@ -95,6 +97,8 @@ export async function PATCH(request) {
       modelScores: autoOptimizer.modelScores || {},
       // 逐模型排序值映射，前端据此回显并预填组合排序。
       modelSortValues: autoOptimizer.modelSortValues || {},
+      // 手动标记的免费模型 ID 列表。
+      freeModels: Array.isArray(autoOptimizer.freeModels) ? autoOptimizer.freeModels : [],
       comboMaxModelsPerProvider: autoOptimizer.comboMaxModelsPerProvider,
       comboMaxTotalModels: autoOptimizer.comboMaxTotalModels,
       comboNames: autoOptimizer.comboNames || [],

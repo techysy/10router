@@ -108,6 +108,10 @@ export default function ProvidersTab({
   updateModelSortValue,
   // 切换模型手动禁用。
   toggleModelDisabled,
+  // 切换免费模型标识（加入/移除 freeModels 数组）。
+  toggleFreeModel,
+  // 手动标记为免费的模型 ID 集合（从 settings.freeModels 读入）。
+  freeModels,
 }) {
   // 渲染两个卡片：屏蔽供应商与可达性探针。
   return (
@@ -335,6 +339,9 @@ export default function ProvidersTab({
             renderGroupActions={(provider) => {
               // 读取当前组排序草稿。
               const draft = groupSortDraft[provider] ?? "";
+              // 只有与上游交互的操作（评估/探测/重试）才锁排序输入；
+              // sortValue/save/score 是本地状态，不应妨碍批量排序。
+              const busyProbe = busy === "evaluate" || busy === "evaluate-all" || busy === "probe-retry";
               // 渲染批量排序输入框与应用/重置按钮。
               return (
                 <span className="inline-flex items-center gap-1 text-[11px]">
@@ -345,7 +352,7 @@ export default function ProvidersTab({
                     aria-label={translateTemplate("Batch assign sort value for {provider}", { provider: providerDisplayName(provider) })}
                     placeholder={translate("Sort #")}
                     value={draft}
-                    disabled={Boolean(busy)}
+                    disabled={busyProbe}
                     onChange={(event) => setGroupSortDraft((current) => ({ ...current, [provider]: event.target.value }))}
                     onKeyDown={(event) => {
                       // 回车直接应用当前排序值。
@@ -357,7 +364,7 @@ export default function ProvidersTab({
                     type="button"
                     title={translate("Apply this sort value to all models under the provider")}
                     className="h-6 rounded border border-brand-500/40 bg-brand-500/10 px-2 text-[11px] text-brand-600 hover:bg-brand-500/20 disabled:opacity-40 dark:text-brand-300"
-                    disabled={Boolean(busy) || draft === ""}
+                    disabled={busyProbe || draft === ""}
                     onClick={() => {
                       // 写入批量排序值。
                       batchAssignSortToProvider(provider, draft);
@@ -378,7 +385,7 @@ export default function ProvidersTab({
                     type="button"
                     title={translate("Clear custom sort for all models under the provider (restore to 100 − composite score)")}
                     className="h-6 rounded border border-border bg-surface px-2 text-[11px] text-text-muted hover:text-text-main disabled:opacity-40"
-                    disabled={Boolean(busy)}
+                    disabled={busyProbe}
                     onClick={() => batchAssignSortToProvider(provider, null)}
                   >
                     {translate("Reset")}
@@ -500,7 +507,6 @@ export default function ProvidersTab({
                           aria-label={translate("Sort value")}
                           placeholder={sortDefault}
                           value={sortValueInput}
-                          disabled={model.notRoutable}
                           onClick={(event) => event.stopPropagation()}
                           onChange={(event) => {
                             // 阻止卡片选中。
@@ -512,6 +518,31 @@ export default function ProvidersTab({
                         />
                       </span>
                     </span>
+                    {/* 免费模型 toggle：手动标记免费，SWRR 里跳过 quota 维度 */}
+                    {(() => {
+                      // 当前模型是否已标记为免费。
+                      const isFree = Array.isArray(freeModels) && freeModels.includes(model.id);
+                      return (
+                        <button
+                          type="button"
+                          data-probe-free
+                          title={translate("Mark as free model — SWRR skips quota dimension for free models")}
+                          className={`shrink-0 rounded px-1.5 py-0.5 text-[11px] transition ${isFree
+                            ? "border border-emerald-500/40 bg-emerald-500/10 text-emerald-600 hover:bg-emerald-500/20 dark:text-emerald-400"
+                            : "text-text-muted hover:text-emerald-600 dark:hover:text-emerald-400"}`}
+                          onClick={(event) => {
+                            // 阻止卡片选中。
+                            event.preventDefault();
+                            // 阻止事件冒泡。
+                            event.stopPropagation();
+                            // 切换免费标识。
+                            toggleFreeModel(model.id);
+                          }}
+                        >
+                          {isFree ? translate("Free") : translate("Mark Free")}
+                        </button>
+                      );
+                    })()}
                     {model.notRoutable ? null : (
                       <button
                         type="button"

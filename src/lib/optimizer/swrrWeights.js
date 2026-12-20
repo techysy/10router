@@ -63,16 +63,20 @@ function readQuotaRatio(model, quotaSignals, nowMs) {
 }
 
 // 计算单一模型的实时权重；缺维度跳过，全部缺失时给 1 视为等权。
-export function computeModelWeight(model, { quotaSignals, headroomSnapshot } = {}, nowMs) {
+// freeModels 中的模型跳过 quota 维度（免费 = 额度永远充足）。
+export function computeModelWeight(model, { quotaSignals, headroomSnapshot, freeModels } = {}, nowMs) {
   // 收集可用的维度值。
   const dims = [];
-  // 额度维度：读取 quotaRemainingRatio。
-  const quotaRatio = readQuotaRatio(model, quotaSignals, nowMs);
+  // 免费模型跳过 quota 维度（额度永远充足，只看速率余量）。
+  const isFree = Array.isArray(freeModels) && freeModels.includes(model);
+  // 额度维度：免费模型跳过，否则按正常规则读取。
+  const quotaRatio = isFree ? null : readQuotaRatio(model, quotaSignals, nowMs);
+  // 额度维度非空时加入。
   if (quotaRatio !== null) dims.push(quotaRatio);
   // 速率余量维度：从 snapshot 读取 headroomRatio。
   const headroomRatio = headroomSnapshot?.headroomRatio;
   if (typeof headroomRatio === "number" && Number.isFinite(headroomRatio)) dims.push(Math.max(0, Math.min(1, headroomRatio)));
-  // 无可用维度时视为完全健康（等权分配）。
+  // 无可用维度时视为完全健康（等权分配）。免费模型且无速率余量时返回 1。
   if (!dims.length) return 1;
   // 取所有可用维度的最小值：最短板决定权重。
   const raw = Math.min(...dims);
