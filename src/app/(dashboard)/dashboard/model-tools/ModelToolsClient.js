@@ -21,7 +21,8 @@ import { isModelDisabled, splitModelId } from "@/lib/optimizer/modelIdentity";
 // 供应商别名归一化。
 import { canonicalProviderId } from "@/lib/optimizer/providerAliases";
 // 储值/余额行的识别口径与配额跟踪器一致。
-import { isStoredValueRow } from "@/shared/utils/quotaRows";
+// 配额归一化：canonicalProviderId + 所有行取 remaining。
+// 不再依赖 isStoredValueRow 做分支——remainingAmountOf 的统一口径直接内联。
 
 // 模型工具使用独立词典，未命中时回退公共词典，不回退 optimizer。
 function translate(text) {
@@ -164,8 +165,15 @@ function probeStatusMeta(status) {
   return { emoji: "?", tone: "text-text-muted", label: translate("Unknown"), severity: null };
 }
 
-// 卡片选中态统一：浅绿底 + 1px 绿边；只改变容器，不再整卡高饱和。
-const SELECTED_CARD_CLASS = "border-emerald-500 bg-emerald-50 dark:border-emerald-500/70 dark:bg-emerald-500/10";
+// 卡片选中态统一：蓝色边框（#3B82F6）+ 极浅蓝渐变底（由 SELECTED_CARD_STYLE inline style 注入）。
+const SELECTED_CARD_CLASS = "border-blue-500";
+
+// 选中卡片底色 + 三角角标蓝色常量（Tailwind inline style 不支持渐变，用 CSS var + inline）。
+const CORNER_BLUE = "#3B82F6";
+
+// 选中卡片底色：极浅蓝渐变（135deg，左上深→右下白）。
+// 用 style 属性注入，避免硬塞到 Tailwind class 里。
+const SELECTED_CARD_STYLE = { backgroundImage: "linear-gradient(135deg, #EFF6FF 0%, #FFFFFF 78%)", boxShadow: "0 0 0 1px rgba(59, 130, 246, 0.12)" };
 
 // 状态胶囊：20px 高、4px 圆角、12px 字、6px 内边距，不截断。
 const STATUS_PILL_CLASS = "inline-flex h-5 shrink-0 items-center gap-1 rounded-md border px-1.5 text-xs font-medium";
@@ -201,11 +209,30 @@ function SelectionWatermark({ selected }) {
   );
 }
 
-// 适配器/组合卡片：16px 小对勾 badge。
+// 选中三角角标：24px 纯蓝 clip-path 三角形 + 内嵌 10px SVG 白色小勾，都在底层 z-0。
 function SelectionBadge({ selected }) {
   if (!selected) return null;
   return (
-    <span data-selection-badge aria-hidden="true" className="absolute right-2.5 top-2.5 z-20 flex size-4 items-center justify-center rounded-full bg-emerald-500 text-[10px] font-bold leading-none text-white shadow-sm">✓</span>
+    <>
+      {/* 24×24 纯蓝色三角形，右上角 clip-path */}
+      <span
+        data-selection-badge
+        aria-hidden="true"
+        className="pointer-events-none absolute right-0 top-0 z-0 h-6 w-6 select-none"
+        style={{ clipPath: "polygon(0 0, 100% 0, 100% 100%)", background: CORNER_BLUE }}
+      />
+      {/* 三角内白色小对勾，位置贴合右上实角 */}
+      <svg
+        aria-hidden="true"
+        className="pointer-events-none absolute right-[3px] top-[3px] z-0 h-2.5 w-2.5 select-none text-white"
+        fill="none"
+        viewBox="0 0 24 24"
+        stroke="currentColor"
+        strokeWidth="3.5"
+      >
+        <path strokeLinecap="round" strokeLinejoin="round" d="M5 13l4 4L19 7" />
+      </svg>
+    </>
   );
 }
 
@@ -218,7 +245,8 @@ const BUSY_LINE_COLOR = {
 
 function BusyLine({ tone, title }) {
   if (!tone) return null;
-  return <span data-busy-line aria-hidden="true" title={title} className={`pointer-events-auto absolute inset-y-2 left-0 z-20 w-1 rounded-full ${BUSY_LINE_COLOR[tone] || BUSY_LINE_COLOR.green}`} />;
+  // z-index 降为 1，让繁忙度竖线处于内容文字之下，避免视觉过于突出。
+  return <span data-busy-line aria-hidden="true" title={title} className={`pointer-events-auto absolute inset-y-2 left-0 z-1 w-1 rounded-full ${BUSY_LINE_COLOR[tone] || BUSY_LINE_COLOR.green}`} />;
 }
 
 // 探针状态：单一胶囊，只显示状态与延迟；原因收进 title，避免 r... 截断。
@@ -641,7 +669,7 @@ function ProviderTriState({ provider, ids, selected, onChange, limit = 0, showCo
 }
 
 // 按供应商分组的紧凑模型网格。
-function GroupedModelGrid({ items, emptyText, renderItem, columns = "sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4", renderGroupHeader, renderGroupSelect, sortGroups, selectRight = false, gutter = "gap-1.5" }) {
+function GroupedModelGrid({ items, emptyText, renderItem, columns = "sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4", renderGroupHeader, renderGroupSelect, renderGroupActions, sortGroups, selectRight = false, gutter = "gap-1.5" }) {
   // 记录折叠的供应商集合，缺省全部展开。
   const [collapsedProviders, setCollapsedProviders] = useState(() => new Set());
   const groups = useMemo(() => {
@@ -697,6 +725,7 @@ function GroupedModelGrid({ items, emptyText, renderItem, columns = "sm:grid-col
                 {list.filter((item) => !item.disabled).length}{list.some((item) => item.disabled) ? `/${list.length}` : ""}
               </span>
               {renderGroupHeader ? renderGroupHeader(provider, list) : null}
+              {renderGroupActions ? renderGroupActions(provider, list) : null}
               {selectRight ? (
                 <span className="ml-auto inline-flex shrink-0">{renderGroupSelect ? renderGroupSelect(provider, list) : null}</span>
               ) : renderGroupSelect ? renderGroupSelect(provider, list) : null}
@@ -879,6 +908,8 @@ export default function ModelToolsClient() {
   // 可达性探针状态。
   const [selectedModels, setSelectedModels] = useState([]);
   const [probeQuery, setProbeQuery] = useState("");
+  // 每供应商组的批量排序草稿值；key=provider，value=字符串（允许空），提交后清空。
+  const [groupSortDraft, setGroupSortDraft] = useState(() => ({}));
   const [probeProgress, setProbeProgress] = useState(null);
   const [evaluationTask, setEvaluationTask] = useState(null);
   const [evaluatingIds, setEvaluatingIds] = useState([]);
@@ -1234,9 +1265,9 @@ export default function ModelToolsClient() {
     updateSetting("shieldedProviders", next);
   };
 
-  // 按需读取配额总数。
+  // 读取配额总数（首次加载即触发，三个面板共用同一份数据）。
   useEffect(() => {
-    if (view.tab !== "combos" || quotaTotals) return;
+    if (quotaTotals) return;
     let active = true;
     request("/api/usage/quotas")
       .then((payload) => {
@@ -1246,11 +1277,18 @@ export default function ModelToolsClient() {
           // 与候选侧统一用 registry id 归一化，别名（如 trae）不会漏掉积分。
           const provider = canonicalProviderId(String(connection.provider || ""));
           if (!provider) continue;
+          // 统一取剩余配额：所有行（储值、周期、一次性包）都取 remaining，
+          // 口径与 remainingAmountOf 一致，容错 raw remaining/total/used 三字段。
           const total = (connection.quotas || [])
             .filter((quota) => quota?.detailOnly !== true)
             .reduce((sum, quota) => {
-              if (isStoredValueRow(quota)) return sum + (Number(quota?.remainingNum ?? quota?.remaining) || 0);
-              return sum + (Number(quota?.totalNum ?? quota?.total) || 0);
+              if (Number.isFinite(quota?.remainingNum)) return sum + Number(quota.remainingNum);
+              const rawRemaining = Number(quota?.remaining);
+              if (Number.isFinite(rawRemaining)) return sum + rawRemaining;
+              const totalNum = Number(quota?.totalNum ?? quota?.total);
+              const usedNum = Number(quota?.used);
+              if (Number.isFinite(totalNum) && Number.isFinite(usedNum)) return sum + Math.max(0, totalNum - usedNum);
+              return sum;
             }, 0);
           totals.set(provider, (totals.get(provider) || 0) + total);
         }
@@ -1258,7 +1296,7 @@ export default function ModelToolsClient() {
       })
       .catch(() => {});
     return () => { active = false; };
-  }, [view.tab, quotaTotals, request]);
+  }, [quotaTotals, request]);
 
   const providerQuotaTotal = (provider) => {
     const key = canonicalProviderId(String(provider || ""));
@@ -1649,6 +1687,49 @@ export default function ModelToolsClient() {
       // 失败时提示错误。
       .catch((error) => notify("error", error.message, translate("Save failed")))
       // 无论结果如何都清除忙碌状态。
+      .finally(() => setBusy(""));
+  };
+
+  // 批量为某供应商下所有模型赋同一个排序值；value 为 null/undefined 时移除这批模型的自定义排序（恢复 100-score 默认）。
+  const batchAssignSortToProvider = (provider, value) => {
+    // 取当前生效的排序值映射作为底图，避免误清其它供应商的自定义。
+    const currentMap = settings?.modelSortValues && typeof settings.modelSortValues === "object" ? settings.modelSortValues : {};
+    // 锁定目标供应商：按 provider 前缀取完整列表。
+    const providerModels = probeCards.filter((m) => (m.provider || String(m.id).split("/")[0]) === provider);
+    if (!providerModels.length) {
+      notify("info", translate("No models to sort for this provider"));
+      return;
+    }
+    // 复制一份后先删掉这批模型的旧自定义值。
+    const nextMap = { ...currentMap };
+    for (const model of providerModels) delete nextMap[model.id];
+    // 传了有效数值才统一写入；否则就是恢复默认。
+    if (value !== null && value !== undefined && value !== "") {
+      const num = Number(value);
+      if (!Number.isFinite(num)) {
+        notify("error", translate("Sort value must be a number"));
+        return;
+      }
+      const normalized = Math.max(0, Math.round(num));
+      for (const model of providerModels) nextMap[model.id] = normalized;
+    }
+    setBusy("sortValue");
+    request("/api/model-tools", { method: "PATCH", body: JSON.stringify({ autoOptimizer: { modelSortValues: nextMap } }) })
+      .then((payload) => {
+        setSettings((current) => ({ ...current, modelSortValues: payload.settings.modelSortValues }));
+        setSavedSettings((current) => ({ ...current, modelSortValues: payload.settings.modelSortValues }));
+        // 恢复默认和赋同一个值分别提示。
+        const msg = value === null || value === undefined || value === ""
+          ? translateTemplate("Reset sort values for {count} models", { count: providerModels.length })
+          : translateTemplate("Assigned sort value {value} to {count} models under {provider}", {
+              value: Math.max(0, Math.round(Number(value))),
+              count: providerModels.length,
+              provider: providerDisplayName(provider),
+            });
+        notify("success", msg);
+        return load({ silent: true });
+      })
+      .catch((error) => notify("error", error.message, translate("Save failed")))
       .finally(() => setBusy(""));
   };
 
@@ -2218,6 +2299,15 @@ export default function ModelToolsClient() {
               selectRight
               columns="sm:grid-cols-2 lg:grid-cols-4"
               gutter="gap-3"
+              sortGroups={sortPreviewGroups}
+              renderGroupHeader={(provider) => {
+                const total = providerQuotaTotal(provider);
+                return total != null ? (
+                  <span className="rounded-md border border-slate-200 bg-slate-100 px-1.5 py-0.5 tabular-nums text-[11px] text-slate-600 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-300" title={translate("Provider quota total from the quota tracker")}>
+                    {translate("Quota")} {total.toLocaleString()}
+                  </span>
+                ) : null;
+              }}
               renderGroupSelect={(provider, list) => (
                 <ProviderTriState
                   provider={provider}
@@ -2227,6 +2317,52 @@ export default function ModelToolsClient() {
                   showCount
                 />
               )}
+              renderGroupActions={(provider) => {
+                const draft = groupSortDraft[provider] ?? "";
+                return (
+                  <span className="inline-flex items-center gap-1 text-[11px]">
+                    <input
+                      type="number"
+                      min="0"
+                      step="1"
+                      aria-label={translateTemplate("Batch assign sort value for {provider}", { provider: providerDisplayName(provider) })}
+                      placeholder={translate("Sort #")}
+                      value={draft}
+                      disabled={Boolean(busy)}
+                      onChange={(event) => setGroupSortDraft((current) => ({ ...current, [provider]: event.target.value }))}
+                      onKeyDown={(event) => {
+                        if (event.key === "Enter") batchAssignSortToProvider(provider, event.target.value);
+                      }}
+                      className="h-6 w-14 rounded border border-border bg-surface px-1.5 text-[11px] tabular-nums text-text-muted placeholder:text-text-muted/60 focus:outline-none focus:ring-1 focus:ring-brand-500/40 disabled:opacity-40"
+                    />
+                    <button
+                      type="button"
+                      title={translate("Apply this sort value to all models under the provider")}
+                      className="h-6 rounded border border-brand-500/40 bg-brand-500/10 px-2 text-[11px] text-brand-600 hover:bg-brand-500/20 disabled:opacity-40 dark:text-brand-300"
+                      disabled={Boolean(busy) || draft === ""}
+                      onClick={() => {
+                        batchAssignSortToProvider(provider, draft);
+                        setGroupSortDraft((current) => {
+                          const next = { ...current };
+                          delete next[provider];
+                          return next;
+                        });
+                      }}
+                    >
+                      {translate("Apply")}
+                    </button>
+                    <button
+                      type="button"
+                      title={translate("Clear custom sort for all models under the provider (restore to 100 − composite score)")}
+                      className="h-6 rounded border border-border bg-surface px-2 text-[11px] text-text-muted hover:text-text-main disabled:opacity-40"
+                      disabled={Boolean(busy)}
+                      onClick={() => batchAssignSortToProvider(provider, null)}
+                    >
+                      {translate("Reset")}
+                    </button>
+                  </span>
+                );
+              }}
               renderItem={(model) => {
                 const checked = selectedModels.includes(model.id);
                 const evaluating = evaluatingIds.includes(model.id);
@@ -2251,6 +2387,9 @@ export default function ModelToolsClient() {
                 const statusTitle = reason
                   ? translateTemplate("Probe status: {status}; reason: {reason}", { status: meta.label, reason })
                   : `${meta.label}${latency != null ? ` · ${latency} ms` : ""}`;
+                // authorized（在组合中）用蓝色三角 + 蓝边 + 渐变底；checked 非 authorized 用绿边 + Watermark。
+                const isAuthorizedCard = Boolean(model.authorized);
+                const isCheckedOnly = checked && !isAuthorizedCard;
                 return (
                   <div
                     key={model.id}
@@ -2265,10 +2404,14 @@ export default function ModelToolsClient() {
                         ? current.filter((id) => id !== model.id)
                         : [...new Set([...current, model.id])])),
                     })}
-                    className={`relative flex h-full min-h-[76px] min-w-0 cursor-pointer flex-col rounded-lg border bg-surface p-3 shadow-sm transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-500/40 ${locked ? "cursor-not-allowed border-border opacity-70" : evaluating ? "border-brand-500/50" : checked ? SELECTED_CARD_CLASS : "border-border hover:border-slate-300 dark:hover:border-slate-600"}`}
+                    style={isAuthorizedCard ? SELECTED_CARD_STYLE : undefined}
+                    className={`relative isolate flex h-full min-h-[76px] min-w-0 cursor-pointer flex-col rounded-lg border bg-surface p-3 shadow-sm transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-500/40 ${locked ? "cursor-not-allowed border-border opacity-70" : isAuthorizedCard ? `overflow-hidden ${SELECTED_CARD_CLASS}` : evaluating ? "border-brand-500/50" : isCheckedOnly ? "border-emerald-500 bg-emerald-50/40 dark:bg-emerald-500/5" : "border-border hover:border-slate-300 dark:hover:border-slate-600"}`}
                     title={locked ? translate("Manually disabled or not routable; the probe cannot run") : model.id}
                   >
-                    <SelectionWatermark selected={checked} />
+                    {/* 大字水印：仅 checked 且非 authorized 时显示，与蓝色三角互斥 */}
+                    {isCheckedOnly ? <SelectionWatermark selected /> : null}
+                    {/* 蓝色三角角标：仅 authorized（在组合中）时显示 */}
+                    <SelectionBadge selected={isAuthorizedCard} />
                     <BusyLine tone={lineTone} title={busyMeta ? busynessTooltip(model.busyness) : statusTitle} />
                     <span className="relative z-10 flex min-w-0 items-center gap-2">
                       <span className="min-w-0 flex-1 truncate text-sm font-semibold text-text-main" title={model.id}>{leaf}</span>
@@ -2358,6 +2501,7 @@ export default function ModelToolsClient() {
           scoreFor={capabilityScoresFor}
           shieldedProviderSet={shieldedProviderSet}
           latestReachability={latestReachability}
+          providerQuotaTotal={providerQuotaTotal}
         />
       ) : null}
 
@@ -2625,7 +2769,8 @@ export default function ModelToolsClient() {
                           label: `${translate("Select")} ${leaf}`,
                           onToggle: () => togglePreviewModel(reason.model),
                         })}
-                        className={`relative flex h-full min-h-[108px] flex-col rounded-lg border bg-surface p-3 text-text-main transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-500/40 ${selected ? SELECTED_CARD_CLASS : "border-border hover:border-slate-300 dark:hover:border-slate-600"}`}
+                        style={selected ? SELECTED_CARD_STYLE : undefined}
+                        className={`relative isolate flex h-full min-h-[108px] flex-col rounded-lg border bg-surface p-3 text-text-main transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-500/40 ${selected ? `overflow-hidden ${SELECTED_CARD_CLASS}` : "border-border hover:border-slate-300 dark:hover:border-slate-600"}`}
                       >
                         <SelectionBadge selected={selected} />
                         <BusyLine tone={busyMeta?.tone} title={busyMeta ? busynessTooltip(reason.busyness) : ""} />
@@ -2830,7 +2975,7 @@ export default function ModelToolsClient() {
 }
 
 // 适配器默认模型面板：候选来自内置基础评分表。
-function AdapterDefaultsPanel({ capability, models, selected, onChange, onEditScore, scoreFor, shieldedProviderSet, latestReachability }) {
+function AdapterDefaultsPanel({ capability, models, selected, onChange, onEditScore, scoreFor, shieldedProviderSet, latestReachability, providerQuotaTotal }) {
   const [query, setQuery] = useState("");
   const keyword = query.trim().toLowerCase();
   // 探针明确失败才算不可达。
@@ -2860,6 +3005,15 @@ function AdapterDefaultsPanel({ capability, models, selected, onChange, onEditSc
   const filtered = useMemo(() => candidates.filter((candidate) => !keyword
     || candidate.id.toLowerCase().includes(keyword)
     || providerDisplayName(candidate.provider).toLowerCase().includes(keyword)), [candidates, keyword]);
+  // 供应商分组按配额总数排序：配额高的排前面，缺失配额的排后面。
+  const sortGroups = ([left], [right]) => {
+    const leftTotal = providerQuotaTotal?.(left);
+    const rightTotal = providerQuotaTotal?.(right);
+    if (leftTotal != null && rightTotal != null && leftTotal !== rightTotal) return rightTotal - leftTotal;
+    if (leftTotal != null && rightTotal == null) return -1;
+    if (leftTotal == null && rightTotal != null) return 1;
+    return String(left).localeCompare(String(right));
+  };
   // 已选模型到繁忙度的映射，供选中标签展示繁忙提示。
   const busynessById = useMemo(() => new Map(candidates.map((candidate) => [candidate.id, candidate.busyness])), [candidates]);
   const selectableIds = filtered.filter((candidate) => !candidate.unreachable).map((candidate) => candidate.id);
@@ -2914,6 +3068,15 @@ function AdapterDefaultsPanel({ capability, models, selected, onChange, onEditSc
       <GroupedModelGrid
         items={filtered}
         emptyText={candidates.length ? translate("No candidates match this capability.") : emptyText}
+        sortGroups={sortGroups}
+        renderGroupHeader={(provider) => {
+          const total = providerQuotaTotal?.(provider);
+          return total != null ? (
+            <span className="rounded-md border border-slate-200 bg-slate-100 px-1.5 py-0.5 tabular-nums text-[11px] text-slate-600 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-300" title={translate("Provider quota total from the quota tracker")}>
+              {translate("Quota")} {total.toLocaleString()}
+            </span>
+          ) : null;
+        }}
         renderItem={(candidate) => {
           const checked = selected.includes(candidate.id);
           const leaf = candidate.id.split("/").slice(1).join("/") || candidate.id;
@@ -2932,7 +3095,8 @@ function AdapterDefaultsPanel({ capability, models, selected, onChange, onEditSc
                 label: `${translate("Select")} ${leaf}`,
                 onToggle: () => toggle(candidate.id),
               })}
-              className={`relative flex h-full min-h-[72px] flex-col justify-center rounded-lg border px-3 py-2 transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-500/40 ${candidate.unreachable ? "cursor-not-allowed border-dashed border-border bg-surface-2/40 opacity-70" : "cursor-pointer " + (checked ? SELECTED_CARD_CLASS : "border-border bg-surface hover:border-slate-300 dark:hover:border-slate-600")}`}
+              style={checked && !candidate.unreachable ? SELECTED_CARD_STYLE : undefined}
+              className={`relative isolate flex h-full min-h-[72px] flex-col justify-center rounded-lg border px-3 py-2 transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-500/40 ${candidate.unreachable ? "cursor-not-allowed border-dashed border-border bg-surface-2/40 opacity-70" : "cursor-pointer " + (checked ? `overflow-hidden ${SELECTED_CARD_CLASS}` : "border-border bg-surface hover:border-slate-300 dark:hover:border-slate-600")}`}
             >
               <SelectionBadge selected={checked && !candidate.unreachable} />
               <BusyLine tone={busyMeta?.tone || (candidate.unreachable ? "red" : null)} title={busyMeta ? busynessTooltip(candidate.busyness) : candidate.probeError || ""} />

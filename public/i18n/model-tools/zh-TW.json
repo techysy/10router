@@ -300,5 +300,15 @@
   "Low": "低",
   "Busyness": "繁忙度",
   "Shown as a left edge line on each card": "每張卡片左側顯示豎線",
-  "Select": "選擇"
+  "Select": "選擇",
+  "Sort #": "排序 #",
+  "Apply": "應用",
+  "Reset": "恢復",
+  "Sort value must be a number": "排序值必須是數字",
+  "Apply this sort value to all models under the provider": "將此排序值應用到本供應商下全部模型",
+  "Clear custom sort for all models under the provider (restore to 100 − composite score)": "清除本供應商下全部模型的自訂排序（恢復為 100 − 綜合評分）",
+  "Batch assign sort value for {provider}": "為 {provider} 批量指定排序值",
+  "Assigned sort value {value} to {count} models under {provider}": "已為 {provider} 下 {count} 個模型指定排序值 {value}",
+  "No models to sort for this provider": "此供應商下無可排序模型",
+  "Reset sort values for {count} models": "已重設 {count} 個模型的排序值"
 }

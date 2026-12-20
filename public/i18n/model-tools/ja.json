@@ -300,5 +300,15 @@
   "Low": "低",
   "Busyness": "稼働状況",
   "Shown as a left edge line on each card": "各カードの左端に縦線で表示",
-  "Select": "選択"
+  "Select": "選択",
+  "Sort #": "ソート #",
+  "Apply": "適用",
+  "Reset": "リセット",
+  "Sort value must be a number": "ソート値は数値でなければなりません",
+  "Apply this sort value to all models under the provider": "このソート値を当該プロバイダー配下のすべてのモデルに適用",
+  "Clear custom sort for all models under the provider (restore to 100 − composite score)": "当該プロバイダー配下のすべてのモデルのカスタムソートをクリア（100 − 総合スコアに復元）",
+  "Batch assign sort value for {provider}": "{provider} に一括でソート値を指定",
+  "Assigned sort value {value} to {count} models under {provider}": "{provider} 配下の {count} モデルにソート値 {value} を一括設定しました",
+  "No models to sort for this provider": "このプロバイダーにはソート対象のモデルがありません",
+  "Reset sort values for {count} models": "{count} モデルのソート値をリセットしました"
 }
