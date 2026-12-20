@@ -7,7 +7,8 @@
 
 `open-sse/` 是**与供应商无关的路由/翻译引擎**，`src/` 是宿主。两者跨边界改动必须由宿主侧解决。
 
-相对 `origin/main`，`open-sse/` **只允许**存在以下 15 个文件的差异：
+相对 `origin/main`，`open-sse/` **只允许**存在以下白名单文件的差异（完整名单与判定以
+`scripts/check-open-sse-boundary.mjs` 的 `OPEN_SSE_WHITELIST` 为准）：
 
 ```
 open-sse/services/optimizerPolicy.js
@@ -25,7 +26,18 @@ open-sse/config/optimizerRules.js
 open-sse/config/errorConfig.js
 open-sse/executors/index.js
 open-sse/providers/registry/index.js
+open-sse/utils/sseConstants.js
+open-sse/utils/streamHandler.js
 ```
+
+2026-12-20 定向新增 `open-sse/utils/sseConstants.js` 与 `open-sse/utils/streamHandler.js`
+（用户已签收，三项低风险流式修复）：客户端 SSE 响应头补 `X-Accel-Buffering: no` +
+`Cache-Control: no-transform`（只动 `SSE_HEADERS_CORS`，不碰面向上游的两组头）；
+`STREAM-CANCEL` / `DISCONNECT` 诊断日志改走 `log.line`（保留 `firstByteSeen` /
+`keepalivesSent` / `sawUpstreamDone` / `sinceStart` 等字段）；TTFT keep-alive 间隔
+5s→1s。这三处都发生在引擎流式管道内部——首字节前的静默窗口、下游 `cancel()` 时序和
+发给客户端的响应头由引擎持有，宿主的 `handleChat` 只拿到最终 `Response`，无法在不复制
+管道逻辑的前提下修正，属于能力/时序限制而非工程便利。
 
 2026-12-19 定向新增 `open-sse/config/errorConfig.js`（用户已签收）：`ERROR_RULES` 只被
 `accountFallback.checkFallbackError` 在引擎内部读取，宿主层拿不到该调用时机，无法在返回后修正

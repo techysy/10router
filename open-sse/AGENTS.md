@@ -22,7 +22,19 @@ open-sse/config/traeConfig.js
 open-sse/config/errorConfig.js
 open-sse/executors/index.js
 open-sse/providers/registry/index.js
+open-sse/utils/sseConstants.js
+open-sse/utils/streamHandler.js
 ```
+
+`open-sse/utils/sseConstants.js` and `open-sse/utils/streamHandler.js` are an authorized targeted
+exception (2026-12-20, user sign-off) covering three low-risk stream fixes: the client-facing
+`SSE_HEADERS_CORS` group now sends `X-Accel-Buffering: no` + `Cache-Control: no-transform` (the
+upstream-facing header groups are untouched); `STREAM-CANCEL` / `DISCONNECT` diagnostics go through
+`log.line` while keeping `firstByteSeen` / `keepalivesSent` / `sawUpstreamDone` / `sinceStart`; and
+the TTFT keep-alive interval drops from 5s to 1s. All three live inside the engine's stream pipeline
+— the pre-first-byte silence window, the downstream `cancel()` timing and the headers handed to the
+client are owned there, and the host's `handleChat` only receives the final `Response`, so they
+cannot be fixed host-side without duplicating the pipeline (capability/timing, not convenience).
 
 `open-sse/config/errorConfig.js` is an authorized targeted exception (2026-12-19, user sign-off):
 `ERROR_RULES` is read only inside `accountFallback.checkFallbackError`, so the host cannot correct
