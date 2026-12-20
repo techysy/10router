@@ -63,6 +63,9 @@ export const DEFAULT_AUTO_OPTIMIZER = {
   modelScores: {},
   // 逐模型排序值映射：{ "provider/model": 排序值 }，缺省按 100 减综合评分。
   modelSortValues: {},
+  // 供应商排序值：{ providerId: 排序值 }，小=优先；用于可达性探针/适配器/组合生成页的供应商组间排序。
+  // 未赋值的供应商按字典序兜底，确保排序稳定。
+  providerOrder: {},
   // 被屏蔽的供应商列表：这些供应商不参与适配器默认模型和按分数生成组合。
   shieldedProviders: [],
   // 组合生成标准：只按档位（快速/高级/自动）过滤；供应商上限包含代表，总数是硬上限。
@@ -137,6 +140,23 @@ function normalizeModelSortValues(raw) {
     if (!Number.isFinite(numeric)) continue;
     const bounded = Math.max(0, Math.min(1000, Math.round(numeric)));
     result[String(modelId).trim().slice(0, 200)] = bounded;
+  }
+  return result;
+}
+
+// 规范化供应商排序值映射：{ providerId: 排序值 }，小=优先；0～10000 整数足够覆盖排序。
+function normalizeProviderOrder(raw) {
+  // 非对象输入视为未配置。
+  if (!raw || typeof raw !== "object" || Array.isArray(raw)) return {};
+  const result = {};
+  for (const [providerId, value] of Object.entries(raw)) {
+    // 键必须是非空、长度受限的供应商 ID。
+    if (typeof providerId !== "string" || !providerId.trim()) continue;
+    // 排序值必须是有限整数；夹到 0～10000 区间。
+    const numeric = Number(value);
+    if (!Number.isFinite(numeric)) continue;
+    const bounded = Math.max(0, Math.min(10000, Math.round(numeric)));
+    result[String(providerId).trim().toLowerCase().slice(0, 100)] = bounded;
   }
   return result;
 }
@@ -403,6 +423,8 @@ export function normalizeAutoOptimizer(raw) {
   normalized.modelScores = normalizeModelScores(input.modelScores);
   // 逐模型排序值只保留合法键和 0～1000 的整数。
   normalized.modelSortValues = normalizeModelSortValues(input.modelSortValues);
+  // 供应商排序值只保留合法键和 0～10000 的整数。
+  normalized.providerOrder = normalizeProviderOrder(input.providerOrder);
   // 屏蔽供应商只保留非空且去重的字符串。
   if (Array.isArray(input.shieldedProviders)) {
     normalized.shieldedProviders = [...new Set(input.shieldedProviders.filter((provider) => typeof provider === "string" && provider.trim()).map((provider) => provider.trim().toLowerCase()))];

@@ -15,7 +15,11 @@ import Modal, { ConfirmModal } from "@/shared/components/Modal";
 // 可达性结果展示 + 默认基座分 fallback。
 import { aggregateModelCapabilityScores, buildCapabilityScores } from "@/lib/optimizer/capabilityScore";
 // 候选排序：分数/供应商/模型列头切换。
-import { DEFAULT_SORT_VALUE, nextSortState, resolveSortValue, sortCandidateReasons, sortModelIdsBySortValue, withCandidateSortValue } from "@/lib/optimizer/comboSort";
+import { DEFAULT_SORT_VALUE, nextSortState, orderedProviderKeys, resolveSortValue, sortCandidateReasons, sortModelIdsBySortValue, sortModelsByProviderAndSortValue, withCandidateSortValue } from "@/lib/optimizer/comboSort";
+// @dnd-kit：组间 SortableContext + 组内 SortableContext 嵌套。
+import { DndContext, KeyboardSensor, PointerSensor, closestCenter, closestCorners, useSensor, useSensors } from "@dnd-kit/core";
+import { SortableContext, arrayMove, rectSortingStrategy, sortableKeyboardCoordinates, useSortable, verticalListSortingStrategy } from "@dnd-kit/sortable";
+import { CSS } from "@dnd-kit/utilities";
 // 复用统一模型身份解析：展示用 leaf name，避免各处手工 split。
 import { isModelDisabled, splitModelId } from "@/lib/optimizer/modelIdentity";
 // 供应商别名归一化。
@@ -1240,6 +1244,26 @@ export default function ModelToolsClient() {
     return { cards, hiddenDisabledCount };
   }, [modelOptions, probeQuery, latestReachability, showDisabledProbe, capabilityScoresFor, locallyDisabled, data?.disabledModels, shieldedProviderSet, busynessByModel]);
   const probeCards = probeView.cards;
+  // 可达性探针排序：组间按 settings.providerOrder（未配置字典序兜底）、组内按 settings.modelSortValues（未配置按 compositeScore）。
+  const sortedProbeCards = useMemo(
+    () => sortModelsByProviderAndSortValue(probeCards, settings?.providerOrder || {}, settings?.modelSortValues || {}),
+    [probeCards, settings?.providerOrder, settings?.modelSortValues],
+  );
+  // GroupedModelGrid 组间排序函数：按 providerOrder 小→大，未配置字典序兜底。
+  const sortGroupsByProviderOrder = useCallback(
+    ([left], [right]) => {
+      const order = settings?.providerOrder || {};
+      const oa = order[left];
+      const ob = order[right];
+      const an = oa != null && Number.isFinite(Number(oa)) ? Number(oa) : null;
+      const bn = ob != null && Number.isFinite(Number(ob)) ? Number(ob) : null;
+      if (an != null && bn != null) return an - bn;
+      if (an != null) return -1;
+      if (bn != null) return 1;
+      return String(left).localeCompare(String(right));
+    },
+    [settings?.providerOrder],
+  );
 
   // 屏蔽供应商可选项。
   const shieldProviderOptions = useMemo(() => {
@@ -1337,10 +1361,31 @@ export default function ModelToolsClient() {
   }, [quotaTotals]);
 
   // 预览排序与最终保存名单。
-  const previewReasonsSorted = useMemo(
-    () => sortCandidateReasons(preview?.reasons || [], candidateSort.key, candidateSort.direction, {}, previewSortValues),
-    [preview?.reasons, candidateSort, previewSortValues],
-  );
+  const previewReasonsSorted = useMemo(() => {
+    // sortCandidateReasons 已用 previewSortValues 做组内排序（临时草稿态）。
+    const sortedInner = sortCandidateReasons(preview?.reasons || [], candidateSort.key, candidateSort.direction, {}, previewSortValues);
+    // 外层按 providerOrder 做组间排序（持久化配置）。
+    const providerOrder = settings?.providerOrder || {};
+    const groups = new Map();
+    for (const reason of sortedInner) {
+      const p = reason.provider || String(reason.model || "").split("/")[0] || "—";
+      if (!groups.has(p)) groups.set(p, []);
+      groups.get(p).push(reason);
+    }
+    const providers = [...groups.keys()].sort((pa, pb) => {
+      const oa = providerOrder[pa];
+      const ob = providerOrder[pb];
+      const an = oa != null && Number.isFinite(Number(oa)) ? Number(oa) : null;
+      const bn = ob != null && Number.isFinite(Number(ob)) ? Number(ob) : null;
+      if (an != null && bn != null) return an - bn;
+      if (an != null) return -1;
+      if (bn != null) return 1;
+      return pa.localeCompare(pb);
+    });
+    const result = [];
+    for (const p of providers) result.push(...groups.get(p));
+    return result;
+  }, [preview?.reasons, candidateSort, previewSortValues, settings?.providerOrder]);
   const previewSortValueMap = useMemo(() => {
     const map = {};
     for (const reason of preview?.reasons || []) {
@@ -1727,6 +1772,56 @@ export default function ModelToolsClient() {
               provider: providerDisplayName(provider),
             });
         notify("success", msg);
+        return load({ silent: true });
+      })
+      .catch((error) => notify("error", error.message, translate("Save failed")))
+      .finally(() => setBusy(""));
+  };
+
+  // 更新单个供应商的排序值并 PATCH 持久化。
+  const updateProviderOrder = (provider, rawValue) => {
+    // 读取当前 providerOrder 映射。
+    const currentMap = settings?.providerOrder && typeof settings.providerOrder === "object" ? settings.providerOrder : {};
+    const nextMap = { ...currentMap };
+    if (rawValue === "" || rawValue === null || rawValue === undefined) delete nextMap[provider];
+    else {
+      const num = Number(rawValue);
+      if (Number.isFinite(num)) nextMap[provider] = Math.max(0, Math.round(num));
+    }
+    setBusy("sortValue");
+    request("/api/model-tools", { method: "PATCH", body: JSON.stringify({ autoOptimizer: { providerOrder: nextMap } }) })
+      .then((payload) => {
+        setSettings((current) => ({ ...current, providerOrder: payload.settings.providerOrder }));
+        setSavedSettings((current) => ({ ...current, providerOrder: payload.settings.providerOrder }));
+        notify("success", translate("Provider order saved"));
+        return load({ silent: true });
+      })
+      .catch((error) => notify("error", error.message, translate("Save failed")))
+      .finally(() => setBusy(""));
+  };
+
+  // 批量更新供应商排序值映射（组间拖拽后自动重建 providerOrder 用 0/10/20... 步长赋值）。
+  const updateProviderOrderBatch = (nextMap) => {
+    setBusy("sortValue");
+    request("/api/model-tools", { method: "PATCH", body: JSON.stringify({ autoOptimizer: { providerOrder: nextMap } }) })
+      .then((payload) => {
+        setSettings((current) => ({ ...current, providerOrder: payload.settings.providerOrder }));
+        setSavedSettings((current) => ({ ...current, providerOrder: payload.settings.providerOrder }));
+        notify("success", translate("Provider order saved"));
+        return load({ silent: true });
+      })
+      .catch((error) => notify("error", error.message, translate("Save failed")))
+      .finally(() => setBusy(""));
+  };
+
+  // 一键重置所有模型排序值 + 供应商排序值；恢复默认排序（组间字典序 + 组内按综合评分）。
+  const resetAllSortValues = () => {
+    setBusy("sortValue");
+    request("/api/model-tools", { method: "PATCH", body: JSON.stringify({ autoOptimizer: { modelSortValues: {}, providerOrder: {} } }) })
+      .then((payload) => {
+        setSettings((current) => ({ ...current, modelSortValues: payload.settings.modelSortValues, providerOrder: payload.settings.providerOrder }));
+        setSavedSettings((current) => ({ ...current, modelSortValues: payload.settings.modelSortValues, providerOrder: payload.settings.providerOrder }));
+        notify("success", translate("All sort values reset to defaults"));
         return load({ silent: true });
       })
       .catch((error) => notify("error", error.message, translate("Save failed")))
@@ -2287,6 +2382,9 @@ export default function ModelToolsClient() {
           {probeView.hiddenDisabledCount ? (
             <div className="mt-1 flex items-center gap-2 text-[11px] text-text-muted">
               <span>{translateTemplate("Hidden {count} disabled models", { count: probeView.hiddenDisabledCount })}</span>
+              <button type="button" className="text-brand-500 hover:underline disabled:opacity-40" disabled={Boolean(busy)} onClick={resetAllSortValues}>
+                {translate("Reset all sort values")}
+              </button>
               <button type="button" className="text-brand-500 hover:underline" onClick={() => setShowDisabledProbe((current) => !current)}>
                 {showDisabledProbe ? translate("Hide disabled models") : translate("Show disabled models")}
               </button>
@@ -2294,12 +2392,12 @@ export default function ModelToolsClient() {
           ) : null}
           <div className="mt-3">
             <GroupedModelGrid
-              items={probeCards}
+              items={sortedProbeCards}
               emptyText={translate("No matching models. Try a different search term.")}
               selectRight
               columns="sm:grid-cols-2 lg:grid-cols-4"
               gutter="gap-3"
-              sortGroups={sortPreviewGroups}
+              sortGroups={sortGroupsByProviderOrder}
               renderGroupHeader={(provider) => {
                 const total = providerQuotaTotal(provider);
                 return total != null ? (
@@ -3066,9 +3164,9 @@ function AdapterDefaultsPanel({ capability, models, selected, onChange, onEditSc
         <div className="mb-2 text-[11px] text-text-muted">{translate("No defaults yet; pick from the list below.")}</div>
       )}
       <GroupedModelGrid
-        items={filtered}
+        items={sortModelsByProviderAndSortValue(filtered, settings?.providerOrder || {}, settings?.modelSortValues || {})}
         emptyText={candidates.length ? translate("No candidates match this capability.") : emptyText}
-        sortGroups={sortGroups}
+        sortGroups={sortGroupsByProviderOrder}
         renderGroupHeader={(provider) => {
           const total = providerQuotaTotal?.(provider);
           return total != null ? (

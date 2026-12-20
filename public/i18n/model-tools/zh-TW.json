@@ -310,5 +310,8 @@
   "Batch assign sort value for {provider}": "為 {provider} 批量指定排序值",
   "Assigned sort value {value} to {count} models under {provider}": "已為 {provider} 下 {count} 個模型指定排序值 {value}",
   "No models to sort for this provider": "此供應商下無可排序模型",
-  "Reset sort values for {count} models": "已重設 {count} 個模型的排序值"
+  "Reset sort values for {count} models": "已重設 {count} 個模型的排序值",
+  "Provider order saved": "供應商排序已儲存",
+  "All sort values reset to defaults": "所有排序值已恢復預設",
+  "Reset all sort values": "重置所有排序值"
 }

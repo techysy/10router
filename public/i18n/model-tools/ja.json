@@ -310,5 +310,8 @@
   "Batch assign sort value for {provider}": "{provider} に一括でソート値を指定",
   "Assigned sort value {value} to {count} models under {provider}": "{provider} 配下の {count} モデルにソート値 {value} を一括設定しました",
   "No models to sort for this provider": "このプロバイダーにはソート対象のモデルがありません",
-  "Reset sort values for {count} models": "{count} モデルのソート値をリセットしました"
+  "Reset sort values for {count} models": "{count} モデルのソート値をリセットしました",
+  "Provider order saved": "プロバイダー順を保存しました",
+  "All sort values reset to defaults": "すべてのソート値を既定にリセットしました",
+  "Reset all sort values": "すべてのソート値をリセット"
 }

@@ -138,3 +138,69 @@ export function sortModelIdsBySortValue(models, sortValues = {}) {
     })
     .map((entry) => entry.model);
 }
+
+// 按供应商排序值组间 + 模型排序值组内的统一排序。
+// 用于可达性探针 / 适配器默认模型 / 组合生成预览三处消费端对齐排序口径。
+// providerOrder：{ providerId: number } 小=优先；未配置的供应商按字典序兜底。
+// modelSortValues：{ modelId: number } 小=优先；未配置的模型按 compositeScore 兜底。
+export function sortModelsByProviderAndSortValue(models, providerOrder = {}, modelSortValues = {}) {
+  if (!Array.isArray(models)) return [];
+  // 先按 provider 分组。
+  const groups = new Map();
+  for (const model of models) {
+    const provider = model.provider || String(model.id).split("/")[0];
+    if (!groups.has(provider)) groups.set(provider, []);
+    groups.get(provider).push(model);
+  }
+  // 组内排序：手动设置优先 → 未设置时 compositeScore 兜底 → 字典序最终兜底。
+  for (const group of groups.values()) {
+    group.sort((a, b) => {
+      const av = modelSortValues[a.id];
+      const bv = modelSortValues[b.id];
+      const an = av != null && av !== "" && Number.isFinite(Number(av)) ? Number(av) : null;
+      const bn = bv != null && bv !== "" && Number.isFinite(Number(bv)) ? Number(bv) : null;
+      if (an != null && bn != null) return an - bn;
+      if (an != null) return -1;
+      if (bn != null) return 1;
+      const as = a.compositeScore ?? a.sortValue;
+      const bs = b.compositeScore ?? b.sortValue;
+      if (typeof as === "number" && typeof bs === "number" && Number.isFinite(as) && Number.isFinite(bs)) return bs - as;
+      return String(a.id).localeCompare(String(b.id));
+    });
+  }
+  // 组间排序：providerOrder 小=优先 → 未设置时字典序兜底。
+  const providers = [...groups.keys()].sort((pa, pb) => {
+    const oa = providerOrder[pa];
+    const ob = providerOrder[pb];
+    const an = oa != null && oa !== "" && Number.isFinite(Number(oa)) ? Number(oa) : null;
+    const bn = ob != null && ob !== "" && Number.isFinite(Number(ob)) ? Number(ob) : null;
+    if (an != null && bn != null) return an - bn;
+    if (an != null) return -1;
+    if (bn != null) return 1;
+    return pa.localeCompare(pb);
+  });
+  // 展平返回。
+  const result = [];
+  for (const provider of providers) result.push(...groups.get(provider));
+  return result;
+}
+
+// 供应商排序后的组键数组（给组间拖拽 / 渲染组标题用）。
+export function orderedProviderKeys(models, providerOrder = {}) {
+  if (!Array.isArray(models)) return [];
+  const providers = new Set();
+  for (const model of models) {
+    const p = model.provider || String(model.id).split("/")[0];
+    providers.add(p);
+  }
+  return [...providers].sort((pa, pb) => {
+    const oa = providerOrder[pa];
+    const ob = providerOrder[pb];
+    const an = oa != null && oa !== "" && Number.isFinite(Number(oa)) ? Number(oa) : null;
+    const bn = ob != null && ob !== "" && Number.isFinite(Number(ob)) ? Number(ob) : null;
+    if (an != null && bn != null) return an - bn;
+    if (an != null) return -1;
+    if (bn != null) return 1;
+    return pa.localeCompare(pb);
+  });
+}
