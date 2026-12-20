@@ -76,8 +76,11 @@ export async function buildRuleDecision(rule, normalized, options = {}) {
   const decision = { action, category, ruleId: rule.ruleId, reason: "rule_matched", confidence: Number(rule.confidence) || 0, source: "rule" };
   // 只有 cooldown 动作计算冷却时长。
   if (action === "cooldown") {
-    // 读取供应商+类别级冷却配置。
-    const config = options.cooldownConfig || (await getCooldownConfig(rule.provider, category));
+    // 单条规则的用户冷却覆盖优先于 provider+category 配置。
+    const overrideMs = Number(rule.cooldownMs) || 0;
+    const config = overrideMs > 0
+      ? { provider: rule.provider, category, baseSeconds: overrideMs / 1000, retryAfterMaxSeconds: overrideMs / 1000, maxSeconds: overrideMs / 1000, backoffMultiplier: 1, source: "rule_override" }
+      : (options.cooldownConfig || (await getCooldownConfig(rule.provider, category)));
     // 计算冷却时长。
     const computed = computeCooldownMs({
       category,
@@ -105,8 +108,8 @@ export async function evaluateErrorEvent(input = {}) {
     const nowIso = input.now || new Date(nowMs).toISOString();
     // 取得规则快照（可注入规则跳过 DB）。
     const rules = Array.isArray(input.rules) ? input.rules : (await getRuleSnapshot({ nowMs })).rules;
-    // 匹配并按冲突优先级取最强规则。
-    const { rule, conflicts } = resolveBestRule(rules, { ...normalized, headers: input.headers });
+    // 匹配并按冲突优先级取最强规则；模型级规则需要事件模型参与匹配。
+    const { rule, conflicts } = resolveBestRule(rules, { ...normalized, headers: input.headers, model: input.model });
     // 公共日志字段。
     const baseLog = {
       traceId: input.traceId,

@@ -1,6 +1,7 @@
-// 规则列表 API：只读查询 error_signature 规则；规则写入统一由实时解析/历史分析产生。
+// 规则列表 API：查询 error_signature 规则，并附带只能查看的内置 auto:* 模板。
 import { NextResponse } from "next/server";
-import { listErrorRules, flushHitCounters } from "@/lib/optimizer/ruleRepository.js";
+import { listErrorRules, flushHitCounters, getBuiltinRuleEventStats } from "@/lib/optimizer/ruleRepository.js";
+import { listBuiltinRules, RULE_CATEGORIES } from "@/lib/optimizer/builtinRules.js";
 
 // 强制按请求读取最新数据，不缓存规则列表。
 export const dynamic = "force-dynamic";
@@ -25,8 +26,15 @@ export async function GET(request) {
     // 汇总各状态数量便于面板展示。
     const counts = {};
     for (const rule of rules) counts[rule.status] = (counts[rule.status] || 0) + 1;
-    // 返回列表与统计。
-    return NextResponse.json({ rules, counts });
+    // 内置 auto:* 模板的命中统计来自错误事件表。
+    const builtinStats = await getBuiltinRuleEventStats().catch(() => ({}));
+    // 返回列表、内置模板、类别选项与统计。
+    return NextResponse.json({
+      rules,
+      counts,
+      builtinRules: listBuiltinRules(builtinStats),
+      categories: RULE_CATEGORIES,
+    });
   } catch (error) {
     // 统一错误返回。
     return NextResponse.json({ error: error?.message || "读取规则失败" }, { status: 500 });

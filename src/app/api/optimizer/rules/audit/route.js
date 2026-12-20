@@ -1,6 +1,6 @@
 // 规则命中统计与误伤审计 API：汇总规则命中/误伤率、待审队列与未知签名。
 import { NextResponse } from "next/server";
-import { listErrorRules, flushHitCounters } from "@/lib/optimizer/ruleRepository.js";
+import { listErrorRules, flushHitCounters, listManagementEvents } from "@/lib/optimizer/ruleRepository.js";
 import { listUnknownSignatures } from "@/lib/db/repos/unknownSignaturesRepo.js";
 
 // 强制按请求读取最新数据。
@@ -43,6 +43,8 @@ export async function GET() {
     const reviewQueue = rules.filter((rule) => rule.status === "pending_review");
     // 查询未知签名队列（最多 100 条）。
     const unknownRaw = await listUnknownSignatures({ limit: 100 });
+    // 查询最近的人工规则变更审计（谁、何时、改了什么）。
+    const managementEvents = await listManagementEvents(100).catch(() => []);
     // 精简未知签名字段供前端展示。
     const unknownSignatures = unknownRaw.map((item) => ({
       signature: item.signature,
@@ -66,6 +68,8 @@ export async function GET() {
       topHits,
       reviewQueue,
       unknownSignatures,
+      // 规则管理审计：编辑/启停/删除/清空/恢复默认。
+      managementEvents,
     });
   } catch (error) {
     // 统一错误返回。

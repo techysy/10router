@@ -242,6 +242,12 @@ export const TABLES = {
       // 规则 TTL 与最大 TTL（毫秒）。
       ttlMs: "INTEGER",
       maxTtlMs: "INTEGER",
+      // 用户可在规则管理页停用/启用单条规则；停用后不进入请求路径快照。
+      enabled: "INTEGER DEFAULT 1",
+      // 单条规则的冷却时长覆盖（毫秒）；为空时按类别默认配置计算。
+      cooldownMs: "INTEGER",
+      // 首次人工编辑前的管理字段快照，供“恢复默认”使用。
+      defaultsJson: "TEXT",
       // 规则激活时间与命中统计。
       activatedAt: "TEXT",
       hitCount: "INTEGER DEFAULT 0",

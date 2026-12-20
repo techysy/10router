@@ -776,6 +776,41 @@ function withRateLimitWindows(rules = [], settings = {}) {
   });
 }
 
+// 把单条规则编辑的冷却时长合并进请求路径配置。
+// 同一 provider+category 存在不同覆盖值时不做猜测，保留原配置。
+function withRuleCooldownOverrides(baseConfigs, rules = []) {
+  // 复制基础配置，避免修改共享状态。
+  const configs = { ...(baseConfigs || {}) };
+  // 按 provider|category 汇总规则覆盖值。
+  const grouped = new Map();
+  for (const rule of rules || []) {
+    // 只处理显式覆盖的 cooldown 规则。
+    if (String(rule?.action || "").toLowerCase() !== "cooldown") continue;
+    const ms = Number(rule?.cooldownMs) || 0;
+    if (ms <= 0 || !rule?.provider) continue;
+    // 分组键与引擎配置键一致。
+    const key = `${rule.provider}|${rule.category || "unknown"}`;
+    if (!grouped.has(key)) grouped.set(key, { provider: rule.provider, category: rule.category || "unknown", values: [] });
+    grouped.get(key).values.push(Math.round(ms));
+  }
+  // 只有同槽位覆盖值一致时才生效，避免多条规则互相覆盖。
+  for (const [key, item] of grouped) {
+    if (new Set(item.values).size !== 1) continue;
+    const ms = item.values[0];
+    configs[key] = {
+      provider: item.provider,
+      category: item.category,
+      baseSeconds: ms / 1000,
+      retryAfterMaxSeconds: ms / 1000,
+      maxSeconds: ms / 1000,
+      backoffMultiplier: 1,
+      source: "rule_override",
+    };
+  }
+  // 返回合并后的配置。
+  return configs;
+}
+
 // 构造请求路径规则引擎运行时：规则快照 + 冷却覆盖 + 异步结果回调（失败 fail-open）。
 function buildRuleEngineRuntime(settings, context) {
   // 总开关关闭或内部请求不启用规则路由。
@@ -788,7 +823,7 @@ function buildRuleEngineRuntime(settings, context) {
   return {
     enabled: true,
     rules: Array.isArray(state.snapshot.errorRules) ? state.snapshot.errorRules : [],
-    cooldownConfigs: state.cooldownConfigs || {},
+    cooldownConfigs: withRuleCooldownOverrides(state.cooldownConfigs, state.snapshot.errorRules),
     onResult: (payload) => {
       // 同步记录成功写入冷却的繁忙信号，刷新繁忙度慢变量。
       const result = payload?.result;

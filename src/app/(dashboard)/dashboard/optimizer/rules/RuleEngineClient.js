@@ -221,6 +221,30 @@ const STATUS_FILTERS = [
   { value: "", label: "All" },
 ];
 
+// 可编辑动作：只开放用户能安全理解的冷却/避让。
+const EDIT_ACTIONS = [
+  { value: "cooldown", label: "Cooldown only" },
+  { value: "avoid", label: "Avoid" },
+];
+
+// 冷却时长展示：直接显示毫秒值，空值表示跟随类别默认。
+function formatCooldownMs(value) {
+  const numeric = Number(value);
+  return Number.isFinite(numeric) && numeric > 0 ? `${Math.round(numeric)}` : "-";
+}
+
+// 编辑表单默认值。
+function buildEditForm(rule) {
+  return {
+    action: rule?.action === "avoid" ? "avoid" : "cooldown",
+    cooldownMs: rule?.cooldownMs == null ? "" : String(rule.cooldownMs),
+    category: rule?.category || "unknown",
+    scope: String(rule?.scope || "").toLowerCase() === "model" ? "model" : "provider",
+    model: rule?.model || "",
+    provider: rule?.provider || "",
+  };
+}
+
 export default function RuleEngineClient({ initialTraceId = "" } = {}) {
   // 语言切换重渲染触发器。
   const [, setLocaleTick] = useState(0);
@@ -285,6 +309,26 @@ export default function RuleEngineClient({ initialTraceId = "" } = {}) {
   const [clearConfirmOpen, setClearConfirmOpen] = useState(false);
   const [clearingRecords, setClearingRecords] = useState(false);
 
+  // 内置 auto:* 模板（只读）与类别选项。
+  const [builtinRules, setBuiltinRules] = useState([]);
+  const [ruleCategories, setRuleCategories] = useState([]);
+  // 单条启停进行中的规则 id。
+  const [toggleBusyId, setToggleBusyId] = useState(null);
+  // 待确认删除的规则。
+  const [deleteTarget, setDeleteTarget] = useState(null);
+  const [deleting, setDeleting] = useState(false);
+  // 编辑弹窗与二次确认。
+  const [editTarget, setEditTarget] = useState(null);
+  const [editForm, setEditForm] = useState(buildEditForm(null));
+  const [editConfirmOpen, setEditConfirmOpen] = useState(false);
+  const [savingEdit, setSavingEdit] = useState(false);
+  // 恢复默认二次确认。
+  const [restoreTarget, setRestoreTarget] = useState(null);
+  const [restoring, setRestoring] = useState(false);
+  // 清空学习规则二次确认。
+  const [clearRulesOpen, setClearRulesOpen] = useState(false);
+  const [clearingRules, setClearingRules] = useState(false);
+
   // 监听语言切换事件，实时刷新翻译。
   useEffect(() => {
     // 订阅语言变更。
@@ -307,6 +351,9 @@ export default function RuleEngineClient({ initialTraceId = "" } = {}) {
       .then((data) => {
         // 写入规则列表。
         setRules(Array.isArray(data.rules) ? data.rules : []);
+        // 写入只读内置模板与可编辑类别。
+        setBuiltinRules(Array.isArray(data.builtinRules) ? data.builtinRules : []);
+        setRuleCategories(Array.isArray(data.categories) ? data.categories : []);
         // 记录错误信息。
         if (data.error) setMessage(data.error);
       })
@@ -520,6 +567,144 @@ export default function RuleEngineClient({ initialTraceId = "" } = {}) {
       .finally(() => setArchiveBusy(false));
   };
 
+  // 单条启停：不写 7 天重建冷却，保存后立即刷新快照。
+  const toggleRule = (rule) => {
+    // 防止重复点击。
+    if (!rule?.ruleId || toggleBusyId) return;
+    setToggleBusyId(rule.ruleId);
+    fetch(`/api/optimizer/rules/${encodeURIComponent(rule.ruleId)}`, {
+      method: "PATCH",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ enabled: rule.enabled === false }),
+    })
+      .then((response) => response.json().then((data) => ({ ok: response.ok, data })))
+      .then(({ ok, data }) => {
+        if (ok && data.ok) {
+          setMessage(translate(rule.enabled === false ? "Enabled" : "Disabled"));
+          loadRules();
+          loadAudit();
+        } else {
+          setMessage(data.message || data.error || translate("Failed to save rule"));
+        }
+      })
+      .catch(() => setMessage(translate("Failed to save rule")))
+      .finally(() => setToggleBusyId(null));
+  };
+
+  // 打开编辑弹窗。
+  const openEditRule = (rule) => {
+    setEditTarget(rule);
+    setEditForm(buildEditForm(rule));
+    setEditConfirmOpen(false);
+  };
+
+  // 关闭编辑弹窗。
+  const closeEditRule = () => {
+    if (savingEdit) return;
+    setEditTarget(null);
+    setEditConfirmOpen(false);
+  };
+
+  // 提交编辑：先二次确认，再发送 PATCH。
+  const submitEditRule = () => {
+    if (!editTarget || savingEdit) return;
+    setSavingEdit(true);
+    const payload = {
+      action: editForm.action,
+      cooldownMs: editForm.cooldownMs === "" ? null : Number(editForm.cooldownMs),
+      category: editForm.category,
+      scope: editForm.scope,
+      model: editForm.scope === "model" ? editForm.model : "",
+      provider: editForm.provider,
+    };
+    fetch(`/api/optimizer/rules/${encodeURIComponent(editTarget.ruleId)}`, {
+      method: "PATCH",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(payload),
+    })
+      .then((response) => response.json().then((data) => ({ ok: response.ok, data })))
+      .then(({ ok, data }) => {
+        if (ok && data.ok) {
+          setMessage(translate("Saved"));
+          setEditTarget(null);
+          setEditConfirmOpen(false);
+          loadRules();
+          loadAudit();
+        } else {
+          setMessage(data.message || data.error || translate("Failed to save rule"));
+        }
+      })
+      .catch(() => setMessage(translate("Failed to save rule")))
+      .finally(() => setSavingEdit(false));
+  };
+
+  // 单条删除：二次确认后硬删除学习/自动规则。
+  const confirmDeleteRule = () => {
+    const rule = deleteTarget;
+    if (!rule || deleting) return;
+    setDeleting(true);
+    fetch(`/api/optimizer/rules/${encodeURIComponent(rule.ruleId)}`, { method: "DELETE" })
+      .then((response) => response.json().then((data) => ({ ok: response.ok, data })))
+      .then(({ ok, data }) => {
+        if (ok && data.ok) {
+          setMessage(translate("Rule deleted"));
+          setDeleteTarget(null);
+          loadRules();
+          loadAudit();
+        } else {
+          setMessage(data.message || data.error || translate("Failed to delete rule"));
+        }
+      })
+      .catch(() => setMessage(translate("Failed to delete rule")))
+      .finally(() => setDeleting(false));
+  };
+
+  // 恢复默认：二次确认后写回首次编辑前的字段快照。
+  const confirmRestoreRule = () => {
+    const rule = restoreTarget;
+    if (!rule || restoring) return;
+    setRestoring(true);
+    fetch(`/api/optimizer/rules/${encodeURIComponent(rule.ruleId)}/restore`, { method: "POST" })
+      .then((response) => response.json().then((data) => ({ ok: response.ok, data })))
+      .then(({ ok, data }) => {
+        if (ok && data.ok) {
+          setMessage(translate("Saved"));
+          setRestoreTarget(null);
+          setEditTarget(null);
+          loadRules();
+          loadAudit();
+        } else {
+          setMessage(data.error || translate("Failed to restore defaults"));
+        }
+      })
+      .catch(() => setMessage(translate("Failed to restore defaults")))
+      .finally(() => setRestoring(false));
+  };
+
+  // 清空学习规则：二次确认后删除模板/自动生成的规则，内置模板与用户规则保留。
+  const confirmClearRules = () => {
+    if (clearingRules) return;
+    setClearingRules(true);
+    fetch("/api/optimizer/rules/clear", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ confirm: true }),
+    })
+      .then((response) => response.json().then((data) => ({ ok: response.ok, data })))
+      .then(({ ok, data }) => {
+        if (ok && data.ok) {
+          setMessage(translateTemplate("Deleted {count} rules", { count: data.deleted ?? 0 }));
+          setClearRulesOpen(false);
+          loadRules();
+          loadAudit();
+        } else {
+          setMessage(data.message || data.error || translate("Failed to clear learned rules"));
+        }
+      })
+      .catch(() => setMessage(translate("Failed to clear learned rules")))
+      .finally(() => setClearingRules(false));
+  };
+
   // 按 traceId 查询时间线（错误事件 + 相关日志行）。
   const loadTraceById = (traceId) => {
     const id = String(traceId || "").trim();
@@ -670,6 +855,17 @@ export default function RuleEngineClient({ initialTraceId = "" } = {}) {
               ))}
             </select>
             <Button size="sm" variant="outline" onClick={loadRules} loading={loadingRules}>{translate("Refresh")}</Button>
+            {/* 一键清空学习规则：只删模板/实时解析/AI 生成的规则，内置模板与用户规则保留 */}
+            <Button
+              size="sm"
+              variant="outline"
+              className="ml-auto border-red-500/30 text-red-600 hover:bg-red-500/10"
+              icon="delete_sweep"
+              disabled={loadingRules || clearingRules}
+              onClick={() => setClearRulesOpen(true)}
+            >
+              {translate("Clear learned rules")}
+            </Button>
           </div>
           {/* 归档说明常驻，避免用户误以为归档只是换个筛选条件。 */}
           <p className="mt-2 text-[11px] leading-5 text-text-muted">
@@ -678,49 +874,100 @@ export default function RuleEngineClient({ initialTraceId = "" } = {}) {
 
           {/* 规则表格 */}
           <div className="mt-3 overflow-x-auto custom-scrollbar">
-            <table className="w-full min-w-[1200px] text-left text-xs text-text-main">
+            <table className="w-full min-w-[1600px] text-left text-xs text-text-main">
               <thead className="sticky top-0 bg-surface text-text-muted">
                 <tr>
                   <th className={TH_CLASS}>{translate("Provider")}</th>
+                  <th className={TH_CLASS}>{translate("Model")}</th>
                   <th className={TH_CLASS}>{translate("Category")}</th>
                   <th className={TH_CLASS}>{translate("Action")}</th>
+                  <th className={TH_CLASS}>{translate("Cooldown (ms)")}</th>
                   <th className={TH_CLASS}>{translate("Source")}</th>
                   <th className={TH_CLASS}>{translate("Status")}</th>
+                  <th className={TH_CLASS}>{translate("Enabled")}</th>
                   <th className={TH_CLASS}>{translate("Hits")}</th>
                   <th className={TH_CLASS}>{translate("False positive rate")}</th>
                   <th className={TH_CLASS}>{translate("TTL remaining")}</th>
                   <th className={TH_CLASS}>{translate("Last hit")}</th>
+                  <th className={TH_CLASS}>{translate("Created")}</th>
                   <th className={TH_CLASS}>{translate("Actions")}</th>
                 </tr>
               </thead>
               <tbody>
                 {rules.length === 0 ? (
-                  <tr><td colSpan={10} className="px-3 py-6 text-center text-text-muted">{loadingRules ? translate("Loading…") : translate("No rules found")}</td></tr>
+                  <tr><td colSpan={14} className="px-3 py-6 text-center text-text-muted">{loadingRules ? translate("Loading…") : translate("No rules found")}</td></tr>
                 ) : rules.map((rule) => (
                   <tr key={rule.ruleId} className={ROW_CLASS}>
                     <td className={TD_CLASS}>{getProviderDisplayName(rule.provider)}</td>
+                    <td className={TD_CLASS}>{rule.model || <span className="text-text-muted">{translate("No model")}</span>}</td>
                     <td className={TD_CLASS}>{categoryLabel(rule.category)}</td>
                     <td className={TD_CLASS}>{actionLabel(rule.action)}</td>
+                    <td className={TD_CLASS}>{formatCooldownMs(rule.cooldownMs)}</td>
                     <td className={TD_CLASS}>{sourceLabel(rule.source)}</td>
                     <td className={TD_CLASS}><StatusBadge status={rule.status} /></td>
+                    <td className={TD_CLASS}>
+                      <Badge variant={rule.enabled === false ? "default" : "success"} size="sm">
+                        {translate(rule.enabled === false ? "Disabled" : "Enabled")}
+                      </Badge>
+                    </td>
                     <td className={TD_CLASS}>{rule.hitCount ?? 0}</td>
                     <td className={TD_CLASS}>{rule.hitCount > 0 ? `${Math.round(((rule.falsePositiveCount || 0) / rule.hitCount) * 100)}%` : "0%"}</td>
                     <td className={TD_CLASS}>{formatRemaining(rule)}</td>
                     <td className={TD_CLASS}>{formatTime(rule.lastHitAt)}</td>
+                    <td className={TD_CLASS}>{formatTime(rule.createdAt)}</td>
                     <td className={TD_CLASS}>
-                      <div className="flex items-center gap-1">
+                      <div className="flex flex-wrap items-center gap-1">
                         <Button size="xs" variant="ghost" onClick={() => openRuleDetail(rule.ruleId)}>{translate("Rule details")}</Button>
-                        {rule.status !== "archived" ? (
-                          <Tooltip text={translate("Disable and remove from the active list; this cannot be undone.")}>
-                            <Button size="xs" variant="outline" className="border-red-500/30 text-red-600 hover:bg-red-500/10" onClick={() => setArchiveTarget(rule.ruleId)}>{translate("Archive")}</Button>
-                          </Tooltip>
-                        ) : null}
+                        <Button size="xs" variant="outline" loading={toggleBusyId === rule.ruleId} onClick={() => toggleRule(rule)}>
+                          {translate(rule.enabled === false ? "Enable" : "Disable")}
+                        </Button>
+                        <Button size="xs" variant="outline" onClick={() => openEditRule(rule)}>{translate("Edit")}</Button>
+                        <Button size="xs" variant="outline" className="border-red-500/30 text-red-600 hover:bg-red-500/10" onClick={() => setDeleteTarget(rule)}>{translate("Delete")}</Button>
                       </div>
                     </td>
                   </tr>
                 ))}
               </tbody>
             </table>
+          </div>
+
+          {/* 内置 auto:* 模板：只读展示，禁止删除/编辑 */}
+          <div className="mt-4 rounded-xl border border-border-subtle p-3">
+            <div className="flex flex-wrap items-center gap-2 text-xs font-medium text-text-main">
+              <span className="material-symbols-outlined text-[16px]">lock</span>
+              {translate("Built-in rules")}
+              <Badge variant="default" size="xs">{builtinRules.length}</Badge>
+              <span className="text-[11px] font-normal text-text-muted">{translate("Read-only")}</span>
+            </div>
+            <p className="mt-1 text-[11px] leading-5 text-text-muted">
+              {translate("Built-in auto rules are read-only and cannot be deleted.")}
+            </p>
+            <div className="mt-2 overflow-x-auto custom-scrollbar">
+              <table className="w-full min-w-[720px] text-left text-[11px] text-text-main">
+                <thead className="text-text-muted">
+                  <tr>
+                    <th className={TH_CLASS}>auto:*</th>
+                    <th className={TH_CLASS}>{translate("Category")}</th>
+                    <th className={TH_CLASS}>{translate("Action")}</th>
+                    <th className={TH_CLASS}>{translate("Cooldown (ms)")}</th>
+                    <th className={TH_CLASS}>{translate("Hits")}</th>
+                    <th className={TH_CLASS}>{translate("Last hit")}</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {builtinRules.map((rule) => (
+                    <tr key={rule.ruleId} className={ROW_CLASS}>
+                      <td className={`${TD_CLASS} font-mono`}>{rule.ruleId}</td>
+                      <td className={TD_CLASS}>{categoryLabel(rule.category)}</td>
+                      <td className={TD_CLASS}>{actionLabel(rule.action)}</td>
+                      <td className={TD_CLASS}>{formatCooldownMs(rule.cooldownMs)}</td>
+                      <td className={TD_CLASS}>{rule.hitCount ?? 0}</td>
+                      <td className={TD_CLASS}>{formatTime(rule.lastHitAt)}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
           </div>
         </Panel>
       ) : tab === "audit" ? (
@@ -1272,6 +1519,142 @@ export default function RuleEngineClient({ initialTraceId = "" } = {}) {
           })() : <div className="text-xs text-text-muted">{translate("Failed to load rule details")}</div>}
         </div>
       </Modal>
+
+      {/* 规则安全编辑：动作/冷却/类别/作用域/provider/model，保存前二次确认 */}
+      <Modal
+        isOpen={Boolean(editTarget)}
+        onClose={closeEditRule}
+        title={translate("Edit rule")}
+        size="lg"
+        footer={(
+          <div className="flex w-full items-center justify-between gap-2">
+            {editTarget?.defaults ? (
+              <Button size="sm" variant="outline" onClick={() => setRestoreTarget(editTarget)}>{translate("Restore defaults")}</Button>
+            ) : <span />}
+            <div className="flex items-center gap-2">
+              <Button size="sm" variant="ghost" onClick={closeEditRule}>{translate("Cancel")}</Button>
+              <Button
+                size="sm"
+                variant="primary"
+                disabled={editForm.scope === "model" && !editForm.model.trim()}
+                onClick={() => setEditConfirmOpen(true)}
+              >
+                {translate("Save")}
+              </Button>
+            </div>
+          </div>
+        )}
+      >
+        <div className="space-y-3 text-xs text-text-main">
+          <p className="leading-5 text-text-muted">
+            {translate("Cooldown is clamped to 1000–86400000 ms; changes are recorded in the audit log.")}
+          </p>
+          <label className="block">
+            <span className="mb-1 block text-text-muted">{translate("Action")}</span>
+            <select className={`${inputClassName} w-full`} value={editForm.action} onChange={(event) => setEditForm((current) => ({ ...current, action: event.target.value }))}>
+              {EDIT_ACTIONS.map((item) => <option key={item.value} value={item.value}>{translate(item.label)}</option>)}
+            </select>
+          </label>
+          <label className="block">
+            <span className="mb-1 block text-text-muted">{translate("Cooldown (ms)")}</span>
+            <input
+              type="number"
+              min={1000}
+              max={86400000}
+              step={1000}
+              className={`${inputClassName} w-full`}
+              value={editForm.cooldownMs}
+              onChange={(event) => setEditForm((current) => ({ ...current, cooldownMs: event.target.value }))}
+            />
+          </label>
+          <label className="block">
+            <span className="mb-1 block text-text-muted">{translate("Category")}</span>
+            <select className={`${inputClassName} w-full`} value={editForm.category} onChange={(event) => setEditForm((current) => ({ ...current, category: event.target.value }))}>
+              {(ruleCategories.length ? ruleCategories : Object.keys(CATEGORY_LABELS)).map((category) => (
+                <option key={category} value={category}>{categoryLabel(category)}</option>
+              ))}
+            </select>
+          </label>
+          <label className="block">
+            <span className="mb-1 block text-text-muted">{translate("Provider")}</span>
+            <input
+              className={`${inputClassName} w-full`}
+              value={editForm.provider}
+              onChange={(event) => setEditForm((current) => ({ ...current, provider: event.target.value }))}
+            />
+          </label>
+          <label className="block">
+            <span className="mb-1 block text-text-muted">{translate("Scope")}</span>
+            <select className={`${inputClassName} w-full`} value={editForm.scope} onChange={(event) => setEditForm((current) => ({ ...current, scope: event.target.value }))}>
+              <option value="provider">{translate("Provider")}</option>
+              <option value="model">{translate("Model")}</option>
+            </select>
+            <span className="mt-1 block text-[11px] text-text-muted">{translate("Provider scope matches every model of the provider.")}</span>
+          </label>
+          <label className="block">
+            <span className="mb-1 block text-text-muted">{translate("Model")}</span>
+            <input
+              className={`${inputClassName} w-full`}
+              value={editForm.model}
+              disabled={editForm.scope !== "model"}
+              placeholder={translate("No model")}
+              onChange={(event) => setEditForm((current) => ({ ...current, model: event.target.value }))}
+            />
+          </label>
+        </div>
+      </Modal>
+
+      {/* 编辑保存二次确认 */}
+      <ConfirmModal
+        isOpen={editConfirmOpen}
+        onClose={() => { if (!savingEdit) setEditConfirmOpen(false); }}
+        onConfirm={submitEditRule}
+        title={translate("Save")}
+        message={translate("Cooldown is clamped to 1000–86400000 ms; changes are recorded in the audit log.")}
+        confirmText={translate("Save")}
+        cancelText={translate("Cancel")}
+        variant="primary"
+        loading={savingEdit}
+      />
+
+      {/* 删除单条规则二次确认 */}
+      <ConfirmModal
+        isOpen={Boolean(deleteTarget)}
+        onClose={() => { if (!deleting) setDeleteTarget(null); }}
+        onConfirm={confirmDeleteRule}
+        title={translate("Delete this rule?")}
+        message={translate("This permanently deletes the rule.")}
+        confirmText={translate("Delete")}
+        cancelText={translate("Cancel")}
+        variant="danger"
+        loading={deleting}
+      />
+
+      {/* 恢复默认二次确认 */}
+      <ConfirmModal
+        isOpen={Boolean(restoreTarget)}
+        onClose={() => { if (!restoring) setRestoreTarget(null); }}
+        onConfirm={confirmRestoreRule}
+        title={translate("Restore defaults for this rule?")}
+        message={translate("This removes manual edits and re-enables the rule.")}
+        confirmText={translate("Restore defaults")}
+        cancelText={translate("Cancel")}
+        variant="primary"
+        loading={restoring}
+      />
+
+      {/* 清空学习规则二次确认 */}
+      <ConfirmModal
+        isOpen={clearRulesOpen}
+        onClose={() => { if (!clearingRules) setClearRulesOpen(false); }}
+        onConfirm={confirmClearRules}
+        title={translate("Clear learned rules?")}
+        message={translate("This removes learned rules only; built-in and user rules are kept.")}
+        confirmText={translate("Clear")}
+        cancelText={translate("Cancel")}
+        variant="danger"
+        loading={clearingRules}
+      />
 
       {/* 归档二次确认：文案固定，避免误操作 */}
       <ConfirmModal

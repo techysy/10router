@@ -158,8 +158,8 @@ export function evaluateRoutingError(input = {}, runtime = null) {
       : (input.model ? [input.model] : []);
     // 读取规则快照。
     const rules = Array.isArray(runtime.rules) ? runtime.rules : [];
-    // 匹配并按冲突优先级取最强规则。
-    const { rule, conflicts } = resolveBestRule(rules, { ...normalized, headers: input.headers });
+    // 匹配并按冲突优先级取最强规则；模型级规则需要当前模型参与匹配。
+    const { rule, conflicts } = resolveBestRule(rules, { ...normalized, headers: input.headers, model: input.model });
     // 初始化决策与冷却记录。
     let decision = null;
     let cooldown = null;

@@ -61,6 +61,16 @@ export function matchRule(rule, event) {
   if (!rule || !rule.provider) return false;
   // 供应商必须与事件的规范供应商一致。
   if (rule.provider !== event?.providerCanonical) return false;
+  // 模型级作用域：规则显式限定模型时，事件模型必须匹配（完整 ID 或裸模型名）。
+  if (String(rule.scope || "").toLowerCase() === "model" && rule.model) {
+    // 事件缺少模型时无法证明命中，按不匹配处理。
+    if (!event?.model) return false;
+    // 统一小写并比较完整 ID 或裸模型名。
+    const target = String(rule.model).toLowerCase();
+    const actual = String(event.model).toLowerCase();
+    const bare = (value) => (value.includes("/") ? value.slice(value.lastIndexOf("/") + 1) : value);
+    if (actual !== target && bare(actual) !== bare(target)) return false;
+  }
   // 读取结构化条件。
   const match = parseRuleMatch(rule);
   // status 条件非空时必须包含事件状态码；同时兼容单个数字与数字字符串。
