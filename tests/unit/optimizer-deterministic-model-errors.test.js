@@ -154,7 +154,7 @@ describe("errorRouter 模型级有界避让", () => {
     expect(result.decision.cooldownMs).toBe(MAX_400_BLOCK_MS);
   });
 
-  it("400 + unknown 的 24h avoid 规则降级为只观察，不再写超长冷却", () => {
+  it("400 + unknown 的 avoid 规则保留 avoid（继续 fallback），冷却夹到 1h", () => {
     // 历史 AI 规则：unknown + avoid，默认 TTL 24h。
     const runtime = {
       enabled: true,
@@ -179,9 +179,13 @@ describe("errorRouter 模型级有界避让", () => {
       rawText: "unrecognized upstream wording",
       nowMs: 4500000,
     }, runtime);
-    // 400 上的非模型类类别只观察（自动分类会覆盖为 unsupported_model 时另行处理）。
-    expect(result.decision.action).toBe("observe");
-    expect(listProviderRateLimits({ now: 4501000 }).some((row) => row.provider === "modelscope")).toBe(false);
+    // 400 上的 avoid 不能再降级成 observe：否则组合层会走 "failed (no fallback)"，
+    // 让 gemini 地域限制这类 400 直接终止整个请求。保留 avoid 只跳过该供应商，冷却夹到 1h。
+    expect(result.decision.action).toBe("avoid");
+    expect(result.decision.scope).toBe("provider");
+    expect(result.decision.cooldownMs).toBe(MAX_400_BLOCK_MS);
+    const record = listProviderRateLimits({ now: 4501000 }).find((row) => row.provider === "modelscope");
+    expect(record.lastScopeKind).toBe("provider");
   });
 
   it("规则命中 avoid 且类别为模型不可用时同样固定到模型级", () => {

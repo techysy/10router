@@ -199,9 +199,10 @@ export function evaluateRoutingError(input = {}, runtime = null) {
       const category = BLOCKING_ACTIONS.has(action) && auto && AUTO_OVERRIDE_CATEGORIES.has(auto.category)
         ? auto.category
         : (rule.category || "unknown");
-      // 400 请求级错误（参数错误/上下文超限等）一律不做额度或账号级长冷却：
-      // 只有模型配置类保留有界避让，其余降级为只观察。
-      if (BLOCKING_ACTIONS.has(action) && normalized.status === 400 && !PERSISTENT_400_CATEGORIES.has(category)) action = "observe";
+      // 400 请求级错误（参数错误/上下文超限等）不做额度或账号级长冷却：cooldown 一律降级为只观察。
+      // 但显式 avoid/exclude/pause 表达的是“别再把这个候选派上去”，不是冷却时长；
+      // 若一并降级会退化成 “failed (no fallback)”，让 gemini 这类地域/渠道 400 直接终止整个组合。
+      if (action === "cooldown" && normalized.status === 400 && !PERSISTENT_400_CATEGORIES.has(category)) action = "observe";
       // 基础决策结构。
       decision = { action, category, ruleId: rule.ruleId ?? rule.id ?? null, reason: action === "observe" && rule.action !== "observe" ? "request_scoped_400" : "rule_matched", confidence: Number(rule.confidence) || 0, source: "rule" };
       // 冷却/避让类统一判定作用域：错误文本/响应体点名候选模型时只冷却该模型；
@@ -212,7 +213,11 @@ export function evaluateRoutingError(input = {}, runtime = null) {
         const extractedModel = extractModelFromError(errorText, input.body, candidates);
         // 渠道级风控/额度耗尽即使文案点名模型，拦截面也在供应商整组，不能缩成模型级冷却，
         // 否则同渠道/同账号的其它模型仍会被反复派上去撞同一风控或同一份额度。
-        const targetModel = GROUP_SCOPED_CATEGORIES.has(category)
+        // 404 no_credentials 是“该供应商没有任何可用连接”的配置态事实，同样必须整组剔除；
+        // 401 仍按账号级保留（同供应商其它账号可能可用）。
+        const wholeProvider = GROUP_SCOPED_CATEGORIES.has(category)
+          || (category === "no_credentials" && normalized.status === 404);
+        const targetModel = wholeProvider
           ? null
           : (extractedModel || (MODEL_SCOPED_CATEGORIES.has(category) ? (input.model || null) : null));
         // 点名命中时降级为模型级冷却，否则保持供应商级。
@@ -249,7 +254,7 @@ export function evaluateRoutingError(input = {}, runtime = null) {
           source: "rule_engine",
           ruleId: decision.ruleId,
           // 显式作用域来源：换账号是否有用由类别决定，供前置过滤保留/剔除兄弟账号。
-          scopeKind: scopeKindForCategory(category),
+          scopeKind: category === "no_credentials" && normalized.status === 404 ? "provider" : scopeKindForCategory(category),
           // 传入统一判定的作用域与目标模型。
           scope: cooldownScope,
           model: cooldownModel || undefined,
@@ -288,6 +293,7 @@ export function evaluateRoutingError(input = {}, runtime = null) {
           const errorText = extractErrorText(input.body, input.rawText ?? input.rawLine ?? "");
           const extractedModel = extractModelFromError(errorText, input.body, candidates);
           const targetModel = GROUP_SCOPED_CATEGORIES.has(fallback.category)
+            || (fallback.category === "no_credentials" && normalized.status === 404)
             ? null
             : (extractedModel || (fallback.scope === "model" ? input.model : null));
           const scope = targetModel ? "model" : "provider";
@@ -299,7 +305,7 @@ export function evaluateRoutingError(input = {}, runtime = null) {
             now: nowMs,
             source: fallback.reason === "auto:first_byte_timeout" ? "first_byte_timeout" : "auto_classifier",
             // 自动分类没有 ruleId 字段。
-            scopeKind: scopeKindForCategory(fallback.category),
+            scopeKind: fallback.category === "no_credentials" && normalized.status === 404 ? "provider" : scopeKindForCategory(fallback.category),
             scope,
             model: targetModel || undefined,
           });

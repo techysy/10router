@@ -242,3 +242,64 @@ describe("额度耗尽（quota_exhausted）长期冷却", () => {
     clearProviderRateLimit("lobsterai");
   });
 });
+
+describe("avoid 400 与 404 no_credentials 的作用域", () => {
+  it("action=avoid 的 400 保留 avoid，不再降级成 observe", () => {
+    clearProviderRateLimit("gemini");
+    const result = engineEvaluate({
+      provider: "gemini",
+      model: "gemini/gemini-3.5-flash-lite",
+      candidates: ["gemini/gemini-3.5-flash-lite", "qwc/deepseek-v4-pro"],
+      status: 400,
+      rawText: "[11128]: [11128] user location is not supported for the api use.",
+      nowMs: 4_000_000,
+    }, {
+      enabled: true,
+      rules: [{
+        ruleId: "r-geo",
+        provider: "gemini",
+        category: "unknown",
+        action: "avoid",
+        namespace: "auto",
+        source: "auto",
+        match: { status: [400], bodyContains: ["user location is not supported"] },
+      }],
+      cooldownConfigs: {},
+      onResult: vi.fn(),
+    });
+    // 命中规则且保留 avoid：组合层会跳过该候选继续，而不是 failed (no fallback)。
+    expect(result.matched).toBe(true);
+    expect(result.decision).toMatchObject({ action: "avoid", scope: "provider" });
+    clearProviderRateLimit("gemini");
+  });
+
+  it("404 no_credentials 写供应商级并整组剔除，401 仍保留账号级边界", () => {
+    clearProviderRateLimit("quwork");
+    const missing = engineEvaluate({
+      provider: "quwork",
+      model: "quwork/deepseek-v4-pro",
+      candidates: ["quwork/deepseek-v4-pro", "quwork/another-model"],
+      status: 404,
+      rawText: "No active credentials for provider: quwork",
+      nowMs: 4_100_000,
+    }, { enabled: true, rules: [], cooldownConfigs: {}, onResult: vi.fn() });
+    expect(missing.decision).toMatchObject({ category: "no_credentials", scope: "provider" });
+    // 同供应商其它模型一并剔除，不再一分钟内反复 404。
+    expect(inspectModelRateLimits(["quwork/another-model"], { enabled: true, now: 4_100_001 }).available).toEqual([]);
+    const missingRecord = listProviderRateLimits({ now: 4_100_001 }).find((row) => row.provider === "quwork");
+    expect(missingRecord.lastScopeKind).toBe("provider");
+    clearProviderRateLimit("quwork");
+    // 401 是单账号凭据问题，其它账号可能仍可用：保持 account 作用域，不整组剔除。
+    engineEvaluate({
+      provider: "quwork",
+      model: "quwork/deepseek-v4-pro",
+      candidates: ["quwork/deepseek-v4-pro"],
+      status: 401,
+      rawText: "invalid api key for provider: quwork",
+      nowMs: 4_200_000,
+    }, { enabled: true, rules: [], cooldownConfigs: {}, onResult: vi.fn() });
+    const invalidRecord = listProviderRateLimits({ now: 4_200_001 }).find((row) => row.provider === "quwork");
+    expect(invalidRecord.lastScopeKind).toBe("account");
+    clearProviderRateLimit("quwork");
+  });
+});
