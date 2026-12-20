@@ -103,15 +103,9 @@ describe("GET /api/providers credential stripping", () => {
       name: "MiMo legacy tokens",
       accessToken: REAL_KEY,
       providerSpecificData: {
-<<<<<<< HEAD
         portalToken: "REDACTED_TEST_SECRET",
         operToken: "REDACTED_TEST_SECRET",
         gatewayApiKey: "REDACTED_TEST_SECRET",
-=======
-        portalToken: "portal-secret",
-        operToken: "oper-secret",
-        gatewayApiKey: "gateway-secret",
->>>>>>> origin/fix/model-tools-reachability
         mimoUserId: "777",
       },
     });
@@ -232,15 +226,9 @@ describe("GET/PUT /api/providers/[id] credential stripping", () => {
       provider: "xiaomi-mimo",
       name: "MiMo single legacy tokens",
       providerSpecificData: {
-<<<<<<< HEAD
         portalToken: "REDACTED_TEST_SECRET",
         operToken: "REDACTED_TEST_SECRET",
         gatewayApiKey: "REDACTED_TEST_SECRET",
-=======
-        portalToken: "portal-secret",
-        operToken: "oper-secret",
-        gatewayApiKey: "gateway-secret",
->>>>>>> origin/fix/model-tools-reachability
       },
     });
     const id = await idByName("MiMo single legacy tokens");
@@ -273,11 +261,7 @@ describe("removed TeleAgent portal secrets are stripped unconditionally", () => 
       provider: "openai",
       name: "residual portal list",
       authType: "apikey",
-<<<<<<< HEAD
       apiKey: "REDACTED_TEST_SECRET",
-=======
-      apiKey: "sk-residual-list",
->>>>>>> origin/fix/model-tools-reachability
       providerSpecificData: residual(),
     });
 
@@ -308,11 +292,7 @@ describe("removed TeleAgent portal secrets are stripped unconditionally", () => 
       provider: "openai",
       name: "residual portal single",
       authType: "apikey",
-<<<<<<< HEAD
       apiKey: "REDACTED_TEST_SECRET",
-=======
-      apiKey: "sk-residual-single",
->>>>>>> origin/fix/model-tools-reachability
       providerSpecificData: residual(),
     });
     const row = (await connectionsRepo.getProviderConnections()).find(
