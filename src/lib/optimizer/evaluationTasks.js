@@ -11,6 +11,8 @@ import { runModelProbes, PROBE_CAPABILITIES } from "./probes.js";
 import { requestOptimizerProbe } from "@/sse/services/optimizerInternal.js";
 // 繁忙度慢变量：探针限流/超时累计繁忙，通过后衰减。
 import { recordModelBusy, recordModelSuccess } from "./modelBusyness.js";
+// 探针通过后自动解除手动禁用，支持禁用模型恢复。
+import { recoverDisabledModelAfterProbe } from "./probeRecovery.js";
 
 // 当前进程的唯一标识；用于区分“本进程仍在跑”和“上次进程遗留的 running”。
 export const PROCESS_BOOT_ID = randomUUID();
@@ -21,6 +23,8 @@ const PROGRESS_FLUSH_MS = 750;
 
 // 当前活动的评估任务；{ runId, starting, controller, promise }。
 let activeTask = null;
+// 当前活动的同步评估任务；{ runId, controller }，用于支持停止按钮中止同步评估。
+let activeSyncTask = null;
 // 本进程内正在执行的评估 run（含路由里的同步单次评估），用于中断对账时跳过。
 const activeRunIds = new Set();
 
@@ -52,14 +56,32 @@ function normalizeModels(models) {
     .filter(Boolean))];
 }
 
-// 是否有评估全部任务在运行。
+// 是否有评估任务在运行（后台或同步）。
 export function isEvaluationTaskRunning() {
-  return !!activeTask;
+  return !!activeTask || !!activeSyncTask;
 }
 
 // 当前活动任务的 runId；没有时返回 null。
 export function getActiveEvaluationRunId() {
-  return activeTask?.runId || null;
+  return activeTask?.runId || activeSyncTask?.runId || null;
+}
+
+// 登记一个同步评估 run 及其中止控制器。
+export function registerActiveSyncEvaluationRun(runId, controller) {
+  // 空 runId 不登记。
+  if (!runId) return;
+  // 保存同步任务信息供取消接口调用。
+  activeSyncTask = { runId, controller };
+  // 同步登记到本进程活动 run 集合。
+  registerActiveEvaluationRun(runId);
+}
+
+// 注销已结束的同步评估 run。
+export function unregisterActiveSyncEvaluationRun(runId) {
+  // 仅当当前记录的正是这个 run 时清理。
+  if (activeSyncTask?.runId === runId) activeSyncTask = null;
+  // 从活动 run 集合移除。
+  unregisterActiveEvaluationRun(runId);
 }
 
 // 供测试和进程收尾等待任务结束；没有任务时返回已解决的 Promise。
@@ -172,8 +194,15 @@ async function executeEvaluationTask({ run, state, controller, shouldPause }) {
         // 同一模型的能力计数；默认只有 text 一种。
         const count = (state.resultCounts.get(model) || 0) + 1;
         state.resultCounts.set(model, count);
-        if (assessment.status === "pass") state.modelPassed.add(model);
-        else state.modelFailed.add(model);
+        if (assessment.status === "pass") {
+          // 记录通过。
+          state.modelPassed.add(model);
+          // 探针通过后自动解除手动禁用（禁用模型恢复）。
+          recoverDisabledModelAfterProbe(model, state.modelProviderOf ? state.modelProviderOf(model) : "").catch(() => {});
+        } else {
+          // 记录失败。
+          state.modelFailed.add(model);
+        }
         // 该模型的所有能力都跑完才算完成，避免未来扩展能力时提前计数。
         if (count >= capabilities.length && !state.completedModels.has(model)) {
           state.completedModels.add(model);
@@ -330,11 +359,24 @@ export function pauseEvaluationTask(runId) {
   return true;
 }
 
-// 取消当前任务；只允许取消当前活动 run。
+// 取消当前任务；同时支持后台评估与路由里的同步评估。
 export function cancelEvaluationTask(runId) {
-  if (!activeTask || activeTask.runId !== runId) return false;
-  activeTask.controller.abort();
-  return true;
+  // 后台任务匹配时中止其控制器。
+  if (activeTask && activeTask.runId === runId) {
+    // 触发后台探针中止。
+    activeTask.controller.abort();
+    // 返回已取消。
+    return true;
+  }
+  // 同步任务匹配时中止其控制器。
+  if (activeSyncTask && activeSyncTask.runId === runId) {
+    // 触发同步探针中止。
+    activeSyncTask.controller.abort();
+    // 返回已取消。
+    return true;
+  }
+  // 没有匹配的活动任务。
+  return false;
 }
 
 // 把上次进程遗留或超时未收尾的 evaluation running 记录标为 interrupted。

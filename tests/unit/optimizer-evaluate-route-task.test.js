@@ -7,6 +7,8 @@ const mocks = vi.hoisted(() => ({
   activeRunId: vi.fn(),
   registerRun: vi.fn(),
   unregisterRun: vi.fn(),
+  registerSyncRun: vi.fn(),
+  unregisterSyncRun: vi.fn(),
   cancelTask: vi.fn(),
   resumeTask: vi.fn(),
   runProbes: vi.fn(),
@@ -24,6 +26,8 @@ vi.mock("@/lib/optimizer/evaluationTasks.js", () => ({
   getActiveEvaluationRunId: mocks.activeRunId,
   registerActiveEvaluationRun: mocks.registerRun,
   unregisterActiveEvaluationRun: mocks.unregisterRun,
+  registerActiveSyncEvaluationRun: mocks.registerSyncRun,
+  unregisterActiveSyncEvaluationRun: mocks.unregisterSyncRun,
   cancelEvaluationTask: mocks.cancelTask,
   resumeInterruptedEvaluationRun: mocks.resumeTask,
   PROCESS_BOOT_ID: "boot-id",
@@ -34,6 +38,7 @@ vi.mock("@/lib/db/index.js", () => ({
   createOptimizerRun: mocks.createRun,
   updateOptimizerRun: mocks.updateRun,
   createOptimizerAssessment: mocks.createAssessment,
+  enableModels: vi.fn(async () => {}),
 }));
 
 vi.mock("@/lib/db/repos/settingsRepo.js", () => ({

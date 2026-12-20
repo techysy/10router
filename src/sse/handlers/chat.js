@@ -39,6 +39,8 @@ import { selectRouterCandidates } from "@/lib/optimizer/routerBusynessPolicy.js"
 import { createRoutingDecisionTrace } from "@/lib/optimizer/routingDecisionTrace.js";
 // 限流窗口采集：成功与失败响应都读，只归一化字段并异步落库（fail-open）。
 import { observeRateLimitResponse } from "@/lib/optimizer/rateLimitWindowStore.js";
+// 实际使用路径的可达性记录：失败主动标记不可达，成功后恢复。
+import { recordRuntimeFailure, recordRuntimeSuccess } from "@/lib/optimizer/runtimeReachability.js";
 import { finishTrace } from "open-sse/services/prefilterTrace.js";
 import { augmentModelsWithCapacityAdapter, withCapacityAdapterStripping, getActiveAdapterStrategy, getCapabilityFallbackModels } from "open-sse/services/capacityAdapter.js";
 import { handleBypassRequest } from "open-sse/utils/bypassHandler.js";
@@ -1026,6 +1028,13 @@ async function handleSingleModelChat(body, modelStr, clientRawRequest = null, re
             scopeKind: "provider",
           });
         }
+        // 首字节超时视为实际使用中的不可达（timeout），写入可达性评估。
+        try {
+          // 异步落库不阻塞当前错误响应。
+          recordRuntimeFailure({ model: firstByteModelId, status: 408, errorText: "first_byte_timeout" });
+        } catch {
+          // 记录失败忽略。
+        }
         // 首字节超时的模型/供应商冷却立即安排落盘：进程重启后仍能整组跳过排队上游。
         scheduleCooldownPersist();
         return errorResponse(
@@ -1044,6 +1053,13 @@ async function handleSingleModelChat(body, modelStr, clientRawRequest = null, re
     clearFirstByteStrikes(provider, firstByteModelId);
 
     if (result.success) {
+      // 实际请求成功：若最近可达性结论不是 pass，则写入 pass 主动恢复。
+      try {
+        // 异步记录，不阻塞响应返回。
+        recordRuntimeSuccess({ model: `${provider}/${model}` });
+      } catch {
+        // 记录失败忽略。
+      }
       // 成功 200 也携带限流窗口信号（Retry-After、anthropic-ratelimit-*、账号额度）：
       // 记录到归一化窗口，供下一次请求做前置预测，而不是等 429。
       observeRateLimitResponse({
@@ -1057,6 +1073,19 @@ async function handleSingleModelChat(body, modelStr, clientRawRequest = null, re
       });
       if (credentials.commitSession) onSessionResponse(result.response, credentials.commitSession);
       return result.response;
+    }
+
+    // 失败响应主动写入可达性评估：限流、封禁、超时、5xx 等都会被标记。
+    try {
+      // 使用完整模型 ID 记录，供可达性探针与组合生成读取。
+      recordRuntimeFailure({
+        model: `${provider}/${model}`,
+        status: result.status,
+        errorText: result.error,
+        transport: result.transport === true,
+      });
+    } catch {
+      // 记录失败忽略。
     }
 
     // 失败响应同样采集：错误文本里的等待提示、明确 resetsAtMs 与响应头都会归一成窗口。

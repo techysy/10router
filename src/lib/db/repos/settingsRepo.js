@@ -63,6 +63,8 @@ export const DEFAULT_AUTO_OPTIMIZER = {
   modelScores: {},
   // 逐模型排序值映射：{ "provider/model": 排序值 }，缺省按 100 减综合评分。
   modelSortValues: {},
+  // 手动标记为免费的模型 ID 列表；SWRR 权重会跳过免费模型的额度维度。
+  freeModels: [],
   // 供应商排序值：{ providerId: 排序值 }，小=优先；用于可达性探针/适配器/组合生成页的供应商组间排序。
   // 未赋值的供应商按字典序兜底，确保排序稳定。
   providerOrder: {},
@@ -423,6 +425,13 @@ export function normalizeAutoOptimizer(raw) {
   normalized.modelScores = normalizeModelScores(input.modelScores);
   // 逐模型排序值只保留合法键和 0～1000 的整数。
   normalized.modelSortValues = normalizeModelSortValues(input.modelSortValues);
+  // 免费模型白名单：去重、去空，并限制长度避免设置膨胀。
+  if (Array.isArray(input.freeModels)) {
+    // 规范化每个模型 ID，去重后最多保留 500 个。
+    normalized.freeModels = [...new Set(input.freeModels
+      .filter((item) => typeof item === "string" && item.trim())
+      .map((item) => item.trim().slice(0, 200)))].slice(0, 500);
+  }
   // 供应商排序值只保留合法键和 0～10000 的整数。
   normalized.providerOrder = normalizeProviderOrder(input.providerOrder);
   // 屏蔽供应商只保留非空且去重的字符串。

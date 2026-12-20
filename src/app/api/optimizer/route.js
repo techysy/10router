@@ -13,6 +13,7 @@ import { getDisabledModels } from "@/lib/disabledModelsDb.js";
 import { getOptimizerRuntimeStatus, refreshOptimizerRuntime, setOptimizerRuntimeSettings } from "@/sse/services/optimizerRuntime.js";
 import { getOptimizerSchedulerStatus } from "@/sse/services/optimizerScheduler.js";
 import { isEvaluationTaskRunning, getActiveEvaluationRunId, reconcileInterruptedEvaluationRuns } from "@/lib/optimizer/evaluationTasks.js";
+import { resetComboRotation } from "open-sse/services/combo.js";
 import { isModelDisabled } from "@/lib/optimizer/modelIdentity.js";
 import { resolveAnalysisTarget } from "@/lib/optimizer/analysisTarget.js";
 // 共享聚合：供应商账号列表与模型清单，避免与模型工具接口各写一份。
@@ -44,6 +45,12 @@ export async function GET() {
   // 返回聚合数据。
   return NextResponse.json({
     settings: settings.autoOptimizer,
+    // 组合轮换策略属于顶层设置，智能路由基础设置页统一读写。
+    comboRotation: {
+      comboStrategy: settings.comboStrategy || "fallback",
+      comboStickyRoundRobinLimit: settings.comboStickyRoundRobinLimit ?? 0,
+      comboStickyWindowMinutes: settings.comboStickyWindowMinutes ?? 5,
+    },
     // 顶层的容量适配器默认模型配置，Labs tab 用于预览和修改。
     capacityAdapter: settings.capacityAdapter,
     combos: combos.map((combo) => ({ id: combo.id, name: combo.name, kind: combo.kind, models: combo.models, disabledModels: combo.disabledModels, updatedAt: combo.updatedAt })),
@@ -97,21 +104,53 @@ async function normalizeAnalysisModelSave(analysisModel, previousAnalysisModel) 
 export async function PATCH(request) {
   // 解析请求体。
   const body = await request.json();
-  // 只允许更新 autoOptimizer，不能通过此接口修改其他系统设置。
+  // 只允许更新 autoOptimizer 与组合轮换设置，不能通过此接口修改其他系统设置。
   if (!body || typeof body.autoOptimizer !== "object") return NextResponse.json({ error: "缺少 autoOptimizer 配置" }, { status: 400 });
   // 先读旧配置：组合成员已变化时保留保存时的候选链，不因为保存无关设置而静默改链。
   const current = await getSettings();
   // 组合目标先展开成具体模型链；媒体组合与零可用成员直接拒绝。
   const analysis = await normalizeAnalysisModelSave(body.autoOptimizer.analysisModel, current.autoOptimizer?.analysisModel);
   if (!analysis.ok) return NextResponse.json({ error: analysis.error }, { status: 400 });
+  // 组合轮换策略字段（顶层设置）白名单化处理。
+  const updates = { autoOptimizer: { ...body.autoOptimizer, analysisModel: analysis.analysisModel } };
+  const rotation = body.comboRotation && typeof body.comboRotation === "object" ? body.comboRotation : null;
+  let rotationChanged = false;
+  if (rotation) {
+    // 策略只接受三种已知值，非法值回退 fallback。
+    if (typeof rotation.comboStrategy === "string") {
+      updates.comboStrategy = ["fallback", "round-robin", "session-round-robin"].includes(rotation.comboStrategy) ? rotation.comboStrategy : "fallback";
+      rotationChanged = true;
+    }
+    // 会话粘住窗口（分钟）：0 表示仅按空闲 TTL 判定，上限 1440 分钟。
+    if (rotation.comboStickyWindowMinutes !== undefined && Number.isFinite(Number(rotation.comboStickyWindowMinutes))) {
+      updates.comboStickyWindowMinutes = Math.min(1440, Math.max(0, Math.round(Number(rotation.comboStickyWindowMinutes))));
+      rotationChanged = true;
+    }
+    // 会话粘住最大轮次：0 表示不限制。
+    if (rotation.comboStickyRoundRobinLimit !== undefined && Number.isFinite(Number(rotation.comboStickyRoundRobinLimit))) {
+      updates.comboStickyRoundRobinLimit = Math.min(1000, Math.max(0, Math.round(Number(rotation.comboStickyRoundRobinLimit))));
+      rotationChanged = true;
+    }
+  }
   // 更新设置仓库，仓库负责嵌套合并和规范化。
-  const settings = await updateSettings({ autoOptimizer: { ...body.autoOptimizer, analysisModel: analysis.analysisModel } });
+  const settings = await updateSettings(updates);
+  // 轮换设置变化后清空内存游标，下一次请求从新策略开始。
+  if (rotationChanged) resetComboRotation();
   // 立即更新请求侧设置。
   setOptimizerRuntimeSettings(settings.autoOptimizer);
   // 强制刷新动作和评估快照。
   await refreshOptimizerRuntime({ force: true });
   // 返回最新配置；组合已过期时前端沿用既有的“组合已更新”提示。
-  return NextResponse.json({ settings: settings.autoOptimizer, runtime: getOptimizerRuntimeStatus(), analysisOutdated: analysis.outdated === true });
+  return NextResponse.json({
+    settings: settings.autoOptimizer,
+    comboRotation: {
+      comboStrategy: settings.comboStrategy || "fallback",
+      comboStickyRoundRobinLimit: settings.comboStickyRoundRobinLimit ?? 0,
+      comboStickyWindowMinutes: settings.comboStickyWindowMinutes ?? 5,
+    },
+    runtime: getOptimizerRuntimeStatus(),
+    analysisOutdated: analysis.outdated === true,
+  });
 }
 
 // 开发期间清空优化器三张数据库表。

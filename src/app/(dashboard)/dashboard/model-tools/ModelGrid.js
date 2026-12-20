@@ -138,7 +138,7 @@ function GroupHeaderInner({ provider, list, collapsed, toggleGroup, renderGroupH
 }
 
 // 非拖拽版：零 overhead 的纯渲染。
-function GroupedModelGridPlain({ items, emptyText, renderItem, columns = "sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4", gutter = "gap-1.5", groups }) {
+function GroupedModelGridPlain({ items, emptyText, renderItem, columns = "sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4", gutter = "gap-1.5", groups, renderGroupHeader, renderGroupActions, renderGroupSelect, selectRight = false }) {
   // 记录折叠的供应商组。
   const [collapsedProviders, setCollapsedProviders] = useState(() => new Set());
   // 切换单个分组折叠状态。
@@ -169,7 +169,7 @@ function GroupedModelGridPlain({ items, emptyText, renderItem, columns = "sm:gri
         return (
           <div key={provider} data-provider-group={provider}>
             <div className="mb-2 flex items-center gap-2 border-b-2 border-border pb-1.5 text-xs text-text-muted">
-              <GroupHeaderInner provider={provider} list={list} collapsed={collapsed} toggleGroup={toggleGroup} />
+              <GroupHeaderInner provider={provider} list={list} collapsed={collapsed} toggleGroup={toggleGroup} renderGroupHeader={renderGroupHeader} renderGroupActions={renderGroupActions} renderGroupSelect={renderGroupSelect} selectRight={selectRight} />
             </div>
             {collapsed ? null : (
               <div className={`grid grid-cols-1 ${gutter} ${columns}`}>
@@ -183,8 +183,63 @@ function GroupedModelGridPlain({ items, emptyText, renderItem, columns = "sm:gri
   );
 }
 
+// 组间可拖拽的供应商组头行：提成顶层组件，避免拖拽时因父组件重渲染而被重新挂载导致拖拽中断。
+function SortableGroupRow({ provider, list, index, collapsed, toggleGroup, renderGroupHeader, renderGroupActions, renderGroupSelect, selectRight }) {
+  // 绑定组头拖拽能力。
+  const { attributes, listeners, setActivatorNodeRef, transform, transition, isDragging } = useSortable({ id: `provider:${provider}`, data: { type: "provider", provider, index } });
+  // 组合拖拽变换样式。
+  const style = { transform: CSS.Transform.toString(transform), transition, opacity: isDragging ? 0.6 : undefined };
+  // 渲染可拖拽组头。
+  return (
+    <div style={style} className="mb-2 flex items-center gap-2 border-b-2 border-border pb-1.5 text-xs text-text-muted">
+      <span
+        ref={setActivatorNodeRef}
+        {...attributes}
+        {...listeners}
+        role="button"
+        tabIndex={0}
+        aria-label={`${translate("Drag provider")} ${providerDisplayName(provider)}`}
+        style={{ touchAction: "none" }}
+        className="flex size-5 shrink-0 cursor-grab items-center justify-center rounded text-text-muted hover:text-text-main active:cursor-grabbing"
+      >
+        <span className="material-symbols-outlined text-[16px]">drag_indicator</span>
+      </span>
+      <GroupHeaderInner provider={provider} list={list} collapsed={collapsed} toggleGroup={toggleGroup} renderGroupHeader={renderGroupHeader} renderGroupActions={renderGroupActions} renderGroupSelect={renderGroupSelect} selectRight={selectRight} />
+    </div>
+  );
+}
+
+// 组内可拖拽卡片：提成顶层组件，保证 useSortable 身份稳定，拖拽中不会被重挂载。
+function SortableCard({ item, index, renderItem, getItemDndKey }) {
+  // 当前卡片的拖拽 key。
+  const key = getItemDndKey(item);
+  // 绑定卡片拖拽能力。
+  const { attributes, listeners, setActivatorNodeRef, transform, transition, isDragging } = useSortable({ id: `model:${key}`, data: { type: "model", item, index, provider: item.provider || String(item.id).split("/")[0] } });
+  // 组合拖拽变换样式。
+  const style = { transform: CSS.Transform.toString(transform), transition, opacity: isDragging ? 0.75 : undefined };
+  // 渲染带把手的卡片包装。
+  return (
+    <div style={style} className="relative h-full">
+      <span
+        ref={setActivatorNodeRef}
+        {...attributes}
+        {...listeners}
+        role="button"
+        tabIndex={0}
+        aria-label={`${translate("Drag model")} ${key}`}
+        style={{ touchAction: "none" }}
+        onClick={(event) => event.stopPropagation()}
+        className="pointer-events-auto absolute left-1 top-1 z-30 flex size-4 cursor-grab items-center justify-center rounded bg-surface/70 text-text-muted opacity-50 transition hover:opacity-100 active:cursor-grabbing"
+      >
+        <span className="material-symbols-outlined text-[12px]">drag_indicator</span>
+      </span>
+      {renderItem(item)}
+    </div>
+  );
+}
+
 // 开启拖拽版：外层 DndContext + 组间 SortableContext + 每组内层 SortableContext。
-// 所有 @dnd-kit hooks 都在此组件里，eslint 能正确识别顺序稳定。
+// 所有 @dnd-kit hooks 都在顶层子组件里，eslint 能正确识别顺序稳定。
 function GroupedModelGridDnd({ items, emptyText, renderItem, columns = "sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4", gutter = "gap-1.5", renderGroupHeader, renderGroupSelect, renderGroupActions, selectRight = false, groups, getDndItemKey, onReorderGroup, onReorderItems }) {
   // 记录折叠的供应商组。
   const [collapsedProviders, setCollapsedProviders] = useState(() => new Set());
@@ -208,81 +263,67 @@ function GroupedModelGridDnd({ items, emptyText, renderItem, columns = "sm:grid-
   // 生成稳定的拖拽项 key。
   const getItemDndKey = getDndItemKey || ((item) => item.id != null ? String(item.id) : (item.model != null ? String(item.model) : String(item)));
 
-  // 组间可拖拽的供应商组头行：把手在最左侧，不吞折叠按钮/组头点击。
-  function SortableGroupRow({ provider, list, index, collapsed, toggleGroupLocal }) {
-    // 绑定组头拖拽能力。
-    const { attributes, listeners, setActivatorNodeRef, transform, transition, isDragging } = useSortable({ id: `provider:${provider}`, data: { type: "provider", provider, index } });
-    // 组合拖拽变换样式。
-    const style = { transform: CSS.Transform.toString(transform), transition, opacity: isDragging ? 0.6 : undefined };
-    // 渲染可拖拽组头。
-    return (
-      <div style={style} className="mb-2 flex items-center gap-2 border-b-2 border-border pb-1.5 text-xs text-text-muted">
-        <span
-          ref={setActivatorNodeRef}
-          {...attributes}
-          {...listeners}
-          role="button"
-          tabIndex={0}
-          aria-label={`${translate("Drag provider")} ${providerDisplayName(provider)}`}
-          className="flex size-5 shrink-0 cursor-grab items-center justify-center rounded text-text-muted hover:text-text-main active:cursor-grabbing"
-        >
-          <span className="material-symbols-outlined text-[16px]">drag_indicator</span>
-        </span>
-        <GroupHeaderInner provider={provider} list={list} collapsed={collapsed} toggleGroup={toggleGroupLocal} />
-      </div>
-    );
-  }
-
-  // 组内可拖拽卡片：把手绝对定位左上角，默认半透明常驻提示，hover 时全亮。
-  function SortableCard({ item, index }) {
-    // 当前卡片的拖拽 key。
-    const key = getItemDndKey(item);
-    // 绑定卡片拖拽能力。
-    const { attributes, listeners, setActivatorNodeRef, transform, transition, isDragging } = useSortable({ id: `model:${key}`, data: { type: "model", item, index, provider: item.provider || String(item.id).split("/")[0] } });
-    // 组合拖拽变换样式。
-    const style = { transform: CSS.Transform.toString(transform), transition, opacity: isDragging ? 0.75 : undefined };
-    // 渲染带把手的卡片包装。
-    return (
-      <div style={style} className="relative">
-        <span
-          ref={setActivatorNodeRef}
-          {...attributes}
-          {...listeners}
-          role="button"
-          tabIndex={0}
-          aria-label={`${translate("Drag model")} ${key}`}
-          className="pointer-events-auto absolute left-1 top-1 z-10 flex size-4 cursor-grab items-center justify-center rounded bg-surface/70 text-text-muted opacity-50 transition hover:opacity-100 active:cursor-grabbing"
-        >
-          <span className="material-symbols-outlined text-[12px]">drag_indicator</span>
-        </span>
-        {renderItem(item)}
-      </div>
-    );
-  }
-
   // 供应商拖拽 ID 列表。
   const providerDndIds = groups.map(([provider]) => `provider:${provider}`);
-  // 拖拽结束回调：区分组间与组内排序。
+  // 拖拽结束回调：区分组间与组内排序，索引从 groups 重新推导，不依赖 data.current。
   const handleDragEnd = (event) => {
     // 读取激活项与放置目标。
     const { active, over } = event;
     // 无目标或原地释放时忽略。
     if (!over || active.id === over.id) return;
+    // 读取字符串 ID。
+    const activeId = String(active.id);
+    // 读取目标字符串 ID。
+    const overId = String(over.id);
     // 判断激活项是否为供应商组。
-    const activeIsProvider = String(active.id).startsWith("provider:");
+    const activeIsProvider = activeId.startsWith("provider:");
     // 判断目标是否为供应商组。
-    const overIsProvider = String(over.id).startsWith("provider:");
-    // 组间拖拽。
+    const overIsProvider = overId.startsWith("provider:");
+    // 组间拖拽：从 groups 查找真实索引。
     if (activeIsProvider && overIsProvider && onReorderGroup) {
-      // provider:xxx → xxx；data.current.index 由 active 携带（useSortable data）。
-      onReorderGroup({ provider: String(active.id).slice(9), fromIndex: active.data.current?.index ?? -1, toIndex: over.data.current?.index ?? -1 });
+      // 激活的供应商名。
+      const activeProvider = activeId.slice("provider:".length);
+      // 目标供应商名。
+      const overProvider = overId.slice("provider:".length);
+      // 在分组列表中查找起始索引。
+      const fromIndex = groups.findIndex(([provider]) => provider === activeProvider);
+      // 在分组列表中查找目标索引。
+      const toIndex = groups.findIndex(([provider]) => provider === overProvider);
+      // 只处理有效索引。
+      if (fromIndex >= 0 && toIndex >= 0) onReorderGroup({ provider: activeProvider, fromIndex, toIndex });
       // 结束处理。
       return;
     }
-    // 组内拖拽。
+    // 组内拖拽：从 groups 中查找激活卡片所在列表与索引。
     if (!activeIsProvider && !overIsProvider && onReorderItems) {
-      // 回传供应商与起止序号。
-      onReorderItems({ provider: active.data.current?.provider || active.data.current?.item?.provider || "", fromIndex: active.data.current?.index ?? -1, toIndex: over.data.current?.index ?? -1 });
+      // 去掉 model: 前缀得到模型 key。
+      const activeKey = activeId.slice("model:".length);
+      // 目标模型 key。
+      const overKey = overId.slice("model:".length);
+      // 查找激活项所在供应商与索引。
+      let activeProvider = "";
+      // 激活项组内索引。
+      let fromIndex = -1;
+      // 目标项组内索引。
+      let toIndex = -1;
+      // 遍历分组定位索引。
+      for (const [provider, list] of groups) {
+        // 激活项索引。
+        const ai = list.findIndex((item) => getItemDndKey(item) === activeKey);
+        // 目标项索引。
+        const oi = list.findIndex((item) => getItemDndKey(item) === overKey);
+        // 命中激活项所在组。
+        if (ai >= 0) {
+          // 记录供应商。
+          activeProvider = provider;
+          // 记录起始索引。
+          fromIndex = ai;
+        }
+        // 同组内命中目标项。
+        if (ai >= 0 && oi >= 0) toIndex = oi;
+      }
+      // 供应商与索引都有效才回传。
+      if (activeProvider && fromIndex >= 0 && toIndex >= 0) onReorderItems({ provider: activeProvider, fromIndex, toIndex });
     }
   };
 
@@ -303,12 +344,11 @@ function GroupedModelGridDnd({ items, emptyText, renderItem, columns = "sm:grid-
             // 渲染分组容器。
             return (
               <div key={provider} data-provider-group={provider}>
-                {/* @dnd-kit data.current.index 不自动携带，用 index={groupIdx} 手动注入到 data 里；SortableGroupRow 通过 useSortable 的 data prop 覆盖。 */}
-                <SortableGroupRow provider={provider} list={list} collapsed={collapsed} toggleGroupLocal={toggleGroup} index={groupIdx} />
+                <SortableGroupRow provider={provider} list={list} collapsed={collapsed} toggleGroup={toggleGroup} index={groupIdx} renderGroupHeader={renderGroupHeader} renderGroupActions={renderGroupActions} renderGroupSelect={renderGroupSelect} selectRight={selectRight} />
                 {collapsed ? null : (
                   <SortableContext items={modelDndIds} strategy={rectSortingStrategy}>
                     <div className={`grid grid-cols-1 ${gutter} ${columns}`}>
-                      {list.map((item, idx) => (<SortableCard key={getItemDndKey(item)} item={item} index={idx} />))}
+                      {list.map((item, idx) => (<SortableCard key={getItemDndKey(item)} item={item} index={idx} renderItem={renderItem} getItemDndKey={getItemDndKey} />))}
                     </div>
                   </SortableContext>
                 )}

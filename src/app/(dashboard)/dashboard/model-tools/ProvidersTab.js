@@ -1,6 +1,7 @@
 "use client";
 
 // 供应商与可达性页签：屏蔽供应商选择 + 可达性探针操作栏与模型网格。
+import { useState } from "react";
 import CollapsibleCard from "@/shared/components/CollapsibleCard";
 import Badge from "@/shared/components/Badge";
 import Button from "@/shared/components/Button";
@@ -48,6 +49,8 @@ export default function ProvidersTab({
   evaluateAll,
   // 测试不可达模型。
   evaluateUnreachable,
+  // 单独评估一个模型。
+  evaluateSingleModel,
   // 当前后台评估任务。
   evaluationTask,
   // 探针进度。
@@ -58,6 +61,8 @@ export default function ProvidersTab({
   pauseEvaluationTask,
   // 取消评估任务。
   cancelEvaluationTask,
+  // 停止当前任何评估并重置本地状态。
+  stopEvaluation,
   // 最近一次后台评估运行。
   latestBackgroundEvaluationRun,
   // 继续未完成的评估运行。
@@ -106,6 +111,8 @@ export default function ProvidersTab({
   settings,
   // 更新单个模型排序值。
   updateModelSortValue,
+  // 更新供应商排序值。
+  updateProviderOrder,
   // 切换模型手动禁用。
   toggleModelDisabled,
   // 切换免费模型标识（加入/移除 freeModels 数组）。
@@ -113,6 +120,47 @@ export default function ProvidersTab({
   // 手动标记为免费的模型 ID 集合（从 settings.freeModels 读入）。
   freeModels,
 }) {
+  // 供应商排序值输入草稿：key=provider，避免每次输入立即 PATCH。
+  const [providerOrderDraft, setProviderOrderDraft] = useState({});
+  // 模型排序值输入草稿：key=model.id，失焦或回车时统一提交。
+  const [modelSortDraft, setModelSortDraft] = useState({});
+  // 提交单个模型排序值。
+  const commitModelSort = (modelId, rawValue) => {
+    // 清除当前模型草稿。
+    setModelSortDraft((current) => {
+      // 复制草稿。
+      const next = { ...current };
+      // 删除当前模型草稿。
+      delete next[modelId];
+      // 返回新草稿。
+      return next;
+    });
+    // 写入模型排序值。
+    updateModelSortValue(modelId, rawValue);
+  };
+  // 是否正在进行评估（同步或后台），用于显示停止按钮与进度。
+  const evaluatingNow = busy === "evaluate"
+    || busy === "evaluate-single"
+    || busy === "evaluate-all"
+    || busy === "evaluate-unreachable"
+    || busy === "probe-retry"
+    || evaluationTask?.status === "running"
+    || evaluationTask?.status === "starting"
+    || evaluatingIds.length > 0;
+  // 提交单个供应商排序值：空值恢复默认顺序。
+  const commitProviderOrder = (provider, rawValue) => {
+    // 清除草稿，让输入框回到受控状态。
+    setProviderOrderDraft((current) => {
+      // 复制草稿。
+      const next = { ...current };
+      // 删除当前供应商草稿。
+      delete next[provider];
+      // 返回新草稿。
+      return next;
+    });
+    // 写入排序值。
+    updateProviderOrder?.(provider, rawValue);
+  };
   // 渲染两个卡片：屏蔽供应商与可达性探针。
   return (
     <>
@@ -200,53 +248,69 @@ export default function ProvidersTab({
             />
             {translate("Skip rate-limited providers")}
           </label>
-          {/* 组合轮换策略：fallback / round-robin / session-round-robin */}
-          <label className="inline-flex items-center gap-1.5 text-[11px] text-text-muted">
-            <span className="whitespace-nowrap">{translate("Rotation")}:</span>
-            <select
-              aria-label={translate("Combo rotation strategy")}
-              value={settings?.comboStrategy || "fallback"}
-              onChange={(event) => updateSetting("comboStrategy", event.target.value)}
-              className="h-6 rounded border border-border bg-surface px-1.5 text-[11px] text-text-main focus:outline-none focus:ring-1 focus:ring-brand-500/40"
-              title={translate("Controls how combo members are rotated across requests. Fallback = use first member until it fails; Round-robin = rotate every request; Session = sticky within a conversation then rotate.")}
-            >
-              <option value="fallback">{translate("Fallback only")}</option>
-              <option value="round-robin">{translate("Round-robin per request")}</option>
-              <option value="session-round-robin">{translate("Session-sticky, idle window")}</option>
-            </select>
-          </label>
-          <Button className="!border-slate-700 !bg-slate-700 text-white hover:!bg-slate-800" loading={busy === "evaluate"} onClick={evaluate}>
-            {busy === "evaluate" ? translate("Evaluating…") : translate("Evaluate selected models")}
+          {/* 可达性测试操作改为紧凑图标按钮，悬停显示提示文案 */}
+          <Button
+            variant="outline"
+            size="sm"
+            className="bg-surface"
+            loading={busy === "evaluate"}
+            onClick={evaluate}
+            title={translate("Evaluate selected models")}
+            aria-label={translate("Evaluate selected models")}
+          >
+            <span className="material-symbols-outlined text-[18px]">playlist_play</span>
           </Button>
-          <Button variant="outline" className="bg-surface" loading={busy === "evaluate-all"} onClick={evaluateAll} disabled={busy === "evaluate-all"}>
-            {busy === "evaluate-all" ? translate("Probing all…") : translate("Probe all models")}
+          <Button
+            variant="outline"
+            size="sm"
+            className="bg-surface"
+            loading={busy === "evaluate-all"}
+            onClick={evaluateAll}
+            disabled={busy === "evaluate-all"}
+            title={translate("Probe all models")}
+            aria-label={translate("Probe all models")}
+          >
+            <span className="material-symbols-outlined text-[18px]">fact_check</span>
           </Button>
-          {/* 停止评估：仅在评估正在跑时显示；支持暂停（不领新模型）与取消（放弃剩余）两种 */}
-          {(evaluationTask?.status === "running" || evaluationTask?.status === "starting") && (
+          <Button
+            variant="outline"
+            size="sm"
+            className="bg-surface"
+            loading={busy === "evaluate-unreachable"}
+            onClick={evaluateUnreachable}
+            disabled={busy === "evaluate-unreachable"}
+            title={translate("Test unreachable models")}
+            aria-label={translate("Test unreachable models")}
+          >
+            <span className="material-symbols-outlined text-[18px]">healing</span>
+          </Button>
+          {/* 停止评估：任何评估进行中都显示，点击同时中止同步请求并重置“正在评估”状态 */}
+          {evaluatingNow ? (
             <span className="inline-flex items-center gap-1">
-              <Button
-                variant="outline"
-                size="sm"
-                className="border-amber-500/50 bg-amber-500/10 text-amber-600 hover:bg-amber-500/20 dark:text-amber-400"
-                onClick={() => pauseEvaluationTask?.()}
-                title={translate("Pause after the current model finishes")}
-              >
-                {translate("Pause")}
-              </Button>
+              {(evaluationTask?.status === "running" || evaluationTask?.status === "starting") ? (
+                <Button
+                  variant="outline"
+                  size="sm"
+                  className="border-amber-500/50 bg-amber-500/10 text-amber-600 hover:bg-amber-500/20 dark:text-amber-400"
+                  onClick={() => pauseEvaluationTask?.()}
+                  title={translate("Pause after the current model finishes")}
+                  aria-label={translate("Pause")}
+                >
+                  <span className="material-symbols-outlined text-[18px]">pause</span>
+                </Button>
+              ) : null}
               <Button
                 variant="outline"
                 size="sm"
                 className="border-rose-500/50 bg-rose-500/10 text-rose-600 hover:bg-rose-500/20 dark:text-rose-400"
-                onClick={() => cancelEvaluationTask?.()}
-                title={translate("Cancel the remaining evaluation; already-tested models keep their results")}
+                onClick={() => (stopEvaluation ? stopEvaluation() : cancelEvaluationTask?.())}
+                title={translate("Stop evaluation")}
+                aria-label={translate("Stop evaluation")}
               >
-                {translate("Stop")}
+                <span className="material-symbols-outlined text-[18px]">stop</span>
               </Button>
             </span>
-          )}
-          <Button variant="outline" className="bg-surface" loading={busy === "evaluate-unreachable"} onClick={evaluateUnreachable} disabled={busy === "evaluate-unreachable"}>
-            {busy === "evaluate-unreachable" ? translate("Testing…") : translate("Test unreachable models")}
-          </Button>
+          ) : null}
           {(evaluationTask?.status === "running" || evaluationTask?.status === "starting") && probeProgress ? (
             <span className="text-[11px] tabular-nums text-text-muted">
               {translateTemplate("Progress {done}/{total}", { done: probeProgress.done, total: probeProgress.total })}
@@ -260,12 +324,6 @@ export default function ProvidersTab({
             <span className="text-[11px] tabular-nums text-text-muted">
               {translateTemplate("Progress {done}/{total}", { done: probeProgress.done, total: probeProgress.total })}
             </span>
-          ) : null}
-          {evaluationTask?.status === "running" || evaluationTask?.status === "starting" ? (
-            <>
-              <Button size="sm" variant="outline" onClick={() => pauseEvaluationTask()}>{translate("Pause")}</Button>
-              <Button size="sm" variant="ghost" onClick={() => cancelEvaluationTask()}>{translate("Cancel")}</Button>
-            </>
           ) : null}
           {(!evaluationTask || (evaluationTask.status !== "running" && evaluationTask.status !== "starting")) && latestBackgroundEvaluationRun && latestBackgroundEvaluationRun.status !== "running" ? (
             <span className="flex flex-wrap items-center gap-2 text-[11px] text-text-muted">
@@ -336,7 +394,7 @@ export default function ProvidersTab({
         {probeView.hiddenDisabledCount ? (
           <div className="mt-1 flex items-center gap-2 text-[11px] text-text-muted">
             <span>{translateTemplate("Hidden {count} disabled models", { count: probeView.hiddenDisabledCount })}</span>
-            <button type="button" className="text-brand-500 hover:underline disabled:opacity-40" disabled={Boolean(busy)} onClick={resetAllSortValues}>
+            <button type="button" className="text-brand-500 hover:underline disabled:opacity-40" onClick={resetAllSortValues}>
               {translate("Reset all sort values")}
             </button>
             <button type="button" className="text-brand-500 hover:underline" onClick={() => setShowDisabledProbe((current) => !current)}>
@@ -375,14 +433,31 @@ export default function ProvidersTab({
               />
             )}
             renderGroupActions={(provider) => {
-              // 读取当前组排序草稿。
+              // 读取当前组批量模型排序草稿。
               const draft = groupSortDraft[provider] ?? "";
-              // 只有与上游交互的操作（评估/探测/重试）才锁排序输入；
-              // sortValue/save/score 是本地状态，不应妨碍批量排序。
-              const busyProbe = busy === "evaluate" || busy === "evaluate-all" || busy === "probe-retry";
-              // 渲染批量排序输入框与应用/重置按钮。
+              // 供应商排序值：优先草稿，否则读取已保存值。
+              const providerDraft = providerOrderDraft[provider] ?? (settings?.providerOrder?.[provider] ?? "");
+              // 渲染供应商排序值输入 + 批量模型排序输入；评估期间也允许排序，不锁输入。
               return (
                 <span className="inline-flex items-center gap-1 text-[11px]">
+                  <input
+                    type="number"
+                    min="0"
+                    step="1"
+                    data-provider-order={provider}
+                    aria-label={translateTemplate("Provider sort value for {provider}", { provider: providerDisplayName(provider) })}
+                    placeholder={translate("Provider #")}
+                    title={translate("Provider sort value (ascending; smaller numbers rank first)")}
+                    value={providerDraft}
+                    onClick={(event) => event.stopPropagation()}
+                    onChange={(event) => setProviderOrderDraft((current) => ({ ...current, [provider]: event.target.value }))}
+                    onBlur={(event) => commitProviderOrder(provider, event.target.value)}
+                    onKeyDown={(event) => {
+                      // 回车提交并失焦。
+                      if (event.key === "Enter") event.currentTarget.blur();
+                    }}
+                    className="h-6 w-14 rounded border border-border bg-surface px-1.5 text-[11px] tabular-nums text-text-muted placeholder:text-text-muted/60 focus:outline-none focus:ring-1 focus:ring-brand-500/40"
+                  />
                   <input
                     type="number"
                     min="0"
@@ -390,19 +465,18 @@ export default function ProvidersTab({
                     aria-label={translateTemplate("Batch assign sort value for {provider}", { provider: providerDisplayName(provider) })}
                     placeholder={translate("Sort #")}
                     value={draft}
-                    disabled={busyProbe}
                     onChange={(event) => setGroupSortDraft((current) => ({ ...current, [provider]: event.target.value }))}
                     onKeyDown={(event) => {
                       // 回车直接应用当前排序值。
                       if (event.key === "Enter") batchAssignSortToProvider(provider, event.target.value);
                     }}
-                    className="h-6 w-14 rounded border border-border bg-surface px-1.5 text-[11px] tabular-nums text-text-muted placeholder:text-text-muted/60 focus:outline-none focus:ring-1 focus:ring-brand-500/40 disabled:opacity-40"
+                    className="h-6 w-14 rounded border border-border bg-surface px-1.5 text-[11px] tabular-nums text-text-muted placeholder:text-text-muted/60 focus:outline-none focus:ring-1 focus:ring-brand-500/40"
                   />
                   <button
                     type="button"
                     title={translate("Apply this sort value to all models under the provider")}
                     className="h-6 rounded border border-brand-500/40 bg-brand-500/10 px-2 text-[11px] text-brand-600 hover:bg-brand-500/20 disabled:opacity-40 dark:text-brand-300"
-                    disabled={busyProbe || draft === ""}
+                    disabled={draft === ""}
                     onClick={() => {
                       // 写入批量排序值。
                       batchAssignSortToProvider(provider, draft);
@@ -422,8 +496,7 @@ export default function ProvidersTab({
                   <button
                     type="button"
                     title={translate("Clear custom sort for all models under the provider (restore to 100 − composite score)")}
-                    className="h-6 rounded border border-border bg-surface px-2 text-[11px] text-text-muted hover:text-text-main disabled:opacity-40"
-                    disabled={busyProbe}
+                    className="h-6 rounded border border-border bg-surface px-2 text-[11px] text-text-muted hover:text-text-main"
                     onClick={() => batchAssignSortToProvider(provider, null)}
                   >
                     {translate("Reset")}
@@ -456,8 +529,8 @@ export default function ProvidersTab({
               const lineTone = busyMeta?.tone || (severity === "error" ? "red" : severity ? "amber" : null);
               // 排序值默认取 100 减综合评分，可手动覆盖。
               const sortDefault = model.compositeScore == null ? "" : String(Math.max(0, Math.round(100 - model.compositeScore)));
-              // 当前自定义排序值。
-              const sortValueInput = settings?.modelSortValues?.[model.id] ?? "";
+              // 当前自定义排序值：优先本地输入草稿，避免输入过程被 PATCH 回包覆盖。
+              const sortValueInput = modelSortDraft[model.id] ?? (settings?.modelSortValues?.[model.id] ?? "");
               // 展示用模型短名。
               const leaf = modelLeafText(model.id);
               // 延迟。
@@ -483,15 +556,16 @@ export default function ProvidersTab({
                   data-probe-selected={checked || undefined}
                   {...selectionCardProps({
                     selected: checked,
-                    disabled: locked,
+                    // 禁用模型也允许勾选测试；探针通过后会由服务端自动恢复。
+                    disabled: false,
                     label: `${translate("Select")} ${leaf}`,
                     onToggle: () => setSelectedModels((current) => (checked
                       ? current.filter((id) => id !== model.id)
                       : [...new Set([...current, model.id])])),
                   })}
                   style={isAuthorizedCard ? SELECTED_CARD_STYLE : undefined}
-                  className={`relative isolate flex h-full min-h-[76px] min-w-0 cursor-pointer flex-col rounded-lg border bg-surface p-3 shadow-sm transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-500/40 ${locked ? "cursor-not-allowed border-border opacity-70" : isAuthorizedCard ? `overflow-hidden ${SELECTED_CARD_CLASS}` : evaluating ? "border-brand-500/50" : isCheckedOnly ? "border-emerald-500 bg-emerald-50/40 dark:bg-emerald-500/5" : "border-border hover:border-slate-300 dark:hover:border-slate-600"}`}
-                  title={locked ? translate("Manually disabled or not routable; the probe cannot run") : model.id}
+                  className={`relative isolate flex h-full min-h-[76px] min-w-0 cursor-pointer flex-col rounded-lg border bg-surface p-3 pl-5 shadow-sm transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-500/40 ${locked ? "border-border opacity-70" : isAuthorizedCard ? `overflow-hidden ${SELECTED_CARD_CLASS}` : evaluating ? "border-brand-500/50" : isCheckedOnly ? "border-emerald-500 bg-emerald-50/40 dark:bg-emerald-500/5" : "border-border hover:border-slate-300 dark:hover:border-slate-600"}`}
+                  title={locked ? translate("Manually disabled; select and test to restore it") : model.id}
                 >
                   {/* 大字水印：仅 checked 且非 authorized 时显示，与蓝色三角互斥 */}
                   {isCheckedOnly ? <SelectionWatermark selected /> : null}
@@ -499,6 +573,19 @@ export default function ProvidersTab({
                   <SelectionBadge selected={isAuthorizedCard} />
                   <BusyLine tone={lineTone} title={busyMeta ? busynessTooltip(model.busyness) : statusTitle} />
                   <span className="relative z-10 flex min-w-0 items-center gap-2">
+                    {/* 模型勾选框：显式勾选用于批量评估 */}
+                    <input
+                      type="checkbox"
+                      data-probe-checkbox
+                      aria-label={`${translate("Select")} ${leaf}`}
+                      checked={checked}
+                      className="size-3.5 shrink-0 accent-brand-500"
+                      onClick={(event) => event.stopPropagation()}
+                      onKeyDown={(event) => event.stopPropagation()}
+                      onChange={() => setSelectedModels((current) => (checked
+                        ? current.filter((id) => id !== model.id)
+                        : [...new Set([...current, model.id])]))}
+                    />
                     <span className="min-w-0 flex-1 truncate text-sm font-semibold text-text-main" title={model.id}>{leaf}</span>
                     {evaluating ? <span className="inline-flex shrink-0 items-center gap-1 text-[11px] font-medium text-brand-500"><span className="size-1.5 animate-pulse rounded-full bg-brand-500" />{translate("Evaluating")}</span> : null}
                     <span className="shrink-0 text-right">
@@ -542,6 +629,7 @@ export default function ProvidersTab({
                           type="number"
                           min="0"
                           step="1"
+                          data-model-sort={model.id}
                           aria-label={translate("Sort value")}
                           placeholder={sortDefault}
                           value={sortValueInput}
@@ -549,55 +637,89 @@ export default function ProvidersTab({
                           onChange={(event) => {
                             // 阻止卡片选中。
                             event.stopPropagation();
-                            // 更新排序值。
-                            updateModelSortValue(model.id, event.target.value);
+                            // 仅更新本地草稿，失焦或回车再提交。
+                            setModelSortDraft((current) => ({ ...current, [model.id]: event.target.value }));
                           }}
-                          className="h-4 w-7 min-w-0 border-0 bg-transparent p-0 font-mono text-[11px] tabular-nums text-text-muted placeholder:text-text-muted/60 focus:outline-none focus:ring-0 disabled:opacity-50"
+                          onBlur={(event) => commitModelSort(model.id, event.target.value)}
+                          onKeyDown={(event) => {
+                            // 回车提交并失焦。
+                            if (event.key === "Enter") event.currentTarget.blur();
+                          }}
+                          className="h-4 w-7 min-w-0 border-0 bg-transparent p-0 font-mono text-[11px] tabular-nums text-text-muted placeholder:text-text-muted/60 focus:outline-none focus:ring-0"
                         />
                       </span>
                     </span>
-                    {/* 免费模型 toggle：手动标记免费，SWRR 里跳过 quota 维度 */}
-                    {(() => {
-                      // 当前模型是否已标记为免费。
-                      const isFree = Array.isArray(freeModels) && freeModels.includes(model.id);
-                      return (
-                        <button
-                          type="button"
-                          data-probe-free
-                          title={translate("Mark as free model — SWRR skips quota dimension for free models")}
-                          className={`shrink-0 rounded px-1.5 py-0.5 text-[11px] transition ${isFree
-                            ? "border border-emerald-500/40 bg-emerald-500/10 text-emerald-600 hover:bg-emerald-500/20 dark:text-emerald-400"
-                            : "text-text-muted hover:text-emerald-600 dark:hover:text-emerald-400"}`}
-                          onClick={(event) => {
-                            // 阻止卡片选中。
-                            event.preventDefault();
-                            // 阻止事件冒泡。
-                            event.stopPropagation();
-                            // 切换免费标识。
-                            toggleFreeModel(model.id);
-                          }}
-                        >
-                          {isFree ? translate("Free") : translate("Mark Free")}
-                        </button>
-                      );
-                    })()}
-                    {model.notRoutable ? null : (
+                    {/* 操作图标组：单独评估 / 免费标记 / 禁用切换；悬停显示提示文案节省卡片空间 */}
+                    <span className="flex shrink-0 items-center gap-0.5">
+                      {/* 单独评估当前模型 */}
                       <button
                         type="button"
-                        data-probe-disable
-                        className="shrink-0 px-1.5 py-0.5 text-[11px] text-text-muted transition hover:text-text-main"
+                        data-probe-test
+                        title={translate("Test this model")}
+                        aria-label={`${translate("Test this model")} ${leaf}`}
+                        className="inline-flex size-6 items-center justify-center rounded text-text-muted transition hover:bg-brand-500/10 hover:text-brand-500"
                         onClick={(event) => {
                           // 阻止卡片选中。
                           event.preventDefault();
                           // 阻止事件冒泡。
                           event.stopPropagation();
-                          // 切换禁用状态。
-                          toggleModelDisabled(model);
+                          // 单独评估当前模型。
+                          evaluateSingleModel?.(model.id);
                         }}
                       >
-                        {model.disabled ? translate("Enable") : translate("Disable")}
+                        <span className="material-symbols-outlined text-[16px]">{evaluating ? "hourglass_top" : "play_circle"}</span>
                       </button>
-                    )}
+                      {/* 免费模型图标：手动标记免费，SWRR 里跳过 quota 维度 */}
+                      {(() => {
+                        // 当前模型是否已标记为免费。
+                        const isFree = Array.isArray(freeModels) && freeModels.includes(model.id);
+                        return (
+                          <button
+                            type="button"
+                            data-probe-free
+                            data-active={isFree || undefined}
+                            title={isFree ? translate("Free model — click to unmark") : translate("Mark as free model — SWRR skips quota dimension for free models")}
+                            aria-label={isFree ? translate("Free model — click to unmark") : translate("Mark as free model")}
+                            className={`inline-flex size-6 items-center justify-center rounded transition ${isFree
+                              ? "bg-emerald-500/15 text-emerald-600 hover:bg-emerald-500/25 dark:text-emerald-400"
+                              : "text-text-muted hover:bg-emerald-500/10 hover:text-emerald-600 dark:hover:text-emerald-400"}`}
+                            onClick={(event) => {
+                              // 阻止卡片选中。
+                              event.preventDefault();
+                              // 阻止事件冒泡。
+                              event.stopPropagation();
+                              // 切换免费标识。
+                              toggleFreeModel(model.id);
+                            }}
+                          >
+                            <span className="material-symbols-outlined text-[16px]">workspace_premium</span>
+                          </button>
+                        );
+                      })()}
+                      {/* 禁用/启用切换图标：不可路由但已禁用时也显示启用入口以支持恢复 */}
+                      {model.notRoutable && !model.disabled ? null : (
+                        <button
+                          type="button"
+                          data-probe-disable
+                          data-active={model.disabled || undefined}
+                          title={model.disabled ? translate("Model disabled — click to enable") : translate("Disable model")}
+                          aria-label={model.disabled ? translate("Enable model") : translate("Disable model")}
+                          className={`inline-flex size-6 items-center justify-center rounded transition ${model.disabled
+                            ? "bg-rose-500/15 text-rose-600 hover:bg-rose-500/25 dark:text-rose-400"
+                            : "text-text-muted hover:bg-rose-500/10 hover:text-rose-600 dark:hover:text-rose-400"}`}
+                          onClick={(event) => {
+                            // 阻止卡片选中。
+                            event.preventDefault();
+                            // 阻止事件冒泡。
+                            event.stopPropagation();
+                            // 切换禁用状态。
+                            toggleModelDisabled(model);
+                          }}
+                        >
+                          <span className="material-symbols-outlined text-[16px]">{model.disabled ? "check_circle" : "block"}</span>
+                        </button>
+                      )}
+                    </span>
                   </span>
                 </div>
               );

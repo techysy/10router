@@ -109,6 +109,8 @@ export default function ModelToolsClient() {
   const loadAbortRef = useRef(null);
   const mountedRef = useRef(true);
   const restoredEvaluationRunRef = useRef(null);
+  // 同步评估的中止控制器：停止按钮会 abort 当前批次请求。
+  const syncAbortRef = useRef(null);
   const addNotification = useNotificationStore((state) => state.addNotification);
 
   const notify = useCallback((type, message, title) => {
@@ -158,6 +160,17 @@ export default function ModelToolsClient() {
         setLoadError("");
         setSettings((current) => current ?? payload.settings);
         setSavedSettings((current) => current ?? payload.settings);
+        // 服务端已返回最新禁用状态时，清理本地乐观禁用集合里已被恢复的模型。
+        setLocallyDisabled((current) => {
+          // 本地没有记录时无需处理。
+          if (!current.size) return current;
+          // 统计服务端当前仍标记禁用的模型。
+          const serverDisabled = new Set((payload.models || []).filter((model) => model.disabled).map((model) => model.id));
+          // 仅保留服务端仍禁用的项，探针通过自动恢复的模型因此立即解除本地禁用。
+          const next = new Set([...current].filter((id) => serverDisabled.has(id)));
+          // 内容未变化时复用原集合，避免多余渲染。
+          return next.size === current.size ? current : next;
+        });
         return payload;
       })
       .catch((error) => {
@@ -561,24 +574,39 @@ export default function ModelToolsClient() {
   }, []);
   const removeProbeError = (id) => setProbeErrors((current) => current.filter((entry) => entry.id !== id));
 
-  // 同步分批评估。
-  const runSyncEvaluation = async (models, { busyKey, errorCode }) => {
+  // 同步分批评估；includeDisabled 为真时允许探测已禁用模型并在通过后自动恢复。
+  const runSyncEvaluation = async (models, { busyKey, errorCode, includeDisabled = false }) => {
+    // 同一时间只允许一个评估，避免 busy/评估中状态互相覆盖；先停止再重新发起。
+    if (syncAbortRef.current || evaluationTask?.status === "running" || evaluationTask?.status === "starting") {
+      notify("warning", translate("An evaluation is already running"), translate("Cannot start the evaluation"));
+      return;
+    }
     const batches = splitEvaluationBatches(models);
     let done = 0;
     let skipped = 0;
     let failedBatches = 0;
     const failedModels = new Set();
+    // 创建中止控制器，停止按钮通过它打断当前批次请求。
+    const controller = new AbortController();
+    // 记录当前同步控制器供停止按钮读取。
+    syncAbortRef.current = controller;
     setBusy(busyKey);
     setProbeProgress(batches.length > 1 ? { done: 0, total: models.length } : null);
     try {
       for (const batch of batches) {
+        // 用户已点击停止时不再发起后续批次。
+        if (controller.signal.aborted) break;
         setEvaluatingIds(batch);
         try {
           const payload = await request("/api/optimizer/evaluate", {
             method: "POST",
+            // 停止按钮 abort 时立即中断 fetch。
+            signal: controller.signal,
             body: JSON.stringify({
               models: batch,
               maxModels: batch.length,
+              // 探针页允许测试禁用模型并在通过后恢复。
+              includeDisabled,
               // 跳过当前处于限流冷却中的供应商模型。
               skipCooldownProviders,
             }),
@@ -588,10 +616,12 @@ export default function ModelToolsClient() {
             if (result?.capability === "text" && result.status && result.status !== "pass") failedModels.add(result.model);
           }
           // 预算/熔断提前停止时明确标注原因，避免界面只显示“完成”却漏测了模型。
-          if (payload.stoppedReason) {
+          if (payload.stoppedReason && payload.stoppedReason !== "aborted") {
             addProbeError({ code: payload.stoppedReason, message: stoppedReasonLabel(payload.stoppedReason), models: [] });
           }
         } catch (error) {
+          // 用户主动停止导致的中止不算批次失败。
+          if (error?.name === "AbortError" || controller.signal.aborted) break;
           failedBatches += 1;
           addProbeError({ code: errorCode, message: error.message, models: batch });
         }
@@ -599,40 +629,63 @@ export default function ModelToolsClient() {
         setProbeProgress({ done, total: models.length });
       }
       await load({ silent: true });
-      const summary = `${translate("Evaluation complete")}: ${translateTemplate("Probed {probed}, skipped {skipped}, failed {failed}", { probed: done, skipped, failed: failedModels.size })}${failedBatches ? `, ${translate("failed batches")}: ${failedBatches}` : ""}`;
-      notify(failedModels.size || failedBatches ? "warning" : "success", summary);
+      // 被停止时只提示已取消，不给出“评估完成”的错误结论。
+      if (controller.signal.aborted) {
+        notify("info", translate("Evaluation cancelled"));
+      } else {
+        const summary = `${translate("Evaluation complete")}: ${translateTemplate("Probed {probed}, skipped {skipped}, failed {failed}", { probed: done, skipped, failed: failedModels.size })}${failedBatches ? `, ${translate("failed batches")}: ${failedBatches}` : ""}`;
+        notify(failedModels.size || failedBatches ? "warning" : "success", summary);
+      }
     } finally {
+      // 仅清理自己持有的控制器。
+      if (syncAbortRef.current === controller) syncAbortRef.current = null;
       setBusy("");
       setProbeProgress(null);
       setEvaluatingIds([]);
     }
   };
 
-  // 评估所选模型。
+  // 评估所选模型；已禁用模型也允许勾选测试，通过后自动恢复。
   const evaluate = async () => {
-    const enabledIds = new Set((data?.models || []).filter((model) => !model.disabled && !locallyDisabled.has(model.id)).map((model) => model.id));
-    const runnableModels = selectedModels.filter((id) => enabledIds.has(id));
+    // 所有可评估目录模型（包含已禁用模型）。
+    const catalogIds = new Set((data?.models || []).map((model) => model.id));
+    // 过滤出目录内选中的模型。
+    const runnableModels = selectedModels.filter((id) => catalogIds.has(id));
     if (!runnableModels.length) {
-      notify("error", translate("Select at least one enabled model first"), translate("Cannot start the evaluation"));
+      notify("error", translate("Select at least one model first"), translate("Cannot start the evaluation"));
       return;
     }
+    // 是否存在已禁用模型（服务端或本地标记）。
+    const includesDisabled = runnableModels.some((id) => locallyDisabled.has(id) || (data?.models || []).some((model) => model.id === id && model.disabled));
     const confirmed = await askConfirm({
       title: translate("Evaluate selected models"),
       message: `${translate("Will test")} ${runnableModels.length} ${translate("models; each runs one lightweight text request and consumes real model usage. Continue?")}`,
       confirmText: translate("Evaluate selected models"),
     });
     if (!confirmed) return;
-    await runSyncEvaluation(runnableModels, { busyKey: "evaluate", errorCode: "evaluate_failed" });
+    await runSyncEvaluation(runnableModels, { busyKey: "evaluate", errorCode: "evaluate_failed", includeDisabled: includesDisabled });
+  };
+
+  // 单独评估一个模型；用于卡片上的评估图标。
+  const evaluateSingleModel = async (modelId) => {
+    // 模型 ID 为空时直接返回。
+    if (!modelId) return;
+    // 单个模型直接走同步评估，不弹确认框。
+    await runSyncEvaluation([modelId], { busyKey: "evaluate-single", errorCode: "evaluate_single", includeDisabled: true });
   };
 
   // 全部探测：启动服务端后台任务。
   const evaluateAll = async () => {
-    const enabledModels = (data?.models || []).filter((model) => !model.disabled && !locallyDisabled.has(model.id));
-    const enabledIds = enabledModels.map((model) => model.id);
+    // 默认只探测可用模型；显示禁用模型时一并探测，便于批量恢复。
+    const selectableModels = (data?.models || []).filter((model) => !locallyDisabled.has(model.id) && (showDisabledProbe || !model.disabled));
+    // 目标模型 ID 列表。
+    const enabledIds = selectableModels.map((model) => model.id);
     if (!enabledIds.length) {
       notify("error", translate("Select at least one enabled model first"), translate("Cannot start the evaluation"));
       return;
     }
+    // 是否包含禁用模型。
+    const includesDisabled = selectableModels.some((model) => model.disabled);
     const latestByModel = latestTextAssessments(data?.assessments);
     const isFresh = (modelId) => {
       const assessment = latestByModel.get(modelId);
@@ -668,6 +721,8 @@ export default function ModelToolsClient() {
           maxModels: targets.length,
           concurrency,
           retries: 1,
+          // 探针页显示禁用模型时允许一并探测并在通过后恢复。
+          includeDisabled: includesDisabled,
           // 跳过当前处于限流冷却中的供应商模型。
           skipCooldownProviders,
         }),
@@ -718,6 +773,38 @@ export default function ModelToolsClient() {
     } catch (error) {
       addProbeError({ code: "cancel_failed", message: error.message, models: [] });
     }
+  };
+
+  // 停止当前任何评估（后台任务或同步批次），并立即重置本地评估状态。
+  const stopEvaluation = async () => {
+    // 先标记用户已请求停止，防止同步请求返回后继续提示完成。
+    const controller = syncAbortRef.current;
+    // 尝试取消服务端活动 run：后台任务有 runId，同步任务通过查询接口获取。
+    let runId = evaluationTask?.runId || runtime.evaluationRunId || null;
+    try {
+      if (!runId) {
+        // 同步评估没有本地 runId，查询服务端当前活动 run。
+        const info = await request("/api/optimizer/evaluate").catch(() => null);
+        runId = info?.runId || null;
+      }
+      if (runId) {
+        // 调用取消接口中止后台或同步探针。
+        await request(`/api/optimizer/runs/${encodeURIComponent(runId)}/cancel`, { method: "POST" });
+      }
+    } catch (error) {
+      // 取消请求失败仍继续清理本地状态。
+      addProbeError({ code: "cancel_failed", message: error.message, models: [] });
+    }
+    // 中止前端同步请求。
+    controller?.abort();
+    // 立即清空评估相关本地状态，修复“一直正在评估”的脏状态。
+    setBusy("");
+    setProbeProgress(null);
+    setEvaluatingIds([]);
+    setEvaluationTask(null);
+    notify("info", translate("Evaluation cancelled"));
+    // 刷新卡片获取服务端已写入的部分结果。
+    await load({ silent: true });
   };
 
   // 继续未完成评估。
@@ -829,7 +916,8 @@ export default function ModelToolsClient() {
   const toggleModelDisabled = async (model) => {
     const providerAlias = model.provider || model.id.split("/")[0];
     const leafName = model.leafName || modelLeafText(model.id);
-    const shouldEnable = Boolean(model.disabled) && !model.notRoutable;
+    // 已禁用的模型（含不可路由项）都允许恢复启用。
+    const shouldEnable = Boolean(model.disabled);
     try {
       if (shouldEnable) {
         await request(`/api/models/disabled?providerAlias=${encodeURIComponent(providerAlias)}&id=${encodeURIComponent(leafName)}`, { method: "DELETE" });
@@ -852,7 +940,7 @@ export default function ModelToolsClient() {
 
   // 切换免费模型标识：加入/移除 settings.autoOptimizer.freeModels 数组。
   // 免费模型在 SWRR 权重计算里跳过 quota 维度（额度永远充足）。
-  const toggleFreeModel = async (modelId) => {
+  const toggleFreeModel = (modelId) => {
     // 读取当前免费模型列表，兼容旧数据非数组情况。
     const current = Array.isArray(settings?.freeModels) ? [...settings.freeModels] : [];
     // 判断当前是否已标记为免费。
@@ -861,28 +949,28 @@ export default function ModelToolsClient() {
     const nextFreeModels = isFree
       ? current.filter((id) => id !== modelId)
       : [...current, modelId];
-    // 标记忙碌状态。
-    setBusy("sortValue");
+    // 先乐观更新按钮状态，点击后立即反馈颜色与图标变化。
+    setSettings((prev) => ({ ...prev, freeModels: nextFreeModels }));
     // 提交 PATCH 保存免费模型数组。
-    request("/api/model-tools", { method: "PATCH", body: JSON.stringify({ autoOptimizer: { freeModels: nextFreeModels } }) })
-      // 成功时同步本地设置与快照。
+    return request("/api/model-tools", { method: "PATCH", body: JSON.stringify({ autoOptimizer: { freeModels: nextFreeModels } }) })
+      // 成功时以服务端规范化结果为准。
       .then((payload) => {
-        // 合并服务端返回的免费模型列表。
-        setSettings((prev) => ({ ...prev, freeModels: payload.settings.freeModels }));
+        // 读取服务端返回的免费模型列表，缺失时回退本次结果。
+        const saved = Array.isArray(payload?.settings?.freeModels) ? payload.settings.freeModels : nextFreeModels;
+        // 同步本地设置草稿。
+        setSettings((prev) => ({ ...prev, freeModels: saved }));
         // 同步已保存快照。
-        setSavedSettings((prev) => ({ ...prev, freeModels: payload.settings.freeModels }));
+        setSavedSettings((prev) => ({ ...prev, freeModels: saved }));
         // 通知用户操作结果。
         notify("success", isFree ? translate("Removed from free tier") : translate("Marked as free"));
       })
-      // 失败时恢复本地状态并提示。
+      // 失败时恢复原免费列表并提示。
       .catch((error) => {
-        // 恢复失败状态。
+        // 回滚乐观更新。
         setSettings((prev) => ({ ...prev, freeModels: current }));
         // 通知用户。
         notify("error", error.message, translate("Operation failed"));
-      })
-      // 无论成功失败清理忙碌状态。
-      .finally(() => setBusy(""));
+      });
   };
 
   // 更新单个模型的排序值并即时保存到服务端；空值表示恢复默认（100 减综合评分）。
@@ -896,9 +984,7 @@ export default function ModelToolsClient() {
       const num = Number(rawValue);
       if (Number.isFinite(num)) nextMap[modelId] = Math.max(0, Math.round(num));
     }
-    // 标记忙碌状态。
-    setBusy("sortValue");
-    // 提交 PATCH 并链式处理结果。
+    // 排序保存不占用评估的 busy 状态，评估进行中也能正常排序。
     request("/api/model-tools", { method: "PATCH", body: JSON.stringify({ autoOptimizer: { modelSortValues: nextMap } }) })
       // 成功时同步本地设置并通知。
       .then((payload) => {
@@ -912,9 +998,7 @@ export default function ModelToolsClient() {
         return load({ silent: true });
       })
       // 失败时提示错误。
-      .catch((error) => notify("error", error.message, translate("Save failed")))
-      // 无论结果如何都清除忙碌状态。
-      .finally(() => setBusy(""));
+      .catch((error) => notify("error", error.message, translate("Save failed")));
   };
 
   // 批量为某供应商下所有模型赋同一个排序值；value 为 null/undefined 时移除这批模型的自定义排序（恢复 100-score 默认）。
@@ -940,7 +1024,6 @@ export default function ModelToolsClient() {
       const normalized = Math.max(0, Math.round(num));
       for (const model of providerModels) nextMap[model.id] = normalized;
     }
-    setBusy("sortValue");
     request("/api/model-tools", { method: "PATCH", body: JSON.stringify({ autoOptimizer: { modelSortValues: nextMap } }) })
       .then((payload) => {
         setSettings((current) => ({ ...current, modelSortValues: payload.settings.modelSortValues }));
@@ -956,8 +1039,7 @@ export default function ModelToolsClient() {
         notify("success", msg);
         return load({ silent: true });
       })
-      .catch((error) => notify("error", error.message, translate("Save failed")))
-      .finally(() => setBusy(""));
+      .catch((error) => notify("error", error.message, translate("Save failed")));
   };
 
   // 更新单个供应商的排序值并 PATCH 持久化。
@@ -970,7 +1052,6 @@ export default function ModelToolsClient() {
       const num = Number(rawValue);
       if (Number.isFinite(num)) nextMap[provider] = Math.max(0, Math.round(num));
     }
-    setBusy("sortValue");
     request("/api/model-tools", { method: "PATCH", body: JSON.stringify({ autoOptimizer: { providerOrder: nextMap } }) })
       .then((payload) => {
         setSettings((current) => ({ ...current, providerOrder: payload.settings.providerOrder }));
@@ -978,13 +1059,11 @@ export default function ModelToolsClient() {
         notify("success", translate("Provider order saved"));
         return load({ silent: true });
       })
-      .catch((error) => notify("error", error.message, translate("Save failed")))
-      .finally(() => setBusy(""));
+      .catch((error) => notify("error", error.message, translate("Save failed")));
   };
 
   // 批量更新供应商排序值映射（组间拖拽后自动重建 providerOrder 用 0/10/20... 步长赋值）。
   const updateProviderOrderBatch = (nextMap) => {
-    setBusy("sortValue");
     request("/api/model-tools", { method: "PATCH", body: JSON.stringify({ autoOptimizer: { providerOrder: nextMap } }) })
       .then((payload) => {
         setSettings((current) => ({ ...current, providerOrder: payload.settings.providerOrder }));
@@ -992,13 +1071,11 @@ export default function ModelToolsClient() {
         notify("success", translate("Provider order saved"));
         return load({ silent: true });
       })
-      .catch((error) => notify("error", error.message, translate("Save failed")))
-      .finally(() => setBusy(""));
+      .catch((error) => notify("error", error.message, translate("Save failed")));
   };
 
   // 一键重置所有模型排序值 + 供应商排序值；恢复默认排序（组间字典序 + 组内按综合评分）。
   const resetAllSortValues = () => {
-    setBusy("sortValue");
     request("/api/model-tools", { method: "PATCH", body: JSON.stringify({ autoOptimizer: { modelSortValues: {}, providerOrder: {} } }) })
       .then((payload) => {
         setSettings((current) => ({ ...current, modelSortValues: payload.settings.modelSortValues, providerOrder: payload.settings.providerOrder }));
@@ -1006,8 +1083,7 @@ export default function ModelToolsClient() {
         notify("success", translate("All sort values reset to defaults"));
         return load({ silent: true });
       })
-      .catch((error) => notify("error", error.message, translate("Save failed")))
-      .finally(() => setBusy(""));
+      .catch((error) => notify("error", error.message, translate("Save failed")));
   };
 
   // 组间拖拽后持久化：按 sortedProbeCards 当前 provider 顺序重建 providerOrder，把拖拽的 provider 从 fromIndex 移到 toIndex，步长 10。
@@ -1033,7 +1109,6 @@ export default function ModelToolsClient() {
     const moved = arrayMove(providerItems, fromIndex, toIndex);
     const nextMap = { ...currentMap };
     moved.forEach((item, idx) => { nextMap[item.id] = idx * 10; });
-    setBusy("sortValue");
     request("/api/model-tools", { method: "PATCH", body: JSON.stringify({ autoOptimizer: { modelSortValues: nextMap } }) })
       .then((payload) => {
         setSettings((current) => ({ ...current, modelSortValues: payload.settings.modelSortValues }));
@@ -1041,8 +1116,7 @@ export default function ModelToolsClient() {
         notify("success", translate("Sort value saved"));
         return load({ silent: true });
       })
-      .catch((error) => notify("error", error.message, translate("Save failed")))
-      .finally(() => setBusy(""));
+      .catch((error) => notify("error", error.message, translate("Save failed")));
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [settings?.modelSortValues, sortedProbeCards]);
 
@@ -1234,12 +1308,22 @@ export default function ModelToolsClient() {
     load({ silent: true }).finally(() => setLoading(false));
   };
 
-  // 从 runtime 恢复后台评估任务。
+  // 从 runtime 恢复后台评估任务；只恢复仍在运行的 run，完成/中断的旧 run 不再显示“正在评估”。
   useEffect(() => {
     const runId = runtime.evaluationRunId;
     if (!runId || restoredEvaluationRunRef.current === runId) return;
-    restoredEvaluationRunRef.current = runId;
     const run = runs.find((item) => item.id === runId);
+    // run 列表还没刷新到该记录时等待下一轮，不提前标记已恢复。
+    if (!run) return;
+    restoredEvaluationRunRef.current = runId;
+    // 仅 running 状态才恢复进度与忙碌态。
+    if (run.status !== "running") {
+      setEvaluationTask(null);
+      setProbeProgress(null);
+      setEvaluatingIds([]);
+      setBusy((current) => (current === "evaluate-all" ? "" : current));
+      return;
+    }
     const task = evaluationTaskFromRun(run) || { runId, status: "running", total: 0, done: 0, succeeded: 0, failed: 0, currentModel: null, pending: [] };
     setEvaluationTask(task);
     setProbeProgress({ done: task.done, total: task.total });
@@ -1247,6 +1331,20 @@ export default function ModelToolsClient() {
     setBusy((current) => current || "evaluate-all");
     setActiveView("providers");
   }, [runtime.evaluationRunId, runs]);
+
+  // 清理脏的“正在评估”状态：没有任何评估任务在跑时，强制清空 evaluatingIds。
+  useEffect(() => {
+    // 判断当前是否处于评估活跃期。
+    const active = evaluationTask?.status === "running"
+      || evaluationTask?.status === "starting"
+      || busy === "evaluate"
+      || busy === "evaluate-single"
+      || busy === "evaluate-all"
+      || busy === "evaluate-unreachable"
+      || busy === "probe-retry";
+    // 不活跃但仍残留评估中的模型时清理。
+    if (!active && evaluatingIds.length) setEvaluatingIds([]);
+  }, [busy, evaluationTask?.status, evaluatingIds.length]);
 
   // 轮询后台评估运行。
   useEffect(() => {
@@ -1435,11 +1533,13 @@ export default function ModelToolsClient() {
           evaluate={evaluate}
           evaluateAll={evaluateAll}
           evaluateUnreachable={evaluateUnreachable}
+          evaluateSingleModel={evaluateSingleModel}
           evaluationTask={evaluationTask}
           probeProgress={probeProgress}
           evaluatingIds={evaluatingIds}
           pauseEvaluationTask={pauseEvaluationTask}
           cancelEvaluationTask={cancelEvaluationTask}
+          stopEvaluation={stopEvaluation}
           latestBackgroundEvaluationRun={latestBackgroundEvaluationRun}
           resumeEvaluationRun={resumeEvaluationRun}
           probeErrors={probeErrors}
@@ -1464,6 +1564,7 @@ export default function ModelToolsClient() {
           openScoreEditor={openScoreEditor}
           settings={settings}
           updateModelSortValue={updateModelSortValue}
+          updateProviderOrder={updateProviderOrder}
           toggleModelDisabled={toggleModelDisabled}
           toggleFreeModel={toggleFreeModel}
           freeModels={settings?.freeModels || []}

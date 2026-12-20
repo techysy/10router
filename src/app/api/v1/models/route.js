@@ -402,6 +402,8 @@ export async function buildModelsList(kindFilter, options = {}) {
   // 10router instance's fetchCompatibleModelIds — skip dynamic fetch to break
   // cross-instance recursive loops.
   const skipDynamicFetch = options.skipDynamicFetch === true;
+  // 可达性探针需要测试已手动禁用的模型以支持恢复：显式 includeDisabled 时不过滤禁用项。
+  const includeDisabled = options.includeDisabled === true;
   let connections = [];
   // Distinguish "DB healthy but with no connections" from "DB unavailable".
   // `getProviderConnections()` returns [] for a healthy DB with no provider
@@ -487,7 +489,8 @@ export async function buildModelsList(kindFilter, options = {}) {
   } catch (e) {
     console.log("Could not fetch disabled models");
   }
-  const isDisabled = (alias, modelId) => Array.isArray(disabledByAlias[alias]) && disabledByAlias[alias].includes(modelId);
+  // 显式要求包含禁用模型时，统一返回 false，让禁用模型仍出现在目录中。
+  const isDisabled = (alias, modelId) => !includeDisabled && Array.isArray(disabledByAlias[alias]) && disabledByAlias[alias].includes(modelId);
 
   const activeConnectionByProvider = new Map();
   for (const conn of connections) {

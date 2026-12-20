@@ -383,6 +383,10 @@ export default function OptimizerClient() {
   const [settings, setSettings] = useState(null);
   // 最近一次保存的设置，用于未保存变更检测和还原。
   const [savedSettings, setSavedSettings] = useState(null);
+  // 组合轮换策略草稿（顶层设置，基础设置页统一读写）。
+  const [rotation, setRotation] = useState(null);
+  // 最近一次保存的组合轮换策略。
+  const [savedRotation, setSavedRotation] = useState(null);
   // 首次加载状态。
   const [loading, setLoading] = useState(true);
   // 当前忙碌操作标识，避免同一操作重复提交。
@@ -470,6 +474,15 @@ export default function OptimizerClient() {
           : payload.settings;
         setSettings((current) => current ?? normalizedPayloadSettings);
         setSavedSettings((current) => current ?? normalizedPayloadSettings);
+        // 首次加载时填入组合轮换策略；后续刷新不覆盖用户正在编辑的草稿。
+        const normalizedRotation = {
+          comboStrategy: payload.comboRotation?.comboStrategy || "fallback",
+          comboStickyWindowMinutes: payload.comboRotation?.comboStickyWindowMinutes ?? 5,
+          comboStickyRoundRobinLimit: payload.comboRotation?.comboStickyRoundRobinLimit ?? 0,
+        };
+        // 写入草稿与保存基线。
+        setRotation((current) => current ?? normalizedRotation);
+        setSavedRotation((current) => current ?? normalizedRotation);
         return payload;
       })
       .catch((error) => {
@@ -547,10 +560,11 @@ export default function OptimizerClient() {
       .catch(() => null);
   }, []);
 
-  // 是否存在未保存的设置变更。
+  // 是否存在未保存的设置变更（组合轮换策略也计入）。
   const dirty = useMemo(
-    () => !!settings && !!savedSettings && JSON.stringify(settings) !== JSON.stringify(savedSettings),
-    [settings, savedSettings],
+    () => (!!settings && !!savedSettings && JSON.stringify(settings) !== JSON.stringify(savedSettings))
+      || (!!rotation && !!savedRotation && JSON.stringify(rotation) !== JSON.stringify(savedRotation)),
+    [settings, savedSettings, rotation, savedRotation],
   );
 
   // 保存全部优化器设置；patch 用于总开关这类需要立即持久化的单字段切换。
@@ -559,15 +573,21 @@ export default function OptimizerClient() {
     if (busy === "save") return;
     // 记录本次提交的快照，用于识别请求期间是否又产生了新编辑。
     const submittedSettings = patch ? { ...settings, ...patch } : settings;
+    // 记录本次提交的轮换策略快照。
+    const submittedRotation = rotation;
     // 带补丁时先乐观更新草稿，开关状态立即可见。
     if (patch) setSettings(submittedSettings);
     setBusy("save");
-    request("/api/optimizer", { method: "PATCH", body: JSON.stringify({ autoOptimizer: submittedSettings }) })
+    request("/api/optimizer", { method: "PATCH", body: JSON.stringify({ autoOptimizer: submittedSettings, comboRotation: submittedRotation }) })
       .then((payload) => {
         // 基线始终更新为服务端已保存配置。
         setSavedSettings(payload.settings);
         // 请求期间若继续编辑，保留较新的草稿；否则用规范化后的服务端设置替换。
         setSettings((current) => JSON.stringify(current) === JSON.stringify(submittedSettings) ? payload.settings : current);
+        // 同步轮换策略的已保存基线。
+        setSavedRotation(payload.comboRotation || submittedRotation);
+        // 请求期间若未继续编辑轮换策略，用规范化结果替换。
+        setRotation((current) => JSON.stringify(current) === JSON.stringify(submittedRotation) ? (payload.comboRotation || current) : current);
         notify("success", translate("Optimizer settings saved and applied"), translate("Saved"));
         return load({ silent: true });
       })
@@ -585,7 +605,14 @@ export default function OptimizerClient() {
   const discardChanges = () => {
     if (!savedSettings) return;
     setSettings(savedSettings);
+    // 同步还原轮换策略草稿。
+    if (savedRotation) setRotation(savedRotation);
     notify("info", translate("Unsaved changes reverted"));
+  };
+
+  // 修改组合轮换策略字段。
+  const updateRotation = (key, value) => {
+    setRotation((current) => ({ ...(current || {}), [key]: value }));
   };
 
   // 修改单个设置字段。
@@ -820,6 +847,52 @@ export default function OptimizerClient() {
         <OptimizerLogView />
       ) : activeTab === "general" ? (
         <div className="space-y-5">
+          {/* ===== Card 0: 组合轮换策略（基础设置） ===== */}
+          <CollapsibleCard
+            translate={translate}
+            title={translate("Combo Rotation")}
+            icon="sync_alt"
+            description={translate("Controls how combo members are rotated across requests. Fallback uses the first member until it fails; round-robin spreads requests evenly; session-sticky keeps a conversation on the same member until it stays idle.")}
+            summary={`${translate("Rotation")}: ${translate(rotation?.comboStrategy === "round-robin" ? "Round-robin per request" : rotation?.comboStrategy === "session-round-robin" ? "Session-sticky, idle window" : "Fallback only")}`}
+          >
+            <div className="grid gap-3 sm:grid-cols-2">
+              <Field label={translate("Combo rotation strategy")} hint={translate("Defaults to fallback so existing combos keep their original behavior.")}>
+                <select
+                  aria-label={translate("Combo rotation strategy")}
+                  className={inputClassName}
+                  value={rotation?.comboStrategy || "fallback"}
+                  onChange={(event) => updateRotation("comboStrategy", event.target.value)}
+                >
+                  <option value="fallback">{translate("Fallback only")}</option>
+                  <option value="round-robin">{translate("Round-robin per request")}</option>
+                  <option value="session-round-robin">{translate("Session-sticky, idle window")}</option>
+                </select>
+              </Field>
+              <Field label={translate("Session idle window (minutes)")} hint={translate("Only used by session-sticky rotation; 0 disables the idle timeout.")}>
+                <input
+                  type="number"
+                  min="0"
+                  max="1440"
+                  step="1"
+                  className={inputClassName}
+                  value={rotation?.comboStickyWindowMinutes ?? 5}
+                  onChange={(event) => updateRotation("comboStickyWindowMinutes", Number(event.target.value))}
+                />
+              </Field>
+              <Field label={translate("Session sticky round-robin limit")} hint={translate("Maximum consecutive requests kept on one member per session; 0 means unlimited.")}>
+                <input
+                  type="number"
+                  min="0"
+                  max="1000"
+                  step="1"
+                  className={inputClassName}
+                  value={rotation?.comboStickyRoundRobinLimit ?? 0}
+                  onChange={(event) => updateRotation("comboStickyRoundRobinLimit", Number(event.target.value))}
+                />
+              </Field>
+            </div>
+          </CollapsibleCard>
+
           {/* ===== Card 1: 历史分析（手动触发，产出规则引擎的 error_signature 规则） ===== */}
           <CollapsibleCard
             translate={translate}

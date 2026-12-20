@@ -373,6 +373,43 @@ describe("combo 准入挂点", () => {
     expect(tried).toEqual(["p/a"]);
   });
 
+  it("optimizeCandidates 的 fail-open 标记端到端传递到 combo 并跳过准入拦截", async () => {
+    // 用带 limitProfiles 的设置初始化解析器：p rpm=1。
+    setOptimizerRuntimeSettings(baseSettings({
+      p: { limits: [{ type: "rate", metric: "rpm", value: 1, windowMs: 60000 }] },
+    }));
+    // 固定时钟。
+    const now = Date.now();
+    // 先占满 p 桶，使前置排除全部候选并触发 fail-open。
+    expect(rateHeadroom.tryAcquire("p/seed", now).ok).toBe(true);
+    // 经 optimizerRuntime 生成候选与限流策略。
+    const optimized = optimizeCandidates(["p/a"], { comboName: "autoModel", kind: "combo", nowMs: now });
+    // 确认兜底标记已经写入策略对象。
+    expect(optimized.rateLimitPolicy.rateHeadroomFallback).toBe(true);
+    // 记录真实尝试的模型。
+    const tried = [];
+    // 把 optimizerRuntime 的输出原样交给 combo。
+    const response = await handleComboChat({
+      body: { stream: false, messages: [{ role: "user", content: "ping" }] },
+      models: optimized.models,
+      handleSingleModel: async (_b, model) => {
+        // 记录尝试顺序。
+        tried.push(model);
+        // 返回成功。
+        return okResponse();
+      },
+      log: makeLog([]),
+      comboName: "autoModel",
+      comboStrategy: "fallback",
+      comboStickyLimit: 0,
+      modelRateLimitPolicy: optimized.rateLimitPolicy,
+      rateHeadroom,
+    });
+    // 兜底标记生效，上游被真实请求而非本地 429。
+    expect(response.status).toBe(200);
+    expect(tried).toEqual(["p/a"]);
+  });
+
   it("并发占用在成员调用结束后 finally 释放", async () => {
     // p 并发上限 1。
     rateHeadroom.configure({

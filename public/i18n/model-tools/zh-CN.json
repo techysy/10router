@@ -334,5 +334,17 @@
   "Cancel the running reachability probe? Models that have not yet been tested will be skipped.": "确认取消？未测试的模型会被跳过",
   "No running evaluation to cancel": "没有正在运行的评估",
   "Evaluation cancelled": "评估已取消",
-  "Cancel failed": "取消失败"
+  "Cancel failed": "取消失败",
+  "Select at least one model first": "请先选择至少一个模型",
+  "Test this model": "测试此模型",
+  "Free model — click to unmark": "免费模型 — 点击取消标记",
+  "Mark as free model": "标记为免费模型",
+  "Model disabled — click to enable": "模型已禁用 — 点击启用",
+  "Enable model": "启用模型",
+  "Disable model": "禁用模型",
+  "Manually disabled; select and test to restore it": "已手动禁用；可勾选并测试以恢复",
+  "Provider sort value for {provider}": "{provider} 供应商排序值",
+  "Provider #": "供应商 #",
+  "Provider sort value (ascending; smaller numbers rank first)": "供应商排序值（升序，数值越小越靠前）",
+  "An evaluation is already running": "已有评估任务正在运行"
 }

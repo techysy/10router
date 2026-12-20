@@ -160,7 +160,8 @@ describe("model tools panel", () => {
   it("探针网格回到宽屏 4 列，间距与边框可辨", async () => {
     await renderPanel();
     const card = container.querySelector('[data-probe-model="p/a"]');
-    const grid = card.parentElement;
+    // 卡片外层有拖拽包装 div，网格容器需向上找到最近的 grid。
+    const grid = card.closest(".grid");
     // 宽屏 4 列，卡片间距 12px。
     expect(grid.className).toContain("lg:grid-cols-4");
     expect(grid.className).toContain("gap-3");
@@ -172,6 +173,30 @@ describe("model tools panel", () => {
     // 分组标题用 2px 底边，边界更明显。
     const groupHeader = container.querySelector('[data-provider-group="p"] > div');
     expect(groupHeader.className).toContain("border-b-2");
+  });
+
+  it("免费标记图标即时更新状态，单独测试按钮只评估该模型", async () => {
+    await renderPanel();
+    const card = container.querySelector('[data-probe-model="p/a"]');
+    const freeButton = card.querySelector("[data-probe-free]");
+    // 初始未标记。
+    expect(freeButton.getAttribute("data-active")).toBeNull();
+    // 点击后乐观更新按钮状态并提交 PATCH。
+    await act(async () => freeButton.click());
+    await flush();
+    expect(freeButton.getAttribute("data-active")).toBe("true");
+    const patchCall = fetchMock.mock.calls.find(([url, options]) => url === "/api/model-tools" && options?.method === "PATCH" && String(options.body).includes("freeModels"));
+    expect(patchCall).toBeTruthy();
+    expect(JSON.parse(patchCall[1].body).autoOptimizer.freeModels).toContain("p/a");
+    // 点击单独测试图标只提交当前模型。
+    const testButton = card.querySelector("[data-probe-test]");
+    await act(async () => testButton.click());
+    await flush();
+    const evaluateCall = fetchMock.mock.calls.find(([url, options]) => url === "/api/optimizer/evaluate" && options?.method === "POST");
+    expect(evaluateCall).toBeTruthy();
+    const body = JSON.parse(evaluateCall[1].body);
+    expect(body.models).toEqual(["p/a"]);
+    expect(body.includeDisabled).toBe(true);
   });
 
   it("同组卡片使用等高骨架", async () => {
@@ -213,11 +238,10 @@ describe("model tools panel", () => {
     expect(status.textContent).toContain("可达");
     expect(status.textContent).toContain("445ms");
     expect(status.textContent).not.toContain("r...");
-    // 评分中性色，不按分值染绿/紫。
+    // 高档评分恢复绿色档位色。
     const scoreChip = okCard.querySelector("[data-probe-score]");
-    expect(scoreChip.className).toContain("bg-slate-100");
-    expect(scoreChip.className).not.toContain("bg-emerald-700");
-    expect(scoreChip.className).not.toContain("bg-indigo-100");
+    expect(scoreChip.className).toContain("bg-emerald-50");
+    expect(scoreChip.className).toContain("text-emerald-700");
     // 选中后出现 80px 背景大勾，浅绿底 + 1px 绿边，水印在下层。
     expect(okCard.querySelector("[data-selection-watermark]")).toBeNull();
     await act(async () => okCard.click());
@@ -228,16 +252,21 @@ describe("model tools panel", () => {
     expect(watermark.className).toContain("text-[80px]");
     expect(okCard.className).toContain("border-emerald-500");
     expect(okCard.className).toContain("bg-emerald-50");
-    expect(okCard.querySelector('input[type="checkbox"]')).toBeNull();
+    // 每个模型前提供显式勾选框。
+    expect(okCard.querySelector("[data-probe-checkbox]")).toBeTruthy();
     expect(okCard.className).toContain("h-full");
-    // 底部元信息：排序中性等宽，禁用弱化且常驻。
+    // 底部元信息：排序中性等宽，禁用与免费、单独测试都改为图标按钮。
     const sortInput = okCard.querySelector('input[type="number"]');
     expect(sortInput).toBeTruthy();
     expect(sortInput.className).toContain("font-mono");
     const disableButton = okCard.querySelector("[data-probe-disable]");
     expect(disableButton).toBeTruthy();
-    expect(disableButton.className).not.toContain("border");
-    expect(disableButton.className).toContain("text-text-muted");
+    expect(disableButton.className).toContain("size-6");
+    expect(disableButton.getAttribute("title")).toBeTruthy();
+    // 单独测试按钮存在并支持单模型评估。
+    expect(okCard.querySelector("[data-probe-test]")).toBeTruthy();
+    // 免费标记按钮存在且通过 data-active 表达状态。
+    expect(okCard.querySelector("[data-probe-free]")).toBeTruthy();
 
     // 异常态：单一胶囊显示不可用 + 延迟，原因只进 title；左线变红。
     const failCard = container.querySelector('[data-probe-model="p/b"]');

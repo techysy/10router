@@ -91,6 +91,20 @@ describe("swrrWeights", () => {
       expect(weight).toBe(0.1);
     });
 
+    it("免费模型跳过 quota 维度，只看速率余量", () => {
+      // 免费模型额度信号极低也不会拉低权重。
+      const weight = computeModelWeight(
+        "test-provider/model-v1",
+        {
+          quotaSignals: makeQuotaMap([["test-provider", 0.01]]),
+          headroomSnapshot: { headroomRatio: 0.8 },
+          freeModels: ["test-provider/model-v1"],
+        }
+      );
+      // 只按速率余量 0.8 计算。
+      expect(weight).toBeCloseTo(0.8, 3);
+    });
+
     it("权重上限 MAX_WEIGHT 防止集中", () => {
       // 双维度都极高（超过 1 会被夹取，等于 1 时 min 也是 1）。
       const weight = computeModelWeight(
