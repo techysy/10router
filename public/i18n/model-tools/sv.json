@@ -129,5 +129,8 @@
   "Shown as a dot on the right of each card": "Visas som en prick till höger på varje kort",
   "High": "H",
   "Mid": "M",
-  "Low": "L"
+  "Low": "L",
+  "Busyness": "Belastning",
+  "Shown as a left edge line on each card": "Vertikal linje till vänster på varje kort",
+  "Select": "Välj"
 }

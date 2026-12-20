@@ -129,5 +129,8 @@
   "Shown as a dot on the right of each card": "Hiển thị dưới dạng chấm ở bên phải mỗi thẻ",
   "High": "C",
   "Mid": "T",
-  "Low": "T"
+  "Low": "T",
+  "Busyness": "Mức tải",
+  "Shown as a left edge line on each card": "Đường dọc bên trái mỗi thẻ",
+  "Select": "Chọn"
 }

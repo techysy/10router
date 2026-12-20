@@ -297,5 +297,8 @@
   "Shown as a dot on the right of each card": "每張卡片右側顯示圓點",
   "High": "高",
   "Mid": "中",
-  "Low": "低"
+  "Low": "低",
+  "Busyness": "繁忙度",
+  "Shown as a left edge line on each card": "每張卡片左側顯示豎線",
+  "Select": "選擇"
 }

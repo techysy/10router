@@ -129,5 +129,8 @@
   "Shown as a dot on the right of each card": "แสดงเป็นจุดทางด้านขวาของแต่ละการ์ด",
   "High": "ส",
   "Mid": "ก",
-  "Low": "ต"
+  "Low": "ต",
+  "Busyness": "ความยุ่ง",
+  "Shown as a left edge line on each card": "เส้นแนวตั้งด้านซ้ายของแต่ละการ์ด",
+  "Select": "เลือก"
 }

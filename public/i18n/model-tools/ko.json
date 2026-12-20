@@ -129,5 +129,8 @@
   "Shown as a dot on the right of each card": "각 카드 오른쪽에 점으로 표시",
   "High": "고",
   "Mid": "중",
-  "Low": "저"
+  "Low": "저",
+  "Busyness": "혼잡도",
+  "Shown as a left edge line on each card": "각 카드 왼쪽에 세로선으로 표시",
+  "Select": "선택"
 }

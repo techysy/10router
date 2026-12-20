@@ -144,7 +144,7 @@ describe("model tools panel", () => {
     expect(container.textContent).toContain("可达性探针");
     expect(container.textContent).toContain("屏蔽供应商");
     // 繁忙标识位于卡片右侧，图例文案与实际位置一致。
-    expect(container.textContent).toContain("每张卡片右侧显示圆点");
+    expect(container.textContent).toContain("每张卡片左侧显示竖线");
     expect(buttonByText("可达性测试")).toBeFalsy();
     expect([...container.querySelectorAll("button")].some((button) => button.textContent.includes("屏蔽供应商"))).toBe(false);
     // 适配器页签显示视觉/音频两个子页签。
@@ -166,7 +166,7 @@ describe("model tools panel", () => {
     expect(grid.className).toContain("gap-3");
     // 卡片内边距 12px，去掉上一版的 auto-fill 三列样式。
     expect(card.className).toContain("p-3");
-    expect(card.className).toContain("rounded-xl");
+    expect(card.className).toContain("rounded-lg");
     expect(card.className).toContain("border-border");
     expect(card.className).not.toContain("border-border/60");
     // 分组标题用 2px 底边，边界更明显。
@@ -174,7 +174,14 @@ describe("model tools panel", () => {
     expect(groupHeader.className).toContain("border-b-2");
   });
 
-  it("卡片两层：名称三行、延迟右上可折叠、分数原位、选中水印不挡内容", async () => {
+  it("同组卡片使用等高骨架", async () => {
+    await renderPanel();
+    const cards = [...container.querySelectorAll("[data-probe-model]")];
+    expect(cards.length).toBeGreaterThan(1);
+    cards.forEach((card) => expect(card.className).toContain("h-full"));
+  });
+
+  it("探测卡：左繁忙线、状态胶囊不截断、中性评分、选中大勾水印", async () => {
     data.settings.modelScores = { "p/a": { composite: 84 }, "p/b": { composite: 62 } };
     data.models = data.models.map((model) => (model.id === "p/a"
       ? { ...model, busyness: { level: "high", count1h: 2, count24h: 5, cooldownRatio1h: 0.2 } }
@@ -187,63 +194,62 @@ describe("model tools panel", () => {
 
     const okCard = container.querySelector('[data-probe-model="p/a"]');
     const name = okCard.querySelector('span[title="p/a"]');
-    // 名称允许换行但最多三行，不做单行截断。
-    expect(name.className).toContain("line-clamp-3");
-    expect(name.className).toContain("break-words");
-    expect(name.className).not.toContain("truncate");
-    // 延迟在右上，可折叠成 ms 标记，aria-label 始终保留完整数值。
-    const latency = okCard.querySelector("[data-probe-latency]");
-    expect(latency).toBeTruthy();
-    expect(latency.textContent).toContain("445 ms");
-    expect(latency.getAttribute("aria-label")).toBe("445 ms");
-    expect(latency.parentElement.className).toContain("text-right");
-    await act(async () => latency.click());
-    expect(latency.textContent).toContain("ms");
-    expect(latency.textContent).not.toContain("445 ms");
-    // 分数保持原位置（底部元信息行），不在右上。
-    expect(okCard.textContent).toContain("高84");
+    // 层级：14px 加粗名称，单行省略。
+    expect(name.className).toContain("text-sm");
+    expect(name.className).toContain("font-semibold");
+    expect(name.className).toContain("truncate");
+    // 左侧繁忙线存在且位于选中水印之上。
+    const busyLine = okCard.querySelector("[data-busy-line]");
+    expect(busyLine).toBeTruthy();
+    expect(busyLine.className).toContain("left-0");
+    expect(busyLine.className).toContain("z-20");
+    expect(busyLine.className).toContain("w-1");
+    // 单一状态胶囊：完整状态 + 延迟，不带被截断的原因。
+    const status = okCard.querySelector("[data-probe-status]");
+    expect(status).toBeTruthy();
+    expect(status.className).toContain("h-5");
+    expect(status.className).toContain("text-xs");
+    expect(status.className).toContain("rounded-md");
+    expect(status.textContent).toContain("可达");
+    expect(status.textContent).toContain("445ms");
+    expect(status.textContent).not.toContain("r...");
+    // 评分中性色，不按分值染绿/紫。
     const scoreChip = okCard.querySelector("[data-probe-score]");
-    expect(scoreChip.className).toContain("bg-emerald-700");
-    expect(scoreChip.className).toContain("border");
-    expect(latency.compareDocumentPosition(scoreChip) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
-    // 繁忙度圆点可见，并位于选中水印之上。
-    const busyDot = okCard.querySelector("[data-busy-dot]");
-    expect(busyDot).toBeTruthy();
-    expect(busyDot.className).toContain("z-20");
-    // 选中后出现背景水印大勾，弱边框，不再有左上角方框复选框。
+    expect(scoreChip.className).toContain("bg-slate-100");
+    expect(scoreChip.className).not.toContain("bg-emerald-700");
+    expect(scoreChip.className).not.toContain("bg-indigo-100");
+    // 选中后出现 80px 背景大勾，浅绿底 + 1px 绿边，水印在下层。
     expect(okCard.querySelector("[data-selection-watermark]")).toBeNull();
     await act(async () => okCard.click());
     expect(okCard.getAttribute("aria-checked")).toBe("true");
     const watermark = okCard.querySelector("[data-selection-watermark]");
     expect(watermark).toBeTruthy();
     expect(watermark.className).toContain("z-0");
-    expect(watermark.className).toContain("text-[64px]");
-    expect(okCard.className).toContain("border-emerald-500/30");
-    expect(okCard.className).not.toContain("bg-emerald-500/[0.06]");
+    expect(watermark.className).toContain("text-[80px]");
+    expect(okCard.className).toContain("border-emerald-500");
+    expect(okCard.className).toContain("bg-emerald-50");
     expect(okCard.querySelector('input[type="checkbox"]')).toBeNull();
+    expect(okCard.className).toContain("h-full");
+    // 底部元信息：排序中性等宽，禁用弱化且常驻。
     const sortInput = okCard.querySelector('input[type="number"]');
     expect(sortInput).toBeTruthy();
     expect(sortInput.className).toContain("font-mono");
-    // 禁用按钮常驻低对比，不依赖 hover 才出现。
     const disableButton = okCard.querySelector("[data-probe-disable]");
     expect(disableButton).toBeTruthy();
-    expect(disableButton.className).not.toContain("hidden");
-    expect(disableButton.className).not.toContain("opacity-0");
-    // 排序与禁用都在底部元信息行，名称在上层。
-    expect(name.compareDocumentPosition(sortInput) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
-    expect(sortInput.compareDocumentPosition(disableButton) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(disableButton.className).not.toContain("border");
+    expect(disableButton.className).toContain("text-text-muted");
 
-    // 异常态：状态胶囊带短原因，左侧红条，但整卡不变成红底。
+    // 异常态：单一胶囊显示不可用 + 延迟，原因只进 title；左线变红。
     const failCard = container.querySelector('[data-probe-model="p/b"]');
-    expect(failCard.textContent).toContain("不可用");
-    expect(failCard.textContent).toContain("request_rejected");
-    expect(failCard.getAttribute("data-probe-severity")).toBe("error");
-    expect(failCard.querySelector('[data-probe-severity-bar]')).toBeTruthy();
+    const failStatus = failCard.querySelector("[data-probe-status]");
+    expect(failStatus.textContent).toContain("不可用");
+    expect(failStatus.textContent).toContain("5214ms");
+    expect(failStatus.textContent).not.toContain("request_rejected");
+    expect(failStatus.getAttribute("title")).toContain("request_rejected");
+    expect(failCard.querySelector("[data-busy-line]").className).toContain("bg-rose-400");
     expect(failCard.className).not.toContain("bg-red-500");
-    // 低等级同样使用有底色的等级徽标，而不是无色文字。
-    expect(failCard.textContent).toContain("低62");
     const lowChip = failCard.querySelector("[data-probe-score]");
-    expect(lowChip.className).toContain("bg-indigo-100");
+    expect(lowChip.className).toContain("bg-slate-100");
   });
 
   it("后台探测进行中显示当前供应商/模型与进度", async () => {
@@ -308,7 +314,7 @@ describe("model tools panel", () => {
   it("适配器默认模型可选择候选并保存到 capacityAdapter", async () => {
     data.settings.modelScores = { "p/a": { composite: 88, vision: 90, audio: 80 }, "p/b": { composite: 80, vision: 85, audio: 75 } };
     data.models = data.models.map((model) => (model.id === "p/a"
-      ? { ...model, busyness: { level: "medium", count1h: 1, count24h: 2, cooldownRatio1h: 0.1 } }
+      ? { ...model, busyness: { cooling: true, coolingRemainingSeconds: 30, level: "high", count1h: 1, count24h: 2, cooldownRatio1h: 0.1 } }
       : model));
     data.assessments = [
       { model: "p/a", capability: "text", status: "pass", latencyMs: 300, assessedAt: "2026-12-20T00:00:00.000Z" },
@@ -326,12 +332,19 @@ describe("model tools panel", () => {
     const selectedCard = container.querySelector('[data-adapter-model="p/a"]');
     expect(selectedCard.getAttribute("aria-checked")).toBe("true");
     expect(selectedCard.getAttribute("data-adapter-selected")).toBeTruthy();
-    expect(selectedCard.className).toContain("border-emerald-500/30");
-    expect(selectedCard.className).not.toContain("bg-emerald-500/[0.07]");
-    expect(selectedCard.querySelector("[data-selection-watermark]")).toBeTruthy();
-    const adapterBusy = selectedCard.querySelector("[data-busy-dot]");
+    expect(selectedCard.className).toContain("border-emerald-500");
+    expect(selectedCard.className).toContain("bg-emerald-50");
+    expect(selectedCard.className).toContain("h-full");
+    // 适配器选中用小 badge，不再出现巨大水印。
+    expect(selectedCard.querySelector("[data-selection-badge]")).toBeTruthy();
+    expect(selectedCard.querySelector("[data-selection-watermark]")).toBeNull();
+    // 左繁忙线存在，右侧不再有孤立圆点。
+    const adapterBusy = selectedCard.querySelector("[data-busy-line]");
     expect(adapterBusy).toBeTruthy();
     expect(adapterBusy.className).toContain("z-20");
+    expect(selectedCard.querySelector("[data-busy-dot]")).toBeNull();
+    // 已限流用状态胶囊表达。
+    expect(selectedCard.textContent).toContain("已限流");
     // 视觉适配器不再显示左上角方框复选框。
     expect(selectedCard.querySelector('input[type="checkbox"]')).toBeNull();
     await waitFor(() => Boolean(buttonByText("保存更改")));
@@ -356,8 +369,8 @@ describe("model tools panel", () => {
             name: "Auto",
             models: ["p/a"],
             reasons: [
-              { model: "p/a", provider: "p", score: 88, selected: true, skills: [] },
-              { model: "p/b", provider: "p", score: 72, selected: false, busyness: { level: "high", count1h: 3, count24h: 6, cooldownRatio1h: 0.3 }, skills: [] },
+              { model: "p/a", provider: "p", score: 88, selected: true, skills: [{ capability: "text", level: "verified" }, { capability: "code", level: "catalog" }], selectionReason: "Highest verified text score in this provider with enough remaining quota" },
+              { model: "p/b", provider: "p", score: 72, selected: false, busyness: { level: "high", count1h: 3, count24h: 6, cooldownRatio1h: 0.3 }, skills: [{ capability: "audio", level: "catalog" }], selectionReason: "Omitted because the provider quota is already covered by higher ranked models" },
             ],
             selectionPolicy: { providerCount: 1, selectedCount: 1, omittedCount: 1 },
             evidenceSummary: { eligibleModels: 2 },
@@ -370,21 +383,36 @@ describe("model tools panel", () => {
     await act(async () => buttonByText("按分数生成组合").click());
     await act(async () => buttonByText("高级档（80+）").click());
     await waitFor(() => Boolean(container.querySelector("[data-preview-list]")));
-    expect(container.querySelector("[data-preview-list]").textContent).toContain("p/a");
-    // 选中卡只保留弱边框和大勾水印，不再出现“入选”文字或整卡绿底。
+    expect(container.querySelector("[data-preview-list]").textContent).toContain("得分 88");
+    // 选中卡使用 16px badge + 浅绿底，不再出现“入选”文字、大勾或整卡高饱和。
     const selectedCandidate = container.querySelector('[data-preview-model="p/a"]');
     expect(selectedCandidate.getAttribute("aria-checked")).toBe("true");
-    expect(selectedCandidate.className).toContain("border-emerald-500/30");
-    expect(selectedCandidate.className).not.toContain("bg-emerald-500/[0.06]");
-    expect(selectedCandidate.querySelector("[data-selection-watermark]")).toBeTruthy();
+    expect(selectedCandidate.className).toContain("border-emerald-500");
+    expect(selectedCandidate.className).toContain("bg-emerald-50");
+    expect(selectedCandidate.className).toContain("h-full");
+    expect(selectedCandidate.querySelector("[data-selection-badge]")).toBeTruthy();
+    expect(selectedCandidate.querySelector("[data-selection-watermark]")).toBeNull();
     expect(selectedCandidate.textContent).not.toContain("入选");
-    // 未加入卡使用中性繁忙点，不再用红色圆点表达未选中。
+    // 得分中性色，能力拆短胶囊，实心/空心区分实测/目录。
+    const scorePill = [...selectedCandidate.querySelectorAll("span")].find((span) => span.textContent === "得分 88");
+    expect(scorePill.className).toContain("bg-slate-100");
+    const textSkill = [...selectedCandidate.querySelectorAll("span")].find((span) => span.textContent === "●文本");
+    const codeSkill = [...selectedCandidate.querySelectorAll("span")].find((span) => span.textContent === "○代码");
+    expect(textSkill.className).toContain("bg-emerald-50");
+    expect(codeSkill.className).toContain("border");
+    // 说明压成一行并保留完整 title。
+    const reasonLine = [...selectedCandidate.querySelectorAll("span")].find((span) => span.textContent.includes("Highest verified text score"));
+    expect(reasonLine.className).toContain("truncate");
+    expect(reasonLine.parentElement.getAttribute("title")).toContain("Highest verified text score");
+    // 未加入卡不使用右红点，繁忙度改左线。
     const omittedCandidate = container.querySelector('[data-preview-model="p/b"]');
     expect(omittedCandidate.getAttribute("aria-checked")).toBe("false");
+    expect(omittedCandidate.querySelector("[data-selection-badge]")).toBeNull();
     expect(omittedCandidate.querySelector("[data-selection-watermark]")).toBeNull();
-    const omittedDot = omittedCandidate.querySelector("[data-busy-dot] span");
-    expect(omittedDot.className).toContain("bg-text-muted/35");
-    expect(omittedDot.className).not.toContain("bg-red-500");
+    expect(omittedCandidate.querySelector("[data-busy-dot]")).toBeNull();
+    const omittedLine = omittedCandidate.querySelector("[data-busy-line]");
+    expect(omittedLine).toBeTruthy();
+    expect(omittedLine.className).toContain("z-20");
     await act(async () => buttonByText("创建为新组合").click());
     await waitFor(() => fetchMock.mock.calls.some(([url, options]) => url === "/api/optimizer/generate" && JSON.parse(options.body).mode === "create"));
     const create = fetchMock.mock.calls.find(([url, options]) => url === "/api/optimizer/generate" && JSON.parse(options.body).mode === "create");

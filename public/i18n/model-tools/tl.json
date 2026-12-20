@@ -129,5 +129,8 @@
   "Shown as a dot on the right of each card": "Ipinapakita bilang tuldok sa kanan ng bawat card",
   "High": "M",
   "Mid": "K",
-  "Low": "M"
+  "Low": "M",
+  "Busyness": "Kasibahan",
+  "Shown as a left edge line on each card": "Patayong linya sa kaliwa ng bawat card",
+  "Select": "Piliin"
 }

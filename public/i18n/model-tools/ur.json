@@ -129,5 +129,8 @@
   "Shown as a dot on the right of each card": "ہر کارڈ کے دائیں طرف نقطے کے طور پر دکھایا گیا",
   "High": "ا",
   "Mid": "م",
-  "Low": "ک"
+  "Low": "ک",
+  "Busyness": "مصروفیت",
+  "Shown as a left edge line on each card": "ہر کارڈ کے بائیں کنارے پر عمودی لکیر",
+  "Select": "منتخب کریں"
 }

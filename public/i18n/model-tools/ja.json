@@ -297,5 +297,8 @@
   "Shown as a dot on the right of each card": "各カードの右側にドットで表示",
   "High": "高",
   "Mid": "中",
-  "Low": "低"
+  "Low": "低",
+  "Busyness": "稼働状況",
+  "Shown as a left edge line on each card": "各カードの左端に縦線で表示",
+  "Select": "選択"
 }

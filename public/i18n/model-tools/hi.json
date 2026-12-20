@@ -129,5 +129,8 @@
   "Shown as a dot on the right of each card": "प्रत्येक कार्ड के दाईं ओर बिंदु के रूप में दिखाया गया",
   "High": "उ",
   "Mid": "म",
-  "Low": "न"
+  "Low": "न",
+  "Busyness": "व्यस्तता",
+  "Shown as a left edge line on each card": "प्रत्येक कार्ड के बाएँ किनारे पर लंबवत रेखा",
+  "Select": "चुनें"
 }

@@ -129,5 +129,8 @@
   "Shown as a dot on the right of each card": "Mostrado como um ponto à direita de cada cartão",
   "High": "A",
   "Mid": "M",
-  "Low": "B"
+  "Low": "B",
+  "Busyness": "Ocupação",
+  "Shown as a left edge line on each card": "Linha vertical à esquerda de cada cartão",
+  "Select": "Selecionar"
 }

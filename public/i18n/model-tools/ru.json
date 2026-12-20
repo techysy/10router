@@ -129,5 +129,8 @@
   "Shown as a dot on the right of each card": "Отображается точкой справа на каждой карточке",
   "High": "В",
   "Mid": "С",
-  "Low": "Н"
+  "Low": "Н",
+  "Busyness": "Загруженность",
+  "Shown as a left edge line on each card": "Вертикальная линия слева на каждой карточке",
+  "Select": "Выбрать"
 }

@@ -129,5 +129,8 @@
   "Shown as a dot on the right of each card": "প্রতিটি কার্ডের ডানদিকে বিন্দু হিসেবে দেখানো হয়",
   "High": "উ",
   "Mid": "ম",
-  "Low": "ন"
+  "Low": "ন",
+  "Busyness": "ব্যস্ততা",
+  "Shown as a left edge line on each card": "প্রতিটি কার্ডের বাম প্রান্তে উল্লম্ব রেখা",
+  "Select": "নির্বাচন"
 }

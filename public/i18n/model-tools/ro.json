@@ -129,5 +129,8 @@
   "Shown as a dot on the right of each card": "Afișat ca punct în dreapta fiecărui card",
   "High": "Î",
   "Mid": "M",
-  "Low": "S"
+  "Low": "S",
+  "Busyness": "Încărcare",
+  "Shown as a left edge line on each card": "Linie verticală în stânga fiecărui card",
+  "Select": "Selectează"
 }

@@ -129,5 +129,8 @@
   "Shown as a dot on the right of each card": "מוצג כנקודה מימין לכל כרטיס",
   "High": "ג",
   "Mid": "ב",
-  "Low": "נ"
+  "Low": "נ",
+  "Busyness": "עומס",
+  "Shown as a left edge line on each card": "קו אנכי בצד שמאל של כל כרטיס",
+  "Select": "בחירה"
 }
