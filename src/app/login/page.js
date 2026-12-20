@@ -41,7 +41,8 @@ export default function LoginPage() {
         if (data?.authenticated === true || (data?.requireLogin === false && !forceLogin)) {
           // Same ?next= honoring as the post-login jump below (issue #210): a
           // redirect here can also carry the page the operator was bounced from.
-          window.location.replace(resolveLoginNext(params.get("next")));
+          const next = params.get("next");
+          window.location.replace(resolveLoginNext(next));
           return;
         }
         setStatus(data || {});
