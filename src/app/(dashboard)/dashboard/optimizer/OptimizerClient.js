@@ -897,13 +897,13 @@ export default function OptimizerClient() {
               ) : null}
             </div>
             {rotation?.comboStrategy === "fallback" ? (
-              <p className="mt-2 text-[11px] text-text-muted">{translate("Fallback only does not use idle window or sticky request limit; it keeps calling the first available member until it fails.")}</p>
+              <p className="mt-2 rounded-md border-l-2 border-amber-500 bg-amber-500/10 px-2 py-1.5 text-[11px] text-amber-700 dark:text-amber-300">{translate("Fallback only does not use idle window or sticky request limit; it keeps calling the first available member until it fails.")}</p>
             ) : null}
             {rotation?.comboStrategy === "session-round-robin" ? (
-              <p className="mt-2 text-[11px] text-text-muted">{translate("With a session identifier, each conversation stays on one member and rotates after 30 minutes of idle. The two fields above only apply when the request has no session identifier.")}</p>
+              <p className="mt-2 rounded-md border-l-2 border-amber-500 bg-amber-500/10 px-2 py-1.5 text-[11px] text-amber-700 dark:text-amber-300">{translate("With a session identifier, each conversation stays on one member and rotates after 30 minutes of idle. The two fields above only apply when the request has no session identifier.")}</p>
             ) : null}
             {rotation?.comboStrategy === "round-robin" ? (
-              <p className="mt-2 text-[11px] text-text-muted">{translate("Round-robin keeps one member during the idle window and switches to the next member afterwards; the sticky request limit can force a switch earlier for more even load.")}</p>
+              <p className="mt-2 rounded-md border-l-2 border-amber-500 bg-amber-500/10 px-2 py-1.5 text-[11px] text-amber-700 dark:text-amber-300">{translate("Round-robin keeps one member during the idle window and switches to the next member afterwards; the sticky request limit can force a switch earlier for more even load.")}</p>
             ) : null}
           </CollapsibleCard>
 
