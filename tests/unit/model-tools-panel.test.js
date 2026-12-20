@@ -211,6 +211,15 @@ describe("model tools panel", () => {
     expect(buttonByText("继续未完成模型")).toBeTruthy();
   });
 
+  it("窗口重新获得焦点时重新拉取禁用状态", async () => {
+    await renderPanel();
+    const countLoads = () => fetchMock.mock.calls.filter(([url]) => url === "/api/model-tools").length;
+    const before = countLoads();
+    // 从供应商管理切回本页会触发 window focus；必须重新读取同一份禁用存储。
+    await act(async () => { window.dispatchEvent(new Event("focus")); });
+    await waitFor(() => countLoads() > before);
+  });
+
   it("屏蔽供应商草稿通过统一保存栏提交，且不再提供搜索框", async () => {
     await renderPanel();
     await waitFor(() => Boolean([...container.querySelectorAll('label input[type="checkbox"]')].find((input) => input.parentElement?.textContent.includes("P"))));

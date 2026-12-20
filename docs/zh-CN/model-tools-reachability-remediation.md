@@ -101,3 +101,27 @@
   - 取消后未返回的请求立即中断，不等到 90s。
 - `optimizer-evaluation-tasks.test.js`：预算耗尽 → `interrupted/budget_exhausted`、pending 保留、锁释放。
 - `model-tools-panel.test.js`：预算中断的日志行显示“超过整体探测预算”，并出现“继续未完成模型”。
+## 6. 禁用模型双入口：单一存储 + 双向刷新
+
+**排查结论**
+- 静态/注册表模型只有一套存储：`kv` 的 `disabledModels`（`disabledModelsDb` 只是 `db/repos/disabledModelsRepo` 的 shim），
+  供应商页与模型工具都调用 `/api/models/disabled`，没有第二份禁用表。
+- 真正的断点有两处：
+  1. **自定义兼容节点键不一致**：模型目录把节点 `prefix` 作为 `owned_by`，可达性页按 prefix 写入；
+     供应商管理按节点 ID（`providerStorageAlias = providerId`）读写。键映射只覆盖注册表，
+     于是同一供应商出现 prefix / 节点 ID 两行，互相读不到。
+  2. **页面级缓存**：供应商页只在挂载时读一次；模型工具只在首次加载读一次。跨标签页或切回页面时
+     看到的是旧状态。
+- 自定义模型的 `customModels.enabled` 是“是否暴露到 /v1/models”的目录开关，不是第二份禁用表；
+  本轮未合并（见未修项）。
+
+**修法**
+- `disabledModelsRepo.loadKeyGroups()` 每次动态合并 `providerNodes`：`id` 与 `prefix` 归一到节点 ID
+  （供应商管理的存储键），读路径把结果发布到两个名字，写路径收敛为一行。
+- 注册表静态映射仍缓存，节点映射不缓存，避免新增/删除节点后键表过期。
+- 模型工具与供应商页都监听 `focus` / `visibilitychange`，回到页面即静默重拉禁用状态。
+
+**测试**
+- `disabled-models-key-consistency.test.js`：创建节点（id + prefix），prefix 禁用后节点 ID 可读、
+  存储只有节点 ID 一行；prefix 启用后节点 ID 同步为空。
+- `model-tools-panel.test.js`：`window.focus` 必须触发 `/api/model-tools` 重新请求。

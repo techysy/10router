@@ -929,6 +929,20 @@ export default function ModelToolsClient() {
     };
   }, [load]);
 
+  // 从供应商管理/其它标签页切回时重新拉取：禁用模型只有一套存储，界面必须及时反映。
+  useEffect(() => {
+    const refresh = () => {
+      if (typeof document !== "undefined" && document.visibilityState === "hidden") return;
+      load({ silent: true });
+    };
+    window.addEventListener("focus", refresh);
+    document.addEventListener("visibilitychange", refresh);
+    return () => {
+      window.removeEventListener("focus", refresh);
+      document.removeEventListener("visibilitychange", refresh);
+    };
+  }, [load]);
+
   // 从 URL 恢复页签状态，并监听浏览器前进/后退。
   useEffect(() => {
     setView(readViewFromUrl());
