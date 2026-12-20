@@ -33,7 +33,16 @@ describe("profile page — desktop-shell update feedback (#221)", () => {
   it("tells the user to sign in and offers a login link on 401", () => {
     expect(page).toContain("Please sign in to update via the desktop shell.");
     expect(page).toContain("needsLogin: true");
-    expect(page).toContain('href="/login?next=/dashboard/profile"');
+    expect(page).toContain('href="/login?next=/dashboard/profile&force=1"');
+  });
+
+  it("lets /login?force=1 stay on the login form when requireLogin is off", () => {
+    const loginPage = readFileSync(
+      new URL("../../src/app/login/page.js", import.meta.url),
+      "utf8",
+    );
+    expect(loginPage).toContain('params.get("force") === "1"');
+    expect(loginPage).toContain("data?.authenticated === true || (data?.requireLogin === false && !forceLogin)");
   });
 
   it("keeps the communication-failure text for the non-2xx / network-failure path", () => {

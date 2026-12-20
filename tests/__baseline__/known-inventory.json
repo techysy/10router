@@ -7571,6 +7571,7 @@
   "tests/unit/shell-update-ui-feedback.test.js :: profile page — desktop-shell update feedback (#221) keeps the communication-failure text for the non-2xx / network-failure path": "passed",
   "tests/unit/shell-update-ui-feedback.test.js :: profile page — desktop-shell update feedback (#221) ships the two new strings in both Chinese dictionaries": "passed",
   "tests/unit/shell-update-ui-feedback.test.js :: profile page — desktop-shell update feedback (#221) tells the user to sign in and offers a login link on 401": "passed",
+  "tests/unit/shell-update-ui-feedback.test.js :: profile page — desktop-shell update feedback (#221) lets /login?force=1 stay on the login form when requireLogin is off": "passed",
   "tests/unit/qoder-parameters.test.js :: Qoder buildQoderRequestBody parameters (#223) maps qwen-dialect thinking_budget to the official reasoning_budget_tokens name": "passed",
   "tests/unit/qoder-parameters.test.js :: Qoder buildQoderRequestBody parameters (#223) forwards temperature, top_p, top_k, stop, tool_choice, reasoning_effort, preserve_thinking": "passed",
   "tests/unit/qoder-parameters.test.js :: Qoder buildQoderRequestBody parameters (#223) omits knobs the request did not set (parameters stays {max_tokens, context_length})": "passed",

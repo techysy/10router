@@ -1348,7 +1348,7 @@ export default function ProfilePage() {
                     {shellNotifyStatus.message}
                     {shellNotifyStatus.needsLogin && (
                       <a
-                        href="/login?next=/dashboard/profile"
+                        href="/login?next=/dashboard/profile&force=1"
                         className="ml-1 font-medium underline hover:no-underline"
                       >
                         {translate("Login")}

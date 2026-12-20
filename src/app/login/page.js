@@ -32,12 +32,16 @@ export default function LoginPage() {
         // open tab, or a client-side navigation raced with a cookie refresh.
         // Sending them back to /login on every such pass looks like the
         // dashboard "keeps asking for the password" even though the session is
-        // valid. Same for instances with the login check turned off.
-        if (data?.authenticated === true || data?.requireLogin === false) {
+        // valid. Same for instances with the login check turned off — unless
+        // the caller explicitly asked to sign in (`?force=1`, e.g. #221:
+        // ALWAYS_PROTECTED endpoints like /api/version/shell-update still
+        // demand an auth_token cookie when requireLogin is off).
+        const params = new URLSearchParams(window.location.search);
+        const forceLogin = params.get("force") === "1";
+        if (data?.authenticated === true || (data?.requireLogin === false && !forceLogin)) {
           // Same ?next= honoring as the post-login jump below (issue #210): a
           // redirect here can also carry the page the operator was bounced from.
-          const next = new URLSearchParams(window.location.search).get("next");
-          window.location.replace(resolveLoginNext(next));
+          window.location.replace(resolveLoginNext(params.get("next")));
           return;
         }
         setStatus(data || {});
