@@ -282,5 +282,11 @@
   "Busy dot legend": "混雑ドット凡例",
   "Busy dot": "混雑ドット",
   "Frequently busy or cooling down": "頻繁に混雑、またはクールダウン中",
-  "Shown as a top-right dot on each card": "各カード右上にドットで表示されます"
+  "Shown as a top-right dot on each card": "各カード右上にドットで表示されます",
+  "Collapse all": "すべて折りたたむ",
+  "Expand all": "すべて展開",
+  "Idle": "待機中",
+  "Sort": "並び順",
+  "Sort value saved": "並び順の値を保存しました",
+  "Sort value (ascending; smaller numbers rank first); defaults to 100 minus the composite score": "並び順の値（昇順、数値が小さいほど優先）。既定値は 100 から総合スコアを引いた値"
 }
