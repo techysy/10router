@@ -125,5 +125,9 @@
   "Changes take effect immediately after saving; unsaved content does not affect request routing.": "Changes take effect immediately after saving; unsaved content does not affect request routing.",
   "Revert": "Revert",
   "Sort": "Lajittele",
-  "Probe status: {status}; reason: {reason}": "Anturin tila: {status}; syy: {reason}"
+  "Probe status: {status}; reason: {reason}": "Anturin tila: {status}; syy: {reason}",
+  "Shown as a dot on the right of each card": "Näytetään pisteenä jokaisen kortin oikealla puolella",
+  "High": "K",
+  "Mid": "K",
+  "Low": "A"
 }

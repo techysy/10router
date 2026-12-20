@@ -164,16 +164,6 @@ function probeStatusMeta(status) {
   return { emoji: "?", tone: "text-text-muted", label: translate("Unknown"), severity: null };
 }
 
-// 等级文字使用低饱和语义色：只做文字提示，不再用整块高对比徽标。
-const SCORE_TIER_TEXT_TONE = {
-  high: "text-slate-600/80 dark:text-slate-300/80",
-  mid: "text-sky-700/80 dark:text-sky-400/80",
-  low: "text-indigo-700/80 dark:text-indigo-400/80",
-  below: "text-rose-700/80 dark:text-rose-400/80",
-  none: "text-text-muted/60",
-  evaluating: "text-brand-500/80",
-};
-
 // 繁忙度徽标：冷却中或高档繁忙用红色，中档用琥珀色，低档空闲用绿色。
 function busynessBadgeMeta(busyness) {
   // 无数据返回 null。
@@ -234,9 +224,9 @@ function scoreTierMeta(score, evaluating = false) {
   if (evaluating) return { key: "evaluating", marker: "", label: "Evaluating", className: "border-brand-500/40 bg-brand-500/15 text-brand-600" };
   if (score == null || !Number.isFinite(Number(score))) return { key: "none", marker: "—", label: "No score", className: "border border-dashed border-border bg-surface-3 text-text-muted" };
   const value = Number(score);
-  if (value >= 80) return { key: "high", marker: "高", label: "High tier", className: "border-emerald-700 bg-emerald-700 text-white" };
-  if (value >= 70) return { key: "mid", marker: "中", label: "Mid tier", className: "border-sky-300 bg-sky-100 text-sky-800" };
-  if (value >= 60) return { key: "low", marker: "低", label: "Low tier", className: "border-indigo-300 bg-indigo-100 text-indigo-800" };
+  if (value >= 80) return { key: "high", marker: translate("High"), label: "High tier", className: "border-emerald-700 bg-emerald-700 text-white" };
+  if (value >= 70) return { key: "mid", marker: translate("Mid"), label: "Mid tier", className: "border-sky-300 bg-sky-100 text-sky-800" };
+  if (value >= 60) return { key: "low", marker: translate("Low"), label: "Low tier", className: "border-indigo-300 bg-indigo-100 text-indigo-800" };
   return { key: "below", marker: "!", label: "Below 60", className: "border-rose-300 bg-rose-100 text-rose-800" };
 }
 
@@ -515,7 +505,7 @@ function BusyLegend() {
           <span>{entry.label}</span>
         </span>
       ))}
-      <span className="text-text-subtle">{translate("Shown as a top-right dot on each card")}</span>
+      <span className="text-text-subtle">{translate("Shown as a dot on the right of each card")}</span>
     </div>
   );
 }
@@ -2171,7 +2161,8 @@ export default function ModelToolsClient() {
                 const tier = scoreTierMeta(model.compositeScore, evaluating);
                 const scoreMissing = model.compositeScore == null || !Number.isFinite(Number(model.compositeScore));
                 const scoreText = scoreMissing ? "—" : Math.round(model.compositeScore);
-                const scoreTone = SCORE_TIER_TEXT_TONE[tier.key] || SCORE_TIER_TEXT_TONE.none;
+                // 繁忙度沿用列表其他位置的圆点语义，但固定在卡片右侧。
+                const busyMeta = busynessBadgeMeta(model.busyness);
                 // 排序值默认取 100 减综合评分，可手动覆盖。
                 const sortDefault = model.compositeScore == null ? "" : String(Math.max(0, Math.round(100 - model.compositeScore)));
                 const sortValueInput = settings?.modelSortValues?.[model.id] ?? "";
@@ -2188,12 +2179,24 @@ export default function ModelToolsClient() {
                     key={model.id}
                     data-probe-model={model.id}
                     data-probe-severity={severity || undefined}
-                    className={`relative flex min-w-0 cursor-pointer flex-col overflow-hidden rounded-xl border bg-surface p-3 text-[11px] transition ${locked ? "cursor-not-allowed border-border opacity-60" : evaluating ? "border-brand-500/60 bg-brand-500/[0.05]" : checked ? "border-brand-500/45 bg-brand-500/[0.04]" : "border-border hover:border-text-muted/40"}`}
+                    className={`relative flex min-w-0 cursor-pointer flex-col overflow-hidden rounded-xl border bg-gradient-to-br from-surface via-surface to-surface-2/30 p-3 text-[11px] shadow-sm transition ${locked ? "cursor-not-allowed border-border opacity-70" : evaluating ? "border-brand-500/60 ring-1 ring-brand-500/20" : checked ? "border-brand-500/45 ring-1 ring-brand-500/15" : "border-border hover:-translate-y-px hover:border-text-muted/40 hover:shadow-md"}`}
                     title={locked ? translate("Manually disabled or not routable; the probe cannot run") : model.id}
                   >
+                    {/* 授权勾做成右上角贴边绿色背景，作为卡片层次的一部分。 */}
+                    {model.authorized ? (
+                      <span
+                        data-probe-authorized
+                        role="img"
+                        aria-label={translate("Authorized")}
+                        title={translate("Authorized")}
+                        className="pointer-events-none absolute -right-2 -top-2 flex size-12 items-end justify-start rounded-bl-[18px] bg-emerald-500/[0.13] pb-1 pl-2 text-[18px] font-bold leading-none text-emerald-600/70 dark:text-emerald-400/70"
+                      >
+                        ✓
+                      </span>
+                    ) : null}
                     {/* 异常态只在左侧加细竖条，整卡保持中性底色。 */}
                     {severity ? <span data-probe-severity-bar aria-hidden="true" className={`absolute inset-y-2 left-0 w-0.5 rounded-full ${severity === "error" ? "bg-red-500/70" : "bg-amber-500/70"}`} /> : null}
-                    <span className="flex min-w-0 items-start gap-2">
+                    <span className="relative flex min-w-0 items-start gap-2 pr-7">
                       <input
                         type="checkbox"
                         className="mt-0.5 size-3.5 shrink-0 accent-brand-500"
@@ -2205,49 +2208,14 @@ export default function ModelToolsClient() {
                       />
                       <span className="line-clamp-3 min-w-0 flex-1 whitespace-normal break-words font-medium leading-4 text-text-main" title={model.id}>{leaf}</span>
                       {evaluating ? <span className="mt-0.5 inline-flex shrink-0 items-center gap-1 text-[10px] font-medium text-brand-500"><span className="size-1.5 animate-pulse rounded-full bg-brand-500" />{translate("Evaluating")}</span> : null}
-                      <span className="ml-auto flex shrink-0 items-start gap-1">
-                        {model.authorized ? (
-                          // 授权改为右上角勾标识，不再占用底部一行文字。
-                          <span
-                            data-probe-authorized
-                            role="img"
-                            aria-label={translate("Authorized")}
-                            title={translate("Authorized")}
-                            className="mt-0.5 text-[10px] leading-4 text-text-muted/70"
-                          >
-                            ✓
-                          </span>
-                        ) : null}
-                        <span className="shrink-0 text-right">
-                        {healthy ? (
-                          // 正常态极简：绿点 + 延迟，不重复“可达”。
-                          <span aria-label={translate("Reachable")} title={statusTitle} className="inline-flex items-center gap-1 text-[10px] font-medium text-emerald-600 dark:text-emerald-400">
-                            <span aria-hidden="true" className="size-1.5 rounded-full bg-emerald-500" />
-                            <span className="tabular-nums">{latency != null ? `${latency} ms` : translate("Reachable")}</span>
-                          </span>
-                        ) : !assessment ? (
-                          <span title={statusTitle} className="inline-flex items-center gap-1 rounded-full bg-surface-2 px-1.5 py-0.5 text-[10px] text-text-muted">
-                            <span aria-hidden="true">{meta.emoji}</span>{meta.label}
-                          </span>
-                        ) : (
-                          <span title={statusTitle} className={`inline-flex max-w-[7.5rem] items-center gap-1 rounded-full px-1.5 py-0.5 text-[10px] font-medium ${severity === "error" ? "bg-red-500/10 text-red-600 dark:text-red-400" : "bg-amber-500/10 text-amber-600 dark:text-amber-400"}`}>
-                            <span aria-hidden="true">{meta.emoji}</span>
-                            <span className="shrink-0">{meta.label}</span>
-                            {latency != null ? <span className="shrink-0 tabular-nums">{latency} ms</span> : null}
-                            {reason ? <span className="truncate opacity-80">{reason}</span> : null}
-                          </span>
-                        )}
-                        </span>
-                      </span>
                     </span>
-                    <span className="mt-2 flex items-end gap-2">
-                      {/* 固定列宽让等级/授权/排序在不同卡片间纵向对齐。 */}
-                      <span className="grid min-w-0 flex-1 grid-cols-[2.5rem_minmax(0,1fr)] items-center gap-1.5 text-[10px]">
+                    <span className="relative mt-2 flex items-end gap-2 border-t border-border-subtle/60 pt-2">
+                      <span className="flex min-w-0 flex-1 flex-wrap items-center gap-1.5 text-[10px]">
                         <button
                           type="button"
                           title={translate("Composite score; click to edit composite, vision and audio")}
                           aria-label={`${translate(tier.label)}: ${scoreMissing ? translate("No score") : scoreText}`}
-                          className={`inline-flex items-center gap-0.5 rounded text-left tabular-nums hover:underline ${scoreTone}`}
+                          className={`inline-flex shrink-0 items-center gap-0.5 rounded border px-1 py-0.5 font-medium tabular-nums hover:ring-1 hover:ring-brand-500/50 ${tier.className}`}
                           onClick={(event) => {
                             event.preventDefault();
                             event.stopPropagation();
@@ -2279,12 +2247,37 @@ export default function ModelToolsClient() {
                           />
                         </span>
                       </span>
+                      {busyMeta ? (
+                        <span className="ml-auto shrink-0" title={busynessTooltip(model.busyness)}>
+                          <BusyDot tone={busyMeta.tone} title={busynessTooltip(model.busyness)} />
+                        </span>
+                      ) : null}
+                      <span className="shrink-0 text-right">
+                        {healthy ? (
+                          // 正常态极简：绿点 + 延迟，不重复“可达”。
+                          <span aria-label={translate("Reachable")} title={statusTitle} className="inline-flex items-center gap-1 text-[10px] font-medium text-emerald-600 dark:text-emerald-400">
+                            <span aria-hidden="true" className="size-1.5 rounded-full bg-emerald-500" />
+                            <span className="tabular-nums">{latency != null ? `${latency} ms` : translate("Reachable")}</span>
+                          </span>
+                        ) : !assessment ? (
+                          <span title={statusTitle} className="inline-flex items-center gap-1 rounded-full bg-surface-2 px-1.5 py-0.5 text-[10px] text-text-muted">
+                            <span aria-hidden="true">{meta.emoji}</span>{meta.label}
+                          </span>
+                        ) : (
+                          <span title={statusTitle} className={`inline-flex max-w-[7rem] items-center gap-1 rounded-full px-1.5 py-0.5 text-[10px] font-medium ${severity === "error" ? "bg-red-500/10 text-red-600 dark:text-red-400" : "bg-amber-500/10 text-amber-600 dark:text-amber-400"}`}>
+                            <span aria-hidden="true">{meta.emoji}</span>
+                            <span className="shrink-0">{meta.label}</span>
+                            {latency != null ? <span className="shrink-0 tabular-nums">{latency} ms</span> : null}
+                            {reason ? <span className="truncate opacity-80">{reason}</span> : null}
+                          </span>
+                        )}
+                      </span>
                       {model.notRoutable ? null : (
                         // 常驻低对比按钮：触屏没有 hover，不使用 hover-only 显示。
                         <button
                           type="button"
                           data-probe-disable
-                          className="shrink-0 rounded-md bg-surface-2/70 px-2 py-1 text-[10px] text-text-muted hover:bg-surface-2 hover:text-text-main"
+                          className="shrink-0 rounded-md border border-border bg-surface px-2 py-1 text-[10px] text-text-muted hover:bg-surface-2 hover:text-text-main"
                           onClick={(event) => {
                             event.preventDefault();
                             event.stopPropagation();
@@ -2571,7 +2564,7 @@ export default function ModelToolsClient() {
                     const capabilityScore = reason.score ?? DEFAULT_SORT_VALUE;
                     const sortValue = Math.round(resolveSortValue(reason));
                     return (
-                      <div key={reason.model} className={`relative rounded-lg border p-2 text-[11px] text-text-main ${selected ? "border-brand-500/20 bg-brand-500/5" : "border-border-subtle bg-surface-2/30 opacity-75"}`}>
+                      <div key={reason.model} data-preview-model={reason.model} className={`relative rounded-lg border p-2 text-[11px] text-text-main transition ${selected ? "border-emerald-500/60 bg-emerald-500/[0.06] shadow-sm ring-1 ring-emerald-500/25" : "border-border bg-surface hover:border-brand-500/40 hover:shadow-sm"}`}>
                         {(() => {
                           const busyMeta = busynessBadgeMeta(reason.busyness);
                           return busyMeta ? <span className="pointer-events-none absolute top-0.5 right-1 z-10"><BusyDot tone={busyMeta.tone} title={busynessTooltip(reason.busyness)} /></span> : null;
@@ -2595,7 +2588,7 @@ export default function ModelToolsClient() {
                             }}
                             className="h-6 w-10 shrink-0 rounded border border-border bg-surface px-1 text-center text-[10px] tabular-nums text-text-main"
                           />
-                          <input type="checkbox" className="size-3.5 shrink-0 accent-brand-500" checked={selected} onChange={() => togglePreviewModel(reason.model)} />
+                          <input type="checkbox" className="size-3.5 shrink-0 accent-emerald-600" checked={selected} onChange={() => togglePreviewModel(reason.model)} />
                           <span className="min-w-0 flex-1">
                             <span className="flex items-center gap-1.5">
                               <span className="truncate font-medium" title={reason.model}>{leaf}</span>
@@ -2838,10 +2831,10 @@ function AdapterDefaultsPanel({ capability, models, selected, onChange, onEditSc
             const busyness = busynessById.get(modelId) || null;
             const busyMeta = busynessBadgeMeta(busyness);
             return (
-              <span key={modelId} title={busyMeta ? busynessTooltip(busyness) : modelId} className="inline-flex items-center gap-1 rounded-full border border-brand-500 bg-brand-500 px-2 py-0.5 text-[11px] font-medium text-white shadow-sm">
+              <span key={modelId} title={busyMeta ? busynessTooltip(busyness) : modelId} className="inline-flex items-center gap-1 rounded-full border border-emerald-500/40 bg-emerald-500/10 px-2 py-0.5 text-[11px] font-medium text-emerald-700 dark:text-emerald-300">
                 {modelId}
-                {busyMeta ? <span className="rounded bg-white/20 px-1 text-[9px]">{busyMeta.label}</span> : null}
-                <button type="button" className="text-white/80 hover:text-white" onClick={() => toggle(modelId)}>×</button>
+                {busyMeta ? <span className="rounded bg-emerald-500/15 px-1 text-[9px]">{busyMeta.label}</span> : null}
+                <button type="button" className="text-emerald-700/70 hover:text-emerald-700 dark:text-emerald-300/70 dark:hover:text-emerald-300" onClick={() => toggle(modelId)}>×</button>
               </span>
             );
           })}
@@ -2860,16 +2853,22 @@ function AdapterDefaultsPanel({ capability, models, selected, onChange, onEditSc
           // 探针非通过状态提示。
           const probeMeta = candidate.probeStatus && String(candidate.probeStatus).toLowerCase() !== "pass" ? probeStatusMeta(candidate.probeStatus) : null;
           return (
-            <label key={candidate.id} className={`relative flex items-center gap-2 rounded-lg border px-2 py-1.5 text-[11px] ${candidate.unreachable ? "cursor-not-allowed border-border-subtle bg-surface-2/40 opacity-50" : "cursor-pointer " + (checked ? "border-brand-500 bg-brand-500/10 ring-1 ring-brand-500/40" : "border-border-subtle bg-surface")}`}>
+            <label
+              key={candidate.id}
+              data-adapter-model={candidate.id}
+              data-adapter-disabled={candidate.unreachable || undefined}
+              className={`relative flex items-center gap-2 overflow-hidden rounded-lg border px-2 py-1.5 text-[11px] transition ${candidate.unreachable ? "cursor-not-allowed border-dashed border-border bg-surface-2/40 opacity-70" : "cursor-pointer " + (checked ? "border-emerald-500/60 bg-emerald-500/[0.07] shadow-sm ring-1 ring-emerald-500/25" : "border-border bg-surface hover:border-brand-500/40 hover:shadow-sm")}`}
+            >
+              {candidate.unreachable ? <span aria-hidden="true" className="absolute inset-y-1.5 left-0 w-0.5 rounded-full bg-border" /> : null}
               {busyMeta ? <span className="pointer-events-none absolute top-0.5 right-1 z-10"><BusyDot tone={busyMeta.tone} title={busynessTooltip(candidate.busyness)} /></span> : null}
-              <input type="checkbox" className="size-3.5 shrink-0 accent-brand-500" checked={checked} disabled={candidate.unreachable} onChange={() => toggle(candidate.id)} />
+              <input type="checkbox" className="size-3.5 shrink-0 accent-emerald-600" checked={checked} disabled={candidate.unreachable} onChange={() => toggle(candidate.id)} />
               <span className="min-w-0 flex-1">
                 <span className="flex items-center gap-1.5">
-                  <span className="truncate font-medium text-text-main" title={candidate.unreachable ? translate("Probe confirmed unreachable; greyed out and not selectable") : candidate.id}>{leaf}</span>
+                  <span className={`truncate font-medium ${candidate.unreachable ? "text-text-muted line-through" : "text-text-main"}`} title={candidate.unreachable ? translate("Probe confirmed unreachable; greyed out and not selectable") : candidate.id}>{leaf}</span>
                   {probeMeta ? <span className={`shrink-0 text-[10px] font-medium ${probeMeta.tone}`} title={candidate.probeError || ""}>{probeMeta.emoji} {probeMeta.label}</span> : null}
                   <ScoreBadge score={candidate.score} onEdit={() => onEditScore(candidate.id, candidate.provider)} />
                 </span>
-                <span className="block truncate text-[10px] text-text-muted" title={candidate.id}>{candidate.unreachable ? translate("Unreachable") : candidate.id}</span>
+                <span className={`block truncate text-[10px] ${candidate.unreachable ? "text-text-muted/80" : "text-text-muted"}`} title={candidate.id}>{candidate.unreachable ? translate("Unreachable") : candidate.id}</span>
               </span>
             </label>
           );

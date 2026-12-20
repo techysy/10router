@@ -293,5 +293,9 @@
   "Too many rate limits; probe stopped": "连续限流过多，探测已停止",
   "All providers are cooling down": "所有供应商都在冷却中",
   "Cancelled": "已取消",
-  "Probe status: {status}; reason: {reason}": "探测状态：{status}；原因：{reason}"
+  "Probe status: {status}; reason: {reason}": "探测状态：{status}；原因：{reason}",
+  "Shown as a dot on the right of each card": "每张卡片右侧显示圆点",
+  "High": "高",
+  "Mid": "中",
+  "Low": "低"
 }

@@ -125,5 +125,9 @@
   "Changes take effect immediately after saving; unsaved content does not affect request routing.": "Changes take effect immediately after saving; unsaved content does not affect request routing.",
   "Revert": "Revert",
   "Sort": "Ayusin",
-  "Probe status: {status}; reason: {reason}": "Katayuan ng probe: {status}; dahilan: {reason}"
+  "Probe status: {status}; reason: {reason}": "Katayuan ng probe: {status}; dahilan: {reason}",
+  "Shown as a dot on the right of each card": "Ipinapakita bilang tuldok sa kanan ng bawat card",
+  "High": "M",
+  "Mid": "K",
+  "Low": "M"
 }

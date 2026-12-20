@@ -125,5 +125,9 @@
   "Changes take effect immediately after saving; unsaved content does not affect request routing.": "Changes take effect immediately after saving; unsaved content does not affect request routing.",
   "Revert": "Revert",
   "Sort": "مرتب‌سازی",
-  "Probe status: {status}; reason: {reason}": "وضعیت بررسی: {status}؛ دلیل: {reason}"
+  "Probe status: {status}; reason: {reason}": "وضعیت بررسی: {status}؛ دلیل: {reason}",
+  "Shown as a dot on the right of each card": "به صورت نقطه در سمت راست هر کارت نمایش داده می‌شود",
+  "High": "ب",
+  "Mid": "م",
+  "Low": "ک"
 }
