@@ -42,6 +42,22 @@ describe("model-tools i18n", () => {
     }
   });
 
+  it("所有 locale 都有 Sort 译文，不再回落英文原文", () => {
+    const files = fs.readdirSync(MODEL_TOOLS_DIR).filter((file) => file.endsWith(".json"));
+    // 除英文源语言外，每个 locale 都必须有该 key 的本地化值。
+    expect(files.length).toBeGreaterThan(30);
+    const missing = [];
+    const untranslated = [];
+    for (const file of files) {
+      const dictionary = readJson(path.join(MODEL_TOOLS_DIR, file));
+      const value = dictionary.Sort;
+      if (typeof value !== "string" || !value.trim()) missing.push(file);
+      else if (value.trim() === "Sort") untranslated.push(file);
+    }
+    expect(missing).toEqual([]);
+    expect(untranslated).toEqual([]);
+  });
+
   it("迁移词条已从 optimizer 删除并写入 model-tools", () => {
     for (const locale of ["zh-CN", "zh-TW", "ja"]) {
       const optimizer = readJson(path.join(OPTIMIZER_DIR, `${locale}.json`));

@@ -56,3 +56,16 @@
 **测试**
 - `model-tools-panel.test.js` 断言卡片 `items-start`、控件列纵向/右对齐/撑满高度、
   排序在禁用之前且禁用是控件列最后一个元素。
+## 4. `Sort` 文案国际化
+
+**根因**
+- 组件使用 `translate("Sort")`，但 model-tools 词典此前只有 zh-CN / zh-TW / ja 三语；
+  其余 31 个 locale 缺 key，运行时按设计回落英文原文。
+
+**修法**
+- 保留 base 分支已有的三语 `Sort`，不重复定义；
+- 其余 31 个 locale 各补一条 `Sort` 本地化值（ar/bn/cs/da/de/el/es/fa/fi/fr/he/hi/hu/id/it/km/ko/nl/no/pl/pt-BR/pt-PT/ro/ru/sv/th/tl/tr/uk/ur/vi）。
+- 三语键集仍保持一致（290 条）。
+
+**测试**
+- `model-tools-i18n-literals.test.js` 新增：所有 locale 必须有非空且不等于英文 `Sort` 的译文。
