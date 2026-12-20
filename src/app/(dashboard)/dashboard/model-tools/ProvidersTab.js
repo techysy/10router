@@ -206,6 +206,29 @@ export default function ProvidersTab({
           <Button variant="outline" className="bg-surface" loading={busy === "evaluate-all"} onClick={evaluateAll} disabled={busy === "evaluate-all"}>
             {busy === "evaluate-all" ? translate("Probing all…") : translate("Probe all models")}
           </Button>
+          {/* 停止评估：仅在评估正在跑时显示；支持暂停（不领新模型）与取消（放弃剩余）两种 */}
+          {(evaluationTask?.status === "running" || evaluationTask?.status === "starting") && (
+            <span className="inline-flex items-center gap-1">
+              <Button
+                variant="outline"
+                size="sm"
+                className="border-amber-500/50 bg-amber-500/10 text-amber-600 hover:bg-amber-500/20 dark:text-amber-400"
+                onClick={() => pauseEvaluationTask?.()}
+                title={translate("Pause after the current model finishes")}
+              >
+                {translate("Pause")}
+              </Button>
+              <Button
+                variant="outline"
+                size="sm"
+                className="border-rose-500/50 bg-rose-500/10 text-rose-600 hover:bg-rose-500/20 dark:text-rose-400"
+                onClick={() => cancelEvaluationTask?.()}
+                title={translate("Cancel the remaining evaluation; already-tested models keep their results")}
+              >
+                {translate("Stop")}
+              </Button>
+            </span>
+          )}
           <Button variant="outline" className="bg-surface" loading={busy === "evaluate-unreachable"} onClick={evaluateUnreachable} disabled={busy === "evaluate-unreachable"}>
             {busy === "evaluate-unreachable" ? translate("Testing…") : translate("Test unreachable models")}
           </Button>
