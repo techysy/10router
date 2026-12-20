@@ -1112,7 +1112,7 @@ export default function ModelToolsClient() {
       // 评估记录里出现但目录未返回的模型补齐繁忙度信息。
       merged.set(modelId, {
         id: modelId,
-        provider: modelId.split("/")[0],
+        provider: splitModelId(modelId).provider,
         authorized: false,
         disabled,
         assessment,
@@ -1336,24 +1336,8 @@ export default function ModelToolsClient() {
       return Number.isFinite(assessedAt) && Date.now() - assessedAt <= PROBE_FRESH_TTL_MS;
     };
     const pendingIds = skipFreshProbe ? enabledIds.filter((modelId) => !isFresh(modelId)) : enabledIds;
-    const providerById = new Map(enabledModels.map((model) => [model.id, model.provider]));
-    const targets = [];
-    const buckets = new Map();
-    for (const id of pendingIds) {
-      const provider = providerById.get(id) || "";
-      if (!buckets.has(provider)) buckets.set(provider, []);
-      buckets.get(provider).push(id);
-    }
-    let added = true;
-    while (added) {
-      added = false;
-      for (const bucket of buckets.values()) {
-        if (bucket.length) {
-          targets.push(bucket.shift());
-          added = true;
-        }
-      }
-    }
+    // 调度顺序完全交给服务端 buildProbeSchedule（供应商轮转 + 固定种子），前端不再维护第二份桶轮转。
+    const targets = [...pendingIds];
     const skippedByFresh = enabledIds.length - targets.length;
     if (!targets.length) {
       notify("info", translateTemplate("All {count} models already have a reachability result within 24 hours; uncheck \"Skip already-evaluated\" to re-test", { count: enabledIds.length }));
@@ -1538,7 +1522,7 @@ export default function ModelToolsClient() {
   // 禁用/启用模型。
   const toggleModelDisabled = async (model) => {
     const providerAlias = model.provider || model.id.split("/")[0];
-    const leafName = model.leafName || model.id.split("/").slice(1).join("/") || model.id;
+    const leafName = model.leafName || modelLeafText(model.id);
     const shouldEnable = Boolean(model.disabled) && !model.notRoutable;
     try {
       if (shouldEnable) {
@@ -2174,7 +2158,7 @@ export default function ModelToolsClient() {
                 // 排序值默认取 100 减综合评分，可手动覆盖。
                 const sortDefault = model.compositeScore == null ? "" : String(Math.max(0, Math.round(100 - model.compositeScore)));
                 const sortValueInput = settings?.modelSortValues?.[model.id] ?? "";
-                const leaf = model.id.split("/").slice(1).join("/") || model.id;
+                const leaf = modelLeafText(model.id);
                 return (
                   <label
                     key={model.id}

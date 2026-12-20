@@ -125,3 +125,39 @@
 - `disabled-models-key-consistency.test.js`：创建节点（id + prefix），prefix 禁用后节点 ID 可读、
   存储只有节点 ID 一行；prefix 启用后节点 ID 同步为空。
 - `model-tools-panel.test.js`：`window.focus` 必须触发 `/api/model-tools` 重新请求。
+## 7. 智能路由 / 模型工具评审与低风险收敛
+
+**已收敛**
+1. `src/app/api/optimizer/evaluate/route.js` 删除自建 `ALIAS_TO_CANONICAL`（它把字符串 `entry.alias`
+   当数组遍历，且漏掉 `uiAlias/aliases`），改用宿主统一 `canonicalProviderId`。冷却表按 registry id 记录，
+   目录可能用 uiAlias，归一后才能正确跳过冷却供应商（有路由单测）。
+2. 前端 `evaluateAll` 删除第二份“供应商桶轮转”，调度唯一来源收敛到服务端 `buildProbeSchedule`。
+3. 探针繁忙分档复用 `BUSYNESS_TUNING` 阈值，不再硬编码 0.66/0.33。
+4. 前端模型名/供应商解析复用 `splitModelId`（`modelLeafText`），替换三处手工 `split("/")`。
+
+**评审后暂不改**
+- `runModelProbes` 的繁忙度记录在 evaluate route 与 evaluationTasks 各有一份完全相同的 try/catch；
+  可抽 helper，但属于热路径，收益小于回归风险，留待后续。
+- `customModels.enabled` 与 `disabledModels` 的语义合并（见未修项），需要改目录暴露契约，不做大重构。
+- `providerDisplayName` 与供应商聚合的展示名仍是两条路径，当前行为一致，暂不合并。
+
+## 8. 验证
+
+- `npm run build`：PASS
+- `npm run check:open-sse`：PASS（无白名单外差异）
+- 定向 vitest：8 个文件 56 条用例全部通过
+- 全量测试与父提交失败集合对比：见交付说明（`verify-no-regression.mjs`）
+
+**环境问题（未修，按要求记录）**
+- `npm --prefix tests install` 需要 `--legacy-peer-deps`。
+- 全量套件基线不是全绿，回归判定以 `verify-no-regression.mjs` 为准。
+- `/tmp` 偶发 EAGAIN，属于沙箱环境。
+
+## 9. 未修项
+
+1. 自定义模型的 `enabled` 与 `disabledModels` 未合并：供应商管理批量禁用自定义模型走 `enabled=false`
+   （模型从目录消失），可达性页禁用走 `disabledModels`（模型仍在目录、显示禁用）。
+   要统一需调整 `/v1/models` 暴露契约与导入默认值，超出本轮低风险范围。
+2. `createOptimizerAssessment` 写库 Promise 没有独立超时；SQLite 驱动挂死属于进程级故障，
+   本轮只保证请求侧不再无限等待。
+3. 全量测试既有失败（约 36 条预期红）未逐一修复。
