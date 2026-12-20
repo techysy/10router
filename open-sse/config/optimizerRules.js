@@ -21,6 +21,8 @@ export const OPTIMIZER_RULE_TTL = Object.freeze({
   // 各错误类别的默认生命周期（ttlMs 为生效窗口，maxTtlMs 为命中续期的绝对上限）。
   lifetime: Object.freeze({
     auth_or_forbidden: Object.freeze({ ttlMs: 24 * 60 * 60 * 1000, maxTtlMs: 7 * 24 * 60 * 60 * 1000 }),
+    // 渠道级风控：与账号无关的访问拦截，按供应商整组冷却，生命周期与鉴权类一致。
+    channel_risk: Object.freeze({ ttlMs: 24 * 60 * 60 * 1000, maxTtlMs: 7 * 24 * 60 * 60 * 1000 }),
     server_error: Object.freeze({ ttlMs: 24 * 60 * 60 * 1000, maxTtlMs: 7 * 24 * 60 * 60 * 1000 }),
     transport: Object.freeze({ ttlMs: 60 * 60 * 1000, maxTtlMs: 24 * 60 * 60 * 1000 }),
     unknown: Object.freeze({ ttlMs: 24 * 60 * 60 * 1000, maxTtlMs: 7 * 24 * 60 * 60 * 1000 }),

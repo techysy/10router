@@ -805,7 +805,7 @@ export async function handleComboChat({ body, models, handleSingleModel, log, co
     log.info("COMBO", `Trying model ${i + 1}/${rotatedModels.length}: ${modelStr}`);
 
     try {
-      const result = await handleSingleModel(body, modelStr, { lastSeat: i === rotatedModels.length - 1 });
+      const result = await handleSingleModel(body, modelStr, { lastSeat: i === rotatedModels.length - 1, attemptIndex: i });
       // 解释链路：先记录真实尝试，成功/失败的叙事由结束时的结果行汇总。
       recordPrefilter(traceId, { attempt: { model: modelStr, status: result.status } });
 

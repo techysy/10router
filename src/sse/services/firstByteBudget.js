@@ -7,6 +7,18 @@ export const MAX_FIRST_BYTE_TIMEOUT_MS = 120000;
 export const DEFAULT_FIRST_BYTE_COOLDOWN_SECONDS = 15;
 export const MIN_FIRST_BYTE_COOLDOWN_SECONDS = 5;
 export const MAX_FIRST_BYTE_COOLDOWN_SECONDS = 300;
+// 降级链路上的非首选尝试：上游已经用一次超时证明自己在排队，后续尝试不再各等满
+// 30s（pw5l3u 实测 4 个候选各等 30s，92s 还没拿到首字节）。12s 足够覆盖正常首包，
+// 又能在“排队中”的供应商上快速止损。
+export const DEFAULT_FIRST_BYTE_RETRY_TIMEOUT_MS = 12000;
+export const MIN_FIRST_BYTE_RETRY_TIMEOUT_MS = 3000;
+export const MAX_FIRST_BYTE_RETRY_TIMEOUT_MS = 60000;
+// 同一供应商连续首字节超时：第 2 次起升级为供应商级冷却并递增，避免“每个模型各 15s、
+// 下一个请求立刻又踩同一个排队供应商”。15s 基准 → 60s / 120s / 240s，封顶 300s。
+const FIRST_BYTE_PROVIDER_BASE_MULTIPLIER = 4;
+const FIRST_BYTE_MAX_PROVIDER_COOLDOWN_MS = 300 * 1000;
+// 连续计数不再是“连续”的判定：超过该时长没有新的首字节超时，下一次重新从第 1 次算起。
+export const FIRST_BYTE_STRIKE_WINDOW_MS = 5 * 60 * 1000;
 
 // 将数值夹取到允许区间；非法值回退默认值。
 function clampNumber(value, fallback, min, max) {
@@ -25,6 +37,11 @@ export function clampFirstByteTimeoutMs(value) {
   return clampNumber(value, DEFAULT_FIRST_BYTE_TIMEOUT_MS, MIN_FIRST_BYTE_TIMEOUT_MS, MAX_FIRST_BYTE_TIMEOUT_MS);
 }
 
+// 规范化非首选尝试的首字节超时（毫秒）：默认 12s，范围 3s~60s。
+export function clampFirstByteRetryTimeoutMs(value) {
+  return clampNumber(value, DEFAULT_FIRST_BYTE_RETRY_TIMEOUT_MS, MIN_FIRST_BYTE_RETRY_TIMEOUT_MS, MAX_FIRST_BYTE_RETRY_TIMEOUT_MS);
+}
+
 // 规范化首字节超时后的模型级短冷却（秒）：默认 15s，范围 5s~300s。
 export function clampFirstByteCooldownSeconds(value) {
   return clampNumber(value, DEFAULT_FIRST_BYTE_COOLDOWN_SECONDS, MIN_FIRST_BYTE_COOLDOWN_SECONDS, MAX_FIRST_BYTE_COOLDOWN_SECONDS);
@@ -34,11 +51,76 @@ export function clampFirstByteCooldownSeconds(value) {
 export function resolveFirstByteBudget(autoOptimizer = null) {
   // 非对象配置按空配置处理。
   const source = autoOptimizer && typeof autoOptimizer === "object" ? autoOptimizer : {};
+  // 首选尝试预算。
+  const timeoutMs = clampFirstByteTimeoutMs(source.firstByteTimeoutMs);
+  // 非首选尝试预算不能大于首选预算，否则“更短预算”失效。
+  const retryTimeoutMs = Math.min(clampFirstByteRetryTimeoutMs(source.firstByteRetryTimeoutMs), timeoutMs);
   // 返回超时与冷却时长（毫秒）。
   return {
-    timeoutMs: clampFirstByteTimeoutMs(source.firstByteTimeoutMs),
+    timeoutMs,
+    retryTimeoutMs,
     cooldownMs: clampFirstByteCooldownSeconds(source.firstByteTimeoutCooldownSeconds) * 1000,
   };
+}
+
+// 连续首字节超时的进程内计数：key 为规范化供应商 ID。
+// 只用于“同一供应商连续超时”的升级判定，持久化没有意义（重启后从第 1 次重新观测）。
+const STRIKE_STATE_KEY = Symbol.for("10router.firstByteStrikes.v1");
+
+function strikeState() {
+  if (!globalThis[STRIKE_STATE_KEY]) globalThis[STRIKE_STATE_KEY] = new Map();
+  return globalThis[STRIKE_STATE_KEY];
+}
+
+// 规范化供应商键。
+function strikeKey(provider) {
+  return typeof provider === "string" ? provider.trim().toLowerCase() : "";
+}
+
+// 读取该供应商当前连续超时次数（过期视为 0）。
+export function getFirstByteStrikes(provider, options = {}) {
+  const key = strikeKey(provider);
+  if (!key) return 0;
+  const nowMs = Number.isFinite(options.nowMs) ? options.nowMs : Date.now();
+  const record = strikeState().get(key);
+  if (!record || nowMs - record.at > FIRST_BYTE_STRIKE_WINDOW_MS) return 0;
+  return Math.max(0, Number(record.strikes) || 0);
+}
+
+/**
+ * 记录一次首字节超时并返回本次应写的冷却。
+ * - 第 1 次：只做模型级短冷却（15s 基准），不动供应商，避免一次抖动就整组剔除；
+ * - 第 2 次起：升级为供应商级冷却 base × 4 × 2^(strikes-2)（60s / 120s / 240s，封顶 300s），
+ *   模型级冷却同步按 2^(strikes-1) 递增（30s / 60s / 120s，封顶 300s）。
+ * @returns {{ strikes: number, scope: "model"|"provider", modelCooldownMs: number, providerCooldownMs: number }}
+ */
+export function recordFirstByteTimeout(provider, options = {}) {
+  const key = strikeKey(provider);
+  const baseMs = Math.max(1000, Number(options.baseCooldownMs) || DEFAULT_FIRST_BYTE_COOLDOWN_SECONDS * 1000);
+  const nowMs = Number.isFinite(options.nowMs) ? options.nowMs : Date.now();
+  const state = strikeState();
+  const previous = state.get(key);
+  const continuous = previous && nowMs - previous.at <= FIRST_BYTE_STRIKE_WINDOW_MS;
+  const strikes = continuous ? previous.strikes + 1 : 1;
+  state.set(key, { strikes, at: nowMs });
+  // 模型级冷却随连续次数翻倍。
+  const modelCooldownMs = Math.min(FIRST_BYTE_MAX_PROVIDER_COOLDOWN_MS, baseMs * 2 ** (strikes - 1));
+  // 第 2 次起才升级到供应商级。
+  const providerCooldownMs = strikes >= 2
+    ? Math.min(FIRST_BYTE_MAX_PROVIDER_COOLDOWN_MS, baseMs * FIRST_BYTE_PROVIDER_BASE_MULTIPLIER * 2 ** (strikes - 2))
+    : 0;
+  return { strikes, scope: providerCooldownMs > 0 ? "provider" : "model", modelCooldownMs, providerCooldownMs };
+}
+
+// 上游真正回了字节（任何 HTTP 状态）就清空连续计数：供应商已经不在排队态。
+export function clearFirstByteStrikes(provider) {
+  const key = strikeKey(provider);
+  if (key) strikeState().delete(key);
+}
+
+// 测试用：清空全部连续计数。
+export function resetFirstByteStrikes() {
+  strikeState().clear();
 }
 
 // 等待 task 的首字节：先完成者胜出，超时返回 timedOut 标记。

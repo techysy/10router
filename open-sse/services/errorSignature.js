@@ -406,9 +406,13 @@ export function autoClassifyError({ status, errorText = "", body = null } = {}) 
   if (/账号.*无法使用|账号.*停用|账号.*封禁|永久.*停用|永久.*ban|permanent.*(?:ban|disable|deactivate)|account.*(?:disabled|suspended|blocked|banned)|非官方客户端|异常调用.*限制|账号.*临时.*限制/.test(combined)) {
     return { category: "account_disabled", action: "cooldown", reason: "auto:account_disabled" };
   }
-  // 上游渠道级安全风控（CodeBuddy 11128 unapproved channel / 上游渠道风控临时冷却中）：与账号无关的渠道级拦截。
+  // 上游渠道级安全风控（CodeBuddy 11128 unapproved channel / 上游渠道风控临时冷却中）：
+  // 与账号无关的渠道级拦截。单独成类有两个原因：
+  //   1) 换账号无效，必须按供应商整组冷却，不能沿用 auth_or_forbidden 的账号级作用域；
+  //   2) 400 状态码的文案同样是渠道级风控（日志 15:52:03 / 15:53:30 被降级成 observe 后
+  //      模型又被选回主模型，连续两次撞同一风控），必须保留冷却。
   if (/unapproved channel|illegal api invocation|渠道级安全风控|渠道风控/.test(combined)) {
-    return { category: "auth_or_forbidden", action: "cooldown", reason: "auto:channel_risk" };
+    return { category: "channel_risk", action: "cooldown", reason: "auto:channel_risk" };
   }
   // 上游突发保护（斜率限流）：RequestBurstTooFast / System protection triggered /
   // limit_burst_rate 等文案描述的是“请求增长太快”，既不是额度耗尽、也不是账号问题。

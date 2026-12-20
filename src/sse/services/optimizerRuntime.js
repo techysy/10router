@@ -402,10 +402,13 @@ const ACCOUNT_SCOPED_COOLDOWN_CATEGORIES = new Set(ACCOUNT_SCOPED_ERROR_CATEGORI
 function isAccountScopedCooldown(record) {
   // 显式作用域来源优先：写入方决定换账号是否有用。
   const scopeKind = String(record?.lastScopeKind || "").toLowerCase();
+  // “该供应商没有任何可用凭据”（404 no credentials）是配置态事实，兄弟账号也救不了，
+  // 必须整组剔除；否则候选阶段仍会把它选成首选，每个请求空跑一次 404。
+  const category = String(record?.lastCategory || "").toLowerCase();
+  if (category === "no_credentials" && Number(record?.lastStatus) === 404) return false;
   if (scopeKind === "account") return true;
   if (scopeKind === "provider") return false;
   // 旧记录没有 scopeKind 时回退类别；裸 429 无类别按账号级处理。
-  const category = String(record?.lastCategory || "").toLowerCase();
   return !category || ACCOUNT_SCOPED_COOLDOWN_CATEGORIES.has(category);
 }
 
@@ -593,6 +596,8 @@ function applyCooldown(result, candidates, context, settings, comboAllowed) {
   let l2Diagnostics = [];
   // 记录 L2 前的候选快照，供离线对比有/无繁忙度。
   let l2Before = [];
+  // L2 是否真的改变了顺序（用于决定是否输出解释日志）。
+  let l2OrderChanged = false;
   // 全冷却兜底时保留原顺序；候选为空时无需排序。
   if (settings.l2RankingEnabled !== false && !inspection.fallbackAllowed && effectiveModels.length > 0) {
     // 触发健康缓存异步刷新（不阻塞本次排序）。
@@ -606,8 +611,10 @@ function applyCooldown(result, candidates, context, settings, comboAllowed) {
       records: listProviderRateLimits({ now: context.nowMs, includeSuccessOnly: true }),
       quotaSignals,
     });
+    // 记录 L2 是否改变顺序。
+    l2OrderChanged = l2.changed === true;
     // 有顺序变化时使用排序后的候选。
-    if (l2.changed) rankedModels = l2.models;
+    if (l2OrderChanged) rankedModels = l2.models;
     // 按排序结果映射首选顺序，保持首选集合成员不变。
     const orderIndex = new Map(l2.models.map((model, index) => [model, index]));
     // 对首选数组按名次排序。
@@ -616,10 +623,6 @@ function applyCooldown(result, candidates, context, settings, comboAllowed) {
     l2Diagnostics = l2.diagnostics;
     // 保存 L2 前候选顺序，供请求层埋点。
     l2Before = Array.isArray(l2.before) ? l2.before : [];
-    // 每次排序输出一行可解释日志，便于事后验证是否生效。
-    const top = l2Diagnostics[0];
-    // 仅在排序真正改变顺序时打印一行，避免无变化请求刷屏且不破坏既有摘要契约。
-    if (top && l2.changed) log.info("PREFILTER", `req=${traceId} L2 rank pick=${top.model} score=${top.score} terms=${JSON.stringify(top.terms)} changed=${l2.changed}`);
   }
   // 限流预测前置保护：在 L2 之后、返回之前把预测命中的候选整体后置。
   // 只在授权过滤的上下文执行，保持直连与未授权组合的既有边界。
@@ -634,6 +637,20 @@ function applyCooldown(result, candidates, context, settings, comboAllowed) {
     // 只输出一行可解释日志，不打印请求内容。
     if (prediction.deferred.length) {
       log.info("PREFILTER", `req=${traceId} prediction deferred=${prediction.deferred.map((item) => `${item.model}:${item.reason}`).join(",")}`);
+    }
+  }
+  // L2 排序日志必须在预测后置之后输出：此前它打印的是预测前的头名（日志里 pick=qwc，
+  // 实际第一尝试却是被预测/冷却重排后的 cbcn），读者无法对齐“pick”和真实尝试顺序。
+  // 这里同时输出 L2 原始头名和最终生效头名，两者不同就是后置规则造成的。
+  if (l2Diagnostics.length) {
+    const top = l2Diagnostics[0];
+    const effectivePick = rankedModels[0] || null;
+    // 只有排序变化、预测后置或 L2 头名与生效头名不一致时才输出，避免无变化请求刷屏。
+    // l2Before 是埋点用的评分行（对象），取 model 字段比较，不能直接和模型 ID 比。
+    const beforeHead = l2Before[0]?.model || top?.model;
+    if (top && (l2OrderChanged || prediction?.changed || effectivePick !== beforeHead)) {
+      const moved = effectivePick && effectivePick !== top.model ? ` effective=${effectivePick}` : "";
+      log.info("PREFILTER", `req=${traceId} L2 rank pick=${top.model} score=${top.score} terms=${JSON.stringify(top.terms)} changed=${l2OrderChanged || effectivePick !== top.model}${moved}`);
     }
   }
   // 每次发生 L0 额度淘汰时输出一行可解释日志。

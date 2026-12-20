@@ -41,6 +41,9 @@ export const DEFAULT_AUTO_OPTIMIZER = {
   // 首字节预算：单次尝试等待上游响应头（首字节）的上限，超时中止该次尝试并继续 fallback。
   // 默认 30s，可在 5s~120s 之间调整；首字节到达即清除计时，不影响后续流式。
   firstByteTimeoutMs: 30000,
+  // 降级链路非首选尝试的首字节预算（毫秒）：默认 12s，可在 3s~60s 之间调整。
+  // 首选尝试已经用超时证明了上游在排队，后续候选不再各等满 30s。
+  firstByteRetryTimeoutMs: 12000,
   // 首字节超时后的模型级短冷却（秒），默认 15s，可在 5s~300s 之间调整。
   firstByteTimeoutCooldownSeconds: 15,
   probeBatchSize: 3,
@@ -360,6 +363,11 @@ export function normalizeAutoOptimizer(raw) {
   normalized.rateLimitBackoffMultiplier = normalizeBoundedNumber(input.rateLimitBackoffMultiplier, normalized.rateLimitBackoffMultiplier, 1, 4);
   // 首字节超时：5 秒到 120 秒，非法值回退默认 30 秒。
   normalized.firstByteTimeoutMs = normalizeBoundedNumber(input.firstByteTimeoutMs, normalized.firstByteTimeoutMs, 5000, 120000);
+  // 非首选尝试的首字节预算：3 到 60 秒，非法值回退默认 12 秒；不得大于首选预算。
+  normalized.firstByteRetryTimeoutMs = Math.min(
+    normalizeBoundedNumber(input.firstByteRetryTimeoutMs, normalized.firstByteRetryTimeoutMs, 3000, 60000),
+    normalized.firstByteTimeoutMs,
+  );
   // 首字节超时后的模型级短冷却：5 到 300 秒，非法值回退默认 15 秒。
   normalized.firstByteTimeoutCooldownSeconds = normalizeBoundedNumber(input.firstByteTimeoutCooldownSeconds, normalized.firstByteTimeoutCooldownSeconds, 5, 300);
   // P1/P2 新增布尔开关：仅接受严格布尔值。

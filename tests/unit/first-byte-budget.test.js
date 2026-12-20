@@ -2,18 +2,25 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
   DEFAULT_FIRST_BYTE_TIMEOUT_MS,
+  DEFAULT_FIRST_BYTE_RETRY_TIMEOUT_MS,
   DEFAULT_FIRST_BYTE_COOLDOWN_SECONDS,
   MIN_FIRST_BYTE_TIMEOUT_MS,
   MAX_FIRST_BYTE_TIMEOUT_MS,
   MIN_FIRST_BYTE_COOLDOWN_SECONDS,
   MAX_FIRST_BYTE_COOLDOWN_SECONDS,
+  FIRST_BYTE_STRIKE_WINDOW_MS,
   clampFirstByteTimeoutMs,
+  clampFirstByteRetryTimeoutMs,
   clampFirstByteCooldownSeconds,
   resolveFirstByteBudget,
   waitForFirstByte,
+  recordFirstByteTimeout,
+  clearFirstByteStrikes,
+  getFirstByteStrikes,
+  resetFirstByteStrikes,
 } from "@/sse/services/firstByteBudget.js";
 import { DEFAULT_AUTO_OPTIMIZER, normalizeAutoOptimizer } from "@/lib/db/repos/settingsRepo.js";
-import { clearProviderRateLimit, listProviderRateLimits } from "open-sse/services/modelRateLimitCooldown.js";
+import { clearProviderRateLimit, listProviderRateLimits, recordRuleCooldown } from "open-sse/services/modelRateLimitCooldown.js";
 import { handleComboChat } from "open-sse/services/combo.js";
 
 // 构造测试日志对象。
@@ -24,6 +31,8 @@ function makeLog() {
 beforeEach(() => {
   // 清理冷却状态。
   clearProviderRateLimit("all");
+  // 清理连续超时计数。
+  resetFirstByteStrikes();
 });
 
 afterEach(() => {
@@ -32,44 +41,87 @@ afterEach(() => {
 });
 
 describe("首字节预算配置", () => {
-  it("默认 30s / 15s，越界输入被夹取到 5s~120s 与 5s~300s", () => {
+  it("默认 30s / 12s / 15s，越界输入被夹取到 5s~120s、3s~60s 与 5s~300s", () => {
     // 默认值。
     expect(DEFAULT_FIRST_BYTE_TIMEOUT_MS).toBe(30000);
+    expect(DEFAULT_FIRST_BYTE_RETRY_TIMEOUT_MS).toBe(12000);
     expect(DEFAULT_FIRST_BYTE_COOLDOWN_SECONDS).toBe(15);
     // 缺省与非法值回退默认。
     expect(clampFirstByteTimeoutMs(undefined)).toBe(30000);
     expect(clampFirstByteTimeoutMs("abc")).toBe(30000);
+    expect(clampFirstByteRetryTimeoutMs(undefined)).toBe(12000);
     expect(clampFirstByteCooldownSeconds(null)).toBe(15);
     // 越界夹取。
     expect(clampFirstByteTimeoutMs(1000)).toBe(MIN_FIRST_BYTE_TIMEOUT_MS);
     expect(clampFirstByteTimeoutMs(999999)).toBe(MAX_FIRST_BYTE_TIMEOUT_MS);
+    expect(clampFirstByteRetryTimeoutMs(500)).toBe(3000);
+    expect(clampFirstByteRetryTimeoutMs(999999)).toBe(60000);
     expect(clampFirstByteCooldownSeconds(1)).toBe(MIN_FIRST_BYTE_COOLDOWN_SECONDS);
     expect(clampFirstByteCooldownSeconds(9999)).toBe(MAX_FIRST_BYTE_COOLDOWN_SECONDS);
     // 合法值保留。
     expect(clampFirstByteTimeoutMs(45000)).toBe(45000);
-    // 解析出的预算是毫秒。
-    expect(resolveFirstByteBudget({ firstByteTimeoutMs: 45000, firstByteTimeoutCooldownSeconds: 20 })).toEqual({ timeoutMs: 45000, cooldownMs: 20000 });
-    expect(resolveFirstByteBudget(null)).toEqual({ timeoutMs: 30000, cooldownMs: 15000 });
+    // 解析出的预算是毫秒；非首选预算不得大于首选预算。
+    expect(resolveFirstByteBudget({ firstByteTimeoutMs: 45000, firstByteRetryTimeoutMs: 10000, firstByteTimeoutCooldownSeconds: 20 }))
+      .toEqual({ timeoutMs: 45000, retryTimeoutMs: 10000, cooldownMs: 20000 });
+    expect(resolveFirstByteBudget({ firstByteTimeoutMs: 8000, firstByteRetryTimeoutMs: 30000 }).retryTimeoutMs).toBe(8000);
+    expect(resolveFirstByteBudget(null)).toEqual({ timeoutMs: 30000, retryTimeoutMs: 12000, cooldownMs: 15000 });
   });
 
   it("settings 规范化同样夹取首字节字段", () => {
     // 默认值写入 autoOptimizer。
     expect(DEFAULT_AUTO_OPTIMIZER.firstByteTimeoutMs).toBe(30000);
+    expect(DEFAULT_AUTO_OPTIMIZER.firstByteRetryTimeoutMs).toBe(12000);
     expect(DEFAULT_AUTO_OPTIMIZER.firstByteTimeoutCooldownSeconds).toBe(15);
     // 缺省时保持默认。
     const defaults = normalizeAutoOptimizer({});
     expect(defaults.firstByteTimeoutMs).toBe(30000);
+    expect(defaults.firstByteRetryTimeoutMs).toBe(12000);
     expect(defaults.firstByteTimeoutCooldownSeconds).toBe(15);
     // 越界输入被夹取。
-    const bounded = normalizeAutoOptimizer({ firstByteTimeoutMs: 1, firstByteTimeoutCooldownSeconds: 9999 });
+    const bounded = normalizeAutoOptimizer({ firstByteTimeoutMs: 1, firstByteRetryTimeoutMs: 999999, firstByteTimeoutCooldownSeconds: 9999 });
     expect(bounded.firstByteTimeoutMs).toBe(5000);
+    expect(bounded.firstByteRetryTimeoutMs).toBe(5000);
     expect(bounded.firstByteTimeoutCooldownSeconds).toBe(300);
     // 合法值保留。
-    const custom = normalizeAutoOptimizer({ firstByteTimeoutMs: 60000, firstByteTimeoutCooldownSeconds: 30 });
+    const custom = normalizeAutoOptimizer({ firstByteTimeoutMs: 60000, firstByteRetryTimeoutMs: 15000, firstByteTimeoutCooldownSeconds: 30 });
     expect(custom.firstByteTimeoutMs).toBe(60000);
+    expect(custom.firstByteRetryTimeoutMs).toBe(15000);
     expect(custom.firstByteTimeoutCooldownSeconds).toBe(30);
   });
 });
+
+describe("连续首字节超时升级", () => {
+  it("第 1 次只写模型级 15s，第 2 次起升级为供应商级并递增", () => {
+    const now = 1_000_000;
+    // 第 1 次：模型级 15s，不锁供应商。
+    expect(recordFirstByteTimeout("qoder", { baseCooldownMs: 15000, nowMs: now }))
+      .toEqual({ strikes: 1, scope: "model", modelCooldownMs: 15000, providerCooldownMs: 0 });
+    // 第 2 次：模型级 30s，供应商级 60s。
+    expect(recordFirstByteTimeout("qoder", { baseCooldownMs: 15000, nowMs: now + 30000 }))
+      .toEqual({ strikes: 2, scope: "provider", modelCooldownMs: 30000, providerCooldownMs: 60000 });
+    // 第 3 次：模型级 60s，供应商级 120s。
+    expect(recordFirstByteTimeout("qoder", { baseCooldownMs: 15000, nowMs: now + 60000 }))
+      .toEqual({ strikes: 3, scope: "provider", modelCooldownMs: 60000, providerCooldownMs: 120000 });
+    // 计数可查询。
+    expect(getFirstByteStrikes("qoder", { nowMs: now + 60000 })).toBe(3);
+    // 超过连续窗口后重新从第 1 次算起。
+    expect(recordFirstByteTimeout("qoder", { baseCooldownMs: 15000, nowMs: now + 60000 + FIRST_BYTE_STRIKE_WINDOW_MS + 1 }).scope).toBe("model");
+  });
+
+  it("供应商级冷却封顶 300s，真实应答或显式清理都会复位", () => {
+    const now = 2_000_000;
+    // 连续到第 6 次仍不超过 300s。
+    let last = null;
+    for (let i = 0; i < 6; i++) last = recordFirstByteTimeout("qoder-cn", { baseCooldownMs: 15000, nowMs: now + i * 1000 });
+    expect(last.providerCooldownMs).toBe(300000);
+    expect(last.modelCooldownMs).toBe(300000);
+    // 计数清零后回到第 1 档。
+    clearFirstByteStrikes("qoder-cn");
+    expect(getFirstByteStrikes("qoder-cn", { nowMs: now + 6000 })).toBe(0);
+    expect(recordFirstByteTimeout("qoder-cn", { baseCooldownMs: 15000, nowMs: now + 7000 }).providerCooldownMs).toBe(0);
+  });
+});
+
 
 describe("waitForFirstByte", () => {
   it("预算耗尽时返回 timedOut 与等待时长", async () => {
@@ -172,5 +224,119 @@ describe("首字节超时后的组合 fallback", () => {
       result: expect.objectContaining({ decision: expect.objectContaining({ category: "transport" }) }),
     }));
     expect(record.lastCategory).not.toBe("quota_exhausted");
+  });
+});
+
+// 模拟一次客户端流式请求里的组合降级链路：每个成员先等首字节，超时按策略写冷却并返回 504。
+// old = 线上现状（每次尝试 30s 预算，只写 15s 模型级冷却）；
+// new = 本次改动（非首选 12s 预算 + 同供应商连续超时升级为供应商级递增冷却）。
+function makeSimulatedSeat(policy, behavior) {
+  return async (_body, model, seat = {}) => {
+    const provider = model.split("/")[0];
+    const attemptIndex = Number(seat.attemptIndex) || 0;
+    // 与 chat.js 相同的预算选择：非首选且非最后一席用更短预算。
+    const budgetMs = policy === "old"
+      ? 30000
+      : (attemptIndex > 0 && seat.lastSeat !== true ? 12000 : 30000);
+    const rule = behavior[model] || {};
+    // 健康成员按设定延迟返回首字节。
+    if (rule.okMs != null) {
+      await new Promise((resolve) => setTimeout(resolve, rule.okMs));
+      return new Response(JSON.stringify({ choices: [{ message: { content: "ok" } }] }),
+        { status: 200, headers: { "Content-Type": "application/json" } });
+    }
+    // 限流成员按设定延迟返回 429。
+    if (rule.status === 429) {
+      await new Promise((resolve) => setTimeout(resolve, rule.delayMs || 0));
+      return new Response(JSON.stringify({ error: { message: "rate limited" } }),
+        { status: 429, headers: { "Content-Type": "application/json" } });
+    }
+    // 排队成员：上游永远不在预算内返回首字节。
+    const outcome = await waitForFirstByte(new Promise(() => { }), { timeoutMs: budgetMs });
+    if (outcome.timedOut) {
+      if (policy === "old") {
+        recordRuleCooldown(model, {
+          cooldownMs: 15000, category: "transport", status: 504, scope: "model", scopeKind: "provider",
+        });
+      } else {
+        const strike = recordFirstByteTimeout(provider, { baseCooldownMs: 15000 });
+        recordRuleCooldown(model, {
+          cooldownMs: strike.modelCooldownMs, category: "transport", status: 504, scope: "model", scopeKind: "provider",
+        });
+        if (strike.providerCooldownMs > 0) {
+          recordRuleCooldown(model, {
+            cooldownMs: strike.providerCooldownMs, category: "transport", status: 504, scope: "provider", scopeKind: "provider",
+          });
+        }
+      }
+      return new Response(JSON.stringify({
+        error: { message: `first_byte_timeout: ${model} 未在 ${budgetMs}ms 内返回首字节（已等待 ${budgetMs}ms），已中止该次尝试并继续降级。` },
+      }), { status: 504, headers: { "Content-Type": "application/json" } });
+    }
+    return outcome.response;
+  };
+}
+
+// 用假计时器跑完一次模拟请求，返回首个 token 的模拟耗时（毫秒）。
+async function runSimulation({ models, behavior, policy }) {
+  vi.useFakeTimers();
+  clearProviderRateLimit("all");
+  resetFirstByteStrikes();
+  const started = Date.now();
+  const promise = handleComboChat({
+    body: { stream: true, messages: [{ role: "user", content: "hi" }] },
+    models,
+    handleSingleModel: makeSimulatedSeat(policy, behavior),
+    log: makeLog(),
+    comboName: "autoModel",
+    comboStrategy: "fallback",
+    autoSwitch: false,
+    modelRateLimitPolicy: { enabled: true, filter: true },
+  });
+  // 推进所有计时器直到请求结束。
+  await vi.runAllTimersAsync();
+  const response = await promise;
+  expect(response.status).toBe(200);
+  return Date.now() - started;
+}
+
+describe("降级链路首个 token 耗时（改动前 vs 改动后）", () => {
+  it("p14nrj：qd 30s + qdc 30s → 200（63s），改动后 30s + 12s → 200", async () => {
+    const models = ["qd/dmodel", "qdc/qmodel_latest", "qwc/deepseek-v4-pro"];
+    const behavior = {
+      "qd/dmodel": { hang: true },
+      "qdc/qmodel_latest": { hang: true },
+      "qwc/deepseek-v4-pro": { okMs: 2000 },
+    };
+    const before = await runSimulation({ models, behavior, policy: "old" });
+    const after = await runSimulation({ models, behavior, policy: "new" });
+    // 线上实测 63s，模拟口径同样落在 30s+30s+2s。
+    expect(before).toBe(62000);
+    // 非首选尝试降到 12s：30s+12s+2s。
+    expect(after).toBe(44000);
+    expect(after).toBeLessThan(before);
+  });
+
+  it("pw5l3u：429 + 三个 30s 504 仍在试第 5 个（>92s），改动后供应商级冷却提前收敛", async () => {
+    const models = ["loomy/hy4-flash", "qdc/dmodel", "qd/dmodel", "qdc/qmodel_latest", "xhx/sn-kimi-k3-1-pro"];
+    const behavior = {
+      "loomy/hy4-flash": { status: 429, delayMs: 2000 },
+      "qdc/dmodel": { hang: true },
+      "qd/dmodel": { hang: true },
+      "qdc/qmodel_latest": { hang: true },
+      "xhx/sn-kimi-k3-1-pro": { okMs: 2000 },
+    };
+    const before = await runSimulation({ models, behavior, policy: "old" });
+    const after = await runSimulation({ models, behavior, policy: "new" });
+    // 线上 92s 仍在试第 5 个；模拟口径 2s+30s+30s+30s+2s。
+    expect(before).toBe(94000);
+    // 非首选从第一次排队尝试就降到 12s：2s+12s+12s+12s+2s；第 3 个 qoder-cn 模型
+    // 超时后升级为供应商级 60s 冷却，后续请求不再各等一轮。
+    expect(after).toBe(40000);
+    expect(after).toBeLessThan(before);
+    // 同一供应商的第三次超时已升级为供应商级窗口（60s），后续请求可直接整组跳过。
+    const record = listProviderRateLimits().find((row) => row.provider === "qoder-cn");
+    expect(record.lastScopeKind).toBe("provider");
+    expect(record.expiresAt).toBeGreaterThan(Date.now() + 30000);
   });
 });
