@@ -111,4 +111,86 @@ describe("optimizer probes", () => {
     expect(rejected).toHaveBeenCalledTimes(1);
     expect(noRetry.results[0].status).toBe("fail");
   });
+
+  it("单模型请求永不返回时按超时收尾，并继续后面的模型", async () => {
+    vi.useFakeTimers();
+    try {
+      // 第一个模型的请求永远不返回，模拟上游/网关卡死。
+      const request = vi.fn(({ model }) => (model === "p/hang" ? new Promise(() => {}) : Promise.resolve(text("OPTIMIZER_OK"))));
+      const pending = runModelProbes({
+        models: ["p/hang", "q/ok"],
+        capabilities: ["text"],
+        concurrency: 1,
+        settings: { probeMaxModelsPerRun: 12, probeTimeoutMs: 5000, probeRunBudgetMs: 600000 },
+        request,
+        seed: 3,
+      });
+      // 推进到单模型超时。
+      await vi.advanceTimersByTimeAsync(5000);
+      const result = await pending;
+      // 卡死模型落为 timeout，后面的模型仍被探测。
+      expect(result.results.map((item) => item.model)).toEqual(["p/hang", "q/ok"]);
+      expect(result.results[0]).toMatchObject({ status: "timeout", errorCategory: "timeout" });
+      expect(result.results[1].status).toBe("pass");
+      expect(result.stoppedReason).toBeNull();
+      expect(request).toHaveBeenCalledTimes(2);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("整体预算耗尽后停止领取新模型，并保留未测项", async () => {
+    vi.useFakeTimers();
+    try {
+      // 所有请求都卡死，只有整体预算能终止整批任务。
+      const request = vi.fn(() => new Promise(() => {}));
+      const pending = runModelProbes({
+        models: ["a/1", "a/2", "a/3"],
+        capabilities: ["text"],
+        concurrency: 1,
+        settings: { probeMaxModelsPerRun: 12, probeTimeoutMs: 90000, probeRunBudgetMs: 10000 },
+        request,
+        seed: 9,
+      });
+      // 预算 10 秒先于 90 秒的单模型超时生效。
+      await vi.advanceTimersByTimeAsync(10000);
+      const result = await pending;
+      expect(result.stoppedReason).toBe("run_budget_exceeded");
+      // 只发出了一个请求，其余模型以预算原因记录跳过。
+      expect(request).toHaveBeenCalledTimes(1);
+      expect(result.results).toHaveLength(1);
+      expect(result.skipped).toHaveLength(2);
+      expect(new Set([...result.results.map((item) => item.model), ...result.skipped.map((item) => item.model)]))
+        .toEqual(new Set(["a/1", "a/2", "a/3"]));
+      expect(result.skipped.every((item) => item.reason === "run_budget_exceeded")).toBe(true);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("取消后未返回的请求立即中断，不会继续等满超时", async () => {
+    vi.useFakeTimers();
+    try {
+      const controller = new AbortController();
+      const request = vi.fn(() => new Promise(() => {}));
+      const pending = runModelProbes({
+        models: ["p/a", "p/b"],
+        capabilities: ["text"],
+        concurrency: 1,
+        settings: { probeMaxModelsPerRun: 12, probeTimeoutMs: 90000 },
+        request,
+        signal: controller.signal,
+      });
+      // 请求发出后立刻取消。
+      await vi.advanceTimersByTimeAsync(0);
+      controller.abort();
+      const result = await pending;
+      expect(result.stoppedReason).toBe("aborted");
+      // 已领取的模型落为 timeout 结果（取消语义），未领取的记为跳过。
+      expect(request).toHaveBeenCalledTimes(1);
+      expect(result.skipped).toHaveLength(1);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
 });

@@ -70,6 +70,8 @@ export function getActiveEvaluationTaskPromise() {
 // 组装写入 optimizerRuns.stats 的进度快照。
 function buildStats(state, extra = {}) {
   const pending = state.models.filter((model) => !state.completedModels.has(model));
+  // 并发时只展示最近启动的在途模型，供应商从模型 ID 前缀读取。
+  const currentModel = [...state.inFlight].at(-1) || null;
   return {
     mode: EVALUATION_TASK_MODE,
     total: state.models.length,
@@ -77,7 +79,8 @@ function buildStats(state, extra = {}) {
     succeeded: state.succeeded,
     failed: state.failed,
     pending,
-    currentModel: [...state.inFlight].at(-1) || null,
+    currentModel,
+    currentProvider: currentModel ? String(currentModel).split("/")[0] || null : null,
     currentModels: [...state.inFlight],
     capabilities: state.capabilities,
     concurrency: state.concurrency,
@@ -115,6 +118,14 @@ async function executeEvaluationTask({ run, state, controller, shouldPause }) {
     return flushChain;
   };
 
+  // 把当前在途模型变化立即写回；节流会漏掉“刚开始测”的第一条进度，界面因此看不到当前模型。
+  const flushCurrentModel = () => {
+    const current = [...state.inFlight].at(-1) || null;
+    if (current === state.lastFlushedCurrent) return flushChain;
+    state.lastFlushedCurrent = current;
+    return flushProgress(true);
+  };
+
   try {
     // 开始前先落一次初始进度，页面刷新即可看到总数。
     await flushProgress(true);
@@ -135,12 +146,12 @@ async function executeEvaluationTask({ run, state, controller, shouldPause }) {
       request: async (args) => {
         // 记录在途模型，进度里展示“当前模型”。
         state.inFlight.add(args.model);
-        flushProgress(false);
+        flushCurrentModel();
         try {
           return await requestOptimizerProbe(args);
         } finally {
           state.inFlight.delete(args.model);
-          flushProgress(false);
+          flushCurrentModel();
         }
       },
       onResult: (assessment) => {
@@ -188,12 +199,14 @@ async function executeEvaluationTask({ run, state, controller, shouldPause }) {
     const pending = models.filter((model) => !state.completedModels.has(model));
     // 暂停请求只在仍有未完成模型时算中断，避免刚好跑完却被标暂停。
     const paused = !controller.signal.aborted && Boolean(shouldPause?.()) && pending.length > 0;
-    // 服务端主动取消/暂停记为 interrupted，用户可继续未完成模型。
-    const status = controller.signal.aborted || paused ? "interrupted" : "completed";
+    // 整体预算耗尽时保留未完成模型，标 interrupted 让用户可以继续，而不是假装全部完成。
+    const budgetStopped = state.stoppedReason === "run_budget_exceeded" && pending.length > 0;
+    // 服务端主动取消/暂停/预算耗尽记为 interrupted，用户可继续未完成模型。
+    const status = controller.signal.aborted || paused || budgetStopped ? "interrupted" : "completed";
     const summary = paused
       ? `评估已暂停：完成 ${state.completedModels.size}/${models.length}，剩余 ${pending.length} 个模型`
       : status === "interrupted"
-        ? `评估中断：完成 ${state.completedModels.size}/${models.length}，剩余 ${pending.length} 个模型`
+        ? `评估中断：完成 ${state.completedModels.size}/${models.length}，剩余 ${pending.length} 个模型${budgetStopped ? "；整体探测预算已耗尽" : ""}`
         : `完成 ${state.completedModels.size}/${models.length} 个模型；成功 ${state.succeeded}，失败 ${state.failed}${state.stoppedReason ? `；${state.stoppedReason}` : ""}`;
 
     // 等待节流中的进度写入，再写最终状态。
@@ -207,8 +220,12 @@ async function executeEvaluationTask({ run, state, controller, shouldPause }) {
         finishedAt,
         skipped: probeResult?.skipped?.length || 0,
         writeErrors,
-        // 区分用户暂停与取消，前端据此展示不同提示。
-        ...(paused ? { statusReason: "paused" } : status === "interrupted" ? { statusReason: "cancelled" } : {}),
+        // 区分用户暂停、取消与预算耗尽，前端据此展示不同提示。
+        ...(paused
+          ? { statusReason: "paused" }
+          : status === "interrupted"
+            ? { statusReason: budgetStopped ? "budget_exhausted" : "cancelled" }
+            : {}),
       }),
     });
     return { status, pending };
@@ -264,6 +281,8 @@ export async function startEvaluationTask(options = {}) {
     modelPassed: new Set(),
     modelFailed: new Set(),
     inFlight: new Set(),
+    // 最近一次已落库的在途模型，用于在切换模型时强制写进度。
+    lastFlushedCurrent: null,
     succeeded: 0,
     failed: 0,
   };

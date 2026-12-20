@@ -16,8 +16,8 @@ import Modal, { ConfirmModal } from "@/shared/components/Modal";
 import { aggregateModelCapabilityScores, buildCapabilityScores } from "@/lib/optimizer/capabilityScore";
 // 候选排序：分数/供应商/模型列头切换。
 import { DEFAULT_SORT_VALUE, nextSortState, resolveSortValue, sortCandidateReasons, sortModelIdsBySortValue, withCandidateSortValue } from "@/lib/optimizer/comboSort";
-// 复用统一的禁用判断。
-import { isModelDisabled } from "@/lib/optimizer/modelIdentity";
+// 复用统一模型身份解析：展示用 leaf name，避免各处手工 split。
+import { isModelDisabled, splitModelId } from "@/lib/optimizer/modelIdentity";
 // 供应商别名归一化。
 import { canonicalProviderId } from "@/lib/optimizer/providerAliases";
 // 储值/余额行的识别口径与配额跟踪器一致。
@@ -54,6 +54,21 @@ function providerDisplayName(pid) {
   // 自定义节点模型 owned_by 是前缀，按小写匹配节点名。
   const known = KNOWN_PROVIDER_NAMES.get(String(pid).trim().toLowerCase());
   return known || pid;
+}
+
+// 展示用模型名：去掉供应商前缀，保留模型原大小写。
+function modelLeafText(modelId) {
+  return splitModelId(modelId).name || String(modelId || "");
+}
+
+// 当前探针展示文案：供应商友好名 + 模型名，避免只显示截断后的完整 ID。
+function currentProbeLabel(task) {
+  const model = String(task?.currentModel || "");
+  if (!model) return "";
+  const provider = String(task?.currentProvider || splitModelId(model).provider || "");
+  const leaf = modelLeafText(model);
+  const name = provider ? providerDisplayName(provider) : "";
+  return name && name !== model ? `${name} · ${leaf}` : leaf;
 }
 
 // 文本/通用组合的显式 kind。
@@ -121,6 +136,21 @@ const EXCLUSION_REASON_LABELS = {
   duplicate_model: "Duplicate model",
   empty_model: "Empty model",
 };
+
+// 探测提前停止的机器码 → 界面文案；未知原因原样展示，避免吞掉诊断信息。
+const STOPPED_REASON_LABELS = {
+  run_budget_exceeded: "Overall time budget exceeded",
+  rate_limit_circuit_open: "Too many rate limits; probe stopped",
+  all_providers_cooling: "All providers are cooling down",
+  aborted: "Cancelled",
+  paused: "Paused",
+};
+
+// 把停止原因翻译成可读文案。
+function stoppedReasonLabel(reason) {
+  if (!reason) return "";
+  return translate(STOPPED_REASON_LABELS[reason] || reason);
+}
 
 // 可达性状态对应的图标、颜色和文案。
 function probeStatusMeta(status) {
@@ -213,6 +243,8 @@ function evaluationTaskFromRun(run) {
     failed: Number(stats.failed) || 0,
     skipped: Number(stats.skipped) || 0,
     currentModel: stats.currentModel || null,
+    // 旧记录没有 currentProvider，按模型前缀兜底。
+    currentProvider: stats.currentProvider || (stats.currentModel ? String(stats.currentModel).split("/")[0] : null),
     pending: Array.isArray(stats.pending) ? stats.pending : [],
     stoppedReason: stats.stoppedReason || null,
     startedAt: run.startedAt || null,
@@ -897,6 +929,20 @@ export default function ModelToolsClient() {
     };
   }, [load]);
 
+  // 从供应商管理/其它标签页切回时重新拉取：禁用模型只有一套存储，界面必须及时反映。
+  useEffect(() => {
+    const refresh = () => {
+      if (typeof document !== "undefined" && document.visibilityState === "hidden") return;
+      load({ silent: true });
+    };
+    window.addEventListener("focus", refresh);
+    document.addEventListener("visibilitychange", refresh);
+    return () => {
+      window.removeEventListener("focus", refresh);
+      document.removeEventListener("visibilitychange", refresh);
+    };
+  }, [load]);
+
   // 从 URL 恢复页签状态，并监听浏览器前进/后退。
   useEffect(() => {
     setView(readViewFromUrl());
@@ -1066,7 +1112,7 @@ export default function ModelToolsClient() {
       // 评估记录里出现但目录未返回的模型补齐繁忙度信息。
       merged.set(modelId, {
         id: modelId,
-        provider: modelId.split("/")[0],
+        provider: splitModelId(modelId).provider,
         authorized: false,
         disabled,
         assessment,
@@ -1235,6 +1281,10 @@ export default function ModelToolsClient() {
           for (const result of payload.results || []) {
             if (result?.capability === "text" && result.status && result.status !== "pass") failedModels.add(result.model);
           }
+          // 预算/熔断提前停止时明确标注原因，避免界面只显示“完成”却漏测了模型。
+          if (payload.stoppedReason) {
+            addProbeError({ code: payload.stoppedReason, message: stoppedReasonLabel(payload.stoppedReason), models: [] });
+          }
         } catch (error) {
           failedBatches += 1;
           addProbeError({ code: errorCode, message: error.message, models: batch });
@@ -1286,24 +1336,8 @@ export default function ModelToolsClient() {
       return Number.isFinite(assessedAt) && Date.now() - assessedAt <= PROBE_FRESH_TTL_MS;
     };
     const pendingIds = skipFreshProbe ? enabledIds.filter((modelId) => !isFresh(modelId)) : enabledIds;
-    const providerById = new Map(enabledModels.map((model) => [model.id, model.provider]));
-    const targets = [];
-    const buckets = new Map();
-    for (const id of pendingIds) {
-      const provider = providerById.get(id) || "";
-      if (!buckets.has(provider)) buckets.set(provider, []);
-      buckets.get(provider).push(id);
-    }
-    let added = true;
-    while (added) {
-      added = false;
-      for (const bucket of buckets.values()) {
-        if (bucket.length) {
-          targets.push(bucket.shift());
-          added = true;
-        }
-      }
-    }
+    // 调度顺序完全交给服务端 buildProbeSchedule（供应商轮转 + 固定种子），前端不再维护第二份桶轮转。
+    const targets = [...pendingIds];
     const skippedByFresh = enabledIds.length - targets.length;
     if (!targets.length) {
       notify("info", translateTemplate("All {count} models already have a reachability result within 24 hours; uncheck \"Skip already-evaluated\" to re-test", { count: enabledIds.length }));
@@ -1488,7 +1522,7 @@ export default function ModelToolsClient() {
   // 禁用/启用模型。
   const toggleModelDisabled = async (model) => {
     const providerAlias = model.provider || model.id.split("/")[0];
-    const leafName = model.leafName || model.id.split("/").slice(1).join("/") || model.id;
+    const leafName = model.leafName || modelLeafText(model.id);
     const shouldEnable = Boolean(model.disabled) && !model.notRoutable;
     try {
       if (shouldEnable) {
@@ -1778,6 +1812,9 @@ export default function ModelToolsClient() {
           // 暂停与取消共用 interrupted 状态，通过 statusReason 区分提示。
           if (run.stats?.statusReason === "paused") {
             notify("warning", translateTemplate("Evaluation paused: {done}/{total}; {count} remaining", { done: next.done, total: next.total, count: next.pending.length }));
+          } else if (run.stats?.statusReason === "budget_exhausted") {
+            // 预算耗尽导致的中断必须写明原因，用户才知道可以继续剩余模型。
+            notify("warning", `${translateTemplate("Evaluation interrupted: {done}/{total}; {count} remaining", { done: next.done, total: next.total, count: next.pending.length })} · ${stoppedReasonLabel("run_budget_exceeded")}`);
           } else {
             notify("warning", translateTemplate("Evaluation interrupted: {done}/{total}; {count} remaining", { done: next.done, total: next.total, count: next.pending.length }));
           }
@@ -2007,8 +2044,9 @@ export default function ModelToolsClient() {
             {(evaluationTask?.status === "running" || evaluationTask?.status === "starting") && probeProgress ? (
               <span className="text-[11px] tabular-nums text-text-muted">
                 {translateTemplate("Progress {done}/{total}", { done: probeProgress.done, total: probeProgress.total })}
-                {evaluationTask?.currentModel ? ` · ${translateTemplate("Current model: {model}", { model: evaluationTask.currentModel })}` : ""}
+                {evaluationTask?.currentModel ? ` · ${translateTemplate("Current model: {model}", { model: currentProbeLabel(evaluationTask) })}` : ""}
                 {evaluationTask?.failed ? ` · ${translate("Failed")} ${evaluationTask.failed}` : ""}
+                {evaluationTask?.stoppedReason ? ` · ${stoppedReasonLabel(evaluationTask.stoppedReason)}` : ""}
                 {evaluatingIds.length ? ` · ${translateTemplate("Evaluating {count}", { count: evaluatingIds.length })}` : ""}
               </span>
             ) : null}
@@ -2026,6 +2064,9 @@ export default function ModelToolsClient() {
             {(!evaluationTask || (evaluationTask.status !== "running" && evaluationTask.status !== "starting")) && latestBackgroundEvaluationRun && latestBackgroundEvaluationRun.status !== "running" ? (
               <span className="flex flex-wrap items-center gap-2 text-[11px] text-text-muted">
                 <span>{translate(RUN_STATUS[latestBackgroundEvaluationRun.status]?.label || latestBackgroundEvaluationRun.status)}: {latestBackgroundEvaluationRun.stats?.done ?? 0}/{latestBackgroundEvaluationRun.stats?.total ?? 0}</span>
+                {latestBackgroundEvaluationRun.stats?.stoppedReason ? (
+                  <span className="text-amber-600">· {stoppedReasonLabel(latestBackgroundEvaluationRun.stats.stoppedReason)}</span>
+                ) : null}
                 {isResumableRun(latestBackgroundEvaluationRun) ? (
                   <Button size="xs" variant="outline" onClick={() => resumeEvaluationRun(latestBackgroundEvaluationRun)}>
                     {translate("Continue unfinished models")} ({latestBackgroundEvaluationRun.stats.pending.length})
@@ -2117,17 +2158,17 @@ export default function ModelToolsClient() {
                 // 排序值默认取 100 减综合评分，可手动覆盖。
                 const sortDefault = model.compositeScore == null ? "" : String(Math.max(0, Math.round(100 - model.compositeScore)));
                 const sortValueInput = settings?.modelSortValues?.[model.id] ?? "";
-                const leaf = model.id.split("/").slice(1).join("/") || model.id;
+                const leaf = modelLeafText(model.id);
                 return (
                   <label
                     key={model.id}
-                    className={`relative flex items-center gap-2 rounded-lg border px-2 py-1.5 text-[11px] transition ${locked ? "cursor-not-allowed border-border-subtle bg-surface-2/40 opacity-50" : "cursor-pointer " + (evaluating ? "border-brand-500 bg-brand-500/10 ring-1 ring-brand-500/40" : checked ? "border-brand-500/40 bg-brand-500/5" : "border-border-subtle bg-surface")}`}
+                    data-probe-model={model.id}
+                    className={`relative flex items-start gap-2 rounded-lg border px-2 py-1.5 text-[11px] transition ${locked ? "cursor-not-allowed border-border-subtle bg-surface-2/40 opacity-50" : "cursor-pointer " + (evaluating ? "border-brand-500 bg-brand-500/10 ring-1 ring-brand-500/40" : checked ? "border-brand-500/40 bg-brand-500/5" : "border-border-subtle bg-surface")}`}
                     title={locked ? translate("Manually disabled or not routable; the probe cannot run") : model.id}
                   >
-                    {busyMeta ? <span className="pointer-events-none absolute top-0.5 right-1 z-10"><BusyDot tone={busyMeta.tone} title={busynessTooltip(model.busyness)} /></span> : null}
                     <input
                       type="checkbox"
-                      className="size-3.5 shrink-0 accent-brand-500"
+                      className="mt-0.5 size-3.5 shrink-0 accent-brand-500"
                       checked={checked}
                       disabled={locked}
                       onChange={(event) => setSelectedModels((current) => event.target.checked
@@ -2148,30 +2189,36 @@ export default function ModelToolsClient() {
                         {model.assessment?.errorCategory ? <span className="break-all text-red-500">{model.assessment.errorCategory}</span> : null}
                       </span>
                     </span>
-                    {model.notRoutable ? null : (
-                      <span className="flex shrink-0 items-center gap-1">
-                        <span
-                          className="flex cursor-pointer items-center gap-1 text-[10px] text-text-muted"
-                          title={translate("Sort value (ascending; smaller numbers rank first); defaults to 100 minus the composite score")}
-                          onClick={(event) => event.stopPropagation()}
-                        >
-                          <span>{translate("Sort")}</span>
-                          <input
-                            type="number"
-                            min="0"
-                            step="1"
-                            aria-label={translate("Sort value")}
-                            placeholder={sortDefault}
-                            value={sortValueInput}
-                            onChange={(event) => {
-                              event.stopPropagation();
-                              updateModelSortValue(model.id, event.target.value);
-                            }}
-                            className="h-6 w-12 shrink-0 rounded border border-border bg-surface px-1 text-center text-[10px] tabular-nums text-text-main"
-                          />
-                        </span>
+                    <span data-probe-controls className="flex shrink-0 flex-col items-end justify-between gap-1 self-stretch">
+                      <span className="flex items-center gap-1">
+                        {busyMeta ? <BusyDot tone={busyMeta.tone} title={busynessTooltip(model.busyness)} /> : null}
+                        {model.notRoutable ? null : (
+                          <span
+                            className="flex items-center gap-1 text-[10px] text-text-muted"
+                            title={translate("Sort value (ascending; smaller numbers rank first); defaults to 100 minus the composite score")}
+                            onClick={(event) => event.stopPropagation()}
+                          >
+                            <span>{translate("Sort")}</span>
+                            <input
+                              type="number"
+                              min="0"
+                              step="1"
+                              aria-label={translate("Sort value")}
+                              placeholder={sortDefault}
+                              value={sortValueInput}
+                              onChange={(event) => {
+                                event.stopPropagation();
+                                updateModelSortValue(model.id, event.target.value);
+                              }}
+                              className="h-6 w-10 shrink-0 rounded border border-border bg-surface px-1 text-center text-[10px] tabular-nums text-text-main"
+                            />
+                          </span>
+                        )}
+                      </span>
+                      {model.notRoutable ? null : (
                         <button
                           type="button"
+                          data-probe-disable
                           className="shrink-0 rounded border border-border px-1.5 py-0.5 text-[10px] text-text-muted hover:border-brand-500/50 hover:text-text-main"
                           onClick={(event) => {
                             event.preventDefault();
@@ -2181,8 +2228,8 @@ export default function ModelToolsClient() {
                         >
                           {model.disabled ? translate("Enable") : translate("Disable")}
                         </button>
-                      </span>
-                    )}
+                      )}
+                    </span>
                   </label>
                 );
               }}

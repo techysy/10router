@@ -288,5 +288,9 @@
   "Idle": "閒置",
   "Sort": "排序",
   "Sort value saved": "排序值已儲存",
-  "Sort value (ascending; smaller numbers rank first); defaults to 100 minus the composite score": "排序值（升序，數值越小越前面）；默認為 100 減去綜合評分"
+  "Sort value (ascending; smaller numbers rank first); defaults to 100 minus the composite score": "排序值（升序，數值越小越前面）；默認為 100 減去綜合評分",
+  "Overall time budget exceeded": "超過整體探測預算",
+  "Too many rate limits; probe stopped": "連續限流過多，探測已停止",
+  "All providers are cooling down": "所有供應商都在冷卻中",
+  "Cancelled": "已取消"
 }

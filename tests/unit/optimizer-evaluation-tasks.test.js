@@ -8,6 +8,7 @@ const mocks = vi.hoisted(() => ({
   listRuns: vi.fn(),
   createAssessment: vi.fn(),
   runProbes: vi.fn(),
+  requestProbe: vi.fn(),
 }));
 
 vi.mock("@/lib/db/index.js", () => ({
@@ -24,7 +25,7 @@ vi.mock("@/lib/optimizer/probes.js", () => ({
 }));
 
 vi.mock("@/sse/services/optimizerInternal.js", () => ({
-  requestOptimizerProbe: vi.fn(),
+  requestOptimizerProbe: mocks.requestProbe,
 }));
 
 const tasks = await import("@/lib/optimizer/evaluationTasks.js");
@@ -144,6 +145,54 @@ describe("optimizer evaluation tasks", () => {
     expect(finalPatch.stats.statusReason).toBe("paused");
     expect(finalPatch.stats.pending).toEqual(["p/b"]);
     expect(finalPatch.stats.done).toBe(1);
+  });
+
+  it("探测期间进度写回当前供应商/模型，收尾后清空", async () => {
+    // 控制第一个请求何时返回，模拟“正在测 p/a”。
+    let release;
+    mocks.requestProbe.mockImplementation(() => new Promise((resolve) => { release = resolve; }));
+    mocks.runProbes.mockImplementation(async ({ models, request }) => {
+      await request({ model: models[0], capability: "text" });
+      return { results: [], skipped: [], stoppedReason: null };
+    });
+
+    await tasks.startEvaluationTask({ models: ["p/a", "q/b"], settings: {} });
+
+    // 进度里必须出现当前模型与供应商，否则界面只能显示进度条而没有“正在测谁”。
+    await vi.waitFor(() => {
+      expect(mocks.updateRun.mock.calls.some(([, patch]) => patch.stats?.currentModel === "p/a")).toBe(true);
+    });
+    const inFlightStats = mocks.updateRun.mock.calls.find(([, patch]) => patch.stats?.currentModel === "p/a")[1].stats;
+    expect(inFlightStats.currentProvider).toBe("p");
+    expect(inFlightStats.currentModels).toEqual(["p/a"]);
+
+    release({ status: 200, ok: true, data: { choices: [{ message: { content: "OPTIMIZER_OK" } }] } });
+    await settleTask();
+
+    // 收尾后不再残留“当前模型”，避免界面一直显示已结束的模型。
+    const finalStats = mocks.updateRun.mock.calls.at(-1)[1].stats;
+    expect(finalStats.currentModel).toBeNull();
+    expect(finalStats.currentProvider).toBeNull();
+  });
+
+  it("整体预算耗尽时标记 interrupted 并保留待测模型，任务锁正常释放", async () => {
+    mocks.runProbes.mockResolvedValue({
+      results: [{ model: "p/a", capability: "text", status: "timeout", errorCategory: "timeout" }],
+      skipped: [{ model: "p/b", reason: "run_budget_exceeded" }],
+      stoppedReason: "run_budget_exceeded",
+    });
+
+    await tasks.startEvaluationTask({ models: ["p/a", "p/b"], settings: {} });
+    await settleTask();
+
+    const finalPatch = mocks.updateRun.mock.calls.at(-1)[1];
+    expect(finalPatch.status).toBe("interrupted");
+    expect(finalPatch.stats.statusReason).toBe("budget_exhausted");
+    expect(finalPatch.stats.stoppedReason).toBe("run_budget_exceeded");
+    // 两个模型都没有完成结果，必须留给“继续未完成模型”，而不是伪装成完成。
+    expect(finalPatch.stats.pending).toEqual(["p/a", "p/b"]);
+    // 任务锁已释放，下一次探测可以立即启动。
+    expect(tasks.isEvaluationTaskRunning()).toBe(false);
   });
 
   it("对账把其他进程遗留的 running 标为 interrupted，跳过本进程活动 run", async () => {

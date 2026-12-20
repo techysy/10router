@@ -123,5 +123,6 @@
   ". The page still shows the last successfully loaded data.": ". The page still shows the last successfully loaded data.",
   "Retry now": "Retry now",
   "Changes take effect immediately after saving; unsaved content does not affect request routing.": "Changes take effect immediately after saving; unsaved content does not affect request routing.",
-  "Revert": "Revert"
+  "Revert": "Revert",
+  "Sort": "Ordina"
 }

@@ -93,6 +93,28 @@ describe("optimizer evaluate task routes", () => {
     expect(mocks.createRun).toHaveBeenCalledWith(expect.objectContaining({ type: "evaluation", status: "running" }));
   });
 
+  it("跳过冷却供应商时把目录别名归一为 registry id", async () => {
+    const REGISTRY = (await import("open-sse/providers/registry/index.js")).default;
+    const { recordModelRateLimit, clearProviderRateLimit } = await import("open-sse/services/modelRateLimitCooldown.js");
+    // 找一个 uiAlias 与 id 不同的供应商，模拟目录按 uiAlias 暴露模型。
+    const entry = REGISTRY.find((item) => item.id === "xiaomi-mimo");
+    expect(entry?.uiAlias).toBeTruthy();
+    expect(entry.uiAlias).not.toBe(entry.id);
+    const modelId = `${entry.uiAlias}/m1`;
+    recordModelRateLimit(modelId, { status: 429, now: Date.now() });
+    mocks.buildCatalog.mockResolvedValue([{ id: modelId, owned_by: entry.uiAlias }]);
+    try {
+      const response = await evaluateModule.POST(post({ models: [modelId], background: true, skipCooldownProviders: true }));
+      expect(response.status).toBe(202);
+      const options = mocks.startTask.mock.calls.at(-1)[0];
+      // 冷却表按 registry id 记录，模型目录用 uiAlias；必须归一后才能命中跳过。
+      expect(options.skipProviders).toContain(entry.id);
+      expect(options.modelProviderOf(modelId)).toBe(entry.id);
+    } finally {
+      clearProviderRateLimit(entry.id);
+    }
+  });
+
   it("已有后台任务时拒绝并发并返回活动 runId", async () => {
     mocks.running.mockReturnValue(true);
     mocks.activeRunId.mockReturnValue("task-1");

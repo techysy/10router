@@ -155,6 +155,71 @@ describe("model tools panel", () => {
     expect(buttonByText("按分数生成组合日志")).toBeTruthy();
   });
 
+  it("探针卡片排序控件在右上、禁用按钮在右下，不与模型名挤在一行", async () => {
+    await renderPanel();
+    // 每张探针卡片都带模型 ID，便于定位具体行内布局。
+    const card = container.querySelector('[data-probe-model="p/a"]');
+    expect(card).toBeTruthy();
+    // 卡片改为顶部对齐，名称区可以独立截断。
+    expect(card.className).toContain("items-start");
+    // 右侧控件是纵向排列并撑满卡片高度，排序在上、禁用在下。
+    const controls = card.querySelector("[data-probe-controls]");
+    expect(controls).toBeTruthy();
+    expect(controls.className).toContain("flex-col");
+    expect(controls.className).toContain("items-end");
+    expect(controls.className).toContain("self-stretch");
+    const sortInput = controls.querySelector('input[type="number"]');
+    const disableButton = controls.querySelector("[data-probe-disable]");
+    expect(sortInput).toBeTruthy();
+    expect(disableButton).toBeTruthy();
+    // 排序控件在禁用按钮之前出现，且禁用按钮靠右下。
+    expect(sortInput.compareDocumentPosition(disableButton) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(controls.lastElementChild).toBe(disableButton);
+  });
+
+  it("后台探测进行中显示当前供应商/模型与进度", async () => {
+    // 恢复一个正在运行的后台任务，进度里带当前模型与供应商。
+    data.runtime = { evaluationRunId: "e1" };
+    data.evaluationRuns = [{
+      id: "e1",
+      type: "evaluation",
+      status: "running",
+      startedAt: "2026-12-18T00:00:00.000Z",
+      stats: { mode: "all", total: 9, done: 3, succeeded: 2, failed: 1, pending: ["p/b"], currentModel: "p/a", currentProvider: "p" },
+    }];
+    await renderPanel(data);
+    // 当前供应商与模型、进度都必须可见，而不是只剩一个进度数字。
+    await waitFor(() => container.textContent.includes("当前模型：p · a"));
+    expect(container.textContent).toContain("进度 3/9");
+  });
+
+  it("预算耗尽中断后显示停止原因并可继续未完成模型", async () => {
+    data.runtime = {};
+    data.evaluationRuns = [{
+      id: "e2",
+      type: "evaluation",
+      status: "interrupted",
+      startedAt: "2026-12-18T00:00:00.000Z",
+      finishedAt: "2026-12-18T00:01:00.000Z",
+      stats: { mode: "all", total: 9, done: 3, pending: ["p/a"], stoppedReason: "run_budget_exceeded", statusReason: "budget_exhausted" },
+    }];
+    await renderPanel(data);
+    // 停止原因需要落在界面上，用户才知道为什么没有测完。
+    await waitFor(() => container.textContent.includes("超过整体探测预算"));
+    expect(container.textContent).toContain("3/9");
+    // 未完成模型仍可通过“继续未完成模型”重跑。
+    expect(buttonByText("继续未完成模型")).toBeTruthy();
+  });
+
+  it("窗口重新获得焦点时重新拉取禁用状态", async () => {
+    await renderPanel();
+    const countLoads = () => fetchMock.mock.calls.filter(([url]) => url === "/api/model-tools").length;
+    const before = countLoads();
+    // 从供应商管理切回本页会触发 window focus；必须重新读取同一份禁用存储。
+    await act(async () => { window.dispatchEvent(new Event("focus")); });
+    await waitFor(() => countLoads() > before);
+  });
+
   it("屏蔽供应商草稿通过统一保存栏提交，且不再提供搜索框", async () => {
     await renderPanel();
     await waitFor(() => Boolean([...container.querySelectorAll('label input[type="checkbox"]')].find((input) => input.parentElement?.textContent.includes("P"))));

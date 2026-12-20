@@ -288,5 +288,9 @@
   "Idle": "待機中",
   "Sort": "並び順",
   "Sort value saved": "並び順の値を保存しました",
-  "Sort value (ascending; smaller numbers rank first); defaults to 100 minus the composite score": "並び順の値（昇順、数値が小さいほど優先）。既定値は 100 から総合スコアを引いた値"
+  "Sort value (ascending; smaller numbers rank first); defaults to 100 minus the composite score": "並び順の値（昇順、数値が小さいほど優先）。既定値は 100 から総合スコアを引いた値",
+  "Overall time budget exceeded": "全体の探査予算を超えました",
+  "Too many rate limits; probe stopped": "レート制限が続いたため探査を停止しました",
+  "All providers are cooling down": "すべてのプロバイダーがクールダウン中です",
+  "Cancelled": "キャンセル済み"
 }

@@ -39,6 +39,8 @@ export const DEFAULT_AUTO_OPTIMIZER = {
   probeBatchSize: 3,
   probeMaxModelsPerRun: 12,
   probeTimeoutMs: 90000,
+  // 单次「全部探测」的整体预算；耗尽后停止领取新模型并保留未完成项以便继续。
+  probeRunBudgetMs: 600000,
   probeStopAfterRateLimits: 2,
   // 全部探测的并发与失败重试；单个探测仍按模型串行执行能力项。
   probeConcurrency: 2,
@@ -363,6 +365,8 @@ export function normalizeAutoOptimizer(raw) {
   normalized.probeMaxModelsPerRun = normalizeBoundedNumber(input.probeMaxModelsPerRun, normalized.probeMaxModelsPerRun, 1, 50);
   // 探针超时限制为 5 秒到 5 分钟。
   normalized.probeTimeoutMs = normalizeBoundedNumber(input.probeTimeoutMs, normalized.probeTimeoutMs, 5000, 300000);
+  // 整体预算限制为 10 秒到 2 小时，避免一次探测无限跑。
+  normalized.probeRunBudgetMs = normalizeBoundedNumber(input.probeRunBudgetMs, normalized.probeRunBudgetMs, 10000, 7200000);
   // 连续限流停止阈值限制为 1 到 10 次。
   normalized.probeStopAfterRateLimits = normalizeBoundedNumber(input.probeStopAfterRateLimits, normalized.probeStopAfterRateLimits, 1, 10);
   // 并发探测限制为 1 到 4，避免同时撞击过多供应商。
