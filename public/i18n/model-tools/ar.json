@@ -129,5 +129,8 @@
   "Shown as a dot on the right of each card": "يظهر كنقطة على يمين كل بطاقة",
   "High": "ع",
   "Mid": "م",
-  "Low": "م"
+  "Low": "م",
+  "Busyness": "الازدحام",
+  "Shown as a left edge line on each card": "خط رأسي على يسار كل بطاقة",
+  "Select": "تحديد"
 }

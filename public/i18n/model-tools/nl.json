@@ -129,5 +129,8 @@
   "Shown as a dot on the right of each card": "Rechts op elke kaart als punt weergegeven",
   "High": "H",
   "Mid": "M",
-  "Low": "L"
+  "Low": "L",
+  "Busyness": "Drukte",
+  "Shown as a left edge line on each card": "Verticale lijn links op elke kaart",
+  "Select": "Selecteren"
 }

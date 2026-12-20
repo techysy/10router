@@ -129,5 +129,8 @@
   "Shown as a dot on the right of each card": "Näytetään pisteenä jokaisen kortin oikealla puolella",
   "High": "K",
   "Mid": "K",
-  "Low": "A"
+  "Low": "A",
+  "Busyness": "Kuormitus",
+  "Shown as a left edge line on each card": "Pystyviiva jokaisen kortin vasemmassa reunassa",
+  "Select": "Valitse"
 }

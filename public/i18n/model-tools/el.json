@@ -129,5 +129,8 @@
   "Shown as a dot on the right of each card": "Εμφανίζεται ως κουκκίδα στα δεξιά κάθε κάρτας",
   "High": "Υ",
   "Mid": "Μ",
-  "Low": "Χ"
+  "Low": "Χ",
+  "Busyness": "Φόρτος",
+  "Shown as a left edge line on each card": "Κάθετη γραμμή αριστερά σε κάθε κάρτα",
+  "Select": "Επιλογή"
 }

@@ -129,5 +129,8 @@
   "Shown as a dot on the right of each card": "Ditampilkan sebagai titik di kanan setiap kartu",
   "High": "T",
   "Mid": "S",
-  "Low": "R"
+  "Low": "R",
+  "Busyness": "Kesibukan",
+  "Shown as a left edge line on each card": "Garis vertikal di kiri setiap kartu",
+  "Select": "Pilih"
 }

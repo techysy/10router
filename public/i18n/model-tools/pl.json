@@ -129,5 +129,8 @@
   "Shown as a dot on the right of each card": "Wyświetlane jako kropka po prawej stronie każdej karty",
   "High": "W",
   "Mid": "Ś",
-  "Low": "N"
+  "Low": "N",
+  "Busyness": "Obłożenie",
+  "Shown as a left edge line on each card": "Pionowa linia po lewej stronie karty",
+  "Select": "Wybierz"
 }

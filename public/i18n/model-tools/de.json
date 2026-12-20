@@ -129,5 +129,8 @@
   "Shown as a dot on the right of each card": "Rechts auf jeder Karte als Punkt angezeigt",
   "High": "H",
   "Mid": "M",
-  "Low": "N"
+  "Low": "N",
+  "Busyness": "Auslastung",
+  "Shown as a left edge line on each card": "Links am Kartenrand als Linie",
+  "Select": "Auswählen"
 }

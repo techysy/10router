@@ -129,5 +129,8 @@
   "Shown as a dot on the right of each card": "Zobrazeno jako tečka vpravo na každé kartě",
   "High": "V",
   "Mid": "S",
-  "Low": "N"
+  "Low": "N",
+  "Busyness": "Vytížení",
+  "Shown as a left edge line on each card": "Svislá čára vlevo na každé kartě",
+  "Select": "Vybrat"
 }

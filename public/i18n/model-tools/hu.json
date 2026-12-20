@@ -129,5 +129,8 @@
   "Shown as a dot on the right of each card": "Minden kártya jobb oldalán pontként jelenik meg",
   "High": "M",
   "Mid": "K",
-  "Low": "A"
+  "Low": "A",
+  "Busyness": "Terheltség",
+  "Shown as a left edge line on each card": "Függőleges vonal minden kártya bal szélén",
+  "Select": "Kiválasztás"
 }
