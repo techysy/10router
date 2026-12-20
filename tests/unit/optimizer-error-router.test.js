@@ -183,3 +183,62 @@ describe("渠道级风控（unapproved channel / 渠道风控）", () => {
     clearProviderRateLimit("codebuddy-cn");
   });
 });
+
+describe("额度耗尽（quota_exhausted）长期冷却", () => {
+  // 线上文案：lobsterai 返回 502 + “免费额度已用完”，此前只冷却 60s 后反复重试。
+  const QUOTA_TEXT = "免费额度已用完，请充值后再试";
+  it("默认 6h 起，并按供应商整组冷却（兄弟模型一起跳过）", () => {
+    clearProviderRateLimit("lobsterai");
+    const result = engineEvaluate({
+      provider: "lobsterai",
+      model: "lobsterai/glm-4.6",
+      candidates: ["lobsterai/glm-4.6", "lobsterai/kimi-k2"],
+      status: 502,
+      rawText: QUOTA_TEXT,
+      nowMs: 4_000_000,
+    }, { enabled: true, rules: [], cooldownConfigs: {} });
+    // 60s → 6h，且即使文案点名模型也按供应商整组。
+    expect(result.decision).toMatchObject({
+      action: "cooldown",
+      category: "quota_exhausted",
+      scope: "provider",
+      cooldownMs: 6 * 60 * 60 * 1000,
+    });
+    // 同供应商的兄弟模型同样不可用。
+    const inspection = inspectModelRateLimits(["lobsterai/kimi-k2"], { enabled: true, now: 4_000_000 + 1000 });
+    expect(inspection.available).toEqual([]);
+    expect(inspection.cooling[0]).toMatchObject({ provider: "lobsterai", scope: "provider", lastCategory: "quota_exhausted" });
+    clearProviderRateLimit("lobsterai");
+  });
+
+  it("上游短 Retry-After 不会把 6h 压回分钟级", () => {
+    clearProviderRateLimit("lobsterai");
+    const result = engineEvaluate({
+      provider: "lobsterai",
+      model: "lobsterai/glm-4.6",
+      candidates: ["lobsterai/glm-4.6"],
+      status: 429,
+      rawText: "quota exceeded",
+      headers: new Headers({ "retry-after": "60" }),
+      nowMs: 5_000_000,
+    }, { enabled: true, rules: [], cooldownConfigs: {} });
+    expect(result.decision.cooldownMs).toBe(6 * 60 * 60 * 1000);
+    clearProviderRateLimit("lobsterai");
+  });
+
+  it("连续失败按指数退避，封顶 24h", () => {
+    clearProviderRateLimit("lobsterai");
+    const result = engineEvaluate({
+      provider: "lobsterai",
+      model: "lobsterai/glm-4.6",
+      candidates: ["lobsterai/glm-4.6"],
+      status: 502,
+      rawText: QUOTA_TEXT,
+      attempt: 3,
+      nowMs: 6_000_000,
+    }, { enabled: true, rules: [], cooldownConfigs: {} });
+    // 6h × 2^3 = 48h → 封顶 24h。
+    expect(result.decision.cooldownMs).toBe(24 * 60 * 60 * 1000);
+    clearProviderRateLimit("lobsterai");
+  });
+});

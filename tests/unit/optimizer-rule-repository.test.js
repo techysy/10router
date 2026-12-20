@@ -40,18 +40,24 @@ describe("cooldownPolicy", () => {
   it("quota 不被 900s 截断，短限流封顶 900s，账号锁不被短信号覆盖", async () => {
     // 导入冷却策略。
     const { computeCooldownMs, getDefaultCooldownConfig } = await import("@/lib/optimizer/cooldownPolicy.js");
-    // 配额耗尽：2 小时 Retry-After 不被 900s 截断。
-    expect(computeCooldownMs({ category: "quota_exhausted", extracted: { retryAfterMs: 7200000 } }).cooldownMs).toBe(7200000);
+    // 配额耗尽：2 小时 Retry-After 不被 900s 截断，也不低于 6h 基准。
+    expect(computeCooldownMs({ category: "quota_exhausted", extracted: { retryAfterMs: 7200000 } }).cooldownMs).toBe(21600000);
+    // 上游更长的 Retry-After（12h）仍然生效。
+    expect(computeCooldownMs({ category: "quota_exhausted", extracted: { retryAfterMs: 43200000 } }).cooldownMs).toBe(43200000);
     // 短限流：1 小时 Retry-After 封顶 900s。
     expect(computeCooldownMs({ category: "short_rate_limit", extracted: { retryAfterMs: 3600000 } }).cooldownMs).toBe(900000);
     // 账号锁 120s 优先于 5s Retry-After。
     const lock = computeCooldownMs({ category: "short_rate_limit", extracted: { accountLockMs: 120000, retryAfterMs: 5000 } });
     expect(lock.cooldownMs).toBe(120000);
     expect(lock.reason).toBe("account_lock");
-    // resetAt 绝对时间按差值计算并封顶。
+    // 配额耗尽的 resetAt 同样按 6h 基准兜底（30s 后恢复的“额度”不可信）。
     const reset = computeCooldownMs({ category: "quota_exhausted", extracted: { resetAtMs: 1000000 + 30000 }, nowMs: 1000000 });
-    expect(reset.cooldownMs).toBe(30000);
-    expect(reset.reason).toBe("reset_at");
+    expect(reset.cooldownMs).toBe(21600000);
+    expect(reset.reason).toBe("quota_backoff");
+    // 非额度类别的 resetAt 仍按差值计算并封顶。
+    const resetShort = computeCooldownMs({ category: "short_rate_limit", extracted: { resetAtMs: 1000000 + 30000 }, nowMs: 1000000 });
+    expect(resetShort.cooldownMs).toBe(30000);
+    expect(resetShort.reason).toBe("reset_at");
     // 无任何信号走指数退避。
     const backoff = computeCooldownMs({ category: "short_rate_limit", extracted: {}, attempt: 1 });
     expect(backoff.cooldownMs).toBe(getDefaultCooldownConfig("short_rate_limit").baseSeconds * 1000 * 2);

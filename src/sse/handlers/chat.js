@@ -27,9 +27,9 @@ import { maybeCompactChatBody } from "../services/autoCompact.js";
 import { optimizeCandidates, readAccountLocks } from "../services/optimizerRuntime.js";
 import { readProviderQuotaSignals } from "@/lib/optimizer/providerQuotaSignals.js";
 import { evaluateL3Gate } from "@/lib/optimizer/l3Gate.js";
-import { buildRateLimitCoolingResponse, recordRuleCooldown } from "open-sse/services/modelRateLimitCooldown.js";
+import { buildRateLimitCoolingResponse, inspectModelRateLimits, recordRuleCooldown } from "open-sse/services/modelRateLimitCooldown.js";
 // 首字节预算：单次尝试等待上游响应头超时后中止并继续 fallback。
-import { resolveFirstByteBudget, waitForFirstByte, recordFirstByteTimeout, clearFirstByteStrikes } from "@/sse/services/firstByteBudget.js";
+import { resolveFirstByteBudget, waitForFirstByte, recordFirstByteTimeout, clearFirstByteStrikes, hasRecentFirstByteTimeout } from "@/sse/services/firstByteBudget.js";
 import { isVerifiedOptimizerRequest } from "@/sse/services/optimizerInternal.js";
 import { getOptimizerRequestCapability } from "@/lib/optimizer/requestCapability.js";
 import { selectRouterCandidates } from "@/lib/optimizer/routerBusynessPolicy.js";
@@ -54,6 +54,17 @@ import { onSessionResponse, observeSessionResponse } from "open-sse/services/ses
 
 export async function handleChat(request, clientRawRequest = null) {
   return observeSessionResponse(await handleChatRequest(request, clientRawRequest));
+}
+
+// 该模型是否还有未过期的 transport 冷却（首字节超时 / 上游排队留下的记录）。
+// 冷却窗口还在说明上游刚排过队，首尝试也应改用更短预算；记录不存在时返回 false。
+function hasRecentTransportCooldown(modelId, nowMs) {
+  // 只查这一个模型，代价是一次内存表读取。
+  const inspection = inspectModelRateLimits([modelId], { enabled: true, now: nowMs });
+  return (inspection.cooling || []).some((entry) => {
+    // 类别为 transport，或来源标记为首字节超时。
+    return entry.lastCategory === "transport" || String(entry.source || "").includes("first_byte");
+  });
 }
 
 /**
@@ -798,9 +809,21 @@ async function handleSingleModelChat(body, modelStr, clientRawRequest = null, re
     // 超时中止该次尝试、记模型级短冷却并继续 fallback，避免耗尽整个请求预算。
     // 组合的非首选尝试改用更短预算：排队中的供应商已经用一次超时暴露了自己，
     // 后续候选不再各等满 30s（pw5l3u 曾 4 个候选各 30s、92s 仍无首字节）。
-    // 最后一席没有别的候选可切，仍用完整预算，避免把本来能出的回答提前掐掉。
+    // 首尝试也吃这个信号：该模型或同 provider 最近 10 分钟超时过（或还有未过期的
+    // transport 冷却记录）说明大概率仍在排队，直接用 12s 验证，不再先花 30s。
+    // 没有信号的健康模型仍用完整预算；最后一席没有别的候选可切，也用完整预算。
     const firstByteBudget = resolveFirstByteBudget(chatSettings.autoOptimizer);
-    const firstByteTimeoutMs = comboSeat && comboAttemptIndex > 0 && !comboLastSeat
+    const firstByteModelId = `${provider}/${model}`;
+    const firstByteRecentlyQueued = hasRecentFirstByteTimeout({
+      provider,
+      model: firstByteModelId,
+      nowMs: Date.now(),
+    }) || hasRecentTransportCooldown(firstByteModelId, Date.now());
+    // 是否用更短的首字节预算：命中“最近排队”信号，或组合里已经是降级后的候选。
+    // 最后一席保留完整预算——没有别的候选可切时，等久一点好过直接失败。
+    const shorterFirstByteBudget = !comboLastSeat
+      && (firstByteRecentlyQueued || (comboSeat && comboAttemptIndex > 0));
+    const firstByteTimeoutMs = shorterFirstByteBudget
       ? firstByteBudget.retryTimeoutMs
       : firstByteBudget.timeoutMs;
     const chatPromise = handleChatCore({
@@ -881,6 +904,8 @@ async function handleSingleModelChat(body, modelStr, clientRawRequest = null, re
         const strike = recordFirstByteTimeout(provider, {
           baseCooldownMs: firstByteBudget.cooldownMs,
           nowMs: Date.now(),
+          // 同时记录模型级“最近超时”，供下一次请求的首尝试预算判定。
+          model: firstByteModelId,
         });
         // 日志：尝试模型、实际等待时长、超时值、连续次数与本次写入的冷却。
         log.warn("CHAT", `first byte timeout · model=${provider}/${model} waited=${firstByte.waitedMs}ms budget=${firstByte.timeoutMs}ms strikes=${strike.strikes} scope=${strike.scope} cooldown=${strike.modelCooldownMs}ms providerCooldown=${strike.providerCooldownMs}ms`);
@@ -918,7 +943,8 @@ async function handleSingleModelChat(body, modelStr, clientRawRequest = null, re
 
     // 上游真的回了字节（任何真实 HTTP 状态，含 4xx/5xx）：连续超时计数清零，
     // 一条正常应答就能复位供应商级升级冷却，不会因为历史超时一直锁死。
-    clearFirstByteStrikes(provider);
+    // 同时清该模型的“最近超时”记忆；同供应商其它超时过的模型仍保留信号。
+    clearFirstByteStrikes(provider, firstByteModelId);
 
     if (result.success) {
       // 成功 200 也携带限流窗口信号（Retry-After、anthropic-ratelimit-*、账号额度）：

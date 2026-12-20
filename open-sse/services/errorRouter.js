@@ -9,7 +9,9 @@ export const CATEGORY_COOLDOWN_DEFAULTS = Object.freeze({
   // 短时限流：基础 30s，Retry-After 与总冷却封顶 900s。
   short_rate_limit: Object.freeze({ baseSeconds: 30, retryAfterMaxSeconds: 900, maxSeconds: 900, backoffMultiplier: 2 }),
   // 配额耗尽：按上游 resetAt，封顶 24h，不套用 900s 限流封顶。
-  quota_exhausted: Object.freeze({ baseSeconds: 60, retryAfterMaxSeconds: 86400, maxSeconds: 86400, backoffMultiplier: 2 }),
+  // 额度/余额耗尽：免费额度是账号级共享资源，重试只会在分钟级反复撞同一堵墙。
+  // 基础 6h（一天两次~四次），连续失败翻倍、封顶 24h；上游给出的更长 Retry-After/resetAt 仍然生效。
+  quota_exhausted: Object.freeze({ baseSeconds: 21600, retryAfterMaxSeconds: 86400, maxSeconds: 86400, backoffMultiplier: 2 }),
   // 账号被风控/停用/封禁：封顶 24h，基础 1h（无上游信号时用 1h 兜底）。
   // Retry-After 特别短（如 84s）但文案暗示"几小时后恢复"的场景，
   // computeCooldownMs 会在该类别下忽略短 Retry-After，改用 baseSeconds 兜底。
@@ -80,6 +82,12 @@ export function computeCooldownMs({ category, extracted = {}, config, attempt = 
     // 最终时长至少为账号锁。
     return { cooldownMs: Math.max(accountLockMs, upstreamMs), reason: upstreamMs > accountLockMs ? "account_lock+upstream" : "account_lock" };
   }
+  // 额度耗尽：上游常给一个很短的 Retry-After（几十秒），但免费额度/余额不会在分钟级恢复，
+  // 不能让它把 6h 基准压回 60s。取“指数退避”和“上游明确信号”中更长的一个，封顶 24h。
+  if (category === "quota_exhausted") {
+    const floored = Math.max(backoffMs, upstreamMs);
+    return { cooldownMs: Math.min(floored, maxMs || floored), reason: upstreamMs >= backoffMs ? "quota_upstream" : "quota_backoff" };
+  }
   // 有上游明确信号时直接采用。
   if (upstreamMs > 0) {
     // 区分来源便于日志排查。
@@ -101,6 +109,10 @@ const PERSISTENT_400_CATEGORIES = new Set(["model_missing", "model_unavailable",
 
 // 模型级错误类别：作用域固定到单个模型，绝不因 400/404 点名错误锁住同供应商其他模型。
 const MODEL_SCOPED_CATEGORIES = new Set(["model_missing", "model_unavailable", "unsupported_model"]);
+// 整组作用域类别：即使错误文案点名了某个模型，也必须锁住该供应商的所有模型。
+// - channel_risk：渠道级风控，换账号/换模型都无效；
+// - quota_exhausted：免费额度/余额是账号级共享资源，兄弟模型会同样撞额度。
+const GROUP_SCOPED_CATEGORIES = new Set(["channel_risk", "quota_exhausted"]);
 
 // 400 请求级错误的冷却硬上限（1 小时）：无论规则 TTL 或 avoid 默认值多长，都收敛到有界时长。
 export const MAX_400_BLOCK_MS = 60 * 60 * 1000;
@@ -198,9 +210,9 @@ export function evaluateRoutingError(input = {}, runtime = null) {
         // 提取统一错误文本并反查被点名的候选模型。
         const errorText = extractErrorText(input.body, input.rawText ?? input.rawLine ?? "");
         const extractedModel = extractModelFromError(errorText, input.body, candidates);
-        // 渠道级风控的文案会点名模型，但拦截发生在渠道维度（账号层 channelBlock 也是整渠道），
-        // 不能缩成模型级冷却，否则同渠道其它模型仍会被反复派上去撞同一风控。
-        const targetModel = category === "channel_risk"
+        // 渠道级风控/额度耗尽即使文案点名模型，拦截面也在供应商整组，不能缩成模型级冷却，
+        // 否则同渠道/同账号的其它模型仍会被反复派上去撞同一风控或同一份额度。
+        const targetModel = GROUP_SCOPED_CATEGORIES.has(category)
           ? null
           : (extractedModel || (MODEL_SCOPED_CATEGORIES.has(category) ? (input.model || null) : null));
         // 点名命中时降级为模型级冷却，否则保持供应商级。
@@ -275,7 +287,7 @@ export function evaluateRoutingError(input = {}, runtime = null) {
           // 统一判定作用域：文本点名候选模型时只冷却该模型；模板声明 model 时固定到当前模型。
           const errorText = extractErrorText(input.body, input.rawText ?? input.rawLine ?? "");
           const extractedModel = extractModelFromError(errorText, input.body, candidates);
-          const targetModel = fallback.category === "channel_risk"
+          const targetModel = GROUP_SCOPED_CATEGORIES.has(fallback.category)
             ? null
             : (extractedModel || (fallback.scope === "model" ? input.model : null));
           const scope = targetModel ? "model" : "provider";
