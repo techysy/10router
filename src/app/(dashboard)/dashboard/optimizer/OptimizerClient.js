@@ -1187,8 +1187,8 @@ export default function OptimizerClient() {
             action={<Badge tone={authorizedComboNames.length ? "brand" : "amber"}>{translate("Authorized")} {authorizedComboNames.length}</Badge>}
             summary={`${translate("Authorized")} ${authorizedComboNames.length}`}
           >
-            <div className="mb-4 grid gap-3 md:grid-cols-2">
-              <div className="rounded-xl border border-border-subtle p-3">
+            <div className="mb-2 grid gap-2 md:grid-cols-2">
+              <div className="rounded-lg border border-border-subtle p-2">
                 <Toggle
                   checked={settings.applyToCombos}
                   onChange={(value) => updateSetting("applyToCombos", value)}
@@ -1196,7 +1196,7 @@ export default function OptimizerClient() {
                   description={translate("When off, neither AI actions nor manual rules apply to combo requests")}
                 />
               </div>
-              <div className="rounded-xl border border-border-subtle p-3">
+              <div className="rounded-lg border border-border-subtle p-2">
                 <Toggle
                   checked={settings.applyToAdapters}
                   onChange={(value) => updateSetting("applyToAdapters", value)}
@@ -1206,7 +1206,7 @@ export default function OptimizerClient() {
               </div>
             </div>
 
-            <div className="mb-2 flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
+            <div className="mb-1.5 flex flex-col gap-1.5 sm:flex-row sm:items-center sm:justify-between">
               <div className="flex items-center gap-2 text-xs font-medium text-text-main">
                 {translate("Combos allowed to be optimized before a request")}
                 <HelpTip text={translate("A rule only applies to a combo that is in this allowlist. Changes here take effect after saving.")} />
@@ -1234,15 +1234,15 @@ export default function OptimizerClient() {
                 onChange={(event) => setComboQuery(event.target.value)}
                 placeholder={translate("Search combo names")}
                 aria-label={translate("Search combos")}
-                className={`${inputClassName} mb-2 h-8 text-xs`}
+                className={`${inputClassName} mb-1.5 h-8 text-xs`}
               />
             ) : null}
 
-            <div className={`grid max-h-60 gap-2 overflow-y-auto rounded-xl border border-border-subtle p-2 sm:grid-cols-2 lg:grid-cols-3 custom-scrollbar ${settings.applyToCombos === false ? "pointer-events-none opacity-50" : ""}`}>
+            <div className={`grid max-h-60 gap-1.5 overflow-y-auto rounded-lg border border-border-subtle p-1.5 sm:grid-cols-2 lg:grid-cols-3 custom-scrollbar ${settings.applyToCombos === false ? "pointer-events-none opacity-50" : ""}`}>
               {filteredCombos.map((combo) => {
                 const checked = settings.comboNames.includes(combo.name);
                 return (
-                  <label key={combo.id} className="flex cursor-pointer items-center gap-2 rounded-lg border border-border px-2.5 py-2 text-xs text-text-main hover:bg-surface-2" title={(combo.models || []).join(", ")}>
+                  <label key={combo.id} className="flex cursor-pointer items-center gap-2 rounded-md border border-border px-2 py-1 text-xs text-text-main hover:bg-surface-2" title={(combo.models || []).join(", ")}>
                     <input
                       type="checkbox"
                       className="size-3.5 shrink-0 accent-brand-500"
@@ -1264,8 +1264,8 @@ export default function OptimizerClient() {
               ) : null}
             </div>
             {/* 空白名单只关闭规则/AI 动作，冷却过滤仍然全开：避免“清空授权”被误解为连冷却一起停用。 */}
-            {settings.applyToCombos !== false && !settings.comboNames.length ? <p className="mt-2 text-[11px] text-amber-600">{translate("Nothing is authorized: rules and AI actions are off for every combo, but the live rate-limit cooldown filter still applies to all combos. To stop it, turn off the combo candidate master switch or the real-time cooldown switch.")}</p> : null}
-            {settings.applyToCombos === false ? <p className="mt-2 text-[11px] text-amber-600">{translate("The combo candidate master switch is off, so the allowlist cannot be edited; turn it back on to keep using the current allowlist.")}</p> : null}
+            {settings.applyToCombos !== false && !settings.comboNames.length ? <p className="mt-1.5 text-[11px] text-amber-600">{translate("Nothing is authorized: rules and AI actions are off for every combo, but the live rate-limit cooldown filter still applies to all combos. To stop it, turn off the combo candidate master switch or the real-time cooldown switch.")}</p> : null}
+            {settings.applyToCombos === false ? <p className="mt-1.5 text-[11px] text-amber-600">{translate("The combo candidate master switch is off, so the allowlist cannot be edited; turn it back on to keep using the current allowlist.")}</p> : null}
           </CollapsibleCard>
 
           <CollapsibleCard

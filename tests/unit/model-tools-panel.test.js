@@ -155,21 +155,24 @@ describe("model tools panel", () => {
     expect(buttonByText("按分数生成组合日志")).toBeTruthy();
   });
 
-  it("探针网格使用 auto-fill 320px 与适中间距", async () => {
+  it("探针网格回到宽屏 4 列，间距与边框可辨", async () => {
     await renderPanel();
-    const grid = container.querySelector('[data-model-grid="auto-fill"]');
-    expect(grid).toBeTruthy();
-    // 宽屏约 3 列，窄屏自动回落；卡片间距 14px。
-    expect(grid.style.gridTemplateColumns).toContain("repeat(auto-fill, minmax(320px, 1fr))");
-    expect(grid.className).toContain("gap-3.5");
     const card = container.querySelector('[data-probe-model="p/a"]');
-    // 卡片内边距 12px，去掉旧的常驻粗边框/内层框。
+    const grid = card.parentElement;
+    // 宽屏 4 列，卡片间距 12px。
+    expect(grid.className).toContain("lg:grid-cols-4");
+    expect(grid.className).toContain("gap-3");
+    // 卡片内边距 12px，去掉上一版的 auto-fill 三列样式。
     expect(card.className).toContain("p-3");
     expect(card.className).toContain("rounded-xl");
-    expect(card.className).not.toContain("ring-1");
+    expect(card.className).toContain("border-border");
+    expect(card.className).not.toContain("border-border/60");
+    // 分组标题用 2px 底边，边界更明显。
+    const groupHeader = container.querySelector('[data-provider-group="p"] > div');
+    expect(groupHeader.className).toContain("border-b-2");
   });
 
-  it("卡片两层：名称不截断、右上状态胶囊、底部元信息与常驻禁用", async () => {
+  it("卡片两层：名称最多三行、授权勾在右上、状态右对齐、底部常驻禁用", async () => {
     data.settings.modelScores = { "p/a": { composite: 84 }, "p/b": { composite: 62 } };
     // 授权模型来自已保存的组合；p/a 进入授权组合。
     data.settings.comboNames = ["authorized-combo"];
@@ -185,14 +188,24 @@ describe("model tools panel", () => {
     expect(okCard.textContent).toContain("445 ms");
     expect(okCard.textContent).not.toContain("可达");
     const name = okCard.querySelector('span[title="p/a"]');
-    expect(name.className).not.toContain("truncate");
+    // 名称允许换行但最多三行，不做单行截断。
+    expect(name.className).toContain("line-clamp-3");
     expect(name.className).toContain("break-words");
-    // 等级低饱和文字 + 授权弱灰 + 排序中性灰，都在同一行。
+    expect(name.className).not.toContain("truncate");
+    // 授权改为右上角勾，不再占用底部文字。
+    const authorized = okCard.querySelector("[data-probe-authorized]");
+    expect(authorized).toBeTruthy();
+    expect(authorized.getAttribute("title")).toBe("已授权");
+    expect(okCard.textContent).not.toContain("已授权");
+    // 等级低饱和文字 + 排序中性灰，仍在底部同一行。
     expect(okCard.textContent).toContain("高84");
-    expect(okCard.textContent).toContain("已授权");
     const sortInput = okCard.querySelector('input[type="number"]');
     expect(sortInput).toBeTruthy();
     expect(sortInput.className).toContain("font-mono");
+    // 状态胶囊在右侧。
+    const status = okCard.querySelector('[aria-label="可达"]');
+    expect(status).toBeTruthy();
+    expect(status.parentElement.className).toContain("text-right");
     // 禁用按钮常驻低对比，不依赖 hover 才出现。
     const disableButton = okCard.querySelector("[data-probe-disable]");
     expect(disableButton).toBeTruthy();
