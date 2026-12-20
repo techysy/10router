@@ -32,6 +32,8 @@ import { isVerifiedOptimizerRequest } from "@/sse/services/optimizerInternal.js"
 import { getOptimizerRequestCapability } from "@/lib/optimizer/requestCapability.js";
 import { selectRouterCandidates } from "@/lib/optimizer/routerBusynessPolicy.js";
 import { createRoutingDecisionTrace } from "@/lib/optimizer/routingDecisionTrace.js";
+// 限流窗口采集：成功与失败响应都读，只归一化字段并异步落库（fail-open）。
+import { observeRateLimitResponse } from "@/lib/optimizer/rateLimitWindowStore.js";
 import { finishTrace } from "open-sse/services/prefilterTrace.js";
 import { augmentModelsWithCapacityAdapter, withCapacityAdapterStripping, getActiveAdapterStrategy, getCapabilityFallbackModels } from "open-sse/services/capacityAdapter.js";
 import { handleBypassRequest } from "open-sse/utils/bypassHandler.js";
@@ -858,9 +860,33 @@ async function handleSingleModelChat(body, modelStr, clientRawRequest = null, re
     });
 
     if (result.success) {
+      // 成功 200 也携带限流窗口信号（Retry-After、anthropic-ratelimit-*、账号额度）：
+      // 记录到归一化窗口，供下一次请求做前置预测，而不是等 429。
+      observeRateLimitResponse({
+        provider,
+        model,
+        accountId: credentials.connectionId,
+        status: result.response?.status || 200,
+        headers: result.response?.headers,
+        accountQuota: credentials,
+        policy: chatSettings.autoOptimizer?.rateLimitPrediction,
+      });
       if (credentials.commitSession) onSessionResponse(result.response, credentials.commitSession);
       return result.response;
     }
+
+    // 失败响应同样采集：错误文本里的等待提示、明确 resetsAtMs 与响应头都会归一成窗口。
+    observeRateLimitResponse({
+      provider,
+      model,
+      accountId: credentials.connectionId,
+      status: result.status,
+      headers: result.response?.headers,
+      errorText: result.error,
+      resetsAtMs: result.resetsAtMs,
+      accountQuota: credentials,
+      policy: chatSettings.autoOptimizer?.rateLimitPrediction,
+    });
 
     // #176: classify this account's failure for the seat-level verdict. A
     // transport fault is "executor.execute threw, no bytes back"; anything else

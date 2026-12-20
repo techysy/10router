@@ -1,5 +1,7 @@
 import { getAdapter } from "../driver.js";
 import { parseJson, stringifyJson } from "../helpers/jsonCol.js";
+// 限流预测的默认值与范围集中在策略模块，settings 只负责持久化与暴露。
+import { DEFAULT_RATE_LIMIT_PREDICTION_POLICY, normalizeRateLimitPredictionPolicy } from "@/lib/optimizer/rateLimitPrediction.js";
 
 const DEFAULT_MITM_ROUTER_BASE = "http://localhost:20128";
 const DEFAULT_HEADROOM_URL = process.env.HEADROOM_URL || "http://localhost:8787";
@@ -60,6 +62,9 @@ export const DEFAULT_AUTO_OPTIMIZER = {
   comboMaxTotalModels: 20,
   // P1 模型级冷却总开关：默认开启，错误点名模型时只冷却该模型。
   modelScopeCooldownEnabled: true,
+  // 限流预测（第一阶段：确定性信号）：只做前置软降权/短冷却，默认开启，可整体关闭。
+  // 关闭后不采集决策、不改变候选顺序、不写冷却；默认值与范围见 normalizeRateLimitPredictionPolicy。
+  rateLimitPrediction: { ...DEFAULT_RATE_LIMIT_PREDICTION_POLICY },
   // P2 L2 排序总开关与 2b 额度加权开关（默认 2a 三因子，观察后再开启 2b）。
   l2RankingEnabled: true,
   l2QuotaWeightingEnabled: false,
@@ -353,6 +358,8 @@ export function normalizeAutoOptimizer(raw) {
     // 输入明确为布尔值时覆盖默认。
     if (typeof input[key] === "boolean") normalized[key] = input[key];
   }
+  // 限流预测：嵌套对象逐字段合并与夹取，避免共享默认对象引用。
+  normalized.rateLimitPrediction = normalizeRateLimitPredictionPolicy(input.rateLimitPrediction);
   // 储值余额折算阈值限制在 1 到 1 亿之间。
   normalized.creditBalanceThreshold = normalizeBoundedNumber(input.creditBalanceThreshold, normalized.creditBalanceThreshold, 1, 100000000);
   // L3 margin 限制在 0 到 1 之间，保留小数。
