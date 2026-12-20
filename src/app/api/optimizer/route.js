@@ -13,9 +13,10 @@ import { getDisabledModels } from "@/lib/disabledModelsDb.js";
 import { getOptimizerRuntimeStatus, refreshOptimizerRuntime, setOptimizerRuntimeSettings } from "@/sse/services/optimizerRuntime.js";
 import { getOptimizerSchedulerStatus } from "@/sse/services/optimizerScheduler.js";
 import { isEvaluationTaskRunning, getActiveEvaluationRunId, reconcileInterruptedEvaluationRuns } from "@/lib/optimizer/evaluationTasks.js";
-import { isModelDisabled, modelLeafName } from "@/lib/optimizer/modelIdentity.js";
-import { generateComboPreview } from "@/lib/optimizer/comboGenerator.js";
+import { isModelDisabled } from "@/lib/optimizer/modelIdentity.js";
 import { resolveAnalysisTarget } from "@/lib/optimizer/analysisTarget.js";
+// 共享聚合：供应商账号列表与模型清单，避免与模型工具接口各写一份。
+import { buildProviderAccounts, buildDashboardModels } from "@/lib/optimizer/dashboardSnapshot.js";
 
 // 返回面板需要的设置、组合、模型、动作、摘要和评估。
 export async function GET() {
@@ -32,62 +33,12 @@ export async function GET() {
     getProviderConnections().catch(() => []),
     getProviderNodes().catch(() => []),
   ]);
-  // 按供应商聚合账号数，别名和正式 ID 已由连接仓储统一。
-  const providerAccountMap = new Map();
-  for (const connection of connections) {
-    const provider = typeof connection.provider === "string" ? connection.provider.trim().toLowerCase() : "";
-    if (!provider) continue;
-    const current = providerAccountMap.get(provider) || { provider, accounts: 0, name: "" };
-    current.accounts += 1;
-    providerAccountMap.set(provider, current);
-  }
-  // 自定义兼容节点用节点名作为展示名；内置供应商由前端按注册表显示名解析。
-  for (const node of nodes) {
-    const current = providerAccountMap.get(node.id);
-    if (current && node.name) current.name = node.name;
-  }
-  // 只返回已配置账号的供应商，按展示名稳定排序。
-  const providers = [...providerAccountMap.values()]
-    .sort((left, right) => String(left.name || left.provider).localeCompare(String(right.name || right.provider)));
+  // 聚合已配置账号的供应商，别名和正式 ID 已由连接仓储统一；已移除供应商不再出现。
+  const { providers, providerNames } = buildProviderAccounts({ connections, nodes, filterRemovedProviders: true });
   // 读取手动禁用模型，供模型选择器提示。
   const disabled = await getDisabledModels().catch(() => []);
-  // 复用真实可用模型列表；跳过兼容节点的实时目录抓取，失败时仍保留组合成员。
-  const catalog = await buildModelsList(["llm"], { skipDynamicFetch: true }).catch(() => []);
-  // 只保留具体模型，避免把组合自身当成评估成员。
-  const catalogModels = catalog.filter((model) => model?.id && model.owned_by !== "combo");
-  // 复用组合生成器的同一套证据汇总，为每个模型生成技能标签；这里只做内存计算。
-  const capabilityPreview = generateComboPreview({
-    models: catalogModels.map((model) => ({ id: model.id, provider: model.owned_by, capabilities: model.capabilities, catalogCapabilities: model.capabilities })),
-    assessments,
-    catalogCapabilities: Object.fromEntries(catalogModels.map((model) => [model.id, model.capabilities || {}])),
-    extraMembers: "all",
-    existingNames: combos.map((combo) => combo.name),
-  });
-  // 按完整模型 ID 建立技能画像索引。
-  const skillsByModel = new Map(capabilityPreview.reasons.map((reason) => [reason.model, reason.skills]));
-  // 目录 ID 集合用于识别只残留在旧组合中、当前已不可路由的成员。
-  const catalogIds = new Set(catalogModels.map((model) => model.id));
-  // 聚合目录和已授权组合成员，禁用或不可路由项不允许再发起评估。
-  const modelMap = new Map();
-  // 先加入当前可路由目录模型。
-  for (const model of catalogModels) modelMap.set(model.id, model);
-  // 再补充组合中的旧成员，确保界面能解释为什么它不能评估；不伪造能力目录。
-  for (const combo of combos) {
-    for (const id of combo.models || []) {
-      if (!modelMap.has(id)) modelMap.set(id, { id, owned_by: id.split("/")[0], capabilities: null, notRoutable: true });
-    }
-  }
-  // 返回模型是否禁用、同名分组和技能标签，禁用项只用于说明，不允许再发起评估。
-  const models = [...modelMap.values()].map((model) => ({
-    id: model.id,
-    name: model.name || model.id.split("/").pop(),
-    provider: model.owned_by || model.id.split("/")[0],
-    capabilities: model.capabilities || null,
-    leafName: modelLeafName(model.id),
-    disabled: model.notRoutable === true || !catalogIds.has(model.id) || isModelDisabled(disabled, model.id, model.owned_by),
-    notRoutable: model.notRoutable === true || !catalogIds.has(model.id),
-    skills: skillsByModel.get(model.id) || [],
-  }));
+  // 构建模型清单：附带技能标签并过滤已移除供应商残留成员，禁用或不可路由项不允许再发起评估。
+  const models = await buildDashboardModels({ combos, assessments, disabled, filterRemoved: true, includeBusyness: false });
   // 刷新运行时快照但不等待它阻塞状态响应；当前内存状态仍可立即返回。
   refreshOptimizerRuntime({ settings: settings.autoOptimizer }).catch(() => {});
   // 返回聚合数据。
@@ -99,6 +50,8 @@ export async function GET() {
     models,
     // 手动规则下拉的数据源：只含有已配置账号/凭据的供应商。
     providers,
+    // 自定义节点展示名：前端据此把 owned_by 解析成友好名称。
+    providerNames,
     disabledModels: disabled,
     runs,
     assessments,

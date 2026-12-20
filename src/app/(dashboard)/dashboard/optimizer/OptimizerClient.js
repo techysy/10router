@@ -1,12 +1,21 @@
 "use client";
 
 // 智能路由面板：基础设置、请求策略、规则引擎和控制台日志。
-import { useCallback, useEffect, useId, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 // 组合页链接用于空状态引导。
 // 运行时国际化：translate 找不到 key 时原样返回。
-import { translate as translateRuntime, onLocaleChange } from "@/i18n/runtime";
-// 供应商注册表：用 id 查友好显示名。
-import REGISTRY from "open-sse/providers/registry/index.js";
+import { onLocaleChange } from "@/i18n/runtime";
+// 模块命名空间翻译工厂，避免重复实现占位符插值。
+import { createTranslator } from "@/i18n/createTranslator";
+// 共享的折叠卡片、字段容器、分段页签与输入框样式。
+import CollapsibleCard from "@/shared/components/CollapsibleCard";
+import Field from "@/shared/components/Field";
+import SegmentedTabs from "@/shared/components/SegmentedTabs";
+import Badge from "@/shared/components/Badge";
+import { inputClassName } from "@/shared/components/formStyles";
+// 组合类型判断与展示格式化工具来自公共优化器库。
+import { providerDisplayName, registerProviderNames } from "@/lib/optimizer/providerDisplayName.js";
+import { formatDurationMs } from "@/lib/optimizer/displayFormat.js";
 import Link from "next/link";
 // 统一按钮组件。
 import Button from "@/shared/components/Button";
@@ -209,14 +218,8 @@ const SERVER_MESSAGE_RULES = [
   },
 ];
 
-// 翻译带 {name} 占位符的模板，并在查表后填充变量，避免动态值导致无法命中语言包。
-function translateTemplate(key, values = {}) {
-  let text = translate(key);
-  Object.entries(values).forEach(([name, value]) => {
-    text = text.split(`{${name}}`).join(String(value ?? ""));
-  });
-  return text;
-}
+// 优化器统一使用独立词典，避免把本模块文案写入其他页面共用的语言包。
+const { translate, translateTemplate } = createTranslator("optimizer");
 
 // 将后端固定中文消息转换为当前语言；无法识别的自由文本保持原样。
 function localizeServerMessage(message) {
@@ -228,11 +231,6 @@ function localizeServerMessage(message) {
     if (match) return translateTemplate(rule.key, rule.values(match));
   }
   return message;
-}
-
-// 优化器统一使用独立词典，避免把本模块文案写入其他页面共用的语言包。
-function translate(text) {
-  return translateRuntime(text, "optimizer");
 }
 
 
@@ -298,28 +296,9 @@ function historyRangeToBody(value) {
   return item.hours ? { hours: item.hours } : { days: item.days };
 }
 
-// 把毫秒时长转成简短文本，运行中耗时按秒刷新。
-function formatDuration(ms) {
-  const total = Math.max(0, Math.floor(Number(ms) / 1000) || 0);
-  if (total < 60) return `${total}s`;
-  const minutes = Math.floor(total / 60);
-  const seconds = total % 60;
-  if (minutes < 60) return `${minutes}m ${String(seconds).padStart(2, "0")}s`;
-  return `${Math.floor(minutes / 60)}h ${String(minutes % 60).padStart(2, "0")}m`;
-}
-
-// 同步评估服务端单批上限；超过时拆成多批，避免静默丢弃。
-export const SYNC_EVALUATION_BATCH_LIMIT = 200;
-
-// 按上限切分同步评估模型列表。
-export function splitEvaluationBatches(models, limit = SYNC_EVALUATION_BATCH_LIMIT) {
-  const size = Math.max(1, Number(limit) || SYNC_EVALUATION_BATCH_LIMIT);
-  const batches = [];
-  for (let start = 0; start < models.length; start += size) {
-    batches.push(models.slice(start, start + size));
-  }
-  return batches;
-}
+// 组合判断与分批工具从公共库重导出，保持面板既有导出接口不破坏外部引用。
+export { isTextCombo } from "@/lib/optimizer/analysisTarget.js";
+export { splitEvaluationBatches, SYNC_EVALUATION_BATCH_LIMIT } from "@/lib/optimizer/displayFormat.js";
 
 // 手动规则支持的能力范围，保持原有选项不变。
 const RULE_CAPABILITY_OPTIONS = [
@@ -334,49 +313,6 @@ const RULE_CAPABILITY_OPTIONS = [
 ];
 
 
-// 在注册表里按 id/alias 查供应商条目，用于显示名和下拉选项。
-function findProviderEntry(pid) {
-  if (!pid || pid === "__global__") return null;
-  return REGISTRY.find((entry) => entry.id === pid || entry.alias === pid || (entry.aliases && entry.aliases.includes(pid))) || null;
-}
-
-// 供应商显示名：注册表的 display.name 是唯一来源，查不到时回退到 id。
-function providerDisplayName(pid) {
-  if (!pid || pid === "__global__") return pid;
-  const entry = findProviderEntry(pid);
-  return entry?.display?.name || entry?.name || pid;
-}
-
-// 文本/通用组合的显式 kind；其余非空 kind（image/tts/stt/video/music/embedding/webSearch/rerank…）都是媒体或专用组合。
-const TEXT_COMBO_KINDS = new Set(["llm", "text", "chat", "combo"]);
-
-// 供应商主能力：注册表 serviceKinds 完全不含 llm 时视为媒体供应商；未知供应商按通用处理，避免误藏用户组合。
-function providerIsMediaOnly(pid) {
-  const entry = findProviderEntry(pid);
-  const kinds = Array.isArray(entry?.serviceKinds) ? entry.serviceKinds : [];
-  if (!kinds.length) return false;
-  return !kinds.includes("llm");
-}
-
-// 判断组合能否作为优化器的更新目标：有显式 kind 时以 kind 为准，没有标记时按成员供应商主能力判断。
-export function isTextCombo(combo) {
-  const kind = typeof combo?.kind === "string" ? combo.kind.trim().toLowerCase() : "";
-  // 明确标记优先：llm/text/chat 属于文本/通用组合，其他 kind 一律不参与优化器更新。
-  if (kind) return TEXT_COMBO_KINDS.has(kind);
-  // 没有能力标记时看成员供应商：只要有一个供应商具备 llm 能力就按通用组合处理。
-  const providers = [...new Set((combo?.models || []).map((model) => String(model).split("/")[0]).filter(Boolean))];
-  if (!providers.length) return true;
-  return providers.some((provider) => !providerIsMediaOnly(provider));
-}
-
-// 运行状态对应的颜色和文案。
-const RUN_STATUS = {
-  running: { label: "Running", tone: "amber" },
-  completed: { label: "Completed", tone: "green" },
-  failed: { label: "Failed", tone: "red" },
-  pending: { label: "Pending", tone: "neutral" },
-  interrupted: { label: "Interrupted", tone: "red" },
-};
 
 
 // 分析没有产生建议时的明确原因，避免运行记录只显示一句“无建议”。
@@ -397,110 +333,12 @@ const SUGGESTION_TYPE_LABELS = {
 };
 
 
-// 统一输入框样式，禁用状态与开关联动时保持一致。
-const inputClassName =
-  "h-9 w-full rounded-lg border border-border bg-surface-2/60 px-3 text-sm text-text-main outline-none transition focus:border-brand-500/60 focus:ring-2 focus:ring-brand-500/10 disabled:cursor-not-allowed disabled:opacity-50";
-
-// 统一的可折叠卡片：默认展开，点击标题栏收起，只保留标题和一行摘要。
-function CollapsibleCard({ title, description, icon, action, summary, children }) {
-  // 是否展开；默认全部展开，避免用户进来就看到空白。
-  const [open, setOpen] = useState(true);
-  // 内容区和标题区的稳定 id，用于 aria-controls / aria-labelledby。
-  const contentId = useId();
-  const headingId = useId();
-  // 标题栏和右侧箭头共用同一个开合动作。
-  const toggle = () => setOpen((current) => !current);
-  return (
-    <section className="rounded-2xl border border-border bg-surface p-4 shadow-sm sm:p-5">
-      <div className={`flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between ${open ? "mb-4" : ""}`}>
-        <div
-          role="button"
-          tabIndex={0}
-          className="flex min-w-0 cursor-pointer items-start gap-3 rounded-lg text-left outline-none focus-visible:ring-2 focus-visible:ring-brand-500/40"
-          aria-expanded={open}
-          aria-controls={contentId}
-          onClick={toggle}
-          onKeyDown={(event) => {
-            // 键盘 Enter/Space 与点击行为一致。
-            if (event.key === "Enter" || event.key === " ") {
-              event.preventDefault();
-              toggle();
-            }
-          }}
-        >
-          {icon ? (
-            <div className="flex size-9 shrink-0 items-center justify-center rounded-[10px] bg-surface-2 text-text-muted">
-              <span className="material-symbols-outlined text-[20px]">{icon}</span>
-            </div>
-          ) : null}
-          <div className="min-w-0">
-            <h2 id={headingId} className="text-base font-semibold text-text-main">{title}</h2>
-            {description ? (
-              <p className={`mt-1 max-w-2xl text-xs leading-5 text-text-muted ${open ? "" : "line-clamp-1"}`}>
-                {open ? description : (summary || description)}
-              </p>
-            ) : null}
-          </div>
-        </div>
-        <div className="flex shrink-0 flex-wrap items-center gap-2">
-          {action}
-          {/* 箭头仅做视觉提示，标题栏本身即可键盘操作（Enter/Space）。 */}
-          <button
-            type="button"
-            className="flex size-8 items-center justify-center rounded-lg text-text-muted outline-none transition hover:bg-surface-2 hover:text-text-main focus-visible:ring-2 focus-visible:ring-brand-500/40"
-            aria-expanded={open}
-            aria-controls={contentId}
-            aria-label={open ? translate("Collapse section") : translate("Expand section")}
-            title={open ? translate("Collapse section") : translate("Expand section")}
-            onClick={toggle}
-          >
-            <span className={`material-symbols-outlined text-[20px] transition-transform ${open ? "" : "-rotate-90"}`}>expand_more</span>
-          </button>
-        </div>
-      </div>
-      {/* 收起时保留 DOM，避免丢失表单输入；hidden 同时让内容对辅助技术不可见。 */}
-      <div id={contentId} role="region" aria-labelledby={headingId} hidden={!open}>
-        {children}
-      </div>
-    </section>
-  );
-}
-
-// 状态标签，可选圆点用于运行状态。
-function Badge({ children, tone = "neutral", dot = false }) {
-  // 不同语义使用低对比度背景，避免大面积高饱和色块。
-  const tones = {
-    neutral: "bg-surface-2 text-text-muted",
-    green: "bg-green-500/10 text-green-600 dark:text-green-400",
-    amber: "bg-amber-500/10 text-amber-600 dark:text-amber-400",
-    red: "bg-red-500/10 text-red-600 dark:text-red-400",
-    brand: "bg-brand-500/10 text-brand-600",
-  };
-  return (
-    <span className={`inline-flex shrink-0 items-center gap-1.5 rounded-full px-2 py-0.5 text-[11px] font-medium ${tones[tone]}`}>
-      {dot ? <span className={`size-1.5 rounded-full bg-current ${children === translate("Running") ? "animate-pulse" : ""}`} /> : null}
-      {children}
-    </span>
-  );
-}
-
 // 带悬浮解释的帮助图标。
 function HelpTip({ text }) {
   return (
     <Tooltip text={text} position="top">
       <span className="material-symbols-outlined cursor-help text-[14px] text-text-muted/70">help</span>
     </Tooltip>
-  );
-}
-
-// 表单字段容器，统一标签、提示和控件间距。
-function Field({ label, hint, children, className = "" }) {
-  return (
-    <label className={`block ${className}`}>
-      <span className="mb-1.5 flex items-center gap-1 text-xs font-medium text-text-muted">{label}</span>
-      {children}
-      {hint ? <span className="mt-1 block text-[11px] leading-4 text-text-muted/80">{hint}</span> : null}
-    </label>
   );
 }
 
@@ -536,16 +374,6 @@ function describeFailedActions(results) {
       .join("; "),
   };
 }
-
-// 格式化完整时间，非法值显示占位符。
-function formatTime(value) {
-  // 空时间不做日期转换。
-  if (!value) return "—";
-  const date = new Date(value);
-  // 非法日期统一显示占位符。
-  return Number.isNaN(date.getTime()) ? "—" : date.toLocaleString("zh-CN", { hour12: false });
-}
-
 
 // 面板主组件。
 export default function OptimizerClient() {
@@ -632,6 +460,8 @@ export default function OptimizerClient() {
         // 旧请求返回时直接丢弃，避免覆盖较新的状态。
         if (sequence !== loadSequence.current) return payload;
         setData(payload);
+        // 登记自定义节点展示名，供 providerDisplayName 解析友好名称。
+        registerProviderNames(payload.providerNames);
         setLoadError("");
         // 设置只在首次加载时填入；后续动作刷新不能覆盖用户正在编辑的草稿。
         // 服务端历史脏数据可能有重复规则 id，进入草稿前统一修正，避免 React key 冲突。
@@ -977,7 +807,7 @@ export default function OptimizerClient() {
         </div>
       </div>
 
-      <SegmentedTabs sticky tabs={TABS.map((tab) => ({ ...tab, label: translate(tab.label) }))} value={activeTab} onChange={setActiveTab} ruleCount={rules.length} />
+      <SegmentedTabs sticky tabs={TABS.map((tab) => ({ ...tab, label: translate(tab.label) }))} value={activeTab} onChange={setActiveTab} ariaLabel={translate("Optimizer settings sections")} />
 
       {loadError ? (
         <div className="flex flex-col gap-2 rounded-xl border border-amber-500/30 bg-amber-500/10 px-3 py-2 text-xs text-amber-700 sm:flex-row sm:items-center sm:justify-between dark:text-amber-400">
@@ -992,11 +822,12 @@ export default function OptimizerClient() {
         <div className="space-y-5">
           {/* ===== Card 1: 历史分析（手动触发，产出规则引擎的 error_signature 规则） ===== */}
           <CollapsibleCard
+            translate={translate}
             title={translate("History Analysis")}
             icon="auto_awesome"
             description={translate("Run a manual history-log analysis: filter errors, deduplicate, match existing rules, and only send unmatched signatures to templates and AI. The output is written to the rule engine's rules; it never creates or edits the legacy provider policies below.")}
             action={(
-              <Badge tone={historyJob?.status === "running" ? "amber" : historyJob?.status === "completed" ? "green" : historyJob?.status === "failed" ? "red" : "neutral"} dot={historyJob?.status === "running"}>
+              <Badge size="compact" tone={historyJob?.status === "running" ? "amber" : historyJob?.status === "completed" ? "green" : historyJob?.status === "failed" ? "red" : "neutral"} dot={historyJob?.status === "running"} pulse={historyJob?.status === "running"}>
                 {historyJob ? translate(historyJob.status === "running" ? "Running" : historyJob.status === "completed" ? "Completed" : historyJob.status === "failed" ? "Failed" : "Pending") : translate("Manual only")}
               </Badge>
             )}
@@ -1057,7 +888,7 @@ export default function OptimizerClient() {
                   <div className="flex flex-wrap items-center gap-x-4 gap-y-2 text-xs">
                     <span className="flex items-center gap-1.5 font-medium text-text-main">
                       {translate("Job status")}
-                      <Badge tone={historyJob.status === "running" ? "amber" : historyJob.status === "completed" ? "green" : historyJob.status === "failed" ? "red" : "neutral"} dot={historyJob.status === "running"}>
+                      <Badge size="compact" tone={historyJob.status === "running" ? "amber" : historyJob.status === "completed" ? "green" : historyJob.status === "failed" ? "red" : "neutral"} dot={historyJob.status === "running"} pulse={historyJob.status === "running"}>
                         {translate(historyJob.status === "running" ? "Running" : historyJob.status === "completed" ? "Completed" : historyJob.status === "failed" ? "Failed" : "Pending")}
                       </Badge>
                     </span>
@@ -1066,8 +897,8 @@ export default function OptimizerClient() {
                     </span>
                     <span className="text-text-muted">
                       {translate("Elapsed")}: {historyJob.status === "running"
-                        ? formatDuration((historyNow || Date.parse(historyJob.startedAt) || 0) - (Date.parse(historyJob.startedAt) || 0))
-                        : formatDuration((Date.parse(historyJob.finishedAt) || Date.parse(historyJob.startedAt) || 0) - (Date.parse(historyJob.startedAt) || 0))}
+                        ? formatDurationMs((historyNow || Date.parse(historyJob.startedAt) || 0) - (Date.parse(historyJob.startedAt) || 0))
+                        : formatDurationMs((Date.parse(historyJob.finishedAt) || Date.parse(historyJob.startedAt) || 0) - (Date.parse(historyJob.startedAt) || 0))}
                     </span>
                   </div>
                   {historyJob.stats ? (
@@ -1109,10 +940,11 @@ export default function OptimizerClient() {
           </CollapsibleCard>
 
           <CollapsibleCard
+            translate={translate}
             title={translate("AI Analysis and Automation")}
             icon="auto_graph"
             description={translate("The AI master switch controls real-time error rule parsing and temporary AI actions. Automatic log analysis has been removed; history logs are analyzed only when you start a job manually on the rule engine page.")}
-            action={<Badge tone={settings.enabled ? "brand" : "neutral"}>{settings.enabled ? translate("AI rules on") : translate("AI rules off")}</Badge>}
+            action={<Badge size="compact" tone={settings.enabled ? "brand" : "neutral"}>{settings.enabled ? translate("AI rules on") : translate("AI rules off")}</Badge>}
             summary={`${settings.enabled ? translate("AI rules on") : translate("AI rules off")} · ${translate("Manual history analysis only")}`}
           >
             <div className="space-y-5">
@@ -1186,10 +1018,11 @@ export default function OptimizerClient() {
           </CollapsibleCard>
 
           <CollapsibleCard
+            translate={translate}
             title={translate("Authorization and Scope")}
             icon="shield"
             description={translate("The combo allowlist constrains AI actions and manual rules only. Clearing it means no combo is optimized by rules; real-time rate-limit cooldown still applies to every combo, so an empty allowlist is not \"cooldown off\".")}
-            action={<Badge tone={authorizedComboNames.length ? "brand" : "amber"}>{translate("Authorized")} {authorizedComboNames.length}</Badge>}
+            action={<Badge size="compact" tone={authorizedComboNames.length ? "brand" : "amber"}>{translate("Authorized")} {authorizedComboNames.length}</Badge>}
             summary={`${translate("Authorized")} ${authorizedComboNames.length}`}
           >
             <div className="mb-2 grid gap-2 md:grid-cols-2">
@@ -1278,10 +1111,11 @@ export default function OptimizerClient() {
           </CollapsibleCard>
 
           <CollapsibleCard
+            translate={translate}
             title={translate("Real-time rate-limit cooldown")}
             icon="bolt"
             description={translate("Applies to every combo and adapter candidate before a request. A 429 only cools the whole provider when the upstream names a provider-level limit (solo_agent_parallel_limit / 991210 / 991502) or two different accounts hit it in the same window; a single account lock stays on that account.")}
-            action={<Badge tone={settings.rateLimitCooldownEnabled === false ? "neutral" : "brand"}>{settings.rateLimitCooldownEnabled === false ? translate("Disabled") : translate("Enabled")}</Badge>}
+            action={<Badge size="compact" tone={settings.rateLimitCooldownEnabled === false ? "neutral" : "brand"}>{settings.rateLimitCooldownEnabled === false ? translate("Disabled") : translate("Enabled")}</Badge>}
             summary={`${settings.rateLimitCooldownEnabled === false ? translate("Disabled") : translate("Enabled")} · ${settings.rateLimitAllowAllCoolingFallback !== false ? translate("Keep requesting when every candidate is cooling") : translate("Fail fast when every candidate is cooling")}`}
           >
             <div className="space-y-3">
@@ -1430,37 +1264,4 @@ export default function OptimizerClient() {
   );
 }
 
-// 标签导航单独封装，保持主组件 JSX 更清晰。
-// sticky 只用于页面顶部主选项卡；模型工具内的子选项卡保持原布局。
-function SegmentedTabs({ tabs, value, onChange, runningCount, ruleCount, sticky = false }) {
-  const tablist = (
-    <div role="tablist" aria-label={translate("Optimizer settings sections")} className="flex w-full items-center gap-1 overflow-x-auto rounded-[12px] bg-surface-2 p-1 custom-scrollbar sm:w-fit">
-      {tabs.map((tab) => {
-        const active = value === tab.value;
-        // 运行记录显示进行中数量，策略页显示规则总数。
-        const count = tab.value === "runs" ? runningCount : tab.value === "rules" ? ruleCount : 0;
-        return (
-          <button
-            key={tab.value}
-            type="button"
-            role="tab"
-            aria-selected={active}
-            onClick={() => onChange(tab.value)}
-            className={`flex h-9 shrink-0 items-center gap-1.5 rounded-[9px] px-3 text-xs font-medium transition-all sm:px-4 sm:text-sm ${active ? "bg-surface text-text-main shadow-sm" : "text-text-muted hover:text-text-main"}`}
-          >
-            <span className="material-symbols-outlined text-[16px]">{tab.icon}</span>
-            {translate(tab.label)}
-            {count ? <span className={`rounded-full px-1.5 py-0.5 text-[10px] ${active ? "bg-brand-500/10 text-brand-600" : "bg-surface-3 text-text-muted"}`}>{count}</span> : null}
-          </button>
-        );
-      })}
-    </div>
-  );
-  if (!sticky) return tablist;
-  // 吸顶容器：DashboardLayout 的滚动容器不会裁剪 sticky，背景/模糊/底部分隔线避免内容透出。
-  return (
-    <div className="sticky top-0 z-30 border-b border-border-subtle bg-bg/90 py-2 backdrop-blur">
-      {tablist}
-    </div>
-  );
-}
+

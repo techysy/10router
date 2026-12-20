@@ -25,12 +25,13 @@ const toneToVariant = {
   default: "default",
 };
 
-// 尺寸到内边距/字号类的映射。
+// 尺寸到内边距/字号类的映射；compact 对齐智能路由与模型工具的历史观感。
 const sizes = {
   xs: "px-1.5 py-0.5 text-[9px] gap-1",
-  sm: "px-2 py-0.5 text-[10px]",
-  md: "px-2.5 py-1 text-xs",
-  lg: "px-3 py-1.5 text-sm",
+  sm: "px-2 py-0.5 text-[10px] gap-1",
+  md: "px-2.5 py-1 text-xs gap-1",
+  lg: "px-3 py-1.5 text-sm gap-1",
+  compact: "shrink-0 px-2 py-0.5 text-[11px] gap-1.5",
 };
 
 // 不同尺寸下图标字体大小。
@@ -60,6 +61,7 @@ export default function Badge({
   tone = null,
   size = "md",
   dot = false,
+  pulse = false,
   icon,
   className,
 }) {
@@ -70,7 +72,7 @@ export default function Badge({
   return (
     <span
       className={cn(
-        "inline-flex items-center gap-1 rounded-full font-medium leading-none",
+        "inline-flex items-center rounded-full font-medium leading-none",
         variants[effectiveVariant] || variants.default,
         sizes[size],
         className
@@ -80,6 +82,7 @@ export default function Badge({
         <span
           className={cn(
             "size-1.5 rounded-full",
+            pulse && "animate-pulse",
             dotToneColor || (
               effectiveVariant === "success" && "bg-green-500",
               effectiveVariant === "warning" && "bg-yellow-500",

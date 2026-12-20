@@ -5,337 +5,22 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import Button from "@/shared/components/Button";
 import Badge from "@/shared/components/Badge";
 import Modal, { ConfirmModal } from "@/shared/components/Modal";
-import Tooltip from "@/shared/components/Tooltip";
 import { useCopyToClipboard } from "@/shared/hooks/useCopyToClipboard";
-import { translate as translateRuntime, onLocaleChange } from "@/i18n/runtime";
+import { onLocaleChange } from "@/i18n/runtime";
+import { createTranslator } from "@/i18n/createTranslator";
 import { buildRuleLifecycleView } from "@/lib/optimizer/ruleLifecycle.js";
-// 供应商注册表：用 id / alias 查友好显示名。
-import REGISTRY from "open-sse/providers/registry/index.js";
+import { formatTime } from "@/lib/optimizer/displayFormat.js";
+
+// 同目录拆分出的页签子组件。
+import RuleListTab from "./RuleListTab";
+import AuditTab from "./AuditTab";
+import RecordsTab from "./RecordsTab";
+import TraceTab from "./TraceTab";
+// 规则引擎共享展示组件、词典与辅助函数。
+import { CATEGORY_LABELS, EDIT_ACTIONS, JsonBlock, RECORD_PAGE_SIZE, RESULT_GROUPS, STATUS_FILTERS, STATUS_META, StatusBadge, Summary, TABS, TRACE_OUTCOME_LABELS, TraceTimeline, buildEditForm, actionLabel, categoryLabel, getProviderDisplayName, inputClassName, reasonLabel, resultLabel, sourceLabel, stageLabel } from "./ruleEngineUi";
 
 // 词典翻译包装：使用优化器独立语言包。
-function translate(text) {
-  // 运行时代翻译，缺失时回退英文原文。
-  return translateRuntime(text, "optimizer");
-}
-
-// 带占位符的文案先查词典再填充动态值。
-function translateTemplate(key, values = {}) {
-  let text = translate(key);
-  Object.entries(values).forEach(([name, value]) => {
-    text = text.split(`{${name}}`).join(String(value ?? ""));
-  });
-  return text;
-}
-
-// 把一条未知签名记录拼成可复制的完整日志，便于直接粘贴到反馈或工单。
-function buildUnknownSignatureLog(item = {}) {
-  // 基础字段逐行输出。
-  const lines = [
-    `signature: ${item.signature || "-"}`,
-    `provider: ${item.provider || "-"}`,
-    `status: ${item.statusCode ?? "-"}`,
-    `count: ${item.count ?? 0}`,
-    `queueStatus: ${item.queueStatus || "-"}`,
-    `aiAttemptCount: ${item.aiAttemptCount ?? 0}`,
-    `lastAiAttemptAt: ${item.lastAiAttemptAt || "-"}`,
-    `firstSeen: ${item.firstSeen || "-"}`,
-    `lastSeen: ${item.lastSeen || "-"}`,
-  ];
-  // 附上采样的原始错误行。
-  if (Array.isArray(item.sampleLines) && item.sampleLines.length) {
-    lines.push("samples:", ...item.sampleLines);
-  }
-  // 用换行拼接。
-  return lines.join("\n");
-}
-
-// 分析记录结果分组：与 summary chip 一一对应。
-const RESULT_GROUPS = [
-  { key: "created", label: "Rules created", results: ["rule_created", "rule_updated"] },
-  { key: "existing", label: "Skipped: existing rule", results: ["skipped_existing_rule"] },
-  { key: "notError", label: "Not an error", results: ["skipped_not_error"] },
-  { key: "duplicate", label: "Duplicate", results: ["skipped_duplicate", "skipped_duplicate_live"] },
-  { key: "outOfScope", label: "Out of scope", results: ["skipped_out_of_scope"] },
-  { key: "failed", label: "Failed", results: ["error", "ai_failed", "invalid_ai_output", "skipped_quota", "skipped_no_model", "skipped_ai_backoff"] },
-];
-
-// 单页加载条数。
-const RECORD_PAGE_SIZE = 200;
-
-// 通用输入框样式。
-const inputClassName = "h-9 rounded-lg border border-border-subtle bg-surface-1 px-3 text-sm text-text-main outline-none focus:border-brand";
-
-// 子页签：规则、审计、请求追踪、分析记录。
-const TABS = [
-  { value: "rules", label: "Rules", icon: "rule" },
-  { value: "audit", label: "Audit & Review", icon: "fact_check" },
-  { value: "trace", label: "Request Trace", icon: "route" },
-  { value: "records", label: "Analysis Records", icon: "list_alt" },
-];
-
-// 统一表头/单元格样式，规则、审计与记录表共用。
-const TH_CLASS = "whitespace-nowrap px-3 py-2 text-left text-[11px] font-medium text-text-muted";
-const TD_CLASS = "whitespace-nowrap px-3 py-2";
-const ROW_CLASS = "border-t border-border-subtle/60 align-middle hover:bg-surface-2/40";
-
-// 规则状态徽标：不再直接显示英文枚举。
-const STATUS_META = {
-  active: { variant: "success", label: "Active" },
-  decaying: { variant: "warning", label: "Decaying" },
-  pending_review: { variant: "info", label: "Pending review" },
-  archived: { variant: "default", label: "Archived" },
-};
-
-// 查注册表条目：支持 id / alias / aliases 三种匹配。
-function findProviderEntry(pid) {
-  if (!pid || pid === "__global__" || pid === "unknown") return null;
-  return REGISTRY.find((entry) => entry.id === pid || entry.alias === pid || (entry.aliases && entry.aliases.includes(pid))) || null;
-}
-
-// 供应商友好名称：优先用注册表 display.name，查不到回退传入值。
-function getProviderDisplayName(pid) {
-  if (!pid) return "-";
-  const entry = findProviderEntry(pid);
-  return entry?.display?.name || entry?.name || pid;
-}
-
-// 类别翻译词典：后端 category 枚举 → 翻译 key（key 本身也是英文，translate 查词典得中文）。
-const CATEGORY_LABELS = {
-  short_rate_limit: "Short rate limit",
-  quota_exhausted: "Quota exhausted",
-  account_disabled: "Account disabled",
-  queue: "Queue",
-  burst_rate_limit: "Burst rate limit",
-  model_missing: "Model missing",
-  model_unavailable: "Model unavailable",
-  unsupported_model: "Unsupported model",
-  transient_not_found: "Transient not found",
-  auth_or_forbidden: "Auth / forbidden",
-  no_credentials: "No credentials",
-  transport: "Transport",
-  server_error: "Server error",
-  unknown: "Unknown",
-};
-
-// 操作翻译词典。
-const ACTION_LABELS = {
-  cooldown: "Cooldown only",
-  avoid: "Avoid",
-  observe: "Observe",
-  exclude: "Exclude from primary",
-  excludeAll: "Exclude entirely",
-  precooldown: "Pre-cooldown",
-  pause: "Pause",
-};
-
-// 来源翻译词典。
-const SOURCE_LABELS = {
-  auto: "Auto",
-  template: "Template",
-  manual: "Manual",
-  realtime: "Realtime",
-  history: "History",
-  cold_start: "Cold start",
-  user: "User",
-  builtin: "Built-in",
-  generated: "Generated",
-  ai: "AI",
-};
-
-// 分析阶段翻译词典：后端 stage 是机器码，界面只展示本地化文案。
-const STAGE_LABELS = {
-  ai: "AI",
-  template: "Template",
-  rules: "Rules",
-  rule: "Rules",
-  filter: "Filter",
-  history: "History",
-  realtime: "Realtime",
-  manual: "Manual",
-  cold_start: "Cold start",
-};
-
-// 常见分析原因枚举；其余自由文本原样保留，机器码回退“未知”。
-const REASON_LABELS = {
-  status_not_error: "Status is not an error",
-};
-
-// 分析结果翻译词典：覆盖记录接口返回的全部 result 枚举。
-const RESULT_LABELS = {
-  rule_created: "Rule created",
-  rule_updated: "Rule updated",
-  skipped_existing_rule: "Skipped: existing rule",
-  skipped_not_error: "Not an error",
-  skipped_duplicate: "Duplicate",
-  skipped_duplicate_live: "Duplicate (live)",
-  skipped_out_of_scope: "Out of scope",
-  error: "Failed",
-  ai_failed: "AI failed",
-  invalid_ai_output: "Invalid AI output",
-  skipped_quota: "Quota skipped",
-  skipped_no_model: "No model available",
-  skipped_ai_backoff: "AI backoff",
-};
-
-// 取类别显示名：未知类别统一显示“未知”，不暴露后端枚举。
-function categoryLabel(category) {
-  if (!category) return "-";
-  return translate(CATEGORY_LABELS[category] || "Unknown");
-}
-
-// 取操作显示名；未知动作不直接显示原始枚举。
-function actionLabel(action) {
-  if (!action) return "-";
-  return translate(ACTION_LABELS[action] || "Unknown");
-}
-
-// 取来源显示名；未知来源同样回退“未知”。
-function sourceLabel(source) {
-  if (!source) return "-";
-  return translate(SOURCE_LABELS[source] || "Unknown");
-}
-
-// 取阶段显示名；未知阶段不暴露原始机器码。
-function stageLabel(stage) {
-  if (!stage) return "-";
-  return translate(STAGE_LABELS[stage] || "Unknown");
-}
-
-// 取分析结果显示名；未知结果统一显示“未知”。
-function resultLabel(result) {
-  if (!result) return "-";
-  return translate(RESULT_LABELS[result] || "Unknown");
-}
-
-// 取分析原因显示名：已知枚举走词条，自由文本保留，未知机器码显示“未知”。
-function reasonLabel(reason) {
-  if (!reason) return "-";
-  if (REASON_LABELS[reason]) return translate(REASON_LABELS[reason]);
-  return /^[a-z0-9_]+$/.test(reason) ? translate("Unknown") : reason;
-}
-
-// 状态徽标组件；未知状态不直接显示原始枚举。
-function StatusBadge({ status }) {
-  const meta = STATUS_META[status] || { variant: "default", label: "Unknown" };
-  return <Badge variant={meta.variant} size="sm">{translate(meta.label)}</Badge>;
-}
-
-// 空供应商/模型：不猜测，明确标注为未识别并解释原因。
-function UnrecognizedValue() {
-  return (
-    <Tooltip text={translate("This log line contains no provider or model field; the record is kept as-is instead of guessing.")}>
-      <span className="text-text-muted underline decoration-dotted underline-offset-2">{translate("Unrecognized")}</span>
-    </Tooltip>
-  );
-}
-
-// 统一的页签内容容器。
-function Panel({ children }) {
-  return <section className="rounded-2xl border border-border bg-surface p-4 shadow-sm sm:p-5">{children}</section>;
-}
-
-// 追踪时间线：错误事件与日志按时间合并后的竖排列表。
-function TraceTimeline({ items, loading }) {
-  if (loading) return <div className="mt-2 text-[11px] text-text-muted">{translate("Loading…")}</div>;
-  if (!items.length) return <div className="mt-2 text-[11px] text-text-muted">{translate("No error events or log lines for this traceId")}</div>;
-  return (
-    <ol className="mt-3 max-h-[360px] space-y-3 overflow-y-auto border-l border-border pl-4 custom-scrollbar">
-      {items.map((item, index) => (
-        <li key={`${item.kind}-${index}`} className="relative">
-          <span className={`absolute -left-[21px] top-2 size-2 rounded-full ${item.kind === "event" ? "bg-red-500" : "bg-brand-500"}`} />
-          <div className="flex flex-wrap items-center gap-2 text-[11px]">
-            <Badge variant={item.kind === "event" ? "error" : "default"} size="xs">{item.kind === "event" ? translate("Error event") : translate("Log")}</Badge>
-            <span className="text-text-muted">{item.time || "-"}</span>
-            {item.kind === "event" ? (
-              <>
-                <span className="text-text-main">{item.event.provider || "-"} / {item.event.model || "-"}</span>
-                <span className="text-text-muted">{item.event.statusCode ?? "-"}</span>
-                <span className="font-mono text-text-muted">{item.event.signature || "-"}</span>
-              </>
-            ) : item.log.prefix ? <span className="text-brand">[{item.log.prefix}]</span> : null}
-          </div>
-          <div className="mt-1 break-all font-mono text-[11px] text-text-main">
-            {item.kind === "event" ? (item.event.category || item.event.matchedRuleId || translate("Error event")) : item.log.raw}
-          </div>
-        </li>
-      ))}
-    </ol>
-  );
-}
-
-// 规则详情摘要格。
-function Summary({ label, value, mono = false }) {
-  return (
-    <div className="min-w-0 rounded-lg border border-border-subtle bg-surface-2/40 px-2.5 py-2">
-      <div className="text-[10px] font-medium uppercase tracking-wide text-text-muted">{label}</div>
-      <div className={`mt-1 break-words text-[11px] leading-5 text-text-main ${mono ? "font-mono" : ""}`}>{value}</div>
-    </div>
-  );
-}
-
-// 规则详情中的 JSON 区块：带复制按钮。
-function JsonBlock({ title, value, id, copied, copy }) {
-  const text = JSON.stringify(value ?? null, null, 2);
-  return (
-    <div className="min-w-0 rounded-xl border border-border-subtle p-3">
-      <div className="flex items-center justify-between gap-2">
-        <div className="text-xs font-medium text-text-muted">{title}</div>
-        <Button size="xs" variant="ghost" icon={copied === id ? "check" : "content_copy"} onClick={() => copy(text, id)}>
-          {copied === id ? translate("Copied!") : translate("Copy")}
-        </Button>
-      </div>
-      <pre className="mt-2 max-h-56 overflow-auto whitespace-pre-wrap break-all font-mono text-[11px] text-text-main custom-scrollbar">{text}</pre>
-    </div>
-  );
-}
-
-// 统一的完整时间展示；非法值回退原始文本。
-function formatTime(value) {
-  if (!value) return "-";
-  const date = new Date(value);
-  return Number.isNaN(date.getTime()) ? String(value) : date.toLocaleString("zh-CN", { hour12: false });
-}
-
-// 请求追踪结果的中文标签。
-const TRACE_OUTCOME_LABELS = {
-  served: "Served",
-  failed_through: "Failed through",
-  unavailable: "Unavailable",
-  fast_fail: "Fast fail",
-  decided: "Decided",
-  open: "Unfinished",
-};
-
-// 规则状态筛选项。
-const STATUS_FILTERS = [
-  { value: "active,decaying,pending_review", label: "Active" },
-  { value: "archived", label: "Archived" },
-  { value: "", label: "All" },
-];
-
-// 可编辑动作：只开放用户能安全理解的冷却/避让。
-const EDIT_ACTIONS = [
-  { value: "cooldown", label: "Cooldown only" },
-  { value: "avoid", label: "Avoid" },
-];
-
-// 冷却时长展示：直接显示毫秒值，空值表示跟随类别默认。
-function formatCooldownMs(value) {
-  const numeric = Number(value);
-  return Number.isFinite(numeric) && numeric > 0 ? `${Math.round(numeric)}` : "-";
-}
-
-// 编辑表单默认值。
-function buildEditForm(rule) {
-  return {
-    action: rule?.action === "avoid" ? "avoid" : "cooldown",
-    cooldownMs: rule?.cooldownMs == null ? "" : String(rule.cooldownMs),
-    category: rule?.category || "unknown",
-    scope: String(rule?.scope || "").toLowerCase() === "model" ? "model" : "provider",
-    model: rule?.model || "",
-    provider: rule?.provider || "",
-  };
-}
+const { translate, translateTemplate } = createTranslator("optimizer");
 
 export default function RuleEngineClient({ initialTraceId = "" } = {}) {
   // 语言切换重渲染触发器。
@@ -555,7 +240,6 @@ export default function RuleEngineClient({ initialTraceId = "" } = {}) {
         if (ok && data.ok) {
           setMessage(translateTemplate("Deleted {count} analysis records", { count: data.deleted ?? 0 }));
           setClearConfirmOpen(false);
-          setExpandedRecordId(null);
           loadAnalysisRecords(0);
         } else {
           setMessage(data.error || translate("Failed to clear analysis records"));
@@ -973,510 +657,84 @@ export default function RuleEngineClient({ initialTraceId = "" } = {}) {
       </div>
 
       {/* 规则列表 tab */}
-      {tab === "rules" ? (
-        <Panel>
-          <div className="flex flex-wrap items-center gap-2">
-            <span className="text-xs text-text-muted">{translate("Status filter")}</span>
-            <select className={inputClassName} value={statusFilter} onChange={(event) => setStatusFilter(event.target.value)}>
-              {STATUS_FILTERS.map((item) => (
-                <option key={item.value || "all"} value={item.value}>{translate(item.label)}</option>
-              ))}
-            </select>
-            <Button size="sm" variant="outline" onClick={loadRules} loading={loadingRules}>{translate("Refresh")}</Button>
-            {/* 一键清空学习规则：只删模板/实时解析/AI 生成的规则，内置模板与用户规则保留 */}
-            <Button
-              size="sm"
-              variant="outline"
-              className="ml-auto border-red-500/30 text-red-600 hover:bg-red-500/10"
-              icon="delete_sweep"
-              disabled={loadingRules || clearingRules}
-              onClick={() => setClearRulesOpen(true)}
-            >
-              {translate("Clear learned rules")}
-            </Button>
-          </div>
-          {/* 归档说明常驻，避免用户误以为归档只是换个筛选条件。 */}
-          <p className="mt-2 text-[11px] leading-5 text-text-muted">
-            {translate("Archive = disable this rule and remove its effect on ordering; the record is kept for auditing, and after a manual archive the same error type will not be rebuilt automatically for 7 days.")}
-          </p>
+  {tab === "rules" ? (
+    <RuleListTab
+      statusFilter={statusFilter}
+      setStatusFilter={setStatusFilter}
+      loadRules={loadRules}
+      loadingRules={loadingRules}
+      clearingRules={clearingRules}
+      setClearRulesOpen={setClearRulesOpen}
+      rules={rules}
+      builtinRules={builtinRules}
+      openRuleDetail={openRuleDetail}
+      toggleRule={toggleRule}
+      toggleBusyId={toggleBusyId}
+      openEditRule={openEditRule}
+      setDeleteTarget={setDeleteTarget}
+      formatRemaining={formatRemaining}
+    />
+  ) : null}
 
-          {/* 规则表格 */}
-          <div className="mt-3 overflow-x-auto custom-scrollbar">
-            <table className="w-full min-w-[1600px] text-left text-xs text-text-main">
-              <thead className="sticky top-0 bg-surface text-text-muted">
-                <tr>
-                  <th className={TH_CLASS}>{translate("Provider")}</th>
-                  <th className={TH_CLASS}>{translate("Model")}</th>
-                  <th className={TH_CLASS}>{translate("Category")}</th>
-                  <th className={TH_CLASS}>{translate("Action")}</th>
-                  <th className={TH_CLASS}>{translate("Cooldown (ms)")}</th>
-                  <th className={TH_CLASS}>{translate("Source")}</th>
-                  <th className={TH_CLASS}>{translate("Status")}</th>
-                  <th className={TH_CLASS}>{translate("Enabled")}</th>
-                  <th className={TH_CLASS}>{translate("Hits")}</th>
-                  <th className={TH_CLASS}>{translate("False positive rate")}</th>
-                  <th className={TH_CLASS}>{translate("TTL remaining")}</th>
-                  <th className={TH_CLASS}>{translate("Last hit")}</th>
-                  <th className={TH_CLASS}>{translate("Created")}</th>
-                  <th className={TH_CLASS}>{translate("Actions")}</th>
-                </tr>
-              </thead>
-              <tbody>
-                {rules.length === 0 ? (
-                  <tr><td colSpan={14} className="px-3 py-6 text-center text-text-muted">{loadingRules ? translate("Loading…") : translate("No rules found")}</td></tr>
-                ) : rules.map((rule) => (
-                  <tr key={rule.ruleId} className={ROW_CLASS}>
-                    <td className={TD_CLASS}>{getProviderDisplayName(rule.provider)}</td>
-                    <td className={TD_CLASS}>{rule.model || <span className="text-text-muted">{translate("No model")}</span>}</td>
-                    <td className={TD_CLASS}>{categoryLabel(rule.category)}</td>
-                    <td className={TD_CLASS}>{actionLabel(rule.action)}</td>
-                    <td className={TD_CLASS}>{formatCooldownMs(rule.cooldownMs)}</td>
-                    <td className={TD_CLASS}>{sourceLabel(rule.source)}</td>
-                    <td className={TD_CLASS}><StatusBadge status={rule.status} /></td>
-                    <td className={TD_CLASS}>
-                      <Badge variant={rule.enabled === false ? "default" : "success"} size="sm">
-                        {translate(rule.enabled === false ? "Disabled" : "Enabled")}
-                      </Badge>
-                    </td>
-                    <td className={TD_CLASS}>{rule.hitCount ?? 0}</td>
-                    <td className={TD_CLASS}>{rule.hitCount > 0 ? `${Math.round(((rule.falsePositiveCount || 0) / rule.hitCount) * 100)}%` : "0%"}</td>
-                    <td className={TD_CLASS}>{formatRemaining(rule)}</td>
-                    <td className={TD_CLASS}>{formatTime(rule.lastHitAt)}</td>
-                    <td className={TD_CLASS}>{formatTime(rule.createdAt)}</td>
-                    <td className={TD_CLASS}>
-                      <div className="flex flex-wrap items-center gap-1">
-                        <Button size="xs" variant="ghost" onClick={() => openRuleDetail(rule.ruleId)}>{translate("Rule details")}</Button>
-                        <Button size="xs" variant="outline" loading={toggleBusyId === rule.ruleId} onClick={() => toggleRule(rule)}>
-                          {translate(rule.enabled === false ? "Enable" : "Disable")}
-                        </Button>
-                        <Button size="xs" variant="outline" onClick={() => openEditRule(rule)}>{translate("Edit")}</Button>
-                        <Button size="xs" variant="outline" className="border-red-500/30 text-red-600 hover:bg-red-500/10" onClick={() => setDeleteTarget(rule)}>{translate("Delete")}</Button>
-                      </div>
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
+  {/* 审计与待审队列 tab */}
+  {tab === "audit" ? (
+    <AuditTab
+      auditData={auditData}
+      loadingAudit={loadingAudit}
+      loadAudit={loadAudit}
+      reviewBusyId={reviewBusyId}
+      reviewRule={reviewRule}
+      copied={copied}
+      copy={copy}
+    />
+  ) : null}
 
-          {/* 内置 auto:* 模板：只读展示，禁止删除/编辑 */}
-          <div className="mt-4 rounded-xl border border-border-subtle p-3">
-            <div className="flex flex-wrap items-center gap-2 text-xs font-medium text-text-main">
-              <span className="material-symbols-outlined text-[16px]">lock</span>
-              {translate("Built-in rules")}
-              <Badge variant="default" size="xs">{builtinRules.length}</Badge>
-              <span className="text-[11px] font-normal text-text-muted">{translate("Read-only")}</span>
-            </div>
-            <p className="mt-1 text-[11px] leading-5 text-text-muted">
-              {translate("Built-in auto rules are read-only and cannot be deleted.")}
-            </p>
-            <div className="mt-2 overflow-x-auto custom-scrollbar">
-              <table className="w-full min-w-[720px] text-left text-[11px] text-text-main">
-                <thead className="text-text-muted">
-                  <tr>
-                    <th className={TH_CLASS}>auto:*</th>
-                    <th className={TH_CLASS}>{translate("Category")}</th>
-                    <th className={TH_CLASS}>{translate("Action")}</th>
-                    <th className={TH_CLASS}>{translate("Cooldown (ms)")}</th>
-                    <th className={TH_CLASS}>{translate("Hits")}</th>
-                    <th className={TH_CLASS}>{translate("Last hit")}</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {builtinRules.map((rule) => (
-                    <tr key={rule.ruleId} className={ROW_CLASS}>
-                      <td className={`${TD_CLASS} font-mono`}>{rule.ruleId}</td>
-                      <td className={TD_CLASS}>{categoryLabel(rule.category)}</td>
-                      <td className={TD_CLASS}>{actionLabel(rule.action)}</td>
-                      <td className={TD_CLASS}>{formatCooldownMs(rule.cooldownMs)}</td>
-                      <td className={TD_CLASS}>{rule.hitCount ?? 0}</td>
-                      <td className={TD_CLASS}>{formatTime(rule.lastHitAt)}</td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
-          </div>
-        </Panel>
-      ) : tab === "audit" ? (
-        /* 审计与待审队列 tab */
-        <section className="space-y-3 rounded-2xl border border-border bg-surface p-4 shadow-sm sm:p-5">
-          <div className="flex items-center gap-2">
-            <Button size="sm" variant="outline" loading={loadingAudit} onClick={loadAudit}>{translate("Refresh")}</Button>
-            {auditData?.generatedAt ? <span className="text-xs text-text-muted">{auditData.generatedAt}</span> : null}
-          </div>
+  {/* 分析记录 tab */}
+  {tab === "records" ? (
+    <RecordsTab
+      recordFilters={recordFilters}
+      setRecordFilters={setRecordFilters}
+      loadingRecords={loadingRecords}
+      loadAnalysisRecords={loadAnalysisRecords}
+      copied={copied}
+      copy={copy}
+      visibleRecords={visibleRecords}
+      hideNonError={hideNonError}
+      setHideNonError={setHideNonError}
+      recordsTotal={recordsTotal}
+      hasRecordFilters={hasRecordFilters}
+      setClearConfirmOpen={setClearConfirmOpen}
+      resultGroup={resultGroup}
+      setResultGroup={setResultGroup}
+      summaryTotal={summaryTotal}
+      summaryCount={summaryCount}
+      loadingMore={loadingMore}
+      analysisRecords={analysisRecords}
+      hiddenNonErrorCount={hiddenNonErrorCount}
+      openRecordDetail={openRecordDetail}
+      openTrace={openTrace}
+    />
+  ) : null}
 
-          {/* 汇总指标 */}
-          {auditData?.totals ? (
-            <div className="grid gap-2 text-xs sm:grid-cols-2 lg:grid-cols-4">
-              <div className="rounded-lg border border-border-subtle bg-surface-1 p-2">{translate("Rules")}: {auditData.totals.rules}</div>
-              <div className="rounded-lg border border-border-subtle bg-surface-1 p-2">{translate("Active")}: {auditData.totals.active} · {translate("Decaying")}: {auditData.totals.decaying}</div>
-              <div className="rounded-lg border border-border-subtle bg-surface-1 p-2">{translate("Pending review")}: {auditData.totals.pendingReview} · {translate("Archived")}: {auditData.totals.archived}</div>
-              <div className="rounded-lg border border-border-subtle bg-surface-1 p-2">{translate("Hits")}: {auditData.totals.totalHits} · {translate("False positive rate")}: {Math.round((auditData.totals.overallFalsePositiveRate || 0) * 100)}%</div>
-            </div>
-          ) : null}
+  {/* 请求追踪 tab */}
+  {tab === "trace" ? (
+    <TraceTab
+      recentTraces={recentTraces}
+      loadingTraces={loadingTraces}
+      loadRecentTraces={loadRecentTraces}
+      traceQueryOpen={traceQueryOpen}
+      setTraceQueryOpen={setTraceQueryOpen}
+      traceIdInput={traceIdInput}
+      setTraceIdInput={setTraceIdInput}
+      loadingTrace={loadingTrace}
+      loadTrace={loadTrace}
+      copied={copied}
+      copy={copy}
+      openTraceDetail={openTraceDetail}
+    />
+  ) : null}
 
-          {/* 待审队列：exclude/excludeAll 等需人工确认的规则 */}
-          <div>
-            <div className="text-xs font-medium text-text-muted">{translate("Pending review queue")}</div>
-            <div className="mt-1 overflow-x-auto">
-              <table className="w-full text-left text-xs text-text-main">
-                <thead className="text-text-muted">
-                  <tr>
-                    <th className={TH_CLASS}>{translate("Provider")}</th>
-                    <th className={TH_CLASS}>{translate("Category")}</th>
-                    <th className={TH_CLASS}>{translate("Action")}</th>
-                    <th className={TH_CLASS}>{translate("Match conditions")}</th>
-                    <th className={TH_CLASS}>{translate("Source")}</th>
-                    <th className={TH_CLASS}>{translate("Actions")}</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {(auditData?.reviewQueue || []).length === 0 ? (
-                    <tr><td colSpan={6} className="px-3 py-6 text-center text-text-muted">{loadingAudit ? translate("Loading…") : translate("No pending review rules")}</td></tr>
-                  ) : auditData.reviewQueue.map((rule) => (
-                    <tr key={rule.ruleId} className={ROW_CLASS}>
-                      <td className={TD_CLASS}>{getProviderDisplayName(rule.provider)}</td>
-                      <td className={TD_CLASS}>{categoryLabel(rule.category)}</td>
-                      <td className={TD_CLASS}>{actionLabel(rule.action)}</td>
-                      <td className={TD_CLASS}>
-                        <div className="flex items-center gap-1">
-                          <code className="max-w-[18rem] truncate text-[11px]" title={JSON.stringify(rule.match)}>{JSON.stringify(rule.match)}</code>
-                          <Button
-                            size="xs"
-                            variant="ghost"
-                            className="shrink-0 !h-6 !px-1"
-                            icon={copied === `match-${rule.ruleId}` ? "check" : "content_copy"}
-                            onClick={() => copy(JSON.stringify(rule.match), `match-${rule.ruleId}`)}
-                          />
-                        </div>
-                      </td>
-                      <td className={TD_CLASS}>{sourceLabel(rule.source)}</td>
-                      <td className={TD_CLASS}>
-                        <div className="flex gap-1">
-                          <Button size="xs" variant="primary" loading={reviewBusyId === rule.ruleId} onClick={() => reviewRule(rule.ruleId, "active")}>{translate("Approve")}</Button>
-                          <Button size="xs" variant="danger" loading={reviewBusyId === rule.ruleId} onClick={() => reviewRule(rule.ruleId, "archived")}>{translate("Reject")}</Button>
-                        </div>
-                      </td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
-          </div>
-
-          {/* 高命中规则审计 */}
-          <div>
-            <div className="text-xs font-medium text-text-muted">{translate("Top hit rules")}</div>
-            <div className="mt-1 overflow-x-auto">
-              <table className="w-full text-left text-xs text-text-main">
-                <thead className="text-text-muted">
-                  <tr>
-                    <th className={TH_CLASS}>{translate("Provider")}</th>
-                    <th className={TH_CLASS}>{translate("Category")}</th>
-                    <th className={TH_CLASS}>{translate("Action")}</th>
-                    <th className={TH_CLASS}>{translate("Status")}</th>
-                    <th className={TH_CLASS}>{translate("Hits")}</th>
-                    <th className={TH_CLASS}>{translate("False positives")}</th>
-                    <th className={TH_CLASS}>{translate("False positive rate")}</th>
-                    <th className={TH_CLASS}>{translate("Last hit")}</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {(auditData?.topHits || []).length === 0 ? (
-                    <tr><td colSpan={8} className="px-3 py-6 text-center text-text-muted">{loadingAudit ? translate("Loading…") : translate("No rules found")}</td></tr>
-                  ) : auditData.topHits.map((rule) => (
-                    <tr key={rule.ruleId} className={ROW_CLASS}>
-                      <td className={TD_CLASS}>{getProviderDisplayName(rule.provider)}</td>
-                      <td className={TD_CLASS}>{categoryLabel(rule.category)}</td>
-                      <td className={TD_CLASS}>{actionLabel(rule.action)}</td>
-                      <td className={TD_CLASS}>{translate(rule.status || "-")}</td>
-                      <td className={TD_CLASS}>{rule.hitCount ?? 0}</td>
-                      <td className={TD_CLASS}>{rule.falsePositiveCount ?? 0}</td>
-                      <td className={TD_CLASS}>{Math.round((rule.falsePositiveRate || 0) * 100)}%</td>
-                      <td className={TD_CLASS}>{rule.lastHitAt || "-"}</td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
-          </div>
-
-          {/* 未知签名队列 */}
-          <div>
-            <div className="text-xs font-medium text-text-muted">{translate("Unknown signature queue")}</div>
-            {(auditData?.unknownSignatures || []).length === 0 ? (
-              <div className="mt-1 text-xs text-text-muted">{loadingAudit ? translate("Loading…") : translate("No unknown signatures")}</div>
-            ) : (
-              <div className="mt-1 max-h-60 overflow-auto">
-                <table className="w-full text-left text-[11px] text-text-main">
-                  <thead className="sticky top-0 bg-surface-2 text-text-muted">
-                    <tr>
-                      <th className={TH_CLASS}>{translate("Signature")}</th>
-                      <th className={TH_CLASS}>{translate("Provider")}</th>
-                      <th className={TH_CLASS}>{translate("Count")}</th>
-                      <th className={TH_CLASS}>{translate("Queue status")}</th>
-                      <th className={TH_CLASS}>{translate("Last seen")}</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {auditData.unknownSignatures.map((item) => (
-                      <tr key={item.signature} className={ROW_CLASS}>
-                        <td className={`${TD_CLASS} font-mono`}>
-                          <div className="flex items-center gap-1.5">
-                            <span className="break-all">{item.signature}</span>
-                            <Button
-                              size="xs"
-                              variant="ghost"
-                              className="shrink-0 !h-6 !px-1"
-                              icon={copied === `sig-${item.signature}` ? "check" : "content_copy"}
-                              onClick={() => copy(item.signature, `sig-${item.signature}`)}
-                            />
-                            {/* 复制整条日志（含样本行），方便反馈问题时直接粘贴 */}
-                            <Button
-                              size="xs"
-                              variant="ghost"
-                              className="shrink-0 !h-6 !px-1"
-                              icon={copied === `log-${item.signature}` ? "check" : "article"}
-                              onClick={() => copy(buildUnknownSignatureLog(item), `log-${item.signature}`)}
-                            />
-                          </div>
-                        </td>
-                        <td className={TD_CLASS}>{getProviderDisplayName(item.provider)}</td>
-                        <td className={TD_CLASS}>{item.count ?? 0}</td>
-                        <td className={TD_CLASS}>{item.queueStatus || "-"}</td>
-                        <td className={TD_CLASS}>{item.lastSeen || "-"}</td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
-              </div>
-            )}
-          </div>
-        </section>
-      ) : tab === "records" ? (
-        /* 分析记录 tab：逐条日志是否分析、结果与原因 */
-        <section className="space-y-3 rounded-2xl border border-border bg-surface p-4 shadow-sm sm:p-5">
-          {/* 过滤条件 */}
-          <div className="flex flex-wrap items-center gap-2">
-            <select className={inputClassName} value={recordFilters.source} onChange={(event) => setRecordFilters((prev) => ({ ...prev, source: event.target.value }))}>
-              <option value="">{translate("All sources")}</option>
-              <option value="realtime">{translate("Realtime")}</option>
-              <option value="history">{translate("History")}</option>
-            </select>
-            <input className={inputClassName} placeholder={translate("Filter by result")} value={recordFilters.result} onChange={(event) => setRecordFilters((prev) => ({ ...prev, result: event.target.value }))} />
-            <input className={`${inputClassName} w-64`} placeholder={translate("Filter by signature")} value={recordFilters.signature} onChange={(event) => setRecordFilters((prev) => ({ ...prev, signature: event.target.value }))} />
-            <input className={inputClassName} placeholder={translate("Filter by jobId")} value={recordFilters.jobId} onChange={(event) => setRecordFilters((prev) => ({ ...prev, jobId: event.target.value }))} />
-            <Button size="sm" variant="outline" loading={loadingRecords} onClick={() => loadAnalysisRecords(0)}>{translate("Refresh")}</Button>
-            {/* 复制当前筛选后可见的分析记录，便于整段粘贴排查 */}
-            <Button
-              size="sm"
-              variant="outline"
-              icon={copied === "records-copy" ? "check" : "content_copy"}
-              disabled={!visibleRecords.length}
-              onClick={() => copy(JSON.stringify(visibleRecords, null, 2), "records-copy")}
-            >
-              {translate("Copy visible")}
-            </Button>
-            <label className="flex items-center gap-1.5 text-[11px] text-text-muted">
-              <input type="checkbox" className="size-3.5 accent-brand-500" checked={hideNonError} onChange={(event) => setHideNonError(event.target.checked)} />
-              {translate("Hide non-error logs")}
-            </label>
-            <Button
-              size="sm"
-              variant="outline"
-              className="border-red-500/30 text-red-600 hover:bg-red-500/10"
-              icon="delete"
-              disabled={loadingRecords || recordsTotal === 0}
-              onClick={() => setClearConfirmOpen(true)}
-            >
-              {hasRecordFilters
-                ? `${translate("Clear filtered results")} (${recordsTotal})`
-                : `${translate("Clear all records")} (${recordsTotal})`}
-            </Button>
-          </div>
-
-          {/* 结果汇总 chip：点击即筛选 */}
-          <div className="flex flex-wrap items-center gap-1.5">
-            <button
-              type="button"
-              onClick={() => setResultGroup("")}
-              className={`flex h-7 items-center gap-1.5 rounded-full border px-2.5 text-[11px] transition ${!resultGroup ? "border-brand-500 bg-brand-500/15 font-medium text-brand-600" : "border-border text-text-muted hover:text-text-main"}`}
-            >
-              {translate("All")}
-              <span className="font-mono">{summaryTotal}</span>
-            </button>
-            {RESULT_GROUPS.map((group) => (
-              <button
-                key={group.key}
-                type="button"
-                onClick={() => setResultGroup((current) => (current === group.key ? "" : group.key))}
-                className={`flex h-7 items-center gap-1.5 rounded-full border px-2.5 text-[11px] transition ${resultGroup === group.key ? "border-brand-500 bg-brand-500/15 font-medium text-brand-600" : "border-border text-text-muted hover:text-text-main"}`}
-              >
-                {translate(group.label)}
-                <span className="font-mono">{summaryCount(group)}</span>
-              </button>
-            ))}
-            <span className="ml-auto text-xs text-text-muted">{translate("Total")}: {recordsTotal}</span>
-          </div>
-
-          {/* 记录表格 */}
-          <div className="max-h-[480px] overflow-auto overscroll-contain custom-scrollbar">
-            <table className="w-full min-w-[1680px] text-left text-xs text-text-main">
-              <thead className="sticky top-0 z-10 bg-surface text-text-muted">
-                <tr>
-                  <th className={TH_CLASS}>{translate("Time")}</th>
-                  <th className={TH_CLASS}>{translate("Source")}</th>
-                  <th className={TH_CLASS}>{translate("Stage")}</th>
-                  <th className={TH_CLASS}>{translate("Result")}</th>
-                  <th className={TH_CLASS}>{translate("Provider")}</th>
-                  <th className={TH_CLASS}>{translate("Model")}</th>
-                  <th className={TH_CLASS}>{translate("Status")}</th>
-                  <th className={TH_CLASS}>{translate("Signature")}</th>
-                  <th className={TH_CLASS}>{translate("Rule ID")}</th>
-                  <th className={TH_CLASS}>{translate("Reason")}</th>
-                  <th className={TH_CLASS}>{translate("Target")}</th>
-                  <th className={TH_CLASS}>{translate("Hit model")}</th>
-                  <th className={TH_CLASS}>{translate("Total tokens")}</th>
-                  <th className={TH_CLASS}>{translate("Attempt details")}</th>
-                </tr>
-              </thead>
-              <tbody>
-                {visibleRecords.length === 0 ? (
-                  <tr><td colSpan={14} className="px-3 py-6 text-center text-text-muted">{loadingRecords ? translate("Loading…") : translate("No analysis records")}</td></tr>
-                ) : visibleRecords.map((record) => (
-                  <tr key={record.id} className={ROW_CLASS}>
-                      <td className={TD_CLASS}>{record.createdAt || "-"}</td>
-                      <td className={TD_CLASS}>{sourceLabel(record.source)}</td>
-                      <td className={TD_CLASS}>{stageLabel(record.stage)}</td>
-                      <td className={TD_CLASS}>{resultLabel(record.result)}</td>
-                      <td className={TD_CLASS}>{record.provider ? getProviderDisplayName(record.provider) : <UnrecognizedValue />}</td>
-                      <td className={TD_CLASS}>{record.model || <UnrecognizedValue />}</td>
-                      <td className={TD_CLASS}>{record.statusCode ?? "-"}</td>
-                      <td className={TD_CLASS}>
-                        {record.signature ? (
-                          <div className="flex items-center gap-1">
-                            <code className="max-w-[18rem] truncate font-mono text-[11px]" title={record.signature}>{record.signature}</code>
-                            <Button
-                              size="xs"
-                              variant="ghost"
-                              className="shrink-0 !h-6 !px-1"
-                              icon={copied === `rec-${record.id}` ? "check" : "content_copy"}
-                              onClick={(event) => { event.stopPropagation(); copy(record.signature, `rec-${record.id}`); }}
-                            />
-                          </div>
-                        ) : <UnrecognizedValue />}
-                      </td>
-                      <td className={`${TD_CLASS} font-mono text-[11px]`}>{record.ruleId || "-"}</td>
-                      <td className={`${TD_CLASS} text-text-muted`}>{reasonLabel(record.reason)}</td>
-                      <td className={`${TD_CLASS} font-mono text-[11px]`}>{record.aiTarget || "-"}</td>
-                      <td className={`${TD_CLASS} font-mono text-[11px]`}>{record.aiModel || "-"}</td>
-                      <td className={TD_CLASS}>{(Number(record.promptTokens) || 0) + (Number(record.completionTokens) || 0) || "-"}</td>
-                      <td className={TD_CLASS}>
-                        <div className="flex items-center gap-1.5">
-                          <span>{record.attempts?.length ?? 0}</span>
-                          <Button size="xs" variant="outline" onClick={() => openRecordDetail(record)}>{translate("View details")}</Button>
-                          {record.traceId ? (
-                            <Button size="xs" variant="ghost" onClick={() => openTrace(record.traceId)}>{translate("Trace")}</Button>
-                          ) : null}
-                        </div>
-                      </td>
-                    </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
-
-          {/* 分页与隐藏提示 */}
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <span className="text-[11px] text-text-muted">
-              {translateTemplate("Showing {shown} of {total}", { shown: visibleRecords.length, total: recordsTotal })}
-              {hiddenNonErrorCount ? ` · ${translateTemplate("Hidden {count} non-error logs", { count: hiddenNonErrorCount })}` : ""}
-            </span>
-            {analysisRecords.length < recordsTotal ? (
-              <Button size="sm" variant="outline" loading={loadingMore} onClick={() => loadAnalysisRecords(analysisRecords.length)}>{translate("Load more")}</Button>
-            ) : null}
-          </div>
-        </section>
-      ) : (
-        /* 请求追踪 tab：默认最近请求列表，手动按 ID 查询默认折叠 */
-        <section className="space-y-4 rounded-2xl border border-border bg-surface p-4 shadow-sm sm:p-5">
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <div className="flex items-center gap-2 text-xs font-semibold text-text-main">
-              {translate("Recent requests")}
-              <Badge variant="default" size="xs">{recentTraces.length}</Badge>
-            </div>
-            <div className="flex flex-wrap items-center gap-2">
-              <Button size="sm" variant="outline" loading={loadingTraces} onClick={loadRecentTraces}>{translate("Refresh")}</Button>
-              <Button size="sm" variant="ghost" icon={traceQueryOpen ? "expand_less" : "search"} onClick={() => setTraceQueryOpen((current) => !current)}>
-                {translate("Search by ID")}
-              </Button>
-            </div>
-          </div>
-
-          {traceQueryOpen ? (
-            <div className="rounded-xl border border-border-subtle p-3">
-              <div className="flex flex-wrap items-center gap-2">
-                <input className={`${inputClassName} w-72`} placeholder="traceId" value={traceIdInput} onChange={(event) => setTraceIdInput(event.target.value)} />
-                <Button size="sm" variant="primary" loading={loadingTrace} onClick={loadTrace}>{translate("Search")}</Button>
-              </div>
-              <p className="mt-2 text-[11px] leading-5 text-text-muted">
-                {translate("traceId is kept for the last 50 requests in this process only; copy it from the console log after a restart.")}
-              </p>
-            </div>
-          ) : null}
-
-          {/* 最近请求列表：详情与时间线通过弹窗查看，行本身不再展开 */}
-          <div className="overflow-x-auto custom-scrollbar">
-            <table className="w-full min-w-[960px] text-left text-xs text-text-main">
-              <thead className="sticky top-0 bg-surface text-text-muted">
-                <tr>
-                  <th className={TH_CLASS}>{translate("Time")}</th>
-                  <th className={TH_CLASS}>{translate("Combo")}</th>
-                  <th className={TH_CLASS}>{translate("Candidates")}</th>
-                  <th className={TH_CLASS}>{translate("Result")}</th>
-                  <th className={TH_CLASS}>{translate("Final model")}</th>
-                  <th className={TH_CLASS}>{translate("Trace ID")}</th>
-                  <th className={TH_CLASS}>{translate("Actions")}</th>
-                </tr>
-              </thead>
-              <tbody>
-                {recentTraces.length === 0 ? (
-                  <tr><td colSpan={7} className="px-3 py-6 text-center text-text-muted">{loadingTraces ? translate("Loading…") : translate("No recent requests in this process yet.")}</td></tr>
-                ) : recentTraces.map((trace) => (
-                  <tr key={trace.id} className={ROW_CLASS}>
-                      <td className={TD_CLASS}>{formatTime(trace.startedAt)}</td>
-                      <td className={TD_CLASS}>{trace.comboName || "-"}</td>
-                      <td className={TD_CLASS}>{`${trace.candidateCount ?? 0} → ${trace.availableCount ?? 0}`}</td>
-                      <td className={TD_CLASS}>
-                        <Badge variant={trace.outcome === "served" ? "success" : trace.outcome === "unavailable" || trace.outcome === "failed_through" ? "error" : trace.outcome === "fast_fail" ? "warning" : "default"} size="sm">
-                          {translate(TRACE_OUTCOME_LABELS[trace.outcome] || "Unknown")}
-                        </Badge>
-                      </td>
-                      <td className={TD_CLASS}>{trace.finalModel || "-"}</td>
-                      <td className={`${TD_CLASS} font-mono`}>{trace.id}</td>
-                      <td className={TD_CLASS}>
-                        <div className="flex items-center gap-1">
-                          <Button
-                            size="xs"
-                            variant="ghost"
-                            icon={copied === `trace-${trace.id}` ? "check" : "content_copy"}
-                            onClick={(event) => { event.stopPropagation(); copy(trace.id, `trace-${trace.id}`); }}
-                          >
-                            {copied === `trace-${trace.id}` ? translate("Copied!") : translate("Copy")}
-                          </Button>
-                          <Button size="xs" variant="outline" onClick={() => openTraceDetail(trace)}>{translate("View details")}</Button>
-                        </div>
-                      </td>
-                    </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
-        </section>
-      )}
-
-      {/* 规则详情弹窗：避免把详情塞进表格行导致列错位 */}
+  {/* 规则详情弹窗：避免把详情塞进表格行导致列错位 */}
       <Modal
         isOpen={Boolean(detailRuleId)}
         onClose={closeRuleDetail}
@@ -1821,3 +1079,4 @@ export default function RuleEngineClient({ initialTraceId = "" } = {}) {
     </div>
   );
 }
+

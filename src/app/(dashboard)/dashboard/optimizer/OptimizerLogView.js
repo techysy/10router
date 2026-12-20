@@ -7,23 +7,12 @@ import Button from "@/shared/components/Button";
 import Card from "@/shared/components/Card";
 import { CONSOLE_LOG_CONFIG } from "@/shared/constants/config";
 import { useCopyToClipboard } from "@/shared/hooks/useCopyToClipboard";
-import { translate as translateRuntime } from "@/i18n/runtime";
+import { createTranslator } from "@/i18n/createTranslator";
 import { buildRoutingSummary, filterRoutingLogs, isRoutingLogLine } from "@/lib/optimizer/routingLog";
 import { detectRuleEnginePrefix, filterRuleEngineLogs, RULE_ENGINE_PREFIXES } from "@/lib/optimizer/ruleEngineLog";
 
 // 智能路由统一使用 optimizer 独立词典。
-function translate(text) {
-  return translateRuntime(text, "optimizer");
-}
-
-// 带占位符的文案先查词典再填充动态值。
-function translateTemplate(key, values = {}) {
-  let text = translate(key);
-  Object.entries(values).forEach(([name, value]) => {
-    text = text.split(`{${name}}`).join(String(value ?? ""));
-  });
-  return text;
-}
+const { translate, translateTemplate } = createTranslator("optimizer");
 
 // 决策状态对应的徽标颜色和文案；共享 Badge 使用 variant。
 function decisionMeta(decision) {
