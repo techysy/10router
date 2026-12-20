@@ -1,6 +1,7 @@
 // 验证错误路由引擎与 combo.js 请求路径接线：规则命中写供应商冷却、同供应商后续候选跳过、无运行时 fail-open。
 import { describe, expect, it, vi } from "vitest";
 import { evaluateRoutingError as engineEvaluate } from "open-sse/services/errorRouter.js";
+import { autoClassifyError } from "open-sse/services/errorSignature.js";
 import { inspectModelRateLimits, listProviderRateLimits, clearProviderRateLimit } from "open-sse/services/modelRateLimitCooldown.js";
 import { handleComboChat } from "open-sse/services/combo.js";
 
@@ -142,5 +143,43 @@ describe("combo.js 请求路径规则引擎接线", () => {
     expect(onResult).toHaveBeenCalledWith(expect.objectContaining({ result: expect.objectContaining({ matched: true, decision: expect.objectContaining({ ruleId: "r-500", action: "cooldown" }) }) }));
     // 清理状态。
     clearProviderRateLimit("loomy");
+  });
+});
+
+describe("渠道级风控（unapproved channel / 渠道风控）", () => {
+  // 线上文案：codebuddy-cn 在 400 与 503 两轮里都回了同一句渠道级风控。
+  const CHANNEL_RISK_TEXT = "[codebuddy-cn/deepseek-v4-pro] [11128]: [11128] illegal api invocation from an unapproved channel";
+
+  it("自动分类为独立的 channel_risk，而不是账号级 auth_or_forbidden", () => {
+    expect(autoClassifyError({ status: 400, errorText: CHANNEL_RISK_TEXT })).toMatchObject({
+      category: "channel_risk",
+      action: "cooldown",
+    });
+    // 账号级类别集合里没有它，scopeKind 因此是 provider。
+    expect(autoClassifyError({ status: 503, errorText: "上游渠道风控临时冷却中" })).toMatchObject({ category: "channel_risk" });
+  });
+
+  it("400 也保留冷却，且按供应商整组剔除（同渠道其它模型不再被派上去）", () => {
+    clearProviderRateLimit("codebuddy-cn");
+    const onResult = vi.fn();
+    const result = engineEvaluate({
+      provider: "codebuddy-cn",
+      model: "codebuddy-cn/deepseek-v4-pro",
+      candidates: ["codebuddy-cn/deepseek-v4-pro", "codebuddy-cn/minimax-m4"],
+      status: 400,
+      rawText: CHANNEL_RISK_TEXT,
+      nowMs: 3_000_000,
+    }, { enabled: true, rules: [], cooldownConfigs: {}, onResult });
+    // 400 请求级错误此前会被降级为 observe，导致模型下一轮又被选回主模型。
+    expect(result.decision).toMatchObject({ action: "cooldown", category: "channel_risk", scope: "provider", cooldownMs: 60000 });
+    // 同供应商的另一个模型也被整组跳过。
+    const inspection = inspectModelRateLimits(["codebuddy-cn/minimax-m4"], { enabled: true, now: 3_000_000 + 1000 });
+    expect(inspection.available).toEqual([]);
+    expect(inspection.cooling[0]).toMatchObject({ provider: "codebuddy-cn", scope: "provider" });
+    // 记录来源与作用域可供前置过滤识别。
+    const record = listProviderRateLimits({ now: 3_000_000 + 1000 }).find((row) => row.provider === "codebuddy-cn");
+    expect(record).toMatchObject({ lastCategory: "channel_risk", lastScope: "provider", lastScopeKind: "provider" });
+    // 清理状态。
+    clearProviderRateLimit("codebuddy-cn");
   });
 });

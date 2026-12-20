@@ -12,6 +12,9 @@ import {
   record,
 } from "../../open-sse/services/prefilterTrace.js";
 import { handleComboChat } from "../../open-sse/services/combo.js";
+import { optimizeCandidates, setOptimizerRuntimeSettings } from "../../src/sse/services/optimizerRuntime.js";
+import { noteRateLimitOutcome, resetRateLimitPredictionState } from "../../src/lib/optimizer/rateLimitPrediction.js";
+import { clearProviderRateLimit } from "../../open-sse/services/modelRateLimitCooldown.js";
 
 // 每个用例前清空全局 trace 表。
 beforeEach(() => clearTraces());
@@ -31,8 +34,7 @@ function collector() {
 }
 
 // 构造成功响应。
-function okResponse() {
-  return new Response(JSON.stringify({ choices: [{ message: { role: "assistant", content: "ok" } }] }), {
+function okResponse() {  return new Response(JSON.stringify({ choices: [{ message: { role: "assistant", content: "ok" } }] }), {
     status: 200,
     headers: { "content-type": "application/json" },
   });
@@ -244,5 +246,61 @@ describe("prefilter trace combo integration", () => {
       modelRateLimitPolicy: { enabled: true, filter: true, baseSeconds: 60, maxSeconds: 3600 },
     });
     expect(log.infoCalls.filter(([tag]) => tag === "PREFILTER")).toHaveLength(0);
+  });
+});
+
+describe("冷却原因展示", () => {
+  it("无 HTTP 状态码的冷却（规则恢复/预测写入）展示类别，而不是误导性的 0", () => {
+    const id = beginTrace({ comboName: "autoModel" });
+    // 日志里 modelscope/Moonshot/Kimi-K3 的 59711s 冷却就是这种形态：lastStatus=0。
+    record(id, {
+      cooling: [{
+        provider: "modelscope",
+        models: ["modelscope/Moonshot/Kimi-K3"],
+        expiresAt: Date.now() + 59_711_000,
+        lastStatus: 0,
+        lastCategory: "quota_exhausted",
+      }],
+    });
+    const text = formatTrace(getTrace(id));
+    expect(text).toContain("规则:quota_exhausted");
+    expect(text).not.toContain("（0）");
+  });
+});
+
+describe("L2 pick 日志与实际尝试顺序一致", () => {
+  it("预测后置后同时输出 pick 与 effective，读者能对上真实第一尝试", () => {
+    // 清理全局状态，避免其它用例的冷却/预测残留。
+    clearProviderRateLimit("all");
+    resetRateLimitPredictionState();
+    // 让 qwc 在采样窗口内出现 429：预测会把它整体后置（日志里的 aimd_recent_429）。
+    noteRateLimitOutcome({ provider: "qwc", model: "deepseek-v4-pro", status: 429 });
+    setOptimizerRuntimeSettings({
+      enabled: true,
+      rules: [],
+      comboNames: [],
+      applyToCombos: true,
+      applyToAdapters: true,
+      l2RankingEnabled: true,
+      rateLimitPrediction: { enabled: true, deferEnabled: true },
+    });
+    const lines = [];
+    vi.spyOn(console, "log").mockImplementation((line) => lines.push(String(line)));
+    const result = optimizeCandidates(["qwc/deepseek-v4-pro", "cbcn/deepseek-v4-pro"], {
+      comboName: "autoModel",
+      kind: "combo",
+      nowMs: Date.now(),
+    });
+    // 实际第一尝试已经是被后置规则抬上来的 cbcn。
+    expect(result.models[0]).toBe("cbcn/deepseek-v4-pro");
+    // 日志必须同时说明 L2 头名（pick）与生效头名（effective），不能只打 pick 造成错位。
+    const line = lines.find((entry) => entry.includes("L2 rank pick="));
+    expect(line).toContain("pick=qwc/deepseek-v4-pro");
+    expect(line).toContain("effective=cbcn/deepseek-v4-pro");
+    // 不改变既有摘要契约：仍然只有一行 L2 rank。
+    expect(lines.filter((entry) => entry.includes("L2 rank pick="))).toHaveLength(1);
+    vi.restoreAllMocks();
+    resetRateLimitPredictionState();
+    clearProviderRateLimit("all");
   });
 });

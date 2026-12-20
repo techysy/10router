@@ -29,7 +29,7 @@ import { readProviderQuotaSignals } from "@/lib/optimizer/providerQuotaSignals.j
 import { evaluateL3Gate } from "@/lib/optimizer/l3Gate.js";
 import { buildRateLimitCoolingResponse, recordRuleCooldown } from "open-sse/services/modelRateLimitCooldown.js";
 // 首字节预算：单次尝试等待上游响应头超时后中止并继续 fallback。
-import { resolveFirstByteBudget, waitForFirstByte } from "@/sse/services/firstByteBudget.js";
+import { resolveFirstByteBudget, waitForFirstByte, recordFirstByteTimeout, clearFirstByteStrikes } from "@/sse/services/firstByteBudget.js";
 import { isVerifiedOptimizerRequest } from "@/sse/services/optimizerInternal.js";
 import { getOptimizerRequestCapability } from "@/lib/optimizer/requestCapability.js";
 import { selectRouterCandidates } from "@/lib/optimizer/routerBusynessPolicy.js";
@@ -396,7 +396,7 @@ async function handleChatRequest(request, clientRawRequestInput = null) {
             body,
             models: route.ordered,
             handleSingleModel: withCapacityAdapterStripping(
-              withAttemptTrace(routingTrace, (b, m, seat) => handleSingleModelChat(b, m, clientRawRequest, request, apiKey, { comboSeat: true, comboLastSeat: seat?.lastSeat === true, routingIdentity, comboLegLabel: m })),
+              withAttemptTrace(routingTrace, (b, m, seat) => handleSingleModelChat(b, m, clientRawRequest, request, apiKey, { comboSeat: true, comboLastSeat: seat?.lastSeat === true, comboAttemptIndex: seat?.attemptIndex ?? 0, routingIdentity, comboLegLabel: m })),
               adapterModels
             ),
             log,
@@ -426,7 +426,7 @@ async function handleChatRequest(request, clientRawRequestInput = null) {
           body,
           models: ordered,
           handleSingleModel: withCapacityAdapterStripping(
-            withAttemptTrace(routingTrace, (b, m, seat) => handleSingleModelChat(b, m, clientRawRequest, request, apiKey, { comboSeat: true, comboLastSeat: seat?.lastSeat === true, routingIdentity, comboLegLabel: m })),
+            withAttemptTrace(routingTrace, (b, m, seat) => handleSingleModelChat(b, m, clientRawRequest, request, apiKey, { comboSeat: true, comboLastSeat: seat?.lastSeat === true, comboAttemptIndex: seat?.attemptIndex ?? 0, routingIdentity, comboLegLabel: m })),
             adapterModels
           ),
           log,
@@ -454,7 +454,7 @@ async function handleChatRequest(request, clientRawRequestInput = null) {
       body,
       models: optimizedModels,
       handleSingleModel: withCapacityAdapterStripping(
-        withAttemptTrace(routingTrace, (b, m, seat) => handleSingleModelChat(b, m, clientRawRequest, request, apiKey, { comboSeat: true, comboLastSeat: seat?.lastSeat === true, routingIdentity, comboLegLabel: m })),
+        withAttemptTrace(routingTrace, (b, m, seat) => handleSingleModelChat(b, m, clientRawRequest, request, apiKey, { comboSeat: true, comboLastSeat: seat?.lastSeat === true, comboAttemptIndex: seat?.attemptIndex ?? 0, routingIdentity, comboLegLabel: m })),
         adapterModels
       ),
       log,
@@ -513,7 +513,7 @@ async function handleChatRequest(request, clientRawRequestInput = null) {
       body,
       models: optimizedSolo.models,
       handleSingleModel: withCapacityAdapterStripping(
-        withAttemptTrace(adapterTrace, (b, m, seat) => handleSingleModelChat(b, m, clientRawRequest, request, apiKey, { comboSeat: true, comboLastSeat: seat?.lastSeat === true, routingIdentity, comboLegLabel: m })),
+        withAttemptTrace(adapterTrace, (b, m, seat) => handleSingleModelChat(b, m, clientRawRequest, request, apiKey, { comboSeat: true, comboLastSeat: seat?.lastSeat === true, comboAttemptIndex: seat?.attemptIndex ?? 0, routingIdentity, comboLegLabel: m })),
         adapterAdded
       ),
       log,
@@ -554,7 +554,7 @@ async function handleChatRequest(request, clientRawRequestInput = null) {
  * `requestedModel` 是客户端要求的原始模型 id（可能带 [1m] 标记），与解析后的
  * 基础 id 分开传递：账号 enabledModels 勾选过滤按它判断（codex [1m]）。
  */
-async function handleSingleModelChat(body, modelStr, clientRawRequest = null, request = null, apiKey = null, { inferFallback = true, requestedModel = null, comboSeat = false, comboLastSeat = false, routingIdentity = null, comboLegLabel = null } = {}) {
+async function handleSingleModelChat(body, modelStr, clientRawRequest = null, request = null, apiKey = null, { inferFallback = true, requestedModel = null, comboSeat = false, comboLastSeat = false, comboAttemptIndex = 0, routingIdentity = null, comboLegLabel = null } = {}) {
   const modelInfo = await getModelInfo(modelStr, { inferFallback });
 
   // If provider is null, this might be a combo name - check and handle
@@ -633,7 +633,7 @@ async function handleSingleModelChat(body, modelStr, clientRawRequest = null, re
         body,
         models: optimized.models,
         handleSingleModel: withCapacityAdapterStripping(
-          (b, m, seat) => handleSingleModelChat(b, m, clientRawRequest, request, apiKey, { comboSeat: true, comboLastSeat: seat?.lastSeat === true, routingIdentity, comboLegLabel: m }),
+          (b, m, seat) => handleSingleModelChat(b, m, clientRawRequest, request, apiKey, { comboSeat: true, comboLastSeat: seat?.lastSeat === true, comboAttemptIndex: seat?.attemptIndex ?? 0, routingIdentity, comboLegLabel: m }),
           adapterModels
         ),
         log,
@@ -796,7 +796,13 @@ async function handleSingleModelChat(body, modelStr, clientRawRequest = null, re
     const providerThinking = (chatSettings.providerThinking || {})[provider] || null;
     // 首字节预算：上游排队会长时间不回响应头（实测 qd 63s / qdc 61s），
     // 超时中止该次尝试、记模型级短冷却并继续 fallback，避免耗尽整个请求预算。
+    // 组合的非首选尝试改用更短预算：排队中的供应商已经用一次超时暴露了自己，
+    // 后续候选不再各等满 30s（pw5l3u 曾 4 个候选各 30s、92s 仍无首字节）。
+    // 最后一席没有别的候选可切，仍用完整预算，避免把本来能出的回答提前掐掉。
     const firstByteBudget = resolveFirstByteBudget(chatSettings.autoOptimizer);
+    const firstByteTimeoutMs = comboSeat && comboAttemptIndex > 0 && !comboLastSeat
+      ? firstByteBudget.retryTimeoutMs
+      : firstByteBudget.timeoutMs;
     const chatPromise = handleChatCore({
       body: { ...body, model: `${provider}/${model}` },
       modelInfo: { provider, model },
@@ -868,13 +874,19 @@ async function handleSingleModelChat(body, modelStr, clientRawRequest = null, re
     // 按首字节口径截断会误伤正常的长回答；非流式仍由执行器自身的连接超时兜底。
     let result;
     if (body?.stream === true) {
-      const firstByte = await waitForFirstByte(chatPromise, { timeoutMs: firstByteBudget.timeoutMs });
+      const firstByte = await waitForFirstByte(chatPromise, { timeoutMs: firstByteTimeoutMs });
       if (firstByte.timedOut) {
-        // 日志：尝试模型、实际等待时长、超时值与冷却时长。
-        log.warn("CHAT", `first byte timeout · model=${provider}/${model} waited=${firstByte.waitedMs}ms budget=${firstByte.timeoutMs}ms cooldown=${firstByteBudget.cooldownMs}ms`);
+        // 同一供应商连续超时升级：第 1 次只冷却该模型；第 2 次起写供应商级、递增冷却，
+        // 让本次请求的后续候选和下一个请求都不再各花 30s 等同一个排队供应商。
+        const strike = recordFirstByteTimeout(provider, {
+          baseCooldownMs: firstByteBudget.cooldownMs,
+          nowMs: Date.now(),
+        });
+        // 日志：尝试模型、实际等待时长、超时值、连续次数与本次写入的冷却。
+        log.warn("CHAT", `first byte timeout · model=${provider}/${model} waited=${firstByte.waitedMs}ms budget=${firstByte.timeoutMs}ms strikes=${strike.strikes} scope=${strike.scope} cooldown=${strike.modelCooldownMs}ms providerCooldown=${strike.providerCooldownMs}ms`);
         // 传输类、模型级短冷却：只跳过该模型，不锁供应商、不按额度耗尽处理，后续 fallback 继续。
         recordRuleCooldown(`${provider}/${model}`, {
-          cooldownMs: firstByteBudget.cooldownMs,
+          cooldownMs: strike.modelCooldownMs,
           category: "transport",
           status: HTTP_STATUS.GATEWAY_TIMEOUT,
           now: Date.now(),
@@ -882,6 +894,18 @@ async function handleSingleModelChat(body, modelStr, clientRawRequest = null, re
           scope: "model",
           scopeKind: "provider",
         });
+        // 供应商级冷却：连续超时说明是整条上游在排队，换模型无用。
+        if (strike.providerCooldownMs > 0) {
+          recordRuleCooldown(`${provider}/${model}`, {
+            cooldownMs: strike.providerCooldownMs,
+            category: "transport",
+            status: HTTP_STATUS.GATEWAY_TIMEOUT,
+            now: Date.now(),
+            source: "first_byte_timeout_escalated",
+            scope: "provider",
+            scopeKind: "provider",
+          });
+        }
         return errorResponse(
           HTTP_STATUS.GATEWAY_TIMEOUT,
           `first_byte_timeout: ${provider}/${model} 未在 ${firstByte.timeoutMs}ms 内返回首字节（已等待 ${firstByte.waitedMs}ms），已中止该次尝试并继续降级。`,
@@ -891,6 +915,10 @@ async function handleSingleModelChat(body, modelStr, clientRawRequest = null, re
     } else {
       result = await chatPromise;
     }
+
+    // 上游真的回了字节（任何真实 HTTP 状态，含 4xx/5xx）：连续超时计数清零，
+    // 一条正常应答就能复位供应商级升级冷却，不会因为历史超时一直锁死。
+    clearFirstByteStrikes(provider);
 
     if (result.success) {
       // 成功 200 也携带限流窗口信号（Retry-After、anthropic-ratelimit-*、账号额度）：

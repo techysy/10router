@@ -29,6 +29,9 @@ export const CATEGORY_COOLDOWN_DEFAULTS = Object.freeze({
   transient_not_found: Object.freeze({ baseSeconds: 60, retryAfterMaxSeconds: 300, maxSeconds: 300, backoffMultiplier: 2 }),
   // 授权/权限失败：封顶 24h（401/403 等，优先按上游 Retry-After）。
   auth_or_forbidden: Object.freeze({ baseSeconds: 60, retryAfterMaxSeconds: 86400, maxSeconds: 86400, backoffMultiplier: 2 }),
+  // 渠道级风控（unapproved channel / 渠道风控）：与账号无关，换账号无效，按供应商整组冷却。
+  // 60s 起、封顶 1h，和账号层 channelBlock 的 60s→10min 升级保持同一量级。
+  channel_risk: Object.freeze({ baseSeconds: 60, retryAfterMaxSeconds: 600, maxSeconds: 3600, backoffMultiplier: 2 }),
   // 凭据缺失（网关无可用连接）：配置态问题不会自行恢复，基础 1h、封顶 24h，避免每分钟重复撞 404。
   no_credentials: Object.freeze({ baseSeconds: 3600, retryAfterMaxSeconds: 86400, maxSeconds: 86400, backoffMultiplier: 2 }),
   // 传输错误：封顶 5 分钟。
@@ -91,10 +94,10 @@ const BLOCKING_ACTIONS = new Set(["cooldown", "avoid", "exclude", "excludeAll", 
 
 // 自动分类器识别出的错误类别：命中通用规则时允许覆盖其类别以获得正确冷却时长。
 // 加入 queue/404 分类，避免历史长冷却规则把排队限流或瞬时 404 压成长时间剔除。
-const AUTO_OVERRIDE_CATEGORIES = new Set(["account_disabled", "quota_exhausted", "no_credentials", "queue", "model_missing", "model_unavailable", "unsupported_model", "transient_not_found", "burst_rate_limit"]);
+const AUTO_OVERRIDE_CATEGORIES = new Set(["account_disabled", "quota_exhausted", "no_credentials", "queue", "model_missing", "model_unavailable", "unsupported_model", "transient_not_found", "burst_rate_limit", "channel_risk"]);
 
-// 400 请求级错误允许保持冷却的持久化类别：只保留模型配置类，额度/账号类一律只观察。
-const PERSISTENT_400_CATEGORIES = new Set(["model_missing", "model_unavailable", "unsupported_model"]);
+// 400 请求级错误允许保持冷却的持久化类别：只保留模型配置类与渠道级风控，额度/账号类一律只观察。
+const PERSISTENT_400_CATEGORIES = new Set(["model_missing", "model_unavailable", "unsupported_model", "channel_risk"]);
 
 // 模型级错误类别：作用域固定到单个模型，绝不因 400/404 点名错误锁住同供应商其他模型。
 const MODEL_SCOPED_CATEGORIES = new Set(["model_missing", "model_unavailable", "unsupported_model"]);
@@ -195,8 +198,11 @@ export function evaluateRoutingError(input = {}, runtime = null) {
         // 提取统一错误文本并反查被点名的候选模型。
         const errorText = extractErrorText(input.body, input.rawText ?? input.rawLine ?? "");
         const extractedModel = extractModelFromError(errorText, input.body, candidates);
-        // 模型配置类固定为模型级作用域。
-        const targetModel = extractedModel || (MODEL_SCOPED_CATEGORIES.has(category) ? (input.model || null) : null);
+        // 渠道级风控的文案会点名模型，但拦截发生在渠道维度（账号层 channelBlock 也是整渠道），
+        // 不能缩成模型级冷却，否则同渠道其它模型仍会被反复派上去撞同一风控。
+        const targetModel = category === "channel_risk"
+          ? null
+          : (extractedModel || (MODEL_SCOPED_CATEGORIES.has(category) ? (input.model || null) : null));
         // 点名命中时降级为模型级冷却，否则保持供应商级。
         cooldownScope = targetModel ? "model" : "provider";
         // 记录目标模型，未命中时为 null。
@@ -269,7 +275,9 @@ export function evaluateRoutingError(input = {}, runtime = null) {
           // 统一判定作用域：文本点名候选模型时只冷却该模型；模板声明 model 时固定到当前模型。
           const errorText = extractErrorText(input.body, input.rawText ?? input.rawLine ?? "");
           const extractedModel = extractModelFromError(errorText, input.body, candidates);
-          const targetModel = extractedModel || (fallback.scope === "model" ? input.model : null);
+          const targetModel = fallback.category === "channel_risk"
+            ? null
+            : (extractedModel || (fallback.scope === "model" ? input.model : null));
           const scope = targetModel ? "model" : "provider";
           // 写入冷却，标记来源为 auto_classifier；首字节超时保留独立来源便于排查。
           cooldown = recordRuleCooldown(input.model, {

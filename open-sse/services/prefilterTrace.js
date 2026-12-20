@@ -162,7 +162,9 @@ function formatCooling(cooling = []) {
       // 没有模型列表时退回供应商名，保证仍能看出被跳过的是谁。
       const names = models.length ? models.join("、") : entry.provider || "未知供应商";
       const clock = formatClock(entry.expiresAt);
-      const reason = entry.lastStatus ?? entry.source ?? 429;
+      // 有 HTTP 状态就展示状态码；没有状态码（规则恢复/预测写入，status=0）时展示类别，
+      // 让“为什么冷却这么久”能直接对到类别（例如 quota_exhausted / transport）。
+      const reason = entry.lastStatus || (entry.lastCategory ? `规则:${entry.lastCategory}` : entry.source || 429);
       return `${names} 到 ${clock}（${reason}）`;
     })
     .filter(Boolean)
