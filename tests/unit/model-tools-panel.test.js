@@ -283,10 +283,11 @@ describe("model tools panel", () => {
     // 每个模型前提供显式勾选框。
     expect(okCard.querySelector("[data-probe-checkbox]")).toBeTruthy();
     expect(okCard.className).toContain("h-full");
-    // 底部元信息：排序中性等宽，禁用与免费、单独测试都改为图标按钮。
-    const sortInput = okCard.querySelector('input[type="number"]');
-    expect(sortInput).toBeTruthy();
-    expect(sortInput.className).toContain("font-mono");
+    // 旧的模型级排序值输入已移除；卡片内不再有排序输入框。
+    expect(okCard.querySelector('input[type="number"]')).toBeNull();
+    // 供应商排序值输入保留在组头，且只有一个排序值配置入口。
+    expect(container.querySelectorAll("[data-provider-order]").length).toBeGreaterThan(0);
+    expect(container.querySelectorAll("[data-model-sort]").length).toBe(0);
     const disableButton = okCard.querySelector("[data-probe-disable]");
     expect(disableButton).toBeTruthy();
     expect(disableButton.className).toContain("size-6");

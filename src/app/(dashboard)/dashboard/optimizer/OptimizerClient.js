@@ -477,7 +477,8 @@ export default function OptimizerClient() {
         // 首次加载时填入组合轮换策略；后续刷新不覆盖用户正在编辑的草稿。
         const normalizedRotation = {
           comboStrategy: payload.comboRotation?.comboStrategy || "fallback",
-          comboStickyWindowMinutes: payload.comboRotation?.comboStickyWindowMinutes ?? 5,
+          // 空闲窗口最小 1 分钟；旧数据 0 按默认 5 回显。
+          comboStickyWindowMinutes: Number(payload.comboRotation?.comboStickyWindowMinutes) > 0 ? Number(payload.comboRotation.comboStickyWindowMinutes) : 5,
           comboStickyRoundRobinLimit: payload.comboRotation?.comboStickyRoundRobinLimit ?? 0,
         };
         // 写入草稿与保存基线。
@@ -852,8 +853,8 @@ export default function OptimizerClient() {
             translate={translate}
             title={translate("Combo Rotation")}
             icon="sync_alt"
-            description={translate("Controls how combo members are rotated across requests. Fallback uses the first member until it fails; round-robin spreads requests evenly; session-sticky keeps a conversation on the same member until it stays idle.")}
-            summary={`${translate("Rotation")}: ${translate(rotation?.comboStrategy === "round-robin" ? "Round-robin per request" : rotation?.comboStrategy === "session-round-robin" ? "Session-sticky, idle window" : "Fallback only")}`}
+            description={translate("How combo members are chosen across requests: Fallback only always prefers the first available member; Round-robin switches by idle window and sticky request limit; Session sticky binds a conversation to one member until it is idle for 30 minutes.")}
+            summary={`${translate("Rotation")}: ${translate(rotation?.comboStrategy === "round-robin" ? "Round-robin (idle window / sticky limit)" : rotation?.comboStrategy === "session-round-robin" ? "Session sticky (per conversation, 30 min idle)" : "Fallback only (first member)")}`}
           >
             <div className="grid gap-3 sm:grid-cols-2">
               <Field label={translate("Combo rotation strategy")} hint={translate("Defaults to fallback so existing combos keep their original behavior.")}>
@@ -863,34 +864,47 @@ export default function OptimizerClient() {
                   value={rotation?.comboStrategy || "fallback"}
                   onChange={(event) => updateRotation("comboStrategy", event.target.value)}
                 >
-                  <option value="fallback">{translate("Fallback only")}</option>
-                  <option value="round-robin">{translate("Round-robin per request")}</option>
-                  <option value="session-round-robin">{translate("Session-sticky, idle window")}</option>
+                  <option value="fallback">{translate("Fallback only (first member)")}</option>
+                  <option value="round-robin">{translate("Round-robin (idle window / sticky limit)")}</option>
+                  <option value="session-round-robin">{translate("Session sticky (per conversation, 30 min idle)")}</option>
                 </select>
               </Field>
-              <Field label={translate("Session idle window (minutes)")} hint={translate("Only used by session-sticky rotation; 0 disables the idle timeout.")}>
-                <input
-                  type="number"
-                  min="0"
-                  max="1440"
-                  step="1"
-                  className={inputClassName}
-                  value={rotation?.comboStickyWindowMinutes ?? 5}
-                  onChange={(event) => updateRotation("comboStickyWindowMinutes", Number(event.target.value))}
-                />
-              </Field>
-              <Field label={translate("Session sticky round-robin limit")} hint={translate("Maximum consecutive requests kept on one member per session; 0 means unlimited.")}>
-                <input
-                  type="number"
-                  min="0"
-                  max="1000"
-                  step="1"
-                  className={inputClassName}
-                  value={rotation?.comboStickyRoundRobinLimit ?? 0}
-                  onChange={(event) => updateRotation("comboStickyRoundRobinLimit", Number(event.target.value))}
-                />
-              </Field>
+              {rotation?.comboStrategy === "round-robin" || rotation?.comboStrategy === "session-round-robin" ? (
+                <>
+                  <Field label={translate("Sticky idle window (minutes)")} hint={translate("While requests stay within this many minutes the same member is kept (better prompt-cache hits); after a longer idle gap the next request moves to the next member. Minimum 1 minute, default 5.")}>
+                    <input
+                      type="number"
+                      min="1"
+                      max="1440"
+                      step="1"
+                      className={inputClassName}
+                      value={rotation?.comboStickyWindowMinutes ?? 5}
+                      onChange={(event) => updateRotation("comboStickyWindowMinutes", Number(event.target.value))}
+                    />
+                  </Field>
+                  <Field label={translate("Sticky request limit")} hint={translate("Maximum consecutive requests served by one member before forcing a switch. 0 = unlimited; 1 = rotate on every request (most even load, lower prompt-cache hits).")}>
+                    <input
+                      type="number"
+                      min="0"
+                      max="1000"
+                      step="1"
+                      className={inputClassName}
+                      value={rotation?.comboStickyRoundRobinLimit ?? 0}
+                      onChange={(event) => updateRotation("comboStickyRoundRobinLimit", Number(event.target.value))}
+                    />
+                  </Field>
+                </>
+              ) : null}
             </div>
+            {rotation?.comboStrategy === "fallback" ? (
+              <p className="mt-2 text-[11px] text-text-muted">{translate("Fallback only does not use idle window or sticky request limit; it keeps calling the first available member until it fails.")}</p>
+            ) : null}
+            {rotation?.comboStrategy === "session-round-robin" ? (
+              <p className="mt-2 text-[11px] text-text-muted">{translate("With a session identifier, each conversation stays on one member and rotates after 30 minutes of idle. The two fields above only apply when the request has no session identifier.")}</p>
+            ) : null}
+            {rotation?.comboStrategy === "round-robin" ? (
+              <p className="mt-2 text-[11px] text-text-muted">{translate("Round-robin keeps one member during the idle window and switches to the next member afterwards; the sticky request limit can force a switch earlier for more even load.")}</p>
+            ) : null}
           </CollapsibleCard>
 
           {/* ===== Card 1: 历史分析（手动触发，产出规则引擎的 error_signature 规则） ===== */}

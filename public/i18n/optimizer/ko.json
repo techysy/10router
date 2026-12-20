@@ -461,5 +461,16 @@
   "Maximum consecutive requests kept on one member per session; 0 means unlimited.": "同一会话内单个成员最多连续承接的请求数；0 表示不限制。",
   "Fallback only": "仅回退",
   "Round-robin per request": "每次请求环形轮换",
-  "Session-sticky, idle window": "会话粘住 + 空闲窗口轮换"
+  "Session-sticky, idle window": "会话粘住 + 空闲窗口轮换",
+  "How combo members are chosen across requests: Fallback only always prefers the first available member; Round-robin switches by idle window and sticky request limit; Session sticky binds a conversation to one member until it is idle for 30 minutes.": "控制多次请求间如何选择组合成员：仅回退始终优先使用第一个可用成员；轮换按空闲窗口和粘住请求上限切换；会话粘住让同一会话固定使用一个成员，空闲 30 分钟后释放。",
+  "Fallback only (first member)": "仅回退（固定首选成员）",
+  "Round-robin (idle window / sticky limit)": "轮换（空闲窗口 / 粘住上限）",
+  "Session sticky (per conversation, 30 min idle)": "会话粘住（同会话固定，空闲 30 分钟）",
+  "Sticky idle window (minutes)": "粘住空闲窗口（分钟）",
+  "While requests stay within this many minutes the same member is kept (better prompt-cache hits); after a longer idle gap the next request moves to the next member. Minimum 1 minute, default 5.": "两次请求间隔不超过该分钟数时保持同一成员（提高 prompt cache 命中）；空闲更久后下一次请求切到下一个成员。最小 1 分钟，默认 5。",
+  "Sticky request limit": "粘住请求上限",
+  "Maximum consecutive requests served by one member before forcing a switch. 0 = unlimited; 1 = rotate on every request (most even load, lower prompt-cache hits).": "同一成员连续服务的最大请求次数，超过后强制切换。0 = 不限制；1 = 每次请求都换成员（负载最均匀，但 prompt cache 命中会降低）。",
+  "Fallback only does not use idle window or sticky request limit; it keeps calling the first available member until it fails.": "仅回退不会使用空闲窗口或粘住请求上限，会一直调用第一个可用成员直到失败。",
+  "With a session identifier, each conversation stays on one member and rotates after 30 minutes of idle. The two fields above only apply when the request has no session identifier.": "请求带有会话标识时，同一会话固定使用一个成员，空闲 30 分钟后释放并轮换；上面两个字段只在请求没有会话标识时生效。",
+  "Round-robin keeps one member during the idle window and switches to the next member afterwards; the sticky request limit can force a switch earlier for more even load.": "轮换在空闲窗口内保持同一成员，空闲超过窗口后切到下一个成员；粘住请求上限可以让它更早切换，使负载更均匀。"
 }

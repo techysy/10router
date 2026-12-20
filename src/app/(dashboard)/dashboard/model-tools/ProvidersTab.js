@@ -83,8 +83,6 @@ export default function ProvidersTab({
   setSelectedModels,
   // 探针视图数据（含隐藏禁用数量）。
   probeView,
-  // 重置全部排序值。
-  resetAllSortValues,
   // 是否展示禁用模型。
   showDisabledProbe,
   // 切换禁用模型展示。
@@ -93,24 +91,12 @@ export default function ProvidersTab({
   sortedProbeCards,
   // 按供应商顺序排序分组。
   sortGroupsByProviderOrder,
-  // 拖拽供应商分组排序。
-  handleProbeReorderGroup,
-  // 拖拽组内模型排序。
-  handleProbeReorderItems,
   // 读取供应商配额总数。
   providerQuotaTotal,
-  // 每供应商批量排序草稿。
-  groupSortDraft,
-  // 更新批量排序草稿。
-  setGroupSortDraft,
-  // 批量写入某供应商排序值。
-  batchAssignSortToProvider,
   // 打开评分编辑弹窗。
   openScoreEditor,
-  // 当前设置（读取模型排序值）。
+  // 当前设置（读取供应商排序值）。
   settings,
-  // 更新单个模型排序值。
-  updateModelSortValue,
   // 更新供应商排序值。
   updateProviderOrder,
   // 切换模型手动禁用。
@@ -122,22 +108,6 @@ export default function ProvidersTab({
 }) {
   // 供应商排序值输入草稿：key=provider，避免每次输入立即 PATCH。
   const [providerOrderDraft, setProviderOrderDraft] = useState({});
-  // 模型排序值输入草稿：key=model.id，失焦或回车时统一提交。
-  const [modelSortDraft, setModelSortDraft] = useState({});
-  // 提交单个模型排序值。
-  const commitModelSort = (modelId, rawValue) => {
-    // 清除当前模型草稿。
-    setModelSortDraft((current) => {
-      // 复制草稿。
-      const next = { ...current };
-      // 删除当前模型草稿。
-      delete next[modelId];
-      // 返回新草稿。
-      return next;
-    });
-    // 写入模型排序值。
-    updateModelSortValue(modelId, rawValue);
-  };
   // 是否正在进行评估（同步或后台），用于显示停止按钮与进度。
   const evaluatingNow = busy === "evaluate"
     || busy === "evaluate-single"
@@ -394,9 +364,6 @@ export default function ProvidersTab({
         {probeView.hiddenDisabledCount ? (
           <div className="mt-1 flex items-center gap-2 text-[11px] text-text-muted">
             <span>{translateTemplate("Hidden {count} disabled models", { count: probeView.hiddenDisabledCount })}</span>
-            <button type="button" className="text-brand-500 hover:underline disabled:opacity-40" onClick={resetAllSortValues}>
-              {translate("Reset all sort values")}
-            </button>
             <button type="button" className="text-brand-500 hover:underline" onClick={() => setShowDisabledProbe((current) => !current)}>
               {showDisabledProbe ? translate("Hide disabled models") : translate("Show disabled models")}
             </button>
@@ -410,9 +377,6 @@ export default function ProvidersTab({
             columns="sm:grid-cols-2 lg:grid-cols-4"
             gutter="gap-3"
             sortGroups={sortGroupsByProviderOrder}
-            dndEnabled={Boolean(sortedProbeCards.length)}
-            onReorderGroup={handleProbeReorderGroup}
-            onReorderItems={handleProbeReorderItems}
             renderGroupHeader={(provider) => {
               // 读取供应商配额总数。
               const total = providerQuotaTotal(provider);
@@ -433,11 +397,9 @@ export default function ProvidersTab({
               />
             )}
             renderGroupActions={(provider) => {
-              // 读取当前组批量模型排序草稿。
-              const draft = groupSortDraft[provider] ?? "";
               // 供应商排序值：优先草稿，否则读取已保存值。
               const providerDraft = providerOrderDraft[provider] ?? (settings?.providerOrder?.[provider] ?? "");
-              // 渲染供应商排序值输入 + 批量模型排序输入；评估期间也允许排序，不锁输入。
+              // 只保留唯一的供应商排序值输入；旧的模型级排序值设置已移除。
               return (
                 <span className="inline-flex items-center gap-1 text-[11px]">
                   <input
@@ -458,49 +420,6 @@ export default function ProvidersTab({
                     }}
                     className="h-6 w-14 rounded border border-border bg-surface px-1.5 text-[11px] tabular-nums text-text-muted placeholder:text-text-muted/60 focus:outline-none focus:ring-1 focus:ring-brand-500/40"
                   />
-                  <input
-                    type="number"
-                    min="0"
-                    step="1"
-                    aria-label={translateTemplate("Batch assign sort value for {provider}", { provider: providerDisplayName(provider) })}
-                    placeholder={translate("Sort #")}
-                    value={draft}
-                    onChange={(event) => setGroupSortDraft((current) => ({ ...current, [provider]: event.target.value }))}
-                    onKeyDown={(event) => {
-                      // 回车直接应用当前排序值。
-                      if (event.key === "Enter") batchAssignSortToProvider(provider, event.target.value);
-                    }}
-                    className="h-6 w-14 rounded border border-border bg-surface px-1.5 text-[11px] tabular-nums text-text-muted placeholder:text-text-muted/60 focus:outline-none focus:ring-1 focus:ring-brand-500/40"
-                  />
-                  <button
-                    type="button"
-                    title={translate("Apply this sort value to all models under the provider")}
-                    className="h-6 rounded border border-brand-500/40 bg-brand-500/10 px-2 text-[11px] text-brand-600 hover:bg-brand-500/20 disabled:opacity-40 dark:text-brand-300"
-                    disabled={draft === ""}
-                    onClick={() => {
-                      // 写入批量排序值。
-                      batchAssignSortToProvider(provider, draft);
-                      // 清空该组草稿。
-                      setGroupSortDraft((current) => {
-                        // 复制草稿映射。
-                        const next = { ...current };
-                        // 删除当前供应商草稿。
-                        delete next[provider];
-                        // 返回新映射。
-                        return next;
-                      });
-                    }}
-                  >
-                    {translate("Apply")}
-                  </button>
-                  <button
-                    type="button"
-                    title={translate("Clear custom sort for all models under the provider (restore to 100 − composite score)")}
-                    className="h-6 rounded border border-border bg-surface px-2 text-[11px] text-text-muted hover:text-text-main"
-                    onClick={() => batchAssignSortToProvider(provider, null)}
-                  >
-                    {translate("Reset")}
-                  </button>
                 </span>
               );
             }}
@@ -527,10 +446,6 @@ export default function ProvidersTab({
               const busyMeta = busynessBadgeMeta(model.busyness);
               // 竖线色调：优先繁忙度，其次探针告警。
               const lineTone = busyMeta?.tone || (severity === "error" ? "red" : severity ? "amber" : null);
-              // 排序值默认取 100 减综合评分，可手动覆盖。
-              const sortDefault = model.compositeScore == null ? "" : String(Math.max(0, Math.round(100 - model.compositeScore)));
-              // 当前自定义排序值：优先本地输入草稿，避免输入过程被 PATCH 回包覆盖。
-              const sortValueInput = modelSortDraft[model.id] ?? (settings?.modelSortValues?.[model.id] ?? "");
               // 展示用模型短名。
               const leaf = modelLeafText(model.id);
               // 延迟。
@@ -618,36 +533,6 @@ export default function ProvidersTab({
                       >
                         <span aria-hidden="true">{tier.marker}</span>{scoreText}
                       </button>
-                      <span
-                        className="flex min-w-0 items-center gap-0.5 text-[11px] text-text-muted"
-                        title={translate("Sort value (ascending; smaller numbers rank first); defaults to 100 minus the composite score")}
-                        onClick={(event) => event.stopPropagation()}
-                      >
-                        <span className="shrink-0">{translate("Sort")}</span>
-                        <span aria-hidden="true">#</span>
-                        <input
-                          type="number"
-                          min="0"
-                          step="1"
-                          data-model-sort={model.id}
-                          aria-label={translate("Sort value")}
-                          placeholder={sortDefault}
-                          value={sortValueInput}
-                          onClick={(event) => event.stopPropagation()}
-                          onChange={(event) => {
-                            // 阻止卡片选中。
-                            event.stopPropagation();
-                            // 仅更新本地草稿，失焦或回车再提交。
-                            setModelSortDraft((current) => ({ ...current, [model.id]: event.target.value }));
-                          }}
-                          onBlur={(event) => commitModelSort(model.id, event.target.value)}
-                          onKeyDown={(event) => {
-                            // 回车提交并失焦。
-                            if (event.key === "Enter") event.currentTarget.blur();
-                          }}
-                          className="h-4 w-7 min-w-0 border-0 bg-transparent p-0 font-mono text-[11px] tabular-nums text-text-muted placeholder:text-text-muted/60 focus:outline-none focus:ring-0"
-                        />
-                      </span>
                     </span>
                     {/* 操作图标组：单独评估 / 免费标记 / 禁用切换；悬停显示提示文案节省卡片空间 */}
                     <span className="flex shrink-0 items-center gap-0.5">

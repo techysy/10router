@@ -17,9 +17,8 @@ import Modal, { ConfirmModal } from "@/shared/components/Modal";
 // 可达性结果展示 + 默认基座分 fallback。
 import { aggregateModelCapabilityScores, buildCapabilityScores } from "@/lib/optimizer/capabilityScore";
 // 候选排序：分数/供应商/模型列头切换与排序值解析。
-import { orderedProviderKeys, resolveSortValue, sortCandidateReasons, sortModelIdsBySortValue, sortModelsByProviderAndSortValue, withCandidateSortValue } from "@/lib/optimizer/comboSort";
+import { resolveSortValue, sortCandidateReasons, sortModelIdsBySortValue, sortModelsByProviderAndSortValue, withCandidateSortValue } from "@/lib/optimizer/comboSort";
 // 拖拽排序数组移动工具（探测顺序与缓存刷新回调中使用）。
-import { arrayMove } from "@dnd-kit/sortable";
 // 复用统一模型身份解析：展示用 leaf name，避免各处手工 split。
 import { isModelDisabled, splitModelId } from "@/lib/optimizer/modelIdentity";
 // 供应商别名归一化。
@@ -61,7 +60,6 @@ export default function ModelToolsClient() {
   const [selectedModels, setSelectedModels] = useState([]);
   const [probeQuery, setProbeQuery] = useState("");
   // 每供应商组的批量排序草稿值；key=provider，value=字符串（允许空），提交后清空。
-  const [groupSortDraft, setGroupSortDraft] = useState(() => ({}));
   const [probeProgress, setProbeProgress] = useState(null);
   const [evaluationTask, setEvaluationTask] = useState(null);
   const [evaluatingIds, setEvaluatingIds] = useState([]);
@@ -406,8 +404,9 @@ export default function ModelToolsClient() {
   const probeCards = probeView.cards;
   // 可达性探针排序：组间按 settings.providerOrder（未配置字典序兜底）、组内按 settings.modelSortValues（未配置按 compositeScore）。
   const sortedProbeCards = useMemo(
-    () => sortModelsByProviderAndSortValue(probeCards, settings?.providerOrder || {}, settings?.modelSortValues || {}),
-    [probeCards, settings?.providerOrder, settings?.modelSortValues],
+    // 仅按供应商排序值排序；旧的模型级排序值功能已移除，组内按综合评分默认顺序。
+    () => sortModelsByProviderAndSortValue(probeCards, settings?.providerOrder || {}, {}),
+    [probeCards, settings?.providerOrder],
   );
   // GroupedModelGrid 组间排序函数：按 providerOrder 小→大，未配置字典序兜底。
   const sortGroupsByProviderOrder = useCallback(
@@ -975,75 +974,6 @@ export default function ModelToolsClient() {
       });
   };
 
-  // 更新单个模型的排序值并即时保存到服务端；空值表示恢复默认（100 减综合评分）。
-  const updateModelSortValue = (modelId, rawValue) => {
-    // 读取当前排序值映射，缺省为空对象。
-    const currentMap = settings?.modelSortValues && typeof settings.modelSortValues === "object" ? settings.modelSortValues : {};
-    // 构造下一版映射：空串移除，数字取整并保证非负。
-    const nextMap = { ...currentMap };
-    if (rawValue === "" || rawValue === null || rawValue === undefined) delete nextMap[modelId];
-    else {
-      const num = Number(rawValue);
-      if (Number.isFinite(num)) nextMap[modelId] = Math.max(0, Math.round(num));
-    }
-    // 排序保存不占用评估的 busy 状态，评估进行中也能正常排序。
-    request("/api/model-tools", { method: "PATCH", body: JSON.stringify({ autoOptimizer: { modelSortValues: nextMap } }) })
-      // 成功时同步本地设置并通知。
-      .then((payload) => {
-        // 合并服务端返回的排序值映射。
-        setSettings((current) => ({ ...current, modelSortValues: payload.settings.modelSortValues }));
-        // 同步已保存快照。
-        setSavedSettings((current) => ({ ...current, modelSortValues: payload.settings.modelSortValues }));
-        // 成功提示。
-        notify("success", translate("Sort value saved"));
-        // 静默刷新数据。
-        return load({ silent: true });
-      })
-      // 失败时提示错误。
-      .catch((error) => notify("error", error.message, translate("Save failed")));
-  };
-
-  // 批量为某供应商下所有模型赋同一个排序值；value 为 null/undefined 时移除这批模型的自定义排序（恢复 100-score 默认）。
-  const batchAssignSortToProvider = (provider, value) => {
-    // 取当前生效的排序值映射作为底图，避免误清其它供应商的自定义。
-    const currentMap = settings?.modelSortValues && typeof settings.modelSortValues === "object" ? settings.modelSortValues : {};
-    // 锁定目标供应商：按 provider 前缀取完整列表。
-    const providerModels = probeCards.filter((m) => (m.provider || String(m.id).split("/")[0]) === provider);
-    if (!providerModels.length) {
-      notify("info", translate("No models to sort for this provider"));
-      return;
-    }
-    // 复制一份后先删掉这批模型的旧自定义值。
-    const nextMap = { ...currentMap };
-    for (const model of providerModels) delete nextMap[model.id];
-    // 传了有效数值才统一写入；否则就是恢复默认。
-    if (value !== null && value !== undefined && value !== "") {
-      const num = Number(value);
-      if (!Number.isFinite(num)) {
-        notify("error", translate("Sort value must be a number"));
-        return;
-      }
-      const normalized = Math.max(0, Math.round(num));
-      for (const model of providerModels) nextMap[model.id] = normalized;
-    }
-    request("/api/model-tools", { method: "PATCH", body: JSON.stringify({ autoOptimizer: { modelSortValues: nextMap } }) })
-      .then((payload) => {
-        setSettings((current) => ({ ...current, modelSortValues: payload.settings.modelSortValues }));
-        setSavedSettings((current) => ({ ...current, modelSortValues: payload.settings.modelSortValues }));
-        // 恢复默认和赋同一个值分别提示。
-        const msg = value === null || value === undefined || value === ""
-          ? translateTemplate("Reset sort values for {count} models", { count: providerModels.length })
-          : translateTemplate("Assigned sort value {value} to {count} models under {provider}", {
-              value: Math.max(0, Math.round(Number(value))),
-              count: providerModels.length,
-              provider: providerDisplayName(provider),
-            });
-        notify("success", msg);
-        return load({ silent: true });
-      })
-      .catch((error) => notify("error", error.message, translate("Save failed")));
-  };
-
   // 更新单个供应商的排序值并 PATCH 持久化。
   const updateProviderOrder = (provider, rawValue) => {
     // 读取当前 providerOrder 映射。
@@ -1075,52 +1005,6 @@ export default function ModelToolsClient() {
       })
       .catch((error) => notify("error", error.message, translate("Save failed")));
   };
-
-  // 一键重置所有模型排序值 + 供应商排序值；恢复默认排序（组间字典序 + 组内按综合评分）。
-  const resetAllSortValues = () => {
-    request("/api/model-tools", { method: "PATCH", body: JSON.stringify({ autoOptimizer: { modelSortValues: {}, providerOrder: {} } }) })
-      .then((payload) => {
-        setSettings((current) => ({ ...current, modelSortValues: payload.settings.modelSortValues, providerOrder: payload.settings.providerOrder }));
-        setSavedSettings((current) => ({ ...current, modelSortValues: payload.settings.modelSortValues, providerOrder: payload.settings.providerOrder }));
-        notify("success", translate("All sort values reset to defaults"));
-        return load({ silent: true });
-      })
-      .catch((error) => notify("error", error.message, translate("Save failed")));
-  };
-
-  // 组间拖拽后持久化：按 sortedProbeCards 当前 provider 顺序重建 providerOrder，把拖拽的 provider 从 fromIndex 移到 toIndex，步长 10。
-  const handleProbeReorderGroup = useCallback(({ fromIndex, toIndex }) => {
-    const currentMap = settings?.providerOrder && typeof settings.providerOrder === "object" ? settings.providerOrder : {};
-    // 用 groups 构建当前 provider 有序列表——GroupedModelGrid 内部 groups 是 sortGroups 后的数组，
-    // 这里我们直接用 sortedProbeCards + sortGroupsByProviderOrder 推导，保持单源。
-    const allProviders = orderedProviderKeys(sortedProbeCards, currentMap);
-    if (fromIndex < 0 || fromIndex >= allProviders.length || toIndex < 0 || toIndex >= allProviders.length) return;
-    const moved = arrayMove(allProviders, fromIndex, toIndex);
-    const nextMap = { ...currentMap };
-    moved.forEach((provider, idx) => { nextMap[provider] = idx * 10; });
-    // 未在列表里的 provider 保持原值不动（它们可能被过滤掉了或不在当前页）。
-    updateProviderOrderBatch(nextMap);
-  // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [settings?.providerOrder, sortedProbeCards]);
-
-  // 组内拖拽后持久化：拿到该 provider 的当前有序列表（从 sortedProbeCards filter），arrayMove 后重建 modelSortValues 步长 10。
-  const handleProbeReorderItems = useCallback(({ provider, fromIndex, toIndex }) => {
-    const currentMap = settings?.modelSortValues && typeof settings.modelSortValues === "object" ? settings.modelSortValues : {};
-    const providerItems = sortedProbeCards.filter((m) => (m.provider || String(m.id).split("/")[0]) === provider);
-    if (fromIndex < 0 || fromIndex >= providerItems.length || toIndex < 0 || toIndex >= providerItems.length) return;
-    const moved = arrayMove(providerItems, fromIndex, toIndex);
-    const nextMap = { ...currentMap };
-    moved.forEach((item, idx) => { nextMap[item.id] = idx * 10; });
-    request("/api/model-tools", { method: "PATCH", body: JSON.stringify({ autoOptimizer: { modelSortValues: nextMap } }) })
-      .then((payload) => {
-        setSettings((current) => ({ ...current, modelSortValues: payload.settings.modelSortValues }));
-        setSavedSettings((current) => ({ ...current, modelSortValues: payload.settings.modelSortValues }));
-        notify("success", translate("Sort value saved"));
-        return load({ silent: true });
-      })
-      .catch((error) => notify("error", error.message, translate("Save failed")));
-  // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [settings?.modelSortValues, sortedProbeCards]);
 
   // 适配器草稿读写。
   const capacityDraft = settings?.capacityAdapter || {};
@@ -1552,20 +1436,13 @@ export default function ModelToolsClient() {
           selectedModels={selectedModels}
           setSelectedModels={setSelectedModels}
           probeView={probeView}
-          resetAllSortValues={resetAllSortValues}
           showDisabledProbe={showDisabledProbe}
           setShowDisabledProbe={setShowDisabledProbe}
           sortedProbeCards={sortedProbeCards}
           sortGroupsByProviderOrder={sortGroupsByProviderOrder}
-          handleProbeReorderGroup={handleProbeReorderGroup}
-          handleProbeReorderItems={handleProbeReorderItems}
           providerQuotaTotal={providerQuotaTotal}
-          groupSortDraft={groupSortDraft}
-          setGroupSortDraft={setGroupSortDraft}
-          batchAssignSortToProvider={batchAssignSortToProvider}
           openScoreEditor={openScoreEditor}
           settings={settings}
-          updateModelSortValue={updateModelSortValue}
           updateProviderOrder={updateProviderOrder}
           toggleModelDisabled={toggleModelDisabled}
           toggleFreeModel={toggleFreeModel}

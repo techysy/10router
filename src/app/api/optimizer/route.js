@@ -49,7 +49,8 @@ export async function GET() {
     comboRotation: {
       comboStrategy: settings.comboStrategy || "fallback",
       comboStickyRoundRobinLimit: settings.comboStickyRoundRobinLimit ?? 0,
-      comboStickyWindowMinutes: settings.comboStickyWindowMinutes ?? 5,
+      // 空闲窗口最小 1 分钟；旧数据为 0 时按引擎默认 5 分钟回显。
+      comboStickyWindowMinutes: Number(settings.comboStickyWindowMinutes) > 0 ? Number(settings.comboStickyWindowMinutes) : 5,
     },
     // 顶层的容量适配器默认模型配置，Labs tab 用于预览和修改。
     capacityAdapter: settings.capacityAdapter,
@@ -121,9 +122,9 @@ export async function PATCH(request) {
       updates.comboStrategy = ["fallback", "round-robin", "session-round-robin"].includes(rotation.comboStrategy) ? rotation.comboStrategy : "fallback";
       rotationChanged = true;
     }
-    // 会话粘住窗口（分钟）：0 表示仅按空闲 TTL 判定，上限 1440 分钟。
+    // 空闲窗口（分钟）：最小 1，上限 1440，与引擎 normalizeStickyWindowMinutes 对齐。
     if (rotation.comboStickyWindowMinutes !== undefined && Number.isFinite(Number(rotation.comboStickyWindowMinutes))) {
-      updates.comboStickyWindowMinutes = Math.min(1440, Math.max(0, Math.round(Number(rotation.comboStickyWindowMinutes))));
+      updates.comboStickyWindowMinutes = Math.min(1440, Math.max(1, Math.round(Number(rotation.comboStickyWindowMinutes))));
       rotationChanged = true;
     }
     // 会话粘住最大轮次：0 表示不限制。
@@ -146,7 +147,8 @@ export async function PATCH(request) {
     comboRotation: {
       comboStrategy: settings.comboStrategy || "fallback",
       comboStickyRoundRobinLimit: settings.comboStickyRoundRobinLimit ?? 0,
-      comboStickyWindowMinutes: settings.comboStickyWindowMinutes ?? 5,
+      // 与 GET 保持一致：旧数据为 0 时回显默认 5 分钟。
+      comboStickyWindowMinutes: Number(settings.comboStickyWindowMinutes) > 0 ? Number(settings.comboStickyWindowMinutes) : 5,
     },
     runtime: getOptimizerRuntimeStatus(),
     analysisOutdated: analysis.outdated === true,
