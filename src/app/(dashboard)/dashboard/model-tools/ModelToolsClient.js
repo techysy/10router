@@ -575,7 +575,7 @@ function ProviderTriState({ provider, ids, selected, onChange, limit = 0, showCo
 }
 
 // 按供应商分组的紧凑模型网格。
-function GroupedModelGrid({ items, emptyText, renderItem, columns = "sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4", renderGroupHeader, renderGroupSelect, sortGroups, selectRight = false, autoFill = false }) {
+function GroupedModelGrid({ items, emptyText, renderItem, columns = "sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4", renderGroupHeader, renderGroupSelect, sortGroups, selectRight = false, gutter = "gap-1.5" }) {
   // 记录折叠的供应商集合，缺省全部展开。
   const [collapsedProviders, setCollapsedProviders] = useState(() => new Set());
   const groups = useMemo(() => {
@@ -615,7 +615,7 @@ function GroupedModelGrid({ items, emptyText, renderItem, columns = "sm:grid-col
         const collapsed = collapsedProviders.has(provider);
         return (
           <div key={provider} data-provider-group={provider}>
-            <div className="mb-2 flex items-center gap-2 border-b border-border/60 pb-1.5 text-xs text-text-muted">
+            <div className="mb-2 flex items-center gap-2 border-b-2 border-border pb-1.5 text-xs text-text-muted">
               <button
                 type="button"
                 className="flex size-5 shrink-0 items-center justify-center rounded text-text-muted outline-none transition hover:bg-surface-2 hover:text-text-main focus-visible:ring-2 focus-visible:ring-brand-500/40"
@@ -636,11 +636,7 @@ function GroupedModelGrid({ items, emptyText, renderItem, columns = "sm:grid-col
               ) : renderGroupSelect ? renderGroupSelect(provider, list) : null}
             </div>
             {collapsed ? null : (
-              <div
-                data-model-grid={autoFill ? "auto-fill" : undefined}
-                className={autoFill ? "grid gap-3.5" : `grid grid-cols-1 gap-1.5 ${columns}`}
-                style={autoFill ? { gridTemplateColumns: "repeat(auto-fill, minmax(320px, 1fr))" } : undefined}
-              >
+              <div className={`grid grid-cols-1 ${gutter} ${columns}`}>
                 {list.map((item) => renderItem(item))}
               </div>
             )}
@@ -2154,7 +2150,8 @@ export default function ModelToolsClient() {
               items={probeCards}
               emptyText={translate("No matching models. Try a different search term.")}
               selectRight
-              autoFill
+              columns="sm:grid-cols-2 lg:grid-cols-4"
+              gutter="gap-3"
               renderGroupSelect={(provider, list) => (
                 <ProviderTriState
                   provider={provider}
@@ -2191,7 +2188,7 @@ export default function ModelToolsClient() {
                     key={model.id}
                     data-probe-model={model.id}
                     data-probe-severity={severity || undefined}
-                    className={`relative flex min-w-0 cursor-pointer flex-col overflow-hidden rounded-xl border bg-surface p-3 text-[11px] transition ${locked ? "cursor-not-allowed border-border/50 opacity-60" : evaluating ? "border-brand-500/50 bg-brand-500/[0.05]" : checked ? "border-brand-500/35 bg-brand-500/[0.04]" : "border-border/60 hover:border-border"}`}
+                    className={`relative flex min-w-0 cursor-pointer flex-col overflow-hidden rounded-xl border bg-surface p-3 text-[11px] transition ${locked ? "cursor-not-allowed border-border opacity-60" : evaluating ? "border-brand-500/60 bg-brand-500/[0.05]" : checked ? "border-brand-500/45 bg-brand-500/[0.04]" : "border-border hover:border-text-muted/40"}`}
                     title={locked ? translate("Manually disabled or not routable; the probe cannot run") : model.id}
                   >
                     {/* 异常态只在左侧加细竖条，整卡保持中性底色。 */}
@@ -2206,9 +2203,22 @@ export default function ModelToolsClient() {
                           ? [...new Set([...current, model.id])]
                           : current.filter((id) => id !== model.id))}
                       />
-                      <span className="min-w-0 flex-1 whitespace-normal break-words font-medium leading-4 text-text-main" title={model.id}>{leaf}</span>
+                      <span className="line-clamp-3 min-w-0 flex-1 whitespace-normal break-words font-medium leading-4 text-text-main" title={model.id}>{leaf}</span>
                       {evaluating ? <span className="mt-0.5 inline-flex shrink-0 items-center gap-1 text-[10px] font-medium text-brand-500"><span className="size-1.5 animate-pulse rounded-full bg-brand-500" />{translate("Evaluating")}</span> : null}
-                      <span className="shrink-0">
+                      <span className="ml-auto flex shrink-0 items-start gap-1">
+                        {model.authorized ? (
+                          // 授权改为右上角勾标识，不再占用底部一行文字。
+                          <span
+                            data-probe-authorized
+                            role="img"
+                            aria-label={translate("Authorized")}
+                            title={translate("Authorized")}
+                            className="mt-0.5 text-[10px] leading-4 text-text-muted/70"
+                          >
+                            ✓
+                          </span>
+                        ) : null}
+                        <span className="shrink-0 text-right">
                         {healthy ? (
                           // 正常态极简：绿点 + 延迟，不重复“可达”。
                           <span aria-label={translate("Reachable")} title={statusTitle} className="inline-flex items-center gap-1 text-[10px] font-medium text-emerald-600 dark:text-emerald-400">
@@ -2220,18 +2230,19 @@ export default function ModelToolsClient() {
                             <span aria-hidden="true">{meta.emoji}</span>{meta.label}
                           </span>
                         ) : (
-                          <span title={statusTitle} className={`inline-flex max-w-[45%] items-center gap-1 rounded-full px-1.5 py-0.5 text-[10px] font-medium ${severity === "error" ? "bg-red-500/10 text-red-600 dark:text-red-400" : "bg-amber-500/10 text-amber-600 dark:text-amber-400"}`}>
+                          <span title={statusTitle} className={`inline-flex max-w-[7.5rem] items-center gap-1 rounded-full px-1.5 py-0.5 text-[10px] font-medium ${severity === "error" ? "bg-red-500/10 text-red-600 dark:text-red-400" : "bg-amber-500/10 text-amber-600 dark:text-amber-400"}`}>
                             <span aria-hidden="true">{meta.emoji}</span>
                             <span className="shrink-0">{meta.label}</span>
                             {latency != null ? <span className="shrink-0 tabular-nums">{latency} ms</span> : null}
                             {reason ? <span className="truncate opacity-80">{reason}</span> : null}
                           </span>
                         )}
+                        </span>
                       </span>
                     </span>
                     <span className="mt-2 flex items-end gap-2">
                       {/* 固定列宽让等级/授权/排序在不同卡片间纵向对齐。 */}
-                      <span className="grid min-w-0 flex-1 grid-cols-[2.5rem_3.25rem_minmax(0,1fr)] items-center gap-1.5 text-[10px]">
+                      <span className="grid min-w-0 flex-1 grid-cols-[2.5rem_minmax(0,1fr)] items-center gap-1.5 text-[10px]">
                         <button
                           type="button"
                           title={translate("Composite score; click to edit composite, vision and audio")}
@@ -2245,7 +2256,6 @@ export default function ModelToolsClient() {
                         >
                           <span aria-hidden="true">{tier.marker}</span>{scoreText}
                         </button>
-                        <span className="truncate text-text-muted/70">{model.authorized ? `✓ ${translate("Authorized")}` : ""}</span>
                         <span
                           className="flex min-w-0 items-center gap-0.5 text-text-muted"
                           title={translate("Sort value (ascending; smaller numbers rank first); defaults to 100 minus the composite score")}
