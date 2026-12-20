@@ -7,7 +7,11 @@ import {
 
 const PORTAL = "portal-token-abc123";
 const SSO = "eyJhbGciOiJub25lIn0.eyJzdWIiOiJ1c2VyIn0.c2lnbmF0dXJl";
+<<<<<<< HEAD
 const API_KEY = "REDACTED_TEST_SECRET";
+=======
+const API_KEY = "sk-gateway-123456";
+>>>>>>> origin/fix/model-tools-reachability
 
 describe("上游错误响应脱敏", () => {
   it("掩码文本里的 operationToken / Bearer / JWT", () => {

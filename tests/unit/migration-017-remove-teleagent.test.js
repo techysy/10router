@@ -55,8 +55,13 @@ async function seedResidue() {
   const disabledRepo = await import("@/lib/db/repos/disabledModelsRepo.js");
   const pricingRepo = await import("@/lib/db/repos/pricingRepo.js");
 
+<<<<<<< HEAD
   await connectionsRepo.createProviderConnection({ provider: "teleagent", name: "TA", accessToken: "REDACTED_TEST_SECRET" });
   await connectionsRepo.createProviderConnection({ provider: "openai", name: "OA", authType: "apikey", apiKey: "REDACTED_TEST_SECRET" });
+=======
+  await connectionsRepo.createProviderConnection({ provider: "teleagent", name: "TA", accessToken: "ta-token" });
+  await connectionsRepo.createProviderConnection({ provider: "openai", name: "OA", authType: "apikey", apiKey: "sk-oa" });
+>>>>>>> origin/fix/model-tools-reachability
   await combosRepo.createCombo({ name: "mixed", models: ["teleagent/chat-pro", "openai/gpt-4"] });
   await apiKeysRepo.createApiKey("key-17", "machine-17", null, ["teleagent/chat-pro", "openai/gpt-4"]);
   await aliasRepo.setModelAlias("ta-alias", "teleagent/chat-pro");

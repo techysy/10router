@@ -121,7 +121,11 @@
   "e.g. openai": "e.g. openai",
   "e.g. provider/model, or leave empty": "e.g. provider/model, or leave empty",
   "Each issue is pre-checked by default; you can change the action. Confirming generates provider policy cards below.": "Each issue is pre-checked by default; you can change the action. Confirming generates provider policy cards below.",
+<<<<<<< HEAD
   "Each scheduled run calls the analysis model at most once (up to 1200 output tokens). With no AI model configured, only local rules run and no tokens are consumed.": "Hver planlagte kjøring kaller analysemodellen maksimalt én gang (opptil 1200 utdaREDACTED_TEST_SECRETs). Uten AI-modell kjøres bare lokale regler, og ingen tokens brukes.",
+=======
+  "Each scheduled run calls the analysis model at most once (up to 1200 output tokens). With no AI model configured, only local rules run and no tokens are consumed.": "Hver planlagte kjøring kaller analysemodellen maksimalt én gang (opptil 1200 utdata-tokens). Uten AI-modell kjøres bare lokale regler, og ingen tokens brukes.",
+>>>>>>> origin/fix/model-tools-reachability
   "Earlier anomalies have not recurred recently": "Earlier anomalies have not recurred recently",
   "Early Restore": "Early Restore",
   "Enable AI analysis and automatic actions": "Enable AI analysis and automatic actions",
