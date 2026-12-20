@@ -156,7 +156,6 @@ export function ScoreLegend() {
     { score: 65, label: "Low tier 60–69 (Lite / previous gen / basic)" },
     { score: 50, label: "Below 60 (needs caution)" },
     { score: null, label: "No score yet; click any badge to add one" },
-    { score: 75, evaluating: true, label: "Evaluating" },
   ];
   // 渲染横向图例。
   return (
