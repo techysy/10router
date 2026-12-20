@@ -429,5 +429,19 @@
   "Built-in": "Wbudowany",
   "Cold start": "Zimny start",
   "AI": "AI",
-  "Clear this cooldown": "Wyczyść to schładzanie"
+  "Clear this cooldown": "Wyczyść to schładzanie",
+  "Rule updated": "Zaktualizowano regułę",
+  "Duplicate (live)": "Duplikat (na żywo)",
+  "AI failed": "Błąd AI",
+  "Invalid AI output": "Nieprawidłowe dane wyjściowe AI",
+  "Quota skipped": "Pominięto limit",
+  "No model available": "Brak dostępnego modelu",
+  "AI backoff": "Opóźnienie ponowienia AI",
+  "Rule ID": "ID reguły",
+  "Trace details": "Szczegóły śledzenia",
+  "Analysis record details": "Szczegóły rekordu analizy",
+  "No trace linked to this record": "Brak śledzenia powiązanego z tym rekordem",
+  "Filter": "Filtr",
+  "Status is not an error": "Status nie jest błędem",
+  "Trace ID": "ID śledzenia"
 }

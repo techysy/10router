@@ -429,5 +429,19 @@
   "Built-in": "بلٹ ان",
   "Cold start": "کولڈ اسٹارٹ",
   "AI": "AI",
-  "Clear this cooldown": "یہ کولنگ صاف کریں"
+  "Clear this cooldown": "یہ کولنگ صاف کریں",
+  "Rule updated": "قاعدہ اپ ڈیٹ ہو گیا",
+  "Duplicate (live)": "نقل (لائیو)",
+  "AI failed": "AI ناکام ہو گیا",
+  "Invalid AI output": "AI آؤٹ پٹ غلط ہے",
+  "Quota skipped": "کوٹہ چھوڑ دیا گیا",
+  "No model available": "کوئی ماڈل دستیاب نہیں",
+  "AI backoff": "AI دوبارہ کوشش کی تاخیر",
+  "Rule ID": "قاعدہ ID",
+  "Trace details": "ٹریس کی تفصیلات",
+  "Analysis record details": "تجزیہ ریکارڈ کی تفصیلات",
+  "No trace linked to this record": "اس ریکارڈ سے کوئی ٹریس منسلک نہیں",
+  "Filter": "فلٹر",
+  "Status is not an error": "حیثیت کوئی خرابی نہیں ہے",
+  "Trace ID": "ٹریس ID"
 }

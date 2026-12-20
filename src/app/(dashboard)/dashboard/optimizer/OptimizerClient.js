@@ -1125,7 +1125,7 @@ export default function OptimizerClient() {
                 />
               </div>
 
-              <div className="grid gap-5 lg:grid-cols-2">
+              <div className="space-y-5">
                 <div className="space-y-3">
                   <div className="text-xs font-semibold text-text-main">{translate("Analysis mode")}</div>
                   <Field label={translate("AI analysis model")} hint={translate("Used only when a real-time error does not match any template or rule, and by manual history analysis. With no AI model configured, only local rules run and no tokens are consumed.")}>
@@ -1144,21 +1144,26 @@ export default function OptimizerClient() {
                     {translate("Automatic actions")}
                     <HelpTip text={translate("Actions only apply to the in-memory candidates before a request and are restored on expiry or undo; combo members are never modified.")} />
                   </div>
-                  <div className="space-y-3 rounded-xl border border-border-subtle p-3">
-                    <Toggle
-                      checked={settings.autoDisable}
-                      disabled={!settings.enabled}
-                      onChange={(value) => updateSetting("autoDisable", value)}
-                      label={translate("Auto-pause rate-limited models")}
-                      description={translate("Temporarily demote rate-limited models and restore them on expiry; fallback stays available when all are cooling down")}
-                    />
-                    <Toggle
-                      checked={settings.autoReorder}
-                      disabled={!settings.enabled}
-                      onChange={(value) => updateSetting("autoReorder", value)}
-                      label={translate("Stable reorder by health and evidence")}
-                      description={translate("Reorders candidates using rate-limit, health and capability evidence; manual rule ordering is unaffected")}
-                    />
+                  {/* 两个动作开关并排，和“授权与生效范围”的双列开关保持一致。 */}
+                  <div className="grid gap-2 md:grid-cols-2">
+                    <div className="rounded-xl border border-border-subtle p-2">
+                      <Toggle
+                        checked={settings.autoDisable}
+                        disabled={!settings.enabled}
+                        onChange={(value) => updateSetting("autoDisable", value)}
+                        label={translate("Auto-pause rate-limited models")}
+                        description={translate("Temporarily demote rate-limited models and restore them on expiry; fallback stays available when all are cooling down")}
+                      />
+                    </div>
+                    <div className="rounded-xl border border-border-subtle p-2">
+                      <Toggle
+                        checked={settings.autoReorder}
+                        disabled={!settings.enabled}
+                        onChange={(value) => updateSetting("autoReorder", value)}
+                        label={translate("Stable reorder by health and evidence")}
+                        description={translate("Reorders candidates using rate-limit, health and capability evidence; manual rule ordering is unaffected")}
+                      />
+                    </div>
                   </div>
                   {!settings.enabled ? (
                     <button type="button" className="text-[11px] text-brand-500 hover:underline" onClick={() => setActiveTab("rules")}>
@@ -1238,26 +1243,30 @@ export default function OptimizerClient() {
               />
             ) : null}
 
-            <div className={`grid max-h-60 gap-1.5 overflow-y-auto rounded-lg border border-border-subtle p-1.5 sm:grid-cols-2 lg:grid-cols-3 custom-scrollbar ${settings.applyToCombos === false ? "pointer-events-none opacity-50" : ""}`}>
+            <div className={`flex max-h-60 flex-wrap gap-1.5 overflow-y-auto rounded-lg border border-border-subtle p-2 custom-scrollbar ${settings.applyToCombos === false ? "pointer-events-none opacity-50" : ""}`}>
               {filteredCombos.map((combo) => {
                 const checked = settings.comboNames.includes(combo.name);
                 return (
-                  <label key={combo.id} className="flex cursor-pointer items-center gap-2 rounded-md border border-border px-2 py-1 text-xs text-text-main hover:bg-surface-2" title={(combo.models || []).join(", ")}>
+                  <label
+                    key={combo.id}
+                    className={`inline-flex h-7 max-w-full cursor-pointer items-center gap-1.5 rounded-full border px-2.5 text-[11px] transition ${checked ? "border-brand-500 bg-brand-500/10 font-medium text-brand-600" : "border-border bg-surface text-text-main hover:border-brand-500/40 hover:bg-surface-2"}`}
+                    title={(combo.models || []).join(", ")}
+                  >
                     <input
                       type="checkbox"
-                      className="size-3.5 shrink-0 accent-brand-500"
+                      className="size-3 shrink-0 accent-brand-500"
                       checked={checked}
                       disabled={!settings.applyToCombos}
                       onChange={(event) => updateSetting("comboNames", event.target.checked ? [...settings.comboNames, combo.name] : settings.comboNames.filter((name) => name !== combo.name))}
                     />
-                    <span className="min-w-0 flex-1 truncate">{combo.name}</span>
-                    <span className="shrink-0 text-[10px] text-text-muted">{combo.models?.length || 0} {translate("models")}</span>
+                    <span className="max-w-[14rem] truncate">{combo.name}</span>
+                    <span className={`shrink-0 rounded px-1 py-0.5 text-[9px] tabular-nums ${checked ? "bg-brand-500/15 text-brand-600" : "bg-surface-2 text-text-muted"}`}>{combo.models?.length || 0}</span>
                   </label>
                 );
               })}
-              {!filteredCombos.length && combos.length ? <div className="col-span-full py-6 text-center text-xs text-text-muted">{translate("No matching combos.")}</div> : null}
+              {!filteredCombos.length && combos.length ? <div className="w-full py-6 text-center text-xs text-text-muted">{translate("No matching combos.")}</div> : null}
               {!combos.length ? (
-                <div className="col-span-full flex flex-col items-center gap-2 py-7 text-center text-xs text-text-muted">
+                <div className="flex w-full flex-col items-center gap-2 py-7 text-center text-xs text-text-muted">
                   <span>{translate("No combos yet; create one on the combos page first.")}</span>
                   <Link href="/dashboard/combos" className="font-medium text-brand-500 hover:underline">{translate("Go to combo management →")}</Link>
                 </div>
@@ -1276,31 +1285,34 @@ export default function OptimizerClient() {
             summary={`${settings.rateLimitCooldownEnabled === false ? translate("Disabled") : translate("Enabled")} · ${settings.rateLimitAllowAllCoolingFallback !== false ? translate("Keep requesting when every candidate is cooling") : translate("Fail fast when every candidate is cooling")}`}
           >
             <div className="space-y-3">
-              <div className="rounded-xl border border-border-subtle p-3">
-                <Toggle
-                  checked={settings.rateLimitCooldownEnabled !== false}
-                  onChange={(value) => updateSetting("rateLimitCooldownEnabled", value)}
-                  label={translate("Record real-time 429 cooldowns")}
-                  description={translate("When off, no 429 is recorded and no candidate is skipped; rules and AI actions keep working.")}
-                />
-              </div>
-              <div className="rounded-xl border border-border-subtle p-3">
-                <Toggle
-                  checked={settings.rateLimitRespectRetryAfter !== false}
-                  disabled={settings.rateLimitCooldownEnabled === false}
-                  onChange={(value) => updateSetting("rateLimitRespectRetryAfter", value)}
-                  label={translate("Respect upstream Retry-After")}
-                  description={translate("When off, the exponential backoff below decides the window instead of the upstream wait time.")}
-                />
-              </div>
-              <div className="rounded-xl border border-border-subtle p-3">
-                <Toggle
-                  checked={settings.rateLimitAllowAllCoolingFallback !== false}
-                  disabled={settings.rateLimitCooldownEnabled === false}
-                  onChange={(value) => updateSetting("rateLimitAllowAllCoolingFallback", value)}
-                  label={translate("Keep requesting when every candidate is cooling")}
-                  description={translate("Fail-open: an all-cooling request still goes upstream. Turn off to return 429 immediately with zero upstream calls.")}
-                />
+              {/* 冷却开关双列排布，和授权范围的双列开关保持同一节奏。 */}
+              <div className="grid gap-2 md:grid-cols-2">
+                <div className="rounded-xl border border-border-subtle p-2">
+                  <Toggle
+                    checked={settings.rateLimitCooldownEnabled !== false}
+                    onChange={(value) => updateSetting("rateLimitCooldownEnabled", value)}
+                    label={translate("Record real-time 429 cooldowns")}
+                    description={translate("When off, no 429 is recorded and no candidate is skipped; rules and AI actions keep working.")}
+                  />
+                </div>
+                <div className="rounded-xl border border-border-subtle p-2">
+                  <Toggle
+                    checked={settings.rateLimitRespectRetryAfter !== false}
+                    disabled={settings.rateLimitCooldownEnabled === false}
+                    onChange={(value) => updateSetting("rateLimitRespectRetryAfter", value)}
+                    label={translate("Respect upstream Retry-After")}
+                    description={translate("When off, the exponential backoff below decides the window instead of the upstream wait time.")}
+                  />
+                </div>
+                <div className="rounded-xl border border-border-subtle p-2 md:col-span-2">
+                  <Toggle
+                    checked={settings.rateLimitAllowAllCoolingFallback !== false}
+                    disabled={settings.rateLimitCooldownEnabled === false}
+                    onChange={(value) => updateSetting("rateLimitAllowAllCoolingFallback", value)}
+                    label={translate("Keep requesting when every candidate is cooling")}
+                    description={translate("Fail-open: an all-cooling request still goes upstream. Turn off to return 429 immediately with zero upstream calls.")}
+                  />
+                </div>
               </div>
               {/* 首字节预算：单次尝试等待上游响应头的上限，超时中止并继续 fallback。 */}
               <div className="rounded-xl border border-border-subtle p-3">

@@ -429,5 +429,19 @@
   "Built-in": "Innebygd",
   "Cold start": "Kaldstart",
   "AI": "AI",
-  "Clear this cooldown": "Fjern denne avkjølingen"
+  "Clear this cooldown": "Fjern denne avkjølingen",
+  "Rule updated": "Regel oppdatert",
+  "Duplicate (live)": "Duplikat (live)",
+  "AI failed": "AI mislyktes",
+  "Invalid AI output": "Ugyldig AI-utdata",
+  "Quota skipped": "Kvote hoppet over",
+  "No model available": "Ingen modell tilgjengelig",
+  "AI backoff": "AI-backoff ved nytt forsøk",
+  "Rule ID": "Regel-ID",
+  "Trace details": "Sporingsdetaljer",
+  "Analysis record details": "Detaljer om analyserapport",
+  "No trace linked to this record": "Ingen sporing knyttet til denne posten",
+  "Filter": "Filter",
+  "Status is not an error": "Statusen er ikke en feil",
+  "Trace ID": "Sporings-ID"
 }

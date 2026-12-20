@@ -429,5 +429,19 @@
   "Built-in": "Încorporat",
   "Cold start": "Pornire la rece",
   "AI": "AI",
-  "Clear this cooldown": "Șterge această răcire"
+  "Clear this cooldown": "Șterge această răcire",
+  "Rule updated": "Regulă actualizată",
+  "Duplicate (live)": "Duplicat (live)",
+  "AI failed": "AI eșuat",
+  "Invalid AI output": "Ieșire AI invalidă",
+  "Quota skipped": "Cotă omisă",
+  "No model available": "Niciun model disponibil",
+  "AI backoff": "Backoff pentru reîncercare AI",
+  "Rule ID": "ID regulă",
+  "Trace details": "Detalii urmărire",
+  "Analysis record details": "Detalii înregistrare analiză",
+  "No trace linked to this record": "Nicio urmărire asociată acestei înregistrări",
+  "Filter": "Filtru",
+  "Status is not an error": "Starea nu este o eroare",
+  "Trace ID": "ID urmărire"
 }

@@ -429,5 +429,19 @@
   "Built-in": "Vestavěný",
   "Cold start": "Studený start",
   "AI": "AI",
-  "Clear this cooldown": "Vymazat toto chlazení"
+  "Clear this cooldown": "Vymazat toto chlazení",
+  "Rule updated": "Pravidlo aktualizováno",
+  "Duplicate (live)": "Duplikát (živě)",
+  "AI failed": "Selhání AI",
+  "Invalid AI output": "Neplatný výstup AI",
+  "Quota skipped": "Kvóta přeskočena",
+  "No model available": "Není dostupný žádný model",
+  "AI backoff": "Zpoždění opakování AI",
+  "Rule ID": "ID pravidla",
+  "Trace details": "Podrobnosti trasování",
+  "Analysis record details": "Podrobnosti záznamu analýzy",
+  "No trace linked to this record": "K tomuto záznamu není přiřazeno trasování",
+  "Filter": "Filtr",
+  "Status is not an error": "Stav není chyba",
+  "Trace ID": "ID trasování"
 }

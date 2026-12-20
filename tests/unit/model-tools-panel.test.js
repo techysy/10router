@@ -143,6 +143,8 @@ describe("model tools panel", () => {
     // 供应商与可达性合并为单页：探针与屏蔽供应商同屏，且没有子页签。
     expect(container.textContent).toContain("可达性探针");
     expect(container.textContent).toContain("屏蔽供应商");
+    // 繁忙标识位于卡片右侧，图例文案与实际位置一致。
+    expect(container.textContent).toContain("每张卡片右侧显示圆点");
     expect(buttonByText("可达性测试")).toBeFalsy();
     expect([...container.querySelectorAll("button")].some((button) => button.textContent.includes("屏蔽供应商"))).toBe(false);
     // 适配器页签显示视觉/音频两个子页签。
@@ -192,13 +194,19 @@ describe("model tools panel", () => {
     expect(name.className).toContain("line-clamp-3");
     expect(name.className).toContain("break-words");
     expect(name.className).not.toContain("truncate");
-    // 授权改为右上角勾，不再占用底部文字。
+    // 授权勾改为右上角贴边绿色背景，不再占用底部文字。
     const authorized = okCard.querySelector("[data-probe-authorized]");
     expect(authorized).toBeTruthy();
     expect(authorized.getAttribute("title")).toBe("已授权");
+    expect(authorized.className).toContain("absolute");
+    expect(authorized.className).toContain("bg-emerald-500");
+    expect(authorized.className).toContain("text-[18px]");
     expect(okCard.textContent).not.toContain("已授权");
-    // 等级低饱和文字 + 排序中性灰，仍在底部同一行。
+    // 分数恢复为有底色的等级徽标，排序仍是中性等宽输入。
     expect(okCard.textContent).toContain("高84");
+    const scoreChip = [...okCard.querySelectorAll("button")].find((button) => button.textContent.includes("高84"));
+    expect(scoreChip.className).toContain("bg-emerald-700");
+    expect(scoreChip.className).toContain("border");
     const sortInput = okCard.querySelector('input[type="number"]');
     expect(sortInput).toBeTruthy();
     expect(sortInput.className).toContain("font-mono");
@@ -222,8 +230,10 @@ describe("model tools panel", () => {
     expect(failCard.getAttribute("data-probe-severity")).toBe("error");
     expect(failCard.querySelector('[data-probe-severity-bar]')).toBeTruthy();
     expect(failCard.className).not.toContain("bg-red-500");
-    // 低等级仍用低饱和文字，不用高对比徽标。
+    // 低等级同样使用有底色的等级徽标，而不是无色文字。
     expect(failCard.textContent).toContain("低62");
+    const lowChip = [...failCard.querySelectorAll("button")].find((button) => button.textContent.includes("低62"));
+    expect(lowChip.className).toContain("bg-indigo-100");
   });
 
   it("后台探测进行中显示当前供应商/模型与进度", async () => {
@@ -286,12 +296,22 @@ describe("model tools panel", () => {
   });
 
   it("适配器默认模型可选择候选并保存到 capacityAdapter", async () => {
-    data.settings.modelScores = { "p/a": { composite: 88, vision: 90, audio: 80 } };
+    data.settings.modelScores = { "p/a": { composite: 88, vision: 90, audio: 80 }, "p/b": { composite: 80, vision: 85, audio: 75 } };
+    data.assessments = [
+      { model: "p/a", capability: "text", status: "pass", latencyMs: 300, assessedAt: "2026-12-20T00:00:00.000Z" },
+      { model: "p/b", capability: "text", status: "fail", latencyMs: 900, assessedAt: "2026-12-20T00:00:00.000Z" },
+    ];
     await renderPanel(data);
     await act(async () => buttonByText("适配器默认模型").click());
     await waitFor(() => container.querySelectorAll("[data-provider-group] input[type=checkbox]").length > 0);
-    const candidate = container.querySelector("[data-provider-group] input[type=checkbox]");
+    // 不可达候选使用虚线边框与禁用标识，和可选候选有明确层次。
+    const disabledCard = container.querySelector('[data-adapter-model="p/b"]');
+    expect(disabledCard.getAttribute("data-adapter-disabled")).toBeTruthy();
+    expect(disabledCard.className).toContain("border-dashed");
+    const candidate = container.querySelector('[data-adapter-model="p/a"] input[type=checkbox]');
     await act(async () => candidate.click());
+    const selectedCard = container.querySelector('[data-adapter-model="p/a"]');
+    expect(selectedCard.className).toContain("border-emerald-500/60");
     await waitFor(() => Boolean(buttonByText("保存更改")));
     await act(async () => buttonByText("保存更改").click());
     await waitFor(() => fetchMock.mock.calls.some(([url, options]) => url === "/api/model-tools" && options?.method === "PATCH"));
@@ -326,6 +346,10 @@ describe("model tools panel", () => {
     await act(async () => buttonByText("高级档（80+）").click());
     await waitFor(() => Boolean(container.querySelector("[data-preview-list]")));
     expect(container.querySelector("[data-preview-list]").textContent).toContain("p/a");
+    // 选中候选使用绿色边框，未选中候选保留清晰实线边框。
+    const selectedCandidate = container.querySelector('[data-preview-model="p/a"]');
+    expect(selectedCandidate.className).toContain("border-emerald-500/60");
+    expect(selectedCandidate.className).toContain("ring-emerald-500/25");
     await act(async () => buttonByText("创建为新组合").click());
     await waitFor(() => fetchMock.mock.calls.some(([url, options]) => url === "/api/optimizer/generate" && JSON.parse(options.body).mode === "create"));
     const create = fetchMock.mock.calls.find(([url, options]) => url === "/api/optimizer/generate" && JSON.parse(options.body).mode === "create");

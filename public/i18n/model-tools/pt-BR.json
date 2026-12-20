@@ -125,5 +125,9 @@
   "Changes take effect immediately after saving; unsaved content does not affect request routing.": "Changes take effect immediately after saving; unsaved content does not affect request routing.",
   "Revert": "Revert",
   "Sort": "Ordenar",
-  "Probe status: {status}; reason: {reason}": "Estado da sondagem: {status}; motivo: {reason}"
+  "Probe status: {status}; reason: {reason}": "Estado da sondagem: {status}; motivo: {reason}",
+  "Shown as a dot on the right of each card": "Exibido como um ponto à direita de cada cartão",
+  "High": "A",
+  "Mid": "M",
+  "Low": "B"
 }

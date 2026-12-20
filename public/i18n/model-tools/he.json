@@ -125,5 +125,9 @@
   "Changes take effect immediately after saving; unsaved content does not affect request routing.": "Changes take effect immediately after saving; unsaved content does not affect request routing.",
   "Revert": "Revert",
   "Sort": "מיון",
-  "Probe status: {status}; reason: {reason}": "מצב בדיקה: {status}; סיבה: {reason}"
+  "Probe status: {status}; reason: {reason}": "מצב בדיקה: {status}; סיבה: {reason}",
+  "Shown as a dot on the right of each card": "מוצג כנקודה מימין לכל כרטיס",
+  "High": "ג",
+  "Mid": "ב",
+  "Low": "נ"
 }

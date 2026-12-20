@@ -429,5 +429,19 @@
   "Built-in": "Sisäänrakennettu",
   "Cold start": "Kylmäkäynnistys",
   "AI": "AI",
-  "Clear this cooldown": "Tyhjennä tämä jäähdytys"
+  "Clear this cooldown": "Tyhjennä tämä jäähdytys",
+  "Rule updated": "Sääntö päivitetty",
+  "Duplicate (live)": "Kopio (live)",
+  "AI failed": "AI epäonnistui",
+  "Invalid AI output": "Virheellinen AI-tuloste",
+  "Quota skipped": "Kiintiö ohitettu",
+  "No model available": "Ei mallia saatavilla",
+  "AI backoff": "AI:n uudelleenyrityksen viive",
+  "Rule ID": "Säännön tunnus",
+  "Trace details": "Jäljityksen tiedot",
+  "Analysis record details": "Analyysitietueen tiedot",
+  "No trace linked to this record": "Tähän tietueeseen ei liity jäljitystä",
+  "Filter": "Suodatin",
+  "Status is not an error": "Tila ei ole virhe",
+  "Trace ID": "Jäljitystunnus"
 }

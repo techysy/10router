@@ -125,5 +125,9 @@
   "Changes take effect immediately after saving; unsaved content does not affect request routing.": "Changes take effect immediately after saving; unsaved content does not affect request routing.",
   "Revert": "Revert",
   "Sort": "Sắp xếp",
-  "Probe status: {status}; reason: {reason}": "Trạng thái kiểm tra: {status}; lý do: {reason}"
+  "Probe status: {status}; reason: {reason}": "Trạng thái kiểm tra: {status}; lý do: {reason}",
+  "Shown as a dot on the right of each card": "Hiển thị dưới dạng chấm ở bên phải mỗi thẻ",
+  "High": "C",
+  "Mid": "T",
+  "Low": "T"
 }

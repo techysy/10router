@@ -429,5 +429,19 @@
   "Built-in": "Tích hợp",
   "Cold start": "Khởi động nguội",
   "AI": "AI",
-  "Clear this cooldown": "Xóa thời gian làm nguội này"
+  "Clear this cooldown": "Xóa thời gian làm nguội này",
+  "Rule updated": "Đã cập nhật quy tắc",
+  "Duplicate (live)": "Trùng lặp (trực tiếp)",
+  "AI failed": "AI thất bại",
+  "Invalid AI output": "Đầu ra AI không hợp lệ",
+  "Quota skipped": "Bỏ qua hạn mức",
+  "No model available": "Không có mô hình khả dụng",
+  "AI backoff": "Hoãn thử lại AI",
+  "Rule ID": "ID quy tắc",
+  "Trace details": "Chi tiết theo dõi",
+  "Analysis record details": "Chi tiết bản ghi phân tích",
+  "No trace linked to this record": "Không có theo dõi nào liên kết với bản ghi này",
+  "Filter": "Bộ lọc",
+  "Status is not an error": "Trạng thái không phải lỗi",
+  "Trace ID": "ID theo dõi"
 }

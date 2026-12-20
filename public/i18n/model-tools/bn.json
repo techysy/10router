@@ -125,5 +125,9 @@
   "Changes take effect immediately after saving; unsaved content does not affect request routing.": "Changes take effect immediately after saving; unsaved content does not affect request routing.",
   "Revert": "Revert",
   "Sort": "সাজান",
-  "Probe status: {status}; reason: {reason}": "প্রোব স্থিতি: {status}; কারণ: {reason}"
+  "Probe status: {status}; reason: {reason}": "প্রোব স্থিতি: {status}; কারণ: {reason}",
+  "Shown as a dot on the right of each card": "প্রতিটি কার্ডের ডানদিকে বিন্দু হিসেবে দেখানো হয়",
+  "High": "উ",
+  "Mid": "ম",
+  "Low": "ন"
 }

@@ -125,5 +125,9 @@
   "Changes take effect immediately after saving; unsaved content does not affect request routing.": "Changes take effect immediately after saving; unsaved content does not affect request routing.",
   "Revert": "Revert",
   "Sort": "Ταξινόμηση",
-  "Probe status: {status}; reason: {reason}": "Κατάσταση ανιχνευτή: {status}; αιτία: {reason}"
+  "Probe status: {status}; reason: {reason}": "Κατάσταση ανιχνευτή: {status}; αιτία: {reason}",
+  "Shown as a dot on the right of each card": "Εμφανίζεται ως κουκκίδα στα δεξιά κάθε κάρτας",
+  "High": "Υ",
+  "Mid": "Μ",
+  "Low": "Χ"
 }

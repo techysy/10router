@@ -429,5 +429,19 @@
   "Built-in": "Integrato",
   "Cold start": "Avvio a freddo",
   "AI": "IA",
-  "Clear this cooldown": "Cancella questo raffreddamento"
+  "Clear this cooldown": "Cancella questo raffreddamento",
+  "Rule updated": "Regola aggiornata",
+  "Duplicate (live)": "Duplicato (live)",
+  "AI failed": "IA non riuscita",
+  "Invalid AI output": "Output IA non valido",
+  "Quota skipped": "Quota ignorata",
+  "No model available": "Nessun modello disponibile",
+  "AI backoff": "Backoff dei tentativi IA",
+  "Rule ID": "ID regola",
+  "Trace details": "Dettagli traccia",
+  "Analysis record details": "Dettagli record di analisi",
+  "No trace linked to this record": "Nessuna traccia collegata a questo record",
+  "Filter": "Filtro",
+  "Status is not an error": "Lo stato non è un errore",
+  "Trace ID": "ID traccia"
 }

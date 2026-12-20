@@ -429,5 +429,19 @@
   "Built-in": "Built-in",
   "Cold start": "Cold start",
   "AI": "AI",
-  "Clear this cooldown": "I-clear ang paglamig na ito"
+  "Clear this cooldown": "I-clear ang paglamig na ito",
+  "Rule updated": "Na-update ang panuntunan",
+  "Duplicate (live)": "Duplicate (live)",
+  "AI failed": "Nabigo ang AI",
+  "Invalid AI output": "Di-wasto ang output ng AI",
+  "Quota skipped": "Nilaktawan ang quota",
+  "No model available": "Walang available na modelo",
+  "AI backoff": "AI retry backoff",
+  "Rule ID": "Rule ID",
+  "Trace details": "Mga detalye ng trace",
+  "Analysis record details": "Mga detalye ng tala ng pagsusuri",
+  "No trace linked to this record": "Walang trace na naka-link sa tala na ito",
+  "Filter": "Filter",
+  "Status is not an error": "Hindi error ang status",
+  "Trace ID": "Trace ID"
 }

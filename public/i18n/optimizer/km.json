@@ -429,5 +429,19 @@
   "Built-in": "ភ្ជាប់មកជាមួយ",
   "Cold start": "ចាប់ផ្តើមត្រជាក់",
   "AI": "AI",
-  "Clear this cooldown": "សម្អាតការត្រជាក់នេះ"
+  "Clear this cooldown": "សម្អាតការត្រជាក់នេះ",
+  "Rule updated": "បានធ្វើបច្ចុប្បន្នភាពច្បាប់",
+  "Duplicate (live)": "ស្ទួន (ផ្ទាល់)",
+  "AI failed": "AI បានបរាជ័យ",
+  "Invalid AI output": "លទ្ធផល AI មិនត្រឹមត្រូវ",
+  "Quota skipped": "បានរំលងកូតា",
+  "No model available": "មិនមានម៉ូដែលដែលអាចប្រើបាន",
+  "AI backoff": "ការពន្យារពេលព្យាយាម AI ឡើងវិញ",
+  "Rule ID": "ID ច្បាប់",
+  "Trace details": "ព័ត៌មានលម្អិតតាមដាន",
+  "Analysis record details": "ព័ត៌មានលម្អិតកំណត់ត្រាវិភាគ",
+  "No trace linked to this record": "មិនមានការតាមដានភ្ជាប់នឹងកំណត់ត្រានេះ",
+  "Filter": "តម្រង",
+  "Status is not an error": "ស្ថានភាពមិនមែនជាកំហុស",
+  "Trace ID": "ID តាមដាន"
 }
