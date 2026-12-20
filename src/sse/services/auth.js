@@ -1,7 +1,8 @@
 import { getProviderConnections, validateApiKey, updateProviderConnection, getSettings, getProxyPools, getProviderConnectionById } from "@/lib/localDb";
 import { resolveConnectionProxyConfig, pickProxyPoolId } from "@/lib/network/connectionProxy";
 import { formatRetryAfter, checkFallbackError, isModelLockActive, buildModelLockUpdate, getModelLockUntil, channelBlockRemainingMs, isNeedsReauthCooling, NEEDS_REAUTH_STATUS, MODEL_LOCK_ALL, MODEL_LOCK_PREFIX, extractQuotaResetMs } from "open-sse/services/accountFallback.js";
-import { MAX_RATE_LIMIT_COOLDOWN_MS, MAX_QUOTA_COOLDOWN_MS } from "open-sse/config/errorConfig.js";
+import { MAX_RATE_LIMIT_COOLDOWN_MS, MAX_QUOTA_COOLDOWN_MS, BURST_COOLDOWN_MS } from "open-sse/config/errorConfig.js";
+import { computeCooldownMs, getDefaultCooldownConfig, scopeKindForCategory } from "open-sse/services/errorRouter.js";
 import { resolveProviderId, FREE_PROVIDERS } from "@/shared/constants/providers.js";
 import { getUsageForProvider } from "open-sse/services/usage.js";
 import { extractEarliestPackageExpiry, extractDisplayPackageExpiry } from "open-sse/services/usage/expiryExtractor.js";
@@ -917,6 +918,52 @@ const PROVIDER_COOLDOWN_SIGNAL_PATTERN =
 // 供应商级硬剔除。上游明确给出的供应商级信号（并发上限/操作进行中）不受此限制。
 export const PROVIDER_COOLDOWN_FROM_ACCOUNT_MS = 30 * 60 * 1000;
 
+// 突发保护（斜率限流）判定：与引擎 errorRouter 的自动分类同一入口，避免规则漂移。
+function isBurstRateLimitFailure(status, errorText) {
+  // 归类为 burst_rate_limit 即为突发保护。
+  return autoClassifyError({ status, errorText })?.category === "burst_rate_limit";
+}
+
+/**
+ * 突发保护只写一本账：供应商级短冷却（8s 起，Retry-After 封顶 15s）。
+ * 与流内 200 burst 由 errorRouter 写的是同一条记录（同一个冷却表、同一套
+ * burst_rate_limit 参数），因此 HTTP 429 burst 与流内 burst 在面板上看到的是
+ * 同一个剩余时间。评审 P1-1 之前这里还会经 channelScope 在 channelBlocks 里
+ * 另记 60s/10min，同一次失败出现两套互相矛盾的时长。
+ * 冷却记录失败不影响主流程（fail-open）。
+ */
+async function recordBurstProviderCooldown({ provider, model, status, errorText }) {
+  try {
+    // 无供应商无法落账。
+    if (!provider) return null;
+    // 与 errorRouter 共用同一份类别参数。
+    const config = getDefaultCooldownConfig("burst_rate_limit");
+    // 计算基础冷却时长（无上游信号时即 8s）。
+    const computed = computeCooldownMs({ category: "burst_rate_limit", extracted: {}, config });
+    // 写入供应商级冷却记录。
+    return recordModelRateLimit(`${provider}/${model || "*"}`, {
+      enabled: true,
+      status: Number(status) || 429,
+      baseSeconds: config.baseSeconds,
+      maxSeconds: config.maxSeconds,
+      retryAfterMaxSeconds: config.retryAfterMaxSeconds,
+      backoffMultiplier: config.backoffMultiplier,
+      // 上游明确给了 Retry-After 时采信，但仍受 15s 封顶。
+      respectRetryAfter: true,
+      errorText,
+      // 供应商整体剔除：突发保护对同渠道所有账号都成立。
+      scope: "provider",
+      scopeKind: scopeKindForCategory("burst_rate_limit"),
+      // 账号层与组合层可能对同一次失败各记一次。
+      dedupeMs: 5000,
+      fallbackMs: computed.cooldownMs,
+    });
+  } catch {
+    // 冷却记录永远不能影响主流程。
+    return null;
+  }
+}
+
 // 该失败账号之外，同供应商每个账号的可用时间：lockUntilMs 为 0 表示当前就可用。
 // dormant 原因（停用/重新授权/每日赠送耗尽）与锁时长无关，等多久都不该放行。
 function siblingAvailabilityEntries(connections, failingConnectionId, model) {
@@ -1032,9 +1079,11 @@ async function recordProviderCooldown({ provider, connectionId, model, status, e
  * @param {string} errorText
  * @param {string|null} provider
  * @param {string|null} model - The specific model that triggered the error
- * @returns {{ shouldFallback: boolean, cooldownMs: number, channelScope: boolean }}
+ * @returns {{ shouldFallback: boolean, cooldownMs: number, channelScope: boolean, providerCooling?: boolean }}
  *   `channelScope: true` means the caller must NOT try sibling accounts — the
  *   error belongs to the channel, not to this account.
+ *   `providerCooling: true` 表示突发保护已写入供应商短冷却账本（8–15s 档），
+ *   调用方同样不得轮换 sibling，但**不要**再写 channelBlock（那会是第二本账）。
  * @param {object} [options] - `{ unattributed429?: boolean }`：#147 Google 伪
  *   429（WAF 身份识别类）标记。为真时本函数照常锁当前账号（裸 429 命中
  *   backoff 规则，channelScope 仍为 false），并在返回值里透传该标记——调用方
@@ -1100,6 +1149,27 @@ export async function markAccountUnavailable(connectionId, status, errorText, pr
   if (providerId) {
     // 写入同供应商其他账号的可用性。
     recordProviderAccountAvailability(providerId, siblingAvailabilityEntries(connections, connectionId, model));
+  }
+  // 突发保护（斜率限流）：只写供应商短冷却这一本账（8s 起、Retry-After 封顶 15s），
+  // 与流内 200 burst 由 errorRouter 写的是同一条记录。评审 P1-1 之前 burst 还带
+  // channelScope，会额外在 channelBlocks 里记 60s/10min，同一次失败出现两套时长；
+  // 这里不锁账号（burst 不是这个账号的额度/故障），也不再落 channelBlock。
+  if (shouldFallback && isBurstRateLimitFailure(status, errorText)) {
+    const burst = await recordBurstProviderCooldown({ provider: providerId, model, status, errorText });
+    // 连接上只留解释文案，不写 modelLock_*：sibling 账号不该被这次失败连坐。
+    const burstReason = typeof errorText === "string" ? errorText.slice(0, 500) : "Provider error";
+    await updateProviderConnection(connectionId, {
+      lastError: burstReason,
+      errorCode: status,
+      lastErrorAt: new Date().toISOString(),
+    });
+    // 冷却时长以实际落账为准，落账失败时回退到 8s 基础档。
+    const burstCooldownMs = Number(burst?.cooldownMs) > 0 ? Number(burst.cooldownMs) : BURST_COOLDOWN_MS;
+    log.warn("AUTH", `${providerId || provider} | burst protection cooling ${Math.round(burstCooldownMs / 1000)}s (provider ledger)`);
+    if (provider && status && burstReason) {
+      console.error(`❌ ${provider} [${status}]: ${burstReason}`);
+    }
+    return { shouldFallback: true, cooldownMs: burstCooldownMs, channelScope: false, providerCooling: true };
   }
   // 同步写入供应商级冷却；裸 429 单账号不会升级。
   await recordProviderCooldown({ provider: providerId, connectionId, model, status, errorText, cooldownMs, resetsAtMs, accountDisabled });
