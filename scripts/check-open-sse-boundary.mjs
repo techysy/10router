@@ -78,6 +78,12 @@ export const OPEN_SSE_WHITELIST = [
   "open-sse/translator/index.js",
   "open-sse/utils/idleRead.js",
   "open-sse/utils/ollamaTransform.js",
+  // 2026-12-20 用户签收（三项低风险流式修复）：客户端 SSE 响应头补反代缓冲声明
+  // （sseConstants.js 的 SSE_HEADERS_CORS）；断流诊断日志改走 log.line；TTFT
+  // keep-alive 5s→1s（streamHandler.js）。这三处只发生在引擎流式管道内部：首字节前
+  // 的静默窗口、下游 cancel() 时序和发给客户端的响应头都由引擎持有，宿主拿不到。
+  "open-sse/utils/sseConstants.js",
+  "open-sse/utils/streamHandler.js",
 ];
 
 const DEFAULT_BASE = "origin/main";
