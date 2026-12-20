@@ -164,6 +164,83 @@ function probeStatusMeta(status) {
   return { emoji: "?", tone: "text-text-muted", label: translate("Unknown"), severity: null };
 }
 
+// 卡片选中态统一：只保留弱边框和 ring，不再整卡变绿。
+const SELECTED_CARD_CLASS = "border-emerald-500/30 ring-1 ring-emerald-500/15";
+
+// 三处可选中卡片共用的键盘与 aria 语义。
+function selectionCardProps({ selected, disabled = false, onToggle, label }) {
+  return {
+    role: "checkbox",
+    "aria-checked": selected,
+    "aria-label": label,
+    "aria-disabled": disabled || undefined,
+    tabIndex: disabled ? -1 : 0,
+    onClick: disabled ? undefined : onToggle,
+    onKeyDown: disabled ? undefined : (event) => {
+      if (event.key !== " " && event.key !== "Enter") return;
+      event.preventDefault();
+      onToggle();
+    },
+  };
+}
+
+// 右上角背景水印大勾：低透明度、位于文字和分数下层，不占布局。
+function SelectionWatermark({ selected }) {
+  if (!selected) return null;
+  return (
+    <span
+      data-selection-watermark
+      aria-hidden="true"
+      className="pointer-events-none absolute -right-2 -top-3 z-0 select-none text-[64px] text-emerald-500/[0.22] dark:text-emerald-400/[0.25]"
+    >
+      <span className="material-symbols-outlined text-[64px] leading-none">check_circle</span>
+    </span>
+  );
+}
+
+// 探针延迟：默认展示完整毫秒数，可折叠为 ms 小胶囊；tooltip 与 aria-label 始终保留数值。
+function ProbeStatus({ healthy, latency, statusTitle, assessment, meta, severity, reason }) {
+  const [compact, setCompact] = useState(false);
+  const [hovered, setHovered] = useState(false);
+  if (healthy) {
+    if (latency == null) {
+      return <span aria-label={translate("Reachable")} title={statusTitle} className="inline-flex items-center gap-1 text-[10px] font-medium text-emerald-600 dark:text-emerald-400"><span aria-hidden="true" className="size-1.5 rounded-full bg-emerald-500" />{translate("Reachable")}</span>;
+    }
+    const collapsed = compact && !hovered;
+    return (
+      <button
+        type="button"
+        data-probe-latency
+        data-latency-compact={collapsed || undefined}
+        aria-label={`${latency} ms`}
+        title={statusTitle || `${latency} ms`}
+        onClick={(event) => {
+          event.preventDefault();
+          event.stopPropagation();
+          setCompact((current) => !current);
+        }}
+        onMouseEnter={() => setHovered(true)}
+        onMouseLeave={() => setHovered(false)}
+        className={`inline-flex items-center gap-1 text-[10px] font-medium text-emerald-600 dark:text-emerald-400 ${collapsed ? "rounded-full bg-surface-2 px-1.5 py-0.5" : ""}`}
+      >
+        <span aria-hidden="true" className="size-1.5 rounded-full bg-emerald-500" />
+        <span className="tabular-nums">{collapsed ? "ms" : `${latency} ms`}</span>
+      </button>
+    );
+  }
+  if (!assessment) {
+    return <span title={statusTitle} className="inline-flex items-center gap-1 rounded-full bg-surface-2 px-1.5 py-0.5 text-[10px] text-text-muted"><span aria-hidden="true">{meta.emoji}</span>{meta.label}</span>;
+  }
+  return (
+    <span title={statusTitle} className={`inline-flex max-w-[7rem] items-center gap-1 rounded-full px-1.5 py-0.5 text-[10px] font-medium ${severity === "error" ? "bg-red-500/10 text-red-600 dark:text-red-400" : "bg-amber-500/10 text-amber-600 dark:text-amber-400"}`}>
+      <span aria-hidden="true">{meta.emoji}</span>
+      <span className="shrink-0">{meta.label}</span>
+      {latency != null ? <span className="shrink-0 tabular-nums">{latency} ms</span> : null}
+      {reason ? <span className="truncate opacity-80">{reason}</span> : null}
+    </span>
+  );
+}
+
 // 繁忙度徽标：冷却中或高档繁忙用红色，中档用琥珀色，低档空闲用绿色。
 function busynessBadgeMeta(busyness) {
   // 无数据返回 null。
@@ -183,6 +260,7 @@ const BUSY_DOT_COLOR = {
   red: "bg-red-500 shadow-[0_0_0_2px_rgba(239,68,68,0.25)]",
   amber: "bg-amber-500 shadow-[0_0_0_2px_rgba(245,158,11,0.25)]",
   green: "bg-emerald-500 shadow-[0_0_0_2px_rgba(16,185,129,0.25)]",
+  neutral: "bg-text-muted/35 shadow-[0_0_0_2px_rgba(148,163,184,0.18)]",
 };
 
 // 卡片右上角的繁忙度圆点指示器：不占空间，hover 显示完整 tooltip。
@@ -2175,44 +2253,45 @@ export default function ModelToolsClient() {
                   ? translateTemplate("Probe status: {status}; reason: {reason}", { status: meta.label, reason })
                   : `${meta.label}${latency != null ? ` · ${latency} ms` : ""}`;
                 return (
-                  <label
+                  <div
                     key={model.id}
                     data-probe-model={model.id}
                     data-probe-severity={severity || undefined}
-                    className={`relative flex min-w-0 cursor-pointer flex-col overflow-hidden rounded-xl border bg-gradient-to-br from-surface via-surface to-surface-2/30 p-3 text-[11px] shadow-sm transition ${locked ? "cursor-not-allowed border-border opacity-70" : evaluating ? "border-brand-500/60 ring-1 ring-brand-500/20" : checked ? "border-brand-500/45 ring-1 ring-brand-500/15" : "border-border hover:-translate-y-px hover:border-text-muted/40 hover:shadow-md"}`}
+                    data-probe-selected={checked || undefined}
+                    {...selectionCardProps({
+                      selected: checked,
+                      disabled: locked,
+                      label: `${translate("Select")} ${leaf}`,
+                      onToggle: () => setSelectedModels((current) => (checked
+                        ? current.filter((id) => id !== model.id)
+                        : [...new Set([...current, model.id])])),
+                    })}
+                    className={`relative flex min-w-0 cursor-pointer flex-col rounded-xl border bg-gradient-to-br from-surface via-surface to-surface-2/30 p-3 text-[11px] shadow-sm transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-500/40 ${locked ? "cursor-not-allowed border-border opacity-70" : evaluating ? "border-brand-500/60 ring-1 ring-brand-500/20" : checked ? SELECTED_CARD_CLASS : "border-border hover:-translate-y-px hover:border-text-muted/40 hover:shadow-md"}`}
                     title={locked ? translate("Manually disabled or not routable; the probe cannot run") : model.id}
                   >
-                    {/* 授权勾做成右上角贴边绿色背景，作为卡片层次的一部分。 */}
-                    {model.authorized ? (
-                      <span
-                        data-probe-authorized
-                        role="img"
-                        aria-label={translate("Authorized")}
-                        title={translate("Authorized")}
-                        className="pointer-events-none absolute -right-2 -top-2 flex size-12 items-end justify-start rounded-bl-[18px] bg-emerald-500/[0.13] pb-1 pl-2 text-[18px] font-bold leading-none text-emerald-600/70 dark:text-emerald-400/70"
-                      >
-                        ✓
-                      </span>
-                    ) : null}
+                    <SelectionWatermark selected={checked} />
                     {/* 异常态只在左侧加细竖条，整卡保持中性底色。 */}
-                    {severity ? <span data-probe-severity-bar aria-hidden="true" className={`absolute inset-y-2 left-0 w-0.5 rounded-full ${severity === "error" ? "bg-red-500/70" : "bg-amber-500/70"}`} /> : null}
-                    <span className="relative flex min-w-0 items-start gap-2 pr-7">
-                      <input
-                        type="checkbox"
-                        className="mt-0.5 size-3.5 shrink-0 accent-brand-500"
-                        checked={checked}
-                        disabled={locked}
-                        onChange={(event) => setSelectedModels((current) => event.target.checked
-                          ? [...new Set([...current, model.id])]
-                          : current.filter((id) => id !== model.id))}
-                      />
-                      <span className="line-clamp-3 min-w-0 flex-1 whitespace-normal break-words font-medium leading-4 text-text-main" title={model.id}>{leaf}</span>
+                    {severity ? <span data-probe-severity-bar aria-hidden="true" className={`absolute inset-y-2 left-0 z-10 w-0.5 rounded-full ${severity === "error" ? "bg-red-500/70" : "bg-amber-500/70"}`} /> : null}
+                    <span className="relative z-10 flex min-w-0 items-start gap-2">
+                      <span className="line-clamp-3 min-w-0 flex-1 whitespace-normal break-words pr-8 font-medium leading-4 text-text-main" title={model.id}>{leaf}</span>
                       {evaluating ? <span className="mt-0.5 inline-flex shrink-0 items-center gap-1 text-[10px] font-medium text-brand-500"><span className="size-1.5 animate-pulse rounded-full bg-brand-500" />{translate("Evaluating")}</span> : null}
+                      <span className="ml-auto shrink-0 text-right">
+                        <ProbeStatus
+                          healthy={healthy}
+                          latency={latency}
+                          statusTitle={statusTitle}
+                          assessment={assessment}
+                          meta={meta}
+                          severity={severity}
+                          reason={reason}
+                        />
+                      </span>
                     </span>
-                    <span className="relative mt-2 flex items-end gap-2 border-t border-border-subtle/60 pt-2">
+                    <span className="relative z-10 mt-2 flex items-end gap-2 border-t border-border-subtle/60 pt-2">
                       <span className="flex min-w-0 flex-1 flex-wrap items-center gap-1.5 text-[10px]">
                         <button
                           type="button"
+                          data-probe-score
                           title={translate("Composite score; click to edit composite, vision and audio")}
                           aria-label={`${translate(tier.label)}: ${scoreMissing ? translate("No score") : scoreText}`}
                           className={`inline-flex shrink-0 items-center gap-0.5 rounded border px-1 py-0.5 font-medium tabular-nums hover:ring-1 hover:ring-brand-500/50 ${tier.className}`}
@@ -2239,6 +2318,7 @@ export default function ModelToolsClient() {
                             placeholder={sortDefault}
                             value={sortValueInput}
                             disabled={model.notRoutable}
+                            onClick={(event) => event.stopPropagation()}
                             onChange={(event) => {
                               event.stopPropagation();
                               updateModelSortValue(model.id, event.target.value);
@@ -2248,30 +2328,10 @@ export default function ModelToolsClient() {
                         </span>
                       </span>
                       {busyMeta ? (
-                        <span className="ml-auto shrink-0" title={busynessTooltip(model.busyness)}>
+                        <span data-busy-dot className="relative z-20 ml-auto shrink-0" title={busynessTooltip(model.busyness)}>
                           <BusyDot tone={busyMeta.tone} title={busynessTooltip(model.busyness)} />
                         </span>
                       ) : null}
-                      <span className="shrink-0 text-right">
-                        {healthy ? (
-                          // 正常态极简：绿点 + 延迟，不重复“可达”。
-                          <span aria-label={translate("Reachable")} title={statusTitle} className="inline-flex items-center gap-1 text-[10px] font-medium text-emerald-600 dark:text-emerald-400">
-                            <span aria-hidden="true" className="size-1.5 rounded-full bg-emerald-500" />
-                            <span className="tabular-nums">{latency != null ? `${latency} ms` : translate("Reachable")}</span>
-                          </span>
-                        ) : !assessment ? (
-                          <span title={statusTitle} className="inline-flex items-center gap-1 rounded-full bg-surface-2 px-1.5 py-0.5 text-[10px] text-text-muted">
-                            <span aria-hidden="true">{meta.emoji}</span>{meta.label}
-                          </span>
-                        ) : (
-                          <span title={statusTitle} className={`inline-flex max-w-[7rem] items-center gap-1 rounded-full px-1.5 py-0.5 text-[10px] font-medium ${severity === "error" ? "bg-red-500/10 text-red-600 dark:text-red-400" : "bg-amber-500/10 text-amber-600 dark:text-amber-400"}`}>
-                            <span aria-hidden="true">{meta.emoji}</span>
-                            <span className="shrink-0">{meta.label}</span>
-                            {latency != null ? <span className="shrink-0 tabular-nums">{latency} ms</span> : null}
-                            {reason ? <span className="truncate opacity-80">{reason}</span> : null}
-                          </span>
-                        )}
-                      </span>
                       {model.notRoutable ? null : (
                         // 常驻低对比按钮：触屏没有 hover，不使用 hover-only 显示。
                         <button
@@ -2288,7 +2348,7 @@ export default function ModelToolsClient() {
                         </button>
                       )}
                     </span>
-                  </label>
+                  </div>
                 );
               }}
             />
@@ -2564,12 +2624,23 @@ export default function ModelToolsClient() {
                     const capabilityScore = reason.score ?? DEFAULT_SORT_VALUE;
                     const sortValue = Math.round(resolveSortValue(reason));
                     return (
-                      <div key={reason.model} data-preview-model={reason.model} className={`relative rounded-lg border p-2 text-[11px] text-text-main transition ${selected ? "border-emerald-500/60 bg-emerald-500/[0.06] shadow-sm ring-1 ring-emerald-500/25" : "border-border bg-surface hover:border-brand-500/40 hover:shadow-sm"}`}>
+                      <div
+                        key={reason.model}
+                        data-preview-model={reason.model}
+                        data-preview-selected={selected || undefined}
+                        {...selectionCardProps({
+                          selected,
+                          label: `${translate("Select")} ${leaf}`,
+                          onToggle: () => togglePreviewModel(reason.model),
+                        })}
+                        className={`relative rounded-lg border p-2 text-[11px] text-text-main transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-500/40 ${selected ? SELECTED_CARD_CLASS : "border-border bg-surface hover:border-brand-500/40 hover:shadow-sm"}`}
+                      >
+                        <SelectionWatermark selected={selected} />
                         {(() => {
                           const busyMeta = busynessBadgeMeta(reason.busyness);
-                          return busyMeta ? <span className="pointer-events-none absolute top-0.5 right-1 z-10"><BusyDot tone={busyMeta.tone} title={busynessTooltip(reason.busyness)} /></span> : null;
+                          return busyMeta ? <span data-busy-dot className="pointer-events-none absolute top-0.5 right-1 z-20"><BusyDot tone={selected ? busyMeta.tone : "neutral"} title={busynessTooltip(reason.busyness)} /></span> : null;
                         })()}
-                        <div className="flex items-center gap-2">
+                        <div className="relative z-10 flex items-center gap-2">
                           <input
                             type="number"
                             min="0"
@@ -2577,7 +2648,9 @@ export default function ModelToolsClient() {
                             aria-label={translate("Sort value")}
                             title={translate("Sort value (ascending; smaller numbers rank first; ties keep the original order)")}
                             value={previewSortValues[reason.model] ?? sortValue}
+                            onClick={(event) => event.stopPropagation()}
                             onChange={(event) => {
+                              event.stopPropagation();
                               const raw = event.target.value;
                               setPreviewSortValues((current) => {
                                 const next = { ...current };
@@ -2588,12 +2661,10 @@ export default function ModelToolsClient() {
                             }}
                             className="h-6 w-10 shrink-0 rounded border border-border bg-surface px-1 text-center text-[10px] tabular-nums text-text-main"
                           />
-                          <input type="checkbox" className="size-3.5 shrink-0 accent-emerald-600" checked={selected} onChange={() => togglePreviewModel(reason.model)} />
                           <span className="min-w-0 flex-1">
                             <span className="flex items-center gap-1.5">
                               <span className="truncate font-medium" title={reason.model}>{leaf}</span>
                               <Badge tone={capabilityScore >= 80 ? "green" : capabilityScore >= 60 ? "brand" : "amber"}>{translate("Score")} {Math.round(capabilityScore)}</Badge>
-                              <Badge tone={selected ? "green" : "neutral"}>{selected ? translate("Included") : translate("Not included")}</Badge>
                               {reason.rateLimited ? <Badge tone="amber">{translate("Rate limited")}</Badge> : null}
                               {reason.unscored ? <Badge tone="neutral">{translate("No score")}</Badge> : null}
                             </span>
@@ -2853,16 +2924,23 @@ function AdapterDefaultsPanel({ capability, models, selected, onChange, onEditSc
           // 探针非通过状态提示。
           const probeMeta = candidate.probeStatus && String(candidate.probeStatus).toLowerCase() !== "pass" ? probeStatusMeta(candidate.probeStatus) : null;
           return (
-            <label
+            <div
               key={candidate.id}
               data-adapter-model={candidate.id}
               data-adapter-disabled={candidate.unreachable || undefined}
-              className={`relative flex items-center gap-2 overflow-hidden rounded-lg border px-2 py-1.5 text-[11px] transition ${candidate.unreachable ? "cursor-not-allowed border-dashed border-border bg-surface-2/40 opacity-70" : "cursor-pointer " + (checked ? "border-emerald-500/60 bg-emerald-500/[0.07] shadow-sm ring-1 ring-emerald-500/25" : "border-border bg-surface hover:border-brand-500/40 hover:shadow-sm")}`}
+              data-adapter-selected={checked || undefined}
+              {...selectionCardProps({
+                selected: checked,
+                disabled: candidate.unreachable,
+                label: `${translate("Select")} ${leaf}`,
+                onToggle: () => toggle(candidate.id),
+              })}
+              className={`relative flex items-center gap-2 rounded-lg border px-2 py-1.5 text-[11px] transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-500/40 ${candidate.unreachable ? "cursor-not-allowed border-dashed border-border bg-surface-2/40 opacity-70" : "cursor-pointer " + (checked ? SELECTED_CARD_CLASS : "border-border bg-surface hover:border-brand-500/40 hover:shadow-sm")}`}
             >
+              <SelectionWatermark selected={checked && !candidate.unreachable} />
               {candidate.unreachable ? <span aria-hidden="true" className="absolute inset-y-1.5 left-0 w-0.5 rounded-full bg-border" /> : null}
-              {busyMeta ? <span className="pointer-events-none absolute top-0.5 right-1 z-10"><BusyDot tone={busyMeta.tone} title={busynessTooltip(candidate.busyness)} /></span> : null}
-              <input type="checkbox" className="size-3.5 shrink-0 accent-emerald-600" checked={checked} disabled={candidate.unreachable} onChange={() => toggle(candidate.id)} />
-              <span className="min-w-0 flex-1">
+              {busyMeta ? <span data-busy-dot className="pointer-events-none absolute top-0.5 right-1 z-20"><BusyDot tone={busyMeta.tone} title={busynessTooltip(candidate.busyness)} /></span> : null}
+              <span className="relative z-10 min-w-0 flex-1">
                 <span className="flex items-center gap-1.5">
                   <span className={`truncate font-medium ${candidate.unreachable ? "text-text-muted line-through" : "text-text-main"}`} title={candidate.unreachable ? translate("Probe confirmed unreachable; greyed out and not selectable") : candidate.id}>{leaf}</span>
                   {probeMeta ? <span className={`shrink-0 text-[10px] font-medium ${probeMeta.tone}`} title={candidate.probeError || ""}>{probeMeta.emoji} {probeMeta.label}</span> : null}
@@ -2870,7 +2948,7 @@ function AdapterDefaultsPanel({ capability, models, selected, onChange, onEditSc
                 </span>
                 <span className={`block truncate text-[10px] ${candidate.unreachable ? "text-text-muted/80" : "text-text-muted"}`} title={candidate.id}>{candidate.unreachable ? translate("Unreachable") : candidate.id}</span>
               </span>
-            </label>
+            </div>
           );
         }}
       />
