@@ -155,6 +155,28 @@ describe("model tools panel", () => {
     expect(buttonByText("按分数生成组合日志")).toBeTruthy();
   });
 
+  it("探针卡片排序控件在右上、禁用按钮在右下，不与模型名挤在一行", async () => {
+    await renderPanel();
+    // 每张探针卡片都带模型 ID，便于定位具体行内布局。
+    const card = container.querySelector('[data-probe-model="p/a"]');
+    expect(card).toBeTruthy();
+    // 卡片改为顶部对齐，名称区可以独立截断。
+    expect(card.className).toContain("items-start");
+    // 右侧控件是纵向排列并撑满卡片高度，排序在上、禁用在下。
+    const controls = card.querySelector("[data-probe-controls]");
+    expect(controls).toBeTruthy();
+    expect(controls.className).toContain("flex-col");
+    expect(controls.className).toContain("items-end");
+    expect(controls.className).toContain("self-stretch");
+    const sortInput = controls.querySelector('input[type="number"]');
+    const disableButton = controls.querySelector("[data-probe-disable]");
+    expect(sortInput).toBeTruthy();
+    expect(disableButton).toBeTruthy();
+    // 排序控件在禁用按钮之前出现，且禁用按钮靠右下。
+    expect(sortInput.compareDocumentPosition(disableButton) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(controls.lastElementChild).toBe(disableButton);
+  });
+
   it("后台探测进行中显示当前供应商/模型与进度", async () => {
     // 恢复一个正在运行的后台任务，进度里带当前模型与供应商。
     data.runtime = { evaluationRunId: "e1" };

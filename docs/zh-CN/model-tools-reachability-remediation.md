@@ -39,3 +39,20 @@
 - `optimizer-evaluation-tasks.test.js`：挂起请求期间必须出现 `currentModel/currentProvider`，
   收尾后清空。
 - `model-tools-panel.test.js`：恢复运行中任务时页面显示“当前模型：p · a”和“进度 3/9”。
+## 3. 探针卡片行内布局
+
+**根因**
+- 卡片是单行 `flex items-center`：名称、Sort、禁用按钮横向争抢宽度，窄列下模型名被截得过短，
+  控件垂直居中而不是贴右上/右下。
+
+**修法（按截图）**
+- 卡片改为顶部对齐；右侧控件独立成一列 `flex flex-col items-end justify-between self-stretch`：
+  - 排序控件（含繁忙圆点）固定在右上；
+  - 禁用/启用按钮固定在右下；
+  - 名称区 `min-w-0 flex-1` 独立截断，不再与控件互相挤压。
+- 繁忙圆点从绝对定位移入右上控件行，避免与 Sort 重叠；排序输入宽度从 `w-12` 收到 `w-10`。
+- 保留 `data-probe-model` / `data-probe-controls` / `data-probe-disable` 供测试定位。
+
+**测试**
+- `model-tools-panel.test.js` 断言卡片 `items-start`、控件列纵向/右对齐/撑满高度、
+  排序在禁用之前且禁用是控件列最后一个元素。

@@ -2138,13 +2138,13 @@ export default function ModelToolsClient() {
                 return (
                   <label
                     key={model.id}
-                    className={`relative flex items-center gap-2 rounded-lg border px-2 py-1.5 text-[11px] transition ${locked ? "cursor-not-allowed border-border-subtle bg-surface-2/40 opacity-50" : "cursor-pointer " + (evaluating ? "border-brand-500 bg-brand-500/10 ring-1 ring-brand-500/40" : checked ? "border-brand-500/40 bg-brand-500/5" : "border-border-subtle bg-surface")}`}
+                    data-probe-model={model.id}
+                    className={`relative flex items-start gap-2 rounded-lg border px-2 py-1.5 text-[11px] transition ${locked ? "cursor-not-allowed border-border-subtle bg-surface-2/40 opacity-50" : "cursor-pointer " + (evaluating ? "border-brand-500 bg-brand-500/10 ring-1 ring-brand-500/40" : checked ? "border-brand-500/40 bg-brand-500/5" : "border-border-subtle bg-surface")}`}
                     title={locked ? translate("Manually disabled or not routable; the probe cannot run") : model.id}
                   >
-                    {busyMeta ? <span className="pointer-events-none absolute top-0.5 right-1 z-10"><BusyDot tone={busyMeta.tone} title={busynessTooltip(model.busyness)} /></span> : null}
                     <input
                       type="checkbox"
-                      className="size-3.5 shrink-0 accent-brand-500"
+                      className="mt-0.5 size-3.5 shrink-0 accent-brand-500"
                       checked={checked}
                       disabled={locked}
                       onChange={(event) => setSelectedModels((current) => event.target.checked
@@ -2165,30 +2165,36 @@ export default function ModelToolsClient() {
                         {model.assessment?.errorCategory ? <span className="break-all text-red-500">{model.assessment.errorCategory}</span> : null}
                       </span>
                     </span>
-                    {model.notRoutable ? null : (
-                      <span className="flex shrink-0 items-center gap-1">
-                        <span
-                          className="flex cursor-pointer items-center gap-1 text-[10px] text-text-muted"
-                          title={translate("Sort value (ascending; smaller numbers rank first); defaults to 100 minus the composite score")}
-                          onClick={(event) => event.stopPropagation()}
-                        >
-                          <span>{translate("Sort")}</span>
-                          <input
-                            type="number"
-                            min="0"
-                            step="1"
-                            aria-label={translate("Sort value")}
-                            placeholder={sortDefault}
-                            value={sortValueInput}
-                            onChange={(event) => {
-                              event.stopPropagation();
-                              updateModelSortValue(model.id, event.target.value);
-                            }}
-                            className="h-6 w-12 shrink-0 rounded border border-border bg-surface px-1 text-center text-[10px] tabular-nums text-text-main"
-                          />
-                        </span>
+                    <span data-probe-controls className="flex shrink-0 flex-col items-end justify-between gap-1 self-stretch">
+                      <span className="flex items-center gap-1">
+                        {busyMeta ? <BusyDot tone={busyMeta.tone} title={busynessTooltip(model.busyness)} /> : null}
+                        {model.notRoutable ? null : (
+                          <span
+                            className="flex items-center gap-1 text-[10px] text-text-muted"
+                            title={translate("Sort value (ascending; smaller numbers rank first); defaults to 100 minus the composite score")}
+                            onClick={(event) => event.stopPropagation()}
+                          >
+                            <span>{translate("Sort")}</span>
+                            <input
+                              type="number"
+                              min="0"
+                              step="1"
+                              aria-label={translate("Sort value")}
+                              placeholder={sortDefault}
+                              value={sortValueInput}
+                              onChange={(event) => {
+                                event.stopPropagation();
+                                updateModelSortValue(model.id, event.target.value);
+                              }}
+                              className="h-6 w-10 shrink-0 rounded border border-border bg-surface px-1 text-center text-[10px] tabular-nums text-text-main"
+                            />
+                          </span>
+                        )}
+                      </span>
+                      {model.notRoutable ? null : (
                         <button
                           type="button"
+                          data-probe-disable
                           className="shrink-0 rounded border border-border px-1.5 py-0.5 text-[10px] text-text-muted hover:border-brand-500/50 hover:text-text-main"
                           onClick={(event) => {
                             event.preventDefault();
@@ -2198,8 +2204,8 @@ export default function ModelToolsClient() {
                         >
                           {model.disabled ? translate("Enable") : translate("Disable")}
                         </button>
-                      </span>
-                    )}
+                      )}
+                    </span>
                   </label>
                 );
               }}
