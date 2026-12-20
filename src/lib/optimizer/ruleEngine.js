@@ -12,6 +12,33 @@ let snapshot = { rules: [], loadedAt: 0 };
 // 默认快照最大年龄（毫秒）。
 const SNAPSHOT_MAX_AGE_MS = 30 * 1000;
 
+// 计算 COOLDOWN_SET 日志里的实际到期时间。
+// 模型级冷却只写 modelUntil，顶层 expiresAt 会保留旧值（通常是 0），直接 new Date(0)
+// 会打印 1970-01-01T00:00:00.000Z；此时用 观测时间 + 本次冷却时长 得到真实到期时间。
+export function resolveCooldownExpiresAt(cooldown = {}, fallbackCooldownMs = 0) {
+  // 供应商级冷却直接取顶层字段。
+  const direct = Number(cooldown?.expiresAt);
+  if (Number.isFinite(direct) && direct > 0) return direct;
+  // 模型级冷却：观察时间 + 本次模型窗口时长。
+  const observedAt = Number(cooldown?.lastRateLimitAt);
+  const durationMs = Number(cooldown?.cooldownMs) || Number(fallbackCooldownMs) || 0;
+  if (Number.isFinite(observedAt) && observedAt > 0 && durationMs > 0) return observedAt + durationMs;
+  // 无法计算时返回 0，由调用方省略该字段而不是打印 1970。
+  return 0;
+}
+
+// 构造 COOLDOWN_SET 的统一日志字段，避免两处调用点再次写错到期时间。
+export function buildCooldownLogFields({ cooldown = null, decision = null } = {}) {
+  // 实际到期时间优先取记录，其次用决策时长兜底。
+  const expiresAtMs = resolveCooldownExpiresAt(cooldown, decision?.cooldownMs);
+  // 返回日志字段；无法计算时省略 expiresAt。
+  return {
+    cooldownMs: cooldown?.cooldownMs || decision?.cooldownMs,
+    source: cooldown?.source || decision?.reason,
+    expiresAt: expiresAtMs > 0 ? new Date(expiresAtMs).toISOString() : undefined,
+  };
+}
+
 // 强制刷新规则快照并写回缓存。
 export async function refreshRuleSnapshot(nowMs = Date.now()) {
   // 加载活跃错误规则。
@@ -173,9 +200,7 @@ export async function handleRuleEngineOutcome(payload = {}) {
           ruleId,
           category: autoDecision.category,
           action: autoDecision.action,
-          cooldownMs: result.cooldown.cooldownMs || autoDecision.cooldownMs,
-          source: result.cooldown.source || autoDecision.reason,
-          expiresAt: Number.isFinite(result.cooldown.expiresAt) ? new Date(result.cooldown.expiresAt).toISOString() : undefined,
+          ...buildCooldownLogFields({ cooldown: result.cooldown, decision: autoDecision }),
         }));
       }
     } else if (!result.failedOpen && (!result.matched || !result.rule)) {
@@ -236,9 +261,7 @@ export async function handleRuleEngineOutcome(payload = {}) {
           ruleId,
           category: decision.category,
           action: decision.action,
-          cooldownMs: result.cooldown.cooldownMs || decision.cooldownMs,
-          source: result.cooldown.source || decision.reason,
-          expiresAt: Number.isFinite(result.cooldown.expiresAt) ? new Date(result.cooldown.expiresAt).toISOString() : undefined,
+          ...buildCooldownLogFields({ cooldown: result.cooldown, decision }),
         }));
         // 记录规则最近一次实际冷却截止时间与作用域，供进程重启后按真实窗口恢复；
         // 不能用规则 TTL 代替冷却时长（P0-2），也不能把模型级冷却升级为供应商级（第三轮确认 1）。

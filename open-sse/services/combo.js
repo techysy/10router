@@ -22,6 +22,20 @@ import { CLAUDE_BLOCK, RESPONSES_ITEM } from "../translator/schema/blocks.js";
 // stripped). Must be prioritized. Soft (e.g. search) only degrades a feature.
 const HARD_CAPS = new Set(["vision", "pdf", "audioInput", "videoInput"]);
 
+// 只有这些类别的模型级决策允许同供应商其他模型继续尝试（模型配置态/传输类）。
+// 429 等账号/供应商级限流仍按既有供应商级阻断处理，避免放大上游压力。
+const MODEL_ONLY_BLOCK_CATEGORIES = new Set(["model_missing", "model_unavailable", "unsupported_model", "transport"]);
+
+// 判断一次规则决策是否需要阻断整个供应商。
+function blocksWholeProvider(decision) {
+  // 无决策不阻断。
+  if (!decision) return false;
+  // 供应商级决策整组阻断。
+  if (decision.scope !== "model") return true;
+  // 模型级决策仅对模型配置态/传输类放行兄弟模型。
+  return !MODEL_ONLY_BLOCK_CATEGORIES.has(decision.category);
+}
+
 // Tool outputs carry their own payload array: Claude's tool_result.content and
 // Responses' function_call_output.output / custom_tool_call_output.output.
 // Media nested there is still media the model is asked to read (issue #215).
@@ -730,7 +744,8 @@ export async function handleComboChat({ body, models, handleSingleModel, log, co
     const blocking = ruleResult?.decision && ["cooldown", "avoid", "exclude", "excludeAll", "pause"].includes(ruleResult.decision.action);
     // 需要阻断时记录供应商，避免本轮继续撞。
     if (blocking) {
-      ruleBlockedProviders.add(normalizeRateLimitProvider(modelStr));
+      // 模型配置态/传输类的模型级阻断只跳过该模型，不拉黑同供应商其他模型。
+      if (blocksWholeProvider(ruleResult.decision)) ruleBlockedProviders.add(normalizeRateLimitProvider(modelStr));
       // 日志标识规则或自动分类类别。
       const ruleLabel = ruleResult.decision.ruleId || (ruleResult.decision.autoClassified ? `auto:${ruleResult.decision.category || "classifier"}` : "unknown");
       log.warn("COMBO", `Model ${modelStr} blocked by rule ${ruleLabel} (${ruleResult.decision.action}, ${Math.round((ruleResult.decision.cooldownMs || 0) / 1000)}s)`);
@@ -978,9 +993,9 @@ export async function handleComboChat({ body, models, handleSingleModel, log, co
       // 判断规则是否要求阻断当前供应商。
       // matched=true 是规则模板命中；auto_classifier 兜底时 matched=false 但 decision.action=cooldown。
       const ruleBlocks = Boolean(ruleResult && ruleResult.decision && ["cooldown", "avoid", "exclude", "excludeAll", "pause"].includes(ruleResult.decision.action));
-      // 阻断时记录供应商，供本轮后续候选跳过。
+      // 阻断时记录供应商，供本轮后续候选跳过；模型配置态/传输类的模型级阻断只影响当前模型。
       if (ruleBlocks) {
-        ruleBlockedProviders.add(normalizeRateLimitProvider(modelStr));
+        if (blocksWholeProvider(ruleResult.decision)) ruleBlockedProviders.add(normalizeRateLimitProvider(modelStr));
         // 自动分类器兜底没有 ruleId，用 auto:<category> 标识以便日志区分于真实规则。
         const ruleLabel = ruleResult.decision.ruleId || (ruleResult.decision.autoClassified ? `auto:${ruleResult.decision.category || "classifier"}` : "unknown");
         log.warn("COMBO", `Model ${modelStr} blocked by rule ${ruleLabel} (${ruleResult.decision.action}, ${Math.round((ruleResult.decision.cooldownMs || 0) / 1000)}s)`);

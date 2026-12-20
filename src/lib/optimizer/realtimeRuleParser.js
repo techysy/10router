@@ -163,8 +163,8 @@ async function runParse(input, deps) {
       provider: normalized.providerCanonical,
       signature: normalized.signature,
       source: "template",
-      // 上游明确恢复时间优先，其余在写入层按类别封顶。
-      ttlMs: resolveRateLimitTtlMs(normalized, nowMs),
+      // 上游明确恢复时间优先；模板自带的有界 TTL（模型不可用类 avoid）优先于类别默认值。
+      ttlMs: Number(template.ttlMs) > 0 ? Number(template.ttlMs) : resolveRateLimitTtlMs(normalized, nowMs),
     }, { source: "template", now: new Date(nowMs).toISOString(), upsertRule: deps.upsertRule, refreshRuntime: deps.refreshRuntime });
     // 返回写入结果。
     return {

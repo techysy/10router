@@ -5,6 +5,12 @@
 export const RULE_TEMPLATES = Object.freeze([
   // 突发保护（斜率限流）：必须排在 short_rate_limit 之前，否则 RequestBurstTooFast 中的 rate 会被通用限流先吃掉。
   { templateId: "tpl-burst-rate-limit", category: "burst_rate_limit", action: "cooldown", status: [429], keywords: ["requestbursttoofast", "system protection triggered", "limit_burst_rate", "突发保护", "请求量激增", "burst too fast"], confidence: 0.95, extract: {} },
+  // 上游明确“该模型没有可用供应商”（ZhipuAI 400 实测文案）：模型与渠道配置不匹配，
+  // 属于模型级有界避让，必须排在通用 400/额度模板之前，禁止交给 AI 归纳。
+  { templateId: "tpl-model-no-provider", category: "unsupported_model", action: "avoid", status: [400], keywords: ["has no provider supported", "no provider supported", "没有可用的供应商", "无可用供应商"], confidence: 0.95, ttlMs: 15 * 60 * 1000, extract: {} },
+  // 模型被上游暂停/下线（“已暂停使用，恢复时间另行通知” / “paused until further notice”）：
+  // 是模型可用性而非额度耗尽，按模型不可用做有界避让，不能落进 quota_exhausted 的 24h 冷却。
+  { templateId: "tpl-model-paused", category: "model_unavailable", action: "avoid", status: [400, 404], keywords: ["已暂停使用", "paused until further notice", "is paused"], confidence: 0.95, ttlMs: 30 * 60 * 1000, extract: {} },
   // 中文/英文短时限流。
   { templateId: "tpl-short-rate-limit", category: "short_rate_limit", action: "cooldown", status: [429], keywords: ["too many requests", "rate limit", "rate_limit", "请求过于频繁", "服务繁忙", "模型服务当前繁忙", "限流"], confidence: 0.9, extract: { retryAfterFrom: "auto" } },
   // 排队限流（含 qoder 文案与 operation_in_progress）。
