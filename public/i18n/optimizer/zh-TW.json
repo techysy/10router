@@ -870,5 +870,19 @@
   "Built-in": "內建",
   "Cold start": "冷啟動",
   "AI": "AI",
-  "Clear this cooldown": "清除此冷卻"
+  "Clear this cooldown": "清除此冷卻",
+  "Rule updated": "規則已更新",
+  "Duplicate (live)": "重複（即時）",
+  "AI failed": "AI 分析失敗",
+  "Invalid AI output": "AI 輸出無效",
+  "Quota skipped": "額度不足跳過",
+  "No model available": "無可用模型",
+  "AI backoff": "AI 重試退避",
+  "Rule ID": "規則 ID",
+  "Trace details": "追蹤詳情",
+  "Analysis record details": "分析記錄詳情",
+  "No trace linked to this record": "此記錄未關聯追蹤",
+  "Filter": "篩選",
+  "Status is not an error": "狀態不是錯誤",
+  "Trace ID": "追蹤 ID"
 }

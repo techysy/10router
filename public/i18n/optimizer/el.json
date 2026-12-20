@@ -429,5 +429,19 @@
   "Built-in": "Ενσωματωμένο",
   "Cold start": "Ψυχρή εκκίνηση",
   "AI": "AI",
-  "Clear this cooldown": "Εκκαθάριση αυτής της ψύξης"
+  "Clear this cooldown": "Εκκαθάριση αυτής της ψύξης",
+  "Rule updated": "Ο κανόνας ενημερώθηκε",
+  "Duplicate (live)": "Διπλότυπο (ζωντανά)",
+  "AI failed": "Αποτυχία AI",
+  "Invalid AI output": "Μη έγκυρη έξοδος AI",
+  "Quota skipped": "Το όριο παραλείφθηκε",
+  "No model available": "Δεν υπάρχει διαθέσιμο μοντέλο",
+  "AI backoff": "Καθυστέρηση επανάληψης AI",
+  "Rule ID": "ID κανόνα",
+  "Trace details": "Λεπτομέρειες ιχνηλάτησης",
+  "Analysis record details": "Λεπτομέρειες εγγραφής ανάλυσης",
+  "No trace linked to this record": "Δεν υπάρχει ιχνηλάτηση για αυτή την εγγραφή",
+  "Filter": "Φίλτρο",
+  "Status is not an error": "Η κατάσταση δεν είναι σφάλμα",
+  "Trace ID": "ID ιχνηλάτησης"
 }

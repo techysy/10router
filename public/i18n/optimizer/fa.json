@@ -429,5 +429,19 @@
   "Built-in": "داخلی",
   "Cold start": "شروع سرد",
   "AI": "هوش مصنوعی",
-  "Clear this cooldown": "پاک کردن این خنک‌سازی"
+  "Clear this cooldown": "پاک کردن این خنک‌سازی",
+  "Rule updated": "قانون به‌روزرسانی شد",
+  "Duplicate (live)": "تکراری (زنده)",
+  "AI failed": "هوش مصنوعی ناموفق بود",
+  "Invalid AI output": "خروجی هوش مصنوعی نامعتبر است",
+  "Quota skipped": "سهمیه نادیده گرفته شد",
+  "No model available": "مدلی در دسترس نیست",
+  "AI backoff": "تأخیر تلاش مجدد هوش مصنوعی",
+  "Rule ID": "شناسه قانون",
+  "Trace details": "جزئیات ردیابی",
+  "Analysis record details": "جزئیات رکورد تحلیل",
+  "No trace linked to this record": "هیچ ردیابی‌ای به این رکورد پیوند ندارد",
+  "Filter": "فیلتر",
+  "Status is not an error": "وضعیت خطا نیست",
+  "Trace ID": "شناسه ردیابی"
 }

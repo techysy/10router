@@ -429,5 +429,19 @@
   "Built-in": "अंतर्निहित",
   "Cold start": "कोल्ड स्टार्ट",
   "AI": "AI",
-  "Clear this cooldown": "यह कूलिंग साफ़ करें"
+  "Clear this cooldown": "यह कूलिंग साफ़ करें",
+  "Rule updated": "नियम अपडेट किया गया",
+  "Duplicate (live)": "डुप्लिकेट (लाइव)",
+  "AI failed": "AI विफल",
+  "Invalid AI output": "अमान्य AI आउटपुट",
+  "Quota skipped": "कोटा छोड़ा गया",
+  "No model available": "कोई मॉडल उपलब्ध नहीं",
+  "AI backoff": "AI पुनः प्रयास बैकऑफ़",
+  "Rule ID": "नियम ID",
+  "Trace details": "ट्रेस विवरण",
+  "Analysis record details": "विश्लेषण रिकॉर्ड विवरण",
+  "No trace linked to this record": "इस रिकॉर्ड से कोई ट्रेस जुड़ा नहीं है",
+  "Filter": "फ़िल्टर",
+  "Status is not an error": "स्थिति त्रुटि नहीं है",
+  "Trace ID": "ट्रेस ID"
 }

@@ -429,5 +429,19 @@
   "Built-in": "Вбудований",
   "Cold start": "Холодний старт",
   "AI": "ШІ",
-  "Clear this cooldown": "Очистити це охолодження"
+  "Clear this cooldown": "Очистити це охолодження",
+  "Rule updated": "Правило оновлено",
+  "Duplicate (live)": "Дублікат (у реальному часі)",
+  "AI failed": "Помилка ШІ",
+  "Invalid AI output": "Неприпустимий вивід ШІ",
+  "Quota skipped": "Квоту пропущено",
+  "No model available": "Немає доступної моделі",
+  "AI backoff": "Затримка повтору ШІ",
+  "Rule ID": "ID правила",
+  "Trace details": "Деталі трасування",
+  "Analysis record details": "Деталі запису аналізу",
+  "No trace linked to this record": "З цим записом не пов’язано трасування",
+  "Filter": "Фільтр",
+  "Status is not an error": "Статус не є помилкою",
+  "Trace ID": "ID трасування"
 }

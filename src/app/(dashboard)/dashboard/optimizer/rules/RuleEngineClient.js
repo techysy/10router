@@ -1,7 +1,7 @@
 "use client";
 
 // 规则引擎面板：规则列表/详情/归档 + 审计、请求追踪与分析记录。
-import { Fragment, useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import Button from "@/shared/components/Button";
 import Badge from "@/shared/components/Badge";
 import Modal, { ConfirmModal } from "@/shared/components/Modal";
@@ -142,6 +142,41 @@ const SOURCE_LABELS = {
   ai: "AI",
 };
 
+// 分析阶段翻译词典：后端 stage 是机器码，界面只展示本地化文案。
+const STAGE_LABELS = {
+  ai: "AI",
+  template: "Template",
+  rules: "Rules",
+  rule: "Rules",
+  filter: "Filter",
+  history: "History",
+  realtime: "Realtime",
+  manual: "Manual",
+  cold_start: "Cold start",
+};
+
+// 常见分析原因枚举；其余自由文本原样保留，机器码回退“未知”。
+const REASON_LABELS = {
+  status_not_error: "Status is not an error",
+};
+
+// 分析结果翻译词典：覆盖记录接口返回的全部 result 枚举。
+const RESULT_LABELS = {
+  rule_created: "Rule created",
+  rule_updated: "Rule updated",
+  skipped_existing_rule: "Skipped: existing rule",
+  skipped_not_error: "Not an error",
+  skipped_duplicate: "Duplicate",
+  skipped_duplicate_live: "Duplicate (live)",
+  skipped_out_of_scope: "Out of scope",
+  error: "Failed",
+  ai_failed: "AI failed",
+  invalid_ai_output: "Invalid AI output",
+  skipped_quota: "Quota skipped",
+  skipped_no_model: "No model available",
+  skipped_ai_backoff: "AI backoff",
+};
+
 // 取类别显示名：未知类别统一显示“未知”，不暴露后端枚举。
 function categoryLabel(category) {
   if (!category) return "-";
@@ -158,6 +193,25 @@ function actionLabel(action) {
 function sourceLabel(source) {
   if (!source) return "-";
   return translate(SOURCE_LABELS[source] || "Unknown");
+}
+
+// 取阶段显示名；未知阶段不暴露原始机器码。
+function stageLabel(stage) {
+  if (!stage) return "-";
+  return translate(STAGE_LABELS[stage] || "Unknown");
+}
+
+// 取分析结果显示名；未知结果统一显示“未知”。
+function resultLabel(result) {
+  if (!result) return "-";
+  return translate(RESULT_LABELS[result] || "Unknown");
+}
+
+// 取分析原因显示名：已知枚举走词条，自由文本保留，未知机器码显示“未知”。
+function reasonLabel(reason) {
+  if (!reason) return "-";
+  if (REASON_LABELS[reason]) return translate(REASON_LABELS[reason]);
+  return /^[a-z0-9_]+$/.test(reason) ? translate("Unknown") : reason;
 }
 
 // 状态徽标组件；未知状态不直接显示原始枚举。
@@ -178,6 +232,35 @@ function UnrecognizedValue() {
 // 统一的页签内容容器。
 function Panel({ children }) {
   return <section className="rounded-2xl border border-border bg-surface p-4 shadow-sm sm:p-5">{children}</section>;
+}
+
+// 追踪时间线：错误事件与日志按时间合并后的竖排列表。
+function TraceTimeline({ items, loading }) {
+  if (loading) return <div className="mt-2 text-[11px] text-text-muted">{translate("Loading…")}</div>;
+  if (!items.length) return <div className="mt-2 text-[11px] text-text-muted">{translate("No error events or log lines for this traceId")}</div>;
+  return (
+    <ol className="mt-3 max-h-[360px] space-y-3 overflow-y-auto border-l border-border pl-4 custom-scrollbar">
+      {items.map((item, index) => (
+        <li key={`${item.kind}-${index}`} className="relative">
+          <span className={`absolute -left-[21px] top-2 size-2 rounded-full ${item.kind === "event" ? "bg-red-500" : "bg-brand-500"}`} />
+          <div className="flex flex-wrap items-center gap-2 text-[11px]">
+            <Badge variant={item.kind === "event" ? "error" : "default"} size="xs">{item.kind === "event" ? translate("Error event") : translate("Log")}</Badge>
+            <span className="text-text-muted">{item.time || "-"}</span>
+            {item.kind === "event" ? (
+              <>
+                <span className="text-text-main">{item.event.provider || "-"} / {item.event.model || "-"}</span>
+                <span className="text-text-muted">{item.event.statusCode ?? "-"}</span>
+                <span className="font-mono text-text-muted">{item.event.signature || "-"}</span>
+              </>
+            ) : item.log.prefix ? <span className="text-brand">[{item.log.prefix}]</span> : null}
+          </div>
+          <div className="mt-1 break-all font-mono text-[11px] text-text-main">
+            {item.kind === "event" ? (item.event.category || item.event.matchedRuleId || translate("Error event")) : item.log.raw}
+          </div>
+        </li>
+      ))}
+    </ol>
+  );
 }
 
 // 规则详情摘要格。
@@ -295,8 +378,9 @@ export default function RuleEngineClient({ initialTraceId = "" } = {}) {
   const [recentTraces, setRecentTraces] = useState([]);
   // 最近请求加载状态。
   const [loadingTraces, setLoadingTraces] = useState(false);
-  // 展开查看明细的最近请求 id。
-  const [expandedTraceId, setExpandedTraceId] = useState(null);
+  // 请求追踪详情弹窗：选中的请求摘要与开关。
+  const [traceDetailTrace, setTraceDetailTrace] = useState(null);
+  const [traceDetailOpen, setTraceDetailOpen] = useState(false);
   // 复制反馈。
   const { copied, copy } = useCopyToClipboard();
 
@@ -309,8 +393,8 @@ export default function RuleEngineClient({ initialTraceId = "" } = {}) {
   const [resultGroup, setResultGroup] = useState("");
   // 默认隐藏非错误日志，避免正常请求淹没分析结果。
   const [hideNonError, setHideNonError] = useState(true);
-  // 展开查看尝试明细的分析记录 id。
-  const [expandedRecordId, setExpandedRecordId] = useState(null);
+  // 分析记录详情弹窗：选中记录，弹窗内同时展示详情与时间线。
+  const [recordDetail, setRecordDetail] = useState(null);
   const [loadingRecords, setLoadingRecords] = useState(false);
   // 加载更多进行中。
   const [loadingMore, setLoadingMore] = useState(false);
@@ -714,8 +798,8 @@ export default function RuleEngineClient({ initialTraceId = "" } = {}) {
       .finally(() => setClearingRules(false));
   };
 
-  // 按 traceId 查询时间线（错误事件 + 相关日志行）。
-  const loadTraceById = (traceId) => {
+  // 按 traceId 查询时间线（错误事件 + 相关日志行）；openDetail 为真时直接打开追踪详情弹窗。
+  const loadTraceById = (traceId, { openDetail = false } = {}) => {
     const id = String(traceId || "").trim();
     if (!id) {
       setMessage(translate("traceId is required"));
@@ -726,15 +810,20 @@ export default function RuleEngineClient({ initialTraceId = "" } = {}) {
     fetch(`/api/optimizer/rules/trace?traceId=${encodeURIComponent(id)}`)
       .then((response) => response.json().then((data) => ({ ok: response.ok, data })))
       .then(({ ok, data }) => {
-        if (ok && data.ok) setTraceData(data);
-        else setMessage(data.error || translate("Failed to load trace timeline"));
+        if (ok && data.ok) {
+          setTraceData(data);
+          if (openDetail) setTraceDetailOpen(true);
+        } else setMessage(data.error || translate("Failed to load trace timeline"));
       })
       .catch(() => setMessage(translate("Failed to load trace timeline")))
       .finally(() => setLoadingTrace(false));
   };
 
   // 手动输入查询。
-  const loadTrace = () => loadTraceById(traceIdInput);
+  const loadTrace = () => {
+    setTraceDetailTrace(null);
+    loadTraceById(traceIdInput, { openDetail: true });
+  };
 
   // 最近请求列表：只读 prefilterTrace 进程内环形缓冲。
   const loadRecentTraces = useCallback(() => {
@@ -763,7 +852,8 @@ export default function RuleEngineClient({ initialTraceId = "" } = {}) {
     const timer = setTimeout(() => {
       setTab("trace");
       setTraceIdInput(initialTraceId);
-      loadTraceById(initialTraceId);
+      setTraceDetailTrace(null);
+      loadTraceById(initialTraceId, { openDetail: true });
     }, 0);
     return () => clearTimeout(timer);
   }, [initialTraceId]);
@@ -772,7 +862,36 @@ export default function RuleEngineClient({ initialTraceId = "" } = {}) {
   const openTrace = (traceId) => {
     setTab("trace");
     setTraceIdInput(traceId);
-    loadTraceById(traceId);
+    setTraceDetailTrace(null);
+    loadTraceById(traceId, { openDetail: true });
+  };
+
+  // 打开某条最近请求的详情弹窗：详情与时间线一起展示，不再滚动页面。
+  const openTraceDetail = (trace) => {
+    setTraceDetailTrace(trace || null);
+    setTraceDetailOpen(true);
+    setTraceData(null);
+    loadTraceById(trace?.id, { openDetail: true });
+  };
+
+  // 关闭追踪详情弹窗并清空本次时间线，避免下次打开闪现旧数据。
+  const closeTraceDetail = () => {
+    setTraceDetailOpen(false);
+    setTraceDetailTrace(null);
+    setTraceData(null);
+  };
+
+  // 打开分析记录详情弹窗；有 traceId 时同时加载时间线。
+  const openRecordDetail = (record) => {
+    setRecordDetail(record);
+    setTraceData(null);
+    if (record?.traceId) loadTraceById(record.traceId);
+  };
+
+  // 关闭分析记录详情弹窗。
+  const closeRecordDetail = () => {
+    setRecordDetail(null);
+    setTraceData(null);
   };
 
   // 把错误事件与日志按时间合并成竖向时间线。
@@ -1214,7 +1333,7 @@ export default function RuleEngineClient({ initialTraceId = "" } = {}) {
                   <th className={TH_CLASS}>{translate("Model")}</th>
                   <th className={TH_CLASS}>{translate("Status")}</th>
                   <th className={TH_CLASS}>{translate("Signature")}</th>
-                  <th className={TH_CLASS}>ruleId</th>
+                  <th className={TH_CLASS}>{translate("Rule ID")}</th>
                   <th className={TH_CLASS}>{translate("Reason")}</th>
                   <th className={TH_CLASS}>{translate("Target")}</th>
                   <th className={TH_CLASS}>{translate("Hit model")}</th>
@@ -1226,15 +1345,11 @@ export default function RuleEngineClient({ initialTraceId = "" } = {}) {
                 {visibleRecords.length === 0 ? (
                   <tr><td colSpan={14} className="px-3 py-6 text-center text-text-muted">{loadingRecords ? translate("Loading…") : translate("No analysis records")}</td></tr>
                 ) : visibleRecords.map((record) => (
-                  <Fragment key={record.id}>
-                    <tr
-                      className={`${ROW_CLASS} cursor-pointer`}
-                      onClick={() => setExpandedRecordId((current) => (current === record.id ? null : record.id))}
-                    >
+                  <tr key={record.id} className={ROW_CLASS}>
                       <td className={TD_CLASS}>{record.createdAt || "-"}</td>
                       <td className={TD_CLASS}>{sourceLabel(record.source)}</td>
-                      <td className={TD_CLASS}>{record.stage || "-"}</td>
-                      <td className={TD_CLASS}>{record.result || "-"}</td>
+                      <td className={TD_CLASS}>{stageLabel(record.stage)}</td>
+                      <td className={TD_CLASS}>{resultLabel(record.result)}</td>
                       <td className={TD_CLASS}>{record.provider ? getProviderDisplayName(record.provider) : <UnrecognizedValue />}</td>
                       <td className={TD_CLASS}>{record.model || <UnrecognizedValue />}</td>
                       <td className={TD_CLASS}>{record.statusCode ?? "-"}</td>
@@ -1253,47 +1368,20 @@ export default function RuleEngineClient({ initialTraceId = "" } = {}) {
                         ) : <UnrecognizedValue />}
                       </td>
                       <td className={`${TD_CLASS} font-mono text-[11px]`}>{record.ruleId || "-"}</td>
-                      <td className={`${TD_CLASS} text-text-muted`}>{record.reason || "-"}</td>
+                      <td className={`${TD_CLASS} text-text-muted`}>{reasonLabel(record.reason)}</td>
                       <td className={`${TD_CLASS} font-mono text-[11px]`}>{record.aiTarget || "-"}</td>
                       <td className={`${TD_CLASS} font-mono text-[11px]`}>{record.aiModel || "-"}</td>
                       <td className={TD_CLASS}>{(Number(record.promptTokens) || 0) + (Number(record.completionTokens) || 0) || "-"}</td>
                       <td className={TD_CLASS}>
                         <div className="flex items-center gap-1.5">
                           <span>{record.attempts?.length ?? 0}</span>
+                          <Button size="xs" variant="outline" onClick={() => openRecordDetail(record)}>{translate("View details")}</Button>
                           {record.traceId ? (
-                            <Button size="xs" variant="ghost" onClick={(event) => { event.stopPropagation(); openTrace(record.traceId); }}>{translate("Trace")}</Button>
+                            <Button size="xs" variant="ghost" onClick={() => openTrace(record.traceId)}>{translate("Trace")}</Button>
                           ) : null}
                         </div>
                       </td>
                     </tr>
-                    {expandedRecordId === record.id ? (
-                      <tr key={`${record.id}-detail`} className="border-t border-border-subtle/30 bg-surface-2/30">
-                        <td colSpan={14} className="px-3 py-2">
-                          <div className="space-y-2">
-                            {record.attempts?.length ? (
-                              <div className="space-y-1">
-                                {record.attempts.map((attempt, index) => (
-                                  <div key={`${record.id}-${index}`} className="font-mono text-[11px] text-text-main">
-                                    {`${index + 1}. ${attempt.model || "-"} · ${attempt.status ?? attempt.error ?? "-"} · ${attempt.durationMs ?? "-"}ms · ${attempt.promptTokens ?? "—"}/${attempt.completionTokens ?? "—"} tokens`}
-                                    {attempt.promptTokens == null ? <span className="text-text-muted">{` · ${translate("Usage not returned (may still be billed)")}`}</span> : null}
-                                  </div>
-                                ))}
-                              </div>
-                            ) : (
-                              <div className="text-[11px] text-text-muted">{translate("No attempts recorded")}</div>
-                            )}
-                            {/* 展开行补原始日志摘要，便于核对解析结果 */}
-                            <div className="text-[11px] text-text-muted">
-                              <span className="font-medium">{translate("Raw log")}: </span>
-                              {record.rawLine
-                                ? <span className="break-all font-mono text-text-main">{record.rawLine}</span>
-                                : translate("Not recorded")}
-                            </div>
-                          </div>
-                        </td>
-                      </tr>
-                    ) : null}
-                  </Fragment>
                 ))}
               </tbody>
             </table>
@@ -1338,7 +1426,7 @@ export default function RuleEngineClient({ initialTraceId = "" } = {}) {
             </div>
           ) : null}
 
-          {/* 最近请求列表：默认收起，点击行展开明细 */}
+          {/* 最近请求列表：详情与时间线通过弹窗查看，行本身不再展开 */}
           <div className="overflow-x-auto custom-scrollbar">
             <table className="w-full min-w-[960px] text-left text-xs text-text-main">
               <thead className="sticky top-0 bg-surface text-text-muted">
@@ -1348,7 +1436,7 @@ export default function RuleEngineClient({ initialTraceId = "" } = {}) {
                   <th className={TH_CLASS}>{translate("Candidates")}</th>
                   <th className={TH_CLASS}>{translate("Result")}</th>
                   <th className={TH_CLASS}>{translate("Final model")}</th>
-                  <th className={TH_CLASS}>traceId</th>
+                  <th className={TH_CLASS}>{translate("Trace ID")}</th>
                   <th className={TH_CLASS}>{translate("Actions")}</th>
                 </tr>
               </thead>
@@ -1356,14 +1444,13 @@ export default function RuleEngineClient({ initialTraceId = "" } = {}) {
                 {recentTraces.length === 0 ? (
                   <tr><td colSpan={7} className="px-3 py-6 text-center text-text-muted">{loadingTraces ? translate("Loading…") : translate("No recent requests in this process yet.")}</td></tr>
                 ) : recentTraces.map((trace) => (
-                  <Fragment key={trace.id}>
-                    <tr className={`${ROW_CLASS} cursor-pointer`} onClick={() => setExpandedTraceId((current) => current === trace.id ? null : trace.id)}>
+                  <tr key={trace.id} className={ROW_CLASS}>
                       <td className={TD_CLASS}>{formatTime(trace.startedAt)}</td>
                       <td className={TD_CLASS}>{trace.comboName || "-"}</td>
                       <td className={TD_CLASS}>{`${trace.candidateCount ?? 0} → ${trace.availableCount ?? 0}`}</td>
                       <td className={TD_CLASS}>
                         <Badge variant={trace.outcome === "served" ? "success" : trace.outcome === "unavailable" || trace.outcome === "failed_through" ? "error" : trace.outcome === "fast_fail" ? "warning" : "default"} size="sm">
-                          {translate(TRACE_OUTCOME_LABELS[trace.outcome] || "Unfinished")}
+                          {translate(TRACE_OUTCOME_LABELS[trace.outcome] || "Unknown")}
                         </Badge>
                       </td>
                       <td className={TD_CLASS}>{trace.finalModel || "-"}</td>
@@ -1378,68 +1465,14 @@ export default function RuleEngineClient({ initialTraceId = "" } = {}) {
                           >
                             {copied === `trace-${trace.id}` ? translate("Copied!") : translate("Copy")}
                           </Button>
-                          <Button size="xs" variant="outline" onClick={(event) => { event.stopPropagation(); setExpandedTraceId(trace.id); loadTraceById(trace.id); setTimeout(() => { document.getElementById("trace-timeline")?.scrollIntoView({ behavior: "smooth", block: "start" }); }, 50); }}>{translate("View details")}</Button>
+                          <Button size="xs" variant="outline" onClick={() => openTraceDetail(trace)}>{translate("View details")}</Button>
                         </div>
                       </td>
                     </tr>
-                    {expandedTraceId === trace.id ? (
-                      <tr key={`${trace.id}-detail`} className="border-t border-border-subtle/30 bg-surface-2/30">
-                        <td colSpan={7} className="px-3 py-2">
-                          <div className="grid gap-2 text-[11px] sm:grid-cols-2 lg:grid-cols-4">
-                            <div><span className="text-text-muted">{translate("Attempts")}: </span>{trace.attempts?.length ? trace.attempts.map((attempt) => `${attempt.model} → ${attempt.status ?? "?"}`).join(" · ") : translate("None")}</div>
-                            <div><span className="text-text-muted">{translate("Skipped")}: </span>{trace.skipped?.length ? trace.skipped.map((skip) => `${skip.model}（${skip.reason || translate("Cooling")}）`).join(" · ") : translate("None")}</div>
-                            <div><span className="text-text-muted">{translate("Cooling")}: </span>{trace.cooling?.length ? trace.cooling.map((entry) => (entry.models?.length ? entry.models.join("、") : entry.provider)).join(" · ") : translate("None")}</div>
-                            <div><span className="text-text-muted">{translate("Final status")}: </span>{trace.finalStatus ?? "-"}</div>
-                          </div>
-                        </td>
-                      </tr>
-                    ) : null}
-                  </Fragment>
                 ))}
               </tbody>
             </table>
           </div>
-
-          {/* traceId 详情：错误事件与日志按时间合并的竖向时间线 */}
-          {traceData ? (
-            <div id="trace-timeline" className="rounded-xl border border-border-subtle p-3">
-              <div className="flex flex-wrap items-center gap-2 text-xs font-semibold text-text-main">
-                {translate("Trace timeline")}
-                <span className="font-mono text-[11px] text-text-muted">{traceData.traceId}</span>
-                <Button
-                  size="xs"
-                  variant="ghost"
-                  icon={copied === `trace-detail-${traceData.traceId}` ? "check" : "content_copy"}
-                  onClick={() => copy(traceData.traceId, `trace-detail-${traceData.traceId}`)}
-                >
-                  {copied === `trace-detail-${traceData.traceId}` ? translate("Copied!") : translate("Copy")}
-                </Button>
-              </div>
-              {traceTimeline.length ? (
-                <ol className="mt-3 max-h-[420px] space-y-3 overflow-y-auto border-l border-border pl-4 custom-scrollbar">
-                  {traceTimeline.map((item, index) => (
-                    <li key={`${item.kind}-${index}`} className="relative">
-                      <span className={`absolute -left-[21px] top-2 size-2 rounded-full ${item.kind === "event" ? "bg-red-500" : "bg-brand-500"}`} />
-                      <div className="flex flex-wrap items-center gap-2 text-[11px]">
-                        <Badge variant={item.kind === "event" ? "error" : "default"} size="xs">{item.kind === "event" ? translate("Error event") : translate("Log")}</Badge>
-                        <span className="text-text-muted">{item.time || "-"}</span>
-                        {item.kind === "event" ? (
-                          <>
-                            <span className="text-text-main">{item.event.provider || "-"} / {item.event.model || "-"}</span>
-                            <span className="text-text-muted">{item.event.statusCode ?? "-"}</span>
-                            <span className="font-mono text-text-muted">{item.event.signature || "-"}</span>
-                          </>
-                        ) : item.log.prefix ? <span className="text-brand">[{item.log.prefix}]</span> : null}
-                      </div>
-                      <div className="mt-1 break-all font-mono text-[11px] text-text-main">
-                        {item.kind === "event" ? (item.event.category || item.event.matchedRuleId || translate("Error event")) : item.log.raw}
-                      </div>
-                    </li>
-                  ))}
-                </ol>
-              ) : <div className="mt-2 text-[11px] text-text-muted">{translate("No error events or log lines for this traceId")}</div>}
-            </div>
-          ) : null}
         </section>
       )}
 
@@ -1527,6 +1560,101 @@ export default function RuleEngineClient({ initialTraceId = "" } = {}) {
             );
           })() : <div className="text-xs text-text-muted">{translate("Failed to load rule details")}</div>}
         </div>
+      </Modal>
+
+      {/* 请求追踪详情弹窗：详情与时间线同屏，不再先展开再滚动页面 */}
+      <Modal
+        isOpen={traceDetailOpen}
+        onClose={closeTraceDetail}
+        title={translate("Trace details")}
+        size="full"
+        footer={<Button size="sm" variant="ghost" onClick={closeTraceDetail}>{translate("Close")}</Button>}
+      >
+        <div className="space-y-4 text-xs">
+          <div className="flex flex-wrap items-center gap-2">
+            <span className="font-mono text-[11px] text-text-muted">{traceDetailTrace?.id || traceData?.traceId || traceIdInput || "-"}</span>
+            <Button
+              size="xs"
+              variant="ghost"
+              icon={copied === "trace-detail" ? "check" : "content_copy"}
+              onClick={() => copy(traceDetailTrace?.id || traceData?.traceId || traceIdInput, "trace-detail")}
+            >
+              {copied === "trace-detail" ? translate("Copied!") : translate("Copy")}
+            </Button>
+          </div>
+          {traceDetailTrace ? (
+            <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-3">
+              <Summary label={translate("Attempts")} value={traceDetailTrace.attempts?.length ? traceDetailTrace.attempts.map((attempt) => `${attempt.model} → ${attempt.status ?? "?"}`).join(" · ") : translate("None")} />
+              <Summary label={translate("Skipped")} value={traceDetailTrace.skipped?.length ? traceDetailTrace.skipped.map((skip) => `${skip.model}（${skip.reason || translate("Cooling")}）`).join(" · ") : translate("None")} />
+              <Summary label={translate("Cooling")} value={traceDetailTrace.cooling?.length ? traceDetailTrace.cooling.map((entry) => (entry.models?.length ? entry.models.join("、") : entry.provider)).join(" · ") : translate("None")} />
+              <Summary label={translate("Final status")} value={traceDetailTrace.finalStatus ?? "-"} />
+              <Summary label={translate("Result")} value={translate(TRACE_OUTCOME_LABELS[traceDetailTrace.outcome] || "Unknown")} />
+              <Summary label={translate("Final model")} value={traceDetailTrace.finalModel || "-"} />
+            </div>
+          ) : null}
+          <div className="rounded-xl border border-border-subtle p-3">
+            <div className="text-xs font-semibold text-text-main">{translate("Trace timeline")}</div>
+            <TraceTimeline items={traceTimeline} loading={loadingTrace} />
+          </div>
+        </div>
+      </Modal>
+
+      {/* 分析记录详情弹窗：字段、尝试明细、原始日志与时间线集中展示 */}
+      <Modal
+        isOpen={Boolean(recordDetail)}
+        onClose={closeRecordDetail}
+        title={translate("Analysis record details")}
+        size="full"
+        footer={<Button size="sm" variant="ghost" onClick={closeRecordDetail}>{translate("Close")}</Button>}
+      >
+        {recordDetail ? (
+          <div className="space-y-4 text-xs">
+            <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-3">
+              <Summary label={translate("Time")} value={recordDetail.createdAt || "-"} />
+              <Summary label={translate("Source")} value={sourceLabel(recordDetail.source)} />
+              <Summary label={translate("Stage")} value={stageLabel(recordDetail.stage)} />
+              <Summary label={translate("Result")} value={resultLabel(recordDetail.result)} />
+              <Summary label={translate("Provider")} value={recordDetail.provider ? getProviderDisplayName(recordDetail.provider) : translate("Unrecognized")} />
+              <Summary label={translate("Model")} value={recordDetail.model || translate("Unrecognized")} mono />
+              <Summary label={translate("Status")} value={recordDetail.statusCode ?? "-"} />
+              <Summary label={translate("Signature")} value={recordDetail.signature || "-"} mono />
+              <Summary label={translate("Rule ID")} value={recordDetail.ruleId || "-"} mono />
+              <Summary label={translate("Reason")} value={reasonLabel(recordDetail.reason)} />
+              <Summary label={translate("Target")} value={recordDetail.aiTarget || "-"} mono />
+              <Summary label={translate("Hit model")} value={recordDetail.aiModel || "-"} mono />
+              <Summary label={translate("Total tokens")} value={`${(Number(recordDetail.promptTokens) || 0) + (Number(recordDetail.completionTokens) || 0) || "-"}`} />
+            </div>
+            <div className="rounded-xl border border-border-subtle p-3">
+              <div className="text-xs font-semibold text-text-main">{translate("Attempt details")}</div>
+              {recordDetail.attempts?.length ? (
+                <div className="mt-2 space-y-1">
+                  {recordDetail.attempts.map((attempt, index) => (
+                    <div key={`${recordDetail.id}-detail-${index}`} className="font-mono text-[11px] text-text-main">
+                      {`${index + 1}. ${attempt.model || "-"} · ${attempt.status ?? attempt.error ?? "-"} · ${attempt.durationMs ?? "-"}ms · ${attempt.promptTokens ?? "—"}/${attempt.completionTokens ?? "—"} tokens`}
+                      {attempt.promptTokens == null ? <span className="text-text-muted">{` · ${translate("Usage not returned (may still be billed)")}`}</span> : null}
+                    </div>
+                  ))}
+                </div>
+              ) : (
+                <div className="mt-2 text-[11px] text-text-muted">{translate("No attempts recorded")}</div>
+              )}
+            </div>
+            <div className="rounded-xl border border-border-subtle p-3 text-[11px] text-text-muted">
+              <span className="font-medium">{translate("Raw log")}: </span>
+              {recordDetail.rawLine
+                ? <span className="break-all font-mono text-text-main">{recordDetail.rawLine}</span>
+                : translate("Not recorded")}
+            </div>
+            <div className="rounded-xl border border-border-subtle p-3">
+              <div className="text-xs font-semibold text-text-main">{translate("Trace timeline")}</div>
+              {recordDetail.traceId ? (
+                <TraceTimeline items={traceTimeline} loading={loadingTrace} />
+              ) : (
+                <div className="mt-2 text-[11px] text-text-muted">{translate("No trace linked to this record")}</div>
+              )}
+            </div>
+          </div>
+        ) : null}
       </Modal>
 
       {/* 规则安全编辑：动作/冷却/类别/作用域/provider/model，保存前二次确认 */}

@@ -429,5 +429,19 @@
   "Built-in": "Beépített",
   "Cold start": "Hideg indítás",
   "AI": "AI",
-  "Clear this cooldown": "Ennek a hűtésnek a törlése"
+  "Clear this cooldown": "Ennek a hűtésnek a törlése",
+  "Rule updated": "Szabály frissítve",
+  "Duplicate (live)": "Duplikátum (élő)",
+  "AI failed": "AI hiba",
+  "Invalid AI output": "Érvénytelen AI-kimenet",
+  "Quota skipped": "Kvóta kihagyva",
+  "No model available": "Nincs elérhető modell",
+  "AI backoff": "AI újrapróbálkozási várakozás",
+  "Rule ID": "Szabályazonosító",
+  "Trace details": "Nyomkövetési részletek",
+  "Analysis record details": "Elemzési rekord részletei",
+  "No trace linked to this record": "Ehhez a rekordhoz nincs nyomkövetés",
+  "Filter": "Szűrő",
+  "Status is not an error": "Az állapot nem hiba",
+  "Trace ID": "Nyomkövetési azonosító"
 }

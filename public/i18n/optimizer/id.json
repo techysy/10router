@@ -429,5 +429,19 @@
   "Built-in": "Bawaan",
   "Cold start": "Cold start",
   "AI": "AI",
-  "Clear this cooldown": "Hapus pendinginan ini"
+  "Clear this cooldown": "Hapus pendinginan ini",
+  "Rule updated": "Aturan diperbarui",
+  "Duplicate (live)": "Duplikat (langsung)",
+  "AI failed": "AI gagal",
+  "Invalid AI output": "Output AI tidak valid",
+  "Quota skipped": "Kuota dilewati",
+  "No model available": "Tidak ada model tersedia",
+  "AI backoff": "Backoff percobaan ulang AI",
+  "Rule ID": "ID aturan",
+  "Trace details": "Detail pelacakan",
+  "Analysis record details": "Detail catatan analisis",
+  "No trace linked to this record": "Tidak ada jejak yang tertaut ke catatan ini",
+  "Filter": "Filter",
+  "Status is not an error": "Status bukan kesalahan",
+  "Trace ID": "ID pelacakan"
 }

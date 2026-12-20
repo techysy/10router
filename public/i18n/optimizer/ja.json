@@ -870,5 +870,19 @@
   "Built-in": "組み込み",
   "Cold start": "コールドスタート",
   "AI": "AI",
-  "Clear this cooldown": "この冷却を解除"
+  "Clear this cooldown": "この冷却を解除",
+  "Rule updated": "ルールを更新しました",
+  "Duplicate (live)": "重複（リアルタイム）",
+  "AI failed": "AI 分析に失敗しました",
+  "Invalid AI output": "AI 出力が無効です",
+  "Quota skipped": "クォータ不足のためスキップ",
+  "No model available": "利用可能なモデルがありません",
+  "AI backoff": "AI 再試行バックオフ",
+  "Rule ID": "ルール ID",
+  "Trace details": "トレース詳細",
+  "Analysis record details": "分析記録の詳細",
+  "No trace linked to this record": "この記録にはトレースがありません",
+  "Filter": "フィルター",
+  "Status is not an error": "ステータスはエラーではありません",
+  "Trace ID": "トレース ID"
 }

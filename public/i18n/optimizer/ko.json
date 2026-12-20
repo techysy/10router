@@ -428,5 +428,19 @@
   "Built-in": "내장",
   "Cold start": "콜드 스타트",
   "AI": "AI",
-  "Clear this cooldown": "이 냉각 지우기"
+  "Clear this cooldown": "이 냉각 지우기",
+  "Rule updated": "규칙 업데이트됨",
+  "Duplicate (live)": "중복(실시간)",
+  "AI failed": "AI 분석 실패",
+  "Invalid AI output": "AI 출력이 유효하지 않음",
+  "Quota skipped": "할당량 부족으로 건너뜀",
+  "No model available": "사용 가능한 모델 없음",
+  "AI backoff": "AI 재시도 백오프",
+  "Rule ID": "규칙 ID",
+  "Trace details": "추적 상세",
+  "Analysis record details": "분석 기록 상세",
+  "No trace linked to this record": "이 기록에 연결된 추적이 없습니다",
+  "Filter": "필터",
+  "Status is not an error": "상태가 오류가 아닙니다",
+  "Trace ID": "추적 ID"
 }

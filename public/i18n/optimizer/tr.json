@@ -429,5 +429,19 @@
   "Built-in": "Yerleşik",
   "Cold start": "Soğuk başlangıç",
   "AI": "AI",
-  "Clear this cooldown": "Bu soğutmayı temizle"
+  "Clear this cooldown": "Bu soğutmayı temizle",
+  "Rule updated": "Kural güncellendi",
+  "Duplicate (live)": "Yinelenen (canlı)",
+  "AI failed": "AI başarısız",
+  "Invalid AI output": "Geçersiz AI çıktısı",
+  "Quota skipped": "Kota atlandı",
+  "No model available": "Kullanılabilir model yok",
+  "AI backoff": "AI yeniden deneme beklemesi",
+  "Rule ID": "Kural kimliği",
+  "Trace details": "İzleme ayrıntıları",
+  "Analysis record details": "Analiz kaydı ayrıntıları",
+  "No trace linked to this record": "Bu kayıtla ilişkili izleme yok",
+  "Filter": "Filtre",
+  "Status is not an error": "Durum hata değil",
+  "Trace ID": "İzleme kimliği"
 }

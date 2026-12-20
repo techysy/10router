@@ -429,5 +429,19 @@
   "Built-in": "Integriert",
   "Cold start": "Kaltstart",
   "AI": "KI",
-  "Clear this cooldown": "Diese Abkühlung löschen"
+  "Clear this cooldown": "Diese Abkühlung löschen",
+  "Rule updated": "Regel aktualisiert",
+  "Duplicate (live)": "Duplikat (live)",
+  "AI failed": "KI fehlgeschlagen",
+  "Invalid AI output": "Ungültige KI-Ausgabe",
+  "Quota skipped": "Kontingent übersprungen",
+  "No model available": "Kein Modell verfügbar",
+  "AI backoff": "KI-Wiederholungs-Backoff",
+  "Rule ID": "Regel-ID",
+  "Trace details": "Trace-Details",
+  "Analysis record details": "Details zum Analyseprotokoll",
+  "No trace linked to this record": "Kein Trace mit diesem Datensatz verknüpft",
+  "Filter": "Filter",
+  "Status is not an error": "Status ist kein Fehler",
+  "Trace ID": "Trace-ID"
 }

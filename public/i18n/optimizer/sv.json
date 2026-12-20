@@ -429,5 +429,19 @@
   "Built-in": "Inbyggd",
   "Cold start": "Kallstart",
   "AI": "AI",
-  "Clear this cooldown": "Rensa denna avkylning"
+  "Clear this cooldown": "Rensa denna avkylning",
+  "Rule updated": "Regel uppdaterad",
+  "Duplicate (live)": "Duplikat (live)",
+  "AI failed": "AI misslyckades",
+  "Invalid AI output": "Ogiltig AI-utdata",
+  "Quota skipped": "Kvot hoppades över",
+  "No model available": "Ingen modell tillgänglig",
+  "AI backoff": "AI-backoff vid nytt försök",
+  "Rule ID": "Regel-ID",
+  "Trace details": "Spårningsdetaljer",
+  "Analysis record details": "Information om analyspost",
+  "No trace linked to this record": "Ingen spårning kopplad till denna post",
+  "Filter": "Filter",
+  "Status is not an error": "Statusen är inte ett fel",
+  "Trace ID": "Spårnings-ID"
 }

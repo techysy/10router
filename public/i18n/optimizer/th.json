@@ -429,5 +429,19 @@
   "Built-in": "ในตัว",
   "Cold start": "การเริ่มต้นแบบเย็น",
   "AI": "AI",
-  "Clear this cooldown": "ล้างการระบายความร้อนนี้"
+  "Clear this cooldown": "ล้างการระบายความร้อนนี้",
+  "Rule updated": "อัปเดตกฎแล้ว",
+  "Duplicate (live)": "รายการซ้ำ (สด)",
+  "AI failed": "AI ล้มเหลว",
+  "Invalid AI output": "เอาต์พุต AI ไม่ถูกต้อง",
+  "Quota skipped": "ข้ามโควตา",
+  "No model available": "ไม่มีโมเดลที่ใช้ได้",
+  "AI backoff": "การหน่วงลองใหม่ของ AI",
+  "Rule ID": "ID กฎ",
+  "Trace details": "รายละเอียดการติดตาม",
+  "Analysis record details": "รายละเอียดบันทึกการวิเคราะห์",
+  "No trace linked to this record": "ไม่มีการติดตามที่เชื่อมโยงกับบันทึกนี้",
+  "Filter": "ตัวกรอง",
+  "Status is not an error": "สถานะไม่ใช่ข้อผิดพลาด",
+  "Trace ID": "ID การติดตาม"
 }

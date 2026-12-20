@@ -429,5 +429,19 @@
   "Built-in": "Встроенный",
   "Cold start": "Холодный старт",
   "AI": "ИИ",
-  "Clear this cooldown": "Сбросить это охлаждение"
+  "Clear this cooldown": "Сбросить это охлаждение",
+  "Rule updated": "Правило обновлено",
+  "Duplicate (live)": "Дубликат (в реальном времени)",
+  "AI failed": "Ошибка ИИ",
+  "Invalid AI output": "Недопустимый вывод ИИ",
+  "Quota skipped": "Квота пропущена",
+  "No model available": "Нет доступной модели",
+  "AI backoff": "Задержка повтора ИИ",
+  "Rule ID": "ID правила",
+  "Trace details": "Детали трассировки",
+  "Analysis record details": "Детали записи анализа",
+  "No trace linked to this record": "С этой записью не связана трассировка",
+  "Filter": "Фильтр",
+  "Status is not an error": "Статус не является ошибкой",
+  "Trace ID": "ID трассировки"
 }

@@ -429,5 +429,19 @@
   "Built-in": "مدمج",
   "Cold start": "بدء بارد",
   "AI": "الذكاء الاصطناعي",
-  "Clear this cooldown": "مسح هذا التبريد"
+  "Clear this cooldown": "مسح هذا التبريد",
+  "Rule updated": "تم تحديث القاعدة",
+  "Duplicate (live)": "نسخة مكررة (مباشر)",
+  "AI failed": "فشل الذكاء الاصطناعي",
+  "Invalid AI output": "مخرجات الذكاء الاصطناعي غير صالحة",
+  "Quota skipped": "تم تخطي الحصة",
+  "No model available": "لا يوجد نموذج متاح",
+  "AI backoff": "تأخير إعادة محاولة الذكاء الاصطناعي",
+  "Rule ID": "معرّف القاعدة",
+  "Trace details": "تفاصيل التتبع",
+  "Analysis record details": "تفاصيل سجل التحليل",
+  "No trace linked to this record": "لا يوجد تتبع مرتبط بهذا السجل",
+  "Filter": "تصفية",
+  "Status is not an error": "الحالة ليست خطأ",
+  "Trace ID": "معرّف التتبع"
 }

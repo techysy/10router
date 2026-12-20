@@ -429,5 +429,19 @@
   "Built-in": "מובנה",
   "Cold start": "התחלה קרה",
   "AI": "AI",
-  "Clear this cooldown": "נקה קירור זה"
+  "Clear this cooldown": "נקה קירור זה",
+  "Rule updated": "הכלל עודכן",
+  "Duplicate (live)": "כפילות (בזמן אמת)",
+  "AI failed": "ה-AI נכשל",
+  "Invalid AI output": "פלט AI לא תקין",
+  "Quota skipped": "המכסה דולגה",
+  "No model available": "אין מודל זמין",
+  "AI backoff": "השהיית ניסיון חוזר של AI",
+  "Rule ID": "מזהה כלל",
+  "Trace details": "פרטי מעקב",
+  "Analysis record details": "פרטי רשומת ניתוח",
+  "No trace linked to this record": "אין מעקב המקושר לרשומה זו",
+  "Filter": "סינון",
+  "Status is not an error": "הסטטוס אינו שגיאה",
+  "Trace ID": "מזהה מעקב"
 }
