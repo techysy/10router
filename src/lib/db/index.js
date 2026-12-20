@@ -2,6 +2,7 @@
 import { getAdapter } from "./driver.js";
 import { stringifyJson, parseJson } from "./helpers/jsonCol.js";
 import { purgeTeleaiData } from "./migrations/018-remove-teleai-data.js";
+import { purgeRemovedProviderData } from "./migrations/017-remove-teleagent-data.js";
 import {
   encryptConnectionData,
   decryptConnectionData,
@@ -354,7 +355,10 @@ export async function importDb(payload) {
       db.run(`DELETE FROM optimizerAnalysisRecords`);
       restoreOptimizerBackupRows(db, "optimizerAnalysisRecords", payload.optimizerAnalysisRecords, new Set());
     }
-    // 恢复旧备份后清除已移除供应商 teleai 的残留连接与配置。
+    // 恢复旧备份后清除已移除供应商（teleagent、teleai）的残留连接与配置。
+    // 两条 purge 都必须调用：017/018 各自只认自己的 provider id，迁移链早已跑过，
+    // 恢复写回的残留行只能在这里清掉（否则 017 的清理成果等于白做）。
+    purgeRemovedProviderData(db);
     purgeTeleaiData(db);
   });
 

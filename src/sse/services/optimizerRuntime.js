@@ -9,6 +9,8 @@ import { hasUsableSiblingAccount } from "./accountSignalScope.js";
 import { rankCandidatesByL2 } from "@/lib/optimizer/l2Ranking.js";
 // 繁忙度慢变量：记录限流/冷却信号并在成员成功时衰减。
 import { recordModelBusy, recordModelSuccess } from "@/lib/optimizer/modelBusyness.js";
+// 已移除供应商（teleagent/teleai）的残留成员不能成为路由候选。
+import { isRemovedProviderModel } from "@/lib/removedProviders.js";
 
 // 规则引擎模块预加载：高频错误下复用同一个 Promise，避免每次 onResult 都创建新 Promise。
 let ruleEngineModulePromise = null;
@@ -733,6 +735,13 @@ function buildRuleEngineRuntime(settings, context) {
 // 同步应用策略；任何异常都回退原候选，绝不阻断聊天。
 export function optimizeCandidates(candidates, context = {}) {
   try {
+    // 已移除供应商（teleagent/teleai）即使还残留在组合里也不能成为候选：
+    // 注册表里已没有对应 executor，选中只会得到一次必然失败的调用。
+    if (Array.isArray(candidates) && candidates.some((model) => isRemovedProviderModel(model))) {
+      const dropped = candidates.filter((model) => isRemovedProviderModel(model));
+      candidates = candidates.filter((model) => !isRemovedProviderModel(model));
+      log.info("PREFILTER", `removed-provider members dropped: ${dropped.join(",")}`);
+    }
     // 未明确传入设置时使用最近一次后台设置。
     const settings = context.settings || state.settings;
     // 内部 AI 和能力探针不再参与优化调度，避免递归、自我重排或跳过真实评估目标。

@@ -144,3 +144,70 @@ async function restoreBackup(payload) {
   const { importDb } = await import("@/lib/db/index.js");
   return await importDb(payload);
 }
+
+// 迁移 017 只在升级/恢复时跑一次。如果库里仍残留 teleagent 行（迁移失败、
+// 手工改库、更旧的备份被解包），读路径必须自己兜底：API 不回吐这些行与其旧凭据，
+// 模型工具不再补进旧成员，路由候选也不选中它们。
+describe("residual teleagent rows never surface through read paths", () => {
+  it("providers list drops the row and its secrets; single GET answers 404", async () => {
+    await boot();
+    const connectionsRepo = await import("@/lib/db/repos/connectionsRepo.js");
+
+    // 直接写库，绕过迁移/导入清理。
+    const created = await connectionsRepo.createProviderConnection({
+      provider: "teleagent",
+      name: "TA residue",
+      accessToken: "REDACTED_TEST_SECRET",
+      providerSpecificData: {
+        portalToken: "REDACTED_TEST_SECRET",
+        operToken: "REDACTED_TEST_SECRET",
+        gatewayApiKey: "REDACTED_TEST_SECRET",
+        nodeName: "kept-field",
+      },
+    });
+    // 另一条正常连接也带着残留字段，验证按字段名无条件剥离。
+    await connectionsRepo.createProviderConnection({
+      provider: "openai",
+      name: "OA",
+      authType: "apikey",
+      apiKey: "REDACTED_TEST_SECRET",
+      providerSpecificData: { portalToken: "REDACTED_TEST_SECRET", nodeName: "kept-field" },
+    });
+
+    const { GET } = await import("@/app/api/providers/route.js");
+    const res = await GET();
+    expect(res.status).toBe(200);
+    const body = await res.json();
+
+    // teleagent 行不出现；normal 行照常返回。
+    expect(body.connections.map((c) => c.provider)).toEqual(["openai"]);
+    const dump = JSON.stringify(body);
+    for (const secret of ["REDACTED_TEST_SECRET", "REDACTED_TEST_SECRET", "REDACTED_TEST_SECRET", "REDACTED_TEST_SECRET"]) {
+      expect(dump).not.toContain(secret);
+    }
+
+    // 单条路由把残留行当作不存在。
+    const { GET: getById } = await import("@/app/api/providers/[id]/route.js");
+    const single = await getById(null, { params: Promise.resolve({ id: created.id }) });
+    expect(single.status).toBe(404);
+  });
+
+  it("model tools skip teleagent combo members and routing candidates drop them", async () => {
+    await boot();
+    const combosRepo = await import("@/lib/db/repos/combosRepo.js");
+    // 组合里仍引用 teleagent（历史残留）。
+    await combosRepo.createCombo({ name: "mixed", models: ["teleagent/chat-pro", "openai/gpt-4"] });
+
+    // 模型工具：不再把已移除供应商的旧成员补进模型清单。
+    const { GET } = await import("@/app/api/model-tools/route.js");
+    const res = await GET();
+    expect(res.status).toBe(200);
+    const body = await res.json();
+    expect(body.models.map((m) => m.id)).not.toContain("teleagent/chat-pro");
+
+    // 路由候选：残留成员被剔除，正常成员保留。
+    const { optimizeCandidates } = await import("@/sse/services/optimizerRuntime.js");
+    const result = optimizeCandidates(["teleagent/chat-pro", "openai/gpt-4"], { settings: null });
+    expect(result.models).toEqual(["openai/gpt-4"]);
+  });
+});
