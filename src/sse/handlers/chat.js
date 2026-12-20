@@ -784,10 +784,26 @@ async function handleSingleModelChat(body, modelStr, clientRawRequest = null, re
     }
 
     // Mark account unavailable (auto-calculates cooldown with exponential backoff, or precise resetsAtMs)
-    const { shouldFallback, channelScope, unattributed429 } = await markAccountUnavailable(
+    const { shouldFallback, cooldownMs, channelScope, unattributed429, providerCooling } = await markAccountUnavailable(
       credentials.connectionId, result.status, result.error, provider, model, result.resetsAtMs,
       { unattributed429: result.unattributed429 === true },
     );
+
+    if (shouldFallback && providerCooling) {
+      // 突发保护（斜率限流）：冷却已由 auth 层写进供应商短冷却账本（8–15s 档），
+      // 与流内 200 burst 是同一条记录。这里只快速失败并给出 Retry-After——不写
+      // channelBlock，否则同一次 burst 会同时存在 8s 与 60s/10min 两套剩余时间。
+      const until = new Date(Date.now() + Math.max(1000, Number(cooldownMs) || 0)).toISOString();
+      const human = formatRetryAfter(until);
+      log.warn("AUTH", `${provider} | burst protection cooling — aborting account fallback`);
+      log.warn("CHAT", `[${provider}/${model}] ${result.error} (burst cooling, ${human})`);
+      return unavailableResponse(
+        429,
+        withRateLimitHint(`[${provider}/${model}] ${result.error}`, provider),
+        until,
+        human,
+      );
+    }
 
     if (shouldFallback && unattributed429) {
       // #147：Google 伪 429（WAF 身份识别类）。账号已按常规冷却锁住，但

@@ -31,8 +31,11 @@ open-sse/providers/registry/index.js
 `accountFallback.checkFallbackError` 在引擎内部读取，宿主层拿不到该调用时机，无法在返回后修正
 突发保护（`RequestBurstTooFast` / `System protection triggered` / `limit_burst_rate`）的冷却语义；
 该文案若落到 `{ status: 429, backoff: true }` 会走指数退避，把几秒即恢复的渠道长时间锁死。
-新增规则带 `channelScope: true`（停止对同渠道 sibling 账号连坐试探）+ `BURST_COOLDOWN_MS`（8s）短冷却。
-宿主侧对应的自动分类与短冷却默认值已在 `errorSignature.js` / `errorRouter.js`（白名单内）落地。
+新增规则只带 `BURST_COOLDOWN_MS`（8s）短冷却，**不再**标 `channelScope`：那会在
+`channelBlocks` 里另记一本 60s/10min 的账，同一次 burst 出现两套剩余时间（评审 P1-1）。
+宿主侧对应的自动分类与短冷却默认值已在 `errorSignature.js` / `errorRouter.js`（白名单内）落地，
+`src/sse/services/auth.js` 把 burst 收敛进同一个供应商冷却账本（8s 起、Retry-After 封顶 15s），
+与流内 200 burst 同源，且不锁账号。
 
 2026-12-18 定向新增 `open-sse/config/optimizerRules.js`（用户已明确授权）：它是自动规则 TTL/衰减常量的
 唯一来源，宿主 `autoRuleWriter.js` 与引擎 `errorRouter.js` 共用，避免 24h/7d 在两处硬编码漂移。
