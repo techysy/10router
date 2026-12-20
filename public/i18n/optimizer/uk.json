@@ -376,5 +376,11 @@
   "Weight:": "Weight:",
   "When off, neither AI actions nor manual rules apply to combo requests": "When off, neither AI actions nor manual rules apply to combo requests",
   "While the task is running, wait and refresh; if it stays unfinished for a long time, it may be an interrupted record left after a restart and the summary can be deleted.": "While the task is running, wait and refresh; if it stays unfinished for a long time, it may be an interrupted record left after a restart and the summary can be deleted.",
-  "Will test": "Will test"
+  "Will test": "Will test",
+  "First-byte timeout": "Тайм-аут першого байта",
+  "Timeout (ms)": "Тайм-аут (мс)",
+  "Cooldown (s)": "Охолодження (с)",
+  "First-byte timeout in milliseconds": "Тайм-аут першого байта в мілісекундах",
+  "First-byte timeout cooldown in seconds": "Охолодження після тайм-ауту першого байта в секундах",
+  "A single attempt that receives no upstream response header within the timeout is aborted, cooled down at model scope, and the combo moves to the next candidate. Range: 5000–120000 ms / 5–300 s.": "Спроба, яка не отримала заголовок відповіді від upstream у межах тайм-ауту, переривається, охолоджується на рівні моделі, і combo переходить до наступного кандидата. Діапазон: 5000–120000 мс / 5–300 с."
 }

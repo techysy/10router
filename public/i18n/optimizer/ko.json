@@ -375,5 +375,11 @@
   "Weight:": "Weight:",
   "When off, neither AI actions nor manual rules apply to combo requests": "When off, neither AI actions nor manual rules apply to combo requests",
   "While the task is running, wait and refresh; if it stays unfinished for a long time, it may be an interrupted record left after a restart and the summary can be deleted.": "While the task is running, wait and refresh; if it stays unfinished for a long time, it may be an interrupted record left after a restart and the summary can be deleted.",
-  "Will test": "Will test"
+  "Will test": "Will test",
+  "First-byte timeout": "첫 바이트 시간 초과",
+  "Timeout (ms)": "시간 초과(ms)",
+  "Cooldown (s)": "쿨다운(초)",
+  "First-byte timeout in milliseconds": "첫 바이트 시간 초과(밀리초)",
+  "First-byte timeout cooldown in seconds": "첫 바이트 시간 초과 후 쿨다운(초)",
+  "A single attempt that receives no upstream response header within the timeout is aborted, cooled down at model scope, and the combo moves to the next candidate. Range: 5000–120000 ms / 5–300 s.": "시간 초과 내에 업스트림 응답 헤더를 받지 못한 단일 시도는 중단되고 모델 범위에서 쿨다운되며, 콤보는 다음 후보로 넘어갑니다. 범위: 5000–120000ms / 5–300초."
 }

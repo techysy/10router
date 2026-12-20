@@ -832,5 +832,11 @@
   "Why no suggestions:": "无建议原因：",
   "Will test": "将实测",
   "Window ended; the provider is restored": "窗口已结束，供应商已恢复",
-  "Window ends {time}": "窗口结束时间：{time}"
+  "Window ends {time}": "窗口结束时间：{time}",
+  "First-byte timeout": "首字节超时",
+  "Timeout (ms)": "超时（毫秒）",
+  "Cooldown (s)": "冷却（秒）",
+  "First-byte timeout in milliseconds": "首字节超时（毫秒）",
+  "First-byte timeout cooldown in seconds": "首字节超时冷却（秒）",
+  "A single attempt that receives no upstream response header within the timeout is aborted, cooled down at model scope, and the combo moves to the next candidate. Range: 5000–120000 ms / 5–300 s.": "单次尝试在超时内未收到上游响应头就会被中止，按模型级冷却，并由组合切换到下一个候选。范围：5000–120000 毫秒 / 5–300 秒。"
 }
