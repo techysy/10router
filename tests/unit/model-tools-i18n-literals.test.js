@@ -42,17 +42,22 @@ describe("model-tools i18n", () => {
     }
   });
 
-  it("所有 locale 都有 Sort 译文，不再回落英文原文", () => {
+  it("所有 locale 都有 Sort 与探针状态译文，不再回落英文原文", () => {
     const files = fs.readdirSync(MODEL_TOOLS_DIR).filter((file) => file.endsWith(".json"));
-    // 除英文源语言外，每个 locale 都必须有该 key 的本地化值。
+    // 除英文源语言外，每个 locale 都必须有这些 key 的本地化值。
     expect(files.length).toBeGreaterThan(30);
+    const required = ["Sort", "Probe status: {status}; reason: {reason}"];
     const missing = [];
     const untranslated = [];
     for (const file of files) {
       const dictionary = readJson(path.join(MODEL_TOOLS_DIR, file));
-      const value = dictionary.Sort;
-      if (typeof value !== "string" || !value.trim()) missing.push(file);
-      else if (value.trim() === "Sort") untranslated.push(file);
+      for (const key of required) {
+        const value = dictionary[key];
+        if (typeof value !== "string" || !value.trim()) missing.push(`${file}:${key}`);
+        else if (value.trim() === key) untranslated.push(`${file}:${key}`);
+        // 模板占位符必须原样保留，避免翻译后丢失参数。
+        else if (key.includes("{") && !(value.includes("{status}") && value.includes("{reason}"))) untranslated.push(`${file}:${key}:placeholder`);
+      }
     }
     expect(missing).toEqual([]);
     expect(untranslated).toEqual([]);

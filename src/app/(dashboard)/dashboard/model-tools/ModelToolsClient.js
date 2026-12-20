@@ -155,14 +155,24 @@ function stoppedReasonLabel(reason) {
 // 可达性状态对应的图标、颜色和文案。
 function probeStatusMeta(status) {
   const value = String(status || "unknown").toLowerCase();
-  if (value === "pass") return { emoji: "✅", tone: "text-green-600", label: translate("Reachable") };
-  if (value === "fail" || value === "failed") return { emoji: "❌", tone: "text-red-500", label: translate("Unavailable") };
-  if (value === "rate_limited") return { emoji: "⚠️", tone: "text-amber-600", label: translate("Rate limited") };
-  if (value === "timeout") return { emoji: "⏱️", tone: "text-amber-600", label: translate("Timeout") };
-  if (value === "error" || value === "unsupported") return { emoji: "❌", tone: "text-red-500", label: translate("Error") };
-  if (value === "unknown") return { emoji: "⚪", tone: "text-text-muted", label: translate("Not probed yet") };
-  return { emoji: "❓", tone: "text-text-muted", label: translate("Unknown") };
+  if (value === "pass") return { emoji: "●", tone: "text-green-600", label: translate("Reachable"), severity: null };
+  if (value === "fail" || value === "failed") return { emoji: "✕", tone: "text-red-500", label: translate("Unavailable"), severity: "error" };
+  if (value === "rate_limited") return { emoji: "⚠", tone: "text-amber-600", label: translate("Rate limited"), severity: "warn" };
+  if (value === "timeout") return { emoji: "⏱", tone: "text-amber-600", label: translate("Timeout"), severity: "warn" };
+  if (value === "error" || value === "unsupported") return { emoji: "✕", tone: "text-red-500", label: translate("Error"), severity: "error" };
+  if (value === "unknown") return { emoji: "○", tone: "text-text-muted", label: translate("Not probed yet"), severity: null };
+  return { emoji: "?", tone: "text-text-muted", label: translate("Unknown"), severity: null };
 }
+
+// 等级文字使用低饱和语义色：只做文字提示，不再用整块高对比徽标。
+const SCORE_TIER_TEXT_TONE = {
+  high: "text-slate-600/80 dark:text-slate-300/80",
+  mid: "text-sky-700/80 dark:text-sky-400/80",
+  low: "text-indigo-700/80 dark:text-indigo-400/80",
+  below: "text-rose-700/80 dark:text-rose-400/80",
+  none: "text-text-muted/60",
+  evaluating: "text-brand-500/80",
+};
 
 // 繁忙度徽标：冷却中或高档繁忙用红色，中档用琥珀色，低档空闲用绿色。
 function busynessBadgeMeta(busyness) {
@@ -565,7 +575,7 @@ function ProviderTriState({ provider, ids, selected, onChange, limit = 0, showCo
 }
 
 // 按供应商分组的紧凑模型网格。
-function GroupedModelGrid({ items, emptyText, renderItem, columns = "sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4", renderGroupHeader, renderGroupSelect, sortGroups, selectRight = false }) {
+function GroupedModelGrid({ items, emptyText, renderItem, columns = "sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4", renderGroupHeader, renderGroupSelect, sortGroups, selectRight = false, autoFill = false }) {
   // 记录折叠的供应商集合，缺省全部展开。
   const [collapsedProviders, setCollapsedProviders] = useState(() => new Set());
   const groups = useMemo(() => {
@@ -593,7 +603,7 @@ function GroupedModelGrid({ items, emptyText, renderItem, columns = "sm:grid-col
   // 全部展开或全部折叠。
   const setAllCollapsed = (collapse) => setCollapsedProviders(collapse ? new Set(groups.map(([provider]) => provider)) : new Set());
   return (
-    <div className="space-y-3">
+    <div className="space-y-5">
       {groups.length > 1 ? (
         <div className="flex items-center gap-2 text-[11px] text-text-muted">
           <button type="button" className="text-brand-500 hover:underline" onClick={() => setAllCollapsed(true)}>{translate("Collapse all")}</button>
@@ -605,7 +615,7 @@ function GroupedModelGrid({ items, emptyText, renderItem, columns = "sm:grid-col
         const collapsed = collapsedProviders.has(provider);
         return (
           <div key={provider} data-provider-group={provider}>
-            <div className="mb-1 flex items-center gap-2 text-[11px] text-text-muted">
+            <div className="mb-2 flex items-center gap-2 border-b border-border/60 pb-1.5 text-xs text-text-muted">
               <button
                 type="button"
                 className="flex size-5 shrink-0 items-center justify-center rounded text-text-muted outline-none transition hover:bg-surface-2 hover:text-text-main focus-visible:ring-2 focus-visible:ring-brand-500/40"
@@ -616,7 +626,7 @@ function GroupedModelGrid({ items, emptyText, renderItem, columns = "sm:grid-col
               >
                 <span className={`material-symbols-outlined text-[16px] transition-transform ${collapsed ? "-rotate-90" : ""}`}>expand_more</span>
               </button>
-              <span className="font-medium text-text-main">{providerDisplayName(provider)}</span>
+              <span className="font-semibold text-text-main">{providerDisplayName(provider)}</span>
               <span className="rounded bg-surface-3 px-1.5 py-0.5 tabular-nums">
                 {list.filter((item) => !item.disabled).length}{list.some((item) => item.disabled) ? `/${list.length}` : ""}
               </span>
@@ -626,7 +636,11 @@ function GroupedModelGrid({ items, emptyText, renderItem, columns = "sm:grid-col
               ) : renderGroupSelect ? renderGroupSelect(provider, list) : null}
             </div>
             {collapsed ? null : (
-              <div className={`grid grid-cols-1 gap-1.5 ${columns}`}>
+              <div
+                data-model-grid={autoFill ? "auto-fill" : undefined}
+                className={autoFill ? "grid gap-3.5" : `grid grid-cols-1 gap-1.5 ${columns}`}
+                style={autoFill ? { gridTemplateColumns: "repeat(auto-fill, minmax(320px, 1fr))" } : undefined}
+              >
                 {list.map((item) => renderItem(item))}
               </div>
             )}
@@ -2140,6 +2154,7 @@ export default function ModelToolsClient() {
               items={probeCards}
               emptyText={translate("No matching models. Try a different search term.")}
               selectRight
+              autoFill
               renderGroupSelect={(provider, list) => (
                 <ProviderTriState
                   provider={provider}
@@ -2152,74 +2167,114 @@ export default function ModelToolsClient() {
               renderItem={(model) => {
                 const checked = selectedModels.includes(model.id);
                 const evaluating = evaluatingIds.includes(model.id);
-                const meta = probeStatusMeta(model.assessment?.status);
-                const busyMeta = busynessBadgeMeta(model.busyness);
+                const assessment = model.assessment || null;
+                const meta = probeStatusMeta(assessment?.status);
+                const severity = meta.severity;
                 const locked = model.disabled;
+                const tier = scoreTierMeta(model.compositeScore, evaluating);
+                const scoreMissing = model.compositeScore == null || !Number.isFinite(Number(model.compositeScore));
+                const scoreText = scoreMissing ? "—" : Math.round(model.compositeScore);
+                const scoreTone = SCORE_TIER_TEXT_TONE[tier.key] || SCORE_TIER_TEXT_TONE.none;
                 // 排序值默认取 100 减综合评分，可手动覆盖。
                 const sortDefault = model.compositeScore == null ? "" : String(Math.max(0, Math.round(100 - model.compositeScore)));
                 const sortValueInput = settings?.modelSortValues?.[model.id] ?? "";
                 const leaf = modelLeafText(model.id);
+                const latency = assessment?.latencyMs;
+                const reason = assessment?.errorCategory;
+                const healthy = String(assessment?.status || "").toLowerCase() === "pass";
+                // 完整原因收进 tooltip，胶囊只保留短状态，避免撑破卡片。
+                const statusTitle = reason
+                  ? translateTemplate("Probe status: {status}; reason: {reason}", { status: meta.label, reason })
+                  : `${meta.label}${latency != null ? ` · ${latency} ms` : ""}`;
                 return (
                   <label
                     key={model.id}
                     data-probe-model={model.id}
-                    className={`relative flex items-start gap-2 rounded-lg border px-2 py-1.5 text-[11px] transition ${locked ? "cursor-not-allowed border-border-subtle bg-surface-2/40 opacity-50" : "cursor-pointer " + (evaluating ? "border-brand-500 bg-brand-500/10 ring-1 ring-brand-500/40" : checked ? "border-brand-500/40 bg-brand-500/5" : "border-border-subtle bg-surface")}`}
+                    data-probe-severity={severity || undefined}
+                    className={`relative flex min-w-0 cursor-pointer flex-col overflow-hidden rounded-xl border bg-surface p-3 text-[11px] transition ${locked ? "cursor-not-allowed border-border/50 opacity-60" : evaluating ? "border-brand-500/50 bg-brand-500/[0.05]" : checked ? "border-brand-500/35 bg-brand-500/[0.04]" : "border-border/60 hover:border-border"}`}
                     title={locked ? translate("Manually disabled or not routable; the probe cannot run") : model.id}
                   >
-                    <input
-                      type="checkbox"
-                      className="mt-0.5 size-3.5 shrink-0 accent-brand-500"
-                      checked={checked}
-                      disabled={locked}
-                      onChange={(event) => setSelectedModels((current) => event.target.checked
-                        ? [...new Set([...current, model.id])]
-                        : current.filter((id) => id !== model.id))}
-                    />
-                    <span className="min-w-0 flex-1">
-                      <span className="flex items-center gap-1.5">
-                        <span className="truncate font-medium text-text-main" title={model.id}>{leaf}</span>
-                        {evaluating ? <span className="inline-flex shrink-0 items-center gap-1 rounded bg-brand-500/15 px-1.5 py-0.5 text-[10px] font-medium text-brand-500"><span className="size-1.5 animate-pulse rounded-full bg-brand-500" />{translate("Evaluating")}</span> : null}
-                        {model.authorized ? <Badge>{translate("Authorized")}</Badge> : null}
-                        {locked ? <Badge tone="neutral">{translate("Disabled")}</Badge> : null}
-                        <ScoreBadge score={model.compositeScore} evaluating={evaluating} title={translate("Composite score; click to edit composite, vision and audio")} onEdit={() => openScoreEditor(model.id, model.provider)} />
-                      </span>
-                      <span className="mt-0.5 flex flex-wrap items-center gap-1.5 text-[10px] text-text-muted">
-                        <span className={`font-medium ${meta.tone}`}>{meta.emoji} {meta.label}</span>
-                        <span className="tabular-nums">{model.assessment?.latencyMs ?? "—"} ms</span>
-                        {model.assessment?.errorCategory ? <span className="break-all text-red-500">{model.assessment.errorCategory}</span> : null}
-                      </span>
-                    </span>
-                    <span data-probe-controls className="flex shrink-0 flex-col items-end justify-between gap-1 self-stretch">
-                      <span className="flex items-center gap-1">
-                        {busyMeta ? <BusyDot tone={busyMeta.tone} title={busynessTooltip(model.busyness)} /> : null}
-                        {model.notRoutable ? null : (
-                          <span
-                            className="flex items-center gap-1 text-[10px] text-text-muted"
-                            title={translate("Sort value (ascending; smaller numbers rank first); defaults to 100 minus the composite score")}
-                            onClick={(event) => event.stopPropagation()}
-                          >
-                            <span>{translate("Sort")}</span>
-                            <input
-                              type="number"
-                              min="0"
-                              step="1"
-                              aria-label={translate("Sort value")}
-                              placeholder={sortDefault}
-                              value={sortValueInput}
-                              onChange={(event) => {
-                                event.stopPropagation();
-                                updateModelSortValue(model.id, event.target.value);
-                              }}
-                              className="h-6 w-10 shrink-0 rounded border border-border bg-surface px-1 text-center text-[10px] tabular-nums text-text-main"
-                            />
+                    {/* 异常态只在左侧加细竖条，整卡保持中性底色。 */}
+                    {severity ? <span data-probe-severity-bar aria-hidden="true" className={`absolute inset-y-2 left-0 w-0.5 rounded-full ${severity === "error" ? "bg-red-500/70" : "bg-amber-500/70"}`} /> : null}
+                    <span className="flex min-w-0 items-start gap-2">
+                      <input
+                        type="checkbox"
+                        className="mt-0.5 size-3.5 shrink-0 accent-brand-500"
+                        checked={checked}
+                        disabled={locked}
+                        onChange={(event) => setSelectedModels((current) => event.target.checked
+                          ? [...new Set([...current, model.id])]
+                          : current.filter((id) => id !== model.id))}
+                      />
+                      <span className="min-w-0 flex-1 whitespace-normal break-words font-medium leading-4 text-text-main" title={model.id}>{leaf}</span>
+                      {evaluating ? <span className="mt-0.5 inline-flex shrink-0 items-center gap-1 text-[10px] font-medium text-brand-500"><span className="size-1.5 animate-pulse rounded-full bg-brand-500" />{translate("Evaluating")}</span> : null}
+                      <span className="shrink-0">
+                        {healthy ? (
+                          // 正常态极简：绿点 + 延迟，不重复“可达”。
+                          <span aria-label={translate("Reachable")} title={statusTitle} className="inline-flex items-center gap-1 text-[10px] font-medium text-emerald-600 dark:text-emerald-400">
+                            <span aria-hidden="true" className="size-1.5 rounded-full bg-emerald-500" />
+                            <span className="tabular-nums">{latency != null ? `${latency} ms` : translate("Reachable")}</span>
+                          </span>
+                        ) : !assessment ? (
+                          <span title={statusTitle} className="inline-flex items-center gap-1 rounded-full bg-surface-2 px-1.5 py-0.5 text-[10px] text-text-muted">
+                            <span aria-hidden="true">{meta.emoji}</span>{meta.label}
+                          </span>
+                        ) : (
+                          <span title={statusTitle} className={`inline-flex max-w-[45%] items-center gap-1 rounded-full px-1.5 py-0.5 text-[10px] font-medium ${severity === "error" ? "bg-red-500/10 text-red-600 dark:text-red-400" : "bg-amber-500/10 text-amber-600 dark:text-amber-400"}`}>
+                            <span aria-hidden="true">{meta.emoji}</span>
+                            <span className="shrink-0">{meta.label}</span>
+                            {latency != null ? <span className="shrink-0 tabular-nums">{latency} ms</span> : null}
+                            {reason ? <span className="truncate opacity-80">{reason}</span> : null}
                           </span>
                         )}
                       </span>
+                    </span>
+                    <span className="mt-2 flex items-end gap-2">
+                      {/* 固定列宽让等级/授权/排序在不同卡片间纵向对齐。 */}
+                      <span className="grid min-w-0 flex-1 grid-cols-[2.5rem_3.25rem_minmax(0,1fr)] items-center gap-1.5 text-[10px]">
+                        <button
+                          type="button"
+                          title={translate("Composite score; click to edit composite, vision and audio")}
+                          aria-label={`${translate(tier.label)}: ${scoreMissing ? translate("No score") : scoreText}`}
+                          className={`inline-flex items-center gap-0.5 rounded text-left tabular-nums hover:underline ${scoreTone}`}
+                          onClick={(event) => {
+                            event.preventDefault();
+                            event.stopPropagation();
+                            openScoreEditor(model.id, model.provider);
+                          }}
+                        >
+                          <span aria-hidden="true">{tier.marker}</span>{scoreText}
+                        </button>
+                        <span className="truncate text-text-muted/70">{model.authorized ? `✓ ${translate("Authorized")}` : ""}</span>
+                        <span
+                          className="flex min-w-0 items-center gap-0.5 text-text-muted"
+                          title={translate("Sort value (ascending; smaller numbers rank first); defaults to 100 minus the composite score")}
+                          onClick={(event) => event.stopPropagation()}
+                        >
+                          <span className="shrink-0">{translate("Sort")}</span>
+                          <span aria-hidden="true">#</span>
+                          <input
+                            type="number"
+                            min="0"
+                            step="1"
+                            aria-label={translate("Sort value")}
+                            placeholder={sortDefault}
+                            value={sortValueInput}
+                            disabled={model.notRoutable}
+                            onChange={(event) => {
+                              event.stopPropagation();
+                              updateModelSortValue(model.id, event.target.value);
+                            }}
+                            className="h-4 w-7 min-w-0 border-0 bg-transparent p-0 font-mono text-[10px] tabular-nums text-text-muted placeholder:text-text-muted/60 focus:outline-none focus:ring-0 disabled:opacity-50"
+                          />
+                        </span>
+                      </span>
                       {model.notRoutable ? null : (
+                        // 常驻低对比按钮：触屏没有 hover，不使用 hover-only 显示。
                         <button
                           type="button"
                           data-probe-disable
-                          className="shrink-0 rounded border border-border px-1.5 py-0.5 text-[10px] text-text-muted hover:border-brand-500/50 hover:text-text-main"
+                          className="shrink-0 rounded-md bg-surface-2/70 px-2 py-1 text-[10px] text-text-muted hover:bg-surface-2 hover:text-text-main"
                           onClick={(event) => {
                             event.preventDefault();
                             event.stopPropagation();
