@@ -131,13 +131,15 @@ describe("extractRealnameVerificationUrl", () => {
   });
 });
 
-// 突发保护（斜率限流）在账号层必须落到短冷却 + 渠道级 scope，不能走 429 指数退避。
+// 突发保护（斜率限流）在账号层必须落到短冷却 + 供应商级账本，不能走 429 指数退避。
 // 4028 是 Trae 侧包装码，网关看到的是上游原始文案，因此规则按文案匹配（小写子串）。
+// 评审 P1-1：burst 不再标 channelScope——那会另写一本 channelBlock（60s/10min），
+// 与这里的 8s 供应商短冷却冲突；现在两边只有一本账（8s 起、Retry-After 封顶 15s）。
 describe("burst protection text rules", () => {
-  it("RequestBurstTooFast → 8s channel-scoped cooldown, not 429 backoff", () => {
+  it("RequestBurstTooFast → 8s provider-ledger cooldown, not 429 backoff", () => {
     const verdict = checkFallbackError(429, "RequestBurstTooFast: System protection triggered", 0, "volcengine");
     expect(verdict.shouldFallback).toBe(true);
-    expect(verdict.channelScope).toBe(true);
+    expect(verdict.channelScope).toBe(false);
     expect(verdict.cooldownMs).toBe(8000);
     // 指数退避会翻转 backoffLevel，短冷却规则不应标记 backoff。
     expect(verdict.newBackoffLevel).toBeUndefined();

@@ -189,12 +189,18 @@ export const ERROR_RULES = [
   // 上游突发保护（斜率限流）：RequestBurstTooFast / System protection triggered /
   // limit_burst_rate。描述的是“请求增长太快”，不是额度耗尽也不是账号问题；
   // 必须排在下方 `{ text: "rate limit", backoff: true }` 之前，否则会走指数退避
-  // 把几秒即恢复的渠道长时间剔除。channelScope: true = 停止对同渠道 sibling
-  // 账号连坐试探（那个 burst 本身就是上游风控的反应）。text 为小写子串匹配。
-  { text: "requestbursttoofast",      channelScope: true, cooldownMs: BURST_COOLDOWN_MS },
-  { text: "system protection triggered", channelScope: true, cooldownMs: BURST_COOLDOWN_MS },
-  { text: "limit_burst_rate",         channelScope: true, cooldownMs: BURST_COOLDOWN_MS },
-  { text: "请求量激增",               channelScope: true, cooldownMs: BURST_COOLDOWN_MS },
+  // 把几秒即恢复的渠道长时间剔除。text 为小写子串匹配。
+  //
+  // 评审 P1-1：这里**不再**标 channelScope。burst 曾同时写两本账——本规则的
+  // 8s 供应商冷却 + channelScope 触发的 channelBlock（首犯 60s、5 分钟内复发
+  // 10min），同一次失败在面板/日志里给出两个互相矛盾的剩余时间；流内 200 burst
+  // 走 errorRouter 只写前者，两者行为也不一致。现在 burst 统一只走供应商短冷却
+  // 账本（8s 起、Retry-After 封顶 15s，见 errorRouter 的 burst_rate_limit），
+  // channelScope 只保留给真正的形状/指纹类渠道错误（5 条）。
+  { text: "requestbursttoofast",      cooldownMs: BURST_COOLDOWN_MS },
+  { text: "system protection triggered", cooldownMs: BURST_COOLDOWN_MS },
+  { text: "limit_burst_rate",         cooldownMs: BURST_COOLDOWN_MS },
+  { text: "请求量激增",               cooldownMs: BURST_COOLDOWN_MS },
   { text: "rate limit",               backoff: true },
   { text: "too many requests",        backoff: true },
   { text: "quota exceeded",           backoff: true },

@@ -29,8 +29,13 @@ open-sse/providers/registry/index.js
 the cooldown semantics afterwards. Without an explicit rule, burst-protection wording
 (`RequestBurstTooFast` / `System protection triggered` / `limit_burst_rate`) falls into
 `{ status: 429, backoff: true }` and applies exponential backoff to a limit that clears in seconds.
-The added rules carry `channelScope: true` and the 8s `BURST_COOLDOWN_MS`. Host-side counterparts
-(auto classification + short cooldown defaults) live in `errorSignature.js` / `errorRouter.js`.
+The added rules carry the 8s `BURST_COOLDOWN_MS` and deliberately **no** `channelScope`: that flag
+would also open a `channelBlocks` entry (60s first offence, 10min within the escalation window), so
+one burst failure ended up in two ledgers with conflicting countdowns (review P1-1). Host-side
+counterparts (auto classification + short cooldown defaults) live in `errorSignature.js` /
+`errorRouter.js`; `src/sse/services/auth.js` folds burst into that same provider cooldown ledger
+(8s base, Retry-After capped at 15s) and never locks the account, so HTTP 429 burst and in-stream
+200 burst share one record.
 
 The three error-routing files are an authorized targeted exception (2026-12-17, user sign-off):
 `errorSignature.js` normalizes upstream error signatures, `ruleMatcher.js` matches structured

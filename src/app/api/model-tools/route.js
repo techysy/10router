@@ -13,6 +13,9 @@ import { isModelDisabled, modelLeafName } from "@/lib/optimizer/modelIdentity.js
 import { generateComboPreview } from "@/lib/optimizer/comboGenerator.js";
 // 繁忙度慢变量：模型工具展示每个模型的近期限流与繁忙级别。
 import { buildBusynessMap } from "@/lib/optimizer/modelBusyness.js";
+// 已移除供应商（teleagent/teleai）在模型工具里不再出现：既不能作为组合旧成员展示，
+// 也不能继续计入供应商账号聚合。
+import { isRemovedProviderId, isRemovedProviderModel } from "@/lib/removedProviders.js";
 
 // 返回模型工具需要的设置、组合、模型、评估和两类运行记录。
 export async function GET() {
@@ -34,6 +37,8 @@ export async function GET() {
   for (const connection of connections) {
     const provider = typeof connection.provider === "string" ? connection.provider.trim().toLowerCase() : "";
     if (!provider) continue;
+    // 已移除供应商的残留连接不计入聚合，避免面板出现没有 executor 的供应商。
+    if (isRemovedProviderId(provider)) continue;
     const current = providerAccountMap.get(provider) || { provider, accounts: 0, name: "" };
     current.accounts += 1;
     providerAccountMap.set(provider, current);
@@ -74,6 +79,8 @@ export async function GET() {
   for (const model of catalogModels) modelMap.set(model.id, model);
   for (const combo of combos) {
     for (const id of combo.models || []) {
+      // 组合里的已移除供应商成员（历史残留）不再补进模型清单。
+      if (isRemovedProviderModel(id)) continue;
       if (!modelMap.has(id)) modelMap.set(id, { id, owned_by: id.split("/")[0], capabilities: null, notRoutable: true });
     }
   }
