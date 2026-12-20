@@ -356,7 +356,13 @@ function decisionForModel(model, options = {}) {
   // 明确剩余充足（ample）时直接放行；仅 reset 窗口或没有窗口时仍用 AIMD 补充近期 429 信号。
   if (best.action === "allow" && best.reason !== "ample") {
     const aimd = predictFromAimd(provider, model, options);
-    if (rank[aimd.action] > rank[best.action]) best = aimd;
+    // 两种覆盖条件：
+    // 1. AIMD 给出了更紧急的动作（allow → defer/cooldown）；
+    // 2. 动作同为 allow 但 AIMD 提供了有效 reason，覆盖初始占位 "no_window"。
+    const shouldOverride = rank[aimd.action] > rank[best.action]
+      || (aimd.action === "allow" && aimd.reason !== "no_samples"
+        && (best.reason === "no_window" || best.reason === "no_samples"));
+    if (shouldOverride) best = aimd;
   }
   return best;
 }

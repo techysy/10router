@@ -440,7 +440,12 @@ describe("decision modes (cached_decision / health_rank / off)", () => {
       optimizedModels: ["a/x", "b/y", "c/z"],
     });
 
-    expect(result).toEqual({ picked: null, degradedReason: "health_rank", ordered: ["a/x", "c/z", "b/y"] });
+    // 顺序与来源标签正确，并附带决策耗时。
+    expect(result.picked).toBeNull();
+    expect(result.degradedReason).toBe("health_rank");
+    expect(result.source).toBe("health_rank");
+    expect(result.ordered).toEqual(["a/x", "c/z", "b/y"]);
+    expect(result.elapsedMs).toBeGreaterThanOrEqual(0);
     // 零决策调用：health_rank 是本轮的降级形态，不是“先调再排序”。
     expect(mockCore.handleSystemoneCore).not.toHaveBeenCalled();
   });
@@ -457,7 +462,11 @@ describe("decision modes (cached_decision / health_rank / off)", () => {
     });
 
     // off 不排序也不决策：把顺序原样交回 fallback。
-    expect(result).toEqual({ picked: null, degradedReason: "off", ordered: null });
+    expect(result.picked).toBeNull();
+    expect(result.degradedReason).toBe("off");
+    expect(result.source).toBe("off");
+    expect(result.ordered).toBeNull();
+    expect(result.elapsedMs).toBeGreaterThanOrEqual(0);
     expect(mockCore.handleSystemoneCore).not.toHaveBeenCalled();
   });
 
@@ -478,11 +487,13 @@ describe("decision modes (cached_decision / health_rank / off)", () => {
     // 本次请求不等决策：picked 为空、来源标 cache_miss、顺序已按冷却重排。
     expect(result.picked).toBeNull();
     expect(result.degradedReason).toBe("cache_miss");
+    expect(result.source).toBe("cache_miss");
     expect(result.ordered).toEqual([
       "gemini/gemini-2.5-pro",
       "claude/claude-sonnet-4.5",
       "gpt/gpt-5.2",
     ]);
+    expect(result.elapsedMs).toBeGreaterThanOrEqual(0);
   });
 
   it("cached_decision reuses the background-refreshed pick without a live decision", async () => {
@@ -505,6 +516,59 @@ describe("decision modes (cached_decision / health_rank / off)", () => {
     expect(hit?.picked).toBe("claude/claude-sonnet-4.5");
     expect(hit?.degradedReason).toBeNull();
     expect(hit?.ordered).toBeNull();
+    // 日志可区分 cache_hit 来源并带耗时。
+    expect(hit?.source).toBe("cache_hit");
+    expect(hit?.elapsedMs).toBeGreaterThanOrEqual(0);
+  });
+
+  it("sync_gated mode labels the decision source and records elapsedMs", async () => {
+    const mod = await importRouterWithMode("sync_gated");
+    primeDecision("claude/claude-sonnet-4.5");
+    // 让决策调用耗时 30ms，验证 elapsedMs 反映真实等待时间。
+    mockCore.handleSystemoneCore.mockImplementation(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 30));
+      return {
+        success: true,
+        usage: null,
+        response: new Response(JSON.stringify({
+          answers: { pick_model: { type: "choice", choice: "claude/claude-sonnet-4.5" } },
+        })),
+      };
+    });
+
+    const result = await mod.routeComboRequest({
+      routerModel: "drex/drex-v1.5",
+      body: chatBody({ messages: [{ role: "user", content: "sync gated probe" }] }),
+      candidates: CANDIDATES,
+      optimizedModels: CANDIDATES,
+    });
+
+    // 同步决策成功时来源为 sync_gated，且 elapsedMs 覆盖决策调用耗时。
+    expect(result.picked).toBe("claude/claude-sonnet-4.5");
+    expect(result.source).toBe("sync_gated");
+    expect(result.degradedReason).toBeNull();
+    expect(result.elapsedMs).toBeGreaterThanOrEqual(20);
+  });
+
+  it("sync_gated failure labels the route as degraded", async () => {
+    const mod = await importRouterWithMode("sync_gated");
+    primeDecision("claude/claude-sonnet-4.5");
+    // 让决策失败，触发降级路径。
+    mockCore.handleSystemoneCore.mockResolvedValue({ success: false, status: 502, error: "upstream down" });
+
+    const result = await mod.routeComboRequest({
+      routerModel: "drex/drex-v1.5",
+      body: chatBody({ messages: [{ role: "user", content: "sync gated degraded probe" }] }),
+      candidates: CANDIDATES,
+      optimizedModels: CANDIDATES,
+    });
+
+    // 决策失败时 picked 为空、来源标 degraded。
+    expect(result.picked).toBeNull();
+    expect(result.source).toBe("degraded");
+    expect(result.degradedReason).toBe("decision_failed");
+    expect(Array.isArray(result.ordered)).toBe(true);
+    expect(result.elapsedMs).toBeGreaterThanOrEqual(0);
   });
 
   it("decision gate skips the call when the router model itself is cooling", async () => {

@@ -2,10 +2,10 @@
  * Shared combo (model combo) handling with fallback support
  */
 
-import { checkFallbackError, formatRetryAfter, withRateLimitHint } from "./accountFallback.js";
+import { checkFallbackError, withRateLimitHint } from "./accountFallback.js";
 import { gateResponse } from "./sensitiveRetry.js";
-import { unavailableResponse, isTransportFault } from "../utils/error.js";
-import { isTransportCooling, recordTransportFailure, recordTransportSuccess, transportCoolingRemainingMs, resetComboBreaker, resetAllBreakers } from "./comboTransportBreaker.js";
+import { isTransportFault } from "../utils/error.js";
+import { isTransportCooling, recordTransportFailure, recordTransportSuccess, transportCoolingRemainingMs, resetComboBreaker, resetAllBreakers, _breakState } from "./comboTransportBreaker.js";
 import { recordModelRateLimit, recordModelRateLimitSuccess, inspectModelRateLimits, buildRateLimitCoolingResponse, normalizeRateLimitProvider } from "./modelRateLimitCooldown.js";
 import { evaluateRoutingError, computeCooldownMs, getDefaultCooldownConfig, scopeKindForCategory } from "./errorRouter.js";
 import { extractModelFromError, autoClassifyError } from "./errorSignature.js";
@@ -186,6 +186,56 @@ function inlineErrorSyntheticStatus(errorText) {
   if (/quota|rate\s*limit|too many requests|限流|频繁|isqueued/.test(text)) return 429;
   // 其余按上游网关错误处理。
   return 502;
+}
+
+// P1-7: 全失败且没有任何明确 Retry-After 时的保守重试间隔（秒）。
+const COMBO_UNAVAILABLE_DEFAULT_RETRY_AFTER_SECONDS = 30;
+
+// P1-7: 把一次成员失败归类，供全失败响应输出按类别聚合的摘要。
+function classifyAttemptFailure(status, errorText) {
+  // 统一错误文案便于匹配（保留原始文案用于判断中文关键词）。
+  const text = String(errorText || "");
+  // 小写副本用于英文关键词匹配。
+  const lower = text.toLowerCase();
+  // 空响应属于上游“成功但无内容”，单独归类。
+  if (/zero usable content|empty response/i.test(lower)) return "empty_response";
+  // 凭证缺失/鉴权失败。
+  if (/no\s+(?:active\s+)?credentials/i.test(lower) || status === 401 || status === 403) return "credentials";
+  // 余额/额度耗尽。
+  if (status === 402 || /insufficient\s+balance|quota\s*(?:exceeded|exhausted)|余额|额度/.test(text)) return "quota";
+  // 限流/突发保护。
+  if (status === 429 || /rate\s*limit|too\s+many\s+requests|限流|频繁/.test(text)) return "rate_limit";
+  // 首字节/传输层超时与不可达。
+  if (status === 504 || /first_byte_timeout|timeout|econn|etimedout|socket\s*hang\s*up|transport/i.test(lower)) return "timeout";
+  // 其余 5xx 归为上游服务错误。
+  if (Number(status) >= 500) return "server_error";
+  // 其余 4xx 归为客户端/模型错误。
+  if (Number(status) >= 400) return "client_error";
+  // 兜底未知错误。
+  return "error";
+}
+
+// P1-7: 按错误类别汇总全部失败成员，形成可读摘要。
+function summarizeAttemptFailures(failures, fallbackMessage) {
+  // 没有任何失败明细时退回原错误文案。
+  if (!Array.isArray(failures) || failures.length === 0) return fallbackMessage || "All combo models unavailable";
+  // 按类别聚合成员与状态码。
+  const grouped = new Map();
+  // 逐条记录失败成员。
+  for (const failure of failures) {
+    // 读取或初始化当前类别桶。
+    const bucket = grouped.get(failure.category) || [];
+    // 记录成员与状态码。
+    bucket.push(`${failure.model}(${failure.status || "error"})`);
+    // 写回桶。
+    grouped.set(failure.category, bucket);
+  }
+  // 拼接类别摘要。
+  const parts = [...grouped.entries()].map(([category, items]) => `${category}: ${items.join(", ")}`);
+  // 从摘要中提取最后一次错误文案，保留可操作提示。
+  const lastError = typeof fallbackMessage === "string" ? ` | last: ${fallbackMessage}` : "";
+  // 返回完整聚合摘要。
+  return `All combo models failed (${failures.length} attempts) — ${parts.join("; ")}${lastError}`;
 }
 
 // Issue #10 review requirement: a replay re-bills the FULL input context (the
@@ -519,6 +569,82 @@ export function resetComboRotation(comboName) {
   // future caller cannot invalidate one and forget the other.
   if (comboName) resetComboBreaker(comboName);
   else resetAllBreakers();
+  // P1-6: 在途探测锁同样属于内存调度状态，配置重置时一并清理并唤醒等待者。
+  clearTransportProbeLocks(comboName);
+}
+
+// P1-6 半开探测互斥：comboName|memberModel -> { promise, resolve }。
+const transportProbeLocks = new Map();
+
+// 组合与成员组成唯一的探测锁键。
+function transportProbeKey(comboName, memberModel) {
+  return `${comboName}|${memberModel}`;
+}
+
+// 判断成员是否曾熔断过：冷却到期后进入半开态，需要串行探活。
+function needsTransportProbe(comboName, memberModel) {
+  // 读取熔断记录（只读，不改变状态）。
+  const record = _breakState(comboName, memberModel);
+  // 只有熔断过的成员才需要探测互斥，正常成员保持原有并发能力。
+  return Boolean(record && record.trips > 0);
+}
+
+// 清理在途探测锁并唤醒等待者，避免配置重置后 Promise 悬空。
+function clearTransportProbeLocks(comboName) {
+  // 指定组合时只清理该组合的锁。
+  const prefix = comboName ? `${comboName}|` : null;
+  // 逐个检查并清理锁表条目。
+  for (const [key, entry] of transportProbeLocks) {
+    // 非目标组合的锁保持不动。
+    if (prefix && !key.startsWith(prefix)) continue;
+    // 先移除条目，避免后续请求继续命中。
+    transportProbeLocks.delete(key);
+    // 以失败结果唤醒等待者，让它们跳过已失效的探测。
+    entry.resolve(false);
+  }
+}
+
+/**
+ * 申请一次成员探测资格：同一成员的半开探活同一时刻只允许一个在途。
+ * 返回 { proceed, release }：
+ * - proceed=false：在途探测已失败，本请求跳过该成员；
+ * - release=null：普通成员或在途探测成功，无需释放；
+ * - release(ok)：本请求是唯一探测者，结束时上报结果并释放锁。
+ */
+async function acquireTransportProbe(comboName, memberModel, log) {
+  // 未熔断过的健康成员保持原有并发，不加锁。
+  if (!needsTransportProbe(comboName, memberModel)) return { proceed: true, release: null };
+  // 计算探测锁键。
+  const probeKey = transportProbeKey(comboName, memberModel);
+  // 读取已有在途探测。
+  const existing = transportProbeLocks.get(probeKey);
+  // 已有探测在途时等待其共享结果。
+  if (existing) {
+    // 记录等待日志，便于观测并发踩踏是否收敛。
+    log.info("COMBO", `Wait in-flight probe of ${memberModel}`);
+    // 等待探测者回报结果。
+    const probeOk = await existing.promise;
+    // 探测成功说明成员已恢复，继续尝试；失败则跳过去试下一个成员。
+    return probeOk ? { proceed: true, release: null } : { proceed: false, release: null };
+  }
+  // 无在途探测时登记自己为唯一探测者。
+  let resolveProbe;
+  // 构造共享结果 Promise。
+  const promise = new Promise((resolve) => { resolveProbe = resolve; });
+  // 保存条目供其他请求等待。
+  const entry = { promise, resolve: resolveProbe };
+  // 写入锁表。
+  transportProbeLocks.set(probeKey, entry);
+  // 返回释放函数，调用方在尝试结束时上报结果。
+  return {
+    proceed: true,
+    release: (probeOk) => {
+      // 只删除自己登记的条目，避免误删后来者。
+      if (transportProbeLocks.get(probeKey) === entry) transportProbeLocks.delete(probeKey);
+      // 唤醒等待者并传递探测结果。
+      resolveProbe(Boolean(probeOk));
+    },
+  };
 }
 
 /**
@@ -725,6 +851,15 @@ export async function handleComboChat({ body, models, handleSingleModel, log, co
   let emptyRetries = 0; // issue #10: bounded by retryOnEmptyLimit
   // 记录本轮因实时冷却跳过的模型；全部未请求时用于快速失败响应。
   const skippedByRateLimit = [];
+  // P1-7: 记录每个失败成员的状态与类别，供全失败时聚合摘要。
+  const attemptedFailures = [];
+  // 记录一次成员失败，供全失败响应按类别聚合。
+  const recordAttemptFailure = (model, status, errorText) => {
+    // 统一状态为数字，异常情况保底 0。
+    const numericStatus = Number(status) || 0;
+    // 追加失败明细与分类。
+    attemptedFailures.push({ model, status: numericStatus, errorText, category: classifyAttemptFailure(numericStatus, errorText) });
+  };
   // 记录本轮规则命中后需跳过的供应商（cooldown/avoid/exclude/pause 动作）。
   const ruleBlockedProviders = new Set();
   // 前置过滤解释：由 optimizeCandidates 生成并通过策略透传；缺失时所有记录调用都是空操作。
@@ -825,8 +960,21 @@ export async function handleComboChat({ body, models, handleSingleModel, log, co
         continue;
       }
     }
+    // P1-6 半开探测互斥：熔断成员同一时刻只允许一个探活在途，避免并发请求重复踩踏。
+    const probeGate = comboName ? await acquireTransportProbe(comboName, modelStr, log) : { proceed: true, release: null };
+    // 在途探测已失败时跳过该成员，避免并发请求重复等待同一个死成员。
+    if (!probeGate.proceed) {
+      // 记录跳过原因，便于摘要解释“为什么没请求它”。
+      recordPrefilter(traceId, { skip: { model: modelStr, reason: "在途探测失败，跳过该成员" } });
+      // 输出跳过日志。
+      log.info("COMBO", `Skip ${modelStr}: in-flight probe failed`);
+      // 继续尝试下一个候选成员。
+      continue;
+    }
     log.info("COMBO", `Trying model ${i + 1}/${rotatedModels.length}: ${modelStr}`);
 
+    // 探测结果默认失败；成员给出真实 HTTP 应答后置为成功，供等待者复用。
+    let probeSucceeded = false;
     try {
       const result = await handleSingleModel(body, modelStr, { lastSeat: i === rotatedModels.length - 1, attemptIndex: i });
       // 解释链路：先记录真实尝试，成功/失败的叙事由结束时的结果行汇总。
@@ -843,6 +991,8 @@ export async function handleComboChat({ body, models, handleSingleModel, log, co
       if (comboName) {
         if (result.ok || !isTransportFault(result)) {
           recordTransportSuccess(comboName, modelStr);
+          // 成员已给出真实应答，探测成功。
+          probeSucceeded = true;
         } else {
           const { trips, cooldownMs } = recordTransportFailure(comboName, modelStr);
           if (cooldownMs) {
@@ -875,6 +1025,8 @@ export async function handleComboChat({ body, models, handleSingleModel, log, co
               const routed = handleInlineBusinessError({ modelStr, rawStatus: result.status, body: peekBody, errorText: inlineError });
               lastError = inlineError;
               lastStatus = routed.status;
+              // P1-7: 记录业务错误失败明细。
+              recordAttemptFailure(modelStr, routed.status, inlineError);
               continue;
             }
             // 非最后成员的空内容按原有逻辑切换下一个模型。
@@ -882,6 +1034,8 @@ export async function handleComboChat({ body, models, handleSingleModel, log, co
               log.warn("COMBO", `Model ${modelStr} returned HTTP 200 with zero usable content, falling back to next model`);
               lastError = "Zero usable content";
               lastStatus = 200;
+              // P1-7: 记录空内容失败明细。
+              recordAttemptFailure(modelStr, 200, "Zero usable content");
               continue;
             }
           } catch {
@@ -901,6 +1055,8 @@ export async function handleComboChat({ body, models, handleSingleModel, log, co
             const routed = handleInlineBusinessError({ modelStr, rawStatus: result.status, body: null, errorText: streamInlineError });
             lastError = streamInlineError;
             lastStatus = routed.status;
+            // P1-7: 记录流内业务错误失败明细。
+            recordAttemptFailure(modelStr, routed.status, streamInlineError);
             continue;
           }
           // 原有空回答重试门控（仅 retryOnEmpty 启用且非最后成员时生效）。
@@ -909,6 +1065,8 @@ export async function handleComboChat({ body, models, handleSingleModel, log, co
             if (gate.action === "retry") {
               emptyRetries++;
               lastError = "empty response (content filtered or zero output tokens)";
+              // P1-7: 记录流式空回答失败明细。
+              recordAttemptFailure(modelStr, 200, lastError);
               const nextModel = rotatedModels[i + 1];
               const sameVendor = providerPrefix(nextModel) === providerPrefix(modelStr);
               log.warn(
@@ -927,6 +1085,8 @@ export async function handleComboChat({ body, models, handleSingleModel, log, co
           if (gate.action === "retry") {
             emptyRetries++;
             lastError = "empty response (content filtered or zero output tokens)";
+            // P1-7: 记录非流式空回答失败明细。
+            recordAttemptFailure(modelStr, 200, lastError);
             const nextModel = rotatedModels[i + 1];
             const sameVendor = providerPrefix(nextModel) === providerPrefix(modelStr);
             log.warn(
@@ -1040,6 +1200,8 @@ export async function handleComboChat({ body, models, handleSingleModel, log, co
         if (fallbackSeats.has(modelStr)) {
           lastError = errorText || String(result.status);
           lastStatus = result.status;
+          // P1-7: 记录能力兜底成员失败明细。
+          recordAttemptFailure(modelStr, result.status, errorText || String(result.status));
           log.warn("COMBO", `Capability fallback ${modelStr} failed (no fallback), trying next`, { status: result.status });
           continue;
         }
@@ -1065,14 +1227,21 @@ export async function handleComboChat({ body, models, handleSingleModel, log, co
       // last attempt's "no active credentials" body told clients it was a quota
       // problem and sent them into slow quota retries (issue #186).
       lastStatus = result.status;
+      // P1-7: 记录本次成员失败明细。
+      recordAttemptFailure(modelStr, result.status, errorText || String(result.status));
       log.warn("COMBO", `Model ${modelStr} failed, trying next`, { status: result.status });
     } catch (error) {
       // Catch unexpected exceptions to ensure fallback continues
       lastError = error.message || String(error);
       lastStatus = 500;
+      // P1-7: 抛错成员同样计入失败聚合。
+      recordAttemptFailure(modelStr, 500, lastError);
       // 解释链路：抛错也记为一次尝试，避免摘要里“尝试次数”与实际不符。
       recordPrefilter(traceId, { attempt: { model: modelStr, status: 0 } });
       log.warn("COMBO", `Model ${modelStr} threw error, trying next`, { error: lastError });
+    } finally {
+      // 释放探测锁：探测者上报结果，等待者据此继续尝试或跳过该成员。
+      probeGate.release?.(probeSucceeded);
     }
   }
 
@@ -1086,42 +1255,50 @@ export async function handleComboChat({ body, models, handleSingleModel, log, co
     });
   }
 
-  // All models failed
-  // Use 503 (Service Unavailable) rather than 406 (Not Acceptable) — 406 implies
-  // the request itself is invalid, but here the providers are simply unavailable
-  // or have no active credentials. 503 is more accurate and retryable by clients.
-  // "no credentials" cannot be matched as a bare substring: the gateway's actual
-  // body is "No active credentials for provider: <id>" — "active" sits between
-  // the two words, so the old includes() never fired (issue #186).
-  const allDisabled = lastError && /no\s+(?:active\s+)?credentials/i.test(lastError);
-  const status = allDisabled ? 503 : (lastStatus || 503);
-  // When the last failure was an upstream rate limit, translate the raw 429
-  // blob into an actionable sentence (non-429 passes through untouched); the
-  // retry timing below is appended by unavailableResponse as before.
-  const msg = withRateLimitHint(lastError || "All combo models unavailable");
+  // P1-7: 全失败统一返回 503 + Retry-After + 按错误类别聚合的摘要，
+  // 不再让最后一个尝试成员的 4xx/5xx 状态码单独决定客户端看到的响应。
+  // 统一状态码为 503（可重试的上游整体不可用）。
+  const status = 503;
+  // 把最后一次错误交给提示增强，保留既有可操作文案。
+  const lastHinted = withRateLimitHint(lastError || "All combo models unavailable");
+  // 按类别汇总全部失败成员；没有明细时退回最后一次错误文案。
+  const msg = summarizeAttemptFailures(attemptedFailures, lastHinted);
 
   // 合并本轮跳过成员的冷却截止时间，确保存在冷却候选时客户端不会过早重试。
   const earliestCoolingExpiry = skippedByRateLimit.length
     ? Math.min(...skippedByRateLimit.map((record) => record.expiresAt))
     : null;
-  // 将内存冷却时间转换为 unavailableResponse 可接受的 ISO 时间。
+  // 将内存冷却时间转换为可解析的时间。
   const coolingRetryAt = earliestCoolingExpiry ? new Date(earliestCoolingExpiry).toISOString() : null;
-  // 优先展示上游明确给出的 Retry-After；没有时使用本地冷却的最早恢复时间，真正跳过仍以各模型截止时间为准。
+  // 优先使用上游明确给出的 Retry-After；没有时使用本地冷却的最早恢复时间。
   const finalRetryAfter = earliestRetryAfter || coolingRetryAt;
-
-  if (finalRetryAfter) {
-    const retryHuman = formatRetryAfter(finalRetryAfter);
-    log.warn("COMBO", `All models failed | ${msg} (${retryHuman})`);
-    // 解释链路：全部成员失败，记录最终状态码。
-    finishTrace(traceId, { outcome: "unavailable", finalStatus: status }, log);
-    return unavailableResponse(status, msg, finalRetryAfter, retryHuman);
-  }
-
-  log.warn("COMBO", `All models failed | ${msg}`);
+  // 解析明确恢复时间的毫秒值。
+  const retryAtMs = finalRetryAfter ? new Date(finalRetryAfter).getTime() : NaN;
+  // 计算 retry-after 秒数；非法或已过期时回退保守默认间隔。
+  const retryAfterSeconds = Number.isFinite(retryAtMs) && retryAtMs > Date.now()
+    ? Math.max(1, Math.ceil((retryAtMs - Date.now()) / 1000))
+    : COMBO_UNAVAILABLE_DEFAULT_RETRY_AFTER_SECONDS;
+  // 日志：记录聚合摘要、最后一次尝试状态与重试间隔。
+  log.warn("COMBO", `All models failed | ${msg} | lastStatus=${lastStatus || 0} retry-after=${retryAfterSeconds}s`);
+  // 解释链路：全部成员失败，记录最终状态码。
   finishTrace(traceId, { outcome: "unavailable", finalStatus: status }, log);
+  // 统一错误响应体：携带 combo_unavailable 标记与按类别聚合的摘要。
   return new Response(
-    JSON.stringify({ error: { message: msg } }),
-    { status, headers: { "Content-Type": "application/json" } }
+    JSON.stringify({
+      type: "error",
+      error: {
+        type: "api_error",
+        code: "combo_unavailable",
+        message: msg,
+      },
+    }),
+    {
+      status,
+      headers: {
+        "Content-Type": "application/json",
+        "retry-after": String(retryAfterSeconds),
+      },
+    }
   );
 }
 

@@ -276,12 +276,15 @@ async function resolveMemberHealth(candidates) {
 // fallback rotation. Never let the router lane answer 4xx for a combo request.
 //
 // The decision sits in front of the member's first token, so it runs under
-// its own tight budget (env: COMBO_ROUTER_DECISION_TIMEOUT_MS, default 8s) —
+// its own tight budget (env: COMBO_ROUTER_DECISION_TIMEOUT_MS, default 12s) —
 // much shorter than the upstream FETCH_CONNECT_TIMEOUT_MS. A slow decision is
-// a fallback, not a stalled combo.
+// a fallback, not a stalled combo. 12s gives the decision model enough room
+// for a normal System One call while still handing off well before 60s.
 const DECISION_TIMEOUT_MS = (() => {
+  // 读取环境变量覆盖值。
   const raw = parseInt(process.env.COMBO_ROUTER_DECISION_TIMEOUT_MS, 10);
-  return Number.isFinite(raw) && raw > 0 ? raw : 8000;
+  // 合法正整数使用环境值，否则默认 12s（原 8s 对正常决策调用偏紧）。
+  return Number.isFinite(raw) && raw > 0 ? raw : 12000;
 })();
 
 function withDecisionTimeout(promise, state, logTag) {
@@ -483,9 +486,9 @@ function routeWithSyncDecision(opts) {
   // 走带三重刹车的决策调用。
   return runRouterDecisionGate(opts).then(({ picked, degradedReason }) => {
     // 决策有效：选中成员置顶，其余保持优化顺序（fallback 语义不变）。
-    if (picked) return { picked, degradedReason: null, ordered: null };
+    if (picked) return { picked, degradedReason: null, ordered: null, source: "sync_gated" };
     // 决策失败/跳过：排除决策模型所在供应商后按优化顺序走 fallback。
-    return { picked: null, degradedReason, ordered: excludeProvider(opts.optimizedModels, providerOf(opts.routerModel)) };
+    return { picked: null, degradedReason, ordered: excludeProvider(opts.optimizedModels, providerOf(opts.routerModel)), source: "degraded" };
   });
 }
 
@@ -499,7 +502,7 @@ function routeWithCachedDecision(opts) {
     // 后台刷新缓存（fire-and-forget，不阻塞当前请求；带三重刹车）。
     refreshDecisionCacheInBackground(opts);
     // 返回缓存命中的决策。
-    return Promise.resolve({ picked: cached.picked, degradedReason: null, ordered: null });
+    return Promise.resolve({ picked: cached.picked, degradedReason: null, ordered: null, source: "cache_hit" });
   }
   // 缓存未命中：本次请求不阻塞等决策，用健康排序作为本次顺序。
   refreshDecisionCacheInBackground(opts);
@@ -508,29 +511,41 @@ function routeWithCachedDecision(opts) {
     picked: null,
     degradedReason: "cache_miss",
     ordered: rankCandidatesByHealth(opts.optimizedModels, opts),
+    source: "cache_miss",
   });
 }
 
 // 四模式主入口：DECISION_MODE 决定当前请求走哪条决策路径。
 // 所有路径都是 advisory：失败一律降级为 fallback 顺序，绝不阻塞主路。
+// 返回值统一附带 source（cache_hit / cache_miss / sync_gated / degraded / health_rank / off）
+// 与 elapsedMs（决策耗时），供日志区分来源并从首字节预算中扣除。
 export function routeComboRequest(opts) {
+  // 记录决策开始时间，用于计算决策耗时。
+  const startedAt = Date.now();
   // 按当前决策模式分发。
+  let pending;
   switch (getDecisionMode()) {
     // off：纯 fallback，不发起任何决策调用。
     case "off":
       // 返回原始顺序标记。
-      return Promise.resolve({ picked: null, degradedReason: "off", ordered: null });
+      pending = Promise.resolve({ picked: null, degradedReason: "off", ordered: null, source: "off" });
+      break;
     // health_rank：零决策调用，仅健康/冷却排序。
     case "health_rank":
       // 返回健康排序。
-      return Promise.resolve({ picked: null, degradedReason: "health_rank", ordered: rankCandidatesByHealth(opts.optimizedModels, opts) });
+      pending = Promise.resolve({ picked: null, degradedReason: "health_rank", ordered: rankCandidatesByHealth(opts.optimizedModels, opts), source: "health_rank" });
+      break;
     // cached_decision（默认）：缓存决策 + 后台刷新。
     case "cached_decision":
       // 走缓存决策路径。
-      return routeWithCachedDecision(opts);
+      pending = routeWithCachedDecision(opts);
+      break;
     // sync_gated：同步决策 + 三重刹车（回退路径）。
     default:
       // 走同步决策路径。
-      return routeWithSyncDecision(opts);
+      pending = routeWithSyncDecision(opts);
+      break;
   }
+  // 所有路径统一附带实际耗时（毫秒），供调用方记日志并扣除首字节预算。
+  return pending.then((result) => ({ ...result, elapsedMs: Math.max(0, Date.now() - startedAt) }));
 }

@@ -29,7 +29,7 @@ import { readProviderQuotaSignals } from "@/lib/optimizer/providerQuotaSignals.j
 import { evaluateL3Gate } from "@/lib/optimizer/l3Gate.js";
 import { buildRateLimitCoolingResponse, inspectModelRateLimits, recordRuleCooldown } from "open-sse/services/modelRateLimitCooldown.js";
 // 首字节预算：单次尝试等待上游响应头超时后中止并继续 fallback。
-import { resolveFirstByteBudget, waitForFirstByte, recordFirstByteTimeout, clearFirstByteStrikes, hasRecentFirstByteTimeout } from "@/sse/services/firstByteBudget.js";
+import { resolveFirstByteBudget, waitForFirstByte, recordFirstByteTimeout, clearFirstByteStrikes, hasRecentFirstByteTimeout, deductDecisionElapsedMs } from "@/sse/services/firstByteBudget.js";
 import { scheduleCooldownPersist } from "@/sse/services/cooldownPersistence.js";
 import { isVerifiedOptimizerRequest } from "@/sse/services/optimizerInternal.js";
 import { getOptimizerRequestCapability } from "@/lib/optimizer/requestCapability.js";
@@ -371,6 +371,8 @@ async function handleChatRequest(request, clientRawRequestInput = null) {
     // 首选集合为空说明所有主选模型都在冷却，不再让 router 从空名单中决策；完整 fallback 仍可使用未冷却的后置候选。
     if (comboStrategy === "router" && routerCandidates.length > 0) {
       const routerModel = comboStrategies[modelStr]?.routerModel;
+      // 记录路由阶段开始时间，用于计算决策耗时并从首字节预算中扣除。
+      const routerStartedAt = Date.now();
       // 能力歧义判定：工具调用或视觉/音频请求必须保留决策模型判断，不直接走 top1。
       const capabilitySet = new Set(Array.from(requiredCapabilities || []));
       // 存在工具或非纯文本能力时视为歧义。
@@ -385,12 +387,20 @@ async function handleChatRequest(request, clientRawRequestInput = null) {
       });
       // 记录最终选中的模型。
       let picked = null;
+      // 记录决策阶段总耗时，供首字节预算扣除。
+      let decisionElapsedMs = 0;
+      // 记录本次路由来源标签，供日志区分。
+      let decisionSource = "margin_gate";
+      // 记录降级原因，供日志输出。
+      let decisionReason = null;
       // 门控命中时直接使用 top1，不调用决策模型、不写决策记账。
       if (gate.skip) {
         // 直接取门控给出的首选。
         picked = gate.pick;
+        // 门控阶段耗时同样计入决策耗时。
+        decisionElapsedMs = Math.max(0, Date.now() - routerStartedAt);
         // 输出可解释日志，便于统计决策调用率。
-        log.info("CHAT", `Combo "${modelStr}" router margin-gated → ${picked} (reason: ${gate.reason}, gap: ${gate.gap === null ? "n/a" : gate.gap.toFixed(3)})`);
+        log.info("CHAT", `Combo "${modelStr}" router margin-gated → ${picked} (source=margin_gate, reason: ${gate.reason}, gap: ${gate.gap === null ? "n/a" : gate.gap.toFixed(3)}, elapsedMs=${decisionElapsedMs})`);
       } else {
         // 歧义或分差不足时仅喂 top-K 给决策模型；具体走哪条决策路径由决策模式决定。
         const route = await routeComboRequest({
@@ -405,17 +415,25 @@ async function handleChatRequest(request, clientRawRequestInput = null) {
         });
         // 记录最终选中的模型。
         picked = route?.picked || null;
+        // 读取路由返回的实际耗时；缺失时用墙钟兜底。
+        decisionElapsedMs = Number.isFinite(Number(route?.elapsedMs))
+          ? Number(route.elapsedMs)
+          : Math.max(0, Date.now() - routerStartedAt);
+        // 记录来源标签：cache_hit / cache_miss / sync_gated / degraded 等。
+        decisionSource = route?.source || "degraded";
+        // 记录降级原因。
+        decisionReason = route?.degradedReason || null;
         // 决策路径给出了重排后的候选顺序（失败排除同渠道 / 缓存未命中健康排序），
         // 直接按该顺序走 fallback，决策不再主导本次请求。
         if (route?.ordered?.length && !picked) {
-          // 输出可解释日志，区分降级来源。
-          log.info("CHAT", `Combo "${modelStr}" router ${route.degradedReason || "degraded"} → ordered fallback (${route.ordered.length} models)`);
-          // 用重排后的顺序走 fallback，首个主调用不打决策模型所在渠道。
+          // 输出可解释日志，区分降级来源与决策耗时。
+          log.info("CHAT", `Combo "${modelStr}" router ${decisionSource} → ordered fallback (${route.ordered.length} models, reason=${decisionReason || "degraded"}, elapsedMs=${decisionElapsedMs})`);
+          // 用重排后的顺序走 fallback，首个主调用不打决策模型所在渠道；首字节预算扣除决策耗时。
           return finishRoutingTrace(handleComboChat({
             body,
             models: route.ordered,
             handleSingleModel: withCapacityAdapterStripping(
-              withAttemptTrace(routingTrace, (b, m, seat) => handleSingleModelChat(b, m, clientRawRequest, request, apiKey, { comboSeat: true, comboLastSeat: seat?.lastSeat === true, comboAttemptIndex: seat?.attemptIndex ?? 0, routingIdentity, comboLegLabel: m })),
+              withAttemptTrace(routingTrace, (b, m, seat) => handleSingleModelChat(b, m, clientRawRequest, request, apiKey, { comboSeat: true, comboLastSeat: seat?.lastSeat === true, comboAttemptIndex: seat?.attemptIndex ?? 0, routingIdentity, comboLegLabel: m, decisionElapsedMs })),
               adapterModels
             ),
             log,
@@ -437,7 +455,7 @@ async function handleChatRequest(request, clientRawRequestInput = null) {
         // 记录 router 最终选择，供离线对比决策模型与繁忙度排序的差异。
         routingTrace.set("routerPicked", picked);
         // 仅在线路经过决策模型时打印 router → 日志；门控跳过已单独记账。
-        if (!gate.skip) log.info("CHAT", `Combo "${modelStr}" router → ${picked}`);
+        if (!gate.skip) log.info("CHAT", `Combo "${modelStr}" router ${decisionSource} → ${picked} (elapsedMs=${decisionElapsedMs})`);
         // Chosen member first, everything else keeps the optimized order so a
         // member failure still falls through the rest of the combo.
         const ordered = [picked, ...optimizedModels.filter((m) => m !== picked)];
@@ -445,7 +463,7 @@ async function handleChatRequest(request, clientRawRequestInput = null) {
           body,
           models: ordered,
           handleSingleModel: withCapacityAdapterStripping(
-            withAttemptTrace(routingTrace, (b, m, seat) => handleSingleModelChat(b, m, clientRawRequest, request, apiKey, { comboSeat: true, comboLastSeat: seat?.lastSeat === true, comboAttemptIndex: seat?.attemptIndex ?? 0, routingIdentity, comboLegLabel: m })),
+            withAttemptTrace(routingTrace, (b, m, seat) => handleSingleModelChat(b, m, clientRawRequest, request, apiKey, { comboSeat: true, comboLastSeat: seat?.lastSeat === true, comboAttemptIndex: seat?.attemptIndex ?? 0, routingIdentity, comboLegLabel: m, decisionElapsedMs })),
             adapterModels
           ),
           log,
@@ -464,7 +482,7 @@ async function handleChatRequest(request, clientRawRequestInput = null) {
           capabilityFallbacks,
         }), routingTrace, "router_picked");
       }
-      log.info("CHAT", `Combo "${modelStr}" router degraded → fallback order`);
+      log.info("CHAT", `Combo "${modelStr}" router ${decisionSource} degraded → fallback order (reason=${decisionReason || "degraded"}, elapsedMs=${decisionElapsedMs})`);
       // fall through to the normal handleComboChat below (still using optimizedModels)
     }
 
@@ -573,7 +591,7 @@ async function handleChatRequest(request, clientRawRequestInput = null) {
  * `requestedModel` 是客户端要求的原始模型 id（可能带 [1m] 标记），与解析后的
  * 基础 id 分开传递：账号 enabledModels 勾选过滤按它判断（codex [1m]）。
  */
-async function handleSingleModelChat(body, modelStr, clientRawRequest = null, request = null, apiKey = null, { inferFallback = true, requestedModel = null, comboSeat = false, comboLastSeat = false, comboAttemptIndex = 0, routingIdentity = null, comboLegLabel = null } = {}) {
+async function handleSingleModelChat(body, modelStr, clientRawRequest = null, request = null, apiKey = null, { inferFallback = true, requestedModel = null, comboSeat = false, comboLastSeat = false, comboAttemptIndex = 0, routingIdentity = null, comboLegLabel = null, decisionElapsedMs = 0 } = {}) {
   const modelInfo = await getModelInfo(modelStr, { inferFallback });
 
   // If provider is null, this might be a combo name - check and handle
@@ -841,6 +859,8 @@ async function handleSingleModelChat(body, modelStr, clientRawRequest = null, re
     const firstByteTimeoutMs = shorterFirstByteBudget
       ? firstByteBudget.retryTimeoutMs
       : firstByteBudget.timeoutMs;
+    // 决策阶段耗时从首字节预算中扣除，避免慢决策与上游首字节等待叠加。
+    const effectiveFirstByteTimeoutMs = deductDecisionElapsedMs(firstByteTimeoutMs, decisionElapsedMs);
     const chatPromise = handleChatCore({
       body: { ...body, model: `${provider}/${model}` },
       modelInfo: { provider, model },
@@ -912,7 +932,7 @@ async function handleSingleModelChat(body, modelStr, clientRawRequest = null, re
     // 按首字节口径截断会误伤正常的长回答；非流式仍由执行器自身的连接超时兜底。
     let result;
     if (body?.stream === true) {
-      const firstByte = await waitForFirstByte(chatPromise, { timeoutMs: firstByteTimeoutMs });
+      const firstByte = await waitForFirstByte(chatPromise, { timeoutMs: effectiveFirstByteTimeoutMs });
       if (firstByte.timedOut) {
         // 同一供应商连续超时升级：第 1 次只冷却该模型；第 2 次起写供应商级、递增冷却，
         // 让本次请求的后续候选和下一个请求都不再各花 30s 等同一个排队供应商。

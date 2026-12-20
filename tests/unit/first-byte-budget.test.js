@@ -13,6 +13,8 @@ import {
   clampFirstByteRetryTimeoutMs,
   clampFirstByteCooldownSeconds,
   resolveFirstByteBudget,
+  deductDecisionElapsedMs,
+  MIN_FIRST_BYTE_BUDGET_AFTER_DECISION_MS,
   waitForFirstByte,
   recordFirstByteTimeout,
   clearFirstByteStrikes,
@@ -23,6 +25,26 @@ import {
 import { DEFAULT_AUTO_OPTIMIZER, normalizeAutoOptimizer } from "@/lib/db/repos/settingsRepo.js";
 import { inspectModelRateLimits, clearProviderRateLimit, listProviderRateLimits, recordRuleCooldown } from "open-sse/services/modelRateLimitCooldown.js";
 import { handleComboChat } from "open-sse/services/combo.js";
+
+// P1-5: 决策耗时需要从首字节预算中扣除，且保留 1s 保底。
+describe("deductDecisionElapsedMs", () => {
+  it("从首字节预算中扣除决策耗时", () => {
+    // 12000ms 预算 - 3500ms 决策 = 8500ms。
+    expect(deductDecisionElapsedMs(12000, 3500)).toBe(8500);
+  });
+
+  it("决策耗时超过预算时保留保底预算", () => {
+    // 15000ms 预算 - 20000ms 决策不应变成负数或 0。
+    expect(deductDecisionElapsedMs(15000, 20000)).toBe(MIN_FIRST_BYTE_BUDGET_AFTER_DECISION_MS);
+  });
+
+  it("负数或非法耗时按 0 处理", () => {
+    // 负耗时不应反而增加预算。
+    expect(deductDecisionElapsedMs(12000, -500)).toBe(12000);
+    // 非法输入按 0 处理。
+    expect(deductDecisionElapsedMs(12000, "bad")).toBe(12000);
+  });
+});
 
 // 构造测试日志对象。
 function makeLog() {

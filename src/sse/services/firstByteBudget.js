@@ -63,6 +63,19 @@ export function resolveFirstByteBudget(autoOptimizer = null) {
   };
 }
 
+// 决策阶段已经消耗的耗时应从本次首字节预算中扣除，避免“决策慢 + 首字节等满”叠加。
+export const MIN_FIRST_BYTE_BUDGET_AFTER_DECISION_MS = 1000;
+
+// 从首字节预算中扣除决策耗时，并保留至少 1s 的保底预算避免直接 0ms 超时。
+export function deductDecisionElapsedMs(timeoutMs, decisionElapsedMs) {
+  // 规范化原始预算，非法值回退默认。
+  const base = Number.isFinite(Number(timeoutMs)) ? Number(timeoutMs) : DEFAULT_FIRST_BYTE_TIMEOUT_MS;
+  // 规范化决策耗时，负数或非法值按 0 处理。
+  const elapsed = Math.max(0, Number.isFinite(Number(decisionElapsedMs)) ? Number(decisionElapsedMs) : 0);
+  // 扣除后不低于保底预算。
+  return Math.max(MIN_FIRST_BYTE_BUDGET_AFTER_DECISION_MS, base - elapsed);
+}
+
 // 连续首字节超时的进程内计数：key 为规范化供应商 ID。
 // 只用于“同一供应商连续超时”的升级判定，持久化没有意义（重启后从第 1 次重新观测）。
 const STRIKE_STATE_KEY = Symbol.for("10router.firstByteStrikes.v1");
