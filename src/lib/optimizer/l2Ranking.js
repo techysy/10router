@@ -2,7 +2,7 @@
 // 只负责把已通过 L0 冷却剔除的候选按加权分排序，不做冷却剔除与规则注入。
 import { normalizeRateLimitProvider } from "open-sse/services/modelRateLimitCooldown.js";
 import { aggregateModelCapabilityScores, buildCapabilityScores } from "./capabilityScore.js";
-// 繁忙度慢变量：高繁忙模型在同档降权，达到高档阈值时允许跨能力档位降级。
+// 繁忙度慢变量：只作为同能力档内的微调信号，不允许跨档压制。
 import { getModelBusyness, BUSYNESS_TUNING } from "./modelBusyness.js";
 
 // 2a 默认权重：先验证能力+缓存+健康基本盘。
@@ -31,6 +31,8 @@ const DEFAULT_CAPABILITY_SCORE = 50;
 const DEFAULT_HEALTH_SCORE = 0.5;
 // 配额新鲜度阈值 10 分钟（与 providerQuotaSignals 保持一致）。
 const QUOTA_FRESH_MS = 10 * 60 * 1000;
+// 同档内繁忙度生效的分数差阈值：分差超过该值时按分数排序，只有接近同分才用繁忙度微调。
+const BUSYNESS_TIE_EPSILON = 0.02;
 
 // 把数值夹取到 0 到 1。
 function clamp01(value) {
@@ -204,12 +206,32 @@ function isSignalFresh(signal, nowMs) {
   return nowMs - checked <= QUOTA_FRESH_MS;
 }
 
+// 生成可解释的候选行：L2 前后对比与埋点共用同一字段口径。
+function candidateTraceRow(item) {
+  // 繁忙分统一夹取到 0-1。
+  const busyScore = clamp01(item.busyness?.score);
+  // 保留原有诊断字段，同时补充 health/busyness，便于离线比较有/无繁忙度。
+  return {
+    model: item.model,
+    tier: item.tier,
+    score: Number(item.score.toFixed(4)),
+    health: Number(clamp01(item.health).toFixed(4)),
+    busyness: Number(busyScore.toFixed(4)),
+    busyLevel: item.busyness?.level || "low",
+    // busyScore 是既有字段名，保留给旧调用方。
+    busyScore: Number(busyScore.toFixed(4)),
+    terms: item.terms,
+  };
+}
+
 /**
  * 对已通过 L0 的候选执行 L2 加权排序（稳定排序，分数相同保持原顺序）。
  * 缺数据项对该候选逐项剔除并重归一化剩余权重，保证所有候选满分一致。
+ * 排序键：能力档位优先；同档内分数差距明显时按分数，只有分差 <= BUSYNESS_TIE_EPSILON
+ * 时才用繁忙度做 tie-breaker。繁忙度不再跨能力档压制更高能力的模型。
  * @param {string[]} models 可用候选（provider/model）
  * @param {object} options { settings, nowMs, assessments, healthByKey, weights, records, quotaSignals }
- * @returns {{ models: string[], changed: boolean, diagnostics: Array<object> }}
+ * @returns {{ models: string[], changed: boolean, diagnostics: Array<object>, before: Array<object>, after: Array<object> }}
  */
 export function rankCandidatesByL2(models = [], options = {}) {
   // 仅处理非空字符串候选。
@@ -287,7 +309,7 @@ export function rankCandidatesByL2(models = [], options = {}) {
     terms.busyness = Number(clamp01(busyness.score).toFixed(4));
     // 能力档位。
     const rawTier = tierForCapability(capability.raw);
-    // 高档繁忙模型整体后置到所有正常模型之后；中档繁忙只在同档内通过健康分降权。
+    // 高繁忙桶只在同档分数接近时参与比较，不再作为全局第一排序键。
     const busyBucket = busyness.level === "high" ? 1 : 0;
     // 返回评分结果。
     return {
@@ -306,26 +328,31 @@ export function rankCandidatesByL2(models = [], options = {}) {
       terms,
     };
   });
-  // 排序：先按繁忙桶（高繁忙整体后置），再按能力档位，同档按加权分，同分保持原顺序。
-  const sorted = [...scored].sort((left, right) => left.busyBucket - right.busyBucket
-    || right.tier - left.tier
-    || right.score - left.score
-    || left.index - right.index);
+  // 排序：能力档位优先；同档内分差明显按分数，分差很小时才用繁忙桶微调。
+  const sorted = [...scored].sort((left, right) => {
+    // 跨档永远先比能力档位，繁忙度无权把高档模型压到低档之后。
+    if (left.tier !== right.tier) return right.tier - left.tier;
+    // 同档分数差。
+    const scoreGap = right.score - left.score;
+    // 分差超过阈值时按分数排序，避免繁忙度影响正常的能力分差异。
+    if (Math.abs(scoreGap) > BUSYNESS_TIE_EPSILON) return scoreGap;
+    // 分差很小时：低繁忙桶优先，其次分数，最后保持原顺序。
+    return left.busyBucket - right.busyBucket || scoreGap || left.index - right.index;
+  });
   // 输出排序后模型数组。
   const ranked = sorted.map((item) => item.model);
   // 判断顺序是否发生变化。
   const changed = ranked.some((model, index) => model !== list[index]);
+  // L2 前候选保持调用方传入顺序，供埋点对比。
+  const before = [...scored].sort((left, right) => left.index - right.index).map(candidateTraceRow);
+  // L2 后候选按排序结果输出。
+  const after = sorted.map(candidateTraceRow);
   // 返回结果与可解释明细（按排序后顺序）。
   return {
     models: ranked,
     changed,
-    diagnostics: sorted.map((item) => ({
-      model: item.model,
-      tier: item.tier,
-      busyLevel: item.busyness?.level || "low",
-      busyScore: Number((item.busyness?.score || 0).toFixed(4)),
-      score: Number(item.score.toFixed(4)),
-      terms: item.terms,
-    })),
+    diagnostics: after,
+    before,
+    after,
   };
 }

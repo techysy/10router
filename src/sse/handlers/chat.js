@@ -30,6 +30,8 @@ import { evaluateL3Gate } from "@/lib/optimizer/l3Gate.js";
 import { buildRateLimitCoolingResponse } from "open-sse/services/modelRateLimitCooldown.js";
 import { isVerifiedOptimizerRequest } from "@/sse/services/optimizerInternal.js";
 import { getOptimizerRequestCapability } from "@/lib/optimizer/requestCapability.js";
+import { selectRouterCandidates } from "@/lib/optimizer/routerBusynessPolicy.js";
+import { createRoutingDecisionTrace } from "@/lib/optimizer/routingDecisionTrace.js";
 import { finishTrace } from "open-sse/services/prefilterTrace.js";
 import { augmentModelsWithCapacityAdapter, withCapacityAdapterStripping, getActiveAdapterStrategy, getCapabilityFallbackModels } from "open-sse/services/capacityAdapter.js";
 import { handleBypassRequest } from "open-sse/utils/bypassHandler.js";
@@ -66,6 +68,43 @@ function getClaudeCompactModel({ headers, endpoint }, body) {
   const requestClass = headers["x-claude-code-request-class"];
   if (requestClass && requestClass !== "compaction") return null;
   return model.trim();
+}
+
+/**
+ * 包装单模型处理器，把每次上游尝试写入路由埋点；返回的 Response 状态码用于判定 429。
+ */
+function withAttemptTrace(trace, handler) {
+  return async (...args) => {
+    // 第二个参数是本次尝试的模型 ID。
+    const attempt = trace?.startAttempt?.(args[1]) || null;
+    try {
+      // 执行原始处理逻辑。
+      const response = await handler(...args);
+      // 记录响应状态；流式响应在返回时已确定状态码。
+      attempt?.finish?.(response?.status ?? null);
+      return response;
+    } catch (error) {
+      // 异常也写入尝试序列，避免序列缺项。
+      attempt?.fail?.(error);
+      throw error;
+    }
+  };
+}
+
+/**
+ * 在组合/适配器调用结束时写入一次埋点；成功和异常都会收尾。
+ */
+function finishRoutingTrace(promise, trace, outcome) {
+  return Promise.resolve(promise).then(
+    (response) => {
+      trace?.finish?.({ status: response?.status ?? null, outcome });
+      return response;
+    },
+    (error) => {
+      trace?.finish?.({ status: null, outcome: "error", error });
+      throw error;
+    },
+  );
 }
 
 /**
@@ -231,44 +270,67 @@ async function handleChatRequest(request, clientRawRequestInput = null) {
     const optimizedModels = optimized.models;
     // router 只在未冷却的首选集合中决策。
     let routerCandidates = optimized.primary;
-    // 高繁忙模型不参与决策模型候选，只在全部候选都高繁忙时保留原集合。
+    // 高繁忙模型不参与决策模型候选，但必须保留能力覆盖所必需的候选：
+    // 只有存在等价能力（vision/pdf/audioInput/videoInput/tools）的稳定候选时才剔除。
     const highBusyModels = new Set((optimized.l2Ranking || []).filter((row) => row.busyLevel === "high").map((row) => row.model));
-    // 存在稳定候选时把高繁忙模型从决策集合中剔除，避免 router 反复点选刚失败过的模型。
     if (highBusyModels.size) {
-      // 过滤后的稳定候选。
-      const stableCandidates = routerCandidates.filter((model) => !highBusyModels.has(model));
-      // 仅当仍有稳定候选时替换。
-      if (stableCandidates.length) routerCandidates = stableCandidates;
+      // 计算能力要求并做边界过滤。
+      const selection = selectRouterCandidates({
+        candidates: routerCandidates,
+        highBusyModels,
+        requiredCapabilities,
+        hasTools: Array.isArray(body?.tools) && body.tools.length > 0,
+      });
+      // 使用过滤后的决策候选。
+      routerCandidates = selection.candidates;
+      // 因能力覆盖被保留的高繁忙模型输出脱敏日志，便于核对没有误剔唯一可用模型。
+      if (selection.keptBusy.length) {
+        log.info("OPTIMIZER", `Combo "${modelStr}" kept high-busy models for capability coverage: ${selection.keptBusy.join(",")}`);
+      }
     }
+    // 路由决策埋点：固定 L2 前后候选与 router 候选；尝试序列在执行过程中追加。
+    // 只记录模型、分数、状态码与关键设置，不记录请求正文或密钥。
+    const routingTrace = createRoutingDecisionTrace({
+      requestId: optimized.rateLimitPolicy?.prefilterTraceId || null,
+      comboName: modelStr,
+      kind: "combo",
+      requestedModel: originalModel || modelStr,
+      settings: settings.autoOptimizer,
+      l2Before: optimized.l2Before || [],
+      l2After: optimized.l2Ranking || [],
+      routerCandidates: [...routerCandidates],
+    });
     // 有候选被后置时记录脱敏原因，不打印请求正文。
     if (optimized.excluded?.length) log.info("OPTIMIZER", `Combo "${modelStr}" deprioritized ${optimized.excluded.length} cooling model(s); fallback preserved`);
     // 全部候选处于限流冷却且不允许最后兜底时，不调用 router、fusion 或任何上游模型。
     if (optimized.rateLimitAllCooling) {
       // 前置过滤解释：快速失败也输出摘要，说明“没有请求任何上游”。
       finishTrace(optimized.rateLimitPolicy?.prefilterTraceId, { outcome: "fast_fail", finalStatus: 429 }, log);
+      // 埋点同样记录快速失败，保持每次请求都有决策快照。
+      routingTrace.finish({ status: HTTP_STATUS.RATE_LIMITED, outcome: "fast_fail" });
       return buildRateLimitCoolingResponse(optimized.rateLimit);
     }
 
     if (comboStrategy === "fusion") {
       log.info("CHAT", `Combo "${modelStr}" with ${optimizedModels.length} models (strategy: fusion)`);
-      return handleFusionChat({
+      return finishRoutingTrace(handleFusionChat({
         body,
         models: optimizedModels,
-        handleSingleModel: (b, m, isPanel) => {
+        handleSingleModel: withAttemptTrace(routingTrace, (b, m, isPanel) => {
           let cleanRawReq = clientRawRequest;
           if (isPanel && clientRawRequest) {
             const { tools, tool_choice, ...cleanBody } = clientRawRequest.body || {};
             cleanRawReq = { ...clientRawRequest, body: cleanBody };
           }
           return handleSingleModelChat(b, m, cleanRawReq, request, apiKey, { routingIdentity: isPanel ? null : routingIdentity, comboLegLabel: m });
-        },
+        }),
         log,
         comboName: modelStr,
         modelRateLimitPolicy: optimized.rateLimitPolicy,
         ruleEngine: optimized.ruleEngine || null,
         judgeModel: comboStrategies[modelStr]?.judgeModel,
         tuning: comboStrategies[modelStr]?.fusionTuning,
-      });
+      }), routingTrace, "fusion");
     }
 
     const comboStickyLimit = settings.comboStickyRoundRobinLimit;
@@ -326,11 +388,11 @@ async function handleChatRequest(request, clientRawRequestInput = null) {
           // 输出可解释日志，区分降级来源。
           log.info("CHAT", `Combo "${modelStr}" router ${route.degradedReason || "degraded"} → ordered fallback (${route.ordered.length} models)`);
           // 用重排后的顺序走 fallback，首个主调用不打决策模型所在渠道。
-          return handleComboChat({
+          return finishRoutingTrace(handleComboChat({
             body,
             models: route.ordered,
             handleSingleModel: withCapacityAdapterStripping(
-              (b, m, seat) => handleSingleModelChat(b, m, clientRawRequest, request, apiKey, { comboSeat: true, comboLastSeat: seat?.lastSeat === true, routingIdentity, comboLegLabel: m }),
+              withAttemptTrace(routingTrace, (b, m, seat) => handleSingleModelChat(b, m, clientRawRequest, request, apiKey, { comboSeat: true, comboLastSeat: seat?.lastSeat === true, routingIdentity, comboLegLabel: m })),
               adapterModels
             ),
             log,
@@ -345,20 +407,22 @@ async function handleChatRequest(request, clientRawRequestInput = null) {
             modelRateLimitPolicy: optimized.rateLimitPolicy,
             ruleEngine: optimized.ruleEngine || null,
             capabilityFallbacks,
-          });
+          }), routingTrace, "router_degraded");
         }
       }
       if (picked) {
+        // 记录 router 最终选择，供离线对比决策模型与繁忙度排序的差异。
+        routingTrace.set("routerPicked", picked);
         // 仅在线路经过决策模型时打印 router → 日志；门控跳过已单独记账。
         if (!gate.skip) log.info("CHAT", `Combo "${modelStr}" router → ${picked}`);
         // Chosen member first, everything else keeps the optimized order so a
         // member failure still falls through the rest of the combo.
         const ordered = [picked, ...optimizedModels.filter((m) => m !== picked)];
-        return handleComboChat({
+        return finishRoutingTrace(handleComboChat({
           body,
           models: ordered,
           handleSingleModel: withCapacityAdapterStripping(
-            (b, m, seat) => handleSingleModelChat(b, m, clientRawRequest, request, apiKey, { comboSeat: true, comboLastSeat: seat?.lastSeat === true, routingIdentity, comboLegLabel: m }),
+            withAttemptTrace(routingTrace, (b, m, seat) => handleSingleModelChat(b, m, clientRawRequest, request, apiKey, { comboSeat: true, comboLastSeat: seat?.lastSeat === true, routingIdentity, comboLegLabel: m })),
             adapterModels
           ),
           log,
@@ -375,18 +439,18 @@ async function handleChatRequest(request, clientRawRequestInput = null) {
           modelRateLimitPolicy: optimized.rateLimitPolicy,
           ruleEngine: optimized.ruleEngine || null,
           capabilityFallbacks,
-        });
+        }), routingTrace, "router_picked");
       }
       log.info("CHAT", `Combo "${modelStr}" router degraded → fallback order`);
       // fall through to the normal handleComboChat below (still using optimizedModels)
     }
 
     log.info("CHAT", `Combo "${modelStr}" with ${optimizedModels.length} models (strategy: ${comboStrategy}, sticky: ${comboStickyLimit}, window: ${comboStickyWindowMinutes}m)`);
-    return handleComboChat({
+    return finishRoutingTrace(handleComboChat({
       body,
       models: optimizedModels,
       handleSingleModel: withCapacityAdapterStripping(
-        (b, m, seat) => handleSingleModelChat(b, m, clientRawRequest, request, apiKey, { comboSeat: true, comboLastSeat: seat?.lastSeat === true, routingIdentity, comboLegLabel: m }),
+        withAttemptTrace(routingTrace, (b, m, seat) => handleSingleModelChat(b, m, clientRawRequest, request, apiKey, { comboSeat: true, comboLastSeat: seat?.lastSeat === true, routingIdentity, comboLegLabel: m })),
         adapterModels
       ),
       log,
@@ -401,7 +465,7 @@ async function handleChatRequest(request, clientRawRequestInput = null) {
       modelRateLimitPolicy: optimized.rateLimitPolicy,
       ruleEngine: optimized.ruleEngine || null,
       capabilityFallbacks
-    });
+    }), routingTrace, "combo");
   }
 
   // Single model request — may still switch to a capacity-adapter model if the
@@ -421,18 +485,31 @@ async function handleChatRequest(request, clientRawRequestInput = null) {
       internal: optimizerInternal,
       targetCapability: optimizerCapability,
     });
+    // 适配器路径同样记录 L2 前后候选与实际尝试，便于对比繁忙度是否影响降级。
+    const adapterTrace = createRoutingDecisionTrace({
+      requestId: optimizedSolo.rateLimitPolicy?.prefilterTraceId || null,
+      comboName: modelStr,
+      kind: "adapter",
+      requestedModel: originalModel || modelStr,
+      settings: settings.autoOptimizer,
+      l2Before: optimizedSolo.l2Before || [],
+      l2After: optimizedSolo.l2Ranking || [],
+      routerCandidates: [...(optimizedSolo.primary || optimizedSolo.models || [])],
+    });
     // 适配器候选全部冷却时直接返回，不再请求原模型或适配器。
     if (optimizedSolo.rateLimitAllCooling) {
       // 前置过滤解释：适配器路径的快速失败同样留下摘要。
       finishTrace(optimizedSolo.rateLimitPolicy?.prefilterTraceId, { outcome: "fast_fail", finalStatus: 429 }, log);
+      // 快速失败也写入决策快照。
+      adapterTrace.finish({ status: HTTP_STATUS.RATE_LIMITED, outcome: "fast_fail" });
       return buildRateLimitCoolingResponse(optimizedSolo.rateLimit);
     }
     log.info("CHAT", `Capacity adapter for [${[...requiredCapabilities].join(",")}] on "${modelStr}" → trying ${optimizedSolo.models.join(", ")}`);
-    return handleComboChat({
+    return finishRoutingTrace(handleComboChat({
       body,
       models: optimizedSolo.models,
       handleSingleModel: withCapacityAdapterStripping(
-        (b, m, seat) => handleSingleModelChat(b, m, clientRawRequest, request, apiKey, { comboSeat: true, comboLastSeat: seat?.lastSeat === true, routingIdentity, comboLegLabel: m }),
+        withAttemptTrace(adapterTrace, (b, m, seat) => handleSingleModelChat(b, m, clientRawRequest, request, apiKey, { comboSeat: true, comboLastSeat: seat?.lastSeat === true, routingIdentity, comboLegLabel: m })),
         adapterAdded
       ),
       log,
@@ -441,14 +518,24 @@ async function handleChatRequest(request, clientRawRequestInput = null) {
       optimizerDeferredModels: optimizedSolo.excluded?.map((item) => item.model) || [],
       modelRateLimitPolicy: optimizedSolo.rateLimitPolicy,
       ruleEngine: optimizedSolo.ruleEngine || null,
-    });
+    }), adapterTrace, "adapter");
   }
 
-  return handleSingleModelChat(body, modelStr, clientRawRequest, request, apiKey, {
+  // 普通单模型请求没有 L2/router，仍记录一次尝试序列，保证埋点覆盖完整。
+  const soloTrace = createRoutingDecisionTrace({
+    comboName: null,
+    kind: "solo",
+    requestedModel: originalModel || modelStr,
+    settings: settings.autoOptimizer,
+    l2Before: [],
+    l2After: [],
+    routerCandidates: [modelStr],
+  });
+  return finishRoutingTrace(withAttemptTrace(soloTrace, (b, m) => handleSingleModelChat(b, m, clientRawRequest, request, apiKey, {
     inferFallback: false,
     routingIdentity,
     requestedModel: contextMarker ? `${modelStr.slice(modelStr.indexOf("/") + 1)}[${contextMarker}]` : null,
-  });
+  }))(body, modelStr), soloTrace, "solo");
 }
 
 /**
