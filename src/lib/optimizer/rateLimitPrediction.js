@@ -38,6 +38,14 @@ const AIMD_INCREASE = 1;
 const AIMD_DECREASE = 0.5;
 // 单个模型的采样事件上限，防止长跑进程无限增长。
 const AIMD_MAX_EVENTS = 64;
+// 短时拥堵的 Retry-After 上限：不超过该值的 429 视为瞬时拥堵。
+const AIMD_SHORT_CONGESTION_MAX_MS = 10 * 1000;
+// 短时拥堵的最长软后置窗口，避免秒级拥堵被放大成分钟级降权。
+const AIMD_SHORT_DEFER_CAP_MS = 30 * 1000;
+// 长时封禁阈值：超过该等待时长已由硬冷却接管，AIMD 不再叠加软后置。
+const AIMD_LONG_BAN_MIN_MS = 5 * 60 * 1000;
+// 无 Retry-After 的 429 默认软后置窗口，替代固定 5 分钟采样窗口。
+const AIMD_UNKNOWN_DEFER_MS = 30 * 1000;
 // 降权后判定“误判”的观察窗口：该窗口内成功且没再出现 429 记为误判。
 const PREDICTION_VERIFY_MS = 120000;
 
@@ -59,6 +67,8 @@ function getState() {
         avoided429: 0,
         confirmed429: 0,
         falsePositives: 0,
+        saturated: 0,
+        recovered: 0,
       },
     };
   }
@@ -139,19 +149,29 @@ export function noteRateLimitOutcome(input = {}) {
     const nowMs = Number.isFinite(Number(input.now)) ? Number(input.now) : Date.now();
     const status = Number(input.status) || 0;
     const entry = aimdEntry(provider, input.model);
+    // 只有 429 算限流失败；2xx 才算成功，非 429 的 5xx 不再被误记为成功。
     const failed = status === 429;
+    const succeeded = status > 0 && status < 400;
+    // 明确的等待时长（来自 Retry-After / reset 头），供 429 分桶。
+    const explicitRetryAfter = Number(input.retryAfterMs);
+    const retryAfterMs = Number.isFinite(explicitRetryAfter) && explicitRetryAfter > 0
+      ? Math.round(explicitRetryAfter)
+      : null;
     // 采样窗口：加性增长每个窗口最多一次，避免同窗口内“越成功容量越大”自证。
     const sampleMs = Number.isFinite(Number(input.sampleSeconds)) && Number(input.sampleSeconds) > 0
       ? Number(input.sampleSeconds) * 1000
       : DEFAULT_RATE_LIMIT_PREDICTION_POLICY.sampleSeconds * 1000;
-    // 记录采样事件。
-    entry.events.push({ at: nowMs, ok: !failed });
+    // 记录采样事件；429 额外带上 Retry-After 供后续按桶计算恢复点。
+    const event = { at: nowMs, ok: succeeded, rateLimited: failed };
+    if (failed && retryAfterMs) event.retryAfterMs = retryAfterMs;
+    entry.events.push(event);
     // AIMD：429 乘性回退；成功在每个采样窗口内最多加性增长一次。
     if (failed) {
       entry.cwnd = Math.max(AIMD_MIN_CWND, Math.floor(entry.cwnd * AIMD_DECREASE));
       entry.lastRateLimitAt = nowMs;
       entry.lastGrowthAt = nowMs;
-    } else if (status > 0 && status < 400 && nowMs - Number(entry.lastGrowthAt || 0) >= sampleMs) {
+      entry.lastRetryAfterMs = retryAfterMs;
+    } else if (succeeded && nowMs - Number(entry.lastGrowthAt || 0) >= sampleMs) {
       entry.cwnd = Math.min(AIMD_MAX_CWND, entry.cwnd + AIMD_INCREASE);
       entry.lastGrowthAt = nowMs;
     }
@@ -262,32 +282,59 @@ function predictFromAimd(provider, model, options = {}) {
   if (!entry || entry.events.length === 0) {
     return { action: "allow", reason: "no_samples", remaining: null, limit: null, msToReset: null, source: "aimd", cwnd: null };
   }
-  const events = pruneEvents(entry, nowMs, policy.sampleSeconds * 1000);
-  const failures = events.filter((event) => !event.ok).length;
-  const successes = events.length - failures;
-  // 采样窗口内出现过 429：立即软降权，等真实信号恢复。
-  if (failures > 0) {
-    return {
-      action: "defer",
-      reason: "aimd_recent_429",
-      remaining: 0,
-      limit: null,
-      msToReset: entry.lastRateLimitAt ? Math.max(0, entry.lastRateLimitAt + policy.sampleSeconds * 1000 - nowMs) : null,
-      source: "aimd",
-      cwnd: entry.cwnd,
-    };
+  // 只读过滤当前采样窗口，避免评估时改写事件导致恢复点丢失。
+  const sampleMs = policy.sampleSeconds * 1000;
+  const events = entry.events.filter((event) => event.at >= nowMs - sampleMs).slice(-AIMD_MAX_EVENTS);
+  // 只统计 2xx 成功事件；非 429 的 5xx 不再抬高成功数。
+  const successes = events.filter((event) => event.ok).length;
+  // 最近的 429 事件决定软后置窗口，旧 429 不再固定压制整个采样窗口。
+  const latestRateLimited = [...events].reverse().find((event) => event.rateLimited);
+  if (latestRateLimited) {
+    // 读取该次 429 的明确等待时长。
+    const retryAfterMs = Number(latestRateLimited.retryAfterMs) || 0;
+    // 长等待已由硬冷却接管，AIMD 不再叠加数分钟软降权。
+    if (retryAfterMs > AIMD_LONG_BAN_MIN_MS) {
+      return { action: "allow", reason: "aimd_long_ban_hard_cooldown", remaining: null, limit: null, msToReset: null, source: "aimd", cwnd: entry.cwnd, retryAfterMs };
+    }
+    // 短时拥堵遇到后续成功立即恢复，不必等满窗口。
+    const recoveredBySuccess = retryAfterMs > 0
+      && retryAfterMs <= AIMD_SHORT_CONGESTION_MAX_MS
+      && events.some((event) => event.ok && event.at > latestRateLimited.at);
+    // 按 Retry-After 分桶：短桶封顶 30s，中桶取明确等待时长，未知按保守 30s。
+    const deferWindowMs = retryAfterMs > 0
+      ? (retryAfterMs <= AIMD_SHORT_CONGESTION_MAX_MS
+        ? Math.min(AIMD_SHORT_DEFER_CAP_MS, Math.max(1000, retryAfterMs))
+        : retryAfterMs)
+      : AIMD_UNKNOWN_DEFER_MS;
+    // 本次软后置截止时间。
+    const deadline = latestRateLimited.at + deferWindowMs;
+    // 仍在后置窗口内且未被成功信号证明恢复时软降权。
+    if (!recoveredBySuccess && nowMs < deadline) {
+      return {
+        action: "defer",
+        reason: "aimd_recent_429",
+        remaining: 0,
+        limit: null,
+        msToReset: deadline - nowMs,
+        source: "aimd",
+        cwnd: entry.cwnd,
+        retryAfterMs: retryAfterMs || null,
+      };
+    }
+    // 同一 429 只记录一次恢复事件，供离线观测。
+    if (!latestRateLimited.recoveredAt) {
+      latestRateLimited.recoveredAt = nowMs;
+      state.stats.recovered += 1;
+    }
   }
-  // 估算容量：窗口内成功数达到 cwnd 的 2 倍视为接近饱和。
+  // 饱和信号只记录、不参与后置排序：默认 cwnd=4 时 8 次成功不代表上游限流。
   if (successes >= Math.max(1, entry.cwnd) * 2) {
-    return {
-      action: "defer",
-      reason: "aimd_window_saturated",
-      remaining: null,
-      limit: null,
-      msToReset: null,
-      source: "aimd",
-      cwnd: entry.cwnd,
-    };
+    // 每个采样窗口最多计数一次，避免每次评估重复累加。
+    if (!entry.lastSaturatedAt || nowMs - entry.lastSaturatedAt >= sampleMs) {
+      entry.lastSaturatedAt = nowMs;
+      state.stats.saturated += 1;
+    }
+    return { action: "allow", reason: "aimd_window_saturated", remaining: null, limit: null, msToReset: null, source: "aimd", cwnd: entry.cwnd };
   }
   return { action: "allow", reason: "aimd_ok", remaining: null, limit: null, msToReset: null, source: "aimd", cwnd: entry.cwnd };
 }
@@ -299,15 +346,15 @@ function decisionForModel(model, options = {}) {
   const part = modelPart(model);
   const windows = (options.windows || []).filter((window) => window.provider === provider
     && (!window.model || window.model === part || window.model === model));
-  // 逐条预测，取最紧急动作。
+  // 逐条预测，取最紧急动作；首条窗口的 allow 结论也要保留。
   const rank = { allow: 0, defer: 1, cooldown: 2 };
   let best = { action: "allow", reason: "no_window", remaining: null, limit: null, msToReset: null, source: "" };
-  for (const window of windows) {
-    const decision = predictWindowDecision(window, options);
-    if (rank[decision.action] > rank[best.action]) best = decision;
+  for (let index = 0; index < windows.length; index += 1) {
+    const decision = predictWindowDecision(windows[index], options);
+    if (index === 0 || rank[decision.action] > rank[best.action]) best = decision;
   }
-  // 没有明确窗口信号时退化到 AIMD。
-  if (best.action === "allow") {
+  // 明确剩余充足（ample）时直接放行；仅 reset 窗口或没有窗口时仍用 AIMD 补充近期 429 信号。
+  if (best.action === "allow" && best.reason !== "ample") {
     const aimd = predictFromAimd(provider, model, options);
     if (rank[aimd.action] > rank[best.action]) best = aimd;
   }
@@ -392,5 +439,5 @@ export function resetRateLimitPredictionState() {
   const state = getState();
   state.aimd.clear();
   state.pending.clear();
-  state.stats = { deferred: 0, shortCooldowns: 0, avoided429: 0, confirmed429: 0, falsePositives: 0 };
+  state.stats = { deferred: 0, shortCooldowns: 0, avoided429: 0, confirmed429: 0, falsePositives: 0, saturated: 0, recovered: 0 };
 }

@@ -126,7 +126,7 @@ describe("rate-limit-prediction — 无头 429 的 AIMD 退化", () => {
     expect(result.deferred[0].reason).toBe("aimd_recent_429");
   });
 
-  it("成功数超过 AIMD 容量估计时判定接近饱和", () => {
+  it("成功数超过 AIMD 容量估计只记录饱和、不后置候选", () => {
     // 先 429 把窗口降到 2，并让加性增长等待一个采样窗口。
     noteRateLimitOutcome({ provider: "p", model: "a", status: 429, now: NOW - 600000, sampleSeconds: 300 });
     // 同一采样窗口内连续成功：容量不增长，成功数超过 cwnd*2。
@@ -134,8 +134,53 @@ describe("rate-limit-prediction — 无头 429 的 AIMD 退化", () => {
       noteRateLimitOutcome({ provider: "p", model: "a", status: 200, now: NOW - 1000 + index, sampleSeconds: 300 });
     }
     const result = evaluateRateLimitPrediction(["p/a", "q/b"], { windows: [], nowMs: NOW });
-    expect(result.models).toEqual(["q/b", "p/a"]);
-    expect(result.deferred[0].reason).toBe("aimd_window_saturated");
+    // 饱和信号只记录不参与排序，健康高流量模型保持原位。
+    expect(result.models).toEqual(["p/a", "q/b"]);
+    expect(result.decisions.get("p/a").reason).toBe("aimd_window_saturated");
+    expect(getRateLimitPredictionStats().saturated).toBe(1);
+  });
+
+  it("短时拥堵按 Retry-After 计算恢复点，不在整个采样窗口后置", () => {
+    noteRateLimitOutcome({ provider: "p", model: "a", status: 429, now: NOW - 1000, retryAfterMs: 2000, sampleSeconds: 300 });
+    const during = evaluateRateLimitPrediction(["p/a", "q/b"], { windows: [], nowMs: NOW });
+    expect(during.models).toEqual(["q/b", "p/a"]);
+    expect(during.deferred[0].msToReset).toBe(1000);
+    // 超过 2s 明确等待时长后立即恢复，不被 300s 采样窗口压住。
+    const after = evaluateRateLimitPrediction(["p/a", "q/b"], { windows: [], nowMs: NOW + 2000 });
+    expect(after.models).toEqual(["p/a", "q/b"]);
+  });
+
+  it("长 Retry-After 交给硬冷却，AIMD 不再叠加软后置", () => {
+    noteRateLimitOutcome({ provider: "p", model: "a", status: 429, now: NOW - 1000, retryAfterMs: 10 * 60 * 1000, sampleSeconds: 300 });
+    const result = evaluateRateLimitPrediction(["p/a", "q/b"], { windows: [], nowMs: NOW });
+    expect(result.models).toEqual(["p/a", "q/b"]);
+    expect(result.decisions.get("p/a").reason).toBe("aimd_long_ban_hard_cooldown");
+  });
+
+  it("短时拥堵后出现成功立即恢复", () => {
+    noteRateLimitOutcome({ provider: "p", model: "a", status: 429, now: NOW - 5000, retryAfterMs: 8000, sampleSeconds: 300 });
+    noteRateLimitOutcome({ provider: "p", model: "a", status: 200, now: NOW - 4000, sampleSeconds: 300 });
+    const result = evaluateRateLimitPrediction(["p/a", "q/b"], { windows: [], nowMs: NOW });
+    expect(result.models).toEqual(["p/a", "q/b"]);
+  });
+
+  it("明确窗口 allow 优先于 AIMD 近期 429", () => {
+    noteRateLimitOutcome({ provider: "p", model: "a", status: 429, now: NOW - 1000, sampleSeconds: 300 });
+    const result = evaluateRateLimitPrediction(["p/a", "q/b"], {
+      windows: [windowOf({ provider: "p", model: "a", remaining: 80 })],
+      nowMs: NOW,
+    });
+    expect(result.models).toEqual(["p/a", "q/b"]);
+    expect(result.decisions.get("p/a")).toMatchObject({ action: "allow", reason: "ample" });
+  });
+
+  it("非 429 失败不计为成功，不触发饱和", () => {
+    for (let index = 0; index < 10; index += 1) {
+      noteRateLimitOutcome({ provider: "p", model: "a", status: 504, now: NOW - 1000 + index, sampleSeconds: 300 });
+    }
+    const result = evaluateRateLimitPrediction(["p/a", "q/b"], { windows: [], nowMs: NOW });
+    expect(result.models).toEqual(["p/a", "q/b"]);
+    expect(result.decisions.get("p/a").reason).toBe("aimd_ok");
   });
 
   it("429 采样过期后恢复放行", () => {

@@ -118,7 +118,15 @@ export function recordRateLimitObservations(observations = [], options = {}) {
 export function observeRateLimitResponse(input = {}) {
   try {
     const nowMs = Number.isFinite(Number(input.now)) ? Number(input.now) : Date.now();
-    // 先更新 AIMD 与验证计数，保证无头的 429 也能参与退化估计。
+    // 先提取窗口，供 AIMD 获得明确的 Retry-After/reset 等待时长。
+    const observations = extractRateLimitObservations({ ...input, now: nowMs });
+    // 取所有观测里最长的等待/重置距离，用于 429 分桶与恢复点计算。
+    const explicitRetryAfterMs = observations.reduce((max, item) => {
+      const retryAfterMs = Number(item?.retryAfterMs) > 0 ? Number(item.retryAfterMs) : 0;
+      const resetAtMs = Number(item?.resetAtMs) > nowMs ? Number(item.resetAtMs) - nowMs : 0;
+      return Math.max(max, retryAfterMs, resetAtMs);
+    }, 0);
+    // 更新 AIMD 与验证计数，保证无头的 429 也按默认短窗口参与退化估计。
     noteRateLimitOutcome({
       provider: input.provider,
       model: input.model,
@@ -126,9 +134,9 @@ export function observeRateLimitResponse(input = {}) {
       now: nowMs,
       // 采样窗口随策略配置，AIMD 加性增长每窗口最多一次。
       sampleSeconds: input.policy?.sampleSeconds,
+      retryAfterMs: explicitRetryAfterMs > 0 ? explicitRetryAfterMs : undefined,
     });
-    // 提取确定性窗口信号。
-    const observations = extractRateLimitObservations({ ...input, now: nowMs });
+    // 没有窗口信号时不写库。
     if (!observations.length) return Promise.resolve();
     return recordRateLimitObservations(observations, { policy: input.policy, now: nowMs });
   } catch {

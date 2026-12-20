@@ -25,7 +25,7 @@ const HARD_CAPS = new Set(["vision", "pdf", "audioInput", "videoInput"]);
 
 // 只有这些类别的模型级决策允许同供应商其他模型继续尝试（模型配置态/传输类）。
 // 429 等账号/供应商级限流仍按既有供应商级阻断处理，避免放大上游压力。
-const MODEL_ONLY_BLOCK_CATEGORIES = new Set(["model_missing", "model_unavailable", "unsupported_model", "transport"]);
+const MODEL_ONLY_BLOCK_CATEGORIES = new Set(["model_missing", "model_unavailable", "unsupported_model", "capability_mismatch", "transport"]);
 
 // 判断一次规则决策是否需要阻断整个供应商。
 function blocksWholeProvider(decision) {

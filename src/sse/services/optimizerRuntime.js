@@ -15,6 +15,8 @@ import { getRateLimitWindowSnapshot, getRateLimitWindowStoreStatus } from "@/lib
 import { recordModelBusy, recordModelSuccess } from "@/lib/optimizer/modelBusyness.js";
 // 已移除供应商（teleagent/teleai）的残留成员不能成为路由候选。
 import { isRemovedProviderModel } from "@/lib/removedProviders.js";
+// 判定供应商是否 noAuth 免凭据，供能力兜底池的凭据过滤使用。
+import { AI_PROVIDERS } from "@/shared/constants/providers.js";
 
 // 规则引擎模块预加载：高频错误下复用同一个 Promise，避免每次 onResult 都创建新 Promise。
 let ruleEngineModulePromise = null;
@@ -645,9 +647,17 @@ function applyCooldown(result, candidates, context, settings, comboAllowed) {
     // 使用预测后的顺序；primary 同步重排，成员集合不变。
     rankedModels = prediction.models;
     rankedPrimary = prediction.primary;
-    // 只输出一行可解释日志，不打印请求内容。
+    // 只输出一行可解释日志，不打印请求内容；附带 cwnd 与预计恢复秒数便于校准。
     if (prediction.deferred.length) {
-      log.info("PREFILTER", `req=${traceId} prediction deferred=${prediction.deferred.map((item) => `${item.model}:${item.reason}`).join(",")}`);
+      const deferredDetail = prediction.deferred.map((item) => {
+        // 可用的收敛窗口与恢复时间。
+        const recoverSeconds = Number.isFinite(Number(item.msToReset)) && Number(item.msToReset) > 0
+          ? `,recoverIn=${Math.ceil(Number(item.msToReset) / 1000)}s`
+          : "";
+        const cwndDetail = item.cwnd ? `,cwnd=${item.cwnd}` : "";
+        return `${item.model}:${item.reason}${cwndDetail}${recoverSeconds}`;
+      }).join(",");
+      log.info("PREFILTER", `req=${traceId} prediction deferred=${deferredDetail}`);
     }
   }
   // L2 排序日志必须在预测后置之后输出：此前它打印的是预测前的头名（日志里 pick=qwc，
@@ -782,7 +792,7 @@ function applyCooldown(result, candidates, context, settings, comboAllowed) {
 
 // 给自动限流规则注入实时窗口：cooldownSeconds 为 0 时，按供应商最近一次限流信号算出截止时间。
 // 手动填写时长（>0）的规则完全由配置决定，不在这里改写。
-function withRateLimitWindows(rules = [], settings = {}) {
+function withRateLimitWindows(rules = [], settings = {}, nowMs = Date.now()) {
   // 关闭实时冷却时不注入自动窗口，手动时长仍然生效。
   if (settings.rateLimitCooldownEnabled === false) return rules;
   // 读取当前进程内的供应商冷却记录，并把别名归一化为正式供应商 ID。
@@ -794,11 +804,22 @@ function withRateLimitWindows(rules = [], settings = {}) {
     // 读取该供应商的实时信号；没有活跃冷却时规则暂不排除任何候选。
     const record = records.get(normalizeRateLimitProvider(rule.provider));
     if (!record?.active) return rule;
-    // record.expiresAt 已由 Retry-After 或 baseSeconds × multiplier^(n-1) 算出，并夹在 maxSeconds 内。
+    // 防御性重算：模型级记录可能保留旧的 provider 级 expiresAt（或为 0），
+    // 此时按 lastRateLimitAt + cooldownMs 取真实窗口，避免排序读到过期值。
+    const directExpiresAt = Number(record.expiresAt) || 0;
+    const computedExpiresAt = String(record.lastScope || "") === "model"
+      ? Math.max(0, (Number(record.lastRateLimitAt) || 0) + (Number(record.cooldownMs) || 0))
+      : 0;
+    const effectiveExpiresAt = directExpiresAt > nowMs
+      ? directExpiresAt
+      : (computedExpiresAt > 0 ? computedExpiresAt : directExpiresAt);
+    // 窗口已经过期时不注入，避免 new Date(0) / 过去时间继续排除候选。
+    if (!(effectiveExpiresAt > nowMs)) return rule;
+    // 返回带真实截止时间的自动限流规则。
     return {
       ...rule,
-      activeRateLimitUntil: new Date(record.expiresAt).toISOString(),
-      rateLimitSeconds: Math.ceil(record.cooldownMs / 1000),
+      activeRateLimitUntil: new Date(effectiveExpiresAt).toISOString(),
+      rateLimitSeconds: Math.ceil((effectiveExpiresAt - nowMs) / 1000),
       rateLimitSource: record.source,
     };
   });
@@ -889,6 +910,136 @@ function buildRuleEngineRuntime(settings, context) {
   };
 }
 
+// 能力兜底池与主候选共用同一套过滤与排序：冷却剔除、L0 额度、凭据存在性、L2 与限流预测。
+// 返回 Promise<string[]>；任何读取失败都 fail-open，不因凭据查询拖垮主请求。
+export function prepareCapabilityFallbacks(models = [], context = {}) {
+  // 去重并过滤非法值。
+  const list = [...new Set((Array.isArray(models) ? models : []).filter((model) => typeof model === "string" && model.trim()))];
+  // 空列表直接返回。
+  if (!list.length) return Promise.resolve([]);
+  // 读取优化器设置；未加载或关闭时不改动顺序。
+  const settings = context.settings || state.settings;
+  if (!settings || settings.enabled === false) return Promise.resolve(list);
+  // 当前时间由调用方注入，测试可复现。
+  const nowMs = Number.isFinite(context.nowMs) ? context.nowMs : Date.now();
+  // 先移除已下线供应商的残留模型。
+  let filtered = list.filter((model) => !isRemovedProviderModel(model));
+  // 冷却过滤沿用主路径策略。
+  if (settings.rateLimitCooldownEnabled !== false && filtered.length) {
+    // 构造冷却查询策略；与 applyCooldown 保持一致。
+    const rateLimitPolicy = {
+      enabled: true,
+      respectRetryAfter: settings.rateLimitRespectRetryAfter,
+      baseSeconds: settings.rateLimitBaseSeconds,
+      maxSeconds: settings.rateLimitMaxSeconds,
+      backoffMultiplier: settings.rateLimitBackoffMultiplier,
+      allowAllCoolingFallback: settings.rateLimitAllowAllCoolingFallback !== false,
+      modelScopeEnabled: settings.modelScopeCooldownEnabled !== false,
+    };
+    // 检查冷却状态；全部冷却时保留原候选作为最后兜底。
+    const inspection = inspectModelRateLimits(filtered, { ...rateLimitPolicy, now: nowMs });
+    if (!inspection.fallbackAllowed) {
+      // 供应商级冷却整组剔除。
+      const coolingProviders = new Set(inspection.cooling.filter((record) => record.scope !== "model").map((record) => record.provider));
+      // 模型级冷却只剔除被点名的模型。
+      const coolingModels = new Set(inspection.cooling.filter((record) => record.scope === "model").flatMap((record) => record.models || []));
+      // 应用冷却过滤。
+      filtered = filtered.filter((model) => !coolingProviders.has(normalizeRateLimitProvider(model)) && !coolingModels.has(model));
+    }
+  }
+  // L0 额度过滤：额度耗尽供应商剔除；全部耗尽时才兜底保留原列表。
+  const quotaSignals = context.quotaSignals || null;
+  if (quotaSignals && filtered.length) {
+    // 收集额度耗尽的供应商集合。
+    const exhaustedProviders = new Set();
+    // 兼容 Map 与普通对象形式的额度信号。
+    const entries = quotaSignals instanceof Map ? quotaSignals.entries() : Object.entries(quotaSignals);
+    // 遍历全部额度信号。
+    for (const [provider, signal] of entries) {
+      // 标记额度耗尽的供应商（规范化 ID）。
+      if (signal?.quotaExhausted) exhaustedProviders.add(normalizeRateLimitProvider(provider));
+    }
+    // 过滤额度耗尽模型。
+    const quotaFiltered = filtered.filter((model) => !exhaustedProviders.has(normalizeRateLimitProvider(model)));
+    // 仅当过滤后仍有候选时才应用，避免全部耗尽时返回空列表。
+    if (quotaFiltered.length) filtered = quotaFiltered;
+  }
+  // 过滤后为空直接返回。
+  if (!filtered.length) return Promise.resolve([]);
+  // 读取活跃连接做凭据过滤；调用方注入 connections 时跳过数据库。
+  const connectionsPromise = Array.isArray(context.connections)
+    ? Promise.resolve(context.connections)
+    : import("@/lib/db/repos/connectionsRepo.js")
+      .then((repo) => repo.getProviderConnections({ isActive: true }))
+      .catch(() => null);
+  // 在连接查询完成后执行凭据过滤、L2 排序与限流预测。
+  return connectionsPromise.then((connections) => {
+    // 默认保留冷却/额度过滤后的候选。
+    let available = filtered;
+    // 仅在成功读取连接列表时做凭据过滤，读取失败时 fail-open。
+    if (Array.isArray(connections)) {
+      // 统计有活跃连接的供应商集合。
+      const connectedProviders = new Set();
+      // 遍历连接行。
+      for (const connection of connections) {
+        // 跳过显式停用连接。
+        if (connection?.isActive === false) continue;
+        // 规范化供应商 ID。
+        const provider = normalizeRateLimitProvider(connection?.provider || "");
+        // 收集有连接供应商。
+        if (provider) connectedProviders.add(provider);
+      }
+      // 保留有连接或 noAuth 免凭据的供应商模型。
+      available = filtered.filter((model) => {
+        // 规范化模型所属供应商。
+        const provider = normalizeRateLimitProvider(model);
+        // 无法识别供应商时保守保留。
+        if (!provider) return true;
+        // 有活跃连接直接保留。
+        if (connectedProviders.has(provider)) return true;
+        // noAuth 免费/本地供应商无需连接行。
+        return AI_PROVIDERS[provider]?.noAuth === true;
+      });
+    }
+    // 凭据过滤后为空直接返回。
+    if (!available.length) return [];
+    // L2 排序：与主候选使用同一组健康度/额度/繁忙度因子。
+    if (settings.l2RankingEnabled !== false && available.length > 1) {
+      // 触发健康缓存异步刷新（不阻塞本次排序）。
+      maybeRefreshL2Health();
+      // 执行加权排序。
+      const l2 = rankCandidatesByL2(available, {
+        settings,
+        nowMs,
+        assessments: state.snapshot.assessments,
+        healthByKey: state.l2HealthCache,
+        records: listProviderRateLimits({ now: nowMs, includeSuccessOnly: true }),
+        quotaSignals,
+      });
+      // 有顺序变化时采用排序后的候选。
+      if (l2.changed === true && Array.isArray(l2.models)) available = l2.models;
+    }
+    // 限流预测：与主候选共享窗口与 AIMD，按结果后置而非剔除。
+    const predictionPolicy = settings.rateLimitPrediction;
+    if (predictionPolicy && predictionPolicy.enabled !== false && available.length > 1) {
+      // 应用预测排序。
+      const evaluation = evaluateRateLimitPrediction(available, {
+        policy: predictionPolicy,
+        windows: getRateLimitWindowSnapshot(),
+        nowMs,
+      });
+      // 使用预测后的顺序。
+      available = evaluation.models;
+      // 有后置时输出一行可解释日志，不打印请求内容。
+      if (evaluation.deferred.length) {
+        log.info("OPTIMIZER", `capability fallback prediction deferred=${evaluation.deferred.map((item) => `${item.model}:${item.reason}`).join(",")}`);
+      }
+    }
+    // 返回过滤并排序后的能力兜底池。
+    return available;
+  });
+}
+
 // 同步应用策略；任何异常都回退原候选，绝不阻断聊天。
 export function optimizeCandidates(candidates, context = {}) {
   try {
@@ -921,7 +1072,8 @@ export function optimizeCandidates(candidates, context = {}) {
       return { models: candidates, primary: candidates, excluded: [], changed: false, reason: "adapter_disabled", rateLimitPolicy: { enabled: false, filter: false } };
     }
     // 自动限流规则使用实时信号窗口；手动时长规则直接用配置窗口。
-    const rules = withRateLimitWindows(settings.rules || [], settings);
+    const policyNowMs = Number.isFinite(context.nowMs) ? context.nowMs : Date.now();
+    const rules = withRateLimitWindows(settings.rules || [], settings, policyNowMs);
     // 没有活动动作且没有启用的手动规则时，长期排序透传，但仍可执行独立的限流冷却。
     const hasEnabledRules = rules.some((rule) => rule.enabled !== false);
     if (!state.snapshot.actions.length && !hasEnabledRules) {

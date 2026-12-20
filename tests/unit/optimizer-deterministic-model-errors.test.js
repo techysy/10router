@@ -35,6 +35,40 @@ describe("autoClassifyError 确定性模板", () => {
     expect(result.ttlMs).toBeLessThanOrEqual(MAX_400_BLOCK_MS);
   });
 
+  it("400 参数选项错误归为 parameter_mismatch（observe、不冷却）", () => {
+    // 日志里 reasoning_effort 参数错误原文。
+    const text = "reasoning_effort: invalid option: expected one of 'high' | 'low'";
+    const classified = autoClassifyError({ status: 400, errorText: text });
+    expect(classified).toMatchObject({ category: "parameter_mismatch", action: "observe" });
+    // 路由评估只观察，不写任何供应商冷却。
+    const result = evaluateRoutingError({ provider: "p", model: "p/a", status: 400, rawText: text, nowMs: 3000000 }, emptyRuntime());
+    expect(result.decision).toMatchObject({ action: "observe", category: "parameter_mismatch", source: "auto", cooldownMs: 0 });
+    expect(listProviderRateLimits().some((row) => row.provider === "p")).toBe(false);
+  });
+
+  it("404 能力不匹配归为 capability_mismatch，模型级短 avoid 不锁供应商", () => {
+    // 上游 404 能力不匹配原文。
+    const text = "No endpoints found that support image input";
+    const classified = autoClassifyError({ status: 404, errorText: text });
+    expect(classified).toMatchObject({ category: "capability_mismatch", action: "avoid", scope: "model" });
+    // 路由评估只避让当前模型，兄弟模型继续可用。
+    const model = "openrouter/gpt-4o-mini";
+    const sibling = "openrouter/gpt-4o";
+    const result = evaluateRoutingError({
+      provider: "openrouter",
+      model,
+      candidates: [model, sibling],
+      status: 404,
+      rawText: text,
+      nowMs: 4000000,
+    }, emptyRuntime());
+    expect(result.decision).toMatchObject({ action: "avoid", category: "capability_mismatch", scope: "model" });
+    expect(result.cooldown?.lastScope).toBe("model");
+    expect(result.decision.cooldownMs).toBeLessThanOrEqual(60 * 1000);
+    const inspection = inspectModelRateLimits([model, sibling], { enabled: true, now: 4001000 });
+    expect(inspection.available).toEqual([sibling]);
+  });
+
   it("中文与英文暂停文案都归为 model_unavailable，而不是 quota_exhausted", () => {
     // 用户提供的原文（中英混排）。
     const zh = autoClassifyError({

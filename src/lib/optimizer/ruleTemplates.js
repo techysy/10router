@@ -29,8 +29,8 @@ export const RULE_TEMPLATES = Object.freeze([
   { templateId: "tpl-content-policy", category: "unknown", action: "observe", status: [400, 403], keywords: ["content policy", "content_filter", "safety", "violates", "敏感内容"], confidence: 0.8, extract: {} },
   // 模型不存在/下线（观察，不自动降权）。
   { templateId: "tpl-model-not-found", category: "unknown", action: "observe", status: [404, 410], keywords: ["model not found", "no such model", "model does not exist", "模型不存在", "model gone", "deleted"], confidence: 0.85, extract: {} },
-  // 请求参数缺失/格式错误（400 通用）。
-  { templateId: "tpl-invalid-parameter", category: "unknown", action: "observe", status: [400], keywords: ["invalid parameter", "invalid request", "missing parameter", "required field", "bad request", "malformed", "参数错误", "缺少参数"], confidence: 0.7, extract: {} },
+  // 请求参数缺失/格式错误（400/422 通用）：归为 parameter_mismatch，只观察不冷却、不 fallback。
+  { templateId: "tpl-invalid-parameter", category: "parameter_mismatch", action: "observe", status: [400, 422], keywords: ["invalid parameter", "invalid request", "missing parameter", "required field", "bad request", "malformed", "invalid option", "invalid value", "unsupported parameter", "unrecognized", "reasoning_effort", "参数错误", "缺少参数", "参数无效", "不支持的参数", "选项无效"], confidence: 0.7, extract: {} },
   // 请求内容不支持/不可处理（416/422 等）。
   { templateId: "tpl-content-unsupported", category: "unknown", action: "observe", status: [415, 416, 422], keywords: ["unsupported", "not supported", "unprocessable", "content type", "requested range"], confidence: 0.7, extract: {} },
   // 客户端提前断开连接（498）。

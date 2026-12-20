@@ -263,12 +263,31 @@ export function evaluateRoutingError(input = {}, runtime = null) {
     } else {
       // 规则模板未命中：用内置分类器做 fallback，兜底处理持久化错误。
       const fallback = auto;
-      // 分类器可能给出 cooldown 或 avoid（确定性模板的有界避让）。
-      const fallbackAction = fallback?.action === "avoid" ? "avoid" : fallback?.action === "cooldown" ? "cooldown" : null;
+      // 分类器可能给出 cooldown/avoid（确定性模板的有界避让）或 observe（请求级参数错误）。
+      const fallbackAction = fallback?.action === "avoid"
+        ? "avoid"
+        : fallback?.action === "cooldown"
+          ? "cooldown"
+          : fallback?.action === "observe"
+            ? "observe"
+            : null;
       // 分类器返回有效动作时，直接写入冷却（不走规则存储）。
       if (fallbackAction && input.model) {
-        // 400 请求级错误：额度/账号类一律只观察，避免一次参数错误把账号锁进长冷却。
-        if (normalized.status === 400 && ACCOUNT_SCOPED_ERROR_CATEGORIES.includes(fallback.category)) {
+        // 请求级参数错误：只观察、不写任何冷却，直接返回给调用方决定是否剥离参数重发。
+        if (fallbackAction === "observe") {
+          decision = {
+            action: "observe",
+            category: fallback.category,
+            ruleId: null,
+            reason: fallback.reason,
+            confidence: 0.9,
+            cooldownMs: 0,
+            scope: "request",
+            model: null,
+            source: "auto",
+            autoClassified: true,
+          };
+        } else if (normalized.status === 400 && ACCOUNT_SCOPED_ERROR_CATEGORIES.includes(fallback.category)) {
           decision = {
             action: "observe",
             category: fallback.category,

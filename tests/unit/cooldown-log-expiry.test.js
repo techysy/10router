@@ -17,6 +17,18 @@ describe("COOLDOWN_SET 到期时间", () => {
     expect(fields.cooldownMs).toBe(cooldownMs);
   });
 
+  it("模型级冷却保留旧 provider expiresAt 时仍按本次模型窗口计算", () => {
+    // 模拟模型级冷却复用了 provider 级旧的 expiresAt（甚至已过期）。
+    const observedAt = 1766000000000;
+    const cooldownMs = 120 * 1000;
+    const staleProviderExpiresAt = observedAt - 8 * 60 * 1000;
+    const expiresAt = resolveCooldownExpiresAt({ lastScope: "model", expiresAt: staleProviderExpiresAt, lastRateLimitAt: observedAt, cooldownMs }, 0);
+    // 优先按模型级观察时间 + 本次时长计算。
+    expect(expiresAt).toBe(observedAt + cooldownMs);
+    const fields = buildCooldownLogFields({ cooldown: { lastScope: "model", expiresAt: staleProviderExpiresAt, lastRateLimitAt: observedAt, cooldownMs } });
+    expect(fields.expiresAt).toBe(new Date(observedAt + cooldownMs).toISOString());
+  });
+
   it("供应商级冷却直接使用顶层 expiresAt", () => {
     // provider scope 会写入真实 expiresAt。
     const expiresAt = 1766000900000;

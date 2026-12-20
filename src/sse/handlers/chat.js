@@ -24,7 +24,7 @@ import { upstreamResponseHeaders } from "open-sse/utils/upstreamHeaders.js";
 import { handleComboChat, handleFusionChat, detectRequiredCapabilities } from "open-sse/services/combo.js";
 import { routeComboRequest } from "./comboRouter.js";
 import { maybeCompactChatBody } from "../services/autoCompact.js";
-import { optimizeCandidates, readAccountLocks } from "../services/optimizerRuntime.js";
+import { optimizeCandidates, prepareCapabilityFallbacks, readAccountLocks } from "../services/optimizerRuntime.js";
 import { readProviderQuotaSignals } from "@/lib/optimizer/providerQuotaSignals.js";
 import { evaluateL3Gate } from "@/lib/optimizer/l3Gate.js";
 import { buildRateLimitCoolingResponse, inspectModelRateLimits, recordRuleCooldown } from "open-sse/services/modelRateLimitCooldown.js";
@@ -261,14 +261,13 @@ async function handleChatRequest(request, clientRawRequestInput = null) {
     // cannot read the media): the combo's own capable member keeps its seat, but
     // a failing capable member no longer degrades the request into a
     // media-stripped one (issue #215).
-    const capabilityFallbacks = getCapabilityFallbackModels(requiredCapabilities, settings);
-    const adapterModels = [...new Set([...adapterAdded, ...capabilityFallbacks])];
+    const rawCapabilityFallbacks = getCapabilityFallbackModels(requiredCapabilities, settings);
     // 冷却总开关关闭时不再读取账号锁，避免额外的数据库查询。
     const accountLocks = settings.autoOptimizer?.rateLimitCooldownEnabled === false
       ? []
       : await readAccountLocks(augmentedModels);
-    // 读取供应商级额度信号，供 L0 额度耗尽与 L2 额度加权使用。
-    const quotaSignals = await readProviderQuotaSignals(augmentedModels, {
+    // 读取供应商级额度信号，主候选与能力兜底池都参与 L0 额度过滤。
+    const quotaSignals = await readProviderQuotaSignals([...new Set([...augmentedModels, ...rawCapabilityFallbacks])], {
       creditBalanceThreshold: settings.autoOptimizer?.creditBalanceThreshold,
     });
     // 在 router、fusion 与 fallback 之前应用内存中的限流/健康策略。
@@ -282,6 +281,14 @@ async function handleChatRequest(request, clientRawRequestInput = null) {
       internal: optimizerInternal,
       targetCapability: optimizerCapability,
     });
+    // 能力兜底池同样经过冷却/凭据/额度过滤与 L2/预测排序，避免已冷却或无凭据模型重新进场。
+    const capabilityFallbacks = await prepareCapabilityFallbacks(rawCapabilityFallbacks, {
+      settings: settings.autoOptimizer,
+      comboName: modelStr,
+      quotaSignals,
+      nowMs: Date.now(),
+    });
+    const adapterModels = [...new Set([...adapterAdded, ...capabilityFallbacks])];
     // 完整顺序保留所有可用候选，供首选失败后的 fallback 使用。
     const optimizedModels = optimized.models;
     // router 只在未冷却的首选集合中决策。
@@ -586,14 +593,13 @@ async function handleSingleModelChat(body, modelStr, clientRawRequest = null, re
       const augmentedModels = augmentModelsWithCapacityAdapter(comboModels, requiredCapabilities, chatSettings);
       const adapterAdded = augmentedModels.filter((m) => !comboModels.includes(m));
       // Last-resort capable seats from the capacity-adapter pool (issue #215).
-      const capabilityFallbacks = getCapabilityFallbackModels(requiredCapabilities, chatSettings);
-      const adapterModels = [...new Set([...adapterAdded, ...capabilityFallbacks])];
+      const rawCapabilityFallbacks = getCapabilityFallbackModels(requiredCapabilities, chatSettings);
       // 递归进入组合兜底时同样只读聚合账号锁，保持与顶层一致的标注。
       const accountLocks = chatSettings.autoOptimizer?.rateLimitCooldownEnabled === false
         ? []
         : await readAccountLocks(augmentedModels);
-      // 递归分支同样读取供应商级额度信号。
-      const quotaSignals = await readProviderQuotaSignals(augmentedModels, {
+      // 递归分支同样读取供应商级额度信号，主候选与能力兜底池都参与 L0 过滤。
+      const quotaSignals = await readProviderQuotaSignals([...new Set([...augmentedModels, ...rawCapabilityFallbacks])], {
         creditBalanceThreshold: chatSettings.autoOptimizer?.creditBalanceThreshold,
       });
       // 递归进入组合兜底时同样应用优化策略，避免绕过外层候选排序。
@@ -607,6 +613,14 @@ async function handleSingleModelChat(body, modelStr, clientRawRequest = null, re
         internal: optimizerInternal,
         targetCapability: optimizerCapability,
       });
+      // 能力兜底池同样经过冷却/凭据/额度过滤与 L2/预测排序，避免已冷却或无凭据模型重新进场。
+      const capabilityFallbacks = await prepareCapabilityFallbacks(rawCapabilityFallbacks, {
+        settings: chatSettings.autoOptimizer,
+        comboName: modelStr,
+        quotaSignals,
+        nowMs: Date.now(),
+      });
+      const adapterModels = [...new Set([...adapterAdded, ...capabilityFallbacks])];
       // 递归入口同样在全部冷却时快速失败，且 fusion 使用剔除冷却成员后的名单。
       if (optimized.rateLimitAllCooling) {
         // 前置过滤解释：递归入口的快速失败也输出摘要。

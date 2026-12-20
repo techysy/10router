@@ -16,13 +16,17 @@ const SNAPSHOT_MAX_AGE_MS = 30 * 1000;
 // 模型级冷却只写 modelUntil，顶层 expiresAt 会保留旧值（通常是 0），直接 new Date(0)
 // 会打印 1970-01-01T00:00:00.000Z；此时用 观测时间 + 本次冷却时长 得到真实到期时间。
 export function resolveCooldownExpiresAt(cooldown = {}, fallbackCooldownMs = 0) {
+  // 模型级冷却优先用 观察时间 + 本次模型窗口时长，避免读到旧的 provider 级 expiresAt。
+  const observedAt = Number(cooldown?.lastRateLimitAt);
+  const durationMs = Number(cooldown?.cooldownMs) || Number(fallbackCooldownMs) || 0;
+  const computed = Number.isFinite(observedAt) && observedAt > 0 && durationMs > 0 ? observedAt + durationMs : 0;
+  // 模型级冷却即使保留了旧的 provider expiresAt，也必须按本次模型窗口计算。
+  if (String(cooldown?.lastScope || "") === "model" && computed > 0) return computed;
   // 供应商级冷却直接取顶层字段。
   const direct = Number(cooldown?.expiresAt);
   if (Number.isFinite(direct) && direct > 0) return direct;
-  // 模型级冷却：观察时间 + 本次模型窗口时长。
-  const observedAt = Number(cooldown?.lastRateLimitAt);
-  const durationMs = Number(cooldown?.cooldownMs) || Number(fallbackCooldownMs) || 0;
-  if (Number.isFinite(observedAt) && observedAt > 0 && durationMs > 0) return observedAt + durationMs;
+  // 顶部 expiresAt 缺失时用同一计算公式兜底。
+  if (computed > 0) return computed;
   // 无法计算时返回 0，由调用方省略该字段而不是打印 1970。
   return 0;
 }

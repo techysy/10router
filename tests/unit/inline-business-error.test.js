@@ -100,6 +100,8 @@ describe("combo 200 业务错误降级与冷却", () => {
     const onResult = vi.fn();
     // 空规则运行时走自动分类。
     const ruleEngine = { enabled: true, rules: [], cooldownConfigs: {}, onResult };
+    // 记录请求开始时间，避免异步耗时导致毫秒级时序抖动。
+    const requestedAt = Date.now();
     // 执行组合请求。
     const response = await handleComboChat({
       body: { messages: [{ role: "user", content: "hi" }] },
@@ -119,7 +121,8 @@ describe("combo 200 业务错误降级与冷却", () => {
     const cooldown = listProviderRateLimits().find((row) => row.provider === "lobsterai");
     expect(cooldown).toBeTruthy();
     expect(cooldown.active).toBe(true);
-    expect(cooldown.expiresAt - Date.now()).toBeGreaterThanOrEqual(60 * 60 * 1000);
+    // 以请求开始时间为基准，冷却截止时间至少还有 1 小时。
+    expect(cooldown.expiresAt - requestedAt).toBeGreaterThanOrEqual(60 * 60 * 1000);
   });
 
   it("SSE 200 流内账号停用错误同样降级到下一个模型", async () => {

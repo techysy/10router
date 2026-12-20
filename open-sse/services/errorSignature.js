@@ -378,6 +378,8 @@ export const AUTO_UNSUPPORTED_MODEL_AVOID_TTL_MS = 15 * 60 * 1000;
 export const AUTO_MODEL_UNAVAILABLE_AVOID_TTL_MS = 30 * 60 * 1000;
 // 首字节超时（B 项）的模型级短冷却默认值，与 settings 的 firstByteTimeoutCooldownSeconds 默认 15s 对齐。
 export const AUTO_FIRST_BYTE_TIMEOUT_COOLDOWN_MS = 15 * 1000;
+// 能力不匹配（如纯文本模型收到图片）只做模型级短避让，不冷却整个供应商。
+export const AUTO_CAPABILITY_MISMATCH_AVOID_TTL_MS = 60 * 1000;
 
 // 内置错误分类器：当规则模板未命中时，按 status + errorText 自动判断类别与动作。
 // 不依赖宿主层规则存储，纯引擎侧的持久化错误兜底。
@@ -400,6 +402,16 @@ export function autoClassifyError({ status, errorText = "", body = null } = {}) 
   // 首字节超时（B 项）：属于传输类，但只影响本次模型尝试；模型级短冷却后继续 fallback。
   if (/first[_ ]byte[_ ]timeout|first\s+byte\s+timeout/i.test(combined)) {
     return { category: "transport", action: "cooldown", reason: "auto:first_byte_timeout", ttlMs: AUTO_FIRST_BYTE_TIMEOUT_COOLDOWN_MS, scope: "model" };
+  }
+  // 能力不匹配（"No endpoints found that support image" 等）：模型不支持该 modality，
+  // 不是模型挂掉；只做模型级短避让，绝不按 404 通用冷却锁整个供应商。
+  if ([400, 404, 422].includes(Number(status)) && /no\s+endpoints\s+found\s+that\s+support|does\s+not\s+support\s+(?:image|vision|audio|video|pdf)|model\s+does\s+not\s+support|不支持(?:图片|图像|视觉|音频|视频|pdf)/i.test(combined)) {
+    return { category: "capability_mismatch", action: "avoid", reason: "auto:capability_mismatch", ttlMs: AUTO_CAPABILITY_MISMATCH_AVOID_TTL_MS, scope: "model" };
+  }
+  // 请求参数不匹配（reasoning_effort invalid option / unsupported parameter 等）：
+  // 是请求与接口契约不符，不应冷却任何供应商或模型，只观察并直接返回给调用方。
+  if ([400, 422].includes(Number(status)) && /invalid\s+option|invalid\s+value|unsupported\s+(?:value|parameter)|unrecognized\s+(?:field|parameter)|extra\s+(?:inputs?|fields?)\s+are\s+not\s+permitted|reasoning_effort|参数.*(?:无效|错误)|不支持的参数|选项无效/i.test(combined)) {
+    return { category: "parameter_mismatch", action: "observe", reason: "auto:parameter_mismatch" };
   }
   // 账号被永久/长期停用/封禁（非暂时限流）：封顶 24h。
   // 包含 LobsterAI "账号暂时无法使用相关服务"、小浣熊 "检测到异常调用/非官方客户端"。
