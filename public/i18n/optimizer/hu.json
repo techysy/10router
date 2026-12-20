@@ -444,5 +444,11 @@
   "Filter": "Szűrő",
   "Status is not an error": "Az állapot nem hiba",
   "Trace ID": "Nyomkövetési azonosító",
-  "Select model": "Modell kiválasztása"
+  "Select model": "Modell kiválasztása",
+  "First-byte timeout": "Első bájt időtúllépés",
+  "Timeout (ms)": "Időtúllépés (ms)",
+  "Cooldown (s)": "Lehűlés (s)",
+  "First-byte timeout in milliseconds": "Első bájt időtúllépés ezredmásodpercben",
+  "First-byte timeout cooldown in seconds": "Első bájt időtúllépés utáni lehűlés másodpercben",
+  "A single attempt that receives no upstream response header within the timeout is aborted, cooled down at model scope, and the combo moves to the next candidate. Range: 5000–120000 ms / 5–300 s.": "Az a kísérlet, amely az időtúllépésen belül nem kap válaszfejlécet az upstreamtől, megszakításra kerül, modellszinten lehűl, és a combo a következő jelöltre lép. Tartomány: 5000–120000 ms / 5–300 s."
 }

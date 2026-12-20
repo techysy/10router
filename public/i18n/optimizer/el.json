@@ -444,5 +444,11 @@
   "Filter": "Φίλτρο",
   "Status is not an error": "Η κατάσταση δεν είναι σφάλμα",
   "Trace ID": "ID ιχνηλάτησης",
-  "Select model": "Επιλογή μοντέλου"
+  "Select model": "Επιλογή μοντέλου",
+  "First-byte timeout": "Χρονικό όριο πρώτου byte",
+  "Timeout (ms)": "Χρονικό όριο (ms)",
+  "Cooldown (s)": "Ψύξη (s)",
+  "First-byte timeout in milliseconds": "Χρονικό όριο πρώτου byte σε χιλιοστά του δευτερολέπτου",
+  "First-byte timeout cooldown in seconds": "Ψύξη μετά το χρονικό όριο πρώτου byte σε δευτερόλεπτα",
+  "A single attempt that receives no upstream response header within the timeout is aborted, cooled down at model scope, and the combo moves to the next candidate. Range: 5000–120000 ms / 5–300 s.": "Μια προσπάθεια που δεν λαμβάνει κεφαλίδα απόκρισης από το upstream εντός του χρονικού ορίου διακόπτεται, ψύχεται σε επίπεδο μοντέλου και το combo προχωρά στον επόμενο υποψήφιο. Εύρος: 5000–120000 ms / 5–300 s."
 }

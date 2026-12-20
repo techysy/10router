@@ -444,5 +444,11 @@
   "Filter": "Bộ lọc",
   "Status is not an error": "Trạng thái không phải lỗi",
   "Trace ID": "ID theo dõi",
-  "Select model": "Chọn mô hình"
+  "Select model": "Chọn mô hình",
+  "First-byte timeout": "Hết thời gian chờ byte đầu tiên",
+  "Timeout (ms)": "Thời gian chờ (ms)",
+  "Cooldown (s)": "Thời gian nguội (giây)",
+  "First-byte timeout in milliseconds": "Thời gian chờ byte đầu tiên tính bằng mili giây",
+  "First-byte timeout cooldown in seconds": "Thời gian nguội sau khi hết thời gian chờ byte đầu tiên tính bằng giây",
+  "A single attempt that receives no upstream response header within the timeout is aborted, cooled down at model scope, and the combo moves to the next candidate. Range: 5000–120000 ms / 5–300 s.": "Một lần thử không nhận được tiêu đề phản hồi từ upstream trong thời gian chờ sẽ bị hủy, bị làm nguội ở cấp độ mô hình và combo chuyển sang ứng viên tiếp theo. Phạm vi: 5000–120000 ms / 5–300 giây."
 }

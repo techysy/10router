@@ -444,5 +444,11 @@
   "Filter": "Filter",
   "Status is not an error": "Statusen er ikke en feil",
   "Trace ID": "Sporings-ID",
-  "Select model": "Velg modell"
+  "Select model": "Velg modell",
+  "First-byte timeout": "Tidsavbrudd for første byte",
+  "Timeout (ms)": "Tidsavbrudd (ms)",
+  "Cooldown (s)": "Nedkjøling (s)",
+  "First-byte timeout in milliseconds": "Tidsavbrudd for første byte i millisekunder",
+  "First-byte timeout cooldown in seconds": "Nedkjøling etter tidsavbrudd for første byte i sekunder",
+  "A single attempt that receives no upstream response header within the timeout is aborted, cooled down at model scope, and the combo moves to the next candidate. Range: 5000–120000 ms / 5–300 s.": "Et forsøk som ikke mottar noen svarheader fra upstream innen tidsavbruddet, avbrytes, nedkjøles på modellnivå, og komboen går videre til neste kandidat. Område: 5000–120000 ms / 5–300 s."
 }

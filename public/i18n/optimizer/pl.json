@@ -444,5 +444,11 @@
   "Filter": "Filtr",
   "Status is not an error": "Status nie jest błędem",
   "Trace ID": "ID śledzenia",
-  "Select model": "Wybierz model"
+  "Select model": "Wybierz model",
+  "First-byte timeout": "Limit czasu pierwszego bajtu",
+  "Timeout (ms)": "Limit czasu (ms)",
+  "Cooldown (s)": "Schładzanie (s)",
+  "First-byte timeout in milliseconds": "Limit czasu pierwszego bajtu w milisekundach",
+  "First-byte timeout cooldown in seconds": "Schładzanie po limicie czasu pierwszego bajtu w sekundach",
+  "A single attempt that receives no upstream response header within the timeout is aborted, cooled down at model scope, and the combo moves to the next candidate. Range: 5000–120000 ms / 5–300 s.": "Próba, która w limicie czasu nie otrzyma nagłówka odpowiedzi od upstreamu, jest przerywana, schładzana na poziomie modelu, a combo przechodzi do następnego kandydata. Zakres: 5000–120000 ms / 5–300 s."
 }

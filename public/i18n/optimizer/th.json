@@ -444,5 +444,11 @@
   "Filter": "ตัวกรอง",
   "Status is not an error": "สถานะไม่ใช่ข้อผิดพลาด",
   "Trace ID": "ID การติดตาม",
-  "Select model": "เลือกโมเดล"
+  "Select model": "เลือกโมเดล",
+  "First-byte timeout": "หมดเวลารอไบต์แรก",
+  "Timeout (ms)": "หมดเวลา (มิลลิวินาที)",
+  "Cooldown (s)": "ระบายความร้อน (วินาที)",
+  "First-byte timeout in milliseconds": "หมดเวลารอไบต์แรกเป็นมิลลิวินาที",
+  "First-byte timeout cooldown in seconds": "ระยะระบายความร้อนหลังหมดเวลารอไบต์แรกเป็นวินาที",
+  "A single attempt that receives no upstream response header within the timeout is aborted, cooled down at model scope, and the combo moves to the next candidate. Range: 5000–120000 ms / 5–300 s.": "การพยายามครั้งเดียวที่ไม่ได้รับส่วนหัวการตอบกลับจาก upstream ภายในเวลาที่กำหนดจะถูกยกเลิก ถูกระบายความร้อนในระดับโมเดล และคอมโบจะไปยังแคนดิเดตถัดไป ช่วง: 5000–120000 มิลลิวินาที / 5–300 วินาที"
 }

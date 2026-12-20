@@ -885,5 +885,11 @@
   "Filter": "フィルター",
   "Status is not an error": "ステータスはエラーではありません",
   "Trace ID": "トレース ID",
-  "Select model": "モデルを選択"
+  "Select model": "モデルを選択",
+  "First-byte timeout": "ファーストバイトのタイムアウト",
+  "Timeout (ms)": "タイムアウト（ms）",
+  "Cooldown (s)": "クールダウン（秒）",
+  "First-byte timeout in milliseconds": "ファーストバイトのタイムアウト（ms）",
+  "First-byte timeout cooldown in seconds": "ファーストバイトのタイムアウト後のクールダウン（秒）",
+  "A single attempt that receives no upstream response header within the timeout is aborted, cooled down at model scope, and the combo moves to the next candidate. Range: 5000–120000 ms / 5–300 s.": "タイムアウト内に上流のレスポンスヘッダーを受信できなかった試行は中断され、モデル単位でクールダウンしたうえで、コンボは次の候補に切り替わります。範囲：5000～120000 ms / 5～300 秒。"
 }

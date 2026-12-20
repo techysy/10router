@@ -885,5 +885,11 @@
   "Filter": "筛选",
   "Status is not an error": "状态不是错误",
   "Trace ID": "追踪 ID",
-  "Select model": "选择模型"
+  "Select model": "选择模型",
+  "First-byte timeout": "首字节超时",
+  "Timeout (ms)": "超时（毫秒）",
+  "Cooldown (s)": "冷却（秒）",
+  "First-byte timeout in milliseconds": "首字节超时（毫秒）",
+  "First-byte timeout cooldown in seconds": "首字节超时冷却（秒）",
+  "A single attempt that receives no upstream response header within the timeout is aborted, cooled down at model scope, and the combo moves to the next candidate. Range: 5000–120000 ms / 5–300 s.": "单次尝试在超时内未收到上游响应头就会被中止，按模型级冷却，并由组合切换到下一个候选。范围：5000–120000 毫秒 / 5–300 秒。"
 }

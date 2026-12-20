@@ -444,5 +444,11 @@
   "Filter": "סינון",
   "Status is not an error": "הסטטוס אינו שגיאה",
   "Trace ID": "מזהה מעקב",
-  "Select model": "בחר מודל"
+  "Select model": "בחר מודל",
+  "First-byte timeout": "פסק זמן לבייט הראשון",
+  "Timeout (ms)": "פסק זמן (מ״ש)",
+  "Cooldown (s)": "צינון (שניות)",
+  "First-byte timeout in milliseconds": "פסק זמן לבייט הראשון במילישניות",
+  "First-byte timeout cooldown in seconds": "צינון לאחר פסק זמן לבייט הראשון בשניות",
+  "A single attempt that receives no upstream response header within the timeout is aborted, cooled down at model scope, and the combo moves to the next candidate. Range: 5000–120000 ms / 5–300 s.": "ניסיון שלא מקבל כותרת תגובה מה-upstream בתוך פסק הזמן מבוטל, מצונן ברמת המודל, והקומבו עובר למועמד הבא. טווח: 5000–120000 מ״ש / 5–300 שניות."
 }

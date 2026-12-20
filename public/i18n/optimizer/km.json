@@ -444,5 +444,11 @@
   "Filter": "តម្រង",
   "Status is not an error": "ស្ថានភាពមិនមែនជាកំហុស",
   "Trace ID": "ID តាមដាន",
-  "Select model": "ជ្រើសរើសម៉ូដែល"
+  "Select model": "ជ្រើសរើសម៉ូដែល",
+  "First-byte timeout": "ពេលវេលាកំណត់បៃដំបូង",
+  "Timeout (ms)": "ពេលវេលាកំណត់ (ms)",
+  "Cooldown (s)": "ការត្រជាក់ (វិនាទី)",
+  "First-byte timeout in milliseconds": "ពេលវេលាកំណត់បៃដំបូងជាមីលីវិនាទី",
+  "First-byte timeout cooldown in seconds": "ការត្រជាក់បន្ទាប់ពីពេលវេលាកំណត់បៃដំបូងជាវិនាទី",
+  "A single attempt that receives no upstream response header within the timeout is aborted, cooled down at model scope, and the combo moves to the next candidate. Range: 5000–120000 ms / 5–300 s.": "ការព្យាយាមដែលមិនទទួលបានក្បាលឆ្លើយតបពី upstream ក្នុងរយៈពេលកំណត់នឹងត្រូវបោះបង់ ត្រូវបានធ្វើឱ្យត្រជាក់នៅកម្រិតម៉ូដែល ហើយកុំបូនឹងបន្តទៅបេក្ខជនបន្ទាប់។ ជួរ៖ 5000–120000 ms / 5–300 វិនាទី។"
 }

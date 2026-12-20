@@ -444,5 +444,11 @@
   "Filter": "Фильтр",
   "Status is not an error": "Статус не является ошибкой",
   "Trace ID": "ID трассировки",
-  "Select model": "Выберите модель"
+  "Select model": "Выберите модель",
+  "First-byte timeout": "Тайм-аут первого байта",
+  "Timeout (ms)": "Тайм-аут (мс)",
+  "Cooldown (s)": "Охлаждение (с)",
+  "First-byte timeout in milliseconds": "Тайм-аут первого байта в миллисекундах",
+  "First-byte timeout cooldown in seconds": "Охлаждение после тайм-аута первого байта в секундах",
+  "A single attempt that receives no upstream response header within the timeout is aborted, cooled down at model scope, and the combo moves to the next candidate. Range: 5000–120000 ms / 5–300 s.": "Попытка, не получившая заголовок ответа от upstream в пределах тайм-аута, прерывается, охлаждается на уровне модели, и combo переходит к следующему кандидату. Диапазон: 5000–120000 мс / 5–300 с."
 }

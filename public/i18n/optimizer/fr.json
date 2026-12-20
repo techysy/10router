@@ -444,5 +444,11 @@
   "Filter": "Filtrer",
   "Status is not an error": "Le statut n'est pas une erreur",
   "Trace ID": "ID de trace",
-  "Select model": "Choisir un modèle"
+  "Select model": "Choisir un modèle",
+  "First-byte timeout": "Délai du premier octet",
+  "Timeout (ms)": "Délai (ms)",
+  "Cooldown (s)": "Refroidissement (s)",
+  "First-byte timeout in milliseconds": "Délai du premier octet en millisecondes",
+  "First-byte timeout cooldown in seconds": "Refroidissement après délai du premier octet en secondes",
+  "A single attempt that receives no upstream response header within the timeout is aborted, cooled down at model scope, and the combo moves to the next candidate. Range: 5000–120000 ms / 5–300 s.": "Une tentative qui ne reçoit aucun en-tête de réponse de l'amont dans le délai est interrompue, mise en refroidissement au niveau du modèle, et la combo passe au candidat suivant. Plage : 5000–120000 ms / 5–300 s."
 }
