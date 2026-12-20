@@ -440,7 +440,7 @@ async function handleChatRequest(request, clientRawRequestInput = null) {
             ),
             log,
             comboName: modelStr,
-            comboStrategy: "fallback",
+            comboStrategy,
             routingIdentity,
             comboStickyLimit,
             comboStickyWindowMinutes,
@@ -471,9 +471,9 @@ async function handleChatRequest(request, clientRawRequestInput = null) {
           ),
           log,
           comboName: modelStr,
-          // Rotation is meaningless for a decision-pinned pick; the fallback
-          // loop + auto-switch stay active below it.
-          comboStrategy: "fallback",
+          // Router 决策的 picked 是"首战成员"不受轮换影响，但 picked 之后的
+          // fallback 链应尊重组合的轮换策略，让后续失败回退也均匀分摊。
+          comboStrategy,
           routingIdentity,
           comboStickyLimit,
           comboStickyWindowMinutes,

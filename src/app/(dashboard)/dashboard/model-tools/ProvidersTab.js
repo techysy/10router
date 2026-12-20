@@ -200,6 +200,21 @@ export default function ProvidersTab({
             />
             {translate("Skip rate-limited providers")}
           </label>
+          {/* 组合轮换策略：fallback / round-robin / session-round-robin */}
+          <label className="inline-flex items-center gap-1.5 text-[11px] text-text-muted">
+            <span className="whitespace-nowrap">{translate("Rotation")}:</span>
+            <select
+              aria-label={translate("Combo rotation strategy")}
+              value={settings?.comboStrategy || "fallback"}
+              onChange={(event) => updateSetting("comboStrategy", event.target.value)}
+              className="h-6 rounded border border-border bg-surface px-1.5 text-[11px] text-text-main focus:outline-none focus:ring-1 focus:ring-brand-500/40"
+              title={translate("Controls how combo members are rotated across requests. Fallback = use first member until it fails; Round-robin = rotate every request; Session = sticky within a conversation then rotate.")}
+            >
+              <option value="fallback">{translate("Fallback only")}</option>
+              <option value="round-robin">{translate("Round-robin per request")}</option>
+              <option value="session-round-robin">{translate("Session-sticky, idle window")}</option>
+            </select>
+          </label>
           <Button className="!border-slate-700 !bg-slate-700 text-white hover:!bg-slate-800" loading={busy === "evaluate"} onClick={evaluate}>
             {busy === "evaluate" ? translate("Evaluating…") : translate("Evaluate selected models")}
           </Button>
