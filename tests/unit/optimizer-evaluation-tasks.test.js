@@ -175,6 +175,26 @@ describe("optimizer evaluation tasks", () => {
     expect(finalStats.currentProvider).toBeNull();
   });
 
+  it("整体预算耗尽时标记 interrupted 并保留待测模型，任务锁正常释放", async () => {
+    mocks.runProbes.mockResolvedValue({
+      results: [{ model: "p/a", capability: "text", status: "timeout", errorCategory: "timeout" }],
+      skipped: [{ model: "p/b", reason: "run_budget_exceeded" }],
+      stoppedReason: "run_budget_exceeded",
+    });
+
+    await tasks.startEvaluationTask({ models: ["p/a", "p/b"], settings: {} });
+    await settleTask();
+
+    const finalPatch = mocks.updateRun.mock.calls.at(-1)[1];
+    expect(finalPatch.status).toBe("interrupted");
+    expect(finalPatch.stats.statusReason).toBe("budget_exhausted");
+    expect(finalPatch.stats.stoppedReason).toBe("run_budget_exceeded");
+    // 两个模型都没有完成结果，必须留给“继续未完成模型”，而不是伪装成完成。
+    expect(finalPatch.stats.pending).toEqual(["p/a", "p/b"]);
+    // 任务锁已释放，下一次探测可以立即启动。
+    expect(tasks.isEvaluationTaskRunning()).toBe(false);
+  });
+
   it("对账把其他进程遗留的 running 标为 interrupted，跳过本进程活动 run", async () => {
     mocks.listRuns.mockResolvedValue([
       { id: "foreign", type: "evaluation", status: "running", startedAt: new Date().toISOString(), stats: { bootId: "other-boot", total: 5, done: 2, pending: ["p/c"] } },

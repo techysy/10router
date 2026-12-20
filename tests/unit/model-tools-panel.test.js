@@ -193,6 +193,24 @@ describe("model tools panel", () => {
     expect(container.textContent).toContain("进度 3/9");
   });
 
+  it("预算耗尽中断后显示停止原因并可继续未完成模型", async () => {
+    data.runtime = {};
+    data.evaluationRuns = [{
+      id: "e2",
+      type: "evaluation",
+      status: "interrupted",
+      startedAt: "2026-12-18T00:00:00.000Z",
+      finishedAt: "2026-12-18T00:01:00.000Z",
+      stats: { mode: "all", total: 9, done: 3, pending: ["p/a"], stoppedReason: "run_budget_exceeded", statusReason: "budget_exhausted" },
+    }];
+    await renderPanel(data);
+    // 停止原因需要落在界面上，用户才知道为什么没有测完。
+    await waitFor(() => container.textContent.includes("超过整体探测预算"));
+    expect(container.textContent).toContain("3/9");
+    // 未完成模型仍可通过“继续未完成模型”重跑。
+    expect(buttonByText("继续未完成模型")).toBeTruthy();
+  });
+
   it("屏蔽供应商草稿通过统一保存栏提交，且不再提供搜索框", async () => {
     await renderPanel();
     await waitFor(() => Boolean([...container.querySelectorAll('label input[type="checkbox"]')].find((input) => input.parentElement?.textContent.includes("P"))));

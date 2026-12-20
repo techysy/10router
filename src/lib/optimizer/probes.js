@@ -7,6 +7,52 @@ import { getModelBusyness, BUSYNESS_TUNING } from "./modelBusyness.js";
 // /api/optimizer/evaluate 的白名单过滤会让这些分支不可达——文档与面板不得宣称已支持。
 export const PROBE_CAPABILITIES = ["text"];
 
+// 单模型超时与整体预算的兜底值：即使调用方没有注入超时，探针也不会无限等待。
+export const PROBE_TIMEOUT_FALLBACK_MS = 90000;
+export const PROBE_RUN_BUDGET_FALLBACK_MS = 600000;
+// 允许范围与设置层保持一致，防止旧配置或调用方传入异常值。
+const PROBE_TIMEOUT_MIN_MS = 5000;
+const PROBE_TIMEOUT_MAX_MS = 300000;
+const PROBE_BUDGET_MIN_MS = 10000;
+const PROBE_BUDGET_MAX_MS = 7200000;
+
+// 构造超时错误，错误名与 fetch 的 AbortSignal.timeout 保持一致。
+function probeTimeoutError() {
+  return Object.assign(new Error("probe_timeout"), { name: "TimeoutError" });
+}
+
+// 给任意注入的请求函数加独立超时：调用方不实现超时也不会把整批任务卡死。
+async function requestWithTimeout(request, args, timeoutMs, outerSignal) {
+  // 已经取消时不再发起新请求，避免取消后仍然打到上游。
+  if (outerSignal?.aborted) throw Object.assign(new Error("probe_aborted"), { name: "AbortError" });
+  const controller = new AbortController();
+  let timer = null;
+  let onOuterAbort = null;
+  const aborted = new Promise((_, reject) => {
+    const fail = (error) => {
+      if (controller.signal.aborted) return;
+      controller.abort();
+      reject(error);
+    };
+    timer = setTimeout(() => fail(probeTimeoutError()), timeoutMs);
+    onOuterAbort = () => fail(Object.assign(new Error("probe_aborted"), { name: "AbortError" }));
+    if (outerSignal) {
+      if (outerSignal.aborted) onOuterAbort();
+      else outerSignal.addEventListener("abort", onOuterAbort, { once: true });
+    }
+  });
+  try {
+    return await Promise.race([
+      // 用 then 包一层，同步抛错也会进入同一超时/取消竞态。
+      Promise.resolve().then(() => request({ ...args, signal: controller.signal, timeoutMs })),
+      aborted,
+    ]);
+  } finally {
+    if (timer) clearTimeout(timer);
+    if (outerSignal && onOuterAbort) outerSignal.removeEventListener("abort", onOuterAbort);
+  }
+}
+
 // 内置 1x1 红色 PNG，仅用于检查视觉输入和基本识别，不读取用户图片。
 const RED_PIXEL_PNG = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAusB9Y9Zl1sAAAAASUVORK5CYII=";
 
@@ -236,6 +282,14 @@ export async function runModelProbes(options = {}) {
   const concurrency = Math.min(4, Math.max(1, Number(options.concurrency ?? settings.probeConcurrency) || 1));
   // 瞬时失败重试次数限制在 0-3。
   const retries = Math.min(3, Math.max(0, Number(options.retries ?? settings.probeRetries) || 0));
+  // 单模型超时：限制在 5 秒到 5 分钟，调用方未实现超时时由这里兜底。
+  const timeoutMs = Math.min(PROBE_TIMEOUT_MAX_MS, Math.max(PROBE_TIMEOUT_MIN_MS, Number(options.timeoutMs ?? settings.probeTimeoutMs) || PROBE_TIMEOUT_FALLBACK_MS));
+  // 整批预算：限制在 10 秒到 2 小时，避免一次探测永远跑不完。
+  const budgetMs = Math.min(PROBE_BUDGET_MAX_MS, Math.max(PROBE_BUDGET_MIN_MS, Number(options.budgetMs ?? settings.probeRunBudgetMs) || PROBE_RUN_BUDGET_FALLBACK_MS));
+  // 预算截止时间；所有 worker 共享。
+  const deadline = Date.now() + budgetMs;
+  // 判断整批预算是否已经耗尽。
+  const budgetExhausted = () => Date.now() >= deadline;
   // 选择要评估的能力，默认四项。
   const capabilities = (options.capabilities || PROBE_CAPABILITIES).filter((capability) => PROBE_CAPABILITIES.includes(capability));
   // 保存所有结果。
@@ -268,6 +322,11 @@ export async function runModelProbes(options = {}) {
         return;
       }
       if (stoppedReason) return;
+      // 整体预算耗尽后不再发起下一个能力请求。
+      if (budgetExhausted()) {
+        stoppedReason = stoppedReason || "run_budget_exceeded";
+        return;
+      }
       // 记录开始时间。
       const startedAt = Date.now();
       // 初始化结果。
@@ -276,8 +335,10 @@ export async function runModelProbes(options = {}) {
       let attempt = 0;
       while (true) {
         try {
-          // 调用注入的请求函数。
-          const response = await options.request({ model, capability, body: buildProbeBody(capability), signal: options.signal, timeoutMs: settings.probeTimeoutMs });
+          // 单次请求超时不能超过整批剩余预算，保证预算耗尽时一定收尾。
+          const attemptTimeoutMs = Math.max(1000, Math.min(timeoutMs, deadline - Date.now()));
+          // 调用注入的请求函数；超时、取消和同步抛错都在这里收敛。
+          const response = await requestWithTimeout(options.request, { model, capability, body: buildProbeBody(capability) }, attemptTimeoutMs, options.signal);
           // 计算延迟。
           const latencyMs = Date.now() - startedAt;
           // 分类协议结果。
@@ -293,7 +354,7 @@ export async function runModelProbes(options = {}) {
         }
         // 只对超时和传输错误重试；协议失败不重试，避免重复计费。
         const transient = result.errorCategory === "timeout" || result.errorCategory === "transport";
-        if (!transient || attempt >= retries || options.signal?.aborted) break;
+        if (!transient || attempt >= retries || options.signal?.aborted || budgetExhausted()) break;
         attempt += 1;
       }
       // 连续限流按模型维度累计，任何非限流结果都会清零。
@@ -303,6 +364,11 @@ export async function runModelProbes(options = {}) {
       results.push(result);
       // 通知调用方持久化单条结果。
       options.onResult?.(result);
+      // 预算在请求期间耗尽时，保存当前结果后停止后续模型。
+      if (budgetExhausted()) {
+        stoppedReason = stoppedReason || "run_budget_exceeded";
+        return;
+      }
       // 达到阈值时停止整个运行，避免继续撞击供应商。
       if (consecutiveRateLimits >= stopAfter) {
         stoppedReason = "rate_limit_circuit_open";
@@ -325,6 +391,11 @@ export async function runModelProbes(options = {}) {
       }
       // 熔断后不再领取新模型。
       if (stoppedReason) return;
+      // 整体预算耗尽时不再领取新模型，未领取的模型统一记为跳过。
+      if (budgetExhausted()) {
+        stoppedReason = stoppedReason || "run_budget_exceeded";
+        return;
+      }
       // 领取下一个模型。
       const index = cursor;
       cursor += 1;

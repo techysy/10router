@@ -137,6 +137,21 @@ const EXCLUSION_REASON_LABELS = {
   empty_model: "Empty model",
 };
 
+// 探测提前停止的机器码 → 界面文案；未知原因原样展示，避免吞掉诊断信息。
+const STOPPED_REASON_LABELS = {
+  run_budget_exceeded: "Overall time budget exceeded",
+  rate_limit_circuit_open: "Too many rate limits; probe stopped",
+  all_providers_cooling: "All providers are cooling down",
+  aborted: "Cancelled",
+  paused: "Paused",
+};
+
+// 把停止原因翻译成可读文案。
+function stoppedReasonLabel(reason) {
+  if (!reason) return "";
+  return translate(STOPPED_REASON_LABELS[reason] || reason);
+}
+
 // 可达性状态对应的图标、颜色和文案。
 function probeStatusMeta(status) {
   const value = String(status || "unknown").toLowerCase();
@@ -1252,6 +1267,10 @@ export default function ModelToolsClient() {
           for (const result of payload.results || []) {
             if (result?.capability === "text" && result.status && result.status !== "pass") failedModels.add(result.model);
           }
+          // 预算/熔断提前停止时明确标注原因，避免界面只显示“完成”却漏测了模型。
+          if (payload.stoppedReason) {
+            addProbeError({ code: payload.stoppedReason, message: stoppedReasonLabel(payload.stoppedReason), models: [] });
+          }
         } catch (error) {
           failedBatches += 1;
           addProbeError({ code: errorCode, message: error.message, models: batch });
@@ -1795,6 +1814,9 @@ export default function ModelToolsClient() {
           // 暂停与取消共用 interrupted 状态，通过 statusReason 区分提示。
           if (run.stats?.statusReason === "paused") {
             notify("warning", translateTemplate("Evaluation paused: {done}/{total}; {count} remaining", { done: next.done, total: next.total, count: next.pending.length }));
+          } else if (run.stats?.statusReason === "budget_exhausted") {
+            // 预算耗尽导致的中断必须写明原因，用户才知道可以继续剩余模型。
+            notify("warning", `${translateTemplate("Evaluation interrupted: {done}/{total}; {count} remaining", { done: next.done, total: next.total, count: next.pending.length })} · ${stoppedReasonLabel("run_budget_exceeded")}`);
           } else {
             notify("warning", translateTemplate("Evaluation interrupted: {done}/{total}; {count} remaining", { done: next.done, total: next.total, count: next.pending.length }));
           }
@@ -2026,6 +2048,7 @@ export default function ModelToolsClient() {
                 {translateTemplate("Progress {done}/{total}", { done: probeProgress.done, total: probeProgress.total })}
                 {evaluationTask?.currentModel ? ` · ${translateTemplate("Current model: {model}", { model: currentProbeLabel(evaluationTask) })}` : ""}
                 {evaluationTask?.failed ? ` · ${translate("Failed")} ${evaluationTask.failed}` : ""}
+                {evaluationTask?.stoppedReason ? ` · ${stoppedReasonLabel(evaluationTask.stoppedReason)}` : ""}
                 {evaluatingIds.length ? ` · ${translateTemplate("Evaluating {count}", { count: evaluatingIds.length })}` : ""}
               </span>
             ) : null}
@@ -2043,6 +2066,9 @@ export default function ModelToolsClient() {
             {(!evaluationTask || (evaluationTask.status !== "running" && evaluationTask.status !== "starting")) && latestBackgroundEvaluationRun && latestBackgroundEvaluationRun.status !== "running" ? (
               <span className="flex flex-wrap items-center gap-2 text-[11px] text-text-muted">
                 <span>{translate(RUN_STATUS[latestBackgroundEvaluationRun.status]?.label || latestBackgroundEvaluationRun.status)}: {latestBackgroundEvaluationRun.stats?.done ?? 0}/{latestBackgroundEvaluationRun.stats?.total ?? 0}</span>
+                {latestBackgroundEvaluationRun.stats?.stoppedReason ? (
+                  <span className="text-amber-600">· {stoppedReasonLabel(latestBackgroundEvaluationRun.stats.stoppedReason)}</span>
+                ) : null}
                 {isResumableRun(latestBackgroundEvaluationRun) ? (
                   <Button size="xs" variant="outline" onClick={() => resumeEvaluationRun(latestBackgroundEvaluationRun)}>
                     {translate("Continue unfinished models")} ({latestBackgroundEvaluationRun.stats.pending.length})

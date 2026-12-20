@@ -69,3 +69,35 @@
 
 **测试**
 - `model-tools-i18n-literals.test.js` 新增：所有 locale 必须有非空且不等于英文 `Sort` 的译文。
+## 5. 可达性测试卡住：逐项排查与收尾
+
+**排查结论**
+1. **单模型请求无超时（主因）**：`runModelProbes` 完全依赖注入的 `request` 自己实现超时。
+   `requestOptimizerProbe` 虽有 90s `AbortSignal.timeout`，但 `buildInternalHeaders()` 等前置 await
+   不在超时内；任何 one-off 调用方/异常路径忽略 signal 就会永久挂起。
+2. **整体无上限**：只有 `probeMaxModelsPerRun` 数量上限，没有时间预算；118 个模型串行 × 90s
+   天然表现为“卡住数小时”。
+3. **Promise 不返回**：请求 Promise 不 settle 时，worker 永久停在 `await`；结束后的
+   `Promise.all(writes)` 也要等它，最终状态无法回写。
+4. **并发锁未释放**：锁本身在 `finally` 释放，但 `finally` 只有在 `probePromise` settle 后才执行，
+   所以被“永不返回的请求”拖住；`activeTask` 同理。
+5. **状态未回写**：进度节流漏掉当前模型（问题 2）；预算中断原先会以 `completed + pending` 结束，
+   `isResumableRun` 不提供“继续”，看起来像无解释的漏测。
+
+**修法**
+- 探针层自建超时：`requestWithTimeout` 用独立 `AbortController` + `Promise.race`，超时/外部取消/
+  同步抛错都在探针层收敛；单次超时取 `min(probeTimeoutMs, 整批剩余预算)`。
+- 新增设置 `probeRunBudgetMs`（默认 600000，范围 10s–2h）；worker 领取模型前、能力循环前、
+  请求结束后都检查 deadline，耗尽即 `stoppedReason=run_budget_exceeded`，未测模型进入 skipped。
+- `evaluationTasks`：预算耗尽且仍有 pending 时标记 `interrupted` + `statusReason=budget_exhausted`，
+  保留“继续未完成模型”；最终状态即使异常也走 `finally` 释放锁。
+- UI：运行中/结束后都展示停止原因（预算、熔断、冷却、取消、暂停），卡住的模型卡片落 `timeout`
+  状态与 errorCategory；同步评估返回的 `stoppedReason` 进入错误条。
+
+**可复现测试**
+- `optimizer-probes.test.js`：
+  - 请求永不返回 → 5s 后落 `timeout`，后续模型继续被测；
+  - 全部请求挂起 → 10s 整体预算停止，只发 1 个请求并保留 2 个 skipped；
+  - 取消后未返回的请求立即中断，不等到 90s。
+- `optimizer-evaluation-tasks.test.js`：预算耗尽 → `interrupted/budget_exhausted`、pending 保留、锁释放。
+- `model-tools-panel.test.js`：预算中断的日志行显示“超过整体探测预算”，并出现“继续未完成模型”。
