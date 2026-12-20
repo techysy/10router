@@ -31,8 +31,10 @@ export function snapshotCooldowns(nowMs = Date.now()) {
     const category = String(record.lastCategory || "").toLowerCase();
     if (!isPersistedCategory(category)) continue;
     const scopeKind = record.lastScopeKind === "account" ? "account" : "provider";
-    // provider 级窗口。
-    if (Number(record.expiresAt) > nowMs) {
+    // 半开状态且探测租约仍在途时也写入快照，重启后继续占用同一租约。
+    const halfOpenLeased = record.cooldownStatus === "open" && Number(record.probeLeaseUntil) > nowMs;
+    // provider 级窗口：未过期，或半开且租约在途。
+    if (Number(record.expiresAt) > nowMs || halfOpenLeased) {
       rows.push({
         provider: record.provider,
         expiresAt: Number(record.expiresAt),
@@ -40,6 +42,13 @@ export function snapshotCooldowns(nowMs = Date.now()) {
         status: Number(record.lastStatus) || 0,
         scope: "provider",
         scopeKind,
+        // 持久化冷却状态与探测租约，重启后半开状态不丢；过期租约在恢复时自动清空。
+        cooldownStatus: record.cooldownStatus || null,
+        probeLeaseId: halfOpenLeased ? record.probeLeaseId : null,
+        probeLeaseUntil: halfOpenLeased ? Number(record.probeLeaseUntil) : 0,
+        cooldownMs: Number(record.cooldownMs) || 0,
+        probes: Number(record.probes) || 0,
+        probeFailures: Number(record.probeFailures) || 0,
       });
     }
     // 模型级窗口：restoreModelCooldown 只写 modelUntil，不升级为整组剔除。
@@ -70,13 +79,29 @@ export function snapshotCooldowns(nowMs = Date.now()) {
 export function restoreCooldowns(rows, { nowMs = Date.now() } = {}) {
   let restored = 0;
   for (const row of Array.isArray(rows) ? rows : []) {
-    if (!row || !(Number(row.expiresAt) > nowMs)) continue;
+    // 空行跳过。
+    if (!row) continue;
+    // 行到期时间。
+    const expiresAt = Number(row.expiresAt) || 0;
+    // 是否已过期。
+    const expired = !(expiresAt > nowMs);
+    // 半开带租约的行允许过期恢复；其余过期行（含旧版无状态行）跳过。
+    const halfOpenRestore = row.scope !== "model" && row.cooldownStatus === "open" && Boolean(row.probeLeaseId);
+    // 过期且非半开恢复时跳过。
+    if (expired && !halfOpenRestore) continue;
+    // 公共恢复参数，携带状态与租约字段。
     const common = {
-      expiresAt: Number(row.expiresAt),
+      expiresAt,
       category: row.category,
       status: row.status,
       source: "restart_restore",
       scopeKind: row.scopeKind === "account" ? "account" : "provider",
+      cooldownStatus: row.cooldownStatus || null,
+      probeLeaseId: row.probeLeaseId || null,
+      probeLeaseUntil: Number(row.probeLeaseUntil) || 0,
+      cooldownMs: Number(row.cooldownMs) || 0,
+      probes: Number(row.probes) || 0,
+      probeFailures: Number(row.probeFailures) || 0,
       now: nowMs,
     };
     if (row.scope === "model" && row.model) {

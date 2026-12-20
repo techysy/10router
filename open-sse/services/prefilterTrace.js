@@ -13,6 +13,8 @@ export const MAX_PREFILTER_TRACES = 50;
 const OPEN_TRACE_TTL_MS = 10 * 60 * 1000;
 
 // 允许通过 record 直接赋值的标量字段。
+// 注意：数组/对象字段（quotaExhausted、l2、prediction、deferredDetail 等）不走本白名单，
+// 而是在 record 里单独赋值并做浅拷贝/undefined 判断，避免语义混淆。
 const SCALAR_FIELDS = [
   "comboName",
   "kind",
@@ -27,6 +29,7 @@ const SCALAR_FIELDS = [
   "filterEnabled",
   "finalModel",
   "finalStatus",
+  "headroomFallback",
 ];
 
 // 获取全局状态；traces 按时间升序保存，byId 用于 O(1) 精确定位。
@@ -62,6 +65,13 @@ export function beginTrace(input = {}) {
     filterEnabled: null,
     attempts: [],
     skipped: [],
+    // 额度耗尽与兜底标记：数组/布尔字段，初始化为空值保持结构稳定。
+    quotaExhausted: [],
+    quotaFallback: false,
+    // 速率余量全部不足时的 fail-open 兜底标记。
+    headroomFallback: false,
+    // 后置候选的结构化原因明细，deferred 仍保持字符串数组兼容既有格式化。
+    deferredDetail: [],
     outcome: "open",
     finalModel: null,
     finalStatus: null,
@@ -97,6 +107,18 @@ export function record(id, patch = {}) {
   // 决策阶段会一次性给出整批被跳过的成员，这里支持数组覆盖写入，
   // 避免调用方为每个模型单独调用一次 record。
   if (Array.isArray(patch.skipped)) trace.skipped = patch.skipped.map((item) => ({ ...item }));
+  // 额度耗尽模型列表：数组浅拷贝，避免调用方后续修改污染已记录的 trace。
+  if (patch.quotaExhausted !== undefined) {
+    trace.quotaExhausted = Array.isArray(patch.quotaExhausted) ? [...patch.quotaExhausted] : patch.quotaExhausted;
+  }
+  // 额度兜底标记：布尔值，仅在显式传入时覆盖。
+  if (patch.quotaFallback !== undefined) trace.quotaFallback = patch.quotaFallback;
+  // L2 排序明细对象：仅在显式传入时覆盖，避免被后续 record 清空。
+  if (patch.l2 !== undefined) trace.l2 = patch.l2;
+  // 限流预测明细对象：仅在显式传入时覆盖。
+  if (patch.prediction !== undefined) trace.prediction = patch.prediction;
+  // 后置候选原因明细：数组浅拷贝，deferred 仍保持字符串数组以兼容既有格式化逻辑。
+  if (Array.isArray(patch.deferredDetail)) trace.deferredDetail = patch.deferredDetail.map((item) => ({ ...item }));
   return trace;
 }
 

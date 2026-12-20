@@ -25,9 +25,11 @@ import { handleComboChat, handleFusionChat, detectRequiredCapabilities } from "o
 import { routeComboRequest } from "./comboRouter.js";
 import { maybeCompactChatBody } from "../services/autoCompact.js";
 import { optimizeCandidates, prepareCapabilityFallbacks, readAccountLocks } from "../services/optimizerRuntime.js";
+// 速率余量运行时：尝试前做本地准入，并发名额在调用结束后释放。
+import * as rateHeadroom from "../services/rateHeadroom.js";
 import { readProviderQuotaSignals } from "@/lib/optimizer/providerQuotaSignals.js";
 import { evaluateL3Gate } from "@/lib/optimizer/l3Gate.js";
-import { buildRateLimitCoolingResponse, inspectModelRateLimits, recordRuleCooldown } from "open-sse/services/modelRateLimitCooldown.js";
+import { buildRateLimitCoolingResponse, buildRateHeadroomResponse, inspectModelRateLimits, recordRuleCooldown, acquireProbe, onProbeSuccess, onProbeFailure, releaseProbeLease } from "open-sse/services/modelRateLimitCooldown.js";
 // 首字节预算：单次尝试等待上游响应头超时后中止并继续 fallback。
 import { resolveFirstByteBudget, waitForFirstByte, recordFirstByteTimeout, clearFirstByteStrikes, hasRecentFirstByteTimeout, deductDecisionElapsedMs } from "@/sse/services/firstByteBudget.js";
 import { scheduleCooldownPersist } from "@/sse/services/cooldownPersistence.js";
@@ -448,6 +450,7 @@ async function handleChatRequest(request, clientRawRequestInput = null) {
             modelRateLimitPolicy: optimized.rateLimitPolicy,
             ruleEngine: optimized.ruleEngine || null,
             capabilityFallbacks,
+            rateHeadroom,
           }), routingTrace, "router_degraded");
         }
       }
@@ -480,6 +483,7 @@ async function handleChatRequest(request, clientRawRequestInput = null) {
           modelRateLimitPolicy: optimized.rateLimitPolicy,
           ruleEngine: optimized.ruleEngine || null,
           capabilityFallbacks,
+          rateHeadroom,
         }), routingTrace, "router_picked");
       }
       log.info("CHAT", `Combo "${modelStr}" router ${decisionSource} degraded → fallback order (reason=${decisionReason || "degraded"}, elapsedMs=${decisionElapsedMs})`);
@@ -505,7 +509,8 @@ async function handleChatRequest(request, clientRawRequestInput = null) {
       optimizerDeferredModels: optimized.excluded?.map((item) => item.model) || [],
       modelRateLimitPolicy: optimized.rateLimitPolicy,
       ruleEngine: optimized.ruleEngine || null,
-      capabilityFallbacks
+      capabilityFallbacks,
+      rateHeadroom
     }), routingTrace, "combo");
   }
 
@@ -559,6 +564,7 @@ async function handleChatRequest(request, clientRawRequestInput = null) {
       optimizerDeferredModels: optimizedSolo.excluded?.map((item) => item.model) || [],
       modelRateLimitPolicy: optimizedSolo.rateLimitPolicy,
       ruleEngine: optimizedSolo.ruleEngine || null,
+      rateHeadroom,
     }), adapterTrace, "adapter");
   }
 
@@ -572,11 +578,64 @@ async function handleChatRequest(request, clientRawRequestInput = null) {
     l2After: [],
     routerCandidates: [modelStr],
   });
-  return finishRoutingTrace(withAttemptTrace(soloTrace, (b, m) => handleSingleModelChat(b, m, clientRawRequest, request, apiKey, {
-    inferFallback: false,
-    routingIdentity,
-    requestedModel: contextMarker ? `${modelStr.slice(modelStr.indexOf("/") + 1)}[${contextMarker}]` : null,
-  }))(body, modelStr), soloTrace, "solo");
+  return finishRoutingTrace(withAttemptTrace(soloTrace, (b, m) => {
+    // 半开探测准入：冷却已到期的供应商只放行一个探测请求。
+    const probe = acquireProbe(m);
+    // 仍在冷却窗口内时返回统一冷却 429，不请求上游。
+    if (probe.state === "open") {
+      return Promise.resolve(buildRateLimitCoolingResponse({
+        cooling: [{ provider: probe.provider, models: [m], expiresAt: probe.expiresAt }],
+        earliestExpiresAt: probe.expiresAt,
+      }));
+    }
+    // 半开探测在途时其他并发请求返回 429，等待租约释放。
+    if (probe.state === "half_open" && !probe.granted) {
+      // 无有效租约时间时给 1 秒兜底。
+      const leaseUntil = probe.probeLeaseUntil || Date.now() + 1000;
+      return Promise.resolve(buildRateLimitCoolingResponse({
+        cooling: [{ provider: probe.provider, models: [m], expiresAt: leaseUntil }],
+        earliestExpiresAt: leaseUntil,
+      }));
+    }
+    // 本次持有探测租约时记录凭证，closed 路径保持 null。
+    const probeLease = probe.granted ? probe : null;
+    // 单模型无其他候选可退，调用前先做一次速率余量准入。
+    const admission = rateHeadroom.tryAcquire(m);
+    // 本地余量不足时直接返回统一格式 429，不请求上游、不写冷却。
+    if (!admission?.ok) {
+      // 释放已占用的探测租约，避免名额泄漏。
+      if (probeLease) releaseProbeLease(m, { leaseId: probeLease.leaseId });
+      // 返回与冷却 429 同结构的响应，等待时间来自分桶窗口。
+      return Promise.resolve(buildRateHeadroomResponse({
+        retryAfterMs: admission?.retryAfterMs || 1000,
+        metric: admission?.metric || null,
+        models: [m],
+      }));
+    }
+    // 调用真实单模型处理，并按结果结算半开探测租约。
+    return Promise.resolve(handleSingleModelChat(b, m, clientRawRequest, request, apiKey, {
+      inferFallback: false,
+      routingIdentity,
+      requestedModel: contextMarker ? `${modelStr.slice(modelStr.indexOf("/") + 1)}[${contextMarker}]` : null,
+    })).then((result) => {
+      // 半开探测结算：429 视为探测失败重新打开冷却，其余 HTTP 应答视为恢复。
+      if (probeLease) {
+        if (!result || result.status === 429) onProbeFailure(m, { leaseId: probeLease.leaseId, model: m });
+        else onProbeSuccess(m, { leaseId: probeLease.leaseId, model: m });
+      }
+      // 透传单模型响应。
+      return result;
+    }).catch((error) => {
+      // 抛错视为探测失败并继续向上抛出。
+      if (probeLease) onProbeFailure(m, { leaseId: probeLease.leaseId, model: m });
+      throw error;
+    }).finally(() => {
+      // 仅释放本次占用的并发名额；rpm 窗口计数保留。
+      if (admission?.token) rateHeadroom.release(admission.token);
+      // 兜底释放探测租约（成功/失败结算后已清空则为空操作）。
+      if (probeLease) releaseProbeLease(m, { leaseId: probeLease.leaseId });
+    });
+  })(body, modelStr), soloTrace, "solo");
 }
 
 /**
@@ -691,7 +750,8 @@ async function handleSingleModelChat(body, modelStr, clientRawRequest = null, re
         optimizerDeferredModels: optimized.excluded?.map((item) => item.model) || [],
         modelRateLimitPolicy: optimized.rateLimitPolicy,
         ruleEngine: optimized.ruleEngine || null,
-        capabilityFallbacks
+        capabilityFallbacks,
+        rateHeadroom
       });
     }
     log.warn("CHAT", "Unknown model", { model: modelStr });

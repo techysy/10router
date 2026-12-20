@@ -17,6 +17,10 @@ import { recordModelBusy, recordModelSuccess } from "@/lib/optimizer/modelBusyne
 import { isRemovedProviderModel } from "@/lib/removedProviders.js";
 // 判定供应商是否 noAuth 免凭据，供能力兜底池的凭据过滤使用。
 import { AI_PROVIDERS } from "@/shared/constants/providers.js";
+// 速率余量窗口：只读 peek 用于前置排除，组合层再用 tryAcquire/release 做真实准入。
+import * as rateHeadroom from "@/sse/services/rateHeadroom.js";
+// 限制画像解析：读取设置里的 limitProfiles，未配置即不设上限。
+import { resolveLimitsForModel } from "@/lib/optimizer/limitProfileStore.js";
 
 // 规则引擎模块预加载：高频错误下复用同一个 Promise，避免每次 onResult 都创建新 Promise。
 let ruleEngineModulePromise = null;
@@ -256,6 +260,8 @@ export async function refreshOptimizerRuntime(options = {}) {
     const cooldownConfigs = await cooldownPolicy.listCooldownConfigs().catch(() => ({}));
     // 保存设置和快照。
     state.settings = settings;
+    // 设置更新后同步限制画像到速率窗口解析器。
+    syncRateHeadroomProfiles(settings);
     state.cooldownConfigs = cooldownConfigs || {};
     state.snapshot = { actions, assessments, errorRules: Array.isArray(activeErrorRules) ? activeErrorRules : [], traffic: {}, loadedAt: Date.now() };
     // 每次成功读取规则后做幂等增量恢复：只补写比当前冷却表更晚的规则截止时间，
@@ -286,10 +292,20 @@ export async function refreshOptimizerRuntime(options = {}) {
   return state.refreshPromise;
 }
 
+// 同步限制画像到速率窗口解析器：画像来自设置里的 limitProfiles，未配置即无限制。
+function syncRateHeadroomProfiles(settings) {
+  // 重建解析闭包，确保设置更新后立即生效。
+  rateHeadroom.configure({
+    resolveLimits: (model) => resolveLimitsForModel(model, settings?.limitProfiles),
+  });
+}
+
 // 同步更新设置，供 API 保存后立即生效。
 export function setOptimizerRuntimeSettings(settings) {
   // 保存最新设置。
   state.settings = settings || null;
+  // 同步限制画像，避免使用旧设置。
+  syncRateHeadroomProfiles(state.settings);
 }
 
 // 账号锁原因文案：只用于摘要标注，不参与任何判定。
@@ -601,6 +617,37 @@ function applyCooldown(result, candidates, context, settings, comboAllowed) {
     // 首选同样回落。
     primary = primaryBeforeQuota;
   }
+  // 速率余量前置排除：只读 peek 不消耗名额；排除非全部候选时真正剔除，全部排除时 fail-open 保留原候选。
+  const headroomNowMs = context.nowMs || Date.now();
+  // 记录每个被排除模型的原因，供 trace 使用。
+  const headroomReasons = new Map();
+  // 找出被速率余量排除的模型。
+  const headroomExcluded = effectiveModels.filter((model) => {
+    // 只读检查当前余量。
+    const peeked = rateHeadroom.peek(model, headroomNowMs);
+    // 可用时不记录。
+    if (peeked.ok) return false;
+    // 记录瓶颈明细。
+    headroomReasons.set(model, peeked);
+    // 标记为排除。
+    return true;
+  });
+  // 是否全部候选都余量不足而触发 fail-open 兜底。
+  let headroomFallback = false;
+  // 全部被排除时保留原候选并通知组合层跳过准入拦截。
+  if (headroomExcluded.length > 0 && headroomExcluded.length === effectiveModels.length) {
+    // 打开兜底标记。
+    headroomFallback = true;
+  } else if (headroomExcluded.length > 0) {
+    // 收集被排除模型集合。
+    const headroomExcludedSet = new Set(headroomExcluded);
+    // 同步过滤候选。
+    effectiveModels = effectiveModels.filter((model) => !headroomExcludedSet.has(model));
+    // 同步过滤首选集合。
+    primary = primary.filter((model) => !headroomExcludedSet.has(model));
+  }
+  // 兜底时把标记挂到 rateLimitPolicy 上，随 optimizeCandidates 返回值传给 combo.js。
+  if (headroomFallback) rateLimitPolicy.rateHeadroomFallback = true;
   // L2 排序（2a 保守三因子 / 2b 追加额度两项）：在冷却剔除与 L0 额度过滤之后、返回之前排序可用候选。
   let rankedModels = effectiveModels;
   // 首选顺序同步按 L2 排名重排。
@@ -682,17 +729,37 @@ function applyCooldown(result, candidates, context, settings, comboAllowed) {
   // 被 L0 遗漏/淘汰的候选：日志里直接列出“跳过了谁、多久后恢复”或额度耗尽原因。
   const droppedModels = baseModels.filter((model) => !effectiveModels.includes(model));
   const skippedForTrace = droppedModels.map((model) => {
-    // 额度耗尽的模型优先给出额度原因。
-    if (quotaExhaustedProviders.has(normalizeRateLimitProvider(model))) {
-      return { model, reason: "额度耗尽（L0）" };
+    // 规范化供应商，用于匹配冷却与额度耗尽集合。
+    const provider = normalizeRateLimitProvider(model);
+    // 优先按实际冷却剔除归因：供应商级整组剔除或模型级冷却命中都属于限流。
+    if (prunedProviders.has(provider) || modelCoolingModels.has(model)) {
+      // 找到覆盖该模型的冷却记录，用最近到期时间换算剩余秒数。
+      const record = inspection.cooling.find((entry) => (entry.models || []).includes(model));
+      // 剩余毫秒数，找不到记录时按 0 处理。
+      const remainingMs = record ? Math.max(0, record.expiresAt - (context.nowMs || Date.now())) : 0;
+      // 保留原中文文案并补充结构化原因码，便于统计分布。
+      return {
+        model,
+        reason: record ? `冷却中，${Math.ceil(remainingMs / 1000)}s 后恢复` : "冷却中",
+        reasonCode: "rate_limited",
+      };
     }
-    // 找到覆盖该模型的冷却记录，用最近到期时间换算剩余秒数。
-    const record = inspection.cooling.find((entry) => (entry.models || []).includes(model));
-    const remainingMs = record ? Math.max(0, record.expiresAt - (context.nowMs || Date.now())) : 0;
-    return {
-      model,
-      reason: record ? `冷却中，${Math.ceil(remainingMs / 1000)}s 后恢复` : "冷却中",
-    };
+    // 其次判断速率余量前置排除：兜底生效时不会真正剔除，不进入此分支。
+    const headroomPeek = headroomReasons.get(model);
+    // 命中速率余量瓶颈时给出具体维度与等待时间。
+    if (headroomPeek && !headroomFallback) {
+      // 有明确等待时间时补上恢复秒数。
+      const waitText = headroomPeek.retryAfterMs ? `，约 ${Math.ceil(headroomPeek.retryAfterMs / 1000)}s 后恢复` : "";
+      // 保留中文文案并补充结构化原因码。
+      return { model, reason: `速率余量不足（${headroomPeek.metric} ${headroomPeek.used}/${headroomPeek.cap}${waitText}）`, reasonCode: "rate_headroom_low" };
+    }
+    // 再按额度耗尽归因：只有额度兜底（quotaFallback）未生效时才真正因额度被剔除。
+    if (quotaExhaustedProviders.has(provider) && !quotaFallback) {
+      // 保留原中文文案并补充结构化原因码。
+      return { model, reason: "额度耗尽（L0）", reasonCode: "quota_exhausted" };
+    }
+    // 兜底分支：理论上 droppedModels 至少命中一个剔除集合，保留通用原因避免断链。
+    return { model, reason: "已过滤", reasonCode: "unknown" };
   });
   // 写入决策阶段可解释的数据：候选数、可用数、首选/备选、冷却与降权名单。
   const tracePatch = {
@@ -708,9 +775,22 @@ function applyCooldown(result, candidates, context, settings, comboAllowed) {
       lastStatus: record.lastStatus,
     })),
     deferred: (result.excluded || []).map((item) => item.model),
+    // 后置候选的结构化原因：deferred 保持字符串数组不变，明细单独记录供排查。
+    deferredDetail: (result.excluded || []).map((item) => ({
+      model: item.model,
+      paused: Boolean(item.paused),
+      excludedByRule: Boolean(item.excludedByRule),
+      fullyExcludedByRule: Boolean(item.fullyExcludedByRule),
+      excludeAllByRule: Boolean(item.excludeAllByRule),
+      rateLimitExcludedByRule: Boolean(item.rateLimitExcludedByRule),
+      rateLimitUntil: item.rateLimitUntil || null,
+      reasons: Array.isArray(item.reasons) ? [...item.reasons] : [],
+    })),
     // L0 额度耗尽被淘汰的模型与是否触发兜底，便于事后核对。
     quotaExhausted: quotaExhaustedModels,
     quotaFallback,
+    // 速率余量全部不足时的 fail-open 兜底标记。
+    headroomFallback,
     skipped: skippedForTrace,
     allCooling: inspection.allCooling,
     fallbackAllowed: inspection.fallbackAllowed,

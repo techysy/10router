@@ -1,5 +1,5 @@
 // 前置过滤解释（prefilter trace）的格式化与生命周期测试；不访问网络与数据库。
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
   MAX_PREFILTER_TRACES,
   beginTrace,
@@ -14,7 +14,7 @@ import {
 import { handleComboChat } from "../../open-sse/services/combo.js";
 import { optimizeCandidates, setOptimizerRuntimeSettings } from "../../src/sse/services/optimizerRuntime.js";
 import { noteRateLimitOutcome, resetRateLimitPredictionState } from "../../src/lib/optimizer/rateLimitPrediction.js";
-import { clearProviderRateLimit } from "../../open-sse/services/modelRateLimitCooldown.js";
+import { clearProviderRateLimit, recordRuleCooldown } from "../../open-sse/services/modelRateLimitCooldown.js";
 
 // 每个用例前清空全局 trace 表。
 beforeEach(() => clearTraces());
@@ -265,6 +265,94 @@ describe("冷却原因展示", () => {
     const text = formatTrace(getTrace(id));
     expect(text).toContain("规则:quota_exhausted");
     expect(text).not.toContain("（0）");
+  });
+});
+
+describe("池化 trace 结构化字段与跳过原因", () => {
+  // 每个用例后清理冷却与运行时设置，避免影响其它用例。
+  afterEach(() => {
+    clearProviderRateLimit("all");
+    setOptimizerRuntimeSettings(null);
+  });
+
+  it("quotaExhausted / quotaFallback / l2 / prediction / deferredDetail 不再被白名单丢弃", () => {
+    const id = beginTrace({ comboName: "autoModel", kind: "combo" });
+    const quotaList = ["p/a"];
+    const trace = record(id, {
+      quotaExhausted: quotaList,
+      quotaFallback: true,
+      l2: { pick: "q/b", terms: [] },
+      prediction: { deferred: [], cooldown: [] },
+      deferredDetail: [{ model: "r/c", paused: true, reasons: ["manual"] }],
+    });
+    // 数组浅拷贝：调用方后续改动不影响已记录 trace。
+    quotaList.push("p/b");
+    expect(trace.quotaExhausted).toEqual(["p/a"]);
+    expect(trace.quotaFallback).toBe(true);
+    expect(trace.l2).toEqual({ pick: "q/b", terms: [] });
+    expect(trace.prediction).toEqual({ deferred: [], cooldown: [] });
+    expect(trace.deferredDetail).toEqual([{ model: "r/c", paused: true, reasons: ["manual"] }]);
+    // 再次 record 未传这些字段时不应清空已有值。
+    record(id, { candidateCount: 2 });
+    const after = getTrace(id);
+    expect(after.quotaExhausted).toEqual(["p/a"]);
+    expect(after.quotaFallback).toBe(true);
+    expect(after.l2).toEqual({ pick: "q/b", terms: [] });
+    expect(after.prediction).toEqual({ deferred: [], cooldown: [] });
+    expect(after.deferredDetail).toEqual([{ model: "r/c", paused: true, reasons: ["manual"] }]);
+  });
+
+  it("纯额度耗尽被剔除时 reasonCode=quota_exhausted 且保留原中文文案", () => {
+    const nowMs = Date.now();
+    setOptimizerRuntimeSettings({
+      enabled: true,
+      rules: [],
+      comboNames: [],
+      applyToCombos: true,
+      applyToAdapters: true,
+      rateLimitCooldownEnabled: true,
+      l2RankingEnabled: false,
+    });
+    const quotaSignals = new Map([
+      ["p", { quotaExhausted: true }],
+      ["q", { quotaExhausted: false }],
+    ]);
+    const result = optimizeCandidates(["p/a", "q/b"], { comboName: "autoModel", kind: "combo", nowMs, quotaSignals });
+    const trace = getTrace(result.rateLimitPolicy?.prefilterTraceId);
+    expect(result.models).toEqual(["q/b"]);
+    expect(trace.quotaExhausted).toEqual(["p/a"]);
+    expect(trace.quotaFallback).toBe(false);
+    const skipped = trace.skipped.find((item) => item.model === "p/a");
+    expect(skipped.reasonCode).toBe("quota_exhausted");
+    expect(skipped.reason).toBe("额度耗尽（L0）");
+  });
+
+  it("冷却 + 额度耗尽 + quotaFallback 同时发生时按实际冷却剔除归因 rate_limited", () => {
+    const nowMs = Date.now();
+    // 记录 p/a 冷却 60 秒，使供应商 p 整体进入冷却。
+    recordRuleCooldown("p/a", { now: nowMs, cooldownMs: 60_000, category: "rate_limit" });
+    setOptimizerRuntimeSettings({
+      enabled: true,
+      rules: [],
+      comboNames: [],
+      applyToCombos: true,
+      applyToAdapters: true,
+      rateLimitCooldownEnabled: true,
+      rateLimitAllowAllCoolingFallback: true,
+      l2RankingEnabled: false,
+    });
+    const quotaSignals = new Map([
+      ["p", { quotaExhausted: true }],
+      ["q", { quotaExhausted: true }],
+    ]);
+    const result = optimizeCandidates(["p/a", "q/b"], { comboName: "autoModel", kind: "combo", nowMs, quotaSignals });
+    const trace = getTrace(result.rateLimitPolicy?.prefilterTraceId);
+    // p 被冷却剔除，q 因额度耗尽被过滤后触发 quotaFallback 恢复。
+    expect(result.models).toEqual(["q/b"]);
+    expect(trace.quotaFallback).toBe(true);
+    const skipped = trace.skipped.find((item) => item.model === "p/a");
+    expect(skipped.reasonCode).toBe("rate_limited");
+    expect(skipped.reason).toContain("冷却中");
   });
 });
 

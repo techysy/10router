@@ -25,6 +25,13 @@ export const DEFAULT_MODEL_RATE_LIMIT_POLICY = Object.freeze({
   modelScopeEnabled: true,
 });
 
+// 半开探测租约时长：探测请求在途占用名额，超时自动失效，避免挂起请求把供应商永久锁死。
+const HALF_OPEN_PROBE_LEASE_MS = 30_000;
+// 半开探测失败后的退避硬上限，与规则冷却硬上限保持一致。
+const HALF_OPEN_PROBE_MAX_BACKOFF_MS = 24 * 60 * 60 * 1000;
+// 半开探测失败且无历史冷却时长时的默认退避基准。
+const HALF_OPEN_PROBE_DEFAULT_BACKOFF_MS = 30_000;
+
 // 获取全局冷却状态；records 以规范化后的供应商 ID 为键。
 function getState() {
   // 全局状态不存在时初始化。
@@ -395,6 +402,14 @@ export function recordModelRateLimit(model, details = {}) {
     lastScope: scope,
     // 显式作用域来源：account 表示换账号可能恢复，provider 表示供应商整体故障。
     lastScopeKind: details.scopeKind === "account" || details.scopeKind === "provider" ? details.scopeKind : null,
+    // 冷却状态：provider 级新窗口直接进入 open；模型级写入保持原有状态，避免误改整组半开状态。
+    cooldownStatus: scope === "model" ? (previous?.cooldownStatus || null) : "open",
+    // 半开探测租约：provider 级新窗口清空旧租约；模型级写入保留既有租约。
+    probeLeaseId: scope === "model" ? (previous?.probeLeaseId || null) : null,
+    probeLeaseUntil: scope === "model" ? (Number(previous?.probeLeaseUntil) || 0) : 0,
+    // 探测计数保留历史，供排查与退避参考。
+    probes: Number(previous?.probes) || 0,
+    probeFailures: Number(previous?.probeFailures) || 0,
     // 模型级冷却表：键为 "<provider>/<modelPart>"，值为绝对截止时间。
     modelUntil: nextModelUntil,
   };
@@ -476,6 +491,14 @@ export function recordRuleCooldown(model, details = {}) {
     consecutiveFails,
     // 显式作用域来源：account 表示换账号可能恢复，provider 表示供应商整体故障。
     lastScopeKind: details.scopeKind === "account" || details.scopeKind === "provider" ? details.scopeKind : null,
+    // 冷却状态：provider 级新窗口进入 open；模型级写入保留原来的 provider 级状态。
+    cooldownStatus: scope === "model" ? (previous?.cooldownStatus || null) : "open",
+    // 半开探测租约：provider 级新窗口清空旧租约；模型级写入保留既有租约。
+    probeLeaseId: scope === "model" ? (previous?.probeLeaseId || null) : null,
+    probeLeaseUntil: scope === "model" ? (Number(previous?.probeLeaseUntil) || 0) : 0,
+    // 探测计数保留历史。
+    probes: Number(previous?.probes) || 0,
+    probeFailures: Number(previous?.probeFailures) || 0,
     // 模型级冷却表。
     modelUntil: nextModelUntil,
   };
@@ -495,15 +518,22 @@ export function restoreProviderCooldown(provider, details = {}) {
   // 目标到期时间（绝对毫秒）。
   const currentTime = nowMs(details.now);
   const requestedUntil = Number(details.expiresAt) || 0;
-  // 已到期或没有有效时长的规则不恢复。
-  if (!(requestedUntil > currentTime)) return null;
+  // 半开状态恢复：窗口已过期但持久化时记录了 open 状态，用于重建半开探测门槛。
+  const halfOpenRestore = details.cooldownStatus === "open" && !(requestedUntil > currentTime);
+  // 已到期且不是半开恢复的记录不恢复。
+  if (!(requestedUntil > currentTime) && !halfOpenRestore) return null;
   // 规则冷却同样受 24 小时硬上限约束，避免异常 TTL 长期锁死。
   const hardCapUntil = currentTime + 24 * 60 * 60 * 1000;
-  const until = Math.min(requestedUntil, hardCapUntil);
+  // 半开恢复保留过去的到期时间，其余情况按硬上限截断。
+  const until = halfOpenRestore ? requestedUntil : Math.min(requestedUntil, hardCapUntil);
   // 读取既有记录。
   const previous = getState().records.get(key);
   // 已有更晚的窗口时保留更晚值。
   const expiresAt = Math.max(until, isCooling(previous, currentTime) ? previous.expiresAt : 0);
+  // 租约仍在有效期内才保留，过期租约自动失效。
+  const restoredLeaseUntil = Number(details.probeLeaseUntil) || 0;
+  // 有效租约保留原 leaseId，否则清空等待下一次探测。
+  const leaseActive = restoredLeaseUntil > currentTime && Boolean(details.probeLeaseId);
   // 构造恢复记录；不伪造新的限流事件，保留原有观测字段。
   const record = {
     ...(previous || {}),
@@ -515,11 +545,17 @@ export function restoreProviderCooldown(provider, details = {}) {
     lastStatus: Number(details.status) || previous?.lastStatus || 0,
     consecutive: Math.max(1, previous?.consecutive || 1),
     total: previous?.total || 0,
-    cooldownMs: expiresAt - currentTime,
+    cooldownMs: Math.max(0, expiresAt - currentTime),
     expiresAt,
     prevExpiresAt: previous?.expiresAt || null,
     source: details.source || "rule_restore",
     ruleId: details.ruleId || null,
+    // 恢复后仍以 open 状态等待到期；到期后进入半开探测。
+    cooldownStatus: "open",
+    probeLeaseId: leaseActive ? details.probeLeaseId : null,
+    probeLeaseUntil: leaseActive ? restoredLeaseUntil : 0,
+    probes: Number(previous?.probes) || Number(details.probes) || 0,
+    probeFailures: Number(previous?.probeFailures) || Number(details.probeFailures) || 0,
     // 恢复时保留显式作用域来源；缺省回退旧记录。
     lastScopeKind: details.scopeKind === "account" || details.scopeKind === "provider"
       ? details.scopeKind
@@ -629,6 +665,8 @@ export function recordModelRateLimitSuccess(model, details = {}) {
   const recovered = !stillCooling && previous.expiresAt <= currentTime && previous.lastRateLimitAt
     ? currentTime - previous.lastRateLimitAt
     : previous.lastRecoveryMs;
+  // 冷却已过期且处于 open（半开）时，一次真实成功即视为恢复关闭。
+  const closedFromHalfOpen = previous.cooldownStatus === "open" && !stillCooling;
   // 冷却中的在途成功保留连续次数；真正恢复后的成功才清零，历史总数不删除。
   const next = {
     ...previous,
@@ -638,6 +676,10 @@ export function recordModelRateLimitSuccess(model, details = {}) {
     lastSuccessAt: currentTime,
     lastSuccessModel: model,
     lastRecoveryMs: recovered,
+    // 半开状态被真实成功关闭时清掉探测租约；窗口仍在冷却内则保持 open。
+    cooldownStatus: closedFromHalfOpen ? "closed" : previous.cooldownStatus,
+    probeLeaseId: closedFromHalfOpen ? null : previous.probeLeaseId,
+    probeLeaseUntil: closedFromHalfOpen ? 0 : previous.probeLeaseUntil,
     // 成功时清理已到期的模型级窗口，仍在窗口内的条目保留。
     modelUntil: pruneModelUntil(previous.modelUntil, currentTime),
   };
@@ -782,6 +824,163 @@ export function clearProviderRateLimit(provider = null) {
   return { cleared: normalized || provider, provider: normalized, deleted };
 }
 
+// 读取供应商冷却状态：open（冷却中）、half_open（已到期等待探测）、closed（可正常请求）。
+// 读取路径保持只读，不迁移状态、不占用探测名额。
+export function getCooldownState(modelOrProvider, options = {}) {
+  // 规范化供应商键。
+  const key = normalizeRateLimitProvider(modelOrProvider);
+  // 无法识别时按关闭处理。
+  if (!key) return { state: "closed", provider: null, expiresAt: 0, remainingMs: 0, probeLeaseUntil: 0, probeInFlight: false, probeLeaseId: null };
+  // 当前时间。
+  const currentTime = nowMs(options.now);
+  // 读取记录。
+  const record = getState().records.get(key);
+  // 无记录视为关闭。
+  if (!record) return { state: "closed", provider: key, expiresAt: 0, remainingMs: 0, probeLeaseUntil: 0, probeInFlight: false, probeLeaseId: null };
+  // provider 级截止时间。
+  const expiresAt = Number(record.expiresAt) || 0;
+  // 尚未到期时仍处于 open。
+  if (expiresAt > currentTime) {
+    return { state: "open", provider: key, expiresAt, remainingMs: expiresAt - currentTime, probeLeaseUntil: 0, probeInFlight: false, probeLeaseId: null };
+  }
+  // open 状态且窗口已到期时进入半开，读取路径只报告不迁移。
+  if (record.cooldownStatus === "open") {
+    // 当前探测租约到期时间。
+    const leaseUntil = Number(record.probeLeaseUntil) || 0;
+    // 是否已有在途探测占用名额（租约未过期且存在 leaseId）。
+    const probeInFlight = Boolean(record.probeLeaseId && leaseUntil > currentTime);
+    // 返回半开状态。
+    return { state: "half_open", provider: key, expiresAt, remainingMs: 0, probeLeaseUntil: leaseUntil, probeInFlight, probeLeaseId: record.probeLeaseId || null };
+  }
+  // 其余情况视为已关闭（含旧版无状态字段的已过期记录）。
+  return { state: "closed", provider: key, expiresAt, remainingMs: 0, probeLeaseUntil: 0, probeInFlight: false, probeLeaseId: null };
+}
+
+// 半开探测占用：仅当供应商处于半开且无在途租约时放行一个探测请求。
+// 返回 state=closed 表示普通请求无需探测，可直接继续；state=open 表示仍在冷却；
+// state=half_open 且 granted=false 表示已有探测在途或租约占用，本次应跳过。
+export function acquireProbe(modelOrProvider, options = {}) {
+  // 规范化供应商键；按 provider 维度共享探测名额。
+  const key = normalizeRateLimitProvider(modelOrProvider);
+  // 无法识别时按关闭放行。
+  if (!key) return { state: "closed", granted: false, provider: null };
+  // 当前时间。
+  const currentTime = nowMs(options.now);
+  // 读取记录。
+  const record = getState().records.get(key);
+  // 无记录或非 open 状态时属于普通可用路径。
+  if (!record || record.cooldownStatus !== "open") return { state: "closed", granted: false, provider: key };
+  // 窗口未到期仍然是 open，不能进入探测。
+  if (Number(record.expiresAt) > currentTime) return { state: "open", granted: false, provider: key, expiresAt: Number(record.expiresAt) };
+  // 已有在途探测且租约未过期时不再放行第二个探测。
+  if (record.probeLeaseId && Number(record.probeLeaseUntil) > currentTime) {
+    return {
+      state: "half_open",
+      granted: false,
+      provider: key,
+      leaseId: record.probeLeaseId,
+      probeLeaseUntil: Number(record.probeLeaseUntil),
+      reason: "probe_in_flight",
+    };
+  }
+  // 租约时长：调用方可通过 options.leaseMs 覆盖，默认 30 秒。
+  const leaseMs = Number(options.leaseMs) > 0 ? Math.max(1000, Math.round(Number(options.leaseMs))) : HALF_OPEN_PROBE_LEASE_MS;
+  // 递增探测次数，并构造本次租约 id。
+  const probes = (Number(record.probes) || 0) + 1;
+  // 租约 id：调用方可显式传入便于测试，默认由供应商、时间与次数组成。
+  const leaseId = options.leaseId || `${key}#${currentTime}#${probes}`;
+  // 租约到期时间。
+  const probeLeaseUntil = currentTime + leaseMs;
+  // 写回占用状态，其他并发请求会被拒绝。
+  const next = { ...record, probeLeaseId: leaseId, probeLeaseUntil, probes };
+  // 写入全局表。
+  getState().records.set(key, next);
+  // 返回放行结果与租约凭证。
+  return { state: "half_open", granted: true, provider: key, leaseId, probeLeaseUntil };
+}
+
+// 半开探测成功：持有当前租约的回调关闭半开状态，只更新必要字段，保留历史统计。
+export function onProbeSuccess(modelOrProvider, details = {}) {
+  // 规范化供应商键。
+  const key = normalizeRateLimitProvider(modelOrProvider);
+  // 无键不处理。
+  if (!key) return null;
+  // 当前时间。
+  const currentTime = nowMs(details.now);
+  // 读取记录。
+  const record = getState().records.get(key);
+  // 必须仍是 open 状态且租约属于本次探测，避免旧回调误关新探测。
+  if (!record || record.cooldownStatus !== "open") return null;
+  if (!details.leaseId || record.probeLeaseId !== details.leaseId) return null;
+  // 构造关闭后的记录：保留 total / lastRateLimitAt / modelUntil 等历史字段。
+  const next = {
+    ...record,
+    cooldownStatus: "closed",
+    probeLeaseId: null,
+    probeLeaseUntil: 0,
+    lastSuccessAt: currentTime,
+    lastSuccessModel: details.model || record.lastSuccessModel || record.lastModel || null,
+    lastRecoveryMs: Number(record.lastRateLimitAt) > 0 ? Math.max(0, currentTime - Number(record.lastRateLimitAt)) : record.lastRecoveryMs,
+  };
+  // 写回全局表。
+  getState().records.set(key, next);
+  // 返回更新后的副本。
+  return { ...next };
+}
+
+// 半开探测失败：持有当前租约的回调重新打开冷却窗口，退避时长翻倍并受硬上限约束。
+export function onProbeFailure(modelOrProvider, details = {}) {
+  // 规范化供应商键。
+  const key = normalizeRateLimitProvider(modelOrProvider);
+  // 无键不处理。
+  if (!key) return null;
+  // 当前时间。
+  const currentTime = nowMs(details.now);
+  // 读取记录。
+  const record = getState().records.get(key);
+  // 必须仍是 open 状态且租约属于本次探测；新探测占用后旧回调不得覆盖。
+  if (!record || record.cooldownStatus !== "open") return null;
+  if (!details.leaseId || record.probeLeaseId !== details.leaseId) return null;
+  // 历史冷却时长作为退避基准，缺失时使用默认基准。
+  const previousMs = Number(record.cooldownMs) > 0 ? Number(record.cooldownMs) : HALF_OPEN_PROBE_DEFAULT_BACKOFF_MS;
+  // 本次退避翻倍并限制在硬上限内。
+  const nextCooldownMs = Math.min(HALF_OPEN_PROBE_MAX_BACKOFF_MS, Math.max(1000, Math.round(previousMs * 2)));
+  // 构造重新打开后的记录，保留历史统计与 modelUntil。
+  const next = {
+    ...record,
+    cooldownStatus: "open",
+    expiresAt: currentTime + nextCooldownMs,
+    cooldownMs: nextCooldownMs,
+    probeLeaseId: null,
+    probeLeaseUntil: 0,
+    probeFailures: (Number(record.probeFailures) || 0) + 1,
+    lastProbeFailureAt: currentTime,
+  };
+  // 写回全局表。
+  getState().records.set(key, next);
+  // 返回更新后的副本。
+  return { ...next };
+}
+
+// 仅释放本探测持有的租约，不改变半开/关闭状态；租约已被新探测覆盖时忽略。
+export function releaseProbeLease(modelOrProvider, details = {}) {
+  // 规范化供应商键。
+  const key = normalizeRateLimitProvider(modelOrProvider);
+  // 无键不处理。
+  if (!key) return null;
+  // 读取记录。
+  const record = getState().records.get(key);
+  // 非 open 或租约不匹配时不做任何修改。
+  if (!record || record.cooldownStatus !== "open") return null;
+  if (!details.leaseId || record.probeLeaseId !== details.leaseId) return null;
+  // 清空租约，允许下一次请求重新探测。
+  const next = { ...record, probeLeaseId: null, probeLeaseUntil: 0 };
+  // 写回全局表。
+  getState().records.set(key, next);
+  // 返回更新后的副本。
+  return { ...next };
+}
+
 // 生成“全部候选冷却中”的快速失败响应，不访问任何上游。
 export function buildRateLimitCoolingResponse(inspection = {}, options = {}) {
   // 当前时间可由调用方或测试传入，生产默认使用真实时钟。
@@ -805,6 +1004,39 @@ export function buildRateLimitCoolingResponse(inspection = {}, options = {}) {
       retryAfterSeconds,
       providers,
       models,
+    },
+  }), {
+    status: 429,
+    headers: {
+      "Content-Type": "application/json",
+      "Retry-After": String(retryAfterSeconds),
+      "Cache-Control": "no-store",
+    },
+  });
+}
+
+// 本地速率余量不足时的 429 响应：与冷冷却 429 保持同一结构与响应头，不写上游冷却。
+export function buildRateHeadroomResponse(options = {}) {
+  // 当前时间可由调用方或测试传入。
+  const currentTime = nowMs(options.now);
+  // 重试等待至少 1 秒，避免客户端立即重试。
+  const retryAfterSeconds = Math.max(1, Math.ceil(Math.max(1, Number(options.retryAfterMs) || 1000) / 1000));
+  // 列出去重后的跳过模型，最多二十个。
+  const models = Array.from(new Set(options.models || [])).slice(0, 20);
+  // 瓶颈维度，供调用端排查。
+  const metric = options.metric || null;
+  // 与冷却 429 同风格的英文错误消息。
+  const message = `Local rate headroom exceeded; no upstream request was sent. Retry is allowed in ${retryAfterSeconds}s.`;
+  // 返回带标准 Retry-After 的 429 响应，字段形态与 buildRateLimitCoolingResponse 对齐。
+  return new Response(JSON.stringify({
+    error: {
+      message,
+      type: "rate_limit_headroom",
+      code: "local_rate_headroom",
+      retryAfterSeconds,
+      metric,
+      models,
+      checkedAt: currentTime,
     },
   }), {
     status: 429,

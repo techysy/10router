@@ -6,7 +6,7 @@ import { checkFallbackError, withRateLimitHint } from "./accountFallback.js";
 import { gateResponse } from "./sensitiveRetry.js";
 import { isTransportFault } from "../utils/error.js";
 import { isTransportCooling, recordTransportFailure, recordTransportSuccess, transportCoolingRemainingMs, resetComboBreaker, resetAllBreakers, _breakState } from "./comboTransportBreaker.js";
-import { recordModelRateLimit, recordModelRateLimitSuccess, inspectModelRateLimits, buildRateLimitCoolingResponse, normalizeRateLimitProvider } from "./modelRateLimitCooldown.js";
+import { recordModelRateLimit, recordModelRateLimitSuccess, inspectModelRateLimits, buildRateLimitCoolingResponse, buildRateHeadroomResponse, normalizeRateLimitProvider, acquireProbe, onProbeSuccess, onProbeFailure, releaseProbeLease } from "./modelRateLimitCooldown.js";
 import { evaluateRoutingError, computeCooldownMs, getDefaultCooldownConfig, scopeKindForCategory } from "./errorRouter.js";
 import { extractModelFromError, autoClassifyError } from "./errorSignature.js";
 import { record as recordPrefilter, finishTrace, updateLastAttempt } from "./prefilterTrace.js";
@@ -774,7 +774,7 @@ export function isZeroContentResponse(data) {
  *   media-stripped one (issue #215).
  * @returns {Promise<Response>}
  */
-export async function handleComboChat({ body, models, handleSingleModel, log, comboName, comboStrategy, comboStickyLimit = 0, comboStickyWindowMinutes, autoSwitch = true, retryOnEmpty = false, retryOnEmptyLimit = DEFAULT_EMPTY_RETRY_LIMIT, routingIdentity, optimizerDeferredModels = [], modelRateLimitPolicy = null, ruleEngine = null, capabilityFallbacks = [] }) {
+export async function handleComboChat({ body, models, handleSingleModel, log, comboName, comboStrategy, comboStickyLimit = 0, comboStickyWindowMinutes, autoSwitch = true, retryOnEmpty = false, retryOnEmptyLimit = DEFAULT_EMPTY_RETRY_LIMIT, routingIdentity, optimizerDeferredModels = [], modelRateLimitPolicy = null, ruleEngine = null, capabilityFallbacks = [], rateHeadroom = null }) {
   // Only chat callers opt in (routingIdentity is undefined for the media paths,
   // null = chat without a reliable identity → session plan never engages).
   const bySession = comboStrategy === SESSION_ROUND_ROBIN && routingIdentity !== undefined;
@@ -851,6 +851,10 @@ export async function handleComboChat({ body, models, handleSingleModel, log, co
   let emptyRetries = 0; // issue #10: bounded by retryOnEmptyLimit
   // 记录本轮因实时冷却跳过的模型；全部未请求时用于快速失败响应。
   const skippedByRateLimit = [];
+  // 记录本轮因本地速率余量不足被跳过的成员，全部本地跳过时返回统一 429。
+  const headroomSkipped = [];
+  // 记录本轮因半开探测在途被跳过的成员，全部本地跳过时返回统一 429。
+  const probeSkipped = [];
   // P1-7: 记录每个失败成员的状态与类别，供全失败时聚合摘要。
   const attemptedFailures = [];
   // 记录一次成员失败，供全失败响应按类别聚合。
@@ -971,6 +975,58 @@ export async function handleComboChat({ body, models, handleSingleModel, log, co
       // 继续尝试下一个候选成员。
       continue;
     }
+    // 速率余量准入：peek 全排除兜底时由宿主设置 rateHeadroomFallback，本次请求跳过拦截。
+    const bypassHeadroom = modelRateLimitPolicy?.rateHeadroomFallback === true;
+    // 保存本次占用令牌，供 finally 释放并发名额；无限制或未占位时为 null。
+    let admission = null;
+    // 未兜底且注入了运行时才做准入检查。
+    if (!bypassHeadroom && rateHeadroom) {
+      // 原子占用，余量不足返回 ok=false。
+      admission = rateHeadroom.tryAcquire?.(modelStr) || null;
+      // 本地余量不足时跳过该成员，不请求上游、不写冷却、不计尝试。
+      if (admission && !admission.ok) {
+        // 有明确等待时间时补充恢复秒数。
+        const waitText = admission.retryAfterMs ? `，约 ${Math.ceil(admission.retryAfterMs / 1000)}s 后恢复` : "";
+        // 记录结构化跳过原因，trace 中可见 rate_headroom_low。
+        recordPrefilter(traceId, { skip: { model: modelStr, reason: `速率余量不足（${admission.metric} ${admission.used}/${admission.cap}${waitText}）`, reasonCode: "rate_headroom_low" } });
+        // 汇总本地跳过信息，供全部跳过时构造 429。
+        headroomSkipped.push({ model: modelStr, retryAfterMs: admission.retryAfterMs || 0, metric: admission.metric || null });
+        // 输出跳过日志。
+        log.info("COMBO", `Skip ${modelStr}: rate headroom low (${admission.metric} ${admission.used}/${admission.cap})`);
+        // 尝试下一个候选。
+        continue;
+      }
+    }
+    // 半开探测准入：冷却到期后的供应商只放行一个探测请求，其余并发请求本地跳过。
+    const halfOpen = acquireProbe(modelStr);
+    // 并发刚写入的新冷却窗口：释放本次余量名额后按冷却跳过处理。
+    if (halfOpen.state === "open") {
+      // 释放已占用的并发名额，避免泄漏。
+      if (admission?.token) rateHeadroom?.release?.(admission.token);
+      // 计入冷却跳过，供全部跳过时返回统一 429。
+      skippedByRateLimit.push({ provider: halfOpen.provider, models: [modelStr], expiresAt: halfOpen.expiresAt });
+      // 记录跳过原因。
+      recordPrefilter(traceId, { skip: { model: modelStr, reason: `冷却中，${Math.max(0, Math.ceil((halfOpen.expiresAt - Date.now()) / 1000))}s 后恢复`, reasonCode: "rate_limited" } });
+      // 输出跳过日志。
+      log.info("COMBO", `Skip ${modelStr}: rate-limit cooldown (concurrent window)`);
+      // 尝试下一个候选。
+      continue;
+    }
+    // 半开但已有探测在途：释放本次余量名额并本地跳过，不写冷却、不计尝试。
+    if (halfOpen.state === "half_open" && !halfOpen.granted) {
+      // 释放已占用的并发名额。
+      if (admission?.token) rateHeadroom?.release?.(admission.token);
+      // 记录跳过原因，trace 中可见 half_open_busy。
+      recordPrefilter(traceId, { skip: { model: modelStr, reason: "半开探测在途，稍后重试", reasonCode: "half_open_busy" } });
+      // 汇总半开占用信息，供全部跳过时构造 429。
+      probeSkipped.push({ provider: halfOpen.provider, expiresAt: halfOpen.probeLeaseUntil || 0, models: [modelStr] });
+      // 输出跳过日志。
+      log.info("COMBO", `Skip ${modelStr}: half-open probe already in flight`);
+      // 尝试下一个候选。
+      continue;
+    }
+    // 保存本次探测租约凭证，结果返回后在成功/失败分支结算。
+    const probeLease = halfOpen.granted ? halfOpen : null;
     log.info("COMBO", `Trying model ${i + 1}/${rotatedModels.length}: ${modelStr}`);
 
     // 探测结果默认失败；成员给出真实 HTTP 应答后置为成功，供等待者复用。
@@ -979,6 +1035,14 @@ export async function handleComboChat({ body, models, handleSingleModel, log, co
       const result = await handleSingleModel(body, modelStr, { lastSeat: i === rotatedModels.length - 1, attemptIndex: i });
       // 解释链路：先记录真实尝试，成功/失败的叙事由结束时的结果行汇总。
       recordPrefilter(traceId, { attempt: { model: modelStr, status: result.status } });
+      // 半开探测结算：拿到真实非限流应答视为恢复；429 或传输故障视为探测失败重新打开冷却。
+      if (probeLease) {
+        // 只有 429 与传输故障算探测失败，其余 HTTP 应答说明限流已解除。
+        const probeFailed = (!result.ok && result.status === 429) || isTransportFault(result);
+        // 按结果结算探测租约。
+        if (probeFailed) onProbeFailure(modelStr, { leaseId: probeLease.leaseId, model: modelStr });
+        else onProbeSuccess(modelStr, { leaseId: probeLease.leaseId, model: modelStr });
+      }
       // 首字节超时按家族累计：达到上限后同族候选不再消耗预算。
       if (result.status === 504) familyFirstByteAttempts.set(family, (familyFirstByteAttempts.get(family) || 0) + 1);
 
@@ -1234,12 +1298,18 @@ export async function handleComboChat({ body, models, handleSingleModel, log, co
       // Catch unexpected exceptions to ensure fallback continues
       lastError = error.message || String(error);
       lastStatus = 500;
+      // 半开探测请求抛错视为探测失败，重新打开冷却。
+      if (probeLease) onProbeFailure(modelStr, { leaseId: probeLease.leaseId, model: modelStr });
       // P1-7: 抛错成员同样计入失败聚合。
       recordAttemptFailure(modelStr, 500, lastError);
       // 解释链路：抛错也记为一次尝试，避免摘要里“尝试次数”与实际不符。
       recordPrefilter(traceId, { attempt: { model: modelStr, status: 0 } });
       log.warn("COMBO", `Model ${modelStr} threw error, trying next`, { error: lastError });
     } finally {
+      // 释放本次占用的并发名额；rpm 窗口计数保留表示请求已发出。
+      if (admission?.token) rateHeadroom?.release?.(admission.token);
+      // 兜底释放本轮探测租约：成功/失败结算后已清空则此调用为空操作。
+      if (probeLease) releaseProbeLease(modelStr, { leaseId: probeLease.leaseId });
       // 释放探测锁：探测者上报结果，等待者据此继续尝试或跳过该成员。
       probeGate.release?.(probeSucceeded);
     }
@@ -1252,6 +1322,38 @@ export async function handleComboChat({ body, models, handleSingleModel, log, co
     return buildRateLimitCoolingResponse({
       cooling: skippedByRateLimit,
       earliestExpiresAt: Math.min(...skippedByRateLimit.map((record) => record.expiresAt)),
+    });
+  }
+
+  // 本轮所有成员都被本地速率余量跳过且没有请求任何上游时，返回统一格式的本地 429。
+  if (!lastError && headroomSkipped.length) {
+    // 快速失败没有请求任何上游，摘要里明确写出。
+    finishTrace(traceId, { outcome: "fast_fail", finalStatus: 429 }, log);
+    // 取所有本地跳过成员里最早的恢复等待时间。
+    const retryCandidates = headroomSkipped.map((item) => item.retryAfterMs).filter((ms) => ms > 0);
+    // 有明确等待时间取最小值，否则给 1 秒兜底。
+    const retryAfterMs = retryCandidates.length ? Math.min(...retryCandidates) : 1000;
+    // 返回与冷却 429 同结构的响应，客户端解析保持兼容。
+    return buildRateHeadroomResponse({
+      retryAfterMs,
+      metric: headroomSkipped[0]?.metric || null,
+      models: headroomSkipped.map((item) => item.model),
+    });
+  }
+
+  // 本轮所有成员都在半开探测在途期间被跳过：返回统一 429，等待租约释放后重试。
+  if (!lastError && !skippedByRateLimit.length && probeSkipped.length) {
+    // 快速失败没有请求任何上游，摘要里明确写出。
+    finishTrace(traceId, { outcome: "fast_fail", finalStatus: 429 }, log);
+    // 取最早租约到期时间作为 Retry-After。
+    const leaseCandidates = probeSkipped.map((item) => item.expiresAt).filter((ms) => ms > 0);
+    // 没有有效租约时间时给 1 秒兜底。
+    const earliestLeaseExpiry = leaseCandidates.length ? Math.min(...leaseCandidates) : Date.now() + 1000;
+    // 复用冷却 429 结构，客户端解析保持兼容。
+    return buildRateLimitCoolingResponse({
+      cooling: probeSkipped,
+      earliestExpiresAt: earliestLeaseExpiry,
+      now: Date.now(),
     });
   }
 
