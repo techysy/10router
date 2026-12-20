@@ -21,3 +21,21 @@
 **测试**
 - 新增 `tests/unit/optimizer-probe-schedule.test.js`：均衡时相邻不同供应商、不均衡时相邻次数受限、
   固定种子可复现、高繁忙仍后置、交叉调度后结果顺序稳定。
+## 2. 恢复“当前供应商/模型 + 进度”显示
+
+**根因**
+- `flushProgress` 750ms 节流：`state.inFlight.add(model)` 后调用 `flushProgress(false)`，
+  初始写入后紧接着的第一条“当前模型”几乎必然被节流丢弃；90 秒长请求期间不会再刷新，
+  UI 只能显示进度数字，`currentModel` 长期为空。
+- 进度快照只有 `currentModel`，没有供应商字段，前端只能拿到完整模型 ID。
+
+**修法**
+- `buildStats` 增加 `currentProvider`；`evaluationTaskFromRun` 对旧记录按模型前缀兜底。
+- 新增 `flushCurrentModel()`：在在途模型发生变化的瞬间强制落库（add/remove 都写），
+  其余进度仍走 750ms 节流，不放大写库次数。
+- 前端 `currentProbeLabel()` 组合供应商友好名 + 模型名，进度行恢复“当前模型：供应商 · 模型”。
+
+**测试**
+- `optimizer-evaluation-tasks.test.js`：挂起请求期间必须出现 `currentModel/currentProvider`，
+  收尾后清空。
+- `model-tools-panel.test.js`：恢复运行中任务时页面显示“当前模型：p · a”和“进度 3/9”。

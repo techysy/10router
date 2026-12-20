@@ -70,6 +70,8 @@ export function getActiveEvaluationTaskPromise() {
 // 组装写入 optimizerRuns.stats 的进度快照。
 function buildStats(state, extra = {}) {
   const pending = state.models.filter((model) => !state.completedModels.has(model));
+  // 并发时只展示最近启动的在途模型，供应商从模型 ID 前缀读取。
+  const currentModel = [...state.inFlight].at(-1) || null;
   return {
     mode: EVALUATION_TASK_MODE,
     total: state.models.length,
@@ -77,7 +79,8 @@ function buildStats(state, extra = {}) {
     succeeded: state.succeeded,
     failed: state.failed,
     pending,
-    currentModel: [...state.inFlight].at(-1) || null,
+    currentModel,
+    currentProvider: currentModel ? String(currentModel).split("/")[0] || null : null,
     currentModels: [...state.inFlight],
     capabilities: state.capabilities,
     concurrency: state.concurrency,
@@ -115,6 +118,14 @@ async function executeEvaluationTask({ run, state, controller, shouldPause }) {
     return flushChain;
   };
 
+  // 把当前在途模型变化立即写回；节流会漏掉“刚开始测”的第一条进度，界面因此看不到当前模型。
+  const flushCurrentModel = () => {
+    const current = [...state.inFlight].at(-1) || null;
+    if (current === state.lastFlushedCurrent) return flushChain;
+    state.lastFlushedCurrent = current;
+    return flushProgress(true);
+  };
+
   try {
     // 开始前先落一次初始进度，页面刷新即可看到总数。
     await flushProgress(true);
@@ -135,12 +146,12 @@ async function executeEvaluationTask({ run, state, controller, shouldPause }) {
       request: async (args) => {
         // 记录在途模型，进度里展示“当前模型”。
         state.inFlight.add(args.model);
-        flushProgress(false);
+        flushCurrentModel();
         try {
           return await requestOptimizerProbe(args);
         } finally {
           state.inFlight.delete(args.model);
-          flushProgress(false);
+          flushCurrentModel();
         }
       },
       onResult: (assessment) => {
@@ -264,6 +275,8 @@ export async function startEvaluationTask(options = {}) {
     modelPassed: new Set(),
     modelFailed: new Set(),
     inFlight: new Set(),
+    // 最近一次已落库的在途模型，用于在切换模型时强制写进度。
+    lastFlushedCurrent: null,
     succeeded: 0,
     failed: 0,
   };

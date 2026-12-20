@@ -16,8 +16,8 @@ import Modal, { ConfirmModal } from "@/shared/components/Modal";
 import { aggregateModelCapabilityScores, buildCapabilityScores } from "@/lib/optimizer/capabilityScore";
 // 候选排序：分数/供应商/模型列头切换。
 import { DEFAULT_SORT_VALUE, nextSortState, resolveSortValue, sortCandidateReasons, sortModelIdsBySortValue, withCandidateSortValue } from "@/lib/optimizer/comboSort";
-// 复用统一的禁用判断。
-import { isModelDisabled } from "@/lib/optimizer/modelIdentity";
+// 复用统一模型身份解析：展示用 leaf name，避免各处手工 split。
+import { isModelDisabled, splitModelId } from "@/lib/optimizer/modelIdentity";
 // 供应商别名归一化。
 import { canonicalProviderId } from "@/lib/optimizer/providerAliases";
 // 储值/余额行的识别口径与配额跟踪器一致。
@@ -54,6 +54,21 @@ function providerDisplayName(pid) {
   // 自定义节点模型 owned_by 是前缀，按小写匹配节点名。
   const known = KNOWN_PROVIDER_NAMES.get(String(pid).trim().toLowerCase());
   return known || pid;
+}
+
+// 展示用模型名：去掉供应商前缀，保留模型原大小写。
+function modelLeafText(modelId) {
+  return splitModelId(modelId).name || String(modelId || "");
+}
+
+// 当前探针展示文案：供应商友好名 + 模型名，避免只显示截断后的完整 ID。
+function currentProbeLabel(task) {
+  const model = String(task?.currentModel || "");
+  if (!model) return "";
+  const provider = String(task?.currentProvider || splitModelId(model).provider || "");
+  const leaf = modelLeafText(model);
+  const name = provider ? providerDisplayName(provider) : "";
+  return name && name !== model ? `${name} · ${leaf}` : leaf;
 }
 
 // 文本/通用组合的显式 kind。
@@ -213,6 +228,8 @@ function evaluationTaskFromRun(run) {
     failed: Number(stats.failed) || 0,
     skipped: Number(stats.skipped) || 0,
     currentModel: stats.currentModel || null,
+    // 旧记录没有 currentProvider，按模型前缀兜底。
+    currentProvider: stats.currentProvider || (stats.currentModel ? String(stats.currentModel).split("/")[0] : null),
     pending: Array.isArray(stats.pending) ? stats.pending : [],
     stoppedReason: stats.stoppedReason || null,
     startedAt: run.startedAt || null,
@@ -2007,7 +2024,7 @@ export default function ModelToolsClient() {
             {(evaluationTask?.status === "running" || evaluationTask?.status === "starting") && probeProgress ? (
               <span className="text-[11px] tabular-nums text-text-muted">
                 {translateTemplate("Progress {done}/{total}", { done: probeProgress.done, total: probeProgress.total })}
-                {evaluationTask?.currentModel ? ` · ${translateTemplate("Current model: {model}", { model: evaluationTask.currentModel })}` : ""}
+                {evaluationTask?.currentModel ? ` · ${translateTemplate("Current model: {model}", { model: currentProbeLabel(evaluationTask) })}` : ""}
                 {evaluationTask?.failed ? ` · ${translate("Failed")} ${evaluationTask.failed}` : ""}
                 {evaluatingIds.length ? ` · ${translateTemplate("Evaluating {count}", { count: evaluatingIds.length })}` : ""}
               </span>

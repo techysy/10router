@@ -155,6 +155,22 @@ describe("model tools panel", () => {
     expect(buttonByText("按分数生成组合日志")).toBeTruthy();
   });
 
+  it("后台探测进行中显示当前供应商/模型与进度", async () => {
+    // 恢复一个正在运行的后台任务，进度里带当前模型与供应商。
+    data.runtime = { evaluationRunId: "e1" };
+    data.evaluationRuns = [{
+      id: "e1",
+      type: "evaluation",
+      status: "running",
+      startedAt: "2026-12-18T00:00:00.000Z",
+      stats: { mode: "all", total: 9, done: 3, succeeded: 2, failed: 1, pending: ["p/b"], currentModel: "p/a", currentProvider: "p" },
+    }];
+    await renderPanel(data);
+    // 当前供应商与模型、进度都必须可见，而不是只剩一个进度数字。
+    await waitFor(() => container.textContent.includes("当前模型：p · a"));
+    expect(container.textContent).toContain("进度 3/9");
+  });
+
   it("屏蔽供应商草稿通过统一保存栏提交，且不再提供搜索框", async () => {
     await renderPanel();
     await waitFor(() => Boolean([...container.querySelectorAll('label input[type="checkbox"]')].find((input) => input.parentElement?.textContent.includes("P"))));
