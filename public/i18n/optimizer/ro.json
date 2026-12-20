@@ -443,5 +443,6 @@
   "No trace linked to this record": "Nicio urmărire asociată acestei înregistrări",
   "Filter": "Filtru",
   "Status is not an error": "Starea nu este o eroare",
-  "Trace ID": "ID urmărire"
+  "Trace ID": "ID urmărire",
+  "Select model": "Selectează modelul"
 }

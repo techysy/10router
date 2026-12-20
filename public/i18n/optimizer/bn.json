@@ -443,5 +443,6 @@
   "No trace linked to this record": "এই রেকর্ডের সাথে কোনো ট্রেস যুক্ত নেই",
   "Filter": "ফিল্টার",
   "Status is not an error": "স্ট্যাটাস কোনো ত্রুটি নয়",
-  "Trace ID": "ট্রেস ID"
+  "Trace ID": "ট্রেস ID",
+  "Select model": "মডেল নির্বাচন করুন"
 }

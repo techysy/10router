@@ -443,5 +443,6 @@
   "No trace linked to this record": "ไม่มีการติดตามที่เชื่อมโยงกับบันทึกนี้",
   "Filter": "ตัวกรอง",
   "Status is not an error": "สถานะไม่ใช่ข้อผิดพลาด",
-  "Trace ID": "ID การติดตาม"
+  "Trace ID": "ID การติดตาม",
+  "Select model": "เลือกโมเดล"
 }

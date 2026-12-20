@@ -443,5 +443,6 @@
   "No trace linked to this record": "Tidak ada jejak yang tertaut ke catatan ini",
   "Filter": "Filter",
   "Status is not an error": "Status bukan kesalahan",
-  "Trace ID": "ID pelacakan"
+  "Trace ID": "ID pelacakan",
+  "Select model": "Pilih model"
 }

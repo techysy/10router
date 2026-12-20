@@ -443,5 +443,6 @@
   "No trace linked to this record": "Không có theo dõi nào liên kết với bản ghi này",
   "Filter": "Bộ lọc",
   "Status is not an error": "Trạng thái không phải lỗi",
-  "Trace ID": "ID theo dõi"
+  "Trace ID": "ID theo dõi",
+  "Select model": "Chọn mô hình"
 }

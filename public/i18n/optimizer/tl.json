@@ -443,5 +443,6 @@
   "No trace linked to this record": "Walang trace na naka-link sa tala na ito",
   "Filter": "Filter",
   "Status is not an error": "Hindi error ang status",
-  "Trace ID": "Trace ID"
+  "Trace ID": "Trace ID",
+  "Select model": "Pumili ng modelo"
 }

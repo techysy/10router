@@ -278,6 +278,30 @@ describe("optimizer panel", () => {
     expect(tag.className).toContain("h-7");
   });
 
+  it("分析模型下拉框与历史分析范围同宽，占位短且超长值省略", async () => {
+    const data = baseData();
+    data.settings.analysisModel = { model: "provider/very-long-model-id-that-needs-truncation" };
+    await renderPanel(data);
+    await waitFor(() => [...document.querySelectorAll("button")].some((button) => button.title === "provider/very-long-model-id-that-needs-truncation"));
+    const trigger = [...document.querySelectorAll("button")].find((button) => button.title === "provider/very-long-model-id-that-needs-truncation");
+    // 与“历史分析 → 分析范围”的 select 保持同宽区间、内边距和字号。
+    expect(trigger.className).toContain("min-w-[12rem]");
+    expect(trigger.className).toContain("max-w-[18rem]");
+    expect(trigger.className).toContain("px-3");
+    expect(trigger.className).toContain("text-sm");
+    expect(trigger.getAttribute("aria-haspopup")).toBe("listbox");
+    // 选中值超长时使用省略号，并用 title 提供完整值。
+    expect(trigger.querySelector(".truncate")).toBeTruthy();
+  });
+
+  it("分析模型下拉框未选中时使用短占位文案", async () => {
+    await renderPanel(baseData());
+    await waitFor(() => Boolean(buttonByText("选择模型")));
+    const trigger = buttonByText("选择模型");
+    expect(trigger.title).toBe("选择模型");
+    expect(trigger.className).toContain("max-w-[18rem]");
+  });
+
   it("勾选超过单批上限时分批提交，不静默截断", () => {
     // 201 个模型超过同步单批 200 的上限，应拆成 200 + 1 两批。
     const models = Array.from({ length: 201 }, (_, index) => `p/m${index}`);

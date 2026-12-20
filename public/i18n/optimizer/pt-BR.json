@@ -443,5 +443,6 @@
   "No trace linked to this record": "Nenhum rastreamento vinculado a este registro",
   "Filter": "Filtro",
   "Status is not an error": "O status não é um erro",
-  "Trace ID": "ID do rastreamento"
+  "Trace ID": "ID do rastreamento",
+  "Select model": "Selecionar modelo"
 }

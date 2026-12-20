@@ -443,5 +443,6 @@
   "No trace linked to this record": "មិនមានការតាមដានភ្ជាប់នឹងកំណត់ត្រានេះ",
   "Filter": "តម្រង",
   "Status is not an error": "ស្ថានភាពមិនមែនជាកំហុស",
-  "Trace ID": "ID តាមដាន"
+  "Trace ID": "ID តាមដាន",
+  "Select model": "ជ្រើសរើសម៉ូដែល"
 }

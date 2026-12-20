@@ -443,5 +443,6 @@
   "No trace linked to this record": "Δεν υπάρχει ιχνηλάτηση για αυτή την εγγραφή",
   "Filter": "Φίλτρο",
   "Status is not an error": "Η κατάσταση δεν είναι σφάλμα",
-  "Trace ID": "ID ιχνηλάτησης"
+  "Trace ID": "ID ιχνηλάτησης",
+  "Select model": "Επιλογή μοντέλου"
 }

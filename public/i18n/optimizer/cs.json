@@ -443,5 +443,6 @@
   "No trace linked to this record": "K tomuto záznamu není přiřazeno trasování",
   "Filter": "Filtr",
   "Status is not an error": "Stav není chyba",
-  "Trace ID": "ID trasování"
+  "Trace ID": "ID trasování",
+  "Select model": "Vybrat model"
 }

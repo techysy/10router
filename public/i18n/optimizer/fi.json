@@ -443,5 +443,6 @@
   "No trace linked to this record": "Tähän tietueeseen ei liity jäljitystä",
   "Filter": "Suodatin",
   "Status is not an error": "Tila ei ole virhe",
-  "Trace ID": "Jäljitystunnus"
+  "Trace ID": "Jäljitystunnus",
+  "Select model": "Valitse malli"
 }

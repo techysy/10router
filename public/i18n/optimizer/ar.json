@@ -443,5 +443,6 @@
   "No trace linked to this record": "لا يوجد تتبع مرتبط بهذا السجل",
   "Filter": "تصفية",
   "Status is not an error": "الحالة ليست خطأ",
-  "Trace ID": "معرّف التتبع"
+  "Trace ID": "معرّف التتبع",
+  "Select model": "اختر نموذجًا"
 }

@@ -443,5 +443,6 @@
   "No trace linked to this record": "אין מעקב המקושר לרשומה זו",
   "Filter": "סינון",
   "Status is not an error": "הסטטוס אינו שגיאה",
-  "Trace ID": "מזהה מעקב"
+  "Trace ID": "מזהה מעקב",
+  "Select model": "בחר מודל"
 }

@@ -884,5 +884,6 @@
   "No trace linked to this record": "此記錄未關聯追蹤",
   "Filter": "篩選",
   "Status is not an error": "狀態不是錯誤",
-  "Trace ID": "追蹤 ID"
+  "Trace ID": "追蹤 ID",
+  "Select model": "選擇模型"
 }
