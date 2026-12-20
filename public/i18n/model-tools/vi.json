@@ -124,5 +124,6 @@
   "Retry now": "Retry now",
   "Changes take effect immediately after saving; unsaved content does not affect request routing.": "Changes take effect immediately after saving; unsaved content does not affect request routing.",
   "Revert": "Revert",
-  "Sort": "Sắp xếp"
+  "Sort": "Sắp xếp",
+  "Probe status: {status}; reason: {reason}": "Trạng thái kiểm tra: {status}; lý do: {reason}"
 }

@@ -292,5 +292,6 @@
   "Overall time budget exceeded": "超過整體探測預算",
   "Too many rate limits; probe stopped": "連續限流過多，探測已停止",
   "All providers are cooling down": "所有供應商都在冷卻中",
-  "Cancelled": "已取消"
+  "Cancelled": "已取消",
+  "Probe status: {status}; reason: {reason}": "探測狀態：{status}；原因：{reason}"
 }

@@ -155,26 +155,62 @@ describe("model tools panel", () => {
     expect(buttonByText("按分数生成组合日志")).toBeTruthy();
   });
 
-  it("探针卡片排序控件在右上、禁用按钮在右下，不与模型名挤在一行", async () => {
+  it("探针网格使用 auto-fill 320px 与适中间距", async () => {
     await renderPanel();
-    // 每张探针卡片都带模型 ID，便于定位具体行内布局。
+    const grid = container.querySelector('[data-model-grid="auto-fill"]');
+    expect(grid).toBeTruthy();
+    // 宽屏约 3 列，窄屏自动回落；卡片间距 14px。
+    expect(grid.style.gridTemplateColumns).toContain("repeat(auto-fill, minmax(320px, 1fr))");
+    expect(grid.className).toContain("gap-3.5");
     const card = container.querySelector('[data-probe-model="p/a"]');
-    expect(card).toBeTruthy();
-    // 卡片改为顶部对齐，名称区可以独立截断。
-    expect(card.className).toContain("items-start");
-    // 右侧控件是纵向排列并撑满卡片高度，排序在上、禁用在下。
-    const controls = card.querySelector("[data-probe-controls]");
-    expect(controls).toBeTruthy();
-    expect(controls.className).toContain("flex-col");
-    expect(controls.className).toContain("items-end");
-    expect(controls.className).toContain("self-stretch");
-    const sortInput = controls.querySelector('input[type="number"]');
-    const disableButton = controls.querySelector("[data-probe-disable]");
+    // 卡片内边距 12px，去掉旧的常驻粗边框/内层框。
+    expect(card.className).toContain("p-3");
+    expect(card.className).toContain("rounded-xl");
+    expect(card.className).not.toContain("ring-1");
+  });
+
+  it("卡片两层：名称不截断、右上状态胶囊、底部元信息与常驻禁用", async () => {
+    data.settings.modelScores = { "p/a": { composite: 84 }, "p/b": { composite: 62 } };
+    // 授权模型来自已保存的组合；p/a 进入授权组合。
+    data.settings.comboNames = ["authorized-combo"];
+    data.combos = [{ id: "combo-1", name: "authorized-combo", models: ["p/a"], kind: "text" }];
+    data.assessments = [
+      { model: "p/a", capability: "text", status: "pass", latencyMs: 445, assessedAt: "2026-12-20T00:00:00.000Z" },
+      { model: "p/b", capability: "text", status: "fail", latencyMs: 5214, errorCategory: "request_rejected", assessedAt: "2026-12-20T00:00:00.000Z" },
+    ];
+    await renderPanel(data);
+
+    // 正常态极简：绿点 + 延迟，不重复“可达”。
+    const okCard = container.querySelector('[data-probe-model="p/a"]');
+    expect(okCard.textContent).toContain("445 ms");
+    expect(okCard.textContent).not.toContain("可达");
+    const name = okCard.querySelector('span[title="p/a"]');
+    expect(name.className).not.toContain("truncate");
+    expect(name.className).toContain("break-words");
+    // 等级低饱和文字 + 授权弱灰 + 排序中性灰，都在同一行。
+    expect(okCard.textContent).toContain("高84");
+    expect(okCard.textContent).toContain("已授权");
+    const sortInput = okCard.querySelector('input[type="number"]');
     expect(sortInput).toBeTruthy();
+    expect(sortInput.className).toContain("font-mono");
+    // 禁用按钮常驻低对比，不依赖 hover 才出现。
+    const disableButton = okCard.querySelector("[data-probe-disable]");
     expect(disableButton).toBeTruthy();
-    // 排序控件在禁用按钮之前出现，且禁用按钮靠右下。
+    expect(disableButton.className).not.toContain("hidden");
+    expect(disableButton.className).not.toContain("opacity-0");
+    // 排序与禁用都在底部元信息行，名称在上层。
+    expect(name.compareDocumentPosition(sortInput) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     expect(sortInput.compareDocumentPosition(disableButton) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
-    expect(controls.lastElementChild).toBe(disableButton);
+
+    // 异常态：状态胶囊带短原因，左侧红条，但整卡不变成红底。
+    const failCard = container.querySelector('[data-probe-model="p/b"]');
+    expect(failCard.textContent).toContain("不可用");
+    expect(failCard.textContent).toContain("request_rejected");
+    expect(failCard.getAttribute("data-probe-severity")).toBe("error");
+    expect(failCard.querySelector('[data-probe-severity-bar]')).toBeTruthy();
+    expect(failCard.className).not.toContain("bg-red-500");
+    // 低等级仍用低饱和文字，不用高对比徽标。
+    expect(failCard.textContent).toContain("低62");
   });
 
   it("后台探测进行中显示当前供应商/模型与进度", async () => {

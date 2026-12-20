@@ -292,5 +292,6 @@
   "Overall time budget exceeded": "全体の探査予算を超えました",
   "Too many rate limits; probe stopped": "レート制限が続いたため探査を停止しました",
   "All providers are cooling down": "すべてのプロバイダーがクールダウン中です",
-  "Cancelled": "キャンセル済み"
+  "Cancelled": "キャンセル済み",
+  "Probe status: {status}; reason: {reason}": "探査状態：{status}；理由：{reason}"
 }

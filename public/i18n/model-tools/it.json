@@ -124,5 +124,6 @@
   "Retry now": "Retry now",
   "Changes take effect immediately after saving; unsaved content does not affect request routing.": "Changes take effect immediately after saving; unsaved content does not affect request routing.",
   "Revert": "Revert",
-  "Sort": "Ordina"
+  "Sort": "Ordina",
+  "Probe status: {status}; reason: {reason}": "Stato della sonda: {status}; motivo: {reason}"
 }

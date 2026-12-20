@@ -124,5 +124,6 @@
   "Retry now": "Retry now",
   "Changes take effect immediately after saving; unsaved content does not affect request routing.": "Changes take effect immediately after saving; unsaved content does not affect request routing.",
   "Revert": "Revert",
-  "Sort": "فرز"
+  "Sort": "فرز",
+  "Probe status: {status}; reason: {reason}": "حالة الفحص: {status}؛ السبب: {reason}"
 }
