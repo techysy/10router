@@ -1,4 +1,4 @@
-import { describe, it, expect, vi } from "vitest";
+import { describe, it, expect, vi, afterEach } from "vitest";
 
 // Issue #73 — combo `router` strategy decision core. The router is advisory:
 // a decision model (System One lane) picks which combo member answers; any
@@ -31,7 +31,8 @@ const {
   guardRouterPick,
   FLAKY_HEALTH_THRESHOLD,
 } = await import("../../open-sse/services/combo/router.js");
-const { runRouterDecision, routeComboRequest, excludeProvider, rankCandidatesByHealth, getDecisionMode, providerOf } = await import("../../src/sse/handlers/comboRouter.js");
+const { runRouterDecision, routeComboRequest, runRouterDecisionGate, excludeProvider, rankCandidatesByHealth, providerOf } = await import("../../src/sse/handlers/comboRouter.js");
+const { recordModelRateLimit, clearProviderRateLimit } = await import("../../open-sse/services/modelRateLimitCooldown.js");
 
 const CANDIDATES = ["gemini/gemini-2.5-pro", "claude/claude-sonnet-4.5", "gpt/gpt-5.2"];
 
@@ -351,10 +352,55 @@ describe("runRouterDecision (orchestrator)", () => {
   });
 });
 
+// 把某个模型写成冷却中（供应商级短冷却），用于验证排序/闸门的真实分支。
+function coolModel(model, ms = 60_000) {
+  recordModelRateLimit(model, {
+    enabled: true,
+    status: 429,
+    baseSeconds: Math.round(ms / 1000),
+    maxSeconds: Math.round(ms / 1000),
+    fallbackMs: ms,
+    dedupeMs: 0,
+  });
+}
+
+// 让决策调用返回一个合法选中，便于观察缓存/校验分支。
+function primeDecision(pick) {
+  mockModel.getModelInfo.mockImplementation(async (m) =>
+    m === "drex/drex-v1.5" ? { provider: "drex", model: "drex-v1.5" } : { provider: m.split("/")[0], model: m.split("/").slice(1).join("/") }
+  );
+  mockAuth.getProviderCredentials.mockResolvedValue({ connectionId: "c1", accessToken: "t" });
+  mockCore.handleSystemoneCore.mockResolvedValue({
+    success: true,
+    usage: null,
+    response: new Response(JSON.stringify({
+      answers: { pick_model: { type: "choice", choice: pick } },
+    })),
+  });
+}
+
+// 按 env 重新加载模块（DECISION_MODE / 闸门阈值都是模块级常量）。
+async function importRouterWithMode(mode) {
+  if (mode === undefined) delete process.env.COMBO_ROUTER_DECISION_MODE;
+  else process.env.COMBO_ROUTER_DECISION_MODE = mode;
+  vi.resetModules();
+  return import("../../src/sse/handlers/comboRouter.js");
+}
+
 describe("decision modes (cached_decision / health_rank / off)", () => {
-  it("defaults to cached_decision when the env override is absent or invalid", () => {
-    // 未设置或非法值都应回退默认模式，避免误配让决策回到关键路径。
-    expect(["cached_decision", "sync_gated", "health_rank", "off"]).toContain(getDecisionMode());
+  afterEach(() => {
+    delete process.env.COMBO_ROUTER_DECISION_MODE;
+    clearProviderRateLimit("all");
+    vi.resetModules();
+  });
+
+  it("defaults to cached_decision when the env override is absent or invalid", async () => {
+    // 未设置 → 默认 cached_decision（决策不在请求关键路径上）。
+    const unset = await importRouterWithMode(undefined);
+    expect(unset.getDecisionMode()).toBe("cached_decision");
+    // 非法值同样回退默认，而不是静默落到 sync_gated 关键路径。
+    const invalid = await importRouterWithMode("not-a-real-mode");
+    expect(invalid.getDecisionMode()).toBe("cached_decision");
   });
 
   it("providerOf splits the provider segment", () => {
@@ -372,18 +418,148 @@ describe("decision modes (cached_decision / health_rank / off)", () => {
     expect(excludeProvider(["drex/a", "drex/c"], "drex")).toEqual(["drex/a", "drex/c"]);
   });
 
-  it("rankCandidatesByHealth keeps healthy members first and cooling members last", () => {
-    // 该用例不预置冷却，排序应保持原顺序（全部健康）。
+  it("rankCandidatesByHealth puts a cooling member last and keeps the rest in order", () => {
+    // 无冷却时保持原顺序。
     expect(rankCandidatesByHealth(["a/x", "b/y", "c/z"])).toEqual(["a/x", "b/y", "c/z"]);
+    // 真实冷却：b/y 被限流后必须整条后置，且不清空成员。
+    coolModel("b/y");
+    expect(rankCandidatesByHealth(["a/x", "b/y", "c/z"])).toEqual(["a/x", "c/z", "b/y"]);
     // 空列表安全返回。
     expect(rankCandidatesByHealth([])).toEqual([]);
   });
 
+  it("health_rank mode orders by cooling state and never calls the decision model", async () => {
+    const mod = await importRouterWithMode("health_rank");
+    coolModel("b/y");
+    mockCore.handleSystemoneCore.mockClear();
+
+    const result = await mod.routeComboRequest({
+      routerModel: "drex/drex-v1.5",
+      body: chatBody(),
+      candidates: ["a/x", "b/y", "c/z"],
+      optimizedModels: ["a/x", "b/y", "c/z"],
+    });
+
+    expect(result).toEqual({ picked: null, degradedReason: "health_rank", ordered: ["a/x", "c/z", "b/y"] });
+    // 零决策调用：health_rank 是本轮的降级形态，不是“先调再排序”。
+    expect(mockCore.handleSystemoneCore).not.toHaveBeenCalled();
+  });
+
   it("off mode returns no pick and no ordering (pure fallback)", async () => {
-    // 直接构造一个 off 模式的等价返回形状断言，避免依赖模块级 env 重载。
-    const result = await routeComboRequest({ routerModel: "drex/drex-v1.5", body: chatBody(), candidates: CANDIDATES, optimizedModels: CANDIDATES });
-    // cached_decision 默认模式下：缓存未命中时返回健康排序供 fallback 使用。
-    expect(result.picked === null || typeof result.picked === "string").toBe(true);
-    expect(Array.isArray(result.ordered) || result.ordered === null).toBe(true);
+    const mod = await importRouterWithMode("off");
+    coolModel("b/y");
+
+    const result = await mod.routeComboRequest({
+      routerModel: "drex/drex-v1.5",
+      body: chatBody(),
+      candidates: ["a/x", "b/y", "c/z"],
+      optimizedModels: ["a/x", "b/y", "c/z"],
+    });
+
+    // off 不排序也不决策：把顺序原样交回 fallback。
+    expect(result).toEqual({ picked: null, degradedReason: "off", ordered: null });
+    expect(mockCore.handleSystemoneCore).not.toHaveBeenCalled();
+  });
+
+  it("cached_decision miss degrades to health_rank order and refreshes in the background", async () => {
+    const mod = await importRouterWithMode(undefined);
+    expect(mod.getDecisionMode()).toBe("cached_decision");
+    primeDecision("claude/claude-sonnet-4.5");
+    // 冷却成员必须在本次请求里被后置（等价 health_rank）。
+    coolModel("gpt/gpt-5.2");
+
+    const result = await mod.routeComboRequest({
+      routerModel: "drex/drex-v1.5",
+      body: chatBody({ messages: [{ role: "user", content: "cache miss probe" }] }),
+      candidates: CANDIDATES,
+      optimizedModels: CANDIDATES,
+    });
+
+    // 本次请求不等决策：picked 为空、来源标 cache_miss、顺序已按冷却重排。
+    expect(result.picked).toBeNull();
+    expect(result.degradedReason).toBe("cache_miss");
+    expect(result.ordered).toEqual([
+      "gemini/gemini-2.5-pro",
+      "claude/claude-sonnet-4.5",
+      "gpt/gpt-5.2",
+    ]);
+  });
+
+  it("cached_decision reuses the background-refreshed pick without a live decision", async () => {
+    const mod = await importRouterWithMode(undefined);
+    primeDecision("claude/claude-sonnet-4.5");
+    const body = chatBody({ messages: [{ role: "user", content: "cache hit probe" }] });
+    const opts = { routerModel: "drex/drex-v1.5", body, candidates: CANDIDATES, optimizedModels: CANDIDATES };
+
+    // 第一次必定 miss，同时触发后台刷新把决策写进缓存。
+    expect((await mod.routeComboRequest(opts)).degradedReason).toBe("cache_miss");
+
+    // 等后台刷新落缓存（轮询而不是固定 sleep，避免机器快慢导致抖动）。
+    let hit = null;
+    for (let i = 0; i < 50 && !hit?.picked; i++) {
+      await new Promise((r) => setTimeout(r, 10));
+      hit = await mod.routeComboRequest(opts);
+    }
+
+    // 命中缓存：picked 来自上次决策，且不再标记降级。
+    expect(hit?.picked).toBe("claude/claude-sonnet-4.5");
+    expect(hit?.degradedReason).toBeNull();
+    expect(hit?.ordered).toBeNull();
+  });
+
+  it("decision gate skips the call when the router model itself is cooling", async () => {
+    const mod = await importRouterWithMode(undefined);
+    primeDecision("claude/claude-sonnet-4.5");
+    coolModel("drex/drex-v1.5");
+    mockCore.handleSystemoneCore.mockClear();
+
+    const result = await mod.runRouterDecisionGate({
+      routerModel: "drex/drex-v1.5",
+      body: chatBody(),
+      candidates: CANDIDATES,
+    });
+
+    expect(result).toEqual({ picked: null, degradedReason: "router_cooling" });
+    expect(mockCore.handleSystemoneCore).not.toHaveBeenCalled();
+  });
+
+  it("decision gate rejects a pick whose member has gone cooling", async () => {
+    const mod = await importRouterWithMode(undefined);
+    primeDecision("claude/claude-sonnet-4.5");
+    coolModel("claude/claude-sonnet-4.5");
+
+    const result = await mod.runRouterDecisionGate({
+      routerModel: "drex/drex-v1.5",
+      body: chatBody(),
+      candidates: CANDIDATES,
+    });
+
+    // 决策成功但选中的成员正在冷却 → 视为无效决策，交回 fallback 顺序。
+    expect(result).toEqual({ picked: null, degradedReason: "invalid_pick_cooling" });
+  });
+
+  it("concurrency gate skips the third in-flight decision for the same provider", async () => {
+    const mod = await importRouterWithMode(undefined);
+    mockModel.getModelInfo.mockImplementation(async (m) =>
+      m === "drex/drex-v1.5" ? { provider: "drex", model: "drex-v1.5" } : { provider: m.split("/")[0], model: m.split("/").slice(1).join("/") }
+    );
+    mockAuth.getProviderCredentials.mockResolvedValue({ connectionId: "c1", accessToken: "t" });
+    // 决策挂起，人为占满两个在途名额。
+    let release;
+    const hung = new Promise((resolve) => { release = resolve; });
+    mockCore.handleSystemoneCore.mockReturnValue(hung);
+    const opts = { routerModel: "drex/drex-v1.5", body: chatBody(), candidates: CANDIDATES };
+
+    const first = mod.runRouterDecisionGate(opts);
+    const second = mod.runRouterDecisionGate(opts);
+    const third = mod.runRouterDecisionGate(opts);
+
+    // 第三个请求不再排队，直接降级。
+    expect(await third).toEqual({ picked: null, degradedReason: "decision_gate" });
+
+    // 释放挂起的决策，前两个按失败降级（不抛异常）。
+    release({ success: false, status: 502, error: "upstream down" });
+    expect((await first).degradedReason).toBe("decision_failed");
+    expect((await second).degradedReason).toBe("decision_failed");
   });
 });
