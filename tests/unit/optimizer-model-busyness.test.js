@@ -95,7 +95,11 @@ describe("L2 排序繁忙度降权", () => {
     const busy = ranked.diagnostics.find((row) => row.model === "p/a");
     expect(busy.busyLevel).toBe("high");
     // 能力档位本身保持记录，但被繁忙桶后置。
-    expect(busy.effectiveTier).toBe(4);
+    // a6aaa76 起诊断不再给合成字段 effectiveTier，档位与繁忙桶分开记录：
+    // tier 仍是纯能力档位（90 分 → 4），繁忙桶只看 busyLevel。
+    expect(busy.tier).toBe(4);
+    // 繁忙度仍以明细项形式进入评分解释。
+    expect(busy.terms.busyness).toBeGreaterThan(0);
   });
 });
 

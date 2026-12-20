@@ -130,15 +130,15 @@ describe("optimizer database", () => {
     expect(cleared.autoOptimizer.rateLimitBaseSeconds).toBe(45);
   });
 
-  it("免费模型列表可由局部更新持久化", async () => {
+  it("逐模型排序值可由局部更新持久化", async () => {
     // 使用临时数据库的真实设置仓库。
     const { getSettings, updateSettings } = await import("@/lib/db/repos/settingsRepo.js");
-    // 模拟模型工具勾选免费模型：只提交 freeModels 子字段。
-    const saved = await updateSettings({ autoOptimizer: { freeModels: ["p/a", "p/a", " p/b "] } });
-    // 返回值应保留规范化后的免费模型列表。
-    expect(saved.autoOptimizer.freeModels).toEqual(["p/a", "p/b"]);
+    // 模拟模型工具保存排序值：只提交 modelSortValues 子字段（a6aaa76 起免费标记已换成逐模型排序值）。
+    const saved = await updateSettings({ autoOptimizer: { modelSortValues: { " p/a ": "35", "p/b": 1200, "p/c": "abc" } } });
+    // 返回值应保留规范化后的映射：键去空格、数值四舍五入并夹在 0～1000、非数值被丢弃。
+    expect(saved.autoOptimizer.modelSortValues).toEqual({ "p/a": 35, "p/b": 1000 });
     // 重新读取确认已真正写入数据库。
-    expect((await getSettings()).autoOptimizer.freeModels).toEqual(["p/a", "p/b"]);
+    expect((await getSettings()).autoOptimizer.modelSortValues).toEqual({ "p/a": 35, "p/b": 1000 });
   });
 
   it("导出再导入保留优化记录", async () => {
