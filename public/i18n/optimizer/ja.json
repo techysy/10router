@@ -858,5 +858,17 @@
   "Failed to save rule": "ルールの保存に失敗しました",
   "Failed to delete rule": "ルールの削除に失敗しました",
   "Failed to clear learned rules": "学習ルールの消去に失敗しました",
-  "Failed to restore defaults": "既定への復元に失敗しました"
+  "Failed to restore defaults": "既定への復元に失敗しました",
+  "Account disabled": "アカウント無効",
+  "Burst rate limit": "バーストレート制限",
+  "Model missing": "モデルが見つかりません",
+  "Model unavailable": "モデル利用不可",
+  "Unsupported model": "未対応モデル",
+  "Transient not found": "一時的に見つかりません",
+  "No credentials": "認証情報なし",
+  "Pause": "一時停止",
+  "Built-in": "組み込み",
+  "Cold start": "コールドスタート",
+  "AI": "AI",
+  "Clear this cooldown": "この冷却を解除"
 }

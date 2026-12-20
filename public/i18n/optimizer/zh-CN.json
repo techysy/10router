@@ -858,5 +858,17 @@
   "Failed to save rule": "保存规则失败",
   "Failed to delete rule": "删除规则失败",
   "Failed to clear learned rules": "清空学习规则失败",
-  "Failed to restore defaults": "恢复默认失败"
+  "Failed to restore defaults": "恢复默认失败",
+  "Account disabled": "账号被停用",
+  "Burst rate limit": "突发限流",
+  "Model missing": "模型不存在",
+  "Model unavailable": "模型不可用",
+  "Unsupported model": "不支持的模型",
+  "Transient not found": "瞬时未找到",
+  "No credentials": "缺少凭据",
+  "Pause": "暂停",
+  "Built-in": "内置",
+  "Cold start": "冷启动",
+  "AI": "AI",
+  "Clear this cooldown": "清除此冷却"
 }

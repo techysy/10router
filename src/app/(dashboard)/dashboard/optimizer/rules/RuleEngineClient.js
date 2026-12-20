@@ -102,9 +102,16 @@ function getProviderDisplayName(pid) {
 // 类别翻译词典：后端 category 枚举 → 翻译 key（key 本身也是英文，translate 查词典得中文）。
 const CATEGORY_LABELS = {
   short_rate_limit: "Short rate limit",
-  queue: "Queue",
   quota_exhausted: "Quota exhausted",
+  account_disabled: "Account disabled",
+  queue: "Queue",
+  burst_rate_limit: "Burst rate limit",
+  model_missing: "Model missing",
+  model_unavailable: "Model unavailable",
+  unsupported_model: "Unsupported model",
+  transient_not_found: "Transient not found",
   auth_or_forbidden: "Auth / forbidden",
+  no_credentials: "No credentials",
   transport: "Transport",
   server_error: "Server error",
   unknown: "Unknown",
@@ -118,6 +125,7 @@ const ACTION_LABELS = {
   exclude: "Exclude from primary",
   excludeAll: "Exclude entirely",
   precooldown: "Pre-cooldown",
+  pause: "Pause",
 };
 
 // 来源翻译词典。
@@ -127,33 +135,34 @@ const SOURCE_LABELS = {
   manual: "Manual",
   realtime: "Realtime",
   history: "History",
+  cold_start: "Cold start",
   user: "User",
+  builtin: "Built-in",
+  generated: "Generated",
+  ai: "AI",
 };
 
-// 取类别显示名：词典有则翻译，否则原样返回。
+// 取类别显示名：未知类别统一显示“未知”，不暴露后端枚举。
 function categoryLabel(category) {
   if (!category) return "-";
-  const key = CATEGORY_LABELS[category] || category;
-  return translate(key);
+  return translate(CATEGORY_LABELS[category] || "Unknown");
 }
 
-// 取操作显示名。
+// 取操作显示名；未知动作不直接显示原始枚举。
 function actionLabel(action) {
   if (!action) return "-";
-  const key = ACTION_LABELS[action] || action;
-  return translate(key);
+  return translate(ACTION_LABELS[action] || "Unknown");
 }
 
-// 取来源显示名。
+// 取来源显示名；未知来源同样回退“未知”。
 function sourceLabel(source) {
   if (!source) return "-";
-  const key = SOURCE_LABELS[source] || source;
-  return translate(key);
+  return translate(SOURCE_LABELS[source] || "Unknown");
 }
 
-// 状态徽标组件。
+// 状态徽标组件；未知状态不直接显示原始枚举。
 function StatusBadge({ status }) {
-  const meta = STATUS_META[status] || { variant: "default", label: status || "-" };
+  const meta = STATUS_META[status] || { variant: "default", label: "Unknown" };
   return <Badge variant={meta.variant} size="sm">{translate(meta.label)}</Badge>;
 }
 
@@ -1133,8 +1142,8 @@ export default function RuleEngineClient({ initialTraceId = "" } = {}) {
           <div className="flex flex-wrap items-center gap-2">
             <select className={inputClassName} value={recordFilters.source} onChange={(event) => setRecordFilters((prev) => ({ ...prev, source: event.target.value }))}>
               <option value="">{translate("All sources")}</option>
-              <option value="realtime">realtime</option>
-              <option value="history">history</option>
+              <option value="realtime">{translate("Realtime")}</option>
+              <option value="history">{translate("History")}</option>
             </select>
             <input className={inputClassName} placeholder={translate("Filter by result")} value={recordFilters.result} onChange={(event) => setRecordFilters((prev) => ({ ...prev, result: event.target.value }))} />
             <input className={`${inputClassName} w-64`} placeholder={translate("Filter by signature")} value={recordFilters.signature} onChange={(event) => setRecordFilters((prev) => ({ ...prev, signature: event.target.value }))} />

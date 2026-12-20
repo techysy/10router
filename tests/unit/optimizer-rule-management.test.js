@@ -214,4 +214,25 @@ describe("rule management", () => {
     const builtinDelete = await ruleModule.DELETE(new Request("http://localhost", { method: "DELETE" }), builtinContext);
     expect(builtinDelete.status).toBe(409);
   }, 30000);
+
+  it("规则页类别、动作与来源文案在全部 34 个 locale 中都有翻译", () => {
+    const dictionaryDir = new URL("../../public/i18n/optimizer/", import.meta.url);
+    const locales = fs.readdirSync(dictionaryDir).filter((name) => name.endsWith(".json"));
+    const keys = [
+      "Short rate limit", "Quota exhausted", "Account disabled", "Queue", "Burst rate limit",
+      "Model missing", "Model unavailable", "Unsupported model", "Transient not found",
+      "Auth / forbidden", "No credentials", "Transport", "Server error",
+      "Cooldown only", "Avoid", "Exclude entirely", "Pre-cooldown", "Pause",
+      "Auto", "Template", "Realtime", "History", "User", "Built-in", "Cold start", "AI",
+      "Clear learned rules", "Cooldown (ms)", "Built-in rules", "Read-only", "No model",
+      "Built-in auto rules are read-only and cannot be deleted.",
+    ];
+    expect(locales).toHaveLength(34);
+    for (const locale of locales) {
+      const dictionary = JSON.parse(fs.readFileSync(new URL(locale, dictionaryDir), "utf8"));
+      for (const key of keys) {
+        expect(dictionary[key], `${locale} missing ${key}`).toBeTruthy();
+      }
+    }
+  });
 });
