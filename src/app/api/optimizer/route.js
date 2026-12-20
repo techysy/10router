@@ -1,4 +1,4 @@
-// 自动优化器聚合状态与设置更新接口。
+﻿// 自动优化器聚合状态与设置更新接口。
 import { NextResponse } from "next/server";
 import { getSettings, updateSettings } from "@/lib/db/repos/settingsRepo.js";
 import {
@@ -70,6 +70,8 @@ export async function GET() {
       evaluationRunning: isEvaluationTaskRunning(),
       evaluationRunId: getActiveEvaluationRunId(),
     },
+    // 供应商级临时冷却池（{ providerId: { until, lastAt, strikes } }），前端冷却池视图据此实时展示不可用供应商。
+    channelBlocks: settings.channelBlocks || {},
   });
 }
 

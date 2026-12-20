@@ -514,7 +514,7 @@ function rotateModelsFromIndex(models, currentIndex) {
  *   member keeps answering; only idle time beyond the window steps the ring
  * @returns {string[]} Rotated models array
  */
-export function getRotatedModels(models, comboName, strategy, stickyLimit = 0, stickyWindowMinutes = DEFAULT_COMBO_STICKY_WINDOW_MINUTES) {
+export function getRotatedModels(models, comboName, strategy, stickyLimit = 0, stickyWindowMinutes = DEFAULT_COMBO_STICKY_WINDOW_MINUTES, log = null) {
   if (!models || models.length <= 1 || strategy !== "round-robin") {
     return models;
   }
@@ -532,17 +532,23 @@ export function getRotatedModels(models, comboName, strategy, stickyLimit = 0, s
   // (or on the very first request, lastUsedAt=0) the current member stays.
   let currentIndex = state.index % models.length;
   let consecutiveUseCount = state.consecutiveUseCount;
+  let switchedFrom = -1;
+  let switchReason = null;
   if (windowExpired) {
+    switchedFrom = currentIndex;
     currentIndex = (currentIndex + 1) % models.length;
     consecutiveUseCount = 0;
+    switchReason = "idle_window_expired";
   }
 
   // Per-request count cap (secondary, opt-in): after a member has served its
   // full burst allowance, the NEXT request starts the next member even inside
   // the window (pre-window switching semantics). Infinity by default.
   if (consecutiveUseCount + 1 > normalizedStickyLimit) {
+    if (switchedFrom === -1) switchedFrom = currentIndex;
     currentIndex = (currentIndex + 1) % models.length;
     consecutiveUseCount = 0;
+    switchReason = switchReason || `sticky_limit_exceeded(${normalizedStickyLimit})`;
   }
 
   comboRotationState.set(rotationKey, {
@@ -550,6 +556,11 @@ export function getRotatedModels(models, comboName, strategy, stickyLimit = 0, s
     consecutiveUseCount: consecutiveUseCount + 1,
     lastUsedAt: now,
   });
+
+  // 轮换成员切换日志：仅在 log 存在且确实发生切换时输出；无 log 或无切换则静默。
+  if (log && switchedFrom >= 0 && switchedFrom !== currentIndex) {
+    log.info("COMBO-ROTATION", `${comboName || "(default)"} | ${switchReason} | member ${models[switchedFrom]} → ${models[currentIndex]} | window=${normalizedWindowMs / 60_000}m, sticky=${normalizedStickyLimit === Number.POSITIVE_INFINITY ? "∞" : normalizedStickyLimit}`);
+  }
 
   return rotateModelsFromIndex(models, currentIndex);
 }
@@ -780,7 +791,7 @@ export async function handleComboChat({ body, models, handleSingleModel, log, co
   const bySession = comboStrategy === SESSION_ROUND_ROBIN && routingIdentity !== undefined;
   const plan = bySession && comboName && routingIdentity ? comboSessions.plan(comboName, routingIdentity, models) : null;
   let rotatedModels = plan?.order
-    || getRotatedModels(models, comboName, comboStrategy === SESSION_ROUND_ROBIN ? "round-robin" : comboStrategy, comboStickyLimit, comboStickyWindowMinutes);
+    || getRotatedModels(models, comboName, comboStrategy === SESSION_ROUND_ROBIN ? "round-robin" : comboStrategy, comboStickyLimit, comboStickyWindowMinutes, log);
 
   // 优化器后置必须在轮换/会话计划选首之后立即生效，避免被默认顺序抢先调用暂停/排除模型。
   rotatedModels = deferOptimizerModels(rotatedModels, optimizerDeferredModels);
