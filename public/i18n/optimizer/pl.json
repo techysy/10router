@@ -443,5 +443,6 @@
   "No trace linked to this record": "Brak śledzenia powiązanego z tym rekordem",
   "Filter": "Filtr",
   "Status is not an error": "Status nie jest błędem",
-  "Trace ID": "ID śledzenia"
+  "Trace ID": "ID śledzenia",
+  "Select model": "Wybierz model"
 }

@@ -443,5 +443,6 @@
   "No trace linked to this record": "اس ریکارڈ سے کوئی ٹریس منسلک نہیں",
   "Filter": "فلٹر",
   "Status is not an error": "حیثیت کوئی خرابی نہیں ہے",
-  "Trace ID": "ٹریس ID"
+  "Trace ID": "ٹریس ID",
+  "Select model": "ماڈل منتخب کریں"
 }

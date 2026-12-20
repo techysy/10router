@@ -443,5 +443,6 @@
   "No trace linked to this record": "Bu kayıtla ilişkili izleme yok",
   "Filter": "Filtre",
   "Status is not an error": "Durum hata değil",
-  "Trace ID": "İzleme kimliği"
+  "Trace ID": "İzleme kimliği",
+  "Select model": "Model seç"
 }

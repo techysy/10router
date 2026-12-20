@@ -443,5 +443,6 @@
   "No trace linked to this record": "Ingen sporing knyttet til denne posten",
   "Filter": "Filter",
   "Status is not an error": "Statusen er ikke en feil",
-  "Trace ID": "Sporings-ID"
+  "Trace ID": "Sporings-ID",
+  "Select model": "Velg modell"
 }

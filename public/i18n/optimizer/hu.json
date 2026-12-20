@@ -443,5 +443,6 @@
   "No trace linked to this record": "Ehhez a rekordhoz nincs nyomkövetés",
   "Filter": "Szűrő",
   "Status is not an error": "Az állapot nem hiba",
-  "Trace ID": "Nyomkövetési azonosító"
+  "Trace ID": "Nyomkövetési azonosító",
+  "Select model": "Modell kiválasztása"
 }

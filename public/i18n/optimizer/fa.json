@@ -443,5 +443,6 @@
   "No trace linked to this record": "هیچ ردیابی‌ای به این رکورد پیوند ندارد",
   "Filter": "فیلتر",
   "Status is not an error": "وضعیت خطا نیست",
-  "Trace ID": "شناسه ردیابی"
+  "Trace ID": "شناسه ردیابی",
+  "Select model": "انتخاب مدل"
 }

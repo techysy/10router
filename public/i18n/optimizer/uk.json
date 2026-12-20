@@ -443,5 +443,6 @@
   "No trace linked to this record": "З цим записом не пов’язано трасування",
   "Filter": "Фільтр",
   "Status is not an error": "Статус не є помилкою",
-  "Trace ID": "ID трасування"
+  "Trace ID": "ID трасування",
+  "Select model": "Виберіть модель"
 }

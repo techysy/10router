@@ -884,5 +884,6 @@
   "No trace linked to this record": "该记录未关联追踪",
   "Filter": "筛选",
   "Status is not an error": "状态不是错误",
-  "Trace ID": "追踪 ID"
+  "Trace ID": "追踪 ID",
+  "Select model": "选择模型"
 }

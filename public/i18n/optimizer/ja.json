@@ -884,5 +884,6 @@
   "No trace linked to this record": "この記録にはトレースがありません",
   "Filter": "フィルター",
   "Status is not an error": "ステータスはエラーではありません",
-  "Trace ID": "トレース ID"
+  "Trace ID": "トレース ID",
+  "Select model": "モデルを選択"
 }

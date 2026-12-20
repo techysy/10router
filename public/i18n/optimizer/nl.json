@@ -443,5 +443,6 @@
   "No trace linked to this record": "Geen trace gekoppeld aan dit record",
   "Filter": "Filteren",
   "Status is not an error": "Status is geen fout",
-  "Trace ID": "Trace-ID"
+  "Trace ID": "Trace-ID",
+  "Select model": "Model selecteren"
 }

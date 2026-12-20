@@ -37,8 +37,8 @@ function budgetOf(value, key) {
   return Number.isFinite(numeric) && numeric > 0 ? numeric : ANALYSIS_BUDGET_DEFAULTS[key];
 }
 
-// 触发器样式与输入框保持一致。
-const TRIGGER_CLASS = "flex h-9 w-full items-center justify-between gap-2 rounded-lg border border-border bg-surface-2/60 px-3 text-xs text-text-main";
+// 触发器样式与“历史分析 → 分析范围”的 select 保持一致：固定宽度区间、同字号与内边距。
+const TRIGGER_CLASS = "flex h-9 w-auto min-w-[12rem] max-w-[18rem] items-center justify-between gap-2 rounded-lg border border-border bg-surface-2/60 px-3 text-sm text-text-main";
 
 export default function AnalysisModelPicker({ value = {}, models = [], combos = [], onChange, translate = (text) => text }) {
   // 下拉开关。
@@ -260,15 +260,22 @@ export default function AnalysisModelPicker({ value = {}, models = [], combos = 
   return (
     <div className="space-y-2">
       <div className="relative">
-        <button type="button" className={TRIGGER_CLASS} onClick={() => setOpen((current) => !current)}>
-          <span className="flex min-w-0 items-center gap-1.5">
+        <button
+          type="button"
+          className={TRIGGER_CLASS}
+          onClick={() => setOpen((current) => !current)}
+          aria-haspopup="listbox"
+          aria-expanded={open}
+          title={selectedComboName || value?.model || translate("Select model")}
+        >
+          <span className="flex min-w-0 flex-1 items-center gap-1.5">
             {selectedComboName ? (
               <>
                 <span className="shrink-0 rounded bg-brand-500/10 px-1.5 py-0.5 text-[10px] text-brand-600">{translate("Combo")}</span>
-                <span className="truncate">{selectedComboName}</span>
+                <span className="min-w-0 truncate">{selectedComboName}</span>
               </>
             ) : (
-              <span className={cn("truncate", value?.model ? "font-mono text-[11px]" : "text-text-muted")}>{value?.model || translate("Select a model or combo")}</span>
+              <span className={cn("min-w-0 truncate", value?.model ? "font-mono text-xs" : "text-text-muted")}>{value?.model || translate("Select model")}</span>
             )}
           </span>
           <span className="material-symbols-outlined shrink-0 text-[18px] text-text-muted">expand_more</span>

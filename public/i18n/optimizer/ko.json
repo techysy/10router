@@ -442,5 +442,6 @@
   "No trace linked to this record": "이 기록에 연결된 추적이 없습니다",
   "Filter": "필터",
   "Status is not an error": "상태가 오류가 아닙니다",
-  "Trace ID": "추적 ID"
+  "Trace ID": "추적 ID",
+  "Select model": "모델 선택"
 }
