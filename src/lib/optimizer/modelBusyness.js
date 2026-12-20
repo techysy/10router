@@ -28,12 +28,13 @@ export const BUSYNESS_TUNING = Object.freeze({
   successDecayFactor: 0.5,
   // 繁忙分封顶。
   maxScore: 1,
-  // 高档繁忙阈值：达到后允许跨能力档位降级。
+  // 高档繁忙阈值：达到后进入高繁忙桶，仅在同能力档内做 tie-breaker，不跨档降级。
   highThreshold: 0.6,
-  // 中档繁忙阈值：达到后在同档内显著降权。
+  // 中档繁忙阈值：达到后在同档内参与健康分降权。
   mediumThreshold: 0.3,
-  // L2 健康因子的最大繁忙惩罚比例。
-  healthPenaltyRatio: 0.8,
+  // L2 健康因子的最大繁忙惩罚比例：0.3 保证同档内可微调，但不足以抵消更高能力档。
+  // 繁忙度本身尚未证明有收益，跨档压制已从 L2 排序中移除。
+  healthPenaltyRatio: 0.3,
   // 组合生成排序值惩罚：高档繁忙加 20（相当于降一档），中档加 8。
   sortPenaltyHigh: 20,
   sortPenaltyMedium: 8,

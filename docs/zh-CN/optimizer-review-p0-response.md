@@ -118,7 +118,7 @@ P0-4 与 P0-5 经代码核对**不成立**，未产生代码提交；结论与�
 | P1-5 model ID 数据契约缺失 | 部分确认 | 代码实际统一为 `"provider/model"` 字符串：`splitCandidateModel`（`optimizerRuntime.js:208-215`）、`candidateModelPart`（`errorSignature.js:246-255`）；`candidates` 是字符串数组。缺的是文档契约，不是代码不一致 | 文档待办 |
 | P1-6 模型边界负字符集不含 `/` | 确认 → **已修** | 边界负字符集补 `/`，候选 `llama-3` 不再命中 `meta-llama/llama-3` 的子串；完整候选 ID 仍优先命中（`603c45b5`） | 已闭环 |
 | P1-7 同优先级老规则双重偏见 | 确认 | `ruleMatcher.js:112-117`：`hitCount` 降序后 `createdAt` 升序，新规则永远竞争不过老规则 | 待排期 |
-| P1-8 `busyBucket` 沉底过激 | 确认 | `l2Ranking.js:291,311-314`：`busyBucket` 是第一排序键，tier 4 高繁忙会排到 tier 0 正常模型之后 | 待排期 |
+| P1-8 `busyBucket` 沉底过激 | 确认 → **已修（busyness 边界分支）** | L2 排序改为能力档位优先；繁忙桶只在同档分差 ≤ `0.02` 时做 tie-breaker，不再把 tier 4 高繁忙排到 tier 0 之后。健康惩罚比例同步从 0.8 收窄到 0.3，避免同档内过度降权。`chat.js` 的高繁忙剔除增加能力校验：稳定候选不覆盖 vision/pdf/audioInput/videoInput/tools 时保留能力必需的高繁忙候选。详见 §9 | 已闭环 |
 | P1-9 `settings` 可能 undefined | 不成立 | `settingsRepo.getSettings()` 始终经过 `mergeWithDefaults`（`settingsRepo.js:505-524`）补齐 `autoOptimizer`；调度器只传 `getSettings().autoOptimizer`（`optimizerScheduler.js:25`） | — |
 | P1-10 自动分类缺 transport/server_error | 确认 → **已修** | `autoClassifyError` 新增 transport（ECONNRESET/ECONNREFUSED/ETIMEDOUT/socket hang up 等）与 `status >= 500` 的 server_error；模板未覆盖时也会写冷却（`02ed1f69`） | 已闭环 |
 | P1-11 `failedOpen` 未单独处理 | 确认 → **已修（P1 分支）** | `handleRuleEngineOutcome` 的未命中分支增加 `failedOpen` 守卫，不再写未知签名、不再触发实时 AI 解析（见 §8） | 已闭环 |
@@ -370,7 +370,7 @@ npx vitest run --reporter=default unit/optimizer-*.test.js unit/model-tools-*.te
 - `compareRules` 在置信度、命中数相同后改用 `createdAt` 降序，新规则不再被老规则长期压住。
 - 其余排序键（来源优先级 > 置信度 > 命中数）不变。
 - 测试：`optimizer-rule-engine.test.js` 的同来源排序用例改为高置信度 > 高命中数 > 更新创建。
-- P1-8 `busyBucket` 不做顺手修，单独评估。
+- P1-8 `busyBucket` 已按「先降级再埋点」处理，见 §9；模型工具侧的面板展示、按分数生成组合惩罚与探针调度顺序保持不变。
 
 ### 8.5 P1-12 规则引擎模块预加载 — `3523dd79`
 
@@ -386,3 +386,32 @@ npx vitest run --reporter=default unit/optimizer-*.test.js unit/model-tools-*.te
 
 - 定向测试：59 文件 / 415 用例 / 407 通过 / 8 失败；失败用例名与基线逐项一致，见 §6.5。
 - `npm run check:open-sse` → PASS：白名单 37，实际差异 13（12 代码 + AGENTS 豁免）；P1 只改 `errorRouter.js`、`ruleMatcher.js`，均在白名单内。
+
+## 9. 繁忙度路由边界（P1-8）
+
+繁忙度目前没有被证明带来收益，因此按「先降级再埋点」处理：保留模型工具侧展示与辅助调度，撤回它在请求路由中的跨档压制能力。
+
+### 9.1 L2 排序
+
+- 排序键从「繁忙桶 → 能力档 → 分数」改为「能力档 → 同档分数 → 繁忙度微调」。
+- 同档内分差超过 `BUSYNESS_TIE_EPSILON = 0.02` 时按分数排序；只有分差 ≤ 0.02 才用繁忙桶做 tie-breaker。高繁忙模型不能再压过高能力档模型。
+- 健康因子公式仍是 `health × (1 − ratio × busyness)`，但 `ratio` 从 0.8 收窄到 0.3，确保同档内可微调、不会抵消更高能力档。
+- `rankCandidatesByL2` 的返回值新增 `before` / `after` 候选快照，`diagnostics` 补充 `health` 与 `busyness`，供埋点与离线对比。
+
+### 9.2 高繁忙候选剔除
+
+- `chat.js` 仍会把高繁忙模型从 router 决策集合中剔除，但增加能力校验。
+- 逐项检查 vision / pdf / audioInput / videoInput / tools：如果某项能力没有任何稳定候选覆盖，则保留所有支持该项能力的高繁忙候选；没有等价能力候选时保留原候选。
+- 纯文本请求且存在稳定候选时，维持原有剔除行为。
+
+### 9.3 决策埋点
+
+- 新增 `src/lib/optimizer/routingDecisionTrace.js`，记录 L2 前后候选（model/tier/score/health/busyness）、router 候选与最终选择、实际尝试序列（model/status/是否 429）以及关键 settings 快照。
+- 只写允许字段，不记录请求正文、API Key、令牌等密钥类内容。
+- 进程内环形缓冲默认 500 条 / 24 小时；可按环境变量 `ROUTING_DECISION_TRACE_ENABLED`、`ROUTING_DECISION_TRACE_SAMPLE_RATE`、`ROUTING_DECISION_TRACE_MAX_ENTRIES`、`ROUTING_DECISION_TRACE_RETENTION_HOURS`、`ROUTING_DECISION_TRACE_LOG` 调整。
+- 结构化日志使用 `[ROUTE_DECISION]` 前缀输出单行 JSON，便于后续离线对比「有/无繁忙度」。
+
+### 9.4 保持不变
+
+- 模型工具面板的繁忙度展示、按分数生成组合时的 `sortPenalty*` 惩罚、探针调度顺序均未修改。
+- `includeCooldown: true` 的展示口径暂时不动。
