@@ -13,6 +13,7 @@ import { record as recordPrefilter, finishTrace, updateLastAttempt } from "./pre
 import { getCapabilitiesForModel } from "../providers/capabilities.js";
 import { extractTextContent } from "../translator/formats/gemini.js";
 import { SESSION_ROUND_ROBIN } from "../config/routingStrategies.js";
+import { MAX_FAMILY_FIRST_BYTE_ATTEMPTS, UPSTREAM_FAMILY_ALIASES } from "../config/optimizerRules.js";
 import { comboSessions } from "./sessionAffinity.js";
 import { onSessionResponse } from "./sessionResponse.js";
 import { modelSatisfiesCapabilities } from "./capacityAdapter.js";
@@ -197,6 +198,13 @@ const DEFAULT_EMPTY_RETRY_LIMIT = 2;
 // the very same content filter).
 function providerPrefix(modelStr) {
   return String(modelStr || "").split("/")[0];
+}
+
+// 上游家族：qoder / qoder-cn 是不同 provider（冷却键与路由顺序都不合并），
+// 但共用同一条排队上游，请求级首字节预算需要按家族合并计算。
+function upstreamFamily(modelStr) {
+  const provider = providerPrefix(modelStr).toLowerCase();
+  return UPSTREAM_FAMILY_ALIASES[provider] || provider;
 }
 
 // Prefixes used when flattening tool turns into plain prose for panel models.
@@ -787,8 +795,18 @@ export async function handleComboChat({ body, models, handleSingleModel, log, co
     return { status: syntheticStatus };
   };
 
+  // 记录本轮每个上游家族已消耗的首字节超时次数（qoder + qoder-cn 合并计数）。
+  const familyFirstByteAttempts = new Map();
   for (let i = 0; i < rotatedModels.length; i++) {
     const modelStr = rotatedModels[i];
+    // 家族预算：同一上游家族最多 2 次首字节超时预算，用满后整族跳过，
+    // 避免一个请求内 4~5 个同族模型各等 12s（日志 p361kj / p22wcl 实测 48s）。
+    const family = upstreamFamily(modelStr);
+    if ((familyFirstByteAttempts.get(family) || 0) >= MAX_FAMILY_FIRST_BYTE_ATTEMPTS) {
+      recordPrefilter(traceId, { skip: { model: modelStr, reason: `同家族 ${family} 已用满 ${MAX_FAMILY_FIRST_BYTE_ATTEMPTS} 次首字节预算` } });
+      log.info("COMBO", `Skip ${modelStr}: family ${family} already spent ${MAX_FAMILY_FIRST_BYTE_ATTEMPTS} first-byte attempts this request`);
+      continue;
+    }
     // 本轮前面成员的规则冷却/避让已覆盖该供应商时直接跳过，避免重复撞错误。
     if (ruleBlockedProviders.has(normalizeRateLimitProvider(modelStr))) {
       log.info("COMBO", `Skip ${modelStr}: rule engine blocked provider for this request`);
@@ -813,6 +831,8 @@ export async function handleComboChat({ body, models, handleSingleModel, log, co
       const result = await handleSingleModel(body, modelStr, { lastSeat: i === rotatedModels.length - 1, attemptIndex: i });
       // 解释链路：先记录真实尝试，成功/失败的叙事由结束时的结果行汇总。
       recordPrefilter(traceId, { attempt: { model: modelStr, status: result.status } });
+      // 首字节超时按家族累计：达到上限后同族候选不再消耗预算。
+      if (result.status === 504) familyFirstByteAttempts.set(family, (familyFirstByteAttempts.get(family) || 0) + 1);
 
       // #176 transport breaker verdict, BEFORE the zero-content / empty-retry
       // paths below (those also end in a `continue`, and must still record).

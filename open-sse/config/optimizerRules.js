@@ -34,3 +34,12 @@ export const OPTIMIZER_RULE_TTL = Object.freeze({
     quota_exhausted: Object.freeze({ ttlMs: 24 * 60 * 60 * 1000, maxTtlMs: 24 * 60 * 60 * 1000 }),
   }),
 });
+
+// 上游家族：不同 provider（qoder / qoder-cn）共用同一条排队上游时，请求级预算按家族合并计算。
+// 只用于“一个请求内最多花几次首字节超时预算”，不改变 provider 身份、冷却键与路由顺序。
+export const UPSTREAM_FAMILY_ALIASES = Object.freeze({
+  "qoder-cn": "qoder",
+});
+
+// 同一上游家族在一个请求内允许消耗的首字节超时次数（2 × 12s = 24s 上限）。
+export const MAX_FAMILY_FIRST_BYTE_ATTEMPTS = 2;

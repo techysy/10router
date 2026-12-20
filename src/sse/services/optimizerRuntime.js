@@ -4,6 +4,7 @@ import { getProviderCooldownExpiresAt, inspectModelRateLimits, listProviderRateL
 import { ACCOUNT_SCOPED_ERROR_CATEGORIES } from "open-sse/config/optimizerRules.js";
 import { beginTrace, finishTrace, record as recordTrace } from "open-sse/services/prefilterTrace.js";
 import { getModelLockKey, MODEL_LOCK_ALL } from "open-sse/services/accountFallback.js";
+import { persistCooldownSnapshot, warmCooldownsFromStore } from "@/sse/services/cooldownPersistence.js";
 import * as log from "../utils/logger.js";
 import { hasUsableSiblingAccount } from "./accountSignalScope.js";
 import { rankCandidatesByL2 } from "@/lib/optimizer/l2Ranking.js";
@@ -61,6 +62,8 @@ if (!state.ruleHits) state.ruleHits = {};
 if (!Array.isArray(state.snapshot.errorRules)) state.snapshot.errorRules = [];
 if (!state.cooldownConfigs || typeof state.cooldownConfigs !== "object") state.cooldownConfigs = {};
 if (typeof state.startupRestoreDone !== "boolean") state.startupRestoreDone = false;
+// 请求期冷却（transport/channel_risk/no_credentials/quota）的跨重启预热只做一次。
+let cooldownWarmStarted = false;
 if (!(state.l2HealthCache instanceof Map)) state.l2HealthCache = new Map();
 if (!Number.isFinite(state.l2HealthCacheAt)) state.l2HealthCacheAt = 0;
 
@@ -258,6 +261,14 @@ export async function refreshOptimizerRuntime(options = {}) {
     if (rulesLoaded) {
       state.startupRestoreDone = true;
       restoreBlockingRuleCooldowns(state.snapshot.errorRules, nowMs);
+      // 进程重启后的请求期冷却预热：规则表只覆盖规则写入的窗口，transport/channel_risk/
+      // no_credentials/quota 是请求期写入的，必须从 KV 快照补恢复一次（每个进程只做一次）。
+      if (!cooldownWarmStarted) {
+        cooldownWarmStarted = true;
+        await warmCooldownsFromStore();
+      }
+      // 把当前冷却表写回快照：引擎侧（组合/规则/首字节）的写入都能在下一次刷新时落盘。
+      void persistCooldownSnapshot();
     }
     state.lastError = null;
     return state.snapshot;

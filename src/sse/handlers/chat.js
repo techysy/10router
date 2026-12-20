@@ -30,6 +30,7 @@ import { evaluateL3Gate } from "@/lib/optimizer/l3Gate.js";
 import { buildRateLimitCoolingResponse, inspectModelRateLimits, recordRuleCooldown } from "open-sse/services/modelRateLimitCooldown.js";
 // 首字节预算：单次尝试等待上游响应头超时后中止并继续 fallback。
 import { resolveFirstByteBudget, waitForFirstByte, recordFirstByteTimeout, clearFirstByteStrikes, hasRecentFirstByteTimeout } from "@/sse/services/firstByteBudget.js";
+import { scheduleCooldownPersist } from "@/sse/services/cooldownPersistence.js";
 import { isVerifiedOptimizerRequest } from "@/sse/services/optimizerInternal.js";
 import { getOptimizerRequestCapability } from "@/lib/optimizer/requestCapability.js";
 import { selectRouterCandidates } from "@/lib/optimizer/routerBusynessPolicy.js";
@@ -931,6 +932,8 @@ async function handleSingleModelChat(body, modelStr, clientRawRequest = null, re
             scopeKind: "provider",
           });
         }
+        // 首字节超时的模型/供应商冷却立即安排落盘：进程重启后仍能整组跳过排队上游。
+        scheduleCooldownPersist();
         return errorResponse(
           HTTP_STATUS.GATEWAY_TIMEOUT,
           `first_byte_timeout: ${provider}/${model} 未在 ${firstByte.timeoutMs}ms 内返回首字节（已等待 ${firstByte.waitedMs}ms），已中止该次尝试并继续降级。`,
