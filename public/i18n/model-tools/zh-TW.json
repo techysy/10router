@@ -282,5 +282,11 @@
   "Busy dot legend": "繁忙標識說明",
   "Busy dot": "繁忙標識",
   "Frequently busy or cooling down": "經常繁忙或冷卻中",
-  "Shown as a top-right dot on each card": "顯示在每張卡片右上角"
+  "Shown as a top-right dot on each card": "顯示在每張卡片右上角",
+  "Collapse all": "全部收合",
+  "Expand all": "全部展開",
+  "Idle": "閒置",
+  "Sort": "排序",
+  "Sort value saved": "排序值已儲存",
+  "Sort value (ascending; smaller numbers rank first); defaults to 100 minus the composite score": "排序值（升序，數值越小越前面）；默認為 100 減去綜合評分"
 }

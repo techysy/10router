@@ -284,5 +284,9 @@
   "Busy dot legend": "繁忙标识说明",
   "Busy dot": "繁忙标识",
   "Frequently busy or cooling down": "经常繁忙或冷却中",
-  "Shown as a top-right dot on each card": "显示在每张卡片右上角"
+  "Shown as a top-right dot on each card": "显示在每张卡片右上角",
+  "Idle": "空闲",
+  "Sort": "排序",
+  "Sort value saved": "排序值已保存",
+  "Sort value (ascending; smaller numbers rank first); defaults to 100 minus the composite score": "排序值（升序，数值越小越靠前）；默认为 100 减去综合评分"
 }
