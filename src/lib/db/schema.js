@@ -3,7 +3,7 @@
 // pre-change safety backup in migrate.js: when the stored version is lower,
 // one lightweight DB backup is taken before applying schema changes. Forgetting
 // to bump only skips that backup — it does NOT break the additive auto-sync.
-export const SCHEMA_VERSION = 8;
+export const SCHEMA_VERSION = 9;
 
 export const PRAGMA_SQL = `
 PRAGMA journal_mode = WAL;
@@ -371,6 +371,29 @@ export const TABLES = {
     },
     indexes: [
       "CREATE INDEX IF NOT EXISTS idx_rule_events_rule ON optimizerRuleEvents(ruleId, createdAt)",
+    ],
+  },
+  // 限流窗口表：只存归一化后的 provider/account/model 窗口状态，供重启后预测恢复。
+  // 不保存响应头原文或响应体；容量与保留期由 rateLimitWindowStore 裁剪。
+  rateLimitWindows: {
+    columns: {
+      provider: "TEXT NOT NULL",
+      accountId: "TEXT NOT NULL DEFAULT ''",
+      model: "TEXT NOT NULL DEFAULT ''",
+      dimension: "TEXT NOT NULL",
+      limitValue: "INTEGER",
+      remaining: "INTEGER",
+      resetAt: "INTEGER",
+      retryAfterMs: "INTEGER",
+      observedAt: "INTEGER NOT NULL",
+      source: "TEXT NOT NULL DEFAULT ''",
+      statusCode: "INTEGER DEFAULT 0",
+      updatedAt: "TEXT NOT NULL",
+    },
+    primaryKey: "PRIMARY KEY (provider, accountId, model, dimension)",
+    indexes: [
+      "CREATE INDEX IF NOT EXISTS idx_rlw_observed ON rateLimitWindows(observedAt DESC)",
+      "CREATE INDEX IF NOT EXISTS idx_rlw_provider ON rateLimitWindows(provider, observedAt DESC)",
     ],
   },
   // 冷启动/分析 job 表：手动触发的一次性规则生成任务。

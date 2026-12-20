@@ -3,6 +3,9 @@ export async function register() {
     const { initConsoleLogCapture } = await import("@/lib/consoleLogBuffer");
     initConsoleLogCapture();
 
+    // 限流窗口持久化恢复：重启后预测可继续使用上一轮归一化窗口；失败不影响启动。
+    await import("@/lib/optimizer/rateLimitWindowStore").then((mod) => mod.hydrateRateLimitWindows()).catch(() => {});
+
     // Start the app with the server, not on the first page render. bootstrap
     // used to be reached only through the root layout, so after a restart the
     // tunnel / Tailscale / MITM auto-resume, the watchdog and the usage cost

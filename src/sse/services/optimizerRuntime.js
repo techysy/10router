@@ -1,12 +1,15 @@
 // 优化器请求侧内存快照：后台刷新数据库，聊天热路径同步读取。
 import { applyOptimizerPolicy } from "open-sse/services/optimizerPolicy.js";
-import { getProviderCooldownExpiresAt, inspectModelRateLimits, listProviderRateLimits, normalizeRateLimitProvider, restoreModelCooldown, restoreProviderCooldown } from "open-sse/services/modelRateLimitCooldown.js";
+import { getProviderCooldownExpiresAt, inspectModelRateLimits, listProviderRateLimits, normalizeRateLimitProvider, recordRuleCooldown, restoreModelCooldown, restoreProviderCooldown } from "open-sse/services/modelRateLimitCooldown.js";
 import { ACCOUNT_SCOPED_ERROR_CATEGORIES } from "open-sse/config/optimizerRules.js";
 import { beginTrace, finishTrace, record as recordTrace } from "open-sse/services/prefilterTrace.js";
 import { getModelLockKey, MODEL_LOCK_ALL } from "open-sse/services/accountFallback.js";
 import * as log from "../utils/logger.js";
 import { hasUsableSiblingAccount } from "./accountSignalScope.js";
 import { rankCandidatesByL2 } from "@/lib/optimizer/l2Ranking.js";
+// 限流预测：复用已归一化的窗口与现有冷却账本，只做前置保护。
+import { evaluateRateLimitPrediction, getRateLimitPredictionStats, markPredictionCooldown } from "@/lib/optimizer/rateLimitPrediction.js";
+import { getRateLimitWindowSnapshot, getRateLimitWindowStoreStatus } from "@/lib/optimizer/rateLimitWindowStore.js";
 // 繁忙度慢变量：记录限流/冷却信号并在成员成功时衰减。
 import { recordModelBusy, recordModelSuccess } from "@/lib/optimizer/modelBusyness.js";
 // 已移除供应商（teleagent/teleai）的残留成员不能成为路由候选。
@@ -406,6 +409,52 @@ function isAccountScopedCooldown(record) {
   return !category || ACCOUNT_SCOPED_COOLDOWN_CATEGORIES.has(category);
 }
 
+// 限流预测前置保护：把预测命中的候选整体后置（软降权，不剔除），
+// 可选复用现有供应商冷却账本写一条模型级短冷却。
+// 不改 busyness 在 L2 中的边界，也不新建冷却账本。
+function applyRateLimitPrediction(models, primary, settings, context) {
+  // 未配置或关闭时不改变任何顺序。
+  const policy = settings?.rateLimitPrediction;
+  if (!policy || policy.enabled === false) return null;
+  // 当前时间由调用方注入，测试可复现。
+  const nowMs = Number.isFinite(context.nowMs) ? context.nowMs : Date.now();
+  // 只读快照，预测本身不写窗口。
+  const evaluation = evaluateRateLimitPrediction(models, {
+    policy,
+    windows: getRateLimitWindowSnapshot(),
+    nowMs,
+  });
+  // 可选短冷却：只写模型级窗口，避免把整个供应商剔除。
+  for (const item of evaluation.cooldowns) {
+    try {
+      recordRuleCooldown(item.model, {
+        cooldownMs: item.cooldownMs,
+        scope: "model",
+        model: item.model,
+        status: 0,
+        category: "predicted_rate_limit",
+        source: "rate_limit_prediction",
+        scopeKind: "account",
+        now: nowMs,
+      });
+      markPredictionCooldown({ model: item.model, exhausted: item.reason === "exhausted", now: nowMs });
+    } catch {
+      // 预测写冷却失败不能影响请求。
+    }
+  }
+  // 记录待验证的软降权由 evaluateRateLimitPrediction 内部完成，这里不再重复登记。
+  // primary 按整体顺序重排，保持成员集合不变。
+  const order = new Map(evaluation.models.map((model, index) => [model, index]));
+  const nextPrimary = [...primary].sort((left, right) => (order.get(left) ?? Number.MAX_SAFE_INTEGER) - (order.get(right) ?? Number.MAX_SAFE_INTEGER));
+  return {
+    models: evaluation.models,
+    primary: nextPrimary,
+    deferred: evaluation.deferred,
+    cooldowns: evaluation.cooldowns,
+    changed: evaluation.changed,
+  };
+}
+
 // 给长期排序结果叠加实时限流冷却；冷却模型会从实际候选中移除，而不是仅扣分。
 function applyCooldown(result, candidates, context, settings, comboAllowed) {
   // 组合需要明确授权，适配器使用独立开关；其他调用不启用候选过滤。
@@ -572,6 +621,21 @@ function applyCooldown(result, candidates, context, settings, comboAllowed) {
     // 仅在排序真正改变顺序时打印一行，避免无变化请求刷屏且不破坏既有摘要契约。
     if (top && l2.changed) log.info("PREFILTER", `req=${traceId} L2 rank pick=${top.model} score=${top.score} terms=${JSON.stringify(top.terms)} changed=${l2.changed}`);
   }
+  // 限流预测前置保护：在 L2 之后、返回之前把预测命中的候选整体后置。
+  // 只在授权过滤的上下文执行，保持直连与未授权组合的既有边界。
+  const prePredictionModels = [...rankedModels];
+  const prediction = rateLimitPolicy.filter
+    ? applyRateLimitPrediction(rankedModels, rankedPrimary, settings, context)
+    : null;
+  if (prediction) {
+    // 使用预测后的顺序；primary 同步重排，成员集合不变。
+    rankedModels = prediction.models;
+    rankedPrimary = prediction.primary;
+    // 只输出一行可解释日志，不打印请求内容。
+    if (prediction.deferred.length) {
+      log.info("PREFILTER", `req=${traceId} prediction deferred=${prediction.deferred.map((item) => `${item.model}:${item.reason}`).join(",")}`);
+    }
+  }
   // 每次发生 L0 额度淘汰时输出一行可解释日志。
   if (quotaExhaustedModels.length > 0 && !quotaFallback) {
     // 日志列出被额度耗尽的候选。
@@ -614,13 +678,30 @@ function applyCooldown(result, candidates, context, settings, comboAllowed) {
     fallbackAllowed: inspection.fallbackAllowed,
     filterEnabled: true,
     l2: l2Diagnostics.length ? { pick: rankedModels[0] || null, terms: l2Diagnostics.slice(0, 5) } : undefined,
+    // 限流预测：只记录模型、原因、剩余次数和距重置时间，字段白名单，不含密钥或正文。
+    prediction: prediction && (prediction.deferred.length || prediction.cooldowns.length || prediction.changed)
+      ? {
+        deferred: prediction.deferred.slice(0, 10).map((item) => ({
+          model: item.model,
+          reason: item.reason,
+          remaining: item.remaining,
+          msToReset: item.msToReset,
+        })),
+        cooldown: prediction.cooldowns.slice(0, 10).map((item) => ({
+          model: item.model,
+          cooldownMs: item.cooldownMs,
+          reason: item.reason,
+        })),
+      }
+      : undefined,
   };
   // 没有任何冷却命中时仍应用 L2 排序，并保持原有 fail-open 语义。
   if (!inspection.cooling.length) {
     recordTrace(traceId, tracePatch);
     finishDecision();
-    // 无冷却场景下 L2 也可能改变顺序，changed/reason 需同步。
-    const l2ChangedNoCooling = rankedModels.some((model, index) => model !== effectiveModels[index]);
+    // 无冷却场景下 L2 也可能改变顺序，changed/reason 需同步；预测重排单独计数。
+    const l2ChangedNoCooling = prePredictionModels.some((model, index) => model !== effectiveModels[index]);
+    const predictionChanged = Boolean(prediction?.changed);
     return {
       ...result,
       models: rankedModels,
@@ -629,10 +710,12 @@ function applyCooldown(result, candidates, context, settings, comboAllowed) {
       l2Ranking: l2Diagnostics,
       // L2 前候选快照供请求层埋点，未执行 L2 时为空数组。
       l2Before,
-      // L2 重排时标记 changed。
-      changed: result.changed === true || l2ChangedNoCooling,
-      // L2 重排且原因为未生效类时改为 l2_ranked。
-      reason: l2ChangedNoCooling && ["disabled", "unchanged", "no_actions"].includes(result.reason) ? "l2_ranked" : result.reason,
+      // L2 重排或预测后置时标记 changed。
+      changed: result.changed === true || l2ChangedNoCooling || predictionChanged,
+      // 原因按实际触发者给出，未生效类原因才改写。
+      reason: (l2ChangedNoCooling || predictionChanged) && ["disabled", "unchanged", "no_actions"].includes(result.reason)
+        ? (l2ChangedNoCooling ? "l2_ranked" : "predicted_rate_limit")
+        : result.reason,
       rateLimitPolicy,
       rateLimit: inspection,
       rateLimitAllCooling: false,
@@ -644,10 +727,11 @@ function applyCooldown(result, candidates, context, settings, comboAllowed) {
   finishDecision();
   // 冷却确实减少了候选时，changed/reason 必须与事实一致，不能再继承 “disabled”。
   const cooldownPruned = effectiveModels.length !== baseModels.length;
-  // 合并冷却与 L2 的变化标记。
-  const l2Changed = rankedModels.some((model, index) => model !== effectiveModels[index]);
-  // 冷却或 L2 触发重排时标记 changed。
-  const downgradedReason = (cooldownPruned || l2Changed) && ["disabled", "unchanged", "no_actions"].includes(result.reason);
+  // 合并冷却、L2 与预测的变化标记；预测只在 L2 之后后置候选。
+  const l2Changed = prePredictionModels.some((model, index) => model !== effectiveModels[index]);
+  const predictionChanged = Boolean(prediction?.changed);
+  // 冷却、L2 或预测触发重排时标记 changed。
+  const downgradedReason = (cooldownPruned || l2Changed || predictionChanged) && ["disabled", "unchanged", "no_actions"].includes(result.reason);
   return {
     ...result,
     models: rankedModels,
@@ -656,8 +740,10 @@ function applyCooldown(result, candidates, context, settings, comboAllowed) {
     l2Ranking: l2Diagnostics,
     // L2 前候选快照供请求层埋点，未执行 L2 时为空数组。
     l2Before,
-    changed: result.changed === true || cooldownPruned || l2Changed,
-    reason: downgradedReason ? (cooldownPruned ? "cooldown_filtered" : "l2_ranked") : result.reason,
+    changed: result.changed === true || cooldownPruned || l2Changed || predictionChanged,
+    reason: downgradedReason
+      ? (cooldownPruned ? "cooldown_filtered" : l2Changed ? "l2_ranked" : "predicted_rate_limit")
+      : result.reason,
     rateLimitPolicy,
     rateLimit: inspection,
     // 只有真的没有剩余候选时才快速失败；同供应商还有可用账号时不算全冷却。
@@ -825,5 +911,7 @@ export function getOptimizerRuntimeStatus() {
     refreshing: !!state.refreshPromise,
     // 规则命中证据：面板用于展示 observe 是否命中，以及每条规则最近一次命中时间。
     ruleHits: Object.values(state.ruleHits || {}),
+    // 限流预测只读计数：命中/避免的 429、误判提前降权，以及窗口存储状态（不含窗口内容）。
+    rateLimitPrediction: { ...getRateLimitPredictionStats(), ...getRateLimitWindowStoreStatus() },
   };
 }
