@@ -721,6 +721,11 @@ export async function handleComboChat({ body, models, handleSingleModel, log, co
   const ruleBlockedProviders = new Set();
   // 前置过滤解释：由 optimizeCandidates 生成并通过策略透传；缺失时所有记录调用都是空操作。
   const traceId = modelRateLimitPolicy?.prefilterTraceId || null;
+  // 定序完成后单独打一条 first_try：PREFILTER 里的 effective 只反映 L2 + 限流预测后的顺序，
+  // router 直选、cache_miss 的 ordered fallback、auto-switch 与 transport breaker 都会在之后重排。
+  // 这条日志与紧接的 `Trying model 1/N` 必然一致，便于把“摘要说先试谁”和“实际先试谁”对齐。
+  // 用 COMBO 标签而不是 PREFILTER：保持“每次请求只打一条 PREFILTER 摘要”的既有契约。
+  if (traceId) log.info("COMBO", `req=${traceId} first_try=${rotatedModels[0] || ""}`);
 
   // 处理 HTTP 200 响应中的业务错误正文/流内错误帧：改写尝试状态、走规则引擎冷却并阻断同供应商。
   const handleInlineBusinessError = ({ modelStr, rawStatus, body, errorText }) => {

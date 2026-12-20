@@ -17,10 +17,11 @@ import {
   recordFirstByteTimeout,
   clearFirstByteStrikes,
   getFirstByteStrikes,
+  hasRecentFirstByteTimeout,
   resetFirstByteStrikes,
 } from "@/sse/services/firstByteBudget.js";
 import { DEFAULT_AUTO_OPTIMIZER, normalizeAutoOptimizer } from "@/lib/db/repos/settingsRepo.js";
-import { clearProviderRateLimit, listProviderRateLimits, recordRuleCooldown } from "open-sse/services/modelRateLimitCooldown.js";
+import { inspectModelRateLimits, clearProviderRateLimit, listProviderRateLimits, recordRuleCooldown } from "open-sse/services/modelRateLimitCooldown.js";
 import { handleComboChat } from "open-sse/services/combo.js";
 
 // 构造测试日志对象。
@@ -228,16 +229,21 @@ describe("首字节超时后的组合 fallback", () => {
 });
 
 // 模拟一次客户端流式请求里的组合降级链路：每个成员先等首字节，超时按策略写冷却并返回 504。
-// old = 线上现状（每次尝试 30s 预算，只写 15s 模型级冷却）；
-// new = 本次改动（非首选 12s 预算 + 同供应商连续超时升级为供应商级递增冷却）。
+// old = 改动前（每次尝试 30s 预算，只写 15s 模型级冷却）；
+// new = 非首选 12s 预算 + 同供应商连续超时升级为供应商级递增冷却；
+// signal = 在 new 的基础上，首尝试也吃“最近 10 分钟超时/未过期 transport 冷却”信号。
 function makeSimulatedSeat(policy, behavior) {
   return async (_body, model, seat = {}) => {
     const provider = model.split("/")[0];
     const attemptIndex = Number(seat.attemptIndex) || 0;
-    // 与 chat.js 相同的预算选择：非首选且非最后一席用更短预算。
+    // 与 chat.js 一致：该模型或同供应商最近超时过（或还有 transport 冷却），首尝试也用 12s。
+    const recentSignal = policy === "signal"
+      && (hasRecentFirstByteTimeout({ provider, model, nowMs: Date.now() })
+        || hasRecentTransportCooldownInTest(model, Date.now()));
+    // 与 chat.js 相同的预算选择：命中信号或非首选且非最后一席用更短预算。
     const budgetMs = policy === "old"
       ? 30000
-      : (attemptIndex > 0 && seat.lastSeat !== true ? 12000 : 30000);
+      : (recentSignal || (attemptIndex > 0 && seat.lastSeat !== true) ? 12000 : 30000);
     const rule = behavior[model] || {};
     // 健康成员按设定延迟返回首字节。
     if (rule.okMs != null) {
@@ -259,7 +265,7 @@ function makeSimulatedSeat(policy, behavior) {
           cooldownMs: 15000, category: "transport", status: 504, scope: "model", scopeKind: "provider",
         });
       } else {
-        const strike = recordFirstByteTimeout(provider, { baseCooldownMs: 15000 });
+        const strike = recordFirstByteTimeout(provider, { baseCooldownMs: 15000, model });
         recordRuleCooldown(model, {
           cooldownMs: strike.modelCooldownMs, category: "transport", status: 504, scope: "model", scopeKind: "provider",
         });
@@ -277,11 +283,20 @@ function makeSimulatedSeat(policy, behavior) {
   };
 }
 
+// 与 chat.js 的 hasRecentTransportCooldown 同义：该模型是否还有未过期的 transport 冷却。
+function hasRecentTransportCooldownInTest(model, nowMs) {
+  const inspection = inspectModelRateLimits([model], { enabled: true, now: nowMs });
+  return (inspection.cooling || []).some((entry) =>
+    entry.lastCategory === "transport" || String(entry.source || "").includes("first_byte"));
+}
+
 // 用假计时器跑完一次模拟请求，返回首个 token 的模拟耗时（毫秒）。
-async function runSimulation({ models, behavior, policy }) {
+// setup 在冷却/记忆清零之后执行，用于预置“上一个请求留下的超时信号”。
+async function runSimulation({ models, behavior, policy, setup }) {
   vi.useFakeTimers();
   clearProviderRateLimit("all");
   resetFirstByteStrikes();
+  if (setup) setup(Date.now());
   const started = Date.now();
   const promise = handleComboChat({
     body: { stream: true, messages: [{ role: "user", content: "hi" }] },
@@ -338,5 +353,55 @@ describe("降级链路首个 token 耗时（改动前 vs 改动后）", () => {
     const record = listProviderRateLimits().find((row) => row.provider === "qoder-cn");
     expect(record.lastScopeKind).toBe("provider");
     expect(record.expiresAt).toBeGreaterThan(Date.now() + 30000);
+  });
+});
+
+describe("首尝试预算吃“最近超时”信号（p1q492 / pnvkbi）", () => {
+  it("pnvkbi：qd 近 10 分钟超时过 → 首尝试 12s + gemini 2s ≈ 14s（改动前 32s）", async () => {
+    const models = ["qd/dmodel", "gemini/gemini-2.5-pro"];
+    const behavior = {
+      "qd/dmodel": { hang: true },
+      "gemini/gemini-2.5-pro": { okMs: 2000 },
+    };
+    // 上一个请求刚在 qd 上首字节超时（模型级冷却已过期，但 10 分钟记忆还在）。
+    const setup = (now) => recordFirstByteTimeout("qd", { model: "qd/dmodel", baseCooldownMs: 15000, nowMs: now - 60000 });
+    const before = await runSimulation({ models, behavior, policy: "old", setup });
+    const after = await runSimulation({ models, behavior, policy: "signal", setup });
+    // 改动前：首尝试固定 30s。
+    expect(before).toBe(32000);
+    // 改动后：首尝试直接用 12s，再叠 gemini 的 2s。
+    expect(after).toBe(14000);
+    expect(after).toBeLessThan(15000);
+  });
+
+  it("p1q492：qd 首尝试 12s，qdc 有未过期 transport 冷却被跳过 → qwc 2s ≈ 14s", async () => {
+    const models = ["qd/dmodel", "qdc/qmodel_latest", "qwc/deepseek-v4-pro"];
+    const behavior = {
+      "qd/dmodel": { hang: true },
+      "qdc/qmodel_latest": { hang: true },
+      "qwc/deepseek-v4-pro": { okMs: 2000 },
+    };
+    // qd 近期超时过（记忆在、模型冷却已过期）；qdc 上一个请求已升级为供应商级 60s 窗口。
+    const setup = (now) => {
+      recordFirstByteTimeout("qd", { model: "qd/dmodel", baseCooldownMs: 15000, nowMs: now - 60000 });
+      recordRuleCooldown("qdc/qmodel_latest", {
+        cooldownMs: 60000, category: "transport", status: 504, scope: "provider", scopeKind: "provider", now: now - 20000,
+      });
+    };
+    const before = await runSimulation({ models, behavior, policy: "old", setup });
+    const after = await runSimulation({ models, behavior, policy: "signal", setup });
+    // 改动前：qd 仍等满 30s（qdc 已冷却跳过）。
+    expect(before).toBe(32000);
+    // 改动后：12s 验证 qd，qdc 整组跳过，qwc 2s 出首字节。
+    expect(after).toBe(14000);
+    expect(after).toBeLessThan(15000);
+  });
+
+  it("没有超时信号的健康模型首尝试仍是 30s（不一刀切）", async () => {
+    const models = ["healthy/h1", "ok/g2"];
+    const behavior = { "healthy/h1": { hang: true }, "ok/g2": { okMs: 2000 } };
+    const elapsed = await runSimulation({ models, behavior, policy: "signal" });
+    // 30s（健康模型完整预算）+ 2s。
+    expect(elapsed).toBe(32000);
   });
 });

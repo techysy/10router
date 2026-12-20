@@ -66,10 +66,17 @@ export function resolveFirstByteBudget(autoOptimizer = null) {
 // 连续首字节超时的进程内计数：key 为规范化供应商 ID。
 // 只用于“同一供应商连续超时”的升级判定，持久化没有意义（重启后从第 1 次重新观测）。
 const STRIKE_STATE_KEY = Symbol.for("10router.firstByteStrikes.v1");
+// 模型级最近首字节超时时间：跨请求保留，用于“该模型刚排队过，首尝试也用短预算”。
+const MODEL_STRIKE_STATE_KEY = Symbol.for("10router.firstByteModelStrikes.v1");
 
 function strikeState() {
   if (!globalThis[STRIKE_STATE_KEY]) globalThis[STRIKE_STATE_KEY] = new Map();
   return globalThis[STRIKE_STATE_KEY];
+}
+
+function modelStrikeState() {
+  if (!globalThis[MODEL_STRIKE_STATE_KEY]) globalThis[MODEL_STRIKE_STATE_KEY] = new Map();
+  return globalThis[MODEL_STRIKE_STATE_KEY];
 }
 
 // 规范化供应商键。
@@ -87,13 +94,16 @@ export function getFirstByteStrikes(provider, options = {}) {
   return Math.max(0, Number(record.strikes) || 0);
 }
 
-/**
- * 记录一次首字节超时并返回本次应写的冷却。
- * - 第 1 次：只做模型级短冷却（15s 基准），不动供应商，避免一次抖动就整组剔除；
- * - 第 2 次起：升级为供应商级冷却 base × 4 × 2^(strikes-2)（60s / 120s / 240s，封顶 300s），
- *   模型级冷却同步按 2^(strikes-1) 递增（30s / 60s / 120s，封顶 300s）。
- * @returns {{ strikes: number, scope: "model"|"provider", modelCooldownMs: number, providerCooldownMs: number }}
- */
+// 最近首字节超时的记忆窗口：10 分钟内同一个模型/供应商超时过，下一次请求的首尝试
+// 也按“可能仍在排队”处理，直接用更短预算（12s），而不是再花 30s 验证一次。
+export const FIRST_BYTE_RECENT_WINDOW_MS = 10 * 60 * 1000;
+
+// 记录一次首字节超时并返回本次应写的冷却。
+// - 第 1 次：只做模型级短冷却（15s 基准），不动供应商，避免一次抖动就整组剔除；
+// - 第 2 次起：升级为供应商级冷却 base × 4 × 2^(strikes-2)（60s / 120s / 240s，封顶 300s），
+//   模型级冷却同步按 2^(strikes-1) 递增（30s / 60s / 120s，封顶 300s）。
+// 同时记录模型级“最近超时”时间，供下一次请求的首尝试预算判定使用。
+// @returns {{ strikes: number, scope: "model"|"provider", modelCooldownMs: number, providerCooldownMs: number }}
 export function recordFirstByteTimeout(provider, options = {}) {
   const key = strikeKey(provider);
   const baseMs = Math.max(1000, Number(options.baseCooldownMs) || DEFAULT_FIRST_BYTE_COOLDOWN_SECONDS * 1000);
@@ -103,6 +113,9 @@ export function recordFirstByteTimeout(provider, options = {}) {
   const continuous = previous && nowMs - previous.at <= FIRST_BYTE_STRIKE_WINDOW_MS;
   const strikes = continuous ? previous.strikes + 1 : 1;
   state.set(key, { strikes, at: nowMs });
+  // 模型级最近超时时间：同名模型跨请求复用，用于首尝试短预算。
+  const modelKey = strikeKey(options.model);
+  if (modelKey) modelStrikeState().set(modelKey, { at: nowMs });
   // 模型级冷却随连续次数翻倍。
   const modelCooldownMs = Math.min(FIRST_BYTE_MAX_PROVIDER_COOLDOWN_MS, baseMs * 2 ** (strikes - 1));
   // 第 2 次起才升级到供应商级。
@@ -112,22 +125,35 @@ export function recordFirstByteTimeout(provider, options = {}) {
   return { strikes, scope: providerCooldownMs > 0 ? "provider" : "model", modelCooldownMs, providerCooldownMs };
 }
 
-// 上游真正回了字节（任何 HTTP 状态）就清空连续计数：供应商已经不在排队态。
-export function clearFirstByteStrikes(provider) {
-  const key = strikeKey(provider);
-  if (key) strikeState().delete(key);
+// 该模型或同供应商是否在窗口内发生过首字节超时（跨请求的记忆）。
+export function hasRecentFirstByteTimeout({ provider = "", model = "", nowMs = Date.now(), windowMs = FIRST_BYTE_RECENT_WINDOW_MS } = {}) {
+  const providerRecord = strikeState().get(strikeKey(provider));
+  if (providerRecord && nowMs - providerRecord.at <= windowMs) return true;
+  const modelRecord = modelStrikeState().get(strikeKey(model));
+  return Boolean(modelRecord && nowMs - modelRecord.at <= windowMs);
 }
 
-// 测试用：清空全部连续计数。
+// 上游真正回了字节（任何 HTTP 状态）就清空连续计数：供应商已经不在排队态。
+// 传 model 时只清该模型的最近超时记忆，同供应商其它超时过的模型仍然保留信号。
+export function clearFirstByteStrikes(provider, model = "") {
+  const key = strikeKey(provider);
+  if (key) strikeState().delete(key);
+  const modelKey = strikeKey(model);
+  if (modelKey) modelStrikeState().delete(modelKey);
+}
+
+// 测试用：清空全部连续计数与最近超时记忆。
 export function resetFirstByteStrikes() {
   strikeState().clear();
+  modelStrikeState().clear();
 }
+
 
 // 等待 task 的首字节：先完成者胜出，超时返回 timedOut 标记。
 // task 之后的 rejection 会被这里的 settled 包装吸收，不会变成 unhandledRejection。
 export async function waitForFirstByte(task, options = {}) {
-  // 预算同样夹取，避免调用方传入异常值。
-  const timeoutMs = clampFirstByteTimeoutMs(options.timeoutMs);
+  // 预算同样夹取，避免调用方传入异常值；下界放到 1s，兼容更短的非首选预算（3s 起）。
+  const timeoutMs = clampNumber(options.timeoutMs, DEFAULT_FIRST_BYTE_TIMEOUT_MS, 1000, MAX_FIRST_BYTE_TIMEOUT_MS);
   // 记录开始时间，用于日志中的等待时长。
   const startedAt = Date.now();
   // 超时标记，区分“任务恰好返回同样结构”的情况。

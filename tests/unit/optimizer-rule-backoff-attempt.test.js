@@ -35,8 +35,8 @@ function cooldownSeries(category, status, text, times = 3) {
 }
 
 describe("规则路径指数退避 attempt", () => {
-  it("quota_exhausted 无 Retry-After 时 60s→120s→240s", () => {
-    expect(cooldownSeries("quota_exhausted", 402, "quota exceeded")).toEqual([60_000, 120_000, 240_000]);
+  it("quota_exhausted 无 Retry-After 时 6h→12h→24h（额度不会在分钟级恢复）", () => {
+    expect(cooldownSeries("quota_exhausted", 402, "quota exceeded")).toEqual([21_600_000, 43_200_000, 86_400_000]);
   });
 
   it("transport 无 Retry-After 时 15s→30s→60s", () => {
@@ -52,12 +52,13 @@ describe("规则路径指数退避 attempt", () => {
   });
 
   it("成功恢复后连续失败次数清零，退避回到 base", () => {
-    expect(cooldownSeries("quota_exhausted", 402, "quota exceeded")).toEqual([60_000, 120_000, 240_000]);
-    // 推进到冷却结束后记录一次成功，清零连续失败次数。
-    recordModelRateLimitSuccess("p/a", { now: NOW + 10 * 60_000 });
+    expect(cooldownSeries("quota_exhausted", 402, "quota exceeded")).toEqual([21_600_000, 43_200_000, 86_400_000]);
+    // 推进到最后一次冷却（6h+12h+24h 累计约 42h）结束后记录一次成功，清零连续失败次数。
+    const afterCooldown = NOW + 50 * 60 * 60 * 1000;
+    recordModelRateLimitSuccess("p/a", { now: afterCooldown });
     const next = evaluateRoutingError({
-      provider: "p", model: "p/a", status: 402, rawText: "quota exceeded", nowMs: NOW + 10 * 60_000 + 1,
+      provider: "p", model: "p/a", status: 402, rawText: "quota exceeded", nowMs: afterCooldown + 1,
     }, runtimeFor("quota_exhausted", 402));
-    expect(next.decision.cooldownMs).toBe(60_000);
+    expect(next.decision.cooldownMs).toBe(21_600_000);
   });
 });
