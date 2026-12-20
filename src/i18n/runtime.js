@@ -43,7 +43,7 @@ function loadOptimizerTranslations(locale) {
     optimizerTranslationMap = {};
     return Promise.resolve();
   }
-  return fetch(`/i18n/optimizer/${locale}.json`)
+  return fetch(`/i18n/optimizer/${locale}.json`, { cache: "no-store" })
     .then((response) => {
       // 404 或其他失败都按空词典处理，不影响全局翻译。
       if (!response.ok) return {};
