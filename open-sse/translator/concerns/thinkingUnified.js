@@ -127,6 +127,68 @@ function openAIThinkingDisplay(body) {
 
 const NATIVE_ONLY_FORMATS = new Set(["gemini-level", "gemini-budget", "claude-budget", "claude-adaptive", "kiro"]);
 
+// Dialects whose ONLY thinking output is the OpenAI-style `reasoning_effort`
+// field (no thinking block of their own). On a native Anthropic Messages target
+// that field is not part of the wire (#224), so those dialects have to be
+// rewritten into Anthropic's own shape. Dialects that already emit a
+// thinking block Anthropic understands are left alone.
+const EFFORT_ONLY_DIALECTS = new Set(["openai", "deepseek", "kimi", "step", "tokenrouter"]);
+
+// Anthropic Messages wire: the floor Anthropic documents for budget_tokens and
+// the default budget an "auto" request falls back to (the same 8192 the
+// claude-budget branch uses).
+const ANTHROPIC_MIN_THINKING_BUDGET = 1024;
+const ANTHROPIC_DEFAULT_THINKING_BUDGET = 8192;
+
+/**
+ * Does this provider's Anthropic Messages transport speak NATIVE Anthropic
+ * thinking (thinking:{type,budget_tokens}) and reject the OpenAI-style
+ * `reasoning_effort`?
+ *
+ * opencode-go's /v1/messages is such a target: it answers 400
+ * "reasoning_effort: requires a native Anthropic Messages target" (#224) when a
+ * request carries that field. The official DeepSeek Anthropic endpoint is the
+ * opposite case — it tolerates `reasoning_effort` today, so it keeps the old
+ * wire. The flag therefore lives per transport in the registry (config-driven,
+ * like the transport-level thinkingFormat), not hardcoded per provider here.
+ */
+function usesNativeAnthropicThinking(provider, targetFormat) {
+  if (targetFormat !== FORMATS.CLAUDE || !provider) return false;
+  const transport = PROVIDERS[provider]?.transports?.find((t) => t.format === targetFormat);
+  return transport?.nativeAnthropicThinking === true;
+}
+
+/**
+ * Express the thinking intent in Anthropic's own budget shape.
+ *
+ * Anthropic requires 1024 ≤ budget_tokens < max_tokens (strictly). The level
+ * table tops out at 128000 while a thinking request usually carries
+ * max_tokens 4096 — clamp the budget to the room left for it instead of
+ * letting upstream 400 on the pair.
+ */
+function applyAnthropicBudgetThinking(body, cfg, caps, display) {
+  // An explicit client thinking.budget_tokens arrives as a numeric budget
+  // (mode "budget"); a level maps through the shared level→budget table;
+  // "auto" has no number of its own and takes the default budget.
+  const raw = toBudget(cfg, caps.thinkingRange);
+  let budget = Number.isFinite(raw) && raw > 0 ? raw : ANTHROPIC_DEFAULT_THINKING_BUDGET;
+  const requested = Number(body.max_tokens);
+  if (Number.isFinite(requested) && requested > 0) {
+    if (requested <= ANTHROPIC_MIN_THINKING_BUDGET) {
+      // No room for a legal budget next to the answer: drop the thinking field
+      // rather than ship an illegal pair (upstream would 400).
+      delete body.thinking;
+      return;
+    }
+    budget = Math.max(ANTHROPIC_MIN_THINKING_BUDGET, Math.min(budget, requested - ANTHROPIC_MIN_THINKING_BUDGET));
+  }
+  body.thinking = {
+    type: "enabled",
+    budget_tokens: budget,
+    ...(display ? { display } : {}),
+  };
+}
+
 // Resolve thinking format: provider override > capability > derive(targetFormat).
 function resolveFormat(targetFormat, model, provider) {
   if (targetFormat === "commandcode") return "commandcode";
@@ -257,6 +319,15 @@ function applyFormat(fmt, body, cfg, caps, supportedLevels, targetFormat = null,
   const canDisable = caps.thinkingCanDisable !== false;
   // Model cannot disable thinking → clamp "none" to minimal effort instead.
   const eff = none && !canDisable ? { mode: "level", level: "minimal" } : cfg;
+  // Native Anthropic Messages target (#224): the OpenAI-style `reasoning_effort`
+  // is not part of the Anthropic wire — opencode-go's /v1/messages answers 400
+  // "reasoning_effort: requires a native Anthropic Messages target" — so the
+  // dialects whose only output is that field write Anthropic's own shape here.
+  if (usesNativeAnthropicThinking(provider, targetFormat) && EFFORT_ONLY_DIALECTS.has(fmt)) {
+    if (none && canDisable) body.thinking = { type: "disabled" };
+    else applyAnthropicBudgetThinking(body, eff, caps, display);
+    return;
+  }
 
   switch (fmt) {
     case "openai": {

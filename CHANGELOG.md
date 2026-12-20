@@ -4,6 +4,12 @@
 
 ## Unreleased（随下一版本发布）
 
+- **四个外部贡献者 issue 的修复（2026-12-20，#221 / #222 / #223 / #224）**：
+  - **桌面版「通过桌面壳更新」的鉴权提示（#221）**：`POST /api/version/shell-update` 在中间件的敏感接口名单里，未登录会话（requireLogin 关闭）一律 401——但页面此前把任何非 2xx 都渲染成「无法通知桌面壳」，把鉴权失败说成通信故障。现在按状态码分三种提示：401 → 「请先登录，再通过桌面壳更新」并给登录入口（`/login?next=/dashboard/profile`），403 → 明说只有桌面版（托盘壳）能接管、其余渠道请去 Releases 页拿安装包，其余失败仍走原来的通用文案。**后端鉴权未放宽**：该接口仍然只认登录会话 / CLI token。
+  - **QuWork 经账号同步导入后恒报「No llm_token」（#222）**：QuWork 的推理凭据是登录时下发、此后不再轮换的 `llm_token`（连接行的 `apiKey`），账号 token 只管续期与积分。transfer 导入端此前既不读载荷里的 `meta` 也只在 `authType` 为 apikey/cookie 时写 `apiKey`，于是同步过来的 QuWork 行推理凭据为空、连接自检立刻判红，且刷新链拿不回 `llm_token`（登录响应之外无处可取）——永远无法自愈。现在导入端对 `quwork` 读取载荷里的 `meta.quworkLlmToken`（也接受顶层 `llmToken` 与原生导出的 `apiKey`）并写入 `apiKey`，落库形状与面板的「粘贴 llm_token」/短信登录两条入口完全一致；导出端也把 `apiKey` 带进 transfer 载荷，自→自重导不再丢推理凭据。
+  - **Qoder 适配器补齐转换产物的思考参数（#223）**：Qoder 适配器此前只转发 `max_tokens`，`enable_thinking` / `thinking_budget` / `temperature` / `stop` / `top_p` 等转换产物全部被丢弃，上游既不知道客户端要的思考预算，也从未收到 `context_length`（长上下文偶发提前 `end_turn`、无工具调用即收尾）。现在按官方客户端字段名转发：`thinking_budget` → `reasoning_budget_tokens`，并带上 `enable_thinking` / `reasoning_effort` / `temperature` / `top_p` / `top_k` / `stop` / `tool_choice` / `preserve_thinking`；`context_length` 取自 `model_config.context_config`（默认档，配置未发布档位则不传）。
+  - **Claude 形状请求不再被注入 OpenAI 风格的 reasoning_effort（#224）**：thinking 归一的 deepseek 分支不区分目标格式，发往原生 Anthropic Messages 端点（opencode-go 的 `/v1/messages`）时仍写 `reasoning_effort`，上游直接 400「reasoning_effort: requires a native Anthropic Messages target」，整条调用失败。现在这类端点在注册表里声明 `nativeAnthropicThinking`，thinking 归一即改用 Anthropic 自己的形状 `thinking:{type:"enabled",budget_tokens:N}`（客户端显式给的 budget 原样保留，档位按既有映射换算，auto 取默认预算，并按 `max_tokens` 夹紧以满足 Anthropic「budget < max_tokens」的硬约束；空间不足时干脆不下发 thinking）；同一渠道的 OpenAI 形状（chat/completions、responses）的 `reasoning_effort` 行为不变，官方 deepseek 的 Anthropic 端点（本就接受该字段）也保持原样。
+
 - **公告弹窗改单列（2026-12-18）**：公告此前在宽屏下用两列网格排版（`grid grid-cols-1 gap-2 lg:grid-cols-2`），每条公告被压成半栏宽——标题频繁折行，正文读起来是一截一截的，日期也被挤到标题边上。现改为**全尺寸单列**（`mx-auto grid w-full max-w-3xl grid-cols-1 gap-2`）：一条公告占满一行，标题 / 日期 / 正文 / 「了解更多」自上而下连成一段阅读；列宽封顶 `max-w-3xl` 并居中，避免正文在宽弹窗里拉成一条长行。`lg:col-span-2` 那条只在双列下才有意义的跨度类一并去掉。改动只涉 `src/shared/components/AnnouncementsModal.js` 的容器类名，公告数据源（`announcements.json`）、未读红点与展示门禁（最新 10 条）均未动。回归测试 `tests/unit/announcements-single-column.test.js`（3 例）钉住「没有多列断点 / 保留可读列宽 / 不留遗留跨度类」。
 
 ## v1.8.8（2026-12-17）

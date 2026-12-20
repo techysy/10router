@@ -2004,6 +2004,8 @@
   "Update via desktop shell": "通过桌面壳更新",
   "Desktop shell notified — confirm the download in its update window (system tray).": "已通知桌面壳——请在弹出的更新窗口中确认下载。",
   "Could not notify the desktop shell. Use the Releases page instead.": "无法通知桌面壳，请改用 Releases 页面下载。",
+  "Please sign in to update via the desktop shell.": "请先登录，再通过桌面壳更新。",
+  "Only the desktop install (tray shell) can take over from here — download the installer from the release page instead.": "只有桌面版（托盘壳）可以接管更新——请改用 Releases 页面下载安装包。",
   "Anyone who can reach this port will be able to manage every provider, key and credential without a password. The dashboard keeps a warning banner while it is off.": "关闭后，任何能访问该端口的人无需密码即可管理全部供应商、密钥与凭据。关闭期间仪表盘会常驻一条警告横幅。",
   "Turn it off": "确认关闭",
   "Credential storage": "凭据存储",

@@ -33,7 +33,12 @@ export default {
   // opencode-go models differ in endpoint support.
   transports: [
     { format: "openai", baseUrl: "https://opencode.ai/zen/go/v1/chat/completions", auth: { combined: true, header: "Authorization", scheme: "bearer" } },
-    { format: "claude", baseUrl: "https://opencode.ai/zen/go/v1/messages", auth: { combined: true, header: "x-api-key", scheme: "raw", anthropicVersion: true } },
+    // /v1/messages is a native Anthropic Messages endpoint: it rejects the
+    // OpenAI-style `reasoning_effort` with 400 "reasoning_effort: requires a
+    // native Anthropic Messages target" (#224). `nativeAnthropicThinking` tells
+    // the thinking normalizer that this endpoint speaks Anthropic's own
+    // thinking shape (thinking:{type:"enabled",budget_tokens:N}).
+    { format: "claude", baseUrl: "https://opencode.ai/zen/go/v1/messages", auth: { combined: true, header: "x-api-key", scheme: "raw", anthropicVersion: true }, nativeAnthropicThinking: true },
     { format: "openai-responses", baseUrl: "https://opencode.ai/zen/go/v1/responses", auth: { combined: true, header: "Authorization", scheme: "bearer" } },
   ],
   // Endpoint support follows the endpoint table in https://opencode.ai/docs/go/.

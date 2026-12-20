@@ -814,6 +814,8 @@
   "Update via desktop shell": "透過桌面殼更新",
   "Desktop shell notified — confirm the download in its update window (system tray).": "已通知桌面殼——請在彈出的更新視窗中確認下載。",
   "Could not notify the desktop shell. Use the Releases page instead.": "無法通知桌面殼，請改用 Releases 頁面下載。",
+  "Please sign in to update via the desktop shell.": "請先登入，再透過桌面殼更新。",
+  "Only the desktop install (tray shell) can take over from here — download the installer from the release page instead.": "只有桌面版（托盤殼）可以接管更新——請改用 Releases 頁面下載安裝包。",
   "Anyone who can reach this port will be able to manage every provider, key and credential without a password. The dashboard keeps a warning banner while it is off.": "關閉後，任何能存取該連接埠的人無需密碼即可管理全部供應商、金鑰與憑證。關閉期間儀表板會常駐一條警告橫幅。",
   "Turn it off": "確認關閉",
   "Credential storage": "憑證儲存",

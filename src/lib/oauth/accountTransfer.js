@@ -71,6 +71,10 @@ export function buildExportAccounts(provider, connections, now = Date.now()) {
       expiresIn: typeof c.expiresIn === "number" ? c.expiresIn : null,
       // Carried verbatim; the import side merges it into the connection row.
       ...(psd ? { providerSpecificData: psd } : {}),
+      // QuWork (#222): the inference bearer (llm_token) lives in `apiKey` on a
+      // native 10R row — without it this function exported only the account
+      // token and a self→self re-import produced a row with no inference key.
+      ...(provider === "quwork" && c.apiKey ? { apiKey: c.apiKey } : {}),
     });
   }
   return accounts;
@@ -179,11 +183,25 @@ export async function importAccounts(provider, accounts) {
       // keep the accessToken-only shape.
       const rowAuthType = String(item.authType || "").toLowerCase();
       const isApiKeyType = rowAuthType === "apikey" || rowAuthType === "cookie";
+      // QuWork (#222): the inference bearer (llm_token) is the connection's
+      // `apiKey`; the account token (accessToken/refreshToken) only renews
+      // points/checkin and QuWork never rotates llm_token, so a row without
+      // apiKey can never self-heal (validate → "No llm_token" forever).
+      // CreditDaddy's transfer envelope carries it in the account's `meta`
+      // (meta.quworkLlmToken); a native 10R export carries it in `apiKey`, and an
+      // explicit top-level `llmToken` is accepted too — write whichever is
+      // present. Same row shape the dashboard's paste-token and SMS-login
+      // routes produce (mapTokens: apiKey = llm_token).
+      const quworkLlmToken =
+        provider === "quwork"
+          ? String(item.llmToken || item.apiKey || item.meta?.quworkLlmToken || "").trim()
+          : "";
+      const apiKey = quworkLlmToken || (isApiKeyType && accessToken ? accessToken : "");
       const payload = {
         provider,
         authType: item.authType || "oauth",
         ...(accessToken ? { accessToken } : {}),
-        ...(isApiKeyType && accessToken ? { apiKey: accessToken } : {}),
+        ...(apiKey ? { apiKey } : {}),
         refreshToken,
         name: nickname || undefined,
         email: item.email || undefined,

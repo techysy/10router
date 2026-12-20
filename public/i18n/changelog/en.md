@@ -4,6 +4,16 @@ User-facing highlights per release. See [CHANGELOG.md](https://github.com/techys
 
 ## Unreleased (ships with next release)
 
+### 🐛 Fixes
+
+- **"Update via desktop shell" now says why it failed**: when the dashboard is not signed in, the update hand-off to the desktop shell is refused — but the page always reported "Could not notify the desktop shell", which looks like the tray never got the message. It now asks you to sign in (with a login link), or explains that only the desktop (tray) install can take the update over and points you at the Releases page otherwise.
+
+- **QuWork accounts synced in no longer fail with "No llm_token"**: a QuWork account pushed to 10Router by account sync always came up red and could not run inference — the sync carried the account token but not QuWork's inference key (llm_token), which is only issued at login and never rotated, so no refresh could recover it. The import now stores the inference key too and the connection is usable right away.
+
+- **Qoder requests now carry the thinking budget and context window**: the Qoder adapter used to forward only the output length, so the thinking budget, thinking switch, temperature and stop words were all dropped — the upstream never learned how long to think, and long conversations could end early. Those parameters are now sent under the official Qoder client field names (including the thinking budget and the selected context window tier).
+
+- **Claude-shaped requests to Claude-compatible endpoints no longer fail with 400**: a Claude request with an explicit thinking tier used to get an OpenAI-style thinking field injected, which some Claude-compatible upstreams reject with 400 and the whole call failed. Such requests now use Claude's own thinking format; OpenAI-shaped requests behave exactly as before.
+
 ### 🎨 UI
 
 - **Announcements now stack in a single column**: the announcements dialog used to lay its cards out in two columns on desktop, squeezing each announcement into half a column — the title wrapped constantly and the body read as a series of narrow strips. Announcements now stack in one column, each taking a full row, with the title, date, body and "Learn more" reading top to bottom as one block; the text column inside the dialog is capped too, so the line length stays comfortable. The number of announcements, the unread dot and the "latest 10 only" rule are unchanged.

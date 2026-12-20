@@ -1085,7 +1085,8 @@
           "header": "x-api-key",
           "scheme": "raw",
           "anthropicVersion": true
-        }
+        },
+        "nativeAnthropicThinking": true
       },
       {
         "format": "openai-responses",

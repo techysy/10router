@@ -187,6 +187,89 @@ function truncate(s, n) {
   return s && s.length > n ? `${s.slice(0, n)}...` : s || "";
 }
 
+const positiveNumber = (v) => {
+  const n = Number(v);
+  return Number.isFinite(n) && n > 0 ? n : undefined;
+};
+
+/**
+ * Rough prompt-size estimate (tokens) for the request body: ~4 chars per token
+ * for latin text, ~1 token per CJK char. Used only to pick a context window
+ * tier, so an approximation is fine — it must never UNDER-estimate (that would
+ * pick a window too small for the prompt).
+ */
+function estimatePromptTokens(body) {
+  let chars = 0;
+  let cjk = 0;
+  const walk = (value) => {
+    if (typeof value === "string") {
+      chars += value.length;
+      for (const ch of value) {
+        const code = ch.codePointAt(0);
+        if ((code >= 0x3000 && code <= 0x9fff) || (code >= 0xf900 && code <= 0xfaff)) cjk += 1;
+      }
+      return;
+    }
+    if (Array.isArray(value)) {
+      for (const item of value) walk(item);
+      return;
+    }
+    if (value && typeof value === "object") {
+      for (const item of Object.values(value)) walk(item);
+    }
+  };
+  walk(body?.messages);
+  walk(body?.tools);
+  walk(body?.system);
+  return Math.ceil(chars / 4) + cjk;
+}
+
+/**
+ * Build the `parameters` block for Qoder's agent_chat_generation payload.
+ *
+ * The official Qoder client sends: max_tokens, temperature, stop, top_p,
+ * top_k, reasoning_effort, enable_thinking, reasoning_budget_tokens,
+ * preserve_thinking, context_length, tool_choice. We only ever forwarded
+ * max_tokens (#223), so the converted request's thinking knobs (qwen dialect's
+ * enable_thinking / thinking_budget, temperature, stop, …) were silently
+ * dropped. Names follow the official client: thinking_budget →
+ * reasoning_budget_tokens.
+ *
+ * `context_length` is the window tier from model_config.context_config. The
+ * official client lets the user pick a tier (200K / 400K / 1M) and sends the
+ * selected one; a request carries no tier of its own, so we pick the smallest
+ * tier that fits the request (prompt estimate + max_tokens) and fall back to
+ * the largest tier when the request outgrows them all. Sending the default
+ * (200K) tier for a 260K-token agent session is what made upstream end the
+ * turn early without any tool call (#223); a config without context_config
+ * publishes no tier and the field stays omitted.
+ */
+function buildQoderParameters({ modelConfig, body, maxTokens }) {
+  const parameters = { max_tokens: maxTokens };
+  const config = modelConfig || {};
+
+  const passThrough = (key) => {
+    if (body[key] !== undefined && body[key] !== null) parameters[key] = body[key];
+  };
+  for (const key of ["temperature", "top_p", "top_k", "stop", "tool_choice", "reasoning_effort", "preserve_thinking"]) {
+    passThrough(key);
+  }
+  if (typeof body.enable_thinking === "boolean") parameters.enable_thinking = body.enable_thinking;
+  const thinkingBudget = positiveNumber(body.thinking_budget) ?? positiveNumber(body.reasoning_budget_tokens);
+  if (thinkingBudget !== undefined) parameters.reasoning_budget_tokens = thinkingBudget;
+
+  const tiers = (Array.isArray(config.context_config) ? config.context_config : [])
+    .map((tier) => positiveNumber(tier?.context_length ?? tier?.contextLength))
+    .filter((n) => n !== undefined)
+    .sort((a, b) => a - b);
+  if (tiers.length) {
+    const needed = estimatePromptTokens(body) + maxTokens;
+    const fit = tiers.find((tier) => tier >= needed);
+    parameters.context_length = fit ?? tiers[tiers.length - 1];
+  }
+  return parameters;
+}
+
 /**
  * Map the OpenAI-style request body into the exact shape Qoder expects.
  */
@@ -227,6 +310,7 @@ async function buildQoderRequestBody({ model, body, credentials, log, proxyOptio
   const psd = credentials.providerSpecificData || {};
   const sessionId = stableHash("qoder-session", psd.userId, qoderKey);
   const recordId = stableChatRecordId(qoderKey, messages, tools, maxTokens);
+  const parameters = buildQoderParameters({ modelConfig, body, maxTokens });
 
   return {
     qoderKey,
@@ -251,7 +335,7 @@ async function buildQoderRequestBody({ model, body, credentials, log, proxyOptio
       system: systemText,
       messages,
       tools: Array.isArray(tools) ? tools : [],
-      parameters: { max_tokens: maxTokens },
+      parameters,
       chat_context: {
         chatPrompt: "",
         imageUrls: null,

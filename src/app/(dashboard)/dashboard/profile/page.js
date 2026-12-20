@@ -495,7 +495,7 @@ export default function ProfilePage() {
   const checkForUpdatesNow = async () => {
     setUpdateCheckStatus({ loading: true, message: "", type: "" });
     setUpdateInfo(null);
-    setShellNotifyStatus({ loading: false, message: "", type: "" });
+    setShellNotifyStatus({ loading: false, message: "", type: "", needsLogin: false });
     try {
       const res = await fetch("/api/version?check=1", { cache: "no-store" });
       const data = res.ok ? await res.json() : null;
@@ -515,6 +515,11 @@ export default function ProfilePage() {
   // Desktop install (tray shell): hand the update over to the shell, which owns
   // the download → SHA256 → install flow. The shell reacts to the marker with
   // its own update window; this page cannot reach Electron directly.
+  // #221: the hand-off endpoint is ALWAYS_PROTECTED (401 for an anonymous
+  // session even though GET /api/version is public) — say so instead of
+  // reporting every non-2xx as "could not notify the desktop shell" (that
+  // text sent people chasing a tray/communication fault). 403 = not a
+  // desktop install, 500 = the marker file could not be written.
   const notifyShellUpdate = async () => {
     setShellNotifyStatus({ loading: true, message: "", type: "" });
     const failMessage = translate("Could not notify the desktop shell. Use the Releases page instead.");
@@ -524,11 +529,15 @@ export default function ProfilePage() {
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ version: updateInfo?.latestVersion || "" }),
       });
-      setShellNotifyStatus(
-        res.ok
-          ? { loading: false, type: "ok", message: translate("Desktop shell notified — confirm the download in its update window (system tray).") }
-          : { loading: false, type: "error", message: failMessage }
-      );
+      if (res.ok) {
+        setShellNotifyStatus({ loading: false, type: "ok", message: translate("Desktop shell notified — confirm the download in its update window (system tray).") });
+      } else if (res.status === 401) {
+        setShellNotifyStatus({ loading: false, type: "error", needsLogin: true, message: translate("Please sign in to update via the desktop shell.") });
+      } else if (res.status === 403) {
+        setShellNotifyStatus({ loading: false, type: "error", message: translate("Only the desktop install (tray shell) can take over from here — download the installer from the release page instead.") });
+      } else {
+        setShellNotifyStatus({ loading: false, type: "error", message: failMessage });
+      }
     } catch {
       setShellNotifyStatus({ loading: false, type: "error", message: failMessage });
     }
@@ -1337,6 +1346,14 @@ export default function ProfilePage() {
                 {shellNotifyStatus.message && (
                   <p className={`text-xs sm:text-sm ${shellNotifyStatus.type === "error" ? "text-red-500" : "text-green-500"}`}>
                     {shellNotifyStatus.message}
+                    {shellNotifyStatus.needsLogin && (
+                      <a
+                        href="/login?next=/dashboard/profile"
+                        className="ml-1 font-medium underline hover:no-underline"
+                      >
+                        {translate("Login")}
+                      </a>
+                    )}
                   </p>
                 )}
               </div>
