@@ -21,6 +21,8 @@ import { AI_PROVIDERS } from "@/shared/constants/providers.js";
 import * as rateHeadroom from "@/sse/services/rateHeadroom.js";
 // 限制画像解析：读取设置里的 limitProfiles，未配置即不设上限。
 import { resolveLimitsForModel } from "@/lib/optimizer/limitProfileStore.js";
+// SWRR 同档位内平滑分配：按速率余量 + 额度余量在 L2 档位内加权挑选，不越过档位边界。
+import { applySwrr as applySwrrWeights } from "@/lib/optimizer/swrrWeights.js";
 
 // 规则引擎模块预加载：高频错误下复用同一个 Promise，避免每次 onResult 都创建新 Promise。
 let ruleEngineModulePromise = null;
@@ -683,6 +685,35 @@ function applyCooldown(result, candidates, context, settings, comboAllowed) {
     l2Diagnostics = l2.diagnostics;
     // 保存 L2 前候选顺序，供请求层埋点。
     l2Before = Array.isArray(l2.before) ? l2.before : [];
+    // SWRR 同档位内平滑分配：按速率余量 + 额度余量在 L2 tier 内加权挑选。
+    // 仅在 L2 已执行（有 diagnostics）、开关未关闭、候选数量 >= 2 时启用。
+    if (settings.swrrEnabled !== false && l2Diagnostics.length >= 2 && rankedModels.length >= 2) {
+      // 构造快照查询函数：rateHeadroom.snapshot 读取实时余量比例。
+      const headroomFn = (model, nowMs) => rateHeadroom.snapshot(model, nowMs);
+      // 调用 SWRR：同档位内加权重排，档位边界不越界，tier 0 保持原序。
+      const swrrResult = applySwrrWeights(rankedModels, l2Diagnostics, {
+        // 组合名作为 SWRR 累积状态的键控维度。
+        comboName: context.comboName,
+        // 当前时间戳。
+        nowMs: context.nowMs,
+        // 复用 L2 已读取的额度信号，不重复查询。
+        quotaSignals,
+        // 注入速率余量快照函数。
+        headroomFn,
+      });
+      // SWRR 改变顺序时同步更新。
+      if (swrrResult && swrrResult.length === rankedModels.length) {
+        // 比较是否改变了顺序。
+        const swrrChanged = swrrResult.some((m, i) => m !== rankedModels[i]);
+        if (swrrChanged) {
+          // 更新候选顺序。
+          rankedModels = swrrResult;
+          // 首选集合同步重排，成员不变只调整顺序。
+          const swrrOrderIndex = new Map(swrrResult.map((model, index) => [model, index]));
+          rankedPrimary = [...primary].sort((left, right) => (swrrOrderIndex.get(left) ?? Number.MAX_SAFE_INTEGER) - (swrrOrderIndex.get(right) ?? Number.MAX_SAFE_INTEGER));
+        }
+      }
+    }
   }
   // 限流预测前置保护：在 L2 之后、返回之前把预测命中的候选整体后置。
   // 只在授权过滤的上下文执行，保持直连与未授权组合的既有边界。
