@@ -542,6 +542,8 @@ function applyCooldown(result, candidates, context, settings, comboAllowed) {
   let rankedPrimary = primary;
   // 记录 L2 评分明细，供 trace 与日志解释。
   let l2Diagnostics = [];
+  // 记录 L2 前的候选快照，供离线对比有/无繁忙度。
+  let l2Before = [];
   // 全冷却兜底时保留原顺序；候选为空时无需排序。
   if (settings.l2RankingEnabled !== false && !inspection.fallbackAllowed && effectiveModels.length > 0) {
     // 触发健康缓存异步刷新（不阻塞本次排序）。
@@ -563,6 +565,8 @@ function applyCooldown(result, candidates, context, settings, comboAllowed) {
     rankedPrimary = [...primary].sort((left, right) => (orderIndex.get(left) ?? Number.MAX_SAFE_INTEGER) - (orderIndex.get(right) ?? Number.MAX_SAFE_INTEGER));
     // 保存评分明细。
     l2Diagnostics = l2.diagnostics;
+    // 保存 L2 前候选顺序，供请求层埋点。
+    l2Before = Array.isArray(l2.before) ? l2.before : [];
     // 每次排序输出一行可解释日志，便于事后验证是否生效。
     const top = l2Diagnostics[0];
     // 仅在排序真正改变顺序时打印一行，避免无变化请求刷屏且不破坏既有摘要契约。
@@ -623,6 +627,8 @@ function applyCooldown(result, candidates, context, settings, comboAllowed) {
       primary: rankedPrimary,
       // L2 评分明细透出给 L3 门控判断分差。
       l2Ranking: l2Diagnostics,
+      // L2 前候选快照供请求层埋点，未执行 L2 时为空数组。
+      l2Before,
       // L2 重排时标记 changed。
       changed: result.changed === true || l2ChangedNoCooling,
       // L2 重排且原因为未生效类时改为 l2_ranked。
@@ -648,6 +654,8 @@ function applyCooldown(result, candidates, context, settings, comboAllowed) {
     primary: rankedPrimary,
     // L2 评分明细透出给 L3 门控判断分差。
     l2Ranking: l2Diagnostics,
+    // L2 前候选快照供请求层埋点，未执行 L2 时为空数组。
+    l2Before,
     changed: result.changed === true || cooldownPruned || l2Changed,
     reason: downgradedReason ? (cooldownPruned ? "cooldown_filtered" : "l2_ranked") : result.reason,
     rateLimitPolicy,
