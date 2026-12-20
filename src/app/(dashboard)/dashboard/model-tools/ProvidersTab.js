@@ -2,6 +2,7 @@
 
 // 供应商与可达性页签：屏蔽供应商选择 + 可达性探针操作栏与模型网格。
 import { useState } from "react";
+import Link from "next/link";
 import CollapsibleCard from "@/shared/components/CollapsibleCard";
 import Badge from "@/shared/components/Badge";
 import Button from "@/shared/components/Button";
@@ -380,12 +381,26 @@ export default function ProvidersTab({
             renderGroupHeader={(provider) => {
               // 读取供应商配额总数。
               const total = providerQuotaTotal(provider);
-              // 有配额时展示徽标。
-              return total != null ? (
-                <span className="rounded-md border border-slate-200 bg-slate-100 px-1.5 py-0.5 tabular-nums text-[11px] text-slate-600 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-300" title={translate("Provider quota total from the quota tracker")}>
-                  {translate("Quota")} {total.toLocaleString()}
+              // 跳转供应商详情页 + 配额徽标容器。
+              return (
+                <span className="inline-flex items-center gap-1.5">
+                  {/* 跳转到供应商详情页 */}
+                  <Link
+                    href={`/dashboard/providers/${provider}`}
+                    className="inline-flex items-center gap-0.5 text-[11px] text-brand-500 hover:underline"
+                    title={translateTemplate("Open provider detail for {provider}", { provider: providerDisplayName(provider) })}
+                  >
+                    <span className="material-symbols-outlined text-[14px]">open_in_new</span>
+                    {translate("Open")}
+                  </Link>
+                  {/* 有配额时展示徽标 */}
+                  {total != null ? (
+                    <span className="rounded-md border border-slate-200 bg-slate-100 px-1.5 py-0.5 tabular-nums text-[11px] text-slate-600 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-300" title={translate("Provider quota total from the quota tracker")}>
+                      {translate("Quota")} {total.toLocaleString()}
+                    </span>
+                  ) : null}
                 </span>
-              ) : null;
+              );
             }}
             renderGroupSelect={(provider, list) => (
               <ProviderTriState
