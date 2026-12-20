@@ -313,5 +313,8 @@
   "Reset sort values for {count} models": "已重設 {count} 個模型的排序值",
   "Provider order saved": "供應商排序已儲存",
   "All sort values reset to defaults": "所有排序值已恢復預設",
-  "Reset all sort values": "重置所有排序值"
+  "Reset all sort values": "重置所有排序值",
+  "Drag provider": "拖曳供應商",
+  "Drag model": "拖曳模型",
+  "Drag group handle to reorder providers; drag card handle to reorder within group": "拖曳組頭把手可重排供應商；拖曳卡片把手可在組內重排"
 }

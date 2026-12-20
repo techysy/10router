@@ -313,5 +313,8 @@
   "Reset sort values for {count} models": "{count} モデルのソート値をリセットしました",
   "Provider order saved": "プロバイダー順を保存しました",
   "All sort values reset to defaults": "すべてのソート値を既定にリセットしました",
-  "Reset all sort values": "すべてのソート値をリセット"
+  "Reset all sort values": "すべてのソート値をリセット",
+  "Drag provider": "プロバイダーをドラッグ",
+  "Drag model": "モデルをドラッグ",
+  "Drag group handle to reorder providers; drag card handle to reorder within group": "グループハンドルをドラッグしてプロバイダー並べ替え；カードハンドルをドラッグしてグループ内並べ替え"
 }

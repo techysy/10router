@@ -673,10 +673,12 @@ function ProviderTriState({ provider, ids, selected, onChange, limit = 0, showCo
 }
 
 // 按供应商分组的紧凑模型网格。
-function GroupedModelGrid({ items, emptyText, renderItem, columns = "sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4", renderGroupHeader, renderGroupSelect, renderGroupActions, sortGroups, selectRight = false, gutter = "gap-1.5" }) {
-  // 记录折叠的供应商集合，缺省全部展开。
-  const [collapsedProviders, setCollapsedProviders] = useState(() => new Set());
+// 当 dndEnabled=true 时，自动委托给 GroupedModelGridDnd（内嵌 @dnd-kit 嵌套 SortableContext），
+// 否则走纯展示逻辑零 overhead。props 完全相同。
+function GroupedModelGrid(props) {
+  // 按 provider 分组 + 排序（与 dndEnabled 无关的公共逻辑）。
   const groups = useMemo(() => {
+    const { items, sortGroups } = props;
     const map = new Map();
     for (const item of items) {
       const provider = item.provider || String(item.id || "").split("/")[0] || "—";
@@ -684,22 +686,40 @@ function GroupedModelGrid({ items, emptyText, renderItem, columns = "sm:grid-col
       map.get(provider).push(item);
     }
     return [...map.entries()].sort(sortGroups || (([left], [right]) => String(left).localeCompare(String(right))));
-  }, [items, sortGroups]);
-  // 切换单个供应商的折叠状态。
-  const toggleGroup = (provider) => {
-    setCollapsedProviders((current) => {
-      const next = new Set(current);
-      if (next.has(provider)) next.delete(provider);
-      else next.add(provider);
-      return next;
-    });
-  };
-  // 分组为空时显示空状态。
-  if (!items.length) {
-    return <div className="rounded-xl border border-dashed border-border px-4 py-6 text-center text-xs text-text-muted">{emptyText}</div>;
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [props.items, props.sortGroups]);
+  if (!props.items.length) {
+    return <div className="rounded-xl border border-dashed border-border px-4 py-6 text-center text-xs text-text-muted">{props.emptyText}</div>;
   }
-  // 全部展开或全部折叠。
-  const setAllCollapsed = (collapse) => setCollapsedProviders(collapse ? new Set(groups.map(([provider]) => provider)) : new Set());
+  // dndEnabled 委托给独立组件以隔离 @dnd-kit hooks（避免跨调用路径条件调用 eslint 报错）。
+  if (props.dndEnabled) return <GroupedModelGridDnd {...props} groups={groups} />;
+  // 非拖拽：直接原地渲染。
+  return <GroupedModelGridPlain {...props} groups={groups} />;
+}
+
+// 公共组头渲染（折叠按钮 + providerDisplayName + 数量）。
+function GroupHeaderInner({ provider, list, collapsed, toggleGroup, renderGroupHeader, renderGroupActions, renderGroupSelect, selectRight }) {
+  return (<>
+    <button type="button" className="flex size-5 shrink-0 items-center justify-center rounded text-text-muted outline-none transition hover:bg-surface-2 hover:text-text-main focus-visible:ring-2 focus-visible:ring-brand-500/40" aria-expanded={!collapsed} aria-label={collapsed ? translate("Expand section") : translate("Collapse section")} title={collapsed ? translate("Expand section") : translate("Collapse section")} onClick={() => toggleGroup(provider)}>
+      <span className={`material-symbols-outlined text-[16px] transition-transform ${collapsed ? "-rotate-90" : ""}`}>expand_more</span>
+    </button>
+    <span className="font-semibold text-text-main">{providerDisplayName(provider)}</span>
+    <span className="rounded bg-surface-3 px-1.5 py-0.5 tabular-nums">{list.filter((item) => !item.disabled).length}{list.some((item) => item.disabled) ? `/${list.length}` : ""}</span>
+    {renderGroupHeader ? renderGroupHeader(provider, list) : null}
+    {renderGroupActions ? renderGroupActions(provider, list) : null}
+    {selectRight ? (<span className="ml-auto inline-flex shrink-0">{renderGroupSelect ? renderGroupSelect(provider, list) : null}</span>) : renderGroupSelect ? renderGroupSelect(provider, list) : null}
+  </>);
+}
+
+// 非拖拽版：零 overhead 的纯渲染。
+function GroupedModelGridPlain({ items, emptyText, renderItem, columns = "sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4", gutter = "gap-1.5", groups }) {
+  const [collapsedProviders, setCollapsedProviders] = useState(() => new Set());
+  const toggleGroup = (provider) => setCollapsedProviders((current) => {
+    const next = new Set(current);
+    if (next.has(provider)) next.delete(provider); else next.add(provider);
+    return next;
+  });
+  const setAllCollapsed = (collapse) => setCollapsedProviders(collapse ? new Set(groups.map(([p]) => p)) : new Set());
   return (
     <div className="space-y-5">
       {groups.length > 1 ? (
@@ -714,25 +734,7 @@ function GroupedModelGrid({ items, emptyText, renderItem, columns = "sm:grid-col
         return (
           <div key={provider} data-provider-group={provider}>
             <div className="mb-2 flex items-center gap-2 border-b-2 border-border pb-1.5 text-xs text-text-muted">
-              <button
-                type="button"
-                className="flex size-5 shrink-0 items-center justify-center rounded text-text-muted outline-none transition hover:bg-surface-2 hover:text-text-main focus-visible:ring-2 focus-visible:ring-brand-500/40"
-                aria-expanded={!collapsed}
-                aria-label={collapsed ? translate("Expand section") : translate("Collapse section")}
-                title={collapsed ? translate("Expand section") : translate("Collapse section")}
-                onClick={() => toggleGroup(provider)}
-              >
-                <span className={`material-symbols-outlined text-[16px] transition-transform ${collapsed ? "-rotate-90" : ""}`}>expand_more</span>
-              </button>
-              <span className="font-semibold text-text-main">{providerDisplayName(provider)}</span>
-              <span className="rounded bg-surface-3 px-1.5 py-0.5 tabular-nums">
-                {list.filter((item) => !item.disabled).length}{list.some((item) => item.disabled) ? `/${list.length}` : ""}
-              </span>
-              {renderGroupHeader ? renderGroupHeader(provider, list) : null}
-              {renderGroupActions ? renderGroupActions(provider, list) : null}
-              {selectRight ? (
-                <span className="ml-auto inline-flex shrink-0">{renderGroupSelect ? renderGroupSelect(provider, list) : null}</span>
-              ) : renderGroupSelect ? renderGroupSelect(provider, list) : null}
+              <GroupHeaderInner provider={provider} list={list} collapsed={collapsed} toggleGroup={toggleGroup} />
             </div>
             {collapsed ? null : (
               <div className={`grid grid-cols-1 ${gutter} ${columns}`}>
@@ -743,6 +745,115 @@ function GroupedModelGrid({ items, emptyText, renderItem, columns = "sm:grid-col
         );
       })}
     </div>
+  );
+}
+
+// 开启拖拽版：外层 DndContext + 组间 SortableContext + 每组内层 SortableContext。
+// 所有 @dnd-kit hooks 都在此组件里，eslint 能正确识别顺序稳定。
+function GroupedModelGridDnd({ items, emptyText, renderItem, columns = "sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4", gutter = "gap-1.5", renderGroupHeader, renderGroupSelect, renderGroupActions, selectRight = false, groups, getDndItemKey, onReorderGroup, onReorderItems }) {
+  const [collapsedProviders, setCollapsedProviders] = useState(() => new Set());
+  const toggleGroup = (provider) => setCollapsedProviders((current) => {
+    const next = new Set(current);
+    if (next.has(provider)) next.delete(provider); else next.add(provider);
+    return next;
+  });
+  const setAllCollapsed = (collapse) => setCollapsedProviders(collapse ? new Set(groups.map(([p]) => p)) : new Set());
+
+  const sensors = useSensors(
+    useSensor(PointerSensor, { activationConstraint: { distance: 6 } }),
+    useSensor(KeyboardSensor, { coordinateGetter: sortableKeyboardCoordinates }),
+  );
+  const getItemDndKey = getDndItemKey || ((item) => item.id != null ? String(item.id) : (item.model != null ? String(item.model) : String(item)));
+
+  // 组间可拖拽的供应商组头行：把手在最左侧，不吞折叠按钮/组头点击。
+  function SortableGroupRow({ provider, list, index, collapsed, toggleGroupLocal }) {
+    const { attributes, listeners, setActivatorNodeRef, transform, transition, isDragging } = useSortable({ id: `provider:${provider}`, data: { type: "provider", provider, index } });
+    const style = { transform: CSS.Transform.toString(transform), transition, opacity: isDragging ? 0.6 : undefined };
+    return (
+      <div style={style} className="mb-2 flex items-center gap-2 border-b-2 border-border pb-1.5 text-xs text-text-muted">
+        <span
+          ref={setActivatorNodeRef}
+          {...attributes}
+          {...listeners}
+          role="button"
+          tabIndex={0}
+          aria-label={`${translate("Drag provider")} ${providerDisplayName(provider)}`}
+          className="flex size-5 shrink-0 cursor-grab items-center justify-center rounded text-text-muted hover:text-text-main active:cursor-grabbing"
+        >
+          <span className="material-symbols-outlined text-[16px]">drag_indicator</span>
+        </span>
+        <GroupHeaderInner provider={provider} list={list} collapsed={collapsed} toggleGroup={toggleGroupLocal} />
+      </div>
+    );
+  }
+
+  // 组内可拖拽卡片：把手绝对定位左上角，hover 显示。
+  function SortableCard({ item, index }) {
+    const key = getItemDndKey(item);
+    const { attributes, listeners, setActivatorNodeRef, transform, transition, isDragging } = useSortable({ id: `model:${key}`, data: { type: "model", item, index, provider: item.provider || String(item.id).split("/")[0] } });
+    const style = { transform: CSS.Transform.toString(transform), transition, opacity: isDragging ? 0.75 : undefined };
+    return (
+      <div style={style} className="relative group">
+        <span
+          ref={setActivatorNodeRef}
+          {...attributes}
+          {...listeners}
+          role="button"
+          tabIndex={0}
+          aria-label={`${translate("Drag model")} ${key}`}
+          className="pointer-events-none absolute left-1 top-1 z-10 flex size-4 cursor-grab items-center justify-center rounded bg-surface/80 text-text-muted opacity-0 transition hover:opacity-100 active:cursor-grabbing group-hover:pointer-events-auto group-hover:opacity-100"
+        >
+          <span className="material-symbols-outlined text-[12px]">drag_indicator</span>
+        </span>
+        {renderItem(item)}
+      </div>
+    );
+  }
+
+  const providerDndIds = groups.map(([provider]) => `provider:${provider}`);
+  const handleDragEnd = (event) => {
+    const { active, over } = event;
+    if (!over || active.id === over.id) return;
+    const activeIsProvider = String(active.id).startsWith("provider:");
+    const overIsProvider = String(over.id).startsWith("provider:");
+    if (activeIsProvider && overIsProvider && onReorderGroup) {
+      // provider:xxx → xxx；data.current.index 由 active 携带（useSortable data）。
+      onReorderGroup({ provider: String(active.id).slice(9), fromIndex: active.data.current?.index ?? -1, toIndex: over.data.current?.index ?? -1 });
+      return;
+    }
+    if (!activeIsProvider && !overIsProvider && onReorderItems) {
+      onReorderItems({ provider: active.data.current?.provider || active.data.current?.item?.provider || "", fromIndex: active.data.current?.index ?? -1, toIndex: over.data.current?.index ?? -1 });
+    }
+  };
+
+  return (
+    <DndContext sensors={sensors} collisionDetection={closestCorners} onDragEnd={handleDragEnd}>
+      <div className="space-y-5">
+        <div className="mb-1 flex items-center gap-2 text-[11px] text-text-muted">
+          <span>↕ {translate("Drag group handle to reorder providers; drag card handle to reorder within group")}</span>
+          {groups.length > 1 ? (<><span className="text-border">|</span><button type="button" className="text-brand-500 hover:underline" onClick={() => setAllCollapsed(true)}>{translate("Collapse all")}</button><span className="text-border">|</span><button type="button" className="text-brand-500 hover:underline" onClick={() => setAllCollapsed(false)}>{translate("Expand all")}</button></>) : null}
+        </div>
+        <SortableContext items={providerDndIds} strategy={verticalListSortingStrategy}>
+          {groups.map(([provider, list], groupIdx) => {
+            const collapsed = collapsedProviders.has(provider);
+            const modelDndIds = list.map((item) => `model:${getItemDndKey(item)}`);
+            return (
+              <div key={provider} data-provider-group={provider}>
+                {/* @dnd-kit data.current.index 不自动携带，用 index={groupIdx} 手动注入到 data 里；SortableGroupRow 通过 useSortable 的 data prop 覆盖。 */}
+                <SortableGroupRow provider={provider} list={list} collapsed={collapsed} toggleGroupLocal={toggleGroup} index={groupIdx} />
+                {collapsed ? null : (
+                  <SortableContext items={modelDndIds} strategy={rectSortingStrategy}>
+                    <div className={`grid grid-cols-1 ${gutter} ${columns}`}>
+                      {list.map((item, idx) => (<SortableCard key={getItemDndKey(item)} item={item} index={idx} />))}
+                    </div>
+                  </SortableContext>
+                )}
+              </div>
+            );
+          })}
+        </SortableContext>
+      </div>
+    </DndContext>
   );
 }
 
@@ -938,7 +1049,10 @@ export default function ModelToolsClient() {
   const [nameManuallyEdited, setNameManuallyEdited] = useState(false);
   const [preview, setPreview] = useState(null);
   const [previewRequest, setPreviewRequest] = useState(null);
+  // 组合预览的临时草稿态排序值（组内），不 PATCH 持久化到 settings。
   const [previewSortValues, setPreviewSortValues] = useState({});
+  // 组合预览的临时草稿态供应商排序（组间），不 PATCH 持久化到 settings。
+  const [previewProviderOrder, setPreviewProviderOrder] = useState({});
   const [candidateSort, setCandidateSort] = useState({ key: "score", direction: "asc" });
   const [comboQuery, setComboQuery] = useState("");
   // 日志状态。
@@ -1364,8 +1478,8 @@ export default function ModelToolsClient() {
   const previewReasonsSorted = useMemo(() => {
     // sortCandidateReasons 已用 previewSortValues 做组内排序（临时草稿态）。
     const sortedInner = sortCandidateReasons(preview?.reasons || [], candidateSort.key, candidateSort.direction, {}, previewSortValues);
-    // 外层按 providerOrder 做组间排序（持久化配置）。
-    const providerOrder = settings?.providerOrder || {};
+    // 外层按 providerOrder 做组间排序——优先 previewProviderOrder（临时草稿态），未配置时 fallback settings.providerOrder。
+    const providerOrder = { ...(settings?.providerOrder || {}), ...previewProviderOrder };
     const groups = new Map();
     for (const reason of sortedInner) {
       const p = reason.provider || String(reason.model || "").split("/")[0] || "—";
@@ -1385,7 +1499,7 @@ export default function ModelToolsClient() {
     const result = [];
     for (const p of providers) result.push(...groups.get(p));
     return result;
-  }, [preview?.reasons, candidateSort, previewSortValues, settings?.providerOrder]);
+  }, [preview?.reasons, candidateSort, previewSortValues, previewProviderOrder, settings?.providerOrder]);
   const previewSortValueMap = useMemo(() => {
     const map = {};
     for (const reason of preview?.reasons || []) {
@@ -1827,6 +1941,42 @@ export default function ModelToolsClient() {
       .catch((error) => notify("error", error.message, translate("Save failed")))
       .finally(() => setBusy(""));
   };
+
+  // 组间拖拽后持久化：按 sortedProbeCards 当前 provider 顺序重建 providerOrder，把拖拽的 provider 从 fromIndex 移到 toIndex，步长 10。
+  const handleProbeReorderGroup = useCallback(({ fromIndex, toIndex }) => {
+    const currentMap = settings?.providerOrder && typeof settings.providerOrder === "object" ? settings.providerOrder : {};
+    // 用 groups 构建当前 provider 有序列表——GroupedModelGrid 内部 groups 是 sortGroups 后的数组，
+    // 这里我们直接用 sortedProbeCards + sortGroupsByProviderOrder 推导，保持单源。
+    const allProviders = orderedProviderKeys(sortedProbeCards, currentMap);
+    if (fromIndex < 0 || fromIndex >= allProviders.length || toIndex < 0 || toIndex >= allProviders.length) return;
+    const moved = arrayMove(allProviders, fromIndex, toIndex);
+    const nextMap = { ...currentMap };
+    moved.forEach((provider, idx) => { nextMap[provider] = idx * 10; });
+    // 未在列表里的 provider 保持原值不动（它们可能被过滤掉了或不在当前页）。
+    updateProviderOrderBatch(nextMap);
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [settings?.providerOrder, sortedProbeCards]);
+
+  // 组内拖拽后持久化：拿到该 provider 的当前有序列表（从 sortedProbeCards filter），arrayMove 后重建 modelSortValues 步长 10。
+  const handleProbeReorderItems = useCallback(({ provider, fromIndex, toIndex }) => {
+    const currentMap = settings?.modelSortValues && typeof settings.modelSortValues === "object" ? settings.modelSortValues : {};
+    const providerItems = sortedProbeCards.filter((m) => (m.provider || String(m.id).split("/")[0]) === provider);
+    if (fromIndex < 0 || fromIndex >= providerItems.length || toIndex < 0 || toIndex >= providerItems.length) return;
+    const moved = arrayMove(providerItems, fromIndex, toIndex);
+    const nextMap = { ...currentMap };
+    moved.forEach((item, idx) => { nextMap[item.id] = idx * 10; });
+    setBusy("sortValue");
+    request("/api/model-tools", { method: "PATCH", body: JSON.stringify({ autoOptimizer: { modelSortValues: nextMap } }) })
+      .then((payload) => {
+        setSettings((current) => ({ ...current, modelSortValues: payload.settings.modelSortValues }));
+        setSavedSettings((current) => ({ ...current, modelSortValues: payload.settings.modelSortValues }));
+        notify("success", translate("Sort value saved"));
+        return load({ silent: true });
+      })
+      .catch((error) => notify("error", error.message, translate("Save failed")))
+      .finally(() => setBusy(""));
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [settings?.modelSortValues, sortedProbeCards]);
 
   // 适配器草稿读写。
   const capacityDraft = settings?.capacityAdapter || {};
@@ -2398,6 +2548,9 @@ export default function ModelToolsClient() {
               columns="sm:grid-cols-2 lg:grid-cols-4"
               gutter="gap-3"
               sortGroups={sortGroupsByProviderOrder}
+              dndEnabled={Boolean(sortedProbeCards.length)}
+              onReorderGroup={handleProbeReorderGroup}
+              onReorderItems={handleProbeReorderItems}
               renderGroupHeader={(provider) => {
                 const total = providerQuotaTotal(provider);
                 return total != null ? (
@@ -2834,6 +2987,25 @@ export default function ModelToolsClient() {
                   }))}
                   emptyText={translate("No models match the current tier; adjust the tier or candidate scope.")}
                   sortGroups={sortPreviewGroups}
+                  dndEnabled={Boolean(previewReasonsSorted.length)}
+                  onReorderGroup={({ fromIndex, toIndex }) => {
+                    // 组间拖拽：只改本地 previewProviderOrder state，不 PATCH settings（临时草稿态）。
+                    const allProviders = orderedProviderKeys(previewReasonsSorted.map((r) => ({ id: r.model, provider: r.provider || String(r.model).split("/")[0] })), { ...(settings?.providerOrder || {}), ...previewProviderOrder });
+                    if (fromIndex < 0 || fromIndex >= allProviders.length || toIndex < 0 || toIndex >= allProviders.length) return;
+                    const moved = arrayMove(allProviders, fromIndex, toIndex);
+                    const nextMap = { ...previewProviderOrder };
+                    moved.forEach((provider, idx) => { nextMap[provider] = idx * 10; });
+                    setPreviewProviderOrder(nextMap);
+                  }}
+                  onReorderItems={({ provider, fromIndex, toIndex }) => {
+                    // 组内拖拽：只改本地 previewSortValues state，不 PATCH settings（临时草稿态）。
+                    const providerItems = previewReasonsSorted.filter((r) => (r.provider || String(r.model).split("/")[0]) === provider);
+                    if (fromIndex < 0 || fromIndex >= providerItems.length || toIndex < 0 || toIndex >= providerItems.length) return;
+                    const moved = arrayMove(providerItems, fromIndex, toIndex);
+                    const nextMap = { ...previewSortValues };
+                    moved.forEach((reason, idx) => { nextMap[reason.model] = idx * 10; });
+                    setPreviewSortValues(nextMap);
+                  }}
                   renderGroupSelect={(provider, list) => (
                     <ProviderTriState
                       provider={provider}
@@ -3167,6 +3339,34 @@ function AdapterDefaultsPanel({ capability, models, selected, onChange, onEditSc
         items={sortModelsByProviderAndSortValue(filtered, settings?.providerOrder || {}, settings?.modelSortValues || {})}
         emptyText={candidates.length ? translate("No candidates match this capability.") : emptyText}
         sortGroups={sortGroupsByProviderOrder}
+        dndEnabled={Boolean(filtered.length)}
+        onReorderGroup={({ fromIndex, toIndex }) => {
+          const currentMap = settings?.providerOrder && typeof settings.providerOrder === "object" ? settings.providerOrder : {};
+          const allProviders = orderedProviderKeys(filtered, currentMap);
+          if (fromIndex < 0 || fromIndex >= allProviders.length || toIndex < 0 || toIndex >= allProviders.length) return;
+          const moved = arrayMove(allProviders, fromIndex, toIndex);
+          const nextMap = { ...currentMap };
+          moved.forEach((provider, idx) => { nextMap[provider] = idx * 10; });
+          updateProviderOrderBatch(nextMap);
+        }}
+        onReorderItems={({ provider, fromIndex, toIndex }) => {
+          const currentMap = settings?.modelSortValues && typeof settings.modelSortValues === "object" ? settings.modelSortValues : {};
+          const providerItems = filtered.filter((m) => (m.provider || String(m.id).split("/")[0]) === provider);
+          if (fromIndex < 0 || fromIndex >= providerItems.length || toIndex < 0 || toIndex >= providerItems.length) return;
+          const moved = arrayMove(providerItems, fromIndex, toIndex);
+          const nextMap = { ...currentMap };
+          moved.forEach((item, idx) => { nextMap[item.id] = idx * 10; });
+          setBusy("sortValue");
+          request("/api/model-tools", { method: "PATCH", body: JSON.stringify({ autoOptimizer: { modelSortValues: nextMap } }) })
+            .then((payload) => {
+              setSettings((current) => ({ ...current, modelSortValues: payload.settings.modelSortValues }));
+              setSavedSettings((current) => ({ ...current, modelSortValues: payload.settings.modelSortValues }));
+              notify("success", translate("Sort value saved"));
+              return load({ silent: true });
+            })
+            .catch((error) => notify("error", error.message, translate("Save failed")))
+            .finally(() => setBusy(""));
+        }}
         renderGroupHeader={(provider) => {
           const total = providerQuotaTotal?.(provider);
           return total != null ? (
