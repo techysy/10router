@@ -21,6 +21,10 @@ export const CATEGORY_COOLDOWN_DEFAULTS = Object.freeze({
   burst_rate_limit: Object.freeze({ baseSeconds: 8, retryAfterMaxSeconds: 15, maxSeconds: 30, backoffMultiplier: 2 }),
   // 模型不存在/下线：配置态问题，长冷却（6 小时起，封顶 24 小时）。
   model_missing: Object.freeze({ baseSeconds: 21600, retryAfterMaxSeconds: 86400, maxSeconds: 86400, backoffMultiplier: 2 }),
+  // 模型被上游暂停/下线：配置态但有界，10 分钟起、封顶 1 小时即可重探。
+  model_unavailable: Object.freeze({ baseSeconds: 600, retryAfterMaxSeconds: 3600, maxSeconds: 3600, backoffMultiplier: 2 }),
+  // 上游明确“该模型没有可用供应商”：与上同类，模型级有界避让，绝不按额度长冷却。
+  unsupported_model: Object.freeze({ baseSeconds: 900, retryAfterMaxSeconds: 3600, maxSeconds: 3600, backoffMultiplier: 2 }),
   // 瞬时 404：网关/路径临时不可达，短冷却。
   transient_not_found: Object.freeze({ baseSeconds: 60, retryAfterMaxSeconds: 300, maxSeconds: 300, backoffMultiplier: 2 }),
   // 授权/权限失败：封顶 24h（401/403 等，优先按上游 Retry-After）。
@@ -87,10 +91,16 @@ const BLOCKING_ACTIONS = new Set(["cooldown", "avoid", "exclude", "excludeAll", 
 
 // 自动分类器识别出的错误类别：命中通用规则时允许覆盖其类别以获得正确冷却时长。
 // 加入 queue/404 分类，避免历史长冷却规则把排队限流或瞬时 404 压成长时间剔除。
-const AUTO_OVERRIDE_CATEGORIES = new Set(["account_disabled", "quota_exhausted", "no_credentials", "queue", "model_missing", "transient_not_found", "burst_rate_limit"]);
+const AUTO_OVERRIDE_CATEGORIES = new Set(["account_disabled", "quota_exhausted", "no_credentials", "queue", "model_missing", "model_unavailable", "unsupported_model", "transient_not_found", "burst_rate_limit"]);
 
-// 400 请求级错误允许保持冷却的持久化类别（其余 400 一律只观察不冷却）。
-const PERSISTENT_400_CATEGORIES = new Set(["account_disabled", "quota_exhausted", "no_credentials", "model_missing"]);
+// 400 请求级错误允许保持冷却的持久化类别：只保留模型配置类，额度/账号类一律只观察。
+const PERSISTENT_400_CATEGORIES = new Set(["model_missing", "model_unavailable", "unsupported_model"]);
+
+// 模型级错误类别：作用域固定到单个模型，绝不因 400/404 点名错误锁住同供应商其他模型。
+const MODEL_SCOPED_CATEGORIES = new Set(["model_missing", "model_unavailable", "unsupported_model"]);
+
+// 400 请求级错误的冷却硬上限（1 小时）：无论规则 TTL 或 avoid 默认值多长，都收敛到有界时长。
+export const MAX_400_BLOCK_MS = 60 * 60 * 1000;
 
 // 避让/排除/暂停类动作的默认冷却上限（24 小时）。
 const AVOID_DEFAULT_TTL_MS = OPTIMIZER_RULE_TTL.avoidDefaultMs;
@@ -166,41 +176,50 @@ export function evaluateRoutingError(input = {}, runtime = null) {
       : getProviderConsecutiveFails(input.model);
     // 命中规则时计算动作决策。
     if (rule) {
-      // 动作与类别；模型不存在的观察类规则升级为长冷却。
+      // 动作与类别；模型不存在/不可用的观察类规则升级为冷却。
       let action = rule.action || rule.type || "observe";
-      // 模型不存在属于配置态错误，需要阻止继续撞 404。
-      if (action === "observe" && auto && auto.category === "model_missing") action = "cooldown";
-      // 400 请求级错误（上下文超限/参数错误等）不做长冷却，除非自动分类识别出持久化类别。
-      if (action === "cooldown" && normalized.status === 400 && !(auto && PERSISTENT_400_CATEGORIES.has(auto.category))) action = "observe";
-      // 通用 429 模板可能把账号停用/额度耗尽等错误归到短限流，自动分类更具体时用其类别计算冷却。
-      const category = action === "cooldown" && auto && AUTO_OVERRIDE_CATEGORIES.has(auto.category) ? auto.category : (rule.category || "unknown");
+      // 模型配置态错误（不存在/被暂停/无可用供应商）需要阻止继续撞同一模型。
+      if (action === "observe" && auto && MODEL_SCOPED_CATEGORIES.has(auto.category)) action = "cooldown";
+      // 通用模板可能把配置态/账号类错误归到限流等类别，自动分类更具体时以它为准。
+      const category = BLOCKING_ACTIONS.has(action) && auto && AUTO_OVERRIDE_CATEGORIES.has(auto.category)
+        ? auto.category
+        : (rule.category || "unknown");
+      // 400 请求级错误（参数错误/上下文超限等）一律不做额度或账号级长冷却：
+      // 只有模型配置类保留有界避让，其余降级为只观察。
+      if (BLOCKING_ACTIONS.has(action) && normalized.status === 400 && !PERSISTENT_400_CATEGORIES.has(category)) action = "observe";
       // 基础决策结构。
       decision = { action, category, ruleId: rule.ruleId ?? rule.id ?? null, reason: action === "observe" && rule.action !== "observe" ? "request_scoped_400" : "rule_matched", confidence: Number(rule.confidence) || 0, source: "rule" };
-      // cooldown 动作按类别封顶与上游信号计算时长。
-      if (action === "cooldown") {
-        // 读取覆盖或默认冷却配置。
-        const config = resolveCooldownConfig(runtime, rule, normalized, category);
-        // 计算冷却时长。
-        const computed = computeCooldownMs({ category, extracted: normalized.extracted, config, attempt, nowMs });
-        // 写入决策。
-        decision.cooldownMs = computed.cooldownMs;
-        decision.reason = computed.reason;
-        // 由引擎层统一判定作用域：错误文本/响应体点名候选模型时只冷却该模型。
+      // 冷却/避让类统一判定作用域：错误文本/响应体点名候选模型时只冷却该模型；
+      // 模型配置类即使没有点名也固定到当前模型，避免误伤同供应商其他模型。
+      if (BLOCKING_ACTIONS.has(action)) {
+        // 提取统一错误文本并反查被点名的候选模型。
         const errorText = extractErrorText(input.body, input.rawText ?? input.rawLine ?? "");
-        // 在候选集内反查被点名的模型。
         const extractedModel = extractModelFromError(errorText, input.body, candidates);
-        // 点名命中时降级为模型级冷却。
-        cooldownScope = extractedModel ? "model" : "provider";
+        // 模型配置类固定为模型级作用域。
+        const targetModel = extractedModel || (MODEL_SCOPED_CATEGORIES.has(category) ? (input.model || null) : null);
+        // 点名命中时降级为模型级冷却，否则保持供应商级。
+        cooldownScope = targetModel ? "model" : "provider";
         // 记录目标模型，未命中时为 null。
-        cooldownModel = extractedModel;
-        // 决策上暴露作用域，便于日志与测试验证。
+        cooldownModel = targetModel;
+        // 决策上暴露作用域与目标模型，便于日志、组合阻断与测试验证。
         decision.scope = cooldownScope;
-        // 决策上暴露点名模型。
-        decision.model = extractedModel;
-      } else if (BLOCKING_ACTIONS.has(action)) {
-        // 避让/排除/暂停类：按规则剩余 TTL 驱动供应商级冷却。
-        decision.cooldownMs = computeRuleBlockMs(rule, nowMs);
-        decision.reason = `${action}_rule`;
+        decision.model = cooldownModel;
+        // cooldown 动作按类别封顶与上游信号计算时长。
+        if (action === "cooldown") {
+          // 读取覆盖或默认冷却配置。
+          const config = resolveCooldownConfig(runtime, rule, normalized, category);
+          // 计算冷却时长。
+          const computed = computeCooldownMs({ category, extracted: normalized.extracted, config, attempt, nowMs });
+          // 写入决策。
+          decision.cooldownMs = computed.cooldownMs;
+          decision.reason = computed.reason;
+        } else {
+          // 避让/排除/暂停类：按规则剩余 TTL 计算。
+          decision.cooldownMs = computeRuleBlockMs(rule, nowMs);
+          decision.reason = `${action}_rule`;
+        }
+        // 400 请求级错误不得把供应商/账号锁超过 1 小时（62788s 这类误触发长的收敛点）。
+        if (normalized.status === 400) decision.cooldownMs = Math.min(decision.cooldownMs, MAX_400_BLOCK_MS);
       }
       // 有冷却时长且能识别模型时写入冷却，规则路径与 429 路径共用同一 scope 判定。
       if (decision.cooldownMs > 0 && input.model) {
@@ -221,41 +240,64 @@ export function evaluateRoutingError(input = {}, runtime = null) {
     } else {
       // 规则模板未命中：用内置分类器做 fallback，兜底处理持久化错误。
       const fallback = auto;
+      // 分类器可能给出 cooldown 或 avoid（确定性模板的有界避让）。
+      const fallbackAction = fallback?.action === "avoid" ? "avoid" : fallback?.action === "cooldown" ? "cooldown" : null;
       // 分类器返回有效动作时，直接写入冷却（不走规则存储）。
-      if (fallback && fallback.action === "cooldown" && input.model) {
-        // 分类 → 配置 → 时长，复用规则路径的同一套管道。
-        const config = getDefaultCooldownConfig(fallback.category);
-        const computed = computeCooldownMs({ category: fallback.category, extracted: normalized.extracted, config, attempt, nowMs });
-        // 统一判定作用域：文本点名候选模型时只冷却该模型，否则回退供应商级。
-        const errorText = extractErrorText(input.body, input.rawText ?? input.rawLine ?? "");
-        const extractedModel = extractModelFromError(errorText, input.body, candidates);
-        const scope = extractedModel ? "model" : "provider";
-        // 写入冷却，标记来源为 auto_classifier。
-        cooldown = recordRuleCooldown(input.model, {
-          cooldownMs: computed.cooldownMs,
-          category: fallback.category,
-          status: normalized.status,
-          now: nowMs,
-          source: "auto_classifier",
-          // 自动分类没有 ruleId 字段。
-          scopeKind: scopeKindForCategory(fallback.category),
-          scope,
-          model: extractedModel || undefined,
-        });
-        // 组装决策结构（rule=null 但 decision 有值，宿主能识别这是自动分类兜底）。
-        decision = {
-          action: "cooldown",
-          category: fallback.category,
-          ruleId: null,
-          reason: fallback.reason,
-          confidence: 0.9,
-          cooldownMs: computed.cooldownMs,
-          scope,
-          model: extractedModel,
-          // 新入口用 source 区分决策来源；autoClassified 保留给旧调用方。
-          source: "auto",
-          autoClassified: true,
-        };
+      if (fallbackAction && input.model) {
+        // 400 请求级错误：额度/账号类一律只观察，避免一次参数错误把账号锁进长冷却。
+        if (normalized.status === 400 && ACCOUNT_SCOPED_ERROR_CATEGORIES.includes(fallback.category)) {
+          decision = {
+            action: "observe",
+            category: fallback.category,
+            ruleId: null,
+            reason: "request_scoped_400",
+            confidence: 0.9,
+            source: "auto",
+            autoClassified: true,
+          };
+        } else {
+          // 分类 → 配置 → 时长，复用规则路径的同一套管道。
+          const config = getDefaultCooldownConfig(fallback.category);
+          const computed = computeCooldownMs({ category: fallback.category, extracted: normalized.extracted, config, attempt, nowMs });
+          // 确定性模板给出的有界 TTL 优先：avoid 不再落到 24h 默认值，超时类按配置时长。
+          const templateMs = Number(fallback.ttlMs) > 0 ? Math.round(Number(fallback.ttlMs)) : 0;
+          let cooldownMs = templateMs > 0
+            ? templateMs
+            : (fallbackAction === "avoid" ? MAX_400_BLOCK_MS : computed.cooldownMs);
+          // 400 请求级错误统一收敛到 1 小时以内。
+          if (normalized.status === 400) cooldownMs = Math.min(cooldownMs, MAX_400_BLOCK_MS);
+          // 统一判定作用域：文本点名候选模型时只冷却该模型；模板声明 model 时固定到当前模型。
+          const errorText = extractErrorText(input.body, input.rawText ?? input.rawLine ?? "");
+          const extractedModel = extractModelFromError(errorText, input.body, candidates);
+          const targetModel = extractedModel || (fallback.scope === "model" ? input.model : null);
+          const scope = targetModel ? "model" : "provider";
+          // 写入冷却，标记来源为 auto_classifier；首字节超时保留独立来源便于排查。
+          cooldown = recordRuleCooldown(input.model, {
+            cooldownMs,
+            category: fallback.category,
+            status: normalized.status,
+            now: nowMs,
+            source: fallback.reason === "auto:first_byte_timeout" ? "first_byte_timeout" : "auto_classifier",
+            // 自动分类没有 ruleId 字段。
+            scopeKind: scopeKindForCategory(fallback.category),
+            scope,
+            model: targetModel || undefined,
+          });
+          // 组装决策结构（rule=null 但 decision 有值，宿主能识别这是自动分类兜底）。
+          decision = {
+            action: fallbackAction,
+            category: fallback.category,
+            ruleId: null,
+            reason: fallback.reason,
+            confidence: 0.9,
+            cooldownMs,
+            scope,
+            model: targetModel,
+            // 新入口用 source 区分决策来源；autoClassified 保留给旧调用方。
+            source: "auto",
+            autoClassified: true,
+          };
+        }
       }
     }
     // 组装结果。matched=true 表示规则模板命中；autoClassified 兜底时 matched 仍为 false，

@@ -27,7 +27,9 @@ import { maybeCompactChatBody } from "../services/autoCompact.js";
 import { optimizeCandidates, readAccountLocks } from "../services/optimizerRuntime.js";
 import { readProviderQuotaSignals } from "@/lib/optimizer/providerQuotaSignals.js";
 import { evaluateL3Gate } from "@/lib/optimizer/l3Gate.js";
-import { buildRateLimitCoolingResponse } from "open-sse/services/modelRateLimitCooldown.js";
+import { buildRateLimitCoolingResponse, recordRuleCooldown } from "open-sse/services/modelRateLimitCooldown.js";
+// 首字节预算：单次尝试等待上游响应头超时后中止并继续 fallback。
+import { resolveFirstByteBudget, waitForFirstByte } from "@/sse/services/firstByteBudget.js";
 import { isVerifiedOptimizerRequest } from "@/sse/services/optimizerInternal.js";
 import { getOptimizerRequestCapability } from "@/lib/optimizer/requestCapability.js";
 import { selectRouterCandidates } from "@/lib/optimizer/routerBusynessPolicy.js";
@@ -792,7 +794,10 @@ async function handleSingleModelChat(body, modelStr, clientRawRequest = null, re
     // Use shared chatCore
     const chatSettings = await getSettings();
     const providerThinking = (chatSettings.providerThinking || {})[provider] || null;
-    const result = await handleChatCore({
+    // 首字节预算：上游排队会长时间不回响应头（实测 qd 63s / qdc 61s），
+    // 超时中止该次尝试、记模型级短冷却并继续 fallback，避免耗尽整个请求预算。
+    const firstByteBudget = resolveFirstByteBudget(chatSettings.autoOptimizer);
+    const chatPromise = handleChatCore({
       body: { ...body, model: `${provider}/${model}` },
       modelInfo: { provider, model },
       credentials: refreshedCredentials,
@@ -858,6 +863,34 @@ async function handleSingleModelChat(body, modelStr, clientRawRequest = null, re
         if (hadBlock) await invalidateQuotaCache(provider);
       }
     });
+
+    // 只在客户端流式请求上启用首字节预算：非流式响应在 chatCore 内部要等完整正文，
+    // 按首字节口径截断会误伤正常的长回答；非流式仍由执行器自身的连接超时兜底。
+    let result;
+    if (body?.stream === true) {
+      const firstByte = await waitForFirstByte(chatPromise, { timeoutMs: firstByteBudget.timeoutMs });
+      if (firstByte.timedOut) {
+        // 日志：尝试模型、实际等待时长、超时值与冷却时长。
+        log.warn("CHAT", `first byte timeout · model=${provider}/${model} waited=${firstByte.waitedMs}ms budget=${firstByte.timeoutMs}ms cooldown=${firstByteBudget.cooldownMs}ms`);
+        // 传输类、模型级短冷却：只跳过该模型，不锁供应商、不按额度耗尽处理，后续 fallback 继续。
+        recordRuleCooldown(`${provider}/${model}`, {
+          cooldownMs: firstByteBudget.cooldownMs,
+          category: "transport",
+          status: HTTP_STATUS.GATEWAY_TIMEOUT,
+          now: Date.now(),
+          source: "first_byte_timeout",
+          scope: "model",
+          scopeKind: "provider",
+        });
+        return errorResponse(
+          HTTP_STATUS.GATEWAY_TIMEOUT,
+          `first_byte_timeout: ${provider}/${model} 未在 ${firstByte.timeoutMs}ms 内返回首字节（已等待 ${firstByte.waitedMs}ms），已中止该次尝试并继续降级。`,
+        );
+      }
+      result = firstByte.response;
+    } else {
+      result = await chatPromise;
+    }
 
     if (result.success) {
       // 成功 200 也携带限流窗口信号（Retry-After、anthropic-ratelimit-*、账号额度）：

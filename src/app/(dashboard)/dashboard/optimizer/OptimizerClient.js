@@ -1302,6 +1302,41 @@ export default function OptimizerClient() {
                   description={translate("Fail-open: an all-cooling request still goes upstream. Turn off to return 429 immediately with zero upstream calls.")}
                 />
               </div>
+              {/* 首字节预算：单次尝试等待上游响应头的上限，超时中止并继续 fallback。 */}
+              <div className="rounded-xl border border-border-subtle p-3">
+                <div className="mb-2 text-xs font-medium text-text-muted">{translate("First-byte timeout")}</div>
+                <div className="grid gap-2 sm:grid-cols-2">
+                  <label className="flex items-center justify-between gap-2 text-xs text-text-main">
+                    <span>{translate("Timeout (ms)")}</span>
+                    <input
+                      type="number"
+                      min={5000}
+                      max={120000}
+                      step={1000}
+                      value={settings.firstByteTimeoutMs ?? 30000}
+                      onChange={(event) => updateSetting("firstByteTimeoutMs", Number(event.target.value))}
+                      className={`${inputClassName} h-8 w-24 text-xs`}
+                      aria-label={translate("First-byte timeout in milliseconds")}
+                    />
+                  </label>
+                  <label className="flex items-center justify-between gap-2 text-xs text-text-main">
+                    <span>{translate("Cooldown (s)")}</span>
+                    <input
+                      type="number"
+                      min={5}
+                      max={300}
+                      step={1}
+                      value={settings.firstByteTimeoutCooldownSeconds ?? 15}
+                      onChange={(event) => updateSetting("firstByteTimeoutCooldownSeconds", Number(event.target.value))}
+                      className={`${inputClassName} h-8 w-24 text-xs`}
+                      aria-label={translate("First-byte timeout cooldown in seconds")}
+                    />
+                  </label>
+                </div>
+                <p className="mt-1.5 text-[11px] text-text-muted">
+                  {translate("A single attempt that receives no upstream response header within the timeout is aborted, cooled down at model scope, and the combo moves to the next candidate. Range: 5000–120000 ms / 5–300 s.")}
+                </p>
+              </div>
               {/* 实时冷却状态列表：活跃冷却显示在上，历史记录折叠在空态提示里。 */}
               <div className="rounded-xl border border-border-subtle p-3">
                 <div className="mb-2 flex items-center justify-between">

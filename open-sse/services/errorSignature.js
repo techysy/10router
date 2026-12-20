@@ -371,6 +371,14 @@ export function normalizeErrorSignature(input = {}) {
   return { signature, providerCanonical, status: statusCode, normalizedText, rawText, extracted };
 }
 
+// 确定性模板的有界避让时长：400 配置态错误绝不能落进 avoid 的 24h 默认值。
+// 上游明确“没有可用供应商”属于模型与渠道配置不匹配，15 分钟后重探即可。
+export const AUTO_UNSUPPORTED_MODEL_AVOID_TTL_MS = 15 * 60 * 1000;
+// 上游“已暂停使用 / paused until further notice”：模型级不可用，30 分钟后再探。
+export const AUTO_MODEL_UNAVAILABLE_AVOID_TTL_MS = 30 * 60 * 1000;
+// 首字节超时（B 项）的模型级短冷却默认值，与 settings 的 firstByteTimeoutCooldownSeconds 默认 15s 对齐。
+export const AUTO_FIRST_BYTE_TIMEOUT_COOLDOWN_MS = 15 * 1000;
+
 // 内置错误分类器：当规则模板未命中时，按 status + errorText 自动判断类别与动作。
 // 不依赖宿主层规则存储，纯引擎侧的持久化错误兜底。
 export function autoClassifyError({ status, errorText = "", body = null } = {}) {
@@ -378,6 +386,21 @@ export function autoClassifyError({ status, errorText = "", body = null } = {}) 
   if (!status) return null;
   // 统一处理 body 和 errorText，合并后转小写便于匹配。
   const combined = `${extractErrorText(body, errorText)} ${typeof body === "string" ? body : ""}`.toLowerCase();
+  // 确定性模板（中英文）优先于额度/账号类判断：这几种文案此前会被误判成 quota_exhausted 或
+  // unknown 后交给 AI 分类（15.5s / 3204 tokens 的实例），且长冷却会误伤同供应商其他模型。
+  // 上游明确“该模型没有可用供应商”（ZhipuAI 实测 400）：模型配置不匹配，模型级有界避让。
+  if (/has\s+no\s+provider\s+supported|no\s+provider\s+supported|没有(?:可用的?)?供应商|无可用供应商/i.test(combined)) {
+    return { category: "unsupported_model", action: "avoid", reason: "auto:unsupported_model", ttlMs: AUTO_UNSUPPORTED_MODEL_AVOID_TTL_MS, scope: "model" };
+  }
+  // 模型被上游暂停/下线（“已暂停使用 … 恢复时间另行通知” / “paused until further notice”）。
+  // 是模型可用性问题而非额度耗尽：不能按额度触发长冷却，也不应把同供应商其他模型一起锁住。
+  if (/已暂停使用|暂停使用[，,、]?\s*恢复时间|paused\s+until\s+further\s+notice|\bis\s+paused\b/i.test(combined)) {
+    return { category: "model_unavailable", action: "avoid", reason: "auto:model_unavailable", ttlMs: AUTO_MODEL_UNAVAILABLE_AVOID_TTL_MS, scope: "model" };
+  }
+  // 首字节超时（B 项）：属于传输类，但只影响本次模型尝试；模型级短冷却后继续 fallback。
+  if (/first[_ ]byte[_ ]timeout|first\s+byte\s+timeout/i.test(combined)) {
+    return { category: "transport", action: "cooldown", reason: "auto:first_byte_timeout", ttlMs: AUTO_FIRST_BYTE_TIMEOUT_COOLDOWN_MS, scope: "model" };
+  }
   // 账号被永久/长期停用/封禁（非暂时限流）：封顶 24h。
   // 包含 LobsterAI "账号暂时无法使用相关服务"、小浣熊 "检测到异常调用/非官方客户端"。
   if (/账号.*无法使用|账号.*停用|账号.*封禁|永久.*停用|永久.*ban|permanent.*(?:ban|disable|deactivate)|account.*(?:disabled|suspended|blocked|banned)|非官方客户端|异常调用.*限制|账号.*临时.*限制/.test(combined)) {

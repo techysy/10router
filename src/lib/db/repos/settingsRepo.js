@@ -38,6 +38,11 @@ export const DEFAULT_AUTO_OPTIMIZER = {
   rateLimitBackoffMultiplier: 2,
   // 全冷却时的语义：默认恢复原候选照常请求（fail-open），显式设为 false 才返回 429 且零上游调用。
   rateLimitAllowAllCoolingFallback: ALL_COOLING_FALLBACK_DEFAULT,
+  // 首字节预算：单次尝试等待上游响应头（首字节）的上限，超时中止该次尝试并继续 fallback。
+  // 默认 30s，可在 5s~120s 之间调整；首字节到达即清除计时，不影响后续流式。
+  firstByteTimeoutMs: 30000,
+  // 首字节超时后的模型级短冷却（秒），默认 15s，可在 5s~300s 之间调整。
+  firstByteTimeoutCooldownSeconds: 15,
   probeBatchSize: 3,
   probeMaxModelsPerRun: 12,
   probeTimeoutMs: 90000,
@@ -353,6 +358,10 @@ export function normalizeAutoOptimizer(raw) {
   normalized.rateLimitMaxSeconds = Math.max(normalized.rateLimitMaxSeconds, normalized.rateLimitBaseSeconds);
   // 退避倍数限制为 1 到 4，避免连续限流后时间失控。
   normalized.rateLimitBackoffMultiplier = normalizeBoundedNumber(input.rateLimitBackoffMultiplier, normalized.rateLimitBackoffMultiplier, 1, 4);
+  // 首字节超时：5 秒到 120 秒，非法值回退默认 30 秒。
+  normalized.firstByteTimeoutMs = normalizeBoundedNumber(input.firstByteTimeoutMs, normalized.firstByteTimeoutMs, 5000, 120000);
+  // 首字节超时后的模型级短冷却：5 到 300 秒，非法值回退默认 15 秒。
+  normalized.firstByteTimeoutCooldownSeconds = normalizeBoundedNumber(input.firstByteTimeoutCooldownSeconds, normalized.firstByteTimeoutCooldownSeconds, 5, 300);
   // P1/P2 新增布尔开关：仅接受严格布尔值。
   for (const key of ["modelScopeCooldownEnabled", "l2RankingEnabled", "l2QuotaWeightingEnabled", "l3MarginGateEnabled"]) {
     // 输入明确为布尔值时覆盖默认。
