@@ -27,6 +27,10 @@ import Tooltip from "@/shared/components/Tooltip";
 import { useNotificationStore } from "@/store/notificationStore";
 // 智能路由专用日志视图：只展示路由决策，不复用官方控制台日志组件。
 import OptimizerLogView from "@/app/(dashboard)/dashboard/optimizer/OptimizerLogView";
+// 冷却池实时视图：独立组件展示当前 channelBlocks。
+import CooldownPoolView from "@/app/(dashboard)/dashboard/optimizer/CooldownPoolView";
+// 轮换日志视图：只过滤 COMBO-ROTATION 前缀的控制台日志。
+import OptimizerRotationLogView from "@/app/(dashboard)/dashboard/optimizer/OptimizerRotationLogView";
 // 规则引擎面板：作为智能路由下的一个页签，不再单独占一页。
 import RuleEngineClient from "@/app/(dashboard)/dashboard/optimizer/rules/RuleEngineClient";
 // 分析模型选择器：可选具体模型或文本组合，组合保存时展开为候选链。
@@ -275,6 +279,10 @@ const TABS = [
   { value: "general", label: "General Settings", icon: "tune" },
   // 规则引擎合并为同级页签：规则列表和分析记录各占一个页签。
   { value: "engine", label: "Rule Engine", icon: "account_tree" },
+  // 冷却池实时视图：哪些供应商/模型处于临时不可用状态。
+  { value: "cooldown", label: "Cooldown Pool", icon: "severe_cold" },
+  // 轮换日志：组合在轮次之间切换成员的记录。
+  { value: "rotation", label: "Rotation Logs", icon: "sync_alt" },
   { value: "logs", label: "Console Logs", icon: "terminal" },
 ];
 
@@ -387,6 +395,8 @@ export default function OptimizerClient() {
   const [rotation, setRotation] = useState(null);
   // 最近一次保存的组合轮换策略。
   const [savedRotation, setSavedRotation] = useState(null);
+  // 供应商级临时冷却池，由 GET /api/optimizer 返回（{ providerId: { until, lastAt, strikes, durationMs, escalated } }）。
+  const [channelBlocks, setChannelBlocks] = useState({});
   // 首次加载状态。
   const [loading, setLoading] = useState(true);
   // 当前忙碌操作标识，避免同一操作重复提交。
@@ -484,6 +494,8 @@ export default function OptimizerClient() {
         // 写入草稿与保存基线。
         setRotation((current) => current ?? normalizedRotation);
         setSavedRotation((current) => current ?? normalizedRotation);
+        // 更新冷却池视图数据。
+        setChannelBlocks(payload.channelBlocks || {});
         return payload;
       })
       .catch((error) => {
@@ -1328,6 +1340,16 @@ export default function OptimizerClient() {
 
       {activeTab === "engine" ? (
         <RuleEngineClient initialTraceId={engineTraceId} />
+      ) : null}
+
+      {/* 冷却池实时视图：每 5 秒自动刷新一次，展示当前所有供应商级临时冷却 */}
+      {activeTab === "cooldown" ? (
+        <CooldownPoolView channelBlocks={channelBlocks} onRefresh={load} translate={translate} translateTemplate={translateTemplate} />
+      ) : null}
+
+      {/* 轮换日志：复用控制台 SSE，只过滤 COMBO-ROTATION 前缀 */}
+      {activeTab === "rotation" ? (
+        <OptimizerRotationLogView />
       ) : null}
 
       {dirty ? (
