@@ -263,6 +263,21 @@ describe("optimizer panel", () => {
     expect(container.textContent).toContain("展开详情");
   });
 
+  it("授权组合使用紧凑圆角标签，不再固定三列", async () => {
+    const data = baseData();
+    data.combos = [
+      { id: "c1", name: "daily", models: ["p/a"], kind: "llm" },
+      { id: "c2", name: "complex", models: ["p/b"], kind: "llm" },
+    ];
+    await renderPanel(data);
+    const tag = [...container.querySelectorAll("label")].find((label) => label.textContent.includes("daily"));
+    expect(tag).toBeTruthy();
+    // 标签按内容自适应宽度，使用和分析候选链一致的圆角胶囊样式。
+    expect(tag.className).toContain("rounded-full");
+    expect(tag.className).not.toContain("grid");
+    expect(tag.className).toContain("h-7");
+  });
+
   it("勾选超过单批上限时分批提交，不静默截断", () => {
     // 201 个模型超过同步单批 200 的上限，应拆成 200 + 1 两批。
     const models = Array.from({ length: 201 }, (_, index) => `p/m${index}`);
