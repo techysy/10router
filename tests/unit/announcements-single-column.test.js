@@ -28,11 +28,16 @@ describe("announcements dialog renders one column", () => {
     expect(src).toMatch(/grid[^"']*grid-cols-1/);
   });
 
-  it("keeps the body text at a readable width instead of stretching it", () => {
+  it("fills the dialog instead of leaving dead space on both sides", () => {
     const src = read(MODAL);
-    // A full-width single column would put one very long line of body text in
-    // a wide dialog; the column is capped and centred instead.
-    expect(src).toMatch(/mx-auto[^"']*max-w-/);
+    // The cards are as wide as the dialog's own content area. A max-width cap
+    // plus mx-auto here only produced empty margins inside a dialog that is
+    // already width-limited by Modal's `size="full"` (max-w-4xl).
+    const container = src.match(/<div className="([^"]*grid[^"]*)">/);
+    expect(container).toBeTruthy();
+    expect(container[1]).not.toMatch(/max-w-/);
+    expect(container[1]).not.toMatch(/mx-auto/);
+    expect(container[1]).toMatch(/\bw-full\b/);
   });
 
   it("drops the grid span that only existed for the two-column layout", () => {

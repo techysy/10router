@@ -220,12 +220,14 @@ export default function AnnouncementsModal({ isOpen, onClose }) {
     const shown = items.slice(0, MAX_DISPLAY_ITEMS);
     const hidden = items.length - shown.length;
     return (
-      // Single column on every screen size: the two-column grid split each
-      // announcement into a narrow half, which left titles wrapping mid-word
-      // and bodies reading as a column of stubs. One column keeps a full
-      // announcement (title + body + link) on one line of reading, and the
-      // capped width keeps the body text from stretching the full dialog.
-      <div className="mx-auto grid w-full max-w-3xl grid-cols-1 gap-2">
+      // Single column on every screen size, filling the dialog: the two-column
+      // grid split each announcement into a narrow half, which left titles
+      // wrapping mid-word and bodies reading as a column of stubs. One column
+      // keeps a full announcement (title + body + link) on one line of reading.
+      // No max-width here on purpose — capping it (and centring with mx-auto)
+      // just put dead space on both sides of the cards inside a dialog that is
+      // already width-limited by Modal's `size="full"`.
+      <div className="grid w-full grid-cols-1 gap-2">
         {stale && (
           <p className="rounded-lg bg-amber-500/10 px-3 py-2 text-xs text-amber-600 dark:text-amber-400">
             {translate("Showing the last cached copy — the live feed is unreachable right now.")}
