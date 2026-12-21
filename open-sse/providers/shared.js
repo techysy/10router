@@ -35,7 +35,7 @@ export const CLAUDE_API_HEADERS = {
 // floor when the registry is unreachable. A specific version can be forced via
 // CLAUDE_CLI_VERSION (环境变量同名 pin — 设置后完全跳过跟踪）。
 // (borrowed from upstream 9router v0.5.119, 2026-11-12)
-const CLAUDE_CLI_VERSION_FLOOR = "2.1.322";
+const CLAUDE_CLI_VERSION_FLOOR = "2.1.353";
 let claudeCliVersionCache = null; // { version, at }
 
 function parseSemverLoose(v) {

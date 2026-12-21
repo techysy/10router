@@ -32,6 +32,7 @@ export default {
   // aggregator — this direct API-key list had lagged behind both.
   models: [
     { id: "gpt-5.6-sol", name: "GPT-5.6 Sol" },
+    { id: "gpt-6.3-astra", name: "GPT-6.3 Astra" },
     { id: "gpt-5.6-terra", name: "GPT-5.6 Terra" },
     { id: "gpt-5.6-luna", name: "GPT-5.6 Luna" },
     { id: "gpt-5.5-pro", name: "GPT-5.5 Pro" },

@@ -50,6 +50,7 @@ export default {
     // Hydrogen 免费层配额未实测（0 命中日志），先不标——官方把它当默认档，
     // 大概率免费可用，待真机 429 证据再定。
     { id: "gemini-4-hydrogen", name: "Gemini 4 Hydrogen" },
+    { id: "gemini-helium", name: "Gemini Helium" },
     { id: "gemini-4-carbon", name: "Gemini 4 Carbon", paidTier: true, proOnly: true },
     { id: "gemini-4-argon", name: "Gemini 4 Argon", paidTier: true },
     { id: "gemini-3.8-flash", name: "Gemini 3.8 Flash" },

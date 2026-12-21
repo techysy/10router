@@ -62,6 +62,7 @@ export default {
     { id: "MiniMax-M3.1-Flash", name: "MiniMax M3.1 Flash", targetFormat: "claude" },
     // M4（2026-12-03 发布）：同国际站，官方型号 `MiniMax-M4`；同样不占首位（连接校验 ping 用 models[0]）。
     { id: "MiniMax-M4", name: "MiniMax M4", targetFormat: "claude" },
+    { id: "MiniMax-M4-Highspeed", name: "MiniMax M4 Highspeed", targetFormat: "claude" },
     { id: "MiniMax-M3", name: "MiniMax M3", targetFormat: "claude" },
     { id: "MiniMax-M2.7", name: "MiniMax M2.7" },
     { id: "MiniMax-M2.5", name: "MiniMax M2.5" },

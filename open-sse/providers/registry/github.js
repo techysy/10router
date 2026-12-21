@@ -84,9 +84,9 @@ export default {
     scopes: "read:user",
     apiVersion: "2022-11-28",
     copilotTokenUrl: "https://api.github.com/copilot_internal/v2/token",
-    userAgent: "GitHubCopilotChat/0.26.7",
-    editorVersion: "vscode/1.85.0",
-    editorPluginVersion: "copilot-chat/0.26.7",
+    userAgent: "GitHubCopilotChat/0.38.0",
+    editorVersion: "vscode/1.110.0",
+    editorPluginVersion: "copilot-chat/0.38.0",
   },
   features: {
     usage: true,

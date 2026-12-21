@@ -66,6 +66,7 @@ export default {
     // （src/app/api/providers/validate/route.js），M4 刚发布、套餐覆盖未核实，
     // 别让存量连接的自检因此变红。
     { id: "MiniMax-M4", name: "MiniMax M4", targetFormat: "claude" },
+    { id: "MiniMax-M4-Highspeed", name: "MiniMax M4 Highspeed", targetFormat: "claude" },
     { id: "MiniMax-M3", name: "MiniMax M3", targetFormat: "claude" },
     { id: "MiniMax-M2.7", name: "MiniMax M2.7" },
     { id: "MiniMax-M2.5", name: "MiniMax M2.5" },

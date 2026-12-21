@@ -4,6 +4,16 @@
 
 ## Unreleased（随下一版本发布）
 
+- **CLI 反代指纹与新模型清单同步（2026-12-21）**：
+  - **Claude Code 指纹统一与抬升**：`open-sse/utils/claudeCloaking.js` 去掉硬编码 `2.1.92`，改用共享 `CLAUDE_CLI_VERSION`（single source of truth），避免 billing header 与 UA 版本错位；`open-sse/providers/shared.js` 的 `CLAUDE_CLI_VERSION_FLOOR` 抬至 `2.1.353`（对齐 npm `@anthropic-ai/claude-code/latest`），同步更新 `providers-baseline.json` 与 `golden-url-header` 快照。
+  - **OpenCode UA 升级**：`opencode.js` / `opencode-zen.js` / `registry/opencode.js` 的默认 UA 从 `opencode/1.18.35` 升至 `opencode/1.19.6`（对齐 npm `opencode-ai/latest`），并更新 `opencode-session.test.js` 与 `known-inventory.json`。
+  - **GitHub Copilot 残留旧头对齐**：`registry/github.js`（`oauth` 块）、`services/usage/github.js` 与 `/api/providers/[id]/models` 中的远古 `0.26.7` / `vscode/1.85.0` / `1.100.0` / `1.107.1` 统一对齐到既有的 `0.38.0` / `vscode/1.110.0`。
+  - **新模型注册与能力/定价补齐**：
+    - 直连旗舰（均不占 `models[0]` ping 位）：`openai` 新增 `gpt-6.3-astra`、`gemini` 新增 `gemini-helium`、`minimax` 与 `minimax-cn` 新增 `MiniMax-M4-Highspeed`。
+    - `opencode-go` 对齐公开目录新增 13 项：`claude-haiku-5-5`、`qwen4-max`、`deepseek-v4.1-flash-fast`、`glm-5.3-fast`、`kimi-k3.1-pro-fast`、`longcat-2.5`、`step-5`、`hy4`、`hy4-flash`、`muse-ember-1.1`、`subq-savant-1.4-free`、`beam-contributor`、`iceman-contributor-free`。
+    - `opencode-zen` 对齐公开目录新增 25 项对话模型：`claude-fable-5-2`、`gpt-6.3-astra`、`gpt-6.2-astra`、`gpt-6.2-sol`、`gpt-6-luna`、`gemini-helium`、`gemini-4-argon`、`gemini-4-carbon`、`gemini-4-hydrogen`、`gemini-4-neon`、`deepseek-v4.1-flash-fast`、`deepseek-v4.1-flash-ultra-fast`、`deepseek-v4.1-flash-free`、`kimi-k3.1-pro`、`kimi-k3.1-pro-fast`、`glm-5.3-fast`、`minimax-m3.1-flash`、`hy4`、`hy4-flash-free`、`qwen3.8-omni-flash`、`muse-ember-1.1`、`muse-ember-1.1-free`、`subq-savant-1.4-free`、`flint-v1.1-free`、`amazon-ergo-1.0`。
+    - `capabilities.js` 与 `pricing.js` 按 `models.dev` 核实规格与价格补齐（未公布字段留空不臆造）；旧模型条目未删除，避免影响存量配置。
+
 - **四个外部贡献者 issue 的修复（2026-12-20，#221 / #222 / #223 / #224）**：
   - **桌面版「通过桌面壳更新」的鉴权提示（#221）**：`POST /api/version/shell-update` 在中间件的敏感接口名单里，未登录会话（requireLogin 关闭）一律 401——但页面此前把任何非 2xx 都渲染成「无法通知桌面壳」，把鉴权失败说成通信故障。现在按状态码分三种提示：401 → 「请先登录，再通过桌面壳更新」并给登录入口（`/login?next=/dashboard/profile&force=1`，避免 `requireLogin` 关闭时被登录页立即跳回原页），403 → 明说只有桌面版（托盘壳）能接管、其余渠道请去 Releases 页拿安装包，其余失败仍走原来的通用文案。**后端鉴权未放宽**：该接口仍然只认登录会话 / CLI token。
   - **QuWork 经账号同步导入后恒报「No llm_token」（#222）**：QuWork 的推理凭据是登录时下发、此后不再轮换的 `llm_token`（连接行的 `apiKey`），账号 token 只管续期与积分。transfer 导入端此前既不读载荷里的 `meta` 也只在 `authType` 为 apikey/cookie 时写 `apiKey`，于是同步过来的 QuWork 行推理凭据为空、连接自检立刻判红，且刷新链拿不回 `llm_token`（登录响应之外无处可取）——永远无法自愈。现在导入端对 `quwork` 读取载荷里的 `meta.quworkLlmToken`（也接受顶层 `llmToken` 与原生导出的 `apiKey`）并写入 `apiKey`，落库形状与面板的「粘贴 llm_token」/短信登录两条入口完全一致；导出端也把 `apiKey` 带进 transfer 载荷，自→自重导不再丢推理凭据。

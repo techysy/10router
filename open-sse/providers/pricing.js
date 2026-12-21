@@ -59,6 +59,7 @@ export const MODEL_PRICING = {
   "claude-opus-4-5-thinking":     { input: 5.00,  output: 25.00, cached: 0.50,  reasoning: 37.50,  cache_creation: 5.00  },
   "claude-opus-4-6-thinking":     { input: 5.00,  output: 25.00, cached: 0.50,  reasoning: 37.50,  cache_creation: 5.00  },
   "claude-fable-5":               { input: 10.00, output: 50.00, cached: 1.00,  reasoning: 50.00,  cache_creation: 12.50 },
+  "claude-fable-5-2":             { input: 8.00,  output: 40.00, cached: 0.20,  cache_creation: 10.00 },
 
   // === OpenAI / GPT ===
   "gpt-3.5-turbo":                { input: 0.50,  output: 1.50,  cached: 0.25,  reasoning: 2.25,   cache_creation: 0.50  },
@@ -94,6 +95,7 @@ export const MODEL_PRICING = {
   // (>272K 才 2× 起跳),会把常规流量成本多算一倍。长档同 gpt-6-astra 口径不存。
   "gpt-6.2-sol":                  { input: 2.00,  output: 10.00, cached: 0.10,  reasoning: 10.00,  cache_creation: 2.50  },
   "gpt-6.2-astra":                { input: 8.00,  output: 40.00, cached: 0.40,  reasoning: 40.00,  cache_creation: 10.00 },
+  "gpt-6.3-astra":                { input: 8.00,  output: 40.00, cached: 0.40,  reasoning: 40.00,  cache_creation: 10.00 },
   "gpt-6-sol":                    { input: 2.00,  output: 10.00, cached: 0.20,  reasoning: 10.00,  cache_creation: 2.50  },
   "gpt-6-luna":                   { input: 0.10,  output: 0.50,  cached: 0.01,  reasoning: 0.50,   cache_creation: 0.125 },
   "o1":                           { input: 15.00, output: 60.00, cached: 7.50,  reasoning: 90.00,  cache_creation: 15.00 },
@@ -105,6 +107,7 @@ export const MODEL_PRICING = {
   // they are left off rather than guessed: entries are returned verbatim, and
   // a fabricated 0 there would silently mis-bill cached and reasoning tokens.
   "gemini-4-argon":                 { input: 2.00,  output: 10.00 },
+  "gemini-helium":                  { input: 1.50,  output: 7.50,  cached: 0.075 },
   "gemini-3.8-flash":              { input: 1.50,  output: 7.50,  cached: 0.15,  reasoning: 11.25,  cache_creation: 1.875 },
   "gemini-3.8-flash-high":         { input: 1.50,  output: 7.50,  cached: 0.15,  reasoning: 11.25,  cache_creation: 1.875 },
   "gemini-3.8-flash-medium":       { input: 1.50,  output: 7.50,  cached: 0.15,  reasoning: 11.25,  cache_creation: 1.875 },
@@ -163,6 +166,7 @@ export const MODEL_PRICING = {
   "kimi-k3":                      { input: 3.00,  output: 15.00, cached: 0.30,  reasoning: 15.00,  cache_creation: 3.00  },
   "k3":                           { input: 3.00,  output: 15.00, cached: 0.30,  reasoning: 15.00,  cache_creation: 3.00  },
   "kimi-k3.1-pro":                { input: 2.00,  output: 10.00, cached: 0.20,  reasoning: 10.00,  cache_creation: 2.00  },
+  "kimi-k3.1-pro-fast":           { input: 4.00,  output: 20.00, cached: 0.40,  cache_creation: 4.00  },
   "kimi-k2.7-code":               { input: 0.95,  output: 4.00,  cached: 0.19,  reasoning: 4.00,   cache_creation: 0.95  },
   "kimi-k2.7-code-highspeed":     { input: 1.90,  output: 8.00,  cached: 0.38,  reasoning: 8.00,   cache_creation: 1.90  },
   "kimi-for-coding":              { input: 0.95,  output: 4.00,  cached: 0.19,  reasoning: 4.00,   cache_creation: 0.95  },
@@ -190,12 +194,27 @@ export const MODEL_PRICING = {
   // 真实价放在下方 PROVIDER_PRICING.deepseek 里覆盖。
   "deepseek-flash":               { input: 0.15,  output: 0.60,  cached: 0.003,  reasoning: 0.60,   cache_creation: 0.15  },
   "deepseek-v4-flash-vision-exp": { input: 0.15,  output: 0.60,  cached: 0.003,  reasoning: 0.60,   cache_creation: 0.15  },
+  "deepseek-v4.1-flash-fast":     { input: 0.30,  output: 1.20,  cached: 0.006 },
+  "deepseek-v4.1-flash-ultra-fast":{ input: 1.20, output: 4.80,  cached: 0.024 },
+  "deepseek-v4.1-flash-free":     { input: 0,     output: 0,     cached: 0 },
 
   // === GLM ===
   "glm-4.6":                      { input: 0.50,  output: 2.00,  cached: 0.25,  reasoning: 3.00,   cache_creation: 0.50  },
   "glm-4.6v":                     { input: 0.75,  output: 3.00,  cached: 0.375, reasoning: 4.50,   cache_creation: 0.75  },
   "glm-4.7":                      { input: 0.75,  output: 3.00,  cached: 0.375, reasoning: 4.50,   cache_creation: 0.75  },
   "glm-5":                        { input: 1.00,  output: 4.00,  cached: 0.50,  reasoning: 6.00,   cache_creation: 1.00  },
+  "glm-5.3-fast":                 { input: 2.80,  output: 8.80,  cached: 0.52 },
+  "step-5":                       { input: 1.00,  output: 2.70,  cached: 0.10 },
+  "hy4":                          { input: 0.834, output: 2.501, cached: 0.042 },
+  "hy4-flash":                    { input: 0.07,  output: 0.281, cached: 0.003 },
+  "hy4-flash-free":               { input: 0,     output: 0,     cached: 0 },
+  "muse-ember-1.1":               { input: 0.07,  output: 0.35,  cached: 0.002 },
+  "muse-ember-1.1-free":          { input: 0,     output: 0,     cached: 0 },
+  "subq-savant-1.4-free":         { input: 0,     output: 0,     cached: 0 },
+  "beam-contributor":             { input: 0,     output: 0,     cached: 0 },
+  "iceman-contributor-free":      { input: 0,     output: 0,     cached: 0 },
+  "flint-v1.1-free":              { input: 0,     output: 0,     cached: 0 },
+  "amazon-ergo-1.0":              { input: 1.10,  output: 3.30,  cached: 0.033, cache_creation: 1.375 },
 
   // === MiniMax ===
   // M3.1-Flash（2026-10 正式版）：models.dev 的 minimax / minimax-cn 条目一致报
@@ -208,6 +227,8 @@ export const MODEL_PRICING = {
   // 缓存写入按输入价），不臆造溢价。大小写两种拼写都列，否则落到 `minimax-*` 通配价（0.50/2.00）。
   "MiniMax-M4":                 { input: 0.80,  output: 3.10,  cached: 0.05 },
   "minimax-m4":                 { input: 0.80,  output: 3.10,  cached: 0.05 },
+  "MiniMax-M4-Highspeed":       { input: 1.60,  output: 6.20,  cached: 0.10 },
+  "minimax-m4-highspeed":       { input: 1.60,  output: 6.20,  cached: 0.10 },
   // 灵犀套餐目录的拼写是下划线 `minimax_m4`（2026-12-10 Cookie 实拉）。下划线
   // 不命中 `minimax-*` 模式（模式是连字符），不写显式行会落到无价格。
   "minimax_m4":                 { input: 0.80,  output: 3.10,  cached: 0.05 },

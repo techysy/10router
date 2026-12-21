@@ -4,6 +4,14 @@ User-facing highlights per release. See [CHANGELOG.md](https://github.com/techys
 
 ## Unreleased (ships with next release)
 
+### ✨ New
+
+- **December model additions**: added `gpt-6.3-astra` (OpenAI), `gemini-helium` (Gemini), and `MiniMax-M4-Highspeed` (MiniMax global/CN); synced 13 new models to `opencode-go` and 25 new chat models to `opencode-zen` from their live public catalogs (including `deepseek-v4.1-flash-fast`, `glm-5.3-fast`, `kimi-k3.1-pro-fast`, `muse-ember-1.1`, `subq-savant-1.4-free`), with matching capabilities and pricing.
+
+### 🔄 Improved
+
+- **Updated CLI proxy fingerprints**: Claude Code cloaking now reuses the shared `CLAUDE_CLI_VERSION` instead of hardcoded `2.1.92` (floor bumped to `2.1.353`); OpenCode default UA bumped to `opencode/1.19.6`; legacy `0.26.7` Copilot headers in OAuth/usage/models paths aligned to `0.38.0` / `vscode/1.110.0`.
+
 ### 🐛 Fixes
 
 - **"Update via desktop shell" now says why it failed**: when the dashboard is not signed in, the update hand-off to the desktop shell is refused — but the page always reported "Could not notify the desktop shell", which looks like the tray never got the message. It now asks you to sign in (with a login link), or explains that only the desktop (tray) install can take the update over and points you at the Releases page otherwise.

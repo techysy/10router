@@ -6,6 +6,14 @@
 
 ## Unreleased（随下一版本发布）
 
+### ✨ 新增
+
+- **补充 12 月新发布模型**：`OpenAI` 新增 `gpt-6.3-astra`，`Gemini` 新增 `gemini-helium`，`MiniMax`（国际/国内）新增 `MiniMax-M4-Highspeed`；同时按公开目录为 `opencode-go` 新增 13 个、`opencode-zen` 新增 25 个新模型（含 `deepseek-v4.1-flash-fast`、`glm-5.3-fast`、`kimi-k3.1-pro-fast`、`muse-ember-1.1`、`subq-savant-1.4-free` 等），并同步补齐能力与定价。
+
+### 🔄 改进
+
+- **更新 CLI 反代指纹版本**：Claude Code 账单头不再写死旧版 `2.1.92`，改为与共享 `CLAUDE_CLI_VERSION`（floor 抬至 `2.1.353`）统一；OpenCode 默认 UA 升至 `opencode/1.19.6`；GitHub Copilot 额度/目录接口里残留的 `0.26.7` 旧头统一对齐至 `0.38.0` / `vscode/1.110.0`。
+
 ### 🐛 修复
 
 - **桌面版「通过桌面壳更新」未登录时说清原因**：点「通过桌面壳更新」时，如果面板是未登录状态，更新动作会被拒绝；此前一律显示「无法通知桌面壳」，让人以为是桌面壳没收到通知。现在会直接提示先登录并给出登录入口；若这一端不是桌面版（托盘壳），也会说明请去 Releases 页下载安装包。

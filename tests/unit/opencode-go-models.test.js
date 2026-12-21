@@ -22,20 +22,21 @@ const RESPONSES_ONLY = [
 ];
 // /chat/completions only (no /messages, no /responses support on opencode-go).
 const CHAT_ONLY = [
-  "glm-5.3-flash", "glm-5.3", "glm-5.4", "glm-5.2", "glm-5.1", "glm-5",
-  "kimi-k3", "kimi-k3.1-pro", "kimi-k2.7-code", "kimi-k2.6", "kimi-k2.5",
-  "longcat-2.0", "longcat-2.5-preview-free",
+  "glm-5.3-flash", "glm-5.3", "glm-5.3-fast", "glm-5.4", "glm-5.2", "glm-5.1", "glm-5",
+  "kimi-k3", "kimi-k3.1-pro", "kimi-k3.1-pro-fast", "kimi-k2.7-code", "kimi-k2.6", "kimi-k2.5",
+  "longcat-2.0", "longcat-2.5", "longcat-2.5-preview-free",
   "mimo-v2.6-flash", "mimo-v2.6-pro", "mimo-v2.5", "mimo-v2.5-pro", "mimo-v2-pro", "mimo-v2-omni",
-  "hy4-preview", "hy3", "hy3-preview",
+  "hy4-preview", "hy4", "hy4-flash", "step-5", "muse-ember-1.1", "subq-savant-1.4-free",
+  "beam-contributor", "iceman-contributor-free", "hy3", "hy3-preview",
 ];
 // Also expose the Anthropic /messages endpoint.
 const CLAUDE_CAPABLE = [
-  "minimax-m4", "minimax-m3", "minimax-m2.7", "minimax-m2.5", "space-bunny-free", "space-bunny",
+  "minimax-m4", "claude-haiku-5-5", "qwen4-max", "minimax-m3", "minimax-m2.7", "minimax-m2.5", "space-bunny-free", "space-bunny",
   "qwen3.8-max", "qwen3.8-flash", "qwen3.7-max", "qwen3.7-plus", "qwen3.6-plus", "qwen3.5-plus",
 ];
 // DeepSeek: the docs table only lists /chat/completions as the recommended endpoint, but
 // all three are live on this channel (deepseek-v4-flash routes to V4.1 Flash upstream).
-const DEEPSEEK = ["deepseek-v4.1-flash", "deepseek-flash", "deepseek-v4-pro", "deepseek-v4-flash", "deepseek-v4-flash-vision-exp"];
+const DEEPSEEK = ["deepseek-v4.1-flash", "deepseek-v4.1-flash-fast", "deepseek-flash", "deepseek-v4-pro", "deepseek-v4-flash", "deepseek-v4-flash-vision-exp"];
 // Declared without supportedFormats on purpose (no family, no first-party spec) so it keeps
 // the sourceFormat-matched transport instead of being funnelled to an unverified endpoint.
 const UNDECLARED = ["omen-alpha"];

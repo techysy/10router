@@ -25,10 +25,9 @@ export default {
       "Anthropic-Version": "2023-06-01",
       "Anthropic-Beta": "claude-code-20250219,oauth-2025-04-20,interleaved-thinking-2025-05-14,context-management-2025-06-27,prompt-caching-scope-2026-01-05,advanced-tool-use-2025-11-20,effort-2025-11-24,structured-outputs-2025-12-15,fast-mode-2026-02-01,redact-thinking-2026-02-12,token-efficient-tools-2026-03-28",
       "Anthropic-Dangerous-Direct-Browser-Access": "true",
-      // CLI 版本 floor（当前 2.1.322）。注册表 headers 是静态对象，无法 await
+      // CLI 版本 floor（当前 2.1.353）。注册表 headers 是静态对象，无法 await
       // resolveClaudeCliVersion() —— 异步路径（quotaAutoPing / usage）动态跟随
-      // npm latest；chat 路径按 floor 发。floor 升级点：Fable 5.2 拒绝 <2.1.290
-      // 时把这里抬到 2.1.322（2026-11-12，借上游 9router v0.5.119）。
+      // npm latest；chat 路径按 floor 发。2026-12-21 对齐 npm latest 2.1.353。
       "User-Agent": `claude-cli/${CLAUDE_CLI_VERSION} (external, sdk-cli)`,
       "X-App": "cli",
       "X-Stainless-Helper-Method": "stream",

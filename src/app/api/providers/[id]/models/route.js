@@ -354,9 +354,9 @@ const PROVIDER_MODELS_CONFIG = {
     headers: {
       "Content-Type": "application/json",
       "Copilot-Integration-Id": "vscode-chat",
-      "editor-version": "vscode/1.107.1",
-      "editor-plugin-version": "copilot-chat/0.26.7",
-      "user-agent": "GitHubCopilotChat/0.26.7"
+      "editor-version": "vscode/1.110.0",
+      "editor-plugin-version": "copilot-chat/0.38.0",
+      "user-agent": "GitHubCopilotChat/0.38.0"
     },
     authHeader: "Authorization",
     authPrefix: "Bearer ",

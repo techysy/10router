@@ -60,6 +60,7 @@ export default {
     // /chat/completions only.
     { id: "glm-5.3-flash", name: "GLM 5.3 Flash (Vision)", supportedFormats: ["openai"] },
     { id: "glm-5.3", name: "GLM 5.3", supportedFormats: ["openai"] },
+    { id: "glm-5.3-fast", name: "GLM 5.3 Fast", supportedFormats: ["openai"] },
     // 2026-12-10 补登记：公开 /zen/go/v1/models 实拉（HTTP 200，37 项）含
     // glm-5.4，同族 glm-5.3 同端点（chat/completions only）。
     { id: "glm-5.4", name: "GLM 5.4", supportedFormats: ["openai"] },
@@ -68,10 +69,12 @@ export default {
     { id: "glm-5", name: "GLM 5", supportedFormats: ["openai"] },
     { id: "kimi-k3", name: "Kimi K3", supportedFormats: ["openai"] },
     { id: "kimi-k3.1-pro", name: "Kimi K3.1 Pro", supportedFormats: ["openai"] },
+    { id: "kimi-k3.1-pro-fast", name: "Kimi K3.1 Pro Fast", supportedFormats: ["openai"] },
     { id: "kimi-k2.7-code", name: "Kimi K2.7 Code", supportedFormats: ["openai"] },
     { id: "kimi-k2.6", name: "Kimi K2.6", supportedFormats: ["openai"] },
     { id: "kimi-k2.5", name: "Kimi K2.5", supportedFormats: ["openai"] },
     { id: "longcat-2.0", name: "LongCat 2.0", supportedFormats: ["openai"] },
+    { id: "longcat-2.5", name: "LongCat 2.5", supportedFormats: ["openai"] },
     { id: "longcat-2.5-preview-free", name: "LongCat 2.5 Preview (Free)", supportedFormats: ["openai"] },
     // 文档端点表直接收录的免费 id（无家族可继承，表就是依据）；能力行见
     // capabilities.js（models.dev 的 opencode-go/opencode 条目给了完整规格）。
@@ -83,6 +86,7 @@ export default {
     // （同一上游的 deepseek-v4-flash 已把该 id 路由到 V4.1 Flash，等于这条声明已被
     // 现网验证过），因此 DeepSeek 组维持三端点声明。
     { id: "deepseek-v4.1-flash", name: "DeepSeek V4.1 Flash", supportedFormats: ["openai", "claude", "openai-responses"] },
+    { id: "deepseek-v4.1-flash-fast", name: "DeepSeek V4.1 Flash Fast", supportedFormats: ["openai", "claude", "openai-responses"] },
     { id: "deepseek-flash", name: "DeepSeek V4.1 Flash (alias id)", supportedFormats: ["openai", "claude", "openai-responses"] },
     { id: "deepseek-v4-pro", name: "DeepSeek V4 Pro", supportedFormats: ["openai", "claude", "openai-responses"] },
     { id: "deepseek-v4-flash", name: "DeepSeek V4 Flash", supportedFormats: ["openai", "claude", "openai-responses"] },
@@ -94,6 +98,13 @@ export default {
     { id: "mimo-v2-pro", name: "MiMo V2 Pro", supportedFormats: ["openai"] },
     { id: "mimo-v2-omni", name: "MiMo V2 Omni", supportedFormats: ["openai"] },
     { id: "hy4-preview", name: "Hy4 Preview", supportedFormats: ["openai"] },
+    { id: "hy4", name: "Hy4", supportedFormats: ["openai"] },
+    { id: "hy4-flash", name: "Hy4 Flash", supportedFormats: ["openai"] },
+    { id: "step-5", name: "Step 5", supportedFormats: ["openai"] },
+    { id: "muse-ember-1.1", name: "Muse Ember 1.1", supportedFormats: ["openai"] },
+    { id: "subq-savant-1.4-free", name: "SubQ Savant 1.4 Free", supportedFormats: ["openai"] },
+    { id: "beam-contributor", name: "Beam Contributor", supportedFormats: ["openai"] },
+    { id: "iceman-contributor-free", name: "Iceman Contributor Free", supportedFormats: ["openai"] },
     { id: "hy3", name: "Hy3", supportedFormats: ["openai"] },
     { id: "hy3-preview", name: "Hy3 Preview", supportedFormats: ["openai"] },
 
@@ -101,6 +112,8 @@ export default {
     // minimax-m4（2026-12-09 实拉公开目录 /zen/go/v1/models）：条目自报 api = chat-completions
     // + messages，与 MiniMax 家族一致；目录里另有 minimax-m3.1-flash，本次未纳入。
     { id: "minimax-m4", name: "MiniMax M4", supportedFormats: ["openai", "claude"] },
+    { id: "claude-haiku-5-5", name: "Claude Haiku 5.5", supportedFormats: ["openai", "claude"] },
+    { id: "qwen4-max", name: "Qwen 4 Max", supportedFormats: ["openai", "claude"] },
     { id: "minimax-m3", name: "MiniMax M3", supportedFormats: ["openai", "claude"] },
     { id: "minimax-m2.7", name: "MiniMax M2.7", supportedFormats: ["openai", "claude"] },
     { id: "minimax-m2.5", name: "MiniMax M2.5", supportedFormats: ["openai", "claude"] },

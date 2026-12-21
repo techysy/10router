@@ -29,8 +29,8 @@ export async function getGitHubUsage(accessToken, providerSpecificData, proxyOpt
         "Accept": "application/json",
         "X-GitHub-Api-Version": GITHUB_CONFIG.apiVersion,
         "User-Agent": GITHUB_CONFIG.userAgent,
-        "Editor-Version": "vscode/1.100.0",
-        "Editor-Plugin-Version": "copilot-chat/0.26.7",
+        "Editor-Version": "vscode/1.110.0",
+        "Editor-Plugin-Version": "copilot-chat/0.38.0",
       },
     }, proxyOptions);
 

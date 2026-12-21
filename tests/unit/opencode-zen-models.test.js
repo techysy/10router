@@ -5,23 +5,26 @@ import { resolveTransport } from "../../open-sse/services/provider.js";
 
 // Chat-only models (no /messages, no /responses support on opencode-zen)
 const CHAT_ONLY = ["deepseek-v4-pro", "deepseek-v4-flash", "deepseek-v4-flash-vision-exp", "deepseek-v4.1-flash",
-  "glm-5.3-flash", "glm-5.3", "glm-5.2", "glm-5.1", "glm-5",
-  "minimax-m3", "minimax-m2.7", "minimax-m2.5",
-  "kimi-k3", "kimi-k2.7-code", "kimi-k2.6", "kimi-k2.5",
-  "big-pickle", "deepseek-v4-flash-free",
+  "deepseek-v4.1-flash-fast", "deepseek-v4.1-flash-ultra-fast", "deepseek-v4.1-flash-free",
+  "glm-5.3-flash", "glm-5.3", "glm-5.3-fast", "glm-5.2", "glm-5.1", "glm-5",
+  "minimax-m3", "minimax-m3.1-flash", "minimax-m2.7", "minimax-m2.5",
+  "kimi-k3", "kimi-k3.1-pro", "kimi-k3.1-pro-fast", "kimi-k2.7-code", "kimi-k2.6", "kimi-k2.5",
+  "big-pickle", "hy4", "hy4-flash-free", "qwen3.8-omni-flash", "muse-ember-1.1", "muse-ember-1.1-free",
+  "subq-savant-1.4-free", "flint-v1.1-free", "amazon-ergo-1.0", "deepseek-v4-flash-free",
   "mimo-v2.6-flash-free", "mimo-v2.5-free", "ling-3.0-flash-fin-free",
   "ling-3.1-flash-free", "fledge-alpha-free", "exo-free", "mistral-large-4",
-  "gemini-3.8-flash", "gemini-3.7-flash", "gemini-3.6-flash", "gemini-3.5-flash-lite",
+  "gemini-3.8-flash", "gemini-helium", "gemini-4-argon", "gemini-4-carbon", "gemini-4-hydrogen", "gemini-4-neon",
+  "gemini-3.7-flash", "gemini-3.6-flash", "gemini-3.5-flash-lite",
   "gemini-3.5-flash", "gemini-3.1-pro", "gemini-3-flash",
   "nemotron-3-ultra-free", "nemotron-3.5-lightning-free"];
 // Models that also expose the Anthropic /messages endpoint
-const CLAUDE_CAPABLE = ["claude-fable-5", "claude-fable-5-1", "claude-opus-5-5", "claude-opus-5",
+const CLAUDE_CAPABLE = ["claude-fable-5", "claude-fable-5-1", "claude-fable-5-2", "claude-opus-5-5", "claude-opus-5",
   "claude-opus-4-8", "claude-opus-4-7", "claude-opus-4-6", "claude-opus-4-5",
   "claude-sonnet-5-5", "claude-sonnet-5", "claude-sonnet-4-6", "claude-sonnet-4-5", "claude-sonnet-4",
   "claude-haiku-5-5", "claude-haiku-4-5", "qwen3.8-max", "qwen3.8-flash", "qwen3.7-max", "qwen3.7-plus",
   "qwen3.6-plus", "qwen3.5-plus", "union-alpha"];
 // Models that also expose the OpenAI /responses endpoint
-const RESPONSES_CAPABLE = ["gpt-6-astra", "gpt-6.1-sol", "gpt-6-sol",
+const RESPONSES_CAPABLE = ["gpt-6-astra", "gpt-6.3-astra", "gpt-6.2-astra", "gpt-6.2-sol", "gpt-6-luna", "gpt-6.1-sol", "gpt-6-sol",
   "gpt-5.6-sol", "gpt-5.6-terra", "gpt-5.6-luna",
   "gpt-5.5", "gpt-5.5-pro",
   "gpt-5.4", "gpt-5.4-pro", "gpt-5.4-mini", "gpt-5.4-nano",
