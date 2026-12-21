@@ -36,38 +36,45 @@ export function isModelDisabled(disabled, model, provider = "") {
   const id = model.trim();
   // 拆分 ID 中的供应商和模型名。
   const identity = splitModelId(id);
+  // 模型名比较统一小写：禁用表按 modelLeafName（小写）落库，而目录 ID 可能保留原始大小写，
+  // 例如 ModelScope 的 Moonshot/Kimi-K3，忽略大小写才能命中禁用手写项。
+  const name = identity.name.toLowerCase();
   // 目录供应商可能与 ID 前缀不同，例如使用供应商别名时。
-  const providerHints = new Set([identity.provider, provider].filter(Boolean));
+  const providerHints = new Set([identity.provider, provider].filter(Boolean).map((key) => String(key).toLowerCase()));
+  // 完整 ID 统一小写参与兜底比较。
+  const idLower = id.toLowerCase();
   // 禁用表既可能是 provider -> 模型名数组，也可能直接是完整 ID 数组。
   if (Array.isArray(disabled)) {
     // 逐项比较完整 ID、供应商内模型名和带前缀形式。
     return disabled.some((entry) => {
       // 禁用项只接受非空字符串。
       if (typeof entry !== "string") return false;
-      // 清理禁用项。
-      const value = entry.trim();
-      // 完整 ID 相同直接命中。
-      if (value === id || value === identity.name) return true;
+      // 清理禁用项并统一小写。
+      const value = entry.trim().toLowerCase();
+      // 完整 ID 或供应商内模型名相同直接命中。
+      if (value === idLower || value === name) return true;
       // 支持禁用项使用 provider|model 的内部别名形式。
-      return [...providerHints].some((key) => value === `${key}/${identity.name}` || value === `${key}|${identity.name}`);
+      return [...providerHints].some((key) => value === `${key}/${name}` || value === `${key}|${name}`);
     });
   }
   // 非对象禁用数据无法继续判断。
   if (!disabled || typeof disabled !== "object") return false;
   // 遍历供应商分组，兼容数据库返回的多个供应商别名。
   for (const [key, entries] of Object.entries(disabled)) {
+    // 分组键统一小写后再判断供应商归属。
+    const keyLower = String(key).toLowerCase();
     // 当前分组的键必须对应模型供应商，或直接对应完整模型 ID。
-    const providerMatches = providerHints.has(key) || key === id;
+    const providerMatches = providerHints.has(keyLower) || keyLower === idLower;
     // 键不匹配时，数组中仍可能保存完整模型 ID，因此继续检查完整 ID。
     for (const entry of Array.isArray(entries) ? entries : []) {
       // 跳过非字符串禁用项。
       if (typeof entry !== "string") continue;
-      // 清理禁用模型名。
-      const value = entry.trim();
+      // 清理禁用模型名并统一小写。
+      const value = entry.trim().toLowerCase();
       // 完整模型 ID 在任意分组中都直接命中。
-      if (value === id || value === model) return true;
+      if (value === idLower) return true;
       // 供应商匹配时，比较供应商内模型名和两种常见完整写法。
-      if (providerMatches && (value === identity.name || value === `${key}/${identity.name}` || value === `${key}|${identity.name}`)) return true;
+      if (providerMatches && (value === name || value === `${keyLower}/${name}` || value === `${keyLower}|${name}`)) return true;
     }
   }
   // 所有形式均未命中时表示未禁用。

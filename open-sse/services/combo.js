@@ -357,6 +357,14 @@ export function reorderByCapabilities(models, required, deferredModels = null) {
  */
 const comboRotationState = new Map();
 
+/**
+ * Track provider-level rotation state per combo: 供应商维度轮换（按 provider
+ * 整体置前，内部模型保持 L2 排序）。key = comboName，value 维护 provider 列表
+ * 与 ring 下标。供应商集合变化（冷却/增删成员）时自动重置 index。
+ * @type {Map<string, { providers: string[], ringIndex: number }>}
+ */
+const providerRotationState = new Map();
+
 // Default idle window (minutes) for time-window sticky rotation: within the
 // window every request pins to the same combo member; only after the combo has
 // been idle longer than the window does the ring step to the next member.
@@ -566,12 +574,90 @@ export function getRotatedModels(models, comboName, strategy, stickyLimit = 0, s
 }
 
 /**
+ * 按供应商维度轮换：把候选集按 provider 分组后，整体推进 ring 下标，
+ * 让不同供应商轮流占据首位。供应商内部模型保持传入顺序（通常是 L2 排序）。
+ * 只有 0-1 个供应商时直接返回原列表（没必要轮换）。
+ *
+ * 典型用途：在 optimizeCandidates 之后、路由分支之前统一调用，让决策模型
+ * 每次看到不同的供应商排序，变相实现 router 模式下的供应商轮询。
+ *
+ * @param {string[]} models - 已过滤+已排序的候选模型列表
+ * @param {string} comboName - 组合名（作为 rotation state key）
+ * @param {object} [log] - 可选 logger；传入时发生切换会打日志
+ * @returns {string[]} 供应商轮换后的模型列表
+ */
+export function getProviderRotatedModels(models, comboName, log = null) {
+  // 空列表或单模型直接返回。
+  if (!models || models.length <= 1) return models;
+
+  // 按供应商分组，保持首次出现顺序。
+  const providerBuckets = new Map();
+  for (const m of models) {
+    // 从 "provider/model" 提取 provider 段。
+    const provider = String(m).split("/")[0] || "";
+    if (!provider) continue;
+    // 该供应商首次出现时初始化 bucket。
+    if (!providerBuckets.has(provider)) providerBuckets.set(provider, []);
+    // 保持 L2 原始排序。
+    providerBuckets.get(provider).push(m);
+  }
+
+  // 只有 0-1 个供应商 → 没必要轮换。
+  const providerList = [...providerBuckets.keys()];
+  if (providerList.length <= 1) {
+    if (log) log.info("COMBO-PROVIDER-ROTATION", `${comboName || "(default)"} | skipped (single provider: ${providerList[0] || "none"})`);
+    return models;
+  }
+
+  // 无条件入口日志（调试用，确认函数被调到）。
+  if (log) log.info("COMBO-PROVIDER-ROTATION", `${comboName || "(default)"} | input providers=[${providerList.join(",")}] first=${models[0]}`);
+
+  // 读 rotation state。
+  const rotationKey = comboName || "__default__";
+  const prev = providerRotationState.get(rotationKey);
+
+  // 供应商集合变化检测：只关心"核心成员集合"的变化（长度变了或第一个 provider 变了）。
+  // 冷却状态波动导致临时缺失某个 provider 不算集合变化——频繁重置会让 rotation 永远转不起来。
+  // 真正的集合变化是：增删了组合成员、或永久屏蔽了某个供应商。
+  const providersChanged = !prev || prev.providers.length !== providerList.length;
+
+  // 推进 ring：每次请求 +1（不做窗口/sticky，简单均匀分摊）。
+  // 首次或集合变化时从 0 开始；冷却波动触发的临时缺失不会重置。
+  let ringIndex = providersChanged ? 0 : (prev.ringIndex + 1) % providerList.length;
+
+  // 保存新的 rotation state。
+  providerRotationState.set(rotationKey, { providers: providerList, ringIndex });
+
+  // 重建顺序：从 ringIndex 开始，先该供应商的全部模型，再依次后续供应商。
+  const result = [];
+  for (let i = 0; i < providerList.length; i++) {
+    const provider = providerList[(ringIndex + i) % providerList.length];
+    result.push(...providerBuckets.get(provider));
+  }
+
+  // 切换日志：有 logger 且首位供应商确实变了就输出。
+  if (log && result[0] !== models[0]) {
+    const oldFirst = models[0].split("/")[0];
+    const newFirst = result[0].split("/")[0];
+    const reason = providersChanged ? "reset" : "advance";
+    log.info("COMBO-PROVIDER-ROTATION", `${comboName || "(default)"} | ${oldFirst} → ${newFirst} | ring=${ringIndex}/${providerList.length} (${reason})`);
+  }
+
+  return result;
+}
+
+/**
  * Reset in-memory rotation state when combo/settings change
  * @param {string} [comboName] - Combo name to reset; omit to clear all
  */
 export function resetComboRotation(comboName) {
-  if (comboName) comboRotationState.delete(comboName);
-  else comboRotationState.clear();
+  if (comboName) {
+    comboRotationState.delete(comboName);
+    providerRotationState.delete(comboName);
+  } else {
+    comboRotationState.clear();
+    providerRotationState.clear();
+  }
   comboSessions.reset(comboName);
   // #176: the transport breaker is the same kind of in-memory scheduling state,
   // and the caller is always a config save (combo PUT/DELETE) or a global

@@ -141,7 +141,7 @@ export function sortModelIdsBySortValue(models, sortValues = {}) {
 // 按供应商排序值组间 + 模型排序值组内的统一排序。
 // 用于可达性探针 / 适配器默认模型 / 组合生成预览三处消费端对齐排序口径。
 // providerOrder：{ providerId: number } 小=优先；未配置的供应商按字典序兜底。
-// modelSortValues：{ modelId: number } 小=优先；未配置的模型按 compositeScore 兜底。
+// modelSortValues：{ modelId: number } 小=优先；未配置的模型按 compositeScore 正序兜底（低分在前）。
 export function sortModelsByProviderAndSortValue(models, providerOrder = {}, modelSortValues = {}) {
   if (!Array.isArray(models)) return [];
   // 先按 provider 分组。
@@ -161,9 +161,10 @@ export function sortModelsByProviderAndSortValue(models, providerOrder = {}, mod
       if (an != null && bn != null) return an - bn;
       if (an != null) return -1;
       if (bn != null) return 1;
+      // 无手动排序值时按综合分正序（低分在前，与「排序值越小越优先」语义一致）。
       const as = a.compositeScore ?? a.sortValue;
       const bs = b.compositeScore ?? b.sortValue;
-      if (typeof as === "number" && typeof bs === "number" && Number.isFinite(as) && Number.isFinite(bs)) return bs - as;
+      if (typeof as === "number" && typeof bs === "number" && Number.isFinite(as) && Number.isFinite(bs)) return as - bs;
       return String(a.id).localeCompare(String(b.id));
     });
   }

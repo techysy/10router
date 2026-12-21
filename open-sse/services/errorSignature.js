@@ -440,12 +440,14 @@ export function autoClassifyError({ status, errorText = "", body = null } = {}) 
   ) {
     return { category: "no_credentials", action: "cooldown", reason: "auto:no_credentials" };
   }
-  // 额度/余额耗尽信号：402/403 + quota exhausted / insufficient balance / out of credits。
-  if ((status === 402 || status === 403) && /quota.*(?:exhaust|out)|insufficient.*(?:balance|credit)|out\s*of\s*credit|额度.*耗尽|余额.*不足/i.test(combined)) {
+  // 额度/余额耗尽信号：402/403/429 + quota exhausted / insufficient balance / out of credits。
+  // 注意 429 也会被上游用作额度耗尽（ModelScope、商汤小浣熊等），不能只查 402/403。
+  if ((status === 402 || status === 403 || status === 429) && /quota.*(?:exhaust|out)|insufficient.*(?:balance|credit)|out\s*of\s*credit|额度.*耗尽|余额.*不足|预扣失败/i.test(combined)) {
     return { category: "quota_exhausted", action: "cooldown", reason: "auto:quota_exhausted" };
   }
-  // 上游 quota exceeded / 余额或积分耗尽（任意状态码，含英文 Credits exhausted 与中文"配额已用完"）。
-  if (/quota\s*exceeded|credits?\s+(?:are\s+)?exhaust|insufficient\s+credits?|out\s+of\s+credits?|配额.*耗尽|配额.*用完|额度.*已用完|余额.*耗尽/i.test(combined)) {
+  // 上游 quota exceeded / 余额或积分耗尽（任意状态码，含英文 Credits exhausted、insufficient balance 与中文"配额已用完"）。
+  // insufficient balance 可能出现在 429 响应体（ModelScope），也可能混在任意状态码文案中，独立兜底。
+  if (/quota\s*exceeded|credits?\s+(?:are\s+)?exhaust|insufficient\s+(?:balance|credits?)|out\s+of\s+credits?|配额.*耗尽|配额.*用完|额度.*已用完|余额.*耗尽/i.test(combined)) {
     return { category: "quota_exhausted", action: "cooldown", reason: "auto:quota_exceeded" };
   }
   // 排队型限流（isqueued/operation_in_progress/parallel_limit 等）：只做短退避，不按长限流冷却。
@@ -461,7 +463,10 @@ export function autoClassifyError({ status, errorText = "", body = null } = {}) 
     return { category: "server_error", action: "cooldown", reason: "auto:server_error" };
   }
   // 模型不存在/下线：属于配置态问题，按长冷却并提示更换或禁用模型。
-  if (status === 404 && /model.*(?:not\s*found|not\s*exist|does\s*not\s*exist|unavailable|gone|deleted)|no\s+such\s+model|模型.*(?:不存在|未找到|已下线|不可用)/i.test(combined)) {
+  // 上游 ModelScope 的 invalid model id 以 400 返回（日志 10:18:49 kimi-k3），
+  // 不是 404，必须显式扩展 400 + invalid model 文案，否则会掉到 400 请求自身
+  // 兜底分支 → RULE_MISS → combo shouldFallback:false → 直接断流。
+  if ((status === 404 || status === 400) && /model.*(?:not\s*found|not\s*exist|does\s*not\s*exist|unavailable|gone|deleted|invalid\s+model)|invalid\s+model\s+id|no\s+such\s+model|模型.*(?:不存在|未找到|已下线|不可用|无效)/i.test(combined)) {
     return { category: "model_missing", action: "cooldown", reason: "auto:model_missing" };
   }
   // 其余 404：网关/路径/瞬时不存在，用短冷却，避免被长规则误伤。

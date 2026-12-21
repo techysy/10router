@@ -1,14 +1,15 @@
 "use client";
 
 // 按分数生成组合页签：表单、候选范围、层级选择、预览与创建/更新。
-import { arrayMove } from "@dnd-kit/sortable";
+// 供应商友好名。
+import { providerDisplayName } from "@/lib/optimizer/providerDisplayName.js";
 import CollapsibleCard from "@/shared/components/CollapsibleCard";
 import Field from "@/shared/components/Field";
 import Badge from "@/shared/components/Badge";
 import Button from "@/shared/components/Button";
 import { inputClassName } from "@/shared/components/formStyles";
 // 排序与候选值计算工具。
-import { DEFAULT_SORT_VALUE, nextSortState, orderedProviderKeys, resolveSortValue } from "@/lib/optimizer/comboSort";
+import { DEFAULT_SORT_VALUE, nextSortState, resolveSortValue } from "@/lib/optimizer/comboSort";
 // 翻译与模板插值。
 import { translate, translateTemplate } from "./modelToolsI18n";
 // 分组网格与组头三态。
@@ -378,35 +379,6 @@ export default function ComboWorkbenchTab({
               }))}
               emptyText={translate("No models match the current tier; adjust the tier or candidate scope.")}
               sortGroups={sortPreviewGroups}
-              dndEnabled={Boolean(previewReasonsSorted.length)}
-              onReorderGroup={({ fromIndex, toIndex }) => {
-                // 组间拖拽：只改本地 previewProviderOrder state，不 PATCH settings（临时草稿态）。
-                const allProviders = orderedProviderKeys(previewReasonsSorted.map((r) => ({ id: r.model, provider: r.provider || String(r.model).split("/")[0] })), { ...(settings?.providerOrder || {}), ...previewProviderOrder });
-                // 越界时忽略。
-                if (fromIndex < 0 || fromIndex >= allProviders.length || toIndex < 0 || toIndex >= allProviders.length) return;
-                // 移动被拖拽供应商。
-                const moved = arrayMove(allProviders, fromIndex, toIndex);
-                // 复制供应商顺序草稿。
-                const nextMap = { ...previewProviderOrder };
-                // 以 10 为步长重建顺序值。
-                moved.forEach((provider, idx) => { nextMap[provider] = idx * 10; });
-                // 写入草稿状态。
-                setPreviewProviderOrder(nextMap);
-              }}
-              onReorderItems={({ provider, fromIndex, toIndex }) => {
-                // 组内拖拽：只改本地 previewSortValues state，不 PATCH settings（临时草稿态）。
-                const providerItems = previewReasonsSorted.filter((r) => (r.provider || String(r.model).split("/")[0]) === provider);
-                // 越界时忽略。
-                if (fromIndex < 0 || fromIndex >= providerItems.length || toIndex < 0 || toIndex >= providerItems.length) return;
-                // 移动被拖拽模型。
-                const moved = arrayMove(providerItems, fromIndex, toIndex);
-                // 复制模型排序草稿。
-                const nextMap = { ...previewSortValues };
-                // 以 10 为步长重建排序值。
-                moved.forEach((reason, idx) => { nextMap[reason.model] = idx * 10; });
-                // 写入草稿状态。
-                setPreviewSortValues(nextMap);
-              }}
               renderGroupSelect={(provider, list) => (
                 <ProviderTriState
                   provider={provider}
@@ -425,6 +397,33 @@ export default function ComboWorkbenchTab({
                     {translate("Quota")} {total.toLocaleString()}
                   </span>
                 ) : null;
+              }}
+              renderGroupActions={(provider) => {
+                // 供应商排序值：优先草稿，否则读取已保存值。
+                const providerDraft = previewProviderOrder[provider] ?? (settings?.providerOrder?.[provider] ?? "");
+                return (
+                  <span className="inline-flex items-center gap-1 text-[11px]">
+                    <input
+                      type="number"
+                      min="0"
+                      step="1"
+                      aria-label={translateTemplate("Provider sort value for {provider}", { provider: providerDisplayName(provider) })}
+                      placeholder={translate("Provider #")}
+                      title={translate("Provider sort value (ascending; smaller numbers rank first)")}
+                      value={providerDraft}
+                      onClick={(event) => event.stopPropagation()}
+                      onChange={(event) => {
+                        event.stopPropagation();
+                        const raw = event.target.value;
+                        setPreviewProviderOrder((current) => ({
+                          ...current,
+                          [provider]: raw,
+                        }));
+                      }}
+                      className="h-6 w-14 rounded border border-border bg-surface px-1.5 text-[11px] tabular-nums text-text-muted placeholder:text-text-muted/60 focus:outline-none focus:ring-1 focus:ring-brand-500/40"
+                    />
+                  </span>
+                );
               }}
               renderItem={(reason) => {
                 // 当前候选是否选中。

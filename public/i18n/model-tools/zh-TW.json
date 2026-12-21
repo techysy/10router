@@ -45,6 +45,7 @@
   "Show disabled models": "顯示已停用模型",
   "Skip already-evaluated reachability": "跳過已評估可達性",
   "Test unreachable models": "測試不可達模型",
+  "Test provider": "測試",
   "Testing…": "測試中…",
   "available models": "個可用模型",
   "disabled items": "個停用項",

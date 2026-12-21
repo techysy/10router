@@ -2,16 +2,14 @@
 
 // 适配器默认模型面板：为视觉/音频适配器选择默认模型池。
 import { useMemo, useState } from "react";
-// 拖拽排序数组移动工具。
-import { arrayMove } from "@dnd-kit/sortable";
 // 组合排序工具：按供应商与排序值稳定排序、生成供应商顺序键。
-import { orderedProviderKeys, sortModelsByProviderAndSortValue } from "@/lib/optimizer/comboSort";
+import { sortModelsByProviderAndSortValue } from "@/lib/optimizer/comboSort";
 // 共享 UI 基础组件。
 import CollapsibleCard from "@/shared/components/CollapsibleCard";
 import Badge from "@/shared/components/Badge";
 import { inputClassName } from "@/shared/components/formStyles";
 // 翻译函数。
-import { translate } from "./modelToolsI18n";
+import { translate, translateTemplate } from "./modelToolsI18n";
 // 供应商别名归一化。
 import { canonicalProviderId } from "@/lib/optimizer/providerAliases";
 // 供应商友好名。
@@ -64,6 +62,10 @@ export default function AdapterDefaultsPanel({
 }) {
   // 候选搜索关键词。
   const [query, setQuery] = useState("");
+  // 供应商排序值草稿：输入时只改草稿，失焦或回车时才持久化，避免逐键请求。
+  const [providerOrderDraft, setProviderOrderDraft] = useState({});
+  // 模型排序值草稿：同样在失焦或回车时批量持久化。
+  const [modelSortDraft, setModelSortDraft] = useState({});
   // 归一化关键词。
   const keyword = query.trim().toLowerCase();
   // 探针明确失败才算不可达。
@@ -125,6 +127,70 @@ export default function AdapterDefaultsPanel({
   };
   // 无候选时的提示文案。
   const emptyText = translate("No built-in high-score candidates. Adjust scores or choose a model with a higher base score.");
+  // 提交单个供应商排序值：空值恢复默认顺序，写入已保存设置。
+  const commitProviderOrder = (provider, rawValue) => {
+    // 清除该供应商草稿，输入框回到受控状态。
+    setProviderOrderDraft((current) => {
+      // 复制草稿。
+      const next = { ...current };
+      // 删除当前供应商草稿。
+      delete next[provider];
+      // 返回新草稿。
+      return next;
+    });
+    // 复制当前顺序映射。
+    const nextMap = { ...(settings?.providerOrder || {}) };
+    // 空值删除该供应商排序。
+    if (rawValue === "") delete nextMap[provider];
+    // 非空且合法数值写入。
+    else {
+      // 解析数值。
+      const num = Number(rawValue);
+      // 有限值才写入。
+      if (Number.isFinite(num)) nextMap[provider] = Math.max(0, Math.round(num));
+    }
+    // 批量持久化供应商顺序。
+    updateProviderOrderBatch(nextMap);
+  };
+  // 提交单个模型排序值：空值恢复默认顺序。
+  const commitModelSort = (modelId, rawValue) => {
+    // 清除该模型草稿。
+    setModelSortDraft((current) => {
+      // 复制草稿。
+      const next = { ...current };
+      // 删除当前模型草稿。
+      delete next[modelId];
+      // 返回新草稿。
+      return next;
+    });
+    // 复制当前模型排序映射。
+    const nextMap = { ...(settings?.modelSortValues || {}) };
+    // 空值删除该模型排序。
+    if (rawValue === "") delete nextMap[modelId];
+    // 非空且合法数值写入。
+    else {
+      // 解析数值。
+      const num = Number(rawValue);
+      // 有限值才写入。
+      if (Number.isFinite(num)) nextMap[modelId] = Math.max(0, Math.round(num));
+    }
+    // 标记排序保存中。
+    setBusy("sortValue");
+    // 持久化模型排序值。
+    request("/api/model-tools", { method: "PATCH", body: JSON.stringify({ autoOptimizer: { modelSortValues: nextMap } }) })
+      .then((payload) => {
+        // 更新本地设置草稿。
+        setSettings((current) => ({ ...current, modelSortValues: payload.settings.modelSortValues }));
+        // 更新已保存设置。
+        setSavedSettings((current) => ({ ...current, modelSortValues: payload.settings.modelSortValues }));
+        // 提示保存成功。
+        notify("success", translate("Sort value saved"));
+        // 静默刷新聚合数据。
+        return load({ silent: true });
+      })
+      .catch((error) => notify("error", error.message, translate("Save failed")))
+      .finally(() => setBusy(""));
+  };
   // 渲染适配器默认模型面板。
   return (
     <CollapsibleCard
@@ -177,53 +243,6 @@ export default function AdapterDefaultsPanel({
         items={sortModelsByProviderAndSortValue(filtered, settings?.providerOrder || {}, settings?.modelSortValues || {})}
         emptyText={candidates.length ? translate("No candidates match this capability.") : emptyText}
         sortGroups={sortGroupsByProviderOrder}
-        dndEnabled={Boolean(filtered.length)}
-        onReorderGroup={({ fromIndex, toIndex }) => {
-          // 读取当前供应商顺序映射。
-          const currentMap = settings?.providerOrder && typeof settings.providerOrder === "object" ? settings.providerOrder : {};
-          // 计算全部供应商键顺序。
-          const allProviders = orderedProviderKeys(filtered, currentMap);
-          // 越界时忽略。
-          if (fromIndex < 0 || fromIndex >= allProviders.length || toIndex < 0 || toIndex >= allProviders.length) return;
-          // 移动被拖拽供应商。
-          const moved = arrayMove(allProviders, fromIndex, toIndex);
-          // 复制顺序映射。
-          const nextMap = { ...currentMap };
-          // 以 10 为步长重建顺序值。
-          moved.forEach((provider, idx) => { nextMap[provider] = idx * 10; });
-          // 批量持久化新顺序。
-          updateProviderOrderBatch(nextMap);
-        }}
-        onReorderItems={({ provider, fromIndex, toIndex }) => {
-          // 读取当前模型排序映射。
-          const currentMap = settings?.modelSortValues && typeof settings.modelSortValues === "object" ? settings.modelSortValues : {};
-          // 取当前供应商下所有模型。
-          const providerItems = filtered.filter((m) => (m.provider || String(m.id).split("/")[0]) === provider);
-          // 越界时忽略。
-          if (fromIndex < 0 || fromIndex >= providerItems.length || toIndex < 0 || toIndex >= providerItems.length) return;
-          // 移动被拖拽模型。
-          const moved = arrayMove(providerItems, fromIndex, toIndex);
-          // 复制排序映射。
-          const nextMap = { ...currentMap };
-          // 以 10 为步长重建排序值。
-          moved.forEach((item, idx) => { nextMap[item.id] = idx * 10; });
-          // 标记排序保存中。
-          setBusy("sortValue");
-          // 持久化排序值。
-          request("/api/model-tools", { method: "PATCH", body: JSON.stringify({ autoOptimizer: { modelSortValues: nextMap } }) })
-            .then((payload) => {
-              // 更新本地设置草稿。
-              setSettings((current) => ({ ...current, modelSortValues: payload.settings.modelSortValues }));
-              // 更新已保存设置。
-              setSavedSettings((current) => ({ ...current, modelSortValues: payload.settings.modelSortValues }));
-              // 提示保存成功。
-              notify("success", translate("Sort value saved"));
-              // 静默刷新聚合数据。
-              return load({ silent: true });
-            })
-            .catch((error) => notify("error", error.message, translate("Save failed")))
-            .finally(() => setBusy(""));
-        }}
         renderGroupHeader={(provider) => {
           // 读取供应商配额总数。
           const total = providerQuotaTotal?.(provider);
@@ -233,6 +252,36 @@ export default function AdapterDefaultsPanel({
               {translate("Quota")} {total.toLocaleString()}
             </span>
           ) : null;
+        }}
+        renderGroupActions={(provider) => {
+          // 供应商排序值：优先草稿，否则读取已保存值。
+          const providerDraft = providerOrderDraft[provider] ?? (settings?.providerOrder?.[provider] ?? "");
+          return (
+            <span className="inline-flex items-center gap-1 text-[11px]">
+              <input
+                type="number"
+                min="0"
+                step="1"
+                aria-label={translateTemplate("Provider sort value for {provider}", { provider: providerDisplayName(provider) })}
+                placeholder={translate("Provider #")}
+                title={translate("Provider sort value (ascending; smaller numbers rank first)")}
+                value={providerDraft}
+                onClick={(event) => event.stopPropagation()}
+                onChange={(event) => {
+                  event.stopPropagation();
+                  // 只更新草稿，不立即请求。
+                  const raw = event.target.value;
+                  setProviderOrderDraft((current) => ({ ...current, [provider]: raw }));
+                }}
+                onBlur={(event) => commitProviderOrder(provider, event.target.value)}
+                onKeyDown={(event) => {
+                  // 回车提交。
+                  if (event.key === "Enter") event.target.blur();
+                }}
+                className="h-6 w-14 rounded border border-border bg-surface px-1.5 text-[11px] tabular-nums text-text-muted placeholder:text-text-muted/60 focus:outline-none focus:ring-1 focus:ring-brand-500/40"
+              />
+            </span>
+          );
         }}
         renderItem={(candidate) => {
           // 当前模型是否选中。
@@ -270,6 +319,32 @@ export default function AdapterDefaultsPanel({
                 ) : null}
               </span>
               <span className="relative z-10 mt-1.5 flex min-w-0 items-center gap-1.5">
+                <span className="flex shrink-0 items-center gap-0.5 font-mono text-xs text-text-muted">
+                  <span aria-hidden="true">#</span>
+                  <input
+                    type="number"
+                    min="0"
+                    step="1"
+                    aria-label={translate("Sort value")}
+                    title={translate("Sort value (ascending; smaller numbers rank first)")}
+                    value={modelSortDraft[candidate.id] ?? (settings?.modelSortValues?.[candidate.id] ?? "")}
+                    placeholder={String(Math.round(candidate.score))}
+                    onClick={(event) => event.stopPropagation()}
+                    onChange={(event) => {
+                      // 阻止卡片选中。
+                      event.stopPropagation();
+                      // 只更新草稿，不立即请求。
+                      const raw = event.target.value;
+                      setModelSortDraft((current) => ({ ...current, [candidate.id]: raw }));
+                    }}
+                    onBlur={(event) => commitModelSort(candidate.id, event.target.value)}
+                    onKeyDown={(event) => {
+                      // 回车提交。
+                      if (event.key === "Enter") event.target.blur();
+                    }}
+                    className="h-6 w-12 rounded border border-border bg-surface px-1.5 text-[11px] tabular-nums text-text-muted placeholder:text-text-muted/60 focus:outline-none focus:ring-1 focus:ring-brand-500/40"
+                  />
+                </span>
                 <ScoreBadge score={candidate.score} onEdit={() => onEditScore(candidate.id, candidate.provider)} />
                 <span className={`min-w-0 truncate font-mono text-[11px] ${candidate.unreachable ? "text-text-muted/80" : "text-text-muted"}`} title={candidate.id}>{candidate.id}</span>
               </span>

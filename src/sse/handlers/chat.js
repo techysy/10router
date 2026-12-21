@@ -21,7 +21,7 @@ import { getTransform as getPxpipeTransform } from "@/lib/pxpipe/loader.js";
 import { appendPxpipeEvent } from "@/lib/pxpipe/events.js";
 import { errorResponse, unavailableResponse, markTransportFault } from "open-sse/utils/error.js";
 import { upstreamResponseHeaders } from "open-sse/utils/upstreamHeaders.js";
-import { handleComboChat, handleFusionChat, detectRequiredCapabilities } from "open-sse/services/combo.js";
+import { handleComboChat, handleFusionChat, detectRequiredCapabilities, getProviderRotatedModels } from "open-sse/services/combo.js";
 import { routeComboRequest } from "./comboRouter.js";
 import { maybeCompactChatBody } from "../services/autoCompact.js";
 import { optimizeCandidates, prepareCapabilityFallbacks, readAccountLocks } from "../services/optimizerRuntime.js";
@@ -294,9 +294,18 @@ async function handleChatRequest(request, clientRawRequestInput = null) {
     });
     const adapterModels = [...new Set([...adapterAdded, ...capabilityFallbacks])];
     // 完整顺序保留所有可用候选，供首选失败后的 fallback 使用。
-    const optimizedModels = optimized.models;
-    // router 只在未冷却的首选集合中决策。
-    let routerCandidates = optimized.primary;
+    const rawOptimizedModels = optimized.models;
+    // DEBUG: 确认走到 provider rotation 逻辑（console.error 必定打到 stderr）
+    console.error(`[DEBUG-ROTATION] modelStr=${modelStr} rawCount=${rawOptimizedModels.length} comboStrategy=${comboStrategy}`);
+    // 供应商维度轮换：在所有路由分支之前统一重排，让 router/round-robin/fusion 都能受益。
+    // 每次请求推进一个供应商整体置顶，内部模型保持 L2 原始排序。
+    // 只调一次，避免重复推进 ringIndex。
+    const optimizedModels = rawOptimizedModels.length > 1
+      ? getProviderRotatedModels(rawOptimizedModels, modelStr, log)
+      : rawOptimizedModels;
+    // router 只在未冷却的首选集合中决策，从 rotation 后的列表里取 primary 集合以保持排序一致。
+    const primarySet = new Set(optimized.primary);
+    let routerCandidates = optimizedModels.filter((m) => primarySet.has(m));
     // 高繁忙模型不参与决策模型候选，但必须保留能力覆盖所必需的候选：
     // 只有存在等价能力（vision/pdf/audioInput/videoInput/tools）的稳定候选时才剔除。
     const highBusyModels = new Set((optimized.l2Ranking || []).filter((row) => row.busyLevel === "high").map((row) => row.model));
@@ -473,8 +482,6 @@ async function handleChatRequest(request, clientRawRequestInput = null) {
           ),
           log,
           comboName: modelStr,
-          // Router 决策的 picked 是"首战成员"不受轮换影响，但 picked 之后的
-          // fallback 链应尊重组合的轮换策略，让后续失败回退也均匀分摊。
           comboStrategy,
           routingIdentity,
           comboStickyLimit,

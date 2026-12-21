@@ -52,6 +52,8 @@ export default function ProvidersTab({
   evaluateUnreachable,
   // 单独评估一个模型。
   evaluateSingleModel,
+  // 按供应商一键测试其下所有可用模型。
+  evaluateByProvider,
   // 当前后台评估任务。
   evaluationTask,
   // 探针进度。
@@ -122,6 +124,7 @@ export default function ProvidersTab({
     || busy === "evaluate-single"
     || busy === "evaluate-all"
     || busy === "evaluate-unreachable"
+    || busy === "evaluate-provider"
     || busy === "probe-retry"
     || evaluationTask?.status === "running"
     || evaluationTask?.status === "starting"
@@ -227,41 +230,37 @@ export default function ProvidersTab({
             />
             {translate("Skip rate-limited providers")}
           </label>
-          {/* 可达性测试操作改为紧凑图标按钮，悬停显示提示文案 */}
+          {/* 可达性测试操作：图标 + 文字按钮，颜色沿用之前版本 */}
           <Button
-            variant="outline"
             size="sm"
-            className="bg-surface"
+            className="!border-slate-700 !bg-slate-700 text-white hover:!bg-slate-800"
+            icon="playlist_play"
             loading={busy === "evaluate"}
             onClick={evaluate}
-            title={translate("Evaluate selected models")}
-            aria-label={translate("Evaluate selected models")}
           >
-            <span className="material-symbols-outlined text-[18px]">playlist_play</span>
+            {busy === "evaluate" ? translate("Evaluating…") : translate("Evaluate selected models")}
           </Button>
           <Button
             variant="outline"
             size="sm"
             className="bg-surface"
+            icon="fact_check"
             loading={busy === "evaluate-all"}
             onClick={evaluateAll}
             disabled={busy === "evaluate-all"}
-            title={translate("Probe all models")}
-            aria-label={translate("Probe all models")}
           >
-            <span className="material-symbols-outlined text-[18px]">fact_check</span>
+            {busy === "evaluate-all" ? translate("Probing all…") : translate("Probe all models")}
           </Button>
           <Button
             variant="outline"
             size="sm"
             className="bg-surface"
+            icon="healing"
             loading={busy === "evaluate-unreachable"}
             onClick={evaluateUnreachable}
             disabled={busy === "evaluate-unreachable"}
-            title={translate("Test unreachable models")}
-            aria-label={translate("Test unreachable models")}
           >
-            <span className="material-symbols-outlined text-[18px]">healing</span>
+            {busy === "evaluate-unreachable" ? translate("Testing…") : translate("Test unreachable models")}
           </Button>
           {/* 停止评估：任何评估进行中都显示，点击同时中止同步请求并重置“正在评估”状态 */}
           {evaluatingNow ? (
@@ -401,6 +400,17 @@ export default function ProvidersTab({
                     <span className="material-symbols-outlined text-[14px]">open_in_new</span>
                     {translate("Open")}
                   </Link>
+                  {/* 一键测试该供应商全部可用模型 */}
+                  <button
+                    type="button"
+                    className="inline-flex items-center gap-0.5 text-[11px] text-brand-500 hover:underline disabled:opacity-40"
+                    disabled={Boolean(busy)}
+                    title={`${translate("Probe all models")} · ${providerDisplayName(provider)}`}
+                    onClick={() => evaluateByProvider(provider)}
+                  >
+                    <span className="material-symbols-outlined text-[14px]">bolt</span>
+                    {translate("Test provider")}
+                  </button>
                   {/* 有配额时展示徽标 */}
                   {total != null ? (
                     <span className="rounded-md border border-slate-200 bg-slate-100 px-1.5 py-0.5 tabular-nums text-[11px] text-slate-600 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-300" title={translate("Provider quota total from the quota tracker")}>

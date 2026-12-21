@@ -45,6 +45,7 @@
   "Show disabled models": "显示已禁用模型",
   "Skip already-evaluated reachability": "跳过已评估可达性",
   "Test unreachable models": "测试不可达模型",
+  "Test provider": "测试",
   "Testing…": "测试中…",
   "available models": "个可用模型",
   "disabled items": "个禁用项",

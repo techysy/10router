@@ -454,8 +454,8 @@ export default function ModelToolsClient() {
       const order = settings?.providerOrder || {};
       const oa = order[left];
       const ob = order[right];
-      const an = oa != null && Number.isFinite(Number(oa)) ? Number(oa) : null;
-      const bn = ob != null && Number.isFinite(Number(ob)) ? Number(ob) : null;
+      const an = oa != null && oa !== "" && Number.isFinite(Number(oa)) ? Number(oa) : null;
+      const bn = ob != null && ob !== "" && Number.isFinite(Number(ob)) ? Number(ob) : null;
       if (an != null && bn != null) return an - bn;
       if (an != null) return -1;
       if (bn != null) return 1;
@@ -547,17 +547,32 @@ export default function ModelToolsClient() {
     setComboMaxTotal(String(savedTotal > 0 ? Math.floor(savedTotal) : 16));
   }, [savedPerProvider, savedTotal]);
 
-  // 预览供应商分组顺序：配额总数高的排前面，缺失配额的排后面；组内保持当前列排序。
+  // 预览供应商分组顺序：优先手动 providerOrder（草稿优先），其次配额总数高的排前，最后字母序。
   const sortPreviewGroups = useCallback(([left], [right]) => {
+    // 合并已保存供应商顺序与预览草稿。
+    const providerOrder = { ...(settings?.providerOrder || {}), ...previewProviderOrder };
+    // 读取左右两组的手动排序值。
+    const leftOrder = providerOrder[left];
+    const rightOrder = providerOrder[right];
+    // 合法数值才参与比较（空串视为未设置）。
+    const leftNum = leftOrder != null && leftOrder !== "" && Number.isFinite(Number(leftOrder)) ? Number(leftOrder) : null;
+    const rightNum = rightOrder != null && rightOrder !== "" && Number.isFinite(Number(rightOrder)) ? Number(rightOrder) : null;
+    // 都有手动值时按数值升序（小=靠前）。
+    if (leftNum != null && rightNum != null && leftNum !== rightNum) return leftNum - rightNum;
+    // 左侧有手动值时排前。
+    if (leftNum != null && rightNum == null) return -1;
+    // 右侧有手动值时排后。
+    if (leftNum == null && rightNum != null) return 1;
+    // 无手动值时回退配额总数比较。
     const leftTotal = providerQuotaTotal(left);
     const rightTotal = providerQuotaTotal(right);
     if (leftTotal != null && rightTotal != null && leftTotal !== rightTotal) return rightTotal - leftTotal;
     if (leftTotal != null && rightTotal == null) return -1;
     if (leftTotal == null && rightTotal != null) return 1;
     return String(left).localeCompare(String(right));
-    // providerQuotaTotal 只依赖 quotaTotals，这里按它重建比较器即可。
+    // 依赖配额与供应商顺序草稿。
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [quotaTotals]);
+  }, [quotaTotals, settings?.providerOrder, previewProviderOrder]);
 
   // 预览排序与最终保存名单。
   const previewReasonsSorted = useMemo(() => {
@@ -574,8 +589,8 @@ export default function ModelToolsClient() {
     const providers = [...groups.keys()].sort((pa, pb) => {
       const oa = providerOrder[pa];
       const ob = providerOrder[pb];
-      const an = oa != null && Number.isFinite(Number(oa)) ? Number(oa) : null;
-      const bn = ob != null && Number.isFinite(Number(ob)) ? Number(ob) : null;
+      const an = oa != null && oa !== "" && Number.isFinite(Number(oa)) ? Number(oa) : null;
+      const bn = ob != null && ob !== "" && Number.isFinite(Number(ob)) ? Number(ob) : null;
       if (an != null && bn != null) return an - bn;
       if (an != null) return -1;
       if (bn != null) return 1;
@@ -711,6 +726,36 @@ export default function ModelToolsClient() {
     if (!modelId) return;
     // 单个模型直接走同步评估，不弹确认框。
     await runSyncEvaluation([modelId], { busyKey: "evaluate-single", errorCode: "evaluate_single", includeDisabled: true });
+  };
+
+  // 按供应商一键测试其下所有可用模型。
+  const evaluateByProvider = async (provider) => {
+    // 无供应商标识时直接返回。
+    if (!provider) return;
+    // 该供应商下已启用（非禁用、非本地禁用、非屏蔽）的目录模型。
+    const providerModels = (data?.models || []).filter((model) => (
+      (model.provider || String(model.id).split("/")[0]) === provider
+      && !model.disabled
+      && !model.notRoutable
+      && !locallyDisabled.has(model.id)
+    ));
+    // 提取目标模型 ID 列表。
+    const ids = providerModels.map((model) => model.id);
+    // 该供应商没有可测试的可用模型时提示。
+    if (!ids.length) {
+      notify("error", translate("Select at least one enabled model first"), translate("Cannot start the evaluation"));
+      return;
+    }
+    // 探针会产生真实用量，先弹确认框。
+    const confirmed = await askConfirm({
+      title: translate("Probe all models"),
+      message: `${translate("Will test")} ${ids.length} ${translate("models; each runs one lightweight text request and consumes real model usage. Continue?")}`,
+      confirmText: translate("Probe all models"),
+    });
+    // 用户取消则中止。
+    if (!confirmed) return;
+    // 发起同步评估，使用独立 busyKey 便于界面显示 loading。
+    await runSyncEvaluation(ids, { busyKey: "evaluate-provider", errorCode: "evaluate_provider", includeDisabled: false });
   };
 
   // 全部探测：启动服务端后台任务。
@@ -1460,6 +1505,7 @@ export default function ModelToolsClient() {
           evaluateAll={evaluateAll}
           evaluateUnreachable={evaluateUnreachable}
           evaluateSingleModel={evaluateSingleModel}
+          evaluateByProvider={evaluateByProvider}
           evaluationTask={evaluationTask}
           probeProgress={probeProgress}
           evaluatingIds={evaluatingIds}

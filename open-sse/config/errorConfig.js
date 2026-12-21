@@ -175,6 +175,13 @@ export const ERROR_RULES = [
   { text: "realname verification",    cooldownMs: 0 },
   // ModelScope 未绑定阿里云账号提示（配置状态，cooldown 0 立即穿透与提示）
   { text: "bind your alibaba cloud account", cooldownMs: 0 },
+  // 上游 invalid model id / model not found / no such model：模型不存在或已下线。
+  // 典型是 ModelScope 的 400 "invalid model id=<id>/kimi-k3"（日志 10:18:49）。
+  // 放在 text 规则而非 status 400，避免误伤参数错误等请求自身问题。cooldown 2 分钟
+  // 让后续几次请求跳过这个模型同时给用户发现/清理的窗口，与 404 规则同级。
+  { text: "invalid model id",          cooldownMs: COOLDOWN.long },
+  { text: "no such model",             cooldownMs: COOLDOWN.long },
+  { text: "model not found",           cooldownMs: COOLDOWN.long },
   // 「仅编程客户端」型中转站的 403（issue #180，星驰 API 一族）：上游按客户端形状
   // 放行——任一编程客户端指纹（请求头或请求体任一）即 200，裸脚本/聊天形状被拒是
   // **访问策略**而非故障/额度：等多久都不会自己好，出路是给兼容节点/连接配
