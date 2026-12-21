@@ -114,7 +114,14 @@ jobs:
           DRY_RUN: ${{ steps.meta.outputs.dry_run }}
         run: |
           set -euo pipefail
-          TARBALL="$(ls dist/techysy-10router-*.tgz)"
+          # Absolute path on purpose: a bare relative path like
+          # `dist/techysy-10router-1.8.8.tgz` is NOT read as a file by npm's
+          # spec parser — `owner/name` is a GitHub shorthand, so npm turned it
+          # into `git ls-remote ssh://git@github.com/dist/...` and died with
+          # "Permission denied (publickey)" before ever contacting the
+          # registry. Prefix with the workspace root to make it unambiguous.
+          TARBALL="$PWD/$(ls dist/techysy-10router-*.tgz)"
+          echo "tarball: ${TARBALL}"
           if [ "${DRY_RUN}" = "true" ]; then
             npm publish "${TARBALL}" --dry-run --provenance --tag "${DIST_TAG}"
             exit 0
