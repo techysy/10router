@@ -9,6 +9,7 @@
   - **OpenCode UA 升级**：`opencode.js` / `opencode-zen.js` / `registry/opencode.js` 的默认 UA 从 `opencode/1.18.35` 升至 `opencode/1.19.6`（对齐 npm `opencode-ai/latest`），并更新 `opencode-session.test.js` 与 `known-inventory.json`。
   - **GitHub Copilot 残留旧头对齐**：`registry/github.js`（`oauth` 块）、`services/usage/github.js` 与 `/api/providers/[id]/models` 中的远古 `0.26.7` / `vscode/1.85.0` / `1.100.0` / `1.107.1` 统一对齐到既有的 `0.38.0` / `vscode/1.110.0`。
   - **Antigravity 与 CodeBuddy 指纹对齐**：`ANTIGRAVITY_IDE_VERSION`（`shared.js` 与 `src/mitm/antigravityIdeVersion.js` 双处同步）从 `2.32.1` 升至 `2.42.0`（对齐 `antigravity.google` 2026-12-17 桌面版）；实核 npm `@tencent-ai/codebuddy-code@2.191.3` 请求头模板与 `productName: "CodeBuddy"` 未变，`codebuddy-cn` / `codebuddy-intl`（含 `oauth.userAgent`）从 `2.190.0` 平移至 `2.191.3`。同步更新 `providers-baseline.json`、`golden-url-header` 快照与 Antigravity 单测。
+  - **Antigravity 新增 `gemini-helium-high`**：按本机 Antigravity CLI `transcript.jsonl` 实录字段 `"model":"gemini-helium-high"` 补登 `gemini-helium-high` 与别名 `gemini-helium`（能力同步 `capabilities.js` 1M/65536 多模态；`upstreamModelId` 暂按分层命名填 `gemini-helium-high(high)`，待有账号实调 `fetchAvailableModels` 复核）。
   - **新模型注册与能力/定价补齐**：
     - 直连旗舰（均不占 `models[0]` ping 位）：`openai` 新增 `gpt-6.3-astra`、`gemini` 新增 `gemini-helium`、`minimax` 与 `minimax-cn` 新增 `MiniMax-M4-Highspeed`。
     - `opencode-go` 对齐公开目录新增 13 项：`claude-haiku-5-5`、`qwen4-max`、`deepseek-v4.1-flash-fast`、`glm-5.3-fast`、`kimi-k3.1-pro-fast`、`longcat-2.5`、`step-5`、`hy4`、`hy4-flash`、`muse-ember-1.1`、`subq-savant-1.4-free`、`beam-contributor`、`iceman-contributor-free`。

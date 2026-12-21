@@ -637,6 +637,10 @@ export const PROVIDER_CAPABILITIES = {
     "gemini-4-hydrogen-high":   GEMINI_4_HYDROGEN_CAPS,
     "gemini-4-hydrogen-medium": GEMINI_4_HYDROGEN_CAPS,
     "gemini-4-hydrogen-low":    GEMINI_4_HYDROGEN_CAPS,
+    // Gemini Helium (Antigravity v2.42.0, 2026-12-17): models.dev `google`
+    // reports 1M in / 65536 out, vision/video/audio/pdf, reasoning.
+    "gemini-helium":            { vision: true, videoInput: true, audioInput: true, pdf: true, reasoning: true, search: true, thinkingFormat: "gemini-level", thinkingCanDisable: false, contextWindow: 1048576, maxOutput: 65536 },
+    "gemini-helium-high":       { vision: true, videoInput: true, audioInput: true, pdf: true, reasoning: true, search: true, thinkingFormat: "gemini-level", thinkingCanDisable: false, contextWindow: 1048576, maxOutput: 65536 },
     "gemini-pro-agent": {
       vision: true,
       audioInput: true,

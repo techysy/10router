@@ -65,6 +65,14 @@ export default {
     clientSecret: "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",
   },
   models: [
+    // Gemini Helium (2026-12-17, Antigravity v2.42.0). The CLI's own
+    // transcript.jsonl records `"model":"gemini-helium-high"` verbatim.
+    // Follows the tiered entity shape (like gemini-4-argon-high /
+    // gemini-3.8-flash-high); re-verify against live `fetchAvailableModels`
+    // once an Antigravity account is probed (in case upstream aliases it
+    // through a `-tiered` / `-sonar` entity like Hydrogen did).
+    { id: "gemini-helium-high", name: "Gemini Helium (High)", upstreamModelId: "gemini-helium-high(high)" },
+    { id: "gemini-helium", name: "Gemini Helium", upstreamModelId: "gemini-helium-high(high)" },
     // 4 Argon: tiered entity family like 3.8 — bare id 404s, thinking level
     // rides the entity name; effort floor is LOW (no "minimal" tier, see
     // thinkingLevels.js).
