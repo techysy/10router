@@ -1,9 +1,8 @@
 // 候选排序纯函数：score/provider/model 三列可切换升降序。
-// 排序值 = 100 - 能力分，小 = 优先（符合直觉正序，数字越小排越前）。
-// 例如 90 分模型 sortValue=10，60 分模型 sortValue=40 → 10 排前面。
+// 排序值 = 综合评分（直接用），好模型分数大 → 默认降序排前。
+// 例如 90 分模型 sortValue=90，60 分模型 sortValue=60 → 90 排前面（descending）。
 
 // 默认能力分：无评估分模型的 fallback 分；保证排序值永远非空。
-// 注意：这是能力分，不是排序值。对应排序值 = 100 - DEFAULT_CAPABILITY_SCORE。
 export const DEFAULT_CAPABILITY_SCORE = 60;
 // 向下兼容别名；历史引用点多，暂保留不破坏。
 export const DEFAULT_SORT_VALUE = DEFAULT_CAPABILITY_SCORE;
@@ -11,17 +10,17 @@ export const DEFAULT_SORT_VALUE = DEFAULT_CAPABILITY_SCORE;
 // 允许排序的列。
 export const CANDIDATE_SORT_KEYS = ["score", "provider", "model"];
 
-// 把能力分转成排序值（小=优先）；缺失时用默认能力分兜底。
+// 把能力分转成排序值；v2 直接使用能力分本身作为排序值（好模型分数大）。
 export function capabilityToSortValue(score) {
-  // 数字能力分直接转 100 - score，保留整数。
-  if (typeof score === "number" && Number.isFinite(score)) return Math.round(100 - score);
-  // 字符串能力分尝试解析后再转换。
+  // 数字能力分直接取整返回。
+  if (typeof score === "number" && Number.isFinite(score)) return Math.round(score);
+  // 字符串能力分尝试解析后再返回。
   if (typeof score === "string" && score.trim()) {
     const parsed = Number(score);
-    if (Number.isFinite(parsed)) return Math.round(100 - parsed);
+    if (Number.isFinite(parsed)) return Math.round(parsed);
   }
-  // 默认能力分 60 → 排序值 40。
-  return 100 - DEFAULT_CAPABILITY_SCORE;
+  // 默认能力分 60。
+  return DEFAULT_CAPABILITY_SCORE;
 }
 
 // 读取用户手动编辑的排序值；空值和非法值不覆盖默认排序值。
@@ -31,20 +30,20 @@ function readSortValueOverride(overrides, model) {
   return overrides[model];
 }
 
-// 读取候选项的排序值（小=优先）。
-// 优先级：手动覆盖 → reason.sortValue（后端已按 100 - score 计算）→ reason.score → reason.compositeScore → 默认。
+// 读取候选项的排序值；默认 = 综合评分（好模型分数大）。
+// 优先级：手动覆盖 → reason.sortValue → reason.score → reason.compositeScore → 默认能力分 60。
 export function resolveSortValue(reason, overrides) {
-  // 空 reason 直接返回默认排序值 40。
-  if (!reason || typeof reason !== "object") return 100 - DEFAULT_CAPABILITY_SCORE;
+  // 空 reason 直接返回默认能力分。
+  if (!reason || typeof reason !== "object") return DEFAULT_CAPABILITY_SCORE;
   // 手动覆盖优先；用户输入的已经是排序值语义。
   const override = readSortValueOverride(overrides, reason.model);
   if (override != null && override !== "") {
     const num = Number(override);
     if (Number.isFinite(num)) return num;
   }
-  // reason.sortValue 由后端 evaluateCandidate 计算，已是 100 - score 语义。
+  // reason.sortValue 保留向下兼容。
   if (typeof reason.sortValue === "number" && Number.isFinite(reason.sortValue)) return reason.sortValue;
-  // reason.score / compositeScore 是能力分，要转成排序值。
+  // reason.score / compositeScore 是能力分，直接当排序值。
   const rawScore = reason.score ?? reason.compositeScore;
   return capabilityToSortValue(rawScore);
 }
@@ -61,8 +60,8 @@ export function nextSortState(current, key) {
   if (current?.key === activeKey) {
     return { key: activeKey, direction: current.direction === "asc" ? "desc" : "asc" };
   }
-  // score 默认升序（排序值小=好=前）；文本列默认升序。
-  return { key: activeKey, direction: "asc" };
+  // score 默认降序（好模型分数大 → 排前）；文本列默认升序。
+  return { key: activeKey, direction: key === "score" ? "desc" : "asc" };
 }
 
 // 模型标识用于最终兜底排序。

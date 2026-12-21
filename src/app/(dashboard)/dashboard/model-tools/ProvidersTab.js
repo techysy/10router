@@ -106,6 +106,14 @@ export default function ProvidersTab({
   toggleFreeModel,
   // 手动标记为免费的模型 ID 集合（从 settings.freeModels 读入）。
   freeModels,
+  // 模型排序值草稿：key=modelId，避免每次输入立即 PATCH。
+  modelSortDraft,
+  // 更新模型排序值草稿。
+  setModelSortDraft,
+  // 提交单个模型排序值（失焦/回车触发）。
+  commitModelSort,
+  // 每个模型默认排序值（从 capabilityScore 派生），用于 placeholder 提示。
+  modelSortDefaults,
 }) {
   // 供应商排序值输入草稿：key=provider，避免每次输入立即 PATCH。
   const [providerOrderDraft, setProviderOrderDraft] = useState({});
@@ -517,7 +525,6 @@ export default function ProvidersTab({
                         : [...new Set([...current, model.id])]))}
                     />
                     <span className="min-w-0 flex-1 truncate text-sm font-semibold text-text-main" title={model.id}>{leaf}</span>
-                    {evaluating ? <span className="inline-flex shrink-0 items-center gap-1 text-[11px] font-medium text-brand-500"><span className="size-1.5 animate-pulse rounded-full bg-brand-500" />{translate("Evaluating")}</span> : null}
                     <span className="shrink-0 text-right">
                       <ProbeStatus
                         healthy={healthy}
@@ -528,6 +535,7 @@ export default function ProvidersTab({
                         severity={severity}
                       />
                     </span>
+                    {evaluating ? <span className="inline-flex shrink-0 items-center gap-1 text-[11px] font-medium text-brand-500"><span className="size-1.5 animate-pulse rounded-full bg-brand-500" />{translate("Evaluating")}</span> : null}
                   </span>
                   <span className="relative z-10 mt-2 flex items-center gap-2">
                     <span className="flex min-w-0 flex-1 flex-wrap items-center gap-1.5">
@@ -548,6 +556,37 @@ export default function ProvidersTab({
                       >
                         <span aria-hidden="true">{tier.marker}</span>{scoreText}
                       </button>
+                      {/* 模型级排序值：手动覆盖；默认 = 综合评分（好模型分数大） */}
+                      <span
+                        className="flex min-w-0 items-center gap-0.5 text-[11px] text-text-muted"
+                        title={translate("Sort value (descending; larger numbers rank first); defaults to the composite score")}
+                        onClick={(event) => event.stopPropagation()}
+                      >
+                        <span className="shrink-0">{translate("Sort")}</span>
+                        <span aria-hidden="true">#</span>
+                        <input
+                          type="number"
+                          min="0"
+                          step="1"
+                          data-model-sort={model.id}
+                          aria-label={translate("Sort value")}
+                          placeholder={String(modelSortDefaults?.[model.id] ?? "")}
+                          value={modelSortDraft?.[model.id] ?? ""}
+                          onClick={(event) => event.stopPropagation()}
+                          onChange={(event) => {
+                            // 阻止卡片选中。
+                            event.stopPropagation();
+                            // 仅更新本地草稿，失焦或回车再提交。
+                            setModelSortDraft?.((current) => ({ ...current, [model.id]: event.target.value }));
+                          }}
+                          onBlur={(event) => commitModelSort?.(model.id, event.target.value)}
+                          onKeyDown={(event) => {
+                            // 回车提交并失焦。
+                            if (event.key === "Enter") event.currentTarget.blur();
+                          }}
+                          className="h-4 w-7 min-w-0 border-0 bg-transparent p-0 font-mono text-[11px] tabular-nums text-text-muted placeholder:text-text-muted/60 focus:outline-none focus:ring-0"
+                        />
+                      </span>
                     </span>
                     {/* 操作图标组：单独评估 / 免费标记 / 禁用切换；悬停显示提示文案节省卡片空间 */}
                     <span className="flex shrink-0 items-center gap-0.5">

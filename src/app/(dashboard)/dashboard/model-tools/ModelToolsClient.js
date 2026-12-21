@@ -88,6 +88,8 @@ export default function ModelToolsClient() {
   const [previewSortValues, setPreviewSortValues] = useState({});
   // 组合预览的临时草稿态供应商排序（组间），不 PATCH 持久化到 settings。
   const [previewProviderOrder, setPreviewProviderOrder] = useState({});
+  // 可达性探针页模型级排序值草稿：key=modelId，失焦/回车后提交。
+  const [modelSortDraft, setModelSortDraft] = useState({});
   const [candidateSort, setCandidateSort] = useState({ key: "score", direction: "asc" });
   const [comboQuery, setComboQuery] = useState("");
   // 日志状态。
@@ -402,12 +404,50 @@ export default function ModelToolsClient() {
     return { cards, hiddenDisabledCount };
   }, [modelOptions, probeQuery, latestReachability, showDisabledProbe, capabilityScoresFor, locallyDisabled, data?.disabledModels, shieldedProviderSet, busynessByModel]);
   const probeCards = probeView.cards;
-  // 可达性探针排序：组间按 settings.providerOrder（未配置字典序兜底）、组内按 settings.modelSortValues（未配置按 compositeScore）。
+  // 可达性探针排序：组间按 settings.providerOrder（未配置字典序兜底）、组内按模型排序值（未配置按综合评分降序）。
   const sortedProbeCards = useMemo(
-    // 仅按供应商排序值排序；旧的模型级排序值功能已移除，组内按综合评分默认顺序。
-    () => sortModelsByProviderAndSortValue(probeCards, settings?.providerOrder || {}, {}),
-    [probeCards, settings?.providerOrder],
+    // 模型排序值 = 持久化 settings.modelSortValues 覆盖掉草稿 state 覆盖。
+    () => sortModelsByProviderAndSortValue(probeCards, settings?.providerOrder || {}, { ...(settings?.modelSortValues || {}), ...modelSortDraft }),
+    [probeCards, settings?.providerOrder, settings?.modelSortValues, modelSortDraft],
   );
+
+  // 派生每个模型默认排序值（从 capabilityScores 取 composite → 直接当排序值）。
+  const modelSortDefaults = useMemo(() => {
+    const map = {};
+    for (const model of probeCards) {
+      const scores = capabilityScoresFor(model.id, model.provider || "");
+      if (typeof scores?.composite === "number" && Number.isFinite(scores.composite)) {
+        map[model.id] = Math.round(scores.composite);
+      }
+    }
+    return map;
+  }, [probeCards, capabilityScoresFor]);
+
+  // 提交单个模型排序值（失焦/回车触发）：空值表示清除手动覆盖，恢复默认。
+  const commitModelSort = useCallback((modelId, rawValue) => {
+    const trimmed = typeof rawValue === "string" ? rawValue.trim() : rawValue;
+    const currentOverrides = { ...(settings?.modelSortValues || {}) };
+    if (trimmed === "" || trimmed == null) {
+      // 空值 = 清除手动覆盖。
+      delete currentOverrides[modelId];
+    } else {
+      const num = Number(trimmed);
+      if (!Number.isFinite(num)) return;
+      currentOverrides[modelId] = Math.round(num);
+    }
+    // 提交 PATCH。
+    fetch("/api/model-tools", {
+      method: "PATCH",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ modelSortValues: currentOverrides }),
+    }).catch(() => void 0);
+    // 清除草稿中已提交项。
+    setModelSortDraft((current) => {
+      const next = { ...current };
+      delete next[modelId];
+      return next;
+    });
+  }, [settings?.modelSortValues]);
   // GroupedModelGrid 组间排序函数：按 providerOrder 小→大，未配置字典序兜底。
   const sortGroupsByProviderOrder = useCallback(
     ([left], [right]) => {
@@ -1447,6 +1487,10 @@ export default function ModelToolsClient() {
           toggleModelDisabled={toggleModelDisabled}
           toggleFreeModel={toggleFreeModel}
           freeModels={settings?.freeModels || []}
+          modelSortDraft={modelSortDraft}
+          setModelSortDraft={setModelSortDraft}
+          commitModelSort={commitModelSort}
+          modelSortDefaults={modelSortDefaults}
         />
       ) : null}
 
