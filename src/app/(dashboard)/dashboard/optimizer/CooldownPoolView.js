@@ -86,7 +86,7 @@ export default function CooldownPoolView({ channelBlocks, onRefresh, translate, 
 
   return (
     <div className="space-y-3">
-      {/* 顶部统计摘要：总数 + 倒计时中 + 升级过 */}
+      {/* 顶部统计摘要：总数 + 自动刷新提示 */}
       <div className="flex flex-wrap items-center gap-2 rounded-lg border border-amber-500/30 bg-amber-500/5 px-3 py-2 text-[11px]">
         <span className="font-semibold text-amber-700 dark:text-amber-300">
           {translateTemplate("{count} provider(s) in cooldown", { count: activeBlocks.length })}
@@ -129,7 +129,7 @@ export default function CooldownPoolView({ channelBlocks, onRefresh, translate, 
                 </span>
               )}
             </div>
-            {/* 剩余时间倒计时：醒目黄色 */}
+            {/* 剩余时间倒计时：醒目黄色，不足 30 秒变红 */}
             <div className="col-span-2 text-center">
               <span className={`tabular-nums font-mono ${remaining < 30_000 ? "text-rose-600 dark:text-rose-400" : "text-amber-600 dark:text-amber-400"}`}>
                 {formatCountdown(remaining)}

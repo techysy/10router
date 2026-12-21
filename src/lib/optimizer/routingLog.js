@@ -54,6 +54,17 @@ export function filterRoutingLogs(lines) {
   return lines.filter(isRoutingLogLine);
 }
 
+// 判断一行是否属于组合轮换日志（引擎在 round-robin 成员切换时输出的 [COMBO-ROTATION] 前缀行）。
+export function isRotationLogLine(line) {
+  return typeof line === "string" && line.includes("[COMBO-ROTATION]");
+}
+
+// 过滤原始日志只保留轮换相关行。
+export function filterRotationLogs(lines) {
+  if (!Array.isArray(lines)) return [];
+  return lines.filter(isRotationLogLine);
+}
+
 // 读取日志行开头的 HH:MM:SS，用于计算冷却剩余秒数。
 function readClockSeconds(line) {
   const match = typeof line === "string" ? line.match(/\[(\d{2}):(\d{2}):(\d{2})\]/) : null;

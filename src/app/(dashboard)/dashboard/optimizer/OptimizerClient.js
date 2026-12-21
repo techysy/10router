@@ -29,8 +29,6 @@ import { useNotificationStore } from "@/store/notificationStore";
 import OptimizerLogView from "@/app/(dashboard)/dashboard/optimizer/OptimizerLogView";
 // 冷却池实时视图：独立组件展示当前 channelBlocks。
 import CooldownPoolView from "@/app/(dashboard)/dashboard/optimizer/CooldownPoolView";
-// 轮换日志视图：只过滤 COMBO-ROTATION 前缀的控制台日志。
-import OptimizerRotationLogView from "@/app/(dashboard)/dashboard/optimizer/OptimizerRotationLogView";
 // 规则引擎面板：作为智能路由下的一个页签，不再单独占一页。
 import RuleEngineClient from "@/app/(dashboard)/dashboard/optimizer/rules/RuleEngineClient";
 // 分析模型选择器：可选具体模型或文本组合，组合保存时展开为候选链。
@@ -281,8 +279,7 @@ const TABS = [
   { value: "engine", label: "Rule Engine", icon: "account_tree" },
   // 冷却池实时视图：哪些供应商/模型处于临时不可用状态。
   { value: "cooldown", label: "Cooldown Pool", icon: "severe_cold" },
-  // 轮换日志：组合在轮次之间切换成员的记录。
-  { value: "rotation", label: "Rotation Logs", icon: "sync_alt" },
+  // 轮换日志已合并进 Console Logs（viewMode = rotation 过滤）。
   { value: "logs", label: "Console Logs", icon: "terminal" },
 ];
 
@@ -1345,11 +1342,6 @@ export default function OptimizerClient() {
       {/* 冷却池实时视图：每 5 秒自动刷新一次，展示当前所有供应商级临时冷却 */}
       {activeTab === "cooldown" ? (
         <CooldownPoolView channelBlocks={channelBlocks} onRefresh={load} translate={translate} translateTemplate={translateTemplate} />
-      ) : null}
-
-      {/* 轮换日志：复用控制台 SSE，只过滤 COMBO-ROTATION 前缀 */}
-      {activeTab === "rotation" ? (
-        <OptimizerRotationLogView />
       ) : null}
 
       {dirty ? (

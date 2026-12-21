@@ -8,7 +8,7 @@ import Card from "@/shared/components/Card";
 import { CONSOLE_LOG_CONFIG } from "@/shared/constants/config";
 import { useCopyToClipboard } from "@/shared/hooks/useCopyToClipboard";
 import { createTranslator } from "@/i18n/createTranslator";
-import { buildRoutingSummary, filterRoutingLogs, isRoutingLogLine } from "@/lib/optimizer/routingLog";
+import { buildRoutingSummary, filterRoutingLogs, filterRotationLogs, isRotationLogLine, isRoutingLogLine } from "@/lib/optimizer/routingLog";
 import { detectRuleEnginePrefix, filterRuleEngineLogs, RULE_ENGINE_PREFIXES } from "@/lib/optimizer/ruleEngineLog";
 
 // 智能路由统一使用 optimizer 独立词典。
@@ -34,6 +34,12 @@ function lineClassName(line) {
   if (line.includes("[COOLDOWN_SET]")) return "text-orange-400";
   if (line.includes("[ANALYZE_JOB]") || line.includes("[ANALYZE_CANDIDATE]")) return "text-purple-400";
   if (line.includes("[RULE_LIFECYCLE]")) return "text-cyan-400";
+  if (line.includes("[COMBO-ROTATION]")) {
+    // 轮换原因分色：空闲超时琥珀、超限玫瑰。
+    if (line.includes("idle_window_expired")) return "text-amber-400";
+    if (line.includes("sticky_limit_exceeded")) return "text-rose-400";
+    return "text-fuchsia-300";
+  }
   return "text-text-muted";
 }
 
@@ -64,17 +70,21 @@ export default function OptimizerLogView() {
 
   // 路由决策日志（摘要始终基于该列表解析）。
   const routingLogs = useMemo(() => filterRoutingLogs(logs), [logs]);
+  // 轮换日志（只保留 [COMBO-ROTATION] 前缀）。
+  const rotationLogs = useMemo(() => filterRotationLogs(logs), [logs]);
   // 规则引擎日志（按前缀筛选）。
   const ruleLogs = useMemo(() => filterRuleEngineLogs(logs, rulePrefix), [logs, rulePrefix]);
   // 按当前视图模式得到最终展示行。
   const filteredLogs = useMemo(() => {
     // 路由视图。
     if (viewMode === "routing") return routingLogs;
+    // 轮换视图。
+    if (viewMode === "rotation") return rotationLogs;
     // 规则引擎视图。
     if (viewMode === "rule") return ruleLogs;
-    // 合并视图：保留原始顺序并按前缀/路由规则过滤。
-    return logs.filter((line) => isRoutingLogLine(line) || detectRuleEnginePrefix(line) !== null);
-  }, [viewMode, routingLogs, ruleLogs, logs]);
+    // 合并视图：保留原始顺序并按前缀/路由规则/轮换过滤。
+    return logs.filter((line) => isRoutingLogLine(line) || isRotationLogLine(line) || detectRuleEnginePrefix(line) !== null);
+  }, [viewMode, routingLogs, rotationLogs, ruleLogs, logs]);
   // 摘要只解析路由日志，切换规则视图不影响摘要。
   const summary = useMemo(() => buildRoutingSummary(routingLogs), [routingLogs]);
   const decision = summary ? decisionMeta(summary.decision) : null;
@@ -252,6 +262,7 @@ export default function OptimizerLogView() {
               onChange={(event) => setViewMode(event.target.value)}
             >
               <option value="routing">{translate("Routing")}</option>
+              <option value="rotation">{translate("Combo rotation")}</option>
               <option value="rule">{translate("Rule engine")}</option>
               <option value="all">{translate("All logs")}</option>
             </select>
