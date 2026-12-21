@@ -74,6 +74,7 @@ export const OPEN_SSE_WHITELIST = [
   "open-sse/shared/phanthycode/proof.js",
   "open-sse/transformer/streamToJsonConverter.js",
   "open-sse/translator/concerns/modality.js",
+  "open-sse/translator/concerns/thinkingUnified.js",
   "open-sse/translator/formats/claude.js",
   "open-sse/translator/index.js",
   "open-sse/utils/idleRead.js",

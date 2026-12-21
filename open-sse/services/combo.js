@@ -609,8 +609,8 @@ export function getProviderRotatedModels(models, comboName, log = null) {
     return models;
   }
 
-  // 无条件入口日志（调试用，确认函数被调到）。
-  if (log) log.info("COMBO-PROVIDER-ROTATION", `${comboName || "(default)"} | input providers=[${providerList.join(",")}] first=${models[0]}`);
+  // 无条件入口日志：打印完整输入顺序，确认轮换前 L2 给出的候选次序。
+  if (log) log.info("COMBO-PROVIDER-ROTATION", `${comboName || "(default)"} | input providers=[${providerList.join(",")}] order=[${models.join(" > ")}]`);
 
   // 读 rotation state。
   const rotationKey = comboName || "__default__";
@@ -635,12 +635,13 @@ export function getProviderRotatedModels(models, comboName, log = null) {
     result.push(...providerBuckets.get(provider));
   }
 
-  // 切换日志：有 logger 且首位供应商确实变了就输出。
-  if (log && result[0] !== models[0]) {
+  // 输出完整轮换后顺序：即使首位没变也打印，便于把「换序」和「最终落点」对齐。
+  if (log) {
     const oldFirst = models[0].split("/")[0];
     const newFirst = result[0].split("/")[0];
     const reason = providersChanged ? "reset" : "advance";
-    log.info("COMBO-PROVIDER-ROTATION", `${comboName || "(default)"} | ${oldFirst} → ${newFirst} | ring=${ringIndex}/${providerList.length} (${reason})`);
+    const changed = result[0] !== models[0] ? "" : ", unchanged";
+    log.info("COMBO-PROVIDER-ROTATION", `${comboName || "(default)"} | ${oldFirst} → ${newFirst} | ring=${ringIndex}/${providerList.length} (${reason}${changed}) order=[${result.join(" > ")}]`);
   }
 
   return result;

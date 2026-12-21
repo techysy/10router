@@ -26,9 +26,20 @@ open-sse/config/optimizerRules.js
 open-sse/config/errorConfig.js
 open-sse/executors/index.js
 open-sse/providers/registry/index.js
+open-sse/translator/concerns/thinkingUnified.js
 open-sse/utils/sseConstants.js
 open-sse/utils/streamHandler.js
 ```
+
+2026-12-21 定向新增 `open-sse/translator/concerns/thinkingUnified.js`（用户已签收）：`openai`
+线格式的 `applyFormat` 在 `reasoning_effort` 为 `auto` 时原样透传该值，但 OpenAI 的
+`reasoning_effort` 枚举（minimal/low/medium/high/xhigh/max，Chat/Responses 一致）没有
+`auto`，导致 `openrouter/z-ai/glm-5.3:free` 等上游返回 400 `invalid option`。修复为
+`mode:auto` 时省略该字段让上游走默认，与 deepseek/tokenrouter 同类 case 的既有处理一致。
+该映射发生在引擎的思考翻译层（`resolveFormat` 决定目标模型是 openai/deepseek/kimi/zai 等
+格式后，逐格式翻译 `auto`），宿主的 `handleChat` 只拿到最终 HTTP body，既不知道每次组合
+尝试落到哪个模型、也不知道该模型的格式映射，一刀切删除会破坏 kimi→high、claude-adaptive→high
+等非 openai 格式的语义，属能力/时序限制而非工程便利。
 
 2026-12-20 定向新增 `open-sse/utils/sseConstants.js` 与 `open-sse/utils/streamHandler.js`
 （用户已签收，三项低风险流式修复）：客户端 SSE 响应头补 `X-Accel-Buffering: no` +
