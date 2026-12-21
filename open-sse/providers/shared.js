@@ -153,11 +153,11 @@ export const KIMI_CODING_BASE_URL = "https://api.kimi.com/coding/v1/messages";
 export const OPENAI_COMPAT_BASE = "https://api.openai.com/v1";
 export const ANTHROPIC_COMPAT_BASE = "https://api.anthropic.com/v1";
 
-// Official Antigravity IDE Desktop 2.32.1 fingerprint (2026-11-16, per Magpie's
-// fingerprint alignment: "指纹确实旧了，已对齐 Antigravity 2.32.1").
+// Official Antigravity IDE Desktop 2.42.0 fingerprint (2026-12-21, aligned
+// with antigravity.google v2.42.0 released 2026-12-17; previously 2.32.1).
 // Keep this static even when 10Router runs on Linux: the provider profile is
 // intentionally matching the IDE client, not the server host.
-export const ANTIGRAVITY_IDE_VERSION = "2.32.1";
+export const ANTIGRAVITY_IDE_VERSION = "2.42.0";
 export const ANTIGRAVITY_IDE_BASE_URL = "https://daily-cloudcode-pa.googleapis.com";
 export const ANTIGRAVITY_IDE_USER_AGENT = `antigravity/ide/${ANTIGRAVITY_IDE_VERSION} darwin/arm64`;
 

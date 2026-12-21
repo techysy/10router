@@ -28,15 +28,15 @@ export default {
     // CodeBuddy intl speaks the same unified OpenAI reasoning_effort shape as CN.
     thinkingFormat: "openai",
     headers: {
-      // 2026-12-09 对齐官方 CLI 2.190.0（与 CN 侧同一份包，逐处比对结论同 CN）：
-      // UA 模板与三个版本头默认值全部回退包版本，纯版本平移 2.186.0 → 2.190.0。
-      "User-Agent": "IDE/2.190.0 CodeBuddy/2.190.0",
+      // 2026-12-21 对齐官方 CLI 2.191.3（与 CN 侧同一份包，逐处核对结论同 CN）：
+      // UA 模板与三个版本头默认值全部回退包版本，纯版本平移 2.190.0 → 2.191.3。
+      "User-Agent": "IDE/2.191.3 CodeBuddy/2.191.3",
       "X-Product": "SaaS",
       "X-IDE-Type": "IDE",
       "X-IDE-Name": "IDE",
-      "X-IDE-Version": "2.190.0",
-      "X-Client-Version": "2.190.0",
-      "X-Product-Version": "2.190.0",
+      "X-IDE-Version": "2.191.3",
+      "X-Client-Version": "2.191.3",
+      "X-Product-Version": "2.191.3",
       "x-requested-with": "XMLHttpRequest",
       "x-codebuddy-request": "1",
     },
@@ -200,8 +200,8 @@ export default {
     stateUrl: "https://www.codebuddy.ai/v2/plugin/auth/state",
     tokenUrl: "https://www.codebuddy.ai/v2/plugin/auth/token",
     refreshUrl: "https://www.codebuddy.ai/v2/plugin/auth/token/refresh",
-    // OAuth 轮询的 UA 与 transport 同步升到 2.190.0。
-    userAgent: "IDE/2.190.0 CodeBuddy/2.190.0",
+    // OAuth 轮询的 UA 与 transport 同步升到 2.191.3。
+    userAgent: "IDE/2.191.3 CodeBuddy/2.191.3",
     platform: "ide",
     pollInterval: 5000,
   },

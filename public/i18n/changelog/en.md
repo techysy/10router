@@ -10,7 +10,7 @@ User-facing highlights per release. See [CHANGELOG.md](https://github.com/techys
 
 ### 🔄 Improved
 
-- **Updated CLI proxy fingerprints**: Claude Code cloaking now reuses the shared `CLAUDE_CLI_VERSION` instead of hardcoded `2.1.92` (floor bumped to `2.1.353`); OpenCode default UA bumped to `opencode/1.19.6`; legacy `0.26.7` Copilot headers in OAuth/usage/models paths aligned to `0.38.0` / `vscode/1.110.0`.
+- **Updated CLI proxy fingerprints**: Claude Code cloaking now reuses the shared `CLAUDE_CLI_VERSION` instead of hardcoded `2.1.92` (floor bumped to `2.1.353`); OpenCode default UA bumped to `opencode/1.19.6`; legacy `0.26.7` Copilot headers in OAuth/usage/models paths aligned to `0.38.0` / `vscode/1.110.0`; Antigravity IDE fingerprint bumped to `2.42.0`, and CodeBuddy (global/CN) bumped to `2.191.3`.
 
 ### 🐛 Fixes
 

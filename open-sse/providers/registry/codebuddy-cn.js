@@ -38,20 +38,18 @@ export default {
       sanitizeToolSchema: true,
     },
     headers: {
-      // 2026-12-09 对齐官方 CLI 2.190.0（npm @tencent-ai/codebuddy-code 2.190.0，
-      // 2026-12-07 发布；与 2.186.0 的包逐处比对）：UA 模板未变——buildUserAgent 仍是
-      // `${platform}/${platformVersion}` + `${productName}/${productVersion}`，
-      // platform=CLI、productName=CodeBuddy、platformVersion/productVersion 仍回退
-      // 包版本；X-IDE/X-Client/X-Product-Version 三头继续发，默认值回退链
-      // ideVersion→platformVersion→包版本不变。纯版本平移 2.186.0 → 2.190.0。
+      // 2026-12-21 对齐官方 CLI 2.191.3（npm @tencent-ai/codebuddy-code 2.191.3，
+      // 2026-12-15 发布；与 2.190.0 包实核）：productName 仍为 CodeBuddy，
+      // buildUserAgent 模板仍是 `${platform}/${platformVersion} ${productName}/${productVersion}`，
+      // X-IDE/X-Client/X-Product-Version 三头默认值不变。纯版本平移 2.190.0 → 2.191.3。
       // 2.190.0 新增 X-Channel-Type 头（仅 telemetry 带 channel 时发），我们不发。
-      "User-Agent": "CLI/2.190.0 CodeBuddy/2.190.0",
+      "User-Agent": "CLI/2.191.3 CodeBuddy/2.191.3",
       "X-Product": "SaaS",
       "X-IDE-Type": "CLI",
       "X-IDE-Name": "CLI",
-      "X-IDE-Version": "2.190.0",
-      "X-Client-Version": "2.190.0",
-      "X-Product-Version": "2.190.0",
+      "X-IDE-Version": "2.191.3",
+      "X-Client-Version": "2.191.3",
+      "X-Product-Version": "2.191.3",
       "x-requested-with": "XMLHttpRequest",
       "x-codebuddy-request": "1",
     },
@@ -188,8 +186,8 @@ export default {
     stateUrl: "https://copilot.tencent.com/v2/plugin/auth/state",
     tokenUrl: "https://copilot.tencent.com/v2/plugin/auth/token",
     refreshUrl: "https://copilot.tencent.com/v2/plugin/auth/token/refresh",
-    // OAuth 轮询的 UA 与 transport 同步升到 2.190.0。
-    userAgent: "CLI/2.190.0 CodeBuddy/2.190.0",
+    // OAuth 轮询的 UA 与 transport 同步升到 2.191.3。
+    userAgent: "CLI/2.191.3 CodeBuddy/2.191.3",
     platform: "CLI",
     pollInterval: 5000,
   },

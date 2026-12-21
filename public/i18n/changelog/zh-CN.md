@@ -12,7 +12,7 @@
 
 ### 🔄 改进
 
-- **更新 CLI 反代指纹版本**：Claude Code 账单头不再写死旧版 `2.1.92`，改为与共享 `CLAUDE_CLI_VERSION`（floor 抬至 `2.1.353`）统一；OpenCode 默认 UA 升至 `opencode/1.19.6`；GitHub Copilot 额度/目录接口里残留的 `0.26.7` 旧头统一对齐至 `0.38.0` / `vscode/1.110.0`。
+- **更新 CLI 反代指纹版本**：Claude Code 账单头不再写死旧版 `2.1.92`，改为与共享 `CLAUDE_CLI_VERSION`（floor 抬至 `2.1.353`）统一；OpenCode 默认 UA 升至 `opencode/1.19.6`；GitHub Copilot 额度/目录接口里残留的 `0.26.7` 旧头统一对齐至 `0.38.0` / `vscode/1.110.0`；Antigravity IDE 指纹升至 `2.42.0`，CodeBuddy（国际/国内）升至 `2.191.3`。
 
 ### 🐛 修复
 
