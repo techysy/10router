@@ -1,7 +1,7 @@
 import { getProviderConnections, validateApiKey, updateProviderConnection, getSettings, getProxyPools, getProviderConnectionById } from "@/lib/localDb";
 import { resolveConnectionProxyConfig, pickProxyPoolId } from "@/lib/network/connectionProxy";
-import { formatRetryAfter, checkFallbackError, isModelLockActive, buildModelLockUpdate, getModelLockUntil, channelBlockRemainingMs, isNeedsReauthCooling, NEEDS_REAUTH_STATUS, MODEL_LOCK_ALL, MODEL_LOCK_PREFIX, extractQuotaResetMs } from "open-sse/services/accountFallback.js";
-import { MAX_RATE_LIMIT_COOLDOWN_MS, MAX_QUOTA_COOLDOWN_MS } from "open-sse/config/errorConfig.js";
+import { formatRetryAfter, checkFallbackError, isModelLockActive, buildModelLockUpdate, getModelLockUntil, channelBlockRemainingMs, isNeedsReauthCooling, NEEDS_REAUTH_STATUS, MODEL_LOCK_ALL, MODEL_LOCK_PREFIX, extractQuotaResetMs, RISK_CONTROL_NEXT_PROBE_FIELD, RISK_CONTROL_FLAGGED_AT_FIELD, RISK_CONTROL_LAST_PROBE_AT_FIELD, RISK_CONTROL_LAST_PROBE_ERROR_FIELD, RISK_CONTROL_CLEAR_FIELDS } from "open-sse/services/accountFallback.js";
+import { MAX_RATE_LIMIT_COOLDOWN_MS, MAX_QUOTA_COOLDOWN_MS, RISK_CONTROL_PROBE_GRACE_MS } from "open-sse/config/errorConfig.js";
 import { resolveProviderId, FREE_PROVIDERS } from "@/shared/constants/providers.js";
 import { getUsageForProvider } from "open-sse/services/usage.js";
 import { extractEarliestPackageExpiry, extractDisplayPackageExpiry } from "open-sse/services/usage/expiryExtractor.js";
@@ -920,7 +920,7 @@ export async function markAccountUnavailable(connectionId, status, errorText, pr
   const githubResetAtMs = githubMonthlyResetMs(status, errorText, provider);
 
   // Provider-specific precise cooldown (e.g. codex usage_limit_reached resets_at) overrides backoff
-  let shouldFallback, cooldownMs, newBackoffLevel, channelScope = false;
+  let shouldFallback, cooldownMs, newBackoffLevel, channelScope = false, accountScope = false, riskControl = false;
   if (githubResetAtMs) {
     shouldFallback = true;
     cooldownMs = githubResetAtMs - Date.now();
@@ -940,7 +940,7 @@ export async function markAccountUnavailable(connectionId, status, errorText, pr
     cooldownMs = Math.min(resetsAtMs - Date.now(), cap);
     newBackoffLevel = 0;
   } else {
-    ({ shouldFallback, cooldownMs, newBackoffLevel, channelScope } = checkFallbackError(status, errorText, backoffLevel, resolveProviderId(provider)));
+    ({ shouldFallback, cooldownMs, newBackoffLevel, channelScope, accountScope = false, riskControl = false } = checkFallbackError(status, errorText, backoffLevel, resolveProviderId(provider)));
   }
   if (!shouldFallback) return { shouldFallback: false, cooldownMs: 0, channelScope: false };
 
@@ -969,7 +969,19 @@ export async function markAccountUnavailable(connectionId, status, errorText, pr
   // Keep enough of the upstream text for the UI to extract reset info and verification URLs.
   // Verification URLs (e.g. Google VALIDATION_REQUIRED) can easily exceed 600 characters.
   const reason = typeof errorText === "string" ? errorText.slice(0, 1000) : "Provider error";
-  const lockModel = githubResetAtMs ? null : model;
+  const lockModel = githubResetAtMs || accountScope ? null : model;
+  const nowMs = Date.now();
+  const riskUpdate = {};
+  if (riskControl) {
+    const probeAtMs = nowMs + cooldownMs;
+    // Keep modelLock___all just past the probe due time so the background
+    // probe (not an impatient user request) owns the single recovery attempt.
+    cooldownMs += RISK_CONTROL_PROBE_GRACE_MS;
+    riskUpdate[RISK_CONTROL_NEXT_PROBE_FIELD] = new Date(probeAtMs).toISOString();
+    riskUpdate[RISK_CONTROL_FLAGGED_AT_FIELD] = conn?.[RISK_CONTROL_FLAGGED_AT_FIELD] || new Date(nowMs).toISOString();
+    riskUpdate[RISK_CONTROL_LAST_PROBE_AT_FIELD] = null;
+    riskUpdate[RISK_CONTROL_LAST_PROBE_ERROR_FIELD] = null;
+  }
   const lockUpdate = buildModelLockUpdate(lockModel, cooldownMs);
 
   // The account-level testStatus is only honest for an ACCOUNT-wide lock.
@@ -986,6 +998,7 @@ export async function markAccountUnavailable(connectionId, status, errorText, pr
 
   await updateProviderConnection(connectionId, {
     ...lockUpdate,
+    ...riskUpdate,
     ...(isAccountLock ? { testStatus: "unavailable" } : {}),
     lastError: reason,
     errorCode: status,
@@ -1042,6 +1055,7 @@ export async function clearAccountError(connectionId, currentConnection, model =
 
   // Only reset error state if no active locks remain
   if (remainingActiveLocks.length === 0) {
+    Object.assign(clearObj, RISK_CONTROL_CLEAR_FIELDS);
     // "needs-reauth" is not a request-scoped error: it says the refresh token is
     // dead, and one successful request on a still-valid access token does not
     // revive it. Keep the mark (and the reason text that explains it) until a

@@ -70,6 +70,14 @@ const COOLDOWN = {
   short: 5 * 1000,
 };
 
+// Xiaohuanxiong risk control (429 / code 200109) is account-wide and lasts
+// hours upstream. Park the whole account for 30 minutes, then let the background
+// recovery probe send one tiny request instead of user traffic.
+export const XIAOHUANXIONG_RISK_COOLDOWN_MS = 30 * 60 * 1000;
+// Selection lock expires slightly after the probe is due so the background
+// probe (not a concurrent user request) owns recovery while the scheduler runs.
+export const RISK_CONTROL_PROBE_GRACE_MS = 5 * 60 * 1000;
+
 // Channel-level (provider-wide) block durations (ms).
 // Some upstreams reject a *request shape* or an *egress fingerprint* rather than
 // an account — CodeBuddy's 11128 "unapproved channel" answers identically for
@@ -97,7 +105,7 @@ export const CHANNEL_BLOCK_ESCALATE_WINDOW_MS = 5 * 60 * 1000;
 /**
  * Unified error classification rules.
  * Checked top-to-bottom: text rules first (by order), then status rules.
- * Each rule: { text?, status?, cooldownMs?, backoff?, channelScope?, provider? }
+ * Each rule: { text?, status?, cooldownMs?, backoff?, channelScope?, accountScope?, riskControl?, provider? }
  *   - text: substring match (case-insensitive) on error message
  *   - status: HTTP status code match
  *   - cooldownMs: fixed cooldown duration
@@ -105,11 +113,21 @@ export const CHANNEL_BLOCK_ESCALATE_WINDOW_MS = 5 * 60 * 1000;
  *   - channelScope: true = the failure is a property of the CHANNEL (egress
  *     fingerprint / request shape), not of the account, so the caller must stop
  *     retrying sibling accounts and cool the whole provider down instead.
+ *   - accountScope: true = the failure blocks the WHOLE account (modelLock___all)
+ *     rather than only the requested model.
+ *   - riskControl: true = account risk-control lock; write the recovery-probe
+ *     schedule fields and keep the selection lock past the probe due time so the
+ *     background probe performs the single timed retry.
  *   - provider: 限定规则只对该 provider（解析后的 id）生效——同一句错误文案
  *     在别的渠道可能是请求自身的问题，不该把账号拉进长冷却。
  */
 export const ERROR_RULES = [
   // --- Text-based rules (checked first, order = priority) ---
+  // 小浣熊 429/200109：「检测到异常调用或非官方客户端访问，账号已临时限制使用」
+  // 是账号级风控而非普通限流，按单模型 5 分钟退避会持续撞上游并波及其它模型。
+  // 锁定整账号 30 分钟；到期后由后台探测发一条极小请求验证，成功才放回轮换。
+  { provider: "xiaohuanxiong", text: "200109", accountScope: true, riskControl: true, cooldownMs: XIAOHUANXIONG_RISK_COOLDOWN_MS },
+  { provider: "xiaohuanxiong", text: "异常调用或非官方客户端访问", accountScope: true, riskControl: true, cooldownMs: XIAOHUANXIONG_RISK_COOLDOWN_MS },
   // codex：[1m] 长上下文请求打到没勾选该变体的账号时，后端 400 回复这句——
   // 是账号级能力问题（换号可解），但它以 400 出现会撞进下方「请求自身 4xx
   // 不冷却」的兜底分支，所以必须显式置顶并按长冷却换下一个账号（上游 9f41ee75）。

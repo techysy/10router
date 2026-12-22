@@ -137,6 +137,12 @@ async function runHeavyStartup() {
     .then(({ startBackgroundTokenRefresh }) => startBackgroundTokenRefresh())
     .catch((e) => console.log("[BackgroundTokenRefresh] scheduler start failed:", e.message));
 
+  // Risk-controlled accounts stay parked account-wide and get one tiny recovery
+  // probe per cooldown window instead of being retried by real user traffic.
+  import("@/sse/services/riskControlRecovery.js")
+    .then(({ startRiskControlRecovery }) => startRiskControlRecovery())
+    .catch((e) => console.log("[RiskControlRecovery] scheduler start failed:", e.message));
+
   // Experimental CodeBuddy CN auto daily check-in / compensation.
   // Started when either toggle is on at boot; each scheduled fire re-reads the
   // flags and no-ops when turned off later, so no restart is needed to disable
