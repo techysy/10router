@@ -1,6 +1,6 @@
 import { describe, it, expect, beforeEach, vi, afterEach } from "vitest";
 
-import { getRotatedModels, resetComboRotation, DEFAULT_COMBO_STICKY_WINDOW_MINUTES } from "../../open-sse/services/combo.js";
+import { getRotatedModels, getProviderRotatedModels, resetComboRotation, DEFAULT_COMBO_STICKY_WINDOW_MINUTES } from "../../open-sse/services/combo.js";
 
 describe("combo round-robin routing", () => {
   beforeEach(() => {
@@ -100,5 +100,54 @@ describe("combo round-robin routing", () => {
 
     expect(getRotatedModels(models, "code-xhigh", "fallback", 2)).toEqual(models);
     expect(getRotatedModels(models, "code-xhigh", "fallback", 2)).toEqual(models);
+  });
+});
+
+describe("combo provider-level rotation", () => {
+  // 收集轮换日志，便于断言 reset / advance 语义。
+  function createLogger() {
+    const lines = [];
+    return {
+      lines,
+      info: (tag, message) => lines.push(`${tag} ${message}`),
+    };
+  }
+
+  beforeEach(() => {
+    resetComboRotation();
+  });
+
+  it("keeps the ring advancing when a cooled provider drops out of the candidates", () => {
+    const logger = createLogger();
+
+    // 三个供应商，首位取 p1。
+    expect(getProviderRotatedModels(["p1/m1", "p2/m2", "p3/m3"], "combo-a", logger)[0]).toBe("p1/m1");
+
+    // p2 被冷却剔除 → 候选只剩 p1/p3，ring 不应被重置，仍推进到 p3。
+    expect(getProviderRotatedModels(["p1/m1", "p3/m3"], "combo-a", logger)[0]).toBe("p3/m3");
+
+    // 冷却恢复 → 三个供应商回到候选，ring 继续推进到 p1。
+    expect(getProviderRotatedModels(["p1/m1", "p2/m2", "p3/m3"], "combo-a", logger)[0]).toBe("p1/m1");
+
+    // 没有任何 reset：只有第一次是 reset（首次行带 ", unchanged"）。
+    expect(logger.lines.filter((line) => line.includes("(reset"))).toHaveLength(1);
+  });
+
+  it("resets the ring when a new provider joins the candidate set", () => {
+    const logger = createLogger();
+
+    getProviderRotatedModels(["p1/m1", "p2/m2"], "combo-b", logger);
+
+    // 新增成员 p3 → 视为集合变化 → 重置到 0。
+    expect(getProviderRotatedModels(["p1/m1", "p2/m2", "p3/m3"], "combo-b", logger)[0]).toBe("p1/m1");
+    expect(logger.lines.filter((line) => line.includes("(reset"))).toHaveLength(2);
+  });
+
+  it("tracks each combo independently", () => {
+    const logger = createLogger();
+
+    expect(getProviderRotatedModels(["p1/m1", "p2/m2"], "combo-c", logger)[0]).toBe("p1/m1");
+    expect(getProviderRotatedModels(["p1/m1", "p2/m2"], "combo-d", logger)[0]).toBe("p1/m1");
+    expect(getProviderRotatedModels(["p1/m1", "p2/m2"], "combo-c", logger)[0]).toBe("p2/m2");
   });
 });

@@ -359,9 +359,10 @@ const comboRotationState = new Map();
 
 /**
  * Track provider-level rotation state per combo: 供应商维度轮换（按 provider
- * 整体置前，内部模型保持 L2 排序）。key = comboName，value 维护 provider 列表
- * 与 ring 下标。供应商集合变化（冷却/增删成员）时自动重置 index。
- * @type {Map<string, { providers: string[], ringIndex: number }>}
+ * 整体置前，内部模型保持 L2 排序）。key = comboName，value 维护已知成员顺序
+ * （历次并集，供差集判定）与当前领头的供应商。差集出现新增供应商时重置，
+ * 冷却导致的成员临时缺失不重置（顺延到下一个可用供应商）。
+ * @type {Map<string, { knownProviders: string[], leadProvider: string }>}
  */
 const providerRotationState = new Map();
 
@@ -616,32 +617,61 @@ export function getProviderRotatedModels(models, comboName, log = null) {
   const rotationKey = comboName || "__default__";
   const prev = providerRotationState.get(rotationKey);
 
-  // 供应商集合变化检测：只关心"核心成员集合"的变化（长度变了或第一个 provider 变了）。
-  // 冷却状态波动导致临时缺失某个 provider 不算集合变化——频繁重置会让 rotation 永远转不起来。
-  // 真正的集合变化是：增删了组合成员、或永久屏蔽了某个供应商。
-  const providersChanged = !prev || prev.providers.length !== providerList.length;
+  // 已知成员顺序：首次请求为空，之后按「已知顺序 + 本次新增」累积。
+  const knownProviders = prev?.knownProviders ?? [];
 
-  // 推进 ring：每次请求 +1（不做窗口/sticky，简单均匀分摊）。
-  // 首次或集合变化时从 0 开始；冷却波动触发的临时缺失不会重置。
-  let ringIndex = providersChanged ? 0 : (prev.ringIndex + 1) % providerList.length;
+  // 差集判定：只看「新增供应商」方向——新增成员才算成员集合变化。
+  // 冷却剔除只会造成成员缺失（已知供应商本次没进候选），若把缺失也算变化，
+  // ring 会在每次冷却波动时被重置，永远推进不了。
+  const addedProviders = providerList.filter((provider) => !knownProviders.includes(provider));
 
-  // 保存新的 rotation state。
-  providerRotationState.set(rotationKey, { providers: providerList, ringIndex });
+  // 首次请求或出现新增成员 → 集合变化 → 重置到首个供应商。
+  const providersChanged = !prev || addedProviders.length > 0;
 
-  // 重建顺序：从 ringIndex 开始，先该供应商的全部模型，再依次后续供应商。
+  // 已知成员顺序 = 旧顺序 + 本次新增（新增追加到尾部，保持首次出现顺序）。
+  const knownOrder = [...knownProviders, ...addedProviders];
+
+  // 推进 ring：在已知顺序里从「上次领头的供应商」的下一个成员开始找首个可用供应商。
+  // 上次领头的供应商被冷却剔除时顺延到下一个可用成员，ring 不会因长度变化而错位。
+  let leadProvider = providerList[0];
+  if (!providersChanged) {
+    // 上次领头成员在已知顺序中的位置。
+    const leadPos = knownOrder.indexOf(prev.leadProvider);
+    // 从下一个位置开始绕圈找首个本次可用的供应商。
+    for (let step = 1; step <= knownOrder.length; step++) {
+      // 候选供应商（绕圈取模）。
+      const candidate = knownOrder[(leadPos + step) % knownOrder.length];
+      // 该供应商本次在候选集内 → 作为新的领头。
+      if (providerList.includes(candidate)) {
+        leadProvider = candidate;
+        break;
+      }
+    }
+  }
+
+  // 重建顺序：从领头供应商开始，先该供应商的全部模型，再依次后续供应商。
+  const leadIndex = providerList.indexOf(leadProvider);
   const result = [];
   for (let i = 0; i < providerList.length; i++) {
-    const provider = providerList[(ringIndex + i) % providerList.length];
+    // 供应商（从领头开始绕圈）。
+    const provider = providerList[(leadIndex + i) % providerList.length];
     result.push(...providerBuckets.get(provider));
   }
 
+  // 保存新的 rotation state：记录已知成员顺序与本次领头供应商。
+  providerRotationState.set(rotationKey, { knownProviders: knownOrder, leadProvider });
+
   // 输出完整轮换后顺序：即使首位没变也打印，便于把「换序」和「最终落点」对齐。
   if (log) {
+    // 轮换前首位供应商。
     const oldFirst = models[0].split("/")[0];
+    // 轮换后首位供应商。
     const newFirst = result[0].split("/")[0];
+    // 本次推进原因：首次/新增成员为 reset，其余为 advance。
     const reason = providersChanged ? "reset" : "advance";
+    // 首位未变时追加 unchanged 标注。
     const changed = result[0] !== models[0] ? "" : ", unchanged";
-    log.info("COMBO-PROVIDER-ROTATION", `${comboName || "(default)"} | ${oldFirst} → ${newFirst} | ring=${ringIndex}/${providerList.length} (${reason}${changed}) order=[${result.join(" > ")}]`);
+    log.info("COMBO-PROVIDER-ROTATION", `${comboName || "(default)"} | ${oldFirst} → ${newFirst} | ring=${leadIndex}/${providerList.length} (${reason}${changed}) order=[${result.join(" > ")}]`);
   }
 
   return result;
