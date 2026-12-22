@@ -3,6 +3,7 @@ import { createProviderNode, getProviderNodes } from "@/models";
 import { OPENAI_COMPATIBLE_PREFIX, ANTHROPIC_COMPATIBLE_PREFIX, CUSTOM_EMBEDDING_PREFIX } from "@/shared/constants/providers";
 import { generateId } from "@/shared/utils";
 import { checkPrefixConflict } from "@/shared/utils/providerPrefix";
+import { getProviderNameOwner } from "@/shared/utils/providerNames";
 import { normalizeAuthHeaders, droppedAuthHeaderEndpoints, authHeadersDropWarning } from "@/shared/utils/endpointAuthHeaders";
 
 export const dynamic = "force-dynamic";
@@ -23,7 +24,16 @@ const CUSTOM_EMBEDDING_DEFAULTS = {
 export async function GET() {
   try {
     const nodes = await getProviderNodes();
-    return NextResponse.json({ nodes });
+    // Flag nodes whose prefix is claimed by a built-in provider. Creation is
+    // blocked for those now (issue #227/#228), but nodes created earlier —
+    // or created before the built-in provider claimed the name — still carry
+    // the colliding prefix and are silently hijacked at request time. The
+    // dashboard marks them so the user can rename them.
+    const withConflict = nodes.map((n) => {
+      const owner = getProviderNameOwner(n.prefix);
+      return owner ? { ...n, prefixConflict: owner } : n;
+    });
+    return NextResponse.json({ nodes: withConflict });
   } catch (error) {
     console.log("Error fetching provider nodes:", error);
     return NextResponse.json({ error: "Failed to fetch provider nodes" }, { status: 500 });

@@ -2344,6 +2344,18 @@ export default function ProviderDetailPage() {
 
       {isCompatible && providerNode && (
         <Card>
+          {providerNode.prefixConflict && (
+            <div className="mb-4 flex items-start gap-2 rounded-lg border border-red-500/40 bg-red-500/10 px-3 py-2 text-sm text-red-600 dark:text-red-400">
+              <span className="material-symbols-outlined shrink-0 text-[16px]">warning</span>
+              <span>
+                {translate(
+                  'Prefix "{prefix}" collides with built-in provider "{conflict}". Models under this prefix are routed to the built-in provider, not to this node — rename the prefix to use it.',
+                )
+                  .replace("{prefix}", providerNode.prefix || "")
+                  .replace("{conflict}", providerNode.prefixConflict)}
+              </span>
+            </div>
+          )}
           <div className="mb-4 flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
             <div className="min-w-0">
               <h2 className="text-lg font-semibold">{isAnthropicCompatible ? "Anthropic Compatible Details" : "OpenAI Compatible Details"}</h2>

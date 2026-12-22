@@ -2,7 +2,7 @@
 import { getModelAliases, getComboByName, getProviderNodes } from "@/lib/localDb";
 import { parseModel as parseModelCore, resolveModelAliasFromMap, resolveModelAliasCore, getModelInfoCore, isCodexBareSlug } from "open-sse/services/model.js";
 import { filterDisabledComboModels } from "open-sse/services/combo.js";
-import REGISTRY from "open-sse/providers/registry/index.js";
+import { getProviderNames } from "@/shared/utils/providerNames";
 
 // Local provider alias overrides (HMR-friendly, applied on top of open-sse map)
 const LOCAL_PROVIDER_ALIASES = {
@@ -10,12 +10,11 @@ const LOCAL_PROVIDER_ALIASES = {
   "xiaomi-tokenplan": "xiaomi-tokenplan",
 };
 
-const RESERVED_PROVIDER_PREFIXES = new Set(Object.keys(LOCAL_PROVIDER_ALIASES));
-for (const entry of REGISTRY) {
-  RESERVED_PROVIDER_PREFIXES.add(entry.id);
-  if (entry.alias) RESERVED_PROVIDER_PREFIXES.add(entry.alias);
-  for (const alias of entry.aliases || []) RESERVED_PROVIDER_PREFIXES.add(alias);
-}
+// One shared registry walk (src/shared/utils/providerNames.js) decides which
+// names belong to a built-in provider — the node-prefix guard
+// (src/shared/utils/providerPrefix.js) and this routing guard must agree, or a
+// node prefix that the router hijacks can still be created (issue #227/#228).
+const RESERVED_PROVIDER_PREFIXES = getProviderNames().names;
 
 export function parseModel(modelStr) {
   const parsed = parseModelCore(modelStr);

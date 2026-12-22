@@ -4,6 +4,8 @@
 
 ## Unreleased（随下一版本发布）
 
+- **自建节点前缀与内置供应商别名的校验口径对齐（#227 / #228）**：此前建「兼容节点」时的前缀校验只比对内置供应商的 `id` 与 `alias`，而注册表还会用 `aliases[]` 公布第三、第四种拼写（例如 gemini-web 的 `gweb`、stepfun 的 `sf`、tokenharbor 的 `th`、bai 的 `b.ai`）。这些拼写没进校验集合，于是节点**建得出来**（接口 201）、模型列表**照常显示**，但请求发出去却被路由到内置供应商身上，回一个 `404 No active credentials for provider: <内置供应商>`——排查成本极高。现在三种拼写走**同一次注册表遍历**（新增 `src/shared/utils/providerNames.js` 作单一事实来源，建节点校验与请求路由共用），口径与路由完全对齐：**59 个此前会漏网的前缀**全部在建节点时即被拦下，400 并直接点名是哪个内置供应商冲了名（例：`Prefix "gweb" conflicts with a built-in provider (gemini-web)`）。存量节点不做自动改名，但 `/api/provider-nodes` 会标出冲突对象，仪表盘的供应商列表与节点详情页给出红色提示，指明「此前缀下的模型已被路由到内置供应商，请改前缀」——改名入口因此始终可达（编辑时保留原前缀不拦，改成另一个被占用的前缀才拦）。运行时路由逻辑未改，解析优先级与账号回退行为均未变动。
+
 - **CLI 反代指纹与新模型清单同步（2026-12-21）**：
   - **Claude Code 指纹统一与抬升**：`open-sse/utils/claudeCloaking.js` 去掉硬编码 `2.1.92`，改用共享 `CLAUDE_CLI_VERSION`（single source of truth），避免 billing header 与 UA 版本错位；`open-sse/providers/shared.js` 的 `CLAUDE_CLI_VERSION_FLOOR` 抬至 `2.1.353`（对齐 npm `@anthropic-ai/claude-code/latest`），同步更新 `providers-baseline.json` 与 `golden-url-header` 快照。
   - **OpenCode UA 升级**：`opencode.js` / `opencode-zen.js` / `registry/opencode.js` 的默认 UA 从 `opencode/1.18.35` 升至 `opencode/1.19.6`（对齐 npm `opencode-ai/latest`），并更新 `opencode-session.test.js` 与 `known-inventory.json`。

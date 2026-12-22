@@ -397,6 +397,8 @@ export default function ProvidersPage() {
       textIcon: "OC",
       apiType: node.apiType,
       website: node.website,
+      prefix: node.prefix,
+      prefixConflict: node.prefixConflict,
     }))
     .filter((p) => matchSearch(p.name));
 
@@ -408,6 +410,8 @@ export default function ProvidersPage() {
       color: "#D97757",
       textIcon: "AC",
       website: node.website,
+      prefix: node.prefix,
+      prefixConflict: node.prefixConflict,
     }))
     .filter((p) => matchSearch(p.name));
 
@@ -1268,6 +1272,24 @@ function ApiKeyProviderCard({
                     {isAnthropicCompatible && (
                       <Badge variant="default" size="sm">
                         Messages
+                      </Badge>
+                    )}
+                    {provider.prefixConflict && (
+                      <Badge
+                        variant="error"
+                        size="sm"
+                        title={translate(
+                          'Prefix "{prefix}" collides with built-in provider "{conflict}". Models under it are routed to the built-in provider — rename the node to use it.',
+                        )
+                          .replace("{prefix}", provider.prefix || "")
+                          .replace("{conflict}", provider.prefixConflict)}
+                      >
+                        <span className="flex items-center gap-1">
+                          <span className="material-symbols-outlined text-[12px]">
+                            warning
+                          </span>
+                          {translate("Prefix conflict")}
+                        </span>
                       </Badge>
                     )}
                     {errorTime && (

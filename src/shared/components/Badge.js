@@ -32,6 +32,9 @@ export default function Badge({
   dot = false,
   icon,
   className,
+  // Native span attributes (title / aria-label / data-*) pass through, so a
+  // badge can carry a tooltip without the caller wrapping it.
+  ...rest
 }) {
   return (
     <span
@@ -41,6 +44,7 @@ export default function Badge({
         sizes[size],
         className
       )}
+      {...rest}
     >
       {dot && (
         <span
