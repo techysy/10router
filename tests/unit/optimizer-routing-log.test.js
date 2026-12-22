@@ -2,7 +2,9 @@
 import { describe, expect, it } from "vitest";
 import {
   buildRoutingSummary,
+  filterRotationLogs,
   filterRoutingLogs,
+  isRotationLogLine,
   isRoutingLogLine,
   parsePrefilterLine,
   parseRouterLine,
@@ -48,6 +50,31 @@ describe("routing log filter", () => {
     expect(isRoutingLogLine(lines[12])).toBe(false);
     // debug 级完整候选名单没有 req=，不作为摘要行。
     expect(isRoutingLogLine(lines[14])).toBe(false);
+  });
+});
+
+describe("rotation log filter", () => {
+  it("同时保留成员级与供应商级轮换日志，其余行不进入轮换视图", () => {
+    // 供应商级轮换的入口行与换序行（真实日志样本）。
+    const inputLine = "[05:53:26] ℹ️  [COMBO-PROVIDER-ROTATION] autoModel | input providers=[qd,cbcn] order=[qd/dmodel > cbcn/deepseek-v4-pro]";
+    const advanceLine = "[05:53:26] ℹ️  [COMBO-PROVIDER-ROTATION] autoModel | qd → cbcn | ring=1/2 (advance) order=[cbcn/deepseek-v4-pro > qd/dmodel]";
+    const unchangedLine = "[05:53:59] ℹ️  [COMBO-PROVIDER-ROTATION] autoModel | qd → qd | ring=0/6 (advance, unchanged) order=[qd/dmodel]";
+    // 成员级 sticky 窗口轮换行。
+    const memberLine = "[05:53:30] ℹ️  [COMBO-ROTATION] autoModel | idle_window_expired | member q/a → q/b | window=5m, sticky=3";
+    // 普通决策行不应被轮换视图收录。
+    const noiseLine = "[05:53:31] ℹ️  [COMBO] Model q/a succeeded";
+    expect(isRotationLogLine(inputLine)).toBe(true);
+    expect(isRotationLogLine(advanceLine)).toBe(true);
+    expect(isRotationLogLine(unchangedLine)).toBe(true);
+    expect(isRotationLogLine(memberLine)).toBe(true);
+    expect(isRotationLogLine(noiseLine)).toBe(false);
+    // 过滤结果保持原始顺序，只留四种轮换行。
+    expect(filterRotationLogs([inputLine, advanceLine, noiseLine, memberLine, unchangedLine])).toEqual([
+      inputLine,
+      advanceLine,
+      memberLine,
+      unchangedLine,
+    ]);
   });
 });
 

@@ -54,9 +54,11 @@ export function filterRoutingLogs(lines) {
   return lines.filter(isRoutingLogLine);
 }
 
-// 判断一行是否属于组合轮换日志（引擎在 round-robin 成员切换时输出的 [COMBO-ROTATION] 前缀行）。
+// 判断一行是否属于组合轮换日志：
+// [COMBO-ROTATION] 是成员级 sticky 窗口轮换，[COMBO-PROVIDER-ROTATION] 是供应商维度整组轮换。
 export function isRotationLogLine(line) {
-  return typeof line === "string" && line.includes("[COMBO-ROTATION]");
+  if (typeof line !== "string") return false;
+  return line.includes("[COMBO-ROTATION]") || line.includes("[COMBO-PROVIDER-ROTATION]");
 }
 
 // 过滤原始日志只保留轮换相关行。

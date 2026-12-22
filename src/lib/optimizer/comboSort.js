@@ -1,16 +1,19 @@
 // 候选排序纯函数：score/provider/model 三列可切换升降序。
-// 排序值 = 综合评分（直接用），好模型分数大 → 默认降序排前。
-// 例如 90 分模型 sortValue=90，60 分模型 sortValue=60 → 90 排前面（descending）。
+// 排序值 = 综合评分（直接用）；默认按分数升序排前（低分在前），无评分模型排最后。
+// 例如 60 分模型 sortValue=60，90 分模型 sortValue=90 → 60 排前面（ascending）。
 
-// 默认能力分：无评估分模型的 fallback 分；保证排序值永远非空。
+// 展示默认能力分：无评估分模型的兜底展示分；仅用于 UI 展示，不作为排序位置。
 export const DEFAULT_CAPABILITY_SCORE = 60;
 // 向下兼容别名；历史引用点多，暂保留不破坏。
 export const DEFAULT_SORT_VALUE = DEFAULT_CAPABILITY_SCORE;
+// 无评分模型的排序哨兵：排在所有已评分模型之后（“已评分低分在前、无评分最后”）。
+export const UNSCORED_SORT_VALUE = Number.MAX_SAFE_INTEGER;
 
 // 允许排序的列。
 export const CANDIDATE_SORT_KEYS = ["score", "provider", "model"];
 
-// 把能力分转成排序值；v2 直接使用能力分本身作为排序值（好模型分数大）。
+// 把能力分转成排序值；使用能力分本身作为排序值（低分模型排前）。
+// 无评分时返回无分哨兵，保证排在所有已评分模型之后。
 export function capabilityToSortValue(score) {
   // 数字能力分直接取整返回。
   if (typeof score === "number" && Number.isFinite(score)) return Math.round(score);
@@ -19,8 +22,8 @@ export function capabilityToSortValue(score) {
     const parsed = Number(score);
     if (Number.isFinite(parsed)) return Math.round(parsed);
   }
-  // 默认能力分 60。
-  return DEFAULT_CAPABILITY_SCORE;
+  // 无评分 → 排最后哨兵。
+  return UNSCORED_SORT_VALUE;
 }
 
 // 读取用户手动编辑的排序值；空值和非法值不覆盖默认排序值。
@@ -30,11 +33,11 @@ function readSortValueOverride(overrides, model) {
   return overrides[model];
 }
 
-// 读取候选项的排序值；默认 = 综合评分（好模型分数大）。
-// 优先级：手动覆盖 → reason.sortValue → reason.score → reason.compositeScore → 默认能力分 60。
+// 读取候选项的排序值；默认 = 综合评分（低分模型排前）。
+// 优先级：手动覆盖 → reason.sortValue → reason.score → reason.compositeScore → 无分哨兵（排最后）。
 export function resolveSortValue(reason, overrides) {
-  // 空 reason 直接返回默认能力分。
-  if (!reason || typeof reason !== "object") return DEFAULT_CAPABILITY_SCORE;
+  // 空 reason 直接返回无分哨兵（排在已评分模型之后）。
+  if (!reason || typeof reason !== "object") return UNSCORED_SORT_VALUE;
   // 手动覆盖优先；用户输入的已经是排序值语义。
   const override = readSortValueOverride(overrides, reason.model);
   if (override != null && override !== "") {
@@ -54,14 +57,14 @@ export function withCandidateSortValue(candidate) {
 }
 
 // 点击同一列切换升降序，点击新列时使用该列的默认方向。
-// score 列默认升序（小=优先 → 好的模型排前，直觉正序）。
+// score 列默认升序（低分在前，从低到高）；文本列默认升序。
 export function nextSortState(current, key) {
   const activeKey = CANDIDATE_SORT_KEYS.includes(key) ? key : "score";
   if (current?.key === activeKey) {
     return { key: activeKey, direction: current.direction === "asc" ? "desc" : "asc" };
   }
-  // score 默认降序（好模型分数大 → 排前）；文本列默认升序。
-  return { key: activeKey, direction: key === "score" ? "desc" : "asc" };
+  // 所有列默认升序（score 从低到高，文本按字典序）。
+  return { key: activeKey, direction: "asc" };
 }
 
 // 模型标识用于最终兜底排序。
@@ -86,7 +89,7 @@ function manualOrderValue(reason, manualOrder) {
 // sortValueOverrides 用于预览中用户手动编辑的排序值，优先于候选自身评分。
 export function sortCandidateReasons(reasons, key = "score", direction = "asc", manualOrder = {}, sortValueOverrides = null) {
   const list = Array.isArray(reasons) ? reasons : [];
-  // 升序 = 小的排前 = sortValue 小（好模型）在前。
+  // 升序 = 分数小的排前（从低到高）；无分模型（哨兵）自然排最后。
   const ascending = direction === "asc";
   return list
     .map((reason, index) => ({ reason, index }))
@@ -106,7 +109,7 @@ export function sortCandidateReasons(reasons, key = "score", direction = "asc", 
           : resolveSortValue(right.reason, sortValueOverrides) - resolveSortValue(left.reason, sortValueOverrides);
       }
       if (compared) return compared;
-      // 供应商/模型同列时，排序值小（好模型）作为次级排序，始终升序。
+      // 供应商/模型同列时，分数小的（低分）作为次级排序，始终升序（从低到高）。
       if (key !== "score") {
         compared = resolveSortValue(left.reason, sortValueOverrides) - resolveSortValue(right.reason, sortValueOverrides);
         if (compared) return compared;
@@ -122,14 +125,16 @@ export function sortCandidateReasons(reasons, key = "score", direction = "asc", 
     .map((entry) => entry.reason);
 }
 
-// 生成预览和最终保存的统一顺序：按排序值从小到大（小=优先），同分保持传入名单的原始顺序。
+// 生成预览和最终保存的统一顺序：按排序值从小到大（小=优先 → 低分模型在前），
+// 与 comboSort 的“从低分到高分”及组合预览顺序保持一致；无分模型（哨兵）排最后。
+// 同分保持传入名单的原始顺序。
 // sortValues 是 { [model]: number }，通常由预览行的默认排序值和手动编辑值合并而成。
 export function sortModelIdsBySortValue(models, sortValues = {}) {
   const list = Array.isArray(models) ? models : [];
   return list
     .map((model, index) => ({ model, index, value: resolveSortValue({ model }, sortValues) }))
     .sort((left, right) => {
-      // 升序：排序值小（好模型）排前。
+      // 升序：分数小的（低分）排前；无分哨兵自然排最后。
       const compared = left.value - right.value;
       if (compared) return compared;
       // 同分保持原始输入顺序稳定。

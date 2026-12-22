@@ -3,7 +3,7 @@
 // pre-change safety backup in migrate.js: when the stored version is lower,
 // one lightweight DB backup is taken before applying schema changes. Forgetting
 // to bump only skips that backup — it does NOT break the additive auto-sync.
-export const SCHEMA_VERSION = 9;
+export const SCHEMA_VERSION = 10;
 
 export const PRAGMA_SQL = `
 PRAGMA journal_mode = WAL;
@@ -402,6 +402,26 @@ export const TABLES = {
       "CREATE INDEX IF NOT EXISTS idx_rlw_provider ON rateLimitWindows(provider, observedAt DESC)",
     ],
   },
+  // AIMD 拥塞估计持久化：只存 provider|model 的 cwnd 与采样事件，供重启后恢复。
+  // 与 rateLimitWindows 分离：AIMD 是无头 429 的退化估计，恢复慢、容量小。
+  // 写入防抖、fail-open，不阻塞请求热路径；容量与保留期由调用方裁剪。
+  rateLimitAimd: {
+    columns: {
+      provider: "TEXT NOT NULL",
+      model: "TEXT NOT NULL DEFAULT ''",
+      cwnd: "INTEGER NOT NULL DEFAULT 4",
+      eventsJson: "TEXT NOT NULL DEFAULT '[]'",
+      lastRateLimitAt: "INTEGER NOT NULL DEFAULT 0",
+      lastGrowthAt: "INTEGER NOT NULL DEFAULT 0",
+      lastRetryAfterMs: "INTEGER",
+      lastSaturatedAt: "INTEGER NOT NULL DEFAULT 0",
+      updatedAt: "TEXT NOT NULL",
+    },
+    primaryKey: "PRIMARY KEY (provider, model)",
+    indexes: [
+      "CREATE INDEX IF NOT EXISTS idx_rla_updated ON rateLimitAimd(updatedAt DESC)",
+    ],
+  },
   // 冷启动/分析 job 表：手动触发的一次性规则生成任务。
   optimizerAnalysisJobs: {
     columns: {
@@ -452,6 +472,41 @@ export const TABLES = {
       "CREATE INDEX IF NOT EXISTS idx_analysis_records_job ON optimizerAnalysisRecords(jobId, result)",
       "CREATE INDEX IF NOT EXISTS idx_analysis_records_trace ON optimizerAnalysisRecords(traceId)",
       "CREATE INDEX IF NOT EXISTS idx_analysis_records_fingerprint ON optimizerAnalysisRecords(entryFingerprint)",
+    ],
+  },
+  // 路由决策与结果账本：每条请求的候选、L2 排序前后、尝试序列与最终状态，
+  // 供离线评估“智能路由是否真的有收益”。只存脱敏后的模型/分数/状态字段，
+  // 不存请求正文、密钥。默认保留期与采样由 routingDecisionsRepo 控制。
+  optimizerRoutingDecisions: {
+    columns: {
+      id: "TEXT PRIMARY KEY",
+      atMs: "INTEGER NOT NULL",
+      at: "TEXT NOT NULL",
+      requestId: "TEXT",
+      comboName: "TEXT",
+      requestedModel: "TEXT",
+      kind: "TEXT",
+      status: "INTEGER",
+      outcome: "TEXT",
+      durationMs: "INTEGER",
+      routerSource: "TEXT",
+      routerReason: "TEXT",
+      routerPicked: "TEXT",
+      l2Applied: "INTEGER DEFAULT 0",
+      allCoolingFallback: "INTEGER DEFAULT 0",
+      attemptsCount: "INTEGER DEFAULT 0",
+      attemptsJson: "TEXT",
+      routerCandidatesJson: "TEXT",
+      l2BeforeJson: "TEXT",
+      l2AfterJson: "TEXT",
+      settingsJson: "TEXT",
+      policyJson: "TEXT",
+      createdAt: "TEXT NOT NULL",
+    },
+    indexes: [
+      "CREATE INDEX IF NOT EXISTS idx_route_dec_at ON optimizerRoutingDecisions(atMs DESC)",
+      "CREATE INDEX IF NOT EXISTS idx_route_dec_combo ON optimizerRoutingDecisions(comboName, atMs DESC)",
+      "CREATE INDEX IF NOT EXISTS idx_route_dec_outcome ON optimizerRoutingDecisions(outcome, atMs DESC)",
     ],
   },
 };

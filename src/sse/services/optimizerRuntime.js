@@ -489,23 +489,19 @@ function applyRateLimitPrediction(models, primary, settings, context) {
   };
 }
 
-// 给长期排序结果叠加实时限流冷却；冷却模型会从实际候选中移除，而不是仅扣分。
-function applyCooldown(result, candidates, context, settings, comboAllowed) {
+// 构造本次请求生效的冷却策略。
+// 记录与过滤解耦：enabled 只受实时冷却开关控制（决定 429 是否落库），filter 才决定是否剔除候选。
+function resolveRateLimitPolicy(settings, context, comboAllowed) {
   // 组合需要明确授权，适配器使用独立开关；其他调用不启用候选过滤。
   const authorized = context.kind === "combo"
     ? comboAllowed
     : context.kind === "adapter" && settings.applyToAdapters !== false;
-  // 记录与过滤解耦：enabled 只受实时冷却开关控制（决定 429 是否落库），filter 才决定是否剔除候选。
+  // 实时冷却总开关：关闭时既不记录也不过滤。
   const enabled = settings.rateLimitCooldownEnabled !== false;
-  // 总开关关闭时本模块不得改变路由：冷却只记录不裁剪，
+  // 优化器总开关：关闭时只记录不裁剪，
   // 否则“默认关闭”的模块仍会减少候选，却对外声称 disabled。
   const moduleEnabled = settings.enabled !== false;
-  // 关闭实时冷却时两者都为假，调用方既不记录也不过滤。
-  if (!enabled) {
-    return { ...result, rateLimitPolicy: { enabled: false, filter: false }, rateLimitAllCooling: false, earliestRateLimitRetryAt: null };
-  }
-  // 构造本次请求生效的冷却策略。
-  const rateLimitPolicy = {
+  return {
     enabled,
     // 未授权组合/关闭适配器/总开关关闭时仍记录真实 429，但不改动任何候选。
     filter: enabled && moduleEnabled && Boolean(authorized),
@@ -519,39 +515,10 @@ function applyCooldown(result, candidates, context, settings, comboAllowed) {
     // 模型级冷却总开关：默认开启，可由 settings 显式关闭。
     modelScopeEnabled: settings.modelScopeCooldownEnabled !== false,
   };
-  // 前置过滤解释：开启一条 trace，由组合层补全真实尝试与最终结果。
-  // 只有冷却策略生效时才记录，避免关闭实时冷却时产生无意义的摘要。
-  const traceId = beginTrace({ comboName: context.comboName, kind: context.kind });
-  rateLimitPolicy.prefilterTraceId = traceId;
-  // 账号锁只读标注：与“冷却已剔除”区分开——这里只说明哪些供应商的账号全被锁，
-  // 候选数量与跳过逻辑都不变；没有全锁供应商时不输出任何内容。
-  if (context.kind === "combo") {
-    const lockSegment = formatAccountLockSegment(context.accountLocks, context.nowMs);
-    if (lockSegment) log.info("PREFILTER", `req=${traceId} ${lockSegment}`);
-  }
-  // 组合以外不会进入组合循环，这里直接收尾；组合交给 combo.js 在结束时输出。
-  const finishDecision = () => {
-    if (context.kind !== "combo") finishTrace(traceId, { outcome: "decided" }, null);
-  };
-  // 未授权过滤时跳过候选检查，保持原有顺序和零额外开销；记录仍由 enabled 驱动。
-  if (!rateLimitPolicy.filter) {
-    recordTrace(traceId, {
-      candidateCount: candidates.length,
-      availableCount: (result.models || candidates).length,
-      primary: (result.primary || []).slice(0, 3),
-      next: (result.models || candidates).slice(1, 3),
-      deferred: (result.excluded || []).map((item) => item.model),
-      filterEnabled: false,
-    });
-    finishDecision();
-    return { ...result, rateLimitPolicy, rateLimit: null, rateLimitAllCooling: false, earliestRateLimitRetryAt: null };
-  }
-  // 检查长期策略处理后的完整候选，保证 fallback 列表也移除冷却模型。
-  const inspection = inspectModelRateLimits(result.models || candidates, {
-    ...rateLimitPolicy,
-    now: context.nowMs,
-  });
-  // 只移除正在冷却的模型；仅被长期降权或后置的模型仍按原策略留在 primary/fallback。
+}
+
+// 冷却检查结果分类：整组剔除的供应商与模型级冷却命中的模型。
+function classifyCooldownSets(inspection, context) {
   // provider 级冷却整组剔除；model 级冷却只剔除被点名的模型。
   const providerCooling = inspection.cooling.filter((record) => record.scope !== "model");
   // 收集模型级冷却命中的具体模型 ID。
@@ -577,29 +544,27 @@ function applyCooldown(result, candidates, context, settings, comboAllowed) {
     && hasUsableSiblingAccount(provider, { now: context.nowMs })));
   // 真正需要整组剔除的供应商。
   const prunedProviders = new Set([...coolingProviders].filter((provider) => !siblingProviders.has(provider)));
-  // 读取供应商级额度信号（可选）：用于 L0 额度耗尽剔除与 L2 额度加权。
-  const quotaSignals = context.quotaSignals || null;
-  // 收集额度耗尽的供应商集合。
+  return { modelCoolingModels, prunedProviders };
+}
+
+// 收集额度耗尽的供应商集合（规范化 ID）。
+function collectQuotaExhaustedProviders(quotaSignals) {
+  // 额度耗尽的供应商集合。
   const quotaExhaustedProviders = new Set();
-  // 整理 Map 或普通对象形式的额度信号。
-  if (quotaSignals) {
-    // 统一转成可遍历条目。
-    const entries = quotaSignals instanceof Map ? quotaSignals.entries() : Object.entries(quotaSignals);
-    // 遍历每个供应商信号。
-    for (const [provider, signal] of entries) {
-      // 标记额度耗尽的供应商（规范化 ID）。
-      if (signal?.quotaExhausted) quotaExhaustedProviders.add(normalizeRateLimitProvider(provider));
-    }
+  // 无额度信号时直接返回空集合。
+  if (!quotaSignals) return quotaExhaustedProviders;
+  // 统一转成可遍历条目。
+  const entries = quotaSignals instanceof Map ? quotaSignals.entries() : Object.entries(quotaSignals);
+  // 遍历每个供应商信号。
+  for (const [provider, signal] of entries) {
+    // 标记额度耗尽的供应商（规范化 ID）。
+    if (signal?.quotaExhausted) quotaExhaustedProviders.add(normalizeRateLimitProvider(provider));
   }
-  const baseModels = result.models || candidates;
-  // 全冷却且允许兜底时保留原主候选，否则同时剔除整组冷却、模型级冷却与额度耗尽供应商。
-  const primaryBeforeQuota = inspection.fallbackAllowed
-    ? result.primary
-    : (result.primary || []).filter((model) => !prunedProviders.has(normalizeRateLimitProvider(model)) && !modelCoolingModels.has(model));
-  // 冷却过滤后的候选（额度剔除前的基线，用于兜底不空转）。
-  const coolingFilteredModels = inspection.fallbackAllowed
-    ? baseModels
-    : baseModels.filter((model) => !prunedProviders.has(normalizeRateLimitProvider(model)) && !modelCoolingModels.has(model));
+  return quotaExhaustedProviders;
+}
+
+// L0 额度耗尽过滤：剔除额度耗尽供应商的模型；候选被清空时回落到冷却过滤后的顺序。
+function applyQuotaExhaustionFilter(coolingFilteredModels, primaryBeforeQuota, quotaExhaustedProviders) {
   // 额度耗尽的模型列表（供日志解释）。
   const quotaExhaustedModels = coolingFilteredModels.filter((model) => quotaExhaustedProviders.has(normalizeRateLimitProvider(model)));
   // 初步应用额度耗尽 L0 过滤。
@@ -619,14 +584,17 @@ function applyCooldown(result, candidates, context, settings, comboAllowed) {
     // 首选同样回落。
     primary = primaryBeforeQuota;
   }
-  // 速率余量前置排除：只读 peek 不消耗名额；排除非全部候选时真正剔除，全部排除时 fail-open 保留原候选。
-  const headroomNowMs = context.nowMs || Date.now();
+  return { effectiveModels, primary, quotaExhaustedModels, quotaFallback };
+}
+
+// 速率余量前置排除：只读 peek 不消耗名额；排除非全部候选时真正剔除，全部排除时 fail-open 保留原候选。
+function applyHeadroomExclusion(effectiveModels, primary, nowMs) {
   // 记录每个被排除模型的原因，供 trace 使用。
   const headroomReasons = new Map();
   // 找出被速率余量排除的模型。
   const headroomExcluded = effectiveModels.filter((model) => {
     // 只读检查当前余量。
-    const peeked = rateHeadroom.peek(model, headroomNowMs);
+    const peeked = rateHeadroom.peek(model, nowMs);
     // 可用时不记录。
     if (peeked.ok) return false;
     // 记录瓶颈明细。
@@ -634,22 +602,28 @@ function applyCooldown(result, candidates, context, settings, comboAllowed) {
     // 标记为排除。
     return true;
   });
-  // 是否全部候选都余量不足而触发 fail-open 兜底。
-  let headroomFallback = false;
   // 全部被排除时保留原候选并通知组合层跳过准入拦截。
-  if (headroomExcluded.length > 0 && headroomExcluded.length === effectiveModels.length) {
-    // 打开兜底标记。
-    headroomFallback = true;
-  } else if (headroomExcluded.length > 0) {
+  const headroomFallback = headroomExcluded.length > 0 && headroomExcluded.length === effectiveModels.length;
+  // 过滤后的候选与首选，默认保持不变。
+  let nextModels = effectiveModels;
+  let nextPrimary = primary;
+  // 仅部分被排除时才真正剔除。
+  if (headroomExcluded.length > 0 && !headroomFallback) {
     // 收集被排除模型集合。
     const headroomExcludedSet = new Set(headroomExcluded);
     // 同步过滤候选。
-    effectiveModels = effectiveModels.filter((model) => !headroomExcludedSet.has(model));
+    nextModels = effectiveModels.filter((model) => !headroomExcludedSet.has(model));
     // 同步过滤首选集合。
-    primary = primary.filter((model) => !headroomExcludedSet.has(model));
+    nextPrimary = primary.filter((model) => !headroomExcludedSet.has(model));
   }
-  // 兜底时把标记挂到 rateLimitPolicy 上，随 optimizeCandidates 返回值传给 combo.js。
-  if (headroomFallback) rateLimitPolicy.rateHeadroomFallback = true;
+  return { effectiveModels: nextModels, primary: nextPrimary, headroomReasons, headroomFallback };
+}
+
+// L2 排序 + SWRR 同档位内重排；候选为空时保持原顺序。
+// 全冷却兜底（所有候选都冷却、按 allowAllCoolingFallback 恢复全量）时同样执行 L2：
+// 兜底决定的是「能不能试」，不决定「先试谁」——全冷却时首个候选仍是真实发出的请求，
+// 跳过 L2 会把恢复顺序直接退化成原始/轮转顺序（日志里 l2.before/after 为空）。
+function rankWithL2AndSwrr(effectiveModels, primary, settings, context, quotaSignals) {
   // L2 排序（2a 保守三因子 / 2b 追加额度两项）：在冷却剔除与 L0 额度过滤之后、返回之前排序可用候选。
   let rankedModels = effectiveModels;
   // 首选顺序同步按 L2 排名重排。
@@ -660,8 +634,8 @@ function applyCooldown(result, candidates, context, settings, comboAllowed) {
   let l2Before = [];
   // L2 是否真的改变了顺序（用于决定是否输出解释日志）。
   let l2OrderChanged = false;
-  // 全冷却兜底时保留原顺序；候选为空时无需排序。
-  if (settings.l2RankingEnabled !== false && !inspection.fallbackAllowed && effectiveModels.length > 0) {
+  // 候选为空时无需排序；全冷却兜底时仍排序（fallbackAllowed 只影响候选集合，不影响排序）。
+  if (settings.l2RankingEnabled !== false && effectiveModels.length > 0) {
     // 触发健康缓存异步刷新（不阻塞本次排序）。
     maybeRefreshL2Health();
     // 执行加权排序。
@@ -694,6 +668,8 @@ function applyCooldown(result, candidates, context, settings, comboAllowed) {
       const swrrResult = applySwrrWeights(rankedModels, l2Diagnostics, {
         // 组合名作为 SWRR 累积状态的键控维度。
         comboName: context.comboName,
+        // 显式开启后使用跨请求累积权重（真正的平滑加权轮询）；默认保持每请求重排。
+        persistent: settings.swrrPersistentEnabled === true,
         // 当前时间戳。
         nowMs: context.nowMs,
         // 复用 L2 已读取的额度信号，不重复查询。
@@ -717,6 +693,88 @@ function applyCooldown(result, candidates, context, settings, comboAllowed) {
       }
     }
   }
+  return { rankedModels, rankedPrimary, l2Diagnostics, l2Before, l2OrderChanged };
+}
+
+// 给长期排序结果叠加实时限流冷却；冷却模型会从实际候选中移除，而不是仅扣分。
+function applyCooldown(result, candidates, context, settings, comboAllowed) {
+  // 构造本次请求生效的冷却策略。
+  const rateLimitPolicy = resolveRateLimitPolicy(settings, context, comboAllowed);
+  // 关闭实时冷却时调用方既不记录也不过滤。
+  if (!rateLimitPolicy.enabled) {
+    return { ...result, rateLimitPolicy: { enabled: false, filter: false }, rateLimitAllCooling: false, earliestRateLimitRetryAt: null };
+  }
+  // 前置过滤解释：开启一条 trace，由组合层补全真实尝试与最终结果。
+  // 只有冷却策略生效时才记录，避免关闭实时冷却时产生无意义的摘要。
+  const traceId = beginTrace({ comboName: context.comboName, kind: context.kind });
+  rateLimitPolicy.prefilterTraceId = traceId;
+  // 账号锁只读标注：与“冷却已剔除”区分开——这里只说明哪些供应商的账号全被锁，
+  // 候选数量与跳过逻辑都不变；没有全锁供应商时不输出任何内容。
+  if (context.kind === "combo") {
+    const lockSegment = formatAccountLockSegment(context.accountLocks, context.nowMs);
+    if (lockSegment) log.info("PREFILTER", `req=${traceId} ${lockSegment}`);
+  }
+  // 组合以外不会进入组合循环，这里直接收尾；组合交给 combo.js 在结束时输出。
+  const finishDecision = () => {
+    if (context.kind !== "combo") finishTrace(traceId, { outcome: "decided" }, null);
+  };
+  // 未授权过滤时跳过候选检查，保持原有顺序和零额外开销；记录仍由 enabled 驱动。
+  if (!rateLimitPolicy.filter) {
+    recordTrace(traceId, {
+      candidateCount: candidates.length,
+      availableCount: (result.models || candidates).length,
+      primary: (result.primary || []).slice(0, 3),
+      next: (result.models || candidates).slice(1, 3),
+      deferred: (result.excluded || []).map((item) => item.model),
+      filterEnabled: false,
+    });
+    finishDecision();
+    return { ...result, rateLimitPolicy, rateLimit: null, rateLimitAllCooling: false, earliestRateLimitRetryAt: null };
+  }
+  // 检查长期策略处理后的完整候选，保证 fallback 列表也移除冷却模型。
+  const inspection = inspectModelRateLimits(result.models || candidates, {
+    ...rateLimitPolicy,
+    now: context.nowMs,
+  });
+  // 拆分冷却范围：整组剔除的供应商与模型级冷却命中的模型。
+  const { modelCoolingModels, prunedProviders } = classifyCooldownSets(inspection, context);
+  // 读取供应商级额度信号（可选）：用于 L0 额度耗尽剔除与 L2 额度加权。
+  const quotaSignals = context.quotaSignals || null;
+  // 收集额度耗尽的供应商集合。
+  const quotaExhaustedProviders = collectQuotaExhaustedProviders(quotaSignals);
+  const baseModels = result.models || candidates;
+  // 全冷却且允许兜底时保留原主候选，否则同时剔除整组冷却、模型级冷却与额度耗尽供应商。
+  const primaryBeforeQuota = inspection.fallbackAllowed
+    ? result.primary
+    : (result.primary || []).filter((model) => !prunedProviders.has(normalizeRateLimitProvider(model)) && !modelCoolingModels.has(model));
+  // 冷却过滤后的候选（额度剔除前的基线，用于兜底不空转）。
+  const coolingFilteredModels = inspection.fallbackAllowed
+    ? baseModels
+    : baseModels.filter((model) => !prunedProviders.has(normalizeRateLimitProvider(model)) && !modelCoolingModels.has(model));
+  // L0 额度耗尽过滤 + 兜底回落。
+  const {
+    effectiveModels: quotaFilteredModels,
+    primary: quotaFilteredPrimary,
+    quotaExhaustedModels,
+    quotaFallback,
+  } = applyQuotaExhaustionFilter(coolingFilteredModels, primaryBeforeQuota, quotaExhaustedProviders);
+  // 速率余量前置排除 + fail-open 兜底。
+  const {
+    effectiveModels,
+    primary,
+    headroomReasons,
+    headroomFallback,
+  } = applyHeadroomExclusion(quotaFilteredModels, quotaFilteredPrimary, context.nowMs || Date.now());
+  // 兜底时把标记挂到 rateLimitPolicy 上，随 optimizeCandidates 返回值传给 combo.js。
+  if (headroomFallback) rateLimitPolicy.rateHeadroomFallback = true;
+  // L2 排序 + SWRR 同档位内重排。
+  let {
+    rankedModels,
+    rankedPrimary,
+    l2Diagnostics,
+    l2Before,
+    l2OrderChanged,
+  } = rankWithL2AndSwrr(effectiveModels, primary, settings, context, quotaSignals);
   // 限流预测前置保护：在 L2 之后、返回之前把预测命中的候选整体后置。
   // 只在授权过滤的上下文执行，保持直连与未授权组合的既有边界。
   const prePredictionModels = [...rankedModels];

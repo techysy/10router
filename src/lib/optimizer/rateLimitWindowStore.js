@@ -5,6 +5,10 @@ import { extractRateLimitObservations } from "./rateLimitSignals.js";
 import {
   normalizeRateLimitPredictionPolicy,
   noteRateLimitOutcome,
+  getAimdSnapshot,
+  applyAimdSnapshot,
+  setAimdChangeListener,
+  clearAimdMemory,
 } from "./rateLimitPrediction.js";
 
 // 使用 Symbol.for 防止开发模式热重载产生多份状态。
@@ -32,6 +36,98 @@ function getState() {
 // 窗口键。
 function windowKey(window) {
   return `${window.provider}|${window.accountId || ""}|${window.model || ""}|${window.dimension}`;
+}
+
+// ── AIMD 持久化状态（与窗口状态分离）─────────────────────────────
+// AIMD 变化频密但数值变化慢，落库防抖，避免每次 429/2xx 都全量序列化写库。
+const AIMD_STATE_KEY = Symbol.for("10router.rateLimitAimdStore.v1");
+// 防抖窗口：该时间内的多次 AIMD 变化合并为一次写库。
+const AIMD_SAVE_DEBOUNCE_MS = 15 * 1000;
+
+// 获取全局 AIMD 持久化状态。
+function getAimdStoreState() {
+  if (!globalThis[AIMD_STATE_KEY]) {
+    globalThis[AIMD_STATE_KEY] = {
+      hydrated: false,
+      hydrating: null,
+      writeChain: Promise.resolve(),
+      lastError: null,
+      dirty: false,
+      saveTimer: null,
+      listenerRegistered: false,
+    };
+  }
+  return globalThis[AIMD_STATE_KEY];
+}
+
+// 异步写库并裁剪；调用方不需要 await。
+function persistAimdNow() {
+  const store = getAimdStoreState();
+  if (!store.dirty) return Promise.resolve();
+  store.dirty = false;
+  const rows = getAimdSnapshot();
+  // 没有 AIMD 条目时无需写库。
+  if (!rows.length) return Promise.resolve();
+  store.writeChain = store.writeChain
+    .then(async () => {
+      const repo = await import("@/lib/db/repos/rateLimitAimdRepo.js");
+      // 容量/保留期取策略默认值（与窗口裁剪同口径）。
+      const defaults = normalizeRateLimitPredictionPolicy({});
+      await repo.upsertRateLimitAimd(rows);
+      await repo.pruneRateLimitAimd({
+        now: Date.now(),
+        retentionMs: defaults.retentionHours * 60 * 60 * 1000,
+        maxRows: defaults.maxWindows,
+      });
+      store.lastError = null;
+    })
+    .catch((error) => {
+      // 只记录简短原因，持久化失败不影响请求与内存预测。
+      store.lastError = String(error?.message || error || "aimd_persist_failed").slice(0, 200);
+    });
+  return store.writeChain;
+}
+
+// 防抖调度：多次变化合并为一次写库；timer 不阻止进程退出。
+function scheduleAimdPersist() {
+  const store = getAimdStoreState();
+  store.dirty = true;
+  if (store.saveTimer) return;
+  store.saveTimer = setTimeout(() => {
+    store.saveTimer = null;
+    persistAimdNow().catch(() => {});
+  }, AIMD_SAVE_DEBOUNCE_MS);
+  if (store.saveTimer && typeof store.saveTimer.unref === "function") store.saveTimer.unref();
+}
+
+// 启动/首次访问时从 SQLite 恢复 AIMD；幂等、fail-open。
+function hydrateAimd() {
+  const store = getAimdStoreState();
+  if (store.hydrated) return Promise.resolve();
+  if (store.hydrating) return store.hydrating;
+  store.hydrating = (async () => {
+    try {
+      const repo = await import("@/lib/db/repos/rateLimitAimdRepo.js");
+      const rows = await repo.listRateLimitAimd();
+      applyAimdSnapshot(rows);
+      store.hydrated = true;
+      store.lastError = null;
+    } catch (error) {
+      // 读库失败保持未恢复状态，下一次访问或启动可重试。
+      store.lastError = String(error?.message || error || "aimd_hydrate_failed").slice(0, 200);
+    } finally {
+      store.hydrating = null;
+    }
+  })();
+  return store.hydrating;
+}
+
+// 确保 AIMD 变更监听已注册（只注册一次）。
+function ensureAimdListener() {
+  const store = getAimdStoreState();
+  if (store.listenerRegistered) return;
+  setAimdChangeListener(scheduleAimdPersist);
+  store.listenerRegistered = true;
 }
 
 // 保留期与容量对应的毫秒/条数。
@@ -126,6 +222,8 @@ export function observeRateLimitResponse(input = {}) {
       const resetAtMs = Number(item?.resetAtMs) > nowMs ? Number(item.resetAtMs) - nowMs : 0;
       return Math.max(max, retryAfterMs, resetAtMs);
     }, 0);
+    // 注册 AIMD 持久化监听（只一次），确保 429/2xx 变化会异步落库。
+    ensureAimdListener();
     // 更新 AIMD 与验证计数，保证无头的 429 也按默认短窗口参与退化估计。
     noteRateLimitOutcome({
       provider: input.provider,
@@ -171,6 +269,8 @@ export function hydrateRateLimitWindows() {
       pruneMemory(nowMs, limitsFromPolicy({}));
       state.hydrated = true;
       state.lastError = null;
+      // 同步恢复 AIMD 退化估计，保证首个预测使用重启前的 cwnd。
+      await hydrateAimd();
       return state.windows.size;
     } catch (error) {
       // 读库失败保持未恢复状态，下一次访问或启动可重试。
@@ -233,6 +333,49 @@ export async function clearAllRateLimitWindows() {
   try {
     const repo = await import("@/lib/db/repos/rateLimitWindowsRepo.js");
     await repo.clearRateLimitWindows();
+  } catch {
+    // 数据库不可用时只清内存。
+  }
+}
+
+// 读取 AIMD 持久化状态（诊断用，不含内容）。
+export function getRateLimitAimdStatus() {
+  const store = getAimdStoreState();
+  return {
+    hydrated: store.hydrated,
+    dirty: store.dirty,
+    lastError: store.lastError,
+    // 内存 AIMD 条目数由预测模块统计（只读副本）。
+    aimdTrackedModels: getAimdSnapshot().length,
+  };
+}
+
+// 只清 AIMD 内存、保留数据库：供“进程重启后从库恢复”的测试使用。
+export function resetRateLimitAimdMemory() {
+  const store = getAimdStoreState();
+  store.hydrated = false;
+  store.hydrating = null;
+  store.dirty = false;
+  if (store.saveTimer) {
+    clearTimeout(store.saveTimer);
+    store.saveTimer = null;
+  }
+  clearAimdMemory();
+}
+
+// 清空 AIMD 内存与数据库（测试/手动重置）。
+export async function clearRateLimitAimd() {
+  const store = getAimdStoreState();
+  store.hydrated = false;
+  store.dirty = false;
+  if (store.saveTimer) {
+    clearTimeout(store.saveTimer);
+    store.saveTimer = null;
+  }
+  clearAimdMemory();
+  try {
+    const repo = await import("@/lib/db/repos/rateLimitAimdRepo.js");
+    await repo.clearRateLimitAimd();
   } catch {
     // 数据库不可用时只清内存。
   }

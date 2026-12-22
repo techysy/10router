@@ -31,8 +31,14 @@ import { providerDisplayName, registerProviderNames } from "@/lib/optimizer/prov
 import { splitEvaluationBatches } from "@/lib/optimizer/displayFormat.js";
 // 模型工具独立词典翻译函数。
 import { translate, translateTemplate } from "./modelToolsI18n";
+// 解析模型最终生效的推荐/价格标签。
+import { resolveModelTag, normalizeModelTagKey } from "@/lib/optimizer/modelTags.js";
 // 同目录拆分出的页签与面板子组件。
 import ProvidersTab from "./ProvidersTab";
+// 模型推荐/价格标签编辑弹窗。
+import ModelTagEditor from "./ModelTagEditor";
+// 独立标签 tab：按模型名聚合跨供应商共享的标签。
+import ModelTagsPanel from "./ModelTagsPanel";
 import ComboWorkbenchTab from "./ComboWorkbenchTab";
 import AdapterDefaultsPanel from "./AdapterDefaultsPanel";
 import ReachabilityLogsPanel from "./ReachabilityLogsPanel";
@@ -71,6 +77,8 @@ export default function ModelToolsClient() {
   const [locallyDisabled, setLocallyDisabled] = useState(() => new Set());
   // 评分编辑弹窗。
   const [scoreEditor, setScoreEditor] = useState(null);
+  // 模型标签编辑弹窗：{ modelId } 或 null。
+  const [tagEditor, setTagEditor] = useState(null);
   // 组合生成状态。
   const [memberPolicy, setMemberPolicy] = useState("2");
   const [scoreTier, setScoreTier] = useState("");
@@ -259,7 +267,7 @@ export default function ModelToolsClient() {
     if (busy === "save" || !settings) return;
     const submitted = settings;
     const patch = {};
-    for (const key of ["shieldedProviders", "modelScores", "comboMaxModelsPerProvider", "comboMaxTotalModels"]) {
+    for (const key of ["shieldedProviders", "modelScores", "modelTags", "comboMaxModelsPerProvider", "comboMaxTotalModels"]) {
       if (JSON.stringify(submitted?.[key]) !== JSON.stringify(savedSettings?.[key])) patch[key] = submitted?.[key];
     }
     if (JSON.stringify(submitted?.capacityAdapter) !== JSON.stringify(savedSettings?.capacityAdapter)) {
@@ -270,6 +278,7 @@ export default function ModelToolsClient() {
       autoOptimizer: {
         shieldedProviders: submitted.shieldedProviders,
         modelScores: submitted.modelScores,
+        modelTags: submitted.modelTags,
         comboMaxModelsPerProvider: submitted.comboMaxModelsPerProvider,
         comboMaxTotalModels: submitted.comboMaxTotalModels,
       },
@@ -1059,6 +1068,49 @@ export default function ModelToolsClient() {
       });
   };
 
+  // 打开模型标签编辑弹窗。
+  const openTagEditor = (modelId) => {
+    // 记录待编辑的模型 ID。
+    setTagEditor({ modelId });
+  };
+
+  // 保存单个模型的推荐标签与价格标签；全空条目保留用于覆盖预置标签。
+  // 键归一成模型名小写，跨供应商共享。
+  const saveModelTags = (modelId, nextTags) => {
+    // 读取当前标签映射，兼容旧数据非对象情况。
+    const current = settings?.modelTags && typeof settings.modelTags === "object" ? settings.modelTags : {};
+    // 复制一份用于构造新映射。
+    const nextMap = { ...current };
+    // 键归一成模型名小写（跨供应商共享）。
+    const key = normalizeModelTagKey(modelId) || String(modelId || "").trim().toLowerCase();
+    // 始终写入条目，显式清空时也不会回退到预置标签。
+    if (key) nextMap[key] = { role: nextTags?.role || null, price: nextTags?.price || null };
+    // 先乐观更新卡片上的胶囊。
+    setSettings((prev) => ({ ...prev, modelTags: nextMap }));
+    // 提交 PATCH 保存标签映射。
+    return request("/api/model-tools", { method: "PATCH", body: JSON.stringify({ autoOptimizer: { modelTags: nextMap } }) })
+      // 成功时以服务端规范化结果为准。
+      .then((payload) => {
+        // 读取服务端返回的标签映射，缺失时回退本次结果。
+        const saved = payload?.settings?.modelTags && typeof payload.settings.modelTags === "object" ? payload.settings.modelTags : nextMap;
+        // 同步本地设置草稿。
+        setSettings((prev) => ({ ...prev, modelTags: saved }));
+        // 同步已保存快照。
+        setSavedSettings((prev) => ({ ...prev, modelTags: saved }));
+        // 通知用户操作结果。
+        notify("success", translate("Model tags saved"));
+      })
+      // 失败时回滚并提示，弹窗保持打开便于重试。
+      .catch((error) => {
+        // 回滚乐观更新。
+        setSettings((prev) => ({ ...prev, modelTags: current }));
+        // 通知用户。
+        notify("error", error.message, translate("Operation failed"));
+        // 继续抛出，让弹窗恢复可编辑状态。
+        throw error;
+      });
+  };
+
   // 更新单个供应商的排序值并 PATCH 持久化。
   const updateProviderOrder = (provider, rawValue) => {
     // 读取当前 providerOrder 映射。
@@ -1533,6 +1585,8 @@ export default function ModelToolsClient() {
           toggleModelDisabled={toggleModelDisabled}
           toggleFreeModel={toggleFreeModel}
           freeModels={settings?.freeModels || []}
+          modelTags={settings?.modelTags || {}}
+          openTagEditor={openTagEditor}
           modelSortDraft={modelSortDraft}
           setModelSortDraft={setModelSortDraft}
           commitModelSort={commitModelSort}
@@ -1540,7 +1594,16 @@ export default function ModelToolsClient() {
         />
       ) : null}
 
-      {/* 页签 ②：适配器默认模型 */}
+      {/* 页签 ②：模型标签独立面板 */}
+      {view.tab === "tags" ? (
+        <ModelTagsPanel
+          modelCards={probeCards}
+          modelTags={settings?.modelTags || {}}
+          openTagEditor={openTagEditor}
+        />
+      ) : null}
+
+      {/* 页签 ③：适配器默认模型 */}
       {view.tab === "adapters" ? (
         <AdapterDefaultsPanel
           capability={view.sub === "audio" ? "audioInput" : "vision"}
@@ -1561,10 +1624,12 @@ export default function ModelToolsClient() {
           request={request}
           load={load}
           notify={notify}
+          modelTags={settings?.modelTags || {}}
+          openTagEditor={openTagEditor}
         />
       ) : null}
 
-      {/* 页签 ③：按分数生成组合 */}
+      {/* 页签 ④：按分数生成组合 */}
       {view.tab === "combos" ? (
         <ComboWorkbenchTab
           comboName={comboName}
@@ -1614,6 +1679,7 @@ export default function ModelToolsClient() {
           togglePreviewModel={togglePreviewModel}
           updateExistingCombo={updateExistingCombo}
           createCombo={createCombo}
+          modelTags={settings?.modelTags || {}}
         />
       ) : null}
 
@@ -1647,6 +1713,19 @@ export default function ModelToolsClient() {
           onOpen={(runId) => { setLogRunId(runId); setLogDetail(null); }}
           onDelete={deleteRun}
           onClear={() => clearRuns("generation")}
+        />
+      ) : null}
+
+      {/* 模型标签编辑弹窗：手动设置推荐标签与价格标签 */}
+      {tagEditor ? (
+        <ModelTagEditor
+          key={tagEditor.modelId}
+          open
+          modelId={tagEditor.modelId}
+          leaf={modelLeafText(tagEditor.modelId)}
+          value={resolveModelTag(tagEditor.modelId, settings?.modelTags || {})}
+          onSave={(next) => saveModelTags(tagEditor.modelId, next)}
+          onClose={() => setTagEditor(null)}
         />
       ) : null}
 

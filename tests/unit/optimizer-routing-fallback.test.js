@@ -86,6 +86,27 @@ describe("TC-OPT-001-08 all-cooling and fallback", () => {
     expect(attempted[0]).toBe("p/a");
   });
 
+  it("全冷却兜底（fallbackAllowed）时仍执行 L2 排序，不退化成原始顺序", () => {
+    setOptimizerRuntimeSettings(settings({
+      modelScores: {
+        "p/a": { composite: 95 },
+        "p/b": { composite: 40 },
+      },
+    }));
+    // 同一供应商整体冷却 → 全部候选 cooling → 进入全冷却兜底。
+    recordModelRateLimit("p/a", { baseSeconds: 60, headers: new Headers({ "retry-after": "60" }), now: T0 });
+    // 故意把低分候选放前面，验证排序来自 L2 而不是传入顺序。
+    const optimized = optimizeCandidates(["p/b", "p/a"], { kind: "combo", comboName: "daily", nowMs: T0 + 1000 });
+    expect(optimized.rateLimit.allCooling).toBe(true);
+    expect(optimized.rateLimit.fallbackAllowed).toBe(true);
+    // 兜底仍然保留 L2 评分与 L2 前快照（此前 fallbackAllowed 会整段跳过 L2，两者都是空的）。
+    expect(optimized.l2Ranking.length).toBeGreaterThan(0);
+    expect(optimized.l2Before.map((row) => row.model)).toEqual(["p/b", "p/a"]);
+    // 高分（95）候选被 L2 提到首位，即使它处于冷却。
+    expect(optimized.models).toEqual(["p/a", "p/b"]);
+    expect(optimized.l2Ranking[0].model).toBe("p/a");
+  });
+
   it("显式 fail-closed 返回 429 且零上游调用", async () => {
     setOptimizerRuntimeSettings(settings({ rateLimitAllowAllCoolingFallback: false }));
     recordModelRateLimit("p/a", { baseSeconds: 60, headers: new Headers({ "retry-after": "60" }), now: T0 });

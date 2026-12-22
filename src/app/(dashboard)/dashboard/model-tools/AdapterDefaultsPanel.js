@@ -15,11 +15,13 @@ import { canonicalProviderId } from "@/lib/optimizer/providerAliases";
 // 供应商友好名。
 import { providerDisplayName } from "@/lib/optimizer/providerDisplayName.js";
 // 卡片视觉组件。
-import { BusyLine, ScoreBadge, SelectionBadge } from "./ModelCardParts";
+import { BusyLine, ModelTagPills, ScoreBadge, SelectionBadge } from "./ModelCardParts";
 // 分组网格。
 import GroupedModelGrid from "./ModelGrid";
 // 繁忙度与选中态工具。
 import { SELECTED_CARD_CLASS, SELECTED_CARD_STYLE, STATUS_PILL_CLASS, busynessBadgeMeta, busynessTooltip, selectionCardProps } from "./modelToolsUtils";
+// 解析模型最终生效的标签（跨供应商共享）。
+import { resolveModelTag } from "@/lib/optimizer/modelTags.js";
 
 // 适配器默认模型面板：候选来自内置基础评分表。
 export default function AdapterDefaultsPanel({
@@ -59,6 +61,10 @@ export default function AdapterDefaultsPanel({
   load,
   // 全局通知函数。
   notify,
+  // 模型标签映射（键 = 模型名小写）。
+  modelTags,
+  // 打开标签编辑弹窗。
+  openTagEditor,
 }) {
   // 候选搜索关键词。
   const [query, setQuery] = useState("");
@@ -254,34 +260,8 @@ export default function AdapterDefaultsPanel({
           ) : null;
         }}
         renderGroupActions={(provider) => {
-          // 供应商排序值：优先草稿，否则读取已保存值。
-          const providerDraft = providerOrderDraft[provider] ?? (settings?.providerOrder?.[provider] ?? "");
-          return (
-            <span className="inline-flex items-center gap-1 text-[11px]">
-              <input
-                type="number"
-                min="0"
-                step="1"
-                aria-label={translateTemplate("Provider sort value for {provider}", { provider: providerDisplayName(provider) })}
-                placeholder={translate("Provider #")}
-                title={translate("Provider sort value (ascending; smaller numbers rank first)")}
-                value={providerDraft}
-                onClick={(event) => event.stopPropagation()}
-                onChange={(event) => {
-                  event.stopPropagation();
-                  // 只更新草稿，不立即请求。
-                  const raw = event.target.value;
-                  setProviderOrderDraft((current) => ({ ...current, [provider]: raw }));
-                }}
-                onBlur={(event) => commitProviderOrder(provider, event.target.value)}
-                onKeyDown={(event) => {
-                  // 回车提交。
-                  if (event.key === "Enter") event.target.blur();
-                }}
-                className="h-6 w-14 rounded border border-border bg-surface px-1.5 text-[11px] tabular-nums text-text-muted placeholder:text-text-muted/60 focus:outline-none focus:ring-1 focus:ring-brand-500/40"
-              />
-            </span>
-          );
+          // 移除手动排序输入；供应商分组保持按 providerOrder 设置的稳定顺序。
+          return null;
         }}
         renderItem={(candidate) => {
           // 当前模型是否选中。
@@ -319,33 +299,14 @@ export default function AdapterDefaultsPanel({
                 ) : null}
               </span>
               <span className="relative z-10 mt-1.5 flex min-w-0 items-center gap-1.5">
-                <span className="flex shrink-0 items-center gap-0.5 font-mono text-xs text-text-muted">
-                  <span aria-hidden="true">#</span>
-                  <input
-                    type="number"
-                    min="0"
-                    step="1"
-                    aria-label={translate("Sort value")}
-                    title={translate("Sort value (ascending; smaller numbers rank first)")}
-                    value={modelSortDraft[candidate.id] ?? (settings?.modelSortValues?.[candidate.id] ?? "")}
-                    placeholder={String(Math.round(candidate.score))}
-                    onClick={(event) => event.stopPropagation()}
-                    onChange={(event) => {
-                      // 阻止卡片选中。
-                      event.stopPropagation();
-                      // 只更新草稿，不立即请求。
-                      const raw = event.target.value;
-                      setModelSortDraft((current) => ({ ...current, [candidate.id]: raw }));
-                    }}
-                    onBlur={(event) => commitModelSort(candidate.id, event.target.value)}
-                    onKeyDown={(event) => {
-                      // 回车提交。
-                      if (event.key === "Enter") event.target.blur();
-                    }}
-                    className="h-6 w-12 rounded border border-border bg-surface px-1.5 text-[11px] tabular-nums text-text-muted placeholder:text-text-muted/60 focus:outline-none focus:ring-1 focus:ring-brand-500/40"
-                  />
-                </span>
                 <ScoreBadge score={candidate.score} onEdit={() => onEditScore(candidate.id, candidate.provider)} />
+                {/* 推荐标签与价格标签：短标签只读展示 */}
+                <ModelTagPills
+                  role={resolveModelTag(candidate.id, modelTags).role}
+                  price={resolveModelTag(candidate.id, modelTags).price}
+                  leaf={leaf}
+                  readonly
+                />
                 <span className={`min-w-0 truncate font-mono text-[11px] ${candidate.unreachable ? "text-text-muted/80" : "text-text-muted"}`} title={candidate.id}>{candidate.id}</span>
               </span>
             </div>

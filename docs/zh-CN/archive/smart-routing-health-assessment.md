@@ -1,5 +1,7 @@
 # 智能路由（自动优化器）健康度评估
 
+> **⚠️ 历史评估快照（基于分支 `trae/optimizer-remediation` HEAD `7a1cc02`）**：文中引用的 `optimizer-routing-review.md`、`api/optimizer/issues/route.js`、`optimizerScheduler.js` 定时分析 / `OptimizerClient.js` 4240 行等均为当时状态，其中 `api/optimizer/issues`、`docs/zh-CN/optimizer-routing-review.md` 已移除，`OptimizerClient.js` 已精简。现行架构与模块清单以 `docs/zh-CN/smart-routing-and-model-tools-technical-review.md` 与 `docs/zh-CN/ARCHITECTURE.md` 为准。
+>
 > 评估对象：分支 `trae/optimizer-remediation`（HEAD `7a1cc02`，含优化器工作区与上一轮修复方案/边界闸门）。
 > 对比基线：`origin/v1.8.7` = `5234bd23`。
 > 数据来源：`git diff 5234bd23 HEAD`（浅仓库，两棵树直接比较，不用三点）、逐行读码、定向 grep。

@@ -34,6 +34,12 @@ function lineClassName(line) {
   if (line.includes("[COOLDOWN_SET]")) return "text-orange-400";
   if (line.includes("[ANALYZE_JOB]") || line.includes("[ANALYZE_CANDIDATE]")) return "text-purple-400";
   if (line.includes("[RULE_LIFECYCLE]")) return "text-cyan-400";
+  if (line.includes("[COMBO-PROVIDER-ROTATION]")) {
+    // 供应商维度轮换分色：集合变化重置琥珀、首位未换青、正常推进紫红。
+    if (line.includes("(reset")) return "text-amber-300";
+    if (line.includes(", unchanged")) return "text-sky-300";
+    return "text-fuchsia-300";
+  }
   if (line.includes("[COMBO-ROTATION]")) {
     // 轮换原因分色：空闲超时琥珀、超限玫瑰。
     if (line.includes("idle_window_expired")) return "text-amber-400";
@@ -70,7 +76,7 @@ export default function OptimizerLogView() {
 
   // 路由决策日志（摘要始终基于该列表解析）。
   const routingLogs = useMemo(() => filterRoutingLogs(logs), [logs]);
-  // 轮换日志（只保留 [COMBO-ROTATION] 前缀）。
+  // 轮换日志（保留 [COMBO-ROTATION] 成员级与 [COMBO-PROVIDER-ROTATION] 供应商级两种前缀）。
   const rotationLogs = useMemo(() => filterRotationLogs(logs), [logs]);
   // 规则引擎日志（按前缀筛选）。
   const ruleLogs = useMemo(() => filterRuleEngineLogs(logs, rulePrefix), [logs, rulePrefix]);

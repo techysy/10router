@@ -23,7 +23,7 @@ import { errorResponse, unavailableResponse, markTransportFault } from "open-sse
 import { upstreamResponseHeaders } from "open-sse/utils/upstreamHeaders.js";
 import { handleComboChat, handleFusionChat, detectRequiredCapabilities, getProviderRotatedModels } from "open-sse/services/combo.js";
 import { routeComboRequest } from "./comboRouter.js";
-import { maybeCompactChatBody } from "../services/autoCompact.js";
+import { maybeCompactChatBody, estimateRequestTokens, detectChatFormat } from "../services/autoCompact.js";
 import { optimizeCandidates, prepareCapabilityFallbacks, readAccountLocks } from "../services/optimizerRuntime.js";
 // 速率余量运行时：尝试前做本地准入，并发名额在调用结束后释放。
 import * as rateHeadroom from "../services/rateHeadroom.js";
@@ -234,6 +234,37 @@ async function handleChatRequest(request, clientRawRequestInput = null) {
   // so it can never recurse into this layer.
   // 优化器的小样本探针和内部分析不触发上下文压缩，避免额外模型调用和摘要副作用。
   if (!optimizerInternal) {
+    // ── Hard upper bound on single-request prompt tokens. Configurable via
+    // settings.promptTokenHardLimit (default 200000); disable by setting 0.
+    // Catches the class of requests so large that even auto-compaction would
+    // not meaningfully bring them down, or whose model provider has a
+    // context window below the actual size. Fail-closed: we rather reject
+    // than silently forward a request we know will hard-fail upstream or
+    // burn 200k+ tokens of zero cache cost. (P0-2 per docs/AI成本治理/)
+    const hardLimit = Number(settings?.promptTokenHardLimit) || 0;
+    if (hardLimit > 0) {
+      try {
+        const fmt = detectChatFormat(clientRawRequest?.endpoint, body);
+        if (fmt === "openai" || fmt === "claude") {
+          const est = estimateRequestTokens(body, fmt);
+          if (est > hardLimit) {
+            log.warn("TOKEN-LIMIT", `rejected ${modelStr}: est ${est} > hardLimit ${hardLimit}`);
+            return new Response(JSON.stringify({
+              error: {
+                type: "context_length_exceeded",
+                message: `Estimated prompt tokens (${est}) exceeds configured hard limit (${hardLimit}).`,
+                estimatedTokens: est,
+                hardLimit,
+              },
+            }), { status: 400, headers: { "content-type": "application/json" } });
+          }
+        }
+      } catch (e) {
+        // 估算失败时 fail-open（和 autoCompact 保持一致），不能因为启发式工具挂了就拦真请求。
+        log.warn("TOKEN-LIMIT", `est failed, skip hard limit: ${e?.message || e}`);
+      }
+    }
+
     try {
       await maybeCompactChatBody({
         request,
@@ -335,6 +366,8 @@ async function handleChatRequest(request, clientRawRequestInput = null) {
       l2Before: optimized.l2Before || [],
       l2After: optimized.l2Ranking || [],
       routerCandidates: [...routerCandidates],
+      // 全冷却兜底会跳过 L2 并恢复全部候选；记录该事实供离线评估区分。
+      allCoolingFallback: optimized.rateLimit?.fallbackAllowed === true,
     });
     // 有候选被后置时记录脱敏原因，不打印请求正文。
     if (optimized.excluded?.length) log.info("OPTIMIZER", `Combo "${modelStr}" deprioritized ${optimized.excluded.length} cooling model(s); fallback preserved`);
@@ -414,6 +447,9 @@ async function handleChatRequest(request, clientRawRequestInput = null) {
         decisionElapsedMs = Math.max(0, Date.now() - routerStartedAt);
         // 输出可解释日志，便于统计决策调用率。
         log.info("CHAT", `Combo "${modelStr}" router margin-gated → ${picked} (source=margin_gate, reason: ${gate.reason}, gap: ${gate.gap === null ? "n/a" : gate.gap.toFixed(3)}, elapsedMs=${decisionElapsedMs})`);
+        // 埋点记录来源：未走决策模型，直接由 margin 门控选中。
+        routingTrace.set("routerSource", "margin_gate");
+        routingTrace.set("routerReason", gate.reason || null);
       } else {
         // 歧义或分差不足时仅喂 top-K 给决策模型；具体走哪条决策路径由决策模式决定。
         const route = await routeComboRequest({
@@ -421,6 +457,7 @@ async function handleChatRequest(request, clientRawRequestInput = null) {
           body,
           candidates: gate.candidates,
           optimizedModels,
+          comboName: modelStr,
           apiKey,
           endpoint: request?.url ? new URL(request.url).pathname : "/v1/chat/completions",
           logTag: "CHAT",
@@ -436,6 +473,9 @@ async function handleChatRequest(request, clientRawRequestInput = null) {
         decisionSource = route?.source || "degraded";
         // 记录降级原因。
         decisionReason = route?.degradedReason || null;
+        // 埋点记录决策来源与降级原因（cache_miss / cache_hit / degraded 等）。
+        routingTrace.set("routerSource", decisionSource);
+        routingTrace.set("routerReason", decisionReason);
         // 决策路径给出了重排后的候选顺序（失败排除同渠道 / 缓存未命中健康排序），
         // 直接按该顺序走 fallback，决策不再主导本次请求。
         if (route?.ordered?.length && !picked) {

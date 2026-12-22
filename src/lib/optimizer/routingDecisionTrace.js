@@ -47,6 +47,14 @@ function envEnabled(name, fallback = true) {
   return !["0", "false", "off"].includes(String(process.env[name]).toLowerCase());
 }
 
+// 持久化默认开关：显式环境变量优先；测试环境（vitest）默认不落库，避免副作用。
+function defaultPersistEnabled() {
+  if (process.env.ROUTING_DECISION_PERSIST != null && process.env.ROUTING_DECISION_PERSIST !== "") {
+    return envEnabled("ROUTING_DECISION_PERSIST", true);
+  }
+  return !process.env.VITEST;
+}
+
 // 合并默认值、环境变量与调用参数。
 function resolveConfig(overrides = {}) {
   // 采样率夹取到 0-1。
@@ -55,6 +63,8 @@ function resolveConfig(overrides = {}) {
   return {
     enabled: overrides.enabled ?? envEnabled("ROUTING_DECISION_TRACE_ENABLED", true),
     logEnabled: overrides.logEnabled ?? envEnabled("ROUTING_DECISION_TRACE_LOG", true),
+    // 是否把同一份记录写入 SQLite 账本（路由决策与结果）。
+    persistEnabled: overrides.persistEnabled ?? defaultPersistEnabled(),
     sampleRate: Number.isFinite(sampleRate) ? Math.min(1, Math.max(0, sampleRate)) : DEFAULT_SAMPLE_RATE,
     maxEntries: Math.floor(overrides.maxEntries ?? envNumber("ROUTING_DECISION_TRACE_MAX_ENTRIES", DEFAULT_MAX_ENTRIES, 1, 10000)),
     retentionMs: overrides.retentionMs ?? envNumber("ROUTING_DECISION_TRACE_RETENTION_HOURS", DEFAULT_RETENTION_MS / 3600000, 1, 168) * 3600000,
@@ -107,6 +117,14 @@ function sanitizeAttempt(row) {
 export function buildRoutingSettingsSnapshot(settings = {}) {
   // 只读取安全的标量字段。
   return {
+    // 主开关与排序相关开关：没有这些，事后无法判断 L2 当时到底有没有被授权执行。
+    enabled: settings?.enabled !== false,
+    autoReorder: settings?.autoReorder !== false,
+    autoDisable: settings?.autoDisable !== false,
+    swrrEnabled: settings?.swrrEnabled !== false,
+    swrrPersistentEnabled: settings?.swrrPersistentEnabled === true,
+    l3MarginGateEnabled: settings?.l3MarginGateEnabled !== false,
+    l3Margin: Number.isFinite(Number(settings?.l3Margin)) ? Number(settings.l3Margin) : null,
     l2RankingEnabled: settings?.l2RankingEnabled !== false,
     l2Stage: typeof settings?.l2Stage === "string" ? settings.l2Stage : null,
     l2QuotaWeightingEnabled: settings?.l2QuotaWeightingEnabled === true,
@@ -120,6 +138,7 @@ export function buildRoutingSettingsSnapshot(settings = {}) {
     modelScopeCooldownEnabled: settings?.modelScopeCooldownEnabled !== false,
     applyToCombos: settings?.applyToCombos !== false,
     applyToAdapters: settings?.applyToAdapters !== false,
+    routerModel: typeof settings?.routerModel === "string" ? settings.routerModel.slice(0, 120) : null,
     // 繁忙度阈值快照：离线分析时能还原当时的判定口径。
     busyness: {
       highThreshold: BUSYNESS_TUNING.highThreshold,
@@ -156,6 +175,9 @@ export function recordRoutingDecision(decision = {}, options = {}) {
   if (config.sampleRate <= 0 || random() >= config.sampleRate) return null;
   // 当前时间。
   const nowMs = Number.isFinite(Number(options.nowMs)) ? Number(options.nowMs) : Date.now();
+  // L2 前后候选先清洗，供记录与 l2Applied 判断共用。
+  const l2BeforeRows = (Array.isArray(decision.l2Before) ? decision.l2Before : []).map(sanitizeCandidate).filter(Boolean);
+  const l2AfterRows = (Array.isArray(decision.l2After) ? decision.l2After : []).map(sanitizeCandidate).filter(Boolean);
   // 构造固定 schema 的记录。
   const record = {
     id: `route-${nowMs}-${nextId++}`,
@@ -168,12 +190,21 @@ export function recordRoutingDecision(decision = {}, options = {}) {
     kind: typeof decision.kind === "string" ? decision.kind : "combo",
     status: Number.isFinite(Number(decision.status)) ? Number(decision.status) : null,
     outcome: typeof decision.outcome === "string" ? decision.outcome : null,
+    // 从 trace 开始到结束的耗时（毫秒）；未提供时为 null。
+    durationMs: Number.isFinite(Number(decision.durationMs)) ? Math.max(0, Number(decision.durationMs)) : null,
+    // router 阶段真实来源（cache_miss / cache_hit / sync_gated / margin_gate / degraded 等）。
+    routerSource: typeof decision.routerSource === "string" ? decision.routerSource.slice(0, 40) : null,
+    routerReason: typeof decision.routerReason === "string" ? decision.routerReason.slice(0, 80) : null,
+    // L2 是否真正执行过（诊断“全冷却兜底时跳过 L2”这类情况）。
+    l2Applied: l2AfterRows.length > 0,
+    // 是否处于“全部冷却 → fail-open 恢复全部候选”的兜底分支。
+    allCoolingFallback: decision.allCoolingFallback === true,
     // 明确记录当前策略：繁忙度只做同档 tie-breaker，不跨能力档。
     policy: { busynessRole: "same_tier_tie_breaker", tierPrimary: true },
     settings: buildRoutingSettingsSnapshot(decision.settings),
     l2: {
-      before: (Array.isArray(decision.l2Before) ? decision.l2Before : []).map(sanitizeCandidate).filter(Boolean),
-      after: (Array.isArray(decision.l2After) ? decision.l2After : []).map(sanitizeCandidate).filter(Boolean),
+      before: l2BeforeRows,
+      after: l2AfterRows,
     },
     router: {
       candidates: (Array.isArray(decision.routerCandidates) ? decision.routerCandidates : [])
@@ -181,6 +212,13 @@ export function recordRoutingDecision(decision = {}, options = {}) {
         .slice(0, 50),
       picked: typeof decision.routerPicked === "string" ? decision.routerPicked : null,
     },
+    // 账本列（routingDecisionsRepo.insertRoutingDecision 读扁平字段）：与上面的 router
+    // 保持同一份数据；此前只有嵌套对象，导致落库的 routerCandidates 恒为 []、
+    // routerPicked 恒为 null（cache_hit 记录看不出究竟选了谁）。
+    routerCandidates: (Array.isArray(decision.routerCandidates) ? decision.routerCandidates : [])
+      .filter((model) => typeof model === "string")
+      .slice(0, 100),
+    routerPicked: typeof decision.routerPicked === "string" ? decision.routerPicked : null,
     attempts: (Array.isArray(decision.attempts) ? decision.attempts : []).map(sanitizeAttempt).filter(Boolean),
   };
   // 写入环形缓冲并裁剪。
@@ -188,6 +226,12 @@ export function recordRoutingDecision(decision = {}, options = {}) {
   state.entries = prune([...state.entries, record], nowMs, config);
   // 需要结构化日志时输出单行 JSON；采样已在前置完成。
   if (config.logEnabled) log.info("ROUTE_DECISION", JSON.stringify(record));
+  // 写入持久化账本（fire-and-forget；任何异常都不能影响请求）。
+  if (config.persistEnabled) {
+    import("@/lib/db/repos/routingDecisionsRepo.js")
+      .then((repo) => repo.insertRoutingDecision(record))
+      .catch(() => null);
+  }
   // 返回记录。
   return record;
 }
@@ -196,6 +240,8 @@ export function recordRoutingDecision(decision = {}, options = {}) {
 export function createRoutingDecisionTrace(seed = {}, options = {}) {
   // 尝试序列只保留模型、状态与是否 429。
   const attempts = [];
+  // 记录开始时间，收尾时换算成请求总耗时。
+  const startedAtMs = Date.now();
   // 当前策略快照。
   const extra = {};
   // 返回收集器。
@@ -223,11 +269,14 @@ export function createRoutingDecisionTrace(seed = {}, options = {}) {
     },
     // 结束本次请求并写入埋点。
     finish({ status = null, outcome = null, error = null } = {}) {
+      // 若调用方注入了固定时间（测试），用它当收尾时间；否则取真实时钟。
+      const finishedAtMs = Number.isFinite(Number(options.nowMs)) ? Number(options.nowMs) : Date.now();
       return recordRoutingDecision({
         ...seed,
         ...extra,
         status,
         outcome: outcome || (error ? "error" : "completed"),
+        durationMs: Math.max(0, finishedAtMs - startedAtMs),
         attempts: attempts.map((row) => ({ ...row })),
       }, options);
     },

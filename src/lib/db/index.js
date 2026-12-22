@@ -94,6 +94,12 @@ export {
   getLatestOptimizerAssessments, getOptimizerUsageMetadata, clearOptimizerAssessments,
 } from "./repos/optimizerRepo.js";
 
+// Optimizer routing decision ledger (persisted for offline evaluation)
+export {
+  insertRoutingDecision, listRoutingDecisions, summarizeRoutingDecisions,
+  pruneRoutingDecisions, countRoutingDecisions,
+} from "./repos/routingDecisionsRepo.js";
+
 // Optimizer settings normalization helpers
 export {
   DEFAULT_AUTO_OPTIMIZER, normalizeAutoOptimizer,

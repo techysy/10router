@@ -1341,7 +1341,7 @@ export default function OptimizerClient() {
 
       {/* 冷却池实时视图：每 5 秒自动刷新一次，展示当前所有供应商级临时冷却 */}
       {activeTab === "cooldown" ? (
-        <CooldownPoolView channelBlocks={channelBlocks} onRefresh={load} translate={translate} translateTemplate={translateTemplate} />
+        <CooldownPoolView channelBlocks={channelBlocks} rateLimits={rateLimits} onRefresh={load} translate={translate} translateTemplate={translateTemplate} />
       ) : null}
 
       {dirty ? (

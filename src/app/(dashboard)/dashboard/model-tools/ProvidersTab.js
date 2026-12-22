@@ -15,10 +15,12 @@ import { canonicalProviderId } from "@/lib/optimizer/providerAliases";
 import { providerDisplayName } from "@/lib/optimizer/providerDisplayName.js";
 // 时间格式化。
 import { formatTime } from "@/lib/optimizer/displayFormat.js";
+// 模型标签解析：手动设置优先，未设置时回退到按成本统计的预置标签。
+import { resolveModelTag } from "@/lib/optimizer/modelTags.js";
 // 分组网格与组头三态全选。
 import GroupedModelGrid, { ProviderTriState } from "./ModelGrid";
 // 卡片视觉组件与图例。
-import { BusyLegend, BusyLine, ProbeStatus, ScoreLegend, SelectionBadge, SelectionWatermark } from "./ModelCardParts";
+import { BusyLegend, BusyLine, ModelTagPills, ProbeStatus, ScoreLegend, SelectionBadge, SelectionWatermark, TagLegend } from "./ModelCardParts";
 // 探针与繁忙度辅助函数。
 import { RUN_STATUS, SELECTED_CARD_CLASS, SELECTED_CARD_STYLE, busynessBadgeMeta, busynessTooltip, currentProbeLabel, isResumableRun, modelLeafText, probeStatusMeta, scoreTierMeta, selectionCardProps, stoppedReasonLabel } from "./modelToolsUtils";
 
@@ -108,6 +110,10 @@ export default function ProvidersTab({
   toggleFreeModel,
   // 手动标记为免费的模型 ID 集合（从 settings.freeModels 读入）。
   freeModels,
+  // 逐模型推荐/价格标签：{ "provider/model": { role, price } }。
+  modelTags,
+  // 打开标签编辑弹窗（传模型 ID）。
+  openTagEditor,
   // 模型排序值草稿：key=modelId，避免每次输入立即 PATCH。
   modelSortDraft,
   // 更新模型排序值草稿。
@@ -119,6 +125,12 @@ export default function ProvidersTab({
 }) {
   // 供应商排序值输入草稿：key=provider，避免每次输入立即 PATCH。
   const [providerOrderDraft, setProviderOrderDraft] = useState({});
+  // 折叠的供应商组（外部控制，供 ProvidersTab 自定义按钮位置）。
+  const [collapsedProviders, setCollapsedProviders] = useState(() => new Set());
+  // 折叠所有供应商组（从卡片里聚合 provider 列表）。
+  const collapseAllGroups = () => setCollapsedProviders(new Set(sortedProbeCards.map((m) => m.provider).filter(Boolean)));
+  // 展开所有供应商组。
+  const expandAllGroups = () => setCollapsedProviders(new Set());
   // 是否正在进行评估（同步或后台），用于显示停止按钮与进度。
   const evaluatingNow = busy === "evaluate"
     || busy === "evaluate-single"
@@ -320,6 +332,7 @@ export default function ProvidersTab({
         </div>
         <ScoreLegend />
         <BusyLegend />
+        <TagLegend />
         {probeErrors.length ? (
           <div className="mb-3 space-y-1.5" role="alert" aria-label={translate("Probe errors")}>
             {probeErrors.map((entry) => (
@@ -369,14 +382,13 @@ export default function ProvidersTab({
           </div>
           <span className="text-[11px] text-text-muted sm:ml-auto">{selectedModels.length} {translate("selected models")}</span>
         </div>
-        {probeView.hiddenDisabledCount ? (
-          <div className="mt-1 flex items-center gap-2 text-[11px] text-text-muted">
-            <span>{translateTemplate("Hidden {count} disabled models", { count: probeView.hiddenDisabledCount })}</span>
-            <button type="button" className="text-brand-500 hover:underline" onClick={() => setShowDisabledProbe((current) => !current)}>
-              {showDisabledProbe ? translate("Hide disabled models") : translate("Show disabled models")}
-            </button>
-          </div>
-        ) : null}
+        <div className="mt-1 flex items-center gap-2 text-[11px] text-text-muted">
+          {/* 全部折叠 / 全部展开：与禁用项统计同一行，最左侧 */}
+          <button type="button" className="text-brand-500 hover:underline" onClick={collapseAllGroups}>{translate("Collapse all")}</button>
+          <span className="text-border">|</span>
+          <button type="button" className="text-brand-500 hover:underline" onClick={expandAllGroups}>{translate("Expand all")}</button>
+          {probeView.hiddenDisabledCount ? (<><span className="text-border">|</span><span>{translateTemplate("Hidden {count} disabled models", { count: probeView.hiddenDisabledCount })}</span><button type="button" className="text-brand-500 hover:underline" onClick={() => setShowDisabledProbe((current) => !current)}>{showDisabledProbe ? translate("Hide disabled models") : translate("Show disabled models")}</button></>) : null}
+        </div>
         <div className="mt-3">
           <GroupedModelGrid
             items={sortedProbeCards}
@@ -430,31 +442,8 @@ export default function ProvidersTab({
               />
             )}
             renderGroupActions={(provider) => {
-              // 供应商排序值：优先草稿，否则读取已保存值。
-              const providerDraft = providerOrderDraft[provider] ?? (settings?.providerOrder?.[provider] ?? "");
-              // 只保留唯一的供应商排序值输入；旧的模型级排序值设置已移除。
-              return (
-                <span className="inline-flex items-center gap-1 text-[11px]">
-                  <input
-                    type="number"
-                    min="0"
-                    step="1"
-                    data-provider-order={provider}
-                    aria-label={translateTemplate("Provider sort value for {provider}", { provider: providerDisplayName(provider) })}
-                    placeholder={translate("Provider #")}
-                    title={translate("Provider sort value (ascending; smaller numbers rank first)")}
-                    value={providerDraft}
-                    onClick={(event) => event.stopPropagation()}
-                    onChange={(event) => setProviderOrderDraft((current) => ({ ...current, [provider]: event.target.value }))}
-                    onBlur={(event) => commitProviderOrder(provider, event.target.value)}
-                    onKeyDown={(event) => {
-                      // 回车提交并失焦。
-                      if (event.key === "Enter") event.currentTarget.blur();
-                    }}
-                    className="h-6 w-14 rounded border border-border bg-surface px-1.5 text-[11px] tabular-nums text-text-muted placeholder:text-text-muted/60 focus:outline-none focus:ring-1 focus:ring-brand-500/40"
-                  />
-                </span>
-              );
+              // 移除手动排序输入；供应商分组保持按 providerOrder 设置的稳定顺序。
+              return null;
             }}
             renderItem={(model) => {
               // 是否选中。
@@ -481,6 +470,8 @@ export default function ProvidersTab({
               const lineTone = busyMeta?.tone || (severity === "error" ? "red" : severity ? "amber" : null);
               // 展示用模型短名。
               const leaf = modelLeafText(model.id);
+              // 当前生效标签：手动设置优先，未设置时回退到成本统计的预置标签。
+              const resolvedTag = resolveModelTag(model.id, modelTags);
               // 延迟。
               const latency = assessment?.latencyMs;
               // 失败原因分类。
@@ -547,57 +538,34 @@ export default function ProvidersTab({
                     </span>
                     {evaluating ? <span className="inline-flex shrink-0 items-center gap-1 text-[11px] font-medium text-brand-500"><span className="size-1.5 animate-pulse rounded-full bg-brand-500" />{translate("Evaluating")}</span> : null}
                   </span>
-                  <span className="relative z-10 mt-2 flex items-center gap-2">
-                    <span className="flex min-w-0 flex-1 flex-wrap items-center gap-1.5">
-                      <button
-                        type="button"
-                        data-probe-score
-                        title={translate("Composite score; click to edit composite, vision and audio")}
-                        aria-label={`${translate(tier.label)}: ${scoreMissing ? translate("No score") : scoreText}`}
-                        className={`inline-flex shrink-0 items-center gap-1 rounded px-1.5 py-0.5 text-xs font-medium tabular-nums hover:ring-1 hover:ring-brand-500/40 ${tier.className}`}
-                        onClick={(event) => {
-                          // 阻止卡片选中。
-                          event.preventDefault();
-                          // 阻止事件冒泡。
-                          event.stopPropagation();
-                          // 打开评分编辑弹窗。
-                          openScoreEditor(model.id, model.provider);
-                        }}
-                      >
-                        <span aria-hidden="true">{tier.marker}</span>{scoreText}
-                      </button>
-                      {/* 模型级排序值：手动覆盖；默认 = 综合评分（好模型分数大） */}
-                      <span
-                        className="flex min-w-0 items-center gap-0.5 text-[11px] text-text-muted"
-                        title={translate("Sort value (descending; larger numbers rank first); defaults to the composite score")}
-                        onClick={(event) => event.stopPropagation()}
-                      >
-                        <span className="shrink-0">{translate("Sort")}</span>
-                        <span aria-hidden="true">#</span>
-                        <input
-                          type="number"
-                          min="0"
-                          step="1"
-                          data-model-sort={model.id}
-                          aria-label={translate("Sort value")}
-                          placeholder={String(modelSortDefaults?.[model.id] ?? "")}
-                          value={modelSortDraft?.[model.id] ?? ""}
-                          onClick={(event) => event.stopPropagation()}
-                          onChange={(event) => {
-                            // 阻止卡片选中。
-                            event.stopPropagation();
-                            // 仅更新本地草稿，失焦或回车再提交。
-                            setModelSortDraft?.((current) => ({ ...current, [model.id]: event.target.value }));
-                          }}
-                          onBlur={(event) => commitModelSort?.(model.id, event.target.value)}
-                          onKeyDown={(event) => {
-                            // 回车提交并失焦。
-                            if (event.key === "Enter") event.currentTarget.blur();
-                          }}
-                          className="h-4 w-7 min-w-0 border-0 bg-transparent p-0 font-mono text-[11px] tabular-nums text-text-muted placeholder:text-text-muted/60 focus:outline-none focus:ring-0"
-                        />
-                      </span>
-                    </span>
+                  {/* 标签、分数、排序合并为一行：排序 → 分数 → 标签 */}
+                  <span className="relative z-10 mt-1.5 flex items-center gap-2">
+                    {/* 综合评分（分数放排序之后，颜色即档位语义，不再显示 High/Mid/Low） */}
+                    <button
+                      type="button"
+                      data-probe-score
+                      title={translate("Composite score; click to edit composite, vision and audio")}
+                      aria-label={`${translate(tier.label)}: ${scoreMissing ? translate("No score") : scoreText}`}
+                      className={`inline-flex shrink-0 items-center gap-1 rounded px-1.5 py-0.5 text-xs font-medium tabular-nums hover:ring-1 hover:ring-brand-500/40 ${tier.className}`}
+                      onClick={(event) => {
+                        // 阻止卡片选中。
+                        event.preventDefault();
+                        // 阻止事件冒泡。
+                        event.stopPropagation();
+                        // 打开评分编辑弹窗。
+                        openScoreEditor(model.id, model.provider);
+                      }}
+                    >
+                      <span aria-hidden="true">{tier.marker}</span>{scoreText}
+                    </button>
+                    {/* 推荐标签与价格标签：短标签只读展示，编辑入口已集中到独立 tags tab */}
+                    <ModelTagPills
+                      role={resolvedTag.role}
+                      price={resolvedTag.price}
+                      leaf={leaf}
+                      readonly
+                    />
+                    <span className="min-w-0 flex-1" />
                     {/* 操作图标组：单独评估 / 免费标记 / 禁用切换；悬停显示提示文案节省卡片空间 */}
                     <span className="flex shrink-0 items-center gap-0.5">
                       {/* 单独评估当前模型 */}
@@ -673,6 +641,9 @@ export default function ProvidersTab({
                 </div>
               );
             }}
+            collapsed={collapsedProviders}
+            setCollapsed={setCollapsedProviders}
+            hideCollapseActions
           />
         </div>
       </CollapsibleCard>

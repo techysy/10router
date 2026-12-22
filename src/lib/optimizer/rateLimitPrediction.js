@@ -189,6 +189,8 @@ export function noteRateLimitOutcome(input = {}) {
         getState().pending.delete(fullModel);
       }
     }
+    // AIMD 已变化，通知持久化层（防抖落库，不阻塞本次调用）。
+    if (aimdChangeListener) aimdChangeListener();
   } catch {
     // 统计失败忽略。
   }
@@ -446,4 +448,75 @@ export function resetRateLimitPredictionState() {
   state.aimd.clear();
   state.pending.clear();
   state.stats = { deferred: 0, shortCooldowns: 0, avoided429: 0, confirmed429: 0, falsePositives: 0, saturated: 0, recovered: 0 };
+}
+
+// ── AIMD 持久化桥接 ───────────────────────────────────────────────
+// 纯内存模块不直接依赖数据库；由 rateLimitWindowStore 注册监听并在
+// 每次 AIMD 变化后异步、防抖落库。失败不影响请求热路径。
+let aimdChangeListener = null;
+
+/**
+ * 注册 AIMD 状态变更监听（仅注册一个；传 null 清除）。
+ * @param {(() => void) | null} listener
+ */
+export function setAimdChangeListener(listener) {
+  aimdChangeListener = typeof listener === "function" ? listener : null;
+}
+
+/**
+ * 序列化全部 AIMD 条目（只读副本），供持久化。
+ * @returns {Array<object>}
+ */
+export function getAimdSnapshot() {
+  const state = getState();
+  const rows = [];
+  for (const [key, entry] of state.aimd) {
+    // 键为 `provider|modelPart`；只按第一个分隔符拆分，防止模型名含 `|`。
+    const sep = key.indexOf("|");
+    if (sep < 0) continue;
+    rows.push({
+      provider: key.slice(0, sep),
+      model: key.slice(sep + 1),
+      cwnd: entry.cwnd,
+      events: Array.isArray(entry.events) ? entry.events.slice() : [],
+      lastRateLimitAt: Number(entry.lastRateLimitAt) || 0,
+      lastGrowthAt: Number(entry.lastGrowthAt) || 0,
+      lastRetryAfterMs: entry.lastRetryAfterMs === undefined ? null : entry.lastRetryAfterMs,
+      lastSaturatedAt: Number(entry.lastSaturatedAt) || 0,
+    });
+  }
+  return rows;
+}
+
+// 只清 AIMD 内存条目，保留 pending 与观测计数（供“重启后从库恢复”测试）。
+export function clearAimdMemory() {
+  getState().aimd.clear();
+}
+
+/**
+ * 从持久化行恢复 AIMD 状态；只补不存在的键，避免覆盖更新的内存状态。
+ * @param {Array<object>} rows
+ * @returns {number} 恢复后的 AIMD 条目数
+ */
+export function applyAimdSnapshot(rows = []) {
+  const state = getState();
+  for (const row of Array.isArray(rows) ? rows : []) {
+    if (!row?.provider) continue;
+    const key = `${row.provider}|${row.model || ""}`;
+    if (state.aimd.has(key)) continue;
+    const entry = {
+      cwnd: boundedNumber(row.cwnd, AIMD_INITIAL_CWND, AIMD_MIN_CWND, AIMD_MAX_CWND, true),
+      events: Array.isArray(row.events)
+        ? row.events.filter((event) => event && Number.isFinite(Number(event.at))).slice(-AIMD_MAX_EVENTS)
+        : [],
+      lastRateLimitAt: Number(row.lastRateLimitAt) || 0,
+      lastGrowthAt: Number(row.lastGrowthAt) || 0,
+    };
+    if (row.lastRetryAfterMs !== null && row.lastRetryAfterMs !== undefined) {
+      entry.lastRetryAfterMs = Number(row.lastRetryAfterMs) || null;
+    }
+    if (row.lastSaturatedAt) entry.lastSaturatedAt = Number(row.lastSaturatedAt) || 0;
+    state.aimd.set(key, entry);
+  }
+  return state.aimd.size;
 }

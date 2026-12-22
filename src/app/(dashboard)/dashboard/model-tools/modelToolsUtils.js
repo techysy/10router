@@ -111,15 +111,14 @@ export function probeStatusMeta(status) {
   return { emoji: "?", tone: "text-text-muted", label: translate("Unknown"), severity: null };
 }
 
-// 卡片选中态统一：蓝色边框（#3B82F6）+ 极浅蓝渐变底（由 SELECTED_CARD_STYLE inline style 注入）。
+// 卡片选中态统一：蓝色边框（#3B82F6）+ 右上角三角角标，不再有整块背景色。
 export const SELECTED_CARD_CLASS = "border-blue-500";
 
 // 选中卡片底色 + 三角角标蓝色常量（Tailwind inline style 不支持渐变，用 CSS var + inline）。
 export const CORNER_BLUE = "#3B82F6";
 
-// 选中卡片底色：极浅蓝渐变（135deg，左上深→右下白）。
-// 用 style 属性注入，避免硬塞到 Tailwind class 里。
-export const SELECTED_CARD_STYLE = { backgroundImage: "linear-gradient(135deg, #EFF6FF 0%, #FFFFFF 78%)", boxShadow: "0 0 0 1px rgba(59, 130, 246, 0.12)" };
+// 选中卡片底色：已移除渐变背景，只保留角标 + 蓝边（让 authorized 卡片不再有整块背景色）。
+export const SELECTED_CARD_STYLE = undefined;
 
 // 状态胶囊：20px 高、4px 圆角、12px 字、6px 内边距，不截断。
 export const STATUS_PILL_CLASS = "inline-flex h-5 shrink-0 items-center gap-1 rounded-md border px-1.5 text-xs font-medium";
@@ -208,14 +207,82 @@ export function scoreTierMeta(score, evaluating = false) {
   if (score == null || !Number.isFinite(Number(score))) return { key: "none", marker: "—", label: "No score", className: TIER_CLASS_NEUTRAL };
   // 转为数值。
   const value = Number(score);
-  // 高档：emerald 绿。
-  if (value >= 80) return { key: "high", marker: translate("High"), label: "High tier", className: TIER_CLASS_HIGH };
+  // 高档：emerald 绿；marker 留空，颜色即档位语义。
+  if (value >= 80) return { key: "high", marker: "", label: "High tier", className: TIER_CLASS_HIGH };
   // 中档：sky 蓝。
-  if (value >= 70) return { key: "mid", marker: translate("Mid"), label: "Mid tier", className: TIER_CLASS_MID };
+  if (value >= 70) return { key: "mid", marker: "", label: "Mid tier", className: TIER_CLASS_MID };
   // 低档：slate 灰。
-  if (value >= 60) return { key: "low", marker: translate("Low"), label: "Low tier", className: TIER_CLASS_LOW };
-  // 低于 60：rose 红警示。
+  if (value >= 60) return { key: "low", marker: "", label: "Low tier", className: TIER_CLASS_LOW };
+  // 低于 60：rose 红警示，保留 "!" 以示警告。
   return { key: "below", marker: "!", label: "Below 60", className: TIER_CLASS_BELOW };
+}
+
+// 推荐标签配色：越高优先级越突出。
+const ROLE_CLASS = {
+  // 日常主力：绿色。
+  daily_main: "border-emerald-200 bg-emerald-50 text-emerald-700 dark:border-emerald-500/40 dark:bg-emerald-500/10 dark:text-emerald-400",
+  // 推荐备选：蓝色。
+  backup: "border-sky-200 bg-sky-50 text-sky-700 dark:border-sky-500/40 dark:bg-sky-500/10 dark:text-sky-400",
+  // 复杂任务：紫色。
+  complex: "border-violet-200 bg-violet-50 text-violet-700 dark:border-violet-500/40 dark:bg-violet-500/10 dark:text-violet-400",
+  // 严控：琥珀色。
+  restricted: "border-amber-200 bg-amber-50 text-amber-700 dark:border-amber-500/40 dark:bg-amber-500/10 dark:text-amber-400",
+};
+
+// 价格标签配色：负向标签越靠后越警示。
+const PRICE_CLASS = {
+  // 免费：青色。
+  free: "border-teal-200 bg-teal-50 text-teal-700 dark:border-teal-500/40 dark:bg-teal-500/10 dark:text-teal-400",
+  // 性价比高：绿色。
+  value: "border-emerald-200 bg-emerald-50 text-emerald-700 dark:border-emerald-500/40 dark:bg-emerald-500/10 dark:text-emerald-400",
+  // 偏贵：琥珀色。
+  premium: "border-amber-200 bg-amber-50 text-amber-700 dark:border-amber-500/40 dark:bg-amber-500/10 dark:text-amber-400",
+  // 高耗费：橙色。
+  expensive: "border-orange-200 bg-orange-50 text-orange-700 dark:border-orange-500/40 dark:bg-orange-500/10 dark:text-orange-400",
+  // 不推荐：红色。
+  not_recommended: "border-rose-200 bg-rose-50 text-rose-700 dark:border-rose-500/40 dark:bg-rose-500/10 dark:text-rose-400",
+};
+
+// 推荐标签枚举（顺序即弹窗中的展示顺序）。
+export const MODEL_ROLE_META = [
+  // 日常主力。
+  { key: "daily_main", label: "Daily main", className: ROLE_CLASS.daily_main },
+  // 推荐备选。
+  { key: "backup", label: "Recommended backup", className: ROLE_CLASS.backup },
+  // 复杂任务。
+  { key: "complex", label: "Complex tasks", className: ROLE_CLASS.complex },
+  // 严控。
+  { key: "restricted", label: "Restricted", className: ROLE_CLASS.restricted },
+];
+
+// 价格标签枚举（顺序即弹窗中的展示顺序）。
+export const MODEL_PRICE_META = [
+  // 免费。
+  { key: "free", label: "Free", className: PRICE_CLASS.free },
+  // 性价比高。
+  { key: "value", label: "High value", className: PRICE_CLASS.value },
+  // 偏贵。
+  { key: "premium", label: "Pricey", className: PRICE_CLASS.premium },
+  // 高耗费。
+  { key: "expensive", label: "Expensive", className: PRICE_CLASS.expensive },
+  // 不推荐。
+  { key: "not_recommended", label: "Not recommended", className: PRICE_CLASS.not_recommended },
+];
+
+// 按 key 读取推荐标签元数据，非法值返回 null。
+export function roleTagMeta(key) {
+  // 空值直接返回 null，卡片不渲染该胶囊。
+  if (!key) return null;
+  // 命中枚举则返回元数据。
+  return MODEL_ROLE_META.find((item) => item.key === key) || null;
+}
+
+// 按 key 读取价格标签元数据，非法值返回 null。
+export function priceTagMeta(key) {
+  // 空值直接返回 null，卡片不渲染该胶囊。
+  if (!key) return null;
+  // 命中枚举则返回元数据。
+  return MODEL_PRICE_META.find((item) => item.key === key) || null;
 }
 
 // 把服务端评估运行转换为前端任务进度。
@@ -269,6 +336,7 @@ export const PROBE_DECISIVE_STATUSES = new Set(["pass", "fail", "timeout", "rate
 // 页面标签定义。
 export const TABS = [
   { value: "providers", label: "Providers & Reachability", icon: "dns" },
+  { value: "tags", label: "Model Tags", icon: "sell" },
   { value: "adapters", label: "Adapter Default Models", icon: "tune" },
   { value: "combos", label: "Generate Combos by Score", icon: "auto_awesome" },
   { value: "logs", label: "Logs", icon: "receipt_long" },

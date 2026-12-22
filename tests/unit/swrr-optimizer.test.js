@@ -307,4 +307,73 @@ describe("swrrWeights", () => {
       expect(snap["p-b/m2"].weight).toBeCloseTo(0.8, 3);
     });
   });
+
+  describe("跨请求持久化平滑轮询（persistent）", () => {
+    // 构造同档位候选的固定测试数据。
+    const models = ["p-a/m1", "p-b/m2"];
+    const diagnostics = [
+      { model: "p-a/m1", tier: 2 },
+      { model: "p-b/m2", tier: 2 },
+    ];
+    // m1 权重 0.9，m2 权重 0.3，长期首选比例应为 3:1。
+    const makeHeadroomFn = () => (model) => ({
+      headroomRatio: model === "p-a/m1" ? 0.9 : 0.3,
+    });
+
+    it("默认非 persistent 模式每次请求顺序相同，不跨请求分摊", () => {
+      const first = applySwrr(models, diagnostics, { comboName: "reorder", headroomFn: makeHeadroomFn() });
+      const second = applySwrr(models, diagnostics, { comboName: "reorder", headroomFn: makeHeadroomFn() });
+      expect(second).toEqual(first);
+      // 非 persistent 下权重只决定当次排序，不推进/消耗累积状态。
+      expect(first[0]).toBe("p-a/m1");
+    });
+
+    it("persistent 模式跨请求按权重轮换首位（3:1）", () => {
+      const heads = [];
+      for (let i = 0; i < 8; i += 1) {
+        const result = applySwrr(models, diagnostics, { comboName: "smooth", headroomFn: makeHeadroomFn(), persistent: true });
+        heads.push(result[0]);
+        // 每次都必须仍是完整候选集。
+        expect(result.length).toBe(2);
+      }
+      // 权重 0.9 : 0.3 → 8 次请求中首位 m1 6 次、m2 2 次。
+      expect(heads.filter((m) => m === "p-a/m1")).toHaveLength(6);
+      expect(heads.filter((m) => m === "p-b/m2")).toHaveLength(2);
+    });
+
+    it("persistent 模式在候选集合变化后重置累积，不会卡在旧成员", () => {
+      // 先用旧集合推进状态。
+      applySwrr(models, diagnostics, { comboName: "varying", headroomFn: makeHeadroomFn(), persistent: true });
+      // 新集合多出一个候选：不应抛错，且仍返回完整候选集。
+      const nextModels = ["p-a/m1", "p-b/m2", "p-c/m3"];
+      const nextDiagnostics = [
+        { model: "p-a/m1", tier: 2 },
+        { model: "p-b/m2", tier: 2 },
+        { model: "p-c/m3", tier: 2 },
+      ];
+      const result = applySwrr(nextModels, nextDiagnostics, {
+        comboName: "varying",
+        persistent: true,
+        headroomFn: (model) => ({ headroomRatio: model === "p-c/m3" ? 0.95 : 0.4 }),
+      });
+      expect(result).toHaveLength(3);
+      expect(result[0]).toBe("p-c/m3");
+    });
+
+    it("persistent 模式只决定首位，其余保持 L2 原始顺序", () => {
+      // 首次请求：0.9 权重的 m1 排首位，其余保持传入顺序。
+      const first = applySwrr(["p-b/m2", "p-c/m9", "p-a/m1"], [
+        { model: "p-b/m2", tier: 2 },
+        { model: "p-c/m9", tier: 2 },
+        { model: "p-a/m1", tier: 2 },
+      ], {
+        comboName: "head-only",
+        persistent: true,
+        headroomFn: (model) => ({ headroomRatio: model === "p-a/m1" ? 0.9 : 0.2 }),
+      });
+      expect(first[0]).toBe("p-a/m1");
+      // 剩余候选保持传入顺序（m2 在 m9 前）。
+      expect(first.slice(1)).toEqual(["p-b/m2", "p-c/m9"]);
+    });
+  });
 });

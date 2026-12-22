@@ -1,6 +1,6 @@
 "use client";
 
-// 供应商级冷却池实时视图：从 GET /api/optimizer 读取 channelBlocks，每 5 秒自动刷新剩余时间。
+// 供应商级冷却池实时视图：合并 channelBlocks（渠道风控）与 rateLimits（实时限流冷却），每秒刷新剩余时间。
 import { useEffect, useMemo, useState } from "react";
 // 供应商友好显示名。
 import { providerDisplayName } from "@/lib/optimizer/providerDisplayName.js";
@@ -40,10 +40,10 @@ function formatCountdown(ms) {
 }
 
 /**
- * 冷却池面板：列出当前所有 channelBlocks，自动倒计时刷新剩余时间。
- * @param {{ channelBlocks: Record<string, { until?: string, lastAt?: string, strikes?: number, durationMs?: number, escalated?: boolean }>, onRefresh: () => Promise<any>, translate: (key: string) => string, translateTemplate: (key: string, vars: Record<string, any>) => string }} props
+ * 冷却池面板：合并渠道风控块与实时限流冷却，自动倒计时刷新剩余时间。
+ * @param {{ channelBlocks: Record<string, { until?: string, lastAt?: string, strikes?: number, durationMs?: number, escalated?: boolean }>, rateLimits: Array<{ provider?: string, active?: boolean, consecutive?: number, remainingMs?: number }>, onRefresh: () => Promise<any>, translate: (key: string) => string, translateTemplate: (key: string, vars: Record<string, any>) => string }} props
  */
-export default function CooldownPoolView({ channelBlocks, onRefresh, translate, translateTemplate }) {
+export default function CooldownPoolView({ channelBlocks, rateLimits, onRefresh, translate, translateTemplate }) {
   // 当前时间，每 1 秒 tick 一次用于倒计时刷新。
   const [nowTick, setNowTick] = useState(0);
 
@@ -61,17 +61,46 @@ export default function CooldownPoolView({ channelBlocks, onRefresh, translate, 
     return () => clearInterval(timer);
   }, [onRefresh]);
 
-  // 遍历 channelBlocks：过滤掉已过期的（剩余 <= 0 超过 1 秒说明服务端还没清，先隐藏避免误导）。
+  // 合并两本账：渠道风控块与实时限流冷却；同供应商保留剩余时间更长的记录。
   const activeBlocks = useMemo(() => {
     // nowTick 依赖让每秒重算剩余时间。
     void nowTick;
-    const entries = Object.entries(channelBlocks || {});
-    // 过滤并按剩余时间升序（最快到期的排前面）。
-    return entries
-      .map(([provider, block]) => ({ provider, block, remaining: remainingMs(block) }))
-      .filter((item) => item.remaining > 0)
-      .sort((a, b) => a.remaining - b.remaining);
-  }, [channelBlocks, nowTick]);
+    // 以供应商为键去重合并。
+    const merged = new Map();
+    // 先遍历渠道风控块（渠道级故障，如未授权渠道）。
+    for (const [provider, block] of Object.entries(channelBlocks || {})) {
+      const remaining = remainingMs(block);
+      if (remaining <= 0) continue;
+      merged.set(provider, {
+        provider,
+        source: "channel",
+        strikes: block.strikes ?? 0,
+        escalated: Boolean(block.escalated),
+        remaining,
+        until: block.until,
+      });
+    }
+    // 再遍历实时限流冷却（429/504 等），仅保留仍在窗口内的活跃项。
+    for (const entry of rateLimits || []) {
+      if (!entry?.active) continue;
+      const provider = entry.provider;
+      const remaining = Number(entry.remainingMs) || 0;
+      if (!provider || remaining <= 0) continue;
+      const existing = merged.get(provider);
+      // 同一供应商已有剩余更长的渠道块时保留渠道块，避免两行并存。
+      if (existing && existing.remaining >= remaining) continue;
+      merged.set(provider, {
+        provider,
+        source: "rate",
+        strikes: Number(entry.consecutive) || 0,
+        escalated: null,
+        remaining,
+        until: Number(entry.expiresAt) || undefined,
+      });
+    }
+    // 按剩余时间升序（最快到期的排前面）。
+    return [...merged.values()].sort((a, b) => a.remaining - b.remaining);
+  }, [channelBlocks, rateLimits, nowTick]);
 
   // 无冷却时显示空状态。
   if (!activeBlocks.length) {
@@ -79,7 +108,7 @@ export default function CooldownPoolView({ channelBlocks, onRefresh, translate, 
       <div className="rounded-xl border border-border-subtle bg-surface-1 p-8 text-center">
         <span className="material-symbols-outlined mx-auto mb-3 text-4xl text-emerald-500">verified</span>
         <div className="text-sm font-medium text-text-main">{translate("No providers are in cooldown right now.")}</div>
-        <div className="mt-1 text-[11px] text-text-muted">{translate("Provider-level cooldown is triggered by channel-scope failures (e.g. upstream 429, unapproved channel, burst protection). Auto-clears when the window expires or a successful request clears it.")}</div>
+        <div className="mt-1 text-[11px] text-text-muted">{translate("Provider-level cooldown is triggered by channel-scope failures (e.g. unapproved channel) and rate-limit errors. Auto-clears when the window expires or a successful request clears it.")}</div>
       </div>
     );
   }
@@ -100,33 +129,42 @@ export default function CooldownPoolView({ channelBlocks, onRefresh, translate, 
         {/* 表头 */}
         <div className="grid grid-cols-12 gap-2 border-b border-border-subtle bg-surface-2 px-3 py-2 text-[11px] font-medium text-text-muted">
           <div className="col-span-3">{translate("Provider")}</div>
-          <div className="col-span-2 text-center">{translate("Strikes")}</div>
+          <div className="col-span-2">{translate("Source")}</div>
+          <div className="col-span-1 text-center">{translate("Strikes")}</div>
           <div className="col-span-2 text-center">{translate("Escalated")}</div>
           <div className="col-span-2 text-center">{translate("Remaining")}</div>
-          <div className="col-span-3 text-right">{translate("Expires at")}</div>
+          <div className="col-span-2 text-right">{translate("Expires at")}</div>
         </div>
         {/* 行 */}
-        {activeBlocks.map(({ provider, block, remaining }) => (
+        {activeBlocks.map(({ provider, source, strikes, escalated, remaining, until }) => (
           <div key={provider} className="grid grid-cols-12 items-center gap-2 border-b border-border-subtle/50 px-3 py-2 text-xs last:border-b-0">
             {/* 供应商名 + 原始 id 悬停 */}
             <div className="col-span-3">
               <div className="font-medium text-text-main">{providerDisplayName(provider)}</div>
               <div className="truncate text-[10px] text-text-muted" title={provider}>{provider}</div>
             </div>
+            {/* 冷却来源：渠道风控 / 限流冷却 */}
+            <div className="col-span-2">
+              <span className={`rounded px-1.5 py-0.5 text-[10px] font-medium ${source === "channel" ? "bg-rose-500/15 text-rose-600 dark:text-rose-400" : "bg-amber-500/15 text-amber-600 dark:text-amber-400"}`}>
+                {source === "channel" ? translate("Channel risk") : translate("Rate limit")}
+              </span>
+            </div>
             {/* strikes 计数 */}
-            <div className="col-span-2 text-center">
-              <span className="rounded bg-surface-3 px-1.5 py-0.5 tabular-nums">{block.strikes ?? 0}</span>
+            <div className="col-span-1 text-center">
+              <span className="rounded bg-surface-3 px-1.5 py-0.5 tabular-nums">{strikes ?? 0}</span>
             </div>
             {/* 是否升级过长冷却（escalated=true 表示在升级窗内再犯，时长翻倍） */}
             <div className="col-span-2 text-center">
-              {block.escalated ? (
+              {escalated === true ? (
                 <span className="rounded bg-rose-500/15 px-1.5 py-0.5 text-[10px] font-medium text-rose-600 dark:text-rose-400">
                   {translate("Yes")}
                 </span>
-              ) : (
+              ) : escalated === false ? (
                 <span className="rounded bg-surface-3 px-1.5 py-0.5 text-[10px] text-text-muted">
                   {translate("No")}
                 </span>
+              ) : (
+                <span className="text-[10px] text-text-muted">—</span>
               )}
             </div>
             {/* 剩余时间倒计时：醒目黄色，不足 30 秒变红 */}
@@ -136,8 +174,8 @@ export default function CooldownPoolView({ channelBlocks, onRefresh, translate, 
               </span>
             </div>
             {/* 到期时间戳 */}
-            <div className="col-span-3 text-right tabular-nums text-text-muted">
-              {block.until ? formatTime(block.until) : "—"}
+            <div className="col-span-2 text-right tabular-nums text-text-muted">
+              {until ? formatTime(until) : "—"}
             </div>
           </div>
         ))}

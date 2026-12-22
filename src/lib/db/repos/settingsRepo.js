@@ -2,6 +2,8 @@ import { getAdapter } from "../driver.js";
 import { parseJson, stringifyJson } from "../helpers/jsonCol.js";
 // 限流预测的默认值与范围集中在策略模块，settings 只负责持久化与暴露。
 import { DEFAULT_RATE_LIMIT_PREDICTION_POLICY, normalizeRateLimitPredictionPolicy } from "@/lib/optimizer/rateLimitPrediction.js";
+// 模型推荐/价格标签的归一化（枚举白名单与键校验）。
+import { normalizeModelTags } from "@/lib/optimizer/modelTags.js";
 
 const DEFAULT_MITM_ROUTER_BASE = "http://localhost:20128";
 const DEFAULT_HEADROOM_URL = process.env.HEADROOM_URL || "http://localhost:8787";
@@ -65,6 +67,8 @@ export const DEFAULT_AUTO_OPTIMIZER = {
   modelSortValues: {},
   // 手动标记为免费的模型 ID 列表；SWRR 权重会跳过免费模型的额度维度。
   freeModels: [],
+  // 逐模型推荐/价格标签：{ "provider/model": { role, price } }，仅用于模型工具展示与筛选，不参与路由。
+  modelTags: {},
   // 供应商排序值：{ providerId: 排序值 }，小=优先；用于可达性探针/适配器/组合生成页的供应商组间排序。
   // 未赋值的供应商按字典序兜底，确保排序稳定。
   providerOrder: {},
@@ -81,6 +85,11 @@ export const DEFAULT_AUTO_OPTIMIZER = {
   // P2 L2 排序总开关与 2b 额度加权开关（默认 2a 三因子，观察后再开启 2b）。
   l2RankingEnabled: true,
   l2QuotaWeightingEnabled: false,
+  // SWRR 同档位重排开关（默认开启：按健康权重调整候选先后）。
+  swrrEnabled: true,
+  // 真正的跨请求平滑加权轮询（累积权重跨请求延续）。默认关闭：
+  // 开启后同档位成员会按权重轮流占据首位，可能影响会话粘性；需显式启用。
+  swrrPersistentEnabled: false,
   // L2 额度余量在纯储值账号上的折算阈值。
   creditBalanceThreshold: 1000,
   // P2 L3 决策门控：分差 >= margin 时跳过决策模型调用。
@@ -319,7 +328,7 @@ export function normalizeAutoOptimizer(raw) {
   // 以默认配置为底，逐项覆盖可识别字段。
   const normalized = { ...DEFAULT_AUTO_OPTIMIZER };
   // 布尔开关只接受严格 true，避免字符串 "false" 被误判为开启。
-  for (const key of ["enabled", "applyToCombos", "applyToAdapters", "autoDisable", "autoReorder", "rateLimitCooldownEnabled", "rateLimitRespectRetryAfter", "rateLimitAllowAllCoolingFallback", "probeSkipCooldownProviders"]) {
+  for (const key of ["enabled", "applyToCombos", "applyToAdapters", "autoDisable", "autoReorder", "rateLimitCooldownEnabled", "rateLimitRespectRetryAfter", "rateLimitAllowAllCoolingFallback", "probeSkipCooldownProviders", "swrrEnabled", "swrrPersistentEnabled"]) {
     // 仅当输入明确为布尔值时覆盖。
     if (typeof input[key] === "boolean") normalized[key] = input[key];
   }
@@ -434,6 +443,8 @@ export function normalizeAutoOptimizer(raw) {
   }
   // 供应商排序值只保留合法键和 0～10000 的整数。
   normalized.providerOrder = normalizeProviderOrder(input.providerOrder);
+  // 模型推荐/价格标签只保留合法枚举值。
+  normalized.modelTags = normalizeModelTags(input.modelTags);
   // 屏蔽供应商只保留非空且去重的字符串。
   if (Array.isArray(input.shieldedProviders)) {
     normalized.shieldedProviders = [...new Set(input.shieldedProviders.filter((provider) => typeof provider === "string" && provider.trim()).map((provider) => provider.trim().toLowerCase()))];
@@ -505,6 +516,14 @@ const DEFAULT_SETTINGS = {
   autoCompactEnabled: true,
   autoCompactRatio: 0.95,
   autoCompactKeepMessages: 8,
+  // Hard upper bound on a single request's prompt-side tokens (heuristic
+  // estimate). Requests whose estimate exceeds this threshold are rejected
+  // with 400 BEFORE any upstream call or compaction attempt. 0 disables.
+  // Rationale: provider connections like ModelScope (cbccb52b) have 0% cache
+  // and burn 72k–130k tokens per request at full price; some historical
+  // requests topped 1.3M tokens. A 200k ceiling catches the waste class
+  // without harming legitimate tool-heavy requests (see docs/AI成本治理/).
+  promptTokenHardLimit: 200000,
   apiKeyRotation: false, // experimental: HMAC secret rotation (invalidates all issued keys)
   tunnelDashboardAccess: true,
   authMode: "password",

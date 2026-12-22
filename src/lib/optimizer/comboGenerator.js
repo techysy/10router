@@ -10,6 +10,8 @@ import { aggregateModelCapabilityScores, applyManualScoreOverrides, buildCapabil
 import { capabilityToSortValue } from "./comboSort.js";
 // 繁忙度慢变量：高繁忙模型在生成组合时降权并标注风险。
 import { BUSYNESS_TUNING, busynessKey } from "./modelBusyness.js";
+// 模型标签优先级：供组合候选排序按角色维度优先挑选。
+import { resolveModelTag, modelTagPriority, isNegativeModelTag } from "./modelTags.js";
 
 // 目标能力与现有探针、目录中常见别名的对应关系。
 const CAPABILITY_GROUPS = {
@@ -609,7 +611,7 @@ function readBusynessEntry(candidate, busyness) {
 
 // 读取候选的目标能力证据、流量和排序分。
 // targetCapability 决定强证据/目录/缺失能力；scoreDimension 非空时额外决定排序分。
-function evaluateCandidate(candidate, targetCapability, scoreDimension, trafficIndex, scoreMap, busynessIndex = null) {
+function evaluateCandidate(candidate, targetCapability, scoreDimension, trafficIndex, scoreMap, busynessIndex = null, modelTags = null) {
   // 读取目标能力最近评估，没有记录时使用 null。
   const assessment = candidate.latestAssessments.get(targetCapability) || null;
   // 评估状态统一为小写，缺省为 unknown。
@@ -670,6 +672,13 @@ function evaluateCandidate(candidate, targetCapability, scoreDimension, trafficI
   const busyPenalty = busyLevel === "high" ? BUSYNESS_TUNING.sortPenaltyHigh : busyLevel === "medium" ? BUSYNESS_TUNING.sortPenaltyMedium : 0;
   // 参与排序的有效分：能力分减去繁忙惩罚，无能力分时保持 null。
   const rankScore = typeof score === "number" && Number.isFinite(score) ? score - busyPenalty : null;
+  // 模型标签优先级：role 主导，price 次导；未打标为中性（3），不因缺标签被压到末尾。
+  const resolvedTag = resolveModelTag(candidate.id, modelTags);
+  const tagPriority = modelTagPriority(resolvedTag);
+  // 合成 tagRank：roleRank * 100 + priceRank，让 role 维度主导排序。
+  const tagRank = tagPriority.roleRank * 100 + tagPriority.priceRank;
+  // 负面标签标记：存在其它候选时组合生成应避让（严控 / 高耗费 / 不推荐）。
+  const negativeTag = isNegativeModelTag(resolvedTag);
   // 保存排序和解释所需的内部结果。
   candidate.evaluation = {
     assessment,
@@ -701,14 +710,20 @@ function evaluateCandidate(candidate, targetCapability, scoreDimension, trafficI
     latencyMs,
     traffic,
     evidenceRank,
+    // 模型标签优先级（role 主导）：小=优先，未打标为中性（3），负面标签排最后。
+    tagRank,
+    // 负面标签标记：存在其它候选时避让。
+    negativeTag,
   };
 }
 
-// 比较两个候选；仅分数维度模式按分值优先，其余保持证据等级优先。
+// 比较两个候选；分数维度模式先按标签优先级（role 主导）再按分值优先，其余保持证据等级优先。
 function compareCandidates(left, right) {
   // 读取是否启用了独立分数排序模式。
   const scoreFirst = left.evaluation.scoreFirst;
   if (scoreFirst) {
+    // 先比较标签优先级（role 主导），同档位标签再比较分数。
+    if (left.evaluation.tagRank !== right.evaluation.tagRank) return left.evaluation.tagRank - right.evaluation.tagRank;
     // 首选比较所选分数维度的有效分（能力分扣减繁忙惩罚），分高者优先。
     const leftScore = left.evaluation.rankScore ?? left.evaluation.score;
     const rightScore = right.evaluation.rankScore ?? right.evaluation.score;
@@ -970,8 +985,9 @@ function selectComboMembers(candidates, input) {
   else {
     // 第一轮保证每个供应商至少有一个可路由成员。
     for (const [provider, members] of groups) {
-      // 每组第一个就是该供应商在当前排序下的最佳代表。
-      const representative = members[0];
+      // 存在非负面候选时优先选非负面代表（该供应商当前排序下的最佳非负面模型），
+      // 全部为负面时才允许用负面模型兜底，避免"严控/高耗费"模型占据供应商代表名额。
+      const representative = members.find((member) => !member.evaluation?.negativeTag) || members[0];
       // 标记入选原因。
       trySelect(representative, `供应商 ${provider} 的优先代表，用于保留该供应商覆盖和故障转移。`);
     }
@@ -1008,8 +1024,18 @@ function selectComboMembers(candidates, input) {
         return evidenceIndex.get(left.id) - evidenceIndex.get(right.id);
       })
     : candidates;
-  // 第二轮按备用遍历顺序增加备用，直到名额用完。
+  // 负面标签避让：稳定划分候选，非负面候选保持原顺序在前，负面候选在后。
+  // 这样存在其它候选时，备用名额优先给非负面模型；全部为负面时才用负面兜底。
+  const nonNegativeFill = [];
+  const negativeFill = [];
   for (const candidate of fillCandidates) {
+    // 负面候选单独收集，其余保持相对顺序。
+    if (candidate.evaluation?.negativeTag) negativeFill.push(candidate);
+    else nonNegativeFill.push(candidate);
+  }
+  const orderedFill = [...nonNegativeFill, ...negativeFill];
+  // 第二轮按备用遍历顺序增加备用，直到名额用完。
+  for (const candidate of orderedFill) {
     // 名额用完后停止，剩余候选统一记录为成本裁剪。
     if (remainingSlots <= 0) break;
     // 供应商代表已经入选，跳过。
@@ -1238,8 +1264,8 @@ export function generateComboPreview(options = {}) {
   for (const candidate of candidates) {
     // 提取并保存该候选的目录声明。
     candidate.catalogCapabilities = readCatalogCapabilities(candidate, catalogCapabilities);
-    // 计算目标能力证据、排序分、延迟和流量。
-    evaluateCandidate(candidate, targetCapability, normalizedScoreDimension, trafficIndex, scoreMap, busynessIndex);
+    // 计算目标能力证据、排序分、延迟、流量和标签优先级。
+    evaluateCandidate(candidate, targetCapability, normalizedScoreDimension, trafficIndex, scoreMap, busynessIndex, input.modelTags);
   }
   // 按证据、成功率、延迟和原始顺序排序；sort 只作用于新建候选数组。
   candidates.sort(compareCandidates);
@@ -1276,11 +1302,12 @@ export function generateComboPreview(options = {}) {
   }
   // 根据供应商覆盖和决策成本选择最终成员，而不是默认加入全部候选。
   const selection = selectComboMembers(candidates, input);
-  // 按分数生成组合时，预览与最终保存顺序统一按排序值从小到大（小=优先）；
+  // 按分数生成组合时，预览与最终保存顺序统一按排序值从小到大（分小=低分在前）；
+  // 无评分模型使用排序哨兵，自然排在所有已评分模型之后。
   // 同分按原始索引保持稳定。未启用分数维度的旧调用保留原有证据顺序。
   if (normalizedScoreDimension) {
     selection.selected.sort((left, right) => {
-      // 升序：sortValue 小（好模型）排前。
+      // 升序：sortValue 小（低分模型）排前，与 comboSort 的“从低分到高分”一致。
       const scoreDiff = left.evaluation.sortValue - right.evaluation.sortValue;
       if (scoreDiff) return scoreDiff;
       if (left.originalIndex !== right.originalIndex) return left.originalIndex - right.originalIndex;

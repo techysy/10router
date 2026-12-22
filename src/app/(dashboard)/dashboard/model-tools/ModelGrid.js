@@ -138,9 +138,13 @@ function GroupHeaderInner({ provider, list, collapsed, toggleGroup, renderGroupH
 }
 
 // 非拖拽版：零 overhead 的纯渲染。
-function GroupedModelGridPlain({ items, emptyText, renderItem, columns = "sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4", gutter = "gap-1.5", groups, renderGroupHeader, renderGroupActions, renderGroupSelect, selectRight = false }) {
-  // 记录折叠的供应商组。
-  const [collapsedProviders, setCollapsedProviders] = useState(() => new Set());
+function GroupedModelGridPlain({ items, emptyText, renderItem, columns = "sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4", gutter = "gap-1.5", groups, renderGroupHeader, renderGroupActions, renderGroupSelect, selectRight = false, collapsed: externalCollapsed, setCollapsed: externalSetCollapsed, hideCollapseActions = false }) {
+  // 记录折叠的供应商组：外部传入优先，否则内部管理。
+  const [internalCollapsed, internalSetCollapsed] = useState(() => new Set());
+  // 最终使用的 collapsed 状态。
+  const collapsedProviders = externalCollapsed || internalCollapsed;
+  // 最终使用的 setter。
+  const setCollapsedProviders = externalSetCollapsed || internalSetCollapsed;
   // 切换单个分组折叠状态。
   const toggleGroup = (provider) => setCollapsedProviders((current) => {
     // 复制集合避免原地修改。
@@ -155,7 +159,7 @@ function GroupedModelGridPlain({ items, emptyText, renderItem, columns = "sm:gri
   // 渲染分组列表。
   return (
     <div className="space-y-5">
-      {groups.length > 1 ? (
+      {!hideCollapseActions && groups.length > 1 ? (
         <div className="flex items-center gap-2 text-[11px] text-text-muted">
           <button type="button" className="text-brand-500 hover:underline" onClick={() => setAllCollapsed(true)}>{translate("Collapse all")}</button>
           <span className="text-border">|</span>

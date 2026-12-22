@@ -61,6 +61,11 @@ const decisionCache = new Map();
 // 决策缓存 TTL：5 分钟。决策模型不稳定时缓存把延迟移出关键路径。
 const DECISION_CACHE_TTL_MS = 5 * 60_000;
 
+// 命中后的后台刷新节流：同一 key 至少间隔 60s 才重新问一次决策模型。
+// 缓存 key 稳定之后若仍每次命中都刷新，等于每个请求照旧多打一次决策模型，
+// 缓存只省了等待没省调用；60s 让决策既跟得上健康/轮转变化又不刷屏。
+const DECISION_CACHE_REFRESH_MS = 60_000;
+
 // 后台刷新去重表：同一 cacheKey 只允许一个刷新在飞，避免并发请求重复触发。
 const refreshingCacheKeys = new Set();
 
@@ -88,29 +93,6 @@ function classifyDecisionFailure(status, text) {
   return status ? String(status) : "unknown";
 }
 
-// 从请求体提取最后一轮用户文本（与引擎版同语义，仅用于缓存指纹，取 200 字符足够区分意图）。
-function lastUserTextFromBody(body) {
-  // 读取消息数组。
-  const messages = Array.isArray(body?.messages) ? body.messages : [];
-  // 从后往前找最后一个 user 轮。
-  for (let i = messages.length - 1; i >= 0; i--) {
-    // 跳过非 user 轮。
-    if (messages[i]?.role !== "user") continue;
-    // 读取消息内容。
-    const content = messages[i].content;
-    // 字符串直接返回。
-    if (typeof content === "string") return content;
-    // 数组取文本块拼接。
-    if (Array.isArray(content)) {
-      return content.filter((block) => block?.type === "text" && typeof block.text === "string").map((block) => block.text).join("\n");
-    }
-    // 兜底空串。
-    return "";
-  }
-  // 没有 user 轮返回空串。
-  return "";
-}
-
 // 提取请求体中声明的工具名列表（缓存指纹用，不需引擎级精确度）。
 function toolNamesFromBody(body) {
   // 读取工具数组。
@@ -119,20 +101,52 @@ function toolNamesFromBody(body) {
   return tools.map((t) => t?.function?.name || t?.name || "").filter(Boolean);
 }
 
-// 构造决策缓存 key：请求特征 + 候选集指纹。候选集变化会导致缓存整体失效，
-// 因为同一个 picked 对不同的候选集合没有意义。
-function decisionCacheKey(body, candidates) {
-  // 用户意图经空白折叠后取前 200 字符。
-  const intent = lastUserTextFromBody(body).replace(/\s+/g, " ").trim().slice(0, 200);
+// 提取请求内容形态（缓存指纹用）：图像/音频/文件决定哪些成员有能力应答，
+// 是「谁能答」的稳定维度；具体措辞不是。
+function contentKindsFromBody(body) {
+  // 形态集合。
+  const kinds = new Set();
+  // 读取消息数组。
+  const messages = Array.isArray(body?.messages) ? body.messages : [];
+  // 逐条消息扫描内容块类型。
+  for (const message of messages) {
+    // 只处理数组形态的多模态内容。
+    if (!Array.isArray(message?.content)) continue;
+    // 逐块识别类型。
+    for (const block of message.content) {
+      // 图像类。
+      if (block?.type === "image_url" || block?.type === "input_image") kinds.add("image");
+      // 音频类。
+      else if (block?.type === "input_audio" || block?.type === "audio") kinds.add("audio");
+      // 文件类。
+      else if (block?.type === "file" || block?.type === "input_file") kinds.add("file");
+    }
+  }
+  // 排序后拼接，保证 key 稳定。
+  return [...kinds].sort().join("+");
+}
+
+// 构造决策缓存 key：只取稳定的请求形态维度——组合、决策模型、流式、内容形态、
+// 工具集。故意不纳入两类高噪声维度：
+//   1) 最后一轮用户文本：逐轮变化，原实现因此 100% cache_miss；
+//   2) 候选集指纹：router 的 candidates 是 L2+供应商轮转后的 top-K 切片，
+//      ring 每次请求都推进，集合反复变化，放进 key 同样永远 miss。
+// 决策的语义安全改由读取时的成员校验保证：picked 必须仍在当前候选池内
+//（见 readCachedDecision），所以候选集变化时旧 pick 自然失效、触发后台刷新。
+function decisionCacheKey(opts) {
+  // 请求体。
+  const body = opts?.body || {};
   // 工具名排序后拼接，同一会话工具集稳定有利于命中。
   const tools = toolNamesFromBody(body).sort().join(",");
-  // 候选集指纹：成员顺序无关，只关心集合。
-  const list = Array.isArray(candidates) ? candidates.map(String) : [];
-  const setFingerprint = [...new Set(list)].sort().join("#");
+  // 请求内容形态：图像/音频/文件决定哪些成员有能力应答。
+  const contentKinds = contentKindsFromBody(body);
   // 区分流式与非流式，决策语义不同。
   const streaming = body?.stream === true ? "s" : "ns";
+  // 组合与决策模型：不同组合/决策模型不能共用同一条决策。
+  const combo = String(opts?.comboName || "");
+  const routerModel = String(opts?.routerModel || "");
   // 拼接为缓存键。
-  return `${streaming}|${tools}|${setFingerprint}|${intent}`;
+  return `${combo}|${routerModel}|${streaming}|${contentKinds}|${tools}`;
 }
 
 // 把指定供应商的候选整体置后（保留 fallback 能力，只是不再优先试探）。
@@ -171,10 +185,10 @@ export function rankCandidatesByHealth(candidates, options = {}) {
   return [...healthy, ...cooling];
 }
 
-// 读取决策缓存并过滤：缓存命中但 picked 已不在候选集、或已冷却时视为无效。
-function readCachedDecision(body, candidates) {
+// 读取决策缓存并过滤：缓存命中但 picked 已不在候选池、或已冷却时视为无效。
+function readCachedDecision(opts) {
   // 构造缓存键。
-  const key = decisionCacheKey(body, candidates);
+  const key = decisionCacheKey(opts);
   // 读取缓存项。
   const entry = decisionCache.get(key);
   // 无缓存直接返回 null。
@@ -184,8 +198,12 @@ function readCachedDecision(body, candidates) {
     decisionCache.delete(key);
     return null;
   }
-  // 缓存 picked 必须仍在当前候选集内。
-  if (!candidates.includes(entry.picked)) {
+  // 缓存 picked 必须仍在当前候选池内（优先完整 optimizedModels，缺省退回本轮 candidates）。
+  // 不要求它还在 top-K 切片里：切片随供应商轮转每次都在变，钉死它会重新制造 100% miss。
+  const pool = Array.isArray(opts.optimizedModels) && opts.optimizedModels.length > 0
+    ? opts.optimizedModels
+    : (Array.isArray(opts.candidates) ? opts.candidates : []);
+  if (!pool.includes(entry.picked)) {
     decisionCache.delete(key);
     return null;
   }
@@ -193,15 +211,15 @@ function readCachedDecision(body, candidates) {
   const inspection = inspectModelRateLimits([entry.picked], { enabled: true });
   // 冷却命中且不允许兜底时返回 null。
   if (inspection.allCooling && !inspection.fallbackAllowed) return null;
-  // 返回有效缓存决策。
-  return { picked: entry.picked };
+  // 返回有效缓存决策与已缓存时长（用于后台刷新节流）。
+  return { picked: entry.picked, ageMs: Date.now() - entry.at };
 }
 
 // 后台刷新决策缓存：fire-and-forget，不阻塞当前请求；同样受并发闸门约束，
 // 避免后台刷新成为新的突发源。同一 cacheKey 只允许一个刷新在飞。
 function refreshDecisionCacheInBackground(opts) {
   // 构造缓存键。
-  const key = decisionCacheKey(opts.body, opts.candidates);
+  const key = decisionCacheKey(opts);
   // 已有刷新在飞时直接跳过（去重）。
   if (refreshingCacheKeys.has(key)) return;
   // 标记该 key 开始刷新。
@@ -496,11 +514,11 @@ function routeWithSyncDecision(opts) {
 // 当前请求不等实时决策；未命中时本次走健康排序，后台异步刷新缓存。
 function routeWithCachedDecision(opts) {
   // 读取有效性过滤后的缓存决策。
-  const cached = readCachedDecision(opts.body, opts.candidates);
+  const cached = readCachedDecision(opts);
   // 缓存命中且有效：直接用缓存决策，当前请求零额外上游调用。
   if (cached) {
-    // 后台刷新缓存（fire-and-forget，不阻塞当前请求；带三重刹车）。
-    refreshDecisionCacheInBackground(opts);
+    // 只有缓存已超过刷新间隔才后台刷新（fire-and-forget，不阻塞当前请求；带三重刹车）。
+    if (cached.ageMs >= DECISION_CACHE_REFRESH_MS) refreshDecisionCacheInBackground(opts);
     // 返回缓存命中的决策。
     return Promise.resolve({ picked: cached.picked, degradedReason: null, ordered: null, source: "cache_hit" });
   }
@@ -522,30 +540,52 @@ function routeWithCachedDecision(opts) {
 export function routeComboRequest(opts) {
   // 记录决策开始时间，用于计算决策耗时。
   const startedAt = Date.now();
+  // 路由器是 advisory：决策路径里任何异常都必须降级为健康排序，绝不能把主请求带崩。
+  // （缓存 key 构造里一个未捕获的 ReferenceError 曾让整个组合请求 500。）
+  const degrade = (err) => {
+    // 记录降级原因，避免静默失败。
+    log.warn(opts?.logTag || "COMBO", `router: decision path errored (${err?.message || err}), using health order`);
+    // 健康排序兜底；排序本身出错时交回未重排候选。
+    let ordered = null;
+    try {
+      ordered = rankCandidatesByHealth(opts.optimizedModels, opts);
+    } catch {
+      ordered = null;
+    }
+    return { picked: null, degradedReason: "router_error", ordered, source: "degraded" };
+  };
   // 按当前决策模式分发。
   let pending;
-  switch (getDecisionMode()) {
-    // off：纯 fallback，不发起任何决策调用。
-    case "off":
-      // 返回原始顺序标记。
-      pending = Promise.resolve({ picked: null, degradedReason: "off", ordered: null, source: "off" });
-      break;
-    // health_rank：零决策调用，仅健康/冷却排序。
-    case "health_rank":
-      // 返回健康排序。
-      pending = Promise.resolve({ picked: null, degradedReason: "health_rank", ordered: rankCandidatesByHealth(opts.optimizedModels, opts), source: "health_rank" });
-      break;
-    // cached_decision（默认）：缓存决策 + 后台刷新。
-    case "cached_decision":
-      // 走缓存决策路径。
-      pending = routeWithCachedDecision(opts);
-      break;
-    // sync_gated：同步决策 + 三重刹车（回退路径）。
-    default:
-      // 走同步决策路径。
-      pending = routeWithSyncDecision(opts);
-      break;
+  try {
+    switch (getDecisionMode()) {
+      // off：纯 fallback，不发起任何决策调用。
+      case "off":
+        // 返回原始顺序标记。
+        pending = Promise.resolve({ picked: null, degradedReason: "off", ordered: null, source: "off" });
+        break;
+      // health_rank：零决策调用，仅健康/冷却排序。
+      case "health_rank":
+        // 返回健康排序。
+        pending = Promise.resolve({ picked: null, degradedReason: "health_rank", ordered: rankCandidatesByHealth(opts.optimizedModels, opts), source: "health_rank" });
+        break;
+      // cached_decision（默认）：缓存决策 + 后台刷新。
+      case "cached_decision":
+        // 走缓存决策路径。
+        pending = routeWithCachedDecision(opts);
+        break;
+      // sync_gated：同步决策 + 三重刹车（回退路径）。
+      default:
+        // 走同步决策路径。
+        pending = routeWithSyncDecision(opts);
+        break;
+    }
+  } catch (err) {
+    // 同步抛出（如 key 构造失败）同样按降级处理。
+    pending = Promise.resolve(degrade(err));
   }
-  // 所有路径统一附带实际耗时（毫秒），供调用方记日志并扣除首字节预算。
-  return pending.then((result) => ({ ...result, elapsedMs: Math.max(0, Date.now() - startedAt) }));
+  // 所有路径统一附带实际耗时（毫秒），供调用方记日志并扣除首字节预算；
+  // 异步拒绝也在这里兜住，保证调用方拿到的永远是可用结果。
+  return pending
+    .then((result) => ({ ...result, elapsedMs: Math.max(0, Date.now() - startedAt) }))
+    .catch((err) => ({ ...degrade(err), elapsedMs: Math.max(0, Date.now() - startedAt) }));
 }

@@ -41,6 +41,7 @@ function baseData() {
     settings: {
       shieldedProviders: [],
       modelScores: {},
+      modelTags: {},
       comboNames: [],
       comboMaxModelsPerProvider: 2,
       comboMaxTotalModels: 16,
@@ -512,5 +513,79 @@ describe("model tools panel", () => {
     await act(async () => detailButton.click());
     await waitFor(() => container.textContent.includes("p/b (provider_shielded)"));
     expect(container.textContent).toContain("p/a");
+  });
+
+  it("模型标签：图例可见，未打标时供应商卡片只读无编辑入口", async () => {
+    await renderPanel();
+    // 图例展示推荐标签与价格标签的明细。
+    expect(container.textContent).toContain("模型标签");
+    expect(container.textContent).toContain("日常主力");
+    expect(container.textContent).toContain("性价比高");
+    // 供应商卡片是只读展示：未打标时不显示标签胶囊，也没有编辑入口（编辑集中在独立标签页）。
+    const card = container.querySelector('[data-probe-model="p/a"]');
+    expect(card.querySelector("[data-probe-tags]")).toBeNull();
+    expect(card.querySelector("[data-probe-tag-edit]")).toBeNull();
+  });
+
+  it("模型标签：已保存的标签在供应商卡片只读渲染为短标签胶囊", async () => {
+    // 键归一为模型名小写（去供应商前缀）。
+    data.settings.modelTags = { a: { role: "daily_main", price: "value" }, b: { role: "restricted", price: "expensive" } };
+    await renderPanel(data);
+    const cardA = container.querySelector('[data-probe-model="p/a"]');
+    expect(cardA.querySelector('[data-probe-tag-role="daily_main"]').textContent).toBe("主力");
+    expect(cardA.querySelector('[data-probe-tag-price="value"]').textContent).toBe("划算");
+    // 只读卡片没有编辑入口。
+    expect(cardA.querySelector("[data-probe-tag-edit]")).toBeNull();
+    const cardB = container.querySelector('[data-probe-model="p/b"]');
+    expect(cardB.querySelector('[data-probe-tag-role="restricted"]').textContent).toBe("严控");
+    expect(cardB.querySelector('[data-probe-tag-price="expensive"]').textContent).toBe("高耗");
+  });
+
+  it("模型标签：独立标签页可编辑并 PATCH 保存（键归一为模型名）", async () => {
+    await renderPanel();
+    // 进入模型标签独立页签。
+    await act(async () => buttonByText("模型标签").click());
+    // 模型名键：p/a 归一为 "a"（去供应商前缀小写）。
+    const entry = container.querySelector('[data-tag-entry="a"]');
+    expect(entry).toBeTruthy();
+    await act(async () => entry.click());
+    const dialog = document.querySelector('[role="dialog"]');
+    expect(dialog).toBeTruthy();
+    // 依次选择推荐标签与价格标签。
+    await act(async () => dialog.querySelector('[data-tag-option="role:daily_main"]').click());
+    await act(async () => dialog.querySelector('[data-tag-option="price:value"]').click());
+    // 提交保存。
+    await act(async () => dialog.querySelector("[data-tag-save]").click());
+    await flush();
+    const patchCall = fetchMock.mock.calls.find(([url, options]) => url === "/api/model-tools" && options?.method === "PATCH" && String(options.body).includes("modelTags"));
+    expect(patchCall).toBeTruthy();
+    expect(JSON.parse(patchCall[1].body).autoOptimizer.modelTags).toEqual({ a: { role: "daily_main", price: "value" } });
+    // 保存后标签页条目立即显示短标签胶囊，弹窗关闭。
+    await waitFor(() => container.querySelector('[data-tag-entry="a"]')?.textContent.includes("主力"));
+    expect(container.querySelector('[data-tag-entry="a"]').textContent).toContain("划算");
+    expect(document.querySelector('[role="dialog"]')).toBeNull();
+  });
+
+  it("模型标签：再次点击已选项清除该维度，两个维度都空时保留空条目覆盖预置", async () => {
+    // 键归一为模型名小写（去供应商前缀）。
+    data.settings.modelTags = { a: { role: "daily_main", price: "value" } };
+    await renderPanel(data);
+    // 进入模型标签独立页签。
+    await act(async () => buttonByText("模型标签").click());
+    const entry = container.querySelector('[data-tag-entry="a"]');
+    await act(async () => entry.click());
+    const dialog = document.querySelector('[role="dialog"]');
+    // 再次点击已选中的推荐标签即清除。
+    await act(async () => dialog.querySelector('[data-tag-option="role:daily_main"]').click());
+    // 再清除价格维度。
+    await act(async () => dialog.querySelector('[data-tag-option="price:value"]').click());
+    await act(async () => dialog.querySelector("[data-tag-save]").click());
+    await flush();
+    const patchCall = fetchMock.mock.calls.find(([url, options]) => url === "/api/model-tools" && options?.method === "PATCH" && String(options.body).includes("modelTags"));
+    expect(patchCall).toBeTruthy();
+    expect(JSON.parse(patchCall[1].body).autoOptimizer.modelTags).toEqual({ a: { role: null, price: null } });
+    // 清空后标签页条目回到无标签态，不再显示胶囊。
+    await waitFor(() => container.querySelector('[data-tag-entry="a"]')?.textContent.includes("暂无标签"));
+    expect(container.querySelector('[data-tag-entry="a"]').textContent).not.toContain("主力");
   });
 });

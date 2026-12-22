@@ -3,7 +3,9 @@
 // 模型卡片上的水印/角标/状态胶囊/评分徽标等纯展示组件。
 import { translate, translateTemplate } from "./modelToolsI18n";
 // 选中卡片、状态胶囊、评分档位等共享常量与计算。
-import { CORNER_BLUE, SELECTED_CARD_STYLE, SELECTED_CARD_CLASS, STATUS_PILL_CLASS, scoreTierMeta } from "./modelToolsUtils";
+import { CORNER_BLUE, MODEL_PRICE_META, MODEL_ROLE_META, SELECTED_CARD_STYLE, SELECTED_CARD_CLASS, STATUS_PILL_CLASS, priceTagMeta, roleTagMeta, scoreTierMeta } from "./modelToolsUtils";
+// 中文短标签常量：卡片上只显示两字，详细文案保留在 title。
+import { ROLE_SHORT_ZH, PRICE_SHORT_ZH } from "@/lib/optimizer/modelTags.js";
 
 // 可达性卡片：右上角背景水印大勾，低透明度、位于文字下层。
 export function SelectionWatermark({ selected }) {
@@ -114,10 +116,10 @@ export function ScoreBadge({ score, onEdit, title, evaluating = false }) {
   const accessibleLabel = evaluating
     ? translateTemplate("Evaluating; current score {score}", { score: missing ? translate("No score") : Math.round(score) })
     : `${translate(tier.label)}: ${missing ? translate("No score") : Math.round(score)}`;
-  // 评估中显示脉冲圆点，否则显示档位标记。
-  const marker = evaluating
+  // 评估中显示脉冲圆点；marker 非空时才渲染（低于 60 的 "!" 警示）。
+  const markerContent = evaluating
     ? <span className="size-1.5 animate-pulse rounded-full bg-brand-500" />
-    : <span aria-hidden="true" className="font-semibold">{tier.marker}</span>;
+    : tier.marker ? <span aria-hidden="true" className="font-semibold">{tier.marker}</span> : null;
   // 可编辑时渲染按钮。
   if (onEdit) {
     return (
@@ -135,14 +137,14 @@ export function ScoreBadge({ score, onEdit, title, evaluating = false }) {
           onEdit();
         }}
       >
-        {marker}{content}
+        {markerContent}{content}
       </button>
     );
   }
   // 只读时渲染徽标。
   return (
     <span aria-label={accessibleLabel} className={`inline-flex shrink-0 items-center gap-1 rounded border px-1.5 py-0.5 text-[10px] font-medium tabular-nums ${tier.className}`}>
-      {marker}{content}
+      {markerContent}{content}
     </span>
   );
 }
@@ -189,6 +191,121 @@ export function BusyLegend() {
         </span>
       ))}
       <span className="text-text-subtle">{translate("Shown as a left edge line on each card")}</span>
+    </div>
+  );
+}
+
+// 模型标签胶囊：推荐标签 + 价格标签。
+// 传 onEdit 时可点击打开标签编辑弹窗；不传时纯展示（可达性/适配器面板统一只读入口）。
+export function ModelTagPills({ role, price, onEdit, leaf, readonly = false }) {
+  // 读取两个维度的元数据（含完整 label 供 title 使用）。
+  const roleMeta = roleTagMeta(role);
+  const priceMeta = priceTagMeta(price);
+  // 两个维度都为空时：有编辑入口就渲染虚线占位按钮，否则不渲染。
+  if (!roleMeta && !priceMeta) {
+    // 只读模式下无标签就不显示。
+    if (readonly || !onEdit) return null;
+    // 渲染空态入口。
+    return (
+      <button
+        type="button"
+        data-probe-tag-edit
+        title={translate("No recommendation or price tag yet; click to add")}
+        aria-label={`${translate("Edit model tags")} ${leaf || ""}`.trim()}
+        className="inline-flex shrink-0 items-center gap-0.5 rounded border border-dashed border-border px-1.5 py-0.5 text-[10px] text-text-muted transition hover:border-brand-500/40 hover:text-brand-500"
+        onClick={(event) => {
+          // 阻止卡片选中。
+          event.preventDefault();
+          // 阻止事件冒泡。
+          event.stopPropagation();
+          // 打开标签编辑。
+          onEdit?.();
+        }}
+      >
+        <span className="material-symbols-outlined text-[12px]">sell</span>
+        {translate("Tag")}
+      </button>
+    );
+  }
+  // 判断是否可编辑。
+  const editable = !readonly && Boolean(onEdit);
+  // 渲染标签胶囊。
+  const renderPill = (meta) => {
+    // title 供悬浮显示完整语义。
+    const title = `${translate("Recommendation tag")}: ${translate(meta.label)}`;
+    // 该胶囊属于角色标签还是价格标签，用于输出可测试的语义属性。
+    const isRolePill = MODEL_ROLE_META.some((item) => item.key === meta.key);
+    // 只读模式渲染 span。
+    if (!editable) {
+      return (
+        <span
+          key={meta.key}
+          title={title}
+          data-probe-tag-role={isRolePill ? meta.key : undefined}
+          data-probe-tag-price={!isRolePill ? meta.key : undefined}
+          className={`inline-flex shrink-0 items-center rounded border px-1.5 py-0.5 text-[10px] font-medium ${meta.className}`}
+        >
+          {ROLE_SHORT_ZH[meta.key] || PRICE_SHORT_ZH[meta.key] || meta.key}
+        </span>
+      );
+    }
+    // 可编辑模式渲染 button。
+    return (
+      <button
+        key={meta.key}
+        type="button"
+        data-probe-tag-edit
+        title={title}
+        aria-label={title}
+        className={`inline-flex shrink-0 items-center rounded border px-1.5 py-0.5 text-[10px] font-medium transition hover:ring-1 hover:ring-brand-500/40 ${meta.className}`}
+        onClick={(event) => {
+          // 阻止卡片选中。
+          event.preventDefault();
+          // 阻止事件冒泡。
+          event.stopPropagation();
+          // 打开标签编辑。
+          onEdit?.();
+        }}
+      >
+        {ROLE_SHORT_ZH[meta.key] || PRICE_SHORT_ZH[meta.key] || meta.key}
+      </button>
+    );
+  };
+  // 返回胶囊容器。
+  return (
+    <span className="inline-flex shrink-0 items-center gap-1" data-probe-tags>
+      {roleMeta ? renderPill(roleMeta) : null}
+      {priceMeta ? renderPill(priceMeta) : null}
+    </span>
+  );
+}
+
+// 模型标签图例：与评分、繁忙度图例并列展示。
+// 推荐标签和价格标签分成两组，各带小标题，徽章带 title 悬浮完整语义。
+export function TagLegend() {
+  // 渲染图例。
+  return (
+    <div className="mb-3 rounded-lg border border-border-subtle bg-surface-2/40 px-3 py-2 text-[11px] text-text-muted" aria-label={translate("Model tags")}>
+      {/* 推荐标签分组 */}
+      <div className="flex flex-wrap items-center gap-x-3 gap-y-1.5">
+        <span className="font-medium text-text-main">{translate("Recommendation tags")}</span>
+        {MODEL_ROLE_META.map((item) => (
+          <span key={item.key} className="inline-flex items-center gap-1.5" title={`${translate("Recommendation tag")}: ${translate(item.label)}`}>
+            <span className={`inline-flex items-center rounded border px-1.5 py-0.5 text-[10px] font-medium ${item.className}`}>{ROLE_SHORT_ZH[item.key] || item.key}</span>
+            <span className="text-text-subtle">{translate(item.label)}</span>
+          </span>
+        ))}
+      </div>
+      {/* 价格标签分组 */}
+      <div className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-1.5">
+        <span className="font-medium text-text-main">{translate("Price tags")}</span>
+        {MODEL_PRICE_META.map((item) => (
+          <span key={item.key} className="inline-flex items-center gap-1.5" title={`${translate("Price tag")}: ${translate(item.label)}`}>
+            <span className={`inline-flex items-center rounded border px-1.5 py-0.5 text-[10px] font-medium ${item.className}`}>{PRICE_SHORT_ZH[item.key] || item.key}</span>
+            <span className="text-text-subtle">{translate(item.label)}</span>
+          </span>
+        ))}
+      </div>
     </div>
   );
 }

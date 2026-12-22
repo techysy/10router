@@ -21,6 +21,8 @@ function getState() {
   if (!globalThis[STATE_KEY]) {
     globalThis[STATE_KEY] = {
       // 按 comboName|model 键控的 SWRR 累积状态。
+      // 仅 persistent 模式（真正的跨请求平滑轮询）读写；默认 reorder 模式
+      // 每请求重算一次顺序，不消耗也不推进该状态。
       acc: new Map(),
       // 按 comboName|model 键控的权重缓存，带 lastUpdateAt。
       weights: new Map(),
@@ -107,8 +109,8 @@ function getOrRefreshWeight(model, options, nowMs) {
 }
 
 // Smooth Weighted Round Robin：对同档位内候选做加权累积选择。
-// 算法：每次迭代取当前累积权重最小的候选，把其累积权重加上总权重，
-// 同时给它减去自身权重。这样权重大的候选被选中频率更高但不会连续垄断。
+// 算法：每次迭代把当前累积权重最大的候选选中，然后给它的累积权重减去总权重，
+// 这样权重大的候选被选中频率更高但不会连续垄断。
 function swrrSelect(models, weights) {
   // 候选数量。
   const count = models.length;
@@ -149,11 +151,55 @@ function swrrSelect(models, weights) {
   return result;
 }
 
+// 经典 SWRR 只选一个“下一个该用的候选”：所有候选累加自身权重，取最大者，
+// 再给它减去总权重。持久化这个 acc 数组即可让多次请求按权重比例轮流选首位。
+// 注意：不要在一次请求里把整组都选完——那会让 acc 在组内被抵消，跨请求退化。
+function swrrPickHead(weights, initialAcc) {
+  const count = weights.length;
+  const total = weights.reduce((sum, w) => sum + w, 0);
+  const acc = Array.isArray(initialAcc) && initialAcc.length === count
+    ? initialAcc.slice()
+    : new Array(count).fill(0);
+  let bestIdx = 0;
+  for (let i = 0; i < count; i += 1) {
+    acc[i] += weights[i];
+    if (acc[i] > acc[bestIdx]) bestIdx = i;
+  }
+  acc[bestIdx] -= total;
+  return { index: bestIdx, acc };
+}
+
+// 累积状态的键：组合 + 档位 + 排序无关的成员集合。顺序变化（L2 重排）
+// 不应重置累积；成员增减才视为新一轮，避免把旧成员的欠账算到新集合上。
+function persistentAccKey(comboName, tier, models) {
+  return `${comboName || "__default__"}|t${tier}|${[...models].sort().join(",")}`;
+}
+
+// 读取某个键的跨请求累积权重（按成员名存储，不依赖当前顺序）。
+function readPersistentAcc(state, key) {
+  const entry = state.acc.get(key);
+  return entry && entry.byModel && typeof entry.byModel === "object" ? entry.byModel : null;
+}
+
+// 回写 persistent 模式的累积权重，并限制状态规模，避免候选集频繁变化时无限增长。
+function writePersistentAcc(state, key, models, acc) {
+  const byModel = {};
+  for (let i = 0; i < models.length; i += 1) byModel[models[i]] = acc[i];
+  state.acc.set(key, { byModel });
+  // 超过上限时淘汰最旧的键（Map 保持插入顺序）。
+  while (state.acc.size > 1000 && state.acc.keys().next().value !== key) {
+    state.acc.delete(state.acc.keys().next().value);
+  }
+}
+
 // 主入口：对同档位内候选应用 SWRR 重排。
 // 不越过档位边界，tier 0 保持原序。
 // @param {string[]} models 候选列表（已按 L2 tier 分组排序）
 // @param {Array<{model:string, tier:number}>} diagnostics L2 评分明细（含 tier）
-// @param {object} context { comboName, nowMs, quotaSignals, headroomFn }
+// @param {object} context { comboName, nowMs, quotaSignals, headroomFn, persistent }
+//   persistent=true 时启用真正的跨请求平滑加权轮询（累积权重按 comboName 延续），
+//   false/缺省时保持每请求一次性重排（reorder）语义：权重决定同档位内的先后，
+//   但不跨请求分摊流量。
 // @returns {string[]} SWRR 重排后的候选列表
 export function applySwrr(models = [], diagnostics = [], context = {}) {
   // 空列表直接返回。
@@ -178,6 +224,10 @@ export function applySwrr(models = [], diagnostics = [], context = {}) {
   // 构建快照查询函数：按模型读取速率余量比例。
   // context.headroomFn 是宿主层注入的 (model) => snapshot。
   const snapshotFn = typeof context.headroomFn === "function" ? context.headroomFn : null;
+  // 是否启用跨请求持久化平滑轮询。
+  const persistent = context.persistent === true;
+  // 仅在 persistent 模式读写累积表。
+  const state = persistent ? getState() : null;
   // 最终重排结果。
   const result = [];
   // 逐个档位处理。
@@ -210,8 +260,25 @@ export function applySwrr(models = [], diagnostics = [], context = {}) {
       // 继续下一档。
       continue;
     }
-    // 执行 SWRR 重排。
-    const swrrOrdered = swrrSelect(tierModels, weights);
+    // 计算本档位内的最终顺序。
+    let swrrOrdered;
+    if (persistent) {
+      // 跨请求平滑轮询只决定“首位”：延续上次的累积权重，选出一个后回写；
+      // 其余候选保持 L2 的稳定顺序作为回退链（避免组内全排序抵消累积）。
+      const accKey = persistentAccKey(context.comboName, tier, tierModels);
+      const previousByModel = readPersistentAcc(state, accKey);
+      // 把按成员名保存的累积值映射回当前 tierModels 顺序。
+      const initialAcc = tierModels.map((model) => Number(previousByModel?.[model]) || 0);
+      const picked = swrrPickHead(weights, initialAcc);
+      writePersistentAcc(state, accKey, tierModels, picked.acc);
+      swrrOrdered = [
+        tierModels[picked.index],
+        ...tierModels.filter((_, index) => index !== picked.index),
+      ];
+    } else {
+      // 默认 reorder 模式：每请求确定性重排（不跨请求分摊流量，语义见函数注释）。
+      swrrOrdered = swrrSelect(tierModels, weights);
+    }
     // 追加到结果。
     for (const model of swrrOrdered) result.push(model);
   }

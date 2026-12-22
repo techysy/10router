@@ -521,6 +521,108 @@ describe("decision modes (cached_decision / health_rank / off)", () => {
     expect(hit?.elapsedMs).toBeGreaterThanOrEqual(0);
   });
 
+  it("cached_decision 的 key 不含逐轮变化的用户文本：下一轮换了说法仍命中", async () => {
+    const mod = await importRouterWithMode(undefined);
+    primeDecision("claude/claude-sonnet-4.5");
+    const base = { routerModel: "drex/drex-v1.5", candidates: CANDIDATES, optimizedModels: CANDIDATES, comboName: "autoModel" };
+    // 第一轮：未命中并触发后台刷新写入缓存。
+    const first = await mod.routeComboRequest({ ...base, body: chatBody({ messages: [{ role: "user", content: "fix the login bug" }] }) });
+    expect(first.source).toBe("cache_miss");
+    // 等落缓存。
+    let hit = null;
+    for (let i = 0; i < 50 && !hit?.picked; i++) {
+      await new Promise((r) => setTimeout(r, 10));
+      hit = await mod.routeComboRequest({ ...base, body: chatBody({ messages: [{ role: "user", content: "fix the login bug" }] }) });
+    }
+    expect(hit?.source).toBe("cache_hit");
+    // 第二轮换了一句完全不同的话（原实现会让 key 改变而 miss）。
+    const next = await mod.routeComboRequest({ ...base, body: chatBody({ messages: [{ role: "user", content: "now write the regression test" }] }) });
+    expect(next.source).toBe("cache_hit");
+    expect(next.picked).toBe("claude/claude-sonnet-4.5");
+    expect(next.degradedReason).toBeNull();
+  });
+
+  it("cached_decision 的 key 不含候选切片顺序：供应商轮转后仍可命中", async () => {
+    const mod = await importRouterWithMode(undefined);
+    primeDecision("claude/claude-sonnet-4.5");
+    const body = chatBody({ messages: [{ role: "user", content: "rotation probe" }] });
+    const base = { routerModel: "drex/drex-v1.5", body, comboName: "autoModel" };
+    // 第一次用完整候选池，未命中 → 后台写缓存。
+    await mod.routeComboRequest({ ...base, candidates: CANDIDATES, optimizedModels: CANDIDATES });
+    let hit = null;
+    for (let i = 0; i < 50 && !hit?.picked; i++) {
+      await new Promise((r) => setTimeout(r, 10));
+      hit = await mod.routeComboRequest({ ...base, candidates: CANDIDATES, optimizedModels: CANDIDATES });
+    }
+    expect(hit?.source).toBe("cache_hit");
+    // 模拟供应商轮转：本轮 top-K 切片变了顺序、也变短了，picked 仍在候选池内。
+    const rotated = await mod.routeComboRequest({
+      ...base,
+      candidates: ["gpt/gpt-5.2", "claude/claude-sonnet-4.5"],
+      optimizedModels: ["gpt/gpt-5.2", "claude/claude-sonnet-4.5", "gemini/gemini-2.5-pro"],
+    });
+    expect(rotated.source).toBe("cache_hit");
+    expect(rotated.picked).toBe("claude/claude-sonnet-4.5");
+  });
+
+  it("cached_decision pick 离开候选池后失效", async () => {
+    const mod = await importRouterWithMode(undefined);
+    primeDecision("claude/claude-sonnet-4.5");
+    const body = chatBody({ messages: [{ role: "user", content: "shape probe" }] });
+    const base = { routerModel: "drex/drex-v1.5", body, candidates: CANDIDATES, optimizedModels: CANDIDATES, comboName: "autoModel" };
+    await mod.routeComboRequest(base);
+    let hit = null;
+    for (let i = 0; i < 50 && !hit?.picked; i++) {
+      await new Promise((r) => setTimeout(r, 10));
+      hit = await mod.routeComboRequest(base);
+    }
+    expect(hit?.source).toBe("cache_hit");
+    // picked 已不在候选池：必须失效并重走 miss。
+    const shrunk = await mod.routeComboRequest({ ...base, optimizedModels: ["gpt/gpt-5.2", "gemini/gemini-2.5-pro"], candidates: ["gpt/gpt-5.2", "gemini/gemini-2.5-pro"] });
+    expect(shrunk.source).toBe("cache_miss");
+  });
+
+  it("cached_decision 不把纯文本决策复用到带图像内容块的请求", async () => {
+    const mod = await importRouterWithMode(undefined);
+    primeDecision("claude/claude-sonnet-4.5");
+    const body = chatBody({ messages: [{ role: "user", content: "shape probe" }] });
+    const base = { routerModel: "drex/drex-v1.5", body, candidates: CANDIDATES, optimizedModels: CANDIDATES, comboName: "autoModel" };
+    await mod.routeComboRequest(base);
+    let hit = null;
+    for (let i = 0; i < 50 && !hit?.picked; i++) {
+      await new Promise((r) => setTimeout(r, 10));
+      hit = await mod.routeComboRequest(base);
+    }
+    expect(hit?.source).toBe("cache_hit");
+    // 带图像内容块的请求是另一种能力形态，不能复用纯文本决策。
+    const imageBody = chatBody({
+      messages: [{
+        role: "user",
+        content: [{ type: "text", text: "what is this" }, { type: "image_url", image_url: { url: "data:image/png;base64,AAAA" } }],
+      }],
+    });
+    const image = await mod.routeComboRequest({ ...base, body: imageBody });
+    expect(image.source).toBe("cache_miss");
+  });
+
+  it("决策路径抛错时降级为健康排序，不把主请求带崩", async () => {
+    const mod = await importRouterWithMode(undefined);
+    // messages 的 getter 抛错 → 缓存 key 构造抛错；router 是 advisory，必须降级而不是 reject。
+    const hostile = { stream: true, get messages() { throw new Error("key construction blew up"); } };
+    const result = await mod.routeComboRequest({
+      routerModel: "drex/drex-v1.5",
+      body: hostile,
+      candidates: CANDIDATES,
+      optimizedModels: CANDIDATES,
+      comboName: "autoModel",
+    });
+    expect(result.picked).toBeNull();
+    expect(result.source).toBe("degraded");
+    expect(result.degradedReason).toBe("router_error");
+    // 仍交回可用顺序（无冷却时即原顺序），调用方可以继续 fallback。
+    expect(result.ordered).toEqual(CANDIDATES);
+  });
+
   it("sync_gated mode labels the decision source and records elapsedMs", async () => {
     const mod = await importRouterWithMode("sync_gated");
     primeDecision("claude/claude-sonnet-4.5");

@@ -46,6 +46,8 @@ export async function GET() {
       providerOrder: autoOptimizer.providerOrder || {},
       // 手动标记的免费模型 ID 列表；免费模型在 SWRR 里跳过 quota 维度。
       freeModels: Array.isArray(autoOptimizer.freeModels) ? autoOptimizer.freeModels : [],
+      // 逐模型推荐/价格标签：{ "provider/model": { role, price } }，仅用于卡片展示与人工标注。
+      modelTags: autoOptimizer.modelTags || {},
       comboMaxModelsPerProvider: autoOptimizer.comboMaxModelsPerProvider,
       comboMaxTotalModels: autoOptimizer.comboMaxTotalModels,
       // 组合授权范围用于候选范围提示。
@@ -103,6 +105,8 @@ export async function PATCH(request) {
       providerOrder: autoOptimizer.providerOrder || {},
       // 手动标记的免费模型 ID 列表。
       freeModels: Array.isArray(autoOptimizer.freeModels) ? autoOptimizer.freeModels : [],
+      // 逐模型推荐/价格标签，保存后需要回填前端。
+      modelTags: autoOptimizer.modelTags || {},
       comboMaxModelsPerProvider: autoOptimizer.comboMaxModelsPerProvider,
       comboMaxTotalModels: autoOptimizer.comboMaxTotalModels,
       comboNames: autoOptimizer.comboNames || [],

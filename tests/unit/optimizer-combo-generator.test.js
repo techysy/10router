@@ -92,9 +92,9 @@ describe("generateComboPreview 分数档位", () => {
     const advanced = generateComboPreview(tierInput("advanced"));
     expect(advanced.models).toEqual(["p/high", "p/none"]);
     expect(advanced.excluded).toContainEqual({ model: "p/mid", reason: "below_tier_min" });
-    // 自动档接受两档且高分优先；每供应商上限 2 只影响入选，不影响候选展示。
+    // 自动档接受两档且低分在前（从低到高）；每供应商上限 2 只影响入选，不影响候选展示。
     const auto = generateComboPreview(tierInput("auto"));
-    expect(auto.models).toEqual(["p/high", "p/mid"]);
+    expect(auto.models).toEqual(["p/mid", "p/high"]);
     expect(auto.excluded).toEqual([{ model: "p/low", reason: "below_tier_min" }]);
     expect(auto.reasons.map((reason) => reason.model)).toEqual(["p/high", "p/mid", "p/none"]);
   });
@@ -244,12 +244,12 @@ describe("generateComboPreview", () => {
       { model: "b", capability: "text", status: "unknown", evidenceSource: "probe", score: 60 },
       { model: "b", capability: "vision", status: "unknown", evidenceSource: "probe", score: 95 },
     ];
-    // 综合分 a=90、b=60，a 在前。
+    // 综合分 a=90、b=60，低分在前 → b 在前。
     const composite = generateComboPreview({ targetCapability: "text", scoreDimension: "composite", models: ["a", "b"], assessments });
-    expect(composite.models).toEqual(["a", "b"]);
-    // 图片分 a=40、b=95，切换维度后 b 在前。
+    expect(composite.models).toEqual(["b", "a"]);
+    // 图片分 a=40、b=95，切换维度后低分在前 → a 在前。
     const vision = generateComboPreview({ targetCapability: "text", scoreDimension: "vision", models: ["a", "b"], assessments });
-    expect(vision.models).toEqual(["b", "a"]);
+    expect(vision.models).toEqual(["a", "b"]);
     // 目标能力仍是 text，unknown 不会被误标为实测强项。
     expect(vision.reasons.every((reason) => reason.strongEvidence === false)).toBe(true);
     expect(vision.scoreDimension).toBe("vision");
@@ -260,8 +260,8 @@ describe("generateComboPreview", () => {
     const assessments = [{ model: "a", capability: "text", status: "unknown", evidenceSource: "probe", score: 90 }];
     const scoreOverrides = { a: { composite: 20 }, b: { composite: 80 } };
     const result = generateComboPreview({ targetCapability: "text", scoreDimension: "composite", models: ["a", "b"], assessments, scoreOverrides });
-    // 手动评分优先，b 排在 a 前面。
-    expect(result.models).toEqual(["b", "a"]);
+    // 手动评分优先，低分在前 → a 排在 b 前面。
+    expect(result.models).toEqual(["a", "b"]);
   });
 
   it("unknown 和非探针 pass 均不能进入实测强项，真实分数原样保留", () => {

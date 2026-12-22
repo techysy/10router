@@ -17,9 +17,11 @@ import GroupedModelGrid, { ProviderTriState } from "./ModelGrid";
 // 模型选择器。
 import ModelPicker from "./ModelPicker";
 // 卡片视觉组件。
-import { BusyLine, SelectionBadge } from "./ModelCardParts";
+import { BusyLine, ModelTagPills, SelectionBadge } from "./ModelCardParts";
 // 组合排除原因、选中态与繁忙度工具。
 import { EXCLUSION_REASON_LABELS, SELECTED_CARD_CLASS, SELECTED_CARD_STYLE, STATUS_PILL_CLASS, busynessBadgeMeta, busynessTooltip, selectionCardProps } from "./modelToolsUtils";
+// 解析模型最终生效的标签（含成本预置规则）。
+import { resolveModelTag } from "@/lib/optimizer/modelTags.js";
 
 // 按分数生成组合页签。
 export default function ComboWorkbenchTab({
@@ -117,6 +119,8 @@ export default function ComboWorkbenchTab({
   updateExistingCombo,
   // 创建新组合。
   createCombo,
+  // 模型标签映射（含成本预置规则回退）。
+  modelTags,
 }) {
   // 渲染组合生成工作台。
   return (
@@ -488,6 +492,15 @@ export default function ComboWorkbenchTab({
                       </span>
                       {reason.rateLimited ? <span className={`${STATUS_PILL_CLASS} border-amber-200 bg-amber-50 text-amber-700 dark:border-amber-500/30 dark:bg-amber-500/10 dark:text-amber-400`}>{translate("Rate limited")}</span> : null}
                       {reason.unscored ? <span className={`${STATUS_PILL_CLASS} border-border bg-surface-2 text-text-muted`}>{translate("No score")}</span> : null}
+                    </div>
+                    {/* 模型标签（只读展示，与可达性/适配器面板口径一致） */}
+                    <div className="relative z-10 mt-1 flex min-w-0 items-center gap-1">
+                      <ModelTagPills
+                        role={resolveModelTag(reason.model, modelTags).role}
+                        price={resolveModelTag(reason.model, modelTags).price}
+                        leaf={reason.leafName || leaf}
+                        readonly
+                      />
                     </div>
                     {reason.skills?.length ? (
                       <div className="relative z-10 mt-2 flex min-h-5 flex-wrap items-center gap-1">
