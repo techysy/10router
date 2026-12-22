@@ -26,11 +26,17 @@ export async function GET() {
     
     const enableRequestLogs = process.env.ENABLE_REQUEST_LOGS === "true";
     const enableTranslator = process.env.ENABLE_TRANSLATOR === "true";
-    
-    return NextResponse.json({ 
-      ...safeSettings, 
+    // Effective state of the 11128 redacted shape diagnostic: the settings
+    // toggle OR the legacy env var (so the UI can show "on via env" when the
+    // toggle itself is off).
+    const debugCbRequestShapeEnv = process.env.DEBUG_CB_REQUEST_SHAPE === "1"
+      || process.env.DEBUG_CB_REQUEST_SHAPE === "true";
+
+    return NextResponse.json({
+      ...safeSettings,
       enableRequestLogs,
       enableTranslator,
+      debugCbRequestShapeEnv,
       hasPassword: !!password
     }, { headers: SETTINGS_RESPONSE_HEADERS });
   } catch (error) {

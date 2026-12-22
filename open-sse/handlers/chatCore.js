@@ -93,7 +93,7 @@ async function isBusinessBlock403(response) {
   }
 }
 
-export async function handleChatCore({ body, modelInfo, credentials, log, onCredentialsRefreshed, onCredentialsRefreshFailed, onRequestSuccess, onCompletedResponse, onDisconnect, clientRawRequest, connectionId, userAgent, apiKey, ccFilterNaming, rtkEnabled, headroomEnabled, headroomUrl, headroomCompressUserMessages, cavemanEnabled, cavemanLevel, ponytailEnabled, ponytailLevel, pxpipeEnabled, pxpipeMinChars, pxpipeTimeoutMs, pxpipeTransform, onPxpipeEvent, sourceFormatOverride, providerThinking, comboProbe = false, comboLastSeat = false, comboLegLabel = null }) {
+export async function handleChatCore({ body, modelInfo, credentials, log, onCredentialsRefreshed, onCredentialsRefreshFailed, onRequestSuccess, onCompletedResponse, onDisconnect, clientRawRequest, connectionId, userAgent, apiKey, ccFilterNaming, rtkEnabled, headroomEnabled, headroomUrl, headroomCompressUserMessages, cavemanEnabled, cavemanLevel, ponytailEnabled, ponytailLevel, pxpipeEnabled, pxpipeMinChars, pxpipeTimeoutMs, pxpipeTransform, onPxpipeEvent, sourceFormatOverride, providerThinking, debugCbRequestShape = false, comboProbe = false, comboLastSeat = false, comboLegLabel = null }) {
   // Preprocessing and translators mutate nested messages, tool results and
   // media blocks. Each attempt owns its body so a failed model/account cannot
   // strip input from the next fallback (or another parallel fusion attempt).
@@ -598,10 +598,11 @@ export async function handleChatCore({ body, modelInfo, credentials, log, onCred
     if (statusCode === HTTP_STATUS.FORBIDDEN && isAccountRiskControlError(statusCode, message) && log?.warn) {
       log.warn("TOKEN", `${provider.toUpperCase()} | ${statusCode} ${message.slice(0, 120)} — account-level risk block, token refresh skipped`);
     }
-    // DEBUG_CB_REQUEST_SHAPE=1 (default off): when an upstream 11128 hits, log a
-    // REDACTED request-shape summary (counts / field names / structural hash —
-    // never message text, tool schemas, headers or credentials) so success vs
-    // failure samples can be diffed. See open-sse/utils/cbRequestShape.js.
+    // 11128 redacted request-shape diagnostic (default off): enabled by the
+    // dashboard toggle (settings.debugCbRequestShape) or DEBUG_CB_REQUEST_SHAPE=1.
+    // When an upstream 11128 hits, log a REDACTED summary (counts / field names
+    // / structural hash — never message text, tool schemas, headers or
+    // credentials) so success vs failure samples can be diffed.
     if (isCodeBuddy11128(statusCode, message)) {
       logCbRequestShape(log, "CB_SHAPE", {
         body: finalBody || translatedBody,
@@ -610,6 +611,7 @@ export async function handleChatCore({ body, modelInfo, credentials, log, onCred
         sourceFormat,
         targetFormat: providerResponseFormat || targetFormat,
         clientTool,
+        settingsEnabled: debugCbRequestShape === true,
       });
     }
     const finalErrMsg = proxyFallbackWarning ? `${errMsg} [Note: ${proxyFallbackWarning}]` : errMsg;

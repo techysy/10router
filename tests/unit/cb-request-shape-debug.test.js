@@ -6,7 +6,7 @@
 //   - isCodeBuddy11128 is 400-only and never matches 403 [11140] (the account
 //     block whose wording is also "request illegal").
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { describeCbRequestShape, logCbRequestShape, isCbRequestShapeDebugEnabled } from "../../open-sse/utils/cbRequestShape.js";
+import { describeCbRequestShape, logCbRequestShape, isCbRequestShapeDebugEnabled, isCbRequestShapeEnvEnabled } from "../../open-sse/utils/cbRequestShape.js";
 import { isCodeBuddy11128 } from "../../open-sse/services/accountFallback.js";
 
 const SECRET_TEXT = "SUPER_SECRET_USER_PROMPT_TEXT";
@@ -37,17 +37,42 @@ afterEach(() => {
 describe("DEBUG_CB_REQUEST_SHAPE flag", () => {
   it("is off by default", () => {
     expect(isCbRequestShapeDebugEnabled()).toBe(false);
+    expect(isCbRequestShapeEnvEnabled()).toBe(false);
   });
 
-  it("turns on with DEBUG_CB_REQUEST_SHAPE=1", () => {
+  it("turns on with DEBUG_CB_REQUEST_SHAPE=1 (legacy env var)", () => {
     process.env.DEBUG_CB_REQUEST_SHAPE = "1";
     expect(isCbRequestShapeDebugEnabled()).toBe(true);
+    expect(isCbRequestShapeEnvEnabled()).toBe(true);
+  });
+
+  it("turns on with the dashboard settings flag alone (settings.debugCbRequestShape)", () => {
+    expect(isCbRequestShapeDebugEnabled(true)).toBe(true);
+    expect(isCbRequestShapeDebugEnabled(false)).toBe(false);
+  });
+
+  it("is ON when either the settings flag or the env var is true", () => {
+    expect(isCbRequestShapeDebugEnabled(true)).toBe(true);
+    process.env.DEBUG_CB_REQUEST_SHAPE = "1";
+    expect(isCbRequestShapeDebugEnabled(false)).toBe(true);
+    expect(isCbRequestShapeDebugEnabled(true)).toBe(true);
   });
 
   it("does not log anything while off", () => {
     const log = { warn: vi.fn() };
     expect(logCbRequestShape(log, "CB_SHAPE", { body: sampleBody(), provider: "codebuddy-cn" })).toBeNull();
     expect(log.warn).not.toHaveBeenCalled();
+  });
+
+  it("logs when settingsEnabled is true even with the env var off", () => {
+    const log = { warn: vi.fn() };
+    const line = logCbRequestShape(log, "CB_SHAPE", {
+      body: sampleBody(),
+      provider: "codebuddy-cn",
+      settingsEnabled: true,
+    });
+    expect(line).toContain("msgs=4");
+    expect(log.warn).toHaveBeenCalledTimes(1);
   });
 });
 

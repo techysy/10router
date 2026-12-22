@@ -5,10 +5,13 @@
 // docs/zh-CN/codebuddy-cn-error-codes.md 11128 专节），默认日志不记录被拒
 // 请求的 body/headers，所以只能靠猜。
 //
-// 打开方式：DEBUG_CB_REQUEST_SHAPE=1（默认 off）。**只在命中 11128 时**记录
-// 一行脱敏形态摘要：不回写原文（system prompt / 工具 schema / 消息内容一律
-// 不出），只输出结构计数、字段名集合、长度与 sha256 前 12 位（供成功/失败
-// 样本做哈希对账）。
+// 打开方式（两者任一为真即开启，默认 off）：
+//   1. 后台「实验性」页开关 → settings.debugCbRequestShape（PATCH /api/settings
+//      热切换，无需重启）；或
+//   2. 环境变量 DEBUG_CB_REQUEST_SHAPE=1（兼容既有部署）。
+// **只在命中 11128 时**记录一行脱敏形态摘要：不回写原文（system prompt /
+// 工具 schema / 消息内容一律不出），只输出结构计数、字段名集合、长度与
+// sha256 前 12 位（供成功/失败样本做哈希对账）。
 //
 // 隐私边界（必须守住）：
 //   - 不输出任何 message content / tool schema / system prompt 原文；
@@ -19,10 +22,19 @@ import { createHash } from "node:crypto";
 
 const DEBUG_FLAG = "DEBUG_CB_REQUEST_SHAPE";
 
-/** 是否开启 11128 脱敏诊断（每次调用时读 env，测试可动态切换）。 */
-export function isCbRequestShapeDebugEnabled() {
+/** 环境变量是否开启 11128 脱敏诊断。 */
+export function isCbRequestShapeEnvEnabled() {
   const v = typeof process !== "undefined" ? process.env?.[DEBUG_FLAG] : "";
   return v === "1" || v === "true";
+}
+
+/**
+ * 是否开启 11128 脱敏诊断：后台开关（settings.debugCbRequestShape）或环境变量
+ * 任一为真。`settingsEnabled` 由调用方从已读到的 settings 传入（chat.js 的
+ * chatSettings 每请求读 DB，热切换即时生效）；不传时只看环境变量。
+ */
+export function isCbRequestShapeDebugEnabled(settingsEnabled = false) {
+  return settingsEnabled === true || isCbRequestShapeEnvEnabled();
 }
 
 const MAX_FIELD_SAMPLES = 40;
@@ -143,15 +155,16 @@ export function describeCbRequestShape(input = {}) {
 }
 
 /**
- * 命中 11128 时调用：仅在 DEBUG_CB_REQUEST_SHAPE=1 时向 log 打一行。
- * 不抛错（诊断永远不能影响主流程）。
+ * 命中 11128 时调用：仅在诊断开关开启（后台设置或 DEBUG_CB_REQUEST_SHAPE=1）
+ * 时向 log 打一行。不抛错（诊断永远不能影响主流程）。
  * @param {object} log - logger（需要 warn 或 info 方法）
  * @param {string} tag - 日志 tag（如 "CB_SHAPE"）
- * @param {object} input - 同 describeCbRequestShape
+ * @param {object} input - 同 describeCbRequestShape，另可带 `settingsEnabled`
+ *   （来自 settings.debugCbRequestShape）
  * @returns {string|null} 生成的摘要（未开启时返回 null）
  */
 export function logCbRequestShape(log, tag, input) {
-  if (!isCbRequestShapeDebugEnabled()) return null;
+  if (!isCbRequestShapeDebugEnabled(input?.settingsEnabled === true)) return null;
   try {
     const line = describeCbRequestShape(input);
     const fn = log?.warn || log?.info || log?.debug;

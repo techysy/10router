@@ -158,4 +158,22 @@ describe("DEBUG_CB_REQUEST_SHAPE — opt-in redacted 11128 shape log", () => {
     expect(opts.log.warn.mock.calls.some((c) => c[0] === "CB_SHAPE")).toBe(false);
     delete process.env.DEBUG_CB_REQUEST_SHAPE;
   });
+
+  it("logs CB_SHAPE via the settings flag (debugCbRequestShape) with the env var off", async () => {
+    executeMock.mockResolvedValue(upstream(400, REAL_11128));
+    const opts = makeOptions();
+    opts.debugCbRequestShape = true;
+    await handleChatCore(opts);
+    const shapeCalls = opts.log.warn.mock.calls.filter((c) => c[0] === "CB_SHAPE");
+    expect(shapeCalls).toHaveLength(1);
+    expect(shapeCalls[0][1]).toContain("provider=codebuddy-intl");
+  });
+
+  it("does not log CB_SHAPE when settings flag is false and env is off", async () => {
+    executeMock.mockResolvedValue(upstream(400, REAL_11128));
+    const opts = makeOptions();
+    opts.debugCbRequestShape = false;
+    await handleChatCore(opts);
+    expect(opts.log.warn.mock.calls.some((c) => c[0] === "CB_SHAPE")).toBe(false);
+  });
 });

@@ -274,6 +274,38 @@ export default function ExperimentalClient() {
 
         {/* Security — dashboard exposure + local-only lockdown (issue #9) */}
         <SecurityCard settings={settings} patch={patch} />
+
+        {/* CodeBuddy 11128 diagnostic — redacted request-shape log, hot-switchable */}
+        <Card>
+          <div className="flex items-center gap-3 mb-4">
+            <div className="size-10 rounded-lg flex items-center justify-center bg-rose-500/10 text-rose-500 shrink-0">
+              <span className="material-symbols-outlined text-[20px]">bug_report</span>
+            </div>
+            <h3 className="text-base sm:text-lg font-semibold">{translate("Diagnostics")}</h3>
+          </div>
+          <div className="flex items-start sm:items-center justify-between gap-4">
+            <div className="flex-1 min-w-0">
+              <p className="font-medium text-sm sm:text-base">{translate("CodeBuddy 11128 request-shape log")}</p>
+              <p className="text-xs sm:text-sm text-text-muted">
+                {translate("When a CodeBuddy 11128 (unapproved channel) hits, log one redacted shape line — counts, field names and a structural hash; never message text, tool schemas, headers or credentials. Hot-switchable, no restart needed.")}
+              </p>
+              {settings.debugCbRequestShapeEnv === true && settings.debugCbRequestShape !== true && (
+                <p className="text-xs text-amber-600 dark:text-amber-400 mt-1">
+                  {translate("Currently ON via environment variable DEBUG_CB_REQUEST_SHAPE — turning the toggle off here won't disable it until the env var is removed.")}
+                </p>
+              )}
+            </div>
+            <Toggle
+              checked={settings.debugCbRequestShape === true}
+              onChange={() =>
+                patch(
+                  { debugCbRequestShape: !(settings.debugCbRequestShape === true) },
+                  "Error toggling CodeBuddy 11128 request-shape log:"
+                )
+              }
+            />
+          </div>
+        </Card>
       </div>
     </div>
   );

@@ -554,6 +554,9 @@ async function handleSingleModelChat(body, modelStr, clientRawRequest = null, re
       pxpipeTransform: chatSettings.pxpipeEnabled ? await getPxpipeTransform() : null,
       onPxpipeEvent: appendPxpipeEvent,
       providerThinking,
+      // 11128 redacted request-shape diagnostic (settings toggle, hot-switchable;
+      // env DEBUG_CB_REQUEST_SHAPE=1 also works — see cbRequestShape.js).
+      debugCbRequestShape: !!chatSettings.debugCbRequestShape,
       // #176: this walk is one SEAT of a combo — probe on the short budget, skip
       // the in-executor transport ladder, and let a no-answer failure be flagged.
       comboProbe: comboSeat,

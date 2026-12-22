@@ -2391,5 +2391,10 @@
   "CreditDaddy is a companion app for AI coding accounts: multi-account management and daily credit claiming.": "CreditDaddy 是 AI 编程账号的配套应用：多账号管理与每日积分领取。",
   "Open CreditDaddy": "打开 CreditDaddy",
   "Xiaohuanxiong auto daily points": "商汤小浣熊自动每日签到",
-  "Error toggling Xiaohuanxiong auto daily points:": "切换商汤小浣熊自动每日签到出错："
+  "Error toggling Xiaohuanxiong auto daily points:": "切换商汤小浣熊自动每日签到出错：",
+  "Diagnostics": "诊断",
+  "CodeBuddy 11128 request-shape log": "CodeBuddy 11128 请求形态日志",
+  "When a CodeBuddy 11128 (unapproved channel) hits, log one redacted shape line — counts, field names and a structural hash; never message text, tool schemas, headers or credentials. Hot-switchable, no restart needed.": "命中 CodeBuddy 11128（unapproved channel）时记录一行脱敏形态摘要——计数、字段名与结构哈希；不含消息原文、工具 schema、请求头或凭据。可热切换，无需重启。",
+  "Currently ON via environment variable DEBUG_CB_REQUEST_SHAPE — turning the toggle off here won't disable it until the env var is removed.": "当前由环境变量 DEBUG_CB_REQUEST_SHAPE 开启——此处开关关掉不会生效，需移除该环境变量。",
+  "Error toggling CodeBuddy 11128 request-shape log:": "切换 CodeBuddy 11128 请求形态日志出错："
 }

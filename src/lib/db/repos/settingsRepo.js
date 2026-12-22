@@ -126,6 +126,10 @@ const DEFAULT_SETTINGS = {
   // account of that provider is paused together instead of being walked one by
   // one (that burst is itself the signal the upstream policy reacts to).
   channelBlocks: {},
+  // Experimental: redacted CodeBuddy 11128 request-shape diagnostic log (see
+  // open-sse/utils/cbRequestShape.js). Off by default; env DEBUG_CB_REQUEST_SHAPE=1
+  // also enables it. Hot-switchable from the Experimental page (no restart).
+  debugCbRequestShape: false,
 };
 
 async function readRaw() {
