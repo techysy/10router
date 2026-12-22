@@ -10,6 +10,8 @@ import { createRequestLogger } from "../utils/requestLogger.js";
 import { getModelTargetFormat, getModelSupportedFormats, getModelStrip, getModelUpstreamId, getModelType, PROVIDER_ID_TO_ALIAS } from "../config/providerModels.js";
 import { PROVIDERS } from "../config/providers.js";
 import { createErrorResult, parseUpstreamError, formatProviderError } from "../utils/error.js";
+import { isAccountRiskControlError, isCodeBuddy11128 } from "../services/accountFallback.js";
+import { logCbRequestShape } from "../utils/cbRequestShape.js";
 import { upstreamResponseHeaders } from "../utils/upstreamHeaders.js";
 import { HTTP_STATUS, TOKEN_SAVER_HEADER, COMBO_PROBE_TIMEOUT_MS, FETCH_CONNECT_TIMEOUT_MS } from "../config/runtimeConfig.js";
 import { comboProbeBudgetMs } from "../services/comboProbeBudget.js";
@@ -75,6 +77,22 @@ export function stripContinuityFields(body) {
 // no-response-at-all failure with `transport` so the combo member breaker can
 // count it. Direct (non-combo) requests never set it: their delivery window,
 // retry ladder and error shape are untouched.
+/**
+ * Peek at a 403 upstream body without consuming it, to decide whether the
+ * response is an account-level business block (token is valid — skip refresh).
+ * Reads at most 4KB from a clone; a body that fails to read is treated as not
+ * a business block, so genuine 403 auth failures still get their refresh.
+ */
+async function isBusinessBlock403(response) {
+  if (!response || response.status !== HTTP_STATUS.FORBIDDEN) return false;
+  try {
+    const text = await response.clone().text();
+    return isAccountRiskControlError(HTTP_STATUS.FORBIDDEN, text);
+  } catch {
+    return false;
+  }
+}
+
 export async function handleChatCore({ body, modelInfo, credentials, log, onCredentialsRefreshed, onCredentialsRefreshFailed, onRequestSuccess, onCompletedResponse, onDisconnect, clientRawRequest, connectionId, userAgent, apiKey, ccFilterNaming, rtkEnabled, headroomEnabled, headroomUrl, headroomCompressUserMessages, cavemanEnabled, cavemanLevel, ponytailEnabled, ponytailLevel, pxpipeEnabled, pxpipeMinChars, pxpipeTimeoutMs, pxpipeTransform, onPxpipeEvent, sourceFormatOverride, providerThinking, comboProbe = false, comboLastSeat = false, comboLegLabel = null }) {
   // Preprocessing and translators mutate nested messages, tool results and
   // media blocks. Each attempt owns its body so a failed model/account cannot
@@ -497,8 +515,15 @@ export async function handleChatCore({ body, modelInfo, credentials, log, onCred
     return createErrorResult(HTTP_STATUS.BAD_GATEWAY, errMsg, null, null, { transport: comboProbe && error.name !== "AbortError" });
   }
 
-  // Handle 401/403 - try token refresh (skip for noAuth providers)
-  if (!executor.noAuth && (providerResponse.status === HTTP_STATUS.UNAUTHORIZED || providerResponse.status === HTTP_STATUS.FORBIDDEN)) {
+  // Handle 401/403 - try token refresh (skip for noAuth providers).
+  // Exception: an account-level business block (e.g. CodeBuddy 403 [11140]
+  // "request illegal") is NOT an auth expiry — the token is fine, so the 3x
+  // refreshWithRetry would only burn ~3.5s and log a misleading
+  // "TOKEN_REFRESH All 3 retry attempts failed" before the same 403 falls into
+  // account fallback. Peek at the body (clone — the response must stay
+  // unread for parseUpstreamError below) and skip the refresh for those.
+  if (!executor.noAuth && (providerResponse.status === HTTP_STATUS.UNAUTHORIZED || providerResponse.status === HTTP_STATUS.FORBIDDEN)
+    && !(await isBusinessBlock403(providerResponse))) {
     try {
       // Mutate credentials after each successful refresh: rotating refresh_token
       // providers (xAI/grok-cli) issue a new RT on every refresh; without this,
@@ -570,6 +595,23 @@ export async function handleChatCore({ body, modelInfo, credentials, log, onCred
     })).catch(() => { });
 
     const errMsg = formatProviderError(new Error(message), provider, model, statusCode);
+    if (statusCode === HTTP_STATUS.FORBIDDEN && isAccountRiskControlError(statusCode, message) && log?.warn) {
+      log.warn("TOKEN", `${provider.toUpperCase()} | ${statusCode} ${message.slice(0, 120)} — account-level risk block, token refresh skipped`);
+    }
+    // DEBUG_CB_REQUEST_SHAPE=1 (default off): when an upstream 11128 hits, log a
+    // REDACTED request-shape summary (counts / field names / structural hash —
+    // never message text, tool schemas, headers or credentials) so success vs
+    // failure samples can be diffed. See open-sse/utils/cbRequestShape.js.
+    if (isCodeBuddy11128(statusCode, message)) {
+      logCbRequestShape(log, "CB_SHAPE", {
+        body: finalBody || translatedBody,
+        provider,
+        model,
+        sourceFormat,
+        targetFormat: providerResponseFormat || targetFormat,
+        clientTool,
+      });
+    }
     const finalErrMsg = proxyFallbackWarning ? `${errMsg} [Note: ${proxyFallbackWarning}]` : errMsg;
     if (log?.errorLine) {
       const urlStr = providerUrl ? `\n    URL: ${providerUrl}` : "";

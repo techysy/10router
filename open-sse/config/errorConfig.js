@@ -94,11 +94,38 @@ export const CHANNEL_BLOCK_MS = {
 // Re-offending inside this window escalates short → long.
 export const CHANNEL_BLOCK_ESCALATE_WINDOW_MS = 5 * 60 * 1000;
 
+// ─── CodeBuddy 11140 账号级风控 ────────────────────────────────────────────
+// HTTP 403 `{"code":11140,"msg":"request illegal"}`（见 docs/zh-CN/codebuddy-cn-error-codes.md
+// 「11140」专节）：上游按**账号**粒度拦截该渠道的整个对话接口——同一账号任意
+// 模型、任意请求形态持续 403，而 sibling 账号照常 200。它与 11128 的
+// "request illegal"（缺会话头的渠道级闸门）文案完全相同，只能靠 HTTP 状态 /
+// 业务码区分：11128 是 400，11140 是 403。
+//
+// 旧规则 `{ provider: "codebuddy-intl", text: "request illegal", channelScope: true }`
+// 只看文案，把账号级 11140 也判成渠道级：一旦命中一个被标记的老号就整渠道
+// 熔断 60s→600s，连坐同一渠道里健康的账号（NAS 实测 2026-12-22：3 个老号
+// Google#1 / Google#2 / Github#1 的 403 [11140] 反复触发渠道熔断，Google#ai /
+// Google#dev 被连带 503）。现在 11140 改走**单账号**长冷却（换号即可），
+// 渠道级熔断只留给真正的 11128 文案（无 11140 码）。
+export const CODEBUDDY_ACCOUNT_BLOCK_CODE = "11140";
+// 账号级风控不会在分钟级自愈（NAS 实测被标记账号数天持续 403）——沿用「长冷却
+// + 到期单次重探」的 30 分钟档（同 BILLING_COOLDOWN_MS），避免每 2 分钟重撞。
+export const CODEBUDDY_ACCOUNT_BLOCK_COOLDOWN_MS = 30 * 60 * 1000;
+
+// 文本里是否带 11140 账号级风控码。带码的文本绝不能被 "request illegal" 那条
+// 渠道级规则接走——它和 11128 缺会话头闸门的文案一字不差，区别只在码。
+export function isCodeBuddyAccountBlockText(text) {
+  const s = typeof text === "string" ? text : "";
+  return s.includes(CODEBUDDY_ACCOUNT_BLOCK_CODE);
+}
+
 /**
  * Unified error classification rules.
  * Checked top-to-bottom: text rules first (by order), then status rules.
- * Each rule: { text?, status?, cooldownMs?, backoff?, channelScope?, provider? }
+ * Each rule: { text?, excludeText?, status?, cooldownMs?, backoff?, channelScope?, provider? }
  *   - text: substring match (case-insensitive) on error message
+ *   - excludeText: substring; when present in the message the rule does not match
+ *     (lets "request illegal" stay channel-scoped for 11128 while 11140 is not)
  *   - status: HTTP status code match
  *   - cooldownMs: fixed cooldown duration
  *   - backoff: true = use exponential backoff (rate limit)
@@ -133,8 +160,24 @@ export const ERROR_RULES = [
   // 11128 是过载码（还承载 "first message is not system prompt" 这类 body 形状
   // 问题），所以按 provider + 文案限定，不按码分类。executor 已默认带上头族，
   // 这两条是头族回退时的防线。
+  // ⚠️ "request illegal" 这条**只**在文本不含 11140 时才算渠道级（见上方
+  // CODEBUDDY_ACCOUNT_BLOCK_* 注释与下方 11140 账号级规则）：403 [11140] 的
+  // msg 也是 "request illegal"，但它属于单账号风控，绝不能熔断整个渠道。
   { provider: "codebuddy-intl", text: "conversation id missing", channelScope: true, cooldownMs: CHANNEL_BLOCK_MS.short },
-  { provider: "codebuddy-intl", text: "request illegal", channelScope: true, cooldownMs: CHANNEL_BLOCK_MS.short },
+  {
+    provider: "codebuddy-intl",
+    text: "request illegal",
+    excludeText: CODEBUDDY_ACCOUNT_BLOCK_CODE,
+    channelScope: true,
+    cooldownMs: CHANNEL_BLOCK_MS.short,
+  },
+  // CodeBuddy 11140 账号级风控（HTTP 403 `{"code":11140,"msg":"request illegal"}`）：
+  // 只锁被标记的那一个账号 30 分钟（到期单次重探），不连坐 sibling——健康的
+  // Google#ai / Google#dev 照常接流。两条都带 11140 码：一条按 provider 精确
+  // 限定，一条不限定 provider 兜底（另一条渠道/别名出现同码也按账号级处理，
+  // 不会被任何渠道级规则接走）。
+  { provider: "codebuddy-intl", text: CODEBUDDY_ACCOUNT_BLOCK_CODE, cooldownMs: CODEBUDDY_ACCOUNT_BLOCK_COOLDOWN_MS },
+  { text: CODEBUDDY_ACCOUNT_BLOCK_CODE, cooldownMs: CODEBUDDY_ACCOUNT_BLOCK_COOLDOWN_MS },
   { text: "improperly formed request", cooldownMs: COOLDOWN.long },
   // Missing MiMo Desktop session is a CONFIGURATION state (executors/xiaomi-mimo.js),
   // not a transient fault: cooldown 0 = account never locked, combo falls through

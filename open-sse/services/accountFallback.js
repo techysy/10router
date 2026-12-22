@@ -1,4 +1,4 @@
-import { ERROR_RULES, BACKOFF_CONFIG, TRANSIENT_COOLDOWN_MS, CHANNEL_BLOCK_MS, CHANNEL_BLOCK_ESCALATE_WINDOW_MS, MAX_RATE_LIMIT_COOLDOWN_MS, MAX_QUOTA_COOLDOWN_MS, REALNAME_GATE_RE, REALNAME_HINT, REALNAME_HINT_GENERIC, ACCESS_POLICY_403_RE, ACCESS_POLICY_403_HINT } from "../config/errorConfig.js";
+import { ERROR_RULES, BACKOFF_CONFIG, TRANSIENT_COOLDOWN_MS, CHANNEL_BLOCK_MS, CHANNEL_BLOCK_ESCALATE_WINDOW_MS, MAX_RATE_LIMIT_COOLDOWN_MS, MAX_QUOTA_COOLDOWN_MS, REALNAME_GATE_RE, REALNAME_HINT, REALNAME_HINT_GENERIC, ACCESS_POLICY_403_RE, ACCESS_POLICY_403_HINT, CODEBUDDY_ACCOUNT_BLOCK_CODE } from "../config/errorConfig.js";
 
 // 4xx statuses that DO describe the credential / the account's standing, so they
 // keep their cooldown rules. Everything else in 400–499 describes the request
@@ -120,6 +120,50 @@ function backoffCooldown(errorText, backoffLevel) {
 }
 
 /**
+ * Whether an upstream error is an account-level business risk-control block
+ * (not an auth expiry): the access token is fine, refreshing it is pointless
+ * and the request should go straight to fallback/next account.
+ *
+ * Currently CodeBuddy 11140 (HTTP 403 `{"code":11140,"msg":"request illegal"}`):
+ * the upstream flags one account across every model and request shape while
+ * sibling accounts keep answering 200. A 401 is never treated as a business
+ * block even if the body mentions the code — a genuine token expiry must still
+ * get its refresh retry.
+ *
+ * @param {number} status - HTTP status code from upstream
+ * @param {string} errorText - Error message text
+ * @returns {boolean}
+ */
+export function isAccountRiskControlError(status, errorText) {
+  if (status !== 403) return false;
+  const s = typeof errorText === "string" ? errorText : errorText ? JSON.stringify(errorText) : "";
+  return s.includes(CODEBUDDY_ACCOUNT_BLOCK_CODE);
+}
+
+/**
+ * Whether an upstream error is the CodeBuddy 11128 channel-level security
+ * policy rejection ("Illegal API invocation from an unapproved channel", or the
+ * intl conversation-header gate wording). 11128 is an HTTP 400 business code;
+ * 403 [11140] shares the "request illegal" wording and is NOT 11128.
+ *
+ * Used only by the opt-in DEBUG_CB_REQUEST_SHAPE diagnostic, never for
+ * classification (ERROR_RULES remains the single source of truth).
+ *
+ * @param {number} status - HTTP status code from upstream
+ * @param {string} errorText - Error message text
+ * @returns {boolean}
+ */
+export function isCodeBuddy11128(status, errorText) {
+  if (status !== 400) return false;
+  const s = typeof errorText === "string" ? errorText : errorText ? JSON.stringify(errorText) : "";
+  const lower = s.toLowerCase();
+  if (!lower.includes("11128") && !lower.includes("unapproved channel") && !lower.includes("illegal api invocation")) {
+    return false;
+  }
+  return !lower.includes("11140");
+}
+
+/**
  * Check if error should trigger account fallback (switch to next account)
  * Config-driven: matches ERROR_RULES top-to-bottom (text rules first, then status)
  * @param {number} status - HTTP status code
@@ -145,6 +189,7 @@ export function checkFallbackError(status, errorText, backoffLevel = 0, provider
     if (rule.provider && rule.provider !== provider) continue;
     // Text-based rule: match substring in error message
     if (rule.text && lowerError && lowerError.includes(rule.text)) {
+      if (rule.excludeText && lowerError.includes(rule.excludeText)) continue;
       if (rule.backoff) {
         const newLevel = Math.min(backoffLevel + 1, BACKOFF_CONFIG.maxLevel);
         return { shouldFallback: true, cooldownMs: backoffCooldown(lowerError, backoffLevel), newBackoffLevel: newLevel, channelScope: !!rule.channelScope };
@@ -581,6 +626,24 @@ export function withRealnameHint(message, provider) {
 export function withAccessPolicyHint(message) {
   if (!ACCESS_POLICY_403_RE.test(message)) return message;
   return `${message}\n\n提示：${ACCESS_POLICY_403_HINT}`;
+}
+
+// ─── CodeBuddy 11140 账号级风控提示 ─────────────────────────────────────────
+// 403 [11140] request illegal 是上游按**账号**标记的整渠道拦截：该账号任意
+// 模型/请求形态持续 403，sibling 账号照常 200。它既不是额度问题（不要充值），
+// 也不是 token 过期（不要重登），且只有被标记的那一个号需要停用。文案只对
+// 带 11140 码的 403 追加；其它消息逐字节透传。
+export const ACCOUNT_BLOCK_11140_HINT =
+  "该账号已被上游风控标记（403 [11140] request illegal）：此账号在当前渠道的调用会被持续拒绝，与请求形态、模型、token 有效性无关，也不是额度不足。" +
+  "10Router 已只冷却该账号并自动换用同渠道其它健康账号；建议在后台停用或移除这个连接，其余账号不受影响。";
+
+export function withAccountBlockHint(message, statusCode) {
+  const s = typeof message === "string" ? message : "";
+  if (!s.includes(CODEBUDDY_ACCOUNT_BLOCK_CODE)) return message;
+  // Only a real 403 is a risk-control block; a 401 whose body happens to
+  // mention the code is still an auth failure.
+  if (statusCode !== undefined && statusCode !== 403) return message;
+  return `${message}\n\n提示：${ACCOUNT_BLOCK_11140_HINT}`;
 }
 
 // ─── Google 免费层 0 配额模型 ──────────────────────────────────────────────

@@ -540,6 +540,7 @@ flowchart LR
 - SQLite 用量表中的每请求用量聚合（`usageRepo`；`requestDetailsRepo` 持有完整请求/响应明细，详情 tab 只读此表）
 - 请求状态日志（SQLite `appendRequestLog`；旧 `usage.json` / `log.txt` 文件已废弃，`src/lib/usageDb.js` 仅作兼容 shim 重导出 DB 层）
 - 当 `ENABLE_REQUEST_LOGS=true` 时 `logs/` 下的可选深度请求/翻译日志
+- 当 `DEBUG_CB_REQUEST_SHAPE=1`（默认关闭）时，仅在 CodeBuddy 11128 命中时输出一行**脱敏**请求形态摘要（结构计数/字段名/结构哈希，不含消息原文、工具 schema、请求头或凭据），供对照成功/失败样本；排查完请关闭
 - 供 UI 消费的仪表盘用量端点（`/api/usage/*`）
 - 后台 token 刷新带分级抖动（`BG_REFRESH_GOOGLE_DELAY_MS` / `BG_REFRESH_DELAY_MS`），多账号防风控
 
@@ -560,7 +561,7 @@ flowchart LR
 - 应用 / 认证：`JWT_SECRET`、`INITIAL_PASSWORD`
 - 存储：`DATA_DIR`
 - 安全哈希：`API_KEY_SECRET`、`API_KEY_ROTATION`（实验，默认 off）、`MACHINE_ID_SALT`
-- 日志：`ENABLE_REQUEST_LOGS`
+- 日志：`ENABLE_REQUEST_LOGS`、`DEBUG_CB_REQUEST_SHAPE`（默认 off）
 - OAuth 后台刷新抖动：`BG_REFRESH_GOOGLE_DELAY_MS`、`BG_REFRESH_DELAY_MS`、`ONBOARD_MAX_ATTEMPTS`、`ONBOARD_RETRY_DELAY_MS`
 - 同步 / 云端 URL：`NEXT_PUBLIC_BASE_URL`、`NEXT_PUBLIC_CLOUD_URL`
 - 出站代理：`HTTP_PROXY`、`HTTPS_PROXY`、`ALL_PROXY`、`NO_PROXY` 及小写变体

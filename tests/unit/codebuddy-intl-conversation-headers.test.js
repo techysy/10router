@@ -85,7 +85,7 @@ describe("11128 intl gate is channel-scoped in ERROR_RULES", () => {
     expect(r.shouldFallback).toBe(true);
   });
 
-  it("request illegal scopes to the channel too", () => {
+  it("request illegal scopes to the channel too — only for the 11128 gate", () => {
     const r = checkFallbackError(400, "11128 request illegal", 0, "codebuddy-intl");
     expect(r.channelScope).toBe(true);
   });
@@ -93,5 +93,41 @@ describe("11128 intl gate is channel-scoped in ERROR_RULES", () => {
   it("the same text on another provider does not trigger the intl rule", () => {
     const r = checkFallbackError(400, "conversation id missing", 0, "oxion");
     expect(r.channelScope).toBeFalsy();
+  });
+});
+
+describe("403 [11140] request illegal is an ACCOUNT block, not a channel block", () => {
+  // Verbatim NAS payload shape: HTTP 403, body code 11140 msg "request illegal"
+  // (parsed message carries the code as a "[11140] " prefix).
+  const TEXT_11140 = '[403]: [11140] request illegal';
+
+  it("does not channel-scope: sibling accounts keep serving", () => {
+    for (const provider of ["codebuddy-intl", "codebuddy-cn", "cbai", null]) {
+      const r = checkFallbackError(403, TEXT_11140, 0, provider);
+      expect(r.shouldFallback, `${provider} shouldFallback`).toBe(true);
+      expect(r.channelScope, `${provider} channelScope`).toBe(false);
+      // single-account long cooldown (30 min), not the channel block and not the
+      // generic 2-minute 403 lock
+      expect(r.cooldownMs, `${provider} cooldown`).toBe(30 * 60 * 1000);
+    }
+  });
+
+  it("recognises the raw upstream JSON body too (no [code] prefix)", () => {
+    const raw = '{"code":11140,"msg":"request illegal","requestid":"abc-123"}';
+    const r = checkFallbackError(403, raw, 0, "codebuddy-intl");
+    expect(r.channelScope).toBe(false);
+    expect(r.cooldownMs).toBe(30 * 60 * 1000);
+  });
+
+  it("11128 gate wording still scopes to the channel (no 11140 code present)", () => {
+    const r = checkFallbackError(400, '[400]: [11128] request illegal', 0, "codebuddy-intl");
+    expect(r.channelScope).toBe(true);
+    expect(r.cooldownMs).toBe(60 * 1000);
+  });
+
+  it("an ordinary 403 without the code keeps the generic 2-minute lock", () => {
+    const r = checkFallbackError(403, '[403]: forbidden', 0, "codebuddy-intl");
+    expect(r.channelScope).toBe(false);
+    expect(r.cooldownMs).toBe(2 * 60 * 1000);
   });
 });

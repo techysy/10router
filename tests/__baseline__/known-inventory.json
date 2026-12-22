@@ -1726,7 +1726,7 @@
   "tests/unit/codebuddy-cn-usage.test.js :: codebuddy-cn usage Total Points aggregate rounds away floating-point drift from precise strings": "passed",
   "tests/unit/codebuddy-cn-usage.test.js :: codebuddy-cn usage Total Points aggregate sums refill (Cycle) + bonus (Capacity) balances and renders first": "passed",
   "tests/unit/codebuddy-intl-conversation-headers.test.js :: 11128 intl gate is channel-scoped in ERROR_RULES conversation-id-missing on codebuddy-intl scopes to the channel": "passed",
-  "tests/unit/codebuddy-intl-conversation-headers.test.js :: 11128 intl gate is channel-scoped in ERROR_RULES request illegal scopes to the channel too": "passed",
+  "tests/unit/codebuddy-intl-conversation-headers.test.js :: 11128 intl gate is channel-scoped in ERROR_RULES request illegal scopes to the channel too — only for the 11128 gate": "passed",
   "tests/unit/codebuddy-intl-conversation-headers.test.js :: 11128 intl gate is channel-scoped in ERROR_RULES the same text on another provider does not trigger the intl rule": "passed",
   "tests/unit/codebuddy-intl-conversation-headers.test.js :: codebuddy-intl conversation headers (11128 gate) keeps one conversation id per body session_id across connections": "passed",
   "tests/unit/codebuddy-intl-conversation-headers.test.js :: codebuddy-intl conversation headers (11128 gate) message id is fresh per build but mirrored into X-Request-ID": "passed",

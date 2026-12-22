@@ -1,5 +1,5 @@
 import { ERROR_TYPES, DEFAULT_ERROR_MESSAGES } from "../config/errorConfig.js";
-import { withRealnameHint, withAccessPolicyHint, withInsufficientBalanceHint, isInsufficientBalanceText } from "../services/accountFallback.js";
+import { withRealnameHint, withAccessPolicyHint, withInsufficientBalanceHint, withAccountBlockHint, isInsufficientBalanceText } from "../services/accountFallback.js";
 
 /**
  * Build OpenAI-compatible error response body
@@ -192,6 +192,19 @@ export async function parseUpstreamError(response, executor = null, requestedUrl
     if (!message) {
       message = json.error?.message || json.message || json.msg || json.error || bodyText;
     }
+    // Preserve a numeric business code (e.g. CodeBuddy 11140) as a "[code] "
+    // prefix, same contract as unwrapJsonErrorMessage: ERROR_RULES text rules
+    // match on the message substring, and 403 [11140] "request illegal" is
+    // told apart from 11128 "request illegal" only by that code. Without it
+    // the account-level block lost its code and fell into the 11128 channel rule.
+    const code = json?.code ?? json?.error?.code;
+    if (
+      (typeof code === "number" || (typeof code === "string" && /^\d+$/.test(code)))
+      && typeof message === "string"
+      && !message.includes(String(code))
+    ) {
+      message = `[${code}] ${message}`;
+    }
   } catch {
     message = bodyText;
   }
@@ -307,5 +320,8 @@ export function formatProviderError(error, provider, model, statusCode) {
   // their client-facing string through this function. Non-matching messages
   // pass through byte-for-byte.
   const withHint = withRealnameHint(base, provider);
-  return withInsufficientBalanceHint(withAccessPolicyHint(withHint), provider);
+  const withPolicy = withInsufficientBalanceHint(withAccessPolicyHint(withHint), provider);
+  // 403 [11140] 账号级风控：提示这是单账号被标记（停用该连接即可），不是额度、
+  // 不是 token 过期。只在状态码 403 且消息带 11140 码时追加。
+  return withAccountBlockHint(withPolicy, statusCode);
 }

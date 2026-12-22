@@ -104,6 +104,19 @@ describe("parseUpstreamError — executor JSON wall unwrap", () => {
       "Our service is being upgraded right now and will be back to normal within a few minutes. Please retry shortly — your plan and balance are not affected."
     );
   });
+
+  it("keeps the numeric business code for a top-level code body (CodeBuddy 403 [11140])", async () => {
+    const body = JSON.stringify({ code: 11140, msg: "request illegal", requestid: "abc-123" });
+    const { statusCode, message } = await parseUpstreamError(errorResponse(body, 403), BASE_EXECUTOR);
+    expect(statusCode).toBe(403);
+    expect(message).toBe("[11140] request illegal");
+  });
+
+  it("does not prefix a code the message already carries", async () => {
+    const body = JSON.stringify({ code: 11140, msg: "request illegal 11140" });
+    const { message } = await parseUpstreamError(errorResponse(body, 403), BASE_EXECUTOR);
+    expect(message).toBe("request illegal 11140");
+  });
 });
 
 function VALIDATION_SHAPE() {

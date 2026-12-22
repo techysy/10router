@@ -110,6 +110,8 @@ describe("CodeBuddy 11128 unapproved channel — channel-scope classification", 
     // zcode-cn 3012 "This client is not supported" joins the same family
     // (2026-11-29): the egress fingerprint is a property of OUR implementation,
     // not of any account — walking accounts only multiplies the burst.
+    // The intl "request illegal" rule carries excludeText: "11140" — 403 [11140]
+    // shares the wording but is an ACCOUNT block (single-account cooldown).
     const scoped = ERROR_RULES.filter((r) => r.channelScope === true).map((r) => r.text);
     expect(scoped).toEqual([
       "unapproved channel",
@@ -118,6 +120,18 @@ describe("CodeBuddy 11128 unapproved channel — channel-scope classification", 
       "request illegal",
       "this client is not supported",
     ]);
+    const illegal = ERROR_RULES.find((r) => r.text === "request illegal");
+    expect(illegal.excludeText).toBe("11140");
+  });
+
+  it("403 [11140] is NOT channel-scoped — one flagged account must not block healthy siblings", () => {
+    for (const provider of ["codebuddy-intl", "codebuddy-cn"]) {
+      const r = checkFallbackError(403, "[403]: [11140] request illegal", 0, provider);
+      expect(r.shouldFallback).toBe(true);
+      expect(r.channelScope).toBe(false);
+      // 30-minute single-account cooldown (retry once when it expires)
+      expect(r.cooldownMs).toBe(30 * 60 * 1000);
+    }
   });
 });
 
