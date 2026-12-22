@@ -576,14 +576,15 @@ export default function ProviderDetailPage() {
   // （上游改价/加模型时不必等发版），不套 qoder 的促销规则（PhanthyCode
   // 没有夜间窗口，也没有带日期的限免窗口）。
   const isPhanthyFamily = providerId === "phanthycode";
+  const isXiaohuanxiong = providerId === "xiaohuanxiong";
   // "Fetch official catalog" import button scope: qoder family (live catalog)
   // and xiaomi-mimo (public /v1/models). mimo-x client previews are filtered
   // server-side in resolveMimoModels, so the import can never shadow them.
-  const supportsCatalogImport = providerId === "qoder" || providerId === "qoder-cn" || providerId === "xiaomi-mimo" || providerId === "crowllm" || providerId === "qwenwork" || providerId === "qwenwork-cn";
+  const supportsCatalogImport = providerId === "qoder" || providerId === "qoder-cn" || providerId === "xiaomi-mimo" || providerId === "crowllm" || providerId === "qwenwork" || providerId === "qwenwork-cn" || isXiaohuanxiong;
   // QwenWork: the live catalog IS the model set (the client mirrors its own
   // picker; the static roster's tier aliases / burned preview keys must not
   // resurface next to the live rows — 2026-11-22 user report「完全搞乱了」).
-  const liveCatalogOnly = providerId === "cursor" || providerId === "qwenwork" || providerId === "qwenwork-cn";
+  const liveCatalogOnly = providerId === "cursor" || providerId === "qwenwork" || providerId === "qwenwork-cn" || isXiaohuanxiong;
   const models = liveCatalogOnly && liveModels.length > 0
     ? liveModels
     : isQoderFamily
@@ -1060,7 +1061,7 @@ export default function ProviderDetailPage() {
   // PhanthyCode joins them: its live rows carry the credit multiplier the
   // badges render (server already divides the upstream credits by 3000).
   useEffect(() => {
-    if (providerId !== "cursor" && !isQoderFamily && !isPhanthyFamily) {
+    if (providerId !== "cursor" && !isQoderFamily && !isPhanthyFamily && !isXiaohuanxiong) {
       setLiveModels([]);
       return;
     }
@@ -1289,7 +1290,7 @@ export default function ProviderDetailPage() {
         // as customs — the fetch button exists to pull in catalog newcomers
         // (e.g. q37fmodel before it was registered), not to duplicate the
         // whole catalog into the custom table (29 shadow rows observed 2026-09-19).
-        if (models.some((official) => official.id === cleanModelId)) {
+        if (staticModels.some((official) => official.id === cleanModelId)) {
           continue;
         }
         const alreadyExists = customModels.some(
@@ -2060,7 +2061,7 @@ export default function ProviderDetailPage() {
             </span>
             {importingQoderModels
               ? translate("Fetching...")
-              : translate(providerId === "xiaomi-mimo" ? "Fetch MiMo Models" : providerId === "crowllm" ? "Fetch CrowLLM Models" : providerId === "qwenwork" || providerId === "qwenwork-cn" ? "Fetch QwenWork Models" : "Fetch Qoder Models")}
+              : translate(providerId === "xiaomi-mimo" ? "Fetch MiMo Models" : providerId === "crowllm" ? "Fetch CrowLLM Models" : providerId === "qwenwork" || providerId === "qwenwork-cn" ? "Fetch QwenWork Models" : isXiaohuanxiong ? "Fetch Xiaohuanxiong Models" : "Fetch Qoder Models")}
           </button>
         )}
 

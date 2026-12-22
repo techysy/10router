@@ -16,6 +16,7 @@ import { resolveKimchiModels } from "open-sse/services/kimchiModels.js";
 import { resolveQoderModels } from "open-sse/services/qoderModels.js";
 import { resolveQwenWorkModels } from "open-sse/services/qwenworkModels.js";
 import { resolvePhanthyCodeModels } from "open-sse/services/phanthycodeModels.js";
+import { resolveXiaohuanxiongModels } from "open-sse/services/xiaohuanxiongModels.js";
 import { resolveMeooModels } from "open-sse/services/meooModels.js";
 import { resolveDeepaiModels } from "open-sse/services/deepaiModels.js";
 import { resolveCopilotModels } from "open-sse/services/copilotModels.js";
@@ -102,6 +103,28 @@ const LIVE_MODEL_RESOLVERS = {
     if (!result?.models?.length) return null;
     return {
       models: result.models.map((m) => ({ id: m.id, name: m.name })),
+    };
+  },
+  xiaohuanxiong: async (conn) => {
+    const result = await resolveXiaohuanxiongModels({
+      connectionId: conn.id,
+      provider: conn.provider,
+      accessToken: conn.accessToken,
+      refreshToken: conn.refreshToken,
+      providerSpecificData: conn.providerSpecificData || {}
+    });
+    if (!result?.models?.length) return null;
+    return {
+      models: result.models.map((m) => {
+        const capabilities = { tools: true };
+        if (m.tags?.length) {
+          capabilities.vision = m.isVL;
+          capabilities.reasoning = m.isReasoning;
+        }
+        if (Number.isFinite(m.contextLength)) capabilities.contextWindow = m.contextLength;
+        if (Number.isFinite(m.maxOutputTokens)) capabilities.maxOutput = m.maxOutputTokens;
+        return { id: m.id, name: m.name, capabilities };
+      }),
     };
   },
   meoo: async (conn) => {

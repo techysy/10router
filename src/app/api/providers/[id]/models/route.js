@@ -11,6 +11,7 @@ import { resolveKimchiModels } from "open-sse/services/kimchiModels.js";
 import { resolveQoderModels } from "open-sse/services/qoderModels.js";
 import { resolveQwenWorkModels } from "open-sse/services/qwenworkModels.js";
 import { resolvePhanthyCodeModels } from "open-sse/services/phanthycodeModels.js";
+import { resolveXiaohuanxiongModels } from "open-sse/services/xiaohuanxiongModels.js";
 import { resolveMimoModels } from "open-sse/services/mimoModels.js";
 import { resolveMeooModels } from "open-sse/services/meooModels.js";
 import { resolveDeepaiModels } from "open-sse/services/deepaiModels.js";
@@ -267,6 +268,43 @@ const resolvePhanthyCodeCatalog = async (connection) => {
   } catch (error) {
     warning = `Failed to fetch PhanthyCode models: ${error.message}`;
     console.log("Failed to fetch PhanthyCode models dynamically, falling back to static:", error.message);
+  }
+  return { models: [], warning };
+};
+
+// Xiaohuanxiong — OAuth-only provider; the live catalog rides the connection's
+// IAM Bearer token. Bare ids for the same reason as QwenWork/PhanthyCode.
+const resolveXiaohuanxiongCatalog = async (connection) => {
+  const credentials = {
+    connectionId: connection.id,
+    provider: connection.provider,
+    accessToken: connection.accessToken,
+    refreshToken: connection.refreshToken,
+    email: connection.email,
+    displayName: connection.displayName,
+    providerSpecificData: connection.providerSpecificData || {},
+  };
+  let warning;
+  try {
+    const result = await resolveXiaohuanxiongModels(credentials, { forceRefresh: true });
+    if (result?.models?.length) {
+      return {
+        models: result.models.map((m) => ({
+          id: m.id,
+          name: m.name,
+          contextLength: m.contextLength,
+          isVL: m.isVL,
+          isReasoning: m.isReasoning,
+          maxOutputTokens: m.maxOutputTokens,
+          description: m.description,
+          rateMultiplier: m.rateMultiplier,
+        })),
+      };
+    }
+    warning = "Xiaohuanxiong returned no models; falling back to static catalog.";
+  } catch (error) {
+    warning = `Failed to fetch Xiaohuanxiong models: ${error.message}`;
+    console.log("Failed to fetch Xiaohuanxiong models dynamically, falling back to static:", error.message);
   }
   return { models: [], warning };
 };
@@ -580,6 +618,9 @@ const PROVIDER_MODELS_CONFIG = {
   },
   phanthycode: {
     customResolver: resolvePhanthyCodeCatalog,
+  },
+  xiaohuanxiong: {
+    customResolver: resolveXiaohuanxiongCatalog,
   },
   // Meoo（秒悟）: two-stage auth — the gateway only accepts the per-project
   // service AK, which resolveMeooModels resolves / re-resolves through the
