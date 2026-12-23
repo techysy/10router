@@ -43,8 +43,11 @@ const debugItems = [
 // (no i18n for platform names).
 // 2026-12-23 (user): the second Feishu group is gone, so the slot it held
 // now points at the CreditDaddy community group instead.
+// 2026-12-23 (user): the first group is now branded "10router" (own
+// community, not a Feishu-branded one) and wears a paper-plane icon.
+// The link itself still points at the Feishu group invite.
 const chatGroupLinks = [
-  { label: "Feishu", icon: "groups", href: "https://applink.feishu.cn/client/chat/chatter/add_by_link?link_token=629nc6fd-1ce9-4822-8242-239f87f471c3&qr_code=true" },
+  { label: "10router", icon: "send", href: "https://applink.feishu.cn/client/chat/chatter/add_by_link?link_token=629nc6fd-1ce9-4822-8242-239f87f471c3&qr_code=true" },
   { label: "CreditDaddy group", icon: "redeem", href: "https://applink.feishu.cn/client/chat/chatter/add_by_link?link_token=481hbb68-39fd-4568-9dfb-9173be3650e6&qr_code=true" },
   { label: "Discord", icon: "forum", href: "https://discord.gg/zDWT6YKav" },
   { label: "Telegram", icon: "send", href: "https://t.me/techysy" },
