@@ -376,5 +376,17 @@
   "Close": "關閉",
   "Save": "儲存",
   "Saving…": "儲存中…",
-  "Model tags saved": "模型標籤已儲存"
+  "Model tags saved": "模型標籤已儲存",
+  "Model Tags": "模型標籤",
+  "Tag models by name (not per provider). Tags are shared across providers that expose the same model.": "按模型名稱管理標籤（不按供應商），跨供應商共享。",
+  "unique models": "個唯一模型",
+  "Role tags": "推薦標籤",
+  "Recommendation tags": "推薦標籤",
+  "Price tags": "價格標籤",
+  "Search models by name": "按模型名稱搜尋",
+  "Click to edit tags": "點擊編輯標籤",
+  "{count} providers share this model": "{count} 個供應商共享此模型",
+  "No tags yet": "尚無標籤",
+  "Edit": "編輯",
+  "No models found matching the current filters.": "沒有符合目前篩選條件的模型。"
 }

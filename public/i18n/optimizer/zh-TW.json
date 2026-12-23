@@ -923,5 +923,18 @@
   "Short-window degradation": "短窗劣化",
   "Quota pace": "額度節奏",
   "Any shadow signal": "任一影子信號",
-  "{count} would reorder": "{count} 條會改首選"
+  "{count} would reorder": "{count} 條會改首選",
+  "Cooldown Pool": "冷卻池",
+  "No providers are in cooldown right now.": "目前沒有供應商處於冷卻中。",
+  "Provider-level cooldown is triggered by channel-scope failures (e.g. unapproved channel) and rate-limit errors. Auto-clears when the window expires or a successful request clears it.": "供應商級冷卻由渠道級故障（如未授權渠道）與限流錯誤觸發。視窗到期或請求成功後自動清除。",
+  "Channel risk": "渠道風控",
+  "{count} provider(s) in cooldown": "{count} 個供應商處於冷卻中",
+  "Auto-refreshes every 10 seconds": "每 10 秒自動重新整理",
+  "Strikes": "累計次數",
+  "Escalated": "已升級",
+  "Remaining": "剩餘時間",
+  "Expires at": "到期時間",
+  "Combo rotation": "組合輪換",
+  "Yes": "是",
+  "No": "否"
 }

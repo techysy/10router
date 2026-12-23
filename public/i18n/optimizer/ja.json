@@ -923,5 +923,18 @@
   "Short-window degradation": "短時間劣化",
   "Quota pace": "クォータペース",
   "Any shadow signal": "いずれかのシャドウ信号",
-  "{count} would reorder": "{count} 件が首位を変更"
+  "{count} would reorder": "{count} 件が首位を変更",
+  "Cooldown Pool": "クールダウンプール",
+  "No providers are in cooldown right now.": "現在クールダウン中のプロバイダーはありません。",
+  "Provider-level cooldown is triggered by channel-scope failures (e.g. unapproved channel) and rate-limit errors. Auto-clears when the window expires or a successful request clears it.": "プロバイダー単位のクールダウンはチャネルスコープの障害（未承認チャネルなど）とレート制限エラーで発生します。ウィンドウの期限切れ、またはリクエスト成功時に自動で解除されます。",
+  "Channel risk": "チャネルリスク",
+  "{count} provider(s) in cooldown": "{count} 件のプロバイダーがクールダウン中",
+  "Auto-refreshes every 10 seconds": "10 秒ごとに自動更新",
+  "Strikes": "累積回数",
+  "Escalated": "エスカレート済み",
+  "Remaining": "残り時間",
+  "Expires at": "有効期限",
+  "Combo rotation": "コンボローテーション",
+  "Yes": "はい",
+  "No": "いいえ"
 }

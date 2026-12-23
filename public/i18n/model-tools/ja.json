@@ -376,5 +376,17 @@
   "Save": "保存",
   "Saving…": "保存中…",
   "Model tags saved": "モデルタグを保存しました",
-  "Test provider": "プロバイダーをテスト"
+  "Test provider": "プロバイダーをテスト",
+  "Model Tags": "モデルタグ",
+  "Tag models by name (not per provider). Tags are shared across providers that expose the same model.": "モデル名ごとにタグを管理（プロバイダー単位ではなく）、同じモデルを提供するプロバイダー間で共有されます。",
+  "unique models": "件のユニークモデル",
+  "Role tags": "推奨タグ",
+  "Recommendation tags": "推奨タグ",
+  "Price tags": "価格タグ",
+  "Search models by name": "モデル名で検索",
+  "Click to edit tags": "クリックでタグを編集",
+  "{count} providers share this model": "{count} 件のプロバイダーがこのモデルを共有",
+  "No tags yet": "タグなし",
+  "Edit": "編集",
+  "No models found matching the current filters.": "現在のフィルターに一致するモデルがありません。"
 }

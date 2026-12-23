@@ -41,12 +41,12 @@ describe("model tags", () => {
       "p/c": { role: "wrong" },
       "": { role: "backup" },
     });
-    // 合法维度保留，非法维度置空。
-    expect(normalized["p/a"]).toEqual({ role: "daily_main", price: null });
+    // 键按模型名归一（去供应商前缀、小写），跨供应商共享；合法维度保留，非法维度置空。
+    expect(normalized.a).toEqual({ role: "daily_main", price: null });
     // 全空条目保留，用于覆盖预置标签。
-    expect(normalized["p/b"]).toEqual({ role: null, price: null });
+    expect(normalized.b).toEqual({ role: null, price: null });
     // 全非法条目仍保留空对象，不会崩到卡片渲染。
-    expect(normalized["p/c"]).toEqual({ role: null, price: null });
+    expect(normalized.c).toEqual({ role: null, price: null });
     // 空模型 ID 被丢弃。
     expect(Object.keys(normalized)).not.toContain("");
     // 非对象输入返回空映射。
