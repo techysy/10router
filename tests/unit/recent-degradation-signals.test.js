@@ -32,6 +32,17 @@ describe("recentDegradationSignals (shadow mode)", () => {
     expect(view.degraded).toBe(false);
   });
 
+  it("counts 402/403 as upstream failures (quota/balance), not client errors", () => {
+    const now = Date.now();
+    for (let i = 0; i < 3; i++) recordRecentOutcome("openai/gpt-quota", { status: 402, ok: false, nowMs: now });
+    for (let i = 0; i < 3; i++) recordRecentOutcome("openai/gpt-quota", { status: 403, ok: false, nowMs: now });
+    const view = getRecentDegradation("openai/gpt-quota", { nowMs: now });
+    expect(view.samples).toBe(6);
+    expect(view.failures).toBe(6);
+    expect(view.degraded).toBe(true);
+    expect(view.penalty).toBe(2);
+  });
+
   it("flags failure-rate degradation after min samples at/over threshold", () => {
     const now = Date.now();
     // 8 个样本，5 失败（62.5% > 20%）→ penalty 2。

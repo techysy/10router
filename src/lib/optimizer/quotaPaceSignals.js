@@ -2,14 +2,16 @@
 // 与 providerQuotaSignals 的供应商级聚合互补：这里把「最近的存活额度窗口」落到
 // 模型/账号维度，计算「剩余 vs 重置节奏」，只记录不改变实际排序。
 //
+// 数据来源：连接行上持久化的账号级额度聚合字段（quotaCheckedAt 同一次刷新写入）——
+//   aggregateRemainingRatio / hasRecurringWindow / creditBalance / earliestPackageExpiry。
+// 连接行本身不携带原始 quotas 明细（那是 usage 响应，仅存活在请求期内存里），
+// 所以这里复用与 providerQuotaSignals / swrrWeights / l2Ranking 完全一致的
+// 持久化聚合口径，避免再造一套拿不到数据的字段。
+//
 // 设计约束：
-// - 复用引擎的 quotaTiming 纯函数（earliestExpiryBucket / quotaCountdownAt），
-//   不重复实现日期判定，避免路由与展示对「何时重置」口径漂移。
 // - 只读连接行，不落库、不改组合；任何异常 fail-open，未知信号为中性。
 // - 只做同档近分 tie-break，绝不跨档压制（跨档排序由 L2 的能力档位负责）。
 import { normalizeRateLimitProvider } from "open-sse/services/modelRateLimitCooldown.js";
-import { earliestExpiryBucket, quotaCountdownAt, hasLiveRemaining } from "open-sse/utils/quotaTiming.js";
-import { isRecurringQuotaRow, isStoredValueRow, isSummaryRow } from "@/shared/utils/quotaRows.js";
 
 // 节奏观察窗口：只关心 72 小时内会重置/到期的窗口，更远的窗口节奏不参与 tie-break。
 const PACE_HORIZON_MS = 72 * 60 * 60 * 1000;
@@ -21,58 +23,8 @@ function clamp01(value) {
   return Math.min(1, Math.max(0, numeric));
 }
 
-// 提取模型段。
-function modelPart(model) {
-  if (typeof model !== "string") return "";
-  const text = model.trim();
-  if (!text) return "";
-  return text.includes("/") ? text.slice(text.lastIndexOf("/") + 1) : text;
-}
-
-// 行的剩余比例（0-1）；无分母返回 null。
-function rowRemainingRatio(row) {
-  if (row?.unlimited === true) return 1;
-  const total = Number(row?.totalNum ?? row?.total ?? 0);
-  if (!(total > 0)) return null;
-  // 依次读取 remainingNum / remaining / used 推导，与 percentOf 口径一致。
-  const remaining = Number.isFinite(Number(row?.remainingNum))
-    ? Number(row.remainingNum)
-    : Number.isFinite(Number(row?.remaining))
-      ? Number(row.remaining)
-      : Math.max(0, total - Number(row?.used || 0));
-  return clamp01(remaining / total);
-}
-
-// 把连接行展开为配额行列表（packs 优先，与 accountQuotaSignals 口径一致）。
-function expandRows(connection) {
-  const rows = [];
-  for (const quota of Object.values(connection?.quotas || {})) {
-    if (!quota || typeof quota !== "object") continue;
-    if (Array.isArray(quota.packs) && quota.packs.length > 0) {
-      for (const pack of quota.packs) if (pack && typeof pack === "object") rows.push(pack);
-    } else {
-      rows.push(quota);
-    }
-  }
-  return rows;
-}
-
-// 行的「节奏窗口」是否参与判定：周期窗口或会重置的存活窗口，且日期在观察窗口内。
-// 复用 quotaTiming 的日期守卫，叠加宿主层的行语义（排除储值池与汇总行）。
-function isPaceWindow(row, nowMs) {
-  if (!row || typeof row !== "object") return false;
-  // 储值余额与汇总行没有「重置节奏」。
-  if (isStoredValueRow(row) || isSummaryRow(row)) return false;
-  const countdown = quotaCountdownAt(row, nowMs);
-  if (countdown === null) return false;
-  // 只关心观察窗口内会重置/到期的窗口。
-  if (countdown - nowMs > PACE_HORIZON_MS) return false;
-  // 无存活额度但会重置的周期窗口仍参与节奏（即将回满）。
-  return hasLiveRemaining(row) || isRecurringQuotaRow(row);
-}
-
 /**
- * 计算单模型的额度节奏信号。
+ * 计算单模型的额度节奏信号（基于持久化的账号级额度聚合字段）。
  * @param {string} model provider/model
  * @param {Array<object>} connections 该供应商的连接行（可能多账号）
  * @param {{ nowMs?: number }} options
@@ -96,24 +48,31 @@ export function computeQuotaPace(model, connections = [], options = {}) {
     const rows = (Array.isArray(connections) ? connections : [])
       .filter((conn) => conn && conn.isActive !== false && normalizeRateLimitProvider(conn.provider) === provider);
     if (!rows.length) return neutral;
-    // 收集每个账号「最近的重置窗口」。
+    // 收集每个账号「最近的到期/重置窗口」。多账号取「最早到期」作为整体节奏
+    // （与 provider 级 expiryUrgency 口径一致），但节奏高低用该账号的剩余比例。
     let bestCountdown = null;
     let bestRemaining = null;
     let bestWindowKind = null;
     for (const conn of rows) {
-      const quotaRows = expandRows(conn);
-      const windows = quotaRows.filter((row) => isPaceWindow(row, nowMs));
-      const nearest = earliestExpiryBucket(windows, { now: nowMs });
-      if (!nearest) continue;
-      // 该账号最近的存活窗口的剩余比例。
-      const ratio = rowRemainingRatio(nearest.row);
-      if (ratio === null) continue;
-      // 多账号：取「最早重置」作为该模型的整体节奏（与 provider 级 expiryUrgency 一致）。
-      if (bestCountdown === null || nearest.time < bestCountdown) {
-        bestCountdown = nearest.time;
+      // 到期时间必须存在且未来（过去到期的包对节奏无意义，等下一轮刷新归零）。
+      const expiryMs = conn.earliestPackageExpiry ? new Date(conn.earliestPackageExpiry).getTime() : NaN;
+      if (!Number.isFinite(expiryMs) || expiryMs <= nowMs) continue;
+      // 只关心观察窗口内会到期/重置的窗口。
+      if (expiryMs - nowMs > PACE_HORIZON_MS) continue;
+      // 剩余比例：聚合余量优先；无聚合但有储值余额时视为接近满额（只影响节奏不精确折算）。
+      let ratio;
+      if (typeof conn.aggregateRemainingRatio === "number" && Number.isFinite(conn.aggregateRemainingRatio)) {
+        ratio = clamp01(conn.aggregateRemainingRatio);
+      } else if (Number(conn.creditBalance) > 0) {
+        ratio = 1;
+      } else {
+        continue;
+      }
+      if (bestCountdown === null || expiryMs < bestCountdown) {
+        bestCountdown = expiryMs;
         bestRemaining = ratio;
         // 周期窗口会回满（recurring），一次性包/储值余额只会用尽（pack）。
-        bestWindowKind = isRecurringQuotaRow(nearest.row) ? "recurring" : "pack";
+        bestWindowKind = conn.hasRecurringWindow === true ? "recurring" : "pack";
       }
     }
     if (bestCountdown === null) return { ...neutral, accounts: rows.length };

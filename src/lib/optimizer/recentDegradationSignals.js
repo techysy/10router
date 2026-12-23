@@ -59,13 +59,15 @@ function getState() {
   return globalThis[STATE_KEY];
 }
 
-// 判断状态码是否属于客户端错误（4xx，非 408/429 超时与限流）。
-// 客户端错误不算上游失败，与 OFM 忽略 client/queue 的口径一致。
+// 判断状态码是否属于客户端错误（真正的客户端请求问题，如 400 参数错 / 404 不存在）。
+// 客户端错误不算上游失败。408 超时、429 限流、402 余额不足、403 权限/配额耗尽
+// 都是上游账号或负载信号，必须计入失败样本，不能当客户端错误忽略。
 function isClientError(status) {
   const code = Number(status);
   if (!Number.isFinite(code)) return false;
-  // 4xx 均为客户端错误；408 请求超时与 429 限流视为上游/负载信号，不忽略。
-  if (code >= 400 && code < 500 && code !== 408 && code !== 429) return true;
+  // 只有 400/401/404/405/409/410/422 等客户端请求问题才算 client；
+  // 402 余额不足、403 配额/权限、408 超时、429 限流都视为上游信号。
+  if (code >= 400 && code < 500 && ![402, 403, 408, 429].includes(code)) return true;
   return false;
 }
 
