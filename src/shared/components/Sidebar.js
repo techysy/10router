@@ -44,10 +44,34 @@ const debugItems = [
 // 2026-12-23 (user): the second Feishu group is gone, so the slot it held
 // now points at the CreditDaddy community group instead.
 // 2026-12-23 (user): the first group is now branded "10router" (own
-// community, not a Feishu-branded one) and wears a paper-plane icon.
+// community, not a Feishu-branded one) and wears a custom wireframe
+// Feishu SVG icon (avoiding a duplicate paper-plane with Telegram).
 // The link itself still points at the Feishu group invite.
+function FeishuIcon({ className }) {
+  return (
+    <svg
+      viewBox="0 0 24 24"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="1.8"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      className={className}
+      aria-hidden="true"
+    >
+      <path d="M8.5 14.5c2 0 4-1.03 5.5-2.8C18 7 20.71 8.41 22 9c-2.75 1.5-1.75 5.81-5.5 9c-2.31 1.96-4.75 2.51-7 2.5c-3.24-.01-6.07-1.62-7.5-2.8V8.5" />
+      <path d="M2 8.5c1.38 2 4.05 4.8 7 6.8c2.95 2 6.25 3 8.5 1.7" />
+      <path d="M16.8 8.5c-.38-1.15-1.37-3.53-3-5h-8C7.61 5.34 11.5 8 13.5 12" />
+    </svg>
+  );
+}
+
+FeishuIcon.propTypes = {
+  className: PropTypes.string,
+};
+
 const chatGroupLinks = [
-  { label: "10router", icon: "send", href: "https://applink.feishu.cn/client/chat/chatter/add_by_link?link_token=629nc6fd-1ce9-4822-8242-239f87f471c3&qr_code=true" },
+  { label: "10router", icon: "feishu", href: "https://applink.feishu.cn/client/chat/chatter/add_by_link?link_token=629nc6fd-1ce9-4822-8242-239f87f471c3&qr_code=true" },
   { label: "CreditDaddy group", icon: "redeem", href: "https://applink.feishu.cn/client/chat/chatter/add_by_link?link_token=481hbb68-39fd-4568-9dfb-9173be3650e6&qr_code=true" },
   { label: "Discord", icon: "forum", href: "https://discord.gg/zDWT6YKav" },
   { label: "Telegram", icon: "send", href: "https://t.me/techysy" },
@@ -465,9 +489,13 @@ export default function Sidebar({ onClose }) {
                       onClick={onClose}
                       className={cn(NAV_ROW, "px-4", NAV_ROW_IDLE)}
                     >
-                      <span className="material-symbols-outlined text-[16px] group-hover:text-primary transition-colors">
-                        {item.icon}
-                      </span>
+                      {item.icon === "feishu" ? (
+                        <FeishuIcon className="w-4 h-4 shrink-0 group-hover:text-primary transition-colors" />
+                      ) : (
+                        <span className="material-symbols-outlined text-[16px] group-hover:text-primary transition-colors">
+                          {item.icon}
+                        </span>
+                      )}
                       <span className="text-sm">{translate(item.label)}</span>
                     </a>
                   ))}
