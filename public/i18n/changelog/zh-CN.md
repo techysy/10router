@@ -8,6 +8,8 @@
 
 ### ✨ 新增
 
+- **CodeBuddy 国际版（codebuddy.ai）也能自动签到领积分了**：此前 10Router 只给国内版接了每日自动签到，国际版这边一直空着——但两者不是一回事：当初下线的是国际版「每日活跃会话」那条线（每天发一次免费对话去换活跃赠送，后来上游撤了），国际版的签到接口一直都在。现在国际版账号有了自己的签到通道：在「实验性」页打开「CodeBuddy Intl 每日自动签到」，调度器会每 2 小时（±10 分钟抖动）替每个国际版账号领一次当日免费积分（当前活动期每个账号每天 25 积分），当天领过就不再重复；也可以在 CodeBuddy 国际版详情页手动点「立即签到」。国内版的补偿/赠礼活动国际版没有，详情页因此只给签到按钮。
+
 - **补充 12 月新发布模型**：`OpenAI` 新增 `gpt-6.3-astra`，`Gemini` 新增 `gemini-helium`，`MiniMax`（国际/国内）新增 `MiniMax-M4-Highspeed`；同时按公开目录为 `opencode-go` 新增 13 个、`opencode-zen` 新增 25 个新模型（含 `deepseek-v4.1-flash-fast`、`glm-5.3-fast`、`kimi-k3.1-pro-fast`、`muse-ember-1.1`、`subq-savant-1.4-free` 等），并同步补齐能力与定价。
 
 ### 🔄 改进

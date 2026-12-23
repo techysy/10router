@@ -126,8 +126,9 @@ export default function ProviderDetailPage() {
   const [modelAliases, setModelAliases] = useState({});
   const [customModels, setCustomModels] = useState([]);
   const [oauthTransferEnabled, setOauthTransferEnabled] = useState(false); // per-provider toggle (falls back to legacy global)
-  const [codeBuddyCheckinEnabled, setCodeBuddyCheckinEnabled] = useState(false); // experimental auto daily check-in toggle
+  const [codeBuddyCheckinEnabled, setCodeBuddyCheckinEnabled] = useState(false); // experimental auto daily check-in toggle (CN)
   const [codeBuddyCompensationEnabled, setCodeBuddyCompensationEnabled] = useState(false); // experimental auto compensation toggle
+  const [codeBuddyIntlCheckinEnabled, setCodeBuddyIntlCheckinEnabled] = useState(false); // experimental auto daily check-in toggle (intl)
   // cbcn check-in manual trigger: running flag (per-account results go to the
   // summary toast + [CB_CN_CHECKIN] server log, not an inline list).
   const [cbCheckinRunning, setCbCheckinRunning] = useState(false);
@@ -296,13 +297,19 @@ export default function ProviderDetailPage() {
   const [oauthTransferPassword, setOauthTransferPassword] = useState("");
   const [scheduleConnection, setScheduleConnection] = useState(null);
 
-  // Manual CodeBuddy CN daily check-in trigger (only shown when the auto
+  // Manual CodeBuddy daily check-in trigger (only shown when the auto
   // check-in experimental toggle is on). Per-account results surface via the
-  // summary toast here and the [CB_CN_CHECKIN] server log — no inline list.
+  // summary toast here and the [CB_CN_CHECKIN] / [CB_INTL_CHECKIN] server log
+  // — no inline list. CN and intl hit different routes; both campaigns live on
+  // their own side of the billing meter.
   const handleCodeBuddyCheckin = async () => {
     setCbCheckinRunning(true);
     try {
-      const res = await fetch("/api/oauth/codebuddy-cn/checkin", {
+      const endpoint =
+        providerId === "codebuddy-intl"
+          ? "/api/oauth/codebuddy-intl/checkin"
+          : "/api/oauth/codebuddy-cn/checkin";
+      const res = await fetch(endpoint, {
         method: "POST",
         cache: "no-store",
       });
@@ -310,7 +317,11 @@ export default function ProviderDetailPage() {
       if (!res.ok) throw new Error(data?.error || `Request failed: ${res.status}`);
       const list = Array.isArray(data?.results) ? data.results : [];
       if (list.length === 0) {
-        notify.warning(translate("No CodeBuddy CN connections to check in"));
+        notify.warning(
+          providerId === "codebuddy-intl"
+            ? translate("No CodeBuddy Intl connections to check in")
+            : translate("No CodeBuddy CN connections to check in")
+        );
         return;
       }
       const okCount = list.filter((r) => r.status === "checked-in").length;
@@ -375,7 +386,10 @@ export default function ProviderDetailPage() {
   };
 
   // Check-in control block (button with hover note). Rendered in place of the
-  // import/export buttons when the auto check-in toggle is on.
+  // import/export buttons when the auto check-in toggle is on. The intl side
+  // has no compensation/gift campaign (the .ai gateway serves only
+  // checkin-activity-status / daily-checkin / get-user-resource), so it gets
+  // the check-in button alone.
   const renderCbCheckinBlock = () => (
     <div className="flex flex-wrap items-center gap-2">
       <Button
@@ -384,21 +398,27 @@ export default function ProviderDetailPage() {
         onClick={handleCodeBuddyCheckin}
         disabled={cbCheckinRunning}
         className="w-full sm:w-auto"
-        title={translate("CodeBuddy CN auto-checks in daily (retries all day until confirmed)")}
+        title={
+          providerId === "codebuddy-intl"
+            ? translate("CodeBuddy Intl auto-checks in daily (retries all day until confirmed)")
+            : translate("CodeBuddy CN auto-checks in daily (retries all day until confirmed)")
+        }
       >
         {cbCheckinRunning ? translate("Checking in...") : translate("Check in now")}
       </Button>
-      <Button
-        size="sm"
-        icon="redeem"
-        variant="secondary"
-        onClick={handleCodeBuddyCompensation}
-        disabled={cbCompRunning}
-        className="w-full sm:w-auto"
-        title={translate("Claim extra compensation & gifts")}
-      >
-        {cbCompRunning ? translate("Claiming...") : translate("Claim Compensation")}
-      </Button>
+      {providerId !== "codebuddy-intl" && (
+        <Button
+          size="sm"
+          icon="redeem"
+          variant="secondary"
+          onClick={handleCodeBuddyCompensation}
+          disabled={cbCompRunning}
+          className="w-full sm:w-auto"
+          title={translate("Claim extra compensation & gifts")}
+        >
+          {cbCompRunning ? translate("Claiming...") : translate("Claim Compensation")}
+        </Button>
+      )}
     </div>
   );
 
@@ -524,6 +544,7 @@ export default function ProviderDetailPage() {
   const oauthLoginHidden = providerInfo?.oauthLoginHidden === true;
   const isFreeNoAuth = !!FREE_PROVIDERS[providerId]?.noAuth;
   const isCodeBuddy = providerId === "codebuddy-cn";
+  const isCodeBuddyIntl = providerId === "codebuddy-intl";
   // Generic OAuth transfer: every provider whose registry declares an oauth
   // auth mode (not just codebuddy). When CN check-in is on it hides the
   // buttons in favor of the check-in block — surface a reminder then.
@@ -535,7 +556,11 @@ export default function ProviderDetailPage() {
   // 唯一通道，不该藏在 Experimental 开关后；OAuth 型保持原开关语义。
   const oauthTransferOn = supportsTransfer && (isOAuth ? oauthTransferEnabled : true);
   // Experimental auto daily check-in / compensation — mutually exclusive display vs import/export.
-  const codeBuddyCheckinOn = isCodeBuddy && (codeBuddyCheckinEnabled || codeBuddyCompensationEnabled);
+  // The intl side has its own toggle (codeBuddyIntlCheckin); the CN
+  // compensation campaign does not exist on the .ai gateway.
+  const codeBuddyCheckinOn =
+    (isCodeBuddy && (codeBuddyCheckinEnabled || codeBuddyCompensationEnabled)) ||
+    (isCodeBuddyIntl && codeBuddyIntlCheckinEnabled);
   // Manual claim / check-in button (Qoder credits, MiniMax Code daily sign-in).
   // Must appear in every action row — single-auth providers (minimax-code is
   // OAuth-only) take the non-dual branch, which once lacked it.
@@ -1030,6 +1055,9 @@ export default function ProviderDetailPage() {
         }
         if (typeof data.codeBuddyCompensation === "boolean") {
           setCodeBuddyCompensationEnabled(data.codeBuddyCompensation);
+        }
+        if (typeof data.codeBuddyIntlCheckin === "boolean") {
+          setCodeBuddyIntlCheckinEnabled(data.codeBuddyIntlCheckin);
         }
         const strategyOverride = (data.providerStrategies || {})[providerId] || {};
         setProviderStrategy(strategyOverride.fallbackStrategy || null);

@@ -161,6 +161,7 @@ export default function ExperimentalClient() {
     "quworkCheckin",
     "lobsteraiCheckin",
     "codeBuddyCheckin",
+    "codeBuddyIntlCheckin",
   ];
   const GRANTED_KEYS = [
     "meooCheckin",
@@ -311,6 +312,21 @@ export default function ExperimentalClient() {
                 <p className="col-span-1 @min-[640px]:col-span-2 flex items-center text-xs text-text-muted italic rounded-xl border border-dashed border-border/60 bg-bg-alt/30 p-3">
                   {translate("Import / Export moved behind the check-in button — turn off auto check-in to show them again")}
                 </p>
+
+                {/* CodeBuddy International (codebuddy.ai) auto daily check-in —
+                    the same billing-meter campaign as CN, but on the .ai side
+                    with its own toggle and its own daily-done memo. */}
+                <ToggleCard
+                  title={translate("CodeBuddy Intl auto daily check-in")}
+                  desc={translate("Automatically check in CodeBuddy international accounts daily (retries all day until confirmed)")}
+                  checked={settings.codeBuddyIntlCheckin === true}
+                  onToggle={() =>
+                    patch(
+                      { codeBuddyIntlCheckin: !(settings.codeBuddyIntlCheckin === true) },
+                      "Error toggling codebuddy intl auto check-in:"
+                    )
+                  }
+                />
               </div>
             </SubGroup>
 

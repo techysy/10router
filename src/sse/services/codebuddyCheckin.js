@@ -1,13 +1,25 @@
-// CodeBuddy auto daily check-in (CN). The intl daily active-session probe was
-// removed 2026-10: CodeBuddy withdrew that campaign, so the pass had nothing
-// left to earn while still spending a request per account per day.
+// CodeBuddy auto daily check-in — CN (codebuddy.cn) and International
+// (codebuddy.ai / workbuddy.ai).
 //
-// Checks every active codebuddy-cn connection into the CodeBuddy CN
-// "billing meter" (daily-checkin) so free daily quota is renewed without user
-// action. The scheduler ticks ALL DAY (~every 2h + jitter): an account is
-// attempted only until the day's check-in is confirmed (status endpoint or a
-// successful POST), then it is memoized for the rest of the local day — no
-// more repeated "已签到" churn across the day.
+// What was withdrawn in 2026-10 was the intl **daily active-session probe**
+// (one free chat request per account per day, to qualify for an "active user"
+// gift). That was a separate mechanism from the billing-meter check-in, and
+// the check-in itself never went away: the intl side runs the very same
+// campaign as CN (verified 2026-12-23 — the intl gateway serves
+// /v2/billing/meter/checkin-activity-status and /daily-checkin, and intl
+// accounts answer active:true, daily_credit 25, streak_days 9 for the
+// 2026-12-10 → 2026-12-31 campaign window).
+//
+// Checks every active codebuddy-cn / codebuddy-intl connection into the
+// CodeBuddy "billing meter" (daily-checkin) so free daily quota is renewed
+// without user action. The scheduler ticks ALL DAY (~every 2h + jitter): an
+// account is attempted only until the day's check-in is confirmed (status
+// endpoint or a successful POST), then it is memoized for the rest of the local
+// day — no more repeated "已签到" churn across the day.
+//
+// CN and intl run on separate toggles (codeBuddyCheckin /
+// codeBuddyIntlCheckin) and separate daily-done memos, because the two sides
+// have independent campaigns and independent credit pools.
 //
 // Fail-open everywhere: a tick error or a single connection failure never
 // rejects the whole run or kills the server.
@@ -24,6 +36,16 @@ const CLAIM_COMPENSATION_URL = "https://www.codebuddy.cn/billing/meter/claim-com
 const GIFT_STATUS_URL = "https://www.codebuddy.cn/billing/meter/check-gift-claimed";
 const CLAIM_GIFT_URL = "https://www.codebuddy.cn/billing/meter/claim-gift";
 
+// ─── CodeBuddy International (codebuddy.ai / workbuddy.ai) ────────────────
+// The intl side serves the same billing-meter routes as CN, only on the .ai
+// hosts. Which host answers depends on who signed the token: an intl account
+// can carry a www.codebuddy.ai issuer OR a www.workbuddy.ai one (both serve
+// the same routes), so the host follows the token instead of being hardcoded.
+const INTL_DEFAULT_HOST = "www.codebuddy.ai";
+const INTL_METER_PATH = "/v2/billing/meter";
+const INTL_DAILY_CHECKIN_PATH = `${INTL_METER_PATH}/daily-checkin`;
+const INTL_STATUS_PATH = `${INTL_METER_PATH}/checkin-activity-status`;
+
 // All-day cadence: retry every ~2h (plus jitter) until each account is done
 // for the day; the per-day memo keeps already-done accounts fully idle.
 const TICK_MS = 2 * 60 * 60 * 1000;
@@ -39,6 +61,7 @@ let timerHandle = null;
 // touches this memo.
 let doneMap = null;
 let compensationDoneMap = null;
+let intlDoneMap = null;
 
 async function getDoneMap() {
   if (doneMap) return doneMap;
@@ -46,6 +69,17 @@ async function getDoneMap() {
   const raw = settings?.codeBuddyDailyDone;
   doneMap = raw && typeof raw === "object" && !Array.isArray(raw) ? { ...raw } : {};
   return doneMap;
+}
+
+// The intl side keeps its own daily-done memo: CN and intl are separate
+// campaigns on separate credit pools, so "done today" on one side says
+// nothing about the other.
+async function getIntlDoneMap() {
+  if (intlDoneMap) return intlDoneMap;
+  const settings = await loadSettingsSafe();
+  const raw = settings?.codeBuddyIntlDailyDone;
+  intlDoneMap = raw && typeof raw === "object" && !Array.isArray(raw) ? { ...raw } : {};
+  return intlDoneMap;
 }
 
 async function getCompensationDoneMap() {
@@ -98,6 +132,26 @@ async function persistCompensationDoneMap() {
   }
 }
 
+async function persistIntlDoneMap() {
+  if (!intlDoneMap) return;
+  const today = dayKey();
+  const pruned = {};
+  for (const [id, day] of Object.entries(intlDoneMap)) {
+    if (day === today) pruned[id] = day;
+  }
+  try {
+    const { updateSettings } = await import("../../lib/localDb.js");
+    await updateSettings({ codeBuddyIntlDailyDone: pruned });
+    for (const k of Object.keys(intlDoneMap)) delete intlDoneMap[k];
+    Object.assign(intlDoneMap, pruned);
+  } catch (err) {
+    // Best-effort — the in-memory cache still prevents same-process repeats.
+    log.warn("CB_INTL_CHECKIN", "Persist daily-done map failed (swallowed)", {
+      error: err?.message ?? String(err),
+    });
+  }
+}
+
 // ─── Pure helpers (unit-testable, no I/O) ──────────────────────────────────
 
 function decodeJwt(jwt) {
@@ -116,6 +170,44 @@ function isCodeBuddyCnRealm(iss) {
     typeof iss === "string" &&
     (iss.includes("codebuddy.cn") || iss.includes("copilot.tencent.com"))
   );
+}
+
+/**
+ * Is this token issued by the international side? A CN realm is explicitly
+ * rejected so a CN token that ends up on an intl row never claims against the
+ * CN campaign. An empty issuer is not a realm match either way — the provider
+ * id is the gate there (see isEligibleCbIntlConnection).
+ * @param {string} iss
+ * @returns {boolean}
+ */
+export function isCodeBuddyIntlRealm(iss) {
+  if (typeof iss !== "string" || !iss) return false;
+  if (isCodeBuddyCnRealm(iss) || iss.includes("workbuddy.cn")) return false;
+  return /codebuddy\.ai|workbuddy\.ai|workbuddy\.cc/i.test(iss);
+}
+
+/**
+ * The .ai host that serves the billing-meter routes for this token. An intl
+ * token can be signed by www.codebuddy.ai or www.workbuddy.ai; both serve the
+ * same routes, so the issuer decides. Anything unexpected falls back to the
+ * canonical intl host. A domain recorded on the connection wins over both
+ * (same order CreditDaddy uses in apiHost()).
+ * @param {string} accessToken
+ * @param {object} [conn] the connection the token belongs to
+ * @returns {string}
+ */
+export function intlHostOf(accessToken, conn) {
+  const recorded = typeof conn?.providerSpecificData?.domain === "string"
+    ? conn.providerSpecificData.domain.trim().toLowerCase()
+    : "";
+  if (recorded && /(^|\.)(codebuddy|workbuddy)\.(ai|cc)$/.test(recorded)) return recorded;
+  const claims = decodeJwt(accessToken) || {};
+  const iss = typeof claims.iss === "string" ? claims.iss : "";
+  const m = iss.match(/^https?:\/\/([^/:]+)/i);
+  const host = m ? m[1].toLowerCase() : "";
+  if (host && /(^|\.)(codebuddy|workbuddy)\.ai$/.test(host)) return host;
+  if (host && /(^|\.)workbuddy\.cc$/.test(host)) return host;
+  return INTL_DEFAULT_HOST;
 }
 
 function dayKey(nowMs = Date.now()) {
@@ -141,6 +233,26 @@ export function isEligibleCbcnConnection(conn) {
   return isCodeBuddyCnRealm(claims.iss || "");
 }
 
+/**
+ * Eligibility: an active codebuddy-intl OAuth connection. The provider id is
+ * the gate (the intl site is the only place these rows come from); the issuer
+ * is checked when the token carries one, so a CN-issued token on an intl row
+ * is rejected rather than sent to the intl campaign.
+ * @param {object} conn
+ * @returns {boolean}
+ */
+export function isEligibleCbIntlConnection(conn) {
+  if (!conn || !conn.accessToken) return false;
+  if (conn.provider !== "codebuddy-intl") return false;
+  if (conn.isActive === false) return false;
+  // Same needs-reauth cooling skip as the CN check-in — see above.
+  if (isNeedsReauthCooling(conn)) return false;
+  const claims = decodeJwt(conn.accessToken) || {};
+  const iss = typeof claims.iss === "string" ? claims.iss : "";
+  if (!iss) return true; // opaque token — the provider id is all we have
+  return isCodeBuddyIntlRealm(iss);
+}
+
 function isIdempotentAlready(msg) {
   if (typeof msg !== "string") return false;
   // CN "今天已签到" / generic "repeat/already" markers from the CodeBuddy gateway.
@@ -159,6 +271,30 @@ export function mapDailyCheckinStatus({ httpStatus, code, msg } = {}) {
     if (code === 10001 || code === "10001" || isIdempotentAlready(msg)) return "already";
   }
   return "failed";
+}
+
+/**
+ * Map an intl daily-check-in HTTP result to a stable status string.
+ * Mirrors the mapping CreditDaddy uses for the same billing-meter endpoints
+ * (src/workbuddyClient.js → checkinWorkbuddy), with one addition: the intl
+ * gateway answers 404 when no campaign is running on that side (the route
+ * exists, the activity does not) — that is "nothing to claim", not a failure.
+ * @param {{ httpStatus: number, code?: number|string, msg?: string }} res
+ * @returns {"checked-in"|"already"|"no-activity"|"failed"}
+ */
+export function mapIntlCheckinStatus({ httpStatus, code, msg } = {}) {
+  if (httpStatus === 404) return "no-activity";
+  // Already signed in: 400, or 2xx carrying a non-zero code, plus either the
+  // 10001 code or an idempotent message ("今天已签到" / "already" / …).
+  const alreadySignalled =
+    (httpStatus === 400 || (httpStatus === 200 && code !== 0 && code !== undefined)) &&
+    (String(code) === "10001" || isIdempotentAlready(msg));
+  if (alreadySignalled) return "already";
+  // A 2xx only counts as a claim when the gateway agrees it succeeded.
+  if (httpStatus >= 200 && httpStatus < 300) {
+    return code === 0 || code === undefined || code === "0" ? "checked-in" : "failed";
+  }
+  return mapDailyCheckinStatus({ httpStatus, code, msg });
 }
 
 /**
@@ -188,6 +324,11 @@ function isNonServerRuntime() {
 async function loadActiveConnections() {
   const { getProviderConnections } = await import("../../lib/db/repos/connectionsRepo.js");
   return getProviderConnections({ provider: "codebuddy-cn" });
+}
+
+async function loadIntlConnections() {
+  const { getProviderConnections } = await import("../../lib/db/repos/connectionsRepo.js");
+  return getProviderConnections({ provider: "codebuddy-intl" });
 }
 
 async function loadSettingsSafe() {
@@ -267,6 +408,74 @@ async function postStatus(accessToken, uid, proxyOptions) {
     body = null;
   }
   return { httpStatus: res.status, body };
+}
+
+// ─── International (.ai) equivalents ──────────────────────────────────────
+// The intl billing-meter API answers on the host that signed the token, so
+// every call rebuilds its URL from the token instead of a fixed constant.
+// X-Domain / X-Product mirror what the official client sends on the .ai side
+// (same header set CreditDaddy uses for the same endpoints).
+const INTL_FALLBACK_UA = "IDE/2.191.3 CodeBuddy/2.191.3";
+
+async function intlClientHeaders() {
+  // The registry carries the client fingerprint the intl chat gateway is
+  // tuned for; the billing-meter routes answer the same way.
+  try {
+    const { default: registry } = await import("open-sse/providers/registry/codebuddy-intl.js");
+    const h = registry?.transport?.headers || {};
+    return {
+      "User-Agent": h["User-Agent"] || INTL_FALLBACK_UA,
+      "X-Product": h["X-Product"] || "SaaS",
+    };
+  } catch {
+    return { "User-Agent": INTL_FALLBACK_UA, "X-Product": "SaaS" };
+  }
+}
+
+function intlHeaders(accessToken, uid, host, client) {
+  return {
+    Authorization: `Bearer ${accessToken}`,
+    "X-User-Id": String(uid),
+    "X-Domain": host,
+    "X-Product": client["X-Product"],
+    "User-Agent": client["User-Agent"],
+    "Content-Type": "application/json",
+    Accept: "application/json",
+  };
+}
+
+async function postIntlApi(path, accessToken, uid, proxyOptions, conn) {
+  const { proxyAwareFetch } = await import("open-sse/utils/proxyFetch.js");
+  const host = intlHostOf(accessToken, conn);
+  const client = await intlClientHeaders();
+  const res = await proxyAwareFetch(
+    `https://${host}${path}`,
+    { method: "POST", headers: intlHeaders(accessToken, uid, host, client), body: "{}" },
+    proxyOptions
+  );
+  const text = await res.text();
+  let body = null;
+  try {
+    body = text ? JSON.parse(text) : null;
+  } catch {
+    body = null;
+  }
+  return {
+    httpStatus: res.status,
+    code: body?.code ?? body?.error_code,
+    msg: body?.msg ?? body?.message,
+    data: body?.data,
+    rawBody: body,
+    host,
+  };
+}
+
+async function postIntlDailyCheckin(accessToken, uid, proxyOptions, conn) {
+  return postIntlApi(INTL_DAILY_CHECKIN_PATH, accessToken, uid, proxyOptions, conn);
+}
+
+async function postIntlStatus(accessToken, uid, proxyOptions, conn) {
+  return postIntlApi(INTL_STATUS_PATH, accessToken, uid, proxyOptions, conn);
 }
 
 // Is the account already signed in today? Used by the scheduled pass so we
@@ -386,6 +595,166 @@ export async function runCodebuddyCheckinTick(deps = {}) {
     } catch (err) {
       results.push({ id: conn.id, name: conn.name || conn.id, status: "failed" });
       log.warn("CB_CN_CHECKIN", "Connection check-in failed (swallowed)", {
+        id: conn?.id,
+        error: err?.message ?? String(err),
+      });
+    }
+  }
+  return results;
+}
+
+// ─── International (codebuddy.ai) check-in ─────────────────────────────────
+
+// The intl status endpoint answers "already signed in today?" and "is a
+// campaign running at all?" (data.active). Both are read-only.
+function intlStatusInfo(status) {
+  const data = status?.data || {};
+  return {
+    checkedIn: status?.httpStatus === 200 && (data.today_checked_in === true || data.checked_in === true),
+    // active:false means the campaign window is over — nothing to claim, and
+    // hammering the endpoint for the rest of the day would be pointless.
+    active: status?.httpStatus === 200 ? data.active !== false : true,
+    dailyCredit: Number(data.daily_credit) || 0,
+  };
+}
+
+/**
+ * Check in one intl connection (with a single 401 → refresh → retry).
+ * Fail-open.
+ * @param {object} conn
+ * @param {{ refreshConnection?: Function }} deps
+ * @returns {Promise<{status: string, error?: string, claimedAmount?: number}>}
+ */
+async function checkinIntlOne(conn, deps) {
+  const refresh = deps?.refreshConnection || ((c) => refreshOne("codebuddy-intl", c));
+  let accessToken = conn.accessToken;
+  const claims = decodeJwt(accessToken) || {};
+  const uid = claims.sub || conn.id;
+  const proxyOptions = proxyOptionsOf(conn);
+
+  for (let attempt = 0; attempt < 2; attempt++) {
+    try {
+      const result = await postIntlDailyCheckin(accessToken, uid, proxyOptions, conn);
+      const status = mapIntlCheckinStatus(result);
+      if (status !== "failed") {
+        // Same field order CreditDaddy reads the granted amount from.
+        const claimed =
+          Number(result?.data?.credit ?? result?.data?.today_credit ?? result?.data?.daily_credit ?? 0) ||
+          0;
+        return { status, ...(claimed ? { claimedAmount: claimed } : {}) };
+      }
+      // 401 (invalid/expired token) → refresh once and retry.
+      if (result.httpStatus === 401 && attempt === 0) {
+        log.info("CB_INTL_CHECKIN", "401 on daily-check-in, refreshing token once", {
+          id: conn.id,
+        });
+        const refreshed = await refresh(conn);
+        if (refreshed?.accessToken) accessToken = refreshed.accessToken;
+        else return { status: "failed", error: "refresh_failed" };
+        continue;
+      }
+      return { status, error: result.msg || `http_${result.httpStatus}` };
+    } catch (err) {
+      return { status: "failed", error: err?.message || String(err) };
+    }
+  }
+  return { status: "failed", error: "unexpected" };
+}
+
+// Prefer status-check to skip accounts that already renewed today, and to
+// detect "no campaign running" without burning a claim request.
+async function checkinIntlIfNotDone(conn, deps) {
+  const proxyOptions = proxyOptionsOf(conn);
+  const claims = decodeJwt(conn.accessToken) || {};
+  const uid = claims.sub || conn.id;
+  try {
+    const status = await postIntlStatus(conn.accessToken, uid, proxyOptions, conn);
+    const info = intlStatusInfo(status);
+    if (info.checkedIn) return { status: "already" };
+    if (!info.active) return { status: "no-activity" };
+  } catch {
+    // Status check is best-effort — fall through to a plain check-in.
+  }
+  return checkinIntlOne(conn, deps);
+}
+
+/**
+ * One intl tick: one check-in per active codebuddy-intl connection so the
+ * day's free credits are claimed. Same memo/fail-open contract as the CN tick.
+ *
+ * @param {{ loadConnections?: Function, refreshConnection?: Function,
+ *           checkinConnection?: Function, memo?: Record<string, string> }} [deps]
+ * @returns {Promise<Array<{id: string, name: string, status: string, error?: string}>>}
+ */
+export async function runCodebuddyIntlCheckinTick(deps = {}) {
+  const results = [];
+  const load = deps.loadConnections || loadIntlConnections;
+  let connections = [];
+  try {
+    connections = await load();
+  } catch (err) {
+    log.warn("CB_INTL_CHECKIN", "Tick: failed to load codebuddy-intl connections (swallowed)", {
+      error: err?.message ?? String(err),
+    });
+    return results;
+  }
+
+  const eligible = (Array.isArray(connections) ? connections : []).filter(isEligibleCbIntlConnection);
+  if (eligible.length === 0) {
+    log.debug("CB_INTL_CHECKIN", "Tick: no eligible codebuddy-intl connections", {
+      total: Array.isArray(connections) ? connections.length : 0,
+    });
+    return results;
+  }
+
+  log.info("CB_INTL_CHECKIN", "Daily check-in pass started", {
+    eligible: eligible.length,
+    ids: eligible.map((c) => c.id).filter(Boolean),
+  });
+
+  const memo = deps.memo || null;
+  const today = dayKey();
+  const checkin =
+    deps.checkinConnection || (deps.skipIfCheckedToday ? checkinIntlIfNotDone : checkinIntlOne);
+
+  for (const conn of eligible) {
+    try {
+      if (memo && memo[conn.id] === today) {
+        log.debug("CB_INTL_CHECKIN", `${conn.name || conn.id}: 已确认今日完成,跳过`, {
+          id: conn.id,
+        });
+        continue;
+      }
+      const outcome = await checkin(conn, deps);
+      if (
+        memo &&
+        (outcome.status === "checked-in" ||
+          outcome.status === "already" ||
+          outcome.status === "no-activity")
+      ) {
+        memo[conn.id] = today;
+      }
+      results.push({
+        id: conn.id,
+        name: conn.name || conn.id,
+        status: outcome.status,
+        ...(outcome.claimedAmount ? { claimedAmount: outcome.claimedAmount } : {}),
+        ...(outcome.error ? { error: outcome.error } : {}),
+      });
+      const statusLabel =
+        outcome.status === "checked-in"
+          ? "签到成功"
+          : outcome.status === "already"
+            ? "今日已签到"
+            : outcome.status === "no-activity"
+              ? "暂无活动"
+              : `失败${outcome.error ? `(${outcome.error})` : ""}`;
+      log.info("CB_INTL_CHECKIN", `${conn.name || conn.id}: ${statusLabel}`, {
+        id: conn.id,
+      });
+    } catch (err) {
+      results.push({ id: conn.id, name: conn.name || conn.id, status: "failed" });
+      log.warn("CB_INTL_CHECKIN", "Connection check-in failed (swallowed)", {
         id: conn?.id,
         error: err?.message ?? String(err),
       });
@@ -608,6 +977,13 @@ async function safeTick(how) {
     } else {
       log.debug("CB_CN_COMP", `Scheduled ${how}: setting off, skipping`);
     }
+    if (settings.codeBuddyIntlCheckin === true) {
+      const intlDone = await getIntlDoneMap();
+      await runCodebuddyIntlCheckinTick({ skipIfCheckedToday: true, memo: intlDone });
+      await persistIntlDoneMap();
+    } else {
+      log.debug("CB_INTL_CHECKIN", `Scheduled ${how}: setting off, skipping`);
+    }
   } catch (err) {
     log.warn("CB_CN_CHECKIN", `Scheduled ${how} rejected (swallowed)`, {
       error: err?.message ?? String(err),
@@ -671,6 +1047,7 @@ export function stopCodebuddyCheckin() {
 export const __internals = {
   decodeJwt,
   isCodeBuddyCnRealm,
+  isCodeBuddyIntlRealm,
   isIdempotentAlready,
   DAILY_CHECKIN_URL,
   STATUS_URL,
@@ -678,10 +1055,16 @@ export const __internals = {
   CLAIM_COMPENSATION_URL,
   GIFT_STATUS_URL,
   CLAIM_GIFT_URL,
+  INTL_DEFAULT_HOST,
+  INTL_DAILY_CHECKIN_PATH,
+  INTL_STATUS_PATH,
+  intlHostOf,
   dayKey,
   msUntilNextTick,
   getDoneMap,
   persistDoneMap,
   getCompensationDoneMap,
   persistCompensationDoneMap,
+  getIntlDoneMap,
+  persistIntlDoneMap,
 };

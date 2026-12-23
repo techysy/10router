@@ -105,6 +105,12 @@ const DEFAULT_SETTINGS = {
   codeBuddyDailyDone: {},
   // Daily-done memo for compensation pass: { [connectionId]: "YYYY-MM-DD" }
   codeBuddyCompensationDone: {},
+  // Experimental: auto daily check-in for CodeBuddy International accounts
+  // (codebuddy.ai / workbuddy.ai). Independent from the CN toggle — the two
+  // sides run separate campaigns on separate credit pools.
+  codeBuddyIntlCheckin: false,
+  // Daily-done memo for the intl pass: { [connectionId]: "YYYY-MM-DD" }
+  codeBuddyIntlDailyDone: {},
   // Auto daily credit claim for Qoder & Qoder CN accounts.
   qoderCheckin: false,
   // Daily-done memo for Qoder: { [connectionId]: "YYYY-MM-DD" }

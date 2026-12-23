@@ -137,13 +137,15 @@ async function runHeavyStartup() {
     .then(({ startBackgroundTokenRefresh }) => startBackgroundTokenRefresh())
     .catch((e) => console.log("[BackgroundTokenRefresh] scheduler start failed:", e.message));
 
-  // Experimental CodeBuddy CN auto daily check-in / compensation.
+  // Experimental CodeBuddy CN auto daily check-in / compensation, plus the
+  // independent CodeBuddy International (codebuddy.ai) check-in.
   // Started when either toggle is on at boot; each scheduled fire re-reads the
   // flags and no-ops when turned off later, so no restart is needed to disable
   // it. Turning one on at runtime is handled by PATCH /api/settings.
   if (
     settings.codeBuddyCheckin === true ||
-    settings.codeBuddyCompensation === true
+    settings.codeBuddyCompensation === true ||
+    settings.codeBuddyIntlCheckin === true
   ) {
     import("@/sse/services/codebuddyCheckin.js")
       .then(({ startCodebuddyCheckin }) => startCodebuddyCheckin())

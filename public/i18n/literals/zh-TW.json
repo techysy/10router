@@ -1350,5 +1350,9 @@
   "Capsule-style dashboard": "膠囊風格儀表板",
   "Appearance": "外觀",
   "Use the floating capsule layout — rounded floating sidebar, pill-shaped navigation, soft canvas. Turn this off to go back to the classic layout.": "使用懸浮膠囊版面——圓角懸浮側邊欄、藥丸形導覽、柔和畫布。關閉此項即回到經典版面。",
-  "CreditDaddy group": "CreditDaddy 群"
+  "CreditDaddy group": "CreditDaddy 群",
+  "CodeBuddy Intl auto daily check-in": "CodeBuddy Intl 每日自動簽到",
+  "Automatically check in CodeBuddy international accounts daily (retries all day until confirmed)": "每天自動為 CodeBuddy 國際版帳號簽到（全天重試，當日確認完成即停）",
+  "No CodeBuddy Intl connections to check in": "沒有可簽到的 CodeBuddy Intl 連線",
+  "CodeBuddy Intl auto-checks in daily (retries all day until confirmed)": "CodeBuddy Intl 每日自動簽到（全天重試，當日確認完成即停）"
 }

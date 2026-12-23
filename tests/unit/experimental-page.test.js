@@ -380,6 +380,7 @@ describe("experimental page layout", () => {
       "quworkCheckin",
       "lobsteraiCheckin",
       "codeBuddyCheckin",
+      "codeBuddyIntlCheckin",
     ]) {
       expect(signInSlice, key).toContain(key);
       expect(grantedSlice, key).not.toContain(key);
@@ -447,6 +448,7 @@ describe("experimental page layout", () => {
       "xiaohuanxiongCheckin",
       "lobsteraiCheckin",
       "codeBuddyCheckin",
+      "codeBuddyIntlCheckin",
     ]) {
       expect(src, key).toMatch(new RegExp(`\\{\\s*${key}:`));
     }

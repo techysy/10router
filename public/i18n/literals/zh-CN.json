@@ -2413,5 +2413,9 @@
   "Capsule-style dashboard": "胶囊风格仪表盘",
   "Appearance": "外观",
   "Use the floating capsule layout — rounded floating sidebar, pill-shaped navigation, soft canvas. Turn this off to go back to the classic layout.": "使用悬浮胶囊布局——圆角悬浮侧边栏、药丸形导航、柔和画布。关闭此项即回到经典布局。",
-  "CreditDaddy group": "CreditDaddy 群"
+  "CreditDaddy group": "CreditDaddy 群",
+  "CodeBuddy Intl auto daily check-in": "CodeBuddy Intl 每日自动签到",
+  "Automatically check in CodeBuddy international accounts daily (retries all day until confirmed)": "每天自动为 CodeBuddy 国际版账号签到（全天重试，当日确认完成即停）",
+  "No CodeBuddy Intl connections to check in": "没有可签到的 CodeBuddy Intl 连接",
+  "CodeBuddy Intl auto-checks in daily (retries all day until confirmed)": "CodeBuddy Intl 每日自动签到（全天重试，当日确认完成即停）"
 }
