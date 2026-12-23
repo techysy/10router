@@ -327,9 +327,13 @@ export default function ProviderDetailPage() {
       const okCount = list.filter((r) => r.status === "checked-in").length;
       const alreadyCount = list.filter((r) => r.status === "already").length;
       const failedCount = list.filter((r) => r.status === "failed").length;
+      // The intl side reports what it claimed (CreditDaddy surfaces the same
+      // amount); the CN check-in endpoint doesn't return one.
+      const claimedCredits = list.reduce((acc, cur) => acc + (cur.claimedAmount || 0), 0);
+      const creditNote = claimedCredits > 0 ? `, +${claimedCredits} ${translate("Credits")}` : "";
       if (failedCount === 0) {
         notify.success(
-          `${translate("Check-in complete")}: ${okCount} ${translate("checked-in")}, ${alreadyCount} ${translate("already checked in")}`
+          `${translate("Check-in complete")}: ${okCount} ${translate("checked-in")}, ${alreadyCount} ${translate("already checked in")}${creditNote}`
         );
       } else {
         notify.error(

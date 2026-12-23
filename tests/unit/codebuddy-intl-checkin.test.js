@@ -20,6 +20,7 @@ import {
   mapIntlCheckinStatus,
   runCodebuddyIntlCheckinTick,
 } from "../../src/sse/services/codebuddyCheckin.js";
+import codebuddyIntl from "../../src/lib/oauth/providers/codebuddy-intl.js";
 
 // Build a fake unverified JWT whose payload carries the given claims.
 function makeToken(claims) {
@@ -173,6 +174,26 @@ describe("mapIntlCheckinStatus", () => {
     // 2xx carrying an unexpected code is not a confirmed claim.
     expect(mapIntlCheckinStatus({ httpStatus: 200, code: 9999 })).toBe("failed");
     expect(mapIntlCheckinStatus({})).toBe("failed");
+  });
+});
+
+describe("CodeBuddy Intl OAuth — the site domain is kept", () => {
+  // CreditDaddy keeps the domain the token response names (token.domain) and
+  // uses it to pick the API host. 10Router used to drop it, leaving the
+  // billing-meter host to be guessed from the token issuer alone.
+  it("keeps the domain the token response names", () => {
+    const mapped = codebuddyIntl.mapTokens({
+      access_token: "at",
+      refresh_token: "rt",
+      expires_in: 3600,
+      domain: "www.workbuddy.ai",
+    });
+    expect(mapped.providerSpecificData.domain).toBe("www.workbuddy.ai");
+  });
+
+  it("stores no domain when the response has none", () => {
+    const mapped = codebuddyIntl.mapTokens({ access_token: "at", refresh_token: "rt" });
+    expect(mapped.providerSpecificData.domain).toBeUndefined();
   });
 });
 

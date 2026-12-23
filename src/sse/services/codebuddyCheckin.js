@@ -682,9 +682,14 @@ async function checkinIntlIfNotDone(conn, deps) {
  * One intl tick: one check-in per active codebuddy-intl connection so the
  * day's free credits are claimed. Same memo/fail-open contract as the CN tick.
  *
+ * The order is CreditDaddy's: ask checkin-activity-status first (is it signed
+ * in today? is a campaign even running?), and only post the claim when there
+ * is something to claim. The manual trigger uses the same order — an account
+ * already signed in today is reported "already" without a claim request.
+ *
  * @param {{ loadConnections?: Function, refreshConnection?: Function,
  *           checkinConnection?: Function, memo?: Record<string, string> }} [deps]
- * @returns {Promise<Array<{id: string, name: string, status: string, error?: string}>>}
+ * @returns {Promise<Array<{id: string, name: string, status: string, claimedAmount?: number, error?: string}>>}
  */
 export async function runCodebuddyIntlCheckinTick(deps = {}) {
   const results = [];
@@ -714,8 +719,7 @@ export async function runCodebuddyIntlCheckinTick(deps = {}) {
 
   const memo = deps.memo || null;
   const today = dayKey();
-  const checkin =
-    deps.checkinConnection || (deps.skipIfCheckedToday ? checkinIntlIfNotDone : checkinIntlOne);
+  const checkin = deps.checkinConnection || checkinIntlIfNotDone;
 
   for (const conn of eligible) {
     try {
@@ -979,7 +983,7 @@ async function safeTick(how) {
     }
     if (settings.codeBuddyIntlCheckin === true) {
       const intlDone = await getIntlDoneMap();
-      await runCodebuddyIntlCheckinTick({ skipIfCheckedToday: true, memo: intlDone });
+      await runCodebuddyIntlCheckinTick({ memo: intlDone });
       await persistIntlDoneMap();
     } else {
       log.debug("CB_INTL_CHECKIN", `Scheduled ${how}: setting off, skipping`);
