@@ -1,6 +1,7 @@
 import crypto from "crypto";
 import { DefaultExecutor } from "./default.js";
 import { resolveSessionId } from "../utils/sessionManager.js";
+import { parseResetTimestamp } from "../utils/quotaResetTime.js";
 
 /**
  * CodeBuddyExecutor — talks to https://copilot.tencent.com/v2/chat/completions
@@ -162,16 +163,11 @@ export class CodeBuddyExecutor extends DefaultExecutor {
 // CodeBuddy 限流返回的业务错误码与消息特征（中英双语兜底，防上游改文案）
 const CODEBUDDY_FREQUENCY_LIMIT_CODE = 6004;
 const CODEBUDDY_FREQUENCY_LIMIT_PATTERN = /超出频率限制|frequency limit|限额/i;
-// 消息里的重置时间形如 "2026-09-28 14:30:00" 或 "... 2026-09-28 12:00:00 UTC+0"
-const CODEBUDDY_RESET_TIME_PATTERN = /(\d{4}-\d{2}-\d{2})\s+(\d{2}:\d{2}:\d{2})(?:\s*UTC\+?([0-9:]+))?/i;
-// CodeBuddy 服务在中国，消息未声明时区时按 UTC+8 解析
-const CODEBUDDY_RESET_DEFAULT_TZ = "+08:00";
-
-function normalizeCodeBuddyTzOffset(raw) {
-  const body = raw.startsWith("+") ? raw.slice(1) : raw;
-  const [hours, minutes] = body.split(":");
-  return `+${hours.padStart(2, "0")}:${minutes || "00"}`;
-}
+// 重置时间的时区解析统一走 utils/quotaResetTime.js（UTC / UTC+8 / UTC-5 /
+// 缺省 +08:00 一套规则，engine 的锁上限与 dashboard 文案共用同一份）。
+// 旧正则 `(?:\s*UTC\+?([0-9:]+))?` 有三个边：裸 "UTC" 被当成没写时区而回落
+// +08:00（差 8 小时）、"UTC-5" 的负号被吃掉后变 +05:00、以及 "UTC+8:00"
+// 仍能命中但归一化只产 "+" 号——这些边界都在共享解析器里按 ISO 偏移处理。
 
 /**
  * 解析 CodeBuddy 6004 频率限制错误，提取精确重置时间。
@@ -192,17 +188,9 @@ export function parseCodeBuddyFrequencyLimit(bodyText) {
     return null;
   }
 
-  let resetsAtMs = null;
-  const match = message.match(CODEBUDDY_RESET_TIME_PATTERN);
-  if (match) {
-    // 时区归一化为 ±HH:00："8"→"+08:00"、"8:00"→"+08:00"、"+0"→"+00:00"
-    // （不补零的 "+8:00" 不是合法 ISO 偏移，Date 会解析成 NaN）
-    const tz = match[3]
-      ? normalizeCodeBuddyTzOffset(match[3])
-      : CODEBUDDY_RESET_DEFAULT_TZ;
-    const resetAt = new Date(`${match[1]}T${match[2]}${tz}`);
-    if (!Number.isNaN(resetAt.getTime())) resetsAtMs = resetAt.getTime();
-  }
+  // 缺省时区（消息里没写 UTC±N）= CodeBuddy 所在的 UTC+8。
+  const clock = parseResetTimestamp(message);
+  const resetsAtMs = clock ? clock.epochMs : null;
 
   return {
     status: 429,

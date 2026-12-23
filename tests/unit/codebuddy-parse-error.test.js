@@ -81,3 +81,49 @@ describe("CodeBuddy parseError 6004 → resetsAtMs", () => {
     expect(parsed.resetsAtMs).toBeUndefined();
   });
 });
+
+// 时区解析边界（真实 2026-12-22 CodeBuddy INTL 429 文案）：
+//   "usage exceeds frequency limit, but don't worry, your usage will reset at
+//    2026-12-22 23:36:08 UTC+8, alternatively, you can switch to the other models…"
+// 旧正则 `(?:\s*UTC\+?([0-9:]+))?` 有三处边界：裸 "UTC" 当作没写时区而回落
+// +08:00、负偏移 "UTC-5" 的正号被吃掉变 +05:00、以及没补零的 "+8:00"。
+describe("CodeBuddy 重置时间时区解析边界", () => {
+  const msg = (tail) =>
+    `usage exceeds frequency limit, but don't worry, your usage will reset at ${tail}, alternatively, you can switch to the other models to continue using it.`;
+
+  it("真实 UTC+8 文案：解析为 +08:00 的墙钟", () => {
+    const parsed = parseCodeBuddyFrequencyLimit(
+      JSON.stringify({ code: 6004, msg: msg("2026-12-22 23:36:08 UTC+8") })
+    );
+    expect(parsed.status).toBe(429);
+    expect(parsed.resetsAtMs).toBe(new Date("2026-12-22T23:36:08+08:00").getTime());
+  });
+
+  it("裸 UTC 是 +00:00，不是回落 +08:00（差 8 小时）", () => {
+    const parsed = parseCodeBuddyFrequencyLimit(
+      JSON.stringify({ code: 6004, msg: msg("2026-12-22 23:36:08 UTC") })
+    );
+    expect(parsed.resetsAtMs).toBe(new Date("2026-12-22T23:36:08Z").getTime());
+  });
+
+  it("负偏移 UTC-5 保持负数（旧实现会变成 +05:00）", () => {
+    const parsed = parseCodeBuddyFrequencyLimit(
+      JSON.stringify({ code: 6004, msg: msg("2026-12-22 23:36:08 UTC-5") })
+    );
+    expect(parsed.resetsAtMs).toBe(new Date("2026-12-22T23:36:08-05:00").getTime());
+  });
+
+  it("UTC-05:30 冒号分钟负偏移也保持符号", () => {
+    const parsed = parseCodeBuddyFrequencyLimit(
+      JSON.stringify({ code: 6004, msg: msg("2026-12-22 23:36:08 UTC-05:30") })
+    );
+    expect(parsed.resetsAtMs).toBe(new Date("2026-12-22T23:36:08-05:30").getTime());
+  });
+
+  it("没有时区时仍默认 +08:00（既有 CN 6004 文案）", () => {
+    const parsed = parseCodeBuddyFrequencyLimit(
+      JSON.stringify({ code: 6004, msg: "超出频率限制，请于 2026-12-22 23:36:08 后重试" })
+    );
+    expect(parsed.resetsAtMs).toBe(new Date("2026-12-22T23:36:08+08:00").getTime());
+  });
+});

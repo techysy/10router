@@ -4,6 +4,7 @@ import { backfillCodexEmails } from "@/lib/oauth/providers";
 import { USAGE_SUPPORTED_PROVIDERS } from "@/shared/constants/providers";
 import { isUsageEligible } from "@/shared/utils/usageEligibility";
 import { quotaCountdownFromRaw } from "open-sse/utils/quotaTiming.js";
+import { MODEL_LOCK_PREFIX } from "open-sse/services/accountFallback.js";
 import { buildExternalConnectionRows, filterClaimedExternalRows, attachClaimRefreshUrls } from "@/lib/externalQuota";
 
 const SAFE_FIELDS = [
@@ -55,6 +56,14 @@ function sanitize(c) {
   if (c.external) return { ...c };
   const safe = {};
   for (const f of SAFE_FIELDS) if (c[f] !== undefined) safe[f] = c[f];
+  // Per-model cooldown timestamps (modelLock_<model> / modelLock___all) ride
+  // along: they are ISO timestamps, not credentials, and the quota wall's
+  // classifyConnectionCooldown() needs them to tell a partial lock (one model
+  // cooling, siblings serving) from a dead account. Stripping them made every
+  // 429 row look fully "active" on the wall while the detail row showed the lock.
+  for (const [key, value] of Object.entries(c)) {
+    if (key.startsWith(MODEL_LOCK_PREFIX) && value !== undefined) safe[key] = value;
+  }
   if (safe.name) safe.name = maskName(safe.name);
   if (c.providerSpecificData) {
     const psd = {};

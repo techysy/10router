@@ -223,6 +223,17 @@ export const ERROR_RULES = [
   // Clixad 托管在 Render，Render WAF 按请求内容回 403 HTML（路径穿越、; curl … | bash、
   // JNDI、反引号+curl -fL 等字样）。是这一次请求的内容问题，不是账号：cooldown 0，不锁账号、combo 立即穿透。
   { text: "web application firewall", cooldownMs: 0 },
+  // CodeBuddy INTL 转发 Google 模型的 429：Google 的原文 "usage exceeds frequency
+  // limit, but don't worry, your usage will reset at 2026-12-22 23:36:08 UTC+8,
+  // alternatively, you can switch to the other models…"。文案里没有 "rate limit"
+  // / "too many requests" / "quota exceeded" 任何一条，旧规则表里一条都命不中，
+  // 它会落进末尾 `{ status: 429, backoff: true }` 走 2s 起步的指数退避——锁几秒
+  // 到几分钟就到期，然后立刻再撞同一个 429（NAS 日志 46 次
+  // `locked … 1800s [429]` + 每 10 分钟一轮解/锁循环）。归到 backoff: true 后，
+  // 冷却走 backoffCooldown → extractQuotaResetMs 的「绝对重置墙钟」分支
+  // （24h 封顶），与 Google quotaResetDelay 同档。必须排在下面的通用 rate limit
+  // 规则之前。
+  { text: "usage exceeds frequency limit", backoff: true },
   { text: "rate limit",               backoff: true },
   { text: "too many requests",        backoff: true },
   { text: "quota exceeded",           backoff: true },

@@ -2,6 +2,7 @@ import { getProviderConnections, validateApiKey, updateProviderConnection, getSe
 import { resolveConnectionProxyConfig, pickProxyPoolId } from "@/lib/network/connectionProxy";
 import { formatRetryAfter, checkFallbackError, isModelLockActive, buildModelLockUpdate, getModelLockUntil, channelBlockRemainingMs, isNeedsReauthCooling, NEEDS_REAUTH_STATUS, MODEL_LOCK_ALL, MODEL_LOCK_PREFIX, extractQuotaResetMs } from "open-sse/services/accountFallback.js";
 import { MAX_RATE_LIMIT_COOLDOWN_MS, MAX_QUOTA_COOLDOWN_MS } from "open-sse/config/errorConfig.js";
+import { findResetClock } from "open-sse/utils/quotaResetTime.js";
 import { resolveProviderId, FREE_PROVIDERS } from "@/shared/constants/providers.js";
 import { getUsageForProvider } from "open-sse/services/usage.js";
 import { extractEarliestPackageExpiry, extractDisplayPackageExpiry } from "open-sse/services/usage/expiryExtractor.js";
@@ -1331,16 +1332,46 @@ function hasQuotaCapacity(quotas) {
   return measured.length > 0 && measured.every((v) => v > 0);
 }
 
+// CodeBuddy CN / INTL 的 usage.quotas 是月包/积分资源包余额——它证明的是
+// 「包还有钱」，不是「频率限流桶已放行」：上游 429 的窗口由服务端按模型
+// 独立计（CodeBuddy INTL 转发 Google 模型原文 "usage exceeds frequency
+// limit … your usage will reset at 2026-12-22 23:36:08 UTC+8"），包余额
+// 与它无关。NAS 实测：usage 每 10 分钟一轮刷新，每次都「有余额」→ 把
+// 20 分钟后的频率限流锁提前解掉 → 下一轮请求立刻再撞 429，全天 46 次
+// `locked … 1800s [429]` + 34 次 `released 1 429 lock(s)` 的误解锁循环。
+// 所以 CodeBuddy 的 429 锁只由两条放行路径释放：
+//   (a) 锁自然过期（activeLocks 里没有它，走 stale 清理）；
+//   (b) 上游自己说重置时间已过（lastError 里的 "will reset at …" 墙钟）。
+// 其余错误（402 欠费、403 风控、401 过期）的恢复不在此函数范围内——errorCode
+// 不是 429 就直接不进这段，不受影响。
+const CODEBUDDY_FREQUENCY_PROVIDERS = new Set(["codebuddy-cn", "codebuddy-intl"]);
+
+/**
+ * Whether the upstream reset clock recorded on `conn.lastError` is already
+ * past. CodeBuddy frequency-limit locks carry "usage will reset at 2026-12-22
+ * 23:36:08 UTC+8" in their message; once that moment has passed the bucket is
+ * free and the lock may be released ahead of its (capped) expiry.
+ */
+function isCodeBuddyResetClockPast(conn, now) {
+  const resetClock = findResetClock(conn?.lastError || "");
+  return resetClock !== null && resetClock.epochMs <= now;
+}
+
 /**
  * Whether the fresh usage read proves the limit behind this lock key is free.
  * Claude's model-specific weekly windows are matched by lock key; other
  * providers use their normal quota objects (Codex carries limitReached).
  */
-function isLockReleasedByUsage(provider, usage, lockKey) {
+function isLockReleasedByUsage(provider, usage, lockKey, conn = null, now = Date.now()) {
   if (provider === "codex") return usage.limitReached === false;
   if (provider === "claude") {
     const model = lockKey === MODEL_LOCK_ALL ? null : lockKey.slice(MODEL_LOCK_PREFIX.length);
     return isClaudeUsageAvailable(usage, model);
+  }
+  // CodeBuddy: the package balance says nothing about the frequency bucket —
+  // only an already-past upstream reset clock releases the lock early.
+  if (CODEBUDDY_FREQUENCY_PROVIDERS.has(provider)) {
+    return isCodeBuddyResetClockPast(conn, now);
   }
   return hasQuotaCapacity(usage.quotas);
 }
@@ -1355,14 +1386,20 @@ export async function releaseRateLimitFromUsage(connectionId, usage, readStarted
   const now = Date.now();
   const lockKeys = Object.keys(conn).filter((k) => k.startsWith(MODEL_LOCK_PREFIX) && conn[k]);
   const activeLocks = lockKeys.filter((k) => new Date(conn[k]).getTime() > now);
+  const isCodeBuddy = CODEBUDDY_FREQUENCY_PROVIDERS.has(conn.provider);
   let released;
   if (activeLocks.length) {
-    released = activeLocks.filter((k) => isLockReleasedByUsage(conn.provider, usage, k));
+    released = activeLocks.filter((k) => isLockReleasedByUsage(conn.provider, usage, k, conn, now));
     if (released.length === 0) return false;
   } else {
     // Locks already expired but the 429 status stayed: clear it only when the
-    // usage read actually proves capacity.
-    if (!isLockReleasedByUsage(conn.provider, usage, MODEL_LOCK_ALL)) return false;
+    // usage read actually proves capacity (CodeBuddy: only once the reset
+    // clock upstream named has passed).
+    if (isCodeBuddy) {
+      if (!isCodeBuddyResetClockPast(conn, now)) return false;
+    } else if (!isLockReleasedByUsage(conn.provider, usage, MODEL_LOCK_ALL, conn, now)) {
+      return false;
+    }
     released = [];
   }
 

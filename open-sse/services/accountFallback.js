@@ -1,4 +1,5 @@
 import { ERROR_RULES, BACKOFF_CONFIG, TRANSIENT_COOLDOWN_MS, CHANNEL_BLOCK_MS, CHANNEL_BLOCK_ESCALATE_WINDOW_MS, MAX_RATE_LIMIT_COOLDOWN_MS, MAX_QUOTA_COOLDOWN_MS, REALNAME_GATE_RE, REALNAME_HINT, REALNAME_HINT_GENERIC, ACCESS_POLICY_403_RE, ACCESS_POLICY_403_HINT, CODEBUDDY_ACCOUNT_BLOCK_CODE } from "../config/errorConfig.js";
+import { extractResetDelayMs } from "../utils/quotaResetTime.js";
 
 // 4xx statuses that DO describe the credential / the account's standing, so they
 // keep their cooldown rules. Everything else in 400–499 describes the request
@@ -70,9 +71,12 @@ export function googleDurationToSeconds(str) {
 
 /**
  * Extract the quota-window reset duration from an upstream error payload.
+ *
+ * @param {string} text
+ * @param {{ now?: number }} [options] - `now` is for tests (defaults to Date.now()).
  * @returns {number|null} milliseconds until the quota resets, or null
  */
-export function extractQuotaResetMs(text) {
+export function extractQuotaResetMs(text, options = {}) {
   const s = typeof text === "string" ? text : "";
   if (!s) return null;
   const delay = /"quotaResetDelay"\s*:\s*"([^"]+)"/.exec(s)
@@ -91,6 +95,14 @@ export function extractQuotaResetMs(text) {
       if (ms > 0) return ms;
     }
   }
+  // "…your usage will reset at 2026-12-22 23:36:08 UTC+8"（CodeBuddy INTL 转发
+  // Google 模型）/ "…请于 2026-09-28 14:30:00 后重试"（CodeBuddy CN 6004）：
+  // 上游直接给了重置墙钟，和 Google 的 quotaResetDelay 是同一类「真实窗口
+  // 时钟」——同样不能被 30min 的普通限流提示帽截断（否则锁一到期就立刻再撞
+  // 429，每 30 分钟一次的死循环）。UTC 裸写按 +00:00、UTC-5 按 -05:00。
+  // 必须排在 delay 之后：带 quotaResetDelay 的 payload 仍以它为准。
+  const clockMs = extractResetDelayMs(s, { now: options.now ?? Date.now() });
+  if (clockMs !== null) return clockMs;
   return null;
 }
 
