@@ -8,7 +8,8 @@
  * "Balance" so balanceExtractor claims it); each non-zero category wallet
  * (reward / daily / subscription / fuel_pack …) rides as a detailOnly row.
  * A daily sign-in STATUS row (checkinToday, dumate shape) is added when the
- * task list is readable.
+ * sign-in state is readable — the official check-in card first (asset-operation
+ * v2, the only path left since 2026-12-22), the legacy task list as fallback.
  *
  * Expiry buckets (2026-11-29, the "20,486 all green but 10,000 dies tonight"
  * report): the v2 wallets answer flattens every pool into per-CATEGORY numbers
@@ -23,23 +24,29 @@
  * isCreditBalance — that flag means "perpetual balance", and marking a
  * hard-expiry bucket with it silences the earliest-expiry badge forever.
  *
- * Sign-in status: the task row's `status` can lag the ledger (2026-11-29
+ * Sign-in status: the official check-in card (asset-operation v2) is the
+ * authoritative source since 2026-12-22 — its claim_status answers "已领今日"
+ * outright; the legacy task row's `status` can lag the ledger (2026-11-29
  * observed: ledger had paid +200/+300 at 01:06 while the row still read
- * incomplete). The card badge is driven by checkinToday on the status row; a
- * fresh CREDIT ledger entry (reason=daily_signin, occurred today) proves the
- * day is closed just as well, so it also sets checkinToday — never the
- * reverse (the ledger shows history, not the current moment; no entry ≠ not
- * signed in).
+ * incomplete) and the task endpoints now 404 on every domain. The card badge
+ * is driven by checkinToday on the status row; a fresh CREDIT ledger entry
+ * (description 每日签到, occurred today) proves the day is closed just as
+ * well, so it also sets checkinToday — never the reverse (the ledger shows
+ * history, not the current moment; no entry ≠ not signed in).
  *
  * "Unreadable" is never reported as zero — a failed read returns a message.
  */
 
 import {
   autoclawRegionFor,
+  autoclawLedgerSignedInToday,
+  autoclawCardReward,
+  autoclawCardSignedInToday,
   fetchAutoclawWallets,
   fetchAutoclawExpiringInstances,
   fetchAutoclawLedgers,
   fetchAutoclawTasks,
+  fetchAutoclawCheckinCard,
 } from "../../shared/autoclaw/client.js";
 import { AUTOCLAW_DAILY_SIGNIN_TASK } from "../../shared/autoclaw/constants.js";
 
@@ -159,17 +166,13 @@ function bucketRow(b) {
  * as "每日签到奖励" — a prefix match would double-fire on it). Booking day =
  * the +08:00 date on occurred_at (the upstream resets on Beijing midnight,
  * autoclawCheckin dayKey口径).
+ *
+ * 实现搬到了 shared/autoclaw/client.js（签到调度器也要用同一份口径），
+ * 这里保留导出名给既有用法方与测试。
  * @param {Array<{mutation_type, description, occurred_at}>} entries
  */
 export function ledgerSignedInToday(entries, nowMs = Date.now()) {
-  const today = new Date(nowMs + 8 * 3600_000).toISOString().slice(0, 10);
-  for (const e of Array.isArray(entries) ? entries : []) {
-    if (String(e?.mutation_type || "") !== "credit") continue;
-    if (String(e?.description || "").trim() !== "每日签到") continue;
-    const booked = /^(\d{4}-\d{2}-\d{2})/.exec(String(e?.occurred_at || ""));
-    if (booked && booked[1] === today) return true;
-  }
-  return false;
+  return autoclawLedgerSignedInToday(entries, nowMs);
 }
 
 /**
@@ -288,32 +291,49 @@ export async function getAutoclawUsage(provider, credentials = {}, proxyOptions 
   }
 
   let signin = null;
-  try {
-    const tasks = await fetchAutoclawTasks(accessToken, net);
-    const t = tasks.find((x) => x?.task_id === AUTOCLAW_DAILY_SIGNIN_TASK);
-    if (t) {
-      const done = String(t.status || "") === "completed";
-      const reward = num(t.reward_points) || 0;
-      signin = { done, reward };
-      // Status row, NOT an allowance: used/total 0/1 is what painted the
-      // card's "每日签到 0/1" red bar (and a done day read 1/1 and was hidden
-      // as depleted). dumate shape: zero-value row carrying checkinToday for
-      // the card-header badge, detailOnly + summarizesDetail so it lands in
-      // neither the pack pool nor the bucket breakdown.
-      const streak = /^已签到\s*(\d+)/.exec(String(t.status_description || ""));
-      quotas["每日签到"] = {
-        used: 0,
-        total: 0,
-        checkinToday: done,
-        ...(streak ? { streakDays: Number(streak[1]) } : {}),
-        isCreditBalance: false,
-        detailOnly: true,
-        summarizesDetail: true,
-      };
-    }
-  } catch { /* task list is optional decoration */ }
+  // 签到状态：官方 2026-12-22 起改成新版签到卡（asset-operation v2），旧
+  // task-list / task-complete 在三个域名全 404 —— 先读新卡，读不到才回旧任务面。
+  const card = await fetchAutoclawCheckinCard(accessToken, net);
+  if (card) {
+    const reward = autoclawCardReward(card);
+    signin = { done: autoclawCardSignedInToday(card), reward: reward.points };
+    // Status row, NOT an allowance: used/total 0/1 is what painted the
+    // card's "每日签到 0/1" red bar (and a done day read 1/1 and was hidden
+    // as depleted). dumate shape: zero-value row carrying checkinToday for
+    // the card-header badge, detailOnly + summarizesDetail so it lands in
+    // neither the pack pool nor the bucket breakdown.
+    quotas["每日签到"] = {
+      used: 0,
+      total: 0,
+      checkinToday: signin.done,
+      ...(reward.streak ? { streakDays: reward.streak } : {}),
+      isCreditBalance: false,
+      detailOnly: true,
+      summarizesDetail: true,
+    };
+  } else {
+    try {
+      const tasks = await fetchAutoclawTasks(accessToken, net);
+      const t = tasks.find((x) => x?.task_id === AUTOCLAW_DAILY_SIGNIN_TASK);
+      if (t) {
+        const done = String(t.status || "") === "completed";
+        const reward = num(t.reward_points) || 0;
+        signin = { done, reward };
+        const streak = /^已签到\s*(\d+)/.exec(String(t.status_description || ""));
+        quotas["每日签到"] = {
+          used: 0,
+          total: 0,
+          checkinToday: done,
+          ...(streak ? { streakDays: Number(streak[1]) } : {}),
+          isCreditBalance: false,
+          detailOnly: true,
+          summarizesDetail: true,
+        };
+      }
+    } catch { /* task list is optional decoration */ }
+  }
   if (signin && signin.done !== true) {
-    // The task row lags its own ledger (2026-11-29: +200/+300 booked at 01:06
+    // The status row lags its own ledger (2026-11-29: +200/+300 booked at 01:06
     // while the row still read incomplete). A fresh credit entry is proof the
     // day closed; the reverse never holds (history ≠ now), so this only ever
     // flips false → true.

@@ -161,6 +161,8 @@ describe("autoclaw getAutoclawUsage", () => {
           const json = (body) => ({ status: 200, text: async () => JSON.stringify(body), json: async () => body });
           if (u.includes("/wallets")) return json({ code: 0, data: wallets });
           if (u.includes("expiring-instances")) return json({ code: 0, data: expiring });
+          // 新版签到卡读不到（旧端点下线/本机没登录）→ 回旧任务面
+          if (u.includes("/asset-operation/api/v2/checkin/card")) return { status: 404, text: async () => "page not found", json: async () => { throw new Error("not json"); } };
           if (u.includes("autoclaw-task-list")) return json({ data: tasks });
           if (u.includes("ledgers_std")) return json({ code: 0, data: ledgers });
           throw new Error(`unexpected url ${u}`);
@@ -288,6 +290,7 @@ describe("autoclaw getAutoclawUsage", () => {
           const u = String(url);
           if (u.includes("expiring-instances")) return { status: 500, text: async () => "boom", json: async () => { throw new Error("boom"); } };
           if (u.includes("/wallets")) return { status: 200, text: async () => JSON.stringify({ code: 0, data: walletsWith() }), json: async () => ({ code: 0, data: walletsWith() }) };
+          if (u.includes("/asset-operation/api/v2/checkin/card")) return { status: 404, text: async () => "page not found", json: async () => { throw new Error("not json"); } };
           if (u.includes("autoclaw-task-list")) return { status: 200, text: async () => JSON.stringify({ data: [] }), json: async () => ({ data: [] }) };
           throw new Error(`unexpected url ${u}`);
         },

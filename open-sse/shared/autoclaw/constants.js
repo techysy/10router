@@ -36,8 +36,13 @@ export const AUTOCLAW_CN_SOURCE_ID = "agent";
 
 export const AUTOCLAW_GLOBAL_HOST = "https://autoglm-api.autoglm.ai";
 export const AUTOCLAW_CN_HOST = "https://autoglm-api.zhipuai.cn";
+// The managed acceleration host — the account plane's third domain (the CN
+// chat gateway rides the same host). CreditDaddy 2026-12-18: an intl-family
+// token is rejected by autoglm.ai (code 410000) but accepted here, so
+// account-plane reads must be able to fail over to it.
+export const AUTOCLAW_ACCEL_HOST = "https://autoglm-acceleration-api.zhipuai.cn";
 // CN chat rides the desktop "managed" gateway — a third host.
-export const AUTOCLAW_CN_CHAT_HOST = "https://autoglm-acceleration-api.zhipuai.cn";
+export const AUTOCLAW_CN_CHAT_HOST = AUTOCLAW_ACCEL_HOST;
 
 export const AUTOCLAW_CHAT_URL_INTL = `${AUTOCLAW_GLOBAL_HOST}/autoclaw-proxy/proxy/autoclaw/v1/chat/completions`;
 export const AUTOCLAW_CHAT_URL_CN = `${AUTOCLAW_CN_CHAT_HOST}/autoclaw-proxy/proxy/autoclaw/chat/completions`;
@@ -61,6 +66,12 @@ export const AUTOCLAW_PATHS = {
   pointsExpiring: `/agent-assetmgr/api/v1/points/expiring?biz_app_id=${AUTOCLAW_PRODUCT}`,
   pointsExpiringInstances: `/agent-assetmgr/api/v1/points/expiring-instances?biz_app_id=${AUTOCLAW_PRODUCT}`,
   ledgers: "/agent-assetmgr/api/v1/ledgers_std",
+  // 2026-12-22 (CreditDaddy 实测): 官方客户端已换成新版签到卡（VIP 横幅 + 连签
+  // 7 格），状态读 GET …/checkin/card、领取 POST …/checkin/claim；旧 task-list /
+  // task-complete 在三个域名全 404。新版是唯一可用路径，旧端点只在传输层失败时
+  // 兜底。
+  checkinCard: "/asset-operation/api/v2/checkin/card",
+  checkinClaim: "/asset-operation/api/v2/checkin/claim",
   // Task endpoints hang under /autoclaw-proxy/proxy/ as SIBLINGS of the chat
   // base (…/proxy/autoclaw/autoclaw-task-list is a 404).
   taskList: "/autoclaw-proxy/proxy/autoclaw-task-list",
@@ -70,6 +81,16 @@ export const AUTOCLAW_PATHS = {
 // Refresh: first hop /refresh; business code 400002 → second hop /agent-refresh.
 export const AUTOCLAW_REFRESH_FALLBACK_CODE = 400002;
 export const AUTOCLAW_DAILY_SIGNIN_TASK = "daily_signin";
+
+// 新版签到领取的业务码 → 可读原因（与官方客户端常量一致）。
+// 650304 = 今天已经领过（幂等命中，不是失败）；410000 = 这个域不认这枚 token。
+export const AUTOCLAW_CHECKIN_FAIL_CODES = {
+  650301: "not_eligible",
+  650302: "processing",
+  650303: "identity_unavailable",
+  650304: "already_claimed",
+  410000: "unauthenticated",
+};
 
 // Region identity (doc table "双供应商 / 双域"). The gateways do not
 // hard-check X-Channel today (AutoClaw2api saw "official" pass on both), but
@@ -207,6 +228,9 @@ export const AUTOCLAW_FOREIGN_IDENTITY_REPLACEMENT = "You are AutoClaw";
 export const AUTOCLAW_FOREIGN_IDENTITY_REPLACEMENTS = { "claude agent sdk": "AutoClaw" };
 
 export const AUTOCLAW_HTTP_TIMEOUT_MS = 20_000;
+// 签到面会按域名 failover（本域 → 加速域 → 另一域），单跳超时压到 12s，
+// 免得三跳全挂时把卡面渲染拖成 36s。
+export const AUTOCLAW_CHECKIN_TIMEOUT_MS = 12_000;
 // Access JWTs live ~24h; refresh ahead.
 export const AUTOCLAW_REFRESH_LEAD_MS = 10 * 60 * 1000;
 export const AUTOCLAW_FALLBACK_EXPIRES_IN_S = 5 * 3600;
