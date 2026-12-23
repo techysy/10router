@@ -24,6 +24,36 @@ const MAX_DISPLAY_ITEMS = 10;
 
 export const ANNOUNCEMENTS_CHANGED_EVENT = "10r-announcements-changed";
 
+const LEVEL_RANK = { critical: 0, warning: 1, promo: 2, feature: 3, info: 4 };
+
+const LEVEL_META = {
+  critical: {
+    labelKey: "Urgent",
+    accentBar: "border-l-red-500 dark:border-l-red-400",
+    badge: "bg-red-500/10 text-red-700 ring-1 ring-red-500/20 dark:bg-red-500/20 dark:text-red-300 dark:ring-red-400/30",
+  },
+  warning: {
+    labelKey: "Attention",
+    accentBar: "border-l-amber-500 dark:border-l-amber-400",
+    badge: "bg-amber-500/10 text-amber-800 ring-1 ring-amber-500/20 dark:bg-amber-500/20 dark:text-amber-300 dark:ring-amber-400/30",
+  },
+  promo: {
+    labelKey: "Promo",
+    accentBar: "border-l-emerald-500 dark:border-l-emerald-400",
+    badge: "bg-emerald-500/10 text-emerald-800 ring-1 ring-emerald-500/20 dark:bg-emerald-500/20 dark:text-emerald-300 dark:ring-emerald-400/30",
+  },
+  feature: {
+    labelKey: "New feature",
+    accentBar: "border-l-blue-500 dark:border-l-blue-400",
+    badge: "bg-blue-500/10 text-blue-700 ring-1 ring-blue-500/20 dark:bg-blue-500/20 dark:text-blue-300 dark:ring-blue-400/30",
+  },
+  info: {
+    labelKey: "Note",
+    accentBar: "border-l-slate-400 dark:border-l-slate-500",
+    badge: "bg-surface-2 text-text-muted ring-1 ring-border-subtle",
+  },
+};
+
 function readJson(key, fallback) {
   try {
     const raw = window.localStorage.getItem(key);
@@ -53,7 +83,7 @@ function markSeen(ids) {
   } catch { /* non-browser */ }
 }
 
-function normalizeFeed(raw) {
+export function normalizeFeed(raw) {
   const items = Array.isArray(raw?.items) ? raw.items : [];
   return items
     .filter((it) => it && typeof it.id === "string" && typeof it.title === "string")
@@ -71,14 +101,15 @@ function normalizeFeed(raw) {
       const t = Date.parse(it.date);
       return !t || Date.now() - t <= MAX_AGE_MS;
     })
-    // Display order is deterministic regardless of file order: colored levels
-    // first (critical > warning > promo), info last; newest date within a group.
+    // Display order: pin `critical` at the top, then sort everything else by
+    // newest date first (level rank breaks same-day ties).
     .sort((a, b) => {
-      const rank = { critical: 0, warning: 1, promo: 2, feature: 3, info: 4 };
-      const da = rank[a.level] ?? 3;
-      const db = rank[b.level] ?? 3;
-      if (da !== db) return da - db;
-      return (b.date || "").localeCompare(a.date || "");
+      const ca = a.level === "critical" ? 0 : 1;
+      const cb = b.level === "critical" ? 0 : 1;
+      if (ca !== cb) return ca - cb;
+      const dateCmp = (b.date || "").localeCompare(a.date || "");
+      if (dateCmp !== 0) return dateCmp;
+      return (LEVEL_RANK[a.level] ?? 4) - (LEVEL_RANK[b.level] ?? 4);
     });
 }
 
@@ -227,57 +258,69 @@ export default function AnnouncementsModal({ isOpen, onClose }) {
       // No max-width here on purpose — capping it (and centring with mx-auto)
       // just put dead space on both sides of the cards inside a dialog that is
       // already width-limited by Modal's `size="full"`.
-      <div className="grid w-full grid-cols-1 gap-2">
+      <div className="grid w-full grid-cols-1 gap-3">
         {stale && (
-          <p className="rounded-lg bg-amber-500/10 px-3 py-2 text-xs text-amber-600 dark:text-amber-400">
+          <p className="rounded-lg bg-amber-500/10 px-3 py-2 text-xs text-amber-700 dark:text-amber-300">
             {translate("Showing the last cached copy — the live feed is unreachable right now.")}
           </p>
         )}
         {hidden > 0 && (
-          <p className="rounded-lg bg-black/5 dark:bg-white/5 px-3 py-2 text-xs text-text-muted">
+          <p className="rounded-lg bg-surface-2 px-3 py-2 text-xs text-text-muted">
             {translate("Showing the latest 10 announcements — older entries are hidden.")}
           </p>
         )}
-        {shown.map((it) => (
-          <article
-            key={it.id}
-            className={cn(
-              "rounded-lg border p-2.5",
-              it.level === "critical"
-                ? "border-red-500/40 bg-red-500/10"
-                : it.level === "warning"
-                  ? "border-amber-500/40 bg-amber-500/10"
-                  : it.level === "promo"
-                    ? "border-green-500/40 bg-green-500/10"
-                    : it.level === "feature"
-                      ? "border-blue-500/40 bg-blue-500/10"
-                      : "border-black/10 dark:border-white/10 bg-surface/50"
-            )}
-          >
-            <div className="mb-1 flex items-start justify-between gap-2">
-              <h3 className="text-[13px] font-semibold leading-5 text-text-main">
-                {getCurrentLocale() === "en" && it.titleEn ? it.titleEn : it.title}
-              </h3>
-              {it.date && <time className="shrink-0 text-[10px] text-text-muted">{it.date}</time>}
-            </div>
-            {it.body && (
-              <p className="whitespace-pre-line text-xs leading-relaxed text-text-muted">
-                {getCurrentLocale() === "en" && it.bodyEn ? it.bodyEn : it.body}
-              </p>
-            )}
-            {it.link && (
-              <a
-                href={it.link}
-                target="_blank"
-                rel="noopener noreferrer"
-                className="mt-1.5 inline-flex items-center gap-1 text-[11px] font-medium text-primary hover:underline"
-              >
-                {translate("Learn more")}
-                <span className="material-symbols-outlined text-[14px]">open_in_new</span>
-              </a>
-            )}
-          </article>
-        ))}
+        {shown.map((it) => {
+          const meta = LEVEL_META[it.level] || LEVEL_META.info;
+          const isEn = getCurrentLocale() === "en";
+          const titleText = isEn && it.titleEn ? it.titleEn : it.title;
+          const bodyText = isEn && it.bodyEn ? it.bodyEn : it.body;
+          return (
+            <article
+              key={it.id}
+              className={cn(
+                "rounded-xl border border-border-subtle border-l-4 bg-surface px-4 py-3 shadow-sm transition-colors",
+                meta.accentBar
+              )}
+            >
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div className="flex min-w-0 flex-wrap items-center gap-2">
+                  <span
+                    className={cn(
+                      "inline-flex shrink-0 items-center rounded-full px-2 py-0.5 text-[11px] font-medium leading-4",
+                      meta.badge
+                    )}
+                  >
+                    {translate(meta.labelKey)}
+                  </span>
+                  <h3 className="text-sm font-semibold leading-5 text-text-main">
+                    {titleText}
+                  </h3>
+                </div>
+                {it.date && (
+                  <time className="shrink-0 text-xs tabular-nums text-text-muted">
+                    {it.date}
+                  </time>
+                )}
+              </div>
+              {bodyText && (
+                <p className="mt-2 whitespace-pre-line text-[13px] leading-6 text-text-main">
+                  {bodyText}
+                </p>
+              )}
+              {it.link && (
+                <a
+                  href={it.link}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="mt-2 inline-flex items-center gap-1 text-xs font-medium text-primary hover:underline"
+                >
+                  {translate("Learn more")}
+                  <span className="material-symbols-outlined text-[14px]">open_in_new</span>
+                </a>
+              )}
+            </article>
+          );
+        })}
       </div>
     );
   }, [loading, items, error, stale]);
