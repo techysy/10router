@@ -1,10 +1,16 @@
 // AutoClaw（智谱澳龙）每日签到 — 自动领取调度器（国际 + 国内两条线）。
 //
-// 签到 = 任务面 POST /autoclaw-proxy/proxy/autoclaw-task-complete
-// { task_id: "daily_signin" }（服务端幂等；文档里的 /userapi/v1/user-info
-// 实测 code:0 但不给分）。端点两域同路径同形状，按连接 token 的 JWT
-// source_id 选域（国内号打国内域）。移植自 AutoClaw2api handler/autoclaim.go
-// 与 opencode-autoclaw-auth 的 dailySignin。
+// 签到 = 新版签到卡 POST /asset-operation/api/v2/checkin/claim
+// { client_request_id: <uuid> }（服务端幂等）。官方 2026-12-22 起换成新版签到卡
+// （VIP 横幅 + 连签 7 格），状态读 GET …/checkin/card；旧任务面
+// POST /autoclaw-proxy/proxy/autoclaw-task-complete { task_id: "daily_signin" }
+// 在三个域名全 404，只在新版端点传输层失败时兜底。端点两域同路径同形状，按连接
+// token 的 JWT source_id 选域（国内号打国内域）。
+//
+// 一次签到的顺序：① 读卡（今天已领就如实报 already，不消耗当天资格）→
+// ② 台账兜底（今天已付过就不再消耗资格）→ ③ 打新版领取端点 →
+// ④ 只有传输层失败（端点下线 / 网络不通）才退到旧任务面；上游明确的业务失败
+// （如 650301 不满足条件）是真结果，不再打旧端点。
 //
 // Scheduler ticks every ~2h (+ jitter)，与 meooCheckin / qoderCheckin 同构：
 // 当日已闭环（claimed，或 already_completed）的账号 memoize，当天不再触发；
@@ -92,21 +98,61 @@ export function isEligibleAutoclawConnection(conn) {
 
 /**
  * Claim today's sign-in for one connection. Refreshes first when the access
- * token is due (the framework persists the rotated pair), then calls the
- * task endpoint on the token's own region.
+ * token is due (the framework persists the rotated pair), then walks the
+ * fallback chain on the token's own region:
+ *   ① 新版签到卡（今天已领 → already，不消耗资格）
+ *   ② 台账（今天已付过 → already）
+ *   ③ 新版领取端点
+ *   ④ 仅当 ③ 传输层失败 → 旧任务面
  */
 export async function claimAutoclawCheckin(conn, { proxyOptions = null, deps = {} } = {}) {
   const { checkAndRefreshToken } = deps.checkAndRefreshToken
     ? deps
     : await import("./tokenRefresh.js");
-  const { claimAutoclawDailySignin, autoclawRegionFor } = deps.claimAutoclawDailySignin
-    ? deps
-    : await import("open-sse/shared/autoclaw/client.js");
+  const mod = deps.client || (await import("open-sse/shared/autoclaw/client.js"));
+  const autoclawRegionFor = deps.autoclawRegionFor || mod.autoclawRegionFor;
+  const fetchAutoclawCheckinCard = deps.fetchAutoclawCheckinCard || mod.fetchAutoclawCheckinCard;
+  const fetchAutoclawLedgers = deps.fetchAutoclawLedgers || mod.fetchAutoclawLedgers;
+  const claimAutoclawCheckinCard = deps.claimAutoclawCheckinCard || mod.claimAutoclawCheckinCard;
+  const claimAutoclawDailySignin = deps.claimAutoclawDailySignin || mod.claimAutoclawDailySignin;
+  const autoclawCardSignedInToday = deps.autoclawCardSignedInToday || mod.autoclawCardSignedInToday;
+  const autoclawCardReward = deps.autoclawCardReward || mod.autoclawCardReward;
+  const autoclawLedgerSignedInToday = deps.autoclawLedgerSignedInToday || mod.autoclawLedgerSignedInToday;
+
   const creds = await checkAndRefreshToken(conn.provider, { ...conn, connectionId: conn.id });
   const token = creds?.accessToken;
   if (!token) return { claimed: false, already: false, points: 0, streak: 0, message: "无可用登录凭据" };
   const region = autoclawRegionFor(conn.provider, creds);
-  return claimAutoclawDailySignin(token, { region, proxyOptions });
+  const net = { region, proxyOptions };
+
+  // ① 新版签到卡：今天已领就如实报 already —— 不消耗当天资格
+  try {
+    const card = await fetchAutoclawCheckinCard(token, net);
+    if (card && autoclawCardSignedInToday(card)) {
+      const reward = autoclawCardReward(card);
+      return { claimed: false, already: true, points: reward.points, streak: reward.streak, message: "今日已签到" };
+    }
+  } catch { /* 卡面读不到就继续走领取端点 */ }
+
+  // ② 台账第二层：账上今天已经付过签到 → 同样不再消耗资格
+  try {
+    const ledgers = await fetchAutoclawLedgers(token, net);
+    if (autoclawLedgerSignedInToday(ledgers?.entries)) {
+      return { claimed: false, already: true, points: 0, streak: 0, message: "今日已签到" };
+    }
+  } catch { /* 台账兜底尽力而为 */ }
+
+  // ③ 新版领取端点（官方唯一可用路径）
+  const r = await claimAutoclawCheckinCard(token, net);
+  // ④ 只有传输层失败（端点下线 / 网络不通）才退到旧任务面；上游明确的业务失败
+  // （如 650301 不满足条件）是真结果，不能再打一次旧端点把它盖成 404 错误
+  if (!r.claimed && !r.already && r.transport) {
+    try {
+      const legacy = await claimAutoclawDailySignin(token, net);
+      if (legacy.claimed || legacy.already) return legacy;
+    } catch { /* 旧端点兜底失败不影响新端点的真实错误 */ }
+  }
+  return r;
 }
 
 /**

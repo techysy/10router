@@ -122,6 +122,28 @@ const PUBLIC_LITERAL_ALLOWLIST = [
   "Xiaohuanxiong auto daily points",
   "models",
   "providers",
+  // 以下为 upstream/main 在 v1.8.7 之后新增的公共文案 key（悬浮胶囊/实验性设置、CodeBuddy 国际站签到与频率限流提示）。
+  "Daily check-in / credit claim",
+  "Standalone switches",
+  "Independent switches that are not tied to a daily check-in",
+  "Auto-claim the SenseTime Raccoon daily points (no-CAPTCHA direct path only; accounts needing the slider CAPTCHA are marked for manual claim on the connection card)",
+  "Credentials",
+  "Campaign reward",
+  "Daily sign-in",
+  "the account checks in; the scheduler posts the sign-in endpoint",
+  "Granted daily, nothing to press",
+  "the provider grants the points on login or through a daily activity claim",
+  "{on} of {total} enabled",
+  "Frequency limit reached. Resets at {time}.",
+  "Frequency limit reached. Please try another model for now.",
+  "Capsule-style dashboard",
+  "Appearance",
+  "Use the floating capsule layout — rounded floating sidebar, pill-shaped navigation, soft canvas. Turn this off to go back to the classic layout.",
+  "CreditDaddy group",
+  "CodeBuddy Intl auto daily check-in",
+  "Automatically check in CodeBuddy international accounts daily (retries all day until confirmed)",
+  "No CodeBuddy Intl connections to check in",
+  "CodeBuddy Intl auto-checks in daily (retries all day until confirmed)",
 ];
 
 

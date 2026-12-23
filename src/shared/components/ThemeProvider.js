@@ -2,9 +2,11 @@
 
 import { useEffect } from "react";
 import useThemeStore from "@/store/themeStore";
+import useCapsuleStore from "@/store/capsuleStore";
 
 export function ThemeProvider({ children }) {
   const { initTheme } = useThemeStore();
+  const initCapsule = useCapsuleStore((s) => s.initCapsule);
 
   useEffect(() => {
     initTheme();
@@ -19,6 +21,14 @@ export function ThemeProvider({ children }) {
     mediaQuery.addEventListener("change", handleChange);
     return () => mediaQuery.removeEventListener("change", handleChange);
   }, [initTheme]);
+
+  // The capsule-style layout is a per-browser display preference (see
+  // src/store/capsuleStore.js). The pre-paint script in layout.js already set
+  // the class before first paint; this keeps the store and the DOM in sync when
+  // the user flips the switch on the Experimental page.
+  useEffect(() => {
+    initCapsule();
+  }, [initCapsule]);
 
   return <>{children}</>;
 }

@@ -144,7 +144,6 @@ desktop/dist2/
 # 根目录 patch/bundle 生成物（快照工作区常误提交），只忽略根层
 /*.patch
 /*.bundle
-<<<<<<< HEAD
 # 所有层级的 AI 快照/调试 patch（防止 AI 在子目录提交也泄漏）
 **/*.snapshot.patch
 **/*.debug.patch
@@ -167,8 +166,6 @@ desktop/dist2/
 # 所有层级的 git bundle（永远不应提交）
 **/*.bundle
 **/*.git.bundle
-=======
-# 根目录临时调试脚本（快照工作区常误提交）
-/.tmp-*
-/.tmpmod/
->>>>>>> origin/fix/model-tools-reachability
+
+# 本地 UI 验证用的隔离数据目录（dev server 的 DATA_DIR）
+.uicap-data/

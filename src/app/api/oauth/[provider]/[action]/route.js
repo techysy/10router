@@ -341,8 +341,9 @@ export async function POST(request, { params }) {
         const results = await claimAllQoderAccounts(provider);
         return NextResponse.json({ success: true, results });
       }
-      // AutoClaw（智谱澳龙）每日签到：任务面 daily_signin（幂等），按 token 的
-      // JWT source_id 选域。两条线各自只签自己卡下的连接；手动触发不跳过当日已签。
+      // AutoClaw（智谱澳龙）每日签到：新版签到卡 claim（幂等，旧任务面只在
+      // 传输层失败时兜底），按 token 的 JWT source_id 选域。两条线各自只签自己
+      // 卡下的连接；手动触发不跳过当日已签。
       if (provider === "autoclaw" || provider === "autoclaw-cn") {
         const { runAutoclawCheckinTick } = await import("@/sse/services/autoclawCheckin.js");
         const results = await runAutoclawCheckinTick({ provider, skipIfCheckedToday: false });

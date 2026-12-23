@@ -88,6 +88,17 @@ export default {
   // GLM-5.4 首次带「订阅优先」；Hy4 flash 限免窗口续到 12-31（CN 卡面仍亮
   // 「限时免费」0.00x，截止日按国际版 tooltip「Nov 16-Dec 31」取同款窗口）；
   // Step-5 卡面不再带 -Preview 后缀（id 未变，仍未经现网复核）。
+  // 2026-12-22（第七版，用户三张 WorkBuddy **国内版**客户端截图）：CN 卡面本轮
+  // 逐项核对，除下述两处新增外，倍率与徽章均与本表现值一致（Hy4 0.29 / Hy4 flash
+  // 限时免费 0.00 / DeepSeek-V4.1-Flash 0.11 / MiniMax-M4 0.35 / GLM-5.4·5.3·5.3-Flash
+  // 订阅优先 / GLM-5.2 夜间折扣 / Space-Bunny 0.08 / MiniMax-M3.1-Flash 0.08 /
+  // Kimi-K3.1-Pro 订阅优先 0.97 / Kimi-K3 1.62 / Kimi-K2.8-Preview 订阅优先 0.77 /
+  // DeepSeek-V4-Pro 夜间折扣 0.51 / Step-5 0.33 / Xiaomi MiMo-V2.6-Pro 0.13）：
+  //   · 新增 MiniMax-M4-Highspeed（0.7x、无徽章）：id 按同族写法记
+  //     `minimax-m4-highspeed`（⚠️ 未经现网复核——卡面只给显示名）；能力落
+  //     capabilities 的 `*minimax-m4*` 家族（1M / 262144 / vision+video）。
+  //   · 新增 Qwen4-Max（0.53x、无徽章）：id `qwen4-max`（⚠️ 未经现网复核）；
+  //     能力落 `*qwen*max*` 通配族（1M / 65536 / vision）。
   models: [
     { id: "auto", name: "Auto" },
     // ⚠️ 命名口径：客户端卡片上的「300K / 1M / 960K」（上下文窗口档位）与 High /
@@ -110,7 +121,9 @@ export default {
     // hy4-preview 同型）；窗口结束前需现网复核回填原价。
     // 2026-12-09：限免窗口续期到 12-31（卡面仍 0.00x +「限时免费」）。CN 截图未截到
     // 截止日文案，按国际版同日同款 tooltip「Nov 16-Dec 31」取同窗；到期后需回填原价。
-    { id: "hy4-flash", name: "Hy4 flash", rateMultiplier: 0, promoFreeUntil: "2027-01-01T00:00:00+08:00", promoFreeNote: "每日赠送免费额度（11月16日-12月31日）" },
+    // 2026-12-22：CN 卡面 tooltip 截到「12月1日-12月31日，每日赠送免费额度，订阅用户
+    // 享更高配额」——窗口起点由 11-16 前移到 12-01（终点仍 12-31），note 按新文案改写。
+    { id: "hy4-flash", name: "Hy4 flash", rateMultiplier: 0, promoFreeUntil: "2027-01-01T00:00:00+08:00", promoFreeNote: "12月1日-12月31日，每日赠送免费额度，订阅用户享更高配额" },
     // Hy3：卡片文案「7月6日-11月15日，每日赠送免费额度」——是**每日赠送额度**，
     // 用完后按 0.05x 计费，不是整段免费。故带 promoFreeUntil 让 badge 在窗口内
     // 显示 free，同时保留 0.05x 作为原价；promoFreeNote 把「每日赠送」这层
@@ -138,6 +151,15 @@ export default {
     // MiniMax-M4 行（1M/262144、图片+视频、minimax 思考形状被本 provider 的 openai
     // transport 覆盖）；CN 网关 product-config 的窗口未取到，待凭据恢复后校准。
     { id: "minimax-m4", name: "MiniMax-M4", rateMultiplier: 0.35 },
+    // MiniMax-M4-Highspeed（2026-12-22 第七版 CN 卡面新见）：0.7x、无徽章。
+    // id 按同族小写惯例记 `minimax-m4-highspeed`（⚠️ 未经现网复核——卡面只给显示名；
+    // 官方文档口径的型号写法是 `MiniMax-M4-Highspeed`，两者大小写不同，命中
+    // capabilities 的 `*minimax-m4*` 家族通配（1M / 262144 / vision+video）。
+    { id: "minimax-m4-highspeed", name: "MiniMax-M4-Highspeed", rateMultiplier: 0.7 },
+    // Qwen4-Max（2026-12-22 第七版 CN 卡面新见）：0.53x、无徽章。id 记 `qwen4-max`
+    // （⚠️ 未经现网复核）；能力落 capabilities 的 `*qwen*max*` 通配族
+    // （1M / 65536 / vision）。
+    { id: "qwen4-max", name: "Qwen4-Max", rateMultiplier: 0.53 },
     // 2026-10-08 现网探测：hy5-preview / glm-5.4 / kimi-k2.7-code / muse-spark-1.3
     // 回 11102。minimax-m2.7 当日曾按「返回 200 且回显自身 id」短窗收录，
     // 2026-10-10 撤下——从不在服务端公布列表、倍率从未公布、使用量近乎零。

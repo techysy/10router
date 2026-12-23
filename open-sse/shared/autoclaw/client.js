@@ -20,11 +20,14 @@ import {
   AUTOCLAW_PATHS,
   AUTOCLAW_REFRESH_FALLBACK_CODE,
   AUTOCLAW_DAILY_SIGNIN_TASK,
+  AUTOCLAW_ACCEL_HOST,
+  AUTOCLAW_CHECKIN_FAIL_CODES,
   AUTOCLAW_OAUTH_HOSTS,
   AUTOCLAW_OAUTH_TRUSTED_DOMAINS,
   AUTOCLAW_OAUTH_VENDORS,
   AUTOCLAW_BUSINESS_CODES,
   AUTOCLAW_HTTP_TIMEOUT_MS,
+  AUTOCLAW_CHECKIN_TIMEOUT_MS,
   AUTOCLAW_FALLBACK_EXPIRES_IN_S,
   AUTOCLAW_BANNER,
   AUTOCLAW_FORBIDDEN_FIELDS,
@@ -451,12 +454,12 @@ export async function refreshAutoclawCredentials(refreshToken, { region = null, 
 
 // ── Account plane: profile / wallets / daily sign-in ─────────────────────────
 
-async function autoclawGet(host, path, accessToken, { region, fetchImpl, proxyOptions } = {}) {
+async function autoclawGet(host, path, accessToken, { region, fetchImpl, proxyOptions, timeoutMs = AUTOCLAW_HTTP_TIMEOUT_MS } = {}) {
   const doFetch = fetchImpl || defaultFetch(proxyOptions);
   const res = await doFetch(`${host}${path}`, {
     method: "GET",
     headers: autoclawBizHeaders(region, accessToken),
-    signal: AbortSignal.timeout(AUTOCLAW_HTTP_TIMEOUT_MS),
+    signal: AbortSignal.timeout(timeoutMs),
   });
   if (res.status === 401 || res.status === 403) {
     throw new AutoclawApiError(`AutoClaw 登录已失效（HTTP ${res.status}）`, { status: res.status, signIn: "expired" });
@@ -551,9 +554,197 @@ export async function fetchAutoclawTasks(accessToken, { region = "intl", ...opts
   return Array.isArray(data) ? data : [];
 }
 
+// ── 新版签到卡（asset-operation v2）────────────────────────────────────────
+// 2026-12-22（CreditDaddy 实测）：官方客户端已换成新版签到卡（VIP 横幅 + 连签
+// 7 格），状态读 GET /asset-operation/api/v2/checkin/card、领取 POST
+// …/checkin/claim；旧 task-list / task-complete 在三个域名全 404。新版是官方
+// 唯一可用路径，旧任务面只在新端点传输层失败时兜底。
+
+// 「这个域不认这枚 token」的码：换域重试；其它业务码（余额、参数错）原样抛出。
+const CHECKIN_DEAD_CODES = new Set([410000, 400000, 631016]);
+
 /**
- * Daily sign-in (idempotent server-side). The task endpoint, not the
- * documented /userapi/v1/user-info claim, is the one that actually pays.
+ * 签到面的候选域名：本域优先，再退到托管加速域 / 另一域。
+ * CreditDaddy 2026-12-18 实测：同一枚 intl 家族 token 在 autoglm-api.autoglm.ai
+ * 被判 410000「用户未登录」，在加速域与 zhipuai.cn 都是 code 0 —— 签到面按固定
+ * 单域读会把国际版账号整片判死。
+ */
+export function autoclawCheckinHostOrder(region) {
+  const cfg = autoclawRegionConfig(region);
+  return region === "cn"
+    ? [...new Set([cfg.accountHost, AUTOCLAW_ACCEL_HOST, AUTOCLAW_REGIONS.intl.accountHost])]
+    : [...new Set([cfg.accountHost, AUTOCLAW_REGIONS.cn.accountHost, AUTOCLAW_ACCEL_HOST])];
+}
+
+/** 传输层失败 / 404 / 死登录 → 换下一个域重试；其它业务错就地停。 */
+function isCheckinHostDead(e) {
+  if (!e) return false;
+  if (!(e instanceof AutoclawApiError)) return true; // 网络 / 超时（非 API 错）
+  if (e.status === 404 || e.status === 401 || e.status === 403) return true;
+  return CHECKIN_DEAD_CODES.has(Number(e.code));
+}
+
+/** 签到面 GET（带换域 failover）。 */
+async function autoclawCheckinGet(path, accessToken, { region, fetchImpl, proxyOptions } = {}) {
+  let lastErr = null;
+  for (const host of autoclawCheckinHostOrder(region)) {
+    try {
+      return await autoclawGet(host, path, accessToken, { region, fetchImpl, proxyOptions, timeoutMs: AUTOCLAW_CHECKIN_TIMEOUT_MS });
+    } catch (e) {
+      lastErr = e;
+      if (!isCheckinHostDead(e)) break;
+    }
+  }
+  throw lastErr || new AutoclawApiError("AutoClaw 签到状态读取失败");
+}
+
+/**
+ * 新版签到卡（只读）。返回 null = 读不到 / 上游没开签到活动，调用方据此回退
+ * 旧任务面与台账。data 形状（真账号实测）：
+ *   { biz_date, card_visible, claim_status:'claimed'|'unclaimed', claimed_amount,
+ *     claimed_items:[{ reward_source, status, amount }], daily:{ amount, streak:{…} } }
+ */
+export async function fetchAutoclawCheckinCard(accessToken, { region = "intl", ...opts } = {}) {
+  try {
+    const data = await autoclawCheckinGet(AUTOCLAW_PATHS.checkinCard, accessToken, { region, ...opts });
+    if (!data || typeof data !== "object") return null;
+    // card_visible === false = 上游说这个账号没有签到活动（不是读失败）
+    if (data.card_visible === false) return null;
+    return data;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * 签到卡是否已领今日：上游 biz_date 必须等于北京业务日（上游按北京日界翻牌），
+ * 再看 claim_status / 当日奖励条目。只认「已完成」，无卡≠未签。
+ */
+export function autoclawCardSignedInToday(card, nowMs = Date.now()) {
+  const bizDate = String(card?.biz_date || "");
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(bizDate)) return false;
+  const today = new Date(nowMs + 8 * 3600_000).toISOString().slice(0, 10);
+  if (bizDate !== today) return false;
+  if (card?.claim_status === "claimed") return true;
+  return Array.isArray(card?.claimed_items)
+    && card.claimed_items.some((x) => x?.status === "granted" && x?.reward_source === "daily");
+}
+
+/** 签到卡的今日奖励积分 / 连签天数（读不到就 0 —— 别拿去覆盖已知值）。 */
+export function autoclawCardReward(card) {
+  const points = Number(card?.claimed_amount ?? card?.daily?.amount);
+  const streak = Number(card?.daily?.streak?.current_streak_days ?? card?.daily?.current_streak_days);
+  return {
+    points: Number.isFinite(points) ? points : 0,
+    streak: Number.isFinite(streak) ? streak : 0,
+  };
+}
+
+/** 新版签到领取的业务码 → 可读原因。 */
+export function autoclawCheckinFailReason(code) {
+  return AUTOCLAW_CHECKIN_FAIL_CODES[Number(code)] || "unavailable";
+}
+
+/**
+ * 新版签到领取（服务端幂等）。
+ * POST /asset-operation/api/v2/checkin/claim，body 只有客户端要求的
+ * client_request_id（UUID 幂等键）。
+ *
+ * ⚠ 真打一次就消耗当天资格：调用方应先用 fetchAutoclawCheckinCard 读状态。
+ * 返回 { claimed, already, points, streak, message, transport } —— transport=true
+ * 表示传输层失败（端点下线 / 网络不通），调用方据此回退旧任务面；上游明确的
+ * 业务失败（如 650301 不满足条件）是真结果，**不能**再打旧端点。
+ */
+export async function claimAutoclawCheckinCard(accessToken, { region = "intl", fetchImpl = null, proxyOptions = null } = {}) {
+  const doFetch = fetchImpl || defaultFetch(proxyOptions);
+  let lastTransport = null;
+  let lastAuth = null;
+  for (const host of autoclawCheckinHostOrder(region)) {
+    let res = null;
+    try {
+      res = await doFetch(`${host}${AUTOCLAW_PATHS.checkinClaim}`, {
+        method: "POST",
+        headers: { ...autoclawBizHeaders(region, accessToken), "X-Request-ID": crypto.randomUUID() },
+        body: JSON.stringify({ client_request_id: crypto.randomUUID() }),
+        signal: AbortSignal.timeout(AUTOCLAW_CHECKIN_TIMEOUT_MS),
+      });
+    } catch (e) {
+      lastTransport = `签到请求失败：${e?.message || e}`;
+      continue;
+    }
+    if (res.status === 401 || res.status === 403) {
+      lastAuth = new AutoclawApiError(`AutoClaw 登录已失效（HTTP ${res.status}）`, { status: res.status, signIn: "expired" });
+      continue;
+    }
+    const env = await res.json().catch(() => null);
+    if (!env || typeof env !== "object" || !Number.isSafeInteger(Number(env.code))) {
+      // 非 JSON（WAF 拦截页 / 端点下线的老 HTML）→ 换域；全都这样才算传输失败
+      lastTransport = `签到失败（HTTP ${res.status}）`;
+      continue;
+    }
+    const code = Number(env.code);
+    if (code === 0) {
+      const data = env?.data || {};
+      const result = data.result;
+      if (result !== "success" && result !== "partial_success") {
+        return { claimed: false, already: false, points: 0, streak: 0, message: String(env.msg || "签到失败") };
+      }
+      const items = Array.isArray(data.items) ? data.items : [];
+      // items[].replayed=true = 本次只是重放了旧奖励（幂等命中，今天已经领过）
+      const replayed = items.length > 0 && items.every((x) => x?.replayed === true);
+      const points = Number(data.claimed_amount) || 0;
+      let streak = 0;
+      try {
+        const card = await fetchAutoclawCheckinCard(accessToken, { region, fetchImpl, proxyOptions });
+        if (card) streak = autoclawCardReward(card).streak;
+      } catch { /* 连签天数读不到不影响签到结果 */ }
+      if (replayed) return { claimed: false, already: true, points, streak, message: "今日已签到" };
+      return {
+        claimed: true,
+        already: false,
+        points,
+        streak,
+        message: streak ? `已签到 +${points} 积分 · 连续 ${streak} 天` : `已签到 +${points} 积分`,
+      };
+    }
+    const reason = autoclawCheckinFailReason(code);
+    if (reason === "already_claimed") return { claimed: false, already: true, points: 0, streak: 0, message: "今日已签到" };
+    if (reason === "unauthenticated" || CHECKIN_DEAD_CODES.has(code)) {
+      // 这个域不认这枚 token（410000 等）→ 换下一个域；全都如此才判登录失效
+      lastAuth = new AutoclawApiError(`AutoClaw 登录已失效（上游 code ${code}）`, { code, status: res.status, signIn: "expired" });
+      continue;
+    }
+    return { claimed: false, already: false, points: 0, streak: 0, message: String(env.msg || reason || "签到失败") };
+  }
+  if (lastAuth) throw lastAuth;
+  return { claimed: false, already: false, points: 0, streak: 0, transport: true, message: lastTransport || "签到失败" };
+}
+
+/**
+ * 台账里今天（+08:00 日界）是否已付签到 —— 签到的第二层兜底证明。
+ * credit 行没有机器 reason（metadata.reason 只挂在 debit 行上），靠 description
+ * 精确等值「每日签到」判定；连签加成那笔是另一行「每日签到奖励」，宽松匹配会
+ * 把同一天两笔都算成签到。
+ * 已知口径差（CreditDaddy 2026-12-18 实测）：个别日子上游只入账「每日签到奖励」，
+ * 这一层判不出「今天已签」——不影响结果：新版卡的 claim_status 是权威口径，
+ * 台账只是兜底。
+ */
+const AUTOCLAW_SIGNIN_LEDGER_DESC = "每日签到";
+export function autoclawLedgerSignedInToday(entries, nowMs = Date.now()) {
+  const today = new Date(nowMs + 8 * 3600_000).toISOString().slice(0, 10);
+  for (const e of Array.isArray(entries) ? entries : []) {
+    if (String(e?.mutation_type || "") !== "credit") continue;
+    if (String(e?.description || "").trim() !== AUTOCLAW_SIGNIN_LEDGER_DESC) continue;
+    const booked = /^(\d{4}-\d{2}-\d{2})/.exec(String(e?.occurred_at || ""));
+    if (booked && booked[1] === today) return true;
+  }
+  return false;
+}
+
+/**
+ * 旧任务面签到（LEGACY 兜底）：官方已于 2026-12-22 切到新版签到卡，旧端点
+ * 在三个域名全 404 —— 只在新版端点传输层失败时兜底，见 claimAutoclawCheckinCard
+ * 的调用方。保留是因为老客户端 / 老账号可能还在这条面上。
  * Returns { claimed, already, points, streak, message }.
  */
 export async function claimAutoclawDailySignin(accessToken, { region = "intl", fetchImpl = null, proxyOptions = null } = {}) {

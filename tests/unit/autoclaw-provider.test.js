@@ -706,6 +706,9 @@ describe("AutoclawExecutor", () => {
 });
 
 describe("AutoClaw credits card + daily sign-in", () => {
+  // 北京业务日（上游按 +08:00 翻牌），签到卡 biz_date 必须等于它
+  const bjToday = () => new Date(Date.now() + 8 * 3600_000).toISOString().slice(0, 10);
+
   it("reports the wallet total, non-zero category wallets and the sign-in state", async () => {
     const fetchImpl = vi.fn(async (url) => {
       if (url.includes("/agent-assetmgr/api/v2/wallets")) {
@@ -716,6 +719,15 @@ describe("AutoClaw credits card + daily sign-in", () => {
             { public_wallet_type: "daily", balance: 400 },
             { public_wallet_type: "subscription", balance: 0 },
           ],
+        });
+      }
+      if (url.includes("/asset-operation/api/v2/checkin/card")) {
+        return envelope({
+          biz_date: bjToday(),
+          card_visible: true,
+          claim_status: "claimed",
+          claimed_amount: 200,
+          daily: { streak: { current_streak_days: 3 } },
         });
       }
       if (url.includes("autoclaw-task-list")) {
@@ -732,6 +744,28 @@ describe("AutoClaw credits card + daily sign-in", () => {
     expect(u.quotas["每日积分"].total).toBe(400);
     expect(u.quotas["订阅积分"]).toBeUndefined();
     expect(u.autoclaw.dailySignin).toEqual({ done: true, reward: 200 });
+    // 新版签到卡是权威口径：连签天数直接来自卡面（旧任务行要靠文案正则猜）
+    expect(u.quotas["每日签到"].checkinToday).toBe(true);
+    expect(u.quotas["每日签到"].streakDays).toBe(3);
+  });
+
+  it("falls back to the legacy task list when the new check-in card is unreadable", async () => {
+    const fetchImpl = vi.fn(async (url) => {
+      if (url.includes("/agent-assetmgr/api/v2/wallets")) {
+        return envelope({ total_balance: 1200, wallets: [] });
+      }
+      if (url.includes("/asset-operation/api/v2/checkin/card")) {
+        return rawResponse(404, "page not found");
+      }
+      if (url.includes("autoclaw-task-list")) {
+        return envelope([{ task_id: "daily_signin", status: "completed", reward_points: 200, status_description: "已签到 2 天" }]);
+      }
+      throw new Error(`unexpected ${url}`);
+    });
+    const { getAutoclawUsage } = await import("open-sse/services/usage/autoclaw.js");
+    const u = await getAutoclawUsage("autoclaw-cn", { accessToken: CN_ACCESS }, null, { fetchImpl });
+    expect(u.autoclaw.dailySignin).toEqual({ done: true, reward: 200 });
+    expect(u.quotas["每日签到"].streakDays).toBe(2);
   });
 
   it("never reports an unreadable wallet as zero", async () => {
@@ -742,21 +776,125 @@ describe("AutoClaw credits card + daily sign-in", () => {
     expect(u.message).toMatch(/登录已失效/);
   });
 
-  it("claims daily_signin on the token's region with a refreshed token", async () => {
-    const claim = vi.fn().mockResolvedValue({ claimed: true, already: false, points: 200, streak: 3, message: "已签到 +200" });
+  it("claims through the new check-in endpoint on the token's region", async () => {
+    const claimCard = vi.fn().mockResolvedValue({ claimed: true, already: false, points: 200, streak: 3, message: "已签到 +200" });
     const checkAndRefreshToken = vi.fn(async (_p, c) => ({ ...c, accessToken: CN_ACCESS }));
     const { claimAutoclawCheckin } = await import("../../src/sse/services/autoclawCheckin.js");
     const { autoclawRegionFor } = await import("open-sse/shared/autoclaw/client.js");
     const r = await claimAutoclawCheckin(
       { id: "c1", provider: "autoclaw", accessToken: "stale", refreshToken: CN_REFRESH },
-      { deps: { checkAndRefreshToken, claimAutoclawDailySignin: claim, autoclawRegionFor } },
+      {
+        deps: {
+          checkAndRefreshToken,
+          autoclawRegionFor,
+          claimAutoclawCheckinCard: claimCard,
+          fetchAutoclawCheckinCard: vi.fn().mockResolvedValue(null),
+          fetchAutoclawLedgers: vi.fn().mockResolvedValue({}),
+        },
+      },
     );
     expect(r.claimed).toBe(true);
     expect(checkAndRefreshToken).toHaveBeenCalledWith("autoclaw", expect.objectContaining({ connectionId: "c1" }));
-    expect(claim).toHaveBeenCalledWith(CN_ACCESS, expect.objectContaining({ region: "cn" }));
+    expect(claimCard).toHaveBeenCalledWith(CN_ACCESS, expect.objectContaining({ region: "cn" }));
   });
 
-  it("parses the task-complete response (claimed / already / failed)", async () => {
+  it("reports 'already' from the check-in card without spending the day", async () => {
+    const claimCard = vi.fn();
+    const checkAndRefreshToken = vi.fn(async (_p, c) => ({ ...c, accessToken: CN_ACCESS }));
+    const { claimAutoclawCheckin } = await import("../../src/sse/services/autoclawCheckin.js");
+    const { autoclawRegionFor } = await import("open-sse/shared/autoclaw/client.js");
+    const r = await claimAutoclawCheckin(
+      { id: "c2", provider: "autoclaw", accessToken: "stale", refreshToken: CN_REFRESH },
+      {
+        deps: {
+          checkAndRefreshToken,
+          autoclawRegionFor,
+          claimAutoclawCheckinCard: claimCard,
+          fetchAutoclawCheckinCard: vi.fn().mockResolvedValue({
+            biz_date: bjToday(),
+            claim_status: "claimed",
+            claimed_amount: 200,
+            daily: { streak: { current_streak_days: 5 } },
+          }),
+          fetchAutoclawLedgers: vi.fn().mockResolvedValue({}),
+        },
+      },
+    );
+    expect(r).toMatchObject({ claimed: false, already: true, points: 200, streak: 5 });
+    expect(claimCard).not.toHaveBeenCalled();
+  });
+
+  it("the ledger (second layer) also short-circuits the claim", async () => {
+    const claimCard = vi.fn();
+    const checkAndRefreshToken = vi.fn(async (_p, c) => ({ ...c, accessToken: CN_ACCESS }));
+    const { claimAutoclawCheckin } = await import("../../src/sse/services/autoclawCheckin.js");
+    const { autoclawRegionFor } = await import("open-sse/shared/autoclaw/client.js");
+    const r = await claimAutoclawCheckin(
+      { id: "c3", provider: "autoclaw", accessToken: "stale", refreshToken: CN_REFRESH },
+      {
+        deps: {
+          checkAndRefreshToken,
+          autoclawRegionFor,
+          claimAutoclawCheckinCard: claimCard,
+          fetchAutoclawCheckinCard: vi.fn().mockResolvedValue(null),
+          fetchAutoclawLedgers: vi.fn().mockResolvedValue({
+            entries: [{ mutation_type: "credit", description: "每日签到", occurred_at: `${bjToday()}T01:06:03+08:00` }],
+          }),
+        },
+      },
+    );
+    expect(r).toMatchObject({ claimed: false, already: true });
+    expect(claimCard).not.toHaveBeenCalled();
+  });
+
+  it("falls back to the legacy task endpoint only when the new one fails at transport level", async () => {
+    const claimCard = vi.fn().mockResolvedValue({ claimed: false, already: false, points: 0, streak: 0, transport: true, message: "签到失败（HTTP 404）" });
+    const legacy = vi.fn().mockResolvedValue({ claimed: true, already: false, points: 200, streak: 1, message: "已签到 +200" });
+    const checkAndRefreshToken = vi.fn(async (_p, c) => ({ ...c, accessToken: CN_ACCESS }));
+    const { claimAutoclawCheckin } = await import("../../src/sse/services/autoclawCheckin.js");
+    const { autoclawRegionFor } = await import("open-sse/shared/autoclaw/client.js");
+    const r = await claimAutoclawCheckin(
+      { id: "c4", provider: "autoclaw", accessToken: "stale", refreshToken: CN_REFRESH },
+      {
+        deps: {
+          checkAndRefreshToken,
+          autoclawRegionFor,
+          claimAutoclawCheckinCard: claimCard,
+          claimAutoclawDailySignin: legacy,
+          fetchAutoclawCheckinCard: vi.fn().mockResolvedValue(null),
+          fetchAutoclawLedgers: vi.fn().mockResolvedValue({}),
+        },
+      },
+    );
+    expect(r.claimed).toBe(true);
+    expect(legacy).toHaveBeenCalledWith(CN_ACCESS, expect.objectContaining({ region: "cn" }));
+  });
+
+  it("never re-tries the legacy endpoint after a real business failure", async () => {
+    const claimCard = vi.fn().mockResolvedValue({ claimed: false, already: false, points: 0, streak: 0, message: "不满足签到条件" });
+    const legacy = vi.fn();
+    const checkAndRefreshToken = vi.fn(async (_p, c) => ({ ...c, accessToken: CN_ACCESS }));
+    const { claimAutoclawCheckin } = await import("../../src/sse/services/autoclawCheckin.js");
+    const { autoclawRegionFor } = await import("open-sse/shared/autoclaw/client.js");
+    const r = await claimAutoclawCheckin(
+      { id: "c5", provider: "autoclaw", accessToken: "stale", refreshToken: CN_REFRESH },
+      {
+        deps: {
+          checkAndRefreshToken,
+          autoclawRegionFor,
+          claimAutoclawCheckinCard: claimCard,
+          claimAutoclawDailySignin: legacy,
+          fetchAutoclawCheckinCard: vi.fn().mockResolvedValue(null),
+          fetchAutoclawLedgers: vi.fn().mockResolvedValue({}),
+        },
+      },
+    );
+    expect(r.claimed).toBe(false);
+    expect(r.message).toBe("不满足签到条件");
+    expect(legacy).not.toHaveBeenCalled();
+  });
+
+  it("parses the legacy task-complete response (claimed / already)", async () => {
     const { claimAutoclawDailySignin } = await import("open-sse/shared/autoclaw/client.js");
     const ok = vi.fn().mockResolvedValue(envelope({ success: true, reward_points: 200, continuous_days: 2 }));
     const r1 = await claimAutoclawDailySignin(INTL_ACCESS, { region: "intl", fetchImpl: ok });
@@ -771,5 +909,102 @@ describe("AutoClaw credits card + daily sign-in", () => {
     const { dayKey } = await import("../../src/sse/services/autoclawCheckin.js");
     // 2026-11-24 17:00 UTC = 2026-11-25 01:00 Beijing
     expect(dayKey(Date.UTC(2026, 10, 24, 17, 0, 0))).toBe("2026-11-25");
+  });
+});
+
+describe("AutoClaw 新版签到卡（asset-operation v2）", () => {
+  // 上游按 +08:00 翻牌，签到卡的 biz_date 必须等于北京业务日
+  const bjToday = () => new Date(Date.now() + 8 * 3600_000).toISOString().slice(0, 10);
+
+  it("reads the check-in card from the asset-operation plane", async () => {
+    const { fetchAutoclawCheckinCard } = await import("open-sse/shared/autoclaw/client.js");
+    const fetchImpl = vi.fn(async () => envelope({ biz_date: bjToday(), card_visible: true, claim_status: "unclaimed", claimed_amount: 0 }));
+    const card = await fetchAutoclawCheckinCard(INTL_ACCESS, { region: "intl", fetchImpl });
+    expect(fetchImpl.mock.calls[0][0]).toBe(`${AUTOCLAW_GLOBAL_HOST}/asset-operation/api/v2/checkin/card`);
+    expect(card.claim_status).toBe("unclaimed");
+  });
+
+  it("fails over to the next domain when the home one does not know the token (410000)", async () => {
+    const { fetchAutoclawCheckinCard } = await import("open-sse/shared/autoclaw/client.js");
+    const fetchImpl = vi.fn(async (url) => {
+      if (url.startsWith(AUTOCLAW_GLOBAL_HOST)) return envelope({}, 410000, "用户未登录");
+      return envelope({ biz_date: bjToday(), card_visible: true, claim_status: "claimed", claimed_amount: 200 });
+    });
+    const card = await fetchAutoclawCheckinCard(INTL_ACCESS, { region: "intl", fetchImpl });
+    expect(card.claim_status).toBe("claimed");
+    expect(fetchImpl.mock.calls.length).toBeGreaterThan(1);
+  });
+
+  it("treats an invisible card as 'no check-in activity', not as a read failure", async () => {
+    const { fetchAutoclawCheckinCard } = await import("open-sse/shared/autoclaw/client.js");
+    const fetchImpl = vi.fn(async () => envelope({ biz_date: bjToday(), card_visible: false, claim_status: "unclaimed" }));
+    expect(await fetchAutoclawCheckinCard(INTL_ACCESS, { region: "intl", fetchImpl })).toBeNull();
+  });
+
+  it("counts today as signed only on the Beijing business day", async () => {
+    const { autoclawCardSignedInToday, autoclawCardReward } = await import("open-sse/shared/autoclaw/client.js");
+    const today = bjToday();
+    expect(autoclawCardSignedInToday({ biz_date: today, claim_status: "claimed" })).toBe(true);
+    expect(autoclawCardSignedInToday({ biz_date: today, claim_status: "unclaimed" })).toBe(false);
+    expect(autoclawCardSignedInToday({ biz_date: "2020-01-01", claim_status: "claimed" })).toBe(false);
+    expect(autoclawCardSignedInToday({ claim_status: "claimed" })).toBe(false);
+    expect(autoclawCardSignedInToday(null)).toBe(false);
+    // 当日奖励条目（reward_source=daily / status=granted）也算已领
+    expect(autoclawCardSignedInToday({
+      biz_date: today,
+      claim_status: "unclaimed",
+      claimed_items: [{ reward_source: "daily", status: "granted", amount: 200 }],
+    })).toBe(true);
+    expect(autoclawCardReward({ claimed_amount: 200, daily: { streak: { current_streak_days: 3 } } })).toEqual({ points: 200, streak: 3 });
+    expect(autoclawCardReward({})).toEqual({ points: 0, streak: 0 });
+  });
+
+  it("claims through the new endpoint with a UUID idempotency key", async () => {
+    const { claimAutoclawCheckinCard } = await import("open-sse/shared/autoclaw/client.js");
+    const fetchImpl = vi.fn(async (url) => {
+      if (url.endsWith("/checkin/claim")) {
+        return envelope({ result: "success", claimed_amount: 200, items: [{ replayed: false }] });
+      }
+      if (url.endsWith("/checkin/card")) {
+        return envelope({ biz_date: bjToday(), card_visible: true, claim_status: "claimed", claimed_amount: 200, daily: { streak: { current_streak_days: 4 } } });
+      }
+      throw new Error(`unexpected ${url}`);
+    });
+    const r = await claimAutoclawCheckinCard(INTL_ACCESS, { region: "intl", fetchImpl });
+    const call = fetchImpl.mock.calls.find((c) => c[0].endsWith("/checkin/claim"));
+    expect(call[0]).toBe(`${AUTOCLAW_GLOBAL_HOST}/asset-operation/api/v2/checkin/claim`);
+    const body = JSON.parse(call[1].body);
+    expect(Object.keys(body)).toEqual(["client_request_id"]);
+    expect(body.client_request_id).toMatch(/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/);
+    expect(r).toMatchObject({ claimed: true, points: 200, streak: 4 });
+  });
+
+  it("reads 650304 as 'already claimed' and a replayed item as idempotent", async () => {
+    const { claimAutoclawCheckinCard } = await import("open-sse/shared/autoclaw/client.js");
+    const done = vi.fn(async () => envelope({}, 650304, "今日已领取"));
+    expect((await claimAutoclawCheckinCard(INTL_ACCESS, { region: "intl", fetchImpl: done })).already).toBe(true);
+    const replay = vi.fn(async (url) => {
+      if (url.endsWith("/checkin/claim")) return envelope({ result: "success", claimed_amount: 200, items: [{ replayed: true }] });
+      return envelope({ biz_date: bjToday(), card_visible: true, claim_status: "claimed", claimed_amount: 200 });
+    });
+    const r = await claimAutoclawCheckinCard(INTL_ACCESS, { region: "intl", fetchImpl: replay });
+    expect(r).toMatchObject({ claimed: false, already: true });
+  });
+
+  it("keeps a business failure as the real result — never as a transport failure", async () => {
+    const { claimAutoclawCheckinCard } = await import("open-sse/shared/autoclaw/client.js");
+    const fetchImpl = vi.fn(async () => envelope({}, 650301, "不满足条件"));
+    const r = await claimAutoclawCheckinCard(INTL_ACCESS, { region: "intl", fetchImpl });
+    expect(r).toMatchObject({ claimed: false, already: false });
+    expect(r.transport).toBeUndefined();
+    expect(r.message).toBe("不满足条件");
+  });
+
+  it("reports a transport failure when every domain drops the endpoint", async () => {
+    const { claimAutoclawCheckinCard } = await import("open-sse/shared/autoclaw/client.js");
+    const fetchImpl = vi.fn(async () => rawResponse(404, "page not found"));
+    const r = await claimAutoclawCheckinCard(INTL_ACCESS, { region: "intl", fetchImpl });
+    expect(r.transport).toBe(true);
+    expect(r.claimed).toBe(false);
   });
 });

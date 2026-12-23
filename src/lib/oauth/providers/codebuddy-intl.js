@@ -57,6 +57,12 @@ const codebuddyIntl = {
           refresh_token: data.data.refreshToken || "",
           token_type: data.data.tokenType || "Bearer",
           expires_in: data.data.expiresIn,
+          // The token response names the site the account belongs to
+          // (www.codebuddy.ai vs www.workbuddy.ai — the same Keycloak realm
+          // serves both). Keep it: the billing-meter endpoints answer on that
+          // host, and the token issuer is not always the one to talk to.
+          // Same handling as CreditDaddy's apiHost() / token.domain.
+          domain: data.data.domain || "",
         },
       };
     }
@@ -67,7 +73,7 @@ const codebuddyIntl = {
     accessToken: tokens.access_token,
     refreshToken: tokens.refresh_token,
     expiresIn: tokens.expires_in || 86400,
-    providerSpecificData: {},
+    providerSpecificData: tokens.domain ? { domain: tokens.domain } : {},
   }),
 };
 

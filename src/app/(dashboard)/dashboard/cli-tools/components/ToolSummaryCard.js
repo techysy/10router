@@ -16,23 +16,54 @@ function getStatus(status, tool) {
 export default function ToolSummaryCard({ toolId, tool, status }) {
   const s = getStatus(status, tool);
   return (
-    <Link href={`/dashboard/cli-tools/${toolId}`} className="block">
-      <Card padding="sm" className="h-full overflow-hidden hover:border-primary/50 transition-colors cursor-pointer">
-        <div className="flex h-full flex-col gap-2">
-          <div className="flex items-center gap-3">
-            <div className="size-8 flex items-center justify-center shrink-0">
-              {tool.image ? (
-                <Image src={tool.image} alt={tool.name} width={32} height={32} className="size-8 object-contain rounded-lg" sizes="32px" onError={(e) => { e.target.style.display = "none"; }} loading="lazy" decoding="async" />
-              ) : tool.icon ? (
-                <span className="material-symbols-outlined text-[28px]" style={{ color: tool.color }}>{tool.icon}</span>
-              ) : null}
-            </div>
-            <div className="min-w-0 flex-1">
-              <h3 className="font-medium text-sm truncate">{tool.name}</h3>
-              <span className={`inline-block mt-1 px-1.5 py-0.5 text-[10px] font-medium rounded-full ${s.cls}`}>{s.label}</span>
-            </div>
-            <span className="material-symbols-outlined text-text-muted text-[18px] shrink-0">chevron_right</span>
+    <Link href={`/dashboard/cli-tools/${toolId}`} className="group block">
+      {/* Standalone rounded card: the icon sits in its own soft tile, the title
+          carries a small capsule badge, and a light chevron marks the row as
+          drill-down — the same vocabulary the reference layout uses. */}
+      <Card
+        padding="none"
+        className="h-full overflow-hidden transition-all duration-200 group-hover:-translate-y-0.5 group-hover:shadow-[var(--shadow-float)] group-hover:border-primary/40"
+      >
+        <div className="flex h-full items-center gap-3.5 p-4">
+          <div
+            className="shrink-0 flex items-center justify-center overflow-hidden"
+            style={{
+              width: "var(--tool-icon-size)",
+              height: "var(--tool-icon-size)",
+              borderRadius: "var(--tool-icon-radius)",
+              backgroundColor: "var(--tool-icon-bg)",
+            }}
+          >
+            {tool.image ? (
+              <Image
+                src={tool.image}
+                alt={tool.name}
+                width={44}
+                height={44}
+                className="object-contain"
+                style={{ width: "var(--tool-icon-img-size)", height: "var(--tool-icon-img-size)", borderRadius: "var(--tool-icon-img-radius)" }}
+                sizes="32px"
+                onError={(e) => { e.target.style.display = "none"; }}
+                loading="lazy"
+                decoding="async"
+              />
+            ) : tool.icon ? (
+              <span className="material-symbols-outlined text-[24px]" style={{ color: tool.color }}>
+                {tool.icon}
+              </span>
+            ) : null}
           </div>
+          <div className="min-w-0 flex-1">
+            <h3 className="font-medium text-sm truncate">{tool.name}</h3>
+            <span
+              className={`mt-1.5 inline-flex items-center rounded-full px-2 py-0.5 text-[10px] font-medium ${s.cls}`}
+            >
+              {s.label}
+            </span>
+          </div>
+          <span className="material-symbols-outlined text-text-muted/60 group-hover:text-primary group-hover:translate-x-0.5 transition-all text-[18px] shrink-0">
+            chevron_right
+          </span>
         </div>
       </Card>
     </Link>

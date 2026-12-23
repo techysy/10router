@@ -333,10 +333,23 @@ export default function Header({ onMenuClick, onDesktopMenuClick, showMenuButton
           </div>
         ) : title ? (
           <div>
-            <div className="flex items-center gap-2 min-w-0">
+            <div className="flex items-center gap-2.5 min-w-0">
               {icon && (
-                <span className="material-symbols-outlined text-primary text-xl lg:text-2xl shrink-0">
-                  {icon}
+                // The icon rides in a soft rounded tile so the page title reads
+                // as the same capsule family as the cards below it. The tile
+                // collapses to a bare glyph in the classic style.
+                <span
+                  className="flex items-center justify-center shrink-0"
+                  style={{
+                    width: "var(--title-icon-size)",
+                    height: "var(--title-icon-size)",
+                    borderRadius: "var(--title-icon-radius)",
+                    backgroundColor: "var(--title-icon-bg)",
+                  }}
+                >
+                  <span className="material-symbols-outlined text-primary text-xl lg:text-2xl">
+                    {icon}
+                  </span>
                 </span>
               )}
               <h1 className="text-base lg:text-2xl font-semibold tracking-tight truncate">

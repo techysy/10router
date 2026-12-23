@@ -332,3 +332,145 @@ describe("settings reorganisation", () => {
     }
   });
 });
+
+// The Experimental page was reorganised on 2026-12-22: it used to be one
+// narrow two-column stack with every switch in a single list, so the reader
+// had to guess whether a given toggle was a daily check-in or something else
+// (an activity compensation, a diagnostic). These guards pin the grouping and
+// the responsive grid, because both are layout-only regressions: the toggles
+// keep working while the page quietly goes back to one undifferentiated list.
+describe("experimental page layout", () => {
+  const src = read(EXPERIMENTAL);
+  // The check-in section, from its container-query wrapper to the next group.
+  const grid = src.slice(src.indexOf("@container"), src.indexOf('translate("Standalone switches")'));
+
+  it("splits the page into check-in / standalone / security groups", () => {
+    expect(src).toContain('translate("Daily check-in / credit claim")');
+    expect(src).toContain('translate("Standalone switches")');
+    // Security keeps its own card (exposure read-out); the component is
+    // mounted, not inlined into the client file.
+    expect(src).toContain("<SecurityCard settings={settings} patch={patch} />");
+    // The compensation claim is an activity reward, not a daily sign-in, so it
+    // belongs to the standalone group and must leave the check-in grid.
+    expect(grid).not.toContain("codeBuddyCompensation");
+    expect(src).toContain("codeBuddyCompensation:");
+  });
+
+  it("subdivides the check-ins by how the points arrive", () => {
+    // Ten check-in automations in one undifferentiated grid is a list, not a
+    // taxonomy. Two slices: the account signs in itself, vs the provider
+    // simply grants the points (Meoo's daily-login gift, Qoder's campaign
+    // credits, the Raccoon's daily claim — none of them has a sign-in button
+    // the user could press).
+    expect(src).toContain('translate("Daily sign-in")');
+    expect(src).toContain('translate("Granted daily, nothing to press")');
+    const signInSlice = src.slice(
+      src.indexOf('translate("Daily sign-in")'),
+      src.indexOf('translate("Granted daily, nothing to press")'),
+    );
+    const grantedSlice = src.slice(
+      src.indexOf('translate("Granted daily, nothing to press")'),
+      src.indexOf('translate("Standalone switches")'),
+    );
+    for (const key of [
+      "minimaxCheckin",
+      "traeCheckin",
+      "autoclawCheckin",
+      "lingxiCheckin",
+      "quworkCheckin",
+      "lobsteraiCheckin",
+      "codeBuddyCheckin",
+      "codeBuddyIntlCheckin",
+    ]) {
+      expect(signInSlice, key).toContain(key);
+      expect(grantedSlice, key).not.toContain(key);
+    }
+    for (const key of ["meooCheckin", "qoderCheckin", "xiaohuanxiongCheckin"]) {
+      expect(grantedSlice, key).toContain(key);
+      expect(signInSlice, key).not.toContain(key);
+    }
+  });
+
+  it("labels the standalone switches by what they are about", () => {
+    // A mixed list of three unrelated switches still needs to say what each
+    // one is: credentials, campaign reward, diagnostics.
+    for (const chip of ["Credentials", "Campaign reward", "Diagnostics"]) {
+      expect(src).toContain(`translate("${chip}")`);
+    }
+  });
+
+  it("shows a live enabled/total count per group", () => {
+    expect(src).toContain('translate("{on} of {total} enabled")');
+    // The count is computed here, so the runtime walker cannot re-translate it
+    // on a locale switch (it can only re-translate a literal it already
+    // holds). Without a locale tick the summary kept the old language's
+    // wording — the zh-CN count stuck around in a zh-TW UI.
+    expect(src).toContain("onLocaleChange");
+    expect(src).toMatch(/onLocaleChange\(\(\) => setLocaleTick/);
+    // The totals come from the key lists, not a literal — a card added later
+    // must not leave a stale total on screen.
+    expect(src).toContain("SIGN_IN_KEYS.length + GRANTED_KEYS.length");
+    expect(src).toContain("STANDALONE_KEYS.length");
+    expect(src).not.toMatch(/countSummary\([^)]*,\s*10\)/);
+  });
+
+  it("widens the page and reflows the check-in grid by container width", () => {
+    expect(src).toContain("max-w-6xl");
+    expect(src).not.toContain("max-w-2xl");
+    // Container query, not viewport: the dashboard sidebar eats ~300px, so a
+    // viewport breakpoint would show three cramped columns while the cards
+    // themselves are still narrow.
+    expect(src).toContain("@container");
+    expect(src).toContain("@min-[640px]:grid-cols-2");
+    expect(src).toContain("@min-[1020px]:grid-cols-3");
+    // The old viewport breakpoint must not come back on the grid.
+    expect(src).not.toContain("sm:grid-cols-2");
+  });
+
+  it("keeps the Import/Export footnote with the check-in group", () => {
+    expect(grid).toContain("Import / Export moved behind the check-in button");
+    // One copy only — it used to be duplicated on the card above.
+    expect(src.match(/Import \/ Export moved behind the check-in button/g)).toHaveLength(1);
+    // It fills the gap next to the last card instead of leaving a lone card
+    // on an otherwise empty row.
+    expect(grid).toContain("col-span-1 @min-[640px]:col-span-2");
+  });
+
+  it("keeps every check-in card on its own settings key", () => {
+    for (const key of [
+      "qoderCheckin",
+      "minimaxCheckin",
+      "traeCheckin",
+      "meooCheckin",
+      "autoclawCheckin",
+      "lingxiCheckin",
+      "quworkCheckin",
+      "xiaohuanxiongCheckin",
+      "lobsteraiCheckin",
+      "codeBuddyCheckin",
+      "codeBuddyIntlCheckin",
+    ]) {
+      expect(src, key).toMatch(new RegExp(`\\{\\s*${key}:`));
+    }
+  });
+
+  it("carries the new group wording in both Chinese dictionaries", () => {
+    for (const lang of ["zh-CN", "zh-TW"]) {
+      const dict = literal(lang);
+      expect(dict["Daily check-in / credit claim"]).toBeTruthy();
+      expect(dict["Standalone switches"]).toBeTruthy();
+      expect(dict["Independent switches that are not tied to a daily check-in"]).toBeTruthy();
+      // The sub-group labels and the enabled/total count.
+      expect(dict["Daily sign-in"]).toBeTruthy();
+      expect(dict["Granted daily, nothing to press"]).toBeTruthy();
+      expect(dict["{on} of {total} enabled"]).toBeTruthy();
+      expect(dict["Credentials"]).toBeTruthy();
+      expect(dict["Campaign reward"]).toBeTruthy();
+      // The SenseTime Raccoon card used to render its English description in
+      // a Chinese UI — the entry simply did not exist.
+      expect(
+        dict["Auto-claim the SenseTime Raccoon daily points (no-CAPTCHA direct path only; accounts needing the slider CAPTCHA are marked for manual claim on the connection card)"],
+      ).toBeTruthy();
+    }
+  });
+});

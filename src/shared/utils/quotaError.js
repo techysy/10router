@@ -1,6 +1,7 @@
 import { translate } from "@/i18n/runtime";
 import { REALNAME_GATE_RE } from "open-sse/config/errorConfig.js";
 import { extractRealnameVerificationUrl } from "./validationUrl.js";
+import { findResetClock, formatResetClock } from "open-sse/utils/quotaResetTime.js";
 
 /**
  * Friendly i18n translation for upstream quota-exhausted errors.
@@ -56,6 +57,18 @@ const SUBSCRIPTION_QUOTA_RE = /subscription_quota_exhausted|本周用量已满|�
 // 连接行那条 300px 的红字里，被 max-width 截断成半句。
 // 正则与文案的真相源在 open-sse/config/errorConfig.js（客户端提示共用同一份）。
 const REALNAME_TEMPLATE_KEY = "This account must complete real-name verification before StepFun will serve it. Complete it at {url}, then retry.";
+
+// CodeBuddy（INTL 转发 Google 模型转出的）频率限流 429：
+//   "usage exceeds frequency limit, but don't worry, your usage will reset at
+//    2026-12-22 23:36:08 UTC+8, alternatively, you can switch to the other
+//    models to continue using it."
+// 原文 200+ 字符，落到连接行那条 sm:max-w-[380px] truncate 的红字里只剩
+// "usage exceeds frequency limit, but don't worry, your usage …"——最关键
+// 的重置时间被 CSS 截掉，看不到。走模板后整句短到一屏放得下、时间被钉在
+// 句子里；时钟按时区换算到用户本地时（跨天带日期，见 formatResetClock）。
+const CODEBUDDY_RATE_LIMIT_RE = /usage exceeds frequency limit/i;
+const CODEBUDDY_RATE_LIMIT_TEMPLATE_KEY = "Frequency limit reached. Resets at {time}.";
+const CODEBUDDY_RATE_LIMIT_NO_TIME_TEMPLATE_KEY = "Frequency limit reached. Please try another model for now.";
 
 function fmtUnit(key, n) {
   // Falls back to the raw key ("{n}h" -> "3h") when the dictionary is missing.
@@ -175,6 +188,23 @@ export function translateQuotaError(errorText) {
     let msg = translate(REALNAME_TEMPLATE_KEY);
     msg = msg.replace("{url}", url || translate("the provider's console"));
     return msg;
+  }
+
+  // CodeBuddy frequency-limit wording ("usage exceeds frequency limit, …
+  // your usage will reset at 2026-12-22 23:36:08 UTC+8, alternatively…").
+  // Kept ahead of the Google branch: the wording carries "frequency limit",
+  // not "Individual quota reached"/RESOURCE_EXHAUSTED, and must render a
+  // short localized sentence with the reset clock (the raw text is too long
+  // for the row's 380px truncate span and the time would be cut off).
+  if (CODEBUDDY_RATE_LIMIT_RE.test(errorText)) {
+    const clock = findResetClock(errorText);
+    // A clock already in the past means the lock is about to lapse on its own
+    // (or has) — drop the time rather than print a dead one.
+    if (clock && clock.epochMs > Date.now()) {
+      return translate(CODEBUDDY_RATE_LIMIT_TEMPLATE_KEY)
+        .replace("{time}", formatResetClock(clock));
+    }
+    return translate(CODEBUDDY_RATE_LIMIT_NO_TIME_TEMPLATE_KEY);
   }
 
   // Google-style per-account quota exhausted (HTTP 429 RESOURCE_EXHAUSTED).

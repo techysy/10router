@@ -62,7 +62,7 @@ export default function Modal({
           "relative w-full bg-surface",
           "theme-card theme-modal",
           "border border-border-subtle",
-          "rounded-[14px] shadow-[var(--shadow-elev)]",
+          "rounded-[var(--radius-card)] shadow-[var(--shadow-elev)]",
           "fade-in",
           sizes[size],
           className
