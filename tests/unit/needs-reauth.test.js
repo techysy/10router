@@ -71,14 +71,16 @@ beforeEach(() => {
 
 describe("needs-reauth is two fields, not one (accountFallback primitives)", () => {
   it("buildNeedsReauthUpdate writes the sticky mark and a ~24h cooldown stamp", () => {
+    // 以固定基准时间避免测试执行耗时造成两次 Date.now() 之间的毫秒级抖动。
+    const before = Date.now();
     const out = buildNeedsReauthUpdate();
     expect(out.testStatus).toBe("needs-reauth");
     const until = Date.parse(out.needsReauthUntil);
     expect(Number.isFinite(until)).toBe(true);
     expect(NEEDS_REAUTH_COOLDOWN_MS).toBe(24 * 60 * 60 * 1000);
     // The stamp must be a real future window, not the mark's own timestamp.
-    expect(until - Date.now()).toBeGreaterThan(23 * 60 * 60 * 1000);
-    expect(until - Date.now()).toBeLessThanOrEqual(NEEDS_REAUTH_COOLDOWN_MS + 5_000);
+    expect(until - before).toBeGreaterThan(23 * 60 * 60 * 1000);
+    expect(until - before).toBeLessThanOrEqual(NEEDS_REAUTH_COOLDOWN_MS + 5_000);
   });
 
   it("isNeedsReauthCooling is true only while the window is live", () => {

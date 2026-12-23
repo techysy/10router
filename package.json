@@ -1,19 +1,22 @@
 {
   "name": "10router-app",
-  "version": "1.8.8",
+  "version": "1.8.8-optimizer",
   "description": "10Router web dashboard",
   "private": true,
   "engines": {
     "node": ">=20.18.1"
   },
   "scripts": {
-    "dev": "next dev --port 20127",
-    "dev:webpack": "next dev --webpack --port 20127",
+    "predev": "node scripts/clean-next.mjs",
+    "dev": "next dev --port 20128",
+    "predev:webpack": "node scripts/clean-next.mjs",
+    "dev:webpack": "next dev --webpack --port 20128",
     "build": "node --max-old-space-size=24576 node_modules/next/dist/bin/next build --webpack",
     "prebuild:fpk": "node scripts/sync-manifest-version.mjs",
     "postbuild": "node scripts/copy-standalone-assets.mjs",
     "postbuild:bun": "node scripts/copy-standalone-assets.mjs",
     "start": "node custom-server.js --port 20127",
+    "predev:bun": "node scripts/clean-next.mjs",
     "dev:bun": "bun --bun next dev --webpack --port 20127",
     "build:bun": "bun --bun next build --webpack",
     "start:bun": "bun ./.next/standalone/custom-server.js",
@@ -21,7 +24,12 @@
     "cli:pack": "npm --prefix cli run pack:cli",
     "cli:publish": "npm --prefix cli run publish:cli",
     "test-version": "node scripts/test-build-version.mjs",
-    "audit:release-notes": "node scripts/audit-release-notes.mjs"
+    "audit:release-notes": "node scripts/audit-release-notes.mjs",
+    "audit:routing": "node scripts/audit-routing-decisions.mjs",
+    "check:open-sse": "node scripts/check-open-sse-boundary.mjs",
+    "docs:archive": "node scripts/archive-doc-links.mjs",
+    "sweep:tmp": "node scripts/sweep-tmp.mjs",
+    "sweep:all": "node scripts/sweep-tmp.mjs --all --with-workspace"
   },
   "dependencies": {
     "@dnd-kit/core": "^6.3.1",

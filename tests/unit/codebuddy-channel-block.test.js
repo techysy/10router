@@ -266,6 +266,61 @@ describe("channel block vs. earliest-expiry quota refresh", () => {
   });
 });
 
+// ─── 评审 P1-1：burst 只保留一本账（供应商 8–15s 短冷却） ─────────────────────
+describe("burst protection collapses onto the provider cooldown ledger", () => {
+  it("HTTP 429 burst cools the provider 8–15s instead of opening a channel block", async () => {
+    const { markAccountUnavailable } = await import("../../src/sse/services/auth.js");
+    const { listProviderRateLimits, clearProviderRateLimit } = await import("../../open-sse/services/modelRateLimitCooldown.js");
+    clearProviderRateLimit("all");
+
+    const res = await markAccountUnavailable(
+      "cb-1",
+      429,
+      "RequestBurstTooFast: System protection triggered",
+      "codebuddy-cn",
+      "glm-5.3-flash",
+    );
+
+    // 快速失败、不轮换 sibling，但走的是供应商冷却账本而不是 channelBlock。
+    expect(res.shouldFallback).toBe(true);
+    expect(res.channelScope).toBe(false);
+    expect(res.providerCooling).toBe(true);
+    // 8–15s 档：与 errorRouter 的 burst_rate_limit 参数一致。
+    expect(res.cooldownMs).toBeGreaterThanOrEqual(8000);
+    expect(res.cooldownMs).toBeLessThanOrEqual(15000);
+
+    // 同一本账里确有该供应商的记录（流内 200 burst 写的就是这条）。
+    const record = listProviderRateLimits().find((item) => item.provider === "codebuddy-cn");
+    expect(record).toBeTruthy();
+    expect(record.remainingMs).toBeGreaterThan(0);
+    expect(record.remainingMs).toBeLessThanOrEqual(15000);
+
+    // 账号本身不被锁：burst 不是这个账号的额度/故障。
+    const writes = dbMocks.updateProviderConnection.mock.calls.at(-1);
+    expect(writes[0]).toBe("cb-1");
+    expect(Object.keys(writes[1]).some((k) => k.startsWith("modelLock_"))).toBe(false);
+    expect(writes[1]).not.toHaveProperty("testStatus");
+
+    clearProviderRateLimit("all");
+  });
+
+  it("a plain 429 still walks accounts (no over-reach)", async () => {
+    const { markAccountUnavailable } = await import("../../src/sse/services/auth.js");
+
+    const res = await markAccountUnavailable(
+      "cb-1",
+      429,
+      "Too Many Requests",
+      "codebuddy-cn",
+      "glm-5.3-flash",
+    );
+
+    expect(Boolean(res.providerCooling)).toBe(false);
+    const writes = dbMocks.updateProviderConnection.mock.calls.at(-1);
+    expect(Object.keys(writes[1]).some((k) => k.startsWith("modelLock_"))).toBe(true);
+  });
+});
+
 // ─── friendly hint on channel-block responses ─────────────────────────────────
 describe("withChannelScopeHint — clients must be told WHAT TO DO, not just 'Bad Request'", () => {
   it("appends the hint after the original message", () => {

@@ -95,6 +95,31 @@ describe("GET /api/providers credential stripping", () => {
     expect(dump).not.toContain("api-key-secret-000");
     expect(dump).not.toContain(PASS_TOKEN);
   });
+
+  it("strips legacy teleagent token fields unconditionally", async () => {
+    // 残留 teleagent 连接可能带三类旧凭据字段，按字段名无条件剥离。
+    await connectionsRepo.createProviderConnection({
+      provider: "xiaomi-mimo",
+      name: "MiMo legacy tokens",
+      accessToken: REAL_KEY,
+      providerSpecificData: {
+        portalToken: "REDACTED_TEST_SECRET",
+        operToken: "REDACTED_TEST_SECRET",
+        gatewayApiKey: "REDACTED_TEST_SECRET",
+        mimoUserId: "777",
+      },
+    });
+
+    const conns = await listConnections();
+    const conn = conns.find((c) => c.name === "MiMo legacy tokens");
+    expect(conn).toBeTruthy();
+    // 三个旧凭据字段都不应回显。
+    expect(conn.providerSpecificData?.portalToken).toBeUndefined();
+    expect(conn.providerSpecificData?.operToken).toBeUndefined();
+    expect(conn.providerSpecificData?.gatewayApiKey).toBeUndefined();
+    // 其他非敏感字段仍正常返回。
+    expect(conn.providerSpecificData?.mimoUserId).toBe("777");
+  });
 });
 
 describe("GET/PUT /api/providers/[id] credential stripping", () => {
@@ -193,5 +218,98 @@ describe("GET/PUT /api/providers/[id] credential stripping", () => {
     const stored = await connectionsRepo.getProviderConnectionById(id);
     expect(stored.providerSpecificData?.mimoPassToken).toBe(PASS_TOKEN);
     expect(stored.isActive).toBe(false);
+  });
+
+  it("single GET strips legacy teleagent token fields unconditionally", async () => {
+    // 单条查询路由与列表路由保持同样的字段剥离。
+    await connectionsRepo.createProviderConnection({
+      provider: "xiaomi-mimo",
+      name: "MiMo single legacy tokens",
+      providerSpecificData: {
+        portalToken: "REDACTED_TEST_SECRET",
+        operToken: "REDACTED_TEST_SECRET",
+        gatewayApiKey: "REDACTED_TEST_SECRET",
+      },
+    });
+    const id = await idByName("MiMo single legacy tokens");
+    const res = await getById(null, routeParams(id));
+    expect(res.status).toBe(200);
+    const { connection } = await res.json();
+    // 三个旧凭据字段都不应回显。
+    expect(connection.providerSpecificData?.portalToken).toBeUndefined();
+    expect(connection.providerSpecificData?.operToken).toBeUndefined();
+    expect(connection.providerSpecificData?.gatewayApiKey).toBeUndefined();
+  });
+});
+
+// TeleAgent 供应商整体移除后，历史备份/未跑 017 的库里仍可能残留
+// portalToken / operToken / gatewayApiKey。这两个路由必须在读路径无条件
+// 剥离，不能假设迁移一定成功。
+describe("removed TeleAgent portal secrets are stripped unconditionally", () => {
+  const PORTAL = "portal-token-secret";
+  const OPER = "oper-token-secret";
+  const GATEWAY = "gateway-api-key-secret";
+  const residual = () => ({
+    portalToken: PORTAL,
+    operToken: OPER,
+    gatewayApiKey: GATEWAY,
+    nodeName: "kept-field",
+  });
+
+  it("list route strips all three secrets but keeps other specific data", async () => {
+    await connectionsRepo.createProviderConnection({
+      provider: "openai",
+      name: "residual portal list",
+      authType: "apikey",
+      apiKey: "REDACTED_TEST_SECRET",
+      providerSpecificData: residual(),
+    });
+
+    const conns = await listConnections();
+    const conn = conns.find((c) => c.name === "residual portal list");
+    expect(conn).toBeTruthy();
+    expect(conn.providerSpecificData?.portalToken).toBeUndefined();
+    expect(conn.providerSpecificData?.operToken).toBeUndefined();
+    expect(conn.providerSpecificData?.gatewayApiKey).toBeUndefined();
+    expect(conn.providerSpecificData?.nodeName).toBe("kept-field");
+    const dump = JSON.stringify(conn);
+    expect(dump).not.toContain(PORTAL);
+    expect(dump).not.toContain(OPER);
+    expect(dump).not.toContain(GATEWAY);
+
+    // Response-only redaction: the stored row keeps the bytes, so the next
+    // PUT roundtrip cannot wipe them by accident.
+    const stored = (await connectionsRepo.getProviderConnections()).find(
+      (c) => c.name === "residual portal list",
+    );
+    expect(stored.providerSpecificData?.portalToken).toBe(PORTAL);
+    expect(stored.providerSpecificData?.operToken).toBe(OPER);
+    expect(stored.providerSpecificData?.gatewayApiKey).toBe(GATEWAY);
+  });
+
+  it("single-connection route strips all three secrets", async () => {
+    await connectionsRepo.createProviderConnection({
+      provider: "openai",
+      name: "residual portal single",
+      authType: "apikey",
+      apiKey: "REDACTED_TEST_SECRET",
+      providerSpecificData: residual(),
+    });
+    const row = (await connectionsRepo.getProviderConnections()).find(
+      (c) => c.name === "residual portal single",
+    );
+    expect(row).toBeTruthy();
+
+    const res = await getById(null, { params: Promise.resolve({ id: row.id }) });
+    expect(res.status).toBe(200);
+    const { connection } = await res.json();
+    expect(connection.providerSpecificData?.portalToken).toBeUndefined();
+    expect(connection.providerSpecificData?.operToken).toBeUndefined();
+    expect(connection.providerSpecificData?.gatewayApiKey).toBeUndefined();
+    expect(connection.providerSpecificData?.nodeName).toBe("kept-field");
+    const dump = JSON.stringify(connection);
+    expect(dump).not.toContain(PORTAL);
+    expect(dump).not.toContain(OPER);
+    expect(dump).not.toContain(GATEWAY);
   });
 });

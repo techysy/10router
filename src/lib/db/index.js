@@ -1,6 +1,8 @@
 // Public API barrel — all DB functions
 import { getAdapter } from "./driver.js";
 import { stringifyJson, parseJson } from "./helpers/jsonCol.js";
+import { purgeTeleaiData } from "./migrations/018-remove-teleai-data.js";
+import { purgeRemovedProviderData } from "./migrations/017-remove-teleagent-data.js";
 import {
   encryptConnectionData,
   decryptConnectionData,
@@ -82,6 +84,32 @@ export {
   saveRequestDetail, getRequestDetails, getRequestDetailById, getDistinctProviders,
 } from "./repos/requestDetailsRepo.js";
 
+// Auto optimizer runs, reversible actions and capability assessments
+export {
+  createOptimizerRun, updateOptimizerRun, getOptimizerRunById, listOptimizerRuns,
+  deleteOptimizerRun, clearOptimizerRuns, pruneOptimizerRuns,
+  createOptimizerAction, getOptimizerActionById, getOptimizerActionByIdempotencyKey,
+  updateOptimizerAction, listOptimizerActions, listActiveOptimizerActions, listOptimizerUserOverrides, expireOptimizerActions,
+  createOptimizerAssessment, getOptimizerAssessmentById, listOptimizerAssessments,
+  getLatestOptimizerAssessments, getOptimizerUsageMetadata, clearOptimizerAssessments,
+} from "./repos/optimizerRepo.js";
+
+// Optimizer routing decision ledger (persisted for offline evaluation)
+export {
+  insertRoutingDecision, listRoutingDecisions, summarizeRoutingDecisions,
+  pruneRoutingDecisions, countRoutingDecisions,
+} from "./repos/routingDecisionsRepo.js";
+
+// Optimizer settings normalization helpers
+export {
+  DEFAULT_AUTO_OPTIMIZER, normalizeAutoOptimizer,
+} from "./repos/settingsRepo.js";
+
+// Optimizer rule engine: unknown signature audit
+export {
+  upsertUnknownSignature, getUnknownSignature, listUnknownSignatures,
+} from "./repos/unknownSignaturesRepo.js";
+
 // Export/import full DB
 //
 // These two bypass connectionsRepo on purpose (they move whole tables), which
@@ -125,6 +153,53 @@ export async function exportDb() {
     customModels: [],
     mitmAlias: {},
     pricing: {},
+    // 优化记录只含结构化摘要、快照和评估证据，可随配置一起备份。
+    optimizerRuns: db.all(`SELECT * FROM optimizerRuns`).map((r) => ({
+      ...r,
+      stats: parseJson(r.stats, null),
+      suggestions: parseJson(r.suggestions, null),
+      cleanup: parseJson(r.cleanup, null),
+      degradation: parseJson(r.degradation, null),
+    })),
+    optimizerActions: db.all(`SELECT * FROM optimizerActions`).map((r) => ({
+      ...r,
+      evidence: parseJson(r.evidence, null),
+      beforeSnapshot: parseJson(r.beforeSnapshot, null),
+      afterSnapshot: parseJson(r.afterSnapshot, null),
+      undoResult: parseJson(r.undoResult, null),
+      matchJson: parseJson(r.matchJson, null),
+      compiledJson: parseJson(r.compiledJson, null),
+      extractJson: parseJson(r.extractJson, null),
+      decayJson: parseJson(r.decayJson, null),
+      evidenceJson: parseJson(r.evidenceJson, null),
+    })),
+    optimizerAssessments: db.all(`SELECT * FROM optimizerAssessments`).map((r) => ({
+      ...r,
+      evidence: parseJson(r.evidence, null),
+    })),
+    // 规则引擎六张新表：表为空时导出空数组，恢复逻辑据此判断是否替换。
+    optimizerCooldownConfig: db.all(`SELECT * FROM optimizerCooldownConfig`),
+    optimizerUnknownSignatures: db.all(`SELECT * FROM optimizerUnknownSignatures`).map((r) => ({
+      ...r,
+      sampleLinesJson: parseJson(r.sampleLinesJson, null),
+      windowCountJson: parseJson(r.windowCountJson, null),
+    })),
+    optimizerErrorEvents: db.all(`SELECT * FROM optimizerErrorEvents`).map((r) => ({
+      ...r,
+      extractedJson: parseJson(r.extractedJson, null),
+      decisionJson: parseJson(r.decisionJson, null),
+    })),
+    optimizerRuleEvents: db.all(`SELECT * FROM optimizerRuleEvents`).map((r) => ({
+      ...r,
+      payloadJson: parseJson(r.payloadJson, null),
+    })),
+    optimizerAnalysisJobs: db.all(`SELECT * FROM optimizerAnalysisJobs`).map((r) => ({
+      ...r,
+      paramsJson: parseJson(r.paramsJson, null),
+      statsJson: parseJson(r.statsJson, null),
+    })),
+    // 分析记录为可审计数据，随配置备份导出。
+    optimizerAnalysisRecords: db.all(`SELECT * FROM optimizerAnalysisRecords`),
   };
 
   for (const r of db.all(`SELECT key, value FROM kv WHERE scope = 'modelAliases'`)) out.modelAliases[r.key] = parseJson(r.value);
@@ -133,6 +208,41 @@ export async function exportDb() {
   for (const r of db.all(`SELECT key, value FROM kv WHERE scope = 'pricing'`)) out.pricing[r.key] = parseJson(r.value);
 
   return out;
+}
+
+// 优化器备份允许恢复的列名固定在代码中，避免把备份对象的键直接拼进 SQL。
+const OPTIMIZER_IMPORT_COLUMNS = {
+  optimizerRuns: ["id", "type", "status", "startedAt", "finishedAt", "summary", "stats", "suggestions", "cleanup", "degradation", "error", "createdAt"],
+  optimizerActions: ["id", "runId", "idempotencyKey", "type", "scope", "comboId", "comboName", "model", "reason", "evidence", "beforeSnapshot", "afterSnapshot", "status", "startsAt", "expiresAt", "undoneAt", "undoResult", "createdAt", "updatedAt", "matchType", "ruleKey", "provider", "category", "action", "weight", "signature", "matchJson", "compiledJson", "extractJson", "decayJson", "evidenceJson", "ttlMs", "maxTtlMs", "enabled", "cooldownMs", "defaultsJson", "activatedAt", "hitCount", "lastHitAt", "falsePositiveCount", "source", "namespace", "confidence", "archivedAt", "archiveReason", "cooldownUntil", "version", "currentStep", "lastDecayAt"],
+  optimizerAssessments: ["id", "runId", "model", "capability", "status", "evidenceSource", "score", "latencyMs", "errorCategory", "evidence", "assessedAt", "createdAt"],
+  optimizerCooldownConfig: ["provider", "category", "baseSeconds", "retryAfterMaxSeconds", "maxSeconds", "backoffMultiplier", "updatedAt", "source"],
+  optimizerUnknownSignatures: ["signature", "provider", "statusCode", "count", "firstSeen", "lastSeen", "sampleLinesJson", "windowCountJson", "queueStatus", "aiAttemptCount", "lastAiAttemptAt", "resolvedRuleId", "createdAt", "updatedAt"],
+  optimizerErrorEvents: ["eventId", "traceId", "requestId", "provider", "model", "statusCode", "rawLine", "signature", "matchedRuleId", "category", "confidence", "extractedJson", "decisionJson", "createdAt"],
+  optimizerRuleEvents: ["id", "ruleId", "eventType", "payloadJson", "createdAt"],
+  optimizerAnalysisJobs: ["jobId", "paramsJson", "status", "statsJson", "startedAt", "finishedAt", "createdBy"],
+  optimizerAnalysisRecords: ["id", "source", "jobId", "traceId", "requestId", "entryId", "entryFingerprint", "provider", "model", "statusCode", "signature", "rawLine", "stage", "result", "reason", "ruleId", "category", "action", "aiModel", "promptTokens", "completionTokens", "durationMs", "createdAt"],
+};
+
+// 恢复一张优化器备份表，JSON 列在写入前重新序列化。
+function restoreOptimizerBackupRows(db, table, rows, jsonColumns) {
+  // 旧备份没有优化记录时直接跳过。
+  if (!Array.isArray(rows)) return;
+  // 读取该表固定的可导入列。
+  const columns = OPTIMIZER_IMPORT_COLUMNS[table];
+  // 构造固定字段的 INSERT 语句。
+  const sql = `INSERT OR REPLACE INTO ${table}(${columns.join(", ")}) VALUES(${columns.map(() => "?").join(", ")})`;
+  // 逐行恢复，避免动态列名进入 SQL。
+  for (const row of rows) {
+    // 按固定列顺序生成参数。
+    const values = columns.map((column) => {
+      // 对象和数组列需要序列化。
+      if (jsonColumns.has(column) && row[column] != null) return stringifyJson(row[column]);
+      // 其余标量直接写入。
+      return row[column] ?? null;
+    });
+    // 执行参数化插入。
+    db.run(sql, values);
+  }
 }
 
 export async function importDb(payload) {
@@ -153,6 +263,7 @@ export async function importDb(payload) {
     // still has to clear it: leftover continuations would resolve against the
     // conversation the backup did not carry.
     db.run(`DELETE FROM responsesStore`);
+    // 旧版备份不含优化器表时保留现有审计；新版备份在下方按表整体替换。
     db.run(`DELETE FROM kv WHERE scope IN ('modelAliases', 'customModels', 'mitmAlias', 'pricing')`);
 
     // Settings
@@ -160,7 +271,7 @@ export async function importDb(payload) {
       db.run(`INSERT INTO settings(id, data) VALUES(1, ?) ON CONFLICT(id) DO UPDATE SET data = excluded.data`, [stringifyJson(payload.settings)]);
     }
 
-    for (const c of payload.providerConnections || []) {
+    for (const c of (payload.providerConnections || [])) {
       const { id, provider, authType, name, email, priority, isActive, createdAt, updatedAt, ...rest } = c;
       db.run(
         `INSERT OR REPLACE INTO providerConnections(id, provider, authType, name, email, priority, isActive, data, createdAt, updatedAt) VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
@@ -207,6 +318,54 @@ export async function importDb(payload) {
     for (const [provider, models] of Object.entries(payload.pricing || {})) {
       db.run(`INSERT OR REPLACE INTO kv(scope, key, value) VALUES('pricing', ?, ?)`, [provider, stringifyJson(models || {})]);
     }
+    // 只有显式携带数组的新版备份才清空并替换对应优化器表。
+    if (Array.isArray(payload.optimizerRuns)) {
+      db.run(`DELETE FROM optimizerRuns`);
+      restoreOptimizerBackupRows(db, "optimizerRuns", payload.optimizerRuns, new Set(["stats", "suggestions", "cleanup", "degradation"]));
+    }
+    // 恢复动作快照和撤销状态；旧备份没有动作时归档现有活动动作，避免作用于新组合。
+    if (Array.isArray(payload.optimizerActions)) {
+      db.run(`DELETE FROM optimizerActions`);
+      restoreOptimizerBackupRows(db, "optimizerActions", payload.optimizerActions, new Set(["evidence", "beforeSnapshot", "afterSnapshot", "undoResult", "matchJson", "compiledJson", "extractJson", "decayJson", "evidenceJson"]));
+    } else {
+      db.run(`UPDATE optimizerActions SET status = 'archived', archiveReason = 'restored', archivedAt = ?, updatedAt = ? WHERE status = 'active'`, [new Date().toISOString(), new Date().toISOString()]);
+    }
+    // 恢复模型能力评估证据。
+    if (Array.isArray(payload.optimizerAssessments)) {
+      db.run(`DELETE FROM optimizerAssessments`);
+      restoreOptimizerBackupRows(db, "optimizerAssessments", payload.optimizerAssessments, new Set(["evidence"]));
+    }
+    // 恢复规则引擎六张新表；旧备份不含这些数组时保留现有数据不动。
+    if (Array.isArray(payload.optimizerCooldownConfig)) {
+      db.run(`DELETE FROM optimizerCooldownConfig`);
+      restoreOptimizerBackupRows(db, "optimizerCooldownConfig", payload.optimizerCooldownConfig, new Set());
+    }
+    if (Array.isArray(payload.optimizerUnknownSignatures)) {
+      db.run(`DELETE FROM optimizerUnknownSignatures`);
+      restoreOptimizerBackupRows(db, "optimizerUnknownSignatures", payload.optimizerUnknownSignatures, new Set(["sampleLinesJson", "windowCountJson"]));
+    }
+    if (Array.isArray(payload.optimizerErrorEvents)) {
+      db.run(`DELETE FROM optimizerErrorEvents`);
+      restoreOptimizerBackupRows(db, "optimizerErrorEvents", payload.optimizerErrorEvents, new Set(["extractedJson", "decisionJson"]));
+    }
+    if (Array.isArray(payload.optimizerRuleEvents)) {
+      db.run(`DELETE FROM optimizerRuleEvents`);
+      restoreOptimizerBackupRows(db, "optimizerRuleEvents", payload.optimizerRuleEvents, new Set(["payloadJson"]));
+    }
+    if (Array.isArray(payload.optimizerAnalysisJobs)) {
+      db.run(`DELETE FROM optimizerAnalysisJobs`);
+      restoreOptimizerBackupRows(db, "optimizerAnalysisJobs", payload.optimizerAnalysisJobs, new Set(["paramsJson", "statsJson"]));
+    }
+    // 分析记录：旧备份不含该数组时保留现有记录不动。
+    if (Array.isArray(payload.optimizerAnalysisRecords)) {
+      db.run(`DELETE FROM optimizerAnalysisRecords`);
+      restoreOptimizerBackupRows(db, "optimizerAnalysisRecords", payload.optimizerAnalysisRecords, new Set());
+    }
+    // 恢复旧备份后清除已移除供应商（teleagent、teleai）的残留连接与配置。
+    // 两条 purge 都必须调用：017/018 各自只认自己的 provider id，迁移链早已跑过，
+    // 恢复写回的残留行只能在这里清掉（否则 017 的清理成果等于白做）。
+    purgeRemovedProviderData(db);
+    purgeTeleaiData(db);
   });
 
   return await exportDb();

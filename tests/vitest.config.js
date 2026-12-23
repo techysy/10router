@@ -1,7 +1,31 @@
+// 导入 Vitest 配置定义。
 import { defineConfig } from "vitest/config";
+// 导入测试环境探测所需的文件系统函数。
 import { existsSync, readFileSync } from "node:fs";
+// 导入路径拼接函数。
 import { resolve } from "path";
+// 导入当前配置文件路径转换函数。
 import { fileURLToPath } from "url";
+// 复用 Vitest 自带 Vite 的 esbuild 转换，避免新增测试依赖。
+// 直接按包名解析：npm 11 会把 vite 提升到 tests/node_modules，不再嵌套在 vitest 下。
+import { transformWithEsbuild } from "vite";
+
+// 仅在测试导入源码时转换 src 下 .js 中的 JSX。
+const jsxSourcePlugin = {
+  // 插件名称用于调试。
+  name: "optimizer-panel-jsx-source",
+  // 在 Vite 默认导入分析前执行。
+  enforce: "pre",
+  // 转换匹配的源码模块。
+  transform(code, id) {
+    // 去掉 Vite 查询参数，得到真实文件路径。
+    const filename = id.split("?")[0];
+    // 非 src 下的 JavaScript 保持原有处理。
+    if (!filename.includes("/src/") || !filename.endsWith(".js")) return null;
+    // 使用 React 自动运行时转换 JSX。
+    return transformWithEsbuild(code, filename, { loader: "jsx", jsx: "automatic" });
+  },
+};
 
 const __dirname = fileURLToPath(new URL(".", import.meta.url));
 const repoRoot = resolve(__dirname, "..");
@@ -30,6 +54,8 @@ if (!declaredDeps.lowdb) {
 }
 
 export default defineConfig({
+  // 启用仅针对源码 JSX 的测试转换插件。
+  plugins: [jsxSourcePlugin],
   test: {
     environment: "node",
     globals: true,
