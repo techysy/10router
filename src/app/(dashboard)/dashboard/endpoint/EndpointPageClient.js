@@ -38,7 +38,7 @@ function formatTokenCount(n) {
 // assets are copied from that project into /providers/feige-*.png.
 const ACTIVE_MODEL_FAMILIES = [
   ["deepseek", "deepseek", "DeepSeek"],
-  ["hy4", "hunyuan", "Hy4"],
+  ["hy", "hunyuan", "Hunyuan"],
   ["hunyuan", "hunyuan", "Hunyuan"],
   ["qwen", "qwen", "Qwen"],
   // qwork-auto is a QwenWork routing alias, not a separate product family.

@@ -29,6 +29,35 @@ const fmtChartCost = (n) => fmtCost(n, 4);
 const familyColor = (family, idx) =>
   family === "other" ? "var(--chart-other)" : `var(--chart-${(idx % 8) + 1})`;
 
+// Display labels for canonical family keys in the header legend and tooltip.
+// Keeps API/data keys lowercase while rendering recognizable brand casing.
+const FAMILY_DISPLAY_NAMES = {
+  glm: "GLM",
+  gpt: "GPT",
+  qwen: "Qwen",
+  deepseek: "DeepSeek",
+  minimax: "MiniMax",
+  gemini: "Gemini",
+  claude: "Claude",
+  kimi: "Kimi",
+  hunyuan: "Hunyuan",
+  hy: "Hunyuan",
+  doubao: "Doubao",
+  mimo: "MiMo",
+  step: "Step",
+  grok: "Grok",
+  longcat: "LongCat",
+  nemotron: "Nemotron",
+  llama: "Llama",
+  mistral: "Mistral",
+  codex: "Codex",
+  flux: "FLUX",
+  auto: "Auto",
+  other: "Other",
+};
+
+const formatFamilyLabel = (family) => FAMILY_DISPLAY_NAMES[family] || family;
+
 export default function UsageChart({ period = "7d" }) {
   const [data, setData] = useState([]);
   const [loading, setLoading] = useState(true);
@@ -153,7 +182,7 @@ export default function UsageChart({ period = "7d" }) {
                   className="inline-block size-1.5 shrink-0 rounded-full"
                   style={{ backgroundColor: familyColor(f, i) }}
                 />
-                {f}
+                {formatFamilyLabel(f)}
               </span>
             ))}
           </div>
@@ -199,7 +228,7 @@ export default function UsageChart({ period = "7d" }) {
                 borderRadius: "8px",
                 fontSize: "12px",
               }}
-              formatter={(value, name) => [fmtTokens(value), name]}
+              formatter={(value, name) => [fmtTokens(value), formatFamilyLabel(name)]}
               itemSorter={(item) => -(Number(item.value) || 0)}
             />
             {/* Legend lives in the header row (see above) — no <Legend> here. */}

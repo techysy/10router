@@ -89,6 +89,37 @@ describe("modelFamilyName normalization", () => {
     expect(modelFamilyName("stepaudio-3-tts")).toBe("step");
     expect(modelFamilyName("stepaudio-2.5-asr")).toBe("step");
     expect(modelFamilyName("stepp-cn/stepaudio-2.5-tts")).toBe("step");
+    // AutoClaw / Z.ai underscore routing prefixes must never leak into the legend.
+    expect(modelFamilyName("zai_glm-5.3-flash")).toBe("glm");
+    expect(modelFamilyName("zai_glm-x-preview")).toBe("glm");
+    expect(modelFamilyName("zaicoding_glm-5.3")).toBe("glm");
+    expect(modelFamilyName("zhipu_glm-5")).toBe("glm");
+    expect(modelFamilyName("tdpsk_deepseek-v4")).toBe("deepseek");
+    expect(modelFamilyName("zai_auto")).toBe("auto");
+    // Underscore / colon / dot variants from Lingxi, Bazaarlink, etc.
+    expect(modelFamilyName("qwen3.8_flash")).toBe("qwen");
+    expect(modelFamilyName("qwen3.8_max")).toBe("qwen");
+    expect(modelFamilyName("minimax_m3")).toBe("minimax");
+    expect(modelFamilyName("minimax_m4")).toBe("minimax");
+    expect(modelFamilyName("doubao_seed_2_1_pro_260628")).toBe("doubao");
+    expect(modelFamilyName("auto:free")).toBe("auto");
+    expect(modelFamilyName("black-forest-labs/FLUX.1-schnell")).toBe("flux");
+    // Same-brand aliases fold into one canonical family.
+    expect(modelFamilyName("qwork-auto")).toBe("qwen");
+    expect(modelFamilyName("qwork-advanced")).toBe("qwen");
+    expect(modelFamilyName("hy4-flash")).toBe("hunyuan");
+    expect(modelFamilyName("hy3")).toBe("hunyuan");
+    expect(modelFamilyName("hunyuan-turbo")).toBe("hunyuan");
+    expect(modelFamilyName("chatglm-6b")).toBe("glm");
+    expect(modelFamilyName("zhipu-4")).toBe("glm");
+    // Case-insensitive grouping for recent models.
+    expect(modelFamilyName("MiniMax-M3.1-Flash")).toBe("minimax");
+    expect(modelFamilyName("minimax-m4")).toBe("minimax");
+    expect(modelFamilyName("qwen38-flash")).toBe("qwen");
+    expect(modelFamilyName("qwen4-max")).toBe("qwen");
+    expect(modelFamilyName("kimi-k3.2-flash")).toBe("kimi");
+    expect(modelFamilyName("gemini-4-hydrogen-high")).toBe("gemini");
+    expect(modelFamilyName("gemini-helium")).toBe("gemini");
   });
 });
 

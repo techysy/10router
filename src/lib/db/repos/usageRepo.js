@@ -760,16 +760,24 @@ const CODENAME_FAMILIES = [
   [/^qwq(?:-.*)?$/, "qwen"],
 ];
 
-// Brand consolidation: one vendor ships several product-line prefixes that
-// should NOT split into separate legend bars. After the first-segment strip,
-// a derived family in the key folds into the mapped family. StepFun exposes
-// `step-*` (LLM/vision/image) alongside `stepaudio-*` (TTS/ASR) — same brand,
-// so they aggregate to one "step" family rather than showing "step" + "stepaudio".
-// Brand consolidation: different product-line prefixes of one brand fold into
-// one family so the Model Type chart shows a single bar per vendor rather than
-// splitting StepFun's stack into "step" + "stepaudio". Keys are post-strip
-// first segments; add entries here as other brand-prefixed lines surface.
-const BRAND_FAMILIES = { stepaudio: "step" };
+// Routing prefixes prepended by aggregator/desktop gateways (AutoClaw, Z.ai,
+// etc.) that precede the real product name with an underscore — e.g.
+// `zai_glm-5.3-flash`, `zaicoding_glm-5.3`, `tdpsk_deepseek-v4`, `zai_auto`.
+const MODEL_ROUTING_PREFIX_RE = /^(?:zai|zaicoding|tdpsk|zhipu)_/;
+
+// Brand consolidation: different product-line prefixes or aliases of one brand
+// fold into one family so the Model Type chart shows a single series per vendor
+// rather than splitting StepFun into "step" + "stepaudio", Tencent Hunyuan into
+// "hy" + "hunyuan", QwenWork aliases into "qwork" + "qwen", or Zhipu/ChatGLM
+// into separate bars alongside "glm". Keys are post-strip first segments; add
+// entries here as other brand-prefixed lines surface.
+const BRAND_FAMILIES = {
+  stepaudio: "step",
+  qwork: "qwen",
+  hy: "hunyuan",
+  chatglm: "glm",
+  zhipu: "glm",
+};
 
 export function modelFamilyName(model) {
   const raw = String(model || "unknown");
@@ -783,15 +791,20 @@ export function modelFamilyName(model) {
     if (pattern.test(lower)) return family;
   }
 
-  const segs = lower.split("-");
-  // Some brands attach the version DIRECTLY to the name with no hyphen, so it
+  // Strip gateway routing prefixes (`zai_`, `zaicoding_`, `tdpsk_`, `zhipu_`)
+  // and split on `-`, `_` or `:` so ids like `zai_glm-5.3-flash`,
+  // `qwen3.8_flash`, `minimax_m4` and `auto:free` resolve to their real family.
+  const cleaned = lower.replace(MODEL_ROUTING_PREFIX_RE, "");
+  const segs = cleaned.split(/[-_:]/);
+  // Some brands attach the version DIRECTLY to the name with no separator, so it
   // lands inside segs[0] and survives the split: hy4-preview → "hy4",
-  // hy3 → "hy3", qwen3.8-flash → "qwen3.8". Stripping a trailing numeric run
-  // folds those into one family (hy / qwen) — same aggregation the hyphenated
-  // form already gets (gpt-6-astra → gpt). Guard keeps a purely numeric first
+  // hy3 → "hy3", qwen3.8-flash → "qwen3.8", FLUX.1-schnell → "flux.1".
+  // Stripping a trailing (optional dot +) numeric run folds those into one
+  // family (hunyuan / qwen / flux) — same aggregation the hyphenated form
+  // already gets (gpt-6-astra → gpt). Guard keeps a purely numeric first
   // segment intact instead of collapsing it to "".
   const first = segs[0] || "other";
-  const stripped = first.replace(/[0-9]+(?:\.[0-9]+)*$/, "") || first;
+  const stripped = first.replace(/\.?[0-9]+(?:\.[0-9]+)*$/, "") || first;
   return BRAND_FAMILIES[stripped] || stripped;
 }
 
