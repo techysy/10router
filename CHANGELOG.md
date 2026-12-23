@@ -4,6 +4,11 @@
 
 ## Unreleased（随下一版本发布）
 
+- **实验性页顶部新增「今日签到状态」仪表盘（2026-12-23）**：在「实验性」页（`/dashboard/experimental`）顶部紧贴 11 张签到开关上方新增统一状态总览卡，方便同屏查看状态、排查异常与一键补签（不新增侧边栏入口）。
+  - 新增 `src/sse/services/checkinStatus.js`：统一将全部 11 项日常签到及 CodeBuddy CN 补偿领取的最近一次执行结果脱敏落盘至 `settings.checkinLastResults`（每轮批量串行写入、失败开放、消息截断 160 字、14 天自动清理、零凭据）；同时兼容读取存量 `*DailyDone` 与 `quworkLastClaim` / `lobsteraiLastCheckin` / `xiaohuanxiongLastClaim`，升级后立即可见。
+  - 新增 `GET /api/checkin/status`（只读脱敏快照，含 `isActive === false` 已禁用标识、手机号账号打码与 `needs-reauth` 冷却态）与 `POST /api/checkin/run`（带并发互斥锁，支持全局「补签未完成」或单渠道触发）。
+  - 新增 `CheckinStatusCard.js`：胶囊风格 6 格 KPI 总览（今日成功+积分 / 今日已签 / 待签到 / 需滑块 / 失败 / 凭据冷却）、状态筛选芯片、三列容器查询渠道卡片（待处理项默认展开，小浣熊需滑块直链供应商详情页）、禁用连接标注与补签按钮；补齐 `zh-CN` / `zh-TW` 词条与 `tests/unit/checkin-status-dashboard.test.js`。
+
 - **禁用状态的账号连接也照常执行每日签到/领积分（2026-12-23）**：用户暂时禁用某条连接通常是不想让它接模型推理流量，而不是想放弃每日签到积分。此前 10 个签到调度模块（覆盖实验性页全部 11 张卡片：MiniMax Code、Trae CN、AutoClaw 双端、Lingxi、QuWork、LobsterAI、CodeBuddy CN 含补偿领取、CodeBuddy Intl、Meoo、Qoder 双端、商汤小浣熊）的资格过滤都带了 `conn.isActive === false` 拦截，导致手动禁用的连接会被自动调度与手动签到接口一并跳过。现移除全部 10 处 `isActive === false` 过滤——**模型推理路由、配额调度与后台 token 刷新的 `isActive` 语义完全不变**，token 刷新与签到结果回写也不会改动 `isActive` 字段；同时完整保留既有保护（`needs-reauth` 冷却、`external` 推送行排除、缺凭据/错站点/错域拦截、当日已签去重、9074 退避与小浣熊 `need_captcha` 标记）。同步更新 5 个签到路由 JSDoc、8 份单测及 `known-inventory.json`（原文 replace），新增 `tests/unit/checkin-disabled-connections.test.js` 全覆盖 11 项。
 
 - **模型家族归并与图例显示优化（2026-12-23）**：`usageRepo.js` 的 `modelFamilyName()` 剥离 AutoClaw/Z.ai 下划线路由前缀（`zai_` / `zaicoding_` / `tdpsk_` / `zhipu_`），分隔符扩为 `[-_:]` 并处理 `FLUX.1-schnell` 等带点版本号，同品牌别名合并（`qwork`→`qwen`、`hy`→`hunyuan`、`chatglm`/`zhipu`→`glm`）；`UsageChart.js` 图例与 Tooltip 改用规范品牌大小写（`MiniMax`、`DeepSeek`、`Qwen`、`Hunyuan`、`Gemini`、`GLM` 等，底层 key 保持不变）；端点页 `ACTIVE_MODEL_FAMILIES` 把 `Hy4` 归入 `Hunyuan`。`tests/unit/model-family-chart.test.js` 补全回归用例。

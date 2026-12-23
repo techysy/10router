@@ -27,6 +27,7 @@
 
 import * as log from "../utils/logger.js";
 import { isNeedsReauthCooling } from "open-sse/services/accountFallback.js";
+import { recordCheckinResults } from "./checkinStatus.js";
 
 const DAILY_CHECKIN_URL = "https://www.codebuddy.cn/v2/billing/meter/daily-checkin";
 const STATUS_URL = "https://www.codebuddy.cn/v2/billing/meter/checkin-activity-status";
@@ -565,6 +566,7 @@ export async function runCodebuddyCheckinTick(deps = {}) {
   const memo = deps.memo || null;
   const today = dayKey();
   const checkin = deps.checkinConnection || (deps.skipIfCheckedToday ? checkinIfNotDone : checkinOne);
+  const recorded = {};
 
   for (const conn of eligible) {
     try {
@@ -578,6 +580,11 @@ export async function runCodebuddyCheckinTick(deps = {}) {
       if (memo && (outcome.status === "checked-in" || outcome.status === "already")) {
         memo[conn.id] = today;
       }
+      recorded[conn.id] = {
+        status: outcome.status,
+        claimedAmount: outcome.claimedAmount || 0,
+        message: outcome.error || "",
+      };
       results.push({
         id: conn.id,
         name: conn.name || conn.id,
@@ -595,11 +602,17 @@ export async function runCodebuddyCheckinTick(deps = {}) {
       });
     } catch (err) {
       results.push({ id: conn.id, name: conn.name || conn.id, status: "failed" });
+      recorded[conn.id] = { status: "failed", claimedAmount: 0, message: err?.message ?? String(err) };
       log.warn("CB_CN_CHECKIN", "Connection check-in failed (swallowed)", {
         id: conn?.id,
         error: err?.message ?? String(err),
       });
     }
+  }
+  if (!deps.loadConnections && Object.keys(recorded).length > 0) {
+    await (deps.recordResults || recordCheckinResults)("codebuddy-cn", recorded);
+  } else if (deps.recordResults && Object.keys(recorded).length > 0) {
+    await deps.recordResults("codebuddy-cn", recorded);
   }
   return results;
 }
@@ -722,6 +735,7 @@ export async function runCodebuddyIntlCheckinTick(deps = {}) {
   const memo = deps.memo || null;
   const today = dayKey();
   const checkin = deps.checkinConnection || checkinIntlIfNotDone;
+  const recorded = {};
 
   for (const conn of eligible) {
     try {
@@ -740,6 +754,11 @@ export async function runCodebuddyIntlCheckinTick(deps = {}) {
       ) {
         memo[conn.id] = today;
       }
+      recorded[conn.id] = {
+        status: outcome.status,
+        claimedAmount: outcome.claimedAmount || 0,
+        message: outcome.error || "",
+      };
       results.push({
         id: conn.id,
         name: conn.name || conn.id,
@@ -760,11 +779,17 @@ export async function runCodebuddyIntlCheckinTick(deps = {}) {
       });
     } catch (err) {
       results.push({ id: conn.id, name: conn.name || conn.id, status: "failed" });
+      recorded[conn.id] = { status: "failed", claimedAmount: 0, message: err?.message ?? String(err) };
       log.warn("CB_INTL_CHECKIN", "Connection check-in failed (swallowed)", {
         id: conn?.id,
         error: err?.message ?? String(err),
       });
     }
+  }
+  if (!deps.loadConnections && Object.keys(recorded).length > 0) {
+    await (deps.recordResults || recordCheckinResults)("codebuddy-intl", recorded);
+  } else if (deps.recordResults && Object.keys(recorded).length > 0) {
+    await deps.recordResults("codebuddy-intl", recorded);
   }
   return results;
 }
@@ -917,6 +942,7 @@ export async function runCodebuddyCompensationTick(deps = {}) {
   const memo = deps.memo || null;
   const today = dayKey();
   const claimFn = deps.claimConnection || claimCompensationOne;
+  const recorded = {};
 
   for (const conn of eligible) {
     try {
@@ -933,6 +959,11 @@ export async function runCodebuddyCompensationTick(deps = {}) {
       ) {
         memo[conn.id] = today;
       }
+      recorded[conn.id] = {
+        status: outcome.status,
+        claimedAmount: outcome.claimedAmount || 0,
+        message: outcome.error || "",
+      };
       results.push({
         id: conn.id,
         name: conn.name || conn.id,
@@ -954,11 +985,17 @@ export async function runCodebuddyCompensationTick(deps = {}) {
       });
     } catch (err) {
       results.push({ id: conn.id, name: conn.name || conn.id, status: "failed", error: err?.message || String(err) });
+      recorded[conn.id] = { status: "failed", claimedAmount: 0, message: err?.message || String(err) };
       log.warn("CB_CN_COMP", "Connection compensation claim failed (swallowed)", {
         id: conn?.id,
         error: err?.message ?? String(err),
       });
     }
+  }
+  if (!deps.loadConnections && Object.keys(recorded).length > 0) {
+    await (deps.recordResults || recordCheckinResults)("codebuddy-cn-compensation", recorded);
+  } else if (deps.recordResults && Object.keys(recorded).length > 0) {
+    await deps.recordResults("codebuddy-cn-compensation", recorded);
   }
   return results;
 }

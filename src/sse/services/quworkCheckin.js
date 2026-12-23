@@ -9,6 +9,7 @@
 // 未配置时走全局 fetch（全局出站代理）。账号 token 失效时用通用 quwork 刷新器
 // 续期一次再重试。
 import * as log from "../utils/logger.js";
+import { recordCheckinResults } from "./checkinStatus.js";
 
 const TICK_MS = 2 * 60 * 60 * 1000;
 const TICK_JITTER_MS = 10 * 60 * 1000;
@@ -107,10 +108,16 @@ export async function runQuworkCheckinTick({ skipIfCheckedToday = true, nowMs = 
   const raw = settings.quworkDailyDone && typeof settings.quworkDailyDone === "object" ? settings.quworkDailyDone : {};
   const done = Object.fromEntries(Object.entries(raw).filter(([, d]) => d === today));
   const results = [];
+  const recorded = {};
   for (const conn of conns) {
     if (skipIfCheckedToday && done[conn.id] === today) continue;
     const r = await claimQuworkDaily(conn);
     results.push({ id: conn.id, label: label(conn), ...r });
+    recorded[conn.id] = {
+      status: r.outcome,
+      claimedAmount: r.claimed ? Number(r.points) || 0 : 0,
+      message: r.message,
+    };
     if (r.outcome === "claimed" || r.outcome === "done" || r.outcome === "wechat_required") {
       done[conn.id] = today;
       log.info("QUWORK_CHECKIN", `${label(conn)}：${r.message}`);
@@ -122,6 +129,9 @@ export async function runQuworkCheckinTick({ skipIfCheckedToday = true, nowMs = 
     await updateSettings({ quworkDailyDone: done });
   } catch (e) {
     log.warn("QUWORK_CHECKIN", `persist daily-done failed: ${e?.message || e}`);
+  }
+  if (Object.keys(recorded).length > 0) {
+    await recordCheckinResults("quwork", recorded, nowMs);
   }
   return results;
 }

@@ -350,7 +350,10 @@ describe("runLobsterAICheckinTick", () => {
     expect(results.map((r) => r.id)).toEqual(["fresh", "off"]);
     expect(results[0]).toMatchObject({ status: "checked-in", claimedAmount: 100 });
     expect(results[1]).toMatchObject({ status: "checked-in", claimedAmount: 100 });
-    const saved = localDb.updateSettings.mock.calls.at(-1)[0].lobsteraiDailyDone;
+    const saved = localDb.updateSettings.mock.calls
+      .map((c) => c[0]?.lobsteraiDailyDone)
+      .filter(Boolean)
+      .at(-1);
     expect(saved.done).toBe("2026-12-04");
     expect(saved.stale).toBeUndefined();
     expect(Object.keys(saved).sort()).toEqual(["done", "fresh", "off"]);
@@ -363,7 +366,11 @@ describe("runLobsterAICheckinTick", () => {
     const results = await runLobsterAICheckinTick({ skipIfCheckedToday: false, nowMs: TODAY_MS });
     expect(results[0]).toMatchObject({ status: "failed", outcome: "failed" });
     expect(results[0].error).toContain("LobsterAI");
-    expect(localDb.updateSettings.mock.calls.at(-1)[0].lobsteraiDailyDone).toEqual({});
+    const saved = localDb.updateSettings.mock.calls
+      .map((c) => c[0]?.lobsteraiDailyDone)
+      .filter(Boolean)
+      .at(-1);
+    expect(saved).toEqual({});
   });
 
   it("returns [] without touching settings when there are no connections", async () => {

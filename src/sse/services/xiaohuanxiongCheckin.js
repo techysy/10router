@@ -13,6 +13,7 @@
 // xiaohuanxiongCheckin（实验功能页开关，默认关）。
 
 import * as log from "../utils/logger.js";
+import { recordCheckinResults } from "./checkinStatus.js";
 
 const TICK_MS = 2 * 60 * 60 * 1000;
 const TICK_JITTER_MS = 10 * 60 * 1000;
@@ -130,10 +131,16 @@ export async function runXiaohuanxiongCheckinTick({ skipIfCheckedToday = true, n
   const done = await loadDoneMap();
   const today = dayKey(nowMs);
   const results = [];
+  const recorded = {};
   for (const conn of conns) {
     if (skipIfCheckedToday && done[conn.id] === today) continue;
     const r = await claimXiaohuanxiong(conn);
     results.push({ id: conn.id, label: label(conn), ...r });
+    recorded[conn.id] = {
+      status: r.outcome,
+      claimedAmount: r.claimed ? Number(r.points) || 0 : 0,
+      message: r.message,
+    };
     // claimed / already / need_captcha 当日闭环（need_captcha 避免每 2h 空撞验证码）
     if (r.outcome === "claimed" || r.outcome === "already" || r.outcome === "need_captcha") {
       done[conn.id] = today;
@@ -143,6 +150,9 @@ export async function runXiaohuanxiongCheckinTick({ skipIfCheckedToday = true, n
     }
   }
   await persistDoneMap(nowMs);
+  if (Object.keys(recorded).length > 0) {
+    await recordCheckinResults("xiaohuanxiong", recorded, nowMs);
+  }
   return results;
 }
 

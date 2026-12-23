@@ -12,6 +12,7 @@
 // meooCheckin。
 
 import * as log from "../utils/logger.js";
+import { recordCheckinResults } from "./checkinStatus.js";
 
 const TICK_MS = 2 * 60 * 60 * 1000;
 const TICK_JITTER_MS = 10 * 60 * 1000;
@@ -111,6 +112,7 @@ export async function runMeooCheckinTick({ skipIfCheckedToday = true, doneMap: i
   }
   const today = dayKey();
   const results = [];
+  const recorded = {};
 
   for (const conn of eligible) {
     const label = accountLabel(conn);
@@ -131,21 +133,29 @@ export async function runMeooCheckinTick({ skipIfCheckedToday = true, doneMap: i
       results.push({ id: conn.id, label, ...r });
       if (r.claimed === true) {
         done[conn.id] = today;
+        recorded[conn.id] = { status: "checked-in", claimedAmount: Number(r.delta) || 0, message: r.message };
         log.info("MEOO_CHECKIN", `${label}：${r.message}`);
       } else if (ALREADY_CLAUSED_RE.test(String(r.message || ""))) {
         // 已领过的判定也算闭环——再触发只是白做动作
         done[conn.id] = today;
+        recorded[conn.id] = { status: "already", claimedAmount: 0, message: r.message };
         log.debug("MEOO_CHECKIN", `${label}：${r.message}`);
       } else {
+        recorded[conn.id] = { status: "failed", claimedAmount: 0, message: r.message };
         log.warn("MEOO_CHECKIN", `${label}：${r.message}`);
       }
     } catch (err) {
-      log.warn("MEOO_CHECKIN", `${label}：${err?.message ?? String(err)}`);
-      results.push({ id: conn.id, label, claimed: false, delta: 0, balance: null, message: String(err?.message ?? err) });
+      const msg = String(err?.message ?? err);
+      log.warn("MEOO_CHECKIN", `${label}：${msg}`);
+      results.push({ id: conn.id, label, claimed: false, delta: 0, balance: null, message: msg });
+      recorded[conn.id] = { status: "failed", claimedAmount: 0, message: msg };
     }
   }
 
   await persistDoneMap();
+  if (Object.keys(recorded).length > 0) {
+    await recordCheckinResults("meoo", recorded);
+  }
   return results;
 }
 

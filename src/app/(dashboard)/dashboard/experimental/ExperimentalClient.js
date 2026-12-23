@@ -4,6 +4,7 @@ import { useState, useEffect } from "react";
 import { Card, Toggle } from "@/shared/components";
 import { onLocaleChange, translate } from "@/i18n/runtime";
 import useCapsuleStore from "@/store/capsuleStore";
+import CheckinStatusCard from "./CheckinStatusCard";
 import SecurityCard from "./SecurityCard";
 
 // One automation = one card. Keeps the Experimental page's check-in/claim
@@ -107,6 +108,7 @@ function Chip({ children, tone = "default" }) {
 //   * security — dashboard exposure + local-only lockdown (issue #9).
 export default function ExperimentalClient() {
   const [settings, setSettings] = useState({});
+  const [settingsVersion, setSettingsVersion] = useState(0);
   // A locale tick, so this component re-renders when the language changes.
   // The runtime walker can re-translate a *literal* it already holds, but the
   // "{on} of {total} enabled" summary is computed here — without a re-render
@@ -137,6 +139,7 @@ export default function ExperimentalClient() {
       const data = await res.json();
       if (res.ok) {
         setSettings((prev) => ({ ...prev, ...data }));
+        setSettingsVersion((v) => v + 1);
       }
     } catch (error) {
       console.log(label, error);
@@ -181,6 +184,10 @@ export default function ExperimentalClient() {
   return (
     <div className="mx-auto w-full max-w-6xl px-4 sm:px-0">
       <div className="flex flex-col gap-6">
+        {/* Live status board for all daily check-in / credit-claim automations
+            (top of Experimental so status, retry and toggles stay on one page). */}
+        <CheckinStatusCard settingsVersion={settingsVersion} />
+
         {/* Daily check-in / credit claim — one card per provider automation.
             The grid reflows as more claim/check-in lines land (Meoo joined
             2026-11-14), instead of a long toggle stack. The column count is a

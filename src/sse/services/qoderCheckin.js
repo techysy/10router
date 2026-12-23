@@ -12,6 +12,7 @@ import {
   QODER_OPENAPI_BASE,
   QODER_CN_OPENAPI_BASE,
 } from "../../../open-sse/shared/qoder/constants.js";
+import { recordCheckinResults } from "./checkinStatus.js";
 
 const TICK_MS = 2 * 60 * 60 * 1000;
 const TICK_JITTER_MS = 10 * 60 * 1000;
@@ -307,6 +308,7 @@ export async function runQoderCheckinTick(deps = {}) {
   const memo = deps.doneMap || (await getDoneMap());
   const today = dayKey(deps.nowMs);
   const results = [];
+  const recorded = {};
 
   for (const conn of eligible) {
     try {
@@ -325,6 +327,7 @@ export async function runQoderCheckinTick(deps = {}) {
       const checkinFn = deps.checkinConnection || checkinOneQoder;
       const outcome = await checkinFn(conn, { ...deps, doneMap: memo });
       results.push(outcome);
+      recorded[conn.id] = outcome;
 
       if (outcome.status === "checked-in") {
         memo[conn.id] = today;
@@ -342,13 +345,15 @@ export async function runQoderCheckinTick(deps = {}) {
         log.warn("QODER_CHECKIN", `${accountLabel(conn)} 领取失败：${outcome.error || outcome.status}`);
       }
     } catch (err) {
-      results.push({
+      const failure = {
         connectionId: conn.id,
         account: conn.name || conn.id,
         provider: conn.provider,
         status: "failed",
         error: err?.message || String(err),
-      });
+      };
+      results.push(failure);
+      recorded[conn.id] = failure;
       log.warn("QODER_CHECKIN", `${accountLabel(conn)} 领取异常：${err?.message || err}`);
     }
   }
@@ -367,6 +372,9 @@ export async function runQoderCheckinTick(deps = {}) {
   }
 
   await persistDoneMap();
+  if (Object.keys(recorded).length > 0) {
+    await (deps.recordResults || recordCheckinResults)("qoder", recorded, deps.nowMs);
+  }
   return results;
 }
 

@@ -19,6 +19,7 @@
 // autoclawCheckin（默认关）。手动触发：POST /api/oauth/{autoclaw|autoclaw-cn}/checkin。
 
 import * as log from "../utils/logger.js";
+import { recordCheckinResults } from "./checkinStatus.js";
 
 const TICK_MS = 2 * 60 * 60 * 1000;
 const TICK_JITTER_MS = 10 * 60 * 1000;
@@ -176,6 +177,7 @@ export async function runAutoclawCheckinTick({ provider = null, skipIfCheckedTod
   }
   const today = dayKey();
   const results = [];
+  const recorded = {};
 
   for (const conn of eligible) {
     const label = accountLabel(conn);
@@ -194,6 +196,11 @@ export async function runAutoclawCheckinTick({ provider = null, skipIfCheckedTod
       };
       const r = await claimAutoclawCheckin(conn, { proxyOptions });
       results.push({ id: conn.id, label, ...r });
+      recorded[conn.id] = {
+        status: r.claimed ? "checked-in" : r.already ? "already" : "failed",
+        claimedAmount: r.claimed ? Number(r.points) || 0 : 0,
+        message: r.message,
+      };
       if (r.claimed || r.already) {
         done[conn.id] = today;
         log.info("AUTOCLAW_CHECKIN", `${label}：${r.message}`);
@@ -201,12 +208,17 @@ export async function runAutoclawCheckinTick({ provider = null, skipIfCheckedTod
         log.warn("AUTOCLAW_CHECKIN", `${label}：${r.message}`);
       }
     } catch (err) {
-      log.warn("AUTOCLAW_CHECKIN", `${label}：${err?.message ?? String(err)}`);
-      results.push({ id: conn.id, label, claimed: false, already: false, points: 0, streak: 0, message: String(err?.message ?? err) });
+      const msg = String(err?.message ?? err);
+      log.warn("AUTOCLAW_CHECKIN", `${label}：${msg}`);
+      results.push({ id: conn.id, label, claimed: false, already: false, points: 0, streak: 0, message: msg });
+      recorded[conn.id] = { status: "failed", claimedAmount: 0, message: msg };
     }
   }
 
   await persistDoneMap();
+  if (Object.keys(recorded).length > 0) {
+    await recordCheckinResults("autoclaw", recorded);
+  }
   return results;
 }
 

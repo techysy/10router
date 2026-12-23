@@ -13,6 +13,7 @@
 // fetch。access token 失效（401 / code 40100）时用 lobsterai 刷新器续期一次
 // 再重试——刷新会轮换 access + refresh 两枚 JWT，必须整对回写。
 import * as log from "../utils/logger.js";
+import { recordCheckinResults } from "./checkinStatus.js";
 
 const TICK_MS = 2 * 60 * 60 * 1000;
 const TICK_JITTER_MS = 10 * 60 * 1000;
@@ -187,6 +188,7 @@ export async function runLobsterAICheckinTick({ skipIfCheckedToday = true, nowMs
   const raw = settings.lobsteraiDailyDone && typeof settings.lobsteraiDailyDone === "object" ? settings.lobsteraiDailyDone : {};
   const done = Object.fromEntries(Object.entries(raw).filter(([, d]) => d === today));
   const results = [];
+  const recorded = {};
   for (const conn of conns) {
     if (skipIfCheckedToday && done[conn.id] === today) continue;
     const r = await claimLobsterAIDaily(conn);
@@ -194,15 +196,21 @@ export async function runLobsterAICheckinTick({ skipIfCheckedToday = true, nowMs
     // Credits" header button (handleQoderCheckin) reads this shape.
     const status = r.outcome === "checked-in" || r.outcome === "already" ? r.outcome
       : r.outcome === "unavailable" ? "no-activity" : "failed";
+    const totalClaimed = r.creditsGranted + (r.startupCredit?.status === "claimed" ? r.startupCredit.creditsGranted : 0);
     results.push({
       id: conn.id,
       label: label(conn),
       ...r,
       status,
       // Header button total includes a one-time startup bonus claimed this run.
-      claimedAmount: r.creditsGranted + (r.startupCredit?.status === "claimed" ? r.startupCredit.creditsGranted : 0),
+      claimedAmount: totalClaimed,
       ...(status === "failed" ? { error: `${label(conn)}: ${r.message}` } : {}),
     });
+    recorded[conn.id] = {
+      status: r.outcome,
+      claimedAmount: totalClaimed,
+      message: r.message,
+    };
     if (r.outcome === "checked-in" || r.outcome === "already") {
       done[conn.id] = today;
       log.info("LOBSTERAI_CHECKIN", `${label(conn)}：${r.message}`);
@@ -214,6 +222,9 @@ export async function runLobsterAICheckinTick({ skipIfCheckedToday = true, nowMs
     await updateSettings({ lobsteraiDailyDone: done });
   } catch (e) {
     log.warn("LOBSTERAI_CHECKIN", `persist daily-done failed: ${e?.message || e}`);
+  }
+  if (Object.keys(recorded).length > 0) {
+    await recordCheckinResults("lobsterai", recorded, nowMs);
   }
   return results;
 }
