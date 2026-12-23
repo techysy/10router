@@ -196,7 +196,8 @@ function writePersistentAcc(state, key, models, acc) {
 // 不越过档位边界，tier 0 保持原序。
 // @param {string[]} models 候选列表（已按 L2 tier 分组排序）
 // @param {Array<{model:string, tier:number}>} diagnostics L2 评分明细（含 tier）
-// @param {object} context { comboName, nowMs, quotaSignals, headroomFn, persistent }
+// @param {object} context { comboName, nowMs, quotaSignals, headroomFn, persistent, peek }
+//   peek=true 时只读预览：计算顺序但不写回累积权重，不消耗状态。
 //   persistent=true 时启用真正的跨请求平滑加权轮询（累积权重按 comboName 延续），
 //   false/缺省时保持每请求一次性重排（reorder）语义：权重决定同档位内的先后，
 //   但不跨请求分摊流量。
@@ -270,7 +271,8 @@ export function applySwrr(models = [], diagnostics = [], context = {}) {
       // 把按成员名保存的累积值映射回当前 tierModels 顺序。
       const initialAcc = tierModels.map((model) => Number(previousByModel?.[model]) || 0);
       const picked = swrrPickHead(weights, initialAcc);
-      writePersistentAcc(state, accKey, tierModels, picked.acc);
+      // peek 预览只读：沿用当前累积值计算顺序，但不推进跨请求累积（不消耗状态）。
+      if (context.peek !== true) writePersistentAcc(state, accKey, tierModels, picked.acc);
       swrrOrdered = [
         tierModels[picked.index],
         ...tierModels.filter((_, index) => index !== picked.index),

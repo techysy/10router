@@ -70,6 +70,8 @@ export default function OptimizerLogView() {
   const [viewMode, setViewMode] = useState("routing");
   // 规则引擎前缀筛选（空串表示全部前缀）。
   const [rulePrefix, setRulePrefix] = useState("");
+  // 影子对比汇总（只记录、不改排序）：短窗劣化 / 额度节奏各有多少条会改首选。
+  const [shadowSummary, setShadowSummary] = useState(null);
   // 日志容器用于自动滚动到底部。
   const logRef = useRef(null);
   const { copied, copy } = useCopyToClipboard();
@@ -146,6 +148,33 @@ export default function OptimizerLogView() {
     if (!logRef.current) return;
     logRef.current.scrollTop = logRef.current.scrollHeight;
   }, [filteredLogs]);
+
+  // 拉取影子对比汇总：只读账本聚合，随日志自动刷新同步更新，不参与路由。
+  const loadShadowSummary = async () => {
+    try {
+      const response = await fetch("/api/optimizer/routing-decisions?limit=1", { cache: "no-store" });
+      if (!response.ok) return;
+      const payload = await response.json().catch(() => null);
+      if (payload?.summary?.shadowChanged) setShadowSummary(payload.summary.shadowChanged);
+    } catch {
+      // 汇总拉取失败忽略，不打扰日志视图。
+    }
+  };
+
+  // 首次挂载与自动刷新恢复时拉取一次影子汇总（异步回调里 setState，避免 effect 内同步 setState）。
+  useEffect(() => {
+    if (!autoRefresh) return undefined;
+    const controller = new AbortController();
+    fetch("/api/optimizer/routing-decisions?limit=1", { cache: "no-store", signal: controller.signal })
+      .then((response) => (response.ok ? response.json().catch(() => null) : null))
+      .then((payload) => {
+        if (payload?.summary?.shadowChanged) setShadowSummary(payload.summary.shadowChanged);
+      })
+      .catch(() => {
+        // 汇总拉取失败或卸载中止忽略。
+      });
+    return () => controller.abort();
+  }, [autoRefresh]);
 
   return (
     <div className="space-y-4">
@@ -253,6 +282,35 @@ export default function OptimizerLogView() {
           </p>
         )}
       </Card>
+
+      {shadowSummary ? (
+        <Card>
+          <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border-subtle px-4 py-3">
+            <div className="flex items-center gap-2 text-xs font-semibold text-text-main">
+              {translate("Shadow tie-break (recording only)")}
+              <Badge variant="default">{translate("Not applied to routing")}</Badge>
+            </div>
+            <button
+              type="button"
+              className="text-[11px] text-text-muted hover:text-text-main"
+              onClick={loadShadowSummary}
+            >
+              {translate("Refresh")}
+            </button>
+          </div>
+          <div className="grid gap-2 p-4 sm:grid-cols-3">
+            <SummaryField label={translate("Short-window degradation")}>
+              {translateTemplate("{count} would reorder", { count: shadowSummary.degradation ?? 0 })}
+            </SummaryField>
+            <SummaryField label={translate("Quota pace")}>
+              {translateTemplate("{count} would reorder", { count: shadowSummary.quotaPace ?? 0 })}
+            </SummaryField>
+            <SummaryField label={translate("Any shadow signal")}>
+              {translateTemplate("{count} would reorder", { count: shadowSummary.any ?? 0 })}
+            </SummaryField>
+          </div>
+        </Card>
+      ) : null}
 
       <Card>
         <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border-subtle px-4 py-3">

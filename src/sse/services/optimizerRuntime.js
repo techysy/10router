@@ -13,6 +13,12 @@ import { evaluateRateLimitPrediction, getRateLimitPredictionStats, markPredictio
 import { getRateLimitWindowSnapshot, getRateLimitWindowStoreStatus } from "@/lib/optimizer/rateLimitWindowStore.js";
 // 繁忙度慢变量：记录限流/冷却信号并在成员成功时衰减。
 import { recordModelBusy, recordModelSuccess } from "@/lib/optimizer/modelBusyness.js";
+// 短窗近期劣化信号（影子模式）：只计算「如果启用会改谁先发」，不改变实际排序。
+import { shadowDegradationTieBreak } from "@/lib/optimizer/recentDegradationSignals.js";
+// 额度节奏信号（影子模式）：模型级额度窗口解析，同档近分 tie-break 参考。
+import { shadowQuotaPaceTieBreak } from "@/lib/optimizer/quotaPaceSignals.js";
+// 会话级软粘性：同档近分时沿用本会话上次成功的成员（冷却/额度耗尽自然打破）。
+import { applySessionSoftSticky, recordSessionStickySuccess } from "@/lib/optimizer/sessionSoftSticky.js";
 // 已移除供应商（teleagent/teleai）的残留成员不能成为路由候选。
 import { isRemovedProviderModel } from "@/lib/removedProviders.js";
 // 判定供应商是否 noAuth 免凭据，供能力兜底池的凭据过滤使用。
@@ -678,6 +684,8 @@ function rankWithL2AndSwrr(effectiveModels, primary, settings, context, quotaSig
         headroomFn,
         // 免费模型 ID 列表：跳过 quota 维度（额度永远充足）。
         freeModels: Array.isArray(settings.freeModels) ? settings.freeModels : [],
+        // peek 预览只读：只计算排序，不推进跨请求累积权重。
+        peek: context.peek === true,
       });
       // SWRR 改变顺序时同步更新。
       if (swrrResult && swrrResult.length === rankedModels.length) {
@@ -690,6 +698,20 @@ function rankWithL2AndSwrr(effectiveModels, primary, settings, context, quotaSig
           const swrrOrderIndex = new Map(swrrResult.map((model, index) => [model, index]));
           rankedPrimary = [...primary].sort((left, right) => (swrrOrderIndex.get(left) ?? Number.MAX_SAFE_INTEGER) - (swrrOrderIndex.get(right) ?? Number.MAX_SAFE_INTEGER));
         }
+      }
+    }
+    // 会话级软粘性：同一会话在同一能力档且 L2 近分时，沿用本会话上次成功的成员。
+    // 冷却/额度耗尽的候选已在 effectiveModels 阶段剔除，粘性目标不在列表时自然打破。
+    if (context.routingIdentity && settings.sessionStickyTieBreakEnabled !== false && rankedModels.length >= 2) {
+      const sticky = applySessionSoftSticky(rankedModels, l2Diagnostics, {
+        identity: context.routingIdentity,
+        scope: context.comboName || context.kind || "combo",
+        nowMs: context.nowMs,
+      });
+      if (sticky.changed) {
+        rankedModels = sticky.models;
+        const stickyOrderIndex = new Map(rankedModels.map((model, index) => [model, index]));
+        rankedPrimary = [...primary].sort((left, right) => (stickyOrderIndex.get(left) ?? Number.MAX_SAFE_INTEGER) - (stickyOrderIndex.get(right) ?? Number.MAX_SAFE_INTEGER));
       }
     }
   }
@@ -800,6 +822,33 @@ function applyCooldown(result, candidates, context, settings, comboAllowed) {
   }
   // L2 排序日志必须在预测后置之后输出：此前它打印的是预测前的头名（日志里 pick=qwc，
   // 实际第一尝试却是被预测/冷却重排后的 cbcn），读者无法对齐“pick”和真实尝试顺序。
+  // 短窗劣化影子对比：只记录「若劣化信号参与同档近分 tie-break，谁先发」，不改实际顺序。
+  // 在预测后置之后计算，保证影子比较的是最终生效顺序；结果随 trace 落账供离线评估。
+  let shadowDegradation = null;
+  if (traceId && rankedModels.length >= 2 && l2Diagnostics.length >= 2) {
+    try {
+      shadowDegradation = shadowDegradationTieBreak(rankedModels, l2Diagnostics, { nowMs: context.nowMs });
+      if (shadowDegradation.changed) {
+        log.info("PREFILTER", `req=${traceId} degradation(shadow) head=${shadowDegradation.headAfter} (was=${shadowDegradation.headBefore})`);
+      }
+    } catch {
+      // 影子计算异常静默，不影响排序。
+      shadowDegradation = null;
+    }
+  }
+  // 额度节奏影子对比：需要原始连接行；调用方未注入时跳过（fail-open，不改顺序）。
+  let shadowQuotaPace = null;
+  if (traceId && Array.isArray(context.connections) && context.connections.length && rankedModels.length >= 2 && l2Diagnostics.length >= 2) {
+    try {
+      shadowQuotaPace = shadowQuotaPaceTieBreak(rankedModels, l2Diagnostics, { connections: context.connections, nowMs: context.nowMs });
+      if (shadowQuotaPace.changed) {
+        log.info("PREFILTER", `req=${traceId} quota-pace(shadow) head=${shadowQuotaPace.headAfter} (was=${shadowQuotaPace.headBefore})`);
+      }
+    } catch {
+      // 影子计算异常静默，不影响排序。
+      shadowQuotaPace = null;
+    }
+  }
   // 这里同时输出 L2 原始头名和最终生效头名，两者不同就是后置规则造成的。
   if (l2Diagnostics.length) {
     const top = l2Diagnostics[0];
@@ -903,6 +952,24 @@ function applyCooldown(result, candidates, context, settings, comboAllowed) {
         })),
       }
       : undefined,
+    // 短窗劣化影子对比：只记录，不改变实际顺序。
+    degradationShadow: shadowDegradation
+      ? {
+        changed: shadowDegradation.changed,
+        headBefore: shadowDegradation.headBefore,
+        headAfter: shadowDegradation.headAfter,
+        rows: shadowDegradation.rows,
+      }
+      : undefined,
+    // 额度节奏影子对比：只记录，不改变实际顺序。
+    quotaPaceShadow: shadowQuotaPace
+      ? {
+        changed: shadowQuotaPace.changed,
+        headBefore: shadowQuotaPace.headBefore,
+        headAfter: shadowQuotaPace.headAfter,
+        rows: shadowQuotaPace.rows,
+      }
+      : undefined,
   };
   // 没有任何冷却命中时仍应用 L2 排序，并保持原有 fail-open 语义。
   if (!inspection.cooling.length) {
@@ -929,6 +996,9 @@ function applyCooldown(result, candidates, context, settings, comboAllowed) {
       rateLimit: inspection,
       rateLimitAllCooling: false,
       earliestRateLimitRetryAt: null,
+      // 影子对比（不改变顺序，供决策账本落库离线评估）。
+      degradationShadow: shadowDegradation,
+      quotaPaceShadow: shadowQuotaPace,
     };
   }
   // 返回带冷却详情的新结果，供聊天层快速失败和状态展示。
@@ -958,6 +1028,9 @@ function applyCooldown(result, candidates, context, settings, comboAllowed) {
     // 只有真的没有剩余候选时才快速失败；同供应商还有可用账号时不算全冷却。
     rateLimitAllCooling: inspection.allCooling && !inspection.fallbackAllowed && effectiveModels.length === 0,
     earliestRateLimitRetryAt: inspection.earliestExpiresAt,
+    // 影子对比（不改变顺序，供决策账本落库离线评估）。
+    degradationShadow: shadowDegradation,
+    quotaPaceShadow: shadowQuotaPace,
   };
 }
 
@@ -1076,6 +1149,14 @@ function buildRuleEngineRuntime(settings, context) {
         recordModelSuccess(model);
       } catch {
         // 忽略统计异常。
+      }
+      // 会话级软粘性：记住本会话上次成功的成员，供下一次同档近分 tie-break。
+      try {
+        if (settings.sessionStickyTieBreakEnabled !== false && context.routingIdentity) {
+          recordSessionStickySuccess(context.routingIdentity, context.comboName || context.kind || "combo", model);
+        }
+      } catch {
+        // 忽略会话粘性记录异常。
       }
     },
   };

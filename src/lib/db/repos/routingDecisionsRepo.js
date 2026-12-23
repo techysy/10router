@@ -18,6 +18,15 @@ function ensureRoutingDecisionTable(db) {
   try {
     const def = TABLES.optimizerRoutingDecisions;
     db.exec(buildCreateTableSql("optimizerRoutingDecisions", def));
+    // CREATE TABLE IF NOT EXISTS 不会给已有表补新列（如 shadowJson）；这里按 schema 声明补齐。
+    try {
+      const existing = db.all(`PRAGMA table_info(optimizerRoutingDecisions)`);
+      const existingNames = new Set(existing.map((row) => row.name));
+      for (const [column, columnDef] of Object.entries(def.columns)) {
+        if (existingNames.has(column)) continue;
+        try { db.exec(`ALTER TABLE optimizerRoutingDecisions ADD COLUMN ${column} ${columnDef}`); } catch { /* 补列失败不阻断主流程 */ }
+      }
+    } catch { /* PRAGMA 失败忽略 */ }
     for (const indexSql of def.indexes || []) {
       try { db.exec(indexSql); } catch { /* index already exists */ }
     }
@@ -59,6 +68,8 @@ function mapDecisionRow(row) {
   };
   result.settings = parseJson(row.settingsJson, null);
   result.policy = parseJson(row.policyJson, null);
+  // 影子对比结果（短窗劣化 / 额度节奏），只读出用于离线比较。
+  result.shadow = parseJson(row.shadowJson, null);
   // 删除仅用于落库的原始 JSON 列，避免返回值重复占空间。
   delete result.attemptsJson;
   delete result.routerCandidatesJson;
@@ -66,6 +77,7 @@ function mapDecisionRow(row) {
   delete result.l2AfterJson;
   delete result.settingsJson;
   delete result.policyJson;
+  delete result.shadowJson;
   return result;
 }
 
@@ -88,14 +100,14 @@ export async function insertRoutingDecision(decision = {}) {
       `INSERT INTO optimizerRoutingDecisions(
         id, atMs, at, requestId, comboName, requestedModel, kind, status, outcome, durationMs,
         routerSource, routerReason, routerPicked, l2Applied, allCoolingFallback, attemptsCount,
-        attemptsJson, routerCandidatesJson, l2BeforeJson, l2AfterJson, settingsJson, policyJson, createdAt
-      ) VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+        attemptsJson, routerCandidatesJson, l2BeforeJson, l2AfterJson, settingsJson, policyJson, shadowJson, createdAt
+      ) VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
       ON CONFLICT(id) DO UPDATE SET
         status = excluded.status, outcome = excluded.outcome, durationMs = excluded.durationMs,
         attemptsCount = excluded.attemptsCount, attemptsJson = excluded.attemptsJson,
         routerSource = excluded.routerSource, routerReason = excluded.routerReason,
         routerPicked = excluded.routerPicked, l2Applied = excluded.l2Applied,
-        allCoolingFallback = excluded.allCoolingFallback`,
+        allCoolingFallback = excluded.allCoolingFallback, shadowJson = excluded.shadowJson`,
       [
         String(decision.id),
         Number.isFinite(Number(decision.atMs)) ? Number(decision.atMs) : Date.now(),
@@ -119,6 +131,8 @@ export async function insertRoutingDecision(decision = {}) {
         stringifyJson(l2After),
         decision.settings == null ? null : stringifyJson(decision.settings),
         decision.policy == null ? null : stringifyJson(decision.policy),
+        // 影子对比：只存脱敏后的模型名、分数与惩罚值。
+        decision.shadow == null ? null : stringifyJson(decision.shadow),
         createdAt,
       ],
     );
@@ -177,6 +191,9 @@ export async function summarizeRoutingDecisions(options = {}) {
   let durationCount = 0;
   let l2AppliedCount = 0;
   let allCoolingFallbackCount = 0;
+  // 影子对比命中数：只统计「若启用会改谁先发」的记录，供离线评估信号是否有用。
+  let shadowDegradationChanged = 0;
+  let shadowQuotaPaceChanged = 0;
   for (const row of rows) {
     const outcome = row.outcome || "unknown";
     byOutcome[outcome] = (byOutcome[outcome] || 0) + 1;
@@ -191,6 +208,8 @@ export async function summarizeRoutingDecisions(options = {}) {
     if (Number.isFinite(Number(row.durationMs))) { durationTotal += Number(row.durationMs); durationCount += 1; }
     if (row.l2Applied) l2AppliedCount += 1;
     if (row.allCoolingFallback) allCoolingFallbackCount += 1;
+    if (row.shadow?.degradation?.changed === true) shadowDegradationChanged += 1;
+    if (row.shadow?.quotaPace?.changed === true) shadowQuotaPaceChanged += 1;
   }
   const total = rows.length;
   return {
@@ -205,6 +224,12 @@ export async function summarizeRoutingDecisions(options = {}) {
     l2AppliedRate: total ? l2AppliedCount / total : 0,
     allCoolingFallbackCount,
     allCoolingFallbackRate: total ? allCoolingFallbackCount / total : 0,
+    // 影子对比：短窗劣化 / 额度节奏各有多少条记录会改变首选（仅统计，不改排序）。
+    shadowChanged: {
+      degradation: shadowDegradationChanged,
+      quotaPace: shadowQuotaPaceChanged,
+      any: rows.filter((row) => row.shadow?.degradation?.changed === true || row.shadow?.quotaPace?.changed === true).length,
+    },
     byOutcome,
     byRouterSource,
   };

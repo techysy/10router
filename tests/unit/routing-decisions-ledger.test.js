@@ -88,6 +88,21 @@ describe("routingDecisionsRepo", () => {
     expect(rows[0].attempts).toHaveLength(1);
   });
 
+  it("影子对比结果（短窗劣化 / 额度节奏）可落库并读回", async () => {
+    const repo = await import("@/lib/db/repos/routingDecisionsRepo.js");
+    const shadow = {
+      degradation: { changed: true, headBefore: "p/a", headAfter: "p/b", rows: [{ model: "p/a", penalty: 2 }] },
+      quotaPace: null,
+    };
+    await repo.insertRoutingDecision(makeDecision({ id: "route-shadow", shadow }));
+    const rows = await repo.listRoutingDecisions({ limit: 10 });
+    expect(rows).toHaveLength(1);
+    expect(rows[0].shadow).toEqual(shadow);
+    // 聚合结果暴露影子对比命中数，供离线评估。
+    const summary = await repo.summarizeRoutingDecisions({ limit: 10 });
+    expect(summary.shadowChanged).toEqual({ degradation: 1, quotaPace: 0, any: 1 });
+  });
+
   it("聚合统计成功、首试成功、L2 执行与全冷却兜底比例", async () => {
     const repo = await import("@/lib/db/repos/routingDecisionsRepo.js");
     const now = Date.now();
@@ -173,5 +188,31 @@ describe("routingDecisionTrace 持久化", () => {
     expect(rows[0].routerCandidates).toEqual(["p/a", "p/b"]);
     expect(rows[0].attempts.map((a) => a.status)).toEqual([429, 200]);
     expect(rows[0].settings.enabled).toBe(true);
+  });
+
+  it("recordRoutingDecision 按白名单清洗影子对比字段（不改实际顺序）", async () => {
+    const traceModule = await import("@/lib/optimizer/routingDecisionTrace.js");
+    traceModule.clearRoutingDecisionTraces();
+    const trace = traceModule.createRoutingDecisionTrace({
+      requestId: "req-shadow",
+      comboName: "autoModel",
+      kind: "combo",
+      settings: { enabled: true },
+      degradationShadow: {
+        changed: true,
+        headBefore: "p/a",
+        headAfter: "p/b",
+        secret: "should-not-survive",
+        rows: [{ model: "p/a", penalty: 2, samples: 8, extra: "drop-me" }],
+      },
+      quotaPaceShadow: { changed: false, headBefore: "p/a", headAfter: "p/a", rows: [] },
+    }, { nowMs: Date.now(), logEnabled: false, persistEnabled: false, sampleRate: 1, random: () => 0 });
+    const record = trace.finish({ status: 200, outcome: "served" });
+    expect(record.shadow.degradation.changed).toBe(true);
+    expect(record.shadow.degradation.headAfter).toBe("p/b");
+    expect(record.shadow.degradation.secret).toBeUndefined();
+    expect(record.shadow.degradation.rows[0].penalty).toBe(2);
+    expect(record.shadow.degradation.rows[0].extra).toBeUndefined();
+    expect(record.shadow.quotaPace.changed).toBe(false);
   });
 });

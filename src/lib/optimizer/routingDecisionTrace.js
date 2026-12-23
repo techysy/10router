@@ -113,6 +113,31 @@ function sanitizeAttempt(row) {
   };
 }
 
+// 清洗影子对比结果（短窗劣化 / 额度节奏）：只保留可解释的标量字段，限长防膨胀。
+function sanitizeShadowTieBreak(shadow) {
+  // 无影子结果时返回 null。
+  if (!shadow || typeof shadow !== "object") return null;
+  // 逐行清洗候选；最多保留 20 行。
+  const rows = (Array.isArray(shadow.rows) ? shadow.rows : []).slice(0, 20).map((row) => {
+    if (!row || typeof row !== "object") return null;
+    const out = { model: typeof row.model === "string" ? row.model : String(row.model || "") };
+    // 数值字段白名单：只保留有限数值。
+    for (const field of ["tier", "score", "penalty", "samples", "failureRatio", "ttftSlowdown", "remaining", "pace", "resetsInMs"]) {
+      const value = Number(row[field]);
+      if (row[field] !== undefined && row[field] !== null && Number.isFinite(value)) out[field] = value;
+    }
+    if (typeof row.level === "string") out.level = row.level.slice(0, 16);
+    if (typeof row.windowKind === "string") out.windowKind = row.windowKind.slice(0, 16);
+    return out;
+  }).filter(Boolean);
+  return {
+    changed: shadow.changed === true,
+    headBefore: typeof shadow.headBefore === "string" ? shadow.headBefore : null,
+    headAfter: typeof shadow.headAfter === "string" ? shadow.headAfter : null,
+    rows,
+  };
+}
+
 // 关键设置快照：只记录影响 L2/繁忙度/冷却的字段，不复制整个设置对象。
 export function buildRoutingSettingsSnapshot(settings = {}) {
   // 只读取安全的标量字段。
@@ -123,6 +148,7 @@ export function buildRoutingSettingsSnapshot(settings = {}) {
     autoDisable: settings?.autoDisable !== false,
     swrrEnabled: settings?.swrrEnabled !== false,
     swrrPersistentEnabled: settings?.swrrPersistentEnabled === true,
+    sessionStickyTieBreakEnabled: settings?.sessionStickyTieBreakEnabled !== false,
     l3MarginGateEnabled: settings?.l3MarginGateEnabled !== false,
     l3Margin: Number.isFinite(Number(settings?.l3Margin)) ? Number(settings.l3Margin) : null,
     l2RankingEnabled: settings?.l2RankingEnabled !== false,
@@ -220,6 +246,12 @@ export function recordRoutingDecision(decision = {}, options = {}) {
       .slice(0, 100),
     routerPicked: typeof decision.routerPicked === "string" ? decision.routerPicked : null,
     attempts: (Array.isArray(decision.attempts) ? decision.attempts : []).map(sanitizeAttempt).filter(Boolean),
+    // 影子对比（短窗劣化 / 额度节奏）：只记录「若启用会改谁先发」，绝不落库任何实际排序改动。
+    // 字段白名单，不含请求正文或密钥；changed=false 或为 null 时保持 null。
+    shadow: {
+      degradation: sanitizeShadowTieBreak(decision.degradationShadow),
+      quotaPace: sanitizeShadowTieBreak(decision.quotaPaceShadow),
+    },
   };
   // 写入环形缓冲并裁剪。
   const state = getState();

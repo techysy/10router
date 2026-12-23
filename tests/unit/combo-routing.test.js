@@ -150,4 +150,15 @@ describe("combo provider-level rotation", () => {
     expect(getProviderRotatedModels(["p1/m1", "p2/m2"], "combo-d", logger)[0]).toBe("p1/m1");
     expect(getProviderRotatedModels(["p1/m1", "p2/m2"], "combo-c", logger)[0]).toBe("p2/m2");
   });
+
+  it("peek 预览只读：不推进供应商轮换游标", () => {
+    const logger = createLogger();
+    const input = ["p1/m1", "p2/m2", "p3/m3"];
+    // 多次 peek 都返回首次顺序（p1），说明游标未推进。
+    expect(getProviderRotatedModels(input, "combo-peek", logger, { peek: true })[0]).toBe("p1/m1");
+    expect(getProviderRotatedModels(input, "combo-peek", logger, { peek: true })[0]).toBe("p1/m1");
+    // 第一次真实请求仍从 p1 开始，随后才推进到 p2。
+    expect(getProviderRotatedModels(input, "combo-peek", logger)[0]).toBe("p1/m1");
+    expect(getProviderRotatedModels(input, "combo-peek", logger)[0]).toBe("p2/m2");
+  });
 });

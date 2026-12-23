@@ -30,6 +30,10 @@ function summarize(rows) {
   const beforeFirst = rows.filter((r) => r.l2?.before?.[0]?.model === r.attempts?.[0]?.model).length;
   const afterFirst = rows.filter((r) => r.l2?.after?.[0]?.model === r.attempts?.[0]?.model).length;
   const l2Changed = rows.filter((r) => r.l2?.before?.[0]?.model && r.l2?.after?.[0]?.model && r.l2.before[0].model !== r.l2.after[0].model).length;
+  // 影子对比（只记录、不改排序）：短窗劣化 / 额度节奏各有多少条会改首选。
+  const shadowDegradationChanged = rows.filter((r) => r.shadow?.degradation?.changed === true).length;
+  const shadowQuotaPaceChanged = rows.filter((r) => r.shadow?.quotaPace?.changed === true).length;
+  const shadowAnyChanged = rows.filter((r) => r.shadow?.degradation?.changed === true || r.shadow?.quotaPace?.changed === true).length;
   const byOutcome = {};
   const byRouterSource = {};
   const tried = new Map();
@@ -49,6 +53,7 @@ function summarize(rows) {
     l2Applied, l2AppliedRate: total ? l2Applied / total : 0,
     allCoolingFallback: allCooling, allCoolingFallbackRate: total ? allCooling / total : 0,
     l2ChangedTop: l2Changed,
+    shadowChanged: { degradation: shadowDegradationChanged, quotaPace: shadowQuotaPaceChanged, any: shadowAnyChanged },
     firstAttemptMatchesBeforeTop: beforeFirst,
     firstAttemptMatchesAfterTop: afterFirst,
     byOutcome, byRouterSource,
@@ -84,6 +89,7 @@ async function main() {
   console.log(`平均尝试次数: ${s.avgAttempts.toFixed(2)} | 平均耗时: ${s.avgDurationMs.toFixed(0)}ms`);
   console.log(`L2 实际执行: ${s.l2Applied}/${s.total} (${(s.l2AppliedRate * 100).toFixed(1)}%) | 全冷却兜底: ${s.allCoolingFallback} (${(s.allCoolingFallbackRate * 100).toFixed(1)}%)`);
   console.log(`L2 头名被改写: ${s.l2ChangedTop} | 首次尝试命中 L2 前头名: ${s.firstAttemptMatchesBeforeTop} | 命中 L2 后头名: ${s.firstAttemptMatchesAfterTop}`);
+  console.log(`影子对比（只记录，不改实际排序）: 短窗劣化 ${s.shadowChanged.degradation} | 额度节奏 ${s.shadowChanged.quotaPace} | 任一 ${s.shadowChanged.any}`);
   console.log(`outcomes: ${JSON.stringify(s.byOutcome)}`);
   console.log(`routerSource: ${JSON.stringify(s.byRouterSource)}`);
   console.log(`\n最常被尝试的模型:`);

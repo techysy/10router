@@ -862,7 +862,7 @@ export default function OptimizerClient() {
             translate={translate}
             title={translate("Combo Rotation")}
             icon="sync_alt"
-            description={translate("How combo members are chosen across requests: Fallback only always prefers the first available member; Round-robin switches by idle window and sticky request limit; Session sticky binds a conversation to one member until it is idle for 30 minutes.")}
+            description={translate("How combo members are chosen across requests. Session sticky combines stickiness and rotation: it keeps a conversation on one member (better prompt-cache hits and lower latency) and rotates to the next member after 30 minutes idle or the request limit, so no single account is exhausted.")}
             summary={`${translate("Rotation")}: ${translate(rotation?.comboStrategy === "round-robin" ? "Round-robin (idle window / sticky limit)" : rotation?.comboStrategy === "session-round-robin" ? "Session sticky (per conversation, 30 min idle)" : "Fallback only (first member)")}`}
           >
             <div className="grid gap-3 sm:grid-cols-2">
@@ -905,11 +905,22 @@ export default function OptimizerClient() {
                 </>
               ) : null}
             </div>
+            {rotation?.comboStrategy === "round-robin" || rotation?.comboStrategy === "session-round-robin" ? (
+              <p className="mt-2 rounded-md border-l-2 border-amber-500 bg-amber-500/10 px-2 py-1.5 text-[11px] text-amber-700 dark:text-amber-300">{translate("Experimental feature — may be unstable. Use with caution.")}</p>
+            ) : null}
+            <div className="mt-3 rounded-xl border border-border-subtle p-2">
+              <Toggle
+                checked={settings.sessionStickyTieBreakEnabled !== false}
+                onChange={(value) => updateSetting("sessionStickyTieBreakEnabled", value)}
+                label={translate("Session soft stickiness at tie-break")}
+                description={translate("Independent of the rotation strategy above: when a conversation's candidates are in the same capability tier and within a near-tie, prefer the member that already succeeded in this session. Safe to enable together with any rotation option.")}
+              />
+            </div>
             {rotation?.comboStrategy === "fallback" ? (
               <p className="mt-2 rounded-md border-l-2 border-amber-500 bg-amber-500/10 px-2 py-1.5 text-[11px] text-amber-700 dark:text-amber-300">{translate("Fallback only does not use idle window or sticky request limit; it keeps calling the first available member until it fails.")}</p>
             ) : null}
             {rotation?.comboStrategy === "session-round-robin" ? (
-              <p className="mt-2 rounded-md border-l-2 border-amber-500 bg-amber-500/10 px-2 py-1.5 text-[11px] text-amber-700 dark:text-amber-300">{translate("With a session identifier, each conversation stays on one member and rotates after 30 minutes of idle. The two fields above only apply when the request has no session identifier.")}</p>
+              <p className="mt-2 rounded-md border-l-2 border-amber-500 bg-amber-500/10 px-2 py-1.5 text-[11px] text-amber-700 dark:text-amber-300">{translate("Session sticky already combines stickiness and rotation: a conversation stays on one member (prompt-cache hits) and rotates after 30 minutes of idle. It is a single option, not a choice between two exclusive switches.")}</p>
             ) : null}
             {rotation?.comboStrategy === "round-robin" ? (
               <p className="mt-2 rounded-md border-l-2 border-amber-500 bg-amber-500/10 px-2 py-1.5 text-[11px] text-amber-700 dark:text-amber-300">{translate("Round-robin keeps one member during the idle window and switches to the next member afterwards; the sticky request limit can force a switch earlier for more even load.")}</p>

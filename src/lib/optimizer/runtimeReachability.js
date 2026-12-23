@@ -1,6 +1,8 @@
 // 实际请求路径的可达性记录：真实调用失败时主动标记不可达，成功后恢复。
 // 写入 optimizerAssessments 的 evidenceSource 为 runtime，探针结果仍为 probe。
 import { createOptimizerAssessment, getLatestOptimizerAssessments } from "@/lib/db/index.js";
+// 短窗近期劣化信号（影子模式）：只记录不改变排序，供离线对比。
+import { recordRecentOutcome } from "./recentDegradationSignals.js";
 
 // 同一模型、同一结论的落库节流窗口，避免高频失败请求打爆数据库。
 const WRITE_THROTTLE_MS = 30000;
@@ -97,6 +99,12 @@ function ensureLatestStatusCache(nowMs = Date.now()) {
 export function recordRuntimeFailure({ model, status, errorText, transport = false, latencyMs = null, nowMs = Date.now() } = {}) {
   // 模型 ID 为空直接跳过。
   if (typeof model !== "string" || !model.trim()) return null;
+  // 短窗劣化信号：失败样本计入（客户端错误会被模块内部忽略），异常不影响主路径。
+  try {
+    recordRecentOutcome(model, { status: Number(status) || 0, ok: false, ttftMs: Number.isFinite(Number(latencyMs)) ? Number(latencyMs) : null, nowMs });
+  } catch {
+    // 劣化信号记录失败忽略。
+  }
   // 映射失败类型。
   const mapping = classifyRuntimeFailure({ status, errorText, transport });
   // 非模型不可用错误不记录。
@@ -136,6 +144,12 @@ export function recordRuntimeFailure({ model, status, errorText, transport = fal
 export function recordRuntimeSuccess({ model, latencyMs = null, nowMs = Date.now() } = {}) {
   // 模型 ID 为空直接跳过。
   if (typeof model !== "string" || !model.trim()) return Promise.resolve(null);
+  // 短窗劣化信号：成功样本计入，异常不影响主路径。
+  try {
+    recordRecentOutcome(model, { status: 200, ok: true, ttftMs: Number.isFinite(Number(latencyMs)) ? Number(latencyMs) : null, nowMs });
+  } catch {
+    // 劣化信号记录失败忽略。
+  }
   // 读取并刷新最新状态缓存。
   return ensureLatestStatusCache(nowMs).then(() => {
     // 读取当前缓存状态。

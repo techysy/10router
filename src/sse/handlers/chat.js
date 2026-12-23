@@ -302,8 +302,18 @@ async function handleChatRequest(request, clientRawRequestInput = null) {
       ? []
       : await readAccountLocks(augmentedModels);
     // 读取供应商级额度信号，主候选与能力兜底池都参与 L0 额度过滤。
+    // 同时只读一次原始连接行，供影子额度节奏信号复用；读不到时回退原逻辑。
+    let shadowConnections = null;
+    try {
+      const connectionsModule = await import("@/lib/db/index.js");
+      const rows = await connectionsModule.getProviderConnections({ isActive: true });
+      if (Array.isArray(rows)) shadowConnections = rows;
+    } catch {
+      shadowConnections = null;
+    }
     const quotaSignals = await readProviderQuotaSignals([...new Set([...augmentedModels, ...rawCapabilityFallbacks])], {
       creditBalanceThreshold: settings.autoOptimizer?.creditBalanceThreshold,
+      ...(shadowConnections ? { connections: shadowConnections } : {}),
     });
     // 在 router、fusion 与 fallback 之前应用内存中的限流/健康策略。
     const optimized = optimizeCandidates(augmentedModels, {
@@ -313,6 +323,10 @@ async function handleChatRequest(request, clientRawRequestInput = null) {
       adapterModels: adapterAdded,
       accountLocks,
       quotaSignals,
+      // 影子额度节奏信号（模型级额度窗口）使用；仅只读，不改变排序。
+      connections: shadowConnections || undefined,
+      // 会话级软粘性使用（同档近分 tie-break）；已哈希，无原始会话内容。
+      routingIdentity,
       internal: optimizerInternal,
       targetCapability: optimizerCapability,
     });
@@ -366,6 +380,9 @@ async function handleChatRequest(request, clientRawRequestInput = null) {
       l2Before: optimized.l2Before || [],
       l2After: optimized.l2Ranking || [],
       routerCandidates: [...routerCandidates],
+      // 影子对比（短窗劣化 / 额度节奏）：只记录「若启用会改谁先发」，不改变实际顺序。
+      degradationShadow: optimized.degradationShadow || null,
+      quotaPaceShadow: optimized.quotaPaceShadow || null,
       // 全冷却兜底会跳过 L2 并恢复全部候选；记录该事实供离线评估区分。
       allCoolingFallback: optimized.rateLimit?.fallbackAllowed === true,
     });
@@ -577,6 +594,7 @@ async function handleChatRequest(request, clientRawRequestInput = null) {
       settings: settings.autoOptimizer,
       kind: "adapter",
       quotaSignals: quotaSignalsSolo,
+      routingIdentity,
       internal: optimizerInternal,
       targetCapability: optimizerCapability,
     });
@@ -725,8 +743,18 @@ async function handleSingleModelChat(body, modelStr, clientRawRequest = null, re
         ? []
         : await readAccountLocks(augmentedModels);
       // 递归分支同样读取供应商级额度信号，主候选与能力兜底池都参与 L0 过滤。
+      // 同时读取原始连接行供影子额度节奏信号使用；失败时回退原逻辑。
+      let shadowConnections = null;
+      try {
+        const connectionsModule = await import("@/lib/db/index.js");
+        const rows = await connectionsModule.getProviderConnections({ isActive: true });
+        if (Array.isArray(rows)) shadowConnections = rows;
+      } catch {
+        shadowConnections = null;
+      }
       const quotaSignals = await readProviderQuotaSignals([...new Set([...augmentedModels, ...rawCapabilityFallbacks])], {
         creditBalanceThreshold: chatSettings.autoOptimizer?.creditBalanceThreshold,
+        ...(shadowConnections ? { connections: shadowConnections } : {}),
       });
       // 递归进入组合兜底时同样应用优化策略，避免绕过外层候选排序。
       const optimized = optimizeCandidates(augmentedModels, {
@@ -736,6 +764,8 @@ async function handleSingleModelChat(body, modelStr, clientRawRequest = null, re
         adapterModels: adapterAdded,
         accountLocks,
         quotaSignals,
+        connections: shadowConnections || undefined,
+        routingIdentity,
         internal: optimizerInternal,
         targetCapability: optimizerCapability,
       });
@@ -970,6 +1000,8 @@ async function handleSingleModelChat(body, modelStr, clientRawRequest = null, re
       : firstByteBudget.timeoutMs;
     // 决策阶段耗时从首字节预算中扣除，避免慢决策与上游首字节等待叠加。
     const effectiveFirstByteTimeoutMs = deductDecisionElapsedMs(firstByteTimeoutMs, decisionElapsedMs);
+    // 本次尝试的起始时刻：供短窗劣化信号采集真实端到端延迟（TTFT 慢速 penalty）。
+    const attemptStartedAt = Date.now();
     const chatPromise = handleChatCore({
       body: { ...body, model: `${provider}/${model}` },
       modelInfo: { provider, model },
@@ -1078,7 +1110,7 @@ async function handleSingleModelChat(body, modelStr, clientRawRequest = null, re
         // 首字节超时视为实际使用中的不可达（timeout），写入可达性评估。
         try {
           // 异步落库不阻塞当前错误响应。
-          recordRuntimeFailure({ model: firstByteModelId, status: 408, errorText: "first_byte_timeout" });
+          recordRuntimeFailure({ model: firstByteModelId, status: 408, errorText: "first_byte_timeout", latencyMs: Date.now() - attemptStartedAt });
         } catch {
           // 记录失败忽略。
         }
@@ -1102,8 +1134,8 @@ async function handleSingleModelChat(body, modelStr, clientRawRequest = null, re
     if (result.success) {
       // 实际请求成功：若最近可达性结论不是 pass，则写入 pass 主动恢复。
       try {
-        // 异步记录，不阻塞响应返回。
-        recordRuntimeSuccess({ model: `${provider}/${model}` });
+        // 异步记录，不阻塞响应返回。带上真实端到端延迟供短窗劣化信号采集。
+        recordRuntimeSuccess({ model: `${provider}/${model}`, latencyMs: Date.now() - attemptStartedAt });
       } catch {
         // 记录失败忽略。
       }
@@ -1130,6 +1162,7 @@ async function handleSingleModelChat(body, modelStr, clientRawRequest = null, re
         status: result.status,
         errorText: result.error,
         transport: result.transport === true,
+        latencyMs: Date.now() - attemptStartedAt,
       });
     } catch {
       // 记录失败忽略。

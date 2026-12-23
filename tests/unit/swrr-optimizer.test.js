@@ -375,5 +375,20 @@ describe("swrrWeights", () => {
       // 剩余候选保持传入顺序（m2 在 m9 前）。
       expect(first.slice(1)).toEqual(["p-b/m2", "p-c/m9"]);
     });
+
+    it("peek 预览只读：不推进跨请求累积权重", () => {
+      const base = { comboName: "peek-preview", headroomFn: makeHeadroomFn(), persistent: true };
+      // 多次 peek 结果一致，说明没有推进累积状态。
+      const peek1 = applySwrr(models, diagnostics, { ...base, peek: true });
+      const peek2 = applySwrr(models, diagnostics, { ...base, peek: true });
+      expect(peek2).toEqual(peek1);
+      // peek 之后第一次真实请求仍与 peek 的顺序一致（状态未被消耗）。
+      const firstReal = applySwrr(models, diagnostics, base);
+      expect(firstReal).toEqual(peek1);
+      // 真实请求正常推进：后续出现不同首位（3:1 轮换）。
+      const heads = [firstReal[0]];
+      for (let i = 0; i < 5; i += 1) heads.push(applySwrr(models, diagnostics, base)[0]);
+      expect(heads).toContain("p-b/m2");
+    });
   });
 });

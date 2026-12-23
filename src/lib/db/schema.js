@@ -501,6 +501,8 @@ export const TABLES = {
       l2AfterJson: "TEXT",
       settingsJson: "TEXT",
       policyJson: "TEXT",
+      // 影子对比（短窗劣化 / 额度节奏）：只记录「若启用会改谁先发」，不改实际排序。
+      shadowJson: "TEXT",
       createdAt: "TEXT NOT NULL",
     },
     indexes: [

@@ -585,9 +585,10 @@ export function getRotatedModels(models, comboName, strategy, stickyLimit = 0, s
  * @param {string[]} models - 已过滤+已排序的候选模型列表
  * @param {string} comboName - 组合名（作为 rotation state key）
  * @param {object} [log] - 可选 logger；传入时发生切换会打日志
+ * @param {object} [options] - { peek: true } 只计算顺序、不推进轮换游标
  * @returns {string[]} 供应商轮换后的模型列表
  */
-export function getProviderRotatedModels(models, comboName, log = null) {
+export function getProviderRotatedModels(models, comboName, log = null, options = null) {
   // 空列表或单模型直接返回。
   if (!models || models.length <= 1) return models;
 
@@ -659,7 +660,8 @@ export function getProviderRotatedModels(models, comboName, log = null) {
   }
 
   // 保存新的 rotation state：记录已知成员顺序与本次领头供应商。
-  providerRotationState.set(rotationKey, { knownProviders: knownOrder, leadProvider });
+  // peek 预览只读：返回本次顺序但不消耗轮换游标。
+  if (options?.peek !== true) providerRotationState.set(rotationKey, { knownProviders: knownOrder, leadProvider });
 
   // 输出完整轮换后顺序：即使首位没变也打印，便于把「换序」和「最终落点」对齐。
   if (log) {

@@ -90,6 +90,9 @@ export const DEFAULT_AUTO_OPTIMIZER = {
   // 真正的跨请求平滑加权轮询（累积权重跨请求延续）。默认关闭：
   // 开启后同档位成员会按权重轮流占据首位，可能影响会话粘性；需显式启用。
   swrrPersistentEnabled: false,
+  // 会话级软粘性：同一会话在同一能力档且 L2 近分时，沿用本会话上次成功的成员。
+  // 只做同档近分 tie-break；冷却/额度耗尽会剔除该候选，粘性自然被打破。
+  sessionStickyTieBreakEnabled: true,
   // L2 额度余量在纯储值账号上的折算阈值。
   creditBalanceThreshold: 1000,
   // P2 L3 决策门控：分差 >= margin 时跳过决策模型调用。
@@ -328,7 +331,7 @@ export function normalizeAutoOptimizer(raw) {
   // 以默认配置为底，逐项覆盖可识别字段。
   const normalized = { ...DEFAULT_AUTO_OPTIMIZER };
   // 布尔开关只接受严格 true，避免字符串 "false" 被误判为开启。
-  for (const key of ["enabled", "applyToCombos", "applyToAdapters", "autoDisable", "autoReorder", "rateLimitCooldownEnabled", "rateLimitRespectRetryAfter", "rateLimitAllowAllCoolingFallback", "probeSkipCooldownProviders", "swrrEnabled", "swrrPersistentEnabled"]) {
+  for (const key of ["enabled", "applyToCombos", "applyToAdapters", "autoDisable", "autoReorder", "rateLimitCooldownEnabled", "rateLimitRespectRetryAfter", "rateLimitAllowAllCoolingFallback", "probeSkipCooldownProviders", "swrrEnabled", "swrrPersistentEnabled", "sessionStickyTieBreakEnabled"]) {
     // 仅当输入明确为布尔值时覆盖。
     if (typeof input[key] === "boolean") normalized[key] = input[key];
   }
