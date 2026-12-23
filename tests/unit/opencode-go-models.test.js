@@ -10,6 +10,8 @@
 // `minimax-m4` joined on 2026-12-09 (public catalog re-pulled; its entry self-reports
 // chat-completions + messages, same as the MiniMax family) and is the 45th. The catalog also
 // carries `minimax-m3.1-flash`, which is deliberately still not registered here.
+// `kimi-k3.2-flash` joined on 2026-12-23 (public catalog re-pulled: Kimi's first
+// Flash model, entry self-reports chat-completions only — same as the Kimi family).
 import { describe, expect, it } from "vitest";
 import { PROVIDER_MODELS, getModelSupportedFormats, getModelTargetFormat } from "../../open-sse/config/providerModels.js";
 import { PROVIDERS } from "../../open-sse/config/providers.js";
@@ -23,7 +25,7 @@ const RESPONSES_ONLY = [
 // /chat/completions only (no /messages, no /responses support on opencode-go).
 const CHAT_ONLY = [
   "glm-5.3-flash", "glm-5.3", "glm-5.3-fast", "glm-5.4", "glm-5.2", "glm-5.1", "glm-5",
-  "kimi-k3", "kimi-k3.1-pro", "kimi-k3.1-pro-fast", "kimi-k2.7-code", "kimi-k2.6", "kimi-k2.5",
+  "kimi-k3", "kimi-k3.1-pro", "kimi-k3.1-pro-fast", "kimi-k3.2-flash", "kimi-k2.7-code", "kimi-k2.6", "kimi-k2.5",
   "longcat-2.0", "longcat-2.5", "longcat-2.5-preview-free",
   "mimo-v2.6-flash", "mimo-v2.6-pro", "mimo-v2.5", "mimo-v2.5-pro", "mimo-v2-pro", "mimo-v2-omni",
   "hy4-preview", "hy4", "hy4-flash", "step-5", "muse-ember-1.1", "subq-savant-1.4-free",

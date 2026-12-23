@@ -35,13 +35,15 @@ const INTL_ONLY_FAMILY = [
 ];
 
 describe("CodeBuddy CN static model catalog", () => {
-  it("lists exactly the models the CN client publishes (2026-12-22 screenshots, 7th edition)", () => {
+  it("lists exactly the models the CN client publishes (2026-12-23 screenshots, 8th edition)", () => {
     // 以 CN 客户端「内置模型」列表为准（2026-12-22 三张截图拼全）：第七版变化
     // —— 新增 MiniMax-M4-Highspeed（0.7x、无徽章）与 Qwen4-Max（0.53x、无徽章）；
     // Hy4 flash 限免窗口起点由 11-16 前移到 12-01（终点仍 12-31）。其余行倍率与
     // 徽章逐项核对一致（第六版新增 MiniMax-M4 0.35x、GLM-5.4 起带「订阅优先」、
     // Step-5 卡面不再带 -Preview 后缀）。minimax-m4-highspeed / qwen4-max 的 id
     // 均未经现网复核，待凭据恢复后补测。
+    // 第八版（2026-12-23 一张截图 + 现网实拉）：新增 Kimi-K3.2-Flash（0.10x、
+    // 无徽章），id `kimi-k3.2-flash` 经五个号实拉 200 出字确认。
     expect(cn.models.map((model) => model.id)).toEqual([
       "auto",
       "hy4",
@@ -56,6 +58,7 @@ describe("CodeBuddy CN static model catalog", () => {
       "minimax-m4-highspeed",
       "qwen4-max",
       "kimi-k3.1-pro",
+      "kimi-k3.2-flash",
       "kimi-k3",
       "kimi-k2.8-preview",
       "mimo-v2.6-pro",
@@ -85,6 +88,7 @@ describe("CodeBuddy CN static model catalog", () => {
       "minimax-m4-highspeed": 0.7,
       "qwen4-max": 0.53,
       "kimi-k3.1-pro": 0.97,
+      "kimi-k3.2-flash": 0.1,
       "kimi-k3": 1.62,
       "kimi-k2.8-preview": 0.77,
       "mimo-v2.6-pro": 0.13,

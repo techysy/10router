@@ -151,6 +151,9 @@ export default {
   //     文字正常色=人人可用）→ 摘掉 proOnly/paidTier（12-09 版按整族 Pro Only 记）。
   //   · 预设档：卡面 Fast 0.15 / Max 1.33，与 intl 现有 presets 一致，不动。
   //   · CN 侧（copilot.tencent.com）的截图另有差异，见 registry/codebuddy-cn.js。
+  // 2026-12-23（第七版，用户一张 WorkBuddy AI **国际版**客户端截图 + 本机现网实拉）：
+  // 国际版卡面同样新增 **Kimi-K3.2-Flash**（0.10x、无徽章，已打勾选中）——与 CN
+  // 侧同日同款同倍率。现网实拉复核见下方 kimi-k3.2-flash 行的注释。
   models: [
     { id: "auto", name: "自动", rateMultiplier: 0.15 },
     // 2026-11-18 用户纠正（国际版客户端截图）：Hy4 与 Hy4 flash 是两个独立模型。
@@ -207,6 +210,16 @@ export default {
     // （0.97x，人人可用）→ **摘掉 proOnly/paidTier**（12-09 版按整族 Pro Only 记，
     // 本轮卡面证明只有 -Highspeed 带皇冠）。
     { id: "kimi-k3.1-pro", name: "Kimi-K3.1-Pro", rateMultiplier: 0.97 },
+    // Kimi-K3.2-Flash（2026-12-23 国际版客户端截图新见，0.10x、卡面无徽章）：
+    // Kimi 官方首个 Flash 模型。现网实拉复核（NAS 真实凭据走
+    // https://www.codebuddy.ai/v2/chat/completions，**首条必须是 system** 否则
+    // 11128）：`kimi-k3.2-flash` 在两个可用号上 200 出字；`kimi-k3.2` /
+    // `kimi-k3-2-flash` / `Kimi-K3.2-Flash`（大写）/ `kimi-k3.2-pro` /
+    // `kimi-k3.2-flash-highspeed` 一律 11102。另三个号回 11140
+    // 「request illegal」——**对照模型 kimi-k3 / kimi-k3.1-pro 同样红**，是账号
+    // 级问题（套餐/令牌），不是模型级，故不据此下架。
+    // ⚠️ 0.10x 是 CodeBuddy 积分卡面倍率，不是 token 单价。
+    { id: "kimi-k3.2-flash", name: "Kimi-K3.2-Flash", rateMultiplier: 0.1 },
     // 完整拼写由客户端 tooltip 印证（Kimi-K3.1-Pro-Highspeed，卡面 1.56x）。
     // 卡面带皇冠且文字置灰（需升级套餐）→ proOnly + paidTier 不变。
     { id: "kimi-k3.1-pro-highspeed", name: "Kimi-K3.1-Pro-Highspeed", rateMultiplier: 1.56, proOnly: true, paidTier: true },

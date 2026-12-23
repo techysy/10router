@@ -56,6 +56,17 @@ export default {
     { id: "doubao_seed_2_1_pro_260628", name: "Doubao Seed 2.1 Pro", multiplier: "~0.50x" },
     { id: "kimi-k3.1-pro", name: "Kimi K3.1 Pro", multiplier: "~1.10x" },
     { id: "kimi-k3", name: "Kimi K3", multiplier: "1.60x" },
+    // ⚠️ 待办（2026-12-23 现网实拉发现，本次**未**登记，用户定「只保留 K3.2」）：
+    // 套餐目录 plans 已是 16 项，比本表多出四条上游新上架/改名的行——
+    //   · `qwen4_max`（Qwen4-Max，0.65x、多模态、max_input 983616 / 输出 262144）
+    //   · `hy4`（Hy4，0.40x、多模态、983040 输入 / 65536 输出）
+    //   · `hy4-flash`（Hy4-Flash，0.04x、多模态、983040 输入 / 65536 输出）
+    //   · `deepseek-v4.1-flash-1214`（DeepSeek V4.1 Flash，～0.12x、1M 输入 /
+    //     393216 输出）——是上面 `deepseek-v4.1-flash` 的**改名版**，两者并存于目录
+    // 补登前请先拿 plans 目录再拉一次确认这四条仍在，且**照目录的拼写**写
+    // （灵犀用下划线/大写：qwen4_max、hy4、hy4-flash、deepseek-v4.1-flash-1214），
+    // 别照 canonical 改写。⚠️ 灵犀聊天接口对**任意** model id 都回 200
+    // （expect_model 不校验），200 不能当「已上架」的判据——只有 plans 目录算数。
     { id: "plan_pro", name: "Pro 模式" },
     { id: "plan_max", name: "Max 模式" },
   ],

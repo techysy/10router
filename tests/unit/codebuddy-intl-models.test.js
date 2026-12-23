@@ -18,7 +18,7 @@ import { isPromoFree } from "../../src/shared/utils/promoFree.js";
 // 限免窗口确认为 12月1日-12月31日（原价 0.11x 保留，窗口由 promoFreeUntil 表达）；
 // Kimi-K3.1-Pro 卡面无皇冠 → 摘掉 Pro-Only 锁（只有 -Highspeed 带皇冠）。
 describe("CodeBuddy international static model catalog", () => {
-  it("lists exactly the models the client publishes (2026-12-22 international screenshots, 6th edition)", () => {
+  it("lists exactly the models the client publishes (2026-12-23 international screenshots, 7th edition)", () => {
     expect(entry.models.map((model) => model.id)).toEqual([
       "auto",
       "hy4-preview",
@@ -44,6 +44,7 @@ describe("CodeBuddy international static model catalog", () => {
       "glm-5.3",
       "glm-5.3-flash",
       "kimi-k3.1-pro",
+      "kimi-k3.2-flash",
       "kimi-k3.1-pro-highspeed",
       "kimi-k3",
       "qwen4-max",
@@ -79,6 +80,7 @@ describe("CodeBuddy international static model catalog", () => {
       "glm-5.3": 0.69,
       "glm-5.3-flash": 0.08,
       "kimi-k3.1-pro": 0.97,
+      "kimi-k3.2-flash": 0.1,
       "kimi-k3.1-pro-highspeed": 1.56,
       "kimi-k3": 1.62,
       "qwen4-max": 0.53,
@@ -142,7 +144,7 @@ describe("CodeBuddy international static model catalog", () => {
     ]);
     // 无徽章模型不得带 proOnly（qwen4-max 为 12-22 新见、无徽章；kimi-k3.1-pro
     // 本轮卡面同样无皇冠 → 12-09 版按整族 Pro Only 记是错的，本版摘掉）。
-    for (const id of ["auto", "hy4-preview", "minimax-m4", "deepseek-v4.1-flash", "glm-5.4", "glm-5.3", "glm-5.3-flash", "kimi-k3", "kimi-k3.1-pro", "qwen4-max", "step-5-preview", "minimax-m3.1-flash"]) {
+    for (const id of ["auto", "hy4-preview", "minimax-m4", "deepseek-v4.1-flash", "glm-5.4", "glm-5.3", "glm-5.3-flash", "kimi-k3", "kimi-k3.1-pro", "kimi-k3.2-flash", "qwen4-max", "step-5-preview", "minimax-m3.1-flash"]) {
       expect(entry.models.find((m) => m.id === id).proOnly).toBeUndefined();
     }
   });

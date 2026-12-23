@@ -70,6 +70,27 @@ export default {
     { id: "kimi-k3", name: "Kimi K3", supportedFormats: ["openai"] },
     { id: "kimi-k3.1-pro", name: "Kimi K3.1 Pro", supportedFormats: ["openai"] },
     { id: "kimi-k3.1-pro-fast", name: "Kimi K3.1 Pro Fast", supportedFormats: ["openai"] },
+    // 2026-12-23 公开目录实拉（https://opencode.ai/zen/go/v1/models，HTTP 200，41 项
+    // ——该目录无需凭据即可读）新增 `kimi-k3.2-flash` / Kimi K3.2 Flash（canonical
+    // moonshotai/kimi-k3.2-flash，release_date 2026-12-22）。条目自报：
+    // limit.context 1048576 / limit.output 1048576、cost input $0.30 / output
+    // $1.20 / cache_read $0.006 / cache_write $0.30（与 Moonshot 官方价格表
+    // 逐项一致）、modalities text+image+video 进 / text 出、reasoning true
+    // （default effort high，档位 low/high/max）、api 只给 chat-completions
+    // （recommended_api 也是它）→ 端点声明沿用 Kimi 家族的 ["openai"]。
+    // 官方文档 /docs/go/ 的模型表也已列出「Kimi K3.2 Flash」（0 天数据留存 / ZDR）。
+    { id: "kimi-k3.2-flash", name: "Kimi K3.2 Flash", supportedFormats: ["openai"] },
+    // ⚠️ 待办（2026-12-23 公开目录实拉发现，本次**未**登记，用户定「只保留 K3.2」）：
+    // 公开目录（/zen/go/v1/models，现 41 项）相对本表还多这些行——
+    //   · `gemini-4-argon`（对话模型，opencode-zen 侧已按 ["openai"] 登记，
+    //     同款可照抄；canonical 有 gemini-4-argon 行，能力不用另写）
+    //   · embedding 三款：text-embedding-3-small / qwen3-embedding-8b /
+    //     gemini-embedding-2（**嵌入模型**，10r 的对话通道用不上；本表历史上就
+    //     不收 embedding 行，别顺手加）
+    //   · decision 类型五款：jev-1.14 / jev-1.16 / gemini-decision-1 /
+    //     gemini-decision-2 / gpt-6-luna-decision（decision 模型，走
+    //     Decisions API，与本表的 chat 端点不同，另行确认端点后再登记）
+    //   · `minimax-m3.1-flash` 是**刻意不登记**的（见文件头说明），别改。
     { id: "kimi-k2.7-code", name: "Kimi K2.7 Code", supportedFormats: ["openai"] },
     { id: "kimi-k2.6", name: "Kimi K2.6", supportedFormats: ["openai"] },
     { id: "kimi-k2.5", name: "Kimi K2.5", supportedFormats: ["openai"] },

@@ -53,11 +53,29 @@ export default {
     { id: "glm-5.3", name: "GLM-5.3" },
     { id: "glm-5.3-flash", name: "GLM-5.3-Flash" },
     { id: "kimi-k3.1-pro", name: "Kimi-K3.1-Pro" },
+    // 2026-12-23 现网实拉：CN 站 live 目录（chat-modes-v2，NAS 真实凭据走项目
+    // 自带的 resolveQwenWorkModels）已下发 `kimi-k3.2-flash` / Kimi-K3.2-Flash
+    // ——Kimi 官方首个 Flash 模型（描述「更快、更省，适合高频任务」）。
+    // 条目字段：price_factor 0.35、is_vl true、is_reasoning true、
+    // max_input_tokens 999963（context_config 1M 且为默认档）、format
+    // openai/chat-completions、badges 「首发上线」、thinking_policy
+    // auto→effort high / high→max / low→low、model_params.reasoning_effort=high。
+    // 与 CodeBuddy CN/intl 的卡面 0.10x **不是同一口径**——这里是 QwenWork 自家
+    // 积分倍率，两者不要混。live 目录是权威来源，静态行只是离线兜底。
+    { id: "kimi-k3.2-flash", name: "Kimi-K3.2-Flash", rateMultiplier: 0.35 },
     // 2026-12-10 补登记：CN 站 live 目录实拉（NAS 真实凭据走项目自带的
     // resolveQwenWorkModels，chat-modes 通道）确认 `minimax-m4`（0.64x、500K 窗口、
     // enabled），两个账号目录一致。
     { id: "minimax-m4", name: "MiniMax-M4", rateMultiplier: 0.64 },
     { id: "minimax-m3.1-flash", name: "MiniMax-M3.1-Flash" },
+    // ⚠️ 待办（2026-12-23 现网实拉发现，本次**未**修正，用户定「只保留 K3.2」）：
+    // 下面这行的 id 是错的——CN 站 live 目录（chat-modes-v2）下发的是 **`step-5`**
+    // （显示名 Step-5），上游**从不发布** `step-5-preview` 这个键，所以这行是
+    // 幽灵行：passthroughModels 让它能被选中，但真发请求时 model_config 查不到
+    // （`model_config for "step-5-preview" not yet known`）。
+    // 改法就是把 id 换成 `step-5`（显示名照旧 Step-5）——但这会动一个已登记的
+    // id（用户本地可能存过别名/模型锁），所以本次没动，需要时单独做。
+    // 判据只看 live 目录，别拿客户端卡片反推 id。
     { id: "step-5-preview", name: "Step-5-Preview" },
   ],
   passthroughModels: true,

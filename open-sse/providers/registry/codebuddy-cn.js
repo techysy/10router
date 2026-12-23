@@ -99,6 +99,18 @@ export default {
   //     capabilities 的 `*minimax-m4*` 家族（1M / 262144 / vision+video）。
   //   · 新增 Qwen4-Max（0.53x、无徽章）：id `qwen4-max`（⚠️ 未经现网复核）；
   //     能力落 `*qwen*max*` 通配族（1M / 65536 / vision）。
+  // 2026-12-23（第八版，用户一张 WorkBuddy **国内版**客户端截图 + 本机现网实拉）：
+  // CN 卡面新增 **Kimi-K3.2-Flash**（0.10x、无徽章），详情卡写「Kimi 首个 Flash
+  // 模型，主打速度、成本与性能的平衡，面向日常高频任务和低延迟场景」，卡片给出
+  // **消耗速度 0.10x 倍率 / 思考强度 高 / 上下文窗口 1M**。
+  // 现网实拉复核（NAS 真实凭据走 /v2/chat/completions）：id `kimi-k3.2-flash` 在
+  // 五个号上**全部 200 出字**；`kimi-k3.2` / `kimi-k3-2-flash` / `Kimi-K3.2-Flash`
+  // （大写）/ `kimi-k3.2-pro` / `kimi-k3.2-flash-highspeed` 一律 11102
+  // 「model service info not found」——所以正确拼写只有小写连字符的
+  // `kimi-k3.2-flash` 一种，且**没有 Pro / Highspeed 变体**。
+  // ⚠️ 0.10x 是 **CodeBuddy 积分卡面倍率**，不是 token 单价——token 官方价另见
+  // open-sse/providers/pricing.js 的 kimi-k3.2-flash 行（$0.30/$1.20 每 MTok）。
+  // 官方 API 平台尚未开放该模型（platform.moonshot.ai 文档：contact sales）。
   models: [
     { id: "auto", name: "Auto" },
     // ⚠️ 命名口径：客户端卡片上的「300K / 1M / 960K」（上下文窗口档位）与 High /
@@ -164,6 +176,10 @@ export default {
     // 回 11102。minimax-m2.7 当日曾按「返回 200 且回显自身 id」短窗收录，
     // 2026-10-10 撤下——从不在服务端公布列表、倍率从未公布、使用量近乎零。
     { id: "kimi-k3.1-pro", name: "Kimi-K3.1-Pro", rateMultiplier: 0.97, subPriority: true },
+    // Kimi-K3.2-Flash（2026-12-23 第八版 CN 卡面新上）：0.10x、无徽章。
+    // 官方首个 Flash 模型（1M 上下文 / 思考强度 高）。现网实拉五个号全部 200
+    // 出字；同族其余拼写与 pro/highspeed 变体一律 11102，故 id 唯一确定。
+    { id: "kimi-k3.2-flash", name: "Kimi-K3.2-Flash", rateMultiplier: 0.1 },
     { id: "kimi-k3", name: "Kimi-K3", rateMultiplier: 1.62 },
     // 2026-10-08 积分页列出 Kimi-K2.8-Preview 0.77x，现网探测答 200（kimi-k2.8
     // 与 kimi-k2-8-preview 都是 11102，id 带 .8-preview）。国际线同样有该 id。

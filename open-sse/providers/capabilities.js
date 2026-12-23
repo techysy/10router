@@ -243,6 +243,15 @@ export const MODEL_CAPABILITIES = {
   "k3":                { vision: true, videoInput: true, reasoning: true, thinkingFormat: "kimi", thinkingCanDisable: false, contextWindow: 1048576, maxOutput: 131072 },
   "kimi-k3.1-pro":     { vision: true, videoInput: true, reasoning: true, thinkingFormat: "kimi", thinkingCanDisable: false, contextWindow: 1048576, maxOutput: 131072 },
   "kimi-k3.1-pro-fast":{ vision: true, videoInput: true, reasoning: true, thinkingFormat: "kimi", thinkingCanDisable: false, contextWindow: 1048576, maxOutput: 131072 },
+  // Kimi K3.2 Flash（2026-12-22 官方发布，platform.moonshot.ai/docs/guide/kimi-k3-2-flash-quickstart
+  // + /docs/pricing/chat 价格表）：Kimi 首个 Flash 模型——主打速度与成本，面向日常高频、
+  // 低延迟场景。1M 上下文（K3 系列同档 1,048,576）、原生图片+视频输入、always-on
+  // reasoning（effort 档 low/high/max）、工具调用。官方价 $0.30/$1.20 每 MTok
+  // （缓存命中 $0.006，5m 写 $0.30 / 1h 写 $0.60）。
+  // ⚠️ 官方 API 平台**尚未开放**（文档原文：isn't available on the Kimi API Platform
+  // yet — contact sales），当前只有转售渠道在供（CodeBuddy CN/intl、QwenWork CN、
+  // OpenCode Go）；平台版 id 同为 kimi-k3.2-flash，将来开放后同一行即可命中。
+  "kimi-k3.2-flash":   { vision: true, videoInput: true, reasoning: true, thinkingFormat: "kimi", thinkingCanDisable: false, contextWindow: 1048576, maxOutput: 131072 },
   // StepAudio 3 Music（stepfun 原生 /v1/audio/music 异步任务，docs 2026-11-05）：
   // 输入 自然语言+歌词+可选参考音频，输出音乐；非 chat 模型，无上下文口径——
   // audioInput/audioOutput 声明给 UI 徽章，窗口/输出取保守占位（kind:"music" 不进
@@ -930,6 +939,11 @@ export const PROVIDER_CAPABILITIES = {
     // K3.1-Pro：2026-11-05 现网探测 200（kimi-k3.1-pro；kimi-k3-1-pro 为 11102）。
     // 形态取同族 kimi-k3 档（1M / 32000），待 product-config 校准。
     "kimi-k3.1-pro":      { vision: true, reasoning: true, thinkingFormat: "openai", thinkingCanDisable: false, contextWindow: 1000000, maxOutput: 32000 },
+    // K3.2-Flash（2026-12-23 用户截图 + 现网实拉 200 出字，五个号一致）：Kimi 首个
+    // Flash 模型。客户端卡片「上下文窗口 1M / 思考强度 高」；思考强制常开
+    // （thinkingCanDisable:false，与 kimi-k3 档一致）。CN 网关 product-config 尚未
+    // 取到，形态取同族 kimi-k3.1-pro 档（1M / 32000），待校准。
+    "kimi-k3.2-flash":    { vision: true, reasoning: true, thinkingFormat: "openai", thinkingCanDisable: false, contextWindow: 1000000, maxOutput: 32000 },
     // MiniMax-M3.1-Flash：现网探测 200。窗口沿用 M3 的 512K / 128K。
     "minimax-m3.1-flash": { vision: true, reasoning: true, thinkingFormat: "openai", thinkingCanDisable: false, contextWindow: 512000, maxOutput: 128000 },
     // Xiaomi MiMo-V2.6-Pro：现网探测 200（注意 id 不带 xiaomi- 前缀）。
@@ -1015,6 +1029,10 @@ export const PROVIDER_CAPABILITIES = {
     // 能力行按上限 1M 声明 —— 300K 只是默认选择，夹取应按模型真实上限。
     // proOnly 行未做现网验证（无 Pro 账号），但能力行只影响本地夹取。
     "kimi-k3.1-pro-highspeed": { vision: true, reasoning: true, thinkingFormat: "openai", thinkingCanDisable: false, contextWindow: 1000000, maxOutput: 64000 },
+    // K3.2-Flash（2026-12-23 用户截图 + 现网实拉 200 出字）：Kimi 首个 Flash 模型，
+    // 客户端卡面 0.10x。形态取同族 kimi-k3 档（1M / 32000），intl 网关的
+    // product-config 尚未取到，待校准。
+    "kimi-k3.2-flash": { vision: true, reasoning: true, thinkingFormat: "openai", thinkingCanDisable: false, contextWindow: 1000000, maxOutput: 32000 },
     // Hy4 flash（2026-11-18 拆分：独立模型，客户端 Free now 0.00x；与 Hy4 本体
     // 不同窗，客户端卡片 300K）。vision/reasoning 按 Hy 同档声明。
     "hy4-flash": { vision: true, reasoning: true, thinkingFormat: "openai", thinkingCanDisable: false, contextWindow: 960000, maxOutput: 64000 },

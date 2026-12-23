@@ -167,6 +167,14 @@ export const MODEL_PRICING = {
   "k3":                           { input: 3.00,  output: 15.00, cached: 0.30,  reasoning: 15.00,  cache_creation: 3.00  },
   "kimi-k3.1-pro":                { input: 2.00,  output: 10.00, cached: 0.20,  reasoning: 10.00,  cache_creation: 2.00  },
   "kimi-k3.1-pro-fast":           { input: 4.00,  output: 20.00, cached: 0.40,  cache_creation: 4.00  },
+  // Kimi K3.2 Flash（2026-12-22 官方发布，platform.moonshot.ai/docs/pricing/chat
+  // 的 K3 系列价格表：输入 $0.30 / 输出 $1.20 / 缓存命中 $0.006 / 5m 写 $0.30 /
+  // 1h 写 $0.60 每 MTok）。cache_creation 取 5m 写价——与本表其余 K3 行同口径
+  // （kimi-k3 的 3.00、kimi-k3.1-pro 的 2.00 都是 5m 写价），1h 写价本表不建模。
+  // cached 0.006 是官方「缓存命中比未命中便宜 98%」的直读值（K3 家族其余行为 10%，
+  // Flash 档刻意压到 2%）。⚠️ 官方 API 平台尚未开放该模型（需联系销售），只有
+  // 转售渠道在供——此行是「模型本身」的官方价，不是任何渠道的卡面倍率。
+  "kimi-k3.2-flash":              { input: 0.30,  output: 1.20,  cached: 0.006, reasoning: 1.20,  cache_creation: 0.30  },
   "kimi-k2.7-code":               { input: 0.95,  output: 4.00,  cached: 0.19,  reasoning: 4.00,   cache_creation: 0.95  },
   "kimi-k2.7-code-highspeed":     { input: 1.90,  output: 8.00,  cached: 0.38,  reasoning: 8.00,   cache_creation: 1.90  },
   "kimi-for-coding":              { input: 0.95,  output: 4.00,  cached: 0.19,  reasoning: 4.00,   cache_creation: 0.95  },

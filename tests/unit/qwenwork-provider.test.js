@@ -87,6 +87,9 @@ describe("QwenWork provider registry", () => {
     expect(cnIds).toEqual([
       "flash", "pro", "qwen4-max", "qwen3.8-max-preview", "qwen3.8-flash", "glm-5.4", "ling-3.1-flash",
       "deepseek-flash", "deepseek-v4-pro", "glm-5.3", "glm-5.3-flash", "kimi-k3.1-pro",
+      // 2026-12-23 现网实拉：CN 站 live 目录（chat-modes）下发 kimi-k3.2-flash
+      // （Kimi 首个 Flash 模型，price_factor 0.35、1M 窗口、vl+reasoning）。
+      "kimi-k3.2-flash",
       "minimax-m4", "minimax-m3.1-flash", "step-5-preview",
     ]);
     // CN's tier key "flash" stays routable; intl's tiers ride the qwork-* keys.
