@@ -166,11 +166,12 @@ describe("ruleRepository", () => {
     const repo = await import("@/lib/optimizer/ruleRepository.js");
     // 创建规则。
     const created = await repo.upsertRule({ provider: "loomy", category: "transport", action: "avoid", namespace: "auto", source: "auto", now: "2026-12-01T00:00:00.000Z" });
-    // 归档规则。
-    const archived = await repo.archiveRule(created.rule.ruleId, "ttl", "2026-12-10T00:00:00.000Z");
+    // 手动归档进入 7 天重建冷却；ttl/max_ttl/cooldown_expired 生命周期归档不冷却，
+    // 该分支由 optimizer-review-archive-cooldown.test.js 单独覆盖。
+    const archived = await repo.archiveRule(created.rule.ruleId, "manual", "2026-12-10T00:00:00.000Z");
     expect(archived.ok).toBe(true);
     expect(archived.rule.status).toBe("archived");
-    expect(archived.rule.archiveReason).toBe("ttl");
+    expect(archived.rule.archiveReason).toBe("manual");
     // 3 天后处于冷却期，禁止重新生成。
     const blocked = await repo.upsertRule({ provider: "loomy", category: "transport", action: "avoid", namespace: "auto", source: "auto", now: "2026-12-13T00:00:00.000Z" });
     expect(blocked.ok).toBe(false);

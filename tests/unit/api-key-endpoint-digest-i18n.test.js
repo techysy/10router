@@ -28,10 +28,10 @@ describe("API key endpoint digest wiring", () => {
     expect(keysApi).toContain("keylessDigest = digests[KEYLESS_DIGEST_BUCKET] || null");
     expect(keysApi).toContain("delete digests[KEYLESS_DIGEST_BUCKET]");
     expect(keysApi).toContain("return NextResponse.json({ keys: out, keylessDigest });");
-    // 2026-12-11 (user口径): the digest counts a rolling 24h window, not the
-    // calendar day — the label says so too.
-    expect(page).toContain('translate("Active model families (24h)")');
-    expect(page).not.toContain('translate("Active model families today")');
+    // 2026-12-17: the visible label is "today" again while the digest below
+    // keeps counting the rolling 24h window.
+    expect(page).toContain('translate("Active model families today")');
+    expect(page).not.toContain('translate("Active model families (24h)")');
     expect(page).toContain('translate("requests")');
     expect(page).toContain('translate("tokens")');
     // No key/endpoint grouping remains in the digest: models are flattened
@@ -72,7 +72,7 @@ describe("API key endpoint digest i18n", () => {
   it.each(locales.map((f) => [f]))("%s registers the digest label", (file) => {
     const table = JSON.parse(read(`public/i18n/literals/${file}`));
     expect(table["Active models today"], file).toBeTruthy();
-    expect(table["Active model families (24h)"], file).toBeTruthy();
+    expect(table["Active model families today"], file).toBeTruthy();
     expect(table["requests"], file).toBeTruthy();
     expect(table["tokens"], file).toBeTruthy();
   });
@@ -87,7 +87,7 @@ describe("API key endpoint digest i18n", () => {
     for (const file of ["zh-CN", "zh-TW"]) {
       const table = JSON.parse(read(`public/i18n/literals/${file}.json`));
       expect(table["Active models today"]).not.toBe("Active models today");
-      expect(table["Active model families (24h)"]).not.toBe("Active model families (24h)");
+      expect(table["Active model families today"]).not.toBe("Active model families today");
     }
   });
 });

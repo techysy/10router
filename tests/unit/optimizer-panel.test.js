@@ -176,91 +176,117 @@ describe("optimizer panel", () => {
     });
     await act(async () => buttonByText("保存设置").click());
     await waitFor(() => container.textContent.includes("优化设置已保存并立即生效"));
-    const patch = fetchMock.mock.calls.find(([, options]) => options.method === "PATCH");
+    // 轮询 rate-limits 等 GET 不带 options；必须可选读取 method，避免把 GET 草稿当成 PATCH。
+    const patch = fetchMock.mock.calls.find(([, options]) => options?.method === "PATCH");
     expect(patch).toBeTruthy();
-    expect(JSON.parse(patch[1].body).autoOptimizer.comboNames).toEqual([]);
+    expect(patch[0]).toBe("/api/optimizer");
+    expect(patch[1].headers["Content-Type"]).toBe("application/json");
+    const body = JSON.parse(patch[1].body);
+    expect(body.autoOptimizer.comboNames).toEqual([]);
+    expect(body.autoOptimizer.applyToCombos).toBe(false);
+    expect(body.comboRotation).toMatchObject({ comboStrategy: "fallback" });
   });
 
-  it("没有旧规则时不渲染空策略卡，也没有手动新增入口", async () => {
+  it("基础设置直接展示组合轮换和历史分析，不再保留请求策略页签和手动新增入口", async () => {
     await renderPanel();
-    await openTab("请求策略");
-    // 首卡是历史分析，且使用供应商多选而不是逗号分隔文本框。
-    expect(container.textContent).toContain("历史分析");
+    // 默认页是基础设置；旧的请求策略页签已移除。
+    const tabs = [...container.querySelectorAll('[role="tab"]')];
+    expect(tabs.some((tab) => tab.getAttribute("aria-selected") === "true" && tab.textContent.includes("基础设置"))).toBe(true);
+    expect(tabs.some((tab) => tab.textContent.includes("请求策略"))).toBe(false);
+    // 基础设置先是组合轮换，随后直接嵌入历史分析；供应商范围使用多选按钮而非逗号文本框。
+    const headings = [...container.querySelectorAll("h2")].map((heading) => heading.textContent);
+    expect(headings[0]).toBe("组合轮换");
+    expect(headings).toContain("历史分析");
     expect(container.textContent).toContain("全部供应商");
     expect(container.textContent).toContain("OpenAI · 2");
     expect(container.querySelector('input[placeholder="loomy, qoder-cn"]')).toBeNull();
-    // 没有旧 settings.rules 时整张策略卡不渲染。
+    // 旧的供应商策略卡和手动新增入口不再渲染。
     expect(container.textContent).not.toContain("当前供应商策略");
     expect(buttonByText("新增手动规则")).toBeUndefined();
     expect(buttonByText("清空全部")).toBeUndefined();
   });
 
-  it("旧手动策略只读：可停用和删除，随设置整体保存", async () => {
+  it("AI 关闭提示链接跳到规则引擎，不会切到已移除的请求策略页", async () => {
+    await renderPanel();
+    const link = buttonByText("仍可前往配置手动请求策略");
+    expect(link).toBeTruthy();
+    await act(async () => link.click());
+    await waitFor(() => container.textContent.includes("状态筛选"));
+    const activeTopTab = [...container.querySelectorAll('[role="tab"]')].find((tab) => tab.getAttribute("aria-selected") === "true");
+    expect(activeTopTab.textContent).toContain("规则引擎");
+  });
+
+  it("旧手动策略数据不再渲染旧策略卡和停用、删除入口", async () => {
     const data = baseData();
     data.settings.rules = [{ id: "r1", name: "视觉优先", action: "prefer", provider: "openai", enabled: true, weight: 20, priority: 100, capabilities: [] }];
     await renderPanel(data);
-    await openTab("请求策略");
-    // 规则名称只读展示，不再有名称输入框或编辑入口。
-    expect(container.textContent).toContain("视觉优先");
+    // c00939c5 已移除旧版供应商策略卡；历史数据也不再显示只读名称、开关或删除按钮。
+    expect(container.textContent).not.toContain("视觉优先");
+    expect(container.textContent).not.toContain("当前供应商策略");
     expect(container.querySelector('input[aria-label="规则名称 1"]')).toBeNull();
     expect(buttonByText("新增手动规则")).toBeUndefined();
-    // 保存接口返回本次提交的规则，模拟真实持久化。
-    fetchMock.mockImplementation(async (url, options = {}) => {
-      if (options.method === "PATCH") return jsonResponse({ settings: { ...data.settings, rules: JSON.parse(options.body).autoOptimizer.rules } });
-      return jsonResponse(data);
+    expect(container.querySelector('button[aria-label^="删除规则"]')).toBeNull();
+  });
+
+  it("规则引擎列表展示观察规则与命中次数", async () => {
+    await renderPanel();
+    const rule = {
+      ruleId: "r-observe",
+      provider: "p",
+      model: "p/a",
+      category: "short_rate_limit",
+      action: "observe",
+      source: "manual",
+      status: "active",
+      enabled: true,
+      hitCount: 5,
+      falsePositiveCount: 0,
+      createdAt: "2026-12-17T00:00:00.000Z",
+      lastHitAt: "2026-12-17T00:01:00.000Z",
+    };
+    fetchMock.mockImplementation(async (url) => {
+      if (String(url).startsWith("/api/optimizer/rules?")) {
+        return jsonResponse({ rules: [rule], builtinRules: [], categories: [], counts: { active: 1 } });
+      }
+      return jsonResponse(baseData());
     });
-    // 取消第一条规则的默认启用状态。
-    const enabledCheckbox = [...container.querySelectorAll('input[type="checkbox"]')].find((input) => input.parentElement?.textContent.trim() === "已启用");
-    await act(async () => enabledCheckbox.click());
-    await act(async () => buttonByText("保存设置").click());
-    await waitFor(() => fetchMock.mock.calls.some(([, options]) => options.method === "PATCH"));
-    const patch = fetchMock.mock.calls.find(([, options]) => options.method === "PATCH");
-    expect(JSON.parse(patch[1].body).autoOptimizer.rules[0]).toMatchObject({ id: "r1", name: "视觉优先", enabled: false });
-    // 删除当前唯一旧规则后再次保存，必须明确提交空数组。
-    await act(async () => container.querySelector('button[aria-label^="删除规则"]').click());
-    await act(async () => buttonByText("保存设置").click());
-    await waitFor(() => fetchMock.mock.calls.filter(([, options]) => options.method === "PATCH").length >= 2);
-    const patches = fetchMock.mock.calls.filter(([, options]) => options.method === "PATCH");
-    expect(JSON.parse(patches.at(-1)[1].body).autoOptimizer.rules).toEqual([]);
+    await openTab("规则引擎");
+    await waitFor(() => [...container.querySelectorAll("tbody tr")].some((row) => row.textContent.includes("p/a")));
+    const row = [...container.querySelectorAll("tbody tr")].find((item) => item.textContent.includes("p/a"));
+    expect(row.textContent).toContain("观察");
+    expect(row.textContent).toContain("5");
+    expect(row.textContent).not.toContain("仅观察只记录命中，不改变候选顺序");
   });
 
-
-  it("规则卡片展示观察语义与路由命中证据", async () => {
+  it("历史分析卡片默认展开，手动收起后保存刷新不会被重置", async () => {
     const data = baseData();
-    data.settings.rules = [{ id: "r1", name: "观察 · p", action: "observe", provider: "p", enabled: true, weight: 20, priority: 100, capabilities: [] }];
-    data.runtime = { ruleHits: [{ id: "r1", name: "观察 · p", action: "observe", count: 5, lastHitAt: new Date().toISOString(), models: ["p/a"] }] };
     await renderPanel(data);
-    await openTab("请求策略");
-    // 供应商策略卡片默认展开，规则命中证据直接可见。
-    expect(container.textContent).toContain("仅观察只记录命中，不改变候选顺序");
-    expect(container.textContent).toContain("路由命中： 5");
-    expect(container.textContent).toContain("p/a");
-  });
-
-  it("供应商策略卡片默认展开，手动收起后保存刷新不会被重置", async () => {
-    const data = baseData();
-    data.settings.rules = [{ id: "r1", name: "观察 · p", action: "observe", provider: "p", enabled: true, weight: 20, priority: 100, capabilities: [] }];
-    await renderPanel(data);
-    await openTab("请求策略");
-    // 默认展开：规则名称直接可见，卡片提供收起操作。
-    expect(container.textContent).toContain("观察 · p");
-    expect(container.textContent).toContain("收起详情");
+    const historyCard = () => [...container.querySelectorAll("section")]
+      .find((section) => section.querySelector("h2")?.textContent === "历史分析");
+    const toggle = historyCard().querySelector('button[aria-expanded]');
+    // 默认展开：历史分析的范围与供应商多选直接可见。
+    expect(toggle.getAttribute("aria-expanded")).toBe("true");
+    expect(historyCard().querySelector('[role="region"]').hidden).toBe(false);
+    expect(historyCard().textContent).toContain("分析范围");
+    // 收起后仅标题和摘要可见，正文通过 hidden 保留草稿。
+    await act(async () => toggle.click());
+    expect(historyCard().querySelector('button[aria-expanded]').getAttribute("aria-expanded")).toBe("false");
+    expect(historyCard().querySelector('[role="region"]').hidden).toBe(true);
     // 先制造一次未保存变更，让底部保存条出现。
-    const enabledCheckbox = [...container.querySelectorAll('input[type="checkbox"]')].find((input) => input.parentElement?.textContent.trim() === "已启用");
-    await act(async () => enabledCheckbox.click());
-    // 手动收起后只显示摘要；规则名称仍在折叠摘要里。
-    await act(async () => buttonByText("收起详情").click());
-    expect(container.textContent).toContain("展开详情");
-    expect(container.textContent).toContain("观察 · p");
-    // 保存触发 PATCH + 重新 GET，收起状态不能被数据刷新重置。
+    await act(async () => checkboxByLabel("优化组合候选").click());
     fetchMock.mockImplementation(async (url, options = {}) => {
-      if (options.method === "PATCH") return jsonResponse({ settings: data.settings });
+      if (options.method === "PATCH") {
+        const submitted = JSON.parse(options.body);
+        return jsonResponse({ settings: submitted.autoOptimizer, comboRotation: submitted.comboRotation });
+      }
       return jsonResponse(data);
     });
     await act(async () => buttonByText("保存设置").click());
-    await waitFor(() => fetchMock.mock.calls.some(([, options]) => options.method === "PATCH"));
-    await waitFor(() => fetchMock.mock.calls.filter(([, options]) => !options.method || options.method === "GET").length > 1);
-    expect(container.textContent).toContain("展开详情");
+    await waitFor(() => fetchMock.mock.calls.some(([url, options]) => url === "/api/optimizer" && options?.method === "PATCH"));
+    await waitFor(() => fetchMock.mock.calls.filter(([url]) => url === "/api/optimizer").length >= 2);
+    // 保存后的静默刷新不会重置当前卡片的收起状态。
+    expect(historyCard().querySelector('button[aria-expanded]').getAttribute("aria-expanded")).toBe("false");
+    expect(historyCard().querySelector('[role="region"]').hidden).toBe(true);
   });
 
   it("授权组合使用紧凑圆角标签，不再固定三列", async () => {

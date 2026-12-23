@@ -1,7 +1,6 @@
 import { describe, it, expect } from "vitest";
 import fs from "node:fs";
 import path from "node:path";
-import { execFileSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
 
 // 优化器文案归位防回潮：literals 只允许保留公共模块使用的 key，
@@ -12,7 +11,9 @@ const ROOT = path.resolve(fileURLToPath(new URL("../..", import.meta.url)));
 const LITERALS_DIR = path.join(ROOT, "public/i18n/literals");
 const OPTIMIZER_DIR = path.join(ROOT, "public/i18n/optimizer");
 const OPTIMIZER_CLIENT = path.join(ROOT, "src/app/(dashboard)/dashboard/optimizer/OptimizerClient.js");
-const BASELINE_REFS = ["v1.8.7", "origin/v1.8.7"];
+// v1.8.7 的 literals key 快照固化在仓内，CI 的浅克隆和没有 tag 的检出
+// 都不影响基线比较，也不再需要联网或本地 git 引用。
+const BASELINE_LOCALES = readJson(path.join(ROOT, "tests/__fixtures__/optimizer-i18n-literals-v1.8.7.json")).locales;
 
 // 已迁移到 optimizer 词典的优化器专用 key（Enabled 与公共页面共用，保留在 literals）。
 const MIGRATED_EXCLUSIVE = [
@@ -166,33 +167,16 @@ function readJson(file) {
   return JSON.parse(fs.readFileSync(file, "utf8"));
 }
 
-// 从 git 基线读取词典；tag 缺失时回退到远端分支。
-function baselineRef() {
-  for (const ref of BASELINE_REFS) {
-    try {
-      execFileSync("git", ["rev-parse", "--verify", ref], { cwd: ROOT, stdio: "ignore" });
-      return ref;
-    } catch {
-      // 继续尝试下一个基线引用。
-    }
-  }
-  throw new Error(`找不到 v1.8.7 基线引用：${BASELINE_REFS.join(", ")}`);
-}
-
-// 读取基线中的 literals 词典。
-function baselineLiterals(ref, locale) {
-  return JSON.parse(execFileSync("git", ["show", `${ref}:public/i18n/literals/${locale}.json`], { cwd: ROOT, encoding: "utf8" }));
-}
-
 describe("optimizer i18n literals baseline guard", () => {
   it("literals 相对 v1.8.7 只新增公共文案 key", () => {
-    const ref = baselineRef();
     const unexpected = [];
     for (const locale of LOCALES) {
-      const base = baselineLiterals(ref, locale);
+      const baseKeys = BASELINE_LOCALES[locale];
+      expect(Array.isArray(baseKeys), `${locale} 缺少 v1.8.7 基线`).toBe(true);
+      const base = new Set(baseKeys);
       const current = readJson(path.join(LITERALS_DIR, `${locale}.json`));
       for (const key of Object.keys(current)) {
-        if (key in base) continue;
+        if (base.has(key)) continue;
         if (!PUBLIC_LITERAL_SET.has(key)) unexpected.push(`${locale}: ${key}`);
       }
     }

@@ -1,6 +1,6 @@
 "use client";
 
-// 智能路由面板：基础设置、请求策略、规则引擎和控制台日志。
+// 智能路由面板：基础设置（含历史分析）、规则引擎、冷却池和控制台日志。
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 // 组合页链接用于空状态引导。
 // 运行时国际化：translate 找不到 key 时原样返回。
@@ -1105,7 +1105,7 @@ export default function OptimizerClient() {
                     </div>
                   </div>
                   {!settings.enabled ? (
-                    <button type="button" className="text-[11px] text-brand-500 hover:underline" onClick={() => setActiveTab("rules")}>
+                    <button type="button" className="text-[11px] text-brand-500 hover:underline" onClick={() => setActiveTab("engine")}>
                       {translate("AI is off — you can still configure manual request policies →")}
                     </button>
                   ) : null}

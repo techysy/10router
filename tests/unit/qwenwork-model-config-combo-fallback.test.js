@@ -97,8 +97,13 @@ describe("combo fallback on a local model_config failure", () => {
     });
 
     expect(handleSingleModel).toHaveBeenCalledTimes(2);
-    expect(result.status).toBe(400);
+    // P1-7: all members failed, so the combo returns one retryable envelope
+    // instead of letting the last member's 400 define the public status.
+    expect(result.status).toBe(503);
+    expect(Number(result.headers.get("retry-after"))).toBeGreaterThan(0);
     const body = await result.json();
+    expect(body.error.code).toBe("combo_unavailable");
+    expect(body.error.message).toContain("All combo models failed (2 attempts)");
     expect(body.error.message).toContain("qmodel_latest");
   });
 });

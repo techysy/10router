@@ -154,7 +154,9 @@ function handleSingleModel(body, modelStr) {
 // 按真实聊天入口的顺序执行：先优化候选，再决定快速失败或进入组合。
 async function runCombo(models) {
   const settings = {
-    enabled: false,
+    // 候选过滤受优化器总开关约束；关闭时只记录冷却、不裁剪候选。
+    // 本用例验证真实的跨模型跳过与全冷却快速失败，因此显式开启优化器。
+    enabled: true,
     rules: [],
     comboNames: [COMBO_NAME],
     applyToCombos: true,
@@ -228,7 +230,12 @@ describe("provider rate-limit real HTTP behavior", () => {
     // q 制造一次真实 429，使两个供应商都进入冷却。
     qFailNext = true;
     const qLimited = await runCombo(candidates);
-    expect(qLimited.response.status).toBe(429);
+    // P1-7: 全部成员失败统一返回可重试的 503 + combo_unavailable，
+    // 不再把最后的 429 透传给客户端；真实冷却仍由随后的快速失败路径验证。
+    expect(qLimited.response.status).toBe(503);
+    expect(Number(qLimited.response.headers.get("retry-after"))).toBeGreaterThan(0);
+    const qLimitedBody = await qLimited.response.clone().json();
+    expect(qLimitedBody.error.code).toBe("combo_unavailable");
     expect(count(P_PROVIDER)).toBe(1);
     expect(count(Q_PROVIDER)).toBe(3);
 

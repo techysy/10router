@@ -252,11 +252,11 @@ describe("model tools panel", () => {
     expect(name.className).toContain("text-sm");
     expect(name.className).toContain("font-semibold");
     expect(name.className).toContain("truncate");
-    // 左侧繁忙线存在且位于选中水印之上。
+    // 左侧繁忙线存在：z-1 位于水印之上、正文内容之下。
     const busyLine = okCard.querySelector("[data-busy-line]");
     expect(busyLine).toBeTruthy();
     expect(busyLine.className).toContain("left-0");
-    expect(busyLine.className).toContain("z-20");
+    expect(busyLine.className).toContain("z-1");
     expect(busyLine.className).toContain("w-1");
     // 单一状态胶囊：完整状态 + 延迟，不带被截断的原因。
     const status = okCard.querySelector("[data-probe-status]");
@@ -286,8 +286,8 @@ describe("model tools panel", () => {
     expect(okCard.className).toContain("h-full");
     // 旧的模型级排序值输入已移除；卡片内不再有排序输入框。
     expect(okCard.querySelector('input[type="number"]')).toBeNull();
-    // 供应商排序值输入保留在组头，且只有一个排序值配置入口。
-    expect(container.querySelectorAll("[data-provider-order]").length).toBeGreaterThan(0);
+    // 当前可达性卡片不再内嵌手动排序输入；分组仍沿用已保存的供应商顺序。
+    expect(container.querySelectorAll("[data-provider-order]").length).toBe(0);
     expect(container.querySelectorAll("[data-model-sort]").length).toBe(0);
     const disableButton = okCard.querySelector("[data-probe-disable]");
     expect(disableButton).toBeTruthy();
@@ -391,8 +391,9 @@ describe("model tools panel", () => {
     const selectedCard = container.querySelector('[data-adapter-model="p/a"]');
     expect(selectedCard.getAttribute("aria-checked")).toBe("true");
     expect(selectedCard.getAttribute("data-adapter-selected")).toBeTruthy();
-    expect(selectedCard.className).toContain("border-emerald-500");
-    expect(selectedCard.className).toContain("bg-emerald-50");
+    // 适配器选中态与三处卡片统一为蓝边 + 右上角三角角标，不再整块铺背景色。
+    expect(selectedCard.className).toContain("border-blue-500");
+    expect(selectedCard.className).not.toContain("bg-emerald-50");
     expect(selectedCard.className).toContain("h-full");
     // 适配器选中用小 badge，不再出现巨大水印。
     expect(selectedCard.querySelector("[data-selection-badge]")).toBeTruthy();
@@ -400,7 +401,7 @@ describe("model tools panel", () => {
     // 左繁忙线存在，右侧不再有孤立圆点。
     const adapterBusy = selectedCard.querySelector("[data-busy-line]");
     expect(adapterBusy).toBeTruthy();
-    expect(adapterBusy.className).toContain("z-20");
+    expect(adapterBusy.className).toContain("z-1");
     expect(selectedCard.querySelector("[data-busy-dot]")).toBeNull();
     // 已限流用状态胶囊表达。
     expect(selectedCard.textContent).toContain("已限流");
@@ -443,11 +444,12 @@ describe("model tools panel", () => {
     await act(async () => buttonByText("高级档（80+）").click());
     await waitFor(() => Boolean(container.querySelector("[data-preview-list]")));
     expect(container.querySelector("[data-preview-list]").textContent).toContain("得分 88");
-    // 选中卡使用 16px badge + 浅绿底，不再出现“入选”文字、大勾或整卡高饱和。
+    // 选中卡使用右上角小三角角标 + 蓝边，不再出现“入选”文字、大勾或整卡高饱和。
     const selectedCandidate = container.querySelector('[data-preview-model="p/a"]');
     expect(selectedCandidate.getAttribute("aria-checked")).toBe("true");
-    expect(selectedCandidate.className).toContain("border-emerald-500");
-    expect(selectedCandidate.className).toContain("bg-emerald-50");
+    expect(selectedCandidate.className).toContain("border-blue-500");
+    expect(selectedCandidate.className).toContain("bg-surface");
+    expect(selectedCandidate.className).not.toContain("bg-emerald-50");
     expect(selectedCandidate.className).toContain("h-full");
     expect(selectedCandidate.querySelector("[data-selection-badge]")).toBeTruthy();
     expect(selectedCandidate.querySelector("[data-selection-watermark]")).toBeNull();
@@ -471,7 +473,7 @@ describe("model tools panel", () => {
     expect(omittedCandidate.querySelector("[data-busy-dot]")).toBeNull();
     const omittedLine = omittedCandidate.querySelector("[data-busy-line]");
     expect(omittedLine).toBeTruthy();
-    expect(omittedLine.className).toContain("z-20");
+    expect(omittedLine.className).toContain("z-1");
     await act(async () => buttonByText("创建为新组合").click());
     await waitFor(() => fetchMock.mock.calls.some(([url, options]) => url === "/api/optimizer/generate" && JSON.parse(options.body).mode === "create"));
     const create = fetchMock.mock.calls.find(([url, options]) => url === "/api/optimizer/generate" && JSON.parse(options.body).mode === "create");
