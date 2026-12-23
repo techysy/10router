@@ -35,13 +35,13 @@ const INTL_ONLY_FAMILY = [
 ];
 
 describe("CodeBuddy CN static model catalog", () => {
-  it("lists exactly the models the CN client publishes (2026-12-09 screenshots, 6th edition)", () => {
-    // 以 CN 客户端「内置模型」列表为准（2026-12-09 三张截图拼全）：第六版变化
-    // —— 新增 MiniMax-M4（0.35x、无徽章）；GLM-5.4 首次带「订阅优先」；Hy4 flash
-    // 限免窗口续到 12-31；Step-5 卡面不再带 -Preview 后缀（id 未变）。第五版
-    // （11-25）新增 GLM-5.4。hy4-flash / minimax-m4 / step-5-preview 的 id 均未经
-    // 现网复核，待凭据恢复后补测。旧一代（glm-5v-turbo / glm-5.3-flashx / glm-5.1 /
-    // kimi-k2.7 / kimi-k2.6 / minimax-m3）维持下线。
+  it("lists exactly the models the CN client publishes (2026-12-22 screenshots, 7th edition)", () => {
+    // 以 CN 客户端「内置模型」列表为准（2026-12-22 三张截图拼全）：第七版变化
+    // —— 新增 MiniMax-M4-Highspeed（0.7x、无徽章）与 Qwen4-Max（0.53x、无徽章）；
+    // Hy4 flash 限免窗口起点由 11-16 前移到 12-01（终点仍 12-31）。其余行倍率与
+    // 徽章逐项核对一致（第六版新增 MiniMax-M4 0.35x、GLM-5.4 起带「订阅优先」、
+    // Step-5 卡面不再带 -Preview 后缀）。minimax-m4-highspeed / qwen4-max 的 id
+    // 均未经现网复核，待凭据恢复后补测。
     expect(cn.models.map((model) => model.id)).toEqual([
       "auto",
       "hy4",
@@ -53,6 +53,8 @@ describe("CodeBuddy CN static model catalog", () => {
       "glm-5.4",
       "minimax-m3.1-flash",
       "minimax-m4",
+      "minimax-m4-highspeed",
+      "qwen4-max",
       "kimi-k3.1-pro",
       "kimi-k3",
       "kimi-k2.8-preview",
@@ -64,7 +66,7 @@ describe("CodeBuddy CN static model catalog", () => {
   });
 
   it("carries the client's published credit multiplier on every model", () => {
-    // 倍率取自 CN 客户端卡片「消耗速度」一栏（2026-12-09 截图）。
+    // 倍率取自 CN 客户端卡片「消耗速度」一栏（2026-12-22 截图）。
     // 带限时免费/夜间折扣的模型，rateMultiplier 记的是**原价**，折扣由
     // promoFreeUntil / nightFree 表达（0 会变成「永久免费」，见 promoFree.js）
     // —— hy4-flash 例外：限免期内卡面 0.00x、原价未知，暂记 0 交 promoFree
@@ -80,6 +82,8 @@ describe("CodeBuddy CN static model catalog", () => {
       "glm-5.4": 0.69,
       "minimax-m3.1-flash": 0.08,
       "minimax-m4": 0.35,
+      "minimax-m4-highspeed": 0.7,
+      "qwen4-max": 0.53,
       "kimi-k3.1-pro": 0.97,
       "kimi-k3": 1.62,
       "kimi-k2.8-preview": 0.77,
@@ -94,10 +98,12 @@ describe("CodeBuddy CN static model catalog", () => {
   it("marks the promo windows and discount rules the client shows", () => {
     // 「限时免费」只属于 hy4-flash（限免 0.00x）。2026-11-18 用户纠正：Hy4 是独立
     // 模型、正常计费 0.29x，不挂 promoFreeUntil（误挂会让徽章亮「限时免费」）。
-    // 2026-12-09：窗口续到 12-31（截止日按国际版 tooltip「Nov 16-Dec 31」取同窗）。
+    // 2026-12-22：CN 卡面 tooltip 截到「12月1日-12月31日，每日赠送免费额度，
+    // 订阅用户享更高配额」——窗口起点前移到 12-01（终点仍 12-31）。
     const flash = cn.models.find((x) => x.id === "hy4-flash");
     expect(flash.promoFreeUntil).toBe("2027-01-01T00:00:00+08:00");
     expect(flash.promoFreeNote).toMatch(/每日赠送/);
+    expect(flash.promoFreeNote).toMatch(/12月1日/);
     const hy4 = cn.models.find((x) => x.id === "hy4");
     expect(hy4.promoFreeUntil).toBeUndefined();
     expect(hy4.rateMultiplier).toBeGreaterThan(0);
@@ -116,6 +122,17 @@ describe("CodeBuddy CN static model catalog", () => {
     expect(m4.subPriority).toBeUndefined();
     expect(m4.promoFreeUntil).toBeUndefined();
     expect(m4.discountNote).toBeUndefined();
+    // 2026-12-22 第七版新增两行：卡面均无徽章。
+    const m4h = cn.models.find((m) => m.id === "minimax-m4-highspeed");
+    expect(m4h.rateMultiplier).toBe(0.7);
+    expect(m4h.subPriority).toBeUndefined();
+    expect(m4h.promoFreeUntil).toBeUndefined();
+    expect(m4h.discountNote).toBeUndefined();
+    const q4m = cn.models.find((m) => m.id === "qwen4-max");
+    expect(q4m.rateMultiplier).toBe(0.53);
+    expect(q4m.subPriority).toBeUndefined();
+    expect(q4m.promoFreeUntil).toBeUndefined();
+    expect(q4m.discountNote).toBeUndefined();
     // 「夜间折扣」是**立减**不是免费 —— 不允许用 nightFree（徽章会亮 free 夸大），
     // 只能用 discountNote 承载时段规则。三张卡都带这条。
     for (const id of ["glm-5.2", "deepseek-v4.1-flash", "deepseek-v4-pro"]) {

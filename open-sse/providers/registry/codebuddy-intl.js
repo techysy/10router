@@ -134,6 +134,23 @@ export default {
   //   与此前「先探测后收录」的口径不同——客户端选择器是目录权威来源，若某 id
   //   探测回 11102 再撤行。Deepseek-V4.1-Flash 卡面已变「Free now 0.00x」（本表
   //   仍 0.11x）：tooltip 未截到，是限免还是永久免费待确认后再改。
+  // 2026-12-22（第六版，用户四张 WorkBuddy **国际版**客户端截图）：本轮截图是
+  //   codebuddy.ai 一侧的模型清单（GPT/Grok/Gemini 家族在场）。按「两侧独立演化、
+  //   重叠 id 倍率一致」的既定口径对齐 intl：
+  //   · DeepSeek-V4.1-Flash 限免窗口确认（卡片文案「已更新至 V4.1-Flash-1214，
+  //     支持 1M 上下文窗口，原生多模态，12月1日-12月31日，限时免费使用」）：原价
+  //     0.11x 不动，promoFreeUntil 2027-01-01+08:00 表达窗口，promoFreeNote 写
+  //     明窗口口径（12-09 第五版悬而未决的「Free now」至此定性为限时免费，而非
+  //     永久免费）。同张卡面的「消耗速度 0.00x 倍率」是窗口内价格，非原价。
+  //   · 新增 GPT-6.3-Astra（4.34x，卡面带皇冠 = Pro Only）：proOnly + paidTier，
+  //     与 gpt-6.2-astra 同型。id 按命名惯例从卡面名转写（⚠️ 未经现网复核）。
+  //   · 新增 Qwen4-Max（0.53x、卡面无徽章）：id qwen4-max（⚠️ 未经现网复核）；
+  //     能力落 capabilities 的 `*qwen*max*` 通配族（1M / 65536 / vision）。
+  //   · Kimi-K3.1-Pro-Highspeed 卡面带皇冠（1.56x、置灰=需升级套餐）→ 该行
+  //     本已 proOnly + paidTier，不变。Kimi-K3.1-Pro 卡面**无皇冠**（0.97x，
+  //     文字正常色=人人可用）→ 摘掉 proOnly/paidTier（12-09 版按整族 Pro Only 记）。
+  //   · 预设档：卡面 Fast 0.15 / Max 1.33，与 intl 现有 presets 一致，不动。
+  //   · CN 侧（copilot.tencent.com）的截图另有差异，见 registry/codebuddy-cn.js。
   models: [
     { id: "auto", name: "自动", rateMultiplier: 0.15 },
     // 2026-11-18 用户纠正（国际版客户端截图）：Hy4 与 Hy4 flash 是两个独立模型。
@@ -153,12 +170,19 @@ export default {
     { id: "minimax-m4", name: "MiniMax-M4", rateMultiplier: 0.35 },
     // 2026-12-09 卡面已变「Free now」0.00x，但 tooltip 未截到——是限免窗口还是永久
     // 免费无法判断，故倍率仍记原价 0.11；确认后再改（见文件头第五版说明）。
-    { id: "deepseek-v4.1-flash", name: "Deepseek-V4.1-Flash", rateMultiplier: 0.11 },
+    // 2026-12-22（第六版，国际版截图）：卡片文案确认「已更新至 V4.1-Flash-1214，
+    // 支持 1M 上下文窗口，原生多模态，12月1日-12月31日，限时免费使用」→ 原价
+    // 0.11x 保留，限免窗口由 promoFreeUntil 表达（到期自动回落，不是永久免费）。
+    { id: "deepseek-v4.1-flash", name: "Deepseek-V4.1-Flash", rateMultiplier: 0.11, promoFreeUntil: "2027-01-01T00:00:00+08:00", promoFreeNote: "限时免费（12月1日-12月31日）" },
     // 「Pro Only」= 模型仅向 Pro 订阅开放，免费账号请求会被拒。这就是旧
     // paidTier（订阅锁）的后继语义 —— ModelRow 的锁徽章消费的是 paidTier
     // 字段，所以两处同真：proOnly 是客户端徽章的事实来源，paidTier 是渲染。
     // ⚠️ 可达性未经现网验证（无 Pro 账号），标记表达的是客户端公布的档位门槛。
     // 2026-12-09 第五版新增的三行（卡面 Pro Only，倍率直接取卡面，⚠️ id 未现网复核）。
+    // 2026-12-22（第六版，国际版截图）：GPT-6.3-Astra（4.34x、卡面带皇冠 =
+    // Pro Only）→ 首次登记。比肩 gpt-6.2-astra（同倍率 4.34、同型 proOnly +
+    // paidTier）。id 按命名惯例从卡面名转写（⚠️ 未经现网复核）。
+    { id: "gpt-6.3-astra", name: "GPT-6.3-Astra", rateMultiplier: 4.34, proOnly: true, paidTier: true },
     { id: "gpt-6.2-astra", name: "GPT-6.2-Astra", rateMultiplier: 4.34, proOnly: true, paidTier: true },
     { id: "gpt-6-astra", name: "GPT-6-Astra", rateMultiplier: 6.67, proOnly: true, paidTier: true },
     { id: "gpt-6.2-sol", name: "GPT-6.2-Sol", rateMultiplier: 1.09, proOnly: true, paidTier: true },
@@ -179,10 +203,18 @@ export default {
     { id: "glm-5.4", name: "GLM-5.4", rateMultiplier: 0.69 },
     { id: "glm-5.3", name: "GLM-5.3", rateMultiplier: 0.69 },
     { id: "glm-5.3-flash", name: "GLM-5.3-Flash", rateMultiplier: 0.08 },
-    { id: "kimi-k3.1-pro", name: "Kimi-K3.1-Pro", rateMultiplier: 0.97, proOnly: true, paidTier: true },
+    // 2026-12-22（第六版，国际版截图）：Kimi-K3.1-Pro 卡面无皇冠、文字正常色
+    // （0.97x，人人可用）→ **摘掉 proOnly/paidTier**（12-09 版按整族 Pro Only 记，
+    // 本轮卡面证明只有 -Highspeed 带皇冠）。
+    { id: "kimi-k3.1-pro", name: "Kimi-K3.1-Pro", rateMultiplier: 0.97 },
     // 完整拼写由客户端 tooltip 印证（Kimi-K3.1-Pro-Highspeed，卡面 1.56x）。
+    // 卡面带皇冠且文字置灰（需升级套餐）→ proOnly + paidTier 不变。
     { id: "kimi-k3.1-pro-highspeed", name: "Kimi-K3.1-Pro-Highspeed", rateMultiplier: 1.56, proOnly: true, paidTier: true },
     { id: "kimi-k3", name: "Kimi-K3", rateMultiplier: 1.62 },
+    // Qwen4-Max（2026-12-22 国际版截图新见，0.53x、卡面无徽章）：id 按同族小写惯例
+    // 记 `qwen4-max`（⚠️ 未经现网复核——卡面只给显示名）；能力落 capabilities 的
+    // `*qwen*max*` 通配族（1M / 65536 / vision）。
+    { id: "qwen4-max", name: "Qwen4-Max", rateMultiplier: 0.53 },
     // Step-5（2026-12-09 第五版新上）：卡面 0.33x、无徽章。id 记 `step-5-preview`
     // （⚠️ 未现网复核；CN 侧同款 id 此前在免费号上 17 种拼写全 11102）。
     { id: "step-5-preview", name: "Step-5", rateMultiplier: 0.33 },

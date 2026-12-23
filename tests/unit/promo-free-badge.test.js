@@ -54,12 +54,25 @@ describe("codebuddy intl Hy4 free-now promo", () => {
     expect(isPromoFree(flash, Date.parse("2027-01-01T00:00:01+08:00"))).toBe(false);
   });
 
-  it("V4.1-Flash promo ended with the catalog generation — back to plain 0.11x", () => {
+  it("intl V4.1-Flash carries the dated 12-01–12-31 limited-free window (2026-12-22)", () => {
     // 2026-12-09 第五版卡面又变回「Free now」0.00x，但 tooltip 未截到（限免窗口
-    // 还是永久免费无法判断），本行维持 0.11x 不带 promoFreeUntil —— 确认后再改。
-    const entry = intl.models.find((m) => m.id === "deepseek-v4.1-flash");
-    expect(entry).toMatchObject({ rateMultiplier: 0.11 });
-    expect(entry.promoFreeUntil).toBeUndefined();
+    // 还是永久免费无法判断），当时维持 0.11x 不带 promoFreeUntil。
+    // 2026-12-22 国际版卡片文案确认「12月1日-12月31日，限时免费使用」→ 原价
+    // 0.11x 保留，窗口由 promoFreeUntil 表达（到期自动回落，不是永久免费）。
+    const m = intl.models.find((x) => x.id === "deepseek-v4.1-flash");
+    expect(m).toMatchObject({ rateMultiplier: 0.11, promoFreeUntil: "2027-01-01T00:00:00+08:00" });
+    expect(m.promoFreeNote).toMatch(/限时免费/);
+    expect(isPromoFree(m, Date.parse("2026-12-30T00:00:00+08:00"))).toBe(true);
+    expect(isPromoFree(m, Date.parse("2027-01-01T00:00:01+08:00"))).toBe(false);
+  });
+
+  it("CN V4.1-Flash stays on the night-discount rule, not a limited-free window", () => {
+    // 2026-12-22 CN 卡面：DeepSeek-V4.1-Flash 是「夜间折扣」0.11x（不是限免）——
+    // 与 intl 侧同款模型、不同促销形态，两侧独立演化，不互相外推。
+    const m = cn.models.find((x) => x.id === "deepseek-v4.1-flash");
+    expect(m.rateMultiplier).toBe(0.11);
+    expect(m.promoFreeUntil).toBeUndefined();
+    expect(m.discountNote).toMatch(/高峰/);
   });
 
   it("CN Hy4 keeps its own renewed dated promo; Hy3 retired CN-side too (4th edition)", () => {
@@ -75,10 +88,13 @@ describe("codebuddy intl Hy4 free-now promo", () => {
   it("CN hy4-flash: new daily-grant promo row (id spelling pending live probe)", () => {
     // 与 intl 侧同款同窗（11-16 起，12-09 续到 12-31）；rateMultiplier 0 交 promoFree
     // 表达免费窗，窗口结束前需现网复核回填原价。
+    // 2026-12-22：CN 卡面 tooltip「12月1日-12月31日，每日赠送免费额度，订阅用户
+    // 享更高配额」——窗口起点前移到 12-01（终点仍 12-31）。
     const m = cn.models.find((x) => x.id === "hy4-flash");
     expect(m.rateMultiplier).toBe(0);
     expect(m.promoFreeUntil).toBe("2027-01-01T00:00:00+08:00");
     expect(m.promoFreeNote).toMatch(/每日赠送/);
+    expect(m.promoFreeNote).toMatch(/12月1日/);
     expect(isPromoFree(m, Date.parse("2026-12-30T00:00:00+08:00"))).toBe(true);
     expect(isPromoFree(m, Date.parse("2027-01-01T00:00:01+08:00"))).toBe(false);
   });

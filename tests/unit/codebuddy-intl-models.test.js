@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import entry from "../../open-sse/providers/registry/codebuddy-intl.js";
 import cnEntry from "../../open-sse/providers/registry/codebuddy-cn.js";
+import { isPromoFree } from "../../src/shared/utils/promoFree.js";
 
 // 2026-11-16（第四版）：以带徽章的客户端清单为准（用户三张截图拼全）。
 // 徽章语义：Free now = 限时免费窗口（每日赠送额度）；Pro Only = 仅 Pro 订阅
@@ -12,14 +13,19 @@ import cnEntry from "../../open-sse/providers/registry/codebuddy-cn.js";
 // GPT-6.2-Sol(1.09)、GPT-6.1-Terra(0.54)、Gemini-4-Hydrogen(1.38)、Gemini-4-Argon(2.04)
 // ——全部 Pro Only——与 GLM-5.4(0.69)、Step-5(0.33)；Hy4 flash 限免续到 Dec 31；
 // 预设档只剩 Fast 0.15 / Max 1.33。本版新增行的 id 全部未经现网复核（无凭据）。
+// 2026-12-22（第六版，用户四张 WorkBuddy **国际版**客户端截图）：新增
+// GPT-6.3-Astra(4.34、Pro Only)与 Qwen4-Max(0.53、无徽章)；DeepSeek-V4.1-Flash
+// 限免窗口确认为 12月1日-12月31日（原价 0.11x 保留，窗口由 promoFreeUntil 表达）；
+// Kimi-K3.1-Pro 卡面无皇冠 → 摘掉 Pro-Only 锁（只有 -Highspeed 带皇冠）。
 describe("CodeBuddy international static model catalog", () => {
-  it("lists exactly the models the client publishes (2026-12-09 badged screenshots, 5th edition)", () => {
+  it("lists exactly the models the client publishes (2026-12-22 international screenshots, 6th edition)", () => {
     expect(entry.models.map((model) => model.id)).toEqual([
       "auto",
       "hy4-preview",
       "hy4-flash",
       "minimax-m4",
       "deepseek-v4.1-flash",
+      "gpt-6.3-astra",
       "gpt-6.2-astra",
       "gpt-6-astra",
       "gpt-6.2-sol",
@@ -40,6 +46,7 @@ describe("CodeBuddy international static model catalog", () => {
       "kimi-k3.1-pro",
       "kimi-k3.1-pro-highspeed",
       "kimi-k3",
+      "qwen4-max",
       "step-5-preview",
       "minimax-m3.1-flash",
     ]);
@@ -53,6 +60,7 @@ describe("CodeBuddy international static model catalog", () => {
       "hy4-flash": 0,
       "minimax-m4": 0.35,
       "deepseek-v4.1-flash": 0.11,
+      "gpt-6.3-astra": 4.34,
       "gpt-6.2-astra": 4.34,
       "gpt-6-astra": 6.67,
       "gpt-6.2-sol": 1.09,
@@ -73,6 +81,7 @@ describe("CodeBuddy international static model catalog", () => {
       "kimi-k3.1-pro": 0.97,
       "kimi-k3.1-pro-highspeed": 1.56,
       "kimi-k3": 1.62,
+      "qwen4-max": 0.53,
       "step-5-preview": 0.33,
       "minimax-m3.1-flash": 0.08,
     });
@@ -92,6 +101,19 @@ describe("CodeBuddy international static model catalog", () => {
     expect(flash.promoFreeNote).toMatch(/每日赠送/);
   });
 
+  it("carries the dated 12-01–12-31 limited-free window on DeepSeek-V4.1-Flash", () => {
+    // 2026-12-22 国际版截图：卡片文案「已更新至 V4.1-Flash-1214最新版，支持1M
+    // 上下文窗口，原生多模态，12月1日-12月31日，限时免费使用」——12-09 第五版
+    // 悬而未决的「Free now」至此定性为**限期**免费窗（不是永久免费）。原价 0.11x
+    // 保留，窗口由 promoFreeUntil 表达，到期自动回落。
+    const v41 = entry.models.find((m) => m.id === "deepseek-v4.1-flash");
+    expect(v41.rateMultiplier).toBe(0.11);
+    expect(v41.promoFreeUntil).toBe("2027-01-01T00:00:00+08:00");
+    expect(v41.promoFreeNote).toMatch(/12月1日/);
+    expect(isPromoFree(v41, Date.parse("2026-12-30T00:00:00+08:00"))).toBe(true);
+    expect(isPromoFree(v41, Date.parse("2027-01-01T00:00:01+08:00"))).toBe(false);
+  });
+
   it("retires Hy3 — the client picker no longer lists it (4th edition)", () => {
     // 「没有的就下掉」口径：这次证据是客户端模型选择器本身（不是积分页——
     // 那种缺席曾被 kimi-k2.7 教训证明不构成下线依据）。现网 11102 与否待复核。
@@ -101,6 +123,7 @@ describe("CodeBuddy international static model catalog", () => {
   it("flags the Pro-Only models", () => {
     const proOnly = entry.models.filter((m) => m.proOnly).map((m) => m.id);
     expect(proOnly).toEqual([
+      "gpt-6.3-astra",
       "gpt-6.2-astra",
       "gpt-6-astra",
       "gpt-6.2-sol",
@@ -115,11 +138,11 @@ describe("CodeBuddy international static model catalog", () => {
       "gemini-3.8-flash",
       "gemini-4-hydrogen",
       "gemini-4-argon",
-      "kimi-k3.1-pro",
       "kimi-k3.1-pro-highspeed",
     ]);
-    // 无徽章模型不得带 proOnly。
-    for (const id of ["auto", "hy4-preview", "minimax-m4", "deepseek-v4.1-flash", "glm-5.4", "glm-5.3", "glm-5.3-flash", "kimi-k3", "step-5-preview", "minimax-m3.1-flash"]) {
+    // 无徽章模型不得带 proOnly（qwen4-max 为 12-22 新见、无徽章；kimi-k3.1-pro
+    // 本轮卡面同样无皇冠 → 12-09 版按整族 Pro Only 记是错的，本版摘掉）。
+    for (const id of ["auto", "hy4-preview", "minimax-m4", "deepseek-v4.1-flash", "glm-5.4", "glm-5.3", "glm-5.3-flash", "kimi-k3", "kimi-k3.1-pro", "qwen4-max", "step-5-preview", "minimax-m3.1-flash"]) {
       expect(entry.models.find((m) => m.id === id).proOnly).toBeUndefined();
     }
   });
