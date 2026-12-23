@@ -305,17 +305,12 @@ export default function ExperimentalClient() {
                   }
                 />
 
-                {/* The Import / Export note rides *inside* the grid: at three
-                    columns it fills the gap next to the last card instead of
-                    leaving a lone card on an otherwise empty row. It belongs
-                    to the CodeBuddy check-in right before it. */}
-                <p className="col-span-1 @min-[640px]:col-span-2 flex items-center text-xs text-text-muted italic rounded-xl border border-dashed border-border/60 bg-bg-alt/30 p-3">
-                  {translate("Import / Export moved behind the check-in button — turn off auto check-in to show them again")}
-                </p>
-
                 {/* CodeBuddy International (codebuddy.ai) auto daily check-in —
                     the same billing-meter campaign as CN, but on the .ai side
-                    with its own toggle and its own daily-done memo. */}
+                    with its own toggle and its own daily-done memo. 2026-12-23:
+                    the old "Import/Export moved behind the check-in button"
+                    footnote here is gone — check-in and Import/Export now show
+                    together on the provider page, nothing gets hidden. */}
                 <ToggleCard
                   title={translate("CodeBuddy Intl auto daily check-in")}
                   desc={translate("Automatically check in CodeBuddy international accounts daily (retries all day until confirmed)")}

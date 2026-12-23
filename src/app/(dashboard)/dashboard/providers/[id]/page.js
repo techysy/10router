@@ -559,9 +559,12 @@ export default function ProviderDetailPage() {
   // apikey 型（loomy 等免费档）默认启用导入导出——这是它们与 CD 双向同步的
   // 唯一通道，不该藏在 Experimental 开关后；OAuth 型保持原开关语义。
   const oauthTransferOn = supportsTransfer && (isOAuth ? oauthTransferEnabled : true);
-  // Experimental auto daily check-in / compensation — mutually exclusive display vs import/export.
-  // The intl side has its own toggle (codeBuddyIntlCheckin); the CN
-  // compensation campaign does not exist on the .ai gateway.
+  // Experimental auto daily check-in / compensation. The intl side has its
+  // own toggle (codeBuddyIntlCheckin); the CN compensation campaign does not
+  // exist on the .ai gateway. 2026-12-23: the check-in block and the
+  // Import/Export pair now show TOGETHER — the old mutual-exclusion display
+  // (check-in replacing the transfer buttons) hid the migration path with no
+  // way back except toggling off, which the user asked to drop.
   const codeBuddyCheckinOn =
     (isCodeBuddy && (codeBuddyCheckinEnabled || codeBuddyCompensationEnabled)) ||
     (isCodeBuddyIntl && codeBuddyIntlCheckinEnabled);
@@ -580,7 +583,7 @@ export default function ProviderDetailPage() {
    * all. The helper is the only place the pair is rendered now.
    */
   const renderOAuthTransferButtons = (className) =>
-    oauthTransferOn && !codeBuddyCheckinOn && supportsTransfer ? (
+    oauthTransferOn && supportsTransfer ? (
       <>
         <Button size="sm" icon="file_download" variant="secondary" onClick={() => openCbPassword("export")} className={className}>
           {translate("Export")}

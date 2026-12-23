@@ -331,10 +331,13 @@ describe("transfer buttons placement — single-auth OAuth providers too", () =>
 
   it("renders through one helper gated on oauthTransferOn (not inline copies)", () => {
     expect(page).toContain("const renderOAuthTransferButtons = (className) =>");
-    // The gate must keep BOTH conditions: the toggle and the CN check-in mutual
-    // exclusion that the inline versions had.
+    // The gate keeps the transfer toggle; the old check-in mutual exclusion
+    // is retired (check-in and Import/Export show together, 2026-12-23).
     const def = page.match(/const renderOAuthTransferButtons[\s\S]{0,140}/)?.[0] || "";
-    expect(def).toContain("oauthTransferOn && !codeBuddyCheckinOn");
+    // 2026-12-23: the check-in block and Import/Export show together — the
+    // old mutual exclusion (`!codeBuddyCheckinOn`) is gone from the helper.
+    expect(def).not.toContain("!codeBuddyCheckinOn");
+    expect(def).toContain("oauthTransferOn && supportsTransfer");
     // No leftover inline conditional JSX blocks anywhere.
     expect(page).not.toMatch(/\{\s*\(oauthTransferOn && !codeBuddyCheckinOn\) && \(/);
   });

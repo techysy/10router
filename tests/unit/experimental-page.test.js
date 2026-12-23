@@ -427,13 +427,12 @@ describe("experimental page layout", () => {
     expect(src).not.toContain("sm:grid-cols-2");
   });
 
-  it("keeps the Import/Export footnote with the check-in group", () => {
-    expect(grid).toContain("Import / Export moved behind the check-in button");
-    // One copy only — it used to be duplicated on the card above.
-    expect(src.match(/Import \/ Export moved behind the check-in button/g)).toHaveLength(1);
-    // It fills the gap next to the last card instead of leaving a lone card
-    // on an otherwise empty row.
-    expect(grid).toContain("col-span-1 @min-[640px]:col-span-2");
+  it("no longer hides Import/Export behind the check-in toggle", () => {
+    // 2026-12-23: check-in and Import/Export show together on the provider
+    // page — the mutual-exclusion display and its footnote are both gone.
+    expect(src).not.toContain("Import / Export moved behind the check-in button");
+    // The footnote's grid-filler class went with it.
+    expect(src).not.toContain("col-span-1 @min-[640px]:col-span-2");
   });
 
   it("keeps every check-in card on its own settings key", () => {
