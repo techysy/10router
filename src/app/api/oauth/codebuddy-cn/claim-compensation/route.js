@@ -2,8 +2,8 @@ import { NextResponse } from "next/server";
 
 /**
  * POST /api/oauth/codebuddy-cn/claim-compensation
- * Trigger a manual CodeBuddy CN compensation & gift claim for all active codebuddy-cn
- * connections, and return per-account results.
+ * Trigger a manual CodeBuddy CN compensation & gift claim for all eligible codebuddy-cn
+ * connections (including manually disabled ones), and return per-account results.
  *
  * Safe, idempotent, and guarded by dashboard session authentication.
  */

@@ -32,9 +32,9 @@ describe("Meoo 每日领积分 — 资格过滤", () => {
     expect(isEligibleMeooConnection(blank)).toBe(false);
   });
 
-  it("停用连接与非 meoo 连接不参与", async () => {
+  it("停用连接仍参与；非 meoo 连接与空值不参与", async () => {
     const { isEligibleMeooConnection } = await import("../../src/sse/services/meooCheckin.js");
-    expect(isEligibleMeooConnection(conn({ isActive: false }))).toBe(false);
+    expect(isEligibleMeooConnection(conn({ isActive: false }))).toBe(true);
     expect(isEligibleMeooConnection(conn({ provider: "qoder" }))).toBe(false);
     expect(isEligibleMeooConnection(null)).toBe(false);
   });

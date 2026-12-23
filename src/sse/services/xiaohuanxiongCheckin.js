@@ -35,7 +35,8 @@ export function dayKey(nowMs = Date.now()) {
 }
 
 export function isEligibleXiaohuanxiongConnection(conn) {
-  if (!conn || conn.isActive === false || conn.external) return false;
+  // 领积分是账号动作而非路由动作：用户手动禁用的连接（isActive === false）同样参与。
+  if (!conn || conn.external) return false;
   if (conn.provider !== "xiaohuanxiong") return false;
   return typeof conn.accessToken === "string" && Boolean(conn.accessToken.trim());
 }

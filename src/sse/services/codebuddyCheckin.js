@@ -10,9 +10,10 @@
 // accounts answer active:true, daily_credit 25, streak_days 9 for the
 // 2026-12-10 → 2026-12-31 campaign window).
 //
-// Checks every active codebuddy-cn / codebuddy-intl connection into the
-// CodeBuddy "billing meter" (daily-checkin) so free daily quota is renewed
-// without user action. The scheduler ticks ALL DAY (~every 2h + jitter): an
+// Checks every codebuddy-cn / codebuddy-intl connection (including manually
+// disabled ones — check-in is an account action, not routing; needs-reauth
+// cooling still skips) into the CodeBuddy "billing meter" (daily-checkin) so
+// free daily quota is renewed without user action. The scheduler ticks ALL DAY
 // account is attempted only until the day's check-in is confirmed (status
 // endpoint or a successful POST), then it is memoized for the rest of the local
 // day — no more repeated "已签到" churn across the day.
@@ -217,15 +218,15 @@ function dayKey(nowMs = Date.now()) {
 }
 
 /**
- * Eligibility: an active codebuddy-cn OAuth connection whose access token is
- * signed by a CodeBuddy CN Keycloak realm (has an access token at all).
+ * Eligibility: a codebuddy-cn OAuth connection (including manually disabled
+ * ones) whose access token is signed by a CodeBuddy CN Keycloak realm.
+ * Needs-reauth cooling still skips the account.
  * @param {object} conn
  * @returns {boolean}
  */
 export function isEligibleCbcnConnection(conn) {
   if (!conn || !conn.accessToken) return false;
   if (conn.provider !== "codebuddy-cn") return false;
-  if (conn.isActive === false) return false;
   // Needs-reauth cooling: the token set is known-dead. A check-in would 401,
   // its refresh re-marks the account and re-extends the cooldown window forever.
   if (isNeedsReauthCooling(conn)) return false;
@@ -234,17 +235,17 @@ export function isEligibleCbcnConnection(conn) {
 }
 
 /**
- * Eligibility: an active codebuddy-intl OAuth connection. The provider id is
- * the gate (the intl site is the only place these rows come from); the issuer
- * is checked when the token carries one, so a CN-issued token on an intl row
- * is rejected rather than sent to the intl campaign.
+ * Eligibility: a codebuddy-intl OAuth connection (including manually disabled
+ * ones). The provider id is the gate (the intl site is the only place these
+ * rows come from); the issuer is checked when the token carries one, so a
+ * CN-issued token on an intl row is rejected rather than sent to the intl
+ * campaign. Needs-reauth cooling still skips the account.
  * @param {object} conn
  * @returns {boolean}
  */
 export function isEligibleCbIntlConnection(conn) {
   if (!conn || !conn.accessToken) return false;
   if (conn.provider !== "codebuddy-intl") return false;
-  if (conn.isActive === false) return false;
   // Same needs-reauth cooling skip as the CN check-in — see above.
   if (isNeedsReauthCooling(conn)) return false;
   const claims = decodeJwt(conn.accessToken) || {};
@@ -679,8 +680,9 @@ async function checkinIntlIfNotDone(conn, deps) {
 }
 
 /**
- * One intl tick: one check-in per active codebuddy-intl connection so the
- * day's free credits are claimed. Same memo/fail-open contract as the CN tick.
+ * One intl tick: one check-in per eligible codebuddy-intl connection (including
+ * manually disabled ones) so the day's free credits are claimed. Same
+ * memo/fail-open contract as the CN tick.
  *
  * The order is CreditDaddy's: ask checkin-activity-status first (is it signed
  * in today? is a campaign even running?), and only post the claim when there
@@ -878,8 +880,9 @@ export async function claimCompensationOne(conn, deps) {
 }
 
 /**
- * One CN compensation pass: list active codebuddy-cn connections and claim any
- * active temporary compensation or gifts. Fail-open.
+ * One CN compensation pass: list eligible codebuddy-cn connections (including
+ * manually disabled ones) and claim any active temporary compensation or gifts.
+ * Fail-open.
  *
  * @param {{ loadConnections?: Function, refreshConnection?: Function,
  *           claimConnection?: Function, memo?: Record<string, string> }} [deps]

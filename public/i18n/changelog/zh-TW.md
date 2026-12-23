@@ -12,6 +12,8 @@
 
 ### 🔄 改進
 
+- **已停用的帳號連線也會照常自動簽到領積分**：「實驗性」頁的全部 11 項每日簽到／領積分（MiniMax Code、Trae CN、AutoClaw 雙端、Lingxi、QuWork、LobsterAI、CodeBuddy CN 含補償領取、CodeBuddy Intl、Meoo、Qoder 雙端、商湯小浣熊）現在不再跳過手動停用（`isActive = false`）的連線——暫時不想讓某個帳號跑推理，照樣能每天領積分。停用狀態依然嚴格攔截推理流量，且 token 重新整理與簽到回寫不會把連線自動重新啟用；既有的憑據失效冷卻、當日已簽去重、失敗退避、滑塊驗證標記等保護均保持不變。
+
 - **更新 CLI 反代指紋版本**：Claude Code 帳單標頭不再寫死舊版 `2.1.92`，改為與共享 `CLAUDE_CLI_VERSION`（floor 抬至 `2.1.353`）統一；OpenCode 預設 UA 升至 `opencode/1.19.6`；GitHub Copilot 額度/目錄介面裡殘留的 `0.26.7` 舊標頭統一對齊至 `0.38.0` / `vscode/1.110.0`；Antigravity IDE 指紋升至 `2.42.0`，CodeBuddy（國際/國內）升至 `2.191.3`。
 
 ### 🐛 修正

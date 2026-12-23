@@ -30,7 +30,8 @@ export function quworkDayKey(nowMs = Date.now()) {
 }
 
 export function isEligibleQuworkConnection(conn) {
-  if (!conn || conn.isActive === false || conn.external) return false;
+  // 签到是账号动作而非路由动作：用户手动禁用的连接（isActive === false）同样参与。
+  if (!conn || conn.external) return false;
   if (conn.provider !== "quwork") return false;
   return Boolean(String(conn.refreshToken || "").trim()) && conn.providerSpecificData?.quworkTokenOnly !== true;
 }

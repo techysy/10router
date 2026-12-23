@@ -1,8 +1,8 @@
 // Qoder auto daily credit claim (both Domestic/CN and International).
 //
 // Automatically claims daily Credits (e.g. 100 Credits refreshed at 10:00 UTC+8,
-// and other platform campaign benefits) for all active Qoder accounts without
-// requiring the user to open the desktop app.
+// and other platform campaign benefits) for all eligible Qoder accounts (incl.
+// manually disabled ones) without requiring the user to open the desktop app.
 //
 // Scheduler ticks every ~2h (+ jitter): an account is checked until today's claim
 // is confirmed, then memoized in `qoderDailyDone` for the rest of the day.
@@ -97,7 +97,8 @@ export function getQoderOpenApiBase(provider) {
 }
 
 export function isEligibleQoderConnection(conn) {
-  if (!conn || conn.isActive === false) return false;
+  // 领积分是账号动作而非路由动作：用户手动禁用的连接（isActive === false）同样参与。
+  if (!conn) return false;
   if (conn.provider !== "qoder" && conn.provider !== "qoder-cn") return false;
   const token = conn.accessToken || conn.apiKey;
   return typeof token === "string" && token.trim().length > 0;

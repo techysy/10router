@@ -12,6 +12,8 @@ User-facing highlights per release. See [CHANGELOG.md](https://github.com/techys
 
 ### 🔄 Improved
 
+- **Manually disabled connections now keep running daily check-ins and credit claims**: all 11 daily check-in / credit-claim automations on the Experimental page (MiniMax Code, Trae CN, AutoClaw intl/CN, Lingxi, QuWork, LobsterAI, CodeBuddy CN incl. compensation, CodeBuddy Intl, Meoo, Qoder intl/CN, and SenseTime Raccoon / Xiaohuanxiong) now include manually disabled connections (`isActive = false`), so pausing a connection from inference traffic no longer forfeits its daily credits. Disabled connections still never receive inference traffic, and token refresh or check-in writebacks never re-enable them; existing needs-reauth cooldowns, daily deduplication, retry backoff, and CAPTCHA/slider markers remain intact.
+
 - **Updated CLI proxy fingerprints**: Claude Code cloaking now reuses the shared `CLAUDE_CLI_VERSION` instead of hardcoded `2.1.92` (floor bumped to `2.1.353`); OpenCode default UA bumped to `opencode/1.19.6`; legacy `0.26.7` Copilot headers in OAuth/usage/models paths aligned to `0.38.0` / `vscode/1.110.0`; Antigravity IDE fingerprint bumped to `2.42.0`, and CodeBuddy (global/CN) bumped to `2.191.3`.
 
 ### 🐛 Fixes

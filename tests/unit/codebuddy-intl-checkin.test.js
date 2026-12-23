@@ -109,8 +109,8 @@ describe("isEligibleCbIntlConnection", () => {
     expect(isEligibleCbIntlConnection(intlConn({ provider: "codebuddy-cn" }))).toBe(false);
   });
 
-  it("rejects inactive connections", () => {
-    expect(isEligibleCbIntlConnection(intlConn({ isActive: false }))).toBe(false);
+  it("accepts manually disabled connections (check-in is an account action, not routing)", () => {
+    expect(isEligibleCbIntlConnection(intlConn({ isActive: false }))).toBe(true);
   });
 
   it("rejects a missing access token", () => {
@@ -212,9 +212,12 @@ describe("runCodebuddyIntlCheckinTick", () => {
     const results = await runCodebuddyIntlCheckinTick({ loadConnections, checkinConnection });
 
     expect(loadConnections).toHaveBeenCalledTimes(1);
-    expect(checkinConnection).toHaveBeenCalledTimes(1);
-    expect(checkinConnection.mock.calls[0][0].id).toBe("cb-ok");
-    expect(results).toEqual([{ id: "cb-ok", name: "<account>", status: "checked-in" }]);
+    expect(checkinConnection).toHaveBeenCalledTimes(2);
+    expect(checkinConnection.mock.calls.map((c) => c[0].id)).toEqual(["cb-ok", "cb-off"]);
+    expect(results).toEqual([
+      { id: "cb-ok", name: "<account>", status: "checked-in" },
+      { id: "cb-off", name: "<account>", status: "failed" },
+    ]);
   });
 
   it("fail-open: a throwing connection is reported as failed, not propagated", async () => {

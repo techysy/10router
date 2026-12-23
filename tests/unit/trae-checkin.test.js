@@ -30,9 +30,9 @@ describe("Trae 每日签到 — 资格过滤", () => {
     expect(isEligibleTraeConnection(conn({ provider: "trae", providerSpecificData: { site: "intl" } }))).toBe(false);
     // 拆线前老连接：trae 条目但 site=cn —— 参与
     expect(isEligibleTraeConnection(conn({ provider: "trae" }))).toBe(true);
-    // 无 token 不参与
+    // 无 token 不参与；手动停用仍参与
     expect(isEligibleTraeConnection(conn({ accessToken: "" }))).toBe(false);
-    expect(isEligibleTraeConnection(conn({ isActive: false }))).toBe(false);
+    expect(isEligibleTraeConnection(conn({ isActive: false }))).toBe(true);
     // 非 trae 连接不参与
     expect(isEligibleTraeConnection(conn({ provider: "minimax-code" }))).toBe(false);
   });

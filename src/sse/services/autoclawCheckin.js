@@ -88,7 +88,8 @@ async function persistDoneMap() {
 }
 
 export function isEligibleAutoclawConnection(conn) {
-  if (!conn || conn.isActive === false || conn.external) return false;
+  // 签到是账号动作而非路由动作：用户手动禁用的连接（isActive === false）同样参与。
+  if (!conn || conn.external) return false;
   if (!AUTOCLAW_CHECKIN_PROVIDERS.includes(conn.provider)) return false;
   return Boolean(
     (typeof conn.accessToken === "string" && conn.accessToken.trim()) ||

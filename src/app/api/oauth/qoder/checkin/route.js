@@ -2,7 +2,7 @@ import { NextResponse } from "next/server";
 
 /**
  * POST /api/oauth/qoder/checkin
- * Trigger a manual Qoder daily credit claim for active connections.
+ * Trigger a manual Qoder daily credit claim for eligible connections (incl. manually disabled ones).
  * Scoped to provider "qoder" — the Qoder CN button has its own route, so a
  * manual claim on one provider never sweeps the other's accounts.
  */

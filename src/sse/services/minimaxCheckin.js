@@ -104,7 +104,8 @@ async function persistDoneMap() {
 }
 
 export function isEligibleMinimaxConnection(conn) {
-  if (!conn || conn.isActive === false) return false;
+  // 签到是账号动作而非路由动作：用户手动禁用的连接（isActive === false）同样参与。
+  if (!conn) return false;
   if (!MINIMAX_PROVIDERS.has(conn.provider)) return false;
   const token = conn.accessToken;
   return typeof token === "string" && token.trim().length > 0;

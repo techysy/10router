@@ -2,8 +2,8 @@ import { NextResponse } from "next/server";
 
 /**
  * POST /api/oauth/codebuddy-intl/checkin
- * Trigger a manual CodeBuddy International daily check-in for all active
- * codebuddy-intl connections, and return per-account results.
+ * Trigger a manual CodeBuddy International daily check-in for all eligible
+ * codebuddy-intl connections (including manually disabled ones), and return per-account results.
  *
  * Sibling of the CN route (`/api/oauth/codebuddy-cn/checkin`): same contract,
  * same "never touches tokens" rule — only a per-account status string

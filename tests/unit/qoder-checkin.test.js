@@ -24,8 +24,8 @@ describe("qoderCheckin unit tests", () => {
       expect(isEligibleQoderConnection({ provider: "qoder-cn", apiKey: "pt-123", isActive: true })).toBe(true);
     });
 
-    it("rejects inactive or non-qoder connections", () => {
-      expect(isEligibleQoderConnection({ provider: "qoder", accessToken: "dt-123", isActive: false })).toBe(false);
+    it("accepts manually disabled qoder connections, rejects non-qoder or tokenless ones", () => {
+      expect(isEligibleQoderConnection({ provider: "qoder", accessToken: "dt-123", isActive: false })).toBe(true);
       expect(isEligibleQoderConnection({ provider: "openai", accessToken: "sk-123", isActive: true })).toBe(false);
       expect(isEligibleQoderConnection({ provider: "qoder", accessToken: "", isActive: true })).toBe(false);
       expect(isEligibleQoderConnection(null)).toBe(false);

@@ -107,7 +107,8 @@ async function persistDoneMap() {
 }
 
 export function isEligibleTraeConnection(conn) {
-  if (!conn || conn.isActive === false) return false;
+  // 签到是账号动作而非路由动作：用户手动禁用的连接（isActive === false）同样参与。
+  if (!conn) return false;
   if (!TRAE_PROVIDERS.has(conn.provider)) return false;
   // 签到接口只在国内站注册：intl 连接不参与（也不该在卡面上亮签到按钮）。
   const site = String(conn.providerSpecificData?.site || "").toLowerCase();

@@ -4,6 +4,8 @@
 
 ## Unreleased（随下一版本发布）
 
+- **禁用状态的账号连接也照常执行每日签到/领积分（2026-12-23）**：用户暂时禁用某条连接通常是不想让它接模型推理流量，而不是想放弃每日签到积分。此前 10 个签到调度模块（覆盖实验性页全部 11 张卡片：MiniMax Code、Trae CN、AutoClaw 双端、Lingxi、QuWork、LobsterAI、CodeBuddy CN 含补偿领取、CodeBuddy Intl、Meoo、Qoder 双端、商汤小浣熊）的资格过滤都带了 `conn.isActive === false` 拦截，导致手动禁用的连接会被自动调度与手动签到接口一并跳过。现移除全部 10 处 `isActive === false` 过滤——**模型推理路由、配额调度与后台 token 刷新的 `isActive` 语义完全不变**，token 刷新与签到结果回写也不会改动 `isActive` 字段；同时完整保留既有保护（`needs-reauth` 冷却、`external` 推送行排除、缺凭据/错站点/错域拦截、当日已签去重、9074 退避与小浣熊 `need_captcha` 标记）。同步更新 5 个签到路由 JSDoc、8 份单测及 `known-inventory.json`（原文 replace），新增 `tests/unit/checkin-disabled-connections.test.js` 全覆盖 11 项。
+
 - **模型家族归并与图例显示优化（2026-12-23）**：`usageRepo.js` 的 `modelFamilyName()` 剥离 AutoClaw/Z.ai 下划线路由前缀（`zai_` / `zaicoding_` / `tdpsk_` / `zhipu_`），分隔符扩为 `[-_:]` 并处理 `FLUX.1-schnell` 等带点版本号，同品牌别名合并（`qwork`→`qwen`、`hy`→`hunyuan`、`chatglm`/`zhipu`→`glm`）；`UsageChart.js` 图例与 Tooltip 改用规范品牌大小写（`MiniMax`、`DeepSeek`、`Qwen`、`Hunyuan`、`Gemini`、`GLM` 等，底层 key 保持不变）；端点页 `ACTIVE_MODEL_FAMILIES` 把 `Hy4` 归入 `Hunyuan`。`tests/unit/model-family-chart.test.js` 补全回归用例。
 
 - **公告弹窗可读性与排序优化、过期公告清理与更新日志归位（2026-12-23）**：

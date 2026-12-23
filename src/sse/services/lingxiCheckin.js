@@ -91,7 +91,8 @@ function fmtDuration(ms) {
 // The cookie jar lives in apiKey (new rows) or accessToken (CD-transfer legacy,
 // #133 fallback) — same priority the usage handler uses.
 export function isEligibleLingxiConnection(conn) {
-  if (!conn || conn.isActive === false) return false;
+  // 签到是账号动作而非路由动作：用户手动禁用的连接（isActive === false）同样参与。
+  if (!conn) return false;
   if (conn.provider !== "lingxi") return false;
   const cookie = conn.apiKey || conn.accessToken;
   return typeof cookie === "string" && cookie.trim().length > 0;

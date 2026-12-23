@@ -34,7 +34,8 @@ export function lobsteraiDayKey(nowMs = Date.now()) {
 }
 
 export function isEligibleLobsterAIConnection(conn) {
-  if (!conn || conn.isActive === false || conn.external) return false;
+  // 签到是账号动作而非路由动作：用户手动禁用的连接（isActive === false）同样参与。
+  if (!conn || conn.external) return false;
   if (conn.provider !== "lobsterai") return false;
   return Boolean(String(conn.accessToken || "").trim() || String(conn.refreshToken || "").trim());
 }

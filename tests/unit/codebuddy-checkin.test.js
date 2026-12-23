@@ -82,8 +82,8 @@ describe("isEligibleCbcnConnection", () => {
     expect(isEligibleCbcnConnection(cnConn({ provider: "codebuddy-intl" }))).toBe(false);
   });
 
-  it("rejects inactive connections", () => {
-    expect(isEligibleCbcnConnection(cnConn({ isActive: false }))).toBe(false);
+  it("accepts manually disabled connections (check-in is an account action, not routing)", () => {
+    expect(isEligibleCbcnConnection(cnConn({ isActive: false }))).toBe(true);
   });
 
   it("rejects a missing access token", () => {
@@ -145,11 +145,13 @@ describe("runCodebuddyCheckinTick", () => {
     const results = await runCodebuddyCheckinTick({ loadConnections, checkinConnection });
 
     expect(loadConnections).toHaveBeenCalledTimes(1);
-    // Only the single eligible connection is checked in.
-    expect(checkinConnection).toHaveBeenCalledTimes(1);
-    expect(checkinConnection.mock.calls[0][0].id).toBe("cb-ok");
+    // Both active and manually disabled codebuddy-cn connections are checked in;
+    // the other provider is skipped.
+    expect(checkinConnection).toHaveBeenCalledTimes(2);
+    expect(checkinConnection.mock.calls.map((c) => c[0].id)).toEqual(["cb-ok", "cb-off"]);
     expect(results).toEqual([
       { id: "cb-ok", name: "<account>", status: "checked-in" },
+      { id: "cb-off", name: "<account>", status: "failed" },
     ]);
   });
 

@@ -32,8 +32,8 @@ describe("minimaxCheckin unit tests", () => {
       expect(isEligibleMinimaxConnection({ provider: "minimax-code-global", accessToken: "at-2", isActive: true })).toBe(true);
     });
 
-    it("rejects inactive, non-minimax, tokenless connections", () => {
-      expect(isEligibleMinimaxConnection({ provider: "minimax-code", accessToken: "at-1", isActive: false })).toBe(false);
+    it("accepts manually disabled connections, rejects non-minimax and tokenless connections", () => {
+      expect(isEligibleMinimaxConnection({ provider: "minimax-code", accessToken: "at-1", isActive: false })).toBe(true);
       expect(isEligibleMinimaxConnection({ provider: "qoder", accessToken: "dt-1", isActive: true })).toBe(false);
       expect(isEligibleMinimaxConnection({ provider: "minimax-code", apiKey: "sk-1", isActive: true })).toBe(false);
       expect(isEligibleMinimaxConnection(null)).toBe(false);
