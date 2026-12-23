@@ -7663,5 +7663,18 @@
   "tests/unit/codebuddy-quota-error-i18n.test.js :: translateQuotaError — CodeBuddy frequency-limit 文案 模板长度能整句塞进连接行的 380px（原文 200+ 字符放不下）": "passed",
   "tests/unit/codebuddy-quota-error-i18n.test.js :: formatResetClock 与 translateQuotaError 的时间来源一致 模板里的时间 = findResetClock → formatResetClock（宿主本地时区）": "passed",
   "tests/unit/providers-client-modellock.test.js :: GET /api/providers/client — modelLock_* 透传 带上 modelLock_<model> / modelLock___all 时间戳": "passed",
+  "tests/unit/ui-capsule-visual-language.test.js :: capsule-style fallback offers the fallback switch on the experimental page": "passed",
+  "tests/unit/ui-capsule-visual-language.test.js :: capsule-style fallback persists the choice per browser and applies it as a root class": "passed",
+  "tests/unit/ui-capsule-visual-language.test.js :: capsule-style fallback restores the classic values under html.capsule-off": "passed",
+  "tests/unit/ui-capsule-visual-language.test.js :: capsule-style fallback reads the choice before the first paint so the layout does not flash": "passed",
+  "tests/unit/ui-capsule-visual-language.test.js :: capsule-style fallback ships the toggle label in both Chinese dictionaries": "passed",
+  "tests/unit/ui-capsule-visual-language.test.js :: capsule visual language defines the shared radius / shadow / canvas tokens": "passed",
+  "tests/unit/ui-capsule-visual-language.test.js :: capsule visual language keeps the canvas wash light and dark-mode aware": "passed",
+  "tests/unit/ui-capsule-visual-language.test.js :: capsule visual language floats the sidebar as a rounded panel instead of a full-bleed column": "passed",
+  "tests/unit/ui-capsule-visual-language.test.js :: capsule visual language marks the selected nav row with a pill, not a flat tint": "passed",
+  "tests/unit/ui-capsule-visual-language.test.js :: capsule visual language insets the sidebar from the canvas edge": "passed",
+  "tests/unit/ui-capsule-visual-language.test.js :: capsule visual language gives shared cards the capsule radius and shadow": "passed",
+  "tests/unit/ui-capsule-visual-language.test.js :: capsule visual language renders the CLI tool cards as standalone capsules with a badge": "passed",
+  "tests/unit/ui-capsule-visual-language.test.js :: capsule visual language keeps the experimental page on the shared card tokens": "passed",
   "tests/unit/providers-client-modellock.test.js :: GET /api/providers/client — modelLock_* 透传 没有锁字段的连接行不受影响（不多出 modelLock 键）": "passed"
 }

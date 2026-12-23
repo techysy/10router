@@ -2210,8 +2210,6 @@
   "Scan with WeChat to tip": "微信扫码打赏",
   "Scan with Alipay to tip": "支付宝扫码打赏",
   "Feishu Group": "飞书群",
-  "Feishu¹": "Feishu¹",
-  "Feishu²": "Feishu²",
   "Discord": "Discord",
   "用户福利": "用户福利",
   "邀请好友奖励": "邀请好友奖励",
@@ -2411,5 +2409,9 @@
   "Prefix conflict": "前缀与内置供应商冲突",
   "Prefix \"{prefix}\" collides with built-in provider \"{conflict}\". Models under this prefix are routed to the built-in provider, not to this node — rename the prefix to use it.": "前缀 “{prefix}” 与内置供应商 “{conflict}” 冲突。以此前缀开头的模型会被路由到内置供应商，而不是本节点——请改用其它前缀。",
   "Frequency limit reached. Resets at {time}.": "触发频率限制，将于 {time} 重置。",
-  "Frequency limit reached. Please try another model for now.": "触发频率限制，请先换用其它模型。"
+  "Frequency limit reached. Please try another model for now.": "触发频率限制，请先换用其它模型。",
+  "Capsule-style dashboard": "胶囊风格仪表盘",
+  "Appearance": "外观",
+  "Use the floating capsule layout — rounded floating sidebar, pill-shaped navigation, soft canvas. Turn this off to go back to the classic layout.": "使用悬浮胶囊布局——圆角悬浮侧边栏、药丸形导航、柔和画布。关闭此项即回到经典布局。",
+  "CreditDaddy group": "CreditDaddy 群"
 }

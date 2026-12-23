@@ -37,13 +37,15 @@ const debugItems = [
 ];
 
 // External community entries (anchor, not router Link). Same for every
-// install. 2026-11-14 (user): only the chat-group entries (Feishu¹/²,
-// Discord, Telegram) collapse into one accordion row — the social-platform
-// links (X / GitHub / About Me) stay as direct rows, labels intentionally
-// English (no i18n for platform names).
+// install. 2026-11-14 (user): only the chat-group entries (Feishu¹, Discord,
+// Telegram) collapse into one accordion row — the social-platform links
+// (X / GitHub / About Me) stay as direct rows, labels intentionally English
+// (no i18n for platform names).
+// 2026-12-23 (user): the second Feishu group is gone, so the slot it held
+// now points at the CreditDaddy community group instead.
 const chatGroupLinks = [
-  { label: "Feishu¹", icon: "groups", href: "https://applink.feishu.cn/client/chat/chatter/add_by_link?link_token=629nc6fd-1ce9-4822-8242-239f87f471c3&qr_code=true" },
-  { label: "Feishu²", icon: "groups", href: "https://applink.feishu.cn/client/chat/chatter/add_by_link?link_token=ff4l612f-ab64-40dd-81f1-c0665fdcdbd5" },
+  { label: "Feishu", icon: "groups", href: "https://applink.feishu.cn/client/chat/chatter/add_by_link?link_token=629nc6fd-1ce9-4822-8242-239f87f471c3&qr_code=true" },
+  { label: "CreditDaddy group", icon: "redeem", href: "https://applink.feishu.cn/client/chat/chatter/add_by_link?link_token=481hbb68-39fd-4568-9dfb-9173be3650e6&qr_code=true" },
   { label: "Discord", icon: "forum", href: "https://discord.gg/zDWT6YKav" },
   { label: "Telegram", icon: "send", href: "https://t.me/techysy" },
 ];
@@ -64,6 +66,25 @@ const systemItems = [
   { href: "/dashboard/proxy-pools", label: "Proxy Pools", icon: "lan" },
   { href: "/dashboard/skills", label: "Skills", icon: "extension" },
 ];
+
+// Nav row geometry. Both states are the same capsule shape, so the selected row
+// reads as a pill lifted off the panel rather than a flat colour swap — that is
+// the whole point of the iOS-style sidebar (a rounded "chip" highlight).
+//
+// The geometry (radius / padding / colours) comes from CSS variables so the
+// classic look can be restored in one shot — see the `html.capsule-off` block
+// at the end of globals.css and the switch on the Experimental page.
+const NAV_ROW =
+  "flex items-center gap-3 px-[var(--nav-px)] py-[var(--nav-py)] rounded-[var(--radius-nav)] transition-all group";
+const NAV_ROW_ACTIVE =
+  "bg-[var(--nav-active-bg)] text-[var(--nav-active-fg)] shadow-[var(--shadow-nav-active)]";
+const NAV_ROW_IDLE =
+  "text-text-muted hover:bg-[var(--nav-hover-bg)] hover:text-text-main";
+// The selected row keeps the brand colour on the icon; the label stays
+// high-contrast text so the active item is readable at a glance.
+const NAV_ICON_ACTIVE = "material-symbols-outlined text-[18px] text-primary fill-1";
+const NAV_ICON_IDLE =
+  "material-symbols-outlined text-[18px] group-hover:text-primary transition-colors";
 
 export default function Sidebar({ onClose }) {
   const pathname = usePathname();
@@ -154,13 +175,12 @@ export default function Sidebar({ onClose }) {
 
   return (
     <>
-      <aside className="flex w-72 flex-col border-r border-border-subtle bg-vibrancy backdrop-blur-xl transition-colors duration-300 min-h-full">
-        {/* Traffic lights */}
-        <div className="flex items-center gap-2 px-6 pt-5 pb-2">
-          <div className="w-3 h-3 rounded-full bg-[#FF5F56]" />
-          <div className="w-3 h-3 rounded-full bg-[#FFBD2E]" />
-          <div className="w-3 h-3 rounded-full bg-[#27C93F]" />
-        </div>
+      <aside className="sidebar-panel flex w-72 flex-col bg-vibrancy backdrop-blur-xl transition-colors duration-300 min-h-full overflow-hidden">
+        {/* No fake macOS traffic lights here on purpose: the desktop build runs
+            the dashboard inside a real window that already draws its own
+            controls, so a second set of red/yellow/green dots inside the page
+            reads as broken window chrome. The capsule panel starts with the
+            brand mark instead. */}
 
         {/* Logo */}
         <div className="px-6 py-4 flex flex-col gap-2">
@@ -237,18 +257,11 @@ export default function Sidebar({ onClose }) {
               href={item.href}
               onClick={onClose}
               className={cn(
-                "flex items-center gap-3 px-3 py-1 rounded-lg transition-all group",
-                isActive(item.href)
-                  ? "bg-primary/10 text-primary"
-                  : "text-text-muted hover:bg-surface-2 hover:text-text-main"
+                NAV_ROW,
+                isActive(item.href) ? NAV_ROW_ACTIVE : NAV_ROW_IDLE
               )}
             >
-              <span
-                className={cn(
-                  "material-symbols-outlined text-[18px]",
-                  isActive(item.href) ? "fill-1" : "group-hover:text-primary transition-colors"
-                )}
-              >
+              <span className={cn(isActive(item.href) ? NAV_ICON_ACTIVE : NAV_ICON_IDLE)}>
                 {item.icon}
               </span>
               <span className="text-sm font-medium">{item.label}</span>
@@ -265,13 +278,22 @@ export default function Sidebar({ onClose }) {
             <button
               onClick={() => setMediaOpen((v) => !v)}
               className={cn(
-                "w-full flex items-center gap-3 px-3 py-1 rounded-lg transition-all group",
+                NAV_ROW,
+                "w-full",
                 pathname.startsWith("/dashboard/media-providers")
-                  ? "bg-primary/10 text-primary"
-                  : "text-text-muted hover:bg-surface-2 hover:text-text-main"
+                  ? NAV_ROW_ACTIVE
+                  : NAV_ROW_IDLE
               )}
             >
-              <span className="material-symbols-outlined text-[18px]">perm_media</span>
+              <span
+                className={cn(
+                  pathname.startsWith("/dashboard/media-providers")
+                    ? NAV_ICON_ACTIVE
+                    : NAV_ICON_IDLE
+                )}
+              >
+                perm_media
+              </span>
               <span className="text-sm font-medium flex-1 text-left">Media Providers</span>
               {MEDIA_PROVIDER_KINDS.some((k) => VISIBLE_MEDIA_KINDS.includes(k.id) && k.isNew) && (
                 <span className="text-[10px] font-semibold px-1.5 py-0.5 rounded-[3px] bg-green-500/15 text-green-400">NEW</span>
@@ -288,13 +310,23 @@ export default function Sidebar({ onClose }) {
                     href={`/dashboard/media-providers/${kind.id}`}
                     onClick={onClose}
                     className={cn(
-                      "flex items-center gap-3 px-4 py-1 rounded-lg transition-all group",
+                      NAV_ROW,
+                      "px-4",
                       pathname.startsWith(`/dashboard/media-providers/${kind.id}`)
-                        ? "bg-primary/10 text-primary"
-                        : "text-text-muted hover:bg-surface-2 hover:text-text-main"
+                        ? NAV_ROW_ACTIVE
+                        : NAV_ROW_IDLE
                     )}
                   >
-                    <span className="material-symbols-outlined text-[16px]">{kind.icon}</span>
+                    <span
+                      className={cn(
+                        "material-symbols-outlined text-[16px]",
+                        pathname.startsWith(`/dashboard/media-providers/${kind.id}`)
+                          ? "text-primary fill-1"
+                          : "group-hover:text-primary transition-colors"
+                      )}
+                    >
+                      {kind.icon}
+                    </span>
                     <span className="text-sm">{kind.label}</span>
                     {kind.isNew && (
                       <span className="ml-auto text-[10px] font-semibold px-1.5 py-0.5 rounded-[3px] bg-green-500/15 text-green-400">NEW</span>
@@ -306,13 +338,23 @@ export default function Sidebar({ onClose }) {
                   href={COMBINED_WEB_ITEM.href}
                   onClick={onClose}
                   className={cn(
-                    "flex items-center gap-3 px-4 py-1 rounded-lg transition-all group",
+                    NAV_ROW,
+                    "px-4",
                     pathname.startsWith(COMBINED_WEB_ITEM.href)
-                      ? "bg-primary/10 text-primary"
-                      : "text-text-muted hover:bg-surface-2 hover:text-text-main"
+                      ? NAV_ROW_ACTIVE
+                      : NAV_ROW_IDLE
                   )}
                 >
-                  <span className="material-symbols-outlined text-[16px]">{COMBINED_WEB_ITEM.icon}</span>
+                  <span
+                    className={cn(
+                      "material-symbols-outlined text-[16px]",
+                      pathname.startsWith(COMBINED_WEB_ITEM.href)
+                        ? "text-primary fill-1"
+                        : "group-hover:text-primary transition-colors"
+                    )}
+                  >
+                    {COMBINED_WEB_ITEM.icon}
+                  </span>
                   <span className="text-sm">{COMBINED_WEB_ITEM.label}</span>
                 </Link>
               </div>
@@ -324,18 +366,11 @@ export default function Sidebar({ onClose }) {
                 href={item.href}
                 onClick={onClose}
                 className={cn(
-                  "flex items-center gap-3 px-3 py-1 rounded-lg transition-all group",
-                  isActive(item.href)
-                    ? "bg-primary/10 text-primary"
-                    : "text-text-muted hover:bg-surface-2 hover:text-text-main"
+                  NAV_ROW,
+                  isActive(item.href) ? NAV_ROW_ACTIVE : NAV_ROW_IDLE
                 )}
               >
-                <span
-                  className={cn(
-                    "material-symbols-outlined text-[18px]",
-                    isActive(item.href) ? "fill-1" : "group-hover:text-primary transition-colors"
-                  )}
-                >
+                <span className={cn(isActive(item.href) ? NAV_ICON_ACTIVE : NAV_ICON_IDLE)}>
                   {item.icon}
                 </span>
                 <span className="text-sm font-medium">{item.label}</span>
@@ -351,18 +386,11 @@ export default function Sidebar({ onClose }) {
                   href={item.href}
                   onClick={onClose}
                   className={cn(
-                    "flex items-center gap-3 px-3 py-1 rounded-lg transition-all group",
-                    isActive(item.href)
-                      ? "bg-primary/10 text-primary"
-                      : "text-text-muted hover:bg-surface-2 hover:text-text-main"
+                    NAV_ROW,
+                    isActive(item.href) ? NAV_ROW_ACTIVE : NAV_ROW_IDLE
                   )}
                 >
-                  <span
-                    className={cn(
-                      "material-symbols-outlined text-[18px]",
-                      isActive(item.href) ? "fill-1" : "group-hover:text-primary transition-colors"
-                    )}
-                  >
+                  <span className={cn(isActive(item.href) ? NAV_ICON_ACTIVE : NAV_ICON_IDLE)}>
                     {item.icon}
                   </span>
                   <span className="text-sm font-medium">{item.label}</span>
@@ -375,16 +403,13 @@ export default function Sidebar({ onClose }) {
               href="/dashboard/experimental"
               onClick={onClose}
               className={cn(
-                "flex items-center gap-3 px-3 py-1 rounded-lg transition-all group",
-                isActive("/dashboard/experimental")
-                  ? "bg-primary/10 text-primary"
-                  : "text-text-muted hover:bg-surface-2 hover:text-text-main"
+                NAV_ROW,
+                isActive("/dashboard/experimental") ? NAV_ROW_ACTIVE : NAV_ROW_IDLE
               )}
             >
               <span
                 className={cn(
-                  "material-symbols-outlined text-[18px]",
-                  isActive("/dashboard/experimental") ? "fill-1" : "group-hover:text-primary transition-colors"
+                  isActive("/dashboard/experimental") ? NAV_ICON_ACTIVE : NAV_ICON_IDLE
                 )}
               >
                 science
@@ -397,18 +422,11 @@ export default function Sidebar({ onClose }) {
               href="/dashboard/profile"
               onClick={onClose}
               className={cn(
-                "flex items-center gap-3 px-3 py-1 rounded-lg transition-all group",
-                isActive("/dashboard/profile")
-                  ? "bg-primary/10 text-primary"
-                  : "text-text-muted hover:bg-surface-2 hover:text-text-main"
+                NAV_ROW,
+                isActive("/dashboard/profile") ? NAV_ROW_ACTIVE : NAV_ROW_IDLE
               )}
             >
-              <span
-                className={cn(
-                  "material-symbols-outlined text-[18px]",
-                  isActive("/dashboard/profile") ? "fill-1" : "group-hover:text-primary transition-colors"
-                )}
-              >
+              <span className={cn(isActive("/dashboard/profile") ? NAV_ICON_ACTIVE : NAV_ICON_IDLE)}>
                 settings
               </span>
               <span className="text-sm font-medium">Settings</span>
@@ -423,9 +441,9 @@ export default function Sidebar({ onClose }) {
               </p>
               <button
                 onClick={() => setCommunityOpen((v) => !v)}
-                className="w-full flex items-center gap-3 px-3 py-1 rounded-lg transition-all group text-text-muted hover:bg-surface-2 hover:text-text-main"
+                className={cn(NAV_ROW, "w-full", NAV_ROW_IDLE)}
               >
-                <span className="material-symbols-outlined text-[18px] group-hover:text-primary transition-colors">
+                <span className={NAV_ICON_IDLE}>
                   groups
                 </span>
                 <span className="text-sm font-medium flex-1 text-left">{translate("Chat groups")}</span>
@@ -442,7 +460,7 @@ export default function Sidebar({ onClose }) {
                       target="_blank"
                       rel="noopener noreferrer"
                       onClick={onClose}
-                      className="flex items-center gap-3 px-3 py-1 rounded-lg transition-all group text-text-muted hover:bg-surface-2 hover:text-text-main"
+                      className={cn(NAV_ROW, "px-4", NAV_ROW_IDLE)}
                     >
                       <span className="material-symbols-outlined text-[16px] group-hover:text-primary transition-colors">
                         {item.icon}
@@ -459,7 +477,7 @@ export default function Sidebar({ onClose }) {
                   target="_blank"
                   rel="noopener noreferrer"
                   onClick={onClose}
-                  className="flex items-center gap-3 px-3 py-1 rounded-lg transition-all group text-text-muted hover:bg-surface-2 hover:text-text-main"
+                  className={cn(NAV_ROW, NAV_ROW_IDLE)}
                 >
                   <span className="material-symbols-outlined text-[18px] group-hover:text-primary transition-colors">
                     {item.icon}
@@ -471,7 +489,7 @@ export default function Sidebar({ onClose }) {
                   explainer first; the jump to the download is on demand. */}
               <button
                 onClick={() => setShowCreditDaddy(true)}
-                className="flex w-full items-center gap-3 px-3 py-1 rounded-lg transition-all group text-text-muted hover:bg-surface-2 hover:text-text-main"
+                className={cn(NAV_ROW, "w-full", NAV_ROW_IDLE)}
               >
                 <span className="material-symbols-outlined text-[18px] group-hover:text-primary transition-colors">
                   redeem

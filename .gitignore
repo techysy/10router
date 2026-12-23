@@ -137,3 +137,6 @@ desktop/dist2/
 /desktop/dist-flavor/
 /.ui-audit/
 .tmp-fpkbuild/
+
+# 本地 UI 验证用的隔离数据目录（dev server 的 DATA_DIR）
+.uicap-data/

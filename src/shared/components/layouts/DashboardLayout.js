@@ -71,7 +71,7 @@ export default function DashboardLayout({ children }) {
   }, []);
 
   return (
-    <div className="flex h-screen w-full overflow-hidden bg-bg">
+    <div className="canvas-base flex h-screen w-full overflow-hidden">
       <div className="fixed top-[5%] left-1/2 z-[80] flex w-[min(92vw,380px)] -translate-x-1/2 flex-col gap-2">
         {notifications.map((n) => {
           const style = getToastStyle(n.type);
@@ -109,8 +109,14 @@ export default function DashboardLayout({ children }) {
         />
       )}
 
-      {/* Sidebar - Desktop (collapsible to free viewport) */}
-      <div className={`${sidebarCollapsed ? "hidden" : "hidden lg:flex"}`}>
+      {/* Sidebar - Desktop (collapsible to free viewport).
+          The inset is what makes the sidebar float: the panel is a rounded
+          capsule inset from the canvas edge instead of a full-bleed column.
+          It collapses to 0 in the classic style (see html.capsule-off). */}
+      <div
+        className={`${sidebarCollapsed ? "hidden" : "hidden lg:flex"} shrink-0`}
+        style={{ padding: "var(--sidebar-inset)" }}
+      >
         <Sidebar />
       </div>
 

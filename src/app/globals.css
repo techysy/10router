@@ -76,6 +76,22 @@
   /* Radius */
   --radius-brand: 10px;
   --radius-brand-lg: 14px;
+  /* 胶囊视觉语言：面板 / 卡片 / 药丸三档圆角。
+     侧边栏是悬浮大圆角面板，卡片次之，药丸（徽章/选中条）最圆。
+     这组值是「胶囊风格」一套；经典风格由文末 html.capsule-off 覆盖成旧值，
+     用户可在「实验性」页一键回退（见 src/store/capsuleStore.js）。 */
+  --radius-panel: 24px;
+  --radius-card: 20px;
+  --radius-pill: 14px;
+  --radius-nav: 999px;
+
+  /* 导航行几何（胶囊：药丸形 + 更宽的呼吸位） */
+  --nav-px: 14px;
+  --nav-py: 8px;
+  --nav-active-bg: var(--color-surface);
+  --nav-active-fg: var(--color-text-main);
+  --nav-hover-bg: color-mix(in oklab, var(--color-surface-2) 60%, transparent);
+  --shadow-nav-active: var(--shadow-soft);
 
   /* Shadows */
   --shadow-soft: 0 1px 2px 0 rgba(0,0,0,0.04);
@@ -85,7 +101,34 @@
     inset 0 1px 0 0 rgba(255,255,255,0.8),
     0 1px 2px rgba(15,23,42,0.04),
     0 12px 36px -8px rgba(15,23,42,0.10);
+  /* 卡片浮起用的柔和投影（浅色底布上白卡要"浮"起来） */
+  --shadow-card:
+    0 1px 2px rgba(15,23,42,0.04),
+    0 8px 24px -12px rgba(15,23,42,0.16);
+  /* 悬浮面板（侧边栏）的落影：更远更散，暗示它浮在画布之上 */
+  --shadow-float:
+    0 2px 6px rgba(60,50,45,0.06),
+    0 18px 40px -16px rgba(60,50,45,0.24);
   --shadow-focus: 0 0 0 3px rgba(229,106,74,0.18);
+
+  /* 画布底色：比卡片底（--color-surface）略深一点，白卡才浮得起来。
+     只用于仪表盘外壳，页面内部的小面仍走 --color-bg（避免输入框被染色）。 */
+  --color-canvas: #F4F1ED;
+
+  /* 侧边栏外沿留白（悬浮面板与画布边缘的间距） */
+  --sidebar-inset: 12px;
+
+  /* CLI 工具卡：图标方块 */
+  --tool-icon-size: 44px;
+  --tool-icon-radius: 14px;
+  --tool-icon-bg: var(--color-bg-alt);
+  --tool-icon-img-size: 28px;
+  --tool-icon-img-radius: 10px;
+
+  /* 页标题图标底座 */
+  --title-icon-size: 40px;
+  --title-icon-radius: 14px;
+  --title-icon-bg: color-mix(in oklab, var(--color-primary) 10%, transparent);
 
   color-scheme: light;
 }
@@ -148,7 +191,16 @@
     inset 0 1px 0 0 rgba(255,255,255,0.06),
     0 1px 2px rgba(0,0,0,0.4),
     0 16px 48px -8px rgba(0,0,0,0.55);
+  --shadow-card:
+    0 1px 2px rgba(0,0,0,0.4),
+    0 10px 28px -14px rgba(0,0,0,0.7);
+  --shadow-float:
+    0 2px 8px rgba(0,0,0,0.45),
+    0 22px 48px -18px rgba(0,0,0,0.75);
   --shadow-focus: 0 0 0 3px rgba(229, 106, 74, 0.18);
+
+  /* 暗色画布比卡片底更暗，卡片靠"亮起来"浮起，而不是靠投影 */
+  --color-canvas: #131315;
 
   color-scheme: dark;
 }
@@ -183,6 +235,8 @@
   --color-surface-2: #ffeccd;
   --color-surface-3: #ffddab;
   --color-sidebar: rgba(255, 246, 229, 0.94);
+  /* 画布与纸面同色（狂野派要硬边纸感，不叠柔和晕染） */
+  --color-canvas: #fff6e5;
 
   /* Borders — 硬黑描边 */
   --color-border: #14131a;
@@ -206,12 +260,19 @@
   /* Radius — 更方，接近贴纸/卡片切割感 */
   --radius-brand: 6px;
   --radius-brand-lg: 12px;
+  /* 胶囊视觉语言在狂野派里退回到"贴纸"：面板与卡片都是小圆角硬边，
+     投影也换成零模糊硬投影（下面的 --shadow-* 同理）。 */
+  --radius-panel: 8px;
+  --radius-card: 8px;
+  --radius-pill: 6px;
 
   /* Shadows — 零模糊硬投影，这是狂野派的灵魂 */
   --shadow-soft: 3px 3px 0 0 #14131a;
   --shadow-warm: 3px 3px 0 0 #14131a;
   --shadow-elevated: 4px 4px 0 0 #14131a;
   --shadow-elev: 5px 5px 0 0 #14131a;
+  --shadow-card: 4px 4px 0 0 #14131a;
+  --shadow-float: 5px 5px 0 0 #14131a;
   --shadow-focus: 0 0 0 3px #ffd93d;
 
   color-scheme: light;
@@ -500,6 +561,8 @@
   --color-surface-2: #3c3836;
   --color-surface-3: #504945;
   --color-sidebar: rgba(40, 40, 40, 0.9);
+  /* 画布比卡片底更深一点，暗色卡片靠"亮起来"浮起 */
+  --color-canvas: #1e1e1e;
 
   --color-border: #504945;
   --color-border-subtle: #3c3836;
@@ -556,6 +619,7 @@
   --color-surface-2: #434c5e;
   --color-surface-3: #4c566a;
   --color-sidebar: rgba(46, 52, 64, 0.9);
+  --color-canvas: #262c36;
 
   --color-border: #4c566a;
   --color-border-subtle: #434c5e;
@@ -611,6 +675,7 @@
   --color-surface-2: #3d4059;
   --color-surface-3: #44475a;
   --color-sidebar: rgba(40, 42, 54, 0.9);
+  --color-canvas: #1f2029;
 
   --color-border: #44475a;
   --color-border-subtle: #3d4059;
@@ -666,6 +731,8 @@
   --color-surface-2: rgba(255, 255, 255, 0.3);
   --color-surface-3: rgba(255, 255, 255, 0.22);
   --color-sidebar: rgba(255, 255, 255, 0.38);
+  /* 玻璃主题画布保持透明，让 body 的彩色光斑透上来 */
+  --color-canvas: transparent;
 
   --color-border: rgba(255, 255, 255, 0.6);
   --color-border-subtle: rgba(255, 255, 255, 0.35);
@@ -688,6 +755,7 @@
   --color-surface-2: rgba(38, 41, 52, 0.36);
   --color-surface-3: rgba(48, 52, 66, 0.3);
   --color-sidebar: rgba(22, 25, 34, 0.42);
+  --color-canvas: transparent;
 
   --color-border: rgba(255, 255, 255, 0.14);
   --color-border-subtle: rgba(255, 255, 255, 0.08);
@@ -760,6 +828,7 @@ select {
   --color-surface-2: var(--color-surface-2);
   --color-surface-3: var(--color-surface-3);
   --color-sidebar: var(--color-sidebar);
+  --color-canvas: var(--color-canvas);
   --color-border: var(--color-border);
   --color-border-subtle: var(--color-border-subtle);
   --color-text: var(--color-text);
@@ -789,12 +858,17 @@ select {
   /* Radius */
   --radius-brand: var(--radius-brand);
   --radius-brand-lg: var(--radius-brand-lg);
+  --radius-panel: var(--radius-panel);
+  --radius-card: var(--radius-card);
+  --radius-pill: var(--radius-pill);
 
   /* Shadows */
   --shadow-soft: var(--shadow-soft);
   --shadow-warm: var(--shadow-warm);
   --shadow-elevated: var(--shadow-elevated);
   --shadow-elev: var(--shadow-elev);
+  --shadow-card: var(--shadow-card);
+  --shadow-float: var(--shadow-float);
   --shadow-focus: var(--shadow-focus);
 
   /* Font - Inter primary, Apple system fallback */
@@ -1081,6 +1155,34 @@ button:disabled,
   opacity: 0.04;
 }
 
+/* ============================================================
+   画布底布（iOS 27 胶囊质感）
+   仪表盘的底色不是纯色：两团极淡的品牌色晕染 + 一层几乎看不见的
+   斜向细纹，让白色胶囊卡片看起来"浮"在纸上而不是贴在色块上。
+   全部是静态渐变/图案，没有动画与滤镜，成本接近于零；
+   对比度压得极低（正文与卡片不受影响），只为消除大面积死板的纯色。
+   ============================================================ */
+.canvas-base {
+  background-color: var(--color-canvas);
+  background-image:
+    radial-gradient(1100px 620px at 8% -6%, rgba(229, 106, 74, 0.10), transparent 62%),
+    radial-gradient(900px 560px at 96% 4%, rgba(120, 150, 220, 0.09), transparent 58%);
+}
+.dark .canvas-base {
+  background-image:
+    radial-gradient(1100px 620px at 8% -6%, rgba(229, 106, 74, 0.13), transparent 62%),
+    radial-gradient(900px 560px at 96% 4%, rgba(96, 130, 210, 0.12), transparent 58%);
+}
+/* Brutal 主题自带硬边纸感与网格点阵，不叠这层晕染 */
+.brutal .canvas-base {
+  background-image: none;
+}
+/* Glass 主题的彩色光斑在 body 上，画布必须完全透明，否则会把光斑盖住 */
+.theme-glass-light .canvas-base,
+.theme-glass-dark .canvas-base {
+  background-image: none;
+}
+
 /* Topology: router card pulse (no flying rings) + electric edge beam */
 @keyframes topology-router-pulse {
   0%, 100% {
@@ -1277,4 +1379,79 @@ button:disabled,
 }
 .theme-glass-dark .landing-grid {
   opacity: 0.12;
+}
+
+/* ============================================================
+   侧边栏面板几何
+   胶囊风格：悬浮大圆角面板（四边描边 + 落影 + 圆角）。
+   经典风格（html.capsule-off）：贴边整条，只留右侧分隔线。
+   移动端抽屉永远是贴边的（它盖在内容之上，不该浮着）。
+   ============================================================ */
+.sidebar-panel {
+  border: 1px solid var(--color-border-subtle);
+  border-radius: var(--radius-panel);
+  box-shadow: var(--shadow-float);
+}
+html.capsule-off .sidebar-panel {
+  border: none;
+  border-right: 1px solid var(--color-border-subtle);
+  border-radius: 0;
+  box-shadow: none;
+}
+@media (max-width: 1023px) {
+  .sidebar-panel {
+    border: none;
+    border-right: 1px solid var(--color-border-subtle);
+    border-radius: 0;
+    box-shadow: none;
+  }
+}
+
+/* ============================================================
+   经典风格回退（html.capsule-off）
+   「胶囊风格」是按参考图重做的视觉语言，属于审美偏好而非功能需求。
+   用户可以在「实验性」页把它关掉，这里把整套变量还原成改造前的取值，
+   于是整个仪表盘立刻回到旧样——只改一个根元素 class，不重渲染任何组件。
+   ============================================================ */
+html.capsule-off {
+  /* 圆角：还原改造前的 14px 卡片圆角 */
+  --radius-panel: 0px;
+  --radius-card: 14px;
+  --radius-pill: 8px;
+  --radius-nav: 8px;
+
+  /* 导航行：还原改造前的 rounded-lg + px-3 py-1 + 主色淡底 */
+  --nav-px: 12px;
+  --nav-py: 4px;
+  --nav-active-bg: color-mix(in oklab, var(--color-primary) 10%, transparent);
+  --nav-active-fg: var(--color-primary);
+  --nav-hover-bg: var(--color-surface-2);
+  --shadow-nav-active: none;
+
+  /* 卡片投影：还原改造前的 --shadow-soft */
+  --shadow-card: var(--shadow-soft);
+
+  /* 画布：还原成普通页面底色，不再有胶囊风格的晕染与独立画布色 */
+  --color-canvas: var(--color-bg);
+
+  /* 侧边栏贴边（无外沿留白），也去掉悬浮面板的落影 */
+  --sidebar-inset: 0px;
+  --shadow-float: none;
+
+  /* CLI 工具卡图标：还原成没有底座的裸图标 */
+  --tool-icon-size: 32px;
+  --tool-icon-radius: 0px;
+  --tool-icon-bg: transparent;
+  --tool-icon-img-size: 32px;
+  --tool-icon-img-radius: 8px;
+
+  /* 页标题图标：还原成裸图标 */
+  --title-icon-size: auto;
+  --title-icon-radius: 0px;
+  --title-icon-bg: transparent;
+}
+
+/* 经典风格下侧边栏不再需要圆角与落影（贴边整条），且恢复右侧分隔线 */
+html.capsule-off .canvas-base {
+  background-image: none;
 }

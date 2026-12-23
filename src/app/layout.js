@@ -70,6 +70,21 @@ if(m)m.setAttribute('content',TC[e]||(isDark?'#0a0a0a':'#FDFAF6'));
             __html: `if(document.fonts&&document.fonts.ready){document.fonts.ready.then(function(){document.documentElement.classList.add('fonts-loaded')})}else{document.documentElement.classList.add('fonts-loaded')}`,
           }}
         />
+        {/* Pre-paint capsule-style switch (same pattern as the theme bootstrap
+            above): the user can turn the floating-capsule layout off from the
+            Experimental page, and that choice is a per-browser display
+            preference, so it lives in localStorage. Reading it before the
+            first paint avoids a flash of the wrong layout. Storage shape =
+            zustand persist ({"state":{"capsule":true}}); a missing/garbled
+            value falls back to "capsule on". */}
+        <script
+          dangerouslySetInnerHTML={{
+            __html: `(function(){try{var raw=null;try{raw=localStorage.getItem('capsuleUi')}catch(e){}
+var on=true;if(raw){try{var j=JSON.parse(raw);if(j&&j.state&&typeof j.state.capsule==='boolean')on=j.state.capsule}catch(e){on=true}}
+if(!on)document.documentElement.classList.add('capsule-off');
+}catch(e){}})();`,
+          }}
+        />
       </head>
       <body className={`${inter.variable} font-sans antialiased`}>
         <ThemeProvider>

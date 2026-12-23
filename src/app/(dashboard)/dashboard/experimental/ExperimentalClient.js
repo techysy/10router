@@ -3,18 +3,23 @@
 import { useState, useEffect } from "react";
 import { Card, Toggle } from "@/shared/components";
 import { onLocaleChange, translate } from "@/i18n/runtime";
+import useCapsuleStore from "@/store/capsuleStore";
 import SecurityCard from "./SecurityCard";
 
 // One automation = one card. Keeps the Experimental page's check-in/claim
 // section scannable as the number of provider lines grows (the grid reflows
 // 1 → 2 → 3 columns as the page widens).
+//
+// The card is a rounded tile in the same family as the rest of the app: the
+// radius / border / shadow come from the shared capsule tokens, so this page
+// reads as part of the same surface language as the CLI tool cards.
 function ToggleCard({ title, desc, checked, onToggle }) {
   return (
     <div
-      className={`flex flex-col gap-2 rounded-xl border p-3 transition-colors ${
+      className={`flex flex-col gap-2 rounded-[var(--radius-card)] border p-4 transition-colors ${
         checked
           ? "border-primary/40 bg-primary/5"
-          : "border-border/60 bg-bg-alt/50"
+          : "border-border-subtle bg-surface"
       }`}
     >
       <div className="flex items-start justify-between gap-2">
@@ -38,7 +43,7 @@ function GroupHeader({ icon, tone, title, subtitle, summary }) {
     <div className="mb-4">
       <div className="flex items-center gap-3">
         <div
-          className={`size-10 rounded-lg flex items-center justify-center shrink-0 ${tones[tone]}`}
+          className={`size-11 rounded-[14px] flex items-center justify-center shrink-0 ${tones[tone]}`}
         >
           <span className="material-symbols-outlined text-[20px]">{icon}</span>
         </div>
@@ -82,7 +87,7 @@ function Chip({ children, tone = "default" }) {
   };
   return (
     <span
-      className={`text-[10px] uppercase tracking-wide rounded px-1.5 py-0.5 border ${tones[tone]}`}
+      className={`text-[10px] uppercase tracking-wide rounded-full px-2 py-0.5 border ${tones[tone]}`}
     >
       {children}
     </span>
@@ -107,6 +112,11 @@ export default function ExperimentalClient() {
   // "{on} of {total} enabled" summary is computed here — without a re-render
   // it would keep the old language's numbers and wording.
   const [, setLocaleTick] = useState(0);
+
+  // 胶囊风格开关（显示偏好，存浏览器本地，不走服务端 settings）。
+  // 关闭即整站回到改造前的经典风格。
+  const capsule = useCapsuleStore((s) => s.capsule);
+  const setCapsule = useCapsuleStore((s) => s.setCapsule);
 
   useEffect(() => {
     fetch("/api/settings")
@@ -444,6 +454,24 @@ export default function ExperimentalClient() {
               <span className="material-symbols-outlined text-[14px]">tune</span>
               {translate("Quota card display preferences have moved to the Quota Tracker toolbar.")}
             </p>
+
+            {/* 胶囊风格回退 —— 纯显示偏好，存浏览器本地（不是服务端设置）。
+                放在这一组是因为它同样是"与每日签到无关的独立开关"。 */}
+            <div className="flex items-start sm:items-center justify-between gap-4">
+              <div className="flex-1 min-w-0">
+                <p className="font-medium text-sm sm:text-base flex items-center gap-2">
+                  {translate("Capsule-style dashboard")}
+                  <Chip tone="cyan">{translate("Appearance")}</Chip>
+                </p>
+                <p className="text-xs sm:text-sm text-text-muted">
+                  {translate("Use the floating capsule layout — rounded floating sidebar, pill-shaped navigation, soft canvas. Turn this off to go back to the classic layout.")}
+                </p>
+              </div>
+              <Toggle
+                checked={capsule}
+                onChange={() => setCapsule(!capsule)}
+              />
+            </div>
           </div>
         </Card>
 

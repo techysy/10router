@@ -27,7 +27,13 @@ export default function Card({
       className={cn(
         "bg-surface border border-border-subtle",
         "theme-card",
-        elev ? "rounded-[14px] shadow-[var(--shadow-elev)]" : "rounded-[14px] shadow-[var(--shadow-soft)]",
+        // Radius / stroke / shadow come from the shared capsule tokens so every
+        // card in the app reads as one family. `--radius-card` is a plain CSS
+        // var (not a Tailwind radius utility) so the brutal theme can still
+        // override it to a hard 8px cut.
+        elev
+          ? "rounded-[var(--radius-card)] shadow-[var(--shadow-elev)]"
+          : "rounded-[var(--radius-card)] shadow-[var(--shadow-card)]",
         hover && "hover:shadow-[var(--shadow-warm)] hover:border-brand-500/30 transition-all cursor-pointer",
         paddings[padding],
         className
@@ -63,7 +69,7 @@ Card.Section = function CardSection({ children, className, ...props }) {
   return (
     <div
       className={cn(
-        "p-4 rounded-[10px]",
+        "p-4 rounded-[14px]",
         "bg-bg border border-border-subtle",
         className
       )}
@@ -73,6 +79,7 @@ Card.Section = function CardSection({ children, className, ...props }) {
     </div>
   );
 };
+
 
 Card.Row = function CardRow({ children, className, ...props }) {
   return (
