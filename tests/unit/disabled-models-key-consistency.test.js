@@ -121,6 +121,32 @@ describe("disabled models — one canonical key per provider", () => {
     expect((await repo.getDisabledModels())["my-custom-node"]).toBeUndefined();
   });
 
+  it("自定义兼容节点的 prefix 与节点 ID 共用同一行禁用记录", async () => {
+    // 供应商管理按节点 ID 写入，模型目录/可达性页按 prefix 展示模型。
+    await db.createProviderNode({
+      id: "node-custom-1",
+      type: "openai-compatible",
+      name: "My Compatible Node",
+      prefix: "myprefix",
+      apiType: "openai",
+      baseUrl: "http://127.0.0.1:9999",
+    });
+
+    // 可达性页用 prefix 禁用。
+    await repo.disableModels("myprefix", ["m-1"]);
+    // 供应商管理用节点 ID 读，必须看到同一条记录。
+    expect(await repo.getDisabledByProvider("node-custom-1")).toEqual(["m-1"]);
+    expect(await repo.getDisabledByProvider("myprefix")).toEqual(["m-1"]);
+    // 存储收敛到节点 ID 一行，不再出现 prefix 与 ID 两套账。
+    const kv = await getAdapter();
+    const rows = kv.all(`SELECT key FROM kv WHERE scope = ?`, ["disabledModels"]).map((row) => row.key);
+    expect(rows.filter((key) => key === "node-custom-1" || key === "myprefix")).toEqual(["node-custom-1"]);
+
+    // 反向：供应商管理按 prefix 启用，节点 ID 也立即同步。
+    await repo.enableModels("myprefix", ["m-1"]);
+    expect(await repo.getDisabledByProvider("node-custom-1")).toEqual([]);
+  });
+
   it("enable-all clears every row the provider has, under any name", async () => {
     await repo.disableModels(MIXED, ["a-1"]);
     const kv = await getAdapter();

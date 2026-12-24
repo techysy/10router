@@ -97,8 +97,13 @@ describe("combo fallback on a local model_config failure", () => {
     });
 
     expect(handleSingleModel).toHaveBeenCalledTimes(2);
-    expect(result.status).toBe(400);
+    // P1-7: all members failed, so the combo returns one retryable envelope
+    // instead of letting the last member's 400 define the public status.
+    expect(result.status).toBe(503);
+    expect(Number(result.headers.get("retry-after"))).toBeGreaterThan(0);
     const body = await result.json();
+    expect(body.error.code).toBe("combo_unavailable");
+    expect(body.error.message).toContain("All combo models failed (2 attempts)");
     expect(body.error.message).toContain("qmodel_latest");
   });
 });
@@ -149,7 +154,10 @@ describe("qwenwork catalog cache — degraded passes", () => {
     const r = await resolveQwenWorkModels(CREDENTIAL, { forceRefresh: true });
     expect(r.degraded).toBe(true);
     expect(r.models.map((m) => m.id)).toEqual(["qwork-auto", "qwork-advanced", "qwork-ultimate"]);
-    const life = r.expiresAt - Date.now();
+    // 在 resolve 之后立即取 Date.now()，与内部算 expiresAt 的时间戳几乎在同一 tick，
+    // 避免异步流程让差值跨过 5min 边界；同时上限 5min 本身允许内部耗时吃掉几毫秒。
+    const now = Date.now();
+    const life = r.expiresAt - now;
     // 5 minutes, not the full hour — long enough to keep a hot retry cheap, short
     // enough that a credential revived upstream (or a re-auth) is picked up soon.
     expect(life).toBeGreaterThan(0);
@@ -179,6 +187,7 @@ describe("qwenwork catalog cache — degraded passes", () => {
     });
     const r = await resolveQwenWorkModels(CREDENTIAL, { forceRefresh: true });
     expect(r.degraded).toBe(false);
+    // 在 resolve 之后立即取 Date.now()，内部 expiresAt 是 1h 缓存，差值应远大于 5min 阈值。
     expect(r.expiresAt - Date.now()).toBeGreaterThan(5 * 60 * 1000);
   });
 
