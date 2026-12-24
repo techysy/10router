@@ -11,6 +11,7 @@ import { getSettings } from "@/lib/localDb";
 import { getModelInfo } from "../services/model.js";
 import { handleVideoProxyCore, getVideoConfig, sanitizeSecrets } from "open-sse/handlers/videoCore.js";
 import { errorResponse, unavailableResponse } from "open-sse/utils/error.js";
+import { withErrorRedaction } from "../services/errorRedaction.js";
 import { HTTP_STATUS } from "open-sse/config/runtimeConfig.js";
 import { checkAndRefreshToken, persistRefreshedCredentials, markConnectionNeedsReauth } from "../services/tokenRefresh.js";
 import * as log from "../utils/logger.js";
@@ -98,7 +99,9 @@ function withConnectionHeader(response, connectionId) {
 /**
  * POST /v1/videos/{generations|edits|extensions} — async job creation proxy.
  */
-export async function handleVideoCreate(request, action) {
+export const handleVideoCreate = withErrorRedaction(handleVideoCreateImpl);
+
+async function handleVideoCreateImpl(request, action) {
   const authError = await requireValidApiKey(request);
   if (authError) return authError;
 
@@ -191,7 +194,9 @@ export async function handleVideoCreate(request, action) {
  * Jobs are account-bound upstream, so no cross-account rotation here: the
  * caller pins the creating account via `x-connection-id` (returned on create).
  */
-export async function handleVideoGet(request, requestId) {
+export const handleVideoGet = withErrorRedaction(handleVideoGetImpl);
+
+async function handleVideoGetImpl(request, requestId) {
   const authError = await requireValidApiKey(request);
   if (authError) return authError;
 

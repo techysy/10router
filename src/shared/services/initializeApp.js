@@ -131,6 +131,11 @@ async function runHeavyStartup() {
       .catch((e) => console.log("[AutoPing] scheduler start failed:", e.message));
   }
 
+  // 自动优化器调度始终可启动；启动时的过期恢复 Promise 一并等待，避免首个请求撞上已到期规则。
+  import("@/sse/services/optimizerScheduler.js")
+    .then(({ startOptimizerScheduler }) => startOptimizerScheduler()?.startupExpiry)
+    .catch((e) => console.log("[Optimizer] scheduler start failed:", e.message));
+
   // Proactive OAuth token refresh (e.g. grok-cli ~6h TTL). Module is idempotent
   // and also started from custom-server.js when that entry is used.
   import("@/sse/services/backgroundTokenRefresh.js")

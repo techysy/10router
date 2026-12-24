@@ -12,6 +12,7 @@ import { getSettings } from "@/lib/localDb";
 import { getModelInfo } from "../services/model.js";
 import { handleEmbeddingsCore } from "open-sse/handlers/embeddingsCore.js";
 import { errorResponse, unavailableResponse } from "open-sse/utils/error.js";
+import { withErrorRedaction } from "../services/errorRedaction.js";
 import { HTTP_STATUS } from "open-sse/config/runtimeConfig.js";
 import * as log from "../utils/logger.js";
 import { checkAndRefreshToken, persistRefreshedCredentials, markConnectionNeedsReauth } from "../services/tokenRefresh.js";
@@ -32,7 +33,7 @@ function exactEmbeddingUsage(raw) {
  *
  * @param {Request} request
  */
-export async function handleEmbeddings(request) {
+async function handleEmbeddingsImpl(request) {
   const requestStartTime = Date.now();
   let body;
   try {
@@ -181,3 +182,5 @@ export async function handleEmbeddings(request) {
     return result.response;
   }
 }
+
+export const handleEmbeddings = withErrorRedaction(handleEmbeddingsImpl);

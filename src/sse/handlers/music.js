@@ -6,6 +6,7 @@ import { getModelsByProviderId, getModelKind } from "@/shared/constants/models";
 import { resolveConnectionProxyConfig } from "@/lib/network/connectionProxy";
 import { proxyAwareFetch } from "open-sse/utils/proxyFetch.js";
 import { errorResponse } from "open-sse/utils/error.js";
+import { withErrorRedaction } from "../services/errorRedaction.js";
 import { HTTP_STATUS } from "open-sse/config/runtimeConfig.js";
 import REGISTRY from "open-sse/providers/registry/index.js";
 import { handleChat } from "./chat.js";
@@ -121,7 +122,9 @@ function musicConfigFor(provider) {
   return cfg && cfg.mode ? cfg : null;
 }
 
-export async function handleMusic(request) {
+export const handleMusic = withErrorRedaction(handleMusicImpl);
+
+async function handleMusicImpl(request) {
   let body;
   try {
     body = await request.json();
