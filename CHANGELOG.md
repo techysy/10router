@@ -4,6 +4,10 @@
 
 ## Unreleased（随下一版本发布）
 
+- **商汤小浣熊 live 模型目录与风控自动恢复（#226，感谢 @sansenjian）**：
+  - 新增 `open-sse/services/xiaohuanxiongModels.js`：使用连接 IAM Bearer 令牌与官方指纹请求头拉取 `model_catalog`（单凭据 1 小时缓存、并发合并、失败自动回落静态表），并在 `/api/providers/[id]/models`、`/v1/models` 与组合选择器中透出上下文/输出上限、标签、倍率与能力；供应商页支持「获取小浣熊模型」导入（修复导入循环对比静态表以兼容裸 id 供应商）。
+  - 小浣熊 `429 / 200109` 风控升级为整账号级锁定（`accountScope: true, riskControl: true`、`modelLock___all` 锁定 30 分钟），新增后台恢复调度器 `src/sse/services/riskControlRecovery.js` 每 30 分钟发一次极小指纹探测，仅在确认非风控应答后才放回轮换；解冲突时完整保留 `main` 的 CodeBuddy `11140` `excludeText` 与 `findResetClock` 逻辑。
+
 - **新增供应商：Hopscotch（OpenAI 兼容推理路由，#225，感谢 @robpalumbowow）**：`open-sse/providers/registry/hopscotch.js` 接入 `https://api.hopscotchlabs.ai/v1`（Bearer 鉴权、`DefaultExecutor`、带 key 校验 `GET /v1/models`、`public/providers/hopscotch.png` 图标），静态锚定 3 款模型（`z-ai/glm-5.3`、`z-ai/glm-5.3-flash`、`google-aistudio/gemini-4-neon`）并接入 live 模型目录拉取。同步更新三条注册表基线（148 providers / 333 tokens）与 `golden-url-header` 快照。
 
 - **实验性页顶部新增「今日签到状态」仪表盘（2026-12-23）**：在「实验性」页（`/dashboard/experimental`）顶部紧贴 11 张签到开关上方新增统一状态总览卡，方便同屏查看状态、排查异常与一键补签（不新增侧边栏入口）。

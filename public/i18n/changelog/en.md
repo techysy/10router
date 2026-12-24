@@ -6,6 +6,8 @@ User-facing highlights per release. See [CHANGELOG.md](https://github.com/techys
 
 ### ✨ New
 
+- **Xiaohuanxiong live model catalog discovery and risk-control recovery (#226, thanks @sansenjian)**: fetches the live `model_catalog` with context/output limits, multipliers, tags and capabilities (falling back to the static roster on failure) and adds one-click import on the provider page; `429 / 200109` risk-control responses now lock the entire account for 30 minutes and run a lightweight background probe every 30 minutes before returning the account to rotation.
+
 - **New provider: Hopscotch (#225, thanks @robpalumbowow)**: added Hopscotch (`https://api.hopscotchlabs.ai/v1`), an OpenAI-compatible API-key router, with 3 anchored models (`z-ai/glm-5.3`, `z-ai/glm-5.3-flash`, `google-aistudio/gemini-4-neon`) and live model-catalog fetching.
 
 - **Check-in status dashboard at the top of the Experimental page**: sits right above the 11 check-in toggles so you can inspect status, spot issues, and retry without leaving the page. Shows today's KPI counts (checked in + credits, already done, pending, need CAPTCHA, failed, auth cooling), clearly badges manually disabled connections that still check in, lets you filter and expand per-account details, and adds one-click "Run pending" plus per-provider retry (with a direct link to the provider page for Xiaohuanxiong slider verification).
