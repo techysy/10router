@@ -10,38 +10,35 @@ import ThemePickerPanel from "./ThemePicker";
 // 锚定在本按钮下沿的主题面板（右上角交互区，见 ThemePicker.js）。
 // MODE_META 是全部主题的 UI 元数据单一来源 —— 新增主题在这里加一次，
 // 设置页的主题行共用。自定义 SVG 图标的 key 必须经 ThemeModeIcon 渲染。
-const DRACULA_MOON_ICON = "dracula_moon";
+const DRACULA_BAT_ICON = "dracula_bat";
 
-// 正朝向新月（开口朝右上，对齐标准 dark_mode）+ 两颗精致星点，线条风格
-// 参考 Sidebar.js 的 FeishuIcon / QuotaPackBar.js 的 CreditIcon，与 22px
-// Material Symbols Outlined 视觉对齐。
-function DraculaMoonIcon({ className }) {
+// 经典展翅蝙蝠线框轮廓（双耳、高翼肩、三段弧形翼膜与尖尾），避开与
+// dark_mode 月亮图标的语义混淆。线条风格参考 Sidebar.js 的 FeishuIcon /
+// QuotaPackBar.js 的 CreditIcon，与 22px Material Symbols Outlined 对齐。
+function DraculaBatIcon({ className }) {
   return (
     <svg
       viewBox="0 0 24 24"
       fill="none"
       stroke="currentColor"
-      strokeWidth="1.75"
+      strokeWidth="1.65"
       strokeLinecap="round"
       strokeLinejoin="round"
       className={className}
       aria-hidden="true"
     >
-      <path d="M20.2 13.8A8.5 8.5 0 1 1 10.2 3.8a6.4 6.4 0 0 0 10 10z" />
-      <path d="M17.5 3.4v4" />
-      <path d="M15.5 5.4h4" />
-      <circle cx="20.3" cy="9.4" r="0.85" fill="currentColor" stroke="none" />
+      <path d="M12 18.5L10.3 15.2c-1.5-.3-2.8.2-3.8 1.5-.2-2-1.2-3.2-3.1-3.4-.3-1.9-1-3.4-2.2-4.6 3.1-1.6 5.9-1.5 8.1.3l.3-2.9L11.2 8.2h1.6l1.6-2.1.3 2.9c2.2-1.8 5-1.9 8.1-.3-1.2 1.2-1.9 2.7-2.2 4.6-1.9.2-2.9 1.4-3.1 3.4-1-1.3-2.3-1.8-3.8-1.5L12 18.5z" />
     </svg>
   );
 }
 
-DraculaMoonIcon.propTypes = {
+DraculaBatIcon.propTypes = {
   className: (props, propName) => (props[propName] === undefined || typeof props[propName] === "string" ? null : new Error("className must be a string")),
 };
 
 export function ThemeModeIcon({ icon, className }) {
-  if (icon === DRACULA_MOON_ICON) {
-    return <DraculaMoonIcon className={cn("inline-block size-[1em] shrink-0", className)} />;
+  if (icon === DRACULA_BAT_ICON) {
+    return <DraculaBatIcon className={cn("inline-block size-[1em] shrink-0", className)} />;
   }
   return (
     <span className={cn("material-symbols-outlined", className)}>
@@ -62,7 +59,7 @@ export const MODE_META = {
   brutal:      { icon: "palette",    label: "Theme: brutal" },
   gruvbox:     { icon: "forest",     label: "Theme: gruvbox" },
   nord:        { icon: "ac_unit",    label: "Theme: nord" },
-  dracula:     { icon: DRACULA_MOON_ICON, label: "Theme: dracula" },
+  dracula:     { icon: DRACULA_BAT_ICON, label: "Theme: dracula" },
   "glass-light": { icon: "blur_on",  label: "Theme: glass light" },
   "glass-dark":  { icon: "blur_on",  label: "Theme: glass dark" },
 };

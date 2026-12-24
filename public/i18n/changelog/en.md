@@ -46,7 +46,7 @@ User-facing highlights per release. See [CHANGELOG.md](https://github.com/techys
 
 ### 🎨 UI
 
-- **Replaced the Dracula theme icon with a custom crescent-and-stars outline SVG**: swaps out the left-facing `nightlight` glyph for a right-facing crescent moon with two subtle stars matching the header icon stroke weight, across both the theme toggle button and the Profile theme selector.
+- **Replaced the Dracula theme icon with a custom bat outline SVG**: swaps out the moon glyph (previously `nightlight`, easily confused with standard dark mode) for a classic spread-wing bat outline matching the header icon stroke weight, across both the theme toggle button and the Profile theme selector.
 
 - **Removed outdated NEW badges from Media Providers in the sidebar**: dropped the `NEW` badge from Music, System One, and Rerank; the parent Media Providers `NEW` badge now hides automatically as well.
 
