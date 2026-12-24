@@ -4,7 +4,7 @@
 
 ## Unreleased（随下一版本发布）
 
-- **实验性页合并「今日签到状态」与「每日签到 / 领积分」卡片（2026-12-24）**：移除 `ExperimentalClient.js` 下方重复的 11 张 `ToggleCard` 大卡片，合并进顶部统一的 `CheckinStatusCard`（标题「今日签到状态 / 每日签到」）。卡片默认展开（`detailsOpen` 默认 `true`，可手动收起/展开），保留「每日签到」（8 项）与「自动发放」（3 项）两个子组及 `显示空项 / 隐藏空项` 切换、已开启汇总 `{on} of {total} enabled`；每个自动签到项原只读 `Auto ON / Auto OFF` 徽章改为可点击胶囊开关按钮（带 `aria-pressed`、`aria-busy`、防连点 `togglingKey` 禁用/加载态、tooltip 与 `PATCH /api/settings` 同步回调）。精简模式卡面仅保留标题、计数、可点击自动开关、单项补签与展开按钮，长描述文案改为 hover `title` 提示并在展开区顶部展示（无账号时亦可展开查看说明）。`standalone` 的 `codeBuddyCompensation` 仅在开启或有记录时于「活动奖励」子组以只读状态徽章展示，避免与下方「独立开关」双控混淆；「独立开关」、外观与安全卡片原样保留。同步补齐 `zh-CN` / `zh-TW` 词条并更新相关源码契约单测。
+- **实验性页合并「今日签到状态」与「每日签到 / 领积分」卡片（2026-12-24）**：移除 `ExperimentalClient.js` 下方重复的 11 张 `ToggleCard` 大卡片，合并进顶部统一的 `CheckinStatusCard`（标题「今日签到状态 / 每日签到」）。卡片默认展开（`detailsOpen` 默认 `true`，可手动收起/展开），保留「每日签到」（8 项）与「自动发放」（3 项）两个子组及 `显示空项 / 隐藏空项` 切换、已开启汇总 `{on} of {total} enabled`；每个自动签到项原只读 `Auto ON / Auto OFF` 徽章改为可点击胶囊开关按钮（带 `aria-pressed`、`aria-busy`、防连点 `togglingKey` 禁用/加载态、tooltip 与 `PATCH /api/settings` 同步回调）。精简模式卡面仅保留标题、计数、可点击自动开关、单项补签与展开按钮，各渠道卡片默认全部收起（含待处理/失败项，点击右上角箭头按需展开），长描述文案改为 hover `title` 提示并在展开区顶部展示（无账号时亦可展开查看说明）。`standalone` 的 `codeBuddyCompensation` 仅在开启或有记录时于「活动奖励」子组以只读状态徽章展示，避免与下方「独立开关」双控混淆；「独立开关」、外观与安全卡片原样保留。同步补齐 `zh-CN` / `zh-TW` 词条并更新相关源码契约单测。
 
 - **CodeBuddy 国际版补充 `Kimi-K3.2-Flash` 3 天限免窗口（2026-12-24）**：按国际版客户端截图（礼物图标 `0.00x`）及多源公开报道（findgoodai / toolai / AI Promo Now）交叉证实的 WorkBuddy International 活动期（`2026-12-23`–`2026-12-26`），为 `codebuddy-intl` 的 `kimi-k3.2-flash` 保留原价 `0.10x` 并挂 `promoFreeUntil: "2026-12-27T00:00:00+08:00"`（到期自动回落）；CN 侧截图仍为 `0.10x` 无限免，保持不动。⚠️ 未能直接访问 WorkBuddy X 一手原帖核实精确截止小时/时区，按仓库既有约定取次日零点。
 

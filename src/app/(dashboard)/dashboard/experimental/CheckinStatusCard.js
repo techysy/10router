@@ -364,10 +364,9 @@ export default function CheckinStatusCard({ settingsVersion, onSettingChange }) 
     },
   ].filter((g) => g.items.length > 0);
 
-  const isExpanded = (item) => {
-    if (expanded[item.key] !== undefined) return expanded[item.key];
-    return itemHasAttention(item);
-  };
+  // Keep every provider card collapsed by default (even when it has attention items)
+  // so the merged grid stays compact and uniform until the user opens a tile.
+  const isExpanded = (item) => expanded[item.key] === true;
 
   const toggleExpand = (key, current) => {
     setExpanded((prev) => ({ ...prev, [key]: !current }));

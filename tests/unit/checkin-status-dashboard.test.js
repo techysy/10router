@@ -220,6 +220,11 @@ describe("Experimental page check-in status dashboard contract", () => {
     expect(CARD).toContain("title={desc || undefined}");
     expect(CARD).toContain('translate("No accounts tracked yet")');
     expect(CARD).toContain('const canExpand = Boolean(desc) || item.accounts.length > 0;');
+    // Every provider card defaults to collapsed even when it has attention rows.
+    expect(CARD).toContain("const isExpanded = (item) => expanded[item.key] === true;");
+    expect(CARD).not.toMatch(/const isExpanded = \(item\) => \{[\s\S]{0,120}return itemHasAttention\(item\);/);
+    expect(CARD).toContain("aria-expanded={open}");
+    expect(CARD).toContain('{open ? "expand_less" : "expand_more"}');
     // Standalone branch renders a read-only span, never a second toggle button.
     const standaloneBranch = CARD.slice(
       CARD.indexOf("isStandalone ? ("),
