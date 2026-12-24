@@ -1262,6 +1262,7 @@
   "登录（槽 {n}）· 独立持久会话分区": "登入（槽 {n}）· 獨立持久工作階段分區",
   "空槽": "空槽",
   "Fetch CrowLLM Models": "取得 CrowLLM 模型",
+  "Fetch Xiaohuanxiong Models": "取得小浣熊模型",
   "Upstream no longer lists": "上游清單已不含",
   "models — auto-disabled (re-enable from the list if they return)": "個模型——已自動停用（若上游恢復可從清單重新啟用）",
   "Failed to disable models": "停用模型失敗",

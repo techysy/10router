@@ -355,7 +355,7 @@ export async function updateProviderConnection(id, data) {
       const shouldReset = merged.resetErrorState === true;
       delete merged.resetErrorState;
       if (shouldReset) {
-        const reset = { lastError: null, lastErrorAt: null, errorCode: null, testStatus: null, needsReauthUntil: null };
+        const reset = { lastError: null, lastErrorAt: null, errorCode: null, testStatus: null, needsReauthUntil: null, riskControlNextProbeAt: null, riskControlFlaggedAt: null, riskControlLastProbeAt: null, riskControlLastProbeError: null };
         for (const f of Object.keys(reset)) {
           if (data[f] !== undefined) delete reset[f];
         }

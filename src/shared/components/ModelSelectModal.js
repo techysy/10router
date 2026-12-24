@@ -36,7 +36,7 @@ const NO_AUTH_PROVIDER_IDS = Object.keys(FREE_PROVIDERS).filter(
 // 组合选择器会远落后于详情页的 live 目录，2026-11-23 用户报；PhanthyCode
 // 的账号目录逐行带积分价，倍率徽章要跟官网「倍率」列同口径）。静态
 // 目录只作拉取失败/为空时的兜底 —— 不同账号可能拿到不同的模型清单。
-const LIVE_CATALOG_PROVIDERS = ["cursor", "zed", "qwenwork", "qwenwork-cn", "phanthycode"];
+const LIVE_CATALOG_PROVIDERS = ["cursor", "zed", "qwenwork", "qwenwork-cn", "phanthycode", "xiaohuanxiong"];
 
 // 上游促销徽章文案（「限免」/「会员限免」/「首发上线」/「限时1折」），按当前
 // 语言取。详情页 ModelRow 走同一个 promotionBadgeNote，两处口径必须一致：

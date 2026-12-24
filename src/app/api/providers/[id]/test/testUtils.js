@@ -29,7 +29,7 @@ import { fetchMeooPoints, resolveMeooProjectAk, getMeooControlKey } from "open-s
 import { autoclawPost, autoclawRegionFor, autoclawRegionConfig, isAutoclawDeadLogin } from "open-sse/shared/autoclaw/client.js";
 import { AUTOCLAW_PATHS } from "open-sse/shared/autoclaw/constants.js";
 import { QODER_USERINFO_URL, QODER_CN_USERINFO_URL } from "open-sse/shared/qoder/constants.js";
-import { MODEL_LOCK_PREFIX } from "open-sse/services/accountFallback.js";
+import { MODEL_LOCK_PREFIX, RISK_CONTROL_CLEAR_FIELDS } from "open-sse/services/accountFallback.js";
 import {
   refreshProviderCredentials,
   shouldRefreshCredentials,
@@ -2167,6 +2167,7 @@ export async function testSingleConnection(id, options = {}) {
       rateLimitedUntil: null,
       errorCode: null,
       ...clearModelLockFields(connection),
+      ...RISK_CONTROL_CLEAR_FIELDS,
     });
   }
 

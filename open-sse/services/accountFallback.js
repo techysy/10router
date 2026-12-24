@@ -191,6 +191,9 @@ export function isCodeBuddy11128(status, errorText) {
  *   `channelScope: true` means the error describes the CHANNEL, not this account —
  *   the caller must NOT walk to sibling accounts (that burst is itself what the
  *   upstream policy reacts to); it should cool the whole provider down instead.
+ *   `accountScope: true` means the failure blocks every model on the account.
+ *   `riskControl: true` means an account risk-control lock: the account is parked
+ *   for a long cooldown and the background probe owns the single recovery test.
  */
 export function checkFallbackError(status, errorText, backoffLevel = 0, provider = null) {
   const lowerError = errorText
@@ -202,22 +205,24 @@ export function checkFallbackError(status, errorText, backoffLevel = 0, provider
     // Text-based rule: match substring in error message
     if (rule.text && lowerError && lowerError.includes(rule.text)) {
       if (rule.excludeText && lowerError.includes(rule.excludeText)) continue;
+      const flags = { channelScope: !!rule.channelScope, accountScope: !!rule.accountScope, riskControl: !!rule.riskControl };
       if (rule.backoff) {
         const newLevel = Math.min(backoffLevel + 1, BACKOFF_CONFIG.maxLevel);
-        return { shouldFallback: true, cooldownMs: backoffCooldown(lowerError, backoffLevel), newBackoffLevel: newLevel, channelScope: !!rule.channelScope };
+        return { shouldFallback: true, cooldownMs: backoffCooldown(lowerError, backoffLevel), newBackoffLevel: newLevel, ...flags };
       }
-      return { shouldFallback: true, cooldownMs: rule.cooldownMs, channelScope: !!rule.channelScope };
+      return { shouldFallback: true, cooldownMs: rule.cooldownMs, ...flags };
     }
 
     // Status-based rule: match HTTP status code
     if (rule.status && rule.status === status) {
+      const flags = { channelScope: !!rule.channelScope, accountScope: !!rule.accountScope, riskControl: !!rule.riskControl };
       if (rule.backoff) {
         const newLevel = Math.min(backoffLevel + 1, BACKOFF_CONFIG.maxLevel);
         // Respect an explicit "请约 N 秒后重试" in the body — plain exponential
         // backoff starting at 2s re-hits an upstream that asked for 23s.
-        return { shouldFallback: true, cooldownMs: backoffCooldown(lowerError, backoffLevel), newBackoffLevel: newLevel, channelScope: !!rule.channelScope };
+        return { shouldFallback: true, cooldownMs: backoffCooldown(lowerError, backoffLevel), newBackoffLevel: newLevel, ...flags };
       }
-      return { shouldFallback: true, cooldownMs: rule.cooldownMs, channelScope: !!rule.channelScope };
+      return { shouldFallback: true, cooldownMs: rule.cooldownMs, ...flags };
     }
   }
 
@@ -376,6 +381,30 @@ export function buildClearModelLocksUpdate(connection) {
     if (key.startsWith(MODEL_LOCK_PREFIX)) cleared[key] = null;
   }
   return cleared;
+}
+
+// ─── Risk-control recovery metadata ──────────────────────────────────────────
+// Stored on the connection alongside the account-wide lock so the background
+// recovery probe can tell when its next single check is due and keep diagnostics.
+export const RISK_CONTROL_NEXT_PROBE_FIELD = "riskControlNextProbeAt";
+export const RISK_CONTROL_FLAGGED_AT_FIELD = "riskControlFlaggedAt";
+export const RISK_CONTROL_LAST_PROBE_AT_FIELD = "riskControlLastProbeAt";
+export const RISK_CONTROL_LAST_PROBE_ERROR_FIELD = "riskControlLastProbeError";
+
+export const RISK_CONTROL_CLEAR_FIELDS = {
+  [RISK_CONTROL_NEXT_PROBE_FIELD]: null,
+  [RISK_CONTROL_FLAGGED_AT_FIELD]: null,
+  [RISK_CONTROL_LAST_PROBE_AT_FIELD]: null,
+  [RISK_CONTROL_LAST_PROBE_ERROR_FIELD]: null,
+};
+
+/** Whether a connection is parked by the risk-control recovery scheduler. */
+export function isRiskControlLocked(connection) {
+  if (!connection) return false;
+  return Boolean(
+    connection[RISK_CONTROL_NEXT_PROBE_FIELD]
+    || connection[RISK_CONTROL_FLAGGED_AT_FIELD]
+  );
 }
 
 // ─── Needs re-auth (dead refresh token) ───────────────────────────────────────
