@@ -4,6 +4,8 @@
 
 ## Unreleased（随下一版本发布）
 
+- **Dracula 主题切换图标改用自绘正朝向线框月亮 + 星点 SVG（2026-12-24）**：Material Symbols 的 `nightlight` 开口朝左，视觉上像反过来的月亮。在 `src/shared/components/ThemeToggle.js` 新增 `DraculaMoonIcon`（24×24 `viewBox`、`fill="none"`、`stroke="currentColor"`、`strokeWidth="1.75"`、圆角线帽/连接，开口朝右上对齐 `dark_mode` 并配两颗小星点）与统一渲染入口 `ThemeModeIcon`（`size-[1em]` 跟随字号缩放），`MODE_META.dracula.icon` 切至 `dracula_moon`；同步更新 `src/app/(dashboard)/dashboard/profile/page.js` 主题行渲染，保留 `card` 变体悬停微旋转（`group-hover:rotate-12`）、`data-theme-mode` 与 `aria-label` 等既有属性不变。
+
 - **侧边栏「媒体提供商」清理过时 NEW 标签（2026-12-24）**：移除 `src/shared/constants/providers.js` 中 `music`、`systemone`、`rerank` 三项的 `isNew: true`；`Sidebar.js` 中父级「媒体提供商」的 `NEW` 角标因 `.some(...)` 为空自动收起，保留原有标记机制供后续新分类复用。
 
 - **商汤小浣熊 live 模型目录与风控自动恢复（#226，感谢 @sansenjian）**：

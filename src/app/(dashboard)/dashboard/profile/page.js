@@ -16,7 +16,7 @@ import { copyTextToClipboard } from "@/shared/utils/clipboard";
 import { translate } from "@/i18n/runtime";
 import { RoutingStrategySelect } from "@/shared/components/RoutingStrategySelect";
 import { SESSION_ROUND_ROBIN } from "open-sse/config/routingStrategies.js";
-import { MODE_META, resolveThemeMeta } from "@/shared/components/ThemeToggle";
+import { MODE_META, ThemeModeIcon, resolveThemeMeta } from "@/shared/components/ThemeToggle";
 import ThemePickerPanel from "@/shared/components/ThemePicker";
 
 function getLocaleFromCookie() {
@@ -1104,9 +1104,10 @@ export default function ProfilePage() {
                 className="flex items-center gap-2 px-3 py-2 rounded-lg border border-border bg-surface hover:border-brand-500/50 hover:bg-surface-2 transition-all text-sm w-full sm:w-auto justify-between sm:justify-start"
               >
                 <span className="flex items-center gap-2">
-                  <span className="material-symbols-outlined text-[18px] text-text-muted">
-                    {resolveThemeMeta(theme, systemFamily, isDark).icon}
-                  </span>
+                  <ThemeModeIcon
+                    icon={resolveThemeMeta(theme, systemFamily, isDark).icon}
+                    className="text-[18px] text-text-muted"
+                  />
                   <span className="font-medium">{translate(resolveThemeMeta(theme, systemFamily, isDark).label)}</span>
                 </span>
                 <span className="material-symbols-outlined text-[18px] text-text-muted">palette</span>

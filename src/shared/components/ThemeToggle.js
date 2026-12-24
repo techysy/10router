@@ -9,7 +9,52 @@ import ThemePickerPanel from "./ThemePicker";
 // 顶栏/登录页的主题入口：按钮不再循环切换（主题多了循环不可用），点开
 // 锚定在本按钮下沿的主题面板（右上角交互区，见 ThemePicker.js）。
 // MODE_META 是全部主题的 UI 元数据单一来源 —— 新增主题在这里加一次，
-// 设置页的主题行共用。
+// 设置页的主题行共用。自定义 SVG 图标的 key 必须经 ThemeModeIcon 渲染。
+const DRACULA_MOON_ICON = "dracula_moon";
+
+// 正朝向新月（开口朝右上，对齐标准 dark_mode）+ 两颗精致星点，线条风格
+// 参考 Sidebar.js 的 FeishuIcon / QuotaPackBar.js 的 CreditIcon，与 22px
+// Material Symbols Outlined 视觉对齐。
+function DraculaMoonIcon({ className }) {
+  return (
+    <svg
+      viewBox="0 0 24 24"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="1.75"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      className={className}
+      aria-hidden="true"
+    >
+      <path d="M20.2 13.8A8.5 8.5 0 1 1 10.2 3.8a6.4 6.4 0 0 0 10 10z" />
+      <path d="M17.5 3.4v4" />
+      <path d="M15.5 5.4h4" />
+      <circle cx="20.3" cy="9.4" r="0.85" fill="currentColor" stroke="none" />
+    </svg>
+  );
+}
+
+DraculaMoonIcon.propTypes = {
+  className: (props, propName) => (props[propName] === undefined || typeof props[propName] === "string" ? null : new Error("className must be a string")),
+};
+
+export function ThemeModeIcon({ icon, className }) {
+  if (icon === DRACULA_MOON_ICON) {
+    return <DraculaMoonIcon className={cn("inline-block size-[1em] shrink-0", className)} />;
+  }
+  return (
+    <span className={cn("material-symbols-outlined", className)}>
+      {icon}
+    </span>
+  );
+}
+
+ThemeModeIcon.propTypes = {
+  icon: (props, propName) => (typeof props[propName] === "string" ? null : new Error("icon must be a string")),
+  className: (props, propName) => (props[propName] === undefined || typeof props[propName] === "string" ? null : new Error("className must be a string")),
+};
+
 export const MODE_META = {
   system:      { icon: "routine",    label: "Theme: system" },
   light:       { icon: "light_mode", label: "Theme: light" },
@@ -17,7 +62,7 @@ export const MODE_META = {
   brutal:      { icon: "palette",    label: "Theme: brutal" },
   gruvbox:     { icon: "forest",     label: "Theme: gruvbox" },
   nord:        { icon: "ac_unit",    label: "Theme: nord" },
-  dracula:     { icon: "nightlight", label: "Theme: dracula" },
+  dracula:     { icon: DRACULA_MOON_ICON, label: "Theme: dracula" },
   "glass-light": { icon: "blur_on",  label: "Theme: glass light" },
   "glass-dark":  { icon: "blur_on",  label: "Theme: glass dark" },
 };
@@ -66,14 +111,13 @@ export default function ThemeToggle({ className, variant = "default" }) {
         title={translate(mode.label)}
         data-theme-mode={theme}
       >
-        <span
+        <ThemeModeIcon
+          icon={mode.icon}
           className={cn(
-            "material-symbols-outlined text-[22px]",
+            "text-[22px]",
             variant === "card" && "transition-transform duration-300 group-hover:rotate-12"
           )}
-        >
-          {mode.icon}
-        </span>
+        />
       </button>
       <ThemePickerPanel open={open} onClose={() => setOpen(false)} anchorRef={btnRef} />
     </div>
