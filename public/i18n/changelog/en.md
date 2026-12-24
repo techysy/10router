@@ -46,6 +46,8 @@ User-facing highlights per release. See [CHANGELOG.md](https://github.com/techys
 
 ### 🎨 UI
 
+- **Removed outdated NEW badges from Media Providers in the sidebar**: dropped the `NEW` badge from Music, System One, and Rerank; the parent Media Providers `NEW` badge now hides automatically as well.
+
 - **Model-family grouping and legend polish**: the Model Type chart on the Usage page previously leaked raw routing prefixes and underscore variants (e.g. `zai_glm-5.3-flash`, `zaicoding_glm-5.3`, `tdpsk_deepseek-v4`, `qwen3.8_flash`, `minimax_m4`) and split same-brand aliases (`hy4` vs `hunyuan`, `qwork` vs `qwen`). It now strips routing prefixes and `_`/`:` separators, folds brand aliases (`hy`→`hunyuan`, `qwork`→`qwen`, `chatglm`/`zhipu`→`glm`), and renders proper brand casing (`MiniMax`, `DeepSeek`, `Qwen`, `Hunyuan`, `Gemini`, `GLM`) in the legend and tooltip. The Endpoint page's Active model families (24h) card also folds `Hy4` into `Hunyuan`.
 
 - **Announcements dialog readability, sorting and cleanup**: announcement cards moved from full-card translucent tints to neutral surfaces with a colored left accent bar, localized level pills (Urgent / Attention / Promo / New feature / Note), higher-contrast body text and right-aligned dates. Sorting now pins `critical` entries at the top and orders the rest by date descending. Expired promos and older v1.8.5 feature notices were removed, keeping only active or action-required items.

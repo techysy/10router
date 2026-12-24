@@ -4,6 +4,8 @@
 
 ## Unreleased（随下一版本发布）
 
+- **侧边栏「媒体提供商」清理过时 NEW 标签（2026-12-24）**：移除 `src/shared/constants/providers.js` 中 `music`、`systemone`、`rerank` 三项的 `isNew: true`；`Sidebar.js` 中父级「媒体提供商」的 `NEW` 角标因 `.some(...)` 为空自动收起，保留原有标记机制供后续新分类复用。
+
 - **商汤小浣熊 live 模型目录与风控自动恢复（#226，感谢 @sansenjian）**：
   - 新增 `open-sse/services/xiaohuanxiongModels.js`：使用连接 IAM Bearer 令牌与官方指纹请求头拉取 `model_catalog`（单凭据 1 小时缓存、并发合并、失败自动回落静态表），并在 `/api/providers/[id]/models`、`/v1/models` 与组合选择器中透出上下文/输出上限、标签、倍率与能力；供应商页支持「获取小浣熊模型」导入（修复导入循环对比静态表以兼容裸 id 供应商）。
   - 小浣熊 `429 / 200109` 风控升级为整账号级锁定（`accountScope: true, riskControl: true`、`modelLock___all` 锁定 30 分钟），新增后台恢复调度器 `src/sse/services/riskControlRecovery.js` 每 30 分钟发一次极小指纹探测，仅在确认非风控应答后才放回轮换；解冲突时完整保留 `main` 的 CodeBuddy `11140` `excludeText` 与 `findResetClock` 逻辑。
