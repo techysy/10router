@@ -10,7 +10,11 @@
 
 - **CodeBuddy 国际版（codebuddy.ai）也能自动签到领积分了**：此前 10Router 只给国内版接了每日自动签到，国际版这边一直空着——但两者不是一回事：当初下线的是国际版「每日活跃会话」那条线（每天发一次免费对话去换活跃赠送，后来上游撤了），国际版的签到接口一直都在。现在国际版账号有了自己的签到通道：在「实验性」页打开「CodeBuddy Intl 每日自动签到」，调度器会每 2 小时（±10 分钟抖动）替每个国际版账号领一次当日免费积分（当前活动期每个账号每天 25 积分），当天领过就不再重复；也可以在 CodeBuddy 国际版详情页手动点「立即签到」，签到结果里会带上当天领到的积分。国内版的补偿/赠礼活动国际版没有，详情页因此只给签到按钮。
 
-- **补充 12 月新发布模型**：`OpenAI` 新增 `gpt-6.3-astra`，`Gemini` 新增 `gemini-helium`，`MiniMax`（国际/国内）新增 `MiniMax-M4-Highspeed`；同时按公开目录为 `opencode-go` 新增 13 个、`opencode-zen` 新增 25 个新模型（含 `deepseek-v4.1-flash-fast`、`glm-5.3-fast`、`kimi-k3.1-pro-fast`、`muse-ember-1.1`、`subq-savant-1.4-free` 等），并同步补齐能力与定价。
+- **补充 12 月新发布模型与 Kimi K3.2-Flash**：`OpenAI` 新增 `gpt-6.3-astra`，`Gemini` 新增 `gemini-helium`，`MiniMax`（国际/国内）新增 `MiniMax-M4-Highspeed`；按公开目录为 `opencode-go` 新增 13 个、`opencode-zen` 新增 25 个新模型（含 `deepseek-v4.1-flash-fast`、`glm-5.3-fast`、`kimi-k3.1-pro-fast`、`muse-ember-1.1`、`subq-savant-1.4-free` 等）；为 `CodeBuddy` 双线、`QwenWork CN` 与 `OpenCode Go` 登记 `kimi-k3.2-flash`（1M 上下文、精确单价 $0.30/$1.20，避免误命中 K3 10x 通配行）；并按 2026-12-22 客户端清单对齐 CodeBuddy 双线（CN 补 `MiniMax-M4-Highspeed` / `Qwen4-Max` 并更新 `Hy4 flash` 限免窗至 12-01–12-31；国际版补 `GPT-6.3-Astra` / `Qwen4-Max`、确认 `DeepSeek-V4.1-Flash` 限免窗并解除 `Kimi-K3.1-Pro` 锁标）。
+
+- **AutoClaw 每日签到切换至新版签到卡 v2**：改走 `asset-operation/api/v2/checkin/card` 与 `/claim`（幂等 + 域名自动 failover），旧任务面仅在网络层失败时兜底，连签天数与奖励改按北京业务日卡面判定。
+
+- **11128 脱敏请求形态诊断支持后台热切换**：「实验性」页新增「CodeBuddy 11128 请求形态日志」开关，无需重启或改环境变量即可临时开启脱敏诊断。
 
 ### 🔄 改进
 
@@ -19,6 +23,12 @@
 - **更新 CLI 反代指纹版本**：Claude Code 账单头不再写死旧版 `2.1.92`，改为与共享 `CLAUDE_CLI_VERSION`（floor 抬至 `2.1.353`）统一；OpenCode 默认 UA 升至 `opencode/1.19.6`；GitHub Copilot 额度/目录接口里残留的 `0.26.7` 旧头统一对齐至 `0.38.0` / `vscode/1.110.0`；Antigravity IDE 指纹升至 `2.42.0`，CodeBuddy（国际/国内）升至 `2.191.3`。
 
 ### 🐛 修复
+
+- **CodeBuddy 11140 账号级风控不再连坐渠道熔断**：遇到 `403 [11140]` 业务风控时不再触发整条渠道熔断或反复刷新令牌，仅冷却当前账号 30 分钟并立即切换至其他健康账号。
+
+- **自建节点前缀校验与内置供应商别名对齐（#227/#228）**：此前 `gweb`、`sf`、`th`、`b.ai` 等内置 `aliases[]` 拼写未进建节点校验，导致节点能建但请求被路由到内置供应商并报 404；现统一校验并明确提示冲突对象，存量冲突节点在列表与详情页给出红色改名提示。
+
+- **fnOS 管理面板启动路径修复**：修复 fnOS 传入 `TRIM_APPDEST` 指向 `@appcenter` 时管理面板找不到 `cmd/dashboard.js` 的问题，改为按脚本自身目录优先定位。
 
 - **CodeBuddy 触发频率限制时，锁定时间按上游说的恢复时刻算**：上游报错里会直接写明额度几点恢复，此前 10Router 一律只锁 30 分钟，还每 10 分钟因为「积分包还有余额」就提前解锁一次，请求几秒内又撞上同一个限制。现在锁定时长按上游给的时刻计算，连接行也会用一句短话告诉你「触发频率限制，将于 23:36 重置」，不用再自己翻日志。
 
@@ -31,6 +41,8 @@
 - **Claude 形状请求发往 Claude 兼容端点不再 400**：带显式思考档位的 Claude 请求此前会被自动加上 OpenAI 风格的思考参数，某些 Claude 兼容上游直接返回 400，整条调用失败。现在这类请求改用 Claude 自己的思考参数格式，OpenAI 形状请求的行为不变。
 
 ### 🎨 界面
+
+- **侧栏「交流群」统一飞书图标并去掉「群」后缀**：社区区「10router」与「CreditDaddy」两个飞书群入口统一使用飞书线框 SVG 图标（与 Telegram 纸飞机区分），并去掉冗余的「群」后缀，与 `Discord` / `Telegram` 命名一致；群邀请链接不变。
 
 - **导入/导出与签到按钮不再互相顶掉**：此前 CodeBuddy 供应商详情页在自动签到打开时，会把「导入 / 导出」按钮换成签到按钮，并在实验性页挂一条「关闭自动签到即可重新显示」的提示。现在两个按钮同时显示，提示也一并撤掉——迁移通道不会再因为开了签到就消失。
 

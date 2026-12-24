@@ -10,7 +10,11 @@ User-facing highlights per release. See [CHANGELOG.md](https://github.com/techys
 
 - **CodeBuddy international (codebuddy.ai) can now check in daily too**: 10Router only wired the daily check-in for the CN site, leaving the international side empty — but the two are not the same thing. What was retired earlier was the international *daily active session* probe (one free chat request per day to qualify for an active-user gift, which the upstream later dropped); the check-in endpoint itself has always been there on the international side. International accounts now get their own check-in channel: turn on "CodeBuddy Intl auto daily check-in" in the Experimental page and the scheduler claims the day's free credits for every international account every ~2 hours (±10 min jitter), once per day per account; you can also hit "Check in now" on the CodeBuddy international provider page, and the result says how many credits were claimed. The CN-side compensation/gift campaign has no international counterpart, so that page offers the check-in button only.
 
-- **December model additions**: added `gpt-6.3-astra` (OpenAI), `gemini-helium` (Gemini), and `MiniMax-M4-Highspeed` (MiniMax global/CN); synced 13 new models to `opencode-go` and 25 new chat models to `opencode-zen` from their live public catalogs (including `deepseek-v4.1-flash-fast`, `glm-5.3-fast`, `kimi-k3.1-pro-fast`, `muse-ember-1.1`, `subq-savant-1.4-free`), with matching capabilities and pricing.
+- **December model additions & Kimi K3.2-Flash**: added `gpt-6.3-astra` (OpenAI), `gemini-helium` (Gemini), and `MiniMax-M4-Highspeed` (MiniMax global/CN); synced 13 new models to `opencode-go` and 25 new chat models to `opencode-zen` from live public catalogs (including `deepseek-v4.1-flash-fast`, `glm-5.3-fast`, `kimi-k3.1-pro-fast`, `muse-ember-1.1`, `subq-savant-1.4-free`); registered `kimi-k3.2-flash` on CodeBuddy CN/Intl, QwenWork CN, and OpenCode Go (1M context, exact $0.30/$1.20 pricing so it never falls back to the 10x K3 wildcard); and aligned CodeBuddy CN/Intl to the 2026-12-22 client roster (CN adds `MiniMax-M4-Highspeed` / `Qwen4-Max` and shifts `Hy4 flash` free promo start to Dec 1; Intl adds `GPT-6.3-Astra` / `Qwen4-Max`, marks `DeepSeek-V4.1-Flash` Dec 1–31 free promo, and unlocks `Kimi-K3.1-Pro`).
+
+- **AutoClaw daily check-in switched to v2 card API**: now reads `asset-operation/api/v2/checkin/card` and claims via `/claim` (idempotent, with host failover); the legacy task endpoints are used only as a transport-layer fallback, and streak/reward state follows the Beijing business-day card.
+
+- **Hot-toggle for CodeBuddy 11128 request-shape diagnostics**: added an Experimental-page switch for sanitized 11128 diagnostic logging so it can be turned on without restarting or editing env vars.
 
 ### 🔄 Improved
 
@@ -19,6 +23,12 @@ User-facing highlights per release. See [CHANGELOG.md](https://github.com/techys
 - **Updated CLI proxy fingerprints**: Claude Code cloaking now reuses the shared `CLAUDE_CLI_VERSION` instead of hardcoded `2.1.92` (floor bumped to `2.1.353`); OpenCode default UA bumped to `opencode/1.19.6`; legacy `0.26.7` Copilot headers in OAuth/usage/models paths aligned to `0.38.0` / `vscode/1.110.0`; Antigravity IDE fingerprint bumped to `2.42.0`, and CodeBuddy (global/CN) bumped to `2.191.3`.
 
 ### 🐛 Fixes
+
+- **CodeBuddy 11140 per-account risk control no longer trips the whole provider**: `403 [11140]` now skips useless token refreshes and cools only the affected account for 30 minutes so healthy sibling accounts keep serving traffic.
+
+- **Custom node prefix validation now matches runtime aliases (#227/#228)**: built-in `aliases[]` spellings (such as `gweb`, `sf`, `th`, `b.ai`) are now rejected during node creation with the conflicting built-in provider named, instead of silently routing requests to the wrong provider and returning 404; existing conflicts show a red rename warning.
+
+- **fnOS management panel path resolution fixed**: `cmd/main` now locates `dashboard.js` relative to its own script directory first instead of failing with `MODULE_NOT_FOUND` when fnOS sets `TRIM_APPDEST` to `@appcenter`.
 
 - **CodeBuddy frequency limits now lock for as long as the upstream says**: when CodeBuddy rate-limits a request, the upstream error states exactly when the allowance frees up — but 10Router always locked for 30 minutes, and every 10-minute usage refresh unlocked the account early just because the points package still had credit, so the next request hit the same limit seconds later. The lock now follows the upstream reset time, and the connection row says it in one short line ("Frequency limit reached. Resets at 23:36.") instead of hiding the time behind a truncated error message.
 
@@ -35,6 +45,8 @@ User-facing highlights per release. See [CHANGELOG.md](https://github.com/techys
 - **Model-family grouping and legend polish**: the Model Type chart on the Usage page previously leaked raw routing prefixes and underscore variants (e.g. `zai_glm-5.3-flash`, `zaicoding_glm-5.3`, `tdpsk_deepseek-v4`, `qwen3.8_flash`, `minimax_m4`) and split same-brand aliases (`hy4` vs `hunyuan`, `qwork` vs `qwen`). It now strips routing prefixes and `_`/`:` separators, folds brand aliases (`hy`→`hunyuan`, `qwork`→`qwen`, `chatglm`/`zhipu`→`glm`), and renders proper brand casing (`MiniMax`, `DeepSeek`, `Qwen`, `Hunyuan`, `Gemini`, `GLM`) in the legend and tooltip. The Endpoint page's Active model families (24h) card also folds `Hy4` into `Hunyuan`.
 
 - **Announcements dialog readability, sorting and cleanup**: announcement cards moved from full-card translucent tints to neutral surfaces with a colored left accent bar, localized level pills (Urgent / Attention / Promo / New feature / Note), higher-contrast body text and right-aligned dates. Sorting now pins `critical` entries at the top and orders the rest by date descending. Expired promos and older v1.8.5 feature notices were removed, keeping only active or action-required items.
+
+- **Unified Feishu icon and shorter names in the sidebar chat-group menu**: the `10router` and `CreditDaddy` entries now share the same wireframe Feishu SVG icon (distinct from Telegram's paper plane) and drop the redundant `"group"` suffix to match `Discord` and `Telegram`; invite links are unchanged.
 
 - **Import/Export and the check-in button no longer replace each other**: on the CodeBuddy provider page, turning on auto check-in used to swap the Import/Export buttons for the check-in button, with a note on the Experimental page telling you to turn check-in off to get them back. Both button sets now show at once and the note is gone — the migration path no longer disappears just because check-in is on.
 

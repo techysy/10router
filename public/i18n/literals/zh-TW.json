@@ -44,6 +44,7 @@
   "1. Open the DeepAI sign-in page": "1. 開啟 DeepAI 登入頁",
   "Sign in with Google or Apple in your browser — no desktop app, no key to copy.": "在瀏覽器裡用 Google 或 Apple 登入——不用裝桌面版、不用抄金鑰。",
   "Sign in with your own Nous Portal account via device code (the same public Hermes client). Free models like qwen/qwen4-max:free work with no credit card; each user signs in with their own account.": "使用你自己的 Nous Portal 帳號以裝置碼登入（與公開 Hermes 客戶端同一個 OAuth 客戶端）。qwen/qwen4-max:free 等免費模型無需綁信用卡即可使用；每位使用者登入自己的帳號。",
+  "Sign in with your own PhanthyCode account via OAuth (the same public phanthy-code-cli client). Using a third-party client may violate PhanthyCode's terms and can get the account banned — proceed at your own risk. Refresh tokens rotate on every use, so this gateway must be the only refresher for the connection: do not sign the same account into the official client at the same time.": "使用你自己的 PhanthyCode 帳號以 OAuth 登入（與公開 phanthy-code-cli 同一個客戶端）。使用第三方客戶端可能違反 PhanthyCode 的條款並導致帳號被封——風險自擔。Refresh token 每次使用都會輪換，因此本閘道必須是該連線的唯一重新整理者：不要同時在官方客戶端登入同一帳號。",
   "CrowLLM is an OpenAI-compatible gateway (one-hub family) with 180+ models; models suffixed :free cost nothing. Register with email/Google/GitHub/Discord, then create a key in the console.": "CrowLLM 是 OpenAI 相容閘道（one-hub 家族），提供 180+ 模型；帶 :free 後綴的模型完全免費。用信箱/Google/GitHub/Discord 註冊，然後在控制台建立金鑰。",
   "Connect DeepAI Code": "連接 DeepAI Code",
   "Quota": "配額",
