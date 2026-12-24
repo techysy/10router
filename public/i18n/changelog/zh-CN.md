@@ -22,6 +22,8 @@
 
 ### 🔄 改进
 
+- **CodeBuddy 双线同步升级为 `Hy4.1 flash`**：按最新客户端清单（上游 `hy4flash` 已自动路由至 4.1），将 CodeBuddy 国内版与国际版的 `hy4-flash` 显示名同步更新为 `Hy4.1 flash`（维持 `0.00x` 限时免费，截止延至 2027-01-31；国内版为 `12月1日–1月31日`，国际版为 `11月16日–1月31日`），保留原有模型 ID 兼容存量调用，并同步补齐 `hy4flash` / `hy4.1-flash` 透传时的能力与定价规则。
+
 - **已禁用的账号连接也会照常自动签到领积分**：「实验性」页的全部 11 项每日签到/领积分（MiniMax Code、Trae CN、AutoClaw 双端、Lingxi、QuWork、LobsterAI、CodeBuddy CN 含补偿领取、CodeBuddy Intl、Meoo、Qoder 双端、商汤小浣熊）现在不再跳过手动禁用（`isActive = false`）的连接——暂时不想让某个号跑推理，照样能每天领积分。禁用状态依然严格拦截推理流量，且 token 刷新与签到回写不会把连接自动重新启用；既有的凭据失效冷却、当天已签去重、失败退避、滑块验证标记等保护均保持不变。
 
 - **更新 CLI 反代指纹版本**：Claude Code 账单头不再写死旧版 `2.1.92`，改为与共享 `CLAUDE_CLI_VERSION`（floor 抬至 `2.1.353`）统一；OpenCode 默认 UA 升至 `opencode/1.19.6`；GitHub Copilot 额度/目录接口里残留的 `0.26.7` 旧头统一对齐至 `0.38.0` / `vscode/1.110.0`；Antigravity IDE 指纹升至 `2.42.0`，CodeBuddy（国际/国内）升至 `2.191.3`。

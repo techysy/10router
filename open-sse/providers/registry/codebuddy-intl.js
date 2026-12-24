@@ -154,6 +154,16 @@ export default {
   // 2026-12-23（第七版，用户一张 WorkBuddy AI **国际版**客户端截图 + 本机现网实拉）：
   // 国际版卡面同样新增 **Kimi-K3.2-Flash**（0.10x、无徽章，已打勾选中）——与 CN
   // 侧同日同款同倍率。现网实拉复核见下方 kimi-k3.2-flash 行的注释。
+  // 2026-12-24（第八版，用户 WorkBuddy 国际版客户端截图）：卡面 Hy4 flash 已
+  // 升级为 **Hy4.1 flash**（new + 限时免费 0.00x），卡片文案「更轻量、更高效的
+  // 日常主力模型。适合日常办公等高频、规模化场景」，限免窗口「11月16日–1月31日，
+  // 每日赠送免费额度。订阅用户享更高配额。」（注意与 CN 侧 12月1日–1月31日起点
+  // 不同，两侧独立演化）。用户确认上游 hy4flash 已自动路由至 4.1；无凭据核查
+  // @tencent-ai/codebuddy-code@2.191.6（2026-12-23 最新稳定版）：product*.json
+  // 未列 hy4-flash / hy4.1-flash，dist/codebuddy.js 的 selectHy4Flash 查找运行
+  // 时 id `"hy4flash"`。保留 id `hy4-flash` 原位升级以兼容存量调用方（不新增未
+  // 核实的 hy4.1-flash 目录行，也不改 models[0]）；capabilities / pricing 同步
+  // 补齐 hy4flash 与 hy4.1-flash 覆盖透传调用。⚠️ 未经现网复核。
   models: [
     { id: "auto", name: "自动", rateMultiplier: 0.15 },
     // 2026-11-18 用户纠正（国际版客户端截图）：Hy4 与 Hy4 flash 是两个独立模型。
@@ -167,7 +177,11 @@ export default {
     // 暂记 0 交 promoFree 表达免费窗；窗口结束前需现网复核回填。
     // 2026-12-09：限免窗口续期，tooltip 原文「Nov 16-Dec 31: Receive a daily free
     // allowance. Subscribers enjoy higher quotas.」→ promoFreeUntil 11-30 → 12-31。
-    { id: "hy4-flash", name: "Hy4 flash", rateMultiplier: 0, promoFreeUntil: "2027-01-01T00:00:00+08:00", promoFreeNote: "Nov 16-Dec 31 每日赠送免费额度，订阅用户更高额度" },
+    // 2026-12-24：客户端升级显示为「Hy4.1 flash」（new + 限时免费 0.00x），限免窗口
+    // 延至 1月31日（「11月16日–1月31日，每日赠送免费额度。订阅用户享更高配额。」）。
+    // 用户确认上游 hy4flash 已自动路由至 4.1；保留 `hy4-flash` id 兼容存量调用方
+    // （未现网复核新 ID）。promoFreeUntil 取次日零点 2027-02-01T00:00:00+08:00。
+    { id: "hy4-flash", name: "Hy4.1 flash", rateMultiplier: 0, promoFreeUntil: "2027-02-01T00:00:00+08:00", promoFreeNote: "11月16日–1月31日，每日赠送免费额度。订阅用户享更高配额" },
     // MiniMax-M4（2026-12-09 第五版新上）：卡面 0.35x、无徽章。id 记小写 `minimax-m4`
     // （⚠️ 未现网复核）。能力走 canonical MiniMax-M4 行（1M/262144、图片+视频）。
     { id: "minimax-m4", name: "MiniMax-M4", rateMultiplier: 0.35 },

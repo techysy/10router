@@ -111,6 +111,17 @@ export default {
   // ⚠️ 0.10x 是 **CodeBuddy 积分卡面倍率**，不是 token 单价——token 官方价另见
   // open-sse/providers/pricing.js 的 kimi-k3.2-flash 行（$0.30/$1.20 每 MTok）。
   // 官方 API 平台尚未开放该模型（platform.moonshot.ai 文档：contact sales）。
+  // 2026-12-24（第九版，用户三张 WorkBuddy 客户端截图）：CN 卡面 Hy4 flash 已
+  // 升级为 **Hy4.1 flash**（new + 限时免费 0.00x），卡片文案「更轻量、更高效的
+  // 日常主力模型。适合日常办公等高频、规模化场景」，限免窗口「12月1日–1月31日，
+  // 每日赠送免费额度，订阅用户享更高配额。」。用户确认上游已将 hy4flash 自动
+  // 路由至 4.1（CN 与国际同步）；无凭据核查 @tencent-ai/codebuddy-code@2.191.6
+  // （2026-12-23 最新稳定版）：product*.json 未列 hy4-flash / hy4.1-flash（仅
+  // 含 hy4），dist/codebuddy.js 的 selectHy4Flash 查找运行时 id `"hy4flash"`
+  // （无连字符），包内无 hy4.1 字样。为兼容存量调用方（如 cbcn/hy4-flash），
+  // **保留 id `hy4-flash`** 原位升级显示名与限免窗（不新增未核实的 hy4.1-flash
+  // 目录行，也不改 models[0]）；capabilities / pricing 同步补齐 hy4flash 与
+  // hy4.1-flash 以覆盖透传调用。⚠️ 未经现网复核。
   models: [
     { id: "auto", name: "Auto" },
     // ⚠️ 命名口径：客户端卡片上的「300K / 1M / 960K」（上下文窗口档位）与 High /
@@ -135,7 +146,11 @@ export default {
     // 截止日文案，按国际版同日同款 tooltip「Nov 16-Dec 31」取同窗；到期后需回填原价。
     // 2026-12-22：CN 卡面 tooltip 截到「12月1日-12月31日，每日赠送免费额度，订阅用户
     // 享更高配额」——窗口起点由 11-16 前移到 12-01（终点仍 12-31），note 按新文案改写。
-    { id: "hy4-flash", name: "Hy4 flash", rateMultiplier: 0, promoFreeUntil: "2027-01-01T00:00:00+08:00", promoFreeNote: "12月1日-12月31日，每日赠送免费额度，订阅用户享更高配额" },
+    // 2026-12-24：客户端升级显示为「Hy4.1 flash」（new + 限时免费 0.00x），限免窗口
+    // 延至 1月31日（「12月1日–1月31日，每日赠送免费额度，订阅用户享更高配额。」）。
+    // 用户确认上游 hy4flash 已自动路由至 4.1；保留 `hy4-flash` id 兼容存量调用方
+    // （未现网复核新 ID）。promoFreeUntil 取次日零点 2027-02-01T00:00:00+08:00。
+    { id: "hy4-flash", name: "Hy4.1 flash", rateMultiplier: 0, promoFreeUntil: "2027-02-01T00:00:00+08:00", promoFreeNote: "12月1日–1月31日，每日赠送免费额度，订阅用户享更高配额" },
     // Hy3：卡片文案「7月6日-11月15日，每日赠送免费额度」——是**每日赠送额度**，
     // 用完后按 0.05x 计费，不是整段免费。故带 promoFreeUntil 让 badge 在窗口内
     // 显示 free，同时保留 0.05x 作为原价；promoFreeNote 把「每日赠送」这层

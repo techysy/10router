@@ -44,14 +44,18 @@ describe("codebuddy intl Hy4 free-now promo", () => {
   it("hy4-preview: carries the client's renewed window and stays rate-bearing after it", () => {
     // 2026-11-18 用户纠正（国际版截图）：Hy4 与 Hy4 flash 是两个独立模型。
     // Hy4 = 0.29x 正常计费（无 promoFreeUntil）；Free now 窗口属于 hy4-flash。
+    // 2026-12-24：升级显示为 Hy4.1 flash，限免延至 1月31日（国际侧 11月16日–1月31日）。
     const hy4 = intl.models.find((m) => m.id === "hy4-preview");
     expect(hy4.promoFreeUntil).toBeUndefined();
     expect(hy4.rateMultiplier).toBeGreaterThan(0);
     const flash = intl.models.find((m) => m.id === "hy4-flash");
-    expect(flash.promoFreeUntil).toBe("2027-01-01T00:00:00+08:00");
+    expect(flash.name).toBe("Hy4.1 flash");
+    expect(flash.promoFreeUntil).toBe("2027-02-01T00:00:00+08:00");
     expect(flash.promoFreeNote).toMatch(/每日赠送/);
-    expect(isPromoFree(flash, Date.parse("2026-12-30T00:00:00+08:00"))).toBe(true);
-    expect(isPromoFree(flash, Date.parse("2027-01-01T00:00:01+08:00"))).toBe(false);
+    expect(flash.promoFreeNote).toMatch(/11月16日/);
+    expect(flash.promoFreeNote).toMatch(/1月31日/);
+    expect(isPromoFree(flash, Date.parse("2027-01-31T23:59:59+08:00"))).toBe(true);
+    expect(isPromoFree(flash, Date.parse("2027-02-01T00:00:01+08:00"))).toBe(false);
   });
 
   it("intl V4.1-Flash carries the dated 12-01–12-31 limited-free window (2026-12-22)", () => {
@@ -90,13 +94,16 @@ describe("codebuddy intl Hy4 free-now promo", () => {
     // 表达免费窗，窗口结束前需现网复核回填原价。
     // 2026-12-22：CN 卡面 tooltip「12月1日-12月31日，每日赠送免费额度，订阅用户
     // 享更高配额」——窗口起点前移到 12-01（终点仍 12-31）。
+    // 2026-12-24：升级显示为 Hy4.1 flash，限免延至 1月31日（CN 侧 12月1日–1月31日）。
     const m = cn.models.find((x) => x.id === "hy4-flash");
+    expect(m.name).toBe("Hy4.1 flash");
     expect(m.rateMultiplier).toBe(0);
-    expect(m.promoFreeUntil).toBe("2027-01-01T00:00:00+08:00");
+    expect(m.promoFreeUntil).toBe("2027-02-01T00:00:00+08:00");
     expect(m.promoFreeNote).toMatch(/每日赠送/);
     expect(m.promoFreeNote).toMatch(/12月1日/);
-    expect(isPromoFree(m, Date.parse("2026-12-30T00:00:00+08:00"))).toBe(true);
-    expect(isPromoFree(m, Date.parse("2027-01-01T00:00:01+08:00"))).toBe(false);
+    expect(m.promoFreeNote).toMatch(/1月31日/);
+    expect(isPromoFree(m, Date.parse("2027-01-31T23:59:59+08:00"))).toBe(true);
+    expect(isPromoFree(m, Date.parse("2027-02-01T00:00:01+08:00"))).toBe(false);
   });
 });
 

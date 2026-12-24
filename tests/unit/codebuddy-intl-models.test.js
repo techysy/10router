@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import entry from "../../open-sse/providers/registry/codebuddy-intl.js";
 import cnEntry from "../../open-sse/providers/registry/codebuddy-cn.js";
 import { isPromoFree } from "../../src/shared/utils/promoFree.js";
+import { getCapabilitiesForModel } from "../../open-sse/providers/capabilities.js";
 
 // 2026-11-16（第四版）：以带徽章的客户端清单为准（用户三张截图拼全）。
 // 徽章语义：Free now = 限时免费窗口（每日赠送额度）；Pro Only = 仅 Pro 订阅
@@ -95,12 +96,26 @@ describe("CodeBuddy international static model catalog", () => {
     // hy4-flash（0.00x）。此前 hy4-preview 被误记成 Hy4 本体且挂限免——现拆分。
     // 2026-12-09：窗口续期，tooltip「Nov 16-Dec 31: Receive a daily free
     // allowance. Subscribers enjoy higher quotas.」→ 12-31。
+    // 2026-12-24：升级显示为 Hy4.1 flash（new + 限时免费 0.00x），限免延至
+    // 1月31日（11月16日–1月31日）；保留 hy4-flash id 兼容存量调用方。
     const hy4 = entry.models.find((x) => x.id === "hy4-preview");
     expect(hy4.promoFreeUntil).toBeUndefined();
     expect(hy4.rateMultiplier).toBeGreaterThan(0);
     const flash = entry.models.find((x) => x.id === "hy4-flash");
-    expect(flash.promoFreeUntil).toBe("2027-01-01T00:00:00+08:00");
+    expect(flash.name).toBe("Hy4.1 flash");
+    expect(flash.promoFreeUntil).toBe("2027-02-01T00:00:00+08:00");
     expect(flash.promoFreeNote).toMatch(/每日赠送/);
+    expect(flash.promoFreeNote).toMatch(/11月16日/);
+    expect(flash.promoFreeNote).toMatch(/1月31日/);
+    for (const id of ["hy4flash", "hy4.1-flash"]) {
+      expect(getCapabilitiesForModel("codebuddy-intl", id)).toMatchObject({
+        vision: true,
+        reasoning: true,
+        thinkingFormat: "openai",
+        contextWindow: 1048576,
+        maxOutput: 65536,
+      });
+    }
   });
 
   it("carries the dated 12-01–12-31 limited-free window on DeepSeek-V4.1-Flash", () => {

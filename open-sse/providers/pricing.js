@@ -215,6 +215,8 @@ export const MODEL_PRICING = {
   "step-5":                       { input: 1.00,  output: 2.70,  cached: 0.10 },
   "hy4":                          { input: 0.834, output: 2.501, cached: 0.042 },
   "hy4-flash":                    { input: 0.07,  output: 0.281, cached: 0.003 },
+  "hy4flash":                     { input: 0.07,  output: 0.281, cached: 0.003 },
+  "hy4.1-flash":                  { input: 0.07,  output: 0.281, cached: 0.003 },
   "hy4-flash-free":               { input: 0,     output: 0,     cached: 0 },
   "muse-ember-1.1":               { input: 0.07,  output: 0.35,  cached: 0.002 },
   "muse-ember-1.1-free":          { input: 0,     output: 0,     cached: 0 },

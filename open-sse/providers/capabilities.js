@@ -335,6 +335,8 @@ export const MODEL_CAPABILITIES = {
   "hy4-preview":                { reasoning: true, thinkingFormat: "openai", contextWindow: 1000000, maxOutput: 64000 },
   "hy4":                        { vision: true, reasoning: true, thinkingFormat: "openai", contextWindow: 1048576, maxOutput: 65536 },
   "hy4-flash":                  { vision: true, reasoning: true, thinkingFormat: "openai", contextWindow: 1048576, maxOutput: 65536 },
+  "hy4flash":                   { vision: true, reasoning: true, thinkingFormat: "openai", contextWindow: 1048576, maxOutput: 65536 },
+  "hy4.1-flash":                { vision: true, reasoning: true, thinkingFormat: "openai", contextWindow: 1048576, maxOutput: 65536 },
   "hy4-flash-free":             { vision: true, reasoning: true, thinkingFormat: "openai", contextWindow: 1048576, maxOutput: 65536 },
   "gpt-6.3-astra":              { vision: true, pdf: true, audioInput: true, reasoning: true, thinkingFormat: "openai", contextWindow: 1050000, maxOutput: 128000 },
   "gemini-helium":              { vision: true, videoInput: true, audioInput: true, pdf: true, reasoning: true, thinkingFormat: "gemini-level", contextWindow: 1048576, maxOutput: 65536 },
@@ -966,6 +968,9 @@ export const PROVIDER_CAPABILITIES = {
     // Hy4 flash（客户端 2026-11-16 正式发布，日常主力档）：卡片 960K 上下文，
     // 与 hy4 的 1M 不同窗。Hy 同族思考强制常开；vision/reasoning 暂按 Hy 同档
     // 声明（「Agent 任务又快又省」官方定位，待服务端 product-config 校准）。
+    // 2026-12-24：客户端升级为 Hy4.1 flash（上游 hy4flash 自动路由至 4.1）；
+    // 保留 `hy4-flash` id，不另加 provider 行（避免触发 dead provider row），
+    // 透传的 hy4flash / hy4.1-flash 由上方 canonical MODEL_CAPABILITIES 兜底。
     "hy4-flash":          { vision: true, reasoning: true, thinkingFormat: "openai", thinkingCanDisable: false, contextWindow: 960000, maxOutput: 64000 },
     // Space-Bunny（官方应用 2026-10-02 上架）：原生多模态输入 → vision:true；
     // 思考"极致"档与 Hy 系同族（强制常开，canDisable:false 待服务端
@@ -1035,6 +1040,8 @@ export const PROVIDER_CAPABILITIES = {
     "kimi-k3.2-flash": { vision: true, reasoning: true, thinkingFormat: "openai", thinkingCanDisable: false, contextWindow: 1000000, maxOutput: 32000 },
     // Hy4 flash（2026-11-18 拆分：独立模型，客户端 Free now 0.00x；与 Hy4 本体
     // 不同窗，客户端卡片 300K）。vision/reasoning 按 Hy 同档声明。
+    // 2026-12-24：客户端升级为 Hy4.1 flash（上游 hy4flash 自动路由至 4.1）；
+    // 透传的 hy4flash / hy4.1-flash 由上方 canonical MODEL_CAPABILITIES 兜底。
     "hy4-flash": { vision: true, reasoning: true, thinkingFormat: "openai", thinkingCanDisable: false, contextWindow: 960000, maxOutput: 64000 },
   },
   // Qoder — upstream exposes opaque internal ids (dfmodel, kmodel, …);

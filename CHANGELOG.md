@@ -4,6 +4,8 @@
 
 ## Unreleased（随下一版本发布）
 
+- **CodeBuddy 双线同步升级 `Hy4.1 flash` 与限免窗口（2026-12-24）**：按用户提供的 WorkBuddy 客户端截图与说明（上游 `hy4flash` 已自动路由至 4.1），同步更新 `codebuddy-cn` 与 `codebuddy-intl` 的 `hy4-flash` 显示名为 `Hy4.1 flash`（`0.00x` 限时免费，`promoFreeUntil` 延至 `2027-02-01T00:00:00+08:00`），并分别记录两侧限免窗口：CN `12月1日–1月31日，每日赠送免费额度，订阅用户享更高配额`、国际 `11月16日–1月31日，每日赠送免费额度。订阅用户享更高配额`。保留既有 `id: "hy4-flash"` 以兼容存量调用方（`models[0]` 仍为 `auto`）；核查 `@tencent-ai/codebuddy-code@2.191.6`（`2026-12-23` 最新稳定版）确认 `product*.json` 未列 `hy4-flash`/`hy4.1-flash`，`dist/codebuddy.js` 的 `selectHy4Flash` 查找运行时 id `"hy4flash"`。`open-sse/providers/capabilities.js`（canonical `MODEL_CAPABILITIES`）与 `open-sse/providers/pricing.js` 同步补齐 `hy4flash`、`hy4.1-flash` 以覆盖透传调用（provider 块仅留存量 `hy4-flash` 以满足 `audit-capabilities` 门禁）。⚠️ 未经现网复核新 ID。
+
 - **收紧胶囊风格侧边栏导航行距（2026-12-24）**：将 `src/app/globals.css` 胶囊风格块中的 `--nav-py` 由 `8px` 调至 `6px`，保留药丸圆角呼吸感的同时将一级菜单总高缩减约 `72px`（改善小屏/矮窗口显示密度）；`html.capsule-off` 经典风格（`--nav-py: 4px;`）及 `--nav-px` 等其他变量保持不变。
 
 - **Dracula 主题切换图标改用自绘展翅蝙蝠线框 SVG（2026-12-24）**：替换此前开口朝左且容易与 `dark_mode` 暗夜模式混淆的 `nightlight` 图标（含中间过渡的正朝向新月方案）。在 `src/shared/components/ThemeToggle.js` 新增 `DraculaBatIcon`（24×24 `viewBox`、`fill="none"`、`stroke="currentColor"`、`strokeWidth="1.65"`、圆角线帽/连接，经典展翅蝙蝠轮廓）与统一渲染入口 `ThemeModeIcon`（`size-[1em]` 跟随字号缩放），`MODE_META.dracula.icon` 切至 `dracula_bat`；同步经由 `ThemeModeIcon` 覆盖 `src/app/(dashboard)/dashboard/profile/page.js` 主题行渲染，保留 `card` 变体悬停微旋转（`group-hover:rotate-12`）、`data-theme-mode` 与 `aria-label` 等既有属性不变。

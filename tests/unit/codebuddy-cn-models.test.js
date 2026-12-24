@@ -104,10 +104,14 @@ describe("CodeBuddy CN static model catalog", () => {
     // 模型、正常计费 0.29x，不挂 promoFreeUntil（误挂会让徽章亮「限时免费」）。
     // 2026-12-22：CN 卡面 tooltip 截到「12月1日-12月31日，每日赠送免费额度，
     // 订阅用户享更高配额」——窗口起点前移到 12-01（终点仍 12-31）。
+    // 2026-12-24：升级显示为 Hy4.1 flash（new + 限时免费 0.00x），限免延至
+    // 1月31日（12月1日–1月31日）；保留 hy4-flash id 兼容存量调用方。
     const flash = cn.models.find((x) => x.id === "hy4-flash");
-    expect(flash.promoFreeUntil).toBe("2027-01-01T00:00:00+08:00");
+    expect(flash.name).toBe("Hy4.1 flash");
+    expect(flash.promoFreeUntil).toBe("2027-02-01T00:00:00+08:00");
     expect(flash.promoFreeNote).toMatch(/每日赠送/);
     expect(flash.promoFreeNote).toMatch(/12月1日/);
+    expect(flash.promoFreeNote).toMatch(/1月31日/);
     const hy4 = cn.models.find((x) => x.id === "hy4");
     expect(hy4.promoFreeUntil).toBeUndefined();
     expect(hy4.rateMultiplier).toBeGreaterThan(0);
@@ -236,5 +240,17 @@ describe("CodeBuddy CN static model catalog", () => {
       maxOutput: 384000,
     });
     expect(getCapabilitiesForModel("codebuddy-cn", "deepseek-v4-flash-vision-exp").vision).toBe(true);
+  });
+
+  it("maps hy4flash and hy4.1-flash passthrough ids via canonical capabilities", () => {
+    for (const id of ["hy4flash", "hy4.1-flash"]) {
+      expect(getCapabilitiesForModel("codebuddy-cn", id)).toMatchObject({
+        vision: true,
+        reasoning: true,
+        thinkingFormat: "openai",
+        contextWindow: 1048576,
+        maxOutput: 65536,
+      });
+    }
   });
 });
