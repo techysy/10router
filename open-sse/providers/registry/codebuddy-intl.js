@@ -233,7 +233,12 @@ export default {
     // 「request illegal」——**对照模型 kimi-k3 / kimi-k3.1-pro 同样红**，是账号
     // 级问题（套餐/令牌），不是模型级，故不据此下架。
     // ⚠️ 0.10x 是 CodeBuddy 积分卡面倍率，不是 token 单价。
-    { id: "kimi-k3.2-flash", name: "Kimi-K3.2-Flash", rateMultiplier: 0.1 },
+    // 2026-12-24 补充限免窗（国际版 12-24 截图见礼物图标 0.00x；公开报道
+    // findgoodai / toolai / AI Promo Now 交叉证实 WorkBuddy International 活动期为
+    // 2026年12月23日–12月26日零积分限时体验，原价 0.10x 保留、到期自动回落）。
+    // CN 侧截图仍为 0.10x 无限免，两侧独立演化。⚠️ 具体截止小时/时区未获 X 原帖
+    // 一手核实，按仓库既有约定取次日零点 2026-12-27T00:00:00+08:00。
+    { id: "kimi-k3.2-flash", name: "Kimi-K3.2-Flash", rateMultiplier: 0.1, promoFreeUntil: "2026-12-27T00:00:00+08:00", promoFreeNote: "12月23日–12月26日限时免费（WorkBuddy 国际版）" },
     // 完整拼写由客户端 tooltip 印证（Kimi-K3.1-Pro-Highspeed，卡面 1.56x）。
     // 卡面带皇冠且文字置灰（需升级套餐）→ proOnly + paidTier 不变。
     { id: "kimi-k3.1-pro-highspeed", name: "Kimi-K3.1-Pro-Highspeed", rateMultiplier: 1.56, proOnly: true, paidTier: true },

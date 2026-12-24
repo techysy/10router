@@ -79,6 +79,17 @@ describe("codebuddy intl Hy4 free-now promo", () => {
     expect(m.discountNote).toMatch(/高峰/);
   });
 
+  it("intl Kimi-K3.2-Flash carries the 12-23–12-26 limited-free window; CN stays 0.10x", () => {
+    const intlM = intl.models.find((x) => x.id === "kimi-k3.2-flash");
+    expect(intlM).toMatchObject({ rateMultiplier: 0.1, promoFreeUntil: "2026-12-27T00:00:00+08:00" });
+    expect(intlM.promoFreeNote).toMatch(/限时免费/);
+    expect(isPromoFree(intlM, Date.parse("2026-12-26T23:59:59+08:00"))).toBe(true);
+    expect(isPromoFree(intlM, Date.parse("2026-12-27T00:00:01+08:00"))).toBe(false);
+    const cnM = cn.models.find((x) => x.id === "kimi-k3.2-flash");
+    expect(cnM.rateMultiplier).toBe(0.1);
+    expect(cnM.promoFreeUntil).toBeUndefined();
+  });
+
   it("CN Hy4 keeps its own renewed dated promo; Hy3 retired CN-side too (4th edition)", () => {
     // 2026-11-16 第四版：CN 客户端同样撤下 Hy3、Hy4 限免续窗——两侧同日
     // 同口径（12-09 再续到 12-31）。原价口径不变（限免结束后按 rateMultiplier 计）。

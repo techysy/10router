@@ -131,6 +131,17 @@ describe("CodeBuddy international static model catalog", () => {
     expect(isPromoFree(v41, Date.parse("2027-01-01T00:00:01+08:00"))).toBe(false);
   });
 
+  it("carries the 3-day limited-free window (12-23–12-26) on Kimi-K3.2-Flash", () => {
+    const k32 = entry.models.find((m) => m.id === "kimi-k3.2-flash");
+    expect(k32.rateMultiplier).toBe(0.1);
+    expect(k32.promoFreeUntil).toBe("2026-12-27T00:00:00+08:00");
+    expect(k32.promoFreeNote).toMatch(/12月23日–12月26日/);
+    expect(isPromoFree(k32, Date.parse("2026-12-26T23:59:59+08:00"))).toBe(true);
+    expect(isPromoFree(k32, Date.parse("2026-12-27T00:00:01+08:00"))).toBe(false);
+    // CN 侧截图为正常 0.10x，不带限免窗
+    expect(cnEntry.models.find((m) => m.id === "kimi-k3.2-flash").promoFreeUntil).toBeUndefined();
+  });
+
   it("retires Hy3 — the client picker no longer lists it (4th edition)", () => {
     // 「没有的就下掉」口径：这次证据是客户端模型选择器本身（不是积分页——
     // 那种缺席曾被 kimi-k2.7 教训证明不构成下线依据）。现网 11102 与否待复核。

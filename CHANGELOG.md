@@ -4,6 +4,8 @@
 
 ## Unreleased（随下一版本发布）
 
+- **CodeBuddy 国际版补充 `Kimi-K3.2-Flash` 3 天限免窗口（2026-12-24）**：按国际版客户端截图（礼物图标 `0.00x`）及多源公开报道（findgoodai / toolai / AI Promo Now）交叉证实的 WorkBuddy International 活动期（`2026-12-23`–`2026-12-26`），为 `codebuddy-intl` 的 `kimi-k3.2-flash` 保留原价 `0.10x` 并挂 `promoFreeUntil: "2026-12-27T00:00:00+08:00"`（到期自动回落）；CN 侧截图仍为 `0.10x` 无限免，保持不动。⚠️ 未能直接访问 WorkBuddy X 一手原帖核实精确截止小时/时区，按仓库既有约定取次日零点。
+
 - **CodeBuddy 双线同步升级 `Hy4.1 flash` 与限免窗口（2026-12-24）**：按用户提供的 WorkBuddy 客户端截图与说明（上游 `hy4flash` 已自动路由至 4.1），同步更新 `codebuddy-cn` 与 `codebuddy-intl` 的 `hy4-flash` 显示名为 `Hy4.1 flash`（`0.00x` 限时免费，`promoFreeUntil` 延至 `2027-02-01T00:00:00+08:00`），并分别记录两侧限免窗口：CN `12月1日–1月31日，每日赠送免费额度，订阅用户享更高配额`、国际 `11月16日–1月31日，每日赠送免费额度。订阅用户享更高配额`。保留既有 `id: "hy4-flash"` 以兼容存量调用方（`models[0]` 仍为 `auto`）；核查 `@tencent-ai/codebuddy-code@2.191.6`（`2026-12-23` 最新稳定版）确认 `product*.json` 未列 `hy4-flash`/`hy4.1-flash`，`dist/codebuddy.js` 的 `selectHy4Flash` 查找运行时 id `"hy4flash"`。`open-sse/providers/capabilities.js`（canonical `MODEL_CAPABILITIES`）与 `open-sse/providers/pricing.js` 同步补齐 `hy4flash`、`hy4.1-flash` 以覆盖透传调用（provider 块仅留存量 `hy4-flash` 以满足 `audit-capabilities` 门禁）。⚠️ 未经现网复核新 ID。
 
 - **收紧胶囊风格侧边栏导航行距（2026-12-24）**：将 `src/app/globals.css` 胶囊风格块中的 `--nav-py` 由 `8px` 调至 `6px`，保留药丸圆角呼吸感的同时将一级菜单总高缩减约 `72px`（改善小屏/矮窗口显示密度）；`html.capsule-off` 经典风格（`--nav-py: 4px;`）及 `--nav-px` 等其他变量保持不变。
