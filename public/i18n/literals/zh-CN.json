@@ -2463,5 +2463,13 @@
   "Meoo": "Meoo",
   "Qoder": "Qoder",
   "Xiaohuanxiong": "商汤小浣熊",
-  "CodeBuddy CN compensation": "CodeBuddy CN 补偿领取"
+  "CodeBuddy CN compensation": "CodeBuddy CN 补偿领取",
+  "Today's check-in status / daily check-in": "今日签到状态 / 每日签到",
+  "Click to disable auto check-in": "点击关闭自动签到",
+  "Click to enable auto check-in": "点击开启自动签到",
+  "Controlled in Standalone switches below": "由下方「独立开关」统一控制",
+  "Collapse list": "收起列表",
+  "Expand list": "展开列表",
+  "No accounts tracked yet": "暂无纳入账号",
+  "Failed to update auto check-in setting": "更新自动签到开关失败"
 }

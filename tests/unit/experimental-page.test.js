@@ -42,11 +42,17 @@ describe("settings reorganisation", () => {
 
   it("renders every beta toggle on the experimental page and PATCHes its own key", () => {
     const src = read(EXPERIMENTAL);
-    for (const [label, key] of MOVED_TOGGLES) {
-      expect(src).toContain(`translate("${label}")`);
-      // The key has to appear inside a PATCH body, not just as a read.
-      expect(src).toMatch(new RegExp(`\\{\\s*${key}:`));
-    }
+    const cardSrc = read("src/app/(dashboard)/dashboard/experimental/CheckinStatusCard.js");
+    const statusSrc = read("src/sse/services/checkinStatus.js");
+    // Standalone credential toggle remains directly inside ExperimentalClient.
+    expect(src).toContain('translate("OAuth import / export")');
+    expect(src).toMatch(/\{\s*codeBuddyOAuthImport:/);
+    // Daily check-in toggles are now merged into CheckinStatusCard and PATCH
+    // via each item's settingKey from checkinStatus.js.
+    expect(statusSrc).toContain('settingKey: "qoderCheckin"');
+    expect(statusSrc).toContain('settingKey: "codeBuddyCheckin"');
+    expect(cardSrc).toMatch(/fetch\("\/api\/settings",\s*\{[\s\S]*method:\s*"PATCH"/);
+    expect(cardSrc).toContain("[item.settingKey]: nextEnabled");
     expect(src).toMatch(/fetch\("\/api\/settings",\s*\{[\s\S]*method:\s*"PATCH"/);
   });
 
@@ -341,37 +347,34 @@ describe("settings reorganisation", () => {
 // keep working while the page quietly goes back to one undifferentiated list.
 describe("experimental page layout", () => {
   const src = read(EXPERIMENTAL);
-  // The check-in section, from its container-query wrapper to the next group.
-  const grid = src.slice(src.indexOf("@container"), src.indexOf('translate("Standalone switches")'));
+  const cardSrc = read("src/app/(dashboard)/dashboard/experimental/CheckinStatusCard.js");
+  const statusSrc = read("src/sse/services/checkinStatus.js");
 
   it("splits the page into check-in / standalone / security groups", () => {
-    expect(src).toContain('translate("Daily check-in / credit claim")');
+    expect(src).toContain("<CheckinStatusCard");
+    expect(cardSrc).toContain('translate("Today\'s check-in status / daily check-in")');
     expect(src).toContain('translate("Standalone switches")');
     // Security keeps its own card (exposure read-out); the component is
     // mounted, not inlined into the client file.
     expect(src).toContain("<SecurityCard settings={settings} patch={patch} />");
-    // The compensation claim is an activity reward, not a daily sign-in, so it
-    // belongs to the standalone group and must leave the check-in grid.
-    expect(grid).not.toContain("codeBuddyCompensation");
+    // The compensation claim is an activity reward, not a daily sign-in: its
+    // switch lives exclusively in Standalone switches, while the merged card
+    // shows it read-only when enabled or populated.
     expect(src).toContain("codeBuddyCompensation:");
+    expect(cardSrc).toContain('translate("Controlled in Standalone switches below")');
   });
 
   it("subdivides the check-ins by how the points arrive", () => {
-    // Ten check-in automations in one undifferentiated grid is a list, not a
-    // taxonomy. Two slices: the account signs in itself, vs the provider
-    // simply grants the points (Meoo's daily-login gift, Qoder's campaign
-    // credits, the Raccoon's daily claim — none of them has a sign-in button
-    // the user could press).
-    expect(src).toContain('translate("Daily sign-in")');
-    expect(src).toContain('translate("Granted daily, nothing to press")');
-    const signInSlice = src.slice(
-      src.indexOf('translate("Daily sign-in")'),
-      src.indexOf('translate("Granted daily, nothing to press")'),
-    );
-    const grantedSlice = src.slice(
-      src.indexOf('translate("Granted daily, nothing to press")'),
-      src.indexOf('translate("Standalone switches")'),
-    );
+    // Two daily slices: the account signs in itself, vs the provider simply
+    // grants the points (Meoo's daily-login gift, Qoder's campaign credits,
+    // the Raccoon's daily claim).
+    expect(cardSrc).toContain('translate("Daily sign-in")');
+    expect(cardSrc).toContain('translate("Granted daily, nothing to press")');
+    expect(cardSrc).toContain('visibleItems.filter((i) => i.slice === "sign-in")');
+    expect(cardSrc).toContain('visibleItems.filter((i) => i.slice === "granted")');
+
+    const signInMatches = [...statusSrc.matchAll(/settingKey:\s*"([^"]+)",[\s\S]{0,160}?slice:\s*"sign-in"/g)].map((m) => m[1]);
+    const grantedMatches = [...statusSrc.matchAll(/settingKey:\s*"([^"]+)",[\s\S]{0,160}?slice:\s*"granted"/g)].map((m) => m[1]);
     for (const key of [
       "minimaxCheckin",
       "traeCheckin",
@@ -382,12 +385,12 @@ describe("experimental page layout", () => {
       "codeBuddyCheckin",
       "codeBuddyIntlCheckin",
     ]) {
-      expect(signInSlice, key).toContain(key);
-      expect(grantedSlice, key).not.toContain(key);
+      expect(signInMatches, key).toContain(key);
+      expect(grantedMatches, key).not.toContain(key);
     }
     for (const key of ["meooCheckin", "qoderCheckin", "xiaohuanxiongCheckin"]) {
-      expect(grantedSlice, key).toContain(key);
-      expect(signInSlice, key).not.toContain(key);
+      expect(grantedMatches, key).toContain(key);
+      expect(signInMatches, key).not.toContain(key);
     }
   });
 
@@ -401,15 +404,18 @@ describe("experimental page layout", () => {
 
   it("shows a live enabled/total count per group", () => {
     expect(src).toContain('translate("{on} of {total} enabled")');
+    expect(cardSrc).toContain('translate("{on} of {total} enabled")');
     // The count is computed here, so the runtime walker cannot re-translate it
     // on a locale switch (it can only re-translate a literal it already
     // holds). Without a locale tick the summary kept the old language's
     // wording — the zh-CN count stuck around in a zh-TW UI.
     expect(src).toContain("onLocaleChange");
     expect(src).toMatch(/onLocaleChange\(\(\) => setLocaleTick/);
-    // The totals come from the key lists, not a literal — a card added later
-    // must not leave a stale total on screen.
-    expect(src).toContain("SIGN_IN_KEYS.length + GRANTED_KEYS.length");
+    expect(cardSrc).toContain("onLocaleChange");
+    expect(cardSrc).toMatch(/onLocaleChange\(\(\) => setLocaleTick/);
+    // The totals come from the live snapshot / key list, not a literal.
+    expect(cardSrc).toContain("summary.enabledItems");
+    expect(cardSrc).toContain("summary.totalItems");
     expect(src).toContain("STANDALONE_KEYS.length");
     expect(src).not.toMatch(/countSummary\([^)]*,\s*10\)/);
   });
@@ -420,11 +426,11 @@ describe("experimental page layout", () => {
     // Container query, not viewport: the dashboard sidebar eats ~300px, so a
     // viewport breakpoint would show three cramped columns while the cards
     // themselves are still narrow.
-    expect(src).toContain("@container");
-    expect(src).toContain("@min-[640px]:grid-cols-2");
-    expect(src).toContain("@min-[1020px]:grid-cols-3");
+    expect(cardSrc).toContain("@container");
+    expect(cardSrc).toContain("@min-[640px]:grid-cols-2");
+    expect(cardSrc).toContain("@min-[1020px]:grid-cols-3");
     // The old viewport breakpoint must not come back on the grid.
-    expect(src).not.toContain("sm:grid-cols-2");
+    expect(cardSrc).not.toContain("sm:grid-cols-2");
   });
 
   it("no longer hides Import/Export behind the check-in toggle", () => {
@@ -436,6 +442,7 @@ describe("experimental page layout", () => {
   });
 
   it("keeps every check-in card on its own settings key", () => {
+    expect(cardSrc).toContain("[item.settingKey]: nextEnabled");
     for (const key of [
       "qoderCheckin",
       "minimaxCheckin",
@@ -449,7 +456,7 @@ describe("experimental page layout", () => {
       "codeBuddyCheckin",
       "codeBuddyIntlCheckin",
     ]) {
-      expect(src, key).toMatch(new RegExp(`\\{\\s*${key}:`));
+      expect(statusSrc, key).toContain(`settingKey: "${key}"`);
     }
   });
 

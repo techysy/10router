@@ -169,14 +169,26 @@ describe("Experimental page check-in status dashboard contract", () => {
 
   it("mounts CheckinStatusCard above the daily check-in toggle grid", () => {
     const boardIdx = EXP.indexOf("<CheckinStatusCard");
-    const gridIdx = EXP.indexOf('translate("Daily check-in / credit claim")');
+    const standaloneIdx = EXP.indexOf('translate("Standalone switches")');
     expect(boardIdx).toBeGreaterThan(-1);
-    expect(gridIdx).toBeGreaterThan(boardIdx);
+    expect(standaloneIdx).toBeGreaterThan(boardIdx);
+    // The duplicated 11-card ToggleCard stack has been merged into CheckinStatusCard.
+    expect(EXP).not.toContain("function ToggleCard");
+    expect(EXP).not.toContain('translate("Daily check-in / credit claim")');
+    expect(CARD).toContain('translate("Today\'s check-in status / daily check-in")');
+    expect(CARD).toContain("useState(true)");
   });
 
   it("wires status fetch and manual run endpoints", () => {
     expect(CARD).toContain('fetch("/api/checkin/status"');
     expect(CARD).toContain('fetch("/api/checkin/run"');
+    expect(CARD).toContain('fetch("/api/settings"');
+    expect(CARD).toContain('method: "PATCH"');
+    expect(CARD).toContain("[item.settingKey]: nextEnabled");
+    expect(CARD).toContain("aria-pressed={item.enabled}");
+    expect(CARD).toContain("aria-busy={togglingThis}");
+    expect(CARD).toContain("disabled={Boolean(togglingKey)}");
+    expect(CARD).toContain("onSettingChange");
   });
 
   it("has both Chinese dictionaries for every new translate() key in CheckinStatusCard", () => {
@@ -184,10 +196,37 @@ describe("Experimental page check-in status dashboard contract", () => {
     for (const m of CARD.matchAll(/translate\("([^"]+)"\)/g)) keys.add(m[1]);
     for (const m of CHECKIN_ITEMS) keys.add(m.label);
 
+    const descBlock = CARD.slice(
+      CARD.indexOf("const ITEM_DESCRIPTIONS = {"),
+      CARD.indexOf("};", CARD.indexOf("const ITEM_DESCRIPTIONS = {"))
+    );
+    for (const m of descBlock.matchAll(/:\s*\r?\n?\s*"([^"]+)"/g)) keys.add(m[1]);
+
     for (const lang of ["zh-CN", "zh-TW"]) {
       const dict = JSON.parse(read(`public/i18n/literals/${lang}.json`));
       const missing = [...keys].filter((k) => !Object.prototype.hasOwnProperty.call(dict, k));
       expect(missing, `${lang} missing keys`).toEqual([]);
     }
+  });
+
+  it("groups merged cards into Daily sign-in and Granted daily with read-only standalone compensation and compact descriptions", () => {
+    expect(CARD).toContain('const [detailsOpen, setDetailsOpen] = useState(true);');
+    expect(CARD).toContain('translate("Daily sign-in")');
+    expect(CARD).toContain('translate("Granted daily, nothing to press")');
+    expect(CARD).toContain('translate("Campaign reward")');
+    expect(CARD).toContain('translate("Controlled in Standalone switches below")');
+    expect(CARD).toContain('if (item.slice === "standalone" && !item.enabled && item.counts.total === 0) return false;');
+    expect(CARD).toContain('if (item.slice !== "standalone" && !showEmpty && item.counts.total === 0 && !item.enabled) return false;');
+    expect(CARD).toContain("title={desc || undefined}");
+    expect(CARD).toContain('translate("No accounts tracked yet")');
+    expect(CARD).toContain('const canExpand = Boolean(desc) || item.accounts.length > 0;');
+    // Standalone branch renders a read-only span, never a second toggle button.
+    const standaloneBranch = CARD.slice(
+      CARD.indexOf("isStandalone ? ("),
+      CARD.indexOf(") : (", CARD.indexOf("isStandalone ? ("))
+    );
+    expect(standaloneBranch).toContain("<span");
+    expect(standaloneBranch).not.toContain("<button");
+    expect(standaloneBranch).not.toContain("toggleAuto");
   });
 });

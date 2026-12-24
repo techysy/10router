@@ -120,11 +120,13 @@ describe("capsule visual language", () => {
 
   it("keeps the experimental page on the shared card tokens", () => {
     const experimental = read(EXPERIMENTAL);
-    expect(experimental).toMatch(/rounded-\[var\(--radius-card\)\]/);
+    const checkinCard = read("src/app/(dashboard)/dashboard/experimental/CheckinStatusCard.js");
+    expect(experimental).toContain("<CheckinStatusCard");
+    expect(checkinCard).toMatch(/rounded-\[var\(--radius-card\)\]/);
     // T-406's three-column layout is a separate concern and must survive the
     // restyle: the container query grid is what makes it wide.
-    expect(experimental).toMatch(/@container/);
-    expect(experimental).toMatch(/@min-\[1020px\]:grid-cols-3/);
+    expect(checkinCard).toMatch(/@container/);
+    expect(checkinCard).toMatch(/@min-\[1020px\]:grid-cols-3/);
   });
 });
 

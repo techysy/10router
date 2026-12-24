@@ -22,6 +22,8 @@ User-facing highlights per release. See [CHANGELOG.md](https://github.com/techys
 
 ### 🔄 Improved
 
+- **Merged "Today's check-in status" and "Daily check-in / credit claim" on the Experimental page**: removed the duplicated 11 large toggle cards below and consolidated them into the single top card. The grid opens by default with the "Daily sign-in" and "Granted daily" groups, live enabled count summary, and "Show/Hide empty items" toggle. Each card's "Auto ON / Auto OFF" pill is now clickable to toggle the automation directly (with loading state and error reporting). Compact tiles keep only title, counts, auto switch, retry, and expand controls, moving long descriptions to hover tooltips and the top of the expanded panel. CodeBuddy CN compensation remains exclusively controlled in "Standalone switches" below and appears read-only only when enabled or populated.
+
 - **CodeBuddy CN & Intl synced to `Hy4.1 flash`**: following the latest client roster (upstream `hy4flash` now auto-routes to 4.1), renamed `hy4-flash` to `Hy4.1 flash` on both CodeBuddy CN and Intl (`0.00x` limited-time free extended through 2027-01-31; CN window `Dec 1–Jan 31`, Intl window `Nov 16–Jan 31`). The existing `hy4-flash` ID is kept for compatibility, and capabilities/pricing entries were added for `hy4flash` and `hy4.1-flash` passthrough IDs.
 
 - **CodeBuddy Intl `Kimi-K3.2-Flash` 3-day free promo window**: kept the `0.10x` base multiplier on `codebuddy-intl` and added the `Dec 23–Dec 26` limited-free window (auto-reverts afterwards); CN stays at `0.10x`.

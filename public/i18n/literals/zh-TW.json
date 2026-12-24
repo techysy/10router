@@ -1401,5 +1401,13 @@
   "Meoo": "Meoo",
   "Qoder": "Qoder",
   "Xiaohuanxiong": "商湯小浣熊",
-  "CodeBuddy CN compensation": "CodeBuddy CN 補償領取"
+  "CodeBuddy CN compensation": "CodeBuddy CN 補償領取",
+  "Today's check-in status / daily check-in": "今日簽到狀態 / 每日簽到",
+  "Click to disable auto check-in": "點擊關閉自動簽到",
+  "Click to enable auto check-in": "點擊開啟自動簽到",
+  "Controlled in Standalone switches below": "由下方「獨立開關」統一控制",
+  "Collapse list": "收合列表",
+  "Expand list": "展開列表",
+  "No accounts tracked yet": "尚無納入帳號",
+  "Failed to update auto check-in setting": "更新自動簽到開關失敗"
 }
