@@ -74,7 +74,10 @@ export const API_ENDPOINTS = {
 };
 
 export const CONSOLE_LOG_CONFIG = {
+  // 官方控制台页只渲染最近 200 行，避免把分析用的大缓冲全部挂到 DOM 上。
   maxLines: 200,
+  // 内存缓冲需覆盖优化器默认分析窗口（5000 行），否则导入日志会被环形裁剪。
+  bufferMaxLines: 5000,
   pollIntervalMs: 1000,
 };
 

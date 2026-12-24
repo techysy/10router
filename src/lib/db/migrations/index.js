@@ -11,8 +11,14 @@ import m007 from "./007-combo-disabled-models.js";
 import m008 from "./008-responses-store.js";
 import m009 from "./009-delist-croli-connections.js";
 import m010 from "./010-delist-zcode-connections.js";
+import m011 from "./011-optimizer.js";
+import m012 from "./012-optimizer-rules.js";
+import m013 from "./013-optimizer-analysis-records.js";
+import m014 from "./014-optimizer-rule-restore-baseline.js";
+import m015 from "./015-drop-optimizer-rule-candidates.js";
+import m016 from "./016-optimizer-analysis-attempts.js";
 
-export const MIGRATIONS = [m001, m002, m003, m004, m005, m006, m007, m008, m009, m010].sort((a, b) => a.version - b.version);
+export const MIGRATIONS = [m001, m002, m003, m004, m005, m006, m007, m008, m009, m010, m011, m012, m013, m014, m015, m016].sort((a, b) => a.version - b.version);
 
 export function latestVersion() {
   return MIGRATIONS.length ? MIGRATIONS[MIGRATIONS.length - 1].version : 0;

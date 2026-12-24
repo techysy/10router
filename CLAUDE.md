@@ -84,6 +84,13 @@ Two authoritative docs already exist — read them before working in these areas
 - Translators **self-register** via `register(from, to, reqFn, resFn)` as an import side effect — a new translator file MUST be imported in `open-sse/translator/index.js` or it never runs.
 - Never hardcode role/block/model strings — use `open-sse/translator/schema/` and `open-sse/config/` constants. Config-driven and DRY is enforced by convention here.
 
+### Smart routing / auto optimizer
+- Pre-request candidate optimization lives in `src/sse/services/optimizerRuntime.js` (`optimizeCandidates`: cooldown eviction → L2 ranking → SWRR → provider rotation) and `src/lib/optimizer/*` (rules, templates, AI induction + replay gate, L2 ranking, probes, combo generator). It runs in memory and **never mutates saved combos**.
+- Engine-side pieces are in the `open-sse/` whitelist: `services/errorSignature.js`, `services/ruleMatcher.js`, `services/errorRouter.js`, `services/modelRateLimitCooldown.js`, `services/optimizerPolicy.js`, `services/optimizerProviderAliases.js`, `services/prefilterTrace.js`, `services/combo.js`. Host injects a `ruleEngine` snapshot at runtime; engine never imports `src/`.
+- Cooldowns are **provider-scoped** (shared across all models of a provider) with a `Retry-After` cap of 900s; UI/API surface: `src/app/api/optimizer/rate-limits`, `CooldownPoolView`. L2 ranking breaks near-ties with `BUSYNESS_TIE_EPSILON = 0.02`; SWRR reorders only within the same capability tier; provider rotation runs once after `optimizeCandidates` output and resets only on permanent provider-set length change.
+- Cold-start history analysis is user-triggered (`api/optimizer/rules/jobs` → `coldStartJob.js`), template-first then AI induction with replay validation; unknown signatures stop auto-AI after 3 failures (`exhausted`). Auto rules default `enabled:false` and decay/archive with a 7-day regeneration cooldown.
+- Architecture overview: `docs/zh-CN/ARCHITECTURE.md` §智能路由（Optimizer）; latest design/review: `docs/zh-CN/smart-routing-and-model-tools-technical-review.md`.
+
 ### Provider registry (`open-sse/providers/registry/*`)
 - One file per provider. `providers/registry/index.js` is an **auto-generated** static import list — regenerate it with `scripts/migrate-registry.mjs` / `injectDisplayToRegistry.mjs`, don't hand-edit.
 - Add a provider: copy `providers/REGISTRY_TEMPLATE.js`, add models to `config/providerModels.js`. Only add an executor for non-OpenAI-compatible upstreams.
