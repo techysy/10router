@@ -4,6 +4,8 @@
 
 ## Unreleased（随下一版本发布）
 
+- **新增供应商：Hopscotch（OpenAI 兼容推理路由，#225，感谢 @robpalumbowow）**：`open-sse/providers/registry/hopscotch.js` 接入 `https://api.hopscotchlabs.ai/v1`（Bearer 鉴权、`DefaultExecutor`、带 key 校验 `GET /v1/models`、`public/providers/hopscotch.png` 图标），静态锚定 3 款模型（`z-ai/glm-5.3`、`z-ai/glm-5.3-flash`、`google-aistudio/gemini-4-neon`）并接入 live 模型目录拉取。同步更新三条注册表基线（148 providers / 333 tokens）与 `golden-url-header` 快照。
+
 - **实验性页顶部新增「今日签到状态」仪表盘（2026-12-23）**：在「实验性」页（`/dashboard/experimental`）顶部紧贴 11 张签到开关上方新增统一状态总览卡，方便同屏查看状态、排查异常与一键补签（不新增侧边栏入口）。
   - 新增 `src/sse/services/checkinStatus.js`：统一将全部 11 项日常签到及 CodeBuddy CN 补偿领取的最近一次执行结果脱敏落盘至 `settings.checkinLastResults`（每轮批量串行写入、失败开放、消息截断 160 字、14 天自动清理、零凭据）；同时兼容读取存量 `*DailyDone` 与 `quworkLastClaim` / `lobsteraiLastCheckin` / `xiaohuanxiongLastClaim`，升级后立即可见。
   - 新增 `GET /api/checkin/status`（只读脱敏快照，含 `isActive === false` 已禁用标识、手机号账号打码与 `needs-reauth` 冷却态）与 `POST /api/checkin/run`（带并发互斥锁，支持全局「补签未完成」或单渠道触发）。
