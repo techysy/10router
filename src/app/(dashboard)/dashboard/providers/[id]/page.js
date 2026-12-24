@@ -1053,6 +1053,20 @@ export default function ProviderDetailPage() {
     fetchDisabledModels();
   }, [fetchConnections, fetchAliases, fetchCustomModels, fetchDisabledModels]);
 
+  // 从模型工具等其它页面切回时重新读取禁用列表，双入口共用同一份存储。
+  useEffect(() => {
+    const refresh = () => {
+      if (typeof document !== "undefined" && document.visibilityState === "hidden") return;
+      fetchDisabledModels();
+    };
+    window.addEventListener("focus", refresh);
+    document.addEventListener("visibilitychange", refresh);
+    return () => {
+      window.removeEventListener("focus", refresh);
+      document.removeEventListener("visibilitychange", refresh);
+    };
+  }, [fetchDisabledModels]);
+
   useEffect(() => {
     fetch("/api/settings", { cache: "no-store" })
       .then((res) => res.json())
@@ -3161,8 +3175,7 @@ export default function ProviderDetailPage() {
         />
       )}
       <AddApiKeyModal
-        isOpen={showAddApiKeyModal}
-        provider={providerId}
+        isOpen={showAddApiKeyModal}        provider={providerId}
         providerName={providerInfo.name}
         isCompatible={isCompatible}
         isAnthropic={isAnthropicCompatible}

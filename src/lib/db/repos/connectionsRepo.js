@@ -16,6 +16,8 @@ const OPTIONAL_FIELDS = [
   "lastTested", "lastError", "lastErrorAt", "rateLimitedUntil", "expiresIn", "errorCode",
   "consecutiveUseCount", "idToken", "lastRefreshAt",
   "earliestPackageExpiry", "earliestPackageName", "earliestPackageRemaining", "quotaCheckedAt",
+  // 账号级额度聚合三字段（P2b）：必须同一次刷新一起写入。
+  "aggregateRemainingRatio", "hasRecurringWindow", "creditBalance",
   // Countdown as the QUOTA WALL shows it — the same scan under the display
   // profile (drained-but-refilling windows and monthly grants included).
   // `earliestPackageExpiry` is the ROUTING reading, deliberately narrower: a
