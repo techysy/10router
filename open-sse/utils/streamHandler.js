@@ -35,6 +35,10 @@ export function createStreamController({ onDisconnect, onError, log, provider, m
 
     isConnected: () => !disconnected,
 
+    // Emit a plain diagnostic line through the request logger (keeps reqTag and
+    // respects the same gate as the other stream lines).
+    logLine: (symbol, status) => logStream(symbol, status),
+
     // Call when client disconnects
     handleDisconnect: (reason = "client_closed") => {
       if (disconnected) return;
@@ -96,7 +100,7 @@ export function createDisconnectAwareStream(transformStream, streamController, o
   // (gateway/card sidecar) sees an idle connection and times out → ResponseAborted
   // loop. SSE comment lines (`: keep-alive`) are spec-legal and ignored by every
   // OpenAI/Claude/Gemini client parser, so emit them while waiting for first byte.
-  const KEEPALIVE_INTERVAL_MS = 5000;
+  const KEEPALIVE_INTERVAL_MS = 1000;
   let firstByteSeen = false;
   let keepAliveTimer = null;
   let pendingKeepAlives = 0;
@@ -198,8 +202,12 @@ export function createDisconnectAwareStream(transformStream, streamController, o
 
     cancel(reason) {
       stopKeepAlive();
+      const emitLine = (symbol, message) => {
+        if (streamController.logLine) streamController.logLine(symbol, message);
+        else console.log(`[${getTimeString()}] ${symbol} ${message}`);
+      };
       const disconnectState = `cancel reason=${reason} | firstByteSeen=${firstByteSeen} | keepalivesSent=${pendingKeepAlives} | sawUpstreamDone=${sawUpstreamDone} | sinceStart=${Date.now() - streamController.startTime}ms`;
-      console.log(`[${getTimeString()}] 🔍 STREAM-CANCEL ${disconnectState}`);
+      emitLine("🔍", `STREAM-CANCEL ${disconnectState}`);
       if (!sawUpstreamDone) {
         streamController.handleDisconnect(reason || "cancelled");
       }
@@ -210,7 +218,7 @@ export function createDisconnectAwareStream(transformStream, streamController, o
       // 更诚实的 "completed-then-cancelled" 状态得动 DB schema。
       // 注:上游 EOF 场景在 pull() 里已经 handleComplete 过,再调一次是幂等的。
       else {
-        console.log(`[${getTimeString()}] ✅ STREAM-CANCEL after upstream [DONE] — treating as normal completion (client closed post-sentinel)`);
+        emitLine("✅", "STREAM-CANCEL after upstream [DONE] — treating as normal completion (client closed post-sentinel)");
         streamController.handleComplete();
       }
       reader.cancel();
@@ -266,6 +274,7 @@ export function pipeWithDisconnect(providerResponse, transformStream, streamCont
     signal: streamController.signal,
     startTime: streamController.startTime,
     isConnected: () => streamController.isConnected(),
+    logLine: (symbol, status) => streamController.logLine?.(symbol, status),
     handleComplete: () => { dbg(tag, `complete | chunks=${chunkCount} | bytes=${totalBytes} | dur=${Date.now() - t0}ms`); clearStall(); streamController.handleComplete(); },
     handleError: (e) => { dbg(tag, `error: ${e?.message} | chunks=${chunkCount} | bytes=${totalBytes} | dur=${Date.now() - t0}ms`); clearStall(); streamController.handleError(e); },
     handleDisconnect: (r) => { dbg(tag, `disconnect: ${r} | chunks=${chunkCount} | bytes=${totalBytes} | dur=${Date.now() - t0}ms`); clearStall(); streamController.handleDisconnect(r); },
