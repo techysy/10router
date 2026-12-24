@@ -46,10 +46,10 @@ describe("active model families digest window", () => {
     expect(read("src/app/api/keys/route.js")).toContain("localRolling24hIso");
   });
 
-  it("the card label says 24h, not today", () => {
+  it("the card label says today, not 24h", () => {
     const page = read("src/app/(dashboard)/dashboard/endpoint/EndpointPageClient.js");
-    expect(page).toContain('translate("Active model families (24h)")');
-    expect(page).not.toContain('translate("Active model families today")');
+    expect(page).toContain('translate("Active model families today")');
+    expect(page).not.toContain('translate("Active model families (24h)")');
   });
 });
 
