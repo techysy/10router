@@ -3,6 +3,7 @@ set -euo pipefail
 
 APP_NAME="${TRIM_APPNAME:-10router}"
 APP_DIR="${TRIM_APPDEST:-/var/apps/${APP_NAME}}"
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 # 显式导出：面板进程（ensure_panel 的 nohup node）依赖这些变量；经
 # `sudo bash cmd/main start` 手动调用时 sudo 的 env 清洗会吞掉普通赋值，
 # 面板就落到 fallback 路径（DATA_DIR=~/.10router）读错 pid 文件——2026-11-06
@@ -135,9 +136,23 @@ ensure_panel() {
     if [ -f "${PANEL_PID_FILE}" ] && kill -0 "$(cat "${PANEL_PID_FILE}")" 2>/dev/null; then
         return 0
     fi
-    # 面板是 fpk cmd/ 的一部分，不随 server 产物热覆盖而变化 —— 用本脚本目录里的副本。
+    # 面板是 fpk cmd/ 的一部分，不随 server 产物热覆盖而变化 —— 用本脚本所在目录里的副本。
+    # fnOS 启动时 TRIM_APPDEST 指向 /volX/@appcenter/10router（仅含 config/server，无 cmd/），
+    # 不能只拼 ${APP_DIR}/cmd/dashboard.js，否则会触发 MODULE_NOT_FOUND。
+    local panel_script=""
+    for cand in "${SCRIPT_DIR}/dashboard.js" "${APP_DIR}/cmd/dashboard.js" "/var/apps/${APP_NAME}/cmd/dashboard.js"; do
+        if [ -f "${cand}" ]; then
+            panel_script="${cand}"
+            break
+        fi
+    done
+    if [ -z "${panel_script}" ]; then
+        printf '%s [panel] ERROR: dashboard.js not found (tried %s, %s/cmd, /var/apps/%s/cmd)\n' \
+            "$(date -u '+%Y-%m-%dT%H:%M:%SZ')" "${SCRIPT_DIR}" "${APP_DIR}" "${APP_NAME}" >> "${PANEL_LOG}" 2>/dev/null || true
+        return 0
+    fi
     # dashboard.js 需要的 env（APP_DIR/DATA_DIR/SRC_DIR/MAIN_PORT）脚本顶部已赋值，直接继承。
-    ( umask 077; nohup "${NODE_BIN}" "${APP_DIR}/cmd/dashboard.js" >> "${PANEL_LOG}" 2>&1 & echo $! > "${PANEL_PID_FILE}" )
+    ( umask 077; nohup "${NODE_BIN}" "${panel_script}" >> "${PANEL_LOG}" 2>&1 & echo $! > "${PANEL_PID_FILE}" )
 }
 
 stop_panel() {
