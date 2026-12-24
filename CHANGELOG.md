@@ -4,6 +4,8 @@
 
 ## Unreleased（随下一版本发布）
 
+- **收紧胶囊风格侧边栏导航行距（2026-12-24）**：将 `src/app/globals.css` 胶囊风格块中的 `--nav-py` 由 `8px` 调至 `6px`，保留药丸圆角呼吸感的同时将一级菜单总高缩减约 `72px`（改善小屏/矮窗口显示密度）；`html.capsule-off` 经典风格（`--nav-py: 4px;`）及 `--nav-px` 等其他变量保持不变。
+
 - **Dracula 主题切换图标改用自绘展翅蝙蝠线框 SVG（2026-12-24）**：替换此前开口朝左且容易与 `dark_mode` 暗夜模式混淆的 `nightlight` 图标（含中间过渡的正朝向新月方案）。在 `src/shared/components/ThemeToggle.js` 新增 `DraculaBatIcon`（24×24 `viewBox`、`fill="none"`、`stroke="currentColor"`、`strokeWidth="1.65"`、圆角线帽/连接，经典展翅蝙蝠轮廓）与统一渲染入口 `ThemeModeIcon`（`size-[1em]` 跟随字号缩放），`MODE_META.dracula.icon` 切至 `dracula_bat`；同步经由 `ThemeModeIcon` 覆盖 `src/app/(dashboard)/dashboard/profile/page.js` 主题行渲染，保留 `card` 变体悬停微旋转（`group-hover:rotate-12`）、`data-theme-mode` 与 `aria-label` 等既有属性不变。
 
 - **侧边栏「媒体提供商」清理过时 NEW 标签（2026-12-24）**：移除 `src/shared/constants/providers.js` 中 `music`、`systemone`、`rerank` 三项的 `isNew: true`；`Sidebar.js` 中父级「媒体提供商」的 `NEW` 角标因 `.some(...)` 为空自动收起，保留原有标记机制供后续新分类复用。

@@ -87,9 +87,9 @@
   --radius-pill: 14px;
   --radius-nav: 999px;
 
-  /* 导航行几何（胶囊：药丸形 + 更宽的呼吸位） */
+  /* 导航行几何（胶囊：药丸形 + 适度呼吸位，兼顾小屏密度） */
   --nav-px: 14px;
-  --nav-py: 8px;
+  --nav-py: 6px;
   --nav-active-bg: var(--color-surface);
   --nav-active-fg: var(--color-text-main);
   --nav-hover-bg: color-mix(in oklab, var(--color-surface-2) 60%, transparent);
