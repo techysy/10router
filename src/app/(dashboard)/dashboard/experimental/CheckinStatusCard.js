@@ -2,20 +2,21 @@
 
 import { useState, useEffect, useCallback } from "react";
 import Link from "next/link";
-import { Card } from "@/shared/components";
+import { Button, Card, Toggle } from "@/shared/components";
 import { onLocaleChange, translate } from "@/i18n/runtime";
 
-// Status badge metadata — kept compact so a 3-column grid stays scannable.
+// Status badge metadata — aligned to 10Router's semantic palette (green / blue /
+// amber / red / neutral surface tokens) so the board matches the rest of the app.
 const STATUS_META = {
   "checked-in": {
     label: "Checked in",
-    tone: "bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 border-emerald-500/20",
-    dot: "bg-emerald-500",
+    tone: "bg-green-500/10 text-green-600 dark:text-green-400 border-green-500/20",
+    dot: "bg-green-500",
   },
   already: {
     label: "Already done",
-    tone: "bg-sky-500/10 text-sky-600 dark:text-sky-400 border-sky-500/20",
-    dot: "bg-sky-500",
+    tone: "bg-blue-500/10 text-blue-600 dark:text-blue-400 border-blue-500/20",
+    dot: "bg-blue-500",
   },
   pending: {
     label: "Pending",
@@ -24,28 +25,28 @@ const STATUS_META = {
   },
   failed: {
     label: "Failed",
-    tone: "bg-rose-500/10 text-rose-600 dark:text-rose-400 border-rose-500/20",
-    dot: "bg-rose-500",
+    tone: "bg-red-500/10 text-red-600 dark:text-red-400 border-red-500/20",
+    dot: "bg-red-500",
   },
   need_captcha: {
     label: "Need CAPTCHA",
-    tone: "bg-orange-500/10 text-orange-600 dark:text-orange-400 border-orange-500/20",
-    dot: "bg-orange-500",
+    tone: "bg-amber-500/10 text-amber-600 dark:text-amber-400 border-amber-500/20",
+    dot: "bg-amber-500",
   },
   cooling: {
     label: "Auth cooling",
-    tone: "bg-slate-500/10 text-slate-600 dark:text-slate-300 border-slate-500/20",
-    dot: "bg-slate-400",
+    tone: "bg-surface-2 text-text-muted border-border",
+    dot: "bg-text-muted",
   },
   wechat_required: {
     label: "Bind WeChat",
-    tone: "bg-orange-500/10 text-orange-600 dark:text-orange-400 border-orange-500/20",
-    dot: "bg-orange-500",
+    tone: "bg-amber-500/10 text-amber-600 dark:text-amber-400 border-amber-500/20",
+    dot: "bg-amber-500",
   },
   "no-activity": {
     label: "No activity",
-    tone: "bg-bg-alt text-text-muted border-border/60",
-    dot: "bg-text-muted/60",
+    tone: "bg-bg-alt text-text-muted border-border",
+    dot: "bg-text-subtle",
   },
 };
 
@@ -106,22 +107,29 @@ function itemHasAttention(item) {
   );
 }
 
-function KpiTile({ label, value, tone = "default", sub }) {
+// Restrained inset tile matching Card.Section (`bg-bg` + `border-border-subtle`);
+// only the number itself picks up a semantic color when non-zero.
+function KpiTile({ label, value, valueTone = "default", sub }) {
   const tones = {
-    default: "border-border-subtle bg-surface text-text-main",
-    emerald: "border-emerald-500/25 bg-emerald-500/5 text-emerald-600 dark:text-emerald-400",
-    sky: "border-sky-500/25 bg-sky-500/5 text-sky-600 dark:text-sky-400",
-    amber: "border-amber-500/25 bg-amber-500/5 text-amber-600 dark:text-amber-400",
-    orange: "border-orange-500/25 bg-orange-500/5 text-orange-600 dark:text-orange-400",
-    rose: "border-rose-500/25 bg-rose-500/5 text-rose-600 dark:text-rose-400",
-    slate: "border-slate-500/25 bg-slate-500/5 text-slate-600 dark:text-slate-300",
+    default: "text-text-main",
+    green: "text-green-600 dark:text-green-400",
+    blue: "text-blue-600 dark:text-blue-400",
+    amber: "text-amber-600 dark:text-amber-400",
+    red: "text-red-600 dark:text-red-400",
+    muted: "text-text-muted",
   };
   return (
-    <div className={`rounded-[var(--radius-pill)] border px-3 py-2.5 flex flex-col gap-0.5 ${tones[tone]}`}>
+    <div className="rounded-[var(--radius-pill)] border border-border-subtle bg-bg px-3.5 py-2.5 flex flex-col gap-0.5">
       <span className="text-[11px] text-text-muted leading-tight">{label}</span>
       <div className="flex items-baseline gap-1.5">
-        <span className="text-lg font-semibold tabular-nums leading-none">{value}</span>
-        {sub && <span className="text-[11px] font-medium tabular-nums opacity-85">{sub}</span>}
+        <span className={`text-lg font-semibold tabular-nums leading-none ${tones[valueTone]}`}>
+          {value}
+        </span>
+        {sub && (
+          <span className="text-[11px] font-medium tabular-nums text-green-600 dark:text-green-400">
+            {sub}
+          </span>
+        )}
       </div>
     </div>
   );
@@ -146,16 +154,16 @@ function AccountRow({ acc, itemKey }) {
   const clock = formatClock(acc.at);
   const providerHref = `/dashboard/providers/${acc.provider}`;
   return (
-    <div className="flex flex-col gap-1 py-2 border-t border-border/40 first:border-t-0 first:pt-1">
+    <div className="flex flex-col gap-1 py-2 border-t border-border-subtle first:border-t-0 first:pt-1">
       <div className="flex items-center justify-between gap-2 min-w-0">
         <div className="flex items-center gap-1.5 min-w-0">
           <span className={`size-1.5 rounded-full shrink-0 ${meta.dot}`} />
-          <span className="text-xs font-medium truncate" title={acc.name}>
+          <span className="text-xs font-medium text-text-main truncate" title={acc.name}>
             {acc.name}
           </span>
           {acc.isActive === false && (
             <span
-              className="text-[10px] px-1.5 py-0.5 rounded-full border border-border/60 bg-bg-alt text-text-muted shrink-0"
+              className="text-[10px] px-1.5 py-0.5 rounded-full border border-border bg-bg-alt text-text-muted shrink-0"
               title={translate("Paused from inference routing, still checked in daily")}
             >
               {translate("Disabled")}
@@ -164,7 +172,7 @@ function AccountRow({ acc, itemKey }) {
         </div>
         <div className="flex items-center gap-1.5 shrink-0">
           {acc.claimedAmount > 0 && (
-            <span className="text-[11px] font-medium text-emerald-600 dark:text-emerald-400 tabular-nums">
+            <span className="text-[11px] font-medium text-green-600 dark:text-green-400 tabular-nums">
               +{acc.claimedAmount}
             </span>
           )}
@@ -195,10 +203,10 @@ function AccountRow({ acc, itemKey }) {
 
 /**
  * Unified Experimental-page check-in card: combines today's live status
- * dashboard with the 11 daily auto check-in / credit-claim toggles in one
- * compact, default-open container (split into "Daily sign-in" and "Granted
- * daily"). Standalone CodeBuddy CN compensation appears read-only only when
- * enabled or populated so its control stays exclusively in Standalone switches.
+ * dashboard with the 11 daily auto check-in / credit-claim toggles using
+ * 10Router's shared Card / Button / Toggle components and warm semantic palette.
+ * Every provider tile defaults to collapsed; standalone CodeBuddy CN
+ * compensation stays read-only when enabled or populated.
  */
 export default function CheckinStatusCard({ settingsVersion, onSettingChange }) {
   const [snapshot, setSnapshot] = useState(null);
@@ -400,82 +408,89 @@ export default function CheckinStatusCard({ settingsVersion, onSettingChange }) 
       <div
         key={item.key}
         title={desc || undefined}
-        className={`rounded-[var(--radius-card)] border p-3.5 transition-colors ${
-          attention
-            ? "border-rose-500/30 bg-rose-500/[0.03]"
-            : item.enabled
-              ? "border-border-subtle bg-surface"
-              : "border-border/50 bg-bg-alt/40"
+        className={`rounded-[var(--radius-pill)] border p-3.5 transition-colors ${
+          item.enabled
+            ? attention
+              ? "border-red-500/35 bg-primary/5"
+              : "border-primary/40 bg-primary/5"
+            : attention
+              ? "border-red-500/30 bg-bg"
+              : "border-border bg-bg"
         }`}
       >
-        <div className="flex items-start justify-between gap-2">
-          <div className="min-w-0">
-            <div className="flex items-center gap-1.5 flex-wrap">
-              <p className="font-medium text-sm leading-snug">{translate(item.label)}</p>
-              {isStandalone ? (
-                <span
-                  title={translate("Controlled in Standalone switches below")}
-                  className={`text-[10px] rounded-full px-2 py-0.5 border ${
-                    item.enabled
-                      ? "border-emerald-500/25 bg-emerald-500/10 text-emerald-600 dark:text-emerald-400"
-                      : "border-border/60 bg-bg-alt text-text-muted"
-                  }`}
-                >
-                  {item.enabled ? translate("Auto ON") : translate("Auto OFF")}
-                </span>
-              ) : (
-                <button
-                  type="button"
-                  aria-pressed={item.enabled}
-                  aria-busy={togglingThis}
-                  disabled={Boolean(togglingKey)}
-                  onClick={() => toggleAuto(item)}
-                  title={
-                    item.enabled
-                      ? translate("Click to disable auto check-in")
-                      : translate("Click to enable auto check-in")
-                  }
-                  className={`inline-flex items-center gap-1 text-[10px] font-medium rounded-full px-2 py-0.5 border transition-colors cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-primary/40 disabled:cursor-wait disabled:opacity-60 ${
-                    item.enabled
-                      ? "border-emerald-500/30 bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 hover:bg-emerald-500/20"
-                      : "border-border/60 bg-bg-alt text-text-muted hover:text-text-main hover:border-border-subtle"
-                  }`}
-                >
-                  {togglingThis && (
-                    <span className="material-symbols-outlined text-[11px] animate-spin">
-                      progress_activity
-                    </span>
-                  )}
-                  {item.enabled ? translate("Auto ON") : translate("Auto OFF")}
-                </button>
-              )}
-            </div>
-            <p className="text-[11px] text-text-muted mt-1 tabular-nums flex items-center gap-2 flex-wrap">
-              <span>{`${doneCount}/${item.counts.total}`}</span>
-              {item.counts.disabled > 0 && (
-                <span className="opacity-80">
-                  {translate("{count} disabled").replace("{count}", String(item.counts.disabled))}
-                </span>
-              )}
-              {item.claimedToday > 0 && (
-                <span className="text-emerald-600 dark:text-emerald-400 font-medium">
-                  +{item.claimedToday}
-                </span>
-              )}
-              {attentionCount > 0 && (
-                <span className="text-rose-600 dark:text-rose-400 font-medium">
-                  {translate("{count} need attention").replace("{count}", String(attentionCount))}
-                </span>
-              )}
+        {/* Row 1: title + standard 10Router Toggle (read-only badge for standalone) */}
+        <div className="flex items-center justify-between gap-2 min-w-0">
+          <div className="flex items-center gap-1.5 min-w-0">
+            {attention && (
+              <span className="size-1.5 rounded-full bg-red-500 shrink-0" />
+            )}
+            <p className="font-medium text-sm text-text-main leading-snug truncate">
+              {translate(item.label)}
             </p>
           </div>
+          {isStandalone ? (
+            <span
+              title={translate("Controlled in Standalone switches below")}
+              className={`shrink-0 text-[10px] font-medium rounded-full px-2 py-0.5 border whitespace-nowrap ${
+                item.enabled
+                  ? "border-primary/30 bg-primary/10 text-primary"
+                  : "border-border bg-bg-alt text-text-muted"
+              }`}
+            >
+              {item.enabled ? translate("Auto ON") : translate("Auto OFF")}
+            </span>
+          ) : (
+            <div
+              aria-busy={togglingThis}
+              title={
+                item.enabled
+                  ? translate("Click to disable auto check-in")
+                  : translate("Click to enable auto check-in")
+              }
+              className="shrink-0 inline-flex items-center gap-1.5"
+            >
+              {togglingThis && (
+                <span className="material-symbols-outlined text-[13px] text-primary animate-spin">
+                  progress_activity
+                </span>
+              )}
+              <Toggle
+                size="sm"
+                checked={item.enabled}
+                disabled={Boolean(togglingKey)}
+                onChange={() => toggleAuto(item)}
+              />
+            </div>
+          )}
+        </div>
+
+        {/* Row 2: compact counters + run / expand icon buttons */}
+        <div className="mt-2 flex items-center justify-between gap-2 min-w-0">
+          <p className="text-[11px] text-text-muted tabular-nums flex items-center gap-x-2 gap-y-0.5 flex-wrap min-w-0">
+            <span>{`${doneCount}/${item.counts.total}`}</span>
+            {item.counts.disabled > 0 && (
+              <span className="opacity-80">
+                {translate("{count} disabled").replace("{count}", String(item.counts.disabled))}
+              </span>
+            )}
+            {item.claimedToday > 0 && (
+              <span className="text-green-600 dark:text-green-400 font-medium">
+                +{item.claimedToday}
+              </span>
+            )}
+            {attentionCount > 0 && (
+              <span className="text-red-600 dark:text-red-400 font-medium">
+                {translate("{count} need attention").replace("{count}", String(attentionCount))}
+              </span>
+            )}
+          </p>
           <div className="flex items-center gap-1 shrink-0">
             <button
               type="button"
               onClick={() => runCheckin(item.key, false)}
               disabled={Boolean(runningKey) || item.counts.total === 0}
               title={translate("Run pending accounts for this provider")}
-              className="size-7 rounded-full inline-flex items-center justify-center border border-border-subtle bg-surface text-text-muted hover:text-primary hover:border-primary/40 transition-colors disabled:opacity-40"
+              className="size-7 rounded-[8px] inline-flex items-center justify-center border border-border bg-surface text-text-muted hover:text-primary hover:border-primary/40 hover:bg-surface-2 transition-colors cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed"
             >
               <span className={`material-symbols-outlined text-[15px] ${runningThis ? "animate-spin" : ""}`}>
                 {runningThis ? "progress_activity" : "play_arrow"}
@@ -487,7 +502,7 @@ export default function CheckinStatusCard({ settingsVersion, onSettingChange }) 
                 aria-expanded={open}
                 onClick={() => toggleExpand(item.key, open)}
                 title={open ? translate("Collapse accounts") : translate("Expand accounts")}
-                className="size-7 rounded-full inline-flex items-center justify-center text-text-muted hover:text-text-main hover:bg-bg-alt transition-colors"
+                className="size-7 rounded-[8px] inline-flex items-center justify-center text-text-muted hover:text-text-main hover:bg-surface-2 transition-colors cursor-pointer"
               >
                 <span className="material-symbols-outlined text-[16px]">
                   {open ? "expand_less" : "expand_more"}
@@ -498,14 +513,14 @@ export default function CheckinStatusCard({ settingsVersion, onSettingChange }) 
         </div>
 
         {open && canExpand && (
-          <div className="mt-2.5 pt-2 border-t border-border/50">
+          <div className="mt-2.5 pt-2 border-t border-border-subtle">
             {desc && (
               <p className={`text-[11px] leading-relaxed text-text-muted ${item.accounts.length > 0 ? "mb-2" : ""}`}>
                 {desc}
               </p>
             )}
             {item.accounts.length > 0 ? (
-              <div className={desc ? "pt-1 border-t border-border/40" : ""}>
+              <div className={desc ? "pt-1 border-t border-border-subtle" : ""}>
                 {item.accounts.map((acc) => (
                   <AccountRow key={`${item.key}-${acc.id}`} acc={acc} itemKey={item.key} />
                 ))}
@@ -525,11 +540,11 @@ export default function CheckinStatusCard({ settingsVersion, onSettingChange }) 
     <Card>
       <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between mb-4">
         <div className="flex items-center gap-3 min-w-0">
-          <div className="size-11 rounded-[14px] flex items-center justify-center shrink-0 bg-emerald-500/10 text-emerald-500">
+          <div className="size-11 rounded-[14px] flex items-center justify-center shrink-0 bg-primary/10 text-primary">
             <span className="material-symbols-outlined text-[20px]">fact_check</span>
           </div>
           <div className="min-w-0">
-            <h3 className="text-base sm:text-lg font-semibold leading-snug">
+            <h3 className="text-base sm:text-lg font-semibold leading-snug text-text-main">
               {translate("Today's check-in status / daily check-in")}
             </h3>
             <p className="text-xs text-text-muted mt-0.5 tabular-nums">
@@ -550,49 +565,48 @@ export default function CheckinStatusCard({ settingsVersion, onSettingChange }) 
               {enabledSummary}
             </span>
           )}
-          <button
+          <Button
             type="button"
+            variant="secondary"
+            size="sm"
+            icon="refresh"
+            loading={loading}
             onClick={loadStatus}
-            disabled={loading || Boolean(runningKey)}
+            disabled={Boolean(runningKey)}
             title={translate("Refresh status")}
-            className="inline-flex items-center gap-1.5 rounded-full border border-border-subtle bg-surface px-3 py-1.5 text-xs font-medium text-text-main transition-colors hover:bg-bg-alt disabled:opacity-50"
           >
-            <span className={`material-symbols-outlined text-[15px] ${loading ? "animate-spin" : ""}`}>
-              refresh
-            </span>
             {translate("Refresh")}
-          </button>
-          <button
+          </Button>
+          <Button
             type="button"
+            variant="primary"
+            size="sm"
+            icon="play_arrow"
+            loading={runningKey === "__all__"}
             onClick={() => runCheckin(null, false)}
             disabled={Boolean(runningKey) || !summary || summary.enabledItems === 0}
             title={translate("Run pending or failed check-ins for enabled automations")}
-            className="inline-flex items-center gap-1.5 rounded-full bg-primary px-3.5 py-1.5 text-xs font-medium text-white shadow-sm transition-opacity hover:opacity-90 disabled:opacity-50"
           >
-            <span className={`material-symbols-outlined text-[15px] ${runningKey === "__all__" ? "animate-spin" : ""}`}>
-              {runningKey === "__all__" ? "progress_activity" : "play_arrow"}
-            </span>
             {runningKey === "__all__" ? translate("Running...") : translate("Run pending")}
-          </button>
+          </Button>
           {summary && (
-            <button
+            <Button
               type="button"
+              variant="ghost"
+              size="sm"
+              icon={detailsOpen ? "expand_less" : "expand_more"}
               aria-expanded={detailsOpen}
               onClick={() => setDetailsOpen((v) => !v)}
               title={detailsOpen ? translate("Collapse list") : translate("Expand list")}
-              className="inline-flex items-center gap-1 rounded-full border border-border-subtle bg-surface px-2.5 py-1.5 text-xs font-medium text-text-muted hover:text-text-main hover:bg-bg-alt transition-colors"
             >
-              <span className="material-symbols-outlined text-[16px]">
-                {detailsOpen ? "expand_less" : "expand_more"}
-              </span>
               {detailsOpen ? translate("Collapse list") : translate("Expand list")}
-            </button>
+            </Button>
           )}
         </div>
       </div>
 
       {error && (
-        <div className="mb-3 rounded-[var(--radius-pill)] border border-rose-500/30 bg-rose-500/5 px-3 py-2 text-xs text-rose-600 dark:text-rose-400">
+        <div className="mb-3 rounded-[var(--radius-pill)] border border-red-500/30 bg-red-500/5 px-3 py-2 text-xs text-red-600 dark:text-red-400">
           {error}
         </div>
       )}
@@ -604,33 +618,33 @@ export default function CheckinStatusCard({ settingsVersion, onSettingChange }) 
             <KpiTile
               label={translate("Checked in")}
               value={summary.checkedIn}
-              tone="emerald"
+              valueTone={summary.checkedIn > 0 ? "green" : "default"}
               sub={summary.totalClaimedToday > 0 ? `+${summary.totalClaimedToday}` : null}
             />
             <KpiTile
               label={translate("Already done")}
               value={summary.already}
-              tone="sky"
+              valueTone={summary.already > 0 ? "blue" : "default"}
             />
             <KpiTile
               label={translate("Pending")}
               value={summary.pending}
-              tone={summary.pending > 0 ? "amber" : "default"}
+              valueTone={summary.pending > 0 ? "amber" : "default"}
             />
             <KpiTile
               label={translate("Need CAPTCHA")}
               value={summary.needCaptcha}
-              tone={summary.needCaptcha > 0 ? "orange" : "default"}
+              valueTone={summary.needCaptcha > 0 ? "amber" : "default"}
             />
             <KpiTile
               label={translate("Failed")}
               value={summary.failed}
-              tone={summary.failed > 0 ? "rose" : "default"}
+              valueTone={summary.failed > 0 ? "red" : "default"}
             />
             <KpiTile
               label={translate("Auth cooling")}
               value={summary.cooling}
-              tone={summary.cooling > 0 ? "slate" : "default"}
+              valueTone={summary.cooling > 0 ? "muted" : "default"}
             />
           </div>
 
@@ -651,10 +665,10 @@ export default function CheckinStatusCard({ settingsVersion, onSettingChange }) 
                         key={tab.id}
                         type="button"
                         onClick={() => setFilter(tab.id)}
-                        className={`rounded-full px-3 py-1 text-xs font-medium border transition-colors ${
+                        className={`rounded-[8px] px-3 py-1 text-xs font-medium border transition-colors cursor-pointer ${
                           active
                             ? "border-primary/40 bg-primary/10 text-primary"
-                            : "border-border-subtle bg-surface text-text-muted hover:text-text-main"
+                            : "border-border bg-surface text-text-muted hover:text-text-main hover:bg-surface-2"
                         }`}
                       >
                         {translate(tab.label)}
@@ -668,7 +682,7 @@ export default function CheckinStatusCard({ settingsVersion, onSettingChange }) 
                 <button
                   type="button"
                   onClick={() => setShowEmpty((v) => !v)}
-                  className="text-xs text-text-muted hover:text-text-main transition-colors"
+                  className="text-xs text-text-muted hover:text-text-main transition-colors cursor-pointer"
                 >
                   {showEmpty ? translate("Hide empty items") : translate("Show empty items")}
                 </button>
@@ -676,7 +690,7 @@ export default function CheckinStatusCard({ settingsVersion, onSettingChange }) 
 
               {/* Grouped per-provider compact cards */}
               {groups.length === 0 ? (
-                <div className="rounded-[var(--radius-card)] border border-dashed border-border-subtle px-4 py-6 text-center text-xs text-text-muted">
+                <div className="rounded-[var(--radius-pill)] border border-dashed border-border bg-bg px-4 py-6 text-center text-xs text-text-muted">
                   {translate("No check-in items match the current filter.")}
                 </div>
               ) : (

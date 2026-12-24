@@ -122,7 +122,10 @@ describe("capsule visual language", () => {
     const experimental = read(EXPERIMENTAL);
     const checkinCard = read("src/app/(dashboard)/dashboard/experimental/CheckinStatusCard.js");
     expect(experimental).toContain("<CheckinStatusCard");
-    expect(checkinCard).toMatch(/rounded-\[var\(--radius-card\)\]/);
+    // Outer card uses shared <Card> (20px --radius-card); nested tiles use --radius-pill (14px).
+    expect(checkinCard).toContain("<Card>");
+    expect(checkinCard).toContain("rounded-[var(--radius-pill)]");
+    expect(checkinCard).toContain('import { Button, Card, Toggle } from "@/shared/components";');
     // T-406's three-column layout is a separate concern and must survive the
     // restyle: the container query grid is what makes it wide.
     expect(checkinCard).toMatch(/@container/);

@@ -185,7 +185,8 @@ describe("Experimental page check-in status dashboard contract", () => {
     expect(CARD).toContain('fetch("/api/settings"');
     expect(CARD).toContain('method: "PATCH"');
     expect(CARD).toContain("[item.settingKey]: nextEnabled");
-    expect(CARD).toContain("aria-pressed={item.enabled}");
+    expect(CARD).toContain("<Toggle");
+    expect(CARD).toContain("checked={item.enabled}");
     expect(CARD).toContain("aria-busy={togglingThis}");
     expect(CARD).toContain("disabled={Boolean(togglingKey)}");
     expect(CARD).toContain("onSettingChange");
@@ -232,6 +233,11 @@ describe("Experimental page check-in status dashboard contract", () => {
     );
     expect(standaloneBranch).toContain("<span");
     expect(standaloneBranch).not.toContain("<button");
+    expect(standaloneBranch).not.toContain("<Toggle");
     expect(standaloneBranch).not.toContain("toggleAuto");
+    // Visual language alignment with 10Router's warm palette and shared controls.
+    expect(CARD).toContain('import { Button, Card, Toggle } from "@/shared/components";');
+    expect(CARD).toContain("rounded-[var(--radius-pill)]");
+    expect(CARD).not.toMatch(/\b(?:emerald|sky|rose|slate|orange)-\d/);
   });
 });
