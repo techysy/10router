@@ -3,6 +3,10 @@
 import { DEFAULT_LOCALE, LOCALE_COOKIE, normalizeLocale } from "./config";
 
 let translationMap = {};
+// 优化器等新模块使用独立词典，避免把模块词条写入全局语言包。
+let optimizerTranslationMap = {};
+// 模型工具使用独立词典，不从 optimizer 回退。
+let modelToolsTranslationMap = {};
 let currentLocale = DEFAULT_LOCALE;
 let reloadCallbacks = [];
 
@@ -32,12 +36,69 @@ async function loadTranslations(locale) {
   }
 }
 
-// Translate text - exported for use in components
-export function translate(text) {
+// 加载优化器独立语言包；文件不存在时安全回退公共词典。
+function loadOptimizerTranslations(locale) {
+  // 英文是源语言，不需要词典。
+  if (locale === "en") {
+    optimizerTranslationMap = {};
+    return Promise.resolve();
+  }
+  return fetch(`/i18n/optimizer/${locale}.json`, { cache: "no-store" })
+    .then((response) => {
+      // 404 或其他失败都按空词典处理，不影响全局翻译。
+      if (!response.ok) return {};
+      return response.json();
+    })
+    .then((data) => {
+      optimizerTranslationMap = data && typeof data === "object" ? data : {};
+    })
+    .catch((error) => {
+      console.error("Failed to load optimizer translations:", error);
+      optimizerTranslationMap = {};
+    });
+}
+
+// 加载模型工具独立语言包；文件不存在时安全回退公共词典。
+function loadModelToolsTranslations(locale) {
+  // 英文是源语言，不需要词典。
+  if (locale === "en") {
+    modelToolsTranslationMap = {};
+    return Promise.resolve();
+  }
+  return fetch(`/i18n/model-tools/${locale}.json`)
+    .then((response) => {
+      // 404 或其他失败都按空词典处理。
+      if (!response.ok) return {};
+      return response.json();
+    })
+    .then((data) => {
+      modelToolsTranslationMap = data && typeof data === "object" ? data : {};
+    })
+    .catch((error) => {
+      console.error("Failed to load model-tools translations:", error);
+      modelToolsTranslationMap = {};
+    });
+}
+
+// Translate text；namespace 为 "optimizer" / "model-tools" 时优先读取模块独立词典。
+export function translate(text, namespace = "common") {
   if (!text || typeof text !== "string") return text;
   const trimmed = text.trim();
   if (!trimmed) return text;
   if (currentLocale === "en") return text;
+  if (namespace === "optimizer") {
+    // 模块词典缺少该词条，或历史生成时把英文原样写成译文时，继续回退公共词典；
+    // 否则“词典存在但值等于英文”会永久挡住后续补充的翻译。
+    const optimized = optimizerTranslationMap[trimmed];
+    if (optimized && optimized !== trimmed) return optimized;
+    return translationMap[trimmed] || text;
+  }
+  if (namespace === "model-tools") {
+    // 模型工具只回退公共词典，不依赖 optimizer，保证模块真正独立。
+    const localized = modelToolsTranslationMap[trimmed];
+    if (localized && localized !== trimmed) return localized;
+    return translationMap[trimmed] || text;
+  }
   return translationMap[trimmed] || text;
 }
 
@@ -139,7 +200,9 @@ export async function initRuntimeI18n() {
   
   currentLocale = getLocaleFromCookie();
   await loadTranslations(currentLocale);
-  
+  await loadOptimizerTranslations(currentLocale);
+  await loadModelToolsTranslations(currentLocale);
+
   // Process existing DOM
   processElement(document.body);
   
@@ -174,7 +237,9 @@ export async function initRuntimeI18n() {
 export async function reloadTranslations() {
   currentLocale = getLocaleFromCookie();
   await loadTranslations(currentLocale);
-  
+  await loadOptimizerTranslations(currentLocale);
+  await loadModelToolsTranslations(currentLocale);
+
   // Notify all registered callbacks
   reloadCallbacks.forEach(callback => callback());
   

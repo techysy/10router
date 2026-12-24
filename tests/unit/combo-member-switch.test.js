@@ -86,7 +86,7 @@ describe("combo member switch on volume/context overflow (issue #187)", () => {
   });
 });
 
-describe("combo all-failed status/body coherence (issue #186)", () => {
+describe("combo all-failed status/body coherence (issue #186 / P1-7)", () => {
   it("reports 503, not the first attempt's 402, when the last member has no active credentials", async () => {
     const log = logger();
     const handleSingleModel = vi.fn()
@@ -102,15 +102,21 @@ describe("combo all-failed status/body coherence (issue #186)", () => {
       autoSwitch: false,
     });
 
+    // 全失败统一 503 + combo_unavailable + Retry-After。
     expect(result.status).toBe(503);
+    expect(result.headers.get("retry-after")).toMatch(/^\d+$/);
     const body = await result.json();
+    expect(body.error.code).toBe("combo_unavailable");
     expect(body.error.message).toContain("No active credentials for provider: cbai");
+    // 按错误类别汇总摘要，而不是只保留最后一个成员的状态码。
+    expect(body.error.message).toContain("quota: autoclaw-cn/zai_glm-5.3-flash(402)");
+    expect(body.error.message).toContain("rate_limit: cbcn/glm-5.3-flash(429)");
+    expect(body.error.message).toContain("credentials: cbai/glm-5.3-flash(404)");
   });
 
-  it("final status comes from the last attempt, not the first", async () => {
-    // 413 switches member (issue #187); the last attempt is a plain 404. Before
-    // lastStatus followed lastError, the round answered with the FIRST
-    // attempt's 413 while the body described the 404.
+  it("unifies all-failed status to 503 instead of letting the last attempt's status win", async () => {
+    // 413 switches member (issue #187); the last attempt is a plain 404.
+    // P1-7: 全失败统一返回 503，并在摘要里保留每个成员的真实状态码与最后错误。
     const log = logger();
     const handleSingleModel = vi.fn()
       .mockResolvedValueOnce(fail(413, "request entity too large"))
@@ -124,8 +130,11 @@ describe("combo all-failed status/body coherence (issue #186)", () => {
       autoSwitch: false,
     });
 
-    expect(result.status).toBe(404);
+    expect(result.status).toBe(503);
+    expect(result.headers.get("retry-after")).toMatch(/^\d+$/);
     const body = await result.json();
+    expect(body.error.code).toBe("combo_unavailable");
     expect(body.error.message).toContain("model not available");
+    expect(body.error.message).toContain("client_error: a/m1(413), b/m2(404)");
   });
 });

@@ -524,6 +524,11 @@ function ComboCard({ combo, getCaps, comboByName = {}, activeProviders = [], cop
               onChange={(e) => onSetStrategy({ fallbackStrategy: e.target.value })}
               selectClassName="py-1.5 text-xs"
             />
+            {(current === "round-robin" || current === SESSION_ROUND_ROBIN) && (
+              <p className="mt-1 text-[11px] leading-4 text-amber-600 dark:text-amber-400">
+                {translate("Experimental feature — may be unstable. Use with caution.", "optimizer")}
+              </p>
+            )}
             {/* Issue #10: opt-in empty-answer fallback. Fusion has its own quality
                 pipeline (panel + judge), so the toggle only shows for fallback/RR. */}
             {current !== "fusion" && (

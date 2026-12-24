@@ -1,0 +1,202 @@
+[12:02:48] 🐛 [DBG:STREAM] chunk #2280 | size=226B | gap=516ms | total=564403B
+[12:02:50] 🐛 [DBG:STREAM] chunk #2300 | size=229B | gap=1ms | total=568953B
+[12:02:52] 🐛 [DBG:STREAM] chunk #2320 | size=235B | gap=1ms | total=573482B
+[12:02:54] 🐛 [DBG:STREAM] chunk #2340 | size=220B | gap=2ms | total=579183B
+[12:02:56] 🐛 [DBG:STREAM] chunk #2360 | size=226B | gap=1ms | total=583712B
+[12:02:57] ℹ️  [COMBO] router: codiv/openjev-0.1 → cbcn/deepseek-v4-pro of 12 candidates (conf 0.72, next cbai/deepseek-v4.1-flash 0.12)
+[12:02:57] ℹ️  [CHAT] Combo "autoModel" router → cbcn/deepseek-v4-pro
+[12:02:57] ℹ️  [COMBO] Trying model 1/12: cbcn/deepseek-v4-pro
+[12:02:57] ⚠️  [AUTH] codebuddy-cn | channel blocked (reset after 7m 1s) — skipping all accounts
+[12:02:57] ⚠️  [COMBO] Model cbcn/deepseek-v4-pro failed, trying next {"status":503}
+[12:02:57] ℹ️  [COMBO] Trying model 2/12: loomy/spark-x2.6
+[RULE_MISS] traceId=phmdxvo provider=codebuddy-cn model=cbcn/deepseek-v4-pro status=503 sig="codebuddy-cn|503|[codebuddy-cn/deepseek-v4-pro] 上游渠道风控临时冷却中（reset after <dur>自动解冻） 提示：当前请求触发上游渠道级安全风控（非账号问题）。出路：<n>. 开启新对话重试（推荐）；<n>. 输入 /compact 压缩会话后重试；<n>. 稍等窗口结束后自动恢复。（注意：切到其它渠道前请确认该渠道也有同名模型，否则会报 <n> 模型不存在。） (rese" retryAfterMs=421000 category=unknown
+[ERROR_EVENT] traceId=phmdxvo provider=codebuddy-cn model=cbcn/deepseek-v4-pro status=503 sig="codebuddy-cn|503|[codebuddy-cn/deepseek-v4-pro] 上游渠道风控临时冷却中（reset after <dur>自动解冻） 提示：当前请求触发上游渠道级安全风控（非账号问题）。出路：<n>. 开启新对话重试（推荐）；<n>. 输入 /compact 压缩会话后重试；<n>. 稍等窗口结束后自动恢复。（注意：切到其它渠道前请确认该渠道也有同名模型，否则会报 <n> 模型不存在。） (rese" retryAfterMs=421000
+[12:02:57] ℹ️  [AUTH] 🟩 loomy | Loomy-18784012064 | prio=1
+[ANALYZE_CANDIDATE] jobId=realtime provider=codebuddy-cn source=auto verdict=skipped_duplicate_live reason=cached_recent_parse
+[12:02:57] 🟣 ▶ POST autoModel → loomy/spark-x2.6 · FMT: openai→openai · STREAM · 35 MSG · 14 TOOL · ACC:Loomy-18784012064
+[RTK] saved 4181B / 96182B (4.3%) via [find,dedup-log] hits=6
+[12:02:57] 🟣 ⚙ CAVEMAN:full · PONYTAIL:full
+[12:02:57] 🐛 [DBG:FETCH] LOOMY → https://loomyad.xunfei.cn/api/v1/chat/completions | body=213397B | connectTimeout=39900ms
+[12:02:59] 🐛 [DBG:STREAM] chunk #2380 | size=220B | gap=1ms | total=588690B
+[12:03:02] 🐛 [DBG:STREAM] chunk #2400 | size=226B | gap=1ms | total=593421B
+[12:03:03] 🐛 [DBG:STREAM] chunk #2420 | size=220B | gap=560ms | total=599746B
+[12:03:05] 🐛 [DBG:STREAM] chunk #2440 | size=220B | gap=1ms | total=605405B
+[12:03:07] 🐛 [DBG:STREAM] chunk #2460 | size=226B | gap=1ms | total=610136B
+[12:03:09] 🐛 [DBG:STREAM] chunk #2480 | size=220B | gap=2ms | total=615316B
+[12:03:11] 🐛 [DBG:STREAM] chunk #2500 | size=220B | gap=1ms | total=621168B
+[12:03:12] 🐛 [DBG:STREAM] chunk #2520 | size=235B | gap=2ms | total=625706B
+[12:03:14] 🟢 ✗ ERROR 429 · qoder/mmodel_latest · 62020ms
+    URL: https://api3.qoder.sh/algo/api/v2/service/pro/sse/agent_chat_generation?FetchKeys=llm_model_result&AgentId=agent_common&Encode=1
+    [429]: qoder queue throttle (10605), retry after 60 seconds: {"code":"403","message":"{\"code\":\"10605\",\"message\":\"{\\\"errorCode\\\":0,\\\"isQueued\\\":true,\\\"modelKey\\\":\\\"mmodel_latest\\\",\\\"queueCount\\\":1,\\\"queueType\\\":\\\"p4\\\",\\\"retryAfterSeconds\\\":60,\\\"serviceAvailable\\\":true,\\\"subCode\\\":\\\"RESOURCE_LIMIT\\\",\\\"waitTime\\\":60}\",\"subCode\":\"RESOURCE_LIMIT\"}"}
+[12:03:14] ⚠️  [AUTH] 赵修曌 locked modelLock_mmodel_latest for 300s [429]
+❌ qoder [429]: [429]: qoder queue throttle (10605), retry after 60 seconds: {"code":"403","message":"{\"code\":\"10605\",\"message\":\"{\\\"errorCode\\\":0,\\\"isQueued\\\":true,\\\"modelKey\\\":\\\"mmodel_latest\\\",\\\"queueCount\\\":1,\\\"queueType\\\":\\\"p4\\\",\\\"retryAfterSeconds\\\":60,\\\"serviceAvailable\\\":true,\\\"subCode\\\":\\\"RESOURCE_LIMIT\\\",\\\"waitTime\\\":60}\",\"subCode\":\"RESOURCE_LIMIT\"}"}
+[12:03:14] ⚠️  [FALLBACK] ⇄ ACC:赵修曌 UNAVAILABLE (429) → NEXT ACCOUNT
+[12:03:14] ⚠️  [AUTH] qoder | all 1 accounts locked for mmodel_latest (reset after 5m) | lastError=[429]: qoder queue throttle (10605), retry after 6
+[12:03:14] ⚠️  [CHAT] [qoder/mmodel_latest] [429]: qoder queue throttle (10605), retry after 60 seconds: {"code":"403","message":"{\"code\":\"10605\",\"message\":\"{\\\"errorCode\\\":0,\\\"isQueued\\\":true,\\\"modelKey\\\":\\\"mmodel_latest\\\",\\\"queueCount\\\":1,\\\"queueType\\\":\\\"p4\\\",\\\"retryAfterSeconds\\\":60,\\\"serviceAvailable\\\":true,\\\"subCode\\\":\\\"RESOURCE_LIMIT\\\",\\\"waitTime\\\":60}\",\"subCode\":\"RESOURCE_LIMIT\"}"} (reset after 5m)
+[12:03:14] ⚠️  [COMBO] Model qd/mmodel_latest rate-limited; cooldown 301s (retry_after), interval first
+[12:03:14] ⚠️  [COMBO] Model qd/mmodel_latest failed, trying next {"status":429}
+[12:03:14] ℹ️  [COMBO] Trying model 5/14: qdc/qfmodel
+[RULE_MISS] traceId=phlliug provider=qoder model=qd/mmodel_latest status=429 sig="qoder|429|[qoder/mmodel_latest] [<n>]: qoder queue throttle (<n>), retry after <dur>: {\"code\":\"<n>\",\"message\":\"{\\\"code\\\":\\\"<n>\\\",\\\"message\\\":\\\"{\\\\\\\"errorcode\\\\\\\":<n>,\\\\\\\"isqueued\\\\\\\":true,\\\\\\\"modelkey\\\\\\\":\\\\\\\"m" retryAfterMs=300000 category=unknown
+[ERROR_EVENT] traceId=phlliug provider=qoder model=qd/mmodel_latest status=429 sig="qoder|429|[qoder/mmodel_latest] [<n>]: qoder queue throttle (<n>), retry after <dur>: {\"code\":\"<n>\",\"message\":\"{\\\"code\\\":\\\"<n>\\\",\\\"message\\\":\\\"{\\\\\\\"errorcode\\\\\\\":<n>,\\\\\\\"isqueued\\\\\\\":true,\\\\\\\"modelkey\\\\\\\":\\\\\\\"m" retryAfterMs=300000
+[12:03:14] ℹ️  [AUTH] 🟩 qoder-cn | Qoder-19150260860 | user (66.3%) | exp in 3d 8h | #1-pack-first
+[RULE_LIFECYCLE] ruleId=90a6e143-b8ab-4af2-ba55-1b041ec32f4d action=cooldown ruleKey=auto|qoder|queue category=queue source=template
+[12:03:14] ⚪ ▶ POST autoModel → qoder-cn/qfmodel · FMT: openai→openai · STREAM · 34 MSG · 15 TOOL · ACC:Qoder-19150260860
+[RTK] saved 4181B / 96182B (4.3%) via [find,dedup-log] hits=6
+[12:03:14] ⚪ ⚙ CAVEMAN:full · PONYTAIL:full
+[ANALYZE_CANDIDATE] jobId=realtime provider=qoder category=queue action=cooldown source=template verdict=rule_created reason=template:tpl-queue-throttle
+[12:03:14] 🐛 [DBG:STREAM] chunk #2540 | size=226B | gap=2ms | total=630657B
+[12:03:17] 🐛 [DBG:STREAM] chunk #2560 | size=220B | gap=1ms | total=636536B
+[12:03:19] 🐛 [DBG:STREAM] chunk #2580 | size=226B | gap=1ms | total=642463B
+[12:03:20] 🐛 [DBG:STREAM] pipe start | stallTimeout=120000ms
+[12:03:20] 🐛 [DBG:STREAM] chunk #1 | size=220B | gap=7ms | total=220B
+[12:03:20] 🐛 [DBG:STREAM] chunk #2 | size=202B | gap=1ms | total=422B
+[12:03:20] ℹ️  [COMBO] Model qdc/qfmodel streaming (HTTP 200)
+[12:03:20] ℹ️  [PREFILTER] req=phlliug combo=autoModel kind=combo 模型：15 个候选 → 14 个可用；冷却：mcode/MiniMax-M3.1-Flash 到 10:03:52（0） | cbcn/deepseek-v4-pro、cbcn/minimax-m3.1-flash 到 12:09:58（400）；首选：loomy/spark-x2.6；备选：qdc/qmodel_latest；跳过：mcode/MiniMax-M3.1-Flash（冷却中，79404s 后恢复）；尝试：第 1 次 cbcn/deepseek-v4-pro → 503、第 2 次 loomy/spark-x2.6 → 502、第 3 次 qdc/qmodel_latest → 429、第 4 次 qd/mmodel_latest → 429、第 5 次 qdc/qfmodel → 200；结果：第 1 个模型 cbcn/deepseek-v4-pro 失败（503），切到第 5 个 qdc/qfmodel，成功
+[12:03:20] 🐛 [DBG:STREAM] chunk #3 | size=206B | gap=8ms | total=628B
+[12:03:20] 🐛 [DBG:STREAM] chunk #4 | size=228B | gap=29ms | total=856B
+[12:03:20] 🐛 [DBG:STREAM] chunk #5 | size=210B | gap=27ms | total=1066B
+[12:03:20] 🐛 [DBG:STREAM] chunk #20 | size=203B | gap=38ms | total=4177B
+[12:03:20] 🐛 [DBG:STREAM] chunk #40 | size=214B | gap=19ms | total=8375B
+[12:03:21] 🐛 [DBG:STREAM] chunk #60 | size=205B | gap=35ms | total=12559B
+[12:03:21] 🐛 [DBG:STREAM] chunk #2600 | size=226B | gap=1ms | total=647465B
+[12:03:21] 🐛 [DBG:STREAM] chunk #80 | size=206B | gap=30ms | total=16732B
+[12:03:21] 🐛 [DBG:STREAM] chunk #100 | size=202B | gap=16ms | total=20877B
+[12:03:22] 🐛 [DBG:STREAM] chunk #120 | size=206B | gap=14ms | total=25037B
+[12:03:22] 🐛 [DBG:STREAM] chunk #140 | size=207B | gap=15ms | total=29192B
+[12:03:22] 🐛 [DBG:STREAM] chunk #160 | size=202B | gap=23ms | total=33365B
+[12:03:23] 🐛 [DBG:STREAM] chunk #2620 | size=226B | gap=1ms | total=651970B
+[12:03:23] 🐛 [DBG:STREAM] chunk #180 | size=205B | gap=16ms | total=37547B
+[12:03:23] 🐛 [DBG:STREAM] chunk #200 | size=207B | gap=0ms | total=41716B
+[12:03:23] 🐛 [DBG:STREAM] chunk #220 | size=202B | gap=15ms | total=45877B
+[12:03:24] 🐛 [DBG:STREAM] chunk #240 | size=218B | gap=16ms | total=50145B
+[12:03:24] 🐛 [DBG:STREAM] chunk #260 | size=208B | gap=1ms | total=54336B
+[12:03:24] 🐛 [DBG:STREAM] chunk #280 | size=210B | gap=15ms | total=58500B
+[12:03:25] 🐛 [DBG:STREAM] chunk #300 | size=206B | gap=18ms | total=62679B
+[12:03:25] 🐛 [DBG:STREAM] chunk #320 | size=211B | gap=21ms | total=66891B
+[12:03:26] 🐛 [DBG:STREAM] chunk #340 | size=206B | gap=1ms | total=71053B
+[12:03:26] 🐛 [DBG:STREAM] chunk #2640 | size=220B | gap=1ms | total=656493B
+[12:03:26] 🐛 [DBG:STREAM] chunk #360 | size=206B | gap=10ms | total=75219B
+[12:03:26] 🐛 [DBG:STREAM] chunk #2660 | size=235B | gap=1ms | total=661453B
+[12:03:26] 🐛 [DBG:STREAM] chunk #380 | size=207B | gap=15ms | total=79393B
+[12:03:26] 🐛 [DBG:STREAM] chunk #400 | size=212B | gap=15ms | total=83557B
+[12:03:27] 🐛 [DBG:STREAM] chunk #420 | size=206B | gap=14ms | total=87726B
+[12:03:27] 🐛 [DBG:STREAM] chunk #440 | size=205B | gap=15ms | total=91911B
+[12:03:27] 🐛 [DBG:STREAM] chunk #460 | size=206B | gap=16ms | total=96090B
+[12:03:28] 🐛 [DBG:STREAM] chunk #480 | size=210B | gap=16ms | total=100291B
+[12:03:28] 🐛 [DBG:STREAM] chunk #2680 | size=220B | gap=1ms | total=666404B
+[12:03:28] 🐛 [DBG:STREAM] chunk #500 | size=204B | gap=17ms | total=104516B
+[12:03:28] 🐛 [DBG:STREAM] chunk #520 | size=206B | gap=14ms | total=108728B
+[12:03:29] 🐛 [DBG:STREAM] chunk #540 | size=207B | gap=16ms | total=112927B
+[12:03:29] 🐛 [DBG:STREAM] chunk #560 | size=212B | gap=17ms | total=117112B
+[12:03:29] 🐛 [DBG:STREAM] chunk #580 | size=222B | gap=1ms | total=121298B
+[12:03:30] 🐛 [DBG:STREAM] chunk #600 | size=215B | gap=16ms | total=125461B
+[12:03:30] 🐛 [DBG:STREAM] chunk #620 | size=204B | gap=13ms | total=129653B
+[12:03:30] 🐛 [DBG:STREAM] chunk #2700 | size=226B | gap=585ms | total=671388B
+[12:03:30] 🐛 [DBG:STREAM] chunk #640 | size=214B | gap=16ms | total=133871B
+[12:03:31] 🐛 [DBG:STREAM] chunk #660 | size=217B | gap=22ms | total=138061B
+[12:03:31] 🐛 [DBG:STREAM] chunk #680 | size=204B | gap=17ms | total=142250B
+[12:03:32] 🐛 [DBG:STREAM] chunk #700 | size=210B | gap=18ms | total=146452B
+[12:03:32] 🐛 [DBG:STREAM] chunk #2720 | size=238B | gap=27ms | total=676131B
+[12:03:32] 🐛 [DBG:STREAM] chunk #720 | size=205B | gap=17ms | total=150655B
+[12:03:32] 🐛 [DBG:STREAM] chunk #740 | size=216B | gap=21ms | total=154889B
+[12:03:33] 🐛 [DBG:STREAM] chunk #760 | size=212B | gap=44ms | total=159057B
+[12:03:33] 🐛 [DBG:STREAM] chunk #780 | size=206B | gap=19ms | total=163250B
+[12:03:33] 🐛 [DBG:FETCH] LOOMY ← 200 | ttft=35767ms | ct=text/event-stream | cl=?
+[12:03:33] 🐛 [DBG:STREAM] pipe start | stallTimeout=120000ms
+[12:03:33] 🐛 [DBG:STREAM] chunk #1 | size=198B | gap=6ms | total=198B
+[12:03:33] 🐛 [DBG:STREAM] chunk #2 | size=208B | gap=116ms | total=406B
+[12:03:33] ℹ️  [COMBO] Model loomy/spark-x2.6 streaming (HTTP 200)
+[12:03:33] ℹ️  [PREFILTER] req=phmdxvo combo=autoModel kind=combo 模型：15 个候选 → 12 个可用；冷却：qdc/qmodel_latest、qdc/qfmodel 到 12:03:16（429） | mcode/MiniMax-M3.1-Flash 到 10:03:52（0） | cbcn/deepseek-v4-pro、cbcn/minimax-m3.1-flash 到 12:09:58（400）；首选：loomy/spark-x2.6；备选：qd/mmodel_latest；跳过：qdc/qmodel_latest（冷却中，22s 后恢复）、qdc/qfmodel（冷却中，22s 后恢复）、mcode/MiniMax-M3.1-Flash（冷却中，79258s 后恢复）；尝试：第 1 次 cbcn/deepseek-v4-pro → 503、第 2 次 loomy/spark-x2.6 → 200；结果：第 1 个模型 cbcn/deepseek-v4-pro 失败（503），切到第 2 个 loomy/spark-x2.6，成功
+[12:03:33] 🐛 [DBG:STREAM] chunk #3 | size=208B | gap=108ms | total=614B
+[12:03:33] 🐛 [DBG:STREAM] chunk #4 | size=208B | gap=92ms | total=822B
+[12:03:33] 🐛 [DBG:STREAM] chunk #800 | size=209B | gap=18ms | total=167468B
+[12:03:33] 🐛 [DBG:STREAM] chunk #5 | size=205B | gap=84ms | total=1027B
+[12:03:33] 🐛 [DBG:STREAM] chunk #2740 | size=220B | gap=1ms | total=680871B
+[12:03:34] 🐛 [DBG:STREAM] chunk #820 | size=230B | gap=21ms | total=171758B
+[12:03:34] 🐛 [DBG:STREAM] chunk #840 | size=207B | gap=33ms | total=175958B
+[12:03:34] 🟣 📊 DONE 309483ms · TTFT 31295ms · IN 80765 (CACHE ↻5120) · OUT 16000
+[12:03:34] 🔍 STREAM-CANCEL cancel reason=ResponseAborted | firstByteSeen=true | keepalivesSent=0 | sawUpstreamDone=true | sinceStart=309483ms
+[12:03:34] ✅ STREAM-CANCEL after upstream [DONE] — treating as normal completion (client closed post-sentinel)
+[12:03:34] 🐛 [DBG:STREAM] complete | chunks=2757 | bytes=684795 | dur=278201ms
+[12:03:34] 🐛 [DBG:STREAM] complete | chunks=2757 | bytes=684795 | dur=278202ms
+[12:03:34] 🔍 STREAM-ERR name=TypeError | msg=Invalid state: Controller is already closed | firstByteSeen=true | keepalivesSent=0 | wasConnected=false | sinceStart=309487ms
+[12:03:34] 🐛 [DBG:STREAM] chunk #860 | size=212B | gap=19ms | total=180155B
+[12:03:35] 🐛 [DBG:STREAM] chunk #880 | size=258B | gap=14ms | total=184956B
+[12:03:35] 🐛 [DBG:STREAM] chunk #20 | size=209B | gap=1ms | total=4243B
+[12:03:35] 🐛 [DBG:STREAM] chunk #900 | size=259B | gap=17ms | total=190064B
+[12:03:35] ℹ️  [COMBO] Model qdc/qfmodel succeeded
+[12:03:35] ⚪ 📊 DONE 20932ms · TTFT 5533ms · IN 73910 · OUT 2064
+[12:03:35] 🐛 [DBG:STREAM] upstream EOF | chunks=910 | bytes=192434 | dur=15411ms
+[12:03:35] 🐛 [DBG:SSE] flush | provider=qoder-cn | model=qfmodel | recvLines=910 | emitted=0 | events=[none]
+[12:03:35] 🐛 [DBG:STREAM] complete | chunks=910 | bytes=192434 | dur=15414ms
+[12:03:37] 🐛 [DBG:STREAM] chunk #40 | size=217B | gap=820ms | total=9146B
+[12:03:39] 🐛 [DBG:STREAM] chunk #60 | size=205B | gap=1ms | total=15722B
+[12:03:43] 🐛 [DBG:STREAM] chunk #80 | size=211B | gap=2ms | total=22730B
+[12:03:47] 🐛 [DBG:STREAM] chunk #100 | size=218B | gap=1ms | total=34979B
+[12:03:50] 🐛 [DBG:STREAM] chunk #120 | size=2525B | gap=1189ms | total=41933B
+[12:03:52] 🐛 [DBG:STREAM] chunk #140 | size=923B | gap=1ms | total=49452B
+[12:03:54] 🐛 [DBG:STREAM] chunk #160 | size=279B | gap=90ms | total=55228B
+[12:03:54] ℹ️  [COMBO] Model loomy/spark-x2.6 succeeded
+[12:03:54] 🟣 📊 DONE 57047ms · TTFT 35785ms · IN 87001 (CACHE ↻10368) · OUT 799
+[12:03:54] 🔍 STREAM-CANCEL cancel reason=ResponseAborted | firstByteSeen=true | keepalivesSent=0 | sawUpstreamDone=true | sinceStart=57048ms
+[12:03:54] ✅ STREAM-CANCEL after upstream [DONE] — treating as normal completion (client closed post-sentinel)
+[12:03:54] 🐛 [DBG:STREAM] complete | chunks=170 | bytes=57774 | dur=21277ms
+[12:03:54] 🐛 [DBG:STREAM] complete | chunks=170 | bytes=57774 | dur=21278ms
+[12:03:54] 🔍 STREAM-ERR name=TypeError | msg=Invalid state: Controller is already closed | firstByteSeen=true | keepalivesSent=0 | wasConnected=false | sinceStart=57050ms
+[12:03:57] ℹ️  [COMBO] router: codiv/openjev-0.1 → cbcn/deepseek-v4-pro of 12 candidates (conf 0.64, next cbai/deepseek-v4.1-flash 0.26)
+[12:03:57] ℹ️  [CHAT] Combo "autoModel" router → cbcn/deepseek-v4-pro
+[12:03:57] ℹ️  [COMBO] Trying model 1/12: cbcn/deepseek-v4-pro
+[12:03:57] ⚠️  [AUTH] codebuddy-cn | channel blocked (reset after 6m 2s) — skipping all accounts
+[12:03:57] ⚠️  [COMBO] Model cbcn/deepseek-v4-pro failed, trying next {"status":503}
+[12:03:57] ℹ️  [COMBO] Trying model 2/12: loomy/spark-x2.6
+[RULE_MISS] traceId=phnboye provider=codebuddy-cn model=cbcn/deepseek-v4-pro status=503 sig="codebuddy-cn|503|[codebuddy-cn/deepseek-v4-pro] 上游渠道风控临时冷却中（reset after <dur>自动解冻） 提示：当前请求触发上游渠道级安全风控（非账号问题）。出路：<n>. 开启新对话重试（推荐）；<n>. 输入 /compact 压缩会话后重试；<n>. 稍等窗口结束后自动恢复。（注意：切到其它渠道前请确认该渠道也有同名模型，否则会报 <n> 模型不存在。） (rese" retryAfterMs=362000 category=unknown
+[ERROR_EVENT] traceId=phnboye provider=codebuddy-cn model=cbcn/deepseek-v4-pro status=503 sig="codebuddy-cn|503|[codebuddy-cn/deepseek-v4-pro] 上游渠道风控临时冷却中（reset after <dur>自动解冻） 提示：当前请求触发上游渠道级安全风控（非账号问题）。出路：<n>. 开启新对话重试（推荐）；<n>. 输入 /compact 压缩会话后重试；<n>. 稍等窗口结束后自动恢复。（注意：切到其它渠道前请确认该渠道也有同名模型，否则会报 <n> 模型不存在。） (rese" retryAfterMs=362000
+[12:03:57] ℹ️  [AUTH] 🟩 loomy | Loomy-18784012064 | prio=1
+[ANALYZE_CANDIDATE] jobId=realtime provider=codebuddy-cn source=auto verdict=skipped_duplicate_live reason=cached_recent_parse
+[12:03:57] 🟤 ▶ POST autoModel → loomy/spark-x2.6 · FMT: openai→openai · STREAM · 37 MSG · 14 TOOL · ACC:Loomy-18784012064
+[RTK] saved 4181B / 97094B (4.3%) via [find,dedup-log] hits=6
+[12:03:57] 🟤 ⚙ CAVEMAN:full · PONYTAIL:full
+[12:03:57] 🐛 [DBG:FETCH] LOOMY → https://loomyad.xunfei.cn/api/v1/chat/completions | body=216060B | connectTimeout=40300ms
+[RULE_LIFECYCLE] ruleId=4fa60e60-da19-4934-a66f-14b115f61cad action=restored reason=ttl restoredWeight=100 previousStatus=active
+[RULE_LIFECYCLE] ruleId=4fa60e60-da19-4934-a66f-14b115f61cad action=archived reason=ttl hitCount=0 falsePositiveCount=0
+[12:04:20] 🐛 [DBG:FETCH] LOOMY ← 200 | ttft=22880ms | ct=text/event-stream | cl=?
+[12:04:20] 🐛 [DBG:STREAM] pipe start | stallTimeout=120000ms
+[12:04:20] 🐛 [DBG:STREAM] chunk #1 | size=198B | gap=4ms | total=198B
+[12:04:20] 🐛 [DBG:STREAM] chunk #2 | size=211B | gap=122ms | total=409B
+[12:04:20] ℹ️  [COMBO] Model loomy/spark-x2.6 streaming (HTTP 200)
+[12:04:20] ℹ️  [PREFILTER] req=phnboye combo=autoModel kind=combo 模型：15 个候选 → 12 个可用；冷却：qd/mmodel_latest、qd/gfmodel 到 12:08:14（429） | mcode/MiniMax-M3.1-Flash 到 10:03:52（0） | cbcn/deepseek-v4-pro、cbcn/minimax-m3.1-flash 到 12:09:58（400）；首选：loomy/spark-x2.6；备选：qdc/qmodel_latest；跳过：qd/mmodel_latest（冷却中，260s 后恢复）、qd/gfmodel（冷却中，260s 后恢复）、mcode/MiniMax-M3.1-Flash（冷却中，79198s 后恢复）；尝试：第 1 次 cbcn/deepseek-v4-pro → 503、第 2 次 loomy/spark-x2.6 → 200；结果：第 1 个模型 cbcn/deepseek-v4-pro 失败（503），切到第 2 个 loomy/spark-x2.6，成功
+[12:04:20] 🐛 [DBG:STREAM] chunk #3 | size=208B | gap=82ms | total=617B
+[12:04:20] 🐛 [DBG:STREAM] chunk #4 | size=208B | gap=81ms | total=825B
+[12:04:20] 🐛 [DBG:STREAM] chunk #5 | size=214B | gap=81ms | total=1039B
+[12:04:22] 🐛 [DBG:STREAM] chunk #20 | size=1906B | gap=2ms | total=6951B
+[12:04:26] 🐛 [DBG:STREAM] chunk #40 | size=200B | gap=1ms | total=13415B
+[12:04:28] 🐛 [DBG:STREAM] chunk #60 | size=801B | gap=2ms | total=19079B
+[12:04:31] 🐛 [DBG:STREAM] chunk #80 | size=194B | gap=353ms | total=25125B
+[12:04:35] 🐛 [DBG:STREAM] chunk #100 | size=193B | gap=1ms | total=30781B
+[12:04:37] 🐛 [DBG:STREAM] chunk #120 | size=203B | gap=2ms | total=35798B
+[12:04:40] 🐛 [DBG:STREAM] chunk #140 | size=615B | gap=1ms | total=43555B
+[12:04:43] 🐛 [DBG:STREAM] chunk #160 | size=195B | gap=2ms | total=50113B
+[12:04:48] 🐛 [DBG:STREAM] chunk #180 | size=207B | gap=0ms | total=59220B
+[12:04:51] 🐛 [DBG:STREAM] chunk #200 | size=201B | gap=3ms | total=65721B
+[12:04:56] 🐛 [DBG:STREAM] chunk #220 | size=209B | gap=487ms | total=74301B
+[12:04:58] 🐛 [DBG:STREAM] chunk #240 | size=200B | gap=209ms | total=79826B
+[12:05:03] 🐛 [DBG:STREAM] chunk #260 | size=199B | gap=3ms | total=88543B
+[12:05:06] 🐛 [DBG:STREAM] chunk #280 | size=212B | gap=0ms | total=93700B
+[12:05:11] 🐛 [DBG:STREAM] chunk #300 | size=203B | gap=339ms | total=101087B
+[12:05:15] 🐛 [DBG:STREAM] chunk #320 | size=206B | gap=1ms | total=107412B
+[12:05:18] 🐛 [DBG:STREAM] chunk #340 | size=200B | gap=1ms | total=113429B
+[12:05:24] 🐛 [DBG:STREAM] chunk #360 | size=194B | gap=1ms | total=120369B
+[12:05:25] 🐛 [DBG:STREAM] chunk #380 | size=417B | gap=1ms | total=125427B
+[12:05:30] 🐛 [DBG:STREAM] chunk #400 | size=206B | gap=353ms | total=135091B
+[12:05:33] 🐛 [DBG:STREAM] chunk #420 | size=220B | gap=2ms | total=140824B
+[12:05:35] 🐛 [DBG:STREAM] chunk #440 | size=197B | gap=2ms | total=146317B
+[12:05:39] 🐛 [DBG:STREAM] chunk #460 | size=1202B | gap=471ms | total=155384B
+[12:05:42] ℹ️  [COMBO] Model loomy/spark-x2.6 succeeded
+[12:05:42] 🟤 📊 DONE 105135ms · TTFT 22902ms · IN 88109 (CACHE ↻86976) · OUT 3218
+[12:05:42] 🔍 STREAM-CANCEL cancel reason=ResponseAborted | firstByteSeen=true | keepalivesSent=0 | sawUpstreamDone=true | sinceStart=105145ms
+[12:05:42] ✅ STREAM-CANCEL after upstream [DONE] — treating as normal completion (client closed post-sentinel)
+[12:05:42] 🐛 [DBG:STREAM] complete | chunks=471 | bytes=161976 | dur=82255ms
+[12:05:42] 🐛 [DBG:STREAM] complete | chunks=471 | bytes=161976 | dur=82256ms
+[12:05:42] 🔍 STREAM-ERR name=TypeError | msg=Invalid state: Controller is already closed | firstByteSeen=true | keepalivesSent=0 | wasConnected=false | sinceStart=105149ms
+[RULE_LIFECYCLE] ruleId=90a6e143-b8ab-4af2-ba55-1b041ec32f4d action=restored reason=ttl restoredWeight=100 previousStatus=active
+[RULE_LIFECYCLE] ruleId=90a6e143-b8ab-4af2-ba55-1b041ec32f4d action=archived reason=ttl hitCount=0 falsePositiveCount=0

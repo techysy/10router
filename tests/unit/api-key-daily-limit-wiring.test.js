@@ -107,7 +107,9 @@ describe("schema & backup-path plumbing", () => {
   it("schema declares the additive column and bumps the version", () => {
     const src = read("src/lib/db/schema.js");
     // v1.4.1 whitelist work bumped 2 → 3; the bump (not the number) is the invariant.
-    expect(src).toMatch(/export const SCHEMA_VERSION = [3-9];/);
+    const version = Number(src.match(/export const SCHEMA_VERSION = (\d+);/)?.[1]);
+    expect(Number.isInteger(version)).toBe(true);
+    expect(version).toBeGreaterThanOrEqual(3);
     expect(src).toContain('dailyTokenLimit: "INTEGER",');
     expect(src).toContain('allowedModels: "TEXT",');
     expect(src).toContain('allowedCombos: "TEXT",');

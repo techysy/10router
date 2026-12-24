@@ -23,6 +23,11 @@ import crypto from "node:crypto";
 import {
   TRAE_TOOL_SCHEMA_MAX_CHARS,
   TRAE_TOOL_DESC_MAX_CHARS,
+  TRAE_ESSENTIAL_TOOL_SCHEMA_MIN_CHARS,
+  TRAE_ESSENTIAL_TOOL_DESC_MIN_CHARS,
+  TRAE_TOOL_PROMPT_MAX_CHARS_CEILING,
+  TRAE_ESSENTIAL_TOOL_NAMES,
+  TRAE_PROTECTED_PARAM_NAMES,
 } from "../config/traeConfig.js";
 
 export const TRAE_TOOL_BEGIN = "<|FunctionCallBegin|>";
@@ -30,9 +35,91 @@ export const TRAE_TOOL_END = "<|FunctionCallEnd|>";
 
 // ── ① 注入 ─────────────────────────────────────────────────────────────────
 
+function toolName(tool) {
+  return String(tool?.function?.name || tool?.name || "").trim();
+}
+
+// 必需工具：读文件/列目录/搜索/执行命令。MCP 前缀按后缀匹配。
+function isEssentialTool(name) {
+  const normalized = String(name || "").toLowerCase();
+  return TRAE_ESSENTIAL_TOOL_NAMES.some((candidate) => (
+    normalized === candidate
+    || normalized.endsWith(`__${candidate}`)
+    || normalized.endsWith(`_${candidate}`)
+    || normalized.startsWith(`${candidate}_`)
+  ));
+}
+
+// 路径/执行参数：即使不是 required，也不能在压缩 schema 时丢掉。
+function isProtectedParam(name) {
+  const normalized = String(name || "").toLowerCase();
+  return TRAE_PROTECTED_PARAM_NAMES.some((candidate) => (
+    normalized === candidate
+    || normalized.endsWith(`__${candidate}`)
+    || normalized.endsWith(`_${candidate}`)
+  ));
+}
+
+// 先压描述：递归去掉 schema 里的 description/examples/default/$comment。
+// 这些字段不参与参数构造，去掉后 JSON 仍合法。
+function stripSchemaDescriptions(value) {
+  if (Array.isArray(value)) return value.map(stripSchemaDescriptions);
+  if (!value || typeof value !== "object") return value;
+  const next = {};
+  for (const [key, child] of Object.entries(value)) {
+    if (key === "description" || key === "examples" || key === "default" || key === "$comment") continue;
+    next[key] = stripSchemaDescriptions(child);
+  }
+  return next;
+}
+
+// 后压参数：只移除 optional 属性；required 和路径/执行参数永远保留。
+// 这样即使预算很紧，模型仍能构造出合法的 read_file/list_dir/run_command 参数。
+function compactToolParameters(params, maxChars, essential) {
+  let candidate;
+  try {
+    candidate = stripSchemaDescriptions(params);
+  } catch {
+    return '{"type":"object"}';
+  }
+  let serialized;
+  try { serialized = JSON.stringify(candidate); } catch { return '{"type":"object"}'; }
+  if (serialized.length <= maxChars) return serialized;
+
+  const properties = candidate?.properties;
+  if (!properties || typeof properties !== "object") return serialized;
+
+  const required = new Set(Array.isArray(candidate.required) ? candidate.required : []);
+  const entries = Object.entries(properties);
+  const kept = {};
+  const optional = [];
+  for (const [name, schema] of entries) {
+    if (required.has(name) || (essential && isProtectedParam(name))) kept[name] = schema;
+    else optional.push([name, schema]);
+  }
+  candidate = {
+    ...candidate,
+    properties: kept,
+    required: [...required].filter((name) => Object.hasOwn(kept, name)),
+  };
+  try { serialized = JSON.stringify(candidate); } catch { return '{"type":"object"}'; }
+
+  // 必需字段本身就超预算时，不再继续裁（裁了就不是合法工具 schema）。
+  if (essential && serialized.length > maxChars) return serialized;
+
+  // 还有空间时按原顺序补回 optional 属性。
+  for (const [name, schema] of optional) {
+    const next = { ...candidate, properties: { ...candidate.properties, [name]: schema } };
+    const nextSerialized = JSON.stringify(next);
+    if (nextSerialized.length > maxChars) continue;
+    candidate = next;
+    serialized = nextSerialized;
+  }
+  return serialized;
+}
+
 // OpenAI 形状 {type:'function',function:{name,description,parameters}} 为主；
-// Claude 形状 {name,description,input_schema} 兜底。schema 截断到 1500 字符
-// （trae2api-hub 用 500——太短会让复杂工具的参数约束丢失，实测 1500 平衡）。
+// Claude 形状 {name,description,input_schema} 兜底。
 //
 // descChars / schemaChars 可由调用方压小（#212）：工具一多，整块 schema JSON
 // 自己就能顶到 30k 字符，而上游对整个 query 有硬上限——按比例摊薄每个工具的
@@ -41,17 +128,23 @@ function traeToolSpecs(tools, descChars = TRAE_TOOL_DESC_MAX_CHARS, schemaChars 
   const specs = [];
   for (const t of Array.isArray(tools) ? tools : []) {
     const fn = t?.function || t;
-    const name = String(fn?.name || "").trim();
+    const name = toolName(t);
     if (!name) continue;
     let params = fn?.parameters ?? fn?.input_schema;
     if (!params || typeof params !== "object") params = { type: "object", properties: {} };
-    let paramsStr;
-    try { paramsStr = JSON.stringify(params); } catch { paramsStr = '{"type":"object"}'; }
-    if (paramsStr.length > schemaChars) paramsStr = paramsStr.slice(0, schemaChars);
+    const essential = isEssentialTool(name);
+    // 必需工具的 schema 下限高于普通工具；它们的 required/路径参数由
+    // compactToolParameters 保证不被截。
+    const effectiveSchemaChars = essential
+      ? Math.max(schemaChars, TRAE_ESSENTIAL_TOOL_SCHEMA_MIN_CHARS)
+      : schemaChars;
+    const effectiveDescChars = essential
+      ? Math.max(descChars, TRAE_ESSENTIAL_TOOL_DESC_MIN_CHARS)
+      : descChars;
     specs.push({
       name,
-      description: String(fn?.description || "").trim().replace(/\s+/g, " ").slice(0, descChars),
-      parameters: paramsStr,
+      description: String(fn?.description || "").trim().replace(/\s+/g, " ").slice(0, effectiveDescChars),
+      parameters: compactToolParameters(params, effectiveSchemaChars, essential),
     });
   }
   return specs;
@@ -87,7 +180,18 @@ export function buildTraeToolPrompt(tools, options = {}) {
   if (maxChars > 0) {
     // 固定文字（声明部分）永远保留，剩下的预算全部给 schema JSON。
     const fixedChars = TOOL_PROMPT_HEAD.length + TOOL_PROMPT_TAIL.length + 2;
-    const available = Math.max(0, maxChars - fixedChars);
+    const toolList = Array.isArray(tools) ? tools.filter((tool) => toolName(tool)) : [];
+    const essentialCount = toolList.filter((tool) => isEssentialTool(toolName(tool))).length;
+    // 必需工具的 schema 有保底下限；工具数多时按“保底 + 每工具固定开销”
+    // 抬高总预算，但不超过 ceiling，避免挤掉对话。
+    const minimumChars = fixedChars
+      + essentialCount * TRAE_ESSENTIAL_TOOL_SCHEMA_MIN_CHARS
+      + Math.max(0, toolList.length - essentialCount) * 60;
+    const effectiveMax = Math.min(
+      TRAE_TOOL_PROMPT_MAX_CHARS_CEILING,
+      Math.max(maxChars, minimumChars),
+    );
+    const available = Math.max(0, effectiveMax - fixedChars);
     fitted = fitToolSpecs(tools, available);
   }
 
@@ -99,7 +203,8 @@ export function buildTraeToolPrompt(tools, options = {}) {
 // 按 3:1 分（参数名/类型比描述更影响模型构造 arguments），再按实际溢出比例
 // 迭代收缩。切片下限留得住「参数名 + 类型」。
 function fitToolSpecs(tools, available) {
-  const count = Array.isArray(tools) ? tools.length : 0;
+  const toolList = Array.isArray(tools) ? tools.filter((tool) => toolName(tool)) : [];
+  const count = toolList.length;
   if (count === 0 || available <= 0) return [];
   let paramChars = TRAE_TOOL_SCHEMA_MAX_CHARS;
   let descChars = TRAE_TOOL_DESC_MAX_CHARS;

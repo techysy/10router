@@ -14,10 +14,13 @@ export const SSE_HEADERS_NO_BUFFER = {
   "X-Accel-Buffering": "no"
 };
 
-// Variant for client-facing SSE responses (adds permissive CORS)
+// Variant for client-facing SSE responses (adds permissive CORS).
+// `X-Accel-Buffering: no` + `no-transform` keep nginx/compression middleboxes
+// from buffering the body, so the first byte reaches the client immediately.
 export const SSE_HEADERS_CORS = {
   "Content-Type": "text/event-stream",
-  "Cache-Control": "no-cache",
+  "Cache-Control": "no-cache, no-transform",
   "Connection": "keep-alive",
+  "X-Accel-Buffering": "no",
   "Access-Control-Allow-Origin": "*"
 };
