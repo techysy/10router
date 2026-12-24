@@ -1,0 +1,232 @@
+// Shared model-family normalization, display labels, and vendor-logo mapping.
+// Single source of truth for:
+// - Usage chart aggregation (`src/lib/db/repos/usageRepo.js` -> `getChartData`)
+// - Usage chart legend & tooltip (`src/app/(dashboard)/dashboard/usage/components/UsageChart.js`)
+// - Usage "by model" table grouping & logos (`src/shared/components/UsageStats.js`)
+// - Endpoint page active model family cards (`src/app/(dashboard)/dashboard/endpoint/EndpointPageClient.js`)
+//
+// Vendor logo files live under `public/providers/feige-<icon>.png` (copied from
+// feige-fry-cards). Only families with an existing PNG asset carry an `icon`
+// value; others stay `null` so callers render a neutral fallback icon instead
+// of a broken image.
+
+export const FAMILY_META = {
+  glm: { label: "GLM", icon: "zhipu" },
+  gpt: { label: "GPT", icon: "openai" },
+  openai: { label: "OpenAI", icon: "openai" },
+  qwen: { label: "Qwen", icon: "qwen" },
+  deepseek: { label: "DeepSeek", icon: "deepseek" },
+  minimax: { label: "MiniMax", icon: "minimax" },
+  gemini: { label: "Gemini", icon: "gemini" },
+  claude: { label: "Claude", icon: "claude" },
+  kimi: { label: "Kimi", icon: "kimi" },
+  hunyuan: { label: "Hunyuan", icon: "hunyuan" },
+  doubao: { label: "Doubao", icon: "doubao" },
+  mimo: { label: "MiMo", icon: "xiaomimimo" },
+  step: { label: "Step", icon: "stepfun" },
+  codebuddy: { label: "CodeBuddy", icon: "codebuddy" },
+  dots: { label: "Dots", icon: "dotsstudio" },
+  muse: { label: "Muse", icon: "muse" },
+  ling: { label: "Ling", icon: "ling" },
+  upstage: { label: "Upstage", icon: "upstage" },
+  longcat: { label: "LongCat", icon: "longcat" },
+  codex: { label: "Codex", icon: "openai" },
+  grok: { label: "Grok", icon: null },
+  nemotron: { label: "Nemotron", icon: null },
+  llama: { label: "Llama", icon: null },
+  mistral: { label: "Mistral", icon: null },
+  flux: { label: "FLUX", icon: null },
+  auto: { label: "Auto", icon: null },
+  other: { label: "Other", icon: null },
+};
+
+// Opaque or proprietary codenames mapped to recognized product families.
+// E.g. Qoder internal codenames: qfmodel/qmodel → qwen, dfmodel/dmodel → deepseek.
+// 2026-11-11 gaps found in live traffic: lmodel (QoDuck) is Qoder's Qwen-family
+// test model and q37fmodel is Qwen3.7-Flash — both leaked out as their own
+// chart legend entries; jmodel is Step-5-Preview and folds into step.
+const CODENAME_FAMILIES = [
+  [/^(?:l|q(?:f|37f)?)model(?:_.*)?$/, "qwen"],
+  [/^d(?:f)?model(?:_.*)?$/, "deepseek"],
+  [/^kmodel(?:_.*)?$/, "kimi"],
+  [/^g(?:f|m\d+)?model(?:_.*)?$/, "glm"],
+  [/^mmodel(?:_.*)?$/, "minimax"],
+  [/^jmodel(?:_.*)?$/, "step"],
+  [/^(?:ultimate|performance)$/, "claude"],
+  [/^qwq(?:-.*)?$/, "qwen"],
+];
+
+// Routing prefixes prepended by aggregator/desktop gateways (AutoClaw, Z.ai,
+// etc.) that precede the real product name with an underscore — e.g.
+// `zai_glm-5.3-flash`, `zaicoding_glm-5.3`, `tdpsk_deepseek-v4`, `zai_auto`.
+const MODEL_ROUTING_PREFIX_RE = /^(?:zai|zaicoding|tdpsk|zhipu)_/;
+
+// Brand consolidation: different product-line prefixes or aliases of one brand
+// fold into one family so charts, tables and endpoint cards show a single group
+// per vendor rather than splitting StepFun into "step" + "stepaudio", Tencent
+// Hunyuan into "hy" + "hunyuan", QwenWork aliases into "qwork" + "qwen",
+// Zhipu/ChatGLM/ZCode into separate entries alongside "glm", Anthropic into
+// "claude", or Moonshot into "kimi". Keys are post-strip segments.
+const BRAND_FAMILIES = {
+  stepaudio: "step",
+  qwork: "qwen",
+  hy: "hunyuan",
+  chatglm: "glm",
+  zhipu: "glm",
+  zcode: "glm",
+  anthropic: "claude",
+  moonshot: "kimi",
+};
+
+// Boundary-matched family table mirroring the feige-fry-cards vendor logos.
+// Used as a fallback when the leading segment alone is not a known family
+// (e.g. `custom-prefix-gemini-4` or `aws_claude_sonnet`).
+export const ACTIVE_MODEL_FAMILIES = [
+  ["deepseek", "deepseek", "DeepSeek"],
+  ["hy", "hunyuan", "Hunyuan"],
+  ["hunyuan", "hunyuan", "Hunyuan"],
+  ["qwen", "qwen", "Qwen"],
+  // qwork-auto is a QwenWork routing alias, not a separate product family.
+  ["qwork", "qwen", "Qwen"],
+  // zhipu/glm/zcode/chatglm share the official Zhipu mark and fold into GLM.
+  ["zhipu", "zhipu", "GLM"],
+  ["glm", "zhipu", "GLM"],
+  ["zcode", "zhipu", "GLM"],
+  ["chatglm", "zhipu", "GLM"],
+  ["claude", "claude", "Claude"],
+  ["anthropic", "claude", "Claude"],
+  ["gemini", "gemini", "Gemini"],
+  ["kimi", "kimi", "Kimi"],
+  ["moonshot", "kimi", "Kimi"],
+  ["minimax", "minimax", "MiniMax"],
+  ["doubao", "doubao", "Doubao"],
+  ["gpt", "openai", "GPT"],
+  ["openai", "openai", "OpenAI"],
+  ["codex", "openai", "Codex"],
+  ["stepaudio", "stepfun", "Step"],
+  ["step", "stepfun", "Step"],
+  ["codebuddy", "codebuddy", "CodeBuddy"],
+  ["grok", null, "Grok"],
+  ["longcat", "longcat", "LongCat"],
+  ["mimo", "xiaomimimo", "MiMo"],
+  ["dots", "dotsstudio", "Dots"],
+  ["muse", "muse", "Muse"],
+  ["ling", "ling", "Ling"],
+  ["upstage", "upstage", "Upstage"],
+  ["nemotron", null, "Nemotron"],
+  ["llama", null, "Llama"],
+  ["mistral", null, "Mistral"],
+  ["flux", null, "FLUX"],
+];
+
+const ACTIVE_FAMILY_MATCHERS = ACTIVE_MODEL_FAMILIES.map(([needle]) => ({
+  key: BRAND_FAMILIES[needle] || needle,
+  re: new RegExp(`(?:^|[^a-z])${needle}(?:[0-9.]*(?:[^a-z]|$))`),
+}));
+
+function resolveLeadingFamily(raw) {
+  const noPrefix = raw.includes("/") ? raw.slice(raw.lastIndexOf("/") + 1) : raw;
+  const lower = noPrefix.toLowerCase();
+  // Custom-channel ids look like "<uuid>:<name>" — hex prefix catches them;
+  // no length cap (real descriptive names run 25-30 chars).
+  if (/^[0-9a-f]{8,}/.test(lower)) return { key: "other", isUuid: true, lower };
+
+  for (const [pattern, family] of CODENAME_FAMILIES) {
+    if (pattern.test(lower)) return { key: family, isUuid: false, lower };
+  }
+
+  // Strip gateway routing prefixes (`zai_`, `zaicoding_`, `tdpsk_`, `zhipu_`)
+  // and split on `-`, `_` or `:` so ids like `zai_glm-5.3-flash`,
+  // `qwen3.8_flash`, `minimax_m4` and `auto:free` resolve to their real family.
+  const cleaned = lower.replace(MODEL_ROUTING_PREFIX_RE, "");
+  const segs = cleaned.split(/[-_:]/);
+  // Some brands attach the version DIRECTLY to the name with no separator, so it
+  // lands inside segs[0] and survives the split: hy4-preview → "hy4",
+  // hy3 → "hy3", qwen3.8-flash → "qwen3.8", FLUX.1-schnell → "flux.1".
+  // Stripping a trailing (optional dot +) numeric run folds those into one
+  // family (hunyuan / qwen / flux) — same aggregation the hyphenated form
+  // already gets (gpt-6-astra → gpt). Guard keeps a purely numeric first
+  // segment intact instead of collapsing it to "".
+  const first = segs[0] || "other";
+  const stripped = first.replace(/\.?[0-9]+(?:\.[0-9]+)*$/, "") || first;
+  return { key: BRAND_FAMILIES[stripped] || stripped, isUuid: false, lower };
+}
+
+function matchBoundaryFamily(raw, display) {
+  const norm = String(raw || "")
+    .toLowerCase()
+    .replace(/^.*[/]/, "")
+    .replace(/[\s_.:/]+/g, "-")
+    .replace(/-+/g, "-")
+    .replace(/^-|-$/g, "");
+  const hay = display ? `${norm} ${String(display).toLowerCase()}` : norm;
+  for (const { key, re } of ACTIVE_FAMILY_MATCHERS) {
+    if (re.test(hay)) return key;
+  }
+  return null;
+}
+
+/**
+ * Normalize a model id (and optional display name) to a canonical lowercase
+ * family key used by UsageChart series, UsageStats table grouping, and
+ * EndpointPageClient active-family cards.
+ */
+export function modelFamilyName(model, display) {
+  const raw = String(model || "unknown");
+  const primary = resolveLeadingFamily(raw);
+  if (primary.isUuid) {
+    if (display && String(display) !== raw) {
+      const fromDisplay = resolveLeadingFamily(String(display));
+      if (!fromDisplay.isUuid && FAMILY_META[fromDisplay.key]) return fromDisplay.key;
+      const boundary = matchBoundaryFamily("", display);
+      if (boundary) return boundary;
+    }
+    return "other";
+  }
+  if (FAMILY_META[primary.key]) return primary.key;
+
+  const boundary = matchBoundaryFamily(raw, display);
+  if (boundary) return boundary;
+
+  if (display && String(display) !== raw) {
+    const fromDisplay = resolveLeadingFamily(String(display));
+    if (!fromDisplay.isUuid && FAMILY_META[fromDisplay.key]) return fromDisplay.key;
+  }
+
+  return primary.key;
+}
+
+/**
+ * Display label for a canonical family key (e.g. "minimax" → "MiniMax").
+ * Unknown keys pass through unchanged.
+ */
+export function formatFamilyLabel(family) {
+  return FAMILY_META[family]?.label || String(family || "Other");
+}
+
+/**
+ * Full family metadata for rendering table group headers and cards.
+ */
+export function getModelFamilyInfo(model, display) {
+  const key = modelFamilyName(model, display);
+  const meta = FAMILY_META[key];
+  const icon = meta?.icon || null;
+  return {
+    key,
+    label: meta?.label || key,
+    icon,
+    iconSrc: icon ? `/providers/feige-${icon}.png` : null,
+  };
+}
+
+/**
+ * Variant used by EndpointPageClient's ActiveModelsDigestCard: unrecognized
+ * ids collapse to `{ key: "other", icon: null, label: "Other" }` instead of
+ * creating ad-hoc cards for random prefixes.
+ */
+export function activeModelFamily(raw, display) {
+  const key = modelFamilyName(raw, display);
+  const meta = FAMILY_META[key];
+  if (!meta || key === "other") return { key: "other", icon: null, label: "Other" };
+  return { key, icon: meta.icon || null, label: meta.label };
+}

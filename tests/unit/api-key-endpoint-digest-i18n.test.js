@@ -42,11 +42,13 @@ describe("API key endpoint digest wiring", () => {
   });
 
   it("groups normalized model ids into vendor-family cards with feige logos", () => {
-    const start = page.indexOf("const ACTIVE_MODEL_FAMILIES");
+    const familyModule = read("src/shared/utils/modelFamily.js");
+    const start = page.indexOf("function ActiveModelsDigestCard");
     const end = page.indexOf("function translateKeyName", start);
     expect(start).toBeGreaterThan(-1);
     expect(end).toBeGreaterThan(start);
     const cardSource = page.slice(start, end);
+    expect(page).toContain('import { activeModelFamily } from "@/shared/utils/modelFamily";');
     expect(cardSource).toContain("for (const k of keys || [])");
     // The keyless digest (synced usage, no API key) is flattened through the
     // very same loop as the per-key digests.
@@ -58,12 +60,12 @@ describe("API key endpoint digest wiring", () => {
     expect(cardSource).toContain("entry.requests += m.requests || 0");
     expect(cardSource).toContain("entry.tokens += m.tokens || 0");
     expect(cardSource).toContain("b.requests - a.requests || b.tokens - a.tokens");
-    expect(cardSource).toContain("ACTIVE_MODEL_FAMILIES");
     expect(cardSource).toContain("activeModelFamily(m.raw, m.display)");
     expect(cardSource).toContain('src={`/providers/feige-${f.icon}.png`}');
     expect(cardSource).toContain("grid min-w-0 grid-cols-1 gap-2 sm:grid-cols-2 xl:grid-cols-3");
-    expect(cardSource).toContain('["glm", "zhipu", "GLM"]');
-    expect(cardSource).toContain('["qwork", "qwen", "Qwen"]');
+    expect(familyModule).toContain("export const ACTIVE_MODEL_FAMILIES");
+    expect(familyModule).toContain('["glm", "zhipu", "GLM"]');
+    expect(familyModule).toContain('["qwork", "qwen", "Qwen"]');
     expect(cardSource).not.toContain("translateKeyName");
   });
 });

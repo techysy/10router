@@ -59,15 +59,17 @@
   --color-info: #3B82F6;
 
   /* Chart series palette — recharts reads these via var() in stroke/fill, so
-     every theme restyles the charts from CSS alone (no component changes). */
+     every theme restyles the charts from CSS alone (no component changes).
+     Slots 1–7 stay well separated on the hue wheel so top families (e.g.
+     MiniMax vs Gemini) never collide on indigo/violet shades. */
   --chart-1: #6366f1;
   --chart-2: #f59e0b;
   --chart-3: #10b981;
   --chart-4: #ef4444;
-  --chart-5: #8b5cf6;
-  --chart-6: #06b6d4;
-  --chart-7: #f43f5e;
-  --chart-8: #84cc16;
+  --chart-5: #06b6d4;
+  --chart-6: #84cc16;
+  --chart-7: #ec4899;
+  --chart-8: #8b5cf6;
   --chart-other: #64748b;
   --chart-tokens: #6366f1;
   --chart-cost: #f59e0b;
@@ -175,10 +177,10 @@
   --chart-2: #fbbf24;
   --chart-3: #34d399;
   --chart-4: #f87171;
-  --chart-5: #a78bfa;
-  --chart-6: #22d3ee;
-  --chart-7: #fb7185;
-  --chart-8: #a3e635;
+  --chart-5: #22d3ee;
+  --chart-6: #a3e635;
+  --chart-7: #f472b6;
+  --chart-8: #a78bfa;
   --chart-other: #94a3b8;
   --chart-tokens: #818cf8;
   --chart-cost: #fbbf24;

@@ -20,6 +20,7 @@ import Tooltip from "./components/Tooltip";
 import SecurityWarning from "./components/SecurityWarning";
 import GatewayStatusBar from "./components/GatewayStatusBar";
 import { translate } from "@/i18n/runtime";
+import { activeModelFamily } from "@/shared/utils/modelFamily";
 
 // Compact token counts for the per-key daily-limit row (100000000 → "100M").
 function formatTokenCount(n) {
@@ -32,58 +33,9 @@ function formatTokenCount(n) {
 // Mirasim (and other agents) point at 10Router with one of the API keys created
 // here. The digest groups today's rows by key → endpoint → model; flatten all
 // keys/endpoints into a single model list first. Raw ids are kept (an id is a
-// real model), but the card groups them by vendor family: `zai_glm-5.3-flash`,
-// `glm-5.3-flash` and `GLM 5.3 Flash` are one family, punctuation/case/prefix
-// differences included. Rules mirror the feige-fry-cards vendor logos, and the
-// assets are copied from that project into /providers/feige-*.png.
-const ACTIVE_MODEL_FAMILIES = [
-  ["deepseek", "deepseek", "DeepSeek"],
-  ["hy", "hunyuan", "Hunyuan"],
-  ["hunyuan", "hunyuan", "Hunyuan"],
-  ["qwen", "qwen", "Qwen"],
-  // qwork-auto is a QwenWork routing alias, not a separate product family.
-  ["qwork", "qwen", "Qwen"],
-  // zhipu/glm/zcode share the official Zhipu mark (feige's mapping).
-  ["zhipu", "zhipu", "Zhipu"],
-  ["glm", "zhipu", "GLM"],
-  ["zcode", "zhipu", "ZCode"],
-  ["chatglm", "zhipu", "ChatGLM"],
-  ["claude", "claude", "Claude"],
-  ["anthropic", "claude", "Claude"],
-  ["gemini", "gemini", "Gemini"],
-  ["kimi", "kimi", "Kimi"],
-  ["moonshot", "moonshot", "Moonshot"],
-  ["minimax", "minimax", "MiniMax"],
-  ["doubao", "doubao", "Doubao"],
-  ["gpt", "openai", "GPT"],
-  ["openai", "openai", "OpenAI"],
-  ["step", "stepfun", "Step"],
-  ["codebuddy", "codebuddy", "CodeBuddy"],
-  ["grok", "grok", "Grok"],
-  ["longcat", "longcat", "LongCat"],
-  ["mimo", "xiaomimimo", "MiMo"],
-  ["dots", "dotsstudio", "Dots"],
-  ["muse", "muse", "Muse"],
-  ["ling", "ling", "Ling"],
-  ["upstage", "upstage", "Upstage"],
-];
-
-// Normalize a model id/display name the way feige does: lowercase, strip
-// routing prefixes, separators and version suffixes before matching a family.
-function activeModelFamily(raw, display) {
-  const norm = String(raw || "")
-    .toLowerCase()
-    .replace(/^.*[\/]/, "")
-    .replace(/[\s_.:/]+/g, "-")
-    .replace(/-+/g, "-")
-    .replace(/^-|-$/g, "");
-  const hay = `${norm} ${String(display || "").toLowerCase()}`;
-  for (const [needle, icon, label] of ACTIVE_MODEL_FAMILIES) {
-    if (new RegExp(`(?:^|[^a-z])${needle}(?:[0-9.]*(?:[^a-z]|$))`).test(hay)) return { icon, label };
-  }
-  return { icon: null, label: "Other" };
-}
-
+// real model), but the card groups them by vendor family via the shared
+// `@/shared/utils/modelFamily` helper so endpoint cards, the usage chart, and
+// the usage "by model" table all use the exact same rules, labels, and logos.
 function ActiveModelsDigestCard({ keys, keylessDigest }) {
   const models = new Map();
   // Per-key digests, then the keyless digest (synced/imported usage that has no

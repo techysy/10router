@@ -8,6 +8,7 @@ import { APP_CONFIG } from "../../../shared/constants/config.js";
 // 存储与请求链路仍用注册表原始 id —— 上游照收 kmodel_latest，健康度缓存键
 // （comboRouter 的 `${provider}|${model}`）也保持原始 id 不受影响。
 import { modelDisplayName } from "../../../shared/utils/modelDisplayName.js";
+import { modelFamilyName } from "../../../shared/utils/modelFamily.js";
 
 const PENDING_TIMEOUT_MS = 60 * 1000;
 const RING_CAP = 50;
@@ -744,69 +745,10 @@ export async function getUsageStats(period = "all") {
 // it ("5.6" has a dot) — so the legend showed both `gpt` AND `gpt-6`, and the
 // same happened for `gemini-3` / `claude-3` (8 families from 12 ids). Dropping
 // the version outright restores single-bucket-per-product aggregation.
-// Opaque or proprietary codenames mapped to recognized product families.
-// E.g. Qoder internal codenames: qfmodel/qmodel → qwen, dfmodel/dmodel → deepseek.
-// 2026-11-11 gaps found in live traffic: lmodel (QoDuck) is Qoder's Qwen-family
-// test model and q37fmodel is Qwen3.7-Flash — both leaked out as their own
-// chart legend entries; jmodel is Step-5-Preview and folds into step.
-const CODENAME_FAMILIES = [
-  [/^(?:l|q(?:f|37f)?)model(?:_.*)?$/, "qwen"],
-  [/^d(?:f)?model(?:_.*)?$/, "deepseek"],
-  [/^kmodel(?:_.*)?$/, "kimi"],
-  [/^g(?:f|m\d+)?model(?:_.*)?$/, "glm"],
-  [/^mmodel(?:_.*)?$/, "minimax"],
-  [/^jmodel(?:_.*)?$/, "step"],
-  [/^(?:ultimate|performance)$/, "claude"],
-  [/^qwq(?:-.*)?$/, "qwen"],
-];
-
-// Routing prefixes prepended by aggregator/desktop gateways (AutoClaw, Z.ai,
-// etc.) that precede the real product name with an underscore — e.g.
-// `zai_glm-5.3-flash`, `zaicoding_glm-5.3`, `tdpsk_deepseek-v4`, `zai_auto`.
-const MODEL_ROUTING_PREFIX_RE = /^(?:zai|zaicoding|tdpsk|zhipu)_/;
-
-// Brand consolidation: different product-line prefixes or aliases of one brand
-// fold into one family so the Model Type chart shows a single series per vendor
-// rather than splitting StepFun into "step" + "stepaudio", Tencent Hunyuan into
-// "hy" + "hunyuan", QwenWork aliases into "qwork" + "qwen", or Zhipu/ChatGLM
-// into separate bars alongside "glm". Keys are post-strip first segments; add
-// entries here as other brand-prefixed lines surface.
-const BRAND_FAMILIES = {
-  stepaudio: "step",
-  qwork: "qwen",
-  hy: "hunyuan",
-  chatglm: "glm",
-  zhipu: "glm",
-};
-
-export function modelFamilyName(model) {
-  const raw = String(model || "unknown");
-  const noPrefix = raw.includes("/") ? raw.slice(raw.lastIndexOf("/") + 1) : raw;
-  const lower = noPrefix.toLowerCase();
-  // Custom-channel ids look like "<uuid>:<name>" — hex prefix catches them;
-  // no length cap (real descriptive names run 25-30 chars).
-  if (/^[0-9a-f]{8,}/.test(lower)) return "other";
-
-  for (const [pattern, family] of CODENAME_FAMILIES) {
-    if (pattern.test(lower)) return family;
-  }
-
-  // Strip gateway routing prefixes (`zai_`, `zaicoding_`, `tdpsk_`, `zhipu_`)
-  // and split on `-`, `_` or `:` so ids like `zai_glm-5.3-flash`,
-  // `qwen3.8_flash`, `minimax_m4` and `auto:free` resolve to their real family.
-  const cleaned = lower.replace(MODEL_ROUTING_PREFIX_RE, "");
-  const segs = cleaned.split(/[-_:]/);
-  // Some brands attach the version DIRECTLY to the name with no separator, so it
-  // lands inside segs[0] and survives the split: hy4-preview → "hy4",
-  // hy3 → "hy3", qwen3.8-flash → "qwen3.8", FLUX.1-schnell → "flux.1".
-  // Stripping a trailing (optional dot +) numeric run folds those into one
-  // family (hunyuan / qwen / flux) — same aggregation the hyphenated form
-  // already gets (gpt-6-astra → gpt). Guard keeps a purely numeric first
-  // segment intact instead of collapsing it to "".
-  const first = segs[0] || "other";
-  const stripped = first.replace(/\.?[0-9]+(?:\.[0-9]+)*$/, "") || first;
-  return BRAND_FAMILIES[stripped] || stripped;
-}
+// Re-export the shared normalizer so existing server/test callers importing
+// from usageRepo keep working while chart, table, and endpoint cards share one
+// source of truth (`src/shared/utils/modelFamily.js`).
+export { modelFamilyName };
 
 // Keep the top families by period total, fold the rest into "other" — the
 // gateway sees dozens of model ids and the chart must stay readable.

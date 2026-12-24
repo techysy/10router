@@ -4,11 +4,14 @@
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
+import { fileURLToPath } from "node:url";
 import { describe, it, expect, beforeAll, afterAll, vi } from "vitest";
 
 const originalDataDir = process.env.DATA_DIR;
+const repoRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
 let tempDir;
 let usageRepo;
+let modelFamily;
 
 beforeAll(async () => {
   tempDir = fs.mkdtempSync(path.join(os.tmpdir(), "10router-model-family-"));
@@ -17,6 +20,7 @@ beforeAll(async () => {
   const db = await import("@/lib/db/index.js");
   await db.initDb();
   usageRepo = await import("@/lib/db/repos/usageRepo.js");
+  modelFamily = await import("@/shared/utils/modelFamily.js");
 });
 
 afterAll(() => {
@@ -156,5 +160,71 @@ describe("getChartData byModel series", () => {
     expect(byModel.other).toBe(10);
     const total = Object.values(byModel).reduce((a, b) => a + b, 0);
     expect(total).toBe(250); // nothing lost in the fold
+  });
+});
+
+describe("shared modelFamily utility and usage page wiring", () => {
+  it("re-exports the shared normalizer and keeps chart, table, and endpoint cards aligned", () => {
+    expect(usageRepo.modelFamilyName).toBe(modelFamily.modelFamilyName);
+
+    const { getModelFamilyInfo, activeModelFamily, formatFamilyLabel, FAMILY_META } = modelFamily;
+    // Brand aliases fold consistently across all surfaces.
+    expect(getModelFamilyInfo("zai_glm-5.3-flash")).toEqual({
+      key: "glm",
+      label: "GLM",
+      icon: "zhipu",
+      iconSrc: "/providers/feige-zhipu.png",
+    });
+    expect(getModelFamilyInfo("zcode-auto").key).toBe("glm");
+    expect(getModelFamilyInfo("anthropic-claude-4").key).toBe("claude");
+    expect(getModelFamilyInfo("moonshot-v1-8k")).toEqual({
+      key: "kimi",
+      label: "Kimi",
+      icon: "kimi",
+      iconSrc: "/providers/feige-kimi.png",
+    });
+    expect(getModelFamilyInfo("hy4-flash")).toEqual({
+      key: "hunyuan",
+      label: "Hunyuan",
+      icon: "hunyuan",
+      iconSrc: "/providers/feige-hunyuan.png",
+    });
+    expect(getModelFamilyInfo("custom-prefix-gemini-4").key).toBe("gemini");
+    expect(getModelFamilyInfo("kmodel_latest", "Kimi K3.2").key).toBe("kimi");
+    expect(activeModelFamily("kmodel_latest")).toEqual({ key: "kimi", icon: "kimi", label: "Kimi" });
+    expect(activeModelFamily("big-pickle")).toEqual({ key: "other", icon: null, label: "Other" });
+    expect(getModelFamilyInfo("grok-3").iconSrc).toBeNull();
+    expect(formatFamilyLabel("minimax")).toBe("MiniMax");
+    expect(formatFamilyLabel("unknown-xyz")).toBe("unknown-xyz");
+
+    // Every icon declared in FAMILY_META must map to a real PNG on disk.
+    const checked = new Set();
+    for (const [key, meta] of Object.entries(FAMILY_META)) {
+      if (!meta.icon || checked.has(meta.icon)) continue;
+      checked.add(meta.icon);
+      const asset = path.join(repoRoot, "public/providers", `feige-${meta.icon}.png`);
+      expect(fs.existsSync(asset), `missing feige-${meta.icon}.png for ${key}`).toBe(true);
+    }
+  });
+
+  it("aligns UsageChart cap/labels, UsageStats family grouping, UsageTable hook, and palette", () => {
+    const read = (rel) => fs.readFileSync(path.join(repoRoot, rel), "utf8");
+    const chartSrc = read("src/app/(dashboard)/dashboard/usage/components/UsageChart.js");
+    const tableSrc = read("src/app/(dashboard)/dashboard/usage/components/UsageTable.js");
+    const statsSrc = read("src/shared/components/UsageStats.js");
+    const cssSrc = read("src/app/globals.css");
+
+    expect(chartSrc).toContain('import { formatFamilyLabel } from "@/shared/utils/modelFamily";');
+    expect(chartSrc).toContain("const MAX_LEGEND_SERIES = 8;");
+    expect(tableSrc).toContain("renderGroupLabel");
+    expect(statsSrc).toContain('import { getModelFamilyInfo } from "@/shared/utils/modelFamily";');
+    expect(statsSrc).toContain('case "modelFamily":');
+    expect(statsSrc).toContain('storageKey: "usage-stats:expanded-model-families"');
+    expect(statsSrc).toContain("renderGroupLabel:");
+    expect(statsSrc).toContain("group.groupMeta?.iconSrc");
+
+    // Slot 5 must NOT share indigo/violet hues with slot 1 (fixes MiniMax vs Gemini collision).
+    expect(cssSrc).toContain("--chart-5: #06b6d4;");
+    expect(cssSrc).toContain("--chart-5: #22d3ee;");
   });
 });

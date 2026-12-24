@@ -3,6 +3,7 @@
 import { useState, useEffect, useMemo, useCallback, useRef } from "react";
 import { useSearchParams, useRouter } from "next/navigation";
 import { FREE_PROVIDERS, AI_PROVIDERS } from "@/shared/constants/providers";
+import { getModelFamilyInfo } from "@/shared/utils/modelFamily";
 
 // Keep providers without serviceKinds (default LLM) or with "llm" in serviceKinds
 function isLLMProvider(id) {
@@ -125,6 +126,8 @@ function sortData(dataMap, pendingMap = {}, sortBy, sortOrder) {
 
 function getGroupKey(item, keyField) {
   switch (keyField) {
+    // 按模型统计统一按规范模型家族分组，与首页端点卡和顶部图表口径一致。
+    case "modelFamily": return getModelFamilyInfo(item.rawModel, item.modelDisplay).key;
     // 分组仍按原始 id：同模型的历史行都落在同一组，展示名只用于显示。
     case "rawModel": return item.rawModel || "Unknown Model";
     case "accountName": return item.accountName || `Account ${item.connectionId?.slice(0, 8)}...` || "Unknown Account";
@@ -152,8 +155,13 @@ function groupDataByKey(data, keyField) {
   data.forEach((item) => {
     const gk = getGroupKey(item, keyField);
     if (!groups[gk]) {
+      const familyMeta = keyField === "modelFamily"
+        ? getModelFamilyInfo(item.rawModel, item.modelDisplay)
+        : null;
       groups[gk] = {
         groupKey: gk,
+        groupLabel: familyMeta ? familyMeta.label : gk,
+        groupMeta: familyMeta,
         summary: { requests: 0, promptTokens: 0, completionTokens: 0, cachedTokens: 0, totalTokens: 0, cost: 0, inputCost: 0, cachedCost: 0, outputCost: 0, lastUsed: null, pending: 0 },
         items: [],
       };
@@ -205,6 +213,12 @@ function sortGroupsBySummary(groups, sortBy, sortOrder) {
 function buildGroupedTableData(dataMap, pendingMap, keyField, sortBy, sortOrder) {
   const sorted = sortData(dataMap, pendingMap, sortBy, sortOrder);
   const groups = groupDataByKey(sorted, keyField);
+  if (keyField === "modelFamily" && sortBy === "rawModel") {
+    const dir = sortOrder === "asc" ? 1 : -1;
+    return [...groups].sort(
+      (a, b) => String(a.groupLabel || a.groupKey).localeCompare(String(b.groupLabel || b.groupKey)) * dir
+    );
+  }
   return sortGroupsBySummary(groups, sortBy, sortOrder);
 }
 
@@ -409,9 +423,35 @@ export default function UsageStats({ period: periodProp, setPeriod: setPeriodPro
         const pendingMap = stats.pending?.byModel || {};
         return {
           columns: MODEL_COLUMNS,
-          groupedData: buildGroupedTableData(stats.byModel, pendingMap, "rawModel", sortBy, sortOrder),
-          storageKey: "usage-stats:expanded-models",
+          groupedData: buildGroupedTableData(stats.byModel, pendingMap, "modelFamily", sortBy, sortOrder),
+          storageKey: "usage-stats:expanded-model-families",
           emptyMessage: "No usage recorded yet.",
+          renderGroupLabel: (group) => (
+            <div className="flex min-w-0 items-center gap-2">
+              {group.groupMeta?.iconSrc ? (
+                <img
+                  src={group.groupMeta.iconSrc}
+                  alt=""
+                  width={20}
+                  height={20}
+                  className="size-5 shrink-0 rounded object-contain"
+                  loading="lazy"
+                  decoding="async"
+                />
+              ) : (
+                <span className="material-symbols-outlined size-5 shrink-0 text-[18px] text-text-muted">category</span>
+              )}
+              <span
+                className={`truncate font-semibold transition-colors ${group.summary.pending > 0 ? "text-primary" : "text-text-main"}`}
+                title={group.groupLabel}
+              >
+                {group.groupLabel}
+              </span>
+              <span className="shrink-0 rounded-full bg-surface-2 px-1.5 py-0.5 text-[10px] font-medium leading-none text-text-muted tabular-nums">
+                {group.items.length}
+              </span>
+            </div>
+          ),
           renderSummaryCells: (group) => (
             <>
               <td className="px-6 py-3 text-text-muted">—</td>
@@ -421,7 +461,7 @@ export default function UsageStats({ period: periodProp, setPeriod: setPeriodPro
           ),
           renderDetailCells: (item) => (
             <>
-              <td className={`px-6 py-3 font-medium transition-colors ${item.pending > 0 ? "text-primary" : ""}`} title={modelTitle(item)}>{modelCell(item)}</td>
+              <td className={`py-3 pl-12 pr-6 font-medium transition-colors ${item.pending > 0 ? "text-primary" : ""}`} title={modelTitle(item)}>{modelCell(item)}</td>
               <td className="px-6 py-3"><Badge variant={item.pending > 0 ? "primary" : "neutral"} size="sm">{item.provider}</Badge></td>
               <td className="px-6 py-3 text-right">{fmt(item.requests)}</td>
               <td className="px-6 py-3 text-right text-text-muted whitespace-nowrap">{fmtTime(item.lastUsed)}</td>
@@ -607,6 +647,7 @@ export default function UsageStats({ period: periodProp, setPeriod: setPeriodPro
             onToggleSort={toggleSort}
             viewMode={viewMode}
             storageKey={activeTableConfig.storageKey}
+            renderGroupLabel={activeTableConfig.renderGroupLabel}
             renderSummaryCells={activeTableConfig.renderSummaryCells}
             renderDetailCells={activeTableConfig.renderDetailCells}
             emptyMessage={activeTableConfig.emptyMessage}

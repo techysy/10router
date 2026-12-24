@@ -13,6 +13,7 @@ import {
 } from "recharts";
 import Card from "@/shared/components/Card";
 import { fmtCost } from "@/shared/utils/currency";
+import { formatFamilyLabel } from "@/shared/utils/modelFamily";
 
 const fmtTokens = (n) => {
   if (n >= 1000000000) return `${(n / 1000000000).toFixed(1)}B`;
@@ -28,35 +29,6 @@ const fmtChartCost = (n) => fmtCost(n, 4);
 // themes restyle the charts from CSS alone; "other" is its own token.
 const familyColor = (family, idx) =>
   family === "other" ? "var(--chart-other)" : `var(--chart-${(idx % 8) + 1})`;
-
-// Display labels for canonical family keys in the header legend and tooltip.
-// Keeps API/data keys lowercase while rendering recognizable brand casing.
-const FAMILY_DISPLAY_NAMES = {
-  glm: "GLM",
-  gpt: "GPT",
-  qwen: "Qwen",
-  deepseek: "DeepSeek",
-  minimax: "MiniMax",
-  gemini: "Gemini",
-  claude: "Claude",
-  kimi: "Kimi",
-  hunyuan: "Hunyuan",
-  hy: "Hunyuan",
-  doubao: "Doubao",
-  mimo: "MiMo",
-  step: "Step",
-  grok: "Grok",
-  longcat: "LongCat",
-  nemotron: "Nemotron",
-  llama: "Llama",
-  mistral: "Mistral",
-  codex: "Codex",
-  flux: "FLUX",
-  auto: "Auto",
-  other: "Other",
-};
-
-const formatFamilyLabel = (family) => FAMILY_DISPLAY_NAMES[family] || family;
 
 export default function UsageChart({ period = "7d" }) {
   const [data, setData] = useState([]);
@@ -94,11 +66,11 @@ export default function UsageChart({ period = "7d" }) {
     return Object.keys(totals).sort((a, b) => totals[b] - totals[a]);
   }, [data]);
 
-  // Display cap: at most 6 series in BOTH the chart and the header legend, so
-  // every plotted color has a named entry and nothing is silently unexplained.
-  // "other" (the aggregate) always keeps one slot; the dropped tail is folded
-  // back into it client-side so the plotted totals still match the data.
-  const MAX_LEGEND_SERIES = 6;
+  // Display cap: at most 8 series (top 7 named families + "other"), matching
+  // server-side finalizeModelBuckets(..., 7) and the 8 --chart-* theme slots
+  // so rank 6–7 families (e.g. Kimi with fewer tokens) are not silently
+  // folded back into "other" client-side.
+  const MAX_LEGEND_SERIES = 8;
   const displayedFamilies = useMemo(() => {
     const hasOther = modelFamilies.includes("other");
     const named = modelFamilies.filter((f) => f !== "other");

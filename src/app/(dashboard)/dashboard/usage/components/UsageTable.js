@@ -102,6 +102,7 @@ export default function UsageTable({
   onToggleSort,
   viewMode,
   storageKey,
+  renderGroupLabel,
   renderDetailCells,
   renderSummaryCells,
   emptyMessage,
@@ -201,9 +202,13 @@ export default function UsageTable({
                       <span className={`material-symbols-outlined text-[18px] text-text-muted transition-transform ${expanded.has(group.groupKey) ? "rotate-90" : ""}`}>
                         chevron_right
                       </span>
-                      <span className={`font-medium transition-colors ${group.summary.pending > 0 ? "text-primary" : ""}`}>
-                        {group.groupKey}
-                      </span>
+                      {renderGroupLabel ? (
+                        renderGroupLabel(group)
+                      ) : (
+                        <span className={`font-medium transition-colors ${group.summary.pending > 0 ? "text-primary" : ""}`}>
+                          {group.groupKey}
+                        </span>
+                      )}
                     </div>
                   </td>
                   {renderSummaryCells(group)}
@@ -249,6 +254,7 @@ UsageTable.propTypes = {
   onToggleSort: PropTypes.func.isRequired,
   viewMode: PropTypes.string.isRequired,
   storageKey: PropTypes.string.isRequired,
+  renderGroupLabel: PropTypes.func,
   renderDetailCells: PropTypes.func.isRequired,
   renderSummaryCells: PropTypes.func.isRequired,
   emptyMessage: PropTypes.string.isRequired,
