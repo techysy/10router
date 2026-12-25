@@ -54,8 +54,8 @@ function errorResult(status, error) {
 }
 
 /** Wrap a success payload. */
-function successResult(data) {
-  return { success: true, data, response: jsonResponse(data, 200) };
+function successResult(data, tokenUsage = null) {
+  return { success: true, data, tokenUsage, response: jsonResponse(data, 200) };
 }
 
 /**
@@ -120,8 +120,24 @@ async function tryDedicatedProvider({ provider, providerConfig, body, credential
       usage.provider_credits_used = results.length * providerConfig.creditsPerResult;
     }
 
+    // Real upstream token usage (e.g. Jina Search returns x-usage-tokens header
+    // and/or meta.usage.tokens / per-item usage.tokens).
+    const headerTok = Number(resp.headers?.get?.("x-usage-tokens"));
+    const metaTok = Number(data?.meta?.usage?.tokens ?? data?.usage?.tokens);
+    const itemTok = Array.isArray(data?.data)
+      ? data.data.reduce((sum, item) => sum + (Number.isSafeInteger(item?.usage?.tokens) && item.usage.tokens > 0 ? item.usage.tokens : 0), 0)
+      : 0;
+    const rawTokens = Number.isSafeInteger(metaTok) && metaTok > 0
+      ? metaTok
+      : (Number.isSafeInteger(headerTok) && headerTok > 0 ? headerTok : (itemTok > 0 ? itemTok : null));
+    const tokenUsage = rawTokens
+      ? { prompt_tokens: rawTokens, completion_tokens: 0, total_tokens: rawTokens }
+      : null;
+    if (rawTokens) usage.tokens = rawTokens;
+
     return {
       success: true,
+      tokenUsage,
       data: {
         provider: provider.id,
         query: params.query,
@@ -189,7 +205,7 @@ export async function handleSearchCore({ body, provider, providerConfig, credent
     return errorResult(400, `Provider ${provider.id} does not support web search`);
   }
 
-  if (result.success) return successResult(result.data);
+  if (result.success) return successResult(result.data, result.tokenUsage || null);
 
   // 3. Failover within global timeout for retriable errors
   if (

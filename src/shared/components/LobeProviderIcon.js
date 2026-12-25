@@ -123,6 +123,7 @@ export const LOBE_PROVIDER_ICONS = {
   // 与远程 trae 不是同一张脸。走 /providers/trae-free.png（从 SOLO exe 的 PE
   // 资源提取的黑白标）才能在卡片 / 拓扑 / 用量各屏保持同一张脸。
   "jina-ai": Jina,
+  "jina-reader": Jina,
   exa: Exa,
   tavily: Tavily,
   "brave-search": Brave,

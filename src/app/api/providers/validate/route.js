@@ -18,11 +18,12 @@ async function probeWebProvider(provider, apiKey) {
   const kinds = p.serviceKinds || ["llm"];
   const isWebOnly = kinds.every((k) => k === "webSearch" || k === "webFetch");
   if (!isWebOnly) return null;
-  const cfg = p.searchConfig || p.fetchConfig;
+  const cfg = (p.fetchConfig?.probeUrl ? p.fetchConfig : null) || p.searchConfig || p.fetchConfig;
   if (!cfg) return null;
   if (cfg.authType === "none") return true; // no-auth (e.g. searxng)
 
-  let url = cfg.baseUrl;
+  let url = cfg.probeUrl || cfg.baseUrl;
+  const method = cfg.probeMethod || cfg.method;
   const headers = { "Content-Type": "application/json" };
   let body;
 
@@ -36,14 +37,14 @@ async function probeWebProvider(provider, apiKey) {
   }
 
   // Minimal body for POST endpoints; GET sends nothing
-  if (cfg.method === "POST") {
+  if (method === "POST") {
     // Provider-specific body when the upstream validates its request body
     // strictly (Firecrawl v2 rejects unknown keys with 400 unrecognized_keys
     // before it ever checks the key — #213).
     body = JSON.stringify(cfg.probeBody || { query: "ping", q: "ping", url: "https://example.com" });
   }
 
-  const res = await fetch(url, { method: cfg.method, headers, body, signal: AbortSignal.timeout(8000) });
+  const res = await fetch(url, { method, headers, body, signal: AbortSignal.timeout(8000) });
   return res.status !== 401 && res.status !== 403;
 }
 
@@ -55,7 +56,14 @@ async function probeMediaProvider(provider, apiKey) {
   const MEDIA_KINDS = new Set(["tts", "embedding", "stt", "image", "video", "music", "imageToText", "rerank"]);
   const kinds = p.serviceKinds || ["llm"];
   const isMediaOnly = kinds.every((k) => MEDIA_KINDS.has(k));
-  if (!isMediaOnly) return null;
+  // Hybrid media+systemone providers (e.g. jina-ai: embedding + rerank + systemone)
+  // probe via their media config rather than falling through to the chat probe.
+  // Pure systemone-only providers (drex/thx/v1m/gemini-decision) still go to the
+  // dedicated System One probe below.
+  const isSystemoneHybrid = kinds.includes("systemone")
+    && !kinds.every((k) => k === "systemone")
+    && kinds.every((k) => MEDIA_KINDS.has(k) || k === "systemone");
+  if (!isMediaOnly && !isSystemoneHybrid) return null;
   const cfg = p.ttsConfig || p.sttConfig || p.embeddingConfig || p.imageConfig || p.videoConfig || p.musicConfig || p.rerankConfig;
   // No probe config → best-effort accept (validate at usage time)
   if (!cfg) return true;
@@ -80,7 +88,7 @@ async function probeMediaProvider(provider, apiKey) {
   const res = await fetch(cfg.baseUrl, {
     method,
     headers,
-    body: method === "GET" ? undefined : JSON.stringify({ input: "ping", text: "ping", prompt: "ping", model: getDefaultModel(provider) || "test" }),
+    body: method === "GET" ? undefined : JSON.stringify({ input: "ping", text: "ping", prompt: "ping", model: cfg.models?.[0]?.id || getDefaultModel(provider) || "test" }),
     signal: AbortSignal.timeout(8000),
   });
   return res.status !== 401 && res.status !== 403;

@@ -15,6 +15,7 @@ import { HTTP_STATUS } from "open-sse/config/runtimeConfig.js";
 import * as log from "../utils/logger.js";
 import { checkAndRefreshToken, persistRefreshedCredentials } from "../services/tokenRefresh.js";
 import { handleComboChat, getComboModelsFromData } from "open-sse/services/combo.js";
+import { saveRequestUsage } from "@/lib/usageDb.js";
 import { resolveSimpleComboConfig } from "../services/comboDispatch.js";
 
 /**
@@ -97,6 +98,8 @@ export async function handleSearch(request) {
 
 async function handleSingleProviderSearch(body, providerInput, request, apiKey, settings) {
   const query = body.query;
+  const reqStartTime = Date.now();
+  const reqPathname = new URL(request.url).pathname;
   const providerId = resolveProviderId(providerInput);
   const resolvedProvider = AI_PROVIDERS[providerId];
 
@@ -227,6 +230,18 @@ async function handleSingleProviderSearch(body, providerInput, request, apiKey, 
 
     if (result.success) {
       credentials.commitSession?.([]);
+      if (result.tokenUsage) {
+        saveRequestUsage({
+          provider: providerId,
+          model: `${providerId}/search`,
+          connectionId: credentials.connectionId,
+          apiKey,
+          endpoint: reqPathname,
+          tokens: result.tokenUsage,
+          status: "success",
+          meta: { latencyMs: Date.now() - reqStartTime },
+        }).catch(() => {});
+      }
       return result.response;
     }
 

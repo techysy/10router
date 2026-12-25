@@ -935,6 +935,7 @@
   "Enter a profile name to save": "輸入方案名稱後再儲存",
   "$200 free credit on signup (no card required). Aura-1: $0.015/1k chars, Aura-2: $0.030/1k chars (Pay-As-You-Go).": "註冊送 $200 免費額度（無需綁卡）。Aura-1：$0.015/千字元，Aura-2：$0.030/千字元（按量計費）。",
   "10M free tokens on signup (non-commercial), no credit card required.": "註冊送 1000 萬免費 tokens（非商業用途），無需綁卡。",
+  "Shared Jina token pool (10M free starter tokens, non-commercial). Reuses jina-ai API key if configured. s.jina.ai bills min 10K tokens/query; jina-ocr-v1 bills 40x tokens (off by default, budget-capped).": "共用 Jina token 池（新帳號 1000 萬免費 tokens，非商業用途）。若已設定 jina-ai 將自動沿用同一把 API Key。s.jina.ai 單次查詢最低計 1 萬 tokens；jina-ocr-v1 為 40 倍消耗（預設關閉，開啟時受硬預算上限保護）。",
   "3rd-party proxy for Google Nano Banana (Gemini 2.5/3 Flash Image). For official, use Gemini provider.": "Google Nano Banana（Gemini 2.5/3 Flash Image）的第三方代理；求穩請用 Gemini 官方供應商。",
   "Free access for NVIDIA Developer Program members (prototyping & testing).": "NVIDIA 開發者計畫成員免費使用（適合原型與測試）。",
   "Free credits for new accounts. Access to Seed 2.0, Kimi K2 Thinking, GLM 4.7, GPT-OSS-120B models.": "新帳號送免費額度，可用 Seed 2.0、Kimi K2 Thinking、GLM 4.7、GPT-OSS-120B 等模型。",

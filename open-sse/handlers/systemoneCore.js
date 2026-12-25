@@ -110,13 +110,14 @@ export async function handleSystemoneCore({
 
   // usage 形态按方言归一：Jev 系 input_tokens/output_tokens；Gemini Decision
   // total_input_tokens/total_output_tokens（含 input_tokens_by_modality 分模态
-  // 计数 — 视频/PDF 计 image tokens，计费对账要用，issue #110）。
+  // 计数 — 视频/PDF 计 image tokens，计费对账要用，issue #110）；Jina Decision
+  // 若按 OpenAI 形态返回 prompt_tokens/total_tokens 也一并兼容。
   const usage = responseBody?.usage;
   const promptTokens = usage
-    ? (usage.input_tokens ?? usage.total_input_tokens ?? 0)
+    ? (usage.input_tokens ?? usage.total_input_tokens ?? usage.prompt_tokens ?? usage.total_tokens ?? 0)
     : 0;
   const completionTokens = usage
-    ? (usage.output_tokens ?? usage.total_output_tokens ?? 0)
+    ? (usage.output_tokens ?? usage.total_output_tokens ?? usage.completion_tokens ?? 0)
     : 0;
   return {
     success: true,
