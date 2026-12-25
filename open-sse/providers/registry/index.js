@@ -194,6 +194,7 @@ import p191 from "./zcode-cn.js";
 import p192 from "./lobsterai.js";
 import p193 from "./phanthycode.js";
 import p194 from "./hopscotch.js";
+import p195 from "./trustedrouter.js";
 
 export default [
   p0,
@@ -391,4 +392,5 @@ export default [
   p192,
   p193,
   p194,
+  p195,
 ];
