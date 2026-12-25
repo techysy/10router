@@ -404,6 +404,18 @@ export function buildCheckinStatusSnapshot({
 
       if (isDisabled) counts.disabled += 1;
 
+      const safePlans =
+        item.key === "zcode-cn-campaign" && Array.isArray(legacy?.plans) && legacy.plans.length > 0
+          ? legacy.plans.slice(0, 10).map((p) => ({
+              name: typeof p?.name === "string" ? sanitizeMessage(p.name) : "",
+              ok: Boolean(p?.ok),
+              already: Boolean(p?.already),
+              needCaptcha: Boolean(p?.needCaptcha),
+              startsAt: typeof p?.startsAt === "string" && p.startsAt ? p.startsAt : null,
+              endsAt: typeof p?.endsAt === "string" && p.endsAt ? p.endsAt : null,
+            })).filter((p) => p.name)
+          : undefined;
+
       return {
         id: conn.id,
         name: accountDisplayName(conn),
@@ -416,6 +428,7 @@ export function buildCheckinStatusSnapshot({
         at,
         lastDay: record?.day || null,
         lastStatus: record && !recordIsToday ? record.status : null,
+        ...(safePlans && safePlans.length > 0 ? { plans: safePlans } : {}),
       };
     });
 

@@ -243,10 +243,12 @@ describe("Experimental page check-in status dashboard contract", () => {
     expect(CARD).toContain('const [detailsOpen, setDetailsOpen] = useState(true);');
     expect(CARD).toContain('translate("Daily sign-in")');
     expect(CARD).toContain('translate("Granted daily, nothing to press")');
-    expect(CARD).toContain('translate("Campaign reward")');
-    expect(CARD).toContain('translate("Controlled in Standalone switches below")');
-    expect(CARD).toContain('if (item.slice === "standalone" && !item.enabled && item.counts.total === 0) return false;');
-    expect(CARD).toContain('if (item.slice !== "standalone" && !showEmpty && item.counts.total === 0 && !item.enabled) return false;');
+    // Standalone campaign rewards are moved completely out of CheckinStatusCard's grid
+    // and category tabs, and rendered inline inside Standalone switches below.
+    expect(CARD).toContain('const dailyItems = allItems.filter((item) => item.slice !== "standalone");');
+    expect(CARD).toContain('const baseVisibleItems = dailyItems.filter((item) => {');
+    expect(CARD).not.toContain('id: "standalone"');
+    expect(CARD).not.toContain('translate("Controlled in Standalone switches below")');
     expect(CARD).toContain("title={desc || undefined}");
     expect(CARD).toContain('translate("No accounts tracked yet")');
     expect(CARD).toContain('const canExpand = Boolean(desc) || item.accounts.length > 0;');
@@ -255,15 +257,6 @@ describe("Experimental page check-in status dashboard contract", () => {
     expect(CARD).not.toMatch(/const isExpanded = \(item\) => \{[\s\S]{0,120}return itemHasAttention\(item\);/);
     expect(CARD).toContain("aria-expanded={open}");
     expect(CARD).toContain('{open ? "expand_less" : "expand_more"}');
-    // Standalone branch renders a read-only span, never a second toggle button.
-    const standaloneBranch = CARD.slice(
-      CARD.indexOf("isStandalone ? ("),
-      CARD.indexOf(") : (", CARD.indexOf("isStandalone ? ("))
-    );
-    expect(standaloneBranch).toContain("<span");
-    expect(standaloneBranch).not.toContain("<button");
-    expect(standaloneBranch).not.toContain("<Toggle");
-    expect(standaloneBranch).not.toContain("toggleAuto");
     // Visual language alignment with 10Router's warm palette and shared controls.
     expect(CARD).toContain('import { Button, Card, Toggle } from "@/shared/components";');
     expect(CARD).toContain("rounded-[var(--radius-pill)]");
@@ -274,6 +267,16 @@ describe("Experimental page check-in status dashboard contract", () => {
     expect(CARD).toContain("self-start");
     expect(CARD).toContain("function itemSortRank(item)");
     expect(CARD).toContain(".sort(compareCheckinItems)");
+    // Embedded standalone campaign panels live inside ExperimentalClient.js
+    expect(EXP).toContain("function StandaloneCampaignPanel(");
+    expect(EXP).toContain('onSnapshotChange={setCheckinSnapshot}');
+    expect(EXP).toContain('fetch("/api/checkin/run"');
+    expect(EXP).toContain("standaloneBySetting.get(\"codeBuddyCompensation\")");
+    expect(EXP).toContain("standaloneBySetting.get(\"zcodeCampaignClaim\")");
+    expect(EXP).toContain("SegmentedProgressBar");
+    expect(EXP).toContain("AccountRow");
+    expect(EXP).toContain("standaloneExpanded[\"codebuddy-cn-compensation\"] === true");
+    expect(EXP).toContain("standaloneExpanded[\"zcode-cn-campaign\"] === true");
   });
 
   it("renders a dense 4-column unified layout with provider icons, 4 KPI overview tiles, and segmented progress bars", () => {
@@ -287,5 +290,77 @@ describe("Experimental page check-in status dashboard contract", () => {
     expect(CARD).toContain('translate("Attention / issues")');
     expect(CARD).toContain("aria-pressed={active}");
     expect(CARD).toContain("aria-pressed={showEmpty}");
+  });
+
+  it("covers Diagnose Combo modal and standalone campaign i18n keys in both Chinese dictionaries", () => {
+    const comboSrc = read("src/app/(dashboard)/dashboard/combos/page.js");
+    const comboModalSrc = read("src/shared/components/ComboFormModal.js");
+    const mediaComboSrc = read("src/app/(dashboard)/dashboard/media-providers/combo/[id]/page.js");
+    const keys = new Set();
+    for (const src of [comboSrc, comboModalSrc, mediaComboSrc, EXP]) {
+      for (const m of src.matchAll(/translate\((?:"((?:[^"\\]|\\.)+)"|'((?:[^'\\]|\\.)+)')\)/g)) {
+        keys.add(m[1] !== undefined ? m[1].replace(/\\"/g, '"') : m[2]);
+      }
+    }
+    for (const k of ["Diagnose Combo", "Sample prompt (optional)", "Preview candidates", "Strategy", "Effective order", "Filtered out", "Claim", "fallback", "round-robin", "session-round-robin", "duplicate", "combo-disabled", "global-disabled"]) {
+      keys.add(k);
+    }
+    for (const lang of ["zh-CN", "zh-TW"]) {
+      const dict = JSON.parse(read(`public/i18n/literals/${lang}.json`));
+      const missing = [...keys].filter((k) => !Object.prototype.hasOwnProperty.call(dict, k));
+      expect(missing, `${lang} missing keys`).toEqual([]);
+    }
+  });
+
+  it("surfaces sanitized zcode-cn-campaign plan metadata without leaking PSD secrets", () => {
+    const nowMs = Date.parse("2026-12-25T12:00:00Z");
+    const snap = buildCheckinStatusSnapshot({
+      settings: { zcodeCampaignClaim: true, codeBuddyCompensation: false },
+      connections: [
+        {
+          id: "zc1",
+          provider: "zcode-cn",
+          name: "13100001234@phone.local",
+          isActive: true,
+          accessToken: "SECRET_ZC_TOKEN",
+          providerSpecificData: {
+            zcodeCampaignLastClaim: {
+              day: localDayKey(nowMs),
+              status: "checked-in",
+              message: "已领取：ZCODE WEEKEND BUILD · 23:00 到账",
+              at: "2026-12-25T11:30:00.000Z",
+              plans: [
+                {
+                  planId: "p1",
+                  name: "ZCODE WEEKEND BUILD",
+                  ok: true,
+                  startsAt: "2026-12-25T15:00:00.000Z",
+                  endsAt: "2026-12-28T01:00:00.000Z",
+                  secret: "DO_NOT_LEAK",
+                },
+              ],
+            },
+          },
+        },
+      ],
+      nowMs,
+    });
+    const raw = JSON.stringify(snap);
+    expect(raw).not.toContain("SECRET_ZC_TOKEN");
+    expect(raw).not.toContain("DO_NOT_LEAK");
+    expect(snap.summary.totalItems).toBe(11);
+    const zc = snap.items.find((i) => i.key === "zcode-cn-campaign");
+    expect(zc.slice).toBe("standalone");
+    expect(zc.accounts[0].name).toBe("131******34@phone.local");
+    expect(zc.accounts[0].plans).toEqual([
+      {
+        name: "ZCODE WEEKEND BUILD",
+        ok: true,
+        already: false,
+        needCaptcha: false,
+        startsAt: "2026-12-25T15:00:00.000Z",
+        endsAt: "2026-12-28T01:00:00.000Z",
+      },
+    ]);
   });
 });

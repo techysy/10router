@@ -8,7 +8,7 @@ import { onLocaleChange, translate } from "@/i18n/runtime";
 
 // Status badge metadata — aligned to 10Router's semantic palette (green / blue /
 // amber / red / neutral surface tokens) so the board matches the rest of the app.
-const STATUS_META = {
+export const STATUS_META = {
   "checked-in": {
     label: "Checked in",
     tone: "bg-green-500/10 text-green-600 dark:text-green-400 border-green-500/20",
@@ -83,10 +83,10 @@ const ITEM_DESCRIPTIONS = {
     "Discover and direct-claim ZCode CN campaign packages without CAPTCHA (marks need_captcha when verification is required; finish manually in ZCode client or CreditDaddy). ZCode Free proxy lines are excluded.",
 };
 
-const ATTENTION_STATUSES = new Set(["failed", "need_captcha", "cooling", "wechat_required"]);
-const DONE_STATUSES = new Set(["checked-in", "already", "no-activity"]);
+export const ATTENTION_STATUSES = new Set(["failed", "need_captcha", "cooling", "wechat_required"]);
+export const DONE_STATUSES = new Set(["checked-in", "already", "no-activity"]);
 
-function formatClock(iso) {
+export function formatClock(iso) {
   if (!iso) return "";
   const ms = Date.parse(iso);
   if (!Number.isFinite(ms)) return "";
@@ -106,7 +106,7 @@ function formatNumber(val) {
   return n.toLocaleString("en-US");
 }
 
-function itemHasAttention(item) {
+export function itemHasAttention(item) {
   return (
     item.counts.failed > 0 ||
     item.counts.needCaptcha > 0 ||
@@ -146,7 +146,7 @@ function resolveFallbackText(label) {
   return clean.slice(0, 2).toUpperCase();
 }
 
-function summarizeIssues(counts) {
+export function summarizeIssues(counts) {
   const parts = [];
   if (counts.failed > 0) {
     parts.push(translate("Failed {count}").replace("{count}", String(counts.failed)));
@@ -163,7 +163,7 @@ function summarizeIssues(counts) {
   return parts.join(" · ");
 }
 
-function SegmentedProgressBar({ done = 0, pending = 0, attention = 0, total = 0, muted = false }) {
+export function SegmentedProgressBar({ done = 0, pending = 0, attention = 0, total = 0, muted = false }) {
   const safeTotal = Math.max(0, Number(total) || 0);
   const donePct = safeTotal > 0 ? Math.min(100, (done / safeTotal) * 100) : 0;
   const pendingPct = safeTotal > 0 ? Math.min(100 - donePct, (pending / safeTotal) * 100) : 0;
@@ -239,10 +239,19 @@ function KpiTile({ label, value, valueSuffix, badge, badgeTone = "default", valu
   );
 }
 
-function AccountRow({ acc, itemKey }) {
+export function AccountRow({ acc, itemKey }) {
   const meta = STATUS_META[acc.status] || STATUS_META.pending;
   const clock = formatClock(acc.at);
   const providerHref = `/dashboard/providers/${acc.provider}`;
+  const zcodePlans =
+    itemKey === "zcode-cn-campaign" && Array.isArray(acc.plans) ? acc.plans : [];
+  const planChips = zcodePlans.filter((p) => {
+    if (!p?.name || !p.ok) return false;
+    const startMs = p.startsAt ? Date.parse(p.startsAt) : NaN;
+    const isPending = Number.isFinite(startMs) && startMs > Date.now();
+    // Avoid duplicating a plan already spelled out in acc.message unless it has a pending ETA.
+    return isPending || !acc.message || !acc.message.includes(p.name);
+  });
   return (
     <div className="flex flex-col gap-1 py-2 border-t border-border-subtle first:border-t-0 first:pt-1">
       <div className="flex items-center justify-between gap-2 min-w-0">
@@ -271,6 +280,30 @@ function AccountRow({ acc, itemKey }) {
           </span>
         </div>
       </div>
+      {planChips.length > 0 && (
+        <div className="flex flex-wrap items-center gap-1.5 pl-3">
+          {planChips.map((plan, idx) => {
+            const startMs = plan.startsAt ? Date.parse(plan.startsAt) : NaN;
+            const eta = Number.isFinite(startMs) && startMs > Date.now() ? formatClock(plan.startsAt) : "";
+            return (
+              <span
+                key={`${plan.name}-${idx}`}
+                className="inline-flex items-center gap-1 rounded-full border border-amber-500/25 bg-amber-500/10 px-2 py-0.5 text-[10px] font-medium text-amber-600 dark:text-amber-400"
+              >
+                <span>{plan.name}</span>
+                {eta && (
+                  <>
+                    <span aria-hidden="true">·</span>
+                    <span className="tabular-nums">
+                      {translate("{time} arrives").replace("{time}", eta)}
+                    </span>
+                  </>
+                )}
+              </span>
+            );
+          })}
+        </div>
+      )}
       {(acc.message || clock || (itemKey === "xiaohuanxiong" && acc.status === "need_captcha") || (itemKey === "zcode-cn-campaign" && acc.status === "need_captcha")) && (
         <div className="flex items-start justify-between gap-2 pl-3 text-[11px] text-text-muted leading-snug">
           <span className="min-w-0 break-words">
@@ -304,10 +337,11 @@ function AccountRow({ acc, itemKey }) {
  * dashboard with the 11 daily auto check-in / credit-claim toggles using
  * 10Router's shared Card / Button / Toggle components, real provider logos,
  * segmented progress bars, and warm semantic palette.
- * Every provider tile defaults to collapsed; standalone CodeBuddy CN
- * compensation stays read-only when enabled or populated.
+ * Every provider tile defaults to collapsed. Standalone campaign rewards
+ * (CodeBuddy CN compensation, ZCode CN campaign) live exclusively inside the
+ * Standalone switches section below.
  */
-export default function CheckinStatusCard({ settingsVersion, onSettingChange }) {
+export default function CheckinStatusCard({ settingsVersion, onSettingChange, onSnapshotChange }) {
   const [snapshot, setSnapshot] = useState(null);
   const [loading, setLoading] = useState(true);
   const [runningKey, setRunningKey] = useState(null); // "__all__" | itemKey | null
@@ -315,7 +349,7 @@ export default function CheckinStatusCard({ settingsVersion, onSettingChange }) 
   const [error, setError] = useState("");
   const [detailsOpen, setDetailsOpen] = useState(true);
   const [filter, setFilter] = useState("all"); // all | attention | pending | done
-  const [sliceFilter, setSliceFilter] = useState("all"); // all | sign-in | granted | standalone
+  const [sliceFilter, setSliceFilter] = useState("all"); // all | sign-in | granted
   const [showEmpty, setShowEmpty] = useState(false);
   const [expanded, setExpanded] = useState({});
   // Re-render computed strings like "{on} of {total} enabled" when locale changes.
@@ -323,19 +357,27 @@ export default function CheckinStatusCard({ settingsVersion, onSettingChange }) 
 
   useEffect(() => onLocaleChange(() => setLocaleTick((t) => t + 1)), []);
 
+  const commitSnapshot = useCallback(
+    (next) => {
+      setSnapshot(next);
+      if (typeof onSnapshotChange === "function") onSnapshotChange(next);
+    },
+    [onSnapshotChange]
+  );
+
   const loadStatus = useCallback(async () => {
     setError("");
     try {
       const res = await fetch("/api/checkin/status", { cache: "no-store" });
       const data = await res.json();
       if (!res.ok) throw new Error(data?.error || `HTTP ${res.status}`);
-      setSnapshot(data);
+      commitSnapshot(data);
     } catch (err) {
       setError(err?.message || translate("Failed to load check-in status"));
     } finally {
       setLoading(false);
     }
-  }, []);
+  }, [commitSnapshot]);
 
   useEffect(() => {
     let cancelled = false;
@@ -348,7 +390,7 @@ export default function CheckinStatusCard({ settingsVersion, onSettingChange }) 
       .then((data) => {
         if (!cancelled) {
           setError("");
-          setSnapshot(data);
+          commitSnapshot(data);
         }
       })
       .catch((err) => {
@@ -360,7 +402,7 @@ export default function CheckinStatusCard({ settingsVersion, onSettingChange }) 
     return () => {
       cancelled = true;
     };
-  }, [settingsVersion]);
+  }, [settingsVersion, commitSnapshot]);
 
   const runCheckin = async (itemKey = null, force = false) => {
     if (runningKey) return;
@@ -374,7 +416,7 @@ export default function CheckinStatusCard({ settingsVersion, onSettingChange }) 
       });
       const data = await res.json();
       if (!res.ok) throw new Error(data?.error || `HTTP ${res.status}`);
-      if (data?.snapshot) setSnapshot(data.snapshot);
+      if (data?.snapshot) commitSnapshot(data.snapshot);
       else await loadStatus();
     } catch (err) {
       setError(err?.message || translate("Failed to run check-in"));
@@ -405,7 +447,7 @@ export default function CheckinStatusCard({ settingsVersion, onSettingChange }) 
         const dailyEnabled = nextItems.filter(
           (it) => it.slice !== "standalone" && it.enabled
         ).length;
-        return {
+        const nextSnap = {
           ...prev,
           items: nextItems,
           summary: {
@@ -413,6 +455,8 @@ export default function CheckinStatusCard({ settingsVersion, onSettingChange }) 
             enabledItems: dailyEnabled,
           },
         };
+        if (typeof onSnapshotChange === "function") onSnapshotChange(nextSnap);
+        return nextSnap;
       });
 
       if (typeof onSettingChange === "function") {
@@ -441,24 +485,21 @@ export default function CheckinStatusCard({ settingsVersion, onSettingChange }) 
     return true;
   };
 
-  // Visibility rule (before status / slice tabs) so counts stay accurate and
-  // empty-item counter reflects how many disabled empty tiles are currently hidden.
-  const baseVisibleItems = allItems.filter((item) => {
-    // Standalone compensation stays read-only and only appears when active or populated.
-    if (item.slice === "standalone" && !item.enabled && item.counts.total === 0) return false;
-    if (item.slice !== "standalone" && !showEmpty && item.counts.total === 0 && !item.enabled) return false;
+  // Visibility rule (before status / slice tabs): standalone campaign rewards
+  // are surfaced exclusively in the Standalone switches section below.
+  const baseVisibleItems = dailyItems.filter((item) => {
+    if (!showEmpty && item.counts.total === 0 && !item.enabled) return false;
     return true;
   });
 
-  const hiddenEmptyCount = allItems.filter(
-    (item) => item.slice !== "standalone" && item.counts.total === 0 && !item.enabled
+  const hiddenEmptyCount = dailyItems.filter(
+    (item) => item.counts.total === 0 && !item.enabled
   ).length;
 
   const visibleItems = baseVisibleItems.filter(matchesFilter);
 
   const signInItems = visibleItems.filter((i) => i.slice === "sign-in").sort(compareCheckinItems);
   const grantedItems = visibleItems.filter((i) => i.slice === "granted").sort(compareCheckinItems);
-  const standaloneItems = visibleItems.filter((i) => i.slice === "standalone").sort(compareCheckinItems);
 
   // Unified 4-column ordered grid eliminates mid-grid orphan holes across groups.
   const gridItems =
@@ -466,9 +507,7 @@ export default function CheckinStatusCard({ settingsVersion, onSettingChange }) 
       ? signInItems
       : sliceFilter === "granted"
         ? grantedItems
-        : sliceFilter === "standalone"
-          ? standaloneItems
-          : [...visibleItems].sort(compareCheckinItems);
+        : [...visibleItems].sort(compareCheckinItems);
 
   const sliceTabs = [
     {
@@ -488,12 +527,6 @@ export default function CheckinStatusCard({ settingsVersion, onSettingChange }) 
       label: translate("Auto grant"),
       title: translate("Granted daily, nothing to press"),
       count: grantedItems.length,
-    },
-    {
-      id: "standalone",
-      label: translate("Campaign reward"),
-      title: translate("Controlled in Standalone switches below"),
-      count: standaloneItems.length,
     },
   ].filter((tab) => tab.id === "all" || tab.count > 0 || sliceFilter === tab.id);
 
@@ -579,7 +612,6 @@ export default function CheckinStatusCard({ settingsVersion, onSettingChange }) 
     const hasPending = item.counts.pending > 0;
     const runningThis = runningKey === item.key;
     const togglingThis = togglingKey === item.key;
-    const isStandalone = item.slice === "standalone";
     const isGranted = item.slice === "granted";
     const descKey = ITEM_DESCRIPTIONS[item.key];
     const desc = descKey ? translate(descKey) : "";
@@ -637,7 +669,7 @@ export default function CheckinStatusCard({ settingsVersion, onSettingChange }) 
         title={desc || undefined}
         className={`self-start rounded-[var(--radius-pill)] border p-3 transition-all min-w-0 ${cardTone}`}
       >
-        {/* Row 1: logo + title/meta + standard 10Router Toggle (read-only badge for standalone) */}
+        {/* Row 1: logo + title/meta + standard 10Router Toggle */}
         <div className="flex items-start justify-between gap-1.5 min-w-0">
           <div className="flex items-center gap-2 min-w-0 flex-1">
             <div className="size-8 rounded-[10px] border border-border-subtle bg-bg flex items-center justify-center shrink-0 overflow-hidden">
@@ -674,52 +706,31 @@ export default function CheckinStatusCard({ settingsVersion, onSettingChange }) 
                     {translate("Auto grant")}
                   </span>
                 )}
-                {isStandalone && (
-                  <span
-                    title={translate("Controlled in Standalone switches below")}
-                    className="text-[9px] font-medium px-1.5 py-[1px] rounded bg-amber-500/10 text-amber-600 dark:text-amber-400 border border-amber-500/20 leading-tight whitespace-nowrap"
-                  >
-                    {translate("Campaign reward")}
-                  </span>
-                )}
               </div>
             </div>
           </div>
 
-          {isStandalone ? (
-            <span
-              title={translate("Controlled in Standalone switches below")}
-              className={`shrink-0 mt-0.5 text-[10px] font-medium rounded-full px-1.5 py-0.5 border whitespace-nowrap ${
-                item.enabled
-                  ? "border-primary/30 bg-primary/10 text-primary"
-                  : "border-border bg-bg-alt text-text-muted"
-              }`}
-            >
-              {item.enabled ? translate("Auto ON") : translate("Auto OFF")}
-            </span>
-          ) : (
-            <div
-              aria-busy={togglingThis}
-              title={
-                item.enabled
-                  ? translate("Click to disable auto check-in")
-                  : translate("Click to enable auto check-in")
-              }
-              className="shrink-0 mt-1 inline-flex items-center gap-1"
-            >
-              {togglingThis && (
-                <span className="material-symbols-outlined text-[13px] text-primary animate-spin">
-                  progress_activity
-                </span>
-              )}
-              <Toggle
-                size="sm"
-                checked={item.enabled}
-                disabled={Boolean(togglingKey)}
-                onChange={() => toggleAuto(item)}
-              />
-            </div>
-          )}
+          <div
+            aria-busy={togglingThis}
+            title={
+              item.enabled
+                ? translate("Click to disable auto check-in")
+                : translate("Click to enable auto check-in")
+            }
+            className="shrink-0 mt-1 inline-flex items-center gap-1"
+          >
+            {togglingThis && (
+              <span className="material-symbols-outlined text-[13px] text-primary animate-spin">
+                progress_activity
+              </span>
+            )}
+            <Toggle
+              size="sm"
+              checked={item.enabled}
+              disabled={Boolean(togglingKey)}
+              onChange={() => toggleAuto(item)}
+            />
+          </div>
         </div>
 
         {/* Row 2: progress ratio + segmented horizontal bar */}

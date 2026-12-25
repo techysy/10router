@@ -91,7 +91,7 @@ function ModelItemRow({ index, model, isFirst, isLast, disabled, showDisplayName
           onClick={onMoveUp}
           disabled={isFirst}
           className={`p-0.5 rounded ${isFirst ? "text-text-muted/20 cursor-not-allowed" : "text-text-muted hover:text-primary hover:bg-black/5 dark:hover:bg-white/5"}`}
-          title="Move up"
+          title={translate("Move up")}
         >
           <span className="material-symbols-outlined text-[12px]">arrow_upward</span>
         </button>
@@ -100,7 +100,7 @@ function ModelItemRow({ index, model, isFirst, isLast, disabled, showDisplayName
           onClick={onMoveDown}
           disabled={isLast}
           className={`p-0.5 rounded ${isLast ? "text-text-muted/20 cursor-not-allowed" : "text-text-muted hover:text-primary hover:bg-black/5 dark:hover:bg-white/5"}`}
-          title="Move down"
+          title={translate("Move down")}
         >
           <span className="material-symbols-outlined text-[12px]">arrow_downward</span>
         </button>
@@ -109,7 +109,7 @@ function ModelItemRow({ index, model, isFirst, isLast, disabled, showDisplayName
         type="button"
         onClick={onRemove}
         className="p-0.5 hover:bg-red-500/10 rounded text-text-muted hover:text-red-500 transition-all"
-        title="Remove"
+        title={translate("Remove")}
       >
         <span className="material-symbols-outlined text-[12px]">close</span>
       </button>
@@ -130,7 +130,7 @@ function SortableModelItem({ id, ...props }) {
       {...listeners}
       type="button"
       className="cursor-grab touch-none p-0.5 rounded text-text-muted hover:text-primary active:cursor-grabbing shrink-0"
-      title="Drag to reorder"
+      title={translate("Drag to reorder")}
     >
       <svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor">
         <circle cx="9" cy="4" r="2" /><circle cx="15" cy="4" r="2" />
@@ -198,9 +198,9 @@ export default function ComboFormModal({
   }, [isOpen]);
 
   const validateName = (value) => {
-    if (!value.trim()) { setNameError("Name is required"); return false; }
+    if (!value.trim()) { setNameError(translate("Name is required")); return false; }
     const full = forcePrefix + value;
-    if (!VALID_NAME_REGEX.test(full)) { setNameError("Only letters, numbers, -, _ and . allowed"); return false; }
+    if (!VALID_NAME_REGEX.test(full)) { setNameError(translate("Only letters, numbers, -, _ and . allowed")); return false; }
     setNameError("");
     return true;
   };
@@ -251,7 +251,7 @@ export default function ComboFormModal({
         setSaveError(result.error);
       }
     } catch (e) {
-      setSaveError(e?.message || "Failed to save combo");
+      setSaveError(e?.message || translate("Failed to save combo"));
     } finally {
       setSaving(false);
     }
@@ -286,7 +286,7 @@ export default function ComboFormModal({
 
   return (
     <>
-      <Modal isOpen={isOpen} onClose={onClose} title={title || (isEdit ? "Edit Combo" : "Create Combo")}>
+      <Modal isOpen={isOpen} onClose={onClose} title={title || (isEdit ? translate("Edit Combo") : translate("Create Combo"))}>
         <div className="flex flex-col gap-3">
           {saveError && (
             <div className="rounded-md border border-red-500/30 bg-red-500/10 px-2.5 py-1.5 text-xs text-red-600 dark:text-red-400">
@@ -297,7 +297,7 @@ export default function ComboFormModal({
           <div>
             {forcePrefix ? (
               <>
-                <label className="text-sm font-medium mb-1 block">Combo Name</label>
+                <label className="text-sm font-medium mb-1 block">{translate("Combo Name")}</label>
                 <div className="flex items-stretch">
                   <span className="inline-flex items-center px-2 rounded-l border border-r-0 border-black/10 dark:border-white/10 bg-black/[0.04] dark:bg-white/[0.04] text-text-muted font-mono text-sm">{forcePrefix}</span>
                   <input
@@ -310,19 +310,19 @@ export default function ComboFormModal({
                 {nameError && <p className="text-[11px] text-red-500 mt-0.5">{nameError}</p>}
               </>
             ) : (
-              <Input label="Combo Name" value={name} onChange={handleNameChange} placeholder="my-combo" error={nameError} />
+              <Input label={translate("Combo Name")} value={name} onChange={handleNameChange} placeholder="my-combo" error={nameError} />
             )}
             <p className="text-[10px] text-text-muted mt-0.5">
-              {forcePrefix ? `Auto-prefixed with "${forcePrefix}". ` : ""}Only letters, numbers, -, _ and . allowed
+              {forcePrefix ? `${translate('Auto-prefixed with "{prefix}".').replace("{prefix}", forcePrefix)} ` : ""}{translate("Only letters, numbers, -, _ and . allowed")}
             </p>
           </div>
 
           <div>
-            <label className="text-sm font-medium mb-1.5 block">Models</label>
+            <label className="text-sm font-medium mb-1.5 block">{translate("Models")}</label>
             {models.length === 0 ? (
               <div className="text-center py-4 border border-dashed border-black/10 dark:border-white/10 rounded-lg bg-black/[0.01] dark:bg-white/[0.01]">
                 <span className="material-symbols-outlined text-text-muted text-xl mb-1">layers</span>
-                <p className="text-xs text-text-muted">No models added yet</p>
+                <p className="text-xs text-text-muted">{translate("No models added yet")}</p>
               </div>
             ) : sortable ? (
               <DndContext sensors={sensors} collisionDetection={closestCenter} onDragEnd={handleDragEnd} modifiers={[restrictToVerticalAxis, restrictToParentElement]}>
@@ -343,14 +343,14 @@ export default function ComboFormModal({
               className="w-full mt-2 py-2 border border-dashed border-black/10 dark:border-white/10 rounded-lg text-xs text-primary font-medium hover:text-primary hover:border-primary/50 transition-colors flex items-center justify-center gap-1"
             >
               <span className="material-symbols-outlined text-[16px]">add</span>
-              Add Model
+              {translate("Add Model")}
             </button>
           </div>
 
           <div className="flex flex-col gap-2 pt-1 sm:flex-row">
-            <Button onClick={onClose} variant="ghost" fullWidth size="sm">Cancel</Button>
+            <Button onClick={onClose} variant="ghost" fullWidth size="sm">{translate("Cancel")}</Button>
             <Button onClick={handleSave} fullWidth size="sm" disabled={!name.trim() || !!nameError || saving}>
-              {saving ? "Saving..." : isEdit ? "Save" : "Create"}
+              {saving ? translate("Saving...") : isEdit ? translate("Save") : translate("Create")}
             </Button>
           </div>
         </div>
@@ -364,7 +364,7 @@ export default function ComboFormModal({
           onDeselect={handleDeselectModel}
           activeProviders={activeProviders}
           modelAliases={modelAliases}
-          title="Add Model to Combo"
+          title={translate("Add Model to Combo")}
           kindFilter={kindFilter}
           addedModelValues={models}
           closeOnSelect={false}

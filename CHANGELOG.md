@@ -4,10 +4,15 @@
 
 ## Unreleased（随下一版本发布）
 
+- **合并 PR #240（ZCode 活动奖励开关 + 待生效套餐展示）、收敛活动奖励至「独立开关」并补齐 i18n（2026-12-25）**：
+  - **ZCode CN 活动奖励免验证码直领与待生效套餐展示（PR #240）**：新增 `zcodeCampaign.js` / `zcodeCampaignClaim.js`（`event/report` → `billing/preview` + `marketing/touch` 发现 → 先无验证码 `billing/claim`，`1003` 记已领、`1005` 暂休、`3007/3001` 标 `need_captcha` 并退避提醒去官方 ZCode 客户端或 CreditDaddy 手动完成，排除 `zcode-free`）；`zcode-cn.js` 保留并展示未来生效的待生效活动权益（如 `ZCODE WEEKEND BUILD · 23:00 到账`），`QuotaTable.js` 新增待生效套餐徽标与到账时间显示。
+  - **活动奖励移出签到网格，统一收敛至下方「独立开关」**：`CheckinStatusCard.js` 彻底移出 `slice === "standalone"` 卡片及「活动奖励」分类筛选按钮（消除重复卡、截断标题与只读「自动关」徽章），顶部 KPI 统计口径维持每日 11 项不变；`ExperimentalClient.js` 在「独立开关」区内嵌 `StandaloneCampaignPanel`，将 `codeBuddyCompensation` 与 `zcodeCampaignClaim`（含未来同类 `standalone` 项）的开关与实时进度条、状态摘要、最近执行时间、单次手动「领取」按钮（走 `/api/checkin/run`）及默认收起的账号明细（含 ZCode 待生效套餐名与 `need_captcha` 验证提示）合并一处，并复用 `CheckinStatusCard` 共享暖色组件。
+  - **补齐 PR #238 / PR #240 遗漏的 i18n 词条**：为 `combos/page.js`（`Diagnose Combo` 诊断弹窗全部标题/按钮/标签/策略与过滤原因）、`ComboFormModal.js` 与 `media-providers/combo/[id]/page.js` 补全 `translate()` 接线，并在 `public/i18n/literals/zh-CN.json`（+36 条）与 `zh-TW.json`（+57 条）齐平纯 CRLF 词条。
+
 - **重构实验性页「今日签到状态 / 每日签到」仪表盘布局与信息密度（2026-12-25）**：借鉴紧凑 4 列总览结构并严格保持 10Router 原生暖色 UI 语言（不混入冷色蓝灰）：
   - **4 格高密度 KPI 总览条**：由原 6 格（含多项零值）收敛为「纳入账号（含已禁用与启用渠道数）/ 今日完成（完成/总数 + 分段进度条 + 待签/失败）/ 今日积分（主要来源或完成率）/ 待处理与异常（正常态徽章 + 分项汇总 + 最近执行时间）」。
-  - **统一响应式 4 列网格（消除残缺空行）**：取消拆碎三组的 `3+3+1 / 2+空 / 1+空+空` 留洞布局，合并至温润底盘（`bg-bg`）上的统一 4 列网格（`@min-[960px]:grid-cols-4`），保留「自动开正常优先 → 待处理/异常 → 自动关滞后」排序与 `items-start` / `self-start` 防拉伸；在筛选栏增加分类切换（`全部分类 / 每日签到 / 自动发放 / 活动奖励`）及隐藏空项计数，并保留 `aria-pressed`。
-  - **高辨识度卡片层级**：每张卡片头部复用 `ProviderIcon` 渲染真实供应商 Logo（无图回退首字母色块）+ 账号数与非默认类型微徽章（`自动发放` / `活动奖励`）+ 原生 `Toggle`（`codeBuddyCompensation` 维持只读防双控）；内置绿/琥珀/红分段进度条与对齐的「今日积分 / 状态 / 最近执行」键值行；底栏收敛为「补签」与「明细 / 收起」操作（默认全部收起 `expanded[item.key] === true`）。正常卡回到干净 `bg-surface` 卡片面，仅异常/待处理/关闭态通过柔和边框与语义色区分，不再全卡刷淡粉橙。
+  - **统一响应式 4 列网格（消除残缺空行）**：取消拆碎三组的 `3+3+1 / 2+空 / 1+空+空` 留洞布局，合并至温润底盘（`bg-bg`）上的统一 4 列网格（`@min-[960px]:grid-cols-4`），保留「自动开正常优先 → 待处理/异常 → 自动关滞后」排序与 `items-start` / `self-start` 防拉伸；在筛选栏增加分类切换（`全部分类 / 每日签到 / 自动发放`）及隐藏空项计数，并保留 `aria-pressed`。
+  - **高辨识度卡片层级**：每张卡片头部复用 `ProviderIcon` 渲染真实供应商 Logo（无图回退首字母色块）+ 账号数与非默认类型微徽章（`自动发放`）+ 原生 `Toggle`；内置绿/琥珀/红分段进度条与对齐的「今日积分 / 状态 / 最近执行」键值行；底栏收敛为「补签」与「明细 / 收起」操作（默认全部收起 `expanded[item.key] === true`）。正常卡回到干净 `bg-surface` 卡片面，仅异常/待处理/关闭态通过柔和边框与语义色区分，不再全卡刷淡粉橙。
   - **词典与单测**：补齐 `zh-CN.json` / `zh-TW.json` 新词条，更新 `ui-capsule-visual-language.test.js`（4 列容器查询）并在 `checkin-status-dashboard.test.js` 新增结构密度契约测试。
 
 ## v1.8.9（2026-12-25）

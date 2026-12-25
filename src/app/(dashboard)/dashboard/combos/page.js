@@ -518,7 +518,7 @@ function ComboCard({ combo, getCaps, comboByName = {}, activeProviders = [], cop
                 <button
                   onClick={() => setShowJudgeSelect(true)}
                   className="inline-flex max-w-full items-center gap-1 rounded border border-dashed border-primary/40 px-1.5 py-0.5 font-mono text-[11px] text-primary hover:border-primary hover:bg-primary/5 transition-colors"
-                  title="Pick the model that fuses panel answers"
+                  title={translate("Pick the model that fuses panel answers")}
                 >
                   <span className="material-symbols-outlined text-[13px]">gavel</span>
                   <span className="truncate">{judge || `Auto — ${combo.models[0] || "first model"}`}</span>
@@ -527,7 +527,7 @@ function ComboCard({ combo, getCaps, comboByName = {}, activeProviders = [], cop
                   <button
                     onClick={() => onSetStrategy({ judgeModel: "" })}
                     className="p-0.5 rounded text-text-muted hover:text-red-500 hover:bg-red-500/10 transition-colors"
-                    title="Reset judge to Auto"
+                    title={translate("Reset judge to Auto")}
                   >
                     <span className="material-symbols-outlined text-[13px]">close</span>
                   </button>
@@ -549,8 +549,8 @@ function ComboCard({ combo, getCaps, comboByName = {}, activeProviders = [], cop
                       : "border-amber-500/50 text-amber-600 dark:text-amber-400 hover:border-amber-500"
                   )}
                   title={routerModel
-                    ? "Pick the decision model that selects the answering member"
-                    : "No decision model set — the combo falls back to the normal order"}
+                    ? translate("Pick the decision model that selects the answering member")
+                    : translate("No decision model set — the combo falls back to the normal order")}
                 >
                   <span className="material-symbols-outlined text-[13px]">alt_route</span>
                   <span className="truncate">{routerModel || translate("Select decision model")}</span>
@@ -559,7 +559,7 @@ function ComboCard({ combo, getCaps, comboByName = {}, activeProviders = [], cop
                   <button
                     onClick={() => onSetStrategy({ routerModel: "" })}
                     className="p-0.5 rounded text-text-muted hover:text-red-500 hover:bg-red-500/10 transition-colors"
-                    title="Clear decision model (falls back to normal order)"
+                    title={translate("Clear decision model (falls back to normal order)")}
                   >
                     <span className="material-symbols-outlined text-[13px]">close</span>
                   </button>
@@ -645,28 +645,28 @@ function ComboCard({ combo, getCaps, comboByName = {}, activeProviders = [], cop
             <button
               onClick={(e) => { e.stopPropagation(); onCopy(combo.name, `combo-${combo.id}`); }}
               className="flex flex-col items-center rounded px-2 py-1 text-text-muted transition-colors hover:bg-black/5 hover:text-primary dark:hover:bg-white/5"
-              title="Copy combo name"
+              title={translate("Copy combo name")}
             >
               <span className="material-symbols-outlined text-[18px]">
                 {copied === `combo-${combo.id}` ? "check" : "content_copy"}
               </span>
-              <span className="text-[10px] leading-tight">Copy</span>
+              <span className="text-[10px] leading-tight">{translate("Copy")}</span>
             </button>
             <button
               onClick={onEdit}
               className="flex flex-col items-center rounded px-2 py-1 text-text-muted transition-colors hover:bg-black/5 hover:text-primary dark:hover:bg-white/5"
-              title="Edit"
+              title={translate("Edit")}
             >
               <span className="material-symbols-outlined text-[18px]">edit</span>
-              <span className="text-[10px] leading-tight">Edit</span>
+              <span className="text-[10px] leading-tight">{translate("Edit")}</span>
             </button>
             <button
               onClick={onDelete}
               className="flex flex-col items-center rounded px-2 py-1 text-red-500 transition-colors hover:bg-red-500/10"
-              title="Delete"
+              title={translate("Delete")}
             >
               <span className="material-symbols-outlined text-[18px]">delete</span>
-              <span className="text-[10px] leading-tight">Delete</span>
+              <span className="text-[10px] leading-tight">{translate("Delete")}</span>
             </button>
           </div>
         </div>
@@ -679,7 +679,7 @@ function ComboCard({ combo, getCaps, comboByName = {}, activeProviders = [], cop
           onClose={() => setShowJudgeSelect(false)}
           onSelect={(m) => { onSetStrategy({ judgeModel: m?.value || "" }); setShowJudgeSelect(false); }}
           activeProviders={activeProviders}
-          title="Select Judge Model"
+          title={translate("Select Judge Model")}
           addedModelValues={judge ? [judge] : []}
           closeOnSelect={true}
         />
@@ -947,7 +947,7 @@ function ComboDiagnoseModal({ combo, isRouter, onClose }) {
       if (!res.ok) throw new Error(data.error || `HTTP ${res.status}`);
       setResult(data);
     } catch (e) {
-      setError(e?.message || "Diagnosis failed");
+      setError(e?.message || translate("Diagnosis failed"));
     } finally {
       setLoading(false);
     }
@@ -991,12 +991,12 @@ function ComboDiagnoseModal({ combo, isRouter, onClose }) {
         {result && (
           <div className="flex flex-col gap-2.5">
             <div className="flex flex-wrap items-center gap-2 text-[11px] text-text-muted">
-              <span>{translate("Strategy")}: <code className="font-mono text-text-main">{result.comboStrategy}</code></span>
+              <span>{translate("Strategy")}: <code className="font-mono text-text-main">{result.comboStrategy ? translate(result.comboStrategy) : "—"}</code></span>
               {result.routerModel && (
-                <span>Router: <code className="font-mono text-text-main">{result.routerModel}</code></span>
+                <span>{translate("Router")}: <code className="font-mono text-text-main">{result.routerModel}</code></span>
               )}
               {result.requiredCapabilities?.length > 0 && (
-                <span>Caps: <code className="font-mono text-text-main">{result.requiredCapabilities.join(", ")}</code></span>
+                <span>{translate("Capabilities")}: <code className="font-mono text-text-main">{result.requiredCapabilities.join(", ")}</code></span>
               )}
             </div>
 
@@ -1007,8 +1007,8 @@ function ComboDiagnoseModal({ combo, isRouter, onClose }) {
                 </div>
                 {result.routerDecision.meta && (
                   <div className="mt-0.5 text-[11px] text-text-muted">
-                    {result.routerDecision.meta.confidence != null && `conf ${result.routerDecision.meta.confidence.toFixed(2)}`}
-                    {result.routerDecision.meta.runnerUp && ` · next ${result.routerDecision.meta.runnerUp}`}
+                    {result.routerDecision.meta.confidence != null && `${translate("conf")} ${result.routerDecision.meta.confidence.toFixed(2)}`}
+                    {result.routerDecision.meta.runnerUp && ` · ${translate("next")} ${result.routerDecision.meta.runnerUp}`}
                     {result.routerDecision.meta.runnerUpP != null && ` (${result.routerDecision.meta.runnerUpP.toFixed(2)})`}
                   </div>
                 )}
@@ -1026,10 +1026,10 @@ function ComboDiagnoseModal({ combo, isRouter, onClose }) {
                       <span className="truncate">{idx + 1}. {m}</span>
                       <span className="flex shrink-0 gap-1">
                         {result.adapterAdded?.includes(m) && (
-                          <span className="rounded bg-blue-500/10 px-1 py-0.5 text-[10px] text-blue-600 dark:text-blue-400">adapter</span>
+                          <span className="rounded bg-blue-500/10 px-1 py-0.5 text-[10px] text-blue-600 dark:text-blue-400">{translate("adapter")}</span>
                         )}
                         {result.cooledModels?.includes(m) && (
-                          <span className="rounded bg-amber-500/10 px-1 py-0.5 text-[10px] text-amber-600 dark:text-amber-400">cooled</span>
+                          <span className="rounded bg-amber-500/10 px-1 py-0.5 text-[10px] text-amber-600 dark:text-amber-400">{translate("cooled")}</span>
                         )}
                       </span>
                     </li>
@@ -1051,7 +1051,7 @@ function ComboDiagnoseModal({ combo, isRouter, onClose }) {
                   {result.filteredOut.map((item, idx) => (
                     <li key={`${item.model}-${idx}`} className="flex items-center justify-between gap-2">
                       <span className="truncate line-through">{item.model}</span>
-                      <span className="shrink-0 rounded bg-black/5 px-1.5 py-0.5 font-sans text-[10px] dark:bg-white/10">{item.reason}</span>
+                      <span className="shrink-0 rounded bg-black/5 px-1.5 py-0.5 font-sans text-[10px] dark:bg-white/10">{translate(item.reason)}</span>
                     </li>
                   ))}
                 </ul>

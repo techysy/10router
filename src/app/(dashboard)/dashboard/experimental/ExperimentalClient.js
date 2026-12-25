@@ -1,10 +1,19 @@
 "use client";
 
-import { useState, useEffect } from "react";
+import { useState, useEffect, useCallback } from "react";
 import { Card, Toggle } from "@/shared/components";
+import ProviderIcon from "@/shared/components/ProviderIcon";
 import { onLocaleChange, translate } from "@/i18n/runtime";
 import useCapsuleStore from "@/store/capsuleStore";
-import CheckinStatusCard from "./CheckinStatusCard";
+import CheckinStatusCard, {
+  AccountRow,
+  ATTENTION_STATUSES,
+  DONE_STATUSES,
+  SegmentedProgressBar,
+  formatClock,
+  itemHasAttention,
+  summarizeIssues,
+} from "./CheckinStatusCard";
 import SecurityCard from "./SecurityCard";
 
 // A group header (icon + title + one-line description). The page is split by
@@ -46,10 +55,186 @@ function Chip({ children, tone = "default" }) {
   };
   return (
     <span
-      className={`text-[10px] uppercase tracking-wide rounded-full px-2 py-0.5 border ${tones[tone]}`}
+      className={`text-[10px] uppercase tracking-wide rounded-full px-2 py-0.5 border whitespace-nowrap ${tones[tone]}`}
     >
       {children}
     </span>
+  );
+}
+
+function resolveStandaloneIcon(item, fallbackProvider) {
+  const accounts = Array.isArray(item?.accounts) ? item.accounts : [];
+  if (accounts.length > 0 && accounts[0]?.provider) return accounts[0].provider;
+  if (Array.isArray(item?.providers) && item.providers[0]) return item.providers[0];
+  return fallbackProvider || "codebuddy-cn";
+}
+
+// Embedded campaign/activity switch panel: keeps the toggle together with its
+// live status summary, progress bar, single manual claim action, and collapsed-
+// by-default account details so nothing is duplicated in the daily check-in grid.
+function StandaloneCampaignPanel({
+  title,
+  description,
+  providerId,
+  checked,
+  toggling,
+  disabledToggle,
+  onToggle,
+  statusItem,
+  runningKey,
+  onRun,
+  expanded,
+  onToggleExpand,
+}) {
+  const accounts = Array.isArray(statusItem?.accounts) ? statusItem.accounts : [];
+  const total = statusItem?.counts?.total || 0;
+  const doneCount = accounts.filter((a) => DONE_STATUSES.has(a.status)).length;
+  const attentionCount = accounts.filter((a) => ATTENTION_STATUSES.has(a.status)).length;
+  const pendingCount = statusItem?.counts?.pending || 0;
+  const attention = statusItem ? itemHasAttention(statusItem) : false;
+  const lastRunClock = formatClock(statusItem?.lastRunAt);
+  const runningThis = Boolean(statusItem?.key && runningKey === statusItem.key);
+  const canExpand = accounts.length > 0;
+  const iconProvider = resolveStandaloneIcon(statusItem, providerId);
+  const fallbackText = String(title || "?").trim().slice(0, 2).toUpperCase();
+
+  let panelTone = "border-border-subtle bg-bg";
+  if (attention && checked) panelTone = "border-red-500/30 bg-bg";
+  else if (pendingCount > 0 && checked) panelTone = "border-amber-500/25 bg-bg";
+
+  let statusLabel = translate("All done");
+  let statusClass = "text-green-600 dark:text-green-400 font-medium";
+  if (!statusItem) {
+    statusLabel = "";
+    statusClass = "text-text-muted";
+  } else if (attentionCount > 0) {
+    const compactIssues = summarizeIssues(statusItem.counts);
+    statusLabel = compactIssues || translate("{count} need attention").replace("{count}", String(attentionCount));
+    statusClass = "text-red-600 dark:text-red-400 font-medium";
+  } else if (total === 0) {
+    statusLabel = translate("No accounts tracked yet");
+    statusClass = "text-text-muted";
+  } else if (pendingCount > 0) {
+    statusLabel = translate("Pending {count}").replace("{count}", String(pendingCount));
+    statusClass = "text-amber-600 dark:text-amber-400 font-medium";
+  }
+
+  return (
+    <div className={`rounded-[var(--radius-pill)] border p-3.5 flex flex-col gap-3 transition-colors min-w-0 ${panelTone}`}>
+      <div className="flex items-start sm:items-center justify-between gap-4 min-w-0">
+        <div className="flex items-start gap-3 flex-1 min-w-0">
+          <div className="size-9 rounded-[10px] border border-border-subtle bg-surface flex items-center justify-center shrink-0 overflow-hidden mt-0.5 sm:mt-0">
+            <ProviderIcon
+              providerId={iconProvider}
+              alt={title}
+              size={22}
+              fallbackText={fallbackText}
+              fallbackColor="var(--color-primary)"
+              className="size-[22px] object-contain"
+            />
+          </div>
+          <div className="flex-1 min-w-0">
+            <div className="flex flex-wrap items-center gap-2">
+              <p className="font-medium text-sm sm:text-base text-text-main leading-snug">
+                {title}
+              </p>
+              <Chip tone="amber">{translate("Campaign reward")}</Chip>
+              <span
+                className={`text-[10px] font-medium rounded-full px-1.5 py-0.5 border whitespace-nowrap ${
+                  checked
+                    ? "border-primary/30 bg-primary/10 text-primary"
+                    : "border-border bg-bg-alt text-text-muted"
+                }`}
+              >
+                {checked ? translate("Auto ON") : translate("Auto OFF")}
+              </span>
+            </div>
+            <p className="text-xs sm:text-sm text-text-muted mt-1 leading-relaxed">
+              {description}
+            </p>
+          </div>
+        </div>
+        <div aria-busy={toggling} className="shrink-0 inline-flex items-center gap-1.5 pt-1 sm:pt-0">
+          {toggling && (
+            <span className="material-symbols-outlined text-[14px] text-primary animate-spin">
+              progress_activity
+            </span>
+          )}
+          <Toggle
+            checked={checked}
+            disabled={disabledToggle}
+            onChange={onToggle}
+            aria-label={title}
+          />
+        </div>
+      </div>
+
+      {statusItem && (
+        <div className="pt-2.5 border-t border-border-subtle flex flex-col gap-2">
+          <div className="flex flex-wrap items-center justify-between gap-2.5">
+            <div className="flex-1 min-w-[200px] flex flex-col gap-1.5">
+              <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1 text-[11px] tabular-nums">
+                <span className={`font-semibold ${attention ? "text-red-600 dark:text-red-400" : "text-text-main"}`}>
+                  {`${doneCount} / ${total}`}
+                </span>
+                {statusLabel && (
+                  <span className={statusClass}>{statusLabel}</span>
+                )}
+                {lastRunClock && (
+                  <span className="text-text-muted">
+                    {`${translate("Last run")} ${lastRunClock}`}
+                  </span>
+                )}
+              </div>
+              <SegmentedProgressBar
+                done={doneCount}
+                pending={pendingCount}
+                attention={attentionCount}
+                total={total}
+                muted={!checked}
+              />
+            </div>
+
+            <div className="flex items-center gap-1.5 shrink-0">
+              <button
+                type="button"
+                onClick={() => onRun(statusItem.key)}
+                disabled={Boolean(runningKey) || total === 0}
+                title={translate("Run pending accounts for this provider")}
+                className="inline-flex items-center gap-1 rounded-[8px] border border-border bg-surface px-2.5 py-1 text-[11px] font-medium text-text-muted hover:text-primary hover:border-primary/40 hover:bg-primary/5 transition-colors cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed whitespace-nowrap"
+              >
+                <span className={`material-symbols-outlined text-[14px] ${runningThis ? "animate-spin" : ""}`}>
+                  {runningThis ? "progress_activity" : "play_arrow"}
+                </span>
+                <span>{runningThis ? translate("Running...") : translate("Claim")}</span>
+              </button>
+              {canExpand && (
+                <button
+                  type="button"
+                  aria-expanded={expanded}
+                  onClick={onToggleExpand}
+                  title={expanded ? translate("Collapse accounts") : translate("Expand accounts")}
+                  className="inline-flex items-center gap-0.5 rounded-[8px] px-2 py-1 text-[11px] font-medium text-text-muted hover:text-text-main hover:bg-surface-2 transition-colors cursor-pointer whitespace-nowrap"
+                >
+                  <span>{expanded ? translate("Collapse") : translate("View details")}</span>
+                  <span className="material-symbols-outlined text-[15px]">
+                    {expanded ? "expand_less" : "expand_more"}
+                  </span>
+                </button>
+              )}
+            </div>
+          </div>
+
+          {expanded && canExpand && (
+            <div className="mt-1 rounded-[10px] border border-border-subtle bg-surface px-3 py-1.5">
+              {accounts.map((acc) => (
+                <AccountRow key={`${statusItem.key}-${acc.id}`} acc={acc} itemKey={statusItem.key} />
+              ))}
+            </div>
+          )}
+        </div>
+      )}
+    </div>
   );
 }
 
@@ -65,12 +250,17 @@ function Chip({ children, tone = "default" }) {
 //     quworkCheckin, lobsteraiCheckin, codeBuddyCheckin, codeBuddyIntlCheckin,
 //     meooCheckin, qoderCheckin, xiaohuanxiongCheckin);
 //   * standalone switches — everything that is not a daily check-in
-//     (credential import/export, campaign compensation, request diagnostics,
-//     capsule appearance);
+//     (credential import/export, campaign compensation/rewards with inline
+//     live status & details, request diagnostics, capsule appearance);
 //   * security — dashboard exposure + local-only lockdown (issue #9).
 export default function ExperimentalClient() {
   const [settings, setSettings] = useState({});
   const [settingsVersion, setSettingsVersion] = useState(0);
+  const [checkinSnapshot, setCheckinSnapshot] = useState(null);
+  const [runningStandaloneKey, setRunningStandaloneKey] = useState(null);
+  const [togglingStandaloneKey, setTogglingStandaloneKey] = useState(null);
+  const [standaloneError, setStandaloneError] = useState("");
+  const [standaloneExpanded, setStandaloneExpanded] = useState({});
   // A locale tick, so this component re-renders when the language changes.
   // The runtime walker can re-translate a *literal* it already holds, but the
   // "{on} of {total} enabled" summary is computed here — without a re-render
@@ -92,21 +282,73 @@ export default function ExperimentalClient() {
   useEffect(() => onLocaleChange(() => setLocaleTick((t) => t + 1)), []);
 
   const patch = async (body, label) => {
+    const keys = Object.keys(body || {});
+    const primaryKey = keys.length === 1 ? keys[0] : null;
+    if (primaryKey && (primaryKey === "codeBuddyCompensation" || primaryKey === "zcodeCampaignClaim")) {
+      if (togglingStandaloneKey) return;
+      setTogglingStandaloneKey(primaryKey);
+    }
+    setStandaloneError("");
     try {
       const res = await fetch("/api/settings", {
         method: "PATCH",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify(body),
       });
-      const data = await res.json();
+      const data = await res.json().catch(() => ({}));
       if (res.ok) {
         setSettings((prev) => ({ ...prev, ...data }));
+        if (primaryKey && typeof body[primaryKey] === "boolean") {
+          setCheckinSnapshot((prev) => {
+            if (!prev || !Array.isArray(prev.items)) return prev;
+            return {
+              ...prev,
+              items: prev.items.map((it) =>
+                it.settingKey === primaryKey ? { ...it, enabled: body[primaryKey] } : it
+              ),
+            };
+          });
+        }
         setSettingsVersion((v) => v + 1);
+      } else {
+        setStandaloneError(data?.error || `HTTP ${res.status}`);
       }
     } catch (error) {
       console.log(label, error);
+      setStandaloneError(error?.message || translate("Failed to update auto check-in setting"));
+    } finally {
+      if (primaryKey && (primaryKey === "codeBuddyCompensation" || primaryKey === "zcodeCampaignClaim")) {
+        setTogglingStandaloneKey(null);
+      }
     }
   };
+
+  const runStandalone = useCallback(
+    async (itemKey) => {
+      if (!itemKey || runningStandaloneKey) return;
+      setRunningStandaloneKey(itemKey);
+      setStandaloneError("");
+      try {
+        const res = await fetch("/api/checkin/run", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ itemKey, force: false }),
+        });
+        const data = await res.json().catch(() => ({}));
+        if (!res.ok) throw new Error(data?.error || `HTTP ${res.status}`);
+        if (data?.snapshot) setCheckinSnapshot(data.snapshot);
+      } catch (err) {
+        setStandaloneError(err?.message || translate("Failed to run check-in"));
+      } finally {
+        setRunningStandaloneKey(null);
+      }
+    },
+    [runningStandaloneKey]
+  );
+
+  const toggleStandaloneExpand = useCallback((key) => {
+    setStandaloneExpanded((prev) => ({ ...prev, [key]: !prev[key] }));
+  }, []);
 
   // "已开启 3 / 3 项" — count of enabled standalone switches.
   const countSummary = (on, total) =>
@@ -123,6 +365,14 @@ export default function ExperimentalClient() {
 
   const standaloneOn = STANDALONE_KEYS.filter((k) => settings[k] === true).length;
 
+  const standaloneItems = Array.isArray(checkinSnapshot?.items)
+    ? checkinSnapshot.items.filter((i) => i.slice === "standalone")
+    : [];
+  const standaloneBySetting = new Map(standaloneItems.map((i) => [i.settingKey, i]));
+  const extraStandaloneItems = standaloneItems.filter(
+    (i) => i.settingKey !== "codeBuddyCompensation" && i.settingKey !== "zcodeCampaignClaim"
+  );
+
   return (
     <div className="mx-auto w-full max-w-6xl px-4 sm:px-0">
       <div className="flex flex-col gap-6">
@@ -130,6 +380,7 @@ export default function ExperimentalClient() {
             former duplicated 11-card ToggleCard stack). */}
         <CheckinStatusCard
           settingsVersion={settingsVersion}
+          onSnapshotChange={setCheckinSnapshot}
           onSettingChange={(patchData) =>
             setSettings((prev) => ({ ...prev, ...patchData }))
           }
@@ -144,6 +395,11 @@ export default function ExperimentalClient() {
             subtitle={translate("Independent switches that are not tied to a daily check-in")}
             summary={countSummary(standaloneOn, STANDALONE_KEYS.length)}
           />
+          {standaloneError && (
+            <div className="mb-3 rounded-[var(--radius-pill)] border border-red-500/30 bg-red-500/5 px-3 py-2 text-xs text-red-600 dark:text-red-400">
+              {standaloneError}
+            </div>
+          )}
           <div className="flex flex-col gap-4">
             {/* OAuth account import/export (provider detail pages, all OAuth providers) */}
             <div className="flex items-start sm:items-center justify-between gap-4">
@@ -167,51 +423,72 @@ export default function ExperimentalClient() {
               />
             </div>
 
-            {/* CodeBuddy CN auto compensation & gift claim — a campaign reward,
-                not a daily sign-in, so it belongs with the standalone switches. */}
-            <div className="flex items-start sm:items-center justify-between gap-4">
-              <div className="flex-1 min-w-0">
-                <p className="font-medium text-sm sm:text-base flex items-center gap-2">
-                  {translate("CodeBuddy CN auto compensation claim")}
-                  <Chip tone="amber">{translate("Campaign reward")}</Chip>
-                </p>
-                <p className="text-xs sm:text-sm text-text-muted">
-                  {translate("Automatically claim temporary campaign compensation and gifts for CodeBuddy CN accounts")}
-                </p>
-              </div>
-              <Toggle
-                checked={settings.codeBuddyCompensation === true}
-                onChange={() =>
-                  patch(
-                    { codeBuddyCompensation: !(settings.codeBuddyCompensation === true) },
-                    "Error toggling codebuddy auto compensation:"
-                  )
-                }
-              />
-            </div>
+            {/* CodeBuddy CN auto compensation & gift claim — unified toggle + live status & details. */}
+            <StandaloneCampaignPanel
+              title={translate("CodeBuddy CN auto compensation claim")}
+              description={translate("Automatically claim temporary campaign compensation and gifts for CodeBuddy CN accounts")}
+              providerId="codebuddy-cn"
+              checked={settings.codeBuddyCompensation === true}
+              toggling={togglingStandaloneKey === "codeBuddyCompensation"}
+              disabledToggle={Boolean(togglingStandaloneKey)}
+              onToggle={() =>
+                patch(
+                  { codeBuddyCompensation: !(settings.codeBuddyCompensation === true) },
+                  "Error toggling codebuddy auto compensation:"
+                )
+              }
+              statusItem={standaloneBySetting.get("codeBuddyCompensation") || null}
+              runningKey={runningStandaloneKey}
+              onRun={runStandalone}
+              expanded={standaloneExpanded["codebuddy-cn-compensation"] === true}
+              onToggleExpand={() => toggleStandaloneExpand("codebuddy-cn-compensation")}
+            />
 
-            {/* ZCode CN campaign reward auto-claim — standalone switch, no-CAPTCHA
-                direct path only; accounts requiring CAPTCHA are marked need_captcha. */}
-            <div className="flex items-start sm:items-center justify-between gap-4">
-              <div className="flex-1 min-w-0">
-                <p className="font-medium text-sm sm:text-base flex items-center gap-2">
-                  {translate("ZCode CN auto campaign claim")}
-                  <Chip tone="amber">{translate("Campaign reward")}</Chip>
-                </p>
-                <p className="text-xs sm:text-sm text-text-muted">
-                  {translate("Discover and direct-claim ZCode CN campaign packages without CAPTCHA (marks need_captcha when verification is required; finish manually in ZCode client or CreditDaddy). ZCode Free proxy lines are excluded.")}
-                </p>
-              </div>
-              <Toggle
-                checked={settings.zcodeCampaignClaim === true}
-                onChange={() =>
+            {/* ZCode CN campaign reward auto-claim — unified toggle + live status & details. */}
+            <StandaloneCampaignPanel
+              title={translate("ZCode CN auto campaign claim")}
+              description={translate("Discover and direct-claim ZCode CN campaign packages without CAPTCHA (marks need_captcha when verification is required; finish manually in ZCode client or CreditDaddy). ZCode Free proxy lines are excluded.")}
+              providerId="zcode-cn"
+              checked={settings.zcodeCampaignClaim === true}
+              toggling={togglingStandaloneKey === "zcodeCampaignClaim"}
+              disabledToggle={Boolean(togglingStandaloneKey)}
+              onToggle={() =>
+                patch(
+                  { zcodeCampaignClaim: !(settings.zcodeCampaignClaim === true) },
+                  "Error toggling ZCode CN campaign claim:"
+                )
+              }
+              statusItem={standaloneBySetting.get("zcodeCampaignClaim") || null}
+              runningKey={runningStandaloneKey}
+              onRun={runStandalone}
+              expanded={standaloneExpanded["zcode-cn-campaign"] === true}
+              onToggleExpand={() => toggleStandaloneExpand("zcode-cn-campaign")}
+            />
+
+            {/* Forward compatibility: render any future standalone campaign item automatically. */}
+            {extraStandaloneItems.map((item) => (
+              <StandaloneCampaignPanel
+                key={item.key}
+                title={translate(item.label)}
+                description=""
+                providerId={item.providers?.[0] || item.key}
+                checked={item.settingKey ? settings[item.settingKey] === true : item.enabled}
+                toggling={Boolean(item.settingKey && togglingStandaloneKey === item.settingKey)}
+                disabledToggle={Boolean(togglingStandaloneKey)}
+                onToggle={() =>
+                  item.settingKey &&
                   patch(
-                    { zcodeCampaignClaim: !(settings.zcodeCampaignClaim === true) },
-                    "Error toggling ZCode CN campaign claim:"
+                    { [item.settingKey]: !(settings[item.settingKey] === true) },
+                    `Error toggling ${item.key}:`
                   )
                 }
+                statusItem={item}
+                runningKey={runningStandaloneKey}
+                onRun={runStandalone}
+                expanded={standaloneExpanded[item.key] === true}
+                onToggleExpand={() => toggleStandaloneExpand(item.key)}
               />
-            </div>
+            ))}
 
             {/* CodeBuddy 11128 diagnostic — redacted request-shape log, hot-switchable */}
             <div className="flex items-start sm:items-center justify-between gap-4">

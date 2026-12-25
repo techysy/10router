@@ -357,11 +357,12 @@ describe("experimental page layout", () => {
     // Security keeps its own card (exposure read-out); the component is
     // mounted, not inlined into the client file.
     expect(src).toContain("<SecurityCard settings={settings} patch={patch} />");
-    // The compensation claim is an activity reward, not a daily sign-in: its
-    // switch lives exclusively in Standalone switches, while the merged card
-    // shows it read-only when enabled or populated.
+    // Campaign rewards are activity rewards, not daily sign-ins: both the
+    // switch and its live status/details live exclusively in Standalone switches.
     expect(src).toContain("codeBuddyCompensation:");
-    expect(cardSrc).toContain('translate("Controlled in Standalone switches below")');
+    expect(src).toContain("zcodeCampaignClaim:");
+    expect(src).toContain("function StandaloneCampaignPanel(");
+    expect(cardSrc).not.toContain('id: "standalone"');
   });
 
   it("subdivides the check-ins by how the points arrive", () => {
