@@ -16,6 +16,8 @@
 
 ### ✨ 新增
 
+- **補齊 Jina 全生態統一閘道 MVP（#243）**：打通 Jina Reader（`r.jina.ai`，`POST /v1/web/fetch` JSON 信封解析、白名單 `provider_options` 透傳與 `jina-ocr-v1` 預設關閉／硬預算保護）、Search（`s.jina.ai`，`POST /v1/search` 與用量落帳）、Rerank（新增 `jina-reranker-v3` 與多模態 `jina-reranker-m0`）及 Decision（接入 `jina-decision-v1`）；`jina-reader` 自動沿用 `jina-ai` API Key 並改用輕量 embeddings 探針，補齊圖示與三語配額說明。
+
 - **ZCode CN 活動獎勵自動領取與待生效方案展示（#240）**：在「實驗性」頁新增「ZCode CN 活動獎勵自動領取」獨立開關，自動發現活動並嘗試免驗證碼直領（觸發風控時標為 `need_captcha` 並提示前往官方 ZCode 客戶端或 CreditDaddy 手動完成）；額度明細支援並列顯示待生效方案名稱與到帳時間（如 `ZCODE WEEKEND BUILD · 23:00 到帳`）。
 
 ### 🔄 改進

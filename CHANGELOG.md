@@ -4,6 +4,11 @@
 
 ## Unreleased（随下一版本发布）
 
+- **补齐 Jina 全生态统一网关 MVP（Reader / Search / Rerank / Decision，#243，2026-12-26）**：
+  - **`r.jina.ai`（`POST /v1/web/fetch`）**：切至 `Accept: application/json`（兼容 JSON 信封与纯文本回退）；按白名单透传 `provider_options`（`X-Engine`、`X-Return-Format`、`X-Timeout`、`X-Token-Budget`、`X-Page`、`X-Target-Selector`、`X-Wait-For-Selector`、`X-Remove-Selector`、`X-Retain-Images`、`X-Retain-Links`、`X-With-Links-Summary`、`X-No-Cache`）；`jina-ocr-v1`（40 倍消耗）默认关闭，仅显式请求且未设 `JINA_READER_DISABLE_OCR=1` 时放行并强制附带硬预算上限（默认 50,000 / 硬顶 200,000）；自定义 `baseUrl` 走 `fetchPublic` 防 SSRF 并校验 `http:` / `https:` 协议。
+  - **`s.jina.ai`（`POST /v1/search`）**：新增 `buildJinaSearchRequest` 与 `normalizeJinaSearch`（Bearer 鉴权必带 Key，支持 `X-Site` / `X-Engine` / `X-Timeout` / `X-Token-Budget` / `X-No-Cache`），并在 `search.js` 与 `fetch.js` 接入 `saveRequestUsage` 记录用量。
+  - **密钥复用、探针与 Rerank / Decision 扩展**：`jina-reader` 支持 `credentialFallback: "jina-ai"` 复用同一把 `jina_...` Key（错误锁保持 `webfetch:jina-reader` 隔离），`fetchConfig.method` 修正为 `POST`，探针改走轻量 `POST https://api.jina.ai/v1/embeddings` 并对齐官方 10M 免费 starter token 说明（中英繁三语覆盖）；`jina-ai` 补齐 `jina-reranker-v3`、`jina-reranker-m0`（多模态）与 `jina-decision-v1`（`POST https://api.jina.ai/v1/decisions`，`kind: "systemone"`），`systemoneCore.js` 兼容 `prompt_tokens` / `total_tokens`；修复 `validate/route.js` 混合 `media + systemone` 探针分流、补齐 `LobeProviderIcon.js` 的 `jina-reader` 图标映射，并修正 `models/info/route.js` 中 `webFetch` 路径为 `/v1/web/fetch`。
+
 - **补齐其余 System One 决策家族 `Codiv` / `v1m` / `THX`（2026-12-25）**：在 `src/shared/utils/modelFamily.js` 新增 `codiv`（复用 `/providers/codiv.png`，覆盖 `openjev-*`、`laya-1.0`、`verdict-1.4`、`clm-v0.1`、`jevk5-0.3`、`clef-flash-1.0`，同时保持对话模型 `codiv/diffusiongemma-26b` 不误归为决策）、`v1m`（复用 `/providers/v1m.png`，覆盖 `rev-latest`、`v1m-decision-engine`）与 `thx`（复用 `/providers/thx.png`，覆盖 `thx-01`），全部挂载 `kind: "decision"`（渲染「决策 / Decision」微徽标），同步更新单测与三语更新日志。
 
 - **补齐 `Jev` 与 `Rerank` 独立家族、类型微徽标并修复 `Drex` 卡片图标透传（2026-12-25）**：

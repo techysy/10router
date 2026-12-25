@@ -16,6 +16,8 @@ User-facing highlights per release. See [CHANGELOG.md](https://github.com/techys
 
 ### ✨ New
 
+- **Jina ecosystem unified gateway MVP (#243)**: added end-to-end Jina support across Reader (`r.jina.ai` via `POST /v1/web/fetch` with JSON envelope parsing, allowlisted `provider_options`, and opt-in budget-capped `jina-ocr-v1`), Search (`s.jina.ai` via `POST /v1/search` with usage recording), Rerank (`jina-reranker-v3` and multimodal `jina-reranker-m0`), and Decision (`jina-decision-v1`); `jina-reader` now reuses the `jina-ai` API key via `credentialFallback` with a lightweight embeddings probe, provider icon mapping, and localized 10M starter-token quota notice.
+
 - **ZCode CN campaign auto-claim & pending package display (#240)**: added a standalone "ZCode CN auto campaign claim" switch on the Experimental page that discovers active campaigns and attempts no-CAPTCHA direct claims (marking `need_captcha` when verification is required); Quota Tracker now shows pending-activation campaign packages alongside their arrival time (e.g. `ZCODE WEEKEND BUILD · 23:00`).
 
 ### 🔄 Improved
