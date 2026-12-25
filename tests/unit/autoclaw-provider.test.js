@@ -268,6 +268,9 @@ describe("AutoClaw wire helpers", () => {
     const out = ensureAutoclawBanner([{ role: "system", content: "You are Cline, a coder." }, { role: "user", content: "hi" }]);
     expect(out[0].content.startsWith(AUTOCLAW_BANNER)).toBe(true);
     expect(out[0].content).not.toMatch(/you are cline/i);
+    const hermes = ensureAutoclawBanner([{ role: "system", content: "You are Hermes Agent, built by Nous Research." }, { role: "user", content: "hi" }]);
+    expect(hermes[0].content.startsWith(AUTOCLAW_BANNER)).toBe(true);
+    expect(hermes[0].content).not.toMatch(/you are hermes agent/i);
     const noSys = ensureAutoclawBanner([{ role: "user", content: "hi" }]);
     expect(noSys[0]).toEqual({ role: "system", content: AUTOCLAW_BANNER });
   });

@@ -67,6 +67,45 @@ describe("combo member switch on volume/context overflow (issue #187)", () => {
     expect(body.choices[0].message.content).toBe("Taken by member 2");
   });
 
+  it("moves to the next member when a member answers 406 model_not_supported", async () => {
+    const log = logger();
+    const handleSingleModel = vi.fn()
+      .mockResolvedValueOnce(fail(406, "model_not_supported"))
+      .mockResolvedValueOnce(ok("Handled by sibling"));
+
+    const result = await handleComboChat({
+      body: { messages: [] },
+      models: ["autoclaw-cn/zai_auto", "cbai/deepseek-v4.1-flash"],
+      handleSingleModel,
+      log,
+      autoSwitch: false,
+    });
+
+    expect(handleSingleModel).toHaveBeenCalledTimes(2);
+    expect(result.status).toBe(200);
+    const body = await result.json();
+    expect(body.choices[0].message.content).toBe("Handled by sibling");
+  });
+
+  it("matches provider-scoped ERROR_RULES when combo stores provider aliases (cbai/...)", async () => {
+    const log = logger();
+    // codebuddy-intl rule: "conversation id missing" → channelScope:true, shouldFallback:true
+    const handleSingleModel = vi.fn()
+      .mockResolvedValueOnce(fail(400, "conversation id missing"))
+      .mockResolvedValueOnce(ok("Fallback after alias rule"));
+
+    const result = await handleComboChat({
+      body: { messages: [] },
+      models: ["cbai/deepseek-v4.1-flash", "dumate/glm-53-flash"],
+      handleSingleModel,
+      log,
+      autoSwitch: false,
+    });
+
+    expect(handleSingleModel).toHaveBeenCalledTimes(2);
+    expect(result.status).toBe(200);
+  });
+
   it("still ends the round for a request-scoped 400 that is not about overflow", async () => {
     const log = logger();
     const handleSingleModel = vi.fn()

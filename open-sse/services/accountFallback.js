@@ -9,6 +9,14 @@ import { extractResetDelayMs } from "../utils/quotaResetTime.js";
 // matching the ERROR_RULES entry that already handled it before this list existed.
 const ACCOUNT_SCOPED_4XX = new Set([401, 402, 403, 404, 429]);
 
+// Non-account 4xx statuses that indicate THIS member cannot accept the request
+// (format/content negotiation, payload size, unsupported media/entity), while
+// another combo member very often can. Keep shouldFallback:false / cooldownMs:0
+// at the account layer (healthy credential must never be evicted), and emit
+// switchMember:true so combos continue down the fallback chain.
+// Deliberately excludes bare 400/405/409 so malformed syntax stays fast-fail.
+const MEMBER_INCOMPATIBLE_4XX = new Set([406, 413, 415, 422]);
+
 // Upstream wordings for "this request does not fit this model's window" — a 413
 // or an overflow-worded 400. The credential is healthy and another combo member
 // with a larger window may still take the request, so checkFallbackError tags
@@ -18,6 +26,12 @@ const ACCOUNT_SCOPED_4XX = new Set([401, 402, 403, 404, 429]);
 // codebuddy-cn "prompt is too long" (400), dumate "input token limit" (400),
 // plus the two long-standing OpenAI/Anthropic spellings.
 const CONTEXT_OVERFLOW_RE = /request entity too large|payload too large|prompt is too long|input token limit|maximum context length|context(?:_length)?_exceeded|上下文超限|上下文过长|提示词过长/i;
+
+// Upstream wordings for "this member/model rejects this request shape or identity"
+// (e.g. 406 model_not_supported, AutoClaw 2.x prompt gate, unsupported modality/param
+// returned as 400). Deliberately narrow so generic "invalid request body" stays
+// non-switching.
+const MEMBER_INCOMPATIBLE_RE = /model[_\s-]*not[_\s-]*supported|not\s+supported\s+(?:for|by)\s+this\s+model|unsupported\s+model|does\s+not\s+support\s+(?:this|the)\s+(?:model|request|parameter|message|system|content|image|vision|audio|video|pdf|tool|function)|content[_\s-]*type[_\s-]*not[_\s-]*supported|media[_\s-]*type[_\s-]*not[_\s-]*supported|unsupported[_\s-]*media[_\s-]*type|不支持该模型|不支持此模型|模型不支持/i;
 
 /**
  * Calculate exponential backoff cooldown for rate limits (429)
@@ -206,55 +220,51 @@ export function checkFallbackError(status, errorText, backoffLevel = 0, provider
     if (rule.text && lowerError && lowerError.includes(rule.text)) {
       if (rule.excludeText && lowerError.includes(rule.excludeText)) continue;
       const flags = { channelScope: !!rule.channelScope, accountScope: !!rule.accountScope, riskControl: !!rule.riskControl };
+      const accountAction = flags.channelScope ? "channelBlock" : "cooldown";
+      const comboAction = flags.channelScope ? "channelBlock" : "retry";
       if (rule.backoff) {
         const newLevel = Math.min(backoffLevel + 1, BACKOFF_CONFIG.maxLevel);
-        return { shouldFallback: true, cooldownMs: backoffCooldown(lowerError, backoffLevel), newBackoffLevel: newLevel, ...flags };
+        return { shouldFallback: true, cooldownMs: backoffCooldown(lowerError, backoffLevel), newBackoffLevel: newLevel, ...flags, accountAction, comboAction };
       }
-      return { shouldFallback: true, cooldownMs: rule.cooldownMs, ...flags };
+      return { shouldFallback: true, cooldownMs: rule.cooldownMs, ...flags, accountAction, comboAction };
     }
 
     // Status-based rule: match HTTP status code
     if (rule.status && rule.status === status) {
       const flags = { channelScope: !!rule.channelScope, accountScope: !!rule.accountScope, riskControl: !!rule.riskControl };
+      const accountAction = flags.channelScope ? "channelBlock" : "cooldown";
+      const comboAction = flags.channelScope ? "channelBlock" : "retry";
       if (rule.backoff) {
         const newLevel = Math.min(backoffLevel + 1, BACKOFF_CONFIG.maxLevel);
         // Respect an explicit "请约 N 秒后重试" in the body — plain exponential
         // backoff starting at 2s re-hits an upstream that asked for 23s.
-        return { shouldFallback: true, cooldownMs: backoffCooldown(lowerError, backoffLevel), newBackoffLevel: newLevel, ...flags };
+        return { shouldFallback: true, cooldownMs: backoffCooldown(lowerError, backoffLevel), newBackoffLevel: newLevel, ...flags, accountAction, comboAction };
       }
-      return { shouldFallback: true, cooldownMs: rule.cooldownMs, ...flags };
+      return { shouldFallback: true, cooldownMs: rule.cooldownMs, ...flags, accountAction, comboAction };
     }
   }
 
-  // Volume / context overflow (issue #187): this member of a combo cannot hold
-  // the request, but sibling members with larger windows can — meoo 413 at
-  // member 3/6 while dumate (1M window) never got tried. Same request-scoped
-  // account semantics as the branch below (no cooldown), plus a switchMember
-  // hint the combo loop reads. Text rules above (CodeBuddy 11133 / extreme-size)
-  // still win before this branch.
+  // Volume / context overflow (issue #187) & member-incompatible 4xx
+  // (406/413/415/422 or explicit model_not_supported / unsupported-modality
+  // wording): this member of a combo cannot serve the request, while sibling
+  // members can. Same request-scoped account semantics (no cooldown, healthy
+  // credential stays in rotation), plus a switchMember hint for the combo loop.
+  // Text rules above still win before this branch.
   if (status >= 400 && status < 500 && !ACCOUNT_SCOPED_4XX.has(status) &&
-      (status === 413 || CONTEXT_OVERFLOW_RE.test(lowerError))) {
-    return { shouldFallback: false, cooldownMs: 0, channelScope: false, switchMember: true };
+      (MEMBER_INCOMPATIBLE_4XX.has(status) || CONTEXT_OVERFLOW_RE.test(lowerError) || MEMBER_INCOMPATIBLE_RE.test(lowerError))) {
+    return { shouldFallback: false, cooldownMs: 0, channelScope: false, switchMember: true, accountAction: "none", comboAction: "switchMember" };
   }
 
   // Request-scoped client errors that matched no rule above: a 400 caused by the
-  // request itself (context overflow, malformed body, unsupported parameter) says
-  // nothing about the credential, so cooling the account down only removes a
-  // healthy connection from rotation. With a single connection it is worse: every
-  // later request in the window fails with a copy of this very error
-  // ("all 1 accounts locked for <model> | lastError=[400]: ..."), which hides the
-  // real cause from the caller and makes unrelated sessions look like they hit the
-  // same limit. Hand the upstream error back for this request instead.
-  //
-  // Account-scoped statuses keep their rules above (401/402/403/404/429); the text
-  // rules above still win for rate-limit / quota / capacity wording, so this only
-  // catches bodies that described the request and nothing else.
+  // request itself (malformed body, unsupported parameter) says nothing about
+  // the credential, so cooling the account down only removes a healthy
+  // connection from rotation. Hand the upstream error back for this request.
   if (status >= 400 && status < 500 && !ACCOUNT_SCOPED_4XX.has(status)) {
-    return { shouldFallback: false, cooldownMs: 0, channelScope: false };
+    return { shouldFallback: false, cooldownMs: 0, channelScope: false, accountAction: "none", comboAction: "abort" };
   }
 
   // Default: transient cooldown for any unmatched error
-  return { shouldFallback: true, cooldownMs: TRANSIENT_COOLDOWN_MS, channelScope: false };
+  return { shouldFallback: true, cooldownMs: TRANSIENT_COOLDOWN_MS, channelScope: false, accountAction: "cooldown", comboAction: "retry" };
 }
 
 /**

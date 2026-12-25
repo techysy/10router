@@ -51,6 +51,17 @@ describe("filterDisabledComboModels (调度展开过滤)", () => {
     expect(filterDisabledComboModels(models, ["a/x", "b/y"])).toEqual([]);
   });
 
+  it("normalizes provider aliases and filters global disabledModels", () => {
+    const models = ["cbai/deepseek-v4.1-flash", "autoclaw-cn/zai_auto", "dumate/glm-53-flash"];
+    expect(
+      filterDisabledComboModels(
+        models,
+        ["codebuddy-intl/deepseek-v4.1-flash"],
+        { "autoclaw-cn": ["zai_auto"] },
+      ),
+    ).toEqual(["dumate/glm-53-flash"]);
+  });
+
   it("is tolerant of duplicates and non-member disabled ids", () => {
     expect(filterDisabledComboModels(["a/x"], ["a/x", "ghost/z"])).toEqual([]);
   });

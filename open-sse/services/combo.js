@@ -12,6 +12,7 @@ import { SESSION_ROUND_ROBIN } from "../config/routingStrategies.js";
 import { comboSessions } from "./sessionAffinity.js";
 import { onSessionResponse } from "./sessionResponse.js";
 import { modelSatisfiesCapabilities } from "./capacityAdapter.js";
+import { resolveProviderAlias } from "./model.js";
 import { CLAUDE_BLOCK, RESPONSES_ITEM } from "../translator/schema/blocks.js";
 
 // Hard capabilities = input modalities; missing one drops request data (e.g. image
@@ -344,20 +345,99 @@ export function resetComboRotation(comboName) {
   else resetAllBreakers();
 }
 
+function canonicalizeComboModelId(modelStr) {
+  if (typeof modelStr !== "string") return "";
+  const slash = modelStr.indexOf("/");
+  if (slash <= 0) return modelStr;
+  const provider = modelStr.slice(0, slash);
+  const model = modelStr.slice(slash + 1);
+  return `${resolveProviderAlias(provider)}/${model}`;
+}
+
+export function isModelGloballyDisabled(modelStr, globalDisabledByProvider) {
+  if (!globalDisabledByProvider || typeof globalDisabledByProvider !== "object") return false;
+  if (typeof modelStr !== "string") return false;
+  const slash = modelStr.indexOf("/");
+  if (slash <= 0) return false;
+  const rawProvider = modelStr.slice(0, slash);
+  const model = modelStr.slice(slash + 1);
+  const canonical = resolveProviderAlias(rawProvider);
+  const byRaw = globalDisabledByProvider[rawProvider];
+  if (Array.isArray(byRaw) && byRaw.includes(model)) return true;
+  if (canonical && canonical !== rawProvider) {
+    const byCanonical = globalDisabledByProvider[canonical];
+    if (Array.isArray(byCanonical) && byCanonical.includes(model)) return true;
+  }
+  return false;
+}
+
 /**
- * Filter disabled entries out of a combo's model list (issue #91 方案 A).
+ * Filter disabled entries out of a combo's model list (issue #91 方案 A + global
+ * disabledModels linkage).
  * disabledModels 是旁挂数组（combos.disabledModels），models 数组本身不动——
- * 排序位天然保留，编辑器置灰即可恢复。全禁用时返回空数组：上层 fallback
- * 循环零次后报「无可用模型」，比静默打到禁用渠道诚实。
+ * 排序位天然保留，编辑器置灰即可恢复。同时支持别名归一化匹配与供应商级
+ * 全局 disabledModels 联动过滤。全禁用时返回空数组。
  * @param {string[]} models
  * @param {string[]|null|undefined} disabledModels
+ * @param {Record<string, string[]>|null|undefined} [globalDisabledByProvider]
  * @returns {string[]}
  */
-export function filterDisabledComboModels(models, disabledModels) {
+export function filterDisabledComboModels(models, disabledModels, globalDisabledByProvider = null) {
   if (!Array.isArray(models)) return models;
-  if (!Array.isArray(disabledModels) || disabledModels.length === 0) return models;
-  const disabled = new Set(disabledModels);
-  return models.filter((m) => !disabled.has(m));
+  const hasLocal = Array.isArray(disabledModels) && disabledModels.length > 0;
+  const hasGlobal = globalDisabledByProvider && typeof globalDisabledByProvider === "object"
+    && Object.keys(globalDisabledByProvider).length > 0;
+  if (!hasLocal && !hasGlobal) return models;
+
+  const disabledExact = hasLocal ? new Set(disabledModels) : null;
+  const disabledCanonical = hasLocal ? new Set(disabledModels.map(canonicalizeComboModelId)) : null;
+
+  return models.filter((m) => {
+    if (disabledExact && (disabledExact.has(m) || disabledCanonical.has(canonicalizeComboModelId(m)))) {
+      return false;
+    }
+    if (hasGlobal && isModelGloballyDisabled(m, globalDisabledByProvider)) {
+      return false;
+    }
+    return true;
+  });
+}
+
+/**
+ * Partition combo models into active entries and filtered-out entries with
+ * explicit reasons ("combo-disabled" | "global-disabled" | "duplicate").
+ * Used by both the runtime combo dispatch pipeline and the diagnostic API.
+ */
+export function partitionDisabledComboModels(models, disabledModels, globalDisabledByProvider = null) {
+  const active = [];
+  const filteredOut = [];
+  if (!Array.isArray(models)) return { active, filteredOut };
+
+  const hasLocal = Array.isArray(disabledModels) && disabledModels.length > 0;
+  const hasGlobal = globalDisabledByProvider && typeof globalDisabledByProvider === "object"
+    && Object.keys(globalDisabledByProvider).length > 0;
+  const disabledExact = hasLocal ? new Set(disabledModels) : null;
+  const disabledCanonical = hasLocal ? new Set(disabledModels.map(canonicalizeComboModelId)) : null;
+  const seen = new Set();
+
+  for (const m of models) {
+    if (!m || typeof m !== "string") continue;
+    if (seen.has(m)) {
+      filteredOut.push({ model: m, reason: "duplicate" });
+      continue;
+    }
+    seen.add(m);
+    if (disabledExact && (disabledExact.has(m) || disabledCanonical.has(canonicalizeComboModelId(m)))) {
+      filteredOut.push({ model: m, reason: "combo-disabled" });
+      continue;
+    }
+    if (hasGlobal && isModelGloballyDisabled(m, globalDisabledByProvider)) {
+      filteredOut.push({ model: m, reason: "global-disabled" });
+      continue;
+    }
+    active.push(m);
+  }
+  return { active, filteredOut };
 }
 
 /**
@@ -653,8 +733,16 @@ export async function handleComboChat({ body, models, handleSingleModel, log, co
         try { errorText = JSON.stringify(errorText); } catch { errorText = String(errorText); }
       }
 
-      // Check if should fallback to next model
-      const { shouldFallback, cooldownMs, switchMember } = checkFallbackError(result.status, errorText, 0, providerPrefix(modelStr));
+      // Check if should fallback to next model.
+      // Resolve alias → canonical provider id so rule.provider entries in
+      // ERROR_RULES (e.g. "codebuddy-intl", "xiaohuanxiong", "codex") match
+      // aliases stored in combos ("cbai/...", "xhx/...", "cx/...").
+      const { shouldFallback, cooldownMs, switchMember } = checkFallbackError(
+        result.status,
+        errorText,
+        0,
+        resolveProviderAlias(providerPrefix(modelStr)),
+      );
 
       // shouldFallback:false is the ACCOUNT layer's verdict (no cooldown, don't
       // walk accounts). switchMember carves out volume/context overflow (issue
