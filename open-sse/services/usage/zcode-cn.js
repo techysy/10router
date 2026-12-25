@@ -57,8 +57,17 @@ export function parseZcodeCnBalanceResponse(json) {
     return Number.isFinite(t) && t <= now;
   };
 
-  const plans = Array.isArray(data.plans) ? data.plans.filter((p) => String(p?.status || "").toLowerCase() === "active") : [];
-  const plan = plans[0]?.name || plans[0]?.plan_id || null;
+  const statusActivePlans = Array.isArray(data.plans)
+    ? data.plans.filter((p) => String(p?.status || "").toLowerCase() === "active")
+    : [];
+  const plan = statusActivePlans[0]?.name || statusActivePlans[0]?.plan_id || null;
+  const activePlans = statusActivePlans.filter((p) => {
+    const planEnd = epochIso(p?.ends_at);
+    const hasRecurring = Array.isArray(p?.entitlements)
+      && p.entitlements.some((e) => e?.period && e.period !== "one_time");
+    // 已过期的一次性活动套餐不再派生额度行（同 balances 过滤口径）
+    return hasRecurring || !expired(planEnd);
+  });
 
   const balances = (Array.isArray(data.balances) ? data.balances : [])
     .map((b) => {
@@ -80,48 +89,95 @@ export function parseZcodeCnBalanceResponse(json) {
     })
     .filter((row) => row.recurring || !expired(row.resetAt));
 
-  let rows = balances;
-  if (!rows.length) {
-    // balances 还没落（活动权益到 effective_at 才进 balances）→ entitlements 派生
-    rows = plans.flatMap((p) =>
-      (Array.isArray(p?.entitlements) ? p.entitlements : [])
+  // 从生效中的套餐派生权益行：
+  // - balances 为空时全量派生（活动权益还没进 balances）
+  // - balances 非空时也把「待生效（effective_at 在未来）」的权益追加进来，
+  //   避免老包未过期时新领取的待生效套餐（如 ZCODE WEEKEND BUILD）被整段吞掉。
+  const deriveEntitlementRows = (onlyPending) =>
+    activePlans.flatMap((p) => {
+      const planName = String(p?.name || p?.plan_id || "").trim() || null;
+      const planEnd = epochIso(p?.ends_at);
+      return (Array.isArray(p?.entitlements) ? p.entitlements : [])
         .filter((e) => e?.unit_type === "token" && num(e?.grant_units) > 0)
+        .filter((e) => {
+          const isOneTime = !e?.period || String(e.period).toLowerCase() === "one_time";
+          return !isOneTime || !expired(planEnd);
+        })
         .map((e) => {
           const grant = num(e.grant_units);
           const effectiveAt = epochIso(e.effective_at ?? p.starts_at);
           const pending = Boolean(effectiveAt && new Date(effectiveAt).getTime() > now);
-          const planEnd = epochIso(p.ends_at);
+          if (onlyPending && !pending) return null;
+          const baseName = String(e?.show_name || e?.entitlement_id || "活动额度");
           return {
-            name: `${String(e?.show_name || e?.entitlement_id || "活动额度")}${pending ? " · 待生效" : ""}`,
+            name: `${baseName}${pending ? " · 待生效" : ""}`,
+            baseName,
+            planName,
             used: 0,
             total: grant,
             remaining: pending ? 0 : grant,
             remainingPercentage: pending ? 0 : 100,
             resetAt: planEnd,
+            effectiveAt,
+            pending,
             recurring: Boolean(e?.period && e.period !== "one_time"),
           };
-        }),
-    );
-  }
+        })
+        .filter(Boolean);
+    });
+
+  const rows = balances.length
+    ? [...balances, ...deriveEntitlementRows(true)]
+    : deriveEntitlementRows(false);
 
   const quotas = {};
   for (const row of rows) {
-    quotas[row.name] = {
+    let key = row.name;
+    // 若出现同名待生效权益（例如多期活动都叫 GLM-5.3-Flash），附带套餐名区分避免覆盖
+    if (Object.prototype.hasOwnProperty.call(quotas, key) && row.planName) {
+      key = `${row.baseName || row.name} · ${row.planName}${row.pending ? " · 待生效" : ""}`;
+    }
+    quotas[key] = {
       used: row.used,
       total: row.total,
       remaining: row.remaining,
       remainingPercentage: row.remainingPercentage,
       resetAt: row.resetAt,
       unlimited: false,
+      ...(row.pending ? { pending: true } : {}),
+      ...(row.effectiveAt ? { effectiveAt: row.effectiveAt } : {}),
+      ...(row.planName ? { planName: row.planName } : {}),
     };
   }
 
-  return { plan, quotas };
+  const plans = activePlans.map((p) => {
+    const ents = (Array.isArray(p?.entitlements) ? p.entitlements : []).filter(
+      (e) => e?.unit_type === "token" && num(e?.grant_units) > 0,
+    );
+    const pendingEnts = ents.filter((e) => {
+      const eff = epochIso(e.effective_at ?? p.starts_at);
+      return Boolean(eff && new Date(eff).getTime() > now);
+    });
+    const pendingAt = pendingEnts
+      .map((e) => epochIso(e.effective_at ?? p.starts_at))
+      .filter(Boolean)
+      .sort()[0] || null;
+    return {
+      planId: String(p?.plan_id || "").trim() || null,
+      name: String(p?.name || p?.plan_id || "").trim() || null,
+      startsAt: epochIso(p?.starts_at),
+      endsAt: epochIso(p?.ends_at),
+      pendingTotal: pendingEnts.reduce((s, e) => s + num(e.grant_units), 0),
+      pendingAt,
+    };
+  });
+
+  return { plan, plans, quotas };
 }
 
 /**
  * ZCode 国内线 usage。连接 accessToken = OAuth 登录发的 plan JWT。
- * @returns {Promise<{plan?:string, quotas?:object, message?:string}>}
+ * @returns {Promise<{plan?:string, plans?:Array, quotas?:object, message?:string}>}
  */
 export async function getZcodeCnUsage(accessToken, proxyOptions = null) {
   if (!accessToken) {
@@ -142,11 +198,11 @@ export async function getZcodeCnUsage(accessToken, proxyOptions = null) {
       return { message: `ZCode CN: billing 接口返回错误${json?.msg ? `（${json.msg}）` : ""}。` };
     }
 
-    const { plan, quotas } = parseZcodeCnBalanceResponse(json);
+    const { plan, plans, quotas } = parseZcodeCnBalanceResponse(json);
     if (!Object.keys(quotas).length) {
-      return { plan: plan || undefined, message: "ZCode CN: 当前没有生效中的额度包。" };
+      return { plan: plan || undefined, ...(plans.length ? { plans } : {}), message: "ZCode CN: 当前没有生效中的额度包。" };
     }
-    return { plan: plan || undefined, quotas };
+    return { plan: plan || undefined, ...(plans.length ? { plans } : {}), quotas };
   } catch (error) {
     return { message: `ZCode CN: ${error.message}` };
   }

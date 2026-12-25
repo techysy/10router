@@ -1432,5 +1432,11 @@
   "Pending {count}": "待簽 {count}",
   "Retry check-in": "補簽",
   "View details": "明細",
-  "Collapse": "收合"
+  "Collapse": "收合",
+  "ZCode CN campaign reward": "ZCode CN 活動獎勵",
+  "ZCode CN auto campaign claim": "ZCode CN 活動獎勵自動領取",
+  "Discover and direct-claim ZCode CN campaign packages without CAPTCHA (marks need_captcha when verification is required; finish manually in ZCode client or CreditDaddy). ZCode Free proxy lines are excluded.": "發現並免驗證碼直領 ZCode CN 活動方案（觸發風控時標為 need_captcha，需前往官方 ZCode 客戶端或 CreditDaddy 手動完成；不含 ZCode Free 反代線）。",
+  "Complete CAPTCHA in ZCode client or CreditDaddy": "請在官方 ZCode 客戶端或 CreditDaddy 完成驗證",
+  "Pending activation": "待生效",
+  "{time} arrives": "{time} 到帳"
 }

@@ -62,6 +62,14 @@ async function runSingleCheckinItem(itemKey, { force = false } = {}) {
       if (skip) await __internals.persistCompensationDoneMap();
       return res;
     }
+    case "zcode-cn-campaign": {
+      const { runZcodeCampaignTick } = await import("@/sse/services/zcodeCampaignClaim.js");
+      return runZcodeCampaignTick({
+        skipIfCheckedToday: skip,
+        force,
+        source: force ? "manual" : "auto",
+      });
+    }
     case "meoo": {
       const { runMeooCheckinTick } = await import("@/sse/services/meooCheckin.js");
       return runMeooCheckinTick({ skipIfCheckedToday: skip });

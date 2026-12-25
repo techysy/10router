@@ -117,6 +117,7 @@ export default function ExperimentalClient() {
   const STANDALONE_KEYS = [
     "codeBuddyOAuthImport",
     "codeBuddyCompensation",
+    "zcodeCampaignClaim",
     "debugCbRequestShape",
   ];
 
@@ -184,6 +185,29 @@ export default function ExperimentalClient() {
                   patch(
                     { codeBuddyCompensation: !(settings.codeBuddyCompensation === true) },
                     "Error toggling codebuddy auto compensation:"
+                  )
+                }
+              />
+            </div>
+
+            {/* ZCode CN campaign reward auto-claim — standalone switch, no-CAPTCHA
+                direct path only; accounts requiring CAPTCHA are marked need_captcha. */}
+            <div className="flex items-start sm:items-center justify-between gap-4">
+              <div className="flex-1 min-w-0">
+                <p className="font-medium text-sm sm:text-base flex items-center gap-2">
+                  {translate("ZCode CN auto campaign claim")}
+                  <Chip tone="amber">{translate("Campaign reward")}</Chip>
+                </p>
+                <p className="text-xs sm:text-sm text-text-muted">
+                  {translate("Discover and direct-claim ZCode CN campaign packages without CAPTCHA (marks need_captcha when verification is required; finish manually in ZCode client or CreditDaddy). ZCode Free proxy lines are excluded.")}
+                </p>
+              </div>
+              <Toggle
+                checked={settings.zcodeCampaignClaim === true}
+                onChange={() =>
+                  patch(
+                    { zcodeCampaignClaim: !(settings.zcodeCampaignClaim === true) },
+                    "Error toggling ZCode CN campaign claim:"
                   )
                 }
               />

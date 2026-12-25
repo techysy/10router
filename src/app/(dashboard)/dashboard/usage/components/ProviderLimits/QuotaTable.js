@@ -87,14 +87,33 @@ function QuotaDetailRow({ quota, now, onHide }) {
     ? [fullDateTime(quota.resetAt), countdown !== "-" ? countdown : null].filter(Boolean).join(" · ")
     : undefined;
 
+  const isPending = quota.pending === true;
+  const effectiveClock = isPending && quota.effectiveAt ? fullDateTime(quota.effectiveAt) : "";
+  const effectiveShort = isPending && quota.effectiveAt
+    ? (() => {
+        const d = new Date(quota.effectiveAt);
+        if (Number.isNaN(d.getTime())) return "";
+        const p = (x) => String(x).padStart(2, "0");
+        const nowDate = new Date(now);
+        const sameDay =
+          d.getFullYear() === nowDate.getFullYear() &&
+          d.getMonth() === nowDate.getMonth() &&
+          d.getDate() === nowDate.getDate();
+        const hm = `${p(d.getHours())}:${p(d.getMinutes())}`;
+        return sameDay ? hm : `${p(d.getMonth() + 1)}-${p(d.getDate())} ${hm}`;
+      })()
+    : "";
+
   // percentScale rows normalize the RPC's remaining fraction to 0–100 — there is
   // no real count, so they read as a percent. Everything else reads REMAINING /
   // total like the card; the used amount is on hover.
-  const amount = quota.percentScale
-    ? `${quota.pct}%`
-    : quota.unlimited
-      ? "∞"
-      : `${fmtAmount(Math.max(0, quota.total - quota.used))} / ${fmtAmount(quota.total)}`;
+  const amount = isPending
+    ? fmtAmount(quota.total)
+    : quota.percentScale
+      ? `${quota.pct}%`
+      : quota.unlimited
+        ? "∞"
+        : `${fmtAmount(Math.max(0, quota.total - quota.used))} / ${fmtAmount(quota.total)}`;
 
   return (
     <div className="group min-w-0 space-y-1 py-1">
@@ -102,15 +121,32 @@ function QuotaDetailRow({ quota, now, onHide }) {
         <span className="flex min-w-0 items-center gap-1.5">
           <span className="size-[8px] shrink-0 rounded-[2px]" style={{ background: meterSolid(quota.pct) }} aria-hidden="true" />
           <span className="truncate text-text">{translateQuotaName(quota.name)}</span>
+          {isPending && quota.planName ? (
+            <span className="shrink-0 truncate text-[10px] text-amber-600 dark:text-amber-400">
+              {quota.planName}
+            </span>
+          ) : null}
         </span>
         <span className="flex shrink-0 items-center gap-2">
           <span
-            className={TONE_TEXT[tone]}
-            title={quota.percentScale || quota.unlimited ? undefined : `${translate("Used")} ${fmtAmount(quota.used)}`}
+            className={isPending ? "text-amber-600 dark:text-amber-400" : TONE_TEXT[tone]}
+            title={
+              isPending
+                ? effectiveClock
+                  ? `${translate("Pending activation")} · ${effectiveClock}`
+                  : translate("Pending activation")
+                : quota.percentScale || quota.unlimited
+                  ? undefined
+                  : `${translate("Used")} ${fmtAmount(quota.used)}`
+            }
           >
             {amount}
           </span>
-          {hasDate ? (
+          {isPending && effectiveShort ? (
+            <span className="text-amber-600/90 dark:text-amber-400/90" title={effectiveClock || undefined}>
+              {translate("{time} arrives").replace("{time}", effectiveShort)}
+            </span>
+          ) : hasDate ? (
             <span className="text-text-muted" title={dateTitle}>
               {quotaDateWord(resets, quota.resetAt, { expired, usedUp })}
             </span>
