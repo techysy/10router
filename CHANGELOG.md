@@ -4,6 +4,8 @@
 
 ## Unreleased（随下一版本发布）
 
+- **补齐其余 System One 决策家族 `Codiv` / `v1m` / `THX`（2026-12-25）**：在 `src/shared/utils/modelFamily.js` 新增 `codiv`（复用 `/providers/codiv.png`，覆盖 `openjev-*`、`laya-1.0`、`verdict-1.4`、`clm-v0.1`、`jevk5-0.3`、`clef-flash-1.0`，同时保持对话模型 `codiv/diffusiongemma-26b` 不误归为决策）、`v1m`（复用 `/providers/v1m.png`，覆盖 `rev-latest`、`v1m-decision-engine`）与 `thx`（复用 `/providers/thx.png`，覆盖 `thx-01`），全部挂载 `kind: "decision"`（渲染「决策 / Decision」微徽标），同步更新单测与三语更新日志。
+
 - **补齐 `Jev` 与 `Rerank` 独立家族、类型微徽标并修复 `Drex` 卡片图标透传（2026-12-25）**：
   - 在 `src/shared/utils/modelFamily.js` 新增 `FAMILY_KIND_META` 与 `getFamilyKindMeta`（统一 `decision` / `rerank` 微徽标文案、配色与无图回退 Material Symbol：`psychology` / `sort`）；新增 `jev` 决策家族（`jev-1.13-free`、`typesafe/jev-1.13`、`jev-1.14`、`jev-1.16` 等）与 `rerank` 重排家族（`rerank-*`、`jina-reranker-*`、`BAAI/bge-reranker-*`、`reranker-*` 等，`BRAND_FAMILIES.reranker = "rerank"`）。
   - `EndpointPageClient.js`（「活跃模型家族 (24h)」）与 `UsageStats.js`（使用情况 → 按模型表格）统一渲染独立的「决策 / Decision」与「重排 / Rerank」胶囊微徽标，并在无厂商 PNG 时改用对应语义图标；同时补修 `ActiveModelsDigestCard` 聚合 `group` 对象此前漏存 `iconSrc` / `kind` 导致 `Drex` 卡片仍回退拼接 `/providers/feige-drex.png` 的隐患。

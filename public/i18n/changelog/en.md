@@ -6,6 +6,8 @@ User-facing highlights per release. See [CHANGELOG.md](https://github.com/techys
 
 ### 🔧 Fixed
 
+- **Added standalone `Codiv`, `v1m`, and `THX` decision-model families**: grouped `openjev-*`, `laya-1.0`, `verdict-1.4`, `clm-v0.1`, `jevk5-0.3`, and `clef-flash-1.0` under `Codiv`; `rev-latest` and `v1m-decision-engine` under `v1m`; and `thx-01` under `THX`, reusing their existing provider logos with the `Decision` badge (leaving chat model `diffusiongemma-26b` unaffected).
+
 - **Added `Jev` and `Rerank` families, category badges, and fixed `Drex` card icon passthrough**: `jev-1.13-free` / `typesafe/jev-1.13` now group under `Jev`, and `rerank-v4.0-pro` / `jina-reranker-*` / `bge-reranker-*` now group under `Rerank`; Active Model Families (24h) and the by-model usage table now render dedicated `Decision` and `Rerank` badges (with matching fallback icons when no PNG logo exists), and `ActiveModelsDigestCard` now preserves `iconSrc` and `kind` on grouped entries so `Drex` loads `/providers/drex.png`.
 
 - **Grouped `Drex` as a standalone model family**: decision models such as `drex-v1.0`, `drex-v1.1`, `drex-v1.5`, `drex-latest`, `drex-max`, and `drex-v2.0` now appear under their own `Drex` family with the existing official Nace Drex logo across Active Model Families (24h), usage charts, and the by-model table instead of falling into "Other".

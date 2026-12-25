@@ -6,6 +6,8 @@
 
 ### 🔧 修復
 
+- **補齊 `Codiv` / `v1m` / `THX` 獨立決策模型家族**：`openjev-*`、`laya-1.0`、`verdict-1.4`、`clm-v0.1`、`jevk5-0.3`、`clef-flash-1.0` 歸為 `Codiv`，`rev-latest`、`v1m-decision-engine` 歸為 `v1m`，`thx-01` 歸為 `THX`，分別複用現有官方圖示並展示「決策」微徽標（對話模型 `diffusiongemma-26b` 不受影響）。
+
 - **補齊 `Jev` 與 `Rerank` 獨立家族、類型微徽標並修復 `Drex` 卡片圖示**：`jev-1.13-free`、`typesafe/jev-1.13` 等歸為獨立 `Jev` 家族，`rerank-v4.0-pro`、`jina-reranker-*`、`bge-reranker-*` 等歸為獨立 `Rerank` 家族；「活躍模型家族 (24h)」卡片與使用情況頁依模型表格現在會為決策與重排家族展示獨立的「決策」「重排」膠囊微徽標（無廠商 Logo 時顯示對應語意圖示），並修復 `Drex` 卡片圖示路徑透傳。
 
 - **將 `Drex` 歸為獨立模型家族**：`drex-v1.0`、`drex-v1.1`、`drex-v1.5`、`drex-latest`、`drex-max`、`drex-v2.0` 等決策模型現在會在「活躍模型家族 (24h)」面板、使用情況圖表與依模型表格中單獨歸為 `Drex` 家族，並複用官方 Nace Drex 立方體圖示（不再落入「其他」分組）。

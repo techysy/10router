@@ -73,6 +73,9 @@ describe("API key endpoint digest wiring", () => {
     expect(familyModule).toContain('["qwork", "qwen", "Qwen"]');
     expect(familyModule).toContain('["drex", "drex", "Drex"]');
     expect(familyModule).toContain('["jev", null, "Jev"]');
+    expect(familyModule).toContain('["codiv", "codiv", "Codiv"]');
+    expect(familyModule).toContain('["v1m", "v1m", "v1m"]');
+    expect(familyModule).toContain('["thx", "thx", "THX"]');
     expect(familyModule).toContain('["rerank", null, "Rerank"]');
     expect(cardSource).not.toContain("translateKeyName");
   });

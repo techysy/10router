@@ -145,6 +145,21 @@ describe("modelFamilyName normalization", () => {
     expect(modelFamilyName("Jev-1.13-Free")).toBe("jev");
     expect(modelFamilyName("custom-prefix-jev-1.13")).toBe("jev");
     expect(modelFamilyName("85d2a64e-c610-4b3b-8c12-b857b6367207:ef01", "Jev 1.13 Free")).toBe("jev");
+    // Remaining System One decision-model families (Codiv / v1m / THX-01).
+    expect(modelFamilyName("openjev-latest")).toBe("codiv");
+    expect(modelFamilyName("openjev-0.1")).toBe("codiv");
+    expect(modelFamilyName("laya-1.0")).toBe("codiv");
+    expect(modelFamilyName("verdict-1.4")).toBe("codiv");
+    expect(modelFamilyName("clm-v0.1")).toBe("codiv");
+    expect(modelFamilyName("jevk5-0.3")).toBe("codiv");
+    expect(modelFamilyName("clef-flash-1.0")).toBe("codiv");
+    expect(modelFamilyName("codiv/openjev-latest")).toBe("codiv");
+    expect(modelFamilyName("codiv/diffusiongemma-26b")).toBe("diffusiongemma"); // chat model, not decision
+    expect(modelFamilyName("rev-latest")).toBe("v1m");
+    expect(modelFamilyName("v1m-decision-engine")).toBe("v1m");
+    expect(modelFamilyName("v1m/rev-latest")).toBe("v1m");
+    expect(modelFamilyName("thx-01")).toBe("thx");
+    expect(modelFamilyName("hal-x/thx-01")).toBe("thx");
     // Rerank / cross-encoder models (Cohere, Jina, SiliconFlow BAAI).
     expect(modelFamilyName("rerank-v4.0-pro")).toBe("rerank");
     expect(modelFamilyName("rerank-v3.5")).toBe("rerank");
@@ -257,6 +272,29 @@ describe("shared modelFamily utility and usage page wiring", () => {
       kind: "decision",
     });
     expect(formatFamilyLabel("jev")).toBe("Jev");
+    // Codiv / v1m / THX-01 reuse existing public/providers/*.png logos and share the decision badge.
+    expect(getModelFamilyInfo("jevk5-0.3")).toEqual({
+      key: "codiv",
+      label: "Codiv",
+      icon: "codiv",
+      iconSrc: "/providers/codiv.png",
+      kind: "decision",
+    });
+    expect(activeModelFamily("rev-latest")).toEqual({
+      key: "v1m",
+      icon: "v1m",
+      iconSrc: "/providers/v1m.png",
+      label: "v1m",
+      kind: "decision",
+    });
+    expect(getModelFamilyInfo("thx-01")).toEqual({
+      key: "thx",
+      label: "THX",
+      icon: "thx",
+      iconSrc: "/providers/thx.png",
+      kind: "decision",
+    });
+    expect(activeModelFamily("codiv/diffusiongemma-26b")).toEqual({ key: "other", icon: null, label: "Other" });
     // Rerank is a standalone family covering rerank-* and *-reranker-* models.
     expect(getModelFamilyInfo("BAAI/bge-reranker-v2-m3")).toEqual({
       key: "rerank",

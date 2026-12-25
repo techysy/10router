@@ -48,9 +48,12 @@ export const FAMILY_META = {
   ling: { label: "Ling", icon: "ling" },
   upstage: { label: "Upstage", icon: "upstage" },
   longcat: { label: "LongCat", icon: "longcat" },
-  // System One decision-model families (drex.nace.ai / console.nace.ai, TypeSafe Jev).
+  // System One decision-model families (drex.nace.ai / console.nace.ai, TypeSafe Jev, Codiv, v1m, THX-01).
   drex: { label: "Drex", icon: "drex", iconSrc: "/providers/drex.png", kind: "decision" },
   jev: { label: "Jev", icon: null, kind: "decision" },
+  codiv: { label: "Codiv", icon: "codiv", iconSrc: "/providers/codiv.png", kind: "decision" },
+  v1m: { label: "v1m", icon: "v1m", iconSrc: "/providers/v1m.png", kind: "decision" },
+  thx: { label: "THX", icon: "thx", iconSrc: "/providers/thx.png", kind: "decision" },
   // Rerank / cross-encoder models (Cohere rerank-*, Jina jina-reranker-*, BAAI bge-reranker-*).
   rerank: { label: "Rerank", icon: null, kind: "rerank" },
   codex: { label: "Codex", icon: "openai" },
@@ -77,6 +80,8 @@ const CODENAME_FAMILIES = [
   [/^jmodel(?:_.*)?$/, "step"],
   [/^(?:ultimate|performance)$/, "claude"],
   [/^qwq(?:-.*)?$/, "qwen"],
+  // Codiv System One model whose leading segment carries a trailing digit (jevk5-0.3).
+  [/^jevk5(?:[-_].*)?$/, "codiv"],
 ];
 
 // Routing prefixes prepended by aggregator/desktop gateways (AutoClaw, Z.ai,
@@ -100,6 +105,13 @@ const BRAND_FAMILIES = {
   anthropic: "claude",
   moonshot: "kimi",
   reranker: "rerank",
+  // Codiv & v1m System One decision-model prefixes.
+  openjev: "codiv",
+  laya: "codiv",
+  verdict: "codiv",
+  clm: "codiv",
+  clef: "codiv",
+  rev: "v1m",
 };
 
 // Boundary-matched family table mirroring the feige-fry-cards vendor logos.
@@ -137,9 +149,18 @@ export const ACTIVE_MODEL_FAMILIES = [
   ["muse", "muse", "Muse"],
   ["ling", "ling", "Ling"],
   ["upstage", "upstage", "Upstage"],
-  // System One decision-model families (Drex reuses public/providers/drex.png).
+  // System One decision-model families (Drex / Codiv / v1m / THX reuse public/providers/*.png).
   ["drex", "drex", "Drex"],
   ["jev", null, "Jev"],
+  ["codiv", "codiv", "Codiv"],
+  ["openjev", "codiv", "Codiv"],
+  ["laya", "codiv", "Codiv"],
+  ["verdict", "codiv", "Codiv"],
+  ["clm", "codiv", "Codiv"],
+  ["clef", "codiv", "Codiv"],
+  ["v1m", "v1m", "v1m"],
+  ["rev", "v1m", "v1m"],
+  ["thx", "thx", "THX"],
   // Rerank / cross-encoder models (rerank-*, *-reranker-*).
   ["reranker", null, "Rerank"],
   ["rerank", null, "Rerank"],
