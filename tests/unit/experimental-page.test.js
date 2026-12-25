@@ -427,8 +427,9 @@ describe("experimental page layout", () => {
     // viewport breakpoint would show three cramped columns while the cards
     // themselves are still narrow.
     expect(cardSrc).toContain("@container");
-    expect(cardSrc).toContain("@min-[640px]:grid-cols-2");
-    expect(cardSrc).toContain("@min-[1020px]:grid-cols-3");
+    expect(cardSrc).toContain("@min-[500px]:grid-cols-2");
+    expect(cardSrc).toContain("@min-[740px]:grid-cols-3");
+    expect(cardSrc).toContain("@min-[960px]:grid-cols-4");
     // The old viewport breakpoint must not come back on the grid.
     expect(cardSrc).not.toContain("sm:grid-cols-2");
   });

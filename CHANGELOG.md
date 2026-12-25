@@ -2,6 +2,14 @@
 
 > 面向用户的精简更新见 [`public/i18n/changelog/`](https://github.com/techysy/10router/tree/main/public/i18n/changelog)（`en.md` / `zh-CN.md` / `zh-TW.md`，仪表盘「Change Log」按界面语言加载对应文件）。本文件为完整开发日志，按版本从上往下排列。
 
+## Unreleased（随下一版本发布）
+
+- **重构实验性页「今日签到状态 / 每日签到」仪表盘布局与信息密度（2026-12-25）**：借鉴紧凑 4 列总览结构并严格保持 10Router 原生暖色 UI 语言（不混入冷色蓝灰）：
+  - **4 格高密度 KPI 总览条**：由原 6 格（含多项零值）收敛为「纳入账号（含已禁用与启用渠道数）/ 今日完成（完成/总数 + 分段进度条 + 待签/失败）/ 今日积分（主要来源或完成率）/ 待处理与异常（正常态徽章 + 分项汇总 + 最近执行时间）」。
+  - **统一响应式 4 列网格（消除残缺空行）**：取消拆碎三组的 `3+3+1 / 2+空 / 1+空+空` 留洞布局，合并至温润底盘（`bg-bg`）上的统一 4 列网格（`@min-[960px]:grid-cols-4`），保留「自动开正常优先 → 待处理/异常 → 自动关滞后」排序与 `items-start` / `self-start` 防拉伸；在筛选栏增加分类切换（`全部分类 / 每日签到 / 自动发放 / 活动奖励`）及隐藏空项计数，并保留 `aria-pressed`。
+  - **高辨识度卡片层级**：每张卡片头部复用 `ProviderIcon` 渲染真实供应商 Logo（无图回退首字母色块）+ 账号数与非默认类型微徽章（`自动发放` / `活动奖励`）+ 原生 `Toggle`（`codeBuddyCompensation` 维持只读防双控）；内置绿/琥珀/红分段进度条与对齐的「今日积分 / 状态 / 最近执行」键值行；底栏收敛为「补签」与「明细 / 收起」操作（默认全部收起 `expanded[item.key] === true`）。正常卡回到干净 `bg-surface` 卡片面，仅异常/待处理/关闭态通过柔和边框与语义色区分，不再全卡刷淡粉橙。
+  - **词典与单测**：补齐 `zh-CN.json` / `zh-TW.json` 新词条，更新 `ui-capsule-visual-language.test.js`（4 列容器查询）并在 `checkin-status-dashboard.test.js` 新增结构密度契约测试。
+
 ## v1.8.9（2026-12-25）
 
 - **ZCode 补记 `GLM-5.4` 周末活动元数据（2026-12-25）**：`zcode-cn` 与 `zcode-free` 已预置 `glm-5.4`（均不在 `models[0]` ping 位，能力走 canonical `glm-5.4` 1M/131072 全模态行），现按 `ZCODE WEEKEND BUILD` 截图补充 `promoFreeUntil: "2026-12-28T09:00:00+08:00"` 与 `promoFreeNote`（1亿 Tokens，2026-12-25 23:00 生效至 2026-12-28 09:00，Start Plan 可用）；因 ZCode 为逐包 token 池渠道（无积分倍率体系），不设置虚假 `rateMultiplier: 0`。⚠️ 登记时尚未到 23:00 生效时间，未现网复核实际出字。

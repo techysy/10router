@@ -275,4 +275,17 @@ describe("Experimental page check-in status dashboard contract", () => {
     expect(CARD).toContain("function itemSortRank(item)");
     expect(CARD).toContain(".sort(compareCheckinItems)");
   });
+
+  it("renders a dense 4-column unified layout with provider icons, 4 KPI overview tiles, and segmented progress bars", () => {
+    expect(CARD).toContain('import ProviderIcon from "@/shared/components/ProviderIcon";');
+    expect(CARD).toContain("<ProviderIcon");
+    expect(CARD).toContain("SegmentedProgressBar");
+    expect(CARD).toContain("@min-[740px]:grid-cols-4");
+    expect(CARD).toContain("@min-[960px]:grid-cols-4");
+    expect(CARD).toContain('translate("Completed today")');
+    expect(CARD).toContain('translate("Credits today")');
+    expect(CARD).toContain('translate("Attention / issues")');
+    expect(CARD).toContain("aria-pressed={active}");
+    expect(CARD).toContain("aria-pressed={showEmpty}");
+  });
 });

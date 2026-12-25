@@ -3,6 +3,7 @@
 import { useState, useEffect, useCallback } from "react";
 import Link from "next/link";
 import { Button, Card, Toggle } from "@/shared/components";
+import ProviderIcon from "@/shared/components/ProviderIcon";
 import { onLocaleChange, translate } from "@/i18n/runtime";
 
 // Status badge metadata — aligned to 10Router's semantic palette (green / blue /
@@ -98,6 +99,11 @@ function formatClock(iso) {
   return sameDay ? hhmm : `${p(d.getMonth() + 1)}-${p(d.getDate())} ${hhmm}`;
 }
 
+function formatNumber(val) {
+  const n = Number(val) || 0;
+  return n.toLocaleString("en-US");
+}
+
 function itemHasAttention(item) {
   return (
     item.counts.failed > 0 ||
@@ -120,9 +126,73 @@ function compareCheckinItems(a, b) {
   return itemSortRank(a) - itemSortRank(b);
 }
 
-// Restrained inset tile matching Card.Section (`bg-bg` + `border-border-subtle`);
-// only the number itself picks up a semantic color when non-zero.
-function KpiTile({ label, value, valueTone = "default", sub }) {
+function resolveCardIconProvider(item) {
+  const accounts = Array.isArray(item.accounts) ? item.accounts : [];
+  if (accounts.length > 0) {
+    const distinct = new Set(accounts.map((a) => a.provider).filter(Boolean));
+    if (distinct.size === 1) return [...distinct][0];
+  }
+  if (Array.isArray(item.providers) && item.providers[0]) return item.providers[0];
+  return item.key;
+}
+
+function resolveFallbackText(label) {
+  const clean = String(label || "?").trim();
+  if (!clean) return "?";
+  const words = clean.split(/\s+/).filter(Boolean);
+  if (words.length >= 2) return `${words[0][0]}${words[1][0]}`.toUpperCase();
+  return clean.slice(0, 2).toUpperCase();
+}
+
+function summarizeIssues(counts) {
+  const parts = [];
+  if (counts.failed > 0) {
+    parts.push(translate("Failed {count}").replace("{count}", String(counts.failed)));
+  }
+  if (counts.needCaptcha > 0) {
+    parts.push(translate("CAPTCHA {count}").replace("{count}", String(counts.needCaptcha)));
+  }
+  if (counts.cooling > 0) {
+    parts.push(translate("Cooling {count}").replace("{count}", String(counts.cooling)));
+  }
+  if (counts.wechatRequired > 0) {
+    parts.push(translate("WeChat {count}").replace("{count}", String(counts.wechatRequired)));
+  }
+  return parts.join(" · ");
+}
+
+function SegmentedProgressBar({ done = 0, pending = 0, attention = 0, total = 0, muted = false }) {
+  const safeTotal = Math.max(0, Number(total) || 0);
+  const donePct = safeTotal > 0 ? Math.min(100, (done / safeTotal) * 100) : 0;
+  const pendingPct = safeTotal > 0 ? Math.min(100 - donePct, (pending / safeTotal) * 100) : 0;
+  const attentionPct = safeTotal > 0 ? Math.min(100 - donePct - pendingPct, (attention / safeTotal) * 100) : 0;
+
+  return (
+    <div className="h-1.5 w-full rounded-full bg-surface-2 overflow-hidden flex">
+      {donePct > 0 && (
+        <div
+          className={`h-full transition-all duration-300 ${muted ? "bg-text-subtle/45" : "bg-green-500"}`}
+          style={{ width: `${donePct}%` }}
+        />
+      )}
+      {pendingPct > 0 && (
+        <div
+          className={`h-full transition-all duration-300 ${muted ? "bg-amber-500/40" : "bg-amber-500"}`}
+          style={{ width: `${pendingPct}%` }}
+        />
+      )}
+      {attentionPct > 0 && (
+        <div
+          className={`h-full transition-all duration-300 ${muted ? "bg-red-500/45" : "bg-red-500"}`}
+          style={{ width: `${attentionPct}%` }}
+        />
+      )}
+    </div>
+  );
+}
+
+// Compact high-density overview tile aligned to 10Router's warm inset surface.
+function KpiTile({ label, value, valueSuffix, badge, badgeTone = "default", valueTone = "default", sub, progress }) {
   const tones = {
     default: "text-text-main",
     green: "text-green-600 dark:text-green-400",
@@ -131,33 +201,38 @@ function KpiTile({ label, value, valueTone = "default", sub }) {
     red: "text-red-600 dark:text-red-400",
     muted: "text-text-muted",
   };
+  const badgeTones = {
+    default: "bg-surface-2 text-text-muted border-border-subtle",
+    green: "bg-green-500/10 text-green-600 dark:text-green-400 border-green-500/20",
+    red: "bg-red-500/10 text-red-600 dark:text-red-400 border-red-500/20",
+    amber: "bg-amber-500/10 text-amber-600 dark:text-amber-400 border-amber-500/20",
+  };
   return (
-    <div className="rounded-[var(--radius-pill)] border border-border-subtle bg-bg px-3.5 py-2.5 flex flex-col gap-0.5">
-      <span className="text-[11px] text-text-muted leading-tight">{label}</span>
-      <div className="flex items-baseline gap-1.5">
-        <span className={`text-lg font-semibold tabular-nums leading-none ${tones[valueTone]}`}>
-          {value}
-        </span>
-        {sub && (
-          <span className="text-[11px] font-medium tabular-nums text-green-600 dark:text-green-400">
-            {sub}
+    <div className="rounded-[var(--radius-pill)] border border-border-subtle bg-bg px-3.5 py-3 flex flex-col justify-between gap-1.5 min-w-0">
+      <div className="flex items-center justify-between gap-2 min-w-0">
+        <span className="text-[11px] font-medium text-text-muted leading-tight truncate">{label}</span>
+        {badge && (
+          <span className={`shrink-0 text-[10px] font-medium px-1.5 py-0.5 rounded-full border leading-none whitespace-nowrap ${badgeTones[badgeTone]}`}>
+            {badge}
           </span>
         )}
       </div>
-    </div>
-  );
-}
-
-function SubGroup({ title, hint, children }) {
-  return (
-    <div>
-      <div className="flex flex-wrap items-baseline gap-x-2 gap-y-0.5 mb-2">
-        <h4 className="text-xs font-semibold uppercase tracking-wide text-text-muted">
-          {title}
-        </h4>
-        {hint && <span className="text-[11px] text-text-muted/80">{hint}</span>}
+      <div className="flex items-baseline gap-1 min-w-0">
+        <span className={`text-[22px] font-semibold tabular-nums leading-none tracking-tight ${tones[valueTone]}`}>
+          {value}
+        </span>
+        {valueSuffix && (
+          <span className="text-xs font-medium tabular-nums text-text-muted leading-none">
+            {valueSuffix}
+          </span>
+        )}
       </div>
-      {children}
+      {progress}
+      {sub && (
+        <span className="text-[11px] text-text-muted leading-tight truncate tabular-nums" title={sub}>
+          {sub}
+        </span>
+      )}
     </div>
   );
 }
@@ -186,7 +261,7 @@ function AccountRow({ acc, itemKey }) {
         <div className="flex items-center gap-1.5 shrink-0">
           {acc.claimedAmount > 0 && (
             <span className="text-[11px] font-medium text-green-600 dark:text-green-400 tabular-nums">
-              +{acc.claimedAmount}
+              +{formatNumber(acc.claimedAmount)}
             </span>
           )}
           <span className={`text-[10px] px-1.5 py-0.5 rounded-full border whitespace-nowrap ${meta.tone}`}>
@@ -217,7 +292,8 @@ function AccountRow({ acc, itemKey }) {
 /**
  * Unified Experimental-page check-in card: combines today's live status
  * dashboard with the 11 daily auto check-in / credit-claim toggles using
- * 10Router's shared Card / Button / Toggle components and warm semantic palette.
+ * 10Router's shared Card / Button / Toggle components, real provider logos,
+ * segmented progress bars, and warm semantic palette.
  * Every provider tile defaults to collapsed; standalone CodeBuddy CN
  * compensation stays read-only when enabled or populated.
  */
@@ -229,6 +305,7 @@ export default function CheckinStatusCard({ settingsVersion, onSettingChange }) 
   const [error, setError] = useState("");
   const [detailsOpen, setDetailsOpen] = useState(true);
   const [filter, setFilter] = useState("all"); // all | attention | pending | done
+  const [sliceFilter, setSliceFilter] = useState("all"); // all | sign-in | granted | standalone
   const [showEmpty, setShowEmpty] = useState(false);
   const [expanded, setExpanded] = useState({});
   // Re-render computed strings like "{on} of {total} enabled" when locale changes.
@@ -344,6 +421,7 @@ export default function CheckinStatusCard({ settingsVersion, onSettingChange }) 
 
   const summary = snapshot?.summary;
   const allItems = Array.isArray(snapshot?.items) ? snapshot.items : [];
+  const dailyItems = allItems.filter((item) => item.slice !== "standalone");
   const lastRunClock = formatClock(summary?.lastRunAt);
 
   const matchesFilter = (item) => {
@@ -353,37 +431,61 @@ export default function CheckinStatusCard({ settingsVersion, onSettingChange }) 
     return true;
   };
 
-  const visibleItems = allItems.filter((item) => {
+  // Visibility rule (before status / slice tabs) so counts stay accurate and
+  // empty-item counter reflects how many disabled empty tiles are currently hidden.
+  const baseVisibleItems = allItems.filter((item) => {
     // Standalone compensation stays read-only and only appears when active or populated.
     if (item.slice === "standalone" && !item.enabled && item.counts.total === 0) return false;
     if (item.slice !== "standalone" && !showEmpty && item.counts.total === 0 && !item.enabled) return false;
-    return matchesFilter(item);
+    return true;
   });
+
+  const hiddenEmptyCount = allItems.filter(
+    (item) => item.slice !== "standalone" && item.counts.total === 0 && !item.enabled
+  ).length;
+
+  const visibleItems = baseVisibleItems.filter(matchesFilter);
 
   const signInItems = visibleItems.filter((i) => i.slice === "sign-in").sort(compareCheckinItems);
   const grantedItems = visibleItems.filter((i) => i.slice === "granted").sort(compareCheckinItems);
   const standaloneItems = visibleItems.filter((i) => i.slice === "standalone").sort(compareCheckinItems);
 
-  const groups = [
+  // Unified 4-column ordered grid eliminates mid-grid orphan holes across groups.
+  const gridItems =
+    sliceFilter === "sign-in"
+      ? signInItems
+      : sliceFilter === "granted"
+        ? grantedItems
+        : sliceFilter === "standalone"
+          ? standaloneItems
+          : [...visibleItems].sort(compareCheckinItems);
+
+  const sliceTabs = [
+    {
+      id: "all",
+      label: translate("All types"),
+      title: undefined,
+      count: visibleItems.length,
+    },
     {
       id: "sign-in",
-      title: translate("Daily sign-in"),
-      hint: translate("the account checks in; the scheduler posts the sign-in endpoint"),
-      items: signInItems,
+      label: translate("Daily sign-in"),
+      title: translate("the account checks in; the scheduler posts the sign-in endpoint"),
+      count: signInItems.length,
     },
     {
       id: "granted",
+      label: translate("Auto grant"),
       title: translate("Granted daily, nothing to press"),
-      hint: translate("the provider grants the points on login or through a daily activity claim"),
-      items: grantedItems,
+      count: grantedItems.length,
     },
     {
       id: "standalone",
-      title: translate("Campaign reward"),
-      hint: translate("Controlled in Standalone switches below"),
-      items: standaloneItems,
+      label: translate("Campaign reward"),
+      title: translate("Controlled in Standalone switches below"),
+      count: standaloneItems.length,
     },
-  ].filter((g) => g.items.length > 0);
+  ].filter((tab) => tab.id === "all" || tab.count > 0 || sliceFilter === tab.id);
 
   // Keep every provider card collapsed by default (even when it has attention items)
   // so the merged grid stays compact and uniform until the user opens a tile.
@@ -399,6 +501,62 @@ export default function CheckinStatusCard({ settingsVersion, onSettingChange }) 
     (summary?.cooling || 0) +
     (summary?.wechatRequired || 0);
 
+  const doneTotal =
+    (summary?.checkedIn || 0) +
+    (summary?.already || 0) +
+    (summary?.noActivity || 0);
+
+  const totalAccounts = summary?.totalAccounts || 0;
+  const completionRate = totalAccounts > 0 ? Math.round((doneTotal / totalAccounts) * 100) : 0;
+
+  const topEarner = dailyItems
+    .filter((i) => i.claimedToday > 0)
+    .sort((a, b) => b.claimedToday - a.claimedToday)[0];
+
+  const trackedSub = summary
+    ? [
+        summary.disabledAccounts > 0
+          ? translate("{count} disabled included").replace("{count}", String(summary.disabledAccounts))
+          : null,
+        translate("{count} active channels").replace("{count}", String(summary.enabledItems)),
+      ]
+        .filter(Boolean)
+        .join(" · ")
+    : "";
+
+  const completedSub = summary
+    ? summary.pending > 0 || summary.failed > 0
+      ? translate("Pending {pending} · Failed {failed}")
+          .replace("{pending}", String(summary.pending))
+          .replace("{failed}", String(summary.failed))
+      : attentionTotal > 0
+        ? summarizeIssues(summary)
+        : translate("Checked in {ok} · Already {already}")
+            .replace("{ok}", String(summary.checkedIn))
+            .replace("{already}", String(summary.already))
+    : "";
+
+  const creditsSub = summary
+    ? topEarner
+      ? translate("Top: {name} +{amount}")
+          .replace("{name}", translate(topEarner.label))
+          .replace("{amount}", formatNumber(topEarner.claimedToday))
+      : summary.totalClaimedToday > 0
+        ? translate("Completion rate {rate}%").replace("{rate}", String(completionRate))
+        : `${translate("Completion rate {rate}%").replace("{rate}", String(completionRate))} · ${translate("No new credits yet")}`
+    : "";
+
+  const issueBreakdown = summary ? summarizeIssues(summary) : "";
+  const issuesSub = summary
+    ? attentionTotal > 0
+      ? [issueBreakdown, lastRunClock ? `${translate("Last run")} ${lastRunClock}` : null]
+          .filter(Boolean)
+          .join(" · ")
+      : [translate("No issues"), lastRunClock ? `${translate("Last run")} ${lastRunClock}` : null]
+          .filter(Boolean)
+          .join(" · ")
+    : "";
+
   const enabledSummary = summary
     ? translate("{on} of {total} enabled")
         .replace("{on}", String(summary.enabledItems))
@@ -408,43 +566,120 @@ export default function CheckinStatusCard({ settingsVersion, onSettingChange }) 
   const renderTile = (item) => {
     const open = isExpanded(item);
     const attention = itemHasAttention(item);
+    const hasPending = item.counts.pending > 0;
     const runningThis = runningKey === item.key;
     const togglingThis = togglingKey === item.key;
     const isStandalone = item.slice === "standalone";
+    const isGranted = item.slice === "granted";
     const descKey = ITEM_DESCRIPTIONS[item.key];
     const desc = descKey ? translate(descKey) : "";
     const doneCount = item.accounts.filter((a) => DONE_STATUSES.has(a.status)).length;
     const attentionCount = item.accounts.filter((a) => ATTENTION_STATUSES.has(a.status)).length;
     const canExpand = Boolean(desc) || item.accounts.length > 0;
+    const iconProvider = resolveCardIconProvider(item);
+    const labelText = translate(item.label);
+    const itemClock = formatClock(item.lastRunAt);
+
+    let cardTone = "border-border-subtle bg-surface shadow-[var(--shadow-soft)] hover:border-border";
+    if (!item.enabled) {
+      cardTone = attention
+        ? "border-red-500/25 bg-bg-alt/70 opacity-85 hover:opacity-100"
+        : "border-border-subtle bg-bg-alt/70 opacity-80 hover:opacity-100";
+    } else if (attention) {
+      cardTone = "border-red-500/35 bg-surface shadow-[var(--shadow-soft)] hover:border-red-500/50";
+    } else if (hasPending) {
+      cardTone = "border-amber-500/30 bg-surface shadow-[var(--shadow-soft)] hover:border-amber-500/45";
+    }
+
+    let statusText = translate("All done");
+    let statusClass = "text-green-600 dark:text-green-400 font-medium";
+    if (attentionCount > 0) {
+      const compactIssues = summarizeIssues(item.counts);
+      statusText = compactIssues || translate("{count} need attention").replace("{count}", String(attentionCount));
+      statusClass = "text-red-600 dark:text-red-400 font-medium";
+    } else if (!item.enabled) {
+      const suffix = hasPending
+        ? translate("Pending {count}").replace("{count}", String(item.counts.pending))
+        : item.counts.disabled > 0
+          ? translate("{count} disabled").replace("{count}", String(item.counts.disabled))
+          : "";
+      statusText = suffix ? `${translate("Auto OFF")} · ${suffix}` : translate("Auto OFF");
+      statusClass = "text-text-muted";
+    } else if (hasPending) {
+      statusText = translate("Pending {count}").replace("{count}", String(item.counts.pending));
+      statusClass = "text-amber-600 dark:text-amber-400 font-medium";
+    } else if (item.counts.total === 0) {
+      statusText = translate("No accounts tracked yet");
+      statusClass = "text-text-muted";
+    }
+
+    const lastRunMeta = itemClock || "—";
+    const statusDisplay =
+      item.counts.disabled > 0 && item.enabled
+        ? `${statusText} · ${translate("{count} disabled").replace("{count}", String(item.counts.disabled))}`
+        : statusText;
+
+    const accountLabel = translate("{count} accounts").replace("{count}", String(item.counts.total));
 
     return (
       <div
         key={item.key}
         title={desc || undefined}
-        className={`self-start rounded-[var(--radius-pill)] border p-3.5 transition-colors ${
-          item.enabled
-            ? attention
-              ? "border-red-500/35 bg-primary/5"
-              : "border-primary/40 bg-primary/5"
-            : attention
-              ? "border-red-500/30 bg-bg"
-              : "border-border bg-bg"
-        }`}
+        className={`self-start rounded-[var(--radius-pill)] border p-3 transition-all min-w-0 ${cardTone}`}
       >
-        {/* Row 1: title + standard 10Router Toggle (read-only badge for standalone) */}
-        <div className="flex items-center justify-between gap-2 min-w-0">
-          <div className="flex items-center gap-1.5 min-w-0">
-            {attention && (
-              <span className="size-1.5 rounded-full bg-red-500 shrink-0" />
-            )}
-            <p className="font-medium text-sm text-text-main leading-snug truncate">
-              {translate(item.label)}
-            </p>
+        {/* Row 1: logo + title/meta + standard 10Router Toggle (read-only badge for standalone) */}
+        <div className="flex items-start justify-between gap-1.5 min-w-0">
+          <div className="flex items-center gap-2 min-w-0 flex-1">
+            <div className="size-8 rounded-[10px] border border-border-subtle bg-bg flex items-center justify-center shrink-0 overflow-hidden">
+              <ProviderIcon
+                providerId={iconProvider}
+                alt={labelText}
+                size={22}
+                fallbackText={resolveFallbackText(item.label)}
+                fallbackColor="var(--color-primary)"
+                className="size-[22px] object-contain"
+              />
+            </div>
+            <div className="min-w-0 flex-1">
+              <div className="flex items-center gap-1.5 min-w-0">
+                {attention && (
+                  <span className="size-1.5 rounded-full bg-red-500 shrink-0" />
+                )}
+                <p
+                  className="font-semibold text-[13px] text-text-main leading-tight truncate"
+                  title={labelText}
+                >
+                  {labelText}
+                </p>
+              </div>
+              <div className="mt-0.5 flex items-center gap-1.5 min-w-0 flex-wrap">
+                <span className="text-[10px] text-text-muted tabular-nums leading-tight whitespace-nowrap">
+                  {accountLabel}
+                </span>
+                {isGranted && (
+                  <span
+                    title={translate("Granted daily, nothing to press")}
+                    className="text-[9px] font-medium px-1.5 py-[1px] rounded bg-surface-2 text-text-muted border border-border-subtle leading-tight whitespace-nowrap"
+                  >
+                    {translate("Auto grant")}
+                  </span>
+                )}
+                {isStandalone && (
+                  <span
+                    title={translate("Controlled in Standalone switches below")}
+                    className="text-[9px] font-medium px-1.5 py-[1px] rounded bg-amber-500/10 text-amber-600 dark:text-amber-400 border border-amber-500/20 leading-tight whitespace-nowrap"
+                  >
+                    {translate("Campaign reward")}
+                  </span>
+                )}
+              </div>
+            </div>
           </div>
+
           {isStandalone ? (
             <span
               title={translate("Controlled in Standalone switches below")}
-              className={`shrink-0 text-[10px] font-medium rounded-full px-2 py-0.5 border whitespace-nowrap ${
+              className={`shrink-0 mt-0.5 text-[10px] font-medium rounded-full px-1.5 py-0.5 border whitespace-nowrap ${
                 item.enabled
                   ? "border-primary/30 bg-primary/10 text-primary"
                   : "border-border bg-bg-alt text-text-muted"
@@ -460,7 +695,7 @@ export default function CheckinStatusCard({ settingsVersion, onSettingChange }) 
                   ? translate("Click to disable auto check-in")
                   : translate("Click to enable auto check-in")
               }
-              className="shrink-0 inline-flex items-center gap-1.5"
+              className="shrink-0 mt-1 inline-flex items-center gap-1"
             >
               {togglingThis && (
                 <span className="material-symbols-outlined text-[13px] text-primary animate-spin">
@@ -477,56 +712,87 @@ export default function CheckinStatusCard({ settingsVersion, onSettingChange }) 
           )}
         </div>
 
-        {/* Row 2: compact counters + run / expand icon buttons */}
-        <div className="mt-2 flex items-center justify-between gap-2 min-w-0">
-          <p className="text-[11px] text-text-muted tabular-nums flex items-center gap-x-2 gap-y-0.5 flex-wrap min-w-0">
-            <span>{`${doneCount}/${item.counts.total}`}</span>
-            {item.counts.disabled > 0 && (
-              <span className="opacity-80">
-                {translate("{count} disabled").replace("{count}", String(item.counts.disabled))}
-              </span>
-            )}
-            {item.claimedToday > 0 && (
-              <span className="text-green-600 dark:text-green-400 font-medium">
-                +{item.claimedToday}
-              </span>
-            )}
-            {attentionCount > 0 && (
-              <span className="text-red-600 dark:text-red-400 font-medium">
-                {translate("{count} need attention").replace("{count}", String(attentionCount))}
-              </span>
-            )}
-          </p>
-          <div className="flex items-center gap-1 shrink-0">
-            <button
-              type="button"
-              onClick={() => runCheckin(item.key, false)}
-              disabled={Boolean(runningKey) || item.counts.total === 0}
-              title={translate("Run pending accounts for this provider")}
-              className="size-7 rounded-[8px] inline-flex items-center justify-center border border-border bg-surface text-text-muted hover:text-primary hover:border-primary/40 hover:bg-surface-2 transition-colors cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed"
+        {/* Row 2: progress ratio + segmented horizontal bar */}
+        <div className="mt-3">
+          <div className="flex items-baseline justify-between gap-2 text-[11px] mb-1.5">
+            <span className="text-text-muted leading-none">{translate("Progress")}</span>
+            <span
+              className={`font-semibold tabular-nums leading-none ${
+                attention ? "text-red-600 dark:text-red-400" : "text-text-main"
+              }`}
             >
-              <span className={`material-symbols-outlined text-[15px] ${runningThis ? "animate-spin" : ""}`}>
-                {runningThis ? "progress_activity" : "play_arrow"}
-              </span>
-            </button>
-            {canExpand && (
-              <button
-                type="button"
-                aria-expanded={open}
-                onClick={() => toggleExpand(item.key, open)}
-                title={open ? translate("Collapse accounts") : translate("Expand accounts")}
-                className="size-7 rounded-[8px] inline-flex items-center justify-center text-text-muted hover:text-text-main hover:bg-surface-2 transition-colors cursor-pointer"
-              >
-                <span className="material-symbols-outlined text-[16px]">
-                  {open ? "expand_less" : "expand_more"}
-                </span>
-              </button>
-            )}
+              {`${doneCount} / ${item.counts.total}`}
+            </span>
+          </div>
+          <SegmentedProgressBar
+            done={doneCount}
+            pending={item.counts.pending}
+            attention={attentionCount}
+            total={item.counts.total}
+            muted={!item.enabled}
+          />
+        </div>
+
+        {/* Row 3: crisp aligned key-value metrics */}
+        <div className="mt-2.5 flex flex-col gap-1 text-[11px] leading-snug">
+          <div className="flex items-center justify-between gap-2 min-w-0">
+            <span className="text-text-muted shrink-0">{translate("Credits today")}</span>
+            <span
+              className={`tabular-nums truncate ${
+                item.claimedToday > 0
+                  ? "text-green-600 dark:text-green-400 font-semibold"
+                  : "text-text-subtle"
+              }`}
+            >
+              {item.claimedToday > 0 ? `+${formatNumber(item.claimedToday)}` : "—"}
+            </span>
+          </div>
+          <div className="flex items-center justify-between gap-2 min-w-0">
+            <span className="text-text-muted shrink-0">{translate("Status")}</span>
+            <span className={`truncate tabular-nums ${statusClass}`} title={statusDisplay}>
+              {statusDisplay}
+            </span>
+          </div>
+          <div className="flex items-center justify-between gap-2 min-w-0">
+            <span className="text-text-muted shrink-0">{translate("Last run")}</span>
+            <span className="text-text-muted tabular-nums truncate">
+              {lastRunMeta}
+            </span>
           </div>
         </div>
 
+        {/* Row 4: compact footer action bar */}
+        <div className="mt-3 pt-2 border-t border-border-subtle flex items-center justify-between gap-2">
+          <button
+            type="button"
+            onClick={() => runCheckin(item.key, false)}
+            disabled={Boolean(runningKey) || item.counts.total === 0}
+            title={translate("Run pending accounts for this provider")}
+            className="inline-flex items-center gap-1 rounded-[8px] px-2 py-1 text-[11px] font-medium text-text-muted hover:text-primary hover:bg-primary/5 transition-colors cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed"
+          >
+            <span className={`material-symbols-outlined text-[14px] ${runningThis ? "animate-spin" : ""}`}>
+              {runningThis ? "progress_activity" : "play_arrow"}
+            </span>
+            <span>{runningThis ? translate("Running...") : translate("Retry check-in")}</span>
+          </button>
+          {canExpand && (
+            <button
+              type="button"
+              aria-expanded={open}
+              onClick={() => toggleExpand(item.key, open)}
+              title={open ? translate("Collapse accounts") : translate("Expand accounts")}
+              className="inline-flex items-center gap-0.5 rounded-[8px] px-2 py-1 text-[11px] font-medium text-text-muted hover:text-text-main hover:bg-surface-2 transition-colors cursor-pointer"
+            >
+              <span>{open ? translate("Collapse") : translate("View details")}</span>
+              <span className="material-symbols-outlined text-[15px]">
+                {open ? "expand_less" : "expand_more"}
+              </span>
+            </button>
+          )}
+        </div>
+
         {open && canExpand && (
-          <div className="mt-2.5 pt-2 border-t border-border-subtle">
+          <div className="mt-2 pt-2 border-t border-border-subtle">
             {desc && (
               <p className={`text-[11px] leading-relaxed text-text-muted ${item.accounts.length > 0 ? "mb-2" : ""}`}>
                 {desc}
@@ -553,7 +819,7 @@ export default function CheckinStatusCard({ settingsVersion, onSettingChange }) 
     <Card>
       <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between mb-4">
         <div className="flex items-center gap-3 min-w-0">
-          <div className="size-11 rounded-[14px] flex items-center justify-center shrink-0 bg-primary/10 text-primary">
+          <div className="size-10 rounded-[12px] flex items-center justify-center shrink-0 bg-primary/10 text-primary">
             <span className="material-symbols-outlined text-[20px]">fact_check</span>
           </div>
           <div className="min-w-0">
@@ -625,60 +891,80 @@ export default function CheckinStatusCard({ settingsVersion, onSettingChange }) 
       )}
 
       {summary && (
-        <div className="@container flex flex-col gap-4">
-          {/* KPI summary strip */}
-          <div className="grid grid-cols-2 @min-[540px]:grid-cols-3 @min-[900px]:grid-cols-6 gap-2.5">
+        <div className="@container flex flex-col gap-3.5">
+          {/* 4-column high-density KPI overview strip */}
+          <div className="grid grid-cols-2 @min-[740px]:grid-cols-4 gap-2.5">
             <KpiTile
-              label={translate("Checked in")}
-              value={summary.checkedIn}
-              valueTone={summary.checkedIn > 0 ? "green" : "default"}
-              sub={summary.totalClaimedToday > 0 ? `+${summary.totalClaimedToday}` : null}
+              label={translate("Accounts tracked")}
+              value={summary.totalAccounts}
+              sub={trackedSub}
             />
             <KpiTile
-              label={translate("Already done")}
-              value={summary.already}
-              valueTone={summary.already > 0 ? "blue" : "default"}
+              label={translate("Completed today")}
+              value={doneTotal}
+              valueSuffix={`/ ${summary.totalAccounts}`}
+              valueTone={
+                summary.totalAccounts > 0 && doneTotal === summary.totalAccounts
+                  ? "green"
+                  : "default"
+              }
+              progress={
+                <SegmentedProgressBar
+                  done={doneTotal}
+                  pending={summary.pending}
+                  attention={attentionTotal}
+                  total={summary.totalAccounts}
+                />
+              }
+              sub={completedSub}
             />
             <KpiTile
-              label={translate("Pending")}
-              value={summary.pending}
-              valueTone={summary.pending > 0 ? "amber" : "default"}
+              label={translate("Credits today")}
+              value={
+                summary.totalClaimedToday > 0
+                  ? `+${formatNumber(summary.totalClaimedToday)}`
+                  : "0"
+              }
+              valueTone={summary.totalClaimedToday > 0 ? "green" : "muted"}
+              sub={creditsSub}
             />
             <KpiTile
-              label={translate("Need CAPTCHA")}
-              value={summary.needCaptcha}
-              valueTone={summary.needCaptcha > 0 ? "amber" : "default"}
-            />
-            <KpiTile
-              label={translate("Failed")}
-              value={summary.failed}
-              valueTone={summary.failed > 0 ? "red" : "default"}
-            />
-            <KpiTile
-              label={translate("Auth cooling")}
-              value={summary.cooling}
-              valueTone={summary.cooling > 0 ? "muted" : "default"}
+              label={translate("Attention / issues")}
+              value={attentionTotal}
+              valueTone={attentionTotal > 0 ? "red" : "green"}
+              badge={attentionTotal === 0 ? translate("All clear") : undefined}
+              badgeTone="green"
+              sub={issuesSub}
             />
           </div>
 
           {detailsOpen && (
             <>
-              {/* Filter bar */}
-              <div className="flex flex-wrap items-center justify-between gap-2">
+              {/* Compact status + category filter bar */}
+              <div className="flex flex-wrap items-center justify-between gap-2 pt-0.5">
                 <div className="flex flex-wrap items-center gap-1.5">
                   {[
                     { id: "all", label: "All" },
-                    { id: "attention", label: "Needs attention", count: attentionTotal },
-                    { id: "pending", label: "Pending", count: summary.pending },
+                    { id: "attention", label: "Needs attention", count: attentionTotal, tone: "red" },
+                    { id: "pending", label: "Pending", count: summary.pending, tone: "amber" },
                     { id: "done", label: "Done" },
                   ].map((tab) => {
                     const active = filter === tab.id;
+                    const countClass =
+                      active
+                        ? "opacity-90"
+                        : tab.tone === "red"
+                          ? "text-red-600 dark:text-red-400 font-semibold"
+                          : tab.tone === "amber"
+                            ? "text-amber-600 dark:text-amber-400 font-semibold"
+                            : "opacity-75";
                     return (
                       <button
                         key={tab.id}
                         type="button"
+                        aria-pressed={active}
                         onClick={() => setFilter(tab.id)}
-                        className={`rounded-[8px] px-3 py-1 text-xs font-medium border transition-colors cursor-pointer ${
+                        className={`rounded-[10px] px-2.5 py-1 text-xs font-medium border transition-colors cursor-pointer whitespace-nowrap ${
                           active
                             ? "border-primary/40 bg-primary/10 text-primary"
                             : "border-border bg-surface text-text-muted hover:text-text-main hover:bg-surface-2"
@@ -686,35 +972,58 @@ export default function CheckinStatusCard({ settingsVersion, onSettingChange }) 
                       >
                         {translate(tab.label)}
                         {typeof tab.count === "number" && tab.count > 0 && (
-                          <span className="ml-1 tabular-nums opacity-80">{tab.count}</span>
+                          <span className={`ml-1 tabular-nums ${countClass}`}>{tab.count}</span>
                         )}
                       </button>
                     );
                   })}
+
+                  <span className="hidden sm:inline-block h-4 w-px bg-border mx-1" aria-hidden="true" />
+
+                  {sliceTabs.map((tab) => {
+                    const active = sliceFilter === tab.id;
+                    return (
+                      <button
+                        key={tab.id}
+                        type="button"
+                        aria-pressed={active}
+                        title={tab.title}
+                        onClick={() => setSliceFilter(tab.id)}
+                        className={`rounded-[10px] px-2.5 py-1 text-xs font-medium border transition-colors cursor-pointer whitespace-nowrap ${
+                          active
+                            ? "border-border bg-bg-alt text-text-main"
+                            : "border-transparent bg-transparent text-text-muted hover:text-text-main hover:bg-surface-2"
+                        }`}
+                      >
+                        {tab.label}
+                        <span className="ml-1 tabular-nums text-[10px] opacity-70">{tab.count}</span>
+                      </button>
+                    );
+                  })}
                 </div>
+
                 <button
                   type="button"
+                  aria-pressed={showEmpty}
                   onClick={() => setShowEmpty((v) => !v)}
-                  className="text-xs text-text-muted hover:text-text-main transition-colors cursor-pointer"
+                  className="rounded-[10px] px-2 py-1 text-xs text-text-muted hover:text-text-main hover:bg-surface-2 transition-colors cursor-pointer whitespace-nowrap tabular-nums"
                 >
-                  {showEmpty ? translate("Hide empty items") : translate("Show empty items")}
+                  {showEmpty
+                    ? translate("Hide empty items")
+                    : `${translate("Show empty items")}${hiddenEmptyCount > 0 ? ` (${hiddenEmptyCount})` : ""}`}
                 </button>
               </div>
 
-              {/* Grouped per-provider compact cards */}
-              {groups.length === 0 ? (
+              {/* Unified responsive 4-column card tray */}
+              {gridItems.length === 0 ? (
                 <div className="rounded-[var(--radius-pill)] border border-dashed border-border bg-bg px-4 py-6 text-center text-xs text-text-muted">
                   {translate("No check-in items match the current filter.")}
                 </div>
               ) : (
-                <div className="flex flex-col gap-5">
-                  {groups.map((group) => (
-                    <SubGroup key={group.id} title={group.title} hint={group.hint}>
-                      <div className="grid grid-cols-1 @min-[640px]:grid-cols-2 @min-[1020px]:grid-cols-3 gap-3 items-start">
-                        {group.items.map(renderTile)}
-                      </div>
-                    </SubGroup>
-                  ))}
+                <div className="rounded-[16px] border border-border-subtle bg-bg p-3">
+                  <div className="grid grid-cols-1 @min-[500px]:grid-cols-2 @min-[740px]:grid-cols-3 @min-[960px]:grid-cols-4 gap-3 items-start">
+                    {gridItems.map(renderTile)}
+                  </div>
                 </div>
               )}
             </>

@@ -2,6 +2,12 @@
 
 User-facing highlights per release. See [CHANGELOG.md](https://github.com/techysy/10router/blob/main/CHANGELOG.md) for the full developer log.
 
+## Unreleased (ships with next release)
+
+### 🔄 Improved
+
+- **Redesigned the Check-in Status Dashboard layout and density**: consolidated the sparse 6-tile KPI row into 4 high-density overview tiles (accounts tracked, completed today with segmented progress bar, credits today with top source, and attention/issues); merged the fragmented 3-group grid into a unified responsive 4-column card grid (with category filter tabs for All types / Daily sign-in / Auto grant / Campaign reward plus hidden empty count) to eliminate orphan holes; added real provider logos, segmented progress bars, and aligned key-value metric rows on every card while giving healthy cards a clean neutral surface so errors and pending items stand out immediately.
+
 ## v1.8.9 (2026-12-25)
 
 ### ✨ New

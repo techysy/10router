@@ -126,10 +126,10 @@ describe("capsule visual language", () => {
     expect(checkinCard).toContain("<Card>");
     expect(checkinCard).toContain("rounded-[var(--radius-pill)]");
     expect(checkinCard).toContain('import { Button, Card, Toggle } from "@/shared/components";');
-    // T-406's three-column layout is a separate concern and must survive the
-    // restyle: the container query grid is what makes it wide.
+    // Container-query responsive grid scales up to 4 columns on desktop so
+    // daily check-in tiles pack densely without orphan gaps.
     expect(checkinCard).toMatch(/@container/);
-    expect(checkinCard).toMatch(/@min-\[1020px\]:grid-cols-3/);
+    expect(checkinCard).toMatch(/@min-\[(?:960|1020)px\]:grid-cols-4/);
   });
 });
 
