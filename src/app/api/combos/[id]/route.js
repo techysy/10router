@@ -1,9 +1,15 @@
 import { NextResponse } from "next/server";
-import { getComboById, updateCombo, deleteCombo, getComboByName } from "@/lib/localDb";
+import {
+  getComboById,
+  updateCombo,
+  deleteCombo,
+  getComboByName,
+  setComboStrategyOverride,
+  renameComboStrategyKey,
+  removeComboFromCardOrder,
+} from "@/lib/localDb";
 import { resetComboRotation } from "open-sse/services/combo.js";
-
-// Validate combo name: only a-z, A-Z, 0-9, -, _
-const VALID_NAME_REGEX = /^[a-zA-Z0-9_.\-]+$/;
+import { validateComboPayload } from "open-sse/services/combo/validate.js";
 
 // GET /api/combos/[id] - Get combo by ID
 export async function GET(request, { params }) {
@@ -27,26 +33,34 @@ export async function PUT(request, { params }) {
   try {
     const { id } = await params;
     const body = await request.json();
-    
-    // Validate name format if provided
-    if (body.name) {
-      if (!VALID_NAME_REGEX.test(body.name)) {
-        return NextResponse.json({ error: "Name can only contain letters, numbers, -, _ and ." }, { status: 400 });
-      }
-      
+
+    // Capture previous combo for validation & rename migration
+    const prev = await getComboById(id);
+    if (!prev) {
+      return NextResponse.json({ error: "Combo not found" }, { status: 404 });
+    }
+
+    const validated = validateComboPayload(body, { existing: prev, isCreate: false });
+    if (validated.error) {
+      return NextResponse.json({ error: validated.error }, { status: 400 });
+    }
+
+    if (validated.name) {
       // Check if name already exists (exclude current combo)
-      const existing = await getComboByName(body.name);
+      const existing = await getComboByName(validated.name);
       if (existing && existing.id !== id) {
         return NextResponse.json({ error: "Combo name already exists" }, { status: 400 });
       }
     }
-    
-    // Capture previous name to invalidate rotation state on rename
-    const prev = await getComboById(id);
-    const combo = await updateCombo(id, body);
-    
+
+    const combo = await updateCombo(id, validated);
     if (!combo) {
       return NextResponse.json({ error: "Combo not found" }, { status: 404 });
+    }
+
+    // Migrate per-combo strategy entry when renamed so routerModel/fusion/sticky survive.
+    if (prev.name && combo.name && prev.name !== combo.name) {
+      await renameComboStrategyKey(prev.name, combo.name).catch(() => {});
     }
 
     // Invalidate rotation state (models/strategy/name may have changed)
@@ -71,7 +85,11 @@ export async function DELETE(request, { params }) {
       return NextResponse.json({ error: "Combo not found" }, { status: 404 });
     }
 
-    if (prev?.name) resetComboRotation(prev.name);
+    if (prev?.name) {
+      resetComboRotation(prev.name);
+      await setComboStrategyOverride(prev.name, null).catch(() => {});
+    }
+    await removeComboFromCardOrder(id).catch(() => {});
     
     return NextResponse.json({ success: true });
   } catch (error) {
