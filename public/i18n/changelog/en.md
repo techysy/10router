@@ -6,6 +6,8 @@ User-facing highlights per release. See [CHANGELOG.md](https://github.com/techys
 
 ### ✨ New
 
+- **Combo pipeline overhaul & diagnostic preview**: combos now switch to the next healthy member on `406 / 413 / 415 / 422` and explicit incompatibility/overflow errors without cooling healthy accounts; provider-level disabled models now filter consistently across combos and Router candidates (including alias normalization); fixed nested combos dropping the `router` strategy, added cycle/depth guards, and switched strategy saves to atomic per-combo patches with rename/delete cleanup; added Hermes identity neutralization for AutoClaw 2.x; combo cards now surface disabled members and include a Diagnose modal (with optional Router dry-run).
+
 - **Xiaohuanxiong live model catalog discovery and risk-control recovery (#226, thanks @sansenjian)**: fetches the live `model_catalog` with context/output limits, multipliers, tags and capabilities (falling back to the static roster on failure) and adds one-click import on the provider page; `429 / 200109` risk-control responses now lock the entire account for 30 minutes and run a lightweight background probe every 30 minutes before returning the account to rotation.
 
 - **New provider: Hopscotch (#225, thanks @robpalumbowow)**: added Hopscotch (`https://api.hopscotchlabs.ai/v1`), an OpenAI-compatible API-key router, with 3 anchored models (`z-ai/glm-5.3`, `z-ai/glm-5.3-flash`, `google-aistudio/gemini-4-neon`) and live model-catalog fetching.

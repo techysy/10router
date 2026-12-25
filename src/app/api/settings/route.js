@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
 import { cookies } from "next/headers";
-import { getSettings, updateSettings, setProviderStrategyOverride } from "@/lib/localDb";
+import { getSettings, updateSettings, setProviderStrategyOverride, setComboStrategyOverride } from "@/lib/localDb";
 import { applyOutboundProxyEnv } from "@/lib/network/outboundProxy";
 import { resetComboRotation } from "open-sse/services/combo.js";
 import { accountSessions } from "open-sse/services/sessionAffinity.js";
@@ -134,6 +134,18 @@ export async function PATCH(request) {
       }
     }
 
+    // Mirror providerStrategyPatch for combos so concurrent strategy/router edits
+    // on different combos never overwrite each other via full-map PATCH.
+    const comboStrategyPatch = body.comboStrategyPatch;
+    delete body.comboStrategyPatch;
+    const patchedComboNames = [];
+    if (comboStrategyPatch && typeof comboStrategyPatch === "object" && !Array.isArray(comboStrategyPatch)) {
+      for (const [comboName, override] of Object.entries(comboStrategyPatch)) {
+        await setComboStrategyOverride(comboName, override);
+        patchedComboNames.push(comboName);
+      }
+    }
+
     const settings = await updateSettings(body);
     if ("fallbackStrategy" in body || "providerStrategies" in body) accountSessions.reset();
     else if (strategyPatch && typeof strategyPatch === "object" && !Array.isArray(strategyPatch)) {
@@ -163,6 +175,8 @@ export async function PATCH(request) {
       Object.prototype.hasOwnProperty.call(body, "comboStrategies")
     ) {
       resetComboRotation();
+    } else if (patchedComboNames.length > 0) {
+      for (const name of patchedComboNames) resetComboRotation(name);
     }
 
     if (

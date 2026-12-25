@@ -19,22 +19,45 @@ function clampText(s, cap = TEXT_CAP) {
   return t.length > cap ? `${t.slice(0, cap)}…` : t;
 }
 
-// Last user turn — the decision's core signal. String content or
-// [{type:"text",…}] blocks both flatten to text.
+// Extract plain text from a message content / parts field.
+function flattenText(c) {
+  if (typeof c === "string") return c;
+  if (Array.isArray(c)) {
+    return c
+      .filter((b) => b && (b.type === "text" || b.type === "input_text" || (!b.type && typeof b.text === "string")) && typeof b.text === "string")
+      .map((b) => b.text)
+      .join("\n");
+  }
+  return "";
+}
+
+// Last user turn — the decision's core signal. Supports OpenAI/Claude
+// `messages`, Responses API `input`, and Gemini `contents` / `request.contents`.
 function lastUserText(body) {
   const messages = Array.isArray(body?.messages) ? body.messages : [];
   for (let i = messages.length - 1; i >= 0; i--) {
     const m = messages[i];
     if (m?.role !== "user") continue;
-    const c = m.content;
-    if (typeof c === "string") return c;
-    if (Array.isArray(c)) {
-      return c
-        .filter((b) => b && b.type === "text" && typeof b.text === "string")
-        .map((b) => b.text)
-        .join("\n");
-    }
+    const t = flattenText(m.content);
+    if (t) return t;
     return "";
+  }
+  const input = Array.isArray(body?.input) ? body.input : [];
+  for (let i = input.length - 1; i >= 0; i--) {
+    const it = input[i];
+    if (!it || (it.role && it.role !== "user")) continue;
+    if (typeof it === "string") return it;
+    const t = flattenText(it.content);
+    if (t) return t;
+  }
+  const contents = Array.isArray(body?.contents)
+    ? body.contents
+    : (Array.isArray(body?.request?.contents) ? body.request.contents : []);
+  for (let i = contents.length - 1; i >= 0; i--) {
+    const c = contents[i];
+    if (c?.role && c.role !== "user") continue;
+    const t = flattenText(c?.parts);
+    if (t) return t;
   }
   return "";
 }
@@ -74,7 +97,8 @@ export const FLAKY_HEALTH_THRESHOLD = 70;
  *
  * @returns {{state: string, questions: Record<string, object>}}
  */
-export function buildRouterDecisionPayload(body, candidates = [], modelInfoResolver = null) {
+export function buildRouterDecisionPayload(body, candidates = [], modelInfoResolver = null, options = {}) {
+  const uniqueCandidates = [...new Set((Array.isArray(candidates) ? candidates : []).filter((c) => typeof c === "string" && c.trim()))];
   const intent = clampText(lastUserText(body));
   const tools = (Array.isArray(body?.tools) ? body.tools : [])
     .map(extractToolName)
@@ -82,8 +106,11 @@ export function buildRouterDecisionPayload(body, candidates = [], modelInfoResol
     .slice(0, 12);
   const wantsTools = tools.length > 0 || body?.tool_choice != null;
   const streaming = body?.stream === true;
+  const requiredCaps = options?.requiredCapabilities instanceof Set
+    ? [...options.requiredCapabilities]
+    : (Array.isArray(options?.requiredCapabilities) ? options.requiredCapabilities : []);
 
-  const memberLines = candidates.map((m) => {
+  const memberLines = uniqueCandidates.map((m) => {
     const info = modelInfoResolver ? modelInfoResolver(m) : null;
     const caps = [];
     if (info?.vision) caps.push("vision");
@@ -106,6 +133,7 @@ export function buildRouterDecisionPayload(body, candidates = [], modelInfoResol
   const stateParts = [
     intent ? `User request: ${intent}` : "User request: (no text content in this turn)",
     `Client expects: ${streaming ? "streaming" : "non-streaming"} reply${wantsTools ? "; tool/function calling in play" : ""}`,
+    requiredCaps.length ? `Required capabilities: ${requiredCaps.join(", ")}` : "",
     tools.length ? `Tools offered: ${tools.join(", ")}` : "",
     `Candidate models (pick exactly one id):\n${memberLines.join("\n")}`,
     // Explicit decision rule. Without it the model tends to invent its own
@@ -129,7 +157,7 @@ export function buildRouterDecisionPayload(body, candidates = [], modelInfoResol
   // keep their full length (`choice` labels are not length-capped by the API);
   // ANSWER_CAP only applies when it is lossless.
   const criteria = {};
-  for (const m of candidates) {
+  for (const m of uniqueCandidates) {
     const id = String(m);
     criteria[id.length > ANSWER_CAP ? id : clampText(id, ANSWER_CAP)] = null;
   }

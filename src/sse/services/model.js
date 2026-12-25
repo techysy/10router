@@ -1,5 +1,6 @@
 // Re-export from open-sse with localDb integration
 import { getModelAliases, getComboByName, getProviderNodes } from "@/lib/localDb";
+import { getDisabledModels } from "@/lib/disabledModelsDb";
 import { parseModel as parseModelCore, resolveModelAliasFromMap, resolveModelAliasCore, getModelInfoCore, isCodexBareSlug } from "open-sse/services/model.js";
 import { filterDisabledComboModels } from "open-sse/services/combo.js";
 import { getProviderNames } from "@/shared/utils/providerNames";
@@ -101,16 +102,27 @@ export async function getModelInfo(modelStr, { inferFallback = true } = {}) {
 
 /**
  * Check if model is a combo and get models list
+ * @param {string} modelStr
+ * @param {{ includeGlobalDisabled?: boolean }} [options]
  * @returns {Promise<string[]|null>} Array of models or null if not a combo
  */
-export async function getComboModels(modelStr) {
+export async function getComboModels(modelStr, { includeGlobalDisabled = true } = {}) {
   // Only check if it's not in provider/model format
   if (modelStr.includes("/")) return null;
 
   const combo = await getComboByName(modelStr);
   if (combo && combo.models && combo.models.length > 0) {
-    // issue #91 方案 A：过滤手动禁用的条目（旁挂 disabledModels，models 排序位不动）
-    return filterDisabledComboModels(combo.models, combo.disabledModels);
+    let globalDisabled = null;
+    if (includeGlobalDisabled) {
+      try {
+        globalDisabled = await getDisabledModels();
+      } catch {
+        // Fail-open if disabledModels store isn't initialized in lightweight callers/tests
+        globalDisabled = null;
+      }
+    }
+    // issue #91 方案 A + global disabledModels 联动过滤（models 排序位不动）
+    return filterDisabledComboModels(combo.models, combo.disabledModels, globalDisabled);
   }
   return null;
 }

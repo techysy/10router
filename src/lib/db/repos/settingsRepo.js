@@ -259,6 +259,57 @@ export async function setProviderStrategyOverride(providerId, override) {
   });
 }
 
+/**
+ * Atomically replace ONE combo's strategy override inside the settings
+ * transaction, leaving every other combo's entry untouched (mirrors
+ * setProviderStrategyOverride so concurrent dashboard edits never clobber).
+ * Pass null / empty object to delete the entry (back to global default).
+ */
+export async function setComboStrategyOverride(comboName, override) {
+  if (typeof comboName !== "string" || !comboName.trim()) {
+    throw new TypeError("setComboStrategyOverride requires a comboName");
+  }
+  return mutateSettingsMap("comboStrategies", (map) => {
+    const next = { ...map };
+    if (override && typeof override === "object" && !Array.isArray(override) && Object.keys(override).length > 0) {
+      next[comboName] = override;
+    } else {
+      delete next[comboName];
+    }
+    return next;
+  });
+}
+
+/**
+ * Atomically rename a combo's key in settings.comboStrategies when the combo
+ * itself is renamed (prevents losing routerModel / fusion / sticky overrides).
+ */
+export async function renameComboStrategyKey(oldName, newName) {
+  if (!oldName || !newName || oldName === newName) return null;
+  return mutateSettingsMap("comboStrategies", (map) => {
+    if (!Object.prototype.hasOwnProperty.call(map, oldName)) return map;
+    const next = { ...map };
+    if (!Object.prototype.hasOwnProperty.call(next, newName)) {
+      next[newName] = next[oldName];
+    }
+    delete next[oldName];
+    return next;
+  });
+}
+
+/**
+ * Remove a deleted combo's id from settings.comboCardOrder (prevents stale ids).
+ */
+export async function removeComboFromCardOrder(comboId) {
+  if (!comboId) return null;
+  return mutateSettings((current) => {
+    const order = Array.isArray(current.comboCardOrder) ? current.comboCardOrder : [];
+    const next = order.filter((id) => id !== comboId);
+    if (next.length === order.length) return null;
+    return { comboCardOrder: next };
+  });
+}
+
 export async function isCloudEnabled() {
   const settings = await getSettings();
   return settings.cloudEnabled === true;

@@ -14,6 +14,7 @@ import { getModelInfo } from "../services/model.js";
 import { handleSystemoneCore } from "open-sse/handlers/systemoneCore.js";
 import { getCapabilitiesForModel } from "open-sse/providers/capabilities.js";
 import { saveRequestUsage } from "@/lib/usageDb.js";
+import { filterDisabledComboModels } from "open-sse/services/combo.js";
 import {
   buildRouterDecisionPayload,
   parseRouterDecisionResult,
@@ -53,7 +54,7 @@ async function resolveMemberCaps(memberId) {
 // query is heavier than the decision itself); 60s TTL keeps it fresh enough.
 let healthCache = { at: 0, byKey: new Map() };
 const HEALTH_TTL_MS = 60_000;
-async function resolveMemberHealth(candidates) {
+async function resolveMemberHealth() {
   if (Date.now() - healthCache.at < HEALTH_TTL_MS) return healthCache.byKey;
   try {
     const { getUsageDashboard } = await import("../../lib/usageDb.js");
@@ -82,22 +83,55 @@ const DECISION_TIMEOUT_MS = (() => {
   return Number.isFinite(raw) && raw > 0 ? raw : 8000;
 })();
 
-function withDecisionTimeout(promise) {
+function withDecisionTimeout(promise, logTag = "COMBO", routerModel = "") {
   let timer;
   const budget = new Promise((resolve) => {
-    timer = setTimeout(() => resolve(null), DECISION_TIMEOUT_MS);
+    timer = setTimeout(() => {
+      log.warn(logTag, `router: decision timed out after ${DECISION_TIMEOUT_MS}ms${routerModel ? ` (${routerModel})` : ""}, using fallback order`);
+      resolve(null);
+    }, DECISION_TIMEOUT_MS);
   });
   return Promise.race([promise, budget]).finally(() => clearTimeout(timer));
 }
 
 // Exported entry: the race above turns a hung decision into a null → fallback.
 export function runRouterDecision(opts) {
-  return withDecisionTimeout(decisionOnce(opts));
+  const result = decisionOnce(opts);
+  return withDecisionTimeout(result, opts?.logTag || "COMBO", opts?.routerModel || "");
 }
 
-async function decisionOnce({ routerModel, body, candidates, logTag = "COMBO", apiKey = null, endpoint = "/v1/chat/completions" }) {
+// Diagnostic entry: returns the picked member plus confidence metadata without
+// altering routing behavior (used by POST /api/combos/[id]/diagnose).
+export function runRouterDecisionWithMeta(opts) {
+  const result = decisionOnce({ ...opts, includeMeta: true });
+  return withDecisionTimeout(result, opts?.logTag || "COMBO", opts?.routerModel || "");
+}
+
+async function decisionOnce({
+  routerModel,
+  body,
+  candidates,
+  logTag = "COMBO",
+  apiKey = null,
+  endpoint = "/v1/chat/completions",
+  disabledModels = null,
+  globalDisabledByProvider = null,
+  requiredCapabilities = null,
+  includeMeta = false,
+}) {
   try {
-    if (!routerModel || !candidates?.length) return null;
+    if (!routerModel) {
+      log.warn(logTag, "router: no routerModel configured, using fallback order");
+      return null;
+    }
+    const deduped = [...new Set((Array.isArray(candidates) ? candidates : []).filter((c) => typeof c === "string" && c.trim()))];
+    const effectiveCandidates = (disabledModels || globalDisabledByProvider)
+      ? filterDisabledComboModels(deduped, disabledModels, globalDisabledByProvider)
+      : deduped;
+    if (!effectiveCandidates.length) {
+      log.warn(logTag, "router: empty candidate list after filtering, using fallback order");
+      return null;
+    }
 
     const modelInfo = await getModelInfo(routerModel);
     if (!modelInfo?.provider) {
@@ -105,17 +139,24 @@ async function decisionOnce({ routerModel, body, candidates, logTag = "COMBO", a
       return null;
     }
 
-    // Resolve per-member cards before building the payload (async here, the
-    // builder stays a pure sync function over the resolver result). Live 7d
-    // health rides along on each card when this instance has traffic for it.
-    const healthByKey = await resolveMemberHealth(candidates);
+    // Resolve per-member cards in parallel before building the payload (async
+    // here, the builder stays a pure sync function over the resolver result).
+    // Live 7d health rides along on each card when this instance has traffic.
+    const [healthByKey, cards] = await Promise.all([
+      resolveMemberHealth(),
+      Promise.all(effectiveCandidates.map(async (m) => [m, (await resolveMemberCaps(m)) || {}])),
+    ]);
     const capsMap = new Map();
-    for (const m of candidates) {
-      const card = (await resolveMemberCaps(m)) || {};
+    for (const [m, card] of cards) {
       const health = card.provider ? healthByKey.get(`${card.provider}|${card.model}`) : null;
       capsMap.set(m, health ? { ...card, ...health } : card);
     }
-    const payload = buildRouterDecisionPayload(body, candidates, (id) => capsMap.get(id) || null);
+    const payload = buildRouterDecisionPayload(
+      body,
+      effectiveCandidates,
+      (id) => capsMap.get(id) || null,
+      { requiredCapabilities },
+    );
     const decisionBody = { ...payload, model: `${modelInfo.provider}/${modelInfo.model}` };
 
     const credentials = await getProviderCredentials(modelInfo.provider, new Set(), modelInfo.model);
@@ -160,7 +201,7 @@ async function decisionOnce({ routerModel, body, candidates, logTag = "COMBO", a
     }
 
     const picked = parseRouterDecisionResult(decisionJson);
-    const guarded = guardRouterPick(picked, candidates);
+    const guarded = guardRouterPick(picked, effectiveCandidates);
     if (!guarded) {
       log.warn(logTag, `router: decision picked '${picked ?? "(unparsable)"}' outside the candidate set, using fallback order`);
       return null;
@@ -180,8 +221,8 @@ async function decisionOnce({ routerModel, body, candidates, logTag = "COMBO", a
       }
       if (parts.length) detail = ` (${parts.join(", ")})`;
     }
-    log.info(logTag, `router: ${routerModel} → ${guarded} of ${candidates.length} candidates${detail}`);
-    return guarded;
+    log.info(logTag, `router: ${routerModel} → ${guarded} of ${effectiveCandidates.length} candidates${detail}`);
+    return includeMeta ? { picked: guarded, meta, candidateCount: effectiveCandidates.length } : guarded;
   } catch (e) {
     // Router is advisory — swallow everything (including JSON read failures).
     log.warn(logTag, `router: decision errored (${e?.message || e}), using fallback order`);

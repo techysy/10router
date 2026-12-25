@@ -4,6 +4,11 @@
 
 ## Unreleased（随下一版本发布）
 
+- **组合（Combo）全链路修复与 P0/P1/P2 重构（2026-12-25）**：
+  - **P0 止血**：`checkFallbackError` 新增 `MEMBER_INCOMPATIBLE_4XX`（`406/413/415/422`）与 `MEMBER_INCOMPATIBLE_RE` 窄口径成员不兼容/超限识别，在保持账号层 `shouldFallback: false, cooldownMs: 0`（不误锁健康号）的前提下输出 `switchMember: true` 与 `comboAction` 枚举，解决 `router` 选中 `autoclaw-cn/zai_auto` 报 406 后整轮中止问题；`combo.js` 修复传 alias 而非 canonical providerId 导致 `rule.provider` 规则失配的隐患；`filterDisabledComboModels` 与 `getComboModels` 联动过滤供应商级全局 `disabledModels`（含 alias 归一）；`AUTOCLAW_FOREIGN_IDENTITY_PHRASES` 增补 `"you are hermes agent"`；`router.js` 支持 Responses API `input` 与 Gemini `contents` 并透传 `requiredCapabilities`；`comboRouter.js` 补齐静默 `return null` 告警、并行解析能力卡并在内部二次防呆过滤禁用候选。
+  - **P1 统一架构**：新增 `src/sse/services/comboDispatch.js` 统一收口组合展开、防环/深度上限（`MAX_COMBO_DEPTH = 4`）、禁用过滤、`capacityAdapter` 全局禁用过滤、能力重排、传输熔断分区（死成员不进 router）与策略分派（修复嵌套组合丢弃 `router` 策略）；`fetch`/`imageGeneration`/`search`/`tts` 复用 `resolveSimpleComboConfig`；`compact.js` 同步 `406/413/415/422` 换成员；`handleFusionChat` 接入传输熔断、禁用裁判回退与裁判失败降级；新增 `open-sse/services/combo/validate.js` 校验去重、`disabledModels ⊆ models` 与自引用拦截；`settingsRepo` 与 `/api/settings` 新增原子 `comboStrategyPatch`，并在 `/api/combos/[id]` 改名/删除时自动迁移/清理 `comboStrategies` 与 `comboCardOrder`。
+  - **P2 可观测与体验**：响应头新增精简 `X-10Router-Combo-Trace` 与 `X-10Router-Combo-Picked`（全禁用返回明确 503）；新增只读诊断端点 `POST /api/combos/[id]/diagnose` 与组合页「诊断」预览弹窗（支持试跑 Router）；合并两份重复 `ComboFormModal`（统一支持拖拽、显示名、禁用开关与内联错误提示）；组合卡片仅按启用成员聚合能力、置灰显示禁用项与计数，并改用 `comboStrategyPatch` 支持失败回滚与内联错误条。
+
 - **同步小浣熊新版签到逻辑（2026-12-25，对齐 CreditDaddy 1.9.0-test.13 `46f6dbcf`）**：
   - 资格端点迁至 `/api/web/office/v3/setting_info`（企业带 `X-Org-Code` 走 `/api/web/org/user/office/v1/setting_info`），新增 `fetchXiaohuanxiongClaimQualification` 按身份选址并自动回退，HTML 404 不再误判会话失效。
   - `claimXiaohuanxiongDaily` 首调先预检 `setting_info`：已领直接零 `prepare`/`claim` 返回 `already`（应对 `prepare` 已领当天仍返 `code 0` 的语义反转）；错误码对齐官网 bundle 71697（`1000204`=`already` 不再误当需验证码引发重复滑块、`1000202`=`captcha_unavailable`、`1000203`/`1000207`=`expired`、`1000205`=`processing`）。

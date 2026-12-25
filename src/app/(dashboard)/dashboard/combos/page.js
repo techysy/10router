@@ -1,11 +1,7 @@
 "use client";
 
 import { useState, useEffect, useCallback } from "react";
-import { DndContext, closestCenter, KeyboardSensor, PointerSensor, useSensor, useSensors } from "@dnd-kit/core";
-import { arrayMove, SortableContext, sortableKeyboardCoordinates, useSortable, verticalListSortingStrategy } from "@dnd-kit/sortable";
-import { CSS } from "@dnd-kit/utilities";
-import { restrictToVerticalAxis, restrictToParentElement } from "@dnd-kit/modifiers";
-import { Card, Button, Modal, Input, CardSkeleton, ModelSelectModal, ConfirmModal, CapacityBadges, Select, Toggle } from "@/shared/components";
+import { Card, Button, Modal, CardSkeleton, ModelSelectModal, ConfirmModal, CapacityBadges, Toggle, ComboFormModal } from "@/shared/components";
 import DraggableCard from "@/shared/components/DraggableCard";
 import { buildComboCardComparator, moveComboCardInOrder, pinComboCardToTop, saveComboCardOrder } from "@/shared/utils/comboCardOrder";
 import { useCopyToClipboard } from "@/shared/hooks/useCopyToClipboard";
@@ -17,9 +13,6 @@ import { modelDisplayName } from "@/shared/utils/modelDisplayName";
 import { translate } from "@/i18n/runtime";
 import { RoutingStrategySelect, useRoutingLocale } from "@/shared/components/RoutingStrategySelect";
 import { SESSION_ROUND_ROBIN } from "open-sse/config/routingStrategies.js";
-
-// Validate combo name: only a-z, A-Z, 0-9, -, _
-const VALID_NAME_REGEX = /^[a-zA-Z0-9_.\-]+$/;
 
 // Capacity adapter: global fallback pools of models per input-modality capability.
 // A request needing a capability the target model/combo lacks switches straight
@@ -60,6 +53,8 @@ export default function CombosPage() {
   const [loading, setLoading] = useState(true);
   const [showCreateModal, setShowCreateModal] = useState(false);
   const [editingCombo, setEditingCombo] = useState(null);
+  const [diagnosingCombo, setDiagnosingCombo] = useState(null);
+  const [actionError, setActionError] = useState("");
   const [activeProviders, setActiveProviders] = useState([]);
   const [comboStrategies, setComboStrategies] = useState({});
   const [defaultStrategy, setDefaultStrategy] = useState("fallback");
@@ -164,6 +159,7 @@ export default function CombosPage() {
   };
 
   const handleCreate = async (data) => {
+    setActionError("");
     try {
       const res = await fetch("/api/combos", {
         method: "POST",
@@ -173,16 +169,21 @@ export default function CombosPage() {
       if (res.ok) {
         await fetchData();
         setShowCreateModal(false);
-      } else {
-        const err = await res.json();
-        alert(err.error || "Failed to create combo");
+        return null;
       }
+      const err = await res.json().catch(() => ({}));
+      const msg = err.error || "Failed to create combo";
+      setActionError(msg);
+      return { error: msg };
     } catch (error) {
-      console.log("Error creating combo:", error);
+      const msg = error?.message || "Failed to create combo";
+      setActionError(msg);
+      return { error: msg };
     }
   };
 
   const handleUpdate = async (id, data) => {
+    setActionError("");
     try {
       const res = await fetch(`/api/combos/${id}`, {
         method: "PUT",
@@ -192,61 +193,78 @@ export default function CombosPage() {
       if (res.ok) {
         await fetchData();
         setEditingCombo(null);
-      } else {
-        const err = await res.json();
-        alert(err.error || "Failed to update combo");
+        return null;
       }
+      const err = await res.json().catch(() => ({}));
+      const msg = err.error || "Failed to update combo";
+      setActionError(msg);
+      return { error: msg };
     } catch (error) {
-      console.log("Error updating combo:", error);
+      const msg = error?.message || "Failed to update combo";
+      setActionError(msg);
+      return { error: msg };
     }
   };
 
   const handleDelete = async (id) => {
+    const target = combos.find((c) => c.id === id);
     setConfirmState({
       title: "Delete Combo",
       message: "Delete this combo?",
       onConfirm: async () => {
         setConfirmState(null);
+        setActionError("");
         try {
           const res = await fetch(`/api/combos/${id}`, { method: "DELETE" });
-          if (res.ok) {
-            setCombos(combos.filter(c => c.id !== id));
+          if (!res.ok) {
+            const err = await res.json().catch(() => ({}));
+            setActionError(err.error || `Failed to delete combo (HTTP ${res.status})`);
+            return;
+          }
+          setCombos((prev) => prev.filter((c) => c.id !== id));
+          if (target?.name) {
+            setComboStrategies((prev) => {
+              const next = { ...prev };
+              delete next[target.name];
+              return next;
+            });
           }
         } catch (error) {
-          console.log("Error deleting combo:", error);
+          setActionError(error?.message || "Failed to delete combo");
         }
       }
     });
   };
 
-  // Merge a per-combo strategy patch into settings.comboStrategies. Passing an empty
-  // patch (strategy back to default "fallback") drops the entry entirely.
+  // Atomically patch ONE combo's strategy override via comboStrategyPatch
+  // (avoids full-map overwrite races across concurrent edits). Reverts local
+  // state and surfaces an inline banner when saving fails.
   const handleSetComboStrategy = async (comboName, patch) => {
-    try {
-      const updated = { ...comboStrategies };
-      const next = { ...(updated[comboName] || {}), ...patch };
-      // Prune to keep settings clean: default strategy with no extras = no entry.
-      // retryOnEmpty / stickyWindowMinutes are extras that must survive the
-      // default "fallback" strategy (stickyWindowMinutes keeps a per-combo idle
-      // window pinned even when the strategy falls back to the global one).
-      const isDefaultStrategy = !next.fallbackStrategy || next.fallbackStrategy === "fallback";
-      const hasExtras = !!next.retryOnEmpty || next.stickyWindowMinutes != null;
-      if (isDefaultStrategy && !hasExtras && (defaultStrategy === "fallback" || !next.fallbackStrategy)) {
-        delete updated[comboName];
-      } else {
-        updated[comboName] = next;
-      }
+    const prevStrategies = comboStrategies;
+    const next = { ...(prevStrategies[comboName] || {}), ...patch };
+    const isDefaultStrategy = !next.fallbackStrategy || next.fallbackStrategy === "fallback";
+    const hasExtras = !!next.retryOnEmpty || next.stickyWindowMinutes != null;
+    const removeEntry = isDefaultStrategy && !hasExtras && (defaultStrategy === "fallback" || !next.fallbackStrategy);
+    const optimistic = { ...prevStrategies };
+    if (removeEntry) delete optimistic[comboName];
+    else optimistic[comboName] = next;
 
+    setComboStrategies(optimistic);
+    setActionError("");
+    try {
       const response = await fetch("/api/settings", {
         method: "PATCH",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ comboStrategies: updated }),
+        body: JSON.stringify({
+          comboStrategyPatch: {
+            [comboName]: removeEntry ? null : next,
+          },
+        }),
       });
       if (!response.ok) throw new Error(`HTTP ${response.status}`);
-
-      setComboStrategies(updated);
     } catch (error) {
-      console.log("Error updating combo strategy:", error);
+      setComboStrategies(prevStrategies);
+      setActionError(`${translate("Failed to update combo strategy")}: ${error?.message || error}`);
     }
   };
 
@@ -278,6 +296,16 @@ export default function CombosPage() {
           Create Combo
         </Button>
       </div>
+
+      {/* Inline error banner (replaces silent console.log / alert()) */}
+      {actionError && (
+        <div className="flex items-center justify-between gap-2 rounded-lg border border-red-500/30 bg-red-500/10 px-3 py-2 text-xs text-red-600 dark:text-red-400">
+          <span>{actionError}</span>
+          <button type="button" onClick={() => setActionError("")} className="rounded p-0.5 hover:bg-red-500/10">
+            <span className="material-symbols-outlined text-[14px]">close</span>
+          </button>
+        </div>
+      )}
 
       {/* Combos List */}
       {combos.length === 0 ? (
@@ -323,6 +351,7 @@ export default function CombosPage() {
                   onCopy={copy}
                   onEdit={() => setEditingCombo(combo)}
                   onDelete={() => handleDelete(combo.id)}
+                  onDiagnose={() => setDiagnosingCombo(combo)}
                   onPinToTop={handlePinToTop}
                   strategy={comboStrategies[combo.name] || {}}
                   defaultStrategy={defaultStrategy}
@@ -342,7 +371,7 @@ export default function CombosPage() {
         getCaps={getCaps}
       />
 
-      {/* Create Modal - Use key to force remount and reset state */}
+      {/* Create Modal - unified shared ComboFormModal with sortable rows */}
       {showCreateModal && (
         <ComboFormModal
           key="create"
@@ -350,6 +379,8 @@ export default function CombosPage() {
           onClose={() => setShowCreateModal(false)}
           onSave={handleCreate}
           activeProviders={activeProviders}
+          sortable={true}
+          showDisplayNames={true}
         />
       )}
 
@@ -361,6 +392,16 @@ export default function CombosPage() {
           onClose={() => setEditingCombo(null)}
           onSave={(data) => handleUpdate(editingCombo.id, data)}
           activeProviders={activeProviders}
+          sortable={true}
+          showDisplayNames={true}
+        />
+      )}
+
+      {diagnosingCombo && (
+        <ComboDiagnoseModal
+          combo={diagnosingCombo}
+          isRouter={(comboStrategies[diagnosingCombo.name]?.fallbackStrategy || defaultStrategy) === "router"}
+          onClose={() => setDiagnosingCombo(null)}
         />
       )}
 
@@ -394,7 +435,7 @@ const STRATEGY_OPTIONS = [
   { value: "router", label: "Router — decision model picks member" },
 ];
 
-function ComboCard({ combo, getCaps, comboByName = {}, activeProviders = [], copied, onCopy, onEdit, onDelete, onPinToTop, strategy = {}, defaultStrategy, onSetStrategy }) {
+function ComboCard({ combo, getCaps, comboByName = {}, activeProviders = [], copied, onCopy, onEdit, onDelete, onDiagnose, onPinToTop, strategy = {}, defaultStrategy, onSetStrategy }) {
   const [showJudgeSelect, setShowJudgeSelect] = useState(false);
   const [showRouterSelect, setShowRouterSelect] = useState(false);
   const current = strategy.fallbackStrategy || defaultStrategy;
@@ -402,10 +443,12 @@ function ComboCard({ combo, getCaps, comboByName = {}, activeProviders = [], cop
   const isFusion = current === "fusion";
   const isRouter = current === "router";
   const routerModel = strategy.routerModel || "";
-  // The synced catalog is server-only, so resolving here would fall back to the
-  // generic patterns and under-report the limits. getCaps carries the server's
-  // answer for /api/models; the local tables still own tools/pdf/thinking*.
-  const comboCaps = aggregateComboCapabilities(combo.models, comboByName, getCaps);
+  const disabledSet = new Set(Array.isArray(combo.disabledModels) ? combo.disabledModels : []);
+  const enabledModels = combo.models.filter((m) => !disabledSet.has(m));
+  const disabledCount = combo.models.length - enabledModels.length;
+  // Compute aggregated caps over ENABLED members only so a disabled 1M/vision
+  // entry doesn't misrepresent the combo's effective capacity.
+  const comboCaps = enabledModels.length > 0 ? aggregateComboCapabilities(enabledModels, comboByName, getCaps) : null;
 
   return (
     // h-full：双栏网格下同排两张卡等高（grid item 默认拉伸，Card 撑满壳层）
@@ -430,8 +473,16 @@ function ComboCard({ combo, getCaps, comboByName = {}, activeProviders = [], cop
                   const provider = slashIdx > 0 ? model.slice(0, slashIdx) : "";
                   const bare = slashIdx > 0 ? model.slice(slashIdx + 1) : model;
                   const display = modelDisplayName(provider, bare);
+                  const isDisabled = disabledSet.has(model);
                   return (
-                    <code key={index} className="inline-flex items-center gap-1 rounded bg-black/5 px-1.5 py-0.5 font-mono text-xs text-text-muted dark:bg-white/5" title={model}>
+                    <code
+                      key={index}
+                      className={cn(
+                        "inline-flex items-center gap-1 rounded bg-black/5 px-1.5 py-0.5 font-mono text-xs text-text-muted dark:bg-white/5",
+                        isDisabled && "line-through opacity-45",
+                      )}
+                      title={isDisabled ? `${model} (${translate("Disabled")})` : model}
+                    >
                       <span>{display}</span>
                       <CapacityBadges caps={
                         comboByName[model]
@@ -445,6 +496,11 @@ function ComboCard({ combo, getCaps, comboByName = {}, activeProviders = [], cop
               {combo.models.length > 3 && (
                 <span className="text-[10px] text-text-muted" title={combo.models.slice(3).join("\n")}>
                   +{combo.models.length - 3} {translate("more")}
+                </span>
+              )}
+              {disabledCount > 0 && (
+                <span className="rounded bg-amber-500/10 px-1.5 py-0.5 text-[10px] font-medium text-amber-600 dark:text-amber-400">
+                  {disabledCount} {translate("disabled")}
                 </span>
               )}
             </div>
@@ -569,7 +625,15 @@ function ComboCard({ combo, getCaps, comboByName = {}, activeProviders = [], cop
             )}
           </div>
 
-          <div className="grid grid-cols-4 gap-1 sm:flex">
+          <div className="grid grid-cols-5 gap-1 sm:flex">
+            <button
+              onClick={(e) => { e.stopPropagation(); onDiagnose?.(); }}
+              className="flex flex-col items-center rounded px-2 py-1 text-text-muted transition-colors hover:bg-black/5 hover:text-primary dark:hover:bg-white/5"
+              title={translate("Diagnose candidate filtering & routing order")}
+            >
+              <span className="material-symbols-outlined text-[18px]">troubleshoot</span>
+              <span className="text-[10px] leading-tight">{translate("Diagnose")}</span>
+            </button>
             <button
               onClick={(e) => { e.stopPropagation(); onPinToTop?.(combo.id); }}
               className="flex flex-col items-center rounded px-2 py-1 text-text-muted transition-colors hover:bg-black/5 hover:text-primary dark:hover:bg-white/5"
@@ -864,346 +928,144 @@ function CapacityAdapterCap({ cap, entry, onChange, activeProviders, getCaps }) 
   );
 }
 
-function ModelItem({ id, index, model, isFirst, isLast, disabled, onEdit, onMoveUp, onMoveDown, onRemove, onToggleDisabled }) {
-  const { attributes, listeners, setNodeRef, transform, isDragging } = useSortable({ id });
-  const style = {
-    transform: CSS.Transform.toString(transform),
-    // no transition — prevents the CSS settle animation fighting React's re-render on drop
-    opacity: isDragging ? 0.4 : 1,
-    zIndex: isDragging ? 999 : undefined,
-  };
-  const [editing, setEditing] = useState(false);
-  const [draft, setDraft] = useState(model);
-  const commit = () => {
-    const trimmed = draft.trim();
-    if (trimmed && trimmed !== model) onEdit(trimmed);
-    else setDraft(model);
-    setEditing(false);
-  };
+function ComboDiagnoseModal({ combo, isRouter, onClose }) {
+  const [prompt, setPrompt] = useState("");
+  const [loading, setLoading] = useState(false);
+  const [error, setError] = useState("");
+  const [result, setResult] = useState(null);
 
-  const handleKeyDown = (e) => {
-    if (e.key === "Enter") commit();
-    if (e.key === "Escape") { setDraft(model); setEditing(false); }
-  };
-
-  return (
-    <div
-      ref={setNodeRef}
-      style={style}
-      className={`group flex min-w-0 items-center gap-1.5 rounded-md px-2 py-1 bg-black/[0.02] hover:bg-black/[0.04] dark:bg-white/[0.02] dark:hover:bg-white/[0.04] transition-colors ${isDragging ? "shadow-md ring-1 ring-primary/30" : ""}`}
-    >
-      {/* Drag handle */}
-      <button
-        {...attributes}
-        {...listeners}
-        type="button"
-        className="cursor-grab touch-none p-0.5 rounded text-text-muted hover:text-primary active:cursor-grabbing shrink-0"
-        title="Drag to reorder"
-      >
-        <svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor">
-          <circle cx="9" cy="4" r="2"/><circle cx="15" cy="4" r="2"/>
-          <circle cx="9" cy="12" r="2"/><circle cx="15" cy="12" r="2"/>
-          <circle cx="9" cy="20" r="2"/><circle cx="15" cy="20" r="2"/>
-        </svg>
-      </button>
-
-      {/* Enable/disable toggle (issue #91 方案 A)：禁用置灰保留排序位，调度展开时跳过 */}
-      <button
-        type="button"
-        onClick={onToggleDisabled}
-        className={`shrink-0 rounded p-0.5 transition-colors ${disabled ? "text-text-muted/30 hover:text-text-muted" : "text-emerald-500 hover:bg-emerald-500/10"}`}
-        title={disabled ? translate("Disabled — scheduler skips this entry (click to enable)") : translate("Enabled (click to disable without removing)")}
-      >
-        <span className="material-symbols-outlined text-[14px]">{disabled ? "toggle_off" : "toggle_on"}</span>
-      </button>
-
-      {/* Index badge */}
-      <span className={`text-[10px] font-medium w-3 text-center shrink-0 ${disabled ? "text-text-muted/30" : "text-text-muted"}`}>{index + 1}</span>
-
-      {/* Inline editable model value — display name (Qwen4-Max-Preview) with the
-          raw routed id as small print; the id stays the source of truth on edit. */}
-      {editing ? (
-        <input
-          autoFocus
-          value={draft}
-          onChange={(e) => setDraft(e.target.value)}
-          onBlur={commit}
-          onKeyDown={handleKeyDown}
-          className="min-w-0 flex-1 rounded border border-primary/40 bg-white px-1.5 py-0.5 font-mono text-xs text-text-main outline-none dark:bg-black/20"
-        />
-      ) : (
-        <div
-          className={`min-w-0 flex-1 cursor-text truncate rounded px-1.5 py-0.5 font-mono text-xs hover:bg-black/5 dark:hover:bg-white/5 ${disabled ? "text-text-muted/40 line-through" : "text-text-main"}`}
-          onClick={() => setEditing(true)}
-          title={`${translate("Click to edit")} — ${model}`}
-        >
-          {(() => {
-            const slashIdx = model.indexOf("/");
-            const provider = slashIdx > 0 ? model.slice(0, slashIdx) : "";
-            const bare = slashIdx > 0 ? model.slice(slashIdx + 1) : model;
-            const display = modelDisplayName(provider, bare);
-            return display !== model ? (
-              <>
-                <span className="font-sans">{display}</span>
-                <span className="ml-1 text-[10px] text-text-muted">{model}</span>
-              </>
-            ) : model;
-          })()}
-        </div>
-      )}
-
-      {/* Priority arrows */}
-      <div className="flex shrink-0 items-center gap-0.5">
-        <button
-          onClick={onMoveUp}
-          disabled={isFirst}
-          className={`p-0.5 rounded ${isFirst ? "text-text-muted/20 cursor-not-allowed" : "text-text-muted hover:text-primary hover:bg-black/5 dark:hover:bg-white/5"}`}
-          title="Move up"
-        >
-          <span className="material-symbols-outlined text-[12px]">arrow_upward</span>
-        </button>
-        <button
-          onClick={onMoveDown}
-          disabled={isLast}
-          className={`p-0.5 rounded ${isLast ? "text-text-muted/20 cursor-not-allowed" : "text-text-muted hover:text-primary hover:bg-black/5 dark:hover:bg-white/5"}`}
-          title="Move down"
-        >
-          <span className="material-symbols-outlined text-[12px]">arrow_downward</span>
-        </button>
-      </div>
-
-      {/* Remove */}
-      <button
-        onClick={onRemove}
-        className="p-0.5 hover:bg-red-500/10 rounded text-text-muted hover:text-red-500 transition-all"
-        title="Remove"
-      >
-        <span className="material-symbols-outlined text-[12px]">close</span>
-      </button>
-    </div>
-  );
-}
-
-function ComboFormModal({ isOpen, combo, onClose, onSave, activeProviders, kindFilter = null }) {
-  // Initialize state with combo values - key prop on parent handles reset on remount
-  const [name, setName] = useState(combo?.name || "");
-  const [models, setModels] = useState(combo?.models || []);
-  // 旁挂禁用清单（issue #91 方案 A）：models 保序，禁用 id 存这里
-  const [disabledModels, setDisabledModels] = useState(
-    Array.isArray(combo?.disabledModels) ? combo.disabledModels.filter((m) => (combo?.models || []).includes(m)) : []
-  );
-  const [showModelSelect, setShowModelSelect] = useState(false);
-  const [saving, setSaving] = useState(false);
-  const [nameError, setNameError] = useState("");
-  const [modelAliases, setModelAliases] = useState({});
-
-  const sensors = useSensors(
-    useSensor(PointerSensor, { activationConstraint: { distance: 5 } }),
-    useSensor(KeyboardSensor, { coordinateGetter: sortableKeyboardCoordinates })
-  );
-
-  // Use stable index-based IDs so duplicates and similar names are handled correctly
-  const modelItems = models.map((model, i) => ({ uid: `item-${i}`, model }));
-
-  const handleDragEnd = (event) => {
-    const { active, over } = event;
-    if (over && active.id !== over.id) {
-      const oldIndex = modelItems.findIndex((m) => m.uid === active.id);
-      const newIndex = modelItems.findIndex((m) => m.uid === over.id);
-      if (oldIndex !== -1 && newIndex !== -1) {
-        setModels((prev) => arrayMove(prev, oldIndex, newIndex));
-      }
-    }
-  };
-
-  const fetchModalData = async () => {
+  const runDiagnose = async (runRouter = false) => {
+    setLoading(true);
+    setError("");
     try {
-      const aliasesRes = await fetch("/api/models/alias");
-      if (!aliasesRes.ok) return;
-      const aliasesData = await aliasesRes.json();
-      setModelAliases(aliasesData.aliases || {});
-    } catch (error) {
-      console.error("Error fetching modal data:", error);
+      const res = await fetch(`/api/combos/${combo.id}/diagnose`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ prompt, runRouter }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(data.error || `HTTP ${res.status}`);
+      setResult(data);
+    } catch (e) {
+      setError(e?.message || "Diagnosis failed");
+    } finally {
+      setLoading(false);
     }
   };
 
   useEffect(() => {
-    if (isOpen) fetchModalData();
-  }, [isOpen]);
-
-  const validateName = (value) => {
-    if (!value.trim()) {
-      setNameError("Name is required");
-      return false;
-    }
-    if (!VALID_NAME_REGEX.test(value)) {
-      setNameError("Only letters, numbers, -, _ and . allowed");
-      return false;
-    }
-    setNameError("");
-    return true;
-  };
-
-  const handleNameChange = (e) => {
-    const value = e.target.value;
-    setName(value);
-    if (value) validateName(value);
-    else setNameError("");
-  };
-
-  const handleAddModel = (model) => {
-    if (!models.includes(model.value)) {
-      setModels([...models, model.value]);
-    }
-  };
-
-  const handleDeselectModel = (model) => {
-    setModels(models.filter((m) => m !== model.value));
-    setDisabledModels(disabledModels.filter((m) => m !== model.value));
-  };
-
-  const handleRemoveModel = (index) => {
-    const removed = models[index];
-    setModels(models.filter((_, i) => i !== index));
-    setDisabledModels(disabledModels.filter((m) => m !== removed));
-  };
-
-  const handleToggleDisabled = (index) => {
-    const model = models[index];
-    setDisabledModels(disabledModels.includes(model)
-      ? disabledModels.filter((m) => m !== model)
-      : [...disabledModels, model]);
-  };
-
-  const handleMoveUp = (index) => {
-    if (index === 0) return;
-    const newModels = [...models];
-    [newModels[index - 1], newModels[index]] = [newModels[index], newModels[index - 1]];
-    setModels(newModels);
-  };
-
-  const handleMoveDown = (index) => {
-    if (index === models.length - 1) return;
-    const newModels = [...models];
-    [newModels[index], newModels[index + 1]] = [newModels[index + 1], newModels[index]];
-    setModels(newModels);
-  };
-
-  const handleSave = async () => {
-    if (!validateName(name)) return;
-    setSaving(true);
-    await onSave({ name: name.trim(), models, disabledModels });
-    setSaving(false);
-  };
-
-  const isEdit = !!combo;
+    const t = setTimeout(() => runDiagnose(false), 0);
+    return () => clearTimeout(t);
+  }, [combo.id]); // eslint-disable-line react-hooks/exhaustive-deps
 
   return (
-    <>
-      <Modal
-        isOpen={isOpen}
-        onClose={onClose}
-        title={isEdit ? "Edit Combo" : "Create Combo"}
-      >
-        <div className="flex flex-col gap-3">
-          {/* Name */}
-          <div>
-            <Input
-              label="Combo Name"
-              value={name}
-              onChange={handleNameChange}
-              placeholder="my-combo"
-              error={nameError}
-            />
-            <p className="text-[10px] text-text-muted mt-0.5">
-              Only letters, numbers, -, _ and . allowed
-            </p>
-          </div>
-
-          {/* Models */}
-          <div>
-            <label className="text-sm font-medium mb-1.5 block">Models</label>
-
-            {models.length === 0 ? (
-              <div className="text-center py-4 border border-dashed border-black/10 dark:border-white/10 rounded-lg bg-black/[0.01] dark:bg-white/[0.01]">
-                <span className="material-symbols-outlined text-text-muted text-xl mb-1">layers</span>
-                <p className="text-xs text-text-muted">No models added yet</p>
-              </div>
-            ) : (
-            <DndContext sensors={sensors} collisionDetection={closestCenter} onDragEnd={handleDragEnd} modifiers={[restrictToVerticalAxis, restrictToParentElement]}>
-              <SortableContext items={modelItems.map((m) => m.uid)} strategy={verticalListSortingStrategy}>
-                <div className="flex max-h-[55vh] min-w-0 flex-col gap-1 overflow-y-auto sm:max-h-[350px]">
-                  {modelItems.map(({ uid, model }, index) => (
-                    <ModelItem
-                      key={uid}
-                      id={uid}
-                      index={index}
-                      model={model}
-                      isFirst={index === 0}
-                      isLast={index === modelItems.length - 1}
-                      disabled={disabledModels.includes(model)}
-                      onEdit={(newVal) => {
-                        const updated = [...models];
-                        updated[index] = newVal;
-                        setModels(updated);
-                        // 禁用清单记的是 id——改名时同步，否则禁用状态静默丢失
-                        if (disabledModels.includes(model)) {
-                          setDisabledModels(disabledModels.map((m) => (m === model ? newVal : m)));
-                        }
-                      }}
-                      onMoveUp={() => handleMoveUp(index)}
-                      onMoveDown={() => handleMoveDown(index)}
-                      onRemove={() => handleRemoveModel(index)}
-                      onToggleDisabled={() => handleToggleDisabled(index)}
-                    />
-                  ))}
-                </div>
-              </SortableContext>
-            </DndContext>
+    <Modal isOpen={true} onClose={onClose} title={`${translate("Diagnose Combo")} — ${combo.name}`}>
+      <div className="flex flex-col gap-3 text-xs">
+        <div className="flex flex-col gap-1.5">
+          <label className="font-medium text-text-main">{translate("Sample prompt (optional)")}</label>
+          <textarea
+            value={prompt}
+            onChange={(e) => setPrompt(e.target.value)}
+            rows={2}
+            placeholder={translate("Enter a sample user prompt to inspect routing order...")}
+            className="w-full rounded-md border border-border bg-transparent px-2.5 py-1.5 font-mono text-xs text-text-main outline-none focus:border-primary"
+          />
+          <div className="flex flex-wrap gap-2">
+            <Button size="sm" variant="secondary" onClick={() => runDiagnose(false)} disabled={loading}>
+              {loading ? translate("Checking...") : translate("Preview candidates")}
+            </Button>
+            {isRouter && (
+              <Button size="sm" onClick={() => runDiagnose(true)} disabled={loading}>
+                {translate("Dry-run Router")}
+              </Button>
             )}
-
-            {/* Add Model button */}
-            <button
-              onClick={() => setShowModelSelect(true)}
-              className="w-full mt-2 py-2 border border-dashed border-black/10 dark:border-white/10 rounded-lg text-xs text-primary font-medium hover:text-primary hover:border-primary/50 transition-colors flex items-center justify-center gap-1"
-            >
-              <span className="material-symbols-outlined text-[16px]">add</span>
-              Add Model
-            </button>
-          </div>
-
-          {/* Actions */}
-          <div className="flex flex-col gap-2 pt-1 sm:flex-row">
-            <Button onClick={onClose} variant="ghost" fullWidth size="sm">
-              Cancel
-            </Button>
-            <Button
-              onClick={handleSave}
-              fullWidth
-              size="sm"
-              disabled={!name.trim() || !!nameError || saving}
-            >
-              {saving ? "Saving..." : isEdit ? "Save" : "Create"}
-            </Button>
           </div>
         </div>
-      </Modal>
 
-      {/* Model Select Modal */}
-      {showModelSelect && (
-        <ModelSelectModal
-          isOpen={showModelSelect}
-          onClose={() => setShowModelSelect(false)}
-          onSelect={handleAddModel}
-          onDeselect={handleDeselectModel}
-          activeProviders={activeProviders}
-          modelAliases={modelAliases}
-          title="Add Model to Combo"
-          kindFilter={kindFilter}
-          addedModelValues={models}
-          closeOnSelect={false}
-        />
-      )}
-    </>
+        {error && (
+          <div className="rounded-md border border-red-500/30 bg-red-500/10 px-2.5 py-1.5 text-red-600 dark:text-red-400">
+            {error}
+          </div>
+        )}
+
+        {result && (
+          <div className="flex flex-col gap-2.5">
+            <div className="flex flex-wrap items-center gap-2 text-[11px] text-text-muted">
+              <span>{translate("Strategy")}: <code className="font-mono text-text-main">{result.comboStrategy}</code></span>
+              {result.routerModel && (
+                <span>Router: <code className="font-mono text-text-main">{result.routerModel}</code></span>
+              )}
+              {result.requiredCapabilities?.length > 0 && (
+                <span>Caps: <code className="font-mono text-text-main">{result.requiredCapabilities.join(", ")}</code></span>
+              )}
+            </div>
+
+            {result.routerDecision && (
+              <div className="rounded-md border border-primary/30 bg-primary/5 px-2.5 py-2">
+                <div className="font-medium text-primary">
+                  {translate("Router picked")}: <code className="font-mono">{result.routerDecision.picked}</code>
+                </div>
+                {result.routerDecision.meta && (
+                  <div className="mt-0.5 text-[11px] text-text-muted">
+                    {result.routerDecision.meta.confidence != null && `conf ${result.routerDecision.meta.confidence.toFixed(2)}`}
+                    {result.routerDecision.meta.runnerUp && ` · next ${result.routerDecision.meta.runnerUp}`}
+                    {result.routerDecision.meta.runnerUpP != null && ` (${result.routerDecision.meta.runnerUpP.toFixed(2)})`}
+                  </div>
+                )}
+              </div>
+            )}
+
+            <div>
+              <div className="mb-1 font-medium text-text-main">
+                {translate("Effective order")} ({result.effectiveOrder?.length || 0})
+              </div>
+              {result.effectiveOrder?.length ? (
+                <ol className="flex flex-col gap-1 rounded-md border border-border/50 p-2 font-mono text-[11px]">
+                  {result.effectiveOrder.map((m, idx) => (
+                    <li key={`${m}-${idx}`} className="flex items-center justify-between gap-2">
+                      <span className="truncate">{idx + 1}. {m}</span>
+                      <span className="flex shrink-0 gap-1">
+                        {result.adapterAdded?.includes(m) && (
+                          <span className="rounded bg-blue-500/10 px-1 py-0.5 text-[10px] text-blue-600 dark:text-blue-400">adapter</span>
+                        )}
+                        {result.cooledModels?.includes(m) && (
+                          <span className="rounded bg-amber-500/10 px-1 py-0.5 text-[10px] text-amber-600 dark:text-amber-400">cooled</span>
+                        )}
+                      </span>
+                    </li>
+                  ))}
+                </ol>
+              ) : (
+                <div className="rounded-md border border-dashed border-amber-500/40 bg-amber-500/5 px-2.5 py-2 text-amber-700 dark:text-amber-300">
+                  {translate("No enabled candidates remain")}
+                </div>
+              )}
+            </div>
+
+            {result.filteredOut?.length > 0 && (
+              <div>
+                <div className="mb-1 font-medium text-text-main">
+                  {translate("Filtered out")} ({result.filteredOut.length})
+                </div>
+                <ul className="flex flex-col gap-1 rounded-md border border-border/50 p-2 font-mono text-[11px] text-text-muted">
+                  {result.filteredOut.map((item, idx) => (
+                    <li key={`${item.model}-${idx}`} className="flex items-center justify-between gap-2">
+                      <span className="truncate line-through">{item.model}</span>
+                      <span className="shrink-0 rounded bg-black/5 px-1.5 py-0.5 font-sans text-[10px] dark:bg-white/10">{item.reason}</span>
+                    </li>
+                  ))}
+                </ul>
+              </div>
+            )}
+          </div>
+        )}
+
+        <div className="pt-1">
+          <Button variant="ghost" size="sm" fullWidth onClick={onClose}>
+            {translate("Close")}
+          </Button>
+        </div>
+      </div>
+    </Modal>
   );
 }

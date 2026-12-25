@@ -72,6 +72,8 @@ describe("checkFallbackError — volume/context overflow member-switch hint (iss
       expect(result.shouldFallback).toBe(false);
       expect(result.cooldownMs).toBe(0);
       expect(result.switchMember).toBe(true);
+      expect(result.accountAction).toBe("none");
+      expect(result.comboAction).toBe("switchMember");
     }
   });
 
@@ -81,11 +83,31 @@ describe("checkFallbackError — volume/context overflow member-switch hint (iss
     expect(result.switchMember).toBe(true);
   });
 
+  it("tags 406/415/422 and incompatible-worded 400 with switchMember without cooling the account", () => {
+    const cases = [
+      [406, '{"error":{"code":"model_not_supported","message":"Model not supported"}}'],
+      [406, "invalid request body"],
+      [415, "unsupported media type"],
+      [422, "unprocessable entity: unsupported parameter"],
+      [400, "this model does not support this parameter"],
+      [400, "不支持该模型"],
+    ];
+    for (const [status, text] of cases) {
+      const result = checkFallbackError(status, text);
+      expect(result.shouldFallback).toBe(false);
+      expect(result.cooldownMs).toBe(0);
+      expect(result.switchMember).toBe(true);
+      expect(result.accountAction).toBe("none");
+      expect(result.comboAction).toBe("switchMember");
+    }
+  });
+
   it("does not hint a member switch for overflow-unrelated request-scoped 4xx", () => {
-    for (const status of [400, 405, 409, 422]) {
+    for (const status of [400, 405, 409]) {
       const result = checkFallbackError(status, "invalid request body");
       expect(result.shouldFallback).toBe(false);
       expect(result.switchMember).toBeFalsy();
+      expect(result.comboAction).toBe("abort");
     }
   });
 
@@ -94,6 +116,7 @@ describe("checkFallbackError — volume/context overflow member-switch hint (iss
     // ERROR_RULES — its return shape (shouldFallback:true) is unchanged.
     const result = checkFallbackError(413, "请求体积已达极端量级");
     expect(result.shouldFallback).toBe(true);
+    expect(result.comboAction).toBe("retry");
   });
 
   it("account-scoped statuses never carry the hint", () => {

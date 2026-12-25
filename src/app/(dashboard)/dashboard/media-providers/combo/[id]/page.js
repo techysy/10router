@@ -151,16 +151,16 @@ export default function ComboDetailPage() {
 
   const handleToggleRoundRobin = async (enabled) => {
     setRoundRobin(enabled);
-    const settingsRes = await fetch("/api/settings", { cache: "no-store" });
-    const s = settingsRes.ok ? await settingsRes.json() : {};
-    const updated = { ...(s.comboStrategies || {}) };
-    if (enabled) updated[combo.name] = { fallbackStrategy: "round-robin" };
-    else delete updated[combo.name];
-    await fetch("/api/settings", {
+    const res = await fetch("/api/settings", {
       method: "PATCH",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ comboStrategies: updated }),
+      body: JSON.stringify({
+        comboStrategyPatch: {
+          [combo.name]: enabled ? { fallbackStrategy: "round-robin" } : null,
+        },
+      }),
     });
+    if (!res.ok) setRoundRobin(!enabled);
   };
 
   const handleDelete = async () => {

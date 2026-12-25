@@ -35,7 +35,7 @@ function body(name, nextName) {
 
 describe("combos page model lists", () => {
   const comboCard = body("ComboCard", "CapacityAdapterSection");
-  const adapterCap = body("CapacityAdapterCap", "ModelItem");
+  const adapterCap = body("CapacityAdapterCap", "ComboDiagnoseModal");
 
   it("renders every capacity-adapter model (its chip list is the only editor)", () => {
     expect(adapterCap).toContain("models.map((model, index) => (");

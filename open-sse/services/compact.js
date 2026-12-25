@@ -49,8 +49,10 @@ export async function handleComboChat({ body, models, handleSingleModel, log }) 
       continue;
     }
 
-    // Success or client error - return response
-    if (result.ok || result.status < 500) {
+    // Client error: switch member on member-incompatible / overflow statuses
+    // (406/413/415/422) so compact combos stay aligned with combo.js without
+    // adding imports (this module stays zero-dependency).
+    if (result.ok || (result.status < 500 && ![406, 413, 415, 422].includes(result.status))) {
       return result;
     }
 

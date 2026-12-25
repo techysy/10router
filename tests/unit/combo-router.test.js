@@ -125,6 +125,29 @@ describe("buildRouterDecisionPayload", () => {
     const { state } = buildRouterDecisionPayload({}, CANDIDATES);
     expect(state).toContain("(no text content in this turn)");
   });
+
+  it("extracts last user text from Responses API input and Gemini contents", () => {
+    const r = buildRouterDecisionPayload({
+      input: [{ role: "user", content: [{ type: "input_text", text: "from responses api" }] }],
+    }, CANDIDATES);
+    expect(r.state).toContain("from responses api");
+
+    const g = buildRouterDecisionPayload({
+      contents: [{ role: "user", parts: [{ text: "from gemini contents" }] }],
+    }, CANDIDATES);
+    expect(g.state).toContain("from gemini contents");
+  });
+
+  it("surfaces requiredCapabilities and deduplicates candidate ids", () => {
+    const { state, questions } = buildRouterDecisionPayload(
+      chatBody(),
+      [...CANDIDATES, CANDIDATES[0]],
+      null,
+      { requiredCapabilities: new Set(["vision"]) },
+    );
+    expect(state).toContain("Required capabilities: vision");
+    expect(Object.keys(questions.pick_model.criteria)).toEqual(CANDIDATES);
+  });
 });
 
 describe("parseRouterDecisionResult", () => {
@@ -324,6 +347,33 @@ describe("runRouterDecision (orchestrator)", () => {
       })),
     });
     expect(await runRouterDecision({ routerModel: "drex/drex-v1.5", body: chatBody(), candidates: CANDIDATES })).toBeNull();
+  });
+
+  it("filters combo-disabled and globally-disabled models out of router candidates", async () => {
+    vi.resetModules();
+    const { runRouterDecision: runFresh } = await import("../../src/sse/handlers/comboRouter.js");
+    mockModel.getModelInfo.mockImplementation(async (m) => ({ provider: m.split("/")[0], model: m.split("/").slice(1).join("/") }));
+    mockAuth.getProviderCredentials.mockResolvedValue({ connectionId: "c1", accessToken: "t" });
+    mockCore.handleSystemoneCore.mockImplementation(async ({ body }) => {
+      // Ensure disabled members are completely absent from criteria & state
+      expect(Object.keys(body.questions.pick_model.criteria)).toEqual(["gpt/gpt-5.2"]);
+      return {
+        success: true,
+        usage: null,
+        response: new Response(JSON.stringify({
+          answers: { pick_model: { type: "choice", choice: "gpt/gpt-5.2" } },
+        })),
+      };
+    });
+
+    const picked = await runFresh({
+      routerModel: "drex/drex-v1.5",
+      body: chatBody(),
+      candidates: CANDIDATES,
+      disabledModels: ["gemini/gemini-2.5-pro"],
+      globalDisabledByProvider: { claude: ["claude-sonnet-4.5"] },
+    });
+    expect(picked).toBe("gpt/gpt-5.2");
   });
 
   it("a throwing core never propagates — router is advisory", async () => {

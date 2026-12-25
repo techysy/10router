@@ -220,6 +220,7 @@ export const AUTOCLAW_FOREIGN_IDENTITY_PHRASES = [
   "you are codex",
   "you are qwen code",
   "you are opencode",
+  "you are hermes agent",
   "you are an interactive cli tool that helps users with software engineering tasks",
   "you are an interactive agent in traecode",
   "claude agent sdk",

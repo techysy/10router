@@ -12,6 +12,7 @@ import { SESSION_ROUND_ROBIN } from "../config/routingStrategies.js";
 import { comboSessions } from "./sessionAffinity.js";
 import { onSessionResponse } from "./sessionResponse.js";
 import { modelSatisfiesCapabilities } from "./capacityAdapter.js";
+import { resolveProviderAlias } from "./model.js";
 import { CLAUDE_BLOCK, RESPONSES_ITEM } from "../translator/schema/blocks.js";
 
 // Hard capabilities = input modalities; missing one drops request data (e.g. image
@@ -344,20 +345,99 @@ export function resetComboRotation(comboName) {
   else resetAllBreakers();
 }
 
+function canonicalizeComboModelId(modelStr) {
+  if (typeof modelStr !== "string") return "";
+  const slash = modelStr.indexOf("/");
+  if (slash <= 0) return modelStr;
+  const provider = modelStr.slice(0, slash);
+  const model = modelStr.slice(slash + 1);
+  return `${resolveProviderAlias(provider)}/${model}`;
+}
+
+export function isModelGloballyDisabled(modelStr, globalDisabledByProvider) {
+  if (!globalDisabledByProvider || typeof globalDisabledByProvider !== "object") return false;
+  if (typeof modelStr !== "string") return false;
+  const slash = modelStr.indexOf("/");
+  if (slash <= 0) return false;
+  const rawProvider = modelStr.slice(0, slash);
+  const model = modelStr.slice(slash + 1);
+  const canonical = resolveProviderAlias(rawProvider);
+  const byRaw = globalDisabledByProvider[rawProvider];
+  if (Array.isArray(byRaw) && byRaw.includes(model)) return true;
+  if (canonical && canonical !== rawProvider) {
+    const byCanonical = globalDisabledByProvider[canonical];
+    if (Array.isArray(byCanonical) && byCanonical.includes(model)) return true;
+  }
+  return false;
+}
+
 /**
- * Filter disabled entries out of a combo's model list (issue #91 方案 A).
+ * Filter disabled entries out of a combo's model list (issue #91 方案 A + global
+ * disabledModels linkage).
  * disabledModels 是旁挂数组（combos.disabledModels），models 数组本身不动——
- * 排序位天然保留，编辑器置灰即可恢复。全禁用时返回空数组：上层 fallback
- * 循环零次后报「无可用模型」，比静默打到禁用渠道诚实。
+ * 排序位天然保留，编辑器置灰即可恢复。同时支持别名归一化匹配与供应商级
+ * 全局 disabledModels 联动过滤。全禁用时返回空数组。
  * @param {string[]} models
  * @param {string[]|null|undefined} disabledModels
+ * @param {Record<string, string[]>|null|undefined} [globalDisabledByProvider]
  * @returns {string[]}
  */
-export function filterDisabledComboModels(models, disabledModels) {
+export function filterDisabledComboModels(models, disabledModels, globalDisabledByProvider = null) {
   if (!Array.isArray(models)) return models;
-  if (!Array.isArray(disabledModels) || disabledModels.length === 0) return models;
-  const disabled = new Set(disabledModels);
-  return models.filter((m) => !disabled.has(m));
+  const hasLocal = Array.isArray(disabledModels) && disabledModels.length > 0;
+  const hasGlobal = globalDisabledByProvider && typeof globalDisabledByProvider === "object"
+    && Object.keys(globalDisabledByProvider).length > 0;
+  if (!hasLocal && !hasGlobal) return models;
+
+  const disabledExact = hasLocal ? new Set(disabledModels) : null;
+  const disabledCanonical = hasLocal ? new Set(disabledModels.map(canonicalizeComboModelId)) : null;
+
+  return models.filter((m) => {
+    if (disabledExact && (disabledExact.has(m) || disabledCanonical.has(canonicalizeComboModelId(m)))) {
+      return false;
+    }
+    if (hasGlobal && isModelGloballyDisabled(m, globalDisabledByProvider)) {
+      return false;
+    }
+    return true;
+  });
+}
+
+/**
+ * Partition combo models into active entries and filtered-out entries with
+ * explicit reasons ("combo-disabled" | "global-disabled" | "duplicate").
+ * Used by both the runtime combo dispatch pipeline and the diagnostic API.
+ */
+export function partitionDisabledComboModels(models, disabledModels, globalDisabledByProvider = null) {
+  const active = [];
+  const filteredOut = [];
+  if (!Array.isArray(models)) return { active, filteredOut };
+
+  const hasLocal = Array.isArray(disabledModels) && disabledModels.length > 0;
+  const hasGlobal = globalDisabledByProvider && typeof globalDisabledByProvider === "object"
+    && Object.keys(globalDisabledByProvider).length > 0;
+  const disabledExact = hasLocal ? new Set(disabledModels) : null;
+  const disabledCanonical = hasLocal ? new Set(disabledModels.map(canonicalizeComboModelId)) : null;
+  const seen = new Set();
+
+  for (const m of models) {
+    if (!m || typeof m !== "string") continue;
+    if (seen.has(m)) {
+      filteredOut.push({ model: m, reason: "duplicate" });
+      continue;
+    }
+    seen.add(m);
+    if (disabledExact && (disabledExact.has(m) || disabledCanonical.has(canonicalizeComboModelId(m)))) {
+      filteredOut.push({ model: m, reason: "combo-disabled" });
+      continue;
+    }
+    if (hasGlobal && isModelGloballyDisabled(m, globalDisabledByProvider)) {
+      filteredOut.push({ model: m, reason: "global-disabled" });
+      continue;
+    }
+    active.push(m);
+  }
+  return { active, filteredOut };
 }
 
 /**
@@ -471,7 +551,23 @@ export function isZeroContentResponse(data) {
  *   media-stripped one (issue #215).
  * @returns {Promise<Response>}
  */
-export async function handleComboChat({ body, models, handleSingleModel, log, comboName, comboStrategy, comboStickyLimit = 0, comboStickyWindowMinutes, autoSwitch = true, retryOnEmpty = false, retryOnEmptyLimit = DEFAULT_EMPTY_RETRY_LIMIT, routingIdentity, capabilityFallbacks = [] }) {
+export async function handleComboChat({ body, models, handleSingleModel, log, comboName, comboStrategy, comboStickyLimit = 0, comboStickyWindowMinutes, autoSwitch = true, retryOnEmpty = false, retryOnEmptyLimit = DEFAULT_EMPTY_RETRY_LIMIT, routingIdentity, capabilityFallbacks = [], onTrace = null }) {
+  const recordTrace = (m, s, a, ms = 0) => {
+    if (typeof onTrace === "function") {
+      try { onTrace({ m, s, a, ms }); } catch { /* tracing is best-effort */ }
+    }
+  };
+  if (!Array.isArray(models) || models.length === 0) {
+    const emptyMsg = comboName
+      ? `All models in combo "${comboName}" are disabled or unavailable`
+      : "All combo models unavailable";
+    log.warn("COMBO", emptyMsg);
+    return new Response(
+      JSON.stringify({ error: { message: emptyMsg } }),
+      { status: 503, headers: { "Content-Type": "application/json", "X-10Router-Combo-Trace": "all-disabled" } },
+    );
+  }
+
   // Only chat callers opt in (routingIdentity is undefined for the media paths,
   // null = chat without a reliable identity → session plan never engages).
   const bySession = comboStrategy === SESSION_ROUND_ROBIN && routingIdentity !== undefined;
@@ -544,6 +640,7 @@ export async function handleComboChat({ body, models, handleSingleModel, log, co
 
   for (let i = 0; i < rotatedModels.length; i++) {
     const modelStr = rotatedModels[i];
+    const legT0 = Date.now();
     log.info("COMBO", `Trying model ${i + 1}/${rotatedModels.length}: ${modelStr}`);
 
     try {
@@ -577,6 +674,7 @@ export async function handleComboChat({ body, models, handleSingleModel, log, co
               const peekBody = await result.clone().json();
               if (isZeroContentResponse(peekBody)) {
                 log.warn("COMBO", `Model ${modelStr} returned HTTP 200 with zero usable content, falling back to next model`);
+                recordTrace(modelStr, 200, "zero-content", Date.now() - legT0);
                 lastError = "Zero usable content";
                 lastStatus = 200;
                 continue;
@@ -607,6 +705,7 @@ export async function handleComboChat({ body, models, handleSingleModel, log, co
           if (gate.action === "retry") {
             emptyRetries++;
             lastError = "empty response (content filtered or zero output tokens)";
+            recordTrace(modelStr, result.status, "empty-retry", Date.now() - legT0);
             const nextModel = rotatedModels[i + 1];
             const sameVendor = providerPrefix(nextModel) === providerPrefix(modelStr);
             log.warn(
@@ -619,6 +718,7 @@ export async function handleComboChat({ body, models, handleSingleModel, log, co
           }
           if (isStream) log.info("COMBO", `Model ${modelStr} streaming (HTTP ${result.status})`);
           else log.info("COMBO", `Model ${modelStr} succeeded`);
+          recordTrace(modelStr, result.status, isStream ? "stream" : "ok", Date.now() - legT0);
           if (plan) onSessionResponse(gate.response, commitSessionMember(plan, modelStr, models), result);
           else if (routingIdentity && gate.response !== result) onSessionResponse(gate.response, null, result);
           return gate.response;
@@ -628,6 +728,7 @@ export async function handleComboChat({ body, models, handleSingleModel, log, co
         }
         if (isStream) log.info("COMBO", `Model ${modelStr} streaming (HTTP ${result.status})`);
         else log.info("COMBO", `Model ${modelStr} succeeded`);
+        recordTrace(modelStr, result.status, isStream ? "stream" : "ok", Date.now() - legT0);
         if (plan) onSessionResponse(result, commitSessionMember(plan, modelStr, models));
         return result;
       }
@@ -653,8 +754,16 @@ export async function handleComboChat({ body, models, handleSingleModel, log, co
         try { errorText = JSON.stringify(errorText); } catch { errorText = String(errorText); }
       }
 
-      // Check if should fallback to next model
-      const { shouldFallback, cooldownMs, switchMember } = checkFallbackError(result.status, errorText, 0, providerPrefix(modelStr));
+      // Check if should fallback to next model.
+      // Resolve alias → canonical provider id so rule.provider entries in
+      // ERROR_RULES (e.g. "codebuddy-intl", "xiaohuanxiong", "codex") match
+      // aliases stored in combos ("cbai/...", "xhx/...", "cx/...").
+      const { shouldFallback, cooldownMs, switchMember } = checkFallbackError(
+        result.status,
+        errorText,
+        0,
+        resolveProviderAlias(providerPrefix(modelStr)),
+      );
 
       // shouldFallback:false is the ACCOUNT layer's verdict (no cooldown, don't
       // walk accounts). switchMember carves out volume/context overflow (issue
@@ -665,11 +774,13 @@ export async function handleComboChat({ body, models, handleSingleModel, log, co
         // round on its own error — the remaining members still get their turn
         // (and the error stays in lastError/lastStatus for the final answer).
         if (fallbackSeats.has(modelStr)) {
+          recordTrace(modelStr, result.status, "cap-fallback-skip", Date.now() - legT0);
           lastError = errorText || String(result.status);
           lastStatus = result.status;
           log.warn("COMBO", `Capability fallback ${modelStr} failed (no fallback), trying next`, { status: result.status });
           continue;
         }
+        recordTrace(modelStr, result.status, "abort", Date.now() - legT0);
         log.warn("COMBO", `Model ${modelStr} failed (no fallback)`, { status: result.status });
         return result;
       }
@@ -684,6 +795,7 @@ export async function handleComboChat({ body, models, handleSingleModel, log, co
       }
 
       // Fallback to next model
+      recordTrace(modelStr, result.status, switchMember ? "switchMember" : "fallback", Date.now() - legT0);
       lastError = errorText || String(result.status);
       // lastStatus follows lastError so the final response's status and body
       // describe the SAME attempt — reporting the first attempt's 402 with the
@@ -693,6 +805,7 @@ export async function handleComboChat({ body, models, handleSingleModel, log, co
       log.warn("COMBO", `Model ${modelStr} failed, trying next`, { status: result.status });
     } catch (error) {
       // Catch unexpected exceptions to ensure fallback continues
+      recordTrace(modelStr, 500, "throw", Date.now() - legT0);
       lastError = error.message || String(error);
       lastStatus = 500;
       log.warn("COMBO", `Model ${modelStr} threw error, trying next`, { error: lastError });
@@ -889,13 +1002,25 @@ function collectPanel(calls, { minPanel, stragglerGraceMs, panelHardTimeoutMs })
  * @param {Object} [options.tuning] - Override FUSION_DEFAULTS (minPanel, grace, timeout)
  * @returns {Promise<Response>}
  */
-export async function handleFusionChat({ body, models, handleSingleModel, log, comboName, judgeModel, tuning }) {
-  const panel = Array.isArray(models) ? models.filter(Boolean) : [];
+export async function handleFusionChat({ body, models, handleSingleModel, log, comboName, judgeModel, tuning, disabledModels = null, globalDisabledByProvider = null }) {
+  const activeModels = filterDisabledComboModels(Array.isArray(models) ? models.filter(Boolean) : [], disabledModels, globalDisabledByProvider);
+  let panel = activeModels;
   if (panel.length === 0) {
     return new Response(
-      JSON.stringify({ error: { message: "Fusion combo has no models" } }),
-      { status: 400, headers: { "Content-Type": "application/json" } }
+      JSON.stringify({ error: { message: "Fusion combo has no enabled models" } }),
+      { status: 503, headers: { "Content-Type": "application/json", "X-10Router-Combo-Trace": "all-disabled" } }
     );
+  }
+
+  // Defer transport-dead panel members when at least one healthier member exists.
+  if (comboName && panel.length > 1) {
+    const healthy = [];
+    const cooled = [];
+    for (const m of panel) (isTransportCooling(comboName, m) ? cooled : healthy).push(m);
+    if (cooled.length && healthy.length) {
+      panel = healthy;
+      log.warn("FUSION", `Combo "${comboName}": skipping ${cooled.length} transport-dead panel member(s): ${cooled.join(", ")}`);
+    }
   }
 
   // A single-model fusion has nothing to fuse — just answer directly.
@@ -905,7 +1030,11 @@ export async function handleFusionChat({ body, models, handleSingleModel, log, c
 
   const cfg = { ...FUSION_DEFAULTS, ...(tuning || {}) };
   const minPanel = Math.min(Math.max(2, cfg.minPanel), panel.length);
-  const judge = judgeModel && judgeModel.trim() ? judgeModel.trim() : panel[0];
+  let judge = judgeModel && judgeModel.trim() ? judgeModel.trim() : panel[0];
+  if (judge && filterDisabledComboModels([judge], disabledModels, globalDisabledByProvider).length === 0) {
+    log.warn("FUSION", `Judge model ${judge} is disabled — falling back to ${panel[0]}`);
+    judge = panel[0];
+  }
   log.info("FUSION", `Combo "${comboName}" | panel=${panel.length} [${panel.join(", ")}] | judge=${judge} | quorum=${minPanel}`);
 
   // 1. Fan out to the panel in parallel: non-streaming, tools stripped (we want prose).
@@ -933,8 +1062,20 @@ export async function handleFusionChat({ body, models, handleSingleModel, log, c
     const res = settled[i];
     const model = panel[i];
     if (!res) { log.warn("FUSION", `Panel ${model} dropped (straggler/timeout)`); continue; }
-    if (res.__timeout) { log.warn("FUSION", `Panel ${model} timed out`); continue; }
-    if (res.__error) { log.warn("FUSION", `Panel ${model} threw`, { error: res.__error?.message || String(res.__error) }); continue; }
+    if (res.__timeout) {
+      if (comboName) recordTransportFailure(comboName, model);
+      log.warn("FUSION", `Panel ${model} timed out`);
+      continue;
+    }
+    if (res.__error) {
+      if (comboName) recordTransportFailure(comboName, model);
+      log.warn("FUSION", `Panel ${model} threw`, { error: res.__error?.message || String(res.__error) });
+      continue;
+    }
+    if (comboName) {
+      if (res.ok || !isTransportFault(res)) recordTransportSuccess(comboName, model);
+      else recordTransportFailure(comboName, model);
+    }
     if (!res.ok) { log.warn("FUSION", `Panel ${model} failed`, { status: res.status }); continue; }
     try {
       const json = await res.clone().json();
@@ -964,7 +1105,13 @@ export async function handleFusionChat({ body, models, handleSingleModel, log, c
   }
 
   // 4. Judge analyzes + writes one final answer (streams to client if requested).
+  // Degrade gracefully to the first successful panel answer if the judge fails.
   const judgeBody = appendUserTurn(body, buildJudgePrompt(answers));
   log.info("FUSION", `Judging ${answers.length} answers with ${judge}`);
-  return handleSingleModel(judgeBody, judge);
+  const judgeRes = await handleSingleModel(judgeBody, judge);
+  if (judgeRes && !judgeRes.ok) {
+    log.warn("FUSION", `Judge ${judge} failed (${judgeRes.status}) — falling back to direct answer from ${answers[0].model}`);
+    return handleSingleModel(body, answers[0].model);
+  }
+  return judgeRes;
 }

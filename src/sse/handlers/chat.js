@@ -21,10 +21,10 @@ import { getTransform as getPxpipeTransform } from "@/lib/pxpipe/loader.js";
 import { appendPxpipeEvent } from "@/lib/pxpipe/events.js";
 import { errorResponse, unavailableResponse, markTransportFault } from "open-sse/utils/error.js";
 import { upstreamResponseHeaders } from "open-sse/utils/upstreamHeaders.js";
-import { handleComboChat, handleFusionChat, detectRequiredCapabilities } from "open-sse/services/combo.js";
-import { runRouterDecision } from "./comboRouter.js";
+import { handleComboChat, detectRequiredCapabilities } from "open-sse/services/combo.js";
+import { dispatchComboChat } from "../services/comboDispatch.js";
 import { maybeCompactChatBody } from "../services/autoCompact.js";
-import { augmentModelsWithCapacityAdapter, withCapacityAdapterStripping, getActiveAdapterStrategy, getCapabilityFallbackModels } from "open-sse/services/capacityAdapter.js";
+import { augmentModelsWithCapacityAdapter, withCapacityAdapterStripping, getActiveAdapterStrategy } from "open-sse/services/capacityAdapter.js";
 import { handleBypassRequest } from "open-sse/utils/bypassHandler.js";
 import { HTTP_STATUS } from "open-sse/config/runtimeConfig.js";
 import { detectFormatByEndpoint } from "open-sse/translator/formats.js";
@@ -181,107 +181,18 @@ async function handleChatRequest(request, clientRawRequestInput = null) {
   // Check if model is a combo (has multiple models with fallback)
   const comboModels = await getComboModels(modelStr);
   if (comboModels) {
-    // Check for combo-specific strategy first, fallback to global
-    const comboStrategies = settings.comboStrategies || {};
-    const comboSpecificStrategy = comboStrategies[modelStr]?.fallbackStrategy;
-    const comboStrategy = comboSpecificStrategy || settings.comboStrategy || "fallback";
-    const augmentedModels = augmentModelsWithCapacityAdapter(comboModels, requiredCapabilities, settings);
-    const adapterAdded = augmentedModels.filter((m) => !comboModels.includes(m));
-    // Capacity-adapter pool models that can serve the request's capabilities.
-    // They join the combo as LAST-RESORT seats (before the first member that
-    // cannot read the media): the combo's own capable member keeps its seat, but
-    // a failing capable member no longer degrades the request into a
-    // media-stripped one (issue #215).
-    const capabilityFallbacks = getCapabilityFallbackModels(requiredCapabilities, settings);
-    const adapterModels = [...new Set([...adapterAdded, ...capabilityFallbacks])];
-
-    if (comboStrategy === "fusion") {
-      log.info("CHAT", `Combo "${modelStr}" with ${comboModels.length} models (strategy: fusion)`);
-      return handleFusionChat({
-        body,
-        models: comboModels,
-        handleSingleModel: (b, m, isPanel) => {
-          let cleanRawReq = clientRawRequest;
-          if (isPanel && clientRawRequest) {
-            const { tools, tool_choice, ...cleanBody } = clientRawRequest.body || {};
-            cleanRawReq = { ...clientRawRequest, body: cleanBody };
-          }
-          return handleSingleModelChat(b, m, cleanRawReq, request, apiKey, { routingIdentity: isPanel ? null : routingIdentity, comboLegLabel: m });
-        },
-        log,
-        comboName: modelStr,
-        judgeModel: comboStrategies[modelStr]?.judgeModel,
-        tuning: comboStrategies[modelStr]?.fusionTuning,
-      });
-    }
-
-    const comboStickyLimit = settings.comboStickyRoundRobinLimit;
-    // Time-window sticky (per-combo override wins): within the idle window the
-    // same member keeps answering — group assistants (Hermes/openclaw) interleave
-    // requests, so per-request rotation switched members mid-conversation.
-    const comboStickyWindowMinutes = comboStrategies[modelStr]?.stickyWindowMinutes ?? settings.comboStickyWindowMinutes;
-    const retryOnEmpty = comboStrategies[modelStr]?.retryOnEmpty ?? settings.comboRetryOnEmpty ?? false;
-    const retryOnEmptyLimit = comboStrategies[modelStr]?.retryOnEmptyLimit ?? settings.comboRetryOnEmptyLimit;
-
-    // Router strategy (issue #73): a System One decision model picks WHICH
-    // member answers, then that member runs the normal combo pipeline. A
-    // failed / off-catalog / timed-out decision degrades to the untouched
-    // fallback order — the advisory call never takes availability down.
-    if (comboStrategy === "router") {
-      const routerModel = comboStrategies[modelStr]?.routerModel;
-      const picked = await runRouterDecision({
-        routerModel,
-        body,
-        candidates: augmentedModels,
-        apiKey,
-        endpoint: request?.url ? new URL(request.url).pathname : "/v1/chat/completions",
-      });
-      if (picked) {
-        log.info("CHAT", `Combo "${modelStr}" router → ${picked}`);
-        // Chosen member first, everything else keeps the original order so a
-        // member failure still falls through the rest of the combo.
-        const ordered = [picked, ...augmentedModels.filter((m) => m !== picked)];
-        return handleComboChat({
-          body,
-          models: ordered,
-          handleSingleModel: withCapacityAdapterStripping(
-            (b, m, seat) => handleSingleModelChat(b, m, clientRawRequest, request, apiKey, { comboSeat: true, comboLastSeat: seat?.lastSeat === true, routingIdentity, comboLegLabel: m }),
-            adapterModels
-          ),
-          log,
-          comboName: modelStr,
-          // Rotation is meaningless for a decision-pinned pick; the fallback
-          // loop + auto-switch stay active below it.
-          comboStrategy: "fallback",
-          routingIdentity,
-          comboStickyLimit,
-          comboStickyWindowMinutes,
-          retryOnEmpty,
-          retryOnEmptyLimit,
-          capabilityFallbacks,
-        });
-      }
-      log.info("CHAT", `Combo "${modelStr}" router degraded → fallback order`);
-      // fall through to the normal handleComboChat below
-    }
-
-    log.info("CHAT", `Combo "${modelStr}" with ${augmentedModels.length} models (strategy: ${comboStrategy}, sticky: ${comboStickyLimit}, window: ${comboStickyWindowMinutes}m)`);
-    return handleComboChat({
-      body,
-      models: augmentedModels,
-      handleSingleModel: withCapacityAdapterStripping(
-        (b, m, seat) => handleSingleModelChat(b, m, clientRawRequest, request, apiKey, { comboSeat: true, comboLastSeat: seat?.lastSeat === true, routingIdentity, comboLegLabel: m }),
-        adapterModels
-      ),
-      log,
+    return dispatchComboChat({
       comboName: modelStr,
-      comboStrategy,
+      body,
+      fallbackModels: comboModels,
+      settings,
+      clientRawRequest,
+      request,
+      apiKey,
       routingIdentity,
-      comboStickyLimit,
-      comboStickyWindowMinutes,
-      retryOnEmpty,
-      retryOnEmptyLimit,
-      capabilityFallbacks
+      log,
+      handleSingleModelChat: (b, m, rawReq, req, key, opts) =>
+        handleSingleModelChat(b, m, rawReq, req, key, { ...opts, comboLegLabel: m }),
     });
   }
 
@@ -323,66 +234,29 @@ async function handleChatRequest(request, clientRawRequestInput = null) {
  * `requestedModel` 是客户端要求的原始模型 id（可能带 [1m] 标记），与解析后的
  * 基础 id 分开传递：账号 enabledModels 勾选过滤按它判断（codex [1m]）。
  */
-async function handleSingleModelChat(body, modelStr, clientRawRequest = null, request = null, apiKey = null, { inferFallback = true, requestedModel = null, comboSeat = false, comboLastSeat = false, routingIdentity = null, comboLegLabel = null } = {}) {
+async function handleSingleModelChat(body, modelStr, clientRawRequest = null, request = null, apiKey = null, { inferFallback = true, requestedModel = null, comboSeat = false, comboLastSeat = false, routingIdentity = null, comboLegLabel = null, comboVisited = null, comboDepth = 0 } = {}) {
   const modelInfo = await getModelInfo(modelStr, { inferFallback });
 
-  // If provider is null, this might be a combo name - check and handle
+  // If provider is null, this might be a combo name - route through the SAME
+  // unified dispatcher (fixes nested router drop & adds cycle/depth protection).
   if (!modelInfo.provider) {
     const comboModels = await getComboModels(modelStr);
     if (comboModels) {
       const chatSettings = await getSettings();
-      // Check for combo-specific strategy first, fallback to global
-      const comboStrategies = chatSettings.comboStrategies || {};
-      const comboSpecificStrategy = comboStrategies[modelStr]?.fallbackStrategy;
-      const comboStrategy = comboSpecificStrategy || chatSettings.comboStrategy || "fallback";
-      const requiredCapabilities = detectRequiredCapabilities(body);
-      const augmentedModels = augmentModelsWithCapacityAdapter(comboModels, requiredCapabilities, chatSettings);
-      const adapterAdded = augmentedModels.filter((m) => !comboModels.includes(m));
-      // Last-resort capable seats from the capacity-adapter pool (issue #215).
-      const capabilityFallbacks = getCapabilityFallbackModels(requiredCapabilities, chatSettings);
-      const adapterModels = [...new Set([...adapterAdded, ...capabilityFallbacks])];
-
-      if (comboStrategy === "fusion") {
-        log.info("CHAT", `Combo "${modelStr}" with ${comboModels.length} models (strategy: fusion)`);
-        return handleFusionChat({
-          body,
-          models: comboModels,
-          handleSingleModel: (b, m, isPanel) => {
-            let cleanRawReq = clientRawRequest;
-            if (isPanel && clientRawRequest) {
-              const { tools, tool_choice, ...cleanBody } = clientRawRequest.body || {};
-              cleanRawReq = { ...clientRawRequest, body: cleanBody };
-            }
-            return handleSingleModelChat(b, m, cleanRawReq, request, apiKey, { routingIdentity: isPanel ? null : routingIdentity, comboLegLabel: m });
-          },
-          log,
-          comboName: modelStr,
-          judgeModel: comboStrategies[modelStr]?.judgeModel,
-          tuning: comboStrategies[modelStr]?.fusionTuning,
-        });
-      }
-
-      const comboStickyLimit = chatSettings.comboStickyRoundRobinLimit;
-      const comboStickyWindowMinutes = comboStrategies[modelStr]?.stickyWindowMinutes ?? chatSettings.comboStickyWindowMinutes;
-      const retryOnEmpty = comboStrategies[modelStr]?.retryOnEmpty ?? chatSettings.comboRetryOnEmpty ?? false;
-      const retryOnEmptyLimit = comboStrategies[modelStr]?.retryOnEmptyLimit ?? chatSettings.comboRetryOnEmptyLimit;
-      log.info("CHAT", `Combo "${modelStr}" with ${augmentedModels.length} models (strategy: ${comboStrategy}, sticky: ${comboStickyLimit}, window: ${comboStickyWindowMinutes}m)`);
-      return handleComboChat({
-        body,
-        models: augmentedModels,
-        handleSingleModel: withCapacityAdapterStripping(
-          (b, m, seat) => handleSingleModelChat(b, m, clientRawRequest, request, apiKey, { comboSeat: true, comboLastSeat: seat?.lastSeat === true, routingIdentity, comboLegLabel: m }),
-          adapterModels
-        ),
-        log,
+      return dispatchComboChat({
         comboName: modelStr,
-        comboStrategy,
+        body,
+        fallbackModels: comboModels,
+        settings: chatSettings,
+        clientRawRequest,
+        request,
+        apiKey,
         routingIdentity,
-        comboStickyLimit,
-        comboStickyWindowMinutes,
-        retryOnEmpty,
-        retryOnEmptyLimit,
-        capabilityFallbacks
+        log,
+        handleSingleModelChat: (b, m, rawReq, req, key, opts) =>
+          handleSingleModelChat(b, m, rawReq, req, key, { ...opts, comboLegLabel: m }),
+        comboVisited,
+        comboDepth,
       });
     }
     log.warn("CHAT", "Unknown model", { model: modelStr });
