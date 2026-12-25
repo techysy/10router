@@ -102,6 +102,27 @@ describe("open-sse errorRouter.evaluateRoutingError", () => {
     // 清理状态。
     clearProviderRateLimit("loomy");
   });
+
+  it("excludeAll 不按 avoid TTL 计算：规则创建超过 24h 仍是永久排除", () => {
+    // 清理历史冷却状态。
+    clearProviderRateLimit("numes");
+    const nowMs = Date.parse("2026-12-25T10:00:00.000Z");
+    const runtime = {
+      enabled: true,
+      // 规则创建于 24 天前；旧实现会把剩余时长夹到 1s。
+      rules: [{ ruleId: "r-exclude-all", provider: "numes", category: "manual_exclude", action: "excludeAll", namespace: "user", source: "user", createdAt: "2026-12-01T00:00:00.000Z" }],
+      cooldownConfigs: {},
+      onResult: vi.fn(),
+    };
+    const result = engineEvaluate({ provider: "numes", model: "numes/a", status: 404, rawText: "No endpoints found that support image input", nowMs }, runtime);
+    expect(result.matched).toBe(true);
+    expect(result.decision.action).toBe("excludeAll");
+    // 永久排除不写冷却；同请求阻断由 combo 的 ruleBlockedProviders 负责。
+    expect(result.decision.cooldownMs).toBe(0);
+    expect(result.cooldown).toBeFalsy();
+    // 清理状态。
+    clearProviderRateLimit("numes");
+  });
 });
 
 describe("combo.js 请求路径规则引擎接线", () => {

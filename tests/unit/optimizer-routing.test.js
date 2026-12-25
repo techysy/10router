@@ -2,6 +2,7 @@
 import { describe, expect, it } from "vitest";
 import { applyOptimizerPolicy } from "open-sse/services/optimizerPolicy.js";
 import { getOptimizerRequestCapability } from "@/lib/optimizer/requestCapability.js";
+import { mergeUserPolicyRules } from "@/sse/services/optimizerRuntime.js";
 
 // 构造固定时间的暂停动作。
 function pause(model, expiresAt, status = "active") {
@@ -19,6 +20,32 @@ describe("optimizer request capability", () => {
     expect(getOptimizerRequestCapability(new Set(["audioInput"]), {})).toBe("audioInput");
     expect(getOptimizerRequestCapability(new Set(["videoInput"]), {})).toBe("videoInput");
     expect(getOptimizerRequestCapability(new Set(["pdf"]), {})).toBe("pdf");
+  });
+});
+
+// 用户 exclude/excludeAll 规则必须进入请求前策略；auto/avoid 仍由错误路径匹配。
+describe("mergeUserPolicyRules", () => {
+  it("并入用户排除规则，过滤 auto/avoid 并按 provider+action 去重", () => {
+    const merged = mergeUserPolicyRules(
+      [{ provider: "crowllm", action: "excludeAll", name: "panel" }],
+      [
+        { id: "1", namespace: "user", provider: "numes", action: "excludeAll", enabled: 1, ruleKey: "user|numes" },
+        { id: "2", namespace: "user", provider: "gemini", action: "exclude", enabled: 1 },
+        { id: "3", namespace: "user", provider: "lobsterai", action: "avoid", enabled: 1 },
+        { id: "4", namespace: "auto", provider: "modelscope", action: "excludeAll", enabled: 1 },
+        { id: "5", namespace: "user", provider: "crowllm", action: "excludeAll", enabled: 1 },
+      ],
+    );
+    expect(merged.map((rule) => `${rule.provider}|${rule.action}`)).toEqual([
+      "crowllm|excludeAll",
+      "numes|excludeAll",
+      "gemini|exclude",
+    ]);
+  });
+
+  it("没有用户规则时保持 settings.rules 原样", () => {
+    const rules = [{ provider: "p", action: "exclude" }];
+    expect(mergeUserPolicyRules(rules, [])).toEqual(rules);
   });
 });
 

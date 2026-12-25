@@ -63,6 +63,36 @@ export function resolveFirstByteBudget(autoOptimizer = null) {
   };
 }
 
+// 请求体越大，上游排队/序列化耗时越长；固定 12s 会把“慢但可用”的供应商误判为排队。
+// 每 100KB 追加 1s，最多追加 30s；首选与降级尝试同步放大，且降级预算不超过首选预算。
+export const FIRST_BYTE_SIZE_STEP_BYTES = 100_000;
+export const FIRST_BYTE_SIZE_STEP_MS = 1000;
+export const FIRST_BYTE_SIZE_MAX_EXTRA_MS = 30_000;
+
+// 按请求体字节数放大首字节预算；非法/空 body 保持原预算。
+export function scaleFirstByteBudgetForBody(budget, bodyBytes) {
+  // 非对象预算按默认值兜底，避免调用方传空。
+  const base = budget && typeof budget === "object" ? budget : resolveFirstByteBudget();
+  // 非有限/负数按 0 处理。
+  const bytes = Number.isFinite(Number(bodyBytes)) ? Math.max(0, Number(bodyBytes)) : 0;
+  // 按 100KB 阶梯计算追加时长。
+  const extraMs = Math.min(
+    FIRST_BYTE_SIZE_MAX_EXTRA_MS,
+    Math.floor(bytes / FIRST_BYTE_SIZE_STEP_BYTES) * FIRST_BYTE_SIZE_STEP_MS,
+  );
+  // 没有额外时长时原样返回，避免无谓对象分配。
+  if (extraMs <= 0) return base;
+  // 首选预算先夹取到上限。
+  const timeoutMs = Math.min(MAX_FIRST_BYTE_TIMEOUT_MS, (Number(base.timeoutMs) || DEFAULT_FIRST_BYTE_TIMEOUT_MS) + extraMs);
+  // 降级预算同样放大，但不得超过首选预算。
+  const retryTimeoutMs = Math.min(
+    timeoutMs,
+    (Number(base.retryTimeoutMs) || DEFAULT_FIRST_BYTE_RETRY_TIMEOUT_MS) + extraMs,
+  );
+  // 返回放大后的预算，其余字段保持不变。
+  return { ...base, timeoutMs, retryTimeoutMs };
+}
+
 // 决策阶段已经消耗的耗时应从本次首字节预算中扣除，避免“决策慢 + 首字节等满”叠加。
 export const MIN_FIRST_BYTE_BUDGET_AFTER_DECISION_MS = 1000;
 
@@ -189,6 +219,12 @@ export async function waitForFirstByte(task, options = {}) {
     const outcome = await Promise.race([settled, timeoutPromise]);
     // 超时：返回等待时长与预算，由调用方中止该次尝试。
     if (outcome === timeoutMarker) {
+      // 通知调用方中止底层上游请求，避免超时后仍继续消耗连接与配额。
+      try {
+        options.onTimeout?.();
+      } catch {
+        // 中止回调失败不应改变超时结果。
+      }
       return { timedOut: true, waitedMs: Date.now() - startedAt, timeoutMs };
     }
     // 任务失败：把原始异常抛回调用方，保持既有错误处理路径。

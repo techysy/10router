@@ -8,7 +8,7 @@ import { isTransportFault } from "../utils/error.js";
 import { isTransportCooling, recordTransportFailure, recordTransportSuccess, transportCoolingRemainingMs, resetComboBreaker, resetAllBreakers, _breakState } from "./comboTransportBreaker.js";
 import { recordModelRateLimit, recordModelRateLimitSuccess, inspectModelRateLimits, buildRateLimitCoolingResponse, buildRateHeadroomResponse, normalizeRateLimitProvider, acquireProbe, onProbeSuccess, onProbeFailure, releaseProbeLease } from "./modelRateLimitCooldown.js";
 import { evaluateRoutingError, computeCooldownMs, getDefaultCooldownConfig, scopeKindForCategory } from "./errorRouter.js";
-import { extractModelFromError, autoClassifyError } from "./errorSignature.js";
+import { extractModelFromError, autoClassifyError, isCapabilityMismatchError } from "./errorSignature.js";
 import { record as recordPrefilter, finishTrace, updateLastAttempt } from "./prefilterTrace.js";
 import { getCapabilitiesForModel } from "../providers/capabilities.js";
 import { extractTextContent } from "../translator/formats/gemini.js";
@@ -1099,7 +1099,11 @@ export async function handleComboChat({ body, models, handleSingleModel, log, co
   // router 直选、cache_miss 的 ordered fallback、auto-switch 与 transport breaker 都会在之后重排。
   // 这条日志与紧接的 `Trying model 1/N` 必然一致，便于把“摘要说先试谁”和“实际先试谁”对齐。
   // 用 COMBO 标签而不是 PREFILTER：保持“每次请求只打一条 PREFILTER 摘要”的既有契约。
-  if (traceId) log.info("COMBO", `req=${traceId} first_try=${rotatedModels[0] || ""}`);
+  if (traceId) {
+    log.info("COMBO", `req=${traceId} first_try=${rotatedModels[0] || ""}`);
+    // 把真实第一尝试写回 trace，摘要可区分“L2 首选”和“轮换/能力排序后的实际首选”。
+    recordPrefilter(traceId, { firstTry: rotatedModels[0] || null });
+  }
 
   // 处理 HTTP 200 响应中的业务错误正文/流内错误帧：改写尝试状态、走规则引擎冷却并阻断同供应商。
   const handleInlineBusinessError = ({ modelStr, rawStatus, body, errorText }) => {
@@ -1483,12 +1487,16 @@ export async function handleComboChat({ body, models, handleSingleModel, log, co
       }
 
       // Check if should fallback to next model
-      const { shouldFallback, cooldownMs, switchMember } = checkFallbackError(
-        result.status,
-        errorText,
-        0,
-        resolveProviderAlias(providerPrefix(modelStr)),
-      );
+      // 能力不匹配（纯文本模型收到图片/PDF 等）：只切换成员，不按 404 走账号级 fallback。
+      const capabilityMismatch = isCapabilityMismatchError(result.status, errorText);
+      const { shouldFallback, cooldownMs, switchMember } = capabilityMismatch
+        ? { shouldFallback: false, cooldownMs: 0, switchMember: true }
+        : checkFallbackError(
+          result.status,
+          errorText,
+          0,
+          resolveProviderAlias(providerPrefix(modelStr)),
+        );
 
       // shouldFallback:false is the ACCOUNT layer's verdict (no cooldown, don't
       // walk accounts). switchMember carves out volume/context overflow (issue

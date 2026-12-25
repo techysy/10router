@@ -103,8 +103,8 @@ describe("account lock aggregation", () => {
   });
 });
 
-describe("account lock annotation", () => {
-  it("全锁时输出只读标注，且候选数量与首选顺序不变", async () => {
+describe("account lock exclusion", () => {
+  it("全锁供应商从候选与首选剔除，同时保留账号锁标注", async () => {
     const lines = [];
     vi.spyOn(console, "log").mockImplementation((line) => lines.push(String(line)));
     const accountLocks = await readAccountLocks(MODELS, { connections: FULL_LOCK_CONNECTIONS, now: NOW });
@@ -115,12 +115,29 @@ describe("account lock annotation", () => {
       accountLocks,
       nowMs: NOW,
     });
-    // 标注是只读的：候选与首选顺序都不能被账号锁影响。
-    expect(result.models).toEqual(MODELS);
-    expect(result.primary).toEqual(MODELS);
+    // 全锁供应商不再进入候选与首选，未锁的 autoclaw 保留。
+    expect(result.models).toEqual(["autoclaw/m3"]);
+    expect(result.primary).toEqual(["autoclaw/m3"]);
     expect(result.rateLimitAllCooling).toBe(false);
     const summary = lines.find((line) => line.includes("[PREFILTER]") && line.includes("账号锁："));
     expect(summary).toContain("账号锁：quwork（2/2，余额不足，96s 后恢复）");
+  });
+
+  it("全部候选都被账号锁时 fail-open 保留原列表，避免误报无可用模型", async () => {
+    const accountLocks = await readAccountLocks(["quwork/m1", "quwork/m2"], {
+      connections: FULL_LOCK_CONNECTIONS,
+      now: NOW,
+    });
+    const result = optimizeCandidates(["quwork/m1", "quwork/m2"], {
+      settings: SETTINGS,
+      comboName: "main",
+      kind: "combo",
+      accountLocks,
+      nowMs: NOW,
+    });
+    expect(result.models).toEqual(["quwork/m1", "quwork/m2"]);
+    expect(result.primary).toEqual(["quwork/m1", "quwork/m2"]);
+    expect(result.rateLimitAllCooling).toBe(false);
   });
 
   it("没有全锁供应商时不额外输出 PREFILTER 行", () => {

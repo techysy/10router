@@ -10,6 +10,7 @@
 // rules still win when the body carries rate-limit / quota / capacity wording.
 import { describe, expect, it } from "vitest";
 import { checkFallbackError } from "../../open-sse/services/accountFallback.js";
+import { isCapabilityMismatchError } from "../../open-sse/services/errorSignature.js";
 
 describe("checkFallbackError — request-scoped vs account-scoped failures", () => {
   it("does not cool the account down for a 400 caused by the request", () => {
@@ -47,6 +48,15 @@ describe("checkFallbackError — request-scoped vs account-scoped failures", () 
 
     expect(result.shouldFallback).toBe(true);
     expect(result.cooldownMs).toBeGreaterThan(0);
+  });
+
+  it("classifies a capability-mismatch 404 as a member switch, not an account lock", () => {
+    // numes 实测：请求带图，纯文本端点回 404 "No endpoints found that support image input"。
+    // auth.js / combo.js 在调用 checkFallbackError 前先命中这个 helper，只切成员、不锁账号。
+    expect(isCapabilityMismatchError(404, "[404]: No endpoints found that support image input")).toBe(true);
+    // 普通 404（模型不存在/路径错误）仍然按账号级处理。
+    expect(isCapabilityMismatchError(404, "Not found")).toBe(false);
+    expect(checkFallbackError(404, "Not found").shouldFallback).toBe(true);
   });
 
   it("always returns the channelScope field callers rely on", () => {

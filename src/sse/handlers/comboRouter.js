@@ -226,7 +226,8 @@ function refreshDecisionCacheInBackground(opts) {
   // 标记该 key 开始刷新。
   refreshingCacheKeys.add(key);
   // 走带闸门的决策调用，成功且 picked 有效时写缓存。
-  runRouterDecisionGate(opts)
+  // 后台刷新用独立标签，避免与当前请求的 router 日志混排后无法区分“谁在决策”。
+  runRouterDecisionGate({ ...opts, logTag: "ROUTER" })
     .then((result) => {
       // 决策有效时写入缓存。
       if (result?.picked) decisionCache.set(key, { picked: result.picked, at: Date.now() });

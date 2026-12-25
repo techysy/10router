@@ -25,6 +25,9 @@ export const CATEGORY_COOLDOWN_DEFAULTS = Object.freeze({
   model_missing: Object.freeze({ baseSeconds: 21600, retryAfterMaxSeconds: 86400, maxSeconds: 86400, backoffMultiplier: 2 }),
   // 模型被上游暂停/下线：配置态但有界，10 分钟起、封顶 1 小时即可重探。
   model_unavailable: Object.freeze({ baseSeconds: 600, retryAfterMaxSeconds: 3600, maxSeconds: 3600, backoffMultiplier: 2 }),
+  // 请求体超过供应商上限（413 / payload too large）：请求大小问题，不是模型故障；
+  // 只做模型级短冷却，避免同一大请求反复撞同一供应商，封顶 5 分钟。
+  payload_too_large: Object.freeze({ baseSeconds: 60, retryAfterMaxSeconds: 300, maxSeconds: 300, backoffMultiplier: 2 }),
   // 上游明确“该模型没有可用供应商”：与上同类，模型级有界避让，绝不按额度长冷却。
   unsupported_model: Object.freeze({ baseSeconds: 900, retryAfterMaxSeconds: 3600, maxSeconds: 3600, backoffMultiplier: 2 }),
   // 瞬时 404：网关/路径临时不可达，短冷却。
@@ -102,13 +105,13 @@ const BLOCKING_ACTIONS = new Set(["cooldown", "avoid", "exclude", "excludeAll", 
 
 // 自动分类器识别出的错误类别：命中通用规则时允许覆盖其类别以获得正确冷却时长。
 // 加入 queue/404 分类，避免历史长冷却规则把排队限流或瞬时 404 压成长时间剔除。
-const AUTO_OVERRIDE_CATEGORIES = new Set(["account_disabled", "quota_exhausted", "no_credentials", "queue", "model_missing", "model_unavailable", "unsupported_model", "transient_not_found", "burst_rate_limit", "channel_risk"]);
+const AUTO_OVERRIDE_CATEGORIES = new Set(["account_disabled", "quota_exhausted", "no_credentials", "queue", "model_missing", "model_unavailable", "unsupported_model", "transient_not_found", "burst_rate_limit", "channel_risk", "payload_too_large"]);
 
 // 400 请求级错误允许保持冷却的持久化类别：只保留模型配置类与渠道级风控，额度/账号类一律只观察。
 const PERSISTENT_400_CATEGORIES = new Set(["model_missing", "model_unavailable", "unsupported_model", "channel_risk"]);
 
 // 模型级错误类别：作用域固定到单个模型，绝不因 400/404 点名错误锁住同供应商其他模型。
-const MODEL_SCOPED_CATEGORIES = new Set(["model_missing", "model_unavailable", "unsupported_model"]);
+const MODEL_SCOPED_CATEGORIES = new Set(["model_missing", "model_unavailable", "unsupported_model", "payload_too_large"]);
 // 整组作用域类别：即使错误文案点名了某个模型，也必须锁住该供应商的所有模型。
 // - channel_risk：渠道级风控，换账号/换模型都无效；
 // - quota_exhausted：免费额度/余额是账号级共享资源，兄弟模型会同样撞额度。
@@ -143,6 +146,9 @@ function resolveCooldownConfig(runtime, rule, normalized, category) {
 
 // 计算 avoid/exclude/pause 类规则的剩余冷却时长：按规则 TTL 计算，缺省 24h，封顶 maxTtl 与 24h。
 function computeRuleBlockMs(rule, nowMs) {
+  // exclude/excludeAll 是“规则启用即永久排除”，不参与 avoid 的 TTL 计算。
+  // 若套用 avoid 的 24h 上限，规则创建超过 24h 后会被夹到 1s，用户排除形同虚设。
+  if (rule?.action === "exclude" || rule?.action === "excludeAll") return 0;
   // 规则激活时间。
   const activatedMs = Date.parse(rule?.activatedAt || rule?.createdAt || "");
   // 规则创建时间，用于 maxTtl 绝对上限。
