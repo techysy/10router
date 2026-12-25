@@ -4,6 +4,8 @@
 
 ## Unreleased（随下一版本发布）
 
+- **修复 `zcode-cn/glm-5.4` 返回 `HTTP 405 [3012] Unsupported client`（2026-12-25）**：经对照 ZCode `4.2.1` 官方客户端 `model-io` 记录与 NAS 二分实测，确认 `zcode.z.ai/api/v1/zcode-plan/anthropic/v1/messages` 对 `glm-5.4` 实施双重客户端硬校验（`User-Agent` 版本号需 `>= 4.1.0` 且 `system[0..1]` 需精确匹配新版 ZCode `4.2.1` 双段通用提示词前缀，缺其一均回 `405 [3012]`，旧版 `<= 4.0.99` 回 `200` 空信封软拒）。新增 `open-sse/shared/zcode/systemPrefix.js`，将 `zcode-cn` 的 `User-Agent` 升至 `ZCode/4.2.1`（仍不发 `X-ZCode-App-Version`），并在 `DefaultExecutor.transformRequest` 中仅对 `zcode-cn` 幂等前置双段 `system` 前缀（保留调用方原 `system` 在其后）；同步更新 `providers-baseline.json`、`golden-url-header` 快照与单测。NAS 实测 `glm-5.4` 流式/非流式均返回 `200` 正常出字，`glm-5.3-flash` 正常通过校验。
+
 - **活动奖励开关精简为极简模式，并统一「ZCode 活动奖励」口径（2026-12-25）**：
   - **独立活动开关极简模式（`ExperimentalClient.js`）**：移除 `StandaloneCampaignPanel` 中的进度条、`3 / 5` / `失败 2` / `最近执行` 统计条、冗余只读 `自动开` / `自动关` 徽章以及折叠账号明细列表（含误导性 `今日已签` 徽章），仅保留图标、标题、`活动奖励` 微徽章、一行说明、手动「领取」按钮（走 `/api/checkin/run`，带 loading 防连点与 6 秒自动消散/可关闭的一次性结果提示）及原生 `Toggle` 开关，全程维持暖色 UI 语言；`/api/checkin/status` 接口字段保持完全兼容。
   - **统一「ZCode 活动奖励」不区分 CN，覆盖国际线 `glm`**：将实验性页文案、词典（`zh-CN.json` / `zh-TW.json`）与 `CHECKIN_ITEMS` 标签由 `ZCode CN 活动奖励` 统一改为 `ZCode 活动奖励`（`ZCode campaign reward`，保留底层 `zcode-cn` / `glm` provider ID 与 `zcodeCampaignClaim` / `zcode-cn-campaign` 键名兼容）。`zcodeCampaignClaim.js` 新增 `resolveZcodeCampaignToken` 同步纳入带有效 `providerSpecificData.zcodeJwtToken` 的国际线 `glm` 连接（显式使用 `zcodeJwtToken` 而非 coding-plan API key `accessToken` 请求共享的 `zcode.z.ai` 域名，继续排除无 token 的 `glm`、`zcode-free` 与 `external` 连接）；`checkinStatus.js` 的 `coolingExtra` 同步过滤普通无 `zcodeJwtToken` 的 `glm` 连接。

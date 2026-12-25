@@ -2592,14 +2592,14 @@ exports[`GOLDEN buildHeaders (default executor providers) > zcode-cn → headers
     "Anthropic-Version": "2023-06-01",
     "Authorization": "Bearer <TOK>",
     "Content-Type": "application/json",
-    "User-Agent": "ZCode/unknown",
+    "User-Agent": "ZCode/4.2.1",
   },
   "nonStream": {
     "Anthropic-Beta": "claude-code-20250219,interleaved-thinking-2025-05-14",
     "Anthropic-Version": "2023-06-01",
     "Authorization": "Bearer <TOK>",
     "Content-Type": "application/json",
-    "User-Agent": "ZCode/unknown",
+    "User-Agent": "ZCode/4.2.1",
   },
   "oauth": {
     "Accept": "text/event-stream",
@@ -2607,7 +2607,7 @@ exports[`GOLDEN buildHeaders (default executor providers) > zcode-cn → headers
     "Anthropic-Version": "2023-06-01",
     "Authorization": "Bearer <TOK>",
     "Content-Type": "application/json",
-    "User-Agent": "ZCode/unknown",
+    "User-Agent": "ZCode/4.2.1",
   },
 }
 `;

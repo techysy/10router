@@ -4,6 +4,10 @@ User-facing highlights per release. See [CHANGELOG.md](https://github.com/techys
 
 ## Unreleased (ships with next release)
 
+### 🔧 Fixed
+
+- **Fixed `zcode-cn/glm-5.4` returning `405 [3012] Unsupported client`**: aligned the `zcode-cn` request fingerprint with ZCode `4.2.1` (`User-Agent: ZCode/4.2.1` plus an idempotent official two-block system prompt prefix while preserving caller-supplied `system` blocks after it) so `GLM-5.4` passes the upstream `zcode-plan` gate.
+
 ### ✨ New
 
 - **ZCode CN campaign auto-claim & pending package display (#240)**: added a standalone "ZCode CN auto campaign claim" switch on the Experimental page that discovers active campaigns and attempts no-CAPTCHA direct claims (marking `need_captcha` when verification is required); Quota Tracker now shows pending-activation campaign packages alongside their arrival time (e.g. `ZCODE WEEKEND BUILD · 23:00`).

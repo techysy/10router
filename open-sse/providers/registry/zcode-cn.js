@@ -8,12 +8,15 @@
 // （比 glm 国际线还少一步换 key 链）。2026-11-29 真实登录实测闭环（T-209）。
 //
 // 补全直连 POST /api/v1/zcode-plan/anthropic/v1/messages（Anthropic 形态，Bearer plan JWT，
-// 零验证码参数——上游 captcha.skip_model_request:true）。指纹硬墙（2026-11-29 矩阵实测）：
-//   User-Agent 必须含 "ZCode/" 子串（"x ZCode/1.0" 都放行、"ZCodeX/1.0" 硬拒），
-//   缺 UA / curl UA / undici 默认 UA → 405 {"code":3012,"msg":"This client is not supported..."}。
-//   版本头（X-ZCode-App-Version 等）带不带都 200——不发最稳（T-209 口径：带三段版本号
-//   曾实测 405/3012 硬拒，上游门是动态的，只保底不发）。
+// 零验证码参数——上游 captcha.skip_model_request:true）。指纹硬墙：
+//   - 2026-11-29：UA 必须含 "ZCode/" 子串，否则 405/3012。
+//   - 2026-12-25 实证（GLM-5.4 生效后）：zcode-plan 对 GLM-5.4 启用双重硬校验：
+//     1) User-Agent 版本号 >= 4.1.0（ZCode/unknown → 405/3012；<=4.0.99 → 200 空信封软拒）；
+//        仅传 User-Agent 即可过校验，无需 X-ZCode-App-Version。
+//     2) system[0..1] 必须精确匹配新版 ZCode 4.2.1 双段提示词前缀（由 DefaultExecutor 幂等注入，
+//        详见 open-sse/shared/zcode/systemPrefix.js）；用户原 system 保留在后仍生效。
 import { CLAUDE_API_HEADERS } from "../shared.js";
+import { ZCODE_USER_AGENT } from "../../shared/zcode/systemPrefix.js";
 
 export default {
   id: "zcode-cn",
@@ -40,7 +43,7 @@ export default {
   transport: {
     baseUrl: "https://zcode.z.ai/api/v1/zcode-plan/anthropic/v1/messages",
     format: "claude",
-    headers: { ...CLAUDE_API_HEADERS, "User-Agent": "ZCode/unknown" },
+    headers: { ...CLAUDE_API_HEADERS, "User-Agent": ZCODE_USER_AGENT },
     auth: { combined: true, header: "Authorization", scheme: "bearer" },
     usage: {
       url: "https://zcode.z.ai/api/v1/zcode-plan/billing/current",
