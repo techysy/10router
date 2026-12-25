@@ -176,13 +176,16 @@ describe("UI wiring pins (两个 ComboFormModal 都接了 Toggle)", () => {
     expect(src).toContain("disabledModels");
     expect(src).toContain("toggle_off"); // 置灰图标
     expect(src).toContain("line-through"); // 禁用条目视觉
+    expect(src).toContain("sortable"); // 统一后的拖拽排序
   });
 
   it("combos page (draggable variant) renders the toggle and submits disabledModels", () => {
     const src = read("src/app/(dashboard)/dashboard/combos/page.js");
-    expect(src).toContain("onToggleDisabled");
-    expect(src).toContain("disabledModels");
-    expect(src).toContain("toggle_off");
+    expect(src).toContain("ComboFormModal");
+    expect(src).toContain("sortable={true}");
+    expect(src).toContain("comboStrategyPatch");
+    expect(src).toContain("line-through");
+    expect(src).toContain("ComboDiagnoseModal");
   });
 
   it("combos POST route accepts disabledModels (PUT 已自然透传)", () => {

@@ -58,17 +58,37 @@ describe("checkFallbackError — request-scoped vs account-scoped failures", () 
 // layer (no cooldown — the credential is healthy), but the combo loop needs a
 // separate hint that it MAY move on to a member with a larger window instead of
 // ending the whole round. shouldFallback keeps its account-layer meaning.
-describe("checkFallbackError — volume/context overflow & member-incompatible 4xx (issue #187 + 406)", () => {
-  it("tags 406/413/415/422 and incompatible/overflow-worded 4xx with switchMember without cooling the account", () => {
+describe("checkFallbackError — volume/context overflow member-switch hint (issue #187)", () => {
+  it("tags 413 and overflow-worded 4xx with switchMember without cooling the account", () => {
     const cases = [
-      [406, '{"error":{"code":"model_not_supported","message":"Model not supported"}}'],
       [413, "[413]: request entity too large, check bodyParser config"],
-      [415, "unsupported media type"],
-      [422, "unprocessable entity: unsupported parameter"],
       [400, "[11115] prompt is too long: 100001 tokens > 100000 maximum"],
       [400, "input token limit is 1048576"],
       [400, "This model's maximum context length is 1048576 tokens. However, you requested 1186139 tokens"],
       [400, '{"error":{"code":"context_length_exceeded","message":"too long"}}'],
+    ];
+    for (const [status, text] of cases) {
+      const result = checkFallbackError(status, text);
+      expect(result.shouldFallback).toBe(false);
+      expect(result.cooldownMs).toBe(0);
+      expect(result.switchMember).toBe(true);
+      expect(result.accountAction).toBe("none");
+      expect(result.comboAction).toBe("switchMember");
+    }
+  });
+
+  it("413 triggers the hint regardless of the body wording", () => {
+    const result = checkFallbackError(413, "invalid request body");
+    expect(result.shouldFallback).toBe(false);
+    expect(result.switchMember).toBe(true);
+  });
+
+  it("tags 406/415/422 and incompatible-worded 400 with switchMember without cooling the account", () => {
+    const cases = [
+      [406, '{"error":{"code":"model_not_supported","message":"Model not supported"}}'],
+      [406, "invalid request body"],
+      [415, "unsupported media type"],
+      [422, "unprocessable entity: unsupported parameter"],
       [400, "this model does not support this parameter"],
       [400, "不支持该模型"],
     ];
@@ -82,15 +102,7 @@ describe("checkFallbackError — volume/context overflow & member-incompatible 4
     }
   });
 
-  it("406/413/415/422 trigger switchMember regardless of body wording", () => {
-    for (const status of [406, 413, 415, 422]) {
-      const result = checkFallbackError(status, "invalid request body");
-      expect(result.shouldFallback).toBe(false);
-      expect(result.switchMember).toBe(true);
-    }
-  });
-
-  it("does not hint a member switch for overflow/incompatibility-unrelated 400/405/409", () => {
+  it("does not hint a member switch for overflow-unrelated request-scoped 4xx", () => {
     for (const status of [400, 405, 409]) {
       const result = checkFallbackError(status, "invalid request body");
       expect(result.shouldFallback).toBe(false);
