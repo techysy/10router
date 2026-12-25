@@ -37,6 +37,9 @@ export default {
     // GLM-5.4（2026-11-25）：能力走 canonical 行（vision/video/pdf/1M/131072，
     // reasoning effort 可调），CreditDaddy 原样转发 model 字段——上游没放就 402/400，
     // free 线模型面先行，不挡上游上架。
-    { id: "glm-5.4", name: "GLM 5.4" },
+    // 2026-12-25 活动补记（ZCODE WEEKEND BUILD 截图）：GLM-5.4 赠送 1亿 Tokens，
+    // 2026-12-25 23:00 生效至 2026-12-28 09:00（+08:00），Start Plan 通道可用
+    // （⚠️ 未到生效时间，未现网复核）。不设虚假 rateMultiplier: 0。
+    { id: "glm-5.4", name: "GLM 5.4", promoFreeUntil: "2026-12-28T09:00:00+08:00", promoFreeNote: "ZCODE WEEKEND BUILD 1亿 Tokens（2026-12-25 23:00 生效至 2026-12-28 09:00，Start Plan）" },
   ],
 };

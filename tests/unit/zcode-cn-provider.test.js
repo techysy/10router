@@ -63,6 +63,11 @@ describe("zcode-cn registry entry（ZCode 国内线）", () => {
     // glm-5.4：2026-11-30 实测上游 1005（存在、Start Plan 权益外）——订阅档
     // 用户可用，登记不挡调度；glm-5.4-flash 3006（上游不认）不编造。
     expect(models).toEqual(["glm-5.3", "glm-5.4", "glm-5.3-flash"]);
+    // 2026-12-25 ZCODE WEEKEND BUILD 活动窗元数据（不伪造 rateMultiplier: 0）
+    const glm54 = PROVIDER_MODELS["zcode-cn"].find((m) => m.id === "glm-5.4");
+    expect(glm54.promoFreeUntil).toBe("2026-12-28T09:00:00+08:00");
+    expect(glm54.promoFreeNote).toContain("ZCODE WEEKEND BUILD");
+    expect(glm54.rateMultiplier).toBeUndefined();
   });
 
   it("调度归类 PACK_ASSET（逐包 token 池硬到期）", () => {

@@ -34,6 +34,8 @@
 
 - **CodeBuddy 国际版补充 `Kimi-K3.2-Flash` 3 天限免窗口**：`codebuddy-intl` 的 `kimi-k3.2-flash` 保留原价 `0.10x`，新增 `12月23日–12月26日` 限时免费标记（到期自动回落原价）；国内版仍为 `0.10x` 正常计费。
 
+- **ZCode 补记 `GLM-5.4` 周末活动窗口**：`zcode-cn` 与 `zcode-free`（Start Plan 通道）此前已预置 `glm-5.4`（不在连接校验首位），现补记 `ZCODE WEEKEND BUILD` 1亿 Tokens 活动元数据（2026-12-25 23:00 生效至 2026-12-28 09:00，不设置虚假永久 `0x` 倍率；尚未到生效时间，待 23:00 后现网复核）。
+
 - **已禁用的账号连接也会照常自动签到领积分**：「实验性」页的全部 11 项每日签到/领积分（MiniMax Code、Trae CN、AutoClaw 双端、Lingxi、QuWork、LobsterAI、CodeBuddy CN 含补偿领取、CodeBuddy Intl、Meoo、Qoder 双端、商汤小浣熊）现在不再跳过手动禁用（`isActive = false`）的连接——暂时不想让某个号跑推理，照样能每天领积分。禁用状态依然严格拦截推理流量，且 token 刷新与签到回写不会把连接自动重新启用；既有的凭据失效冷却、当天已签去重、失败退避、滑块验证标记等保护均保持不变。
 
 - **更新 CLI 反代指纹版本**：Claude Code 账单头不再写死旧版 `2.1.92`，改为与共享 `CLAUDE_CLI_VERSION`（floor 抬至 `2.1.353`）统一；OpenCode 默认 UA 升至 `opencode/1.19.6`；GitHub Copilot 额度/目录接口里残留的 `0.26.7` 旧头统一对齐至 `0.38.0` / `vscode/1.110.0`；Antigravity IDE 指纹升至 `2.42.0`，CodeBuddy（国际/国内）升至 `2.191.3`。

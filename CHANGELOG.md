@@ -4,6 +4,8 @@
 
 ## Unreleased（随下一版本发布）
 
+- **ZCode 补记 `GLM-5.4` 周末活动元数据（2026-12-25）**：`zcode-cn` 与 `zcode-free` 已预置 `glm-5.4`（均不在 `models[0]` ping 位，能力走 canonical `glm-5.4` 1M/131072 全模态行），现按 `ZCODE WEEKEND BUILD` 截图补充 `promoFreeUntil: "2026-12-28T09:00:00+08:00"` 与 `promoFreeNote`（1亿 Tokens，2026-12-25 23:00 生效至 2026-12-28 09:00，Start Plan 可用）；因 ZCode 为逐包 token 池渠道（无积分倍率体系），不设置虚假 `rateMultiplier: 0`。⚠️ 登记时尚未到 23:00 生效时间，未现网复核实际出字。
+
 - **组合（Combo）全链路修复与 P0/P1/P2 重构（2026-12-25）**：
   - **P0 止血**：`checkFallbackError` 新增 `MEMBER_INCOMPATIBLE_4XX`（`406/413/415/422`）与 `MEMBER_INCOMPATIBLE_RE` 窄口径成员不兼容/超限识别，在保持账号层 `shouldFallback: false, cooldownMs: 0`（不误锁健康号）的前提下输出 `switchMember: true` 与 `comboAction` 枚举，解决 `router` 选中 `autoclaw-cn/zai_auto` 报 406 后整轮中止问题；`combo.js` 修复传 alias 而非 canonical providerId 导致 `rule.provider` 规则失配的隐患；`filterDisabledComboModels` 与 `getComboModels` 联动过滤供应商级全局 `disabledModels`（含 alias 归一）；`AUTOCLAW_FOREIGN_IDENTITY_PHRASES` 增补 `"you are hermes agent"`；`router.js` 支持 Responses API `input` 与 Gemini `contents` 并透传 `requiredCapabilities`；`comboRouter.js` 补齐静默 `return null` 告警、并行解析能力卡并在内部二次防呆过滤禁用候选。
   - **P1 统一架构**：新增 `src/sse/services/comboDispatch.js` 统一收口组合展开、防环/深度上限（`MAX_COMBO_DEPTH = 4`）、禁用过滤、`capacityAdapter` 全局禁用过滤、能力重排、传输熔断分区（死成员不进 router）与策略分派（修复嵌套组合丢弃 `router` 策略）；`fetch`/`imageGeneration`/`search`/`tts` 复用 `resolveSimpleComboConfig`；`compact.js` 同步 `406/413/415/422` 换成员；`handleFusionChat` 接入传输熔断、禁用裁判回退与裁判失败降级；新增 `open-sse/services/combo/validate.js` 校验去重、`disabledModels ⊆ models` 与自引用拦截；`settingsRepo` 与 `/api/settings` 新增原子 `comboStrategyPatch`，并在 `/api/combos/[id]` 改名/删除时自动迁移/清理 `comboStrategies` 与 `comboCardOrder`。

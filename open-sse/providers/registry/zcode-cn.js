@@ -56,8 +56,12 @@ export default {
     // （更高订阅档可用，用户口径「万一有订阅用户呢」）；glm-5.4-flash 回 3006
     // "model not allowed"＝上游不认这个 id，不编造变体。权益外行不挡登记——
     // 官方 CLI 也全量登记。
+    // 2026-12-25 活动补记（ZCODE WEEKEND BUILD 截图）：GLM-5.4 赠送 1亿 Tokens，
+    // 2026-12-25 23:00 生效至 2026-12-28 09:00（+08:00），生效后切 Start Plan 可用。
+    // ⚠️ 登记时未到生效时间，未现网复核 23:00 后的真实出字；zcode-cn 为逐包 token
+    // 池供应商（无积分倍率体系），不设虚假 rateMultiplier: 0，仅以 promoFree* 留档。
     { id: "glm-5.3", name: "GLM 5.3" },
-    { id: "glm-5.4", name: "GLM 5.4" },
+    { id: "glm-5.4", name: "GLM 5.4", promoFreeUntil: "2026-12-28T09:00:00+08:00", promoFreeNote: "ZCODE WEEKEND BUILD 1亿 Tokens（2026-12-25 23:00 生效至 2026-12-28 09:00，Start Plan）" },
     { id: "glm-5.3-flash", name: "GLM 5.3 Flash (Vision)" },
   ],
   features: {
