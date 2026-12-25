@@ -132,6 +132,11 @@ const DEFAULT_SETTINGS = {
   lobsteraiCheckin: false,
   // Daily-done memo for LobsterAI: { [connectionId]: "YYYY-MM-DD" } (UTC+8 day)
   lobsteraiDailyDone: {},
+  // Auto daily check-in for Loomy 2.0 connections (status-gated via
+  // auth/points-summary → daily-check-in).
+  loomyCheckin: false,
+  // Daily-done memo for Loomy: { [connectionId]: "YYYY-MM-DD" } (UTC+8 day)
+  loomyDailyDone: {},
   // Provider-wide channel blocks: { [provider]: { until, lastAt, strikes } }.
   // Set when an upstream answers with a channel-scope error (e.g. CodeBuddy
   // 11128 "unapproved channel"): the failure belongs to the channel, so every

@@ -82,6 +82,10 @@ async function runSingleCheckinItem(itemKey, { force = false } = {}) {
       const { runXiaohuanxiongCheckinTick } = await import("@/sse/services/xiaohuanxiongCheckin.js");
       return runXiaohuanxiongCheckinTick({ skipIfCheckedToday: skip });
     }
+    case "loomy": {
+      const { runLoomyCheckinTick } = await import("@/sse/services/loomyCheckin.js");
+      return runLoomyCheckinTick({ skipIfCheckedToday: skip });
+    }
     default:
       return [];
   }

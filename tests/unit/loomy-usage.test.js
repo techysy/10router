@@ -30,13 +30,37 @@ const codeResponse = (code, desc = "") => ({
 beforeEach(() => proxyAwareFetch.mockReset());
 
 describe("getLoomyUsage — records V1 卡面", () => {
-  it("fetches records with the custom token header on loomyad (never ossptest)", async () => {
-    proxyAwareFetch.mockResolvedValue(okRecords());
+  it("prefers Loomy 2.0 workspace points-summary and does not fabricate used=5000 before check-in", async () => {
+    proxyAwareFetch.mockResolvedValueOnce({
+      ok: true, status: 200,
+      json: async () => ({
+        success: true,
+        data: {
+          permanent: 10500,
+          daily: 0,
+          dailyCheckIn: { status: "available", amount: 5000, businessDate: "2026-12-25" },
+        },
+      }),
+      text: async () => "",
+    });
+    const { getLoomyUsage } = await import("../../open-sse/services/usage/loomy.js");
+    const usage = await getLoomyUsage(SESSION, null);
+    expect(String(proxyAwareFetch.mock.calls[0][0])).toBe("https://loomy.xunfei.cn/api/workspace/auth/points-summary");
+    expect(proxyAwareFetch.mock.calls[0][1].headers["X-Loomy-Client"]).toBe("loomy-desktop/2.0.0");
+    expect(usage.quotas["永久积分"]).toMatchObject({ total: 10500, isCreditBalance: true });
+    expect(usage.quotas["每日赠送积分"]).toBeUndefined();
+    expect(usage.quotas["每日签到"]).toMatchObject({ checkinToday: false, checkinAmount: 5000, detailOnly: true });
+  });
+
+  it("falls back to records with custom token header on loomyad (never ossptest) when workspace returns 404", async () => {
+    proxyAwareFetch
+      .mockResolvedValueOnce({ ok: false, status: 404, json: async () => null, text: async () => "" })
+      .mockResolvedValueOnce(okRecords());
     const { getLoomyUsage } = await import("../../open-sse/services/usage/loomy.js");
     const usage = await getLoomyUsage(SESSION, null);
 
-    expect(proxyAwareFetch).toHaveBeenCalledTimes(1);
-    const [url, init] = proxyAwareFetch.mock.calls[0];
+    expect(proxyAwareFetch).toHaveBeenCalledTimes(2);
+    const [url, init] = proxyAwareFetch.mock.calls[1];
     expect(String(url)).toContain("https://loomyad.xunfei.cn/api/v1/points/records");
     expect(String(url)).not.toContain("ossptest");
     expect(init.headers.token).toBe(SESSION);
@@ -100,15 +124,16 @@ describe("getLoomyUsage — records V1 卡面", () => {
 
   it("100002 → POST first-login → retry records once (client protocol)", async () => {
     proxyAwareFetch
+      .mockResolvedValueOnce({ ok: false, status: 404, json: async () => null, text: async () => "" }) // workspace 404
       .mockResolvedValueOnce(codeResponse("100002", "登录已失效"))                 // records #1
       .mockResolvedValueOnce({ ok: true, status: 200, json: async () => ({ code: "000000", data: {} }), text: async () => "" }) // first-login
       .mockResolvedValueOnce(okRecords());                                        // records #2
     const { getLoomyUsage } = await import("../../open-sse/services/usage/loomy.js");
     const usage = await getLoomyUsage(SESSION, null);
 
-    expect(proxyAwareFetch).toHaveBeenCalledTimes(3);
-    const [, firstLoginInit] = proxyAwareFetch.mock.calls[1];
-    expect(String(proxyAwareFetch.mock.calls[1][0])).toContain("/api/v1/points/first-login");
+    expect(proxyAwareFetch).toHaveBeenCalledTimes(4);
+    const [, firstLoginInit] = proxyAwareFetch.mock.calls[2];
+    expect(String(proxyAwareFetch.mock.calls[2][0])).toContain("/api/v1/points/first-login");
     expect(firstLoginInit.method).toBe("POST");
     expect(usage.quotas["永久积分"].total).toBe(10500);
   });

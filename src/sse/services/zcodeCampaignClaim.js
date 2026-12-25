@@ -199,11 +199,13 @@ export async function claimZcodeCampaignForConnection(conn, opts = {}) {
   const deviceMid = await ensureDeviceMid(conn, { persistDeviceMid });
   const proxyOptions = await resolveProxy(conn).catch(() => null);
   const userId = conn.providerSpecificData?.userId || null;
+  const oauthAccessToken = conn.providerSpecificData?.oauthAccessToken || null;
 
   let plans;
   try {
     const discovery = await fetchPlans({
       token: conn.accessToken,
+      oauthAccessToken,
       userId,
       deviceMid,
       proxyOptions,
