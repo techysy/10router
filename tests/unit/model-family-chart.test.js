@@ -124,6 +124,19 @@ describe("modelFamilyName normalization", () => {
     expect(modelFamilyName("kimi-k3.2-flash")).toBe("kimi");
     expect(modelFamilyName("gemini-4-hydrogen-high")).toBe("gemini");
     expect(modelFamilyName("gemini-helium")).toBe("gemini");
+    // Drex System One decision-model family (drex.nace.ai / console.nace.ai).
+    expect(modelFamilyName("drex-v1.0")).toBe("drex");
+    expect(modelFamilyName("drex-v1.1")).toBe("drex");
+    expect(modelFamilyName("drex-v1.5")).toBe("drex");
+    expect(modelFamilyName("drex-latest")).toBe("drex");
+    expect(modelFamilyName("drex-max")).toBe("drex");
+    expect(modelFamilyName("drex-v2.0")).toBe("drex");
+    expect(modelFamilyName("Drex-v1.0")).toBe("drex");
+    expect(modelFamilyName("drex/drex-latest")).toBe("drex");
+    expect(modelFamilyName("nace/drex-max")).toBe("drex");
+    expect(modelFamilyName("drex-console/drex-v2.0")).toBe("drex");
+    expect(modelFamilyName("custom-prefix-drex-v1.1")).toBe("drex");
+    expect(modelFamilyName("85d2a64e-c610-4b3b-8c12-b857b6367207:abcd", "Drex v1.1")).toBe("drex");
   });
 });
 
@@ -194,16 +207,36 @@ describe("shared modelFamily utility and usage page wiring", () => {
     expect(activeModelFamily("kmodel_latest")).toEqual({ key: "kimi", icon: "kimi", label: "Kimi" });
     expect(activeModelFamily("big-pickle")).toEqual({ key: "other", icon: null, label: "Other" });
     expect(getModelFamilyInfo("grok-3").iconSrc).toBeNull();
+    // Drex is an independent System One decision-model family reusing public/providers/drex.png.
+    expect(getModelFamilyInfo("drex-v1.1")).toEqual({
+      key: "drex",
+      label: "Drex",
+      icon: "drex",
+      iconSrc: "/providers/drex.png",
+      kind: "decision",
+    });
+    expect(activeModelFamily("drex-latest")).toEqual({
+      key: "drex",
+      icon: "drex",
+      iconSrc: "/providers/drex.png",
+      label: "Drex",
+      kind: "decision",
+    });
+    expect(activeModelFamily("drex-v1.0").key).toBe("drex");
+    expect(formatFamilyLabel("drex")).toBe("Drex");
+    // Unchanged scope: Jev is not yet registered as a standalone family.
+    expect(activeModelFamily("jev-1.13-free")).toEqual({ key: "other", icon: null, label: "Other" });
     expect(formatFamilyLabel("minimax")).toBe("MiniMax");
     expect(formatFamilyLabel("unknown-xyz")).toBe("unknown-xyz");
 
     // Every icon declared in FAMILY_META must map to a real PNG on disk.
     const checked = new Set();
     for (const [key, meta] of Object.entries(FAMILY_META)) {
-      if (!meta.icon || checked.has(meta.icon)) continue;
-      checked.add(meta.icon);
-      const asset = path.join(repoRoot, "public/providers", `feige-${meta.icon}.png`);
-      expect(fs.existsSync(asset), `missing feige-${meta.icon}.png for ${key}`).toBe(true);
+      const iconSrc = meta.iconSrc || (meta.icon ? `/providers/feige-${meta.icon}.png` : null);
+      if (!iconSrc || checked.has(iconSrc)) continue;
+      checked.add(iconSrc);
+      const asset = path.join(repoRoot, "public", iconSrc.replace(/^\/+/, ""));
+      expect(fs.existsSync(asset), `missing ${iconSrc} for ${key}`).toBe(true);
     }
   });
 

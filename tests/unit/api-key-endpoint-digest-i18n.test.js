@@ -61,11 +61,13 @@ describe("API key endpoint digest wiring", () => {
     expect(cardSource).toContain("entry.tokens += m.tokens || 0");
     expect(cardSource).toContain("b.requests - a.requests || b.tokens - a.tokens");
     expect(cardSource).toContain("activeModelFamily(m.raw, m.display)");
-    expect(cardSource).toContain('src={`/providers/feige-${f.icon}.png`}');
+    expect(cardSource).toContain("const iconSrc = f.iconSrc || (f.icon ? `/providers/feige-${f.icon}.png` : null);");
+    expect(cardSource).toContain("src={iconSrc}");
     expect(cardSource).toContain("grid min-w-0 grid-cols-1 gap-2 sm:grid-cols-2 xl:grid-cols-3");
     expect(familyModule).toContain("export const ACTIVE_MODEL_FAMILIES");
     expect(familyModule).toContain('["glm", "zhipu", "GLM"]');
     expect(familyModule).toContain('["qwork", "qwen", "Qwen"]');
+    expect(familyModule).toContain('["drex", "drex", "Drex"]');
     expect(cardSource).not.toContain("translateKeyName");
   });
 });

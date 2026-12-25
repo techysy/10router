@@ -98,17 +98,19 @@ function ActiveModelsDigestCard({ keys, keylessDigest }) {
           {translate("Active")} <b className="font-semibold text-primary">{active.length}</b>
         </span>
       </div>
-      {/* One card per vendor family, with the feige-fry-cards vendor logo and
-          every model in that family listed under it. Same model across keys or
-          wire paths is counted once; spelling/case/punctuation variants land
-          in the same family card. */}
+      {/* One card per vendor family, with the vendor logo (feige-fry-cards or
+          explicit provider iconSrc) and every model in that family listed under
+          it. Same model across keys or wire paths is counted once;
+          spelling/case/punctuation variants land in the same family card. */}
       <div className="grid min-w-0 grid-cols-1 gap-2 sm:grid-cols-2 xl:grid-cols-3">
-        {active.map((f) => (
+        {active.map((f) => {
+          const iconSrc = f.iconSrc || (f.icon ? `/providers/feige-${f.icon}.png` : null);
+          return (
           <section key={f.key} className="min-w-0 rounded-lg border border-border bg-surface-2/40 px-3 py-2">
             <div className="flex min-w-0 items-center gap-2">
-              {f.icon ? (
+              {iconSrc ? (
                 <img
-                  src={`/providers/feige-${f.icon}.png`}
+                  src={iconSrc}
                   alt=""
                   width={20}
                   height={20}
@@ -137,7 +139,8 @@ function ActiveModelsDigestCard({ keys, keylessDigest }) {
               ))}
             </div>
           </section>
-        ))}
+          );
+        })}
       </div>
     </Card>
   );

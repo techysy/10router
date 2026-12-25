@@ -6,6 +6,8 @@ User-facing highlights per release. See [CHANGELOG.md](https://github.com/techys
 
 ### 🔧 Fixed
 
+- **Grouped `Drex` as a standalone model family**: decision models such as `drex-v1.0`, `drex-v1.1`, `drex-v1.5`, `drex-latest`, `drex-max`, and `drex-v2.0` now appear under their own `Drex` family with the existing official Nace Drex logo across Active Model Families (24h), usage charts, and the by-model table instead of falling into "Other".
+
 - **Fixed `zcode-cn/glm-5.4` returning `405 [3012] Unsupported client`**: aligned the `zcode-cn` request fingerprint with ZCode `4.2.1` (`User-Agent: ZCode/4.2.1` plus an idempotent official two-block system prompt prefix while preserving caller-supplied `system` blocks after it) so `GLM-5.4` passes the upstream `zcode-plan` gate.
 
 ### ✨ New

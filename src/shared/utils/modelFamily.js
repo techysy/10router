@@ -6,9 +6,10 @@
 // - Endpoint page active model family cards (`src/app/(dashboard)/dashboard/endpoint/EndpointPageClient.js`)
 //
 // Vendor logo files live under `public/providers/feige-<icon>.png` (copied from
-// feige-fry-cards). Only families with an existing PNG asset carry an `icon`
-// value; others stay `null` so callers render a neutral fallback icon instead
-// of a broken image.
+// feige-fry-cards). Families without a feige asset (e.g. Drex) may declare an
+// explicit `iconSrc` to reuse an existing `public/providers/<provider>.png`.
+// Others stay `null` so callers render a neutral fallback icon instead of a
+// broken image.
 
 export const FAMILY_META = {
   glm: { label: "GLM", icon: "zhipu" },
@@ -30,6 +31,8 @@ export const FAMILY_META = {
   ling: { label: "Ling", icon: "ling" },
   upstage: { label: "Upstage", icon: "upstage" },
   longcat: { label: "LongCat", icon: "longcat" },
+  // System One decision-model family (drex.nace.ai / console.nace.ai).
+  drex: { label: "Drex", icon: "drex", iconSrc: "/providers/drex.png", kind: "decision" },
   codex: { label: "Codex", icon: "openai" },
   grok: { label: "Grok", icon: null },
   nemotron: { label: "Nemotron", icon: null },
@@ -113,6 +116,8 @@ export const ACTIVE_MODEL_FAMILIES = [
   ["muse", "muse", "Muse"],
   ["ling", "ling", "Ling"],
   ["upstage", "upstage", "Upstage"],
+  // System One decision-model family (reuses public/providers/drex.png).
+  ["drex", "drex", "Drex"],
   ["nemotron", null, "Nemotron"],
   ["llama", null, "Llama"],
   ["mistral", null, "Mistral"],
@@ -204,6 +209,12 @@ export function formatFamilyLabel(family) {
   return FAMILY_META[family]?.label || String(family || "Other");
 }
 
+function resolveFamilyIconSrc(meta) {
+  if (!meta) return null;
+  if (meta.iconSrc) return meta.iconSrc;
+  return meta.icon ? `/providers/feige-${meta.icon}.png` : null;
+}
+
 /**
  * Full family metadata for rendering table group headers and cards.
  */
@@ -211,12 +222,14 @@ export function getModelFamilyInfo(model, display) {
   const key = modelFamilyName(model, display);
   const meta = FAMILY_META[key];
   const icon = meta?.icon || null;
-  return {
+  const info = {
     key,
     label: meta?.label || key,
     icon,
-    iconSrc: icon ? `/providers/feige-${icon}.png` : null,
+    iconSrc: resolveFamilyIconSrc(meta),
   };
+  if (meta?.kind) info.kind = meta.kind;
+  return info;
 }
 
 /**
@@ -228,5 +241,8 @@ export function activeModelFamily(raw, display) {
   const key = modelFamilyName(raw, display);
   const meta = FAMILY_META[key];
   if (!meta || key === "other") return { key: "other", icon: null, label: "Other" };
-  return { key, icon: meta.icon || null, label: meta.label };
+  const result = { key, icon: meta.icon || null, label: meta.label };
+  if (meta.iconSrc) result.iconSrc = meta.iconSrc;
+  if (meta.kind) result.kind = meta.kind;
+  return result;
 }
