@@ -62,6 +62,8 @@ User-facing highlights per release. See [CHANGELOG.md](https://github.com/techys
 
 - **Tightened capsule-style sidebar nav row spacing**: reduced sidebar navigation row vertical padding (`--nav-py`) from `8px` to `6px`, preserving the pill breathing room while saving ~`72px` of vertical height for smaller screens and shorter windows; classic fallback mode (`4px`) is unchanged.
 
+- **Replaced the Brutal theme icon with a sharp lightning-bolt outline SVG**: swaps out the generic `palette` placeholder for a sharp-cornered lightning bolt matching the Neo-Brutalism style, across both the theme toggle button and the Profile theme selector (`ThemePicker` cards are unchanged).
+
 - **Replaced the Dracula theme icon with a custom bat outline SVG**: swaps out the moon glyph (previously `nightlight`, easily confused with standard dark mode) for a classic spread-wing bat outline matching the header icon stroke weight, across both the theme toggle button and the Profile theme selector.
 
 - **Removed outdated NEW badges from Media Providers in the sidebar**: dropped the `NEW` badge from Music, System One, and Rerank; the parent Media Providers `NEW` badge now hides automatically as well.

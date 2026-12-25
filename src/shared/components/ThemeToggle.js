@@ -11,6 +11,7 @@ import ThemePickerPanel from "./ThemePicker";
 // MODE_META 是全部主题的 UI 元数据单一来源 —— 新增主题在这里加一次，
 // 设置页的主题行共用。自定义 SVG 图标的 key 必须经 ThemeModeIcon 渲染。
 const DRACULA_BAT_ICON = "dracula_bat";
+const BRUTAL_BOLT_ICON = "brutal_bolt";
 
 // 经典展翅蝙蝠线框轮廓（双耳、高翼肩、三段弧形翼膜与尖尾），避开与
 // dark_mode 月亮图标的语义混淆。线条风格参考 Sidebar.js 的 FeishuIcon /
@@ -36,9 +37,36 @@ DraculaBatIcon.propTypes = {
   className: (props, propName) => (props[propName] === undefined || typeof props[propName] === "string" ? null : new Error("className must be a string")),
 };
 
+// 狂野派（Neo-Brutalism）锐角闪电线框图标：180° 中心对称折线 + miter 硬角，
+// 替代泛用的 palette 调色板占位图标，与 22px Material Symbols Outlined 对齐。
+function BrutalBoltIcon({ className }) {
+  return (
+    <svg
+      viewBox="0 0 24 24"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="1.75"
+      strokeLinecap="square"
+      strokeLinejoin="miter"
+      strokeMiterlimit="6"
+      className={className}
+      aria-hidden="true"
+    >
+      <path d="M13.5 2.5L4.5 13.5h6.5L10.5 21.5l9-11h-6.5z" />
+    </svg>
+  );
+}
+
+BrutalBoltIcon.propTypes = {
+  className: (props, propName) => (props[propName] === undefined || typeof props[propName] === "string" ? null : new Error("className must be a string")),
+};
+
 export function ThemeModeIcon({ icon, className }) {
   if (icon === DRACULA_BAT_ICON) {
     return <DraculaBatIcon className={cn("inline-block size-[1em] shrink-0", className)} />;
+  }
+  if (icon === BRUTAL_BOLT_ICON) {
+    return <BrutalBoltIcon className={cn("inline-block size-[1em] shrink-0", className)} />;
   }
   return (
     <span className={cn("material-symbols-outlined", className)}>
@@ -56,7 +84,7 @@ export const MODE_META = {
   system:      { icon: "routine",    label: "Theme: system" },
   light:       { icon: "light_mode", label: "Theme: light" },
   dark:        { icon: "dark_mode",  label: "Theme: dark" },
-  brutal:      { icon: "palette",    label: "Theme: brutal" },
+  brutal:      { icon: BRUTAL_BOLT_ICON, label: "Theme: brutal" },
   gruvbox:     { icon: "forest",     label: "Theme: gruvbox" },
   nord:        { icon: "ac_unit",    label: "Theme: nord" },
   dracula:     { icon: DRACULA_BAT_ICON, label: "Theme: dracula" },
