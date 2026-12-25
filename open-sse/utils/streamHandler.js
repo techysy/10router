@@ -1,6 +1,17 @@
 // Stream handler with disconnect detection - shared for all providers
+import { AsyncLocalStorage } from "node:async_hooks";
 import { STREAM_STALL_TIMEOUT_MS } from "../config/runtimeConfig.js";
 import { dbg, isDebugEnabled } from "./debugLog.js";
+
+// 外部中止信号（首字节预算超时）：用 AsyncLocalStorage 把信号传给当前请求创建的
+// streamController，避免在 chatCore 签名上增加参数（chatCore 在 open-sse 白名单外）。
+const abortContext = new AsyncLocalStorage();
+
+// 在指定中止信号的异步上下文中执行 fn；没有信号时直接执行。
+export function runWithAbortSignal(signal, fn) {
+  if (!signal) return fn();
+  return abortContext.run({ signal }, fn);
+}
 
 // Get HH:MM:SS timestamp
 function getTimeString() {
@@ -17,6 +28,12 @@ function getTimeString() {
  */
 export function createStreamController({ onDisconnect, onError, log, provider, model, reqTag = "" } = {}) {
   const abortController = new AbortController();
+  // 当前请求如果登记了外部中止信号，立即把 abort 传播到上游 fetch/stream。
+  const externalSignal = abortContext.getStore()?.signal;
+  if (externalSignal) {
+    if (externalSignal.aborted) abortController.abort();
+    else externalSignal.addEventListener("abort", () => abortController.abort(), { once: true });
+  }
   const startTime = Date.now();
   let disconnected = false;
 

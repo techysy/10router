@@ -16,6 +16,7 @@ import { CHANNEL_BLOCK_MS } from "open-sse/config/errorConfig.js";
 import { getModelInfo, getComboModels } from "../services/model.js";
 import { isOversizedForCbcn, describeCbcnOversize } from "open-sse/executors/codebuddy-cn.js";
 import { handleChatCore } from "open-sse/handlers/chatCore.js";
+import { runWithAbortSignal } from "open-sse/utils/streamHandler.js";
 import { DEFAULT_HEADROOM_URL } from "@/lib/headroom/detect";
 import { getTransform as getPxpipeTransform } from "@/lib/pxpipe/loader.js";
 import { appendPxpipeEvent } from "@/lib/pxpipe/events.js";
@@ -33,7 +34,7 @@ import { readProviderQuotaSignals } from "@/lib/optimizer/providerQuotaSignals.j
 import { evaluateL3Gate } from "@/lib/optimizer/l3Gate.js";
 import { buildRateLimitCoolingResponse, buildRateHeadroomResponse, inspectModelRateLimits, recordRuleCooldown, acquireProbe, onProbeSuccess, onProbeFailure, releaseProbeLease } from "open-sse/services/modelRateLimitCooldown.js";
 // 首字节预算：单次尝试等待上游响应头超时后中止并继续 fallback。
-import { resolveFirstByteBudget, waitForFirstByte, recordFirstByteTimeout, clearFirstByteStrikes, hasRecentFirstByteTimeout, deductDecisionElapsedMs } from "@/sse/services/firstByteBudget.js";
+import { resolveFirstByteBudget, scaleFirstByteBudgetForBody, waitForFirstByte, recordFirstByteTimeout, clearFirstByteStrikes, hasRecentFirstByteTimeout, deductDecisionElapsedMs } from "@/sse/services/firstByteBudget.js";
 import { scheduleCooldownPersist } from "@/sse/services/cooldownPersistence.js";
 import { isVerifiedOptimizerRequest } from "@/sse/services/optimizerInternal.js";
 import { getOptimizerRequestCapability } from "@/lib/optimizer/requestCapability.js";
@@ -44,7 +45,7 @@ import { observeRateLimitResponse } from "@/lib/optimizer/rateLimitWindowStore.j
 // 实际使用路径的可达性记录：失败主动标记不可达，成功后恢复。
 import { recordRuntimeFailure, recordRuntimeSuccess } from "@/lib/optimizer/runtimeReachability.js";
 import { finishTrace } from "open-sse/services/prefilterTrace.js";
-import { augmentModelsWithCapacityAdapter, withCapacityAdapterStripping, getActiveAdapterStrategy, getCapabilityFallbackModels } from "open-sse/services/capacityAdapter.js";
+import { augmentModelsWithCapacityAdapter, withCapacityAdapterStripping, getActiveAdapterStrategy, getCapabilityFallbackModels, modelSatisfiesCapabilities } from "open-sse/services/capacityAdapter.js";
 import { handleBypassRequest } from "open-sse/utils/bypassHandler.js";
 import { HTTP_STATUS } from "open-sse/config/runtimeConfig.js";
 import { detectFormatByEndpoint } from "open-sse/translator/formats.js";
@@ -65,6 +66,37 @@ function withoutGloballyDisabled(models, globalDisabledByProvider) {
   const list = Array.isArray(models) ? models : [];
   if (!globalDisabledByProvider) return list;
   return list.filter((model) => !isModelGloballyDisabled(model, globalDisabledByProvider));
+}
+
+// 硬能力集合：请求带图/PDF/音频/视频时，不具备对应能力的模型不能作为候选，
+// 否则会先撞上游 404（No endpoints found that support image input）再降级。
+const HARD_CAPABILITIES = new Set(["vision", "pdf", "audioInput", "videoInput"]);
+
+// 请求体字节数缓存：同一请求会在多个候选上重复计算，WeakMap 避免反复 JSON.stringify 600KB+ 正文。
+const bodyBytesCache = new WeakMap();
+function requestBodyBytes(body) {
+  if (!body || typeof body !== "object") return 0;
+  const cached = bodyBytesCache.get(body);
+  if (cached != null) return cached;
+  let bytes = 0;
+  try {
+    const text = JSON.stringify(body);
+    // Node 环境按 UTF-8 字节数计算；中文/图片 base64 不会被低估。
+    bytes = typeof Buffer !== "undefined" ? Buffer.byteLength(text) : text.length;
+  } catch {
+    bytes = 0;
+  }
+  bodyBytesCache.set(body, bytes);
+  return bytes;
+}
+
+// 按硬能力过滤候选；全部候选都不具备时 fail-open 保留原列表，避免把请求变成“无可用模型”。
+function pruneIncapableModels(models, requiredCapabilities) {
+  const list = Array.isArray(models) ? models : [];
+  const hard = [...(requiredCapabilities || [])].filter((cap) => HARD_CAPABILITIES.has(cap));
+  if (!hard.length || list.length <= 1) return list;
+  const capable = list.filter((model) => modelSatisfiesCapabilities(model, hard));
+  return capable.length ? capable : list;
 }
 
 export async function handleChat(request, clientRawRequest = null) {
@@ -358,7 +390,10 @@ async function handleChatRequest(request, clientRawRequestInput = null) {
     });
     const adapterModels = [...new Set([...adapterAdded, ...capabilityFallbacks])];
     // 完整顺序保留所有可用候选，供首选失败后的 fallback 使用。
-    const rawOptimizedModels = optimized.models;
+    // 带图/PDF/音频/视频的请求先剔除不具备硬能力的候选，避免先撞上游 404 再降级；
+    // 全部候选都不具备时 fail-open 保留原列表。
+    const rawOptimizedModels = pruneIncapableModels(optimized.models, requiredCapabilities);
+    const optimizedPrimary = pruneIncapableModels(optimized.primary, requiredCapabilities);
     // DEBUG: 确认走到 provider rotation 逻辑（console.error 必定打到 stderr）
     console.error(`[DEBUG-ROTATION] modelStr=${modelStr} rawCount=${rawOptimizedModels.length} comboStrategy=${comboStrategy}`);
     // 供应商维度轮换：在所有路由分支之前统一重排，让 router/round-robin/fusion 都能受益。
@@ -367,9 +402,10 @@ async function handleChatRequest(request, clientRawRequestInput = null) {
     const optimizedModels = rawOptimizedModels.length > 1
       ? getProviderRotatedModels(rawOptimizedModels, modelStr, log)
       : rawOptimizedModels;
-    // router 只在未冷却的首选集合中决策，从 rotation 后的列表里取 primary 集合以保持排序一致。
-    const primarySet = new Set(optimized.primary);
-    let routerCandidates = optimizedModels.filter((m) => primarySet.has(m));
+    // router 候选按 L2 顺序取首选集合，不受供应商轮换影响；轮换只决定 fallback 顺序。
+    // 若沿用轮换后的顺序，top-K 切片会把高分供应商挤出决策视野（cbcn 0.894 被轮换到第 7 位后不再可见）。
+    const availableSet = new Set(optimizedModels);
+    let routerCandidates = optimizedPrimary.filter((model) => availableSet.has(model));
     // 高繁忙模型不参与决策模型候选，但必须保留能力覆盖所必需的候选：
     // 只有存在等价能力（vision/pdf/audioInput/videoInput/tools）的稳定候选时才剔除。
     const highBusyModels = new Set((optimized.l2Ranking || []).filter((row) => row.busyLevel === "high").map((row) => row.model));
@@ -1028,7 +1064,12 @@ async function handleSingleModelChat(body, modelStr, clientRawRequest = null, re
     // 首尝试也吃这个信号：该模型或同 provider 最近 10 分钟超时过（或还有未过期的
     // transport 冷却记录）说明大概率仍在排队，直接用 12s 验证，不再先花 30s。
     // 没有信号的健康模型仍用完整预算；最后一席没有别的候选可切，也用完整预算。
-    const firstByteBudget = resolveFirstByteBudget(chatSettings.autoOptimizer);
+    // 大请求体（带图/长上下文）上游排队更久：按 body 大小放大首字节预算，
+    // 避免 12s 预算把 18–47s 才出首字节的可用供应商系统性判死。
+    const firstByteBudget = scaleFirstByteBudgetForBody(
+      resolveFirstByteBudget(chatSettings.autoOptimizer),
+      requestBodyBytes(body),
+    );
     const firstByteModelId = `${provider}/${model}`;
     const firstByteRecentlyQueued = hasRecentFirstByteTimeout({
       provider,
@@ -1046,7 +1087,11 @@ async function handleSingleModelChat(body, modelStr, clientRawRequest = null, re
     const effectiveFirstByteTimeoutMs = deductDecisionElapsedMs(firstByteTimeoutMs, decisionElapsedMs);
     // 本次尝试的起始时刻：供短窗劣化信号采集真实端到端延迟（TTFT 慢速 penalty）。
     const attemptStartedAt = Date.now();
-    const chatPromise = handleChatCore({
+    // 本次尝试的外部中止句柄：首字节预算耗尽时 abort 上游，防止僵尸请求继续跑 120s。
+    const attemptAbort = new AbortController();
+    // 用 AsyncLocalStorage 把中止信号带给本次请求创建的 streamController；
+    // 这样不需要在 chatCore 签名上增加参数（chatCore 在 open-sse 白名单外）。
+    const chatPromise = runWithAbortSignal(attemptAbort.signal, async () => handleChatCore({
       body: { ...body, model: `${provider}/${model}` },
       modelInfo: { provider, model },
       credentials: refreshedCredentials,
@@ -1114,13 +1159,17 @@ async function handleSingleModelChat(body, modelStr, clientRawRequest = null, re
         await clearChannelBlock(provider);
         if (hadBlock) await invalidateQuotaCache(provider);
       }
-    });
+    }));
 
     // 只在客户端流式请求上启用首字节预算：非流式响应在 chatCore 内部要等完整正文，
     // 按首字节口径截断会误伤正常的长回答；非流式仍由执行器自身的连接超时兜底。
     let result;
     if (body?.stream === true) {
-      const firstByte = await waitForFirstByte(chatPromise, { timeoutMs: effectiveFirstByteTimeoutMs });
+      const firstByte = await waitForFirstByte(chatPromise, {
+        timeoutMs: effectiveFirstByteTimeoutMs,
+        // 超时立即中止上游，避免孤儿请求在后台继续消耗配额并触发 120s stall 日志。
+        onTimeout: () => attemptAbort.abort(),
+      });
       if (firstByte.timedOut) {
         // 同一供应商连续超时升级：第 1 次只冷却该模型；第 2 次起写供应商级、递增冷却，
         // 让本次请求的后续候选和下一个请求都不再各花 30s 等同一个排队供应商。

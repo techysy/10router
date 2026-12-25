@@ -69,6 +69,24 @@ describe("autoClassifyError 确定性模板", () => {
     expect(inspection.available).toEqual([sibling]);
   });
 
+  it("413 payload too large 归为 payload_too_large，模型级短冷却", () => {
+    // tokenharbor 免费层原文。
+    const text = "This request is larger than 4 MB, the most a free account can send.";
+    const classified = autoClassifyError({ status: 413, errorText: text });
+    expect(classified).toMatchObject({ category: "payload_too_large", action: "cooldown", scope: "model" });
+    // 路由评估写入模型级 60s 冷却，不整组锁供应商。
+    const result = evaluateRoutingError({
+      provider: "tokenharbor",
+      model: "tokenharbor/mimo",
+      status: 413,
+      rawText: text,
+      nowMs: 5000000,
+    }, emptyRuntime());
+    expect(result.decision).toMatchObject({ category: "payload_too_large", action: "cooldown", scope: "model", cooldownMs: 60000 });
+    expect(result.cooldown?.lastScope).toBe("model");
+    clearProviderRateLimit("tokenharbor");
+  });
+
   it("中文与英文暂停文案都归为 model_unavailable，而不是 quota_exhausted", () => {
     // 用户提供的原文（中英混排）。
     const zh = autoClassifyError({

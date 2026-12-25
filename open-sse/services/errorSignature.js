@@ -381,6 +381,22 @@ export const AUTO_FIRST_BYTE_TIMEOUT_COOLDOWN_MS = 15 * 1000;
 // 能力不匹配（如纯文本模型收到图片）只做模型级短避让，不冷却整个供应商。
 export const AUTO_CAPABILITY_MISMATCH_AVOID_TTL_MS = 60 * 1000;
 
+// 能力不匹配文案：纯文本模型收到图片/PDF/音频，或模型明确不支持该 modality。
+// 这类 404 描述的是“模型不能读这个请求”，不是账号/凭据故障，不能按 404 锁账号。
+const CAPABILITY_MISMATCH_RE = /no\s+endpoints\s+found\s+that\s+support|does\s+not\s+support\s+(?:image|vision|audio|video|pdf)|model\s+does\s+not\s+support|不支持(?:图片|图像|视觉|音频|视频|pdf)/i;
+
+// 供宿主层（auth.js）与组合层（combo.js）在调用 checkFallbackError 前复用：
+// 命中时只切换成员、不锁账号、不写账号级冷却。
+export function isCapabilityMismatchError(status, errorText) {
+  // 只看 4xx；5xx 即使文案包含类似词也不是能力问题。
+  const numeric = Number(status);
+  if (!(numeric >= 400 && numeric < 500)) return false;
+  // 字符串直接使用；对象先序列化，避免把错误体丢成 "[object Object]"。
+  const text = typeof errorText === "string" ? errorText : JSON.stringify(errorText || "");
+  // 统一转小写后做包含匹配。
+  return CAPABILITY_MISMATCH_RE.test(text.toLowerCase());
+}
+
 // 内置错误分类器：当规则模板未命中时，按 status + errorText 自动判断类别与动作。
 // 不依赖宿主层规则存储，纯引擎侧的持久化错误兜底。
 export function autoClassifyError({ status, errorText = "", body = null } = {}) {
@@ -403,9 +419,14 @@ export function autoClassifyError({ status, errorText = "", body = null } = {}) 
   if (/first[_ ]byte[_ ]timeout|first\s+byte\s+timeout/i.test(combined)) {
     return { category: "transport", action: "cooldown", reason: "auto:first_byte_timeout", ttlMs: AUTO_FIRST_BYTE_TIMEOUT_COOLDOWN_MS, scope: "model" };
   }
+  // 请求体超过供应商上限（413 / payload too large / this request is larger than 4 MB）：
+  // 是请求大小问题，不是模型故障；只做模型级短冷却，避免同一大请求反复撞同一供应商。
+  if (Number(status) === 413 || /payload\s+too\s+large|request\s+entity\s+too\s+large|request\s+is\s+larger\s+than/i.test(combined)) {
+    return { category: "payload_too_large", action: "cooldown", reason: "auto:payload_too_large", scope: "model" };
+  }
   // 能力不匹配（"No endpoints found that support image" 等）：模型不支持该 modality，
   // 不是模型挂掉；只做模型级短避让，绝不按 404 通用冷却锁整个供应商。
-  if ([400, 404, 422].includes(Number(status)) && /no\s+endpoints\s+found\s+that\s+support|does\s+not\s+support\s+(?:image|vision|audio|video|pdf)|model\s+does\s+not\s+support|不支持(?:图片|图像|视觉|音频|视频|pdf)/i.test(combined)) {
+  if ([400, 404, 422].includes(Number(status)) && isCapabilityMismatchError(status, combined)) {
     return { category: "capability_mismatch", action: "avoid", reason: "auto:capability_mismatch", ttlMs: AUTO_CAPABILITY_MISMATCH_AVOID_TTL_MS, scope: "model" };
   }
   // 请求参数不匹配（reasoning_effort invalid option / unsupported parameter 等）：

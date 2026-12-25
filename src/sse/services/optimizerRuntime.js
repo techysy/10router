@@ -316,6 +316,34 @@ export function setOptimizerRuntimeSettings(settings) {
   syncRateHeadroomProfiles(state.settings);
 }
 
+// 合并请求前策略规则：settings.rules 是面板维护的手动规则，
+// optimizerActions 里的用户 exclude/excludeAll 规则同样必须在请求前生效，
+// 否则用户排除的供应商每个请求仍会被先尝试一次。
+// excludeAll 永久移出 models/primary；exclude 只移出首选、保留 fallback。
+export function mergeUserPolicyRules(settingsRules = [], errorRules = []) {
+  // 基础规则保持原顺序。
+  const base = Array.isArray(settingsRules) ? settingsRules : [];
+  // 只接纳用户命名空间、启用中的排除类规则；avoid/cooldown 仍由错误路径匹配。
+  const userRules = (Array.isArray(errorRules) ? errorRules : [])
+    .filter((rule) => rule
+      && rule.namespace === "user"
+      && (rule.action === "exclude" || rule.action === "excludeAll")
+      && rule.enabled !== false
+      && rule.provider)
+    .map((rule) => ({
+      id: rule.id,
+      name: rule.ruleKey || rule.id,
+      provider: rule.provider,
+      action: rule.action,
+      category: rule.category || "manual_exclude",
+      enabled: true,
+      source: "user_rule",
+    }));
+  // 与 settings.rules 去重，避免同一 provider/action 在排序里命中两次。
+  const existingRuleKeys = new Set(base.map((rule) => `${rule?.provider}|${rule?.action}`));
+  return [...base, ...userRules.filter((rule) => !existingRuleKeys.has(`${rule.provider}|${rule.action}`))];
+}
+
 // 账号锁原因文案：只用于摘要标注，不参与任何判定。
 const ACCOUNT_LOCK_REASONS = {
   429: "繁忙",
@@ -765,14 +793,34 @@ function applyCooldown(result, candidates, context, settings, comboAllowed) {
   // 收集额度耗尽的供应商集合。
   const quotaExhaustedProviders = collectQuotaExhaustedProviders(quotaSignals);
   const baseModels = result.models || candidates;
+  // 账号锁：readAccountLocks 已确认“该供应商全部启用账号都被锁”。
+  // 这里把它并入整组剔除；若剔除后没有任何候选则 fail-open，避免误报无可用模型。
+  const accountLockedProviders = new Set();
+  for (const entry of Array.isArray(context.accountLocks) ? context.accountLocks : []) {
+    if (entry?.provider && Number(entry.total) > 0) accountLockedProviders.add(normalizeRateLimitProvider(entry.provider));
+  }
+  let accountLockFallback = false;
+  if (accountLockedProviders.size) {
+    const unlocked = baseModels.filter((model) => !accountLockedProviders.has(normalizeRateLimitProvider(model)));
+    if (unlocked.length === 0) {
+      accountLockFallback = true;
+      accountLockedProviders.clear();
+    } else {
+      for (const provider of accountLockedProviders) prunedProviders.add(provider);
+    }
+  }
+  // 账号锁是独立于限流冷却的硬不可用：即使处于“全冷却 fail-open”，也仍然剔除。
+  const keepUnlocked = (model) => !accountLockedProviders.has(normalizeRateLimitProvider(model));
   // 全冷却且允许兜底时保留原主候选，否则同时剔除整组冷却、模型级冷却与额度耗尽供应商。
-  const primaryBeforeQuota = inspection.fallbackAllowed
-    ? result.primary
-    : (result.primary || []).filter((model) => !prunedProviders.has(normalizeRateLimitProvider(model)) && !modelCoolingModels.has(model));
+  const primaryBeforeQuota = (inspection.fallbackAllowed
+    ? (result.primary || [])
+    : (result.primary || []).filter((model) => !prunedProviders.has(normalizeRateLimitProvider(model)) && !modelCoolingModels.has(model)))
+    .filter(keepUnlocked);
   // 冷却过滤后的候选（额度剔除前的基线，用于兜底不空转）。
-  const coolingFilteredModels = inspection.fallbackAllowed
+  const coolingFilteredModels = (inspection.fallbackAllowed
     ? baseModels
-    : baseModels.filter((model) => !prunedProviders.has(normalizeRateLimitProvider(model)) && !modelCoolingModels.has(model));
+    : baseModels.filter((model) => !prunedProviders.has(normalizeRateLimitProvider(model)) && !modelCoolingModels.has(model)))
+    .filter(keepUnlocked);
   // L0 额度耗尽过滤 + 兜底回落。
   const {
     effectiveModels: quotaFilteredModels,
@@ -871,6 +919,10 @@ function applyCooldown(result, candidates, context, settings, comboAllowed) {
   const skippedForTrace = droppedModels.map((model) => {
     // 规范化供应商，用于匹配冷却与额度耗尽集合。
     const provider = normalizeRateLimitProvider(model);
+    // 账号锁优先归因：全部账号被锁不是“限流冷却”，不能混在冷却文案里。
+    if (accountLockedProviders.has(provider)) {
+      return { model, reason: "账号锁：该供应商全部账号不可用", reasonCode: "account_locked" };
+    }
     // 优先按实际冷却剔除归因：供应商级整组剔除或模型级冷却命中都属于限流。
     if (prunedProviders.has(provider) || modelCoolingModels.has(model)) {
       // 找到覆盖该模型的冷却记录，用最近到期时间换算剩余秒数。
@@ -931,6 +983,9 @@ function applyCooldown(result, candidates, context, settings, comboAllowed) {
     quotaFallback,
     // 速率余量全部不足时的 fail-open 兜底标记。
     headroomFallback,
+    // 账号锁剔除与兜底：accountLocked 列出本次真正被锁剔除的供应商。
+    accountLockFallback,
+    accountLocked: [...accountLockedProviders],
     skipped: skippedForTrace,
     allCooling: inspection.allCooling,
     fallbackAllowed: inspection.fallbackAllowed,
@@ -1325,7 +1380,9 @@ export function optimizeCandidates(candidates, context = {}) {
     }
     // 自动限流规则使用实时信号窗口；手动时长规则直接用配置窗口。
     const policyNowMs = Number.isFinite(context.nowMs) ? context.nowMs : Date.now();
-    const rules = withRateLimitWindows(settings.rules || [], settings, policyNowMs);
+    const settingsRules = withRateLimitWindows(settings.rules || [], settings, policyNowMs);
+    // 用户手动 exclude/excludeAll 规则同样参与请求前策略，不能只在错误发生后匹配。
+    const rules = mergeUserPolicyRules(settingsRules, state.snapshot.errorRules);
     // 没有活动动作且没有启用的手动规则时，长期排序透传，但仍可执行独立的限流冷却。
     const hasEnabledRules = rules.some((rule) => rule.enabled !== false);
     if (!state.snapshot.actions.length && !hasEnabledRules) {

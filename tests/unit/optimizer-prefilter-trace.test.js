@@ -112,6 +112,22 @@ describe("prefilter trace formatting", () => {
     expect(text).toContain("结果：第 1 个模型 trae-cn/deepseek-v4-pro 成功（200）");
   });
 
+  it("轮换后的真实首选与 L2 首选不同时输出“实际首选”", () => {
+    const id = beginTrace({ comboName: "autoModel", kind: "combo" });
+    record(id, {
+      candidateCount: 3,
+      availableCount: 3,
+      // L2 首选是 cbcn，但供应商轮换把 crowllm 推到第一。
+      primary: ["cbcn/deepseek-v4-pro", "q/b"],
+      firstTry: "crowllm/deepseek-v4-flash-0731:free",
+      filterEnabled: true,
+    });
+    const trace = finishTrace(id, { outcome: "served", finalModel: "crowllm/deepseek-v4-flash-0731:free", finalStatus: 200 }, collector());
+    const text = formatTrace(trace);
+    expect(text).toContain("首选：cbcn/deepseek-v4-pro");
+    expect(text).toContain("实际首选：crowllm/deepseek-v4-flash-0731:free");
+  });
+
   it("失败后切换成员时输出切换叙事", () => {
     const id = beginTrace({ comboName: "autoModel", kind: "combo" });
     record(id, { candidateCount: 2, availableCount: 2, primary: ["p/a", "q/b"], filterEnabled: true });

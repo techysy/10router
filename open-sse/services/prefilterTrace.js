@@ -22,10 +22,12 @@ const SCALAR_FIELDS = [
   "availableCount",
   "primary",
   "next",
+  "firstTry",
   "cooling",
   "deferred",
   "allCooling",
   "fallbackAllowed",
+  "accountLockFallback",
   "filterEnabled",
   "finalModel",
   "finalStatus",
@@ -58,6 +60,8 @@ export function beginTrace(input = {}) {
     availableCount: 0,
     primary: [],
     next: [],
+    // 轮换/能力排序后的真实第一尝试；与 primary[0]（L2 首选）不同时摘要会显式标注。
+    firstTry: null,
     cooling: [],
     deferred: [],
     allCooling: false,
@@ -70,6 +74,8 @@ export function beginTrace(input = {}) {
     quotaFallback: false,
     // 速率余量全部不足时的 fail-open 兜底标记。
     headroomFallback: false,
+    // 账号锁剔除后无候选时的 fail-open 标记。
+    accountLockFallback: false,
     // 后置候选的结构化原因明细，deferred 仍保持字符串数组兼容既有格式化。
     deferredDetail: [],
     outcome: "open",
@@ -251,6 +257,8 @@ export function formatTrace(trace) {
   const second = primary[1] || (trace.next || [])[0];
   parts.push(`首选：${first || "无"}`);
   parts.push(`备选：${second || "无"}`);
+  // L2 首选与轮换/能力排序后的真实第一尝试不同时显式标注，避免摘要与实际尝试对不上。
+  if (trace.firstTry && trace.firstTry !== first) parts.push(`实际首选：${trace.firstTry}`);
   // 被冷却跳过的成员只展示前 3 个，其余给出总数。
   const skippedAll = (trace.skipped || []).map((skip) => `${skip.model}（${skip.reason || "冷却中"}）`);
   const skippedBrief = skippedAll.slice(0, SUMMARY_SKIPPED_LIMIT).join("、");

@@ -10,7 +10,7 @@ import { extractEarliestPackageExpiry, extractDisplayPackageExpiry } from "open-
 import { extractAccountQuotaSignals } from "@/lib/optimizer/accountQuotaSignals.js";
 import { recordModelRateLimit } from "open-sse/services/modelRateLimitCooldown.js";
 // 账号级停用识别与上游恢复时间解析，避免把账号停用降级为按模型 2 分钟短锁。
-import { autoClassifyError, extractResetAtMs } from "open-sse/services/errorSignature.js";
+import { autoClassifyError, extractResetAtMs, isCapabilityMismatchError } from "open-sse/services/errorSignature.js";
 import { getAccountSignalModels, markAccountAvailable, noteAccountRateLimitSignal, recordProviderAccountAvailability } from "./accountSignalScope.js";
 import { extractConnectionBalance, extractDailyGrantAndPermanent } from "open-sse/services/usage/balanceExtractor.js";
 import { getProviderQuotaCategory, PROVIDER_QUOTA_TYPES } from "open-sse/config/providerCategories.js";
@@ -1119,6 +1119,13 @@ export async function markAccountUnavailable(connectionId, status, errorText, pr
     const cap = quotaWindowMs !== null ? MAX_QUOTA_COOLDOWN_MS : MAX_RATE_LIMIT_COOLDOWN_MS;
     cooldownMs = Math.min(resetsAtMs - Date.now(), cap);
     newBackoffLevel = 0;
+  } else if (isCapabilityMismatchError(status, errorText)) {
+    // 能力不匹配（纯文本模型收到图片/PDF 等）：请求与模型不匹配，账号本身健康。
+    // 不能按 404 的 account-scoped 规则锁账号，否则下一次请求仍会撞同一个模型并刷新锁。
+    shouldFallback = false;
+    cooldownMs = 0;
+    newBackoffLevel = 0;
+    channelScope = false;
   } else {
     ({ shouldFallback, cooldownMs, newBackoffLevel, channelScope, accountScope = false, riskControl = false } = checkFallbackError(status, errorText, backoffLevel, resolveProviderId(provider)));
   }

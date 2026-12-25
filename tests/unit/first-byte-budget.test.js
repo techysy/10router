@@ -13,6 +13,8 @@ import {
   clampFirstByteRetryTimeoutMs,
   clampFirstByteCooldownSeconds,
   resolveFirstByteBudget,
+  scaleFirstByteBudgetForBody,
+  FIRST_BYTE_SIZE_MAX_EXTRA_MS,
   deductDecisionElapsedMs,
   MIN_FIRST_BYTE_BUDGET_AFTER_DECISION_MS,
   waitForFirstByte,
@@ -43,6 +45,42 @@ describe("deductDecisionElapsedMs", () => {
     expect(deductDecisionElapsedMs(12000, -500)).toBe(12000);
     // 非法输入按 0 处理。
     expect(deductDecisionElapsedMs(12000, "bad")).toBe(12000);
+  });
+});
+
+// 大请求体的首字节预算按 100KB 阶梯放大，避免 12s 把 18–47s 才出首字节的供应商判死。
+describe("scaleFirstByteBudgetForBody", () => {
+  const base = { timeoutMs: 30000, retryTimeoutMs: 12000, cooldownMs: 15000 };
+
+  it("空 body 或非法字节数保持原预算", () => {
+    expect(scaleFirstByteBudgetForBody(base, 0)).toBe(base);
+    expect(scaleFirstByteBudgetForBody(base, -1)).toBe(base);
+    expect(scaleFirstByteBudgetForBody(base, "bad")).toBe(base);
+  });
+
+  it("每 100KB 追加 1s，首选与降级同步放大", () => {
+    // 660KB → +6s。
+    expect(scaleFirstByteBudgetForBody(base, 660_000)).toMatchObject({
+      timeoutMs: 36000,
+      retryTimeoutMs: 18000,
+      cooldownMs: 15000,
+    });
+  });
+
+  it("追加时长封顶 30s", () => {
+    // 10MB 也最多 +30s。
+    expect(scaleFirstByteBudgetForBody(base, 10_000_000)).toMatchObject({
+      timeoutMs: 60000,
+      retryTimeoutMs: 42000,
+    });
+    expect(FIRST_BYTE_SIZE_MAX_EXTRA_MS).toBe(30000);
+  });
+
+  it("降级预算不得超过首选预算", () => {
+    // retry 已接近 timeout 时，放大后仍以 timeout 为上限。
+    const tight = { timeoutMs: 13000, retryTimeoutMs: 12500, cooldownMs: 15000 };
+    const scaled = scaleFirstByteBudgetForBody(tight, 500_000);
+    expect(scaled.retryTimeoutMs).toBeLessThanOrEqual(scaled.timeoutMs);
   });
 });
 
@@ -204,6 +242,23 @@ describe("waitForFirstByte", () => {
     expect(outcome.timedOut).toBe(true);
     // 再让任务失败，不应抛出未处理拒绝。
     await vi.advanceTimersByTimeAsync(30000);
+  });
+
+  it("超时回调只在中止时触发一次，首字节正常到达不触发", async () => {
+    // 使用假计时器。
+    vi.useFakeTimers();
+    const onTimeout = vi.fn();
+    const pending = waitForFirstByte(new Promise(() => { }), { timeoutMs: 30000, onTimeout });
+    await vi.advanceTimersByTimeAsync(30000);
+    expect((await pending).timedOut).toBe(true);
+    expect(onTimeout).toHaveBeenCalledTimes(1);
+
+    const okTimeout = vi.fn();
+    const task = new Promise((resolve) => setTimeout(() => resolve("headers"), 100));
+    const okPending = waitForFirstByte(task, { timeoutMs: 30000, onTimeout: okTimeout });
+    await vi.advanceTimersByTimeAsync(100);
+    expect((await okPending).timedOut).toBe(false);
+    expect(okTimeout).not.toHaveBeenCalled();
   });
 });
 
