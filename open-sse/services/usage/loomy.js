@@ -25,6 +25,11 @@ import { proxyAwareFetch } from "../../utils/proxyFetch.js";
 const POINTS_RECORDS_URL =
   "https://loomyad.xunfei.cn/api/v1/points/records?pageNo=1&pageSize=1&recordType=all";
 const POINTS_FIRST_LOGIN_URL = "https://loomyad.xunfei.cn/api/v1/points/first-login";
+const WORKSPACE_POINTS_SUMMARY_URL =
+  "https://loomy.xunfei.cn/api/workspace/auth/points-summary";
+const WORKSPACE_FIRST_LOGIN_URL =
+  "https://loomy.xunfei.cn/api/workspace/points/first-login";
+const WORKSPACE_CLIENT_IDENTITY = "loomy-desktop/2.0.0";
 /** 客户端文案口径：每日赠送积分在每日登录后自动刷新为 5000（生产响应不回上限） */
 const DAILY_LIMIT_DEFAULT = 5000;
 
@@ -80,6 +85,92 @@ async function firstLogin(apiKey, proxyOptions) {
   } catch { /* best effort */ }
 }
 
+function buildLoomyQuotasFromPayload(d) {
+  const ci = checkinStatusOf(d);
+  const permanent = toFiniteNumber(d.permanent ?? d.balance ?? d.permanentPoints ?? d.currentBalance ?? d.longTermPoints);
+  const dailyRemaining = toFiniteNumber(d.daily ?? d.dailyBalance ?? d.dailyPoints ?? d.dailyGiftPoints);
+  // Loomy 2.0 手动签到未领前（status==='available' && daily===0）不倒推「已用 5000」
+  const waitingCheckin = Boolean(ci && ci.status === "available" && dailyRemaining === 0);
+  const hasBalance = [
+    "permanent", "daily",
+    "balance", "permanentPoints", "currentBalance", "longTermPoints",
+    "dailyBalance", "dailyPoints", "dailyGiftPoints",
+  ].some((key) => d[key] !== undefined && d[key] !== null);
+  const ciAmount = ci && Number.isFinite(Number(ci.amount)) ? Number(ci.amount) : DAILY_LIMIT_DEFAULT;
+  const rawLimit = toFiniteNumber(d.dailyLimitPoints ?? d.dailyLimit ?? d.daily_limit, 0);
+  const dailyLimit = rawLimit > 0
+    ? rawLimit
+    : waitingCheckin
+      ? 0
+      : (ci && (ci.status === "claimed" || dailyRemaining > 0)
+        ? Math.max(dailyRemaining, ciAmount)
+        : (hasBalance ? DAILY_LIMIT_DEFAULT : 0));
+  const hasConsumed = d.dailyConsumedPoints !== undefined && d.dailyConsumedPoints !== null;
+  const dailyUsed = waitingCheckin
+    ? 0
+    : (hasConsumed ? toFiniteNumber(d.dailyConsumedPoints) : Math.max(0, dailyLimit - dailyRemaining));
+
+  const quotas = {};
+  if (permanent > 0) {
+    quotas["永久积分"] = {
+      isCreditBalance: true,
+      used: 0,
+      total: permanent,
+      remainingPercentage: 100,
+      resetAt: null,
+      unlimited: true,
+    };
+  }
+  if (!waitingCheckin && (dailyRemaining > 0 || (hasBalance && dailyLimit > 0))) {
+    const now = new Date();
+    const shanghaiDate = new Intl.DateTimeFormat("en-CA", {
+      timeZone: "Asia/Shanghai", year: "numeric", month: "2-digit", day: "2-digit",
+    }).format(now);
+    const todayEnd = new Date(`${shanghaiDate}T23:59:59+08:00`);
+    quotas["每日赠送积分"] = {
+      recurring: true,
+      used: Math.max(0, dailyUsed),
+      total: dailyLimit,
+      resetAt: todayEnd.toISOString(),
+      creditGrantExpiresToday: true,
+    };
+  }
+  if (ci) {
+    quotas["每日签到"] = {
+      used: 0,
+      total: 0,
+      checkinToday: ci.status === "claimed",
+      ...(Number.isFinite(Number(ci.amount)) ? { checkinAmount: Number(ci.amount) } : {}),
+      ...(typeof ci.businessDate === "string" ? { checkinBusinessDate: ci.businessDate } : {}),
+      ...(typeof ci.resetsAt === "string" ? { resetAt: ci.resetsAt } : {}),
+      isCreditBalance: false,
+      detailOnly: true,
+      summarizesDetail: true,
+    };
+  }
+  return quotas;
+}
+
+async function workspaceSummaryCall(apiKey, proxyOptions) {
+  const response = await proxyAwareFetch(
+    WORKSPACE_POINTS_SUMMARY_URL,
+    {
+      method: "GET",
+      headers: {
+        token: String(apiKey).trim(),
+        Accept: "application/json",
+        "X-Loomy-Client": WORKSPACE_CLIENT_IDENTITY,
+      },
+    },
+    proxyOptions,
+  );
+  if (response.status === 401 || response.status === 403 || response.status === 404) {
+    return { status: response.status, data: null };
+  }
+  const data = await response.json().catch(() => null);
+  return { status: response.status, data };
+}
+
 /**
  * @param {string|null|undefined} apiKey - loomy session（SMS 直登 / 本机导入）
  * @param {object|null} proxyOptions
@@ -90,6 +181,43 @@ export async function getLoomyUsage(apiKey = null, proxyOptions = null) {
   }
 
   try {
+    // 优先 Loomy 2.0 Workspace auth/points-summary（携带每日签到状态），404 或不支持时回退旧面 records。
+    try {
+      let ws = await workspaceSummaryCall(apiKey, proxyOptions);
+      if (ws.status === 401 || ws.status === 403 || ws.data?.code === "UNAUTHENTICATED") {
+        return {
+          plan: "Loomy",
+          message: "Loomy authentication failed. The session has expired — log in again (SMS or client).",
+        };
+      }
+      if (ws.status !== 404 && ws.data?.success === true && ws.data?.data && typeof ws.data.data === "object") {
+        let wd = ws.data.data;
+        if (wd.permanent == null && wd.daily == null && !wd.dailyCheckIn) {
+          await proxyAwareFetch(
+            WORKSPACE_FIRST_LOGIN_URL,
+            {
+              method: "POST",
+              headers: {
+                token: String(apiKey).trim(),
+                Accept: "application/json",
+                "Content-Type": "application/json",
+                Origin: "https://loomy.xunfei.cn",
+                "X-Loomy-Client": WORKSPACE_CLIENT_IDENTITY,
+              },
+              body: JSON.stringify({}),
+            },
+            proxyOptions,
+          ).catch(() => {});
+          ws = await workspaceSummaryCall(apiKey, proxyOptions);
+          if (ws.data?.success === true && ws.data?.data && typeof ws.data.data === "object") wd = ws.data.data;
+        }
+        if (wd.permanent != null || wd.daily != null || wd.dailyCheckIn) {
+          const wsQuotas = buildLoomyQuotasFromPayload(wd);
+          if (Object.keys(wsQuotas).length > 0) return { plan: "Loomy", quotas: wsQuotas };
+        }
+      }
+    } catch { /* Workspace 不可达时平滑回退旧面 points/records */ }
+
     let result = await recordsCall(apiKey, proxyOptions);
     if (result.status === 401 || result.status === 403) {
       return {
@@ -118,73 +246,7 @@ export async function getLoomyUsage(apiKey = null, proxyOptions = null) {
     }
 
     const d = data?.data || {};
-    // hasBalance：records 成功但 data.data 只有签到/分页元数据时，不凭 5000 文案
-    // 上限凭空造一条「每日赠送积分」行——如实报余额缺失，只出签到状态行。
-    const hasBalance = ["balance", "permanentPoints", "currentBalance", "longTermPoints",
-      "dailyBalance", "dailyPoints", "dailyGiftPoints"].some((key) => d[key] !== undefined && d[key] !== null);
-    const permanent = toFiniteNumber(d.balance ?? d.permanentPoints ?? d.currentBalance ?? d.longTermPoints);
-    const dailyRemaining = toFiniteNumber(d.dailyBalance ?? d.dailyPoints ?? d.dailyGiftPoints);
-    const dailyLimit =
-      toFiniteNumber(d.dailyLimitPoints ?? d.dailyLimit ?? d.daily_limit, 0) || (hasBalance ? DAILY_LIMIT_DEFAULT : 0);
-    // 服务端上报的 dailyConsumedPoints 存在即直读（哪怕是 0），缺字段才倒推——
-    // || 链会把如实上报的 0 当缺失，倒推出幻影「已用」（CD#42，与 CD loomyClient 同口径修正）
-    const hasConsumed = d.dailyConsumedPoints !== undefined && d.dailyConsumedPoints !== null;
-    const dailyUsed = hasConsumed
-      ? toFiniteNumber(d.dailyConsumedPoints)
-      : Math.max(0, dailyLimit - dailyRemaining);
-
-    const quotas = {};
-    if (permanent > 0) {
-      // 储值行：单值余额，不过期。isCreditBalance 让 QuotaPackBar 把它识别为
-      // stored-value（STORED_VALUE_RE 只认 balance/余额 等词，"永久积分"不在
-      // 内——不加旗标它会掉进资源包池，卡上多出"N 个资源包 + 逐包明细"）
-      quotas["永久积分"] = {
-        isCreditBalance: true,
-        used: 0,
-        total: permanent,
-        remainingPercentage: 100,
-        resetAt: null,
-        unlimited: true,
-      };
-    }
-    if (dailyRemaining > 0 || (hasBalance && dailyLimit > 0)) {
-      // 每日行：recurring 滚动窗口（每日登录刷新），不是资源包。
-      // 已消耗数优先直读服务端 dailyConsumedPoints，缺了才按上限-剩余倒推。
-      // Loomy 2.0 的积分是「当天领取、当日有效」（客户端签到文案），不是
-      // 自动续期的月度池：给它一个当天 23:59:59 +08:00 的到期点，让积分
-      // 视图能把当天未用的额度画成一条单日到期条；卡片页仍按 recurring
-      // 滚动窗口渲染，不新增第三条（creditGrantExpiresToday 是积分页专用旗标）。
-      // Loomy 结算按北京时间换日（+08:00），不能用网关所在机器的本地时区。
-      const now = new Date();
-      const shanghaiDate = new Intl.DateTimeFormat("en-CA", {
-        timeZone: "Asia/Shanghai", year: "numeric", month: "2-digit", day: "2-digit",
-      }).format(now);
-      const todayEnd = new Date(`${shanghaiDate}T23:59:59+08:00`);
-      quotas["每日赠送积分"] = {
-        recurring: true,
-        used: Math.max(0, dailyUsed),
-        total: dailyLimit,
-        resetAt: todayEnd.toISOString(),
-        creditGrantExpiresToday: true,
-      };
-    }
-
-    const checkin = checkinStatusOf(d);
-    if (checkin) {
-      // Zero-value status row: checkinToday drives the card badge; detailOnly keeps
-      // it out of the pack pool and out of every balance/expiry aggregate.
-      quotas["每日签到"] = {
-        used: 0,
-        total: 0,
-        checkinToday: checkin.status === "claimed",
-        ...(Number.isFinite(Number(checkin.amount)) ? { checkinAmount: Number(checkin.amount) } : {}),
-        ...(typeof checkin.businessDate === "string" ? { checkinBusinessDate: checkin.businessDate } : {}),
-        ...(typeof checkin.resetsAt === "string" ? { resetAt: checkin.resetsAt } : {}),
-        isCreditBalance: false,
-        detailOnly: true,
-        summarizesDetail: true,
-      };
-    }
+    const quotas = buildLoomyQuotasFromPayload(d);
 
     if (Object.keys(quotas).length === 0) {
       return { plan: "Loomy", message: "Loomy connected. No points data returned." };

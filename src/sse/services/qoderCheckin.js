@@ -12,7 +12,7 @@ import {
   QODER_OPENAPI_BASE,
   QODER_CN_OPENAPI_BASE,
 } from "../../../open-sse/shared/qoder/constants.js";
-import { recordCheckinResults } from "./checkinStatus.js";
+import { recordCheckinResults, qoderDayKey } from "./checkinStatus.js";
 
 const TICK_MS = 2 * 60 * 60 * 1000;
 const TICK_JITTER_MS = 10 * 60 * 1000;
@@ -54,9 +54,8 @@ async function getDoneMap() {
 }
 
 function dayKey(nowMs = Date.now()) {
-  const d = new Date(nowMs);
-  const p = (n) => String(n).padStart(2, "0");
-  return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}`;
+  // 对齐 CreditDaddy DAY_REFRESH_HOUR_UTC8.qoder = 10：每天 10:00 (UTC+8) 翻日。
+  return qoderDayKey(nowMs);
 }
 
 // Human label for log lines — "Qoder CN: ShiYanG Yu", never a bare UUID.
@@ -209,12 +208,15 @@ export async function checkinOneQoder(conn, deps = {}) {
       // happened, so it gets its own status instead of borrowing the success one.
       const creditCampaigns = campaigns.filter((c) => c.actionType === "CLAIM_BENEFIT");
       if (creditCampaigns.length === 0) {
+        const msg = conn.provider === "qoder"
+          ? "当前无可领取的活动（国际版需设备风控身份且每设备每日限领一次）"
+          : "当前无可领取的活动";
         return {
           connectionId: conn.id,
           account: conn.name || conn.email || conn.id,
           provider: conn.provider,
           status: "no-activity",
-          message: "当前无可领取的活动",
+          message: msg,
           claimedAmount: 0,
         };
       }
@@ -231,6 +233,7 @@ export async function checkinOneQoder(conn, deps = {}) {
     // Claim each available campaign
     let totalClaimed = 0;
     const claimedList = [];
+    const errors = [];
 
     for (const c of claimable) {
       try {
@@ -251,8 +254,12 @@ export async function checkinOneQoder(conn, deps = {}) {
             amount,
             status: "claimed",
           });
+        } else {
+          const errText = await claimRes.text().catch(() => "");
+          errors.push(`HTTP ${claimRes.status}${errText ? ` ${errText.slice(0, 120)}` : ""}`);
         }
       } catch (err) {
+        errors.push(err?.message || String(err));
         log.warn("QODER_CHECKIN", `Failed to claim campaign ${c.campaignId}`, { error: err.message });
       }
     }
@@ -273,7 +280,7 @@ export async function checkinOneQoder(conn, deps = {}) {
       account: conn.name || conn.email || conn.id,
       provider: conn.provider,
       status: "failed",
-      error: "All claims failed",
+      error: errors.length ? `领取失败：${errors.join("；")}` : "All claims failed",
     };
   } catch (err) {
     return {

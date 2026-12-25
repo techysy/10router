@@ -226,6 +226,13 @@ async function runHeavyStartup() {
       .catch((e) => console.log("[LobsterAICheckin] scheduler start failed:", e.message));
   }
 
+  // Loomy 2.0 每日手动签到调度（auth/points-summary 门控，不盲领）。
+  if (settings.loomyCheckin === true) {
+    import("@/sse/services/loomyCheckin.js")
+      .then(({ startLoomyCheckin }) => startLoomyCheckin())
+      .catch((e) => console.log("[LoomyCheckin] scheduler start failed:", e.message));
+  }
+
   // Croli 已下架（2026-11-28）：daily check-in 调度器随 registry 条目一并摘除；
   // 库里残留的 settings.croliCheckin 不再有任何消费者。
 

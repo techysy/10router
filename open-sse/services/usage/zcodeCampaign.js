@@ -152,10 +152,15 @@ export function collectZcodePlanMeta(node, out) {
   if (zp && typeof zp === "object" && typeof zp.plan_id === "string") {
     const id = zp.plan_id.trim();
     if (id && !out.has(id)) {
-      const grants = (Array.isArray(zp.entitlements) ? zp.entitlements : []).map((e) => {
-        const period = PLAN_PERIOD_LABEL[String(e?.period || "one_time")] || "一次性";
-        return `${e?.show_name || "额度"} · ${formatGrantUnits(e?.grant_units)} Token（${period}）`;
-      });
+      // 对齐 CreditDaddy 2e4b81e1：只认 meter==='model_usage' 的权益，并按 unit_type 格式化
+      const grants = (Array.isArray(zp.entitlements) ? zp.entitlements : [])
+        .filter((e) => e && e.meter === "model_usage")
+        .map((e) => {
+          const period = PLAN_PERIOD_LABEL[String(e?.period || "one_time")] || "一次性";
+          const unitType = typeof e?.unit_type === "string" && e.unit_type ? e.unit_type : "token";
+          const unitLabel = unitType === "token" ? "Token" : unitType;
+          return `${e?.show_name || e?.showName || "额度"} · ${formatGrantUnits(e?.grant_units)} ${unitLabel}（${period}）`;
+        });
       out.set(id, {
         name: String(zp.name || "").trim() || id,
         description: String(zp.description || "").trim(),
@@ -255,6 +260,7 @@ export async function reportZcodeActivationEvents({
  */
 export async function fetchZcodeCampaignPlans({
   token,
+  oauthAccessToken = null,
   userId = null,
   deviceMid,
   appVersion = ZCODE_APP_VERSION_FALLBACK,
@@ -262,9 +268,10 @@ export async function fetchZcodeCampaignPlans({
   fetchImpl = proxyAwareFetch,
   sleep,
 } = {}) {
-  if (!token) throw new Error("连接缺少 ZCode plan JWT");
+  if (!token && !oauthAccessToken) throw new Error("连接缺少 ZCode plan JWT");
+  const billingToken = token || oauthAccessToken;
   const activation = await reportZcodeActivationEvents({
-    token,
+    token: billingToken,
     userId,
     deviceMid,
     appVersion,
@@ -280,11 +287,13 @@ export async function fetchZcodeCampaignPlans({
     const previewUrl = `${ZCODE_BILLING_PREVIEW_URL}?app_version=${encodeURIComponent(appVersion)}&platform=${encodeURIComponent(currentPlatform())}`;
     const res = await fetchImpl(
       previewUrl,
-      { method: "GET", headers: buildZcodeCampaignHeaders(token, deviceMid, appVersion) },
+      { method: "GET", headers: buildZcodeCampaignHeaders(billingToken, deviceMid, appVersion) },
       proxyOptions,
     );
     const v = await parseJsonSafe(res);
-    if (Number(v?.code) === 0) {
+    if (!res.ok) {
+      previewErr = `HTTP ${res.status}${v?.msg || v?.message ? ` ${v.msg || v.message}` : ""}`.trim();
+    } else if (Number(v?.code) === 0) {
       previewPlans = normalizeZcodePreviewPlans(v);
       serverTime = toIso(v?.data?.server_time);
     } else {
@@ -294,17 +303,32 @@ export async function fetchZcodeCampaignPlans({
     previewErr = err?.message || String(err);
   }
 
+  // 对齐 CreditDaddy 2e4b81e1：marketing/touch 优先使用 oauth 登录 access_token，
+  // 缺失或失败时再退回 plan JWT；HTTP 429 / 非 2xx / 非 JSON 必须记入 error，不得吞成空投放。
+  const touchTokens = [];
+  for (const t of [oauthAccessToken, billingToken]) {
+    const s = typeof t === "string" ? t.trim() : "";
+    if (s && !touchTokens.includes(s)) touchTokens.push(s);
+  }
   let marketingPlans = [];
   let marketingErr = null;
-  try {
-    const touchUrl = `${ZCODE_MARKETING_TOUCH_URL}?seq=${Date.now() % 1_000_000}`;
-    const res = await fetchImpl(
-      touchUrl,
-      { method: "GET", headers: buildZcodeCampaignHeaders(token, deviceMid, appVersion) },
-      proxyOptions,
-    );
-    const v = await parseJsonSafe(res);
-    if (Number(v?.code) === 0) {
+  for (const touchToken of touchTokens) {
+    try {
+      const touchUrl = `${ZCODE_MARKETING_TOUCH_URL}?seq=${Date.now() % 1_000_000}`;
+      const res = await fetchImpl(
+        touchUrl,
+        { method: "GET", headers: buildZcodeCampaignHeaders(touchToken, deviceMid, appVersion) },
+        proxyOptions,
+      );
+      const v = await parseJsonSafe(res);
+      if (!res.ok) {
+        marketingErr = `HTTP ${res.status}${v?.msg || v?.message ? ` ${v.msg || v.message}` : ""}`.trim();
+        continue;
+      }
+      if (Number(v?.code) !== 0) {
+        marketingErr = v?.msg || v?.message || `code ${v?.code}`;
+        continue;
+      }
       const deliveries = Array.isArray(v?.data?.deliveries) ? v.data.deliveries : [];
       const ids = new Set();
       const metas = new Map();
@@ -325,11 +349,11 @@ export async function fetchZcodeCampaignPlans({
           source: "marketing",
         };
       });
-    } else {
-      marketingErr = v?.msg || v?.message || `code ${v?.code}`;
+      marketingErr = null;
+      if (marketingPlans.length > 0) break;
+    } catch (err) {
+      marketingErr = err?.message || String(err);
     }
-  } catch (err) {
-    marketingErr = err?.message || String(err);
   }
 
   const byId = new Map();

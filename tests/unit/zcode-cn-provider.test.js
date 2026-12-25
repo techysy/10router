@@ -281,7 +281,7 @@ describe("zcode-cn executor + usage（指纹与配额解析）", () => {
     // 请求形状：Bearer plan JWT + 指纹 UA + X-Device-Mid（balance 端点 2026-11-30
     // 起必带，裸打 400/3001——上游不校验一致性，随机 UUID 即可）
     expect(proxyAwareFetch).toHaveBeenCalledWith(
-      "https://zcode.z.ai/api/v1/zcode-plan/billing/balance",
+      "https://zcode.z.ai/api/v1/zcode-plan/billing/balance?app_version=3.14.3",
       expect.objectContaining({
         headers: expect.objectContaining({
           Authorization: `Bearer ${PLAN_JWT}`,

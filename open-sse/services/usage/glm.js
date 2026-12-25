@@ -1,5 +1,6 @@
 import { proxyAwareFetch } from "../../utils/proxyFetch.js";
 import { U } from "./shared.js";
+import { getZcodeCnUsage } from "./zcode-cn.js";
 
 // GLM 配额端点（按区域区分）— url 单一来源为 registry transport.usage
 const GLM_QUOTA_URLS = {
@@ -57,9 +58,12 @@ export function parseGlmQuotaResponse(json) {
 /**
  * GLM Coding Plan usage（国际站 + 中国区）
  * OAuth 连接无 apiKey——coding-plan key 存在 accessToken 上，调用方负责兜底。
+ * 国际版若 api.z.ai 查无额度且连接持有 zcodeJwtToken，则回退查询 zcode.z.ai 套餐/活动包。
  */
-export async function getGlmUsage(apiKey, provider, proxyOptions = null) {
+export async function getGlmUsage(apiKey, provider, proxyOptions = null, providerSpecificData = null) {
+  const zcodeJwt = provider === "glm" ? providerSpecificData?.zcodeJwtToken : null;
   if (!apiKey) {
+    if (zcodeJwt) return getZcodeCnUsage(zcodeJwt, proxyOptions, providerSpecificData);
     return { message: "GLM API key not available." };
   }
 
@@ -75,6 +79,10 @@ export async function getGlmUsage(apiKey, provider, proxyOptions = null) {
     }, proxyOptions);
 
     if (!response.ok) {
+      if (zcodeJwt) {
+        const zcodeFallback = await getZcodeCnUsage(zcodeJwt, proxyOptions, providerSpecificData);
+        if (zcodeFallback?.quotas && Object.keys(zcodeFallback.quotas).length) return zcodeFallback;
+      }
       if (response.status === 401) {
         return { message: "GLM API key invalid or expired." };
       }
@@ -83,8 +91,16 @@ export async function getGlmUsage(apiKey, provider, proxyOptions = null) {
 
     const json = await response.json();
     const { plan, quotas } = parseGlmQuotaResponse(json);
+    if (!Object.keys(quotas).length && zcodeJwt) {
+      const zcodeFallback = await getZcodeCnUsage(zcodeJwt, proxyOptions, providerSpecificData);
+      if (zcodeFallback?.quotas && Object.keys(zcodeFallback.quotas).length) return zcodeFallback;
+    }
     return { plan, quotas };
   } catch (error) {
+    if (zcodeJwt) {
+      const zcodeFallback = await getZcodeCnUsage(zcodeJwt, proxyOptions, providerSpecificData);
+      if (zcodeFallback?.quotas && Object.keys(zcodeFallback.quotas).length) return zcodeFallback;
+    }
     return { message: `GLM error: ${error.message}` };
   }
 }

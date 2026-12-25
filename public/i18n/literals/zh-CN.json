@@ -2544,5 +2544,9 @@
   "Auto-prefixed with \"{prefix}\".": "自动添加前缀 \"{prefix}\"。",
   "Failed to save": "保存失败",
   "Add {kind} Model": "添加{kind}模型",
-  "Claim": "领取"
+  "Claim": "领取",
+  "Automatically claim daily campaign credits for Qoder and Qoder CN accounts (international requires device risk identity and is limited to one claim per device per day)": "自动领取 Qoder 和 Qoder CN 账号的每日活动积分（国际版需设备风控身份且每设备每日限领一次）",
+  "Check SenseTime Raccoon daily points status (accounts requiring slider CAPTCHA are marked need_captcha for manual completion on the connection card)": "检查商汤小浣熊每日积分状态（需要滑块验证的账号会标为需验证码，前往连接卡手动完成领取）",
+  "Automatically claim Loomy 2.0 daily check-in points (checks auth/points-summary first, never blind-claims; marks need_captcha when security verification is required)": "自动领取 Loomy 2.0 每日签到积分（先查 auth/points-summary 状态，绝不盲领；触发安全验证时标为需验证码）",
+  "Loomy": "Loomy"
 }

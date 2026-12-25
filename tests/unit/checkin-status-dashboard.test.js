@@ -21,6 +21,7 @@ import {
   recordCheckinResults,
   localDayKey,
   beijingDayKey,
+  qoderDayKey,
 } from "../../src/sse/services/checkinStatus.js";
 
 const abs = (rel) => fileURLToPath(new URL(`../../${rel}`, import.meta.url));
@@ -32,10 +33,23 @@ describe("checkinStatus", () => {
     mockUpdateSettings.mockClear();
   });
 
-  it("covers all 11 daily items plus CodeBuddy CN compensation as standalone", () => {
+  it("covers all 12 daily items (incl. Loomy) plus standalone items", () => {
     const daily = CHECKIN_ITEMS.filter((i) => i.slice !== "standalone");
-    expect(daily).toHaveLength(11);
+    expect(daily).toHaveLength(12);
+    expect(CHECKIN_ITEMS.find((i) => i.key === "qoder")?.slice).toBe("sign-in");
+    expect(CHECKIN_ITEMS.find((i) => i.key === "qoder")?.dayKey).toBe(qoderDayKey);
+    expect(CHECKIN_ITEMS.find((i) => i.key === "xiaohuanxiong")?.slice).toBe("sign-in");
+    expect(CHECKIN_ITEMS.find((i) => i.key === "loomy")?.slice).toBe("sign-in");
+    expect(CHECKIN_ITEMS.find((i) => i.key === "meoo")?.slice).toBe("granted");
     expect(CHECKIN_ITEMS.find((i) => i.key === "codebuddy-cn-compensation")?.slice).toBe("standalone");
+    expect(CHECKIN_ITEMS.find((i) => i.key === "zcode-cn-campaign")?.slice).toBe("standalone");
+  });
+
+  it("uses 10:00 UTC+8 boundary for qoderDayKey", () => {
+    // 2026-12-25 09:59 UTC+8 == 2026-12-25 01:59 UTC -> still 2026-12-24 business day
+    expect(qoderDayKey(Date.parse("2026-12-25T01:59:00Z"))).toBe("2026-12-24");
+    // 2026-12-25 10:00 UTC+8 == 2026-12-25 02:00 UTC -> flips to 2026-12-25
+    expect(qoderDayKey(Date.parse("2026-12-25T02:00:00Z"))).toBe("2026-12-25");
   });
 
   it("normalizes per-provider outcome strings to canonical dashboard statuses", () => {
@@ -126,7 +140,7 @@ describe("checkinStatus", () => {
     expect(serialized).not.toContain("SECRET_KEY_3");
     expect(serialized).not.toContain("SECRET_PSD");
 
-    expect(snap.summary.totalItems).toBe(11);
+    expect(snap.summary.totalItems).toBe(12);
     expect(snap.summary.enabledItems).toBe(4);
     expect(snap.summary.checkedIn).toBe(1);
     expect(snap.summary.already).toBe(1);
@@ -351,7 +365,7 @@ describe("Experimental page check-in status dashboard contract", () => {
     const raw = JSON.stringify(snap);
     expect(raw).not.toContain("SECRET_ZC_TOKEN");
     expect(raw).not.toContain("DO_NOT_LEAK");
-    expect(snap.summary.totalItems).toBe(11);
+    expect(snap.summary.totalItems).toBe(12);
     const zc = snap.items.find((i) => i.key === "zcode-cn-campaign");
     expect(zc.slice).toBe("standalone");
     expect(zc.accounts[0].name).toBe("131******34@phone.local");

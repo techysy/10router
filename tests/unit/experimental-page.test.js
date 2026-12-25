@@ -366,9 +366,9 @@ describe("experimental page layout", () => {
   });
 
   it("subdivides the check-ins by how the points arrive", () => {
-    // Two daily slices: the account signs in itself, vs the provider simply
-    // grants the points (Meoo's daily-login gift, Qoder's campaign credits,
-    // the Raccoon's daily claim).
+    // Two daily slices: the account signs in / claims actively (incl. Qoder,
+    // Xiaohuanxiong, Loomy 2.0), vs the provider grants the points on login
+    // with no claim endpoint (Meoo).
     expect(cardSrc).toContain('translate("Daily sign-in")');
     expect(cardSrc).toContain('translate("Granted daily, nothing to press")');
     expect(cardSrc).toContain('visibleItems.filter((i) => i.slice === "sign-in")');
@@ -385,11 +385,14 @@ describe("experimental page layout", () => {
       "lobsteraiCheckin",
       "codeBuddyCheckin",
       "codeBuddyIntlCheckin",
+      "qoderCheckin",
+      "xiaohuanxiongCheckin",
+      "loomyCheckin",
     ]) {
       expect(signInMatches, key).toContain(key);
       expect(grantedMatches, key).not.toContain(key);
     }
-    for (const key of ["meooCheckin", "qoderCheckin", "xiaohuanxiongCheckin"]) {
+    for (const key of ["meooCheckin"]) {
       expect(grantedMatches, key).toContain(key);
       expect(signInMatches, key).not.toContain(key);
     }

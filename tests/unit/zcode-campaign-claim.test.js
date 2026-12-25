@@ -65,7 +65,7 @@ describe("zcodeCampaign protocol helper", () => {
                   plan_id: "wk-1",
                   name: "ZCODE WEEKEND BUILD",
                   priority: 10,
-                  entitlements: [{ show_name: "GLM-5.4", grant_units: 100000000, period: "one_time" }],
+                  entitlements: [{ meter: "model_usage", unit_type: "token", show_name: "GLM-5.4", grant_units: 100000000, period: "one_time" }],
                 },
               },
               {
@@ -76,7 +76,7 @@ describe("zcodeCampaign protocol helper", () => {
                   plan_id: "hidden-2",
                   name: "HIDDEN PACK",
                   priority: 5,
-                  entitlements: [{ show_name: "GLM-5.3", grant_units: 50000000, period: "one_time" }],
+                  entitlements: [{ meter: "model_usage", unit_type: "token", show_name: "GLM-5.3", grant_units: 50000000, period: "one_time" }],
                 },
               },
             ],

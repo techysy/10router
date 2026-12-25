@@ -74,9 +74,11 @@ const ITEM_DESCRIPTIONS = {
   meoo:
     "Automatically trigger the daily login for Meoo connections and verify the 2000-point gift lands — replaces the manual button on the quota card",
   qoder:
-    "Automatically claim daily campaign credits for Qoder and Qoder CN accounts",
+    "Automatically claim daily campaign credits for Qoder and Qoder CN accounts (international requires device risk identity and is limited to one claim per device per day)",
   xiaohuanxiong:
-    "Auto-claim the SenseTime Raccoon daily points (no-CAPTCHA direct path only; accounts needing the slider CAPTCHA are marked for manual claim on the connection card)",
+    "Check SenseTime Raccoon daily points status (accounts requiring slider CAPTCHA are marked need_captcha for manual completion on the connection card)",
+  loomy:
+    "Automatically claim Loomy 2.0 daily check-in points (checks auth/points-summary first, never blind-claims; marks need_captcha when security verification is required)",
   "codebuddy-cn-compensation":
     "Automatically claim temporary campaign compensation and gifts for CodeBuddy CN accounts",
   "zcode-cn-campaign":
