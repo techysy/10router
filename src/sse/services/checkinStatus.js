@@ -147,10 +147,10 @@ export const CHECKIN_ITEMS = [
   },
   {
     key: "zcode-cn-campaign",
-    label: "ZCode CN campaign reward",
+    label: "ZCode campaign reward",
     settingKey: "zcodeCampaignClaim",
     doneKey: "zcodeCampaignDone",
-    providers: ["zcode-cn"],
+    providers: ["zcode-cn", "glm"],
     slice: "standalone",
     dayKey: localDayKey,
     legacyPsdKey: "zcodeCampaignLastClaim",
@@ -313,14 +313,16 @@ export function buildCheckinStatusSnapshot({
     // it under "cooling" so the user sees why it isn't claiming instead of it
     // silently disappearing from the dashboard.
     const coolingExtra = typeof predicate === "function"
-      ? allConns.filter(
-          (c) =>
-            c &&
-            item.providers.includes(c.provider) &&
-            !c.external &&
-            isNeedsReauthCooling(c, nowMs) &&
-            !matching.some((m) => m.id === c.id)
-        )
+      ? allConns.filter((c) => {
+          if (!c || !item.providers.includes(c.provider) || c.external) return false;
+          if (!isNeedsReauthCooling(c, nowMs) || matching.some((m) => m.id === c.id)) return false;
+          // Exclude plain glm API-key connections without a ZCode JWT from ZCode campaign status.
+          if (item.key === "zcode-cn-campaign" && c.provider === "glm") {
+            const jwt = c.providerSpecificData?.zcodeJwtToken;
+            return typeof jwt === "string" && Boolean(jwt.trim());
+          }
+          return true;
+        })
       : [];
 
     const combined = [...matching, ...coolingExtra];
