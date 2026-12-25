@@ -286,7 +286,29 @@ const NORMALIZERS = {
   "ollama-search": normalizeOllamaSearch,
   "tinyfish": normalizeTinyFish,
   "keenable": normalizeKeenable,
+  "jina-reader": normalizeJinaSearch,
 };
+
+// ── Jina Search (s.jina.ai) ──────────────────────────────────────────────
+// JSON shape (Accept: application/json):
+// { code, status, data: [{ title, url, description?, content?, publishedTime?, usage?: { tokens } }], meta?: { usage?: { tokens } } }
+function normalizeJinaSearch(data, _query, _searchType) {
+  const now = new Date().toISOString();
+  const items = Array.isArray(data?.data) ? data.data : (Array.isArray(data?.results) ? data.results : []);
+  const results = items.map((item, idx) => {
+    const content = typeof item?.content === "string" ? item.content : undefined;
+    const snippet = item?.description || item?.snippet || (content ? content.slice(0, 300) : "");
+    return makeResult("jina-reader", {
+      title: item?.title,
+      url: item?.url,
+      snippet,
+      full_text: content,
+      text_format: "markdown",
+      published_at: item?.publishedTime || item?.published_at || null,
+    }, idx, now);
+  });
+  return { results, totalResults: results.length };
+}
 
 /**
  * Dispatch to the appropriate normalizer based on providerId.

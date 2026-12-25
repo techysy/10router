@@ -16,7 +16,11 @@ export default {
   authType: "apikey",
   serviceKinds: [
     "embedding",
-    "rerank"
+    "rerank",
+    "systemone"
+  ],
+  models: [
+    { id: "jina-decision-v1", name: "Jina Decision v1", kind: "systemone" }
   ],
   embeddingConfig: {
     baseUrl: "https://api.jina.ai/v1/embeddings",
@@ -47,7 +51,15 @@ export default {
     authHeader: "bearer",
     models: [
       { id: "jina-reranker-v3.5", name: "Jina Reranker v3.5" },
+      { id: "jina-reranker-v3", name: "Jina Reranker v3" },
+      { id: "jina-reranker-m0", name: "Jina Reranker m0 (Multimodal)" },
       { id: "jina-reranker-v2-base-multilingual", name: "Jina Reranker v2 Multilingual" }
     ]
+  },
+  // Same Bearer key; System One-compatible decision endpoint (state + typed questions).
+  systemoneConfig: {
+    baseUrl: "https://api.jina.ai/v1/decisions",
+    authType: "apikey",
+    authHeader: "bearer"
   }
 };

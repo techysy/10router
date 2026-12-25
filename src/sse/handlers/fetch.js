@@ -17,6 +17,7 @@ import { checkAndRefreshToken, persistRefreshedCredentials } from "../services/t
 import { handleComboChat, getComboModelsFromData } from "open-sse/services/combo.js";
 import { resolveSimpleComboConfig } from "../services/comboDispatch.js";
 import { assertPublicUrl } from "@/shared/utils/ssrfGuard.js";
+import { saveRequestUsage } from "@/lib/usageDb.js";
 
 /**
  * Handle web fetch (URL extraction) request for the SSE/Next.js server.
@@ -77,12 +78,17 @@ export async function handleFetch(request) {
     return errorResponse(HTTP_STATUS.BAD_REQUEST, "Missing required field: url");
   }
 
-  // Validate URL format
+  // Validate URL format and protocol
+  let parsedTargetUrl;
   try {
-    new URL(targetUrl);
+    parsedTargetUrl = new URL(targetUrl);
   } catch {
     log.warn("FETCH", "Invalid URL", { url: targetUrl });
     return errorResponse(HTTP_STATUS.BAD_REQUEST, "Invalid URL format");
+  }
+  if (parsedTargetUrl.protocol !== "http:" && parsedTargetUrl.protocol !== "https:") {
+    log.warn("FETCH", "Blocked URL protocol", { url: targetUrl });
+    return errorResponse(HTTP_STATUS.BAD_REQUEST, `Invalid URL protocol: ${parsedTargetUrl.protocol}`);
   }
 
   // SSRF guard: reject internal/private/metadata targets
@@ -118,6 +124,9 @@ async function handleSingleProviderFetch(body, providerInput, request, apiKey, s
   const targetUrl = body.url;
   const format = body.format;
   const maxCharacters = body.max_characters;
+  const providerOptions = body.provider_options || body.options;
+  const reqStartTime = Date.now();
+  const reqPathname = new URL(request.url).pathname;
   const providerId = resolveProviderId(providerInput);
   const resolvedProvider = AI_PROVIDERS[providerId];
 
@@ -148,6 +157,7 @@ async function handleSingleProviderFetch(body, providerInput, request, apiKey, s
       provider: resolvedProvider.id,
       providerConfig,
       credentials: null,
+      providerOptions,
       log
     });
     if (result.success) {
@@ -163,6 +173,10 @@ async function handleSingleProviderFetch(body, providerInput, request, apiKey, s
   let lastError = null;
   let lastStatus = null;
 
+  // Credential fallback: some fetch providers reuse the API key of a related
+  // provider (e.g. jina-reader reuses the `jina-ai` key pool).
+  const fallbackProviderId = resolvedProvider.credentialFallback;
+
   // Lock scope for this handler. Mirrors search.js: without a model argument
   // markAccountUnavailable would write an account-wide `__all` lock, taking the
   // whole account offline for a single webFetch failure, and clearAccountError
@@ -173,7 +187,16 @@ async function handleSingleProviderFetch(body, providerInput, request, apiKey, s
 
   const routingIdentity = getRoutingIdentity(request, apiKey, body);
   while (true) {
-    const credentials = await getProviderCredentials(providerId, excludeConnectionIds, fetchLockKey, { routingIdentity });
+    let credentialProviderId = providerId;
+    let credentials = await getProviderCredentials(providerId, excludeConnectionIds, fetchLockKey, { routingIdentity });
+
+    if (!credentials && fallbackProviderId) {
+      credentials = await getProviderCredentials(fallbackProviderId, excludeConnectionIds, fetchLockKey, { routingIdentity });
+      if (credentials) {
+        credentialProviderId = fallbackProviderId;
+        log.info("AUTH", `\x1b[32m${providerId} reusing ${fallbackProviderId} credentials\x1b[0m`);
+      }
+    }
 
     if (!credentials || credentials.allRateLimited) {
       if (credentials?.allRateLimited) {
@@ -192,7 +215,7 @@ async function handleSingleProviderFetch(body, providerInput, request, apiKey, s
 
     log.info("AUTH", `\x1b[32mUsing ${providerId} account: ${credentials.connectionName}\x1b[0m`);
 
-    const refreshedCredentials = await checkAndRefreshToken(providerId, credentials);
+    const refreshedCredentials = await checkAndRefreshToken(credentialProviderId, credentials);
 
     const result = await handleFetchCore({
       url: targetUrl,
@@ -201,6 +224,7 @@ async function handleSingleProviderFetch(body, providerInput, request, apiKey, s
       provider: resolvedProvider.id,
       providerConfig,
       credentials: refreshedCredentials,
+      providerOptions,
       log,
       // Shared with every other handler — see persistRefreshedCredentials. This
       // used to write only { accessToken, refreshToken, providerSpecificData },
@@ -210,7 +234,7 @@ async function handleSingleProviderFetch(body, providerInput, request, apiKey, s
       onCredentialsRefreshed: async (newCreds) => {
         await persistRefreshedCredentials(credentials.connectionId, newCreds, {
           providerSpecificData: credentials.providerSpecificData,
-          provider: providerId,
+          provider: credentialProviderId,
           log,
         });
       }
@@ -219,12 +243,24 @@ async function handleSingleProviderFetch(body, providerInput, request, apiKey, s
     if (result.success) {
       credentials.commitSession?.([]);
       await clearAccountError(credentials.connectionId, credentials, fetchLockKey);
+      if (result.tokenUsage) {
+        saveRequestUsage({
+          provider: providerId,
+          model: `${providerId}/fetch`,
+          connectionId: credentials.connectionId,
+          apiKey,
+          endpoint: reqPathname,
+          tokens: result.tokenUsage,
+          status: "success",
+          meta: { latencyMs: Date.now() - reqStartTime },
+        }).catch(() => {});
+      }
       return new Response(JSON.stringify(result.data), {
         headers: { "Content-Type": "application/json", "Access-Control-Allow-Origin": "*" }
       });
     }
 
-    const { shouldFallback } = await markAccountUnavailable(credentials.connectionId, result.status, result.error, providerId, fetchLockKey);
+    const { shouldFallback } = await markAccountUnavailable(credentials.connectionId, result.status, result.error, credentialProviderId, fetchLockKey);
 
     if (shouldFallback) {
       log.warn("AUTH", `Account ${credentials.connectionName} unavailable (${result.status}), trying fallback`);

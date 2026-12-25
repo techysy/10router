@@ -3,9 +3,18 @@
 // Returns normalized shape across all providers
 
 import { doubaoApiError } from "../../utils/doubaoApi.js";
+import { fetchPublic } from "../../../src/shared/utils/ssrfGuard.js";
 
 const DEFAULT_TIMEOUT_MS = 15000;
 const DEFAULT_FORMAT = "markdown";
+const JINA_DEFAULT_BASE_URL = "https://r.jina.ai/";
+const JINA_ALLOWED_ENGINES = new Set(["direct", "browser", "cf-browser-rendering", "readerlm-v2"]);
+const JINA_ALLOWED_RETURN_FORMATS = new Set(["markdown", "html", "text", "screenshot", "pageshot"]);
+const JINA_ALLOWED_RETAIN_IMAGES = new Set(["none", "all", "alt"]);
+const JINA_ALLOWED_LINKS_SUMMARY = new Set(["true", "false", "all"]);
+const JINA_PAGE_RE = /^\d+(?:-\d+)?(?:,\d+(?:-\d+)?)*$/;
+const JINA_DEFAULT_OCR_BUDGET = 50000;
+const JINA_DEFAULT_MAX_BUDGET = 200000;
 
 /**
  * @typedef {Object} FetchResult
@@ -59,16 +68,129 @@ function parseJinaTitle(text) {
   return m ? m[1].trim() : null;
 }
 
-function buildData({ provider, url, title, format, text, costUsd, responseMs, upstreamMs }) {
+function buildData({ provider, url, title, format, text, costUsd, responseMs, upstreamMs, publishedAt, tokens }) {
+  const usage = { fetch_cost_usd: costUsd ?? null };
+  if (Number.isSafeInteger(tokens) && tokens > 0) usage.tokens = tokens;
   return {
     provider,
     url,
     title: title || null,
     content: { format, text: text || "", length: (text || "").length },
-    metadata: { author: null, published_at: null, language: null },
-    usage: { fetch_cost_usd: costUsd ?? null },
+    metadata: { author: null, published_at: publishedAt || null, language: null },
+    usage,
     metrics: { response_time_ms: responseMs, upstream_latency_ms: upstreamMs }
   };
+}
+
+function parseUsageTokens(raw) {
+  const n = Number(raw);
+  return Number.isSafeInteger(n) && n > 0 ? n : null;
+}
+
+function parsePositiveInt(raw) {
+  const n = typeof raw === "string" ? Number(raw.trim()) : raw;
+  return Number.isInteger(n) && n > 0 ? n : null;
+}
+
+function buildJinaHeaders({ apiKey, fmt, providerOptions, providerConfig }) {
+  const opts = providerOptions && typeof providerOptions === "object" ? providerOptions : {};
+  const headers = {
+    "content-type": "application/json",
+    accept: "application/json",
+    ...(apiKey ? { authorization: `Bearer ${apiKey}` } : {}),
+  };
+
+  const maxBudget = parsePositiveInt(providerConfig?.maxTokenBudget) || JINA_DEFAULT_MAX_BUDGET;
+  const defaultOcrBudget = Math.min(
+    parsePositiveInt(providerConfig?.defaultOcrTokenBudget) || JINA_DEFAULT_OCR_BUDGET,
+    maxBudget
+  );
+
+  // Allowlisted engine selector
+  const engine = opts.engine;
+  if (typeof engine === "string" && JINA_ALLOWED_ENGINES.has(engine.trim())) {
+    headers["X-Engine"] = engine.trim();
+  }
+
+  // Return format (explicit option wins; otherwise map non-default fmt)
+  const rawFormat = opts.return_format ?? opts.returnFormat ?? fmt;
+  if (typeof rawFormat === "string") {
+    const normalizedFmt = rawFormat.trim().toLowerCase();
+    if (JINA_ALLOWED_RETURN_FORMATS.has(normalizedFmt) && (opts.return_format || opts.returnFormat || normalizedFmt !== DEFAULT_FORMAT)) {
+      headers["X-Return-Format"] = normalizedFmt;
+    }
+  }
+
+  // Upstream fetch timeout (seconds, clamped 1..180)
+  const timeoutSec = parsePositiveInt(opts.timeout);
+  if (timeoutSec) {
+    headers["X-Timeout"] = String(Math.min(timeoutSec, 180));
+  }
+
+  // High-cost OCR pipeline (jina-ocr-v1 = 40x token cost): OFF by default.
+  // Allowed only when explicitly requested, not disabled by server policy, and
+  // always protected by a mandatory X-Token-Budget ceiling.
+  const rawRespondWith = opts.respond_with ?? opts.respondWith;
+  const respondWithStr = typeof rawRespondWith === "string" ? rawRespondWith.trim() : "";
+  if (respondWithStr && respondWithStr !== "jina-ocr-v1") {
+    return { error: { status: 400, message: `Unsupported respond_with value: ${respondWithStr}` } };
+  }
+  const wantsOcr = opts.ocr === true || respondWithStr === "jina-ocr-v1";
+  if (wantsOcr) {
+    const envDisabled = process.env.JINA_READER_DISABLE_OCR === "1" || process.env.JINA_READER_DISABLE_OCR === "true";
+    if (envDisabled || providerConfig?.disableOcr === true) {
+      return { error: { status: 403, message: "jina-ocr-v1 is disabled by server policy" } };
+    }
+    headers["X-Respond-With"] = "jina-ocr-v1";
+  }
+
+  // Token budget: optional normally (clamped to maxBudget), mandatory when OCR is enabled.
+  const requestedBudget = parsePositiveInt(opts.token_budget ?? opts.tokenBudget);
+  if (requestedBudget) {
+    headers["X-Token-Budget"] = String(Math.min(requestedBudget, maxBudget));
+  } else if (wantsOcr) {
+    headers["X-Token-Budget"] = String(defaultOcrBudget);
+  }
+
+  // PDF page selection
+  const page = opts.page;
+  if (typeof page === "number" && Number.isInteger(page) && page > 0) {
+    headers["X-Page"] = String(page);
+  } else if (typeof page === "string" && JINA_PAGE_RE.test(page.trim())) {
+    headers["X-Page"] = page.trim();
+  }
+
+  // CSS selectors
+  const targetSel = opts.target_selector ?? opts.targetSelector;
+  if (typeof targetSel === "string" && targetSel.trim()) headers["X-Target-Selector"] = targetSel.trim();
+  const waitSel = opts.wait_for_selector ?? opts.waitForSelector;
+  if (typeof waitSel === "string" && waitSel.trim()) headers["X-Wait-For-Selector"] = waitSel.trim();
+  const removeSel = opts.remove_selector ?? opts.removeSelector;
+  if (typeof removeSel === "string" && removeSel.trim()) headers["X-Remove-Selector"] = removeSel.trim();
+
+  // Images / links handling
+  const retainImages = opts.retain_images ?? opts.retainImages;
+  if (typeof retainImages === "string" && JINA_ALLOWED_RETAIN_IMAGES.has(retainImages.trim())) {
+    headers["X-Retain-Images"] = retainImages.trim();
+  }
+  const retainLinks = opts.retain_links ?? opts.retainLinks;
+  if (typeof retainLinks === "boolean") {
+    headers["X-Retain-Links"] = String(retainLinks);
+  } else if (typeof retainLinks === "string" && retainLinks.trim() && retainLinks.trim().length <= 32) {
+    headers["X-Retain-Links"] = retainLinks.trim();
+  }
+  const linksSummary = opts.with_links_summary ?? opts.withLinksSummary;
+  if (typeof linksSummary === "boolean") {
+    headers["X-With-Links-Summary"] = String(linksSummary);
+  } else if (typeof linksSummary === "string" && JINA_ALLOWED_LINKS_SUMMARY.has(linksSummary.trim())) {
+    headers["X-With-Links-Summary"] = linksSummary.trim();
+  }
+
+  if (opts.no_cache === true || opts.noCache === true) {
+    headers["X-No-Cache"] = "true";
+  }
+
+  return { headers };
 }
 
 async function readJsonOrText(res) {
@@ -91,7 +213,7 @@ async function readJsonOrText(res) {
  * @param {Function} [params.log]
  * @returns {Promise<FetchResult>}
  */
-export async function handleFetchCore({ url, format, maxCharacters, provider, providerConfig, credentials, log }) {
+export async function handleFetchCore({ url, format, maxCharacters, provider, providerConfig, credentials, providerOptions, log }) {
   if (!url || typeof url !== "string") {
     return { success: false, status: 400, error: "url is required" };
   }
@@ -110,7 +232,7 @@ export async function handleFetchCore({ url, format, maxCharacters, provider, pr
       return await runFirecrawl({ url, fmt, timeoutMs, apiKey, maxCharacters, costPerQuery, startedAt, baseUrl: providerConfig?.baseUrl });
     }
     if (provider === "jina-reader") {
-      return await runJina({ url, fmt, timeoutMs, apiKey, maxCharacters, costPerQuery, startedAt });
+      return await runJina({ url, fmt, timeoutMs, apiKey, maxCharacters, costPerQuery, startedAt, providerConfig, providerOptions });
     }
     if (provider === "tavily") {
       return await runTavily({ url, fmt, timeoutMs, apiKey, maxCharacters, costPerQuery, startedAt });
@@ -179,31 +301,85 @@ async function runFirecrawl({ url, fmt, timeoutMs, apiKey, maxCharacters, costPe
   };
 }
 
-async function runJina({ url, fmt, timeoutMs, apiKey, maxCharacters, costPerQuery, startedAt }) {
+async function runJina({ url, fmt, timeoutMs, apiKey, maxCharacters, costPerQuery, startedAt, providerConfig, providerOptions }) {
+  const built = buildJinaHeaders({ apiKey, fmt, providerOptions, providerConfig });
+  if (built.error) {
+    return { success: false, status: built.error.status, error: built.error.message };
+  }
+
+  const rawBase = providerConfig?.baseUrl ? providerConfig.baseUrl.replace(/\/+$/, "") + "/" : JINA_DEFAULT_BASE_URL;
+  const isCustomBase = rawBase !== JINA_DEFAULT_BASE_URL;
   const upstreamStart = Date.now();
-  const r = await tryFetch("https://r.jina.ai/", {
-    method: "POST",
-    headers: {
-      "content-type": "application/json",
-      ...(apiKey ? { authorization: `Bearer ${apiKey}` } : {})
-    },
-    body: JSON.stringify({ url })
-  }, timeoutMs);
+  let r;
+  if (isCustomBase) {
+    const ctrl = new AbortController();
+    const timer = setTimeout(() => ctrl.abort(), timeoutMs);
+    try {
+      const res = await fetchPublic(rawBase, {
+        method: "POST",
+        headers: sanitizeHeaders(built.headers),
+        body: JSON.stringify({ url }),
+        signal: ctrl.signal
+      });
+      r = { ok: true, res };
+    } catch (err) {
+      const isAbort = err?.name === "AbortError";
+      r = { ok: false, timeout: isAbort, error: err?.message || String(err) };
+    } finally {
+      clearTimeout(timer);
+    }
+  } else {
+    r = await tryFetch(rawBase, {
+      method: "POST",
+      headers: built.headers,
+      body: JSON.stringify({ url })
+    }, timeoutMs);
+  }
 
   if (!r.ok) {
     return { success: false, status: r.timeout ? 504 : 502, error: r.error };
   }
   const upstreamMs = Date.now() - upstreamStart;
-  const body = await r.res.text();
+  const { json, text: rawText } = await readJsonOrText(r.res);
   if (!r.res.ok) {
-    return { success: false, status: r.res.status, error: body?.slice(0, 500) || `Jina error: ${r.res.status}` };
+    const errText = json ? JSON.stringify(json) : (rawText || "");
+    return { success: false, status: r.res.status, error: errText.slice(0, 500) || `Jina error: ${r.res.status}` };
   }
-  const text = truncate(body, maxCharacters);
+
+  const headerTokens = parseUsageTokens(r.res.headers?.get?.("x-usage-tokens"));
+  let title = null;
+  let contentText = "";
+  let finalUrl = url;
+  let publishedAt = null;
+  let tokens = headerTokens;
+
+  if (json && typeof json === "object") {
+    const d = json.data && typeof json.data === "object" ? json.data : json;
+    title = d.title || null;
+    finalUrl = d.url || url;
+    publishedAt = d.publishedTime || d.published_at || null;
+    const bodyContent = typeof d.content === "string"
+      ? d.content
+      : (typeof d.text === "string" ? d.text : (typeof d.html === "string" ? d.html : ""));
+    contentText = truncate(bodyContent, maxCharacters);
+    tokens = parseUsageTokens(d.usage?.tokens) ?? parseUsageTokens(json.usage?.tokens) ?? headerTokens;
+  } else {
+    const body = rawText || "";
+    title = parseJinaTitle(body);
+    contentText = truncate(body, maxCharacters);
+  }
+
+  const tokenUsage = tokens
+    ? { prompt_tokens: tokens, completion_tokens: 0, total_tokens: tokens }
+    : null;
+
   return {
     success: true,
+    tokenUsage,
     data: buildData({
-      provider: "jina-reader", url, title: parseJinaTitle(body), format: fmt, text,
-      costUsd: costPerQuery, responseMs: Date.now() - startedAt, upstreamMs
+      provider: "jina-reader", url: finalUrl, title, format: fmt, text: contentText,
+      costUsd: costPerQuery, responseMs: Date.now() - startedAt, upstreamMs,
+      publishedAt, tokens
     })
   };
 }

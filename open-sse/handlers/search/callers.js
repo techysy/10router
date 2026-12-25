@@ -436,6 +436,50 @@ function buildDoubaoRequest(config, params) {
   };
 }
 
+// ── Jina Search (s.jina.ai) ──────────────────────────────────────────────
+// GET https://s.jina.ai/?q=…
+// Auth: Bearer (required — unauthenticated requests return 401).
+// Bills a minimum of 10,000 tokens per query from the shared Jina token pool.
+const JINA_SEARCH_ALLOWED_ENGINES = new Set(["direct", "browser", "cf-browser-rendering", "readerlm-v2"]);
+
+function buildJinaSearchRequest(config, params) {
+  const apiKey = params.token;
+  if (!apiKey) throw new Error("Jina Search requires an API key");
+
+  const { includes } = parseDomainFilter(params.domainFilter);
+  const qp = new URLSearchParams({ q: params.query });
+  const headers = {
+    Accept: "application/json",
+    Authorization: `Bearer ${apiKey}`,
+  };
+
+  if (includes.length > 0) {
+    headers["X-Site"] = includes.join(",");
+  }
+
+  const opts = params.providerOptions && typeof params.providerOptions === "object" ? params.providerOptions : {};
+  const engine = opts.engine;
+  if (typeof engine === "string" && JINA_SEARCH_ALLOWED_ENGINES.has(engine.trim())) {
+    headers["X-Engine"] = engine.trim();
+  }
+  const timeoutSec = Number(opts.timeout);
+  if (Number.isInteger(timeoutSec) && timeoutSec > 0) {
+    headers["X-Timeout"] = String(Math.min(timeoutSec, 180));
+  }
+  const tokenBudget = Number(opts.token_budget ?? opts.tokenBudget);
+  if (Number.isInteger(tokenBudget) && tokenBudget > 0) {
+    headers["X-Token-Budget"] = String(Math.min(tokenBudget, 200000));
+  }
+  if (opts.no_cache === true || opts.noCache === true) {
+    headers["X-No-Cache"] = "true";
+  }
+
+  return {
+    url: `${resolveBaseUrl(config, params)}/?${qp}`,
+    init: { method: "GET", headers },
+  };
+}
+
 // ── Dispatcher ──────────────────────────────────────────────────────────
 
 const BUILDERS = {
@@ -454,6 +498,7 @@ const BUILDERS = {
   "ollama-search": buildOllamaSearchRequest,
   "tinyfish": buildTinyFishRequest,
   "keenable": buildKeenableRequest,
+  "jina-reader": buildJinaSearchRequest,
 };
 
 /**
