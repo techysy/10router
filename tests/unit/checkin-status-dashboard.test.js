@@ -281,16 +281,19 @@ describe("Experimental page check-in status dashboard contract", () => {
     expect(CARD).toContain("self-start");
     expect(CARD).toContain("function itemSortRank(item)");
     expect(CARD).toContain(".sort(compareCheckinItems)");
-    // Embedded standalone campaign panels live inside ExperimentalClient.js
+    // Embedded standalone campaign panels live inside ExperimentalClient.js (minimalist mode)
     expect(EXP).toContain("function StandaloneCampaignPanel(");
     expect(EXP).toContain('onSnapshotChange={setCheckinSnapshot}');
     expect(EXP).toContain('fetch("/api/checkin/run"');
     expect(EXP).toContain("standaloneBySetting.get(\"codeBuddyCompensation\")");
     expect(EXP).toContain("standaloneBySetting.get(\"zcodeCampaignClaim\")");
-    expect(EXP).toContain("SegmentedProgressBar");
-    expect(EXP).toContain("AccountRow");
-    expect(EXP).toContain("standaloneExpanded[\"codebuddy-cn-compensation\"] === true");
-    expect(EXP).toContain("standaloneExpanded[\"zcode-cn-campaign\"] === true");
+    expect(EXP).not.toContain("SegmentedProgressBar");
+    expect(EXP).not.toContain("AccountRow");
+    expect(EXP).not.toContain("standaloneExpanded");
+    expect(EXP).not.toContain('translate("Auto ON")');
+    expect(EXP).not.toContain('translate("Auto OFF")');
+    expect(EXP).toContain("summarizeStandaloneRunResult");
+    expect(EXP).toContain('role="status"');
   });
 
   it("renders a dense 4-column unified layout with provider icons, 4 KPI overview tiles, and segmented progress bars", () => {
@@ -376,5 +379,45 @@ describe("Experimental page check-in status dashboard contract", () => {
         endsAt: "2026-12-28T01:00:00.000Z",
       },
     ]);
+  });
+
+  it("uses unified ZCode campaign wording without CN and filters plain glm connections from cooling status", () => {
+    const zcItem = CHECKIN_ITEMS.find((i) => i.key === "zcode-cn-campaign");
+    expect(zcItem.label).toBe("ZCode campaign reward");
+    expect(zcItem.providers).toEqual(["zcode-cn", "glm"]);
+    expect(EXP).toContain('translate("ZCode auto campaign claim")');
+    expect(EXP).not.toContain("ZCode CN auto campaign claim");
+    expect(CARD).not.toContain("ZCode CN campaign packages");
+
+    const nowMs = Date.parse("2026-12-25T12:00:00Z");
+    const futureCooldown = new Date(nowMs + 3600 * 1000).toISOString();
+    const snap = buildCheckinStatusSnapshot({
+      settings: { zcodeCampaignClaim: true },
+      connections: [
+        {
+          id: "glm-plain-cool",
+          provider: "glm",
+          name: "GLM API Key Only",
+          isActive: true,
+          testStatus: "needs-reauth",
+          needsReauthUntil: futureCooldown,
+        },
+        {
+          id: "glm-jwt-cool",
+          provider: "glm",
+          name: "GLM OAuth With ZCode JWT",
+          isActive: true,
+          testStatus: "needs-reauth",
+          needsReauthUntil: futureCooldown,
+          providerSpecificData: { zcodeJwtToken: "jwt-abc" },
+        },
+      ],
+      eligiblePredicates: {
+        "zcode-cn-campaign": () => false,
+      },
+      nowMs,
+    });
+    const zc = snap.items.find((i) => i.key === "zcode-cn-campaign");
+    expect(zc.accounts.map((a) => a.id)).toEqual(["glm-jwt-cool"]);
   });
 });

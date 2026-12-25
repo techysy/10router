@@ -4,6 +4,10 @@
 
 ## Unreleased（随下一版本发布）
 
+- **活动奖励开关精简为极简模式，并统一「ZCode 活动奖励」口径（2026-12-25）**：
+  - **独立活动开关极简模式（`ExperimentalClient.js`）**：移除 `StandaloneCampaignPanel` 中的进度条、`3 / 5` / `失败 2` / `最近执行` 统计条、冗余只读 `自动开` / `自动关` 徽章以及折叠账号明细列表（含误导性 `今日已签` 徽章），仅保留图标、标题、`活动奖励` 微徽章、一行说明、手动「领取」按钮（走 `/api/checkin/run`，带 loading 防连点与 6 秒自动消散/可关闭的一次性结果提示）及原生 `Toggle` 开关，全程维持暖色 UI 语言；`/api/checkin/status` 接口字段保持完全兼容。
+  - **统一「ZCode 活动奖励」不区分 CN，覆盖国际线 `glm`**：将实验性页文案、词典（`zh-CN.json` / `zh-TW.json`）与 `CHECKIN_ITEMS` 标签由 `ZCode CN 活动奖励` 统一改为 `ZCode 活动奖励`（`ZCode campaign reward`，保留底层 `zcode-cn` / `glm` provider ID 与 `zcodeCampaignClaim` / `zcode-cn-campaign` 键名兼容）。`zcodeCampaignClaim.js` 新增 `resolveZcodeCampaignToken` 同步纳入带有效 `providerSpecificData.zcodeJwtToken` 的国际线 `glm` 连接（显式使用 `zcodeJwtToken` 而非 coding-plan API key `accessToken` 请求共享的 `zcode.z.ai` 域名，继续排除无 token 的 `glm`、`zcode-free` 与 `external` 连接）；`checkinStatus.js` 的 `coolingExtra` 同步过滤普通无 `zcodeJwtToken` 的 `glm` 连接。
+
 - **合并 PR #240（ZCode 活动奖励开关 + 待生效套餐展示）、收敛活动奖励至「独立开关」并补齐 i18n（2026-12-25）**：
   - **ZCode CN 活动奖励免验证码直领与待生效套餐展示（PR #240）**：新增 `zcodeCampaign.js` / `zcodeCampaignClaim.js`（`event/report` → `billing/preview` + `marketing/touch` 发现 → 先无验证码 `billing/claim`，`1003` 记已领、`1005` 暂休、`3007/3001` 标 `need_captcha` 并退避提醒去官方 ZCode 客户端或 CreditDaddy 手动完成，排除 `zcode-free`）；`zcode-cn.js` 保留并展示未来生效的待生效活动权益（如 `ZCODE WEEKEND BUILD · 23:00 到账`），`QuotaTable.js` 新增待生效套餐徽标与到账时间显示。
   - **活动奖励移出签到网格，统一收敛至下方「独立开关」**：`CheckinStatusCard.js` 彻底移出 `slice === "standalone"` 卡片及「活动奖励」分类筛选按钮（消除重复卡、截断标题与只读「自动关」徽章），顶部 KPI 统计口径维持每日 11 项不变；`ExperimentalClient.js` 在「独立开关」区内嵌 `StandaloneCampaignPanel`，将 `codeBuddyCompensation` 与 `zcodeCampaignClaim`（含未来同类 `standalone` 项）的开关与实时进度条、状态摘要、最近执行时间、单次手动「领取」按钮（走 `/api/checkin/run`）及默认收起的账号明细（含 ZCode 待生效套餐名与 `need_captcha` 验证提示）合并一处，并复用 `CheckinStatusCard` 共享暖色组件。

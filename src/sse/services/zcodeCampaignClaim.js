@@ -1,4 +1,4 @@
-// ZCode 国内线（zcode-cn）活动奖励自动领取调度器。
+// ZCode（zcode-cn + 含 zcodeJwtToken 的国际线 glm）活动奖励自动领取调度器。
 //
 // 策略（对齐 CreditDaddy zcodeAutoClaim 无浏览器兜底模式 + 10router xiaohuanxiongCheckin 先例）：
 //   1. 每账号持久化稳定 X-Device-Mid（providerSpecificData.zcodeDeviceMid）
@@ -7,7 +7,9 @@
 //   4. 1003（已领取过）记 already 并携带套餐名；1005（名额已满）按 nextAt 暂休
 //   5. 3007 / 3001（需要人机验证或风控拦截）标 need_captcha 并指数退避（30m→1h→2h→6h），
 //      提示用户前往官方 ZCode 客户端或 CreditDaddy 完成验证领取；绝不绕过验证码。
-//   6. zcode-free（noAuth 本地 CreditDaddy 反代）无凭据，显式排除。
+//   6. zcode-free（noAuth 本地 CreditDaddy 反代）、无 zcodeJwtToken 的 glm 与 external 显式排除。
+//   7. 鉴权凭据：zcode-cn 使用 accessToken；国际线 glm 必须显式读取 providerSpecificData.zcodeJwtToken
+//      （glm.accessToken 为 coding-plan API key，不能用于 zcode.z.ai/api/v1/* billing/marketing 接口）。
 
 import crypto from "node:crypto";
 import * as log from "../utils/logger.js";
@@ -41,15 +43,25 @@ export function dayKey(nowMs = Date.now()) {
   return localDayKey(nowMs);
 }
 
+export function resolveZcodeCampaignToken(conn) {
+  if (!conn || conn.external) return "";
+  if (conn.provider === "zcode-cn") {
+    return typeof conn.accessToken === "string" ? conn.accessToken.trim() : "";
+  }
+  if (conn.provider === "glm") {
+    const jwt = conn.providerSpecificData?.zcodeJwtToken;
+    return typeof jwt === "string" ? jwt.trim() : "";
+  }
+  return "";
+}
+
 export function isEligibleZcodeCampaignConnection(conn) {
   // 领活动奖励是账号动作而非路由动作：用户手动禁用的连接（isActive === false）同样参与。
-  if (!conn || conn.external) return false;
-  if (conn.provider !== "zcode-cn") return false;
-  return typeof conn.accessToken === "string" && Boolean(conn.accessToken.trim());
+  return Boolean(resolveZcodeCampaignToken(conn));
 }
 
 function label(conn) {
-  return `ZCode CN: ${conn.name || conn.displayName || String(conn.id || "?").slice(0, 8)}`;
+  return `ZCode: ${conn.name || conn.displayName || String(conn.id || "?").slice(0, 8)}`;
 }
 
 function formatClock(iso, nowMs = Date.now()) {
@@ -162,7 +174,7 @@ async function persistDoneMap(nowMs = Date.now()) {
 }
 
 /**
- * 为单个 zcode-cn 连接执行一次活动发现 + 免验证码直领。
+ * 为单个符合条件的 ZCode 连接（zcode-cn 或含 zcodeJwtToken 的 glm）执行一次活动发现 + 免验证码直领。
  */
 export async function claimZcodeCampaignForConnection(conn, opts = {}) {
   const {
@@ -175,7 +187,8 @@ export async function claimZcodeCampaignForConnection(conn, opts = {}) {
     persistDeviceMid,
   } = opts;
 
-  if (!isEligibleZcodeCampaignConnection(conn)) {
+  const token = resolveZcodeCampaignToken(conn);
+  if (!token) {
     return { status: "failed", outcome: "failed", claimedAmount: 0, message: "连接没有可用的 ZCode plan JWT", claims: [] };
   }
 
@@ -204,7 +217,7 @@ export async function claimZcodeCampaignForConnection(conn, opts = {}) {
   let plans;
   try {
     const discovery = await fetchPlans({
-      token: conn.accessToken,
+      token,
       oauthAccessToken,
       userId,
       deviceMid,
@@ -239,7 +252,7 @@ export async function claimZcodeCampaignForConnection(conn, opts = {}) {
     const planName = plan.name || plan.planId;
     try {
       const r = await claimPlan({
-        token: conn.accessToken,
+        token,
         planId: plan.planId,
         deviceMid,
         proxyOptions,
@@ -372,7 +385,14 @@ export async function runZcodeCampaignTick({
     loadConnections ||
     (async () => {
       const { getProviderConnections } = await import("../../lib/localDb.js");
-      return (await getProviderConnections({ provider: "zcode-cn" })) || [];
+      const [cn, intl] = await Promise.all([
+        getProviderConnections({ provider: "zcode-cn" }),
+        getProviderConnections({ provider: "glm" }),
+      ]);
+      return [
+        ...(Array.isArray(cn) ? cn : []),
+        ...(Array.isArray(intl) ? intl : []),
+      ];
     });
 
   let connections = [];

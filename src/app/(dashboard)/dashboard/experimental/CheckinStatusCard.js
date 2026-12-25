@@ -82,7 +82,7 @@ const ITEM_DESCRIPTIONS = {
   "codebuddy-cn-compensation":
     "Automatically claim temporary campaign compensation and gifts for CodeBuddy CN accounts",
   "zcode-cn-campaign":
-    "Discover and direct-claim ZCode CN campaign packages without CAPTCHA (marks need_captcha when verification is required; finish manually in ZCode client or CreditDaddy). ZCode Free proxy lines are excluded.",
+    "Discover and direct-claim ZCode campaign packages without CAPTCHA (covers CN and international accounts with a ZCode JWT; marks need_captcha when verification is required — finish manually in ZCode client or CreditDaddy). ZCode Free proxy lines are excluded.",
 };
 
 export const ATTENTION_STATUSES = new Set(["failed", "need_captcha", "cooling", "wechat_required"]);
@@ -340,7 +340,7 @@ export function AccountRow({ acc, itemKey }) {
  * 10Router's shared Card / Button / Toggle components, real provider logos,
  * segmented progress bars, and warm semantic palette.
  * Every provider tile defaults to collapsed. Standalone campaign rewards
- * (CodeBuddy CN compensation, ZCode CN campaign) live exclusively inside the
+ * (CodeBuddy CN compensation, ZCode campaign) live exclusively inside the
  * Standalone switches section below.
  */
 export default function CheckinStatusCard({ settingsVersion, onSettingChange, onSnapshotChange }) {

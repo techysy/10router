@@ -1,19 +1,11 @@
 "use client";
 
-import { useState, useEffect, useCallback } from "react";
+import { useState, useEffect, useCallback, useRef } from "react";
 import { Card, Toggle } from "@/shared/components";
 import ProviderIcon from "@/shared/components/ProviderIcon";
 import { onLocaleChange, translate } from "@/i18n/runtime";
 import useCapsuleStore from "@/store/capsuleStore";
-import CheckinStatusCard, {
-  AccountRow,
-  ATTENTION_STATUSES,
-  DONE_STATUSES,
-  SegmentedProgressBar,
-  formatClock,
-  itemHasAttention,
-  summarizeIssues,
-} from "./CheckinStatusCard";
+import CheckinStatusCard from "./CheckinStatusCard";
 import SecurityCard from "./SecurityCard";
 
 // A group header (icon + title + one-line description). The page is split by
@@ -69,13 +61,58 @@ function resolveStandaloneIcon(item, fallbackProvider) {
   return fallbackProvider || "codebuddy-cn";
 }
 
-// Embedded campaign/activity switch panel: keeps the toggle together with its
-// live status summary, progress bar, single manual claim action, and collapsed-
-// by-default account details so nothing is duplicated in the daily check-in grid.
+function summarizeStandaloneRunResult(itemKey, data) {
+  const errMsg = data?.errors?.[itemKey];
+  if (errMsg) {
+    return {
+      tone: "error",
+      text: translate("Claim failed: {reason}").replace("{reason}", String(errMsg)),
+    };
+  }
+  const items = Array.isArray(data?.snapshot?.items) ? data.snapshot.items : [];
+  const item = items.find((i) => i.key === itemKey);
+  if (!item) {
+    return { tone: "green", text: translate("Claim completed") };
+  }
+  const counts = item.counts || {};
+  if ((counts.total || 0) === 0) {
+    return { tone: "muted", text: translate("No eligible accounts") };
+  }
+  if ((counts.needCaptcha || 0) > 0) {
+    return {
+      tone: "amber",
+      text: translate("Verification required ({count})").replace("{count}", String(counts.needCaptcha)),
+    };
+  }
+  if ((counts.failed || 0) > 0) {
+    return {
+      tone: "error",
+      text: translate("Failed {count}").replace("{count}", String(counts.failed)),
+    };
+  }
+  if ((counts.checkedIn || 0) > 0) {
+    return {
+      tone: "green",
+      text: translate("Claimed: {count}").replace("{count}", String(counts.checkedIn)),
+    };
+  }
+  if ((counts.already || 0) > 0) {
+    return { tone: "green", text: translate("Already claimed today") };
+  }
+  if ((counts.noActivity || 0) > 0) {
+    return { tone: "muted", text: translate("No active campaigns") };
+  }
+  return { tone: "green", text: translate("Claim completed") };
+}
+
+// Minimalist standalone campaign switch panel: keeps only the icon, title,
+// badge, one-line description, single manual claim button (with a transient
+// result toast after clicking), and the native Toggle switch.
 function StandaloneCampaignPanel({
   title,
   description,
   providerId,
+  itemKey,
   checked,
   toggling,
   disabledToggle,
@@ -83,44 +120,29 @@ function StandaloneCampaignPanel({
   statusItem,
   runningKey,
   onRun,
-  expanded,
-  onToggleExpand,
+  notice,
+  onDismissNotice,
 }) {
-  const accounts = Array.isArray(statusItem?.accounts) ? statusItem.accounts : [];
-  const total = statusItem?.counts?.total || 0;
-  const doneCount = accounts.filter((a) => DONE_STATUSES.has(a.status)).length;
-  const attentionCount = accounts.filter((a) => ATTENTION_STATUSES.has(a.status)).length;
-  const pendingCount = statusItem?.counts?.pending || 0;
-  const attention = statusItem ? itemHasAttention(statusItem) : false;
-  const lastRunClock = formatClock(statusItem?.lastRunAt);
-  const runningThis = Boolean(statusItem?.key && runningKey === statusItem.key);
-  const canExpand = accounts.length > 0;
+  const effectiveKey = itemKey || statusItem?.key || "";
+  const runningThis = Boolean(effectiveKey && runningKey === effectiveKey);
   const iconProvider = resolveStandaloneIcon(statusItem, providerId);
   const fallbackText = String(title || "?").trim().slice(0, 2).toUpperCase();
 
-  let panelTone = "border-border-subtle bg-bg";
-  if (attention && checked) panelTone = "border-red-500/30 bg-bg";
-  else if (pendingCount > 0 && checked) panelTone = "border-amber-500/25 bg-bg";
-
-  let statusLabel = translate("All done");
-  let statusClass = "text-green-600 dark:text-green-400 font-medium";
-  if (!statusItem) {
-    statusLabel = "";
-    statusClass = "text-text-muted";
-  } else if (attentionCount > 0) {
-    const compactIssues = summarizeIssues(statusItem.counts);
-    statusLabel = compactIssues || translate("{count} need attention").replace("{count}", String(attentionCount));
-    statusClass = "text-red-600 dark:text-red-400 font-medium";
-  } else if (total === 0) {
-    statusLabel = translate("No accounts tracked yet");
-    statusClass = "text-text-muted";
-  } else if (pendingCount > 0) {
-    statusLabel = translate("Pending {count}").replace("{count}", String(pendingCount));
-    statusClass = "text-amber-600 dark:text-amber-400 font-medium";
-  }
+  const noticeTones = {
+    green: "border-green-500/25 bg-green-500/10 text-green-600 dark:text-green-400",
+    amber: "border-amber-500/25 bg-amber-500/10 text-amber-600 dark:text-amber-400",
+    error: "border-red-500/30 bg-red-500/10 text-red-600 dark:text-red-400",
+    muted: "border-border-subtle bg-surface-2 text-text-muted",
+  };
+  const noticeIcons = {
+    green: "check_circle",
+    amber: "verified_user",
+    error: "error",
+    muted: "info",
+  };
 
   return (
-    <div className={`rounded-[var(--radius-pill)] border p-3.5 flex flex-col gap-3 transition-colors min-w-0 ${panelTone}`}>
+    <div className="rounded-[var(--radius-pill)] border border-border-subtle bg-bg p-3.5 flex flex-col gap-2.5 min-w-0">
       <div className="flex items-start sm:items-center justify-between gap-4 min-w-0">
         <div className="flex items-start gap-3 flex-1 min-w-0">
           <div className="size-9 rounded-[10px] border border-border-subtle bg-surface flex items-center justify-center shrink-0 overflow-hidden mt-0.5 sm:mt-0">
@@ -139,98 +161,65 @@ function StandaloneCampaignPanel({
                 {title}
               </p>
               <Chip tone="amber">{translate("Campaign reward")}</Chip>
-              <span
-                className={`text-[10px] font-medium rounded-full px-1.5 py-0.5 border whitespace-nowrap ${
-                  checked
-                    ? "border-primary/30 bg-primary/10 text-primary"
-                    : "border-border bg-bg-alt text-text-muted"
-                }`}
-              >
-                {checked ? translate("Auto ON") : translate("Auto OFF")}
-              </span>
             </div>
-            <p className="text-xs sm:text-sm text-text-muted mt-1 leading-relaxed">
-              {description}
-            </p>
+            {description && (
+              <p className="text-xs sm:text-sm text-text-muted mt-1 leading-relaxed">
+                {description}
+              </p>
+            )}
           </div>
         </div>
-        <div aria-busy={toggling} className="shrink-0 inline-flex items-center gap-1.5 pt-1 sm:pt-0">
-          {toggling && (
-            <span className="material-symbols-outlined text-[14px] text-primary animate-spin">
-              progress_activity
+
+        <div className="shrink-0 flex items-center gap-2.5 pt-0.5 sm:pt-0">
+          <button
+            type="button"
+            onClick={() => effectiveKey && onRun(effectiveKey)}
+            disabled={Boolean(runningKey) || !effectiveKey}
+            title={translate("Run campaign claim manually")}
+            className="inline-flex items-center gap-1 rounded-[8px] border border-border bg-surface px-2.5 py-1 text-xs font-medium text-text-muted hover:text-primary hover:border-primary/40 hover:bg-primary/5 transition-colors cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed whitespace-nowrap"
+          >
+            <span className={`material-symbols-outlined text-[14px] ${runningThis ? "animate-spin" : ""}`}>
+              {runningThis ? "progress_activity" : "play_arrow"}
             </span>
-          )}
-          <Toggle
-            checked={checked}
-            disabled={disabledToggle}
-            onChange={onToggle}
-            aria-label={title}
-          />
+            <span>{runningThis ? translate("Running...") : translate("Claim")}</span>
+          </button>
+
+          <div aria-busy={toggling} className="inline-flex items-center gap-1.5">
+            {toggling && (
+              <span className="material-symbols-outlined text-[14px] text-primary animate-spin">
+                progress_activity
+              </span>
+            )}
+            <Toggle
+              checked={checked}
+              disabled={disabledToggle}
+              onChange={onToggle}
+              aria-label={title}
+            />
+          </div>
         </div>
       </div>
 
-      {statusItem && (
-        <div className="pt-2.5 border-t border-border-subtle flex flex-col gap-2">
-          <div className="flex flex-wrap items-center justify-between gap-2.5">
-            <div className="flex-1 min-w-[200px] flex flex-col gap-1.5">
-              <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1 text-[11px] tabular-nums">
-                <span className={`font-semibold ${attention ? "text-red-600 dark:text-red-400" : "text-text-main"}`}>
-                  {`${doneCount} / ${total}`}
-                </span>
-                {statusLabel && (
-                  <span className={statusClass}>{statusLabel}</span>
-                )}
-                {lastRunClock && (
-                  <span className="text-text-muted">
-                    {`${translate("Last run")} ${lastRunClock}`}
-                  </span>
-                )}
-              </div>
-              <SegmentedProgressBar
-                done={doneCount}
-                pending={pendingCount}
-                attention={attentionCount}
-                total={total}
-                muted={!checked}
-              />
-            </div>
-
-            <div className="flex items-center gap-1.5 shrink-0">
-              <button
-                type="button"
-                onClick={() => onRun(statusItem.key)}
-                disabled={Boolean(runningKey) || total === 0}
-                title={translate("Run pending accounts for this provider")}
-                className="inline-flex items-center gap-1 rounded-[8px] border border-border bg-surface px-2.5 py-1 text-[11px] font-medium text-text-muted hover:text-primary hover:border-primary/40 hover:bg-primary/5 transition-colors cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed whitespace-nowrap"
-              >
-                <span className={`material-symbols-outlined text-[14px] ${runningThis ? "animate-spin" : ""}`}>
-                  {runningThis ? "progress_activity" : "play_arrow"}
-                </span>
-                <span>{runningThis ? translate("Running...") : translate("Claim")}</span>
-              </button>
-              {canExpand && (
-                <button
-                  type="button"
-                  aria-expanded={expanded}
-                  onClick={onToggleExpand}
-                  title={expanded ? translate("Collapse accounts") : translate("Expand accounts")}
-                  className="inline-flex items-center gap-0.5 rounded-[8px] px-2 py-1 text-[11px] font-medium text-text-muted hover:text-text-main hover:bg-surface-2 transition-colors cursor-pointer whitespace-nowrap"
-                >
-                  <span>{expanded ? translate("Collapse") : translate("View details")}</span>
-                  <span className="material-symbols-outlined text-[15px]">
-                    {expanded ? "expand_less" : "expand_more"}
-                  </span>
-                </button>
-              )}
-            </div>
+      {notice && (
+        <div
+          role="status"
+          className={`flex items-center justify-between gap-2 rounded-[10px] border px-2.5 py-1.5 text-xs ${noticeTones[notice.tone] || noticeTones.muted}`}
+        >
+          <div className="flex items-center gap-1.5 min-w-0">
+            <span className="material-symbols-outlined text-[15px] shrink-0">
+              {noticeIcons[notice.tone] || noticeIcons.muted}
+            </span>
+            <span className="min-w-0 break-words">{notice.text}</span>
           </div>
-
-          {expanded && canExpand && (
-            <div className="mt-1 rounded-[10px] border border-border-subtle bg-surface px-3 py-1.5">
-              {accounts.map((acc) => (
-                <AccountRow key={`${statusItem.key}-${acc.id}`} acc={acc} itemKey={statusItem.key} />
-              ))}
-            </div>
+          {onDismissNotice && (
+            <button
+              type="button"
+              onClick={onDismissNotice}
+              aria-label={translate("Dismiss")}
+              className="shrink-0 opacity-70 hover:opacity-100 transition-opacity cursor-pointer"
+            >
+              <span className="material-symbols-outlined text-[14px]">close</span>
+            </button>
           )}
         </div>
       )}
@@ -260,7 +249,8 @@ export default function ExperimentalClient() {
   const [runningStandaloneKey, setRunningStandaloneKey] = useState(null);
   const [togglingStandaloneKey, setTogglingStandaloneKey] = useState(null);
   const [standaloneError, setStandaloneError] = useState("");
-  const [standaloneExpanded, setStandaloneExpanded] = useState({});
+  const [standaloneNotice, setStandaloneNotice] = useState({});
+  const noticeTimersRef = useRef({});
   // A locale tick, so this component re-renders when the language changes.
   // The runtime walker can re-translate a *literal* it already holds, but the
   // "{on} of {total} enabled" summary is computed here — without a re-render
@@ -280,6 +270,44 @@ export default function ExperimentalClient() {
   }, []);
 
   useEffect(() => onLocaleChange(() => setLocaleTick((t) => t + 1)), []);
+
+  useEffect(() => {
+    const timers = noticeTimersRef.current;
+    return () => {
+      for (const id of Object.values(timers)) clearTimeout(id);
+    };
+  }, []);
+
+  const showStandaloneNotice = useCallback((key, notice) => {
+    if (!key) return;
+    if (noticeTimersRef.current[key]) {
+      clearTimeout(noticeTimersRef.current[key]);
+    }
+    setStandaloneNotice((prev) => ({ ...prev, [key]: notice }));
+    noticeTimersRef.current[key] = setTimeout(() => {
+      setStandaloneNotice((prev) => {
+        if (!prev[key]) return prev;
+        const next = { ...prev };
+        delete next[key];
+        return next;
+      });
+      delete noticeTimersRef.current[key];
+    }, 6000);
+  }, []);
+
+  const dismissStandaloneNotice = useCallback((key) => {
+    if (!key) return;
+    if (noticeTimersRef.current[key]) {
+      clearTimeout(noticeTimersRef.current[key]);
+      delete noticeTimersRef.current[key];
+    }
+    setStandaloneNotice((prev) => {
+      if (!prev[key]) return prev;
+      const next = { ...prev };
+      delete next[key];
+      return next;
+    });
+  }, []);
 
   const patch = async (body, label) => {
     const keys = Object.keys(body || {});
@@ -328,6 +356,7 @@ export default function ExperimentalClient() {
       if (!itemKey || runningStandaloneKey) return;
       setRunningStandaloneKey(itemKey);
       setStandaloneError("");
+      dismissStandaloneNotice(itemKey);
       try {
         const res = await fetch("/api/checkin/run", {
           method: "POST",
@@ -337,18 +366,19 @@ export default function ExperimentalClient() {
         const data = await res.json().catch(() => ({}));
         if (!res.ok) throw new Error(data?.error || `HTTP ${res.status}`);
         if (data?.snapshot) setCheckinSnapshot(data.snapshot);
+        showStandaloneNotice(itemKey, summarizeStandaloneRunResult(itemKey, data));
       } catch (err) {
-        setStandaloneError(err?.message || translate("Failed to run check-in"));
+        const msg = err?.message || translate("Failed to run check-in");
+        showStandaloneNotice(itemKey, {
+          tone: "error",
+          text: translate("Claim failed: {reason}").replace("{reason}", msg),
+        });
       } finally {
         setRunningStandaloneKey(null);
       }
     },
-    [runningStandaloneKey]
+    [runningStandaloneKey, dismissStandaloneNotice, showStandaloneNotice]
   );
-
-  const toggleStandaloneExpand = useCallback((key) => {
-    setStandaloneExpanded((prev) => ({ ...prev, [key]: !prev[key] }));
-  }, []);
 
   // "已开启 3 / 3 项" — count of enabled standalone switches.
   const countSummary = (on, total) =>
@@ -423,11 +453,12 @@ export default function ExperimentalClient() {
               />
             </div>
 
-            {/* CodeBuddy CN auto compensation & gift claim — unified toggle + live status & details. */}
+            {/* CodeBuddy CN auto compensation & gift claim — minimalist toggle + manual claim. */}
             <StandaloneCampaignPanel
               title={translate("CodeBuddy CN auto compensation claim")}
               description={translate("Automatically claim temporary campaign compensation and gifts for CodeBuddy CN accounts")}
               providerId="codebuddy-cn"
+              itemKey="codebuddy-cn-compensation"
               checked={settings.codeBuddyCompensation === true}
               toggling={togglingStandaloneKey === "codeBuddyCompensation"}
               disabledToggle={Boolean(togglingStandaloneKey)}
@@ -440,29 +471,30 @@ export default function ExperimentalClient() {
               statusItem={standaloneBySetting.get("codeBuddyCompensation") || null}
               runningKey={runningStandaloneKey}
               onRun={runStandalone}
-              expanded={standaloneExpanded["codebuddy-cn-compensation"] === true}
-              onToggleExpand={() => toggleStandaloneExpand("codebuddy-cn-compensation")}
+              notice={standaloneNotice["codebuddy-cn-compensation"] || null}
+              onDismissNotice={() => dismissStandaloneNotice("codebuddy-cn-compensation")}
             />
 
-            {/* ZCode CN campaign reward auto-claim — unified toggle + live status & details. */}
+            {/* ZCode campaign reward auto-claim — minimalist toggle + manual claim (CN + intl glm with JWT). */}
             <StandaloneCampaignPanel
-              title={translate("ZCode CN auto campaign claim")}
-              description={translate("Discover and direct-claim ZCode CN campaign packages without CAPTCHA (marks need_captcha when verification is required; finish manually in ZCode client or CreditDaddy). ZCode Free proxy lines are excluded.")}
+              title={translate("ZCode auto campaign claim")}
+              description={translate("Discover and direct-claim ZCode campaign packages without CAPTCHA (covers CN and international accounts with a ZCode JWT; marks need_captcha when verification is required — finish manually in ZCode client or CreditDaddy). ZCode Free proxy lines are excluded.")}
               providerId="zcode-cn"
+              itemKey="zcode-cn-campaign"
               checked={settings.zcodeCampaignClaim === true}
               toggling={togglingStandaloneKey === "zcodeCampaignClaim"}
               disabledToggle={Boolean(togglingStandaloneKey)}
               onToggle={() =>
                 patch(
                   { zcodeCampaignClaim: !(settings.zcodeCampaignClaim === true) },
-                  "Error toggling ZCode CN campaign claim:"
+                  "Error toggling ZCode campaign claim:"
                 )
               }
               statusItem={standaloneBySetting.get("zcodeCampaignClaim") || null}
               runningKey={runningStandaloneKey}
               onRun={runStandalone}
-              expanded={standaloneExpanded["zcode-cn-campaign"] === true}
-              onToggleExpand={() => toggleStandaloneExpand("zcode-cn-campaign")}
+              notice={standaloneNotice["zcode-cn-campaign"] || null}
+              onDismissNotice={() => dismissStandaloneNotice("zcode-cn-campaign")}
             />
 
             {/* Forward compatibility: render any future standalone campaign item automatically. */}
@@ -472,6 +504,7 @@ export default function ExperimentalClient() {
                 title={translate(item.label)}
                 description=""
                 providerId={item.providers?.[0] || item.key}
+                itemKey={item.key}
                 checked={item.settingKey ? settings[item.settingKey] === true : item.enabled}
                 toggling={Boolean(item.settingKey && togglingStandaloneKey === item.settingKey)}
                 disabledToggle={Boolean(togglingStandaloneKey)}
@@ -485,8 +518,8 @@ export default function ExperimentalClient() {
                 statusItem={item}
                 runningKey={runningStandaloneKey}
                 onRun={runStandalone}
-                expanded={standaloneExpanded[item.key] === true}
-                onToggleExpand={() => toggleStandaloneExpand(item.key)}
+                notice={standaloneNotice[item.key] || null}
+                onDismissNotice={() => dismissStandaloneNotice(item.key)}
               />
             ))}
 

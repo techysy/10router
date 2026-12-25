@@ -6,6 +6,7 @@ import {
 } from "../../open-sse/services/usage/zcodeCampaign.js";
 import { parseZcodeCnBalanceResponse } from "../../open-sse/services/usage/zcode-cn.js";
 import {
+  resolveZcodeCampaignToken,
   isEligibleZcodeCampaignConnection,
   claimZcodeCampaignForConnection,
   runZcodeCampaignTick,
@@ -202,11 +203,54 @@ describe("zcodeCampaignClaim scheduler and status rules", () => {
   it("registers zcode-cn-campaign as standalone in CHECKIN_ITEMS", () => {
     const item = CHECKIN_ITEMS.find((i) => i.key === "zcode-cn-campaign");
     expect(item).toMatchObject({
+      label: "ZCode campaign reward",
       settingKey: "zcodeCampaignClaim",
       doneKey: "zcodeCampaignDone",
-      providers: ["zcode-cn"],
+      providers: ["zcode-cn", "glm"],
       slice: "standalone",
     });
+  });
+
+  it("includes international glm connections only when zcodeJwtToken is present and uses it as bearer", async () => {
+    const glmWithJwt = {
+      id: "glm-jwt",
+      provider: "glm",
+      accessToken: "apiKey.secretKey",
+      providerSpecificData: { zcodeJwtToken: PLAN_JWT, zcodeDeviceMid: "mid-intl-1" },
+    };
+    const glmWithoutJwt = {
+      id: "glm-key",
+      provider: "glm",
+      accessToken: "apiKey.secretKey",
+      providerSpecificData: {},
+    };
+    const freeLine = {
+      id: "zf-1",
+      provider: "zcode-free",
+      accessToken: "",
+      providerSpecificData: { zcodeJwtToken: PLAN_JWT },
+    };
+
+    expect(isEligibleZcodeCampaignConnection(glmWithJwt)).toBe(true);
+    expect(resolveZcodeCampaignToken(glmWithJwt)).toBe(PLAN_JWT);
+    expect(isEligibleZcodeCampaignConnection(glmWithoutJwt)).toBe(false);
+    expect(isEligibleZcodeCampaignConnection(freeLine)).toBe(false);
+
+    const seenTokens = [];
+    const res = await claimZcodeCampaignForConnection(glmWithJwt, {
+      resolveProxy: async () => null,
+      persistMeta: async () => {},
+      fetchPlans: async ({ token }) => {
+        seenTokens.push(token);
+        return { plans: [{ planId: "wk-1", name: "ZCODE WEEKEND BUILD", grants: [] }] };
+      },
+      claimPlan: async ({ token }) => {
+        seenTokens.push(token);
+        return { planName: "ZCODE WEEKEND BUILD" };
+      },
+    });
+    expect(res.status).toBe("checked-in");
+    expect(seenTokens).toEqual([PLAN_JWT, PLAN_JWT]);
   });
 
   it("accepts disabled zcode-cn accounts and rejects zcode-free / external", () => {
