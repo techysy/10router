@@ -2,7 +2,7 @@
 
 User-facing highlights per release. See [CHANGELOG.md](https://github.com/techysy/10router/blob/main/CHANGELOG.md) for the full developer log.
 
-## Unreleased (ships with next release)
+## v1.8.9 (2026-12-25)
 
 ### ✨ New
 

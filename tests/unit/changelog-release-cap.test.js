@@ -148,10 +148,10 @@ describe("served changelog files", () => {
     // a lead constant only when the next release intentionally previews its
     // changelog before tagging.)
     //
-    // v1.8.8: 发版面校准 commit 落 main 后、打 tag 前，三语用户日志首段已是
-    // v1.8.8（tag 由 gh release create 服务端创建，CI 跑在打标前，同 v1.8.1 /
-    // v1.8.3 先例）。Self-retires the moment v1.8.8 is tagged.
-    const PRE_RELEASE_LEAD = "1.8.8";
+    // v1.8.9: 发版面校准 commit 落 main 后、打 tag 前，三语用户日志首段已是
+    // v1.8.9（tag 由 gh release create 服务端创建，CI 跑在打标前，同 v1.8.1 /
+    // v1.8.3 / v1.8.8 先例）。Self-retires the moment v1.8.9 is tagged.
+    const PRE_RELEASE_LEAD = "1.8.9";
     let newestTag = null;
     try {
       newestTag = execFileSync("git", ["describe", "--tags", "--abbrev=0"], {

@@ -2,7 +2,7 @@
 
 > 面向用户的精简更新见 [`public/i18n/changelog/`](https://github.com/techysy/10router/tree/main/public/i18n/changelog)（`en.md` / `zh-CN.md` / `zh-TW.md`，仪表盘「Change Log」按界面语言加载对应文件）。本文件为完整开发日志，按版本从上往下排列。
 
-## Unreleased（随下一版本发布）
+## v1.8.9（2026-12-25）
 
 - **ZCode 补记 `GLM-5.4` 周末活动元数据（2026-12-25）**：`zcode-cn` 与 `zcode-free` 已预置 `glm-5.4`（均不在 `models[0]` ping 位，能力走 canonical `glm-5.4` 1M/131072 全模态行），现按 `ZCODE WEEKEND BUILD` 截图补充 `promoFreeUntil: "2026-12-28T09:00:00+08:00"` 与 `promoFreeNote`（1亿 Tokens，2026-12-25 23:00 生效至 2026-12-28 09:00，Start Plan 可用）；因 ZCode 为逐包 token 池渠道（无积分倍率体系），不设置虚假 `rateMultiplier: 0`。⚠️ 登记时尚未到 23:00 生效时间，未现网复核实际出字。
 

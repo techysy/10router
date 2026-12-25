@@ -2,7 +2,7 @@
 
 這裡展示面向用戶的關鍵更新；完整開發明細見 [CHANGELOG.md](https://github.com/techysy/10router/blob/main/CHANGELOG.md)。
 
-## Unreleased（隨下一版本發布）
+## v1.8.9（2026-12-25）
 
 ### ✨ 新增
 
