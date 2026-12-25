@@ -463,6 +463,7 @@ export async function POST(request) {
         case "atlascloud":
         case "hopscotch":
         case "trustedrouter":
+        case "martllm":
         case "hyperbolic":
         case "ollama":
         case "ollama-local":
