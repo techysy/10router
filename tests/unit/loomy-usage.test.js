@@ -52,7 +52,7 @@ describe("getLoomyUsage — records V1 卡面", () => {
     expect(usage.quotas["每日签到"]).toMatchObject({ checkinToday: false, checkinAmount: 5000, detailOnly: true });
   });
 
-  it("falls back to records with custom token header on loomyad (never ossptest) when workspace returns 404", async () => {
+  it("fetches records with the custom token header on loomyad (never ossptest)", async () => {
     proxyAwareFetch
       .mockResolvedValueOnce({ ok: false, status: 404, json: async () => null, text: async () => "" })
       .mockResolvedValueOnce(okRecords());
