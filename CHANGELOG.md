@@ -4,6 +4,11 @@
 
 ## Unreleased（随下一版本发布）
 
+- **补齐 `Jev` 与 `Rerank` 独立家族、类型微徽标并修复 `Drex` 卡片图标透传（2026-12-25）**：
+  - 在 `src/shared/utils/modelFamily.js` 新增 `FAMILY_KIND_META` 与 `getFamilyKindMeta`（统一 `decision` / `rerank` 微徽标文案、配色与无图回退 Material Symbol：`psychology` / `sort`）；新增 `jev` 决策家族（`jev-1.13-free`、`typesafe/jev-1.13`、`jev-1.14`、`jev-1.16` 等）与 `rerank` 重排家族（`rerank-*`、`jina-reranker-*`、`BAAI/bge-reranker-*`、`reranker-*` 等，`BRAND_FAMILIES.reranker = "rerank"`）。
+  - `EndpointPageClient.js`（「活跃模型家族 (24h)」）与 `UsageStats.js`（使用情况 → 按模型表格）统一渲染独立的「决策 / Decision」与「重排 / Rerank」胶囊微徽标，并在无厂商 PNG 时改用对应语义图标；同时补修 `ActiveModelsDigestCard` 聚合 `group` 对象此前漏存 `iconSrc` / `kind` 导致 `Drex` 卡片仍回退拼接 `/providers/feige-drex.png` 的隐患。
+  - 补齐 `public/i18n/literals/zh-CN.json` 与 `zh-TW.json` 的 `Decision` / `Rerank` 词条，更新 `model-family-chart.test.js` 与 `api-key-endpoint-digest-i18n.test.js` 防回归断言。
+
 - **将 `Drex` 归为独立决策模型家族（2026-12-25）**：此前 `drex-v1.0` / `drex-v1.1` / `drex-v1.5` / `drex-latest` / `drex-max` / `drex-v2.0` 等 System One 决策模型在仪表盘「活跃模型家族 (24h)」面板中因未登记 `FAMILY_META` 而落入「其他」分组。在 `src/shared/utils/modelFamily.js` 中为 `FAMILY_META` 与 `ACTIVE_MODEL_FAMILIES` 新增独立 `drex` 家族（`label: "Drex"`、`kind: "decision"`），并支持通过可选 `iconSrc` 直接复用仓库既有 `public/providers/drex.png`（不复制重复 `feige-*` 资产）；同步更新 `EndpointPageClient.js` 优先读取 `f.iconSrc`，并补充 `model-family-chart.test.js`（含磁盘图标存在性校验）与 `api-key-endpoint-digest-i18n.test.js` 用例。本次未改动 `Jev` 归类，也未新增卡片类型徽标。
 
 - **修复 `zcode-cn/glm-5.4` 返回 `HTTP 405 [3012] Unsupported client`（2026-12-25）**：经对照 ZCode `4.2.1` 官方客户端 `model-io` 记录与 NAS 二分实测，确认 `zcode.z.ai/api/v1/zcode-plan/anthropic/v1/messages` 对 `glm-5.4` 实施双重客户端硬校验（`User-Agent` 版本号需 `>= 4.1.0` 且 `system[0..1]` 需精确匹配新版 ZCode `4.2.1` 双段通用提示词前缀，缺其一均回 `405 [3012]`，旧版 `<= 4.0.99` 回 `200` 空信封软拒）。新增 `open-sse/shared/zcode/systemPrefix.js`，将 `zcode-cn` 的 `User-Agent` 升至 `ZCode/4.2.1`（仍不发 `X-ZCode-App-Version`），并在 `DefaultExecutor.transformRequest` 中仅对 `zcode-cn` 幂等前置双段 `system` 前缀（保留调用方原 `system` 在其后）；同步更新 `providers-baseline.json`、`golden-url-header` 快照与单测。NAS 实测 `glm-5.4` 流式/非流式均返回 `200` 正常出字，`glm-5.3-flash` 正常通过校验。

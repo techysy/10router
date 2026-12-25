@@ -6,6 +6,8 @@ User-facing highlights per release. See [CHANGELOG.md](https://github.com/techys
 
 ### 🔧 Fixed
 
+- **Added `Jev` and `Rerank` families, category badges, and fixed `Drex` card icon passthrough**: `jev-1.13-free` / `typesafe/jev-1.13` now group under `Jev`, and `rerank-v4.0-pro` / `jina-reranker-*` / `bge-reranker-*` now group under `Rerank`; Active Model Families (24h) and the by-model usage table now render dedicated `Decision` and `Rerank` badges (with matching fallback icons when no PNG logo exists), and `ActiveModelsDigestCard` now preserves `iconSrc` and `kind` on grouped entries so `Drex` loads `/providers/drex.png`.
+
 - **Grouped `Drex` as a standalone model family**: decision models such as `drex-v1.0`, `drex-v1.1`, `drex-v1.5`, `drex-latest`, `drex-max`, and `drex-v2.0` now appear under their own `Drex` family with the existing official Nace Drex logo across Active Model Families (24h), usage charts, and the by-model table instead of falling into "Other".
 
 - **Fixed `zcode-cn/glm-5.4` returning `405 [3012] Unsupported client`**: aligned the `zcode-cn` request fingerprint with ZCode `4.2.1` (`User-Agent: ZCode/4.2.1` plus an idempotent official two-block system prompt prefix while preserving caller-supplied `system` blocks after it) so `GLM-5.4` passes the upstream `zcode-plan` gate.

@@ -137,6 +137,24 @@ describe("modelFamilyName normalization", () => {
     expect(modelFamilyName("drex-console/drex-v2.0")).toBe("drex");
     expect(modelFamilyName("custom-prefix-drex-v1.1")).toBe("drex");
     expect(modelFamilyName("85d2a64e-c610-4b3b-8c12-b857b6367207:abcd", "Drex v1.1")).toBe("drex");
+    // Jev System One decision-model family (OpenCode / OpenRouter / TypeSafe).
+    expect(modelFamilyName("jev-1.13-free")).toBe("jev");
+    expect(modelFamilyName("typesafe/jev-1.13")).toBe("jev");
+    expect(modelFamilyName("jev-1.14")).toBe("jev");
+    expect(modelFamilyName("jev-1.16")).toBe("jev");
+    expect(modelFamilyName("Jev-1.13-Free")).toBe("jev");
+    expect(modelFamilyName("custom-prefix-jev-1.13")).toBe("jev");
+    expect(modelFamilyName("85d2a64e-c610-4b3b-8c12-b857b6367207:ef01", "Jev 1.13 Free")).toBe("jev");
+    // Rerank / cross-encoder models (Cohere, Jina, SiliconFlow BAAI).
+    expect(modelFamilyName("rerank-v4.0-pro")).toBe("rerank");
+    expect(modelFamilyName("rerank-v3.5")).toBe("rerank");
+    expect(modelFamilyName("cohere/rerank-v3.5")).toBe("rerank");
+    expect(modelFamilyName("jina-reranker-v3.5")).toBe("rerank");
+    expect(modelFamilyName("jina-reranker-v2-base-multilingual")).toBe("rerank");
+    expect(modelFamilyName("BAAI/bge-reranker-v2-m3")).toBe("rerank");
+    expect(modelFamilyName("BAAI/bge-reranker-v2-gemma")).toBe("rerank");
+    expect(modelFamilyName("reranker-v1")).toBe("rerank");
+    expect(modelFamilyName("custom-prefix-bge-reranker-v2")).toBe("rerank");
   });
 });
 
@@ -224,8 +242,39 @@ describe("shared modelFamily utility and usage page wiring", () => {
     });
     expect(activeModelFamily("drex-v1.0").key).toBe("drex");
     expect(formatFamilyLabel("drex")).toBe("Drex");
-    // Unchanged scope: Jev is not yet registered as a standalone family.
-    expect(activeModelFamily("jev-1.13-free")).toEqual({ key: "other", icon: null, label: "Other" });
+    // Jev is a standalone System One decision-model family (no bundled PNG logo yet).
+    expect(getModelFamilyInfo("jev-1.13-free")).toEqual({
+      key: "jev",
+      label: "Jev",
+      icon: null,
+      iconSrc: null,
+      kind: "decision",
+    });
+    expect(activeModelFamily("jev-1.13-free")).toEqual({
+      key: "jev",
+      icon: null,
+      label: "Jev",
+      kind: "decision",
+    });
+    expect(formatFamilyLabel("jev")).toBe("Jev");
+    // Rerank is a standalone family covering rerank-* and *-reranker-* models.
+    expect(getModelFamilyInfo("BAAI/bge-reranker-v2-m3")).toEqual({
+      key: "rerank",
+      label: "Rerank",
+      icon: null,
+      iconSrc: null,
+      kind: "rerank",
+    });
+    expect(activeModelFamily("jina-reranker-v3.5")).toEqual({
+      key: "rerank",
+      icon: null,
+      label: "Rerank",
+      kind: "rerank",
+    });
+    expect(formatFamilyLabel("rerank")).toBe("Rerank");
+    expect(modelFamily.getFamilyKindMeta("decision")).toMatchObject({ label: "Decision", fallbackIcon: "psychology" });
+    expect(modelFamily.getFamilyKindMeta("rerank")).toMatchObject({ label: "Rerank", fallbackIcon: "sort" });
+    expect(modelFamily.getFamilyKindMeta("llm")).toBeNull();
     expect(formatFamilyLabel("minimax")).toBe("MiniMax");
     expect(formatFamilyLabel("unknown-xyz")).toBe("unknown-xyz");
 
@@ -250,11 +299,13 @@ describe("shared modelFamily utility and usage page wiring", () => {
     expect(chartSrc).toContain('import { formatFamilyLabel } from "@/shared/utils/modelFamily";');
     expect(chartSrc).toContain("const MAX_LEGEND_SERIES = 8;");
     expect(tableSrc).toContain("renderGroupLabel");
-    expect(statsSrc).toContain('import { getModelFamilyInfo } from "@/shared/utils/modelFamily";');
+    expect(statsSrc).toContain('import { getModelFamilyInfo, getFamilyKindMeta } from "@/shared/utils/modelFamily";');
     expect(statsSrc).toContain('case "modelFamily":');
     expect(statsSrc).toContain('storageKey: "usage-stats:expanded-model-families"');
     expect(statsSrc).toContain("renderGroupLabel:");
     expect(statsSrc).toContain("group.groupMeta?.iconSrc");
+    expect(statsSrc).toContain("getFamilyKindMeta(group.groupMeta?.kind)");
+    expect(statsSrc).toContain("translate(kindMeta.label)");
 
     // Slot 5 must NOT share indigo/violet hues with slot 1 (fixes MiniMax vs Gemini collision).
     expect(cssSrc).toContain("--chart-5: #06b6d4;");

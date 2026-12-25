@@ -3,7 +3,8 @@
 import { useState, useEffect, useMemo, useCallback, useRef } from "react";
 import { useSearchParams, useRouter } from "next/navigation";
 import { FREE_PROVIDERS, AI_PROVIDERS } from "@/shared/constants/providers";
-import { getModelFamilyInfo } from "@/shared/utils/modelFamily";
+import { getModelFamilyInfo, getFamilyKindMeta } from "@/shared/utils/modelFamily";
+import { translate } from "@/i18n/runtime";
 
 // Keep providers without serviceKinds (default LLM) or with "llm" in serviceKinds
 function isLLMProvider(id) {
@@ -426,7 +427,9 @@ export default function UsageStats({ period: periodProp, setPeriod: setPeriodPro
           groupedData: buildGroupedTableData(stats.byModel, pendingMap, "modelFamily", sortBy, sortOrder),
           storageKey: "usage-stats:expanded-model-families",
           emptyMessage: "No usage recorded yet.",
-          renderGroupLabel: (group) => (
+          renderGroupLabel: (group) => {
+            const kindMeta = getFamilyKindMeta(group.groupMeta?.kind);
+            return (
             <div className="flex min-w-0 items-center gap-2">
               {group.groupMeta?.iconSrc ? (
                 <img
@@ -439,7 +442,9 @@ export default function UsageStats({ period: periodProp, setPeriod: setPeriodPro
                   decoding="async"
                 />
               ) : (
-                <span className="material-symbols-outlined size-5 shrink-0 text-[18px] text-text-muted">category</span>
+                <span className="material-symbols-outlined size-5 shrink-0 text-[18px] text-text-muted">
+                  {kindMeta?.fallbackIcon || "category"}
+                </span>
               )}
               <span
                 className={`truncate font-semibold transition-colors ${group.summary.pending > 0 ? "text-primary" : "text-text-main"}`}
@@ -447,11 +452,17 @@ export default function UsageStats({ period: periodProp, setPeriod: setPeriodPro
               >
                 {group.groupLabel}
               </span>
+              {kindMeta && (
+                <span className={`shrink-0 rounded-full px-1.5 py-0.5 text-[10px] font-medium leading-none ${kindMeta.badgeClass}`}>
+                  {translate(kindMeta.label)}
+                </span>
+              )}
               <span className="shrink-0 rounded-full bg-surface-2 px-1.5 py-0.5 text-[10px] font-medium leading-none text-text-muted tabular-nums">
                 {group.items.length}
               </span>
             </div>
-          ),
+            );
+          },
           renderSummaryCells: (group) => (
             <>
               <td className="px-6 py-3 text-text-muted">—</td>

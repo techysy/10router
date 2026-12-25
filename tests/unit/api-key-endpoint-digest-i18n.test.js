@@ -48,7 +48,7 @@ describe("API key endpoint digest wiring", () => {
     expect(start).toBeGreaterThan(-1);
     expect(end).toBeGreaterThan(start);
     const cardSource = page.slice(start, end);
-    expect(page).toContain('import { activeModelFamily } from "@/shared/utils/modelFamily";');
+    expect(page).toContain('import { activeModelFamily, getFamilyKindMeta } from "@/shared/utils/modelFamily";');
     expect(cardSource).toContain("for (const k of keys || [])");
     // The keyless digest (synced usage, no API key) is flattened through the
     // very same loop as the per-key digests.
@@ -61,13 +61,19 @@ describe("API key endpoint digest wiring", () => {
     expect(cardSource).toContain("entry.tokens += m.tokens || 0");
     expect(cardSource).toContain("b.requests - a.requests || b.tokens - a.tokens");
     expect(cardSource).toContain("activeModelFamily(m.raw, m.display)");
+    expect(cardSource).toContain("iconSrc: f.iconSrc || null");
+    expect(cardSource).toContain("kind: f.kind || null");
+    expect(cardSource).toContain("const kindMeta = getFamilyKindMeta(f.kind);");
     expect(cardSource).toContain("const iconSrc = f.iconSrc || (f.icon ? `/providers/feige-${f.icon}.png` : null);");
     expect(cardSource).toContain("src={iconSrc}");
+    expect(cardSource).toContain("translate(kindMeta.label)");
     expect(cardSource).toContain("grid min-w-0 grid-cols-1 gap-2 sm:grid-cols-2 xl:grid-cols-3");
     expect(familyModule).toContain("export const ACTIVE_MODEL_FAMILIES");
     expect(familyModule).toContain('["glm", "zhipu", "GLM"]');
     expect(familyModule).toContain('["qwork", "qwen", "Qwen"]');
     expect(familyModule).toContain('["drex", "drex", "Drex"]');
+    expect(familyModule).toContain('["jev", null, "Jev"]');
+    expect(familyModule).toContain('["rerank", null, "Rerank"]');
     expect(cardSource).not.toContain("translateKeyName");
   });
 });
@@ -92,6 +98,10 @@ describe("API key endpoint digest i18n", () => {
       const table = JSON.parse(read(`public/i18n/literals/${file}.json`));
       expect(table["Active models today"]).not.toBe("Active models today");
       expect(table["Active model families (24h)"]).not.toBe("Active model families (24h)");
+      expect(table["Decision"], file).toBeTruthy();
+      expect(table["Rerank"], file).toBeTruthy();
+      expect(table["Decision"], file).not.toBe("Decision");
+      expect(table["Rerank"], file).not.toBe("Rerank");
     }
   });
 });

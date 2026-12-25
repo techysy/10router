@@ -1508,5 +1508,7 @@
   "Automatically claim daily campaign credits for Qoder and Qoder CN accounts (international requires device risk identity and is limited to one claim per device per day)": "自動領取 Qoder 和 Qoder CN 帳號的每日活動積分（國際版需設備風控身分且每設備每日限領一次）",
   "Check SenseTime Raccoon daily points status (accounts requiring slider CAPTCHA are marked need_captcha for manual completion on the connection card)": "檢查商湯小浣熊每日積分狀態（需要滑塊驗證的帳號會標為需驗證碼，前往連線卡手動完成領取）",
   "Automatically claim Loomy 2.0 daily check-in points (checks auth/points-summary first, never blind-claims; marks need_captcha when security verification is required)": "自動領取 Loomy 2.0 每日簽到積分（先查 auth/points-summary 狀態，絕不盲領；觸發安全驗證時標為需驗證碼）",
-  "Loomy": "Loomy"
+  "Loomy": "Loomy",
+  "Decision": "決策",
+  "Rerank": "重排"
 }

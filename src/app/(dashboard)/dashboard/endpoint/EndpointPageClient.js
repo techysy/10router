@@ -20,7 +20,7 @@ import Tooltip from "./components/Tooltip";
 import SecurityWarning from "./components/SecurityWarning";
 import GatewayStatusBar from "./components/GatewayStatusBar";
 import { translate } from "@/i18n/runtime";
-import { activeModelFamily } from "@/shared/utils/modelFamily";
+import { activeModelFamily, getFamilyKindMeta } from "@/shared/utils/modelFamily";
 
 // Compact token counts for the per-key daily-limit row (100000000 → "100M").
 function formatTokenCount(n) {
@@ -77,6 +77,8 @@ function ActiveModelsDigestCard({ keys, keylessDigest }) {
       key,
       label: f.label,
       icon: f.icon,
+      iconSrc: f.iconSrc || null,
+      kind: f.kind || null,
       requests: 0,
       tokens: 0,
       models: [],
@@ -104,6 +106,7 @@ function ActiveModelsDigestCard({ keys, keylessDigest }) {
           spelling/case/punctuation variants land in the same family card. */}
       <div className="grid min-w-0 grid-cols-1 gap-2 sm:grid-cols-2 xl:grid-cols-3">
         {active.map((f) => {
+          const kindMeta = getFamilyKindMeta(f.kind);
           const iconSrc = f.iconSrc || (f.icon ? `/providers/feige-${f.icon}.png` : null);
           return (
           <section key={f.key} className="min-w-0 rounded-lg border border-border bg-surface-2/40 px-3 py-2">
@@ -119,9 +122,16 @@ function ActiveModelsDigestCard({ keys, keylessDigest }) {
                   decoding="async"
                 />
               ) : (
-                <span className="material-symbols-outlined size-5 shrink-0 text-[18px] text-text-muted">category</span>
+                <span className="material-symbols-outlined size-5 shrink-0 text-[18px] text-text-muted">
+                  {kindMeta?.fallbackIcon || "category"}
+                </span>
               )}
               <span className="min-w-0 truncate font-semibold text-text-main" title={f.label}>{f.label}</span>
+              {kindMeta && (
+                <span className={`shrink-0 rounded-full px-1.5 py-0.5 text-[10px] font-medium leading-none ${kindMeta.badgeClass}`}>
+                  {translate(kindMeta.label)}
+                </span>
+              )}
               <span className="ml-auto shrink-0 text-text-muted tabular-nums">
                 {f.requests} {translate("requests")} · {formatTokenCount(f.tokens)} {translate("tokens")}
               </span>

@@ -11,6 +11,23 @@
 // Others stay `null` so callers render a neutral fallback icon instead of a
 // broken image.
 
+export const FAMILY_KIND_META = {
+  decision: {
+    label: "Decision",
+    fallbackIcon: "psychology",
+    badgeClass: "bg-primary/10 text-primary border border-primary/20",
+  },
+  rerank: {
+    label: "Rerank",
+    fallbackIcon: "sort",
+    badgeClass: "bg-blue-500/10 text-blue-600 dark:text-blue-400 border border-blue-500/20",
+  },
+};
+
+export function getFamilyKindMeta(kind) {
+  return (kind && FAMILY_KIND_META[kind]) || null;
+}
+
 export const FAMILY_META = {
   glm: { label: "GLM", icon: "zhipu" },
   gpt: { label: "GPT", icon: "openai" },
@@ -31,8 +48,11 @@ export const FAMILY_META = {
   ling: { label: "Ling", icon: "ling" },
   upstage: { label: "Upstage", icon: "upstage" },
   longcat: { label: "LongCat", icon: "longcat" },
-  // System One decision-model family (drex.nace.ai / console.nace.ai).
+  // System One decision-model families (drex.nace.ai / console.nace.ai, TypeSafe Jev).
   drex: { label: "Drex", icon: "drex", iconSrc: "/providers/drex.png", kind: "decision" },
+  jev: { label: "Jev", icon: null, kind: "decision" },
+  // Rerank / cross-encoder models (Cohere rerank-*, Jina jina-reranker-*, BAAI bge-reranker-*).
+  rerank: { label: "Rerank", icon: null, kind: "rerank" },
   codex: { label: "Codex", icon: "openai" },
   grok: { label: "Grok", icon: null },
   nemotron: { label: "Nemotron", icon: null },
@@ -79,6 +99,7 @@ const BRAND_FAMILIES = {
   zcode: "glm",
   anthropic: "claude",
   moonshot: "kimi",
+  reranker: "rerank",
 };
 
 // Boundary-matched family table mirroring the feige-fry-cards vendor logos.
@@ -116,8 +137,12 @@ export const ACTIVE_MODEL_FAMILIES = [
   ["muse", "muse", "Muse"],
   ["ling", "ling", "Ling"],
   ["upstage", "upstage", "Upstage"],
-  // System One decision-model family (reuses public/providers/drex.png).
+  // System One decision-model families (Drex reuses public/providers/drex.png).
   ["drex", "drex", "Drex"],
+  ["jev", null, "Jev"],
+  // Rerank / cross-encoder models (rerank-*, *-reranker-*).
+  ["reranker", null, "Rerank"],
+  ["rerank", null, "Rerank"],
   ["nemotron", null, "Nemotron"],
   ["llama", null, "Llama"],
   ["mistral", null, "Mistral"],
