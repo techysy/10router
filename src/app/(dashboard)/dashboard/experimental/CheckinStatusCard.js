@@ -107,6 +107,19 @@ function itemHasAttention(item) {
   );
 }
 
+// Group ordering: enabled tiles come first (healthy -> pending -> attention),
+// disabled/auto-off tiles sink to the end (also healthy -> pending -> attention).
+function itemSortRank(item) {
+  const enabledOffset = item.enabled ? 0 : 3;
+  if (itemHasAttention(item)) return enabledOffset + 2;
+  if (item.counts?.pending > 0) return enabledOffset + 1;
+  return enabledOffset;
+}
+
+function compareCheckinItems(a, b) {
+  return itemSortRank(a) - itemSortRank(b);
+}
+
 // Restrained inset tile matching Card.Section (`bg-bg` + `border-border-subtle`);
 // only the number itself picks up a semantic color when non-zero.
 function KpiTile({ label, value, valueTone = "default", sub }) {
@@ -347,9 +360,9 @@ export default function CheckinStatusCard({ settingsVersion, onSettingChange }) 
     return matchesFilter(item);
   });
 
-  const signInItems = visibleItems.filter((i) => i.slice === "sign-in");
-  const grantedItems = visibleItems.filter((i) => i.slice === "granted");
-  const standaloneItems = visibleItems.filter((i) => i.slice === "standalone");
+  const signInItems = visibleItems.filter((i) => i.slice === "sign-in").sort(compareCheckinItems);
+  const grantedItems = visibleItems.filter((i) => i.slice === "granted").sort(compareCheckinItems);
+  const standaloneItems = visibleItems.filter((i) => i.slice === "standalone").sort(compareCheckinItems);
 
   const groups = [
     {
@@ -408,7 +421,7 @@ export default function CheckinStatusCard({ settingsVersion, onSettingChange }) 
       <div
         key={item.key}
         title={desc || undefined}
-        className={`rounded-[var(--radius-pill)] border p-3.5 transition-colors ${
+        className={`self-start rounded-[var(--radius-pill)] border p-3.5 transition-colors ${
           item.enabled
             ? attention
               ? "border-red-500/35 bg-primary/5"

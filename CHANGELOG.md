@@ -4,6 +4,8 @@
 
 ## Unreleased（随下一版本发布）
 
+- **实验性页签到卡片按「自动开正常 → 自动开待处理/异常 → 自动关」排序并加固防拉伸（2026-12-25）**：在 `CheckinStatusCard.js` 各分组内新增 `itemSortRank` / `compareCheckinItems` 稳定排序——已开启自动签到的项排在前面（正常无异常无待处理居首，其次待处理，其次失败/滑块/冷却等异常），关闭自动签到的项统一排在最后；卡片外层增加 `self-start` 配合网格 `items-start`，防止手动展开单张卡时拉伸同行其余卡片高度。同步补充单测断言。
+
 - **实验性页「今日签到状态 / 每日签到」卡片对齐 10Router 统一 UI 语言（2026-12-24，方案 A）**：消除 `CheckinStatusCard.js` 内全部 17 处偏冷的 `emerald`/`sky`/`rose`/`slate`/`orange` 配色，统一回归 10Router 暖珊瑚橙主色（`primary` / `brand-500`）与 `green` / `blue` / `amber` / `red` 语义色及 `bg` / `surface` / `border` 中性表面；顶栏操作按钮改复用共享 `Button` 组件，图标块切至 `bg-primary/10 text-primary`；6 个 KPI 格改回克制的 `bg-bg border-border-subtle`（仅非零数值着色）；11 张自动签到卡的开关换回 10Router 标准橙色滑动 `Toggle`（`size="sm"`，开启态 `border-primary/40 bg-primary/5`），内嵌小卡与空态/错误条统一为 `rounded-[var(--radius-pill)]`（14px，与 `Card.Section` 一致），小图标按钮对齐 `rounded-[8px]`，并保留默认全部收起与 `standalone` 补偿领取只读徽章。同步更新单测契约。
 
 - **实验性页合并「今日签到状态」与「每日签到 / 领积分」卡片（2026-12-24）**：移除 `ExperimentalClient.js` 下方重复的 11 张 `ToggleCard` 大卡片，合并进顶部统一的 `CheckinStatusCard`（标题「今日签到状态 / 每日签到」）。卡片默认展开（`detailsOpen` 默认 `true`，可手动收起/展开），保留「每日签到」（8 项）与「自动发放」（3 项）两个子组及 `显示空项 / 隐藏空项` 切换、已开启汇总 `{on} of {total} enabled`；每个自动签到项原只读 `Auto ON / Auto OFF` 徽章改为可点击胶囊开关按钮（带 `aria-pressed`、`aria-busy`、防连点 `togglingKey` 禁用/加载态、tooltip 与 `PATCH /api/settings` 同步回调）。精简模式卡面仅保留标题、计数、可点击自动开关、单项补签与展开按钮，各渠道卡片默认全部收起（含待处理/失败项，点击右上角箭头按需展开），长描述文案改为 hover `title` 提示并在展开区顶部展示（无账号时亦可展开查看说明）。`standalone` 的 `codeBuddyCompensation` 仅在开启或有记录时于「活动奖励」子组以只读状态徽章展示，避免与下方「独立开关」双控混淆；「独立开关」、外观与安全卡片原样保留。同步补齐 `zh-CN` / `zh-TW` 词条并更新相关源码契约单测。

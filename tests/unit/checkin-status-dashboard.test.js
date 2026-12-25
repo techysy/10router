@@ -239,5 +239,11 @@ describe("Experimental page check-in status dashboard contract", () => {
     expect(CARD).toContain('import { Button, Card, Toggle } from "@/shared/components";');
     expect(CARD).toContain("rounded-[var(--radius-pill)]");
     expect(CARD).not.toMatch(/\b(?:emerald|sky|rose|slate|orange)-\d/);
+    // Prevent sibling cards from stretching when one tile is expanded, and sort
+    // enabled healthy tiles ahead of pending/attention with auto-off tiles last.
+    expect(CARD).toContain("items-start");
+    expect(CARD).toContain("self-start");
+    expect(CARD).toContain("function itemSortRank(item)");
+    expect(CARD).toContain(".sort(compareCheckinItems)");
   });
 });
