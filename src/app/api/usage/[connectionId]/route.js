@@ -360,6 +360,15 @@ async function computeConnectionUsageUncached(connection, { force = false } = {}
       }
     } catch { /* 认领读取失败保留原 usage */ }
 
+    // 小浣熊：刷新用量时顺带同步上游 setting_info「今日已领」权威状态（官网手动领的那次
+    // 也能立即在实验性页/连接卡翻正为今日已领；fail-open，不影响余额响应）。
+    if (connection.provider === "xiaohuanxiong" && connection.accessToken && !isAuthExpiredMessage(usage)) {
+      try {
+        const { syncXiaohuanxiongClaimState } = await import("@/sse/services/xiaohuanxiongCheckin.js");
+        await syncXiaohuanxiongClaimState(connection, { proxyOptions });
+      } catch { /* 资格端点异常不影响额度读数 */ }
+    }
+
     return { status: 200, body: usage };
   } catch (error) {
     const provider = connection?.provider ?? "unknown";

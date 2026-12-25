@@ -31,7 +31,7 @@
   "tests/unit/xiaohuanxiong-daily-claim.test.js :: Xiaohuanxiong v2 daily claim captcha config matches the official front-end bundle constants": "passed",
   "tests/unit/xiaohuanxiong-daily-claim.test.js :: Xiaohuanxiong v2 daily claim no-CAPTCHA direct path: prepare then claim, Bearer headers on both": "passed",
   "tests/unit/xiaohuanxiong-daily-claim.test.js :: Xiaohuanxiong v2 daily claim 1000007 already claimed -> outcome=already without a claim call": "passed",
-  "tests/unit/xiaohuanxiong-daily-claim.test.js :: Xiaohuanxiong v2 daily claim 1000204 need_captcha -> returns claimToken for the front-end slider retry": "passed",
+  "tests/unit/xiaohuanxiong-daily-claim.test.js :: Xiaohuanxiong v2 daily claim 1000204 alreadyClaimed -> outcome=already without claimToken (no repeat slider)": "passed",
   "tests/unit/xiaohuanxiong-daily-claim.test.js :: Xiaohuanxiong v2 daily claim slider retry reuses the same claimToken and sends captcha_param": "passed",
   "tests/unit/xiaohuanxiong-daily-claim.test.js :: Xiaohuanxiong v2 daily claim 401 / code 200001 -> login expired, no outcome=claimed": "passed",
   "tests/unit/xiaohuanxiong-daily-claim.test.js :: Xiaohuanxiong v2 daily claim 1000207 expired claim_token -> outcome=expired (front-end can retry clean)": "passed",

@@ -46,6 +46,7 @@ describe("checkinStatus", () => {
     expect(normalizeCheckinStatus("no-activity")).toBe("no-activity");
     expect(normalizeCheckinStatus("unavailable")).toBe("no-activity");
     expect(normalizeCheckinStatus("need_captcha")).toBe("need_captcha");
+    expect(normalizeCheckinStatus("captcha_unavailable")).toBe("need_captcha");
     expect(normalizeCheckinStatus("wechat_required")).toBe("wechat_required");
     expect(normalizeCheckinStatus("failed")).toBe("failed");
     expect(normalizeCheckinStatus("unexpected")).toBe("failed");
@@ -160,6 +161,34 @@ describe("checkinStatus", () => {
     expect(saved.claimedAmount).toBe(25);
     expect(saved.message.length).toBeLessThanOrEqual(160);
     expect(saved.day).toBe(localDayKey(nowMs));
+  });
+
+  it("does not trust uncorroborated xiaohuanxiongDailyDone alone and honors upstream claimState", () => {
+    const nowMs = Date.parse("2026-12-25T12:00:00Z");
+    const todayBj = beijingDayKey(nowMs);
+    const snap = buildCheckinStatusSnapshot({
+      settings: {
+        xiaohuanxiongCheckin: true,
+        xiaohuanxiongDailyDone: { x1: todayBj },
+      },
+      connections: [
+        { id: "x1", provider: "xiaohuanxiong", name: "Legacy Done", isActive: true },
+        {
+          id: "x2",
+          provider: "xiaohuanxiong",
+          name: "Upstream Claimed",
+          isActive: true,
+          providerSpecificData: {
+            xiaohuanxiongClaimState: { status: "claimed", businessDate: todayBj, points: 300, at: "2026-12-25T05:00:00.000Z" },
+            xiaohuanxiongLastClaim: { day: todayBj, outcome: "need_captcha", message: "需要人机验证", at: "2026-12-25T04:00:00.000Z" },
+          },
+        },
+      ],
+      nowMs,
+    });
+    const xhx = snap.items.find((i) => i.key === "xiaohuanxiong");
+    expect(xhx.accounts.find((a) => a.id === "x1").status).toBe("pending");
+    expect(xhx.accounts.find((a) => a.id === "x2").status).toBe("already");
   });
 });
 

@@ -644,11 +644,13 @@ export default function ConnectionRow({ connection, proxyPools, isOAuth, isFirst
           {xhxClaimResult && (
             <p
               className={`mt-1 flex items-center gap-1 text-[11px] ${
-                xhxClaimResult.claimed ? "text-green-600 dark:text-green-400" : "text-text-muted"
+                xhxClaimResult.claimed || xhxClaimResult.outcome === "already"
+                  ? "text-green-600 dark:text-green-400"
+                  : "text-text-muted"
               }`}
             >
               <span className="material-symbols-outlined shrink-0 text-[12px]">
-                {xhxClaimResult.claimed ? "check_circle" : "info"}
+                {xhxClaimResult.claimed || xhxClaimResult.outcome === "already" ? "check_circle" : "info"}
               </span>
               <span>
                 {xhxClaimResult.message}

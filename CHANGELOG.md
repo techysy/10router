@@ -4,6 +4,12 @@
 
 ## Unreleased（随下一版本发布）
 
+- **同步小浣熊新版签到逻辑（2026-12-25，对齐 CreditDaddy 1.9.0-test.13 `46f6dbcf`）**：
+  - 资格端点迁至 `/api/web/office/v3/setting_info`（企业带 `X-Org-Code` 走 `/api/web/org/user/office/v1/setting_info`），新增 `fetchXiaohuanxiongClaimQualification` 按身份选址并自动回退，HTML 404 不再误判会话失效。
+  - `claimXiaohuanxiongDaily` 首调先预检 `setting_info`：已领直接零 `prepare`/`claim` 返回 `already`（应对 `prepare` 已领当天仍返 `code 0` 的语义反转）；错误码对齐官网 bundle 71697（`1000204`=`already` 不再误当需验证码引发重复滑块、`1000202`=`captcha_unavailable`、`1000203`/`1000207`=`expired`、`1000205`=`processing`）。
+  - `xiaohuanxiongCheckin.js` 不再将 `need_captcha` / `captcha_unavailable` 记入 `xiaohuanxiongDailyDone`，调度器跳过与 `checkinStatus.js` 快照不再单凭未佐证的 `doneMap` 判「今日已签」，并自动清理旧版误记条目；新增 `syncXiaohuanxiongClaimState` 在用量刷新与手动签到时同步 `xiaohuanxiongClaimState` / `checkinLastResults`（连接卡 `already` 改显绿色 `check_circle`）。
+  - 说明：10Router 小浣熊仅走小程序扫码 OAuth 直存 `accessToken`（无 `raccoon_token`/`xhx_token` cookie 收割逻辑），滑块验证码为同源弹窗（默认复用会话，无桌面壳隐藏验证码窗），且 `ConnectionRow.js` 无 `try` 块作用域 `ReferenceError` bug。
+
 - **实验性页签到卡片按「自动开正常 → 自动开待处理/异常 → 自动关」排序并加固防拉伸（2026-12-25）**：在 `CheckinStatusCard.js` 各分组内新增 `itemSortRank` / `compareCheckinItems` 稳定排序——已开启自动签到的项排在前面（正常无异常无待处理居首，其次待处理，其次失败/滑块/冷却等异常），关闭自动签到的项统一排在最后；卡片外层增加 `self-start` 配合网格 `items-start`，防止手动展开单张卡时拉伸同行其余卡片高度。同步补充单测断言。
 
 - **实验性页「今日签到状态 / 每日签到」卡片对齐 10Router 统一 UI 语言（2026-12-24，方案 A）**：消除 `CheckinStatusCard.js` 内全部 17 处偏冷的 `emerald`/`sky`/`rose`/`slate`/`orange` 配色，统一回归 10Router 暖珊瑚橙主色（`primary` / `brand-500`）与 `green` / `blue` / `amber` / `red` 语义色及 `bg` / `surface` / `border` 中性表面；顶栏操作按钮改复用共享 `Button` 组件，图标块切至 `bg-primary/10 text-primary`；6 个 KPI 格改回克制的 `bg-bg border-border-subtle`（仅非零数值着色）；11 张自动签到卡的开关换回 10Router 标准橙色滑动 `Toggle`（`size="sm"`，开启态 `border-primary/40 bg-primary/5`），内嵌小卡与空态/错误条统一为 `rounded-[var(--radius-pill)]`（14px，与 `Card.Section` 一致），小图标按钮对齐 `rounded-[8px]`，并保留默认全部收起与 `standalone` 补偿领取只读徽章。同步更新单测契约。

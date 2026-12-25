@@ -154,7 +154,7 @@ export function normalizeCheckinStatus(raw) {
   if (s === "checked-in" || s === "claimed") return "checked-in";
   if (s === "already" || s === "done") return "already";
   if (s === "no-activity" || s === "unavailable" || s === "none") return "no-activity";
-  if (s === "need_captcha") return "need_captcha";
+  if (s === "need_captcha" || s === "captcha_unavailable") return "need_captcha";
   if (s === "wechat_required") return "wechat_required";
   return "failed";
 }
@@ -346,6 +346,9 @@ export function buildCheckinStatusSnapshot({
       let message = "";
       let at = record?.at || null;
       const recordIsToday = record?.day === today;
+      const xhxClaim =
+        item.key === "xiaohuanxiong" ? conn.providerSpecificData?.xiaohuanxiongClaimState : null;
+      const xhxClaimToday = Boolean(xhxClaim && xhxClaim.businessDate === today && xhxClaim.status);
 
       if (cooling) {
         status = "cooling";
@@ -355,7 +358,18 @@ export function buildCheckinStatusSnapshot({
         status = record.status;
         amount = Number(record.claimedAmount) || 0;
         message = record.message || "";
-      } else if (doneMap[conn.id] === today) {
+        // 小浣熊以上游 setting_info 权威状态为准：官网手动领过后直接翻正为已领
+        if (xhxClaimToday && xhxClaim.status === "claimed" && status !== "checked-in" && status !== "already") {
+          status = "already";
+          message = "今日积分已领取";
+          at = xhxClaim.at || at;
+        }
+      } else if (xhxClaimToday && xhxClaim.status === "claimed") {
+        status = "already";
+        message = "今日积分已领取";
+        at = xhxClaim.at || at;
+      } else if (item.key !== "xiaohuanxiong" && doneMap[conn.id] === today) {
+        // 小浣熊不单独采信 doneMap（旧版曾把 need_captcha 写入 xiaohuanxiongDailyDone）
         status = "already";
       }
 

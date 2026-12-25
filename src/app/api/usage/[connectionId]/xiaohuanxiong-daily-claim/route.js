@@ -7,8 +7,9 @@ import { claimXiaohuanxiong } from "@/sse/services/xiaohuanxiongCheckin.js";
 export const dynamic = "force-dynamic";
 
 // POST /api/usage/[connectionId]/xiaohuanxiong-daily-claim — 连接卡「每日领积分」按钮
-// 两步签到：首调（无 captchaParam）走 prepare + 无验证码直领；服务端返回 need_captcha
-// 时把 claimToken 回给前端，前端弹阿里云滑块后带 captchaParam + 同一 claimToken 再调一次。
+// 签到流程：首调（无 captchaParam）先查 setting_info 权威判已领，未领才走 prepare +
+// claim；服务端返回 need_captcha 时把 claimToken 回给前端，前端弹阿里云滑块后带
+// captchaParam + 同一 claimToken 再调一次。1000204 直接归为 already，不再重复弹滑块。
 export async function POST(request, { params }) {
   try {
     const { connectionId } = await params;

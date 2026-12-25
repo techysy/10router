@@ -38,6 +38,8 @@ User-facing highlights per release. See [CHANGELOG.md](https://github.com/techys
 
 ### 🐛 Fixes
 
+- **Synced Xiaohuanxiong daily check-in fixes and eliminated spurious slider prompts**: moved qualification checks to `office/v3/setting_info` (with `org/user/office/v1/setting_info` fallback for org accounts; HTML 404 no longer triggers false session-expired errors); preflight `setting_info` before `prepare`/`claim` so claims made on the official site are recognized immediately; corrected `1000204` to `already` (instead of triggering another slider prompt) and aligned `1000202` (`captcha_unavailable`), `1000203`/`1000207` (`expired`), and `1000205` (`processing`); stopped memoizing `need_captcha` / `captcha_unavailable` into `xiaohuanxiongDailyDone`; synced upstream claim state on usage refresh and manual claims; and showed a green check icon for `already` on the connection card.
+
 - **CodeBuddy 11140 per-account risk control no longer trips the whole provider**: `403 [11140]` now skips useless token refreshes and cools only the affected account for 30 minutes so healthy sibling accounts keep serving traffic.
 
 - **Custom node prefix validation now matches runtime aliases (#227/#228)**: built-in `aliases[]` spellings (such as `gweb`, `sf`, `th`, `b.ai`) are now rejected during node creation with the conflicting built-in provider named, instead of silently routing requests to the wrong provider and returning 404; existing conflicts show a red rename warning.

@@ -135,32 +135,101 @@ export async function getXiaohuanxiongUsage(accessToken = null, proxyOptions = n
   return { plan, quotas, subscriptionInfo: { pointsTotal: avail } };
 }
 
-// ── 每日积分签到（2026-12 官网现行版 v2 端点，PR #169 当年 404 漏判）────────
-// 协议（官网 bundle 考古 + 裸域无凭据探测 401 code 200001 证实端点存活）：
-//   1. POST /api/web/points/v2/daily-claim/prepare  body {} → { claim_token, points }
+// ── 每日积分签到（2026-12 官网现行版 v2 端点；2026-12-25 对齐上游最新语义）───
+// 协议（官网 bundle 71697/86878 号模块考古 + 真机实测）：
+//   0. GET  /api/web/office/v3/setting_info（企业带 X-Org-Code 走 org/user/office/v1）
+//      → data.daily_point_claim.{enabled, status, points, business_date_timestamp}
+//      status=="claimed" 即今日已领——这是上游唯一可靠的「今天领过没有」判据。
+//      ⚠️ 老址 /api/web/auth/v1/setting_info 已 404（回 HTML），不再请求；
+//      404 / 非 0 回退另一个候选地址，不误判会话失效。
+//   1. POST /api/web/points/v2/daily-claim/prepare  body {} → { claim_token, points, business_date }
+//      ⚠️ 2026-12-25 实测：当天已领时 prepare 照样返回 code 0 + 新 claim_token
+//      （不再打 1000007），不能当「今日已领」探针；code 1000007 仅保留兼容。
 //   2. POST /api/web/points/v2/daily-claim  body { claim_token, captcha_param }
 //      → { status:"claimed", granted_points, available_points }
-// claim_token 一次性（过期 1000207 需重新 prepare）；captcha_param 来自阿里云滑块
-// （SceneId 1pkmy0x3 / prefix hk1r5l，官网前端硬编码），服务端无法静默生成。
-// ⚠️ 2026-12-15 对真账号打真接口实测：服务端强制 captcha_param 非空——空串 / 缺字段 /
-// null / 对象一律 HTTP 400 + code 100000 request_body_error（"request body empty or
-// json invalid"，把「验证码参数为空」也报成这句通用错）；只有非空串才过 body 校验进业务
-// 校验（1000201 captcha_invalid / 1000204 需滑块 / 1000206 验证码失败）。
-// ⇒ 「先不带验证码直领」这条路不存在：调度器的无感轮必须直接标 need_captcha，
-//   让前端弹滑块（带非空 captcha_param + 同一 claim_token）重试。
+//      claim_token 一次性（1000203 / 1000207 过期需重新 prepare）；captcha_param 来自
+//      阿里云滑块（SceneId 1pkmy0x3 / prefix hk1r5l，官网前端硬编码），服务端强制非空。
+//      错误码（bundle 71697 精确映射）：
+//        100000  = request_body_error（验证码参数为空/体不合法）
+//        1000201 = 验证码无效
+//        1000202 = 验证码组件不可用（终止本轮，不弹滑块）
+//        1000203 = claim_token 过期
+//        1000204 = 今日已领（alreadyClaimed，绝不是「需验证码」！）
+//        1000205 = 上游处理中（状态未知，不重试）
+//        1000206 = 验证码验证失败
+//        1000207 = claim_token 过期
+export const XHX_SETTING_INFO_URL = `${SITE}/api/web/office/v3/setting_info`;
+export const XHX_SETTING_INFO_URL_ORG = `${SITE}/api/web/org/user/office/v1/setting_info`;
 const CLAIM_API = `${SITE}/api/web/points/v2/daily-claim`;
 export const XIAOHUANXIONG_CAPTCHA_CFG = { region: "cn", prefix: "hk1r5l", sceneId: "1pkmy0x3" };
-const CLAIM_ALREADY = 1000007;
-const CLAIM_BODY_INVALID = 100000;   // request_body_error：验证码参数为空/体不合法
-const CLAIM_CAPTCHA_INVALID = 1000201; // captcha_invalid：验证码被判无效
-const CLAIM_NEED_CAPTCHA = 1000204;
-const CLAIM_CAPTCHA_FAIL = 1000206;
-const CLAIM_TOKEN_EXPIRED = 1000207;
+const CLAIM_ALREADY = 1000007;             // prepare 侧兼容保留（12-25 实测已领时不再返回）
+const CLAIM_BODY_INVALID = 100000;         // request_body_error：验证码参数为空/体不合法
+const CLAIM_CAPTCHA_INVALID = 1000201;     // captcha_invalid：验证码被判无效
+const CLAIM_CAPTCHA_UNAVAILABLE = 1000202; // 验证码组件不可用（终止本轮）
+const CLAIM_TOKEN_EXPIRED_OLD = 1000203;   // claim_token 过期（bundle: expired + clearToken）
+const CLAIM_ALREADY_ON_CLAIM = 1000204;    // 今日已领（bundle: alreadyClaimed，绝非「需验证码」）
+const CLAIM_PROCESSING = 1000205;          // 上游处理中（bundle: processing，别重试）
+const CLAIM_CAPTCHA_FAIL = 1000206;        // 验证码验证失败
+const CLAIM_TOKEN_EXPIRED = 1000207;       // claim_token 过期
 
-async function xhxClaimRequest(url, token, body, proxyOptions) {
+function xhxBizDay(nowMs = Date.now()) {
+  return new Date(nowMs + 8 * 3600 * 1000).toISOString().slice(0, 10);
+}
+
+function xhxRequestHeaders(token, orgCode = "", extra = {}) {
+  return {
+    Authorization: `Bearer ${token}`,
+    Accept: "application/json",
+    "X-Raccoon-Language": "zh",
+    ...(orgCode ? { "X-Org-Code": orgCode } : {}),
+    ...extra,
+  };
+}
+
+/**
+ * 读取上游权威签到资格（setting_info → data.daily_point_claim）。
+ * 个人走 office/v3，企业（带 X-Org-Code）走 org/user/office/v1；404/非 0 自动回退
+ * 另一地址，HTML 404 不判会话失效。网络异常返回 null（不阻断主流程）。
+ * @returns {Promise<{enabled:boolean|null, status:string|null, points?:number|null, businessDate?:string|null, authExpired?:boolean}|null>}
+ */
+export async function fetchXiaohuanxiongClaimQualification(accessToken, { proxyOptions = null, orgCode = "" } = {}) {
+  const token = typeof accessToken === "string" ? accessToken.trim() : "";
+  if (!token) return null;
+  const urls = orgCode
+    ? [XHX_SETTING_INFO_URL_ORG, XHX_SETTING_INFO_URL]
+    : [XHX_SETTING_INFO_URL, XHX_SETTING_INFO_URL_ORG];
+  const headers = xhxRequestHeaders(token, orgCode);
+  for (const url of urls) {
+    let r;
+    let j = null;
+    try {
+      r = await proxyAwareFetch(url, { method: "GET", headers }, proxyOptions);
+      j = await r.json().catch(() => null);
+    } catch {
+      return null; // 网络异常不重试第二个候选地址
+    }
+    const code = j?.code ?? (r.ok ? 0 : r.status);
+    if (r.status === 401 || r.status === 403 || code === 200001) {
+      return { authExpired: true, enabled: null, status: null, points: null, businessDate: null };
+    }
+    if (code !== 0) continue; // 404 HTML / 其他非 0 → 换下一个候选地址
+    const dc = j?.data?.daily_point_claim;
+    if (!dc || typeof dc !== "object") continue;
+    const ts = Number(dc.business_date_timestamp);
+    return {
+      enabled: dc.enabled === true,
+      status: dc.status || null,
+      points: Number.isFinite(Number(dc.points)) ? Number(dc.points) : null,
+      businessDate: Number.isFinite(ts) && ts > 0 ? xhxBizDay(ts) : null,
+    };
+  }
+  return null;
+}
+
+async function xhxClaimRequest(url, token, body, proxyOptions, orgCode = "") {
   const r = await proxyAwareFetch(url, {
     method: "POST",
-    headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json", Accept: "application/json", "X-Raccoon-Language": "zh" },
+    headers: xhxRequestHeaders(token, orgCode, { "Content-Type": "application/json" }),
     body: JSON.stringify(body),
   }, proxyOptions);
   const j = await r.json().catch(() => null);
@@ -168,63 +237,144 @@ async function xhxClaimRequest(url, token, body, proxyOptions) {
 }
 
 /**
- * 每日签到（两步）。captchaParam 为空 = 无验证码直领（服务端会拒，见上方实测），
- * 归类为 need_captcha —— 前端弹滑块后带 captchaParam + 同一 claimToken 重试第二步。
- * @returns {{ outcome:'claimed'|'already'|'need_captcha'|'expired'|'failed', points:number,
- *   balance:number|null, message:string, claimToken?:string }}
- *   outcome='need_captcha' 时返回 claimToken，前端弹滑块后带 captchaParam + 同一 claimToken 重试第二步。
+ * 每日签到（资格预检 + prepare + claim）。
+ * 首调（无 claimToken 且无 captchaParam）先查 setting_info：已领直接返回 already（零 prepare/claim）。
+ * @returns {{ outcome:'claimed'|'already'|'need_captcha'|'captcha_unavailable'|'processing'|'no-activity'|'expired'|'failed',
+ *   points:number, balance:number|null, message:string, claimToken?:string, authExpired?:boolean,
+ *   claimState?:{status:string, businessDate:string, points:number|null} }}
  */
-export async function claimXiaohuanxiongDaily(accessToken, { captchaParam = "", claimToken = null, proxyOptions = null } = {}) {
+export async function claimXiaohuanxiongDaily(
+  accessToken,
+  { captchaParam = "", claimToken = null, proxyOptions = null, orgCode = "", nowMs = Date.now() } = {}
+) {
   const token = typeof accessToken === "string" ? accessToken.trim() : "";
   if (!token) return { outcome: "failed", points: 0, balance: null, message: "未连接：先扫码登录后再签到。" };
+
+  const bizToday = xhxBizDay(nowMs);
+  let prepPoints = null;
+
+  // 第 0 步：首调预检 setting_info（唯一可靠的「今日已领」判据，官网手动领过也能立即识别）
+  if (!claimToken && !captchaParam) {
+    const qual = await fetchXiaohuanxiongClaimQualification(token, { proxyOptions, orgCode });
+    if (qual?.authExpired) {
+      return { outcome: "failed", authExpired: true, points: 0, balance: null, message: "登录已过期，请重新扫码。" };
+    }
+    if (qual && qual.enabled === false) {
+      return { outcome: "no-activity", points: 0, balance: null, message: "当前账号未开启每日积分领取" };
+    }
+    if (qual && qual.status === "claimed") {
+      return {
+        outcome: "already",
+        points: 0,
+        balance: null,
+        message: "今日积分已领取",
+        claimState: { status: "claimed", businessDate: qual.businessDate || bizToday, points: qual.points ?? null },
+      };
+    }
+    if (qual && Number.isFinite(Number(qual.points))) prepPoints = Number(qual.points);
+  }
 
   let ct = claimToken;
   if (!ct) {
     let prep;
     try {
-      prep = await xhxClaimRequest(`${CLAIM_API}/prepare`, token, {}, proxyOptions);
+      prep = await xhxClaimRequest(`${CLAIM_API}/prepare`, token, {}, proxyOptions, orgCode);
     } catch (e) {
       return { outcome: "failed", points: 0, balance: null, message: `签到准备失败: ${e.message}` };
     }
     if (prep.status === 401 || prep.status === 403 || prep.code === 200001) {
-      return { outcome: "failed", points: 0, balance: null, message: "登录已过期，请重新扫码。" };
+      return { outcome: "failed", authExpired: true, points: 0, balance: null, message: "登录已过期，请重新扫码。" };
     }
-    if (prep.code === CLAIM_ALREADY) return { outcome: "already", points: 0, balance: null, message: "今日积分已领取" };
+    if (prep.code === CLAIM_ALREADY) {
+      return {
+        outcome: "already",
+        points: 0,
+        balance: null,
+        message: "今日积分已领取",
+        claimState: { status: "claimed", businessDate: bizToday, points: null },
+      };
+    }
     if (prep.code !== 0 || !prep.data?.claim_token) {
       return { outcome: "failed", points: 0, balance: null, message: prep.message || "签到准备失败（无 claim_token）" };
     }
     ct = String(prep.data.claim_token);
+    if (Number.isFinite(Number(prep.data.points))) prepPoints = Number(prep.data.points);
   }
 
   let r;
   try {
-    r = await xhxClaimRequest(CLAIM_API, token, { claim_token: ct, captcha_param: captchaParam || "" }, proxyOptions);
+    r = await xhxClaimRequest(CLAIM_API, token, { claim_token: ct, captcha_param: captchaParam || "" }, proxyOptions, orgCode);
   } catch (e) {
     return { outcome: "failed", points: 0, balance: null, message: `领取失败: ${e.message}`, claimToken: ct };
   }
   if (r.status === 401 || r.status === 403 || r.code === 200001) {
-    return { outcome: "failed", points: 0, balance: null, message: "登录已过期，请重新扫码。" };
+    return { outcome: "failed", authExpired: true, points: 0, balance: null, message: "登录已过期，请重新扫码。" };
   }
-  if (r.code === CLAIM_NEED_CAPTCHA || r.code === CLAIM_CAPTCHA_INVALID || r.code === CLAIM_CAPTCHA_FAIL) {
-    // 验证码相关（含被判无效/失败）：一律交回前端弹滑块重试
-    return { outcome: "need_captcha", points: 0, balance: null, message: "需要人机验证", claimToken: ct };
+  // 1000204 = 今日已领（bundle 71697 alreadyClaimed），绝不再返回 claimToken 诱发重复滑块
+  if (r.code === CLAIM_ALREADY_ON_CLAIM) {
+    return {
+      outcome: "already",
+      points: 0,
+      balance: null,
+      message: "今日积分已领取",
+      claimState: { status: "claimed", businessDate: bizToday, points: null },
+    };
+  }
+  // 1000202 = 验证码组件不可用，终止本轮（不弹滑块、不记已领）
+  if (r.code === CLAIM_CAPTCHA_UNAVAILABLE) {
+    return {
+      outcome: "captcha_unavailable",
+      points: 0,
+      balance: null,
+      message: r.message || "验证码组件不可用，请稍后重试",
+      claimState: { status: "claimable", businessDate: bizToday, points: prepPoints },
+    };
+  }
+  // 1000205 = 上游处理中，状态未知，别重试
+  if (r.code === CLAIM_PROCESSING) {
+    return {
+      outcome: "processing",
+      points: 0,
+      balance: null,
+      message: "上游正在处理本次领取，请稍后刷新查看是否已到账",
+    };
+  }
+  // 1000203 / 1000207 = claim_token 过期
+  if (r.code === CLAIM_TOKEN_EXPIRED_OLD || r.code === CLAIM_TOKEN_EXPIRED) {
+    return { outcome: "expired", points: 0, balance: null, message: "签到凭据已过期，请重试" };
+  }
+  // 1000201 / 1000206 = 验证码无效/验证失败
+  if (r.code === CLAIM_CAPTCHA_INVALID || r.code === CLAIM_CAPTCHA_FAIL) {
+    return {
+      outcome: "need_captcha",
+      points: 0,
+      balance: null,
+      message: captchaParam ? "验证码未通过，请重新点击领取并完成滑块验证" : "需要人机验证",
+      claimToken: ct,
+      claimState: { status: "claimable", businessDate: bizToday, points: prepPoints },
+    };
   }
   if (r.code === CLAIM_BODY_INVALID && !captchaParam) {
     // 服务端强制 captcha_param 非空：不带验证码直领必被这句通用 body 错挡下——
-    // 直接归「需人机验证」，别让调度器每 2h 空撞一次。
-    return { outcome: "need_captcha", points: 0, balance: null, message: "需要人机验证", claimToken: ct };
-  }
-  if (r.code === CLAIM_TOKEN_EXPIRED) {
-    // claim_token 一次性且过期：重 prepare 后再试一次（无验证码）
-    return { outcome: "expired", points: 0, balance: null, message: "签到凭据已过期，请重试" };
+    // 直接归「需人机验证」，同时回传 claimable 避免误记已领。
+    return {
+      outcome: "need_captcha",
+      points: 0,
+      balance: null,
+      message: "需要人机验证",
+      claimToken: ct,
+      claimState: { status: "claimable", businessDate: bizToday, points: prepPoints },
+    };
   }
   if (r.code !== 0 || r.data?.status !== "claimed" || !Number.isFinite(Number(r.data?.granted_points))) {
     return { outcome: "failed", points: 0, balance: null, message: r.message || "领取响应异常", claimToken: ct };
   }
+  const granted = Number(r.data.granted_points);
   return {
     outcome: "claimed",
-    points: Number(r.data.granted_points),
+    points: granted,
     balance: Number.isFinite(Number(r.data.available_points)) ? Number(r.data.available_points) : null,
-    message: `已领取每日积分 +${Number(r.data.granted_points)}`,
+    message: `已领取每日积分 +${granted}`,
+    claimState: { status: "claimed", businessDate: bizToday, points: granted },
   };
 }
