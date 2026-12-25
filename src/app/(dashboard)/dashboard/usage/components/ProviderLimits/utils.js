@@ -1044,6 +1044,9 @@ export function parseQuotaData(provider, data) {
               ...(quota.checkinToday !== undefined && quota.isCreditBalance === undefined
                 ? { isCreditBalance: true } : {}),
               ...(Number.isInteger(quota.streakDays) && quota.streakDays > 0 ? { streakDays: quota.streakDays } : {}),
+              ...(quota.pending === true ? { pending: true } : {}),
+              ...(typeof quota.effectiveAt === "string" && quota.effectiveAt ? { effectiveAt: quota.effectiveAt } : {}),
+              ...(typeof quota.planName === "string" && quota.planName ? { planName: quota.planName } : {}),
               ...(Number.isFinite(quota.remainingPercentage) ? { remainingPercentage: quota.remainingPercentage } : {}),
               ...(Number.isFinite(quota.percentScale) && quota.percentScale > 0 ? { percentScale: quota.percentScale } : {}),
             });

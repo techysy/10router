@@ -145,6 +145,16 @@ export const CHECKIN_ITEMS = [
     slice: "standalone",
     dayKey: localDayKey,
   },
+  {
+    key: "zcode-cn-campaign",
+    label: "ZCode CN campaign reward",
+    settingKey: "zcodeCampaignClaim",
+    doneKey: "zcodeCampaignDone",
+    providers: ["zcode-cn"],
+    slice: "standalone",
+    dayKey: localDayKey,
+    legacyPsdKey: "zcodeCampaignLastClaim",
+  },
 ];
 
 export const CHECKIN_ITEM_MAP = new Map(CHECKIN_ITEMS.map((item) => [item.key, item]));
@@ -500,6 +510,7 @@ export async function getCheckinStatusSnapshot(nowMs = Date.now()) {
     meooMod,
     qoderMod,
     xhxMod,
+    zcodeCampaignMod,
   ] = await Promise.all([
     import("../../lib/localDb.js"),
     import("./minimaxCheckin.js"),
@@ -512,6 +523,7 @@ export async function getCheckinStatusSnapshot(nowMs = Date.now()) {
     import("./meooCheckin.js"),
     import("./qoderCheckin.js"),
     import("./xiaohuanxiongCheckin.js"),
+    import("./zcodeCampaignClaim.js"),
   ]);
 
   const [settings, connections] = await Promise.all([
@@ -532,6 +544,7 @@ export async function getCheckinStatusSnapshot(nowMs = Date.now()) {
     qoder: qoderMod.isEligibleQoderConnection,
     xiaohuanxiong: xhxMod.isEligibleXiaohuanxiongConnection,
     "codebuddy-cn-compensation": codebuddyMod.isEligibleCbcnConnection,
+    "zcode-cn-campaign": zcodeCampaignMod.isEligibleZcodeCampaignConnection,
   };
 
   return buildCheckinStatusSnapshot({ settings, connections, eligiblePredicates, nowMs });

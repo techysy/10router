@@ -78,6 +78,8 @@ const ITEM_DESCRIPTIONS = {
     "Auto-claim the SenseTime Raccoon daily points (no-CAPTCHA direct path only; accounts needing the slider CAPTCHA are marked for manual claim on the connection card)",
   "codebuddy-cn-compensation":
     "Automatically claim temporary campaign compensation and gifts for CodeBuddy CN accounts",
+  "zcode-cn-campaign":
+    "Discover and direct-claim ZCode CN campaign packages without CAPTCHA (marks need_captcha when verification is required; finish manually in ZCode client or CreditDaddy). ZCode Free proxy lines are excluded.",
 };
 
 const ATTENTION_STATUSES = new Set(["failed", "need_captcha", "cooling", "wechat_required"]);
@@ -194,7 +196,7 @@ function AccountRow({ acc, itemKey }) {
           </span>
         </div>
       </div>
-      {(acc.message || clock || (itemKey === "xiaohuanxiong" && acc.status === "need_captcha")) && (
+      {(acc.message || clock || (itemKey === "xiaohuanxiong" && acc.status === "need_captcha") || (itemKey === "zcode-cn-campaign" && acc.status === "need_captcha")) && (
         <div className="flex items-start justify-between gap-2 pl-3 text-[11px] text-text-muted leading-snug">
           <span className="min-w-0 break-words">
             {acc.message}
@@ -204,6 +206,14 @@ function AccountRow({ acc, itemKey }) {
                 <Link href={providerHref} className="text-primary hover:underline">
                   {translate("Open provider page")}
                 </Link>
+              </>
+            )}
+            {itemKey === "zcode-cn-campaign" && acc.status === "need_captcha" && (
+              <>
+                {acc.message ? " · " : ""}
+                <span className="text-amber-600 dark:text-amber-400">
+                  {translate("Complete CAPTCHA in ZCode client or CreditDaddy")}
+                </span>
               </>
             )}
           </span>

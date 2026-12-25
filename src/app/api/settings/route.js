@@ -317,6 +317,18 @@ export async function PATCH(request) {
       }
     }
 
+    if (Object.prototype.hasOwnProperty.call(body, "zcodeCampaignClaim")) {
+      if (settings.zcodeCampaignClaim === true) {
+        import("@/sse/services/zcodeCampaignClaim.js")
+          .then(({ startZcodeCampaignClaim }) => startZcodeCampaignClaim())
+          .catch((error) => console.warn("[ZcodeCampaignClaim] start failed:", error.message));
+      } else {
+        import("@/sse/services/zcodeCampaignClaim.js")
+          .then(({ stopZcodeCampaignClaim }) => stopZcodeCampaignClaim())
+          .catch((error) => console.warn("[ZcodeCampaignClaim] stop failed:", error.message));
+      }
+    }
+
     // Daily-grant midnight reset (每日赠送积分优先 policy). Keyed off the
     // providerStrategies patch: any change that leaves at least one provider
     // with dailyGrantFirst=true starts the scheduler, none stops it. An

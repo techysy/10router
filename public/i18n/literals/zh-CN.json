@@ -2471,5 +2471,11 @@
   "Collapse list": "收起列表",
   "Expand list": "展开列表",
   "No accounts tracked yet": "暂无纳入账号",
-  "Failed to update auto check-in setting": "更新自动签到开关失败"
+  "Failed to update auto check-in setting": "更新自动签到开关失败",
+  "ZCode CN campaign reward": "ZCode CN 活动奖励",
+  "ZCode CN auto campaign claim": "ZCode CN 活动奖励自动领取",
+  "Discover and direct-claim ZCode CN campaign packages without CAPTCHA (marks need_captcha when verification is required; finish manually in ZCode client or CreditDaddy). ZCode Free proxy lines are excluded.": "发现并免验证码直领 ZCode CN 活动套餐（触发风控时标为 need_captcha，需前往官方 ZCode 客户端或 CreditDaddy 手动完成；不含 ZCode Free 反代线）。",
+  "Complete CAPTCHA in ZCode client or CreditDaddy": "请在官方 ZCode 客户端或 CreditDaddy 完成验证",
+  "Pending activation": "待生效",
+  "{time} arrives": "{time} 到账"
 }
