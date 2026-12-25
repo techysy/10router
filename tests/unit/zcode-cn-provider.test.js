@@ -222,6 +222,46 @@ describe("zcode-cn executor + usage（指纹与配额解析）", () => {
     expect(result).toBeNull();
   });
 
+  it("GLM-5.4 指纹：UA 升至 ZCode/4.2.1 且 transformRequest 幂等前置双段 system 前缀", () => {
+    const executor = new DefaultExecutor("zcode-cn");
+    expect(PROVIDERS["zcode-cn"].headers["User-Agent"]).toBe("ZCode/4.2.1");
+    expect(PROVIDERS["zcode-cn"].headers["X-ZCode-App-Version"]).toBeUndefined();
+
+    // 缺失 system
+    const r1 = executor.transformRequest("glm-5.4", { model: "glm-5.4", messages: [{ role: "user", content: "hi" }] });
+    expect(r1.system).toHaveLength(2);
+    expect(r1.system[0].text).toBe("You are ZCode, an interactive agent");
+    expect(r1.system[1].text).toContain("You are an agent working with the user toward their goals");
+    expect(r1.system[1].text).toContain("# Harness");
+
+    // 幂等：二次调用不重复前置
+    const r1Again = executor.transformRequest("glm-5.4", r1);
+    expect(r1Again.system).toHaveLength(2);
+
+    // 保留调用方 string system
+    const r2 = executor.transformRequest("glm-5.4", {
+      model: "glm-5.4",
+      system: "Always reply PONG.",
+      messages: [{ role: "user", content: "ping" }],
+    });
+    expect(r2.system).toHaveLength(3);
+    expect(r2.system[2]).toEqual({ type: "text", text: "Always reply PONG." });
+
+    // 保留调用方 array system
+    const r3 = executor.transformRequest("glm-5.4", {
+      model: "glm-5.4",
+      system: [{ type: "text", text: "Custom A" }],
+      messages: [{ role: "user", content: "ping" }],
+    });
+    expect(r3.system).toHaveLength(3);
+    expect(r3.system[2]).toEqual({ type: "text", text: "Custom A" });
+
+    // 不影响其他供应商
+    const other = new DefaultExecutor("glm");
+    const rOther = other.transformRequest("glm-5.4", { model: "glm-5.4", system: "Keep me", messages: [] });
+    expect(rOther.system).toBe("Keep me");
+  });
+
   it("billing/balance 逐包行（原始 token 数 + 到期）", async () => {
     proxyAwareFetch.mockResolvedValueOnce(
       jsonResponse({

@@ -6,6 +6,7 @@ import { resolveOpenAICompatibleApiType } from "../services/provider.js";
 import { OAUTH_ENDPOINTS, buildKimiHeaders } from "../config/appConstants.js";
 import { buildClineHeaders } from "../shared/clineAuth.js";
 import { buildDeepaiMachineHeaders } from "../shared/deepai/machine.js";
+import { injectZcodeSystemPrefix } from "../shared/zcode/systemPrefix.js";
 import { refreshNousToken } from "../services/tokenRefresh/providers.js";
 import { proxyAwareFetch } from "../utils/proxyFetch.js";
 import { injectReasoningContent } from "../utils/reasoningContentInjector.js";
@@ -85,7 +86,9 @@ export class DefaultExecutor extends BaseExecutor {
       stripUnsupportedParams(this.provider, model, transformed);
     }
 
-    return injectReasoningContent({ provider: this.provider, model, body: transformed });
+    const next = injectReasoningContent({ provider: this.provider, model, body: transformed });
+    if (this.provider === "zcode-cn") return injectZcodeSystemPrefix(next);
+    return next;
   }
 
   // Fallback json_schema → json_object for openai-compatible providers without native Structured Output.
