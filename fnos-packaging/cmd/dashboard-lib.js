@@ -211,15 +211,106 @@ function parseSudoList(text) {
   return out;
 }
 
-// ── aria2c 参数 ──
+// ── aria2c 参数与进度解析 ──
 // 16 线程分段 + 断点续传；代理走 --all-proxy（aria2 自己完成 CONNECT+TLS，
-// 不存在 Node 侧的握手坑）。stderr 归并到 stdout 便于进度解析。
+// 不存在 Node 侧的握手坑）。stderr 归并进度输出并关闭 human-readable 以获得
+// 精确字节数，便于前端进度条渲染与 60s 停滞看门狗判定。
 function buildAria2Args({ url, out, proxy, threads = 16, userAgent = "" }) {
-  const args = ["-c", `--split=${threads}`, `--max-connection-per-server=${threads}`, "-k1M", "--stderr=true"];
+  const args = [
+    "-c",
+    `--split=${threads}`,
+    `--max-connection-per-server=${threads}`,
+    "-k1M",
+    "--stderr=true",
+    "--summary-interval=1",
+    "--show-console-readout=true",
+    "--human-readable=false",
+    "--truncate-console-readout=false",
+  ];
   if (userAgent) args.push(`--user-agent=${userAgent}`);
   if (proxy) args.push(`--all-proxy=${proxy}`);
   args.push("-d", out.dir, "-o", out.file, url);
   return args;
+}
+
+const SIZE_UNITS = {
+  "": 1,
+  B: 1,
+  K: 1024,
+  KI: 1024,
+  KIB: 1024,
+  M: 1024 ** 2,
+  MI: 1024 ** 2,
+  MIB: 1024 ** 2,
+  G: 1024 ** 3,
+  GI: 1024 ** 3,
+  GIB: 1024 ** 3,
+  T: 1024 ** 4,
+  TI: 1024 ** 4,
+  TIB: 1024 ** 4,
+};
+
+function parseSizeToBytes(raw) {
+  if (typeof raw !== "string") return null;
+  const m = raw.trim().match(/^(\d+(?:\.\d+)?)\s*([a-zA-Z]*)$/);
+  if (!m) return null;
+  const num = Number(m[1]);
+  const unit = m[2].toUpperCase();
+  if (!Number.isFinite(num) || !(unit in SIZE_UNITS)) return null;
+  return Math.round(num * SIZE_UNITS[unit]);
+}
+
+function parseEtaToSeconds(raw) {
+  if (typeof raw !== "string") return null;
+  const s = raw.trim();
+  if (!s) return null;
+  let total = 0;
+  let matched = false;
+  const re = /(\d+)([dhms])/gi;
+  let m;
+  while ((m = re.exec(s)) !== null) {
+    matched = true;
+    const n = Number(m[1]);
+    const u = m[2].toLowerCase();
+    if (u === "d") total += n * 86400;
+    else if (u === "h") total += n * 3600;
+    else if (u === "m") total += n * 60;
+    else if (u === "s") total += n;
+  }
+  return matched ? total : null;
+}
+
+// 解析 aria2c 控制台/摘要进度行，兼容 --human-readable=false（精确字节）
+// 与 --human-readable=true（KiB/MiB/GiB）。例如：
+//   [#1d3f7e 49152B/65536B(75%) CN:1 DL:41938B ETA:1s]
+//   [#2089b0 12MiB/45MiB(26%) CN:16 DL:1.2MiB ETA:28s]
+function parseAria2ProgressLine(line) {
+  if (typeof line !== "string") return null;
+  const clean = line.replace(/\x1b\[[0-9;]*m/g, "").trim();
+  const m = clean.match(/^\[#[0-9a-f]+\s+([^\s/]+)\/([^\s(]+)\((\d+)%\)(.*)$/i);
+  if (!m) return null;
+  const downloadedBytes = parseSizeToBytes(m[1]);
+  const totalBytes = parseSizeToBytes(m[2]);
+  const rawPct = Number(m[3]);
+  const tail = m[4] || "";
+  if (downloadedBytes === null) return null;
+  const cnMatch = tail.match(/\bCN:(\d+)/i);
+  const dlMatch = tail.match(/\bDL:([^\s\]]+)/i);
+  const etaMatch = tail.match(/\bETA:([^\s\]]+)/i);
+  const speedBytesPerSec = dlMatch ? parseSizeToBytes(dlMatch[1]) : null;
+  const etaSeconds = etaMatch ? parseEtaToSeconds(etaMatch[1]) : null;
+  const validTotal = totalBytes !== null && totalBytes > 0 ? totalBytes : null;
+  const percent = validTotal
+    ? Math.max(0, Math.min(100, Math.round((downloadedBytes / validTotal) * 100)))
+    : (Number.isFinite(rawPct) && rawPct >= 0 && rawPct <= 100 ? rawPct : null);
+  return {
+    downloadedBytes,
+    totalBytes: validTotal,
+    percent,
+    speedBytesPerSec,
+    etaSeconds,
+    connections: cnMatch ? Number(cnMatch[1]) : null,
+  };
 }
 
 // ── 解包产物定位与校验 ──
@@ -345,6 +436,9 @@ module.exports = {
   mergeSudoFoldedLines,
   parseSudoList,
   buildAria2Args,
+  parseSizeToBytes,
+  parseEtaToSeconds,
+  parseAria2ProgressLine,
   findPayloadRoot,
   readPayloadVersion,
   githubLatestReleaseUrl,

@@ -330,3 +330,78 @@ describe("GitHub Releases 更新源与防降级校验", () => {
     expect(src).toContain("upToDateThen");
   });
 });
+
+describe("下载进度解析、aria2c 看门狗与代理提示", () => {
+  it("buildAria2Args 启用每秒精确字节进度输出", () => {
+    const args = lib.buildAria2Args({
+      url: "https://github.com/a/b/10router-server.tar.gz",
+      out: { dir: "/var/apps/10router/.panel-staging", file: "10router-server-1.8.9.tar.gz" },
+    });
+    expect(args).toContain("--stderr=true");
+    expect(args).toContain("--summary-interval=1");
+    expect(args).toContain("--show-console-readout=true");
+    expect(args).toContain("--human-readable=false");
+    expect(args).toContain("--truncate-console-readout=false");
+  });
+
+  it("parseSizeToBytes 解析精确字节与二进制单位", () => {
+    expect(lib.parseSizeToBytes("49152B")).toBe(49152);
+    expect(lib.parseSizeToBytes("0B")).toBe(0);
+    expect(lib.parseSizeToBytes("1KiB")).toBe(1024);
+    expect(lib.parseSizeToBytes("1.5MiB")).toBe(Math.round(1.5 * 1024 * 1024));
+    expect(lib.parseSizeToBytes("2Gi")).toBe(2 * 1024 ** 3);
+    expect(lib.parseSizeToBytes("bad")).toBeNull();
+    expect(lib.parseSizeToBytes(null)).toBeNull();
+  });
+
+  it("parseEtaToSeconds 解析 d/h/m/s 组合时长", () => {
+    expect(lib.parseEtaToSeconds("28s")).toBe(28);
+    expect(lib.parseEtaToSeconds("4m12s")).toBe(252);
+    expect(lib.parseEtaToSeconds("1h2m3s")).toBe(3723);
+    expect(lib.parseEtaToSeconds("1d2h")).toBe(93600);
+    expect(lib.parseEtaToSeconds("--")).toBeNull();
+    expect(lib.parseEtaToSeconds("")).toBeNull();
+  });
+
+  it("parseAria2ProgressLine 解析 aria2c 1.36.0 实机输出与可读单位行", () => {
+    expect(lib.parseAria2ProgressLine("[#1d3f7e 49152B/65536B(75%) CN:1 DL:41938B]")).toEqual({
+      downloadedBytes: 49152,
+      totalBytes: 65536,
+      percent: 75,
+      speedBytesPerSec: 41938,
+      etaSeconds: null,
+      connections: 1,
+    });
+    expect(lib.parseAria2ProgressLine("\x1b[1;32m[#2089b0 12MiB/48MiB(25%) CN:16 DL:1.2MiB ETA:30s]\x1b[0m")).toEqual({
+      downloadedBytes: 12 * 1024 * 1024,
+      totalBytes: 48 * 1024 * 1024,
+      percent: 25,
+      speedBytesPerSec: Math.round(1.2 * 1024 * 1024),
+      etaSeconds: 30,
+      connections: 16,
+    });
+    expect(lib.parseAria2ProgressLine("[#000001 0B/0B(0%) CN:1 DL:0B]")).toEqual({
+      downloadedBytes: 0,
+      totalBytes: null,
+      percent: 0,
+      speedBytesPerSec: 0,
+      etaSeconds: null,
+      connections: 1,
+    });
+    expect(lib.parseAria2ProgressLine("12/26 23:15:15 [NOTICE] Downloading 1 item(s)")).toBeNull();
+    expect(lib.parseAria2ProgressLine("FILE: /tmp/foo.tar.gz")).toBeNull();
+    expect(lib.parseAria2ProgressLine(null)).toBeNull();
+  });
+
+  it("dashboard.js 契约：aria2c 与 Node 均上报 progress 且 aria2c 带 60s 停滞看门狗", () => {
+    const src = fs.readFileSync(path.join(__dirname, "../../fnos-packaging/cmd/dashboard.js"), "utf8");
+    expect(src).toContain("lib.parseAria2ProgressLine");
+    expect(src).toContain("aria2c stall watchdog: no bytes for");
+    expect(src).toContain("fs.rmSync(`${dest}.aria2`, { force: true })");
+    expect(src).toContain("function setDownloadProgress");
+    expect(src).toContain('id="dlProgressWrap"');
+    expect(src).toContain('id="proxyModePill"');
+    expect(src).toContain("function renderDownloadProgress");
+    expect(src).toContain("usingProxy");
+  });
+});

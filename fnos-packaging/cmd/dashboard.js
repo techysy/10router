@@ -230,32 +230,143 @@ function aria2cAvailable() {
   });
 }
 
-function downloadViaAria2(urlStr, dest, proxy) {
+function downloadViaAria2(urlStr, dest, proxy, { expectedSize = null, onProgress = null } = {}) {
   return new Promise((resolve, reject) => {
     const out = { dir: path.dirname(dest), file: path.basename(dest) };
     const args = lib.buildAria2Args({ url: urlStr, out, proxy, userAgent: USER_AGENT });
     const child = spawn("aria2c", args, { stdio: ["ignore", "ignore", "pipe"] });
     let errTail = "";
-    child.stderr.on("data", (c) => { errTail = (errTail + c).slice(-2000); });
-    const killer = setTimeout(() => child.kill("SIGKILL"), DOWNLOAD_TIMEOUT_MS);
-    child.on("error", (e) => { clearTimeout(killer); reject(e); });
-    child.on("exit", (code) => {
+    let lineBuf = "";
+    let settled = false;
+    let stallErr = null;
+    let lastDownloadedBytes = 0;
+    let stallTimer = null;
+
+    const clearTimers = () => {
+      if (stallTimer) { clearTimeout(stallTimer); stallTimer = null; }
       clearTimeout(killer);
-      if (code === 0 && fs.existsSync(dest)) resolve();
-      else reject(new Error(`aria2c exit ${code}: ${errTail.trim().slice(-300)}`));
+    };
+    const finishReject = (err) => {
+      if (settled) return;
+      settled = true;
+      clearTimers();
+      reject(err);
+    };
+    const finishResolve = () => {
+      if (settled) return;
+      settled = true;
+      clearTimers();
+      resolve();
+    };
+    const armWatchdog = () => {
+      if (stallTimer) clearTimeout(stallTimer);
+      stallTimer = setTimeout(() => {
+        stallErr = new Error(`aria2c stall watchdog: no bytes for ${STALL_WATCHDOG_MS / 1000}s`);
+        try { child.kill("SIGKILL"); } catch {}
+      }, STALL_WATCHDOG_MS);
+    };
+
+    const handleLine = (rawLine) => {
+      const parsed = lib.parseAria2ProgressLine(rawLine);
+      if (!parsed) return;
+      if (parsed.downloadedBytes > lastDownloadedBytes) {
+        lastDownloadedBytes = parsed.downloadedBytes;
+        armWatchdog();
+      }
+      if (typeof onProgress === "function") {
+        const totalBytes = parsed.totalBytes || (expectedSize > 0 ? expectedSize : null);
+        const percent = totalBytes
+          ? Math.max(0, Math.min(100, Math.round((parsed.downloadedBytes / totalBytes) * 100)))
+          : parsed.percent;
+        onProgress({
+          source: "aria2c",
+          downloadedBytes: parsed.downloadedBytes,
+          totalBytes,
+          percent,
+          speedBytesPerSec: parsed.speedBytesPerSec,
+          etaSeconds: parsed.etaSeconds,
+          connections: parsed.connections,
+          usingProxy: Boolean(proxy),
+          updatedAt: Date.now(),
+        });
+      }
+    };
+
+    armWatchdog();
+    child.stderr.on("data", (c) => {
+      const chunk = String(c);
+      errTail = (errTail + chunk).slice(-2000);
+      lineBuf += chunk;
+      const parts = lineBuf.split(/\r\n|\n|\r/);
+      lineBuf = parts.pop() || "";
+      for (const line of parts) handleLine(line);
+    });
+    const killer = setTimeout(() => {
+      stallErr = new Error(`aria2c timeout after ${DOWNLOAD_TIMEOUT_MS / 60000}min`);
+      try { child.kill("SIGKILL"); } catch {}
+    }, DOWNLOAD_TIMEOUT_MS);
+    child.on("error", (e) => finishReject(e));
+    child.on("exit", (code) => {
+      if (lineBuf) handleLine(lineBuf);
+      if (stallErr) {
+        finishReject(stallErr);
+        return;
+      }
+      if (code === 0 && fs.existsSync(dest)) finishResolve();
+      else finishReject(new Error(`aria2c exit ${code}: ${errTail.trim().slice(-300)}`));
     });
   });
 }
 
-function downloadViaNode(urlStr, dest, proxy) {
+function downloadViaNode(urlStr, dest, proxy, { expectedSize = null, onProgress = null } = {}) {
   return httpsRequestFollow(urlStr, { proxy, timeoutMs: 30000 }).then((res) => {
     if (res.statusCode !== 200) {
       res.resume();
       return Promise.reject(new Error(`HTTP ${res.statusCode} while downloading`));
     }
+    const headerLen = Number(res.headers && res.headers["content-length"]);
+    const totalBytes = Number.isFinite(headerLen) && headerLen > 0
+      ? headerLen
+      : (expectedSize && expectedSize > 0 ? expectedSize : null);
     return new Promise((resolve, reject) => {
       const out = fs.createWriteStream(dest);
       let timer = null;
+      let downloadedBytes = 0;
+      let lastReportAt = 0;
+      let sampleAt = Date.now();
+      let sampleBytes = 0;
+      let lastSpeed = null;
+
+      const emitProgress = (force = false) => {
+        if (typeof onProgress !== "function") return;
+        const now = Date.now();
+        if (!force && now - lastReportAt < 500) return;
+        const dt = (now - sampleAt) / 1000;
+        if (dt >= 0.5) {
+          lastSpeed = Math.max(0, Math.round((downloadedBytes - sampleBytes) / dt));
+          sampleAt = now;
+          sampleBytes = downloadedBytes;
+        }
+        const percent = totalBytes
+          ? Math.max(0, Math.min(100, Math.round((downloadedBytes / totalBytes) * 100)))
+          : null;
+        const etaSeconds = totalBytes && lastSpeed && lastSpeed > 0
+          ? Math.max(0, Math.round((totalBytes - downloadedBytes) / lastSpeed))
+          : null;
+        lastReportAt = now;
+        onProgress({
+          source: "node",
+          downloadedBytes,
+          totalBytes,
+          percent,
+          speedBytesPerSec: lastSpeed,
+          etaSeconds,
+          connections: 1,
+          usingProxy: Boolean(proxy),
+          updatedAt: now,
+        });
+      };
+
       const armWatchdog = () => {
         if (timer) clearTimeout(timer);
         timer = setTimeout(() => {
@@ -265,10 +376,18 @@ function downloadViaNode(urlStr, dest, proxy) {
         }, STALL_WATCHDOG_MS);
       };
       armWatchdog();
-      res.on("data", () => armWatchdog());
+      res.on("data", (chunk) => {
+        downloadedBytes += chunk.length;
+        armWatchdog();
+        emitProgress(false);
+      });
       res.on("error", (e) => { if (timer) clearTimeout(timer); out.destroy(); reject(e); });
       out.on("error", (e) => { if (timer) clearTimeout(timer); res.destroy(); reject(e); });
-      out.on("finish", () => { if (timer) clearTimeout(timer); resolve(); });
+      out.on("finish", () => {
+        if (timer) clearTimeout(timer);
+        emitProgress(true);
+        resolve();
+      });
       res.pipe(out);
     });
   });
@@ -490,9 +609,19 @@ function reclaimOrphanUpdate(nowMs = Date.now()) {
 // message 参数带 {key, args} 语义对，UI 端按当前语言渲染。plog 仍记中文供
 // NAS 日志 grep（运维场景中文可读优先）。
 function setStage(stage, message) {
-  currentUpdate = { ...currentUpdate, stage, msg: message || currentUpdate?.msg || null };
+  currentUpdate = {
+    ...currentUpdate,
+    stage,
+    msg: message || currentUpdate?.msg || null,
+    progress: stage === "downloading" ? (currentUpdate?.progress || null) : null,
+  };
   const human = message && message.args ? `${message.args.join(" ")}` : (typeof message === "string" ? message : "");
   plog("update", `${stage}: ${human}`, { trigger: currentUpdate?.trigger, from: currentUpdate?.from, to: currentUpdate?.to });
+}
+
+function setDownloadProgress(progress) {
+  if (!currentUpdate || currentUpdate.stage !== "downloading") return;
+  currentUpdate = { ...currentUpdate, progress };
 }
 
 function shell(cmd, args, timeoutMs = 300000) {
@@ -512,24 +641,55 @@ async function downloadReleaseAsset(releaseInfo, proxy) {
     throw new Error(`release ${releaseInfo.tagName} missing checksum asset ${RELEASE_CHECKSUM_NAME}`);
   }
   const targetVersion = releaseInfo.version;
+  const expectedSize = releaseInfo.assetSize && releaseInfo.assetSize > 0 ? releaseInfo.assetSize : null;
+  const usingProxy = Boolean(proxy);
   fs.mkdirSync(STAGING_DIR, { recursive: true });
   const dest = path.join(STAGING_DIR, `10router-server-${targetVersion}.tar.gz`);
   const aria2 = await aria2cAvailable();
   let downloaded = false;
   if (aria2) {
     setStage("downloading", { key: "dlAria", args: [targetVersion] });
+    setDownloadProgress({
+      source: "aria2c",
+      downloadedBytes: 0,
+      totalBytes: expectedSize,
+      percent: expectedSize ? 0 : null,
+      speedBytesPerSec: null,
+      etaSeconds: null,
+      connections: null,
+      usingProxy,
+      updatedAt: Date.now(),
+    });
     try {
-      await downloadViaAria2(releaseInfo.assetUrl, dest, proxy || "");
+      await downloadViaAria2(releaseInfo.assetUrl, dest, proxy || "", {
+        expectedSize,
+        onProgress: setDownloadProgress,
+      });
       downloaded = true;
     } catch (e) {
       plog("update", `aria2c failed, falling back to node: ${e.message}`);
       fs.rmSync(dest, { force: true });
+      fs.rmSync(`${dest}.aria2`, { force: true });
     }
   }
   if (!downloaded) {
     setStage("downloading", { key: "dlNode" });
+    setDownloadProgress({
+      source: "node",
+      downloadedBytes: 0,
+      totalBytes: expectedSize,
+      percent: expectedSize ? 0 : null,
+      speedBytesPerSec: null,
+      etaSeconds: null,
+      connections: 1,
+      usingProxy,
+      updatedAt: Date.now(),
+    });
     try {
-      await downloadViaNode(releaseInfo.assetUrl, dest, proxy);
+      await downloadViaNode(releaseInfo.assetUrl, dest, proxy, {
+        expectedSize,
+        onProgress: setDownloadProgress,
+      });
     } catch (e) {
       fs.rmSync(dest, { force: true });
       throw e;
@@ -1358,6 +1518,16 @@ function renderUi() {
   /* 原始日志行（主应用/按天文件，dsh 同款着色）：等宽小字,错误红/警告黄 */
   .lograw .rl { padding:1px 10px; font-family:ui-monospace,Consolas,monospace; font-size:11px; line-height:1.5; white-space:pre-wrap; word-break:break-all; }
   .lograw .rl.errl { color:var(--bad); } .lograw .rl.warnl { color:var(--warn); } .lograw .rl.diml { color:var(--mut); }
+  /* 下载进度条（总览版本卡片内，仅 downloading 阶段展示） */
+  .dl-prog { margin-top:12px; display:flex; flex-direction:column; gap:6px; }
+  .dl-track { width:100%; height:8px; border-radius:999px; background:var(--soft); border:1px solid var(--line); overflow:hidden; }
+  .dl-fill { height:100%; width:0%; border-radius:999px; background:var(--brand); transition:width .35s ease; }
+  .dl-fill.indet { width:35%; animation:dlIndet 1.2s ease-in-out infinite; }
+  @keyframes dlIndet { 0% { transform:translateX(-110%); } 100% { transform:translateX(320%); } }
+  .dl-meta { display:flex; align-items:center; gap:8px; flex-wrap:wrap; font-size:12px; color:var(--mut); font-variant-numeric:tabular-nums; }
+  .dl-pct { color:var(--txt); font-weight:600; }
+  .dl-tag { padding:1px 7px; border-radius:99px; font-size:11px; border:1px solid var(--line); background:var(--soft); color:var(--mut); }
+  .dl-tag.proxy { color:var(--ok); border-color:var(--ok); }
 </style></head><body>
 <script>
 /* 首帧主题解析（防闪烁）：localStorage 手动选择 > 系统偏好。 */
@@ -1396,6 +1566,10 @@ function renderUi() {
 
   <div class="card" style="margin-top:16px"><h2 data-i18n="versionCard"></h2>
     <div class="row" id="versionRow"><span class="mut" data-i18n="loading">加载中…</span></div>
+    <div id="dlProgressWrap" class="dl-prog" style="display:none">
+      <div class="dl-track"><div id="dlProgressFill" class="dl-fill"></div></div>
+      <div id="dlProgressMeta" class="dl-meta"></div>
+    </div>
     <div class="row" style="margin-top:12px;gap:8px">
       <button class="ghost" onclick="checkUpdate()" data-i18n="checkUpdate">检查更新</button>
       <button id="btnUpdate" onclick="runUpdate()" data-i18n="btnUpdate">一键更新到 latest</button>
@@ -1468,7 +1642,7 @@ function renderUi() {
 </div>
 
 <div class="tabpane" id="pane-settings">
-  <div class="card"><h2 data-i18n="proxyCard"></h2>
+  <div class="card"><div class="row" style="margin-bottom:12px"><h2 data-i18n="proxyCard" style="margin:0"></h2><span class="pill" id="proxyModePill"></span></div>
     <div class="row">
       <input id="proxyUrl" data-i18n-ph="proxyPh" placeholder="http://user:pass@host:port（留空直连）" style="flex:1">
       <button class="ghost" onclick="saveProxy()" data-i18n="save">保存</button>
@@ -1528,6 +1702,7 @@ const I18N = {
     stage_extracting: "解包", stage_swapping: "热覆盖 server 产物", stage_restarting: "重启主应用",
     stage_health: "健康检查", stage_done: "完成", stage_failed: "失败", stage_draining: "排水探测",
     dlAria: "aria2c 分段下载 {0}", dlNode: "Node 原生下载", verifying: "校验 SHA256（{0}）",
+    dlDirect: "直连", dlProxy: "代理", dlConn: "{0} 线程", dlEta: "剩余 {0}", dlPreparing: "等待数据…",
     extracting: "解包（{0}）", swapping: "热覆盖 server 产物{1}",
     drainWait: "排水中：{0} 个活跃请求", drainDeferred: "活跃请求未排空（{0} 个），本轮更新延后重试",
     drainTimeout: "等待超时仍有 {0} 个活跃请求，按你的指令继续",
@@ -1585,6 +1760,7 @@ const I18N = {
     stage_extracting: "Extracting", stage_swapping: "Overlaying server build", stage_restarting: "Restarting main app",
     stage_health: "Health check", stage_done: "Done", stage_failed: "Failed", stage_draining: "Draining",
     dlAria: "aria2c segmented download {0}", dlNode: "Node native download", verifying: "Verifying SHA256 ({0})",
+    dlDirect: "Direct", dlProxy: "Proxy", dlConn: "{0} conn", dlEta: "ETA {0}", dlPreparing: "Waiting for data…",
     extracting: "Extracting ({0})", swapping: "Overlaying server build{1}",
     drainWait: "Draining: {0} active request(s)", drainDeferred: "Active requests not drained ({0}) — this round is deferred for retry",
     drainTimeout: "Still {0} active request(s) after the window — proceeding as requested",
@@ -1725,6 +1901,67 @@ function tMsg(m) {
 }
 // 更新卡片 inFlight 行：stage 枚举翻译 + msg 翻译
 function inFlightText(u) { return t("stage_" + u.stage) + (u.msg ? " · " + tMsg(u.msg) : ""); }
+function fmtBytes(b) {
+  if (b == null || !Number.isFinite(b) || b < 0) return "";
+  if (b < 1024) return b + " B";
+  if (b < 1048576) return (b / 1024).toFixed(1) + " KiB";
+  if (b < 1073741824) return (b / 1048576).toFixed(1) + " MiB";
+  return (b / 1073741824).toFixed(2) + " GiB";
+}
+function fmtEta(s) {
+  if (s == null || !Number.isFinite(s) || s < 0) return "";
+  const sec = Math.round(s);
+  if (sec < 60) return sec + "s";
+  const m = Math.floor(sec / 60), r = sec % 60;
+  if (m < 60) return m + "m" + (r ? r + "s" : "");
+  const h = Math.floor(m / 60), rm = m % 60;
+  return h + "h" + (rm ? rm + "m" : "");
+}
+function renderDownloadProgress(inFlight) {
+  const wrap = $("dlProgressWrap");
+  const fill = $("dlProgressFill");
+  const meta = $("dlProgressMeta");
+  if (!wrap || !fill || !meta) return;
+  const p = inFlight && inFlight.stage === "downloading" ? inFlight.progress : null;
+  if (!p) {
+    wrap.style.display = "none";
+    fill.classList.remove("indet");
+    fill.style.width = "0%";
+    meta.innerHTML = "";
+    return;
+  }
+  wrap.style.display = "flex";
+  if (p.percent != null && Number.isFinite(p.percent)) {
+    const pct = Math.max(0, Math.min(100, p.percent));
+    fill.classList.remove("indet");
+    fill.style.width = pct + "%";
+  } else {
+    fill.style.width = "";
+    fill.classList.add("indet");
+  }
+  const parts = [];
+  if (p.percent != null) parts.push('<span class="dl-pct">' + p.percent + "%</span>");
+  const sizeText = p.totalBytes
+    ? fmtBytes(p.downloadedBytes || 0) + " / " + fmtBytes(p.totalBytes)
+    : (p.downloadedBytes > 0 ? fmtBytes(p.downloadedBytes) : t("dlPreparing"));
+  parts.push("<span>" + sizeText + "</span>");
+  if (p.speedBytesPerSec != null && p.speedBytesPerSec > 0) {
+    parts.push("<span>" + fmtBytes(p.speedBytesPerSec) + "/s</span>");
+  }
+  if (p.etaSeconds != null && p.etaSeconds > 0) {
+    parts.push("<span>" + t("dlEta").replace("{0}", fmtEta(p.etaSeconds)) + "</span>");
+  }
+  if (p.connections != null && p.connections > 1) {
+    parts.push('<span class="dl-tag">' + t("dlConn").replace("{0}", String(p.connections)) + "</span>");
+  }
+  parts.push('<span class="dl-tag' + (p.usingProxy ? " proxy" : "") + '">' + (p.usingProxy ? t("dlProxy") : t("dlDirect")) + "</span>");
+  meta.innerHTML = parts.join("");
+}
+let refreshTimer = null;
+function scheduleRefresh(ms) {
+  if (refreshTimer) { clearTimeout(refreshTimer); refreshTimer = null; }
+  refreshTimer = setTimeout(refresh, ms);
+}
 // lastUpdate 行：ok → tMsg(message)；若上次记录是「已是最新」且本地版本后来变了，明确标出检查时版本
 function lastUpdateText(lu, currentLocal) {
   let msg = tMsg(lu.message);
@@ -1747,6 +1984,7 @@ async function refresh() {
       (s.update.updateAvailable ? '<span class="pill warn">' + t("updatable") + "</span>" : '<span class="pill ok">' + t("upToDate") + "</span>") +
       (s.update.inFlight ? ' <span class="pill warn">' + inFlightText(s.update.inFlight) + "</span>" : "");
     $("btnUpdate").disabled = Boolean(s.update.inFlight || !s.update.updateAvailable);
+    renderDownloadProgress(s.update.inFlight);
     if (s.update.last && s.update.last.at) updateMsgEverywhere(lastUpdateText(s.update.last, s.update.localVersion));
 
     $("autoEnabled").checked = !!s.autoUpdate.enabled;
@@ -1761,8 +1999,15 @@ async function refresh() {
     $("autoHint").textContent = s.autoUpdate.enabled && s.autoUpdate.nextRunMs ? (freqWord + " " + new Date(s.autoUpdate.nextRunMs).toLocaleString()) : "";
 
     $("proxyUrl").value = (s.proxy && s.proxy.url) || "";
+    const pPill = $("proxyModePill");
+    if (pPill) {
+      const hasProxy = Boolean(s.proxy && s.proxy.url && s.proxy.url.trim());
+      pPill.className = "pill " + (hasProxy ? "ok" : "");
+      pPill.textContent = hasProxy ? t("dlProxy") : t("dlDirect");
+    }
     renderAuth(s.lifecycle || { authorized: false });
-    if (s.update.inFlight) setTimeout(refresh, 3000);
+    if (s.update.inFlight) scheduleRefresh(s.update.inFlight.stage === "downloading" ? 1000 : 3000);
+    else if (refreshTimer) { clearTimeout(refreshTimer); refreshTimer = null; }
   } catch (e) { $("mainStatus").innerHTML = '<span class="mut">' + e.message + "</span>"; }
 }
 async function checkUpdate() {
@@ -1840,7 +2085,7 @@ async function saveAuto() {
   refresh();
 }
 async function saveProxy() {
-  try { await jpost("/api/settings", { proxy: { url: $("proxyUrl").value } }); toast(t("proxySaved"), "ok"); }
+  try { await jpost("/api/settings", { proxy: { url: $("proxyUrl").value } }); toast(t("proxySaved"), "ok"); refresh(); }
   catch (e) { toast(t("recheckFailed"), "bad"); }
 }
 async function restartMain() {
