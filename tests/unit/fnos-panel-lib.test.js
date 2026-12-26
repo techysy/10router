@@ -688,4 +688,14 @@ describe("restartHealthDecision（防异步重启误回滚竞态）", () => {
     expect(src).toContain("healthWait({ expectedVersion: payloadVersion, oldVersion: local, oldPid })");
     expect(src).toContain("if (activeRestartRunning)");
   });
+
+  it("dashboard.js 契约：检测 appcenter-cli 11000 错误、日志去重、inFlight 版本来源清晰与 10r 收紧圆角", () => {
+    const src = fs.readFileSync(path.join(__dirname, "../../fnos-packaging/cmd/dashboard.js"), "utf8");
+    expect(src).toContain("error code|failed to launch");
+    expect(src).toContain("if (!wroteFile || process.stdout.isTTY)");
+    expect(src).toContain("s.update.inFlight.from");
+    expect(src).toContain("--radius-panel:12px");
+    expect(src).toContain("--radius-btn:8px");
+    expect(src).toContain("animation:dlStripe");
+  });
 });
