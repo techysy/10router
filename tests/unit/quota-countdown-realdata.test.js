@@ -100,7 +100,7 @@ describe("真机形态：CodeBuddy CN 混合卡（耗尽月窗 + 耗尽包 + 满
       { id: "cb", provider: "codebuddy-cn", name: "#2055" },
       { id: "other", provider: "meoo", name: "M" },
     ];
-    const otherRows = [{ name: "Weekly", used: 0, total: 100, resetAt: "2026-12-31T00:00:00.000Z", recurring: true }];
+    const otherRows = [{ name: "Weekly", used: 0, total: 100, resetAt: new Date(MONTHLY + 24 * 60 * 60 * 1000).toISOString(), recurring: true }];
     const sorted = sortVisibleConnections(
       conns,
       { cb: { quotas: rows }, other: { quotas: otherRows } },
