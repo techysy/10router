@@ -171,6 +171,10 @@ describe("applyThinking per provider format", () => {
     expect(out.reasoning_effort).toBe("high");
     expect(out.enable_thinking).toBeUndefined();
   });
+  it("openrouter GLM auto → omits reasoning_effort (upstream rejects non-enum)", () => {
+    const out = apply("openai", "z-ai/glm-5.3:free", { reasoning_effort: "auto" }, "openrouter");
+    expect(out.reasoning_effort).toBeUndefined();
+  });
   it("suffix overrides body", () => {
     const out = apply("openai", "gpt-5(low)", { reasoning_effort: "high" }, "openai");
     expect(out.reasoning_effort).toBe("low");

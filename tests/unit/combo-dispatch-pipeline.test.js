@@ -20,6 +20,8 @@ const mockBreaker = {
   transportCoolingRemainingMs: vi.fn(() => 0),
   resetComboBreaker: vi.fn(),
   resetAllBreakers: vi.fn(),
+  // combo.js 的 needsTransportProbe 会读熔断状态记录。
+  _breakState: vi.fn(() => null),
 };
 
 vi.mock("@/lib/localDb", () => mockCombos);

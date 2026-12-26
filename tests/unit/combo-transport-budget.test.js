@@ -301,3 +301,213 @@ describe("config-save invalidation", () => {
     expect(isTransportCooling("c2", "m")).toBe(false);
   });
 });
+
+describe("half-open probe mutex (P1-6)", () => {
+  // 构造组合座位需要的 Response；transport=true 时标记为 transport 故障。
+  const mkResult = (ok, transport = false) => {
+    // 成功与失败分别构造 200/502 响应体。
+    const res = new Response(
+      ok
+        ? JSON.stringify({ choices: [{ message: { content: "pong" }, finish_reason: "stop" }] })
+        : JSON.stringify({ error: { message: ok ? "" : "upstream hung" } }),
+      {
+        status: ok ? 200 : 502,
+        statusText: ok ? "OK" : "Bad Gateway",
+        headers: { "content-type": "application/json" },
+      },
+    );
+    // 传输故障需要打上标记供 isTransportFault 识别。
+    return transport ? markTransportFault(res, true) : res;
+  };
+
+  // 构造半开态：成员先熔断，再把 Date 推过 5 分钟基础冷却窗口。
+  function tripAndExpire(comboName, member) {
+    // 连续两次 transport 故障触发熔断阈值。
+    for (let i = 0; i < TRANSPORT_TRIP_THRESHOLD; i++) recordTransportFailure(comboName, member);
+    // 只伪造 Date，不影响 Promise 与手动控制流。
+    vi.useFakeTimers({ toFake: ["Date"] });
+    // 后移 6 分钟，让 isTransportCooling 判定窗口已过期。
+    vi.setSystemTime(new Date(Date.now() + 6 * 60 * 1000));
+  }
+
+  // 每个用例结束后恢复真实时钟、熔断表与探测锁。
+  async function cleanup() {
+    // 恢复真实时间。
+    vi.useRealTimers();
+    // 清理轮换状态、熔断表与在途探测锁。
+    const { resetComboRotation } = await import("../../open-sse/services/combo.js");
+    resetComboRotation();
+  }
+
+  it("探测失败后并发请求跳过该成员，dead/x 全程只探测一次", async () => {
+    tripAndExpire("probeFail", "dead/x");
+    try {
+      // 统计 dead/x 被上游调用的次数。
+      let deadCalls = 0;
+      // 控制第一个探测何时返回失败。
+      let finishProbe;
+      // 第一个探测的完成信号。
+      const probeFinished = new Promise((resolve) => { finishProbe = resolve; });
+      // 第一个探测已开始的信号。
+      let markStarted;
+      // 探测开始信号 Promise。
+      const probeStarted = new Promise((resolve) => { markStarted = resolve; });
+      // 模拟上游：首个 dead/x 请求卡住并最终 transport 故障，其余（含 live/y）成功。
+      const handleSingleModel = async (_b, m) => {
+        // 只拦截 dead/x。
+        if (m === "dead/x") {
+          // 计数。
+          deadCalls++;
+          // 通知测试探测已开始。
+          markStarted();
+          // 等待测试放行。
+          await probeFinished;
+          // 返回 transport 故障响应。
+          return mkResult(false, true);
+        }
+        // 其他成员正常返回。
+        return mkResult(true);
+      };
+      // 组合请求参数。
+      const opts = {
+        body: { messages: [{ role: "user", content: "ping" }] },
+        models: ["dead/x", "live/y"],
+        handleSingleModel,
+        log: { info() {}, warn() {}, error() {} },
+        comboName: "probeFail",
+        comboStrategy: "fallback",
+      };
+      // 请求 A 先进入半开探测。
+      const first = handleComboChat(opts);
+      // 等待 A 真正进入 dead/x 的探测。
+      await probeStarted;
+      // 请求 B 并发到达，应等待 A 的探测结果。
+      const second = handleComboChat(opts);
+      // 让事件循环推进几个微任务，确认 B 没有发起第二个探测。
+      await Promise.resolve();
+      await Promise.resolve();
+      // 同一时刻只允许一个探测在途。
+      expect(deadCalls).toBe(1);
+      // 放行 A 的探测并返回 transport 故障。
+      finishProbe();
+      // 等待两个请求都完成。
+      const [r1, r2] = await Promise.all([first, second]);
+      // 两个请求最终都由 live/y 成功交付。
+      expect(r1.status).toBe(200);
+      expect(r2.status).toBe(200);
+      // dead/x 全程只被探测一次。
+      expect(deadCalls).toBe(1);
+    } finally {
+      await cleanup();
+    }
+  });
+
+  it("探测成功后等待者复用结论并继续使用该成员", async () => {
+    tripAndExpire("probeOk", "dead/x");
+    try {
+      // 统计 dead/x 被上游调用的次数。
+      let deadCalls = 0;
+      // 控制第一个探测何时返回成功。
+      let finishProbe;
+      // 第一个探测的完成信号。
+      const probeFinished = new Promise((resolve) => { finishProbe = resolve; });
+      // 第一个探测已开始的信号。
+      let markStarted;
+      // 探测开始信号 Promise。
+      const probeStarted = new Promise((resolve) => { markStarted = resolve; });
+      // 模拟上游：首个 dead/x 请求卡住但最终成功，其余立即成功。
+      const handleSingleModel = async (_b, m) => {
+        // 只拦截 dead/x。
+        if (m === "dead/x") {
+          // 计数。
+          deadCalls++;
+          // 只在第一次调用时阻塞，模拟唯一探测。
+          if (deadCalls === 1) {
+            // 通知测试探测已开始。
+            markStarted();
+            // 等待测试放行。
+            await probeFinished;
+          }
+        }
+        // 返回成功响应。
+        return mkResult(true);
+      };
+      // 组合请求参数。
+      const opts = {
+        body: { messages: [{ role: "user", content: "ping" }] },
+        models: ["dead/x"],
+        handleSingleModel,
+        log: { info() {}, warn() {}, error() {} },
+        comboName: "probeOk",
+        comboStrategy: "fallback",
+      };
+      // 请求 A 发起探测。
+      const first = handleComboChat(opts);
+      // 等待探测开始。
+      await probeStarted;
+      // 请求 B 并发到达并等待结果。
+      const second = handleComboChat(opts);
+      // 推进微任务，确认 B 处于等待。
+      await Promise.resolve();
+      await Promise.resolve();
+      // 此时 dead/x 只被调用一次。
+      expect(deadCalls).toBe(1);
+      // 放行 A 的探测，返回成功。
+      finishProbe();
+      // 等待两个请求结束。
+      const [r1, r2] = await Promise.all([first, second]);
+      // 两个请求都成功。
+      expect(r1.status).toBe(200);
+      expect(r2.status).toBe(200);
+      // B 复用探测成功后也请求了 dead/x。
+      expect(deadCalls).toBe(2);
+    } finally {
+      await cleanup();
+    }
+  });
+
+  it("未熔断过的健康成员保持并发，不被探测锁串行化", async () => {
+    try {
+      // 统计成员被调用次数。
+      let calls = 0;
+      // 控制两个并发请求何时返回。
+      let finish;
+      // 放行信号。
+      const gate = new Promise((resolve) => { finish = resolve; });
+      // 模拟上游：所有调用都等待同一个门控，若串行则第二个永远不会开始。
+      const handleSingleModel = async () => {
+        // 计数。
+        calls++;
+        // 等待放行。
+        await gate;
+        // 返回成功。
+        return mkResult(true);
+      };
+      // 组合请求参数。
+      const opts = {
+        body: { messages: [{ role: "user", content: "ping" }] },
+        models: ["live/x"],
+        handleSingleModel,
+        log: { info() {}, warn() {}, error() {} },
+        comboName: "probeHealthy",
+        comboStrategy: "fallback",
+      };
+      // 同时发起两个请求。
+      const first = handleComboChat(opts);
+      const second = handleComboChat(opts);
+      // 让出事件循环，确保两个请求都已进入 handleSingleModel。
+      await new Promise((resolve) => setTimeout(resolve, 0));
+      // 没有熔断记录的成员必须并发执行。
+      expect(calls).toBe(2);
+      // 放行两个请求。
+      finish();
+      // 等待完成。
+      const [r1, r2] = await Promise.all([first, second]);
+      // 两个请求都成功。
+      expect(r1.status).toBe(200);
+      expect(r2.status).toBe(200);
+    } finally {
+      await cleanup();
+    }
+  });
+});
