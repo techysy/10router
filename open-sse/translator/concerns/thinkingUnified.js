@@ -125,6 +125,27 @@ function openAIThinkingDisplay(body) {
   return undefined;
 }
 
+/**
+ * Provider-level "Thinking: X" picker (settings.providerThinking): a DEFAULT,
+ * filled in only when the request carries no thinking intent of its own.
+ *
+ * The guard must be shape-agnostic — a client states its level as
+ * `reasoning_effort`, Responses `reasoning.effort`, Claude `thinking` /
+ * `output_config.effort`, Gemini `thinkingConfig` or Qwen `enable_thinking`.
+ * Checking `body.reasoning_effort` alone let the picker replace whatever those
+ * other shapes asked for, and switched an explicit OFF back on (#231).
+ * Priority on the wire: "model(level)" suffix > client's own intent > this
+ * picker > upstream default.
+ */
+export function applyProviderThinkingDefault(body, providerThinking) {
+  const mode = providerThinking?.mode;
+  if (!body || typeof body !== "object" || !mode || mode === "auto") return body;
+  if (extractThinking(body)) return body;
+  if (mode === "on") return { ...body, thinking: { type: "enabled", budget_tokens: 10000 } };
+  if (mode === "off") return { ...body, thinking: { type: "disabled" } };
+  return { ...body, reasoning_effort: mode };
+}
+
 const NATIVE_ONLY_FORMATS = new Set(["gemini-level", "gemini-budget", "claude-budget", "claude-adaptive", "kiro"]);
 
 // Dialects whose ONLY thinking output is the OpenAI-style `reasoning_effort`

@@ -1506,5 +1506,6 @@
   "Automatically claim Loomy 2.0 daily check-in points (checks auth/points-summary first, never blind-claims; marks need_captcha when security verification is required)": "自動領取 Loomy 2.0 每日簽到積分（先查 auth/points-summary 狀態，絕不盲領；觸發安全驗證時標為需驗證碼）",
   "Loomy": "Loomy",
   "Decision": "決策",
-  "Rerank": "重排"
+  "Rerank": "重排",
+  "Default thinking level for requests that do not set one. To force a level, copy the model name with its (level) suffix.": "作為未指定思考檔位的請求的預設值。要強制指定檔位，請複製帶 (檔位) 後綴的模型名稱。"
 }
