@@ -11,6 +11,7 @@ import { getSettings } from "@/lib/localDb";
 import { getModelInfo } from "../services/model.js";
 import { handleSystemoneCore } from "open-sse/handlers/systemoneCore.js";
 import { errorResponse, unavailableResponse } from "open-sse/utils/error.js";
+import { withErrorRedaction } from "../services/errorRedaction.js";
 import { HTTP_STATUS } from "open-sse/config/runtimeConfig.js";
 import * as log from "../utils/logger.js";
 import { checkAndRefreshToken } from "../services/tokenRefresh.js";
@@ -22,7 +23,9 @@ import { saveRequestUsage } from "@/lib/usageDb.js";
  *
  * @param {Request} request
  */
-export async function handleSystemone(request) {
+export const handleSystemone = withErrorRedaction(handleSystemoneImpl);
+
+async function handleSystemoneImpl(request) {
   let body;
   try {
     body = await request.json();

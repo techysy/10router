@@ -1,6 +1,17 @@
 // Stream handler with disconnect detection - shared for all providers
+import { AsyncLocalStorage } from "node:async_hooks";
 import { STREAM_STALL_TIMEOUT_MS } from "../config/runtimeConfig.js";
 import { dbg, isDebugEnabled } from "./debugLog.js";
+
+// 外部中止信号（首字节预算超时）：用 AsyncLocalStorage 把信号传给当前请求创建的
+// streamController，避免在 chatCore 签名上增加参数（chatCore 在 open-sse 白名单外）。
+const abortContext = new AsyncLocalStorage();
+
+// 在指定中止信号的异步上下文中执行 fn；没有信号时直接执行。
+export function runWithAbortSignal(signal, fn) {
+  if (!signal) return fn();
+  return abortContext.run({ signal }, fn);
+}
 
 // Get HH:MM:SS timestamp
 function getTimeString() {
@@ -17,6 +28,12 @@ function getTimeString() {
  */
 export function createStreamController({ onDisconnect, onError, log, provider, model, reqTag = "" } = {}) {
   const abortController = new AbortController();
+  // 当前请求如果登记了外部中止信号，立即把 abort 传播到上游 fetch/stream。
+  const externalSignal = abortContext.getStore()?.signal;
+  if (externalSignal) {
+    if (externalSignal.aborted) abortController.abort();
+    else externalSignal.addEventListener("abort", () => abortController.abort(), { once: true });
+  }
   const startTime = Date.now();
   let disconnected = false;
 
@@ -34,6 +51,10 @@ export function createStreamController({ onDisconnect, onError, log, provider, m
     startTime,
 
     isConnected: () => !disconnected,
+
+    // Emit a plain diagnostic line through the request logger (keeps reqTag and
+    // respects the same gate as the other stream lines).
+    logLine: (symbol, status) => logStream(symbol, status),
 
     // Call when client disconnects
     handleDisconnect: (reason = "client_closed") => {
@@ -96,7 +117,7 @@ export function createDisconnectAwareStream(transformStream, streamController, o
   // (gateway/card sidecar) sees an idle connection and times out → ResponseAborted
   // loop. SSE comment lines (`: keep-alive`) are spec-legal and ignored by every
   // OpenAI/Claude/Gemini client parser, so emit them while waiting for first byte.
-  const KEEPALIVE_INTERVAL_MS = 5000;
+  const KEEPALIVE_INTERVAL_MS = 1000;
   let firstByteSeen = false;
   let keepAliveTimer = null;
   let pendingKeepAlives = 0;
@@ -198,8 +219,12 @@ export function createDisconnectAwareStream(transformStream, streamController, o
 
     cancel(reason) {
       stopKeepAlive();
+      const emitLine = (symbol, message) => {
+        if (streamController.logLine) streamController.logLine(symbol, message);
+        else console.log(`[${getTimeString()}] ${symbol} ${message}`);
+      };
       const disconnectState = `cancel reason=${reason} | firstByteSeen=${firstByteSeen} | keepalivesSent=${pendingKeepAlives} | sawUpstreamDone=${sawUpstreamDone} | sinceStart=${Date.now() - streamController.startTime}ms`;
-      console.log(`[${getTimeString()}] 🔍 STREAM-CANCEL ${disconnectState}`);
+      emitLine("🔍", `STREAM-CANCEL ${disconnectState}`);
       if (!sawUpstreamDone) {
         streamController.handleDisconnect(reason || "cancelled");
       }
@@ -210,7 +235,7 @@ export function createDisconnectAwareStream(transformStream, streamController, o
       // 更诚实的 "completed-then-cancelled" 状态得动 DB schema。
       // 注:上游 EOF 场景在 pull() 里已经 handleComplete 过,再调一次是幂等的。
       else {
-        console.log(`[${getTimeString()}] ✅ STREAM-CANCEL after upstream [DONE] — treating as normal completion (client closed post-sentinel)`);
+        emitLine("✅", "STREAM-CANCEL after upstream [DONE] — treating as normal completion (client closed post-sentinel)");
         streamController.handleComplete();
       }
       reader.cancel();
@@ -266,6 +291,7 @@ export function pipeWithDisconnect(providerResponse, transformStream, streamCont
     signal: streamController.signal,
     startTime: streamController.startTime,
     isConnected: () => streamController.isConnected(),
+    logLine: (symbol, status) => streamController.logLine?.(symbol, status),
     handleComplete: () => { dbg(tag, `complete | chunks=${chunkCount} | bytes=${totalBytes} | dur=${Date.now() - t0}ms`); clearStall(); streamController.handleComplete(); },
     handleError: (e) => { dbg(tag, `error: ${e?.message} | chunks=${chunkCount} | bytes=${totalBytes} | dur=${Date.now() - t0}ms`); clearStall(); streamController.handleError(e); },
     handleDisconnect: (r) => { dbg(tag, `disconnect: ${r} | chunks=${chunkCount} | bytes=${totalBytes} | dur=${Date.now() - t0}ms`); clearStall(); streamController.handleDisconnect(r); },

@@ -10,8 +10,17 @@ import m006 from "./006-mimo-desktop-session-active.js";
 import m007 from "./007-combo-disabled-models.js";
 import m008 from "./008-responses-store.js";
 import m009 from "./009-delist-croli-connections.js";
+import m010 from "./010-optimizer.js";
+import m011 from "./011-optimizer-rules.js";
+import m012 from "./012-optimizer-analysis-records.js";
+import m013 from "./013-optimizer-rule-restore-baseline.js";
+import m014 from "./014-drop-optimizer-rule-candidates.js";
+import m015 from "./015-teleagent-credentials.js";
+import m016 from "./016-optimizer-analysis-attempts.js";
+import m017 from "./017-remove-teleagent-data.js";
+import m018 from "./018-remove-teleai-data.js";
 
-export const MIGRATIONS = [m001, m002, m003, m004, m005, m006, m007, m008, m009].sort((a, b) => a.version - b.version);
+export const MIGRATIONS = [m001, m002, m003, m004, m005, m006, m007, m008, m009, m010, m011, m012, m013, m014, m015, m016, m017, m018].sort((a, b) => a.version - b.version);
 
 export function latestVersion() {
   return MIGRATIONS.length ? MIGRATIONS[MIGRATIONS.length - 1].version : 0;

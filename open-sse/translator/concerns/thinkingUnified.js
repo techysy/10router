@@ -347,7 +347,10 @@ function applyFormat(fmt, body, cfg, caps, supportedLevels, targetFormat = null,
       };
       if (none && canDisable) { setEffort("none"); break; }
       const level = toLevel(eff);
-      if (level) setEffort(normalizeOpenAILevel(level, supportedLevels));
+      // "auto" 不是 OpenAI reasoning_effort 的有效枚举（Chat/Responses 均为
+      // minimal/low/medium/high/xhigh/max）：mode=auto 时省略该字段让上游走默认，
+      // 否则会被 openrouter/z-ai/glm-5.3:free 等上游以 400 "invalid option" 拒绝。
+      if (level && level !== "auto") setEffort(normalizeOpenAILevel(level, supportedLevels));
       break;
     }
     case "claude-adaptive": {

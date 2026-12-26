@@ -47,7 +47,7 @@ Architecture, engineering notes, and troubleshooting guides for the 10Router AI 
 - [Design: Tray Ready Handshake](/docs/zh-CN/design-tray-ready-handshake.md) (zh-only) — design RFC for background detached process startup synchronization.
 - [Local Test Build & Verify](/docs/zh-CN/local-build-and-verify.md) (zh-only) — unified flow for Windows desktop and fnOS fpk verification with throwaway `X.Y.Z-test.N` versions.
 - [fnOS / NAS Hot-Replace Deploy](/docs/zh-CN/fnos-hot-replace-deploy.md) (zh-only) — hot-updating 10Router on fnOS without reinstalling fpk: unpack → atomic rename swap → lifecycle restart.
-- [Test Reports Index](/docs/zh-CN/test-report-INDEX.md) (zh-only) — index of incident post-mortems and test run reports across local test cycles, NAS hot deployment, and CI releases.
+- [Test Reports Index](/docs/zh-CN/archive/test-reports/test-report-INDEX.md) (zh-only) — index of incident post-mortems and test run reports across local test cycles, NAS hot deployment, and CI releases.
 
 ### Archive (historical reviews & outdated notes)
 
@@ -65,6 +65,15 @@ Architecture, engineering notes, and troubleshooting guides for the 10Router AI 
   - [ZCode plan proxy feasibility](/docs/zh-CN/archive/zcode-plan-proxy-feasibility.md)
   - [CatPaw 10Router feasibility](/docs/zh-CN/archive/catpaw-10router-feasibility.md)
   - [Contributors cache residue](/docs/zh-CN/archive/contributors-cache-residue.md) ([English](/docs/zh-CN/archive/contributors-cache-residue.en.md))
+- One-off optimizer reviews & incident post-mortems (zh-only):
+  - [Optimizer review P0 response](/docs/zh-CN/archive/optimizer-review-p0-response.md) — P0 fixes / P1 reconciliation / P2 backlog for the smart-routing & model-tools review rounds.
+  - [Optimizer review 1fe277b6 triage](/docs/zh-CN/archive/optimizer-review-1fe277b6-triage.md) — one-off commit triage against `1fe277b6`.
+  - [Optimizer routing remediation plan](/docs/zh-CN/archive/optimizer-routing-remediation.md) — staged fix plan for R-01~R-19 review findings.
+  - [Rate limit & history advisor design](/docs/zh-CN/archive/rate-limit-and-history-advisor-design.md) — superseded design (historyAdvisor was removed; current architecture covers it).
+  - [Smart routing health assessment](/docs/zh-CN/archive/smart-routing-health-assessment.md) — historical snapshot audit of `trae/optimizer-remediation`.
+  - [Trae workspace post-mortem](/docs/zh-CN/archive/trae-workspace-postmortem.md) — "agent cannot read project files" root-cause record (fix shipped via the `traeQuery` whitelist).
+  - [CodeBuddy relay overdraft incident](/docs/zh-CN/archive/incident-report-2026-10-21-codebuddy-relay-overdraft.md) — earliest-expiry-first overdraft incident report.
+  - [Test reports](/docs/zh-CN/archive/test-reports/test-report-INDEX.md) — post-mortem index + 5 single-incident reports (local test rounds / NAS deploys / releases).
 
 ---
 
@@ -111,7 +120,7 @@ Architecture, engineering notes, and troubleshooting guides for the 10Router AI 
 - [设计方案：托盘就绪握手](/docs/zh-CN/design-tray-ready-handshake.md) — 后台脱离进程启动时防谎报运行的设计方案。
 - [本地测试构建与验证](/docs/zh-CN/local-build-and-verify.md) — Windows 桌面版 / fnOS fpk 共用一条流程：构建 → 就地替换 → 验证，及不入库的 `X.Y.Z-test.N` 测试版本号。
 - [fnOS / NAS 热替换部署](/docs/zh-CN/fnos-hot-replace-deploy.md) — 无需重装 fpk 直接更新 fnOS 上的 10Router 服务端：预解包 → 原子重命名交换 → appcenter-cli 生命周期重启。
-- [测试报告总索引](/docs/zh-CN/test-report-INDEX.md) — 本地测试轮次复盘、NAS 漏 pull 事故、ASAR 句柄锁与发版验证总索引（含多篇单项故障复盘报告）。
+- [测试报告总索引](/docs/zh-CN/archive/test-reports/test-report-INDEX.md) — 本地测试轮次复盘、NAS 漏 pull 事故、ASAR 句柄锁与发版验证总索引（含多篇单项故障复盘报告）。
 
 ### 历史归档（发版审查与过时记录）
 
@@ -129,3 +138,12 @@ Architecture, engineering notes, and troubleshooting guides for the 10Router AI 
   - [ZCode 订阅渠道接入可行性](/docs/zh-CN/archive/zcode-plan-proxy-feasibility.md) — ZCode 订阅渠道接入调研（结论不可行已结项）
   - [美团妙手（CatPaw）接入 10Router 可行性报告](/docs/zh-CN/archive/catpaw-10router-feasibility.md) — 客户端与协议分析（结论：缺乏增量余额与闭环证据，不实施反代）
   - [Contributors 残留上游贡献者](/docs/zh-CN/archive/contributors-cache-residue.md)（[英文版](/docs/zh-CN/archive/contributors-cache-residue.en.md)）— fork detach 贡献者幽灵数据排查（已自愈）
+- 智能路由一次性评审与事故复盘（zh-only）：
+  - [优化器评审 P0 回应](/docs/zh-CN/archive/optimizer-review-p0-response.md) — 智能路由与模型工具多轮评审的 P0 修复 / P1 对账 / P2 待办记录。
+  - [优化器评审 1fe277b6 分诊](/docs/zh-CN/archive/optimizer-review-1fe277b6-triage.md) — 针对 `1fe277b6` 的一次性分诊记录。
+  - [优化器路由整改方案](/docs/zh-CN/archive/optimizer-routing-remediation.md) — 评审 R-01~R-19 分期修复方案（可执行改法清单）。
+  - [限流与 historyAdvisor 设计](/docs/zh-CN/archive/rate-limit-and-history-advisor-design.md) — 已被取代的旧设计（historyAdvisor 已移除，现行架构见 ARCHITECTURE §智能路由）。
+  - [智能路由健康度评估](/docs/zh-CN/archive/smart-routing-health-assessment.md) — 基于 `trae/optimizer-remediation` 的历史评估快照。
+  - [Trae 工作区文件读不到复盘](/docs/zh-CN/archive/trae-workspace-postmortem.md) — 「读不到项目文件」根因复盘（修复已随 `traeQuery` 白名单落地）。
+  - [CodeBuddy relay 透支事故报告](/docs/zh-CN/archive/incident-report-2026-10-21-codebuddy-relay-overdraft.md) — 到期优先调度透支事故复盘。
+  - [测试报告总索引](/docs/zh-CN/archive/test-reports/test-report-INDEX.md) — 事故复盘总索引 + 5 篇单项报告（本地测试轮 / NAS 热替换 / 发版与 CI）。
