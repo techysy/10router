@@ -313,14 +313,29 @@ function inferKindFromUnknownModelId(modelId) {
   return LLM_KIND;
 }
 
+// 自动识别的静默失败是历史问题的根源：上游字段写法不在白名单内时，模型窗口
+// 曾静默回退 200K，用户看不到任何信号。这里的每条失败/空返回路径都补一条
+// 带原因的 warning，让「上游确实只报 200K」和「我们没认出来」在日志里可区分。
+function logDiscoveryWarning(connection, reason, detail = "") {
+  const provider = connection?.provider || "compatible-node";
+  const extra = detail ? `: ${detail}` : "";
+  console.warn(`[models] compatible discovery for ${provider} returned nothing (${reason}${extra})`);
+}
+
 async function fetchCompatibleModels(connection) {
-  if (!connection?.apiKey) return [];
+  if (!connection?.apiKey) {
+    logDiscoveryWarning(connection, "no_api_key");
+    return [];
+  }
 
   const baseUrl = typeof connection?.providerSpecificData?.baseUrl === "string"
     ? connection.providerSpecificData.baseUrl.trim().replace(/\/$/, "")
     : "";
 
-  if (!baseUrl) return [];
+  if (!baseUrl) {
+    logDiscoveryWarning(connection, "no_base_url");
+    return [];
+  }
 
   let url = `${baseUrl}/models`;
   const headers = {
@@ -353,7 +368,10 @@ async function fetchCompatibleModels(connection) {
     });
     clearTimeout(timeoutId);
 
-    if (!response.ok) return [];
+    if (!response.ok) {
+      logDiscoveryWarning(connection, "http_error", `status ${response.status}`);
+      return [];
+    }
 
     const data = await response.json();
     // Keep the per-model entries (not just the ids): upstream-reported
@@ -361,8 +379,13 @@ async function fetchCompatibleModels(connection) {
     // every spelling) ride in as `caps` so /v1/models can publish the real
     // window instead of the 200K floor.
     const rawModels = parseOpenAIStyleModels(data);
+    if (!Array.isArray(rawModels) || rawModels.length === 0) {
+      logDiscoveryWarning(connection, "empty_payload");
+      return [];
+    }
     const seen = new Set();
     const out = [];
+    let withCaps = 0;
     for (const model of rawModels) {
       const modelId = model?.id || model?.name || model?.model;
       if (typeof modelId !== "string" || modelId.trim() === "") continue;
@@ -370,10 +393,21 @@ async function fetchCompatibleModels(connection) {
       if (seen.has(trimmed)) continue;
       seen.add(trimmed);
       const caps = parseUpstreamModelCaps(model);
-      out.push(Object.keys(caps).length > 0 ? { id: trimmed, caps } : { id: trimmed });
+      if (Object.keys(caps).length > 0) {
+        withCaps += 1;
+        out.push({ id: trimmed, caps });
+      } else {
+        out.push({ id: trimmed });
+      }
+    }
+    // 上游一个窗口字段都没认出来（非标准写法）时显式告警：模型列表仍会返回，
+    // 但窗口会回退目录地板/空白，必须能在日志里与「上游真的没报窗口」区分。
+    if (withCaps === 0) {
+      logDiscoveryWarning(connection, "no_recognized_window_fields", `${out.length} model(s) without caps`);
     }
     return out;
-  } catch {
+  } catch (e) {
+    logDiscoveryWarning(connection, "fetch_error", e?.message || String(e));
     return [];
   }
 }
@@ -425,6 +459,8 @@ export async function buildModelsList(kindFilter, options = {}) {
   // 10router instance's fetchCompatibleModelIds — skip dynamic fetch to break
   // cross-instance recursive loops.
   const skipDynamicFetch = options.skipDynamicFetch === true;
+  // 可达性探针需要测试已手动禁用的模型以支持恢复：显式 includeDisabled 时不过滤禁用项。
+  const includeDisabled = options.includeDisabled === true;
   let connections = [];
   // Distinguish "DB healthy but with no connections" from "DB unavailable".
   // `getProviderConnections()` returns [] for a healthy DB with no provider
@@ -510,7 +546,8 @@ export async function buildModelsList(kindFilter, options = {}) {
   } catch (e) {
     console.log("Could not fetch disabled models");
   }
-  const isDisabled = (alias, modelId) => Array.isArray(disabledByAlias[alias]) && disabledByAlias[alias].includes(modelId);
+  // 显式要求包含禁用模型时，统一返回 false，让禁用模型仍出现在目录中。
+  const isDisabled = (alias, modelId) => !includeDisabled && Array.isArray(disabledByAlias[alias]) && disabledByAlias[alias].includes(modelId);
 
   const activeConnectionByProvider = new Map();
   for (const conn of connections) {

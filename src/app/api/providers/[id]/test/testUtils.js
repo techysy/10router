@@ -11,6 +11,7 @@ import { GROK_CLI_PAGER_USER_AGENT, GROK_CLI_VERSION } from "open-sse/config/gro
 import { resolveOllamaLocalHost, PROVIDERS } from "open-sse/config/providers.js";
 import { getUsageForProvider } from "open-sse/services/usage.js";
 import { extractEarliestPackageExpiry, extractDisplayPackageExpiry } from "open-sse/services/usage/expiryExtractor.js";
+import { extractAccountQuotaSignals } from "@/lib/optimizer/accountQuotaSignals.js";
 import { resolveQoderModels } from "open-sse/services/qoderModels.js";
 import {
   amazonQuickListConversationsUrl,
@@ -2203,6 +2204,14 @@ export async function testSingleConnection(id, options = {}) {
         const usage = await getUsageForProvider(mergedConn, effectiveProxy);
         const expiryInfo = extractEarliestPackageExpiry(usage);
         const displayInfo = extractDisplayPackageExpiry(usage);
+        // 账号级额度聚合三字段，与 quotaCheckedAt 同一路径一起落库。
+        const quotaSignals = extractAccountQuotaSignals(usage);
+        // 三字段整体补丁，禁止部分落库。
+        const quotaSignalPatch = {
+          aggregateRemainingRatio: quotaSignals.aggregateRemainingRatio,
+          hasRecurringWindow: quotaSignals.hasRecurringWindow,
+          creditBalance: quotaSignals.creditBalance,
+        };
         // Display-reading twin (see expiryExtractor) — the quota wall sorts on it,
         // so it is written in BOTH branches: an account can have no ROUTING signal
         // while still owing the wall a countdown, and skipping the write here would
@@ -2219,11 +2228,13 @@ export async function testSingleConnection(id, options = {}) {
             earliestPackageRemaining:
               typeof expiryInfo.remainingPercentage === "number" ? expiryInfo.remainingPercentage : null,
             quotaCheckedAt: new Date().toISOString(),
+            ...quotaSignalPatch,
           });
         } else if (usage?.quotas && displayInfo) {
           await updateProviderConnection(id, {
             ...displayPatch,
             quotaCheckedAt: new Date().toISOString(),
+            ...quotaSignalPatch,
           });
         }
       } catch {

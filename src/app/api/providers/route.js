@@ -8,6 +8,7 @@ import {
 } from "@/models";
 import { APIKEY_PROVIDERS } from "@/shared/constants/config";
 import { AI_PROVIDERS, FREE_TIER_PROVIDERS, WEB_COOKIE_PROVIDERS, isOpenAICompatibleProvider, isAnthropicCompatibleProvider, isCustomEmbeddingProvider } from "@/shared/constants/providers";
+import { isRemovedProviderId } from "@/lib/removedProviders.js";
 import { normalizeProviderId, normalizeProviderSpecificData } from "@/lib/providerNormalization";
 import { proxyPoolUrlError } from "@/lib/network/outboundProxy.js";
 
@@ -70,12 +71,16 @@ export async function GET() {
       }
     } catch { }
 
+    // 已移除供应商（teleagent/teleai）没有 executor，残留行不再出现在列表里：
+    // 迁移清过库、导入也会再清一次，这里只是最后一道读路径兜底。
+    const visibleConnections = connections.filter((c) => !isRemovedProviderId(c?.provider));
+
     // Hide sensitive fields, enrich name for compatible providers.
     // Tokens are stripped, but the UI still needs to know WHICH credentials a
     // row holds (e.g. Xiaomi rows can carry a desktop session, an sk- key, or
     // both) — expose booleans so the badges can reflect real capabilities
     // without leaking the secrets.
-    const safeConnections = connections.map(c => {
+    const safeConnections = visibleConnections.map(c => {
       const isCompatible = isOpenAICompatibleProvider(c.provider) || isAnthropicCompatibleProvider(c.provider);
       const name = isCompatible
         ? (c.name || nodeNameMap[c.provider] || c.providerSpecificData?.nodeName || c.provider)
@@ -88,6 +93,11 @@ export async function GET() {
       // key here cannot wipe the stored value on an edit roundtrip.
       const psd = { ...(c.providerSpecificData || {}) };
       delete psd.mimoPassToken;
+      // TeleAgent 已移除，但历史备份/未跑 017 的库里仍可能残留这三项秘密。
+      // 读路径无条件按字段名剥离，不假设迁移一定成功过。
+      delete psd.portalToken;
+      delete psd.operToken;
+      delete psd.gatewayApiKey;
       // Meoo rows carry two live secrets inside providerSpecificData: the
       // pasted control-plane API key and the resolved project service AK.
       // Neither may ride along to dashboard consumers (same reasoning as
