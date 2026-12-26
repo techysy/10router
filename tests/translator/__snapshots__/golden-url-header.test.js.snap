@@ -2416,6 +2416,28 @@ exports[`GOLDEN buildHeaders (default executor providers) > trae-free → header
 }
 `;
 
+exports[`GOLDEN buildHeaders (default executor providers) > trustedrouter → headers (apiKey / oauth) 1`] = `
+{
+  "apiKey": {
+    "Accept": "text/event-stream",
+    "Authorization": "Bearer <TOK>",
+    "Content-Type": "application/json",
+    "X-Title": "10Router",
+  },
+  "nonStream": {
+    "Authorization": "Bearer <TOK>",
+    "Content-Type": "application/json",
+    "X-Title": "10Router",
+  },
+  "oauth": {
+    "Accept": "text/event-stream",
+    "Authorization": "Bearer <TOK>",
+    "Content-Type": "application/json",
+    "X-Title": "10Router",
+  },
+}
+`;
+
 exports[`GOLDEN buildHeaders (default executor providers) > uc-web → headers (apiKey / oauth) 1`] = `
 {
   "apiKey": {
@@ -3380,6 +3402,13 @@ exports[`GOLDEN buildUrl (default executor providers) > trae-free → url (strea
 {
   "nonStream": "http://127.0.0.1:47860/gateway/trae/v1/messages",
   "stream": "http://127.0.0.1:47860/gateway/trae/v1/messages",
+}
+`;
+
+exports[`GOLDEN buildUrl (default executor providers) > trustedrouter → url (stream + non-stream) 1`] = `
+{
+  "nonStream": "https://api.trustedrouter.com/v1/chat/completions",
+  "stream": "https://api.trustedrouter.com/v1/chat/completions",
 }
 `;
 

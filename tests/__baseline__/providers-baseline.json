@@ -1680,5 +1680,14 @@
     "validateUrl": "https://api.hopscotchlabs.ai/v1/models",
     "thinkingFormat": "openai",
     "format": "openai"
+  },
+  "trustedrouter": {
+    "baseUrl": "https://api.trustedrouter.com/v1/chat/completions",
+    "validateUrl": "https://api.trustedrouter.com/v1/key",
+    "thinkingFormat": "openai",
+    "headers": {
+      "X-Title": "10Router"
+    },
+    "format": "openai"
   }
 }
