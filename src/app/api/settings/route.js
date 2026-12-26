@@ -317,18 +317,6 @@ export async function PATCH(request) {
       }
     }
 
-    if (Object.prototype.hasOwnProperty.call(body, "zcodeCampaignClaim")) {
-      if (settings.zcodeCampaignClaim === true) {
-        import("@/sse/services/zcodeCampaignClaim.js")
-          .then(({ startZcodeCampaignClaim }) => startZcodeCampaignClaim())
-          .catch((error) => console.warn("[ZcodeCampaignClaim] start failed:", error.message));
-      } else {
-        import("@/sse/services/zcodeCampaignClaim.js")
-          .then(({ stopZcodeCampaignClaim }) => stopZcodeCampaignClaim())
-          .catch((error) => console.warn("[ZcodeCampaignClaim] stop failed:", error.message));
-      }
-    }
-
     if (Object.prototype.hasOwnProperty.call(body, "loomyCheckin")) {
       if (settings.loomyCheckin === true) {
         import("@/sse/services/loomyCheckin.js")

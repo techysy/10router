@@ -4,6 +4,10 @@
 
 ## Unreleased（隨下一版本發布）
 
+### ⚠️ 變更
+
+- **徹底下架 ZCode Start Plan 代理與活動獎勵開關**：依確認口徑移除 `zcode-cn`、`zcode-free` 代理與對應 UI 入口，一併下線「實驗性」頁的「ZCode 活動獎勵」開關與自動領取排程；**官方付費 GLM Coding Plan（`glm` / `glm-cn` API Key 與 OAuth 線）完整保留不受影響**。升級後若資料庫仍留有舊的 `zcode-cn` / `zcode-free` 活躍連線，會自動停用（保留歷史記錄與憑證不刪除）以避免誤路由。
+
 ### 🔧 修復
 
 - **補齊 `Codiv` / `v1m` / `THX` 獨立決策模型家族**：`openjev-*`、`laya-1.0`、`verdict-1.4`、`clm-v0.1`、`jevk5-0.3`、`clef-flash-1.0` 歸為 `Codiv`，`rev-latest`、`v1m-decision-engine` 歸為 `v1m`，`thx-01` 歸為 `THX`，分別複用現有官方圖示並展示「決策」微徽標（對話模型 `diffusiongemma-26b` 不受影響）。

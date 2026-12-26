@@ -170,7 +170,6 @@ import p167 from "./xiaomi-mimo.js";
 import p168 from "./xiaomi-tokenplan.js";
 import p169 from "./xquik.js";
 import p170 from "./youcom.js";
-import p171 from "./zcode-free.js";
 import p172 from "./zed.js";
 import p173 from "./deepai.js";
 import p174 from "./nous.js";
@@ -190,7 +189,6 @@ import p187 from "./freepi.js";
 import p188 from "./xiaohuanxiong.js";
 import p189 from "./orcaterm.js";
 import p190 from "./quwork.js";
-import p191 from "./zcode-cn.js";
 import p192 from "./lobsterai.js";
 import p193 from "./phanthycode.js";
 import p194 from "./hopscotch.js";
@@ -367,7 +365,6 @@ export default [
   p168,
   p169,
   p170,
-  p171,
   p172,
   p173,
   p174,
@@ -387,7 +384,6 @@ export default [
   p188,
   p189,
   p190,
-  p191,
   p192,
   p193,
   p194,

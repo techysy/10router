@@ -5,8 +5,8 @@
  *    and cached_tokens is set — see canonicalizeUsage in open-sse/utils/usageTracking.js.
  *  - Raw translator usage (requestDetails records, usage rings): Claude-shape
  *    rows carry prompt_tokens cache-EXCLUSIVE with cache_read_input_tokens
- *    (and optionally cache_creation_input_tokens) beside it. zcode-free, for
- *    example, stores prompt_tokens=8 next to cache_read_input_tokens=263296.
+ *    (and optionally cache_creation_input_tokens) beside it. For example,
+ *    a cache-heavy Claude request stores prompt_tokens=8 next to cache_read_input_tokens=263296.
  *
  * Callers must NOT infer the shape from "prompt < cache" — for cache-heavy
  * providers that is true for every request and collapses 输入 into 缓存.

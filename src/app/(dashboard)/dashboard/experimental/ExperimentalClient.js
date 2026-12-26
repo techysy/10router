@@ -312,7 +312,7 @@ export default function ExperimentalClient() {
   const patch = async (body, label) => {
     const keys = Object.keys(body || {});
     const primaryKey = keys.length === 1 ? keys[0] : null;
-    if (primaryKey && (primaryKey === "codeBuddyCompensation" || primaryKey === "zcodeCampaignClaim")) {
+    if (primaryKey && primaryKey === "codeBuddyCompensation") {
       if (togglingStandaloneKey) return;
       setTogglingStandaloneKey(primaryKey);
     }
@@ -345,7 +345,7 @@ export default function ExperimentalClient() {
       console.log(label, error);
       setStandaloneError(error?.message || translate("Failed to update auto check-in setting"));
     } finally {
-      if (primaryKey && (primaryKey === "codeBuddyCompensation" || primaryKey === "zcodeCampaignClaim")) {
+      if (primaryKey && primaryKey === "codeBuddyCompensation") {
         setTogglingStandaloneKey(null);
       }
     }
@@ -389,7 +389,6 @@ export default function ExperimentalClient() {
   const STANDALONE_KEYS = [
     "codeBuddyOAuthImport",
     "codeBuddyCompensation",
-    "zcodeCampaignClaim",
     "debugCbRequestShape",
   ];
 
@@ -400,7 +399,7 @@ export default function ExperimentalClient() {
     : [];
   const standaloneBySetting = new Map(standaloneItems.map((i) => [i.settingKey, i]));
   const extraStandaloneItems = standaloneItems.filter(
-    (i) => i.settingKey !== "codeBuddyCompensation" && i.settingKey !== "zcodeCampaignClaim"
+    (i) => i.settingKey !== "codeBuddyCompensation"
   );
 
   return (
@@ -473,28 +472,6 @@ export default function ExperimentalClient() {
               onRun={runStandalone}
               notice={standaloneNotice["codebuddy-cn-compensation"] || null}
               onDismissNotice={() => dismissStandaloneNotice("codebuddy-cn-compensation")}
-            />
-
-            {/* ZCode campaign reward auto-claim — minimalist toggle + manual claim (CN + intl glm with JWT). */}
-            <StandaloneCampaignPanel
-              title={translate("ZCode auto campaign claim")}
-              description={translate("Discover and direct-claim ZCode campaign packages without CAPTCHA (covers CN and international accounts with a ZCode JWT; marks need_captcha when verification is required — finish manually in ZCode client or CreditDaddy). ZCode Free proxy lines are excluded.")}
-              providerId="zcode-cn"
-              itemKey="zcode-cn-campaign"
-              checked={settings.zcodeCampaignClaim === true}
-              toggling={togglingStandaloneKey === "zcodeCampaignClaim"}
-              disabledToggle={Boolean(togglingStandaloneKey)}
-              onToggle={() =>
-                patch(
-                  { zcodeCampaignClaim: !(settings.zcodeCampaignClaim === true) },
-                  "Error toggling ZCode campaign claim:"
-                )
-              }
-              statusItem={standaloneBySetting.get("zcodeCampaignClaim") || null}
-              runningKey={runningStandaloneKey}
-              onRun={runStandalone}
-              notice={standaloneNotice["zcode-cn-campaign"] || null}
-              onDismissNotice={() => dismissStandaloneNotice("zcode-cn-campaign")}
             />
 
             {/* Forward compatibility: render any future standalone campaign item automatically. */}

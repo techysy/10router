@@ -14,16 +14,15 @@ const STRATEGIES = [
   { value: "random", label: "Random" },
 ];
 
-// CreditDaddy 网关线（zcode-free / trae-free 共用同一 daemon:主机/端口设置
-// 键共享,路径按线分开。CreditDaddy 侧统一按品牌分线:zcode = /gateway/zcode/
-// v1/messages、minimax = /gateway/minimax/…、trae = /gateway/trae/…。三条线
-// 的默认路径都由 CreditDaddy 自己的版本决定,10Router 这边只跟随。
+// CreditDaddy 网关线（minimax-free / trae-free 共用同一 daemon:主机/端口设置
+// 键共享,路径按线分开。CreditDaddy 侧统一按品牌分线:minimax = /gateway/minimax/
+// v1/messages、trae = /gateway/trae/…。两条线的默认路径都由 CreditDaddy 自己
+// 的版本决定,10Router 这边只跟随。
 // （旧的裸端点 /gateway/v1/messages 是 CreditDaddy 迁移前的形状,已不存在;
-//  把它当成「可直连 zcode-api」的可选值会让人填出一个必然 404 的路径。）
+//  填回旧路径会必然 404。）
 // 网关路径同样允许覆盖。defaultPath 同时用作占位符与预填值(输入框显示
 // 的就是生效路径),故不另设 pathPlaceholder。非 CreditDaddy 线不渲染网关区。
 const CREDITDADDY_LINES = {
-  "zcode-free": { pathKey: "zcodeGatewayPath", defaultPath: "/gateway/zcode/v1/messages" },
   "minimax-free": { pathKey: "minimaxGatewayPath", defaultPath: "/gateway/minimax/v1/messages" },
   "trae-free": { pathKey: "traeGatewayPath", defaultPath: "/gateway/trae/v1/messages" },
 };
@@ -139,7 +138,7 @@ export default function NoAuthProxyCard({ providerId }) {
       const patch = {
         zcodeGatewayHost: String(host || "").trim(),
         zcodeGatewayPort: String(port || "").trim(),
-        [CREDITDADDY_LINES[providerId]?.pathKey || "zcodeGatewayPath"]: String(reqPath || "").trim(),
+        [CREDITDADDY_LINES[providerId]?.pathKey || "minimaxGatewayPath"]: String(reqPath || "").trim(),
       };
       await fetch("/api/settings", {
         method: "PATCH",
@@ -285,12 +284,10 @@ export default function NoAuthProxyCard({ providerId }) {
           <p className="text-xs text-text-muted">
             {providerId === "trae-free"
               ? translate('Local: enable the gateway switch under "Trae → Interface settings" in CreditDaddy desktop and add a Trae (SOLO) account (default 127.0.0.1:47860).')
-              : providerId === "minimax-free"
-              ? translate('Local: enable the gateway switch under "MiniMax → Interface settings" in CreditDaddy desktop and add a MiniMax account (default 127.0.0.1:47860).')
-              : translate('Local: enable the gateway switch under "ZCode → Interface settings" in CreditDaddy desktop (default 127.0.0.1:47860).')}{" "}
+              : translate('Local: enable the gateway switch under "MiniMax → Interface settings" in CreditDaddy desktop and add a MiniMax account (default 127.0.0.1:47860).')}{" "}
             {translate('LAN (NAS, etc.): put the CreditDaddy machine IP above, then in the same CreditDaddy panel turn on "Allow LAN access" and add this 10Router machine\'s IP to the allowlist, then restart CreditDaddy.')}{" "}
             {translate("The gateway is protected by an IP allowlist and checks no key, so there is nothing to enter here.")}{" "}
-            {translate("Getting a 404? The path must keep its brand segment (e.g. /gateway/zcode/v1/messages) — CreditDaddy serves only the branded endpoints, and a build older than the rename still serves the old /gateway/v1/messages, so upgrade CreditDaddy rather than editing this field.")}
+            {translate("Getting a 404? The path must keep its brand segment (e.g. /gateway/minimax/v1/messages or /gateway/trae/v1/messages) — CreditDaddy serves only the branded endpoints, and a build older than the rename still serves the old /gateway/v1/messages, so upgrade CreditDaddy rather than editing this field.")}
           </p>
         </div>
       )}

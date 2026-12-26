@@ -12,7 +12,7 @@
  * 3. PURE_BALANCE: Pay-per-token or stored-value currency balances without fixed expiry (e.g. DeepSeek, StepFun, OpenAI).
  *    Goal: Priority order, Lowest-balance first (burn change/cleanup), Highest-balance first, or Round-Robin.
  *
- * 4. GATEWAY_FREE: Local loopback or credit daemon managed free proxies (zcode-free, minimax-free, trae-free).
+ * 4. GATEWAY_FREE: Local loopback or credit daemon managed free proxies (minimax-free, trae-free).
  *    Goal: Managed automatically by gateway; no manual account sorting required.
  *
  * 5. GENERIC (Fallback): Safe default for unknown, custom, or newly added third-party providers.
@@ -24,7 +24,7 @@ export const PROVIDER_QUOTA_TYPES = {
   PACK_ASSET: "pack_asset",             // CodeBuddy, Qoder (discrete expiring packs)
   ROLLING_SUBSCRIPTION: "subscription", // Antigravity, GitHub, Codex, GLM, etc.
   PURE_BALANCE: "balance",              // DeepSeek, StepFun, OpenAI, Anthropic, etc.
-  GATEWAY_FREE: "gateway_free",         // zcode-free, minimax-free, trae-free
+  GATEWAY_FREE: "gateway_free",         // minimax-free, trae-free
   GENERIC: "generic",                   // Fallback for unknown / custom / third-party providers
 };
 
@@ -40,10 +40,7 @@ const PACK_ASSET_PROVIDERS = new Set([
   // 测量也有问题」实测现网 minimax-code 三红一黄）。
   "minimax-code",
   "minimax-code-global",
-  // ZCode 国内线的额度是逐包 token 池（billing/balance 的 balances[]：one_time
-  // 体验包/活动包，每包自己的 expires_at 硬到期），与 MiniMax Code 同性质——
-  // 归 PACK_ASSET 让「到期先烧」语义正确（多账号时先烧最先过期的号）。
-  "zcode-cn",
+  // zcode-cn 已于 2026-12-26 彻底下架。
 ]);
 
 const ROLLING_SUBSCRIPTION_PROVIDERS = new Set([
@@ -115,7 +112,6 @@ const PURE_BALANCE_PROVIDERS = new Set([
 ]);
 
 const GATEWAY_FREE_PROVIDERS = new Set([
-  "zcode-free",
   "minimax-free",
   "trae-free",
 ]);

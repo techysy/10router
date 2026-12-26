@@ -4,6 +4,10 @@ User-facing highlights per release. See [CHANGELOG.md](https://github.com/techys
 
 ## Unreleased (ships with next release)
 
+### ⚠️ Changed
+
+- **Retired ZCode Start Plan proxies and campaign reward switch**: removed `zcode-cn`, `zcode-free`, their UI entry points, and the "ZCode campaign reward" toggle and background scheduler on the Experimental page; official paid GLM Coding Plan lines (`glm` / `glm-cn` API key and OAuth) remain completely intact. Any existing active `zcode-cn` / `zcode-free` rows in the database are safely deactivated on upgrade (without deleting rows, credentials, or usage history) so they cannot fall back to another upstream.
+
 ### 🔧 Fixed
 
 - **Added standalone `Codiv`, `v1m`, and `THX` decision-model families**: grouped `openjev-*`, `laya-1.0`, `verdict-1.4`, `clm-v0.1`, `jevk5-0.3`, and `clef-flash-1.0` under `Codiv`; `rev-latest` and `v1m-decision-engine` under `v1m`; and `thx-01` under `THX`, reusing their existing provider logos with the `Decision` badge (leaving chat model `diffusiongemma-26b` unaffected).

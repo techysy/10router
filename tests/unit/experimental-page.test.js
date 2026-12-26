@@ -360,7 +360,6 @@ describe("experimental page layout", () => {
     // Campaign rewards are activity rewards, not daily sign-ins: both the
     // switch and its live status/details live exclusively in Standalone switches.
     expect(src).toContain("codeBuddyCompensation:");
-    expect(src).toContain("zcodeCampaignClaim:");
     expect(src).toContain("function StandaloneCampaignPanel(");
     expect(cardSrc).not.toContain('id: "standalone"');
   });

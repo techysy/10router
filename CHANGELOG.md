@@ -4,6 +4,12 @@
 
 ## Unreleased（随下一版本发布）
 
+- **彻底下架 ZCode Start Plan 代理（`zcode-cn` / `zcode-free`）与 ZCode 活动奖励开关（2026-12-26）**：
+  - **移除代理与 UI 入口**：删除 `zcode-cn` / `zcode-free` 注册表条目、`usage/zcode-cn.js`、`shared/zcode/systemPrefix.js`、`oauth/providers/zcode-cn.js`、`public/providers/zcode-free.png`、`errorConfig` 三条规则、`providerCategories`、`providerIcon` 别名、`DefaultExecutor` / `BaseExecutor` / `auth.js` / `NoAuthProxyCard.js` 中对 `zcode-cn` 与 `zcode-free` 的分支，以及 `OAuthModal.js` 与 OAuth 路由中的 `zcode-cn` 项（保留 `minimax-free` / `trae-free` 共用的 `zcodeGatewayHost` / `zcodeGatewayPort` 设置键）。
+  - **移除 ZCode 活动奖励开关与相关读取逻辑**：删除 `zcodeCampaign.js`、`zcodeCampaignClaim.js`、`zcode-cn-campaign` 定时调度与手动触发入口（`initializeApp.js`、`api/settings/route.js`、`api/checkin/run/route.js`、`checkinStatus.js`、`CheckinStatusCard.js`、`ExperimentalClient.js`、`settingsRepo.js` 默认项及双语词典）；同步移除 `open-sse/services/usage/glm.js` 中仅为活动奖励挂载的 `zcodeJwtToken` 回退读取逻辑，**官方付费 GLM Coding Plan（`glm` / `glm-cn` API Key 与 OAuth 线）完整保留不受影响**。
+  - **存量数据安全容错**：新增非破坏性迁移 `010-delist-zcode-connections.js`（不提升 `SCHEMA_VERSION`，不删行、不清凭据），启动时将残留的活跃 `zcode-cn` / `zcode-free` 连接置为 `isActive = 0` 并记录 `delistReason: "zcode_delisted_2026-12-26"`，防止 `DefaultExecutor` 回退 `PROVIDERS.openai` 误发 token；历史用量统计与 `zcode-plugin` 账本导入链路保留不变。
+  - **测试、快照与基线**：移除 `zcode-cn-provider.test.js` 与 `zcode-campaign-claim.test.js`（及两份验证码 probe 脚本），新增 `migration-010-delist-zcode.test.js`，更新受影响的单元测试、`golden-url-header` 快照、`providers-baseline.json`、`alias-baseline.json` 与 `known-inventory.json`。
+
 - **补齐 Jina 全生态统一网关 MVP（Reader / Search / Rerank / Decision，#243，2026-12-26）**：
   - **`r.jina.ai`（`POST /v1/web/fetch`）**：切至 `Accept: application/json`（兼容 JSON 信封与纯文本回退）；按白名单透传 `provider_options`（`X-Engine`、`X-Return-Format`、`X-Timeout`、`X-Token-Budget`、`X-Page`、`X-Target-Selector`、`X-Wait-For-Selector`、`X-Remove-Selector`、`X-Retain-Images`、`X-Retain-Links`、`X-With-Links-Summary`、`X-No-Cache`）；`jina-ocr-v1`（40 倍消耗）默认关闭，仅显式请求且未设 `JINA_READER_DISABLE_OCR=1` 时放行并强制附带硬预算上限（默认 50,000 / 硬顶 200,000）；自定义 `baseUrl` 走 `fetchPublic` 防 SSRF 并校验 `http:` / `https:` 协议。
   - **`s.jina.ai`（`POST /v1/search`）**：新增 `buildJinaSearchRequest` 与 `normalizeJinaSearch`（Bearer 鉴权必带 Key，支持 `X-Site` / `X-Engine` / `X-Timeout` / `X-Token-Budget` / `X-No-Cache`），并在 `search.js` 与 `fetch.js` 接入 `saveRequestUsage` 记录用量。

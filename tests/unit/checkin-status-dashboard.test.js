@@ -42,7 +42,6 @@ describe("checkinStatus", () => {
     expect(CHECKIN_ITEMS.find((i) => i.key === "loomy")?.slice).toBe("sign-in");
     expect(CHECKIN_ITEMS.find((i) => i.key === "meoo")?.slice).toBe("granted");
     expect(CHECKIN_ITEMS.find((i) => i.key === "codebuddy-cn-compensation")?.slice).toBe("standalone");
-    expect(CHECKIN_ITEMS.find((i) => i.key === "zcode-cn-campaign")?.slice).toBe("standalone");
   });
 
   it("uses 10:00 UTC+8 boundary for qoderDayKey", () => {
@@ -286,7 +285,6 @@ describe("Experimental page check-in status dashboard contract", () => {
     expect(EXP).toContain('onSnapshotChange={setCheckinSnapshot}');
     expect(EXP).toContain('fetch("/api/checkin/run"');
     expect(EXP).toContain("standaloneBySetting.get(\"codeBuddyCompensation\")");
-    expect(EXP).toContain("standaloneBySetting.get(\"zcodeCampaignClaim\")");
     expect(EXP).not.toContain("SegmentedProgressBar");
     expect(EXP).not.toContain("AccountRow");
     expect(EXP).not.toContain("standaloneExpanded");
@@ -327,97 +325,5 @@ describe("Experimental page check-in status dashboard contract", () => {
       const missing = [...keys].filter((k) => !Object.prototype.hasOwnProperty.call(dict, k));
       expect(missing, `${lang} missing keys`).toEqual([]);
     }
-  });
-
-  it("surfaces sanitized zcode-cn-campaign plan metadata without leaking PSD secrets", () => {
-    const nowMs = Date.parse("2026-12-25T12:00:00Z");
-    const snap = buildCheckinStatusSnapshot({
-      settings: { zcodeCampaignClaim: true, codeBuddyCompensation: false },
-      connections: [
-        {
-          id: "zc1",
-          provider: "zcode-cn",
-          name: "13100001234@phone.local",
-          isActive: true,
-          accessToken: "SECRET_ZC_TOKEN",
-          providerSpecificData: {
-            zcodeCampaignLastClaim: {
-              day: localDayKey(nowMs),
-              status: "checked-in",
-              message: "已领取：ZCODE WEEKEND BUILD · 23:00 到账",
-              at: "2026-12-25T11:30:00.000Z",
-              plans: [
-                {
-                  planId: "p1",
-                  name: "ZCODE WEEKEND BUILD",
-                  ok: true,
-                  startsAt: "2026-12-25T15:00:00.000Z",
-                  endsAt: "2026-12-28T01:00:00.000Z",
-                  secret: "DO_NOT_LEAK",
-                },
-              ],
-            },
-          },
-        },
-      ],
-      nowMs,
-    });
-    const raw = JSON.stringify(snap);
-    expect(raw).not.toContain("SECRET_ZC_TOKEN");
-    expect(raw).not.toContain("DO_NOT_LEAK");
-    expect(snap.summary.totalItems).toBe(12);
-    const zc = snap.items.find((i) => i.key === "zcode-cn-campaign");
-    expect(zc.slice).toBe("standalone");
-    expect(zc.accounts[0].name).toBe("131******34@phone.local");
-    expect(zc.accounts[0].plans).toEqual([
-      {
-        name: "ZCODE WEEKEND BUILD",
-        ok: true,
-        already: false,
-        needCaptcha: false,
-        startsAt: "2026-12-25T15:00:00.000Z",
-        endsAt: "2026-12-28T01:00:00.000Z",
-      },
-    ]);
-  });
-
-  it("uses unified ZCode campaign wording without CN and filters plain glm connections from cooling status", () => {
-    const zcItem = CHECKIN_ITEMS.find((i) => i.key === "zcode-cn-campaign");
-    expect(zcItem.label).toBe("ZCode campaign reward");
-    expect(zcItem.providers).toEqual(["zcode-cn", "glm"]);
-    expect(EXP).toContain('translate("ZCode auto campaign claim")');
-    expect(EXP).not.toContain("ZCode CN auto campaign claim");
-    expect(CARD).not.toContain("ZCode CN campaign packages");
-
-    const nowMs = Date.parse("2026-12-25T12:00:00Z");
-    const futureCooldown = new Date(nowMs + 3600 * 1000).toISOString();
-    const snap = buildCheckinStatusSnapshot({
-      settings: { zcodeCampaignClaim: true },
-      connections: [
-        {
-          id: "glm-plain-cool",
-          provider: "glm",
-          name: "GLM API Key Only",
-          isActive: true,
-          testStatus: "needs-reauth",
-          needsReauthUntil: futureCooldown,
-        },
-        {
-          id: "glm-jwt-cool",
-          provider: "glm",
-          name: "GLM OAuth With ZCode JWT",
-          isActive: true,
-          testStatus: "needs-reauth",
-          needsReauthUntil: futureCooldown,
-          providerSpecificData: { zcodeJwtToken: "jwt-abc" },
-        },
-      ],
-      eligiblePredicates: {
-        "zcode-cn-campaign": () => false,
-      },
-      nowMs,
-    });
-    const zc = snap.items.find((i) => i.key === "zcode-cn-campaign");
-    expect(zc.accounts.map((a) => a.id)).toEqual(["glm-jwt-cool"]);
   });
 });

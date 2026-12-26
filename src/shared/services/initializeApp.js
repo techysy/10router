@@ -211,13 +211,6 @@ async function runHeavyStartup() {
       .catch((e) => console.log("[XiaohuanxiongCheckin] scheduler start failed:", e.message));
   }
 
-  // ZCode CN 活动奖励自动领取（无验证码直领路径；触发风控标 need_captcha）。
-  if (settings.zcodeCampaignClaim === true) {
-    import("@/sse/services/zcodeCampaignClaim.js")
-      .then(({ startZcodeCampaignClaim }) => startZcodeCampaignClaim())
-      .catch((e) => console.log("[ZcodeCampaignClaim] scheduler start failed:", e.message));
-  }
-
   // LobsterAI（有道龙虾）每日积分礼 auto check-in (client-activity context
   // gate: claimedToday → skip). Opt-in; token renewal on 401 inside the claim.
   if (settings.lobsteraiCheckin === true) {

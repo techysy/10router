@@ -205,7 +205,7 @@ export default function ConnectionRow({ connection, proxyPools, isOAuth, isFirst
   const rawDisplay = connection.displayName?.trim();
   const hasCustomName = Boolean(rawName && rawName !== rawEmail && (!rawDisplay || rawName !== rawDisplay));
 
-  // 手机号形态账号（zcode-cn 的 131…@phone.local）显示打码；比较/判断仍用原文。
+  // 手机号形态账号（如 131…@phone.local）显示打码；比较/判断仍用原文。
   const displayName = maskPhoneAccount(rawName)
     || xiaomiDisplayName
     || maskPhoneAccount(rawEmail)

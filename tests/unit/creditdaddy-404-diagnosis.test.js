@@ -46,8 +46,8 @@ describe("CreditDaddy gateway paths are brand-scoped (#47)", () => {
 
   it("all three gateway lines default to a branded endpoint", () => {
     const src = read(CARD);
-    // minimax-free 已回归（issue #75），网关线回到 zcode / minimax / trae 三线
-    for (const brand of ["zcode", "minimax", "trae"]) {
+    // zcode-free 已于 2026-12-26 下架，现存 CreditDaddy 网关线为 minimax / trae
+    for (const brand of ["minimax", "trae"]) {
       expect(src).toContain(`/gateway/${brand}/v1/messages`);
     }
   });
@@ -74,7 +74,7 @@ describe("CreditDaddy gateway paths are brand-scoped (#47)", () => {
 });
 
 describe("the 404 hint is translated (#47)", () => {
-  const KEY = "Getting a 404? The path must keep its brand segment (e.g. /gateway/zcode/v1/messages) — CreditDaddy serves only the branded endpoints, and a build older than the rename still serves the old /gateway/v1/messages, so upgrade CreditDaddy rather than editing this field.";
+  const KEY = "Getting a 404? The path must keep its brand segment (e.g. /gateway/minimax/v1/messages or /gateway/trae/v1/messages) — CreditDaddy serves only the branded endpoints, and a build older than the rename still serves the old /gateway/v1/messages, so upgrade CreditDaddy rather than editing this field.";
 
   it("zh-CN and zh-TW both carry it", async () => {
     const { readFileSync: rf } = await import("node:fs");

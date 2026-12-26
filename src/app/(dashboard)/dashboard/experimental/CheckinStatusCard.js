@@ -81,8 +81,6 @@ const ITEM_DESCRIPTIONS = {
     "Automatically claim Loomy 2.0 daily check-in points (checks auth/points-summary first, never blind-claims; marks need_captcha when security verification is required)",
   "codebuddy-cn-compensation":
     "Automatically claim temporary campaign compensation and gifts for CodeBuddy CN accounts",
-  "zcode-cn-campaign":
-    "Discover and direct-claim ZCode campaign packages without CAPTCHA (covers CN and international accounts with a ZCode JWT; marks need_captcha when verification is required — finish manually in ZCode client or CreditDaddy). ZCode Free proxy lines are excluded.",
 };
 
 export const ATTENTION_STATUSES = new Set(["failed", "need_captcha", "cooling", "wechat_required"]);
@@ -245,15 +243,6 @@ export function AccountRow({ acc, itemKey }) {
   const meta = STATUS_META[acc.status] || STATUS_META.pending;
   const clock = formatClock(acc.at);
   const providerHref = `/dashboard/providers/${acc.provider}`;
-  const zcodePlans =
-    itemKey === "zcode-cn-campaign" && Array.isArray(acc.plans) ? acc.plans : [];
-  const planChips = zcodePlans.filter((p) => {
-    if (!p?.name || !p.ok) return false;
-    const startMs = p.startsAt ? Date.parse(p.startsAt) : NaN;
-    const isPending = Number.isFinite(startMs) && startMs > Date.now();
-    // Avoid duplicating a plan already spelled out in acc.message unless it has a pending ETA.
-    return isPending || !acc.message || !acc.message.includes(p.name);
-  });
   return (
     <div className="flex flex-col gap-1 py-2 border-t border-border-subtle first:border-t-0 first:pt-1">
       <div className="flex items-center justify-between gap-2 min-w-0">
@@ -282,31 +271,7 @@ export function AccountRow({ acc, itemKey }) {
           </span>
         </div>
       </div>
-      {planChips.length > 0 && (
-        <div className="flex flex-wrap items-center gap-1.5 pl-3">
-          {planChips.map((plan, idx) => {
-            const startMs = plan.startsAt ? Date.parse(plan.startsAt) : NaN;
-            const eta = Number.isFinite(startMs) && startMs > Date.now() ? formatClock(plan.startsAt) : "";
-            return (
-              <span
-                key={`${plan.name}-${idx}`}
-                className="inline-flex items-center gap-1 rounded-full border border-amber-500/25 bg-amber-500/10 px-2 py-0.5 text-[10px] font-medium text-amber-600 dark:text-amber-400"
-              >
-                <span>{plan.name}</span>
-                {eta && (
-                  <>
-                    <span aria-hidden="true">·</span>
-                    <span className="tabular-nums">
-                      {translate("{time} arrives").replace("{time}", eta)}
-                    </span>
-                  </>
-                )}
-              </span>
-            );
-          })}
-        </div>
-      )}
-      {(acc.message || clock || (itemKey === "xiaohuanxiong" && acc.status === "need_captcha") || (itemKey === "zcode-cn-campaign" && acc.status === "need_captcha")) && (
+      {(acc.message || clock || (itemKey === "xiaohuanxiong" && acc.status === "need_captcha")) && (
         <div className="flex items-start justify-between gap-2 pl-3 text-[11px] text-text-muted leading-snug">
           <span className="min-w-0 break-words">
             {acc.message}
@@ -316,14 +281,6 @@ export function AccountRow({ acc, itemKey }) {
                 <Link href={providerHref} className="text-primary hover:underline">
                   {translate("Open provider page")}
                 </Link>
-              </>
-            )}
-            {itemKey === "zcode-cn-campaign" && acc.status === "need_captcha" && (
-              <>
-                {acc.message ? " · " : ""}
-                <span className="text-amber-600 dark:text-amber-400">
-                  {translate("Complete CAPTCHA in ZCode client or CreditDaddy")}
-                </span>
               </>
             )}
           </span>
@@ -340,7 +297,7 @@ export function AccountRow({ acc, itemKey }) {
  * 10Router's shared Card / Button / Toggle components, real provider logos,
  * segmented progress bars, and warm semantic palette.
  * Every provider tile defaults to collapsed. Standalone campaign rewards
- * (CodeBuddy CN compensation, ZCode campaign) live exclusively inside the
+ * (CodeBuddy CN compensation) live exclusively inside the
  * Standalone switches section below.
  */
 export default function CheckinStatusCard({ settingsVersion, onSettingChange, onSnapshotChange }) {

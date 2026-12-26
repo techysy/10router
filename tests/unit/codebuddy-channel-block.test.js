@@ -107,9 +107,6 @@ describe("CodeBuddy 11128 unapproved channel — channel-scope classification", 
     // "conversation id missing" / "request illegal") is the same channel-level
     // shape — every connection of the provider answers identically — so its
     // texts join the declarative list, scoped to codebuddy-intl via rule.provider.
-    // zcode-cn 3012 "This client is not supported" joins the same family
-    // (2026-11-29): the egress fingerprint is a property of OUR implementation,
-    // not of any account — walking accounts only multiplies the burst.
     // The intl "request illegal" rule carries excludeText: "11140" — 403 [11140]
     // shares the wording but is an ACCOUNT block (single-account cooldown).
     const scoped = ERROR_RULES.filter((r) => r.channelScope === true).map((r) => r.text);
@@ -118,7 +115,6 @@ describe("CodeBuddy 11128 unapproved channel — channel-scope classification", 
       "illegal api invocation",
       "conversation id missing",
       "request illegal",
-      "this client is not supported",
     ]);
     const illegal = ERROR_RULES.find((r) => r.text === "request illegal");
     expect(illegal.excludeText).toBe("11140");

@@ -6,7 +6,6 @@ import { resolveOpenAICompatibleApiType } from "../services/provider.js";
 import { OAUTH_ENDPOINTS, buildKimiHeaders } from "../config/appConstants.js";
 import { buildClineHeaders } from "../shared/clineAuth.js";
 import { buildDeepaiMachineHeaders } from "../shared/deepai/machine.js";
-import { injectZcodeSystemPrefix } from "../shared/zcode/systemPrefix.js";
 import { refreshNousToken } from "../services/tokenRefresh/providers.js";
 import { proxyAwareFetch } from "../utils/proxyFetch.js";
 import { injectReasoningContent } from "../utils/reasoningContentInjector.js";
@@ -86,9 +85,7 @@ export class DefaultExecutor extends BaseExecutor {
       stripUnsupportedParams(this.provider, model, transformed);
     }
 
-    const next = injectReasoningContent({ provider: this.provider, model, body: transformed });
-    if (this.provider === "zcode-cn") return injectZcodeSystemPrefix(next);
-    return next;
+    return injectReasoningContent({ provider: this.provider, model, body: transformed });
   }
 
   // Fallback json_schema → json_object for openai-compatible providers without native Structured Output.
@@ -112,10 +109,10 @@ export class DefaultExecutor extends BaseExecutor {
   }
 
   buildUrl(model, stream, urlIndex = 0, credentials = null) {
-    // CreditDaddy 网关线（zcode-free / minimax-free / trae-free）: 主机/端口/路径可配置
+    // CreditDaddy 网关线（minimax-free / trae-free）: 主机/端口/路径可配置
     // （getProviderCredentials 注入 psd.baseUrl），优先于注册表 transport ——
-    // 覆盖本机 127.0.0.1:47860 与局域网/zcode-api 后端
-    if ((this.provider === "zcode-free" || this.provider === "minimax-free" || this.provider === "trae-free") && credentials?.providerSpecificData?.baseUrl) {
+    // 覆盖本机 127.0.0.1:47860 与局域网后端
+    if ((this.provider === "minimax-free" || this.provider === "trae-free") && credentials?.providerSpecificData?.baseUrl) {
       const normalized = String(credentials.providerSpecificData.baseUrl).replace(/\/$/, "");
       return normalized.endsWith("/messages") ? normalized : `${normalized}/messages`;
     }

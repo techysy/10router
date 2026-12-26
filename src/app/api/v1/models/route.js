@@ -1021,7 +1021,7 @@ export async function buildModelsList(kindFilter, options = {}) {
     }
   }
 
-  // noAuth free providers (opencode, mimo-free, zcode-free) never create
+  // noAuth free providers (opencode, mimo-free, minimax-free, trae-free) never create
   // connection records — the per-connection loop above never sees their
   // registry models. Emit them here (honor disabled/kind filters and caps).
   // NOT gated on connections.length: a healthy DB with zero connections (a
@@ -1050,8 +1050,8 @@ export async function buildModelsList(kindFilter, options = {}) {
       };
       // Publish the same size metadata as the connected loop: without this,
       // clients reading context_length/max_completion_tokens got nothing and
-      // fell back to guessing the window from the model name (zcode-free
-      // surfaced window-less in agent model cards) even though the catalog
+      // fell back to guessing the window from the model name (free noAuth
+      // lines surfaced window-less in agent model cards) even though the catalog
       // tables carry the values.
       if (kind === LLM_KIND) {
         const caps = getCapabilitiesForModel(pid, modelId);

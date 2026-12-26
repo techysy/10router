@@ -160,16 +160,6 @@ export const CHECKIN_ITEMS = [
     slice: "standalone",
     dayKey: localDayKey,
   },
-  {
-    key: "zcode-cn-campaign",
-    label: "ZCode campaign reward",
-    settingKey: "zcodeCampaignClaim",
-    doneKey: "zcodeCampaignDone",
-    providers: ["zcode-cn", "glm"],
-    slice: "standalone",
-    dayKey: localDayKey,
-    legacyPsdKey: "zcodeCampaignLastClaim",
-  },
 ];
 
 export const CHECKIN_ITEM_MAP = new Map(CHECKIN_ITEMS.map((item) => [item.key, item]));
@@ -331,11 +321,6 @@ export function buildCheckinStatusSnapshot({
       ? allConns.filter((c) => {
           if (!c || !item.providers.includes(c.provider) || c.external) return false;
           if (!isNeedsReauthCooling(c, nowMs) || matching.some((m) => m.id === c.id)) return false;
-          // Exclude plain glm API-key connections without a ZCode JWT from ZCode campaign status.
-          if (item.key === "zcode-cn-campaign" && c.provider === "glm") {
-            const jwt = c.providerSpecificData?.zcodeJwtToken;
-            return typeof jwt === "string" && Boolean(jwt.trim());
-          }
           return true;
         })
       : [];
@@ -421,18 +406,6 @@ export function buildCheckinStatusSnapshot({
 
       if (isDisabled) counts.disabled += 1;
 
-      const safePlans =
-        item.key === "zcode-cn-campaign" && Array.isArray(legacy?.plans) && legacy.plans.length > 0
-          ? legacy.plans.slice(0, 10).map((p) => ({
-              name: typeof p?.name === "string" ? sanitizeMessage(p.name) : "",
-              ok: Boolean(p?.ok),
-              already: Boolean(p?.already),
-              needCaptcha: Boolean(p?.needCaptcha),
-              startsAt: typeof p?.startsAt === "string" && p.startsAt ? p.startsAt : null,
-              endsAt: typeof p?.endsAt === "string" && p.endsAt ? p.endsAt : null,
-            })).filter((p) => p.name)
-          : undefined;
-
       return {
         id: conn.id,
         name: accountDisplayName(conn),
@@ -445,7 +418,6 @@ export function buildCheckinStatusSnapshot({
         at,
         lastDay: record?.day || null,
         lastStatus: record && !recordIsToday ? record.status : null,
-        ...(safePlans && safePlans.length > 0 ? { plans: safePlans } : {}),
       };
     });
 
@@ -541,7 +513,6 @@ export async function getCheckinStatusSnapshot(nowMs = Date.now()) {
     qoderMod,
     xhxMod,
     loomyMod,
-    zcodeCampaignMod,
   ] = await Promise.all([
     import("../../lib/localDb.js"),
     import("./minimaxCheckin.js"),
@@ -555,7 +526,6 @@ export async function getCheckinStatusSnapshot(nowMs = Date.now()) {
     import("./qoderCheckin.js"),
     import("./xiaohuanxiongCheckin.js"),
     import("./loomyCheckin.js"),
-    import("./zcodeCampaignClaim.js"),
   ]);
 
   const [settings, connections] = await Promise.all([
@@ -577,7 +547,6 @@ export async function getCheckinStatusSnapshot(nowMs = Date.now()) {
     xiaohuanxiong: xhxMod.isEligibleXiaohuanxiongConnection,
     loomy: loomyMod.isEligibleLoomyConnection,
     "codebuddy-cn-compensation": codebuddyMod.isEligibleCbcnConnection,
-    "zcode-cn-campaign": zcodeCampaignMod.isEligibleZcodeCampaignConnection,
   };
 
   return buildCheckinStatusSnapshot({ settings, connections, eligiblePredicates, nowMs });

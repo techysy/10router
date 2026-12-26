@@ -105,12 +105,6 @@ const DEFAULT_SETTINGS = {
   codeBuddyDailyDone: {},
   // Daily-done memo for compensation pass: { [connectionId]: "YYYY-MM-DD" }
   codeBuddyCompensationDone: {},
-  // Experimental: auto campaign-reward claim for ZCode CN accounts (no-CAPTCHA
-  // direct path only; captcha-gated claims are marked need_captcha for manual
-  // completion in the official ZCode client or CreditDaddy).
-  zcodeCampaignClaim: false,
-  // Daily-done memo for ZCode CN campaign pass: { [connectionId]: "YYYY-MM-DD" }
-  zcodeCampaignDone: {},
   // Experimental: auto daily check-in for CodeBuddy International accounts
   // (codebuddy.ai / workbuddy.ai). Independent from the CN toggle — the two
   // sides run separate campaigns on separate credit pools.
