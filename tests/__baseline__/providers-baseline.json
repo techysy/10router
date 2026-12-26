@@ -1680,5 +1680,11 @@
     "validateUrl": "https://api.hopscotchlabs.ai/v1/models",
     "thinkingFormat": "openai",
     "format": "openai"
+  },
+  "martllm": {
+    "baseUrl": "https://api.martllm.com/v1/chat/completions",
+    "validateUrl": "https://api.martllm.com/v1/balance",
+    "thinkingFormat": "openai",
+    "format": "openai"
   }
 }

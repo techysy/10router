@@ -462,6 +462,7 @@ export async function POST(request) {
         case "siliconflow-cn":
         case "atlascloud":
         case "hopscotch":
+        case "martllm":
         case "hyperbolic":
         case "ollama":
         case "ollama-local":
