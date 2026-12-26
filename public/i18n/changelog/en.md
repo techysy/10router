@@ -2,39 +2,15 @@
 
 User-facing highlights per release. See [CHANGELOG.md](https://github.com/techysy/10router/blob/main/CHANGELOG.md) for the full developer log.
 
-## Unreleased (ships with next release)
+## v1.8.9 (2026-12-26)
 
 ### ⚠️ Changed
 
 - **Retired ZCode Start Plan proxies and campaign reward switch**: removed `zcode-cn`, `zcode-free`, their UI entry points, and the "ZCode campaign reward" toggle and background scheduler on the Experimental page; official paid GLM Coding Plan lines (`glm` / `glm-cn` API key and OAuth) remain completely intact. Any existing active `zcode-cn` / `zcode-free` rows in the database are safely deactivated on upgrade (without deleting rows, credentials, or usage history) so they cannot fall back to another upstream.
 
-### 🔧 Fixed
-
-- **Added standalone `Codiv`, `v1m`, and `THX` decision-model families**: grouped `openjev-*`, `laya-1.0`, `verdict-1.4`, `clm-v0.1`, `jevk5-0.3`, and `clef-flash-1.0` under `Codiv`; `rev-latest` and `v1m-decision-engine` under `v1m`; and `thx-01` under `THX`, reusing their existing provider logos with the `Decision` badge (leaving chat model `diffusiongemma-26b` unaffected).
-
-- **Added `Jev` and `Rerank` families, category badges, and fixed `Drex` card icon passthrough**: `jev-1.13-free` / `typesafe/jev-1.13` now group under `Jev`, and `rerank-v4.0-pro` / `jina-reranker-*` / `bge-reranker-*` now group under `Rerank`; Active Model Families (24h) and the by-model usage table now render dedicated `Decision` and `Rerank` badges (with matching fallback icons when no PNG logo exists), and `ActiveModelsDigestCard` now preserves `iconSrc` and `kind` on grouped entries so `Drex` loads `/providers/drex.png`.
-
-- **Grouped `Drex` as a standalone model family**: decision models such as `drex-v1.0`, `drex-v1.1`, `drex-v1.5`, `drex-latest`, `drex-max`, and `drex-v2.0` now appear under their own `Drex` family with the existing official Nace Drex logo across Active Model Families (24h), usage charts, and the by-model table instead of falling into "Other".
-
-- **Fixed `zcode-cn/glm-5.4` returning `405 [3012] Unsupported client`**: aligned the `zcode-cn` request fingerprint with ZCode `4.2.1` (`User-Agent: ZCode/4.2.1` plus an idempotent official two-block system prompt prefix while preserving caller-supplied `system` blocks after it) so `GLM-5.4` passes the upstream `zcode-plan` gate.
-
 ### ✨ New
 
 - **Jina ecosystem unified gateway MVP (#243)**: added end-to-end Jina support across Reader (`r.jina.ai` via `POST /v1/web/fetch` with JSON envelope parsing, allowlisted `provider_options`, and opt-in budget-capped `jina-ocr-v1`), Search (`s.jina.ai` via `POST /v1/search` with usage recording), Rerank (`jina-reranker-v3` and multimodal `jina-reranker-m0`), and Decision (`jina-decision-v1`); `jina-reader` now reuses the `jina-ai` API key via `credentialFallback` with a lightweight embeddings probe, provider icon mapping, and localized 10M starter-token quota notice.
-
-- **ZCode CN campaign auto-claim & pending package display (#240)**: added a standalone "ZCode CN auto campaign claim" switch on the Experimental page that discovers active campaigns and attempts no-CAPTCHA direct claims (marking `need_captcha` when verification is required); Quota Tracker now shows pending-activation campaign packages alongside their arrival time (e.g. `ZCODE WEEKEND BUILD · 23:00`).
-
-### 🔄 Improved
-
-- **Simplified campaign reward switches & unified "ZCode campaign reward"**: standalone campaign cards under Standalone switches (CodeBuddy CN compensation, ZCode campaign reward) now use a minimalist layout — removing progress bars, daily-style stats, redundant Auto ON/OFF badges, and expandable account lists (no misleading "Already done" status) — keeping only the toggle, description, and manual Claim button with a dismissible transient result notice; renamed the switch to "ZCode campaign reward" (without "CN") and automatically included international `glm` connections that carry a `zcodeJwtToken` alongside `zcode-cn` (excluding `zcode-free` and plain API-key `glm` connections).
-
-- **Moved campaign rewards out of the daily check-in grid into Standalone switches**: CodeBuddy CN compensation and ZCode CN campaign rewards no longer duplicate as truncated cards inside the top 4-column grid; each standalone switch now embeds its live progress bar, status summary, manual Claim button, and collapsed-by-default account details.
-- **Completed missing i18n strings for Combos & Diagnose modal**: localized the Diagnose Combo modal, combo form validation/hints, and media combo detail labels in both zh-CN and zh-TW.
-- **Redesigned the Check-in Status Dashboard layout and density**: consolidated the sparse 6-tile KPI row into 4 high-density overview tiles (accounts tracked, completed today with segmented progress bar, credits today with top source, and attention/issues); merged the fragmented 3-group grid into a unified responsive 4-column card grid (with category filter tabs for All types / Daily sign-in / Auto grant plus hidden empty count) to eliminate orphan holes; added real provider logos, segmented progress bars, and aligned key-value metric rows on every card while giving healthy cards a clean neutral surface so errors and pending items stand out immediately.
-
-## v1.8.9 (2026-12-25)
-
-### ✨ New
 
 - **Combo pipeline overhaul & diagnostic preview**: combos now switch to the next healthy member on `406 / 413 / 415 / 422` and explicit incompatibility/overflow errors without cooling healthy accounts; provider-level disabled models now filter consistently across combos and Router candidates (including alias normalization); fixed nested combos dropping the `router` strategy, added cycle/depth guards, and switched strategy saves to atomic per-combo patches with rename/delete cleanup; added Hermes identity neutralization for AutoClaw 2.x; combo cards now surface disabled members and include a Diagnose modal (with optional Router dry-run).
 
@@ -54,6 +30,10 @@ User-facing highlights per release. See [CHANGELOG.md](https://github.com/techys
 
 ### 🔄 Improved
 
+- **Moved campaign rewards into Standalone switches with a minimalist layout**: standalone campaign switches (such as CodeBuddy CN compensation) no longer duplicate inside the top 4-column check-in grid, keeping only the toggle, description, and manual Claim button with a dismissible transient result notice.
+- **Completed missing i18n strings for Combos & Diagnose modal**: localized the Diagnose Combo modal, combo form validation/hints, and media combo detail labels in both zh-CN and zh-TW.
+- **Redesigned the Check-in Status Dashboard layout and density**: consolidated the sparse 6-tile KPI row into 4 high-density overview tiles (accounts tracked, completed today with segmented progress bar, credits today with top source, and attention/issues); merged the fragmented 3-group grid into a unified responsive 4-column card grid (with category filter tabs for All types / Daily sign-in / Auto grant plus hidden empty count) to eliminate orphan holes; added real provider logos, segmented progress bars, and aligned key-value metric rows on every card while giving healthy cards a clean neutral surface so errors and pending items stand out immediately.
+
 - **Sorted check-in tiles with enabled healthy items first and disabled items last**: within each group, auto-on healthy tiles now appear first, followed by auto-on pending/attention tiles, and auto-off tiles move to the end; added `self-start` alongside `items-start` so expanding one tile never stretches sibling cards in the same row.
 
 - **Aligned the merged check-in card with 10Router's native UI language**: replaced cool off-palette colors (`emerald`/`sky`/`rose`/`slate`/`orange`) and rainbow KPI borders with 10Router's warm coral primary and semantic `green`/`blue`/`amber`/`red` surface tokens; switched header actions to the shared `Button` component; replaced custom pill switches on the 11 daily tiles with the standard `Toggle` (`size="sm"`) and `border-primary/40 bg-primary/5` active highlight; and aligned nested tile radii to `14px` (`--radius-pill`) so the card matches "Standalone switches" and "Security" below.
@@ -64,13 +44,19 @@ User-facing highlights per release. See [CHANGELOG.md](https://github.com/techys
 
 - **CodeBuddy Intl `Kimi-K3.2-Flash` 3-day free promo window**: kept the `0.10x` base multiplier on `codebuddy-intl` and added the `Dec 23–Dec 26` limited-free window (auto-reverts afterwards); CN stays at `0.10x`.
 
-- **Annotated `GLM-5.4` ZCODE Weekend Build promo window**: `zcode-cn` and `zcode-free` (Start Plan) already included `glm-5.4` (not at `models[0]`); added `promoFreeUntil` / `promoFreeNote` metadata for the 100M-token promo (active 2026-12-25 23:00 to 2026-12-28 09:00 UTC+8, without a fake permanent `0x` multiplier; not yet live-verified before activation).
-
 - **Manually disabled connections now keep running daily check-ins and credit claims**: all 11 daily check-in / credit-claim automations on the Experimental page (MiniMax Code, Trae CN, AutoClaw intl/CN, Lingxi, QuWork, LobsterAI, CodeBuddy CN incl. compensation, CodeBuddy Intl, Meoo, Qoder intl/CN, and SenseTime Raccoon / Xiaohuanxiong) now include manually disabled connections (`isActive = false`), so pausing a connection from inference traffic no longer forfeits its daily credits. Disabled connections still never receive inference traffic, and token refresh or check-in writebacks never re-enable them; existing needs-reauth cooldowns, daily deduplication, retry backoff, and CAPTCHA/slider markers remain intact.
 
 - **Updated CLI proxy fingerprints**: Claude Code cloaking now reuses the shared `CLAUDE_CLI_VERSION` instead of hardcoded `2.1.92` (floor bumped to `2.1.353`); OpenCode default UA bumped to `opencode/1.19.6`; legacy `0.26.7` Copilot headers in OAuth/usage/models paths aligned to `0.38.0` / `vscode/1.110.0`; Antigravity IDE fingerprint bumped to `2.42.0`, and CodeBuddy (global/CN) bumped to `2.191.3`.
 
 ### 🐛 Fixes
+
+- **Added standalone `Codiv`, `v1m`, and `THX` decision-model families**: grouped `openjev-*`, `laya-1.0`, `verdict-1.4`, `clm-v0.1`, `jevk5-0.3`, and `clef-flash-1.0` under `Codiv`; `rev-latest` and `v1m-decision-engine` under `v1m`; and `thx-01` under `THX`, reusing their existing provider logos with the `Decision` badge (leaving chat model `diffusiongemma-26b` unaffected).
+
+- **Added `Jev` and `Rerank` families, category badges, and fixed `Drex` card icon passthrough**: `jev-1.13-free` / `typesafe/jev-1.13` now group under `Jev`, and `rerank-v4.0-pro` / `jina-reranker-*` / `bge-reranker-*` now group under `Rerank`; Active Model Families (24h) and the by-model usage table now render dedicated `Decision` and `Rerank` badges (with matching fallback icons when no PNG logo exists), and `ActiveModelsDigestCard` now preserves `iconSrc` and `kind` on grouped entries so `Drex` loads `/providers/drex.png`.
+
+- **Grouped `Drex` as a standalone model family**: decision models such as `drex-v1.0`, `drex-v1.1`, `drex-v1.5`, `drex-latest`, `drex-max`, and `drex-v2.0` now appear under their own `Drex` family with the existing official Nace Drex logo across Active Model Families (24h), usage charts, and the by-model table instead of falling into "Other".
+
+- **Aligned Qoder/Xiaohuanxiong check-in classification and added Loomy 2.0 check-in (#241)**: fixed Qoder and Xiaohuanxiong check-in status classification, updated Loomy usage parsing, and wired Loomy 2.0 daily check-in.
 
 - **Synced Xiaohuanxiong daily check-in fixes and eliminated spurious slider prompts**: moved qualification checks to `office/v3/setting_info` (with `org/user/office/v1/setting_info` fallback for org accounts; HTML 404 no longer triggers false session-expired errors); preflight `setting_info` before `prepare`/`claim` so claims made on the official site are recognized immediately; corrected `1000204` to `already` (instead of triggering another slider prompt) and aligned `1000202` (`captcha_unavailable`), `1000203`/`1000207` (`expired`), and `1000205` (`processing`); stopped memoizing `need_captcha` / `captcha_unavailable` into `xiaohuanxiongDailyDone`; synced upstream claim state on usage refresh and manual claims; and showed a green check icon for `already` on the connection card.
 

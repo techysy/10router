@@ -2,7 +2,7 @@
 
 > 面向用户的精简更新见 [`public/i18n/changelog/`](https://github.com/techysy/10router/tree/main/public/i18n/changelog)（`en.md` / `zh-CN.md` / `zh-TW.md`，仪表盘「Change Log」按界面语言加载对应文件）。本文件为完整开发日志，按版本从上往下排列。
 
-## Unreleased（随下一版本发布）
+## v1.8.9（2026-12-26）
 
 - **彻底下架 ZCode Start Plan 代理（`zcode-cn` / `zcode-free`）与 ZCode 活动奖励开关（2026-12-26）**：
   - **移除代理与 UI 入口**：删除 `zcode-cn` / `zcode-free` 注册表条目、`usage/zcode-cn.js`、`shared/zcode/systemPrefix.js`、`oauth/providers/zcode-cn.js`、`public/providers/zcode-free.png`、`errorConfig` 三条规则、`providerCategories`、`providerIcon` 别名、`DefaultExecutor` / `BaseExecutor` / `auth.js` / `NoAuthProxyCard.js` 中对 `zcode-cn` 与 `zcode-free` 的分支，以及 `OAuthModal.js` 与 OAuth 路由中的 `zcode-cn` 项（保留 `minimax-free` / `trae-free` 共用的 `zcodeGatewayHost` / `zcodeGatewayPort` 设置键）。
@@ -24,26 +24,17 @@
 
 - **将 `Drex` 归为独立决策模型家族（2026-12-25）**：此前 `drex-v1.0` / `drex-v1.1` / `drex-v1.5` / `drex-latest` / `drex-max` / `drex-v2.0` 等 System One 决策模型在仪表盘「活跃模型家族 (24h)」面板中因未登记 `FAMILY_META` 而落入「其他」分组。在 `src/shared/utils/modelFamily.js` 中为 `FAMILY_META` 与 `ACTIVE_MODEL_FAMILIES` 新增独立 `drex` 家族（`label: "Drex"`、`kind: "decision"`），并支持通过可选 `iconSrc` 直接复用仓库既有 `public/providers/drex.png`（不复制重复 `feige-*` 资产）；同步更新 `EndpointPageClient.js` 优先读取 `f.iconSrc`，并补充 `model-family-chart.test.js`（含磁盘图标存在性校验）与 `api-key-endpoint-digest-i18n.test.js` 用例。本次未改动 `Jev` 归类，也未新增卡片类型徽标。
 
-- **修复 `zcode-cn/glm-5.4` 返回 `HTTP 405 [3012] Unsupported client`（2026-12-25）**：经对照 ZCode `4.2.1` 官方客户端 `model-io` 记录与 NAS 二分实测，确认 `zcode.z.ai/api/v1/zcode-plan/anthropic/v1/messages` 对 `glm-5.4` 实施双重客户端硬校验（`User-Agent` 版本号需 `>= 4.1.0` 且 `system[0..1]` 需精确匹配新版 ZCode `4.2.1` 双段通用提示词前缀，缺其一均回 `405 [3012]`，旧版 `<= 4.0.99` 回 `200` 空信封软拒）。新增 `open-sse/shared/zcode/systemPrefix.js`，将 `zcode-cn` 的 `User-Agent` 升至 `ZCode/4.2.1`（仍不发 `X-ZCode-App-Version`），并在 `DefaultExecutor.transformRequest` 中仅对 `zcode-cn` 幂等前置双段 `system` 前缀（保留调用方原 `system` 在其后）；同步更新 `providers-baseline.json`、`golden-url-header` 快照与单测。NAS 实测 `glm-5.4` 流式/非流式均返回 `200` 正常出字，`glm-5.3-flash` 正常通过校验。
+- **对齐 CreditDaddy 修复 Qoder/小浣熊分类并接入 Loomy 2.0 签到（#241，2026-12-25）**：修复 `qoderCheckin.js` 与小浣熊签到状态分类口径；更新 `open-sse/services/usage/loomy.js` 并新增 `src/sse/services/loomyCheckin.js` 接入 Loomy 2.0 每日签到与用量解析（原同 PR 合入的 ZCode 活动奖励部分已随 `d2cc78e6d` 彻底下架）。
 
-- **活动奖励开关精简为极简模式，并统一「ZCode 活动奖励」口径（2026-12-25）**：
-  - **独立活动开关极简模式（`ExperimentalClient.js`）**：移除 `StandaloneCampaignPanel` 中的进度条、`3 / 5` / `失败 2` / `最近执行` 统计条、冗余只读 `自动开` / `自动关` 徽章以及折叠账号明细列表（含误导性 `今日已签` 徽章），仅保留图标、标题、`活动奖励` 微徽章、一行说明、手动「领取」按钮（走 `/api/checkin/run`，带 loading 防连点与 6 秒自动消散/可关闭的一次性结果提示）及原生 `Toggle` 开关，全程维持暖色 UI 语言；`/api/checkin/status` 接口字段保持完全兼容。
-  - **统一「ZCode 活动奖励」不区分 CN，覆盖国际线 `glm`**：将实验性页文案、词典（`zh-CN.json` / `zh-TW.json`）与 `CHECKIN_ITEMS` 标签由 `ZCode CN 活动奖励` 统一改为 `ZCode 活动奖励`（`ZCode campaign reward`，保留底层 `zcode-cn` / `glm` provider ID 与 `zcodeCampaignClaim` / `zcode-cn-campaign` 键名兼容）。`zcodeCampaignClaim.js` 新增 `resolveZcodeCampaignToken` 同步纳入带有效 `providerSpecificData.zcodeJwtToken` 的国际线 `glm` 连接（显式使用 `zcodeJwtToken` 而非 coding-plan API key `accessToken` 请求共享的 `zcode.z.ai` 域名，继续排除无 token 的 `glm`、`zcode-free` 与 `external` 连接）；`checkinStatus.js` 的 `coolingExtra` 同步过滤普通无 `zcodeJwtToken` 的 `glm` 连接。
-
-- **合并 PR #240（ZCode 活动奖励开关 + 待生效套餐展示）、收敛活动奖励至「独立开关」并补齐 i18n（2026-12-25）**：
-  - **ZCode CN 活动奖励免验证码直领与待生效套餐展示（PR #240）**：新增 `zcodeCampaign.js` / `zcodeCampaignClaim.js`（`event/report` → `billing/preview` + `marketing/touch` 发现 → 先无验证码 `billing/claim`，`1003` 记已领、`1005` 暂休、`3007/3001` 标 `need_captcha` 并退避提醒去官方 ZCode 客户端或 CreditDaddy 手动完成，排除 `zcode-free`）；`zcode-cn.js` 保留并展示未来生效的待生效活动权益（如 `ZCODE WEEKEND BUILD · 23:00 到账`），`QuotaTable.js` 新增待生效套餐徽标与到账时间显示。
-  - **活动奖励移出签到网格，统一收敛至下方「独立开关」**：`CheckinStatusCard.js` 彻底移出 `slice === "standalone"` 卡片及「活动奖励」分类筛选按钮（消除重复卡、截断标题与只读「自动关」徽章），顶部 KPI 统计口径维持每日 11 项不变；`ExperimentalClient.js` 在「独立开关」区内嵌 `StandaloneCampaignPanel`，将 `codeBuddyCompensation` 与 `zcodeCampaignClaim`（含未来同类 `standalone` 项）的开关与实时进度条、状态摘要、最近执行时间、单次手动「领取」按钮（走 `/api/checkin/run`）及默认收起的账号明细（含 ZCode 待生效套餐名与 `need_captcha` 验证提示）合并一处，并复用 `CheckinStatusCard` 共享暖色组件。
-  - **补齐 PR #238 / PR #240 遗漏的 i18n 词条**：为 `combos/page.js`（`Diagnose Combo` 诊断弹窗全部标题/按钮/标签/策略与过滤原因）、`ComboFormModal.js` 与 `media-providers/combo/[id]/page.js` 补全 `translate()` 接线，并在 `public/i18n/literals/zh-CN.json`（+36 条）与 `zh-TW.json`（+57 条）齐平纯 CRLF 词条。
+- **活动奖励开关收敛至下方「独立开关」并精简为极简模式（2026-12-25）**：
+  - `CheckinStatusCard.js` 移除 `slice === "standalone"` 卡片及「活动奖励」筛选按钮，顶部 KPI 统计口径维持每日签到项不变；`ExperimentalClient.js` 的 `StandaloneCampaignPanel` 将 `codeBuddyCompensation` 等独立活动开关改为极简模式（仅保留图标、标题、`活动奖励` 微徽章、一行说明、手动「领取」按钮与一次性结果提示及原生 `Toggle` 开关）。
+  - 补齐 `combos/page.js`（`Diagnose Combo` 诊断弹窗）、`ComboFormModal.js` 与 `media-providers/combo/[id]/page.js` 的 `zh-CN` / `zh-TW` i18n 词条。
 
 - **重构实验性页「今日签到状态 / 每日签到」仪表盘布局与信息密度（2026-12-25）**：借鉴紧凑 4 列总览结构并严格保持 10Router 原生暖色 UI 语言（不混入冷色蓝灰）：
   - **4 格高密度 KPI 总览条**：由原 6 格（含多项零值）收敛为「纳入账号（含已禁用与启用渠道数）/ 今日完成（完成/总数 + 分段进度条 + 待签/失败）/ 今日积分（主要来源或完成率）/ 待处理与异常（正常态徽章 + 分项汇总 + 最近执行时间）」。
   - **统一响应式 4 列网格（消除残缺空行）**：取消拆碎三组的 `3+3+1 / 2+空 / 1+空+空` 留洞布局，合并至温润底盘（`bg-bg`）上的统一 4 列网格（`@min-[960px]:grid-cols-4`），保留「自动开正常优先 → 待处理/异常 → 自动关滞后」排序与 `items-start` / `self-start` 防拉伸；在筛选栏增加分类切换（`全部分类 / 每日签到 / 自动发放`）及隐藏空项计数，并保留 `aria-pressed`。
   - **高辨识度卡片层级**：每张卡片头部复用 `ProviderIcon` 渲染真实供应商 Logo（无图回退首字母色块）+ 账号数与非默认类型微徽章（`自动发放`）+ 原生 `Toggle`；内置绿/琥珀/红分段进度条与对齐的「今日积分 / 状态 / 最近执行」键值行；底栏收敛为「补签」与「明细 / 收起」操作（默认全部收起 `expanded[item.key] === true`）。正常卡回到干净 `bg-surface` 卡片面，仅异常/待处理/关闭态通过柔和边框与语义色区分，不再全卡刷淡粉橙。
   - **词典与单测**：补齐 `zh-CN.json` / `zh-TW.json` 新词条，更新 `ui-capsule-visual-language.test.js`（4 列容器查询）并在 `checkin-status-dashboard.test.js` 新增结构密度契约测试。
-
-## v1.8.9（2026-12-25）
-
-- **ZCode 补记 `GLM-5.4` 周末活动元数据（2026-12-25）**：`zcode-cn` 与 `zcode-free` 已预置 `glm-5.4`（均不在 `models[0]` ping 位，能力走 canonical `glm-5.4` 1M/131072 全模态行），现按 `ZCODE WEEKEND BUILD` 截图补充 `promoFreeUntil: "2026-12-28T09:00:00+08:00"` 与 `promoFreeNote`（1亿 Tokens，2026-12-25 23:00 生效至 2026-12-28 09:00，Start Plan 可用）；因 ZCode 为逐包 token 池渠道（无积分倍率体系），不设置虚假 `rateMultiplier: 0`。⚠️ 登记时尚未到 23:00 生效时间，未现网复核实际出字。
 
 - **组合（Combo）全链路修复与 P0/P1/P2 重构（2026-12-25）**：
   - **P0 止血**：`checkFallbackError` 新增 `MEMBER_INCOMPATIBLE_4XX`（`406/413/415/422`）与 `MEMBER_INCOMPATIBLE_RE` 窄口径成员不兼容/超限识别，在保持账号层 `shouldFallback: false, cooldownMs: 0`（不误锁健康号）的前提下输出 `switchMember: true` 与 `comboAction` 枚举，解决 `router` 选中 `autoclaw-cn/zai_auto` 报 406 后整轮中止问题；`combo.js` 修复传 alias 而非 canonical providerId 导致 `rule.provider` 规则失配的隐患；`filterDisabledComboModels` 与 `getComboModels` 联动过滤供应商级全局 `disabledModels`（含 alias 归一）；`AUTOCLAW_FOREIGN_IDENTITY_PHRASES` 增补 `"you are hermes agent"`；`router.js` 支持 Responses API `input` 与 Gemini `contents` 并透传 `requiredCapabilities`；`comboRouter.js` 补齐静默 `return null` 告警、并行解析能力卡并在内部二次防呆过滤禁用候选。

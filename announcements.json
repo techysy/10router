@@ -7,8 +7,17 @@
     "link": "可选，显示「了解更多」按钮",
     "note": "id 唯一且不变更（未读红点与已读标记依赖它）；本文件推送到 main 即生效，无需发版；条数纪律：公告只放「持续生效/仍需用户行动」的内容，功能发布类随版本进更新日志，不留长挂；展示门禁：弹窗只渲染最新 10 条（AnnouncementsModal MAX_DISPLAY_ITEMS，超出自动收起），正文一两句话讲完，细节走链接或更新日志"
   },
-  "updatedAt": "2026-12-23",
+  "updatedAt": "2026-12-26",
   "items": [
+    {
+      "id": "2026-12-26-zcode-delisted-notice",
+      "date": "2026-12-26",
+      "level": "warning",
+      "title": "ZCode Start Plan 代理与活动奖励已下架（GLM 付费线不受影响）",
+      "body": "zcode-cn、zcode-free 代理及 ZCode 活动奖励开关随 v1.8.9 下架（1.8.9-test.23 起生效），官方付费 GLM Coding Plan（glm / glm-cn）完整保留。已有活跃 ZCode 连接升级后会自动停用（保留历史记录与凭据不删除）。",
+      "titleEn": "ZCode Start Plan proxies & campaign switch retired (paid GLM unaffected)",
+      "bodyEn": "zcode-cn, zcode-free, and the ZCode campaign reward switch are retired starting with v1.8.9 (1.8.9-test.23+); official paid GLM Coding Plan lines (glm / glm-cn) remain intact. Existing active ZCode connections are automatically deactivated on upgrade without deleting history or credentials."
+    },
     {
       "id": "2026-12-16-xiaohuanxiong-risk-notice",
       "date": "2026-12-16",
