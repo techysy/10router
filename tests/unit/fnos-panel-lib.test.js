@@ -405,3 +405,102 @@ describe("下载进度解析、aria2c 看门狗与代理提示", () => {
     expect(src).toContain("usingProxy");
   });
 });
+
+describe("restartHealthDecision（防异步重启误回滚竞态）", () => {
+  it("停止/启动窗口期不健康 → 继续 wait", () => {
+    expect(lib.restartHealthDecision({
+      healthy: false,
+      currentVersion: null,
+      expectedVersion: "1.8.9",
+      oldVersion: "1.8.9-test.23",
+      currentPid: null,
+      oldPid: 1507614,
+    })).toBe("wait");
+  });
+
+  it("旧进程尚未停完返回 200（版本仍为旧版）→ 继续 wait 而非误回滚", () => {
+    expect(lib.restartHealthDecision({
+      healthy: true,
+      currentVersion: "1.8.9-test.23",
+      expectedVersion: "1.8.9",
+      oldVersion: "1.8.9-test.23",
+      currentPid: 1507614,
+      oldPid: 1507614,
+    })).toBe("wait");
+    // /api/version 暂不可用时也继续等
+    expect(lib.restartHealthDecision({
+      healthy: true,
+      currentVersion: null,
+      expectedVersion: "1.8.9",
+      oldVersion: "1.8.9-test.23",
+      currentPid: 1588999,
+      oldPid: 1507614,
+    })).toBe("wait");
+  });
+
+  it("目标新版本健康上线 → ready", () => {
+    expect(lib.restartHealthDecision({
+      healthy: true,
+      currentVersion: "1.8.9",
+      expectedVersion: "1.8.9",
+      oldVersion: "1.8.9-test.23",
+      currentPid: 1588999,
+      oldPid: 1507614,
+    })).toBe("ready");
+    // 版本已切到新版时，即便 pid 文件尚未刷新也认可
+    expect(lib.restartHealthDecision({
+      healthy: true,
+      currentVersion: "1.8.9",
+      expectedVersion: "1.8.9",
+      oldVersion: "1.8.9-test.23",
+      currentPid: null,
+      oldPid: 1507614,
+    })).toBe("ready");
+  });
+
+  it("同版本重装必须等待 PID 变化后才 ready", () => {
+    expect(lib.restartHealthDecision({
+      healthy: true,
+      currentVersion: "1.8.9",
+      expectedVersion: "1.8.9",
+      oldVersion: "1.8.9",
+      currentPid: 100,
+      oldPid: 100,
+    })).toBe("wait");
+    expect(lib.restartHealthDecision({
+      healthy: true,
+      currentVersion: "1.8.9",
+      expectedVersion: "1.8.9",
+      oldVersion: "1.8.9",
+      currentPid: 200,
+      oldPid: 100,
+    })).toBe("ready");
+  });
+
+  it("未指定目标版本时按 PID 变化判定", () => {
+    expect(lib.restartHealthDecision({
+      healthy: true,
+      currentVersion: null,
+      expectedVersion: null,
+      oldVersion: null,
+      currentPid: 100,
+      oldPid: 100,
+    })).toBe("wait");
+    expect(lib.restartHealthDecision({
+      healthy: true,
+      currentVersion: null,
+      expectedVersion: null,
+      oldVersion: null,
+      currentPid: 200,
+      oldPid: 100,
+    })).toBe("ready");
+  });
+
+  it("dashboard.js 契约：performUpdate 与 installFromArchive 均带 expectedVersion/oldPid 等待重启，rollback 等待重启命令落稳", () => {
+    const src = fs.readFileSync(path.join(__dirname, "../../fnos-packaging/cmd/dashboard.js"), "utf8");
+    expect(src).toContain("lib.restartHealthDecision(");
+    expect(src).toContain("healthWait({ expectedVersion: target, oldVersion: local, oldPid })");
+    expect(src).toContain("healthWait({ expectedVersion: payloadVersion, oldVersion: local, oldPid })");
+    expect(src).toContain("if (activeRestartRunning)");
+  });
+});

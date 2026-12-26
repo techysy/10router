@@ -553,6 +553,9 @@ async function lifecycleAuthorized() {
   return ok;
 }
 
+let activeRestartDone = Promise.resolve();
+let activeRestartRunning = false;
+
 function restartMainDetached() {
   const log = fs.openSync(path.join(DATA_DIR, "panel.log"), "a");
   const script =
@@ -560,6 +563,12 @@ function restartMainDetached() {
     'if sudo -n "$AC" stop 10router && sudo -n "$AC" start 10router; then echo "appcenter lifecycle ok"; ' +
     'else echo "appcenter not authorized, fallback to cmd/main restart"; bash "$1" restart; fi';
   const child = spawn("bash", ["-c", script, "10r-restart", MAIN_CMD], { detached: true, stdio: ["ignore", log, log] });
+  activeRestartRunning = true;
+  activeRestartDone = new Promise((resolve) => {
+    const done = () => { activeRestartRunning = false; resolve(); };
+    child.once("close", done);
+    child.once("error", done);
+  });
   child.unref();
   plog("ops", "main restart triggered (detached)", { key: "plogRestart" });
   // 授权态在重启动作后失效——下次重新探测（sudoers 可能刚被管理员改过）
@@ -773,6 +782,13 @@ async function swapServerDir(payload, expectedVersion) {
 
 async function rollback(backupDir) {
   if (!backupDir || !fs.existsSync(backupDir)) return;
+  if (activeRestartRunning) {
+    plog("update", "rollback: waiting for in-flight restart command to settle");
+    await Promise.race([
+      activeRestartDone,
+      new Promise((r) => setTimeout(r, 15000)),
+    ]);
+  }
   plog("update", `rollback: restoring ${backupDir}`, { key: "plogRollback", args: [backupDir] });
   try {
     await runMainCmd("stop");
@@ -787,13 +803,39 @@ async function rollback(backupDir) {
   }
 }
 
-async function healthWait() {
+async function healthWait({ expectedVersion = null, oldVersion = null, oldPid = null } = {}) {
   const deadline = Date.now() + HEALTH_TIMEOUT_MS;
+  let lastHealthy = false;
+  let lastVersionInfo = null;
+  let lastPid = null;
+  let loggedOldStillUp = false;
   while (Date.now() < deadline) {
     await new Promise((r) => setTimeout(r, HEALTH_POLL_MS));
-    if (await mainHealth(1500)) return true;
+    lastHealthy = await mainHealth(1500);
+    if (!lastHealthy) {
+      lastVersionInfo = null;
+      lastPid = null;
+      continue;
+    }
+    lastVersionInfo = await mainVersion();
+    lastPid = mainPid();
+    const decision = lib.restartHealthDecision({
+      healthy: lastHealthy,
+      currentVersion: lastVersionInfo?.currentVersion ?? null,
+      expectedVersion,
+      oldVersion,
+      currentPid: lastPid,
+      oldPid,
+    });
+    if (decision === "ready") {
+      return { ok: true, healthy: true, versionInfo: lastVersionInfo, pid: lastPid };
+    }
+    if (!loggedOldStillUp) {
+      loggedOldStillUp = true;
+      plog("update", `health-check waiting for new build (currentVersion=${lastVersionInfo?.currentVersion ?? "n/a"}, pid=${lastPid ?? "n/a"}, expected=${expectedVersion ?? "any"}, oldPid=${oldPid ?? "n/a"})`);
+    }
   }
-  return false;
+  return { ok: false, healthy: lastHealthy, versionInfo: lastVersionInfo, pid: lastPid };
 }
 
 async function performUpdate({ trigger }) {
@@ -869,14 +911,13 @@ async function performUpdate({ trigger }) {
     fs.rmSync(extractDir, { recursive: true, force: true });
 
     setStage("restarting", { key: "restarting" });
+    const oldPid = mainPid();
     restartMainDetached();
 
     setStage("health-check", { key: "healthCheck" });
-    const healthy = await healthWait();
-    const versionInfo = healthy ? await mainVersion() : null;
-    const landed = versionInfo && versionInfo.currentVersion === target;
-    if (!healthy || !landed) {
-      throw new Error(`health check failed after update (healthy=${healthy}, currentVersion=${versionInfo?.currentVersion ?? "n/a"}, expected ${target})`);
+    const waitRes = await healthWait({ expectedVersion: target, oldVersion: local, oldPid });
+    if (!waitRes.ok) {
+      throw new Error(`health check failed after update (healthy=${waitRes.healthy}, currentVersion=${waitRes.versionInfo?.currentVersion ?? "n/a"}, expected ${target})`);
     }
 
     setStage("done", { key: "updatedTo", args: [local || "?", target] });
@@ -1319,14 +1360,14 @@ async function installFromArchive(archivePath, trigger) {
     backupDir = await swapServerDir(payload, null);
     fs.rmSync(extractDir, { recursive: true, force: true });
     setStage("restarting", { key: "restarting" });
+    const oldPid = mainPid();
     restartMainDetached();
     setStage("health-check", { key: "healthCheck" });
-    const healthy = await healthWait();
+    const waitRes = await healthWait({ expectedVersion: payloadVersion, oldVersion: local, oldPid });
     // 与 performUpdate 同一核验：健康之外还要确认「跑起来的版本 = 产物版本」，
     // 否则升级后残留旧进程（构建不一致）也会被误判成功。
-    const versionInfo = healthy ? await mainVersion() : null;
-    if (!healthy || versionInfo?.currentVersion !== payloadVersion) {
-      throw new Error(`version verify failed after install (healthy=${healthy}, currentVersion=${versionInfo?.currentVersion ?? "n/a"}, expected ${payloadVersion})`);
+    if (!waitRes.ok) {
+      throw new Error(`version verify failed after install (healthy=${waitRes.healthy}, currentVersion=${waitRes.versionInfo?.currentVersion ?? "n/a"}, expected ${payloadVersion})`);
     }
     setStage("done", { key: "installedTo", args: [payloadVersion] });
     finishUpdate(true, { key: "installedTo", args: [local || "?", payloadVersion] });

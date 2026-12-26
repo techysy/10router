@@ -177,6 +177,23 @@ function nextScheduleRunMs(sched, nowMs) {
   return null;
 }
 
+// 重启后健康检查判定（防异步重启竞态误回滚）：
+// restartMainDetached() 会先触发 appcenter-cli stop 再 start，stop 期间旧进程仍
+// 会对 /api/health 返回 200。仅在健康且目标版本已上线（同版重装则要求 PID 已变）
+// 时才返回 "ready"，否则返回 "wait" 继续轮询直到超时。
+function restartHealthDecision({ healthy, currentVersion, expectedVersion, oldVersion, currentPid, oldPid }) {
+  if (!healthy) return "wait";
+  if (expectedVersion) {
+    if (currentVersion !== expectedVersion) return "wait";
+    if (oldVersion && oldVersion === expectedVersion && oldPid != null && (currentPid == null || currentPid === oldPid)) {
+      return "wait";
+    }
+    return "ready";
+  }
+  if (oldPid != null && (currentPid == null || currentPid === oldPid)) return "wait";
+  return "ready";
+}
+
 // ── sudo -l 折行解析 ──
 // sudo -l 的长命令列表会折行，续行以反斜杠结尾且下一行行首带缩进；
 // 必须先合并延续行再逐行匹配，否则白名单对不齐。
@@ -448,4 +465,5 @@ module.exports = {
   npmLatestUrl,
   npmTarballUrl,
   drainDecision,
+  restartHealthDecision,
 };
