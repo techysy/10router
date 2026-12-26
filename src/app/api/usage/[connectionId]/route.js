@@ -6,6 +6,7 @@ import { getUsageForProvider } from "open-sse/services/usage.js";
 import { extractDailyGrantAndPermanent } from "open-sse/services/usage/balanceExtractor.js";
 import { extractEarliestPackageExpiry, extractDisplayPackageExpiry } from "open-sse/services/usage/expiryExtractor.js";
 import { extractConnectionBalance } from "open-sse/services/usage/balanceExtractor.js";
+import { extractAccountQuotaSignals } from "@/lib/optimizer/accountQuotaSignals.js";
 import { isUnrecoverableRefreshError } from "open-sse/services/tokenRefresh.js";
 import { markConnectionNeedsReauth, NEEDS_REAUTH_MESSAGE } from "@/sse/services/tokenRefresh.js";
 // releaseRateLimitFromUsage lives in auth.js, which pulls tokenRefresh.js; a
@@ -274,6 +275,14 @@ async function computeConnectionUsageUncached(connection, { force = false } = {}
       const displayInfo = extractDisplayPackageExpiry(usage);
       const parsedBalance = extractConnectionBalance(usage);
       const balancePatch = typeof parsedBalance === "number" ? { quotaBalance: parsedBalance } : {};
+      // 账号级额度聚合三字段，与 quotaCheckedAt 一起写入。
+      const quotaSignals = extractAccountQuotaSignals(usage);
+      // 三字段整体补丁，禁止部分落库。
+      const quotaSignalPatch = {
+        aggregateRemainingRatio: quotaSignals.aggregateRemainingRatio,
+        hasRecurringWindow: quotaSignals.hasRecurringWindow,
+        creditBalance: quotaSignals.creditBalance,
+      };
       const displayPatch = {
         displayPackageExpiry: displayInfo?.expiry || null,
         displayPackageName: displayInfo?.name || null,
@@ -294,6 +303,7 @@ async function computeConnectionUsageUncached(connection, { force = false } = {}
           longZone: expiryInfo.longZone || null,
           quotaWindowSource: expiryInfo.windowSource || null,
           quotaCheckedAt: new Date().toISOString(),
+          ...quotaSignalPatch,
           ...balancePatch,
         });
       } else if (usage && usage.quotas) {
@@ -313,6 +323,7 @@ async function computeConnectionUsageUncached(connection, { force = false } = {}
           longZone: null,
           quotaWindowSource: null,
           quotaCheckedAt: new Date().toISOString(),
+          ...quotaSignalPatch,
           ...balancePatch,
         });
       }

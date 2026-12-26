@@ -6,6 +6,7 @@ import {
   deleteProviderConnection,
 } from "@/models";
 import { proxyPoolUrlError } from "@/lib/network/outboundProxy.js";
+import { isRemovedProviderId } from "@/lib/removedProviders.js";
 
 function normalizeProxyConfig(body = {}) {
   const hasAnyProxyField =
@@ -78,6 +79,11 @@ function shouldMergeProviderSpecificData(existing, incoming, hasLegacyProxy, has
 function toSafeConnection(connection) {
   const psd = { ...(connection.providerSpecificData || {}) };
   delete psd.mimoPassToken;
+  // TeleAgent 已移除，但历史备份/未跑 017 的库里仍可能残留这三项秘密。
+  // 单条路由与列表路由保持同样的无条件字段剥离。
+  delete psd.portalToken;
+  delete psd.operToken;
+  delete psd.gatewayApiKey;
   const rawToken = typeof connection.accessToken === "string" ? connection.accessToken : "";
   const result = {
     ...connection,
@@ -103,6 +109,12 @@ export async function GET(request, { params }) {
     const connection = await getProviderConnectionById(id);
 
     if (!connection) {
+      return NextResponse.json({ error: "Connection not found" }, { status: 404 });
+    }
+
+    // 已移除供应商（teleagent/teleai）的残留行按“不存在”处理：列表里已隐藏，
+    // 单条也不该再回吐它携带的旧凭据。
+    if (isRemovedProviderId(connection.provider)) {
       return NextResponse.json({ error: "Connection not found" }, { status: 404 });
     }
 

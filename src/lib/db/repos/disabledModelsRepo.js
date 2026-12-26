@@ -1,5 +1,6 @@
 import { getAdapter } from "../driver.js";
 import { parseJson, stringifyJson } from "../helpers/jsonCol.js";
+import { getProviderNodes } from "./nodesRepo.js";
 
 const SCOPE = "disabledModels";
 
@@ -21,12 +22,11 @@ const SCOPE = "disabledModels";
 // instead of silently reporting "nothing disabled".
 // ───────────────────────────────────────────────────────────────────────────
 
-let keyGroups = null;
+let registryKeyGroups = null;
 
-// Shared with modelCapsRepo: the registry name walk (id/alias/uiAlias/aliases →
-// canonical) is provider metadata, not disabled-models-specific.
-export async function loadKeyGroups() {
-  if (keyGroups) return keyGroups;
+// 只缓存静态注册表；自定义节点会增删，每次读取时动态合并，避免缓存过期。
+async function loadRegistryKeyGroups() {
+  if (registryKeyGroups) return registryKeyGroups;
   const toCanonical = new Map();
   const byCanonical = new Map();
   try {
@@ -49,8 +49,47 @@ export async function loadKeyGroups() {
     // A registry hiccup must never break model toggles — fall back to plain keys.
     console.log("Disabled-model key map unavailable:", error?.message || error);
   }
-  keyGroups = { toCanonical, byCanonical };
-  return keyGroups;
+  registryKeyGroups = { toCanonical, byCanonical };
+  return registryKeyGroups;
+}
+
+// 自定义兼容节点：供应商管理按节点 ID 写入，模型目录暴露的是 prefix。
+// 两者必须视为同一供应商，否则可达性页禁用后供应商管理读不到（或反之）。
+async function loadNodeKeyGroups() {
+  const groups = new Map();
+  try {
+    const nodes = await getProviderNodes();
+    for (const node of nodes) {
+      const canonical = node?.id ? String(node.id).trim() : "";
+      if (!canonical) continue;
+      const names = new Set(
+        [canonical, node.prefix].map((value) => (typeof value === "string" ? value.trim() : "")).filter(Boolean)
+      );
+      groups.set(canonical, names);
+    }
+  } catch (error) {
+    // 节点表不可用时退回注册表口径，不能让禁用开关整体失败。
+    console.log("Disabled-model node map unavailable:", error?.message || error);
+  }
+  return groups;
+}
+
+// Shared with modelCapsRepo: the registry name walk (id/alias/uiAlias/aliases →
+// canonical) is provider metadata, not disabled-models-specific.
+export async function loadKeyGroups() {
+  const base = await loadRegistryKeyGroups();
+  const toCanonical = new Map(base.toCanonical);
+  const byCanonical = new Map([...base.byCanonical.entries()].map(([canonical, names]) => [canonical, new Set(names)]));
+  // 自定义节点优先：prefix 与节点 ID 归一为节点 ID（供应商管理的存储键）。
+  for (const [canonical, names] of await loadNodeKeyGroups()) {
+    const group = byCanonical.get(canonical) || new Set();
+    for (const name of names) {
+      toCanonical.set(name, canonical);
+      group.add(name);
+    }
+    byCanonical.set(canonical, group);
+  }
+  return { toCanonical, byCanonical };
 }
 
 /** The single name a provider's disabled-model row is stored under. */
