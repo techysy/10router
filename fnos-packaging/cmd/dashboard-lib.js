@@ -214,9 +214,11 @@ function parseSudoList(text) {
 // ── aria2c 参数 ──
 // 16 线程分段 + 断点续传；代理走 --all-proxy（aria2 自己完成 CONNECT+TLS，
 // 不存在 Node 侧的握手坑）。stderr 归并到 stdout 便于进度解析。
-function buildAria2Args({ url, out, proxy, threads = 16 }) {
-  const args = ["-c", `--split=${threads}`, `--max-connection-per-server=${threads}`, "-k1M", "--stderr=true", `-d`, out.dir, "-o", out.file, url];
+function buildAria2Args({ url, out, proxy, threads = 16, userAgent = "" }) {
+  const args = ["-c", `--split=${threads}`, `--max-connection-per-server=${threads}`, "-k1M", "--stderr=true"];
+  if (userAgent) args.push(`--user-agent=${userAgent}`);
   if (proxy) args.push(`--all-proxy=${proxy}`);
+  args.push("-d", out.dir, "-o", out.file, url);
   return args;
 }
 
@@ -257,7 +259,65 @@ function readPayloadVersion(payloadDir) {
   }
 }
 
-// ── npm 包 URL ──
+// ── GitHub Releases 更新源 ──
+// fnOS fpk 与服务端热替换包（10router-server.tar.gz）随 tag 直接挂在 GitHub
+// Release 上，完全独立于 npm 发布链路。
+function githubLatestReleaseUrl(repo) {
+  return `https://api.github.com/repos/${repo}/releases/latest`;
+}
+
+function isSafeHttpsUrl(urlStr) {
+  try {
+    return new URL(urlStr).protocol === "https:";
+  } catch {
+    return false;
+  }
+}
+
+function parseGithubReleaseInfo(data, { assetName = "10router-server.tar.gz", checksumName = "SHA256SUMS-server.txt" } = {}) {
+  if (!data || typeof data !== "object") return null;
+  if (data.draft === true || data.prerelease === true) return null;
+  const tagName = typeof data.tag_name === "string" ? data.tag_name.trim() : "";
+  const version = tagName.replace(/^v/i, "");
+  if (!version || !parseSemver(version)) return null;
+  const assets = Array.isArray(data.assets) ? data.assets : [];
+  const asset = assets.find((a) => a && a.name === assetName && isSafeHttpsUrl(a.browser_download_url));
+  const checksumAsset = assets.find((a) => a && a.name === checksumName && isSafeHttpsUrl(a.browser_download_url));
+  return {
+    tagName,
+    version,
+    assetName,
+    assetUrl: asset ? asset.browser_download_url : null,
+    assetSize: asset && Number.isFinite(Number(asset.size)) ? Number(asset.size) : null,
+    checksumUrl: checksumAsset ? checksumAsset.browser_download_url : null,
+    releaseUrl: isSafeHttpsUrl(data.html_url) ? data.html_url : null,
+  };
+}
+
+// 标准 `sha256sum` 格式：<64位hex>  <文件名> 或 <64位hex> *<文件名>（兼容 ./ 前缀）。
+function parseSha256Sums(text, fileName) {
+  if (typeof text !== "string" || !fileName) return null;
+  const target = fileName.replace(/^\.\//, "");
+  for (const rawLine of text.split(/\r?\n/)) {
+    const line = rawLine.trim();
+    if (!line || line.startsWith("#")) continue;
+    const m = line.match(/^([a-fA-F0-9]{64})\s+\*?(.+)$/);
+    if (!m) continue;
+    const entryName = m[2].trim().replace(/^\.\//, "");
+    if (entryName === target) return m[1].toLowerCase();
+  }
+  return null;
+}
+
+// 统一的可更新判定（防降级、防本地版本缺失时误覆盖）：
+// 仅当 local 与 latest 都可解析且 latest > local 时才允许更新。
+function canUpdateVersion(local, latest) {
+  if (!local || !latest) return false;
+  if (!parseSemver(local) || !parseSemver(latest)) return false;
+  return compareSemver(latest, local) > 0;
+}
+
+// ── npm 包 URL（保留导出供历史兼容测试；面板主流程已切 GitHub Releases）──
 // scoped 包在 registry 路径里只编码 scope 分隔符（@techysy/10router → @techysy%2F10router）；
 // npm CLI 同款形式，encodeURIComponent 会把 @ 也编掉（%40 虽可用但不规范）。
 function npmLatestUrl(packageName) {
@@ -272,6 +332,7 @@ function npmTarballUrl(packageName, version) {
 module.exports = {
   parseSemver,
   compareSemver,
+  canUpdateVersion,
   detectArchiveMagic,
   parseHHmm,
   dateKey,
@@ -286,6 +347,10 @@ module.exports = {
   buildAria2Args,
   findPayloadRoot,
   readPayloadVersion,
+  githubLatestReleaseUrl,
+  isSafeHttpsUrl,
+  parseGithubReleaseInfo,
+  parseSha256Sums,
   npmLatestUrl,
   npmTarballUrl,
   drainDecision,

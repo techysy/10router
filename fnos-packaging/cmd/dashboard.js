@@ -12,7 +12,8 @@
 // - tgz（gzip 1f 8b）/ zip（50 4b）双魔数校验，其余拒绝；
 // - 热覆盖：同卷 staging 目录 cp -a → 三步换名（backup/server.new/server），
 //   重启后健康检查不过自动回滚到 backup；
-// - 目标版本一律服务端从 npm 解析，绝不信请求体（与 #9 的 updater 同纪律）。
+// - 目标版本一律服务端从 GitHub Releases 解析，绝不信请求体（与 #9 的 updater 同纪律）；
+// - 下载后校验 SHA256SUMS-server.txt，防篡改/截断；跟随 302 重定向并带 User-Agent。
 //
 // 面板默认只监听 127.0.0.1:20125；设 PANEL_TOKEN 后所有 /api/* 要求
 // x-panel-token 头（UI 会提示输入一次）。
@@ -21,6 +22,7 @@ const http = require("http");
 const https = require("https");
 const tls = require("tls");
 const fs = require("fs");
+const crypto = require("crypto");
 const path = require("path");
 const os = require("os");
 const { spawn, execFile, spawnSync } = require("child_process");
@@ -40,7 +42,10 @@ const PANEL_PORT = Number(process.env.PANEL_PORT || 20125);
 const PANEL_HOST = process.env.PANEL_HOST || "127.0.0.1";
 const PANEL_TOKEN = process.env.PANEL_TOKEN || "";
 const MAIN_PORT = Number(process.env.MAIN_PORT || process.env.PORT || 20127);
-const NPM_PACKAGE = process.env.PANEL_NPM_PACKAGE || "@techysy/10router";
+const GITHUB_REPO = process.env.PANEL_GITHUB_REPO || "techysy/10router";
+const RELEASE_ASSET_NAME = "10router-server.tar.gz";
+const RELEASE_CHECKSUM_NAME = "SHA256SUMS-server.txt";
+const USER_AGENT = "10router-fnos-panel/1.0";
 
 const STAGING_DIR = path.join(APP_DIR, ".panel-staging");
 const SETTINGS_FILE = path.join(DATA_DIR, "panel", "settings.json");
@@ -57,7 +62,8 @@ const RETRY_DELAY_MS = 2 * 60 * 60 * 1000; // 失败 2h 后重试
 const MAX_ATTEMPTS_PER_DAY = 3;
 const MIN_FREE_KB = 1024 * 1024;           // 磁盘预检：1GB（tgz + 解包双份余量）
 const UPLOAD_MAX_BYTES = 800 * 1024 * 1024;
-const NPM_CACHE_TTL_MS = 60 * 60 * 1000;   // latest 查询缓存 1h
+const RELEASE_CACHE_TTL_MS = 60 * 60 * 1000; // GitHub latest 查询缓存 1h（未鉴权限流 60/hr/IP）
+const MAX_REDIRECTS = 5;
 // 更新流水线孤儿判定上限：performUpdate 最长路径 = 下载 30min + 解包 10min +
 // 健康等待 3min + 余量。超时仍未 finishUpdate（进程级异常打断、uncaught 后
 // currentUpdate 残留）视为孤儿，自动清场 —— 否则它挡住一切后续更新（409）
@@ -160,9 +166,10 @@ function httpsRequest(urlStr, { method = "GET", headers = {}, timeoutMs = 15000,
   return new Promise((resolve, reject) => {
     const u = new URL(urlStr);
     if (u.protocol !== "https:") { reject(new Error("only https supported")); return; }
+    const reqHeaders = { "user-agent": USER_AGENT, ...headers };
     const doRequest = (socket) => {
       const tlsOpts = { socket, servername: u.hostname, host: u.hostname, port: 443 };
-      const req = https.request({ ...tlsOpts, method, path: u.pathname + u.search, headers, timeout: timeoutMs }, resolve);
+      const req = https.request({ ...tlsOpts, method, path: u.pathname + u.search, headers: reqHeaders, timeout: timeoutMs }, resolve);
       req.on("error", reject);
       req.on("timeout", () => { req.destroy(); reject(new Error(`request timeout: ${u.hostname}`)); });
       req.end();
@@ -181,12 +188,33 @@ function httpsRequest(urlStr, { method = "GET", headers = {}, timeoutMs = 15000,
   });
 }
 
-async function httpsGetJson(urlStr, { proxy = "", timeoutMs = 15000 } = {}) {
-  const res = await httpsRequest(urlStr, { proxy, timeoutMs });
+// 跟随 301/302/303/307/308 重定向（GitHub Release 资产下载必返 302 → objects.githubusercontent.com）。
+// 仅允许 https 重定向，防降级到明文 HTTP。
+async function httpsRequestFollow(urlStr, opts = {}, redirectsLeft = MAX_REDIRECTS) {
+  const res = await httpsRequest(urlStr, opts);
+  const code = res.statusCode || 0;
+  const loc = res.headers && res.headers.location;
+  if ([301, 302, 303, 307, 308].includes(code) && loc) {
+    res.resume();
+    if (redirectsLeft <= 0) throw new Error(`too many redirects from ${u2h(urlStr)}`);
+    const nextUrl = new URL(loc, urlStr).toString();
+    if (!lib.isSafeHttpsUrl(nextUrl)) throw new Error(`refusing non-https redirect to ${u2h(nextUrl)}`);
+    return httpsRequestFollow(nextUrl, opts, redirectsLeft - 1);
+  }
+  return res;
+}
+
+async function httpsGetText(urlStr, { proxy = "", timeoutMs = 15000, headers = {} } = {}) {
+  const res = await httpsRequestFollow(urlStr, { proxy, timeoutMs, headers });
   let data = "";
   for await (const chunk of res) data += chunk;
   if (res.statusCode !== 200) throw new Error(`HTTP ${res.statusCode} from ${u2h(urlStr)}`);
-  return JSON.parse(data);
+  return data;
+}
+
+async function httpsGetJson(urlStr, { proxy = "", timeoutMs = 15000, headers = {} } = {}) {
+  const text = await httpsGetText(urlStr, { proxy, timeoutMs, headers: { accept: "application/vnd.github+json", ...headers } });
+  return JSON.parse(text);
 }
 function u2h(u) { try { return new URL(u).host; } catch { return u; } }
 
@@ -205,7 +233,7 @@ function aria2cAvailable() {
 function downloadViaAria2(urlStr, dest, proxy) {
   return new Promise((resolve, reject) => {
     const out = { dir: path.dirname(dest), file: path.basename(dest) };
-    const args = lib.buildAria2Args({ url: urlStr, out, proxy });
+    const args = lib.buildAria2Args({ url: urlStr, out, proxy, userAgent: USER_AGENT });
     const child = spawn("aria2c", args, { stdio: ["ignore", "ignore", "pipe"] });
     let errTail = "";
     child.stderr.on("data", (c) => { errTail = (errTail + c).slice(-2000); });
@@ -220,7 +248,7 @@ function downloadViaAria2(urlStr, dest, proxy) {
 }
 
 function downloadViaNode(urlStr, dest, proxy) {
-  return httpsRequest(urlStr, { proxy, timeoutMs: 30000 }).then((res) => {
+  return httpsRequestFollow(urlStr, { proxy, timeoutMs: 30000 }).then((res) => {
     if (res.statusCode !== 200) {
       res.resume();
       return Promise.reject(new Error(`HTTP ${res.statusCode} while downloading`));
@@ -246,19 +274,32 @@ function downloadViaNode(urlStr, dest, proxy) {
   });
 }
 
-// ── 版本判定 ──
-let npmLatestCache = { version: null, fetchedAt: 0 };
+function sha256File(filePath) {
+  return new Promise((resolve, reject) => {
+    const hash = crypto.createHash("sha256");
+    const stream = fs.createReadStream(filePath);
+    stream.on("data", (chunk) => hash.update(chunk));
+    stream.on("error", reject);
+    stream.on("end", () => resolve(hash.digest("hex")));
+  });
+}
 
-async function fetchLatestVersion(proxy, force = false) {
+// ── 版本判定（GitHub Releases /releases/latest，排除 draft 与预发布）──
+let releaseCache = { info: null, fetchedAt: 0 };
+
+async function fetchLatestRelease(proxy, force = false) {
   const now = Date.now();
-  if (!force && npmLatestCache.version && now - npmLatestCache.fetchedAt < NPM_CACHE_TTL_MS) {
-    return npmLatestCache.version;
+  if (!force && releaseCache.info && now - releaseCache.fetchedAt < RELEASE_CACHE_TTL_MS) {
+    return releaseCache.info;
   }
-  const data = await httpsGetJson(lib.npmLatestUrl(NPM_PACKAGE), { proxy, timeoutMs: 10000 });
-  const version = typeof data.version === "string" ? data.version : null;
-  if (!version) throw new Error("registry response without version");
-  npmLatestCache = { version, fetchedAt: now };
-  return version;
+  const data = await httpsGetJson(lib.githubLatestReleaseUrl(GITHUB_REPO), { proxy, timeoutMs: 10000 });
+  const info = lib.parseGithubReleaseInfo(data, {
+    assetName: RELEASE_ASSET_NAME,
+    checksumName: RELEASE_CHECKSUM_NAME,
+  });
+  if (!info || !info.version) throw new Error("GitHub release response without valid stable version");
+  releaseCache = { info, fetchedAt: now };
+  return info;
 }
 
 function readLocalVersion() {
@@ -463,24 +504,46 @@ function shell(cmd, args, timeoutMs = 300000) {
   });
 }
 
-async function downloadTarball(targetVersion, proxy) {
-  const urlStr = lib.npmTarballUrl(NPM_PACKAGE, targetVersion);
+async function downloadReleaseAsset(releaseInfo, proxy) {
+  if (!releaseInfo || !releaseInfo.assetUrl) {
+    throw new Error(`release ${releaseInfo?.tagName || "?"} missing asset ${RELEASE_ASSET_NAME}`);
+  }
+  if (!releaseInfo.checksumUrl) {
+    throw new Error(`release ${releaseInfo.tagName} missing checksum asset ${RELEASE_CHECKSUM_NAME}`);
+  }
+  const targetVersion = releaseInfo.version;
   fs.mkdirSync(STAGING_DIR, { recursive: true });
-  const dest = path.join(STAGING_DIR, `${NPM_PACKAGE.replace("@", "").replace("/", "-")}-${targetVersion}.tgz`);
+  const dest = path.join(STAGING_DIR, `10router-server-${targetVersion}.tar.gz`);
   const aria2 = await aria2cAvailable();
+  let downloaded = false;
   if (aria2) {
     setStage("downloading", { key: "dlAria", args: [targetVersion] });
     try {
-      await downloadViaAria2(urlStr, dest, proxy || "");
-      return dest;
+      await downloadViaAria2(releaseInfo.assetUrl, dest, proxy || "");
+      downloaded = true;
     } catch (e) {
       plog("update", `aria2c failed, falling back to node: ${e.message}`);
       fs.rmSync(dest, { force: true });
     }
   }
-  setStage("downloading", { key: "dlNode" });
+  if (!downloaded) {
+    setStage("downloading", { key: "dlNode" });
+    try {
+      await downloadViaNode(releaseInfo.assetUrl, dest, proxy);
+    } catch (e) {
+      fs.rmSync(dest, { force: true });
+      throw e;
+    }
+  }
+  // 校验 SHA256SUMS-server.txt（fail closed：缺项/不匹配即删包终止）
+  setStage("verifying", { key: "verifying", args: [RELEASE_ASSET_NAME] });
   try {
-    await downloadViaNode(urlStr, dest, proxy);
+    const sumsText = await httpsGetText(releaseInfo.checksumUrl, { proxy, timeoutMs: 15000 });
+    const expected = lib.parseSha256Sums(sumsText, RELEASE_ASSET_NAME);
+    if (!expected) throw new Error(`checksum entry not found for ${RELEASE_ASSET_NAME}`);
+    const actual = await sha256File(dest);
+    if (actual !== expected) throw new Error(`SHA256 mismatch: expected ${expected}, got ${actual}`);
+    plog("update", `sha256 verified OK for ${RELEASE_ASSET_NAME} (${actual.slice(0, 12)}…)`);
   } catch (e) {
     fs.rmSync(dest, { force: true });
     throw e;
@@ -581,11 +644,15 @@ async function performUpdate({ trigger }) {
   let backupDir = null;
   try {
     setStage("checking", { key: "checking" });
-    const target = await fetchLatestVersion(proxy, true);
+    const release = await fetchLatestRelease(proxy, true);
+    const target = release.version;
     currentUpdate.to = target;
     const local = readLocalVersion();
-    if (local && lib.compareSemver(target, local) <= 0) {
-      const message = { key: "upToDateWith", args: [local || ""] };
+    if (!local) {
+      throw new Error("cannot read local version (aborting update to prevent accidental downgrade)");
+    }
+    if (!lib.canUpdateVersion(local, target)) {
+      const message = { key: "upToDateWith", args: [local] };
       setStage("done", message);
       finishUpdate(true, message);
       return { ok: true, updated: false, message };
@@ -596,10 +663,10 @@ async function performUpdate({ trigger }) {
       throw new Error(`disk space low: ${Math.floor(free / 1024)}MB free (need >= ${MIN_FREE_KB / 1024}MB)`);
     }
 
-    const tgz = await downloadTarball(target, proxy);
+    const tgz = await downloadReleaseAsset(release, proxy);
     const { extractDir, payload, payloadVersion } = await extractTarball(tgz);
     if (payloadVersion && payloadVersion !== target) {
-      plog("update", `payload version ${payloadVersion} differs from registry ${target}; trusting payload`);
+      plog("update", `payload version ${payloadVersion} differs from release ${target}`);
     }
 
     // ── 排水探测（issue #97 收尾）────────────────────────────────────────
@@ -860,14 +927,15 @@ function streamUploadToFile(req, dest) {
 async function buildStatus() {
   const settings = loadSettings();
   const pid = mainPid();
-  const [healthy, versionInfo, latest] = await Promise.all([
+  const [healthy, versionInfo, releaseInfo] = await Promise.all([
     mainHealth(),
     pid ? mainVersion() : Promise.resolve(null),
-    npmLatestCache.version
-      ? Promise.resolve(npmLatestCache.version)
-      : fetchLatestVersion(settings.proxy?.url || "").catch(() => null),
+    releaseCache.info
+      ? Promise.resolve(releaseCache.info)
+      : fetchLatestRelease(settings.proxy?.url || "").catch(() => null),
   ]);
   const local = readLocalVersion();
+  const latest = releaseInfo?.version || null;
   const uptime = pid ? await mainUptimeSeconds(pid) : null;
   return {
     panel: { version: PANEL_VERSION, port: PANEL_PORT, host: PANEL_HOST },
@@ -882,11 +950,12 @@ async function buildStatus() {
         && versionInfo.diskVersion !== versionInfo.currentVersion),
     },
     update: {
+      source: "github-release",
       localVersion: local,
       latestVersion: latest,
-      // local 未知（SRC_DIR 读不到 package.json）时不能塌成「已是最新」——
-      // 那会与 /api/update/check 的「可更新」判定自相矛盾；未知一律判可更新。
-      updateAvailable: Boolean(latest && lib.compareSemver(latest, local) > 0),
+      releaseUrl: releaseInfo?.releaseUrl || null,
+      // 仅当 local 与 latest 均可解析且 latest > local 时判为可更新（防误降级）
+      updateAvailable: lib.canUpdateVersion(local, latest),
       inFlight: currentUpdate,
       last: settings.lastUpdate,
     },
@@ -940,17 +1009,23 @@ async function handleRequest(req, res, urlObj, routeKey) {
     if (req.method === "GET" && urlObj.pathname === "/api/update/check") {
       const settings = loadSettings();
       try {
-        const latest = await fetchLatestVersion(settings.proxy?.url || "", true);
+        const release = await fetchLatestRelease(settings.proxy?.url || "", true);
         const local = readLocalVersion();
-        sendJson(res, 200, { localVersion: local, latestVersion: latest, updateAvailable: lib.compareSemver(latest, local) > 0 });
+        sendJson(res, 200, {
+          source: "github-release",
+          localVersion: local,
+          latestVersion: release.version,
+          releaseUrl: release.releaseUrl,
+          updateAvailable: lib.canUpdateVersion(local, release.version),
+        });
       } catch (e) {
-        sendJson(res, 502, { error: `registry unreachable: ${e.message}` });
+        sendJson(res, 502, { error: `GitHub Releases unreachable: ${e.message}` });
       }
       return;
     }
     if (req.method === "POST" && urlObj.pathname === "/api/update/run") {
       if (currentUpdate) { sendJson(res, 409, { error: "update already in progress", stage: currentUpdate.stage }); return; }
-      // 目标版本一律由服务端解析 npm latest —— 不接受请求体指定版本。
+      // 目标版本一律由服务端解析 GitHub Release latest —— 不接受请求体指定版本。
       performUpdate({ trigger: "manual" })
         .then((r) => plog("update", `manual update finished: ${JSON.stringify(r)}`))
         .catch(() => {});
@@ -1349,7 +1424,7 @@ function renderUi() {
       <input type="time" id="autoTime" onchange="saveAuto()">
     </div>
     <div class="row" style="margin-top:6px"><span class="mut" id="autoHint"></span></div>
-    <div class="mut" style="margin-top:8px" data-i18n="autoHint">到点检查 npm latest → 排队更新 → 健康检查，失败 2h 后重试（当日最多 3 次），启动失败自动回滚上一版。</div>
+    <div class="mut" style="margin-top:8px" data-i18n="autoHint">到点检查 GitHub Release 正式版 → 校验 SHA256 → 排队更新 → 健康检查，失败 2h 后重试（当日最多 3 次），启动失败自动回滚上一版。</div>
   </div>
 
   <div class="card" style="margin-top:16px"><h2 data-i18n="uploadCard"></h2>
@@ -1422,7 +1497,7 @@ const I18N = {
     weekdayNames: ["周日", "周一", "周二", "周三", "周四", "周五", "周六"],
     next: "下次: ", every: "每天", everyWeek: "每周",
     wd0: "周日", wd1: "周一", wd2: "周二", wd3: "周三", wd4: "周四", wd5: "周五", wd6: "周六",
-    autoHint: "到点检查 npm latest → 排队更新 → 健康检查，失败 2h 后重试（当日最多 3 次），启动失败自动回滚上一版。",
+    autoHint: "到点检查 GitHub Release 正式版 → 校验 SHA256 → 排队更新 → 健康检查，失败 2h 后重试（当日最多 3 次），启动失败自动回滚上一版。",
     quickUpdate: "快速更新", checkUpdate: "检查更新", btnUpdate: "一键更新到 latest",
     uploadCard: "上传安装（离线通道）", pickFile: "选择 tgz", noFile: "未选择文件",
     uploadBtn: "上传安装", uploadHint: "NAS 拉不到外网时：本机浏览器上传 tgz → 魔数校验 → 安装并重启。",
@@ -1449,15 +1524,15 @@ const I18N = {
     copy: "复制", recheck: "重新检测",
     sudoDetected: "sudoers 放行已确认（退出码探测）", recheckFailed: "重新检测失败，请查看面板日志",
     saved: "定时更新已保存", proxySaved: "出站代理已保存", copied: "已复制到剪贴板",
-    stage_starting: "准备中", stage_checking: "检查 npm latest", stage_downloading: "下载中",
+    stage_starting: "准备中", stage_checking: "检查 GitHub Release", stage_downloading: "下载中", stage_verifying: "校验 SHA256",
     stage_extracting: "解包", stage_swapping: "热覆盖 server 产物", stage_restarting: "重启主应用",
     stage_health: "健康检查", stage_done: "完成", stage_failed: "失败", stage_draining: "排水探测",
-    dlAria: "aria2c 分段下载 {0}", dlNode: "Node 原生下载",
+    dlAria: "aria2c 分段下载 {0}", dlNode: "Node 原生下载", verifying: "校验 SHA256（{0}）",
     extracting: "解包（{0}）", swapping: "热覆盖 server 产物{1}",
     drainWait: "排水中：{0} 个活跃请求", drainDeferred: "活跃请求未排空（{0} 个），本轮更新延后重试",
     drainTimeout: "等待超时仍有 {0} 个活跃请求，按你的指令继续",
     restarting: "重启主应用", healthCheck: "等待健康检查",
-    upToDateWith: "已是最新（{0}）", updatedTo: "已更新 {0} → {1}", installedTo: "已安装 {0} → {1}",
+    upToDateWith: "已是最新（{0}）", upToDateThen: "当时已是最新（{0}；当前本地 {1}）", updatedTo: "已更新 {0} → {1}", installedTo: "已安装 {0} → {1}",
     restartSent: "重启指令已发送…", panelRestartSent: "面板重启已触发，约 10 秒后自动刷新…", pickFirst: "先选择 tgz 文件", uploading: "上传中… 正在写入 NAS",
     installSent: "安装指令已下发，约 20 秒后刷新观察", checking: "检查中…",
     confirmRestartT: "确认重启", confirmRestartM: "将通过应用生命周期（appcenter-cli stop+start）重启主应用，约 1 分钟内恢复。未授权时回退内部重启。",
@@ -1479,7 +1554,7 @@ const I18N = {
     weekdayNames: ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"],
     next: "Next: ", every: "Daily", everyWeek: "Weekly ",
     wd0: "Sun", wd1: "Mon", wd2: "Tue", wd3: "Wed", wd4: "Thu", wd5: "Fri", wd6: "Sat",
-    autoHint: "Checks npm latest at the scheduled time → queues the update → health check. Retries every 2h on failure (max 3/day), rolls back to the previous build if startup fails.",
+    autoHint: "Checks the latest GitHub Release at the scheduled time → verifies SHA256 → queues the update → health check. Retries every 2h on failure (max 3/day), rolls back to the previous build if startup fails.",
     quickUpdate: "Quick update", checkUpdate: "Check update", btnUpdate: "Update to latest",
     uploadCard: "Upload install (offline)", pickFile: "Pick tgz", noFile: "No file selected",
     uploadBtn: "Upload & install", uploadHint: "When the NAS cannot reach the internet: upload the tgz from your browser → magic check → install & restart.",
@@ -1506,15 +1581,15 @@ const I18N = {
     copy: "Copy", recheck: "Re-check",
     sudoDetected: "sudoers grant confirmed (exit-code probe)", recheckFailed: "Re-check failed — see panel log",
     saved: "Auto-update saved", proxySaved: "Proxy saved", copied: "Copied to clipboard",
-    stage_starting: "Preparing", stage_checking: "Checking npm latest", stage_downloading: "Downloading",
+    stage_starting: "Preparing", stage_checking: "Checking GitHub Release", stage_downloading: "Downloading", stage_verifying: "Verifying SHA256",
     stage_extracting: "Extracting", stage_swapping: "Overlaying server build", stage_restarting: "Restarting main app",
     stage_health: "Health check", stage_done: "Done", stage_failed: "Failed", stage_draining: "Draining",
-    dlAria: "aria2c segmented download {0}", dlNode: "Node native download",
+    dlAria: "aria2c segmented download {0}", dlNode: "Node native download", verifying: "Verifying SHA256 ({0})",
     extracting: "Extracting ({0})", swapping: "Overlaying server build{1}",
     drainWait: "Draining: {0} active request(s)", drainDeferred: "Active requests not drained ({0}) — this round is deferred for retry",
     drainTimeout: "Still {0} active request(s) after the window — proceeding as requested",
     restarting: "Restarting main app", healthCheck: "Waiting for health check",
-    upToDateWith: "Already latest ({0})", updatedTo: "Updated {0} → {1}", installedTo: "Installed {0} → {1}",
+    upToDateWith: "Already latest ({0})", upToDateThen: "Up to date then ({0}; local is now {1})", updatedTo: "Updated {0} → {1}", installedTo: "Installed {0} → {1}",
     restartSent: "Restart command sent…", panelRestartSent: "Panel restart triggered — auto refresh in ~10s…", pickFirst: "Pick a tgz file first", uploading: "Uploading… writing to NAS",
     installSent: "Install dispatched — refresh in ~20s", checking: "Checking…",
     confirmRestartT: "Confirm restart", confirmRestartM: "Restarts the main app via the app lifecycle (appcenter-cli stop+start); back within ~1 min. Falls back to internal restart when unauthorized.",
@@ -1650,9 +1725,13 @@ function tMsg(m) {
 }
 // 更新卡片 inFlight 行：stage 枚举翻译 + msg 翻译
 function inFlightText(u) { return t("stage_" + u.stage) + (u.msg ? " · " + tMsg(u.msg) : ""); }
-// lastUpdate 行：ok → tMsg(message)；fail → 原始错误串
-function lastUpdateText(lu) {
-  return t("last") + new Date(lu.at).toLocaleString() + " " + (lu.ok ? "✓" : "✗") + " " + tMsg(lu.message);
+// lastUpdate 行：ok → tMsg(message)；若上次记录是「已是最新」且本地版本后来变了，明确标出检查时版本
+function lastUpdateText(lu, currentLocal) {
+  let msg = tMsg(lu.message);
+  if (lu.ok && lu.message && lu.message.key === "upToDateWith" && lu.from && currentLocal && lu.from !== currentLocal) {
+    msg = tMsg({ key: "upToDateThen", args: [lu.from, currentLocal] });
+  }
+  return t("last") + new Date(lu.at).toLocaleString() + " " + (lu.ok ? "✓" : "✗") + " " + msg;
 }
 
 async function refresh() {
@@ -1664,11 +1743,11 @@ async function refresh() {
       (s.main.staleBuild ? ' <span class="pill warn">' + t("stale") + "</span>" : "") +
       '<span class="mut spacer"></span><span class="mut">' + t("ver") + ' ' + (s.main.version || "?") + (s.main.uptimeSeconds != null ? " · " + t("uptime") + fmtUptime(s.main.uptimeSeconds) : "") + "</span>";
     $("versionRow").innerHTML =
-      t("local") + " <b>" + (s.update.localVersion || "?") + "</b> · latest <b>" + (s.update.latestVersion || "—") + "</b> " +
+      t("local") + " <b>" + (s.update.localVersion || "?") + "</b> · " + t("latest") + " <b>" + (s.update.latestVersion || "—") + "</b> " +
       (s.update.updateAvailable ? '<span class="pill warn">' + t("updatable") + "</span>" : '<span class="pill ok">' + t("upToDate") + "</span>") +
       (s.update.inFlight ? ' <span class="pill warn">' + inFlightText(s.update.inFlight) + "</span>" : "");
-    if (s.update.inFlight) $("btnUpdate").disabled = true; else $("btnUpdate").disabled = false;
-    if (s.update.last && s.update.last.at) updateMsgEverywhere(lastUpdateText(s.update.last));
+    $("btnUpdate").disabled = Boolean(s.update.inFlight || !s.update.updateAvailable);
+    if (s.update.last && s.update.last.at) updateMsgEverywhere(lastUpdateText(s.update.last, s.update.localVersion));
 
     $("autoEnabled").checked = !!s.autoUpdate.enabled;
     const freq = s.autoUpdate.freq || "daily";
@@ -1690,7 +1769,7 @@ async function checkUpdate() {
   updateMsgEverywhere(t("checking"));
   try {
     const r = await jget("/api/update/check");
-    updateMsgEverywhere(r.error ? r.error : ("latest " + r.latestVersion + (r.updateAvailable ? "，可更新" : "，已是最新")));
+    updateMsgEverywhere(r.error ? r.error : ("latest " + r.latestVersion + " · " + (r.updateAvailable ? t("updatable") : t("upToDate"))));
   } catch (e) { updateMsgEverywhere(t("recheckFailed") + (e.message ? " · " + e.message : "")); }
   refresh();
 }

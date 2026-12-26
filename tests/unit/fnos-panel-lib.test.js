@@ -226,3 +226,107 @@ describe("drainDecision（排水探测决策,issue #97 收尾）", () => {
     expect(lib.drainDecision({ trigger: "schedule", active: 1, waitedMs: 0, maxWaitMs: undefined })).toBe("defer");
   });
 });
+
+describe("GitHub Releases 更新源与防降级校验", () => {
+  it("githubLatestReleaseUrl 生成稳定版 API 地址", () => {
+    expect(lib.githubLatestReleaseUrl("techysy/10router"))
+      .toBe("https://api.github.com/repos/techysy/10router/releases/latest");
+  });
+
+  it("isSafeHttpsUrl 仅放行 https 协议", () => {
+    expect(lib.isSafeHttpsUrl("https://api.github.com/repos/techysy/10router/releases/latest")).toBe(true);
+    expect(lib.isSafeHttpsUrl("http://objects.githubusercontent.com/a.tar.gz")).toBe(false);
+    expect(lib.isSafeHttpsUrl("file:///etc/passwd")).toBe(false);
+    expect(lib.isSafeHttpsUrl("not-a-url")).toBe(false);
+  });
+
+  it("parseGithubReleaseInfo 解析正式版资产并拒绝草稿/预发布", () => {
+    const raw = {
+      tag_name: "v1.8.9",
+      draft: false,
+      prerelease: false,
+      html_url: "https://github.com/techysy/10router/releases/tag/v1.8.9",
+      assets: [
+        { name: "10router-server.tar.gz", size: 48052660, browser_download_url: "https://github.com/techysy/10router/releases/download/v1.8.9/10router-server.tar.gz" },
+        { name: "SHA256SUMS-server.txt", size: 89, browser_download_url: "https://github.com/techysy/10router/releases/download/v1.8.9/SHA256SUMS-server.txt" },
+      ],
+    };
+    expect(lib.parseGithubReleaseInfo(raw)).toEqual({
+      tagName: "v1.8.9",
+      version: "1.8.9",
+      assetName: "10router-server.tar.gz",
+      assetUrl: "https://github.com/techysy/10router/releases/download/v1.8.9/10router-server.tar.gz",
+      assetSize: 48052660,
+      checksumUrl: "https://github.com/techysy/10router/releases/download/v1.8.9/SHA256SUMS-server.txt",
+      releaseUrl: "https://github.com/techysy/10router/releases/tag/v1.8.9",
+    });
+    expect(lib.parseGithubReleaseInfo({ ...raw, draft: true })).toBeNull();
+    expect(lib.parseGithubReleaseInfo({ ...raw, prerelease: true })).toBeNull();
+    expect(lib.parseGithubReleaseInfo({ ...raw, tag_name: "bad-tag" })).toBeNull();
+    // 非 https 资产 URL 一律忽略
+    const httpAsset = lib.parseGithubReleaseInfo({
+      ...raw,
+      assets: [{ name: "10router-server.tar.gz", browser_download_url: "http://example.com/a.tar.gz" }],
+    });
+    expect(httpAsset.assetUrl).toBeNull();
+    expect(httpAsset.checksumUrl).toBeNull();
+  });
+
+  it("parseSha256Sums 解析标准格式、星号二进制标记与 ./ 前缀", () => {
+    const hashA = "a".repeat(64);
+    const hashB = "B".repeat(64);
+    const text = [
+      "# comment",
+      "",
+      `${hashA}  ./10router-server.tar.gz`,
+      `${hashB} *other.tar.gz`,
+    ].join("\n");
+    expect(lib.parseSha256Sums(text, "10router-server.tar.gz")).toBe(hashA);
+    expect(lib.parseSha256Sums(text, "other.tar.gz")).toBe(hashB.toLowerCase());
+    expect(lib.parseSha256Sums(text, "missing.tar.gz")).toBeNull();
+    expect(lib.parseSha256Sums("invalid line", "10router-server.tar.gz")).toBeNull();
+  });
+
+  it("canUpdateVersion 防降级且本地版本缺失时保守返回 false", () => {
+    expect(lib.canUpdateVersion("1.8.9-test.23", "1.8.9")).toBe(true);
+    expect(lib.canUpdateVersion("1.8.8", "1.8.9")).toBe(true);
+    expect(lib.canUpdateVersion("1.8.9-test.23", "1.8.5")).toBe(false);
+    expect(lib.canUpdateVersion("1.8.9", "1.8.9")).toBe(false);
+    expect(lib.canUpdateVersion(null, "1.8.9")).toBe(false);
+    expect(lib.canUpdateVersion("1.8.9", null)).toBe(false);
+    expect(lib.canUpdateVersion("garbage", "1.8.9")).toBe(false);
+  });
+
+  it("buildAria2Args 支持透传 User-Agent", () => {
+    const args = lib.buildAria2Args({
+      url: "https://github.com/a/b/releases/download/v1.8.9/10router-server.tar.gz",
+      out: { dir: "/tmp/dl", file: "10router-server.tar.gz" },
+      userAgent: "10router-fnos-panel/1.0",
+    });
+    expect(args).toContain("--user-agent=10router-fnos-panel/1.0");
+    expect(args[args.length - 1]).toContain("10router-server.tar.gz");
+  });
+
+  it("findPayloadRoot 兼容 10router-server.tar.gz 根目录平铺布局", () => {
+    const root = fs.mkdtempSync(path.join(os.tmpdir(), "panel-lib-gh-"));
+    fs.writeFileSync(path.join(root, "custom-server.js"), "// server");
+    fs.writeFileSync(path.join(root, "package.json"), JSON.stringify({ version: "1.8.9" }));
+    expect(lib.findPayloadRoot(root)).toBe(root);
+    expect(lib.readPayloadVersion(root)).toBe("1.8.9");
+    fs.rmSync(root, { recursive: true, force: true });
+  });
+
+  it("dashboard.js 契约：已切 GitHub Releases、跟随 302、校验 SHA256 且无新版本禁用更新按钮", () => {
+    const src = fs.readFileSync(path.join(__dirname, "../../fnos-packaging/cmd/dashboard.js"), "utf8");
+    expect(src).not.toContain("npmLatestUrl");
+    expect(src).not.toContain("npmTarballUrl");
+    expect(src).not.toContain("npm latest");
+    expect(src).toContain("githubLatestReleaseUrl");
+    expect(src).toContain("httpsRequestFollow");
+    expect(src).toContain('"user-agent": USER_AGENT');
+    expect(src).toContain("SHA256SUMS-server.txt");
+    expect(src).toContain("lib.canUpdateVersion(local, target)");
+    expect(src).toContain("s.update.inFlight || !s.update.updateAvailable");
+    expect(src).toContain("upToDateThen");
+  });
+});
