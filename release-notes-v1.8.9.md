@@ -36,7 +36,7 @@
 | **Windows** | `10Router-Win-Setup-1.8.9.exe`（推荐，NSIS 安装器）/ `10Router-Win-Portable-1.8.9.exe`（免安装）/ `10Router-Win-Web-Setup-1.8.9.exe`（安装时在线下载主包）/ `10router-desktop-1.8.9-x64.nsis.7z`（Web-Setup 的在线数据载荷） |
 | **macOS** | `10Router-Mac-Setup-1.8.9-arm64.dmg`（Apple 芯片）/ `10Router-Mac-Setup-1.8.9-x64.dmg`（Intel），未公证，首次右键打开 |
 | **Docker** | `docker pull ghcr.io/techysy/10router:1.8.9` |
-| **npm CLI** | `npm i -g @techysy/10router@1.8.9` |
+| **npm CLI** | `npm i -g @techysy/10router@1.8.9`；npm registry 暂未上架（账号侧发布权限 404），可先从本 release 的 `techysy-10router-1.8.9.tgz` 资产手动安装：`npm i -g ./techysy-10router-1.8.9.tgz` |
 | **独立服务端** | `10router-server.tar.gz` |
 
 校验和见 `SHA256SUMS-desktop.txt` / `SHA256SUMS-fpk.txt` / `SHA256SUMS-mac.txt` / `SHA256SUMS-server.txt`
