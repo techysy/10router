@@ -228,16 +228,214 @@ function parseSudoList(text) {
   return out;
 }
 
+// ── 代理配置校验、脱敏、绕过与优先级解析 ──
+const PROXY_ENV_KEYS = [
+  "HTTPS_PROXY",
+  "https_proxy",
+  "ALL_PROXY",
+  "all_proxy",
+  "HTTP_PROXY",
+  "http_proxy",
+];
+
+function validateProxyUrl(raw) {
+  if (raw === undefined || raw === null) return { ok: true, value: "" };
+  if (typeof raw !== "string") return { ok: false, error: "代理地址必须是字符串" };
+  const s = raw.trim();
+  if (!s) return { ok: true, value: "" };
+  if (/\s/.test(s)) return { ok: false, error: "代理地址不能包含空格" };
+  let u;
+  try {
+    u = new URL(s);
+  } catch {
+    return { ok: false, error: "代理地址格式无效，示例：http://127.0.0.1:7890" };
+  }
+  if (u.protocol !== "http:" && u.protocol !== "https:") {
+    return { ok: false, error: `仅支持 http:// 或 https:// 代理（当前为 ${u.protocol}）` };
+  }
+  if (!u.hostname) return { ok: false, error: "代理地址缺少主机名" };
+  if (u.port) {
+    const p = Number(u.port);
+    if (!Number.isInteger(p) || p < 1 || p > 65535) {
+      return { ok: false, error: "代理端口必须在 1–65535 之间" };
+    }
+  }
+  return { ok: true, value: s };
+}
+
+function proxyHasCredentials(raw) {
+  try {
+    const u = new URL(String(raw || "").trim());
+    return Boolean(u.username || u.password);
+  } catch {
+    return false;
+  }
+}
+
+function redactProxyUrl(raw) {
+  const s = typeof raw === "string" ? raw.trim() : "";
+  if (!s) return "";
+  try {
+    const u = new URL(s);
+    if (!u.username && !u.password) return s;
+    const host = u.host; // 包含 port 与 IPv6 方括号
+    const pathPart = u.pathname && u.pathname !== "/" ? u.pathname : "";
+    return `${u.protocol}//***@${host}${pathPart}`;
+  } catch {
+    return s.replace(/(\bhttps?:\/\/)[^/\s:@]+(?::[^/\s@]*)?@/gi, "$1***@");
+  }
+}
+
+function redactSecretsInText(text, extraSecrets = []) {
+  let out = String(text === undefined || text === null ? "" : text);
+  for (const secret of extraSecrets) {
+    if (typeof secret === "string" && secret.trim()) {
+      const s = secret.trim();
+      out = out.split(s).join(redactProxyUrl(s) || "***");
+      try {
+        const u = new URL(s);
+        if (u.password) {
+          out = out.split(u.password).join("***");
+          out = out.split(decodeURIComponent(u.password)).join("***");
+        }
+      } catch {
+        // 忽略非法 URL
+      }
+    }
+  }
+  return out.replace(/(\bhttps?:\/\/)[^/\s:@]+(?::[^/\s@]*)?@/gi, "$1***@");
+}
+
+function normalizeNoProxy(raw) {
+  if (typeof raw !== "string") return "";
+  const seen = new Set();
+  const list = [];
+  for (const part of raw.split(/[\s,;]+/)) {
+    const item = part.trim();
+    if (!item) continue;
+    const key = item.toLowerCase();
+    if (seen.has(key)) continue;
+    seen.add(key);
+    list.push(item);
+  }
+  return list.join(",");
+}
+
+function normalizeProxySettings(raw) {
+  const obj = raw && typeof raw === "object" ? raw : {};
+  const url = typeof obj.url === "string" ? obj.url.trim() : "";
+  const noProxy = normalizeNoProxy(typeof obj.noProxy === "string" ? obj.noProxy : "");
+  let mode = obj.mode;
+  if (mode !== "auto" && mode !== "custom" && mode !== "direct") {
+    // 兼容旧 settings.json（仅有 { url } 字段）：有 url 视作 custom，否则 direct
+    mode = url ? "custom" : "direct";
+  }
+  return { mode, url, noProxy };
+}
+
+function isPrivateOrLoopbackHost(hostname) {
+  if (!hostname) return false;
+  const h = String(hostname).trim().toLowerCase().replace(/^\[|\]$/g, "");
+  if (h === "localhost" || h === "::1" || h.endsWith(".localhost")) return true;
+  if (/^127\.\d{1,3}\.\d{1,3}\.\d{1,3}$/.test(h)) return true;
+  if (/^10\.\d{1,3}\.\d{1,3}\.\d{1,3}$/.test(h)) return true;
+  if (/^192\.168\.\d{1,3}\.\d{1,3}$/.test(h)) return true;
+  const m172 = h.match(/^172\.(\d{1,3})\.\d{1,3}\.\d{1,3}$/);
+  if (m172) {
+    const second = Number(m172[1]);
+    if (second >= 16 && second <= 31) return true;
+  }
+  return false;
+}
+
+function shouldBypassProxy(hostname, port = "", noProxy = "") {
+  if (!hostname) return true;
+  const h = String(hostname).trim().toLowerCase().replace(/^\[|\]$/g, "");
+  if (isPrivateOrLoopbackHost(h)) return true;
+  const list = normalizeNoProxy(noProxy);
+  if (!list) return false;
+  const portStr = port ? String(port) : "";
+  for (const rawEntry of list.split(",")) {
+    const entry = rawEntry.trim().toLowerCase();
+    if (!entry) continue;
+    if (entry === "*") return true;
+    const colonIdx = entry.lastIndexOf(":");
+    let patHost = entry;
+    let patPort = "";
+    if (colonIdx > 0 && !entry.endsWith("]") && /^\d+$/.test(entry.slice(colonIdx + 1))) {
+      patHost = entry.slice(0, colonIdx).replace(/^\[|\]$/g, "");
+      patPort = entry.slice(colonIdx + 1);
+    }
+    if (patPort && portStr && patPort !== portStr) continue;
+    if (patHost.startsWith("*.")) {
+      const suffix = patHost.slice(1); // ".example.com"
+      if (h.endsWith(suffix) || h === patHost.slice(2)) return true;
+    } else if (patHost.startsWith(".")) {
+      if (h.endsWith(patHost) || h === patHost.slice(1)) return true;
+    } else if (h === patHost || h.endsWith("." + patHost)) {
+      return true;
+    }
+  }
+  return false;
+}
+
+function detectEnvProxy(env = process.env) {
+  const src = env && typeof env === "object" ? env : {};
+  const noProxy = normalizeNoProxy(String(src.NO_PROXY || src.no_proxy || ""));
+  for (const key of PROXY_ENV_KEYS) {
+    const val = typeof src[key] === "string" ? src[key].trim() : "";
+    if (!val) continue;
+    const checked = validateProxyUrl(val);
+    if (checked.ok && checked.value) {
+      return { url: checked.value, key, noProxy };
+    }
+  }
+  return { url: "", key: "", noProxy };
+}
+
+function resolveEffectiveProxy({ panelProxy, env = process.env } = {}) {
+  const cfg = normalizeProxySettings(panelProxy);
+  const envInfo = detectEnvProxy(env);
+  if (cfg.mode === "direct") {
+    return { mode: "direct", source: "direct", url: "", envKey: "", noProxy: cfg.noProxy, envDetectedKey: envInfo.key, envDetectedUrl: envInfo.url };
+  }
+  if (cfg.mode === "custom") {
+    const checked = validateProxyUrl(cfg.url);
+    if (checked.ok && checked.value) {
+      return { mode: "custom", source: "panel", url: checked.value, envKey: "", noProxy: cfg.noProxy, envDetectedKey: envInfo.key, envDetectedUrl: envInfo.url };
+    }
+    return { mode: "custom", source: "direct", url: "", envKey: "", noProxy: cfg.noProxy, envDetectedKey: envInfo.key, envDetectedUrl: envInfo.url };
+  }
+  // mode === "auto"：读环境变量（HTTPS_PROXY > ALL_PROXY > HTTP_PROXY）
+  const mergedNoProxy = normalizeNoProxy([cfg.noProxy, envInfo.noProxy].filter(Boolean).join(","));
+  if (envInfo.url) {
+    return { mode: "auto", source: "env", url: envInfo.url, envKey: envInfo.key, noProxy: mergedNoProxy, envDetectedKey: envInfo.key, envDetectedUrl: envInfo.url };
+  }
+  return { mode: "auto", source: "direct", url: "", envKey: "", noProxy: mergedNoProxy, envDetectedKey: "", envDetectedUrl: "" };
+}
+
+function stripProxyEnv(env = process.env) {
+  const out = { ...(env || {}) };
+  for (const key of [...PROXY_ENV_KEYS, "NO_PROXY", "no_proxy"]) {
+    delete out[key];
+  }
+  return out;
+}
+
 // ── aria2c 参数与进度解析 ──
 // 16 线程分段 + 断点续传；代理走 --all-proxy（aria2 自己完成 CONNECT+TLS，
 // 不存在 Node 侧的握手坑）。stderr 归并进度输出并关闭 human-readable 以获得
 // 精确字节数，便于前端进度条渲染与 60s 停滞看门狗判定。
-function buildAria2Args({ url, out, proxy, threads = 16, userAgent = "" }) {
+function buildAria2Args({ url, out, proxy, noProxy = "", threads = 16, userAgent = "" }) {
   const args = [
     "-c",
     `--split=${threads}`,
     `--max-connection-per-server=${threads}`,
     "-k1M",
+    "--connect-timeout=20",
+    "--timeout=30",
+    "--max-tries=3",
+    "--retry-wait=2",
     "--stderr=true",
     "--summary-interval=1",
     "--show-console-readout=true",
@@ -245,7 +443,10 @@ function buildAria2Args({ url, out, proxy, threads = 16, userAgent = "" }) {
     "--truncate-console-readout=false",
   ];
   if (userAgent) args.push(`--user-agent=${userAgent}`);
-  if (proxy) args.push(`--all-proxy=${proxy}`);
+  if (proxy) {
+    args.push(`--all-proxy=${proxy}`);
+    if (noProxy) args.push(`--no-proxy=${noProxy}`);
+  }
   args.push("-d", out.dir, "-o", out.file, url);
   return args;
 }
@@ -298,17 +499,18 @@ function parseEtaToSeconds(raw) {
 }
 
 // 解析 aria2c 控制台/摘要进度行，兼容 --human-readable=false（精确字节）
-// 与 --human-readable=true（KiB/MiB/GiB）。例如：
+// 与 --human-readable=true（KiB/MiB/GiB），以及无百分比括注的摘要行。例如：
 //   [#1d3f7e 49152B/65536B(75%) CN:1 DL:41938B ETA:1s]
 //   [#2089b0 12MiB/45MiB(26%) CN:16 DL:1.2MiB ETA:28s]
+//   [#2089b0 12MiB/45MiB CN:4 DL:1.2MiB]
 function parseAria2ProgressLine(line) {
   if (typeof line !== "string") return null;
   const clean = line.replace(/\x1b\[[0-9;]*m/g, "").trim();
-  const m = clean.match(/^\[#[0-9a-f]+\s+([^\s/]+)\/([^\s(]+)\((\d+)%\)(.*)$/i);
+  const m = clean.match(/^\[#[0-9a-f]+\s+([^\s/]+)\/([^\s(\]]+)(?:\((\d+)%\))?(.*)$/i);
   if (!m) return null;
   const downloadedBytes = parseSizeToBytes(m[1]);
   const totalBytes = parseSizeToBytes(m[2]);
-  const rawPct = Number(m[3]);
+  const rawPct = m[3] !== undefined ? Number(m[3]) : NaN;
   const tail = m[4] || "";
   if (downloadedBytes === null) return null;
   const cnMatch = tail.match(/\bCN:(\d+)/i);
@@ -452,6 +654,18 @@ module.exports = {
   nextScheduleRunMs,
   mergeSudoFoldedLines,
   parseSudoList,
+  PROXY_ENV_KEYS,
+  validateProxyUrl,
+  proxyHasCredentials,
+  redactProxyUrl,
+  redactSecretsInText,
+  normalizeNoProxy,
+  normalizeProxySettings,
+  isPrivateOrLoopbackHost,
+  shouldBypassProxy,
+  detectEnvProxy,
+  resolveEffectiveProxy,
+  stripProxyEnv,
   buildAria2Args,
   parseSizeToBytes,
   parseEtaToSeconds,

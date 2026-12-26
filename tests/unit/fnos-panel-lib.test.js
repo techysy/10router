@@ -406,6 +406,193 @@ describe("下载进度解析、aria2c 看门狗与代理提示", () => {
   });
 });
 
+describe("代理校验、脱敏、NO_PROXY 绕过与优先级解析", () => {
+  it("validateProxyUrl 放行合法 http/https，拒绝空格、非法端口与非 HTTP 协议", () => {
+    expect(lib.validateProxyUrl("")).toEqual({ ok: true, value: "" });
+    expect(lib.validateProxyUrl("  http://127.0.0.1:7890  ")).toEqual({ ok: true, value: "http://127.0.0.1:7890" });
+    expect(lib.validateProxyUrl("https://u:p@proxy.example.com:8443").ok).toBe(true);
+    expect(lib.validateProxyUrl("http://[::1]:7890").ok).toBe(true);
+    expect(lib.validateProxyUrl("socks5://127.0.0.1:1080").ok).toBe(false);
+    expect(lib.validateProxyUrl("http://host with space:7890").ok).toBe(false);
+    expect(lib.validateProxyUrl("http://127.0.0.1:99999").ok).toBe(false);
+    expect(lib.validateProxyUrl("not-a-url").ok).toBe(false);
+  });
+
+  it("redactProxyUrl 与 redactSecretsInText 严防凭据泄露", () => {
+    expect(lib.proxyHasCredentials("http://user:s3cr3t@127.0.0.1:7890")).toBe(true);
+    expect(lib.proxyHasCredentials("http://127.0.0.1:7890")).toBe(false);
+    expect(lib.redactProxyUrl("http://user:s3cr3t@127.0.0.1:7890")).toBe("http://***@127.0.0.1:7890");
+    expect(lib.redactProxyUrl("https://127.0.0.1:7890")).toBe("https://127.0.0.1:7890");
+    const leaked = "aria2c failed via http://alice:topsecret@10.0.0.2:7890 (token topsecret)";
+    const safe = lib.redactSecretsInText(leaked, ["http://alice:topsecret@10.0.0.2:7890"]);
+    expect(safe).not.toContain("alice");
+    expect(safe).not.toContain("topsecret");
+    expect(safe).toContain("http://***@10.0.0.2:7890");
+  });
+
+  it("normalizeProxySettings 兼容旧版仅含 url 的配置", () => {
+    expect(lib.normalizeProxySettings({ url: "http://127.0.0.1:7890" })).toEqual({
+      mode: "custom",
+      url: "http://127.0.0.1:7890",
+      noProxy: "",
+    });
+    expect(lib.normalizeProxySettings({ url: "" })).toEqual({
+      mode: "direct",
+      url: "",
+      noProxy: "",
+    });
+    expect(lib.normalizeProxySettings({ mode: "auto", noProxy: " localhost, .local ; localhost " })).toEqual({
+      mode: "auto",
+      url: "",
+      noProxy: "localhost,.local",
+    });
+  });
+
+  it("shouldBypassProxy 始终绕过回环与内网，并匹配 NO_PROXY 规则", () => {
+    expect(lib.shouldBypassProxy("127.0.0.1")).toBe(true);
+    expect(lib.shouldBypassProxy("localhost")).toBe(true);
+    expect(lib.shouldBypassProxy("::1")).toBe(true);
+    expect(lib.shouldBypassProxy("192.168.1.10")).toBe(true);
+    expect(lib.shouldBypassProxy("10.0.0.5")).toBe(true);
+    expect(lib.shouldBypassProxy("172.20.0.1")).toBe(true);
+    expect(lib.shouldBypassProxy("172.32.0.1")).toBe(false);
+    expect(lib.shouldBypassProxy("api.github.com", "443", "")).toBe(false);
+    expect(lib.shouldBypassProxy("api.github.com", "443", ".github.com")).toBe(true);
+    expect(lib.shouldBypassProxy("sub.example.com", "443", "*.example.com")).toBe(true);
+    expect(lib.shouldBypassProxy("foo.com", "8080", "foo.com:8080")).toBe(true);
+    expect(lib.shouldBypassProxy("foo.com", "443", "foo.com:8080")).toBe(false);
+    expect(lib.shouldBypassProxy("anything.test", "443", "*")).toBe(true);
+  });
+
+  it("detectEnvProxy 与 resolveEffectiveProxy 遵循明确优先级", () => {
+    const env = {
+      HTTP_PROXY: "http://http-p:8080",
+      ALL_PROXY: "http://all-p:1080",
+      HTTPS_PROXY: "https://https-p:8443",
+      NO_PROXY: ".internal.local",
+    };
+    expect(lib.detectEnvProxy(env)).toMatchObject({ key: "HTTPS_PROXY", url: "https://https-p:8443", noProxy: ".internal.local" });
+    expect(lib.detectEnvProxy({ HTTP_PROXY: "socks5://bad:1080", all_proxy: "http://ok:7890" }).key).toBe("all_proxy");
+
+    // direct 模式强制忽略环境变量
+    expect(lib.resolveEffectiveProxy({ panelProxy: { mode: "direct" }, env })).toMatchObject({
+      mode: "direct",
+      source: "direct",
+      url: "",
+      envDetectedKey: "HTTPS_PROXY",
+    });
+    // custom 模式优先面板配置
+    expect(lib.resolveEffectiveProxy({
+      panelProxy: { mode: "custom", url: "http://panel:7890", noProxy: ".corp" },
+      env,
+    })).toMatchObject({
+      mode: "custom",
+      source: "panel",
+      url: "http://panel:7890",
+      noProxy: ".corp",
+    });
+    // auto 模式跟随环境变量并合并 NO_PROXY
+    expect(lib.resolveEffectiveProxy({
+      panelProxy: { mode: "auto", noProxy: ".custom" },
+      env,
+    })).toMatchObject({
+      mode: "auto",
+      source: "env",
+      url: "https://https-p:8443",
+      envKey: "HTTPS_PROXY",
+      noProxy: ".custom,.internal.local",
+    });
+  });
+
+  it("stripProxyEnv 移除所有大小写代理变量", () => {
+    const cleaned = lib.stripProxyEnv({
+      PATH: "/usr/bin",
+      HTTP_PROXY: "http://a:1",
+      https_proxy: "http://b:2",
+      ALL_PROXY: "http://c:3",
+      NO_PROXY: "localhost",
+    });
+    expect(cleaned).toEqual({ PATH: "/usr/bin" });
+  });
+
+  it("buildAria2Args 透传 --no-proxy 与超时/重试参数", () => {
+    const args = lib.buildAria2Args({
+      url: "https://github.com/a/b/10router-server.tar.gz",
+      out: { dir: "/tmp/dl", file: "pkg.tar.gz" },
+      proxy: "http://127.0.0.1:7890",
+      noProxy: "localhost,.local",
+    });
+    expect(args).toContain("--all-proxy=http://127.0.0.1:7890");
+    expect(args).toContain("--no-proxy=localhost,.local");
+    expect(args).toContain("--connect-timeout=20");
+    expect(args).toContain("--timeout=30");
+    expect(args).toContain("--max-tries=3");
+  });
+
+  it("parseAria2ProgressLine 兼容无百分比括注的摘要行", () => {
+    expect(lib.parseAria2ProgressLine("[#abcdef 10MiB/40MiB CN:8 DL:2MiB ETA:15s]")).toEqual({
+      downloadedBytes: 10 * 1024 * 1024,
+      totalBytes: 40 * 1024 * 1024,
+      percent: 25,
+      speedBytesPerSec: 2 * 1024 * 1024,
+      etaSeconds: 15,
+      connections: 8,
+    });
+  });
+});
+
+describe("dashboard.js 运行时契约：凭据保护、取消保护与 UI 脚本语法", () => {
+  const panel = require("../../fnos-packaging/cmd/dashboard.js");
+
+  it("mergeProxyInput 在提交脱敏占位符时保留原凭据，留空 custom 回落 direct", () => {
+    const existing = { mode: "custom", url: "http://bob:hunter2@127.0.0.1:7890", noProxy: "" };
+    const kept = panel.mergeProxyInput({ mode: "custom", url: "http://***@127.0.0.1:7890", noProxy: ".local" }, existing);
+    expect(kept.ok).toBe(true);
+    expect(kept.value).toEqual({ mode: "custom", url: "http://bob:hunter2@127.0.0.1:7890", noProxy: ".local" });
+
+    const downgraded = panel.mergeProxyInput({ mode: "custom", url: "   " }, existing);
+    expect(downgraded.ok).toBe(true);
+    expect(downgraded.value.mode).toBe("direct");
+    expect(downgraded.value.url).toBe("");
+
+    const bad = panel.mergeProxyInput({ mode: "custom", url: "socks5://127.0.0.1:1080" }, existing);
+    expect(bad.ok).toBe(false);
+  });
+
+  it("safeProxySummary 对外永不泄露密码，cancelCurrentUpdate 空闲返回 409", () => {
+    const summary = panel.safeProxySummary({
+      proxy: { mode: "custom", url: "http://bob:hunter2@127.0.0.1:7890", noProxy: "localhost" },
+    }, {});
+    expect(summary.hasCredentials).toBe(true);
+    expect(summary.url).toBe("http://***@127.0.0.1:7890");
+    expect(summary.effectiveUrl).toBe("http://***@127.0.0.1:7890");
+    expect(JSON.stringify(summary)).not.toContain("hunter2");
+    expect(JSON.stringify(summary)).not.toContain("bob");
+
+    expect(panel.cancelCurrentUpdate()).toMatchObject({ ok: false, code: 409 });
+  });
+
+  it("renderUi 包含 8 套主题与关键交互元素，且全部内联脚本通过语法校验", async () => {
+    const vm = await import("node:vm");
+    const html = panel.renderUi();
+    // light 是 :root 默认主题，其余 7 套各有 data-theme 覆盖；THEME_META 中包含全部 8 套
+    for (const theme of ["light", "dark", "glass-light", "glass-dark", "brutal", "gruvbox", "nord", "dracula"]) {
+      expect(html).toContain(`id: "${theme}"`);
+    }
+    for (const theme of ["dark", "glass-light", "glass-dark", "brutal", "gruvbox", "nord", "dracula"]) {
+      expect(html).toContain(`data-theme="${theme}"`);
+    }
+    for (const id of ["dlProgressWrap", "dlStepper", "btnCancelUpdate", "proxyModePill", "proxyModeSeg", "btnTestProxy", "apMask"]) {
+      expect(html).toContain(`id="${id}"`);
+    }
+    const scripts = [...html.matchAll(/<script>([\s\S]*?)<\/script>/g)].map((m) => m[1]);
+    expect(scripts.length).toBeGreaterThanOrEqual(2);
+    for (const code of scripts) {
+      expect(() => new vm.Script(code)).not.toThrow();
+    }
+  });
+});
+
 describe("restartHealthDecision（防异步重启误回滚竞态）", () => {
   it("停止/启动窗口期不健康 → 继续 wait", () => {
     expect(lib.restartHealthDecision({
@@ -427,7 +614,6 @@ describe("restartHealthDecision（防异步重启误回滚竞态）", () => {
       currentPid: 1507614,
       oldPid: 1507614,
     })).toBe("wait");
-    // /api/version 暂不可用时也继续等
     expect(lib.restartHealthDecision({
       healthy: true,
       currentVersion: null,
@@ -447,7 +633,6 @@ describe("restartHealthDecision（防异步重启误回滚竞态）", () => {
       currentPid: 1588999,
       oldPid: 1507614,
     })).toBe("ready");
-    // 版本已切到新版时，即便 pid 文件尚未刷新也认可
     expect(lib.restartHealthDecision({
       healthy: true,
       currentVersion: "1.8.9",
