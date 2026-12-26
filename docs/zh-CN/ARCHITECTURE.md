@@ -257,6 +257,31 @@ fallback 决策由 `open-sse/services/accountFallback.js` 依据状态码与错�
 `router` 的协议契约（`criteria` 而非 `options`）、健康度"排除信号"语义、失败模式与排障见
 [`combo-router-decision-technical-report.md`](combo-router-decision-technical-report.md)。
 
+## 智能路由（Optimizer）
+
+智能路由在**请求前**于内存中动态调整候选顺序与首选集合，**不修改**用户保存的组合配置。核心链路位于 `src/sse/services/optimizerRuntime.js` 的 `optimizeCandidates()`（冷却剔除 → L2 排序 → SWRR → 供应商轮换），返回 `{ models, primary, excluded, ruleEngine }` 后交由 `open-sse/services/combo.js` 的 `handleComboChat()` 执行。
+
+### 分层与边界
+
+- **宿主层（`src/`）**：`src/lib/optimizer/*` 负责规则、模板、AI 归纳、L2 排序、SWRR、探针、组合生成；`src/sse/services/optimizerRuntime.js` 持有 DB 快照刷新与请求侧同步读取；`src/app/api/optimizer/*` 暴露配置/规则/评估/冷却等 REST 接口，`src/app/(dashboard)/dashboard/optimizer/` 为面板。
+- **引擎层（`open-sse/` 白名单内）**：`services/errorSignature.js`（错误签名归因）、`services/ruleMatcher.js`（规则匹配）、`services/errorRouter.js`（失败分支路由与冷却决策）、`services/modelRateLimitCooldown.js`（供应商级冷却表）、`services/optimizerPolicy.js`、`services/optimizerProviderAliases.js`、`services/prefilterTrace.js`、`services/combo.js`。
+- **单向注入**：宿主通过 `optimizeCandidates` 产出的 `ruleEngine` 运行时注入规则快照、冷却覆盖与回调，引擎层不反向依赖 `src/` 或 DB。
+
+### 排序与调度要点
+
+- **L2 排序**（`src/lib/optimizer/l2Ranking.js`）：能力档 `tier` 优先；同档内按总分降序；分差 ≤ `BUSYNESS_TIE_EPSILON (0.02)` 视为近似同分，再按 `busyBucket`（高繁忙桶后置）→ 原始索引 tie-break。busyness 不跨档压制。
+- **SWRR**（`swrr-optimizer.test.js` 覆盖）：位于 L2 之后、冷却预测之前，按 `min(quotaRemainingRatio, headroomRatio)` 计算权重（全缺失时等权，权重限 `0.1~1`，缓存最短刷新 5s）。**仅在同 tier 内重排**，tier 0（兜底档）保持 L2 原序；候选 ≤ 1 或 `swrrEnabled=false` 时直接回退 L2 原序。
+- **供应商维度轮换**：在 `optimizeCandidates` 输出之后、所有路由分支（fallback/router/fusion）之前统一执行；仅当供应商集合长度**永久变化**时重置轮换索引，冷却波动导致的临时缺员不重置。日志标记 `COMBO-PROVIDER-ROTATION`。
+- **冷却池**：按供应商维度共享限流间隔、连续/累计限流次数与退避窗口；该供应商下所有模型冷却期内一并跳过。优先级覆盖链：账号锁绝对时长 > 上游 Retry-After（封顶 900s） > 账号锁相对时长 > 指数退避，同时取最大；短信号仅在同类同模型时允许截断长窗口。冷却状态可视化与手动解除见 `CooldownPoolView`（优化器面板内）与 `api/optimizer/rate-limits`。
+
+### 历史分析与规则生命周期
+
+冷启动由用户手动触发（`api/optimizer/rules/jobs` → `coldStartJob.js`）：按用户所选时间窗口读取日志归档 + 实时缓冲 → 归一化签名聚合 → 模板优先 → AI 归纳（失败累计 3 次标记 `exhausted` 不再自动重试）→ 回放验证（排除生成样本事件）→ 落库。规则按 `TTL` 分段衰减退出（每 6h 权重 ×0.5，3 次归零），归档后 7 天冷却期内不为同 `(provider, category, action)` 重新生成。所有自动规则默认 `enabled:false`，用户确认后才生效，且不覆盖用户规则。
+
+### 引擎边界说明
+
+`open-sse/` 相对 `origin/main` 只允许白名单文件存在差异，权威名单见 `scripts/check-open-sse-boundary.mjs` 的 `OPEN_SSE_WHITELIST`（当前 41 个文件，含 `open-sse/AGENTS.md` 豁免），判定命令 `npm run check:open-sse`。详见 `open-sse/AGENTS.md` 与 `AGENTS.md`。
+
 ## OAuth 引导与 Token 刷新生命周期
 
 ```mermaid

@@ -23,7 +23,7 @@ test.14-19 滚动）内发现并修复，各配回归测试钉死。
   usageKey 参数**——参数在调用边界被静默丢弃。
 - **后果**：同毫秒、同 token 数的两笔独立请求命中内容去重被合并为一行
   （usageKey 合同当初正是为修这个而生，见
-  [usage-usageKey-contract.md](usage-usageKey-contract.md)）。
+  [usage-usageKey-contract.md](../../usage-usageKey-contract.md)）。
 - **闸门**：`usage-stats-usagekey.test.js`——同毫秒同内容双调用、不同 key
   → 两行都存活且各带自己的 key。
 

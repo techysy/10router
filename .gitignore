@@ -140,3 +140,32 @@ desktop/dist2/
 
 # 本地 UI 验证用的隔离数据目录（dev server 的 DATA_DIR）
 .uicap-data/
+/.trae/
+/.uploads/
+/.attachments/
+
+# 根目录 patch/bundle 生成物（快照工作区常误提交），只忽略根层
+/*.patch
+/*.bundle
+# 所有层级的 AI 快照/调试 patch（防止 AI 在子目录提交也泄漏）
+**/*.snapshot.patch
+**/*.debug.patch
+**/*-artifacts.patch
+**/*-evaluate-task.patch
+**/*-review-*.patch
+**/*-remediation-*.patch
+**/*-provider-select-*.patch
+**/*-triage-*.patch
+# 根目录临时调试脚本（快照工作区常误提交）
+/.tmp-*
+/.tmpmod/
+# 所有层级的临时备份文件
+**/*.bak
+**/*.orig
+**/*.tmp
+**/*.dump
+**/*.swp
+**/*~
+# 所有层级的 git bundle（永远不应提交）
+**/*.bundle
+**/*.git.bundle
