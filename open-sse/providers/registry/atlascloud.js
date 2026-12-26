@@ -7,9 +7,9 @@ export default {
     icon: "cloud_queue",
     color: "#2563EB",
     textIcon: "AC",
-    website: "https://www.atlascloud.ai",
+    website: "https://www.atlascloud.ai?utm_source=github&utm_medium=link&utm_campaign=10router",
     notice: {
-      apiKeyUrl: "https://console.atlascloud.ai/api-keys",
+      apiKeyUrl: "https://console.atlascloud.ai/api-keys?utm_source=github&utm_medium=link&utm_campaign=10router",
     },
   },
   category: "apikey",
