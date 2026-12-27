@@ -146,6 +146,7 @@
   "dev.build.ref": "引用: 为 WSL 构建发布 {refName} → {commit}（构建结束后删除）",
   "dev.build.incomplete": "WSL 构建没有在 {outDir} 留下预期的产物（找到：{found}）",
   "dev.build.gateFailed": "产物没过部署前闸门：{fails}",
+  "dev.build.toolchainMissing": "装完依赖后仍无法从 {dir} 解析到 {tool}——构建会在最后一步才失败；看上面的安装输出",
   "dev.build.step.worktree": "detached worktree",
   "dev.build.step.deps": "npm ci",
   "dev.build.step.stamp": "盖测试号",

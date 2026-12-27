@@ -9,7 +9,7 @@
 //   node scripts/fpk-deploy-gate.mjs <server.tar.gz> //     [--expect-file <path-in-tar> --expect-regex <pattern>]... //     [--min-size-mb 30] [--min-entries 3000] [--min-nm-files 200] [--allow-release] [--json]
 //
 // --json prints one object { schemaVersion, ok, tarball, facts, fails } instead of the
-// text report (same checks, same exit code) — `10router deploy nas` reads it.
+// text report (same checks, same exit code) — `10router deploy --target nas` reads it.
 //
 // Gates: size floor · entry-count floor · node_modules real-file count ·
 // absolute-symlink poison · version must be -test.N · BUILD_ID non-empty ·

@@ -134,6 +134,9 @@ describe("fpk-local.sh ↔ build", () => {
     expect(passed.has("--clone")).toBe(true);
     expect(passed.has("--no-smoke")).toBe(true);
     expect(build).toContain('path.join(repo, "scripts", "fpk-local.sh")');
+    // The closing hint must be the form deploy actually accepts (--target, not a positional word).
+    expect(script).toContain('10router deploy --target nas --build \\"$EXPORT_WIN\\"');
+    expect(script).not.toMatch(/10router deploy nas\b/);
   });
 
   it("the explicit-ref path asserts the clone's HEAD and lets the requested round be stamped again without wiping the ledger", () => {

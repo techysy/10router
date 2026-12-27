@@ -112,8 +112,11 @@ async function buildDesktop({ repo, opts, ref, commit, outDir, log, deps }) {
   const wt = await shared.ensureWorktree(repo, worktree, commit, deps);
   log(t(wt.created ? "dev.build.worktreeCreate" : "dev.build.worktreeReuse", { wt: worktree }));
 
-  // Dependencies follow the lockfile; the desktop tree only when packaging.
-  const dirs = opts.package === "none" ? [worktree] : [worktree, path.join(worktree, "desktop")];
+  // Dependencies follow the lockfile, in every package the build touches: the
+  // Next.js app (root), the launcher whose build script needs esbuild (cli/),
+  // and the shell when packaging (desktop/). Same three the manual flow installs.
+  const dirs = [worktree, path.join(worktree, "cli")];
+  if (opts.package !== "none") dirs.push(path.join(worktree, "desktop"));
   for (const dir of dirs) {
     if (shared.depsUpToDate(dir)) {
       log(t("dev.build.depsSkip", { dir: path.relative(worktree, dir) || "." }));
@@ -122,8 +125,18 @@ async function buildDesktop({ repo, opts, ref, commit, outDir, log, deps }) {
     const npm = shared.npmInvocation();
     if (!npm) throw new Error(t("dev.common.noNpm"));
     log(t("dev.build.depsInstall", { dir: path.relative(worktree, dir) || "." }));
-    await stepRun(log, "deps", run(npm.cmd, [...npm.pre, "ci", "--prefer-offline", "--no-audit", "--no-fund"], { cwd: dir, env, spawn }));
+    // cli/'s postinstall warms the user's own ~/.10router/runtime — not this build's business.
+    const ignoreScripts = dir === path.join(worktree, "cli") ? ["--ignore-scripts"] : [];
+    await stepRun(log, "deps", run(npm.cmd, [...npm.pre, "ci", "--prefer-offline", "--no-audit", "--no-fund", ...ignoreScripts], { cwd: dir, env, spawn }));
     shared.recordLockfile(dir);
+  }
+  // The build costs minutes and needs these only at its very end: make sure they
+  // resolve now, so a missing one fails in seconds instead of after the compile.
+  const tools = [[path.join(worktree, "cli"), "esbuild"]];
+  if (opts.package !== "none") tools.push([path.join(worktree, "desktop"), "electron-builder/cli.js"]);
+  for (const [dir, tool] of tools) {
+    const probe = await run(process.execPath, ["-e", `require.resolve(${JSON.stringify(tool)})`], { cwd: dir, env, spawn, echo: null });
+    if (!probe.ok) throw new Error(t("dev.build.toolchainMissing", { tool, dir: path.relative(worktree, dir) }));
   }
 
   // The stamp lives and dies with this worktree: no --revert, nothing to forget.

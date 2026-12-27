@@ -29,7 +29,7 @@
 #   --ref <rev>  只构建这个提交:从 --source(默认 Windows 工作树)按引用走本地传输抓取 → detached
 #                检出 → 断言 HEAD == 请求的提交 → 依赖随 package-lock.json 同步 → rm -rf .next
 #                干净构建。**必须与 --version 一起给**(显式输入,不自动推号)。克隆的 main 不动。
-#                10router build nas 走的就是这条路。旧路径把克隆快进到 Windows 主检出的本地
+#                10router build --target nas 走的就是这条路。旧路径把克隆快进到 Windows 主检出的本地
 #                main——主检出陈旧/分叉时会装旧代码(2026-12-27 实踩)。
 #   --source DIR --ref 的来源仓库(WSL 路径)。默认 FPK_WINREPO。
 #   --no-build   复用克隆里现有 .next/standalone。要求克隆**已盖测试号**(版本号烘焙进 bundle,
@@ -95,7 +95,7 @@ if [ "$BUILD" = 1 ]; then
     # ---------- 1') 显式 ref:只构建指定的提交 ----------
     # 来源仓库里按引用走本地传输抓取(WSL 直连 GitHub 不通)→ detached 检出 → 断言 HEAD。
     # 裸 SHA 不能直接 fetch(git 拒绝未通告的对象),调用方要先在来源仓库打一个引用
-    # (10router build nas 会打 refs/10router-build/<id>,用完即删)。
+    # (10router build --target nas 会打 refs/10router-build/<id>,用完即删)。
     [ -n "$VERSION" ] || { echo "✗ --ref 必须与 --version 一起给(显式输入,不自动推号)"; exit 1; }
     SRC="${SOURCE:-$WINREPO}"
     [ -e "$SRC/.git" ] || { echo "✗ 来源仓库不存在: $SRC(--source)"; exit 1; }
@@ -266,7 +266,7 @@ cp "10router-$FPK_VER-url-$PLATFORM.fpk" "10router-$FPK_VER-iframe-$PLATFORM.fpk
 echo
 echo "✅ 完成。产物在: $EXPORT"
 EXPORT_WIN=$(wslpath -w "$EXPORT" 2>/dev/null || echo "$EXPORT")
-echo "   热替换: 10router deploy nas --build \"$EXPORT_WIN\"   (默认 dry-run,--yes 才动)"
+echo "   热替换: 10router deploy --target nas --build \"$EXPORT_WIN\"   (默认 dry-run,--yes 才动)"
 echo "           或 bash scripts/nas-deploy.sh $FPK_VER        (在仓库根目录跑;它只读 <仓库>/fnos-packaging/,--out 导到别处要先拷回去)"
 echo "   或应用中心安装:   10router-$FPK_VER-url-$PLATFORM.fpk"
 [ "$KEEP" = 0 ] && [ "$STAMPED" = 1 ] && echo "   (测试号已自动回退;要保留加 --keep-version)"

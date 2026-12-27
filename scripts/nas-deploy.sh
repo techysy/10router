@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # 10Router NAS 热替换部署线(在 Git Bash / Windows 侧跑;WSL 没有 ssh,别在 WSL 里跑本脚本):
 #   预检 → 闸门 → 传 server tar → NAS 预解包 → 原子交换 → appcenter 重启 → 验证;验证失败自动回滚旧版
-#   远端逻辑在 scripts/nas-remote-deploy.sh(与 `10router deploy nas` 共用同一份),经 stdin 喂给 ssh。
+#   远端逻辑在 scripts/nas-remote-deploy.sh(与 `10router deploy --target nas` 共用同一份),经 stdin 喂给 ssh。
 #
 # 输入是 scripts/fpk-local.sh(WSL 打包线)导出的 server tar:
 #   bash scripts/nas-deploy.sh [版本号] [--dry-run]

@@ -76,10 +76,6 @@ function sha256File(file, { fsImpl = fs } = {}) {
   return crypto.createHash("sha256").update(fsImpl.readFileSync(file)).digest("hex");
 }
 
-function fileBytes(file, { fsImpl = fs } = {}) {
-  return fsImpl.statSync(file).size;
-}
-
 /** process.env without the variables that break the children we spawn, plus the scratch ledger. */
 function childEnv(base = process.env) {
   const env = { ...base };
@@ -172,7 +168,8 @@ async function git(repo, args, deps = {}) {
 async function resolveRef(repo, ref, deps = {}) {
   let commit = "";
   try {
-    commit = await git(repo, ["rev-parse", "--verify", "--quiet", `${ref}^{commit}`], deps);
+    // Both lookups are bookkeeping: their output must not pass for progress.
+    commit = await git(repo, ["rev-parse", "--verify", "--quiet", `${ref}^{commit}`], { ...deps, echo: null });
   } catch {
     commit = "";
   }
@@ -250,8 +247,8 @@ async function ensureWorktree(repo, wt, commit, deps = {}) {
     await exec(["reset", "-q", "--hard", commit], wt);
     // -x also removes ignored files (.next-cli-build, cli/app, .env …): a build
     // tree starts empty. node_modules is kept — the lockfile decides whether it
-    // is still valid.
-    await exec(["clean", "-fdx", "-e", "node_modules", "-e", "desktop/node_modules"], wt);
+    // is still valid. Quiet: on a reused tree this lists thousands of files.
+    await exec(["clean", "-q", "-fdx", "-e", "node_modules", "-e", "desktop/node_modules"], wt);
   }
   const head = (await run("git", ["rev-parse", "HEAD"], { cwd: wt, env, echo: null, spawn })).stdout.trim();
   if (head !== commit) throw new Error(t("dev.build.headMismatch", { head: head.slice(0, 9), commit: commit.slice(0, 9) }));
@@ -310,10 +307,6 @@ function parseDevArgs(argv) {
   return { common, errors, value };
 }
 
-function renderPlan(lines) {
-  return lines.join("\n");
-}
-
 function usage(bin, command, message) {
   return usageError(bin, command, message);
 }
@@ -329,14 +322,12 @@ module.exports = {
   defaultOutDir,
   depsUpToDate,
   ensureWorktree,
-  fileBytes,
   findRepoRoot,
   git,
   isRepoRoot,
   mainWorktree,
   npmInvocation,
   parseDevArgs,
-  renderPlan,
   recordLockfile,
   resetRoundLedger,
   resolveRef,

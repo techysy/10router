@@ -10,7 +10,7 @@
 #   .\test-local.ps1 -SkipAppBuild              # 复用已有 cli/app(源码没变时省一次 Next build)
 #   .\test-local.ps1 -Marker "payload_too_short"  # 额外断言装好的产物里含该字面量
 #   .\test-local.ps1 -StopTimeoutSec 180             # 停旧实例最多等多久(默认 60 秒;2026-12-27 实测主进程偶尔拖一分多钟)
-#   .\test-local.ps1 -Mode install -PrebuiltSetup <exe>  # 用已打好的 Setup.exe,不再重打(10router build desktop 走这条)
+#   .\test-local.ps1 -Mode install -PrebuiltSetup <exe>  # 用已打好的 Setup.exe,不再重打(10router build --target desktop 走这条)
 #
 # 模式怎么选(别一上来就 replace):
 #   只改 public/** 且不在乎版本号 → -Mode ui   (不构建、不重启:静态文件按请求读盘,拷完刷新即可)
@@ -190,7 +190,7 @@ try {
     $sw = [Diagnostics.Stopwatch]::StartNew()
     if ($Mode -eq "replace") {
         if ($PrebuiltUnpacked -ne "") {
-            # 10router build desktop 已在隔离 worktree 里跑过 electron-builder:直接用它的
+            # 10router build --target desktop 已在隔离 worktree 里跑过 electron-builder:直接用它的
             # win-unpacked。下面的完整性校验照常跑(缺 package.json / custom-server.js /
             # .next-cli-build 就拒)。
             Step 4 "使用预构建的 win-unpacked: $PrebuiltUnpacked"
@@ -245,7 +245,7 @@ try {
         Ok "app + app.asar 已换(保留安装器的 elevate.exe)"
     } elseif ($Mode -eq "install") {
         if ($PrebuiltSetup -ne "") {
-            # 10router build desktop 已在隔离 worktree 里打过安装包:直接用它,省掉重打的几分钟。
+            # 10router build --target desktop 已在隔离 worktree 里打过安装包:直接用它,省掉重打的几分钟。
             # 文件名带版本号,对不上就拒——装错了版本,step 7 的版本校验也会挂,不如早点说。
             Step 4 "使用预构建安装包 $PrebuiltSetup"
             if (-not (Test-Path $PrebuiltSetup)) { Die "预构建安装包不存在: $PrebuiltSetup" }

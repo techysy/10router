@@ -5,7 +5,7 @@
 #   ssh nas bash -s -- rollback <BASE> <server.bak-…> <PORT>                               < scripts/nas-remote-deploy.sh
 #   ssh nas bash -s -- prune    <BASE> <KEEP>                                               < scripts/nas-remote-deploy.sh
 #
-# 两个调用方共用这一份:scripts/nas-deploy.sh(Git Bash)与 `10router deploy nas`(Node)。
+# 两个调用方共用这一份:scripts/nas-deploy.sh(Git Bash)与 `10router deploy --target nas`(Node)。
 # 以前远端逻辑内嵌在 nas-deploy.sh 的 heredoc 里(本地展开 + 逐字符转义),与
 # scripts/fpk-hot-replace.sh 是两套平行实现;现在参数一律走 argv,这里只看位置参数。
 # 喂之前记得去掉 \r(Windows 检出在 autocrlf=true 下是 CRLF,远端 bash 会噎住)。
@@ -138,7 +138,7 @@ deploy)
   done
   case "$m" in '{"object"'*data*) ;; *) echo "✗ [NAS] /v1/models 异常: $m"; false ;; esac
   echo "-- [NAS] login=200 dashboard=$d models=ok"
-  # 事实交给调用方判(10router deploy nas 拿 build.json 里的 commit/buildId 比对):
+  # 事实交给调用方判(10router deploy --target nas 拿 build-nas.json 里的 commit/buildId 比对):
   # loopback 不需要令牌,/api/version 与 /api/build/marker 都在本机打。
   echo "FACT /api/version=$(curl -s -m 10 "http://127.0.0.1:$PORT/api/version" | tr -d '\n')"
   [ -z "$NEEDLE" ] || echo "FACT marker=$(curl -s -m 60 -G --data-urlencode "needle=$NEEDLE" "http://127.0.0.1:$PORT/api/build/marker" | tr -d '\n')"
@@ -178,7 +178,7 @@ rollback)
   ;;
 
 prune)
-  # 只在调用方明确要求时才删(10router deploy nas --keep-backups N --yes):保留最新 N 份,其余删掉。
+  # 只在调用方明确要求时才删(10router deploy --target nas --keep-backups N --yes):保留最新 N 份,其余删掉。
   [ $# -ge 2 ] || fail "prune 需要 <BASE> <KEEP>"
   BASE=$1 KEEP=$2
   case "$KEEP" in ''|*[!0-9]*) fail "KEEP 必须是非负整数(收到: $KEEP)" ;; esac

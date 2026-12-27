@@ -146,6 +146,7 @@
   "dev.build.ref": "ref: publishing {refName} → {commit} for the WSL build (removed afterwards)",
   "dev.build.incomplete": "the WSL build did not leave the expected artifacts in {outDir} (found: {found})",
   "dev.build.gateFailed": "the artifact failed the pre-deploy gate: {fails}",
+  "dev.build.toolchainMissing": "{tool} cannot be resolved from {dir} after npm ci — the build would only fail at its last step; see the install output above",
   "dev.build.step.worktree": "detached worktree",
   "dev.build.step.deps": "npm ci",
   "dev.build.step.stamp": "stamp version",

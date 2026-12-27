@@ -175,8 +175,12 @@ function fixture() {
   write(path.join(repo, "scripts", "nas-remote-deploy.sh"), "#!/usr/bin/env bash\r\nexit 0\r\n");
   write(path.join(repo, "scripts", "fpk-deploy-gate.mjs"), "// gate\n");
   const lock = JSON.stringify({ lockfileVersion: 3, packages: {} });
+  const cliLock = JSON.stringify({ lockfileVersion: 3, name: "@techysy/10router", packages: {} });
   write(path.join(wt, "package-lock.json"), lock);
   write(path.join(wt, "node_modules", ".10router-lock"), `${sha256(lock)}\n`);
+  // cli/ is its own package: its build script needs esbuild from ITS node_modules.
+  write(path.join(wt, "cli", "package-lock.json"), cliLock);
+  write(path.join(wt, "cli", "node_modules", ".10router-lock"), `${sha256(cliLock)}\n`);
   write(path.join(wt, "cli", "app", ".next-cli-build", "BUILD_ID"), "BldDesktop1\n");
   return { root, repo, wt, out };
 }
@@ -260,7 +264,8 @@ describe("dev shared — resolveRef", () => {
     expect(await shared.resolveRef("R", "feat/x", { runCommand: runner.runCommand })).toEqual({ commit: COMMIT, pushed: false });
     expect(runner.calls[0].args).toEqual(["-C", "R", "rev-parse", "--verify", "--quiet", "feat/x^{commit}"]);
     expect(runner.calls[1].args).toEqual(["-C", "R", "branch", "-r", "--contains", COMMIT]);
-    // The contains lookup is bookkeeping: its output must not be echoed as if it were progress.
+    // Both lookups are bookkeeping: their output must not be echoed as if it were progress.
+    expect(runner.calls[0].opts.echo).toBeNull();
     expect(runner.calls[1].opts.echo).toBeNull();
   });
 
@@ -329,7 +334,7 @@ describe("dev shared — the developer's checkout is never a build tree", () => 
       `-C ${fx.repo} worktree list --porcelain`,
       `checkout -q --detach ${COMMIT}`,
       `reset -q --hard ${COMMIT}`,
-      "clean -fdx -e node_modules -e desktop/node_modules",
+      "clean -q -fdx -e node_modules -e desktop/node_modules",
       "rev-parse HEAD",
       "status --porcelain --untracked-files=no",
     ]);
@@ -569,12 +574,16 @@ describe.runIf(process.platform === "win32")("build — run, desktop", () => {
       `git -C ${fx.repo} worktree list --porcelain`,
       `git checkout -q --detach ${COMMIT}`,
       `git reset -q --hard ${COMMIT}`,
-      "git clean -fdx -e node_modules -e desktop/node_modules",
+      "git clean -q -fdx -e node_modules -e desktop/node_modules",
       "git rev-parse HEAD",
       "git status --porcelain --untracked-files=no",
+      `${process.execPath} -e require.resolve("esbuild")`,
       `${process.execPath} ${path.join(fx.wt, "scripts", "test-build-version.mjs")} ${VERSION}`,
       `${process.execPath} ${path.join(fx.wt, "cli", "scripts", "build-cli.js")}`,
     ]);
+    // The tool probe runs where the build will resolve it from.
+    expect(r.calls[8].opts.cwd).toBe(path.join(fx.wt, "cli"));
+    expect(r.calls[8].opts.echo).toBeNull();
     for (const call of r.calls) {
       expect(call.opts.env.ELECTRON_RUN_AS_NODE, "ELECTRON_RUN_AS_NODE reached a child").toBeUndefined();
       expect(call.opts.env.TEST_BUILD_ROUND_FILE).toBe(path.join(tmpdir(), "10router-build", "round-ledger.json"));
@@ -616,6 +625,37 @@ describe.runIf(process.platform === "win32")("build — run, desktop", () => {
     expect(npm.args.slice(1)).toEqual(["ci", "--prefer-offline", "--no-audit", "--no-fund"]);
     expect(npm.opts.cwd).toBe(fx.wt);
     expect(moved.log.join("\n")).toContain("npm ci in .");
+  });
+
+  it("cli/ is its own package: its deps are installed with --ignore-scripts, and a tool the build needs is probed before the compile", async () => {
+    const fx = fixture();
+    rmSync(path.join(fx.wt, "cli", "node_modules", ".10router-lock"));
+    const r = await runBuild(fx, { refCommit: COMMIT, porcelain: porcelain(fx.repo, fx.wt, COMMIT) });
+    expect(r.code).toBe(0);
+    const npm = r.calls.filter((c) => c.args.some((a) => a.endsWith("npm-cli.js")));
+    expect(npm).toHaveLength(1);
+    expect(npm[0].opts.cwd).toBe(path.join(fx.wt, "cli"));
+    expect(npm[0].args.slice(1)).toEqual(["ci", "--prefer-offline", "--no-audit", "--no-fund", "--ignore-scripts"]);
+    expect(r.log.join("\n")).toContain("npm ci in cli");
+    // …and the marker was recorded, so the next run skips it.
+    expect((await runBuild(fx, { refCommit: COMMIT, porcelain: porcelain(fx.repo, fx.wt, COMMIT) })).calls.some((c) => c.args.some((a) => a.endsWith("npm-cli.js")))).toBe(false);
+  });
+
+  it("a tool the build needs only at its end is probed before the stamp and the multi-minute compile", async () => {
+    const fx = fixture();
+    const git = gitFake({ refCommit: COMMIT, porcelain: porcelain(fx.repo, fx.wt, COMMIT) });
+    const runner = fakeRunner((cmd, args) => (cmd === "git" ? git(cmd, args) : cmd === process.execPath && args[1].includes("require.resolve") ? { ok: false, status: 1, stdout: "", stderr: "Error: Cannot find module 'esbuild'" } : cmd === process.execPath ? ok() : undefined));
+    const { build } = loadDev("en");
+    const cap = capture();
+    const code = await build.run(["--target", "desktop", "--ref", "abc1234", "--version", VERSION, "--package", "none", "--repo", fx.repo, "--worktree", fx.wt, "--out", fx.out], { runCommand: runner.runCommand });
+    cap.restore();
+    expect(code).toBe(1);
+    expect(cap.out.error.join("\n")).toContain("esbuild cannot be resolved from cli");
+    expect(runner.calls.some((c) => c.args.some((a) => a.endsWith("test-build-version.mjs"))), "nothing may be stamped").toBe(false);
+    expect(runner.calls.some((c) => a_(c.args)), "nothing may be built").toBe(false);
+    function a_(args) {
+      return args.some((a) => a.endsWith("build-cli.js"));
+    }
   });
 
   it("--json prints the record itself and nothing else on stdout", async () => {
