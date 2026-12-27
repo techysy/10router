@@ -23,7 +23,7 @@ npm run build && PORT=20128 HOSTNAME=0.0.0.0 npm run start           # productio
 ```
 - Bun variants: `npm run dev:bun` / `build:bun` / `start:bun`.
 - Default runtime port is **20128** (dashboard at `/dashboard`, API at `/v1`).
-- Lint: `npx eslint .` (config `eslint.config.mjs`, extends `eslint-config-next`).
+- Lint: `npm run lint:changed` — ESLint over the files changed since the base (`$BASE_REF`, else `origin/main`); an error fails, a warning only prints. This is the CI `lint` job's scope on every PR / push to main (CI also runs `next build`). Config `eslint.config.mjs`, extends `eslint-config-next`. The whole-repo `npm run lint` / `npx eslint .` is **not clean yet** (≈146 errors, mostly `react-hooks/*`) — don't gate on it locally.
 
 CLI package (`cli/`):
 ```bash

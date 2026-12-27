@@ -65,3 +65,57 @@ jobs:
           name: vitest-results
           path: ${{ runner.temp }}/results.json
           if-no-files-found: warn
+
+  # ESLint over the files this change touched. The whole-repository lint is
+  # not clean yet (≈146 errors, all React-hooks rules from the newer
+  # eslint-config-next), so the gate is scoped: an error in a changed file
+  # fails, old code is not punished. See scripts/lint-changed-files.mjs.
+  lint:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          # The diff against the base needs the history.
+          fetch-depth: 0
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+          cache: npm
+
+      - name: Install dependencies
+        run: npm install --no-audit --no-fund
+
+      - name: Lint changed files
+        env:
+          # pull_request: the PR's base. push: the previous tip (all zeroes on a
+          # new branch — the script then falls back to HEAD~1). Else: HEAD~1.
+          BASE_REF: ${{ github.event_name == 'pull_request' && github.event.pull_request.base.sha || github.event.before || 'HEAD~1' }}
+        run: node scripts/lint-changed-files.mjs
+
+  # `next build` on every change. Until now the build only ran in the
+  # tag-triggered release workflows, so code that does not compile could be
+  # merged and the first signal came at release time. Same runner and
+  # invocation as build-server.yml.
+  #
+  # What this does NOT catch: an ESM named import that the target module does
+  # not export does not fail the build (2026-09-17, localDb shim: build green,
+  # every chat request 500). That class is covered only by the two export
+  # guard tests under tests/unit/ and by hitting the route at runtime.
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+          cache: npm
+
+      - name: Install dependencies
+        run: npm install --no-audit --no-fund
+
+      - name: Build standalone server
+        run: NEXT_DIST_DIR=.next-cli-build npm run build
