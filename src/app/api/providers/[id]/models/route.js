@@ -473,6 +473,12 @@ const PROVIDER_MODELS_CONFIG = {
   "siliconflow-cn": createOpenAIModelsConfig("https://api.siliconflow.cn/v1/models"),
   atlascloud: createOpenAIModelsConfig("https://api.atlascloud.ai/v1/models"),
   hopscotch: createOpenAIModelsConfig("https://api.hopscotchlabs.ai/v1/models"),
+  trustedrouter: {
+    ...createOpenAIModelsConfig("https://api.trustedrouter.com/v1/models"),
+    // The catalogue also lists embedding, image and video models; keep the chat ones.
+    parseResponse: (data) =>
+      parseOpenAIStyleModels(data).filter((m) => m?.trustedrouter?.supports_chat !== false),
+  },
   hyperbolic: createOpenAIModelsConfig("https://api.hyperbolic.xyz/v1/models"),
   ollama: createOpenAIModelsConfig("https://ollama.com/api/tags"),
   // ollama-local: url resolved dynamically below via providerSpecificData.baseUrl
