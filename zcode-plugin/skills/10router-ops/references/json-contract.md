@@ -9,7 +9,7 @@ Rules that hold for every command:
 - `--json` prints **one JSON object on stdout** — nothing else. Progress, children's output and hints go to stderr.
 - Exit code `0` ok · `1` failed · `2` usage error. A usage error prints nothing on stdout: the reason is on stderr.
 - `schemaVersion` is `1` everywhere today. Fields are additive within a version; a removal bumps it.
-- IDs, `reason` codes and enum-like values are stable English. **`error` strings are human text and follow the machine's language** — show them to the user, branch on exit codes and keys instead.
+- IDs, `reason` codes and enum-like values are stable English. **`error` strings are human text and follow the machine's language**, and so do the hints on stderr — show them to the user, branch on exit codes and keys instead.
 
 ---
 
@@ -46,7 +46,7 @@ Rules that hold for every command:
 
 | field | meaning |
 |---|---|
-| `ok` | reachable **and** `/api/health` said `ok: true`. Nothing else is judged |
+| `ok` | reachable **and** `/api/health` said `ok: true`. Nothing else is judged — a green `status` says nothing about credentials: on loopback `/api/version` answers without one, so a missing token first shows on a protected `api` call |
 | `launcher.version` | version of the package this command ran from |
 | `disk.version` | the marker the launcher stamps when it starts; `null` when this data dir was never started by it |
 | `server.reachable` | `false` → `server.error` says why (`unreachable`, a timeout, a connection error) and every other `server.*` field is absent |
@@ -84,7 +84,7 @@ On a data dir the server has not yet written its files to:
 }
 ```
 
-Exit `1`. Without `--json`, stdout stays empty and stderr says `No local token: …`. The bootstrap is one request that carries any token — see [Credentials](../SKILL.md#credentials).
+Exit `1`. Without `--json`, stdout stays empty and stderr says `No local token: …`. `source` is the machine-readable way to tell a fresh data dir (`null`) from a wrong one (`local`, yet the instance still answers 401) — `api` cannot: its JSON is the same for both. The bootstrap is one request that carries any token — see [Credentials](../SKILL.md#credentials).
 
 `token` takes no `--port` / `--base-url` (it makes no request): both are a usage error.
 
@@ -121,7 +121,7 @@ Exit `1`. Without `--json`, stdout stays empty and stderr says `No local token: 
 }
 ```
 
-A protected route without a usable token:
+A protected route without a usable token — the same JSON when the token sent was rejected; only the stderr hint differs, in the machine's language:
 
 ```json
 {
@@ -244,7 +244,7 @@ Only requested checks appear: `health` and `version` always; `commit` with `--ex
 | any | `unreachable` | `{}` | nothing answered `/api/health`; the other checks say the same rather than guessing |
 | version | `ok` | `version` | equals `--expect-version` when one was given |
 | version | `mismatch` | `expected`, `actual` | another version is serving |
-| version | `refused` | `status` | `/api/version` answered non-200 and **no token was sent** — a non-loopback target without `--token`, or loopback with no local token available |
+| version | `refused` | `status` | `/api/version` answered non-200 and **no token was sent** — a non-loopback target without `--token`. Never on loopback: `/api/version` is open there, so the check passes with no credential and with a wrong one |
 | version | `bad-token` | `status` | a token was sent and rejected: another machine's, or another data dir's |
 | version | `no-server-version` | — | 200 without a `currentVersion` |
 | commit | `ok` | `commit`, `dirty`, `buildId` | `build.commit` starts with `--expect-sha` |
@@ -256,7 +256,7 @@ Only requested checks appear: `health` and `version` always; `commit` with `--ex
 | marker | `ok` | `matched[]`, `path` | the literal is in the served bundle |
 | marker | `not-found` | `scanned`, `path` | absent from `scanned` assets |
 | marker | `unsupported` | `reason` | the route is missing (`HTTP 404` — older server) or cannot see its build dir (`next dev`) |
-| marker | `unauthorized` / `bad-token` | `status` | the route refused: no token sent that was usable, or a rejected one |
+| marker | `unauthorized` / `bad-token` | `status` | the route refused (non-loopback only — it is open on loopback): no token was sent, or a rejected one was |
 
 `status` is `ok` or `red`. `ok` at the top level means every check is `ok`. A usage problem — unknown flag, `--expect-sha` that is not 7–40 hex chars — is exit `2` with `usage error: … (see: 10router verify --help)` on stderr.
 

@@ -9,7 +9,7 @@ Three habits carry everything below.
 
 1. **Add `--json`.** Every command then prints one `{ schemaVersion, ok, … }` object of IDs and raw facts on stdout — never translated text, whatever the machine's language. Text on stderr is progress for humans.
 2. **Trust the exit code.** `0` ok · `1` failed — a red check, a refused artifact, a rolled-back or mismatching deploy · `2` usage error (stderr names the fix).
-3. **Read-only unless told.** Only `api` with a mutating method and `deploy` / `--rollback` with `--yes` change anything. Run those for the change the user asked for, not because a workflow step suggests it.
+3. **Read-only unless told.** Only `api` with a mutating method and `deploy` / `--rollback` with `--yes` change anything (one side effect apart from those: the credential bootstrap under [Credentials](#credentials)). Run those for the change the user asked for, not because a workflow step suggests it.
 
 ## Where you stand
 
@@ -73,44 +73,64 @@ A marker proves the *new code* is being served, which version and commit cannot 
 
 ### Credentials
 
-- **Loopback:** the CLI derives this machine's own token from its data dir and sends it. Nothing to pass.
-- **That token never leaves the machine.** For a remote box derive *its* token from the two files its server keeps, then pass `--token` (or set `TENROUTER_CLI_TOKEN`). Exit `1` with a reason on stderr when the inputs are missing:
+The CLI reads its credential from `DATA_DIR` — by default this machine's own install — and on loopback targets sends it by itself. For the default install you never handle a token. Everything else is a matter of pointing at the right data dir:
+
+- **Another instance on this machine** (a second port, a container, a test) has its own data dir and its own credential. Prefix **every** command with it — `status`, `token`, `api` and `verify` alike:
+
+  ```bash
+  D=<its data dir>
+  DATA_DIR="$D" 10router api GET /api/settings --port <n> --json
+  ```
+
+  Without `DATA_DIR` the CLI silently reads the *default* install's credential, sends that to the other instance, and `status` reports the wrong `dataDir`. No `--token` and no shell variable are needed: on loopback the derived credential is sent for you.
+- **A remote box** never gets this machine's credential. Derive *its* token from the two files its server keeps and pass `--token` (or set `TENROUTER_CLI_TOKEN`). Check what you got — an empty `--token` is silently ignored:
 
   ```bash
   tok=$(10router token --machine-id "$(ssh nas cat /vol4/@appdata/10router/machine-id)" \
-                     --cli-secret  "$(ssh nas cat /vol4/@appdata/10router/auth/cli-secret)" 2>/dev/null)
+                     --cli-secret  "$(ssh nas cat /vol4/@appdata/10router/auth/cli-secret)")
+  [ -n "$tok" ] || { echo "no token: check the two paths on the box" >&2; exit 1; }
   10router verify --base-url http://<nas-ip>:20127 --token "$tok" --expect-sha 7e4a89eba --json
   ```
 
-- **A second instance with its own `DATA_DIR`** (another port, a container, a test) has its own token: `DATA_DIR=<its data dir> 10router token`, then `--token`.
-- **A data dir the server has only just created has no token yet.** `token` answers `null`; loopback routes that need no credential (`/api/health`, `/api/version`, `/api/build/marker`) work, protected ones answer 401. The server writes `machine-id` / `auth/cli-secret` the first time it *compares* a token, so bootstrap it with one request that carries any token, then derive the real one:
+- **A data dir the server has only just created holds no credential yet.** `token` answers `source: null` and protected routes answer 401, while `status` stays green (the loopback-open routes `/api/health`, `/api/version` and `/api/build/marker` need none). The server writes `machine-id` / `auth/cli-secret` the first time it *compares* a token, so bootstrap it with one request that carries any token, then carry on without `--token`:
 
   ```bash
-  10router api GET /api/settings --port <n> --token x --json   # 401 — and that is the point
-  tok=$(DATA_DIR=<its data dir> 10router token 2>/dev/null)
+  D=<its data dir>
+  DATA_DIR="$D" 10router api GET /api/settings --port <n> --token x --json   # 401, by design
+  DATA_DIR="$D" 10router api GET /api/settings --port <n> --json             # 200 now
   ```
 
-- Treat tokens as secrets: keep them in a shell variable; never echo one into the reply, a log or a commit.
+  That GET is the one read here with a side effect: the server creates its two credential files. Nothing else about the instance changes.
+- `token` makes no request, so it takes no `--port` / `--base-url` (a usage error) — point it with `DATA_DIR`.
+- Treat tokens as secrets: keep them in a shell variable; never echo one into the reply, a log or a commit. Prefer not handling one at all.
 
 ### Reading a 401
 
-| Situation | `api` prints | `verify` says | Fix |
-|---|---|---|---|
-| loopback, no token available | `status: 401` + stderr `no token was sent to this target…` | `version` / `commit` `refused` | fresh data dir → bootstrap above; other `DATA_DIR` → point `DATA_DIR` at it |
-| a token was sent and rejected | `status: 401`, no hint | `bad-token` | the token belongs to another data dir or machine |
-| non-loopback, no `--token` | `status: 401` + stderr `…non-loopback target needs --token…` | `refused` | derive the remote token |
+`api`'s JSON is the same for every cause, and its stderr hint is in the machine's language and calls them all "a non-loopback target". On loopback `verify` cannot help either: `/api/version` is open there, so it reports `ok` with no credential and with a wrong one. Ask the CLI which credential it would use:
 
-The stderr hints call every one of these "a non-loopback target"; on loopback read them as "no usable token".
+```bash
+DATA_DIR=<dir> 10router token --json      # "source": null → nothing to send · "local" → a credential was read from <dir>
+```
+
+| What you see | Meaning | Fix |
+|---|---|---|
+| `source: null` | the data dir the CLI read holds no credential — a fresh instance, or the wrong dir | fresh → bootstrap it above; `status.dataDir` names the dir the CLI actually read |
+| `source: "local"` and `api` still answers 401 | that credential belongs to another instance — the CLI is reading the default install's data dir, not this one's | prefix the commands with the instance's `DATA_DIR`, or pass the right `--token` |
+| non-loopback, no `--token` | nothing was sent: the local credential never leaves the machine | derive the remote token, pass `--token` |
+| a `--token` you passed is rejected | stale, or another box's | re-derive from that box's two files |
+
+On non-loopback targets `verify --json` names the last three machine-readably: the `version` check's `reason` is `refused` when nothing was sent and `bad-token` when a credential was rejected.
 
 ## Change one setting
 
 ```bash
-10router api GET   /api/settings --json                                   # read
-10router api PATCH /api/settings --body '{"autoUpdateCheck":false}' --json
-10router api GET   /api/settings --json                                   # read back
+key=autoUpdateCheck
+10router api GET   /api/settings --json | jq ".body.$key"                   # read that one key
+10router api PATCH /api/settings --body "{\"$key\":false}" --json
+10router api GET   /api/settings --json | jq ".body.$key"                   # read back
 ```
 
-`--body` takes inline JSON or `@file.json`, validated before anything is sent. Output is `{ schemaVersion, status, ok, body, error }`; exit `0` only for 2xx. There is no allow-list and no dry run: `GET` / `HEAD` are safe, and `POST` / `PUT` / `PATCH` / `DELETE` are for the change the user asked for. Always read back.
+`--body` takes inline JSON or `@file.json`, validated before anything is sent. Output is `{ schemaVersion, status, ok, body, error }`; exit `0` only for 2xx. Print the key you need, not the whole object — settings run to some eighty keys, and an install may keep URLs or certificates in them. Without `jq`: `| node -e "let s='';process.stdin.on('data',d=>s+=d).on('end',()=>console.log(JSON.parse(s).body.$key))"`. There is no allow-list and no dry run: `GET` / `HEAD` are safe, and `POST` / `PUT` / `PATCH` / `DELETE` are for the change the user asked for. Always read back.
 
 > Git Bash rewrites a leading `/api/…` into `C:/Program Files/Git/api/…` before Node sees it. `10router api` repairs it and prints `note: the shell rewrote the path…` on stderr. That note is not an error.
 

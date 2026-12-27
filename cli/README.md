@@ -208,7 +208,7 @@ server keeps:
                --cli-secret  "$(ssh nas cat /path/to/data/auth/cli-secret)"
 ```
 
-An instance started with another `DATA_DIR` (a second port, a test, a container) keeps its own secret: point `token` at it with `DATA_DIR=<dir> 10router token`, or pass that dir's two files as above.
+An instance started with another `DATA_DIR` (a second port, a test, a container) keeps its own secret: prefix every command with `DATA_DIR=<dir>` and, on loopback, the CLI derives and sends that instance's token itself. Left unset, the CLI reads the default install's token and sends it to the other instance.
 
 A data dir the server has only just created has no token yet — `token` prints
 `null` — because the server writes those two files the first time it *compares*

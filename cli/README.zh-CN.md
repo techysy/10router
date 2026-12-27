@@ -185,7 +185,7 @@ sha=$(git rev-parse --short HEAD)
                --cli-secret  "$(ssh nas cat /path/to/data/auth/cli-secret)"
 ```
 
-用另一个 `DATA_DIR` 启动的实例（第二个端口、测试、容器）有自己的密钥：用 `DATA_DIR=<dir> 10router token` 取它的令牌，或按上面的方式传入该目录的两个文件。
+用另一个 `DATA_DIR` 启动的实例（第二个端口、测试、容器）有自己的密钥：每条命令都带上 `DATA_DIR=<dir>`，对 loopback 目标 CLI 会自己推导并带上该实例的令牌。不带的话，CLI 读到的是默认安装的令牌，并把它发给另一个实例。
 
 服务端刚创建的数据目录还没有令牌——`token` 会输出 `null`——因为那两个文件是服务端第一次
 **比对**令牌时才写的。先发一个随便带个令牌的请求引导它（`10router api GET /api/settings --port <n> --token x`
