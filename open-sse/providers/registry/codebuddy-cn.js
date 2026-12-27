@@ -29,6 +29,9 @@ export default {
     // MiniMax, DeepSeek, Hunyuan) takes reasoning via OpenAI-style reasoning_effort,
     // not its vendor-native thinking shape. Force the openai thinking format.
     thinkingFormat: "openai",
+    // The executor reads reasoning_effort "auto" itself (DeepSeek: auto → high,
+    // see executors/codebuddy-cn.js), so it must survive applyThinking.
+    autoEffortPassthrough: true,
     quirks: {
       // Root-level tool `parameters` must be a concrete type:"object"; the
       // upstream answers 400 {code:11129 "invalid function call parameters"}

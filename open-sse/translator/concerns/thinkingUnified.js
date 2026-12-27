@@ -256,6 +256,19 @@ function normalizeOpenAILevel(level, supportedLevels) {
   return "xhigh";
 }
 
+// Whether this transport wants to see reasoning_effort "auto" itself. The OpenAI
+// wire has no such enum value (Chat and Responses both document
+// none/minimal/low/medium/high/xhigh/max) and strict upstreams such as OpenRouter
+// answer it with 400, so by default applyFormat leaves the field out and the
+// upstream default applies. A provider whose executor consumes "auto" opts in with
+// `autoEffortPassthrough: true` on its transport (codebuddy maps it to high for
+// DeepSeek, behind its 11155 guard) — same lookup order as resolveFormat.
+function passesAutoEffort(provider, targetFormat) {
+  if (!provider) return false;
+  const transport = PROVIDERS[provider]?.transports?.find((t) => t.format === targetFormat);
+  return transport?.autoEffortPassthrough === true || PROVIDERS[provider]?.autoEffortPassthrough === true;
+}
+
 function toGeminiThinkingLevel(cfg) {
   const raw = cfg.mode === "auto" ? "high" : (toLevel(cfg) || "high");
   return effortToThinkingLevel(raw);
@@ -368,6 +381,8 @@ function applyFormat(fmt, body, cfg, caps, supportedLevels, targetFormat = null,
       };
       if (none && canDisable) { setEffort("none"); break; }
       const level = toLevel(eff);
+      // "auto" is not an enum value here — omit it unless the transport opted in.
+      if (level === "auto" && !passesAutoEffort(provider, targetFormat)) break;
       if (level) setEffort(normalizeOpenAILevel(level, supportedLevels));
       break;
     }

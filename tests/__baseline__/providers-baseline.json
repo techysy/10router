@@ -267,6 +267,7 @@
     "baseUrl": "https://copilot.tencent.com/v2/chat/completions",
     "forceStream": true,
     "thinkingFormat": "openai",
+    "autoEffortPassthrough": true,
     "quirks": {
       "sanitizeToolSchema": true
     },
@@ -296,6 +297,7 @@
     "baseUrl": "https://www.codebuddy.ai/v2/chat/completions",
     "forceStream": true,
     "thinkingFormat": "openai",
+    "autoEffortPassthrough": true,
     "headers": {
       "User-Agent": "IDE/2.191.3 CodeBuddy/2.191.3",
       "X-Product": "SaaS",
