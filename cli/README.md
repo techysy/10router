@@ -158,6 +158,59 @@ to paste into an issue.
 > source checkout while an installed build is serving reports a version mismatch,
 > because those really are two different builds.
 
+## 🤖 Agents & automation
+
+Four read-only commands let a script — or an AI agent — install, upgrade and
+maintain 10Router without scraping the dashboard or minting a session. They
+only ever talk to a running server over HTTP, never start, stop or heal
+anything, and follow the same contract as `doctor`: `--json` is a versioned
+schema (`schemaVersion`) of IDs and raw facts, exit code `0` ok · `1` failed ·
+`2` usage error.
+
+```bash
+10router status [--json]         # what is installed, and which build is answering
+10router token [--json]          # the CLI token `api` / `verify` authenticate with
+10router api <METHOD> <path>     # call the dashboard API, e.g. PATCH /api/settings
+10router verify [checks…]        # assert the build you expect is the one serving
+```
+
+```bash
+# the closed loop after an install, an upgrade or a hot replace
+sha=$(git rev-parse --short HEAD)
+10router verify --expect-version 1.9.0 --expect-sha "$sha" \
+                 --marker "text-success-ink" --path dashboard/experimental
+
+# flip a switch, read the result
+10router api PATCH /api/settings --body '{"autoUpdateCheck":false}'
+10router api GET /api/settings --json | jq '.body.autoUpdateCheck'
+```
+
+`verify` checks, each optional: `health` (`/api/health` is ok), `version`
+(`--expect-version`), `commit` (`--expect-sha`, prefix match on the commit the
+build was made from — a server without build identity fails rather than passes
+silently), `page` (`/login` and `/dashboard` answer; skip with `--no-page`) and
+`marker` (`--marker <literal>` is in the served client bundle, narrowed by
+`--path`). The build identity behind these — `{ commit, dirty, builtAt, buildId }`
+— is reported by `GET /api/version` as `build`.
+
+**Targets and credentials.** Everything defaults to `http://127.0.0.1:20128`;
+`--port <n>` or `--base-url <url>` selects another instance. On loopback the
+machine's own CLI token is derived from the data dir and sent automatically. It
+is never sent anywhere else: for the NAS or another box, pass `--token` (or set
+`TENROUTER_CLI_TOKEN`), and derive that box's token from the two files its
+server keeps:
+
+An instance started with another `DATA_DIR` (a second port, a test, a container) keeps its own secret: point `token` at it with `DATA_DIR=<dir> 10router token`, or pass that dir's two files as above.
+
+```bash
+10router token --machine-id "$(ssh nas cat /path/to/data/machine-id)" \
+               --cli-secret  "$(ssh nas cat /path/to/data/auth/cli-secret)"
+```
+
+> **Git Bash (Windows)** rewrites a leading `/api/…` into `C:/Program Files/Git/api/…`
+> before Node sees it. `10router api` repairs both that and the `//api/…` escape
+> automatically; other shells are unaffected.
+
 ---
 
 ## 🔄 Updating

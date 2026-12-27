@@ -97,6 +97,21 @@ if (args[0] === "doctor") {
   return;
 }
 
+// Agent-facing ops (`10router status | token | api | verify`) only ever talk to
+// an already-running server over HTTP. Dispatched here for the same reason as
+// doctor: they are read-only, so they must run before the runtime self-heal and
+// must not stamp the data dir's disk-version marker.
+if (require("./src/cli/ops").isOpsCommand(args[0])) {
+  const { dispatch } = require("./src/cli/ops");
+  dispatch(args[0], args.slice(1))
+    .then((code) => process.exit(code))
+    .catch((err) => {
+      console.error(`❌ ${err?.message || err}`);
+      process.exit(1);
+    });
+  return;
+}
+
 // Self-heal SQLite runtime deps (sql.js + better-sqlite3) into ~/.10router/runtime
 // so the server can resolve them via NODE_PATH. Best-effort — sql.js is required,
 // better-sqlite3 is optional. Logs to stderr only on failure.

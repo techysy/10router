@@ -142,6 +142,53 @@ systemctl --user enable --now 10router
 > 标红是「事实」，不一定都要修：在源码目录里跑 `doctor`，而服务由已安装的构建
 > 提供，就会报版本不一致 —— 因为它们确实是两份不同的构建。
 
+## 🤖 Agent 与自动化
+
+四条只读命令，让脚本或 AI agent 不用抓取仪表盘、也不用获取登录会话，就能安装、升级和维护
+10Router。它们只通过 HTTP 与正在运行的服务端对话，不启动、不停止、不修复任何东西，
+并沿用与 `doctor` 相同的约定：`--json` 是带版本号（`schemaVersion`）的结构化输出，只含 ID
+与原始事实；退出码 `0` 通过 · `1` 失败 · `2` 用法错误。
+
+```bash
+10router status [--json]         # 装了什么、哪个构建在应答
+10router token [--json]          # api / verify 使用的 CLI 令牌
+10router api <METHOD> <path>     # 调用仪表盘 API，如 PATCH /api/settings
+10router verify [检查项…]        # 断言正在服务的就是你期望的那个构建
+```
+
+```bash
+# 安装、升级或热替换之后的闭环验证
+sha=$(git rev-parse --short HEAD)
+10router verify --expect-version 1.9.0 --expect-sha "$sha" \
+                 --marker "text-success-ink" --path dashboard/experimental
+
+# 改一个开关，再读回来
+10router api PATCH /api/settings --body '{"autoUpdateCheck":false}'
+10router api GET /api/settings --json | jq '.body.autoUpdateCheck'
+```
+
+`verify` 的检查项都是可选的：`health`（`/api/health` 正常）、`version`（`--expect-version`）、
+`commit`（`--expect-sha`，与构建所用提交做前缀匹配；没有构建身份的旧服务端会判失败，而不是
+悄悄通过）、`page`（`/login` 与 `/dashboard` 能应答；用 `--no-page` 跳过）和 `marker`
+（`--marker <字面量>` 存在于正在下发的客户端包里，可用 `--path` 缩小范围）。这些背后的构建身份
+—— `{ commit, dirty, builtAt, buildId }` —— 由 `GET /api/version` 的 `build` 字段给出。
+
+**目标与凭证。** 默认指向 `http://127.0.0.1:20128`；`--port <n>` 或 `--base-url <url>`
+可以选择别的实例。对 loopback 目标，会自动从数据目录推导本机的 CLI 令牌并带上；这个令牌绝不发往
+其他任何主机：操作 NAS 或别的机器时请传 `--token`（或设置 `TENROUTER_CLI_TOKEN`），
+那台机器的令牌用它服务端数据目录里的两个文件推导：
+
+用另一个 `DATA_DIR` 启动的实例（第二个端口、测试、容器）有自己的密钥：用 `DATA_DIR=<dir> 10router token` 取它的令牌，或按上面的方式传入该目录的两个文件。
+
+```bash
+10router token --machine-id "$(ssh nas cat /path/to/data/machine-id)" \
+               --cli-secret  "$(ssh nas cat /path/to/data/auth/cli-secret)"
+```
+
+> **Windows 上的 Git Bash** 会在 Node 看到参数之前，把开头的 `/api/…` 改写成
+> `C:/Program Files/Git/api/…`。`10router api` 会自动修复这种形式以及 `//api/…`
+> 这种转义写法；其他 shell 不受影响。
+
 ---
 
 ## 🔄 更新
