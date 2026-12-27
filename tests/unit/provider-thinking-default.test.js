@@ -62,9 +62,11 @@ describe("provider Thinking picker is a default, not an override (#231)", () => 
     expect(wireIntent({ ...base(), enable_thinking: false }, { target: FORMATS.OPENAI })).toEqual({ mode: "none" });
   });
 
-  it("a client that only says 'on' without a level stays auto, as with picker auto", () => {
-    expect(wireIntent({ ...base(), enable_thinking: true })).toEqual({ mode: "auto" });
-    expect(wireIntent({ ...base(), enable_thinking: true }, { picker: { mode: "auto" } })).toEqual({ mode: "auto" });
+  it("a client that only says 'on' without a level gets no level from the picker either", () => {
+    // "auto" is not sent on the OpenAI wire (auto-effort-openai-wire.test.js), so the
+    // request carries no effort at all and the upstream default applies.
+    expect(wireIntent({ ...base(), enable_thinking: true })).toBeNull();
+    expect(wireIntent({ ...base(), enable_thinking: true }, { picker: { mode: "auto" } })).toBeNull();
   });
 
   it("on/off modes no longer replace a client-sent level", () => {

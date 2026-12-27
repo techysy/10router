@@ -27,6 +27,8 @@ export default {
     forceStream: true,
     // CodeBuddy intl speaks the same unified OpenAI reasoning_effort shape as CN.
     thinkingFormat: "openai",
+    // Same as CN: the executor maps "auto" itself (plus its 11155 guard).
+    autoEffortPassthrough: true,
     headers: {
       // 2026-12-21 对齐官方 CLI 2.191.3（与 CN 侧同一份包，逐处核对结论同 CN）：
       // UA 模板与三个版本头默认值全部回退包版本，纯版本平移 2.190.0 → 2.191.3。
