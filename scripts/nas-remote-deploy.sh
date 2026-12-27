@@ -3,6 +3,7 @@
 #   ssh nas bash -s -- deploy   <BASE> <TS> <TAR> <DATA_DIR> <PORT> <BUILD_ID> [NEEDLE] < scripts/nas-remote-deploy.sh
 #   ssh nas bash -s -- backups  <BASE>                                                      < scripts/nas-remote-deploy.sh
 #   ssh nas bash -s -- rollback <BASE> <server.bak-…> <PORT>                               < scripts/nas-remote-deploy.sh
+#   ssh nas bash -s -- prune    <BASE> <KEEP>                                               < scripts/nas-remote-deploy.sh
 #
 # 两个调用方共用这一份:scripts/nas-deploy.sh(Git Bash)与 `10router deploy nas`(Node)。
 # 以前远端逻辑内嵌在 nas-deploy.sh 的 heredoc 里(本地展开 + 逐字符转义),与
@@ -16,6 +17,7 @@
 #   DEPLOY-DONE <TS>                部署且内置验证全部通过
 #   ROLLED-BACK healthy=<0|1>       验证失败已自动换回旧版,及其后 health 是否就绪
 #   BACKUP <name> <bytes>           backups 模式,每份备份一行
+#   PRUNED <name>                   prune 模式,每删一份一行
 #   ROLLBACK-DONE <name>            手动回滚完成
 #
 # 流程与铁律出自 docs/zh-CN/fnos-hot-replace-deploy.md §2:
@@ -53,6 +55,8 @@ deploy)
   [ $# -ge 6 ] || fail "deploy 需要 <BASE> <TS> <TAR> <DATA_DIR> <PORT> <BUILD_ID> [NEEDLE]"
   BASE=$1 TS=$2 TAR=$3 DATA_DIR=$4 PORT=$5 BUILD_ID=$6 NEEDLE="${7:-}"
   [ -f "$TAR" ] || fail "NAS 上没有 $TAR(上传没成功?)"
+  # 任何出口(包括交换前的 fail)都不在 /tmp 留下这份 tar。
+  trap 'rm -f "$TAR" || true' EXIT
 
   echo "-- [NAS] 预解包 → server.new(慢步骤,趁旧版还在服务时做)"
   sudo rm -rf "$BASE/server.new" && sudo mkdir -p "$BASE/server.new"
@@ -173,7 +177,18 @@ rollback)
   echo "ROLLBACK-DONE $NAME"
   ;;
 
+prune)
+  # 只在调用方明确要求时才删(10router deploy nas --keep-backups N --yes):保留最新 N 份,其余删掉。
+  [ $# -ge 2 ] || fail "prune 需要 <BASE> <KEEP>"
+  BASE=$1 KEEP=$2
+  case "$KEEP" in ''|*[!0-9]*) fail "KEEP 必须是非负整数(收到: $KEEP)" ;; esac
+  for d in $({ ls -1dt "$BASE"/server.bak-* "$BASE"/server.bak_* 2>/dev/null || true; } | tail -n +"$((KEEP + 1))"); do
+    sudo rm -rf "$d"
+    echo "PRUNED $(basename "$d")"
+  done
+  ;;
+
 *)
-  fail "未知模式: '${MODE}'(deploy | backups | rollback)"
+  fail "未知模式: '${MODE}'(deploy | backups | rollback | prune)"
   ;;
 esac

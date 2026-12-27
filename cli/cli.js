@@ -112,6 +112,22 @@ if (require("./src/cli/ops").isOpsCommand(args[0])) {
   return;
 }
 
+// Build / deploy (`10router build | deploy`). They need a source checkout and
+// spawn git, npm, wsl, ssh and PowerShell, so they live apart from the ops
+// directory — which is read-only by contract — but they hang here for the same
+// two reasons: before the runtime self-heal, and they must not stamp the data
+// dir's disk-version marker either.
+if (require("./src/cli/dev").isDevCommand(args[0])) {
+  const { dispatch } = require("./src/cli/dev");
+  dispatch(args[0], args.slice(1))
+    .then((code) => process.exit(code))
+    .catch((err) => {
+      console.error(`❌ ${err?.message || err}`);
+      process.exit(1);
+    });
+  return;
+}
+
 // Self-heal SQLite runtime deps (sql.js + better-sqlite3) into ~/.10router/runtime
 // so the server can resolve them via NODE_PATH. Best-effort — sql.js is required,
 // better-sqlite3 is optional. Logs to stderr only on failure.
