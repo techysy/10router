@@ -86,11 +86,22 @@ cd desktop
 
 ## 版本同步
 
-三处版本号一起改：`cli/package.json`、`desktop/package.json`、`ChangeLog.md`。
+版本号四处同号：根 `package.json` / `cli/package.json` / `desktop/package.json`，再
+`node scripts/sync-manifest-version.mjs` 同步 `fnos-packaging/manifest`（发版时另更新 `CHANGELOG.md`，
+清单见 `docs/zh-CN/release-prep/release-checklist.md`）。
 
 ## 本地测试构建
 
-把未发布的改动装进本机测，不要用已发布版本号重建（会得到「同号不同内容」的产物）：
+把未发布的改动装进本机测，不要用已发布版本号重建（会得到「同号不同内容」的产物）。
+
+推荐在源码检出里用 CLI（不在工作树里盖号；产物与 `build-desktop.json` 进 `--out`）：
+
+```bash
+10router build --target desktop --ref <sha> --version 1.9.0-test.3      # 隔离 worktree 里盖号、构建、electron-builder
+10router deploy --target desktop --build <out> [--mode replace|hot|install] [--yes]   # 默认只打印计划；--yes 后自动核对提交与 BUILD_ID
+```
+
+手工等价步骤（`npm run test-version` 盖的是当前工作树，测完要回号）：
 
 ```powershell
 npm run test-version 1.1.0-test.1        # 盖测试版本号（三处 package.json + fnos manifest）

@@ -137,7 +137,7 @@ sudo /usr/local/bin/appcenter-cli start 10router
 | 数据会不会丢 | 不会——数据在 `/vol4/@appdata/10router`，热替换只动 `@appcenter` 下的代码目录 |
 | `appcenter-cli status` 看着像脱离管理 | 其输出格式和 `list` 不同；判状态用 `sudo appcenter-cli list` |
 | 想看进程环境变量 | `/proc/<pid>/environ` 连 root 都读不了（fnOS ptrace 保护）；去看应用的配置文件 |
-| **装上去的是旧代码**（marker 缺失/功能没出现） | **构建机 checkout 不自动跟 main**：只 fetch 没 pull 就构建=旧代码；增量 `.next` 还会让部分新字符串假命中。铁律：构建前 `git pull --ff-only` 并核对 HEAD==origin/main；服务端有变更 `rm -rf .next` 干净重建；marker 按 dashboard(`.next/server/`)/open-sse(源文件) 两处各验一个。详见 `test-report-nas-stale-checkout.md` |
+| **装上去的是旧代码**（marker 缺失/功能没出现） | **构建机 checkout 不自动跟 main**：只 fetch 没 pull 就构建=旧代码；增量 `.next` 还会让部分新字符串假命中。铁律：构建前 `git pull --ff-only` 并核对 HEAD==origin/main；服务端有变更 `rm -rf .next` 干净重建；marker 按 dashboard(`.next/server/`)/open-sse(源文件) 两处各验一个。走 `10router build --target nas --ref <sha>` 则没有这一步可漏：只构建指定提交、断言克隆 HEAD、一律干净重建（[local-build-and-verify.md §1b](local-build-and-verify.md)）。详见 `test-report-nas-stale-checkout.md` |
 
 ## 6. 相关文件
 
@@ -149,8 +149,17 @@ sudo /usr/local/bin/appcenter-cli start 10router
 | 31.31: `~/.hermes/skills/productivity/fnos-app-development/references/nextjs-standalone-hotfix-redeploy.md` | 本流程的原始出处（Hermes skill，含 10Router 诊断经验） |
 | 31.31: `~/.hermes/skills/productivity/fnos-app-development/references/appcenter-auto-restart.md` | 72s 自动拉起的排查记录（TRIMEVENT） |
 | `scripts/fpk-deploy-gate.mjs` / `scripts/fpk-hot-replace.sh` | 热替换两道门禁：构建侧预检（上传前）/ NAS 侧部署 + 自动回滚 |
+| `scripts/nas-remote-deploy.sh` / `scripts/nas-deploy.sh` | Windows 侧热替换：远端逻辑（经 stdin 喂给 ssh，参数走 argv）与 Git Bash 入口；`10router deploy --target nas` 共用同一份远端脚本（§7） |
+| `docs/zh-CN/spec-10router-build-deploy.md` | `10router build` / `deploy` 的规格：显式 ref 隔离构建、默认 dry-run、闭环核对 |
 
 ## 7. 门禁与自动回滚（2026-11-07 事故后固化）
+
+> **用 CLI 时两道门禁自动串联**（[local-build-and-verify.md §1b](local-build-and-verify.md)）：
+> `10router build --target nas --ref <sha> --version X.Y.Z-test.N` 只构建指定提交，出构建时跑第 1 道；
+> `10router deploy --target nas --build <out>` 默认只打印计划，加 `--yes` 才跑第 2 道（经 stdin 喂给 ssh 的
+> `scripts/nas-remote-deploy.sh`），结束后在 NAS 本机回环取 `/api/version`，核对 `commit` / `BUILD_ID`
+> 与构建记录一致，给了 `--marker` 再查产物里有没有该字面量。远端自动回滚、核对不上都退出 1。
+> 下面的手工两步原样保留。
 
 热替换必须过两道门禁，任何一道失败都不许继续：
 

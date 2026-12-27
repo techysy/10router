@@ -191,6 +191,40 @@ sha=$(git rev-parse --short HEAD)
 > `C:/Program Files/Git/api/…`。`10router api` 会自动修复这种形式以及 `//api/…`
 > 这种转义写法；其他 shell 不受影响。
 
+### 构建与部署测试包（仅限源码检出）
+
+上面四条命令只与正在运行的服务端对话；这两条则从一个明确的提交做出构建、装到机器上。
+它们需要仓库本身（`git`、`scripts/`、`desktop/`、`fnos-packaging/`），所以 npm 包里没有。
+其余约定相同：`--json` 信封，退出码 `0` 通过 · `1` 失败 · `2` 用法错误。
+
+```bash
+10router build  --target desktop|nas --ref <sha> --version X.Y.Z-test.N [--out DIR] [--json]
+10router deploy --target desktop|nas --build DIR [--yes] [--json]
+```
+
+`build` 只在隔离树里构建——桌面包用 detached worktree，fpk 用 WSL 克隆——工作树永远不会被盖号，
+未提交的改动也进不了产物。它把 `--ref` 解析成唯一提交，在产物旁写下 `build-<target>.json`
+（版本、提交、BUILD_ID、每个文件的 sha256），并拒绝把同一个版本号用在另一个提交上。
+产物默认进 `$TENROUTER_TEST_PACKAGE_ROOT/10router-<版本>/`（设了该变量时），否则
+`<仓库>/build-out/10router-<版本>/`。
+
+`deploy` 不加 `--yes` 只是 dry-run：打印产物及哈希、目标、步骤与回滚方式，什么都不碰。
+加了 `--yes` 才行动：先重新校验每个产物的哈希，上传前跑 fpk 闸门，装完再核对目标的
+`/api/version` 是否报出构建时的提交与 BUILD_ID（给了 `--marker <字面量>` 还要查产物里有没有它）。
+远端回滚或核对不上都退出 `1`。桌面：`--mode replace`（默认，整份换 `resources\app` + `app.asar`）·
+`hot`（只同步应用侧构建）· `install`（跑 `Setup.exe`）。NAS：`--host <ssh 别名>`、`--keep-backups N`，
+以及只读的 `--backups` / `--rollback server.bak-<ts>`。
+
+```bash
+out="$TENROUTER_TEST_PACKAGE_ROOT/10router-1.9.0-test.3"
+10router build  --target desktop --ref "$(git rev-parse --short HEAD)" --version 1.9.0-test.3 --out "$out"
+10router deploy --target desktop --build "$out" --marker "text-success-ink"            # 只看计划
+10router deploy --target desktop --build "$out" --marker "text-success-ink" --yes      # 执行并给出闭环核对结论
+```
+
+部署会替换桌面安装或 NAS 上的服务——只在被要求时做。规格与设计记录：
+`docs/zh-CN/spec-10router-build-deploy.md`。
+
 ---
 
 ## 🔄 更新

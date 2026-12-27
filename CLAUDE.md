@@ -41,6 +41,15 @@ under one version. Full flow (Windows desktop / fnOS fpk), verification method a
 `docs/zh-CN/local-build-and-verify.md`. Note `ELECTRON_RUN_AS_NODE=1` in your shell makes `10Router.exe`
 run as plain Node (no tray, no logs, silent exit) — looks exactly like a broken build.
 
+Preferred from a source checkout — the working tree is never stamped, nothing is built in it:
+```bash
+10router build --target desktop|nas --ref <sha> --version X.Y.Z-test.N   # isolated build; build-<target>.json lands next to the artifacts
+10router deploy --target desktop|nas --build <dir>                       # prints the plan and stops; add --yes to act
+```
+`deploy` re-hashes every artifact before touching anything and, afterwards, checks that what answers reports
+the commit / BUILD_ID that were built. Deploying replaces a desktop install or the NAS service: do it only
+when the user asks, and leave the `--yes` run to them otherwise. Spec: `docs/zh-CN/spec-10router-build-deploy.md`.
+
 Tests (vitest, in `tests/`, an **independent** ESM package — not wired into root `npm test`):
 ```bash
 npm install                             # ROOT deps first — tests import from src/ which needs `open`, `undici`, etc.

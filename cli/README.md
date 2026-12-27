@@ -214,6 +214,47 @@ An instance started with another `DATA_DIR` (a second port, a test, a container)
 > before Node sees it. `10router api` repairs both that and the `//api/…` escape
 > automatically; other shells are unaffected.
 
+### Building and deploying test builds (source checkout only)
+
+The four commands above talk to a running server. These two make a build from an
+explicit commit and put it on a machine. They need the repository (`git`,
+`scripts/`, `desktop/`, `fnos-packaging/`), so they do not exist in the npm
+package. Same contract otherwise: `--json` envelope, exit `0` ok · `1` failed ·
+`2` usage error.
+
+```bash
+10router build  --target desktop|nas --ref <sha> --version X.Y.Z-test.N [--out DIR] [--json]
+10router deploy --target desktop|nas --build DIR [--yes] [--json]
+```
+
+`build` only ever builds in an isolated tree — a detached worktree for the
+desktop package, the WSL clone for the fpk — so the working tree is never
+stamped and uncommitted work never leaks into an artifact. It resolves `--ref`
+to one commit, writes `build-<target>.json` next to the artifacts (version,
+commit, BUILD_ID, sha256 of every file) and refuses to reuse a version number
+for a different commit. Artifacts go to `$TENROUTER_TEST_PACKAGE_ROOT/10router-<version>/`
+when that variable is set, else `<repo>/build-out/10router-<version>/`.
+
+`deploy` is a dry-run unless `--yes`: it prints the artifacts with their hashes,
+the target, the steps and how it rolls back, and touches nothing. When told to
+act it re-hashes every artifact first, runs the fpk gate before any upload, and
+afterwards checks that the target's `/api/version` reports the commit and
+BUILD_ID that were built (plus `--marker <literal>` in the served bundle).
+Rolled back or mismatching is exit `1`. Desktop: `--mode replace` (default;
+whole `resources\app` + `app.asar`) · `hot` (app-side build only) · `install`
+(run `Setup.exe`). NAS: `--host <ssh alias>`, `--keep-backups N`, and the
+read-only `--backups` / `--rollback server.bak-<ts>`.
+
+```bash
+out="$TENROUTER_TEST_PACKAGE_ROOT/10router-1.9.0-test.3"
+10router build  --target desktop --ref "$(git rev-parse --short HEAD)" --version 1.9.0-test.3 --out "$out"
+10router deploy --target desktop --build "$out" --marker "text-success-ink"            # the plan only
+10router deploy --target desktop --build "$out" --marker "text-success-ink" --yes      # act + closed-loop verdict
+```
+
+Deploying replaces a desktop install or the NAS service — do it only on request.
+Spec and design notes: `docs/zh-CN/spec-10router-build-deploy.md`.
+
 ---
 
 ## 🔄 Updating
