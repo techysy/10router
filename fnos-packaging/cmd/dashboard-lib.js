@@ -194,6 +194,85 @@ function restartHealthDecision({ healthy, currentVersion, expectedVersion, oldVe
   return "ready";
 }
 
+// ── 更新失败文案解析与过期状态判定 ──
+// 区分「旧进程仍在响应健康（版本未切换 / PID 未变 / 缺版本号）」与「真正不健康/超时」，
+// 避免出现 `health check failed (healthy=true, ...)` 这类自相矛盾的提示。
+function healthCheckFailureInfo({ healthy, currentVersion = null, expectedVersion = null, action = "update" } = {}) {
+  const isInstall = action === "install";
+  const prefixKey = isInstall ? "hcInstall" : "hcUpdate";
+  const prefixZh = isInstall ? "安装后" : "更新后";
+  const exp = expectedVersion ? String(expectedVersion).trim() : "";
+  const cur = currentVersion && String(currentVersion).trim() && String(currentVersion).trim() !== "n/a"
+    ? String(currentVersion).trim()
+    : "";
+  if (healthy === true) {
+    if (cur && exp && cur !== exp) {
+      return {
+        reason: "stale-version",
+        stageMessage: { key: `${prefixKey}StaleVer`, args: [cur, exp] },
+        textZh: `${prefixZh}健康检查未通过：当前响应健康的仍是旧版本 ${cur}，期望目标版本 ${exp}`,
+      };
+    }
+    if (cur && exp && cur === exp) {
+      return {
+        reason: "same-version-unrestarted",
+        stageMessage: { key: `${prefixKey}SameVer`, args: [exp] },
+        textZh: `${prefixZh}健康检查未通过：版本 ${exp} 虽在响应健康，但进程未完成切换（PID 未变化）`,
+      };
+    }
+    return {
+      reason: "missing-version",
+      stageMessage: { key: `${prefixKey}NoVer`, args: [exp || "未知"] },
+      textZh: `${prefixZh}健康检查未通过：服务虽已响应健康，但未能读取运行版本号（期望目标版本 ${exp || "未知"}）`,
+    };
+  }
+  return {
+    reason: "unhealthy",
+    stageMessage: { key: `${prefixKey}Unhealthy`, args: [exp || "未知"] },
+    textZh: `${prefixZh}健康检查超时：服务未在规定时间内恢复健康（期望目标版本 ${exp || "未知"}）`,
+  };
+}
+
+// 兼容旧版已写入 settings.json 的英文健康检查报错字符串，展示时无损转成结构化中文/英文文案。
+function normalizeUpdateMessage(message) {
+  if (typeof message !== "string") return message;
+  const s = message.trim();
+  const updateMatch = s.match(/^health check failed after update \(healthy=(true|false),\s*currentVersion=([^,)]+),\s*expected\s+([^)]+)\)$/i);
+  if (updateMatch) {
+    return healthCheckFailureInfo({
+      healthy: updateMatch[1].toLowerCase() === "true",
+      currentVersion: updateMatch[2].trim(),
+      expectedVersion: updateMatch[3].trim(),
+      action: "update",
+    }).stageMessage;
+  }
+  const installMatch = s.match(/^version verify failed after install \(healthy=(true|false),\s*currentVersion=([^,)]+),\s*expected\s+([^)]+)\)$/i);
+  if (installMatch) {
+    return healthCheckFailureInfo({
+      healthy: installMatch[1].toLowerCase() === "true",
+      currentVersion: installMatch[2].trim(),
+      expectedVersion: installMatch[3].trim(),
+      action: "install",
+    }).stageMessage;
+  }
+  return message;
+}
+
+// 判断历史失败记录是否已被当前运行状态覆盖（过期失败）：
+// - 主应用必须健康且磁盘与运行版本一致（!staleBuild）；
+// - 运行版本已达到/超过上次失败的目标版本（to），或已确认当前「已是最新」且无待更新版本（离线上传更高版本失败除外）。
+function isStaleUpdateFailure({ last, localVersion, runningVersion, latestVersion, updateAvailable, healthy, staleBuild } = {}) {
+  if (!last || !last.at || last.ok || last.cancelled) return false;
+  if (!healthy || staleBuild) return false;
+  const effectiveVer = runningVersion || localVersion || "";
+  if (last.to && effectiveVer && parseSemver(last.to) && parseSemver(effectiveVer)) {
+    if (compareSemver(effectiveVer, last.to) >= 0) return true;
+    if (last.trigger === "upload") return false;
+  }
+  if (latestVersion && updateAvailable === false) return true;
+  return false;
+}
+
 // ── sudo -l 折行解析 ──
 // sudo -l 的长命令列表会折行，续行以反斜杠结尾且下一行行首带缩进；
 // 必须先合并延续行再逐行匹配，否则白名单对不齐。
@@ -680,4 +759,7 @@ module.exports = {
   npmTarballUrl,
   drainDecision,
   restartHealthDecision,
+  healthCheckFailureInfo,
+  normalizeUpdateMessage,
+  isStaleUpdateFailure,
 };

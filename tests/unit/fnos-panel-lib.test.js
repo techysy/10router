@@ -699,3 +699,147 @@ describe("restartHealthDecision（防异步重启误回滚竞态）", () => {
     expect(src).toContain("animation:dlStripe");
   });
 });
+
+describe("更新失败文案清晰化、过期错误弱化与防重复展示（#2687/#2688）", () => {
+  it("healthCheckFailureInfo 明确区分旧版本仍在响应、同版未重启、缺版本号与真正不健康/超时", () => {
+    const stale = lib.healthCheckFailureInfo({
+      healthy: true,
+      currentVersion: "1.8.9-test.23",
+      expectedVersion: "1.8.9",
+      action: "update",
+    });
+    expect(stale.reason).toBe("stale-version");
+    expect(stale.stageMessage).toEqual({ key: "hcUpdateStaleVer", args: ["1.8.9-test.23", "1.8.9"] });
+    expect(stale.textZh).toContain("旧版本 1.8.9-test.23");
+    expect(stale.textZh).toContain("期望目标版本 1.8.9");
+    expect(stale.textZh).not.toContain("healthy=true");
+
+    const sameVer = lib.healthCheckFailureInfo({
+      healthy: true,
+      currentVersion: "1.8.9",
+      expectedVersion: "1.8.9",
+      action: "update",
+    });
+    expect(sameVer.reason).toBe("same-version-unrestarted");
+    expect(sameVer.stageMessage).toEqual({ key: "hcUpdateSameVer", args: ["1.8.9"] });
+    expect(sameVer.textZh).toContain("PID 未变化");
+
+    const noVer = lib.healthCheckFailureInfo({
+      healthy: true,
+      currentVersion: null,
+      expectedVersion: "1.8.9",
+      action: "install",
+    });
+    expect(noVer.reason).toBe("missing-version");
+    expect(noVer.stageMessage).toEqual({ key: "hcInstallNoVer", args: ["1.8.9"] });
+    expect(noVer.textZh).toContain("安装后健康检查未通过");
+
+    const unhealthy = lib.healthCheckFailureInfo({
+      healthy: false,
+      currentVersion: "n/a",
+      expectedVersion: "1.8.9",
+      action: "update",
+    });
+    expect(unhealthy.reason).toBe("unhealthy");
+    expect(unhealthy.stageMessage).toEqual({ key: "hcUpdateUnhealthy", args: ["1.8.9"] });
+    expect(unhealthy.textZh).toContain("超时");
+    expect(unhealthy.textZh).toContain("未在规定时间内恢复健康");
+  });
+
+  it("normalizeUpdateMessage 无损兼容旧版英文持久化报错字符串", () => {
+    expect(lib.normalizeUpdateMessage("health check failed after update (healthy=true, currentVersion=1.8.9-test.23, expected 1.8.9)"))
+      .toEqual({ key: "hcUpdateStaleVer", args: ["1.8.9-test.23", "1.8.9"] });
+    expect(lib.normalizeUpdateMessage("health check failed after update (healthy=false, currentVersion=n/a, expected 1.8.9)"))
+      .toEqual({ key: "hcUpdateUnhealthy", args: ["1.8.9"] });
+    expect(lib.normalizeUpdateMessage("version verify failed after install (healthy=true, currentVersion=1.8.8, expected 1.8.9)"))
+      .toEqual({ key: "hcInstallStaleVer", args: ["1.8.8", "1.8.9"] });
+    const structured = { key: "updatedTo", args: ["1.8.8", "1.8.9"] };
+    expect(lib.normalizeUpdateMessage(structured)).toBe(structured);
+    expect(lib.normalizeUpdateMessage("request timeout: github.com")).toBe("request timeout: github.com");
+  });
+
+  it("isStaleUpdateFailure 准确区分过期失败与真实未达成目标的失败", () => {
+    const failedTo189 = {
+      at: 1798300895000,
+      trigger: "manual",
+      ok: false,
+      cancelled: false,
+      from: "1.8.9-test.23",
+      to: "1.8.9",
+      message: "health check failed after update (healthy=true, currentVersion=1.8.9-test.23, expected 1.8.9)",
+    };
+    // #2687 现场：已是 1.8.9 且健康 → 过期失败
+    expect(lib.isStaleUpdateFailure({
+      last: failedTo189,
+      localVersion: "1.8.9",
+      runningVersion: "1.8.9",
+      latestVersion: "1.8.9",
+      updateAvailable: false,
+      healthy: true,
+      staleBuild: false,
+    })).toBe(true);
+
+    // 真实失败：仍运行 1.8.9-test.23，有待更新 1.8.9 → 不可弱化
+    expect(lib.isStaleUpdateFailure({
+      last: failedTo189,
+      localVersion: "1.8.9-test.23",
+      runningVersion: "1.8.9-test.23",
+      latestVersion: "1.8.9",
+      updateAvailable: true,
+      healthy: true,
+      staleBuild: false,
+    })).toBe(false);
+
+    // 主应用不健康或磁盘/运行构建不一致 → 不可弱化
+    expect(lib.isStaleUpdateFailure({
+      last: failedTo189,
+      localVersion: "1.8.9",
+      runningVersion: "1.8.9",
+      latestVersion: "1.8.9",
+      updateAvailable: false,
+      healthy: false,
+      staleBuild: false,
+    })).toBe(false);
+    expect(lib.isStaleUpdateFailure({
+      last: failedTo189,
+      localVersion: "1.8.9",
+      runningVersion: "1.8.9-test.23",
+      latestVersion: "1.8.9",
+      updateAvailable: false,
+      healthy: true,
+      staleBuild: true,
+    })).toBe(false);
+
+    // 离线上传更高版本失败（1.9.0 未达成）→ 即使 1.8.9 是最新也保留报错
+    expect(lib.isStaleUpdateFailure({
+      last: { ...failedTo189, trigger: "upload", from: "1.8.9", to: "1.9.0" },
+      localVersion: "1.8.9",
+      runningVersion: "1.8.9",
+      latestVersion: "1.8.9",
+      updateAvailable: false,
+      healthy: true,
+      staleBuild: false,
+    })).toBe(false);
+
+    // 成功/取消记录不属于过期失败
+    expect(lib.isStaleUpdateFailure({ last: { ...failedTo189, ok: true }, healthy: true, latestVersion: "1.8.9", updateAvailable: false })).toBe(false);
+    expect(lib.isStaleUpdateFailure({ last: { ...failedTo189, cancelled: true }, healthy: true, latestVersion: "1.8.9", updateAvailable: false })).toBe(false);
+  });
+
+  it("dashboard.js 契约：v1.1.2 移除自相矛盾英文报错串、折叠过期失败、已是最新无冗余箭头且按钮间距留白", () => {
+    const src = fs.readFileSync(path.join(__dirname, "../../fnos-packaging/cmd/dashboard.js"), "utf8");
+    expect(src).toContain('const PANEL_VERSION = "1.1.2";');
+    expect(src).not.toContain("health check failed after update (healthy=");
+    expect(src).not.toContain("version verify failed after install (healthy=");
+    expect(src).toContain("lib.healthCheckFailureInfo");
+    expect(src).toContain("lib.normalizeUpdateMessage");
+    expect(src).toContain("lib.isStaleUpdateFailure");
+    expect(src).toContain('id="lastRecordWrap"');
+    expect(src).toContain("ver-same-note");
+    expect(src).toContain("update-actions");
+    expect(src).toContain("hcUpdateStaleVer");
+    expect(src).toContain("hcUpdateUnhealthy");
+    expect(src).toContain("lastRecordStale");
+    expect(src).toContain("sameAsLatest");
+  });
+});

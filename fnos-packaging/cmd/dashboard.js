@@ -64,7 +64,7 @@ const UPLOAD_MAX_BYTES = 800 * 1024 * 1024;
 const RELEASE_CACHE_TTL_MS = 60 * 60 * 1000;
 const MAX_REDIRECTS = 5;
 const UPDATE_ORPHAN_MS = 50 * 60 * 1000;
-const PANEL_VERSION = "1.1.1";
+const PANEL_VERSION = "1.1.2";
 
 const CANCELLABLE_STAGES = new Set(["starting", "checking", "downloading", "verifying"]);
 
@@ -1110,7 +1110,13 @@ async function performUpdate({ trigger }) {
     setStage("health-check", { key: "healthCheck" });
     const waitRes = await healthWait({ expectedVersion: target, oldVersion: local, oldPid });
     if (!waitRes.ok) {
-      throw new Error(`health check failed after update (healthy=${waitRes.healthy}, currentVersion=${waitRes.versionInfo?.currentVersion ?? "n/a"}, expected ${target})`);
+      const hcErr = lib.healthCheckFailureInfo({
+        healthy: waitRes.healthy,
+        currentVersion: waitRes.versionInfo?.currentVersion ?? null,
+        expectedVersion: target,
+        action: "update",
+      });
+      throw Object.assign(new Error(hcErr.textZh), { stageMessage: hcErr.stageMessage });
     }
 
     setStage("done", { key: "updatedTo", args: [local || "?", target] });
@@ -1329,6 +1335,28 @@ async function buildStatus() {
   const local = readLocalVersion();
   const latest = releaseInfo?.version || null;
   const uptime = pid ? await mainUptimeSeconds(pid) : null;
+  const runningVersion = versionInfo?.currentVersion || local;
+  const staleBuild = Boolean(versionInfo && versionInfo.diskVersion && versionInfo.currentVersion
+    && versionInfo.diskVersion !== versionInfo.currentVersion);
+  const updateAvailable = lib.canUpdateVersion(local, latest);
+  const lastRecord = settings.lastUpdate && typeof settings.lastUpdate === "object"
+    ? {
+        ...settings.lastUpdate,
+        message: lib.normalizeUpdateMessage(settings.lastUpdate.message),
+      }
+    : settings.lastUpdate;
+  const staleFailure = lib.isStaleUpdateFailure({
+    last: lastRecord,
+    localVersion: local,
+    runningVersion,
+    latestVersion: latest,
+    updateAvailable,
+    healthy,
+    staleBuild,
+  });
+  const versionRelation = !local || !latest || !lib.parseSemver(local) || !lib.parseSemver(latest)
+    ? "unknown"
+    : (lib.compareSemver(local, latest) < 0 ? "behind" : (lib.compareSemver(local, latest) > 0 ? "ahead" : "equal"));
   return {
     panel: { version: PANEL_VERSION, port: PANEL_PORT, host: PANEL_HOST, aria2c: Boolean(hasAria2) },
     main: {
@@ -1336,21 +1364,22 @@ async function buildStatus() {
       pid: pid || (healthy ? "active" : null),
       healthy,
       uptimeSeconds: uptime,
-      version: versionInfo?.currentVersion || local,
+      version: runningVersion,
       diskVersion: versionInfo?.diskVersion || null,
-      staleBuild: Boolean(versionInfo && versionInfo.diskVersion && versionInfo.currentVersion
-        && versionInfo.diskVersion !== versionInfo.currentVersion),
+      staleBuild,
     },
     update: {
       source: "github-release",
       localVersion: local,
       latestVersion: latest,
+      versionRelation,
       releaseUrl: releaseInfo?.releaseUrl || null,
       releaseSize: releaseInfo?.assetSize || null,
       latestError: latest ? "" : (releaseCache.error || ""),
-      updateAvailable: lib.canUpdateVersion(local, latest),
+      updateAvailable,
       inFlight: currentUpdate,
-      last: settings.lastUpdate,
+      last: lastRecord,
+      staleFailure,
     },
     autoUpdate: {
       ...settings.autoUpdate,
@@ -1611,16 +1640,23 @@ async function installFromArchive(archivePath, trigger) {
     setStage("health-check", { key: "healthCheck" });
     const waitRes = await healthWait({ expectedVersion: payloadVersion, oldVersion: local, oldPid });
     if (!waitRes.ok) {
-      throw new Error(`version verify failed after install (healthy=${waitRes.healthy}, currentVersion=${waitRes.versionInfo?.currentVersion ?? "n/a"}, expected ${payloadVersion})`);
+      const hcErr = lib.healthCheckFailureInfo({
+        healthy: waitRes.healthy,
+        currentVersion: waitRes.versionInfo?.currentVersion ?? null,
+        expectedVersion: payloadVersion,
+        action: "install",
+      });
+      throw Object.assign(new Error(hcErr.textZh), { stageMessage: hcErr.stageMessage });
     }
     setStage("done", { key: "installedTo", args: [payloadVersion] });
     finishUpdate(true, { key: "installedTo", args: [local || "?", payloadVersion] });
     return { ok: true, to: payloadVersion };
   } catch (e) {
-    plog("update", `install FAILED: ${e.message}`);
+    const safeMsg = e && e.stageMessage ? e.stageMessage : redactError(e.message);
+    plog("update", `install FAILED: ${redactError(e.message)}`);
     if (backupDir) await rollback(backupDir);
-    setStage("failed", e.message);
-    finishUpdate(false, e.message);
+    setStage("failed", safeMsg);
+    finishUpdate(false, safeMsg);
     throw e;
   }
 }
@@ -2001,6 +2037,7 @@ function renderUi() {
   .ver-compare{display:flex;align-items:center;gap:9px;flex-wrap:wrap}
   .ver-num{font-size:18px;font-weight:700;letter-spacing:-.3px;font-variant-numeric:tabular-nums}
   .ver-arrow{color:var(--text-3);display:inline-flex}
+  .ver-same-note{font-size:12px;color:var(--text-3);font-weight:500}
   .ver-meta{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-top:5px;font-size:12px;color:var(--text-3)}
   .ver-meta a{color:var(--accent);text-decoration:none;font-weight:600}
   .ver-meta a:hover{text-decoration:underline}
@@ -2036,13 +2073,30 @@ function renderUi() {
   .dl-fallback{font-size:11.5px;color:var(--warn);line-height:1.45}
   /* 错误/提示框 */
   .alert{
-    margin-top:12px;padding:9px 12px;border-radius:var(--radius-btn);
-    font-size:12.5px;line-height:1.5;display:flex;align-items:flex-start;gap:8px;justify-content:space-between;flex-wrap:wrap;
+    margin:14px 0 4px;padding:10px 13px;border-radius:var(--radius-btn);
+    font-size:12.5px;line-height:1.55;display:flex;align-items:center;gap:10px;justify-content:space-between;flex-wrap:wrap;
   }
   .alert.err{background:var(--err-soft);color:var(--err);border:1px solid rgba(207,34,46,.18)}
   .alert.ok{background:var(--ok-soft);color:var(--ok);border:1px solid rgba(16,185,129,.18)}
   .alert.warn{background:var(--warn-soft);color:var(--warn);border:1px solid rgba(245,158,11,.22)}
   .alert-msg{flex:1;min-width:180px;word-break:break-word}
+  .update-actions{margin-top:16px;gap:8px}
+  /* 折叠的历史失败记录（弱化灰字，不抢主视觉） */
+  details.last-record{margin-top:10px;font-size:12px;color:var(--text-3)}
+  details.last-record>summary{
+    cursor:pointer;list-style:none;display:inline-flex;align-items:center;gap:5px;user-select:none;
+    color:var(--text-3);line-height:1.45;
+  }
+  details.last-record>summary::-webkit-details-marker{display:none}
+  details.last-record>summary:hover{color:var(--text-2)}
+  details.last-record>summary .lr-caret{display:inline-block;transition:transform .15s;font-size:10px}
+  details.last-record[open]>summary .lr-caret{transform:rotate(90deg)}
+  .last-record-body{
+    margin-top:6px;padding:8px 11px;border-radius:var(--radius-btn);
+    background:var(--surface-2);border:1px solid var(--border-subtle);
+    color:var(--text-2);font-size:12px;line-height:1.55;word-break:break-word;
+  }
+  .last-record-meta{margin-top:4px;font-size:11.5px;color:var(--text-3)}
   /* 折叠离线上传 */
   details.sub-drawer{margin-top:12px;border-top:1px dashed var(--border);padding-top:12px}
   details.sub-drawer>summary{
@@ -2218,13 +2272,20 @@ function renderUi() {
           <div id="dlFallbackNote" class="dl-fallback" style="display:none"></div>
         </div>
         <div id="updateAlert" style="display:none"></div>
-        <div class="row" style="margin-top:14px;gap:8px">
+        <div class="row update-actions">
           <button class="btn accent" id="btnUpdate" onclick="runUpdate()" disabled><span class="ic" data-ic="download"></span><span id="btnUpdateLabel" data-i18n="btnUpdate">一键更新到 latest</span></button>
           <button class="btn" id="btnCheck" onclick="checkUpdate()"><span class="ic" data-ic="refresh"></span><span data-i18n="checkUpdate">检查更新</span></button>
           <button class="btn danger" id="btnCancelUpdate" onclick="cancelUpdate()" style="display:none"><span class="ic" data-ic="x"></span><span data-i18n="cancelUpdate">取消</span></button>
           <span class="spacer"></span>
           <span class="mut" id="updateMsg"></span>
         </div>
+        <details id="lastRecordWrap" class="last-record" style="display:none">
+          <summary><span class="lr-caret">▸</span><span id="lastRecordSummary"></span></summary>
+          <div class="last-record-body">
+            <div id="lastRecordMsg"></div>
+            <div id="lastRecordMeta" class="last-record-meta"></div>
+          </div>
+        </details>
 
         <details class="sub-drawer">
           <summary><span data-ic="upload"></span><span data-i18n="uploadCard">离线上传安装（tgz）</span></summary>
@@ -2464,6 +2525,19 @@ const I18N = {
     drainTimeout: "等待超时仍有 {0} 个活跃请求，按指令继续",
     restarting: "重启主应用", healthCheck: "等待健康检查", cancelled: "已取消更新",
     upToDateWith: "已是最新（{0}）", upToDateThen: "当时已是最新（{0}；当前本地 {1}）",
+    sameAsLatest: "已与最新一致", aheadOfLatest: "高于最新正式版 {0}",
+    hcUpdateStaleVer: "更新后健康检查未通过：当时响应健康的仍是旧版本 {0}，期望目标版本 {1}",
+    hcUpdateSameVer: "更新后健康检查未通过：版本 {0} 虽在响应健康，但进程未完成切换（PID 未变化）",
+    hcUpdateNoVer: "更新后健康检查未通过：服务虽已响应健康，但未能读取运行版本号（期望目标版本 {0}）",
+    hcUpdateUnhealthy: "更新后健康检查超时：服务未在规定时间内恢复健康（期望目标版本 {0}）",
+    hcInstallStaleVer: "安装后健康检查未通过：当时响应健康的仍是旧版本 {0}，期望目标版本 {1}",
+    hcInstallSameVer: "安装后健康检查未通过：版本 {0} 虽在响应健康，但进程未完成切换（PID 未变化）",
+    hcInstallNoVer: "安装后健康检查未通过：服务虽已响应健康，但未能读取运行版本号（期望目标版本 {0}）",
+    hcInstallUnhealthy: "安装后健康检查超时：服务未在规定时间内恢复健康（期望目标版本 {0}）",
+    lastFailAt: "上次失败：{0}", lastCancelAt: "上次取消：{0}",
+    lastRecordStale: "上次记录：{0}（历史失败，当前版本已恢复正常）",
+    lastRecordAttempt: "尝试：{0} → {1} · 当前已运行 {2}",
+    lastRecordAttemptSimple: "当前已运行 {0}",
     updatedTo: "已更新 {0} → {1}", installedTo: "已安装 {0} → {1}",
     last: "上次：", checking: "检查中…", cancelling: "取消中…",
     restartSent: "重启指令已发送…", panelRestartSent: "面板重启已触发，约 10 秒后自动刷新…",
@@ -2532,6 +2606,19 @@ const I18N = {
     drainTimeout: "Timeout with {0} active; proceeding",
     restarting: "Restarting app", healthCheck: "Health check", cancelled: "Update cancelled",
     upToDateWith: "Up to date ({0})", upToDateThen: "Up to date then ({0}; now {1})",
+    sameAsLatest: "Matches latest", aheadOfLatest: "Ahead of latest release {0}",
+    hcUpdateStaleVer: "Health check failed after update: the healthy response still came from old version {0} instead of expected {1}",
+    hcUpdateSameVer: "Health check failed after update: version {0} responded healthy, but the process did not restart (PID unchanged)",
+    hcUpdateNoVer: "Health check failed after update: service responded healthy, but running version could not be read (expected {0})",
+    hcUpdateUnhealthy: "Health check timed out after update: service did not become healthy in time (expected {0})",
+    hcInstallStaleVer: "Health check failed after install: the healthy response still came from old version {0} instead of expected {1}",
+    hcInstallSameVer: "Health check failed after install: version {0} responded healthy, but the process did not restart (PID unchanged)",
+    hcInstallNoVer: "Health check failed after install: service responded healthy, but running version could not be read (expected {0})",
+    hcInstallUnhealthy: "Health check timed out after install: service did not become healthy in time (expected {0})",
+    lastFailAt: "Last failed: {0}", lastCancelAt: "Last cancelled: {0}",
+    lastRecordStale: "Last record: {0} (previous failure, now recovered)",
+    lastRecordAttempt: "Attempt: {0} → {1} · now running {2}",
+    lastRecordAttemptSimple: "Now running {0}",
     updatedTo: "Updated {0} → {1}", installedTo: "Installed {0} → {1}",
     last: "Last: ", checking: "Checking…", cancelling: "Cancelling…",
     restartSent: "Restart sent…", panelRestartSent: "Panel restarting — refreshes in ~10s…",
@@ -2870,12 +2957,34 @@ function renderStatus(s) {
   const toVer = (s.update.inFlight && s.update.inFlight.to) ? s.update.inFlight.to : (s.update.latestVersion || "—");
   const fromLbl = s.update.inFlight ? t("running") : t("local");
   const toLbl = s.update.inFlight ? (LANG === "zh" ? "目标" : "Target") : t("latest");
-  $("versionRow").innerHTML =
-    '<div class="ver-compare">' +
-      '<span class="mut">' + escH(fromLbl) + '</span><span class="ver-num">' + escH(fromVer) + "</span>" +
-      '<span class="ver-arrow">' + svg("arrowRight") + "</span>" +
-      '<span class="mut">' + escH(toLbl) + '</span><span class="ver-num">' + escH(toVer) + "</span>" +
-    "</div>" +
+  const isUpToDateView = !s.update.inFlight && !s.update.updateAvailable && Boolean(s.update.latestVersion);
+  const verRel = s.update.versionRelation || (s.update.localVersion === s.update.latestVersion ? "equal" : "unknown");
+  let verCompareHtml;
+  if (isUpToDateView) {
+    const note = verRel === "ahead"
+      ? t("aheadOfLatest").replace("{0}", s.update.latestVersion)
+      : t("sameAsLatest");
+    const wrappedNote = LANG === "zh" ? "（" + note + "）" : "(" + note + ")";
+    verCompareHtml =
+      '<div class="ver-compare">' +
+        '<span class="mut">' + escH(t("local")) + '</span><span class="ver-num">' + escH(s.update.localVersion || "?") + "</span>" +
+        '<span class="ver-same-note">' + escH(wrappedNote) + "</span>" +
+      "</div>";
+  } else if (!s.update.inFlight && !s.update.latestVersion) {
+    verCompareHtml =
+      '<div class="ver-compare">' +
+        '<span class="mut">' + escH(t("local")) + '</span><span class="ver-num">' + escH(s.update.localVersion || "?") + "</span>" +
+        '<span class="ver-same-note">· ' + escH(t("unknownLatest")) + "</span>" +
+      "</div>";
+  } else {
+    verCompareHtml =
+      '<div class="ver-compare">' +
+        '<span class="mut">' + escH(fromLbl) + '</span><span class="ver-num">' + escH(fromVer) + "</span>" +
+        '<span class="ver-arrow">' + svg("arrowRight") + "</span>" +
+        '<span class="mut">' + escH(toLbl) + '</span><span class="ver-num">' + escH(toVer) + "</span>" +
+      "</div>";
+  }
+  $("versionRow").innerHTML = verCompareHtml +
     '<div class="ver-meta"><span>' + relLink + escH(sizeHint) + "</span> · <span>" + escH(pxHint) + "</span></div>";
 
   // Progress box & buttons
@@ -2891,24 +3000,52 @@ function renderStatus(s) {
     cancelBtn.disabled = false;
   }
 
-  // Error / last update alert
+  // Error / last update alert（区分「真实未达成目标的失败」与「当前已恢复正常的过期失败」）
   const alertEl = $("updateAlert");
+  const updateMsgEl = $("updateMsg");
+  const lastRecWrap = $("lastRecordWrap");
+  const lastRecSum = $("lastRecordSummary");
+  const lastRecMsg = $("lastRecordMsg");
+  const lastRecMeta = $("lastRecordMeta");
   const lu = s.update.last;
+  const staleFail = Boolean(s.update.staleFailure);
+  if (lastRecWrap) lastRecWrap.style.display = "none";
   if (lu && lu.at && !s.update.inFlight) {
-    $("updateMsg").textContent = lastUpdateText(lu, s.update.localVersion);
+    const whenText = new Date(lu.at).toLocaleString();
     if (!lu.ok && !lu.cancelled) {
-      alertEl.style.display = "flex";
-      alertEl.className = "alert err";
-      alertEl.innerHTML = '<span class="alert-msg">' + escH(tMsg(lu.message)) + "</span>" +
-        (s.update.updateAvailable ? '<button class="btn sm danger" onclick="runUpdate()">' + escH(t("retry")) + "</button>" : "");
+      if (staleFail) {
+        alertEl.style.display = "none";
+        updateMsgEl.textContent = "";
+        if (lastRecWrap && lastRecSum && lastRecMsg && lastRecMeta) {
+          lastRecWrap.style.display = "block";
+          lastRecSum.textContent = t("lastRecordStale").replace("{0}", whenText);
+          lastRecMsg.textContent = tMsg(lu.message);
+          const runningVer = s.main.version || s.update.localVersion || "?";
+          lastRecMeta.textContent = lu.from && lu.to
+            ? t("lastRecordAttempt").replace("{0}", lu.from).replace("{1}", lu.to).replace("{2}", runningVer)
+            : t("lastRecordAttemptSimple").replace("{0}", runningVer);
+        }
+      } else {
+        const rangeSuffix = lu.from && lu.to
+          ? (LANG === "zh" ? "（" + lu.from + " → " + lu.to + "）" : " (" + lu.from + " → " + lu.to + ")")
+          : "";
+        updateMsgEl.textContent = t("lastFailAt").replace("{0}", whenText) + rangeSuffix;
+        alertEl.style.display = "flex";
+        alertEl.className = "alert err";
+        alertEl.innerHTML = '<span class="alert-msg">' + escH(tMsg(lu.message)) + "</span>" +
+          (s.update.updateAvailable ? '<button class="btn sm danger" onclick="runUpdate()">' + escH(t("retry")) + "</button>" : "");
+      }
     } else if (lu.cancelled) {
+      updateMsgEl.textContent = t("lastCancelAt").replace("{0}", whenText);
       alertEl.style.display = "flex";
       alertEl.className = "alert warn";
       alertEl.innerHTML = '<span class="alert-msg">' + escH(t("cancelled")) + "</span>";
     } else {
+      updateMsgEl.textContent = lastUpdateText(lu, s.update.localVersion);
       alertEl.style.display = "none";
     }
   } else {
+    updateMsgEl.textContent = "";
     alertEl.style.display = "none";
     if (!s.update.inFlight && s.update.latestError) {
       alertEl.style.display = "flex";
