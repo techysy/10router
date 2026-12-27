@@ -6,8 +6,12 @@ import { apiKeyIdentity } from "@/lib/db/crypto/apiKeyIdentity.js";
 // Read usageHistory rows from a 9router/10router SQLite file using node:sqlite
 // (Node ≥22.5 built-in, no wasm dependency). The file is written to a temp
 // location so it can be opened by node:sqlite (which requires a file path).
+// `filename` is echoed back as `source` and nothing else: the upload's own
+// name is client-controlled, and a name like `a/../../…` used to place the
+// file — and the unlink below — anywhere the server could write.
 export async function readUsageFromSqlite(buffer, filename = "data.sqlite") {
-  const tmp = path.join(os.tmpdir(), `10router-usage-import-${Date.now()}-${filename}`);
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "10router-usage-import-"));
+  const tmp = path.join(dir, "data.sqlite");
   try {
     fs.writeFileSync(tmp, Buffer.from(buffer));
     const { DatabaseSync } = await import("node:sqlite");
@@ -42,7 +46,7 @@ export async function readUsageFromSqlite(buffer, filename = "data.sqlite") {
       db.close();
     }
   } finally {
-    try { fs.unlinkSync(tmp); } catch { /* ignore cleanup failures */ }
+    try { fs.rmSync(dir, { recursive: true, force: true }); } catch { /* ignore cleanup failures */ }
   }
 }
 

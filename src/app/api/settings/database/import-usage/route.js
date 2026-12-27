@@ -2,7 +2,8 @@ import { NextResponse } from "next/server";
 import { cookies } from "next/headers";
 import { importUsageFromSqlite, importUsageFromJson } from "./importUsage.js";
 import { verifyDashboardPassword, getDashboardAuthSession } from "@/lib/auth/dashboardSession";
-import { readCliToken, readDashboardPassword } from "@/lib/auth/authHeaders";
+import { readDashboardPassword } from "@/lib/auth/authHeaders";
+import { hasValidCliToken } from "@/lib/auth/cliToken";
 import { validateApiKey, getSettings } from "@/lib/localDb";
 
 
@@ -43,10 +44,14 @@ export async function POST(request) {
   }
 }
 
-async function isAuthorized(request) {
-  // CLI token — value already validated by the dashboard guard middleware;
-  // presence here mirrors the sibling /api/settings/database route.
-  if (readCliToken(request)) return true;
+// Exported for tests. Every branch is a real credential of its own; nothing in
+// here may lean on "the guard already validated it".
+export async function isAuthorized(request) {
+  // The guard passes this path through on the mere PRESENCE of a password or
+  // API-key header (the route is the real authorization), so the old presence
+  // check let any client in with `x-10r-cli-token: x` plus any `Authorization`
+  // header. A CLI token counts only when it IS this server's token.
+  if (await hasValidCliToken(request)) return true;
 
   // Dashboard login session — no password re-entry for logged-in users.
   try {

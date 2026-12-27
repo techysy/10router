@@ -1,26 +1,13 @@
 import { NextResponse } from "next/server";
 import { getSettings, validateApiKey } from "@/lib/localDb";
-import { getConsistentMachineId } from "@/shared/utils/machineId";
 import { buildLoginRedirectUrl } from "@/shared/utils/loginRedirect";
 import { verifyDashboardAuthToken, isDashboardAuthConfigured } from "@/lib/auth/dashboardSession";
 import { hasTrustedPeerHeaders } from "@/lib/auth/trustedPeer";
-import { readCliToken, readDashboardPassword } from "@/lib/auth/authHeaders";
-import { safeEqual } from "@/lib/auth/safeEqual";
+import { readDashboardPassword } from "@/lib/auth/authHeaders";
+// The guard and the routes that re-check the token themselves share one
+// value-comparing definition — see src/lib/auth/cliToken.js.
+import { hasValidCliToken } from "@/lib/auth/cliToken";
 import { clientKey, rateLimited, FLOOD_RESPONSE_INIT, FLOOD_ERROR_BODY } from "@/lib/quotaFloodGuard";
-
-const CLI_TOKEN_SALT = "9r-cli-auth";
-
-let cachedCliToken = null;
-async function getCliToken() {
-  if (!cachedCliToken) cachedCliToken = await getConsistentMachineId(CLI_TOKEN_SALT);
-  return cachedCliToken;
-}
-
-async function hasValidCliToken(request) {
-  const token = readCliToken(request);
-  if (!token) return false;
-  return safeEqual(token, await getCliToken());
-}
 
 // Issue #210: every /dashboard auth failure redirects to /login through this
 // single helper. Two properties matter to the client router cache:
@@ -372,6 +359,18 @@ export async function proxy(request) {
 
   // Local-only gate for spawn-capable / host-secret routes.
   if (LOCAL_ONLY_PATHS.some((p) => pathname.startsWith(p))) {
+    if (!(await canAccessLocalOnlyRoute(request))) {
+      return NextResponse.json({ error: "Local only: CLI token required" }, { status: 403 });
+    }
+  }
+
+  // Writes under /api/cli-tools/* reconfigure coding CLIs ON THE HOST: files
+  // under the operator's home dir (~/.claude/settings.json, ~/.codex/…), with
+  // an `env` the caller chooses — a remote session editing those repoints the
+  // operator's own tools. Reads stay reachable for remote dashboards (status
+  // pages); a write belongs to the machine itself, like the routes above.
+  // cowork-mcp-tools is a fetch, not a host write, so it keeps its own guard.
+  if (request.method !== "GET" && pathname.startsWith("/api/cli-tools/") && pathname !== "/api/cli-tools/cowork-mcp-tools") {
     if (!(await canAccessLocalOnlyRoute(request))) {
       return NextResponse.json({ error: "Local only: CLI token required" }, { status: 403 });
     }

@@ -1,14 +1,15 @@
 import { NextResponse } from "next/server";
 import { getProviderConnections } from "@/models";
 import { verifyDashboardPassword } from "@/lib/auth/dashboardSession";
-import { readCliToken, readDashboardPassword } from "@/lib/auth/authHeaders";
+import { readDashboardPassword } from "@/lib/auth/authHeaders";
+import { hasValidCliToken } from "@/lib/auth/cliToken";
 import { sealTransfer } from "@/lib/auth/secureTransfer";
 import { buildExportAccounts } from "@/lib/oauth/accountTransfer";
 
-// CLI token requests are already trusted (local machine); skip password re-auth.
-function isCliRequest(request) {
-  return Boolean(readCliToken(request));
-}
+// A local CLI call skips the password re-auth — but only with this server's
+// ACTUAL token. The header's presence proves nothing: a logged-in session (or
+// any LAN client of a requireLogin=false instance) can add it too.
+const isCliRequest = (request) => hasValidCliToken(request);
 
 /**
  * POST /api/oauth/transfer/export
@@ -19,7 +20,7 @@ function isCliRequest(request) {
  */
 export async function POST(request) {
   try {
-    if (!isCliRequest(request) && !(await verifyDashboardPassword(readDashboardPassword(request)))) {
+    if (!(await isCliRequest(request)) && !(await verifyDashboardPassword(readDashboardPassword(request)))) {
       return NextResponse.json({ error: "Invalid password" }, { status: 401 });
     }
     const { provider, passphrase } = await request.json();
