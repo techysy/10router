@@ -1,6 +1,6 @@
 /**
  * scripts/fpk-deploy-gate.mjs --json — the pre-upload gate as a machine-readable
- * verdict, which is how `10router build nas` and `10router deploy nas` consume it.
+ * verdict, which is how `10router build --target nas` and `10router deploy --target nas` consume it.
  *
  * The gate reads a tarball with the platform's `tar` through a real child process
  * (that is the point of it), so this suite runs the real script against a tiny

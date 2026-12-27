@@ -180,12 +180,16 @@ sha=$(git rev-parse --short HEAD)
 其他任何主机：操作 NAS 或别的机器时请传 `--token`（或设置 `TENROUTER_CLI_TOKEN`），
 那台机器的令牌用它服务端数据目录里的两个文件推导：
 
-用另一个 `DATA_DIR` 启动的实例（第二个端口、测试、容器）有自己的密钥：用 `DATA_DIR=<dir> 10router token` 取它的令牌，或按上面的方式传入该目录的两个文件。
-
 ```bash
 10router token --machine-id "$(ssh nas cat /path/to/data/machine-id)" \
                --cli-secret  "$(ssh nas cat /path/to/data/auth/cli-secret)"
 ```
+
+用另一个 `DATA_DIR` 启动的实例（第二个端口、测试、容器）有自己的密钥：用 `DATA_DIR=<dir> 10router token` 取它的令牌，或按上面的方式传入该目录的两个文件。
+
+服务端刚创建的数据目录还没有令牌——`token` 会输出 `null`——因为那两个文件是服务端第一次
+**比对**令牌时才写的。先发一个随便带个令牌的请求引导它（`10router api GET /api/settings --port <n> --token x`
+会得到 401），再推导真正的令牌。
 
 > **Windows 上的 Git Bash** 会在 Node 看到参数之前，把开头的 `/api/…` 改写成
 > `C:/Program Files/Git/api/…`。`10router api` 会自动修复这种形式以及 `//api/…`
@@ -224,6 +228,10 @@ out="$TENROUTER_TEST_PACKAGE_ROOT/10router-1.9.0-test.3"
 
 部署会替换桌面安装或 NAS 上的服务——只在被要求时做。规格与设计记录：
 `docs/zh-CN/spec-10router-build-deploy.md`。
+
+**给 agent：** [`zcode-plugin/skills/10router-ops/SKILL.md`](../zcode-plugin/skills/10router-ops/SKILL.md)
+把这六条命令写成了技能，ZCode、Claude Code 或任何认 `SKILL.md` 的宿主都能直接加载——
+工作流、凭证、标记规则和每一种 `--json` 形态，`references/` 下有逐条实录的样例。
 
 ---
 

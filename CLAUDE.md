@@ -49,6 +49,9 @@ Preferred from a source checkout — the working tree is never stamped, nothing 
 `deploy` re-hashes every artifact before touching anything and, afterwards, checks that what answers reports
 the commit / BUILD_ID that were built. Deploying replaces a desktop install or the NAS service: do it only
 when the user asks, and leave the `--yes` run to them otherwise. Spec: `docs/zh-CN/spec-10router-build-deploy.md`.
+Operating a running install — `status` / `token` / `api` / `verify`, the 401 diagnoses, how to pick a marker,
+every `--json` shape: read `zcode-plugin/skills/10router-ops/SKILL.md` first; it is the agent-facing manual and
+`tests/unit/zcode-plugin-ops-skill.test.js` keeps what it types in step with the CLI.
 
 Tests (vitest, in `tests/`, an **independent** ESM package — not wired into root `npm test`):
 ```bash

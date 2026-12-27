@@ -202,6 +202,7 @@ Node 22 需加 `--experimental-sqlite`；Node 24+ 直接跑。
 | [AGENTS.md](./AGENTS.md) | 面向非 ZCode agent 的复用说明（脚本契约、退出码、关键行为、排查） |
 | [commands/sync-usage.md](./commands/sync-usage.md) | 斜杠命令定义 |
 | [skills/zcode-usage-sync/SKILL.md](./skills/zcode-usage-sync/SKILL.md) | ZCode 技能说明 |
+| [skills/10router-ops/SKILL.md](./skills/10router-ops/SKILL.md) | ZCode 技能说明（运维：查看 / 验证 / 改设置 / 打测试包 / 部署 / 回滚，`--json` 样例在 `references/`） |
 
 ## 创建虚拟 key
 

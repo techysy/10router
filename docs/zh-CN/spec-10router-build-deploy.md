@@ -1,7 +1,9 @@
 # 规格与实现：`10router build` / `10router deploy`
 
 > 归属：面板 CLI 计划的第二步——第一步（`status` / `token` / `api` / `verify`）让「装没装对」可验证，
-> 这一步让「怎么装」可执行；第三步是把它们写成 agent 技能。
+> 这一步让「怎么装」可执行；第三步已把它们写成 agent 技能
+> [`zcode-plugin/skills/10router-ops/SKILL.md`](../../zcode-plugin/skills/10router-ops/SKILL.md)
+> （`tests/unit/zcode-plugin-ops-skill.test.js` 把技能里敲的每条命令、每个选项、每段 JSON 样例钉在 CLI 的真实命令面上）。
 > **已实现**：`cli/src/cli/dev/`（`shared` / `manifest` / `build` / `deploy` / `index`）与四个测试文件
 > （`tests/unit/cli-dev-build.test.js`、`cli-dev-deploy.test.js`、`shell-scripts-syntax.test.js`、
 > `fpk-deploy-gate-json.test.js`，共 111 例）。操作手册在

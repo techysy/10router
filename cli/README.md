@@ -203,12 +203,18 @@ is never sent anywhere else: for the NAS or another box, pass `--token` (or set
 `TENROUTER_CLI_TOKEN`), and derive that box's token from the two files its
 server keeps:
 
-An instance started with another `DATA_DIR` (a second port, a test, a container) keeps its own secret: point `token` at it with `DATA_DIR=<dir> 10router token`, or pass that dir's two files as above.
-
 ```bash
 10router token --machine-id "$(ssh nas cat /path/to/data/machine-id)" \
                --cli-secret  "$(ssh nas cat /path/to/data/auth/cli-secret)"
 ```
+
+An instance started with another `DATA_DIR` (a second port, a test, a container) keeps its own secret: point `token` at it with `DATA_DIR=<dir> 10router token`, or pass that dir's two files as above.
+
+A data dir the server has only just created has no token yet — `token` prints
+`null` — because the server writes those two files the first time it *compares*
+a token. Bootstrap it with one request that carries any token
+(`10router api GET /api/settings --port <n> --token x` answers 401), then derive
+the real one.
 
 > **Git Bash (Windows)** rewrites a leading `/api/…` into `C:/Program Files/Git/api/…`
 > before Node sees it. `10router api` repairs both that and the `//api/…` escape
@@ -254,6 +260,11 @@ out="$TENROUTER_TEST_PACKAGE_ROOT/10router-1.9.0-test.3"
 
 Deploying replaces a desktop install or the NAS service — do it only on request.
 Spec and design notes: `docs/zh-CN/spec-10router-build-deploy.md`.
+
+**Agents:** [`zcode-plugin/skills/10router-ops/SKILL.md`](../zcode-plugin/skills/10router-ops/SKILL.md)
+turns these six commands into a skill for ZCode, Claude Code or any host that reads
+`SKILL.md` — the workflows, credentials, marker rules and every `--json` shape, with
+literal samples under its `references/`.
 
 ---
 
