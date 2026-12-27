@@ -175,7 +175,7 @@ nas 记录没有 `worktree` / `winUnpacked` / `packaging`，多 `platform`（fpk
 | 文件 | 例数 | 钉住什么 |
 |---|---|---|
 | `tests/unit/cli-dev-build.test.js` | 54 | 参数必填与格式；`resolveRef`；非 linked worktree 在任何改动前被拒；lockfile 决定是否 `npm ci`（三处依赖，`cli/` 带 `--ignore-scripts`）；工具探测在盖号之前；记录往返与校验；`judgeServed`；desktop / nas 两条 `run()` 的 argv 逐项；三语键一致、占位符一致、无孤儿键；`cli.js` 分发顺序 |
-| `tests/unit/cli-dev-deploy.test.js` | 31 | **没有 `--yes` 时 runner 零调用**；被改动的产物 / 对不上的校验和在任何 ssh 之前退出 1；闸门失败后不上传；ssh 被拒、md5 不一致各自停在自己那步；回滚与不匹配退出 1；远端脚本经 stdin 为 LF、参数为 argv；`--backups` / `--rollback` 的闸门 |
+| `tests/unit/cli-dev-deploy.test.js` | 30 | **没有 `--yes` 时 runner 零调用**；被改动的产物 / 对不上的校验和在任何 ssh 之前退出 1；闸门失败后不上传；ssh 被拒、md5 不一致各自停在自己那步；回滚与不匹配退出 1；远端脚本经 stdin 为 LF、参数为 argv；`--backups` / `--rollback` 的闸门 |
 | `tests/unit/shell-scripts-syntax.test.js` | 21 | 提交的 `.sh` 是 LF 且能过 `bash -n`；远端脚本的输出前缀与 `parseFacts` 一致、模式集合与 `runRemote` 一致；`fpk-local.sh` / `test-local.ps1` 接受 CLI 传的每个开关；账本「压一轮」逻辑对着真账本副本跑 |
 | `tests/unit/fpk-deploy-gate-json.test.js` | 6 | `--json` 只输出一个 JSON 对象；退出码即结论；两种模式结论一致 |
 
