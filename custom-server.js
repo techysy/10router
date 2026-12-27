@@ -67,6 +67,26 @@ function pruneStaleRouteCache(root = __dirname) {
 }
 pruneStaleRouteCache();
 
+// Publish the build directory this server booted with. Compiled route code
+// cannot find the app root on its own, and /api/version (BUILD_ID) and
+// /api/build/marker (scanning this build's static assets) both need it. Same
+// candidate order as pruneStaleRouteCache: the CLI/desktop layout first, then
+// the plain standalone one. `next dev` never loads this file, so the variable
+// stays unset there and those endpoints report "unknown" instead of guessing.
+function resolveBuildDistDir(root = __dirname) {
+  for (const distDirName of [".next-cli-build", ".next"]) {
+    const distDir = path.join(root, distDirName);
+    try {
+      if (fs.readFileSync(path.join(distDir, "BUILD_ID"), "utf8").trim()) return distDir;
+    } catch {
+      /* no build under this name */
+    }
+  }
+  return null;
+}
+const buildDistDir = resolveBuildDistDir();
+if (buildDistDir) process.env.TENROUTER_BUILD_DIST_DIR = buildDistDir;
+
 let backgroundRefreshStarted = false;
 
 // Apply the outbound proxy from DB settings at boot. This is the Node-side
@@ -220,4 +240,4 @@ if (require.main === module) {
   }
 }
 
-module.exports = { pruneStaleRouteCache };
+module.exports = { pruneStaleRouteCache, resolveBuildDistDir };

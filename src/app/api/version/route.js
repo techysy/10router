@@ -7,6 +7,7 @@ import { getDataDir } from "@/lib/dataDir.js";
 import { getSettings } from "@/lib/localDb";
 import { isAutoUpdateCheckEnabled } from "@/lib/updateCheck";
 import { compareSemver } from "@/shared/utils/semver.js";
+import { getBuildInfo } from "@/lib/buildInfo";
 
 // Single source of truth with the updater and the Sidebar's install command —
 // a second copy here silently drifted to the wrong package once already.
@@ -187,5 +188,8 @@ export async function GET(request) {
   return Response.json({
     currentVersion, latestVersion, hasUpdate, installChannel: INSTALL_CHANNEL, releaseUrl, diskVersion: readDiskVersion(),
     updateCheck: autoCheck,
+    // Which build is answering, not just which version string: `10router verify`
+    // and other agents compare commit / buildId against what they just built.
+    build: getBuildInfo(),
   });
 }

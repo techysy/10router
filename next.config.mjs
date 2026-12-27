@@ -1,5 +1,6 @@
 import { fileURLToPath } from "node:url";
 import { dirname, join } from "node:path";
+import { readBuildIdentity } from "./scripts/build-identity.mjs";
 
 const projectRoot = dirname(fileURLToPath(import.meta.url));
 // CLI bundling needs workspace root so tracing includes hoisted node_modules (slim ~50MB).
@@ -12,6 +13,7 @@ const tracingRoot = process.env.NEXT_TRACING_ROOT_MODE === "workspace"
 const proxyClientMaxBodySize = process.env.TENROUTER_PROXY_CLIENT_MAX_BODY_SIZE
   || process.env.NINEROUTER_PROXY_CLIENT_MAX_BODY_SIZE
   || "128mb";
+const buildIdentity = readBuildIdentity({ projectRoot });
 
 /** @type {import('next').NextConfig} */
 const nextConfig = {
@@ -40,7 +42,16 @@ const nextConfig = {
   images: {
     unoptimized: true
   },
-  env: {},
+  // Build identity of THIS bundle, read once below and inlined by Next. A test-build
+  // stamp or a hot replace can move package.json's version independently of the code,
+  // so /api/version reports the commit too — that is what lets `10router verify`
+  // (or any agent) tell "the build I just made is the one answering". Empty string
+  // means unknown; src/lib/buildInfo.js turns it back into null.
+  env: {
+    TENROUTER_BUILD_COMMIT: buildIdentity.commit ?? "",
+    TENROUTER_BUILD_DIRTY: buildIdentity.dirty === null ? "" : String(buildIdentity.dirty),
+    TENROUTER_BUILD_TIME: buildIdentity.builtAt,
+  },
   experimental: {
     // #1529/#1572: LLM clients can send long context or base64 image payloads through /v1 rewrites.
     proxyClientMaxBodySize,

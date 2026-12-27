@@ -58,6 +58,12 @@ const LOCAL_OR_AUTH_API_PATHS = [
   // 槽位元数据，capture 落库走连接写路径，clear 删行——均需本机信任。
   // 注意：放在 LOCAL_OR_AUTH 而非 PUBLIC——捕获的 cookie 会落库，不能匿名可达。
   "/api/cookie-sites",
+  // `10router verify --marker`: reports whether a literal occurs in this build's
+  // client bundle — information the (unauthenticated) static assets already
+  // carry — and nothing else. Loopback so it works for an instance whose data
+  // dir is not the one the CLI derives its token from (isolated port, tests,
+  // portable), where auto-derivation cannot produce the right token.
+  "/api/build/marker",
 ];
 
 // Public top-level prefixes (LLM API endpoints with their own API key auth).
