@@ -506,12 +506,19 @@ export async function getUsageStats(period = "all") {
       stats.totalCost += day.cost || 0;
 
       for (const [prov, p] of Object.entries(day.byProvider || {})) {
-        if (!stats.byProvider[prov]) stats.byProvider[prov] = { requests: 0, promptTokens: 0, completionTokens: 0, cachedTokens: 0, cost: 0 };
+        const providerDisplayName = providerNodeNameMap[prov] || prov;
+        if (!stats.byProvider[prov]) {
+          stats.byProvider[prov] = {
+            requests: 0, promptTokens: 0, completionTokens: 0, cachedTokens: 0, cost: 0,
+            providerId: prov, provider: providerDisplayName, lastUsed: dateKey,
+          };
+        }
         stats.byProvider[prov].requests += p.requests || 0;
         stats.byProvider[prov].promptTokens += p.promptTokens || 0;
         stats.byProvider[prov].completionTokens += p.completionTokens || 0;
         stats.byProvider[prov].cachedTokens += p.cachedTokens || 0;
         stats.byProvider[prov].cost += p.cost || 0;
+        if (dateKey > (stats.byProvider[prov].lastUsed || "")) stats.byProvider[prov].lastUsed = dateKey;
       }
 
       for (const [mk, m] of Object.entries(day.byModel || {})) {
@@ -520,7 +527,7 @@ export async function getUsageStats(period = "all") {
         const statsKey = provider ? `${rawModel} (${provider})` : rawModel;
         const providerDisplayName = providerNodeNameMap[provider] || provider;
         if (!stats.byModel[statsKey]) {
-          stats.byModel[statsKey] = { requests: 0, promptTokens: 0, completionTokens: 0, cachedTokens: 0, cost: 0, rawModel, modelDisplay: modelDisplayName(provider, rawModel), provider: providerDisplayName, lastUsed: dateKey };
+          stats.byModel[statsKey] = { requests: 0, promptTokens: 0, completionTokens: 0, cachedTokens: 0, cost: 0, rawModel, modelDisplay: modelDisplayName(provider, rawModel), provider: providerDisplayName, providerId: provider, lastUsed: dateKey };
         }
         stats.byModel[statsKey].requests += m.requests || 0;
         stats.byModel[statsKey].promptTokens += m.promptTokens || 0;
@@ -605,6 +612,8 @@ export async function getUsageStats(period = "all") {
     );
     for (const e of histRows) {
       const ts = e.timestamp;
+      if (e.provider && stats.byProvider[e.provider] && new Date(ts) > new Date(stats.byProvider[e.provider].lastUsed)) stats.byProvider[e.provider].lastUsed = ts;
+
       const modelKey = e.provider ? `${e.model} (${e.provider})` : e.model;
       if (stats.byModel[modelKey] && new Date(ts) > new Date(stats.byModel[modelKey].lastUsed)) stats.byModel[modelKey].lastUsed = ts;
 
@@ -656,16 +665,24 @@ export async function getUsageStats(period = "all") {
       stats.totalCachedTokens += cachedTokens;
       stats.totalCost += entryCost;
 
-      if (!stats.byProvider[r.provider]) stats.byProvider[r.provider] = { requests: 0, promptTokens: 0, completionTokens: 0, cachedTokens: 0, cost: 0 };
-      stats.byProvider[r.provider].requests++;
-      stats.byProvider[r.provider].promptTokens += promptTokens;
-      stats.byProvider[r.provider].completionTokens += completionTokens;
-      stats.byProvider[r.provider].cachedTokens += cachedTokens;
-      stats.byProvider[r.provider].cost += entryCost;
+      const provKey = r.provider || "unknown";
+      const provDisplay = r.provider ? providerDisplayName : "Unknown";
+      if (!stats.byProvider[provKey]) {
+        stats.byProvider[provKey] = {
+          requests: 0, promptTokens: 0, completionTokens: 0, cachedTokens: 0, cost: 0,
+          providerId: r.provider || "", provider: provDisplay, lastUsed: r.timestamp,
+        };
+      }
+      stats.byProvider[provKey].requests++;
+      stats.byProvider[provKey].promptTokens += promptTokens;
+      stats.byProvider[provKey].completionTokens += completionTokens;
+      stats.byProvider[provKey].cachedTokens += cachedTokens;
+      stats.byProvider[provKey].cost += entryCost;
+      if (new Date(r.timestamp) > new Date(stats.byProvider[provKey].lastUsed)) stats.byProvider[provKey].lastUsed = r.timestamp;
 
       const modelKey = r.provider ? `${r.model} (${r.provider})` : r.model;
       if (!stats.byModel[modelKey]) {
-        stats.byModel[modelKey] = { requests: 0, promptTokens: 0, completionTokens: 0, cachedTokens: 0, cost: 0, rawModel: r.model, modelDisplay: modelDisplayName(r.provider, r.model), provider: providerDisplayName, lastUsed: r.timestamp };
+        stats.byModel[modelKey] = { requests: 0, promptTokens: 0, completionTokens: 0, cachedTokens: 0, cost: 0, rawModel: r.model, modelDisplay: modelDisplayName(r.provider, r.model), provider: providerDisplayName, providerId: r.provider || "", lastUsed: r.timestamp };
       }
       stats.byModel[modelKey].requests++;
       stats.byModel[modelKey].promptTokens += promptTokens;

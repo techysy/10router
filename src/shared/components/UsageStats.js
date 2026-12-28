@@ -4,6 +4,7 @@ import { useState, useEffect, useMemo, useCallback, useRef } from "react";
 import { useSearchParams, useRouter } from "next/navigation";
 import { FREE_PROVIDERS, AI_PROVIDERS } from "@/shared/constants/providers";
 import { getModelFamilyInfo, getFamilyKindMeta } from "@/shared/utils/modelFamily";
+import { collectProviderDataMap, UNKNOWN_PROVIDER_KEY } from "@/shared/utils/usageByProvider";
 import { translate } from "@/i18n/runtime";
 
 // Keep providers without serviceKinds (default LLM) or with "llm" in serviceKinds
@@ -24,6 +25,7 @@ function isTopologyVisible(p, topologyVisibility) {
 }
 import Badge from "./Badge";
 import Card from "./Card";
+import ProviderIcon from "./ProviderIcon";
 import OverviewCards from "@/app/(dashboard)/dashboard/usage/components/OverviewCards";
 import UsageTable, { fmt, fmtTime } from "@/app/(dashboard)/dashboard/usage/components/UsageTable";
 import dynamic from "next/dynamic";
@@ -129,6 +131,8 @@ function getGroupKey(item, keyField) {
   switch (keyField) {
     // 按模型统计统一按规范模型家族分组，与首页端点卡和顶部图表口径一致。
     case "modelFamily": return getModelFamilyInfo(item.rawModel, item.modelDisplay).key;
+    // 按供应商统计按规整后的 providerId（缺失归到 UNKNOWN_PROVIDER_KEY）分组。
+    case "provider": return item.providerGroupKey || UNKNOWN_PROVIDER_KEY;
     // 分组仍按原始 id：同模型的历史行都落在同一组，展示名只用于显示。
     case "rawModel": return item.rawModel || "Unknown Model";
     case "accountName": return item.accountName || `Account ${item.connectionId?.slice(0, 8)}...` || "Unknown Account";
@@ -159,10 +163,11 @@ function groupDataByKey(data, keyField) {
       const familyMeta = keyField === "modelFamily"
         ? getModelFamilyInfo(item.rawModel, item.modelDisplay)
         : null;
+      const providerMeta = keyField === "provider" ? (item.providerMeta || null) : null;
       groups[gk] = {
         groupKey: gk,
-        groupLabel: familyMeta ? familyMeta.label : gk,
-        groupMeta: familyMeta,
+        groupLabel: familyMeta ? familyMeta.label : (providerMeta ? providerMeta.label : gk),
+        groupMeta: familyMeta || providerMeta,
         summary: { requests: 0, promptTokens: 0, completionTokens: 0, cachedTokens: 0, totalTokens: 0, cost: 0, inputCost: 0, cachedCost: 0, outputCost: 0, lastUsed: null, pending: 0 },
         items: [],
       };
@@ -214,10 +219,15 @@ function sortGroupsBySummary(groups, sortBy, sortOrder) {
 function buildGroupedTableData(dataMap, pendingMap, keyField, sortBy, sortOrder) {
   const sorted = sortData(dataMap, pendingMap, sortBy, sortOrder);
   const groups = groupDataByKey(sorted, keyField);
-  if (keyField === "modelFamily" && sortBy === "rawModel") {
+  if ((keyField === "modelFamily" && sortBy === "rawModel") || (keyField === "provider" && sortBy === "provider")) {
     const dir = sortOrder === "asc" ? 1 : -1;
     return [...groups].sort(
       (a, b) => String(a.groupLabel || a.groupKey).localeCompare(String(b.groupLabel || b.groupKey)) * dir
+    );
+  }
+  if (keyField === "provider" && sortBy === "rawModel") {
+    return [...groups].sort(
+      (a, b) => String(a.groupLabel || a.groupKey).localeCompare(String(b.groupLabel || b.groupKey))
     );
   }
   return sortGroupsBySummary(groups, sortBy, sortOrder);
@@ -226,6 +236,13 @@ function buildGroupedTableData(dataMap, pendingMap, keyField, sortBy, sortOrder)
 const MODEL_COLUMNS = [
   { field: "rawModel", label: "Model" },
   { field: "provider", label: "Provider" },
+  { field: "requests", label: "Requests", align: "right" },
+  { field: "lastUsed", label: "Last Used", align: "right" },
+];
+
+const PROVIDER_COLUMNS = [
+  { field: "provider", label: "Provider" },
+  { field: "rawModel", label: "Model" },
   { field: "requests", label: "Requests", align: "right" },
   { field: "lastUsed", label: "Last Used", align: "right" },
 ];
@@ -256,6 +273,7 @@ const ENDPOINT_COLUMNS = [
 
 const TABLE_OPTIONS = [
   { value: "model", label: "Usage by Model" },
+  { value: "provider", label: "Usage by Provider" },
   { value: "account", label: "Usage by Account" },
   { value: "apiKey", label: "Usage by API Key" },
   { value: "endpoint", label: "Usage by Endpoint" },
@@ -283,6 +301,7 @@ export default function UsageStats({ period: periodProp, setPeriod: setPeriodPro
   const [tableView, setTableView] = useState("model");
   const [viewMode, setViewMode] = useState("costs");
   const [providers, setProviders] = useState([]);
+  const [providerNodeMap, setProviderNodeMap] = useState({});
   const [topologyVisibility, setTopologyVisibility] = useState({});
   const [periodLocal, setPeriodLocal] = useState("today");
   const isInitialLoad = useRef(true);
@@ -305,11 +324,14 @@ export default function UsageStats({ period: periodProp, setPeriod: setPeriodPro
     ])
       .then(([d, nodesData, { topologyVisibility, showCommunityProviders }]) => {
         setTopologyVisibility(topologyVisibility);
-        // Build node name lookup for custom providers
+        // Build node name and metadata lookup for custom providers
         const nodeNameMap = {};
+        const nodeMetaMap = {};
         for (const node of (nodesData?.nodes || [])) {
           nodeNameMap[node.id] = node.name;
+          nodeMetaMap[node.id] = { name: node.name, website: node.website || null };
         }
+        setProviderNodeMap(nodeMetaMap);
         // Trial providers (体验) are hidden from
         // the topology unless the "Show community providers" setting is on — keep
         // this in sync with the providers page filter.
@@ -480,6 +502,92 @@ export default function UsageStats({ period: periodProp, setPeriod: setPeriodPro
           ),
         };
       }
+      case "provider": {
+        const pendingMap = stats.pending?.byModel || {};
+        const mergedProviderData = collectProviderDataMap(
+          stats.byModel,
+          stats.byProvider,
+          AI_PROVIDERS,
+          providerNodeMap,
+        );
+        return {
+          columns: PROVIDER_COLUMNS,
+          groupedData: buildGroupedTableData(mergedProviderData, pendingMap, "provider", sortBy, sortOrder),
+          storageKey: "usage-stats:expanded-providers",
+          emptyMessage: "No provider usage recorded yet.",
+          renderGroupLabel: (group) => {
+            const meta = group.groupMeta || {};
+            const displayLabel = meta.isUnknown ? translate(meta.label) : (meta.label || group.groupLabel);
+            const titleText = meta.providerId && meta.providerId !== displayLabel
+              ? `${displayLabel} (${meta.providerId})`
+              : displayLabel;
+            const detailCount = group.items.filter((item) => !item.isSummaryOnly).length;
+            return (
+              <div className="flex min-w-0 items-center gap-2">
+                {meta.isUnknown ? (
+                  <span className="material-symbols-outlined size-5 shrink-0 text-[18px] text-text-muted">
+                    help_outline
+                  </span>
+                ) : meta.isCompatible && meta.faviconSrc ? (
+                  <ProviderIcon
+                    src={meta.faviconSrc}
+                    alt={displayLabel}
+                    size={20}
+                    className="size-5 shrink-0 rounded object-contain"
+                    fallbackText={meta.textIcon}
+                    fallbackColor={meta.color}
+                  />
+                ) : (
+                  <ProviderIcon
+                    providerId={meta.providerId}
+                    alt={displayLabel}
+                    size={20}
+                    className="size-5 shrink-0 rounded object-contain"
+                    fallbackText={meta.textIcon}
+                    fallbackColor={meta.color}
+                  />
+                )}
+                <span
+                  className={`truncate font-semibold transition-colors ${group.summary.pending > 0 ? "text-primary" : "text-text-main"}`}
+                  title={titleText}
+                >
+                  {displayLabel}
+                </span>
+                {detailCount > 0 && (
+                  <span className="shrink-0 rounded-full bg-surface-2 px-1.5 py-0.5 text-[10px] font-medium leading-none text-text-muted tabular-nums">
+                    {detailCount}
+                  </span>
+                )}
+              </div>
+            );
+          },
+          renderSummaryCells: (group) => (
+            <>
+              <td className="px-6 py-3 text-text-muted">—</td>
+              <td className="px-6 py-3 text-right">{fmt(group.summary.requests)}</td>
+              <td className="px-6 py-3 text-right text-text-muted whitespace-nowrap">{fmtTime(group.summary.lastUsed)}</td>
+            </>
+          ),
+          renderDetailCells: (item) => {
+            const meta = item.providerMeta || {};
+            const badgeText = meta.isUnknown
+              ? translate("Unknown Provider")
+              : (meta.providerId || meta.label || item.provider || "—");
+            return (
+              <>
+                <td className="py-3 pl-12 pr-6">
+                  <Badge variant={item.pending > 0 ? "primary" : "neutral"} size="sm">{badgeText}</Badge>
+                </td>
+                <td className={`px-6 py-3 font-medium transition-colors ${item.pending > 0 ? "text-primary" : ""}`} title={item.isSummaryOnly ? undefined : modelTitle(item)}>
+                  {item.isSummaryOnly ? "—" : modelCell(item)}
+                </td>
+                <td className="px-6 py-3 text-right">{fmt(item.requests)}</td>
+                <td className="px-6 py-3 text-right text-text-muted whitespace-nowrap">{fmtTime(item.lastUsed)}</td>
+              </>
+            );
+          },
+        };
+      }
       case "account": {
         const pendingMap = {};
         if (stats?.pending?.byAccount) {
@@ -567,7 +675,7 @@ export default function UsageStats({ period: periodProp, setPeriod: setPeriodPro
         };
       }
     }
-  }, [stats, tableView, sortBy, sortOrder]);
+  }, [stats, tableView, sortBy, sortOrder, providerNodeMap]);
 
   if (!stats && !loading) return <div className="text-text-muted">Failed to load usage statistics.</div>;
 
