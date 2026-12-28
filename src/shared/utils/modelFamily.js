@@ -57,7 +57,8 @@ export const FAMILY_META = {
   // Rerank / cross-encoder models (Cohere rerank-*, Jina jina-reranker-*, BAAI bge-reranker-*).
   rerank: { label: "Rerank", icon: null, kind: "rerank" },
   codex: { label: "Codex", icon: "openai" },
-  grok: { label: "Grok", icon: null },
+  grok: { label: "Grok", icon: "xai", iconSrc: "/providers/xai.png", iconClassName: "dark:brightness-[1.75]" },
+  agnes: { label: "Agnes", icon: "agnes-ai", iconSrc: "/providers/agnes-ai.png" },
   nemotron: { label: "Nemotron", icon: null },
   llama: { label: "Llama", icon: null },
   mistral: { label: "Mistral", icon: null },
@@ -78,6 +79,9 @@ const CODENAME_FAMILIES = [
   [/^g(?:f|m\d+)?model(?:_.*)?$/, "glm"],
   [/^mmodel(?:_.*)?$/, "minimax"],
   [/^jmodel(?:_.*)?$/, "step"],
+  // Zhipu/GLM stealth preview codenames: x-preview-f-free / ox-alpha (GLM-5.3-Flash).
+  [/^x-preview(?:-.*)?$/, "glm"],
+  [/^ox-alpha(?:-.*)?$/, "glm"],
   [/^(?:ultimate|performance)$/, "claude"],
   [/^qwq(?:-.*)?$/, "qwen"],
   // Codiv System One model whose leading segment carries a trailing digit (jevk5-0.3).
@@ -142,7 +146,8 @@ export const ACTIVE_MODEL_FAMILIES = [
   ["stepaudio", "stepfun", "Step"],
   ["step", "stepfun", "Step"],
   ["codebuddy", "codebuddy", "CodeBuddy"],
-  ["grok", null, "Grok"],
+  ["grok", "xai", "Grok"],
+  ["agnes", "agnes-ai", "Agnes"],
   ["longcat", "longcat", "LongCat"],
   ["mimo", "xiaomimimo", "MiMo"],
   ["dots", "dotsstudio", "Dots"],
@@ -274,6 +279,7 @@ export function getModelFamilyInfo(model, display) {
     icon,
     iconSrc: resolveFamilyIconSrc(meta),
   };
+  if (meta?.iconClassName) info.iconClassName = meta.iconClassName;
   if (meta?.kind) info.kind = meta.kind;
   return info;
 }
@@ -289,6 +295,7 @@ export function activeModelFamily(raw, display) {
   if (!meta || key === "other") return { key: "other", icon: null, label: "Other" };
   const result = { key, icon: meta.icon || null, label: meta.label };
   if (meta.iconSrc) result.iconSrc = meta.iconSrc;
+  if (meta.iconClassName) result.iconClassName = meta.iconClassName;
   if (meta.kind) result.kind = meta.kind;
   return result;
 }

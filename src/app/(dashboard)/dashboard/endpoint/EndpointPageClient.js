@@ -78,6 +78,7 @@ function ActiveModelsDigestCard({ keys, keylessDigest }) {
       label: f.label,
       icon: f.icon,
       iconSrc: f.iconSrc || null,
+      iconClassName: f.iconClassName || "",
       kind: f.kind || null,
       requests: 0,
       tokens: 0,
@@ -117,7 +118,7 @@ function ActiveModelsDigestCard({ keys, keylessDigest }) {
                   alt=""
                   width={20}
                   height={20}
-                  className="size-5 shrink-0 rounded object-contain"
+                  className={`size-5 shrink-0 rounded object-contain${f.iconClassName ? ` ${f.iconClassName}` : ""}`}
                   loading="lazy"
                   decoding="async"
                 />

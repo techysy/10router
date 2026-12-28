@@ -459,7 +459,7 @@ export default function UsageStats({ period: periodProp, setPeriod: setPeriodPro
                   alt=""
                   width={20}
                   height={20}
-                  className="size-5 shrink-0 rounded object-contain"
+                  className={`size-5 shrink-0 rounded object-contain${group.groupMeta?.iconClassName ? ` ${group.groupMeta.iconClassName}` : ""}`}
                   loading="lazy"
                   decoding="async"
                 />

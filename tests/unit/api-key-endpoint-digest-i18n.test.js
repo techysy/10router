@@ -62,6 +62,7 @@ describe("API key endpoint digest wiring", () => {
     expect(cardSource).toContain("b.requests - a.requests || b.tokens - a.tokens");
     expect(cardSource).toContain("activeModelFamily(m.raw, m.display)");
     expect(cardSource).toContain("iconSrc: f.iconSrc || null");
+    expect(cardSource).toContain('iconClassName: f.iconClassName || ""');
     expect(cardSource).toContain("kind: f.kind || null");
     expect(cardSource).toContain("const kindMeta = getFamilyKindMeta(f.kind);");
     expect(cardSource).toContain("const iconSrc = f.iconSrc || (f.icon ? `/providers/feige-${f.icon}.png` : null);");
@@ -70,6 +71,8 @@ describe("API key endpoint digest wiring", () => {
     expect(cardSource).toContain("grid min-w-0 grid-cols-1 gap-2 sm:grid-cols-2 xl:grid-cols-3");
     expect(familyModule).toContain("export const ACTIVE_MODEL_FAMILIES");
     expect(familyModule).toContain('["glm", "zhipu", "GLM"]');
+    expect(familyModule).toContain('["grok", "xai", "Grok"]');
+    expect(familyModule).toContain('["agnes", "agnes-ai", "Agnes"]');
     expect(familyModule).toContain('["qwork", "qwen", "Qwen"]');
     expect(familyModule).toContain('["drex", "drex", "Drex"]');
     expect(familyModule).toContain('["jev", null, "Jev"]');

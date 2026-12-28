@@ -51,6 +51,18 @@ describe("modelFamilyName normalization", () => {
     expect(modelFamilyName("dfmodel")).toBe("deepseek");
     expect(modelFamilyName("kmodel")).toBe("kimi");
     expect(modelFamilyName("gfmodel")).toBe("glm");
+    // Zhipu/GLM stealth preview codenames (GLM-5.3-Flash): x-preview-f-free / ox-alpha.
+    expect(modelFamilyName("x-preview-f-free")).toBe("glm");
+    expect(modelFamilyName("opencode/x-preview-f-free")).toBe("glm");
+    expect(modelFamilyName("x-preview-f")).toBe("glm");
+    expect(modelFamilyName("x-preview")).toBe("glm");
+    expect(modelFamilyName("ox-alpha")).toBe("glm");
+    expect(modelFamilyName("stealth/ox-alpha")).toBe("glm");
+    expect(modelFamilyName("85d2a64e-c610-4b3b-8c12-b857b6367207:abcd", "x-preview-f-free")).toBe("glm");
+    // Guard against matching `max-preview` suffixes or unconfirmed codenames.
+    expect(modelFamilyName("qwen3.8-max-preview")).toBe("qwen");
+    expect(modelFamilyName("qwen3-max-preview")).toBe("qwen");
+    expect(modelFamilyName("big-pickle")).toBe("big");
     expect(modelFamilyName("mmodel")).toBe("minimax");
     // 2026-11-11 live-traffic gaps: lmodel (QoDuck) is Qoder's Qwen-family test
     // model, q37fmodel is Qwen3.7-Flash, jmodel is Step-5-Preview. Without these
@@ -207,6 +219,29 @@ describe("getChartData byModel series", () => {
     const total = Object.values(byModel).reduce((a, b) => a + b, 0);
     expect(total).toBe(250); // nothing lost in the fold
   });
+
+  it("folds x-preview-f-free and ox-alpha into the glm chart series", async () => {
+    const todayIso = new Date().toISOString();
+    for (const [model, tokens] of [
+      ["x-preview-f-free", 40],
+      ["stealth/ox-alpha", 15],
+      ["glm-5.3-flash", 25],
+    ]) {
+      await usageRepo.saveRequestUsage({
+        timestamp: todayIso, provider: "opencode", model, status: "ok",
+        tokens: { prompt_tokens: 0, completion_tokens: tokens },
+      });
+    }
+    const data = await usageRepo.getChartData("today");
+    const byModel = data.reduce((acc, b) => {
+      for (const [f, t] of Object.entries(b.byModel || {})) acc[f] = (acc[f] || 0) + t;
+      return acc;
+    }, {});
+    // Includes earlier test's glm-5.3-flash (30) + 40 + 15 + 25 = 110.
+    expect(byModel.glm).toBe(110);
+    expect(byModel.x).toBeUndefined();
+    expect(byModel.ox).toBeUndefined();
+  });
 });
 
 describe("shared modelFamily utility and usage page wiring", () => {
@@ -239,7 +274,53 @@ describe("shared modelFamily utility and usage page wiring", () => {
     expect(getModelFamilyInfo("kmodel_latest", "Kimi K3.2").key).toBe("kimi");
     expect(activeModelFamily("kmodel_latest")).toEqual({ key: "kimi", icon: "kimi", label: "Kimi" });
     expect(activeModelFamily("big-pickle")).toEqual({ key: "other", icon: null, label: "Other" });
-    expect(getModelFamilyInfo("grok-3").iconSrc).toBeNull();
+    // Grok reuses public/providers/xai.png with dark-mode brightness adjustment.
+    expect(getModelFamilyInfo("grok-3")).toEqual({
+      key: "grok",
+      label: "Grok",
+      icon: "xai",
+      iconSrc: "/providers/xai.png",
+      iconClassName: "dark:brightness-[1.75]",
+    });
+    expect(activeModelFamily("grok-4.5")).toEqual({
+      key: "grok",
+      icon: "xai",
+      iconSrc: "/providers/xai.png",
+      iconClassName: "dark:brightness-[1.75]",
+      label: "Grok",
+    });
+    // Agnes reuses public/providers/agnes-ai.png.
+    expect(getModelFamilyInfo("agnes-2.5-flash")).toEqual({
+      key: "agnes",
+      label: "Agnes",
+      icon: "agnes-ai",
+      iconSrc: "/providers/agnes-ai.png",
+    });
+    expect(getModelFamilyInfo("agnes/agnes-image-2.1-flash")).toEqual({
+      key: "agnes",
+      label: "Agnes",
+      icon: "agnes-ai",
+      iconSrc: "/providers/agnes-ai.png",
+    });
+    expect(activeModelFamily("agnes-3.0-flash")).toEqual({
+      key: "agnes",
+      icon: "agnes-ai",
+      iconSrc: "/providers/agnes-ai.png",
+      label: "Agnes",
+    });
+    expect(formatFamilyLabel("agnes")).toBe("Agnes");
+    // Stealth GLM preview codenames resolve to full GLM metadata with Zhipu logo.
+    expect(getModelFamilyInfo("x-preview-f-free")).toEqual({
+      key: "glm",
+      label: "GLM",
+      icon: "zhipu",
+      iconSrc: "/providers/feige-zhipu.png",
+    });
+    expect(activeModelFamily("x-preview-f-free")).toEqual({
+      key: "glm",
+      icon: "zhipu",
+      label: "GLM",
+    });
     // Drex is an independent System One decision-model family reusing public/providers/drex.png.
     expect(getModelFamilyInfo("drex-v1.1")).toEqual({
       key: "drex",
@@ -342,6 +423,7 @@ describe("shared modelFamily utility and usage page wiring", () => {
     expect(statsSrc).toContain('storageKey: "usage-stats:expanded-model-families"');
     expect(statsSrc).toContain("renderGroupLabel:");
     expect(statsSrc).toContain("group.groupMeta?.iconSrc");
+    expect(statsSrc).toContain("group.groupMeta?.iconClassName");
     expect(statsSrc).toContain("getFamilyKindMeta(group.groupMeta?.kind)");
     expect(statsSrc).toContain("translate(kindMeta.label)");
 
