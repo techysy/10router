@@ -10,6 +10,7 @@ export default function Toggle({
   disabled = false,
   size = "md",
   className,
+  ...props
 }) {
   const sizes = {
     sm: { track: "w-8 h-4", thumb: "size-3", translate: "translate-x-4" },
@@ -30,6 +31,7 @@ export default function Toggle({
       )}
     >
       <button
+        {...props}
         type="button"
         role="switch"
         aria-checked={checked}
