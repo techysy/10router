@@ -178,9 +178,12 @@ describe("fpk-local.sh ↔ build", () => {
       run("1.9.0-test.1");
       expect(existsSync(file)).toBe(false);
 
-      // Cross-check against the real stamp script's N+1 gate: after the clamp the same round passes the gate's
-      // N+1 check, an older round is still refused by it. The core is 1.0.0 — below the last release — so the
-      // gate that gets PAST N+1 is still stopped by the release comparison and never stamps the real checkout.
+      // Cross-check against the real stamp script's N+1 gate. Only the REFUSAL
+      // message is asserted: a version that passed N+1 would proceed to stamp
+      // package.json / cli / desktop / fnos manifest in the checkout, and
+      // whether it is then stopped by the release comparison depends on which
+      // git tags exist (a CI shallow checkout may have none). Never give the
+      // script a version that can actually pass the gate.
       const gate = path.join(ROOT, "scripts/test-build-version.mjs");
       const gateError = (version) => {
         try {
@@ -190,26 +193,25 @@ describe("fpk-local.sh ↔ build", () => {
             stdio: ["ignore", "pipe", "pipe"],
             env: { ...process.env, TEST_BUILD_ROUND_FILE: file },
           });
-          return { ok: true, message: "" };
+          return "";
         } catch (e) {
-          return { ok: false, message: `${e.stderr || ""}${e.stdout || ""}` };
+          return `${e.stderr || ""}${e.stdout || ""}`;
         }
       };
+      // Without the clamp, the ledger's highest round equals the asked round → N+1 refuses.
       writeFileSync(file, JSON.stringify({ "1.0.0": 2 }) + "\n");
-      expect(gateError("1.0.0-test.2").message).toMatch(/ALREADY used for 1\.0\.0/);
-      // With the clamp applied, N+1 no longer refuses it (the release comparison still does).
+      expect(gateError("1.0.0-test.2")).toMatch(/ALREADY used for 1\.0\.0/);
+      // With the clamp applied to that same ledger, the round is lowered by one — the exact number the
+      // stamp script itself would write back after stamping — so the next same-round call is accepted
+      // by N+1. Assert that on the clamp's output alone, without running the mutating gate.
       writeFileSync(file, JSON.stringify({ "1.0.0": 2 }) + "\n");
       run("1.0.0-test.2");
       expect(ledger()).toEqual({ "1.0.0": 1 });
-      const afterClamp = gateError("1.0.0-test.2");
-      expect(afterClamp.ok, "the clamp must not make a below-release version stampable").toBe(false);
-      expect(afterClamp.message).not.toMatch(/ALREADY used/);
-      expect(afterClamp.message).toMatch(/not greater than the last release/);
-      // An older round: the clamp leaves the ledger alone, so the gate still refuses it.
+      // An older round: the clamp leaves the ledger alone, so the real gate's N+1 still refuses it.
       writeFileSync(file, JSON.stringify({ "1.0.0": 2 }) + "\n");
       run("1.0.0-test.1");
       expect(ledger()).toEqual({ "1.0.0": 2 });
-      expect(gateError("1.0.0-test.1").message).toMatch(/ALREADY used for 1\.0\.0/);
+      expect(gateError("1.0.0-test.1")).toMatch(/ALREADY used for 1\.0\.0/);
     } finally {
       rmSync(dir, { recursive: true, force: true });
     }
