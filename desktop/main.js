@@ -808,7 +808,8 @@ async function harvestCookieSiteSession(ses, siteId, slot) {
             method: 'POST',
             headers: { 'Content-Type': 'application/json', ...(token ? { 'x-10r-cli-token': token } : {}) },
             body: JSON.stringify({ cookie, slot }),
-            signal: AbortSignal.timeout(10000),
+            // 大 cookie 分区 / 慢盘下 serialize + 上报可能超 10s，留 15s 余量。
+            signal: AbortSignal.timeout(15000),
         });
         const detail = await r.json().catch(() => ({}));
         return { ok: r.ok, status: r.status, error: detail.error || (r.ok ? '' : `HTTP ${r.status}`) };
