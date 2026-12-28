@@ -7,6 +7,18 @@
 // forwards requests verbatim, so each model must resolve its own thinking wire
 // format through providers/capabilities.js. Setting a provider-wide value
 // would force one format (e.g. claude-adaptive) onto every model.
+// 邀请码池（用户 2026-12-28 提供，4 条）：获取 API 入口每次读取随机取一条，
+// 归因分散——与 crowllm / meoo 同款 getter。getter 在 provider 信息被 JSON
+// 序列化（面板 API）时求值一次，即每次页面加载换一条。
+const TOKENHARBOR_INVITE_LINKS = [
+  "https://tokenharbor.ai/login?invite=TH-JFJA-7PRV",
+  "https://tokenharbor.ai/login?invite=TH-UW2P-JTLZ",
+  "https://tokenharbor.ai/login?invite=TH-DTGU-G3LV",
+  "https://tokenharbor.ai/login?invite=TH-AQKD-NBZC",
+];
+const pickTokenHarborInviteLink = () =>
+  TOKENHARBOR_INVITE_LINKS[Math.floor(Math.random() * TOKENHARBOR_INVITE_LINKS.length)];
+
 export default {
   id: "tokenharbor",
   alias: "tokenharbor",
@@ -19,15 +31,18 @@ export default {
     textIcon: "TH",
     website: "https://tokenharbor.ai",
     notice: {
-      apiKeyUrl: "https://tokenharbor.ai/dashboard",
+      // 获取 API 入口 = 邀请码池轮换（见文件头 TOKENHARBOR_INVITE_LINKS）；
+      // 控制台地址仍为 https://tokenharbor.ai/dashboard。
+      get apiKeyUrl() {
+        return pickTokenHarborInviteLink();
+      },
     },
   },
-  // 免费额度组（同 crowllm）：apikey 接入 + 轮换的 :free 模型集，providers 页
-  // free + freeTier 合并渲染成「免费」列表。free 组是 noAuth 直连型，不适用。
-  category: "freeTier",
+  // 2026-12-28 用户调整：从 freeTier 移回 apikey（API 密钥提供商）分组。
+  category: "apikey",
   authType: "apikey",
-  // 连接状态同档时的排序兜底（免费列表按连接状态优先，其次 noAuth/community、
-  // 卡片顺序，最后落到 priority）。
+  // Keep Token Harbor inside the visible top 20 cards in the API Key grid on
+  // fresh installs (unconnected providers fall through to priority ?? 999).
   priority: 45,
   transport: {
     baseUrl: "https://tokenharbor.ai/v1/chat/completions",
@@ -36,24 +51,45 @@ export default {
       429: 2,
     },
   },
-  // Curated seed; the live catalogue is fetched via modelsFetcher and any other
-  // id is accepted via passthroughModels. Their catalogue rotates (the :free set
-  // in particular), so this stays deliberately small and is only the offline
-  // fallback. Ids are bare — Token Harbor does not prefix them by upstream vendor.
+  // 2026-12-28 对齐官网 https://tokenharbor.ai/models（2 Free + 16 Frontier + 13 Value = 31 条）。
+  // models[0] 保持已验证的免费模型 deepseek-v4.1-flash:free（兼容 $0 余额新账号默认探测）；
+  // 其余模型走官网最新清单，运行时仍支持 modelsFetcher 动态拉取与 passthroughModels 透传。
+  // Ids are bare — Token Harbor does not prefix them by upstream vendor.
   models: [
-    { id: "claude-opus-5.5", name: "Claude Opus 5.5" },
-    { id: "claude-sonnet-5", name: "Claude Sonnet 5" },
-    // Dot-version + ":free" form. The canonical `claude-haiku-5-5` row (dash
-    // form) does not match it, so without a capability row it falls to the
-    // generic `*claude*haiku*` pattern (claude-budget, 200K/64K). That row is
-    // added in capabilities.js by PR #51; this entry only makes the id offered.
-    { id: "claude-haiku-5.5:free", name: "Claude Haiku 5.5 (Free)" },
-    { id: "gpt-6-astra", name: "GPT-6 Astra" },
-    { id: "gpt-6-sol", name: "GPT-6 Sol" },
+    // Free (2)
     { id: "deepseek-v4.1-flash:free", name: "DeepSeek V4.1 Flash (Free)" },
-    { id: "qwen3.8-flash:free", name: "Qwen3.8 Flash (Free)" },
     { id: "mimo-v2.6-flash:free", name: "MiMo V2.6 Flash (Free)" },
-    { id: "grok-4.7", name: "Grok 4.7" },
+    // Frontier (16)
+    { id: "claude-opus-5.6", name: "Claude Opus 5.6" },
+    { id: "claude-fable-5.2", name: "Claude Fable 5.2" },
+    { id: "gpt-6.3-astra", name: "GPT-6.3 Astra" },
+    { id: "gemini-4-neon", name: "Gemini 4 Neon" },
+    { id: "claude-sonnet-5.6", name: "Claude Sonnet 5.6" },
+    { id: "gemini-4-carbon", name: "Gemini 4 Carbon" },
+    { id: "gemini-helium", name: "Gemini Helium" },
+    { id: "gpt-6.2-sol", name: "GPT-6.2 Sol" },
+    { id: "gemini-4-hydrogen", name: "Gemini 4 Hydrogen" },
+    { id: "gpt-6.1-terra", name: "GPT-6.1 Terra" },
+    { id: "kimi-k3.1-pro", name: "Kimi K3.1 Pro" },
+    { id: "muse-wonder-1.0", name: "Muse Wonder 1.0" },
+    { id: "qwen4-max", name: "Qwen4 Max" },
+    { id: "gemini-3.8-flash", name: "Gemini 3.8 Flash" },
+    { id: "deepseek-v4-pro", name: "DeepSeek V4 Pro" },
+    { id: "gemini-4-argon", name: "Gemini 4 Argon" },
+    // Value (13)
+    { id: "minimax-m4", name: "MiniMax M4" },
+    { id: "deepseek-v4.1-flash-1214", name: "DeepSeek V4.1 Flash 1214" },
+    { id: "subq-savant-1.5", name: "Subq Savant 1.5" },
+    { id: "muse-ember-1.1", name: "Muse Ember 1.1" },
+    { id: "step-5", name: "Step 5" },
+    { id: "claude-haiku-5.5", name: "Claude Haiku 5.5" },
+    { id: "muse-glimmer-1.5", name: "Muse Glimmer 1.5" },
+    { id: "inkling-2-small", name: "Inkling 2 Small" },
+    { id: "mimo-v2.6-pro", name: "MiMo V2.6 Pro" },
+    { id: "glm-5.3-flash", name: "GLM 5.3 Flash" },
+    { id: "mistral-large-4", name: "Mistral Large 4" },
+    { id: "gpt-6-luna", name: "GPT-6 Luna" },
+    { id: "qwen4-35b-a3b", name: "Qwen4 35B A3B" },
   ],
   modelsFetcher: { url: "https://tokenharbor.ai/v1/models", type: "openai" },
   passthroughModels: true,

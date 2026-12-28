@@ -518,10 +518,24 @@ export const DEFAULT_PRICING = {
     }
   },
 
-  // River AI (river / rv) — 官方价目 docs.river.ai/guides/inference-models（USD/1Mtok）；
-  // 推理 token 按输出计费，缓存命中输入按 cached 价。
+  // River AI (river / rv) — 官方实时价目 console.river.ai/api/public/pricing（2026-12-28，USD/1Mtok）；
+  // 推理 token 按输出计费，缓存命中输入按 cached 价，无单独 cache write 费用。
   river: {
     "deepseek-ai/DeepSeek-V4.1-Flash": {
+      input: 0.12,
+      output: 0.48,
+      cached: 0.0024,
+      reasoning: 0.48,
+      cache_creation: 0.12
+    },
+    "deepseek-ai/DeepSeek-V4.1-Flash-1017": {
+      input: 0.12,
+      output: 0.48,
+      cached: 0.0024,
+      reasoning: 0.48,
+      cache_creation: 0.12
+    },
+    "deepseek-ai/DeepSeek-V4.1-Flash-1214": {
       input: 0.12,
       output: 0.48,
       cached: 0.0024,
@@ -534,6 +548,48 @@ export const DEFAULT_PRICING = {
       cached: 0.024,
       reasoning: 0.40,
       cache_creation: 0.12
+    },
+    "GLM-5.3": {
+      input: 1.12,
+      output: 3.52,
+      cached: 0.13,
+      reasoning: 3.52,
+      cache_creation: 1.12
+    },
+    "zai-org/GLM-5.4": {
+      input: 1.12,
+      output: 3.52,
+      cached: 0.208,
+      reasoning: 3.52,
+      cache_creation: 1.12
+    },
+    "moonshotai/Kimi-K3.1-Pro": {
+      input: 2.00,
+      output: 10.00,
+      cached: 0.20,
+      reasoning: 10.00,
+      cache_creation: 2.00
+    },
+    "moonshotai/Kimi-K3": {
+      input: 3.00,
+      output: 15.00,
+      cached: 0.30,
+      reasoning: 15.00,
+      cache_creation: 3.00
+    },
+    "nvidia/NVIDIA-Nemotron-3.5-Super-VL-120B-A12B-NVFP4": {
+      input: 0.15,
+      output: 0.45,
+      cached: 0.02,
+      reasoning: 0.45,
+      cache_creation: 0.15
+    },
+    "Qwen/Qwen3.8-27B-FP8": {
+      input: 0.10,
+      output: 2.00,
+      cached: 0.02,
+      reasoning: 2.00,
+      cache_creation: 0.10
     }
   }
 };

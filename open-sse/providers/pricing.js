@@ -561,6 +561,57 @@ export const PROVIDER_PRICING = {
     "acestep-v1.5-turbo": { input: 0, output: 0, cached: 0, reasoning: 0, cache_creation: 0 },
     "acemusic/acestep-v1.5-turbo": { input: 0, output: 0, cached: 0, reasoning: 0, cache_creation: 0 },
   },
+  // River AI (river / rv) — 官方实时价目 console.river.ai/api/public/pricing（2026-12-28，USD/1Mtok）；
+  // 推理 token 按输出计费，缓存命中输入按 cached 价，无单独 cache write 费用。
+  river: {
+    "deepseek-ai/DeepSeek-V4.1-Flash": { input: 0.12, output: 0.48, cached: 0.0024, reasoning: 0.48 },
+    "deepseek-ai/DeepSeek-V4.1-Flash-1017": { input: 0.12, output: 0.48, cached: 0.0024, reasoning: 0.48 },
+    "deepseek-ai/DeepSeek-V4.1-Flash-1214": { input: 0.12, output: 0.48, cached: 0.0024, reasoning: 0.48 },
+    "zai-org/GLM-5.3-Flash": { input: 0.12, output: 0.40, cached: 0.024, reasoning: 0.40 },
+    "GLM-5.3": { input: 1.12, output: 3.52, cached: 0.13, reasoning: 3.52 },
+    "zai-org/GLM-5.4": { input: 1.12, output: 3.52, cached: 0.208, reasoning: 3.52 },
+    "moonshotai/Kimi-K3.1-Pro": { input: 2.00, output: 10.00, cached: 0.20, reasoning: 10.00 },
+    "moonshotai/Kimi-K3": { input: 3.00, output: 15.00, cached: 0.30, reasoning: 15.00 },
+    "nvidia/NVIDIA-Nemotron-3.5-Super-VL-120B-A12B-NVFP4": { input: 0.15, output: 0.45, cached: 0.02, reasoning: 0.45 },
+    "Qwen/Qwen3.8-27B-FP8": { input: 0.10, output: 2.00, cached: 0.02, reasoning: 2.00 },
+  },
+  // Token Harbor — 官方模型页实时价目 https://tokenharbor.ai/models（2026-12-28，USD/1Mtok）。
+  tokenharbor: {
+    // Free (2)
+    "deepseek-v4.1-flash:free": { input: 0, output: 0, cached: 0, reasoning: 0, cache_creation: 0 },
+    "mimo-v2.6-flash:free": { input: 0, output: 0, cached: 0, reasoning: 0, cache_creation: 0 },
+    // Frontier (16)
+    "claude-opus-5.6": { input: 4.00, output: 20.00, cached: 0.20, reasoning: 20.00, cache_creation: 5.00 },
+    "claude-fable-5.2": { input: 8.00, output: 40.00, cached: 0.20, reasoning: 40.00, cache_creation: 10.00 },
+    "gpt-6.3-astra": { input: 8.00, output: 40.00, cached: 0.40, reasoning: 40.00, cache_creation: 10.00 },
+    "gemini-4-neon": { input: 3.00, output: 15.00, cached: 0.15, reasoning: 15.00 },
+    "claude-sonnet-5.6": { input: 2.00, output: 10.00, cached: 0.10, reasoning: 10.00, cache_creation: 2.50 },
+    "gemini-4-carbon": { input: 4.00, output: 20.00, cached: 0.20, reasoning: 20.00 },
+    "gemini-helium": { input: 1.50, output: 7.50, cached: 0.075, reasoning: 7.50 },
+    "gpt-6.2-sol": { input: 2.00, output: 10.00, cached: 0.10, reasoning: 10.00, cache_creation: 2.50 },
+    "gemini-4-hydrogen": { input: 1.50, output: 7.50, cached: 0.075, reasoning: 7.50 },
+    "gpt-6.1-terra": { input: 1.00, output: 5.00, cached: 0.05, reasoning: 5.00, cache_creation: 1.25 },
+    "kimi-k3.1-pro": { input: 2.00, output: 10.00, cached: 0.20, reasoning: 10.00, cache_creation: 2.00 },
+    "muse-wonder-1.0": { input: 4.00, output: 20.00, cached: 0.20, reasoning: 20.00 },
+    "qwen4-max": { input: 1.50, output: 4.50, cached: 0.075, reasoning: 4.50, cache_creation: 1.875 },
+    "gemini-3.8-flash": { input: 1.50, output: 7.50, cached: 0.075, reasoning: 7.50 },
+    "deepseek-v4-pro": { input: 1.32, output: 3.96, reasoning: 3.96 },
+    "gemini-4-argon": { input: 4.00, output: 20.00, cached: 0.20, reasoning: 20.00 },
+    // Value (13)
+    "minimax-m4": { input: 0.80, output: 3.10, reasoning: 3.10 },
+    "deepseek-v4.1-flash-1214": { input: 0.15, output: 0.60, cached: 0.003, reasoning: 0.60 },
+    "subq-savant-1.5": { input: 0.05, output: 0.25, cached: 0.005, reasoning: 0.25 },
+    "muse-ember-1.1": { input: 0.07, output: 0.35, cached: 0.002, reasoning: 0.35 },
+    "step-5": { input: 1.00, output: 2.70, cached: 0.10, reasoning: 2.70 },
+    "claude-haiku-5.5": { input: 0.10, output: 0.50, cached: 0.01, reasoning: 0.50, cache_creation: 0.125 },
+    "muse-glimmer-1.5": { input: 0.30, output: 1.20, cached: 0.04, reasoning: 1.20 },
+    "inkling-2-small": { input: 0.30, output: 1.00, cached: 0.03, reasoning: 1.00 },
+    "mimo-v2.6-pro": { input: 0.435, output: 0.87, cached: 0.0036, reasoning: 0.87 },
+    "glm-5.3-flash": { input: 0.15, output: 0.50, cached: 0.03, reasoning: 0.50, cache_creation: 0 },
+    "mistral-large-4": { input: 0.70, output: 2.10, cached: 0.07, reasoning: 2.10 },
+    "gpt-6-luna": { input: 0.10, output: 0.50, cached: 0.01, reasoning: 0.50, cache_creation: 0.125 },
+    "qwen4-35b-a3b": { input: 0.06, output: 0.36, cached: 0.003, reasoning: 0.36, cache_creation: 0.075 },
+  },
 };
 
 /**

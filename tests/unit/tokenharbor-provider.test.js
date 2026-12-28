@@ -11,10 +11,26 @@ describe("Token Harbor provider", () => {
 
   it("is registered as an OpenAI-compatible apikey provider", () => {
     expect(entry).toBeDefined();
-    expect(entry.category).toBe("freeTier");
+    expect(entry.category).toBe("apikey");
     expect(entry.authType).toBe("apikey");
     expect(entry.alias).toBe("tokenharbor");
     expect(entry.aliases).toContain("th");
+  });
+
+  it("rotates apiKeyUrl across the four invite links", () => {
+    const expected = new Set([
+      "https://tokenharbor.ai/login?invite=TH-JFJA-7PRV",
+      "https://tokenharbor.ai/login?invite=TH-UW2P-JTLZ",
+      "https://tokenharbor.ai/login?invite=TH-DTGU-G3LV",
+      "https://tokenharbor.ai/login?invite=TH-AQKD-NBZC",
+    ]);
+    const seen = new Set();
+    for (let i = 0; i < 64; i++) {
+      const url = entry.display.notice.apiKeyUrl;
+      expect(expected.has(url)).toBe(true);
+      seen.add(url);
+    }
+    expect(seen.size).toBeGreaterThan(1);
   });
 
   it("points at the verified OpenAI-compatible base URL", () => {
@@ -39,21 +55,42 @@ describe("Token Harbor provider", () => {
     });
   });
 
-  it("exposes a small seed of bare (unprefixed) model ids", () => {
+  it("exposes the refreshed bare (unprefixed) catalog with free models anchored first", () => {
     const ids = (PROVIDER_MODELS.tokenharbor || []).map((m) => m.id);
-    expect(ids.length).toBeGreaterThan(0);
-    expect(ids).toContain("claude-opus-5.5");
+    expect(ids.length).toBe(31);
+    expect(ids[0]).toBe("deepseek-v4.1-flash:free");
+    expect(ids[1]).toBe("mimo-v2.6-flash:free");
+    expect(ids).toContain("claude-opus-5.6");
+    expect(ids).toContain("claude-sonnet-5.6");
+    expect(ids).toContain("claude-haiku-5.5");
+    expect(ids).toContain("gpt-6.3-astra");
+    expect(ids).toContain("gpt-6.2-sol");
+    expect(ids).toContain("minimax-m4");
+    expect(ids).toContain("qwen4-max");
     // Token Harbor does not prefix ids by upstream vendor
     expect(ids.every((id) => !id.includes("/"))).toBe(true);
   });
 
-  it("offers the free-tier Claude Haiku under its exact upstream id", () => {
-    // Token Harbor keeps the upstream id verbatim and only appends ":free", so
-    // this row must carry the dot-version + suffix — the canonical
-    // `claude-haiku-5-5` key cannot match it. Capabilities for this id are a
-    // separate concern (see PR #51); this row only makes it selectable offline.
-    const haiku = (PROVIDER_MODELS.tokenharbor || []).find((m) => m.id === "claude-haiku-5.5:free");
-    expect(haiku).toMatchObject({ id: "claude-haiku-5.5:free", name: "Claude Haiku 5.5 (Free)" });
+  it("keeps exact specs for the free tier and dot-version Claude Haiku 5.5", () => {
+    expect(getCapabilitiesForModel("tokenharbor", "claude-haiku-5.5")).toMatchObject({
+      vision: true,
+      reasoning: true,
+      thinkingFormat: "claude-adaptive",
+      contextWindow: 1000000,
+      maxOutput: 128000,
+    });
+    expect(getCapabilitiesForModel("tokenharbor", "claude-haiku-5.5:free")).toMatchObject({
+      vision: true,
+      reasoning: true,
+      thinkingFormat: "claude-adaptive",
+      contextWindow: 1000000,
+      maxOutput: 128000,
+    });
+    expect(getCapabilitiesForModel("tokenharbor", "mimo-v2.6-flash:free")).toMatchObject({
+      vision: true,
+      contextWindow: 1048576,
+      maxOutput: 128000,
+    });
   });
 
   it("routes through the shared DefaultExecutor (no custom adapter)", () => {
@@ -77,7 +114,8 @@ describe("Token Harbor provider", () => {
       vision: true,
       reasoning: true,
       thinkingFormat: "deepseek",
-      contextWindow: 1000000,
+      contextWindow: 1048576,
+      maxOutput: 128000,
     });
   });
 

@@ -707,19 +707,44 @@ export const PROVIDER_CAPABILITIES = {
     "claude-haiku-5.5": { vision: true, pdf: true, reasoning: true, search: true, thinkingFormat: "claude-adaptive", contextWindow: 1000000, maxOutput: 128000 },
   },
   // Token Harbor 原样转发请求，思考格式由各模型经 capabilities 解析。
-  // 显式行只列 pattern 兜底会明显低报的 id（其余种子 id 命中各自家族 pattern）。
-  // `:free` 后缀使 exact/canonical 键全部失配，落到泛化 pattern 就是旧窗口 +
-  // 丢模态——免费档三件套各占一行，模态/窗口取官网 Models 页（2026-10-02）与
-  // 各自 canonical 同族行同值。
+  // 2026-12-28 对齐官网 https://tokenharbor.ai/models（Free 2 + Frontier 16 + Value 13）。
+  // 显式行只列 pattern/canonical 兜底会漏报、误报模态/窗口或落 floor 的 id；
+  // 历史已下架 id（qwen3.8-flash:free、claude-haiku-5.5:free）移出本块以保持审计零 dead row
+  // （claude-haiku-5.5* 已由 PATTERN_CAPABILITIES 兜住 1M/128K/claude-adaptive）。
   "tokenharbor": {
-    "deepseek-v4.1-flash:free": { vision: true, reasoning: true, thinkingFormat: "deepseek", contextWindow: 1000000, maxOutput: 384000 },
-    "qwen3.8-flash:free":       { vision: true, videoInput: true, reasoning: true, thinkingFormat: "qwen", contextWindow: 1000000, maxOutput: 131072 },
-    // MiMo V2.6 全模态（text+image+audio+video）且与 canonical mimo-v2.6 系一致地
-    // 不声明 reasoning（上游用非标准 thinking 字段，无法安全发档位）。
-    "mimo-v2.6-flash:free":     { vision: true, audioInput: true, videoInput: true, contextWindow: 1048576, maxOutput: 131072 },
-    // tokenharbor 的 Haiku 5.5 id 为点号写法(claude-haiku-5.5:free),不命中全局 claude-haiku-5-5 键,
-    // 会落进 *claude*haiku* 兜底拿到 200K/claude-budget,导致 combo 被 min 拉成 200K。此处精确锁定 1M/adaptive。
-    "claude-haiku-5.5:free":    { vision: true, reasoning: true, search: true, thinkingFormat: "claude-adaptive", contextWindow: 1000000, maxOutput: 128000 },
+    "deepseek-v4.1-flash:free": { vision: true, reasoning: true, thinkingFormat: "deepseek", contextWindow: 1048576, maxOutput: 128000 },
+    // MiMo V2.6 全模态（text+image+audio+video，Token Harbor Free 页标注 text+image）
+    // 与 canonical mimo-v2.6 系一致不声明 reasoning（上游用非标准 thinking 字段）。
+    "mimo-v2.6-flash:free":     { vision: true, contextWindow: 1048576, maxOutput: 128000 },
+    // tokenharbor 的 Haiku 5.5 id 为点号写法(claude-haiku-5.5),不命中全局 claude-haiku-5-5 键,
+    // 此处精确锁定 1M/adaptive（与 PATTERN_CAPABILITIES 中的 *claude*haiku-5.5* 一致）。
+    "claude-haiku-5.5":         { vision: true, reasoning: true, search: true, thinkingFormat: "claude-adaptive", contextWindow: 1000000, maxOutput: 128000 },
+    "deepseek-v4.1-flash-1214": { vision: true, reasoning: true, thinkingFormat: "deepseek", contextWindow: 1048576, maxOutput: 128000 },
+    "qwen4-max":                { vision: true, videoInput: true, reasoning: true, thinkingFormat: "qwen", contextWindow: 1000000, maxOutput: 128000 },
+    "qwen4-35b-a3b":            { vision: true, videoInput: true, reasoning: true, thinkingFormat: "qwen", contextWindow: 1048576, maxOutput: 128000 },
+    "gemini-4-hydrogen":        { vision: true, audioInput: true, reasoning: true, thinkingFormat: "gemini-level", contextWindow: 1000000, maxOutput: 128000 },
+    "gemini-4-argon":           { vision: true, audioInput: true, reasoning: true, thinkingFormat: "gemini-level", contextWindow: 1000000, maxOutput: 128000 },
+    // 以下 5 款无公开 reasoning_effort 配置（官网 reasoning.efforts=null），仅按实拉模态/窗口声明，不臆测 thinkingFormat。
+    "muse-wonder-1.0":          { vision: true, contextWindow: 1048576, maxOutput: 128000 },
+    "muse-glimmer-1.5":         { vision: true, contextWindow: 1048576, maxOutput: 128000 },
+    "subq-savant-1.5":          { vision: true, contextWindow: 4194304, maxOutput: 128000 },
+    "inkling-2-small":          { vision: true, contextWindow: 1048576, maxOutput: 128000 },
+    "mistral-large-4":          { vision: true, contextWindow: 1048576, maxOutput: 128000 },
+  },
+  // River AI（2026-12-28 对齐 docs.river.ai/guides/inference-models.md +
+  // inference-controls.md + models.md）。GLM 系列强制推理（none 被上游拒），
+  // GLM-5.3 为纯文本（models.md 明示 text only），zai-org/GLM-5.4 窗口为 262,144。
+  "river": {
+    "deepseek-ai/DeepSeek-V4.1-Flash":                     { vision: true, reasoning: true, thinkingFormat: "deepseek", thinkingCanDisable: true, contextWindow: 1048576, maxOutput: 393216 },
+    "deepseek-ai/DeepSeek-V4.1-Flash-1017":                { vision: true, reasoning: true, thinkingFormat: "deepseek", thinkingCanDisable: true, contextWindow: 1048576, maxOutput: 393216 },
+    "deepseek-ai/DeepSeek-V4.1-Flash-1214":                { vision: true, reasoning: true, thinkingFormat: "deepseek", thinkingCanDisable: true, contextWindow: 1048576, maxOutput: 393216 },
+    "moonshotai/Kimi-K3.1-Pro":                            { vision: true, reasoning: true, thinkingFormat: "kimi", thinkingCanDisable: true, contextWindow: 1048576, maxOutput: 1048575 },
+    "moonshotai/Kimi-K3":                                  { vision: true, reasoning: true, thinkingFormat: "kimi", thinkingCanDisable: true, contextWindow: 1048576, maxOutput: 1048575 },
+    "nvidia/NVIDIA-Nemotron-3.5-Super-VL-120B-A12B-NVFP4": { vision: true, reasoning: true, thinkingFormat: "openai", thinkingCanDisable: true, contextWindow: 1048576, maxOutput: 1048575 },
+    "zai-org/GLM-5.3-Flash":                               { vision: true, reasoning: true, thinkingFormat: "zai", thinkingCanDisable: false, contextWindow: 1048576, maxOutput: 131072 },
+    "GLM-5.3":                                             { vision: false, reasoning: true, thinkingFormat: "zai", thinkingCanDisable: false, contextWindow: 1048576, maxOutput: 131072 },
+    "zai-org/GLM-5.4":                                     { vision: true, reasoning: true, thinkingFormat: "zai", thinkingCanDisable: false, contextWindow: 262144, maxOutput: 131072 },
+    "Qwen/Qwen3.8-27B-FP8":                                { vision: true, reasoning: true, thinkingFormat: "qwen", thinkingCanDisable: true, contextWindow: 262144, maxOutput: 262143 },
   },
   // Nous Portal（Hermes 设备码供应商）`:free` 档：带冒号后缀使 canonical 精确键
   // 与家族 pattern 失配或错配。三个被 capability audit 点名的 id 按自家
@@ -1274,6 +1299,7 @@ PROVIDER_CAPABILITIES.cbai = PROVIDER_CAPABILITIES["codebuddy-intl"];
 // claude-adaptive），combo 的 min() 再把整组压到 200k。
 PROVIDER_CAPABILITIES.th = PROVIDER_CAPABILITIES.tokenharbor;
 PROVIDER_CAPABILITIES.thh = PROVIDER_CAPABILITIES.tokenharbor;
+PROVIDER_CAPABILITIES.rv = PROVIDER_CAPABILITIES.river;
 PROVIDER_CAPABILITIES.ps = PROVIDER_CAPABILITIES.poolside;
 PROVIDER_CAPABILITIES["atria-asi"] = PROVIDER_CAPABILITIES.atria;
 // Capy 的 registry 别名 capy-ai：alias 拼写必须与 id 共享同一张表，
@@ -1326,6 +1352,10 @@ export const PATTERN_CAPABILITIES = [
   { pattern: "*claude*opus-4.8*",   caps: { vision: true, reasoning: true, search: true, thinkingFormat: "claude-adaptive" } },
   { pattern: "*claude*sonnet-4.6*", caps: { vision: true, reasoning: true, search: true, thinkingFormat: "claude-adaptive" } },
   { pattern: "*claude*sonnet-4.7*", caps: { vision: true, reasoning: true, search: true, thinkingFormat: "claude-adaptive" } },
+  // Dot-version Haiku 5.5 (e.g. claude-haiku-5.5, claude-haiku-5.5:free) misses
+  // the dashed canonical key `claude-haiku-5-5` and would otherwise fall into
+  // `*claude*haiku*` (200K/64K/claude-budget).
+  { pattern: "*claude*haiku-5.5*",  caps: { vision: true, reasoning: true, search: true, thinkingFormat: "claude-adaptive", contextWindow: 1000000, maxOutput: 128000 } },
   { pattern: "*claude*haiku*",  caps: { vision: true, reasoning: true, search: true, thinkingFormat: "claude-budget" } },
   { pattern: "*claude*opus*",   caps: { vision: true, reasoning: true, search: true, thinkingFormat: "claude-budget" } },
   { pattern: "*claude*sonnet*", caps: { vision: true, reasoning: true, search: true, thinkingFormat: "claude-budget" } },
