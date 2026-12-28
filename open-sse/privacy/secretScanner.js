@@ -234,12 +234,31 @@ export function scanText(text, ctx) {
   }
 }
 
+const BASE64_RE = /^[A-Za-z0-9+/_-]+={0,2}$/;
+
+/**
+ * Whether node[key] is the bare base64 payload of a media block. These carry
+ * no `data:` prefix, so they are recognised by the fields next to them:
+ *   Claude  source:      { type: "base64", media_type, data }
+ *   Gemini  inlineData:  { mimeType, data } / { mime_type, data }
+ *   MCP     image/audio: { type, mimeType, data }
+ *   OpenAI  input_audio: { format, data }
+ * A Claude text document ({ type: "text", media_type, data }) is real text and
+ * is still scanned, as is any `data` field outside such a block.
+ */
+function isBase64Media(node, key, value) {
+  if (key !== "data" || node.type === "text") return false;
+  const kind = node.media_type ?? node.mimeType ?? node.mime_type ?? node.format;
+  return typeof kind === "string" && BASE64_RE.test(value);
+}
+
 /**
  * Walk a request body in-place and redact every string value. Shape-agnostic:
  * OpenAI messages/input, Claude blocks, Gemini contents, tools, system — the
  * generic walk covers them all, which is the point of mounting before
- * translateRequest. base64 data URIs (images/audio) are skipped entirely:
- * they are not text and entropy-style rules would only burn CPU on them.
+ * translateRequest. base64 media (data URIs and the bare payload of image /
+ * audio / document blocks) is skipped entirely: it is not text, and a keyword
+ * that happens to occur in it would corrupt the file.
  * @param {object} body
  * @param {object} ctx createRedactionContext() result
  * @returns {{ redacted: number, byType: object }|null} stats, or null when
@@ -264,6 +283,7 @@ export function scanBody(body, ctx) {
           if (value.length > MAX_SCAN_STR_LEN) continue;
           // Skip base64 data URIs wholesale (images/audio payloads).
           if (value.startsWith("data:") && /;base64,/.test(value.slice(0, 128))) continue;
+          if (isBase64Media(node, key, value)) continue;
           node[key] = scanText(value, ctx);
         } else if (value && typeof value === "object") {
           walk(value, depth + 1);

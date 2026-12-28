@@ -162,6 +162,44 @@ describe("secretScanner — detection packs", () => {
     expect(body.messages[0].content[0].text).not.toBe('key = "jX9kP2mQwR7vTzL4bNcY6sFdH"');
     expect(body.messages[0].content[1].image_url.url).toMatch(/^data:image\/png;base64,/);
   });
+
+  // issue #254: a short keyword found inside the payload corrupted the image.
+  const B64 = "iVBORw0KGgoAAAANSUhEUgAAacme7AAB+/jX9kP2mQwR7vTzL4bNcY6sFdH==";
+  it.each([
+    ["Claude image", { type: "image", source: { type: "base64", media_type: "image/png", data: B64 } }],
+    ["Claude image in a tool_result", {
+      type: "tool_result",
+      content: [{ type: "image", source: { type: "base64", media_type: "image/png", data: B64 } }],
+    }],
+    ["Gemini inlineData", { inlineData: { mimeType: "image/png", data: B64 } }],
+    ["Gemini inline_data", { inline_data: { mime_type: "image/png", data: B64 } }],
+    ["MCP image", { type: "image", mimeType: "image/png", data: B64 }],
+    ["OpenAI input_audio", { type: "input_audio", input_audio: { format: "wav", data: B64 } }],
+  ])("leaves the bare base64 payload alone: %s", (_name, block) => {
+    const c = ctx({ customKeywords: ["acme7"], entropyDetection: true });
+    const before = structuredClone(block);
+    const body = { messages: [{ role: "user", content: [{ type: "text", text: "ask acme7" }, block] }] };
+    scanBody(body, c);
+    expect(body.messages[0].content[1]).toEqual(before);
+    expect(body.messages[0].content[0].text).not.toContain("acme7");
+  });
+
+  it("still scans `data` fields that hold text", () => {
+    const c = ctx({ customKeywords: ["acme7"] });
+    const body = {
+      messages: [{
+        role: "user",
+        content: [
+          { type: "document", source: { type: "text", media_type: "text/plain", data: "acme7" } },
+          { type: "document", source: { type: "text", media_type: "text/plain", data: `notes on acme7, key ${GH}` } },
+          { type: "tool_use", input: { data: GH } },
+        ],
+      }],
+    };
+    scanBody(body, c);
+    expect(JSON.stringify(body)).not.toContain("acme7");
+    expect(JSON.stringify(body)).not.toContain(GH);
+  });
 });
 
 describe("secretScanner — body walk & fail-open", () => {
