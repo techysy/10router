@@ -6,11 +6,11 @@ export default function Field({ label, hint, children, className = "" }) {
   return (
     <label className={`block ${className}`}>
       {/* 字段标签 */}
-      <span className="mb-1.5 flex items-center gap-1 text-xs font-medium text-text-muted">{label}</span>
+      <span className="mb-1.5 flex items-center gap-1 text-xs font-medium text-text-main">{label}</span>
       {/* 字段控件 */}
       {children}
       {/* 可选提示文案 */}
-      {hint ? <span className="mt-1 block text-[11px] leading-4 text-text-muted/80">{hint}</span> : null}
+      {hint ? <span className="mt-1 block text-[11px] leading-4 text-text-muted">{hint}</span> : null}
     </label>
   );
 }

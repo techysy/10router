@@ -96,26 +96,26 @@ export function probeStatusMeta(status) {
   // 归一化状态值。
   const value = String(status || "unknown").toLowerCase();
   // 可达。
-  if (value === "pass") return { emoji: "●", tone: "text-green-600", label: translate("Reachable"), severity: null };
+  if (value === "pass") return { emoji: "●", tone: "text-green-700 dark:text-green-400", label: translate("Reachable"), severity: null };
   // 明确失败。
-  if (value === "fail" || value === "failed") return { emoji: "✕", tone: "text-red-500", label: translate("Unavailable"), severity: "error" };
+  if (value === "fail" || value === "failed") return { emoji: "✕", tone: "text-red-600 dark:text-red-400", label: translate("Unavailable"), severity: "error" };
   // 限流。
-  if (value === "rate_limited") return { emoji: "⚠", tone: "text-amber-600", label: translate("Rate limited"), severity: "warn" };
+  if (value === "rate_limited") return { emoji: "⚠", tone: "text-amber-700 dark:text-amber-400", label: translate("Rate limited"), severity: "warn" };
   // 超时。
-  if (value === "timeout") return { emoji: "⏱", tone: "text-amber-600", label: translate("Timeout"), severity: "warn" };
+  if (value === "timeout") return { emoji: "⏱", tone: "text-amber-700 dark:text-amber-400", label: translate("Timeout"), severity: "warn" };
   // 其它错误。
-  if (value === "error" || value === "unsupported") return { emoji: "✕", tone: "text-red-500", label: translate("Error"), severity: "error" };
+  if (value === "error" || value === "unsupported") return { emoji: "✕", tone: "text-red-600 dark:text-red-400", label: translate("Error"), severity: "error" };
   // 尚未探测。
   if (value === "unknown") return { emoji: "○", tone: "text-text-muted", label: translate("Not probed yet"), severity: null };
   // 未知状态。
   return { emoji: "?", tone: "text-text-muted", label: translate("Unknown"), severity: null };
 }
 
-// 卡片选中态统一：蓝色边框（#3B82F6）+ 右上角三角角标，不再有整块背景色。
-export const SELECTED_CARD_CLASS = "border-blue-500";
+// 卡片选中态统一：主题 info 边框 + 右上角三角角标，自动适配浅色/暗色/Nord/Dracula/Gruvbox/狂野派。
+export const SELECTED_CARD_CLASS = "border-info";
 
-// 选中卡片底色 + 三角角标蓝色常量（Tailwind inline style 不支持渐变，用 CSS var + inline）。
-export const CORNER_BLUE = "#3B82F6";
+// 选中三角角标颜色走语义 CSS 变量，确保各主题对比协调。
+export const CORNER_BLUE = "var(--color-info)";
 
 // 选中卡片底色：已移除渐变背景，只保留角标 + 蓝边（让 authorized 卡片不再有整块背景色）。
 export const SELECTED_CARD_STYLE = undefined;
@@ -193,12 +193,12 @@ export function busynessTooltip(busyness) {
 //   mid    = sky 蓝（主力/性价比）
 //   low    = slate 灰（上一代/基础）
 //   below  = rose 红（谨慎使用）
-const TIER_CLASS_HIGH = "border-emerald-200 bg-emerald-50 text-emerald-700 dark:border-emerald-500/40 dark:bg-emerald-500/10 dark:text-emerald-400";
-const TIER_CLASS_MID = "border-sky-200 bg-sky-50 text-sky-700 dark:border-sky-500/40 dark:bg-sky-500/10 dark:text-sky-400";
-const TIER_CLASS_LOW = "border-slate-200 bg-slate-100 text-slate-600 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-300";
-const TIER_CLASS_BELOW = "border-rose-200 bg-rose-50 text-rose-700 dark:border-rose-500/40 dark:bg-rose-500/10 dark:text-rose-400";
-// 无分数/评估中保留中性灰，避免空态误读为某档位。
-const TIER_CLASS_NEUTRAL = "border border-slate-200 bg-slate-100 text-slate-600 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-300";
+const TIER_CLASS_HIGH = "border-emerald-500/30 bg-emerald-500/10 text-emerald-700 dark:text-emerald-400";
+const TIER_CLASS_MID = "border-sky-500/30 bg-sky-500/10 text-sky-700 dark:text-sky-400";
+const TIER_CLASS_LOW = "border-border bg-surface-2 text-text-muted";
+const TIER_CLASS_BELOW = "border-rose-500/30 bg-rose-500/10 text-rose-700 dark:text-rose-400";
+// 无分数/评估中保留语义中性灰，避免空态误读为某档位。
+const TIER_CLASS_NEUTRAL = "border border-border bg-surface-2 text-text-muted";
 
 export function scoreTierMeta(score, evaluating = false) {
   // 评估中。
@@ -217,30 +217,30 @@ export function scoreTierMeta(score, evaluating = false) {
   return { key: "below", marker: "!", label: "Below 60", className: TIER_CLASS_BELOW };
 }
 
-// 推荐标签配色：越高优先级越突出。
+// 推荐标签配色：越高优先级越突出（统一半透明语义 tint，适配全站主题与狂野派贴纸兜底）。
 const ROLE_CLASS = {
   // 日常主力：绿色。
-  daily_main: "border-emerald-200 bg-emerald-50 text-emerald-700 dark:border-emerald-500/40 dark:bg-emerald-500/10 dark:text-emerald-400",
+  daily_main: "border-emerald-500/30 bg-emerald-500/10 text-emerald-700 dark:text-emerald-400",
   // 推荐备选：蓝色。
-  backup: "border-sky-200 bg-sky-50 text-sky-700 dark:border-sky-500/40 dark:bg-sky-500/10 dark:text-sky-400",
+  backup: "border-sky-500/30 bg-sky-500/10 text-sky-700 dark:text-sky-400",
   // 复杂任务：紫色。
-  complex: "border-violet-200 bg-violet-50 text-violet-700 dark:border-violet-500/40 dark:bg-violet-500/10 dark:text-violet-400",
+  complex: "border-violet-500/30 bg-violet-500/10 text-violet-700 dark:text-violet-400",
   // 严控：琥珀色。
-  restricted: "border-amber-200 bg-amber-50 text-amber-700 dark:border-amber-500/40 dark:bg-amber-500/10 dark:text-amber-400",
+  restricted: "border-amber-500/30 bg-amber-500/10 text-amber-700 dark:text-amber-400",
 };
 
-// 价格标签配色：负向标签越靠后越警示。
+// 价格标签配色：负向标签越靠后越警示（统一半透明语义 tint，适配全站主题）。
 const PRICE_CLASS = {
   // 免费：青色。
-  free: "border-teal-200 bg-teal-50 text-teal-700 dark:border-teal-500/40 dark:bg-teal-500/10 dark:text-teal-400",
+  free: "border-teal-500/30 bg-teal-500/10 text-teal-700 dark:text-teal-400",
   // 性价比高：绿色。
-  value: "border-emerald-200 bg-emerald-50 text-emerald-700 dark:border-emerald-500/40 dark:bg-emerald-500/10 dark:text-emerald-400",
+  value: "border-emerald-500/30 bg-emerald-500/10 text-emerald-700 dark:text-emerald-400",
   // 偏贵：琥珀色。
-  premium: "border-amber-200 bg-amber-50 text-amber-700 dark:border-amber-500/40 dark:bg-amber-500/10 dark:text-amber-400",
+  premium: "border-amber-500/30 bg-amber-500/10 text-amber-700 dark:text-amber-400",
   // 高耗费：橙色。
-  expensive: "border-orange-200 bg-orange-50 text-orange-700 dark:border-orange-500/40 dark:bg-orange-500/10 dark:text-orange-400",
+  expensive: "border-orange-500/30 bg-orange-500/10 text-orange-700 dark:text-orange-400",
   // 不推荐：红色。
-  not_recommended: "border-rose-200 bg-rose-50 text-rose-700 dark:border-rose-500/40 dark:bg-rose-500/10 dark:text-rose-400",
+  not_recommended: "border-rose-500/30 bg-rose-500/10 text-rose-700 dark:text-rose-400",
 };
 
 // 推荐标签枚举（顺序即弹窗中的展示顺序）。

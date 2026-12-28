@@ -300,7 +300,7 @@ export default function ComboWorkbenchTab({
             {translate("Uses the most recently saved")} {authorizedComboNames.length} {translate("authorized combos")}: {authorizedComboNames.join(", ")}
           </div>
         ) : (
-          <div className="rounded-xl border border-amber-500/20 bg-amber-500/5 px-3 py-2.5 text-[11px] leading-5 text-amber-700 dark:text-amber-400">
+          <div className="rounded-xl border border-amber-500/30 bg-amber-500/10 px-3 py-2.5 text-[11px] leading-5 text-amber-800 dark:text-amber-300">
             {translate("No combo is authorized yet. Grant access in Basic settings.")}
           </div>
         )}
@@ -333,8 +333,8 @@ export default function ComboWorkbenchTab({
         </div>
 
         {preview ? (
-          <div className="space-y-3 rounded-xl border border-border-subtle p-3 text-xs" data-preview-list>
-            {preview.nameError ? <div className="rounded-lg bg-red-500/10 px-2.5 py-2 text-red-600">{preview.nameError}</div> : null}
+          <div className="space-y-3 rounded-xl border border-border-subtle bg-bg/40 p-3 text-xs" data-preview-list>
+            {preview.nameError ? <div className="rounded-lg border border-red-500/25 bg-red-500/10 px-2.5 py-2 text-red-700 dark:text-red-400">{preview.nameError}</div> : null}
             <div className="flex flex-wrap items-center gap-2 text-text-muted">
               <Badge size="compact" tone={preview.models?.length ? "green" : "red"}>{preview.models?.length || 0} {translate("selected models")}</Badge>
               {preview.selectionPolicy ? <Badge size="compact" tone="brand">{preview.selectionPolicy.providerCount} {translate("providers")}</Badge> : null}
@@ -365,7 +365,7 @@ export default function ComboWorkbenchTab({
                     type="button"
                     aria-pressed={active}
                     title={active ? (candidateSort.direction === "asc" ? translate("Ascending") : translate("Descending")) : translate(column.label)}
-                    className={`inline-flex items-center gap-1 rounded-md border px-2 py-1 text-[10px] transition ${active ? "border-brand-500/40 bg-brand-500/10 text-brand-600 dark:text-brand-300" : "border-border bg-surface text-text-muted hover:text-text-main"}`}
+                    className={`inline-flex items-center gap-1 rounded-md border px-2 py-1 text-[10px] font-medium transition ${active ? "border-brand-500/40 bg-brand-500/10 text-brand-700 dark:text-brand-300" : "border-border bg-surface text-text-muted hover:border-brand-500/30 hover:text-text-main"}`}
                     onClick={() => setCandidateSort((current) => nextSortState(current, column.key))}
                   >
                     {translate(column.label)}
@@ -397,7 +397,7 @@ export default function ComboWorkbenchTab({
                 const total = providerQuotaTotal(provider);
                 // 有配额时展示徽标。
                 return total != null ? (
-                  <span className="rounded-md border border-slate-200 bg-slate-100 px-1.5 py-0.5 tabular-nums text-[11px] text-slate-600 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-300" title={translate("Provider quota total from the quota tracker")}>
+                  <span className="rounded-md border border-border-subtle bg-surface-2 px-1.5 py-0.5 tabular-nums text-[11px] text-text-muted" title={translate("Provider quota total from the quota tracker")}>
                     {translate("Quota")} {total.toLocaleString()}
                   </span>
                 ) : null;
@@ -452,7 +452,7 @@ export default function ComboWorkbenchTab({
                       onToggle: () => togglePreviewModel(reason.model),
                     })}
                     style={selected ? SELECTED_CARD_STYLE : undefined}
-                    className={`relative isolate flex h-full min-h-[108px] flex-col rounded-lg border bg-surface p-3 text-text-main transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-500/40 ${selected ? `overflow-hidden ${SELECTED_CARD_CLASS}` : "border-border hover:border-slate-300 dark:hover:border-slate-600"}`}
+                    className={`relative isolate flex h-full min-h-[108px] flex-col rounded-lg border bg-surface p-3 text-text-main transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-500/40 ${selected ? `overflow-hidden ${SELECTED_CARD_CLASS}` : "border-border hover:border-brand-500/40"}`}
                   >
                     <SelectionBadge selected={selected} />
                     <BusyLine tone={busyMeta?.tone} title={busyMeta ? busynessTooltip(reason.busyness) : ""} />
@@ -487,10 +487,10 @@ export default function ComboWorkbenchTab({
                         />
                       </span>
                       <span className="min-w-0 flex-1 truncate text-sm font-semibold" title={reason.model}>{leaf}</span>
-                      <span className="shrink-0 rounded-md border border-slate-200 bg-slate-100 px-1.5 py-0.5 text-[11px] font-medium tabular-nums text-slate-600 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-300">
+                      <span className="shrink-0 rounded-md border border-border-subtle bg-surface-2 px-1.5 py-0.5 text-[11px] font-medium tabular-nums text-text-muted">
                         {translate("Score")} {Math.round(capabilityScore)}
                       </span>
-                      {reason.rateLimited ? <span className={`${STATUS_PILL_CLASS} border-amber-200 bg-amber-50 text-amber-700 dark:border-amber-500/30 dark:bg-amber-500/10 dark:text-amber-400`}>{translate("Rate limited")}</span> : null}
+                      {reason.rateLimited ? <span className={`${STATUS_PILL_CLASS} border-amber-500/30 bg-amber-500/10 text-amber-700 dark:text-amber-400`}>{translate("Rate limited")}</span> : null}
                       {reason.unscored ? <span className={`${STATUS_PILL_CLASS} border-border bg-surface-2 text-text-muted`}>{translate("No score")}</span> : null}
                     </div>
                     {/* 模型标签（只读展示，与可达性/适配器面板口径一致） */}
@@ -509,7 +509,7 @@ export default function ComboWorkbenchTab({
                           const verified = skill.level === "verified" || skill.level === "assessment";
                           // 渲染技能标签。
                           return (
-                            <span key={`${skill.capability}-${skill.level}`} className={`inline-flex h-5 items-center gap-0.5 rounded px-1.5 text-[11px] ${verified ? "bg-emerald-50 text-emerald-700 dark:bg-emerald-500/10 dark:text-emerald-400" : "border border-slate-200 bg-transparent text-slate-500 dark:border-slate-700 dark:text-slate-400"}`}>
+                            <span key={`${skill.capability}-${skill.level}`} className={`inline-flex h-5 items-center gap-0.5 rounded px-1.5 text-[11px] ${verified ? "border border-emerald-500/25 bg-emerald-500/10 text-emerald-700 dark:text-emerald-400" : "border border-border bg-transparent text-text-muted"}`}>
                               <span aria-hidden="true">{verified ? "●" : "○"}</span>
                               {translate({ text: "Text", code: "Code", tool: "Tool calls", structured: "Structured", vision: "Vision", audio: "Audio", pdf: "PDF", video: "Video" }[skill.capability]) || skill.capability}
                             </span>

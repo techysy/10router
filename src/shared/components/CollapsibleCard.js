@@ -29,9 +29,9 @@ export default function CollapsibleCard({
   const headingId = useId();
   // 标题栏和右侧箭头共用同一个开合动作。
   const toggle = () => setOpen((current) => !current);
-  // 渲染卡片容器。
+  // 渲染卡片容器（对齐全站 Card 令牌，确保暗色/浅色/狂野派/毛玻璃/经典模式均自动换肤）。
   return (
-    <section className="rounded-2xl border border-border bg-surface p-4 shadow-sm sm:p-5">
+    <section className="theme-card rounded-[var(--radius-card)] border border-border-subtle bg-surface p-4 shadow-[var(--shadow-card)] sm:p-5">
       {/* 标题栏：图标、标题、说明与右侧操作区 */}
       <div className={`flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between ${open ? "mb-4" : ""}`}>
         {/* 可点击/可键盘操作的标题区域 */}
@@ -54,15 +54,15 @@ export default function CollapsibleCard({
         >
           {/* 可选图标 */}
           {icon ? (
-            <div className="flex size-9 shrink-0 items-center justify-center rounded-[10px] bg-surface-2 text-text-muted">
+            <div className="flex size-9 shrink-0 items-center justify-center rounded-[10px] bg-bg text-text-muted">
               <span className="material-symbols-outlined text-[20px]">{icon}</span>
             </div>
           ) : null}
           {/* 标题与说明 */}
           <div className="min-w-0">
-            <h2 id={headingId} className="text-base font-semibold text-text-main">{title}</h2>
+            <h2 id={headingId} className="text-base font-semibold tracking-tight text-text-main">{title}</h2>
             {description ? (
-              <p className={`mt-1 max-w-2xl text-xs leading-5 text-text-muted ${open ? "" : "line-clamp-1"}`}>
+              <p className={`mt-1 max-w-3xl text-xs leading-5 text-text-muted ${open ? "" : "line-clamp-1"}`}>
                 {open ? description : (summary || description)}
               </p>
             ) : null}

@@ -634,7 +634,7 @@ export default function RuleEngineClient({ initialTraceId = "" } = {}) {
       {message ? <div className="rounded-lg border border-border-subtle bg-surface-2/60 px-3 py-2 text-xs text-text-muted">{message}</div> : null}
 
       {/* 子页签：与智能路由顶部 tab 使用同一分段控件样式 */}
-      <div role="tablist" aria-label={translate("Rule engine sections")} className="flex w-full items-center gap-1 overflow-x-auto rounded-[12px] bg-surface-2 p-1 custom-scrollbar sm:w-fit">
+      <div role="tablist" aria-label={translate("Rule engine sections")} className="flex w-full items-center gap-1 overflow-x-auto rounded-[var(--radius-pill)] border border-border-subtle bg-surface-2/80 p-1 custom-scrollbar sm:w-fit">
         {TABS.map((item) => {
           const active = tab === item.value;
           // 规则页签显示规则数，审计页签显示待审数。
@@ -646,7 +646,7 @@ export default function RuleEngineClient({ initialTraceId = "" } = {}) {
               role="tab"
               aria-selected={active}
               onClick={() => setTab(item.value)}
-              className={`flex h-9 shrink-0 items-center gap-1.5 rounded-[9px] px-3 text-xs font-medium transition-all ${active ? "bg-surface text-text-main shadow-sm" : "text-text-muted hover:text-text-main"}`}
+              className={`flex h-9 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-[calc(var(--radius-pill)-4px)] px-3 text-xs font-medium outline-none transition-all focus-visible:ring-2 focus-visible:ring-brand-500/40 ${active ? "bg-surface text-text-main shadow-[var(--shadow-soft)]" : "text-text-muted hover:text-text-main"}`}
             >
               <span className="material-symbols-outlined text-[16px]">{item.icon}</span>
               {translate(item.label)}
@@ -743,7 +743,7 @@ export default function RuleEngineClient({ initialTraceId = "" } = {}) {
         footer={(
           <div className="flex w-full items-center justify-between gap-2">
             {ruleDetail?.rule && ruleDetail.rule.status !== "archived" ? (
-              <Button size="sm" variant="outline" className="border-red-500/30 text-red-600 hover:bg-red-500/10" onClick={() => setArchiveTarget(ruleDetail.rule.ruleId)}>{translate("Archive")}</Button>
+              <Button size="sm" variant="outline" className="border-red-500/30 text-red-600 hover:bg-red-500/10 dark:text-red-400" onClick={() => setArchiveTarget(ruleDetail.rule.ruleId)}>{translate("Archive")}</Button>
             ) : <span />}
             <Button size="sm" variant="ghost" onClick={closeRuleDetail}>{translate("Close")}</Button>
           </div>

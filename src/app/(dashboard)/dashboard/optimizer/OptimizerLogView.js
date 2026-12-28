@@ -22,31 +22,31 @@ function decisionMeta(decision) {
   return { variant: "default", label: "No router decision" };
 }
 
-// 原始日志按标签给一个稳定的颜色，便于快速扫读。
+// 原始日志按标签给一个稳定的颜色，兼顾浅色与暗色主题的对比度。
 function lineClassName(line) {
-  if (line.includes("[PREFILTER]")) return "text-cyan-300";
-  if (line.includes("[COMBO]")) return "text-green-400";
-  if (line.includes("[CHAT]")) return "text-blue-400";
-  if (line.includes("[AUTH]")) return "text-yellow-300";
-  if (line.includes("[RULE_HIT]")) return "text-emerald-400";
-  if (line.includes("[RULE_MISS]")) return "text-amber-300";
-  if (line.includes("[ERROR_EVENT]")) return "text-red-400";
-  if (line.includes("[COOLDOWN_SET]")) return "text-orange-400";
-  if (line.includes("[ANALYZE_JOB]") || line.includes("[ANALYZE_CANDIDATE]")) return "text-purple-400";
-  if (line.includes("[RULE_LIFECYCLE]")) return "text-cyan-400";
+  if (line.includes("[PREFILTER]")) return "text-cyan-700 dark:text-cyan-300";
+  if (line.includes("[COMBO]")) return "text-green-700 dark:text-green-400";
+  if (line.includes("[CHAT]")) return "text-blue-700 dark:text-blue-400";
+  if (line.includes("[AUTH]")) return "text-amber-700 dark:text-yellow-300";
+  if (line.includes("[RULE_HIT]")) return "text-emerald-700 dark:text-emerald-400";
+  if (line.includes("[RULE_MISS]")) return "text-amber-700 dark:text-amber-300";
+  if (line.includes("[ERROR_EVENT]")) return "text-red-700 dark:text-red-400";
+  if (line.includes("[COOLDOWN_SET]")) return "text-orange-700 dark:text-orange-400";
+  if (line.includes("[ANALYZE_JOB]") || line.includes("[ANALYZE_CANDIDATE]")) return "text-purple-700 dark:text-purple-400";
+  if (line.includes("[RULE_LIFECYCLE]")) return "text-cyan-700 dark:text-cyan-400";
   if (line.includes("[COMBO-PROVIDER-ROTATION]")) {
     // 供应商维度轮换分色：集合变化重置琥珀、首位未换青、正常推进紫红。
-    if (line.includes("(reset")) return "text-amber-300";
-    if (line.includes(", unchanged")) return "text-sky-300";
-    return "text-fuchsia-300";
+    if (line.includes("(reset")) return "text-amber-700 dark:text-amber-300";
+    if (line.includes(", unchanged")) return "text-sky-700 dark:text-sky-300";
+    return "text-fuchsia-700 dark:text-fuchsia-300";
   }
   if (line.includes("[COMBO-ROTATION]")) {
     // 轮换原因分色：空闲超时琥珀、超限玫瑰。
-    if (line.includes("idle_window_expired")) return "text-amber-400";
-    if (line.includes("sticky_limit_exceeded")) return "text-rose-400";
-    return "text-fuchsia-300";
+    if (line.includes("idle_window_expired")) return "text-amber-700 dark:text-amber-400";
+    if (line.includes("sticky_limit_exceeded")) return "text-rose-700 dark:text-rose-400";
+    return "text-fuchsia-700 dark:text-fuchsia-300";
   }
-  return "text-text-muted";
+  return "text-text-main";
 }
 
 // 摘要卡中的单个字段。
@@ -192,7 +192,8 @@ export default function OptimizerLogView() {
               {translate("Latest request summary parsed from the [PREFILTER] trace. Only routing decisions are shown; debug, token, compression and provider-specific noise is hidden.")}
             </p>
           </div>
-          <span className={`shrink-0 text-[11px] ${connected ? "text-green-600" : "text-text-muted"}`}>
+          <span className={`inline-flex shrink-0 items-center gap-1.5 text-[11px] font-medium ${connected ? "text-green-700 dark:text-green-400" : "text-text-muted"}`}>
+            <span className={`size-1.5 rounded-full ${connected ? "bg-success" : "bg-text-subtle"}`} />
             {connected ? translate("Live") : translate("Paused")}
           </span>
         </div>
@@ -369,7 +370,7 @@ export default function OptimizerLogView() {
             </Button>
           </div>
         </div>
-        <div ref={logRef} className="h-[calc(100vh-360px)] min-h-64 overflow-y-auto rounded-b-lg bg-black p-4 font-mono text-xs">
+        <div ref={logRef} className="h-[calc(100vh-360px)] min-h-64 overflow-y-auto rounded-b-[var(--radius-card)] bg-bg-alt p-4 font-mono text-xs leading-5 custom-scrollbar">
           {filteredLogs.length ? (
             <div className="space-y-0.5">
               {filteredLogs.map((line, index) => (

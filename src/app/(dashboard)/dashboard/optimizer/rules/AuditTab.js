@@ -9,19 +9,19 @@ import { ROW_CLASS, TD_CLASS, TH_CLASS, actionLabel, buildUnknownSignatureLog, c
 export default function AuditTab({ auditData, loadingAudit, loadAudit, reviewBusyId, reviewRule, copied, copy }) {
   // 渲染审计内容。
   return (
-          <section className="space-y-3 rounded-2xl border border-border bg-surface p-4 shadow-sm sm:p-5">
+          <section className="theme-card space-y-4 rounded-[var(--radius-card)] border border-border-subtle bg-surface p-4 shadow-[var(--shadow-card)] sm:p-5">
         <div className="flex items-center gap-2">
           <Button size="sm" variant="outline" loading={loadingAudit} onClick={loadAudit}>{translate("Refresh")}</Button>
           {auditData?.generatedAt ? <span className="text-xs text-text-muted">{auditData.generatedAt}</span> : null}
         </div>
 
-        {/* 汇总指标 */}
+        {/* 汇总指标（修复原 bg-surface-1 无效令牌，提升数值层级可读性） */}
         {auditData?.totals ? (
           <div className="grid gap-2 text-xs sm:grid-cols-2 lg:grid-cols-4">
-            <div className="rounded-lg border border-border-subtle bg-surface-1 p-2">{translate("Rules")}: {auditData.totals.rules}</div>
-            <div className="rounded-lg border border-border-subtle bg-surface-1 p-2">{translate("Active")}: {auditData.totals.active} · {translate("Decaying")}: {auditData.totals.decaying}</div>
-            <div className="rounded-lg border border-border-subtle bg-surface-1 p-2">{translate("Pending review")}: {auditData.totals.pendingReview} · {translate("Archived")}: {auditData.totals.archived}</div>
-            <div className="rounded-lg border border-border-subtle bg-surface-1 p-2">{translate("Hits")}: {auditData.totals.totalHits} · {translate("False positive rate")}: {Math.round((auditData.totals.overallFalsePositiveRate || 0) * 100)}%</div>
+            <div className="rounded-xl border border-border-subtle bg-surface-2/40 px-3 py-2.5 text-text-muted">{translate("Rules")}: <span className="font-semibold tabular-nums text-text-main">{auditData.totals.rules}</span></div>
+            <div className="rounded-xl border border-border-subtle bg-surface-2/40 px-3 py-2.5 text-text-muted">{translate("Active")}: <span className="font-semibold tabular-nums text-text-main">{auditData.totals.active}</span> · {translate("Decaying")}: <span className="font-semibold tabular-nums text-text-main">{auditData.totals.decaying}</span></div>
+            <div className="rounded-xl border border-border-subtle bg-surface-2/40 px-3 py-2.5 text-text-muted">{translate("Pending review")}: <span className="font-semibold tabular-nums text-text-main">{auditData.totals.pendingReview}</span> · {translate("Archived")}: <span className="font-semibold tabular-nums text-text-main">{auditData.totals.archived}</span></div>
+            <div className="rounded-xl border border-border-subtle bg-surface-2/40 px-3 py-2.5 text-text-muted">{translate("Hits")}: <span className="font-semibold tabular-nums text-text-main">{auditData.totals.totalHits}</span> · {translate("False positive rate")}: <span className="font-semibold tabular-nums text-text-main">{Math.round((auditData.totals.overallFalsePositiveRate || 0) * 100)}%</span></div>
           </div>
         ) : null}
 
@@ -119,7 +119,7 @@ export default function AuditTab({ auditData, loadingAudit, loadAudit, reviewBus
           ) : (
             <div className="mt-1 max-h-60 overflow-auto">
               <table className="w-full text-left text-[11px] text-text-main">
-                <thead className="sticky top-0 bg-surface-2 text-text-muted">
+                <thead className="sticky top-0 z-10 bg-surface-2 text-text-muted">
                   <tr>
                     <th className={TH_CLASS}>{translate("Signature")}</th>
                     <th className={TH_CLASS}>{translate("Provider")}</th>

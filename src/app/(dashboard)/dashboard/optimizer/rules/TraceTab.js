@@ -12,7 +12,7 @@ import { formatTime } from "@/lib/optimizer/displayFormat.js";
 export default function TraceTab({ recentTraces, loadingTraces, loadRecentTraces, traceQueryOpen, setTraceQueryOpen, traceIdInput, setTraceIdInput, loadingTrace, loadTrace, copied, copy, openTraceDetail }) {
   // 渲染请求追踪内容。
   return (
-          <section className="space-y-4 rounded-2xl border border-border bg-surface p-4 shadow-sm sm:p-5">
+          <section className="theme-card space-y-4 rounded-[var(--radius-card)] border border-border-subtle bg-surface p-4 shadow-[var(--shadow-card)] sm:p-5">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div className="flex items-center gap-2 text-xs font-semibold text-text-main">
             {translate("Recent requests")}
@@ -41,7 +41,7 @@ export default function TraceTab({ recentTraces, loadingTraces, loadRecentTraces
         {/* 最近请求列表：详情与时间线通过弹窗查看，行本身不再展开 */}
         <div className="overflow-x-auto custom-scrollbar">
           <table className="w-full min-w-[960px] text-left text-xs text-text-main">
-            <thead className="sticky top-0 bg-surface text-text-muted">
+            <thead className="sticky top-0 z-10 bg-surface text-text-muted">
               <tr>
                 <th className={TH_CLASS}>{translate("Time")}</th>
                 <th className={TH_CLASS}>{translate("Combo")}</th>

@@ -5,11 +5,11 @@ import { cn } from "@/shared/utils/cn";
 // variant 到 Tailwind 类的映射。
 const variants = {
   default: "bg-surface-2 text-text-muted",
-  primary: "bg-brand-500/10 text-brand-600 dark:text-brand-300",
-  success: "bg-green-500/10 text-green-600 dark:text-green-400",
-  warning: "bg-yellow-500/10 text-yellow-600 dark:text-yellow-400",
-  error: "bg-red-500/10 text-red-600 dark:text-red-400",
-  info: "bg-blue-500/10 text-blue-600 dark:text-blue-400",
+  primary: "bg-brand-500/10 text-brand-700 dark:text-brand-300",
+  success: "bg-green-500/10 text-green-700 dark:text-green-400",
+  warning: "bg-amber-500/10 text-amber-700 dark:text-amber-400",
+  error: "bg-red-500/10 text-red-700 dark:text-red-400",
+  info: "bg-blue-500/10 text-blue-700 dark:text-blue-400",
 };
 
 // tone 到 variant 的别名映射，兼容历史调用（tone="red"/"amber" 等）。
@@ -42,17 +42,17 @@ const iconSizes = {
   lg: "16px",
 };
 
-// tone 对应的 dot 圆点背景色（与 variant 逻辑对齐）。
+// tone 对应的 dot 圆点背景色（与语义主题令牌对齐）。
 const toneDotColors = {
-  red: "bg-red-500",
-  amber: "bg-yellow-500",
-  yellow: "bg-yellow-500",
-  green: "bg-green-500",
-  brand: "bg-brand-500",
-  blue: "bg-blue-500",
-  info: "bg-blue-500",
-  neutral: "bg-gray-500",
-  default: "bg-gray-500",
+  red: "bg-danger",
+  amber: "bg-warning",
+  yellow: "bg-warning",
+  green: "bg-success",
+  brand: "bg-primary",
+  blue: "bg-info",
+  info: "bg-info",
+  neutral: "bg-text-subtle",
+  default: "bg-text-subtle",
 };
 
 export default function Badge({
@@ -88,12 +88,12 @@ export default function Badge({
             "size-1.5 rounded-full",
             pulse && "animate-pulse",
             dotToneColor || (
-              effectiveVariant === "success" && "bg-green-500",
-              effectiveVariant === "warning" && "bg-yellow-500",
-              effectiveVariant === "error" && "bg-red-500",
-              effectiveVariant === "info" && "bg-blue-500",
-              effectiveVariant === "primary" && "bg-brand-500",
-              effectiveVariant === "default" && "bg-gray-500"
+              effectiveVariant === "success" && "bg-success",
+              effectiveVariant === "warning" && "bg-warning",
+              effectiveVariant === "error" && "bg-danger",
+              effectiveVariant === "info" && "bg-info",
+              effectiveVariant === "primary" && "bg-primary",
+              effectiveVariant === "default" && "bg-text-subtle"
             )
           )}
         />

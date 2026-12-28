@@ -271,7 +271,7 @@ export default function AnalysisModelPicker({ value = {}, models = [], combos = 
           <span className="flex min-w-0 flex-1 items-center gap-1.5">
             {selectedComboName ? (
               <>
-                <span className="shrink-0 rounded bg-brand-500/10 px-1.5 py-0.5 text-[10px] text-brand-600">{translate("Combo")}</span>
+                <span className="shrink-0 rounded bg-brand-500/10 px-1.5 py-0.5 text-[10px] font-medium text-brand-700 dark:text-brand-300">{translate("Combo")}</span>
                 <span className="min-w-0 truncate">{selectedComboName}</span>
               </>
             ) : (
@@ -306,7 +306,7 @@ export default function AnalysisModelPicker({ value = {}, models = [], combos = 
                       type="button"
                       disabled={!usable}
                       onClick={() => selectCombo(combo)}
-                      className="flex w-full items-center gap-2 rounded-lg px-2.5 py-2 text-left text-xs text-text hover:bg-black/[0.04] disabled:opacity-50 dark:hover:bg-white/[0.06]"
+                      className="flex w-full items-center gap-2 rounded-lg px-2.5 py-2 text-left text-xs text-text-main transition-colors hover:bg-surface-2 disabled:opacity-50"
                     >
                       <span className="material-symbols-outlined text-[16px] text-text-muted">layers</span>
                       <span className="min-w-0 flex-1">
@@ -328,7 +328,7 @@ export default function AnalysisModelPicker({ value = {}, models = [], combos = 
                     key={model.id}
                     type="button"
                     onClick={() => selectModel(model.id)}
-                    className="flex w-full items-center gap-2 rounded-lg px-2.5 py-2 text-left text-xs text-text hover:bg-black/[0.04] dark:hover:bg-white/[0.06]"
+                    className="flex w-full items-center gap-2 rounded-lg px-2.5 py-2 text-left text-xs text-text-main transition-colors hover:bg-surface-2"
                   >
                     <span className="min-w-0 flex-1">
                       <span className="block truncate">{model.name || model.id}</span>
@@ -347,13 +347,13 @@ export default function AnalysisModelPicker({ value = {}, models = [], combos = 
 
       {/* 组合成员变化提示：不静默改链 */}
       {comboStatus.status === "changed" ? (
-        <div className="flex flex-wrap items-center gap-2 rounded-xl border border-amber-500/30 bg-amber-500/10 px-3 py-2 text-xs text-amber-700 dark:text-amber-400">
+        <div className="flex flex-wrap items-center gap-2 rounded-xl border border-amber-500/30 bg-amber-500/10 px-3 py-2 text-xs text-amber-800 dark:text-amber-300">
           <span className="min-w-0 flex-1">{translate("The combo changed after this chain was saved. Analysis keeps using the saved chain until you sync.")}</span>
           <Button size="sm" variant="outline" onClick={syncCombo}>{translate("Sync latest members")}</Button>
         </div>
       ) : null}
       {comboStatus.status === "deleted" ? (
-        <div className="flex flex-wrap items-center gap-2 rounded-xl border border-amber-500/30 bg-amber-500/10 px-3 py-2 text-xs text-amber-700 dark:text-amber-400">
+        <div className="flex flex-wrap items-center gap-2 rounded-xl border border-amber-500/30 bg-amber-500/10 px-3 py-2 text-xs text-amber-800 dark:text-amber-300">
           <span className="min-w-0 flex-1">{translate("The combo was deleted. Analysis keeps using the saved chain.")}</span>
           <Button size="sm" variant="outline" onClick={convertToModelChain}>{translate("Convert to model chain")}</Button>
         </div>
@@ -382,7 +382,7 @@ export default function AnalysisModelPicker({ value = {}, models = [], combos = 
                     onDragEnd={handleDragEnd}
                     className={cn(
                       "inline-flex h-7 shrink-0 cursor-grab items-center gap-1.5 rounded-full border px-2.5 font-mono text-[11px] transition-all",
-                      item.index === 0 ? "border-brand-500 bg-brand-500/15 text-brand-600" : "border-border bg-surface text-text-main",
+                      item.index === 0 ? "border-brand-500 bg-brand-500/15 text-brand-700 dark:text-brand-300" : "border-border bg-surface text-text-main",
                       dragIndex === item.index && "opacity-40 scale-95",
                       dragOverIndex === item.index && "ring-2 ring-brand-500 ring-offset-1 ring-offset-transparent",
                     )}
@@ -395,12 +395,12 @@ export default function AnalysisModelPicker({ value = {}, models = [], combos = 
                     </span>
                     <span className="max-w-[18rem] truncate">{item.model}</span>
                     {coolingProviders.has(modelProviderOf.get(item.model)) ? (
-                      <span className="inline-flex items-center gap-1 rounded bg-amber-500/15 px-1.5 py-0.5 text-[9px] font-medium text-amber-600">
-                        <span className="size-1.5 rounded-full bg-amber-500" />
+                      <span className="inline-flex items-center gap-1 rounded bg-amber-500/15 px-1.5 py-0.5 text-[9px] font-medium text-amber-700 dark:text-amber-400">
+                        <span className="size-1.5 rounded-full bg-warning" />
                         {translate("Cooling")}
                       </span>
                     ) : null}
-                    {item.index === 0 ? <span className="rounded bg-brand-500/15 px-1 py-0.5 text-[9px] font-medium text-brand-600">{translate("Primary")}</span> : null}
+                    {item.index === 0 ? <span className="rounded bg-brand-500/15 px-1 py-0.5 text-[9px] font-medium text-brand-700 dark:text-brand-300">{translate("Primary")}</span> : null}
                   </span>
                 ) : (
                   <span
@@ -414,9 +414,9 @@ export default function AnalysisModelPicker({ value = {}, models = [], combos = 
               </Fragment>
             ))}
           </div>
-          {chain.skipped > 0 ? <div className="text-[11px] text-amber-600 dark:text-amber-400">{translate("Disabled or unroutable members are skipped.")} ({chain.skipped})</div> : null}
+          {chain.skipped > 0 ? <div className="text-[11px] text-amber-700 dark:text-amber-400">{translate("Disabled or unroutable members are skipped.")} ({chain.skipped})</div> : null}
           {chain.truncated > 0 ? (
-            <div className="text-[11px] text-amber-600 dark:text-amber-400">
+            <div className="text-[11px] text-amber-700 dark:text-amber-400">
               {translate("At most {max} candidates are kept; members from the {next}th onward are truncated.")
                 .replace("{max}", String(ANALYSIS_MAX_CANDIDATES))
                 .replace("{next}", String(ANALYSIS_MAX_CANDIDATES + 1))}

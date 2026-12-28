@@ -101,19 +101,19 @@ export default function ModelTagEditor({ open, modelId, leaf, value, onSave, onC
       .catch(() => setSaving(false));
   };
 
-  // 渲染遮罩与弹窗。
+  // 渲染遮罩与弹窗（对齐全站 Modal / theme-modal 主题令牌）。
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4" role="dialog" aria-modal="true" aria-label={translate("Edit model tags")} onClick={onClose}>
-      <div className="w-full max-w-md rounded-xl border border-border bg-surface p-4 shadow-xl" onClick={(event) => {
+    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4 backdrop-blur-[2px] fade-in" role="dialog" aria-modal="true" aria-label={translate("Edit model tags")} onClick={onClose}>
+      <div className="theme-card theme-modal w-full max-w-md rounded-[var(--radius-card)] border border-border-subtle bg-surface p-5 shadow-[var(--shadow-elev)]" onClick={(event) => {
         // 阻止点击弹窗内部时关闭。
         event.stopPropagation();
       }}>
-        <div className="mb-3 flex items-start justify-between gap-2">
+        <div className="mb-4 flex items-start justify-between gap-3 border-b border-border-subtle pb-3">
           <div className="min-w-0">
-            <div className="text-sm font-semibold text-text-main">{translate("Edit model tags")}</div>
-            <div className="mt-0.5 break-all text-[11px] text-text-muted" title={modelId}>{leaf || modelId}</div>
+            <div className="text-base font-semibold text-text-main">{translate("Edit model tags")}</div>
+            <div className="mt-0.5 break-all font-mono text-[11px] text-text-muted" title={modelId}>{leaf || modelId}</div>
           </div>
-          <button type="button" className="flex size-6 shrink-0 items-center justify-center rounded text-text-muted transition hover:bg-surface-2 hover:text-text-main" aria-label={translate("Close")} onClick={onClose}>
+          <button type="button" className="flex size-7 shrink-0 items-center justify-center rounded-lg text-text-muted transition hover:bg-surface-2 hover:text-text-main" aria-label={translate("Close")} onClick={onClose}>
             <span className="material-symbols-outlined text-[18px]">close</span>
           </button>
         </div>
@@ -121,11 +121,11 @@ export default function ModelTagEditor({ open, modelId, leaf, value, onSave, onC
           <TagOptionRow title={translate("Recommendation tag")} meta={MODEL_ROLE_META} value={role} onChange={setRole} group="role" />
           <TagOptionRow title={translate("Price tag")} meta={MODEL_PRICE_META} value={price} onChange={setPrice} group="price" />
         </div>
-        <div className="mt-4 flex items-center justify-end gap-2">
-          <button type="button" className="rounded border border-border px-3 py-1.5 text-xs text-text-muted transition hover:bg-surface-2" onClick={onClose}>
+        <div className="mt-5 flex items-center justify-end gap-2 border-t border-border-subtle pt-3">
+          <button type="button" className="rounded-lg border border-border px-3 py-1.5 text-xs font-medium text-text-muted transition hover:bg-surface-2 hover:text-text-main" onClick={onClose}>
             {translate("Cancel")}
           </button>
-          <button type="button" data-tag-save className="rounded bg-brand-500 px-3 py-1.5 text-xs font-medium text-white transition hover:bg-brand-600 disabled:opacity-60" disabled={disabled} onClick={submit}>
+          <button type="button" data-tag-save className="rounded-lg bg-brand-500 px-3 py-1.5 text-xs font-semibold text-white shadow-sm transition hover:bg-brand-600 disabled:opacity-60" disabled={disabled} onClick={submit}>
             {saving ? translate("Saving…") : translate("Save")}
           </button>
         </div>

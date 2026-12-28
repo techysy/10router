@@ -141,7 +141,7 @@ export default function ModelPicker({ models, selected, onChange, onEditScore, m
           const probeMeta = assessment && !["pass"].includes(String(assessment.status || "").toLowerCase()) ? probeStatusMeta(assessment.status) : null;
           // 渲染单个可勾选模型行。
           return (
-            <label key={model.id} className={`relative flex cursor-pointer items-center gap-2 rounded-lg border px-2 py-1.5 text-[11px] ${selected.includes(model.id) ? "border-brand-500/40 bg-brand-500/5" : "border-border-subtle bg-surface"}`}>
+            <label key={model.id} className={`relative flex cursor-pointer items-center gap-2 rounded-lg border px-2.5 py-1.5 text-[11px] transition-colors ${selected.includes(model.id) ? "border-brand-500/40 bg-brand-500/5" : "border-border-subtle bg-surface hover:border-brand-500/30"}`}>
               <BusyLine tone={busyMeta?.tone} title={busyMeta ? busynessTooltip(model.busyness) : ""} />
               <input
                 type="checkbox"
@@ -157,7 +157,7 @@ export default function ModelPicker({ models, selected, onChange, onEditScore, m
               <span className="min-w-0 flex-1">
                 <span className="flex items-center gap-1.5">
                   <span className="truncate font-medium text-text-main" title={model.id}>{leaf}</span>
-                  {model.authorized ? <span className="shrink-0 rounded bg-brand-500/10 px-1 py-0.5 text-[10px] text-brand-600">{translate("Authorized combo")}</span> : null}
+                  {model.authorized ? <span className="shrink-0 rounded bg-brand-500/10 px-1 py-0.5 text-[10px] font-medium text-brand-700 dark:text-brand-300">{translate("Authorized combo")}</span> : null}
                   {probeMeta ? <span className={`shrink-0 text-[10px] font-medium ${probeMeta.tone}`} title={assessment?.errorCategory || ""}>{probeMeta.emoji} {probeMeta.label}</span> : null}
                   <span className="shrink-0 text-[10px] text-text-muted">{translate("Score")}</span>
                   <ScoreBadge score={Math.round(capabilityScore)} onEdit={onEditScore ? () => onEditScore(model.id, model.provider) : undefined} />

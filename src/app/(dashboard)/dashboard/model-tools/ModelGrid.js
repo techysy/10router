@@ -77,7 +77,7 @@ export function ProviderTriState({ provider, ids, selected, onChange, limit = 0,
         data-provider-select={provider}
       />
       {capped ? (
-        <span className={`rounded-md px-1.5 py-0.5 tabular-nums text-[11px] ${overLimit ? "bg-amber-50 text-amber-700 dark:bg-amber-500/10 dark:text-amber-400" : "bg-slate-100 text-slate-600 dark:bg-slate-800 dark:text-slate-300"}`} title={translateTemplate("Selected {selected}/{limit}", { selected: selectedCount, limit })}>
+        <span className={`rounded-md border px-1.5 py-0.5 tabular-nums text-[11px] ${overLimit ? "border-amber-500/30 bg-amber-500/10 text-amber-700 dark:text-amber-400" : "border-border-subtle bg-surface-2 text-text-muted"}`} title={translateTemplate("Selected {selected}/{limit}", { selected: selectedCount, limit })}>
           {translateTemplate("Selected {selected}/{limit}", { selected: selectedCount, limit })}
         </span>
       ) : showCount ? (
@@ -114,7 +114,7 @@ export default function GroupedModelGrid(props) {
   }, [props.items, props.sortGroups]);
   // 空列表展示占位提示。
   if (!props.items.length) {
-    return <div className="rounded-xl border border-dashed border-border px-4 py-6 text-center text-xs text-text-muted">{props.emptyText}</div>;
+    return <div className="rounded-xl border border-dashed border-border bg-surface-2/30 px-4 py-6 text-center text-xs text-text-muted">{props.emptyText}</div>;
   }
   // dndEnabled 委托给独立组件以隔离 @dnd-kit hooks（避免跨调用路径条件调用 eslint 报错）。
   if (props.dndEnabled) return <GroupedModelGridDnd {...props} groups={groups} />;

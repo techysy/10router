@@ -352,15 +352,15 @@ function StatCard({ label, value, hint, tone = "neutral" }) {
   // 状态值只改变颜色，不改变布局。
   const valueTones = {
     neutral: "text-text-main",
-    green: "text-green-600 dark:text-green-400",
-    amber: "text-amber-600 dark:text-amber-400",
-    red: "text-red-600 dark:text-red-400",
+    green: "text-green-700 dark:text-green-400",
+    amber: "text-amber-700 dark:text-amber-400",
+    red: "text-red-700 dark:text-red-400",
   };
   return (
     <div className="rounded-xl border border-border-subtle bg-surface-2/40 px-3 py-2.5">
       <div className="text-[11px] text-text-muted">{label}</div>
-      <div className={`mt-0.5 truncate text-sm font-semibold ${valueTones[tone]}`} title={value}>{value}</div>
-      {hint ? <div className="mt-0.5 truncate text-[11px] text-text-muted/80" title={hint}>{hint}</div> : null}
+      <div className={`mt-0.5 truncate text-sm font-semibold tabular-nums ${valueTones[tone]}`} title={value}>{value}</div>
+      {hint ? <div className="mt-0.5 truncate text-[11px] text-text-muted" title={hint}>{hint}</div> : null}
     </div>
   );
 }
@@ -803,8 +803,8 @@ export default function OptimizerClient() {
   // 设置加载失败时提供明确原因和重试入口。
   if (!settings) {
     return (
-      <div className="mx-auto max-w-lg rounded-2xl border border-red-500/30 bg-red-500/5 p-6 text-center">
-        <span className="material-symbols-outlined text-[32px] text-red-500">error</span>
+      <div className="theme-card mx-auto max-w-lg rounded-[var(--radius-card)] border border-red-500/30 bg-red-500/5 p-6 text-center shadow-[var(--shadow-card)]">
+        <span className="material-symbols-outlined text-[32px] text-red-600 dark:text-red-400">error</span>
         <h1 className="mt-2 text-base font-semibold text-text-main">{translate("Cannot load optimizer settings")}</h1>
         <p className="mt-1 text-xs leading-5 text-text-muted">{loadError || translate("Check the service log or the database connection and retry.")}</p>
         <Button size="sm" className="mt-4" onClick={retryLoad}>{translate("Reload")}</Button>
@@ -828,17 +828,17 @@ export default function OptimizerClient() {
         </div>
         <div className="flex flex-wrap items-center gap-2">
           {/* 智能路由总开关：一键开启/关闭，点击即保存 */}
-          <div className="flex items-center gap-2 rounded-xl border border-border-subtle bg-surface-2/40 px-3 py-2">
+          <div className="flex items-center gap-2.5 rounded-xl border border-border-subtle bg-surface-2/50 px-3 py-2">
             <Toggle checked={settings.enabled === true} disabled={busy === "save"} onChange={toggleMasterEnabled} />
             <div className="leading-tight">
               <div className="text-xs font-medium text-text-main">{translate("Smart Routing master switch")}</div>
-              <div className={`text-[11px] ${settings.enabled ? "text-green-600 dark:text-green-400" : "text-text-muted"}`}>
+              <div className={`text-[11px] font-medium ${settings.enabled ? "text-green-700 dark:text-green-400" : "text-text-muted"}`}>
                 {settings.enabled ? translate("On") : translate("Off")}
               </div>
             </div>
           </div>
-          <span className={`inline-flex items-center gap-1 text-[11px] ${dirty ? "text-amber-600" : "text-text-muted"}`}>
-            <span className={`size-1.5 rounded-full ${dirty ? "bg-amber-500" : "bg-green-500"}`} />
+          <span className={`inline-flex items-center gap-1.5 text-[11px] font-medium ${dirty ? "text-amber-700 dark:text-amber-400" : "text-text-muted"}`}>
+            <span className={`size-1.5 rounded-full ${dirty ? "bg-warning" : "bg-success"}`} />
             {dirty ? translate("Unsaved changes") : translate("Settings saved")}
           </span>
         </div>
@@ -847,7 +847,7 @@ export default function OptimizerClient() {
       <SegmentedTabs sticky tabs={TABS.map((tab) => ({ ...tab, label: translate(tab.label) }))} value={activeTab} onChange={setActiveTab} ariaLabel={translate("Optimizer settings sections")} />
 
       {loadError ? (
-        <div className="flex flex-col gap-2 rounded-xl border border-amber-500/30 bg-amber-500/10 px-3 py-2 text-xs text-amber-700 sm:flex-row sm:items-center sm:justify-between dark:text-amber-400">
+        <div className="flex flex-col gap-2 rounded-xl border border-amber-500/30 bg-amber-500/10 px-3 py-2 text-xs text-amber-800 sm:flex-row sm:items-center sm:justify-between dark:text-amber-300">
           <span>{translate("Status refresh failed:")}{" "}{loadError}{translate(". The page still shows the last successfully loaded data.")}</span>
           <button type="button" className="shrink-0 font-medium hover:underline" onClick={retryLoad}>{translate("Retry now")}</button>
         </div>
@@ -906,7 +906,7 @@ export default function OptimizerClient() {
               ) : null}
             </div>
             {rotation?.comboStrategy === "round-robin" || rotation?.comboStrategy === "session-round-robin" ? (
-              <p className="mt-2 rounded-md border-l-2 border-amber-500 bg-amber-500/10 px-2 py-1.5 text-[11px] text-amber-700 dark:text-amber-300">{translate("Experimental feature — may be unstable. Use with caution.")}</p>
+              <p className="mt-2 rounded-md border-l-2 border-amber-500 bg-amber-500/10 px-2.5 py-1.5 text-[11px] leading-5 text-amber-800 dark:text-amber-300">{translate("Experimental feature — may be unstable. Use with caution.")}</p>
             ) : null}
             <div className="mt-3 rounded-xl border border-border-subtle p-2">
               <Toggle
@@ -917,13 +917,13 @@ export default function OptimizerClient() {
               />
             </div>
             {rotation?.comboStrategy === "fallback" ? (
-              <p className="mt-2 rounded-md border-l-2 border-amber-500 bg-amber-500/10 px-2 py-1.5 text-[11px] text-amber-700 dark:text-amber-300">{translate("Fallback only does not use idle window or sticky request limit; it keeps calling the first available member until it fails.")}</p>
+              <p className="mt-2 rounded-md border-l-2 border-amber-500 bg-amber-500/10 px-2.5 py-1.5 text-[11px] leading-5 text-amber-800 dark:text-amber-300">{translate("Fallback only does not use idle window or sticky request limit; it keeps calling the first available member until it fails.")}</p>
             ) : null}
             {rotation?.comboStrategy === "session-round-robin" ? (
-              <p className="mt-2 rounded-md border-l-2 border-amber-500 bg-amber-500/10 px-2 py-1.5 text-[11px] text-amber-700 dark:text-amber-300">{translate("Session sticky already combines stickiness and rotation: a conversation stays on one member (prompt-cache hits) and rotates after 30 minutes of idle. It is a single option, not a choice between two exclusive switches.")}</p>
+              <p className="mt-2 rounded-md border-l-2 border-amber-500 bg-amber-500/10 px-2.5 py-1.5 text-[11px] leading-5 text-amber-800 dark:text-amber-300">{translate("Session sticky already combines stickiness and rotation: a conversation stays on one member (prompt-cache hits) and rotates after 30 minutes of idle. It is a single option, not a choice between two exclusive switches.")}</p>
             ) : null}
             {rotation?.comboStrategy === "round-robin" ? (
-              <p className="mt-2 rounded-md border-l-2 border-amber-500 bg-amber-500/10 px-2 py-1.5 text-[11px] text-amber-700 dark:text-amber-300">{translate("Round-robin keeps one member during the idle window and switches to the next member afterwards; the sticky request limit can force a switch earlier for more even load.")}</p>
+              <p className="mt-2 rounded-md border-l-2 border-amber-500 bg-amber-500/10 px-2.5 py-1.5 text-[11px] leading-5 text-amber-800 dark:text-amber-300">{translate("Round-robin keeps one member during the idle window and switches to the next member afterwards; the sticky request limit can force a switch earlier for more even load.")}</p>
             ) : null}
           </CollapsibleCard>
 
@@ -956,7 +956,7 @@ export default function OptimizerClient() {
                   <button
                     type="button"
                     aria-pressed={!historyProviders.length}
-                    className={`h-7 rounded-full border px-2.5 text-[11px] transition ${!historyProviders.length ? "border-brand-500 bg-brand-500/15 font-medium text-brand-600" : "border-border text-text-muted hover:text-text-main"}`}
+                    className={`h-7 rounded-full border px-2.5 text-[11px] transition ${!historyProviders.length ? "border-brand-500 bg-brand-500/15 font-medium text-brand-700 dark:text-brand-300" : "border-border text-text-muted hover:bg-surface-2 hover:text-text-main"}`}
                     onClick={() => setHistoryProviders([])}
                   >
                     {translate("All providers")}
@@ -968,7 +968,7 @@ export default function OptimizerClient() {
                         key={item.provider}
                         type="button"
                         aria-pressed={active}
-                        className={`h-7 rounded-full border px-2.5 text-[11px] transition ${active ? "border-brand-500 bg-brand-500/15 font-medium text-brand-600" : "border-border text-text-muted hover:text-text-main"}`}
+                        className={`h-7 rounded-full border px-2.5 text-[11px] transition ${active ? "border-brand-500 bg-brand-500/15 font-medium text-brand-700 dark:text-brand-300" : "border-border text-text-muted hover:bg-surface-2 hover:text-text-main"}`}
                         onClick={() => toggleHistoryProvider(item.provider)}
                       >
                         {item.name} · {item.accounts}
@@ -1118,8 +1118,8 @@ export default function OptimizerClient() {
               </div>
 
               <div className="space-y-1 text-[11px] leading-5 text-text-muted">
-                <div>{translate("Policy cache:")}{runtime.lastError ? <span className="text-red-600">{runtime.lastError}</span> : translate("Healthy")}</div>
-                <div className="text-amber-600 dark:text-amber-400">{translate("Multi-instance deployments do not guarantee cross-process exclusion; run automatic writes only on a single-instance gateway.")}</div>
+                <div>{translate("Policy cache:")}{runtime.lastError ? <span className="text-red-600 dark:text-red-400">{runtime.lastError}</span> : translate("Healthy")}</div>
+                <div className="text-amber-700 dark:text-amber-400">{translate("Multi-instance deployments do not guarantee cross-process exclusion; run automatic writes only on a single-instance gateway.")}</div>
               </div>
             </div>
           </CollapsibleCard>
@@ -1189,7 +1189,7 @@ export default function OptimizerClient() {
                 return (
                   <label
                     key={combo.id}
-                    className={`inline-flex h-7 max-w-full cursor-pointer items-center gap-1.5 rounded-full border px-2.5 text-[11px] transition ${checked ? "border-brand-500 bg-brand-500/10 font-medium text-brand-600" : "border-border bg-surface text-text-main hover:border-brand-500/40 hover:bg-surface-2"}`}
+                    className={`inline-flex h-7 max-w-full cursor-pointer items-center gap-1.5 rounded-full border px-2.5 text-[11px] transition ${checked ? "border-brand-500 bg-brand-500/10 font-medium text-brand-700 dark:text-brand-300" : "border-border bg-surface text-text-main hover:border-brand-500/40 hover:bg-surface-2"}`}
                     title={(combo.models || []).join(", ")}
                   >
                     <input
@@ -1200,7 +1200,7 @@ export default function OptimizerClient() {
                       onChange={(event) => updateSetting("comboNames", event.target.checked ? [...settings.comboNames, combo.name] : settings.comboNames.filter((name) => name !== combo.name))}
                     />
                     <span className="max-w-[14rem] truncate">{combo.name}</span>
-                    <span className={`shrink-0 rounded px-1 py-0.5 text-[9px] tabular-nums ${checked ? "bg-brand-500/15 text-brand-600" : "bg-surface-2 text-text-muted"}`}>{combo.models?.length || 0}</span>
+                    <span className={`shrink-0 rounded px-1 py-0.5 text-[9px] tabular-nums ${checked ? "bg-brand-500/15 text-brand-700 dark:text-brand-300" : "bg-surface-2 text-text-muted"}`}>{combo.models?.length || 0}</span>
                   </label>
                 );
               })}
@@ -1213,8 +1213,8 @@ export default function OptimizerClient() {
               ) : null}
             </div>
             {/* 空白名单只关闭规则/AI 动作，冷却过滤仍然全开：避免“清空授权”被误解为连冷却一起停用。 */}
-            {settings.applyToCombos !== false && !settings.comboNames.length ? <p className="mt-1.5 text-[11px] text-amber-600">{translate("Nothing is authorized: rules and AI actions are off for every combo, but the live rate-limit cooldown filter still applies to all combos. To stop it, turn off the combo candidate master switch or the real-time cooldown switch.")}</p> : null}
-            {settings.applyToCombos === false ? <p className="mt-1.5 text-[11px] text-amber-600">{translate("The combo candidate master switch is off, so the allowlist cannot be edited; turn it back on to keep using the current allowlist.")}</p> : null}
+            {settings.applyToCombos !== false && !settings.comboNames.length ? <p className="mt-2 rounded-lg border border-amber-500/25 bg-amber-500/10 px-2.5 py-1.5 text-[11px] leading-5 text-amber-800 dark:text-amber-300">{translate("Nothing is authorized: rules and AI actions are off for every combo, but the live rate-limit cooldown filter still applies to all combos. To stop it, turn off the combo candidate master switch or the real-time cooldown switch.")}</p> : null}
+            {settings.applyToCombos === false ? <p className="mt-2 rounded-lg border border-amber-500/25 bg-amber-500/10 px-2.5 py-1.5 text-[11px] leading-5 text-amber-800 dark:text-amber-300">{translate("The combo candidate master switch is off, so the allowlist cannot be edited; turn it back on to keep using the current allowlist.")}</p> : null}
           </CollapsibleCard>
 
           <CollapsibleCard
@@ -1303,14 +1303,14 @@ export default function OptimizerClient() {
                     {rateLimits.filter((entry) => entry?.active).map((entry) => (
                       <li key={entry.provider} className="flex items-center justify-between gap-2 rounded-lg bg-surface-2/40 px-2.5 py-1.5">
                         <div className="flex min-w-0 items-center gap-2">
-                          <span className="size-1.5 shrink-0 rounded-full bg-amber-500" />
+                          <span className="size-1.5 shrink-0 rounded-full bg-warning" />
                           <span className="truncate text-xs text-text-main">{providerDisplayName(entry.provider)}</span>
                           {entry.consecutive > 1 ? (
-                            <span className="shrink-0 rounded bg-amber-500/10 px-1 py-0.5 text-[9px] text-amber-600">×{entry.consecutive}</span>
+                            <span className="shrink-0 rounded bg-amber-500/15 px-1 py-0.5 text-[9px] font-medium tabular-nums text-amber-700 dark:text-amber-400">×{entry.consecutive}</span>
                           ) : null}
                         </div>
                         <div className="flex shrink-0 items-center gap-2">
-                          <span className="font-mono text-[11px] text-amber-600">{entry.remainingSeconds}s</span>
+                          <span className="font-mono text-[11px] tabular-nums text-amber-700 dark:text-amber-400">{entry.remainingSeconds}s</span>
                           <button
                             type="button"
                             className="rounded px-1.5 py-0.5 text-[10px] text-text-muted hover:bg-surface-3 hover:text-text-main"
@@ -1356,9 +1356,9 @@ export default function OptimizerClient() {
       ) : null}
 
       {dirty ? (
-        <div className="fixed inset-x-4 bottom-4 z-40 mx-auto flex max-w-xl items-center justify-between gap-3 rounded-2xl border border-border bg-surface/95 px-3 py-2.5 shadow-[0_12px_40px_rgba(0,0,0,0.18)] backdrop-blur-md lg:left-auto lg:right-8 lg:mx-0 lg:w-[520px]">
-          <div className="flex min-w-0 items-center gap-2 text-xs">
-            <span className="flex size-7 shrink-0 items-center justify-center rounded-full bg-amber-500/10 text-amber-600">
+        <div className="theme-card theme-modal fixed inset-x-4 bottom-4 z-40 mx-auto flex max-w-xl items-center justify-between gap-3 rounded-[var(--radius-card)] border border-border bg-surface/95 px-3.5 py-2.5 shadow-[var(--shadow-elev)] backdrop-blur-md lg:left-auto lg:right-8 lg:mx-0 lg:w-[520px]">
+          <div className="flex min-w-0 items-center gap-2.5 text-xs">
+            <span className="flex size-7 shrink-0 items-center justify-center rounded-full bg-amber-500/15 text-amber-700 dark:text-amber-400">
               <span className="material-symbols-outlined text-[17px]">edit_note</span>
             </span>
             <div className="min-w-0">

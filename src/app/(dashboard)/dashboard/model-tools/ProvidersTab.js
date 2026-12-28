@@ -171,7 +171,7 @@ export default function ProvidersTab({
         ) : (
           <>
             {shieldedProviderSet.size >= shieldProviderOptions.length ? (
-              <div className="mb-3 rounded-xl border border-amber-500/30 bg-amber-500/10 px-3 py-2 text-[11px] leading-5 text-amber-700 dark:text-amber-400">
+              <div className="mb-3 rounded-xl border border-amber-500/30 bg-amber-500/10 px-3 py-2 text-[11px] leading-5 text-amber-800 dark:text-amber-300">
                 {translate("All providers are shielded; reachability tests, adapter defaults and score combos will have no candidates.")}
               </div>
             ) : null}
@@ -192,7 +192,7 @@ export default function ProvidersTab({
                 return (
                   <label
                     key={item.provider}
-                    className={`flex cursor-pointer items-center gap-1.5 rounded-full border px-2.5 py-1 text-[11px] ${checked ? "border-amber-500/40 bg-amber-500/10 text-amber-700 dark:text-amber-400" : "border-border bg-surface text-text-main hover:border-brand-500/40"}`}
+                    className={`flex cursor-pointer items-center gap-1.5 rounded-full border px-2.5 py-1 text-[11px] transition-colors ${checked ? "border-amber-500/40 bg-amber-500/10 font-medium text-amber-800 dark:text-amber-300" : "border-border bg-surface text-text-main hover:border-brand-500/40 hover:bg-surface-2/60"}`}
                   >
                     <input
                       type="checkbox"
@@ -218,7 +218,7 @@ export default function ProvidersTab({
         summary={`${probeCards.filter((model) => !model.disabled).length} ${translate("available models")}`}
       >
         {/* 操作栏置顶：进入页面即可开始/停止测试，不必滚到底部。 */}
-        <div className="sticky top-[60px] z-20 mb-3 flex flex-wrap items-center gap-2 rounded-lg bg-bg/95 px-2 py-2 backdrop-blur">
+        <div className="sticky top-[60px] z-20 mb-3 flex flex-wrap items-center gap-2 rounded-xl border border-border-subtle bg-surface/90 px-3 py-2 shadow-[var(--shadow-soft)] backdrop-blur-md">
           <label
             className="flex items-center gap-2 text-[11px] text-text-muted"
             title={translate("Counts as evaluated when the latest text probe within 24 hours returned pass, fail, timeout or rate_limited; uncheck to re-test every enabled model.")}
@@ -242,10 +242,10 @@ export default function ProvidersTab({
             />
             {translate("Skip rate-limited providers")}
           </label>
-          {/* 可达性测试操作：图标 + 文字按钮，颜色沿用之前版本 */}
+          {/* 可达性测试操作：主操作对齐全站品牌主色 */}
           <Button
+            variant="primary"
             size="sm"
-            className="!border-slate-700 !bg-slate-700 text-white hover:!bg-slate-800"
             icon="playlist_play"
             loading={busy === "evaluate"}
             onClick={evaluate}
@@ -281,7 +281,7 @@ export default function ProvidersTab({
                 <Button
                   variant="outline"
                   size="sm"
-                  className="border-amber-500/50 bg-amber-500/10 text-amber-600 hover:bg-amber-500/20 dark:text-amber-400"
+                  className="border-amber-500/50 bg-amber-500/10 text-amber-700 hover:bg-amber-500/20 dark:text-amber-400"
                   onClick={() => pauseEvaluationTask?.()}
                   title={translate("Pause after the current model finishes")}
                   aria-label={translate("Pause")}
@@ -292,7 +292,7 @@ export default function ProvidersTab({
               <Button
                 variant="outline"
                 size="sm"
-                className="border-rose-500/50 bg-rose-500/10 text-rose-600 hover:bg-rose-500/20 dark:text-rose-400"
+                className="border-rose-500/50 bg-rose-500/10 text-rose-700 hover:bg-rose-500/20 dark:text-rose-400"
                 onClick={() => (stopEvaluation ? stopEvaluation() : cancelEvaluationTask?.())}
                 title={translate("Stop evaluation")}
                 aria-label={translate("Stop evaluation")}
@@ -319,7 +319,7 @@ export default function ProvidersTab({
             <span className="flex flex-wrap items-center gap-2 text-[11px] text-text-muted">
               <span>{translate(RUN_STATUS[latestBackgroundEvaluationRun.status]?.label || latestBackgroundEvaluationRun.status)}: {latestBackgroundEvaluationRun.stats?.done ?? 0}/{latestBackgroundEvaluationRun.stats?.total ?? 0}</span>
               {latestBackgroundEvaluationRun.stats?.stoppedReason ? (
-                <span className="text-amber-600">· {stoppedReasonLabel(latestBackgroundEvaluationRun.stats.stoppedReason)}</span>
+                <span className="text-amber-700 dark:text-amber-400">· {stoppedReasonLabel(latestBackgroundEvaluationRun.stats.stoppedReason)}</span>
               ) : null}
               {isResumableRun(latestBackgroundEvaluationRun) ? (
                 <Button size="xs" variant="outline" onClick={() => resumeEvaluationRun(latestBackgroundEvaluationRun)}>
@@ -339,7 +339,7 @@ export default function ProvidersTab({
               <div key={entry.id} className="rounded-lg border border-red-500/30 bg-red-500/5 px-3 py-2 text-[11px]">
                 <div className="flex flex-wrap items-center gap-2">
                   <Badge size="compact" tone="red">{translate("Error")}</Badge>
-                  <span className="font-mono font-medium text-red-500">{entry.code}</span>
+                  <span className="font-mono font-medium text-red-600 dark:text-red-400">{entry.code}</span>
                   <span className="min-w-0 flex-1 break-words text-text-muted">{entry.message}</span>
                   <span className="shrink-0 tabular-nums text-text-muted">{formatTime(entry.at)}</span>
                   <button type="button" className="shrink-0 text-brand-500 hover:underline disabled:opacity-40" disabled={Boolean(busy)} onClick={() => retryProbeTargets(entry)}>{translate("Retry")}</button>
@@ -425,7 +425,7 @@ export default function ProvidersTab({
                   </button>
                   {/* 有配额时展示徽标 */}
                   {total != null ? (
-                    <span className="rounded-md border border-slate-200 bg-slate-100 px-1.5 py-0.5 tabular-nums text-[11px] text-slate-600 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-300" title={translate("Provider quota total from the quota tracker")}>
+                    <span className="rounded-md border border-border-subtle bg-surface-2 px-1.5 py-0.5 tabular-nums text-[11px] text-text-muted" title={translate("Provider quota total from the quota tracker")}>
                       {translate("Quota")} {total.toLocaleString()}
                     </span>
                   ) : null}
@@ -503,7 +503,7 @@ export default function ProvidersTab({
                       : [...new Set([...current, model.id])])),
                   })}
                   style={isAuthorizedCard ? SELECTED_CARD_STYLE : undefined}
-                  className={`relative isolate flex h-full min-h-[76px] min-w-0 cursor-pointer flex-col rounded-lg border bg-surface p-3 pl-5 shadow-sm transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-500/40 ${locked ? "border-border opacity-70" : isAuthorizedCard ? `overflow-hidden ${SELECTED_CARD_CLASS}` : evaluating ? "border-brand-500/50" : isCheckedOnly ? "border-emerald-500 bg-emerald-50/40 dark:bg-emerald-500/5" : "border-border hover:border-slate-300 dark:hover:border-slate-600"}`}
+                  className={`relative isolate flex h-full min-h-[76px] min-w-0 cursor-pointer flex-col rounded-lg border bg-surface p-3 pl-5 shadow-sm transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-500/40 ${locked ? "border-border opacity-70" : isAuthorizedCard ? `overflow-hidden ${SELECTED_CARD_CLASS}` : evaluating ? "border-brand-500/50" : isCheckedOnly ? "border-emerald-500 bg-emerald-500/10" : "border-border hover:border-brand-500/40"}`}
                   title={locked ? translate("Manually disabled; select and test to restore it") : model.id}
                 >
                   {/* 大字水印：仅 checked 且非 authorized 时显示，与蓝色三角互斥 */}

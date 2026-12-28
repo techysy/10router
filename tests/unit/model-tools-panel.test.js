@@ -308,7 +308,7 @@ describe("model tools panel", () => {
     expect(failCard.querySelector("[data-busy-line]").className).toContain("bg-rose-400");
     expect(failCard.className).not.toContain("bg-red-500");
     const lowChip = failCard.querySelector("[data-probe-score]");
-    expect(lowChip.className).toContain("bg-slate-100");
+    expect(lowChip.className).toContain("bg-surface-2");
   });
 
   it("后台探测进行中显示当前供应商/模型与进度", async () => {
@@ -391,8 +391,8 @@ describe("model tools panel", () => {
     const selectedCard = container.querySelector('[data-adapter-model="p/a"]');
     expect(selectedCard.getAttribute("aria-checked")).toBe("true");
     expect(selectedCard.getAttribute("data-adapter-selected")).toBeTruthy();
-    // 适配器选中态与三处卡片统一为蓝边 + 右上角三角角标，不再整块铺背景色。
-    expect(selectedCard.className).toContain("border-blue-500");
+    // 适配器选中态与三处卡片统一为主题 info 边 + 右上角三角角标，不再整块铺背景色。
+    expect(selectedCard.className).toContain("border-info");
     expect(selectedCard.className).not.toContain("bg-emerald-50");
     expect(selectedCard.className).toContain("h-full");
     // 适配器选中用小 badge，不再出现巨大水印。
@@ -444,10 +444,10 @@ describe("model tools panel", () => {
     await act(async () => buttonByText("高级档（80+）").click());
     await waitFor(() => Boolean(container.querySelector("[data-preview-list]")));
     expect(container.querySelector("[data-preview-list]").textContent).toContain("得分 88");
-    // 选中卡使用右上角小三角角标 + 蓝边，不再出现“入选”文字、大勾或整卡高饱和。
+    // 选中卡使用右上角小三角角标 + 主题 info 边，不再出现“入选”文字、大勾或整卡高饱和。
     const selectedCandidate = container.querySelector('[data-preview-model="p/a"]');
     expect(selectedCandidate.getAttribute("aria-checked")).toBe("true");
-    expect(selectedCandidate.className).toContain("border-blue-500");
+    expect(selectedCandidate.className).toContain("border-info");
     expect(selectedCandidate.className).toContain("bg-surface");
     expect(selectedCandidate.className).not.toContain("bg-emerald-50");
     expect(selectedCandidate.className).toContain("h-full");
@@ -456,10 +456,10 @@ describe("model tools panel", () => {
     expect(selectedCandidate.textContent).not.toContain("入选");
     // 得分中性色，能力拆短胶囊，实心/空心区分实测/目录。
     const scorePill = [...selectedCandidate.querySelectorAll("span")].find((span) => span.textContent === "得分 88");
-    expect(scorePill.className).toContain("bg-slate-100");
+    expect(scorePill.className).toContain("bg-surface-2");
     const textSkill = [...selectedCandidate.querySelectorAll("span")].find((span) => span.textContent === "●文本");
     const codeSkill = [...selectedCandidate.querySelectorAll("span")].find((span) => span.textContent === "○代码");
-    expect(textSkill.className).toContain("bg-emerald-50");
+    expect(textSkill.className).toContain("bg-emerald-500/10");
     expect(codeSkill.className).toContain("border");
     // 说明压成一行并保留完整 title。
     const reasonLine = [...selectedCandidate.querySelectorAll("span")].find((span) => span.textContent.includes("Highest verified text score"));

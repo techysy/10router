@@ -9,7 +9,7 @@ import { RESULT_GROUPS, ROW_CLASS, TD_CLASS, TH_CLASS, UnrecognizedValue, getPro
 export default function RecordsTab({ recordFilters, setRecordFilters, loadingRecords, loadAnalysisRecords, copied, copy, visibleRecords, hideNonError, setHideNonError, recordsTotal, hasRecordFilters, setClearConfirmOpen, resultGroup, setResultGroup, summaryTotal, summaryCount, loadingMore, analysisRecords, hiddenNonErrorCount, openRecordDetail, openTrace }) {
   // 渲染分析记录内容。
   return (
-          <section className="space-y-3 rounded-2xl border border-border bg-surface p-4 shadow-sm sm:p-5">
+          <section className="theme-card space-y-3 rounded-[var(--radius-card)] border border-border-subtle bg-surface p-4 shadow-[var(--shadow-card)] sm:p-5">
         {/* 过滤条件 */}
         <div className="flex flex-wrap items-center gap-2">
           <select className={inputClassName} value={recordFilters.source} onChange={(event) => setRecordFilters((prev) => ({ ...prev, source: event.target.value }))}>
@@ -38,7 +38,7 @@ export default function RecordsTab({ recordFilters, setRecordFilters, loadingRec
           <Button
             size="sm"
             variant="outline"
-            className="border-red-500/30 text-red-600 hover:bg-red-500/10"
+            className="border-red-500/30 text-red-600 hover:bg-red-500/10 dark:text-red-400"
             icon="delete"
             disabled={loadingRecords || recordsTotal === 0}
             onClick={() => setClearConfirmOpen(true)}
@@ -54,20 +54,20 @@ export default function RecordsTab({ recordFilters, setRecordFilters, loadingRec
           <button
             type="button"
             onClick={() => setResultGroup("")}
-            className={`flex h-7 items-center gap-1.5 rounded-full border px-2.5 text-[11px] transition ${!resultGroup ? "border-brand-500 bg-brand-500/15 font-medium text-brand-600" : "border-border text-text-muted hover:text-text-main"}`}
+            className={`flex h-7 items-center gap-1.5 rounded-full border px-2.5 text-[11px] transition ${!resultGroup ? "border-brand-500 bg-brand-500/15 font-medium text-brand-700 dark:text-brand-300" : "border-border text-text-muted hover:bg-surface-2 hover:text-text-main"}`}
           >
             {translate("All")}
-            <span className="font-mono">{summaryTotal}</span>
+            <span className="font-mono tabular-nums">{summaryTotal}</span>
           </button>
           {RESULT_GROUPS.map((group) => (
             <button
               key={group.key}
               type="button"
               onClick={() => setResultGroup((current) => (current === group.key ? "" : group.key))}
-              className={`flex h-7 items-center gap-1.5 rounded-full border px-2.5 text-[11px] transition ${resultGroup === group.key ? "border-brand-500 bg-brand-500/15 font-medium text-brand-600" : "border-border text-text-muted hover:text-text-main"}`}
+              className={`flex h-7 items-center gap-1.5 rounded-full border px-2.5 text-[11px] transition ${resultGroup === group.key ? "border-brand-500 bg-brand-500/15 font-medium text-brand-700 dark:text-brand-300" : "border-border text-text-muted hover:bg-surface-2 hover:text-text-main"}`}
             >
               {translate(group.label)}
-              <span className="font-mono">{summaryCount(group)}</span>
+              <span className="font-mono tabular-nums">{summaryCount(group)}</span>
             </button>
           ))}
           <span className="ml-auto text-xs text-text-muted">{translate("Total")}: {recordsTotal}</span>

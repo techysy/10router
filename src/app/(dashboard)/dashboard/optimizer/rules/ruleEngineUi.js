@@ -45,8 +45,8 @@ const RESULT_GROUPS = [
 // 单页加载条数。
 const RECORD_PAGE_SIZE = 200;
 
-// 通用输入框样式。
-const inputClassName = "h-9 rounded-lg border border-border-subtle bg-surface-1 px-3 text-sm text-text-main outline-none focus:border-brand";
+// 通用输入框样式（对齐全站 formStyles 令牌，修复原 bg-surface-1 / focus:border-brand 无效类名）。
+const inputClassName = "h-9 rounded-lg border border-border bg-surface-2/60 px-3 text-sm text-text-main placeholder:text-text-subtle outline-none transition focus:border-brand-500/60 focus:bg-surface focus:ring-2 focus:ring-brand-500/15 disabled:cursor-not-allowed disabled:opacity-50";
 
 // 子页签：规则、审计、请求追踪、分析记录。
 const TABS = [
@@ -207,9 +207,9 @@ function UnrecognizedValue() {
   );
 }
 
-// 统一的页签内容容器。
+// 统一的页签内容容器（对齐全站 Card 令牌）。
 function Panel({ children }) {
-  return <section className="rounded-2xl border border-border bg-surface p-4 shadow-sm sm:p-5">{children}</section>;
+  return <section className="theme-card rounded-[var(--radius-card)] border border-border-subtle bg-surface p-4 shadow-[var(--shadow-card)] sm:p-5">{children}</section>;
 }
 
 // 追踪时间线：错误事件与日志按时间合并后的竖排列表。
@@ -230,7 +230,7 @@ function TraceTimeline({ items, loading }) {
                 <span className="text-text-muted">{item.event.statusCode ?? "-"}</span>
                 <span className="font-mono text-text-muted">{item.event.signature || "-"}</span>
               </>
-            ) : item.log.prefix ? <span className="text-brand">[{item.log.prefix}]</span> : null}
+            ) : item.log.prefix ? <span className="font-medium text-brand-700 dark:text-brand-300">[{item.log.prefix}]</span> : null}
           </div>
           <div className="mt-1 break-all font-mono text-[11px] text-text-main">
             {item.kind === "event" ? (item.event.category || item.event.matchedRuleId || translate("Error event")) : item.log.raw}

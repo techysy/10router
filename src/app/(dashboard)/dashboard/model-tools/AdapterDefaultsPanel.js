@@ -234,10 +234,10 @@ export default function AdapterDefaultsPanel({
             const busyMeta = busynessBadgeMeta(busyness);
             // 渲染已选模型标签。
             return (
-              <span key={modelId} title={busyMeta ? busynessTooltip(busyness) : modelId} className="inline-flex items-center gap-1 rounded-full border border-emerald-500/40 bg-emerald-500/10 px-2 py-0.5 text-[11px] font-medium text-emerald-700 dark:text-emerald-300">
+              <span key={modelId} title={busyMeta ? busynessTooltip(busyness) : modelId} className="inline-flex items-center gap-1 rounded-full border border-emerald-500/30 bg-emerald-500/10 px-2 py-0.5 text-[11px] font-medium text-emerald-700 dark:text-emerald-300">
                 {modelId}
                 {busyMeta ? <span className="rounded bg-emerald-500/15 px-1 text-[9px]">{busyMeta.label}</span> : null}
-                <button type="button" className="text-emerald-700/70 hover:text-emerald-700 dark:text-emerald-300/70 dark:hover:text-emerald-300" onClick={() => toggle(modelId)}>×</button>
+                <button type="button" aria-label={`${translate("Remove")} ${modelId}`} className="rounded-full text-emerald-700/70 transition hover:text-emerald-700 focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-emerald-500 dark:text-emerald-300/70 dark:hover:text-emerald-300" onClick={() => toggle(modelId)}>×</button>
               </span>
             );
           })}
@@ -254,7 +254,7 @@ export default function AdapterDefaultsPanel({
           const total = providerQuotaTotal?.(provider);
           // 无配额时不展示。
           return total != null ? (
-            <span className="rounded-md border border-slate-200 bg-slate-100 px-1.5 py-0.5 tabular-nums text-[11px] text-slate-600 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-300" title={translate("Provider quota total from the quota tracker")}>
+            <span className="rounded-md border border-border-subtle bg-surface-2 px-1.5 py-0.5 tabular-nums text-[11px] text-text-muted" title={translate("Provider quota total from the quota tracker")}>
               {translate("Quota")} {total.toLocaleString()}
             </span>
           ) : null;
@@ -286,16 +286,16 @@ export default function AdapterDefaultsPanel({
                 onToggle: () => toggle(candidate.id),
               })}
               style={checked && !candidate.unreachable ? SELECTED_CARD_STYLE : undefined}
-              className={`relative isolate flex h-full min-h-[72px] flex-col justify-center rounded-lg border px-3 py-2 transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-500/40 ${candidate.unreachable ? "cursor-not-allowed border-dashed border-border bg-surface-2/40 opacity-70" : "cursor-pointer " + (checked ? `overflow-hidden ${SELECTED_CARD_CLASS}` : "border-border bg-surface hover:border-slate-300 dark:hover:border-slate-600")}`}
+              className={`relative isolate flex h-full min-h-[72px] flex-col justify-center rounded-lg border px-3 py-2 transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-500/40 ${candidate.unreachable ? "cursor-not-allowed border-dashed border-border bg-surface-2/40 opacity-70" : "cursor-pointer " + (checked ? `overflow-hidden bg-surface ${SELECTED_CARD_CLASS}` : "border-border bg-surface hover:border-brand-500/40")}`}
             >
               <SelectionBadge selected={checked && !candidate.unreachable} />
               <BusyLine tone={busyMeta?.tone || (candidate.unreachable ? "red" : null)} title={busyMeta ? busynessTooltip(candidate.busyness) : candidate.probeError || ""} />
               <span className="relative z-10 flex min-w-0 items-center gap-1.5 pr-6">
                 <span className={`min-w-0 truncate text-sm font-semibold ${candidate.unreachable ? "text-text-muted line-through" : "text-text-main"}`} title={candidate.unreachable ? translate("Probe confirmed unreachable; greyed out and not selectable") : candidate.id}>{leaf}</span>
                 {candidate.unreachable ? (
-                  <span className={`${STATUS_PILL_CLASS} border-rose-200 bg-rose-50 text-rose-700 dark:border-rose-500/30 dark:bg-rose-500/10 dark:text-rose-400`}>{translate("Unreachable")}</span>
+                  <span className={`${STATUS_PILL_CLASS} border-rose-500/30 bg-rose-500/10 text-rose-700 dark:text-rose-400`}>{translate("Unreachable")}</span>
                 ) : rateLimited ? (
-                  <span className={`${STATUS_PILL_CLASS} border-amber-200 bg-amber-50 text-amber-700 dark:border-amber-500/30 dark:bg-amber-500/10 dark:text-amber-400`}>{translate("Rate limited")}</span>
+                  <span className={`${STATUS_PILL_CLASS} border-amber-500/30 bg-amber-500/10 text-amber-700 dark:text-amber-400`}>{translate("Rate limited")}</span>
                 ) : null}
               </span>
               <span className="relative z-10 mt-1.5 flex min-w-0 items-center gap-1.5">
@@ -307,7 +307,7 @@ export default function AdapterDefaultsPanel({
                   leaf={leaf}
                   readonly
                 />
-                <span className={`min-w-0 truncate font-mono text-[11px] ${candidate.unreachable ? "text-text-muted/80" : "text-text-muted"}`} title={candidate.id}>{candidate.id}</span>
+                <span className={`min-w-0 truncate font-mono text-[11px] ${candidate.unreachable ? "text-text-subtle" : "text-text-muted"}`} title={candidate.id}>{candidate.id}</span>
               </span>
             </div>
           );

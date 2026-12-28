@@ -6,6 +6,7 @@ import { useMemo } from "react";
 import CollapsibleCard from "@/shared/components/CollapsibleCard";
 import Badge from "@/shared/components/Badge";
 import Button from "@/shared/components/Button";
+import { inputClassName } from "@/shared/components/formStyles";
 // 翻译函数。
 import { translate } from "./modelToolsI18n";
 // 时间格式化。
@@ -36,7 +37,7 @@ export default function ComboGenerationLogsPanel({ runs, busynessByModel = null,
       <div className="mb-3 flex flex-wrap items-center gap-2 text-[11px]">
         <label className="flex items-center gap-1.5 text-text-muted">
           {translate("Filter by tier")}
-          <select className="h-8 rounded-lg border border-border bg-surface px-2 text-xs text-text-main" value={tierFilter} onChange={(event) => onTierFilter(event.target.value)}>
+          <select className={`${inputClassName} h-8 w-auto min-w-[10rem] text-xs`} value={tierFilter} onChange={(event) => onTierFilter(event.target.value)}>
             <option value="">{translate("All tiers")}</option>
             <option value="fast">{translate("Quick tier (70–79)")}</option>
             <option value="advanced">{translate("Advanced tier (80+)")}</option>
@@ -46,7 +47,7 @@ export default function ComboGenerationLogsPanel({ runs, busynessByModel = null,
         <span className="text-text-muted">{translate("Retention")}: 50</span>
       </div>
       {!filtered.length ? (
-        <div className="rounded-xl border border-dashed border-border px-4 py-6 text-center text-xs text-text-muted">{translate("No generation logs yet. Generate a preview in Generate Combos by Score.")}</div>
+        <div className="rounded-xl border border-dashed border-border bg-surface-2/30 px-4 py-6 text-center text-xs text-text-muted">{translate("No generation logs yet. Generate a preview in Generate Combos by Score.")}</div>
       ) : (
         <ul className="space-y-2">
           {filtered.map((run) => {
@@ -69,7 +70,7 @@ export default function ComboGenerationLogsPanel({ runs, busynessByModel = null,
                     <button type="button" className="text-brand-500 hover:underline" onClick={() => onOpen(open ? "" : run.id)}>
                       {open ? translate("Hide details") : translate("Run details")}
                     </button>
-                    <button type="button" className="text-text-muted hover:text-red-500" onClick={() => onDelete(run.id)}>{translate("Delete log")}</button>
+                    <button type="button" className="text-text-muted transition-colors hover:text-red-600 dark:hover:text-red-400" onClick={() => onDelete(run.id)}>{translate("Delete log")}</button>
                   </div>
                 </div>
                 <div className="mt-1 flex flex-wrap items-center gap-3 text-[10px] text-text-muted">
@@ -89,7 +90,7 @@ export default function ComboGenerationLogsPanel({ runs, busynessByModel = null,
                   </button>
                 </div>
                 {open ? (
-                  <div className="mt-2 space-y-1 text-[10px]">
+                  <div className="mt-2 space-y-1.5 rounded-lg border border-border-subtle bg-surface p-2.5 text-[11px]">
                     <div className="flex flex-wrap items-center gap-2">
                       <Badge size="compact" tone={stats.outcome?.status === "failed" ? "red" : "green"}>{translate(outcomeLabel(stats.outcome?.status || (run.status === "failed" ? "failed" : "preview")))}</Badge>
                       {stats.name ? <span className="text-text-muted">{stats.name}</span> : null}
@@ -117,7 +118,7 @@ export default function ComboGenerationLogsPanel({ runs, busynessByModel = null,
                         {translate("Excluded models")}: {stats.excluded.map((item) => `${item.model} (${item.reason})`).join(", ")}
                       </div>
                     ) : null}
-                    {run.error ? <div className="text-red-500">{run.error}</div> : null}
+                    {run.error ? <div className="text-red-600 dark:text-red-400">{run.error}</div> : null}
                   </div>
                 ) : null}
               </li>

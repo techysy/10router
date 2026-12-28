@@ -117,6 +117,8 @@ export default function ModelToolsClient() {
   const loadAbortRef = useRef(null);
   const mountedRef = useRef(true);
   const restoredEvaluationRunRef = useRef(null);
+  // 标记首次加载后是否已回填组合上限输入框，避免静默刷新覆盖用户草稿。
+  const comboLimitsHydratedRef = useRef(false);
   // 同步评估的中止控制器：停止按钮会 abort 当前批次请求。
   const syncAbortRef = useRef(null);
   const addNotification = useNotificationStore((state) => state.addNotification);
@@ -168,6 +170,14 @@ export default function ModelToolsClient() {
         setLoadError("");
         setSettings((current) => current ?? payload.settings);
         setSavedSettings((current) => current ?? payload.settings);
+        // 首次加载时同步组合数量上限输入框，避免在 effect 中同步 setState 或覆盖用户后续编辑草稿。
+        if (!comboLimitsHydratedRef.current) {
+          comboLimitsHydratedRef.current = true;
+          const savedPer = Number(payload.settings?.comboMaxModelsPerProvider);
+          const savedTotal = Number(payload.settings?.comboMaxTotalModels);
+          if (Number.isFinite(savedPer)) setComboMaxPerProvider(String(savedPer > 0 ? Math.floor(savedPer) : 2));
+          if (Number.isFinite(savedTotal)) setComboMaxTotal(String(savedTotal > 0 ? Math.floor(savedTotal) : 16));
+        }
         // 服务端已返回最新禁用状态时，清理本地乐观禁用集合里已被恢复的模型。
         setLocallyDisabled((current) => {
           // 本地没有记录时无需处理。
@@ -226,12 +236,15 @@ export default function ModelToolsClient() {
     };
   }, [load]);
 
-  // 从 URL 恢复页签状态，并监听浏览器前进/后退。
+  // 从 URL 恢复页签状态，并监听浏览器前进/后退（异步调度避免 effect 内同步 setState）。
   useEffect(() => {
-    setView(readViewFromUrl());
+    const timer = window.setTimeout(() => setView(readViewFromUrl()), 0);
     const onPop = () => setView(readViewFromUrl());
     window.addEventListener("popstate", onPop);
-    return () => window.removeEventListener("popstate", onPop);
+    return () => {
+      window.clearTimeout(timer);
+      window.removeEventListener("popstate", onPop);
+    };
   }, []);
 
   // 登记自定义兼容节点展示名，供 providerDisplayName 按 owned_by 前缀解析友好名称。
@@ -545,16 +558,7 @@ export default function ModelToolsClient() {
     return Number.isFinite(value) && value > 0 ? Math.min(100, Math.max(1, Math.floor(value))) : 3;
   }, [comboMaxPerProvider, settings?.comboMaxModelsPerProvider]);
 
-  // 首次加载后把已保存的两个上限回填到输入框，避免界面永远显示硬编码默认值。
-  // 首次加载后把已保存的两个上限回填到输入框，避免界面永远显示硬编码默认值。
-  const savedPerProvider = useMemo(() => Number(settings?.comboMaxModelsPerProvider), [settings]);
-  const savedTotal = useMemo(() => Number(settings?.comboMaxTotalModels), [settings]);
-  useEffect(() => {
-    if (!Number.isFinite(savedPerProvider)) return;
-    setComboMaxPerProvider(String(savedPerProvider > 0 ? Math.floor(savedPerProvider) : 2));
-    if (!Number.isFinite(savedTotal)) return;
-    setComboMaxTotal(String(savedTotal > 0 ? Math.floor(savedTotal) : 16));
-  }, [savedPerProvider, savedTotal]);
+  // 已保存上限在 load() 与保存回调中同步，避免在 effect 中同步 setState。
 
   // 预览供应商分组顺序：优先手动 providerOrder（草稿优先），其次配额总数高的排前，最后字母序。
   const sortPreviewGroups = useCallback(([left], [right]) => {
@@ -1337,22 +1341,26 @@ export default function ModelToolsClient() {
     if (!runId || restoredEvaluationRunRef.current === runId) return;
     const run = runs.find((item) => item.id === runId);
     // run 列表还没刷新到该记录时等待下一轮，不提前标记已恢复。
-    if (!run) return;
+    if (!run) return undefined;
     restoredEvaluationRunRef.current = runId;
-    // 仅 running 状态才恢复进度与忙碌态。
-    if (run.status !== "running") {
-      setEvaluationTask(null);
-      setProbeProgress(null);
-      setEvaluatingIds([]);
-      setBusy((current) => (current === "evaluate-all" ? "" : current));
-      return;
-    }
-    const task = evaluationTaskFromRun(run) || { runId, status: "running", total: 0, done: 0, succeeded: 0, failed: 0, currentModel: null, pending: [] };
-    setEvaluationTask(task);
-    setProbeProgress({ done: task.done, total: task.total });
-    setEvaluatingIds(task.currentModel ? [task.currentModel] : []);
-    setBusy((current) => current || "evaluate-all");
-    setActiveView("providers");
+    // 异步恢复后台任务状态，避免 effect 内同步 setState 触发 ESLint 报错。
+    const timer = window.setTimeout(() => {
+      // 仅 running 状态才恢复进度与忙碌态。
+      if (run.status !== "running") {
+        setEvaluationTask(null);
+        setProbeProgress(null);
+        setEvaluatingIds([]);
+        setBusy((current) => (current === "evaluate-all" ? "" : current));
+        return;
+      }
+      const task = evaluationTaskFromRun(run) || { runId, status: "running", total: 0, done: 0, succeeded: 0, failed: 0, currentModel: null, pending: [] };
+      setEvaluationTask(task);
+      setProbeProgress({ done: task.done, total: task.total });
+      setEvaluatingIds(task.currentModel ? [task.currentModel] : []);
+      setBusy((current) => current || "evaluate-all");
+      setActiveView("providers");
+    }, 0);
+    return () => window.clearTimeout(timer);
   }, [runtime.evaluationRunId, runs]);
 
   // 清理脏的“正在评估”状态：没有任何评估任务在跑时，强制清空 evaluatingIds。
@@ -1365,8 +1373,12 @@ export default function ModelToolsClient() {
       || busy === "evaluate-all"
       || busy === "evaluate-unreachable"
       || busy === "probe-retry";
-    // 不活跃但仍残留评估中的模型时清理。
-    if (!active && evaluatingIds.length) setEvaluatingIds([]);
+    // 不活跃但仍残留评估中的模型时异步清理。
+    if (!active && evaluatingIds.length) {
+      const timer = window.setTimeout(() => setEvaluatingIds([]), 0);
+      return () => window.clearTimeout(timer);
+    }
+    return undefined;
   }, [busy, evaluationTask?.status, evaluatingIds.length]);
 
   // 轮询后台评估运行。
@@ -1496,8 +1508,8 @@ export default function ModelToolsClient() {
   // 加载失败占位。
   if (!settings) {
     return (
-      <div className="mx-auto max-w-lg rounded-2xl border border-red-500/30 bg-red-500/5 p-6 text-center">
-        <span className="material-symbols-outlined text-[32px] text-red-500">error</span>
+      <div className="theme-card mx-auto max-w-lg rounded-[var(--radius-card)] border border-red-500/30 bg-red-500/5 p-6 text-center shadow-[var(--shadow-card)]">
+        <span className="material-symbols-outlined text-[32px] text-red-600 dark:text-red-400">error</span>
         <h1 className="mt-2 text-base font-semibold text-text-main">{translate("Cannot load optimizer settings")}</h1>
         <p className="mt-1 text-xs leading-5 text-text-muted">{loadError || translate("Check the service log or the database connection and retry.")}</p>
         <Button size="sm" className="mt-4" onClick={retryLoad}>{translate("Reload")}</Button>
@@ -1516,8 +1528,8 @@ export default function ModelToolsClient() {
           </p>
         </div>
         <div className="flex flex-wrap items-center gap-2">
-          <span className={`inline-flex items-center gap-1 text-[11px] ${dirty ? "text-amber-600" : "text-text-muted"}`}>
-            <span className={`size-1.5 rounded-full ${dirty ? "bg-amber-500" : "bg-green-500"}`} />
+          <span className={`inline-flex items-center gap-1.5 text-[11px] font-medium ${dirty ? "text-amber-700 dark:text-amber-400" : "text-text-muted"}`}>
+            <span className={`size-1.5 rounded-full ${dirty ? "bg-warning" : "bg-success"}`} />
             {dirty ? translate("Unsaved changes") : translate("Settings saved")}
           </span>
           <a href="/dashboard/optimizer" className="inline-flex items-center gap-1 text-[11px] text-brand-500 hover:underline">
@@ -1530,7 +1542,7 @@ export default function ModelToolsClient() {
       <SegmentedTabs sticky tabs={TABS.map((tab) => ({ ...tab, label: translate(tab.label) }))} value={view.tab} onChange={(tab) => setActiveView(tab)} ariaLabel={translate("Model Tools")} />
 
       {loadError ? (
-        <div className="flex flex-col gap-2 rounded-xl border border-amber-500/30 bg-amber-500/10 px-3 py-2 text-xs text-amber-700 sm:flex-row sm:items-center sm:justify-between dark:text-amber-400">
+        <div className="flex flex-col gap-2 rounded-xl border border-amber-500/30 bg-amber-500/10 px-3 py-2 text-xs text-amber-800 sm:flex-row sm:items-center sm:justify-between dark:text-amber-300">
           <span>{translate("Status refresh failed:")}{" "}{loadError}{translate(". The page still shows the last successfully loaded data.")}</span>
           <button type="button" className="shrink-0 font-medium hover:underline" onClick={retryLoad}>{translate("Retry now")}</button>
         </div>
@@ -1764,16 +1776,16 @@ export default function ModelToolsClient() {
                 />
               </label>
             ))}
-            {scoreEditor.error ? <p className="break-words text-red-500">{scoreEditor.error}</p> : null}
+            {scoreEditor.error ? <p className="break-words text-red-600 dark:text-red-400">{scoreEditor.error}</p> : null}
           </div>
         ) : null}
       </Modal>
 
       {/* 未保存提示栏 */}
       {dirty ? (
-        <div className="fixed inset-x-4 bottom-4 z-40 mx-auto flex max-w-xl items-center justify-between gap-3 rounded-2xl border border-border bg-surface/95 px-3 py-2.5 shadow-[0_12px_40px_rgba(0,0,0,0.18)] backdrop-blur-md lg:left-auto lg:right-8 lg:mx-0 lg:w-[520px]">
-          <div className="flex min-w-0 items-center gap-2 text-xs">
-            <span className="flex size-7 shrink-0 items-center justify-center rounded-full bg-amber-500/10 text-amber-600">
+        <div className="theme-card theme-modal fixed inset-x-4 bottom-4 z-40 mx-auto flex max-w-xl items-center justify-between gap-3 rounded-[var(--radius-card)] border border-border bg-surface/95 px-3.5 py-2.5 shadow-[var(--shadow-elev)] backdrop-blur-md lg:left-auto lg:right-8 lg:mx-0 lg:w-[520px]">
+          <div className="flex min-w-0 items-center gap-2.5 text-xs">
+            <span className="flex size-7 shrink-0 items-center justify-center rounded-full bg-amber-500/15 text-amber-700 dark:text-amber-400">
               <span className="material-symbols-outlined text-[17px]">edit_note</span>
             </span>
             <div className="min-w-0">

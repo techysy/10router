@@ -115,27 +115,27 @@ export default function ModelTagsPanel({
       action={<span className="text-[11px] text-text-muted">{grouped.length} {translate("unique models")}</span>}
     >
       {/* 统计徽章：每个徽章带 title 悬浮完整语义 */}
-      <div className="mb-3 flex flex-wrap items-center gap-2 text-[11px]">
+      <div className="mb-3 flex flex-wrap items-center gap-2 rounded-lg border border-border-subtle bg-surface-2/40 px-3 py-2 text-[11px]">
         <span className="font-medium text-text-main">{translate("Role tags")}</span>
         {MODEL_ROLE_META.map((item) => (
           <span
             key={item.key}
             title={`${translate("Recommendation tag")}: ${translate(item.label)}`}
-            className={`inline-flex items-center gap-0.5 rounded border px-1.5 py-0.5 text-[10px] font-medium ${item.className}`}
+            className={`inline-flex items-center gap-1 rounded border px-1.5 py-0.5 text-[10px] font-medium ${item.className}`}
           >
             {ROLE_SHORT_ZH[item.key] || item.key}
-            <span className="text-text-muted">({roleStats[item.key] || 0})</span>
+            <span className="tabular-nums opacity-80">({roleStats[item.key] || 0})</span>
           </span>
         ))}
-        <span className="ml-3 font-medium text-text-main">{translate("Price tags")}</span>
+        <span className="ml-2 font-medium text-text-main">{translate("Price tags")}</span>
         {MODEL_PRICE_META.map((item) => (
           <span
             key={item.key}
             title={`${translate("Price tag")}: ${translate(item.label)}`}
-            className={`inline-flex items-center gap-0.5 rounded border px-1.5 py-0.5 text-[10px] font-medium ${item.className}`}
+            className={`inline-flex items-center gap-1 rounded border px-1.5 py-0.5 text-[10px] font-medium ${item.className}`}
           >
             {PRICE_SHORT_ZH[item.key] || item.key}
-            <span className="text-text-muted">({priceStats[item.key] || 0})</span>
+            <span className="tabular-nums opacity-80">({priceStats[item.key] || 0})</span>
           </span>
         ))}
       </div>
@@ -170,7 +170,7 @@ export default function ModelTagsPanel({
                 data-tag-entry={entry.key}
                 title={translate("Click to edit tags")}
                 onClick={handleClick}
-                className="group flex flex-col gap-1.5 rounded-lg border border-border bg-surface px-3 py-2 text-left transition hover:border-brand-500/40 hover:shadow-sm"
+                className="group flex flex-col gap-1.5 rounded-lg border border-border bg-surface p-3 text-left transition hover:border-brand-500/40 hover:shadow-[var(--shadow-soft)]"
               >
                 {/* 模型名 */}
                 <span className="min-w-0 truncate text-sm font-semibold text-text-main" title={entry.key}>{entry.displayName}</span>
@@ -202,7 +202,7 @@ export default function ModelTagsPanel({
           })}
         </div>
       ) : (
-        <div className="rounded-lg border border-dashed border-border px-4 py-6 text-center text-xs text-text-muted">
+        <div className="rounded-xl border border-dashed border-border bg-surface-2/30 px-4 py-6 text-center text-xs text-text-muted">
           {translate("No models found matching the current filters.")}
         </div>
       )}

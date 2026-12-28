@@ -25,7 +25,7 @@ export default function RuleListTab({ statusFilter, setStatusFilter, loadRules, 
           <Button
             size="sm"
             variant="outline"
-            className="ml-auto border-red-500/30 text-red-600 hover:bg-red-500/10"
+            className="ml-auto border-red-500/30 text-red-600 hover:bg-red-500/10 dark:text-red-400"
             icon="delete_sweep"
             disabled={loadingRules || clearingRules}
             onClick={() => setClearRulesOpen(true)}
@@ -41,7 +41,7 @@ export default function RuleListTab({ statusFilter, setStatusFilter, loadRules, 
         {/* 规则表格 */}
         <div className="mt-3 overflow-x-auto custom-scrollbar">
           <table className="w-full min-w-[1600px] text-left text-xs text-text-main">
-            <thead className="sticky top-0 bg-surface text-text-muted">
+            <thead className="sticky top-0 z-10 bg-surface text-text-muted">
               <tr>
                 <th className={TH_CLASS}>{translate("Provider")}</th>
                 <th className={TH_CLASS}>{translate("Model")}</th>
@@ -68,7 +68,7 @@ export default function RuleListTab({ statusFilter, setStatusFilter, loadRules, 
                   <td className={TD_CLASS}>{rule.model || <span className="text-text-muted">{translate("No model")}</span>}</td>
                   <td className={TD_CLASS}>{categoryLabel(rule.category)}</td>
                   <td className={TD_CLASS}>{actionLabel(rule.action)}</td>
-                  <td className={TD_CLASS}>{formatCooldownMs(rule.cooldownMs)}</td>
+                  <td className={`${TD_CLASS} tabular-nums`}>{formatCooldownMs(rule.cooldownMs)}</td>
                   <td className={TD_CLASS}>{sourceLabel(rule.source)}</td>
                   <td className={TD_CLASS}><StatusBadge status={rule.status} /></td>
                   <td className={TD_CLASS}>
@@ -76,9 +76,9 @@ export default function RuleListTab({ statusFilter, setStatusFilter, loadRules, 
                       {translate(rule.enabled === false ? "Disabled" : "Enabled")}
                     </Badge>
                   </td>
-                  <td className={TD_CLASS}>{rule.hitCount ?? 0}</td>
-                  <td className={TD_CLASS}>{rule.hitCount > 0 ? `${Math.round(((rule.falsePositiveCount || 0) / rule.hitCount) * 100)}%` : "0%"}</td>
-                  <td className={TD_CLASS}>{formatRemaining(rule)}</td>
+                  <td className={`${TD_CLASS} tabular-nums`}>{rule.hitCount ?? 0}</td>
+                  <td className={`${TD_CLASS} tabular-nums`}>{rule.hitCount > 0 ? `${Math.round(((rule.falsePositiveCount || 0) / rule.hitCount) * 100)}%` : "0%"}</td>
+                  <td className={`${TD_CLASS} tabular-nums`}>{formatRemaining(rule)}</td>
                   <td className={TD_CLASS}>{formatTime(rule.lastHitAt)}</td>
                   <td className={TD_CLASS}>{formatTime(rule.createdAt)}</td>
                   <td className={TD_CLASS}>
@@ -88,7 +88,7 @@ export default function RuleListTab({ statusFilter, setStatusFilter, loadRules, 
                         {translate(rule.enabled === false ? "Enable" : "Disable")}
                       </Button>
                       <Button size="xs" variant="outline" onClick={() => openEditRule(rule)}>{translate("Edit")}</Button>
-                      <Button size="xs" variant="outline" className="border-red-500/30 text-red-600 hover:bg-red-500/10" onClick={() => setDeleteTarget(rule)}>{translate("Delete")}</Button>
+                      <Button size="xs" variant="outline" className="border-red-500/30 text-red-600 hover:bg-red-500/10 dark:text-red-400" onClick={() => setDeleteTarget(rule)}>{translate("Delete")}</Button>
                     </div>
                   </td>
                 </tr>

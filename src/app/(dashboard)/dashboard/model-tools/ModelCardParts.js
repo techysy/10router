@@ -40,7 +40,7 @@ export function SelectionBadge({ selected }) {
       {/* 三角内白色小对勾，位置贴合右上实角 */}
       <svg
         aria-hidden="true"
-        className="pointer-events-none absolute right-[3px] top-[3px] z-0 h-2.5 w-2.5 select-none text-white"
+        className="pointer-events-none absolute right-[3px] top-[3px] z-0 h-2.5 w-2.5 select-none text-white drop-shadow-[0_1px_1px_rgba(0,0,0,0.3)]"
         fill="none"
         viewBox="0 0 24 24"
         stroke="currentColor"
@@ -73,7 +73,7 @@ export function ProbeStatus({ healthy, latency, statusTitle, assessment, meta, s
   if (healthy) {
     // 渲染可达胶囊。
     return (
-      <span data-probe-status title={statusTitle} className={`${STATUS_PILL_CLASS} border-emerald-200 bg-emerald-50 text-emerald-700 dark:border-emerald-500/30 dark:bg-emerald-500/10 dark:text-emerald-400`}>
+      <span data-probe-status title={statusTitle} className={`${STATUS_PILL_CLASS} border-emerald-500/30 bg-emerald-500/10 text-emerald-700 dark:text-emerald-400`}>
         <span aria-hidden="true">●</span>
         <span>{translate("Reachable")}</span>
         {latency != null ? <span className="tabular-nums">· {latency}ms</span> : null}
@@ -90,10 +90,10 @@ export function ProbeStatus({ healthy, latency, statusTitle, assessment, meta, s
       </span>
     );
   }
-  // 失败与告警使用不同色调。
+  // 失败与告警使用不同色调（统一语义 tint，兼容暗色与狂野派贴纸）。
   const tone = severity === "error"
-    ? "border-rose-200 bg-rose-50 text-rose-700 dark:border-rose-500/30 dark:bg-rose-500/10 dark:text-rose-400"
-    : "border-amber-200 bg-amber-50 text-amber-700 dark:border-amber-500/30 dark:bg-amber-500/10 dark:text-amber-400";
+    ? "border-rose-500/30 bg-rose-500/10 text-rose-700 dark:text-rose-400"
+    : "border-amber-500/30 bg-amber-500/10 text-amber-700 dark:text-amber-400";
   // 渲染带原因的探针状态胶囊。
   return (
     <span data-probe-status title={statusTitle} className={`${STATUS_PILL_CLASS} ${tone}`}>
@@ -190,7 +190,7 @@ export function BusyLegend() {
           <span>{entry.label}</span>
         </span>
       ))}
-      <span className="text-text-subtle">{translate("Shown as a left edge line on each card")}</span>
+      <span className="text-text-muted">{translate("Shown as a left edge line on each card")}</span>
     </div>
   );
 }
@@ -292,17 +292,17 @@ export function TagLegend() {
         {MODEL_ROLE_META.map((item) => (
           <span key={item.key} className="inline-flex items-center gap-1.5" title={`${translate("Recommendation tag")}: ${translate(item.label)}`}>
             <span className={`inline-flex items-center rounded border px-1.5 py-0.5 text-[10px] font-medium ${item.className}`}>{ROLE_SHORT_ZH[item.key] || item.key}</span>
-            <span className="text-text-subtle">{translate(item.label)}</span>
+            <span className="text-text-muted">{translate(item.label)}</span>
           </span>
         ))}
       </div>
       {/* 价格标签分组 */}
-      <div className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-1.5">
+      <div className="mt-1.5 flex flex-wrap items-center gap-x-3 gap-y-1.5 border-t border-border-subtle pt-1.5">
         <span className="font-medium text-text-main">{translate("Price tags")}</span>
         {MODEL_PRICE_META.map((item) => (
           <span key={item.key} className="inline-flex items-center gap-1.5" title={`${translate("Price tag")}: ${translate(item.label)}`}>
             <span className={`inline-flex items-center rounded border px-1.5 py-0.5 text-[10px] font-medium ${item.className}`}>{PRICE_SHORT_ZH[item.key] || item.key}</span>
-            <span className="text-text-subtle">{translate(item.label)}</span>
+            <span className="text-text-muted">{translate(item.label)}</span>
           </span>
         ))}
       </div>
