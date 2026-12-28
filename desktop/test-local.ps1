@@ -9,6 +9,8 @@
 #   .\test-local.ps1 -Version 1.1.4             # 指定测试号(默认 = 最新 tag 补丁位 +1,再接递增轮次 -test.N)
 #   .\test-local.ps1 -SkipAppBuild              # 复用已有 cli/app(源码没变时省一次 Next build)
 #   .\test-local.ps1 -Marker "payload_too_short"  # 额外断言装好的产物里含该字面量
+#   .\test-local.ps1 -StopTimeoutSec 180             # 停旧实例最多等多久(默认 60 秒;2026-12-27 实测主进程偶尔拖一分多钟)
+#   .\test-local.ps1 -Mode install -PrebuiltSetup <exe>  # 用已打好的 Setup.exe,不再重打(10router build --target desktop 走这条)
 #
 # 模式怎么选(别一上来就 replace):
 #   只改 public/** 且不在乎版本号 → -Mode ui   (不构建、不重启:静态文件按请求读盘,拷完刷新即可)
@@ -33,7 +35,10 @@ param(
     [ValidateSet("replace", "install", "hot", "ui")][string]$Mode = "replace",
     [switch]$SkipAppBuild,
     [switch]$NoRevert,
-    [string]$Marker = ""
+    [string]$Marker = "",
+    [int]$StopTimeoutSec = 60,
+    [string]$PrebuiltSetup = "",
+    [string]$PrebuiltUnpacked = ""
 )
 
 $ErrorActionPreference = "Stop"
@@ -51,14 +56,14 @@ function Ok($msg)  { Write-Host "  ✓ $msg" -ForegroundColor Green }
 
 # 停进程并**等到真的没了**再返回(只 sleep 固定秒数不够:进程退得慢时
 # 下一步就会撞上被占用的目录,而「先删再拷」一旦中途失败会把安装删成半成品)。
-function Stop-Router([int]$TimeoutSec = 20) {
+function Stop-Router([int]$TimeoutSec = 60) {
     Get-Process 10Router -ErrorAction SilentlyContinue | ForEach-Object { $_.Kill() }
     $deadline = (Get-Date).AddSeconds($TimeoutSec)
     while ((Get-Date) -lt $deadline) {
         Start-Sleep -Milliseconds 800
         if (-not (Get-Process 10Router -ErrorAction SilentlyContinue)) { return }
     }
-    Die "10Router 进程仍在(手动退出托盘后重试)"
+    Die "10Router 进程仍在(已等 $TimeoutSec 秒;手动退出托盘后重试,或调大 -StopTimeoutSec)"
 }
 
 # ---------- 入口预检:污染过的 shell 直接拒(坑 3 的前置版) ----------
@@ -149,8 +154,8 @@ if ($Version -eq "") {
 Step 0 "测试号 $Version  模式 $Mode  $(if ($round -gt 0) { "(第 $round 轮)" })  $(if ($SkipAppBuild) { '(复用 cli/app)' })"
 
 # ---------- 1) 停掉旧实例(不先停:文件被占用 / 端口被旧 sidecar 占着) ----------
-Step 1 "停掉旧实例"
-Stop-Router
+Step 1 "停掉旧实例(最多 $StopTimeoutSec 秒)"
+Stop-Router $StopTimeoutSec
 Ok "已清空"
 
 # ---------- 2) 盖测试号 ----------
@@ -184,6 +189,13 @@ try {
     # ---------- 4) 打包 ----------
     $sw = [Diagnostics.Stopwatch]::StartNew()
     if ($Mode -eq "replace") {
+        if ($PrebuiltUnpacked -ne "") {
+            # 10router build --target desktop 已在隔离 worktree 里跑过 electron-builder:直接用它的
+            # win-unpacked。下面的完整性校验照常跑(缺 package.json / custom-server.js /
+            # .next-cli-build 就拒)。
+            Step 4 "使用预构建的 win-unpacked: $PrebuiltUnpacked"
+            $unpacked = $PrebuiltUnpacked
+        } else {
         Step 4 "electron-builder --win --dir"
         Push-Location $DesktopDir
         try {
@@ -194,6 +206,7 @@ try {
             if ($LASTEXITCODE -ne 0) { Die "electron-builder 失败" }
         } finally { Pop-Location }
         $unpacked = Join-Path $EbOutDir "win-unpacked"
+        }
 
         # ---------- 5a) 就地替换(重命名式交换:失败不留半成品) ----------
         Step 5 "就地替换 resources\(app + app.asar)"
@@ -206,7 +219,7 @@ try {
             if (-not (Test-Path (Join-Path $srcApp $f))) { Die "产物不完整:缺 $f(先跑一次 build-cli.js)" }
         }
 
-        Stop-Router    # 构建那几十秒里,开机自启/手动点击都可能把应用又拉起来
+        Stop-Router $StopTimeoutSec    # 构建那几十秒里,开机自启/手动点击都可能把应用又拉起来
         $live = Join-Path $Inst "resources"
         $oldApp = Join-Path $live "app.old"
         $oldAsar = Join-Path $live "app.asar.old"
@@ -231,6 +244,15 @@ try {
         Remove-Item $oldApp, $oldAsar -Recurse -Force -ErrorAction SilentlyContinue
         Ok "app + app.asar 已换(保留安装器的 elevate.exe)"
     } elseif ($Mode -eq "install") {
+        if ($PrebuiltSetup -ne "") {
+            # 10router build --target desktop 已在隔离 worktree 里打过安装包:直接用它,省掉重打的几分钟。
+            # 文件名带版本号,对不上就拒——装错了版本,step 7 的版本校验也会挂,不如早点说。
+            Step 4 "使用预构建安装包 $PrebuiltSetup"
+            if (-not (Test-Path $PrebuiltSetup)) { Die "预构建安装包不存在: $PrebuiltSetup" }
+            $setup = Get-Item $PrebuiltSetup
+            if ($setup.Name -notlike "*$Version*") { Die "预构建安装包 $($setup.Name) 的版本号不是 $Version" }
+            Ok $setup.FullName
+        } else {
         Step 4 "electron-builder --win nsis --x64(只打安装包一档)"
         Push-Location $DesktopDir
         try {
@@ -242,6 +264,7 @@ try {
         $setup = Get-ChildItem $EbOutDir -Filter "10Router-Win-Setup-*.exe" |
                  Sort-Object LastWriteTime -Descending | Select-Object -First 1
         if (-not $setup) { Die "没找到 $EbOutDir\10Router-Win-Setup-*.exe" }
+        }
 
         # ---------- 5b) 静默安装:**直接**起进程,/S 才有效 ----------
         Step 5 "静默安装 $($setup.Name)(直接执行,/S)"
@@ -263,7 +286,7 @@ try {
         foreach ($f in @("package.json", "custom-server.js", ".next-cli-build", "public")) {
             if (-not (Test-Path (Join-Path $AppDir $f))) { Die "构建产物不完整:cli\app 下缺 $f" }
         }
-        Stop-Router
+        Stop-Router $StopTimeoutSec
         foreach ($sub in @(".next-cli-build", "public")) {
             # /MIR 让安装目录**等于**本轮构建 —— 用 /E 会把上一轮的旧 chunk 留在那里。
             # 两个目录都是纯构建产物, 应用不往里写运行时数据(那些走 DATA_DIR)。

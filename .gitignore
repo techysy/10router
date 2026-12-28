@@ -52,7 +52,16 @@ logs/*
 source/*
 .cursor/*
 docs/*
+# `docs/*` ignores the directories docs/zh-CN and docs/en too, and git never
+# re-includes a file inside an ignored directory — the `!docs/zh-CN/*.md` form
+# was a dead rule (new docs only landed because `git add -f` was used every
+# time). Re-include the two directories, then everything in them except markdown.
 !docs/ARCHITECTURE.md
+!docs/README.md
+!docs/en/
+!docs/zh-CN/
+docs/en/*
+docs/zh-CN/*
 !docs/en/*.md
 !docs/zh-CN/*.md
 test/*
@@ -140,3 +149,6 @@ desktop/dist2/
 
 # 本地 UI 验证用的隔离数据目录（dev server 的 DATA_DIR）
 .uicap-data/
+
+# 10router build/deploy output (build-<target>.json + artifacts)
+/build-out/

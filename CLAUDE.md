@@ -23,7 +23,7 @@ npm run build && PORT=20128 HOSTNAME=0.0.0.0 npm run start           # productio
 ```
 - Bun variants: `npm run dev:bun` / `build:bun` / `start:bun`.
 - Default runtime port is **20128** (dashboard at `/dashboard`, API at `/v1`).
-- Lint: `npx eslint .` (config `eslint.config.mjs`, extends `eslint-config-next`).
+- Lint: `npm run lint:changed` — ESLint over the files changed since the base (`$BASE_REF`, else `origin/main`); an error fails, a warning only prints. This is the CI `lint` job's scope on every PR / push to main (CI also runs `next build`). Config `eslint.config.mjs`, extends `eslint-config-next`. The whole-repo `npm run lint` / `npx eslint .` is **not clean yet** (≈146 errors, mostly `react-hooks/*`) — don't gate on it locally.
 
 CLI package (`cli/`):
 ```bash
@@ -40,6 +40,18 @@ Never rebuild with a **released** version number — that is how 1.0.8 ended up 
 under one version. Full flow (Windows desktop / fnOS fpk), verification method and traps:
 `docs/zh-CN/local-build-and-verify.md`. Note `ELECTRON_RUN_AS_NODE=1` in your shell makes `10Router.exe`
 run as plain Node (no tray, no logs, silent exit) — looks exactly like a broken build.
+
+Preferred from a source checkout — the working tree is never stamped, nothing is built in it:
+```bash
+10router build --target desktop|nas --ref <sha> --version X.Y.Z-test.N   # isolated build; build-<target>.json lands next to the artifacts
+10router deploy --target desktop|nas --build <dir>                       # prints the plan and stops; add --yes to act
+```
+`deploy` re-hashes every artifact before touching anything and, afterwards, checks that what answers reports
+the commit / BUILD_ID that were built. Deploying replaces a desktop install or the NAS service: do it only
+when the user asks, and leave the `--yes` run to them otherwise. Spec: `docs/zh-CN/spec-10router-build-deploy.md`.
+Operating a running install — `status` / `token` / `api` / `verify`, the 401 diagnoses, how to pick a marker,
+every `--json` shape: read `zcode-plugin/skills/10router-ops/SKILL.md` first; it is the agent-facing manual and
+`tests/unit/zcode-plugin-ops-skill.test.js` keeps what it types in step with the CLI.
 
 Tests (vitest, in `tests/`, an **independent** ESM package — not wired into root `npm test`):
 ```bash

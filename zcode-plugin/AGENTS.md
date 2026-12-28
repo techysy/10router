@@ -278,6 +278,7 @@ provider 名下（与目标同名 provider 合并）。
 - [commands/sync-usage.md](./commands/sync-usage.md) — ZCode 斜杠命令定义（用量同步）
 - [commands/status.md](./commands/status.md) — ZCode 斜杠命令定义（实例状态监控）
 - [skills/zcode-usage-sync/SKILL.md](./skills/zcode-usage-sync/SKILL.md) — ZCode 技能说明
+- [skills/10router-ops/SKILL.md](./skills/10router-ops/SKILL.md) — ZCode 技能说明（运维：`10router status / token / api / verify / build / deploy`，给 agent 的操作手册；其他 agent 宿主照读即可，命令不依赖本插件）
 
 **10Router 服务端（导入侧）**
 

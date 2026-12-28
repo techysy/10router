@@ -3,8 +3,17 @@ const https = require("https");
 const crypto = require("crypto");
 const fs = require("node:fs");
 const path = require("node:path");
-const os = require("node:os");
 const { machineIdSync } = require("node-machine-id");
+// Token formula / data dir live in cliToken.js so the ops commands can use them
+// without loading this module (and its native binding); re-exported below.
+const {
+  APP_NAME,
+  CLI_TOKEN_HEADERS,
+  cliTokenHeadersFor,
+  deriveCliToken,
+  getDataDir,
+  readLocalCliToken,
+} = require("../cliToken");
 
 // Default configuration
 const DEFAULT_CONFIG = {
@@ -13,23 +22,9 @@ const DEFAULT_CONFIG = {
   protocol: "http:",
 };
 
-// The server renamed x-9r-cli-token → x-10r-cli-token and still accepts both;
-// send both so this launcher also works against a server older than the rename.
-const CLI_TOKEN_HEADERS = ["x-10r-cli-token", "x-9r-cli-token"];
-const CLI_TOKEN_SALT = "9r-cli-auth";
-const APP_NAME = "10router";
-
 function cliTokenHeaders() {
   const token = getCliToken();
   return Object.fromEntries(CLI_TOKEN_HEADERS.map((h) => [h, token]));
-}
-
-function getDataDir() {
-  if (process.env.DATA_DIR) return process.env.DATA_DIR;
-  if (process.platform === "win32") {
-    return path.join(process.env.APPDATA || path.join(os.homedir(), "AppData", "Roaming"), APP_NAME);
-  }
-  return path.join(os.homedir(), `.${APP_NAME}`);
 }
 
 const MACHINE_ID_FILE = path.join(getDataDir(), "machine-id");
@@ -66,9 +61,7 @@ function loadCliSecret() {
 
 function getCliToken() {
   if (cachedCliToken !== null) return cachedCliToken;
-  const raw = loadRawMachineId();
-  const secret = loadCliSecret();
-  cachedCliToken = raw ? crypto.createHash("sha256").update(raw + CLI_TOKEN_SALT + secret).digest("hex").substring(0, 16) : "";
+  cachedCliToken = deriveCliToken(loadRawMachineId(), loadCliSecret());
   return cachedCliToken;
 }
 
@@ -503,6 +496,11 @@ async function disableTunnel() {
 
 module.exports = {
   configure,
+  CLI_TOKEN_HEADERS,
+  getDataDir,
+  deriveCliToken,
+  readLocalCliToken,
+  cliTokenHeadersFor,
   
   // Providers
   getProviders,

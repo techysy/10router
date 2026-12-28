@@ -44,6 +44,7 @@ Architecture, engineering notes, and troubleshooting guides for the 10Router AI 
 - [Dashboard Password Recovery](/docs/zh-CN/dashboard-password-recovery.md) (zh-only) — `reset-password` file format and location for resetting dashboard credentials without reinstalling.
 - [Release Download Verification](/docs/zh-CN/verify-downloads.md) (zh-only) — verifying release assets with `SHA256SUMS-*.txt` across desktop, fnOS fpk, and server archives.
 - [Specification: `10router doctor` Command](/docs/zh-CN/spec-10router-doctor.md) (zh-only) — design and implementation of the read-only environment and dependency diagnostic command.
+- [Specification: `10router build` / `deploy`](/docs/zh-CN/spec-10router-build-deploy.md) (zh-only) — building exactly one commit in an isolated tree, and deploying it as a dry-run-by-default closed loop with commit/BUILD_ID verification.
 - [Design: Tray Ready Handshake](/docs/zh-CN/design-tray-ready-handshake.md) (zh-only) — design RFC for background detached process startup synchronization.
 - [Local Test Build & Verify](/docs/zh-CN/local-build-and-verify.md) (zh-only) — unified flow for Windows desktop and fnOS fpk verification with throwaway `X.Y.Z-test.N` versions.
 - [fnOS / NAS Hot-Replace Deploy](/docs/zh-CN/fnos-hot-replace-deploy.md) (zh-only) — hot-updating 10Router on fnOS without reinstalling fpk: unpack → atomic rename swap → lifecycle restart.
@@ -108,6 +109,7 @@ Architecture, engineering notes, and troubleshooting guides for the 10Router AI 
 - [仪表盘密码重置与找回](/docs/zh-CN/dashboard-password-recovery.md) — 忘记或锁定密码时通过数据目录 `reset-password` 文件免重装重置凭据机制。
 - [安装包与 Release 资产校验指引](/docs/zh-CN/verify-downloads.md) — 手动下载产物时的 `SHA256SUMS-*.txt` 校验标准与防御边界。
 - [`10router doctor` 诊断命令规格与实现](/docs/zh-CN/spec-10router-doctor.md) — 只读诊断命令设计与实现（解决环境与驱动遮蔽导致的暗坑）。
+- [`10router build` / `deploy` 规格与实现](/docs/zh-CN/spec-10router-build-deploy.md) — 只构建指定提交的隔离构建，与默认 dry-run、装完核对提交 / BUILD_ID 的部署。
 - [设计方案：托盘就绪握手](/docs/zh-CN/design-tray-ready-handshake.md) — 后台脱离进程启动时防谎报运行的设计方案。
 - [本地测试构建与验证](/docs/zh-CN/local-build-and-verify.md) — Windows 桌面版 / fnOS fpk 共用一条流程：构建 → 就地替换 → 验证，及不入库的 `X.Y.Z-test.N` 测试版本号。
 - [fnOS / NAS 热替换部署](/docs/zh-CN/fnos-hot-replace-deploy.md) — 无需重装 fpk 直接更新 fnOS 上的 10Router 服务端：预解包 → 原子重命名交换 → appcenter-cli 生命周期重启。

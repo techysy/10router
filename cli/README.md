@@ -158,6 +158,114 @@ to paste into an issue.
 > source checkout while an installed build is serving reports a version mismatch,
 > because those really are two different builds.
 
+## 🤖 Agents & automation
+
+Four read-only commands let a script — or an AI agent — install, upgrade and
+maintain 10Router without scraping the dashboard or minting a session. They
+only ever talk to a running server over HTTP, never start, stop or heal
+anything, and follow the same contract as `doctor`: `--json` is a versioned
+schema (`schemaVersion`) of IDs and raw facts, exit code `0` ok · `1` failed ·
+`2` usage error.
+
+```bash
+10router status [--json]         # what is installed, and which build is answering
+10router token [--json]          # the CLI token `api` / `verify` authenticate with
+10router api <METHOD> <path>     # call the dashboard API, e.g. PATCH /api/settings
+10router verify [checks…]        # assert the build you expect is the one serving
+```
+
+```bash
+# the closed loop after an install, an upgrade or a hot replace
+sha=$(git rev-parse --short HEAD)
+10router verify --expect-version 1.9.0 --expect-sha "$sha" \
+                 --marker "text-success-ink" --path dashboard/experimental
+
+# flip a switch, read the result
+10router api PATCH /api/settings --body '{"autoUpdateCheck":false}'
+10router api GET /api/settings --json | jq '.body.autoUpdateCheck'
+```
+
+`verify` checks, each optional: `health` (`/api/health` is ok), `version`
+(`--expect-version`), `commit` (`--expect-sha`, prefix match on the commit the
+build was made from — a server without build identity fails rather than passes
+silently), `page` (`/login` and `/dashboard` answer; skip with `--no-page`) and
+`marker` (`--marker <literal>` is in the served client bundle, narrowed by
+`--path`). The build identity behind these — `{ commit, dirty, builtAt, buildId }`
+— is reported by `GET /api/version` as `build`. The server caches marker answers
+per build (keyed by `BUILD_ID`) and scans at most one distinct marker per second,
+so a different `--marker` right after the first can take up to a second longer;
+the route also refuses cross-site browser requests.
+
+**Targets and credentials.** Everything defaults to `http://127.0.0.1:20128`;
+`--port <n>` or `--base-url <url>` selects another instance. On loopback the
+machine's own CLI token is derived from the data dir and sent automatically. It
+is never sent anywhere else: for the NAS or another box, pass `--token` (or set
+`TENROUTER_CLI_TOKEN`), and derive that box's token from the two files its
+server keeps:
+
+```bash
+10router token --machine-id "$(ssh nas cat /path/to/data/machine-id)" \
+               --cli-secret  "$(ssh nas cat /path/to/data/auth/cli-secret)"
+```
+
+An instance started with another `DATA_DIR` (a second port, a test, a container) keeps its own secret: prefix every command with `DATA_DIR=<dir>` and, on loopback, the CLI derives and sends that instance's token itself. Left unset, the CLI reads the default install's token and sends it to the other instance.
+
+A data dir the server has only just created has no token yet — `token` prints
+`null` — because the server writes those two files the first time it *compares*
+a token. Bootstrap it with one request that carries any token
+(`10router api GET /api/settings --port <n> --token x` answers 401), then derive
+the real one.
+
+> **Git Bash (Windows)** rewrites a leading `/api/…` into `C:/Program Files/Git/api/…`
+> before Node sees it. `10router api` repairs both that and the `//api/…` escape
+> automatically; other shells are unaffected.
+
+### Building and deploying test builds (source checkout only)
+
+The four commands above talk to a running server. These two make a build from an
+explicit commit and put it on a machine. They need the repository (`git`,
+`scripts/`, `desktop/`, `fnos-packaging/`), so they do not exist in the npm
+package. Same contract otherwise: `--json` envelope, exit `0` ok · `1` failed ·
+`2` usage error.
+
+```bash
+10router build  --target desktop|nas --ref <sha> --version X.Y.Z-test.N [--out DIR] [--json]
+10router deploy --target desktop|nas --build DIR [--yes] [--json]
+```
+
+`build` only ever builds in an isolated tree — a detached worktree for the
+desktop package, the WSL clone for the fpk — so the working tree is never
+stamped and uncommitted work never leaks into an artifact. It resolves `--ref`
+to one commit, writes `build-<target>.json` next to the artifacts (version,
+commit, BUILD_ID, sha256 of every file) and refuses to reuse a version number
+for a different commit. Artifacts go to `$TENROUTER_TEST_PACKAGE_ROOT/10router-<version>/`
+when that variable is set, else `<repo>/build-out/10router-<version>/`.
+
+`deploy` is a dry-run unless `--yes`: it prints the artifacts with their hashes,
+the target, the steps and how it rolls back, and touches nothing. When told to
+act it re-hashes every artifact first, runs the fpk gate before any upload, and
+afterwards checks that the target's `/api/version` reports the commit and
+BUILD_ID that were built (plus `--marker <literal>` in the served bundle).
+Rolled back or mismatching is exit `1`. Desktop: `--mode replace` (default;
+whole `resources\app` + `app.asar`) · `hot` (app-side build only) · `install`
+(run `Setup.exe`). NAS: `--host <ssh alias>`, `--keep-backups N`, and the
+read-only `--backups` / `--rollback server.bak-<ts>`.
+
+```bash
+out="$TENROUTER_TEST_PACKAGE_ROOT/10router-1.9.0-test.3"
+10router build  --target desktop --ref "$(git rev-parse --short HEAD)" --version 1.9.0-test.3 --out "$out"
+10router deploy --target desktop --build "$out" --marker "text-success-ink"            # the plan only
+10router deploy --target desktop --build "$out" --marker "text-success-ink" --yes      # act + closed-loop verdict
+```
+
+Deploying replaces a desktop install or the NAS service — do it only on request.
+Spec and design notes: `docs/zh-CN/spec-10router-build-deploy.md`.
+
+**Agents:** [`zcode-plugin/skills/10router-ops/SKILL.md`](../zcode-plugin/skills/10router-ops/SKILL.md)
+turns these six commands into a skill for ZCode, Claude Code or any host that reads
+`SKILL.md` — the workflows, credentials, marker rules and every `--json` shape, with
+literal samples under its `references/`.
+
 ---
 
 ## 🔄 Updating

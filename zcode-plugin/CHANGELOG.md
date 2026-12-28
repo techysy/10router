@@ -7,6 +7,20 @@
 格式参考 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/)。
 本插件尚未发布 1.0.0——0.3.0 之后直接进入 1.1.0（首次支持多数据源）。
 
+## [Unreleased]
+
+### 新增
+- **技能 `10router-ops`**（`skills/10router-ops/SKILL.md` + `references/json-contract.md`）：给 agent 的运维手册。
+  把 `10router status / token / api / verify`（npm 包与桌面版都有）和 `build / deploy`（仅源码检出）写成
+  「看 → 动 → 证」的工作流：三个版本概念怎么读、凭证规则（本机令牌不出机器、远端令牌用两个文件推导、
+  新数据目录要先发一次带令牌的请求引导）、401 的三种成因与对策、标记字面量怎么选、部署默认 dry-run
+  以及各类拒绝的含义。`references/` 是六条命令 `--json` 输出的逐条实录（正例、反例、失败形态）。
+- 守卫测试 `tests/unit/zcode-plugin-ops-skill.test.js`：技能里敲的每条命令、每个选项必须是 CLI 真实接受的，
+  `build` / `deploy` 必须写成 `--target` 形式，每段 JSON 样例可解析且 `schemaVersion` 与对应命令一致——
+  防的是「文档里的命令照着敲是用法错误」这一类漂移。
+
+- **`build` / `deploy` 的 `--json` 失败信封带稳定 `reason` 码**（如 `ref-unknown` / `version-reused` / `gate-failed` / `step-<id>-failed`，`step` / `facts` 可选），`error` 保留为人类文本；`--allow-release` 从 `build` / `deploy` 移除；Git Bash 改写的 POSIX 路径（`--clone` / `--base` / `--data-dir` / `verify --path`）自动还原或拒绝并给出路；`deploy --cleanup` 只删 linked 工作树，否则报 `cleanupRefused`。技能文档与 `references/json-contract.md` 同步。
+
 ## [1.5.1] — 2026-09-26
 
 ### 变更

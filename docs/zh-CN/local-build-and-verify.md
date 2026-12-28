@@ -47,8 +47,71 @@ npm run test-version -- --revert         # 测完回退（只在「改动全是�
 > 测试号**永远不提交**。回退后 `git status --porcelain -- package.json cli/package.json desktop/package.json fnos-packaging/manifest`
 > 必须是空的；发布了就 `git tag` 一次定型，不要移动 tag。
 
+## 1b. 用 CLI：`10router build` → `10router deploy`
+
+> 给脚本 / AI agent 的推荐路径，人也一样能用。两条命令把 §2 / §3 的「盖号 → 构建 → 替换 → 验证 → 回号」
+> 收成两步，并且**不动你的工作树**：构建只在隔离树里做，盖的号随那棵树丢弃；部署默认只打印计划。
+> 只能在源码检出里用（npm 包没有源码）。手工流程（§2 的 `test-local.ps1`、§3 与热替换手册）原样保留。
+> 行为规格与设计取舍见 [`spec-10router-build-deploy.md`](spec-10router-build-deploy.md)。
+
+```bash
+# ① 构建：只构建这一个提交（tag / 分支 / sha 都行，解析成唯一提交并断言），产物进 --out
+10router build --target nas     --ref abc1234 --version 1.9.0-test.3 [--out DIR] [--json]
+10router build --target desktop --ref abc1234 --version 1.9.0-test.3 [--out DIR] [--package full|dir|none] [--json]
+
+# ② 部署：不加 --yes 只打印计划（产物连哈希、目标、步骤、怎么回滚），什么都不碰
+10router deploy --target nas     --build DIR [--marker "<字面量>"] [--keep-backups 3] [--yes]
+10router deploy --target desktop --build DIR [--mode replace|hot|install] [--marker "<字面量>"] [--yes]
+
+# NAS 的两个管理动作
+10router deploy --target nas --backups                            # 列出 server.bak-*（只读，不需要 --yes）
+10router deploy --target nas --rollback server.bak-<ts> [--yes]   # 换回某份备份
+```
+
+| | `build --target desktop` | `build --target nas` |
+|---|---|---|
+| 在哪构建 | 可复用的 detached worktree（默认 `<仓库>/../<仓库名>-build`，`--worktree` 可改）；每次重置到该提交、清掉构建树、保留 `node_modules` | WSL 里的克隆（`scripts/fpk-local.sh --ref`），从**主工作树**按引用抓取 |
+| 依赖 | 根目录 / `cli/` / 打包时的 `desktop/` 三处，各自的 `package-lock.json` 没变就不装 | 同左 |
+| 产物 | `10Router-Win-Setup-<v>.exe`、`10Router-Win-Portable-<v>.exe`（`--package full`，默认）；`--package dir` 只出 `win-unpacked`；`--package none` 只构建应用 | 两个 fpk、`10router-<v>-server.tar.gz`、`SHA256SUMS-fpk-<v>.txt` |
+| 出构建时 | `build-desktop.json` | 闸门（`fpk-deploy-gate.mjs`）必须过；`build-nas.json` |
+| 要多久 | 首次约 10 分钟（含 `npm ci` 与 electron-builder），复用 worktree 后明显更快 | 约 8–15 分钟（装依赖时 smoke 起在 20139） |
+
+- **`--out` 默认**：设了 `TENROUTER_TEST_PACKAGE_ROOT` 就是 `<根>/10router-<版本>/`（测试包约定），否则
+  `<仓库>/build-out/10router-<版本>/`（已 ignore）。两个目标的产物可以放同一个目录，记录按目标分文件。
+- **一个版本号只对应一份产物**：同一个 `--out` 里已经有**另一个提交**的同号记录时，`build` 直接拒绝
+  （同一个提交可以重建；要换提交就换下一个号，或换 `--out`）。这是 §0 / §1 那条铁律的机器版。
+- **不在远程分支上的提交**会照常构建，但会提示一句——它只存在于这台机器。
+
+`deploy` 信的只有 `build-<target>.json`（版本、提交、BUILD_ID、每个文件的 sha256）：
+
+- 记录缺失是用法错误（退出 2，点名文件）；任何产物在构建后被改动、或 `SHA256SUMS` 对不上，
+  在**任何** ssh / PowerShell 之前就拒绝（退出 1）。
+- **桌面 `--mode`**：`replace`（默认）整份换掉 `resources\app` + `app.asar`；`hot` 只同步应用侧构建
+  （`.next-cli-build` + `public`），适合只动了 `src/**` 的提交，任何 `--package` 档都能配它；
+  `install` 静默跑 `Setup.exe`（需要 `--package full`）。进程与文件操作仍由
+  `test-local.ps1` 完成（以 `-SkipAppBuild -NoRevert` 从构建 worktree 调用）。
+- **NAS**：闸门 → ssh 预检 → 上传（md5 校验）→ 远端脚本（预解包 → BUILD_ID 核对 → 原子交换 →
+  重启 → 检查，失败自动回滚）→ 核对。`--keep-backups N` 成功后把旧备份裁到 N 份。
+- **闭环核对**：目标的 `/api/version`（NAS 经 ssh 回环取，不需要令牌）必须报出构建时的 `commit` 与
+  `BUILD_ID`；给了 `--marker` 还要在产物里找到该字面量。远端回滚、核对不上都是退出 1，并说清是哪一项。
+- 退出码：`0` 通过 · `1` 失败（含已回滚 / 不匹配）· `2` 用法错误；`--json` 是带 `schemaVersion` 的信封。
+
+最短闭环（agent 视角）：
+
+```bash
+sha=$(git rev-parse --short HEAD)
+10router build --target nas --ref "$sha" --version 1.9.0-test.3 --json | jq -r '.artifacts[].name'
+10router deploy --target nas --build <out> --marker "payload_too_short"            # 先看计划
+10router deploy --target nas --build <out> --marker "payload_too_short" --yes      # 再执行；结束时自行核对
+10router verify --base-url http://<nas>:20127 --token "$NAS_TOKEN" --expect-sha "$sha" --marker "payload_too_short"   # 站在本机再验一遍
+```
+
 ## 2. Windows 桌面版
 
+> **用 CLI**：`10router build --target desktop --ref <sha> --version X.Y.Z-test.N` →
+> `10router deploy --target desktop --build <out> --yes`（§1b）——不在工作树里盖号，部署完自动核对提交与 BUILD_ID。
+> 下面是手工流程，每一步在做什么、为什么必须那么做。
+>
 > **想省事就用一键脚本**：`cd desktop; .\test-local.ps1` —— 它把下面 2.1~2.5 整套串成一条命令：
 > 退托盘 → 盖测试号 → 构建 `cli/app` → 打包 → 替换/安装 → 启动 → 验证 → **自动回退版本号**（中途失败也会回退）。
 > 常用开关：`-Mode ui` / `-Mode hot`（详见下表）、`-Mode install`（真跑安装器）、
@@ -211,7 +274,8 @@ stat -c '%y %n' "$INST/resources/app/package.json"     # mtime 应就是刚刚
 
 ## 3. fnOS / NAS 的 fpk
 
-> **日常更新代码不需要重装 fpk**：热替换 server 产物 → 重启即可，见 `fnos-hot-replace-deploy.md`。
+> **日常更新代码不需要重装 fpk**：热替换 server 产物 → 重启即可，见 `fnos-hot-replace-deploy.md`；
+> 用 CLI 是 `10router build --target nas --ref <sha> --version …` → `10router deploy --target nas --build <out> --yes`（§1b）。
 > 本文这一节只在验证**安装器本身**时走（等价于 Windows 的 §2.5）。
 
 与 Windows 同源的目录（`fnos-packaging/`）与同一套版本号：
@@ -341,6 +405,9 @@ node scripts/browser-probe.mjs http://localhost:20128/dashboard/providers --out 
 | `desktop/main.js` | 托盘壳：单实例锁、健康预检、spawn sidecar |
 | `desktop/build.ps1` / `build.sh` | 一键打包（构建 cli/app → npm install → electron-builder），**不含**安装与验证 |
 | `desktop/test-local.ps1` | 一键**本地测试轮**：退托盘 → 盖号 → 构建 → 替换/安装/**`-Mode hot`**/**`-Mode ui`** → 启动 → 验证 → 回退（§2） |
+| `cli/src/cli/dev/` | `10router build` / `10router deploy`（§1b）：显式 ref 隔离构建、默认 dry-run 的部署、闭环核对；规格见 `spec-10router-build-deploy.md` |
+| `scripts/fpk-local.sh` | WSL 打包线；`--ref <rev> --source DIR` 只构建指定提交（§1b 的 nas 目标就是它） |
+| `scripts/nas-remote-deploy.sh` / `scripts/nas-deploy.sh` | NAS 热替换的远端逻辑与 Git Bash 入口，`10router deploy --target nas` 共用同一份远端脚本 |
 | `docs/zh-CN/test-report-*.md` | 事故复盘报告（一篇一文件），索引见 §5 |
 | `docs/zh-CN/fnos-hot-replace-deploy.md` | fnOS **热替换部署**（不重装 fpk）：预解包 → 原子交换 → appcenter-cli 重启 |
 | `.github/workflows/build-desktop-win.yml` | 正式 Windows 产物（tag `v*` 触发） |

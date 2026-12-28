@@ -18,18 +18,14 @@
 
 import { NextResponse } from "next/server";
 import { validateApiKey, getSettings } from "@/lib/localDb";
-import { getConsistentMachineId } from "@/shared/utils/machineId";
 import { verifyDashboardAuthToken } from "@/lib/auth/dashboardSession";
-import { readCliToken } from "@/lib/auth/authHeaders";
-import { safeEqual } from "@/lib/auth/safeEqual";
+import { hasValidCliToken } from "@/lib/auth/cliToken";
 import {
   normalizeExternalQuotaPayload,
   saveExternalQuotaSnapshot,
   deleteExternalQuotaSnapshot,
   isValidExternalQuotaSource,
 } from "@/lib/externalQuota";
-
-const CLI_TOKEN_SALT = "9r-cli-auth";
 
 // Same extraction order the guard uses for virtual keys (Bearer → x-api-key →
 // ?key=); the /v1-family headers are irrelevant for a dashboard-side push.
@@ -40,8 +36,7 @@ function extractVirtualKey(request) {
 }
 
 async function authorized(request) {
-  const cliToken = readCliToken(request);
-  if (cliToken && safeEqual(cliToken, await getConsistentMachineId(CLI_TOKEN_SALT))) return true;
+  if (await hasValidCliToken(request)) return true;
 
   const apiKey = extractVirtualKey(request);
   if (apiKey && (await validateApiKey(apiKey))) return true;

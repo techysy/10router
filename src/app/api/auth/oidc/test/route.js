@@ -25,10 +25,19 @@ export async function POST(request) {
     const issuerUrl = String(body.issuerUrl || settings.oidcIssuerUrl || "").trim();
     const clientId = String(body.clientId || settings.oidcClientId || "").trim();
     const scopes = String(body.scopes || settings.oidcScopes || "openid profile email").trim() || "openid profile email";
+    // The STORED client secret may only travel to the STORED issuer. The body's
+    // issuer is used as given, so falling back to the stored secret for any
+    // caller-typed issuer would post it to that issuer's token endpoint.
+    // Testing a new issuer means typing its secret too, or sending none.
+    const typedIssuer = String(body.issuerUrl || "").trim();
+    const storedIssuer = String(settings.oidcIssuerUrl || "").trim();
+    const mayUseStoredSecret = !typedIssuer || typedIssuer === storedIssuer;
     const clientSecret = String(
       Object.prototype.hasOwnProperty.call(body, "clientSecret")
         ? body.clientSecret
-        : settings.oidcClientSecret || ""
+        : mayUseStoredSecret
+          ? settings.oidcClientSecret || ""
+          : ""
     ).trim();
 
     if (!issuerUrl) {

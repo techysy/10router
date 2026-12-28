@@ -142,6 +142,97 @@ systemctl --user enable --now 10router
 > 标红是「事实」，不一定都要修：在源码目录里跑 `doctor`，而服务由已安装的构建
 > 提供，就会报版本不一致 —— 因为它们确实是两份不同的构建。
 
+## 🤖 Agent 与自动化
+
+四条只读命令，让脚本或 AI agent 不用抓取仪表盘、也不用获取登录会话，就能安装、升级和维护
+10Router。它们只通过 HTTP 与正在运行的服务端对话，不启动、不停止、不修复任何东西，
+并沿用与 `doctor` 相同的约定：`--json` 是带版本号（`schemaVersion`）的结构化输出，只含 ID
+与原始事实；退出码 `0` 通过 · `1` 失败 · `2` 用法错误。
+
+```bash
+10router status [--json]         # 装了什么、哪个构建在应答
+10router token [--json]          # api / verify 使用的 CLI 令牌
+10router api <METHOD> <path>     # 调用仪表盘 API，如 PATCH /api/settings
+10router verify [检查项…]        # 断言正在服务的就是你期望的那个构建
+```
+
+```bash
+# 安装、升级或热替换之后的闭环验证
+sha=$(git rev-parse --short HEAD)
+10router verify --expect-version 1.9.0 --expect-sha "$sha" \
+                 --marker "text-success-ink" --path dashboard/experimental
+
+# 改一个开关，再读回来
+10router api PATCH /api/settings --body '{"autoUpdateCheck":false}'
+10router api GET /api/settings --json | jq '.body.autoUpdateCheck'
+```
+
+`verify` 的检查项都是可选的：`health`（`/api/health` 正常）、`version`（`--expect-version`）、
+`commit`（`--expect-sha`，与构建所用提交做前缀匹配；没有构建身份的旧服务端会判失败，而不是
+悄悄通过）、`page`（`/login` 与 `/dashboard` 能应答；用 `--no-page` 跳过）和 `marker`
+（`--marker <字面量>` 存在于正在下发的客户端包里，可用 `--path` 缩小范围）。这些背后的构建身份
+—— `{ commit, dirty, builtAt, buildId }` —— 由 `GET /api/version` 的 `build` 字段给出。服务端按构建
+缓存 marker 的结果（以 `BUILD_ID` 为键），不同的标记每秒最多扫描一个，所以紧接着换一个
+`--marker` 可能要多等一秒；该路由拒绝跨站的浏览器请求。
+
+**目标与凭证。** 默认指向 `http://127.0.0.1:20128`；`--port <n>` 或 `--base-url <url>`
+可以选择别的实例。对 loopback 目标，会自动从数据目录推导本机的 CLI 令牌并带上；这个令牌绝不发往
+其他任何主机：操作 NAS 或别的机器时请传 `--token`（或设置 `TENROUTER_CLI_TOKEN`），
+那台机器的令牌用它服务端数据目录里的两个文件推导：
+
+```bash
+10router token --machine-id "$(ssh nas cat /path/to/data/machine-id)" \
+               --cli-secret  "$(ssh nas cat /path/to/data/auth/cli-secret)"
+```
+
+用另一个 `DATA_DIR` 启动的实例（第二个端口、测试、容器）有自己的密钥：每条命令都带上 `DATA_DIR=<dir>`，对 loopback 目标 CLI 会自己推导并带上该实例的令牌。不带的话，CLI 读到的是默认安装的令牌，并把它发给另一个实例。
+
+服务端刚创建的数据目录还没有令牌——`token` 会输出 `null`——因为那两个文件是服务端第一次
+**比对**令牌时才写的。先发一个随便带个令牌的请求引导它（`10router api GET /api/settings --port <n> --token x`
+会得到 401），再推导真正的令牌。
+
+> **Windows 上的 Git Bash** 会在 Node 看到参数之前，把开头的 `/api/…` 改写成
+> `C:/Program Files/Git/api/…`。`10router api` 会自动修复这种形式以及 `//api/…`
+> 这种转义写法；其他 shell 不受影响。
+
+### 构建与部署测试包（仅限源码检出）
+
+上面四条命令只与正在运行的服务端对话；这两条则从一个明确的提交做出构建、装到机器上。
+它们需要仓库本身（`git`、`scripts/`、`desktop/`、`fnos-packaging/`），所以 npm 包里没有。
+其余约定相同：`--json` 信封，退出码 `0` 通过 · `1` 失败 · `2` 用法错误。
+
+```bash
+10router build  --target desktop|nas --ref <sha> --version X.Y.Z-test.N [--out DIR] [--json]
+10router deploy --target desktop|nas --build DIR [--yes] [--json]
+```
+
+`build` 只在隔离树里构建——桌面包用 detached worktree，fpk 用 WSL 克隆——工作树永远不会被盖号，
+未提交的改动也进不了产物。它把 `--ref` 解析成唯一提交，在产物旁写下 `build-<target>.json`
+（版本、提交、BUILD_ID、每个文件的 sha256），并拒绝把同一个版本号用在另一个提交上。
+产物默认进 `$TENROUTER_TEST_PACKAGE_ROOT/10router-<版本>/`（设了该变量时），否则
+`<仓库>/build-out/10router-<版本>/`。
+
+`deploy` 不加 `--yes` 只是 dry-run：打印产物及哈希、目标、步骤与回滚方式，什么都不碰。
+加了 `--yes` 才行动：先重新校验每个产物的哈希，上传前跑 fpk 闸门，装完再核对目标的
+`/api/version` 是否报出构建时的提交与 BUILD_ID（给了 `--marker <字面量>` 还要查产物里有没有它）。
+远端回滚或核对不上都退出 `1`。桌面：`--mode replace`（默认，整份换 `resources\app` + `app.asar`）·
+`hot`（只同步应用侧构建）· `install`（跑 `Setup.exe`）。NAS：`--host <ssh 别名>`、`--keep-backups N`，
+以及只读的 `--backups` / `--rollback server.bak-<ts>`。
+
+```bash
+out="$TENROUTER_TEST_PACKAGE_ROOT/10router-1.9.0-test.3"
+10router build  --target desktop --ref "$(git rev-parse --short HEAD)" --version 1.9.0-test.3 --out "$out"
+10router deploy --target desktop --build "$out" --marker "text-success-ink"            # 只看计划
+10router deploy --target desktop --build "$out" --marker "text-success-ink" --yes      # 执行并给出闭环核对结论
+```
+
+部署会替换桌面安装或 NAS 上的服务——只在被要求时做。规格与设计记录：
+`docs/zh-CN/spec-10router-build-deploy.md`。
+
+**给 agent：** [`zcode-plugin/skills/10router-ops/SKILL.md`](../zcode-plugin/skills/10router-ops/SKILL.md)
+把这六条命令写成了技能，ZCode、Claude Code 或任何认 `SKILL.md` 的宿主都能直接加载——
+工作流、凭证、标记规则和每一种 `--json` 形态，`references/` 下有逐条实录的样例。
+
 ---
 
 ## 🔄 更新

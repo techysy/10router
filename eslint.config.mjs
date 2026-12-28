@@ -10,6 +10,13 @@ const eslintConfig = defineConfig([
     "out/**",
     "build/**",
     "next-env.d.ts",
+    // Generated output in a developer checkout — never source: the packed
+    // standalone CLI (cli/app), Next's alternate dist dirs, electron-builder's
+    // output and the CLI build/deploy artifacts.
+    ".next-*/**",
+    "cli/app/**",
+    "desktop/dist*/**",
+    "build-out/**",
   ]),
 ]);
 

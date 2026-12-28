@@ -13,12 +13,12 @@ import os from "node:os";
 import path from "node:path";
 
 const require = createRequire(import.meta.url);
-let pruneStaleRouteCache;
+let pruneStaleRouteCache, resolveBuildDistDir;
 
 beforeAll(() => {
   // Requiring custom-server.js patches http.createServer (existing tests rely
   // on that) and runs the guard once against the repo root — harmless.
-  ({ pruneStaleRouteCache } = require("../../custom-server.js"));
+  ({ pruneStaleRouteCache, resolveBuildDistDir } = require("../../custom-server.js"));
 });
 
 function makeTree(buildId, { marker = undefined, cache = true, distDir = ".next-cli-build" } = {}) {
@@ -76,5 +76,30 @@ describe("pruneStaleRouteCache", () => {
     pruneStaleRouteCache(root);
     expect(fs.existsSync(path.join(root, ".next", "server", "route-cache"))).toBe(false);
     expect(fs.readFileSync(markerPath(root, ".next"), "utf8").trim()).toBe("build-B");
+  });
+});
+
+// custom-server.js publishes the dist directory it booted with in
+// TENROUTER_BUILD_DIST_DIR; /api/version (BUILD_ID) and /api/build/marker (the
+// asset scan) both read it. Same candidate order as the cache prune, so the two
+// can never disagree about which build is running.
+describe("resolveBuildDistDir", () => {
+  it("prefers .next-cli-build (npm / desktop layout)", () => {
+    const root = makeTree("build-B");
+    fs.mkdirSync(path.join(root, ".next", "server"), { recursive: true });
+    fs.writeFileSync(path.join(root, ".next", "BUILD_ID"), "other\n");
+    expect(resolveBuildDistDir(root)).toBe(path.join(root, ".next-cli-build"));
+  });
+
+  it("falls back to .next (plain standalone layout)", () => {
+    const root = makeTree("build-B", { distDir: ".next" });
+    expect(resolveBuildDistDir(root)).toBe(path.join(root, ".next"));
+  });
+
+  it("skips a candidate whose BUILD_ID is empty, and returns null without any", () => {
+    const root = makeTree("build-B");
+    fs.writeFileSync(path.join(root, ".next-cli-build", "BUILD_ID"), "  \n");
+    expect(resolveBuildDistDir(root)).toBeNull();
+    expect(resolveBuildDistDir(fs.mkdtempSync(path.join(os.tmpdir(), "route-cache-")))).toBeNull();
   });
 });

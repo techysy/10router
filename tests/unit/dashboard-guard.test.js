@@ -270,6 +270,36 @@ describe("dashboard guard local-only access", () => {
     expect(response.status).toBe(403);
   });
 
+  // `10router verify --marker` reads the build marker. It discloses nothing
+  // the public static assets do not, so loopback needs no credential — which is
+  // what makes it work for an instance whose data dir is not the one the CLI
+  // derives its token from — but a LAN peer still does.
+  it("lets loopback read the build marker without a token", async () => {
+    const response = await proxy(localRequest("/api/build/marker", {
+      host: "localhost:20128",
+      origin: "http://localhost:20128",
+    }));
+
+    expect(response).toBe(mocks.nextResponse);
+  });
+
+  it("rejects the build marker from a non-loopback host without CLI token", async () => {
+    const response = await proxy(request("/api/build/marker", {
+      host: "router.example.com",
+    }));
+
+    expect(response.status).toBe(401);
+  });
+
+  it("accepts a valid CLI token for the build marker from anywhere", async () => {
+    const response = await proxy(request("/api/build/marker", {
+      host: "router.example.com",
+      "x-10r-cli-token": "cli-token",
+    }));
+
+    expect(response).toBe(mocks.nextResponse);
+  });
+
   it("rejects local-only route when Origin is non-loopback (CSRF block)", async () => {
     mocks.getSettings.mockResolvedValue({ requireLogin: false });
 
