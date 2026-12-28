@@ -1,4 +1,4 @@
-// OPT-001 v2 验收用例（OPT-RE10～OPT-RE14）：按 docs/验收清单.md §8 逐条验证。
+// OPT-001 v2 验收用例（OPT-RE10～OPT-RE14）：按 v2 验收条目逐条验证。
 // 断言写的是 v2 要求的行为；失败即表示实现与该条验收口径不一致。
 import fs from "node:fs";
 import os from "node:os";

@@ -1,4 +1,4 @@
-// OPT-001 v2 独立边角验收：只依据 requirements-v2.md 与 docs/验收清单.md §8 的条文设计断言。
+// OPT-001 v2 独立边角验收：按 v2 验收条目设计断言，补齐主验收用例没覆盖的边界。
 // 本文件刻意不复用 optimizer-acceptance-v2.test.js 的用例，专门覆盖上一批 25 条没有覆盖的边界。
 import fs from "node:fs";
 import os from "node:os";

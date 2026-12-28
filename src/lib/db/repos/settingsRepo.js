@@ -14,7 +14,7 @@ const DEFAULT_HEADROOM_URL = process.env.HEADROOM_URL || "http://localhost:8787"
 // 变成静默快速失败。彻底消除这个分叉需要一次 open-sse 白名单内改动。
 export const ALL_COOLING_FALLBACK_DEFAULT = true;
 
-// 自动优化器的安全默认配置；具体含义见 docs/plans/OPT-001-auto-optimizer/configs.md。
+// 自动优化器的安全默认配置（默认关闭，需用户显式开启）。
 export const DEFAULT_AUTO_OPTIMIZER = {
   enabled: false,
   routerModel: "",
