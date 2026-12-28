@@ -19,6 +19,8 @@
   `build` / `deploy` 必须写成 `--target` 形式，每段 JSON 样例可解析且 `schemaVersion` 与对应命令一致——
   防的是「文档里的命令照着敲是用法错误」这一类漂移。
 
+- **`build` / `deploy` 的 `--json` 失败信封带稳定 `reason` 码**（如 `ref-unknown` / `version-reused` / `gate-failed` / `step-<id>-failed`，`step` / `facts` 可选），`error` 保留为人类文本；`--allow-release` 从 `build` / `deploy` 移除；Git Bash 改写的 POSIX 路径（`--clone` / `--base` / `--data-dir` / `verify --path`）自动还原或拒绝并给出路；`deploy --cleanup` 只删 linked 工作树，否则报 `cleanupRefused`。技能文档与 `references/json-contract.md` 同步。
+
 ## [1.5.1] — 2026-09-26
 
 ### 变更

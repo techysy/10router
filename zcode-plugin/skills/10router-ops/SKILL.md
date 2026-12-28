@@ -145,7 +145,7 @@ out=<repo>/build-out/10router-1.9.0-test.4            # --out; see below for the
 ```
 
 - `--target` is a flag. `10router deploy nas …` is a usage error.
-- `--version` must be `X.Y.Z-test.N` (a release number needs `--allow-release`). One number is one payload: another commit under the same number into the same `--out` is refused — bump `N`. Desktop and NAS builds of one version may share an `--out`.
+- `--version` must be `X.Y.Z-test.N`; `--allow-release` does not exist on `build` or `deploy` (passing it is a usage error). One number is one payload: another commit under the same number into the same `--out` is refused — bump `N`. Desktop and NAS builds of one version may share an `--out`.
 - Without `--out`, artifacts land in `$TENROUTER_TEST_PACKAGE_ROOT/10router-<version>/` when that variable is set, else `<repo>/build-out/10router-<version>/`.
 - `build` only builds in an isolated tree (desktop: a detached worktree at `<repo>/../<repo-name>-build`; NAS: the WSL clone). Your working tree is never stamped and uncommitted work never leaks into the artifact. Expect several minutes per target, with progress on stderr — run it with a long timeout or in the background.
 - `build --json` prints the manifest `deploy` trusts (`build-<target>.json`, beside the artifacts): `version`, `commit`, `buildId`, and `artifacts[]` with `sha256`.
@@ -205,6 +205,9 @@ Every failure carries a machine-readable reason; read it before acting.
 - `status`: `launcher`, `disk` and `server` disagree → a stale or half-applied state; `doctor` says which. Do not restart anything to "fix" it unasked.
 - `verify` `no-build-info` / `unsupported` → the server is older than build identity; assert what it can report.
 - `verify` `not-found` → the literal is absent from the served bundle: a wrong marker, or the old build is still answering. `scanned` should be greater than 0.
-- `deploy` exit `1` → look for the `refused` / `gate` / `rolledBack` / `checks` key in the JSON; each is a different next step.
+- `deploy` exit `1` → look for the `refused` / `gate` / `rolledBack` / `checks` key in the JSON; each is a different next step. A thrown failure (exit `1`, `ok: false`, top-level `reason`) carries `reason` — a stable English ID — optional `step` / `facts`, and `error` (human text, machine's language). Branch on `reason`, never on `error`.
+- `build` / `deploy` `--json` top-level `reason` values: `ref-unknown`, `version-reused`, `worktree-unsafe`, `head-mismatch`, `tree-dirty`, `git-failed`, `windows-only`, `no-npm`, `no-engine`, `toolchain-missing`, `artifacts-incomplete`, `gate-failed`, `step-<id>-failed` (with `step`), `need-package`, `no-worktree`, `staged-tree-bad`, `not-nas-build`, `sums-bad`, `ssh-refused`, `md5-mismatch`, `failed`.
+- On Git Bash a leading-slash path (`--base`, `--data-dir`, `--clone`, `verify --path`) is rewritten by the shell before Node sees it. The CLI repairs what it can (stderr names the original) and refuses the rest with a fix (`MSYS_NO_PATHCONV=1`, or a doubled leading `//`).
+- `deploy --cleanup` removes the build worktree only when it is a linked, non-main worktree of the checkout; otherwise the JSON carries `cleanupRefused: { worktree, reason }` and nothing is deleted.
 
 Design rationale — why dry-run is the default, why `replace` — is in `docs/zh-CN/spec-10router-build-deploy.md` in the repository.

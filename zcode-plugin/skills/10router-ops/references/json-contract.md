@@ -331,11 +331,16 @@ A ref that does not exist stops before any worktree or clone is touched, exit `1
   "schemaVersion": 1,
   "ok": false,
   "target": "nas",
+  "reason": "ref-unknown",
   "error": "--ref no-such-ref-xyz does not name a commit in F:\\src\\10router"
 }
 ```
 
-Same shape for every other failure (a reused version number, a failed compile, the gate refusing). Usage problems are exit `2` on stderr, e.g. `--version must look like X.Y.Z-test.N (a release number needs --allow-release)`.
+Every thrown failure has this shape: `schemaVersion`, `ok: false`, `target`, a stable English `reason`, optional `step` / `facts`, and `error` (human text in the machine's language). `reason` values: `ref-unknown`, `version-reused`, `worktree-unsafe`, `head-mismatch`, `tree-dirty`, `git-failed`, `windows-only`, `no-npm`, `no-engine`, `toolchain-missing`, `artifacts-incomplete`, `gate-failed`, `step-<id>-failed` (with `step`), `need-package`, `no-worktree`, `staged-tree-bad`, `not-nas-build`, `sums-bad`, `ssh-refused`, `md5-mismatch`, or `failed`. Branch on `reason`; match on `error` only for display.
+
+`--allow-release` does not exist on `build` or `deploy` — passing it is a usage error. Usage problems are exit `2` on stderr, e.g. `--version must look like X.Y.Z-test.N`.
+
+On Git Bash a leading-slash path (`--clone`, `--base`, `--data-dir`, `verify --path`) is rewritten before Node sees it; the CLI repairs it when the shell identifies the MSYS root (and notes the original on stderr, never in the JSON) and otherwise refuses it with a usage error that names the fix (`MSYS_NO_PATHCONV=1`, or a doubled leading `//`).
 
 ---
 
@@ -480,9 +485,12 @@ A desktop tree rebuilt since the record, exit `1`:
   "schemaVersion": 1,
   "ok": false,
   "target": "desktop",
+  "reason": "staged-tree-bad",
   "error": "C:\\Users\\<you>\\AppData\\Local\\Temp\\10router-eb-out-1.9.0-test.3\\win-unpacked\\resources\\app was rebuilt since the build record (BUILD_ID or version moved on) — rebuild, or use --mode install"
 }
 ```
+
+`deploy … --json` failures from a thrown error look like the `build` failure above: `reason` (e.g. `staged-tree-bad`, `need-package`, `no-worktree`, `not-nas-build`, `sums-bad`, `ssh-refused`, `md5-mismatch`, `step-upload-failed`, `step-remote-failed`, `step-ps1-failed`), optional `step`, and `error`. `--cleanup` that refuses to delete a non-disposable worktree keeps exit `0` when the deploy itself was green and adds `cleanupRefused: { worktree, reason }` (with no `cleanedUp`).
 
 `--rollback` without `--yes` is the plan only — no ssh:
 
