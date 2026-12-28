@@ -672,7 +672,7 @@ const QuotaConnectionCard = memo(function QuotaConnectionCard({
             </span>
             <p className="mt-1.5 text-xs text-text-muted">{error}</p>
           </div>
-        ) : quota?.message ? (
+        ) : quota?.message && visibleQuotas.length === 0 ? (
           <div className="text-center py-5">
             <p className="text-xs text-text-muted">{quota.message}</p>
           </div>
@@ -724,6 +724,11 @@ const QuotaConnectionCard = memo(function QuotaConnectionCard({
               />
             )}
           </>
+        )}
+        {quota?.message && visibleQuotas.length > 0 && (
+          <p className="px-1 pb-1 text-[11px] leading-relaxed text-text-muted">
+            {quota.message}
+          </p>
         )}
         {hiddenQuotaRows.length > 0 && (
           // Hidden rows are left out of the card's totals too, so they

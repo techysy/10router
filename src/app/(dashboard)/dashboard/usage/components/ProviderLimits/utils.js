@@ -1012,6 +1012,11 @@ export function parseQuotaData(provider, data) {
               used: quota.used || 0,
               total: quota.total || 0,
               resetAt: quota.resetAt || null,
+              // 透传 remaining，避免消费方（quotaTotals / quotaRemaining 等）
+              // 在 total / used 口径不一致时被迫 fallback 出错误结果——
+              // xiaohuanxiong 的 remaining=可用积分，丢了它就走 total_chargeable_points - used
+              // 等于再算一遍，但其他 provider 可能只有 remaining 字段没有 total/used。
+              ...(quota.remaining !== undefined ? { remaining: Number(quota.remaining) } : {}),
               // Carry the presentation flags through too — QuotaProgressBar /
               // QuotaTable / isConnectionDepleted all consume `unlimited` /
               // `recurring` / `percentScale` (a quota-less unlimited window must
