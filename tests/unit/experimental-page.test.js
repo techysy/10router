@@ -210,7 +210,7 @@ describe("settings reorganisation", () => {
     // ROWS, so it must NOT drag the summary onto a row-based number — that would
     // make the count mean something else for no reason.
     expect(src).toMatch(
-      /const viewFilterActive = renderConnections\.length !== sortedConnections\.length;/,
+      /const viewFilterActive = (!clientPaginationActive && )?renderConnections\.length !== sortedConnections\.length;/,
     );
     expect(src).not.toMatch(/const viewFilterActive =[\s\S]{0,200}hideDepleted/);
     // The count alone carries the correction. A banner explaining "this number

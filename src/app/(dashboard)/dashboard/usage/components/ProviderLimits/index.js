@@ -39,6 +39,7 @@ import {
   getConnectionsEmptyMessage,
   getConnectionsPaginationSummary,
   getVisiblePageSummary,
+  getClientPagination,
   getSafePagination,
   getSafeTotals,
   shouldResetPage,
@@ -850,6 +851,13 @@ export default function ProviderLimits() {
 
   const updatePreference = useCallback((key, value, setter) => {
     setter(value);
+    if (
+      key === "quotaShowExternalCards" ||
+      key === "quotaHideNoQuota" ||
+      key === "quotaHideZeroBalance"
+    ) {
+      setPage(1);
+    }
     if (typeof window !== "undefined") {
       window.localStorage.setItem(key, value ? "1" : "0");
     }
@@ -875,6 +883,21 @@ export default function ProviderLimits() {
   }, []);
   const [page, setPage] = useState(1);
   const [pageSize, setPageSize] = useState(CONNECTIONS_PAGE_SIZE);
+  // Quota-dependent view filters (hideNoQuota / hideZeroBalance) can only be
+  // evaluated after reading each connection's quotas on the client. Fetching
+  // the full server-filtered pool and slicing AFTER those filters prevents
+  // under-filled pages and keeps total / totalPages / current page consistent.
+  // When only showExternalCards is off, the server handles it via
+  // excludeExternal=1 so server-side paging stays exact.
+  const clientPaginationActive = hideNoQuota || hideZeroBalance;
+  const excludeExternal = !showExternalCards;
+  const requestPage = clientPaginationActive ? 1 : page;
+  const requestPageSize = clientPaginationActive ? ACCOUNT_PAGE_SIZE_MAX : pageSize;
+  const clientPaginationActiveRef = useRef(clientPaginationActive);
+  useEffect(() => {
+    clientPaginationActiveRef.current = clientPaginationActive;
+  }, [clientPaginationActive]);
+  const pagedConnectionsRef = useRef([]);
   const [customPageSizeInput, setCustomPageSizeInput] = useState(
     String(CONNECTIONS_PAGE_SIZE),
   );
@@ -904,10 +927,12 @@ export default function ProviderLimits() {
       // used to let the SLOWER old response land last and paint page 1's rows
       // under page 2's pagination (and cache them under the old key).
       const seq = (connectionsSeqRef.current += 1);
+      const effectivePage = clientPaginationActive ? 1 : targetPage;
+      const effectivePageSize = clientPaginationActive ? ACCOUNT_PAGE_SIZE_MAX : pageSize;
       try {
         const params = new URLSearchParams({
-          page: String(targetPage),
-          pageSize: String(pageSize),
+          page: String(effectivePage),
+          pageSize: String(effectivePageSize),
           accountStatus: accountFilter,
           // "Resets first" is a server-side sort (earliestPackageExpiry across
           // pages); the client-side sortVisibleConnections pass below only
@@ -919,6 +944,9 @@ export default function ProviderLimits() {
         if (providerFilter !== "all") {
           params.set("provider", providerFilter);
         }
+        if (excludeExternal) {
+          params.set("excludeExternal", "1");
+        }
 
         const response = await fetch(
           `/api/providers/client?${params.toString()}`,
@@ -927,15 +955,36 @@ export default function ProviderLimits() {
 
         const data = await response.json();
         if (seq !== connectionsSeqRef.current) return null; // superseded — keep the newer page
-        const connectionList = data.connections || [];
-        const nextPagination = getSafePagination(data.pagination, pageSize);
+        let connectionList = data.connections || [];
+        // Safety net for installs with > ACCOUNT_PAGE_SIZE_MAX (500) connections
+        // when client-side view filters need the full pool before slicing.
+        if (clientPaginationActive && data.pagination?.totalPages > 1) {
+          const extraPages = [];
+          for (let p = 2; p <= data.pagination.totalPages; p += 1) {
+            const nextParams = new URLSearchParams(params);
+            nextParams.set("page", String(p));
+            extraPages.push(
+              fetch(`/api/providers/client?${nextParams.toString()}`).then((r) => (r.ok ? r.json() : null)),
+            );
+          }
+          const rest = await Promise.all(extraPages);
+          if (seq !== connectionsSeqRef.current) return null;
+          for (const extra of rest) {
+            if (Array.isArray(extra?.connections)) {
+              connectionList = connectionList.concat(extra.connections);
+            }
+          }
+        }
+        const nextPagination = getSafePagination(data.pagination, effectivePageSize);
         const nextTotals = getSafeTotals(data.totals, connectionList.length);
 
         setConnections(connectionList);
         setProviderOptions(getProviderOptions(data.providerOptions));
         setPagination(nextPagination);
         setTotals(nextTotals);
-        setPage(getPaginationPageValue(data.pagination, targetPage));
+        if (!clientPaginationActive) {
+          setPage(getPaginationPageValue(data.pagination, targetPage));
+        }
         // External-pushed cards arrive with their numbers INLINE (rows built
         // from /api/external-quota snapshots). Seed them straight into
         // quotaData — an `ext:` id has no providers-table row, so the normal
@@ -952,7 +1001,15 @@ export default function ProviderLimits() {
           writeQuotaEntries(externalSeeds.map((c) => [c.id, c.quota]));
         }
         writeConnectionsCache(
-          connectionsCacheKey({ page: targetPage, pageSize, accountFilter, providerFilter, expiringFirst }),
+          connectionsCacheKey({
+            page: effectivePage,
+            pageSize: effectivePageSize,
+            accountFilter,
+            providerFilter,
+            expiringFirst,
+            excludeExternal,
+            fullList: clientPaginationActive,
+          }),
           {
             connections: connectionList,
             pagination: nextPagination,
@@ -971,7 +1028,7 @@ export default function ProviderLimits() {
         return null;
       }
     },
-    [accountFilter, expiringFirst, page, pageSize, providerFilter],
+    [accountFilter, clientPaginationActive, excludeExternal, expiringFirst, page, pageSize, providerFilter],
   );
 
   // Quota landings are batched: one setState + one localStorage write per
@@ -1458,8 +1515,12 @@ export default function ProviderLimits() {
       );
 
       // Auto-refresh only touches cards on screen; the rest refresh when
-      // scrolled to. The toolbar's "refresh all" (force) does every card.
-      await scheduleQuotaFetches(visibleConnections.filter(shouldFetch), { lazy: !force });
+      // scrolled to. The toolbar's "refresh all" (force) refreshes the cards
+      // on the active page when client-side pagination holds the full pool.
+      const refreshTargets = force && clientPaginationActiveRef.current && pagedConnectionsRef.current.length > 0
+        ? pagedConnectionsRef.current.filter(shouldFetch)
+        : visibleConnections.filter(shouldFetch);
+      await scheduleQuotaFetches(refreshTargets, { lazy: !force });
 
       setLastUpdated(new Date());
     } catch (error) {
@@ -1479,7 +1540,15 @@ export default function ProviderLimits() {
     // 1) Paint the last-known page + quotas from the browser cache at once.
     //    (Read in an effect, not a state initializer, so SSR markup matches.)
     const cached = readConnectionsCache(
-      connectionsCacheKey({ page, pageSize, accountFilter, providerFilter, expiringFirst }),
+      connectionsCacheKey({
+        page: requestPage,
+        pageSize: requestPageSize,
+        accountFilter,
+        providerFilter,
+        expiringFirst,
+        excludeExternal,
+        fullList: clientPaginationActive,
+      }),
     );
     if (cached) {
       setConnections(cached.connections);
@@ -1495,7 +1564,7 @@ export default function ProviderLimits() {
     // 2) Revalidate behind it: the real list, then only the quotas that are
     //    stale — visible cards first, the rest as they scroll into view.
     const initializeData = async () => {
-      const visibleConnections = await fetchConnections(page);
+      const visibleConnections = await fetchConnections(requestPage);
       if (cancelled) return;
       setConnectionsLoading(false);
       if (!visibleConnections) return; // fetch failed — the painted page stands
@@ -1529,7 +1598,8 @@ export default function ProviderLimits() {
     };
     // expiringFirst 在 fetchConnections 的依赖里（sort 参数随它变），这里补上
     // 是为了切换沙漏开关时按新排序重新拉页，而不是沿用旧序的缓存页。
-  }, [fetchConnections, scheduleQuotaFetches, page, pageSize, accountFilter, providerFilter, expiringFirst]);
+    // 启用客户端分页时 requestPage/requestPageSize 固定为 1/MAX，翻页不重拉。
+  }, [fetchConnections, scheduleQuotaFetches, requestPage, requestPageSize, accountFilter, providerFilter, expiringFirst, excludeExternal, clientPaginationActive]);
 
   useEffect(() => {
     if (typeof window === "undefined") return;
@@ -1923,6 +1993,26 @@ export default function ProviderLimits() {
     return list;
   }, [sortedConnections, showExternalCards, hideNoQuota, hideZeroBalance, loading, errors, quotaData]);
 
+  const displayPagination = useMemo(
+    () => (clientPaginationActive ? getClientPagination(renderConnections.length, page, pageSize) : pagination),
+    [clientPaginationActive, renderConnections.length, page, pageSize, pagination],
+  );
+  const pagedConnections = useMemo(
+    () => (clientPaginationActive
+      ? renderConnections.slice(displayPagination.startIndex, displayPagination.endIndex)
+      : renderConnections),
+    [clientPaginationActive, renderConnections, displayPagination.startIndex, displayPagination.endIndex],
+  );
+  useEffect(() => {
+    pagedConnectionsRef.current = pagedConnections;
+  }, [pagedConnections]);
+  useEffect(() => {
+    if (!clientPaginationActive) return;
+    if (page > displayPagination.totalPages) {
+      setPage(displayPagination.totalPages);
+    }
+  }, [clientPaginationActive, page, displayPagination.totalPages]);
+
   const bulkTogglingRef = useRef(false);
   const bulkSetActive = useCallback(
     async (targetIds, isActive) => {
@@ -2018,7 +2108,7 @@ export default function ProviderLimits() {
   const selectedProviderLabel =
     providerFilter === "all" ? "All providers" : providerFilter;
   const hasEligibleConnections = totals.eligibleConnections > 0;
-  const hasVisibleConnections = renderConnections.length > 0;
+  const hasVisibleConnections = pagedConnections.length > 0;
   const emptyState = getConnectionsEmptyMessage(
     totals,
     providerFilter,
@@ -2029,16 +2119,12 @@ export default function ProviderLimits() {
       .replace("{start}", String(start))
       .replace("{end}", String(end))
       .replace("{total}", String(total));
-  const connectionsPageSummary = getConnectionsPaginationSummary(pagination, showingRange);
-  // "Hide no-quota" removes whole cards from this page, and the backend summary
-  // ("Showing 1-10 of 46") counts the server's page — it cannot see the filter.
-  // Report what is actually rendered instead, so the mismatch reads as "a filter
-  // is on" rather than as broken controls.
-  //
-  // "Only with balance" deliberately does NOT feed this: it hides quota ROWS
-  // inside the cards and leaves the card count alone, so switching to a
-  // row-based number here would only make the summary mean something else.
-  const viewFilterActive = renderConnections.length !== sortedConnections.length;
+  const connectionsPageSummary = getConnectionsPaginationSummary(displayPagination, showingRange);
+  // When clientPaginationActive is true, displayPagination is already computed
+  // from the filtered renderConnections array, so summary and Page X / Y match.
+  // Keep visiblePageSummary as a safety fallback if a transient mismatch occurs
+  // before a server-side excludeExternal refetch lands.
+  const viewFilterActive = !clientPaginationActive && renderConnections.length !== sortedConnections.length;
   const visiblePageSummary = getVisiblePageSummary(renderConnections.length, pageSize, showingRange);
   const isCustomPageSize = !ACCOUNT_PAGE_SIZE_OPTIONS.includes(pageSize);
 
@@ -2099,7 +2185,7 @@ export default function ProviderLimits() {
         onChangeRefreshInterval={handleChangeRefreshInterval}
         refreshingAll={refreshingAll}
         onRefreshAll={handleRefreshAllClick}
-        accountCount={pagination.total}
+        accountCount={displayPagination.total}
         onOpenPreferences={handleOpenPreferences}
       />
 
@@ -2120,7 +2206,7 @@ export default function ProviderLimits() {
 
       {!emptyStateNode && (
       <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
-        {renderConnections.map((conn) => (
+        {pagedConnections.map((conn) => (
           <QuotaConnectionCard
             key={conn.id}
             conn={conn}
@@ -2218,8 +2304,8 @@ export default function ProviderLimits() {
               />
               <span className="text-xs text-text-muted">
                 {translate("Page {page} / {total}")
-                  .replace("{page}", String(pagination.page))
-                  .replace("{total}", String(pagination.totalPages))}
+                  .replace("{page}", String(displayPagination.page))
+                  .replace("{total}", String(displayPagination.totalPages))}
               </span>
             </div>
             <div className="flex items-center gap-1.5">
@@ -2227,7 +2313,7 @@ export default function ProviderLimits() {
                 type="button"
                 onClick={() => setPage(1)}
                 disabled={
-                  pagination.page <= 1 || connectionsLoading || refreshingAll
+                  displayPagination.page <= 1 || connectionsLoading || refreshingAll
                 }
                 className="flex h-8 items-center rounded-lg border border-black/10 px-3 text-xs text-text transition-colors hover:bg-black/5 disabled:cursor-not-allowed disabled:opacity-40 dark:border-white/10 dark:hover:bg-white/5"
               >
@@ -2236,10 +2322,12 @@ export default function ProviderLimits() {
               <button
                 type="button"
                 onClick={() =>
-                  setPage((currentPage) => Math.max(1, currentPage - 1))
+                  setPage((currentPage) =>
+                    Math.max(1, Math.min(currentPage, displayPagination.totalPages) - 1),
+                  )
                 }
                 disabled={
-                  pagination.page <= 1 || connectionsLoading || refreshingAll
+                  displayPagination.page <= 1 || connectionsLoading || refreshingAll
                 }
                 className="flex h-8 w-8 items-center justify-center rounded-lg border border-black/10 text-text transition-colors hover:bg-black/5 disabled:cursor-not-allowed disabled:opacity-40 dark:border-white/10 dark:hover:bg-white/5"
                 aria-label="Previous accounts page"
@@ -2252,11 +2340,11 @@ export default function ProviderLimits() {
                 type="button"
                 onClick={() =>
                   setPage((currentPage) =>
-                    Math.min(pagination.totalPages, currentPage + 1),
+                    Math.min(displayPagination.totalPages, currentPage + 1),
                   )
                 }
                 disabled={
-                  pagination.page >= pagination.totalPages ||
+                  displayPagination.page >= displayPagination.totalPages ||
                   connectionsLoading ||
                   refreshingAll
                 }
@@ -2269,9 +2357,9 @@ export default function ProviderLimits() {
               </button>
               <button
                 type="button"
-                onClick={() => setPage(pagination.totalPages)}
+                onClick={() => setPage(displayPagination.totalPages)}
                 disabled={
-                  pagination.page >= pagination.totalPages ||
+                  displayPagination.page >= displayPagination.totalPages ||
                   connectionsLoading ||
                   refreshingAll
                 }

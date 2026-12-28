@@ -152,6 +152,9 @@ export async function GET(request) {
     const provider = searchParams.get("provider") || "all";
     const accountStatus = searchParams.get("accountStatus") || "all";
     const sort = searchParams.get("sort") || "priority";
+    const excludeExternal =
+      searchParams.get("excludeExternal") === "1" ||
+      searchParams.get("excludeExternal") === "true";
     const page = parsePositiveInt(searchParams.get("page"), 1);
     const pageSize = Math.min(parsePositiveInt(searchParams.get("pageSize"), DEFAULT_PAGE_SIZE), MAX_PAGE_SIZE);
 
@@ -179,8 +182,12 @@ export async function GET(request) {
 
     const mergedConnections = [...eligibleConnections, ...externalConnections];
     const providerOptions = Array.from(new Set(mergedConnections.map((conn) => conn.provider))).sort();
+    // excludeExternal drops standalone pushed cards BEFORE provider/account
+    // filtering, sorting, counting, and paging so pages stay full and total/
+    // totalPages match what the dashboard renders when external cards are off.
+    const baseConnections = excludeExternal ? eligibleConnections : mergedConnections;
 
-    const providerFilteredConnections = mergedConnections.filter((conn) => (
+    const providerFilteredConnections = baseConnections.filter((conn) => (
       provider === "all" || conn.provider === provider
     ));
 

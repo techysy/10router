@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useEffect, useCallback } from "react";
+import { useState, useEffect, useCallback, useSyncExternalStore } from "react";
 import PropTypes from "prop-types";
 import {
   Card,
@@ -36,6 +36,52 @@ import {
   moveCardInOrder,
   saveProviderCardOrder,
 } from "@/shared/utils/providerCardOrder";
+import {
+  PROVIDER_STATUS_FILTER_STORAGE_KEY,
+  readProviderStatusFilter,
+  writeProviderStatusFilter,
+} from "@/shared/utils/providerStatusFilter";
+
+// Module-level store for the wall connection-status filter so SSR always
+// renders "all" (zero hydration mismatch), client hydrates straight from
+// localStorage without setState-in-effect, and blocked-storage browsers still
+// keep the selection in memory.
+const statusFilterListeners = new Set();
+let memoryStatusFilter = null;
+
+function subscribeProviderStatusFilter(listener) {
+  statusFilterListeners.add(listener);
+  if (typeof window === "undefined") {
+    return () => statusFilterListeners.delete(listener);
+  }
+  const onStorage = (event) => {
+    if (event.key === PROVIDER_STATUS_FILTER_STORAGE_KEY || event.key === null) {
+      memoryStatusFilter = null;
+      listener();
+    }
+  };
+  window.addEventListener("storage", onStorage);
+  return () => {
+    statusFilterListeners.delete(listener);
+    window.removeEventListener("storage", onStorage);
+  };
+}
+
+function getProviderStatusFilterSnapshot() {
+  if (memoryStatusFilter !== null) return memoryStatusFilter;
+  return readProviderStatusFilter();
+}
+
+function getProviderStatusFilterServerSnapshot() {
+  return "all";
+}
+
+function persistProviderStatusFilter(value) {
+  const next = writeProviderStatusFilter(value);
+  memoryStatusFilter = next;
+  for (const listener of statusFilterListeners) listener();
+  return next;
+}
 
 // One implementation, shared with the media-providers listing pages
 // (@/shared/components/DraggableCard). Declared at module top level so it is
@@ -149,8 +195,17 @@ export default function ProvidersPage() {
   // A Popover menu, not a native <select>: the OS chrome of a select (white
   // box, blue highlight, untranslated options) is the one control language
   // this dashboard does not speak.
-  const [statusFilter, setStatusFilter] = useState("all");
+  const statusFilter = useSyncExternalStore(
+    subscribeProviderStatusFilter,
+    getProviderStatusFilterSnapshot,
+    getProviderStatusFilterServerSnapshot,
+  );
   const [statusFilterOpen, setStatusFilterOpen] = useState(false);
+
+  const handleSelectStatusFilter = useCallback((value) => {
+    persistProviderStatusFilter(value);
+    setStatusFilterOpen(false);
+  }, []);
   const notify = useNotificationStore();
   const searchQuery = useHeaderSearchStore((s) => s.query);
   const registerSearch = useHeaderSearchStore((s) => s.register);
@@ -651,10 +706,7 @@ export default function ProvidersPage() {
                     {option.icon}
                   </span>
                 }
-                onClick={() => {
-                  setStatusFilter(option.value);
-                  setStatusFilterOpen(false);
-                }}
+                onClick={() => handleSelectStatusFilter(option.value)}
               >
                 {translate(option.label)}
               </MenuItem>

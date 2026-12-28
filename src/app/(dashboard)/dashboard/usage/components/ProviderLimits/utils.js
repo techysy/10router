@@ -323,6 +323,18 @@ export function getVisiblePageSummary(visibleCount, pageSize, format = formatSho
   return format({ start, end, total: count });
 }
 
+export function getClientPagination(totalItems, requestedPage, pageSize) {
+  const total = Math.max(0, Number(totalItems) || 0);
+  const size = Math.max(1, Number(pageSize) || 1);
+  const totalPages = Math.max(1, Math.ceil(total / size));
+  const parsedPage = Number.parseInt(String(requestedPage ?? 1), 10);
+  const rawPage = Number.isFinite(parsedPage) ? parsedPage : 1;
+  const page = Math.min(Math.max(1, rawPage), totalPages);
+  const startIndex = (page - 1) * size;
+  const endIndex = startIndex + size;
+  return { page, pageSize: size, total, totalPages, startIndex, endIndex };
+}
+
 export function getSafePagination(pagination, fallbackPageSize) {
   return (
     pagination || {

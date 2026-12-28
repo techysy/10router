@@ -156,8 +156,8 @@ describe("前端接线（index.js / quotaPageCache.js）", () => {
 
   it("连接缓存键包含 expiringFirst（默认序页面不得顶替 Resets first 序）", () => {
     expect(CACHE).toMatch(/expiringFirst === true \? 1 : 0/);
-    expect(INDEX).toMatch(/connectionsCacheKey\(\{ page: targetPage, pageSize, accountFilter, providerFilter, expiringFirst \}\)/);
-    expect(INDEX).toMatch(/connectionsCacheKey\(\{ page, pageSize, accountFilter, providerFilter, expiringFirst \}\)/);
+    expect(INDEX).toMatch(/connectionsCacheKey\(\{[\s\S]*?page: effectivePage,[\s\S]*?expiringFirst,[\s\S]*?\}\)/);
+    expect(INDEX).toMatch(/connectionsCacheKey\(\{[\s\S]*?page: requestPage,[\s\S]*?expiringFirst,[\s\S]*?\}\)/);
   });
 });
 
