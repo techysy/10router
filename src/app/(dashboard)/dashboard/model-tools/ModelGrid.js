@@ -233,7 +233,7 @@ function SortableCard({ item, index, renderItem, getItemDndKey }) {
         aria-label={`${translate("Drag model")} ${key}`}
         style={{ touchAction: "none" }}
         onClick={(event) => event.stopPropagation()}
-        className="pointer-events-auto absolute left-1 top-1 z-30 flex size-4 cursor-grab items-center justify-center rounded bg-surface/70 text-text-muted opacity-50 transition hover:opacity-100 active:cursor-grabbing"
+        className="pointer-events-auto absolute left-1 top-1 z-10 flex size-4 cursor-grab items-center justify-center rounded bg-surface/70 text-text-muted opacity-50 transition hover:opacity-100 active:cursor-grabbing"
       >
         <span className="material-symbols-outlined text-[12px]">drag_indicator</span>
       </span>

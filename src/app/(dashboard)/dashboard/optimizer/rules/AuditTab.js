@@ -119,7 +119,7 @@ export default function AuditTab({ auditData, loadingAudit, loadAudit, reviewBus
           ) : (
             <div className="mt-1 max-h-60 overflow-auto">
               <table className="w-full text-left text-[11px] text-text-main">
-                <thead className="sticky top-0 z-10 bg-surface-2 text-text-muted">
+                <thead className="theme-sticky-surface sticky top-0 z-10 bg-surface-2 text-text-muted">
                   <tr>
                     <th className={TH_CLASS}>{translate("Signature")}</th>
                     <th className={TH_CLASS}>{translate("Provider")}</th>

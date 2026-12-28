@@ -818,7 +818,7 @@ export default function OptimizerClient() {
   const enabledRuleCount = rules.filter((rule) => rule.enabled !== false).length;
 
   return (
-    <div className={`flex min-w-0 flex-col gap-5 px-1 sm:px-0 ${dirty ? "pb-20" : ""}`}>
+    <div className={`flex min-w-0 flex-col gap-5 px-1 sm:px-0 ${dirty ? "pb-28 sm:pb-24" : ""}`}>
       <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
         <div>
           <h1 className="text-xl font-semibold tracking-tight text-text-main">{translate("Smart Routing")}</h1>
@@ -828,7 +828,7 @@ export default function OptimizerClient() {
         </div>
         <div className="flex flex-wrap items-center gap-2">
           {/* 智能路由总开关：一键开启/关闭，点击即保存 */}
-          <div className="flex items-center gap-2.5 rounded-xl border border-border-subtle bg-surface-2/50 px-3 py-2">
+          <div className="theme-card flex items-center gap-2.5 rounded-[var(--radius-pill)] border border-border-subtle bg-surface px-3.5 py-2 shadow-[var(--shadow-soft)]">
             <Toggle checked={settings.enabled === true} disabled={busy === "save"} onChange={toggleMasterEnabled} />
             <div className="leading-tight">
               <div className="text-xs font-medium text-text-main">{translate("Smart Routing master switch")}</div>
@@ -844,7 +844,7 @@ export default function OptimizerClient() {
         </div>
       </div>
 
-      <SegmentedTabs sticky tabs={TABS.map((tab) => ({ ...tab, label: translate(tab.label) }))} value={activeTab} onChange={setActiveTab} ariaLabel={translate("Optimizer settings sections")} />
+      <SegmentedTabs tabs={TABS.map((tab) => ({ ...tab, label: translate(tab.label) }))} value={activeTab} onChange={setActiveTab} ariaLabel={translate("Optimizer settings sections")} />
 
       {loadError ? (
         <div className="flex flex-col gap-2 rounded-xl border border-amber-500/30 bg-amber-500/10 px-3 py-2 text-xs text-amber-800 sm:flex-row sm:items-center sm:justify-between dark:text-amber-300">

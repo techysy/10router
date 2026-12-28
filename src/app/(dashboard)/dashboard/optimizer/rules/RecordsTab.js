@@ -76,7 +76,7 @@ export default function RecordsTab({ recordFilters, setRecordFilters, loadingRec
         {/* 记录表格 */}
         <div className="max-h-[480px] overflow-auto overscroll-contain custom-scrollbar">
           <table className="w-full min-w-[1680px] text-left text-xs text-text-main">
-            <thead className="sticky top-0 z-10 bg-surface text-text-muted">
+            <thead className="theme-sticky-surface sticky top-0 z-10 bg-surface text-text-muted">
               <tr>
                 <th className={TH_CLASS}>{translate("Time")}</th>
                 <th className={TH_CLASS}>{translate("Source")}</th>

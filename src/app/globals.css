@@ -1363,6 +1363,50 @@ button:disabled,
   background: rgba(30, 32, 40, 0.85);
 }
 
+/* 粘性表头 / 分组头：Glass 主题下 --color-surface 透明度偏低，滚动时行文字会穿透表头，
+   这里仅在毛玻璃主题提高底色不透明度并补轻模糊，其它实色主题维持原令牌。 */
+.theme-glass-light .theme-sticky-surface {
+  background-color: rgba(244, 247, 252, 0.92);
+  -webkit-backdrop-filter: blur(8px);
+  backdrop-filter: blur(8px);
+}
+.theme-glass-dark .theme-sticky-surface {
+  background-color: rgba(30, 32, 40, 0.92);
+  -webkit-backdrop-filter: blur(8px);
+  backdrop-filter: blur(8px);
+}
+
+/* 分段页签轨道与选中胶囊：在 Glass 主题下拉开选中态与轨道、轨道与渐变网格的层次。 */
+.theme-glass-light .theme-segmented-track {
+  background-color: rgba(120, 120, 128, 0.14);
+  border-color: rgba(255, 255, 255, 0.55);
+}
+.theme-glass-light .theme-segmented-active {
+  background-color: rgba(255, 255, 255, 0.88);
+}
+.theme-glass-dark .theme-segmented-track {
+  background-color: rgba(255, 255, 255, 0.08);
+  border-color: rgba(255, 255, 255, 0.12);
+}
+.theme-glass-dark .theme-segmented-active {
+  background-color: rgba(255, 255, 255, 0.16);
+}
+
+/* 开关关闭态滑轨：Glass 浅色下 --color-surface-3 为 22% 白，叠在网格上几乎隐形；
+   改为中性半透明灰槽 + 内描边（避免用 border token 影响 .brutal 几何尺寸）。 */
+.brutal .theme-toggle-off {
+  background-color: var(--color-surface-2);
+  box-shadow: inset 0 0 0 2px #14131a;
+}
+.theme-glass-light .theme-toggle-off {
+  background-color: rgba(120, 120, 128, 0.30);
+  box-shadow: inset 0 0 0 1px rgba(28, 28, 30, 0.14);
+}
+.theme-glass-dark .theme-toggle-off {
+  background-color: rgba(120, 120, 128, 0.42);
+  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.16);
+}
+
 .theme-glass-light .theme-picker-panel,
 .theme-glass-dark .theme-picker-panel {
   background: var(--color-surface);

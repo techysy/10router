@@ -296,7 +296,7 @@ export default function AnalysisModelPicker({ value = {}, models = [], combos = 
           <div className="max-h-[340px] overflow-y-auto">
             {filteredCombos.length ? (
               <>
-                <div className="sticky top-0 bg-surface/95 px-2 py-1 text-[11px] text-text-muted backdrop-blur">{translate("Combos")}</div>
+                <div className="theme-sticky-surface sticky top-0 bg-surface/95 px-2 py-1 text-[11px] text-text-muted backdrop-blur">{translate("Combos")}</div>
                 {filteredCombos.map((combo) => {
                   const expanded = expandComboToCandidates({ comboName: combo.name, combos, availableModels });
                   const usable = expanded.ok ? expanded.candidates.length : 0;
@@ -322,7 +322,7 @@ export default function AnalysisModelPicker({ value = {}, models = [], combos = 
             ) : null}
             {filteredModels.length ? (
               <>
-                <div className="sticky top-0 bg-surface/95 px-2 py-1 text-[11px] text-text-muted backdrop-blur">{translate("Models")}</div>
+                <div className="theme-sticky-surface sticky top-0 bg-surface/95 px-2 py-1 text-[11px] text-text-muted backdrop-blur">{translate("Models")}</div>
                 {filteredModels.map((model) => (
                   <button
                     key={model.id}

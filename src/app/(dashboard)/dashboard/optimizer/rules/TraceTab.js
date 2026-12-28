@@ -41,7 +41,7 @@ export default function TraceTab({ recentTraces, loadingTraces, loadRecentTraces
         {/* 最近请求列表：详情与时间线通过弹窗查看，行本身不再展开 */}
         <div className="overflow-x-auto custom-scrollbar">
           <table className="w-full min-w-[960px] text-left text-xs text-text-main">
-            <thead className="sticky top-0 z-10 bg-surface text-text-muted">
+            <thead className="theme-sticky-surface sticky top-0 z-10 bg-surface text-text-muted">
               <tr>
                 <th className={TH_CLASS}>{translate("Time")}</th>
                 <th className={TH_CLASS}>{translate("Combo")}</th>

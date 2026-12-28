@@ -41,7 +41,7 @@ export default function RuleListTab({ statusFilter, setStatusFilter, loadRules, 
         {/* 规则表格 */}
         <div className="mt-3 overflow-x-auto custom-scrollbar">
           <table className="w-full min-w-[1600px] text-left text-xs text-text-main">
-            <thead className="sticky top-0 z-10 bg-surface text-text-muted">
+            <thead className="theme-sticky-surface sticky top-0 z-10 bg-surface text-text-muted">
               <tr>
                 <th className={TH_CLASS}>{translate("Provider")}</th>
                 <th className={TH_CLASS}>{translate("Model")}</th>

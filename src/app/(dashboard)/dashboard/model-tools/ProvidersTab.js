@@ -217,8 +217,8 @@ export default function ProvidersTab({
         action={<Badge size="compact" tone="amber">{translate("Probe incurs real usage")}</Badge>}
         summary={`${probeCards.filter((model) => !model.disabled).length} ${translate("available models")}`}
       >
-        {/* 操作栏置顶：进入页面即可开始/停止测试，不必滚到底部。 */}
-        <div className="sticky top-[60px] z-20 mb-3 flex flex-wrap items-center gap-2 rounded-xl border border-border-subtle bg-surface/90 px-3 py-2 shadow-[var(--shadow-soft)] backdrop-blur-md">
+        {/* 操作栏：随文档流排布，避免吸顶浮层遮挡上方或下方模型卡片。 */}
+        <div className="mb-3 flex flex-wrap items-center gap-2 rounded-xl border border-border-subtle bg-surface-2/40 px-3 py-2">
           <label
             className="flex items-center gap-2 text-[11px] text-text-muted"
             title={translate("Counts as evaluated when the latest text probe within 24 hours returned pass, fail, timeout or rate_limited; uncheck to re-test every enabled model.")}

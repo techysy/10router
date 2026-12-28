@@ -24,7 +24,7 @@ export function Popover({ open, onClose, align = "left", className, children }) 
       <button type="button" className="fixed inset-0 z-30 cursor-default bg-transparent" aria-label="Close" onClick={onClose} />
       <div
         className={cn(
-          "absolute z-40 mt-1.5 overflow-hidden rounded-xl border border-black/10 bg-surface/95 p-1 shadow-xl shadow-black/10 backdrop-blur dark:border-white/10",
+          "theme-modal absolute z-40 mt-1.5 overflow-hidden rounded-xl border border-black/10 bg-surface/95 p-1 shadow-xl shadow-black/10 backdrop-blur dark:border-white/10",
           align === "right" ? "right-0" : "left-0",
           className,
         )}

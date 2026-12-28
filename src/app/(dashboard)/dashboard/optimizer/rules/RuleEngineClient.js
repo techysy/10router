@@ -4,6 +4,7 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import Button from "@/shared/components/Button";
 import Badge from "@/shared/components/Badge";
+import SegmentedTabs from "@/shared/components/SegmentedTabs";
 import Modal, { ConfirmModal } from "@/shared/components/Modal";
 import { useCopyToClipboard } from "@/shared/hooks/useCopyToClipboard";
 import { onLocaleChange } from "@/i18n/runtime";
@@ -633,28 +634,14 @@ export default function RuleEngineClient({ initialTraceId = "" } = {}) {
       {/* 操作提示条 */}
       {message ? <div className="rounded-lg border border-border-subtle bg-surface-2/60 px-3 py-2 text-xs text-text-muted">{message}</div> : null}
 
-      {/* 子页签：与智能路由顶部 tab 使用同一分段控件样式 */}
-      <div role="tablist" aria-label={translate("Rule engine sections")} className="flex w-full items-center gap-1 overflow-x-auto rounded-[var(--radius-pill)] border border-border-subtle bg-surface-2/80 p-1 custom-scrollbar sm:w-fit">
-        {TABS.map((item) => {
-          const active = tab === item.value;
-          // 规则页签显示规则数，审计页签显示待审数。
-          const count = item.value === "rules" ? rules.length : item.value === "audit" ? (Number(auditData?.totals?.pendingReview) || 0) : 0;
-          return (
-            <button
-              key={item.value}
-              type="button"
-              role="tab"
-              aria-selected={active}
-              onClick={() => setTab(item.value)}
-              className={`flex h-9 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-[calc(var(--radius-pill)-4px)] px-3 text-xs font-medium outline-none transition-all focus-visible:ring-2 focus-visible:ring-brand-500/40 ${active ? "bg-surface text-text-main shadow-[var(--shadow-soft)]" : "text-text-muted hover:text-text-main"}`}
-            >
-              <span className="material-symbols-outlined text-[16px]">{item.icon}</span>
-              {translate(item.label)}
-              {count ? <Badge variant={active ? "primary" : "default"} size="xs">{count}</Badge> : null}
-            </button>
-          );
-        })}
-      </div>
+      {/* 子页签：复用共享 SegmentedTabs，保证多主题下视觉一致 */}
+      <SegmentedTabs
+        tabs={TABS.map((item) => ({ ...item, label: translate(item.label) }))}
+        value={tab}
+        onChange={setTab}
+        ariaLabel={translate("Rule engine sections")}
+        getCount={(item) => (item.value === "rules" ? rules.length : item.value === "audit" ? (Number(auditData?.totals?.pendingReview) || 0) : 0)}
+      />
 
       {/* 规则列表 tab */}
   {tab === "rules" ? (

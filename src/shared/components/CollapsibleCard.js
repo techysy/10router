@@ -31,7 +31,7 @@ export default function CollapsibleCard({
   const toggle = () => setOpen((current) => !current);
   // 渲染卡片容器（对齐全站 Card 令牌，确保暗色/浅色/狂野派/毛玻璃/经典模式均自动换肤）。
   return (
-    <section className="theme-card rounded-[var(--radius-card)] border border-border-subtle bg-surface p-4 shadow-[var(--shadow-card)] sm:p-5">
+    <section className="theme-card relative rounded-[var(--radius-card)] border border-border-subtle bg-surface p-4 shadow-[var(--shadow-card)] focus-within:z-20 sm:p-5">
       {/* 标题栏：图标、标题、说明与右侧操作区 */}
       <div className={`flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between ${open ? "mb-4" : ""}`}>
         {/* 可点击/可键盘操作的标题区域 */}

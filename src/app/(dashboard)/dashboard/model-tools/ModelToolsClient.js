@@ -1518,7 +1518,7 @@ export default function ModelToolsClient() {
   }
 
   return (
-    <div className={`flex min-w-0 flex-col gap-5 px-1 sm:px-0 ${dirty ? "pb-20" : ""}`}>
+    <div className={`flex min-w-0 flex-col gap-5 px-1 sm:px-0 ${dirty ? "pb-28 sm:pb-24" : ""}`}>
       {/* 页头 */}
       <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
         <div>
@@ -1539,7 +1539,7 @@ export default function ModelToolsClient() {
         </div>
       </div>
 
-      <SegmentedTabs sticky tabs={TABS.map((tab) => ({ ...tab, label: translate(tab.label) }))} value={view.tab} onChange={(tab) => setActiveView(tab)} ariaLabel={translate("Model Tools")} />
+      <SegmentedTabs tabs={TABS.map((tab) => ({ ...tab, label: translate(tab.label) }))} value={view.tab} onChange={(tab) => setActiveView(tab)} ariaLabel={translate("Model Tools")} />
 
       {loadError ? (
         <div className="flex flex-col gap-2 rounded-xl border border-amber-500/30 bg-amber-500/10 px-3 py-2 text-xs text-amber-800 sm:flex-row sm:items-center sm:justify-between dark:text-amber-300">

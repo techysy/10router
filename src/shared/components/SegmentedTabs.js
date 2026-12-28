@@ -18,7 +18,7 @@ export default function SegmentedTabs({
 }) {
   // 页签按钮列表。
   const tablist = (
-    <div role="tablist" aria-label={ariaLabel} className="flex w-full items-center gap-1 overflow-x-auto rounded-[var(--radius-pill)] border border-border-subtle bg-surface-2/80 p-1 custom-scrollbar sm:w-fit">
+    <div role="tablist" aria-label={ariaLabel} className="theme-segmented-track flex w-full items-center gap-1 overflow-x-auto rounded-[var(--radius-pill)] border border-border-subtle bg-surface-2/80 p-1 custom-scrollbar sm:w-fit">
       {tabs.map((tab) => {
         // 当前页签是否激活。
         const active = value === tab.value;
@@ -32,7 +32,7 @@ export default function SegmentedTabs({
             role="tab"
             aria-selected={active}
             onClick={() => onChange(tab.value)}
-            className={`flex h-9 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-[calc(var(--radius-pill)-4px)] px-3 text-xs font-medium outline-none transition-all focus-visible:ring-2 focus-visible:ring-brand-500/40 sm:px-4 sm:text-sm ${active ? "bg-surface text-text-main shadow-[var(--shadow-soft)]" : "text-text-muted hover:text-text-main"}`}
+            className={`flex h-9 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-[calc(var(--radius-pill)-4px)] px-3 text-xs font-medium outline-none transition-all focus-visible:ring-2 focus-visible:ring-brand-500/40 sm:px-4 sm:text-sm ${active ? "theme-segmented-active bg-surface text-text-main shadow-[var(--shadow-soft)]" : "text-text-muted hover:text-text-main"}`}
           >
             <span className="material-symbols-outlined text-[16px]">{tab.icon}</span>
             {tab.label}
@@ -44,10 +44,12 @@ export default function SegmentedTabs({
   );
   // 非吸顶时直接返回页签列表。
   if (!sticky) return tablist;
-  // 吸顶容器：滚动时页签固定在顶部。
+  // 吸顶容器：仅让胶囊本体吸顶，不再铺整宽矩形背景条造成双层色块与正文穿透。
   return (
-    <div className="sticky top-0 z-30 border-b border-border-subtle bg-bg/90 py-2 backdrop-blur-md">
-      {tablist}
+    <div className="sticky top-0 z-30 w-full sm:w-fit">
+      <div className="theme-modal rounded-[var(--radius-pill)] shadow-[var(--shadow-card)] backdrop-blur-md">
+        {tablist}
+      </div>
     </div>
   );
 }
