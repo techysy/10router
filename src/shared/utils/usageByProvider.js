@@ -16,7 +16,7 @@ export const EXTERNAL_APP_BADGE = {
  * Checked AFTER custom compatible nodes (`nodeMap`) and built-in providers
  * (`providerMap` / `AI_PROVIDERS`), so native providers like `opencode-go`,
  * `opencode-zen`, `qwenwork`, `qwenwork-cn`, `mimo-desktop`, `mimo-free`,
- * `autoclaw`, and `autoclaw-cn` are never shadowed.
+ * `autoclaw`, `autoclaw-cn`, and `lobsterai` are never shadowed.
  */
 export const EXTERNAL_APP_PROVIDERS = [
   {
@@ -93,6 +93,14 @@ export const EXTERNAL_APP_PROVIDERS = [
     iconProviderId: "autoclaw",
     color: "#18181B",
     textIcon: "AC",
+  },
+  {
+    key: "lobsterai",
+    prefix: "lobsterai-",
+    label: "LobsterAI",
+    iconProviderId: "lobsterai",
+    color: "#F26522",
+    textIcon: "LA",
   },
 ];
 

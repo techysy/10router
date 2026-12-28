@@ -143,6 +143,7 @@ describe("usageByProvider helpers", () => {
       "mimo-free": { id: "mimo-free", name: "MiMo Code Free", color: "#FF6600", textIcon: "MM" },
       autoclaw: { id: "autoclaw", name: "AutoClaw", color: "#18181B", textIcon: "AC" },
       "autoclaw-cn": { id: "autoclaw-cn", name: "AutoClaw CN", color: "#1D4ED8", textIcon: "AC" },
+      lobsterai: { id: "lobsterai", name: "LobsterAI", color: "#F26522", textIcon: "LA" },
     };
     const extendedNodeMap = {
       ...nodeMap,
@@ -236,11 +237,34 @@ describe("usageByProvider helpers", () => {
       label: "AutoClaw",
       isExternalApp: true,
     });
+    expect(resolveProviderMeta({ providerId: "lobsterai-personal", providerMap: fullProviderMap, nodeMap: extendedNodeMap })).toMatchObject({
+      groupKey: "external:lobsterai",
+      providerId: "lobsterai-personal",
+      iconProviderId: "lobsterai",
+      label: "LobsterAI",
+      isKnown: true,
+      isExternalApp: true,
+      externalAppKey: "lobsterai",
+      color: "#F26522",
+      textIcon: "LA",
+    });
+    expect(resolveProviderMeta({ providerId: "lobsterai-enterprise", providerMap: fullProviderMap, nodeMap: extendedNodeMap })).toMatchObject({
+      groupKey: "external:lobsterai",
+      providerId: "lobsterai-enterprise",
+      iconProviderId: "lobsterai",
+      label: "LobsterAI",
+      isKnown: true,
+      isExternalApp: true,
+      externalAppKey: "lobsterai",
+      color: "#F26522",
+      textIcon: "LA",
+    });
     expect(matchExternalAppProvider("Mirasim-antigravity")?.key).toBe("mirasim");
     expect(matchExternalAppProvider("ZCode-zai-start-plan")?.key).toBe("zcode");
+    expect(matchExternalAppProvider("LobsterAI-personal")?.key).toBe("lobsterai");
 
     // Built-ins sharing prefixes must stay non-external built-in groups
-    for (const builtinId of ["qwenwork", "qwenwork-cn", "opencode", "opencode-go", "opencode-zen", "mimo-desktop", "mimo-free", "autoclaw", "autoclaw-cn"]) {
+    for (const builtinId of ["qwenwork", "qwenwork-cn", "opencode", "opencode-go", "opencode-zen", "mimo-desktop", "mimo-free", "autoclaw", "autoclaw-cn", "lobsterai"]) {
       const meta = resolveProviderMeta({ providerId: builtinId, providerMap: fullProviderMap, nodeMap: extendedNodeMap });
       expect(meta.groupKey, builtinId).toBe(builtinId);
       expect(meta.isExternalApp, builtinId).toBe(false);
