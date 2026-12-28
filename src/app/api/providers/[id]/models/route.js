@@ -479,6 +479,7 @@ const PROVIDER_MODELS_CONFIG = {
     parseResponse: (data) =>
       parseOpenAIStyleModels(data).filter((m) => m?.trustedrouter?.supports_chat !== false),
   },
+  martllm: createOpenAIModelsConfig("https://api.martllm.com/v1/models"),
   hyperbolic: createOpenAIModelsConfig("https://api.hyperbolic.xyz/v1/models"),
   ollama: createOpenAIModelsConfig("https://ollama.com/api/tags"),
   // ollama-local: url resolved dynamically below via providerSpecificData.baseUrl

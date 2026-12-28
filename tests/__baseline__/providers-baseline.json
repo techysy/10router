@@ -1691,5 +1691,11 @@
       "X-Title": "10Router"
     },
     "format": "openai"
+  },
+  "martllm": {
+    "baseUrl": "https://api.martllm.com/v1/chat/completions",
+    "validateUrl": "https://api.martllm.com/v1/balance",
+    "thinkingFormat": "openai",
+    "format": "openai"
   }
 }
