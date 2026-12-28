@@ -19,6 +19,7 @@
  * box (the NAS) needs its own — `10router token --machine-id … --cli-secret …`.
  */
 
+const path = require("path");
 const { CLI_TOKEN_HEADERS, readLocalCliToken } = require("../cliToken");
 
 const DEFAULT_PORT = 20128;
@@ -111,6 +112,62 @@ function parseCommon(argv, { aliases = {} } = {}) {
 }
 
 /**
+ * Git Bash (MSYS) on Windows rewrites any argument that starts with a single
+ * "/" before node sees it: "/vol4/@appcenter" arrives as
+ * "C:/Program Files/Git/vol4/@appcenter" (verified on the real shell). That is
+ * right for a path typed for this machine, and wrong for the POSIX paths an
+ * ssh / WSL / marker-filter target expects. MSYS_NO_PATHCONV=1 turns the
+ * rewriting off, and a doubled leading slash ("//vol4/…") passes untouched.
+ *
+ * `detectMsys()` answers "is this Git Bash with rewriting on?" from what the
+ * shell exports about itself: MSYSTEM, and an EXEPATH ending in \Git\bin.
+ * The root prefix it writes is the EXEPATH directory (C:\Program Files\Git\bin
+ * → C:/Program Files/Git). On any other shell, or with the escape hatch set,
+ * it returns null and a Windows path is refused as what it is.
+ */
+function detectMsys(env = process.env, platform = process.platform) {
+  if (platform !== "win32") return null;
+  if (env.MSYS_NO_PATHCONV === "1") return null;
+  const exepath = String(env.EXEPATH || "");
+  if (!env.MSYSTEM && !exepath) return null;
+  if (!/(^|[\\/])git[\\/]bin$/i.test(exepath)) return null;
+  const root = path.win32.dirname(exepath).replace(/\\/g, "/").replace(/\/+$/, "");
+  return root ? { root } : null;
+}
+
+/** Forward slashes, no trailing slash (except for "/" itself). */
+function normalizePosixPath(raw) {
+  const p = String(raw).replace(/\\/g, "/");
+  return p.length > 1 ? p.replace(/\/+$/, "") || "/" : p;
+}
+
+const escapeRe = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+
+/**
+ * A POSIX path from a value a Git Bash may have rewritten.
+ *   { value, recoveredFrom? }  usable (recoveredFrom set when the MSYS root
+ *                              prefix was stripped and the tail restored);
+ *   { error }                  it cannot be a POSIX path.
+ * A value without a drive letter passes through (so a Windows-native C:\…
+ * path is never taken for a mangled POSIX one). A drive path is recovered only
+ * when its prefix is the MSYS root and something follows it.
+ */
+function repairPosixPath(raw, { msys = detectMsys() } = {}) {
+  const value = String(raw);
+  const asWindows = value.replace(/\\/g, "/");
+  if (/^[A-Za-z]:[\\/]/.test(value)) {
+    const root = msys && msys.root;
+    const m = root ? new RegExp(`^${escapeRe(root)}/(.*)$`, "i").exec(asWindows) : null;
+    if (!m) {
+      return { error: `expected a POSIX path starting with "/", got a Windows path: ${value} (on Git Bash use MSYS_NO_PATHCONV=1, or prefix an extra "/")` };
+    }
+    return { value: normalizePosixPath(`/${m[1]}`), recoveredFrom: value };
+  }
+  if (!value.startsWith("/")) return { error: `expected a POSIX path starting with "/": ${value}` };
+  return { value: normalizePosixPath(value) };
+}
+
+/**
  * A request path is an absolute path on the target: one leading "/", no
  * control characters. Two shell quirks are repaired rather than rejected,
  * because neither can ever mean anything else here:
@@ -197,6 +254,9 @@ module.exports = {
   isLoopbackUrl,
   normalizeApiPath,
   normalizeBaseUrl,
+  normalizePosixPath,
+  repairPosixPath,
+  detectMsys,
   parseCommon,
   request,
   resolveTarget,

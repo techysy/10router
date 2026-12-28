@@ -50,7 +50,6 @@ function parseBuildArgs(argv) {
     wslDistro: null,
     clone: null,
     smoke: true,
-    allowRelease: false,
   };
   const args = common.rest;
   for (let i = 0; i < args.length; i++) {
@@ -70,14 +69,22 @@ function parseBuildArgs(argv) {
     else if (arg === "--wsl-distro") out.wslDistro = take();
     else if (arg === "--clone") out.clone = take();
     else if (arg === "--no-smoke") out.smoke = false;
-    else if (arg === "--allow-release") out.allowRelease = true;
+    else if (arg === "--allow-release") errors.push("--allow-release is not supported by build: a version must look like X.Y.Z-test.N (release numbers are stamped by a release, not by build)");
     else errors.push(`unknown argument: ${arg}`);
   }
   if (!shared.TARGETS.includes(out.target)) errors.push(`--target must be one of: ${shared.TARGETS.join(", ")}`);
   if (common.port !== null) errors.push("build does not take --port (it is a deploy option: the NAS port)");
   if (!out.ref) errors.push("--ref is required (the commit, tag or branch to build)");
   if (!out.version) errors.push("--version is required (e.g. 1.9.0-test.3)");
-  else if (!shared.TEST_VERSION.test(out.version) && !out.allowRelease) errors.push(t("dev.common.versionFormat"));
+  else if (!shared.TEST_VERSION.test(out.version)) errors.push(t("dev.common.versionFormat"));
+  if (out.clone) {
+    const repaired = shared.repairPosixPath(out.clone);
+    if (repaired.error) errors.push(`--clone: ${repaired.error}`);
+    else {
+      out.clone = repaired.value;
+      if (repaired.recoveredFrom) out.recovered = [...(out.recovered || []), { flag: "--clone", from: repaired.recoveredFrom, to: repaired.value }];
+    }
+  }
   if (!PACKAGING.includes(out.package)) errors.push(`--package must be one of: ${PACKAGING.join(", ")}`);
   if (out.target === "nas" && out.package !== "full") errors.push("--package applies to --target desktop only");
   return out;
@@ -98,12 +105,17 @@ function toolchain(extra = {}) {
 async function stepRun(log, id, promise) {
   log(`${t(`dev.build.step.${id}`)}`);
   const res = await promise;
-  if (!res.ok) throw new Error(`${t("dev.common.stepFailed", { step: t(`dev.build.step.${id}`), error: res.error || "" })}\n${(res.stderr || "").trim().split("\n").slice(-15).join("\n")}`);
+  if (!res.ok) {
+    throw new shared.DevError(`${t("dev.common.stepFailed", { step: t(`dev.build.step.${id}`), error: res.error || "" })}\n${(res.stderr || "").trim().split("\n").slice(-15).join("\n")}`, {
+      reason: `step-${id}-failed`,
+      step: id,
+    });
+  }
   return res;
 }
 
 async function buildDesktop({ repo, opts, ref, commit, outDir, log, deps }) {
-  if (process.platform !== "win32") throw new Error(t("dev.common.windowsOnly"));
+  if (process.platform !== "win32") throw new shared.DevError(t("dev.common.windowsOnly"), { reason: "windows-only" });
   const run = deps.runCommand || shared.runCommand;
   const spawn = deps.spawn;
   const env = shared.childEnv();
@@ -123,7 +135,7 @@ async function buildDesktop({ repo, opts, ref, commit, outDir, log, deps }) {
       continue;
     }
     const npm = shared.npmInvocation();
-    if (!npm) throw new Error(t("dev.common.noNpm"));
+    if (!npm) throw new shared.DevError(t("dev.common.noNpm"), { reason: "no-npm" });
     log(t("dev.build.depsInstall", { dir: path.relative(worktree, dir) || "." }));
     // cli/'s postinstall warms the user's own ~/.10router/runtime — not this build's business.
     const ignoreScripts = dir === path.join(worktree, "cli") ? ["--ignore-scripts"] : [];
@@ -136,7 +148,7 @@ async function buildDesktop({ repo, opts, ref, commit, outDir, log, deps }) {
   if (opts.package !== "none") tools.push([path.join(worktree, "desktop"), "electron-builder/cli.js"]);
   for (const [dir, tool] of tools) {
     const probe = await run(process.execPath, ["-e", `require.resolve(${JSON.stringify(tool)})`], { cwd: dir, env, spawn, echo: null });
-    if (!probe.ok) throw new Error(t("dev.build.toolchainMissing", { tool, dir: path.relative(worktree, dir) }));
+    if (!probe.ok) throw new shared.DevError(t("dev.build.toolchainMissing", { tool, dir: path.relative(worktree, dir) }), { reason: "toolchain-missing" });
   }
 
   // The stamp lives and dies with this worktree: no --revert, nothing to forget.
@@ -206,7 +218,7 @@ async function buildNas({ repo, opts, ref, commit, outDir, log, deps }) {
   const run = deps.runCommand || shared.runCommand;
   const spawn = deps.spawn;
   const env = shared.childEnv();
-  if (!fs.existsSync(path.join(repo, "scripts", "fpk-local.sh"))) throw new Error(t("dev.common.noEngine", { file: "scripts/fpk-local.sh" }));
+  if (!fs.existsSync(path.join(repo, "scripts", "fpk-local.sh"))) throw new shared.DevError(t("dev.common.noEngine", { file: "scripts/fpk-local.sh" }), { reason: "no-engine" });
 
   // A bare sha cannot be fetched (git refuses unadvertised objects), so the
   // commit is advertised under a throwaway ref for the duration of the build.
@@ -243,14 +255,13 @@ async function buildNas({ repo, opts, ref, commit, outDir, log, deps }) {
   const tar = names.find((n) => n.endsWith("-server.tar.gz"));
   const urlFpk = names.find((n) => /-url-.+\.fpk$/.test(n));
   const sums = names.find((n) => n.startsWith("SHA256SUMS-"));
-  if (!tar || !urlFpk || !sums) throw new Error(t("dev.build.incomplete", { outDir, found: names.join(", ") || "—" }));
+  if (!tar || !urlFpk || !sums) throw new shared.DevError(t("dev.build.incomplete", { outDir, found: names.join(", ") || "—" }), { reason: "artifacts-incomplete" });
 
   // The documented gate, on the artifact itself: size, entries, node_modules
   // real files, absolute symlinks, version, BUILD_ID. It also hands back the
   // BUILD_ID baked into the tar.
   log(t("dev.build.step.gate"));
   const gateArgs = [path.join(repo, "scripts", "fpk-deploy-gate.mjs"), path.join(outDir, tar), "--json"];
-  if (opts.allowRelease) gateArgs.push("--allow-release");
   const gate = await run(process.execPath, gateArgs, { cwd: repo, env, spawn, echo: null });
   let gateFacts = null;
   try {
@@ -260,7 +271,7 @@ async function buildNas({ repo, opts, ref, commit, outDir, log, deps }) {
   }
   if (!gate.ok || !gateFacts || gateFacts.ok !== true) {
     const fails = gateFacts?.fails?.join("; ") || gate.error || (gate.stderr || "").trim().split("\n").slice(-3).join(" ");
-    throw new Error(t("dev.build.gateFailed", { fails }));
+    throw new shared.DevError(t("dev.build.gateFailed", { fails }), { reason: "gate-failed", step: "gate", facts: { fails: gateFacts?.fails || [fails] } });
   }
 
   const platform = (/-url-(.+)\.fpk$/.exec(urlFpk) || [])[1] || null;
@@ -298,19 +309,27 @@ async function run(argv = [], deps = {}) {
     if (!opts.json) console.log(line);
   };
   const fail = (err) => {
-    if (opts.json) console.log(JSON.stringify({ schemaVersion: SCHEMA_VERSION, ok: false, target: opts.target, error: err?.message || String(err) }, null, 2));
-    else console.error(`✗ ${err?.message || err}`);
+    const envelope = { schemaVersion: SCHEMA_VERSION, ok: false, target: opts.target, reason: shared.errorReason(err) };
+    if (err?.step) envelope.step = err.step;
+    if (err?.facts) envelope.facts = err.facts;
+    envelope.error = err?.message || String(err);
+    if (opts.json) console.log(JSON.stringify(envelope, null, 2));
+    else console.error(`✗ ${envelope.error}`);
     return 1;
   };
 
   try {
+    if (opts.recovered) for (const r of opts.recovered) console.error(t("dev.common.pathRecovered", { flag: r.flag, raw: r.from, path: r.to }));
     const ref = { ref: opts.ref, ...(await shared.resolveRef(repo, opts.ref, deps)) };
     // One version number, one payload (the 1.0.8 trap: four installers, three
     // payloads). The same commit may be built again; another commit needs another
     // number — or another --out.
     const previous = readBuildManifest(outDir, opts.target, { fsImpl: deps.fsImpl });
     if (previous.ok && previous.manifest.commit !== ref.commit) {
-      throw new Error(t("dev.build.versionReused", { version: opts.version, commit: previous.manifest.commit.slice(0, 9), outDir }));
+      throw new shared.DevError(t("dev.build.versionReused", { version: opts.version, commit: previous.manifest.commit.slice(0, 9), outDir }), {
+        reason: "version-reused",
+        facts: { version: opts.version, commit: previous.manifest.commit, outDir },
+      });
     }
     log(t("dev.build.title", { target: opts.target, version: opts.version, commit: ref.commit.slice(0, 9) }));
     log(t("dev.build.plan", { steps: planBuild(opts).map((id) => t(`dev.build.step.${id}`)).join(" → ") }));

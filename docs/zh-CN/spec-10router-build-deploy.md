@@ -50,8 +50,23 @@
 说了算）。NAS = WSL 克隆按引用抓取（`fpk-local.sh --ref`）。于是工作树不会被盖号，未提交的改动进不了产物。
 
 **2. 显式输入，不做推导。** `--ref` 解析成唯一一个 40 位提交并断言；`--version` 必须形如
-`X.Y.Z-test.N`（正式号要 `--allow-release`，且闸门那一关另算）。分支名可以，但构建的和记录的都是它
+`X.Y.Z-test.N`——正式版本号由发版流程盖，`build` / `deploy` 都不提供 `--allow-release`
+（传了是用法错误；闸门 `fpk-deploy-gate.mjs` 自己的 `--allow-release` 仍保留，那是它单独的一个选项）。分支名可以，但构建的和记录的都是它
 此刻指向的提交。不在任何远程分支上的提交照常构建，只提示一句。
+
+**2b. `--json` 的失败信封带原因码。** 失败（退出 1）时信封是
+`{ schemaVersion, ok: false, target, reason, step?, facts?, error }`：`reason` 是稳定的英文 ID（`ref-unknown` /
+`version-reused` / `gate-failed` / `step-<id>-failed` / `worktree-unsafe` / `head-mismatch` / `tree-dirty` /
+`git-failed` / `windows-only` / `no-npm` / `no-engine` / `toolchain-missing` / `artifacts-incomplete` /
+`need-package` / `no-worktree` / `staged-tree-bad` / `not-nas-build` / `sums-bad` / `ssh-refused` /
+`md5-mismatch` / `failed`），`step` / `facts` 出现时给出更多机器可读的上下文；`error` 是随机器语言的
+人类文本（人读的，不要按字符串匹配分支）。用法错误仍是退出 2 + stderr，不产 JSON。
+
+**2c. POSIX 路径在 Git Bash 下不会被改写成别的东西。** `--base`、`--data-dir`、`--clone`、`verify --path`
+在 Git Bash 里若被 MSYS 改写（`/vol4/x` → `C:/Program Files/Git/vol4/x`），按 shell 自报的
+`EXEPATH` 根前缀还原并在 stderr 提示；还原不了的（不是 MSYS 根前缀、或本就不是 POSIX 路径）
+拒绝并列明出路（`MSYS_NO_PATHCONV=1` 或双斜杠 `//vol4/x`）。`verify --path` 是资源 URL 子串，
+允许相对值，只修复被改写的那两种形状。
 
 **3. 一个版本号只对应一份产物。** 同一个 `--out` 里已经有**另一个提交**的同号记录时，`build` 拒绝。
 这是 [local-build-and-verify.md §0](local-build-and-verify.md) 那条铁律（1.0.8：四份安装包三个内容）
@@ -126,6 +141,9 @@ shell 的编排：从构建 worktree 以 `-SkipAppBuild -NoRevert -StopTimeoutSe
 读记录 → 按模式证明要部署的那棵树还是记录里的那棵（`hot` 看 worktree 的 `cli/app`，`replace` 看
 `win-unpacked/resources/app`：BUILD_ID 与版本都要对得上，被重建过就拒）→ 打印计划 → `--yes` →
 `test-local.ps1` → 本机回环取 `/api/version`（与 `--marker`）→ 核对。
+
+`--cleanup`：核对全绿后删除记录里的构建 worktree——先过 `assertDisposableWorktree`（必须是本仓库的
+**linked、非 main** worktree；记录里的路径被人改过或指向主检出时一律不删，报告 `cleanupRefused`）。
 
 ### `deploy --target nas`
 

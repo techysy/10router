@@ -24,10 +24,36 @@ const os = require("os");
 const crypto = require("crypto");
 const childProcess = require("child_process");
 const { t } = require("../i18n");
-const { parseCommon, usageError } = require("../ops/shared");
+const opsShared = require("../ops/shared");
+const { parseCommon, usageError } = opsShared;
+// Git Bash (MSYS) rewrites a leading-slash argument before node sees it; the
+// repair lives in ops/shared.js (normalizeApiPath has done the same for `api`
+// since the first ops release) so there is one rule for every command.
+const { detectMsys, normalizePosixPath, repairPosixPath } = opsShared;
 
 const TARGETS = ["desktop", "nas"];
 const TEST_VERSION = /^\d+\.\d+\.\d+-test\.\d+$/;
+
+/**
+ * Thrown by the dev commands when they fail for a reason they can name. The
+ * `--json` envelope carries `reason` (a stable English ID an agent can branch
+ * on); the translated sentence in `error` is for the human reading it. Without
+ * a code the envelope still gets `reason: "failed"`.
+ */
+class DevError extends Error {
+  constructor(message, { reason = "failed", step = null, facts = null } = {}) {
+    super(message);
+    this.reason = reason;
+    this.step = step;
+    this.facts = facts;
+  }
+}
+
+/** The reason code a thrown value stands for, for the `--json` envelope. */
+function errorReason(err) {
+  if (err && typeof err.reason === "string" && err.reason) return err.reason;
+  return "failed";
+}
 const LOCK_MARKER = path.join("node_modules", ".10router-lock");
 // Scratch space shared by every child this CLI spawns (LF copies of the shell
 // scripts, the stamp ledger below). Outside the checkout, so nothing in here can
@@ -156,7 +182,7 @@ async function git(repo, args, deps = {}) {
     echo: deps.echo,
     spawn: deps.spawn,
   });
-  if (!res.ok) throw new Error(`git ${args.join(" ")} failed in ${repo}: ${(res.stderr || res.error || "").trim()}`);
+  if (!res.ok) throw new DevError(`git ${args.join(" ")} failed in ${repo}: ${(res.stderr || res.error || "").trim()}`, { reason: "git-failed" });
   return res.stdout.trim();
 }
 
@@ -173,7 +199,7 @@ async function resolveRef(repo, ref, deps = {}) {
   } catch {
     commit = "";
   }
-  if (!/^[0-9a-f]{40}$/.test(commit)) throw new Error(t("dev.common.refUnknown", { ref, repo }));
+  if (!/^[0-9a-f]{40}$/.test(commit)) throw new DevError(t("dev.common.refUnknown", { ref, repo }), { reason: "ref-unknown" });
   let pushed = true;
   try {
     pushed = (await git(repo, ["branch", "-r", "--contains", commit], { ...deps, echo: null })) !== "";
@@ -229,12 +255,12 @@ async function ensureWorktree(repo, wt, commit, deps = {}) {
   const exists = fs.existsSync(wt);
   if (exists) {
     const verdict = await assertDisposableWorktree(repo, wt, { ...deps, echo: null });
-    if (!verdict.ok) throw new Error(t(`dev.build.worktreeUnsafe.${verdict.reason}`, { wt }));
+    if (!verdict.ok) throw new DevError(t(`dev.build.worktreeUnsafe.${verdict.reason}`, { wt }), { reason: "worktree-unsafe" });
   }
   const steps = [];
   const exec = async (args, cwd) => {
     const res = await run("git", args, { cwd, env, echo, spawn });
-    if (!res.ok) throw new Error(`git ${args.join(" ")} failed: ${(res.stderr || res.error || "").trim()}`);
+    if (!res.ok) throw new DevError(`git ${args.join(" ")} failed: ${(res.stderr || res.error || "").trim()}`, { reason: "git-failed" });
     steps.push(args.join(" "));
   };
   if (!exists) {
@@ -251,9 +277,9 @@ async function ensureWorktree(repo, wt, commit, deps = {}) {
     await exec(["clean", "-q", "-fdx", "-e", "node_modules", "-e", "desktop/node_modules"], wt);
   }
   const head = (await run("git", ["rev-parse", "HEAD"], { cwd: wt, env, echo: null, spawn })).stdout.trim();
-  if (head !== commit) throw new Error(t("dev.build.headMismatch", { head: head.slice(0, 9), commit: commit.slice(0, 9) }));
+  if (head !== commit) throw new DevError(t("dev.build.headMismatch", { head: head.slice(0, 9), commit: commit.slice(0, 9) }), { reason: "head-mismatch" });
   const dirty = (await run("git", ["status", "--porcelain", "--untracked-files=no"], { cwd: wt, env, echo: null, spawn })).stdout.trim();
-  if (dirty) throw new Error(t("dev.build.treeDirty", { wt, dirty }));
+  if (dirty) throw new DevError(t("dev.build.treeDirty", { wt, dirty }), { reason: "tree-dirty" });
   return { created: !exists, steps };
 }
 
@@ -326,13 +352,18 @@ module.exports = {
   git,
   isRepoRoot,
   mainWorktree,
+  normalizePosixPath,
   npmInvocation,
   parseDevArgs,
   recordLockfile,
+  repairPosixPath,
   resetRoundLedger,
   resolveRef,
   runCommand,
   sha256File,
   toWslPath,
   usage,
+  DevError,
+  detectMsys,
+  errorReason,
 };

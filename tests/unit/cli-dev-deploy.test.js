@@ -328,15 +328,49 @@ describe("deploy — argument parsing", () => {
     expect(parse(["--target", "desktop", "--build", "B"]).errors).toEqual([]);
   });
 
-  it("the NAS defaults come from NAS_SSH / NAS_BASE / NAS_DATA_DIR / NAS_PORT when the module loads", () => {
+  it("the NAS defaults come from NAS_SSH / NAS_BASE / NAS_DATA_DIR / NAS_PORT when the module loads, and a bad NAS_PORT falls back to 20127", () => {
     process.env.NAS_SSH = "box";
     process.env.NAS_BASE = "/vol1/@appcenter/10router";
     process.env.NAS_DATA_DIR = "/vol1/@appdata/10router";
     process.env.NAS_PORT = "20199";
     expect(loadDev().deploy.DEFAULTS).toEqual({ host: "box", base: "/vol1/@appcenter/10router", dataDir: "/vol1/@appdata/10router", port: 20199 });
     delete process.env.NAS_PORT;
-    process.env.NAS_PORT = "not-a-number";
-    expect(loadDev().deploy.DEFAULTS.port).toBeNaN();
+    // Anything that is not a TCP port number is ignored, never carried into the ssh argv as NaN.
+    for (const bad of ["not-a-number", "", "0", "70000", "-1", "12.5"]) {
+      process.env.NAS_PORT = bad;
+      expect(loadDev().deploy.DEFAULTS.port, bad).toBe(20127);
+    }
+  });
+
+  it("--base and --data-dir take POSIX paths as the NAS sees them; a refreshed copy is repaired, an unfixable one is refused", () => {
+    expect(parse(["--target", "nas", "--backups"]).errors).toEqual([]);
+    expect(parse(["--target", "nas", "--backups", "--base", "/vol5/app"]).base).toBe("/vol5/app");
+    expect(parse(["--target", "nas", "--backups", "--base", "/vol5/app/"]).base).toBe("/vol5/app");
+    expect(parse(["--target", "nas", "--backups", "--base", "relative"]).errors).toEqual(['--base: expected a POSIX path starting with "/": relative']);
+    expect(parse(["--target", "nas", "--backups", "--data-dir", "relative"]).errors).toEqual(['--data-dir: expected a POSIX path starting with "/": relative']);
+    if (process.platform === "win32") {
+      const saved = { EXEPATH: process.env.EXEPATH, MSYSTEM: process.env.MSYSTEM };
+      process.env.EXEPATH = "C:\\Program Files\\Git\\bin";
+      process.env.MSYSTEM = "MINGW64";
+      try {
+        // What Git Bash hands over for --base /vol4/x: repaired back to the path that was typed.
+        const fixed = parse(["--target", "nas", "--backups", "--base", "C:/Program Files/Git/vol4/app"]);
+        expect(fixed.errors).toEqual([]);
+        expect(fixed.base).toBe("/vol4/app");
+        expect(fixed.recovered).toEqual([{ flag: "--base", from: "C:/Program Files/Git/vol4/app", to: "/vol4/app" }]);
+      } finally {
+        if (saved.EXEPATH === undefined) delete process.env.EXEPATH;
+        else process.env.EXEPATH = saved.EXEPATH;
+        if (saved.MSYSTEM === undefined) delete process.env.MSYSTEM;
+        else process.env.MSYSTEM = saved.MSYSTEM;
+      }
+    }
+  });
+
+  it("--allow-release is refused with a reason, never silently ignored", () => {
+    expect(parse(["--target", "nas", "--build", "B", "--allow-release"]).errors).toEqual([
+      "--allow-release is not supported by deploy: the pre-deploy gate refuses a release number on a test build",
+    ]);
   });
 });
 
@@ -586,14 +620,31 @@ describe.runIf(process.platform === "win32")("deploy — run, desktop", () => {
   it("--cleanup removes the build worktree after a green deploy, and only then", async () => {
     const fx = deployFixture();
     desktopBuild(fx);
-    const r = await runDeploy(["--target", "desktop", "--build", fx.build, "--yes", "--cleanup", "--json"], { answers: nasAnswers(), fetchImpl: fetchFor(SERVED_DESK).fetchImpl });
+    // The worktree path comes from build-desktop.json: the cleanup guard asks git
+    // whether it is a linked (non-main) worktree before anything is removed.
+    const porcelain = `worktree ${FX.repo.replace(/\\/g, "/")}\nHEAD 1111111111111111111111111111111111111111\nbranch refs/heads/main\n\nworktree ${fx.wt.replace(/\\/g, "/")}\nHEAD 2222222222222222222222222222222222222222\nbranch refs/heads/some-branch\n`;
+    const answers = (extra = {}) => (cmd, args) => (cmd === "git" && args.includes("list") ? ok(porcelain) : nasAnswers(extra)(cmd, args));
+    const r = await runDeploy(["--target", "desktop", "--build", fx.build, "--yes", "--cleanup", "--json"], { answers: answers(), fetchImpl: fetchFor(SERVED_DESK).fetchImpl });
     expect(r.code).toBe(0);
-    const git = r.calls.find((c) => c.cmd === "git");
-    expect(git.args).toEqual(["-C", FX.repo, "worktree", "remove", "--force", fx.wt]);
+    const gitCalls = r.calls.filter((c) => c.cmd === "git");
+    expect(gitCalls.map((c) => c.args)).toEqual([
+      ["-C", FX.repo, "worktree", "list", "--porcelain"],
+      ["-C", FX.repo, "worktree", "remove", "--force", fx.wt],
+    ]);
     expect(JSON.parse(r.log[0]).cleanedUp).toBe(fx.wt);
-    const kept = await runDeploy(["--target", "desktop", "--build", fx.build, "--yes"], { answers: nasAnswers(), fetchImpl: fetchFor(SERVED_DESK).fetchImpl });
+    const kept = await runDeploy(["--target", "desktop", "--build", fx.build, "--yes"], { answers: answers(), fetchImpl: fetchFor(SERVED_DESK).fetchImpl });
     expect(kept.code).toBe(0);
     expect(spawned(kept, "git")).toEqual([]);
+    // A record whose worktree is the MAIN checkout (or a stranger path) is refused: nothing is removed.
+    const mainPorcelain = `worktree ${FX.repo.replace(/\\/g, "/")}\nHEAD 1111111111111111111111111111111111111111\nbranch refs/heads/main\n`;
+    const refused = await runDeploy(["--target", "desktop", "--build", fx.build, "--yes", "--cleanup"], {
+      answers: (cmd, args) => (cmd === "git" && args.includes("list") ? ok(mainPorcelain) : nasAnswers()(cmd, args)),
+      fetchImpl: fetchFor(SERVED_DESK).fetchImpl,
+    });
+    expect(refused.code).toBe(0);
+    const refusedGit = refused.calls.filter((c) => c.cmd === "git");
+    expect(refusedGit.map((c) => c.args)).toEqual([["-C", FX.repo, "worktree", "list", "--porcelain"]]);
+    expect(refused.text).toContain(`note: ${fx.wt} was not removed (not-a-worktree)`);
   });
 });
 

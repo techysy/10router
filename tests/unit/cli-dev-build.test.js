@@ -390,14 +390,40 @@ describe("build — argument parsing", () => {
     expect(parse([]).errors).toEqual(["--target must be one of: desktop, nas", "--ref is required (the commit, tag or branch to build)", "--version is required (e.g. 1.9.0-test.3)"]);
     const good = parse(BASE);
     expect(good.errors).toEqual([]);
-    expect(good).toMatchObject({ target: "nas", ref: "abc1234", version: VERSION, package: "full", smoke: true, allowRelease: false, json: false });
+    expect(good).toMatchObject({ target: "nas", ref: "abc1234", version: VERSION, package: "full", smoke: true, json: false });
     expect(parse([...BASE, "stray"]).errors).toEqual(["unknown argument: stray"]);
   });
 
-  it("a version must be X.Y.Z-test.N unless --allow-release says otherwise", () => {
-    expect(parse(["--target", "nas", "--ref", "a", "--version", "1.9.0"]).errors).toEqual(["--version must look like X.Y.Z-test.N (a release number needs --allow-release)"]);
+  it("a version must be X.Y.Z-test.N, and --allow-release is refused with a reason (it is not a build option)", () => {
+    expect(parse(["--target", "nas", "--ref", "a", "--version", "1.9.0"]).errors).toEqual(["--version must look like X.Y.Z-test.N"]);
     expect(parse(["--target", "nas", "--ref", "a", "--version", "v1.9.0-test.3"]).errors[0]).toContain("--version must look like");
-    expect(parse(["--target", "nas", "--ref", "a", "--version", "1.9.0", "--allow-release"]).errors).toEqual([]);
+    expect(parse(["--target", "nas", "--ref", "a", "--version", "1.9.0", "--allow-release"]).errors).toEqual([
+      "--allow-release is not supported by build: a version must look like X.Y.Z-test.N (release numbers are stamped by a release, not by build)",
+      "--version must look like X.Y.Z-test.N",
+    ]);
+    // Refused even with a valid test version — never silently ignored.
+    expect(parse(["--target", "nas", "--ref", "a", "--version", "1.9.0-test.3", "--allow-release"]).errors).toHaveLength(1);
+  });
+
+  it("--clone takes a POSIX path, repairs one Git Bash rewrote, and refuses a non-path", () => {
+    expect(parse([...BASE, "--clone", "/root/projects/x"]).clone).toBe("/root/projects/x");
+    expect(parse([...BASE, "--clone", "/root/projects/x/"]).clone).toBe("/root/projects/x");
+    expect(parse([...BASE, "--clone", "relative/path"]).errors).toEqual(['--clone: expected a POSIX path starting with "/": relative/path']);
+    if (process.platform === "win32") {
+      const saved = { EXEPATH: process.env.EXEPATH, MSYSTEM: process.env.MSYSTEM };
+      process.env.EXEPATH = "C:\\Program Files\\Git\\bin";
+      process.env.MSYSTEM = "MINGW64";
+      try {
+        const fixed = parse([...BASE, "--clone", "C:/Program Files/Git/root/projects/x"]);
+        expect(fixed.errors).toEqual([]);
+        expect(fixed.clone).toBe("/root/projects/x");
+      } finally {
+        if (saved.EXEPATH === undefined) delete process.env.EXEPATH;
+        else process.env.EXEPATH = saved.EXEPATH;
+        if (saved.MSYSTEM === undefined) delete process.env.MSYSTEM;
+        else process.env.MSYSTEM = saved.MSYSTEM;
+      }
+    }
   });
 
   it("--package belongs to the desktop target", () => {
@@ -666,6 +692,40 @@ describe.runIf(process.platform === "win32")("build — run, desktop", () => {
     expect(JSON.parse(r.log[0])).toMatchObject({ target: "desktop", commit: COMMIT, buildId: "BldDesktop1" });
   });
 
+  it("--json failure carries a stable reason code beside the human error text", async () => {
+    const fx = fixture();
+    const state = { refCommit: COMMIT, porcelain: porcelain(fx.repo, fx.wt, COMMIT) };
+    expect((await runBuild(fx, state)).code).toBe(0);
+    state.refCommit = OTHER;
+    const again = await runBuild(fx, state, ["--json"]);
+    expect(again.code).toBe(1);
+    const env = JSON.parse(again.log[0]);
+    expect(env).toMatchObject({ schemaVersion: 1, ok: false, target: "desktop", reason: "version-reused" });
+    expect(env.error).toContain(`${VERSION} was already built from ${SHORT}`);
+    const unknown = await runBuild(fixture(), { refCommit: null }, ["--json"]);
+    expect(JSON.parse(unknown.log[0])).toMatchObject({ ok: false, reason: "ref-unknown" });
+    // A step failure names the step too.
+    const fx2 = fixture();
+    const mainTree = await runBuild(fx2, { refCommit: COMMIT, porcelain: porcelain(fx2.wt, fx2.repo, COMMIT) }, ["--json"]);
+    expect(mainTree.code).toBe(1);
+    expect(JSON.parse(mainTree.log[0])).toMatchObject({ ok: false, reason: "worktree-unsafe" });
+    // A real step that fails: the build script exits non-zero.
+    const fx3 = fixture();
+    const { build } = loadDev("en");
+    const runner = fakeRunner((cmd, args) => {
+      if (cmd === "git") return gitFake({ refCommit: COMMIT, porcelain: porcelain(fx3.repo, fx3.wt, COMMIT) })(cmd, args);
+      if (cmd === process.execPath && args.some((a) => a.endsWith("build-cli.js"))) return { ok: false, status: 1, stdout: "", stderr: "boom from webpack" };
+      return ok();
+    });
+    const cap = capture();
+    const code = await build.run(["--target", "desktop", "--ref", "abc1234", "--version", VERSION, "--package", "none", "--repo", fx3.repo, "--worktree", fx3.wt, "--out", fx3.out, "--json"], { runCommand: runner.runCommand });
+    cap.restore();
+    expect(code).toBe(1);
+    const stepEnv = JSON.parse(cap.out.log[0]);
+    expect(stepEnv).toMatchObject({ ok: false, reason: "step-build-failed", step: "build" });
+    expect(stepEnv.error).toContain("boom from webpack");
+  });
+
   it("a ref that is on no remote branch is built, and the operator is told", async () => {
     const fx = fixture();
     const r = await runBuild(fx, { refCommit: COMMIT, pushed: false, porcelain: porcelain(fx.repo, fx.wt, COMMIT) });
@@ -785,15 +845,16 @@ describe("build — run, nas", () => {
     expect(r.log.join("\n")).toContain(`ref: publishing ${refName}`);
   });
 
-  it("passes --clone / --no-smoke / --wsl-distro through, and --allow-release to the gate", async () => {
+  it("passes --clone / --no-smoke / --wsl-distro through", async () => {
     const fx = fixture();
     nasFiles(fx.out);
-    const r = await runNas(fx, { refCommit: COMMIT }, ["--clone", "/root/projects/x", "--no-smoke", "--wsl-distro", "Ubuntu-22.04", "--allow-release"]);
+    const r = await runNas(fx, { refCommit: COMMIT }, ["--clone", "/root/projects/x", "--no-smoke", "--wsl-distro", "Ubuntu-22.04"]);
     expect(r.code).toBe(0);
     const wsl = r.calls.find((c) => c.cmd === "wsl.exe" || c.cmd === "bash");
     if (process.platform === "win32") expect(wsl.args.slice(0, 6)).toEqual(["-d", "Ubuntu-22.04", "-u", "root", "--exec", "bash"]);
     expect(wsl.args.slice(-3)).toEqual(["--clone", "/root/projects/x", "--no-smoke"]);
-    expect(r.calls.find((c) => c.cmd === process.execPath).args.at(-1)).toBe("--allow-release");
+    // The gate is always asked for JSON, and never told to accept a release number.
+    expect(r.calls.find((c) => c.cmd === process.execPath).args).not.toContain("--allow-release");
   });
 
   it("a failed WSL build, a failed gate or missing artifacts exit 1 — and the throwaway ref is gone either way", async () => {

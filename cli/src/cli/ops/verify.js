@@ -23,7 +23,7 @@
  */
 
 const { t } = require("../i18n");
-const { parseCommon, resolveTarget, request, tokenHeaders, usageError } = require("./shared");
+const { parseCommon, repairPosixPath, resolveTarget, request, tokenHeaders, usageError } = require("./shared");
 
 const SCHEMA_VERSION = 1;
 const OK = "ok";
@@ -125,6 +125,24 @@ function parseVerifyArgs(argv) {
   if (out.path && out.marker === null) out.errors.push("--path needs --marker");
   if (out.marker !== null && out.marker.trim() === "") out.errors.push("--marker needs a value");
   if (out.expectSha && !/^[0-9a-f]{7,40}$/i.test(out.expectSha)) out.errors.push("--expect-sha must be a git sha (7-40 hex chars)");
+  // --path is a substring of the served asset URL (e.g. "dashboard/experimental",
+  // "/css/"), so unlike --base it may be relative. Only values Git Bash actually
+  // rewrote are repaired: a drive path (restored from the MSYS root) or the
+  // documented "//x" escape, which MSYS leaves alone and which becomes "/x".
+  if (out.path !== null) {
+    const raw = out.path;
+    if (/^[A-Za-z]:[\\/]/.test(raw)) {
+      const repaired = repairPosixPath(raw);
+      if (repaired.error) out.errors.push(`--path: ${repaired.error}`);
+      else {
+        out.path = repaired.value;
+        if (repaired.recoveredFrom) out.pathRecoveredFrom = repaired.recoveredFrom;
+      }
+    } else if (raw.startsWith("//") && !raw.startsWith("///")) {
+      out.path = `/${raw.replace(/^\/+/, "")}`;
+      out.pathRecoveredFrom = raw;
+    }
+  }
   return out;
 }
 

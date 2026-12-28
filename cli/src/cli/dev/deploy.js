@@ -44,9 +44,20 @@ const DEFAULTS = {
   host: process.env.NAS_SSH || "nas",
   base: process.env.NAS_BASE || "/vol4/@appcenter/10router",
   dataDir: process.env.NAS_DATA_DIR || "/vol4/@appdata/10router",
-  port: Number(process.env.NAS_PORT || 20127),
+  port: nasPortFromEnv(process.env.NAS_PORT),
 };
 const NO_BUILD = { version: null, commit: "", buildId: null, artifacts: [] };
+
+/**
+ * The NAS port from the environment: a valid TCP port number, else the default.
+ * `Number("not-a-number")` is NaN, and NaN would travel into the ssh argv as
+ * the literal "NaN" rather than fail here.
+ */
+function nasPortFromEnv(raw, fallback = 20127) {
+  if (raw === undefined || raw === "") return fallback;
+  const port = Number(raw);
+  return Number.isInteger(port) && port > 0 && port < 65536 ? port : fallback;
+}
 
 function installedAppDir(env = process.env) {
   return path.join(env.LOCALAPPDATA || path.join(env.USERPROFILE || "", "AppData", "Local"), "Programs", "10Router");
@@ -62,7 +73,6 @@ function parseDeployArgs(argv) {
     build: null,
     yes: false,
     marker: null,
-    allowRelease: false,
     // desktop
     mode: "replace",
     stopTimeout: 180,
@@ -75,6 +85,7 @@ function parseDeployArgs(argv) {
     keepBackups: 0,
     backups: false,
     rollback: null,
+    recovered: [],
   };
   const used = new Set();
   if (common.port !== null) used.add("--port");
@@ -90,7 +101,7 @@ function parseDeployArgs(argv) {
     else if (arg === "--build") out.build = take();
     else if (arg === "--yes") out.yes = true;
     else if (arg === "--marker") out.marker = take();
-    else if (arg === "--allow-release") out.allowRelease = true;
+    else if (arg === "--allow-release") errors.push("--allow-release is not supported by deploy: the pre-deploy gate refuses a release number on a test build");
     else if (arg === "--mode") out.mode = take();
     else if (arg === "--stop-timeout") out.stopTimeout = Number(take());
     else if (arg === "--cleanup") out.cleanup = true;
@@ -115,6 +126,19 @@ function parseDeployArgs(argv) {
   // that typed --host while deploying to the desktop meant something.
   if (out.target === "desktop") for (const a of used) if (NAS_ONLY.has(a)) errors.push(`${a} applies to --target nas only`);
   if (out.target === "nas") for (const a of used) if (DESKTOP_ONLY.has(a)) errors.push(`${a} applies to --target desktop only`);
+  // --base and --data-dir are paths on the NAS. On Git Bash a leading "/" is
+  // rewritten (C:/Program Files/Git/vol4/…) before node sees it; repair what
+  // the MSYS root can account for, and refuse anything else.
+  for (const flag of ["base", "dataDir"]) {
+    const name = flag === "dataDir" ? "--data-dir" : "--base";
+    if (out.target !== "nas" && !used.has(name)) continue;
+    const repaired = shared.repairPosixPath(out[flag]);
+    if (repaired.error) errors.push(`${name}: ${repaired.error}`);
+    else {
+      out[flag] = repaired.value;
+      if (repaired.recoveredFrom) out.recovered.push({ flag: name, from: repaired.recoveredFrom, to: repaired.value });
+    }
+  }
   return out;
 }
 
@@ -272,20 +296,20 @@ async function probeLocal(marker, deps) {
 async function deployDesktop({ opts, manifest, buildDir, log, deps }) {
   const run = deps.runCommand || shared.runCommand;
   const env = shared.childEnv();
-  if (process.platform !== "win32") throw new Error(t("dev.common.windowsOnly"));
+  if (process.platform !== "win32") throw new shared.DevError(t("dev.common.windowsOnly"), { reason: "windows-only" });
   const packaging = manifest.packaging || "none";
   let artifacts;
   if (opts.mode === "install") {
     const setup = manifest.artifacts.find((a) => /^10Router-Win-Setup-.*\.exe$/.test(a.name));
-    if (!setup) throw new Error(t("dev.deploy.needPackage", { mode: "install", flag: "--package full", packaging, alt: "" }));
+    if (!setup) throw new shared.DevError(t("dev.deploy.needPackage", { mode: "install", flag: "--package full", packaging, alt: "" }), { reason: "need-package" });
     artifacts = withBytes(verifyArtifacts(buildDir, manifest, { fsImpl: deps.fsImpl }).filter((a) => a.name === setup.name), manifest);
   } else {
     if (opts.mode === "replace" && !manifest.winUnpacked) {
-      throw new Error(t("dev.deploy.needPackage", { mode: "replace", flag: "--package dir", packaging, alt: t("dev.deploy.needPackageAlt") }));
+      throw new shared.DevError(t("dev.deploy.needPackage", { mode: "replace", flag: "--package dir", packaging, alt: t("dev.deploy.needPackageAlt") }), { reason: "need-package" });
     }
-    if (!manifest.worktree) throw new Error(t("dev.deploy.noWorktree"));
+    if (!manifest.worktree) throw new shared.DevError(t("dev.deploy.noWorktree"), { reason: "no-worktree" });
     const staged = checkStagedTree(manifest, opts.mode, { fsImpl: deps.fsImpl });
-    if (!staged.ok) throw new Error(t(`dev.deploy.stagedBad.${staged.reason}`, { where: staged.where }));
+    if (!staged.ok) throw new shared.DevError(t(`dev.deploy.stagedBad.${staged.reason}`, { where: staged.where }), { reason: "staged-tree-bad" });
     artifacts = [{ name: opts.mode === "hot" ? "worktree/cli/app" : "win-unpacked/resources/app", ok: true, sha256: `BUILD_ID ${manifest.buildId}` }];
   }
   const plan = planDeploy({ opts, manifest, artifacts, target: installedAppDir(deps.env) });
@@ -303,15 +327,24 @@ async function deployDesktop({ opts, manifest, buildDir, log, deps }) {
   shared.resetRoundLedger({ fsImpl: deps.fsImpl });
   log(t("dev.deploy.step.ps1"));
   const res = await run("powershell.exe", psArgs, { cwd: path.dirname(ps1), env, spawn: deps.spawn });
-  if (!res.ok) throw new Error(`${t("dev.common.stepFailed", { step: "test-local.ps1", error: res.error || "" })}`);
+  if (!res.ok) throw new shared.DevError(`${t("dev.common.stepFailed", { step: "test-local.ps1", error: res.error || "" })}`, { reason: "step-ps1-failed", step: "ps1" });
 
   // Closed loop: what is answering must be what was built.
   const served = await probeLocal(opts.marker, deps);
   const checks = judgeServed(manifest, served.version, served.marker);
   const result = { plan, checks, served: served.version };
   if (opts.cleanup) {
-    await shared.git(deps.repo, ["worktree", "remove", "--force", manifest.worktree], { ...deps, echo: null });
-    result.cleanedUp = manifest.worktree;
+    // The worktree path comes from build-desktop.json — a file this command did
+    // not write. `worktree remove --force` on it is destructive, so it is the
+    // same guard the build's own reuse path has: only a linked (non-main)
+    // worktree of this checkout may go.
+    const verdict = await shared.assertDisposableWorktree(deps.repo, manifest.worktree, { ...deps, echo: null });
+    if (!verdict.ok) {
+      result.cleanupRefused = { worktree: manifest.worktree, reason: verdict.reason };
+    } else {
+      await shared.git(deps.repo, ["worktree", "remove", "--force", manifest.worktree], { ...deps, echo: null });
+      result.cleanedUp = manifest.worktree;
+    }
   }
   return { ...result, code: checks.every((c) => c.ok) ? 0 : 1 };
 }
@@ -325,7 +358,7 @@ async function deployNas({ opts, manifest, buildDir, log, deps }) {
     const plan = planDeploy({ opts, manifest, artifacts: [], target });
     log(renderPlan(plan));
     const res = await runRemote(opts.host, "backups", [opts.base], deps, null);
-    if (!res.ok) throw new Error(`${t("dev.common.stepFailed", { step: "backups", error: res.error || "" })} ${res.stderr.trim()}`);
+    if (!res.ok) throw new shared.DevError(`${t("dev.common.stepFailed", { step: "backups", error: res.error || "" })} ${res.stderr.trim()}`, { reason: "step-backups-failed", step: "backups" });
     const facts = parseFacts(res.stdout);
     log(`  ${t("dev.deploy.backupsTitle")}`);
     for (const b of facts.backups) log(`  ${b.name}  ${(b.bytes / 1048576).toFixed(0)} MB`);
@@ -340,16 +373,16 @@ async function deployNas({ opts, manifest, buildDir, log, deps }) {
     log(t("dev.deploy.step.rollback"));
     const res = await runRemote(opts.host, "rollback", [opts.base, opts.rollback, opts.port], deps, process.stderr);
     const facts = parseFacts(`${res.stdout}\n${res.stderr}`);
-    if (!res.ok || !facts.rollbackDone) throw new Error(`${t("dev.common.stepFailed", { step: "rollback", error: res.error || "" })} ${res.stderr.trim().split("\n").slice(-5).join(" | ")}`);
+    if (!res.ok || !facts.rollbackDone) throw new shared.DevError(`${t("dev.common.stepFailed", { step: "rollback", error: res.error || "" })} ${res.stderr.trim().split("\n").slice(-5).join(" | ")}`, { reason: "step-rollback-failed", step: "rollback" });
     return { plan, rollbackDone: facts.rollbackDone, served: facts.version, code: 0 };
   }
 
   // Hot replace. Nothing leaves this machine until the artifacts are proven.
   const tarName = manifest.artifacts.map((a) => a.name).find((n) => n.endsWith("-server.tar.gz"));
-  if (!tarName) throw new Error(t("dev.deploy.notNasBuild"));
+  if (!tarName) throw new shared.DevError(t("dev.deploy.notNasBuild"), { reason: "not-nas-build" });
   const verified = withBytes(verifyArtifacts(buildDir, manifest, { fsImpl: deps.fsImpl }), manifest);
   const sums = checkSumsFile(buildDir, manifest, { fsImpl: deps.fsImpl });
-  if (!sums.ok) throw new Error(t(`dev.deploy.sumsBad.${sums.reason}`, { names: (sums.mismatches || []).join(", ") }));
+  if (!sums.ok) throw new shared.DevError(t(`dev.deploy.sumsBad.${sums.reason}`, { names: (sums.mismatches || []).join(", ") }), { reason: "sums-bad" });
   const plan = planDeploy({ opts, manifest, artifacts: verified, target });
   log(renderPlan(plan));
   if (verified.some((a) => !a.ok)) return { plan, code: 1, refused: verified.filter((a) => !a.ok) };
@@ -357,7 +390,6 @@ async function deployNas({ opts, manifest, buildDir, log, deps }) {
 
   log(t("dev.deploy.step.gate"));
   const gateArgs = [path.join(deps.repo, "scripts", "fpk-deploy-gate.mjs"), path.join(buildDir, tarName), "--json"];
-  if (opts.allowRelease) gateArgs.push("--allow-release");
   const gate = await run(process.execPath, gateArgs, { cwd: deps.repo, env, spawn: deps.spawn, echo: null });
   let gateFacts = null;
   try {
@@ -369,17 +401,17 @@ async function deployNas({ opts, manifest, buildDir, log, deps }) {
 
   log(t("dev.deploy.step.ssh"));
   const pre = await run("ssh", ["-o", "BatchMode=yes", opts.host, "sudo", "-n", "true"], { env, spawn: deps.spawn, echo: null });
-  if (!pre.ok) throw new Error(t("dev.deploy.sshRefused", { host: opts.host, error: pre.error || "" }));
+  if (!pre.ok) throw new shared.DevError(t("dev.deploy.sshRefused", { host: opts.host, error: pre.error || "" }), { reason: "ssh-refused", step: "ssh" });
 
   const ts = Math.floor(Date.now() / 1000);
   const remoteTar = `/tmp/10rf-deploy-${ts}.tar.gz`;
   log(t("dev.deploy.step.upload"));
   const up = await run("scp", ["-q", "-o", "BatchMode=yes", path.join(buildDir, tarName), `${opts.host}:${remoteTar}`], { env, spawn: deps.spawn, echo: null });
-  if (!up.ok) throw new Error(`${t("dev.common.stepFailed", { step: "scp", error: up.error || "" })} ${up.stderr.trim()}`);
+  if (!up.ok) throw new shared.DevError(`${t("dev.common.stepFailed", { step: "scp", error: up.error || "" })} ${up.stderr.trim()}`, { reason: "step-upload-failed", step: "upload" });
   const localMd5 = crypto.createHash("md5").update(fs.readFileSync(path.join(buildDir, tarName))).digest("hex");
   const md = await run("ssh", ["-o", "BatchMode=yes", opts.host, "md5sum", remoteTar], { env, spawn: deps.spawn, echo: null });
   const remoteMd5 = md.ok ? md.stdout.split(/\s+/)[0] : "";
-  if (remoteMd5 !== localMd5) throw new Error(t("dev.deploy.md5Mismatch", { remote: remoteMd5 || md.error, local: localMd5 }));
+  if (remoteMd5 !== localMd5) throw new shared.DevError(t("dev.deploy.md5Mismatch", { remote: remoteMd5 || md.error, local: localMd5 }), { reason: "md5-mismatch", step: "upload" });
 
   log(t("dev.deploy.step.remote"));
   const remoteArgs = [opts.base, ts, remoteTar, opts.dataDir, opts.port, manifest.buildId];
@@ -387,7 +419,7 @@ async function deployNas({ opts, manifest, buildDir, log, deps }) {
   const rem = await runRemote(opts.host, "deploy", remoteArgs, deps, process.stderr);
   const facts = parseFacts(`${rem.stdout}\n${rem.stderr}`);
   if (facts.rolledBack !== null) return { plan, code: 1, rolledBack: true, healthy: facts.rolledBack, backup: `server.bak-${ts}` };
-  if (!rem.ok || !facts.done) throw new Error(`${t("dev.common.stepFailed", { step: "remote", error: rem.error || "" })} ${rem.stderr.trim().split("\n").slice(-8).join(" | ")}`);
+  if (!rem.ok || !facts.done) throw new shared.DevError(`${t("dev.common.stepFailed", { step: "remote", error: rem.error || "" })} ${rem.stderr.trim().split("\n").slice(-8).join(" | ")}`, { reason: "step-remote-failed", step: "remote" });
 
   const checks = judgeServed(manifest, facts.version, facts.marker);
   // The backup's name is the timestamp we chose and handed over — not something echoed back.
@@ -431,6 +463,7 @@ async function run(argv = [], deps = {}) {
         if ((result.checks || []).every((c) => c.ok)) {
           log(t("dev.deploy.done", { version: plan.version, target: plan.targetAddress }));
           if (result.backup) log(t("dev.deploy.doneBackup", { backup: result.backup }));
+          if (result.cleanupRefused) log(t("dev.deploy.cleanupRefused", { wt: result.cleanupRefused.worktree, reason: result.cleanupRefused.reason }));
         } else log(t("dev.deploy.mismatch"));
       }
       return code;
@@ -446,6 +479,7 @@ async function run(argv = [], deps = {}) {
   };
 
   try {
+    if (opts.recovered.length) for (const r of opts.recovered) console.error(t("dev.common.pathRecovered", { flag: r.flag, raw: r.from, path: r.to }));
     const management = opts.target === "nas" && (opts.backups || opts.rollback);
     let manifest = NO_BUILD;
     if (!management) {
@@ -460,8 +494,12 @@ async function run(argv = [], deps = {}) {
     const ctx = { opts, manifest, buildDir: opts.build ? path.resolve(opts.build) : null, log, deps };
     return emit(await (opts.target === "desktop" ? deployDesktop(ctx) : deployNas(ctx)));
   } catch (err) {
-    if (opts.json) console.log(JSON.stringify({ schemaVersion: SCHEMA_VERSION, ok: false, target: opts.target, error: err?.message || String(err) }, null, 2));
-    else console.error(`✗ ${err?.message || err}`);
+    const envelope = { schemaVersion: SCHEMA_VERSION, ok: false, target: opts.target, reason: shared.errorReason(err) };
+    if (err?.step) envelope.step = err.step;
+    if (err?.facts) envelope.facts = err.facts;
+    envelope.error = err?.message || String(err);
+    if (opts.json) console.log(JSON.stringify(envelope, null, 2));
+    else console.error(`✗ ${envelope.error}`);
     return 1;
   }
 }
