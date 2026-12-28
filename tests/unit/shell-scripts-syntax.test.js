@@ -152,20 +152,64 @@ describe("fpk-local.sh ↔ build", () => {
     const file = path.join(dir, ".test-round.json");
     const run = (version) => execFileSync(process.execPath, ["-e", clamp, file, version], { encoding: "utf8" });
     try {
+      const ledger = () => JSON.parse(readFileSync(file, "utf8"));
+      // A newer round needs no help: untouched.
       writeFileSync(file, JSON.stringify({ "1.8.9": 23, "1.9.0": 2 }) + "\n");
       run("1.9.0-test.3");
-      expect(JSON.parse(readFileSync(file, "utf8"))).toEqual({ "1.8.9": 23, "1.9.0": 2 }); // newer round: untouched
+      expect(ledger()).toEqual({ "1.8.9": 23, "1.9.0": 2 });
+      // The round the ledger holds: lowered by one, so the stamp script's N+1 gate lets exactly it through again
+      // (after stamping, the stamp script writes the round back).
       run("1.9.0-test.2");
-      expect(JSON.parse(readFileSync(file, "utf8"))).toEqual({ "1.8.9": 23, "1.9.0": 1 }); // same round again: let through
+      expect(ledger()).toEqual({ "1.8.9": 23, "1.9.0": 1 });
+      // An OLDER round is not retried: the ledger is left alone so the N+1 gate refuses it. This is the case
+      // `asked <= used` got wrong — it let test.1 through and rewound the ledger to 0.
+      writeFileSync(file, JSON.stringify({ "1.8.9": 23, "1.9.0": 2 }) + "\n");
       run("1.9.0-test.1");
-      expect(JSON.parse(readFileSync(file, "utf8"))).toEqual({ "1.8.9": 23, "1.9.0": 0 });
+      expect(ledger()).toEqual({ "1.8.9": 23, "1.9.0": 2 });
+      run("1.8.9-test.22");
+      expect(ledger()).toEqual({ "1.8.9": 23, "1.9.0": 2 });
+      // Newer round of another core, and a non-test version: untouched.
       run("1.8.9-test.24");
-      expect(JSON.parse(readFileSync(file, "utf8"))).toEqual({ "1.8.9": 23, "1.9.0": 0 });
+      expect(ledger()).toEqual({ "1.8.9": 23, "1.9.0": 2 });
       run("1.9.1");
-      expect(JSON.parse(readFileSync(file, "utf8"))).toEqual({ "1.8.9": 23, "1.9.0": 0 }); // not a test number: nothing to do
+      expect(ledger()).toEqual({ "1.8.9": 23, "1.9.0": 2 });
+      // No ledger at all: nothing invented.
       rmSync(file);
       run("1.9.0-test.1");
-      expect(existsSync(file)).toBe(false); // no ledger at all: nothing invented
+      expect(existsSync(file)).toBe(false);
+
+      // Cross-check against the real stamp script's N+1 gate: after the clamp the same round passes the gate's
+      // N+1 check, an older round is still refused by it. The core is 1.0.0 — below the last release — so the
+      // gate that gets PAST N+1 is still stopped by the release comparison and never stamps the real checkout.
+      const gate = path.join(ROOT, "scripts/test-build-version.mjs");
+      const gateError = (version) => {
+        try {
+          execFileSync(process.execPath, [gate, version], {
+            cwd: ROOT,
+            encoding: "utf8",
+            stdio: ["ignore", "pipe", "pipe"],
+            env: { ...process.env, TEST_BUILD_ROUND_FILE: file },
+          });
+          return { ok: true, message: "" };
+        } catch (e) {
+          return { ok: false, message: `${e.stderr || ""}${e.stdout || ""}` };
+        }
+      };
+      writeFileSync(file, JSON.stringify({ "1.0.0": 2 }) + "\n");
+      expect(gateError("1.0.0-test.2").message).toMatch(/ALREADY used for 1\.0\.0/);
+      // With the clamp applied, N+1 no longer refuses it (the release comparison still does).
+      writeFileSync(file, JSON.stringify({ "1.0.0": 2 }) + "\n");
+      run("1.0.0-test.2");
+      expect(ledger()).toEqual({ "1.0.0": 1 });
+      const afterClamp = gateError("1.0.0-test.2");
+      expect(afterClamp.ok, "the clamp must not make a below-release version stampable").toBe(false);
+      expect(afterClamp.message).not.toMatch(/ALREADY used/);
+      expect(afterClamp.message).toMatch(/not greater than the last release/);
+      // An older round: the clamp leaves the ledger alone, so the gate still refuses it.
+      writeFileSync(file, JSON.stringify({ "1.0.0": 2 }) + "\n");
+      run("1.0.0-test.1");
+      expect(ledger()).toEqual({ "1.0.0": 2 });
+      expect(gateError("1.0.0-test.1").message).toMatch(/ALREADY used for 1\.0\.0/);
     } finally {
       rmSync(dir, { recursive: true, force: true });
     }
