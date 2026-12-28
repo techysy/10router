@@ -52,7 +52,16 @@ logs/*
 source/*
 .cursor/*
 docs/*
+# `docs/*` ignores the directories docs/zh-CN and docs/en too, and git never
+# re-includes a file inside an ignored directory — the `!docs/zh-CN/*.md` form
+# was a dead rule (new docs only landed because `git add -f` was used every
+# time). Re-include the two directories, then everything in them except markdown.
 !docs/ARCHITECTURE.md
+!docs/README.md
+!docs/en/
+!docs/zh-CN/
+docs/en/*
+docs/zh-CN/*
 !docs/en/*.md
 !docs/zh-CN/*.md
 test/*
