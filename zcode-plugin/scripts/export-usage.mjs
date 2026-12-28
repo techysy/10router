@@ -1,12 +1,13 @@
 #!/usr/bin/env node
 /**
- * 10router usage exporter — supports ZCode, OpenCode, mirasim, Xiaomi MiMo
- * *and* another 10Router/9Router instance.
+ * 10router usage exporter — supports ZCode, OpenCode, mirasim, Xiaomi MiMo,
+ * LobsterAI *and* another 10Router/9Router instance.
  *
  * Reads a local model-usage ledger (ZCode: ~/.zcode/cli/db/db.sqlite,
  * OpenCode: ~/.local/share/opencode/opencode.db,
  * mirasim: ~/.mirasim/insights/usage-*.ndjson,
  * Xiaomi MiMo: ~/.local/share/mimocode/mimocode.db,
+ * LobsterAI: %APPDATA%/LobsterAI/lobsterai.sqlite (or platform equivalent),
  * 10Router/9Router instance: its own data.sqlite via --db or auto-discovery)
  * and either POSTs to 10Router's /api/settings/database/import-usage (online)
  * or writes a JSON file for offline import.
@@ -21,6 +22,8 @@
  *   --source opencode   read OpenCode desktop ledger
  *   --source mirasim    read mirasim desktop insights ledger
  *   --source mimo       read Xiaomi MiMo (mimocode) desktop ledger
+ *   --source lobsterai  read LobsterAI desktop ledger (cowork_messages.metadata.turnUsage)
+ *                       (--db or env LOBSTERAI_DB to override path)
  *   --source 10r        read another 10Router/9Router instance's data.sqlite
  *                       (aliases: 10router / 9r / 9router; --db to point at a
  *                       specific file — e.g. a NAS copy or a sibling relay)
@@ -36,6 +39,7 @@
  *   node export-usage.mjs --source opencode --export opencode-usage.json
  *   node export-usage.mjs --source mirasim --export mirasim-usage.json
  *   node export-usage.mjs --source mimo --export mimo-usage.json
+ *   node export-usage.mjs --source lobsterai --export lobsterai-usage.json
  *   node export-usage.mjs --source 10r --db /path/to/nas/data.sqlite --export 10r-usage.json
  *   node export-usage.mjs --import opencode-usage.json --endpoint http://nas:20128 --key sk-…
  */
@@ -55,8 +59,8 @@ function parseArgs(argv) {
     endpoint: process.env.TENROUTER_ENDPOINT || "http://127.0.0.1:20127",
     key: process.env.TENROUTER_KEY || "",
     password: process.env.TENROUTER_PASSWORD || "",
-    source: "zcode", // "zcode" | "opencode" | "mirasim" | "mimo" | "10r"
-    dbPath: null,    // 10r: explicit source instance db (else auto-discover)
+    source: "zcode", // "zcode" | "opencode" | "mirasim" | "mimo" | "lobsterai" | "10r"
+    dbPath: null,    // 10r / lobsterai: explicit source db (else auto-discover)
     tag: null,       // 10r: label stamped into meta.syncedFrom (default: db path)
     force: false,    // 10r: bypass the same-instance import guard
     limit: 0,
@@ -96,6 +100,7 @@ Source:
   --source opencode    read OpenCode desktop ledger (~/.local/share/opencode/opencode.db)
   --source mirasim     read mirasim insights ledger (~/.mirasim/insights/usage-*.ndjson)
   --source mimo        read Xiaomi MiMo ledger (~/.local/share/mimocode/mimocode.db)
+  --source lobsterai   read LobsterAI desktop ledger (cowork_messages.metadata.turnUsage)
   --source 10r         read another 10Router/9Router instance's data.sqlite
                        (aliases: 10router / 9r / 9router)
 
@@ -103,9 +108,13 @@ Options:
   --endpoint URL       10Router base URL (default http://127.0.0.1:20127)
   --key sk-...         virtual proxy key (recommended)   [online modes]
   --password PASS      dashboard password                 [online modes]
-  --db PATH            10r: path to the source instance's data.sqlite
-                       (default: auto-discover %APPDATA%\\10router|9router and
-                       ~/.10router|~/.9router; env TENROUTER_DB also works)
+  --db PATH            10r / lobsterai: path to the source sqlite file
+                       (10r default: auto-discover %APPDATA%\\10router|9router and
+                       ~/.10router|~/.9router; env TENROUTER_DB also works.
+                       lobsterai default: %APPDATA%\\LobsterAI\\lobsterai.sqlite on
+                       Windows, ~/Library/Application Support/LobsterAI/lobsterai.sqlite
+                       on macOS, ~/.config/LobsterAI/lobsterai.sqlite on Linux;
+                       env LOBSTERAI_DB also works)
   --tag LABEL          10r: label stored in meta.syncedFrom (default: db path)
   --force              10r: import even when the db looks like it belongs to
                        the very instance behind --endpoint (see --source 10r)
@@ -122,12 +131,12 @@ Options:
     console.error("error: --export and --import are mutually exclusive");
     process.exit(2);
   }
-  if (!["zcode", "opencode", "mirasim", "mimo", "10r"].includes(args.source)) {
-    console.error(`error: --source must be "zcode", "opencode", "mirasim", "mimo" or "10r", got "${args.source}"`);
+  if (!["zcode", "opencode", "mirasim", "mimo", "lobsterai", "10r"].includes(args.source)) {
+    console.error(`error: --source must be "zcode", "opencode", "mirasim", "mimo", "lobsterai" or "10r", got "${args.source}"`);
     process.exit(2);
   }
-  if (args.dbPath && args.source !== "10r") {
-    console.error(`error: --db only applies to --source 10r (got --source ${args.source})`);
+  if (args.dbPath && args.source !== "10r" && args.source !== "lobsterai") {
+    console.error(`error: --db only applies to --source 10r or --source lobsterai (got --source ${args.source})`);
     process.exit(2);
   }
   // Offline export needs neither endpoint nor credentials.
@@ -798,10 +807,234 @@ function collectRouterEntries() {
   }
 }
 
+// ---------------------------------------------------------------------------
+// LobsterAI desktop ledger (lobsterai.sqlite)
+// ---------------------------------------------------------------------------
+
+// Same 1h settlement window as CreditDaddy src/usageSync.js: holds back
+// recently settled turns so both tools agree on finalized row signatures.
+const LOBSTERAI_SETTLE_MS = 60 * 60 * 1000;
+
+function lobsteraiDbCandidates() {
+  const home = os.homedir();
+  const roaming = process.env.APPDATA || path.join(home, "AppData", "Roaming");
+  if (process.platform === "win32") {
+    return [path.join(roaming, "LobsterAI", "lobsterai.sqlite")];
+  }
+  if (process.platform === "darwin") {
+    return [path.join(home, "Library", "Application Support", "LobsterAI", "lobsterai.sqlite")];
+  }
+  return [path.join(process.env.XDG_CONFIG_HOME || path.join(home, ".config"), "LobsterAI", "lobsterai.sqlite")];
+}
+
+// Official channel check: turnUsage comes from LobsterAI's official
+// /api/usage/llm-traces endpoint. When usageContext.serverBaseUrl is present,
+// require it to point at lobsterai-server.youdao.com so self-hosted/custom
+// gateways are never miscounted as official LobsterAI usage.
+function isOfficialLobsteraiTurn(meta) {
+  const base = meta?.llmTrace?.usageContext?.serverBaseUrl;
+  if (typeof base === "string" && base.trim()) {
+    try { return /^lobsterai-server\.youdao\.com$/i.test(new URL(base).hostname); } catch { return false; }
+  }
+  return true;
+}
+
+// Matches CreditDaddy's convertLobsteraiTurn (commit 23fc527d) field-for-field so
+// 10Router's row-signature dedup merges imports from both tools without double-counting.
+function convertLobsteraiTurn(row, meta, sessionModelOverride = null) {
+  const tu = meta?.turnUsage;
+  if (!tu || typeof tu !== "object") return { entries: [], skippedReason: "no-usage" };
+  if (tu.status !== "settled") return { entries: [], skippedReason: "unsettled" };
+  if (!isOfficialLobsteraiTurn(meta)) return { entries: [], skippedReason: "non-official" };
+  const baseMs = Number(meta?.llmTrace?.startedAt || row?.created_at);
+  if (!Number.isFinite(baseMs) || baseMs <= 0) return { entries: [], skippedReason: "no-ts" };
+
+  const billingScope = tu.billingScope === "enterprise" ? "enterprise" : "personal";
+  const provider = "lobsterai-" + billingScope;
+  const fallbackModel = (typeof meta?.resolvedModelId === "string" && meta.resolvedModelId.trim())
+    || (Array.isArray(tu.models) && typeof tu.models[0] === "string" && tu.models[0].trim())
+    || (typeof sessionModelOverride === "string" && sessionModelOverride.startsWith("lobsterai-server/") ? sessionModelOverride.slice("lobsterai-server/".length).trim() : "")
+    || "unknown";
+  const reqCount = Number(tu.requestCount) || 0;
+  const failedCount = Number(tu.failedRequestCount) || 0;
+  const status = (meta?.turnOutcome === "failed" || (failedCount > 0 && failedCount >= reqCount)) ? "error" : "ok";
+  const traceId = tu.traceId || meta?.llmTrace?.traceId || null;
+
+  const rawItems = Array.isArray(tu.modelUsage) && tu.modelUsage.length
+    ? tu.modelUsage
+    : [{
+      type: "text",
+      model: fallbackModel,
+      count: reqCount || 1,
+      creditsUsed: tu.creditsUsed,
+      displayCreditsUsed: tu.displayCreditsUsed,
+      uncachedInputTokens: tu.uncachedInputTokens,
+      cacheReadTokens: tu.cacheReadTokens,
+      cacheWriteTokens: tu.cacheWriteTokens,
+      outputTokens: tu.outputTokens,
+      _topInputTokens: tu.inputTokens,
+    }];
+
+  const entries = [];
+  let skippedMedia = 0;
+  const seenModels = new Map();
+  for (const item of rawItems) {
+    if (!item || typeof item !== "object") continue;
+    const usageType = item.type || "text";
+    if (usageType !== "text") { skippedMedia++; continue; }
+    const uncached = Number(item.uncachedInputTokens) || 0;
+    const cacheRead = Number(item.cacheReadTokens) || 0;
+    const cacheWrite = Number(item.cacheWriteTokens) || 0;
+    const promptTokens = Number.isFinite(Number(item._topInputTokens)) && Number(item._topInputTokens) > 0
+      ? Number(item._topInputTokens)
+      : (uncached + cacheRead + cacheWrite);
+    const completionTokens = Number(item.outputTokens) || 0;
+    if (promptTokens + completionTokens <= 0) continue;
+
+    const model = (typeof item.model === "string" && item.model.trim()) ? item.model.trim() : fallbackModel;
+    const seq = seenModels.get(model) || 0;
+    seenModels.set(model, seq + 1);
+    const tokens = {
+      prompt_tokens: promptTokens,
+      completion_tokens: completionTokens,
+      ...(cacheRead ? { cache_read_input_tokens: cacheRead } : {}),
+      ...(cacheWrite ? { cache_creation_input_tokens: cacheWrite } : {}),
+    };
+    const creditsUsed = Number(item.creditsUsed ?? tu.creditsUsed);
+    const displayCreditsUsed = Number(item.displayCreditsUsed ?? tu.displayCreditsUsed);
+    entries.push({
+      // Fixed on llmTrace.startedAt (fallback created_at), never updatedAt or Date.now().
+      timestamp: new Date(baseMs + seq).toISOString(),
+      provider,
+      model,
+      connectionId: null,
+      apiKey: null,
+      endpoint: "lobsterai://desktop",
+      // cost stays 0: creditsUsed is platform credits, not USD.
+      cost: 0,
+      status,
+      tokens,
+      meta: {
+        source: "lobsterai",
+        traceId,
+        billingScope,
+        requestCount: Number(item.count ?? tu.requestCount) || 1,
+        failedRequestCount: failedCount,
+        ...(Number.isFinite(creditsUsed) ? { creditsUsed } : {}),
+        ...(Number.isFinite(displayCreditsUsed) ? { displayCreditsUsed } : {}),
+        ...(item.tokenCreditEstimate ? { tokenCreditEstimate: item.tokenCreditEstimate } : {}),
+        usageType,
+        sessionId: row?.session_id || null,
+        messageId: row?.id || null,
+        ...(meta?.turnOutcome ? { turnOutcome: meta.turnOutcome } : {}),
+        planUsage: true,
+      },
+    });
+  }
+  return { entries, skippedMedia };
+}
+
+function collectLobsteraiEntries(now = Date.now()) {
+  let dbs;
+  if (args.dbPath) {
+    if (!fs.existsSync(args.dbPath)) {
+      console.error(`error: db not found: ${args.dbPath}`);
+      process.exit(1);
+    }
+    dbs = [args.dbPath];
+  } else if (process.env.LOBSTERAI_DB) {
+    if (!fs.existsSync(process.env.LOBSTERAI_DB)) {
+      console.error(`error: LOBSTERAI_DB not found: ${process.env.LOBSTERAI_DB}`);
+      process.exit(1);
+    }
+    dbs = [process.env.LOBSTERAI_DB];
+  } else {
+    const defaults = lobsteraiDbCandidates();
+    dbs = defaults.filter((p) => { try { return fs.existsSync(p); } catch { return false; } });
+    if (dbs.length === 0) {
+      console.error("error: no LobsterAI db found. Looked at:");
+      for (const p of defaults) console.error(`  - ${p}`);
+      console.error("use --db <path/to/lobsterai.sqlite> or env LOBSTERAI_DB to specify a path");
+      process.exit(1);
+    }
+  }
+
+  const out = [];
+  const seenTrace = new Set();
+  let unreadable = 0, unsettled = 0, skippedMedia = 0, skippedNonOfficial = 0, skippedNoTs = 0;
+
+  for (const dbPath of dbs) {
+    let tmpDir;
+    try {
+      const snap = snapshotDb(dbPath);
+      tmpDir = snap.tmpDir;
+      const db = new DatabaseSync(snap.dst, { readOnly: true });
+      try {
+        let cols;
+        try {
+          cols = new Set(db.prepare("PRAGMA table_info(cowork_messages)").all().map((c) => c.name));
+        } catch { cols = new Set(); }
+        if (!cols.has("id") || !cols.has("type") || !cols.has("metadata") || !cols.has("created_at")) {
+          unreadable++;
+          continue;
+        }
+        let hasSessions = false;
+        try {
+          const sCols = new Set(db.prepare("PRAGMA table_info(cowork_sessions)").all().map((c) => c.name));
+          hasSessions = sCols.has("id") && sCols.has("model_override");
+        } catch { /* optional table */ }
+        const sql = hasSessions
+          ? "SELECT m.id, m.session_id, m.metadata, m.created_at, s.model_override FROM cowork_messages m LEFT JOIN cowork_sessions s ON s.id = m.session_id WHERE m.type = 'user' ORDER BY m.created_at ASC"
+          : "SELECT id, session_id, metadata, created_at, NULL AS model_override FROM cowork_messages WHERE type = 'user' ORDER BY created_at ASC";
+        for (const r of db.prepare(sql).all()) {
+          if (!r.metadata) continue;
+          let meta;
+          try { meta = JSON.parse(r.metadata); } catch { continue; }
+          const tu = meta?.turnUsage;
+          if (!tu || typeof tu !== "object") continue;
+          if (tu.status !== "settled") { unsettled++; continue; }
+          const startMs = Number(meta?.llmTrace?.startedAt || r.created_at);
+          const settledMs = Number(tu.updatedAt || startMs);
+          if (!Number.isFinite(startMs) || startMs <= 0) { skippedNoTs++; continue; }
+          if (now - startMs < LOBSTERAI_SETTLE_MS || (Number.isFinite(settledMs) && now - settledMs < LOBSTERAI_SETTLE_MS)) {
+            unsettled++;
+            continue;
+          }
+          const traceId = tu.traceId || meta?.llmTrace?.traceId || null;
+          if (traceId) {
+            if (seenTrace.has(traceId)) continue;
+            seenTrace.add(traceId);
+          }
+          const res = convertLobsteraiTurn(r, meta, r.model_override || null);
+          if (res.skippedReason === "non-official") { skippedNonOfficial++; continue; }
+          if (res.skippedReason === "no-ts") { skippedNoTs++; continue; }
+          if (res.skippedReason === "unsettled") { unsettled++; continue; }
+          if (res.skippedMedia) skippedMedia += res.skippedMedia;
+          out.push(...res.entries);
+        }
+      } finally {
+        db.close();
+      }
+    } catch {
+      unreadable++;
+    } finally {
+      if (tmpDir) fs.rmSync(tmpDir, { recursive: true, force: true });
+    }
+  }
+
+  if (unreadable > 0) log(`lobsterai: skipped ${unreadable} unreadable db(s) (corrupt or missing cowork_messages schema)`);
+  if (unsettled > 0) log(`lobsterai: skipped ${unsettled} unsettled turn(s) (not settled or within 1h settlement window)`);
+  if (skippedMedia > 0) log(`lobsterai: skipped ${skippedMedia} media billing item(s) (image/video without token counts)`);
+  if (skippedNonOfficial > 0) log(`lobsterai: skipped ${skippedNonOfficial} turn(s) from non-official serverBaseUrl`);
+  if (skippedNoTs > 0) log(`lobsterai: skipped ${skippedNoTs} turn(s) without valid timestamp`);
+  return out;
+}
+
 function collectEntries() {
   if (args.source === "opencode") return collectOpencodeEntries();
   if (args.source === "mirasim") return collectMirasimEntries();
   if (args.source === "mimo") return collectMimoEntries();
+  if (args.source === "lobsterai") return collectLobsteraiEntries();
   if (args.source === "10r") return collectRouterEntries();
   return collectZcodeEntries();
 }

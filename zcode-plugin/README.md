@@ -1,6 +1,6 @@
-# 10router-sync (ZCode / OpenCode / mirasim / 小米 MiMo / 10Router·9Router 实例插件)
+# 10router-sync (ZCode / OpenCode / mirasim / 小米 MiMo / LobsterAI / 10Router·9Router 实例插件)
 
-把本机 ZCode 的模型调用流水（`~/.zcode/cli/db/db.sqlite` 的 `model_usage` 表）、OpenCode 桌面端的会话用量（`~/.local/share/opencode/opencode.db` 的 `session` 表）、mirasim 桌面端的调用账本（`~/.mirasim/insights/usage-*.ndjson`）、小米 MiMo 桌面版的逐条消息用量（`~/.local/share/mimocode/mimocode.db` 的 `message` 表），或**另一个 10Router/9Router 实例**的用量库（其 `data.sqlite` 的 `usageHistory` 表）导出并导入 10Router 的用量统计，复用 10Router 的 `/api/settings/database/import-usage` 接口。
+把本机 ZCode 的模型调用流水（`~/.zcode/cli/db/db.sqlite` 的 `model_usage` 表）、OpenCode 桌面端的会话用量（`~/.local/share/opencode/opencode.db` 的 `session` 表）、mirasim 桌面端的调用账本（`~/.mirasim/insights/usage-*.ndjson`）、小米 MiMo 桌面版的逐条消息用量（`~/.local/share/mimocode/mimocode.db` 的 `message` 表）、LobsterAI 桌面端的逐轮用量（`%APPDATA%\LobsterAI\lobsterai.sqlite` 等的 `cowork_messages` 表），或**另一个 10Router/9Router 实例**的用量库（其 `data.sqlite` 的 `usageHistory` 表）导出并导入 10Router 的用量统计，复用 10Router 的 `/api/settings/database/import-usage` 接口。
 
 同时提供 **`/10router-sync:status`**：只读查看一个 10Router 实例的实时状态（渠道熔断 / 账号健康 / 用量）。
 
@@ -8,7 +8,7 @@
 
 - **幂等**：10Router 按行签名去重，重复运行不会产生重复数据
 - **防双重计数**：ZCode 源默认**只导出官方渠道**（`builtin:*`，如 `builtin:bigmodel-*`、`builtin:zai-*`）——自定义/网关类 provider 的流量已由 10Router 自身或其他同步源记账，导出会重复（需要时用 `--include-custom` 恢复导出）；mirasim 源按 `upstreamHost` 排除中转流量
-- **溯源**：导入后 provider 显示为 `zcode-<名称>`（如 `zcode-bigmodel-start-plan`）、`opencode-<providerID>`、`mirasim-<协议>`、`mimo-<providerID>`，cost 记 0（订阅制渠道），agent/会话/时长等明细在 meta 里；`--source 10r` 原样保留源实例的 provider/cost/status（同名 provider 在目标侧自然合并），来源路径记在 `meta.syncedFrom`
+- **溯源**：导入后 provider 显示为 `zcode-<名称>`（如 `zcode-bigmodel-start-plan`）、`opencode-<providerID>`、`mirasim-<协议>`、`mimo-<providerID>`、`lobsterai-<billingScope>`（`personal` / `enterprise`），cost 记 0（订阅制/积分制渠道），agent/会话/时长/积分等明细在 meta 里；`--source 10r` 原样保留源实例的 provider/cost/status（同名 provider 在目标侧自然合并），来源路径记在 `meta.syncedFrom`
 - **鉴权**：同步用虚拟 key（`sk-…`，推荐）或仪表盘密码，与 10Router v1.0.7+ 的导入鉴权匹配；**状态监控只能用面板密码或本地 CLI token**（详见下方状态监控章节）
 
 ## 安装
@@ -35,7 +35,7 @@ node scripts/export-usage.mjs --endpoint http://127.0.0.1:20127 --key sk-… --d
 node scripts/export-usage.mjs --endpoint http://127.0.0.1:20127 --key sk-…
 ```
 
-数据源由 `--source` 指定：`--source zcode`（默认）读 ZCode，`--source opencode` 读 OpenCode 桌面端，`--source mirasim` 读 mirasim 桌面端，`--source mimo` 读小米 MiMo 桌面版，`--source 10r` 读另一个 10Router/9Router 实例的用量库。OpenCode / mirasim / MiMo / 10r 不会自动检测——导出其用量须显式指定 `--source`。
+数据源由 `--source` 指定：`--source zcode`（默认）读 ZCode，`--source opencode` 读 OpenCode 桌面端，`--source mirasim` 读 mirasim 桌面端，`--source mimo` 读小米 MiMo 桌面版，`--source lobsterai` 读 LobsterAI 桌面端，`--source 10r` 读另一个 10Router/9Router 实例的用量库。OpenCode / mirasim / MiMo / LobsterAI / 10r 不会自动检测——导出其用量须显式指定 `--source`。
 
 ### OpenCode 用量同步
 
@@ -81,6 +81,23 @@ node scripts/export-usage.mjs --import mimo-usage.json --endpoint http://<host>:
 
 说明：导入后 provider 显示为 `mimo-<providerID>`（如 `mimo-xiaomi`、`mimo-mimo`），cost 记 0（套餐制）；
 空转/中断的 0-token 轮次自动跳过；message id/会话/agent/mode 等溯源明细在 meta 里。`--source mimocode` 是 `--source mimo` 的别名。
+
+### LobsterAI 桌面端用量同步
+
+LobsterAI（有道龙虾）桌面端把每轮已结算用量写在本地 SQLite（Windows 为 `%APPDATA%\LobsterAI\lobsterai.sqlite`，macOS 为 `~/Library/Application Support/LobsterAI/lobsterai.sqlite`，Linux 为 `~/.config/LobsterAI/lobsterai.sqlite`）的 `cowork_messages` 表（`type='user'` 行的 `metadata.turnUsage`）中，脚本仅以只读快照方式读取，不会修改或锁死用户数据库，也不会读取消息正文或登录凭据。
+
+```bash
+# 导入 LobsterAI 用量（本机可直连 10Router 时）
+node scripts/export-usage.mjs --source lobsterai --endpoint http://127.0.0.1:20127 --key sk-… --dry-run
+
+# 指定自定义数据库路径（也可用环境变量 LOBSTERAI_DB）
+node scripts/export-usage.mjs --source lobsterai --db /path/to/lobsterai.sqlite --export lobsterai-usage.json
+
+# 离线导入
+node scripts/export-usage.mjs --import lobsterai-usage.json --endpoint http://<host>:<port> --key sk-…
+```
+
+说明：字段口径与 CreditDaddy `23fc527d` 一致——`provider` 为 `lobsterai-personal` / `lobsterai-enterprise`，`endpoint` 为 `lobsterai://desktop`，`cost` 恒置 `0`（`creditsUsed` / `displayCreditsUsed` 留在 `meta`），`prompt_tokens` 为含缓存总输入（`uncachedInputTokens + cacheReadTokens + cacheWriteTokens`）；仅导出 `status='settled'`、官方 `serverBaseUrl` 且超过 1 小时结算窗的文本轮次，按 `traceId` 去重，媒体计费项（image/video）暂跳过。
 
 ### 10Router / 9Router 实例用量同步
 
@@ -188,7 +205,7 @@ Node 22 需加 `--experimental-sqlite`；Node 24+ 直接跑。
 
 | 脚本 | 用途 |
 |---|---|
-| `scripts/export-usage.mjs` | 主程序：五源导出（zcode / opencode / mirasim / mimo / 10r）→ 在线导入 / 离线导出导入 |
+| `scripts/export-usage.mjs` | 主程序：六源导出（zcode / opencode / mirasim / mimo / lobsterai / 10r）→ 在线导入 / 离线导出导入 |
 | `scripts/verify-usage-db.mjs` | 10Router 用量库只读体检（见上节） |
 | `scripts/clean-usage-db.mjs` | 10Router 用量库删行 + 日聚合重建（见上节） |
 | `scripts/usage-daily.mjs` | 聚合契约共享实现，被上面两个工具引用 |
