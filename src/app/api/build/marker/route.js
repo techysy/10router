@@ -1,6 +1,8 @@
 import fs from "node:fs";
 import path from "node:path";
 
+import { getMarkerScan } from "@/lib/markerScan";
+
 /**
  * `GET /api/build/marker?needle=<literal>&path=<substring>` — does the RUNNING
  * build's client bundle still contain a literal?
@@ -13,8 +15,13 @@ import path from "node:path";
  *
  * Read-only by construction: only `.js` / `.css` files under the build's own
  * `static/` directory are opened (paths come from the directory walk, never
- * from the request), and the inputs are used with `includes` only. Behind the
- * same guard as every other `/api/*` route: CLI token or a dashboard session.
+ * from the request), and the inputs are used with `includes` only.
+ *
+ * Reachable WITHOUT credentials from loopback (LOCAL_OR_AUTH_API_PATHS): the
+ * CLI cannot derive a token for an instance whose data dir it does not know.
+ * A scan is a synchronous walk of the bundle, so that openness is paired with
+ * the cost controls in src/lib/markerScan.js — a per-build result cache and
+ * at most one scan per second — plus a refusal of cross-site browser requests.
  */
 
 const MAX_NEEDLE = 200;
@@ -91,6 +98,14 @@ export function scanBuildAssets({
 }
 
 export async function GET(request) {
+  const noStore = { headers: { "Cache-Control": "no-store" } };
+  // Fetch Metadata is sent by every browser and a page cannot forge it; the CLI
+  // sends none. A page on another origin has no business here, and making the
+  // browser re-request this route is exactly how it would turn the scan below
+  // into sustained load.
+  if (request.headers.get("sec-fetch-site") === "cross-site") {
+    return Response.json({ error: "cross-site requests are refused" }, { status: 403, ...noStore });
+  }
   const { searchParams } = new URL(request.url);
   const needle = (searchParams.get("needle") || "").trim();
   const pathFilter = (searchParams.get("path") || "").trim();
@@ -102,9 +117,9 @@ export async function GET(request) {
   }
 
   const distDir = process.env.TENROUTER_BUILD_DIST_DIR || null;
-  const body = distDir
-    ? { supported: true, needle, path: pathFilter || null, ...scanBuildAssets({ distDir, needle, pathFilter }) }
-    : {
+  if (!distDir) {
+    return Response.json(
+      {
         supported: false,
         needle,
         path: pathFilter || null,
@@ -113,6 +128,10 @@ export async function GET(request) {
         scanned: 0,
         truncated: false,
         reason: "no-build-dir",
-      };
-  return Response.json(body, { headers: { "Cache-Control": "no-store" } });
+      },
+      noStore
+    );
+  }
+  const scan = await getMarkerScan(distDir, scanBuildAssets).answer({ needle, pathFilter });
+  return Response.json({ supported: true, needle, path: pathFilter || null, ...scan }, noStore);
 }

@@ -261,9 +261,9 @@ describe("scanBuildAssets", () => {
 });
 
 describe("GET /api/build/marker", () => {
-  const GET = async (query) => {
+  const GET = async (query, init) => {
     const { GET: handler } = await import("../../src/app/api/build/marker/route.js");
-    return handler(new Request(`http://localhost/api/build/marker${query}`));
+    return handler(new Request(`http://localhost/api/build/marker${query}`, init));
   };
 
   it("400 without a needle, or with an oversized one", async () => {
@@ -289,6 +289,19 @@ describe("GET /api/build/marker", () => {
     });
   });
 
+  it("refuses a cross-site browser request before it does anything else", async () => {
+    const refused = await GET("?needle=abc", { headers: { "sec-fetch-site": "cross-site" } });
+    expect(refused.status).toBe(403);
+    expect(refused.headers.get("Cache-Control")).toBe("no-store");
+    expect(await refused.json()).toEqual({ error: "cross-site requests are refused" });
+    // The dashboard's own origin, another port on the same host, and the CLI
+    // (which sends no Fetch Metadata at all) are not cross-site.
+    for (const site of ["same-origin", "same-site", "none"]) {
+      expect((await GET("?needle=abc", { headers: { "sec-fetch-site": site } })).status).toBe(200);
+    }
+    expect((await GET("?needle=abc")).status).toBe(200);
+  });
+
   it("reports the scan of the running build", async () => {
     const distDir = makeDist();
     try {
@@ -300,8 +313,159 @@ describe("GET /api/build/marker", () => {
       const miss = await (await GET("?needle=nope")).json();
       expect(miss).toMatchObject({ supported: true, found: false, matched: [], scanned: 3 });
     } finally {
+      delete process.env.TENROUTER_BUILD_DIST_DIR;
       fs.rmSync(distDir, { recursive: true, force: true });
     }
+  });
+
+  it("answers a repeated needle from the cache, and forgets the cache when BUILD_ID moves", async () => {
+    const distDir = makeDist();
+    try {
+      fs.writeFileSync(path.join(distDir, "BUILD_ID"), "Bld-1\n");
+      process.env.TENROUTER_BUILD_DIST_DIR = distDir;
+      const first = await (await GET("?needle=text-success-ink")).json();
+      expect(first).toMatchObject({ found: true, scanned: 3 });
+      // The tree changes under the same BUILD_ID content only if someone edits
+      // a build in place — the cache cannot see that, by design.
+      fs.rmSync(path.join(distDir, "static", "chunks"), { recursive: true, force: true });
+      expect(await (await GET("?needle=text-success-ink")).json()).toEqual(first);
+      // A build that replaced this one is never answered from this one's cache:
+      // the chunks are gone, only the stylesheet still carries the literal.
+      fs.writeFileSync(path.join(distDir, "BUILD_ID"), "Bld-2\n");
+      const after = await (await GET("?needle=text-success-ink")).json();
+      expect(after).toMatchObject({ found: true, scanned: 1 });
+      expect(after.matched).toEqual(["/_next/static/css/app.css"]);
+    } finally {
+      delete process.env.TENROUTER_BUILD_DIST_DIR;
+      fs.rmSync(distDir, { recursive: true, force: true });
+    }
+  });
+});
+
+describe("markerScan — one scan per second at most, answers cached per build", () => {
+  let createMarkerScan;
+  let getMarkerScan;
+  let __resetMarkerScan;
+  beforeAll(async () => {
+    ({ createMarkerScan, getMarkerScan, __resetMarkerScan } = await import("../../src/lib/markerScan.js"));
+  });
+
+  /** A build dir, a counting scan and a clock that only moves when something sleeps. */
+  const rig = async ({ buildId = "Bld-1", cacheMax = 2, scan } = {}) => {
+    const distDir = fs.mkdtempSync(path.join(os.tmpdir(), "10router-markerscan-"));
+    const writeId = (id) => fs.writeFileSync(path.join(distDir, "BUILD_ID"), `${id}\n`);
+    if (buildId) writeId(buildId);
+    let clock = 0;
+    const scannedAt = [];
+    const counting =
+      scan ||
+      (({ needle }) => {
+        scannedAt.push(clock);
+        return { found: needle === "hit", matched: needle === "hit" ? ["/_next/static/chunks/a.js"] : [], scanned: 3, truncated: false };
+      });
+    const controls = createMarkerScan({
+      distDir,
+      scan: (...args) => counting(...args),
+      minIntervalMs: 1000,
+      cacheMax,
+      now: () => clock,
+      sleep: async (ms) => {
+        clock += ms;
+      },
+    });
+    return { distDir, writeId, controls, scannedAt, clock: () => clock };
+  };
+  const dirs = [];
+  afterEach(() => {
+    __resetMarkerScan();
+    for (const dir of dirs.splice(0)) fs.rmSync(dir, { recursive: true, force: true });
+  });
+  const make = async (options) => {
+    const made = await rig(options);
+    dirs.push(made.distDir);
+    return made;
+  };
+
+  it("asks the bundle once however many callers want the same needle", async () => {
+    const { controls, scannedAt } = await make();
+    const answers = await Promise.all(Array.from({ length: 5 }, () => controls.answer({ needle: "hit" })));
+    expect(scannedAt).toEqual([0]);
+    for (const answer of answers) expect(answer).toMatchObject({ found: true, scanned: 3 });
+  });
+
+  it("different needles take turns, and turns are minIntervalMs apart", async () => {
+    const { controls, scannedAt } = await make({ cacheMax: 8 });
+    const [a, b, c] = await Promise.all([
+      controls.answer({ needle: "hit" }),
+      controls.answer({ needle: "miss-1" }),
+      controls.answer({ needle: "miss-2" }),
+    ]);
+    expect(scannedAt).toEqual([0, 1000, 2000]);
+    expect([a.found, b.found, c.found]).toEqual([true, false, false]);
+    // A cached answer costs no turn at all.
+    expect(await controls.answer({ needle: "hit" })).toMatchObject({ found: true });
+    expect(scannedAt).toEqual([0, 1000, 2000]);
+  });
+
+  it("the needle and the path filter are the cache key together", async () => {
+    const { controls, scannedAt } = await make();
+    await controls.answer({ needle: "hit", pathFilter: "chunks" });
+    await Promise.all([controls.answer({ needle: "hit", pathFilter: "chunks" }), controls.answer({ needle: "hit" })]);
+    expect(scannedAt).toEqual([0, 1000]);
+  });
+
+  it("the cache dies with BUILD_ID", async () => {
+    const { controls, writeId, scannedAt } = await make();
+    await controls.answer({ needle: "hit" });
+    writeId("Bld-2");
+    expect(await controls.answer({ needle: "hit" })).toMatchObject({ found: true });
+    expect(scannedAt).toEqual([0, 1000]);
+  });
+
+  it("without a BUILD_ID nothing is cached — there is no proof the tree is the same one", async () => {
+    const { controls, scannedAt } = await make({ buildId: null });
+    await controls.answer({ needle: "hit" });
+    await controls.answer({ needle: "hit" });
+    expect(scannedAt).toEqual([0, 1000]);
+  });
+
+  it("remembers cacheMax pairs, dropping the least recently used", async () => {
+    const { controls, scannedAt } = await make({ cacheMax: 2 });
+    await controls.answer({ needle: "a" });
+    await controls.answer({ needle: "b" });
+    await controls.answer({ needle: "a" }); // hit — "a" becomes the most recent
+    await controls.answer({ needle: "c" }); // evicts "b"
+    await controls.answer({ needle: "b" }); // scanned again
+    expect(scannedAt).toEqual([0, 1000, 2000, 3000]);
+  });
+
+  it("a scan that throws rejects its caller and does not stall the next one", async () => {
+    const { controls } = await make({
+      scan: ({ needle }) => {
+        if (needle === "boom") throw new Error("disk went away");
+        return { found: true, matched: [], scanned: 1, truncated: false };
+      },
+    });
+    await expect(controls.answer({ needle: "boom" })).rejects.toThrow("disk went away");
+    expect(await controls.answer({ needle: "hit" })).toMatchObject({ found: true });
+  });
+
+  it("getMarkerScan shares one set of controls per build dir", async () => {
+    const { distDir, controls } = await make();
+    __resetMarkerScan();
+    const scan = () => ({ found: false, matched: [], scanned: 0, truncated: false });
+    const first = getMarkerScan(distDir, scan);
+    expect(getMarkerScan(distDir, scan)).toBe(first);
+    expect(first).not.toBe(controls);
+    const other = fs.mkdtempSync(path.join(os.tmpdir(), "10router-markerscan-other-"));
+    dirs.push(other);
+    expect(getMarkerScan(other, scan)).not.toBe(first);
+    __resetMarkerScan();
+    expect(getMarkerScan(distDir, scan)).not.toBe(first);
+  });
+
+  it("refuses to be built without a scan to run", () => {
+    expect(() => createMarkerScan({ distDir: "x" })).toThrow("scan must be a function");
   });
 });
 

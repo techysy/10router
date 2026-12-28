@@ -171,7 +171,9 @@ sha=$(git rev-parse --short HEAD)
 `commit`（`--expect-sha`，与构建所用提交做前缀匹配；没有构建身份的旧服务端会判失败，而不是
 悄悄通过）、`page`（`/login` 与 `/dashboard` 能应答；用 `--no-page` 跳过）和 `marker`
 （`--marker <字面量>` 存在于正在下发的客户端包里，可用 `--path` 缩小范围）。这些背后的构建身份
-—— `{ commit, dirty, builtAt, buildId }` —— 由 `GET /api/version` 的 `build` 字段给出。
+—— `{ commit, dirty, builtAt, buildId }` —— 由 `GET /api/version` 的 `build` 字段给出。服务端按构建
+缓存 marker 的结果（以 `BUILD_ID` 为键），不同的标记每秒最多扫描一个，所以紧接着换一个
+`--marker` 可能要多等一秒；该路由拒绝跨站的浏览器请求。
 
 **目标与凭证。** 默认指向 `http://127.0.0.1:20128`；`--port <n>` 或 `--base-url <url>`
 可以选择别的实例。对 loopback 目标，会自动从数据目录推导本机的 CLI 令牌并带上；这个令牌绝不发往

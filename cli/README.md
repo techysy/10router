@@ -191,7 +191,10 @@ build was made from — a server without build identity fails rather than passes
 silently), `page` (`/login` and `/dashboard` answer; skip with `--no-page`) and
 `marker` (`--marker <literal>` is in the served client bundle, narrowed by
 `--path`). The build identity behind these — `{ commit, dirty, builtAt, buildId }`
-— is reported by `GET /api/version` as `build`.
+— is reported by `GET /api/version` as `build`. The server caches marker answers
+per build (keyed by `BUILD_ID`) and scans at most one distinct marker per second,
+so a different `--marker` right after the first can take up to a second longer;
+the route also refuses cross-site browser requests.
 
 **Targets and credentials.** Everything defaults to `http://127.0.0.1:20128`;
 `--port <n>` or `--base-url <url>` selects another instance. On loopback the
