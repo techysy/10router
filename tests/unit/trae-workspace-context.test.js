@@ -8,6 +8,8 @@ import {
   TRAE_TOOL_PROMPT_MAX_CHARS,
   TRAE_TOOL_PROMPT_MAX_CHARS_CEILING,
   TRAE_TOOL_HISTORY_TRIM_NOTE,
+  TRAE_QUERY_TRIM_NOTE,
+  TRAE_SYSTEM_PROTECTED_TRIM_NOTE,
 } from "../../open-sse/config/traeConfig.js";
 
 const READ_TOOL = {
@@ -108,6 +110,32 @@ describe("buildTraeQuery —— 工作区/工具历史", () => {
     expect(r.content).toContain("cwd: /repo/project");
     expect(r.content).toContain("Tools: read_file, list_dir, search, run_command");
     expect(r.trimReasons).toContain("system_truncated");
+    expect(r.content.length).toBeLessThanOrEqual(19800);
+  });
+
+  it("宽泛的 tool / 工具 不再把整段 system 当保护段", () => {
+    // 仅提到 tools、没有工作区锚点的 system 段落应走常规头尾裁剪。
+    const r = buildTraeQuery([
+      { role: "system", content: `You are an agent with tools available.\n\n${"TOOLING ".repeat(2000)}` },
+      { role: "user", content: "hello" },
+    ], null);
+    expect(r.trimReasons).toContain("system_truncated");
+    expect(r.content).toContain(TRAE_QUERY_TRIM_NOTE);
+    expect(r.content).not.toContain(TRAE_SYSTEM_PROTECTED_TRIM_NOTE);
+  });
+
+  it("超长的工作区保护段有上限，不会把整个 system 预算占满", () => {
+    const huge = `workspace: /repo/project\n${"X".repeat(12000)}`;
+    const r = buildTraeQuery([
+      { role: "system", content: `intro line\n\n${huge}` },
+      { role: "user", content: "读取项目文件" },
+    ], null);
+    expect(r.trimReasons).toContain("system_truncated");
+    expect(r.content).toContain("workspace: /repo/project");
+    // 保护段被头尾保留裁剪，而不是原样整块输出。
+    expect(r.content).toContain(TRAE_SYSTEM_PROTECTED_TRIM_NOTE);
+    // 剩余预算仍能放下对话。
+    expect(r.content).toContain("读取项目文件");
     expect(r.content.length).toBeLessThanOrEqual(19800);
   });
 });

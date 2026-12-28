@@ -12,7 +12,7 @@
 //   1. 工具协议块（schema + HOW TO CALL 声明）—— 它有独立预算，schema 按工具
 //      数摊薄，声明文字永远完整；裁了工具路径整个失效。
 //   2. system 提示 —— 宿主给的行为契约（环境/工具清单），独立子预算；工作区/
-//      cwd/工具说明段落整段保护，其余头尾保留、中间裁掉。
+//      cwd 锚点段落整段保护（但保护段也有独立上限），其余头尾保留、中间裁掉。
 //   3. 最近 N 条工具历史（assistant.tool_calls + role:"tool" 结果）—— 先保
 //      最近的完整结果，避免长对话把上一轮读到的项目文件挤掉；N 默认 4，可用
 //      options.toolHistoryMin 覆盖。
@@ -34,28 +34,30 @@ import {
   TRAE_TOOL_HISTORY_MIN,
   TRAE_TOOL_HISTORY_TRIM_NOTE,
   TRAE_SYSTEM_PROTECTED_MARKERS,
+  TRAE_SYSTEM_PROTECTED_MAX_CHARS,
+  TRAE_SYSTEM_PROTECTED_TRIM_NOTE,
 } from "../config/traeConfig.js";
 import { TRAE_TOOL_BEGIN, buildTraeToolPrompt, serializeTraeToolHistory } from "./traeToolProtocol.js";
 
 const JOIN = "\n\n";
 
 // 头部/尾部保留、中间裁掉（不破坏代理对：按码点切）。
-export function trimTraeText(text, maxChars) {
+export function trimTraeText(text, maxChars, note = TRAE_QUERY_TRIM_NOTE) {
   const src = String(text || "");
   if (src.length <= maxChars) return src;
   if (maxChars <= 0) return "";
   const cps = Array.from(src);
-  const noteLen = TRAE_QUERY_TRIM_NOTE.length;
+  const noteLen = note.length;
   if (maxChars <= noteLen) return cps.slice(0, Math.max(0, maxChars)).join("");
   const budget = maxChars - noteLen - 2; // 两侧各留一个换行
   const headChars = Math.ceil(budget * 0.5);
   const tailChars = budget - headChars;
   const head = cps.slice(0, headChars).join("");
   const tail = tailChars > 0 ? cps.slice(cps.length - tailChars).join("") : "";
-  return `${head}\n${TRAE_QUERY_TRIM_NOTE}\n${tail}`;
+  return `${head}\n${note}\n${tail}`;
 }
 
-// system 里的工作区/cwd/工具契约段落必须整段保留，不能从中间裁。
+// system 里的工作区/cwd 锚点段落不拦腰截断。
 function isProtectedSystemBlock(block) {
   const lower = String(block || "").toLowerCase();
   return TRAE_SYSTEM_PROTECTED_MARKERS.some((marker) => lower.includes(String(marker).toLowerCase()));
@@ -69,10 +71,14 @@ function trimSystemText(text, maxChars) {
   if (!protectedBlocks.length) return trimTraeText(src, maxChars);
   const protectedText = protectedBlocks.join(JOIN);
   const rest = blocks.filter((block) => !isProtectedSystemBlock(block)).join(JOIN);
-  const room = maxChars - protectedText.length - JOIN.length;
-  // 保护段落本身超预算时也不拦腰截断；后续 query 总上限再处理。
-  if (room <= 0) return protectedText;
-  return [protectedText, trimTraeText(rest, room)].filter(Boolean).join(JOIN);
+  // 保护段也有上限：超过时不拦腰砍断而是头尾保留，给其余 system 段落留预算。
+  const protectedBudget = Math.max(0, Math.min(maxChars, TRAE_SYSTEM_PROTECTED_MAX_CHARS));
+  const keptProtected = protectedText.length > protectedBudget
+    ? trimTraeText(protectedText, protectedBudget, TRAE_SYSTEM_PROTECTED_TRIM_NOTE)
+    : protectedText;
+  const room = maxChars - keptProtected.length - JOIN.length;
+  if (room <= 0) return keptProtected;
+  return [keptProtected, trimTraeText(rest, room)].filter(Boolean).join(JOIN);
 }
 
 function isToolResultBlock(block) {
