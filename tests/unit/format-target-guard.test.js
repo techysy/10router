@@ -1,4 +1,7 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
+
+// 递归扫描整棵 src/open-sse 树（Windows 慢机上实测 ~4.6s），单独放宽本文件超时。
+vi.setConfig({ testTimeout: 20000 });
 import { readFileSync, readdirSync } from "node:fs";
 import { join, dirname } from "node:path";
 import { fileURLToPath } from "node:url";

@@ -82,8 +82,8 @@ describe("migration 006: mimo-desktop session rows flip untested → active", ()
     const { MIGRATIONS } = await import("@/lib/db/migrations/index.js");
     const m006 = MIGRATIONS.find((m) => m.version === 6);
     expect(m006?.name).toBe("mimo-desktop-session-active");
-    // 010（ZCode Start Plan 下架停用残留连接）之后的最新水位
-    expect(MIGRATIONS.at(-1).version).toBe(10);
-    expect(MIGRATIONS.at(-1).name).toBe("delist-zcode-connections");
+    // 016（分析记录尝试明细）是当前最新水位（011–016 为优化器迁移链）
+    expect(MIGRATIONS.at(-1).version).toBe(16);
+    expect(MIGRATIONS.at(-1).name).toBe("optimizer-analysis-attempts");
   });
 });

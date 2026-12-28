@@ -11,6 +11,7 @@ import { getSettings, getCombos } from "@/lib/localDb";
 import { AI_PROVIDERS, resolveProviderId } from "@/shared/constants/providers.js";
 import { handleSearchCore } from "open-sse/handlers/search/index.js";
 import { errorResponse, unavailableResponse } from "open-sse/utils/error.js";
+import { withErrorRedaction } from "../services/errorRedaction.js";
 import { HTTP_STATUS } from "open-sse/config/runtimeConfig.js";
 import * as log from "../utils/logger.js";
 import { checkAndRefreshToken, persistRefreshedCredentials } from "../services/tokenRefresh.js";
@@ -24,7 +25,9 @@ import { resolveSimpleComboConfig } from "../services/comboDispatch.js";
  *
  * @param {Request} request
  */
-export async function handleSearch(request) {
+export const handleSearch = withErrorRedaction(handleSearchImpl);
+
+async function handleSearchImpl(request) {
   let body;
   try {
     body = await request.json();

@@ -7,6 +7,7 @@ import { getSettings, getCustomModels } from "@/lib/localDb";
 import { getModelInfo } from "../services/model.js";
 import { handleSttCore } from "open-sse/handlers/sttCore.js";
 import { errorResponse, unavailableResponse } from "open-sse/utils/error.js";
+import { withErrorRedaction } from "../services/errorRedaction.js";
 import { HTTP_STATUS } from "open-sse/config/runtimeConfig.js";
 import { AI_PROVIDERS } from "@/shared/constants/providers";
 import * as log from "../utils/logger.js";
@@ -35,7 +36,9 @@ async function resolveCustomModelTransport(provider, model) {
   }
 }
 
-export async function handleStt(request) {
+export const handleStt = withErrorRedaction(handleSttImpl);
+
+async function handleSttImpl(request) {
   let formData;
   try {
     formData = await request.formData();
