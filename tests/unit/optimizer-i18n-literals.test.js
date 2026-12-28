@@ -91,6 +91,7 @@ const PUBLIC_LITERAL_ALLOWLIST = [
   "Audio input",
   "Combo",
   "Combo name already exists",
+  "Custom Providers",
   "CreditDaddy",
   "CreditDaddy is a companion app for AI coding accounts: multi-account management and daily credit claiming.",
   // 以下为 origin/main 在 v1.8.7 之后新增的公共文案 key（桌面壳更新提示、CodeBuddy 11128 诊断开关、供应商前缀冲突）。
@@ -115,6 +116,7 @@ const PUBLIC_LITERAL_ALLOWLIST = [
   "Last 7 days",
   "Open CreditDaddy",
   "Request failed",
+  "Removed / Unnamed",
   "Select all",
   "Sign in with your own PhanthyCode account via OAuth (the same public phanthy-code-cli client). Using a third-party client may violate PhanthyCode's terms and can get the account banned — proceed at your own risk. Refresh tokens rotate on every use, so this gateway must be the only refresher for the connection: do not sign the same account into the official client at the same time.",
   "Source",

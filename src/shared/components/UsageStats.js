@@ -4,7 +4,7 @@ import { useState, useEffect, useMemo, useCallback, useRef } from "react";
 import { useSearchParams, useRouter } from "next/navigation";
 import { FREE_PROVIDERS, AI_PROVIDERS } from "@/shared/constants/providers";
 import { getModelFamilyInfo, getFamilyKindMeta } from "@/shared/utils/modelFamily";
-import { collectProviderDataMap, EXTERNAL_APP_BADGE, UNKNOWN_PROVIDER_KEY } from "@/shared/utils/usageByProvider";
+import { collectProviderDataMap, CUSTOM_PROVIDER_BADGE, EXTERNAL_APP_BADGE, UNKNOWN_PROVIDER_KEY } from "@/shared/utils/usageByProvider";
 import { translate } from "@/i18n/runtime";
 
 // Keep providers without serviceKinds (default LLM) or with "llm" in serviceKinds
@@ -314,7 +314,7 @@ export default function UsageStats({ period: periodProp, setPeriod: setPeriodPro
   useEffect(() => {
     Promise.all([
       fetch("/api/providers").then((r) => r.ok ? r.json() : null),
-      fetch("/api/provider-nodes").then((r) => r.ok ? r.json() : null),
+      fetch("/api/provider-nodes", { cache: "no-store" }).then((r) => r.ok ? r.json() : null),
       fetch("/api/settings", { cache: "no-store" })
         .then((r) => (r.ok ? r.json() : null))
         .then((s) => ({
@@ -517,23 +517,41 @@ export default function UsageStats({ period: periodProp, setPeriod: setPeriodPro
           emptyMessage: "No provider usage recorded yet.",
           renderGroupLabel: (group) => {
             const meta = group.groupMeta || {};
-            const displayLabel = meta.isUnknown ? translate(meta.label) : (meta.label || group.groupLabel);
+            const displayLabel = (meta.isUnknown || meta.isCustomCompatibleGroup)
+              ? translate(meta.label)
+              : (meta.label || group.groupLabel);
             const distinctProviderIds = [...new Set(
               group.items
                 .map((item) => item.providerMeta?.providerId || item.providerId)
                 .filter(Boolean)
             )];
-            const titleText = distinctProviderIds.length > 1
-              ? `${displayLabel} (${distinctProviderIds.join(", ")})`
-              : (distinctProviderIds[0] && distinctProviderIds[0] !== displayLabel
-                ? `${displayLabel} (${distinctProviderIds[0]})`
-                : displayLabel);
+            const customNodeEntries = meta.isCustomCompatibleGroup
+              ? [...new Map(
+                  group.items
+                    .map((item) => [
+                      item.providerMeta?.providerId || item.providerId,
+                      item.providerMeta?.compatibleProtocol || "",
+                    ])
+                    .filter(([id]) => Boolean(id))
+                ).entries()]
+              : [];
+            const titleText = meta.isCustomCompatibleGroup && customNodeEntries.length > 0
+              ? `${displayLabel} (${customNodeEntries.map(([id, proto]) => (proto ? `${proto}: ${id}` : id)).join(", ")})`
+              : distinctProviderIds.length > 1
+                ? `${displayLabel} (${distinctProviderIds.join(", ")})`
+                : (distinctProviderIds[0] && distinctProviderIds[0] !== displayLabel
+                  ? `${displayLabel} (${distinctProviderIds[0]})`
+                  : displayLabel);
             const detailCount = group.items.filter((item) => !item.isSummaryOnly).length;
             return (
               <div className="flex min-w-0 items-center gap-2">
                 {meta.isUnknown ? (
                   <span className="material-symbols-outlined size-5 shrink-0 text-[18px] text-text-muted">
                     help_outline
+                  </span>
+                ) : meta.isCustomCompatibleGroup ? (
+                  <span className="material-symbols-outlined size-5 shrink-0 text-[18px] text-text-muted">
+                    hub
                   </span>
                 ) : meta.isCompatible && meta.faviconSrc ? (
                   <ProviderIcon
@@ -568,6 +586,14 @@ export default function UsageStats({ period: periodProp, setPeriod: setPeriodPro
                     {translate(EXTERNAL_APP_BADGE.label)}
                   </span>
                 )}
+                {meta.isCustomCompatibleGroup && (
+                  <span
+                    className={`shrink-0 rounded-full px-1.5 py-0.5 text-[10px] font-medium leading-none ${CUSTOM_PROVIDER_BADGE.badgeClass}`}
+                    title={titleText}
+                  >
+                    {translate(CUSTOM_PROVIDER_BADGE.label)}
+                  </span>
+                )}
                 {detailCount > 0 && (
                   <span className="shrink-0 rounded-full bg-surface-2 px-1.5 py-0.5 text-[10px] font-medium leading-none text-text-muted tabular-nums">
                     {detailCount}
@@ -588,10 +614,26 @@ export default function UsageStats({ period: periodProp, setPeriod: setPeriodPro
             const badgeText = meta.isUnknown
               ? translate("Unknown Provider")
               : (meta.providerId || meta.label || item.provider || "—");
+            const detailTitle = meta.isCustomCompatibleGroup && meta.compatibleProtocol
+              ? `${meta.compatibleProtocol}: ${badgeText}`
+              : undefined;
             return (
               <>
                 <td className="py-3 pl-12 pr-6">
-                  <Badge variant={item.pending > 0 ? "primary" : "neutral"} size="sm">{badgeText}</Badge>
+                  {meta.isCustomCompatibleGroup ? (
+                    <div className="flex min-w-0 items-center gap-1.5" title={detailTitle}>
+                      <Badge variant={item.pending > 0 ? "primary" : "neutral"} size="sm">
+                        <span className="inline-block max-w-[220px] truncate align-bottom">{badgeText}</span>
+                      </Badge>
+                      {meta.compatibleProtocol && (
+                        <span className="shrink-0 text-[10px] text-text-muted">
+                          {meta.compatibleProtocol}
+                        </span>
+                      )}
+                    </div>
+                  ) : (
+                    <Badge variant={item.pending > 0 ? "primary" : "neutral"} size="sm">{badgeText}</Badge>
+                  )}
                 </td>
                 <td className={`px-6 py-3 font-medium transition-colors ${item.pending > 0 ? "text-primary" : ""}`} title={item.isSummaryOnly ? undefined : modelTitle(item)}>
                   {item.isSummaryOnly ? "—" : modelCell(item)}

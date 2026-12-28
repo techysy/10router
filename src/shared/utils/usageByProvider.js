@@ -3,6 +3,28 @@ import { getCompatibleNodeFaviconSrc } from "./providerIcon.js";
 export const UNKNOWN_PROVIDER_KEY = "__unknown__";
 export const UNKNOWN_PROVIDER_LABEL = "Unknown Provider";
 
+export const CUSTOM_PROVIDER_GROUP_KEY = "__custom_compatible__";
+export const CUSTOM_PROVIDER_GROUP_LABEL = "Custom Providers";
+
+export const CUSTOM_PROVIDER_BADGE = {
+  label: "Removed / Unnamed",
+  badgeClass: "bg-surface-2 text-text-muted border border-border",
+};
+
+/**
+ * Custom compatible node prefixes synced with src/shared/constants/providers.js
+ * (OPENAI_COMPATIBLE_PREFIX, ANTHROPIC_COMPATIBLE_PREFIX, CUSTOM_EMBEDDING_PREFIX).
+ * Ordered longest-prefix-first so chat/responses sub-prefixes match their specific
+ * protocol labels before the generic `openai-compatible-` fallback.
+ */
+export const CUSTOM_COMPATIBLE_PREFIXES = [
+  { prefix: "openai-compatible-responses-", protocolLabel: "OpenAI Responses Compatible" },
+  { prefix: "openai-compatible-chat-", protocolLabel: "OpenAI Chat Compatible" },
+  { prefix: "openai-compatible-", protocolLabel: "OpenAI Compatible" },
+  { prefix: "anthropic-compatible-", protocolLabel: "Anthropic Compatible" },
+  { prefix: "custom-embedding-", protocolLabel: "Custom Embedding" },
+];
+
 export const EXTERNAL_APP_BADGE = {
   label: "External App",
   badgeClass: "bg-amber-500/10 text-amber-800 border border-amber-500/20 dark:bg-amber-500/20 dark:text-amber-300 dark:border-amber-400/30",
@@ -122,6 +144,36 @@ export function matchExternalAppProvider(providerId) {
 }
 
 /**
+ * Match a raw provider id against custom compatible node prefixes
+ * (`openai-compatible-*`, `anthropic-compatible-*`, `custom-embedding-*`).
+ * Returns `{ prefix, protocolLabel }` or null.
+ */
+export function matchCustomCompatibleProvider(providerId) {
+  const normalizedId = normalizeProviderId(providerId);
+  if (!normalizedId) return null;
+  const lowerId = normalizedId.toLowerCase();
+  for (const entry of CUSTOM_COMPATIBLE_PREFIXES) {
+    if (lowerId.startsWith(entry.prefix)) return entry;
+  }
+  return null;
+}
+
+/**
+ * Look up a custom compatible node in `nodeMap` by exact id first, falling back
+ * to case-insensitive id matching so existing nodes never slip into the
+ * unresolved custom-provider bucket due to casing drift.
+ */
+function findNodeEntry(nodeMap, normalizedId) {
+  if (!nodeMap || !normalizedId) return null;
+  if (nodeMap[normalizedId]) return nodeMap[normalizedId];
+  const lowerId = normalizedId.toLowerCase();
+  for (const [key, value] of Object.entries(nodeMap)) {
+    if (value && key.toLowerCase() === lowerId) return value;
+  }
+  return null;
+}
+
+/**
  * Normalize a raw provider id; empty or placeholder values collapse to "".
  */
 export function normalizeProviderId(value) {
@@ -143,7 +195,13 @@ function makeFallbackText(label) {
  * 2. Custom compatible node (nodeMap) -> node name + favicon (if website configured)
  * 3. Built-in provider (providerMap / AI_PROVIDERS) -> registry name, color, textIcon
  * 4. External app family (EXTERNAL_APP_PROVIDERS) -> app name, app icon, external badge
- * 5. Unrecognized / delisted provider -> raw label/id + neutral initial fallback
+ * 5. Custom compatible prefix without nodeMap entry:
+ *    - If backend already supplied a resolved node name (`providerLabel` differs
+ *      from the raw id and is not itself a compatible prefix), keep it standalone
+ *      so transient `/api/provider-nodes` lag/failure never hides a live node.
+ *    - Otherwise (removed / unnamed / externally imported UUID), fold into the
+ *      shared CUSTOM_PROVIDER_GROUP_KEY bucket with protocol metadata preserved.
+ * 6. Unrecognized / delisted provider -> raw label/id + neutral initial fallback
  */
 export function resolveProviderMeta({ providerId, providerLabel, providerMap = {}, nodeMap = {} } = {}) {
   const normalizedId = normalizeProviderId(providerId);
@@ -156,6 +214,8 @@ export function resolveProviderMeta({ providerId, providerLabel, providerMap = {
       isUnknown: true,
       isKnown: false,
       isCompatible: false,
+      isCustomCompatibleGroup: false,
+      compatibleProtocol: null,
       isExternalApp: false,
       externalAppKey: null,
       isUnrecognized: false,
@@ -165,7 +225,8 @@ export function resolveProviderMeta({ providerId, providerLabel, providerMap = {
     };
   }
 
-  const node = nodeMap[normalizedId];
+  const compatibleMatch = matchCustomCompatibleProvider(normalizedId);
+  const node = findNodeEntry(nodeMap, normalizedId);
   if (node) {
     const label = node.name || providerLabel || normalizedId;
     return {
@@ -176,6 +237,8 @@ export function resolveProviderMeta({ providerId, providerLabel, providerMap = {
       isUnknown: false,
       isKnown: true,
       isCompatible: true,
+      isCustomCompatibleGroup: false,
+      compatibleProtocol: compatibleMatch?.protocolLabel || null,
       isExternalApp: false,
       externalAppKey: null,
       isUnrecognized: false,
@@ -196,6 +259,8 @@ export function resolveProviderMeta({ providerId, providerLabel, providerMap = {
       isUnknown: false,
       isKnown: true,
       isCompatible: false,
+      isCustomCompatibleGroup: false,
+      compatibleProtocol: null,
       isExternalApp: false,
       externalAppKey: null,
       isUnrecognized: false,
@@ -215,11 +280,59 @@ export function resolveProviderMeta({ providerId, providerLabel, providerMap = {
       isUnknown: false,
       isKnown: true,
       isCompatible: false,
+      isCustomCompatibleGroup: false,
+      compatibleProtocol: null,
       isExternalApp: true,
       externalAppKey: externalApp.key,
       isUnrecognized: false,
       color: externalApp.color || "#6b7280",
       textIcon: externalApp.textIcon || makeFallbackText(externalApp.label),
+      faviconSrc: null,
+    };
+  }
+
+  if (compatibleMatch) {
+    const trimmedLabel = typeof providerLabel === "string" ? providerLabel.trim() : "";
+    const hasResolvedNodeLabel = Boolean(
+      trimmedLabel &&
+      trimmedLabel.toLowerCase() !== normalizedId.toLowerCase() &&
+      !matchCustomCompatibleProvider(trimmedLabel)
+    );
+    if (hasResolvedNodeLabel) {
+      return {
+        groupKey: normalizedId,
+        providerId: normalizedId,
+        iconProviderId: normalizedId,
+        label: trimmedLabel,
+        isUnknown: false,
+        isKnown: true,
+        isCompatible: true,
+        isCustomCompatibleGroup: false,
+        compatibleProtocol: compatibleMatch.protocolLabel,
+        isExternalApp: false,
+        externalAppKey: null,
+        isUnrecognized: false,
+        color: "#6b7280",
+        textIcon: makeFallbackText(trimmedLabel),
+        faviconSrc: null,
+      };
+    }
+
+    return {
+      groupKey: CUSTOM_PROVIDER_GROUP_KEY,
+      providerId: normalizedId,
+      iconProviderId: "",
+      label: CUSTOM_PROVIDER_GROUP_LABEL,
+      isUnknown: false,
+      isKnown: false,
+      isCompatible: true,
+      isCustomCompatibleGroup: true,
+      compatibleProtocol: compatibleMatch.protocolLabel,
+      isExternalApp: false,
+      externalAppKey: null,
+      isUnrecognized: false,
+      color: "#6b7280",
+      textIcon: "CP",
       faviconSrc: null,
     };
   }
@@ -233,6 +346,8 @@ export function resolveProviderMeta({ providerId, providerLabel, providerMap = {
     isUnknown: false,
     isKnown: false,
     isCompatible: false,
+    isCustomCompatibleGroup: false,
+    compatibleProtocol: null,
     isExternalApp: false,
     externalAppKey: null,
     isUnrecognized: true,
