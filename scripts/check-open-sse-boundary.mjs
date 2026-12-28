@@ -41,7 +41,7 @@ export const OPEN_SSE_WHITELIST = [
   "open-sse/executors/traeQuery.js",
   "open-sse/executors/traeToolProtocol.js",
   "open-sse/config/traeConfig.js",
-  // 规则 TTL/衰减常量的唯一来源（OPT-RE14 常量集中）。
+  // 规则 TTL/衰减常量的唯一来源（常量集中定义）。
   "open-sse/config/optimizerRules.js",
   // 突发保护（斜率限流）文本规则的唯一来源。ERROR_RULES 只被
   // accountFallback.checkFallbackError 在引擎内部读取，宿主层拿不到该调用时机，
@@ -51,8 +51,6 @@ export const OPEN_SSE_WHITELIST = [
   // registry/index.js 是脚本生成的静态 import 列表；新增 registry 条目后必须
   // 重新生成，否则条目不会被加载。它不是手改，随本次定向新增一并放行。
   "open-sse/providers/registry/index.js",
-  // 2026-12-18 合并 upstream v1.8.8 官方版本时引入的引擎文件。
-  // 这些是上游官方的新 provider / executor / usage handler，不是宿主跨边界修改。
   "open-sse/config/phanthycode.js",
   "open-sse/executors/codex.js",
   "open-sse/executors/phanthycode.js",
@@ -77,10 +75,10 @@ export const OPEN_SSE_WHITELIST = [
   "open-sse/translator/index.js",
   "open-sse/utils/idleRead.js",
   "open-sse/utils/ollamaTransform.js",
-  // 三项流式修复对应的引擎文件：客户端 SSE 响应头补反代缓冲声明
-  // （sseConstants.js 的 SSE_HEADERS_CORS）；断流诊断日志改走 log.line；TTFT
-  // keep-alive 5s→1s（streamHandler.js）。这三处只发生在引擎流式管道内部：首字节前
-  // 的静默窗口、下游 cancel() 时序和发给客户端的响应头都由引擎持有，宿主拿不到。
+  // 流式响应修复对应的引擎文件：客户端 SSE 响应头补反代缓冲声明
+  // （sseConstants.js 的 SSE_HEADERS_CORS）；断流诊断日志改走 log.line。
+  // 这两处只发生在引擎流式管道内部：首字节前的静默窗口、下游 cancel() 时序和
+  // 发给客户端的响应头都由引擎持有，宿主拿不到。
   "open-sse/utils/sseConstants.js",
   "open-sse/utils/streamHandler.js",
 ];

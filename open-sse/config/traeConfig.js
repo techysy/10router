@@ -96,7 +96,9 @@ export const TRAE_TOOL_HISTORY_MIN = 4;
 export const TRAE_TOOL_HISTORY_TRIM_NOTE =
   "[... 10router kept the most recent tool results and omitted older tool history to fit Trae's query limit ...]";
 
-// system 提示里这些段落属于工作区/工具契约，裁剪时必须整段保留。
+// system 提示里这些段落属于工作区锚点，裁剪时必须整段保留。
+// 只收精确的锚点词："tool" / "工具" 这类词会命中编程 Agent 的几乎每一个 system
+// 段落，等于把整块 system 当保护段。
 export const TRAE_SYSTEM_PROTECTED_MARKERS = [
   "workspace",
   "working directory",
@@ -108,9 +110,15 @@ export const TRAE_SYSTEM_PROTECTED_MARKERS = [
   "工作目录",
   "项目根",
   "项目目录",
-  "工具",
-  "tool",
 ];
+
+// 保护段本身的字符上限：保护段再多也不能把整块 system 预算吃光，
+// 超过时同样按头尾保留裁剪（见 TRAE_SYSTEM_PROTECTED_TRIM_NOTE）。
+export const TRAE_SYSTEM_PROTECTED_MAX_CHARS = 3000;
+
+// 保护段超限被裁剪时写给模型的说明。
+export const TRAE_SYSTEM_PROTECTED_TRIM_NOTE =
+  "[... 10router trimmed the middle of an oversized workspace block to fit the system prompt budget ...]";
 
 // 系统提示（宿主给的 system prompt）在 query 里的子预算。系统提示决定模型的
 // 行为契约，优先于历史对话；超预算时头尾保留、中段裁掉。

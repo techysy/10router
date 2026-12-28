@@ -1,10 +1,10 @@
 #!/usr/bin/env node
 // 读取运行中网关的路由决策账本，输出“智能路由到底有没有效果”的审计摘要。
-// 用法：node scripts/audit-routing-decisions.mjs [--url http://127.0.0.1:20128] [--minutes 60] [--combo autoModel] [--json]
+// 用法：node scripts/audit-routing-decisions.mjs [--url http://127.0.0.1:20127] [--minutes 60] [--combo autoModel] [--json]
 // 依赖 GET /api/optimizer/routing-decisions（账本由请求收尾时异步写入 SQLite）。
 
 function parseArgs(argv) {
-  const args = { url: "http://127.0.0.1:20128", minutes: 60, limit: 5000, combo: "", json: false };
+  const args = { url: "http://127.0.0.1:20127", minutes: 60, limit: 5000, combo: "", json: false };
   for (let i = 0; i < argv.length; i += 1) {
     const a = argv[i];
     if (a === "--url") args.url = argv[++i] || args.url;

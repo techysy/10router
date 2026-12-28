@@ -117,7 +117,7 @@ export function createDisconnectAwareStream(transformStream, streamController, o
   // (gateway/card sidecar) sees an idle connection and times out → ResponseAborted
   // loop. SSE comment lines (`: keep-alive`) are spec-legal and ignored by every
   // OpenAI/Claude/Gemini client parser, so emit them while waiting for first byte.
-  const KEEPALIVE_INTERVAL_MS = 1000;
+  const KEEPALIVE_INTERVAL_MS = 5000;
   let firstByteSeen = false;
   let keepAliveTimer = null;
   let pendingKeepAlives = 0;

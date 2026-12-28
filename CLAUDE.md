@@ -101,7 +101,7 @@ Two authoritative docs already exist — read them before working in these areas
 - Engine-side pieces are in the `open-sse/` whitelist: `services/errorSignature.js`, `services/ruleMatcher.js`, `services/errorRouter.js`, `services/modelRateLimitCooldown.js`, `services/optimizerPolicy.js`, `services/optimizerProviderAliases.js`, `services/prefilterTrace.js`, `services/combo.js`. Host injects a `ruleEngine` snapshot at runtime; engine never imports `src/`.
 - Cooldowns are **provider-scoped** (shared across all models of a provider) with a `Retry-After` cap of 900s; UI/API surface: `src/app/api/optimizer/rate-limits`, `CooldownPoolView`. L2 ranking breaks near-ties with `BUSYNESS_TIE_EPSILON = 0.02`; SWRR reorders only within the same capability tier; provider rotation runs once after `optimizeCandidates` output and resets only on permanent provider-set length change.
 - Cold-start history analysis is user-triggered (`api/optimizer/rules/jobs` → `coldStartJob.js`), template-first then AI induction with replay validation; unknown signatures stop auto-AI after 3 failures (`exhausted`). Auto rules default `enabled:false` and decay/archive with a 7-day regeneration cooldown.
-- Architecture overview: `docs/zh-CN/ARCHITECTURE.md` §智能路由（Optimizer）; latest design/review: `docs/zh-CN/smart-routing-and-model-tools-technical-review.md`.
+- Architecture overview: `docs/zh-CN/ARCHITECTURE.md` §智能路由（Optimizer）.
 
 ### Provider registry (`open-sse/providers/registry/*`)
 - One file per provider. `providers/registry/index.js` is an **auto-generated** static import list — regenerate it with `scripts/migrate-registry.mjs` / `injectDisplayToRegistry.mjs`, don't hand-edit.

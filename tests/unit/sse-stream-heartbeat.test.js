@@ -4,7 +4,7 @@
 // channel. These guards lock the three accepted low-risk fixes:
 //   1. client-facing SSE headers disable proxy buffering (upstream headers stay put);
 //   2. STREAM-CANCEL / DISCONNECT go through log.line with their diagnostic fields;
-//   3. the pre-first-byte keep-alive fires every 1s and stops once data arrives.
+//   3. the pre-first-byte keep-alive still fires while silent and stops once data arrives.
 import { describe, it, expect, vi, afterEach } from "vitest";
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
@@ -129,7 +129,7 @@ describe("stream disconnect diagnostics survive the log gate", () => {
 });
 
 describe("pre-first-byte keep-alive", () => {
-  it("emits every 1s while silent, stops at the first byte, and leaves [DONE] intact", async () => {
+  it("emits every 5s while silent, stops at the first byte, and leaves [DONE] intact", async () => {
     vi.useFakeTimers();
     const log = makeLog();
     const controller = createStreamController({ log, provider: "prov", model: "mod", reqTag: "TAG" });
@@ -140,15 +140,15 @@ describe("pre-first-byte keep-alive", () => {
 
     const firstRead = reader.read();
 
-    // Still silent at 999ms: no keep-alive yet.
-    await vi.advanceTimersByTimeAsync(999);
-    const at999 = await Promise.race([
+    // Still silent at 4999ms: no keep-alive yet.
+    await vi.advanceTimersByTimeAsync(4999);
+    const at4999 = await Promise.race([
       firstRead.then(() => "chunk"),
       Promise.resolve("pending"),
     ]);
-    expect(at999).toBe("pending");
+    expect(at4999).toBe("pending");
 
-    // At 1s the SSE comment is emitted.
+    // At 5s the SSE comment is emitted.
     await vi.advanceTimersByTimeAsync(1);
     const firstChunk = await firstRead;
     expect(decoder.decode(firstChunk.value)).toBe(": keep-alive\n\n");
