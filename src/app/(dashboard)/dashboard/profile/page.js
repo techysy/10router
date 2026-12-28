@@ -1925,6 +1925,12 @@ export default function ProfilePage() {
               />
             </div>
 
+            {["round-robin", SESSION_ROUND_ROBIN].includes(settings.comboStrategy) && (
+              <p className="text-xs text-amber-600 dark:text-amber-400">
+                {translate("Experimental feature — may be unstable. Use with caution.", "optimizer")}
+              </p>
+            )}
+
             {/* Combo Sticky Window (time-window sticky, primary) */}
             {["round-robin", SESSION_ROUND_ROBIN].includes(settings.comboStrategy) && (
               <div className="flex items-center justify-between pt-2 border-t border-border/50">

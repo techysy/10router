@@ -77,6 +77,11 @@ export const XIAOHUANXIONG_RISK_COOLDOWN_MS = 30 * 60 * 1000;
 // Selection lock expires slightly after the probe is due so the background
 // probe (not a concurrent user request) owns recovery while the scheduler runs.
 export const RISK_CONTROL_PROBE_GRACE_MS = 5 * 60 * 1000;
+// 突发保护（斜率限流）冷却时长。上游（如火山引擎 RequestBurstTooFast /
+// System protection triggered）判定的是“请求增长斜率”，几秒到几十秒内流量
+// 平缓即恢复，与额度耗尽不同。用 8s 短冷却让渠道级暂停后能快速重探，
+// 而不是走 429 的指数退避把已恢复的渠道长时间锁死。
+export const BURST_COOLDOWN_MS = 8 * 1000;
 
 // Channel-level (provider-wide) block durations (ms).
 // Some upstreams reject a *request shape* or an *egress fingerprint* rather than
@@ -230,6 +235,13 @@ export const ERROR_RULES = [
   { text: "realname verification",    cooldownMs: 0 },
   // ModelScope 未绑定阿里云账号提示（配置状态，cooldown 0 立即穿透与提示）
   { text: "bind your alibaba cloud account", cooldownMs: 0 },
+  // 上游 invalid model id / model not found / no such model：模型不存在或已下线。
+  // 典型是 ModelScope 的 400 "invalid model id=<id>/kimi-k3"（日志 10:18:49）。
+  // 放在 text 规则而非 status 400，避免误伤参数错误等请求自身问题。cooldown 2 分钟
+  // 让后续几次请求跳过这个模型同时给用户发现/清理的窗口，与 404 规则同级。
+  { text: "invalid model id",          cooldownMs: COOLDOWN.long },
+  { text: "no such model",             cooldownMs: COOLDOWN.long },
+  { text: "model not found",           cooldownMs: COOLDOWN.long },
   // 「仅编程客户端」型中转站的 403（issue #180，星驰 API 一族）：上游按客户端形状
   // 放行——任一编程客户端指纹（请求头或请求体任一）即 200，裸脚本/聊天形状被拒是
   // **访问策略**而非故障/额度：等多久都不会自己好，出路是给兼容节点/连接配
@@ -252,6 +264,21 @@ export const ERROR_RULES = [
   // （24h 封顶），与 Google quotaResetDelay 同档。必须排在下面的通用 rate limit
   // 规则之前。
   { text: "usage exceeds frequency limit", backoff: true },
+  // 上游突发保护（斜率限流）：RequestBurstTooFast / System protection triggered /
+  // limit_burst_rate。描述的是“请求增长太快”，不是额度耗尽也不是账号问题；
+  // 必须排在下方 `{ text: "rate limit", backoff: true }` 之前，否则会走指数退避
+  // 把几秒即恢复的渠道长时间剔除。text 为小写子串匹配。
+  //
+  // 评审 P1-1：这里**不再**标 channelScope。burst 曾同时写两本账——本规则的
+  // 8s 供应商冷却 + channelScope 触发的 channelBlock（首犯 60s、5 分钟内复发
+  // 10min），同一次失败在面板/日志里给出两个互相矛盾的剩余时间；流内 200 burst
+  // 走 errorRouter 只写前者，两者行为也不一致。现在 burst 统一只走供应商短冷却
+  // 账本（8s 起、Retry-After 封顶 15s，见 errorRouter 的 burst_rate_limit），
+  // channelScope 只保留给真正的形状/指纹类渠道错误（5 条）。
+  { text: "requestbursttoofast",      cooldownMs: BURST_COOLDOWN_MS },
+  { text: "system protection triggered", cooldownMs: BURST_COOLDOWN_MS },
+  { text: "limit_burst_rate",         cooldownMs: BURST_COOLDOWN_MS },
+  { text: "请求量激增",               cooldownMs: BURST_COOLDOWN_MS },
   { text: "rate limit",               backoff: true },
   { text: "too many requests",        backoff: true },
   { text: "quota exceeded",           backoff: true },
