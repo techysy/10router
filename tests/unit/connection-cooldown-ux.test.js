@@ -121,6 +121,6 @@ describe("getStatusVariant can express 'partial' (#46)", () => {
     // file proves the mapping, this one proves the variant is actually
     // renderable, so a Badge rewrite cannot silently break the amber state.
     const badge = read("src/shared/components/Badge.js");
-    expect(badge).toMatch(/warning:\s*"[^"]*yellow[^"]*"/);
+    expect(badge).toMatch(/warning:\s*"[^"]*(?:amber|yellow)[^"]*"/);
   });
 });

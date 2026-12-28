@@ -95,8 +95,9 @@ describe("settings page: hiding takes a confirmation, showing is immediate", () 
   });
 
   it("both security switches tell the banner to refresh", () => {
-    // require-login, banner switch, and "set a password and turn on" (issue #33).
-    expect(profile.match(/window\.dispatchEvent\(new Event\(SECURITY_STATUS_CHANGED\)\)/g)).toHaveLength(3);
+    // Password change, require-login, "set a password and turn on" (issue #33),
+    // patchSecuritySetting (local-only switch), and banner switch.
+    expect(profile.match(/window\.dispatchEvent\(new Event\(SECURITY_STATUS_CHANGED\)\)/g)).toHaveLength(5);
   });
 
   it("the dialog says the risk remains", () => {
