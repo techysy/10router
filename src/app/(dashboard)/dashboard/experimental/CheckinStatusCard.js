@@ -206,7 +206,7 @@ export function SegmentedProgressBar({ done = 0, pending = 0, attention = 0, tot
 
 // Restrained overview tile aligned to 10Router's warm inset surface:
 // uniform label/value/footer baselines across all four KPI cards.
-function KpiTile({ label, value, valueSuffix, badge, badgeTone = "default", valueTone = "default", sub, progress }) {
+function KpiTile({ label, value, valueSuffix, badge, badgeTitle, badgeTone = "default", valueTone = "default", sub, progress }) {
   const tones = {
     default: "text-text-main",
     green: "text-green-600 dark:text-green-400",
@@ -226,7 +226,10 @@ function KpiTile({ label, value, valueSuffix, badge, badgeTone = "default", valu
       <div className="flex items-center justify-between gap-2 min-h-[18px] min-w-0">
         <span className="text-[11px] font-medium text-text-muted leading-none truncate">{label}</span>
         {badge && (
-          <span className={`shrink-0 text-[10px] font-medium px-1.5 py-0.5 rounded-full border leading-none whitespace-nowrap tabular-nums ${badgeTones[badgeTone]}`}>
+          <span
+            title={badgeTitle || undefined}
+            className={`shrink-0 text-[10px] font-medium px-1.5 py-0.5 rounded-full border leading-none whitespace-nowrap tabular-nums ${badgeTones[badgeTone]}`}
+          >
             {badge}
           </span>
         )}
@@ -816,13 +819,13 @@ export default function CheckinStatusCard({ settingsVersion, onSettingChange, on
         </div>
 
         {/* Row 5: compact footer action bar — highlight retry only when actionable */}
-        <div className="mt-2.5 pt-2 border-t border-border-subtle flex items-center justify-between gap-2">
+        <div className="mt-2.5 pt-2 border-t border-border-subtle flex items-center justify-between gap-1">
           <button
             type="button"
             onClick={() => runCheckin(item.key, false)}
             disabled={Boolean(runningKey) || item.counts.total === 0}
             title={translate("Run pending accounts for this provider")}
-            className={`inline-flex items-center gap-1 rounded-[8px] px-2 py-1 text-[11px] font-medium transition-colors cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed ${retryTone} ${FOCUS_CLASSES}`}
+            className={`inline-flex shrink-0 items-center gap-1 rounded-[8px] px-1.5 py-1 text-[11px] font-medium whitespace-nowrap transition-colors cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed ${retryTone} ${FOCUS_CLASSES}`}
           >
             <span aria-hidden="true" className={`material-symbols-outlined text-[13px] ${runningThis ? "animate-spin motion-reduce:animate-none" : ""}`}>
               {runningThis ? "progress_activity" : "play_arrow"}
@@ -836,7 +839,7 @@ export default function CheckinStatusCard({ settingsVersion, onSettingChange, on
               aria-controls={detailsId}
               onClick={() => toggleExpand(item.key, open)}
               title={open ? translate("Collapse accounts") : translate("Expand accounts")}
-              className={`inline-flex items-center gap-0.5 rounded-[8px] px-2 py-1 text-[11px] font-medium text-text-muted hover:text-text-main hover:bg-surface-2 transition-colors cursor-pointer ${FOCUS_CLASSES}`}
+              className={`inline-flex shrink-0 items-center gap-0.5 rounded-[8px] px-1.5 py-1 text-[11px] font-medium whitespace-nowrap text-text-muted hover:text-text-main hover:bg-surface-2 transition-colors cursor-pointer ${FOCUS_CLASSES}`}
             >
               <span>{open ? translate("Collapse") : translate("View details")}</span>
               <span aria-hidden="true" className="material-symbols-outlined text-[15px]">
@@ -972,7 +975,8 @@ export default function CheckinStatusCard({ settingsVersion, onSettingChange, on
                     ? "green"
                     : "default"
                 }
-                badge={translate("Completion rate {rate}%").replace("{rate}", String(completionRate))}
+                badge={`${completionRate}%`}
+                badgeTitle={translate("Completion rate {rate}%").replace("{rate}", String(completionRate))}
                 badgeTone={totalAccounts > 0 && doneTotal === totalAccounts ? "green" : "default"}
                 progress={
                   <SegmentedProgressBar
