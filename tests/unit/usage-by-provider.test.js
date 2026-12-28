@@ -6,6 +6,9 @@ import { describe, it, expect, beforeAll, afterAll, vi } from "vitest";
 import {
   UNKNOWN_PROVIDER_KEY,
   UNKNOWN_PROVIDER_LABEL,
+  EXTERNAL_APP_BADGE,
+  EXTERNAL_APP_PROVIDERS,
+  matchExternalAppProvider,
   normalizeProviderId,
   resolveProviderMeta,
   collectProviderDataMap,
@@ -59,10 +62,13 @@ describe("usageByProvider helpers", () => {
     expect(resolveProviderMeta({ providerId: "anthropic", providerLabel: "anthropic", providerMap, nodeMap })).toEqual({
       groupKey: "anthropic",
       providerId: "anthropic",
+      iconProviderId: "anthropic",
       label: "Anthropic",
       isUnknown: false,
       isKnown: true,
       isCompatible: false,
+      isExternalApp: false,
+      externalAppKey: null,
       isUnrecognized: false,
       color: "#D97757",
       textIcon: "AN",
@@ -122,6 +128,180 @@ describe("usageByProvider helpers", () => {
       label: UNKNOWN_PROVIDER_LABEL,
       isUnknown: true,
       isKnown: false,
+    });
+  });
+
+  it("resolves external app import families (including delisted zcode-free / zcode-cn) without shadowing built-ins or compatible nodes", () => {
+    const fullProviderMap = {
+      ...providerMap,
+      qwenwork: { id: "qwenwork", name: "QwenWork", color: "#FF6A00", textIcon: "QW" },
+      "qwenwork-cn": { id: "qwenwork-cn", name: "QwenWork CN", color: "#E11D48", textIcon: "QW" },
+      opencode: { id: "opencode", name: "OpenCode Free", color: "#E87040", textIcon: "OC" },
+      "opencode-go": { id: "opencode-go", name: "OpenCode Go", color: "#111827", textIcon: "OG" },
+      "opencode-zen": { id: "opencode-zen", name: "OpenCode Zen", color: "#111827", textIcon: "OZ" },
+      "mimo-desktop": { id: "mimo-desktop", name: "MiMo Desktop", color: "#FF6900", textIcon: "XMD" },
+      "mimo-free": { id: "mimo-free", name: "MiMo Code Free", color: "#FF6600", textIcon: "MM" },
+      autoclaw: { id: "autoclaw", name: "AutoClaw", color: "#18181B", textIcon: "AC" },
+      "autoclaw-cn": { id: "autoclaw-cn", name: "AutoClaw CN", color: "#1D4ED8", textIcon: "AC" },
+    };
+    const extendedNodeMap = {
+      ...nodeMap,
+      "zcode-custom-node": { name: "Custom ZCode Relay", website: "https://z.example.com" },
+    };
+
+    // Screenshot entries
+    expect(resolveProviderMeta({ providerId: "mirasim-antigravity", providerMap: fullProviderMap, nodeMap: extendedNodeMap })).toMatchObject({
+      groupKey: "external:mirasim",
+      providerId: "mirasim-antigravity",
+      iconProviderId: "mirasim",
+      label: "mirasim",
+      isKnown: true,
+      isExternalApp: true,
+      externalAppKey: "mirasim",
+    });
+    expect(resolveProviderMeta({ providerId: "zcode-zai-start-plan", providerMap: fullProviderMap, nodeMap: extendedNodeMap })).toMatchObject({
+      groupKey: "external:zcode",
+      providerId: "zcode-zai-start-plan",
+      iconProviderId: "zcode",
+      label: "ZCode",
+      isKnown: true,
+      isExternalApp: true,
+      externalAppKey: "zcode",
+    });
+    expect(resolveProviderMeta({ providerId: "zcode-bigmodel-start-plan", providerMap: fullProviderMap, nodeMap: extendedNodeMap })).toMatchObject({
+      groupKey: "external:zcode",
+      providerId: "zcode-bigmodel-start-plan",
+      iconProviderId: "zcode",
+      label: "ZCode",
+      isKnown: true,
+      isExternalApp: true,
+      externalAppKey: "zcode",
+    });
+    expect(resolveProviderMeta({ providerId: "qwenwork-cn-openai-compatible", providerMap: fullProviderMap, nodeMap: extendedNodeMap })).toMatchObject({
+      groupKey: "external:qwenwork-cn",
+      providerId: "qwenwork-cn-openai-compatible",
+      iconProviderId: "qwenwork-cn",
+      label: "QwenWork CN",
+      isKnown: true,
+      isExternalApp: true,
+      externalAppKey: "qwenwork-cn",
+    });
+
+    // Delisted ZCode providers fold into the zcode family
+    for (const delisted of ["zcode-free", "zcode-cn", "zcode"]) {
+      expect(resolveProviderMeta({ providerId: delisted, providerMap: fullProviderMap, nodeMap: extendedNodeMap })).toMatchObject({
+        groupKey: "external:zcode",
+        providerId: delisted,
+        iconProviderId: "zcode",
+        label: "ZCode",
+        isExternalApp: true,
+        externalAppKey: "zcode",
+      });
+    }
+
+    // Other supported external import sources (plus case-insensitive matching)
+    expect(resolveProviderMeta({ providerId: "qwenwork-openai-compatible", providerMap: fullProviderMap, nodeMap: extendedNodeMap })).toMatchObject({
+      groupKey: "external:qwenwork",
+      iconProviderId: "qwenwork",
+      label: "QwenWork",
+      isExternalApp: true,
+    });
+    expect(resolveProviderMeta({ providerId: "opencode-anthropic", providerMap: fullProviderMap, nodeMap: extendedNodeMap })).toMatchObject({
+      groupKey: "external:opencode",
+      iconProviderId: "opencode",
+      label: "OpenCode",
+      isExternalApp: true,
+    });
+    expect(resolveProviderMeta({ providerId: "mimo-mimo", providerMap: fullProviderMap, nodeMap: extendedNodeMap })).toMatchObject({
+      groupKey: "external:mimo",
+      iconProviderId: "mimo-desktop",
+      label: "MiMo Desktop",
+      isExternalApp: true,
+    });
+    expect(resolveProviderMeta({ providerId: "catpaw-catx", providerMap: fullProviderMap, nodeMap: extendedNodeMap })).toMatchObject({
+      groupKey: "external:catpaw",
+      iconProviderId: "catpaw",
+      label: "CatPaw",
+      isExternalApp: true,
+    });
+    expect(resolveProviderMeta({ providerId: "autoclaw-cn-glm", providerMap: fullProviderMap, nodeMap: extendedNodeMap })).toMatchObject({
+      groupKey: "external:autoclaw-cn",
+      iconProviderId: "autoclaw-cn",
+      label: "AutoClaw CN",
+      isExternalApp: true,
+    });
+    expect(resolveProviderMeta({ providerId: "autoclaw-glm", providerMap: fullProviderMap, nodeMap: extendedNodeMap })).toMatchObject({
+      groupKey: "external:autoclaw",
+      iconProviderId: "autoclaw",
+      label: "AutoClaw",
+      isExternalApp: true,
+    });
+    expect(matchExternalAppProvider("Mirasim-antigravity")?.key).toBe("mirasim");
+    expect(matchExternalAppProvider("ZCode-zai-start-plan")?.key).toBe("zcode");
+
+    // Built-ins sharing prefixes must stay non-external built-in groups
+    for (const builtinId of ["qwenwork", "qwenwork-cn", "opencode", "opencode-go", "opencode-zen", "mimo-desktop", "mimo-free", "autoclaw", "autoclaw-cn"]) {
+      const meta = resolveProviderMeta({ providerId: builtinId, providerMap: fullProviderMap, nodeMap: extendedNodeMap });
+      expect(meta.groupKey, builtinId).toBe(builtinId);
+      expect(meta.isExternalApp, builtinId).toBe(false);
+    }
+
+    // Custom compatible node wins over external prefix rule
+    expect(resolveProviderMeta({ providerId: "zcode-custom-node", providerMap: fullProviderMap, nodeMap: extendedNodeMap })).toMatchObject({
+      groupKey: "zcode-custom-node",
+      label: "Custom ZCode Relay",
+      isCompatible: true,
+      isExternalApp: false,
+    });
+
+    // Every external app icon asset exists under public/providers
+    for (const app of EXTERNAL_APP_PROVIDERS) {
+      const iconPath = path.join(repoRoot, "public/providers", `${app.iconProviderId}.png`);
+      expect(fs.existsSync(iconPath), `missing icon: ${iconPath}`).toBe(true);
+    }
+    expect(EXTERNAL_APP_BADGE.label).toBe("External App");
+  });
+
+  it("preserves uncovered sibling provider ids from byProvider inside the same external app group", () => {
+    const byModel = {
+      "glm-5.3 (zcode-zai-start-plan)": {
+        rawModel: "glm-5.3",
+        modelDisplay: "GLM-5.3",
+        provider: "zcode-zai-start-plan",
+        providerId: "zcode-zai-start-plan",
+        requests: 431,
+        promptTokens: 1000,
+        completionTokens: 500,
+        cachedTokens: 0,
+        cost: 0,
+      },
+    };
+    const byProvider = {
+      "zcode-zai-start-plan": { requests: 431, promptTokens: 1000, completionTokens: 500, cachedTokens: 0, cost: 0, providerId: "zcode-zai-start-plan" },
+      "zcode-bigmodel-start-plan": { requests: 440, promptTokens: 2000, completionTokens: 800, cachedTokens: 0, cost: 0, providerId: "zcode-bigmodel-start-plan" },
+      "zcode-free": { requests: 12, promptTokens: 300, completionTokens: 100, cachedTokens: 0, cost: 0, providerId: "zcode-free" },
+    };
+
+    const merged = collectProviderDataMap(byModel, byProvider, providerMap, nodeMap);
+    expect(Object.keys(merged).sort()).toEqual([
+      "glm-5.3 (zcode-zai-start-plan)",
+      "provider:zcode-bigmodel-start-plan",
+      "provider:zcode-free",
+    ]);
+    expect(merged["glm-5.3 (zcode-zai-start-plan)"].providerGroupKey).toBe("external:zcode");
+    expect(merged["provider:zcode-bigmodel-start-plan"]).toMatchObject({
+      requests: 440,
+      providerId: "zcode-bigmodel-start-plan",
+      providerGroupKey: "external:zcode",
+      provider: "zcode-bigmodel-start-plan",
+      isSummaryOnly: true,
+    });
+    expect(merged["provider:zcode-free"]).toMatchObject({
+      requests: 12,
+      providerId: "zcode-free",
+      providerGroupKey: "external:zcode",
+      provider: "zcode-free",
+      isSummaryOnly: true,
     });
   });
 
@@ -271,6 +451,10 @@ describe("UsageStats by-provider wiring and i18n", () => {
     expect(src).toContain('storageKey: "usage-stats:expanded-providers"');
     expect(src).toContain('emptyMessage: "No provider usage recorded yet."');
     expect(src).toContain("collectProviderDataMap(");
+    expect(src).toContain("EXTERNAL_APP_BADGE");
+    expect(src).toContain("meta.iconProviderId || meta.providerId");
+    expect(src).toContain("meta.isExternalApp");
+    expect(src).toContain("distinctProviderIds");
     expect(src).toContain("ProviderIcon");
     expect(src).toContain("help_outline");
     expect(src).toContain('(keyField === "provider" && sortBy === "provider")');
@@ -282,6 +466,7 @@ describe("UsageStats by-provider wiring and i18n", () => {
       "Usage by Provider",
       "Unknown Provider",
       "No provider usage recorded yet.",
+      "External App",
     ];
     for (const locale of ["zh-CN", "zh-TW"]) {
       const dict = JSON.parse(read(`public/i18n/literals/${locale}.json`));

@@ -3,7 +3,115 @@ import { getCompatibleNodeFaviconSrc } from "./providerIcon.js";
 export const UNKNOWN_PROVIDER_KEY = "__unknown__";
 export const UNKNOWN_PROVIDER_LABEL = "Unknown Provider";
 
+export const EXTERNAL_APP_BADGE = {
+  label: "External App",
+  badgeClass: "bg-amber-500/10 text-amber-800 border border-amber-500/20 dark:bg-amber-500/20 dark:text-amber-300 dark:border-amber-400/30",
+};
+
+/**
+ * External desktop-app usage-import provider families (plus delisted ZCode
+ * channels such as `zcode-free` / `zcode-cn` folded into the ZCode family).
+ * Ordered longest-prefix-first so `qwenwork-cn-` matches before `qwenwork-`
+ * and `autoclaw-cn-` matches before `autoclaw-`.
+ * Checked AFTER custom compatible nodes (`nodeMap`) and built-in providers
+ * (`providerMap` / `AI_PROVIDERS`), so native providers like `opencode-go`,
+ * `opencode-zen`, `qwenwork`, `qwenwork-cn`, `mimo-desktop`, `mimo-free`,
+ * `autoclaw`, and `autoclaw-cn` are never shadowed.
+ */
+export const EXTERNAL_APP_PROVIDERS = [
+  {
+    key: "qwenwork-cn",
+    prefix: "qwenwork-cn-",
+    label: "QwenWork CN",
+    iconProviderId: "qwenwork-cn",
+    color: "#E11D48",
+    textIcon: "QW",
+  },
+  {
+    key: "qwenwork",
+    prefix: "qwenwork-",
+    label: "QwenWork",
+    iconProviderId: "qwenwork",
+    color: "#FF6A00",
+    textIcon: "QW",
+  },
+  {
+    key: "mirasim",
+    prefix: "mirasim-",
+    matchExact: true,
+    label: "mirasim",
+    iconProviderId: "mirasim",
+    color: "#2563EB",
+    textIcon: "MI",
+  },
+  {
+    key: "zcode",
+    prefix: "zcode-",
+    matchExact: true,
+    label: "ZCode",
+    iconProviderId: "zcode",
+    color: "#111827",
+    textIcon: "ZC",
+  },
+  {
+    key: "opencode",
+    prefix: "opencode-",
+    label: "OpenCode",
+    iconProviderId: "opencode",
+    color: "#18181B",
+    textIcon: "OC",
+  },
+  {
+    key: "mimo",
+    prefix: "mimo-",
+    label: "MiMo Desktop",
+    iconProviderId: "mimo-desktop",
+    color: "#FF6900",
+    textIcon: "MM",
+  },
+  {
+    key: "catpaw",
+    prefix: "catpaw-",
+    matchExact: true,
+    label: "CatPaw",
+    iconProviderId: "catpaw",
+    color: "#10B981",
+    textIcon: "CP",
+  },
+  {
+    key: "autoclaw-cn",
+    prefix: "autoclaw-cn-",
+    label: "AutoClaw CN",
+    iconProviderId: "autoclaw-cn",
+    color: "#1D4ED8",
+    textIcon: "AC",
+  },
+  {
+    key: "autoclaw",
+    prefix: "autoclaw-",
+    label: "AutoClaw",
+    iconProviderId: "autoclaw",
+    color: "#18181B",
+    textIcon: "AC",
+  },
+];
+
 const UNKNOWN_TOKENS = new Set(["", "unknown", "null", "undefined"]);
+
+/**
+ * Match a raw provider id against supported external app usage-import prefixes.
+ * Returns the family descriptor or null.
+ */
+export function matchExternalAppProvider(providerId) {
+  const normalizedId = normalizeProviderId(providerId);
+  if (!normalizedId) return null;
+  const lowerId = normalizedId.toLowerCase();
+  for (const app of EXTERNAL_APP_PROVIDERS) {
+    if (lowerId.startsWith(app.prefix)) return app;
+    if (app.matchExact && lowerId === app.key) return app;
+  }
+  return null;
+}
 
 /**
  * Normalize a raw provider id; empty or placeholder values collapse to "".
@@ -26,7 +134,8 @@ function makeFallbackText(label) {
  * 1. Unknown / missing provider id -> UNKNOWN_PROVIDER_LABEL + Material fallback icon
  * 2. Custom compatible node (nodeMap) -> node name + favicon (if website configured)
  * 3. Built-in provider (providerMap / AI_PROVIDERS) -> registry name, color, textIcon
- * 4. Unrecognized / delisted provider -> raw label/id + neutral initial fallback
+ * 4. External app family (EXTERNAL_APP_PROVIDERS) -> app name, app icon, external badge
+ * 5. Unrecognized / delisted provider -> raw label/id + neutral initial fallback
  */
 export function resolveProviderMeta({ providerId, providerLabel, providerMap = {}, nodeMap = {} } = {}) {
   const normalizedId = normalizeProviderId(providerId);
@@ -34,10 +143,13 @@ export function resolveProviderMeta({ providerId, providerLabel, providerMap = {
     return {
       groupKey: UNKNOWN_PROVIDER_KEY,
       providerId: "",
+      iconProviderId: "",
       label: UNKNOWN_PROVIDER_LABEL,
       isUnknown: true,
       isKnown: false,
       isCompatible: false,
+      isExternalApp: false,
+      externalAppKey: null,
       isUnrecognized: false,
       color: "#6b7280",
       textIcon: "?",
@@ -51,10 +163,13 @@ export function resolveProviderMeta({ providerId, providerLabel, providerMap = {
     return {
       groupKey: normalizedId,
       providerId: normalizedId,
+      iconProviderId: normalizedId,
       label,
       isUnknown: false,
       isKnown: true,
       isCompatible: true,
+      isExternalApp: false,
+      externalAppKey: null,
       isUnrecognized: false,
       color: "#6b7280",
       textIcon: makeFallbackText(label),
@@ -68,13 +183,35 @@ export function resolveProviderMeta({ providerId, providerLabel, providerMap = {
     return {
       groupKey: normalizedId,
       providerId: normalizedId,
+      iconProviderId: normalizedId,
       label,
       isUnknown: false,
       isKnown: true,
       isCompatible: false,
+      isExternalApp: false,
+      externalAppKey: null,
       isUnrecognized: false,
       color: builtin.color || "#6b7280",
       textIcon: builtin.textIcon || makeFallbackText(label),
+      faviconSrc: null,
+    };
+  }
+
+  const externalApp = matchExternalAppProvider(normalizedId);
+  if (externalApp) {
+    return {
+      groupKey: `external:${externalApp.key}`,
+      providerId: normalizedId,
+      iconProviderId: externalApp.iconProviderId,
+      label: externalApp.label,
+      isUnknown: false,
+      isKnown: true,
+      isCompatible: false,
+      isExternalApp: true,
+      externalAppKey: externalApp.key,
+      isUnrecognized: false,
+      color: externalApp.color || "#6b7280",
+      textIcon: externalApp.textIcon || makeFallbackText(externalApp.label),
       faviconSrc: null,
     };
   }
@@ -83,10 +220,13 @@ export function resolveProviderMeta({ providerId, providerLabel, providerMap = {
   return {
     groupKey: normalizedId,
     providerId: normalizedId,
+    iconProviderId: normalizedId,
     label,
     isUnknown: false,
     isKnown: false,
     isCompatible: false,
+    isExternalApp: false,
+    externalAppKey: null,
     isUnrecognized: true,
     color: "#6b7280",
     textIcon: makeFallbackText(label),
@@ -99,10 +239,13 @@ export function resolveProviderMeta({ providerId, providerLabel, providerMap = {
  * - Primary source: `stats.byModel`, so each provider expands to its model rows.
  * - Fallback source: any provider present in `stats.byProvider` that has no row
  *   in `stats.byModel` is appended as a summary-only entry so nothing is lost.
+ *   Deduplication tracks raw provider ids (not groupKey) so uncovered sibling
+ *   ids within the same external-app family (e.g. `zcode-bigmodel-start-plan`
+ *   when `zcode-zai-start-plan` already has a `byModel` row) are preserved.
  */
 export function collectProviderDataMap(byModel, byProvider, providerMap = {}, nodeMap = {}) {
   const merged = {};
-  const coveredGroupKeys = new Set();
+  const coveredProviderKeys = new Set();
 
   for (const [key, data] of Object.entries(byModel || {})) {
     if (!data) continue;
@@ -114,7 +257,7 @@ export function collectProviderDataMap(byModel, byProvider, providerMap = {}, no
       providerMap,
       nodeMap,
     });
-    coveredGroupKeys.add(meta.groupKey);
+    coveredProviderKeys.add(meta.isUnknown ? UNKNOWN_PROVIDER_KEY : meta.providerId);
     merged[key] = {
       ...data,
       providerId: meta.providerId,
@@ -134,13 +277,14 @@ export function collectProviderDataMap(byModel, byProvider, providerMap = {}, no
       providerMap,
       nodeMap,
     });
-    if (coveredGroupKeys.has(meta.groupKey)) continue;
-    coveredGroupKeys.add(meta.groupKey);
+    const coverageKey = meta.isUnknown ? UNKNOWN_PROVIDER_KEY : meta.providerId;
+    if (coveredProviderKeys.has(coverageKey)) continue;
+    coveredProviderKeys.add(coverageKey);
     merged[`provider:${key}`] = {
       ...data,
       rawModel: "",
       modelDisplay: "",
-      provider: meta.label,
+      provider: meta.providerId || meta.label,
       providerId: meta.providerId,
       providerGroupKey: meta.groupKey,
       providerMeta: meta,

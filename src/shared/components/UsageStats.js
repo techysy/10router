@@ -4,7 +4,7 @@ import { useState, useEffect, useMemo, useCallback, useRef } from "react";
 import { useSearchParams, useRouter } from "next/navigation";
 import { FREE_PROVIDERS, AI_PROVIDERS } from "@/shared/constants/providers";
 import { getModelFamilyInfo, getFamilyKindMeta } from "@/shared/utils/modelFamily";
-import { collectProviderDataMap, UNKNOWN_PROVIDER_KEY } from "@/shared/utils/usageByProvider";
+import { collectProviderDataMap, EXTERNAL_APP_BADGE, UNKNOWN_PROVIDER_KEY } from "@/shared/utils/usageByProvider";
 import { translate } from "@/i18n/runtime";
 
 // Keep providers without serviceKinds (default LLM) or with "llm" in serviceKinds
@@ -518,9 +518,16 @@ export default function UsageStats({ period: periodProp, setPeriod: setPeriodPro
           renderGroupLabel: (group) => {
             const meta = group.groupMeta || {};
             const displayLabel = meta.isUnknown ? translate(meta.label) : (meta.label || group.groupLabel);
-            const titleText = meta.providerId && meta.providerId !== displayLabel
-              ? `${displayLabel} (${meta.providerId})`
-              : displayLabel;
+            const distinctProviderIds = [...new Set(
+              group.items
+                .map((item) => item.providerMeta?.providerId || item.providerId)
+                .filter(Boolean)
+            )];
+            const titleText = distinctProviderIds.length > 1
+              ? `${displayLabel} (${distinctProviderIds.join(", ")})`
+              : (distinctProviderIds[0] && distinctProviderIds[0] !== displayLabel
+                ? `${displayLabel} (${distinctProviderIds[0]})`
+                : displayLabel);
             const detailCount = group.items.filter((item) => !item.isSummaryOnly).length;
             return (
               <div className="flex min-w-0 items-center gap-2">
@@ -539,7 +546,7 @@ export default function UsageStats({ period: periodProp, setPeriod: setPeriodPro
                   />
                 ) : (
                   <ProviderIcon
-                    providerId={meta.providerId}
+                    providerId={meta.iconProviderId || meta.providerId}
                     alt={displayLabel}
                     size={20}
                     className="size-5 shrink-0 rounded object-contain"
@@ -553,6 +560,14 @@ export default function UsageStats({ period: periodProp, setPeriod: setPeriodPro
                 >
                   {displayLabel}
                 </span>
+                {meta.isExternalApp && (
+                  <span
+                    className={`shrink-0 rounded-full px-1.5 py-0.5 text-[10px] font-medium leading-none ${EXTERNAL_APP_BADGE.badgeClass}`}
+                    title={titleText}
+                  >
+                    {translate(EXTERNAL_APP_BADGE.label)}
+                  </span>
+                )}
                 {detailCount > 0 && (
                   <span className="shrink-0 rounded-full bg-surface-2 px-1.5 py-0.5 text-[10px] font-medium leading-none text-text-muted tabular-nums">
                     {detailCount}

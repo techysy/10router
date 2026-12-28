@@ -106,6 +106,7 @@ const PUBLIC_LITERAL_ALLOWLIST = [
   "Enabled",
   "Error toggling Xiaohuanxiong auto daily points:",
   "Expires",
+  "External App",
   "Failed",
   "Generated",
   "Healthy",

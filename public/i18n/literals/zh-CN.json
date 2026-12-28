@@ -1392,6 +1392,7 @@
   "Usage / Limit": "使用量/限制",
   "Usage Logs": "使用日志",
   "Usage Tracking": "使用量跟踪",
+  "External App": "外部应用",
   "No provider usage recorded yet.": "暂无按供应商的使用记录。",
   "Unknown Provider": "未知供应商",
   "Usage by API Key": "按 API 密钥统计",
