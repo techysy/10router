@@ -11,16 +11,18 @@
 // 裁剪优先级（贵的先保）：
 //   1. 工具协议块（schema + HOW TO CALL 声明）—— 它有独立预算，schema 按工具
 //      数摊薄，声明文字永远完整；裁了工具路径整个失效。
-//   2. system 提示 —— 宿主给的行为契约（环境/工具清单），独立子预算，超了
-//      头尾保留、中间裁掉。
-//   3. 对话正文 —— **头尾都保**：最老的几轮留着（原始任务往往在那里），最新的
-//      几轮留着（模型当下要用的），中间整轮丢掉并插一条说明标记，让模型知道
-//      这里被省过。
-//   4. 工具历史回放（上一轮调了什么工具、结果是什么）—— 只用剩下的零头预算，
-//      整轮保留，不裁半条（半条的工具调用 JSON 是坏的）。
+//   2. system 提示 —— 宿主给的行为契约（环境/工具清单），独立子预算；工作区/
+//      cwd/工具说明段落整段保护，其余头尾保留、中间裁掉。
+//   3. 最近 N 条工具历史（assistant.tool_calls + role:"tool" 结果）—— 先保
+//      最近的完整结果，避免长对话把上一轮读到的项目文件挤掉；N 默认 4，可用
+//      options.toolHistoryMin 覆盖。
+//   4. 对话正文 —— 头尾都保：最老的几轮留着（原始任务往往在那里），最新的
+//      几轮留着（模型当下要用的），中间整轮丢掉并插一条说明标记。
+//   5. 更早的工具历史 —— 对话之后仍有预算时按时间倒序补，整块保留。
 //
 // 消息的相对顺序与裁剪前完全一致（工具协议 → 工具历史 → 各条消息按原序），
-// 只有被裁掉的条目会消失——不重排、不改写内容语义。
+// 只有被裁掉的条目会消失——不重排、不改写内容语义。任何裁剪都会写入
+// trimReasons，不再静默丢弃。
 //
 // 长度口径：按 UTF-16 长度计（比上游按 Unicode 码点计更保守——emoji 占两个
 // 码元），所以任何一边口径下都不会超上游的上限。
@@ -29,8 +31,11 @@ import {
   TRAE_QUERY_TRIM_NOTE,
   TRAE_QUERY_SYSTEM_MAX_CHARS,
   TRAE_TOOL_PROMPT_MAX_CHARS,
+  TRAE_TOOL_HISTORY_MIN,
+  TRAE_TOOL_HISTORY_TRIM_NOTE,
+  TRAE_SYSTEM_PROTECTED_MARKERS,
 } from "../config/traeConfig.js";
-import { buildTraeToolPrompt, serializeTraeToolHistory } from "./traeToolProtocol.js";
+import { TRAE_TOOL_BEGIN, buildTraeToolPrompt, serializeTraeToolHistory } from "./traeToolProtocol.js";
 
 const JOIN = "\n\n";
 
@@ -48,6 +53,35 @@ export function trimTraeText(text, maxChars) {
   const head = cps.slice(0, headChars).join("");
   const tail = tailChars > 0 ? cps.slice(cps.length - tailChars).join("") : "";
   return `${head}\n${TRAE_QUERY_TRIM_NOTE}\n${tail}`;
+}
+
+// system 里的工作区/cwd/工具契约段落必须整段保留，不能从中间裁。
+function isProtectedSystemBlock(block) {
+  const lower = String(block || "").toLowerCase();
+  return TRAE_SYSTEM_PROTECTED_MARKERS.some((marker) => lower.includes(String(marker).toLowerCase()));
+}
+
+function trimSystemText(text, maxChars) {
+  const src = String(text || "");
+  if (src.length <= maxChars) return src;
+  const blocks = src.split(/\n{2,}/);
+  const protectedBlocks = blocks.filter(isProtectedSystemBlock);
+  if (!protectedBlocks.length) return trimTraeText(src, maxChars);
+  const protectedText = protectedBlocks.join(JOIN);
+  const rest = blocks.filter((block) => !isProtectedSystemBlock(block)).join(JOIN);
+  const room = maxChars - protectedText.length - JOIN.length;
+  // 保护段落本身超预算时也不拦腰截断；后续 query 总上限再处理。
+  if (room <= 0) return protectedText;
+  return [protectedText, trimTraeText(rest, room)].filter(Boolean).join(JOIN);
+}
+
+function isToolResultBlock(block) {
+  return String(block || "").startsWith("[Tool Result");
+}
+
+function isAssistantCallBlock(block) {
+  const text = String(block || "");
+  return text.startsWith("[Assistant]") && text.includes(TRAE_TOOL_BEGIN);
 }
 
 function messageText(m) {
@@ -74,10 +108,12 @@ function joinedLen(texts) {
  * 组装 Trae 的 query。
  * @param {Array} messages
  * @param {Array|null} tools
- * @returns {{ content: string, toolProtocol: string, allowedNames: Set<string>, trimmed: boolean }}
+ * @param {{ toolHistoryMin?: number }} [options]
+ * @returns {{ content: string, toolProtocol: string, allowedNames: Set<string>, trimmed: boolean, trimReasons: string[] }}
  */
-export function buildTraeQuery(messages, tools = null) {
+export function buildTraeQuery(messages, tools = null, options = {}) {
   const tool = buildTraeToolPrompt(tools, { maxChars: TRAE_TOOL_PROMPT_MAX_CHARS });
+  const trimReasons = new Set();
 
   // 消息按原序编号；system 单独标记（它是行为契约，永远保）。
   const msgTexts = [];
@@ -95,9 +131,8 @@ export function buildTraeQuery(messages, tools = null) {
   }
   // 多条 system 合并成一块（罕见），挂在第一条 system 的位置。
   const systemJoined = systemPositions.map((i) => msgTexts[i]).join(JOIN);
-  const systemKept = systemJoined.length > TRAE_QUERY_SYSTEM_MAX_CHARS
-    ? trimTraeText(systemJoined, TRAE_QUERY_SYSTEM_MAX_CHARS)
-    : systemJoined;
+  const systemKept = trimSystemText(systemJoined, TRAE_QUERY_SYSTEM_MAX_CHARS);
+  if (systemKept !== systemJoined) trimReasons.add("system_truncated");
 
   const historyBlocks = serializeTraeToolHistory(messages);
   // 对话条目（非 system），保持原序。
@@ -108,12 +143,43 @@ export function buildTraeQuery(messages, tools = null) {
   const headParts = tool.prompt ? [tool.prompt] : [];
   const fixedLen = joinedLen([...headParts, ...(systemKept ? [systemKept] : [])]);
 
-  // 预算：先扣固定部分（工具协议 + system），剩下的给对话与工具历史。
+  // 预算：先扣固定部分（工具协议 + system），剩下的给工具历史和对话。
   let budget = TRAE_QUERY_MAX_CHARS - fixedLen;
   if (budget < 0) budget = 0;
 
-  // 对话优先（模型真正在读的东西）：先从最新往回取（尾部），再从最老往前往取
-  // （头部——原始任务往往在最前面）。两段之间没取到的整轮丢掉。
+  // 工具历史优先：先保最近 N 条完整工具结果（N 可配，默认 4），
+  // 再保对话，最后才用剩余预算补更早的工具历史。这样长对话不会把
+  // 上一轮 read_file 的结果静默挤掉。
+  const selectedHistory = new Set();
+  const takeHistory = (index) => {
+    const block = historyBlocks[index];
+    if (!block || selectedHistory.has(index)) return false;
+    const cost = block.length + JOIN.length;
+    if (cost > budget) return false;
+    selectedHistory.add(index);
+    budget -= cost;
+    return true;
+  };
+  const minHistory = Number.isFinite(options.toolHistoryMin)
+    ? Math.max(0, Math.floor(options.toolHistoryMin))
+    : TRAE_TOOL_HISTORY_MIN;
+  let keptResults = 0;
+  for (let i = historyBlocks.length - 1; i >= 0 && keptResults < minHistory; i--) {
+    if (!isToolResultBlock(historyBlocks[i])) continue;
+    if (!takeHistory(i)) break;
+    keptResults += 1;
+    // 保留工具结果前面最近的 assistant tool_calls 块，模型才能看到调用参数。
+    const previous = i - 1;
+    if (previous >= 0 && isAssistantCallBlock(historyBlocks[previous])) takeHistory(previous);
+  }
+  // 没有 tool 结果、只有 assistant tool_calls 时，至少保最近 N 条历史块。
+  if (keptResults === 0 && minHistory > 0) {
+    for (let i = historyBlocks.length - 1; i >= 0 && selectedHistory.size < minHistory; i--) {
+      if (!takeHistory(i)) break;
+    }
+  }
+
+  // 对话：先从最新往回取（尾部），再从最老往前往取（头部）。
   const convoKeptSet = new Set();
   const convoText = new Map(); // idx → 实际入 query 的文本（可能被裁短）
 
@@ -151,22 +217,23 @@ export function buildTraeQuery(messages, tools = null) {
     if (!takeEntry(convo[i], false)) break;
   }
 
-  // 工具历史回放：用剩下的零头预算，整轮保留（半条工具调用 JSON 是坏的）。
-  const histKept = [];
-  for (const block of historyBlocks) {
-    const cost = block.length + JOIN.length;
-    if (cost > budget) break;
-    histKept.push(block);
-    budget -= cost;
+  // 更早的工具历史：对话之后仍有预算时按时间倒序补，整块保留。
+  for (let i = historyBlocks.length - 1; i >= 0; i--) {
+    if (budget <= 0) break;
+    takeHistory(i);
   }
+  const histKept = historyBlocks.filter((_, index) => selectedHistory.has(index));
+  if (histKept.length < historyBlocks.length) trimReasons.add("tool_history_truncated");
 
   // 中间被丢掉的轮次 → 插一条说明标记。
   const droppedMiddle = convo.some((e) => !convoKeptSet.has(e.idx));
+  if (droppedMiddle) trimReasons.add("conversation_truncated");
 
   // 按原序发射：工具协议 → 工具历史 → 消息（system 合并块在第一条 system 处）。
   const parts = [];
   if (tool.prompt) parts.push(tool.prompt);
   parts.push(...histKept);
+  if (histKept.length < historyBlocks.length) parts.push(TRAE_TOOL_HISTORY_TRIM_NOTE);
   let systemEmitted = false;
   let noteEmitted = false;
   for (let i = 0; i < msgTexts.length; i++) {
@@ -194,6 +261,7 @@ export function buildTraeQuery(messages, tools = null) {
   // 兜底：算式与实际拼装有偏差时，成品仍必须落在上限内。工具协议块在头、对话
   // 在尾，所以先裁对话侧（保住工具声明），最后才整块裁。
   if (content.length > TRAE_QUERY_MAX_CHARS) {
+    trimReasons.add("content_truncated");
     const head = tool.prompt ? [tool.prompt] : [];
     const headLen = joinedLen(head);
     const tail = parts.slice(head.length).join(JOIN);
@@ -203,6 +271,16 @@ export function buildTraeQuery(messages, tools = null) {
     }
   }
 
-  const trimmed = droppedMiddle || systemKept !== systemJoined;
-  return { content, toolProtocol: tool.prompt, allowedNames: tool.allowedNames, trimmed };
+  if (trimReasons.size > 0) {
+    // 不再静默：运行时也能看到具体丢了什么（tool_history/conversation/system）。
+    console.warn(`[Trae] query trim reasons: ${[...trimReasons].join(",")}`);
+  }
+
+  return {
+    content,
+    toolProtocol: tool.prompt,
+    allowedNames: tool.allowedNames,
+    trimmed: trimReasons.size > 0,
+    trimReasons: [...trimReasons],
+  };
 }
