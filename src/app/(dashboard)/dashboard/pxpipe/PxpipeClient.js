@@ -87,7 +87,13 @@ export default function PxpipeClient() {
   }, []);
 
   useEffect(() => {
-    refresh();
+    let active = true;
+    Promise.resolve().then(() => {
+      if (active) refresh();
+    });
+    return () => {
+      active = false;
+    };
   }, [refresh]);
 
   const w = stats?.windows?.[windowId];
@@ -109,7 +115,7 @@ export default function PxpipeClient() {
           PXPIPE Dashboard
         </h2>
         <div className="flex items-center gap-2">
-          <a href="/dashboard/token-saver" className="text-xs text-primary underline hover:opacity-80">
+          <a href="/dashboard/experimental#token-saver" className="text-xs text-primary underline hover:opacity-80">
             Token Saver settings
           </a>
           <Button size="sm" variant="ghost" onClick={refresh} disabled={loading}>

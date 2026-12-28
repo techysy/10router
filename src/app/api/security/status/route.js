@@ -4,7 +4,7 @@ import { getSettings } from "@/lib/localDb";
 import { getAdapter } from "@/lib/db/driver";
 import { connectionDataHasPlaintextSecrets } from "@/lib/db/crypto/credentialCipher";
 
-// Read-out behind the Security card (Settings → Experimental → Security): the
+// Read-out behind the Security card (Settings → Security): the
 // point of the card is to put the *facts* next to the switches that change them,
 // so an operator can see what is actually exposed instead of trusting a default.
 // Auth-gated by the guard — it is deliberately not in PUBLIC_API_PATHS.

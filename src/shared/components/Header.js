@@ -180,7 +180,7 @@ const getPageInfo = (pathname) => {
   if (pathname.includes("/experimental"))
     return {
       title: "Experimental",
-      description: "Beta toggles for provider tools, daily check-ins, and dashboard security",
+      description: "Beta toggles for provider tools, daily check-ins, and token saving",
       icon: "science",
       breadcrumbs: [],
     };

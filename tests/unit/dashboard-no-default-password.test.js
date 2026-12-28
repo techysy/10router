@@ -200,7 +200,7 @@ describe("guidance points at labels that actually exist in the UI", () => {
   // Telling the operator to open "Settings → Profile" sends them looking for a
   // page that is not in the navigation at all.
   const files = [
-    "src/app/(dashboard)/dashboard/experimental/SecurityCard.js",
+    "src/app/(dashboard)/dashboard/profile/SecurityCard.js",
     "src/app/login/page.js",
     "src/app/(dashboard)/dashboard/endpoint/EndpointPageClient.js",
   ];
@@ -214,13 +214,13 @@ describe("guidance points at labels that actually exist in the UI", () => {
   });
 
   it("names the Settings page, which is what the sidebar shows", () => {
-    expect(readSource("src/app/(dashboard)/dashboard/experimental/SecurityCard.js")).toContain("Settings page");
+    expect(readSource("src/app/(dashboard)/dashboard/profile/SecurityCard.js")).toContain("Settings page");
     expect(readSource("src/app/login/page.js")).toContain("Settings page");
     expect(readSource("src/app/(dashboard)/dashboard/endpoint/EndpointPageClient.js")).toContain("Settings page");
   });
 
   it("sends the local-only refusal to where the switch really is", () => {
-    expect(readSource("src/dashboardGuard.js")).toContain("Experimental → Security");
+    expect(readSource("src/dashboardGuard.js")).toContain("Settings → Security");
   });
 
   it("the sidebar still labels those two pages the same way", () => {
@@ -233,7 +233,7 @@ describe("guidance points at labels that actually exist in the UI", () => {
 });
 
 describe("the security card read-out does not contradict itself", () => {
-  const card = readSource("src/app/(dashboard)/dashboard/experimental/SecurityCard.js");
+  const card = readSource("src/app/(dashboard)/dashboard/profile/SecurityCard.js");
 
   it("reports the effective scope, not just the switch", () => {
     expect(card).toContain("localOnlyEffective");
@@ -351,7 +351,7 @@ describe("the security card reports storage honestly", () => {
   // Issue #9 item 2 is implemented (encryption at rest); the row reads the
   // database rather than assuming, because a row that could not be encrypted
   // stays in the clear and must not be reported as safe.
-  const card = readSource("src/app/(dashboard)/dashboard/experimental/SecurityCard.js");
+  const card = readSource("src/app/(dashboard)/dashboard/profile/SecurityCard.js");
 
   it("reports what is actually on disk", () => {
     expect(card).toContain("Credential storage");
@@ -461,13 +461,15 @@ describe("security read-out wiring", () => {
   });
 
   it("the card toggles the setting the guard enforces", () => {
-    const code = readSource("src/app/(dashboard)/dashboard/experimental/SecurityCard.js");
+    const code = readSource("src/app/(dashboard)/dashboard/profile/SecurityCard.js");
     expect(code).toContain("dashboardLocalOnly");
     expect(code).toContain("/api/security/status");
   });
 
-  it("is mounted on the experimental page", () => {
-    const code = readSource("src/app/(dashboard)/dashboard/experimental/ExperimentalClient.js");
-    expect(code).toContain("SecurityCard");
+  it("is mounted on the Settings page and removed from Experimental", () => {
+    const profileCode = readSource("src/app/(dashboard)/dashboard/profile/page.js");
+    const expCode = readSource("src/app/(dashboard)/dashboard/experimental/ExperimentalClient.js");
+    expect(profileCode).toContain("SecurityCard");
+    expect(expCode).not.toContain("SecurityCard");
   });
 });

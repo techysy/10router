@@ -6,7 +6,7 @@ import ProviderIcon from "@/shared/components/ProviderIcon";
 import { onLocaleChange, translate } from "@/i18n/runtime";
 import useCapsuleStore from "@/store/capsuleStore";
 import CheckinStatusCard from "./CheckinStatusCard";
-import SecurityCard from "./SecurityCard";
+import TokenSaverClient from "../token-saver/TokenSaverClient";
 
 // A group header (icon + title + one-line description). The page is split by
 // *what the switch does*, not by provider, so the reader can find the kind of
@@ -240,8 +240,11 @@ function StandaloneCampaignPanel({
 //     meooCheckin, qoderCheckin, xiaohuanxiongCheckin);
 //   * standalone switches — everything that is not a daily check-in
 //     (credential import/export, campaign compensation/rewards with inline
-//     live status & details, request diagnostics, capsule appearance);
-//   * security — dashboard exposure + local-only lockdown (issue #9).
+//     live status & details, request diagnostics, Token Saver collapsible
+//     sub-card, capsule appearance).
+//
+// Security (local-only switch + exposure read-out) has been merged into the
+// unified Security card on the Settings page (/dashboard/profile).
 export default function ExperimentalClient() {
   const [settings, setSettings] = useState({});
   const [settingsVersion, setSettingsVersion] = useState(0);
@@ -527,6 +530,9 @@ export default function ExperimentalClient() {
               />
             </div>
 
+            {/* Token Saver — collapsible sub-card (default collapsed; auto-expands on #token-saver). */}
+            <TokenSaverClient embedded />
+
             <p className="text-xs text-primary/80 pt-1 flex items-center gap-1.5">
               <span className="material-symbols-outlined text-[14px]">tune</span>
               {translate("Quota card display preferences have moved to the Quota Tracker toolbar.")}
@@ -551,9 +557,6 @@ export default function ExperimentalClient() {
             </div>
           </div>
         </Card>
-
-        {/* Security — dashboard exposure + local-only lockdown (issue #9) */}
-        <SecurityCard settings={settings} patch={patch} />
       </div>
     </div>
   );

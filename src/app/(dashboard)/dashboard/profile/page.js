@@ -4,6 +4,7 @@ import { useState, useEffect, useRef } from "react";
 import { Card, Button, Toggle, Input } from "@/shared/components";
 import Modal, { ConfirmModal } from "@/shared/components/Modal";
 import { SECURITY_STATUS_CHANGED } from "@/shared/components/SecurityBanner";
+import SecurityCard from "./SecurityCard";
 import LanguageSwitcher from "@/shared/components/LanguageSwitcher";
 import { useTheme } from "@/shared/hooks/useTheme";
 import { cn } from "@/shared/utils/cn";
@@ -113,14 +114,28 @@ export default function ProfilePage() {
 
   const [isRemoteHost, setIsRemoteHost] = useState(false);
   useEffect(() => {
-    if (typeof window !== "undefined")
-      setIsRemoteHost(!["localhost", "127.0.0.1", "::1"].includes(window.location.hostname));
+    let active = true;
+    Promise.resolve().then(() => {
+      if (active && typeof window !== "undefined") {
+        setIsRemoteHost(!["localhost", "127.0.0.1", "::1"].includes(window.location.hostname));
+      }
+    });
+    return () => {
+      active = false;
+    };
   }, []);
 
   useEffect(() => {
-    setLocale(getLocaleFromCookie());
-    setRegional(isRegionalCurrencyEnabled());
-    setCompactUnits(isCompactUnitsEnabled());
+    let active = true;
+    Promise.resolve().then(() => {
+      if (!active) return;
+      setLocale(getLocaleFromCookie());
+      setRegional(isRegionalCurrencyEnabled());
+      setCompactUnits(isCompactUnitsEnabled());
+    });
+    return () => {
+      active = false;
+    };
   }, [langOpen]);
 
   const toggleCurrency = () => {
@@ -326,6 +341,8 @@ export default function ProfilePage() {
       if (res.ok) {
         setPassStatus({ type: "success", message: "Password updated successfully" });
         setPasswords({ current: "", new: "", confirm: "" });
+        setSettings((prev) => ({ ...prev, hasPassword: true }));
+        window.dispatchEvent(new Event(SECURITY_STATUS_CHANGED));
       } else {
         setPassStatus({ type: "error", message: data.error || "Failed to update password" });
       }
@@ -540,6 +557,23 @@ export default function ProfilePage() {
       }
     } catch {
       setShellNotifyStatus({ loading: false, type: "error", message: failMessage });
+    }
+  };
+
+  const patchSecuritySetting = async (body, label) => {
+    try {
+      const res = await fetch("/api/settings", {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(body),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (res.ok) {
+        setSettings((prev) => ({ ...prev, ...data }));
+        window.dispatchEvent(new Event(SECURITY_STATUS_CHANGED));
+      }
+    } catch (error) {
+      console.log(label, error);
     }
   };
 
@@ -1213,109 +1247,109 @@ export default function ProfilePage() {
           </div>
         </Card>
 
-        {/* Security */}
-        <Card>
-          <div className="flex items-center gap-3 mb-4">
-            <div className="size-10 rounded-lg flex items-center justify-center bg-primary/10 text-primary shrink-0">
-              <span className="material-symbols-outlined text-[20px]">shield</span>
-            </div>
-            <h3 className="text-base sm:text-lg font-semibold">{translate("Security")}</h3>
-          </div>
-          <div className="flex flex-col gap-4">
-            <div className="flex items-start sm:items-center justify-between gap-4">
-              <div className="flex-1 min-w-0">
-                <p className="font-medium text-sm sm:text-base">{translate("Require login")}</p>
-                <p className="text-xs sm:text-sm text-text-muted">
-                  {translate("When ON, dashboard requires password. When OFF, access without login.")}
-                </p>
-              </div>
-              <Toggle
-                checked={settings.requireLogin !== false}
-                onChange={() => {
-                  if (settings.requireLogin === false) updateRequireLogin(true);
-                  else setLoginOffConfirmOpen(true);
-                }}
-                disabled={loading}
-              />
-            </div>
-            {/* Only while the check is off: the banner it controls exists only then.
-                Hiding takes a confirmation; showing it again is immediate. */}
-            {settings.requireLogin === false && (
-              <div className="flex items-start sm:items-center justify-between gap-4 pl-3 border-l-2 border-red-500/40">
+        {/* Security (unified: login check, password, local-only, exposure read-out, auto-update) */}
+        <SecurityCard
+          settings={settings}
+          patch={patchSecuritySetting}
+          beforeContent={
+            <>
+              <div className="flex items-start sm:items-center justify-between gap-4">
                 <div className="flex-1 min-w-0">
-                  <p className="font-medium text-sm sm:text-base">{translate("Show the log-in-off warning banner")}</p>
+                  <p className="font-medium text-sm sm:text-base">{translate("Require login")}</p>
                   <p className="text-xs sm:text-sm text-text-muted">
-                    {translate("The red banner at the top of every page while the log-in check is off. Turning log-in back on shows it again next time.")}
+                    {translate("When ON, dashboard requires password. When OFF, access without login.")}
                   </p>
                 </div>
                 <Toggle
-                  checked={settings.hideLoginOffBanner !== true}
+                  checked={settings.requireLogin !== false}
                   onChange={() => {
-                    if (settings.hideLoginOffBanner === true) updateHideLoginOffBanner(false);
-                    else setBannerHideConfirmOpen(true);
+                    if (settings.requireLogin === false) updateRequireLogin(true);
+                    else setLoginOffConfirmOpen(true);
                   }}
                   disabled={loading}
                 />
               </div>
-            )}
-            {/* Default is ON — the server only treats an explicit `false` as off
-                (`requireLogin !== false` everywhere in the guard). Testing
-                `=== true` here hid the form on every install that never touched
-                this setting, i.e. exactly the installations that still need to
-                set a first password. */}
-            {settings.requireLogin !== false && (
-              <form onSubmit={handlePasswordChange} className="flex flex-col gap-4 pt-4 border-t border-border/50">
-                {settings.hasPassword && (
-                  <div className="flex flex-col gap-2">
-                    <label className="text-xs sm:text-sm font-medium">Current Password</label>
-                    <Input
-                      type="password"
-                      placeholder="Enter current password"
-                      value={passwords.current}
-                      onChange={(e) => setPasswords({ ...passwords, current: e.target.value })}
-                      required
-                    />
+              {/* Only while the check is off: the banner it controls exists only then.
+                  Hiding takes a confirmation; showing it again is immediate. */}
+              {settings.requireLogin === false && (
+                <div className="flex items-start sm:items-center justify-between gap-4 pl-3 border-l-2 border-red-500/40">
+                  <div className="flex-1 min-w-0">
+                    <p className="font-medium text-sm sm:text-base">{translate("Show the log-in-off warning banner")}</p>
+                    <p className="text-xs sm:text-sm text-text-muted">
+                      {translate("The red banner at the top of every page while the log-in check is off. Turning log-in back on shows it again next time.")}
+                    </p>
                   </div>
-                )}
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-                  <div className="flex flex-col gap-2">
-                    <label className="text-xs sm:text-sm font-medium">New Password</label>
-                    <Input
-                      type="password"
-                      placeholder="Enter new password"
-                      value={passwords.new}
-                      onChange={(e) => setPasswords({ ...passwords, new: e.target.value })}
-                      required
-                    />
-                  </div>
-                  <div className="flex flex-col gap-2">
-                    <label className="text-xs sm:text-sm font-medium">Confirm New Password</label>
-                    <Input
-                      type="password"
-                      placeholder="Confirm new password"
-                      value={passwords.confirm}
-                      onChange={(e) => setPasswords({ ...passwords, confirm: e.target.value })}
-                      required
-                    />
-                  </div>
+                  <Toggle
+                    checked={settings.hideLoginOffBanner !== true}
+                    onChange={() => {
+                      if (settings.hideLoginOffBanner === true) updateHideLoginOffBanner(false);
+                      else setBannerHideConfirmOpen(true);
+                    }}
+                    disabled={loading}
+                  />
                 </div>
+              )}
+              {/* Default is ON — the server only treats an explicit `false` as off
+                  (`requireLogin !== false` everywhere in the guard). Testing
+                  `=== true` here hid the form on every install that never touched
+                  this setting, i.e. exactly the installations that still need to
+                  set a first password. */}
+              {settings.requireLogin !== false && (
+                <form onSubmit={handlePasswordChange} className="flex flex-col gap-4 pt-4 border-t border-border/50">
+                  {settings.hasPassword && (
+                    <div className="flex flex-col gap-2">
+                      <label className="text-xs sm:text-sm font-medium">Current Password</label>
+                      <Input
+                        type="password"
+                        placeholder="Enter current password"
+                        value={passwords.current}
+                        onChange={(e) => setPasswords({ ...passwords, current: e.target.value })}
+                        required
+                      />
+                    </div>
+                  )}
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                    <div className="flex flex-col gap-2">
+                      <label className="text-xs sm:text-sm font-medium">New Password</label>
+                      <Input
+                        type="password"
+                        placeholder="Enter new password"
+                        value={passwords.new}
+                        onChange={(e) => setPasswords({ ...passwords, new: e.target.value })}
+                        required
+                      />
+                    </div>
+                    <div className="flex flex-col gap-2">
+                      <label className="text-xs sm:text-sm font-medium">Confirm New Password</label>
+                      <Input
+                        type="password"
+                        placeholder="Confirm new password"
+                        value={passwords.confirm}
+                        onChange={(e) => setPasswords({ ...passwords, confirm: e.target.value })}
+                        required
+                      />
+                    </div>
+                  </div>
 
-                {passStatus.message && (
-                  <p className={`text-xs sm:text-sm ${passStatus.type === "error" ? "text-red-500" : "text-green-500"}`}>
-                    {passStatus.message}
-                  </p>
-                )}
+                  {passStatus.message && (
+                    <p className={`text-xs sm:text-sm ${passStatus.type === "error" ? "text-red-500" : "text-green-500"}`}>
+                      {passStatus.message}
+                    </p>
+                  )}
 
-                <div className="pt-2">
-                  <Button type="submit" variant="primary" loading={passLoading} className="w-full sm:w-auto">
-                    {settings.hasPassword ? "Update Password" : "Set Password"}
-                  </Button>
-                </div>
-              </form>
-            )}
-            {/* Automatic update checks. Off = nothing polls the npm registry on
-                its own (dashboard, tray balloon, CLI launcher); "Check now" and
-                the tray's "Check for updates" still ask on demand. */}
+                  <div className="pt-2">
+                    <Button type="submit" variant="primary" loading={passLoading} className="w-full sm:w-auto">
+                      {settings.hasPassword ? "Update Password" : "Set Password"}
+                    </Button>
+                  </div>
+                </form>
+              )}
+            </>
+          }
+          afterContent={
+            /* Automatic update checks. Off = nothing polls the npm registry on
+               its own (dashboard, tray balloon, CLI launcher); "Check now" and
+               the tray's "Check for updates" still ask on demand. */
             <div className="flex flex-col gap-2 pt-4 border-t border-border/50">
               <div className="flex items-start sm:items-center justify-between gap-4">
                 <div className="flex-1 min-w-0">
@@ -1359,8 +1393,8 @@ export default function ProfilePage() {
                 )}
               </div>
             </div>
-          </div>
-        </Card>
+          }
+        />
 
         {/* Single Sign-On (SSO) */}
         <Card>

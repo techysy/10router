@@ -1,16 +1,16 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useState, useCallback } from "react";
 import { Card, Toggle } from "@/shared/components";
+import { SECURITY_STATUS_CHANGED } from "@/shared/components/SecurityBanner";
 import { translate } from "@/i18n/runtime";
 
-// Security card (Settings → Experimental). Two halves on purpose:
-//   * the switches — dashboard local-only, one click, takes effect on the next
-//     request (the guard reads the setting per request, no restart);
-//   * the read-out — what is actually exposed right now. The audit behind issue
-//     #9 found the real problem was a *stack* of defaults (0.0.0.0 listener +
-//     "123456" fallback + plaintext credentials) that nobody could see from the
-//     UI. The fallback is gone; this is the part that makes the rest visible.
+// Unified Security card (Settings). Combines:
+//   * login check, warning banner & password management (passed via beforeContent);
+//   * dashboard local-only switch (takes effect on the next request, no restart);
+//   * live exposure read-out from /api/security/status (re-fetched whenever
+//     SECURITY_STATUS_CHANGED fires so password/login edits reflect immediately);
+//   * automatic update checks (passed via afterContent).
 function Row({ label, value, tone = "default" }) {
   const toneClass =
     tone === "danger"
@@ -28,10 +28,10 @@ function Row({ label, value, tone = "default" }) {
   );
 }
 
-export default function SecurityCard({ settings, patch }) {
+export default function SecurityCard({ settings, patch, beforeContent = null, afterContent = null }) {
   const [info, setInfo] = useState(null);
 
-  useEffect(() => {
+  const loadStatus = useCallback(() => {
     let cancelled = false;
     fetch("/api/security/status")
       .then((res) => (res.ok ? res.json() : null))
@@ -45,6 +45,16 @@ export default function SecurityCard({ settings, patch }) {
       cancelled = true;
     };
   }, []);
+
+  useEffect(() => {
+    const cancel = loadStatus();
+    const handleChanged = () => loadStatus();
+    window.addEventListener(SECURITY_STATUS_CHANGED, handleChanged);
+    return () => {
+      cancel();
+      window.removeEventListener(SECURITY_STATUS_CHANGED, handleChanged);
+    };
+  }, [loadStatus]);
 
   const localOnly = settings.dashboardLocalOnly === true;
   const listenHost = info?.listenHost || null;
@@ -69,7 +79,9 @@ export default function SecurityCard({ settings, patch }) {
       </div>
 
       <div className="flex flex-col gap-4">
-        <div className="flex items-start sm:items-center justify-between gap-4">
+        {beforeContent}
+
+        <div className="flex items-start sm:items-center justify-between gap-4 pt-4 border-t border-border/50">
           <div className="flex-1 min-w-0">
             <p className="font-medium text-sm sm:text-base">{translate("Dashboard: local access only")}</p>
             <p className="text-xs sm:text-sm text-text-muted">
@@ -157,8 +169,11 @@ export default function SecurityCard({ settings, patch }) {
               <p className="text-xs text-red-600 dark:text-red-400 pt-2">
                 {translate("Log-in check is off: anyone who can reach this port can manage every provider and credential. Turn it on again on the Settings page.")}
               </p>
-            )}          </div>
+            )}
+          </div>
         )}
+
+        {afterContent}
       </div>
     </Card>
   );

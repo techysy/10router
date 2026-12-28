@@ -10,7 +10,10 @@ import {
   PONYTAIL_LEVELS,
 } from "../endpoint/endpointConstants";
 
-export default function TokenSaverClient() {
+export default function TokenSaverClient({ embedded = false } = {}) {
+  const [expanded, setExpanded] = useState(false);
+  const containerRef = useRef(null);
+  const statusLoadedRef = useRef(false);
   const [rtkEnabled, setRtkEnabledState] = useState(true);
   const [headroomEnabled, setHeadroomEnabled] = useState(false);
   const [headroomUrl, setHeadroomUrl] = useState("http://localhost:8787");
@@ -65,25 +68,7 @@ export default function TokenSaverClient() {
 
   const { copied, copy } = useCopyToClipboard();
 
-  useEffect(() => {
-    setLocale(getCurrentLocale());
-    return onLocaleChange(() => setLocale(getCurrentLocale()));
-  }, []);
-
-  const isWenyanLocale = WENYAN_LOCALES.includes(locale);
-  const visibleCavemanLevels = isWenyanLocale
-    ? CAVEMAN_LEVELS
-    : CAVEMAN_LEVELS.filter((lvl) => !lvl.wenyan);
-
-  useEffect(() => {
-    const current = CAVEMAN_LEVELS.find((lvl) => lvl.id === cavemanLevel);
-    if (current?.wenyan && !isWenyanLocale) {
-      setCavemanLevel("ultra");
-      patchSetting({ cavemanLevel: "ultra" });
-    }
-  }, [isWenyanLocale, cavemanLevel]);
-
-  const patchSetting = async (patch) => {
+  const patchSetting = useCallback(async (patch) => {
     try {
       await fetch("/api/settings", {
         method: "PATCH",
@@ -93,7 +78,38 @@ export default function TokenSaverClient() {
     } catch (error) {
       console.log("Error updating setting:", error);
     }
-  };
+  }, []);
+
+  useEffect(() => {
+    let active = true;
+    Promise.resolve().then(() => {
+      if (active) setLocale(getCurrentLocale());
+    });
+    const unsubscribe = onLocaleChange(() => setLocale(getCurrentLocale()));
+    return () => {
+      active = false;
+      unsubscribe();
+    };
+  }, []);
+
+  const isWenyanLocale = WENYAN_LOCALES.includes(locale);
+  const visibleCavemanLevels = isWenyanLocale
+    ? CAVEMAN_LEVELS
+    : CAVEMAN_LEVELS.filter((lvl) => !lvl.wenyan);
+
+  useEffect(() => {
+    const current = CAVEMAN_LEVELS.find((lvl) => lvl.id === cavemanLevel);
+    if (!current?.wenyan || isWenyanLocale) return;
+    let active = true;
+    Promise.resolve().then(() => {
+      if (!active) return;
+      setCavemanLevel("ultra");
+      patchSetting({ cavemanLevel: "ultra" });
+    });
+    return () => {
+      active = false;
+    };
+  }, [isWenyanLocale, cavemanLevel, patchSetting]);
 
   const handleRtkEnabled = async (value) => {
     try {
@@ -425,6 +441,21 @@ export default function TokenSaverClient() {
   };
 
   useEffect(() => {
+    if (!embedded) return;
+    const syncHash = () => {
+      if (typeof window !== "undefined" && window.location.hash === "#token-saver") {
+        setExpanded(true);
+        requestAnimationFrame(() => {
+          containerRef.current?.scrollIntoView({ behavior: "smooth", block: "start" });
+        });
+      }
+    };
+    syncHash();
+    window.addEventListener("hashchange", syncHash);
+    return () => window.removeEventListener("hashchange", syncHash);
+  }, [embedded]);
+
+  useEffect(() => {
     const loadSettings = async () => {
       try {
         const res = await fetch("/api/settings");
@@ -443,14 +474,20 @@ export default function TokenSaverClient() {
           setPonytailLevel(data.ponytailLevel || "full");
           setPxpipeEnabled(!!data.pxpipeEnabled);
           if (typeof data.pxpipeMinChars === "number") setPxpipeMinChars(data.pxpipeMinChars);
-          refreshHeadroomStatus();
-          // PRD: run the PXPIPE health check automatically when the page opens
-          refreshPxpipeStatus().then(runPxpipeHealth);
         }
       } catch {}
     };
     loadSettings();
-  }, [refreshHeadroomStatus, refreshPxpipeStatus, runPxpipeHealth]);
+  }, []);
+
+  useEffect(() => {
+    if (embedded && !expanded) return;
+    if (statusLoadedRef.current) return;
+    statusLoadedRef.current = true;
+    refreshHeadroomStatus();
+    // PRD: run the PXPIPE health check automatically when the panel opens
+    refreshPxpipeStatus().then(runPxpipeHealth);
+  }, [embedded, expanded, refreshHeadroomStatus, refreshPxpipeStatus, runPxpipeHealth]);
 
   const headroomRunning = !!headroomStatus.running;
   const headroomStatusLabel = headroomStatus.loading
@@ -484,18 +521,21 @@ export default function TokenSaverClient() {
       ? "bg-success/15 text-success"
       : "bg-warning/15 text-warning";
 
-  return (
-    <div className="space-y-6 p-6">
-      <Card id="rtk">
-        <div className="flex items-center justify-between mb-2">
-          <h2 className="text-lg font-semibold flex items-center gap-2">
-            <span className="material-symbols-outlined text-primary">
-              bolt
-            </span>
-            Token Saver
-          </h2>
-        </div>
-        <div className="flex items-center justify-between pt-2 pb-4 border-b border-border gap-4">
+  const tokenSaverStates = [
+    rtkEnabled,
+    headroomEnabled,
+    cavemanEnabled,
+    ponytailEnabled,
+    autoCompactEnabled,
+  ];
+  const tokenSaverOn = tokenSaverStates.filter(Boolean).length;
+  const tokenSaverSummary = translate("{on} of {total} enabled")
+    .replace("{on}", String(tokenSaverOn))
+    .replace("{total}", String(tokenSaverStates.length));
+
+  const bodyContent = (
+    <>
+      <div className="flex items-center justify-between pt-2 pb-4 border-b border-border gap-4">
           <div className="min-w-0 flex-1">
             <p className="font-medium">
               Compress tool output{" "}
@@ -826,8 +866,11 @@ export default function TokenSaverClient() {
           />
         </div>
         )}
-      </Card>
+    </>
+  );
 
+  const modals = (
+    <>
       <Modal
         isOpen={showHeadroomInstallModal}
         title={headroomRunning ? "Headroom" : "Setup Headroom"}
@@ -1057,6 +1100,79 @@ export default function TokenSaverClient() {
         confirmText={extrasConfirm?.confirmText}
         variant={extrasConfirm?.variant}
       />
+    </>
+  );
+
+  if (embedded) {
+    return (
+      <>
+        <div
+          id="token-saver"
+          ref={containerRef}
+          className="rounded-[var(--radius-pill)] border border-border-subtle bg-bg overflow-hidden min-w-0 scroll-mt-4"
+        >
+          <button
+            type="button"
+            onClick={() => setExpanded((v) => !v)}
+            aria-expanded={expanded}
+            aria-controls="token-saver-panel"
+            className="w-full flex items-start sm:items-center justify-between gap-4 p-3.5 text-left hover:bg-surface/60 transition-colors cursor-pointer"
+          >
+            <div className="flex items-start gap-3 flex-1 min-w-0">
+              <div className="size-9 rounded-[10px] border border-border-subtle bg-primary/10 text-primary flex items-center justify-center shrink-0 mt-0.5 sm:mt-0">
+                <span className="material-symbols-outlined text-[18px]">savings</span>
+              </div>
+              <div className="flex-1 min-w-0">
+                <div className="flex flex-wrap items-center gap-2">
+                  <p className="font-medium text-sm sm:text-base text-text-main leading-snug">
+                    {translate("Token Saver")}
+                  </p>
+                  <span className="text-[10px] uppercase tracking-wide rounded-full px-2 py-0.5 border whitespace-nowrap bg-cyan-500/10 text-cyan-600 dark:text-cyan-400 border-cyan-500/20">
+                    {translate("Compression")}
+                  </span>
+                </div>
+                <p className="text-xs sm:text-sm text-text-muted mt-1 leading-relaxed">
+                  {translate("Compress prompts and outputs to save tokens")}
+                </p>
+              </div>
+            </div>
+            <div className="shrink-0 flex items-center gap-2 pt-0.5 sm:pt-0">
+              <span className="text-xs text-text-muted tabular-nums whitespace-nowrap">
+                {tokenSaverSummary}
+              </span>
+              <span
+                className="material-symbols-outlined text-[18px] text-text-muted transition-transform"
+                style={{ transform: expanded ? "rotate(180deg)" : "rotate(0deg)" }}
+              >
+                expand_more
+              </span>
+            </div>
+          </button>
+          {expanded && (
+            <div id="token-saver-panel" className="border-t border-border-subtle px-4 pt-2 pb-4">
+              {bodyContent}
+            </div>
+          )}
+        </div>
+        {modals}
+      </>
+    );
+  }
+
+  return (
+    <div className="space-y-6 p-6">
+      <Card id="rtk">
+        <div className="flex items-center justify-between mb-2">
+          <h2 className="text-lg font-semibold flex items-center gap-2">
+            <span className="material-symbols-outlined text-primary">
+              bolt
+            </span>
+            {translate("Token Saver")}
+          </h2>
+        </div>
+        {bodyContent}
+      </Card>
+      {modals}
     </div>
   );
 }

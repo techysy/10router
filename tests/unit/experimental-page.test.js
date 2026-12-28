@@ -25,7 +25,7 @@ const QUOTA_PAGE_LIMITS = "src/app/(dashboard)/dashboard/usage/components/Provid
 const QUOTA_TOOLBAR = "src/app/(dashboard)/dashboard/usage/components/ProviderLimits/QuotaToolbar.js";
 const SIDEBAR = "src/shared/components/Sidebar.js";
 const HEADER = "src/shared/components/Header.js";
-const NEW_DESCRIPTION = "Beta toggles for provider tools, daily check-ins, and dashboard security";
+const NEW_DESCRIPTION = "Beta toggles for provider tools, daily check-ins, and token saving";
 
 // The three beta toggles that left Settings, with the settings key each one writes.
 const MOVED_TOGGLES = [
@@ -298,11 +298,33 @@ describe("settings reorganisation", () => {
     expect(src).toContain("@max-[640px]:max-w-[5rem]");
   });
 
+  it("removes Token Saver from the sidebar and redirects the legacy route", () => {
+    const sidebar = read(SIDEBAR);
+    expect(sidebar).not.toContain('href: "/dashboard/token-saver"');
+    const route = read("src/app/(dashboard)/dashboard/token-saver/page.js");
+    expect(route).toContain('redirect("/dashboard/experimental#token-saver")');
+    const pxpipe = read("src/app/(dashboard)/dashboard/pxpipe/PxpipeClient.js");
+    expect(pxpipe).toContain('href="/dashboard/experimental#token-saver"');
+  });
+
+  it("embeds Token Saver as a collapsible sub-card (collapsed by default) in Standalone switches", () => {
+    const exp = read(EXPERIMENTAL);
+    const ts = read(TOKEN_SAVER);
+    expect(exp).toContain("<TokenSaverClient embedded />");
+    expect(ts).toContain("embedded = false");
+    expect(ts).toContain("useState(false)");
+    expect(ts).toContain('id="token-saver"');
+    expect(ts).toContain('window.location.hash === "#token-saver"');
+  });
+
   it("has both Chinese dictionaries for every string the move introduced", () => {
     for (const lang of ["zh-CN", "zh-TW"]) {
       const dict = literal(lang);
       expect(dict["Experimental"]).toBeTruthy();
       expect(dict[NEW_DESCRIPTION]).toBeTruthy();
+      expect(dict["Token Saver"]).toBeTruthy();
+      expect(dict["Compression"]).toBeTruthy();
+      expect(dict["Compress prompts and outputs to save tokens"]).toBeTruthy();
       for (const [label] of MOVED_TOGGLES) expect(dict[label]).toBeTruthy();
       expect(dict["Auto-compact oversized context"]).toBeTruthy();
       expect(dict["Hide no-quota provider cards"]).toBeTruthy();
@@ -327,6 +349,7 @@ describe("settings reorganisation", () => {
     // back to English if code ever referenced it again.
     for (const lang of ["zh-CN", "zh-TW"]) {
       const dict = literal(lang);
+      expect(dict["Beta toggles for provider tools, daily check-ins, and dashboard security"]).toBeUndefined();
       expect(dict["Beta toggles for provider transfer and daily credit check-ins"]).toBeUndefined();
       expect(dict["Hide no-quota"]).toBeUndefined();
       expect(dict["Hide cards with no quota to display"]).toBeUndefined();
@@ -350,13 +373,16 @@ describe("experimental page layout", () => {
   const cardSrc = read("src/app/(dashboard)/dashboard/experimental/CheckinStatusCard.js");
   const statusSrc = read("src/sse/services/checkinStatus.js");
 
-  it("splits the page into check-in / standalone / security groups", () => {
+  it("splits the page into check-in and standalone groups (with security merged into Settings)", () => {
+    const profileSrc = read(PROFILE);
     expect(src).toContain("<CheckinStatusCard");
     expect(cardSrc).toContain('translate("Today\'s check-in status / daily check-in")');
     expect(src).toContain('translate("Standalone switches")');
-    // Security keeps its own card (exposure read-out); the component is
-    // mounted, not inlined into the client file.
-    expect(src).toContain("<SecurityCard settings={settings} patch={patch} />");
+    // Security moved out of Experimental and merged into the unified Settings card.
+    expect(src).not.toContain("SecurityCard");
+    expect(profileSrc).toContain("<SecurityCard");
+    // Token Saver moved into Standalone switches as an embedded collapsible sub-card.
+    expect(src).toContain("<TokenSaverClient embedded />");
     // Campaign rewards are activity rewards, not daily sign-ins: both the
     // switch and its live status/details live exclusively in Standalone switches.
     expect(src).toContain("codeBuddyCompensation:");
