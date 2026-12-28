@@ -5,6 +5,9 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 import http from "node:http";
 
+// 本机回环代理的 exchange 失败分支在 Windows 慢机上会略超默认 5s，单独放宽此文件。
+vi.setConfig({ testTimeout: 20000 });
+
 // stub 掉 exchangeTokens / createProviderConnection（provider DB 层），只验证代理的请求分诊
 vi.mock("../src/lib/oauth/providers.js", () => ({
   exchangeTokens: vi.fn(async () => { throw new Error("SHOULD NOT BE CALLED for bare GET"); }),

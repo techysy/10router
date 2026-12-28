@@ -93,11 +93,13 @@ describe("migration 010: zcode-cn / zcode-free rows are deactivated, glm lines u
     expect(afterSecond).toBe(afterFirst);
   });
 
-  it("is registered in the migration chain as latest version", async () => {
+  it("is registered in the migration chain (watermark follows later migrations)", async () => {
     const { MIGRATIONS } = await import("@/lib/db/migrations/index.js");
     const m010 = MIGRATIONS.find((m) => m.version === 10);
     expect(m010?.name).toBe("delist-zcode-connections");
-    expect(MIGRATIONS.at(-1).version).toBe(10);
+    // 016（optimizer-analysis-attempts）是当前最新水位；010 之后依次为 011–016。
+    expect(MIGRATIONS.at(-1).version).toBe(16);
+    expect(MIGRATIONS.at(-1).name).toBe("optimizer-analysis-attempts");
     expect(MIGRATIONS.map((m) => m.version)).toEqual([...MIGRATIONS.map((m) => m.version)].sort((a, b) => a - b));
   });
 

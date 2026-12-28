@@ -1,5 +1,8 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
+// 发现端点 / 换取 token 的用例在 Windows 慢机上接近默认 5s，单独放宽本文件超时。
+vi.setConfig({ testTimeout: 20000 });
+
 describe("xai/oauth service", () => {
   beforeEach(() => {
     vi.resetModules();

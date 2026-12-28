@@ -39,6 +39,39 @@ describe("Schema migrations", () => {
     ]));
   });
 
+  it("DB at main 010 (schemaVersion 10) upgrades through 011–016 and creates optimizer tables", async () => {
+    // 1st boot creates current schema; then simulate an existing DB that stopped
+    // at main's latest migration 010-delist-zcode-connections.
+    const { getAdapter } = await import("@/lib/db/driver.js");
+    const db = await getAdapter();
+    // Drop optimizer tables so we can prove the 011–016 chain recreates them.
+    for (const table of ["optimizerRuns", "optimizerActions", "optimizerAssessments", "optimizerAnalysisRecords"]) {
+      db.exec(`DROP TABLE IF EXISTS ${table}`);
+    }
+    // 015-drop-optimizer-rule-candidates must actually run on upgrade.
+    db.exec(`CREATE TABLE IF NOT EXISTS optimizerRuleCandidates (id TEXT PRIMARY KEY)`);
+    db.exec(`INSERT INTO optimizerRuleCandidates (id) VALUES ('legacy-candidate')`);
+    db.run(`UPDATE _meta SET value = '10' WHERE key = 'schemaVersion'`);
+    db.close?.();
+
+    // 2nd boot: full reset to simulate restart against the schemaVersion=10 DB.
+    delete global._dbAdapter;
+    vi.resetModules();
+    const { getAdapter: getAdapter2 } = await import("@/lib/db/driver.js");
+    const { latestVersion } = await import("@/lib/db/migrations/index.js");
+    const db2 = await getAdapter2();
+    expect(latestVersion()).toBe(16);
+    const row = db2.get(`SELECT value FROM _meta WHERE key='schemaVersion'`);
+    expect(parseInt(row.value, 10)).toBe(16);
+
+    const tables = db2.all(`SELECT name FROM sqlite_master WHERE type='table'`).map((r) => r.name);
+    expect(tables).toEqual(expect.arrayContaining([
+      "optimizerRuns", "optimizerActions", "optimizerAssessments", "optimizerAnalysisRecords",
+    ]));
+    // migration 015 ran (candidate table dropped) — proof the renumbered chain executed.
+    expect(tables).not.toContain("optimizerRuleCandidates");
+  });
+
   it("existing DB at older schemaVersion → re-applies pending migrations on restart", async () => {
     // 1st boot
     const { getAdapter } = await import("@/lib/db/driver.js");
