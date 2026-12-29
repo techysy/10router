@@ -300,25 +300,6 @@ exports[`GOLDEN buildHeaders (default executor providers) > atomcode → headers
 }
 `;
 
-exports[`GOLDEN buildHeaders (default executor providers) > atria → headers (apiKey / oauth) 1`] = `
-{
-  "apiKey": {
-    "Accept": "text/event-stream",
-    "Authorization": "Bearer <TOK>",
-    "Content-Type": "application/json",
-  },
-  "nonStream": {
-    "Authorization": "Bearer <TOK>",
-    "Content-Type": "application/json",
-  },
-  "oauth": {
-    "Accept": "text/event-stream",
-    "Authorization": "Bearer <TOK>",
-    "Content-Type": "application/json",
-  },
-}
-`;
-
 exports[`GOLDEN buildHeaders (default executor providers) > bai → headers (apiKey / oauth) 1`] = `
 {
   "apiKey": {
@@ -2749,13 +2730,6 @@ exports[`GOLDEN buildUrl (default executor providers) > atomcode → url (stream
 {
   "nonStream": "https://llm-api.atomgit.com/v1/chat/completions",
   "stream": "https://llm-api.atomgit.com/v1/chat/completions",
-}
-`;
-
-exports[`GOLDEN buildUrl (default executor providers) > atria → url (stream + non-stream) 1`] = `
-{
-  "nonStream": "https://api.atria-asi.ai/v1/chat/completions",
-  "stream": "https://api.atria-asi.ai/v1/chat/completions",
 }
 `;
 

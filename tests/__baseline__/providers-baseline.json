@@ -121,11 +121,6 @@
     "validateUrl": "https://api.assemblyai.com/v1/account",
     "format": "openai"
   },
-  "atria": {
-    "baseUrl": "https://api.atria-asi.ai/v1/chat/completions",
-    "validateUrl": "https://api.atria-asi.ai/v1/models",
-    "format": "openai"
-  },
   "azure": {
     "baseUrl": "",
     "headers": {},

@@ -709,11 +709,6 @@ export const PROVIDER_CAPABILITIES = {
     "Qwen3.8-Flash-Next":           { vision: true, reasoning: true, thinkingFormat: "openai", thinkingCanDisable: true, contextWindow: 262144, maxOutput: 32768 },
     "MiniCPM5-2B":                 { reasoning: false, contextWindow: 131072, maxOutput: 32768 },
   },
-  // Atria Dawn 研究预览：单一文本模型，上游用 hook 直接拒绝图片/PDF 输入。
-  // 无公开的上下文规格 —— 走显式默认行，避免落进 floor。
-  "atria": {
-    "Atria-Dawn-Preview": { vision: false, reasoning: false },
-  },
   // GitHub Copilot routes Claude to its Anthropic-native /v1/messages shim, which applies
   // Anthropic's per-model thinking rules. claude-haiku-5.5 is adaptive-only there too: the
   // budget shape the global *claude*haiku* pattern sends comes back 400 "thinking.type.enabled"
@@ -1308,7 +1303,7 @@ PROVIDER_CAPABILITIES.gh = PROVIDER_CAPABILITIES.github;
 PROVIDER_CAPABILITIES.ag = PROVIDER_CAPABILITIES.antigravity;
 PROVIDER_CAPABILITIES.cbcn = PROVIDER_CAPABILITIES["codebuddy-cn"];
 PROVIDER_CAPABILITIES.cbai = PROVIDER_CAPABILITIES["codebuddy-intl"];
-// tokenharbor / poolside / atria 的传输别名：th、thh、ps、atria-asi。落空时
+// tokenharbor / poolside 的传输别名：th、thh、ps。落空时
 // th/claude-haiku-5.5:free 这类 provider 钉住的行取不到，会经 MODEL →
 // PATTERN 拿到 claude-budget 的 thinking 形状和 200k/64k（应为 1M/128k +
 // claude-adaptive），combo 的 min() 再把整组压到 200k。
@@ -1316,7 +1311,6 @@ PROVIDER_CAPABILITIES.th = PROVIDER_CAPABILITIES.tokenharbor;
 PROVIDER_CAPABILITIES.thh = PROVIDER_CAPABILITIES.tokenharbor;
 PROVIDER_CAPABILITIES.rv = PROVIDER_CAPABILITIES.river;
 PROVIDER_CAPABILITIES.ps = PROVIDER_CAPABILITIES.poolside;
-PROVIDER_CAPABILITIES["atria-asi"] = PROVIDER_CAPABILITIES.atria;
 // Capy 的 registry 别名 capy-ai：alias 拼写必须与 id 共享同一张表，
 // 否则 capy-ai/zai/glm-5.3-flash-ads 这类钉住行取不到，会落 DEFAULT
 // （vision 被剥、200k/64k），与本文件 capy 块声明的 1M/64K 不一致。

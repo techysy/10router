@@ -53,7 +53,6 @@ describe("capability alias shims", () => {
       ["th", "tokenharbor", "claude-haiku-5.5:free"],
       ["thh", "tokenharbor", "claude-haiku-5.5:free"],
       ["ps", "poolside", "laguna-s-2.1"],
-      ["atria-asi", "atria", "atria"],
       ["cbai", "codebuddy-intl", "space-bunny-free"],
       ["qd", "qoder", "qfmodel"],
       ["qdc", "qoder-cn", "qfmodel"],
