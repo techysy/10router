@@ -10,58 +10,67 @@
   "updatedAt": "2026-12-29",
   "items": [
     {
+      "id": "2026-12-29-atria-delisted-notice",
+      "date": "2026-12-29",
+      "level": "warning",
+      "title": "Atria Dawn 已永久停服并随 v1.9.0 彻底下架",
+      "body": "Atria Dawn 上游接口已返回 HTTP 410 Service retired。v1.9.0 已彻底移除该供应商入口；已有活跃 atria / atria-asi 连接升级至 v1.9.0 后会自动停用（保留历史记录与凭据不删除）。",
+      "titleEn": "Atria Dawn permanently retired & removed in v1.9.0",
+      "bodyEn": "Atria Dawn upstream now returns HTTP 410 Service retired. v1.9.0 removes the provider entry; existing active atria / atria-asi connections are automatically deactivated on upgrade without deleting history or credentials."
+    },
+    {
       "id": "2026-12-29-v190-thinking-privacy-and-trae-fixes",
       "date": "2026-12-29",
       "level": "warning",
-      "title": "Thinking 档位优先级调整、Trae 裁剪与媒体脱敏修复（随 v1.9.0 发布）",
-      "body": "供应商 Thinking 下拉改为纯默认值，不再覆盖客户端显式档位（优先级：模型后缀 > 客户端显式值 > 下拉默认 > 上游默认）；auto 档位不再向 OpenAI 线路误发 effort:\"auto\"（CodeBuddy 双线保留透传）。同步修复 Trae 长对话裁剪保留最近工具结果与必需 schema，以及隐私脱敏跳过媒体块裸 base64 载荷（当前最新正式版 v1.8.9）。",
-      "titleEn": "Thinking default priority, Trae trimming & media redaction fixes (ships with v1.9.0)",
-      "bodyEn": "The provider Thinking dropdown is now a pure default and no longer overrides explicit client settings (priority: model suffix > client explicit value > dropdown default > upstream default); auto no longer sends effort:\"auto\" to OpenAI-wire endpoints (CodeBuddy CN/Intl keep passthrough). Also preserves recent tool results and required schemas in Trae history trimming and skips bare base64 payloads inside media blocks during privacy redaction (current release: v1.8.9)."
+      "title": "v1.9.0 Thinking 档位优先级、组合兜底与媒体脱敏修复",
+      "body": "供应商 Thinking 下拉改为纯默认值，不再覆盖客户端显式档位；auto 档位不再向 OpenAI 线路误发 effort:\"auto\"。同步修复组合 disabledModels 过滤能力兜底与嵌套组合视觉检查（#258）、Trae 长对话裁剪与媒体块裸 base64 跳过脱敏（升级至 v1.9.0 后生效）。",
+      "titleEn": "v1.9.0 Thinking default priority, combo fallback & media redaction fixes",
+      "bodyEn": "The provider Thinking dropdown is now a pure default and no longer overrides explicit client settings; auto no longer sends effort:\"auto\" to OpenAI-wire endpoints. Also fixes combo disabledModels filtering on capability fallbacks and nested combo vision checks (#258), Trae trimming, and bare base64 skipping inside media blocks (effective in v1.9.0)."
     },
     {
       "id": "2026-12-29-v190-model-tier-and-mode-bars",
       "date": "2026-12-29",
       "level": "feature",
-      "title": "Command Code 按套餐档位启停，CodeBuddy / Token Harbor 支持模式批量启停（随 v1.9.0 发布）",
-      "body": "Command Code 同步 119 个最新模型并标注 Go / GOAT / Pro / Max 最低套餐档位，支持按档位累进一键启停。CodeBuddy 双线及带标签供应商、Token Harbor 新增模型模式栏，可按常规 / 免费限免 / 折扣 / 订阅优先 / 付费批量启用、仅保留或停用（当前最新正式版 v1.8.9）。",
-      "titleEn": "Command Code plan-tier toggles & CodeBuddy / Token Harbor model mode bars (ships with v1.9.0)",
-      "bodyEn": "Command Code syncs 119 latest models with Go / GOAT / Pro / Max minimum plan badges and cumulative enable/disable toggles. CodeBuddy CN/Intl, tagged providers, and Token Harbor add a bulk model mode bar to enable, keep only, or disable Standard, Free / Promo, Discount, Subscription priority, and Paid models (current release: v1.8.9)."
+      "title": "v1.9.0 Command Code 套餐档位与 CodeBuddy / Token Harbor 模式栏",
+      "body": "Command Code 同步 119 个最新模型并标注 Go / GOAT / Pro / Max 最低套餐档位，支持按档位累进一键启停。CodeBuddy 双线及带标签供应商、Token Harbor 新增模型模式栏，支持按常规 / 免费限免 / 折扣 / 订阅优先 / 付费批量启停（升级至 v1.9.0 后生效）。",
+      "titleEn": "v1.9.0 Command Code plan-tier toggles & CodeBuddy / Token Harbor mode bars",
+      "bodyEn": "Command Code syncs 119 latest models with Go / GOAT / Pro / Max minimum plan badges and cumulative enable/disable toggles. CodeBuddy CN/Intl, tagged providers, and Token Harbor add bulk mode controls for Standard, Free / Promo, Discount, Subscription priority, and Paid models (effective in v1.9.0)."
     },
     {
       "id": "2026-12-29-v190-smart-router-and-model-tools",
       "date": "2026-12-29",
       "level": "feature",
-      "title": "智能路由与模型工具升级，修复超时、规则与多主题 UI（随 v1.9.0 发布）",
-      "body": "智能路由补齐首字节超时真正中止、exclude/excludeAll 永久排除、账号锁与硬能力前置过滤；模型工具屏蔽供应商排除嵌套组合与已下架残留并按接入方式分组，全面修复两模块布局、浮层遮挡及亮色 / 暖玻璃 / 暗色 / Brutal 主题对比度（当前最新正式版 v1.8.9）。",
-      "titleEn": "Smart Router & Model Tools upgrades with timeout, rule & theme UI fixes (ships with v1.9.0)",
-      "bodyEn": "Smart Router adds true AbortController timeout abort, permanent exclude/excludeAll rules, account-lock and hard-capability prefiltering. Model Tools excludes nested combos and delisted leftovers in provider shielding with access-mode grouping, plus layout, popover, and contrast fixes across light, warm glass, dark, and Brutal themes (current release: v1.8.9)."
+      "title": "v1.9.0 智能路由与模型工具升级，修复超时、规则与多主题 UI",
+      "body": "智能路由补齐首字节超时真正中止、exclude/excludeAll 永久排除、账号锁与硬能力前置过滤；模型工具屏蔽供应商排除嵌套组合与已下架残留并按接入方式分组，全面修复两模块布局、浮层遮挡及亮色 / 暖玻璃 / 暗色 / Brutal 主题对比度（升级至 v1.9.0 后生效）。",
+      "titleEn": "v1.9.0 Smart Router & Model Tools upgrades with timeout, rule & theme UI fixes",
+      "bodyEn": "Smart Router adds true AbortController timeout abort, permanent exclude/excludeAll rules, account-lock and hard-capability prefiltering. Model Tools excludes nested combos and delisted leftovers in provider shielding with access-mode grouping, plus layout, popover, and contrast fixes across all themes (effective in v1.9.0)."
     },
     {
       "id": "2026-12-29-v190-checkin-dashboard-and-themes",
       "date": "2026-12-29",
       "level": "feature",
-      "title": "今日签到状态 KPI 口径修复与全主题适配优化（随 v1.9.0 发布）",
-      "body": "顶部 KPI 改为仅统计已开启自动签到的渠道，Loomy 暂不满足条件降为中性状态避免误报；补齐结果 Toast 汇总、聚焦自动刷新、固定筛选栏与骨架屏/无障碍细节，并统一签到页与独立开关语义状态色适配全部主题（当前最新正式版 v1.8.9）。",
-      "titleEn": "Check-in dashboard KPI accuracy & unified theme adaptation (ships with v1.9.0)",
-      "bodyEn": "Top KPIs now count only auto-enabled check-in channels and Loomy \"not eligible\" status is neutralized to avoid false alerts. Adds Toast summaries, focus/visibility auto-refresh, stable filter tabs, loading skeletons, accessibility polish, and unified semantic status colors across all themes (current release: v1.8.9)."
+      "title": "v1.9.0 今日签到状态 KPI 口径修复与全主题适配优化",
+      "body": "顶部 KPI 改为仅统计已开启自动签到的渠道，Loomy 暂不满足条件降为中性状态避免误报；补齐结果 Toast 汇总、聚焦自动刷新、固定筛选栏与骨架屏/无障碍细节，并统一签到页与独立开关语义状态色适配全部主题（升级至 v1.9.0 后生效）。",
+      "titleEn": "v1.9.0 Check-in dashboard KPI accuracy & unified theme adaptation",
+      "bodyEn": "Top KPIs now count only auto-check-in enabled channels, and Loomy's ineligible state is shown neutrally to avoid false failures. Adds toast summaries, focus auto-refresh, sticky filter bar, skeleton/a11y polish, and unified semantic theme colors across Check-in and Standalone switches (effective in v1.9.0)."
     },
     {
       "id": "2026-12-28-v190-usage-by-provider-and-nav",
       "date": "2026-12-28",
       "level": "feature",
-      "title": "用量概览新增按供应商统计，安全与 Token 节省器入口整合（随 v1.9.0 发布）",
-      "body": "使用量概览统计维度新增「按供应商统计」，支持 LobsterAI 等外部导入应用映射、zcode 家族归并与自定义兼容供应商聚合；安全设置卡片合并至设置页，Token 节省器迁入实验性页独立开关（旧路径自动跳转，当前最新正式版 v1.8.9）。",
-      "titleEn": "Usage by Provider breakdown & consolidated Security / Token Saver navigation (ships with v1.9.0)",
-      "bodyEn": "Usage Overview adds a \"Usage by Provider\" view supporting external import apps such as LobsterAI, zcode family grouping, and custom compatible provider aggregation. The Security card moves into Settings and Token Saver becomes a collapsible sub-card under Experimental with automatic redirect from the old route (current release: v1.8.9)."
+      "title": "v1.9.0 用量概览新增按供应商统计，安全与 Token 节省器入口整合",
+      "body": "使用量概览统计维度新增「按供应商统计」，支持 LobsterAI 等外部导入应用映射、zcode 家族归并与自定义兼容供应商聚合；安全设置卡片合并至设置页，Token 节省器迁入实验性页独立开关（旧路径自动跳转，升级至 v1.9.0 后生效）。",
+      "titleEn": "v1.9.0 Usage by Provider breakdown & consolidated navigation",
+      "bodyEn": "Usage Overview adds a \"Usage by Provider\" view supporting external import apps such as LobsterAI, zcode family grouping, and custom compatible provider aggregation. The Security card moves into Settings and Token Saver moves under Experimental with automatic redirect (effective in v1.9.0)."
     },
     {
       "id": "2026-12-28-v190-providers-and-fnos-updater",
       "date": "2026-12-28",
       "level": "feature",
-      "title": "新增 TrustedRouter / MartLLM 供应商，飞牛更新面板升级（随 v1.9.0 发布）",
-      "body": "新增 TrustedRouter 与 MartLLM（API Key 接入），Token Harbor 迁至 API Key 并刷新 Token Harbor 与 River AI 模型目录；飞牛 fnOS 更新面板切换至 GitHub Releases，补齐 SHA256 校验、防降级、进度条并修复误报回滚（v1.1.2，当前最新正式版 v1.8.9）。",
-      "titleEn": "New TrustedRouter & MartLLM providers and upgraded fnOS updater panel (ships with v1.9.0)",
-      "bodyEn": "Adds TrustedRouter and MartLLM as API-key providers, moves Token Harbor to API-key, and refreshes Token Harbor and River AI catalogs. The fnOS updater panel switches to GitHub Releases with SHA256 verification, downgrade protection, download progress, and false-rollback fixes (v1.1.2, current release: v1.8.9)."
+      "title": "v1.9.0 供应商审查修复（GLM / Kimi / 9 处死链 / OAuth）与飞牛更新面板",
+      "body": "新增 TrustedRouter 与 MartLLM，Token Harbor 迁至 API Key 并刷新目录；修复 GLM 密钥链接与 OAuth 容错、更新 Kimi 目录、修复 9 处失效或错配链接及 grok-cli / qoder-cn / qwenwork* / minimax-code* / trae-cn OAuth 遗漏；飞牛 fnOS 更新面板升级至 v1.1.2（升级至 v1.9.0 后生效）。",
+      "titleEn": "v1.9.0 Provider audit fixes (GLM / Kimi / 9 URLs / OAuth) & fnOS updater",
+      "bodyEn": "Adds TrustedRouter and MartLLM, moves Token Harbor to API-key, fixes GLM URL and OAuth error reporting, refreshes Kimi models, fixes 9 broken/misconfigured URLs and OAuth gaps for grok-cli, qoder-cn, qwenwork*, minimax-code*, and trae-cn, and upgrades the fnOS updater panel to v1.1.2 (effective in v1.9.0)."
     },
     {
       "id": "2026-12-26-zcode-delisted-notice",
@@ -90,16 +99,6 @@
       "titleEn": "License in effect: AGPL-3.0 starting with v1.8.1 (previously MIT)",
       "bodyEn": "The repository uses AGPL-3.0 from v1.8.1 onward; releases up to v1.8.0 remain MIT. Self-hosting and everyday use are unaffected; any reuse — including as a network service — must stay under AGPL-3.0.",
       "link": "https://github.com/techysy/10router/blob/main/LICENSE"
-    },
-    {
-      "id": "2026-11-11-qoder-queue-throttle",
-      "date": "2026-11-11",
-      "level": "info",
-      "title": "Qoder 排队机制与账号风控说明",
-      "body": "部分账号持续排队（10605）是官方账号级慢速队列，订阅套餐享优先通道。10Router 会自动识别并冷却顺延至其他可用账号。",
-      "titleEn": "Qoder queue throttle and account rate-limit explained",
-      "bodyEn": "Continuous queueing on some Qoder accounts (10605) is the official per-account slow lane; subscribed plans get a priority lane. 10Router detects it and fails over automatically.",
-      "link": "https://forum.qoder.com/t/topic/13804"
     }
   ]
 }

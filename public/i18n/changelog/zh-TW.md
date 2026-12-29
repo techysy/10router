@@ -2,6 +2,28 @@
 
 這裡展示面向用戶的關鍵更新；完整開發明細見 [CHANGELOG.md](https://github.com/techysy/10router/blob/main/CHANGELOG.md)。
 
+## v1.9.0（2026-12-29）
+
+### ⚠️ 變更
+
+- **徹底下架 Atria Dawn（`atria`）**：上游已永久停服（`HTTP 410 Service retired`），升級後已有活躍 `atria` / `atria-asi` 連線會自動停用（保留歷史記錄與憑據不刪除）。
+- **Thinking 檔位改為純預設值**：供應商下拉不再覆蓋用戶端顯式檔位（優先級：模型後綴 > 用戶端顯式值 > 下拉預設 > 上游預設）；`auto` 檔位不再向 OpenAI 線路誤發 `effort:"auto"`。
+
+### ✨ 新增
+
+- **模型檔位與批次模式欄**：Command Code 同步 119 個最新模型並支援按 `Go / GOAT / Pro / Max` 套餐檔位累進啟停；CodeBuddy 雙線、帶標籤供應商與 Token Harbor 支援按常規 / 免費限免 / 折扣 / 訂閱優先 / 付費批次啟停。
+- **按供應商統計與導覽整合**：使用量概覽新增「按供應商統計」，支援 LobsterAI 匯入映射與自訂相容供應商聚合；安全設定併入設定頁，Token 節省器遷入實驗性頁。
+- **新供應商與目錄更新**：新增 TrustedRouter 與 MartLLM（API Key 接入）；Token Harbor 遷至 API Key 並重新整理 Token Harbor 與 River AI 目錄；更新 Kimi 官方與 Kimi Code 模型目錄。
+- **飛牛 fnOS 更新面板升級（v1.1.2）**：切換至 GitHub Releases，補齊 SHA256 校驗、防降級、下載進度條與停滯看門狗。
+- **公告彈窗最佳化**：預設展示 5 條，其餘支援展開檢視（最多 10 條）。
+
+### 🐛 修復
+
+- **組合路由與巢狀能力檢查（#258）**：組合（及巢狀子組合）的 `disabledModels` 現在同步過濾能力兜底席位；巢狀組合在圖片/多模態請求前會展開子成員判定能力，避免被全域視覺池誤插隊。
+- **全域供應商連結與 OAuth 修復**：修復 GLM 金鑰連結與 OAuth 輪詢錯誤透出，修復 `alicode-intl`、`volcengine-ark`、`kilo-gateway`、`fireworks`、`blackbox`、`searchapi`、`serper`、`mimo-desktop`、`xiaomi-mimo` 共 9 處失效或錯配連結；補齊 `grok-cli`、`qoder-cn`、`qwenwork*`、`minimax-code*` 與 `trae-cn` 的 OAuth 路由與彈窗遺漏。
+- **隱私去敏與上下文裁剪**：跳過媒體塊中的裸 base64 載荷去敏（#256）；Trae 長對話裁剪優先保留最近工具結果與必需 schema（#249）。
+- **智慧路由、模型工具與簽到頁**：修復首位元組逾時真正中止、屏蔽供應商排除巢狀組合與已下架殘留、今日簽到 KPI 僅計已開啟自動簽到渠道及 Loomy 中性狀態，全面統一亮色 / 暖玻璃 / 暗色 / Brutal 主題對比度，補齊 Nemotron / Mistral / Kimi / MiMo 官方家族圖示。
+
 ## v1.8.9（2026-12-26）
 
 ### ⚠️ 變更

@@ -2,6 +2,28 @@
 
 User-facing highlights per release. See [CHANGELOG.md](https://github.com/techysy/10router/blob/main/CHANGELOG.md) for the full developer log.
 
+## v1.9.0 (2026-12-29)
+
+### ⚠️ Changed
+
+- **Retired Atria Dawn (`atria`)**: Upstream returned `HTTP 410 Service retired`. Existing active `atria` / `atria-asi` connections are automatically deactivated on upgrade without deleting history or credentials.
+- **Provider Thinking dropdown is now a pure default**: It no longer overrides explicit client settings (priority: model suffix > client explicit value > dropdown default > upstream default). `auto` no longer sends `effort:"auto"` to OpenAI-wire endpoints.
+
+### ✨ New
+
+- **Plan-tier & model mode bars**: Command Code syncs 119 latest models with cumulative `Go / GOAT / Pro / Max` enable/disable toggles; CodeBuddy CN/Intl, tagged providers, and Token Harbor add bulk Standard / Free Promo / Discount / Subscription Priority / Paid mode controls.
+- **Usage by Provider & consolidated navigation**: Usage Overview adds a "Usage by Provider" breakdown with LobsterAI import mapping and custom compatible provider grouping. Security moves into Settings and Token Saver moves under Experimental.
+- **New providers & catalog refreshes**: Added TrustedRouter and MartLLM (API key); moved Token Harbor to API key and refreshed Token Harbor, River AI, and Kimi catalogs.
+- **fnOS updater panel v1.1.2**: Switched to GitHub Releases with SHA256 verification, downgrade protection, download progress, and stall watchdog.
+- **Announcements modal**: Displays 5 items by default with an expandable toggle (up to 10 items).
+
+### 🐛 Fixed
+
+- **Combo disabled models & nested capability checks (#258)**: Combo and nested sub-combo `disabledModels` now filter `capacityAdapter` and `capabilityFallbacks` seats too; nested combo members are expanded before multimodal capability checks so the global vision pool no longer jumps ahead of capable nested combos.
+- **Provider links & OAuth parity**: Fixed GLM API key URL and OAuth poll error reporting; fixed 9 broken/misconfigured URLs (`alicode-intl`, `volcengine-ark`, `kilo-gateway`, `fireworks`, `blackbox`, `searchapi`, `serper`, `mimo-desktop`, `xiaomi-mimo`); fixed missing OAuth handling for `grok-cli`, `qoder-cn`, `qwenwork*`, `minimax-code*`, and `trae-cn`.
+- **Privacy redaction & context trimming**: Skipped bare base64 payloads inside media blocks (#256) and preserved recent tool results and required schemas in Trae history trimming (#249).
+- **Smart Router, Model Tools & Check-in Dashboard**: Added true AbortController first-byte timeout aborts, excluded nested combos and delisted leftovers from provider shielding, scoped Check-in KPIs to auto-enabled channels with neutral Loomy state, unified theme contrast across light/warm glass/dark/Brutal themes, and upgraded Nemotron/Mistral/Kimi/MiMo family icons.
+
 ## v1.8.9 (2026-12-26)
 
 ### ⚠️ Changed

@@ -2,6 +2,43 @@
 
 > 面向用户的精简更新见 [`public/i18n/changelog/`](https://github.com/techysy/10router/tree/main/public/i18n/changelog)（`en.md` / `zh-CN.md` / `zh-TW.md`，仪表盘「Change Log」按界面语言加载对应文件）。本文件为完整开发日志，按版本从上往下排列。
 
+## v1.9.0（2026-12-29）
+
+- **彻底下架 Atria Dawn（`atria`，HTTP 410 Service retired）**：
+  - 删除 `open-sse/providers/registry/atria.js`、`public/providers/atria.png`，重新生成 `registry/index.js`（195 → 194 家），同步清理 `capabilities.js`、`models/route.js`、`testUtils.js`、`capability-alias-shims.test.js`、`providers-baseline.json`、`alias-baseline.json`、`known-inventory.json` 及 `golden-url-header` 快照。
+  - 新增非破坏性迁移 `017-delist-atria-connections.js`（不提升 `SCHEMA_VERSION`，不删凭据与历史记录），启动时将残留活跃 `atria` / `atria-asi` 连接置为 `isActive = 0` 并记录 `delistReason: "atria_delisted_2026-12-29"`，避免 `DefaultExecutor` 回退 `PROVIDERS.openai`。
+
+- **发版前全局供应商审查与 OAuth 链路修复（`#3158`）**：
+  - **GLM / Kimi**：修复 `/providers/glm` 与 `glm-cn` API Key URL 为 `https://open.bigmodel.cn/`，增强 GLM OAuth 轮询对 `data.poll_token` 与非 2xx 错误响应体（`code`/`msg`）的兼容与透出；更新 `kimi` 官方平台与 Kimi Code OAuth 活跃模型目录（补齐 `kimi-k3.1-pro`、`kimi-k3.1-pro-highspeed`、`kimi-k3.2-flash`、`k3-256k` 等，移除已弃用的 `kimi-latest`，校准 `kimi-for-coding` 1M 上下文，保持 `models[0]` ping 模型不变）。
+  - **9 处失效 / 错配链接修复**：`kilo-gateway`、`fireworks`、`blackbox`、`searchapi`、`serper`、`mimo-desktop`、`xiaomi-mimo`、`alicode-intl`（软 404 → `https://modelstudio.console.alibabacloud.com/`）、`volcengine-ark`（API 域名误作官网 → `https://www.volcengine.com/product/ark`）。
+  - **OAuth 路由与弹窗漏传/漏判修复**：`POST /api/oauth/[provider]/[action]` 的 `noPkceProviders` 补入 `"grok-cli"`；通用 PKCE `poll` 分支透传 `extraData`；`OAuthModal.js` 补齐 `qoder-cn`、`qwenwork` / `qwenwork-cn`、`minimax-code` / `minimax-code-global` 的 `extraData` 透传；补齐 `trae-cn` 在 `clearTraeSession`、`stopTraeProxy`、`POST /exchange` 及 `OAuthModal.js` 关闭弹窗清理中的 5 处漏判。
+
+- **组合路由与能力适配修复（Issue #258）**：
+  - 新增 `loadNestedComboContext`（`comboDispatch.js`），递归收集外层及所有嵌套子组合的 `disabledModels` 与活跃成员表（带环检测与 `MAX_COMBO_DEPTH` 保护）。
+  - `resolveComboPlan`、`dispatchComboChat`、`chat.js`（顶层与递归分支）及 `/api/combos/[id]/diagnose` 均将组合级与嵌套子组合 `disabledModels` 同步过滤至 `capacityAdapter` 与 `capabilityFallbacks` 兜底席位。
+  - `modelSatisfiesCapabilities`、`augmentModelsWithCapacityAdapter`、`reorderByCapabilities`、`pruneIncapableModels` 与 `handleComboChat` 支持通过 `resolveComboMembers` 在硬能力判定前展开嵌套组合裸名，避免已有视觉能力的嵌套组合被误判后遭全局池插队置顶。
+
+- **模型档位与批量模式栏（T-514~T-518）**：
+  - Command Code 同步 119 个最新模型并标注 `Go / GOAT / Pro / Max` 最低套餐档位，支持按档位累进一键启停。
+  - CodeBuddy 双线（`codebuddy-cn` / `codebuddy-intl`）及带标签供应商、Token Harbor 新增模型模式栏，支持按常规 / 免费限免 / 折扣 / 订阅优先 / 付费批量启用、仅保留或停用。
+
+- **智能路由、模型工具与签到页全面升级（`#245` / `#252` / `#3101`）**：
+  - 修复智能路由运行时 6/6 评审缺陷（首字节超时真正 `AbortController` 中止、`exclude`/`excludeAll` 永久排除、账号锁与硬能力前置过滤、心跳与默认端口跟进）。
+  - 完成智能路由与模型工具 UI 巡检全部 A–D 批修复，去掉智能路由总开关外层底框；屏蔽供应商排除嵌套组合与停用/已下架残留并按接入方式分组。
+  - 今日签到状态 KPI 改为仅统计已开启自动签到的渠道，Loomy「暂不满足领取条件」降为中性状态避免误报；统一签到页与独立开关语义状态色适配全部主题（亮色 / 暖玻璃 / 暗色 / Brutal）。
+  - 补齐 `Nemotron` / `Mistral` 家族官方图标，升级 `Kimi` / `MiMo` 官方品牌图标。
+
+- **使用量分析、导航整合与隐私安全（`#251` / `#249` / `#250` / `#256`）**：
+  - 使用量概览统计维度新增「按供应商统计」，支持 LobsterAI 等外部导入应用映射（`export-usage.mjs --source lobsterai`）、`zcode` 家族归并与自定义兼容供应商聚合。
+  - 安全设置卡片合并至设置页，Token 节省器迁入实验性页独立开关（旧路径自动跳转）。
+  - 合入 PR #256（收紧版）：隐私脱敏跳过媒体块中的裸 base64 载荷；修复 Trae 长对话裁剪优先保留最近工具结果与必需 schema（`#249`）；桌面端站点会话 cookie 收割上报超时延长至 15s（`#250`）；安全热修与面向 Agent 的运维 CLI（`#251`）。
+
+- **Thinking 优先级、新供应商、公告与 fnOS 更新面板**：
+  - 供应商级 Thinking 档位改为纯默认值，不再覆盖客户端显式档位（`#247`）；`auto` 档位不再向 OpenAI 线路误发 `effort:"auto"`（`#248`，CodeBuddy 双线保留透传）。
+  - 新增 `TrustedRouter`（`#244`）与 `MartLLM`（`#237`）；Token Harbor 迁至 API Key 并刷新 Token Harbor 与 River AI 模型目录；Atlas Cloud 链接补 UTM（`#246`）。
+  - 公告弹窗改为默认展示 5 条、超出支持展开更多（最多 10 条）。
+  - 飞牛 fnOS 更新面板切换至 GitHub Releases，补齐 SHA256 校验、防降级、下载进度条与 aria2c 停滞看门狗，修复误报回滚（`v1.1.2`）。
+
 ## v1.8.9（2026-12-26）
 
 - **彻底下架 ZCode Start Plan 代理（`zcode-cn` / `zcode-free`）与 ZCode 活动奖励开关（2026-12-26）**：
