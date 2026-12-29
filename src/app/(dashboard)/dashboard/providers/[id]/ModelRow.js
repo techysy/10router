@@ -417,6 +417,35 @@ export default function ModelRow({ model, fullModel, alias, copied, onCopy, test
               </Tooltip>
             )}
             <CapacityBadges caps={caps} colorOverride="text-text-muted/70" size={12} />
+            {/* Pay-as-you-go paid indicator (registry `billingTier: "paid"`),
+                shown only when the stricter `paidTier` lock badge is absent so
+                rows like Token Harbor qwen4-max do not render two paid pills. */}
+            {model.billingTier === "paid" && !model.paidTier && (
+              <Tooltip text={translate("Paid")}>
+                <Badge
+                  size="xs"
+                  variant="default"
+                  icon="payments"
+                  className="shrink-0 cursor-help leading-none"
+                >
+                  {translate("Paid")}
+                </Badge>
+              </Tooltip>
+            )}
+            {/* Standalone off-peak/discount note for providers without a
+                credit `rateMultiplier` (e.g. Token Harbor USD off-peak rows). */}
+            {model.discountNote && displayMultiplier === null && !nightFreeNow && (
+              <Tooltip text={model.discountNote}>
+                <Badge
+                  size="xs"
+                  variant="info"
+                  icon="schedule"
+                  className="shrink-0 cursor-help leading-none"
+                >
+                  {translate("Discount")}
+                </Badge>
+              </Tooltip>
+            )}
             {/* Paid-tier model (registry `paidTier`): the credit page lists it
                 behind a subscription lock, so whether it answers depends on the
                 account's plan — not a fault, and not the same as "verified to
@@ -624,6 +653,8 @@ ModelRow.propTypes = {
     originalRateMultiplier: PropTypes.number,
     // Listed behind a subscription lock on the provider's credit page.
     paidTier: PropTypes.bool,
+    // Explicit free vs pay-as-you-go split (e.g. Token Harbor).
+    billingTier: PropTypes.oneOf(["free", "paid"]),
     // Tagged "订阅优先" on the credit page: queued ahead for subscribers.
     subPriority: PropTypes.bool,
     // Minimum subscription plan tier (e.g. Command Code Go/GOAT/Pro/Max).

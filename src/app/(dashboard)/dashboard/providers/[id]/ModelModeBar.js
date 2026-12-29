@@ -22,8 +22,10 @@ function formatModeTemplate(templateKey, modeLabel) {
  * Orthogonal model access & billing mode bulk enable/disable bar.
  *
  * Covers providers such as CodeBuddy CN (`subPriority`, `promoFree`, `discount`),
- * CodeBuddy Intl (`paidTier` / Pro-Only, `promoFree`), LobsterAI, Trae, and Gemini.
- * Renders nothing when no model declares `paidTier` or `subPriority`.
+ * CodeBuddy Intl (`paidTier` / Pro-Only, `promoFree`), LobsterAI, Trae, Gemini,
+ * and Token Harbor (`billingTier: "free" | "paid"`, `paidTier`, `discountNote`).
+ * Renders nothing when no model declares `paidTier` / `subPriority` or a
+ * `billingTier` free+paid split.
  */
 export default function ModelModeBar({ models, disabledModelIds, onApplyToggle, busy = false }) {
   const [userSelectedMode, setUserSelectedMode] = useState(null);
@@ -181,6 +183,7 @@ ModelModeBar.propTypes = {
       id: PropTypes.string.isRequired,
       paidTier: PropTypes.bool,
       subPriority: PropTypes.bool,
+      billingTier: PropTypes.oneOf(["free", "paid"]),
       rateMultiplier: PropTypes.number,
       promoFreeUntil: PropTypes.string,
       discountNote: PropTypes.string,

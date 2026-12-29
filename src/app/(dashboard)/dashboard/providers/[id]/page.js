@@ -2036,8 +2036,9 @@ export default function ProviderDetailPage() {
           busy={planTierUpdating}
         />
         {/* Orthogonal access/billing mode bar (e.g. CodeBuddy CN sub-priority /
-            promo-free / discount, CodeBuddy Intl paid tier / promo-free).
-            Renders nothing when no model declares `paidTier` or `subPriority`. */}
+            promo-free / discount, CodeBuddy Intl paid tier / promo-free, Token
+            Harbor free / discount / paid). Renders nothing when no model
+            declares `paidTier`, `subPriority`, or a `billingTier` split. */}
         <ModelModeBar
           models={allModels}
           disabledModelIds={disabledModelIds}

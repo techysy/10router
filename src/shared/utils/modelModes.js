@@ -5,12 +5,12 @@
  *
  * Unlike `planTier` (a strict linear subscription ladder like Command Code's
  * Go < GOAT < Pro < Max), providers such as CodeBuddy CN, CodeBuddy Intl,
- * LobsterAI, Trae, and Gemini attach orthogonal mode flags to individual rows:
- *   - `standard`:     neither `paidTier` nor `subPriority` (open to base/free accounts)
- *   - `promo_free`:   currently 0x or inside an active `promoFreeUntil` window
+ * LobsterAI, Trae, Gemini, and Token Harbor attach orthogonal mode flags to rows:
+ *   - `standard`:     neither `paidTier`, `subPriority`, nor `billingTier`
+ *   - `promo_free`:   currently 0x, inside an active `promoFreeUntil` window, or `billingTier === "free"`
  *   - `discount`:     carries a non-empty `discountNote` (night/off-peak discount)
  *   - `sub_priority`: `subPriority === true` (queued ahead for subscribers)
- *   - `paid`:         `paidTier === true` (behind a paid/Pro-only lock)
+ *   - `paid`:         `paidTier === true` (subscription/Pro lock) or `billingTier === "paid"` (pay-as-you-go)
  *
  * Because these tags can overlap (e.g. a promo-free model is also `standard`;
  * a LobsterAI model can carry both `subPriority` and `paidTier`), bulk toggles
@@ -76,14 +76,30 @@ export function isModelDiscounted(model) {
   return typeof model?.discountNote === "string" && model.discountNote.trim() !== "";
 }
 
+/** True when a provider explicitly splits rows into `billingTier: "free"` and `"paid"`. */
+export function hasBillingTierSplit(models = []) {
+  if (!Array.isArray(models) || models.length === 0) return false;
+  let hasFree = false;
+  let hasPaid = false;
+  for (const model of models) {
+    if (model?.billingTier === "free") hasFree = true;
+    else if (model?.billingTier === "paid") hasPaid = true;
+    if (hasFree && hasPaid) return true;
+  }
+  return false;
+}
+
 /**
  * Gate for rendering ModelModeBar: only activate when a provider declares at
- * least one access/queue flag (`paidTier` or `subPriority`). Providers using
- * `planTier` (e.g. Command Code) or plain catalogs stay untouched.
+ * least one access/queue flag (`paidTier` or `subPriority`), or an explicit
+ * `billingTier` split containing both `"free"` and `"paid"` rows (e.g. Token
+ * Harbor). Providers using `planTier` (e.g. Command Code), lone `-free` /
+ * `:free` suffixes, or plain catalogs stay untouched.
  */
 export function hasModelModeTags(models = []) {
   if (!Array.isArray(models) || models.length === 0) return false;
-  return models.some((model) => model?.paidTier === true || model?.subPriority === true);
+  return models.some((model) => model?.paidTier === true || model?.subPriority === true)
+    || hasBillingTierSplit(models);
 }
 
 /** True when `model` belongs to the given canonical mode. */
@@ -93,15 +109,18 @@ export function isModelInMode(model, modeKey, now = Date.now()) {
   if (!key) return false;
   switch (key) {
     case "standard":
-      return model.paidTier !== true && model.subPriority !== true;
+      return model.paidTier !== true
+        && model.subPriority !== true
+        && model.billingTier !== "free"
+        && model.billingTier !== "paid";
     case "promo_free":
-      return isModelPromoFree(model, now);
+      return isModelPromoFree(model, now) || model.billingTier === "free";
     case "discount":
       return isModelDiscounted(model);
     case "sub_priority":
       return model.subPriority === true;
     case "paid":
-      return model.paidTier === true;
+      return model.paidTier === true || model.billingTier === "paid";
     default:
       return false;
   }
