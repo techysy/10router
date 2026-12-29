@@ -170,43 +170,107 @@ export default function ProvidersTab({
         {!shieldProviderOptions.length ? (
           <div className="rounded-xl border border-dashed border-border px-4 py-6 text-center text-xs text-text-muted">{translate("No providers available to shield")}</div>
         ) : (
-          <>
-            {shieldedProviderSet.size >= shieldProviderOptions.length ? (
-              <div className="ui-alert-warning mb-3 rounded-xl border px-3 py-2 text-[11px] leading-5">
-                {translate("All providers are shielded; reachability tests, adapter defaults and score combos will have no candidates.")}
+          (() => {
+            // 按接入方式分组，避免全部供应商平铺成一片。
+            const groupDefs = [
+              { key: "oauth", label: "OAuth" },
+              { key: "apikey", label: "API Key" },
+              { key: "free", label: "Free / Cookie" },
+              { key: "custom", label: "Custom / Other" },
+            ];
+            const groups = groupDefs
+              .map((def) => ({
+                ...def,
+                items: shieldProviderOptions.filter((item) => (item.category || "custom") === def.key),
+              }))
+              .filter((group) => group.items.length > 0);
+            const shieldedItems = shieldProviderOptions.filter((item) => shieldedProviderSet.has(canonicalProviderId(String(item.provider))));
+            const setGroupShield = (items, shield) => {
+              const ids = items.map((item) => canonicalProviderId(String(item.provider)));
+              const idSet = new Set(ids);
+              const current = (settings?.shieldedProviders || []).map((id) => canonicalProviderId(String(id)));
+              const next = shield ? [...new Set([...current, ...ids])] : current.filter((id) => !idSet.has(id));
+              updateSetting("shieldedProviders", next);
+            };
+            return (
+              <div className="space-y-3">
+                {shieldedProviderSet.size >= shieldProviderOptions.length ? (
+                  <div className="ui-alert-warning rounded-xl border px-3 py-2 text-[11px] leading-5">
+                    {translate("All providers are shielded; reachability tests, adapter defaults and score combos will have no candidates.")}
+                  </div>
+                ) : null}
+                {/* 全局快捷操作 + 当前已屏蔽速览（可一键取消） */}
+                <div className="flex flex-wrap items-center gap-2 text-[11px]">
+                  <button type="button" className="text-brand-500 hover:underline" onClick={() => updateSetting("shieldedProviders", shieldProviderOptions.map((item) => canonicalProviderId(String(item.provider))))}>
+                    {translate("Select all")}
+                  </button>
+                  <span className="text-border">|</span>
+                  <button type="button" className="text-text-muted hover:text-text-main" onClick={() => updateSetting("shieldedProviders", [])}>
+                    {translate("Clear")}
+                  </button>
+                  {shieldedItems.length ? (
+                    <>
+                      <span className="text-border">|</span>
+                      <span className="font-medium text-text-muted">{translate("Shielded")}:</span>
+                      {shieldedItems.map((item) => (
+                        <button
+                          key={`shielded-${item.provider}`}
+                          type="button"
+                          className="ui-tone-warning inline-flex items-center gap-1 rounded-full border px-2 py-0.5 text-[11px] font-medium transition hover:opacity-85"
+                          onClick={() => toggleShieldedProvider(item.provider)}
+                          title={`${translate("Clear")} ${item.name}`}
+                        >
+                          <span className="truncate">{item.name}</span>
+                          <span aria-hidden="true">×</span>
+                        </button>
+                      ))}
+                    </>
+                  ) : null}
+                </div>
+                {/* 分组供应商胶囊网格 */}
+                <div className="space-y-3">
+                  {groups.map((group) => (
+                    <div key={group.key} className="space-y-1.5" data-shield-group={group.key}>
+                      <div className="flex flex-wrap items-center gap-2 border-b border-border-subtle pb-1 text-[11px]">
+                        <span className="font-medium text-text-main">{translate(group.label)}</span>
+                        <span className="rounded bg-surface-2 px-1.5 py-0.5 text-[10px] tabular-nums text-text-muted">{group.items.length}</span>
+                        <span className="ml-auto inline-flex items-center gap-2">
+                          <button type="button" className="text-brand-500 hover:underline" onClick={() => setGroupShield(group.items, true)}>
+                            {translate("Select all")}
+                          </button>
+                          <span className="text-border">|</span>
+                          <button type="button" className="text-text-muted hover:text-text-main" onClick={() => setGroupShield(group.items, false)}>
+                            {translate("Clear")}
+                          </button>
+                        </span>
+                      </div>
+                      <div className="flex flex-wrap gap-1.5">
+                        {group.items.map((item) => {
+                          // 是否已屏蔽。
+                          const checked = shieldedProviderSet.has(canonicalProviderId(String(item.provider)));
+                          // 渲染供应商复选标签（统一语义警告色，兼容全主题）。
+                          return (
+                            <label
+                              key={item.provider}
+                              className={`flex cursor-pointer items-center gap-1.5 rounded-full border px-2.5 py-1 text-[11px] transition-colors ${checked ? "ui-tone-warning font-medium" : "border-border bg-surface text-text-main hover:border-brand-500/40 hover:bg-surface-2/60"}`}
+                            >
+                              <input
+                                type="checkbox"
+                                className="size-3.5 shrink-0 accent-warning"
+                                checked={checked}
+                                onChange={() => toggleShieldedProvider(item.provider)}
+                              />
+                              <span className="truncate">{item.name}</span>
+                            </label>
+                          );
+                        })}
+                      </div>
+                    </div>
+                  ))}
+                </div>
               </div>
-            ) : null}
-            <div className="mb-3 flex items-center gap-2 text-[11px]">
-              <button type="button" className="text-brand-500 hover:underline" onClick={() => updateSetting("shieldedProviders", shieldProviderOptions.map((item) => canonicalProviderId(String(item.provider))))}>
-                {translate("Select all")}
-              </button>
-              <span className="text-border">|</span>
-              <button type="button" className="text-text-muted hover:text-text-main" onClick={() => updateSetting("shieldedProviders", [])}>
-                {translate("Clear")}
-              </button>
-            </div>
-            <div className="flex flex-wrap gap-1.5">
-              {shieldProviderOptions.map((item) => {
-                // 是否已屏蔽。
-                const checked = shieldedProviderSet.has(canonicalProviderId(String(item.provider)));
-                // 渲染供应商复选标签。
-                return (
-                  <label
-                    key={item.provider}
-                    className={`flex cursor-pointer items-center gap-1.5 rounded-full border px-2.5 py-1 text-[11px] transition-colors ${checked ? "border-amber-500/40 bg-amber-500/10 font-medium text-amber-800 dark:text-amber-300" : "border-border bg-surface text-text-main hover:border-brand-500/40 hover:bg-surface-2/60"}`}
-                  >
-                    <input
-                      type="checkbox"
-                      className="size-3.5 shrink-0 accent-amber-500"
-                      checked={checked}
-                      onChange={() => toggleShieldedProvider(item.provider)}
-                    />
-                    <span className="truncate">{item.name}</span>
-                  </label>
-                );
-              })}
-            </div>
-          </>
+            );
+          })()
         )}
       </CollapsibleCard>
 

@@ -390,5 +390,8 @@
   "Edit": "編輯",
   "No models found matching the current filters.": "沒有符合目前篩選條件的模型。",
   "Loading model tools…": "正在載入模型工具…",
-  "Cannot load model tools": "無法載入模型工具"
+  "Cannot load model tools": "無法載入模型工具",
+  "Shielded": "已屏蔽",
+  "Free / Cookie": "免費 / Cookie",
+  "Custom / Other": "自訂 / 其他"
 }

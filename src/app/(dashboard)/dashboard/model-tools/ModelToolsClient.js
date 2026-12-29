@@ -22,6 +22,14 @@ import { resolveSortValue, sortCandidateReasons, sortModelIdsBySortValue, sortMo
 // 拖拽排序数组移动工具（探测顺序与缓存刷新回调中使用）。
 // 复用统一模型身份解析：展示用 leaf name，避免各处手工 split。
 import { isModelDisabled, splitModelId } from "@/lib/optimizer/modelIdentity";
+// 供应商分类常量：与供应商管理页复用同一套接入方式分组口径。
+import {
+  APIKEY_PROVIDERS,
+  FREE_PROVIDERS,
+  FREE_TIER_PROVIDERS,
+  OAUTH_PROVIDERS,
+  WEB_COOKIE_PROVIDERS,
+} from "@/shared/constants/providers";
 // 供应商别名归一化。
 import { canonicalProviderId } from "@/lib/optimizer/providerAliases";
 // 组合类型判断复用公共口径。
@@ -493,19 +501,29 @@ export default function ModelToolsClient() {
     [settings?.providerOrder],
   );
 
-  // 屏蔽供应商可选项。
+  // 屏蔽供应商可选项：排除嵌套组合名与不可路由残留，并按接入方式归类。
   const shieldProviderOptions = useMemo(() => {
+    const comboNameSet = new Set(combos.map((combo) => String(combo?.name || "").trim().toLowerCase()).filter(Boolean));
+    const classifyProvider = (key) => {
+      if (key in OAUTH_PROVIDERS) return "oauth";
+      if (key in APIKEY_PROVIDERS) return "apikey";
+      if (key in FREE_PROVIDERS || key in FREE_TIER_PROVIDERS || key in WEB_COOKIE_PROVIDERS) return "free";
+      return "custom";
+    };
     const map = new Map();
     for (const item of configuredProviders) {
       const key = canonicalProviderId(String(item.provider));
-      if (key) map.set(key, { provider: key, name: item.name || providerDisplayName(key) });
+      if (!key || key === "combo" || comboNameSet.has(key)) continue;
+      map.set(key, { provider: key, name: item.name || providerDisplayName(key), category: classifyProvider(key) });
     }
     for (const model of modelOptions) {
+      if (model?.notRoutable) continue;
       const key = canonicalProviderId(String(model.provider || ""));
-      if (key && !map.has(key)) map.set(key, { provider: key, name: providerDisplayName(key) });
+      if (!key || key === "combo" || comboNameSet.has(key) || map.has(key)) continue;
+      map.set(key, { provider: key, name: providerDisplayName(key), category: classifyProvider(key) });
     }
     return [...map.values()].sort((left, right) => left.name.localeCompare(right.name));
-  }, [configuredProviders, modelOptions]);
+  }, [combos, configuredProviders, modelOptions]);
 
   // 切换屏蔽状态，进入草稿。
   const toggleShieldedProvider = (provider) => {

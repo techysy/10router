@@ -391,5 +391,8 @@
   "Edit": "编辑",
   "No models found matching the current filters.": "没有匹配的模型，可调整搜索条件。",
   "Loading model tools…": "正在加载模型工具…",
-  "Cannot load model tools": "无法加载模型工具"
+  "Cannot load model tools": "无法加载模型工具",
+  "Shielded": "已屏蔽",
+  "Free / Cookie": "免费 / Cookie",
+  "Custom / Other": "自定义 / 其他"
 }

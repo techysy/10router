@@ -390,5 +390,8 @@
   "Edit": "編集",
   "No models found matching the current filters.": "現在のフィルターに一致するモデルがありません。",
   "Loading model tools…": "モデルツールを読み込み中…",
-  "Cannot load model tools": "モデルツールを読み込めません"
+  "Cannot load model tools": "モデルツールを読み込めません",
+  "Shielded": "ブロック済み",
+  "Free / Cookie": "無料 / Cookie",
+  "Custom / Other": "カスタム / その他"
 }
