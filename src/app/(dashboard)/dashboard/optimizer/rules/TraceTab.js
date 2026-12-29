@@ -29,7 +29,7 @@ export default function TraceTab({ recentTraces, loadingTraces, loadRecentTraces
         {traceQueryOpen ? (
           <div className="rounded-xl border border-border-subtle p-3">
             <div className="flex flex-wrap items-center gap-2">
-              <input className={`${inputClassName} w-72`} placeholder="traceId" value={traceIdInput} onChange={(event) => setTraceIdInput(event.target.value)} />
+              <input className={`${inputClassName} w-full sm:w-72`} placeholder="traceId" value={traceIdInput} onChange={(event) => setTraceIdInput(event.target.value)} />
               <Button size="sm" variant="primary" loading={loadingTrace} onClick={loadTrace}>{translate("Search")}</Button>
             </div>
             <p className="mt-2 text-[11px] leading-5 text-text-muted">

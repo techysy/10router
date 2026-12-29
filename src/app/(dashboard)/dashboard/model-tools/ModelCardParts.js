@@ -1,11 +1,30 @@
 "use client";
 
 // 模型卡片上的水印/角标/状态胶囊/评分徽标等纯展示组件。
+import * as i18nRuntime from "@/i18n/runtime";
 import { translate, translateTemplate } from "./modelToolsI18n";
 // 选中卡片、状态胶囊、评分档位等共享常量与计算。
 import { CORNER_BLUE, MODEL_PRICE_META, MODEL_ROLE_META, SELECTED_CARD_STYLE, SELECTED_CARD_CLASS, STATUS_PILL_CLASS, priceTagMeta, roleTagMeta, scoreTierMeta } from "./modelToolsUtils";
-// 中文短标签常量：卡片上只显示两字，详细文案保留在 title。
-import { ROLE_SHORT_ZH, PRICE_SHORT_ZH } from "@/lib/optimizer/modelTags.js";
+// 中英文短标签常量：卡片上显示紧凑短词，详细文案保留在 title。
+import { ROLE_SHORT_ZH, ROLE_SHORT_EN, PRICE_SHORT_ZH, PRICE_SHORT_EN } from "@/lib/optimizer/modelTags.js";
+
+// 安全读取当前语言：兼容未 mock getCurrentLocale 的测试桩（默认中文保持既有断言一致）。
+function isEnglishLocale() {
+  const locale = typeof i18nRuntime.getCurrentLocale === "function" ? i18nRuntime.getCurrentLocale() : "zh-CN";
+  return String(locale || "").toLowerCase().startsWith("en");
+}
+
+// 按当前语言返回紧凑角色标签。
+export function shortRoleLabel(key) {
+  const map = isEnglishLocale() ? ROLE_SHORT_EN : ROLE_SHORT_ZH;
+  return map[key] || ROLE_SHORT_ZH[key] || key;
+}
+
+// 按当前语言返回紧凑价格标签。
+export function shortPriceLabel(key) {
+  const map = isEnglishLocale() ? PRICE_SHORT_EN : PRICE_SHORT_ZH;
+  return map[key] || PRICE_SHORT_ZH[key] || key;
+}
 
 // 可达性卡片：右上角背景水印大勾，低透明度、位于文字下层。
 export function SelectionWatermark({ selected }) {
@@ -90,10 +109,8 @@ export function ProbeStatus({ healthy, latency, statusTitle, assessment, meta, s
       </span>
     );
   }
-  // 失败与告警使用不同色调（统一语义 tint，兼容暗色与狂野派贴纸）。
-  const tone = severity === "error"
-    ? "border-rose-500/30 bg-rose-500/10 text-rose-700 dark:text-rose-400"
-    : "border-amber-500/30 bg-amber-500/10 text-amber-700 dark:text-amber-400";
+  // 失败与告警使用语义状态色，自动适配暗色/玻璃/狂野派主题。
+  const tone = severity === "error" ? "ui-tone-danger" : "ui-tone-warning";
   // 渲染带原因的探针状态胶囊。
   return (
     <span data-probe-status title={statusTitle} className={`${STATUS_PILL_CLASS} ${tone}`}>
@@ -175,10 +192,11 @@ export function ScoreLegend() {
 
 // 繁忙度图例：和评分档位并列展示。
 export function BusyLegend() {
-  // 图例条目。
+  // 图例条目（与卡片左侧三色竖线一一对应）。
   const entries = [
     { tone: "red", label: translate("Frequently busy or cooling down") },
     { tone: "amber", label: translate("Moderately busy") },
+    { tone: "green", label: translate("Idle") },
   ];
   // 渲染繁忙度图例。
   return (
@@ -186,7 +204,7 @@ export function BusyLegend() {
       <span className="font-medium text-text-main">{translate("Busyness")}</span>
       {entries.map((entry) => (
         <span key={entry.label} className="inline-flex items-center gap-1.5">
-          <span className={`inline-block h-3 w-1 rounded-full ${entry.tone === "red" ? "bg-rose-400" : "bg-amber-400"}`} />
+          <span className={`inline-block h-3 w-1 rounded-full ${BUSY_LINE_COLOR[entry.tone] || BUSY_LINE_COLOR.green}`} />
           <span>{entry.label}</span>
         </span>
       ))}
@@ -231,10 +249,11 @@ export function ModelTagPills({ role, price, onEdit, leaf, readonly = false }) {
   const editable = !readonly && Boolean(onEdit);
   // 渲染标签胶囊。
   const renderPill = (meta) => {
-    // title 供悬浮显示完整语义。
-    const title = `${translate("Recommendation tag")}: ${translate(meta.label)}`;
-    // 该胶囊属于角色标签还是价格标签，用于输出可测试的语义属性。
+    // 该胶囊属于角色标签还是价格标签，用于输出正确语义文案与测试属性。
     const isRolePill = MODEL_ROLE_META.some((item) => item.key === meta.key);
+    // title 供悬浮显示完整语义。
+    const title = `${translate(isRolePill ? "Recommendation tag" : "Price tag")}: ${translate(meta.label)}`;
+    const shortText = isRolePill ? shortRoleLabel(meta.key) : shortPriceLabel(meta.key);
     // 只读模式渲染 span。
     if (!editable) {
       return (
@@ -245,7 +264,7 @@ export function ModelTagPills({ role, price, onEdit, leaf, readonly = false }) {
           data-probe-tag-price={!isRolePill ? meta.key : undefined}
           className={`inline-flex shrink-0 items-center rounded border px-1.5 py-0.5 text-[10px] font-medium ${meta.className}`}
         >
-          {ROLE_SHORT_ZH[meta.key] || PRICE_SHORT_ZH[meta.key] || meta.key}
+          {shortText}
         </span>
       );
     }
@@ -267,7 +286,7 @@ export function ModelTagPills({ role, price, onEdit, leaf, readonly = false }) {
           onEdit?.();
         }}
       >
-        {ROLE_SHORT_ZH[meta.key] || PRICE_SHORT_ZH[meta.key] || meta.key}
+        {shortText}
       </button>
     );
   };
@@ -291,7 +310,7 @@ export function TagLegend() {
         <span className="font-medium text-text-main">{translate("Recommendation tags")}</span>
         {MODEL_ROLE_META.map((item) => (
           <span key={item.key} className="inline-flex items-center gap-1.5" title={`${translate("Recommendation tag")}: ${translate(item.label)}`}>
-            <span className={`inline-flex items-center rounded border px-1.5 py-0.5 text-[10px] font-medium ${item.className}`}>{ROLE_SHORT_ZH[item.key] || item.key}</span>
+            <span className={`inline-flex items-center rounded border px-1.5 py-0.5 text-[10px] font-medium ${item.className}`}>{shortRoleLabel(item.key)}</span>
             <span className="text-text-muted">{translate(item.label)}</span>
           </span>
         ))}
@@ -301,7 +320,7 @@ export function TagLegend() {
         <span className="font-medium text-text-main">{translate("Price tags")}</span>
         {MODEL_PRICE_META.map((item) => (
           <span key={item.key} className="inline-flex items-center gap-1.5" title={`${translate("Price tag")}: ${translate(item.label)}`}>
-            <span className={`inline-flex items-center rounded border px-1.5 py-0.5 text-[10px] font-medium ${item.className}`}>{PRICE_SHORT_ZH[item.key] || item.key}</span>
+            <span className={`inline-flex items-center rounded border px-1.5 py-0.5 text-[10px] font-medium ${item.className}`}>{shortPriceLabel(item.key)}</span>
             <span className="text-text-muted">{translate(item.label)}</span>
           </span>
         ))}

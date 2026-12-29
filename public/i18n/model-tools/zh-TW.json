@@ -388,5 +388,7 @@
   "{count} providers share this model": "{count} 個供應商共享此模型",
   "No tags yet": "尚無標籤",
   "Edit": "編輯",
-  "No models found matching the current filters.": "沒有符合目前篩選條件的模型。"
+  "No models found matching the current filters.": "沒有符合目前篩選條件的模型。",
+  "Loading model tools…": "正在載入模型工具…",
+  "Cannot load model tools": "無法載入模型工具"
 }

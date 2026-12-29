@@ -12,14 +12,14 @@ export default function RecordsTab({ recordFilters, setRecordFilters, loadingRec
           <section className="theme-card space-y-3 rounded-[var(--radius-card)] border border-border-subtle bg-surface p-4 shadow-[var(--shadow-card)] sm:p-5">
         {/* 过滤条件 */}
         <div className="flex flex-wrap items-center gap-2">
-          <select className={inputClassName} value={recordFilters.source} onChange={(event) => setRecordFilters((prev) => ({ ...prev, source: event.target.value }))}>
+          <select className={`${inputClassName} w-auto`} value={recordFilters.source} onChange={(event) => setRecordFilters((prev) => ({ ...prev, source: event.target.value }))}>
             <option value="">{translate("All sources")}</option>
             <option value="realtime">{translate("Realtime")}</option>
             <option value="history">{translate("History")}</option>
           </select>
-          <input className={inputClassName} placeholder={translate("Filter by result")} value={recordFilters.result} onChange={(event) => setRecordFilters((prev) => ({ ...prev, result: event.target.value }))} />
-          <input className={`${inputClassName} w-64`} placeholder={translate("Filter by signature")} value={recordFilters.signature} onChange={(event) => setRecordFilters((prev) => ({ ...prev, signature: event.target.value }))} />
-          <input className={inputClassName} placeholder={translate("Filter by jobId")} value={recordFilters.jobId} onChange={(event) => setRecordFilters((prev) => ({ ...prev, jobId: event.target.value }))} />
+          <input className={`${inputClassName} w-auto min-w-[9rem]`} placeholder={translate("Filter by result")} value={recordFilters.result} onChange={(event) => setRecordFilters((prev) => ({ ...prev, result: event.target.value }))} />
+          <input className={`${inputClassName} w-full sm:w-64`} placeholder={translate("Filter by signature")} value={recordFilters.signature} onChange={(event) => setRecordFilters((prev) => ({ ...prev, signature: event.target.value }))} />
+          <input className={`${inputClassName} w-auto min-w-[9rem]`} placeholder={translate("Filter by jobId")} value={recordFilters.jobId} onChange={(event) => setRecordFilters((prev) => ({ ...prev, jobId: event.target.value }))} />
           <Button size="sm" variant="outline" loading={loadingRecords} onClick={() => loadAnalysisRecords(0)}>{translate("Refresh")}</Button>
           {/* 复制当前筛选后可见的分析记录，便于整段粘贴排查 */}
           <Button
@@ -38,7 +38,7 @@ export default function RecordsTab({ recordFilters, setRecordFilters, loadingRec
           <Button
             size="sm"
             variant="outline"
-            className="border-red-500/30 text-red-600 hover:bg-red-500/10 dark:text-red-400"
+            className="ui-btn-retry-danger"
             icon="delete"
             disabled={loadingRecords || recordsTotal === 0}
             onClick={() => setClearConfirmOpen(true)}
@@ -91,7 +91,7 @@ export default function RecordsTab({ recordFilters, setRecordFilters, loadingRec
                 <th className={TH_CLASS}>{translate("Target")}</th>
                 <th className={TH_CLASS}>{translate("Hit model")}</th>
                 <th className={TH_CLASS}>{translate("Total tokens")}</th>
-                <th className={TH_CLASS}>{translate("Attempt details")}</th>
+                <th className={`${TH_CLASS} theme-sticky-surface sticky right-0 z-20 border-l border-border-subtle/60 bg-surface`}>{translate("Attempt details")}</th>
               </tr>
             </thead>
             <tbody>
@@ -125,7 +125,7 @@ export default function RecordsTab({ recordFilters, setRecordFilters, loadingRec
                     <td className={`${TD_CLASS} font-mono text-[11px]`}>{record.aiTarget || "-"}</td>
                     <td className={`${TD_CLASS} font-mono text-[11px]`}>{record.aiModel || "-"}</td>
                     <td className={TD_CLASS}>{(Number(record.promptTokens) || 0) + (Number(record.completionTokens) || 0) || "-"}</td>
-                    <td className={TD_CLASS}>
+                    <td className={`${TD_CLASS} theme-sticky-surface sticky right-0 border-l border-border-subtle/60 bg-surface`}>
                       <div className="flex items-center gap-1.5">
                         <span>{record.attempts?.length ?? 0}</span>
                         <Button size="xs" variant="outline" onClick={() => openRecordDetail(record)}>{translate("View details")}</Button>

@@ -32,6 +32,7 @@ export default function ComboGenerationLogsPanel({ runs, busynessByModel = null,
       title={translate("Combo Generation Logs")}
       icon="auto_awesome"
       description={translate("Generate combo decision logs for tier filtering, shielded providers, exclusions and final members.")}
+      summary={`${filtered.length} / ${runs.length}`}
       action={runs.length ? <Button size="sm" variant="outline" icon="delete_sweep" onClick={onClear}>{translate("Clear logs")}</Button> : null}
     >
       <div className="mb-3 flex flex-wrap items-center gap-2 text-[11px]">
@@ -70,7 +71,7 @@ export default function ComboGenerationLogsPanel({ runs, busynessByModel = null,
                     <button type="button" className="text-brand-500 hover:underline" onClick={() => onOpen(open ? "" : run.id)}>
                       {open ? translate("Hide details") : translate("Run details")}
                     </button>
-                    <button type="button" className="text-text-muted transition-colors hover:text-red-600 dark:hover:text-red-400" onClick={() => onDelete(run.id)}>{translate("Delete log")}</button>
+                    <button type="button" className="text-text-muted transition-colors hover:text-danger" onClick={() => onDelete(run.id)}>{translate("Delete log")}</button>
                   </div>
                 </div>
                 <div className="mt-1 flex flex-wrap items-center gap-3 text-[10px] text-text-muted">
@@ -118,7 +119,7 @@ export default function ComboGenerationLogsPanel({ runs, busynessByModel = null,
                         {translate("Excluded models")}: {stats.excluded.map((item) => `${item.model} (${item.reason})`).join(", ")}
                       </div>
                     ) : null}
-                    {run.error ? <div className="text-red-600 dark:text-red-400">{run.error}</div> : null}
+                    {run.error ? <div className="ui-text-danger">{run.error}</div> : null}
                   </div>
                 ) : null}
               </li>

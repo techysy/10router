@@ -938,5 +938,7 @@
   "Expires at": "到期时间",
   "Combo rotation": "组合轮换",
   "Yes": "是",
-  "No": "否"
+  "No": "否",
+  "Run a manual history-log analysis: filter errors, deduplicate, match existing rules, and only send unmatched signatures to templates and AI. The output is written directly to the rule engine.": "手动发起历史日志分析：筛选错误、去重、匹配现有规则，仅将未命中的签名交给模板与 AI。分析结果直接写入规则引擎。",
+  "Synced with the Smart Routing master switch in the header. Controls real-time error rule parsing and temporary AI actions; history logs are analyzed only when you start a job manually above.": "与页头智能路由总开关同步。控制实时错误规则解析和临时 AI 动作；历史日志仅在上方手动发起任务时分析。"
 }

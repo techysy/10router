@@ -2,6 +2,7 @@
 
 // 模型工具独立模块：供应商与可达性、适配器默认模型、按分数生成组合和日志。
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import Link from "next/link";
 // 运行时国际化：语言切换后触发重渲染。
 import { onLocaleChange } from "@/i18n/runtime";
 // 统一按钮与弹窗组件。
@@ -457,19 +458,25 @@ export default function ModelToolsClient() {
       if (!Number.isFinite(num)) return;
       currentOverrides[modelId] = Math.round(num);
     }
-    // 提交 PATCH。
-    fetch("/api/model-tools", {
+    // 提交 PATCH（必须包在 autoOptimizer 中，与 /api/model-tools 契约一致）。
+    request("/api/model-tools", {
       method: "PATCH",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ modelSortValues: currentOverrides }),
-    }).catch(() => void 0);
+      body: JSON.stringify({ autoOptimizer: { modelSortValues: currentOverrides } }),
+    })
+      .then((payload) => {
+        const nextValues = payload?.settings?.modelSortValues || currentOverrides;
+        setSettings((current) => (current ? { ...current, modelSortValues: nextValues } : current));
+        setSavedSettings((current) => (current ? { ...current, modelSortValues: nextValues } : current));
+        notify("success", translate("Sort value saved"));
+      })
+      .catch((error) => notify("error", error.message, translate("Save failed")));
     // 清除草稿中已提交项。
     setModelSortDraft((current) => {
       const next = { ...current };
       delete next[modelId];
       return next;
     });
-  }, [settings?.modelSortValues]);
+  }, [notify, request, settings?.modelSortValues]);
   // GroupedModelGrid 组间排序函数：按 providerOrder 小→大，未配置字典序兜底。
   const sortGroupsByProviderOrder = useCallback(
     ([left], [right]) => {
@@ -1500,7 +1507,7 @@ export default function ModelToolsClient() {
     return (
       <div className="flex min-h-48 items-center justify-center gap-2 text-sm text-text-muted">
         <span className="material-symbols-outlined animate-spin text-[18px]">progress_activity</span>
-        {translate("Loading optimizer status…")}
+        {translate("Loading model tools…")}
       </div>
     );
   }
@@ -1508,9 +1515,9 @@ export default function ModelToolsClient() {
   // 加载失败占位。
   if (!settings) {
     return (
-      <div className="theme-card mx-auto max-w-lg rounded-[var(--radius-card)] border border-red-500/30 bg-red-500/5 p-6 text-center shadow-[var(--shadow-card)]">
-        <span className="material-symbols-outlined text-[32px] text-red-600 dark:text-red-400">error</span>
-        <h1 className="mt-2 text-base font-semibold text-text-main">{translate("Cannot load optimizer settings")}</h1>
+      <div className="ui-alert-danger theme-card mx-auto max-w-lg rounded-[var(--radius-card)] border p-6 text-center shadow-[var(--shadow-card)]">
+        <span className="ui-text-danger material-symbols-outlined text-[32px]">error</span>
+        <h1 className="mt-2 text-base font-semibold text-text-main">{translate("Cannot load model tools")}</h1>
         <p className="mt-1 text-xs leading-5 text-text-muted">{loadError || translate("Check the service log or the database connection and retry.")}</p>
         <Button size="sm" className="mt-4" onClick={retryLoad}>{translate("Reload")}</Button>
       </div>
@@ -1518,7 +1525,7 @@ export default function ModelToolsClient() {
   }
 
   return (
-    <div className={`flex min-w-0 flex-col gap-5 px-1 sm:px-0 ${dirty ? "pb-28 sm:pb-24" : ""}`}>
+    <div className={`flex min-w-0 flex-col gap-5 px-1 sm:px-0 ${dirty ? "pb-36 sm:pb-24" : ""}`}>
       {/* 页头 */}
       <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
         <div>
@@ -1528,28 +1535,34 @@ export default function ModelToolsClient() {
           </p>
         </div>
         <div className="flex flex-wrap items-center gap-2">
-          <span className={`inline-flex items-center gap-1.5 text-[11px] font-medium ${dirty ? "text-amber-700 dark:text-amber-400" : "text-text-muted"}`}>
+          <span className={`inline-flex items-center gap-1.5 text-[11px] font-medium ${dirty ? "ui-text-warning" : "text-text-muted"}`}>
             <span className={`size-1.5 rounded-full ${dirty ? "bg-warning" : "bg-success"}`} />
             {dirty ? translate("Unsaved changes") : translate("Settings saved")}
           </span>
-          <a href="/dashboard/optimizer" className="inline-flex items-center gap-1 text-[11px] text-brand-500 hover:underline">
+          <Link href="/dashboard/optimizer" className="inline-flex items-center gap-1 text-[11px] text-brand-500 hover:underline">
             <span className="material-symbols-outlined text-[16px]">arrow_back</span>
             {translate("Back to Smart Routing")}
-          </a>
+          </Link>
         </div>
       </div>
 
       <SegmentedTabs tabs={TABS.map((tab) => ({ ...tab, label: translate(tab.label) }))} value={view.tab} onChange={(tab) => setActiveView(tab)} ariaLabel={translate("Model Tools")} />
 
       {loadError ? (
-        <div className="flex flex-col gap-2 rounded-xl border border-amber-500/30 bg-amber-500/10 px-3 py-2 text-xs text-amber-800 sm:flex-row sm:items-center sm:justify-between dark:text-amber-300">
+        <div className="ui-alert-warning flex flex-col gap-2 rounded-xl border px-3 py-2 text-xs sm:flex-row sm:items-center sm:justify-between">
           <span>{translate("Status refresh failed:")}{" "}{loadError}{translate(". The page still shows the last successfully loaded data.")}</span>
           <button type="button" className="shrink-0 font-medium hover:underline" onClick={retryLoad}>{translate("Retry now")}</button>
         </div>
       ) : null}
 
       {SUB_TABS[view.tab] ? (
-        <SegmentedTabs tabs={SUB_TABS[view.tab].map((tab) => ({ ...tab, label: translate(tab.label) }))} value={view.sub} onChange={(sub) => setActiveView(view.tab, sub)} ariaLabel={translate("Model Tools")} />
+        <SegmentedTabs
+          size="sm"
+          tabs={SUB_TABS[view.tab].map((tab) => ({ ...tab, label: translate(tab.label) }))}
+          value={view.sub}
+          onChange={(sub) => setActiveView(view.tab, sub)}
+          ariaLabel={translate(view.tab === "adapters" ? "Adapter Default Models" : "Logs")}
+        />
       ) : null}
 
       {/* 页签 ①：供应商与可达性（探针与屏蔽供应商合并为单页） */}
@@ -1776,16 +1789,16 @@ export default function ModelToolsClient() {
                 />
               </label>
             ))}
-            {scoreEditor.error ? <p className="break-words text-red-600 dark:text-red-400">{scoreEditor.error}</p> : null}
+            {scoreEditor.error ? <p className="ui-text-danger break-words">{scoreEditor.error}</p> : null}
           </div>
         ) : null}
       </Modal>
 
       {/* 未保存提示栏 */}
       {dirty ? (
-        <div className="theme-card theme-modal fixed inset-x-4 bottom-4 z-40 mx-auto flex max-w-xl items-center justify-between gap-3 rounded-[var(--radius-card)] border border-border bg-surface/95 px-3.5 py-2.5 shadow-[var(--shadow-elev)] backdrop-blur-md lg:left-auto lg:right-8 lg:mx-0 lg:w-[520px]">
+        <div className="theme-card theme-modal fixed inset-x-4 bottom-4 z-[35] mx-auto flex max-w-xl flex-col gap-2 rounded-[var(--radius-card)] border border-border bg-surface/95 px-3.5 py-2.5 shadow-[var(--shadow-elev)] backdrop-blur-md sm:flex-row sm:items-center sm:justify-between sm:gap-3 lg:left-auto lg:right-8 lg:mx-0 lg:w-[520px]">
           <div className="flex min-w-0 items-center gap-2.5 text-xs">
-            <span className="flex size-7 shrink-0 items-center justify-center rounded-full bg-amber-500/15 text-amber-700 dark:text-amber-400">
+            <span className="ui-icon-warning flex size-7 shrink-0 items-center justify-center rounded-full">
               <span className="material-symbols-outlined text-[17px]">edit_note</span>
             </span>
             <div className="min-w-0">
@@ -1793,7 +1806,7 @@ export default function ModelToolsClient() {
               <div className="truncate text-[11px] text-text-muted">{translate("Changes take effect immediately after saving; unsaved content does not affect request routing.")}</div>
             </div>
           </div>
-          <div className="flex shrink-0 items-center gap-2">
+          <div className="flex shrink-0 items-center justify-end gap-2">
             <Button size="sm" variant="ghost" onClick={discardChanges} disabled={busy === "save"}>{translate("Revert")}</Button>
             <Button size="sm" icon="save" loading={busy === "save"} onClick={saveSettings}>{translate("Save changes")}</Button>
           </div>

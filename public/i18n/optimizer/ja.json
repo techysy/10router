@@ -936,5 +936,7 @@
   "Expires at": "有効期限",
   "Combo rotation": "コンボローテーション",
   "Yes": "はい",
-  "No": "いいえ"
+  "No": "いいえ",
+  "Run a manual history-log analysis: filter errors, deduplicate, match existing rules, and only send unmatched signatures to templates and AI. The output is written directly to the rule engine.": "履歴ログ分析を手動実行します：エラーを抽出し重複除去して既存ルールと照合し、未一致のシグネチャのみをテンプレートと AI に送ります。結果はルールエンジンに直接書き込まれます。",
+  "Synced with the Smart Routing master switch in the header. Controls real-time error rule parsing and temporary AI actions; history logs are analyzed only when you start a job manually above.": "ヘッダーのスマートルーティングマスタースイッチと同期しています。リアルタイムエラー解析と一時的な AI アクションを制御し、履歴ログは上記から手動実行した時のみ分析します。"
 }

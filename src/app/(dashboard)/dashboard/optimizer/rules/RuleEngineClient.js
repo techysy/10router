@@ -6,6 +6,7 @@ import Button from "@/shared/components/Button";
 import Badge from "@/shared/components/Badge";
 import SegmentedTabs from "@/shared/components/SegmentedTabs";
 import Modal, { ConfirmModal } from "@/shared/components/Modal";
+import { useNotificationStore } from "@/store/notificationStore";
 import { useCopyToClipboard } from "@/shared/hooks/useCopyToClipboard";
 import { onLocaleChange } from "@/i18n/runtime";
 import { createTranslator } from "@/i18n/createTranslator";
@@ -44,10 +45,19 @@ export default function RuleEngineClient({ initialTraceId = "" } = {}) {
   const [archiveTarget, setArchiveTarget] = useState(null);
   // 归档请求进行中。
   const [archiveBusy, setArchiveBusy] = useState(false);
-  // 操作提示信息。
+  // 操作提示信息（仅保留加载失败时的页内重试条；常规操作反馈走全局通知）。
   const [message, setMessage] = useState("");
+  const addNotification = useNotificationStore((state) => state.addNotification);
+  const notify = useCallback((type, text) => {
+    if (!text) return;
+    addNotification({ type, message: text });
+    if (type === "error") setMessage(text);
+    else setMessage("");
+  }, [addNotification]);
   // 审计数据（规则命中/误伤汇总、待审队列、未知签名）。
   const [auditData, setAuditData] = useState(null);
+  // 审计数据加载失败原因（区别于空状态）。
+  const [auditError, setAuditError] = useState("");
   // 审计数据加载状态。
   const [loadingAudit, setLoadingAudit] = useState(false);
   // 正在处理的待审规则 id。
@@ -160,12 +170,22 @@ export default function RuleEngineClient({ initialTraceId = "" } = {}) {
       .then((response) => response.json())
       .then((data) => {
         // 写入审计数据。
-        if (data.ok) setAuditData(data);
-        else setMessage(data.error || translate("Failed to load audit data"));
+        if (data.ok) {
+          setAuditData(data);
+          setAuditError("");
+        } else {
+          const err = data.error || translate("Failed to load audit data");
+          setAuditError(err);
+          notify("error", err);
+        }
       })
-      .catch(() => setMessage(translate("Failed to load audit data")))
+      .catch(() => {
+        const err = translate("Failed to load audit data");
+        setAuditError(err);
+        notify("error", err);
+      })
       .finally(() => setLoadingAudit(false));
-  }, []);
+  }, [notify]);
 
   // 切换到审计页签时加载数据。
   useEffect(() => {
@@ -239,14 +259,14 @@ export default function RuleEngineClient({ initialTraceId = "" } = {}) {
       .then((response) => response.json().then((data) => ({ ok: response.ok, data })))
       .then(({ ok, data }) => {
         if (ok && data.ok) {
-          setMessage(translateTemplate("Deleted {count} analysis records", { count: data.deleted ?? 0 }));
+          notify("success", translateTemplate("Deleted {count} analysis records", { count: data.deleted ?? 0 }));
           setClearConfirmOpen(false);
           loadAnalysisRecords(0);
         } else {
-          setMessage(data.error || translate("Failed to clear analysis records"));
+          notify("error", data.error || translate("Failed to clear analysis records"));
         }
       })
-      .catch(() => setMessage(translate("Failed to clear analysis records")))
+      .catch(() => notify("error", translate("Failed to clear analysis records")))
       .finally(() => setClearingRecords(false));
   };
 
@@ -276,14 +296,14 @@ export default function RuleEngineClient({ initialTraceId = "" } = {}) {
       .then(({ ok, data }) => {
         // 成功提示并刷新审计与规则列表。
         if (ok && data.ok) {
-          setMessage(translate(status === "active" ? "Rule approved" : "Rule rejected"));
+          notify("success", translate(status === "active" ? "Rule approved" : "Rule rejected"));
           loadAudit();
           loadRules();
         } else {
-          setMessage(data.error || translate("Review action failed"));
+          notify("error", data.error || translate("Review action failed"));
         }
       })
-      .catch(() => setMessage(translate("Review action failed")))
+      .catch(() => notify("error", translate("Review action failed")))
       .finally(() => setReviewBusyId(null));
   };
 
@@ -332,16 +352,16 @@ export default function RuleEngineClient({ initialTraceId = "" } = {}) {
       .then((response) => response.json().then((data) => ({ ok: response.ok, data })))
       .then(({ ok, data }) => {
         if (ok && data.ok) {
-          setMessage(translate("Rule archived"));
+          notify("success", translate("Rule archived"));
           setArchiveTarget(null);
           closeRuleDetail();
           loadRules();
           loadAudit();
         } else {
-          setMessage(data.error || translate("Failed to archive rule"));
+          notify("error", data.error || translate("Failed to archive rule"));
         }
       })
-      .catch(() => setMessage(translate("Failed to archive rule")))
+      .catch(() => notify("error", translate("Failed to archive rule")))
       .finally(() => setArchiveBusy(false));
   };
 
@@ -358,14 +378,14 @@ export default function RuleEngineClient({ initialTraceId = "" } = {}) {
       .then((response) => response.json().then((data) => ({ ok: response.ok, data })))
       .then(({ ok, data }) => {
         if (ok && data.ok) {
-          setMessage(translate(rule.enabled === false ? "Enabled" : "Disabled"));
+          notify("success", translate(rule.enabled === false ? "Enabled" : "Disabled"));
           loadRules();
           loadAudit();
         } else {
-          setMessage(data.message || data.error || translate("Failed to save rule"));
+          notify("error", data.message || data.error || translate("Failed to save rule"));
         }
       })
-      .catch(() => setMessage(translate("Failed to save rule")))
+      .catch(() => notify("error", translate("Failed to save rule")))
       .finally(() => setToggleBusyId(null));
   };
 
@@ -403,16 +423,16 @@ export default function RuleEngineClient({ initialTraceId = "" } = {}) {
       .then((response) => response.json().then((data) => ({ ok: response.ok, data })))
       .then(({ ok, data }) => {
         if (ok && data.ok) {
-          setMessage(translate("Saved"));
+          notify("success", translate("Saved"));
           setEditTarget(null);
           setEditConfirmOpen(false);
           loadRules();
           loadAudit();
         } else {
-          setMessage(data.message || data.error || translate("Failed to save rule"));
+          notify("error", data.message || data.error || translate("Failed to save rule"));
         }
       })
-      .catch(() => setMessage(translate("Failed to save rule")))
+      .catch(() => notify("error", translate("Failed to save rule")))
       .finally(() => setSavingEdit(false));
   };
 
@@ -425,15 +445,15 @@ export default function RuleEngineClient({ initialTraceId = "" } = {}) {
       .then((response) => response.json().then((data) => ({ ok: response.ok, data })))
       .then(({ ok, data }) => {
         if (ok && data.ok) {
-          setMessage(translate("Rule deleted"));
+          notify("success", translate("Rule deleted"));
           setDeleteTarget(null);
           loadRules();
           loadAudit();
         } else {
-          setMessage(data.message || data.error || translate("Failed to delete rule"));
+          notify("error", data.message || data.error || translate("Failed to delete rule"));
         }
       })
-      .catch(() => setMessage(translate("Failed to delete rule")))
+      .catch(() => notify("error", translate("Failed to delete rule")))
       .finally(() => setDeleting(false));
   };
 
@@ -446,16 +466,16 @@ export default function RuleEngineClient({ initialTraceId = "" } = {}) {
       .then((response) => response.json().then((data) => ({ ok: response.ok, data })))
       .then(({ ok, data }) => {
         if (ok && data.ok) {
-          setMessage(translate("Saved"));
+          notify("success", translate("Saved"));
           setRestoreTarget(null);
           setEditTarget(null);
           loadRules();
           loadAudit();
         } else {
-          setMessage(data.error || translate("Failed to restore defaults"));
+          notify("error", data.error || translate("Failed to restore defaults"));
         }
       })
-      .catch(() => setMessage(translate("Failed to restore defaults")))
+      .catch(() => notify("error", translate("Failed to restore defaults")))
       .finally(() => setRestoring(false));
   };
 
@@ -471,15 +491,15 @@ export default function RuleEngineClient({ initialTraceId = "" } = {}) {
       .then((response) => response.json().then((data) => ({ ok: response.ok, data })))
       .then(({ ok, data }) => {
         if (ok && data.ok) {
-          setMessage(translateTemplate("Deleted {count} rules", { count: data.deleted ?? 0 }));
+          notify("success", translateTemplate("Deleted {count} rules", { count: data.deleted ?? 0 }));
           setClearRulesOpen(false);
           loadRules();
           loadAudit();
         } else {
-          setMessage(data.message || data.error || translate("Failed to clear learned rules"));
+          notify("error", data.message || data.error || translate("Failed to clear learned rules"));
         }
       })
-      .catch(() => setMessage(translate("Failed to clear learned rules")))
+      .catch(() => notify("error", translate("Failed to clear learned rules")))
       .finally(() => setClearingRules(false));
   };
 
@@ -631,11 +651,17 @@ export default function RuleEngineClient({ initialTraceId = "" } = {}) {
   // 渲染页面主体。
   return (
     <div className="space-y-4">
-      {/* 操作提示条 */}
-      {message ? <div className="rounded-lg border border-border-subtle bg-surface-2/60 px-3 py-2 text-xs text-text-muted">{message}</div> : null}
+      {/* 错误提示条（语义危险色 + 可关闭） */}
+      {message ? (
+        <div className="ui-alert-danger flex items-center justify-between gap-2 rounded-lg border px-3 py-2 text-xs">
+          <span>{message}</span>
+          <button type="button" className="shrink-0 font-medium hover:underline" onClick={() => setMessage("")}>{translate("Close")}</button>
+        </div>
+      ) : null}
 
-      {/* 子页签：复用共享 SegmentedTabs，保证多主题下视觉一致 */}
+      {/* 子页签：使用轻量 sm 尺寸，避免与主导航形成双层等重胶囊条 */}
       <SegmentedTabs
+        size="sm"
         tabs={TABS.map((item) => ({ ...item, label: translate(item.label) }))}
         value={tab}
         onChange={setTab}
@@ -667,6 +693,7 @@ export default function RuleEngineClient({ initialTraceId = "" } = {}) {
   {tab === "audit" ? (
     <AuditTab
       auditData={auditData}
+      auditError={auditError}
       loadingAudit={loadingAudit}
       loadAudit={loadAudit}
       reviewBusyId={reviewBusyId}
@@ -730,13 +757,13 @@ export default function RuleEngineClient({ initialTraceId = "" } = {}) {
         footer={(
           <div className="flex w-full items-center justify-between gap-2">
             {ruleDetail?.rule && ruleDetail.rule.status !== "archived" ? (
-              <Button size="sm" variant="outline" className="border-red-500/30 text-red-600 hover:bg-red-500/10 dark:text-red-400" onClick={() => setArchiveTarget(ruleDetail.rule.ruleId)}>{translate("Archive")}</Button>
+              <Button size="sm" variant="outline" className="ui-btn-retry-danger" onClick={() => setArchiveTarget(ruleDetail.rule.ruleId)}>{translate("Archive")}</Button>
             ) : <span />}
             <Button size="sm" variant="ghost" onClick={closeRuleDetail}>{translate("Close")}</Button>
           </div>
         )}
       >
-        <div className="max-h-[85vh] space-y-4 overflow-y-auto custom-scrollbar">
+        <div className="space-y-4">
           {detailLoading ? <div className="text-xs text-text-muted">{translate("Loading…")}</div> : ruleDetail?.rule ? (() => {
             const rule = ruleDetail.rule;
             // 生命周期只读展示。

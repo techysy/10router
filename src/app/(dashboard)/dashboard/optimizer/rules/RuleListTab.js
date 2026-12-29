@@ -15,7 +15,7 @@ export default function RuleListTab({ statusFilter, setStatusFilter, loadRules, 
           <Panel>
         <div className="flex flex-wrap items-center gap-2">
           <span className="text-xs text-text-muted">{translate("Status filter")}</span>
-          <select className={inputClassName} value={statusFilter} onChange={(event) => setStatusFilter(event.target.value)}>
+          <select className={`${inputClassName} w-auto`} value={statusFilter} onChange={(event) => setStatusFilter(event.target.value)}>
             {STATUS_FILTERS.map((item) => (
               <option key={item.value || "all"} value={item.value}>{translate(item.label)}</option>
             ))}
@@ -25,7 +25,7 @@ export default function RuleListTab({ statusFilter, setStatusFilter, loadRules, 
           <Button
             size="sm"
             variant="outline"
-            className="ml-auto border-red-500/30 text-red-600 hover:bg-red-500/10 dark:text-red-400"
+            className="ui-btn-retry-danger sm:ml-auto"
             icon="delete_sweep"
             disabled={loadingRules || clearingRules}
             onClick={() => setClearRulesOpen(true)}
@@ -56,7 +56,7 @@ export default function RuleListTab({ statusFilter, setStatusFilter, loadRules, 
                 <th className={TH_CLASS}>{translate("TTL remaining")}</th>
                 <th className={TH_CLASS}>{translate("Last hit")}</th>
                 <th className={TH_CLASS}>{translate("Created")}</th>
-                <th className={TH_CLASS}>{translate("Actions")}</th>
+                <th className={`${TH_CLASS} theme-sticky-surface sticky right-0 z-20 border-l border-border-subtle/60 bg-surface`}>{translate("Actions")}</th>
               </tr>
             </thead>
             <tbody>
@@ -81,14 +81,14 @@ export default function RuleListTab({ statusFilter, setStatusFilter, loadRules, 
                   <td className={`${TD_CLASS} tabular-nums`}>{formatRemaining(rule)}</td>
                   <td className={TD_CLASS}>{formatTime(rule.lastHitAt)}</td>
                   <td className={TD_CLASS}>{formatTime(rule.createdAt)}</td>
-                  <td className={TD_CLASS}>
+                  <td className={`${TD_CLASS} theme-sticky-surface sticky right-0 border-l border-border-subtle/60 bg-surface`}>
                     <div className="flex flex-wrap items-center gap-1">
                       <Button size="xs" variant="ghost" onClick={() => openRuleDetail(rule.ruleId)}>{translate("Rule details")}</Button>
                       <Button size="xs" variant="outline" loading={toggleBusyId === rule.ruleId} onClick={() => toggleRule(rule)}>
                         {translate(rule.enabled === false ? "Enable" : "Disable")}
                       </Button>
                       <Button size="xs" variant="outline" onClick={() => openEditRule(rule)}>{translate("Edit")}</Button>
-                      <Button size="xs" variant="outline" className="border-red-500/30 text-red-600 hover:bg-red-500/10 dark:text-red-400" onClick={() => setDeleteTarget(rule)}>{translate("Delete")}</Button>
+                      <Button size="xs" variant="outline" className="ui-btn-retry-danger" onClick={() => setDeleteTarget(rule)}>{translate("Delete")}</Button>
                     </div>
                   </td>
                 </tr>

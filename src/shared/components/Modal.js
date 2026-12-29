@@ -58,6 +58,9 @@ export default function Modal({
 
       {/* Modal content */}
       <div
+        role="dialog"
+        aria-modal="true"
+        aria-label={typeof title === "string" ? title : undefined}
         className={cn(
           "relative w-full bg-surface",
           "theme-card theme-modal",

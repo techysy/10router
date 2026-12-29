@@ -352,9 +352,9 @@ function StatCard({ label, value, hint, tone = "neutral" }) {
   // 状态值只改变颜色，不改变布局。
   const valueTones = {
     neutral: "text-text-main",
-    green: "text-green-700 dark:text-green-400",
-    amber: "text-amber-700 dark:text-amber-400",
-    red: "text-red-700 dark:text-red-400",
+    green: "ui-text-success",
+    amber: "ui-text-warning",
+    red: "ui-text-danger",
   };
   return (
     <div className="rounded-xl border border-border-subtle bg-surface-2/40 px-3 py-2.5">
@@ -557,18 +557,24 @@ export default function OptimizerClient() {
     return () => { cancelled = true; clearInterval(timer); };
   }, []);
 
-  // 手动解除一个或全部供应商的冷却，解除后自动刷新列表。
+  // 手动解除一个或全部供应商的冷却，解除后自动刷新列表并给出明确反馈。
   const clearCooldown = useCallback((providerId) => {
     // 参数为 "all" 或具体供应商 ID。
     const target = providerId || "all";
-    return fetch(`/api/optimizer/rate-limits?provider=${encodeURIComponent(target)}`, { method: "DELETE" })
-      .then((res) => res.ok ? res.json() : null)
+    if (busy === `cooldown:${target}`) return Promise.resolve(null);
+    setBusy(`cooldown:${target}`);
+    return request(`/api/optimizer/rate-limits?provider=${encodeURIComponent(target)}`, { method: "DELETE" })
       .then((json) => {
         if (json?.rateLimits) setRateLimits(json.rateLimits);
+        notify("success", translate("Saved"));
         return json;
       })
-      .catch(() => null);
-  }, []);
+      .catch((error) => {
+        notify("error", error.message, translate("Save failed"));
+        return null;
+      })
+      .finally(() => setBusy(""));
+  }, [busy, notify, request]);
 
   // 是否存在未保存的设置变更（组合轮换策略也计入）。
   const dirty = useMemo(
@@ -605,10 +611,25 @@ export default function OptimizerClient() {
       .finally(() => setBusy(""));
   };
 
-  // 智能路由总开关：一键切换并立即保存，不等底部“保存设置”。
+  // 智能路由总开关：仅提交 enabled 字段并立即保存，避免误提交其他未保存草稿。
   const toggleMasterEnabled = (value) => {
-    // 复用保存流程，把 enabled 作为补丁强制写入；只改开关时等同于一次即时保存。
-    saveSettings({ enabled: value });
+    if (busy === "save" || !settings) return;
+    const previousEnabled = settings.enabled;
+    setSettings((current) => ({ ...current, enabled: value }));
+    setBusy("save");
+    request("/api/optimizer", { method: "PATCH", body: JSON.stringify({ autoOptimizer: { enabled: value } }) })
+      .then((payload) => {
+        const persistedEnabled = payload?.settings?.enabled ?? value;
+        setSavedSettings((current) => (current ? { ...current, enabled: persistedEnabled } : payload.settings));
+        setSettings((current) => (current ? { ...current, enabled: persistedEnabled } : payload.settings));
+        notify("success", translate("Optimizer settings saved and applied"), translate("Saved"));
+        return load({ silent: true });
+      })
+      .catch((error) => {
+        setSettings((current) => (current ? { ...current, enabled: previousEnabled } : current));
+        notify("error", error.message, translate("Save failed"));
+      })
+      .finally(() => setBusy(""));
   };
 
   // 放弃当前草稿并还原到最近一次保存的设置。
@@ -766,7 +787,18 @@ export default function OptimizerClient() {
     };
   }, [historyJob?.status]);
 
-  // 旧入口兼容：?tab=labs 重定向到模型工具；?tab=engine 由独立的规则页跳转而来。
+  // 切换页签并同步 URL，刷新页面仍保留当前页签。
+  const changeTab = useCallback((nextTab) => {
+    setActiveTab(nextTab);
+    if (typeof window === "undefined") return;
+    const params = new URLSearchParams(window.location.search);
+    params.set("tab", nextTab);
+    if (nextTab !== "engine") params.delete("trace");
+    const query = params.toString();
+    window.history.replaceState(null, "", `${window.location.pathname}${query ? `?${query}` : ""}`);
+  }, []);
+
+  // 旧入口兼容与 URL 页签恢复：?tab=labs 重定向到模型工具；其他合法页签直接切换。
   useEffect(() => {
     if (typeof window === "undefined") return;
     const params = new URLSearchParams(window.location.search);
@@ -778,13 +810,13 @@ export default function OptimizerClient() {
       window.location.replace(next);
       return;
     }
-    if (tab === "engine") {
+    if (TABS.some((item) => item.value === tab)) {
       // 请求追踪跳转可同时携带 traceId。
-      const traceId = params.get("trace");
+      const traceId = tab === "engine" ? params.get("trace") : "";
       // 放到下一帧切换，避免在 effect 内同步 setState 触发级联渲染。
       const timer = window.setTimeout(() => {
         if (traceId) setEngineTraceId(traceId);
-        setActiveTab("engine");
+        setActiveTab(tab);
       }, 0);
       return () => window.clearTimeout(timer);
     }
@@ -803,8 +835,8 @@ export default function OptimizerClient() {
   // 设置加载失败时提供明确原因和重试入口。
   if (!settings) {
     return (
-      <div className="theme-card mx-auto max-w-lg rounded-[var(--radius-card)] border border-red-500/30 bg-red-500/5 p-6 text-center shadow-[var(--shadow-card)]">
-        <span className="material-symbols-outlined text-[32px] text-red-600 dark:text-red-400">error</span>
+      <div className="ui-alert-danger theme-card mx-auto max-w-lg rounded-[var(--radius-card)] border p-6 text-center shadow-[var(--shadow-card)]">
+        <span className="ui-text-danger material-symbols-outlined text-[32px]">error</span>
         <h1 className="mt-2 text-base font-semibold text-text-main">{translate("Cannot load optimizer settings")}</h1>
         <p className="mt-1 text-xs leading-5 text-text-muted">{loadError || translate("Check the service log or the database connection and retry.")}</p>
         <Button size="sm" className="mt-4" onClick={retryLoad}>{translate("Reload")}</Button>
@@ -818,7 +850,7 @@ export default function OptimizerClient() {
   const enabledRuleCount = rules.filter((rule) => rule.enabled !== false).length;
 
   return (
-    <div className={`flex min-w-0 flex-col gap-5 px-1 sm:px-0 ${dirty ? "pb-28 sm:pb-24" : ""}`}>
+    <div className={`flex min-w-0 flex-col gap-5 px-1 sm:px-0 ${dirty ? "pb-36 sm:pb-24" : ""}`}>
       <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
         <div>
           <h1 className="text-xl font-semibold tracking-tight text-text-main">{translate("Smart Routing")}</h1>
@@ -832,22 +864,22 @@ export default function OptimizerClient() {
             <Toggle checked={settings.enabled === true} disabled={busy === "save"} onChange={toggleMasterEnabled} />
             <div className="leading-tight">
               <div className="text-xs font-medium text-text-main">{translate("Smart Routing master switch")}</div>
-              <div className={`text-[11px] font-medium ${settings.enabled ? "text-green-700 dark:text-green-400" : "text-text-muted"}`}>
+              <div className={`text-[11px] font-medium ${settings.enabled ? "ui-text-success" : "text-text-muted"}`}>
                 {settings.enabled ? translate("On") : translate("Off")}
               </div>
             </div>
           </div>
-          <span className={`inline-flex items-center gap-1.5 text-[11px] font-medium ${dirty ? "text-amber-700 dark:text-amber-400" : "text-text-muted"}`}>
+          <span className={`inline-flex items-center gap-1.5 text-[11px] font-medium ${dirty ? "ui-text-warning" : "text-text-muted"}`}>
             <span className={`size-1.5 rounded-full ${dirty ? "bg-warning" : "bg-success"}`} />
             {dirty ? translate("Unsaved changes") : translate("Settings saved")}
           </span>
         </div>
       </div>
 
-      <SegmentedTabs tabs={TABS.map((tab) => ({ ...tab, label: translate(tab.label) }))} value={activeTab} onChange={setActiveTab} ariaLabel={translate("Optimizer settings sections")} />
+      <SegmentedTabs tabs={TABS.map((tab) => ({ ...tab, label: translate(tab.label) }))} value={activeTab} onChange={changeTab} ariaLabel={translate("Optimizer settings sections")} />
 
       {loadError ? (
-        <div className="flex flex-col gap-2 rounded-xl border border-amber-500/30 bg-amber-500/10 px-3 py-2 text-xs text-amber-800 sm:flex-row sm:items-center sm:justify-between dark:text-amber-300">
+        <div className="ui-alert-warning flex flex-col gap-2 rounded-xl border px-3 py-2 text-xs sm:flex-row sm:items-center sm:justify-between">
           <span>{translate("Status refresh failed:")}{" "}{loadError}{translate(". The page still shows the last successfully loaded data.")}</span>
           <button type="button" className="shrink-0 font-medium hover:underline" onClick={retryLoad}>{translate("Retry now")}</button>
         </div>
@@ -906,7 +938,7 @@ export default function OptimizerClient() {
               ) : null}
             </div>
             {rotation?.comboStrategy === "round-robin" || rotation?.comboStrategy === "session-round-robin" ? (
-              <p className="mt-2 rounded-md border-l-2 border-amber-500 bg-amber-500/10 px-2.5 py-1.5 text-[11px] leading-5 text-amber-800 dark:text-amber-300">{translate("Experimental feature — may be unstable. Use with caution.")}</p>
+              <p className="ui-note-warning mt-2 rounded-md px-2.5 py-1.5 text-[11px] leading-5">{translate("Experimental feature — may be unstable. Use with caution.")}</p>
             ) : null}
             <div className="mt-3 rounded-xl border border-border-subtle p-2">
               <Toggle
@@ -917,13 +949,13 @@ export default function OptimizerClient() {
               />
             </div>
             {rotation?.comboStrategy === "fallback" ? (
-              <p className="mt-2 rounded-md border-l-2 border-amber-500 bg-amber-500/10 px-2.5 py-1.5 text-[11px] leading-5 text-amber-800 dark:text-amber-300">{translate("Fallback only does not use idle window or sticky request limit; it keeps calling the first available member until it fails.")}</p>
+              <p className="ui-note-warning mt-2 rounded-md px-2.5 py-1.5 text-[11px] leading-5">{translate("Fallback only does not use idle window or sticky request limit; it keeps calling the first available member until it fails.")}</p>
             ) : null}
             {rotation?.comboStrategy === "session-round-robin" ? (
-              <p className="mt-2 rounded-md border-l-2 border-amber-500 bg-amber-500/10 px-2.5 py-1.5 text-[11px] leading-5 text-amber-800 dark:text-amber-300">{translate("Session sticky already combines stickiness and rotation: a conversation stays on one member (prompt-cache hits) and rotates after 30 minutes of idle. It is a single option, not a choice between two exclusive switches.")}</p>
+              <p className="ui-note-warning mt-2 rounded-md px-2.5 py-1.5 text-[11px] leading-5">{translate("Session sticky already combines stickiness and rotation: a conversation stays on one member (prompt-cache hits) and rotates after 30 minutes of idle. It is a single option, not a choice between two exclusive switches.")}</p>
             ) : null}
             {rotation?.comboStrategy === "round-robin" ? (
-              <p className="mt-2 rounded-md border-l-2 border-amber-500 bg-amber-500/10 px-2.5 py-1.5 text-[11px] leading-5 text-amber-800 dark:text-amber-300">{translate("Round-robin keeps one member during the idle window and switches to the next member afterwards; the sticky request limit can force a switch earlier for more even load.")}</p>
+              <p className="ui-note-warning mt-2 rounded-md px-2.5 py-1.5 text-[11px] leading-5">{translate("Round-robin keeps one member during the idle window and switches to the next member afterwards; the sticky request limit can force a switch earlier for more even load.")}</p>
             ) : null}
           </CollapsibleCard>
 
@@ -932,13 +964,13 @@ export default function OptimizerClient() {
             translate={translate}
             title={translate("History Analysis")}
             icon="auto_awesome"
-            description={translate("Run a manual history-log analysis: filter errors, deduplicate, match existing rules, and only send unmatched signatures to templates and AI. The output is written to the rule engine's rules; it never creates or edits the legacy provider policies below.")}
+            description={translate("Run a manual history-log analysis: filter errors, deduplicate, match existing rules, and only send unmatched signatures to templates and AI. The output is written directly to the rule engine.")}
             action={(
               <Badge size="compact" tone={historyJob?.status === "running" ? "amber" : historyJob?.status === "completed" ? "green" : historyJob?.status === "failed" ? "red" : "neutral"} dot={historyJob?.status === "running"} pulse={historyJob?.status === "running"}>
                 {historyJob ? translate(historyJob.status === "running" ? "Running" : historyJob.status === "completed" ? "Completed" : historyJob.status === "failed" ? "Failed" : "Pending") : translate("Manual only")}
               </Badge>
             )}
-            summary={`${translate("Manual only")} · ${historyJob ? translate(historyJob.status === "running" ? "Running" : historyJob.status === "completed" ? "Completed" : historyJob.status === "failed" ? "Failed" : "Pending") : "3d"}`}
+            summary={`${translate("Manual only")} · ${historyJob ? translate(historyJob.status === "running" ? "Running" : historyJob.status === "completed" ? "Completed" : historyJob.status === "failed" ? "Failed" : "Pending") : historyRange}`}
           >
             <div className="space-y-4">
               <Field label={translate("Analyze Range")}>
@@ -1050,7 +1082,7 @@ export default function OptimizerClient() {
             translate={translate}
             title={translate("AI Analysis and Automation")}
             icon="auto_graph"
-            description={translate("The AI master switch controls real-time error rule parsing and temporary AI actions. Automatic log analysis has been removed; history logs are analyzed only when you start a job manually on the rule engine page.")}
+            description={translate("Synced with the Smart Routing master switch in the header. Controls real-time error rule parsing and temporary AI actions; history logs are analyzed only when you start a job manually above.")}
             action={<Badge size="compact" tone={settings.enabled ? "brand" : "neutral"}>{settings.enabled ? translate("AI rules on") : translate("AI rules off")}</Badge>}
             summary={`${settings.enabled ? translate("AI rules on") : translate("AI rules off")} · ${translate("Manual history analysis only")}`}
           >
@@ -1058,7 +1090,8 @@ export default function OptimizerClient() {
               <div className={`rounded-xl border p-3 transition-colors ${settings.enabled ? "border-brand-500/30 bg-brand-500/5" : "border-border bg-surface-2/30"}`}>
                 <Toggle
                   checked={settings.enabled}
-                  onChange={(value) => updateSetting("enabled", value)}
+                  disabled={busy === "save"}
+                  onChange={toggleMasterEnabled}
                   label={translate("Enable AI analysis and automatic actions")}
                   description={translate("When on, a real-time error that matches no template or rule may be sent to AI and its result written back immediately. When off, only local templates and rules run.")}
                 />
@@ -1074,6 +1107,7 @@ export default function OptimizerClient() {
                       combos={combos}
                       onChange={updateAnalysisModel}
                       translate={translate}
+                      translateTemplate={translateTemplate}
                     />
                   </Field>
                 </div>
@@ -1105,7 +1139,7 @@ export default function OptimizerClient() {
                     </div>
                   </div>
                   {!settings.enabled ? (
-                    <button type="button" className="text-[11px] text-brand-500 hover:underline" onClick={() => setActiveTab("engine")}>
+                    <button type="button" className="text-[11px] text-brand-500 hover:underline" onClick={() => changeTab("engine")}>
                       {translate("AI is off — you can still configure manual request policies →")}
                     </button>
                   ) : null}
@@ -1118,8 +1152,8 @@ export default function OptimizerClient() {
               </div>
 
               <div className="space-y-1 text-[11px] leading-5 text-text-muted">
-                <div>{translate("Policy cache:")}{runtime.lastError ? <span className="text-red-600 dark:text-red-400">{runtime.lastError}</span> : translate("Healthy")}</div>
-                <div className="text-amber-700 dark:text-amber-400">{translate("Multi-instance deployments do not guarantee cross-process exclusion; run automatic writes only on a single-instance gateway.")}</div>
+                <div>{translate("Policy cache:")}{runtime.lastError ? <span className="ui-text-danger">{runtime.lastError}</span> : translate("Healthy")}</div>
+                <div className="ui-text-warning">{translate("Multi-instance deployments do not guarantee cross-process exclusion; run automatic writes only on a single-instance gateway.")}</div>
               </div>
             </div>
           </CollapsibleCard>
@@ -1213,8 +1247,8 @@ export default function OptimizerClient() {
               ) : null}
             </div>
             {/* 空白名单只关闭规则/AI 动作，冷却过滤仍然全开：避免“清空授权”被误解为连冷却一起停用。 */}
-            {settings.applyToCombos !== false && !settings.comboNames.length ? <p className="mt-2 rounded-lg border border-amber-500/25 bg-amber-500/10 px-2.5 py-1.5 text-[11px] leading-5 text-amber-800 dark:text-amber-300">{translate("Nothing is authorized: rules and AI actions are off for every combo, but the live rate-limit cooldown filter still applies to all combos. To stop it, turn off the combo candidate master switch or the real-time cooldown switch.")}</p> : null}
-            {settings.applyToCombos === false ? <p className="mt-2 rounded-lg border border-amber-500/25 bg-amber-500/10 px-2.5 py-1.5 text-[11px] leading-5 text-amber-800 dark:text-amber-300">{translate("The combo candidate master switch is off, so the allowlist cannot be edited; turn it back on to keep using the current allowlist.")}</p> : null}
+            {settings.applyToCombos !== false && !settings.comboNames.length ? <p className="ui-alert-warning mt-2 rounded-lg border px-2.5 py-1.5 text-[11px] leading-5">{translate("Nothing is authorized: rules and AI actions are off for every combo, but the live rate-limit cooldown filter still applies to all combos. To stop it, turn off the combo candidate master switch or the real-time cooldown switch.")}</p> : null}
+            {settings.applyToCombos === false ? <p className="ui-alert-warning mt-2 rounded-lg border px-2.5 py-1.5 text-[11px] leading-5">{translate("The combo candidate master switch is off, so the allowlist cannot be edited; turn it back on to keep using the current allowlist.")}</p> : null}
           </CollapsibleCard>
 
           <CollapsibleCard
@@ -1295,7 +1329,7 @@ export default function OptimizerClient() {
                 <div className="mb-2 flex items-center justify-between">
                   <div className="text-xs font-medium text-text-muted">{translate("Active cooldowns")}</div>
                   {rateLimits.some((entry) => entry?.active) ? (
-                    <Button size="sm" variant="ghost" onClick={() => clearCooldown("all")}>{translate("Clear all")}</Button>
+                    <Button size="sm" variant="ghost" loading={busy === "cooldown:all"} onClick={() => clearCooldown("all")}>{translate("Clear all")}</Button>
                   ) : null}
                 </div>
                 {rateLimits.some((entry) => entry?.active) ? (
@@ -1306,14 +1340,15 @@ export default function OptimizerClient() {
                           <span className="size-1.5 shrink-0 rounded-full bg-warning" />
                           <span className="truncate text-xs text-text-main">{providerDisplayName(entry.provider)}</span>
                           {entry.consecutive > 1 ? (
-                            <span className="shrink-0 rounded bg-amber-500/15 px-1 py-0.5 text-[9px] font-medium tabular-nums text-amber-700 dark:text-amber-400">×{entry.consecutive}</span>
+                            <span className="ui-tone-warning shrink-0 rounded border px-1 py-0.5 text-[9px] font-medium tabular-nums">×{entry.consecutive}</span>
                           ) : null}
                         </div>
                         <div className="flex shrink-0 items-center gap-2">
-                          <span className="font-mono text-[11px] tabular-nums text-amber-700 dark:text-amber-400">{entry.remainingSeconds}s</span>
+                          <span className="ui-text-warning font-mono text-[11px] tabular-nums">{entry.remainingSeconds}s</span>
                           <button
                             type="button"
-                            className="rounded px-1.5 py-0.5 text-[10px] text-text-muted hover:bg-surface-3 hover:text-text-main"
+                            className="rounded px-1.5 py-0.5 text-[10px] text-text-muted hover:bg-surface-3 hover:text-text-main disabled:opacity-50"
+                            disabled={busy === `cooldown:${entry.provider}` || busy === "cooldown:all"}
                             onClick={() => clearCooldown(entry.provider)}
                             title={translate("Clear this cooldown")}
                           >
@@ -1328,7 +1363,7 @@ export default function OptimizerClient() {
                 )}
                 {rateLimits.some((entry) => !entry?.active) ? (
                   <details className="mt-2 text-[11px] text-text-muted">
-                    <summary className="cursor-pointer select-none">{translate("{count} recent cooldown(s) already expired").replace("{count}", String(rateLimits.filter((entry) => !entry?.active).length))}</summary>
+                    <summary className="cursor-pointer select-none">{translateTemplate("{count} recent cooldown(s) already expired", { count: rateLimits.filter((entry) => !entry?.active).length })}</summary>
                     <ul className="mt-1 space-y-0.5 pl-3">
                       {rateLimits.filter((entry) => !entry?.active).map((entry) => (
                         <li key={entry.provider} className="flex items-center gap-1.5">
@@ -1356,9 +1391,9 @@ export default function OptimizerClient() {
       ) : null}
 
       {dirty ? (
-        <div className="theme-card theme-modal fixed inset-x-4 bottom-4 z-40 mx-auto flex max-w-xl items-center justify-between gap-3 rounded-[var(--radius-card)] border border-border bg-surface/95 px-3.5 py-2.5 shadow-[var(--shadow-elev)] backdrop-blur-md lg:left-auto lg:right-8 lg:mx-0 lg:w-[520px]">
+        <div className="theme-card theme-modal fixed inset-x-4 bottom-4 z-[35] mx-auto flex max-w-xl flex-col gap-2 rounded-[var(--radius-card)] border border-border bg-surface/95 px-3.5 py-2.5 shadow-[var(--shadow-elev)] backdrop-blur-md sm:flex-row sm:items-center sm:justify-between sm:gap-3 lg:left-auto lg:right-8 lg:mx-0 lg:w-[520px]">
           <div className="flex min-w-0 items-center gap-2.5 text-xs">
-            <span className="flex size-7 shrink-0 items-center justify-center rounded-full bg-amber-500/15 text-amber-700 dark:text-amber-400">
+            <span className="ui-icon-warning flex size-7 shrink-0 items-center justify-center rounded-full">
               <span className="material-symbols-outlined text-[17px]">edit_note</span>
             </span>
             <div className="min-w-0">
@@ -1366,7 +1401,7 @@ export default function OptimizerClient() {
               <div className="truncate text-[11px] text-text-muted">{translate("Changes take effect immediately after saving; unsaved content does not affect request routing.")}</div>
             </div>
           </div>
-          <div className="flex shrink-0 items-center gap-2">
+          <div className="flex shrink-0 items-center justify-end gap-2">
             <Button size="sm" variant="ghost" onClick={discardChanges} disabled={busy === "save"}>{translate("Revert")}</Button>
             <Button size="sm" icon="save" loading={busy === "save"} onClick={() => saveSettings()}>{translate("Save Settings")}</Button>
           </div>

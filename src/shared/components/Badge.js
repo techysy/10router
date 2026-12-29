@@ -55,6 +55,16 @@ const toneDotColors = {
   default: "bg-text-subtle",
 };
 
+// variant 对应的 dot 圆点背景色（与语义主题令牌对齐）。
+const variantDotColors = {
+  success: "bg-success",
+  warning: "bg-warning",
+  error: "bg-danger",
+  info: "bg-info",
+  primary: "bg-primary",
+  default: "bg-text-subtle",
+};
+
 export default function Badge({
   children,
   variant = "default",
@@ -70,8 +80,8 @@ export default function Badge({
 }) {
   // 如果传入了 tone，优先用 tone 映射到 variant。
   const effectiveVariant = tone && toneToVariant[tone] ? toneToVariant[tone] : variant;
-  // tone 对应的 dot 颜色（variant 的 dot 颜色保持原样）。
-  const dotToneColor = tone && toneDotColors[tone] ? toneDotColors[tone] : null;
+  // tone 对应的 dot 颜色（优先 tone，其次按有效 variant 查表）。
+  const dotToneColor = (tone && toneDotColors[tone]) || variantDotColors[effectiveVariant] || variantDotColors.default;
   return (
     <span
       className={cn(
@@ -87,14 +97,7 @@ export default function Badge({
           className={cn(
             "size-1.5 rounded-full",
             pulse && "animate-pulse",
-            dotToneColor || (
-              effectiveVariant === "success" && "bg-success",
-              effectiveVariant === "warning" && "bg-warning",
-              effectiveVariant === "error" && "bg-danger",
-              effectiveVariant === "info" && "bg-info",
-              effectiveVariant === "primary" && "bg-primary",
-              effectiveVariant === "default" && "bg-text-subtle"
-            )
+            dotToneColor
           )}
         />
       )}

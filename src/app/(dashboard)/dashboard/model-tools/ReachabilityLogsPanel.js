@@ -43,6 +43,7 @@ export default function ReachabilityLogsPanel({ runs, busynessByModel = null, st
       title={translate("Reachability Logs")}
       icon="fact_check"
       description={translate("Capability probe runs with per-model results, status and latency.")}
+      summary={`${filtered.length} / ${runs.length}`}
       action={runs.length ? <Button size="sm" variant="outline" icon="delete_sweep" onClick={onClear}>{translate("Clear logs")}</Button> : null}
     >
       <div className="mb-3 flex flex-wrap items-center gap-2 text-[11px]">
@@ -76,7 +77,7 @@ export default function ReachabilityLogsPanel({ runs, busynessByModel = null, st
                   <Badge size="compact" tone={status.tone} dot>{translate(status.label)}</Badge>
                   <span className="font-medium text-text-main">{translate(trigger)}</span>
                   <span className="tabular-nums text-text-muted">{task.done}/{task.total}</span>
-                  {task.failed ? <span className="text-red-600 dark:text-red-400">{translate("Failed")} {task.failed}</span> : null}
+                  {task.failed ? <span className="ui-text-danger">{translate("Failed")} {task.failed}</span> : null}
                   <span className="tabular-nums text-text-muted">{formatTime(run.startedAt)}</span>
                   <span className="text-text-muted">{translate("Duration")} {formatDurationBetween(run.startedAt, run.finishedAt)}</span>
                   <div className="ml-auto flex items-center gap-2">
@@ -88,7 +89,7 @@ export default function ReachabilityLogsPanel({ runs, busynessByModel = null, st
                     {isResumableRun(run) ? (
                       <button type="button" className="text-brand-500 hover:underline disabled:opacity-40" disabled={Boolean(busy)} onClick={() => onResume(run)}>{translate("Continue unfinished models")}</button>
                     ) : null}
-                    <button type="button" className="text-text-muted transition-colors hover:text-red-600 dark:hover:text-red-400" onClick={() => onDelete(run.id)}>{translate("Delete log")}</button>
+                    <button type="button" className="text-text-muted transition-colors hover:text-danger" onClick={() => onDelete(run.id)}>{translate("Delete log")}</button>
                   </div>
                 </div>
                 <div className="mt-1 flex flex-wrap items-center gap-3 text-[10px] text-text-muted">
@@ -103,7 +104,7 @@ export default function ReachabilityLogsPanel({ runs, busynessByModel = null, st
                   >
                     {translate("Copy run ID")}
                   </button>
-                  {run.stats?.stoppedReason ? <span className="text-amber-700 dark:text-amber-400">{run.stats.stoppedReason}</span> : null}
+                  {run.stats?.stoppedReason ? <span className="ui-text-warning">{run.stats.stoppedReason}</span> : null}
                 </div>
                 {open ? (
                   <div className="mt-2 space-y-1">
@@ -123,7 +124,7 @@ export default function ReachabilityLogsPanel({ runs, busynessByModel = null, st
                           <span className="text-[10px] text-text-muted">{assessment.capability}</span>
                           <span className={`text-[10px] font-medium ${meta.tone}`}>{meta.emoji} {meta.label}</span>
                           <span className="tabular-nums text-[10px] text-text-muted">{assessment.latencyMs ?? "—"} ms</span>
-                          {assessment.errorCategory ? <span className="text-[10px] text-red-600 dark:text-red-400">{assessment.errorCategory}</span> : null}
+                          {assessment.errorCategory ? <span className="ui-text-danger text-[10px]">{assessment.errorCategory}</span> : null}
                         </div>
                       );
                     }) : null}

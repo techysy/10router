@@ -96,15 +96,15 @@ export function probeStatusMeta(status) {
   // 归一化状态值。
   const value = String(status || "unknown").toLowerCase();
   // 可达。
-  if (value === "pass") return { emoji: "●", tone: "text-green-700 dark:text-green-400", label: translate("Reachable"), severity: null };
+  if (value === "pass") return { emoji: "●", tone: "ui-text-success", label: translate("Reachable"), severity: null };
   // 明确失败。
-  if (value === "fail" || value === "failed") return { emoji: "✕", tone: "text-red-600 dark:text-red-400", label: translate("Unavailable"), severity: "error" };
+  if (value === "fail" || value === "failed") return { emoji: "✕", tone: "ui-text-danger", label: translate("Unavailable"), severity: "error" };
   // 限流。
-  if (value === "rate_limited") return { emoji: "⚠", tone: "text-amber-700 dark:text-amber-400", label: translate("Rate limited"), severity: "warn" };
+  if (value === "rate_limited") return { emoji: "⚠", tone: "ui-text-warning", label: translate("Rate limited"), severity: "warn" };
   // 超时。
-  if (value === "timeout") return { emoji: "⏱", tone: "text-amber-700 dark:text-amber-400", label: translate("Timeout"), severity: "warn" };
+  if (value === "timeout") return { emoji: "⏱", tone: "ui-text-warning", label: translate("Timeout"), severity: "warn" };
   // 其它错误。
-  if (value === "error" || value === "unsupported") return { emoji: "✕", tone: "text-red-600 dark:text-red-400", label: translate("Error"), severity: "error" };
+  if (value === "error" || value === "unsupported") return { emoji: "✕", tone: "ui-text-danger", label: translate("Error"), severity: "error" };
   // 尚未探测。
   if (value === "unknown") return { emoji: "○", tone: "text-text-muted", label: translate("Not probed yet"), severity: null };
   // 未知状态。

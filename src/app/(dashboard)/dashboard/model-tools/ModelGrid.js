@@ -172,7 +172,7 @@ function GroupedModelGridPlain({ items, emptyText, renderItem, columns = "sm:gri
         // 渲染组头与模型网格。
         return (
           <div key={provider} data-provider-group={provider}>
-            <div className="mb-2 flex items-center gap-2 border-b-2 border-border pb-1.5 text-xs text-text-muted">
+            <div className="mb-2 flex flex-wrap items-center gap-x-2 gap-y-1.5 border-b-2 border-border pb-1.5 text-xs text-text-muted">
               <GroupHeaderInner provider={provider} list={list} collapsed={collapsed} toggleGroup={toggleGroup} renderGroupHeader={renderGroupHeader} renderGroupActions={renderGroupActions} renderGroupSelect={renderGroupSelect} selectRight={selectRight} />
             </div>
             {collapsed ? null : (
@@ -195,7 +195,7 @@ function SortableGroupRow({ provider, list, index, collapsed, toggleGroup, rende
   const style = { transform: CSS.Transform.toString(transform), transition, opacity: isDragging ? 0.6 : undefined };
   // 渲染可拖拽组头。
   return (
-    <div style={style} className="mb-2 flex items-center gap-2 border-b-2 border-border pb-1.5 text-xs text-text-muted">
+    <div style={style} className="mb-2 flex flex-wrap items-center gap-x-2 gap-y-1.5 border-b-2 border-border pb-1.5 text-xs text-text-muted">
       <span
         ref={setActivatorNodeRef}
         {...attributes}

@@ -10,8 +10,9 @@ import { inputClassName } from "@/shared/components/formStyles";
 import { translate, translateTemplate } from "./modelToolsI18n";
 // 完整标签枚举与元数据（含短标签）。
 import { MODEL_PRICE_META, MODEL_ROLE_META, priceTagMeta, roleTagMeta } from "./modelToolsUtils";
-// 按 key 取短标签。
-import { PRICE_SHORT_ZH, ROLE_SHORT_ZH, normalizeModelTagKey, resolveModelTag } from "@/lib/optimizer/modelTags.js";
+// 按语言取短标签。
+import { shortPriceLabel, shortRoleLabel } from "./ModelCardParts";
+import { normalizeModelTagKey, resolveModelTag } from "@/lib/optimizer/modelTags.js";
 
 // 模型标签独立面板。
 export default function ModelTagsPanel({
@@ -112,6 +113,7 @@ export default function ModelTagsPanel({
       title={translate("Model Tags")}
       icon="sell"
       description={translate("Tag models by name (not per provider). Tags are shared across providers that expose the same model.")}
+      summary={`${grouped.length} ${translate("unique models")}`}
       action={<span className="text-[11px] text-text-muted">{grouped.length} {translate("unique models")}</span>}
     >
       {/* 统计徽章：每个徽章带 title 悬浮完整语义 */}
@@ -123,7 +125,7 @@ export default function ModelTagsPanel({
             title={`${translate("Recommendation tag")}: ${translate(item.label)}`}
             className={`inline-flex items-center gap-1 rounded border px-1.5 py-0.5 text-[10px] font-medium ${item.className}`}
           >
-            {ROLE_SHORT_ZH[item.key] || item.key}
+            {shortRoleLabel(item.key)}
             <span className="tabular-nums opacity-80">({roleStats[item.key] || 0})</span>
           </span>
         ))}
@@ -134,7 +136,7 @@ export default function ModelTagsPanel({
             title={`${translate("Price tag")}: ${translate(item.label)}`}
             className={`inline-flex items-center gap-1 rounded border px-1.5 py-0.5 text-[10px] font-medium ${item.className}`}
           >
-            {PRICE_SHORT_ZH[item.key] || item.key}
+            {shortPriceLabel(item.key)}
             <span className="tabular-nums opacity-80">({priceStats[item.key] || 0})</span>
           </span>
         ))}
@@ -184,12 +186,12 @@ export default function ModelTagsPanel({
                 <span className="mt-0.5 flex items-center gap-1">
                   {roleMeta ? (
                     <span className={`inline-flex items-center rounded border px-1.5 py-0.5 text-[10px] font-medium ${roleMeta.className}`} title={`${translate("Recommendation tag")}: ${translate(roleMeta.label)}`}>
-                      {ROLE_SHORT_ZH[roleMeta.key] || roleMeta.key}
+                      {shortRoleLabel(roleMeta.key)}
                     </span>
                   ) : null}
                   {priceMeta ? (
                     <span className={`inline-flex items-center rounded border px-1.5 py-0.5 text-[10px] font-medium ${priceMeta.className}`} title={`${translate("Price tag")}: ${translate(priceMeta.label)}`}>
-                      {PRICE_SHORT_ZH[priceMeta.key] || priceMeta.key}
+                      {shortPriceLabel(priceMeta.key)}
                     </span>
                   ) : null}
                   {noTag ? (

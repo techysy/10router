@@ -164,6 +164,7 @@ export default function ProvidersTab({
         title={translate("Shield Provider")}
         icon="block"
         description={translate("Select providers to shield globally; shielded providers are hidden from reachability probe, adapter defaults, and score-based combo generation. Takes effect after saving.")}
+        summary={shieldedProviderSet.size ? translateTemplate("{count} shielded", { count: shieldedProviderSet.size }) : `${shieldProviderOptions.length} ${translate("providers")}`}
         action={shieldedProviderSet.size ? <Badge size="compact" tone="amber">{translateTemplate("{count} shielded", { count: shieldedProviderSet.size })}</Badge> : null}
       >
         {!shieldProviderOptions.length ? (
@@ -171,7 +172,7 @@ export default function ProvidersTab({
         ) : (
           <>
             {shieldedProviderSet.size >= shieldProviderOptions.length ? (
-              <div className="mb-3 rounded-xl border border-amber-500/30 bg-amber-500/10 px-3 py-2 text-[11px] leading-5 text-amber-800 dark:text-amber-300">
+              <div className="ui-alert-warning mb-3 rounded-xl border px-3 py-2 text-[11px] leading-5">
                 {translate("All providers are shielded; reachability tests, adapter defaults and score combos will have no candidates.")}
               </div>
             ) : null}
@@ -281,7 +282,7 @@ export default function ProvidersTab({
                 <Button
                   variant="outline"
                   size="sm"
-                  className="border-amber-500/50 bg-amber-500/10 text-amber-700 hover:bg-amber-500/20 dark:text-amber-400"
+                  className="ui-tone-warning hover:opacity-90"
                   onClick={() => pauseEvaluationTask?.()}
                   title={translate("Pause after the current model finishes")}
                   aria-label={translate("Pause")}
@@ -292,7 +293,7 @@ export default function ProvidersTab({
               <Button
                 variant="outline"
                 size="sm"
-                className="border-rose-500/50 bg-rose-500/10 text-rose-700 hover:bg-rose-500/20 dark:text-rose-400"
+                className="ui-btn-retry-danger"
                 onClick={() => (stopEvaluation ? stopEvaluation() : cancelEvaluationTask?.())}
                 title={translate("Stop evaluation")}
                 aria-label={translate("Stop evaluation")}
@@ -319,7 +320,7 @@ export default function ProvidersTab({
             <span className="flex flex-wrap items-center gap-2 text-[11px] text-text-muted">
               <span>{translate(RUN_STATUS[latestBackgroundEvaluationRun.status]?.label || latestBackgroundEvaluationRun.status)}: {latestBackgroundEvaluationRun.stats?.done ?? 0}/{latestBackgroundEvaluationRun.stats?.total ?? 0}</span>
               {latestBackgroundEvaluationRun.stats?.stoppedReason ? (
-                <span className="text-amber-700 dark:text-amber-400">· {stoppedReasonLabel(latestBackgroundEvaluationRun.stats.stoppedReason)}</span>
+                <span className="ui-text-warning">· {stoppedReasonLabel(latestBackgroundEvaluationRun.stats.stoppedReason)}</span>
               ) : null}
               {isResumableRun(latestBackgroundEvaluationRun) ? (
                 <Button size="xs" variant="outline" onClick={() => resumeEvaluationRun(latestBackgroundEvaluationRun)}>
@@ -330,16 +331,24 @@ export default function ProvidersTab({
           ) : null}
           <span className="text-[11px] leading-5 text-text-muted sm:ml-auto">{translate("One lightweight text request per selected model; results update on the same cards.")}</span>
         </div>
-        <ScoreLegend />
-        <BusyLegend />
-        <TagLegend />
+        {/* 三块图例折叠为单行入口，节省首屏高度；DOM 常驻保证说明与检索可见 */}
+        <details className="mb-3 rounded-lg border border-border-subtle bg-surface-2/30 px-3 py-2 text-[11px] text-text-muted">
+          <summary className="cursor-pointer select-none font-medium text-text-main">
+            {translate("Score tiers")} · {translate("Busyness")} · {translate("Model tags")}
+          </summary>
+          <div className="mt-2 space-y-2 [&>div:last-child]:mb-0">
+            <ScoreLegend />
+            <BusyLegend />
+            <TagLegend />
+          </div>
+        </details>
         {probeErrors.length ? (
           <div className="mb-3 space-y-1.5" role="alert" aria-label={translate("Probe errors")}>
             {probeErrors.map((entry) => (
-              <div key={entry.id} className="rounded-lg border border-red-500/30 bg-red-500/5 px-3 py-2 text-[11px]">
+              <div key={entry.id} className="ui-alert-danger rounded-lg border px-3 py-2 text-[11px]">
                 <div className="flex flex-wrap items-center gap-2">
                   <Badge size="compact" tone="red">{translate("Error")}</Badge>
-                  <span className="font-mono font-medium text-red-600 dark:text-red-400">{entry.code}</span>
+                  <span className="ui-text-danger font-mono font-medium">{entry.code}</span>
                   <span className="min-w-0 flex-1 break-words text-text-muted">{entry.message}</span>
                   <span className="shrink-0 tabular-nums text-text-muted">{formatTime(entry.at)}</span>
                   <button type="button" className="shrink-0 text-brand-500 hover:underline disabled:opacity-40" disabled={Boolean(busy)} onClick={() => retryProbeTargets(entry)}>{translate("Retry")}</button>

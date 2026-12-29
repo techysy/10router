@@ -389,5 +389,7 @@
   "{count} providers share this model": "{count} 个供应商共享此模型",
   "No tags yet": "暂无标签",
   "Edit": "编辑",
-  "No models found matching the current filters.": "没有匹配的模型，可调整搜索条件。"
+  "No models found matching the current filters.": "没有匹配的模型，可调整搜索条件。",
+  "Loading model tools…": "正在加载模型工具…",
+  "Cannot load model tools": "无法加载模型工具"
 }

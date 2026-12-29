@@ -40,7 +40,7 @@ function budgetOf(value, key) {
 // 触发器样式与“历史分析 → 分析范围”的 select 保持一致：固定宽度区间、同字号与内边距。
 const TRIGGER_CLASS = "flex h-9 w-auto min-w-[12rem] max-w-[18rem] items-center justify-between gap-2 rounded-lg border border-border bg-surface-2/60 px-3 text-sm text-text-main";
 
-export default function AnalysisModelPicker({ value = {}, models = [], combos = [], onChange, translate = (text) => text }) {
+export default function AnalysisModelPicker({ value = {}, models = [], combos = [], onChange, translate = (text) => text, translateTemplate = (text, values = {}) => Object.entries(values).reduce((acc, [key, val]) => acc.replaceAll(`{${key}}`, String(val)), translate(text)) }) {
   // 下拉开关。
   const [open, setOpen] = useState(false);
   // 搜索关键词。
@@ -347,13 +347,13 @@ export default function AnalysisModelPicker({ value = {}, models = [], combos = 
 
       {/* 组合成员变化提示：不静默改链 */}
       {comboStatus.status === "changed" ? (
-        <div className="flex flex-wrap items-center gap-2 rounded-xl border border-amber-500/30 bg-amber-500/10 px-3 py-2 text-xs text-amber-800 dark:text-amber-300">
+        <div className="ui-alert-warning flex flex-wrap items-center gap-2 rounded-xl border px-3 py-2 text-xs">
           <span className="min-w-0 flex-1">{translate("The combo changed after this chain was saved. Analysis keeps using the saved chain until you sync.")}</span>
           <Button size="sm" variant="outline" onClick={syncCombo}>{translate("Sync latest members")}</Button>
         </div>
       ) : null}
       {comboStatus.status === "deleted" ? (
-        <div className="flex flex-wrap items-center gap-2 rounded-xl border border-amber-500/30 bg-amber-500/10 px-3 py-2 text-xs text-amber-800 dark:text-amber-300">
+        <div className="ui-alert-warning flex flex-wrap items-center gap-2 rounded-xl border px-3 py-2 text-xs">
           <span className="min-w-0 flex-1">{translate("The combo was deleted. Analysis keeps using the saved chain.")}</span>
           <Button size="sm" variant="outline" onClick={convertToModelChain}>{translate("Convert to model chain")}</Button>
         </div>
@@ -395,7 +395,7 @@ export default function AnalysisModelPicker({ value = {}, models = [], combos = 
                     </span>
                     <span className="max-w-[18rem] truncate">{item.model}</span>
                     {coolingProviders.has(modelProviderOf.get(item.model)) ? (
-                      <span className="inline-flex items-center gap-1 rounded bg-amber-500/15 px-1.5 py-0.5 text-[9px] font-medium text-amber-700 dark:text-amber-400">
+                      <span className="ui-tone-warning inline-flex items-center gap-1 rounded border px-1.5 py-0.5 text-[9px] font-medium">
                         <span className="size-1.5 rounded-full bg-warning" />
                         {translate("Cooling")}
                       </span>
@@ -414,12 +414,13 @@ export default function AnalysisModelPicker({ value = {}, models = [], combos = 
               </Fragment>
             ))}
           </div>
-          {chain.skipped > 0 ? <div className="text-[11px] text-amber-700 dark:text-amber-400">{translate("Disabled or unroutable members are skipped.")} ({chain.skipped})</div> : null}
+          {chain.skipped > 0 ? <div className="ui-text-warning text-[11px]">{translate("Disabled or unroutable members are skipped.")} ({chain.skipped})</div> : null}
           {chain.truncated > 0 ? (
-            <div className="text-[11px] text-amber-700 dark:text-amber-400">
-              {translate("At most {max} candidates are kept; members from the {next}th onward are truncated.")
-                .replace("{max}", String(ANALYSIS_MAX_CANDIDATES))
-                .replace("{next}", String(ANALYSIS_MAX_CANDIDATES + 1))}
+            <div className="ui-text-warning text-[11px]">
+              {translateTemplate("At most {max} candidates are kept; members from the {next}th onward are truncated.", {
+                max: ANALYSIS_MAX_CANDIDATES,
+                next: ANALYSIS_MAX_CANDIDATES + 1,
+              })}
             </div>
           ) : null}
           {chain.expandedNested ? <div className="text-[11px] text-text-muted">{translate("Nested combos are expanded to concrete models.")}</div> : null}
@@ -428,8 +429,11 @@ export default function AnalysisModelPicker({ value = {}, models = [], combos = 
           </div>
           <div className="text-[11px] text-text-muted">
             {selectedComboName
-              ? translate("A combo is more resilient but slower and costlier: if one model is unavailable it tries the next, up to {attempts} models, about {seconds}s and {tokens} tokens.")
-                .replace("{attempts}", String(maxAttempts)).replace("{seconds}", String(totalSeconds)).replace("{tokens}", String(worstTokens))
+              ? translateTemplate("A combo is more resilient but slower and costlier: if one model is unavailable it tries the next, up to {attempts} models, about {seconds}s and {tokens} tokens.", {
+                attempts: maxAttempts,
+                seconds: totalSeconds,
+                tokens: worstTokens,
+              })
               : translate("A single model is fastest and cheapest; if it is unreachable, analysis is skipped for this round.")}
           </div>
         </div>
@@ -464,4 +468,5 @@ AnalysisModelPicker.propTypes = {
   combos: PropTypes.array,
   onChange: PropTypes.func,
   translate: PropTypes.func,
+  translateTemplate: PropTypes.func,
 };

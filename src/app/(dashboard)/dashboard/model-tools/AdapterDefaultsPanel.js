@@ -68,10 +68,6 @@ export default function AdapterDefaultsPanel({
 }) {
   // 候选搜索关键词。
   const [query, setQuery] = useState("");
-  // 供应商排序值草稿：输入时只改草稿，失焦或回车时才持久化，避免逐键请求。
-  const [providerOrderDraft, setProviderOrderDraft] = useState({});
-  // 模型排序值草稿：同样在失焦或回车时批量持久化。
-  const [modelSortDraft, setModelSortDraft] = useState({});
   // 归一化关键词。
   const keyword = query.trim().toLowerCase();
   // 探针明确失败才算不可达。
@@ -107,95 +103,15 @@ export default function AdapterDefaultsPanel({
   const filtered = useMemo(() => candidates.filter((candidate) => !keyword
     || candidate.id.toLowerCase().includes(keyword)
     || providerDisplayName(candidate.provider).toLowerCase().includes(keyword)), [candidates, keyword]);
-  // 供应商分组按配额总数排序：配额高的排前面，缺失配额的排后面。
-  const sortGroups = ([left], [right]) => {
-    // 读取左右两组配额。
-    const leftTotal = providerQuotaTotal?.(left);
-    // 读取右组配额。
-    const rightTotal = providerQuotaTotal?.(right);
-    // 都有配额时按数值降序。
-    if (leftTotal != null && rightTotal != null && leftTotal !== rightTotal) return rightTotal - leftTotal;
-    // 左侧有配额时排前。
-    if (leftTotal != null && rightTotal == null) return -1;
-    // 右侧有配额时排后。
-    if (leftTotal == null && rightTotal != null) return 1;
-    // 都没有配额时按字母序。
-    return String(left).localeCompare(String(right));
-  };
+  // 无候选时的提示文案。
+  const emptyText = translate("No built-in high-score candidates. Adjust scores or choose a model with a higher base score.");
   // 已选模型到繁忙度的映射，供选中标签展示繁忙提示。
   const busynessById = useMemo(() => new Map(candidates.map((candidate) => [candidate.id, candidate.busyness])), [candidates]);
   // 可全选的候选 ID：排除探针确认不可达。
   const selectableIds = filtered.filter((candidate) => !candidate.unreachable).map((candidate) => candidate.id);
   // 切换单个模型选中状态。
   const toggle = (modelId) => {
-    // 已选则移除，未选则追加。
     onChange(selected.includes(modelId) ? selected.filter((id) => id !== modelId) : [...selected, modelId]);
-  };
-  // 无候选时的提示文案。
-  const emptyText = translate("No built-in high-score candidates. Adjust scores or choose a model with a higher base score.");
-  // 提交单个供应商排序值：空值恢复默认顺序，写入已保存设置。
-  const commitProviderOrder = (provider, rawValue) => {
-    // 清除该供应商草稿，输入框回到受控状态。
-    setProviderOrderDraft((current) => {
-      // 复制草稿。
-      const next = { ...current };
-      // 删除当前供应商草稿。
-      delete next[provider];
-      // 返回新草稿。
-      return next;
-    });
-    // 复制当前顺序映射。
-    const nextMap = { ...(settings?.providerOrder || {}) };
-    // 空值删除该供应商排序。
-    if (rawValue === "") delete nextMap[provider];
-    // 非空且合法数值写入。
-    else {
-      // 解析数值。
-      const num = Number(rawValue);
-      // 有限值才写入。
-      if (Number.isFinite(num)) nextMap[provider] = Math.max(0, Math.round(num));
-    }
-    // 批量持久化供应商顺序。
-    updateProviderOrderBatch(nextMap);
-  };
-  // 提交单个模型排序值：空值恢复默认顺序。
-  const commitModelSort = (modelId, rawValue) => {
-    // 清除该模型草稿。
-    setModelSortDraft((current) => {
-      // 复制草稿。
-      const next = { ...current };
-      // 删除当前模型草稿。
-      delete next[modelId];
-      // 返回新草稿。
-      return next;
-    });
-    // 复制当前模型排序映射。
-    const nextMap = { ...(settings?.modelSortValues || {}) };
-    // 空值删除该模型排序。
-    if (rawValue === "") delete nextMap[modelId];
-    // 非空且合法数值写入。
-    else {
-      // 解析数值。
-      const num = Number(rawValue);
-      // 有限值才写入。
-      if (Number.isFinite(num)) nextMap[modelId] = Math.max(0, Math.round(num));
-    }
-    // 标记排序保存中。
-    setBusy("sortValue");
-    // 持久化模型排序值。
-    request("/api/model-tools", { method: "PATCH", body: JSON.stringify({ autoOptimizer: { modelSortValues: nextMap } }) })
-      .then((payload) => {
-        // 更新本地设置草稿。
-        setSettings((current) => ({ ...current, modelSortValues: payload.settings.modelSortValues }));
-        // 更新已保存设置。
-        setSavedSettings((current) => ({ ...current, modelSortValues: payload.settings.modelSortValues }));
-        // 提示保存成功。
-        notify("success", translate("Sort value saved"));
-        // 静默刷新聚合数据。
-        return load({ silent: true });
-      })
-      .catch((error) => notify("error", error.message, translate("Save failed")))
-      .finally(() => setBusy(""));
   };
   // 渲染适配器默认模型面板。
   return (
@@ -204,6 +120,7 @@ export default function AdapterDefaultsPanel({
       title={translate(capability === "audioInput" ? "Audio adapter" : "Vision adapter")}
       icon="tune"
       description={translate("Configure default model pools for vision and audio adapters. Candidates come from the built-in base score table.")}
+      summary={`${selected.length} ${translate("defaults")}`}
       action={<Badge size="compact" tone="brand">{selected.length} {translate("defaults")}</Badge>}
     >
       <div className="mb-2 flex flex-col gap-2 sm:flex-row sm:items-center">
@@ -232,12 +149,12 @@ export default function AdapterDefaultsPanel({
             const busyness = busynessById.get(modelId) || null;
             // 计算繁忙度徽标。
             const busyMeta = busynessBadgeMeta(busyness);
-            // 渲染已选模型标签。
+            // 渲染已选模型标签（繁忙度徽标按 tone 显示真实语义色）。
             return (
-              <span key={modelId} title={busyMeta ? busynessTooltip(busyness) : modelId} className="inline-flex items-center gap-1 rounded-full border border-emerald-500/30 bg-emerald-500/10 px-2 py-0.5 text-[11px] font-medium text-emerald-700 dark:text-emerald-300">
+              <span key={modelId} title={busyMeta ? busynessTooltip(busyness) : modelId} className="ui-tone-success inline-flex items-center gap-1 rounded-full border px-2 py-0.5 text-[11px] font-medium">
                 {modelId}
-                {busyMeta ? <span className="rounded bg-emerald-500/15 px-1 text-[9px]">{busyMeta.label}</span> : null}
-                <button type="button" aria-label={`${translate("Remove")} ${modelId}`} className="rounded-full text-emerald-700/70 transition hover:text-emerald-700 focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-emerald-500 dark:text-emerald-300/70 dark:hover:text-emerald-300" onClick={() => toggle(modelId)}>×</button>
+                {busyMeta ? <Badge size="compact" tone={busyMeta.tone}>{busyMeta.label}</Badge> : null}
+                <button type="button" aria-label={`${translate("Remove")} ${modelId}`} className="rounded-full opacity-70 transition hover:opacity-100 focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-brand-500" onClick={() => toggle(modelId)}>×</button>
               </span>
             );
           })}
@@ -293,9 +210,9 @@ export default function AdapterDefaultsPanel({
               <span className="relative z-10 flex min-w-0 items-center gap-1.5 pr-6">
                 <span className={`min-w-0 truncate text-sm font-semibold ${candidate.unreachable ? "text-text-muted line-through" : "text-text-main"}`} title={candidate.unreachable ? translate("Probe confirmed unreachable; greyed out and not selectable") : candidate.id}>{leaf}</span>
                 {candidate.unreachable ? (
-                  <span className={`${STATUS_PILL_CLASS} border-rose-500/30 bg-rose-500/10 text-rose-700 dark:text-rose-400`}>{translate("Unreachable")}</span>
+                  <span className={`${STATUS_PILL_CLASS} ui-tone-danger`}>{translate("Unreachable")}</span>
                 ) : rateLimited ? (
-                  <span className={`${STATUS_PILL_CLASS} border-amber-500/30 bg-amber-500/10 text-amber-700 dark:text-amber-400`}>{translate("Rate limited")}</span>
+                  <span className={`${STATUS_PILL_CLASS} ui-tone-warning`}>{translate("Rate limited")}</span>
                 ) : null}
               </span>
               <span className="relative z-10 mt-1.5 flex min-w-0 items-center gap-1.5">

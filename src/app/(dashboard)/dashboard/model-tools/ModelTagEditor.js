@@ -1,7 +1,9 @@
 "use client";
 
-// 模型标签编辑弹窗：手动设置单个模型的推荐标签与价格标签。
-import { useEffect, useState } from "react";
+// 模型标签编辑弹窗：复用共享 Modal 与 Button，支持推荐标签与价格标签设置。
+import { useState } from "react";
+import Modal from "@/shared/components/Modal";
+import Button from "@/shared/components/Button";
 // 词组翻译。
 import { translate } from "./modelToolsI18n";
 // 两套标签枚举与配色。
@@ -66,24 +68,6 @@ export default function ModelTagEditor({ open, modelId, leaf, value, onSave, onC
   // 保存中状态，防止重复提交。
   const [saving, setSaving] = useState(false);
 
-  // 关闭弹窗的快捷键：Esc。
-  useEffect(() => {
-    // 未打开时无需监听。
-    if (!open) return undefined;
-    // 键盘处理。
-    const handleKey = (event) => {
-      // Esc 关闭弹窗。
-      if (event.key === "Escape") onClose?.();
-    };
-    // 绑定键盘事件。
-    window.addEventListener("keydown", handleKey);
-    // 卸载时解绑。
-    return () => window.removeEventListener("keydown", handleKey);
-  }, [open, onClose]);
-
-  // 未打开时不渲染。
-  if (!open) return null;
-
   // 提交前确认按钮禁用条件：保存中。
   const disabled = saving;
 
@@ -101,35 +85,27 @@ export default function ModelTagEditor({ open, modelId, leaf, value, onSave, onC
       .catch(() => setSaving(false));
   };
 
-  // 渲染遮罩与弹窗（对齐全站 Modal / theme-modal 主题令牌）。
+  // 复用共享 Modal（含 Portal、滚动锁、Esc 与多主题适配）。
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4 backdrop-blur-[2px] fade-in" role="dialog" aria-modal="true" aria-label={translate("Edit model tags")} onClick={onClose}>
-      <div className="theme-card theme-modal w-full max-w-md rounded-[var(--radius-card)] border border-border-subtle bg-surface p-5 shadow-[var(--shadow-elev)]" onClick={(event) => {
-        // 阻止点击弹窗内部时关闭。
-        event.stopPropagation();
-      }}>
-        <div className="mb-4 flex items-start justify-between gap-3 border-b border-border-subtle pb-3">
-          <div className="min-w-0">
-            <div className="text-base font-semibold text-text-main">{translate("Edit model tags")}</div>
-            <div className="mt-0.5 break-all font-mono text-[11px] text-text-muted" title={modelId}>{leaf || modelId}</div>
-          </div>
-          <button type="button" className="flex size-7 shrink-0 items-center justify-center rounded-lg text-text-muted transition hover:bg-surface-2 hover:text-text-main" aria-label={translate("Close")} onClick={onClose}>
-            <span className="material-symbols-outlined text-[18px]">close</span>
-          </button>
-        </div>
-        <div className="space-y-4">
-          <TagOptionRow title={translate("Recommendation tag")} meta={MODEL_ROLE_META} value={role} onChange={setRole} group="role" />
-          <TagOptionRow title={translate("Price tag")} meta={MODEL_PRICE_META} value={price} onChange={setPrice} group="price" />
-        </div>
-        <div className="mt-5 flex items-center justify-end gap-2 border-t border-border-subtle pt-3">
-          <button type="button" className="rounded-lg border border-border px-3 py-1.5 text-xs font-medium text-text-muted transition hover:bg-surface-2 hover:text-text-main" onClick={onClose}>
-            {translate("Cancel")}
-          </button>
-          <button type="button" data-tag-save className="rounded-lg bg-brand-500 px-3 py-1.5 text-xs font-semibold text-white shadow-sm transition hover:bg-brand-600 disabled:opacity-60" disabled={disabled} onClick={submit}>
+    <Modal
+      isOpen={open}
+      onClose={onClose}
+      title={translate("Edit model tags")}
+      size="md"
+      footer={(
+        <div className="flex w-full items-center justify-end gap-2">
+          <Button size="sm" variant="ghost" onClick={onClose} disabled={saving}>{translate("Cancel")}</Button>
+          <Button size="sm" data-tag-save loading={saving} onClick={submit}>
             {saving ? translate("Saving…") : translate("Save")}
-          </button>
+          </Button>
         </div>
+      )}
+    >
+      <div className="space-y-4">
+        <div className="break-all font-mono text-[11px] text-text-muted" title={modelId}>{leaf || modelId}</div>
+        <TagOptionRow title={translate("Recommendation tag")} meta={MODEL_ROLE_META} value={role} onChange={setRole} group="role" />
+        <TagOptionRow title={translate("Price tag")} meta={MODEL_PRICE_META} value={price} onChange={setPrice} group="price" />
       </div>
-    </div>
+    </Modal>
   );
 }

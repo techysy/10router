@@ -3,25 +3,45 @@
 // 审计与待审队列页签：规则命中/误伤汇总、待审队列与未知签名队列。
 import Button from "@/shared/components/Button";
 // 规则引擎共享展示组件、词典与辅助函数。
-import { ROW_CLASS, TD_CLASS, TH_CLASS, actionLabel, buildUnknownSignatureLog, categoryLabel, getProviderDisplayName, sourceLabel, translate } from "./ruleEngineUi";
+import { ROW_CLASS, StatusBadge, TD_CLASS, TH_CLASS, actionLabel, buildUnknownSignatureLog, categoryLabel, getProviderDisplayName, sourceLabel, translate } from "./ruleEngineUi";
 
 // 审计与待审队列页签。
-export default function AuditTab({ auditData, loadingAudit, loadAudit, reviewBusyId, reviewRule, copied, copy }) {
+export default function AuditTab({ auditData, auditError = "", loadingAudit, loadAudit, reviewBusyId, reviewRule, copied, copy }) {
   // 渲染审计内容。
   return (
           <section className="theme-card space-y-4 rounded-[var(--radius-card)] border border-border-subtle bg-surface p-4 shadow-[var(--shadow-card)] sm:p-5">
-        <div className="flex items-center gap-2">
+        <div className="flex flex-wrap items-center gap-2">
           <Button size="sm" variant="outline" loading={loadingAudit} onClick={loadAudit}>{translate("Refresh")}</Button>
           {auditData?.generatedAt ? <span className="text-xs text-text-muted">{auditData.generatedAt}</span> : null}
         </div>
 
-        {/* 汇总指标（修复原 bg-surface-1 无效令牌，提升数值层级可读性） */}
+        {/* 加载失败态：区别于真正空列表并提供重试入口 */}
+        {auditError && !auditData ? (
+          <div className="ui-alert-danger flex flex-wrap items-center justify-between gap-2 rounded-xl border px-3 py-2 text-xs">
+            <span>{auditError}</span>
+            <Button size="xs" variant="outline" className="ui-btn-retry-danger" onClick={loadAudit}>{translate("Retry")}</Button>
+          </div>
+        ) : null}
+
+        {/* 汇总指标：对齐 Summary 卡片结构 */}
         {auditData?.totals ? (
           <div className="grid gap-2 text-xs sm:grid-cols-2 lg:grid-cols-4">
-            <div className="rounded-xl border border-border-subtle bg-surface-2/40 px-3 py-2.5 text-text-muted">{translate("Rules")}: <span className="font-semibold tabular-nums text-text-main">{auditData.totals.rules}</span></div>
-            <div className="rounded-xl border border-border-subtle bg-surface-2/40 px-3 py-2.5 text-text-muted">{translate("Active")}: <span className="font-semibold tabular-nums text-text-main">{auditData.totals.active}</span> · {translate("Decaying")}: <span className="font-semibold tabular-nums text-text-main">{auditData.totals.decaying}</span></div>
-            <div className="rounded-xl border border-border-subtle bg-surface-2/40 px-3 py-2.5 text-text-muted">{translate("Pending review")}: <span className="font-semibold tabular-nums text-text-main">{auditData.totals.pendingReview}</span> · {translate("Archived")}: <span className="font-semibold tabular-nums text-text-main">{auditData.totals.archived}</span></div>
-            <div className="rounded-xl border border-border-subtle bg-surface-2/40 px-3 py-2.5 text-text-muted">{translate("Hits")}: <span className="font-semibold tabular-nums text-text-main">{auditData.totals.totalHits}</span> · {translate("False positive rate")}: <span className="font-semibold tabular-nums text-text-main">{Math.round((auditData.totals.overallFalsePositiveRate || 0) * 100)}%</span></div>
+            <div className="rounded-xl border border-border-subtle bg-surface-2/40 px-3 py-2.5">
+              <div className="text-[11px] text-text-muted">{translate("Rules")}</div>
+              <div className="mt-0.5 text-sm font-semibold tabular-nums text-text-main">{auditData.totals.rules}</div>
+            </div>
+            <div className="rounded-xl border border-border-subtle bg-surface-2/40 px-3 py-2.5">
+              <div className="text-[11px] text-text-muted">{translate("Active")} / {translate("Decaying")}</div>
+              <div className="mt-0.5 text-sm font-semibold tabular-nums text-text-main">{auditData.totals.active} / {auditData.totals.decaying}</div>
+            </div>
+            <div className="rounded-xl border border-border-subtle bg-surface-2/40 px-3 py-2.5">
+              <div className="text-[11px] text-text-muted">{translate("Pending review")} / {translate("Archived")}</div>
+              <div className="mt-0.5 text-sm font-semibold tabular-nums text-text-main">{auditData.totals.pendingReview} / {auditData.totals.archived}</div>
+            </div>
+            <div className="rounded-xl border border-border-subtle bg-surface-2/40 px-3 py-2.5">
+              <div className="text-[11px] text-text-muted">{translate("Hits")} / {translate("False positive rate")}</div>
+              <div className="mt-0.5 text-sm font-semibold tabular-nums text-text-main">{auditData.totals.totalHits} · {Math.round((auditData.totals.overallFalsePositiveRate || 0) * 100)}%</div>
+            </div>
           </div>
         ) : null}
 
@@ -99,7 +119,7 @@ export default function AuditTab({ auditData, loadingAudit, loadAudit, reviewBus
                     <td className={TD_CLASS}>{getProviderDisplayName(rule.provider)}</td>
                     <td className={TD_CLASS}>{categoryLabel(rule.category)}</td>
                     <td className={TD_CLASS}>{actionLabel(rule.action)}</td>
-                    <td className={TD_CLASS}>{translate(rule.status || "-")}</td>
+                    <td className={TD_CLASS}><StatusBadge status={rule.status} /></td>
                     <td className={TD_CLASS}>{rule.hitCount ?? 0}</td>
                     <td className={TD_CLASS}>{rule.falsePositiveCount ?? 0}</td>
                     <td className={TD_CLASS}>{Math.round((rule.falsePositiveRate || 0) * 100)}%</td>
@@ -153,7 +173,7 @@ export default function AuditTab({ auditData, loadingAudit, loadAudit, reviewBus
                       </td>
                       <td className={TD_CLASS}>{getProviderDisplayName(item.provider)}</td>
                       <td className={TD_CLASS}>{item.count ?? 0}</td>
-                      <td className={TD_CLASS}>{item.queueStatus || "-"}</td>
+                      <td className={TD_CLASS}>{item.queueStatus ? translate(item.queueStatus) : "-"}</td>
                       <td className={TD_CLASS}>{item.lastSeen || "-"}</td>
                     </tr>
                   ))}

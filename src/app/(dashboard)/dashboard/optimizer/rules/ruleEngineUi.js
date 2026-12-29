@@ -4,6 +4,7 @@
 import Badge from "@/shared/components/Badge";
 import Button from "@/shared/components/Button";
 import Tooltip from "@/shared/components/Tooltip";
+import { inputClassName as sharedInputClassName } from "@/shared/components/formStyles";
 import { createTranslator } from "@/i18n/createTranslator";
 import { providerDisplayName } from "@/lib/optimizer/providerDisplayName.js";
 
@@ -45,8 +46,8 @@ const RESULT_GROUPS = [
 // 单页加载条数。
 const RECORD_PAGE_SIZE = 200;
 
-// 通用输入框样式（对齐全站 formStyles 令牌，修复原 bg-surface-1 / focus:border-brand 无效类名）。
-const inputClassName = "h-9 rounded-lg border border-border bg-surface-2/60 px-3 text-sm text-text-main placeholder:text-text-subtle outline-none transition focus:border-brand-500/60 focus:bg-surface focus:ring-2 focus:ring-brand-500/15 disabled:cursor-not-allowed disabled:opacity-50";
+// 通用输入框样式：直接复用全站 formStyles 单一来源，确保两模块控件完全一致。
+const inputClassName = sharedInputClassName;
 
 // 子页签：规则、审计、请求追踪、分析记录。
 const TABS = [
@@ -220,7 +221,7 @@ function TraceTimeline({ items, loading }) {
     <ol className="mt-3 max-h-[360px] space-y-3 overflow-y-auto border-l border-border pl-4 custom-scrollbar">
       {items.map((item, index) => (
         <li key={`${item.kind}-${index}`} className="relative">
-          <span className={`absolute -left-[21px] top-2 size-2 rounded-full ${item.kind === "event" ? "bg-red-500" : "bg-brand-500"}`} />
+          <span className={`absolute -left-[21px] top-2 size-2 rounded-full ${item.kind === "event" ? "bg-danger" : "bg-brand-500"}`} />
           <div className="flex flex-wrap items-center gap-2 text-[11px]">
             <Badge variant={item.kind === "event" ? "error" : "default"} size="xs">{item.kind === "event" ? translate("Error event") : translate("Log")}</Badge>
             <span className="text-text-muted">{item.time || "-"}</span>

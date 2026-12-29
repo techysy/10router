@@ -2,9 +2,11 @@
 
 // 智能路由专用日志视图：只展示路由决策相关日志，不复用官方控制台组件。
 import { useEffect, useMemo, useRef, useState } from "react";
+import Link from "next/link";
 import Badge from "@/shared/components/Badge";
 import Button from "@/shared/components/Button";
 import Card from "@/shared/components/Card";
+import { inputClassName } from "@/shared/components/formStyles";
 import { CONSOLE_LOG_CONFIG } from "@/shared/constants/config";
 import { useCopyToClipboard } from "@/shared/hooks/useCopyToClipboard";
 import { createTranslator } from "@/i18n/createTranslator";
@@ -22,29 +24,29 @@ function decisionMeta(decision) {
   return { variant: "default", label: "No router decision" };
 }
 
-// 原始日志按标签给一个稳定的颜色，兼顾浅色与暗色主题的对比度。
+// 原始日志按标签给一个稳定的语义颜色类，自动适配亮色/暗色/玻璃/狂野派主题。
 function lineClassName(line) {
-  if (line.includes("[PREFILTER]")) return "text-cyan-700 dark:text-cyan-300";
-  if (line.includes("[COMBO]")) return "text-green-700 dark:text-green-400";
-  if (line.includes("[CHAT]")) return "text-blue-700 dark:text-blue-400";
-  if (line.includes("[AUTH]")) return "text-amber-700 dark:text-yellow-300";
-  if (line.includes("[RULE_HIT]")) return "text-emerald-700 dark:text-emerald-400";
-  if (line.includes("[RULE_MISS]")) return "text-amber-700 dark:text-amber-300";
-  if (line.includes("[ERROR_EVENT]")) return "text-red-700 dark:text-red-400";
-  if (line.includes("[COOLDOWN_SET]")) return "text-orange-700 dark:text-orange-400";
-  if (line.includes("[ANALYZE_JOB]") || line.includes("[ANALYZE_CANDIDATE]")) return "text-purple-700 dark:text-purple-400";
-  if (line.includes("[RULE_LIFECYCLE]")) return "text-cyan-700 dark:text-cyan-400";
+  if (line.includes("[PREFILTER]")) return "ui-log-prefilter";
+  if (line.includes("[COMBO]")) return "ui-log-combo";
+  if (line.includes("[CHAT]")) return "ui-log-chat";
+  if (line.includes("[AUTH]")) return "ui-log-auth";
+  if (line.includes("[RULE_HIT]")) return "ui-log-combo";
+  if (line.includes("[RULE_MISS]")) return "ui-log-auth";
+  if (line.includes("[ERROR_EVENT]")) return "ui-log-error";
+  if (line.includes("[COOLDOWN_SET]")) return "ui-log-cooldown";
+  if (line.includes("[ANALYZE_JOB]") || line.includes("[ANALYZE_CANDIDATE]")) return "ui-log-analyze";
+  if (line.includes("[RULE_LIFECYCLE]")) return "ui-log-prefilter";
   if (line.includes("[COMBO-PROVIDER-ROTATION]")) {
     // 供应商维度轮换分色：集合变化重置琥珀、首位未换青、正常推进紫红。
-    if (line.includes("(reset")) return "text-amber-700 dark:text-amber-300";
-    if (line.includes(", unchanged")) return "text-sky-700 dark:text-sky-300";
-    return "text-fuchsia-700 dark:text-fuchsia-300";
+    if (line.includes("(reset")) return "ui-log-auth";
+    if (line.includes(", unchanged")) return "ui-log-chat";
+    return "ui-log-rotation";
   }
   if (line.includes("[COMBO-ROTATION]")) {
     // 轮换原因分色：空闲超时琥珀、超限玫瑰。
-    if (line.includes("idle_window_expired")) return "text-amber-700 dark:text-amber-400";
-    if (line.includes("sticky_limit_exceeded")) return "text-rose-700 dark:text-rose-400";
-    return "text-fuchsia-700 dark:text-fuchsia-300";
+    if (line.includes("idle_window_expired")) return "ui-log-auth";
+    if (line.includes("sticky_limit_exceeded")) return "ui-log-error";
+    return "ui-log-rotation";
   }
   return "text-text-main";
 }
@@ -178,7 +180,7 @@ export default function OptimizerLogView() {
 
   return (
     <div className="space-y-4">
-      <Card>
+      <Card padding="none">
         <div className="flex flex-col gap-2 border-b border-border-subtle px-4 py-3 sm:flex-row sm:items-start sm:justify-between">
           <div className="min-w-0">
             <div className="flex flex-wrap items-center gap-2">
@@ -192,7 +194,7 @@ export default function OptimizerLogView() {
               {translate("Latest request summary parsed from the [PREFILTER] trace. Only routing decisions are shown; debug, token, compression and provider-specific noise is hidden.")}
             </p>
           </div>
-          <span className={`inline-flex shrink-0 items-center gap-1.5 text-[11px] font-medium ${connected ? "text-green-700 dark:text-green-400" : "text-text-muted"}`}>
+          <span className={`inline-flex shrink-0 items-center gap-1.5 text-[11px] font-medium ${connected ? "ui-text-success" : "text-text-muted"}`}>
             <span className={`size-1.5 rounded-full ${connected ? "bg-success" : "bg-text-subtle"}`} />
             {connected ? translate("Live") : translate("Paused")}
           </span>
@@ -213,13 +215,12 @@ export default function OptimizerLogView() {
                     >
                       <span className="material-symbols-outlined text-[14px]">{copied === "summary-req-id" ? "check" : "content_copy"}</span>
                     </button>
-                    <button
-                      type="button"
+                    <Link
+                      href={`/dashboard/optimizer?tab=engine&trace=${encodeURIComponent(summary.reqId)}`}
                       className="font-medium text-brand-500 hover:underline"
-                      onClick={() => { window.location.href = `/dashboard/optimizer?tab=engine&trace=${encodeURIComponent(summary.reqId)}`; }}
                     >
                       {translate("View trace")}
-                    </button>
+                    </Link>
                   </span>
                 ) : null}
                 {summary.comboName ? <span className="text-text-muted">{summary.comboName}</span> : null}
@@ -285,7 +286,7 @@ export default function OptimizerLogView() {
       </Card>
 
       {shadowSummary ? (
-        <Card>
+        <Card padding="none">
           <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border-subtle px-4 py-3">
             <div className="flex items-center gap-2 text-xs font-semibold text-text-main">
               {translate("Shadow tie-break (recording only)")}
@@ -313,7 +314,7 @@ export default function OptimizerLogView() {
         </Card>
       ) : null}
 
-      <Card>
+      <Card padding="none">
         <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border-subtle px-4 py-3">
           <div className="flex items-center gap-2 text-xs font-semibold text-text-main">
             {translate("Filtered logs")}
@@ -322,7 +323,7 @@ export default function OptimizerLogView() {
           <div className="flex flex-wrap items-center gap-2">
             {/* 视图切换：路由决策 / 规则引擎 / 合并 */}
             <select
-              className="h-8 rounded-lg border border-border bg-surface px-2 text-[11px] text-text-main"
+              className={`${inputClassName} h-8 w-auto px-2 text-xs`}
               value={viewMode}
               onChange={(event) => setViewMode(event.target.value)}
             >
@@ -334,7 +335,7 @@ export default function OptimizerLogView() {
             {/* 规则引擎前缀筛选，仅在非路由视图显示 */}
             {viewMode !== "routing" ? (
               <select
-                className="h-8 rounded-lg border border-border bg-surface px-2 text-[11px] text-text-main"
+                className={`${inputClassName} h-8 w-auto px-2 text-xs`}
                 value={rulePrefix}
                 onChange={(event) => setRulePrefix(event.target.value)}
               >

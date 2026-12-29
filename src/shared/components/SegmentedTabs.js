@@ -11,14 +11,26 @@ export default function SegmentedTabs({
   onChange,
   // 是否吸顶。
   sticky = false,
+  // 视觉层级尺寸：md 为主导航，sm 为二级子页签。
+  size = "md",
   // 无标签时的可访问性说明。
   ariaLabel = "",
   // 可选角标计数函数。
   getCount,
 }) {
+  // 二级子页签使用更轻量视觉权重，避免与主导航形成双层等重胶囊条。
+  const isSmall = size === "sm";
   // 页签按钮列表。
   const tablist = (
-    <div role="tablist" aria-label={ariaLabel} className="theme-segmented-track flex w-full items-center gap-1 overflow-x-auto rounded-[var(--radius-pill)] border border-border-subtle bg-surface-2/80 p-1 custom-scrollbar sm:w-fit">
+    <div
+      role="tablist"
+      aria-label={ariaLabel}
+      className={`flex w-full items-center overflow-x-auto custom-scrollbar sm:w-fit ${
+        isSmall
+          ? "gap-0.5 rounded-[var(--radius-pill)] border border-border-subtle/80 bg-surface-2/50 p-0.5"
+          : "theme-segmented-track gap-1 rounded-[var(--radius-pill)] border border-border-subtle bg-surface-2/80 p-1"
+      }`}
+    >
       {tabs.map((tab) => {
         // 当前页签是否激活。
         const active = value === tab.value;
@@ -32,9 +44,13 @@ export default function SegmentedTabs({
             role="tab"
             aria-selected={active}
             onClick={() => onChange(tab.value)}
-            className={`flex h-9 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-[calc(var(--radius-pill)-4px)] px-3 text-xs font-medium outline-none transition-all focus-visible:ring-2 focus-visible:ring-brand-500/40 sm:px-4 sm:text-sm ${active ? "theme-segmented-active bg-surface text-text-main shadow-[var(--shadow-soft)]" : "text-text-muted hover:text-text-main"}`}
+            className={`flex shrink-0 items-center whitespace-nowrap font-medium outline-none transition-all focus-visible:ring-2 focus-visible:ring-brand-500/40 ${
+              isSmall
+                ? `h-8 gap-1 rounded-[calc(var(--radius-pill)-5px)] px-2.5 text-xs ${active ? "bg-surface text-text-main shadow-xs" : "text-text-muted hover:text-text-main"}`
+                : `h-9 gap-1.5 rounded-[calc(var(--radius-pill)-4px)] px-3 text-xs sm:px-4 sm:text-sm ${active ? "theme-segmented-active bg-surface text-text-main shadow-[var(--shadow-soft)]" : "text-text-muted hover:text-text-main"}`
+            }`}
           >
-            <span className="material-symbols-outlined text-[16px]">{tab.icon}</span>
+            <span className={`material-symbols-outlined ${isSmall ? "text-[14px]" : "text-[16px]"}`}>{tab.icon}</span>
             {tab.label}
             {count ? <span className={`rounded-full px-1.5 py-0.5 text-[10px] tabular-nums ${active ? "bg-brand-500/10 text-brand-700 dark:text-brand-300" : "bg-surface-3 text-text-muted"}`}>{count}</span> : null}
           </button>

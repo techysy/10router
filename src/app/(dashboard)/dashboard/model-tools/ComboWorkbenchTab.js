@@ -129,14 +129,17 @@ export default function ComboWorkbenchTab({
       title={translate("Generate Combos by Score")}
       icon="auto_awesome"
       description={translate("Two tiers by composite score: Quick 70–79 and Advanced 80+; Auto accepts both. Models below 70 never enter a combo. Preview never writes until you create or update.")}
+      summary={`${translate(comboTarget === "update" ? "Update existing combo" : "Create as new combo")} · ${translate("Max total models")}: ${comboMaxTotal}`}
     >
       <div className="space-y-3">
         <div className="grid gap-3 sm:grid-cols-2">
-          <Field label={translate("Score dimension")} hint={translate("Only the composite score is used. Image and audio defaults are configured in Adapter Default Models below.")}>
-            <div aria-label={translate("Score dimension")} className="flex h-9 items-center rounded-lg border border-border bg-surface-2/40 px-3 text-xs font-medium text-text-main">
+          <div>
+            <span className="mb-1.5 flex items-center gap-1 text-xs font-medium text-text-main">{translate("Score dimension")}</span>
+            <div aria-label={translate("Score dimension")} className="flex h-9 items-center rounded-lg border border-border-subtle bg-surface-2/30 px-3 text-xs font-medium text-text-muted">
               {translate("Composite (overall)")}
             </div>
-          </Field>
+            <span className="mt-1 block text-[11px] leading-4 text-text-muted">{translate("Only the composite score is used. Image and audio defaults are configured in Adapter Default Models below.")}</span>
+          </div>
           <Field label={translate("New combo name")} hint={translate("Auto-generated when empty")}>
             <input
               className={inputClassName}
@@ -199,7 +202,7 @@ export default function ComboWorkbenchTab({
         </div>
         {comboTarget === "update" && targetCombo ? (
           targetComboIsMedia ? (
-            <div className="rounded-xl border border-red-500/20 bg-red-500/5 px-3 py-2 text-[11px] leading-5 text-red-600 dark:text-red-400">
+            <div className="ui-alert-danger rounded-xl border px-3 py-2 text-[11px] leading-5">
               {translate("This combo is marked as a media combo (image/audio/video or another non-text kind), so Model Tools cannot overwrite it. Choose a text/general combo.")}
             </div>
           ) : (
@@ -300,7 +303,7 @@ export default function ComboWorkbenchTab({
             {translate("Uses the most recently saved")} {authorizedComboNames.length} {translate("authorized combos")}: {authorizedComboNames.join(", ")}
           </div>
         ) : (
-          <div className="rounded-xl border border-amber-500/30 bg-amber-500/10 px-3 py-2.5 text-[11px] leading-5 text-amber-800 dark:text-amber-300">
+          <div className="ui-alert-warning rounded-xl border px-3 py-2.5 text-[11px] leading-5">
             {translate("No combo is authorized yet. Grant access in Basic settings.")}
           </div>
         )}
@@ -334,7 +337,7 @@ export default function ComboWorkbenchTab({
 
         {preview ? (
           <div className="space-y-3 rounded-xl border border-border-subtle bg-bg/40 p-3 text-xs" data-preview-list>
-            {preview.nameError ? <div className="rounded-lg border border-red-500/25 bg-red-500/10 px-2.5 py-2 text-red-700 dark:text-red-400">{preview.nameError}</div> : null}
+            {preview.nameError ? <div className="ui-alert-danger rounded-lg border px-2.5 py-2">{preview.nameError}</div> : null}
             <div className="flex flex-wrap items-center gap-2 text-text-muted">
               <Badge size="compact" tone={preview.models?.length ? "green" : "red"}>{preview.models?.length || 0} {translate("selected models")}</Badge>
               {preview.selectionPolicy ? <Badge size="compact" tone="brand">{preview.selectionPolicy.providerCount} {translate("providers")}</Badge> : null}
@@ -490,7 +493,7 @@ export default function ComboWorkbenchTab({
                       <span className="shrink-0 rounded-md border border-border-subtle bg-surface-2 px-1.5 py-0.5 text-[11px] font-medium tabular-nums text-text-muted">
                         {translate("Score")} {Math.round(capabilityScore)}
                       </span>
-                      {reason.rateLimited ? <span className={`${STATUS_PILL_CLASS} border-amber-500/30 bg-amber-500/10 text-amber-700 dark:text-amber-400`}>{translate("Rate limited")}</span> : null}
+                      {reason.rateLimited ? <span className={`${STATUS_PILL_CLASS} ui-tone-warning`}>{translate("Rate limited")}</span> : null}
                       {reason.unscored ? <span className={`${STATUS_PILL_CLASS} border-border bg-surface-2 text-text-muted`}>{translate("No score")}</span> : null}
                     </div>
                     {/* 模型标签（只读展示，与可达性/适配器面板口径一致） */}
