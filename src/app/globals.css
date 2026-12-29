@@ -1501,3 +1501,199 @@ html.capsule-off {
 html.capsule-off .canvas-base {
   background-image: none;
 }
+
+/* ============================================================
+   语义状态色工具类（实验性 / 签到面板等统一走主题变量）
+   直接消费当前作用域内的 --color-{success,warning,danger,info,primary}，
+   在亮色暖玻璃、暗色、Nord、Dracula 及透明玻璃主题下自动跟随换肤，
+   并通过 color-mix 收敛饱和度与保证文本 AA 对比度；
+   .brutal 主题切换为实色贴纸底 + 硬黑描边，避免半透明色发灰。
+   ============================================================ */
+.ui-tone-success {
+  background-color: color-mix(in oklab, var(--color-success) 10%, transparent);
+  border-color: color-mix(in oklab, var(--color-success) 24%, transparent);
+  color: color-mix(in oklab, var(--color-success) 72%, var(--color-text-main));
+}
+.ui-tone-warning {
+  background-color: color-mix(in oklab, var(--color-warning) 10%, transparent);
+  border-color: color-mix(in oklab, var(--color-warning) 26%, transparent);
+  color: color-mix(in oklab, var(--color-warning) 68%, var(--color-text-main));
+}
+.ui-tone-danger {
+  background-color: color-mix(in oklab, var(--color-danger) 8%, transparent);
+  border-color: color-mix(in oklab, var(--color-danger) 24%, transparent);
+  color: color-mix(in oklab, var(--color-danger) 86%, var(--color-text-main));
+}
+.ui-tone-info {
+  background-color: color-mix(in oklab, var(--color-info) 10%, transparent);
+  border-color: color-mix(in oklab, var(--color-info) 24%, transparent);
+  color: color-mix(in oklab, var(--color-info) 78%, var(--color-text-main));
+}
+
+.ui-icon-info {
+  background-color: color-mix(in oklab, var(--color-info) 11%, transparent);
+  color: color-mix(in oklab, var(--color-info) 80%, var(--color-text-main));
+}
+.ui-icon-warning {
+  background-color: color-mix(in oklab, var(--color-warning) 12%, transparent);
+  color: color-mix(in oklab, var(--color-warning) 74%, var(--color-text-main));
+}
+
+.ui-text-success {
+  color: color-mix(in oklab, var(--color-success) 72%, var(--color-text-main));
+}
+.ui-text-warning {
+  color: color-mix(in oklab, var(--color-warning) 68%, var(--color-text-main));
+}
+.ui-text-danger {
+  color: color-mix(in oklab, var(--color-danger) 86%, var(--color-text-main));
+}
+.ui-text-info {
+  color: color-mix(in oklab, var(--color-info) 78%, var(--color-text-main));
+}
+
+.ui-bar-success {
+  background-color: color-mix(in oklab, var(--color-success) 82%, var(--color-surface));
+}
+.ui-bar-warning {
+  background-color: color-mix(in oklab, var(--color-warning) 82%, var(--color-surface));
+}
+.ui-bar-danger {
+  background-color: color-mix(in oklab, var(--color-danger) 82%, var(--color-surface));
+}
+.ui-bar-success-muted {
+  background-color: color-mix(in oklab, var(--color-text-subtle) 42%, transparent);
+}
+.ui-bar-warning-muted {
+  background-color: color-mix(in oklab, var(--color-warning) 42%, transparent);
+}
+.ui-bar-danger-muted {
+  background-color: color-mix(in oklab, var(--color-danger) 42%, transparent);
+}
+
+.ui-card-danger {
+  border-color: color-mix(in oklab, var(--color-danger) 28%, var(--color-border-subtle));
+}
+.ui-card-danger:hover {
+  border-color: color-mix(in oklab, var(--color-danger) 44%, var(--color-border-subtle));
+}
+.ui-card-danger-muted {
+  border-color: color-mix(in oklab, var(--color-danger) 22%, var(--color-border-subtle));
+}
+.ui-card-warning {
+  border-color: color-mix(in oklab, var(--color-warning) 28%, var(--color-border-subtle));
+}
+.ui-card-warning:hover {
+  border-color: color-mix(in oklab, var(--color-warning) 44%, var(--color-border-subtle));
+}
+
+.ui-alert-danger {
+  background-color: color-mix(in oklab, var(--color-danger) 7%, transparent);
+  border-color: color-mix(in oklab, var(--color-danger) 28%, transparent);
+  color: color-mix(in oklab, var(--color-danger) 86%, var(--color-text-main));
+}
+
+.ui-btn-retry-danger {
+  background-color: color-mix(in oklab, var(--color-danger) 8%, transparent);
+  border-color: color-mix(in oklab, var(--color-danger) 24%, transparent);
+  color: color-mix(in oklab, var(--color-danger) 86%, var(--color-text-main));
+}
+.ui-btn-retry-danger:hover:not(:disabled) {
+  background-color: color-mix(in oklab, var(--color-danger) 14%, transparent);
+}
+.ui-btn-retry-primary {
+  background-color: color-mix(in oklab, var(--color-primary) 9%, transparent);
+  border-color: color-mix(in oklab, var(--color-primary) 24%, transparent);
+  color: color-mix(in oklab, var(--color-primary) 90%, var(--color-text-main));
+}
+.ui-btn-retry-primary:hover:not(:disabled) {
+  background-color: color-mix(in oklab, var(--color-primary) 15%, transparent);
+}
+
+/* Neo-Brutalism（.brutal）：实色贴纸底 + 硬黑描边 + 高对比墨字 */
+.brutal .ui-tone-success {
+  background-color: #d9f4e3;
+  border-color: #14131a;
+  color: #14131a;
+}
+.brutal .ui-tone-warning {
+  background-color: #ffeccd;
+  border-color: #14131a;
+  color: #14131a;
+}
+.brutal .ui-tone-danger {
+  background-color: #ffdede;
+  border-color: #14131a;
+  color: #14131a;
+}
+.brutal .ui-tone-info,
+.brutal .ui-icon-info {
+  background-color: #dfe9ff;
+  border-color: #14131a;
+  color: #14131a;
+}
+.brutal .ui-icon-info {
+  border: 2px solid #14131a;
+  box-shadow: 2px 2px 0 0 #14131a;
+}
+.brutal .ui-icon-warning {
+  background-color: #ffeccd;
+  color: #14131a;
+  border: 2px solid #14131a;
+  box-shadow: 2px 2px 0 0 #14131a;
+}
+.brutal .ui-card-danger,
+.brutal .ui-card-danger-muted {
+  border-color: #e5484d;
+}
+.brutal .ui-card-danger:hover {
+  border-color: #14131a;
+}
+.brutal .ui-card-warning {
+  border-color: #d98200;
+}
+.brutal .ui-card-warning:hover {
+  border-color: #14131a;
+}
+.brutal .ui-alert-danger {
+  background-color: #ffdede;
+  border-color: #14131a;
+  color: #14131a;
+}
+.brutal .ui-bar-success {
+  background-color: var(--color-success);
+}
+.brutal .ui-bar-warning {
+  background-color: var(--color-warning);
+}
+.brutal .ui-bar-danger {
+  background-color: var(--color-danger);
+}
+.brutal .ui-btn-retry-danger {
+  background-color: #ffdede;
+  border-color: #14131a;
+  color: #14131a;
+}
+.brutal .ui-btn-retry-danger:hover:not(:disabled) {
+  background-color: #ffc5c5;
+}
+.brutal .ui-btn-retry-primary {
+  background-color: #ffe0c7;
+  border-color: #14131a;
+  color: #14131a;
+}
+.brutal .ui-btn-retry-primary:hover:not(:disabled) {
+  background-color: #ffcca3;
+}
+.brutal .ui-text-success {
+  color: #097c56;
+}
+.brutal .ui-text-warning {
+  color: #9a5b00;
+}
+.brutal .ui-text-danger {
+  color: #c22e33;
+}
+.brutal .ui-text-info {
+  color: #1e40c8;
+}

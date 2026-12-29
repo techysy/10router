@@ -9,33 +9,33 @@ import { onLocaleChange, translate } from "@/i18n/runtime";
 const FOCUS_CLASSES =
   "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/35 focus-visible:ring-offset-1 focus-visible:ring-offset-surface";
 
-// Status badge metadata — aligned to 10Router's semantic palette (green / blue /
-// amber / red / neutral surface tokens) so the board matches the rest of the app.
+// Status badge metadata — driven by semantic theme variables via globals.css
+// so badges adapt cleanly to light warm glass, dark, brutal, Nord and Dracula.
 export const STATUS_META = {
   "checked-in": {
     label: "Checked in",
-    tone: "bg-green-500/10 text-green-600 dark:text-green-400 border-green-500/20",
-    dot: "bg-green-500",
+    tone: "ui-tone-success",
+    dot: "bg-success",
   },
   already: {
     label: "Already done",
-    tone: "bg-blue-500/10 text-blue-600 dark:text-blue-400 border-blue-500/20",
-    dot: "bg-blue-500",
+    tone: "ui-tone-info",
+    dot: "bg-info",
   },
   pending: {
     label: "Pending",
-    tone: "bg-amber-500/10 text-amber-600 dark:text-amber-400 border-amber-500/20",
-    dot: "bg-amber-500",
+    tone: "ui-tone-warning",
+    dot: "bg-warning",
   },
   failed: {
     label: "Failed",
-    tone: "bg-red-500/10 text-red-600 dark:text-red-400 border-red-500/20",
-    dot: "bg-red-500",
+    tone: "ui-tone-danger",
+    dot: "bg-danger",
   },
   need_captcha: {
     label: "Need CAPTCHA",
-    tone: "bg-amber-500/10 text-amber-600 dark:text-amber-400 border-amber-500/20",
-    dot: "bg-amber-500",
+    tone: "ui-tone-warning",
+    dot: "bg-warning",
   },
   cooling: {
     label: "Auth cooling",
@@ -44,8 +44,8 @@ export const STATUS_META = {
   },
   wechat_required: {
     label: "Bind WeChat",
-    tone: "bg-amber-500/10 text-amber-600 dark:text-amber-400 border-amber-500/20",
-    dot: "bg-amber-500",
+    tone: "ui-tone-warning",
+    dot: "bg-warning",
   },
   "no-activity": {
     label: "No activity",
@@ -184,19 +184,19 @@ export function SegmentedProgressBar({ done = 0, pending = 0, attention = 0, tot
     >
       {donePct > 0 && (
         <div
-          className={`h-full transition-all duration-300 motion-reduce:transition-none ${muted ? "bg-text-subtle/45" : "bg-green-500"}`}
+          className={`h-full transition-all duration-300 motion-reduce:transition-none ${muted ? "ui-bar-success-muted" : "ui-bar-success"}`}
           style={{ width: `${donePct}%` }}
         />
       )}
       {pendingPct > 0 && (
         <div
-          className={`h-full transition-all duration-300 motion-reduce:transition-none ${muted ? "bg-amber-500/40" : "bg-amber-500"}`}
+          className={`h-full transition-all duration-300 motion-reduce:transition-none ${muted ? "ui-bar-warning-muted" : "ui-bar-warning"}`}
           style={{ width: `${pendingPct}%` }}
         />
       )}
       {attentionPct > 0 && (
         <div
-          className={`h-full transition-all duration-300 motion-reduce:transition-none ${muted ? "bg-red-500/45" : "bg-red-500"}`}
+          className={`h-full transition-all duration-300 motion-reduce:transition-none ${muted ? "ui-bar-danger-muted" : "ui-bar-danger"}`}
           style={{ width: `${attentionPct}%` }}
         />
       )}
@@ -209,17 +209,17 @@ export function SegmentedProgressBar({ done = 0, pending = 0, attention = 0, tot
 function KpiTile({ label, value, valueSuffix, badge, badgeTitle, badgeTone = "default", valueTone = "default", sub, progress }) {
   const tones = {
     default: "text-text-main",
-    green: "text-green-600 dark:text-green-400",
-    blue: "text-blue-600 dark:text-blue-400",
-    amber: "text-amber-600 dark:text-amber-400",
-    red: "text-red-600 dark:text-red-400",
+    green: "ui-text-success",
+    blue: "ui-text-info",
+    amber: "ui-text-warning",
+    red: "ui-text-danger",
     muted: "text-text-muted",
   };
   const badgeTones = {
     default: "bg-surface-2/80 text-text-muted border-border-subtle",
-    green: "bg-green-500/10 text-green-600 dark:text-green-400 border-green-500/20",
-    red: "bg-red-500/10 text-red-600 dark:text-red-400 border-red-500/20",
-    amber: "bg-amber-500/10 text-amber-600 dark:text-amber-400 border-amber-500/20",
+    green: "ui-tone-success",
+    red: "ui-tone-danger",
+    amber: "ui-tone-warning",
   };
   return (
     <div className="min-h-[100px] rounded-[var(--radius-pill)] border border-border-subtle bg-bg px-3.5 py-3 flex flex-col justify-between gap-2 min-w-0">
@@ -315,7 +315,7 @@ export function AccountRow({ acc, itemKey }) {
         </div>
         <div className="flex items-center gap-1.5 shrink-0">
           {acc.claimedAmount > 0 && (
-            <span className="text-[11px] font-medium text-green-600 dark:text-green-400 tabular-nums">
+            <span className="text-[11px] font-medium ui-text-success tabular-nums">
               +{formatNumber(acc.claimedAmount)}
             </span>
           )}
@@ -647,20 +647,20 @@ export default function CheckinStatusCard({ settingsVersion, onSettingChange, on
     let cardTone = "border-border-subtle bg-surface shadow-[var(--shadow-soft)] hover:border-border";
     if (!item.enabled) {
       cardTone = attention
-        ? "border-red-500/25 bg-bg-alt/65 opacity-85 hover:opacity-100"
+        ? "ui-card-danger-muted bg-bg-alt/65 opacity-85 hover:opacity-100"
         : "border-border-subtle bg-bg-alt/65 opacity-80 hover:opacity-100";
     } else if (attention) {
-      cardTone = "border-red-500/30 bg-surface shadow-[var(--shadow-soft)] hover:border-red-500/45";
+      cardTone = "ui-card-danger bg-surface shadow-[var(--shadow-soft)]";
     } else if (hasPending) {
-      cardTone = "border-amber-500/25 bg-surface shadow-[var(--shadow-soft)] hover:border-amber-500/40";
+      cardTone = "ui-card-warning bg-surface shadow-[var(--shadow-soft)]";
     }
 
     let statusText = translate("All done");
-    let statusBadgeClass = "border-green-500/20 bg-green-500/10 text-green-600 dark:text-green-400";
+    let statusBadgeClass = "ui-tone-success";
     if (attentionCount > 0) {
       const compactIssues = summarizeIssues(item.counts);
       statusText = compactIssues || translate("{count} need attention").replace("{count}", String(attentionCount));
-      statusBadgeClass = "border-red-500/20 bg-red-500/10 text-red-600 dark:text-red-400";
+      statusBadgeClass = "ui-tone-danger";
     } else if (!item.enabled) {
       const suffix = hasPending
         ? translate("Pending {count}").replace("{count}", String(item.counts.pending))
@@ -671,7 +671,7 @@ export default function CheckinStatusCard({ settingsVersion, onSettingChange, on
       statusBadgeClass = "border-border-subtle bg-surface-2/80 text-text-muted";
     } else if (hasPending) {
       statusText = translate("Pending {count}").replace("{count}", String(item.counts.pending));
-      statusBadgeClass = "border-amber-500/20 bg-amber-500/10 text-amber-600 dark:text-amber-400";
+      statusBadgeClass = "ui-tone-warning";
     } else if (item.counts.total === 0) {
       statusText = translate("No accounts tracked yet");
       statusBadgeClass = "border-border-subtle bg-surface-2/80 text-text-muted";
@@ -686,11 +686,9 @@ export default function CheckinStatusCard({ settingsVersion, onSettingChange, on
     let retryTone =
       "text-text-subtle/70 border border-transparent hover:text-text-main hover:bg-surface-2";
     if (attention && item.enabled) {
-      retryTone =
-        "text-red-600 dark:text-red-400 bg-red-500/8 border border-red-500/20 hover:bg-red-500/15";
+      retryTone = "border ui-btn-retry-danger";
     } else if (actionable && item.enabled) {
-      retryTone =
-        "text-primary bg-primary/8 border border-primary/20 hover:bg-primary/14";
+      retryTone = "border ui-btn-retry-primary";
     } else if (actionable) {
       retryTone =
         "text-text-muted border border-border-subtle hover:text-primary hover:bg-primary/5";
@@ -770,7 +768,7 @@ export default function CheckinStatusCard({ settingsVersion, onSettingChange, on
             <span className="text-text-muted leading-none">{translate("Progress")}</span>
             <span
               className={`font-semibold tabular-nums leading-none ${
-                attention ? "text-red-600 dark:text-red-400" : "text-text-main"
+                attention ? "ui-text-danger" : "text-text-main"
               }`}
             >
               {`${doneCount} / ${item.counts.total}`}
@@ -796,7 +794,7 @@ export default function CheckinStatusCard({ settingsVersion, onSettingChange, on
           {item.claimedToday > 0 && (
             <span
               title={translate("Credits today")}
-              className="shrink-0 text-[11px] font-semibold tabular-nums text-green-600 dark:text-green-400"
+              className="shrink-0 text-[11px] font-semibold tabular-nums ui-text-success"
             >
               +{formatNumber(item.claimedToday)}
             </span>
@@ -941,14 +939,14 @@ export default function CheckinStatusCard({ settingsVersion, onSettingChange, on
         </div>
 
         {error && (
-          <div role="alert" className="mb-3 flex flex-wrap items-center gap-2 rounded-[var(--radius-pill)] border border-red-500/30 bg-red-500/5 px-3 py-2 text-xs text-red-600 dark:text-red-400">
+          <div role="alert" className="mb-3 flex flex-wrap items-center gap-2 rounded-[var(--radius-pill)] border ui-alert-danger px-3 py-2 text-xs">
             <span aria-hidden="true" className="material-symbols-outlined text-[16px] shrink-0">error</span>
             <span className="min-w-0 flex-1 break-words">{error}</span>
             <button
               type="button"
               onClick={loadStatus}
               disabled={loading || Boolean(runningKey)}
-              className={`inline-flex items-center gap-1 rounded-[8px] px-2 py-0.5 font-medium hover:bg-red-500/10 cursor-pointer disabled:opacity-50 ${FOCUS_CLASSES}`}
+              className={`inline-flex items-center gap-1 rounded-[8px] px-2 py-0.5 font-medium hover:bg-danger/10 cursor-pointer disabled:opacity-50 ${FOCUS_CLASSES}`}
             >
               {translate("Retry")}
             </button>
@@ -1025,9 +1023,9 @@ export default function CheckinStatusCard({ settingsVersion, onSettingChange, on
                           active
                             ? "opacity-90"
                             : tab.tone === "red"
-                              ? "text-red-600 dark:text-red-400 font-semibold"
+                              ? "ui-text-danger font-semibold"
                               : tab.tone === "amber"
-                                ? "text-amber-600 dark:text-amber-400 font-semibold"
+                                ? "ui-text-warning font-semibold"
                                 : "opacity-75";
                         return (
                           <button

@@ -13,8 +13,10 @@ import TokenSaverClient from "../token-saver/TokenSaverClient";
 // toggle they are after without scanning every card.
 function GroupHeader({ icon, tone, title, subtitle, summary }) {
   const tones = {
-    amber: "bg-amber-500/10 text-amber-500",
-    cyan: "bg-cyan-500/10 text-cyan-500",
+    amber: "ui-icon-warning",
+    cyan: "ui-icon-info",
+    info: "ui-icon-info",
+    primary: "bg-primary/10 text-primary",
   };
   return (
     <div className="mb-4">
@@ -41,9 +43,10 @@ function GroupHeader({ icon, tone, title, subtitle, summary }) {
 function Chip({ children, tone = "default" }) {
   const tones = {
     default: "bg-bg-alt text-text-muted border-border/60",
-    cyan: "bg-cyan-500/10 text-cyan-600 dark:text-cyan-400 border-cyan-500/20",
-    amber: "bg-amber-500/10 text-amber-600 dark:text-amber-400 border-amber-500/20",
-    rose: "bg-rose-500/10 text-rose-500 border-rose-500/20",
+    cyan: "ui-tone-info",
+    info: "ui-tone-info",
+    amber: "ui-tone-warning",
+    rose: "ui-tone-danger",
   };
   return (
     <span
@@ -129,9 +132,9 @@ function StandaloneCampaignPanel({
   const fallbackText = String(title || "?").trim().slice(0, 2).toUpperCase();
 
   const noticeTones = {
-    green: "border-green-500/25 bg-green-500/10 text-green-600 dark:text-green-400",
-    amber: "border-amber-500/25 bg-amber-500/10 text-amber-600 dark:text-amber-400",
-    error: "border-red-500/30 bg-red-500/10 text-red-600 dark:text-red-400",
+    green: "ui-tone-success",
+    amber: "ui-tone-warning",
+    error: "ui-tone-danger",
     muted: "border-border-subtle bg-surface-2 text-text-muted",
   };
   const noticeIcons = {
@@ -422,13 +425,13 @@ export default function ExperimentalClient() {
         <Card>
           <GroupHeader
             icon="tune"
-            tone="cyan"
+            tone="info"
             title={translate("Standalone switches")}
             subtitle={translate("Independent switches that are not tied to a daily check-in")}
             summary={countSummary(standaloneOn, STANDALONE_KEYS.length)}
           />
           {standaloneError && (
-            <div className="mb-3 rounded-[var(--radius-pill)] border border-red-500/30 bg-red-500/5 px-3 py-2 text-xs text-red-600 dark:text-red-400">
+            <div className="mb-3 rounded-[var(--radius-pill)] border ui-alert-danger px-3 py-2 text-xs">
               {standaloneError}
             </div>
           )}
@@ -514,7 +517,7 @@ export default function ExperimentalClient() {
                   {translate("When a CodeBuddy 11128 (unapproved channel) hits, log one redacted shape line — counts, field names and a structural hash; never message text, tool schemas, headers or credentials. Hot-switchable, no restart needed.")}
                 </p>
                 {settings.debugCbRequestShapeEnv === true && settings.debugCbRequestShape !== true && (
-                  <p className="text-xs text-amber-600 dark:text-amber-400 mt-1">
+                  <p className="text-xs ui-text-warning mt-1">
                     {translate("Currently ON via environment variable DEBUG_CB_REQUEST_SHAPE — turning the toggle off here won't disable it until the env var is removed.")}
                   </p>
                 )}
