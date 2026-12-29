@@ -29,6 +29,7 @@ const glm = {
       method: "POST",
       headers: {
         "Content-Type": "application/json",
+        Accept: "application/json",
         Authorization: `Bearer ${zcodePollToken}`,
       },
       body: JSON.stringify({ provider: config.providerId || "zai" }),
@@ -45,13 +46,20 @@ const glm = {
     if (!data.flow_id || !data.authorize_url) {
       throw new Error("Zai OAuth init response missing flow_id/authorize_url");
     }
+    // 优先使用服务端回传的 poll_token（缺省回退本地生成的随机 token），
+    // 并优先以服务端 server_time 计算相对过期秒数，避免本机时钟偏差导致
+    // 轮询越过上游 expires_at 触发 HTTP 400 invalid_flow。
+    const serverPollToken =
+      typeof data.poll_token === "string" && data.poll_token.trim()
+        ? data.poll_token.trim()
+        : zcodePollToken;
     return {
       device_code: data.flow_id,
       verification_uri: data.authorize_url,
       // expires_at 是上游绝对时间戳；换算为相对秒数供 UI 倒计时
-      expires_in: relativeSeconds(data.expires_at) ?? 300,
+      expires_in: relativeSeconds(data.expires_at, data.server_time) ?? 300,
       interval: data.poll_interval_sec || 3,
-      _zcodePollToken: zcodePollToken,
+      _zcodePollToken: serverPollToken,
     };
   },
   pollToken: async (config, deviceCode, _codeVerifier, extraData) => {
@@ -67,14 +75,18 @@ const glm = {
     }
 
     const response = await fetch(`${config.cliPollUrl}/${encodeURIComponent(deviceCode)}`, {
-      headers: { Authorization: `Bearer ${zcodePollToken}` },
+      headers: {
+        Accept: "application/json",
+        Authorization: `Bearer ${zcodePollToken}`,
+      },
     });
     if (!response.ok) {
+      const errorText = await response.text().catch(() => "");
       return {
         ok: true,
         data: {
           error: "access_denied",
-          error_description: `Zai poll failed (HTTP ${response.status})`,
+          error_description: formatPollHttpError(response.status, errorText),
         },
       };
     }
@@ -290,12 +302,40 @@ function isSuccessCode(code) {
   return code === undefined || code === null || code === 0 || code === 200 || code === "0" || code === "200";
 }
 
-// 绝对时间戳（秒或毫秒）→ 距现在的秒数；缺失/非法返回 null。
-function relativeSeconds(expiresAt) {
+// 将 poll 的非 2xx 响应体解析为可读错误信息（避免吞掉上游 code/msg，如 3004 invalid_flow）。
+function formatPollHttpError(status, errorText) {
+  const base = `Zai poll failed (HTTP ${status})`;
+  if (!errorText) return base;
+  try {
+    const payload = JSON.parse(errorText);
+    const code = payload?.code;
+    const msg = payload?.msg || payload?.message || payload?.error_description || payload?.error;
+    const parts = [];
+    if (code !== undefined && code !== null && code !== "") parts.push(`code ${code}`);
+    if (msg) parts.push(String(msg));
+    if (parts.length) {
+      const hint = String(code) === "3004" || String(msg).toLowerCase() === "invalid_flow"
+        ? " — login session expired or invalid, please retry"
+        : "";
+      return `${base}: ${parts.join(" ")}${hint}`;
+    }
+  } catch {
+    // 非 JSON 响应，截断回显
+  }
+  const snippet = String(errorText).trim().slice(0, 160);
+  return snippet ? `${base}: ${snippet}` : base;
+}
+
+// 绝对时间戳（秒或毫秒）→ 距参考时间（默认当前时间）的秒数；缺失/非法返回 null。
+function relativeSeconds(expiresAt, serverTime) {
   const raw = Number(expiresAt);
   if (!Number.isFinite(raw) || raw <= 0) return null;
   const ms = raw > 1e12 ? raw : raw * 1000;
-  const seconds = Math.floor((ms - Date.now()) / 1000);
+  const refRaw = Number(serverTime);
+  const nowMs = Number.isFinite(refRaw) && refRaw > 0
+    ? (refRaw > 1e12 ? refRaw : refRaw * 1000)
+    : Date.now();
+  const seconds = Math.floor((ms - nowMs) / 1000);
   return seconds > 0 ? seconds : null;
 }
 

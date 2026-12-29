@@ -8,7 +8,7 @@ export default {
     textIcon: "SA",
     website: "https://www.searchapi.io",
     notice: {
-      apiKeyUrl: "https://www.searchapi.io/dashboard"
+      apiKeyUrl: "https://www.searchapi.io/users/sign_in"
     }
   },
   category: "apikey",

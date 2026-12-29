@@ -8,7 +8,7 @@ export default {
     textIcon: "SP",
     website: "https://serper.dev",
     notice: {
-      apiKeyUrl: "https://serper.dev/api-key"
+      apiKeyUrl: "https://serper.dev/api-keys"
     }
   },
   category: "apikey",

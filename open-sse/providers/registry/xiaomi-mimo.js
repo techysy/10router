@@ -25,7 +25,7 @@ export default {
     icon: "smart_toy",
     color: "#FF6900",
     textIcon: "XM",
-    website: "https://xiaomimimo.com",
+    website: "https://platform.xiaomimimo.com",
     notice: {
       apiKeyUrl: "https://platform.xiaomimimo.com/console/api-keys",
       // Cloud card → cloud console. This used to point at the Desktop invite page,

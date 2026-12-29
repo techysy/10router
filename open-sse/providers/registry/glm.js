@@ -11,7 +11,7 @@ export default {
     textIcon: "GL",
     website: "https://open.bigmodel.cn",
     notice: {
-      apiKeyUrl: "https://open.bigmodel.cn/usercenter/apikeys",
+      apiKeyUrl: "https://open.bigmodel.cn/",
       signupUrl: "https://chat.z.ai",
     },
   },

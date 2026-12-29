@@ -13,7 +13,7 @@ export default {
     textIcon: "BB",
     website: "https://blackbox.ai",
     notice: {
-      apiKeyUrl: "https://www.blackbox.ai/api-management",
+      apiKeyUrl: "https://app.blackbox.ai",
     },
   },
   category: "apikey",

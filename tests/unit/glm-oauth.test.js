@@ -206,6 +206,52 @@ describe("glm OAuth 流程（ZCode CLI 轮询协议）", () => {
     const result = await glmOauthProvider.pollToken(glmOauthProvider.config, "flow-123", null, {});
     expect(result.data.error).toBe("access_denied");
   });
+
+  it("优先采用服务端返回的 poll_token 与 server_time 计算 expires_in", async () => {
+    const serverTime = 1_798_000_000;
+    const origFetch = globalThis.fetch;
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (url, init) => {
+        if (String(url) === "https://zcode.z.ai/api/v1/oauth/cli/init") {
+          return jsonResponse({
+            code: 0,
+            data: {
+              authorize_url: "https://chat.z.ai/api/oauth/authorize?x=2",
+              flow_id: "flow-srv",
+              poll_token: "server-issued-poll-token",
+              poll_interval_sec: 2,
+              server_time: serverTime,
+              expires_at: serverTime + 240,
+            },
+          });
+        }
+        return origFetch(url, init);
+      }),
+    );
+
+    const device = await glmOauthProvider.requestDeviceCode(glmOauthProvider.config);
+    expect(device._zcodePollToken).toBe("server-issued-poll-token");
+    expect(device.expires_in).toBe(240);
+  });
+
+  it("poll HTTP 400 invalid_flow（code 3004）保留上游诊断信息", async () => {
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async () =>
+        jsonResponse({ code: 3004, msg: "invalid_flow", logid: "abc" }, 400),
+      ),
+    );
+
+    const result = await glmOauthProvider.pollToken(glmOauthProvider.config, "flow-expired", null, {
+      _zcodePollToken: "t",
+    });
+    expect(result.ok).toBe(true);
+    expect(result.data.error).toBe("access_denied");
+    expect(result.data.error_description).toContain("HTTP 400");
+    expect(result.data.error_description).toContain("3004");
+    expect(result.data.error_description).toContain("invalid_flow");
+  });
 });
 
 describe("glm executor + usage（双认证凭证）", () => {

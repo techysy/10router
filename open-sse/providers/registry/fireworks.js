@@ -9,7 +9,7 @@ export default {
     textIcon: "FW",
     website: "https://fireworks.ai",
     notice: {
-      apiKeyUrl: "https://fireworks.ai/account/api-keys",
+      apiKeyUrl: "https://app.fireworks.ai/api-keys",
     },
   },
   category: "apikey",

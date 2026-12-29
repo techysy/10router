@@ -9,7 +9,7 @@ export default {
     textIcon: "GC",
     website: "https://open.bigmodel.cn",
     notice: {
-      apiKeyUrl: "https://open.bigmodel.cn/usercenter/apikeys",
+      apiKeyUrl: "https://open.bigmodel.cn/",
     },
   },
   category: "apikey",

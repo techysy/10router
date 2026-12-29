@@ -241,23 +241,23 @@ export const MODEL_CAPABILITIES = {
   // Kimi flagship + coding (platform + Kimi Code ids) — vision/video native
   "kimi-k3":           { vision: true, videoInput: true, reasoning: true, thinkingFormat: "kimi", thinkingCanDisable: false, contextWindow: 1048576, maxOutput: 131072 },
   "k3":                { vision: true, videoInput: true, reasoning: true, thinkingFormat: "kimi", thinkingCanDisable: false, contextWindow: 1048576, maxOutput: 131072 },
+  "k3-256k":           { vision: true, reasoning: true, thinkingFormat: "kimi", thinkingCanDisable: false, contextWindow: 262144, maxOutput: 131072 },
   "kimi-k3.1-pro":     { vision: true, videoInput: true, reasoning: true, thinkingFormat: "kimi", thinkingCanDisable: false, contextWindow: 1048576, maxOutput: 131072 },
+  "k3.1-pro":          { vision: true, videoInput: true, reasoning: true, thinkingFormat: "kimi", thinkingCanDisable: false, contextWindow: 1048576, maxOutput: 131072 },
+  "kimi-k3.1-pro-highspeed": { vision: true, videoInput: true, reasoning: true, thinkingFormat: "kimi", thinkingCanDisable: false, contextWindow: 1048576, maxOutput: 131072 },
+  "k3.1-pro-highspeed":{ vision: true, videoInput: true, reasoning: true, thinkingFormat: "kimi", thinkingCanDisable: false, contextWindow: 1048576, maxOutput: 131072 },
   "kimi-k3.1-pro-fast":{ vision: true, videoInput: true, reasoning: true, thinkingFormat: "kimi", thinkingCanDisable: false, contextWindow: 1048576, maxOutput: 131072 },
-  // Kimi K3.2 Flash（2026-12-22 官方发布，platform.moonshot.ai/docs/guide/kimi-k3-2-flash-quickstart
-  // + /docs/pricing/chat 价格表）：Kimi 首个 Flash 模型——主打速度与成本，面向日常高频、
-  // 低延迟场景。1M 上下文（K3 系列同档 1,048,576）、原生图片+视频输入、always-on
-  // reasoning（effort 档 low/high/max）、工具调用。官方价 $0.30/$1.20 每 MTok
-  // （缓存命中 $0.006，5m 写 $0.30 / 1h 写 $0.60）。
-  // ⚠️ 官方 API 平台**尚未开放**（文档原文：isn't available on the Kimi API Platform
-  // yet — contact sales），当前只有转售渠道在供（CodeBuddy CN/intl、QwenWork CN、
-  // OpenCode Go）；平台版 id 同为 kimi-k3.2-flash，将来开放后同一行即可命中。
+  // Kimi K3.2 Flash（2026-12-22 官方发布，platform.kimi.ai/docs/models.md +
+  // www.kimi.com/code/docs/en/kimi-code/models.html）：Kimi 首个 Flash 模型——
+  // 1M 上下文（1,048,576）、原生图片+视频输入、always-on reasoning（effort low/high/max）。
   "kimi-k3.2-flash":   { vision: true, videoInput: true, reasoning: true, thinkingFormat: "kimi", thinkingCanDisable: false, contextWindow: 1048576, maxOutput: 131072 },
+  "k3.2-flash":        { vision: true, videoInput: true, reasoning: true, thinkingFormat: "kimi", thinkingCanDisable: false, contextWindow: 1048576, maxOutput: 131072 },
   // StepAudio 3 Music（stepfun 原生 /v1/audio/music 异步任务，docs 2026-11-05）：
   // 输入 自然语言+歌词+可选参考音频，输出音乐；非 chat 模型，无上下文口径——
   // audioInput/audioOutput 声明给 UI 徽章，窗口/输出取保守占位（kind:"music" 不进
   // chat 能力审计的 floor 回放）。
   "stepaudio-3-music-preview": { audioInput: true, audioOutput: true, contextWindow: 32000, maxOutput: 32000 },
-  "kimi-for-coding":   { vision: true, videoInput: true, reasoning: true, thinkingFormat: "kimi", thinkingCanDisable: false, contextWindow: 262144, maxOutput: 65536 },
+  "kimi-for-coding":   { vision: true, videoInput: true, reasoning: true, thinkingFormat: "kimi", thinkingCanDisable: false, contextWindow: 1048576, maxOutput: 65536 },
   "kimi-for-coding-highspeed": { vision: true, videoInput: true, reasoning: true, thinkingFormat: "kimi", thinkingCanDisable: false, contextWindow: 262144, maxOutput: 65536 },
   "kimi-k2.7-code":    { vision: true, videoInput: true, reasoning: true, thinkingFormat: "kimi", thinkingCanDisable: false, contextWindow: 262144, maxOutput: 65536 },
   "kimi-k2.7-code-highspeed": { vision: true, videoInput: true, reasoning: true, thinkingFormat: "kimi", thinkingCanDisable: false, contextWindow: 262144, maxOutput: 65536 },

@@ -14,7 +14,7 @@ export default {
     textIcon: "KG",
     website: "https://kilo.ai",
     notice: {
-      apiKeyUrl: "https://kilo.ai/dashboard?tab=apiKeys",
+      apiKeyUrl: "https://app.kilo.ai/profile",
     },
   },
   authType: "apikey",

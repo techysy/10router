@@ -42,7 +42,7 @@ export default {
     icon: "smart_toy",
     color: "#FF6900",
     textIcon: "XMD",
-    website: "https://mimo.xiaomimimo.com",
+    website: "https://platform.xiaomimimo.com",
     notice: {
       text: "Account-session models. Requires MiMo Desktop to be installed and signed in on this machine — the session cookie is read from it locally and never stored here. No API key is needed for these models.",
       signupUrl: "https://mimo.xiaomimimo.com/desktop/invite/",

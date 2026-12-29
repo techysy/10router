@@ -59,21 +59,28 @@ export default {
     },
   ],
   models: [
-    // Flagship K3 — platform.kimi.ai id `kimi-k3`, Kimi Code OAuth id `k3` (up to 1M)
+    // Keep kimi-k3 at models[0] (connection validation ping model safety).
+    // Official platform ids (platform.kimi.ai/docs/models.md, verified 2026-12-29):
     { id: "kimi-k3", name: "Kimi K3" },
+    { id: "kimi-k3.1-pro", name: "Kimi K3.1 Pro" },
+    { id: "kimi-k3.1-pro-highspeed", name: "Kimi K3.1 Pro Highspeed" },
+    { id: "kimi-k3.2-flash", name: "Kimi K3.2 Flash" },
+    // Kimi Code OAuth ids (www.kimi.com/code/docs/en/kimi-code/models.html, verified 2026-12-29):
+    { id: "k3.2-flash", name: "Kimi K3.2 Flash (Code)" },
+    { id: "k3.1-pro", name: "Kimi K3.1 Pro (Code)" },
+    { id: "k3.1-pro-highspeed", name: "Kimi K3.1 Pro Highspeed (Code)" },
     { id: "k3", name: "Kimi K3 (Code)" },
-    // Kimi Code subscription stable ids (map to K2.7 Code backend)
-    { id: "kimi-for-coding", name: "Kimi for Coding" },
+    { id: "k3-256k", name: "Kimi K3 256K (Code)" },
+    // Kimi Code legacy aliases — retiring 2027-01-12 per official Kimi Code docs.
+    { id: "kimi-for-coding", name: "Kimi for Coding (K2.8 Preview)" },
     { id: "kimi-for-coding-highspeed", name: "Kimi for Coding Highspeed" },
-    // Pay-as-you-go platform ids
+    // Legacy pay-as-you-go platform ids — closed to new accounts, kept for
+    // pre-2026-11-01 grandfathered users (expected deprecation late Dec 2026).
     { id: "kimi-k2.7-code", name: "Kimi K2.7 Code" },
     { id: "kimi-k2.7-code-highspeed", name: "Kimi K2.7 Code Highspeed" },
     { id: "kimi-k2.6", name: "Kimi K2.6" },
-    // kimi-k2.5 / kimi-k2.5-thinking removed: Moonshot retired kimi-k2.5 and the
-    // moonshot-v1 series on 2026-08-31 (platform-side 404s). Third-party gateway
-    // registries (codebuddy/bai/cursor/ollama/…) keep their own kimi-k2.5 rows —
-    // those are hosted by the respective gateways, not Moonshot.
-    { id: "kimi-latest", name: "Kimi Latest" },
+    // kimi-latest / kimi-k2.5 / kimi-k2.5-thinking / moonshot-v1 removed:
+    // explicitly marked Deprecated in platform.kimi.ai/docs/models.md (no grandfathering).
   ],
   serviceKinds: ["llm", "webSearch"],
   searchViaChat: {
