@@ -159,4 +159,27 @@ describe("disabled models — one canonical key per provider", () => {
     expect(rows).not.toContain(MIXED);
     expect(rows).not.toContain(storageName(MIXED));
   });
+
+  it("atomically applies enableIds and disableIds via updateDisabledModels", async () => {
+    await repo.disableModels(MIXED, ["keep-off", "turn-on"]);
+    const kv = await getAdapter();
+    kv.run(
+      `INSERT INTO kv(scope, key, value) VALUES(?, ?, ?) ON CONFLICT(scope, key) DO UPDATE SET value = excluded.value`,
+      ["disabledModels", MIXED, JSON.stringify(["stale-row"])],
+    );
+
+    await repo.updateDisabledModels(storageName(MIXED), {
+      enableIds: ["turn-on"],
+      disableIds: ["turn-off", "turn-off"],
+    });
+    expect((await repo.getDisabledByProvider(MIXED)).sort()).toEqual(["keep-off", "turn-off"]);
+    const rows = kv.all(`SELECT key FROM kv WHERE scope = ?`, ["disabledModels"]).map((r) => r.key);
+    expect(rows.filter((k) => k === MIXED || k === storageName(MIXED))).toEqual([storageName(MIXED)]);
+
+    // Clearing everything removes the row completely.
+    await repo.updateDisabledModels(MIXED, { enableIds: ["keep-off", "turn-off"] });
+    expect(await repo.getDisabledByProvider(storageName(MIXED))).toEqual([]);
+    const rowsAfter = kv.all(`SELECT key FROM kv WHERE scope = ?`, ["disabledModels"]).map((r) => r.key);
+    expect(rowsAfter.filter((k) => k === MIXED || k === storageName(MIXED))).toEqual([]);
+  });
 });

@@ -219,3 +219,30 @@ export async function enableModels(providerAlias, ids) {
     }
   });
 }
+
+// Atomically apply both enable and disable deltas inside one transaction so
+// plan-tier switches ("only X & below") never race or expose a half-updated set.
+export async function updateDisabledModels(providerAlias, { enableIds = [], disableIds = [] } = {}) {
+  if (!providerAlias) return;
+  const toEnable = Array.isArray(enableIds) ? enableIds.filter((id) => typeof id === "string" && id.length > 0) : [];
+  const toDisable = Array.isArray(disableIds) ? disableIds.filter((id) => typeof id === "string" && id.length > 0) : [];
+  if (toEnable.length === 0 && toDisable.length === 0) return;
+
+  const db = await getAdapter();
+  const { canonical, keys } = await siblingKeys(providerAlias);
+  db.transaction(() => {
+    const current = new Set(readFresh(db, keys, canonical));
+    for (const id of toEnable) current.delete(id);
+    for (const id of toDisable) current.add(id);
+    const next = [...current];
+    if (next.length === 0) {
+      for (const key of keys) db.run(DELETE_ROW, [SCOPE, key]);
+      return;
+    }
+    db.run(WRITE_ROW, [SCOPE, canonical, stringifyJson(next)]);
+    for (const key of keys) {
+      if (key === canonical) continue;
+      db.run(DELETE_ROW, [SCOPE, key]);
+    }
+  });
+}

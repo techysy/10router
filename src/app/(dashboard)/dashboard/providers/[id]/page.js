@@ -24,6 +24,7 @@ import { extractAccountsVerificationUrl } from "@/shared/utils/validationUrl";
 import { translateQuotaError } from "@/shared/utils/quotaError";
 import { cn } from "@/shared/utils/cn";
 import ModelRow from "./ModelRow";
+import PlanTierBar from "./PlanTierBar";
 import PassthroughModelsSection from "./PassthroughModelsSection";
 import CompatibleModelsSection from "./CompatibleModelsSection";
 import ConnectionRow from "./ConnectionRow";
@@ -159,6 +160,7 @@ export default function ProviderDetailPage() {
   const [liveModels, setLiveModels] = useState([]);
   const [kiloFreeModels, setKiloFreeModels] = useState([]);
   const [disabledModelIds, setDisabledModelIds] = useState([]);
+  const [planTierUpdating, setPlanTierUpdating] = useState(false);
   const [confirmState, setConfirmState] = useState(null);
   const [showAgRiskModal, setShowAgRiskModal] = useState(false);
   const [oneByOneRunning, setOneByOneRunning] = useState(false);
@@ -703,6 +705,28 @@ export default function ProviderDetailPage() {
       if (res.ok) await fetchDisabledModels();
     } catch (error) {
       console.log("Error enabling model:", error);
+    }
+  };
+
+  const handleApplyPlanTierToggle = async ({ enableIds = [], disableIds = [] }) => {
+    if (!enableIds.length && !disableIds.length) return;
+    setPlanTierUpdating(true);
+    try {
+      const res = await fetch("/api/models/disabled", {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ providerAlias: providerStorageAlias, enableIds, disableIds }),
+      });
+      if (!res.ok) {
+        notify.error(translate("Failed to update plan tier models"));
+        return;
+      }
+      await fetchDisabledModels();
+    } catch (error) {
+      console.log("Error updating plan tier models:", error);
+      notify.error(translate("Failed to update plan tier models"));
+    } finally {
+      setPlanTierUpdating(false);
     }
   };
 
@@ -1998,6 +2022,14 @@ export default function ProviderDetailPage() {
         {/* Off-peak countdown strip (Qoder) — one ticking banner for the
             list; rows carry the static leaf badge. */}
         {offPeakPromotion && <div className="w-full"><OffPeakBanner promotion={offPeakPromotion} /></div>}
+        {/* Cumulative subscription plan-tier bar (e.g. Command Code:
+            Go < GOAT < Pro < Max). Renders nothing when no model declares `planTier`. */}
+        <PlanTierBar
+          models={allModels}
+          disabledModelIds={disabledModelIds}
+          onApplyToggle={handleApplyPlanTierToggle}
+          busy={planTierUpdating}
+        />
         {/* Custom models toolbar — bulk enable/disable (P2). Only with customs. */}
         {(enabledCustomModelRows.length + disabledCustomModelRows.length) > 0 && (
           <div className="w-full flex items-center gap-2 text-xs text-text-muted -mb-1">

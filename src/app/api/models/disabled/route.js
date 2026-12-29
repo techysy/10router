@@ -1,5 +1,5 @@
 import { NextResponse } from "next/server";
-import { getDisabledModels, disableModels, enableModels } from "@/lib/disabledModelsDb";
+import { getDisabledModels, disableModels, enableModels, updateDisabledModels } from "@/lib/disabledModelsDb";
 
 export const dynamic = "force-dynamic";
 
@@ -29,6 +29,21 @@ export async function POST(request) {
   } catch (error) {
     console.log("Error disabling models:", error);
     return NextResponse.json({ error: "Failed to disable models" }, { status: 500 });
+  }
+}
+
+// PATCH /api/models/disabled  body: { providerAlias, enableIds?: [...], disableIds?: [...] }
+export async function PATCH(request) {
+  try {
+    const { providerAlias, enableIds = [], disableIds = [] } = await request.json();
+    if (!providerAlias || !Array.isArray(enableIds) || !Array.isArray(disableIds)) {
+      return NextResponse.json({ error: "providerAlias, enableIds[], and disableIds[] required" }, { status: 400 });
+    }
+    await updateDisabledModels(providerAlias, { enableIds, disableIds });
+    return NextResponse.json({ success: true });
+  } catch (error) {
+    console.log("Error updating disabled models:", error);
+    return NextResponse.json({ error: "Failed to update disabled models" }, { status: 500 });
   }
 }
 

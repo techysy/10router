@@ -2,10 +2,26 @@ import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import commandcode from "../../open-sse/providers/registry/commandcode.js";
 import { getDefaultModel } from "../../open-sse/config/providerModels.js";
-import { PLAN_TIER_BADGES, planTierBadge } from "../../src/shared/utils/planTier.js";
+import {
+  PLAN_TIER_BADGES,
+  PLAN_TIER_ORDER,
+  computePlanTierToggle,
+  detectMatchedPlanTier,
+  getAvailablePlanTiers,
+  getIncludedPlanTiers,
+  getPlanTierStats,
+  getPlanTiersFrom,
+  isPlanTierIncluded,
+  normalizePlanTier,
+  planTierBadge,
+  planTierRank,
+} from "../../src/shared/utils/planTier.js";
 
 const read = (rel) => readFileSync(new URL(rel, import.meta.url), "utf8");
 const MODEL_ROW = read("../../src/app/(dashboard)/dashboard/providers/[id]/ModelRow.js");
+const PLAN_TIER_BAR = read("../../src/app/(dashboard)/dashboard/providers/[id]/PlanTierBar.js");
+const PROVIDER_PAGE = read("../../src/app/(dashboard)/dashboard/providers/[id]/page.js");
+const DISABLED_ROUTE = read("../../src/app/api/models/disabled/route.js");
 const locales = {
   "zh-CN": JSON.parse(read("../../public/i18n/literals/zh-CN.json")),
   "zh-TW": JSON.parse(read("../../public/i18n/literals/zh-TW.json")),
@@ -106,5 +122,149 @@ describe("planTier badge helper & ModelRow contract", () => {
     expect(locales["zh-CN"]["Minimum plan"]).toBe("最低套餐");
     expect(locales["zh-TW"]["Minimum plan"]).toBe("最低方案");
     expect(locales["zh-TW"]["Minimum plan"]).not.toBe(locales["zh-CN"]["Minimum plan"]);
+  });
+});
+
+describe("planTier inclusion helpers & toggle calculations", () => {
+  it("defines canonical lowest-to-highest tier order and inclusion semantics", () => {
+    expect(PLAN_TIER_ORDER).toEqual(["go", "goat", "pro", "max"]);
+    expect(normalizePlanTier(" Pro ")).toBe("pro");
+    expect(normalizePlanTier("GOAT")).toBe("goat");
+    expect(normalizePlanTier("enterprise")).toBeNull();
+    expect(normalizePlanTier("__proto__")).toBeNull();
+    expect(planTierRank("go")).toBe(0);
+    expect(planTierRank("goat")).toBe(1);
+    expect(planTierRank("pro")).toBe(2);
+    expect(planTierRank("max")).toBe(3);
+    expect(planTierRank("unknown")).toBe(-1);
+
+    expect(isPlanTierIncluded("go", "pro")).toBe(true);
+    expect(isPlanTierIncluded("goat", "pro")).toBe(true);
+    expect(isPlanTierIncluded("pro", "pro")).toBe(true);
+    expect(isPlanTierIncluded("max", "pro")).toBe(false);
+    expect(isPlanTierIncluded("go", "unknown")).toBe(false);
+    expect(isPlanTierIncluded("unknown", "max")).toBe(false);
+
+    expect(getIncludedPlanTiers("pro")).toEqual(["go", "goat", "pro"]);
+    expect(getIncludedPlanTiers("max")).toEqual(["go", "goat", "pro", "max"]);
+    expect(getIncludedPlanTiers("bad")).toEqual([]);
+    expect(getPlanTiersFrom("pro")).toEqual(["pro", "max"]);
+    expect(getPlanTiersFrom("go")).toEqual(["go", "goat", "pro", "max"]);
+    expect(getPlanTiersFrom("bad")).toEqual([]);
+  });
+
+  it("discovers available tiers in canonical order and ignores providers without planTier", () => {
+    expect(getAvailablePlanTiers(commandcode.models)).toEqual(["go", "goat", "pro", "max"]);
+    expect(getAvailablePlanTiers([{ id: "m-pro", planTier: "Pro" }, { id: "m-go", planTier: "go" }])).toEqual(["go", "pro"]);
+    expect(getAvailablePlanTiers([{ id: "plain-1" }, { id: "plain-2" }])).toEqual([]);
+    expect(getAvailablePlanTiers([])).toEqual([]);
+    expect(getPlanTierStats([{ id: "plain-1" }], [])).toEqual([]);
+    expect(detectMatchedPlanTier([{ id: "plain-1" }], [])).toBeNull();
+  });
+
+  it("computes cumulative enable/only/disable deltas on the full 119-model catalog", () => {
+    const allIds = commandcode.models.map((m) => m.id);
+
+    // Starting with all models disabled, enabling Pro & below unlocks 70 + 16 + 19 = 105 models.
+    const enablePro = computePlanTierToggle(commandcode.models, allIds, "pro", "enable_up_to");
+    expect(enablePro.enableIds).toHaveLength(105);
+    expect(enablePro.disableIds).toEqual([]);
+
+    // Starting with all enabled, "only_up_to" Pro keeps 105 and disables 14 Max models.
+    const onlyPro = computePlanTierToggle(commandcode.models, [], "pro", "only_up_to");
+    expect(onlyPro.enableIds).toEqual([]);
+    expect(onlyPro.disableIds).toHaveLength(14);
+    expect(detectMatchedPlanTier(commandcode.models, onlyPro.disableIds)).toBe("pro");
+
+    // "only_up_to" GOAT keeps 70 + 16 = 86 and disables 19 + 14 = 33 models.
+    const onlyGoat = computePlanTierToggle(commandcode.models, [], "goat", "only_up_to");
+    expect(onlyGoat.disableIds).toHaveLength(33);
+    expect(detectMatchedPlanTier(commandcode.models, onlyGoat.disableIds)).toBe("goat");
+
+    // Disabling Pro & above from all-enabled disables 19 + 14 = 33 models.
+    const disableFromPro = computePlanTierToggle(commandcode.models, [], "pro", "disable_from");
+    expect(disableFromPro.enableIds).toEqual([]);
+    expect(disableFromPro.disableIds).toHaveLength(33);
+    expect(detectMatchedPlanTier(commandcode.models, disableFromPro.disableIds)).toBe("goat");
+
+    // Applying "only_up_to" on an already matched tier is a no-op.
+    expect(computePlanTierToggle(commandcode.models, onlyPro.disableIds, "pro", "only_up_to")).toEqual({
+      enableIds: [],
+      disableIds: [],
+    });
+
+    // Upgrading from GOAT match to Max match enables the 33 disabled models and disables none.
+    const upgradeToMax = computePlanTierToggle(commandcode.models, onlyGoat.disableIds, "max", "only_up_to");
+    expect(upgradeToMax.enableIds).toHaveLength(33);
+    expect(upgradeToMax.disableIds).toEqual([]);
+  });
+
+  it("leaves untagged models and unrelated manual overrides intact", () => {
+    const mixed = [
+      { id: "m-go-1", planTier: "go" },
+      { id: "m-go-2", planTier: "go" },
+      { id: "m-goat", planTier: "goat" },
+      { id: "m-pro", planTier: "pro" },
+      { id: "m-max", planTier: "max" },
+      { id: "m-untagged" },
+    ];
+
+    // Manual override inside Go breaks exact match detection.
+    const stats = getPlanTierStats(mixed, ["m-go-2", "m-pro", "m-max", "m-untagged"]);
+    expect(stats.map((s) => [s.tier, s.enabled, s.disabled, s.total])).toEqual([
+      ["go", 1, 1, 2],
+      ["goat", 1, 0, 1],
+      ["pro", 0, 1, 1],
+      ["max", 0, 1, 1],
+    ]);
+    expect(detectMatchedPlanTier(mixed, ["m-go-2", "m-pro", "m-max"])).toBeNull();
+
+    // enable_up_to Pro enables missing Go + Pro without touching Max or untagged.
+    expect(computePlanTierToggle(mixed, ["m-go-2", "m-pro", "m-max", "m-untagged"], "pro", "enable_up_to")).toEqual({
+      enableIds: ["m-go-2", "m-pro"],
+      disableIds: [],
+    });
+
+    // disable_from Pro disables Pro + Max without touching Go/GOAT or untagged.
+    expect(computePlanTierToggle(mixed, ["m-go-2"], "pro", "disable_from")).toEqual({
+      enableIds: [],
+      disableIds: ["m-pro", "m-max"],
+    });
+
+    // Invalid tier / mode safely return empty deltas.
+    expect(computePlanTierToggle(mixed, [], "enterprise", "only_up_to")).toEqual({ enableIds: [], disableIds: [] });
+    expect(computePlanTierToggle(mixed, [], "pro", "unknown_mode")).toEqual({ enableIds: [], disableIds: [] });
+  });
+
+  it("wires PlanTierBar, provider page, PATCH API, theme tokens, and i18n keys", () => {
+    expect(PLAN_TIER_BAR).toContain("if (stats.length === 0) return null;");
+    expect(PLAN_TIER_BAR).toContain("computePlanTierToggle");
+    expect(PLAN_TIER_BAR).toContain("detectMatchedPlanTier");
+    expect(PLAN_TIER_BAR).toContain("ui-tone-success");
+    expect(PLAN_TIER_BAR).toContain("ui-btn-retry-primary");
+    expect(PLAN_TIER_BAR).toContain("ui-btn-retry-danger");
+    // Ensure PlanTierBar uses semantic theme tokens instead of fixed Tailwind color palettes.
+    expect(PLAN_TIER_BAR).not.toMatch(/\b(?:bg|text|border)-(?:red|green|blue|amber|yellow|emerald|rose|cyan|slate|zinc|gray)-\d{2,3}\b/);
+
+    expect(PROVIDER_PAGE).toContain('import PlanTierBar from "./PlanTierBar";');
+    expect(PROVIDER_PAGE).toContain("handleApplyPlanTierToggle");
+    expect(PROVIDER_PAGE).toContain('method: "PATCH"');
+    expect(DISABLED_ROUTE).toContain("export async function PATCH(request)");
+    expect(DISABLED_ROUTE).toContain("updateDisabledModels");
+
+    for (const key of [
+      "Plan tier",
+      "Includes",
+      "Current plan",
+      "Enable {tier} & below",
+      "Only {tier} & below",
+      "Disable {tier} & above",
+      "Failed to update plan tier models",
+    ]) {
+      expect(typeof locales["zh-CN"][key]).toBe("string");
+      expect(locales["zh-CN"][key].length).toBeGreaterThan(0);
+      expect(typeof locales["zh-TW"][key]).toBe("string");
+      expect(locales["zh-TW"][key].length).toBeGreaterThan(0);
+    }
   });
 });

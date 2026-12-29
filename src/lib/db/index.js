@@ -63,7 +63,7 @@ export {
 
 // Disabled models
 export {
-  getDisabledModels, getDisabledByProvider, disableModels, enableModels,
+  getDisabledModels, getDisabledByProvider, disableModels, enableModels, updateDisabledModels,
 } from "./repos/disabledModelsRepo.js";
 
 // Per-model capability overrides (context window / max output)
