@@ -21,6 +21,9 @@ const MAX_AGE_MS = 90 * 24 * 60 * 60 * 1000;
 // sort below, then cut) so an accumulating feed can never flood the dialog.
 // The file itself keeps the entries; age-based hiding is MAX_AGE_MS's job.
 const MAX_DISPLAY_ITEMS = 10;
+// Default collapsed count: show the top 4 entries first and fold the rest
+// behind a full-width "Show more ({count})" toggle button.
+const DEFAULT_VISIBLE_ITEMS = 4;
 
 export const ANNOUNCEMENTS_CHANGED_EVENT = "10r-announcements-changed";
 
@@ -29,28 +32,28 @@ const LEVEL_RANK = { critical: 0, warning: 1, promo: 2, feature: 3, info: 4 };
 const LEVEL_META = {
   critical: {
     labelKey: "Urgent",
-    accentBar: "border-l-red-500 dark:border-l-red-400",
-    badge: "bg-red-500/10 text-red-700 ring-1 ring-red-500/20 dark:bg-red-500/20 dark:text-red-300 dark:ring-red-400/30",
+    accentBar: "border-l-[var(--color-danger)]",
+    badge: "ui-tone-danger border",
   },
   warning: {
     labelKey: "Attention",
-    accentBar: "border-l-amber-500 dark:border-l-amber-400",
-    badge: "bg-amber-500/10 text-amber-800 ring-1 ring-amber-500/20 dark:bg-amber-500/20 dark:text-amber-300 dark:ring-amber-400/30",
+    accentBar: "border-l-[var(--color-warning)]",
+    badge: "ui-tone-warning border",
   },
   promo: {
     labelKey: "Promo",
-    accentBar: "border-l-emerald-500 dark:border-l-emerald-400",
-    badge: "bg-emerald-500/10 text-emerald-800 ring-1 ring-emerald-500/20 dark:bg-emerald-500/20 dark:text-emerald-300 dark:ring-emerald-400/30",
+    accentBar: "border-l-[var(--color-success)]",
+    badge: "ui-tone-success border",
   },
   feature: {
     labelKey: "New feature",
-    accentBar: "border-l-blue-500 dark:border-l-blue-400",
-    badge: "bg-blue-500/10 text-blue-700 ring-1 ring-blue-500/20 dark:bg-blue-500/20 dark:text-blue-300 dark:ring-blue-400/30",
+    accentBar: "border-l-[var(--color-info)]",
+    badge: "ui-tone-info border",
   },
   info: {
     labelKey: "Note",
-    accentBar: "border-l-slate-400 dark:border-l-slate-500",
-    badge: "bg-surface-2 text-text-muted ring-1 ring-border-subtle",
+    accentBar: "border-l-[var(--color-text-subtle)]",
+    badge: "bg-surface-2 text-text-muted border border-border-subtle",
   },
 };
 
@@ -184,6 +187,7 @@ export default function AnnouncementsModal({ isOpen, onClose }) {
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");
   const [stale, setStale] = useState(false);
+  const [expanded, setExpanded] = useState(false);
 
   useEffect(() => {
     if (!isOpen) return;
@@ -195,6 +199,7 @@ export default function AnnouncementsModal({ isOpen, onClose }) {
     setLoading(true);
     setError("");
     setStale(false);
+    setExpanded(false);
 
     (async () => {
       for (const url of FEED_URLS) {
@@ -226,8 +231,9 @@ export default function AnnouncementsModal({ isOpen, onClose }) {
     return () => { cancelled = true; };
   }, [isOpen]);
 
-  // Opening the modal is the read action: everything currently listed counts
-  // as seen once it has been rendered.
+  // Opening the modal is the read action: mark all loaded items (not just the
+  // default 4 visible entries) as seen so the unread badge does not stay lit
+  // when a user closes the dialog without expanding older items.
   useEffect(() => {
     if (!isOpen || loading || items.length === 0) return;
     markSeen(items.map((it) => it.id));
@@ -250,6 +256,9 @@ export default function AnnouncementsModal({ isOpen, onClose }) {
     }
     const shown = items.slice(0, MAX_DISPLAY_ITEMS);
     const hidden = items.length - shown.length;
+    const canExpand = shown.length > DEFAULT_VISIBLE_ITEMS;
+    const visible = expanded || !canExpand ? shown : shown.slice(0, DEFAULT_VISIBLE_ITEMS);
+    const collapsedCount = shown.length - visible.length;
     return (
       // Single column on every screen size, filling the dialog: the two-column
       // grid split each announcement into a narrow half, which left titles
@@ -260,16 +269,16 @@ export default function AnnouncementsModal({ isOpen, onClose }) {
       // already width-limited by Modal's `size="full"`.
       <div className="grid w-full grid-cols-1 gap-3">
         {stale && (
-          <p className="rounded-lg bg-amber-500/10 px-3 py-2 text-xs text-amber-700 dark:text-amber-300">
+          <p className="rounded-lg border px-3 py-2 text-xs ui-alert-warning">
             {translate("Showing the last cached copy — the live feed is unreachable right now.")}
           </p>
         )}
         {hidden > 0 && (
-          <p className="rounded-lg bg-surface-2 px-3 py-2 text-xs text-text-muted">
+          <p className="rounded-lg border border-border-subtle bg-surface-2 px-3 py-2 text-xs text-text-muted">
             {translate("Showing the latest 10 announcements — older entries are hidden.")}
           </p>
         )}
-        {shown.map((it) => {
+        {visible.map((it) => {
           const meta = LEVEL_META[it.level] || LEVEL_META.info;
           const isEn = getCurrentLocale() === "en";
           const titleText = isEn && it.titleEn ? it.titleEn : it.title;
@@ -321,9 +330,23 @@ export default function AnnouncementsModal({ isOpen, onClose }) {
             </article>
           );
         })}
+        {canExpand && (
+          <Button
+            type="button"
+            variant="secondary"
+            size="md"
+            fullWidth
+            aria-expanded={expanded}
+            onClick={() => setExpanded((prev) => !prev)}
+          >
+            {expanded
+              ? translate("Collapse")
+              : translate("Show more ({count})").replace("{count}", String(collapsedCount))}
+          </Button>
+        )}
       </div>
     );
-  }, [loading, items, error, stale]);
+  }, [loading, items, error, stale, expanded]);
 
   return (
     <Modal

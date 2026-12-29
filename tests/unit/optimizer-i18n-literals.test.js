@@ -309,6 +309,7 @@ const PUBLIC_LITERAL_ALLOWLIST = [
   "Sample prompt (optional)",
   "Select Judge Model",
   "Shared Jina token pool (10M free starter tokens, non-commercial). Reuses jina-ai API key if configured. s.jina.ai bills min 10K tokens/query; jina-ocr-v1 bills 40x tokens (off by default, budget-capped).",
+  "Show more ({count})",
   "Strategy",
   "Text To Speech",
   "Text to Image",

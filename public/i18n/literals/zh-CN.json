@@ -2222,6 +2222,7 @@
   "No announcements right now": "暂无公告",
   "Showing the last cached copy — the live feed is unreachable right now.": "实时公告暂时取不到，以下是上次缓存的副本。",
   "Showing the latest 10 announcements — older entries are hidden.": "仅显示最新 10 条公告——更早的已收起，完整历史见更新日志。",
+  "Show more ({count})": "更多（{count} 条）",
   "Urgent": "紧急",
   "Attention": "注意",
   "Promo": "活动",

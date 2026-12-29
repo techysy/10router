@@ -44,4 +44,26 @@ describe("announcements dialog renders one column", () => {
     const src = read(MODAL);
     expect(src).not.toMatch(/lg:col-span-2/);
   });
+
+  it("folds announcements beyond the first 4 behind a full-width secondary toggle", () => {
+    const src = read(MODAL);
+    expect(src).toMatch(/const\s+DEFAULT_VISIBLE_ITEMS\s*=\s*4;/);
+    expect(src).toMatch(/const\s+MAX_DISPLAY_ITEMS\s*=\s*10;/);
+    expect(src).toMatch(/variant="secondary"[\s\S]*?fullWidth/);
+    expect(src).toMatch(/aria-expanded=\{expanded\}/);
+    expect(src).toMatch(/Show more \(\{count\}\)/);
+    expect(src).toMatch(/translate\("Collapse"\)/);
+    // Keep opening the modal marking all loaded items as read, not just the first 4.
+    expect(src).toMatch(/markSeen\(items\.map\(\(it\) => it\.id\)\)/);
+  });
+
+  it("uses theme semantic tokens instead of hardcoded Tailwind palettes", () => {
+    const src = read(MODAL);
+    expect(src).toMatch(/ui-tone-danger/);
+    expect(src).toMatch(/ui-tone-warning/);
+    expect(src).toMatch(/ui-tone-success/);
+    expect(src).toMatch(/ui-tone-info/);
+    expect(src).toMatch(/ui-alert-warning/);
+    expect(src).not.toMatch(/(?:bg|text|border-l|ring)-(?:red|amber|emerald|blue|slate)-\d+/);
+  });
 });
