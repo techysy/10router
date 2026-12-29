@@ -5,6 +5,7 @@ import Link from "next/link";
 import { Button, Card, Toggle } from "@/shared/components";
 import ProviderIcon from "@/shared/components/ProviderIcon";
 import { onLocaleChange, translate } from "@/i18n/runtime";
+import { useNotificationStore } from "@/store/notificationStore";
 
 const FOCUS_CLASSES =
   "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/35 focus-visible:ring-offset-1 focus-visible:ring-offset-surface";
@@ -106,7 +107,7 @@ export function formatClock(iso) {
 
 function formatNumber(val) {
   const n = Number(val) || 0;
-  return n.toLocaleString("en-US");
+  return n.toLocaleString();
 }
 
 export function itemHasAttention(item) {
@@ -324,11 +325,11 @@ export function AccountRow({ acc, itemKey }) {
           </span>
         </div>
       </div>
-      {(acc.message || clock || (itemKey === "xiaohuanxiong" && acc.status === "need_captcha")) && (
+      {(acc.message || clock || ATTENTION_STATUSES.has(acc.status)) && (
         <div className="flex items-start justify-between gap-2 pl-3 text-[11px] text-text-muted leading-snug">
           <span className="min-w-0 break-words">
             {acc.message}
-            {itemKey === "xiaohuanxiong" && acc.status === "need_captcha" && (
+            {ATTENTION_STATUSES.has(acc.status) && (
               <>
                 {acc.message ? " · " : ""}
                 <Link href={providerHref} className="text-primary hover:underline">
@@ -366,6 +367,7 @@ export default function CheckinStatusCard({ settingsVersion, onSettingChange, on
   const [expanded, setExpanded] = useState({});
   // Re-render computed strings like "{on} of {total} enabled" when locale changes.
   const [, setLocaleTick] = useState(0);
+  const addNotification = useNotificationStore((state) => state.addNotification);
 
   useEffect(() => onLocaleChange(() => setLocaleTick((t) => t + 1)), []);
 
@@ -377,8 +379,8 @@ export default function CheckinStatusCard({ settingsVersion, onSettingChange, on
     [onSnapshotChange]
   );
 
-  const loadStatus = useCallback(async () => {
-    setLoading(true);
+  const loadStatus = useCallback(async ({ silent = false } = {}) => {
+    if (!silent) setLoading(true);
     setError("");
     try {
       const res = await fetch("/api/checkin/status", { cache: "no-store" });
@@ -386,11 +388,27 @@ export default function CheckinStatusCard({ settingsVersion, onSettingChange, on
       if (!res.ok) throw new Error(data?.error || `HTTP ${res.status}`);
       commitSnapshot(data);
     } catch (err) {
-      setError(err?.message || translate("Failed to load check-in status"));
+      const msg = err?.message || translate("Failed to load check-in status");
+      setError(msg);
+      if (!silent) addNotification({ type: "error", message: msg });
     } finally {
-      setLoading(false);
+      if (!silent) setLoading(false);
     }
-  }, [commitSnapshot]);
+  }, [addNotification, commitSnapshot]);
+
+  // 切回页面（例如去供应商页重登/重新抓 Cookie 后回来）时静默刷新最新状态。
+  useEffect(() => {
+    const refresh = () => {
+      if (typeof document !== "undefined" && document.visibilityState === "hidden") return;
+      loadStatus({ silent: true });
+    };
+    window.addEventListener("focus", refresh);
+    document.addEventListener("visibilitychange", refresh);
+    return () => {
+      window.removeEventListener("focus", refresh);
+      document.removeEventListener("visibilitychange", refresh);
+    };
+  }, [loadStatus]);
 
   useEffect(() => {
     let cancelled = false;
@@ -430,9 +448,37 @@ export default function CheckinStatusCard({ settingsVersion, onSettingChange, on
       const data = await res.json();
       if (!res.ok) throw new Error(data?.error || `HTTP ${res.status}`);
       if (data?.snapshot) commitSnapshot(data.snapshot);
-      else await loadStatus();
+      else await loadStatus({ silent: true });
+
+      const errCount = data?.errors ? Object.keys(data.errors).length : 0;
+      const nextSnap = data?.snapshot;
+      if (errCount > 0) {
+        addNotification({
+          type: "warning",
+          message: translate("Failed {count}").replace("{count}", String(errCount)),
+        });
+      } else if (nextSnap?.summary) {
+        const s = nextSnap.summary;
+        const target = itemKey ? (nextSnap.items || []).find((i) => i.key === itemKey) : null;
+        const counts = target?.counts || s;
+        addNotification({
+          type: counts.failed > 0 ? "warning" : "success",
+          message:
+            counts.pending > 0 || counts.failed > 0
+              ? translate("Pending {pending} · Failed {failed}")
+                  .replace("{pending}", String(counts.pending))
+                  .replace("{failed}", String(counts.failed))
+              : translate("Checked in {ok} · Already {already}")
+                  .replace("{ok}", String(counts.checkedIn))
+                  .replace("{already}", String(counts.already)),
+        });
+      } else {
+        addNotification({ type: "success", message: translate("Claim completed") });
+      }
     } catch (err) {
-      setError(err?.message || translate("Failed to run check-in"));
+      const msg = err?.message || translate("Failed to run check-in");
+      setError(msg);
+      addNotification({ type: "error", message: msg });
     } finally {
       setRunningKey(null);
     }
@@ -480,7 +526,9 @@ export default function CheckinStatusCard({ settingsVersion, onSettingChange, on
         onSettingChange(patchData);
       }
     } catch (err) {
-      setError(err?.message || translate("Failed to update auto check-in setting"));
+      const msg = err?.message || translate("Failed to update auto check-in setting");
+      setError(msg);
+      addNotification({ type: "error", message: msg });
     } finally {
       setTogglingKey(null);
     }
@@ -507,14 +555,17 @@ export default function CheckinStatusCard({ settingsVersion, onSettingChange, on
 
   // Visibility rule (before status / slice tabs): standalone campaign rewards
   // are surfaced exclusively in the Standalone switches section below.
+  // Empty items and auto-off items whose accounts are all disabled collapse
+  // behind "Show empty items" so the default grid stays focused.
+  const isHiddenByDefault = (item) =>
+    !item.enabled && (item.counts.total === 0 || item.counts.disabled === item.counts.total);
+
   const baseVisibleItems = dailyItems.filter((item) => {
-    if (!showEmpty && item.counts.total === 0 && !item.enabled) return false;
+    if (!showEmpty && isHiddenByDefault(item)) return false;
     return true;
   });
 
-  const hiddenEmptyCount = dailyItems.filter(
-    (item) => item.counts.total === 0 && !item.enabled
-  ).length;
+  const hiddenEmptyCount = dailyItems.filter(isHiddenByDefault).length;
 
   const visibleItems = baseVisibleItems.filter(matchesFilter);
 
@@ -529,26 +580,31 @@ export default function CheckinStatusCard({ settingsVersion, onSettingChange, on
         ? grantedItems
         : [...visibleItems].sort(compareCheckinItems);
 
+  // Type tab counts stay anchored to baseVisibleItems so tabs never vanish or
+  // jump sideways when toggling the status filter above.
+  const baseSignInCount = baseVisibleItems.filter((i) => i.slice === "sign-in").length;
+  const baseGrantedCount = baseVisibleItems.filter((i) => i.slice === "granted").length;
+
   const sliceTabs = [
     {
       id: "all",
       label: translate("All types"),
       title: undefined,
-      count: visibleItems.length,
+      count: baseVisibleItems.length,
     },
     {
       id: "sign-in",
       label: translate("Daily sign-in"),
       title: translate("the account checks in; the scheduler posts the sign-in endpoint"),
-      count: signInItems.length,
+      count: baseSignInCount,
     },
     {
       id: "granted",
       label: translate("Auto grant"),
       title: translate("Granted daily, nothing to press"),
-      count: grantedItems.length,
+      count: baseGrantedCount,
     },
-  ].filter((tab) => tab.id === "all" || tab.count > 0 || sliceFilter === tab.id);
+  ];
 
   // Keep every provider card collapsed by default (even when it has attention items)
   // so the merged grid stays compact and uniform until the user opens a tile.
@@ -729,7 +785,7 @@ export default function CheckinStatusCard({ settingsVersion, onSettingChange, on
                 {isGranted && (
                   <span
                     title={translate("Granted daily, nothing to press")}
-                    className="text-[9px] font-medium px-1.5 py-[1px] rounded bg-surface-2 text-text-muted border border-border-subtle leading-tight whitespace-nowrap"
+                    className="text-[10px] font-medium px-1.5 py-[1px] rounded bg-surface-2 text-text-muted border border-border-subtle leading-tight whitespace-nowrap"
                   >
                     {translate("Auto grant")}
                   </span>
@@ -828,7 +884,15 @@ export default function CheckinStatusCard({ settingsVersion, onSettingChange, on
             <span aria-hidden="true" className={`material-symbols-outlined text-[13px] ${runningThis ? "animate-spin motion-reduce:animate-none" : ""}`}>
               {runningThis ? "progress_activity" : "play_arrow"}
             </span>
-            <span>{runningThis ? translate("Running...") : translate("Retry check-in")}</span>
+            <span>
+              {runningThis
+                ? translate("Running...")
+                : attention
+                  ? translate("Retry")
+                  : hasPending
+                    ? translate("Run")
+                    : translate("Recheck")}
+            </span>
           </button>
           {canExpand && (
             <button
@@ -1053,14 +1117,16 @@ export default function CheckinStatusCard({ settingsVersion, onSettingChange, on
                     <div role="group" aria-label={translate("Type")} className="flex flex-wrap items-center gap-1">
                       {sliceTabs.map((tab) => {
                         const active = sliceFilter === tab.id;
+                        const empty = tab.id !== "all" && tab.count === 0;
                         return (
                           <button
                             key={tab.id}
                             type="button"
                             aria-pressed={active}
+                            disabled={empty && !active}
                             title={tab.title}
                             onClick={() => setSliceFilter(tab.id)}
-                            className={`rounded-[10px] px-2.5 py-1 text-xs font-medium border transition-colors cursor-pointer whitespace-nowrap ${FOCUS_CLASSES} ${
+                            className={`rounded-[10px] px-2.5 py-1 text-xs font-medium border transition-colors cursor-pointer whitespace-nowrap disabled:opacity-45 disabled:cursor-not-allowed ${FOCUS_CLASSES} ${
                               active
                                 ? "border-border bg-bg-alt text-text-main"
                                 : "border-transparent bg-transparent text-text-muted hover:text-text-main hover:bg-surface-2"
@@ -1114,10 +1180,8 @@ export default function CheckinStatusCard({ settingsVersion, onSettingChange, on
                     )}
                   </div>
                 ) : (
-                  <div className="rounded-[16px] border border-border-subtle bg-bg p-3">
-                    <div className="grid grid-cols-1 @min-[500px]:grid-cols-2 @min-[740px]:grid-cols-3 @min-[960px]:grid-cols-4 gap-3 items-start">
-                      {gridItems.map(renderTile)}
-                    </div>
+                  <div className="grid grid-cols-1 @min-[500px]:grid-cols-2 @min-[740px]:grid-cols-3 @min-[960px]:grid-cols-4 gap-3 items-start">
+                    {gridItems.map(renderTile)}
                   </div>
                 )}
               </div>

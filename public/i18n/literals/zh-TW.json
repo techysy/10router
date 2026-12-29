@@ -1536,5 +1536,7 @@
   "Loomy": "Loomy",
   "Decision": "決策",
   "Rerank": "重排",
-  "Default thinking level for requests that do not set one. To force a level, copy the model name with its (level) suffix.": "作為未指定思考檔位的請求的預設值。要強制指定檔位，請複製帶 (檔位) 後綴的模型名稱。"
+  "Default thinking level for requests that do not set one. To force a level, copy the model name with its (level) suffix.": "作為未指定思考檔位的請求的預設值。要強制指定檔位，請複製帶 (檔位) 後綴的模型名稱。",
+  "Run": "執行",
+  "Recheck": "重新檢查"
 }

@@ -1,9 +1,10 @@
 "use client";
 
 import { useState, useEffect, useCallback, useRef } from "react";
-import { Card, Toggle } from "@/shared/components";
+import { Button, Card, Toggle } from "@/shared/components";
 import ProviderIcon from "@/shared/components/ProviderIcon";
 import { onLocaleChange, translate } from "@/i18n/runtime";
+import { useNotificationStore } from "@/store/notificationStore";
 import useCapsuleStore from "@/store/capsuleStore";
 import CheckinStatusCard from "./CheckinStatusCard";
 import TokenSaverClient from "../token-saver/TokenSaverClient";
@@ -174,18 +175,19 @@ function StandaloneCampaignPanel({
         </div>
 
         <div className="shrink-0 flex items-center gap-2.5 pt-0.5 sm:pt-0">
-          <button
+          <Button
             type="button"
+            variant="outline"
+            size="xs"
+            loading={runningThis}
+            icon={runningThis ? undefined : "play_arrow"}
             onClick={() => effectiveKey && onRun(effectiveKey)}
             disabled={Boolean(runningKey) || !effectiveKey}
             title={translate("Run campaign claim manually")}
-            className="inline-flex items-center gap-1 rounded-[8px] border border-border bg-surface px-2.5 py-1 text-xs font-medium text-text-muted hover:text-primary hover:border-primary/40 hover:bg-primary/5 transition-colors cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed whitespace-nowrap"
+            className="whitespace-nowrap"
           >
-            <span className={`material-symbols-outlined text-[14px] ${runningThis ? "animate-spin" : ""}`}>
-              {runningThis ? "progress_activity" : "play_arrow"}
-            </span>
-            <span>{runningThis ? translate("Running...") : translate("Claim")}</span>
-          </button>
+            {runningThis ? translate("Running...") : translate("Claim")}
+          </Button>
 
           <div aria-busy={toggling} className="inline-flex items-center gap-1.5">
             {toggling && (
@@ -262,6 +264,7 @@ export default function ExperimentalClient() {
   // "{on} of {total} enabled" summary is computed here — without a re-render
   // it would keep the old language's numbers and wording.
   const [, setLocaleTick] = useState(0);
+  const addNotification = useNotificationStore((state) => state.addNotification);
 
   // 胶囊风格开关（显示偏好，存浏览器本地，不走服务端 settings）。
   // 关闭即整站回到改造前的经典风格。
@@ -343,13 +346,19 @@ export default function ExperimentalClient() {
             };
           });
         }
-        setSettingsVersion((v) => v + 1);
+        // 仅在签到相关设置变更时触发 CheckinStatusCard 刷新，避免无关开关导致整卡重载。
+        const isCheckinRelated = keys.some((k) => /checkin|compensation/i.test(k));
+        if (isCheckinRelated) setSettingsVersion((v) => v + 1);
       } else {
-        setStandaloneError(data?.error || `HTTP ${res.status}`);
+        const msg = data?.error || `HTTP ${res.status}`;
+        setStandaloneError(msg);
+        addNotification({ type: "error", message: msg });
       }
     } catch (error) {
       console.log(label, error);
-      setStandaloneError(error?.message || translate("Failed to update auto check-in setting"));
+      const msg = error?.message || translate("Failed to update auto check-in setting");
+      setStandaloneError(msg);
+      addNotification({ type: "error", message: msg });
     } finally {
       if (primaryKey && primaryKey === "codeBuddyCompensation") {
         setTogglingStandaloneKey(null);

@@ -36,7 +36,7 @@ export function qoderDayKey(nowMs = Date.now()) {
 
 /**
  * Metadata for every check-in / credit-claim automation shown on the
- * Experimental page (11 daily cards + CodeBuddy CN compensation standalone).
+ * Experimental page (12 daily cards + CodeBuddy CN compensation standalone).
  */
 export const CHECKIN_ITEMS = [
   {
@@ -376,6 +376,10 @@ export function buildCheckinStatusSnapshot({
           message = "今日积分已领取";
           at = xhxClaim.at || at;
         }
+        // Loomy 资格限制/风控拒绝不属于凭证失效或接口报错，降为中性态避免长期误报红警
+        if (item.key === "loomy" && status === "failed" && /暂不满足领取条件/.test(message)) {
+          status = "no-activity";
+        }
       } else if (xhxClaimToday && xhxClaim.status === "claimed") {
         status = "already";
         message = "今日积分已领取";
@@ -449,13 +453,19 @@ export function buildCheckinStatusSnapshot({
     };
   });
 
-  // Top summary counts the 11 daily cards (compensation stays in `items` for
-  // visibility without inflating the "X / 11" daily total).
+  // Top summary counts the 12 daily cards; KPI totals count enabled automations
+  // only so auto-off channels (e.g. stopped trae/qoder) do not inflate pending
+  // or failure alerts. Auto-off account count is exposed separately.
   const dailyItems = items.filter((i) => i.slice !== "standalone");
+  const enabledDailyItems = dailyItems.filter((i) => i.enabled);
+  const autoOffAccounts = dailyItems
+    .filter((i) => !i.enabled)
+    .reduce((sum, it) => sum + (it.counts.total || 0), 0);
   let lastRunAt = null;
   const summary = {
     totalItems: dailyItems.length,
-    enabledItems: dailyItems.filter((i) => i.enabled).length,
+    enabledItems: enabledDailyItems.length,
+    autoOffAccounts,
     totalAccounts: 0,
     disabledAccounts: 0,
     checkedIn: 0,
@@ -471,6 +481,10 @@ export function buildCheckinStatusSnapshot({
   };
 
   for (const it of dailyItems) {
+    if (it.lastRunAt && (!lastRunAt || Date.parse(it.lastRunAt) > Date.parse(lastRunAt))) {
+      lastRunAt = it.lastRunAt;
+    }
+    if (!it.enabled) continue;
     summary.totalAccounts += it.counts.total;
     summary.disabledAccounts += it.counts.disabled;
     summary.checkedIn += it.counts.checkedIn;
@@ -482,9 +496,6 @@ export function buildCheckinStatusSnapshot({
     summary.wechatRequired += it.counts.wechatRequired;
     summary.cooling += it.counts.cooling;
     summary.totalClaimedToday += it.claimedToday;
-    if (it.lastRunAt && (!lastRunAt || Date.parse(it.lastRunAt) > Date.parse(lastRunAt))) {
-      lastRunAt = it.lastRunAt;
-    }
   }
   summary.lastRunAt = lastRunAt;
 

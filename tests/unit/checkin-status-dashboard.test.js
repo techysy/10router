@@ -203,6 +203,35 @@ describe("checkinStatus", () => {
     expect(xhx.accounts.find((a) => a.id === "x1").status).toBe("pending");
     expect(xhx.accounts.find((a) => a.id === "x2").status).toBe("already");
   });
+
+  it("excludes auto-off items from KPI totals and downgrades Loomy ineligible message to no-activity", () => {
+    const nowMs = Date.parse("2026-12-29T12:00:00Z");
+    const todayBj = beijingDayKey(nowMs);
+    const snap = buildCheckinStatusSnapshot({
+      settings: {
+        loomyCheckin: true,
+        qoderCheckin: false,
+        checkinLastResults: {
+          loomy: {
+            l1: { day: todayBj, status: "failed", claimedAmount: 0, message: "当前账号暂不满足领取条件", at: "2026-12-29T10:00:00.000Z" },
+          },
+          qoder: {
+            q1: { day: todayBj, status: "failed", claimedAmount: 0, message: "HTTP 500", at: "2026-12-29T10:00:00.000Z" },
+          },
+        },
+      },
+      connections: [
+        { id: "l1", provider: "loomy", name: "Loomy A", isActive: true },
+        { id: "q1", provider: "qoder", name: "Qoder A", isActive: false },
+      ],
+      nowMs,
+    });
+    expect(snap.items.find((i) => i.key === "loomy").accounts[0].status).toBe("no-activity");
+    expect(snap.summary.failed).toBe(0);
+    expect(snap.summary.totalAccounts).toBe(1);
+    expect(snap.summary.autoOffAccounts).toBe(1);
+    expect(snap.summary.noActivity).toBe(1);
+  });
 });
 
 describe("Experimental page check-in status dashboard contract", () => {
