@@ -262,7 +262,7 @@ describe("shared modelFamily utility and usage page wiring", () => {
       key: "kimi",
       label: "Kimi",
       icon: "kimi",
-      iconSrc: "/providers/feige-kimi.png",
+      iconSrc: "/providers/kimi.png",
     });
     expect(getModelFamilyInfo("hy4-flash")).toEqual({
       key: "hunyuan",
@@ -272,7 +272,36 @@ describe("shared modelFamily utility and usage page wiring", () => {
     });
     expect(getModelFamilyInfo("custom-prefix-gemini-4").key).toBe("gemini");
     expect(getModelFamilyInfo("kmodel_latest", "Kimi K3.2").key).toBe("kimi");
-    expect(activeModelFamily("kmodel_latest")).toEqual({ key: "kimi", icon: "kimi", label: "Kimi" });
+    expect(activeModelFamily("kmodel_latest")).toEqual({
+      key: "kimi",
+      icon: "kimi",
+      iconSrc: "/providers/kimi.png",
+      label: "Kimi",
+    });
+    expect(getModelFamilyInfo("nemotron-3-ultra")).toEqual({
+      key: "nemotron",
+      label: "Nemotron",
+      icon: "nvidia",
+      iconSrc: "/providers/nvidia.png",
+    });
+    expect(activeModelFamily("nemotron-3-ultra")).toEqual({
+      key: "nemotron",
+      icon: "nvidia",
+      iconSrc: "/providers/nvidia.png",
+      label: "Nemotron",
+    });
+    expect(getModelFamilyInfo("mimo-v2.6-flash")).toEqual({
+      key: "mimo",
+      label: "MiMo",
+      icon: "xiaomimimo",
+      iconSrc: "/providers/xiaomi-mimo.png",
+    });
+    expect(getModelFamilyInfo("mistral-large-latest")).toEqual({
+      key: "mistral",
+      label: "Mistral",
+      icon: "mistral",
+      iconSrc: "/providers/mistral.png",
+    });
     expect(activeModelFamily("big-pickle")).toEqual({ key: "other", icon: null, label: "Other" });
     // Grok reuses public/providers/xai.png with dark-mode brightness adjustment.
     expect(getModelFamilyInfo("grok-3")).toEqual({
