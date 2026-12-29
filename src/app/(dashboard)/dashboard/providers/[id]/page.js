@@ -158,7 +158,7 @@ export default function ProviderDetailPage() {
   const [autoPing, setAutoPing] = useState({ enabled: false, connections: {} });
   const [suggestedModels, setSuggestedModels] = useState([]);
   const [officialModelsRefreshing, setOfficialModelsRefreshing] = useState(false);
-  const [liveModels, setLiveModels] = useState([]);
+  const [rawLiveModels, setLiveModels] = useState([]);
   const [kiloFreeModels, setKiloFreeModels] = useState([]);
   const [disabledModelIds, setDisabledModelIds] = useState([]);
   const [planTierUpdating, setPlanTierUpdating] = useState(false);
@@ -620,15 +620,16 @@ export default function ProviderDetailPage() {
   // picker; the static roster's tier aliases / burned preview keys must not
   // resurface next to the live rows — 2026-11-22 user report「完全搞乱了」).
   const liveCatalogOnly = providerId === "cursor" || providerId === "qwenwork" || providerId === "qwenwork-cn" || isXiaohuanxiong;
-  const wantsLiveModels = providerId === "cursor" || isQoderFamily || isPhanthyFamily || isXiaohuanxiong;
   const activeLiveConnectionId = connections.find((item) => item.isActive !== false)?.id || null;
-  const effectiveLiveModels = wantsLiveModels && activeLiveConnectionId ? liveModels : [];
-  const models = liveCatalogOnly && effectiveLiveModels.length > 0
-    ? effectiveLiveModels
+  const liveModels = (providerId === "cursor" || isQoderFamily || isPhanthyFamily || isXiaohuanxiong) && activeLiveConnectionId
+    ? rawLiveModels
+    : [];
+  const models = liveCatalogOnly && liveModels.length > 0
+    ? liveModels
     : isQoderFamily
-      ? mergeQoderLivePricing(staticModels, effectiveLiveModels)
+      ? mergeQoderLivePricing(staticModels, liveModels)
       : isPhanthyFamily
-        ? mergePhanthyLivePricing(staticModels, effectiveLiveModels)
+        ? mergePhanthyLivePricing(staticModels, liveModels)
         : staticModels;
   // One shared off-peak window for the whole list (Qoder attaches the same
   // promotion object to every discounted model).
@@ -1143,10 +1144,17 @@ export default function ProviderDetailPage() {
   // PhanthyCode joins them: its live rows carry the credit multiplier the
   // badges render (server already divides the upstream credits by 3000).
   useEffect(() => {
-    if (!wantsLiveModels || !activeLiveConnectionId) return;
+    if (providerId !== "cursor" && !isQoderFamily && !isPhanthyFamily && !isXiaohuanxiong) {
+      return;
+    }
+
+    const connection = connections.find((item) => item.isActive !== false);
+    if (!connection?.id) {
+      return;
+    }
 
     let cancelled = false;
-    fetch(`/api/providers/${activeLiveConnectionId}/models`, { cache: "no-store" })
+    fetch(`/api/providers/${connection.id}/models`, { cache: "no-store" })
       .then(async (res) => ({ ok: res.ok, data: await res.json() }))
       .then(({ ok, data }) => {
         if (!cancelled && ok && Array.isArray(data.models) && data.models.length > 0) {
@@ -1156,7 +1164,7 @@ export default function ProviderDetailPage() {
       .catch(() => {});
 
     return () => { cancelled = true; };
-  }, [wantsLiveModels, activeLiveConnectionId]);
+  }, [providerId, connections, isQoderFamily, isPhanthyFamily, isXiaohuanxiong]);
 
   // Fetch suggested models from provider's public API (if configured)
   useEffect(() => {
