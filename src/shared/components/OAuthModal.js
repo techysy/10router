@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useEffect, useRef, useCallback } from "react";
+import { useState, useEffect, useRef, useCallback, useSyncExternalStore } from "react";
 import PropTypes from "prop-types";
 import { Modal, Button, Input } from "@/shared/components";
 import { useCopyToClipboard } from "@/shared/hooks/useCopyToClipboard";
@@ -72,20 +72,19 @@ export default function OAuthModal({ isOpen, provider, providerInfo, onSuccess, 
   const inShell = typeof window !== "undefined" && !!window.sessionPool;
   const { copied, copy } = useCopyToClipboard();
 
-  // State for client-only values to avoid hydration mismatch
-  const [isLocalhost, setIsLocalhost] = useState(false);
-  const [placeholderUrl, setPlaceholderUrl] = useState("/callback?code=...");
+  // Client-only values via useSyncExternalStore to avoid hydration mismatch
+  // and synchronous setState inside useEffect.
+  const isLocalhost = useSyncExternalStore(
+    () => () => {},
+    () => window.location.hostname === "localhost" || window.location.hostname === "127.0.0.1",
+    () => false,
+  );
+  const placeholderUrl = useSyncExternalStore(
+    () => () => {},
+    () => `${window.location.origin}/callback?code=...`,
+    () => "/callback?code=...",
+  );
   const callbackProcessedRef = useRef(false);
-
-  // Detect if running on localhost (client-side only)
-  useEffect(() => {
-    if (typeof window !== "undefined") {
-      setIsLocalhost(
-        window.location.hostname === "localhost" || window.location.hostname === "127.0.0.1"
-      );
-      setPlaceholderUrl(`${window.location.origin}/callback?code=...`);
-    }
-  }, []);
 
   // Define all useCallback hooks BEFORE the useEffects that reference them
 
