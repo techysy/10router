@@ -15,5 +15,11 @@ export async function register() {
     // initializeApp defers its heavy work — and the global.__appBootstrapped
     // guard keeps the layout's import from starting it twice.
     await import("@/shared/services/bootstrap");
+
+    // 云端备份定时轮询：服务进程内按 cloudBackupState.interval_min 到期触发备份；
+    // 未配置/未到间隔时每个 tick 只做一次轻量读表；失败不影响启动。
+    await import("@/lib/cloudBackup/scheduler")
+      .then((mod) => mod.startCloudBackupScheduler())
+      .catch(() => {});
   }
 }

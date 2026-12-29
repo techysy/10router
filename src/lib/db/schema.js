@@ -3,7 +3,7 @@
 // pre-change safety backup in migrate.js: when the stored version is lower,
 // one lightweight DB backup is taken before applying schema changes. Forgetting
 // to bump only skips that backup — it does NOT break the additive auto-sync.
-export const SCHEMA_VERSION = 5;
+export const SCHEMA_VERSION = 6;
 
 export const PRAGMA_SQL = `
 PRAGMA journal_mode = WAL;
@@ -509,6 +509,39 @@ export const TABLES = {
       "CREATE INDEX IF NOT EXISTS idx_route_dec_at ON optimizerRoutingDecisions(atMs DESC)",
       "CREATE INDEX IF NOT EXISTS idx_route_dec_combo ON optimizerRoutingDecisions(comboName, atMs DESC)",
       "CREATE INDEX IF NOT EXISTS idx_route_dec_outcome ON optimizerRoutingDecisions(outcome, atMs DESC)",
+    ],
+  },
+  // 云端备份：按 provider 分多行（turso / cloudflare / supabase 可各自独立启用）+ 备份恢复日志。
+  // 两张表都不进 exportDb/importDb：云端 token 不能被自身备份打包回云端，
+  // 恢复整库配置时也应保留本机的云端备份连接。
+  cloudBackupState: {
+    columns: {
+      provider: "TEXT PRIMARY KEY",
+      config: "TEXT NOT NULL DEFAULT '{}'",
+      enabled: "INTEGER NOT NULL DEFAULT 1",
+      last_backup_at: "TEXT",
+      last_status: "TEXT",
+      last_error: "TEXT",
+      interval_min: "INTEGER",
+      updated_at: "TEXT",
+    },
+  },
+  cloudBackupLog: {
+    columns: {
+      id: "INTEGER PRIMARY KEY AUTOINCREMENT",
+      provider: "TEXT",
+      action: "TEXT NOT NULL DEFAULT 'backup'",
+      status: "TEXT NOT NULL",
+      size_bytes: "INTEGER",
+      chunks: "INTEGER",
+      duration_ms: "INTEGER",
+      error: "TEXT",
+      started_at: "TEXT NOT NULL",
+      finished_at: "TEXT",
+    },
+    indexes: [
+      "CREATE INDEX IF NOT EXISTS idx_cbl_started ON cloudBackupLog(started_at DESC)",
+      "CREATE INDEX IF NOT EXISTS idx_cbl_provider ON cloudBackupLog(provider, started_at DESC)",
     ],
   },
 };
