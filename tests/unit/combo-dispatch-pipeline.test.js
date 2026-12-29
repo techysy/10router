@@ -100,9 +100,75 @@ describe("resolveComboPlan", () => {
     expect(plan.cooledModels).toEqual(["a/dead"]);
     expect(plan.effectiveOrder).toEqual(["b/live1", "c/live2", "a/dead"]);
   });
+
+  it("excludes comboDisabledModels from capacityAdapter and capabilityFallbacks pools (issue #258)", () => {
+    const plan = resolveComboPlan({
+      comboName: "outer",
+      rawModels: ["openai/gpt-4o-mini"],
+      comboDisabledModels: ["ds/deepseek-flash"],
+      requiredCapabilities: new Set(["vision"]),
+      settings: {
+        capacityAdapter: {
+          vision: {
+            enabled: true,
+            models: ["ds/deepseek-flash", "openai/gpt-4o"],
+          },
+        },
+      },
+    });
+    expect(plan.adapterAdded).not.toContain("ds/deepseek-flash");
+    expect(plan.capabilityFallbacks).not.toContain("ds/deepseek-flash");
+    expect(plan.capabilityFallbacks).toContain("openai/gpt-4o");
+  });
+
+  it("expands nested combo members before checking capabilities so global pool does not jump ahead (issue #258)", () => {
+    const plan = resolveComboPlan({
+      comboName: "outer",
+      rawModels: ["nested-vision"],
+      requiredCapabilities: new Set(["vision"]),
+      nestedComboModels: { "nested-vision": ["openai/gpt-4o"] },
+      settings: {
+        capacityAdapter: {
+          vision: {
+            enabled: true,
+            models: ["google/gemini-2.5-flash"],
+          },
+        },
+      },
+    });
+    expect(plan.adapterAdded).toEqual([]);
+    expect(plan.effectiveOrder[0]).toBe("nested-vision");
+    expect(plan.capabilityFallbacks).toContain("google/gemini-2.5-flash");
+  });
 });
 
 describe("dispatchComboChat", () => {
+  it("merges nested combo disabledModels and keeps nested vision combo at seat 1 (issue #258)", async () => {
+    mockCombos.getComboByName.mockImplementation(async (name) => {
+      if (name === "outer") return { name: "outer", models: ["inner-a"], disabledModels: [] };
+      if (name === "inner-a") return { name: "inner-a", models: ["openai/gpt-4o", "ds/deepseek-flash"], disabledModels: ["ds/deepseek-flash"] };
+      return null;
+    });
+    const handleSingleModelChat = vi.fn().mockResolvedValue(okJson("ok"));
+    const res = await dispatchComboChat({
+      comboName: "outer",
+      body: { messages: [{ role: "user", content: [{ type: "image_url", image_url: { url: "data:image/png;base64,AA==" } }] }] },
+      settings: {
+        capacityAdapter: {
+          vision: {
+            enabled: true,
+            models: ["ds/deepseek-flash", "google/gemini-2.5-flash"],
+          },
+        },
+      },
+      log: logger(),
+      handleSingleModelChat,
+    });
+    expect(res.status).toBe(200);
+    expect(handleSingleModelChat.mock.calls[0][1]).toBe("inner-a");
+    expect(handleSingleModelChat.mock.calls.map((c) => c[1])).not.toContain("ds/deepseek-flash");
+  });
+
   it("sends only healthy, enabled candidates to runRouterDecision and attaches trace headers", async () => {
     mockCombos.getComboByName.mockResolvedValue({
       name: "chat-free",

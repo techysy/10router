@@ -7,9 +7,9 @@ export default {
     icon: "cloud",
     color: "#FF6A00",
     textIcon: "ALi",
-    website: "https://www.alibabacloud.com/product/coding",
+    website: "https://modelstudio.console.alibabacloud.com/",
     notice: {
-      apiKeyUrl: "https://www.alibabacloud.com/product/coding",
+      apiKeyUrl: "https://modelstudio.console.alibabacloud.com/",
     },
   },
   category: "apikey",

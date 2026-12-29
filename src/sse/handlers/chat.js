@@ -22,10 +22,10 @@ import { getTransform as getPxpipeTransform } from "@/lib/pxpipe/loader.js";
 import { appendPxpipeEvent } from "@/lib/pxpipe/events.js";
 import { errorResponse, unavailableResponse, markTransportFault } from "open-sse/utils/error.js";
 import { upstreamResponseHeaders } from "open-sse/utils/upstreamHeaders.js";
-import { handleComboChat, handleFusionChat, detectRequiredCapabilities, getProviderRotatedModels, isModelGloballyDisabled } from "open-sse/services/combo.js";
+import { handleComboChat, handleFusionChat, detectRequiredCapabilities, getProviderRotatedModels, isModelGloballyDisabled, filterDisabledComboModels } from "open-sse/services/combo.js";
 import { routeComboRequest } from "./comboRouter.js";
 // 组合递归保护参数与全局禁用模型读取：与上游 dispatchComboChat 同一套常量/读法。
-import { MAX_COMBO_DEPTH, loadGlobalDisabledSafe } from "../services/comboDispatch.js";
+import { MAX_COMBO_DEPTH, loadGlobalDisabledSafe, loadNestedComboContext } from "../services/comboDispatch.js";
 import { maybeCompactChatBody, estimateRequestTokens, detectChatFormat } from "../services/autoCompact.js";
 import { optimizeCandidates, prepareCapabilityFallbacks, readAccountLocks } from "../services/optimizerRuntime.js";
 // 速率余量运行时：尝试前做本地准入，并发名额在调用结束后释放。
@@ -91,11 +91,11 @@ function requestBodyBytes(body) {
 }
 
 // 按硬能力过滤候选；全部候选都不具备时 fail-open 保留原列表，避免把请求变成“无可用模型”。
-function pruneIncapableModels(models, requiredCapabilities) {
+function pruneIncapableModels(models, requiredCapabilities, resolveComboMembers = null) {
   const list = Array.isArray(models) ? models : [];
   const hard = [...(requiredCapabilities || [])].filter((cap) => HARD_CAPABILITIES.has(cap));
   if (!hard.length || list.length <= 1) return list;
-  const capable = list.filter((model) => modelSatisfiesCapabilities(model, hard));
+  const capable = list.filter((model) => modelSatisfiesCapabilities(model, hard, resolveComboMembers));
   return capable.length ? capable : list;
 }
 
@@ -331,11 +331,15 @@ async function handleChatRequest(request, clientRawRequestInput = null) {
     const comboStrategies = settings.comboStrategies || {};
     const comboSpecificStrategy = comboStrategies[modelStr]?.fallbackStrategy;
     const comboStrategy = comboSpecificStrategy || settings.comboStrategy || "fallback";
-    // 全局禁用模型（供应商级 disabledModels）：combo 原成员已由 getComboModels 过滤，
-    // 容量适配器池与能力兜底池不经过它，这里补一次过滤，避免禁用的模型从池子回流。
+    // 全局禁用模型（供应商级）+ 组合级/嵌套子组合禁用模型：
+    // 容量适配器池与能力兜底池同样剔除这些模型，并展开嵌套组合用于硬能力判定（issue #258）。
     const globalDisabledByProvider = await loadGlobalDisabledSafe();
-    const augmentedModels = withoutGloballyDisabled(
-      augmentModelsWithCapacityAdapter(comboModels, requiredCapabilities, settings),
+    const nestedCtx = await loadNestedComboContext(modelStr, null, globalDisabledByProvider);
+    const augmentedModels = filterDisabledComboModels(
+      augmentModelsWithCapacityAdapter(comboModels, requiredCapabilities, settings, {
+        resolveComboMembers: nestedCtx.resolveComboMembers,
+      }),
+      nestedCtx.disabledModels,
       globalDisabledByProvider,
     );
     const adapterAdded = augmentedModels.filter((m) => !comboModels.includes(m));
@@ -344,8 +348,9 @@ async function handleChatRequest(request, clientRawRequestInput = null) {
     // cannot read the media): the combo's own capable member keeps its seat, but
     // a failing capable member no longer degrades the request into a
     // media-stripped one (issue #215).
-    const rawCapabilityFallbacks = withoutGloballyDisabled(
+    const rawCapabilityFallbacks = filterDisabledComboModels(
       getCapabilityFallbackModels(requiredCapabilities, settings),
+      nestedCtx.disabledModels,
       globalDisabledByProvider,
     );
     // 冷却总开关关闭时不再读取账号锁，避免额外的数据库查询。
@@ -392,8 +397,8 @@ async function handleChatRequest(request, clientRawRequestInput = null) {
     // 完整顺序保留所有可用候选，供首选失败后的 fallback 使用。
     // 带图/PDF/音频/视频的请求先剔除不具备硬能力的候选，避免先撞上游 404 再降级；
     // 全部候选都不具备时 fail-open 保留原列表。
-    const rawOptimizedModels = pruneIncapableModels(optimized.models, requiredCapabilities);
-    const optimizedPrimary = pruneIncapableModels(optimized.primary, requiredCapabilities);
+    const rawOptimizedModels = pruneIncapableModels(optimized.models, requiredCapabilities, nestedCtx.resolveComboMembers);
+    const optimizedPrimary = pruneIncapableModels(optimized.primary, requiredCapabilities, nestedCtx.resolveComboMembers);
     // 供应商维度轮换：在所有路由分支之前统一重排，让 router/round-robin/fusion 都能受益。
     // 每次请求推进一个供应商整体置顶，内部模型保持 L2 原始排序。
     // 只调一次，避免重复推进 ringIndex。
@@ -571,6 +576,7 @@ async function handleChatRequest(request, clientRawRequestInput = null) {
             modelRateLimitPolicy: optimized.rateLimitPolicy,
             ruleEngine: optimized.ruleEngine || null,
             capabilityFallbacks,
+            resolveComboMembers: nestedCtx.resolveComboMembers,
             rateHeadroom,
           }), routingTrace, "router_degraded");
         }
@@ -602,6 +608,7 @@ async function handleChatRequest(request, clientRawRequestInput = null) {
           modelRateLimitPolicy: optimized.rateLimitPolicy,
           ruleEngine: optimized.ruleEngine || null,
           capabilityFallbacks,
+          resolveComboMembers: nestedCtx.resolveComboMembers,
           rateHeadroom,
         }), routingTrace, "router_picked");
       }
@@ -629,6 +636,7 @@ async function handleChatRequest(request, clientRawRequestInput = null) {
       modelRateLimitPolicy: optimized.rateLimitPolicy,
       ruleEngine: optimized.ruleEngine || null,
       capabilityFallbacks,
+      resolveComboMembers: nestedCtx.resolveComboMembers,
       rateHeadroom
     }), routingTrace, "combo");
   }
@@ -804,16 +812,21 @@ async function handleSingleModelChat(body, modelStr, clientRawRequest = null, re
       const requiredCapabilities = detectRequiredCapabilities(body);
       // 递归分支重新计算能力分组，保持与外层一致。
       const optimizerCapability = getOptimizerRequestCapability(requiredCapabilities, body);
-      // 全局禁用模型过滤与顶层一致：适配器池与能力兜底池都要剔除。
+      // 全局禁用模型 + 组合级/嵌套子组合禁用模型过滤与顶层一致（issue #258）。
       const globalDisabledByProvider = await loadGlobalDisabledSafe();
-      const augmentedModels = withoutGloballyDisabled(
-        augmentModelsWithCapacityAdapter(comboModels, requiredCapabilities, chatSettings),
+      const nestedCtx = await loadNestedComboContext(modelStr, null, globalDisabledByProvider);
+      const augmentedModels = filterDisabledComboModels(
+        augmentModelsWithCapacityAdapter(comboModels, requiredCapabilities, chatSettings, {
+          resolveComboMembers: nestedCtx.resolveComboMembers,
+        }),
+        nestedCtx.disabledModels,
         globalDisabledByProvider,
       );
       const adapterAdded = augmentedModels.filter((m) => !comboModels.includes(m));
       // Last-resort capable seats from the capacity-adapter pool (issue #215).
-      const rawCapabilityFallbacks = withoutGloballyDisabled(
+      const rawCapabilityFallbacks = filterDisabledComboModels(
         getCapabilityFallbackModels(requiredCapabilities, chatSettings),
+        nestedCtx.disabledModels,
         globalDisabledByProvider,
       );
       // 递归进入组合兜底时同样只读聚合账号锁，保持与顶层一致的标注。
@@ -908,6 +921,7 @@ async function handleSingleModelChat(body, modelStr, clientRawRequest = null, re
         modelRateLimitPolicy: optimized.rateLimitPolicy,
         ruleEngine: optimized.ruleEngine || null,
         capabilityFallbacks,
+        resolveComboMembers: nestedCtx.resolveComboMembers,
         rateHeadroom
       });
     }

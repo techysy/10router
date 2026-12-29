@@ -211,11 +211,11 @@ export async function GET(request, { params }) {
         }
         return NextResponse.json({ status: xm.status });
       }
-      else return NextResponse.json({ error: "Poll only supported for codex/xai/trae/windsurf/zed" }, { status: 400 });
+      else return NextResponse.json({ error: "Poll only supported for codex/xai/trae/trae-cn/windsurf/zed" }, { status: 400 });
       if (!session) return NextResponse.json({ status: "unknown" });
       if (session.status === "done" || session.status === "error") {
         const payload = { ...session };
-        if (provider === "trae") clearTraeSession(state);
+        if (provider === "trae" || provider === "trae-cn") clearTraeSession(state);
         else if (provider === "windsurf") clearWindsurfSession(state);
         else if (provider === "zed") clearZedSession(state);
         else if (provider === "xai") clearXaiSession(state);
@@ -226,13 +226,13 @@ export async function GET(request, { params }) {
     }
 
     if (action === "stop-proxy") {
-      if (provider === "trae") stopTraeProxy();
+      if (provider === "trae" || provider === "trae-cn") stopTraeProxy();
       else if (provider === "windsurf") stopWindsurfProxy();
       else if (provider === "zed") stopZedProxy();
       else if (provider === "xai") stopXaiProxy();
       else if (provider === "codex") stopCodexProxy();
       else if (isXiaomiMimo(provider)) stopXiaomiMimoProxy();
-      else return NextResponse.json({ error: "Proxy only supported for codex/xai/trae/windsurf/zed" }, { status: 400 });
+      else return NextResponse.json({ error: "Proxy only supported for codex/xai/trae/trae-cn/windsurf/zed" }, { status: 400 });
       return NextResponse.json({ success: true });
     }
 
@@ -559,7 +559,7 @@ export async function POST(request, { params }) {
 
       // Trae/Windsurf: code is either a raw callback URL or a pasted token.
       // exchangeTokens() handles both paths; no PKCE, skip codex JWT extraction.
-      if (provider === "trae" || provider === "windsurf") {
+      if (provider === "trae" || provider === "trae-cn" || provider === "windsurf") {
         const token = typeof code === "string" ? code.trim() : "";
         if (!token) {
           return NextResponse.json({ error: "Missing token or callback URL" }, { status: 400 });
@@ -671,7 +671,7 @@ export async function POST(request, { params }) {
       }
 
       // Providers that don't use PKCE for device code
-      const noPkceProviders = ["github", "kimi", "kimi-coding", "kilocode", "codebuddy-cn", "codebuddy-intl", "glm", "muse", "atomcode", "clixad", "freepi", "xiaohuanxiong"];
+      const noPkceProviders = ["github", "kimi", "kimi-coding", "kilocode", "codebuddy-cn", "codebuddy-intl", "glm", "grok-cli", "muse", "atomcode", "clixad", "freepi", "xiaohuanxiong"];
       let result;
       if (noPkceProviders.includes(provider)) {
         // kimi needs extraData._kimiDeviceId for stable X-Msh-Device-Id (CLIProxyAPI parity);
@@ -689,11 +689,12 @@ export async function POST(request, { params }) {
         }
         result = await pollForToken(provider, deviceCode, codeVerifier, extraData);
       } else {
-        // Qwen and other PKCE providers
+        // Qwen and other PKCE providers (forward extraData so qwenwork* keeps
+        // _qwenworkMachineId and minimax-code* keeps _minimaxPollByUser)
         if (!codeVerifier) {
           return NextResponse.json({ error: "Missing code verifier" }, { status: 400 });
         }
-        result = await pollForToken(provider, deviceCode, codeVerifier);
+        result = await pollForToken(provider, deviceCode, codeVerifier, extraData);
       }
 
       if (result.success) {

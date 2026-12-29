@@ -57,6 +57,66 @@ export async function loadGlobalDisabledSafe() {
 }
 
 /**
+ * Turn a Map or plain object of nested combo active members into a lookup function.
+ */
+function toNestedComboResolver(nestedComboModels, resolveComboMembers = null) {
+  if (typeof resolveComboMembers === "function") return resolveComboMembers;
+  if (nestedComboModels instanceof Map) {
+    return (name) => nestedComboModels.get(name) || null;
+  }
+  if (nestedComboModels && typeof nestedComboModels === "object") {
+    return (name) => (Object.prototype.hasOwnProperty.call(nestedComboModels, name) ? nestedComboModels[name] : null);
+  }
+  return null;
+}
+
+/**
+ * Recursively collect combo-level disabledModels (outer + nested combos) and
+ * active member lists for every reachable nested combo (issue #258).
+ * Cycle-safe and bounded by MAX_COMBO_DEPTH; fail-open on DB errors.
+ */
+export async function loadNestedComboContext(comboName, rootComboRow = null, globalDisabledByProvider = null) {
+  const disabledSet = new Set();
+  const nestedModelsMap = new Map();
+  const visited = new Set();
+
+  async function walk(name, preloadedRow, depth) {
+    if (!name || typeof name !== "string" || visited.has(name) || depth > MAX_COMBO_DEPTH) return;
+    visited.add(name);
+    let row = preloadedRow;
+    if (!row) {
+      try {
+        row = await getComboByName(name);
+      } catch {
+        row = null;
+      }
+    }
+    if (!row || !Array.isArray(row.models)) return;
+    if (Array.isArray(row.disabledModels)) {
+      for (const d of row.disabledModels) {
+        if (typeof d === "string" && d) disabledSet.add(d);
+      }
+    }
+    const active = filterDisabledComboModels(row.models, row.disabledModels, globalDisabledByProvider);
+    nestedModelsMap.set(name, active);
+    if (depth < MAX_COMBO_DEPTH) {
+      for (const member of active) {
+        if (typeof member === "string" && member && !member.includes("/")) {
+          await walk(member, null, depth + 1);
+        }
+      }
+    }
+  }
+
+  await walk(comboName, rootComboRow, 0);
+  return {
+    disabledModels: [...disabledSet],
+    nestedModelsMap,
+    resolveComboMembers: (name) => nestedModelsMap.get(name) || null,
+  };
+}
+
+/**
  * Pure-ish candidate plan builder shared by runtime dispatch AND the
  * read-only diagnostic endpoint (POST /api/combos/[id]/diagnose).
  */
@@ -67,10 +127,13 @@ export function resolveComboPlan({
   globalDisabledByProvider = null,
   requiredCapabilities = new Set(),
   settings = {},
+  nestedComboModels = null,
+  resolveComboMembers = null,
 }) {
   const comboStrategies = settings?.comboStrategies || {};
   const entry = comboStrategies[comboName] || {};
   const comboStrategy = entry.fallbackStrategy || settings?.comboStrategy || "fallback";
+  const resolver = toNestedComboResolver(nestedComboModels, resolveComboMembers);
 
   const { active: activeModels, filteredOut } = partitionDisabledComboModels(
     rawModels,
@@ -78,22 +141,23 @@ export function resolveComboPlan({
     globalDisabledByProvider,
   );
 
-  // Capacity adapter augmentation — also filter globally disabled pool entries
-  // so disabling a model globally prevents it from re-entering via the adapter.
+  // Capacity adapter augmentation — also filter both combo-level and globally
+  // disabled pool entries so disabling a model in the combo (or a nested combo)
+  // prevents it from re-entering via the adapter or capability fallback pool.
   const rawAugmented = activeModels.length > 0
-    ? augmentModelsWithCapacityAdapter(activeModels, requiredCapabilities, settings)
+    ? augmentModelsWithCapacityAdapter(activeModels, requiredCapabilities, settings, { resolveComboMembers: resolver })
     : [];
-  const augmentedModels = filterDisabledComboModels(rawAugmented, null, globalDisabledByProvider);
+  const augmentedModels = filterDisabledComboModels(rawAugmented, comboDisabledModels, globalDisabledByProvider);
   const adapterAdded = augmentedModels.filter((m) => !activeModels.includes(m));
 
   const rawCapFallbacks = getCapabilityFallbackModels(requiredCapabilities, settings);
-  const capabilityFallbacks = filterDisabledComboModels(rawCapFallbacks, null, globalDisabledByProvider);
+  const capabilityFallbacks = filterDisabledComboModels(rawCapFallbacks, comboDisabledModels, globalDisabledByProvider);
   const adapterModels = [...new Set([...adapterAdded, ...capabilityFallbacks])];
 
   // Reorder by capability fit first, then partition transport-dead seats to the
   // back so the router strategy only spends its decision call on healthy seats.
   const reordered = requiredCapabilities?.size > 0
-    ? reorderByCapabilities(augmentedModels, requiredCapabilities)
+    ? reorderByCapabilities(augmentedModels, requiredCapabilities, null, resolver)
     : augmentedModels;
 
   const healthyModels = [];
@@ -186,10 +250,11 @@ export async function dispatchComboChat({
 
   // Load authoritative combo row when available so we have rawModels + disabledModels
   // for accurate filtering & diagnostics; fall back to caller's list in mocked tests.
+  let comboRow = null;
   let rawModels = Array.isArray(fallbackModels) ? fallbackModels : [];
   let comboDisabledModels = [];
   try {
-    const comboRow = await getComboByName(comboName);
+    comboRow = await getComboByName(comboName);
     if (comboRow && Array.isArray(comboRow.models)) {
       rawModels = comboRow.models;
       comboDisabledModels = Array.isArray(comboRow.disabledModels) ? comboRow.disabledModels : [];
@@ -199,14 +264,17 @@ export async function dispatchComboChat({
   }
 
   const globalDisabledByProvider = await loadGlobalDisabledSafe();
+  const nestedCtx = await loadNestedComboContext(comboName, comboRow, globalDisabledByProvider);
+  const mergedComboDisabled = [...new Set([...comboDisabledModels, ...nestedCtx.disabledModels])];
   const requiredCapabilities = detectRequiredCapabilities(body);
   const plan = resolveComboPlan({
     comboName,
     rawModels,
-    comboDisabledModels,
+    comboDisabledModels: mergedComboDisabled,
     globalDisabledByProvider,
     requiredCapabilities,
     settings,
+    resolveComboMembers: nestedCtx.resolveComboMembers,
   });
 
   if (plan.activeModels.length === 0) {
@@ -303,6 +371,7 @@ export async function dispatchComboChat({
     retryOnEmpty: plan.retryOnEmpty,
     retryOnEmptyLimit: plan.retryOnEmptyLimit,
     capabilityFallbacks: plan.capabilityFallbacks,
+    resolveComboMembers: nestedCtx.resolveComboMembers,
     onTrace: (entry) => trace.push(entry),
   });
   return withComboTraceHeaders(res, { comboName, strategy: plan.comboStrategy, picked, trace });

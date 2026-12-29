@@ -327,13 +327,30 @@ function deferOptimizerModels(models, optimizerDeferredModels = []) {
 
 // Reorder combo models by capability fit. Stable; never drops a model (fallback intact).
 // Tier 0: satisfies all hard + all soft. Tier 1: all hard only. Tier 2: rest.
-export function reorderByCapabilities(models, required, deferredModels = null) {
+export function reorderByCapabilities(models, required, deferredModels = null, resolveComboMembers = null) {
   if (!required || required.size === 0 || !Array.isArray(models) || models.length <= 1) return models;
   const hard = [...required].filter((c) => HARD_CAPS.has(c));
   const soft = [...required].filter((c) => !HARD_CAPS.has(c));
 
-  const tierOf = (m) => {
+  const tierOf = (m, visited = null, depth = 0) => {
     const slash = typeof m === "string" ? m.indexOf("/") : -1;
+    if (slash <= 0 && typeof resolveComboMembers === "function" && depth < 4) {
+      const seen = visited instanceof Set ? visited : new Set();
+      if (!seen.has(m)) {
+        const members = resolveComboMembers(m);
+        if (Array.isArray(members) && members.length > 0) {
+          const nextVisited = new Set(seen);
+          nextVisited.add(m);
+          let best = 2;
+          for (const sub of members) {
+            const subTier = tierOf(sub, nextVisited, depth + 1);
+            if (subTier < best) best = subTier;
+            if (best === 0) break;
+          }
+          return best;
+        }
+      }
+    }
     const provider = slash > 0 ? m.slice(0, slash) : "";
     const model = slash > 0 ? m.slice(slash + 1) : m;
     const caps = getCapabilitiesForModel(provider, model);
@@ -984,7 +1001,7 @@ export function isZeroContentResponse(data) {
  *   media-stripped one (issue #215).
  * @returns {Promise<Response>}
  */
-export async function handleComboChat({ body, models, handleSingleModel, log, comboName, comboStrategy, comboStickyLimit = 0, comboStickyWindowMinutes, autoSwitch = true, retryOnEmpty = false, retryOnEmptyLimit = DEFAULT_EMPTY_RETRY_LIMIT, routingIdentity, optimizerDeferredModels = [], modelRateLimitPolicy = null, ruleEngine = null, capabilityFallbacks = [], rateHeadroom = null, onTrace = null }) {
+export async function handleComboChat({ body, models, handleSingleModel, log, comboName, comboStrategy, comboStickyLimit = 0, comboStickyWindowMinutes, autoSwitch = true, retryOnEmpty = false, retryOnEmptyLimit = DEFAULT_EMPTY_RETRY_LIMIT, routingIdentity, optimizerDeferredModels = [], modelRateLimitPolicy = null, ruleEngine = null, capabilityFallbacks = [], rateHeadroom = null, onTrace = null, resolveComboMembers = null }) {
   const recordTrace = (m, s, a, ms = 0) => {
     if (typeof onTrace === "function") {
       try { onTrace({ m, s, a, ms }); } catch { /* tracing is best-effort */ }
@@ -1018,7 +1035,7 @@ export async function handleComboChat({ body, models, handleSingleModel, log, co
     if (required.size > 0) {
       // 优化器已后置的暂停/排除候选不能被能力排序重新提前。
       const deferredModels = new Set(optimizerDeferredModels);
-      const reordered = reorderByCapabilities(rotatedModels, required, deferredModels);
+      const reordered = reorderByCapabilities(rotatedModels, required, deferredModels, resolveComboMembers);
       if (reordered[0] !== rotatedModels[0]) {
         log.info("COMBO", `auto-switch for [${[...required].join(",")}] → ${reordered[0]}`);
       }
@@ -1058,7 +1075,7 @@ export async function handleComboChat({ body, models, handleSingleModel, log, co
   if (Array.isArray(capabilityFallbacks) && capabilityFallbacks.length > 0 && required.size > 0) {
     const hard = [...required].filter((c) => HARD_CAPS.has(c));
     if (hard.length > 0) {
-      const canServe = (m) => modelSatisfiesCapabilities(m, hard);
+      const canServe = (m) => modelSatisfiesCapabilities(m, hard, resolveComboMembers);
       const extra = capabilityFallbacks.filter((m) => !rotatedModels.includes(m) && canServe(m));
       if (extra.length > 0) {
         const firstIncapable = rotatedModels.findIndex((m) => !canServe(m));

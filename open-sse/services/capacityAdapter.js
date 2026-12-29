@@ -84,8 +84,22 @@ export function getActiveAdapterStrategy(requiredCapabilities, settings) {
   return "fallback";
 }
 
-function modelSatisfies(modelStr, requiredHard) {
+const MAX_NESTED_COMBO_DEPTH = 4;
+
+function modelSatisfies(modelStr, requiredHard, resolveComboMembers = null, visited = null, depth = 0) {
+  if (typeof modelStr !== "string" || !modelStr) return false;
   const slash = modelStr.indexOf("/");
+  if (slash <= 0 && typeof resolveComboMembers === "function") {
+    if (depth >= MAX_NESTED_COMBO_DEPTH) return false;
+    const seen = visited instanceof Set ? visited : new Set();
+    if (seen.has(modelStr)) return false;
+    const members = resolveComboMembers(modelStr);
+    if (Array.isArray(members) && members.length > 0) {
+      const nextVisited = new Set(seen);
+      nextVisited.add(modelStr);
+      return members.some((m) => modelSatisfies(m, requiredHard, resolveComboMembers, nextVisited, depth + 1));
+    }
+  }
   const provider = slash > 0 ? modelStr.slice(0, slash) : "";
   const model = slash > 0 ? modelStr.slice(slash + 1) : modelStr;
   const caps = getCapabilitiesForModel(provider, model);
@@ -93,10 +107,11 @@ function modelSatisfies(modelStr, requiredHard) {
 }
 
 // Public form of the check above (combo.js uses it to tell a capable member
-// from a media-stripping one).
-export function modelSatisfiesCapabilities(modelStr, requiredHard) {
+// from a media-stripping one). Optional resolveComboMembers expands nested
+// combo names (bare tokens without "/") before capability lookup (issue #258).
+export function modelSatisfiesCapabilities(modelStr, requiredHard, resolveComboMembers = null) {
   if (!Array.isArray(requiredHard) || requiredHard.length === 0) return true;
-  return modelSatisfies(modelStr, requiredHard);
+  return modelSatisfies(modelStr, requiredHard, resolveComboMembers);
 }
 
 // Pool models that can serve EVERY required hard capability. They are the
@@ -126,10 +141,13 @@ export function getCapabilityFallbackModels(requiredCapabilities, settings) {
 // original models follow as fallback. Leaves `models` untouched when the
 // original list already covers it (combo.js's reorderByCapabilities handles
 // that case via autoSwitch).
-export function augmentModelsWithCapacityAdapter(models, requiredCapabilities, settings) {
+export function augmentModelsWithCapacityAdapter(models, requiredCapabilities, settings, options = {}) {
   const hard = [...(requiredCapabilities || [])].filter((c) => HARD_CAPS.has(c));
   if (hard.length === 0 || !Array.isArray(models) || models.length === 0) return models;
-  if (models.some((m) => modelSatisfies(m, hard))) return models;
+  const resolveComboMembers = typeof options?.resolveComboMembers === "function"
+    ? options.resolveComboMembers
+    : null;
+  if (models.some((m) => modelSatisfies(m, hard, resolveComboMembers))) return models;
 
   const pool = getCapacityAdapterModels(settings).filter((m) => !models.includes(m) && modelSatisfies(m, hard));
   if (pool.length === 0) return models;

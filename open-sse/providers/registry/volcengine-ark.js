@@ -11,7 +11,7 @@ export default {
     icon: "cloud",
     color: "#1677FF",
     textIcon: "ARK",
-    website: "https://ark.cn-beijing.volces.com",
+    website: "https://www.volcengine.com/product/ark",
     notice: {
       apiKeyUrl: "https://console.volcengine.com/ark/region:ark+cn-beijing/apiKey",
     },

@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server";
 import { getComboById, getSettings } from "@/lib/localDb";
 import { detectRequiredCapabilities } from "open-sse/services/combo.js";
-import { loadGlobalDisabledSafe, resolveComboPlan } from "@/sse/services/comboDispatch.js";
+import { loadGlobalDisabledSafe, loadNestedComboContext, resolveComboPlan } from "@/sse/services/comboDispatch.js";
 import { runRouterDecisionWithMeta } from "@/sse/handlers/comboRouter.js";
 
 export const dynamic = "force-dynamic";
@@ -39,13 +39,20 @@ export async function POST(request, { params }) {
       }
     }
 
+    const nestedCtx = await loadNestedComboContext(combo.name, combo, globalDisabledByProvider);
+    const mergedDisabled = [...new Set([
+      ...(Array.isArray(combo.disabledModels) ? combo.disabledModels : []),
+      ...nestedCtx.disabledModels,
+    ])];
+
     const plan = resolveComboPlan({
       comboName: combo.name,
       rawModels: Array.isArray(combo.models) ? combo.models : [],
-      comboDisabledModels: Array.isArray(combo.disabledModels) ? combo.disabledModels : [],
+      comboDisabledModels: mergedDisabled,
       globalDisabledByProvider,
       requiredCapabilities: detectedCaps,
       settings,
+      resolveComboMembers: nestedCtx.resolveComboMembers,
     });
 
     let routerDecision = null;

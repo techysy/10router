@@ -321,11 +321,21 @@ export default function OAuthModal({ isOpen, provider, providerInfo, onSuccess, 
               _authMethod: data._authMethod,
               _startUrl: data._startUrl,
             }
-          : provider === "qoder"
+          : provider === "qoder" || provider === "qoder-cn"
           ? {
               _qoderNonce: data._qoderNonce,
               _qoderMachineId: data._qoderMachineId,
               _qoderVerifier: data.codeVerifier,
+            }
+          : provider === "qwenwork" || provider === "qwenwork-cn"
+          ? {
+              _qwenworkNonce: data._qwenworkNonce,
+              _qwenworkMachineId: data._qwenworkMachineId,
+              _qwenworkVerifier: data.codeVerifier,
+            }
+          : provider === "minimax-code" || provider === "minimax-code-global"
+          ? {
+              _minimaxPollByUser: data._minimaxPollByUser,
             }
           : (provider === "kimi" || provider === "kimi-coding")
           ? { _kimiDeviceId: data._kimiDeviceId }
@@ -496,8 +506,8 @@ export default function OAuthModal({ isOpen, provider, providerInfo, onSuccess, 
         fetch("/api/oauth/codex/stop-proxy").catch(() => {});
       } else if (provider === "xai") {
         fetch("/api/oauth/xai/stop-proxy").catch(() => {});
-      } else if (provider === "trae") {
-        fetch("/api/oauth/trae/stop-proxy").catch(() => {});
+      } else if (provider === "trae" || provider === "trae-cn") {
+        fetch(`/api/oauth/${provider}/stop-proxy`).catch(() => {});
       } else if (provider === "windsurf") {
         fetch("/api/oauth/windsurf/stop-proxy").catch(() => {});
       } else if (provider === "zed") {
@@ -746,8 +756,8 @@ export default function OAuthModal({ isOpen, provider, providerInfo, onSuccess, 
       fetch("/api/oauth/codex/stop-proxy").catch(() => {});
     } else if (provider === "xai") {
       fetch("/api/oauth/xai/stop-proxy").catch(() => {});
-    } else if (provider === "trae") {
-      fetch("/api/oauth/trae/stop-proxy").catch(() => {});
+    } else if (provider === "trae" || provider === "trae-cn") {
+      fetch(`/api/oauth/${provider}/stop-proxy`).catch(() => {});
     } else if (provider === "windsurf") {
       fetch("/api/oauth/windsurf/stop-proxy").catch(() => {});
     } else if (provider === "zed") {
