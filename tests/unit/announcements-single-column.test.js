@@ -45,15 +45,15 @@ describe("announcements dialog renders one column", () => {
     expect(src).not.toMatch(/lg:col-span-2/);
   });
 
-  it("folds announcements beyond the first 4 behind a full-width secondary toggle", () => {
+  it("folds announcements beyond the first 5 behind a full-width secondary toggle", () => {
     const src = read(MODAL);
-    expect(src).toMatch(/const\s+DEFAULT_VISIBLE_ITEMS\s*=\s*4;/);
+    expect(src).toMatch(/const\s+DEFAULT_VISIBLE_ITEMS\s*=\s*5;/);
     expect(src).toMatch(/const\s+MAX_DISPLAY_ITEMS\s*=\s*10;/);
     expect(src).toMatch(/variant="secondary"[\s\S]*?fullWidth/);
     expect(src).toMatch(/aria-expanded=\{expanded\}/);
     expect(src).toMatch(/Show more \(\{count\}\)/);
     expect(src).toMatch(/translate\("Collapse"\)/);
-    // Keep opening the modal marking all loaded items as read, not just the first 4.
+    // Keep opening the modal marking all loaded items as read, not just the first 5.
     expect(src).toMatch(/markSeen\(items\.map\(\(it\) => it\.id\)\)/);
   });
 

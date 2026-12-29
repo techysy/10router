@@ -21,9 +21,9 @@ const MAX_AGE_MS = 90 * 24 * 60 * 60 * 1000;
 // sort below, then cut) so an accumulating feed can never flood the dialog.
 // The file itself keeps the entries; age-based hiding is MAX_AGE_MS's job.
 const MAX_DISPLAY_ITEMS = 10;
-// Default collapsed count: show the top 4 entries first and fold the rest
+// Default collapsed count: show the top 5 entries first and fold the rest
 // behind a full-width "Show more ({count})" toggle button.
-const DEFAULT_VISIBLE_ITEMS = 4;
+const DEFAULT_VISIBLE_ITEMS = 5;
 
 export const ANNOUNCEMENTS_CHANGED_EVENT = "10r-announcements-changed";
 
@@ -232,7 +232,7 @@ export default function AnnouncementsModal({ isOpen, onClose }) {
   }, [isOpen]);
 
   // Opening the modal is the read action: mark all loaded items (not just the
-  // default 4 visible entries) as seen so the unread badge does not stay lit
+  // default 5 visible entries) as seen so the unread badge does not stay lit
   // when a user closes the dialog without expanding older items.
   useEffect(() => {
     if (!isOpen || loading || items.length === 0) return;
