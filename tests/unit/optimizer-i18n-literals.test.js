@@ -114,6 +114,7 @@ const PUBLIC_LITERAL_ALLOWLIST = [
   "Imported",
   "Just now",
   "Last 7 days",
+  "Minimum plan",
   "Open CreditDaddy",
   "Request failed",
   "Removed / Unnamed",
