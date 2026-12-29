@@ -162,6 +162,82 @@ describe("secretScanner — detection packs", () => {
     expect(body.messages[0].content[0].text).not.toBe('key = "jX9kP2mQwR7vTzL4bNcY6sFdH"');
     expect(body.messages[0].content[1].image_url.url).toMatch(/^data:image\/png;base64,/);
   });
+
+  // issue #254: a short keyword found inside the payload corrupted the image.
+  const B64 = "iVBORw0KGgoAAAANSUhEUgAAacme7AAB+/jX9kP2mQwR7vTzL4bNcY6sFdH==";
+  const B64_LF = "iVBORw0KGgoAAAANSUhEUgAA\nacme7AAB+/jX9kP2mQwR7vTz\nL4bNcY6sFdH==\n";
+  const B64_CRLF = "iVBORw0KGgoAAAANSUhEUgAA\r\nacme7AAB+/jX9kP2mQwR7vTz\r\nL4bNcY6sFdH==\r\n";
+
+  it.each([
+    ["Claude image", { type: "image", source: { type: "base64", media_type: "image/png", data: B64 } }],
+    ["Claude image in a tool_result", {
+      type: "tool_result",
+      content: [{ type: "image", source: { type: "base64", media_type: "image/png", data: B64 } }],
+    }],
+    ["Gemini inlineData", { inlineData: { mimeType: "image/png", data: B64 } }],
+    ["Gemini inline_data", { inline_data: { mime_type: "image/png", data: B64 } }],
+    ["MCP image", { type: "image", mimeType: "image/png", data: B64 }],
+    ["OpenAI input_audio", { type: "input_audio", input_audio: { format: "wav", data: B64 } }],
+  ])("leaves the bare base64 payload alone: %s", (_name, block) => {
+    const c = ctx({ customKeywords: ["acme7"], entropyDetection: true });
+    const before = structuredClone(block);
+    const body = { messages: [{ role: "user", content: [{ type: "text", text: "ask acme7" }, block] }] };
+    scanBody(body, c);
+    expect(body.messages[0].content[1]).toEqual(before);
+    expect(body.messages[0].content[0].text).not.toContain("acme7");
+  });
+
+  it.each([
+    ["LF line breaks", B64_LF],
+    ["CRLF line breaks", B64_CRLF],
+    ["split padding across CRLF", "iVBORw0KGgoAAAANSUhEUgAA\r\nacme7AAB+/jX9kP2mQwR7vTzL4bNcY6sFdH=\r\n=\r\n"],
+  ])("leaves wrapped base64 media payloads alone: %s", (_label, payload) => {
+    const c = ctx({ customKeywords: ["acme7"], entropyDetection: true });
+    const blocks = [
+      { type: "document", source: { type: "base64", media_type: "application/pdf", data: payload } },
+      { inlineData: { mimeType: "image/png; charset=binary", data: payload } },
+      { type: "input_audio", input_audio: { format: "mp3", data: payload } },
+    ];
+    const before = structuredClone(blocks);
+    const body = { messages: [{ role: "user", content: blocks }] };
+    scanBody(body, c);
+    expect(body.messages[0].content).toEqual(before);
+  });
+
+  it("still scans `data` fields that hold text", () => {
+    const c = ctx({ customKeywords: ["acme7"] });
+    const body = {
+      messages: [{
+        role: "user",
+        content: [
+          { type: "document", source: { type: "text", media_type: "text/plain", data: "acme7" } },
+          { type: "document", source: { type: "text", media_type: "text/plain", data: `notes on acme7, key ${GH}` } },
+          { type: "tool_use", input: { data: GH } },
+        ],
+      }],
+    };
+    scanBody(body, c);
+    expect(JSON.stringify(body)).not.toContain("acme7");
+    expect(JSON.stringify(body)).not.toContain(GH);
+  });
+
+  it.each([
+    ["format=json outside input_audio", { format: "json", data: GH }],
+    ["format=wav outside input_audio", { format: "wav", data: GH }],
+    ["format=json inside input_audio", { type: "input_audio", input_audio: { format: "json", data: GH } }],
+    ["mimeType=text/plain without type=text", { mimeType: "text/plain", data: GH }],
+    ["mime_type=application/json", { inline_data: { mime_type: "application/json", data: GH } }],
+    ["Claude source with non-base64 type", { type: "document", source: { type: "url", media_type: "application/pdf", data: GH } }],
+    ["Claude source without type", { type: "image", source: { media_type: "image/png", data: GH } }],
+    ["non-media text/plain prefix spoof", { mimeType: "text/plain; application/pdf", data: GH }],
+    ["media block with non-base64 payload", { type: "image", source: { type: "base64", media_type: "image/png", data: `not base64 ${GH}` } }],
+  ])("still redacts secrets in non-qualifying `data` field: %s", (_label, block) => {
+    const c = ctx();
+    const body = { messages: [{ role: "user", content: [block] }] };
+    scanBody(body, c);
+    expect(JSON.stringify(body)).not.toContain(GH);
+    expect(c.stats.redacted).toBeGreaterThanOrEqual(1);
+  });
 });
 
 describe("secretScanner — body walk & fail-open", () => {

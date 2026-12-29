@@ -234,12 +234,46 @@ export function scanText(text, ctx) {
   }
 }
 
+const BASE64_RE = /^[\r\n]*[A-Za-z0-9+/_-]+(?:[\r\n]+[A-Za-z0-9+/_-]+)*(?:[\r\n]*=){0,2}[\r\n]*$/;
+const MEDIA_MIME_RE = /^(?:(?:image|audio|video)\/[a-z0-9.+-]+|application\/(?:pdf|octet-stream))(?:;|$)/i;
+const AUDIO_FORMAT_RE = /^(?:wav|mp3|ogg|flac|m4a|aac|pcm16|opus|webm)$/i;
+
+/**
+ * Whether node[key] is the bare base64 payload of a media block. These carry
+ * no `data:` prefix, so they are recognised by the fields next to them:
+ *   Claude  source:      { type: "base64", media_type, data }
+ *   Gemini  inlineData:  { mimeType, data } / { mime_type, data }
+ *   MCP     image/audio: { type, mimeType, data }
+ *   OpenAI  input_audio: { format, data }
+ * Strict allowlists keep non-media `data` fields (text documents, URL sources,
+ * `text/*` or `application/json` payloads, and `format` outside `input_audio`)
+ * scanned as usual.
+ */
+function isBase64Media(node, key, value, parentKey) {
+  if (key !== "data" || node.type === "text") return false;
+  let isMedia = false;
+  if (parentKey === "source" || typeof node.media_type === "string") {
+    isMedia = node.type === "base64"
+      && typeof node.media_type === "string"
+      && MEDIA_MIME_RE.test(node.media_type);
+  } else {
+    const mime = node.mimeType ?? node.mime_type;
+    if (typeof mime === "string") {
+      isMedia = MEDIA_MIME_RE.test(mime);
+    } else if (parentKey === "input_audio") {
+      isMedia = typeof node.format === "string" && AUDIO_FORMAT_RE.test(node.format);
+    }
+  }
+  return isMedia && BASE64_RE.test(value);
+}
+
 /**
  * Walk a request body in-place and redact every string value. Shape-agnostic:
  * OpenAI messages/input, Claude blocks, Gemini contents, tools, system — the
  * generic walk covers them all, which is the point of mounting before
- * translateRequest. base64 data URIs (images/audio) are skipped entirely:
- * they are not text and entropy-style rules would only burn CPU on them.
+ * translateRequest. base64 media (data URIs and the bare payload of image /
+ * audio / video / document blocks) is skipped entirely: it is not text, and a
+ * keyword that happens to occur in it would corrupt the file.
  * @param {object} body
  * @param {object} ctx createRedactionContext() result
  * @returns {{ redacted: number, byType: object }|null} stats, or null when
@@ -249,11 +283,11 @@ export function scanBody(body, ctx) {
   if (!body || typeof body !== "object" || !ctx || !ctx.map) return null;
   let scanned = 0;
   try {
-    const walk = (node, depth) => {
+    const walk = (node, depth, parentKey = null) => {
       if (node == null || scanned >= MAX_SCANNED_STRINGS) return;
       if (depth > MAX_WALK_DEPTH) return;
       if (Array.isArray(node)) {
-        for (let i = 0; i < node.length; i++) walk(node[i], depth + 1);
+        for (let i = 0; i < node.length; i++) walk(node[i], depth + 1, null);
         return;
       }
       if (typeof node !== "object") return;
@@ -264,13 +298,14 @@ export function scanBody(body, ctx) {
           if (value.length > MAX_SCAN_STR_LEN) continue;
           // Skip base64 data URIs wholesale (images/audio payloads).
           if (value.startsWith("data:") && /;base64,/.test(value.slice(0, 128))) continue;
+          if (isBase64Media(node, key, value, parentKey)) continue;
           node[key] = scanText(value, ctx);
         } else if (value && typeof value === "object") {
-          walk(value, depth + 1);
+          walk(value, depth + 1, key);
         }
       }
     };
-    walk(body, 0);
+    walk(body, 0, null);
   } catch {
     return null; // fail-open: keep whatever was redacted so far, report failure
   }
