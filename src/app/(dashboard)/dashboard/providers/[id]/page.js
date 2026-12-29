@@ -145,7 +145,8 @@ export default function ProviderDetailPage() {
   const [modelsTestError, setModelsTestError] = useState("");
   const [testingModelIds, setTestingModelIds] = useState(() => new Set());
   const [showAddCustomModel, setShowAddCustomModel] = useState(false);
-  const [selectedConnectionIds, setSelectedConnectionIds] = useState([]);
+  const [rawSelectedConnectionIds, setSelectedConnectionIds] = useState([]);
+  const selectedConnectionIds = rawSelectedConnectionIds.filter((id) => connections.some((conn) => conn.id === id));
   const [bulkProxyPoolId, setBulkProxyPoolId] = useState("__none__");
   const [bulkUpdatingProxy, setBulkUpdatingProxy] = useState(false);
   const [providerStrategy, setProviderStrategy] = useState(null);
@@ -619,12 +620,15 @@ export default function ProviderDetailPage() {
   // picker; the static roster's tier aliases / burned preview keys must not
   // resurface next to the live rows — 2026-11-22 user report「完全搞乱了」).
   const liveCatalogOnly = providerId === "cursor" || providerId === "qwenwork" || providerId === "qwenwork-cn" || isXiaohuanxiong;
-  const models = liveCatalogOnly && liveModels.length > 0
-    ? liveModels
+  const wantsLiveModels = providerId === "cursor" || isQoderFamily || isPhanthyFamily || isXiaohuanxiong;
+  const activeLiveConnectionId = connections.find((item) => item.isActive !== false)?.id || null;
+  const effectiveLiveModels = wantsLiveModels && activeLiveConnectionId ? liveModels : [];
+  const models = liveCatalogOnly && effectiveLiveModels.length > 0
+    ? effectiveLiveModels
     : isQoderFamily
-      ? mergeQoderLivePricing(staticModels, liveModels)
+      ? mergeQoderLivePricing(staticModels, effectiveLiveModels)
       : isPhanthyFamily
-        ? mergePhanthyLivePricing(staticModels, liveModels)
+        ? mergePhanthyLivePricing(staticModels, effectiveLiveModels)
         : staticModels;
   // One shared off-peak window for the whole list (Qoder attaches the same
   // promotion object to every discounted model).
@@ -1071,10 +1075,15 @@ export default function ProviderDetailPage() {
   };
 
   useEffect(() => {
-    fetchConnections();
-    fetchAliases();
-    fetchCustomModels();
-    fetchDisabledModels();
+    let active = true;
+    Promise.resolve().then(() => {
+      if (!active) return;
+      fetchConnections();
+      fetchAliases();
+      fetchCustomModels();
+      fetchDisabledModels();
+    });
+    return () => { active = false; };
   }, [fetchConnections, fetchAliases, fetchCustomModels, fetchDisabledModels]);
 
   // 从模型工具等其它页面切回时重新读取禁用列表，双入口共用同一份存储。
@@ -1134,19 +1143,10 @@ export default function ProviderDetailPage() {
   // PhanthyCode joins them: its live rows carry the credit multiplier the
   // badges render (server already divides the upstream credits by 3000).
   useEffect(() => {
-    if (providerId !== "cursor" && !isQoderFamily && !isPhanthyFamily && !isXiaohuanxiong) {
-      setLiveModels([]);
-      return;
-    }
-
-    const connection = connections.find((item) => item.isActive !== false);
-    if (!connection?.id) {
-      setLiveModels([]);
-      return;
-    }
+    if (!wantsLiveModels || !activeLiveConnectionId) return;
 
     let cancelled = false;
-    fetch(`/api/providers/${connection.id}/models`, { cache: "no-store" })
+    fetch(`/api/providers/${activeLiveConnectionId}/models`, { cache: "no-store" })
       .then(async (res) => ({ ok: res.ok, data: await res.json() }))
       .then(({ ok, data }) => {
         if (!cancelled && ok && Array.isArray(data.models) && data.models.length > 0) {
@@ -1156,7 +1156,7 @@ export default function ProviderDetailPage() {
       .catch(() => {});
 
     return () => { cancelled = true; };
-  }, [providerId, connections]);
+  }, [wantsLiveModels, activeLiveConnectionId]);
 
   // Fetch suggested models from provider's public API (if configured)
   useEffect(() => {
@@ -1742,10 +1742,6 @@ export default function ProviderDetailPage() {
     setSelectedConnectionIds([]);
     setBulkProxyPoolId("__none__");
   };
-
-  useEffect(() => {
-    setSelectedConnectionIds((prev) => prev.filter((id) => connections.some((conn) => conn.id === id)));
-  }, [connections]);
 
   const selectedProxySummary = (() => {
     if (selectedConnections.length === 0) return "";
