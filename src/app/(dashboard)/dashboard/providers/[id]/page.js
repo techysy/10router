@@ -25,6 +25,7 @@ import { translateQuotaError } from "@/shared/utils/quotaError";
 import { cn } from "@/shared/utils/cn";
 import ModelRow from "./ModelRow";
 import PlanTierBar from "./PlanTierBar";
+import ModelModeBar from "./ModelModeBar";
 import PassthroughModelsSection from "./PassthroughModelsSection";
 import CompatibleModelsSection from "./CompatibleModelsSection";
 import ConnectionRow from "./ConnectionRow";
@@ -2029,6 +2030,15 @@ export default function ProviderDetailPage() {
         {/* Cumulative subscription plan-tier bar (e.g. Command Code:
             Go < GOAT < Pro < Max). Renders nothing when no model declares `planTier`. */}
         <PlanTierBar
+          models={allModels}
+          disabledModelIds={disabledModelIds}
+          onApplyToggle={handleApplyPlanTierToggle}
+          busy={planTierUpdating}
+        />
+        {/* Orthogonal access/billing mode bar (e.g. CodeBuddy CN sub-priority /
+            promo-free / discount, CodeBuddy Intl paid tier / promo-free).
+            Renders nothing when no model declares `paidTier` or `subPriority`. */}
+        <ModelModeBar
           models={allModels}
           disabledModelIds={disabledModelIds}
           onApplyToggle={handleApplyPlanTierToggle}
