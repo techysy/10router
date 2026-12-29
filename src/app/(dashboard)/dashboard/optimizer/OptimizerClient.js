@@ -826,9 +826,9 @@ export default function OptimizerClient() {
             {translate("Adjusts later requests using health status, capability evidence and manual rules; no temporary action rewrites the original combo configuration.")}
           </p>
         </div>
-        <div className="flex flex-wrap items-center gap-2">
+        <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
           {/* 智能路由总开关：一键开启/关闭，点击即保存 */}
-          <div className="theme-card flex items-center gap-2.5 rounded-[var(--radius-pill)] border border-border-subtle bg-surface px-3.5 py-2 shadow-[var(--shadow-soft)]">
+          <div className="flex items-center gap-2.5">
             <Toggle checked={settings.enabled === true} disabled={busy === "save"} onChange={toggleMasterEnabled} />
             <div className="leading-tight">
               <div className="text-xs font-medium text-text-main">{translate("Smart Routing master switch")}</div>
