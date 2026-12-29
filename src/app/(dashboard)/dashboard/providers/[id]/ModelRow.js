@@ -6,6 +6,7 @@ import { isPromoFree } from "@/shared/utils/promoFree";
 import { isNightFreeHour } from "@/shared/utils/nightFree";
 import { offPeakStatus, promotionBadgeNote, promotionText } from "@/shared/utils/offPeak";
 import { creditLevelBadge } from "@/shared/utils/creditLevel";
+import { planTierBadge } from "@/shared/utils/planTier";
 import { translate, getCurrentLocale } from "@/i18n/runtime";
 import { cn } from "@/shared/utils/cn";
 
@@ -361,6 +362,9 @@ export default function ModelRow({ model, fullModel, alias, copied, onCopy, test
   // 数字倍率并列而不是替代——上游两个事实都给了（creditConsumptionLevel +
   // creditCostFactor），就两个都如实显示。供应商未声明时不渲染。
   const creditLevel = creditLevelBadge(model.creditLevel);
+  // Minimum subscription plan tier (registry `planTier`), e.g. Command Code's
+  // Go / GOAT / Pro / Max ladder. Distinct from boolean `paidTier` lock.
+  const planTier = planTierBadge(model.planTier);
   const borderColor = testStatus === "ok"
     ? "border-green-500/40"
     : testStatus === "error"
@@ -447,6 +451,20 @@ export default function ModelRow({ model, fullModel, alias, copied, onCopy, test
                   className="shrink-0 cursor-help leading-none"
                 >
                   {translate("Sub priority")}
+                </Badge>
+              </Tooltip>
+            )}
+            {/* Minimum subscription plan tier (registry `planTier`): names the
+                lowest plan that unlocks this model (e.g. Go / GOAT / Pro / Max). */}
+            {planTier && (
+              <Tooltip text={`${translate("Minimum plan")}: ${planTier.label}`}>
+                <Badge
+                  size="xs"
+                  variant={planTier.variant}
+                  icon={planTier.icon}
+                  className="shrink-0 cursor-help leading-none"
+                >
+                  {planTier.label}
                 </Badge>
               </Tooltip>
             )}
@@ -608,6 +626,8 @@ ModelRow.propTypes = {
     paidTier: PropTypes.bool,
     // Tagged "订阅优先" on the credit page: queued ahead for subscribers.
     subPriority: PropTypes.bool,
+    // Minimum subscription plan tier (e.g. Command Code Go/GOAT/Pro/Max).
+    planTier: PropTypes.oneOf(["go", "goat", "pro", "max"]),
     // 限时免费的额度口径说明（客户端原文），随 tooltip 展示。
     promoFreeNote: PropTypes.string,
     // 「夜间折扣/错峰使用」这类立减型折扣的时段规则（客户端原文）。

@@ -1127,6 +1127,7 @@
   "Not available on every plan yet — needs a paid tier, or is still rolling out": "尚未对所有账号档位开放——需付费档,或仍在灰度中",
   "Sub priority": "订阅优先",
   "Prioritized for subscribers": "订阅用户排队优先",
+  "Minimum plan": "最低套餐",
   "Risk Notice": "风险提示",
   "Roo AI Assistant": "Roo AI 助手",
   "Rotate providers across requests instead of strict fallback order.": "在请求间轮换提供商，而不是严格的回退顺序。",

@@ -302,6 +302,7 @@ export const MODEL_CAPABILITIES = {
   "deepseek-v4.1-flash": { vision: true, reasoning: true, thinkingFormat: "deepseek", contextWindow: 1000000, maxOutput: 384000 },
   "deepseek-v4.1-flash-fast": { vision: true, reasoning: true, thinkingFormat: "deepseek", contextWindow: 1000000, maxOutput: 384000 },
   "deepseek-v4.1-flash-ultra-fast": { vision: true, reasoning: true, thinkingFormat: "deepseek", contextWindow: 1000000, maxOutput: 384000 },
+  "deepseek-v4.1-flash-ultrafast": { vision: true, reasoning: true, thinkingFormat: "deepseek", contextWindow: 1048576, maxOutput: 384000 },
   "deepseek-v4.1-flash-free": { vision: true, reasoning: true, thinkingFormat: "deepseek", contextWindow: 200000, maxOutput: 32000 },
   // 横杠形态别名：部分转售商以 `deepseek-v4-1-flash`（点号换成横杠）暴露同一模型；
   // 裸配会落 `*deepseek-v4*` 通配（vision:false），图片在 modality 层被静默剥掉。
@@ -347,6 +348,20 @@ export const MODEL_CAPABILITIES = {
   "iceman-contributor-free":    { reasoning: true, thinkingFormat: "openai", contextWindow: 1048576, maxOutput: 131072 },
   "flint-v1.1-free":            { reasoning: true, thinkingFormat: "openai", contextWindow: 262144, maxOutput: 262144 },
   "amazon-ergo-1.0":            { reasoning: true, thinkingFormat: "openai", contextWindow: 1048576, maxOutput: 131072 },
+  // 2026-12-29 Command Code 目录同步补齐（来源：https://commandcode.ai/models 官方规格；
+  // maxOutput 无公开值时取保守值 131072 / 128000 / 65536 或同族已有行）。
+  "ergo-1.0":                   { reasoning: true, thinkingFormat: "openai", contextWindow: 1048576, maxOutput: 131072 },
+  "muse-ember":                 { vision: true, reasoning: true, thinkingFormat: "openai", contextWindow: 1048576, maxOutput: 131072 },
+  "muse-spark-open":            { vision: true, reasoning: true, thinkingFormat: "openai", contextWindow: 1048576, maxOutput: 131072 },
+  "muse-wonder-1.0":            { vision: true, reasoning: true, thinkingFormat: "openai", contextWindow: 1048576, maxOutput: 128000 },
+  "ornith-1.5-122b":            { vision: true, reasoning: true, thinkingFormat: "openai", contextWindow: 262144, maxOutput: 65536 },
+  "flint-v1.1:free":            { reasoning: true, thinkingFormat: "openai", contextWindow: 262144, maxOutput: 262144 },
+  "beam-contributor:free":      { reasoning: true, thinkingFormat: "openai", contextWindow: 1048576, maxOutput: 131072 },
+  "crux-alpha:free":            { vision: true, reasoning: true, thinkingFormat: "openai", contextWindow: 1048576, maxOutput: 131072 },
+  "glyph-cluster:free":         { reasoning: true, thinkingFormat: "openai", contextWindow: 256000, maxOutput: 131072 },
+  "subq-savant-1.4":            { vision: true, reasoning: true, thinkingFormat: "openai", contextWindow: 4194304, maxOutput: 128000 },
+  "subq-savant-1.5":            { vision: true, reasoning: true, thinkingFormat: "openai", contextWindow: 4194304, maxOutput: 128000 },
+  "nemotron-3.5-super-vl":      { vision: true, reasoning: true, thinkingFormat: "openai", contextWindow: 262144, maxOutput: 131072 },
   "claude-fable-5-2":           { vision: true, pdf: true, reasoning: true, thinkingFormat: "claude-adaptive", contextWindow: 1000000, maxOutput: 128000 },
   "qwen3.8-omni-flash":         { vision: true, audioInput: true, videoInput: true, reasoning: true, thinkingFormat: "qwen", contextWindow: 1000000, maxOutput: 131072 },
   // OpenAI gpt-audio：输入 text+audio(+pdf)、输出 text+audio，无视觉。
