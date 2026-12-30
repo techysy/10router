@@ -28,12 +28,13 @@ describe("Command Code Kimi K3.1 Pro", () => {
   });
 
   it("prices at the Kimi K3 tier", () => {
+    // Updated 2026-12-30: Command Code official models.data publishes Kimi K3.1 Pro
+    // at $2/$10 (cache read $0.20), overriding the generic kimi-k3* ($3/$15) fallback.
     expect(getPricingForModel("commandcode", KIMI_K31_PRO)).toEqual({
-      input: 3,
-      output: 15,
-      cached: 0.3,
-      reasoning: 15,
-      cache_creation: 3,
+      input: 2,
+      output: 10,
+      cached: 0.2,
+      reasoning: 10,
     });
   });
 
