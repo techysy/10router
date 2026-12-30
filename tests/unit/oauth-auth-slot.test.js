@@ -77,6 +77,7 @@ describe("oauthAuthSlot helpers", () => {
       "muse",
       "lobsterai",
       "phanthycode",
+      "autoclaw-cn",
       "",
       null,
     ];
@@ -113,6 +114,19 @@ describe("OAuthModal QR & account-slot wiring", () => {
 
   it("renders QR image inline instead of Login URL / account slots when isDeviceQr is true", () => {
     expect(modal).toMatch(/\{isDeviceQr\s*\?\s*\([\s\S]*?<img[\s\S]*?src=\{deviceLoginUrl\}/);
+  });
+});
+
+describe("AutoclawOAuthModal account-slot wiring", () => {
+  const autoclawModal = read("src/app/(dashboard)/dashboard/providers/components/AutoclawOAuthModal.js");
+
+  it("includes autoclaw (intl) in account-slot allowlist and wires openAuthSlot in modal", () => {
+    expect(supportsAuthSlot("autoclaw", "https://chat.z.ai/oauth")).toBe(true);
+    expect(supportsAuthSlot("autoclaw-cn", "https://chatglm.cn/login")).toBe(false);
+    expect(autoclawModal).toContain('from "@/shared/utils/oauthAuthSlot"');
+    expect(autoclawModal).toContain('supportsAuthSlot("autoclaw", flow.authUrl)');
+    expect(autoclawModal).toContain("window.sessionPool.openAuthSlot(flow.authUrl, n)");
+    expect(autoclawModal).toContain('translate("Open with account slot:")');
   });
 });
 

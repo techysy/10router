@@ -26,6 +26,7 @@ export const DIRECT_GOOGLE_OAUTH_PROVIDERS = new Set([
 // Third-party web OAuth/device portals that offer Google SSO login, where
 // persistent `persist:auth-slot-<n>` partitions help switch Google accounts.
 export const GOOGLE_SSO_AUTH_SLOT_PROVIDERS = new Set([
+  "autoclaw",
   "claude",
   "codex",
   "xai",

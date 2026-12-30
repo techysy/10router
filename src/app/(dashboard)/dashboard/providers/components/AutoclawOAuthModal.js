@@ -16,6 +16,7 @@ import { useState, useCallback } from "react";
 import PropTypes from "prop-types";
 import { translate } from "@/i18n/runtime";
 import { Button, Input, Modal } from "@/shared/components";
+import { AUTH_SLOT_COUNT, supportsAuthSlot } from "@/shared/utils/oauthAuthSlot";
 
 const CAPTCHA_SDK_URL = "https://o.alicdn.com/captcha-frontend/aliyunCaptcha/AliyunCaptcha.js";
 const CAPTCHA_ELEMENT_ID = "autoclaw-captcha-element";
@@ -49,6 +50,8 @@ export default function AutoclawOAuthModal({ isOpen, onClose, onAdded }) {
   const [callbackUrl, setCallbackUrl] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
+  const canOpenAuthSlot =
+    typeof window !== "undefined" && !!window.sessionPool?.openAuthSlot;
 
   const requestAuthUrl = useCallback(async (captchaVerifyParam) => {
     setBusy(true);
@@ -176,6 +179,22 @@ export default function AutoclawOAuthModal({ isOpen, onClose, onAdded }) {
               <span className="material-symbols-outlined text-base">open_in_new</span>
               {translate("Open authorization page")}
             </a>
+            {canOpenAuthSlot && flow.authUrl && supportsAuthSlot("autoclaw", flow.authUrl) && (
+              <div className="flex flex-wrap items-center gap-1.5 rounded-lg border border-primary/40 bg-primary/5 px-3 py-2">
+                <span className="text-xs text-text-muted">{translate("Open with account slot:")}</span>
+                {Array.from({ length: AUTH_SLOT_COUNT }, (_, i) => i + 1).map((n) => (
+                  <button
+                    key={n}
+                    type="button"
+                    onClick={() => window.sessionPool.openAuthSlot(flow.authUrl, n)}
+                    className="h-7 w-7 rounded-md border border-border text-xs text-text-muted hover:border-primary hover:text-primary transition-colors"
+                    title={translate("Account {n} (isolated login partition)").replace("{n}", String(n))}
+                  >
+                    {n}
+                  </button>
+                ))}
+              </div>
+            )}
             <Input
               label={translate("Callback URL")}
               value={callbackUrl}
