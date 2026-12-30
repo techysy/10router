@@ -382,6 +382,12 @@ export async function handleChatCore({ body, modelInfo, credentials, log, onCred
   if (passthrough && clientTool === "claude") anchorClaudeCache(translatedBody);
 
   const executor = getExecutor(provider);
+  let pendingReleased = false;
+  const releasePending = (error = false) => {
+    if (pendingReleased) return;
+    pendingReleased = true;
+    trackPendingRequest(model, provider, connectionId, false, error);
+  };
   trackPendingRequest(model, provider, connectionId, true);
   appendRequestLog({ model, provider, connectionId, status: "PENDING" }).catch(() => { });
 
@@ -390,10 +396,10 @@ export async function handleChatCore({ body, modelInfo, credentials, log, onCred
 
   const streamController = createStreamController({
     onDisconnect: (reason) => {
-      trackPendingRequest(model, provider, connectionId, false);
+      releasePending(false);
       if (onDisconnect) onDisconnect(reason);
     },
-    onError: () => trackPendingRequest(model, provider, connectionId, false),
+    onError: () => releasePending(false),
     log, provider, model, reqTag
   });
 
@@ -475,7 +481,7 @@ export async function handleChatCore({ body, modelInfo, credentials, log, onCred
     }
     reqLogger.logTargetRequest(providerUrl, providerHeaders, finalBody);
   } catch (error) {
-    trackPendingRequest(model, provider, connectionId, false, true);
+    releasePending(true);
     appendRequestLog({ model, provider, connectionId, status: `FAILED ${error.name === "AbortError" ? 499 : HTTP_STATUS.BAD_GATEWAY}` }).catch(() => { });
     saveRequestDetail(buildRequestDetail({
       provider, model, connectionId,
@@ -563,14 +569,17 @@ export async function handleChatCore({ body, modelInfo, credentials, log, onCred
       // A rotated refresh token that never reached the DB is not a refresh
       // hiccup — the connection is already dead upstream. Let it out instead of
       // logging and serving one last request off in-memory credentials.
-      if (e?.persistFailed) throw e;
+      if (e?.persistFailed) {
+        releasePending(true);
+        throw e;
+      }
       log?.warn?.("TOKEN", `${provider.toUpperCase()} | refresh threw: ${e.message}`);
     }
   }
 
   // Provider returned error
   if (!providerResponse.ok) {
-    trackPendingRequest(model, provider, connectionId, false, true);
+    releasePending(true);
     const { statusCode, message, resetsAtMs, unattributed429 } = await parseUpstreamError(providerResponse, executor, providerUrl);
     appendRequestLog({ model, provider, connectionId, status: `FAILED ${statusCode}` }).catch(() => { });
     const responseErrorText = proxyFallbackWarning ? `${message} [Note: ${proxyFallbackWarning}]` : message;
@@ -674,12 +683,13 @@ export async function handleChatCore({ body, modelInfo, credentials, log, onCred
       if (gated.action === "commit") {
         providerResponse = gated.response;
       } else if (gated.action === "abort") {
+        releasePending(true);
         streamController.handleError(new Error("Request aborted"));
         return createErrorResult(499, "Request aborted");
       } else {
         // Both attempts produced no valuable content: an explicit 504 beats the
         // 0-token HTTP 200 the client would otherwise hang on.
-        trackPendingRequest(model, provider, connectionId, false, true);
+        releasePending(true);
         appendRequestLog({ model, provider, connectionId, status: "FAILED 504" }).catch(() => { });
         saveRequestDetail(buildRequestDetail({
           provider, model, connectionId,
@@ -704,12 +714,13 @@ export async function handleChatCore({ body, modelInfo, credentials, log, onCred
       // consumed by a discarded attempt, in which case piping it would just
       // crash: return an explicit error instead.
       if (gateError?.name === "AbortError") {
+        releasePending(true);
         streamController.handleError(gateError);
         return createErrorResult(499, "Request aborted");
       }
-      trackPendingRequest(model, provider, connectionId, false, true);
       log?.warn?.("STREAM", `${provider.toUpperCase()} | pre-commit gate threw: ${gateError?.message || gateError}`);
       if (providerResponse?.body?.locked) {
+        releasePending(true);
         return createErrorResult(HTTP_STATUS.BAD_GATEWAY, `pre-commit gate failed: ${gateError?.message || gateError}`, null, null);
       }
     }
@@ -751,7 +762,7 @@ export async function handleChatCore({ body, modelInfo, credentials, log, onCred
 
   const sharedCtx = { provider, model, body, stream, translatedBody, finalBody, requestStartTime, connectionId, apiKey, clientRawRequest, onRequestSuccess, onCompletedResponse, comboLegLabel, pxpipe: pxpipeSummary, reqTag, log, privacyCtx };
   const appendLog = (extra) => appendRequestLog({ model, provider, connectionId, ...extra }).catch(() => { });
-  const trackDone = () => trackPendingRequest(model, provider, connectionId, false);
+  const trackDone = () => releasePending(false);
 
   // Provider forced streaming but client wants JSON
   // #192: also cover the inverse — the client asked for JSON and WE asked the
@@ -778,7 +789,7 @@ export async function handleChatCore({ body, modelInfo, credentials, log, onCred
   // Streaming response
   const finalizedRef = { current: false };
   const { onStreamComplete, streamDetailId } = buildOnStreamComplete({ ...sharedCtx, finalizedRef });
-  return handleStreamingResponse({ ...sharedCtx, providerResponse, sourceFormat, targetFormat: providerResponseFormat, userAgent, reqLogger, toolNameMap, customToolNames, streamController, onStreamComplete, streamDetailId, finalizedRef });
+  return handleStreamingResponse({ ...sharedCtx, providerResponse, sourceFormat, targetFormat: providerResponseFormat, userAgent, reqLogger, toolNameMap, customToolNames, streamController, onStreamComplete, onReleasePending: trackDone, streamDetailId, finalizedRef });
 }
 
 export function isTokenExpiringSoon(expiresAt, bufferMs = 5 * 60 * 1000) {

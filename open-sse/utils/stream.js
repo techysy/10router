@@ -51,6 +51,7 @@ export function createSSEStream(options = {}) {
     connectionId = null,
     body = null,
     onStreamComplete = null,
+    onReleasePending = null,
     apiKey = null,
     privacyCtx = null
   } = options;
@@ -82,6 +83,13 @@ export function createSSEStream(options = {}) {
   let lastChunkMetadata = null;
   let ttftAt = null;
   let streamCompleted = false;
+  let pendingReleased = false;
+  const releasePending = () => {
+    if (pendingReleased) return;
+    pendingReleased = true;
+    if (typeof onReleasePending === "function") onReleasePending();
+    else trackPendingRequest(model, provider, connectionId, false);
+  };
   // Set when flush() has to manufacture a terminator the upstream never sent.
   // The client still needs the sentinel — OpenClaw hangs until timeout without
   // one — but this is what an upstream proxy cutting the connection mid-answer
@@ -234,6 +242,11 @@ export function createSSEStream(options = {}) {
   const finishStream = () => {
     if (streamCompleted) return;
     streamCompleted = true;
+    // Release the in-flight drain counter as soon as the stream reaches its
+    // logical end ([DONE] or flush). Clients routinely close the socket right
+    // after [DONE], so TransformStream.flush() may never run — leaving the
+    // request stuck in global._pendingRequests and blocking fnOS auto-updates.
+    releasePending();
 
     // Translate 模式下 usage 记在 state 上,且尾部 usage chunk 已经把它补全
     // (实现刻意保留原始值供日志)。注意用 provider 而非 state.provider:后者
@@ -728,7 +741,7 @@ export function createSSEStream(options = {}) {
       clearCompletionFlushTimer();
       const evtSummary = Object.entries(eventTypeCounts).map(([k, v]) => `${k}=${v}`).join(",") || "none";
       dbg("SSE", `flush | provider=${provider} | model=${model} | recvLines=${sseLineCount} | emitted=${sseEmittedCount} | events=[${evtSummary}]`);
-      trackPendingRequest(model, provider, connectionId, false);
+      releasePending();
       try {
         const remaining = decoder.decode();
         if (remaining) buffer += remaining;
@@ -849,7 +862,7 @@ export function createSSEStream(options = {}) {
   });
 }
 
-export function createSSETransformStreamWithLogger(targetFormat, sourceFormat, provider = null, reqLogger = null, toolNameMap = null, model = null, connectionId = null, body = null, onStreamComplete = null, apiKey = null, customToolNames = null, privacyCtx = null) {
+export function createSSETransformStreamWithLogger(targetFormat, sourceFormat, provider = null, reqLogger = null, toolNameMap = null, model = null, connectionId = null, body = null, onStreamComplete = null, apiKey = null, customToolNames = null, privacyCtx = null, onReleasePending = null) {
   return createSSEStream({
     mode: STREAM_MODE.TRANSLATE,
     targetFormat,
@@ -862,12 +875,13 @@ export function createSSETransformStreamWithLogger(targetFormat, sourceFormat, p
     connectionId,
     body,
     onStreamComplete,
+    onReleasePending,
     apiKey,
     privacyCtx
   });
 }
 
-export function createPassthroughStreamWithLogger(provider = null, reqLogger = null, model = null, connectionId = null, body = null, onStreamComplete = null, apiKey = null, privacyCtx = null) {
+export function createPassthroughStreamWithLogger(provider = null, reqLogger = null, model = null, connectionId = null, body = null, onStreamComplete = null, apiKey = null, privacyCtx = null, onReleasePending = null) {
   return createSSEStream({
     mode: STREAM_MODE.PASSTHROUGH,
     provider,
@@ -876,6 +890,7 @@ export function createPassthroughStreamWithLogger(provider = null, reqLogger = n
     connectionId,
     body,
     onStreamComplete,
+    onReleasePending,
     apiKey,
     privacyCtx
   });

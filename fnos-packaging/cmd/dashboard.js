@@ -1040,6 +1040,7 @@ async function performUpdate({ trigger }) {
     message: "",
   };
   let backupDir = null;
+  let extractDir = null;
   try {
     setStage("checking", { key: "checking" });
     const release = await fetchLatestRelease(effectiveProxy, true, abort);
@@ -1065,7 +1066,9 @@ async function performUpdate({ trigger }) {
     const tgz = await downloadReleaseAsset(release, effectiveProxy, abort);
     if (abort.cancelled) throw makeCancelError();
 
-    const { extractDir, payload, payloadVersion } = await extractTarball(tgz);
+    const extracted = await extractTarball(tgz);
+    extractDir = extracted.extractDir;
+    const { payload, payloadVersion } = extracted;
     if (payloadVersion && payloadVersion !== target) {
       plog("update", `payload version ${payloadVersion} differs from release ${target}`);
     }
@@ -1102,6 +1105,7 @@ async function performUpdate({ trigger }) {
     setStage("swapping", { key: "swapping" });
     backupDir = await swapServerDir(payload, target);
     fs.rmSync(extractDir, { recursive: true, force: true });
+    extractDir = null;
 
     setStage("restarting", { key: "restarting" });
     const oldPid = mainPid();
@@ -1127,6 +1131,10 @@ async function performUpdate({ trigger }) {
     const safeMsg = isCancel ? { key: "cancelled" } : (e.stageMessage || redactError(e.message, [effectiveProxy.url]));
     plog("update", isCancel ? "CANCELLED by user" : `FAILED: ${redactError(e.message, [effectiveProxy.url])}`);
     if (backupDir) await rollback(backupDir);
+    if (extractDir) {
+      try { fs.rmSync(extractDir, { recursive: true, force: true }); } catch {}
+      extractDir = null;
+    }
     setStage(isCancel ? "cancelled" : "failed", safeMsg);
     finishUpdate(false, safeMsg, { cancelled: Boolean(isCancel) });
     throw e;
