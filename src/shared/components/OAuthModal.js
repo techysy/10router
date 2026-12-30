@@ -5,14 +5,11 @@ import PropTypes from "prop-types";
 import { Modal, Button, Input } from "@/shared/components";
 import { useCopyToClipboard } from "@/shared/hooks/useCopyToClipboard";
 import { translate } from "@/i18n/runtime";
+import { AUTH_SLOT_COUNT, isQrVerificationUrl, supportsAuthSlot } from "@/shared/utils/oauthAuthSlot";
 
 // Providers using the dynamic-port local callback proxy.
 // Browser OAuth: popup → auto callback → auto exchange → poll-status.
 const PROXY_OAUTH_PROVIDERS = new Set(["trae", "trae-cn", "windsurf", "zed"]);
-
-// 授权账号槽数量——与 SESSION_POOL_SLOTS(src/app/api/cookie-sites/cookieSiteRegistry.js)
-// 和壳 desktop/main.js 保持一致;改一处必须三处同改。
-const AUTH_SLOT_COUNT = 6;
 
 // #99 拆线：站点选择收敛为两条独立供应商（trae=国际站 / trae-cn=国内站），各自在
 // oauth 条目里钉死站点，弹窗不再出「登录站点」卡片；服务端 meta.region 仍兼容老入口。
@@ -88,16 +85,16 @@ export default function OAuthModal({ isOpen, provider, providerInfo, onSuccess, 
 
   // Define all useCallback hooks BEFORE the useEffects that reference them
 
-  // 统一授权弹窗入口:壳内先挂起等选账号槽(返回 "pending",调用方保持 waiting),
-  // 浏览器直接开(返回是否成功,false=被拦,降级手动粘贴)。
+  // 统一授权弹窗入口:仅支持 Google 登录的供应商在壳内先挂起等选账号槽
+  // (返回 "pending",调用方保持 waiting);其余及浏览器环境直接开窗。
   const requestAuthPopup = useCallback((url) => {
-    if (typeof window !== "undefined" && window.sessionPool) {
+    if (typeof window !== "undefined" && window.sessionPool && supportsAuthSlot(provider, url)) {
       setPendingPopup({ url });
       return "pending";
     }
     popupRef.current = window.open(url, "oauth_popup", "width=600,height=700");
     return !!popupRef.current;
-  }, []);
+  }, [provider]);
 
   // 点账号槽:带 authslot=N 开弹窗(壳 window-open 路由开进持久分区)。
   // popup 句柄照常保留——postMessage/BroadcastChannel 回调链不受影响。
@@ -302,10 +299,13 @@ export default function OAuthModal({ isOpen, provider, providerInfo, onSuccess, 
 
         setDeviceData(data);
 
-        // 壳内(桌面壳 preload 提供 sessionPool):不跳系统浏览器——留给用户在
-        // 「用账号槽打开」里选身份分区(免登录复用)。浏览器里维持自动开新标签。
+        // 二维码扫码登录（如商汤小浣熊 /api/oauth/xiaohuanxiong/qr?data=...）直接在弹窗内
+        // 渲染二维码，不再跳系统浏览器或挂起等账号槽；仅支持 Google 登录的供应商在壳内
+        // 留给用户在「用账号槽打开」里选身份分区(免登录复用)。
         const verifyUrl = data.verification_uri_complete || data.verification_uri;
-        if (verifyUrl && !window.sessionPool?.openAuthSlot) {
+        const isQrVerify = isQrVerificationUrl(verifyUrl);
+        const useAuthSlot = !!window.sessionPool?.openAuthSlot && supportsAuthSlot(provider, verifyUrl);
+        if (verifyUrl && !isQrVerify && !useAuthSlot) {
           window.open(verifyUrl, "_blank", "noopener,noreferrer");
         }
 
@@ -488,6 +488,7 @@ export default function OAuthModal({ isOpen, provider, providerInfo, onSuccess, 
       setAuthMode("browser");
       setPasteToken("");
       setIdeStatus(null);
+      setPendingPopup(null);
       pollingAbortRef.current = false;
       // Best-effort IDE detection for paste-token providers (Trae/Windsurf)
       if (PASTE_TOKEN_PROVIDERS[provider]) {
@@ -769,6 +770,8 @@ export default function OAuthModal({ isOpen, provider, providerInfo, onSuccess, 
   const isXaiProvider = provider === "xai";
   const isKimchiProvider = provider === "kimchi";
   const deviceLoginUrl = deviceData?.verification_uri_complete || deviceData?.verification_uri || "";
+  const isDeviceQr = isQrVerificationUrl(deviceLoginUrl);
+  const showDeviceAuthSlots = inShell && !!window.sessionPool?.openAuthSlot && supportsAuthSlot(provider, deviceLoginUrl);
   const modalTitle = isXaiProvider ? "Connect Grok Build OAuth" : `Connect ${providerInfo.name}`;
   const manualPlaceholder = isXaiProvider
     ? "http://127.0.0.1:56121/callback?code=... or copied code"
@@ -785,8 +788,8 @@ export default function OAuthModal({ isOpen, provider, providerInfo, onSuccess, 
   return (
     <Modal isOpen={isOpen} title={modalTitle} onClose={handleClose} size="lg">
       <div className="flex flex-col gap-4">
-        {/* 壳内:授权弹窗挂起等选账号槽(开进持久分区,同槽下次免登录) */}
-        {inShell && pendingPopup && (step === "waiting" || step === "input") && (
+        {/* 壳内:仅支持 Google 登录的授权弹窗挂起等选账号槽(开进持久分区,同槽下次免登录) */}
+        {inShell && pendingPopup && supportsAuthSlot(provider, pendingPopup.url) && (step === "waiting" || step === "input") && (
           <div className="flex flex-wrap items-center gap-1.5 rounded-lg border border-primary/40 bg-primary/5 px-3 py-2">
             <span className="text-xs text-text">{translate("Open with account slot:")}</span>
             {Array.from({ length: AUTH_SLOT_COUNT }, (_, i) => i + 1).map((n) => (
@@ -962,48 +965,66 @@ export default function OAuthModal({ isOpen, provider, providerInfo, onSuccess, 
         {step === "waiting" && isDeviceCode && deviceData && (
           <>
             <div className="text-center py-4">
-              <p className="text-sm text-text-muted mb-4">
-                Visit the login URL below and authorize:
-              </p>
-              <div className="bg-sidebar p-4 rounded-lg mb-4">
-                <p className="text-xs text-text-muted mb-1">Login URL</p>
-                <div className="flex items-center gap-2">
-                  <code className="flex-1 text-sm break-all">{deviceLoginUrl}</code>
-                  <Button
-                    size="sm"
-                    variant="ghost"
-                    icon={copied === "login_url" ? "check" : "content_copy"}
-                    onClick={() => copy(deviceLoginUrl, "login_url")}
-                    disabled={!deviceLoginUrl}
-                  />
-                  <Button
-                    size="sm"
-                    variant="ghost"
-                    icon="open_in_new"
-                    onClick={() => window.open(deviceLoginUrl, "_blank", "noopener,noreferrer")}
-                    disabled={!deviceLoginUrl}
-                  >
-                    Open
-                  </Button>
-                </div>
-                {/* 壳内(桌面端):用账号槽打开——登录页开进选定持久分区,免登录复用 */}
-                {typeof window !== "undefined" && window.sessionPool?.openAuthSlot && deviceLoginUrl && (
-                  <div className="flex flex-wrap items-center gap-1.5 mt-3">
-                    <span className="text-xs text-text-muted">{translate("Open with account slot:")}</span>
-                    {Array.from({ length: AUTH_SLOT_COUNT }, (_, i) => i + 1).map((n) => (
-                      <button
-                        key={n}
-                        type="button"
-                        onClick={() => window.sessionPool.openAuthSlot(deviceLoginUrl, n)}
-                        className="h-7 w-7 rounded-md border border-border text-xs text-text-muted hover:border-primary hover:text-primary transition-colors"
-                        title={translate("Account {n} (isolated login partition)").replace("{n}", String(n))}
-                      >
-                        {n}
-                      </button>
-                    ))}
+              {isDeviceQr ? (
+                <>
+                  <p className="text-sm text-text-muted mb-4">
+                    {translate("Scan the QR code below to authorize:")}
+                  </p>
+                  <div className="mx-auto mb-4 flex h-60 w-60 items-center justify-center rounded-lg border border-border bg-white p-2">
+                    {/* eslint-disable-next-line @next/next/no-img-element */}
+                    <img
+                      src={deviceLoginUrl}
+                      alt={translate("QR code for sign-in")}
+                      className="h-full w-full object-contain"
+                    />
                   </div>
-                )}
-              </div>
+                </>
+              ) : (
+                <>
+                  <p className="text-sm text-text-muted mb-4">
+                    Visit the login URL below and authorize:
+                  </p>
+                  <div className="bg-sidebar p-4 rounded-lg mb-4">
+                    <p className="text-xs text-text-muted mb-1">Login URL</p>
+                    <div className="flex items-center gap-2">
+                      <code className="flex-1 text-sm break-all">{deviceLoginUrl}</code>
+                      <Button
+                        size="sm"
+                        variant="ghost"
+                        icon={copied === "login_url" ? "check" : "content_copy"}
+                        onClick={() => copy(deviceLoginUrl, "login_url")}
+                        disabled={!deviceLoginUrl}
+                      />
+                      <Button
+                        size="sm"
+                        variant="ghost"
+                        icon="open_in_new"
+                        onClick={() => window.open(deviceLoginUrl, "_blank", "noopener,noreferrer")}
+                        disabled={!deviceLoginUrl}
+                      >
+                        Open
+                      </Button>
+                    </div>
+                    {/* 壳内(桌面端):仅支持 Google 登录的供应商展示「用账号槽打开」 */}
+                    {showDeviceAuthSlots && deviceLoginUrl && (
+                      <div className="flex flex-wrap items-center gap-1.5 mt-3">
+                        <span className="text-xs text-text-muted">{translate("Open with account slot:")}</span>
+                        {Array.from({ length: AUTH_SLOT_COUNT }, (_, i) => i + 1).map((n) => (
+                          <button
+                            key={n}
+                            type="button"
+                            onClick={() => window.sessionPool.openAuthSlot(deviceLoginUrl, n)}
+                            className="h-7 w-7 rounded-md border border-border text-xs text-text-muted hover:border-primary hover:text-primary transition-colors"
+                            title={translate("Account {n} (isolated login partition)").replace("{n}", String(n))}
+                          >
+                            {n}
+                          </button>
+                        ))}
+                      </div>
+                    )}
+                  </div>
+                </>
+              )}
               {deviceData.user_code && (
                 <div className="bg-primary/10 p-4 rounded-lg">
                   <p className="text-xs text-text-muted mb-1">Your Code</p>

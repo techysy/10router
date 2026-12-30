@@ -1766,6 +1766,9 @@ function clearRecentUrls() {
 function normalizeOpenUrl(raw) {
     let v = String(raw || '').trim();
     if (!v) return null;
+    // Root-relative paths (e.g. "/api/oauth/xiaohuanxiong/qr?data=...") are NOT hostnames;
+    // never coerce them to "http:///api/..." (which parses as host "api").
+    if (v.startsWith('/') || v.startsWith('\\')) return null;
     if (!/^https?:\/\//i.test(v)) v = 'http://' + v;   // "nas.lan:20127" 也算数
     try {
         const u = new URL(v);
