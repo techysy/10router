@@ -1208,7 +1208,7 @@ export default function ProfilePage() {
   };
 
   return (
-    <div className="w-full min-w-0">
+    <div className="mx-auto w-full max-w-6xl px-4 sm:px-0">
       <div className="flex flex-col gap-6">
         <SegmentedTabs
           tabs={PROFILE_TABS.map((tab) => ({ ...tab, label: translate(tab.label) }))}

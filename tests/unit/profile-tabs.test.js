@@ -49,7 +49,7 @@ describe("settings page 3-tab layout", () => {
     const routingPanel = src.slice(routingStart, actionsStart);
     const footerAndModals = src.slice(actionsStart);
 
-    expect(src).toContain('<div className="w-full min-w-0">');
+    expect(src).toContain('<div className="mx-auto w-full max-w-6xl px-4 sm:px-0">');
     expect(src).not.toContain('className="max-w-2xl mx-auto px-4 sm:px-0"');
 
     expect(generalPanel).toContain("{/* Local Mode Info */}");
