@@ -575,7 +575,8 @@ export default function ProviderDetailPage() {
   // Manual claim / check-in button (Qoder credits, MiniMax Code daily sign-in).
   // Must appear in every action row — single-auth providers (minimax-code is
   // OAuth-only) take the non-dual branch, which once lacked it.
-  const hasClaimCheckin = ["qoder", "qoder-cn", "minimax-code", "minimax-code-global", "trae", "trae-cn", "lobsterai"].includes(providerId);
+  // 2026-12-30: LobsterAI 内置签到已随封号风控下架，改用 CreditDaddy 完成。
+  const hasClaimCheckin = ["qoder", "qoder-cn", "minimax-code", "minimax-code-global", "trae", "trae-cn"].includes(providerId);
   /**
    * The Export/Import button pair, hoisted out of the dual-auth-only branch.
    *

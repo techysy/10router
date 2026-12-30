@@ -248,14 +248,10 @@ function scheduleNext() {
   if (timerHandle && typeof timerHandle.unref === "function") timerHandle.unref();
 }
 
-/** Start the scheduler: immediate boot pass, then every ~2h. */
+/** Start the scheduler: disabled on 2026-12-30 (soft-delisted due to ban risk). */
 export function startLobsterAICheckin() {
-  if (started) return false;
-  if (isNonServerRuntime()) return false;
-  started = true;
-  safeTick("boot");
-  scheduleNext();
-  return true;
+  // 2026-12-30: LobsterAI 内置签到已随封号风控下架，禁止启动后台调度；仍可在 CreditDaddy 中完成。
+  return false;
 }
 
 export function stopLobsterAICheckin() {

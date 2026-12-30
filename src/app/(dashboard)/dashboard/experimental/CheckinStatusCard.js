@@ -57,7 +57,7 @@ export const STATUS_META = {
 
 // Reuses the existing dictionary entries from the former ToggleCard grid.
 // Compact cards show these only on hover (title tooltip) and at the top of
-// the expanded details panel so all 12 tiles stay scannable.
+// the expanded details panel so all 11 tiles stay scannable.
 const ITEM_DESCRIPTIONS = {
   minimax:
     "Automatically check in daily for MiniMax Code subscription accounts to earn free-pack credits (MiniMax Code Free is not covered — its check-in runs inside CreditDaddy)",
@@ -69,8 +69,6 @@ const ITEM_DESCRIPTIONS = {
     "Automatically claim the daily check-in credits for Lingxi connections (100 a day, 200 on the seventh) — retries all day until today's claim is confirmed",
   quwork:
     "Automatically claim the QuWork daily sign-in points for every QuWork connection with an account token (checks status first, never blind-claims)",
-  lobsterai:
-    "Automatically claim the LobsterAI daily credit gift (100 credits) for every LobsterAI connection — checks today's state first, retried every ~2 hours until confirmed",
   "codebuddy-cn":
     "Automatically check in accounts daily (retries all day until confirmed)",
   "codebuddy-intl":

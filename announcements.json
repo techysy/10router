@@ -13,10 +13,10 @@
       "id": "2026-12-30-lobsterai-delisted-notice",
       "date": "2026-12-30",
       "level": "warning",
-      "title": "LobsterAI 已因封号风控从供应商列表下架",
-      "body": "因存在封号风控风险，LobsterAI 已从新增与供应商列表中下架隐藏。建议直接在 LobsterAI 官方客户端内使用；每日签到仍可在 CreditDaddy 中完成。存量连接与历史用量统计保持兼容，如需避免继续走反代请求，请手动禁用对应连接。",
-      "titleEn": "LobsterAI hidden from provider list due to ban risk",
-      "bodyEn": "Due to account-ban risk, LobsterAI has been delisted and hidden from the provider list. Please use it directly inside the official LobsterAI client; daily check-ins can still be completed in CreditDaddy. Existing connections and historical usage stats remain compatible — disable active connections manually if you want to stop proxy traffic."
+      "title": "LobsterAI 与内置签到已因封号风控下架",
+      "body": "因存在封号风控风险，LobsterAI 及 10Router 内置签到（含自动调度与手动按钮）均已下架隐藏。建议直接在 LobsterAI 官方客户端内使用；每日签到仍可在 CreditDaddy 中完成。存量连接与历史用量统计保持兼容，如需避免继续走反代请求，请手动禁用对应连接。",
+      "titleEn": "LobsterAI and built-in check-in delisted due to ban risk",
+      "bodyEn": "Due to account-ban risk, LobsterAI and its built-in check-in in 10Router (auto scheduler and manual buttons) have been delisted and hidden. Please use it directly inside the official LobsterAI client; daily check-ins can still be completed in CreditDaddy. Existing connections and historical usage stats remain compatible — disable active connections manually if you want to stop proxy traffic."
     },
     {
       "id": "2026-12-29-atria-delisted-notice",

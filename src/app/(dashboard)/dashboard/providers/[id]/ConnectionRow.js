@@ -392,28 +392,12 @@ export default function ConnectionRow({ connection, proxyPools, isOAuth, isFirst
     }
   };
 
-  // LobsterAI（有道龙虾）每日积分礼 + 邀请有礼。签到与实验功能页的自动签到
-  // （lobsteraiCheckin 调度器，默认关闭）同一份实现：先查 claimedToday 再签。
+  // LobsterAI（有道龙虾）邀请有礼。
+  // 2026-12-30: 每日积分礼内置签到按钮已随封号风控下架，改用 CreditDaddy 完成。
   // 邀请按钮生成/读取邀请码并把门户同款邀请文案复制到剪贴板。
   const showLobsterAI = connection.provider === "lobsterai" && !connection.external;
-  const [lobsterCheckingIn, setLobsterCheckingIn] = useState(false);
   const [lobsterInviting, setLobsterInviting] = useState(false);
   const [lobsterResult, setLobsterResult] = useState(null);
-
-  const handleLobsterCheckin = async () => {
-    if (lobsterCheckingIn) return;
-    setLobsterCheckingIn(true);
-    try {
-      const response = await fetch(`/api/usage/${connection.id}/lobsterai-checkin`, { method: "POST" });
-      const result = await response.json().catch(() => ({}));
-      if (!response.ok) throw new Error(result.error || result.message || "签到失败，请稍后重试");
-      setLobsterResult({ ok: result.claimed === true || result.outcome === "already", message: result.message });
-    } catch (error) {
-      setLobsterResult({ ok: false, message: error.message || "签到失败，请稍后重试" });
-    } finally {
-      setLobsterCheckingIn(false);
-    }
-  };
 
   const handleLobsterInvite = async () => {
     if (lobsterInviting) return;
@@ -742,22 +726,6 @@ export default function ConnectionRow({ connection, proxyPools, isOAuth, isFirst
               >
                 <span className="material-symbols-outlined text-[18px]">bolt</span>
                 <span className="text-[10px] leading-tight">Auto-ping</span>
-              </button>
-            </Tooltip>
-          )}
-          {showLobsterAI && (
-            <Tooltip text="LobsterAI 每日积分礼（先查今日状态，未签才签；也可在实验功能页开启自动签到）">
-              <button
-                type="button"
-                onClick={handleLobsterCheckin}
-                disabled={lobsterCheckingIn}
-                aria-label="每日签到"
-                className="flex w-full flex-col items-center rounded px-2 py-1 text-text-muted transition-colors hover:bg-black/5 hover:text-primary dark:hover:bg-white/5 disabled:cursor-not-allowed disabled:opacity-60"
-              >
-                <span className={`material-symbols-outlined text-[18px] ${lobsterCheckingIn ? "animate-spin" : ""}`}>
-                  {lobsterCheckingIn ? "progress_activity" : "redeem"}
-                </span>
-                <span className="text-[10px] leading-tight">每日签到</span>
               </button>
             </Tooltip>
           )}

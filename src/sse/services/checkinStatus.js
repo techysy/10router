@@ -36,7 +36,8 @@ export function qoderDayKey(nowMs = Date.now()) {
 
 /**
  * Metadata for every check-in / credit-claim automation shown on the
- * Experimental page (12 daily cards + CodeBuddy CN compensation standalone).
+ * Experimental page (11 daily cards + CodeBuddy CN compensation standalone).
+ * Note: LobsterAI built-in check-in was soft-delisted on 2026-12-30 due to ban risk.
  */
 export const CHECKIN_ITEMS = [
   {
@@ -85,16 +86,7 @@ export const CHECKIN_ITEMS = [
     dayKey: beijingDayKey,
     legacyPsdKey: "quworkLastClaim",
   },
-  {
-    key: "lobsterai",
-    label: "LobsterAI",
-    settingKey: "lobsteraiCheckin",
-    doneKey: "lobsteraiDailyDone",
-    providers: ["lobsterai"],
-    slice: "sign-in",
-    dayKey: beijingDayKey,
-    legacyPsdKey: "lobsteraiLastCheckin",
-  },
+  // 2026-12-30: LobsterAI 内置签到已随封号风控下架（lobsteraiCheckin / lobsteraiDailyDone 保留以兼容存量库）。
   {
     key: "codebuddy-cn",
     label: "CodeBuddy CN",
@@ -453,7 +445,7 @@ export function buildCheckinStatusSnapshot({
     };
   });
 
-  // Top summary counts the 12 daily cards; KPI totals count enabled automations
+  // Top summary counts the 11 daily cards; KPI totals count enabled automations
   // only so auto-off channels (e.g. stopped trae/qoder) do not inflate pending
   // or failure alerts. Auto-off account count is exposed separately.
   const dailyItems = items.filter((i) => i.slice !== "standalone");
@@ -518,7 +510,6 @@ export async function getCheckinStatusSnapshot(nowMs = Date.now()) {
     autoclawMod,
     lingxiMod,
     quworkMod,
-    lobsteraiMod,
     codebuddyMod,
     meooMod,
     qoderMod,
@@ -531,7 +522,6 @@ export async function getCheckinStatusSnapshot(nowMs = Date.now()) {
     import("./autoclawCheckin.js"),
     import("./lingxiCheckin.js"),
     import("./quworkCheckin.js"),
-    import("./lobsteraiCheckin.js"),
     import("./codebuddyCheckin.js"),
     import("./meooCheckin.js"),
     import("./qoderCheckin.js"),
@@ -550,7 +540,6 @@ export async function getCheckinStatusSnapshot(nowMs = Date.now()) {
     autoclaw: autoclawMod.isEligibleAutoclawConnection,
     lingxi: lingxiMod.isEligibleLingxiConnection,
     quwork: quworkMod.isEligibleQuworkConnection,
-    lobsterai: lobsteraiMod.isEligibleLobsterAIConnection,
     "codebuddy-cn": codebuddyMod.isEligibleCbcnConnection,
     "codebuddy-intl": codebuddyMod.isEligibleCbIntlConnection,
     meoo: meooMod.isEligibleMeooConnection,

@@ -19,7 +19,7 @@ export default {
     notice: { signupUrl: `${LOBSTERAI_CONFIG.website}/portal#/login` },
     deprecated: true,
     deprecationNotice:
-      "⚠️ 因存在封号风控风险，LobsterAI 已从 10Router 供应商列表下架。建议直接在 LobsterAI 官方客户端内使用；每日签到仍可在 CreditDaddy 中完成。存量连接与历史用量统计保持兼容，如需避免继续走反代请求，请手动禁用或删除对应连接。",
+      "⚠️ 因存在封号风控风险，LobsterAI 及 10Router 内置签到（含自动调度与手动入口）均已下架。建议直接在 LobsterAI 官方客户端内使用；每日签到仍可在 CreditDaddy 中完成。存量连接与历史用量统计保持兼容，如需避免继续走反代请求，请手动禁用或删除对应连接。",
   },
   transport: {
     baseUrl: LOBSTERAI_CONFIG.chatUrl,
