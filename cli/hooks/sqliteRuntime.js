@@ -9,6 +9,35 @@ const path = require("path");
 const BETTER_SQLITE3_VERSION = "12.6.2";
 const SQL_JS_VERSION = "1.14.1";
 
+function isTruthyFlag(value) {
+  return value === "1" || value === "true";
+}
+
+function readLocalPackageJson() {
+  try {
+    return JSON.parse(fs.readFileSync(path.join(__dirname, "..", "package.json"), "utf8"));
+  } catch {
+    return null;
+  }
+}
+
+// True when running from the offline tarball bundle (`tenrouterOffline: true`
+// stamped into the staged package.json), or when the caller explicitly runs
+// offline (`TENROUTER_OFFLINE=1` or `npm --offline` setting
+// `npm_config_offline=true`).
+function isOfflineMode({ env = process.env, pkg = readLocalPackageJson() } = {}) {
+  if (isTruthyFlag(env.TENROUTER_OFFLINE) || isTruthyFlag(env.npm_config_offline)) return true;
+  if (pkg && pkg.tenrouterOffline === true) return true;
+  return false;
+}
+
+// Node >= 22.5 ships built-in `node:sqlite` (Bun uses `bun:sqlite`).
+function hasNodeSqlite({ versions = process.versions } = {}) {
+  if (!versions || versions.bun || !versions.node) return false;
+  const [maj, min] = versions.node.split(".").map(Number);
+  return maj > 22 || (maj === 22 && min >= 5);
+}
+
 function getDataDir() {
   if (process.env.DATA_DIR) return process.env.DATA_DIR;
   return process.platform === "win32"
@@ -127,25 +156,43 @@ function isSqlJsWasmValid(nodeModulesDir = getRuntimeNodeModules()) {
   return fs.existsSync(runtimeWasm);
 }
 
-function ensureSqliteRuntime({ silent = false } = {}) {
+function ensureSqliteRuntime({ silent = false, offline = isOfflineMode() } = {}) {
   ensureRuntimeDir();
 
+  const nodeSqlite = hasNodeSqlite();
   let sqlJsOk = isSqlJsWasmValid();
+  const hasBetterSqlite = hasModule("better-sqlite3") && isBetterSqliteBinaryValid();
+
+  if (offline) {
+    if (!silent) {
+      if (hasBetterSqlite) {
+        console.log("✅ SQLite engine ready (offline bundle, runtime better-sqlite3 present)");
+      } else if (nodeSqlite) {
+        console.log("✅ SQLite engine ready (offline mode: using built-in node:sqlite)");
+      } else if (sqlJsOk) {
+        console.log("✅ SQLite engine ready (offline mode: using bundled sql.js)");
+      } else {
+        console.warn("⚠️  Offline mode: skipping runtime SQLite install (no node:sqlite or bundled sql.js wasm)");
+      }
+    }
+    return { betterSqlite: hasBetterSqlite, sqlJs: sqlJsOk, nodeSqlite, offline: true };
+  }
+
   if (!sqlJsOk) {
     sqlJsOk = npmInstall([`sql.js@${SQL_JS_VERSION}`], { silent });
     if (sqlJsOk) sqlJsOk = isSqlJsWasmValid();
   }
 
-  const needBetterSqlite = !hasModule("better-sqlite3") || !isBetterSqliteBinaryValid();
-  if (!needBetterSqlite) {
+  if (hasBetterSqlite) {
     if (!silent) console.log("✅ SQLite engine ready");
-    return { betterSqlite: true, sqlJs: sqlJsOk };
+    return { betterSqlite: true, sqlJs: sqlJsOk, nodeSqlite };
   }
 
   const ok = npmInstall([`better-sqlite3@${BETTER_SQLITE3_VERSION}`], { silent });
   return {
     betterSqlite: ok && hasModule("better-sqlite3") && isBetterSqliteBinaryValid(),
     sqlJs: sqlJsOk,
+    nodeSqlite,
   };
 }
 
@@ -169,6 +216,8 @@ module.exports = {
   npmInstall,
   getDataDir,
   hasModule,
+  hasNodeSqlite,
+  isOfflineMode,
   isBetterSqliteBinaryValid,
   isSqlJsWasmValid,
 };

@@ -9,7 +9,7 @@
 const { spawnSync } = require("child_process");
 const fs = require("fs");
 const path = require("path");
-const { getRuntimeDir, getRuntimeNodeModules, runNpmInstall, summarizeNpmError } = require("./sqliteRuntime");
+const { getRuntimeDir, getRuntimeNodeModules, isOfflineMode, runNpmInstall, summarizeNpmError } = require("./sqliteRuntime");
 
 const SYSTRAY_PKG = "systray2";
 const SYSTRAY_VERSION = "2.1.4";
@@ -89,7 +89,7 @@ function npmInstall(pkgs, { silent = false } = {}) {
 
 // Public: ensure systray2 is installed on macOS/Linux only.
 // Windows skips entirely (uses PowerShell tray).
-function ensureTrayRuntime({ silent = false } = {}) {
+function ensureTrayRuntime({ silent = false, offline = isOfflineMode() } = {}) {
   // Always evict the legacy `systray` package — its binary is broken on
   // modern macOS and an AV false-positive on Windows.
   cleanupLegacySystray({ silent });
@@ -101,6 +101,10 @@ function ensureTrayRuntime({ silent = false } = {}) {
     chmodSystrayBin({ silent });
     if (!silent) console.log("✅ System tray ready");
     return { systray: true };
+  }
+  if (offline) {
+    if (!silent) console.log("ℹ️  Offline mode: skipping systray2 download (tray disabled unless pre-installed)");
+    return { systray: false, offline: true };
   }
   const ok = npmInstall([`${SYSTRAY_PKG}@${SYSTRAY_VERSION}`], { silent });
   if (ok) chmodSystrayBin({ silent });

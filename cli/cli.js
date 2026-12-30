@@ -64,7 +64,7 @@ function createSpinner(text) {
 }
 
 const pkg = require("./package.json");
-const { ensureSqliteRuntime, buildEnvWithRuntime, getDataDir } = require("./hooks/sqliteRuntime");
+const { ensureSqliteRuntime, buildEnvWithRuntime, getDataDir, isOfflineMode } = require("./hooks/sqliteRuntime");
 const { ensureTrayRuntime } = require("./hooks/trayRuntime");
 const { healStaleServer, writeDiskVersion, writePidFile, removePidFile } = require("./src/cli/staleServer");
 const args = process.argv.slice(2);
@@ -127,14 +127,6 @@ if (require("./src/cli/dev").isDevCommand(args[0])) {
     });
   return;
 }
-
-// Self-heal SQLite runtime deps (sql.js + better-sqlite3) into ~/.10router/runtime
-// so the server can resolve them via NODE_PATH. Best-effort — sql.js is required,
-// better-sqlite3 is optional. Logs to stderr only on failure.
-try { ensureSqliteRuntime({ silent: true }); } catch {}
-
-// Self-heal tray runtime (systray for macOS/Linux only). Windows skipped.
-try { ensureTrayRuntime({ silent: true }); } catch {}
 
 // Configuration constants
 // Two different names, identical until the npm package was renamed — first to
@@ -223,11 +215,22 @@ if (!trayMode && (noTray || !process.stdin.isTTY)) {
 // server is still alive); this covers installs where postinstall never ran.
 //
 // Deliberately AFTER the `--help` / `--version` exits above: those are read-only
-// queries and must not stamp the user's data dir. Otherwise a stray run of this
-// script from a source checkout advertises the checkout's version (e.g. 1.1.4)
-// to an *installed* app that shares the same data dir, and the dashboard shows a
-// "disk differs from the running build" banner that is simply not true.
+// queries and must not stamp the user's data dir or block on npm runtime setup.
+// Otherwise a stray run of this script from a source checkout advertises the
+// checkout's version (e.g. 1.1.4) to an *installed* app that shares the same
+// data dir, and the dashboard shows a "disk differs from the running build"
+// banner that is simply not true — and on airgapped hosts `--version` would
+// otherwise hang waiting for runtime npm installs.
 try { writeDiskVersion(getDataDir(), pkg.version); } catch {}
+
+// Self-heal SQLite runtime deps (sql.js + better-sqlite3) into ~/.10router/runtime
+// so the server can resolve them via NODE_PATH. Best-effort — sql.js / node:sqlite
+// cover offline hosts, better-sqlite3 is optional. No-op for network installs
+// when running in offline mode.
+try { ensureSqliteRuntime({ silent: true }); } catch {}
+
+// Self-heal tray runtime (systray2 for macOS/Linux only). Windows skipped.
+try { ensureTrayRuntime({ silent: true }); } catch {}
 
 // Always use Node.js runtime with absolute path
 const RUNTIME = process.execPath;
@@ -524,7 +527,7 @@ function autoUpdateCheckDisabled() {
 // Check if new version available, return latest version or null
 function checkForUpdate() {
   return new Promise((resolve) => {
-    if (skipUpdate || autoUpdateCheckDisabled()) {
+    if (skipUpdate || isOfflineMode() || autoUpdateCheckDisabled()) {
       resolve(null);
       return;
     }

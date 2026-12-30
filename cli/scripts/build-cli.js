@@ -203,6 +203,32 @@ function assertRequiredApiArtifacts(cliAppDir) {
   }
 }
 
+function ensureModuleInBundle(cliAppDir, pkg, { srcRoots = [], requiredRelPath = null, log = console.log, warn = console.warn } = {}) {
+  const dest = path.join(cliAppDir, "node_modules", pkg);
+  const destReady = fs.existsSync(dest)
+    && (!requiredRelPath || fs.existsSync(path.join(dest, requiredRelPath)));
+  if (destReady) {
+    log(`✅ ${pkg} already bundled`);
+    return { status: "present", dest };
+  }
+  const candidates = srcRoots.map((r) => path.join(r, "node_modules", pkg));
+  const src = (requiredRelPath && candidates.find((p) => fs.existsSync(path.join(p, requiredRelPath))))
+    || candidates.find((p) => fs.existsSync(p));
+  if (!src) {
+    warn(`⚠️  ${pkg} not found locally — bundle will rely on node:sqlite or runtime install`);
+    return { status: "missing", dest };
+  }
+  const hadPartial = fs.existsSync(dest);
+  fs.mkdirSync(path.dirname(dest), { recursive: true });
+  copyRecursive(src, dest);
+  if (requiredRelPath && !fs.existsSync(path.join(dest, requiredRelPath))) {
+    warn(`⚠️  ${pkg} copied, but required file is still missing: ${requiredRelPath}`);
+    return { status: "incomplete", dest, src };
+  }
+  log(hadPartial ? `✅ Repaired ${pkg} (restored ${requiredRelPath})` : `✅ Bundled ${pkg}`);
+  return { status: hadPartial ? "repaired" : "copied", dest, src };
+}
+
 function buildCliPackage() {
   console.log("📦 Building 10Router CLI package with Next.js...\n");
 
@@ -300,35 +326,22 @@ function buildCliPackage() {
   // Windows EBUSY during global CLI updates. node:sqlite (Node ≥22.5) is also
   // available as a no-install middle tier.
   console.log("3️⃣ b Configuring SQLite drivers...");
-  function ensureModuleInBundle(pkg) {
-    const dest = path.join(cliAppDir, "node_modules", pkg);
-    if (fs.existsSync(dest)) {
-      console.log(`✅ ${pkg} already bundled`);
-      return;
-    }
-    const candidates = [
-      path.join(appDir, "node_modules", pkg),
-      path.join(rootDir, "node_modules", pkg),
-    ];
-    const src = candidates.find((p) => fs.existsSync(p));
-    if (!src) {
-      console.warn(`⚠️  ${pkg} not found locally — bundle will rely on node:sqlite or runtime install`);
-      return;
-    }
-    fs.mkdirSync(path.dirname(dest), { recursive: true });
-    copyRecursive(src, dest);
-    console.log(`✅ Bundled ${pkg}`);
-  }
-  ensureModuleInBundle("sql.js");
+  const moduleSrcRoots = [appDir, rootDir];
+  // Next.js standalone file tracing copies sql.js/dist/sql-wasm.js without
+  // sql-wasm.wasm; pass requiredRelPath so we repair the partial copy.
+  ensureModuleInBundle(cliAppDir, "sql.js", {
+    srcRoots: moduleSrcRoots,
+    requiredRelPath: path.join("dist", "sql-wasm.wasm"),
+  });
   // `open` is external (see serverExternalPackages in next.config.mjs), so it must exist in
   // the bundle's node_modules or every importer throws MODULE_NOT_FOUND at runtime. Output
   // tracing normally copies it; this is the same belt-and-braces guard used for sql.js.
-  ensureModuleInBundle("open");
+  ensureModuleInBundle(cliAppDir, "open", { srcRoots: moduleSrcRoots });
   // undici is loaded with a dynamic `await import("undici")` by open-sse/utils/proxyFetch.js
   // (connection-level proxy / proxy pool dispatcher). Output tracing does not follow that
   // import, so without this guard the package ships without undici and proxied requests
   // silently fall back to a direct connection.
-  ensureModuleInBundle("undici");
+  ensureModuleInBundle(cliAppDir, "undici", { srcRoots: moduleSrcRoots });
   const betterDir = path.join(cliAppDir, "node_modules", "better-sqlite3");
   if (fs.existsSync(betterDir)) {
     fs.rmSync(betterDir, { recursive: true, force: true });
@@ -449,8 +462,12 @@ function buildCliPackage() {
 module.exports = {
   assertNoSensitiveArtifacts,
   assertRequiredApiArtifacts,
+  copyRecursive,
   copyStandaloneBuild,
+  ensureModuleInBundle,
+  findSensitiveArtifacts,
   mergeServerArtifacts,
+  SENSITIVE_BASENAMES,
 };
 
 if (require.main === module) {
