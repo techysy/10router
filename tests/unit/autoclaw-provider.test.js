@@ -104,21 +104,30 @@ describe("AutoClaw registry", () => {
     expect(PROVIDERS["autoclaw"].format).toBe("openai");
   });
 
-  // 客户端目录接口 autoclaw-model-config 的六行（2026-11-26 live + 逐个实调 200）。
-  // 顺序即客户端 sort，名称即客户端 alias——两个 id 与显示名不同形，写死在这里
-  // 是为了让「按名字猜 id」这类回退立刻红：GLM-5.4 是 zai_glm-x-preview，
-  // GLM-5.3 只有 zaicoding_ 前缀那一把。
+  // 客户端目录接口 autoclaw-model-config（2026-12-30 双线 live 读取）：
+  // intl 6 行（Auto-Fast 0.7×，无 zai_glm-5.3-flashx）；CN 7 行（两账号交叉核验，
+  // Auto-Fast 1×，含 zai_glm-5.3-flashx）。GLM-5.4 已由 zai_glm-x-preview 转为
+  // zai_glm-5.4；GLM-5.3 仍为 zaicoding_glm-5.3。
   it("lists the six live upstream models on both cards, in the client's order", () => {
-    const ids = [
+    const intlIds = [
       "zai_auto",
       "zai_auto-fast",
-      "zai_glm-x-preview",
+      "zai_glm-5.4",
       "zaicoding_glm-5.3",
       "zai_glm-5.3-flash",
       "zai_glm-5.3-flashx-legal",
     ];
-    expect(PROVIDER_MODELS["autoclaw"].map((m) => m.id)).toEqual(ids);
-    expect(PROVIDER_MODELS["autoclaw-cn"].map((m) => m.id)).toEqual(ids);
+    const cnIds = [
+      "zai_auto",
+      "zai_auto-fast",
+      "zai_glm-5.4",
+      "zaicoding_glm-5.3",
+      "zai_glm-5.3-flash",
+      "zai_glm-5.3-flashx",
+      "zai_glm-5.3-flashx-legal",
+    ];
+    expect(PROVIDER_MODELS["autoclaw"].map((m) => m.id)).toEqual(intlIds);
+    expect(PROVIDER_MODELS["autoclaw-cn"].map((m) => m.id)).toEqual(cnIds);
   });
 
   it("uses the client's own display names, not invented ones", () => {
@@ -126,9 +135,10 @@ describe("AutoClaw registry", () => {
     expect(names).toEqual({
       "zai_auto": "Auto",
       "zai_auto-fast": "Auto-Fast",
-      "zai_glm-x-preview": "GLM-5.4",
+      "zai_glm-5.4": "GLM-5.4",
       "zaicoding_glm-5.3": "GLM-5.3",
       "zai_glm-5.3-flash": "GLM-5.3-Flash",
+      "zai_glm-5.3-flashx": "GLM-5.3-FlashX",
       "zai_glm-5.3-flashx-legal": "GLM-5.3-FlashX-Legal",
     });
     // Flash 不是免费档：上游给它 creditCostFactor 0.5 / 消耗「低」，
@@ -138,31 +148,56 @@ describe("AutoClaw registry", () => {
 
   it("carries the published creditCostFactor as rateMultiplier and the 消耗 tier alongside it", () => {
     // 两个事实都来自同一份目录，都是上游给的数字/档位，不是我们推算的。
+    // 双线差异（2026-12-30 live）：Auto-Fast 在 intl 为 0.7×、CN 为 1×。
     const expected = {
-      "zai_auto": [0.4, "low"],
-      "zai_auto-fast": [1, "medium"],
-      "zai_glm-x-preview": [2.25, "high"],
-      "zaicoding_glm-5.3": [2.25, "high"],
-      "zai_glm-5.3-flash": [0.5, "low"],
-      "zai_glm-5.3-flashx-legal": [1.4, "medium"],
+      autoclaw: {
+        "zai_auto": [0.4, "low"],
+        "zai_auto-fast": [0.7, "medium"],
+        "zai_glm-5.4": [2.25, "high"],
+        "zaicoding_glm-5.3": [2.25, "high"],
+        "zai_glm-5.3-flash": [0.5, "low"],
+        "zai_glm-5.3-flashx-legal": [1.4, "medium"],
+      },
+      "autoclaw-cn": {
+        "zai_auto": [0.4, "low"],
+        "zai_auto-fast": [1, "medium"],
+        "zai_glm-5.4": [2.25, "high"],
+        "zaicoding_glm-5.3": [2.25, "high"],
+        "zai_glm-5.3-flash": [0.5, "low"],
+        "zai_glm-5.3-flashx": [1.4, "medium"],
+        "zai_glm-5.3-flashx-legal": [1.4, "medium"],
+      },
     };
     for (const p of ["autoclaw", "autoclaw-cn"]) {
       for (const m of PROVIDER_MODELS[p]) {
-        expect([m.id, m.rateMultiplier, m.creditLevel]).toEqual([m.id, ...expected[m.id]]);
+        expect([p, m.id, m.rateMultiplier, m.creditLevel]).toEqual([p, m.id, ...expected[p][m.id]]);
       }
+      // 没有一行是 0x——0 会被 ModelRow 渲染成绿色 free，等于宣称不扣积分。
+      for (const m of PROVIDER_MODELS[p]) expect(m.rateMultiplier).toBeGreaterThan(0);
     }
-    // 没有一行是 0x——0 会被 ModelRow 渲染成绿色 free，等于宣称不扣积分。
-    for (const m of PROVIDER_MODELS["autoclaw-cn"]) expect(m.rateMultiplier).toBeGreaterThan(0);
   });
 
   it("marks 限时半价 on exactly the two rows the client badges, as a note not a number", () => {
     // 官方只说「半价」，没给折后倍率。写 rateMultiplier 1.125 会假装知道
     // 绝对值（且与目录公布的 2.25 冲突），所以走 discountNote 承载原文。
-    const noted = PROVIDER_MODELS["autoclaw-cn"].filter((m) => m.discountNote).map((m) => m.id);
-    expect(noted).toEqual(["zai_glm-x-preview", "zaicoding_glm-5.3"]);
-    for (const id of noted) {
+    // CN 新增的 zai_glm-5.3-flashx 携带「限时专属」。
+    const intlNoted = Object.fromEntries(
+      PROVIDER_MODELS["autoclaw"].filter((m) => m.discountNote).map((m) => [m.id, m.discountNote]),
+    );
+    expect(intlNoted).toEqual({
+      "zai_glm-5.4": "限时半价",
+      "zaicoding_glm-5.3": "限时半价",
+    });
+    const cnNoted = Object.fromEntries(
+      PROVIDER_MODELS["autoclaw-cn"].filter((m) => m.discountNote).map((m) => [m.id, m.discountNote]),
+    );
+    expect(cnNoted).toEqual({
+      "zai_glm-5.4": "限时半价",
+      "zaicoding_glm-5.3": "限时半价",
+      "zai_glm-5.3-flashx": "限时专属",
+    });
+    for (const id of ["zai_glm-5.4", "zaicoding_glm-5.3"]) {
       const m = PROVIDER_MODELS["autoclaw-cn"].find((x) => x.id === id);
-      expect(m.discountNote).toBe("限时半价");
       expect(m.rateMultiplier).toBe(2.25);
     }
   });
@@ -173,22 +208,13 @@ describe("AutoClaw registry", () => {
   });
 
   it("declares the catalog's per-row window / output and the low/high/max reasoning variants", () => {
-    // 逐行照抄目录的 contextWindow / maxTokens。全表统一 1M+131072 是旧写法：
-    // FlashX-Legal 实际只有 300K，Auto 的输出是 393216、两个旗舰 307200。
-    const specs = {
-      "zai_auto": [1_048_576, 393_216],
-      "zai_auto-fast": [1_048_576, 131_072],
-      "zai_glm-x-preview": [1_048_576, 307_200],
-      "zaicoding_glm-5.3": [1_048_576, 307_200],
-      "zai_glm-5.3-flash": [1_048_576, 131_072],
-      "zai_glm-5.3-flashx-legal": [307_200, 131_072],
-    };
+    // 2026-12-30 双线 live：所有模型的 contextWindow / maxTokens 均为 1,048,576 / 131,072。
     for (const p of ["autoclaw", "autoclaw-cn"]) {
-      expect(Object.keys(specs)).toEqual(PROVIDER_MODELS[p].map((m) => m.id));
-      for (const [id, [ctx, out]] of Object.entries(specs)) {
-        const caps = getCapabilitiesForModel(p, id);
-        expect([id, caps.reasoning, caps.contextWindow, caps.maxOutput]).toEqual([id, true, ctx, out]);
-        expect(getThinkingLevels(p, id)).toEqual(["low", "high", "max"]);
+      for (const m of PROVIDER_MODELS[p]) {
+        const caps = getCapabilitiesForModel(p, m.id);
+        expect([p, m.id, caps.reasoning, caps.contextWindow, caps.maxOutput])
+          .toEqual([p, m.id, true, 1_048_576, 131_072]);
+        expect(getThinkingLevels(p, m.id)).toEqual(["low", "high", "max"]);
       }
     }
   });

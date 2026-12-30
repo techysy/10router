@@ -22,7 +22,7 @@
 // refresher — do not keep the desktop client signed in to the same account).
 // Chat: autoglm-api.autoglm.ai/autoclaw-proxy/proxy/autoclaw/v1/chat/completions,
 // OpenAI-compatible after AutoclawExecutor's body shaping.
-import { AUTOCLAW_MODELS, AUTOCLAW_CHAT_URL_INTL, AUTOCLAW_REFRESH_LEAD_MS } from "../../shared/autoclaw/constants.js";
+import { AUTOCLAW_INTL_MODELS, AUTOCLAW_CHAT_URL_INTL, AUTOCLAW_REFRESH_LEAD_MS } from "../../shared/autoclaw/constants.js";
 
 export default {
   id: "autoclaw",
@@ -49,7 +49,7 @@ export default {
     headers: {},
     timeoutMs: 120000,
   },
-  models: AUTOCLAW_MODELS.map((m) => ({ ...m })),
+  models: AUTOCLAW_INTL_MODELS.map((m) => ({ ...m })),
   passthroughModels: true,
   features: {
     usage: true,

@@ -41,19 +41,21 @@ describe("creditLevelBadge pure resolver", () => {
 
 describe("creditLevel registry flag", () => {
   it("declares a tier on every AutoClaw row, matching the client's 消耗 column", () => {
-    // 客户端 2026-11-26 口径：Auto 低 / Auto-Fast 中 / GLM-5.4 高 /
-    // GLM-5.3 高 / GLM-5.3-Flash 低 / GLM-5.3-FlashX-Legal 中。
-    const expected = {
+    // 客户端 2026-12-30 live 口径：intl 6 行 / CN 7 行（多 zai_glm-5.3-flashx 中）。
+    const expectedIntl = {
       "zai_auto": "low",
       "zai_auto-fast": "medium",
-      "zai_glm-x-preview": "high",
+      "zai_glm-5.4": "high",
       "zaicoding_glm-5.3": "high",
       "zai_glm-5.3-flash": "low",
       "zai_glm-5.3-flashx-legal": "medium",
     };
-    for (const entry of [autoclawCn, autoclawIntl]) {
-      expect(Object.fromEntries(entry.models.map((m) => [m.id, m.creditLevel]))).toEqual(expected);
-    }
+    const expectedCn = {
+      ...expectedIntl,
+      "zai_glm-5.3-flashx": "medium",
+    };
+    expect(Object.fromEntries(autoclawIntl.models.map((m) => [m.id, m.creditLevel]))).toEqual(expectedIntl);
+    expect(Object.fromEntries(autoclawCn.models.map((m) => [m.id, m.creditLevel]))).toEqual(expectedCn);
   });
 
   it("keeps the tier independent of the published multiplier", () => {

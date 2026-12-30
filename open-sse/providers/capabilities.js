@@ -782,7 +782,6 @@ export const PROVIDER_CAPABILITIES = {
   // reasoning）。窗口/输出按客户端目录接口 autoclaw-model-config 的
   // contextWindow / maxTokens 逐行声明（2026-11-26 live）：五行 1M，
   // FlashX-Legal 只有 300K；输出 393216 / 307200 / 131072 三档，此前
-  // 全表一律 131072 把 Auto 的 393216 与两个旗舰的 307200 压掉了。
   // 思考变体只有 low/high/max（无关闭档，见 thinkingLevels.js），走
   // openai reasoning_effort，executor 再钳一次。max_tokens 族在 executor
   // 里一律剥掉（上游 406），maxOutput 仅作展示。
@@ -790,23 +789,28 @@ export const PROVIDER_CAPABILITIES = {
   // vision 按目录 input 数组 + 四象限判别图实测（带图 prompt_tokens
   // 59→161 且四色答对才算真视觉，Loomy #179 的教训）：五行 true，
   // zaicoding_glm-5.3 目录 input:["text"]、带图实测 500 → false。
-  // ⚠️ GLM-5.4 的路由键是 zai_glm-x-preview，不是 zai_glm-5.4。
-  // intl 端无可用账号，两线继续共用同一目录（结构未变）；CN 已实测。
+  // 2026-12-30 双线 live 读取 autoclaw-model-config（intl 6 行 / CN 7 行）：
+  // 全部行统一为 contextWindow 1048576 / maxTokens 131072；GLM-5.4 路由键
+  // 已由 zai_glm-x-preview 转为 zai_glm-5.4；CN 新增 zai_glm-5.3-flashx
+  // （1.4× / 限时专属）。
+  // vision 按目录 input 数组：仅 zaicoding_glm-5.3 为 ["text"]（实测带图 500
+  // → false），其余全部含 "image" → true。
   "autoclaw": {
-    "zai_auto":                { vision: true, reasoning: true, thinkingFormat: "openai", thinkingCanDisable: false, contextWindow: 1048576, maxOutput: 393216 },
+    "zai_auto":                { vision: true, reasoning: true, thinkingFormat: "openai", thinkingCanDisable: false, contextWindow: 1048576, maxOutput: 131072 },
     "zai_auto-fast":           { vision: true, reasoning: true, thinkingFormat: "openai", thinkingCanDisable: false, contextWindow: 1048576, maxOutput: 131072 },
-    "zai_glm-x-preview":       { vision: true, reasoning: true, thinkingFormat: "openai", thinkingCanDisable: false, contextWindow: 1048576, maxOutput: 307200 },
-    "zaicoding_glm-5.3":       { vision: false, reasoning: true, thinkingFormat: "openai", thinkingCanDisable: false, contextWindow: 1048576, maxOutput: 307200 },
+    "zai_glm-5.4":             { vision: true, reasoning: true, thinkingFormat: "openai", thinkingCanDisable: false, contextWindow: 1048576, maxOutput: 131072 },
+    "zaicoding_glm-5.3":       { vision: false, reasoning: true, thinkingFormat: "openai", thinkingCanDisable: false, contextWindow: 1048576, maxOutput: 131072 },
     "zai_glm-5.3-flash":       { vision: true, reasoning: true, thinkingFormat: "openai", thinkingCanDisable: false, contextWindow: 1048576, maxOutput: 131072 },
-    "zai_glm-5.3-flashx-legal":{ vision: true, reasoning: true, thinkingFormat: "openai", thinkingCanDisable: false, contextWindow: 307200, maxOutput: 131072 },
+    "zai_glm-5.3-flashx-legal":{ vision: true, reasoning: true, thinkingFormat: "openai", thinkingCanDisable: false, contextWindow: 1048576, maxOutput: 131072 },
   },
   "autoclaw-cn": {
-    "zai_auto":                { vision: true, reasoning: true, thinkingFormat: "openai", thinkingCanDisable: false, contextWindow: 1048576, maxOutput: 393216 },
+    "zai_auto":                { vision: true, reasoning: true, thinkingFormat: "openai", thinkingCanDisable: false, contextWindow: 1048576, maxOutput: 131072 },
     "zai_auto-fast":           { vision: true, reasoning: true, thinkingFormat: "openai", thinkingCanDisable: false, contextWindow: 1048576, maxOutput: 131072 },
-    "zai_glm-x-preview":       { vision: true, reasoning: true, thinkingFormat: "openai", thinkingCanDisable: false, contextWindow: 1048576, maxOutput: 307200 },
-    "zaicoding_glm-5.3":       { vision: false, reasoning: true, thinkingFormat: "openai", thinkingCanDisable: false, contextWindow: 1048576, maxOutput: 307200 },
+    "zai_glm-5.4":             { vision: true, reasoning: true, thinkingFormat: "openai", thinkingCanDisable: false, contextWindow: 1048576, maxOutput: 131072 },
+    "zaicoding_glm-5.3":       { vision: false, reasoning: true, thinkingFormat: "openai", thinkingCanDisable: false, contextWindow: 1048576, maxOutput: 131072 },
     "zai_glm-5.3-flash":       { vision: true, reasoning: true, thinkingFormat: "openai", thinkingCanDisable: false, contextWindow: 1048576, maxOutput: 131072 },
-    "zai_glm-5.3-flashx-legal":{ vision: true, reasoning: true, thinkingFormat: "openai", thinkingCanDisable: false, contextWindow: 307200, maxOutput: 131072 },
+    "zai_glm-5.3-flashx":      { vision: true, reasoning: true, thinkingFormat: "openai", thinkingCanDisable: false, contextWindow: 1048576, maxOutput: 131072 },
+    "zai_glm-5.3-flashx-legal":{ vision: true, reasoning: true, thinkingFormat: "openai", thinkingCanDisable: false, contextWindow: 1048576, maxOutput: 131072 },
   },
   // 讯飞 Loomy 免费活动池（内置 freeTier 收录）。上游模型 id 大小写敏感
   // （DeepSeek-V4.1-Flash 大写开头），大写不命中 canonical 键会掉进

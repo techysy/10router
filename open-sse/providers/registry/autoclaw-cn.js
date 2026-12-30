@@ -8,7 +8,7 @@
 // autoglm-acceleration-api.zhipuai.cn/autoclaw-proxy/proxy/autoclaw/chat/completions
 // (no /v1). Refresh is shared with the intl entry (host order follows the
 // refresh JWT's source_id). Unofficial reverse-engineered API.
-import { AUTOCLAW_MODELS, AUTOCLAW_CHAT_URL_CN, AUTOCLAW_REFRESH_LEAD_MS } from "../../shared/autoclaw/constants.js";
+import { AUTOCLAW_CN_MODELS, AUTOCLAW_CHAT_URL_CN, AUTOCLAW_REFRESH_LEAD_MS } from "../../shared/autoclaw/constants.js";
 
 export default {
   id: "autoclaw-cn",
@@ -34,7 +34,7 @@ export default {
     headers: {},
     timeoutMs: 120000,
   },
-  models: AUTOCLAW_MODELS.map((m) => ({ ...m })),
+  models: AUTOCLAW_CN_MODELS.map((m) => ({ ...m })),
   passthroughModels: true,
   features: {
     usage: true,
