@@ -144,14 +144,28 @@ describe("fnOS 管理面板内嵌与同源鉴权反代", () => {
     expect(consoleClient).toContain("FnosPanelEmbed");
     expect(consoleClient).toContain('installChannel === "fpk"');
     expect(panelEmbed).toContain('src={PANEL_EMBED_URL}');
-    expect(panelEmbed).toContain("/api/fnos-panel/?embed=1");
+    expect(panelEmbed).toContain('"/api/fnos-panel"');
+    expect(panelEmbed).toContain('"/api/fnos-panel?embed=1"');
+    expect(panelEmbed).not.toContain('"/api/fnos-panel/"');
+    expect(panelEmbed).not.toContain('"/api/fnos-panel/?embed=1"');
+    expect(panelEmbed).toContain("res.status === 401");
+    expect(panelEmbed).toContain('"/login?force=1&next=/dashboard/console-log%3Ftab%3Dpanel"');
     expect(panelEmbed).not.toContain("↗");
     // dashboard.js 对齐 dsh：?embed=1 + /api/plugin-version 仅读缓存
     expect(dashboard).toContain('html[data-embed="1"] .head{display:none}');
     expect(dashboard).toContain('new URLSearchParams(location.search).get("embed") === "1"');
     expect(dashboard).toContain('urlObj.pathname === "/api/plugin-version"');
     // i18n
-    for (const key of ["Console", "Live server console output and fnOS management panel", "Management Panel", "Open in new window", "New version"]) {
+    for (const key of [
+      "Console",
+      "Live server console output and fnOS management panel",
+      "Management Panel",
+      "Open in new window",
+      "New version",
+      "Sign in required for Management Panel",
+      "The fnOS management panel can restart and upgrade the server, so it always requires a signed-in session even when dashboard login is turned off.",
+      "Sign in to continue",
+    ]) {
       expect(zhCN[key]).toBeTruthy();
       expect(zhTW[key]).toBeTruthy();
     }
