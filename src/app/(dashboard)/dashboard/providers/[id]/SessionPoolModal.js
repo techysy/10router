@@ -43,6 +43,21 @@ export default function SessionPoolModal({ isOpen, onClose, providerId, siteId }
     }
   }, [isOpen, load]);
 
+  useEffect(() => {
+    if (!isOpen || !siteId) return undefined;
+    const unsubscribe = window.sessionPool?.onCaptured?.((msg) => {
+      if (msg?.site !== siteId) return;
+      if (msg.ok) {
+        load();
+      } else {
+        setError(msg.error || "会话捕获失败");
+      }
+    });
+    return () => {
+      if (typeof unsubscribe === "function") unsubscribe();
+    };
+  }, [isOpen, siteId, load]);
+
   const site = sites.find((s) => s.id === siteId) || null;
   const accounts = site?.accounts || [];
   const bySlot = (n) => accounts.find((a) => a.slot === n) || null;

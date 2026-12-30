@@ -890,6 +890,18 @@ export default function ProviderDetailPage() {
     await fetchDisabledModels();
   }, [fetchConnections, fetchDisabledModels]);
 
+  useEffect(() => {
+    if (!WEB_COOKIE_PROVIDERS[providerId]) return undefined;
+    const siteId = providerId === "lingxi" ? "lingxi" : providerId === "dumate" ? "dumate" : providerId;
+    const unsubscribe = window.sessionPool?.onCaptured?.((msg) => {
+      if (msg?.site !== siteId || !msg?.ok) return;
+      refreshAfterConnectionChange();
+    });
+    return () => {
+      if (typeof unsubscribe === "function") unsubscribe();
+    };
+  }, [providerId, refreshAfterConnectionChange]);
+
   const handleUpdateNode = async (formData) => {
     try {
       const res = await fetch(`/api/provider-nodes/${providerId}`, {
