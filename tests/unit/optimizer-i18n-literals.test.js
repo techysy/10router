@@ -82,6 +82,11 @@ const MOVED_TO_MODEL_TOOLS = [
 const PUBLIC_LITERAL_ALLOWLIST = [
   "About",
   "About CreditDaddy",
+  // 设置页（/dashboard/profile）3 Tab 分组标签公共文案 key。
+  "General",
+  "Security & Login",
+  "Routing & Network",
+  "Settings sections",
   "Active model families (24h)",
   // origin/main 在 v1.8.7 之后新增的公共文案 key（网关路径提示、默认 Thinking 档位说明）。
   "Getting a 404? The path must keep its brand segment (e.g. /gateway/minimax/v1/messages or /gateway/trae/v1/messages) — CreditDaddy serves only the branded endpoints, and a build older than the rename still serves the old /gateway/v1/messages, so upgrade CreditDaddy rather than editing this field.",

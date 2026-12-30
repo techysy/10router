@@ -1,4 +1,8 @@
 {
+  "General": "常规",
+  "Security & Login": "安全与登录",
+  "Routing & Network": "路由与网络",
+  "Settings sections": "设置分组",
   "AutoClaw Login": "AutoClaw 登录",
   "Sign in with your AutoClaw international account. Quit the AutoClaw desktop app first (it owns the localhost:18432 callback). After you authorize, the browser lands on a localhost:18432 page that does not load — copy the whole address from the address bar and paste it below.": "用你的 AutoClaw 国际版账号登录。请先退出 AutoClaw 桌面端（它占用 localhost:18432 回调）。授权后浏览器会跳到一个打不开的 localhost:18432 页面——把地址栏里的完整地址复制下来粘到下方。",
   "Preparing…": "准备中…",

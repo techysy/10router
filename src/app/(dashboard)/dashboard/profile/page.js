@@ -1,7 +1,8 @@
 "use client";
 
-import { useState, useEffect, useRef } from "react";
+import { useState, useEffect, useRef, useCallback } from "react";
 import { Card, Button, Toggle, Input } from "@/shared/components";
+import SegmentedTabs from "@/shared/components/SegmentedTabs";
 import Modal, { ConfirmModal } from "@/shared/components/Modal";
 import { SECURITY_STATUS_CHANGED } from "@/shared/components/SecurityBanner";
 import SecurityCard from "./SecurityCard";
@@ -20,6 +21,13 @@ import { SESSION_ROUND_ROBIN } from "open-sse/config/routingStrategies.js";
 import { MODE_META, ThemeModeIcon, resolveThemeMeta } from "@/shared/components/ThemeToggle";
 import ThemePickerPanel from "@/shared/components/ThemePicker";
 
+const PROFILE_TABS = [
+  { value: "general", label: "General", icon: "tune" },
+  { value: "security", label: "Security & Login", icon: "shield" },
+  { value: "routing", label: "Routing & Network", icon: "route" },
+];
+const PROFILE_TAB_IDS = new Set(PROFILE_TABS.map((tab) => tab.value));
+
 function getLocaleFromCookie() {
   if (typeof document === "undefined") return "en";
   const cookie = document.cookie
@@ -31,6 +39,7 @@ function getLocaleFromCookie() {
 
 export default function ProfilePage() {
   const { theme, setTheme, isDark, systemFamily } = useTheme();
+  const [activeTab, setActiveTab] = useState("general");
   const [locale, setLocale] = useState(() => getLocaleFromCookie());
   const [regional, setRegional] = useState(true);
   const [compactUnits, setCompactUnits] = useState(true);
@@ -114,6 +123,30 @@ export default function ProfilePage() {
   const [promptTokenLimitInput, setPromptTokenLimitInput] = useState("");
   const [promptTokenLimitStatus, setPromptTokenLimitStatus] = useState({ type: "", message: "" });
   const [promptTokenLimitLoading, setPromptTokenLimitLoading] = useState(false);
+
+  const changeTab = useCallback((nextTab) => {
+    const resolved = PROFILE_TAB_IDS.has(nextTab) ? nextTab : "general";
+    setActiveTab(resolved);
+    if (typeof window === "undefined") return;
+    const params = new URLSearchParams(window.location.search);
+    params.set("tab", resolved);
+    const query = params.toString();
+    window.history.replaceState(null, "", `${window.location.pathname}${query ? `?${query}` : ""}`);
+  }, []);
+
+  useEffect(() => {
+    if (typeof window === "undefined") return undefined;
+    const syncFromUrl = () => {
+      const tab = new URLSearchParams(window.location.search).get("tab");
+      setActiveTab(tab && PROFILE_TAB_IDS.has(tab) ? tab : "general");
+    };
+    const timer = window.setTimeout(syncFromUrl, 0);
+    window.addEventListener("popstate", syncFromUrl);
+    return () => {
+      window.clearTimeout(timer);
+      window.removeEventListener("popstate", syncFromUrl);
+    };
+  }, []);
 
   const [isRemoteHost, setIsRemoteHost] = useState(false);
   useEffect(() => {
@@ -1177,6 +1210,21 @@ export default function ProfilePage() {
   return (
     <div className="max-w-2xl mx-auto px-4 sm:px-0">
       <div className="flex flex-col gap-6">
+        <SegmentedTabs
+          tabs={PROFILE_TABS.map((tab) => ({ ...tab, label: translate(tab.label) }))}
+          value={activeTab}
+          onChange={changeTab}
+          ariaLabel={translate("Settings sections")}
+        />
+
+        {/* Tab 1: General (Local Mode, Language, Observability) */}
+        <div
+          role="tabpanel"
+          id="profile-panel-general"
+          aria-label={translate("General")}
+          hidden={activeTab !== "general"}
+          className={activeTab === "general" ? "flex flex-col gap-6" : "hidden"}
+        >
         {/* Local Mode Info */}
         <Card>
           <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4 mb-4">
@@ -1310,6 +1358,38 @@ export default function ProfilePage() {
           </div>
         </Card>
 
+        {/* Observability Settings */}
+        <Card>
+          <div className="flex items-center gap-3 mb-4">
+            <div className="size-10 rounded-lg flex items-center justify-center bg-orange-500/10 text-orange-500 shrink-0">
+              <span className="material-symbols-outlined text-[20px]">monitoring</span>
+            </div>
+            <h3 className="text-base sm:text-lg font-semibold">{translate("Observability")}</h3>
+          </div>
+          <div className="flex items-start sm:items-center justify-between gap-4">
+            <div className="flex-1 min-w-0">
+              <p className="font-medium text-sm sm:text-base">Enable Observability</p>
+              <p className="text-xs sm:text-sm text-text-muted">
+                Record request details for inspection in the logs view
+              </p>
+            </div>
+            <Toggle
+              checked={observabilityEnabled}
+              onChange={updateObservabilityEnabled}
+              disabled={loading}
+            />
+          </div>
+        </Card>
+        </div>
+
+        {/* Tab 2: Security & Login (SecurityCard, Single Sign-On) */}
+        <div
+          role="tabpanel"
+          id="profile-panel-security"
+          aria-label={translate("Security & Login")}
+          hidden={activeTab !== "security"}
+          className={activeTab === "security" ? "flex flex-col gap-6" : "hidden"}
+        >
         {/* Security (unified: login check, password, local-only, exposure read-out, auto-update) */}
         <SecurityCard
           settings={settings}
@@ -1954,7 +2034,16 @@ export default function ProfilePage() {
             </div>
           )}
         </Card>
+        </div>
 
+        {/* Tab 3: Routing & Network (Routing Strategy, Request Limits, Providers, Network) */}
+        <div
+          role="tabpanel"
+          id="profile-panel-routing"
+          aria-label={translate("Routing & Network")}
+          hidden={activeTab !== "routing"}
+          className={activeTab === "routing" ? "flex flex-col gap-6" : "hidden"}
+        >
         {/* Routing Preferences */}
         <Card>
           <div className="flex items-center gap-3 mb-4">
@@ -2221,29 +2310,7 @@ export default function ProfilePage() {
             )}
           </div>
         </Card>
-
-        {/* Observability Settings */}
-        <Card>
-          <div className="flex items-center gap-3 mb-4">
-            <div className="size-10 rounded-lg flex items-center justify-center bg-orange-500/10 text-orange-500 shrink-0">
-              <span className="material-symbols-outlined text-[20px]">monitoring</span>
-            </div>
-            <h3 className="text-base sm:text-lg font-semibold">{translate("Observability")}</h3>
-          </div>
-          <div className="flex items-start sm:items-center justify-between gap-4">
-            <div className="flex-1 min-w-0">
-              <p className="font-medium text-sm sm:text-base">Enable Observability</p>
-              <p className="text-xs sm:text-sm text-text-muted">
-                Record request details for inspection in the logs view
-              </p>
-            </div>
-            <Toggle
-              checked={observabilityEnabled}
-              onChange={updateObservabilityEnabled}
-              disabled={loading}
-            />
-          </div>
-        </Card>
+        </div>
 
         {/* Account actions */}
         <div className="flex flex-col sm:flex-row gap-2">
