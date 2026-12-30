@@ -5,6 +5,8 @@ import { Card, Button } from "@/shared/components";
 import { CONSOLE_LOG_CONFIG } from "@/shared/constants/config";
 import { useCopyToClipboard } from "@/shared/hooks/useCopyToClipboard";
 import { translate } from "@/i18n/runtime";
+import { cn } from "@/shared/utils/cn";
+import FnosPanelEmbed from "./FnosPanelEmbed";
 
 const LOG_LEVEL_COLORS = {
   LOG: "text-green-400",
@@ -24,8 +26,31 @@ function colorLine(line) {
 export default function ConsoleLogClient() {
   const [logs, setLogs] = useState([]);
   const [connected, setConnected] = useState(false);
+  const [installChannel, setInstallChannel] = useState(null);
+  const [activeTab, setActiveTab] = useState("console");
+  const [panelHasUpdate, setPanelHasUpdate] = useState(false);
   const logRef = useRef(null);
   const { copied, copy } = useCopyToClipboard();
+
+  useEffect(() => {
+    let alive = true;
+    fetch("/api/version", { cache: "no-store" })
+      .then((res) => (res.ok ? res.json() : null))
+      .then((data) => {
+        if (!alive) return;
+        const ch = data?.installChannel || null;
+        setInstallChannel(ch);
+        if (ch === "fpk") {
+          const tab = new URLSearchParams(globalThis.location?.search || "").get("tab");
+          if (tab === "panel") setActiveTab("panel");
+        }
+      })
+      .catch(() => {});
+    return () => { alive = false; };
+  }, []);
+
+  const isFpk = installChannel === "fpk";
+  const showPanelTab = isFpk && activeTab === "panel";
 
   // 一键复制当前显示的全部日志：按行拼接为纯文本，时间戳与级别原样保留。
   const handleCopyAll = () => {
@@ -78,37 +103,75 @@ export default function ConsoleLogClient() {
   }, [logs]);
 
   return (
-    <div className="">
-      <Card>
-        <div className="flex items-center justify-end gap-2 px-4 pt-3 pb-2">
-          <Button
-            size="sm"
-            variant="outline"
-            icon={copied === "console-logs" ? "check" : "content_copy"}
-            onClick={handleCopyAll}
-            disabled={!logs.length}
+    <div className="space-y-3">
+      {isFpk && (
+        <div className="inline-flex items-center gap-1 p-1 rounded-xl border border-border bg-surface">
+          <button
+            type="button"
+            onClick={() => setActiveTab("console")}
+            className={cn(
+              "inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-sm font-medium transition-colors",
+              !showPanelTab
+                ? "bg-[var(--nav-active-bg)] text-[var(--nav-active-fg)] shadow-[var(--shadow-nav-active)]"
+                : "text-text-muted hover:text-text-main hover:bg-[var(--nav-hover-bg)]"
+            )}
           >
-            {copied === "console-logs" ? translate("Copied!") : translate("Copy")}
-          </Button>
-          <Button size="sm" variant="outline" icon="delete" onClick={handleClear}>
-            Clear
-          </Button>
+            <span className="material-symbols-outlined text-[16px]">terminal</span>
+            <span>{translate("Console Log")}</span>
+          </button>
+          <button
+            type="button"
+            onClick={() => setActiveTab("panel")}
+            className={cn(
+              "inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-sm font-medium transition-colors",
+              showPanelTab
+                ? "bg-[var(--nav-active-bg)] text-[var(--nav-active-fg)] shadow-[var(--shadow-nav-active)]"
+                : "text-text-muted hover:text-text-main hover:bg-[var(--nav-hover-bg)]"
+            )}
+          >
+            <span className="material-symbols-outlined text-[16px]">admin_panel_settings</span>
+            <span>{translate("Management Panel")}</span>
+            {panelHasUpdate && (
+              <span className="size-1.5 rounded-full bg-red-500" aria-hidden="true" />
+            )}
+          </button>
         </div>
-        <div
-          ref={logRef}
-          className="bg-black rounded-b-lg p-4 text-xs font-mono h-[calc(100vh-220px)] overflow-y-auto"
-        >
-          {logs.length === 0 ? (
-            <span className="text-text-muted">No console logs yet.</span>
-          ) : (
-            <div className="space-y-0.5">
-              {logs.map((line, i) => (
-                <div key={i}>{colorLine(line)}</div>
-              ))}
-            </div>
-          )}
-        </div>
-      </Card>
+      )}
+
+      {showPanelTab ? (
+        <FnosPanelEmbed onUpdateStatus={setPanelHasUpdate} />
+      ) : (
+        <Card>
+          <div className="flex items-center justify-end gap-2 px-4 pt-3 pb-2">
+            <Button
+              size="sm"
+              variant="outline"
+              icon={copied === "console-logs" ? "check" : "content_copy"}
+              onClick={handleCopyAll}
+              disabled={!logs.length}
+            >
+              {copied === "console-logs" ? translate("Copied!") : translate("Copy")}
+            </Button>
+            <Button size="sm" variant="outline" icon="delete" onClick={handleClear}>
+              Clear
+            </Button>
+          </div>
+          <div
+            ref={logRef}
+            className="bg-black rounded-b-lg p-4 text-xs font-mono h-[calc(100vh-220px)] overflow-y-auto"
+          >
+            {logs.length === 0 ? (
+              <span className="text-text-muted">No console logs yet.</span>
+            ) : (
+              <div className="space-y-0.5">
+                {logs.map((line, i) => (
+                  <div key={i}>{colorLine(line)}</div>
+                ))}
+              </div>
+            )}
+          </div>
+        </Card>
+      )}
     </div>
   );
 }

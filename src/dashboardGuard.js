@@ -82,6 +82,9 @@ const ALWAYS_PROTECTED = [
   // Triggers the desktop shell's update flow via a data-dir marker — a
   // state-changing handoff that only the operator should be able to fire.
   "/api/version/shell-update",
+  // Same-origin proxy to the loopback-only fnOS management panel (:20125),
+  // which can restart, upload-overwrite, and upgrade the server.
+  "/api/fnos-panel",
   "/api/oauth/cursor/auto-import",
   "/api/oauth/kiro/auto-import",
   "/api/oauth/zed/auto-import",

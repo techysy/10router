@@ -1,0 +1,155 @@
+import fs from "node:fs";
+import path from "node:path";
+import { describe, expect, it, vi, beforeEach, afterEach } from "vitest";
+
+const ROOT = path.resolve(import.meta.dirname, "../..");
+
+vi.mock("next/server", () => ({
+  NextResponse: class MockNextResponse {
+    constructor(body, init = {}) {
+      this.body = body;
+      this.status = init.status ?? 200;
+      this.headers = new Headers(init.headers);
+    }
+    static json(data, init = {}) {
+      const headers = new Headers(init.headers);
+      if (!headers.has("content-type")) headers.set("content-type", "application/json");
+      return new MockNextResponse(JSON.stringify(data), { ...init, headers });
+    }
+  },
+}));
+
+const {
+  isFnosPanelEnabled,
+  resolvePanelPort,
+  resolvePanelTarget,
+  rewritePanelHtml,
+  GET,
+} = await import("../../src/app/api/fnos-panel/[[...path]]/route.js");
+
+describe("fnOS 管理面板内嵌与同源鉴权反代", () => {
+  const origChannel = process.env.INSTALL_CHANNEL;
+  const origPort = process.env.PANEL_PORT;
+  const origToken = process.env.PANEL_TOKEN;
+
+  beforeEach(() => {
+    delete process.env.INSTALL_CHANNEL;
+    delete process.env.PANEL_PORT;
+    delete process.env.PANEL_TOKEN;
+  });
+
+  afterEach(() => {
+    if (origChannel === undefined) delete process.env.INSTALL_CHANNEL;
+    else process.env.INSTALL_CHANNEL = origChannel;
+    if (origPort === undefined) delete process.env.PANEL_PORT;
+    else process.env.PANEL_PORT = origPort;
+    if (origToken === undefined) delete process.env.PANEL_TOKEN;
+    else process.env.PANEL_TOKEN = origToken;
+    vi.restoreAllMocks();
+  });
+
+  it("非 fpk 部署 fail-closed 返回 404", async () => {
+    expect(isFnosPanelEnabled()).toBe(false);
+    const res = await GET(new Request("http://localhost:20127/api/fnos-panel/"), { params: { path: [] } });
+    expect(res.status).toBe(404);
+  });
+
+  it("端口解析仅接受合法 1..65535，其余回退 20125", () => {
+    expect(resolvePanelPort(undefined)).toBe(20125);
+    expect(resolvePanelPort("20199")).toBe(20199);
+    expect(resolvePanelPort("0")).toBe(20125);
+    expect(resolvePanelPort("99999")).toBe(20125);
+    expect(resolvePanelPort("abc")).toBe(20125);
+  });
+
+  it("拒绝路径穿越并严格锁定 127.0.0.1 目标 origin", () => {
+    expect(resolvePanelTarget([".."], "", "20125")).toBeNull();
+    expect(resolvePanelTarget(["%2e%2e"], "", "20125")).toBeNull();
+    expect(resolvePanelTarget(["api\\status"], "", "20125")).toBeNull();
+    expect(resolvePanelTarget(["api", "status"], "?a=1", "20125")?.toString()).toBe(
+      "http://127.0.0.1:20125/api/status?a=1",
+    );
+    expect(resolvePanelTarget([], "?embed=1", "20125")?.toString()).toBe(
+      "http://127.0.0.1:20125/?embed=1",
+    );
+  });
+
+  it("rewritePanelHtml 重写 /api/ 与 /logo.png 并注入 <base>", () => {
+    const html = '<html><head><title>p</title></head><body><img src="/logo.png"><script>jget("/api/status");jpost(\'/api/update/run\')</script></body></html>';
+    const out = rewritePanelHtml(html);
+    expect(out).toContain('<base href="/api/fnos-panel/">');
+    expect(out).toContain('src="/api/fnos-panel/logo.png"');
+    expect(out).toContain('jget("/api/fnos-panel/api/status")');
+    expect(out).toContain("jpost('/api/fnos-panel/api/update/run')");
+  });
+
+  it("反代透传剥离 cookie/authorization/伪造 token，注入服务端 PANEL_TOKEN 并设置 SAMEORIGIN", async () => {
+    process.env.INSTALL_CHANNEL = "fpk";
+    process.env.PANEL_PORT = "20125";
+    process.env.PANEL_TOKEN = "srv-secret";
+
+    let seenUrl = "";
+    let seenHeaders = null;
+    vi.spyOn(globalThis, "fetch").mockImplementation(async (url, init) => {
+      seenUrl = url.toString();
+      seenHeaders = new Headers(init.headers);
+      return new Response('<html><head></head><body><img src="/logo.png"></body></html>', {
+        status: 200,
+        headers: { "content-type": "text/html; charset=utf-8", "x-frame-options": "DENY" },
+      });
+    });
+
+    const req = new Request("http://nas.local:20127/api/fnos-panel/?embed=1", {
+      headers: {
+        cookie: "auth_token=session-jwt",
+        authorization: "Bearer secret",
+        "x-panel-token": "spoofed",
+      },
+    });
+    const res = await GET(req, { params: { path: [] } });
+    expect(res.status).toBe(200);
+    expect(seenUrl).toBe("http://127.0.0.1:20125/?embed=1");
+    expect(seenHeaders.get("host")).toBe("127.0.0.1:20125");
+    expect(seenHeaders.get("cookie")).toBeNull();
+    expect(seenHeaders.get("authorization")).toBeNull();
+    expect(seenHeaders.get("x-panel-token")).toBe("srv-secret");
+    expect(res.headers.get("x-frame-options")).toBe("SAMEORIGIN");
+    expect(res.headers.get("content-security-policy")).toBe("frame-ancestors 'self'");
+    expect(res.body).toContain('src="/api/fnos-panel/logo.png"');
+  });
+
+  it("源码契约：鉴权门、侧边栏不新增第 7 项、控制台日志合并 tab、紧凑模式与 i18n 完整", () => {
+    const guard = fs.readFileSync(path.join(ROOT, "src/dashboardGuard.js"), "utf8");
+    const sidebar = fs.readFileSync(path.join(ROOT, "src/shared/components/Sidebar.js"), "utf8");
+    const consoleClient = fs.readFileSync(
+      path.join(ROOT, "src/app/(dashboard)/dashboard/console-log/ConsoleLogClient.js"),
+      "utf8",
+    );
+    const panelEmbed = fs.readFileSync(
+      path.join(ROOT, "src/app/(dashboard)/dashboard/console-log/FnosPanelEmbed.js"),
+      "utf8",
+    );
+    const dashboard = fs.readFileSync(path.join(ROOT, "fnos-packaging/cmd/dashboard.js"), "utf8");
+    const zhCN = JSON.parse(fs.readFileSync(path.join(ROOT, "public/i18n/literals/zh-CN.json"), "utf8"));
+    const zhTW = JSON.parse(fs.readFileSync(path.join(ROOT, "public/i18n/literals/zh-TW.json"), "utf8"));
+
+    expect(guard).toContain('"/api/fnos-panel"');
+    // 合并进控制台日志页，侧边栏不增加独立第 7 项
+    expect(sidebar).not.toContain("/dashboard/fnos-panel");
+    expect(sidebar).toContain('item.href === "/dashboard/console-log" && installChannel === "fpk"');
+    expect(consoleClient).toContain("FnosPanelEmbed");
+    expect(consoleClient).toContain('installChannel === "fpk"');
+    expect(panelEmbed).toContain('src={PANEL_EMBED_URL}');
+    expect(panelEmbed).toContain("/api/fnos-panel/?embed=1");
+    expect(panelEmbed).not.toContain("↗");
+    // dashboard.js 对齐 dsh：?embed=1 + /api/plugin-version 仅读缓存
+    expect(dashboard).toContain('html[data-embed="1"] .head{display:none}');
+    expect(dashboard).toContain('new URLSearchParams(location.search).get("embed") === "1"');
+    expect(dashboard).toContain('urlObj.pathname === "/api/plugin-version"');
+    // i18n
+    for (const key of ["Management Panel", "Open in new window", "New version"]) {
+      expect(zhCN[key]).toBeTruthy();
+      expect(zhTW[key]).toBeTruthy();
+    }
+  });
+});

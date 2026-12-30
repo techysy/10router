@@ -123,6 +123,7 @@ export default function Sidebar({ onClose }) {
   const [showCreditDaddy, setShowCreditDaddy] = useState(false);
   const [isDisconnected, setIsDisconnected] = useState(false);
   const [updateInfo, setUpdateInfo] = useState(null);
+  const [installChannel, setInstallChannel] = useState(null);
   const [staleBuild, setStaleBuild] = useState(null);
   const [showUpdateModal, setShowUpdateModal] = useState(false);
   const [isUpdating, setIsUpdating] = useState(false);
@@ -163,6 +164,7 @@ export default function Sidebar({ onClose }) {
     fetch("/api/version", { cache: "no-store" })
       .then(res => res.json())
       .then(data => {
+        if (data?.installChannel) setInstallChannel(data.installChannel);
         if (data.diskVersion && data.currentVersion && data.diskVersion !== data.currentVersion) {
           setStaleBuild(data);
         }
@@ -416,6 +418,7 @@ export default function Sidebar({ onClose }) {
             {/* Debug items (inside System section, before Settings) */}
             {debugItems.map((item) => {
               const show = item.href !== "/dashboard/translator" || enableTranslator;
+              const showPanelUpdateDot = item.href === "/dashboard/console-log" && installChannel === "fpk" && updateInfo?.hasUpdate;
               return show ? (
                 <Link
                   key={item.href}
@@ -430,6 +433,9 @@ export default function Sidebar({ onClose }) {
                     {item.icon}
                   </span>
                   <span className="text-sm font-medium">{item.label}</span>
+                  {showPanelUpdateDot && (
+                    <span className="ml-auto size-2 rounded-full bg-red-500" aria-hidden="true" />
+                  )}
                 </Link>
               ) : null;
             })}

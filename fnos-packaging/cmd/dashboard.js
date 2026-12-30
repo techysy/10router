@@ -1450,6 +1450,18 @@ async function handleRequest(req, res, urlObj, routeKey) {
       sendJson(res, 200, await buildStatus());
       return;
     }
+    if (req.method === "GET" && urlObj.pathname === "/api/plugin-version") {
+      const local = readLocalVersion();
+      const latest = releaseCache.info?.version || null;
+      sendJson(res, 200, {
+        panel: PANEL_VERSION,
+        port: PANEL_PORT,
+        local,
+        latest,
+        hasUpdate: lib.canUpdateVersion(local, latest),
+      });
+      return;
+    }
     if (req.method === "GET" && urlObj.pathname === "/api/update/check") {
       const settings = loadSettings();
       const effProxy = getEffectiveProxy(settings);
@@ -2173,6 +2185,12 @@ function renderUi() {
   .ap-lbl{font-size:11.5px;font-weight:600;color:var(--text);display:flex;align-items:center;justify-content:space-between}
   .ap-lbl .ap-ck{color:var(--accent);font-size:11px;display:none}
   .ap-card.on .ap-lbl .ap-ck{display:inline}
+  /* 内嵌模式 (?embed=1): 对齐 dsh，在 10Router 主应用 iframe 内紧凑展示 */
+  html[data-embed="1"] .head{display:none}
+  html[data-embed="1"] .wrap{padding:10px 12px 20px;max-width:100%}
+  html[data-embed="1"] .nav-wrap{margin-bottom:10px}
+  html[data-embed="1"] .panel{border-radius:12px;box-shadow:none}
+  html[data-embed="1"] .loglist{max-height:320px}
   @media (max-width:640px){
     .wrap{padding:14px 12px 36px}
     .head{padding-bottom:12px;gap:8px}
@@ -2205,6 +2223,11 @@ function renderUi() {
   }
   if (valid.indexOf(t) < 0) t = "light";
   document.documentElement.setAttribute("data-theme", t);
+  try {
+    if (new URLSearchParams(location.search).get("embed") === "1") {
+      document.documentElement.dataset.embed = "1";
+    }
+  } catch (e) {}
 })();
 </script>
 <div id="toasts"></div>
