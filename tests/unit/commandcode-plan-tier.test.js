@@ -5,17 +5,22 @@ import { getDefaultModel } from "../../open-sse/config/providerModels.js";
 import {
   PLAN_TIER_BADGES,
   PLAN_TIER_ORDER,
+  computePlanTierFreeToggle,
   computePlanTierToggle,
   detectMatchedPlanTier,
   getAvailablePlanTiers,
   getIncludedPlanTiers,
+  getPlanTierFreeStats,
   getPlanTierStats,
   getPlanTiersFrom,
+  isPlanTierFree,
+  isPlanTierFreeMatched,
   isPlanTierIncluded,
   normalizePlanTier,
   planTierBadge,
   planTierRank,
 } from "../../src/shared/utils/planTier.js";
+import { PROVIDER_PRICING, getPricingForModel } from "../../open-sse/providers/pricing.js";
 
 const read = (rel) => readFileSync(new URL(rel, import.meta.url), "utf8");
 const MODEL_ROW = read("../../src/app/(dashboard)/dashboard/providers/[id]/ModelRow.js");
@@ -260,11 +265,128 @@ describe("planTier inclusion helpers & toggle calculations", () => {
       "Only {tier} & below",
       "Disable {tier} & above",
       "Failed to update plan tier models",
+      "Free",
+      "Enable {mode}",
+      "Only {mode}",
+      "Disable {mode}",
     ]) {
       expect(typeof locales["zh-CN"][key]).toBe("string");
       expect(locales["zh-CN"][key].length).toBeGreaterThan(0);
       expect(typeof locales["zh-TW"][key]).toBe("string");
       expect(locales["zh-TW"][key].length).toBeGreaterThan(0);
     }
+  });
+});
+
+describe("planTier free filter & Command Code official pricing", () => {
+  it("exposes orthogonal Free filter stats and atomic enable/only/disable deltas", () => {
+    const freeIds = [
+      "recursive/flint-v1.1:free",
+      "reflection/beam-contributor:free",
+      "stealth/crux-alpha:free",
+      "stealth/glyph-cluster:free",
+    ];
+    const freeStats = getPlanTierFreeStats(commandcode.models, []);
+    expect(freeStats).toMatchObject({
+      key: "free",
+      labelKey: "Free",
+      icon: "redeem",
+      toneClass: "ui-tone-success",
+      total: 4,
+      enabled: 4,
+      disabled: 0,
+      ids: freeIds,
+    });
+    expect(isPlanTierFreeMatched(commandcode.models, [])).toBe(false);
+
+    // "only" keeps the 4 free deals enabled and disables the remaining 115 models.
+    const onlyFree = computePlanTierFreeToggle(commandcode.models, [], "only");
+    expect(onlyFree.enableIds).toEqual([]);
+    expect(onlyFree.disableIds).toHaveLength(115);
+    expect(isPlanTierFreeMatched(commandcode.models, onlyFree.disableIds)).toBe(true);
+    expect(detectMatchedPlanTier(commandcode.models, onlyFree.disableIds)).toBeNull();
+
+    // Already-matched "only" is a no-op.
+    expect(computePlanTierFreeToggle(commandcode.models, onlyFree.disableIds, "only")).toEqual({
+      enableIds: [],
+      disableIds: [],
+    });
+
+    // "disable" turns off all 4 free models without touching paid models.
+    const disableFree = computePlanTierFreeToggle(commandcode.models, [], "disable");
+    expect(disableFree.enableIds).toEqual([]);
+    expect(disableFree.disableIds).toEqual(freeIds);
+
+    // "enable" turns the 4 disabled free models back on without touching others.
+    const enableFree = computePlanTierFreeToggle(commandcode.models, disableFree.disableIds, "enable");
+    expect(enableFree.enableIds).toEqual(freeIds);
+    expect(enableFree.disableIds).toEqual([]);
+
+    // Active promoFreeUntil window counts as free; expired window does not.
+    const now = Date.parse("2026-12-30T12:00:00Z");
+    const promoModel = { id: "m-promo", planTier: "go", rateMultiplier: 1, promoFreeUntil: "2027-01-05T00:00:00Z" };
+    const expiredModel = { id: "m-exp", planTier: "go", rateMultiplier: 1, promoFreeUntil: "2026-12-01T00:00:00Z" };
+    expect(isPlanTierFree(promoModel, now)).toBe(true);
+    expect(isPlanTierFree(expiredModel, now)).toBe(false);
+
+    // Providers without planTier or without free models return null and leave rows untouched.
+    expect(getPlanTierFreeStats([{ id: "plain:free", rateMultiplier: 0 }], [])).toBeNull();
+    expect(getPlanTierFreeStats([{ id: "paid", planTier: "go" }], [])).toBeNull();
+    expect(computePlanTierFreeToggle(
+      [{ id: "f", planTier: "go", rateMultiplier: 0 }, { id: "p", planTier: "pro" }, { id: "untagged" }],
+      [],
+      "only",
+    )).toEqual({ enableIds: [], disableIds: ["p"] });
+    expect(computePlanTierFreeToggle(commandcode.models, [], "unknown")).toEqual({ enableIds: [], disableIds: [] });
+  });
+
+  it("wires the Free pill into PlanTierBar with existing theme tokens and propTypes", () => {
+    expect(PLAN_TIER_BAR).toContain("getPlanTierFreeStats");
+    expect(PLAN_TIER_BAR).toContain("isPlanTierFreeMatched");
+    expect(PLAN_TIER_BAR).toContain("computePlanTierFreeToggle");
+    expect(PLAN_TIER_BAR).toContain("rateMultiplier: PropTypes.number");
+    expect(PLAN_TIER_BAR).toContain("promoFreeUntil: PropTypes.string");
+    expect(PLAN_TIER_BAR).toContain('formatModeTemplate("Enable {mode}", freeLabel)');
+    expect(PLAN_TIER_BAR).toContain('formatModeTemplate("Only {mode}", freeLabel)');
+    expect(PLAN_TIER_BAR).toContain('formatModeTemplate("Disable {mode}", freeLabel)');
+  });
+
+  it("provides official Command Code PROVIDER_PRICING overrides for all 119 chat models", () => {
+    const table = PROVIDER_PRICING.commandcode;
+    expect(table).toBeTruthy();
+    expect(Object.keys(table)).toHaveLength(119);
+
+    for (const model of commandcode.models) {
+      const entry = table[model.id];
+      expect(entry, `missing PROVIDER_PRICING.commandcode["${model.id}"]`).toBeTruthy();
+      expect(typeof entry.input).toBe("number");
+      expect(typeof entry.output).toBe("number");
+      expect(getPricingForModel("commandcode", model.id)).toBe(entry);
+    }
+
+    // All 4 official free deals resolve to $0 across every token bucket.
+    for (const freeId of [
+      "recursive/flint-v1.1:free",
+      "reflection/beam-contributor:free",
+      "stealth/crux-alpha:free",
+      "stealth/glyph-cluster:free",
+    ]) {
+      expect(getPricingForModel("commandcode", freeId)).toEqual({
+        input: 0,
+        output: 0,
+        cached: 0,
+        reasoning: 0,
+        cache_creation: 0,
+      });
+    }
+
+    // Spot-check key overrides that previously fell through to generic patterns or wrong rates.
+    expect(getPricingForModel("commandcode", "claude-haiku-5-5")).toMatchObject({ input: 0.1, output: 0.5, cached: 0.01, cache_creation: 0.125 });
+    expect(getPricingForModel("commandcode", "deepseek/deepseek-v4.1-flash")).toMatchObject({ input: 0.15, output: 0.6, cached: 0.003 });
+    expect(getPricingForModel("commandcode", "deepseek/deepseek-v4.1-flash-ultrafast")).toMatchObject({ input: 1.2, output: 4.8, cached: 0.024 });
+    expect(getPricingForModel("commandcode", "Qwen/Qwen3.8-Max-Prime")).toMatchObject({ input: 4, output: 12, cached: 0.5, cache_creation: 5 });
+    expect(getPricingForModel("commandcode", "google/gemini-4-argon")).toMatchObject({ input: 4, output: 20, cached: 0.2 });
+    expect(getPricingForModel("commandcode", "gpt-5.3-codex")).toMatchObject({ input: 2, output: 8, cached: 0.5, cache_creation: 0 });
+    expect(getPricingForModel("commandcode", "MiniMaxAI/MiniMax-M3")).toMatchObject({ input: 0.3, output: 1.2, cached: 0.06 });
   });
 });

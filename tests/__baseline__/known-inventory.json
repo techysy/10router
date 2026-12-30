@@ -3247,7 +3247,7 @@
   "tests/unit/gemini-4-argon.test.js :: Gemini 4 Argon thinking clamp passes supported levels through untouched": "passed",
   "tests/unit/gemini-4-argon.test.js :: Gemini 4 pricing bills antigravity gemini-4-argon at the real Gemini 4 rate (undefined/undefined)": "passed",
   "tests/unit/gemini-4-argon.test.js :: Gemini 4 pricing bills antigravity gemini-4-argon-high at the real Gemini 4 rate (undefined/undefined)": "passed",
-  "tests/unit/gemini-4-argon.test.js :: Gemini 4 pricing bills commandcode google/gemini-4-carbon at the real Gemini 4 rate (undefined/undefined)": "passed",
+  "tests/unit/gemini-4-argon.test.js :: Gemini 4 pricing uses Command Code official override rate for google/gemini-4-carbon ($4/$20)": "passed",
   "tests/unit/gemini-4-argon.test.js :: Gemini 4 pricing bills google gemini-4-carbon at the real Gemini 4 rate (undefined/undefined)": "passed",
   "tests/unit/gemini-4-argon.test.js :: Gemini 4 pricing bills google gemini-4-carbon-high at the real Gemini 4 rate (undefined/undefined)": "passed",
   "tests/unit/gemini-4-argon.test.js :: Gemini 4 pricing bills vertex gemini-4-argon-medium at the real Gemini 4 rate (undefined/undefined)": "passed",

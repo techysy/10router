@@ -89,13 +89,17 @@ describe("Gemini 4 pricing", () => {
     ["antigravity", "gemini-4-argon"],
     ["google", "gemini-4-carbon"],
     ["google", "gemini-4-carbon-high"],
-    ["commandcode", "google/gemini-4-carbon"],
     ["vertex", "gemini-4-argon-medium"],
   ])("bills %s %s at the real Gemini 4 rate ($2/$10)", (provider, model) => {
     const p = getPricingForModel(provider, model);
     expect(p).not.toBeNull();
     expect(p.input).toBe(2.0);
     expect(p.output).toBe(10.0);
+  });
+
+  it("uses Command Code official override rate for google/gemini-4-carbon ($4/$20)", () => {
+    const p = getPricingForModel("commandcode", "google/gemini-4-carbon");
+    expect(p).toMatchObject({ input: 4.0, output: 20.0, cached: 0.2, reasoning: 20.0 });
   });
 
   it("leaves older gemini families untouched (no regression)", () => {

@@ -15,6 +15,8 @@
  * "pro" / "max"); the displayed label is the vendor's proper plan name.
  */
 
+import { isPromoFree } from "./promoFree.js";
+
 export const PLAN_TIER_ORDER = ["go", "goat", "pro", "max"];
 
 const PLAN_TIER_RANK = Object.fromEntries(PLAN_TIER_ORDER.map((tier, index) => [tier, index]));
@@ -157,6 +159,114 @@ export function computePlanTierToggle(models = [], disabledIds = [], targetTier,
       if (rank > targetRank && !isDisabled) disableSet.add(model.id);
     } else if (mode === "disable_from") {
       if (rank >= targetRank && !isDisabled) disableSet.add(model.id);
+    }
+  }
+
+  return {
+    enableIds: [...enableSet],
+    disableIds: [...disableSet],
+  };
+}
+
+/**
+ * True when a model is currently free (permanent 0x or inside an active
+ * `promoFreeUntil` window) — same rule as ModelRow's green `free` badge.
+ */
+export function isPlanTierFree(model, now = Date.now()) {
+  if (!model || typeof model !== "object") return false;
+  const rate = typeof model.rateMultiplier === "number" ? model.rateMultiplier : null;
+  if (rate === 0) return true;
+  return rate !== null && rate > 0 && isPromoFree(model, now);
+}
+
+/**
+ * Orthogonal free-filter stats for plan-tier providers (e.g. Command Code's
+ * 4 official free deals inside the Go tier). Returns null when the catalog
+ * has no valid `planTier` rows or no free rows so non-free tier bars stay
+ * unchanged.
+ */
+export function getPlanTierFreeStats(models = [], disabledIds = [], now = Date.now()) {
+  if (!Array.isArray(models) || models.length === 0) return null;
+  const tagged = models.filter((model) => model?.id && normalizePlanTier(model?.planTier) !== null);
+  if (tagged.length === 0) return null;
+
+  const disabledSet = disabledIds instanceof Set ? disabledIds : new Set(Array.isArray(disabledIds) ? disabledIds : []);
+  let total = 0;
+  let enabled = 0;
+  let disabled = 0;
+  const ids = [];
+
+  for (const model of tagged) {
+    if (!isPlanTierFree(model, now)) continue;
+    total += 1;
+    ids.push(model.id);
+    if (disabledSet.has(model.id)) disabled += 1;
+    else enabled += 1;
+  }
+
+  if (total === 0) return null;
+  return {
+    key: "free",
+    labelKey: "Free",
+    icon: "redeem",
+    toneClass: "ui-tone-success",
+    total,
+    enabled,
+    disabled,
+    ids,
+  };
+}
+
+/**
+ * True when tagged models match "all free models enabled, all other tagged
+ * models disabled".
+ */
+export function isPlanTierFreeMatched(models = [], disabledIds = [], now = Date.now()) {
+  const freeStats = getPlanTierFreeStats(models, disabledIds, now);
+  if (!freeStats) return false;
+  const disabledSet = disabledIds instanceof Set ? disabledIds : new Set(Array.isArray(disabledIds) ? disabledIds : []);
+  const tagged = models.filter((model) => model?.id && normalizePlanTier(model?.planTier) !== null);
+  return tagged.every((model) => {
+    const isFree = isPlanTierFree(model, now);
+    const isDisabled = disabledSet.has(model.id);
+    return isFree ? !isDisabled : isDisabled;
+  });
+}
+
+/**
+ * Compute atomic { enableIds, disableIds } delta for the orthogonal Free
+ * filter inside a plan-tier bar. Untagged models are never touched.
+ *
+ * Actions:
+ * - "enable":  enable disabled free models (leave others untouched)
+ * - "only":    enable free models and disable all other tagged models
+ * - "disable": disable enabled free models (leave others untouched)
+ */
+export function computePlanTierFreeToggle(models = [], disabledIds = [], action = "only", now = Date.now()) {
+  if (!Array.isArray(models) || models.length === 0) return { enableIds: [], disableIds: [] };
+  if (action !== "enable" && action !== "only" && action !== "disable") {
+    return { enableIds: [], disableIds: [] };
+  }
+
+  const freeStats = getPlanTierFreeStats(models, disabledIds, now);
+  if (!freeStats) return { enableIds: [], disableIds: [] };
+
+  const disabledSet = disabledIds instanceof Set ? disabledIds : new Set(Array.isArray(disabledIds) ? disabledIds : []);
+  const enableSet = new Set();
+  const disableSet = new Set();
+
+  for (const model of models) {
+    if (!model?.id || normalizePlanTier(model?.planTier) === null) continue;
+    const isFree = isPlanTierFree(model, now);
+    const isDisabled = disabledSet.has(model.id);
+
+    if (action === "enable") {
+      if (isFree && isDisabled) enableSet.add(model.id);
+    } else if (action === "only") {
+      if (isFree && isDisabled) enableSet.add(model.id);
+      if (!isFree && !isDisabled) disableSet.add(model.id);
+    } else if (action === "disable") {
+      if (isFree && !isDisabled) disableSet.add(model.id);
     }
   }
 

@@ -6,11 +6,14 @@ import { translate } from "@/i18n/runtime";
 import { cn } from "@/shared/utils/cn";
 import {
   PLAN_TIER_BADGES,
+  computePlanTierFreeToggle,
   computePlanTierToggle,
   detectMatchedPlanTier,
   getIncludedPlanTiers,
+  getPlanTierFreeStats,
   getPlanTierStats,
   getPlanTiersFrom,
+  isPlanTierFreeMatched,
   isPlanTierIncluded,
 } from "@/shared/utils/planTier";
 
@@ -25,32 +28,53 @@ function formatTierTemplate(templateKey, tierLabel) {
   return translate(templateKey).replace("{tier}", tierLabel);
 }
 
+function formatModeTemplate(templateKey, modeLabel) {
+  return translate(templateKey).replace("{mode}", modeLabel);
+}
+
 /**
  * Cumulative subscription plan-tier bulk enable/disable bar.
  *
  * Higher plans strictly include lower plans (`go < goat < pro < max`).
- * Renders nothing for providers whose models do not declare `planTier`.
+ * When tagged rows also include free/promo-free deals (`rateMultiplier: 0`
+ * or active `promoFreeUntil`), surfaces an orthogonal `Free` filter pill
+ * alongside the tier ladder. Renders nothing when no model declares `planTier`.
  */
 export default function PlanTierBar({ models, disabledModelIds, onApplyToggle, busy = false }) {
-  const [userSelectedTier, setUserSelectedTier] = useState(null);
+  const [userSelectedKey, setUserSelectedKey] = useState(null);
 
   const stats = useMemo(
     () => getPlanTierStats(models, disabledModelIds),
+    [models, disabledModelIds],
+  );
+  const freeStats = useMemo(
+    () => getPlanTierFreeStats(models, disabledModelIds),
     [models, disabledModelIds],
   );
   const matchedTier = useMemo(
     () => detectMatchedPlanTier(models, disabledModelIds),
     [models, disabledModelIds],
   );
+  const freeMatched = useMemo(
+    () => isPlanTierFreeMatched(models, disabledModelIds),
+    [models, disabledModelIds],
+  );
 
   if (stats.length === 0) return null;
 
   const availableTierSet = new Set(stats.map((entry) => entry.tier));
-  const selectedTier =
-    userSelectedTier && availableTierSet.has(userSelectedTier)
-      ? userSelectedTier
-      : matchedTier || stats[0].tier;
-  const selectedLabel = PLAN_TIER_BADGES[selectedTier]?.label || selectedTier;
+  const isFreeAvailable = Boolean(freeStats);
+  const selectedKey =
+    (userSelectedKey === "free" && isFreeAvailable) || (userSelectedKey && availableTierSet.has(userSelectedKey))
+      ? userSelectedKey
+      : freeMatched
+        ? "free"
+        : matchedTier || stats[0].tier;
+  const isFreeSelected = selectedKey === "free" && isFreeAvailable;
+
+  const selectedTier = isFreeSelected ? stats[0].tier : selectedKey;
+  const freeLabel = freeStats ? translate(freeStats.labelKey) : "";
+  const selectedLabel = isFreeSelected ? freeLabel : PLAN_TIER_BADGES[selectedTier]?.label || selectedTier;
 
   const includedTiers = getIncludedPlanTiers(selectedTier).filter((tier) => availableTierSet.has(tier));
   const upperTiers = getPlanTiersFrom(selectedTier).filter((tier) => availableTierSet.has(tier));
@@ -68,9 +92,15 @@ export default function PlanTierBar({ models, disabledModelIds, onApplyToggle, b
     { total: 0, enabled: 0 },
   );
 
-  const enableDelta = computePlanTierToggle(models, disabledModelIds, selectedTier, "enable_up_to");
-  const onlyDelta = computePlanTierToggle(models, disabledModelIds, selectedTier, "only_up_to");
-  const disableDelta = computePlanTierToggle(models, disabledModelIds, selectedTier, "disable_from");
+  const enableDelta = isFreeSelected
+    ? computePlanTierFreeToggle(models, disabledModelIds, "enable")
+    : computePlanTierToggle(models, disabledModelIds, selectedTier, "enable_up_to");
+  const onlyDelta = isFreeSelected
+    ? computePlanTierFreeToggle(models, disabledModelIds, "only")
+    : computePlanTierToggle(models, disabledModelIds, selectedTier, "only_up_to");
+  const disableDelta = isFreeSelected
+    ? computePlanTierFreeToggle(models, disabledModelIds, "disable")
+    : computePlanTierToggle(models, disabledModelIds, selectedTier, "disable_from");
 
   const enableCount = enableDelta.enableIds.length;
   const onlyEnableCount = onlyDelta.enableIds.length;
@@ -78,14 +108,30 @@ export default function PlanTierBar({ models, disabledModelIds, onApplyToggle, b
   const onlyHasChanges = onlyEnableCount > 0 || onlyDisableCount > 0;
   const disableCount = disableDelta.disableIds.length;
 
-  const isExactMatch = matchedTier === selectedTier;
-  const enableTitle = `${formatTierTemplate("Enable {tier} & below", selectedLabel)}: ${includedLabelText}${enableCount > 0 ? ` (+${enableCount})` : ""}`;
+  const isExactMatch = isFreeSelected ? freeMatched : matchedTier === selectedTier;
+  const enableLabelText = isFreeSelected
+    ? formatModeTemplate("Enable {mode}", freeLabel)
+    : formatTierTemplate("Enable {tier} & below", selectedLabel);
+  const onlyLabelText = isFreeSelected
+    ? formatModeTemplate("Only {mode}", freeLabel)
+    : formatTierTemplate("Only {tier} & below", selectedLabel);
+  const disableLabelText = isFreeSelected
+    ? formatModeTemplate("Disable {mode}", freeLabel)
+    : formatTierTemplate("Disable {tier} & above", selectedLabel);
+
+  const enableTitle = isFreeSelected
+    ? `${enableLabelText}${enableCount > 0 ? ` (+${enableCount})` : ""}`
+    : `${enableLabelText}: ${includedLabelText}${enableCount > 0 ? ` (+${enableCount})` : ""}`;
   const onlySummary = [
     onlyEnableCount > 0 ? `+${onlyEnableCount}` : "",
     onlyDisableCount > 0 ? `-${onlyDisableCount}` : "",
   ].filter(Boolean).join(" / ");
-  const onlyTitle = `${formatTierTemplate("Only {tier} & below", selectedLabel)}: ${includedLabelText}${onlySummary ? ` (${onlySummary})` : ""}`;
-  const disableTitle = `${formatTierTemplate("Disable {tier} & above", selectedLabel)}: ${upperLabelText}${disableCount > 0 ? ` (-${disableCount})` : ""}`;
+  const onlyTitle = isFreeSelected
+    ? `${onlyLabelText}${onlySummary ? ` (${onlySummary})` : ""}`
+    : `${onlyLabelText}: ${includedLabelText}${onlySummary ? ` (${onlySummary})` : ""}`;
+  const disableTitle = isFreeSelected
+    ? `${disableLabelText}${disableCount > 0 ? ` (-${disableCount})` : ""}`
+    : `${disableLabelText}: ${upperLabelText}${disableCount > 0 ? ` (-${disableCount})` : ""}`;
 
   return (
     <div className="w-full rounded-[var(--radius-pill)] border border-border bg-bg-alt/60 px-3 py-2.5 text-xs">
@@ -95,9 +141,40 @@ export default function PlanTierBar({ models, disabledModelIds, onApplyToggle, b
             <span className="material-symbols-outlined text-sm text-primary" aria-hidden="true">layers</span>
             {translate("Plan tier")}
           </span>
+          {freeStats && (
+            <>
+              <button
+                type="button"
+                aria-pressed={isFreeSelected}
+                disabled={busy}
+                title={`${freeLabel} (${freeStats.enabled}/${freeStats.total})`}
+                onClick={() => setUserSelectedKey("free")}
+                className={cn(
+                  "inline-flex cursor-pointer items-center gap-1.5 rounded-full border px-2.5 py-1 text-xs font-medium transition-colors disabled:cursor-not-allowed disabled:opacity-50",
+                  FOCUS_CLASSES,
+                  isFreeSelected
+                    ? cn(freeStats.toneClass, "ring-1 ring-primary/30")
+                    : "border-border bg-surface text-text-muted hover:border-primary/40 hover:text-text-main",
+                )}
+              >
+                {freeMatched && (
+                  <span
+                    className="size-1.5 shrink-0 rounded-full bg-success"
+                    aria-hidden="true"
+                  />
+                )}
+                <span className="material-symbols-outlined text-[13px]" aria-hidden="true">{freeStats.icon}</span>
+                <span>{freeLabel}</span>
+                <span className="font-mono text-[10px] opacity-80">
+                  {freeStats.enabled}/{freeStats.total}
+                </span>
+              </button>
+              <span className="mx-0.5 h-3.5 w-px bg-border" aria-hidden="true" />
+            </>
+          )}
           {stats.map((entry) => {
-            const isSelected = entry.tier === selectedTier;
-            const isIncluded = isPlanTierIncluded(entry.tier, selectedTier);
+            const isSelected = !isFreeSelected && entry.tier === selectedTier;
+            const isIncluded = !isFreeSelected && isPlanTierIncluded(entry.tier, selectedTier);
             const isMatched = entry.tier === matchedTier;
             const pillIncludedTiers = getIncludedPlanTiers(entry.tier).filter((t) => availableTierSet.has(t));
             const pillTitle = `${entry.label} · ${translate("Includes")}: ${formatTierLabelList(pillIncludedTiers)} (${entry.enabled}/${entry.total})`;
@@ -109,7 +186,7 @@ export default function PlanTierBar({ models, disabledModelIds, onApplyToggle, b
                 aria-pressed={isSelected}
                 disabled={busy}
                 title={pillTitle}
-                onClick={() => setUserSelectedTier(entry.tier)}
+                onClick={() => setUserSelectedKey(entry.tier)}
                 className={cn(
                   "inline-flex cursor-pointer items-center gap-1.5 rounded-full border px-2.5 py-1 text-xs font-medium transition-colors disabled:cursor-not-allowed disabled:opacity-50",
                   FOCUS_CLASSES,
@@ -136,11 +213,18 @@ export default function PlanTierBar({ models, disabledModelIds, onApplyToggle, b
         </div>
 
         <div className="flex flex-wrap items-center gap-2 text-[11px] text-text-muted">
-          <span className="inline-flex flex-wrap items-center gap-1">
-            <span>{translate("Includes")}:</span>
-            <span className="font-medium text-text-main">{includedLabelText}</span>
-            <span className="font-mono">({includedTotals.enabled}/{includedTotals.total})</span>
-          </span>
+          {isFreeSelected ? (
+            <span className="inline-flex flex-wrap items-center gap-1">
+              <span className="font-medium text-text-main">{freeLabel}</span>
+              <span className="font-mono">({freeStats.enabled}/{freeStats.total})</span>
+            </span>
+          ) : (
+            <span className="inline-flex flex-wrap items-center gap-1">
+              <span>{translate("Includes")}:</span>
+              <span className="font-medium text-text-main">{includedLabelText}</span>
+              <span className="font-mono">({includedTotals.enabled}/{includedTotals.total})</span>
+            </span>
+          )}
           {isExactMatch && (
             <span className="ui-tone-success inline-flex items-center gap-1 rounded-full border px-2 py-0.5 text-[10px] font-medium">
               <span className="material-symbols-outlined text-[12px]" aria-hidden="true">check</span>
@@ -162,7 +246,7 @@ export default function PlanTierBar({ models, disabledModelIds, onApplyToggle, b
           )}
         >
           <span className="material-symbols-outlined text-[14px]" aria-hidden="true">check_circle</span>
-          <span>{formatTierTemplate("Enable {tier} & below", selectedLabel)}</span>
+          <span>{enableLabelText}</span>
           {enableCount > 0 && <span className="font-mono text-[10px] text-text-muted">+{enableCount}</span>}
         </button>
 
@@ -177,7 +261,7 @@ export default function PlanTierBar({ models, disabledModelIds, onApplyToggle, b
           )}
         >
           <span className="material-symbols-outlined text-[14px]" aria-hidden="true">filter_alt</span>
-          <span>{formatTierTemplate("Only {tier} & below", selectedLabel)}</span>
+          <span>{onlyLabelText}</span>
           {onlySummary && <span className="font-mono text-[10px] opacity-80">{onlySummary}</span>}
         </button>
 
@@ -192,7 +276,7 @@ export default function PlanTierBar({ models, disabledModelIds, onApplyToggle, b
           )}
         >
           <span className="material-symbols-outlined text-[14px]" aria-hidden="true">block</span>
-          <span>{formatTierTemplate("Disable {tier} & above", selectedLabel)}</span>
+          <span>{disableLabelText}</span>
           {disableCount > 0 && <span className="font-mono text-[10px] opacity-80">-{disableCount}</span>}
         </button>
       </div>
@@ -205,6 +289,8 @@ PlanTierBar.propTypes = {
     PropTypes.shape({
       id: PropTypes.string.isRequired,
       planTier: PropTypes.string,
+      rateMultiplier: PropTypes.number,
+      promoFreeUntil: PropTypes.string,
     }),
   ).isRequired,
   disabledModelIds: PropTypes.arrayOf(PropTypes.string).isRequired,
