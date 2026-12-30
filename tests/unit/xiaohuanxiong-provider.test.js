@@ -22,6 +22,9 @@ import REGISTRY from "../../open-sse/providers/registry/index.js";
 import { PROVIDERS, PROVIDER_OAUTH } from "../../open-sse/providers/index.js";
 import handler from "../../src/lib/oauth/providers/xiaohuanxiong.js";
 import { getXiaohuanxiongUsage } from "../../open-sse/services/usage/xiaohuanxiong.js";
+import { extractAccountQuotaSignals } from "../../src/lib/optimizer/accountQuotaSignals.js";
+import { parseQuotaData } from "../../src/app/(dashboard)/dashboard/usage/components/ProviderLimits/utils.js";
+import { detailRows } from "../../src/shared/utils/quotaRows.js";
 
 const CHAT_URL = "https://xiaohuanxiong.com/api/web/llm/v2/chat/completions";
 
@@ -209,9 +212,27 @@ describe("xiaohuanxiong usage (points)", () => {
 
     expect(r.plan).toBe("商汤小浣熊");
     expect(r.quotas["可用积分"].remaining).toBe(6289);
+    expect(r.quotas["可用积分"]).toMatchObject({
+      isCreditBalance: true,
+      summarizesDetail: true,
+    });
     expect(r.quotas["日常积分"].total).toBe(289);
     expect(r.quotas["奖励积分"].total).toBe(6000);
     expect(r.quotas["月度积分"]).toBeUndefined(); // zero buckets are skipped
+
+    // 可用积分已是日常 + 奖励的总额，账号余额不能再加一遍构成明细。
+    const signals = extractAccountQuotaSignals(r);
+    expect(signals.creditBalance).toBe(6289);
+
+    const rows = parseQuotaData("xiaohuanxiong", r);
+    const balance = rows.find((row) => row.name === "可用积分");
+    expect(balance).toMatchObject({ isCreditBalance: true, summarizesDetail: true });
+    expect(detailRows(rows).map((row) => row.name)).not.toContain("可用积分");
+    expect(
+      detailRows(rows)
+        .filter((row) => row.detailOnly && Number.isFinite(row.remaining))
+        .reduce((sum, row) => sum + row.remaining, 0),
+    ).toBe(6289);
 
     const tasks = r.quotas["积分任务"];
     expect(tasks.used).toBe(2);

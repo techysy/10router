@@ -29,6 +29,7 @@ import ModelModeBar from "./ModelModeBar";
 import PassthroughModelsSection from "./PassthroughModelsSection";
 import CompatibleModelsSection from "./CompatibleModelsSection";
 import ConnectionRow from "./ConnectionRow";
+import useConnectionCredits from "../components/useConnectionCredits";
 import DumateQrModal from "../components/DumateQrModal";
 import OrcaTermOAuthModal from "@/shared/components/OrcaTermOAuthModal";
 import LingxiCaptureModal from "../components/LingxiCaptureModal";
@@ -98,6 +99,7 @@ export default function ProviderDetailPage() {
   const { getCaps, getBaseCaps, overrides, refresh } = useModelCaps();
   const notify = useNotificationStore();
   const [connections, setConnections] = useState([]);
+  const credits = useConnectionCredits(providerId, connections);
   const [loading, setLoading] = useState(true);
   const [providerNode, setProviderNode] = useState(null);
   const [proxyPools, setProxyPools] = useState([]);
@@ -1850,6 +1852,7 @@ export default function ProviderDetailPage() {
             <div className="flex-1 min-w-0">
               <ConnectionRow
                 connection={conn}
+                remainingCredits={credits[conn.id]}
                 proxyPools={proxyPools}
                 isOAuth={isOAuth}
                 isFirst={index === 0}
