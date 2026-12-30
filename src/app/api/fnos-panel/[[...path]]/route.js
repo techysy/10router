@@ -4,6 +4,7 @@ export const dynamic = "force-dynamic";
 
 const PROXY_PREFIX = "/api/fnos-panel";
 const DEFAULT_PANEL_PORT = 20125;
+const SAFE_HOSTNAME_RE = /^(?:\[[0-9a-fA-F:]+\]|[a-zA-Z0-9](?:[a-zA-Z0-9.-]*[a-zA-Z0-9])?)$/;
 
 const HOP_BY_HOP_HEADERS = new Set([
   "connection",
@@ -60,6 +61,34 @@ export function rewritePanelHtml(html, prefix = PROXY_PREFIX) {
   return out;
 }
 
+function parseRequestHostname(request) {
+  let host = String(request?.headers?.get("host") || "").trim();
+  if (!host && request?.url) {
+    try {
+      host = new URL(request.url).host;
+    } catch {
+      return "";
+    }
+  }
+  if (!host) return "";
+  try {
+    const { hostname } = new URL(`http://${host}`);
+    if (!hostname || hostname.includes("..") || !SAFE_HOSTNAME_RE.test(hostname)) return "";
+    return hostname;
+  } catch {
+    return "";
+  }
+}
+
+export function buildPanelFrameAncestors(request) {
+  const sources = ["'self'"];
+  const hostname = parseRequestHostname(request);
+  if (hostname) {
+    sources.push(`http://${hostname}:*`, `https://${hostname}:*`);
+  }
+  return `frame-ancestors ${sources.join(" ")}`;
+}
+
 function buildUpstreamHeaders(request, target) {
   const headers = new Headers(request.headers);
   for (const key of Array.from(headers.keys())) {
@@ -108,8 +137,12 @@ async function handleProxy(request, context) {
       if (HOP_BY_HOP_HEADERS.has(key.toLowerCase())) headers.delete(key);
     }
     headers.set("cache-control", "no-store");
-    headers.set("x-frame-options", "SAMEORIGIN");
-    headers.set("content-security-policy", "frame-ancestors 'self'");
+    // fnOS desktop often embeds 10Router (:20127) inside an iframe hosted on
+    // the same NAS host with a different port (:5666/:5667). X-Frame-Options:
+    // SAMEORIGIN and frame-ancestors 'self' block the whole ancestor chain, so
+    // remove X-Frame-Options and allow only same-host HTTP/HTTPS origins.
+    headers.delete("x-frame-options");
+    headers.set("content-security-policy", buildPanelFrameAncestors(request));
 
     const contentType = (upstream.headers.get("content-type") || "").toLowerCase();
     if (contentType.includes("text/html")) {

@@ -23,6 +23,7 @@ const {
   isFnosPanelEnabled,
   resolvePanelPort,
   resolvePanelTarget,
+  buildPanelFrameAncestors,
   rewritePanelHtml,
   GET,
 } = await import("../../src/app/api/fnos-panel/[[...path]]/route.js");
@@ -83,7 +84,35 @@ describe("fnOS 管理面板内嵌与同源鉴权反代", () => {
     expect(out).toContain("jpost('/api/fnos-panel/api/update/run')");
   });
 
-  it("反代透传剥离 cookie/authorization/伪造 token，注入服务端 PANEL_TOKEN 并设置 SAMEORIGIN", async () => {
+  it("buildPanelFrameAncestors 允许同主机跨端口（fnOS 桌面 iframe）并拒绝非法 Host 注入", () => {
+    expect(buildPanelFrameAncestors(new Request("http://192.168.31.101:20127/api/fnos-panel"))).toBe(
+      "frame-ancestors 'self' http://192.168.31.101:* https://192.168.31.101:*",
+    );
+    expect(
+      buildPanelFrameAncestors(
+        new Request("http://127.0.0.1:20127/api/fnos-panel", { headers: { host: "nas.local:20127" } }),
+      ),
+    ).toBe("frame-ancestors 'self' http://nas.local:* https://nas.local:*");
+    expect(
+      buildPanelFrameAncestors(
+        new Request("http://127.0.0.1:20127/api/fnos-panel", { headers: { host: "[::1]:20127" } }),
+      ),
+    ).toBe("frame-ancestors 'self' http://[::1]:* https://[::1]:*");
+    expect(
+      buildPanelFrameAncestors({
+        url: "not-a-url",
+        headers: new Headers({ host: "evil.com;script-src *" }),
+      }),
+    ).toBe("frame-ancestors 'self'");
+    expect(
+      buildPanelFrameAncestors({
+        url: "http://bad..host:20127/api/fnos-panel",
+        headers: new Headers(),
+      }),
+    ).toBe("frame-ancestors 'self'");
+  });
+
+  it("反代透传剥离 cookie/authorization/伪造 token，注入服务端 PANEL_TOKEN 并设置同主机 frame-ancestors", async () => {
     process.env.INSTALL_CHANNEL = "fpk";
     process.env.PANEL_PORT = "20125";
     process.env.PANEL_TOKEN = "srv-secret";
@@ -113,8 +142,10 @@ describe("fnOS 管理面板内嵌与同源鉴权反代", () => {
     expect(seenHeaders.get("cookie")).toBeNull();
     expect(seenHeaders.get("authorization")).toBeNull();
     expect(seenHeaders.get("x-panel-token")).toBe("srv-secret");
-    expect(res.headers.get("x-frame-options")).toBe("SAMEORIGIN");
-    expect(res.headers.get("content-security-policy")).toBe("frame-ancestors 'self'");
+    expect(res.headers.get("x-frame-options")).toBeNull();
+    expect(res.headers.get("content-security-policy")).toBe(
+      "frame-ancestors 'self' http://nas.local:* https://nas.local:*",
+    );
     expect(res.body).toContain('src="/api/fnos-panel/logo.png"');
   });
 
