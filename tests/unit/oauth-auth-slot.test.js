@@ -77,6 +77,7 @@ describe("oauthAuthSlot helpers", () => {
       "muse",
       "lobsterai",
       "phanthycode",
+      "autoclaw",
       "autoclaw-cn",
       "",
       null,
@@ -120,13 +121,12 @@ describe("OAuthModal QR & account-slot wiring", () => {
 describe("AutoclawOAuthModal account-slot wiring", () => {
   const autoclawModal = read("src/app/(dashboard)/dashboard/providers/components/AutoclawOAuthModal.js");
 
-  it("includes autoclaw (intl) in account-slot allowlist and wires openAuthSlot in modal", () => {
-    expect(supportsAuthSlot("autoclaw", "https://chat.z.ai/oauth")).toBe(true);
+  it("excludes both autoclaw and autoclaw-cn from account slots (callback URL cannot be copied from slot window)", () => {
+    expect(supportsAuthSlot("autoclaw", "https://chat.z.ai/oauth")).toBe(false);
     expect(supportsAuthSlot("autoclaw-cn", "https://chatglm.cn/login")).toBe(false);
-    expect(autoclawModal).toContain('from "@/shared/utils/oauthAuthSlot"');
-    expect(autoclawModal).toContain('supportsAuthSlot("autoclaw", flow.authUrl)');
-    expect(autoclawModal).toContain("window.sessionPool.openAuthSlot(flow.authUrl, n)");
-    expect(autoclawModal).toContain('translate("Open with account slot:")');
+    expect(autoclawModal).not.toContain("openAuthSlot");
+    expect(autoclawModal).not.toContain("oauthAuthSlot");
+    expect(autoclawModal).not.toContain("Open with account slot:");
   });
 });
 

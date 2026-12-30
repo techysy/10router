@@ -25,8 +25,10 @@ export const DIRECT_GOOGLE_OAUTH_PROVIDERS = new Set([
 
 // Third-party web OAuth/device portals that offer Google SSO login, where
 // persistent `persist:auth-slot-<n>` partitions help switch Google accounts.
+// Note: `autoclaw` (intl) is intentionally excluded because it uses manual
+// paste-callback to localhost:18432 (and Google SSO was retired upstream), so
+// an Electron slot window without an address bar cannot return the callback URL.
 export const GOOGLE_SSO_AUTH_SLOT_PROVIDERS = new Set([
-  "autoclaw",
   "claude",
   "codex",
   "xai",
