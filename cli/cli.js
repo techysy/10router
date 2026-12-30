@@ -527,7 +527,11 @@ function autoUpdateCheckDisabled() {
 // Check if new version available, return latest version or null
 function checkForUpdate() {
   return new Promise((resolve) => {
-    if (skipUpdate || isOfflineMode() || autoUpdateCheckDisabled()) {
+    if (isOfflineMode()) {
+      resolve(null);
+      return;
+    }
+    if (skipUpdate || autoUpdateCheckDisabled()) {
       resolve(null);
       return;
     }

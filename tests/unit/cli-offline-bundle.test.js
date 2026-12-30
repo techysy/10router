@@ -126,7 +126,7 @@ describe("offline mode detection & runtime hooks", () => {
     expect(sqliteCallIdx).toBeGreaterThan(helpExitIdx);
     expect(sqliteCallIdx).toBeGreaterThan(versionExitIdx);
     expect(trayCallIdx).toBeGreaterThan(sqliteCallIdx);
-    expect(src).toMatch(/if\s*\(skipUpdate\s*\|\|\s*isOfflineMode\(\)\s*\|\|\s*autoUpdateCheckDisabled\(\)\)/);
+    expect(src).toMatch(/if\s*\(isOfflineMode\(\)\)\s*\{\s*resolve\(null\);/);
   });
 });
 
