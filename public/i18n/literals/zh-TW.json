@@ -1557,5 +1557,21 @@
   "Rerank": "重排",
   "Default thinking level for requests that do not set one. To force a level, copy the model name with its (level) suffix.": "作為未指定思考檔位的請求的預設值。要強制指定檔位，請複製帶 (檔位) 後綴的模型名稱。",
   "Run": "執行",
-  "Recheck": "重新檢查"
+  "Recheck": "重新檢查",
+  "Fill First (Use in order)": "優先填滿（按順序使用）",
+  "Combo Sticky Window": "組合粘性視窗",
+  "Minutes a combo keeps answering with the same model before rotating (idle time between requests)": "輪轉前組合持續使用同一模型的分鐘數（請求間的閒置時間）",
+  "Combo Sticky Limit": "組合粘性限制",
+  "Max consecutive calls per combo model (0 = no cap, window only)": "每個組合模型的最大連續調用次數（0 = 不限次數，僅按時間視窗）",
+  "Optional SSO via Okta, Entra ID, Keycloak, or OIDC": "可選透過 Okta、Entra ID、Keycloak 或 OIDC 的 SSO",
+  "SAML 2.0 SSO active": "SAML 2.0 SSO 已啟用",
+  "OIDC SSO active": "OIDC SSO 已啟用",
+  "Password + SAML 2.0 active": "密碼 + SAML 2.0 已啟用",
+  "Password + OIDC active": "密碼 + OIDC 已啟用",
+  "SSO Protocol": "SSO 協定",
+  "Show costs in local currency (¥/NT$/₩/₫); off → $": "按本地貨幣顯示成本（¥/NT$/₩/₫）；關閉則顯示 $",
+  "Large numbers as 亿/万 (zh) or M/B (en); off → full numbers": "大數值顯示為 億/萬（中文）或 M/B（英文）；關閉則顯示完整數字",
+  "Record request details for inspection in the logs view": "記錄請求詳情以在日誌檢視中查看",
+  "Remote Mode": "遠端模式",
+  "Local Mode - All data stored on your machine": "本地模式 - 所有資料皆儲存於您的電腦"
 }
