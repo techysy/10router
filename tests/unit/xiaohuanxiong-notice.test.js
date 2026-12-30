@@ -39,4 +39,16 @@ describe("Xiaohuanxiong risk announcement notice", () => {
       expect(dict[noticeKey], `${locale} dictionary entry`).toBeTruthy();
     }
   });
+
+  it("collapses long notice.notices entries by default with a more/collapse toggle on the provider page", () => {
+    const pageSrc = readFileSync(
+      resolve(rootDir, "src/app/(dashboard)/dashboard/providers/[id]/page.js"),
+      "utf8",
+    );
+    expect(pageSrc).toContain("expandedNotices");
+    expect(pageSrc).toContain('isLong && !isExpanded ? "line-clamp-1" : ""');
+    expect(pageSrc).toContain('aria-expanded={isExpanded}');
+    expect(pageSrc).toContain('translate("Collapse")');
+    expect(pageSrc).toContain('translate("more")');
+  });
 });

@@ -294,6 +294,7 @@ export default function ProviderDetailPage() {
   // Generic encrypted OAuth credentials transfer (all OAuth providers, P2
   // sibling of the codebuddy-cn wb-format routes which stay API-compatible).
   const [showOAuthTransfer, setShowOAuthTransfer] = useState(false);
+  const [expandedNotices, setExpandedNotices] = useState({});
   const [oauthTransferMode, setOauthTransferMode] = useState("export");
   // The export route re-authenticates the dashboard password on every request
   // (defense in depth: the JWT cookie alone must not dump tokens). The
@@ -2405,15 +2406,40 @@ export default function ProviderDetailPage() {
         </div>
       )}
 
-      {providerInfo.notice?.notices?.map((notice) => (
-        <div
-          key={notice}
-          className="flex flex-col gap-2 rounded-lg border border-blue-500/30 bg-blue-500/10 px-3 py-2 sm:flex-row sm:items-center"
-        >
-          <span className="material-symbols-outlined text-[16px] text-blue-500 shrink-0">info</span>
-          <p className="min-w-0 flex-1 text-xs leading-relaxed text-blue-600 dark:text-blue-400">{notice}</p>
-        </div>
-      ))}
+      {providerInfo.notice?.notices?.map((notice, idx) => {
+        const isLong = typeof notice === "string" && notice.length > 80;
+        const isExpanded = expandedNotices[idx] === true;
+        return (
+          <div
+            key={notice}
+            className="flex items-start gap-2 rounded-lg border border-blue-500/30 bg-blue-500/10 px-3 py-2"
+          >
+            <span className="material-symbols-outlined text-[16px] text-blue-500 shrink-0 mt-0.5">info</span>
+            <p
+              className={`min-w-0 flex-1 text-xs leading-relaxed text-blue-600 dark:text-blue-400 ${
+                isLong && !isExpanded ? "line-clamp-1" : ""
+              }`}
+            >
+              {notice}
+            </p>
+            {isLong && (
+              <button
+                type="button"
+                aria-expanded={isExpanded}
+                onClick={() =>
+                  setExpandedNotices((prev) => ({ ...prev, [idx]: !isExpanded }))
+                }
+                className="shrink-0 mt-0.5 inline-flex items-center gap-0.5 text-xs font-medium text-blue-600 dark:text-blue-400 hover:underline whitespace-nowrap cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500/40 rounded capitalize"
+              >
+                <span>{isExpanded ? translate("Collapse") : translate("more")}</span>
+                <span aria-hidden="true" className="material-symbols-outlined text-[14px]">
+                  {isExpanded ? "expand_less" : "expand_more"}
+                </span>
+              </button>
+            )}
+          </div>
+        );
+      })}
       {providerInfo.notice?.text && !providerInfo.deprecated && (
         <div className="flex flex-col gap-2 rounded-lg border border-blue-500/30 bg-blue-500/10 px-3 py-2 sm:flex-row sm:items-center">
           <span className="material-symbols-outlined text-[16px] text-blue-500 shrink-0">info</span>
