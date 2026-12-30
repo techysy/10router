@@ -30,6 +30,13 @@ const os = require('os');
 const path = require('path');
 const { createPasswordStore } = require('./passwordStore');
 const releaseUpdater = require('./releaseUpdater');
+const {
+    buildSessionPopupPolicy,
+    isAllowedSessionPopupOpen,
+    isAllowedSessionPopupNavigation,
+    buildSessionPopupWindowOptions,
+    redactUrlForLog,
+} = require('./sessionPopupPolicy');
 const updateRequest = require('./updateRequest');
 const updateScheduler = require('./updateScheduler');
 
@@ -818,6 +825,69 @@ async function harvestCookieSiteSession(ses, siteId, slot) {
     }
 }
 
+// 会话槽 / 授权窗安全弹窗守卫:
+//  - 允许同分区内的二次登录/授权/手动验证可见子窗(含 about:blank 预开窗),
+//    严禁任何自动点击/识别/绕过验证逻辑;
+//  - 每个子窗通过 did-create-window 递归挂上同一套 setWindowOpenHandler、
+//    will-navigate/will-redirect 守卫、密码捕获与右键菜单,防止嵌套弹窗逃逸;
+//  - 限制并发子窗上限,并在父窗关闭时一并销毁全部关联子窗。
+function attachSessionPopupGuard(rootWin, { ses, initialUrl = '', siteId = '', tag = 'session-popup' } = {}) {
+    const policy = buildSessionPopupPolicy({ initialUrl, siteId });
+    const childWindows = new Set();
+
+    const pruneClosedChildren = () => {
+        for (const child of childWindows) {
+            if (!child || child.isDestroyed()) childWindows.delete(child);
+        }
+        return childWindows.size;
+    };
+
+    const guardNavigation = (targetContents) => {
+        const handleNav = (e, navUrl) => {
+            if (isAllowedSessionPopupNavigation(navUrl, policy)) return;
+            e.preventDefault();
+            log(`${tag}: blocked navigation ${redactUrlForLog(navUrl)}`);
+        };
+        targetContents.on('will-navigate', handleNav);
+        targetContents.on('will-redirect', handleNav);
+    };
+
+    const attachToWindow = (targetWin, isRoot) => {
+        const wc = targetWin.webContents;
+        if (!isRoot) {
+            attachContainerCapture(wc);
+            attachContextMenu(targetWin);
+            childWindows.add(targetWin);
+            targetWin.on('closed', () => childWindows.delete(targetWin));
+        }
+        guardNavigation(wc);
+        wc.setWindowOpenHandler(({ url: subUrl }) => {
+            const count = pruneClosedChildren();
+            if (!isAllowedSessionPopupOpen(subUrl, policy, count)) {
+                log(`${tag}: denied popup ${redactUrlForLog(subUrl)} (active=${count}/${policy.maxPopups})`);
+                return { action: 'deny' };
+            }
+            return {
+                action: 'allow',
+                overrideBrowserWindowOptions: buildSessionPopupWindowOptions(ses, CONTAINER_PRELOAD),
+            };
+        });
+        wc.on('did-create-window', (child) => {
+            attachToWindow(child, false);
+        });
+    };
+
+    rootWin.on('closed', () => {
+        for (const child of [...childWindows]) {
+            try { if (child && !child.isDestroyed()) child.destroy(); } catch { /* 已销毁 */ }
+        }
+        childWindows.clear();
+    });
+
+    attachToWindow(rootWin, true);
+    return policy;
+}
+
 // 打开站点登录窗(会话池入口):persistKey → 持久分区复用登录态;slot 计标题。
 // 与 attachWindowOpenRouting 的一次性授权窗区分:那是仪表盘 window.open 的跨域兜底,
 // 本窗由「会话池 / 登录」显式打开,可重复使用。
@@ -841,12 +911,7 @@ function openSiteLoginWindow(site, slot) {
     });
     attachContainerCapture(authWin.webContents);
     attachContextMenu(authWin);
-    authWin.webContents.setWindowOpenHandler(({ url: subUrl }) => {
-        if (/^https:\/\//i.test(subUrl)) {
-            return { action: 'allow', overrideBrowserWindowOptions: { webPreferences: { session: ses, preload: CONTAINER_PRELOAD, contextIsolation: true, nodeIntegration: false, sandbox: true } } };
-        }
-        return { action: 'deny' };
-    });
+    attachSessionPopupGuard(authWin, { ses, initialUrl: site.loginUrl, siteId: site.id, tag: 'session-pool' });
     authWin.on('closed', () => {
         // 注册站点:收割上报(落连接行,面板可见)。通用网址:不 harvest——
         // 持久分区自存 Cookie,同槽再开直接复用登录态。
@@ -879,44 +944,27 @@ function attachWindowOpenRouting(openerContents, fixedSession) {
             const n = Math.min(Math.max(Number(slotM[1]) || 1, 1), SESSION_POOL_SLOTS);
             const slotSes = session.fromPartition(`persist:auth-slot-${n}`);
             openerContents.once('did-create-window', (child) => {
-                attachWindowOpenRouting(child.webContents, slotSes);
                 attachContainerCapture(child.webContents);
                 attachContextMenu(child);
+                attachSessionPopupGuard(child, { ses: slotSes, initialUrl: url, tag: 'auth-slot-popup' });
             });
             return {
                 action: 'allow',
-                overrideBrowserWindowOptions: {
-                    autoHideMenuBar: true,
+                overrideBrowserWindowOptions: buildSessionPopupWindowOptions(slotSes, CONTAINER_PRELOAD, {
                     title: tr('win.authSlotTitle', { n }),
-                    webPreferences: {
-                        session: slotSes,
-                        preload: CONTAINER_PRELOAD,
-                        contextIsolation: true,
-                        nodeIntegration: false,
-                        sandbox: true,
-                    },
-                },
+                }),
             };
         }
         if (fixedSession) {
-            // 无痕授权流程内站点自弹的子窗:复用同一分区;不清存储(随顶层授权窗关闭统一清)
+            // 授权流程内站点自弹的子窗:复用同一分区;不清存储(随顶层授权窗关闭统一清)
             openerContents.once('did-create-window', (child) => {
-                attachWindowOpenRouting(child.webContents, fixedSession);
                 attachContainerCapture(child.webContents);
                 attachContextMenu(child);
+                attachSessionPopupGuard(child, { ses: fixedSession, initialUrl: url, tag: 'auth-child-popup' });
             });
             return {
                 action: 'allow',
-                overrideBrowserWindowOptions: {
-                    autoHideMenuBar: true,
-                    webPreferences: {
-                        session: fixedSession,
-                        preload: CONTAINER_PRELOAD,
-                        contextIsolation: true,
-                        nodeIntegration: false,
-                        sandbox: true,
-                    },
-                },
+                overrideBrowserWindowOptions: buildSessionPopupWindowOptions(fixedSession, CONTAINER_PRELOAD),
             };
         }
         let openerUrl = '';
@@ -925,14 +973,16 @@ function attachWindowOpenRouting(openerContents, fixedSession) {
             ? undefined
             : session.fromPartition('auth-' + crypto.randomUUID());
         openerContents.once('did-create-window', (child) => {
-            attachWindowOpenRouting(child.webContents, childSession);
             attachContainerCapture(child.webContents);
             attachContextMenu(child);
             if (childSession) {
+                attachSessionPopupGuard(child, { ses: childSession, initialUrl: url, tag: 'auth-ephemeral' });
                 // 顶层无痕授权窗关闭 = 本次登录流程结束:清掉该分区的全部存储
                 child.on('closed', () => {
                     try { childSession.clearStorageData().catch(() => { }); } catch { }
                 });
+            } else {
+                attachWindowOpenRouting(child.webContents, undefined);
             }
         });
         return {
@@ -1880,12 +1930,7 @@ function openAuthSlotWindow(url, slot) {
     });
     attachContainerCapture(authWin.webContents);
     attachContextMenu(authWin);
-    authWin.webContents.setWindowOpenHandler(({ url: subUrl }) => {
-        if (/^https?:\/\//i.test(subUrl)) {
-            return { action: 'allow', overrideBrowserWindowOptions: { webPreferences: { session: ses, preload: CONTAINER_PRELOAD, contextIsolation: true, nodeIntegration: false, sandbox: true } } };
-        }
-        return { action: 'deny' };
-    });
+    attachSessionPopupGuard(authWin, { ses, initialUrl: url, tag: 'auth-slot' });
     authWin.loadURL(url).catch(() => { /* 站点自行重定向 */ });
     return authWin;
 }

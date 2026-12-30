@@ -35,6 +35,7 @@
       "about-window.html",
       "passwordStore.js",
       "releaseUpdater.js",
+      "sessionPopupPolicy.js",
       "updateRequest.js",
       "updateScheduler.js",
       "package.json",
