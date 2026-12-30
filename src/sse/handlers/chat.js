@@ -26,7 +26,14 @@ import { handleComboChat, handleFusionChat, detectRequiredCapabilities, getProvi
 import { routeComboRequest } from "./comboRouter.js";
 // 组合递归保护参数与全局禁用模型读取：与上游 dispatchComboChat 同一套常量/读法。
 import { MAX_COMBO_DEPTH, loadGlobalDisabledSafe, loadNestedComboContext } from "../services/comboDispatch.js";
-import { maybeCompactChatBody, estimateRequestTokens, detectChatFormat } from "../services/autoCompact.js";
+import {
+  maybeCompactChatBody,
+  estimateRequestTokens,
+  detectChatFormat,
+  resolveModelWindow,
+  resolvePromptTokenHardLimit,
+  DEFAULT_PROMPT_TOKEN_HARD_LIMIT,
+} from "../services/autoCompact.js";
 import { optimizeCandidates, prepareCapabilityFallbacks, readAccountLocks } from "../services/optimizerRuntime.js";
 // 速率余量运行时：尝试前做本地准入，并发名额在调用结束后释放。
 import * as rateHeadroom from "../services/rateHeadroom.js";
@@ -276,37 +283,6 @@ async function handleChatRequest(request, clientRawRequestInput = null) {
   // so it can never recurse into this layer.
   // 优化器的小样本探针和内部分析不触发上下文压缩，避免额外模型调用和摘要副作用。
   if (!optimizerInternal) {
-    // ── Hard upper bound on single-request prompt tokens. Configurable via
-    // settings.promptTokenHardLimit (default 200000); disable by setting 0.
-    // Catches the class of requests so large that even auto-compaction would
-    // not meaningfully bring them down, or whose model provider has a
-    // context window below the actual size. Fail-closed: we rather reject
-    // than silently forward a request we know will hard-fail upstream or
-    // burn 200k+ tokens of zero cache cost. (P0-2 per docs/AI成本治理/)
-    const hardLimit = Number(settings?.promptTokenHardLimit) || 0;
-    if (hardLimit > 0) {
-      try {
-        const fmt = detectChatFormat(clientRawRequest?.endpoint, body);
-        if (fmt === "openai" || fmt === "claude") {
-          const est = estimateRequestTokens(body, fmt);
-          if (est > hardLimit) {
-            log.warn("TOKEN-LIMIT", `rejected ${modelStr}: est ${est} > hardLimit ${hardLimit}`);
-            return new Response(JSON.stringify({
-              error: {
-                type: "context_length_exceeded",
-                message: `Estimated prompt tokens (${est}) exceeds configured hard limit (${hardLimit}).`,
-                estimatedTokens: est,
-                hardLimit,
-              },
-            }), { status: 400, headers: { "content-type": "application/json" } });
-          }
-        }
-      } catch (e) {
-        // 估算失败时 fail-open（和 autoCompact 保持一致），不能因为启发式工具挂了就拦真请求。
-        log.warn("TOKEN-LIMIT", `est failed, skip hard limit: ${e?.message || e}`);
-      }
-    }
-
     try {
       await maybeCompactChatBody({
         request,
@@ -317,6 +293,55 @@ async function handleChatRequest(request, clientRawRequestInput = null) {
       });
     } catch (e) {
       log.warn("COMPACT", `skipped: ${e?.message || e}`);
+    }
+
+    // ── Hard upper bound on single-request prompt tokens. Evaluated AFTER
+    // auto-compaction so oversized conversations get a chance to shrink first.
+    // - null / unset (auto): uses the model's contextWindow when larger than
+    //   DEFAULT_PROMPT_TOKEN_HARD_LIMIT (200000), otherwise 200000. For combos,
+    //   uses the largest member contextWindow so a large-window member is not
+    //   prematurely blocked.
+    // - 0: disabled.
+    // - positive integer: explicit cap applied literally to all models.
+    // Skips internal compaction summary calls and fails open on estimation errors.
+    const configuredLimit = settings?.promptTokenHardLimit;
+    const isInternalCompaction = request?.headers?.get?.(INTERNAL_COMPACTION_HEADER) === "1";
+    if (!isInternalCompaction && configuredLimit !== 0) {
+      try {
+        const fmt = detectChatFormat(clientRawRequest?.endpoint, body);
+        if (fmt === "openai" || fmt === "claude") {
+          const est = estimateRequestTokens(body, fmt);
+          const isAutoMode = configuredLimit === null || configuredLimit === undefined || configuredLimit === "";
+          let modelContextWindow = null;
+          if (isAutoMode && est > DEFAULT_PROMPT_TOKEN_HARD_LIMIT) {
+            try {
+              const win = await resolveModelWindow(modelStr, { comboStrategy: "max" });
+              modelContextWindow = win?.contextWindow ?? null;
+            } catch {
+              modelContextWindow = null;
+            }
+          }
+          const { limit: hardLimit, source } = resolvePromptTokenHardLimit({
+            configuredLimit,
+            modelContextWindow,
+          });
+          if (hardLimit > 0 && est > hardLimit) {
+            log.warn("TOKEN-LIMIT", `rejected ${modelStr}: est ${est} > hardLimit ${hardLimit} (${source})`);
+            return new Response(JSON.stringify({
+              error: {
+                type: "context_length_exceeded",
+                message: `Estimated prompt tokens (${est}) exceeds hard limit (${hardLimit}).`,
+                estimatedTokens: est,
+                hardLimit,
+                limitSource: source,
+              },
+            }), { status: 400, headers: { "content-type": "application/json" } });
+          }
+        }
+      } catch (e) {
+        // 估算失败时 fail-open（和 autoCompact 保持一致），不能因为启发式工具挂了就拦真请求。
+        log.warn("TOKEN-LIMIT", `est failed, skip hard limit: ${e?.message || e}`);
+      }
     }
   }
 

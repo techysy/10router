@@ -118,6 +118,16 @@ const PUBLIC_LITERAL_ALLOWLIST = [
   "Plan tier",
   "Includes",
   "Current plan",
+  // 提示词 Token 硬上限设置页公共文案 key。
+  "Auto",
+  "Request Limits",
+  "Prompt token hard limit",
+  "Checked after auto-compaction. Leave blank for auto (follows model context window, 200,000 minimum), enter 0 to disable, or set a fixed token cap.",
+  "Enter a non-negative integer, 0 to disable, or leave blank for auto",
+  "Prompt token hard limit reset to auto",
+  "Prompt token hard limit disabled",
+  "Prompt token hard limit saved",
+  "Failed to save prompt token hard limit",
   // fnOS 控制台合并管理面板相关公共文案 key。
   "Console",
   "Live server console output and fnOS management panel",

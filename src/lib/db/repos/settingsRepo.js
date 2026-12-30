@@ -8,6 +8,21 @@ import { normalizeModelTags } from "@/lib/optimizer/modelTags.js";
 const DEFAULT_MITM_ROUTER_BASE = "http://localhost:20128";
 const DEFAULT_HEADROOM_URL = process.env.HEADROOM_URL || "http://localhost:8787";
 
+// 默认单请求提示词 Token 硬上限（仅在未显式设置且模型窗口未知或不大于该值时生效）。
+export const DEFAULT_PROMPT_TOKEN_HARD_LIMIT = 200000;
+
+/**
+ * Normalize promptTokenHardLimit:
+ * - null / undefined / "" -> null (auto: follow model contextWindow, floor 200000)
+ * - non-negative safe integer (including 0 = disabled) -> integer as-is
+ * - anything else (negative, float, non-number) -> null
+ */
+export function normalizePromptTokenHardLimit(value) {
+  if (value === null || value === undefined || value === "") return null;
+  if (typeof value === "number" && Number.isSafeInteger(value) && value >= 0) return value;
+  return null;
+}
+
 // 全冷却兜底口径：fail-open（true）——全部候选都在冷却时仍按原顺序请求上游。
 // 运行时（optimizerRuntime / auth）必须显式传这个值；open-sse 的
 // DEFAULT_MODEL_RATE_LIMIT_POLICY 常量目前仍是 false，依赖引擎兜底会让全冷却
@@ -520,13 +535,13 @@ const DEFAULT_SETTINGS = {
   autoCompactRatio: 0.95,
   autoCompactKeepMessages: 8,
   // Hard upper bound on a single request's prompt-side tokens (heuristic
-  // estimate). Requests whose estimate exceeds this threshold are rejected
-  // with 400 BEFORE any upstream call or compaction attempt. 0 disables.
-  // Rationale: provider connections like ModelScope (cbccb52b) have 0% cache
-  // and burn 72k–130k tokens per request at full price; some historical
-  // requests topped 1.3M tokens. A 200k ceiling catches the waste class
-  // without harming legitimate tool-heavy requests (see docs/AI成本治理/).
-  promptTokenHardLimit: 200000,
+  // estimate), evaluated AFTER auto-compaction so oversized contexts get a
+  // chance to shrink first.
+  // - null (default / auto): follows the model's contextWindow when larger
+  //   than DEFAULT_PROMPT_TOKEN_HARD_LIMIT (200000), otherwise 200000.
+  // - 0: disabled.
+  // - positive integer: explicit cap applied to all models.
+  promptTokenHardLimit: null,
   apiKeyRotation: false, // experimental: HMAC secret rotation (invalidates all issued keys)
   tunnelDashboardAccess: true,
   authMode: "password",
@@ -636,6 +651,8 @@ export function mergeWithDefaults(raw) {
   }
   // 自动优化器是嵌套对象，需要逐字段补齐并校验。
   merged.autoOptimizer = normalizeAutoOptimizer(merged.autoOptimizer);
+  // 提示词硬上限支持 null（自动跟随模型窗口）、0（关闭）和非负安全整数。
+  merged.promptTokenHardLimit = normalizePromptTokenHardLimit(merged.promptTokenHardLimit);
   // 返回兼容旧设置的完整对象。
   return merged;
 }

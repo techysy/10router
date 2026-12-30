@@ -18,7 +18,10 @@ import { getAllModelCaps } from "@/lib/modelCapsDb";
 import { ALIAS_TO_ID } from "@/shared/constants/providers";
 import { getCapabilitiesForModel, aggregateComboCapabilities } from "open-sse/providers/capabilities.js";
 import { detectFormatByEndpoint, FORMATS } from "open-sse/translator/formats.js";
+import { DEFAULT_PROMPT_TOKEN_HARD_LIMIT } from "@/lib/db/repos/settingsRepo.js";
 import * as log from "../utils/logger.js";
+
+export { DEFAULT_PROMPT_TOKEN_HARD_LIMIT };
 
 export const INTERNAL_COMPACTION_HEADER = "x-10r-internal-compaction";
 
@@ -261,7 +264,53 @@ const positiveInt = (v) => {
   return Number.isFinite(n) && n > 0 ? Math.floor(n) : null;
 };
 
-export async function resolveModelWindow(modelStr) {
+/**
+ * Resolve effective prompt token hard limit:
+ * - explicit 0: disabled ({ limit: 0, source: "disabled" })
+ * - explicit positive safe integer: applied literally ({ limit, source: "custom" })
+ * - null / undefined / "": auto mode — uses modelContextWindow when larger than
+ *   DEFAULT_PROMPT_TOKEN_HARD_LIMIT so large-context models (e.g. 1M) are not
+ *   falsely rejected at 200k; otherwise falls back to DEFAULT_PROMPT_TOKEN_HARD_LIMIT.
+ */
+export function resolvePromptTokenHardLimit({ configuredLimit, modelContextWindow } = {}) {
+  if (configuredLimit !== null && configuredLimit !== undefined && configuredLimit !== "") {
+    const n = Number(configuredLimit);
+    if (Number.isSafeInteger(n) && n >= 0) {
+      if (n === 0) return { limit: 0, source: "disabled" };
+      return { limit: n, source: "custom" };
+    }
+  }
+  const win = positiveInt(modelContextWindow);
+  if (win && win > DEFAULT_PROMPT_TOKEN_HARD_LIMIT) {
+    return { limit: win, source: "model-window" };
+  }
+  return { limit: DEFAULT_PROMPT_TOKEN_HARD_LIMIT, source: "default" };
+}
+
+function resolveComboMaxContextWindow(comboModels, comboByName, resolveMemberCaps, depth = 0) {
+  if (!Array.isArray(comboModels) || comboModels.length === 0 || depth > 6) return null;
+  let maxWin = null;
+  for (const fullId of comboModels) {
+    if (typeof fullId !== "string" || !fullId) continue;
+    let memberWin = null;
+    if (!fullId.includes("/") && comboByName?.[fullId]) {
+      memberWin = resolveComboMaxContextWindow(comboByName[fullId], comboByName, resolveMemberCaps, depth + 1);
+    } else {
+      const mSlash = fullId.indexOf("/");
+      const mAlias = mSlash === -1 ? null : fullId.slice(0, mSlash);
+      const mProviderId = mAlias ? (ALIAS_TO_ID[mAlias] || mAlias) : null;
+      const mModelId = mSlash === -1 ? fullId : fullId.slice(mSlash + 1);
+      const mBaseId = mModelId.split(":")[0];
+      const local = getCapabilitiesForModel(mProviderId, mBaseId !== mModelId ? mBaseId : mModelId);
+      const override = resolveMemberCaps?.(fullId);
+      memberWin = positiveInt(override?.contextWindow) ?? positiveInt(local?.contextWindow);
+    }
+    if (memberWin && (maxWin === null || memberWin > maxWin)) maxWin = memberWin;
+  }
+  return maxWin;
+}
+
+export async function resolveModelWindow(modelStr, { comboStrategy = "min" } = {}) {
   const s = String(modelStr || "");
   const slash = s.indexOf("/");
   const { caps, customs, combos, comboByName, prefixToProvider } = await loadResolutionMaps();
@@ -309,8 +358,11 @@ export async function resolveModelWindow(modelStr) {
 
     const aggregated = aggregateComboCapabilities(combo.models, comboByName, resolveMemberCaps);
     if (!aggregated) return null;
+    const contextWindow = comboStrategy === "max"
+      ? (resolveComboMaxContextWindow(combo.models, comboByName, resolveMemberCaps) ?? positiveInt(aggregated.contextWindow))
+      : positiveInt(aggregated.contextWindow);
     return {
-      contextWindow: positiveInt(aggregated.contextWindow),
+      contextWindow,
       maxOutput: positiveInt(aggregated.maxOutput),
     };
   }

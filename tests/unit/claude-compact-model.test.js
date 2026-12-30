@@ -35,6 +35,11 @@ vi.mock("open-sse/handlers/chatCore.js", () => ({
 }));
 vi.mock("@/sse/services/autoCompact.js", () => ({
   maybeCompactChatBody: vi.fn(async () => false),
+  estimateRequestTokens: vi.fn(() => 100),
+  detectChatFormat: vi.fn(() => "claude"),
+  resolveModelWindow: vi.fn(async () => null),
+  resolvePromptTokenHardLimit: vi.fn(() => ({ limit: 200000, source: "default" })),
+  DEFAULT_PROMPT_TOKEN_HARD_LIMIT: 200000,
   INTERNAL_COMPACTION_HEADER: "x-10r-internal-compaction",
 }));
 vi.mock("open-sse/utils/bypassHandler.js", () => ({

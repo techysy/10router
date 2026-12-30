@@ -56,6 +56,18 @@ export async function PATCH(request) {
     // check back on forgets it, so a later switch-off warns again.
     if (body.requireLogin === true) body.hideLoginOffBanner = false;
 
+    // Validate promptTokenHardLimit: null resets to auto (model window / 200k floor),
+    // 0 disables, and positive safe integers set an explicit cap.
+    if (Object.prototype.hasOwnProperty.call(body, "promptTokenHardLimit")) {
+      const limit = body.promptTokenHardLimit;
+      if (limit !== null && (typeof limit !== "number" || !Number.isSafeInteger(limit) || limit < 0)) {
+        return NextResponse.json(
+          { error: "promptTokenHardLimit must be a non-negative integer or null", code: "INVALID_PROMPT_TOKEN_HARD_LIMIT" },
+          { status: 400 },
+        );
+      }
+    }
+
     // An empty / whitespace-only password is never valid (issue #33). Checked on
     // the key's presence, not its truthiness: `if (body.newPassword)` used to let
     // "" slip through silently while the rest of the request still applied.

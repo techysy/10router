@@ -111,6 +111,9 @@ export default function ProfilePage() {
   const [proxyStatus, setProxyStatus] = useState({ type: "", message: "" });
   const [proxyLoading, setProxyLoading] = useState(false);
   const [proxyTestLoading, setProxyTestLoading] = useState(false);
+  const [promptTokenLimitInput, setPromptTokenLimitInput] = useState("");
+  const [promptTokenLimitStatus, setPromptTokenLimitStatus] = useState({ type: "", message: "" });
+  const [promptTokenLimitLoading, setPromptTokenLimitLoading] = useState(false);
 
   const [isRemoteHost, setIsRemoteHost] = useState(false);
   useEffect(() => {
@@ -207,6 +210,9 @@ export default function ProfilePage() {
           outboundProxyUrl: data?.outboundProxyUrl || "",
           outboundNoProxy: data?.outboundNoProxy || "",
         });
+        setPromptTokenLimitInput(
+          typeof data?.promptTokenHardLimit === "number" ? String(data.promptTokenHardLimit) : ""
+        );
         setLoading(false);
       })
       .catch((err) => {
@@ -214,6 +220,63 @@ export default function ProfilePage() {
         setLoading(false);
       });
   }, []);
+
+  const savePromptTokenHardLimit = async (e) => {
+    if (e?.preventDefault) e.preventDefault();
+    setPromptTokenLimitStatus({ type: "", message: "" });
+    const raw = String(promptTokenLimitInput ?? "").trim();
+    let nextValue = null;
+    if (raw !== "") {
+      if (!/^\d+$/.test(raw)) {
+        setPromptTokenLimitStatus({
+          type: "error",
+          message: translate("Enter a non-negative integer, 0 to disable, or leave blank for auto"),
+        });
+        return;
+      }
+      const parsed = Number(raw);
+      if (!Number.isSafeInteger(parsed) || parsed < 0) {
+        setPromptTokenLimitStatus({
+          type: "error",
+          message: translate("Enter a non-negative integer, 0 to disable, or leave blank for auto"),
+        });
+        return;
+      }
+      nextValue = parsed;
+    }
+    setPromptTokenLimitLoading(true);
+    try {
+      const res = await fetch("/api/settings", {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ promptTokenHardLimit: nextValue }),
+      });
+      const data = await res.json();
+      if (res.ok) {
+        setSettings((prev) => ({ ...prev, ...data }));
+        setPromptTokenLimitInput(
+          typeof data?.promptTokenHardLimit === "number" ? String(data.promptTokenHardLimit) : ""
+        );
+        setPromptTokenLimitStatus({
+          type: "success",
+          message: nextValue === null
+            ? translate("Prompt token hard limit reset to auto")
+            : nextValue === 0
+              ? translate("Prompt token hard limit disabled")
+              : translate("Prompt token hard limit saved"),
+        });
+      } else {
+        setPromptTokenLimitStatus({
+          type: "error",
+          message: data?.error || translate("Failed to save prompt token hard limit"),
+        });
+      }
+    } catch {
+      setPromptTokenLimitStatus({ type: "error", message: translate("An error occurred") });
+    } finally {
+      setPromptTokenLimitLoading(false);
+    }
+  };
 
   const updateOutboundProxy = async (e) => {
     e.preventDefault();
@@ -2011,6 +2074,55 @@ export default function ProfilePage() {
               {translate("Note: Per-provider strategies (such as Earliest Expiry First or specific fallback/round-robin) take precedence over these global defaults.")}
             </p>
           </div>
+        </Card>
+
+        {/* Request Limits */}
+        <Card>
+          <div className="flex items-center gap-3 mb-4">
+            <div className="size-10 rounded-lg flex items-center justify-center bg-amber-500/10 text-amber-500 shrink-0">
+              <span className="material-symbols-outlined text-[20px]">data_usage</span>
+            </div>
+            <h3 className="text-base sm:text-lg font-semibold">{translate("Request Limits")}</h3>
+          </div>
+          <form onSubmit={savePromptTokenHardLimit} className="flex flex-col gap-3">
+            <div className="flex flex-col sm:flex-row sm:items-start justify-between gap-4">
+              <div className="flex-1 min-w-0">
+                <p className="font-medium text-sm sm:text-base">{translate("Prompt token hard limit")}</p>
+                <p className="text-xs sm:text-sm text-text-muted">
+                  {translate("Checked after auto-compaction. Leave blank for auto (follows model context window, 200,000 minimum), enter 0 to disable, or set a fixed token cap.")}
+                </p>
+              </div>
+              <div className="flex items-center gap-2 shrink-0">
+                <Input
+                  type="number"
+                  min="0"
+                  step="1"
+                  placeholder={translate("Auto")}
+                  aria-label={translate("Prompt token hard limit")}
+                  value={promptTokenLimitInput}
+                  onChange={(e) => {
+                    setPromptTokenLimitInput(e.target.value);
+                    if (promptTokenLimitStatus.message) setPromptTokenLimitStatus({ type: "", message: "" });
+                  }}
+                  disabled={loading || promptTokenLimitLoading}
+                  className="w-36"
+                />
+                <Button
+                  type="submit"
+                  variant="primary"
+                  loading={promptTokenLimitLoading}
+                  disabled={loading || promptTokenLimitLoading}
+                >
+                  {translate("Save")}
+                </Button>
+              </div>
+            </div>
+            {promptTokenLimitStatus.message && (
+              <p className={`text-xs sm:text-sm ${promptTokenLimitStatus.type === "error" ? "text-red-500" : "text-green-500"}`}>
+                {promptTokenLimitStatus.message}
+              </p>
+            )}
+          </form>
         </Card>
 
         {/* Providers — provider list & catalog behavior */}
