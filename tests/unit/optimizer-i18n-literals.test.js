@@ -82,10 +82,9 @@ const MOVED_TO_MODEL_TOOLS = [
 const PUBLIC_LITERAL_ALLOWLIST = [
   "About",
   "About CreditDaddy",
-  // 设置页（/dashboard/profile）3 Tab 分组标签公共文案 key。
+  // 设置页（/dashboard/profile）2 Tab 分组标签公共文案 key。
   "General",
   "Security & Login",
-  "Routing & Network",
   "Settings sections",
   "Active model families (24h)",
   // origin/main 在 v1.8.7 之后新增的公共文案 key（网关路径提示、默认 Thinking 档位说明）。

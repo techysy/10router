@@ -24,7 +24,6 @@ import ThemePickerPanel from "@/shared/components/ThemePicker";
 const PROFILE_TABS = [
   { value: "general", label: "General", icon: "tune" },
   { value: "security", label: "Security & Login", icon: "shield" },
-  { value: "routing", label: "Routing & Network", icon: "route" },
 ];
 const PROFILE_TAB_IDS = new Set(PROFILE_TABS.map((tab) => tab.value));
 
@@ -1217,7 +1216,7 @@ export default function ProfilePage() {
           ariaLabel={translate("Settings sections")}
         />
 
-        {/* Tab 1: General (Local Mode, Language, Observability, Request Limits) */}
+        {/* Tab 1: General (Local Mode, Language, Routing Strategy, Request Limits, Network, Providers, Observability) */}
         <div
           role="tabpanel"
           id="profile-panel-general"
@@ -1358,26 +1357,124 @@ export default function ProfilePage() {
           </div>
         </Card>
 
-        {/* Observability Settings */}
+        {/* Routing Preferences */}
         <Card>
           <div className="flex items-center gap-3 mb-4">
-            <div className="size-10 rounded-lg flex items-center justify-center bg-orange-500/10 text-orange-500 shrink-0">
-              <span className="material-symbols-outlined text-[20px]">monitoring</span>
+            <div className="size-10 rounded-lg flex items-center justify-center bg-blue-500/10 text-blue-500 shrink-0">
+              <span className="material-symbols-outlined text-[20px]">route</span>
             </div>
-            <h3 className="text-base sm:text-lg font-semibold">{translate("Observability")}</h3>
+            <h3 className="text-base sm:text-lg font-semibold">Routing Strategy</h3>
           </div>
-          <div className="flex items-start sm:items-center justify-between gap-4">
-            <div className="flex-1 min-w-0">
-              <p className="font-medium text-sm sm:text-base">Enable Observability</p>
-              <p className="text-xs sm:text-sm text-text-muted">
-                Record request details for inspection in the logs view
-              </p>
+          <div className="flex flex-col gap-4">
+            <div className="flex items-start sm:items-center justify-between gap-4">
+              <div className="flex-1 min-w-0">
+                <p className="font-medium text-sm sm:text-base">Account routing</p>
+                <p className="text-xs sm:text-sm text-text-muted">
+                  Default strategy for selecting accounts
+                </p>
+              </div>
+              <RoutingStrategySelect
+                layer="account"
+                accessibleLabel="Account routing"
+                options={[{ value: "fill-first", label: "Fill First (Use in order)" }, { value: "round-robin" }]}
+                value={settings.fallbackStrategy || "fill-first"}
+                onChange={(e) => updateFallbackStrategy(e.target.value)}
+                disabled={loading}
+                className="w-52 max-w-full shrink-0"
+              />
             </div>
-            <Toggle
-              checked={observabilityEnabled}
-              onChange={updateObservabilityEnabled}
-              disabled={loading}
-            />
+
+            {/* Sticky Round Robin Limit */}
+            {["round-robin", SESSION_ROUND_ROBIN].includes(settings.fallbackStrategy) && (
+              <div className="flex items-start sm:items-center justify-between gap-4 pt-2 border-t border-border/50">
+                <div className="flex-1 min-w-0">
+                  <p className="font-medium text-sm sm:text-base">Sticky Limit</p>
+                  <p className="text-xs sm:text-sm text-text-muted">
+                    Calls per account before switching
+                  </p>
+                </div>
+                <Input
+                  type="number"
+                  min="1"
+                  max="10"
+                  value={settings.stickyRoundRobinLimit || 3}
+                  onChange={(e) => updateStickyLimit(e.target.value)}
+                  disabled={loading}
+                  className="w-16 sm:w-20 text-center shrink-0"
+                />
+              </div>
+            )}
+
+            {/* Combo Round Robin */}
+            <div className="flex items-start sm:items-center justify-between gap-4 pt-4 border-t border-border/50">
+              <div className="flex-1 min-w-0">
+                <p className="font-medium text-sm sm:text-base">Combo routing</p>
+                <p className="text-xs sm:text-sm text-text-muted">
+                  Default strategy for selecting combo members
+                </p>
+              </div>
+              <RoutingStrategySelect
+                layer="combo"
+                accessibleLabel="Combo routing"
+                options={[{ value: "fallback", label: "Fallback — try in order" }, { value: "round-robin" }]}
+                value={settings.comboStrategy || "fallback"}
+                onChange={(e) => updateComboStrategy(e.target.value)}
+                disabled={loading}
+                className="w-52 max-w-full shrink-0"
+              />
+            </div>
+
+            {["round-robin", SESSION_ROUND_ROBIN].includes(settings.comboStrategy) && (
+              <p className="text-xs text-amber-600 dark:text-amber-400">
+                {translate("Experimental feature — may be unstable. Use with caution.", "optimizer")}
+              </p>
+            )}
+
+            {/* Combo Sticky Window (time-window sticky, primary) */}
+            {["round-robin", SESSION_ROUND_ROBIN].includes(settings.comboStrategy) && (
+              <div className="flex items-center justify-between pt-2 border-t border-border/50">
+                <div>
+                  <p className="font-medium">Combo Sticky Window</p>
+                  <p className="text-sm text-text-muted">
+                    Minutes a combo keeps answering with the same model before rotating (idle time between requests)
+                  </p>
+                </div>
+                <Input
+                  type="number"
+                  min="0.5"
+                  step="0.5"
+                  value={settings.comboStickyWindowMinutes ?? 5}
+                  onChange={(e) => updateComboStickyWindow(e.target.value)}
+                  disabled={loading}
+                  className="w-20 text-center"
+                />
+              </div>
+            )}
+
+            {/* Combo Sticky Round Robin Limit (per-request cap, 0 = window only) */}
+            {["round-robin", SESSION_ROUND_ROBIN].includes(settings.comboStrategy) && (
+              <div className="flex items-center justify-between pt-2 border-t border-border/50">
+                <div>
+                  <p className="font-medium">Combo Sticky Limit</p>
+                  <p className="text-sm text-text-muted">
+                    Max consecutive calls per combo model (0 = no cap, window only)
+                  </p>
+                </div>
+                <Input
+                  type="number"
+                  min="0"
+                  max="100"
+                  value={settings.comboStickyRoundRobinLimit ?? 0}
+                  onChange={(e) => updateComboStickyLimit(e.target.value)}
+                  disabled={loading}
+                  className="w-20 text-center"
+                />
+              </div>
+            )}
+
+            <p className="text-xs text-text-muted italic pt-2 border-t border-border/50">
+              {translate("Note: Per-provider strategies (such as Earliest Expiry First or specific fallback/round-robin) take precedence over these global defaults.")}
+            </p>
           </div>
         </Card>
 
@@ -1429,6 +1526,126 @@ export default function ProfilePage() {
               </p>
             )}
           </form>
+        </Card>
+
+        {/* Network */}
+        <Card>
+          <div className="flex items-center gap-3 mb-4">
+            <div className="size-10 rounded-lg flex items-center justify-center bg-purple-500/10 text-purple-500 shrink-0">
+              <span className="material-symbols-outlined text-[20px]">wifi</span>
+            </div>
+            <h3 className="text-base sm:text-lg font-semibold">{translate("Network")}</h3>
+          </div>
+
+          <div className="flex flex-col gap-4">
+            <div className="flex items-start sm:items-center justify-between gap-4">
+              <div className="flex-1 min-w-0">
+                <p className="font-medium text-sm sm:text-base">Outbound Proxy</p>
+                <p className="text-xs sm:text-sm text-text-muted">Enable proxy for OAuth + provider outbound requests.</p>
+              </div>
+              <Toggle
+                checked={settings.outboundProxyEnabled === true}
+                onChange={() => updateOutboundProxyEnabled(!(settings.outboundProxyEnabled === true))}
+                disabled={loading || proxyLoading}
+              />
+            </div>
+
+            {settings.outboundProxyEnabled === true && (
+              <form onSubmit={updateOutboundProxy} className="flex flex-col gap-4 pt-2 border-t border-border/50">
+                <div className="flex flex-col gap-2">
+                  <label className="font-medium text-sm sm:text-base">Proxy URL</label>
+                  <Input
+                    placeholder="http://127.0.0.1:7897"
+                    value={proxyForm.outboundProxyUrl}
+                    onChange={(e) => setProxyForm((prev) => ({ ...prev, outboundProxyUrl: e.target.value }))}
+                    disabled={loading || proxyLoading}
+                  />
+                  <p className="text-xs sm:text-sm text-text-muted">Leave empty to inherit existing env proxy (if any).</p>
+                </div>
+
+                <div className="flex flex-col gap-2 pt-2 border-t border-border/50">
+                  <label className="font-medium text-sm sm:text-base">No Proxy</label>
+                  <Input
+                    placeholder="localhost,127.0.0.1"
+                    value={proxyForm.outboundNoProxy}
+                    onChange={(e) => setProxyForm((prev) => ({ ...prev, outboundNoProxy: e.target.value }))}
+                    disabled={loading || proxyLoading}
+                  />
+                  <p className="text-xs sm:text-sm text-text-muted">Comma-separated hostnames/domains to bypass the proxy.</p>
+                </div>
+
+                <div className="pt-2 border-t border-border/50 flex flex-col sm:flex-row items-stretch sm:items-center gap-2">
+                  <Button
+                    type="button"
+                    variant="secondary"
+                    loading={proxyTestLoading}
+                    disabled={loading || proxyLoading}
+                    onClick={testOutboundProxy}
+                    className="w-full sm:w-auto"
+                  >
+                    Test proxy URL
+                  </Button>
+                  <Button type="submit" variant="primary" loading={proxyLoading} className="w-full sm:w-auto">
+                    Apply
+                  </Button>
+                </div>
+              </form>
+            )}
+
+            {proxyStatus.message && (
+              <p className={`text-xs sm:text-sm ${proxyStatus.type === "error" ? "text-red-500" : "text-green-500"} pt-2 border-t border-border/50`}>
+                {proxyStatus.message}
+              </p>
+            )}
+          </div>
+        </Card>
+
+        {/* Providers — provider list & catalog behavior */}
+        <Card>
+          <div className="flex items-center gap-3 mb-4">
+            <div className="size-10 rounded-lg flex items-center justify-center bg-cyan-500/10 text-cyan-500 shrink-0">
+              <span className="material-symbols-outlined text-[20px]">device_hub</span>
+            </div>
+            <h3 className="text-base sm:text-lg font-semibold">{translate("Providers")}</h3>
+          </div>
+          <div className="flex flex-col gap-4">
+            {/* Show community welfare / trial providers (体验) */}
+            <div className="flex items-start sm:items-center justify-between gap-4">
+              <div className="flex-1 min-w-0">
+                <p className="font-medium text-sm sm:text-base">{translate("Show trial providers")}</p>
+                <p className="text-xs sm:text-sm text-text-muted">
+                  {translate("Show public unauthenticated trial channels (e.g. OpenCode Free)")}
+                </p>
+              </div>
+              <Toggle
+                checked={settings.showCommunityProviders !== false}
+                onChange={toggleShowCommunityProviders}
+              />
+            </div>
+          </div>
+        </Card>
+
+        {/* Observability Settings */}
+        <Card>
+          <div className="flex items-center gap-3 mb-4">
+            <div className="size-10 rounded-lg flex items-center justify-center bg-orange-500/10 text-orange-500 shrink-0">
+              <span className="material-symbols-outlined text-[20px]">monitoring</span>
+            </div>
+            <h3 className="text-base sm:text-lg font-semibold">{translate("Observability")}</h3>
+          </div>
+          <div className="flex items-start sm:items-center justify-between gap-4">
+            <div className="flex-1 min-w-0">
+              <p className="font-medium text-sm sm:text-base">Enable Observability</p>
+              <p className="text-xs sm:text-sm text-text-muted">
+                Record request details for inspection in the logs view
+              </p>
+            </div>
+            <Toggle
+              checked={observabilityEnabled}
+              onChange={updateObservabilityEnabled}
+              disabled={loading}
+            />
+          </div>
         </Card>
         </div>
 
@@ -2083,233 +2300,6 @@ export default function ProfilePage() {
               )}
             </div>
           )}
-        </Card>
-        </div>
-
-        {/* Tab 3: Routing & Network (Routing Strategy, Providers, Network) */}
-        <div
-          role="tabpanel"
-          id="profile-panel-routing"
-          aria-label={translate("Routing & Network")}
-          hidden={activeTab !== "routing"}
-          className={activeTab === "routing" ? "flex flex-col gap-6" : "hidden"}
-        >
-        {/* Routing Preferences */}
-        <Card>
-          <div className="flex items-center gap-3 mb-4">
-            <div className="size-10 rounded-lg flex items-center justify-center bg-blue-500/10 text-blue-500 shrink-0">
-              <span className="material-symbols-outlined text-[20px]">route</span>
-            </div>
-            <h3 className="text-base sm:text-lg font-semibold">Routing Strategy</h3>
-          </div>
-          <div className="flex flex-col gap-4">
-            <div className="flex items-start sm:items-center justify-between gap-4">
-              <div className="flex-1 min-w-0">
-                <p className="font-medium text-sm sm:text-base">Account routing</p>
-                <p className="text-xs sm:text-sm text-text-muted">
-                  Default strategy for selecting accounts
-                </p>
-              </div>
-              <RoutingStrategySelect
-                layer="account"
-                accessibleLabel="Account routing"
-                options={[{ value: "fill-first", label: "Fill First (Use in order)" }, { value: "round-robin" }]}
-                value={settings.fallbackStrategy || "fill-first"}
-                onChange={(e) => updateFallbackStrategy(e.target.value)}
-                disabled={loading}
-                className="w-52 max-w-full shrink-0"
-              />
-            </div>
-
-            {/* Sticky Round Robin Limit */}
-            {["round-robin", SESSION_ROUND_ROBIN].includes(settings.fallbackStrategy) && (
-              <div className="flex items-start sm:items-center justify-between gap-4 pt-2 border-t border-border/50">
-                <div className="flex-1 min-w-0">
-                  <p className="font-medium text-sm sm:text-base">Sticky Limit</p>
-                  <p className="text-xs sm:text-sm text-text-muted">
-                    Calls per account before switching
-                  </p>
-                </div>
-                <Input
-                  type="number"
-                  min="1"
-                  max="10"
-                  value={settings.stickyRoundRobinLimit || 3}
-                  onChange={(e) => updateStickyLimit(e.target.value)}
-                  disabled={loading}
-                  className="w-16 sm:w-20 text-center shrink-0"
-                />
-              </div>
-            )}
-
-            {/* Combo Round Robin */}
-            <div className="flex items-start sm:items-center justify-between gap-4 pt-4 border-t border-border/50">
-              <div className="flex-1 min-w-0">
-                <p className="font-medium text-sm sm:text-base">Combo routing</p>
-                <p className="text-xs sm:text-sm text-text-muted">
-                  Default strategy for selecting combo members
-                </p>
-              </div>
-              <RoutingStrategySelect
-                layer="combo"
-                accessibleLabel="Combo routing"
-                options={[{ value: "fallback", label: "Fallback — try in order" }, { value: "round-robin" }]}
-                value={settings.comboStrategy || "fallback"}
-                onChange={(e) => updateComboStrategy(e.target.value)}
-                disabled={loading}
-                className="w-52 max-w-full shrink-0"
-              />
-            </div>
-
-            {["round-robin", SESSION_ROUND_ROBIN].includes(settings.comboStrategy) && (
-              <p className="text-xs text-amber-600 dark:text-amber-400">
-                {translate("Experimental feature — may be unstable. Use with caution.", "optimizer")}
-              </p>
-            )}
-
-            {/* Combo Sticky Window (time-window sticky, primary) */}
-            {["round-robin", SESSION_ROUND_ROBIN].includes(settings.comboStrategy) && (
-              <div className="flex items-center justify-between pt-2 border-t border-border/50">
-                <div>
-                  <p className="font-medium">Combo Sticky Window</p>
-                  <p className="text-sm text-text-muted">
-                    Minutes a combo keeps answering with the same model before rotating (idle time between requests)
-                  </p>
-                </div>
-                <Input
-                  type="number"
-                  min="0.5"
-                  step="0.5"
-                  value={settings.comboStickyWindowMinutes ?? 5}
-                  onChange={(e) => updateComboStickyWindow(e.target.value)}
-                  disabled={loading}
-                  className="w-20 text-center"
-                />
-              </div>
-            )}
-
-            {/* Combo Sticky Round Robin Limit (per-request cap, 0 = window only) */}
-            {["round-robin", SESSION_ROUND_ROBIN].includes(settings.comboStrategy) && (
-              <div className="flex items-center justify-between pt-2 border-t border-border/50">
-                <div>
-                  <p className="font-medium">Combo Sticky Limit</p>
-                  <p className="text-sm text-text-muted">
-                    Max consecutive calls per combo model (0 = no cap, window only)
-                  </p>
-                </div>
-                <Input
-                  type="number"
-                  min="0"
-                  max="100"
-                  value={settings.comboStickyRoundRobinLimit ?? 0}
-                  onChange={(e) => updateComboStickyLimit(e.target.value)}
-                  disabled={loading}
-                  className="w-20 text-center"
-                />
-              </div>
-            )}
-
-            <p className="text-xs text-text-muted italic pt-2 border-t border-border/50">
-              {translate("Note: Per-provider strategies (such as Earliest Expiry First or specific fallback/round-robin) take precedence over these global defaults.")}
-            </p>
-          </div>
-        </Card>
-
-        {/* Providers — provider list & catalog behavior */}
-        <Card>
-          <div className="flex items-center gap-3 mb-4">
-            <div className="size-10 rounded-lg flex items-center justify-center bg-cyan-500/10 text-cyan-500 shrink-0">
-              <span className="material-symbols-outlined text-[20px]">device_hub</span>
-            </div>
-            <h3 className="text-base sm:text-lg font-semibold">{translate("Providers")}</h3>
-          </div>
-          <div className="flex flex-col gap-4">
-            {/* Show community welfare / trial providers (体验) */}
-            <div className="flex items-start sm:items-center justify-between gap-4">
-              <div className="flex-1 min-w-0">
-                <p className="font-medium text-sm sm:text-base">{translate("Show trial providers")}</p>
-                <p className="text-xs sm:text-sm text-text-muted">
-                  {translate("Show public unauthenticated trial channels (e.g. OpenCode Free)")}
-                </p>
-              </div>
-              <Toggle
-                checked={settings.showCommunityProviders !== false}
-                onChange={toggleShowCommunityProviders}
-              />
-            </div>
-          </div>
-        </Card>
-
-        {/* Network */}
-        <Card>
-          <div className="flex items-center gap-3 mb-4">
-            <div className="size-10 rounded-lg flex items-center justify-center bg-purple-500/10 text-purple-500 shrink-0">
-              <span className="material-symbols-outlined text-[20px]">wifi</span>
-            </div>
-            <h3 className="text-base sm:text-lg font-semibold">{translate("Network")}</h3>
-          </div>
-
-          <div className="flex flex-col gap-4">
-            <div className="flex items-start sm:items-center justify-between gap-4">
-              <div className="flex-1 min-w-0">
-                <p className="font-medium text-sm sm:text-base">Outbound Proxy</p>
-                <p className="text-xs sm:text-sm text-text-muted">Enable proxy for OAuth + provider outbound requests.</p>
-              </div>
-              <Toggle
-                checked={settings.outboundProxyEnabled === true}
-                onChange={() => updateOutboundProxyEnabled(!(settings.outboundProxyEnabled === true))}
-                disabled={loading || proxyLoading}
-              />
-            </div>
-
-            {settings.outboundProxyEnabled === true && (
-              <form onSubmit={updateOutboundProxy} className="flex flex-col gap-4 pt-2 border-t border-border/50">
-                <div className="flex flex-col gap-2">
-                  <label className="font-medium text-sm sm:text-base">Proxy URL</label>
-                  <Input
-                    placeholder="http://127.0.0.1:7897"
-                    value={proxyForm.outboundProxyUrl}
-                    onChange={(e) => setProxyForm((prev) => ({ ...prev, outboundProxyUrl: e.target.value }))}
-                    disabled={loading || proxyLoading}
-                  />
-                  <p className="text-xs sm:text-sm text-text-muted">Leave empty to inherit existing env proxy (if any).</p>
-                </div>
-
-                <div className="flex flex-col gap-2 pt-2 border-t border-border/50">
-                  <label className="font-medium text-sm sm:text-base">No Proxy</label>
-                  <Input
-                    placeholder="localhost,127.0.0.1"
-                    value={proxyForm.outboundNoProxy}
-                    onChange={(e) => setProxyForm((prev) => ({ ...prev, outboundNoProxy: e.target.value }))}
-                    disabled={loading || proxyLoading}
-                  />
-                  <p className="text-xs sm:text-sm text-text-muted">Comma-separated hostnames/domains to bypass the proxy.</p>
-                </div>
-
-                <div className="pt-2 border-t border-border/50 flex flex-col sm:flex-row items-stretch sm:items-center gap-2">
-                  <Button
-                    type="button"
-                    variant="secondary"
-                    loading={proxyTestLoading}
-                    disabled={loading || proxyLoading}
-                    onClick={testOutboundProxy}
-                    className="w-full sm:w-auto"
-                  >
-                    Test proxy URL
-                  </Button>
-                  <Button type="submit" variant="primary" loading={proxyLoading} className="w-full sm:w-auto">
-                    Apply
-                  </Button>
-                </div>
-              </form>
-            )}
-
-            {proxyStatus.message && (
-              <p className={`text-xs sm:text-sm ${proxyStatus.type === "error" ? "text-red-500" : "text-green-500"} pt-2 border-t border-border/50`}>
-                {proxyStatus.message}
-              </p>
-            )}
-          </div>
         </Card>
         </div>
 
