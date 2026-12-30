@@ -162,11 +162,22 @@ describe("usageByProvider helpers", () => {
       groupKey: "external:mirasim",
       providerId: "mirasim-antigravity",
       iconProviderId: "mirasim",
-      label: "mirasim",
+      label: "Mira",
       isKnown: true,
       isExternalApp: true,
       externalAppKey: "mirasim",
     });
+    for (const legacyId of ["mirasim", "Mirasim-anthropic"]) {
+      expect(resolveProviderMeta({ providerId: legacyId, providerMap: fullProviderMap, nodeMap: extendedNodeMap })).toMatchObject({
+        groupKey: "external:mirasim",
+        providerId: legacyId,
+        iconProviderId: "mirasim",
+        label: "Mira",
+        isKnown: true,
+        isExternalApp: true,
+        externalAppKey: "mirasim",
+      });
+    }
     expect(resolveProviderMeta({ providerId: "zcode-zai-start-plan", providerMap: fullProviderMap, nodeMap: extendedNodeMap })).toMatchObject({
       groupKey: "external:zcode",
       providerId: "zcode-zai-start-plan",

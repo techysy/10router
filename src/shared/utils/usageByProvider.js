@@ -61,7 +61,7 @@ export const EXTERNAL_APP_PROVIDERS = [
     key: "mirasim",
     prefix: "mirasim-",
     matchExact: true,
-    label: "mirasim",
+    label: "Mira",
     iconProviderId: "mirasim",
     color: "#2563EB",
     textIcon: "MI",
