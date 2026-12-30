@@ -1208,7 +1208,7 @@ export default function ProfilePage() {
   };
 
   return (
-    <div className="max-w-2xl mx-auto px-4 sm:px-0">
+    <div className="w-full min-w-0">
       <div className="flex flex-col gap-6">
         <SegmentedTabs
           tabs={PROFILE_TABS.map((tab) => ({ ...tab, label: translate(tab.label) }))}
@@ -1217,7 +1217,7 @@ export default function ProfilePage() {
           ariaLabel={translate("Settings sections")}
         />
 
-        {/* Tab 1: General (Local Mode, Language, Observability) */}
+        {/* Tab 1: General (Local Mode, Language, Observability, Request Limits) */}
         <div
           role="tabpanel"
           id="profile-panel-general"
@@ -1379,6 +1379,56 @@ export default function ProfilePage() {
               disabled={loading}
             />
           </div>
+        </Card>
+
+        {/* Request Limits */}
+        <Card>
+          <div className="flex items-center gap-3 mb-4">
+            <div className="size-10 rounded-lg flex items-center justify-center bg-amber-500/10 text-amber-500 shrink-0">
+              <span className="material-symbols-outlined text-[20px]">data_usage</span>
+            </div>
+            <h3 className="text-base sm:text-lg font-semibold">{translate("Request Limits")}</h3>
+          </div>
+          <form onSubmit={savePromptTokenHardLimit} className="flex flex-col gap-3">
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+              <div className="flex-1 min-w-0">
+                <p className="font-medium text-sm sm:text-base">{translate("Prompt token hard limit")}</p>
+                <p className="text-xs sm:text-sm text-text-muted">
+                  {translate("Checked after auto-compaction. Leave blank for auto (follows model context window, 200,000 minimum), enter 0 to disable, or set a fixed token cap.")}
+                </p>
+              </div>
+              <div className="flex w-full sm:w-64 md:w-72 lg:w-80 items-center gap-2 shrink-0">
+                <Input
+                  type="number"
+                  min="0"
+                  step="1"
+                  placeholder={translate("Auto")}
+                  aria-label={translate("Prompt token hard limit")}
+                  value={promptTokenLimitInput}
+                  onChange={(e) => {
+                    setPromptTokenLimitInput(e.target.value);
+                    if (promptTokenLimitStatus.message) setPromptTokenLimitStatus({ type: "", message: "" });
+                  }}
+                  disabled={loading || promptTokenLimitLoading}
+                  className="flex-1 min-w-0"
+                />
+                <Button
+                  type="submit"
+                  variant="primary"
+                  loading={promptTokenLimitLoading}
+                  disabled={loading || promptTokenLimitLoading}
+                  className="shrink-0"
+                >
+                  {translate("Save")}
+                </Button>
+              </div>
+            </div>
+            {promptTokenLimitStatus.message && (
+              <p className={`text-xs sm:text-sm ${promptTokenLimitStatus.type === "error" ? "text-red-500" : "text-green-500"}`}>
+                {promptTokenLimitStatus.message}
+              </p>
+            )}
+          </form>
         </Card>
         </div>
 
@@ -2036,7 +2086,7 @@ export default function ProfilePage() {
         </Card>
         </div>
 
-        {/* Tab 3: Routing & Network (Routing Strategy, Request Limits, Providers, Network) */}
+        {/* Tab 3: Routing & Network (Routing Strategy, Providers, Network) */}
         <div
           role="tabpanel"
           id="profile-panel-routing"
@@ -2163,55 +2213,6 @@ export default function ProfilePage() {
               {translate("Note: Per-provider strategies (such as Earliest Expiry First or specific fallback/round-robin) take precedence over these global defaults.")}
             </p>
           </div>
-        </Card>
-
-        {/* Request Limits */}
-        <Card>
-          <div className="flex items-center gap-3 mb-4">
-            <div className="size-10 rounded-lg flex items-center justify-center bg-amber-500/10 text-amber-500 shrink-0">
-              <span className="material-symbols-outlined text-[20px]">data_usage</span>
-            </div>
-            <h3 className="text-base sm:text-lg font-semibold">{translate("Request Limits")}</h3>
-          </div>
-          <form onSubmit={savePromptTokenHardLimit} className="flex flex-col gap-3">
-            <div className="flex flex-col sm:flex-row sm:items-start justify-between gap-4">
-              <div className="flex-1 min-w-0">
-                <p className="font-medium text-sm sm:text-base">{translate("Prompt token hard limit")}</p>
-                <p className="text-xs sm:text-sm text-text-muted">
-                  {translate("Checked after auto-compaction. Leave blank for auto (follows model context window, 200,000 minimum), enter 0 to disable, or set a fixed token cap.")}
-                </p>
-              </div>
-              <div className="flex items-center gap-2 shrink-0">
-                <Input
-                  type="number"
-                  min="0"
-                  step="1"
-                  placeholder={translate("Auto")}
-                  aria-label={translate("Prompt token hard limit")}
-                  value={promptTokenLimitInput}
-                  onChange={(e) => {
-                    setPromptTokenLimitInput(e.target.value);
-                    if (promptTokenLimitStatus.message) setPromptTokenLimitStatus({ type: "", message: "" });
-                  }}
-                  disabled={loading || promptTokenLimitLoading}
-                  className="w-36"
-                />
-                <Button
-                  type="submit"
-                  variant="primary"
-                  loading={promptTokenLimitLoading}
-                  disabled={loading || promptTokenLimitLoading}
-                >
-                  {translate("Save")}
-                </Button>
-              </div>
-            </div>
-            {promptTokenLimitStatus.message && (
-              <p className={`text-xs sm:text-sm ${promptTokenLimitStatus.type === "error" ? "text-red-500" : "text-green-500"}`}>
-                {promptTokenLimitStatus.message}
-              </p>
-            )}
-          </form>
         </Card>
 
         {/* Providers — provider list & catalog behavior */}

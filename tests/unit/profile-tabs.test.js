@@ -49,15 +49,21 @@ describe("settings page 3-tab layout", () => {
     const routingPanel = src.slice(routingStart, actionsStart);
     const footerAndModals = src.slice(actionsStart);
 
+    expect(src).toContain('<div className="w-full min-w-0">');
+    expect(src).not.toContain('className="max-w-2xl mx-auto px-4 sm:px-0"');
+
     expect(generalPanel).toContain("{/* Local Mode Info */}");
     expect(generalPanel).toContain("{/* Language */}");
     expect(generalPanel).toContain("{/* Observability Settings */}");
+    expect(generalPanel).toContain("{/* Request Limits */}");
+    expect(generalPanel).toContain('className="flex w-full sm:w-64 md:w-72 lg:w-80 items-center gap-2 shrink-0"');
+    expect(generalPanel).not.toContain('className="w-36"');
 
     expect(securityPanel).toContain("<SecurityCard");
     expect(securityPanel).toContain("{/* Single Sign-On (SSO) */}");
 
     expect(routingPanel).toContain("{/* Routing Preferences */}");
-    expect(routingPanel).toContain("{/* Request Limits */}");
+    expect(routingPanel).not.toContain("{/* Request Limits */}");
     expect(routingPanel).toContain("{/* Providers — provider list & catalog behavior */}");
     expect(routingPanel).toContain("{/* Network */}");
 
