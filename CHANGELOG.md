@@ -21,6 +21,12 @@
   - 前端 `UsageChart.js` 新增 `Provider` tab（窄屏 `grid-cols-2` / 桌面 `sm:grid-cols-4` 自适应排版），复用 `resolveProviderMeta` + `AI_PROVIDERS` + `providerNodeMap` 解析规范供应商显示名，复用 8 色主题色板与零填充平滑曲线；补齐 `public/i18n/literals/zh-TW.json` 的 `"Other": "其他"` 并登记 `optimizer-i18n-literals.test.js` 白名单。
   - 全主题图表对比度与网格/Tooltip 优化（`src/app/globals.css`、`UsageChart.js`、`PxpipeClient.js`）：提深 `:root` 浅色/暖色/Brutal/浅玻璃下偏浅的 `--chart-2..8`（含 `--chart-cost` / `--chart-saved`）使全部 6 套实色主题 `--chart-*` 相对卡片底对比度均 ≥ 3.0:1；提亮 Nord `--chart-4` / `--chart-other` 并拉开 `--chart-8` 与 `--chart-1` 色相距离；`CartesianGrid` 显式绑定 `stroke="var(--color-border)"` 并按主题配置 `--chart-grid-opacity`（浅玻璃覆盖白边为细暗网格），补齐坐标轴 `var(--color-text-muted)`、Tooltip 背景/文字变量（含毛玻璃高不透明 `--chart-tooltip-bg`）及 `activeDot` 表面描边。新增单测 `tests/unit/usage-chart-providers.test.js` 并同步 `tests/unit/model-family-chart.test.js`。
 
+- **新增云端备份（Cloud Backup，#253）**：
+  - 独立页面 `/dashboard/cloud-backup` 与侧栏 System 分组入口，支持 Turso、Cloudflare D1、Supabase 三家同时启用，各自独立保存配置、启停与 1–4320 分钟定时间隔；「立即备份」只导出一次整库快照（`exportDb`，与 profile「下载备份」同源）并推送给全部已启用云端，单家失败只记自己的状态与日志、不阻塞其他家；「从云端恢复」可指定来源，恢复前先自动生成一份本地安全备份（`backupDbLite`）再 `importDb` 整库覆盖并重新应用出站代理。
+  - 云端沿用 `sync_blob(project_id, payload, updated_at)` 整包快照与 64 KB 分片协议（按 UTF-8 字节切块、全部写完才覆盖清单行再清理旧 gen 分片）；`cloudBackupState` / `cloudBackupLog` 不进 `exportDb/importDb`，避免云端凭据被自身备份打包回云端或整库恢复冲掉本机连接。
+  - 新增迁移 `018-cloud-backup.js`（`SCHEMA_VERSION` 5 → 6，保留 `017-delist-atria-connections.js`），建 `cloudBackupState`（provider 主键）与 `cloudBackupLog` 及索引；`src/instrumentation.js` 每 60s tick 触发到期备份，运行中互斥（`globalThis.__cloudBackupRunning`）。
+  - 安全与稳定性：路由仅允许仪表盘登录会话、仪表盘密码或按值校验的 `hasValidCliToken`（不放行虚拟代理 Key）；含 Turso token / Cloudflare D1 apiToken / Supabase secret key 的配置落库前复用 `encryptSecret` / `decryptSecret` 以 `enc:v1:` 加密；出站 URL 仅允许公网 HTTPS（拒绝 `http://`、回环/内网/链路本地地址），三家 `fetch` 统一 30s `AbortSignal.timeout` 且禁止跟随重定向（`redirect: "error"`）；页面三家主卡片与恢复确认提示均醒目提醒快照含明文凭据；备份日志/错误落库前脱敏。补齐 zh-CN / zh-TW 文案与三家分步配置教程（含截图、建表 SQL 与备份记录）。
+
 ## v1.9.1（2026-12-31）
 
 - **修复头部公告按钮未读红点不亮与离线缓存回退失效**：`AnnouncementsModal.js` 写入 `localStorage["10r.announcements.cache"]` 的是 `normalizeFeed()` 返回的数组，而 `computeUnread()` 与离线回退分支再次将其传回仅读取 `raw?.items` 的 `normalizeFeed()`，导致 `useUnreadAnnouncements()` 恒返回 `0`（历史缓存同样受影响）。改为同时兼容数组与 `{ items: [...] }` 两种输入形态，兼容存量浏览器缓存并恢复未读红点与离线回退。
