@@ -276,37 +276,6 @@ async function handleChatRequest(request, clientRawRequestInput = null) {
   // so it can never recurse into this layer.
   // 优化器的小样本探针和内部分析不触发上下文压缩，避免额外模型调用和摘要副作用。
   if (!optimizerInternal) {
-    // ── Hard upper bound on single-request prompt tokens. Configurable via
-    // settings.promptTokenHardLimit (default 200000); disable by setting 0.
-    // Catches the class of requests so large that even auto-compaction would
-    // not meaningfully bring them down, or whose model provider has a
-    // context window below the actual size. Fail-closed: we rather reject
-    // than silently forward a request we know will hard-fail upstream or
-    // burn 200k+ tokens of zero cache cost. (P0-2 per docs/AI成本治理/)
-    const hardLimit = Number(settings?.promptTokenHardLimit) || 0;
-    if (hardLimit > 0) {
-      try {
-        const fmt = detectChatFormat(clientRawRequest?.endpoint, body);
-        if (fmt === "openai" || fmt === "claude") {
-          const est = estimateRequestTokens(body, fmt);
-          if (est > hardLimit) {
-            log.warn("TOKEN-LIMIT", `rejected ${modelStr}: est ${est} > hardLimit ${hardLimit}`);
-            return new Response(JSON.stringify({
-              error: {
-                type: "context_length_exceeded",
-                message: `Estimated prompt tokens (${est}) exceeds configured hard limit (${hardLimit}).`,
-                estimatedTokens: est,
-                hardLimit,
-              },
-            }), { status: 400, headers: { "content-type": "application/json" } });
-          }
-        }
-      } catch (e) {
-        // 估算失败时 fail-open（和 autoCompact 保持一致），不能因为启发式工具挂了就拦真请求。
-        log.warn("TOKEN-LIMIT", `est failed, skip hard limit: ${e?.message || e}`);
-      }
-    }
-
     try {
       await maybeCompactChatBody({
         request,
@@ -317,6 +286,37 @@ async function handleChatRequest(request, clientRawRequestInput = null) {
       });
     } catch (e) {
       log.warn("COMPACT", `skipped: ${e?.message || e}`);
+    }
+
+    // The configured value is a cost-protection floor, not a replacement for
+    // the model's real context window. A 1M model must not be rejected at the
+    // default 200k. Compact first, then reject only the body that still exceeds
+    // its effective limit; setting promptTokenHardLimit to 0 disables the check.
+    const configuredLimit = Number(settings?.promptTokenHardLimit) || 0;
+    if (configuredLimit > 0) {
+      try {
+        const fmt = detectChatFormat(clientRawRequest?.endpoint, body);
+        if (fmt === "openai" || fmt === "claude") {
+          const est = estimateRequestTokens(body, fmt);
+          const { resolvePromptTokenLimit } = await import("../services/autoCompact.js");
+          const hardLimit = await resolvePromptTokenLimit(modelStr, configuredLimit);
+          if (hardLimit > 0 && est > hardLimit) {
+            log.warn("TOKEN-LIMIT", `rejected ${modelStr}: est ${est} > hardLimit ${hardLimit}`);
+            return new Response(JSON.stringify({
+              error: {
+                type: "context_length_exceeded",
+                message: `Estimated prompt tokens (${est}) exceeds effective hard limit (${hardLimit}).`,
+                estimatedTokens: est,
+                hardLimit,
+                configuredLimit,
+              },
+            }), { status: 400, headers: { "content-type": "application/json" } });
+          }
+        }
+      } catch (e) {
+        // 估算失败时 fail-open（和 autoCompact 保持一致），不能因为启发式工具挂了就拦真请求。
+        log.warn("TOKEN-LIMIT", `est failed, skip hard limit: ${e?.message || e}`);
+      }
     }
   }
 

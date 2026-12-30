@@ -519,13 +519,14 @@ const DEFAULT_SETTINGS = {
   autoCompactEnabled: true,
   autoCompactRatio: 0.95,
   autoCompactKeepMessages: 8,
-  // Hard upper bound on a single request's prompt-side tokens (heuristic
-  // estimate). Requests whose estimate exceeds this threshold are rejected
-  // with 400 BEFORE any upstream call or compaction attempt. 0 disables.
+  // Cost-protection floor for a single request's prompt-side tokens (heuristic
+  // estimate). The effective limit is max(this value, the model's known context
+  // window), checked after auto-compaction and before any upstream call.
+  // 0 disables the local check.
   // Rationale: provider connections like ModelScope (cbccb52b) have 0% cache
   // and burn 72k–130k tokens per request at full price; some historical
-  // requests topped 1.3M tokens. A 200k ceiling catches the waste class
-  // without harming legitimate tool-heavy requests (see docs/AI成本治理/).
+  // requests topped 1.3M tokens. A 200k floor catches the waste class without
+  // rejecting legitimate long contexts on 1M models (see docs/AI成本治理/).
   promptTokenHardLimit: 200000,
   apiKeyRotation: false, // experimental: HMAC secret rotation (invalidates all issued keys)
   tunnelDashboardAccess: true,

@@ -336,6 +336,18 @@ export async function resolveModelWindow(modelStr) {
   return { contextWindow, maxOutput };
 }
 
+/**
+ * Keep the historical configured value as a cost-protection floor while
+ * allowing models with a larger known context window to use it. Unknown or
+ * smaller-window models retain the configured limit exactly.
+ */
+export async function resolvePromptTokenLimit(modelStr, configuredLimit) {
+  const configured = positiveInt(configuredLimit);
+  if (!configured) return 0;
+  const win = await resolveModelWindow(modelStr);
+  return Math.max(configured, positiveInt(win?.contextWindow) || 0);
+}
+
 // ── format + extraction helpers ────────────────────────────────────────────
 
 export function detectChatFormat(endpoint, body) {
