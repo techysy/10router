@@ -7,8 +7,17 @@
     "link": "可选，显示「了解更多」按钮",
     "note": "id 唯一且不变更（未读红点与已读标记依赖它）；本文件推送到 main 即生效，无需发版；条数纪律：公告只放「持续生效/仍需用户行动」的内容，功能发布类随版本进更新日志，不留长挂；展示门禁：弹窗只渲染最新 10 条（AnnouncementsModal MAX_DISPLAY_ITEMS，超出自动收起），正文一两句话讲完，细节走链接或更新日志"
   },
-  "updatedAt": "2026-12-29",
+  "updatedAt": "2026-12-30",
   "items": [
+    {
+      "id": "2026-12-30-lobsterai-delisted-notice",
+      "date": "2026-12-30",
+      "level": "warning",
+      "title": "LobsterAI 已因封号风控从供应商列表下架",
+      "body": "因存在封号风控风险，LobsterAI 已从新增与供应商列表中下架隐藏。建议直接在 LobsterAI 官方客户端内使用；每日签到仍可在 CreditDaddy 中完成。存量连接与历史用量统计保持兼容，如需避免继续走反代请求，请手动禁用对应连接。",
+      "titleEn": "LobsterAI hidden from provider list due to ban risk",
+      "bodyEn": "Due to account-ban risk, LobsterAI has been delisted and hidden from the provider list. Please use it directly inside the official LobsterAI client; daily check-ins can still be completed in CreditDaddy. Existing connections and historical usage stats remain compatible — disable active connections manually if you want to stop proxy traffic."
+    },
     {
       "id": "2026-12-29-atria-delisted-notice",
       "date": "2026-12-29",
@@ -53,15 +62,6 @@
       "body": "顶部 KPI 改为仅统计已开启自动签到的渠道，Loomy 暂不满足条件降为中性状态避免误报；补齐结果 Toast 汇总、聚焦自动刷新、固定筛选栏与骨架屏/无障碍细节，并统一签到页与独立开关语义状态色适配全部主题（升级至 v1.9.0 后生效）。",
       "titleEn": "v1.9.0 Check-in dashboard KPI accuracy & unified theme adaptation",
       "bodyEn": "Top KPIs now count only auto-check-in enabled channels, and Loomy's ineligible state is shown neutrally to avoid false failures. Adds toast summaries, focus auto-refresh, sticky filter bar, skeleton/a11y polish, and unified semantic theme colors across Check-in and Standalone switches (effective in v1.9.0)."
-    },
-    {
-      "id": "2026-12-28-v190-usage-by-provider-and-nav",
-      "date": "2026-12-28",
-      "level": "feature",
-      "title": "v1.9.0 用量概览新增按供应商统计，安全与 Token 节省器入口整合",
-      "body": "使用量概览统计维度新增「按供应商统计」，支持 LobsterAI 等外部导入应用映射、zcode 家族归并与自定义兼容供应商聚合；安全设置卡片合并至设置页，Token 节省器迁入实验性页独立开关（旧路径自动跳转，升级至 v1.9.0 后生效）。",
-      "titleEn": "v1.9.0 Usage by Provider breakdown & consolidated navigation",
-      "bodyEn": "Usage Overview adds a \"Usage by Provider\" view supporting external import apps such as LobsterAI, zcode family grouping, and custom compatible provider aggregation. The Security card moves into Settings and Token Saver moves under Experimental with automatic redirect (effective in v1.9.0)."
     },
     {
       "id": "2026-12-28-v190-providers-and-fnos-updater",

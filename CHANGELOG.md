@@ -2,6 +2,14 @@
 
 > 面向用户的精简更新见 [`public/i18n/changelog/`](https://github.com/techysy/10router/tree/main/public/i18n/changelog)（`en.md` / `zh-CN.md` / `zh-TW.md`，仪表盘「Change Log」按界面语言加载对应文件）。本文件为完整开发日志，按版本从上往下排列。
 
+## Unreleased（随下一版本发布）
+
+- **下架并隐藏 LobsterAI（`lobsterai`）**：
+  - 因存在封号风控风险，在 `open-sse/providers/registry/lobsterai.js` 设置 `hidden: true` 并补充 `display.deprecated: true` 与 `deprecationNotice`，使其从供应商列表、新增入口与未连接模型选择器中隐藏；访问 `/dashboard/providers/lobsterai` 详情页时顶部展示警告横幅。
+  - 提示口径统一涵盖三项信息：① 因封号/风控原因下架；② 建议在 LobsterAI 官方客户端内使用；③ 每日签到仍可在 CreditDaddy 中完成。
+  - 采用可逆隐藏方案，暂不删除注册表、OAuth、签到调度与存量连接数据，也不新增破坏性迁移；桌面端用量导入（`zcode-plugin/scripts/export-usage.mjs --source lobsterai`、`src/shared/utils/usageByProvider.js`、`public/providers/lobsterai.png`）保持完整兼容。
+  - 同步更新根 `announcements.json`（新增置顶警告公告并轮出最早的 v1.9.0 功能发布公告以维持 10 条展示上限）与三语用户更新日志 `public/i18n/changelog/{zh-CN,en,zh-TW}.md`。
+
 ## v1.9.0（2026-12-29）
 
 - **彻底下架 Atria Dawn（`atria`，HTTP 410 Service retired）**：

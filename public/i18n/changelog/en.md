@@ -2,6 +2,12 @@
 
 User-facing highlights per release. See [CHANGELOG.md](https://github.com/techysy/10router/blob/main/CHANGELOG.md) for the full developer log.
 
+## Unreleased (ships with next release)
+
+### ⚠️ Changed
+
+- **Delisted & hid LobsterAI (`lobsterai`)**: Due to account-ban risk, LobsterAI has been hidden from the provider list and add-provider picker. Please use it directly inside the official LobsterAI client; daily check-ins can still be completed in CreditDaddy. Existing connections, historical usage stats, and desktop usage import (`export-usage.mjs --source lobsterai`) remain compatible — disable or delete active connections manually to stop proxy traffic.
+
 ## v1.9.0 (2026-12-29)
 
 ### ⚠️ Changed

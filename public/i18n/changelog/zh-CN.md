@@ -2,6 +2,12 @@
 
 这里展示面向用户的关键更新；完整开发明细见 [CHANGELOG.md](https://github.com/techysy/10router/blob/main/CHANGELOG.md)。
 
+## Unreleased（随下一版本发布）
+
+### ⚠️ 变更
+
+- **下架并隐藏 LobsterAI（`lobsterai`）**：因存在封号风控风险，已从供应商与新增列表中隐藏 LobsterAI。建议直接在 LobsterAI 官方客户端内使用；每日签到仍可在 CreditDaddy 中完成。存量连接、历史用量统计及桌面端用量导入（`export-usage.mjs --source lobsterai`）保持兼容，如需避免继续走反代请求，请手动禁用或删除对应连接。
+
 ## v1.9.0（2026-12-29）
 
 ### ⚠️ 变更
