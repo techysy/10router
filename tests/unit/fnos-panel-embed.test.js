@@ -137,6 +137,10 @@ describe("fnOS 管理面板内嵌与同源鉴权反代", () => {
     // 合并进控制台日志页，侧边栏不增加独立第 7 项
     expect(sidebar).not.toContain("/dashboard/fnos-panel");
     expect(sidebar).toContain('item.href === "/dashboard/console-log" && installChannel === "fpk"');
+    expect(sidebar).toContain('const itemLabel = isFnosConsole ? "Console" : item.label;');
+    expect(sidebar).toContain("NEW");
+    const header = fs.readFileSync(path.join(ROOT, "src/shared/components/Header.js"), "utf8");
+    expect(header).toContain('pathname?.includes("/console-log") && installChannel === "fpk"');
     expect(consoleClient).toContain("FnosPanelEmbed");
     expect(consoleClient).toContain('installChannel === "fpk"');
     expect(panelEmbed).toContain('src={PANEL_EMBED_URL}');
@@ -147,7 +151,7 @@ describe("fnOS 管理面板内嵌与同源鉴权反代", () => {
     expect(dashboard).toContain('new URLSearchParams(location.search).get("embed") === "1"');
     expect(dashboard).toContain('urlObj.pathname === "/api/plugin-version"');
     // i18n
-    for (const key of ["Management Panel", "Open in new window", "New version"]) {
+    for (const key of ["Console", "Live server console output and fnOS management panel", "Management Panel", "Open in new window", "New version"]) {
       expect(zhCN[key]).toBeTruthy();
       expect(zhTW[key]).toBeTruthy();
     }

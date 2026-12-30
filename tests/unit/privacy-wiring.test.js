@@ -270,8 +270,8 @@ describe("mainline wiring pins (mount points and ordering)", () => {
 
   it("streaming handler forwards privacyCtx into both stream factories", () => {
     const sh = read("open-sse/handlers/chatCore/streamingHandler.js");
-    expect(sh).toContain("createSSETransformStreamWithLogger(FORMATS.OPENAI_RESPONSES, codexTarget, provider, reqLogger, toolNameMap, model, connectionId, body, onStreamComplete, apiKey, customToolNames, privacyCtx)");
-    expect(sh).toContain("createPassthroughStreamWithLogger(provider, reqLogger, model, connectionId, body, onStreamComplete, apiKey, privacyCtx)");
+    expect(sh).toContain("createSSETransformStreamWithLogger(FORMATS.OPENAI_RESPONSES, codexTarget, provider, reqLogger, toolNameMap, model, connectionId, body, onStreamComplete, apiKey, customToolNames, privacyCtx, onReleasePending)");
+    expect(sh).toContain("createPassthroughStreamWithLogger(provider, reqLogger, model, connectionId, body, onStreamComplete, apiKey, privacyCtx, onReleasePending)");
   });
 
   it("both non-streaming exits reverse the mapping before restoreToolNames", () => {

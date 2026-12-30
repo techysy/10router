@@ -418,7 +418,9 @@ export default function Sidebar({ onClose }) {
             {/* Debug items (inside System section, before Settings) */}
             {debugItems.map((item) => {
               const show = item.href !== "/dashboard/translator" || enableTranslator;
-              const showPanelUpdateDot = item.href === "/dashboard/console-log" && installChannel === "fpk" && updateInfo?.hasUpdate;
+              const isFnosConsole = item.href === "/dashboard/console-log" && installChannel === "fpk";
+              const showPanelUpdateDot = isFnosConsole && updateInfo?.hasUpdate;
+              const itemLabel = isFnosConsole ? "Console" : item.label;
               return show ? (
                 <Link
                   key={item.href}
@@ -432,9 +434,16 @@ export default function Sidebar({ onClose }) {
                   <span className={cn(isActive(item.href) ? NAV_ICON_ACTIVE : NAV_ICON_IDLE)}>
                     {item.icon}
                   </span>
-                  <span className="text-sm font-medium">{item.label}</span>
-                  {showPanelUpdateDot && (
-                    <span className="ml-auto size-2 rounded-full bg-red-500" aria-hidden="true" />
+                  <span className="text-sm font-medium">{itemLabel}</span>
+                  {isFnosConsole && (
+                    <span className="ml-auto flex items-center gap-1.5">
+                      {showPanelUpdateDot && (
+                        <span className="size-2 rounded-full bg-red-500" aria-hidden="true" />
+                      )}
+                      <span className="text-[10px] font-semibold px-1.5 py-0.5 rounded-[3px] bg-green-500/15 text-green-400">
+                        NEW
+                      </span>
+                    </span>
                   )}
                 </Link>
               ) : null;

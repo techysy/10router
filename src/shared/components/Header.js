@@ -200,6 +200,7 @@ export default function Header({ onMenuClick, onDesktopMenuClick, showMenuButton
   const [loginMethod, setLoginMethod] = useState("");
   const [donateOpen, setDonateOpen] = useState(false);
   const [announcementsOpen, setAnnouncementsOpen] = useState(false);
+  const [installChannel, setInstallChannel] = useState(null);
   const unreadAnnouncements = useUnreadAnnouncements();
   // 语言切换时强制 Header 重渲染；标题和副标题是属性/表达式，不能只依赖文本节点观察器。
   const [, setLocaleVersion] = useState(0);
@@ -209,8 +210,29 @@ export default function Header({ onMenuClick, onDesktopMenuClick, showMenuButton
   }), []);
 
   // Memoize page info to prevent unnecessary recalculations
-  const pageInfo = useMemo(() => getPageInfo(pathname), [pathname]);
+  const pageInfo = useMemo(() => {
+    const info = getPageInfo(pathname);
+    if (pathname?.includes("/console-log") && installChannel === "fpk") {
+      return {
+        ...info,
+        title: "Console",
+        description: "Live server console output and fnOS management panel",
+      };
+    }
+    return info;
+  }, [pathname, installChannel]);
   const { title, description, icon, breadcrumbs } = pageInfo;
+
+  useEffect(() => {
+    let cancelled = false;
+    fetch("/api/version", { cache: "no-store" })
+      .then((res) => (res.ok ? res.json() : null))
+      .then((data) => {
+        if (!cancelled && data?.installChannel) setInstallChannel(data.installChannel);
+      })
+      .catch(() => {});
+    return () => { cancelled = true; };
+  }, []);
 
   useEffect(() => {
     let cancelled = false;
