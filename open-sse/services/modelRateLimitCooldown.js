@@ -6,6 +6,8 @@
 import { extractQuotaResetMs, extractRetrySeconds } from "./accountFallback.js";
 // 复用供应商别名归一化，确保别名和正式 ID 共用同一份冷却状态。
 import { parseModel, resolveProviderAlias } from "./model.js";
+// 账号级冷却需核对兄弟账号可用性快照，避免单账号 403 连坐整条渠道（issue #267）。
+import { hasUsableSiblingAccount } from "../../src/sse/services/accountSignalScope.js";
 
 // 使用全局 Symbol 防止开发模式热重载产生多份冷却表。
 const STATE_KEY = Symbol.for("10router.providerRateLimitCooldown.v2");
@@ -695,6 +697,16 @@ function isCooling(record, currentTime) {
   return Boolean(record?.expiresAt && record.expiresAt > currentTime);
 }
 
+// 账号级冷却豁免判据（与 optimizerRuntime.classifyCooldownSets 对齐）：
+// 显式 scopeKind=account（排除 404 no_credentials 配置态事实）且仍有健康兄弟账号时，
+// 交给账号层排除被锁账号并轮换，不得连坐整条渠道（issue #267）。
+function hasAccountScopedSiblingExemption(record, provider, currentTime) {
+  if (String(record?.lastScopeKind || "").toLowerCase() !== "account") return false;
+  const category = String(record?.lastCategory || "").toLowerCase();
+  if (category === "no_credentials" && Number(record?.lastStatus) === 404) return false;
+  return hasUsableSiblingAccount(provider, { now: currentTime });
+}
+
 // 检查一组候选，按供应商移除冷却成员，并返回可请求列表和供应商冷却详情。
 export function inspectModelRateLimits(models = [], options = {}) {
   // 规范化策略。
@@ -717,7 +729,11 @@ export function inspectModelRateLimits(models = [], options = {}) {
     const provider = normalizeRateLimitProvider(model);
     const record = getState().records.get(provider);
     // 匹配顺序固定：provider 级窗口优先，命中则整组剔除（覆盖 model 级）。
-    if (isCooling(record, currentTime)) {
+    // 显式传入 exemptAccountWithSibling 时，账号级冷却且仍有健康兄弟账号则豁免 provider 级跳过，
+    // 仍会继续检查下方的模型级 modelUntil 窗口。
+    const providerCooling = isCooling(record, currentTime)
+      && !(options.exemptAccountWithSibling && hasAccountScopedSiblingExemption(record, provider, currentTime));
+    if (providerCooling) {
       let coolingRecord = coolingByProvider.get(provider);
       if (!coolingRecord) {
         coolingRecord = { ...record, remainingMs: record.expiresAt - currentTime, models: [], scope: "provider" };
@@ -870,8 +886,14 @@ export function acquireProbe(modelOrProvider, options = {}) {
   const record = getState().records.get(key);
   // 无记录或非 open 状态时属于普通可用路径。
   if (!record || record.cooldownStatus !== "open") return { state: "closed", granted: false, provider: key };
-  // 窗口未到期仍然是 open，不能进入探测。
-  if (Number(record.expiresAt) > currentTime) return { state: "open", granted: false, provider: key, expiresAt: Number(record.expiresAt) };
+  // 窗口未到期仍然是 open，不能进入探测；但账号级冷却且仍有健康兄弟账号时，
+  // 返回 closed 交给账号层排除被锁账号并轮换，不发放探测租约也不修改记录（issue #267）。
+  if (Number(record.expiresAt) > currentTime) {
+    if (hasAccountScopedSiblingExemption(record, key, currentTime)) {
+      return { state: "closed", granted: false, provider: key };
+    }
+    return { state: "open", granted: false, provider: key, expiresAt: Number(record.expiresAt) };
+  }
   // 已有在途探测且租约未过期时不再放行第二个探测。
   if (record.probeLeaseId && Number(record.probeLeaseUntil) > currentTime) {
     return {
