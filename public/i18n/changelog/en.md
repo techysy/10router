@@ -10,6 +10,8 @@ User-facing highlights per release. See [CHANGELOG.md](https://github.com/techys
 
 - **PhanthyCode (`phanthycode`) disables implicit check-in and strengthens ban-risk notice**: To reduce account-ban risk, quota checks are now strictly read-only and no longer trigger implicit daily-login claims. The provider notice has been strengthened to highlight high ban risk (community reports of immediate suspension and upstream reference plugin removal). Also fixes the OAuth `postExchange` device-credential double-nesting bug with backward compatibility for legacy nested records.
 
+- **SenseTime Raccoon check-in slider unified on pure Web popup**: The Experimental check-in status card now reuses the same-origin `/api/oauth/xiaohuanxiong/captcha` popup across Web, NAS, Docker, and desktop builds, adding popup-blocked/cancel handling, the 2026-12-27 risk notice, and `ConnectionRow` `postMessage` listener fixes.
+
 ## v1.9.0 (2026-12-29)
 
 ### ⚠️ Changed

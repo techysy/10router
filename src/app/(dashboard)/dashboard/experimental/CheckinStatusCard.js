@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useEffect, useCallback } from "react";
+import { useState, useEffect, useCallback, useRef } from "react";
 import Link from "next/link";
 import { Button, Card, Toggle } from "@/shared/components";
 import ProviderIcon from "@/shared/components/ProviderIcon";
@@ -291,10 +291,27 @@ function CheckinSkeleton() {
   );
 }
 
-export function AccountRow({ acc, itemKey }) {
+// Same-origin manual slider CAPTCHA pages shared by Web, NAS/Docker/CLI and
+// Electron desktop (attachWindowOpenRouting preserves window.opener for sized
+// popups). Only providers whose upstream verification protocol is verified are
+// listed here; Loomy stays on the "Open provider page" hint until captured.
+export const WEB_CAPTCHA_URLS = Object.freeze({
+  xiaohuanxiong: "/api/oauth/xiaohuanxiong/captcha",
+});
+
+export function AccountRow({
+  acc,
+  itemKey,
+  canManualVerify = false,
+  verifying = false,
+  verifyingThis = false,
+  onManualVerify = null,
+}) {
   const meta = STATUS_META[acc.status] || STATUS_META.pending;
   const clock = formatClock(acc.at);
   const providerHref = `/dashboard/providers/${acc.provider}`;
+  const showManualVerify =
+    acc.status === "need_captcha" && canManualVerify && typeof onManualVerify === "function";
   return (
     <div className="flex flex-col gap-1 py-2 border-t border-border-subtle first:border-t-0 first:pt-1">
       <div className="flex items-center justify-between gap-2 min-w-0">
@@ -327,9 +344,22 @@ export function AccountRow({ acc, itemKey }) {
         <div className="flex items-start justify-between gap-2 pl-3 text-[11px] text-text-muted leading-snug">
           <span className="min-w-0 break-words">
             {acc.message}
-            {ATTENTION_STATUSES.has(acc.status) && (
+            {showManualVerify && (
               <>
                 {acc.message ? " · " : ""}
+                <button
+                  type="button"
+                  disabled={verifying}
+                  onClick={() => onManualVerify(itemKey, acc)}
+                  className="text-primary font-medium hover:underline cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
+                >
+                  {verifyingThis ? translate("Running...") : translate("Verify manually")}
+                </button>
+              </>
+            )}
+            {ATTENTION_STATUSES.has(acc.status) && (
+              <>
+                {acc.message || showManualVerify ? " · " : ""}
                 <Link href={providerHref} className="text-primary hover:underline">
                   {translate("Open provider page")}
                 </Link>
@@ -357,6 +387,9 @@ export default function CheckinStatusCard({ settingsVersion, onSettingChange, on
   const [loading, setLoading] = useState(true);
   const [runningKey, setRunningKey] = useState(null); // "__all__" | itemKey | null
   const [togglingKey, setTogglingKey] = useState(null); // itemKey | null
+  const [verifyingConnId, setVerifyingConnId] = useState(null); // connId | null
+  const xhxPendingRef = useRef(null); // { connId, claimToken } | null
+  const xhxPopupTimerRef = useRef(null);
   const [error, setError] = useState("");
   const [detailsOpen, setDetailsOpen] = useState(true);
   const [filter, setFilter] = useState("all"); // all | attention | pending | done
@@ -479,6 +512,136 @@ export default function CheckinStatusCard({ settingsVersion, onSettingChange, on
       addNotification({ type: "error", message: msg });
     } finally {
       setRunningKey(null);
+    }
+  };
+
+  const clearXhxPopupTimer = useCallback(() => {
+    if (xhxPopupTimerRef.current) {
+      clearInterval(xhxPopupTimerRef.current);
+      clearTimeout(xhxPopupTimerRef.current);
+      xhxPopupTimerRef.current = null;
+    }
+  }, []);
+
+  // Listen for same-origin postMessage from /api/oauth/xiaohuanxiong/captcha
+  // and submit the user's manual CAPTCHA receipt exactly once (no auto-retry).
+  useEffect(() => {
+    const onMessage = async (event) => {
+      if (event.origin !== window.location.origin) return;
+      const d = event.data;
+      if (!d || d.type !== "xhx-captcha" || typeof d.token !== "string") return;
+      const token = d.token.trim();
+      if (!token || token.length > 16384) return;
+      const pending = xhxPendingRef.current;
+      if (!pending) return;
+      xhxPendingRef.current = null;
+      clearXhxPopupTimer();
+      try {
+        const submitRes = await fetch(
+          `/api/usage/${encodeURIComponent(pending.connId)}/xiaohuanxiong-daily-claim`,
+          {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ captchaParam: token, claimToken: pending.claimToken }),
+          }
+        );
+        const result = await submitRes.json().catch(() => ({}));
+        if (!submitRes.ok) {
+          throw new Error(result?.message || result?.error || `HTTP ${submitRes.status}`);
+        }
+        addNotification({
+          type: result.outcome === "claimed" || result.outcome === "already" ? "success" : "warning",
+          message: result.message || translate("Verification failed"),
+        });
+        await loadStatus({ silent: true });
+      } catch (err) {
+        const msg = err?.message || translate("Verification failed");
+        setError(msg);
+        addNotification({ type: "error", message: msg });
+      } finally {
+        setVerifyingConnId(null);
+      }
+    };
+    window.addEventListener("message", onMessage);
+    return () => {
+      window.removeEventListener("message", onMessage);
+      clearXhxPopupTimer();
+    };
+  }, [addNotification, loadStatus, clearXhxPopupTimer]);
+
+  // Single user-initiated manual slider check-in (zero auto-retry). Works
+  // identically on Web, NAS/Docker/CLI and Electron desktop shell.
+  const handleManualCaptcha = async (itemKey, acc) => {
+    if (verifyingConnId || runningKey) return;
+    const captchaUrl = WEB_CAPTCHA_URLS[itemKey];
+    if (!captchaUrl || itemKey !== "xiaohuanxiong") return;
+    clearXhxPopupTimer();
+    setVerifyingConnId(acc.id);
+    setError("");
+    const endpoint = `/api/usage/${encodeURIComponent(acc.id)}/xiaohuanxiong-daily-claim`;
+    try {
+      const firstRes = await fetch(endpoint, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: "{}",
+      });
+      const first = await firstRes.json().catch(() => ({}));
+      if (!firstRes.ok) throw new Error(first?.message || first?.error || `HTTP ${firstRes.status}`);
+
+      if (first.outcome === "claimed" || first.outcome === "already") {
+        addNotification({ type: "success", message: first.message || translate("Claim completed") });
+        await loadStatus({ silent: true });
+        setVerifyingConnId(null);
+        return;
+      }
+      if (first.outcome !== "need_captcha" || !first.claimToken) {
+        addNotification({ type: "warning", message: first.message || translate("Verification failed") });
+        await loadStatus({ silent: true });
+        setVerifyingConnId(null);
+        return;
+      }
+
+      // Omit noopener so /api/oauth/xiaohuanxiong/captcha can postMessage back.
+      const claimToken = first.claimToken;
+      xhxPendingRef.current = { connId: acc.id, claimToken };
+      const popup = window.open(captchaUrl, "xhx-captcha", "width=460,height=620");
+      if (!popup) {
+        xhxPendingRef.current = null;
+        addNotification({
+          type: "warning",
+          message: translate("Popup blocked by browser. Please allow popups and try again, or verify on the provider page."),
+        });
+        setVerifyingConnId(null);
+        return;
+      }
+      addNotification({
+        type: "info",
+        message: translate("Complete the slider check in the popup window to finish claiming."),
+      });
+      xhxPopupTimerRef.current = setInterval(() => {
+        if (!xhxPendingRef.current || xhxPendingRef.current.claimToken !== claimToken) {
+          clearXhxPopupTimer();
+          return;
+        }
+        if (popup.closed) {
+          clearXhxPopupTimer();
+          // Brief grace period so a postMessage sent right before close wins the race.
+          xhxPopupTimerRef.current = setTimeout(() => {
+            xhxPopupTimerRef.current = null;
+            if (xhxPendingRef.current && xhxPendingRef.current.claimToken === claimToken) {
+              xhxPendingRef.current = null;
+              addNotification({ type: "warning", message: translate("Verification cancelled") });
+              setVerifyingConnId(null);
+            }
+          }, 1500);
+        }
+      }, 500);
+    } catch (err) {
+      xhxPendingRef.current = null;
+      const msg = err?.message || translate("Verification failed");
+      setError(msg);
+      addNotification({ type: "error", message: msg });
+      setVerifyingConnId(null);
     }
   };
 
@@ -919,7 +1082,15 @@ export default function CheckinStatusCard({ settingsVersion, onSettingChange, on
             {item.accounts.length > 0 ? (
               <div className={desc ? "pt-1 border-t border-border-subtle" : ""}>
                 {item.accounts.map((acc) => (
-                  <AccountRow key={`${item.key}-${acc.id}`} acc={acc} itemKey={item.key} />
+                  <AccountRow
+                    key={`${item.key}-${acc.id}`}
+                    acc={acc}
+                    itemKey={item.key}
+                    canManualVerify={Boolean(WEB_CAPTCHA_URLS[item.key])}
+                    verifying={Boolean(verifyingConnId) || Boolean(runningKey)}
+                    verifyingThis={verifyingConnId === acc.id}
+                    onManualVerify={handleManualCaptcha}
+                  />
                 ))}
               </div>
             ) : (

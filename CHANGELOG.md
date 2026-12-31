@@ -17,6 +17,11 @@
   - 强化 `open-sse/providers/registry/phanthycode.js` 的 `display.notice.text`（同步 `zh-CN` / `zh-TW` 词典与 `optimizer-i18n-literals.test.js` 白名单），明示高封号风险、上游参考插件 `magpie-PhanthyCode` 已不可访问及隐式签到已停用。
   - PR #270 中的连接测试重复部分（主线已由 `ed588c4b0` 修复 #269）及自动/手动每日签到接入暂不合入。
 
+- **商汤小浣熊签到滑块改为纯 Web 通用弹窗（不再维护桌面端专属弹窗）**：
+  - 将实验性页 `CheckinStatusCard.js` 直接接入现有同源验证页 `/api/oauth/xiaohuanxiong/captcha`（Web / NAS / Docker / CLI / Electron 桌面端共用一套实现，通过 `window.open` + `postMessage` 单次提交，支持拦截提示、关窗取消检测与 16KB token 长度上限）。
+  - 修复 `ConnectionRow.js` 漏传 `useEffect` 依赖数组、传 `noopener=false` 可能断开 `opener`、缺少拦截/取消态处理及缺 `useCallback` 等隐患；在 `/api/oauth/xiaohuanxiong/captcha` 补齐 2026-12-27 违规账号治理风险提示、深浅色暖色调样式、取消按钮与空回执防护。
+  - 同步补齐 `zh-CN` / `zh-TW` 词条、`optimizer-i18n-literals.test.js` 白名单及 `checkin-status-dashboard.test.js` 契约单测。
+
 ## v1.9.0（2026-12-29）
 
 - **彻底下架 Atria Dawn（`atria`，HTTP 410 Service retired）**：

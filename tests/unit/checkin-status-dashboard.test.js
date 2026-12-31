@@ -356,4 +356,36 @@ describe("Experimental page check-in status dashboard contract", () => {
       expect(missing, `${lang} missing keys`).toEqual([]);
     }
   });
+
+  it("wires CheckinStatusCard and ConnectionRow to the shared pure-Web slider CAPTCHA page", () => {
+    const connRow = read("src/app/(dashboard)/dashboard/providers/[id]/ConnectionRow.js");
+    const route = read("src/app/api/oauth/xiaohuanxiong/captcha/route.js");
+
+    // CheckinStatusCard uses pure Web same-origin popup (no Electron-only bridge).
+    expect(CARD).not.toContain("window.manualCaptcha");
+    expect(CARD).toContain('xiaohuanxiong: "/api/oauth/xiaohuanxiong/captcha"');
+    expect(CARD).toContain('translate("Verify manually")');
+    expect(CARD).toContain('window.open(captchaUrl, "xhx-captcha", "width=460,height=620")');
+    expect(CARD).not.toMatch(/window\.open\(captchaUrl[^)]*noopener/);
+    expect(CARD).toContain("d.type !== \"xhx-captcha\"");
+    expect(CARD).toContain("token.length > 16384");
+    expect(CARD).toContain("clearXhxPopupTimer");
+    expect(CARD).toContain("captchaParam: token, claimToken: pending.claimToken");
+    // Loomy remains un-wired until its upstream protocol is captured.
+    expect(CARD).not.toMatch(/loomy:\s*"\/api\/oauth\//);
+
+    // ConnectionRow omits noopener so postMessage reaches opener, uses useCallback
+    // and keeps the effect dependency array intact.
+    expect(connRow).toContain("import { useState, useEffect, useRef, useCallback } from \"react\";");
+    expect(connRow).toContain('window.open("/api/oauth/xiaohuanxiong/captcha", "xhx-captcha", "width=460,height=620")');
+    expect(connRow).not.toMatch(/window\.open\("\/api\/oauth\/xiaohuanxiong\/captcha"[^)]*noopener/);
+    expect(connRow).toContain("}, [doXhxClaim, clearXhxPopupTimer]);");
+    expect(connRow).toContain("if (!popup)");
+
+    // Shared popup page keeps X-Frame-Options: DENY, manual-only notice and 2026-12-27 risk warning.
+    expect(route).toContain('"X-Frame-Options": "DENY"');
+    expect(route).toContain("2026-12-27");
+    expect(route).not.toContain("startTracelessVerification");
+    expect(route).toContain("window.opener.postMessage({ type: 'xhx-captcha', token: token }, window.location.origin)");
+  });
 });

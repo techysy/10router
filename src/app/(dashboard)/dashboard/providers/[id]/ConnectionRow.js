@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useEffect, useRef } from "react";
+import { useState, useEffect, useRef, useCallback } from "react";
 import { createPortal } from "react-dom";
 import { getStatusVariant as getConnectionStatusVariant } from "@/shared/utils/connectionStatus";
 import { classifyConnectionCooldown, sameConnectionCooldown } from "@/shared/utils/connectionCooldown";
@@ -304,14 +304,23 @@ export default function ConnectionRow({ connection, remainingCredits, proxyPools
     }
   };
 
-  // 商汤小浣熊每日积分签到：两步 prepare + claim，需滑块验证码时弹独立窗口
-  // （/api/oauth/xiaohuanxiong/captcha），postMessage 回传 param 后带 claimToken 重试。
+  // 商汤小浣熊每日积分签到：两步 prepare + claim，需滑块验证码时弹独立同源窗口
+  // （/api/oauth/xiaohuanxiong/captcha），postMessage 回传 param 后带 claimToken 单次重试。
   const [xhxClaiming, setXhxClaiming] = useState(false);
   const [xhxClaimResult, setXhxClaimResult] = useState(null);
   const xhxPendingRef = useRef(null);
+  const xhxPopupTimerRef = useRef(null);
   const showXhxDailyClaim = connection.provider === "xiaohuanxiong" && !connection.external;
 
-  const doXhxClaim = async (captchaParam = "", claimToken = null) => {
+  const clearXhxPopupTimer = useCallback(() => {
+    if (xhxPopupTimerRef.current) {
+      clearInterval(xhxPopupTimerRef.current);
+      clearTimeout(xhxPopupTimerRef.current);
+      xhxPopupTimerRef.current = null;
+    }
+  }, []);
+
+  const doXhxClaim = useCallback(async (captchaParam = "", claimToken = null) => {
     const response = await fetch(`/api/usage/${connection.id}/xiaohuanxiong-daily-claim`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
@@ -320,36 +329,67 @@ export default function ConnectionRow({ connection, remainingCredits, proxyPools
     const result = await response.json().catch(() => ({}));
     if (!response.ok) throw new Error(result.error || result.message || "领取失败，请稍后重试");
     return result;
-  };
+  }, [connection.id]);
 
   useEffect(() => {
     const onMessage = (event) => {
       if (event.origin !== window.location.origin) return;
       const d = event.data;
-      if (!d || d.type !== "xhx-captcha" || typeof d.token !== "string") return;
+      if (!d || d.type !== "xhx-captcha" || typeof d.token !== "string" || !d.token.trim()) return;
       const pending = xhxPendingRef.current;
       if (!pending) return;
       xhxPendingRef.current = null;
-      doXhxClaim(d.token, pending.claimToken)
+      clearXhxPopupTimer();
+      doXhxClaim(d.token.trim(), pending.claimToken)
         .then(setXhxClaimResult)
         .catch((error) => setXhxClaimResult({ claimed: false, outcome: "failed", points: 0, balance: null, message: error.message || "领取失败" }))
         .finally(() => setXhxClaiming(false));
     };
     window.addEventListener("message", onMessage);
-    return () => window.removeEventListener("message", onMessage);
-  });
+    return () => {
+      window.removeEventListener("message", onMessage);
+      clearXhxPopupTimer();
+    };
+  }, [doXhxClaim, clearXhxPopupTimer]);
 
   const handleXhxDailyClaim = async () => {
     if (xhxClaiming) return;
+    clearXhxPopupTimer();
     setXhxClaiming(true);
     setXhxClaimResult(null);
     try {
       const result = await doXhxClaim();
       if (result.outcome === "need_captcha" && result.claimToken) {
-        // 服务端无法静默过滑块：弹独立验证窗，等 postMessage 回来再带 claimToken 重试
-        xhxPendingRef.current = { claimToken: result.claimToken };
-        window.open("/api/oauth/xiaohuanxiong/captcha", "xhx-captcha", "width=460,height=600,noopener=false");
+        // 服务端无法静默过滑块：弹独立验证窗，等 postMessage 回来再带 claimToken 提交一次
+        // 不要带 noopener：验证页要靠 window.opener.postMessage 把回执传回来。
+        const claimToken = result.claimToken;
+        xhxPendingRef.current = { claimToken };
+        const popup = window.open("/api/oauth/xiaohuanxiong/captcha", "xhx-captcha", "width=460,height=620");
+        if (!popup) {
+          xhxPendingRef.current = null;
+          setXhxClaimResult({ claimed: false, outcome: "need_captcha", points: 0, balance: null, message: "弹窗被浏览器拦截，请允许弹窗后重试" });
+          setXhxClaiming(false);
+          return;
+        }
         setXhxClaimResult({ claimed: false, outcome: "need_captcha", points: 0, balance: null, message: "请在弹出的窗口中完成滑块验证，验证后自动继续领取" });
+        xhxPopupTimerRef.current = setInterval(() => {
+          if (!xhxPendingRef.current || xhxPendingRef.current.claimToken !== claimToken) {
+            clearXhxPopupTimer();
+            return;
+          }
+          if (popup.closed) {
+            clearXhxPopupTimer();
+            // 给 postMessage 留 1.5s 抵达窗口，避免刚过完滑块关窗被误判为取消
+            xhxPopupTimerRef.current = setTimeout(() => {
+              xhxPopupTimerRef.current = null;
+              if (xhxPendingRef.current && xhxPendingRef.current.claimToken === claimToken) {
+                xhxPendingRef.current = null;
+                setXhxClaimResult({ claimed: false, outcome: "need_captcha", points: 0, balance: null, message: "已取消滑块验证" });
+                setXhxClaiming(false);
+              }
+            }, 1500);
+          }
+        }, 500);
         return;
       }
       setXhxClaimResult(result);

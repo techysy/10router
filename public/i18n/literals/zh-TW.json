@@ -1577,5 +1577,10 @@
   "Large numbers as 亿/万 (zh) or M/B (en); off → full numbers": "大數值顯示為 億/萬（中文）或 M/B（英文）；關閉則顯示完整數字",
   "Record request details for inspection in the logs view": "記錄請求詳情以在日誌檢視中查看",
   "Remote Mode": "遠端模式",
-  "Local Mode - All data stored on your machine": "本地模式 - 所有資料皆儲存於您的電腦"
+  "Local Mode - All data stored on your machine": "本地模式 - 所有資料皆儲存於您的電腦",
+  "Verify manually": "手動驗證",
+  "Verification cancelled": "已取消驗證",
+  "Verification failed": "驗證失敗，請稍後重試",
+  "Complete the slider check in the popup window to finish claiming.": "請在彈出的視窗中完成滑塊驗證，驗證後自動繼續領取。",
+  "Popup blocked by browser. Please allow popups and try again, or verify on the provider page.": "彈窗被瀏覽器攔截，請允許彈窗後重試，或前往供應商頁面領取。"
 }
