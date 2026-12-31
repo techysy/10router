@@ -9,8 +9,11 @@ import http from "node:http";
 vi.setConfig({ testTimeout: 20000 });
 
 // stub 掉 exchangeTokens / createProviderConnection（provider DB 层），只验证代理的请求分诊
-vi.mock("../src/lib/oauth/providers.js", () => ({
-  exchangeTokens: vi.fn(async () => { throw new Error("SHOULD NOT BE CALLED for bare GET"); }),
+const { exchangeTokensMock } = vi.hoisted(() => ({
+  exchangeTokensMock: vi.fn(async () => { throw new Error("SHOULD NOT BE CALLED for bare GET"); }),
+}));
+vi.mock("../../src/lib/oauth/providers.js", () => ({
+  exchangeTokens: (...args) => exchangeTokensMock(...args),
 }));
 vi.mock("@/models", () => ({
   createProviderConnection: vi.fn(async () => { throw new Error("SHOULD NOT CREATE CONNECTION"); }),
@@ -22,6 +25,8 @@ describe("Trae proxy bare-GET guard", () => {
 
   beforeEach(async () => {
     vi.resetModules();
+    exchangeTokensMock.mockReset();
+    exchangeTokensMock.mockImplementation(async () => { throw new Error("SHOULD NOT BE CALLED for bare GET"); });
     ({ startTraeProxy, stopTraeProxy, registerTraeSession, getTraeSessionStatus } = await import("../../src/lib/oauth/utils/server.js"));
     fetchMock = vi.fn();
     vi.stubGlobal("fetch", fetchMock);
@@ -96,5 +101,38 @@ describe("Trae proxy bare-GET guard", () => {
     const r = await hit(port, `/authorize?error=user_cancel&error_description=nope`);
     expect(r.body).not.toContain("alive");
     expect(r.body).toContain("Authentication Failed");
+  });
+
+  it("回调透传 session.state 给 exchangeTokens，并在失败时输出脱敏日志", async () => {
+    const warnSpy = vi.spyOn(console, "warn").mockImplementation(() => {});
+    const fakeJwt = "eyJhbGciOiJSUzI1NiJ9.secretpayload.secretsig";
+    exchangeTokensMock.mockRejectedValueOnce(
+      new Error(`Trae AuthCode ExchangeToken failed (intl): growsg-normal.trae.ai/trae/api/v3/oauth/ExchangeToken HTTP 400 (Code=10101 authCode=secret-ac-999 codeVerifier=secret-cv-999 ${fakeJwt})`)
+    );
+    const { port } = await startTraeProxy();
+    registerTraeSession({ state: "trace-state-123", provider: "trae" });
+    const r = await hit(port, `/authorize?authCode=secret-ac-999&loginHost=www.trae.ai`);
+    expect(r.body).toContain("Authentication Failed");
+    expect(exchangeTokensMock).toHaveBeenCalledTimes(1);
+    const [providerArg, rawArg, redirectArg, verifierArg, stateArg] = exchangeTokensMock.mock.calls[0];
+    expect(providerArg).toBe("trae");
+    expect(rawArg).toContain("/authorize?");
+    expect(redirectArg).toBeNull();
+    expect(verifierArg).toBeNull();
+    expect(stateArg).toBe("trace-state-123");
+
+    expect(warnSpy).toHaveBeenCalledTimes(1);
+    const logged = String(warnSpy.mock.calls[0][0]);
+    expect(logged).toContain("[oauth] trae callback exchange failed:");
+    expect(logged).toContain("Code=10101");
+    expect(logged).not.toContain("secret-ac-999");
+    expect(logged).not.toContain("secret-cv-999");
+    expect(logged).not.toContain(fakeJwt);
+    expect(logged).toContain("[REDACTED]");
+
+    const status = getTraeSessionStatus("trace-state-123");
+    expect(status.status).toBe("error");
+    expect(status.error).not.toContain("secret-ac-999");
+    expect(status.error).not.toContain(fakeJwt);
   });
 });

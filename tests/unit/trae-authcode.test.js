@@ -162,6 +162,78 @@ describe("Trae 新版授权 — PKCE + AuthCode", () => {
       expect(cb).toMatch(/^http:\/\/127\.0\.0\.1:\d+\/authorize$/);
     }
   });
+
+  it("回调缺 loginTraceID 时，仍可凭透传的 state 找回 pending PKCE 与设备上下文", async () => {
+    const trae = (await import("../../src/lib/oauth/providers/trae.js")).default;
+    const cfg = await trae.prepareConfig(trae.config);
+    const authUrl = new URL(trae.buildAuthUrl(cfg, "http://127.0.0.1:1/authorize", cfg.loginTraceID));
+    const tokens = await trae.exchangeToken(
+      cfg,
+      `/authorize?authCode=ac-no-trace&loginHost=www.trae.ai`,
+      undefined, undefined,
+      cfg.loginTraceID
+    );
+    expect(tokens.accessToken).toBe("jwt-new");
+    const exchangeCall = calls.find((c) => c.url.includes("/trae/api/v3/oauth/ExchangeToken"));
+    const body = JSON.parse(exchangeCall.body);
+    expect(body.CodeVerifier).toBeTruthy();
+    expect(s256(body.CodeVerifier)).toBe(authUrl.searchParams.get("code_challenge"));
+    expect(body.DeviceInfo.DeviceID).toBe(authUrl.searchParams.get("device_id"));
+    expect(body.DeviceInfo.MachineID).toBe(authUrl.searchParams.get("machine_id"));
+  });
+
+  it("全部 attempt 失败时保留所有 host + status + 上游 JSON 错误码摘要，且脱敏凭据", async () => {
+    const trae = (await import("../../src/lib/oauth/providers/trae.js")).default;
+    const cfg = await trae.prepareConfig(trae.config);
+    const secretCode = "super-secret-auth-code-999999";
+    const fakeJwt = "eyJhbGciOiJSUzI1NiJ9.secretpayload.secretsig";
+    globalThis.fetch = vi.fn(async (url) => {
+      const u = String(url);
+      if (u.includes("growsg-normal.trae.ai")) {
+        return new Response(JSON.stringify({
+          ResponseMetadata: { Error: { Code: "10101", Message: `Invalid param: authCode is required (${secretCode})` } },
+        }), { status: 400 });
+      }
+      if (u.includes("grow-normal.trae.ai")) {
+        return new Response(JSON.stringify({
+          Code: "10102",
+          Message: `Rejected token ${fakeJwt}`,
+        }), { status: 400 });
+      }
+      throw new Error(`network fail authCode=${secretCode}`);
+    });
+    let errMsg = "";
+    try {
+      await trae.exchangeToken(cfg, `/authorize?authCode=${secretCode}&loginHost=www.trae.ai`, undefined, undefined, cfg.loginTraceID);
+    } catch (e) {
+      errMsg = e.message;
+    }
+    expect(errMsg).toContain("Trae AuthCode ExchangeToken failed (intl):");
+    expect(errMsg).toContain("growsg-normal.trae.ai/trae/api/v3/oauth/ExchangeToken HTTP 400");
+    expect(errMsg).toContain("Code=10101 Invalid param: authCode is required");
+    expect(errMsg).toContain("grow-normal.trae.ai/trae/api/v3/oauth/ExchangeToken HTTP 400");
+    expect(errMsg).toContain("Code=10102");
+    expect(errMsg).toContain("grow-normal.traeapi.us/trae/api/v3/oauth/ExchangeToken network fail");
+    expect(errMsg).not.toContain(secretCode);
+    expect(errMsg).not.toContain(fakeJwt);
+    expect(errMsg).toContain("[REDACTED]");
+  });
+
+  it("CN apiHostAllow 剥离协议头后允许白名单回调 host 优先，且拦截非白名单 host；支持 apiHost/APIHost 别名", async () => {
+    const traeCn = (await import("../../src/lib/oauth/providers/trae.js")).traeCn;
+    const cfg1 = await traeCn.prepareConfig(traeCn.config);
+    calls = [];
+    await traeCn.exchangeToken(cfg1, `/authorize?authCode=ac-cn-1&apiHost=api.trae.com.cn`, undefined, undefined, cfg1.loginTraceID);
+    const cnCalls1 = calls.filter((c) => c.url.includes("/trae/api/v3/oauth/ExchangeToken"));
+    expect(cnCalls1[0].url).toBe("https://api.trae.com.cn/trae/api/v3/oauth/ExchangeToken");
+
+    const cfg2 = await traeCn.prepareConfig(traeCn.config);
+    calls = [];
+    await traeCn.exchangeToken(cfg2, `/authorize?authCode=ac-cn-2&APIHost=evil.example.com&userRegion=CN`, undefined, undefined, cfg2.loginTraceID);
+    const cnCalls2 = calls.filter((c) => c.url.includes("/trae/api/v3/oauth/ExchangeToken"));
+    expect(cnCalls2.some((c) => c.url.includes("evil.example.com"))).toBe(false);
+    expect(cnCalls2[0].url).toBe("https://api.trae.cn/trae/api/v3/oauth/ExchangeToken");
+  });
 });
 
 describe("Trae executor — 设备指纹与换站重试", () => {

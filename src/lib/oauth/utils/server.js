@@ -518,7 +518,7 @@ export function startTraeProxy() {
         const { exchangeTokens } = await import("../providers.js");
         const { createProviderConnection } = await import("@/models");
         const proxyProvider = session.provider || "trae";
-        const tokenData = await exchangeTokens(proxyProvider, rawCallback);
+        const tokenData = await exchangeTokens(proxyProvider, rawCallback, null, null, session.state);
         const connection = await createProviderConnection({
           provider: proxyProvider,
           authType: "oauth",
@@ -534,10 +534,16 @@ export function startTraeProxy() {
         res.writeHead(200, { "Content-Type": "text/html; charset=utf-8" });
         res.end(renderCodexResultPage(true, "You can close this window."));
       } catch (err) {
+        const safeMsg = String(err?.message || "Unknown error")
+          .replace(/eyJ[A-Za-z0-9_-]{8,}(?:\.[A-Za-z0-9_-]*){0,2}/g, "[REDACTED]")
+          .replace(/\b(Bearer|Cloud-IDE-JWT)\s+[^\s"'&,;}]+/gi, "$1 [REDACTED]")
+          .replace(/\b(auth_?code|code_?verifier|refresh_?token|access_?token)(["']?\s*[:=]\s*["']?)[^\s"'&,;}]+/gi, "$1$2[REDACTED]")
+          .slice(0, 1000);
         session.status = "error";
-        session.error = err.message;
+        session.error = safeMsg;
+        console.warn(`[oauth] ${session.provider || "trae"} callback exchange failed: ${safeMsg}`);
         res.writeHead(200, { "Content-Type": "text/html; charset=utf-8" });
-        res.end(renderCodexResultPage(false, err.message));
+        res.end(renderCodexResultPage(false, safeMsg));
       } finally {
         stopTraeProxy();
       }

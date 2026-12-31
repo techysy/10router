@@ -190,7 +190,7 @@ function parseTraeCallback(raw) {
   }
   const refreshToken = pick(["refreshToken", "refresh_token", "RefreshToken"]);
   if (!refreshToken && !authCode) throw new Error("Trae callback missing authCodeInfo/AuthCode and refreshToken");
-  const loginHost = pick(["loginHost", "login_host", "LoginHost", "host", "consoleHost"]);
+  const loginHost = pick(["loginHost", "login_host", "LoginHost", "host", "consoleHost", "apiHost", "APIHost"]);
   const userRegion = pick(["userRegion", "user_region", "UserRegion", "loginRegion", "login_region", "LoginRegion"]);
   const userTag = pick(["userTag", "user_tag", "UserTag"]);
   const traceId = pick(["loginTraceID", "login_trace_id", "loginTraceId"]);
@@ -275,6 +275,68 @@ function traeExchangeHeaders() {
   };
 }
 
+function redactTraeErrorText(raw, secrets = []) {
+  let s = String(raw || "").replace(/\s+/g, " ").trim();
+  for (const secret of secrets) {
+    const value = String(secret || "");
+    if (value.length >= 8) {
+      s = s.split(value).join("[REDACTED]");
+    }
+  }
+  s = s
+    .replace(/eyJ[A-Za-z0-9_-]{8,}(?:\.[A-Za-z0-9_-]*){0,2}/g, "[REDACTED]")
+    .replace(/\b(Bearer|Cloud-IDE-JWT)\s+[^\s"'&,;}]+/gi, "$1 [REDACTED]")
+    .replace(/\b(auth_?code|code_?verifier|refresh_?token|access_?token)(["']?\s*[:=]\s*["']?)[^\s"'&,;}]+/gi, "$1$2[REDACTED]");
+  if (s.length > 160) s = `${s.slice(0, 160)}...`;
+  return s;
+}
+
+function summarizeTraeErrorBody(text, secrets = []) {
+  if (!text) return "";
+  try {
+    const data = JSON.parse(text);
+    const code = extractJsonPath(data, [
+      ["ResponseMetadata", "Error", "Code"],
+      ["responseMetadata", "error", "code"],
+      ["Result", "Code"],
+      ["data", "Code"],
+      ["Code"],
+      ["code"],
+      ["error_code"],
+      ["errorCode"],
+    ]);
+    const msg = extractJsonPath(data, [
+      ["ResponseMetadata", "Error", "Message"],
+      ["responseMetadata", "error", "message"],
+      ["Result", "Message"],
+      ["data", "Message"],
+      ["Message"],
+      ["message"],
+      ["msg"],
+      ["error_description"],
+      ["error"],
+    ]);
+    const parts = [];
+    if (code !== null && code !== undefined && String(code).trim() !== "") {
+      parts.push(`Code=${redactTraeErrorText(code, secrets)}`);
+    }
+    if (msg !== null && msg !== undefined && String(msg).trim() !== "") {
+      parts.push(redactTraeErrorText(msg, secrets));
+    }
+    if (parts.length > 0) return parts.join(" ");
+  } catch { /* non-JSON body */ }
+  return redactTraeErrorText(text, secrets);
+}
+
+function formatTraeAttemptLabel(url) {
+  try {
+    const u = new URL(url);
+    return `${u.host}${u.pathname}`;
+  } catch {
+    return String(url || "");
+  }
+}
+
 // POST {origin}/trae/api/v3/oauth/ExchangeToken — AuthCode + PKCE + DeviceInfo
 // CN 链整体对齐 CD traeAuth.exchangeAuthCode（真机验证过的三段降级）：
 //   ① 新端点 v3 + 嵌套 DeviceInfo（muskke 口径）
@@ -304,7 +366,8 @@ async function fetchTraeAuthCodeExchange(authCode, codeVerifier, region = "intl"
   const legacyPath = TRAE_CONFIG.exchangeTokenPath;
   // host 候选：回调 host（仅认 API 域，console 域 www.* 跳过——真机回调带的是 api.trae.cn）
   // → 各自站点的 origins。CN 在每个 host 上按三段形态降级；intl 只打 v3。
-  const apiHostAllow = isCn ? TRAE_CONFIG.cnApiOrigins : TRAE_CONFIG.authCodeOrigins.map((o) => o.replace(/^https:\/\//, ""));
+  const apiHostAllow = (isCn ? TRAE_CONFIG.cnApiOrigins : TRAE_CONFIG.authCodeOrigins)
+    .map((o) => o.replace(/^https?:\/\//, "").replace(/\/+$/, "").toLowerCase());
   const cbHost = String(callbackHost || "").toLowerCase().replace(/^https?:\/\//, "").split("/")[0];
   const hostChain = [];
   if (cbHost && apiHostAllow.includes(cbHost)) hostChain.push(`https://${cbHost}`);
@@ -336,9 +399,11 @@ async function fetchTraeAuthCodeExchange(authCode, codeVerifier, region = "intl"
     }
   }
 
-  let lastErr = "no successful response";
+  const secrets = [authCode, codeVerifier].filter(Boolean);
+  const errors = [];
   let wrongSide = false;
   for (const attempt of attempts) {
+    const label = formatTraeAttemptLabel(attempt.url);
     try {
       const res = await fetch(attempt.url, {
         method: "POST",
@@ -348,10 +413,11 @@ async function fetchTraeAuthCodeExchange(authCode, codeVerifier, region = "intl"
       const text = await res.text();
       if (!res.ok) {
         if (text.includes("20101") || /refresh token is invalid|Token 无效/i.test(text)) wrongSide = true;
-        lastErr = `${attempt.url} HTTP ${res.status}`;
+        const detail = summarizeTraeErrorBody(text, secrets);
+        errors.push(detail ? `${label} HTTP ${res.status} (${detail})` : `${label} HTTP ${res.status}`);
         continue;
       }
-      let data; try { data = JSON.parse(text); } catch { lastErr = `${attempt.url} invalid JSON`; continue; }
+      let data; try { data = JSON.parse(text); } catch { errors.push(`${label} invalid JSON`); continue; }
       // v3 端点的真机实测契约（#99 换票对照实验）：HTTP 200 + Result.Token（不是
       // AccessToken！）+ Result.RefreshToken + BoundDeviceID/DeviceBindStatus=BOUND
       //（服务端另行绑定设备号）。旧端点扁平体对新版授权码回 10101——留着只为兼容
@@ -361,8 +427,8 @@ async function fetchTraeAuthCodeExchange(authCode, codeVerifier, region = "intl"
         ["accessToken"], ["access_token"], ["Result", "Token"], ["data", "Token"], ["Token"], ["token"],
       ]);
       if (!accessToken) {
-        const msg = extractJsonPath(data, [["message"], ["msg"], ["error"], ["Result", "Message"], ["data", "Message"]]) || "missing AccessToken";
-        lastErr = `${attempt.url} ${msg}`;
+        const detail = summarizeTraeErrorBody(text, secrets) || "missing AccessToken";
+        errors.push(`${label} HTTP ${res.status} (${detail})`);
         continue;
       }
       return {
@@ -377,7 +443,7 @@ async function fetchTraeAuthCodeExchange(authCode, codeVerifier, region = "intl"
           ["Result", "RefreshExpireAt"], ["Result", "refreshExpireAt"], ["data", "RefreshExpireAt"], ["refreshExpireAt"],
         ]),
       };
-    } catch (e) { lastErr = `${attempt.url} ${e.message}`; }
+    } catch (e) { errors.push(`${label} ${redactTraeErrorText(e.message, secrets)}`); }
   }
   if (wrongSide) {
     const want = isCn ? "国内站 (trae.cn)" : "国际站 (trae.ai)";
@@ -387,7 +453,7 @@ async function fetchTraeAuthCodeExchange(authCode, codeVerifier, region = "intl"
       `连的是 ${hostChain[0]}。`
     );
   }
-  throw new Error(`Trae AuthCode ExchangeToken failed (${region}): ${lastErr}`);
+  throw new Error(`Trae AuthCode ExchangeToken failed (${region}): ${errors.length ? errors.join(" | ") : "no successful response"}`);
 }
 
 // POST GetUserInfo with x-cloudide-token → identity fields used by SOLO common_params.
