@@ -389,6 +389,18 @@ const PUBLIC_LITERAL_ALLOWLIST = [
   "session-round-robin",
   "{count} active channels",
   "{time} arrives",
+  // 更新日志弹窗重构新增的公共文案 key（zh-CN / zh-TW）。
+  "Bundled copy",
+  "Collapse all",
+  "Current",
+  "Expand all",
+  "Full CHANGELOG.md",
+  "Latest",
+  "No changelog entries available.",
+  "Online latest",
+  "Show full text",
+  "Show remaining ({count})",
+  "{count} items",
 ];
 
 
