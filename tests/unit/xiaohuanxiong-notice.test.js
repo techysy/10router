@@ -47,8 +47,34 @@ describe("Xiaohuanxiong risk announcement notice", () => {
     );
     expect(pageSrc).toContain("expandedNotices");
     expect(pageSrc).toContain('isLong && !isExpanded ? "line-clamp-1" : ""');
-    expect(pageSrc).toContain('aria-expanded={isExpanded}');
+    expect(pageSrc).toContain("aria-expanded={isExpanded}");
     expect(pageSrc).toContain('translate("Collapse")');
     expect(pageSrc).toContain('translate("more")');
+  });
+
+  it("groups notices tightly, applies warning semantics to risk notices, and strips duplicate warning emoji", () => {
+    const pageSrc = readFileSync(
+      resolve(rootDir, "src/app/(dashboard)/dashboard/providers/[id]/page.js"),
+      "utf8",
+    );
+    expect(pageSrc).toContain("flex flex-col gap-2");
+    expect(pageSrc).toContain("isWarningNotice(notice)");
+    expect(pageSrc).toContain('isWarning ? "ui-alert-warning" : "ui-tone-info"');
+    expect(pageSrc).toContain('isWarning ? "warning" : "info"');
+    expect(pageSrc).toContain("stripLeadingWarningEmoji");
+
+    const helperStart = pageSrc.indexOf("const WARNING_NOTICE_RE");
+    const helperEnd = pageSrc.indexOf("function sleep(");
+    const helpers = new Function(
+      `${pageSrc.slice(helperStart, helperEnd)}; return { isWarningNotice, stripLeadingWarningEmoji };`,
+    )();
+
+    const xhxNotice = xiaohuanxiongRegistry.display.notice.notices[0];
+    expect(helpers.isWarningNotice(xhxNotice)).toBe(true);
+    expect(helpers.stripLeadingWarningEmoji(xhxNotice).startsWith("官方风控声明")).toBe(true);
+    expect(helpers.isWarningNotice(xiaohuanxiongRegistry.display.notice.text)).toBe(false);
+    expect(helpers.isWarningNotice("High ban risk: Sign in with your own account.")).toBe(true);
+    expect(helpers.isWarningNotice("高封号风险：请自行评估")).toBe(true);
+    expect(helpers.isWarningNotice("【阿里云】Meoo个人版权益12月1日起调整")).toBe(false);
   });
 });

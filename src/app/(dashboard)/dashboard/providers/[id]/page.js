@@ -69,6 +69,19 @@ const AUTO_PING_SETTINGS_KEYS = {
   codex: "codexAutoPing",
 };
 
+const WARNING_NOTICE_RE = /^(?:⚠️|⚠)|(?:官方风控|风控声明|封号风险|高封号|high ban risk|ban risk|may be suspended)/i;
+
+/** 识别风控/封号类公告，切换 warning 语义样式与图标，不改动 registry 原始文案。 */
+function isWarningNotice(text) {
+  return typeof text === "string" && WARNING_NOTICE_RE.test(text.trim());
+}
+
+/** 左侧已渲染 Material warning 图标时，剥离文本开头重复的 ⚠️ / ⚠，避免双图标。 */
+function stripLeadingWarningEmoji(text) {
+  if (typeof text !== "string") return text;
+  return text.replace(/^(?:⚠️|⚠)\s*/, "");
+}
+
 function sleep(ms) {
   return new Promise((resolve) => setTimeout(resolve, ms));
 }
@@ -2312,9 +2325,15 @@ export default function ProviderDetailPage() {
   };
   const headerIconPath = getHeaderIconPath();
   const headerIconIsRemote = typeof headerIconPath === "string" && headerIconPath.startsWith("http");
+  const hasProviderNotices =
+    Boolean(providerInfo.deprecated) ||
+    Boolean(providerInfo.notice?.notices?.length) ||
+    Boolean(providerInfo.notice?.text && !providerInfo.deprecated);
 
   return (
     <div className="flex min-w-0 flex-col gap-6 px-1 sm:gap-8 sm:px-0">
+      {/* Header + notices grouped closer than main content sections */}
+      <div className="flex min-w-0 flex-col gap-3 sm:gap-4">
       {/* Header */}
       <div className="min-w-0">
         <Link
@@ -2399,87 +2418,124 @@ export default function ProviderDetailPage() {
         </div>
       </div>
 
-      {providerInfo.deprecated && (
-        <div className="flex items-center gap-2 px-3 py-2 rounded-lg bg-yellow-500/10 border border-yellow-500/30">
-          <span className="material-symbols-outlined text-[16px] text-yellow-500 mt-0.5 shrink-0">warning</span>
-          <p className="text-xs text-red-600 dark:text-yellow-400 leading-relaxed">{providerInfo.deprecationNotice}</p>
-        </div>
-      )}
-
-      {providerInfo.notice?.notices?.map((notice, idx) => {
-        const isLong = typeof notice === "string" && notice.length > 80;
-        const isExpanded = expandedNotices[idx] === true;
-        return (
-          <div
-            key={notice}
-            className="flex items-start gap-2 rounded-lg border border-blue-500/30 bg-blue-500/10 px-3 py-2"
-          >
-            <span className="material-symbols-outlined text-[16px] text-blue-500 shrink-0 mt-0.5">info</span>
-            <p
-              className={`min-w-0 flex-1 text-xs leading-relaxed text-blue-600 dark:text-blue-400 ${
-                isLong && !isExpanded ? "line-clamp-1" : ""
-              }`}
-            >
-              {notice}
-            </p>
-            {isLong && (
-              <button
-                type="button"
-                aria-expanded={isExpanded}
-                onClick={() =>
-                  setExpandedNotices((prev) => ({ ...prev, [idx]: !isExpanded }))
-                }
-                className="shrink-0 mt-0.5 inline-flex items-center gap-0.5 text-xs font-medium text-blue-600 dark:text-blue-400 hover:underline whitespace-nowrap cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500/40 rounded capitalize"
-              >
-                <span>{isExpanded ? translate("Collapse") : translate("more")}</span>
-                <span aria-hidden="true" className="material-symbols-outlined text-[14px]">
-                  {isExpanded ? "expand_less" : "expand_more"}
-                </span>
-              </button>
-            )}
-          </div>
-        );
-      })}
-      {providerInfo.notice?.text && !providerInfo.deprecated && (
-        <div className="flex flex-col gap-2 rounded-lg border border-blue-500/30 bg-blue-500/10 px-3 py-2 sm:flex-row sm:items-center">
-          <span className="material-symbols-outlined text-[16px] text-blue-500 shrink-0">info</span>
-          <p className="min-w-0 flex-1 text-xs leading-relaxed text-blue-600 dark:text-blue-400">
-            {(() => {
-              const full = translate(providerInfo.notice.text);
-              const link = providerInfo.notice.textLink;
-              // 描述里的产品名 → 内联链接（registry textLink）：用户读到
-              // CreditDaddy 这类名字时，下一反应就是「去哪下载」。按译文
-              // 分段拼接，词条里与原文里都含 term，两种语言都对得上。
-              if (!link?.term || !full.includes(link.term)) return full;
-              return full.split(link.term).map((part, i) => (
-                <Fragment key={i}>
-                  {i > 0 && (
-                    <a
-                      href={link.href}
-                      target="_blank"
-                      rel="noopener noreferrer"
-                      className="underline decoration-blue-400/50 underline-offset-2 transition-colors hover:decoration-blue-500"
-                    >
-                      {link.term}
-                    </a>
-                  )}
-                  {part}
-                </Fragment>
-              ));
-            })()}
-          </p>
-          {providerInfo.notice.apiKeyUrl && (
-            <a
-              href={providerInfo.notice.apiKeyUrl}
-              target="_blank"
-              rel="noopener noreferrer"
-              className="inline-flex justify-center rounded bg-blue-500 px-2 py-1 text-xs font-medium text-white transition-colors hover:bg-blue-600 sm:py-0.5"
-            >
-              {translate("Get API Key →")}
-            </a>
+      {hasProviderNotices && (
+        <div className="flex flex-col gap-2">
+          {providerInfo.deprecated && (
+            <div className="flex items-start gap-2.5 rounded-xl border px-3.5 py-2 ui-alert-warning">
+              <span className="flex h-5 shrink-0 items-center">
+                <span aria-hidden="true" className="material-symbols-outlined text-[16px]">warning</span>
+              </span>
+              <p className="min-w-0 flex-1 text-xs leading-5">
+                {stripLeadingWarningEmoji(providerInfo.deprecationNotice)}
+              </p>
+            </div>
           )}
+
+          {providerInfo.notice?.notices?.map((notice, idx) => {
+            const isLong = typeof notice === "string" && notice.length > 80;
+            const isExpanded = expandedNotices[idx] === true;
+            const isWarning = isWarningNotice(notice);
+            const displayNotice = isWarning ? stripLeadingWarningEmoji(notice) : notice;
+            return (
+              <div
+                key={notice}
+                className={`flex items-start gap-2.5 rounded-xl border px-3.5 py-2 ${
+                  isWarning ? "ui-alert-warning" : "ui-tone-info"
+                }`}
+              >
+                <span className="flex h-5 shrink-0 items-center">
+                  <span aria-hidden="true" className="material-symbols-outlined text-[16px]">
+                    {isWarning ? "warning" : "info"}
+                  </span>
+                </span>
+                <p
+                  className={`min-w-0 flex-1 text-xs leading-5 ${
+                    isLong && !isExpanded ? "line-clamp-1" : ""
+                  }`}
+                >
+                  {displayNotice}
+                </p>
+                {isLong && (
+                  <button
+                    type="button"
+                    aria-expanded={isExpanded}
+                    onClick={() =>
+                      setExpandedNotices((prev) => ({ ...prev, [idx]: !isExpanded }))
+                    }
+                    className={`ml-2 inline-flex h-5 shrink-0 items-center gap-0.5 rounded-md bg-black/[0.04] px-1.5 text-[11px] font-medium whitespace-nowrap capitalize transition-colors hover:bg-black/[0.08] cursor-pointer focus-visible:outline-none focus-visible:ring-2 dark:bg-white/[0.08] dark:hover:bg-white/[0.14] ${
+                      isWarning
+                        ? "focus-visible:ring-amber-500/40"
+                        : "focus-visible:ring-blue-500/40"
+                    }`}
+                  >
+                    <span>{isExpanded ? translate("Collapse") : translate("more")}</span>
+                    <span aria-hidden="true" className="material-symbols-outlined text-[14px]">
+                      {isExpanded ? "expand_less" : "expand_more"}
+                    </span>
+                  </button>
+                )}
+              </div>
+            );
+          })}
+          {providerInfo.notice?.text && !providerInfo.deprecated && (() => {
+            const full = translate(providerInfo.notice.text);
+            const link = providerInfo.notice.textLink;
+            const isWarning = isWarningNotice(providerInfo.notice.text) || isWarningNotice(full);
+            const displayText = isWarning ? stripLeadingWarningEmoji(full) : full;
+            return (
+              <div
+                className={`flex flex-col gap-2 rounded-xl border px-3.5 py-2 sm:flex-row ${
+                  providerInfo.notice.apiKeyUrl ? "sm:items-center" : "sm:items-start"
+                } ${isWarning ? "ui-alert-warning" : "ui-tone-info"}`}
+              >
+                <span className="flex h-5 shrink-0 items-center">
+                  <span aria-hidden="true" className="material-symbols-outlined text-[16px]">
+                    {isWarning ? "warning" : "info"}
+                  </span>
+                </span>
+                <p className="min-w-0 flex-1 text-xs leading-5">
+                  {(() => {
+                    // 描述里的产品名 → 内联链接（registry textLink）：用户读到
+                    // CreditDaddy 这类名字时，下一反应就是「去哪下载」。按译文
+                    // 分段拼接，词条里与原文里都含 term，两种语言都对得上。
+                    if (!link?.term || !displayText.includes(link.term)) return displayText;
+                    return displayText.split(link.term).map((part, i) => (
+                      <Fragment key={i}>
+                        {i > 0 && (
+                          <a
+                            href={link.href}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            className="underline decoration-current/45 underline-offset-2 transition-colors hover:decoration-current"
+                          >
+                            {link.term}
+                          </a>
+                        )}
+                        {part}
+                      </Fragment>
+                    ));
+                  })()}
+                </p>
+                {providerInfo.notice.apiKeyUrl && (
+                  <a
+                    href={providerInfo.notice.apiKeyUrl}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className={`inline-flex shrink-0 justify-center rounded-md px-2.5 py-1 text-xs font-medium text-white transition-colors sm:py-0.5 ${
+                      isWarning
+                        ? "bg-amber-600 hover:bg-amber-700"
+                        : "bg-blue-500 hover:bg-blue-600"
+                    }`}
+                  >
+                    {translate("Get API Key →")}
+                  </a>
+                )}
+              </div>
+            );
+          })()}
         </div>
       )}
+      </div>
 
       {isCompatible && providerNode && (
         <Card>

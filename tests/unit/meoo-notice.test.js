@@ -21,10 +21,11 @@ describe("Meoo provider notice", () => {
       "utf8",
     );
     expect(source).toContain("providerInfo.notice?.notices?.map((notice, idx) => {");
-    expect(source).toContain("min-w-0 flex-1 text-xs leading-relaxed text-blue-600 dark:text-blue-400");
+    expect(source).toContain("min-w-0 flex-1 text-xs leading-5");
+    expect(source).toContain('isWarning ? "ui-alert-warning" : "ui-tone-info"');
     expect(source).toContain('isLong && !isExpanded ? "line-clamp-1" : ""');
-    expect(source).toContain("{notice}");
-    // The original notice.text row is untouched.
+    expect(source).toContain("{displayNotice}");
+    // The original notice.text row still translates through translate().
     expect(source).toContain("translate(providerInfo.notice.text)");
   });
 });
