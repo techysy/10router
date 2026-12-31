@@ -464,6 +464,7 @@ export async function POST(request) {
         case "hopscotch":
         case "trustedrouter":
         case "martllm":
+        case "aiapi-network":
         case "hyperbolic":
         case "ollama":
         case "ollama-local":

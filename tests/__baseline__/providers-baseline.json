@@ -1692,5 +1692,11 @@
     "validateUrl": "https://api.martllm.com/v1/balance",
     "thinkingFormat": "openai",
     "format": "openai"
+  },
+  "aiapi-network": {
+    "baseUrl": "https://api.aiapi.network/v1/chat/completions",
+    "validateUrl": "https://api.aiapi.network/v1/models",
+    "thinkingFormat": "openai",
+    "format": "openai"
   }
 }
