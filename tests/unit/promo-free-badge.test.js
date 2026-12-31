@@ -97,10 +97,10 @@ describe("codebuddy intl Hy4 free-now promo", () => {
     expect(isPromoFree(m, Date.parse("2027-01-15T00:00:01+08:00"))).toBe(false);
 
     // 2026-12-31 第十版截图：GLM-5.3-Flash 同步挂同款 12月31日–1月14日 限免窗，
-    // 保留原价 0.08x 与 subPriority: true。
+    // 保留原价 0.08x；2026-12-31 补充反馈确认已取消「订阅优先」（无 subPriority）。
     const g = cn.models.find((x) => x.id === "glm-5.3-flash");
     expect(g.rateMultiplier).toBe(0.08);
-    expect(g.subPriority).toBe(true);
+    expect(g.subPriority).toBeUndefined();
     expect(g.promoFreeUntil).toBe("2027-01-15T00:00:00+08:00");
     expect(g.promoFreeNote).toMatch(/每日赠送/);
     expect(g.promoFreeNote).toMatch(/12月31日/);

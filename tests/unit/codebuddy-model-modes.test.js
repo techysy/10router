@@ -63,10 +63,10 @@ describe("modelModes helpers & CodeBuddy CN/Intl catalogs", () => {
 
     const stats = getModelModeStats(cn.models, [], NOW_DEC_29);
     expect(stats.map((s) => [s.mode, s.enabled, s.total])).toEqual([
-      ["standard", 15, 15],
+      ["standard", 16, 16],
       ["promo_free", 3, 3],
       ["discount", 3, 3],
-      ["sub_priority", 5, 5],
+      ["sub_priority", 4, 4],
     ]);
 
     // promoFree 只存截止时间 promoFreeUntil（不存起点），故 12-29 起算时
@@ -85,7 +85,6 @@ describe("modelModes helpers & CodeBuddy CN/Intl catalogs", () => {
     ]);
     expect(stats.find((s) => s.mode === "sub_priority").ids).toEqual([
       "glm-5.3",
-      "glm-5.3-flash",
       "glm-5.4",
       "kimi-k3.1-pro",
       "kimi-k2.8-preview",
@@ -136,13 +135,13 @@ describe("modelModes helpers & CodeBuddy CN/Intl catalogs", () => {
   });
 
   it("computes enable/only/disable deltas cleanly for both CodeBuddy lines", () => {
-    // CodeBuddy CN: disabling sub_priority leaves standard (15/15) matched.
+    // CodeBuddy CN: disabling sub_priority leaves standard (16/16) matched.
     const cnDisableSub = computeModelModeToggle(cn.models, [], "sub_priority", "disable", NOW_DEC_29);
     expect(cnDisableSub.enableIds).toEqual([]);
-    expect(cnDisableSub.disableIds).toHaveLength(5);
+    expect(cnDisableSub.disableIds).toHaveLength(4);
     expect(detectMatchedModelMode(cn.models, cnDisableSub.disableIds, NOW_DEC_29)).toBe("standard");
 
-    // CodeBuddy CN: re-enabling sub_priority turns all 5 back on.
+    // CodeBuddy CN: re-enabling sub_priority turns all 4 back on.
     const cnEnableSub = computeModelModeToggle(cn.models, cnDisableSub.disableIds, "sub_priority", "enable", NOW_DEC_29);
     expect(cnEnableSub.enableIds).toEqual(cnDisableSub.disableIds);
     expect(cnEnableSub.disableIds).toEqual([]);

@@ -129,8 +129,13 @@ export default {
   //   · **GLM-5.3-Flash** 新增限时免费窗（0.00x，「12月31日–1月14日，每日赠送
   //     免费额度，订阅用户享更高配额。」）；浮窗文案「原生多模态模型，擅长视觉
   //     理解与专业任务」，上下文窗口 UI 默认档显示 `300K >`（可切换档位，非上限，
-  //     capabilities 仍保留服务端 product-config 的 1M）。保留原价 0.08x 与
-  //     `subPriority: true`，窗口结束（2027-01-15T00:00:00+08:00）后自动回落。
+  //     capabilities 仍保留服务端 product-config 的 1M）。保留原价 0.08x，
+  //     窗口结束（2027-01-15T00:00:00+08:00）后自动回落。
+  //     2026-12-31 补图确认：`glm-5.3-flash` 已取消「订阅优先」（移除 `subPriority`）；
+  //     下拉列表下半部分其余 9 项全量复核一致（MiniMax-M4-Highspeed 0.7x /
+  //     GLM-5.4 订阅优先 0.69x / GLM-5.3 订阅优先 0.69x / GLM-5.2 夜间折扣 0.79x /
+  //     Space-Bunny 0.08x / MiniMax-M3.1-Flash 0.08x / Kimi-K3.1-Pro 订阅优先 0.97x /
+  //     Kimi-K3 1.62x / Kimi-K2.8-Preview 订阅优先 0.77x）。
   //   · **DeepSeek-V4.1-Flash** 新增限时免费窗（0.00x，同窗「12月31日–1月14日，
   //     每日赠送免费额度，订阅用户享更高配额。」）；浮窗文案「已更新至
   //     V4.1-Flash-1214最新版，支持1M上下文窗口，原生多模态」，上下文 `1M >`。
@@ -184,9 +189,10 @@ export default {
     { id: "glm-5.3", name: "GLM-5.3", rateMultiplier: 0.69, subPriority: true },
     // 2026-12-31 第十版截图：限免「12月31日–1月14日，每日赠送免费额度，订阅用户享
     // 更高配额。」（0.00x，文案「原生多模态模型，擅长视觉理解与专业任务」）。
-    // 保留原价 0.08 与 subPriority，promoFreeUntil 取次日零点 2027-01-15T00:00:00+08:00
+    // 保留原价 0.08，promoFreeUntil 取次日零点 2027-01-15T00:00:00+08:00
     // 覆盖至 1月14日 全天，到期自动回落；浮窗「300K >」为客户端默认档位，不改能力表 1M。
-    { id: "glm-5.3-flash", name: "GLM-5.3-Flash", rateMultiplier: 0.08, subPriority: true, promoFreeUntil: "2027-01-15T00:00:00+08:00", promoFreeNote: "12月31日–1月14日，每日赠送免费额度，订阅用户享更高配额" },
+    // 2026-12-31 补充反馈：已取消「订阅优先」标签，移除 subPriority。
+    { id: "glm-5.3-flash", name: "GLM-5.3-Flash", rateMultiplier: 0.08, promoFreeUntil: "2027-01-15T00:00:00+08:00", promoFreeNote: "12月31日–1月14日，每日赠送免费额度，订阅用户享更高配额" },
     { id: "glm-5.2", name: "GLM-5.2", rateMultiplier: 0.79, discountNote: "每晚 23:00—次日 8:00 积分限时立减，非高峰错峰更省" },
     // GLM-5.4（客户端 2026-11-25 第五版清单新上）：0.69x。2026-12-09 第六版起卡面
     // **带**「订阅优先」（此前只有倍率、无徽章）。能力走 canonical

@@ -115,10 +115,11 @@ describe("CodeBuddy CN static model catalog", () => {
     const hy4 = cn.models.find((x) => x.id === "hy4");
     expect(hy4.promoFreeUntil).toBeUndefined();
     expect(hy4.rateMultiplier).toBeGreaterThan(0);
-    // 「订阅优先」—— 2026-12-09 起 GLM-5.4 也带（此前只有倍率、无徽章）。
-    for (const id of ["glm-5.3", "glm-5.3-flash", "glm-5.4", "kimi-k2.8-preview", "kimi-k3.1-pro"]) {
+    // 「订阅优先」—— 2026-12-09 起 GLM-5.4 也带；2026-12-31 起 GLM-5.3-Flash 已取消订阅优先。
+    for (const id of ["glm-5.3", "glm-5.4", "kimi-k2.8-preview", "kimi-k3.1-pro"]) {
       expect(cn.models.find((m) => m.id === id).subPriority).toBe(true);
     }
+    expect(cn.models.find((m) => m.id === "glm-5.3-flash").subPriority).toBeUndefined();
     // GLM-5.4（2026-11-25 第五版新上，12-09 起带「订阅优先」）：0.69x，无折扣/限免。
     const glm54 = cn.models.find((m) => m.id === "glm-5.4");
     expect(glm54.rateMultiplier).toBe(0.69);
@@ -149,8 +150,9 @@ describe("CodeBuddy CN static model catalog", () => {
       expect(m.discountNote).toMatch(/高峰/);
     }
     // 2026-12-31 第十版截图：GLM-5.3-Flash 与 DeepSeek-V4.1-Flash 新增限时免费
-    // （12月31日–1月14日，每日赠送免费额度，订阅用户享更高配额），保留各自原价与
-    // 既有标签（subPriority / discountNote），promoFreeUntil 覆盖至 1月14日 全天。
+    // （12月31日–1月14日，每日赠送免费额度，订阅用户享更高配额），保留各自原价
+    // （GLM-5.3-Flash 已移除 subPriority，DeepSeek-V4.1-Flash 保留 discountNote），
+    // promoFreeUntil 覆盖至 1月14日 全天。
     for (const [id, rate] of [["glm-5.3-flash", 0.08], ["deepseek-v4.1-flash", 0.11]]) {
       const m = cn.models.find((x) => x.id === id);
       expect(m.rateMultiplier).toBe(rate);
