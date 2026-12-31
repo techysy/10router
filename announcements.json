@@ -10,6 +10,15 @@
   "updatedAt": "2026-12-31",
   "items": [
     {
+      "id": "2026-12-31-happy-new-year-2027",
+      "date": "2026-12-31",
+      "level": "promo",
+      "title": "祝大家 2027 新年快乐！",
+      "body": "感谢过去一年每一位用户的陪伴、反馈与开源贡献。愿新的一年里你的每一次请求都顺滑如常，2027 见！",
+      "titleEn": "Happy New Year 2027!",
+      "bodyEn": "Thank you to everyone for your support, feedback, and open-source contributions over the past year. Wishing you smooth requests and a wonderful 2027 ahead!"
+    },
+    {
       "id": "2026-12-31-meoo-delisted-notice",
       "date": "2026-12-31",
       "level": "warning",
@@ -62,15 +71,6 @@
       "body": "智能路由补齐首字节超时真正中止、exclude/excludeAll 永久排除、账号锁与硬能力前置过滤；模型工具屏蔽供应商排除嵌套组合与已下架残留并按接入方式分组，全面修复两模块布局、浮层遮挡及亮色 / 暖玻璃 / 暗色 / Brutal 主题对比度（升级至 v1.9.0 后生效）。",
       "titleEn": "v1.9.0 Smart Router & Model Tools upgrades with timeout, rule & theme UI fixes",
       "bodyEn": "Smart Router adds true AbortController timeout abort, permanent exclude/excludeAll rules, account-lock and hard-capability prefiltering. Model Tools excludes nested combos and delisted leftovers in provider shielding with access-mode grouping, plus layout, popover, and contrast fixes across all themes (effective in v1.9.0)."
-    },
-    {
-      "id": "2026-12-29-v190-checkin-dashboard-and-themes",
-      "date": "2026-12-29",
-      "level": "feature",
-      "title": "v1.9.0 今日签到状态 KPI 口径修复与全主题适配优化",
-      "body": "顶部 KPI 改为仅统计已开启自动签到的渠道，Loomy 暂不满足条件降为中性状态避免误报；补齐结果 Toast 汇总、聚焦自动刷新、固定筛选栏与骨架屏/无障碍细节，并统一签到页与独立开关语义状态色适配全部主题（升级至 v1.9.0 后生效）。",
-      "titleEn": "v1.9.0 Check-in dashboard KPI accuracy & unified theme adaptation",
-      "bodyEn": "Top KPIs now count only auto-check-in enabled channels, and Loomy's ineligible state is shown neutrally to avoid false failures. Adds toast summaries, focus auto-refresh, sticky filter bar, skeleton/a11y polish, and unified semantic theme colors across Check-in and Standalone switches (effective in v1.9.0)."
     },
     {
       "id": "2026-12-26-zcode-delisted-notice",

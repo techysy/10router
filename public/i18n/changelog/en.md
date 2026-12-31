@@ -2,15 +2,6 @@
 
 User-facing highlights per release. See [CHANGELOG.md](https://github.com/techysy/10router/blob/main/CHANGELOG.md) for the full developer log.
 
-## Unreleased (ships with next release)
-
-### 🔄 Improved
-
-- **Four-tier color coding for model credit-multiplier badges**: Provider detail model rows now color multiplier badges by tier — green (`success`) for `0x` / free, sky blue (`sky`, distinct from `info` subPriority badges) for `(0, 0.5)`, neutral (`default`) for `[0.5, 1.0]`, and amber (`warning`) for `> 1.0` — across light, dark, and Brutal themes.
-- **Redesigned Change Log modal layout and readability**: Rebuilt as collapsible version cards with semantic category badges and structured entry rows. Expands the latest section by default (up to 8 entries with one-click expand for remaining items and long descriptions), adds "Latest", "Current", and "Online latest / Bundled copy" source badges plus Expand/Collapse all controls. Uses a safe React inline tokenizer across light, dark, glass, and Brutal themes, and fixes the `marked` `renderer.link` sanitizer in the full `CHANGELOG.md` view.
-- **CodeBuddy International (`cbai`) synced latest limited-time free promos**: following the international client screenshot, added `GLM-5.3-Flash` (retaining `0.08x` base rate) and extended `DeepSeek-V4.1-Flash` (retaining `0.11x` base rate) to the limited-time free window (`Dec 31–Jan 14`, daily free allowance, higher quota for subscribers; automatically reverts to standard rates on `2027-01-15`). `Hy4.1 flash` remains `new` + limited-time free (`0.00x`, promo ends `Jan 31`).
-- **CodeBuddy CN (`cbcn`) synced latest limited-time free promos**: following the latest CN client screenshots, added limited-time free windows (`Dec 31–Jan 14`, daily free allowance, higher quota for subscribers; automatically reverts to standard rates on `2027-01-15`) for `GLM-5.3-Flash` (retaining `0.08x` base rate; removed obsolete `subPriority` badge) and `DeepSeek-V4.1-Flash` (retaining `0.11x` base rate and off-peak discount note; updated note to `V4.1-Flash-1214`). `Hy4.1 flash` promo window was re-confirmed unchanged (`Dec 1–Jan 31`).
-
 ## v1.9.1 (2026-12-31)
 
 ### ⚠️ Changed
@@ -29,8 +20,14 @@ User-facing highlights per release. See [CHANGELOG.md](https://github.com/techys
 - **Command Code Free filter & official pricing**: Adds a `Free` filter pill and official pricing for all 119 chat models.
 - **Configurable Request Limits & offline npm CLI bundle**: Defaults `promptTokenHardLimit` to `auto` (tracks model/combo window when > 200K), exposes a Request Limits card in Settings (`0` disables), and adds an offline-ready npm CLI packager (`*-offline.tgz` attached to releases).
 
+### 🔄 Improved
+
+- **CodeBuddy International (`cbai`) synced latest limited-time free promos**: following the international client screenshot, added `GLM-5.3-Flash` (retaining `0.08x` base rate) and extended `DeepSeek-V4.1-Flash` (retaining `0.11x` base rate) to the limited-time free window (`Dec 31–Jan 14`, daily free allowance, higher quota for subscribers; automatically reverts to standard rates on `2027-01-15`). `Hy4.1 flash` remains `new` + limited-time free (`0.00x`, promo ends `Jan 31`).
+- **CodeBuddy CN (`cbcn`) synced latest limited-time free promos**: following the latest CN client screenshots, added limited-time free windows (`Dec 31–Jan 14`, daily free allowance, higher quota for subscribers; automatically reverts to standard rates on `2027-01-15`) for `GLM-5.3-Flash` (retaining `0.08x` base rate; removed obsolete `subPriority` badge) and `DeepSeek-V4.1-Flash` (retaining `0.11x` base rate and off-peak discount note; updated note to `V4.1-Flash-1214`). `Hy4.1 flash` promo window was re-confirmed unchanged (`Dec 1–Jan 31`).
+
 ### 🐛 Fixed
 
+- **Avoid double-counting claimed pushes and summary credit packs**: Prevents claimed push packs and `summarizesDetail` summary rows from being counted twice across the provider detail and quota views.
 - **Combo `fallback` strategy preserves member order (#261)**: Exempts `fallback` from provider-level rotation without advancing the rotation cursor to protect prompt-cache hit rates.
 - **Account-scoped 403 cooldowns no longer trip the whole provider (#267)**: Exempts provider-wide skipping when `lastScopeKind === "account"` and a healthy sibling account exists so traffic rotates at the account layer.
 - **PhanthyCode connection test probe (#269)**: Adds a read-only catalog probe so the Test button stops returning `Provider test not supported`, with single-shot refresh persistence on 401/403.
@@ -43,6 +40,8 @@ User-facing highlights per release. See [CHANGELOG.md](https://github.com/techys
 
 ### 🎨 UI
 
+- **Redesigned Change Log modal layout and readability**: Rebuilt as collapsible version cards with semantic category badges and structured entry rows. Expands the latest section by default (up to 8 entries with one-click expand for remaining items and long descriptions), adds "Latest", "Current", and "Online latest / Bundled copy" source badges plus Expand/Collapse all controls. Uses a safe React inline tokenizer across light, dark, glass, and Brutal themes, and fixes the `marked` `renderer.link` sanitizer in the full `CHANGELOG.md` view.
+- **Four-tier color coding for model credit-multiplier badges**: Provider detail model rows now color multiplier badges by tier — green (`success`) for `0x` / free, sky blue (`sky`, distinct from `info` subPriority badges) for `(0, 0.5)`, neutral (`default`) for `[0.5, 1.0]`, and amber (`warning`) for `> 1.0` — across light, dark, and Brutal themes.
 - **Settings reorganized into a fluid 2-tab layout**: Merges Routing & Network and Request Limits into General alongside Security & Sign-in with URL sync and consistent fluid width.
 - **Provider detail notice polish & collapsible long notices**: Collapses `notice.notices` entries longer than 80 chars behind a more/collapse toggle, tightens header-to-notice spacing, applies warning semantics to risk/ban banners, and strips duplicate leading warning icons.
 
