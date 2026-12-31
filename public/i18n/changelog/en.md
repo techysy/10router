@@ -6,6 +6,8 @@ User-facing highlights per release. See [CHANGELOG.md](https://github.com/techys
 
 ### ⚠️ Changed
 
+- **PhanthyCode (`phanthycode`) disables implicit check-in and strengthens ban-risk notice**: To reduce account-ban risk, quota checks are now strictly read-only and no longer trigger implicit daily-login claims. The provider notice has been strengthened to highlight high ban risk (community reports of immediate suspension and upstream reference plugin removal). Also fixes the OAuth `postExchange` device-credential double-nesting bug with backward compatibility for legacy nested records.
+
 - **Delisted & hid LobsterAI (`lobsterai`) and its built-in check-in**: Due to account-ban risk, LobsterAI has been hidden from the provider list and add-provider picker, and its built-in check-in in 10Router (Experimental toggle/auto scheduler and manual buttons) has also been delisted (direct API calls return HTTP 410). Please use it directly inside the official LobsterAI client; daily check-ins can still be completed in CreditDaddy. Existing connections, historical usage stats, and desktop usage import (`export-usage.mjs --source lobsterai`) remain compatible — disable or delete active connections manually to stop proxy traffic.
 
 ## v1.9.0 (2026-12-29)

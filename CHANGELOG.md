@@ -4,6 +4,12 @@
 
 ## Unreleased（随下一版本发布）
 
+- **PhanthyCode（`phanthycode`）风险收敛与设备凭证嵌套修复（采纳 PR #270 部分改动）**：
+  - 停用 `open-sse/services/usage/phanthycode.js` 在查额度时的隐式 `claimPhanthyDailyLogin` 调用，额度查询改为纯只读，避免自动触发第三方风控。
+  - 修复 `src/lib/oauth/providers/phanthycode.js` 的 `postExchange` 返回 `{ providerSpecificData: psd }` 导致的设备凭证双层嵌套问题，并在 `open-sse/shared/phanthycode/auth.js` 新增 `phanthyDeviceData()` 兼容读取历史嵌套连接（不覆盖已存在的顶层新设备）。
+  - 强化 `open-sse/providers/registry/phanthycode.js` 的 `display.notice.text`（同步 `zh-CN` / `zh-TW` 词典与 `optimizer-i18n-literals.test.js` 白名单），明示高封号风险、上游参考插件 `magpie-PhanthyCode` 已不可访问及隐式签到已停用。
+  - PR #270 中的连接测试重复部分（主线已由 `ed588c4b0` 修复 #269）及自动/手动每日签到接入暂不合入。
+
 - **下架并隐藏 LobsterAI（`lobsterai`）及其内置签到**：
   - 因存在封号风控风险，在 `open-sse/providers/registry/lobsterai.js` 设置 `hidden: true` 并补充 `display.deprecated: true` 与 `deprecationNotice`，使其从供应商列表、新增入口与未连接模型选择器中隐藏；访问 `/dashboard/providers/lobsterai` 详情页时顶部展示警告横幅。
   - 同步软下架 10Router 内置 LobsterAI 签到：从实验功能页签到看板/自动调度列表（`CHECKIN_ITEMS`）与供应商详情页/连接卡手动签到按钮中移除；停用启动自动调度（`initializeApp.js`、`startLobsterAICheckin()`）与设置页重启钩子（`settings/route.js`）；`/api/oauth/lobsterai/checkin` 与 `/api/usage/[connectionId]/lobsterai-checkin` 改为返回 HTTP `410`；保留 `settingsRepo` 字段、`lobsteraiCheckin.js` 工具导出（供邀请入口与单测复用）与只读签到状态展示（`open-sse/services/usage/lobsterai.js`）。

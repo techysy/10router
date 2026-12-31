@@ -31,7 +31,14 @@ export class PhanthyCodeError extends Error {
   }
 }
 
-const psdOf = (credentials) => credentials?.providerSpecificData || {};
+// Older OAuth logins stored the entire ensurePhanthyDevice result under
+// providerSpecificData. Prefer a newer top-level device when both exist.
+export function phanthyDeviceData(credentials) {
+  const psd = credentials?.providerSpecificData || {};
+  if (psd.phanthyInstallationId || !psd.providerSpecificData?.phanthyInstallationId) return psd;
+  const { providerSpecificData: device, ...metadata } = psd;
+  return { ...metadata, ...device };
+}
 const accessTokenOf = (credentials) => credentials?.accessToken || credentials?.apiKey || "";
 
 function platformName(platform = process.platform) {
@@ -143,7 +150,7 @@ export async function phanthyDataRequest(credentials, {
   if (bodyString) headers["content-type"] = "application/json";
 
   if (sign) {
-    const psd = psdOf(credentials);
+    const psd = phanthyDeviceData(credentials);
     const installationId = sign === true ? psd.phanthyInstallationId : sign.installationId;
     const secret = sign === true ? psd.phanthyIdentitySecret : sign.secret || sign.privateKey;
     if (!installationId || !secret) {
@@ -187,14 +194,14 @@ const ensureFlights = new Map();
  * unless force is set. Concurrent calls for one device coalesce.
  */
 export async function ensurePhanthyDevice(credentials, { fetchImpl, proxyOptions = null, log, force = false } = {}) {
-  const existing = psdOf(credentials);
+  const existing = phanthyDeviceData(credentials);
   const flightKey = existing.phanthyInstallationId
     || crypto.createHash("sha256").update(`phanthycode:${accessTokenOf(credentials)}`).digest("hex");
   const inFlight = ensureFlights.get(flightKey);
   if (inFlight && !force) return inFlight;
 
   const promise = (async () => {
-    const psd = fillMissingKeys({ ...psdOf(credentials) });
+    const psd = fillMissingKeys({ ...phanthyDeviceData(credentials) });
     const finish = () => {
       if (credentials && typeof credentials === "object") credentials.providerSpecificData = psd;
       return { providerSpecificData: psd };
@@ -347,7 +354,7 @@ export function clearPhanthyInferenceTokenCache() {
  * (the 403 request_not_authorized path). Assumes ensurePhanthyDevice ran.
  */
 export async function getPhanthyInferenceToken(credentials, { fetchImpl, proxyOptions = null, force = false } = {}) {
-  const psd = psdOf(credentials);
+  const psd = phanthyDeviceData(credentials);
   const installationId = psd.phanthyInstallationId;
   if (!installationId || !psd.phanthyIdentitySecret || !psd.phanthyInferencePublicKey) {
     throw new PhanthyCodeError("PhanthyCode device keys missing; ensure the device first", { status: 409, code: "device_not_registered" });
@@ -485,7 +492,7 @@ const billKey = (bill) => String(
 const claimFlights = new Map();
 
 export async function claimPhanthyDailyLogin(credentials, { fetchImpl, proxyOptions = null } = {}) {
-  const psd = psdOf(credentials);
+  const psd = phanthyDeviceData(credentials);
   if (!psd.phanthyInstallationId || !psd.phanthyIdentitySecret) {
     return { outcome: "inactive", reason: "device_not_registered" };
   }

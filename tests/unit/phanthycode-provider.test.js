@@ -8,6 +8,15 @@
 import { describe, it, expect, vi, afterEach } from "vitest";
 import crypto from "crypto";
 
+const mockProxyAwareFetch = vi.fn();
+vi.mock("../../open-sse/utils/proxyFetch.js", async (importOriginal) => {
+  const actual = await importOriginal();
+  return {
+    ...actual,
+    proxyAwareFetch: (...args) => mockProxyAwareFetch(...args),
+  };
+});
+
 import REGISTRY from "../../open-sse/providers/registry/index.js";
 import { PROVIDERS, PROVIDER_OAUTH } from "../../open-sse/providers/index.js";
 import {
@@ -24,10 +33,12 @@ import {
   createPhanthyDevice,
   ensurePhanthyDevice,
   getPhanthyInferenceToken,
+  phanthyDeviceData,
   refreshPhanthyToken,
   clearPhanthyInferenceTokenCache,
 } from "../../open-sse/shared/phanthycode/auth.js";
 import { normalizePhanthyCodeModels } from "../../open-sse/services/phanthycodeModels.js";
+import { getPhanthyCodeUsage } from "../../open-sse/services/usage/phanthycode.js";
 import phanthycodeOAuth from "../../src/lib/oauth/providers/phanthycode.js";
 
 describe("PhanthyCode registry", () => {
@@ -291,5 +302,58 @@ describe("inference headers", () => {
       sessionId: headers["x-claude-code-session-id"],
     });
     expect(verifyCanonical(publicKey, canonical, headers["x-phanthy-proof-signature"])).toBe(true);
+  });
+});
+
+describe("device nesting compatibility and read-only usage", () => {
+  it("phanthyDeviceData unwraps legacy nested providerSpecificData and prefers top-level device", () => {
+    const legacy = createPhanthyDevice();
+    const unwrapped = phanthyDeviceData({
+      providerSpecificData: { customMeta: "keep", providerSpecificData: legacy },
+    });
+    expect(unwrapped.phanthyInstallationId).toBe(legacy.phanthyInstallationId);
+    expect(unwrapped.phanthyIdentitySecret).toBe(legacy.phanthyIdentitySecret);
+    expect(unwrapped.customMeta).toBe("keep");
+
+    const fresh = createPhanthyDevice();
+    const preferred = phanthyDeviceData({
+      providerSpecificData: { ...fresh, providerSpecificData: legacy },
+    });
+    expect(preferred.phanthyInstallationId).toBe(fresh.phanthyInstallationId);
+  });
+
+  it("postExchange stores unwrapped device fields directly on providerSpecificData", async () => {
+    mockProxyAwareFetch.mockReset().mockImplementation(async (url) => {
+      if (String(url).endsWith("/api/oauth/profile")) {
+        return jsonRes({ account: { uuid: "scope-post" } });
+      }
+      if (String(url).endsWith("/desktop-installations/register")) return jsonRes({ ok: true });
+      throw new Error("unexpected " + url);
+    });
+    const psd = await phanthycodeOAuth.postExchange({ access_token: "at" });
+    expect(psd.phanthyInstallationId).toMatch(/^di_/);
+    expect(psd.phanthyRegisteredAt).toBeTruthy();
+    expect(psd.providerSpecificData).toBeUndefined();
+    expect(mockProxyAwareFetch).toHaveBeenCalledTimes(2);
+  });
+
+  it("getPhanthyCodeUsage stays read-only and never triggers daily-login claim", async () => {
+    const calledUrls = [];
+    const fetchImpl = vi.fn(async (url) => {
+      calledUrls.push(String(url));
+      if (String(url).includes("/api/oauth/usage/summary")) {
+        return jsonRes({ plan: { name: "Free", expires_at: "2027-01-31T00:00:00Z" } });
+      }
+      if (String(url).includes("/api/oauth/rewards")) {
+        return jsonRes({ wallet: { availablePoints: 1200, totalPoints: 3000 } });
+      }
+      throw new Error("unexpected " + url);
+    });
+    const device = createPhanthyDevice();
+    const res = await getPhanthyCodeUsage("at", { fetchImpl }, { accessToken: "at", providerSpecificData: device });
+    expect(calledUrls.some((u) => u.includes("daily-login/claim"))).toBe(false);
+    expect(res.plan).toBe("Free");
+    expect(res.quotas["积分"].remaining).toBe(1200);
+    expect(res.quotas["积分"].total).toBe(3000);
   });
 });

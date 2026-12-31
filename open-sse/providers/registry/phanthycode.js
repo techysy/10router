@@ -26,7 +26,7 @@ export default {
     textIcon: "PC",
     website: "https://code.phanthy.com",
     notice: {
-      text: "Sign in with your own PhanthyCode account via OAuth (the same public phanthy-code-cli client). Using a third-party client may violate PhanthyCode's terms and can get the account banned — proceed at your own risk. Refresh tokens rotate on every use, so this gateway must be the only refresher for the connection: do not sign the same account into the official client at the same time.",
+      text: "High ban risk: Sign in with your own PhanthyCode account via OAuth (the same public phanthy-code-cli client). Community reports show accounts using third-party/proxy clients may be suspended immediately (upstream reference plugin magpie-PhanthyCode is no longer public). Implicit daily login check-in has been disabled in 10Router to reduce risk — quota checks are now read-only. Proceed at your own risk; refresh tokens rotate on every use, so this gateway must be the only refresher (do not sign the same account into the official client at the same time).",
       // The site's own "开工搭子" invitation funnel. Signing up through this
       // referral link credits BOTH sides: the invitee gets 3,000 bonus credits
       // on top of the free-tier 3,000, the inviter gets 3,000 per invitee

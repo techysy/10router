@@ -5,15 +5,14 @@
  * nextExpiry, ... } }). The plan burns one monthly points pool, so the
  * quota map carries a single 积分 entry.
  *
- * When full credentials (access token + device keys in
- * providerSpecificData) are passed as the third argument, the daily-login
- * claim is triggered best-effort first so the wallet read reflects it;
- * claim failures never affect the usage result. A 401 surfaces as an
- * "expired" message so the usage route refreshes and retries once.
+ * Read-only quota probe: implicit daily-login claiming was disabled on
+ * 2026-12-31 to reduce account-ban risk from automated third-party activity.
+ * A 401 surfaces as an "expired" message so the usage route refreshes and
+ * retries once.
  */
 
 import { PHANTHYCODE_CONFIG } from "../../config/phanthycode.js";
-import { claimPhanthyDailyLogin, phanthyDataRequest } from "../../shared/phanthycode/auth.js";
+import { phanthyDataRequest } from "../../shared/phanthycode/auth.js";
 
 const num = (value) => {
   if (value === null || value === undefined || value === "") return null;
@@ -36,15 +35,6 @@ export async function getPhanthyCodeUsage(accessToken, proxyOptions = null, cred
   const creds = credentials && typeof credentials === "object"
     ? { ...credentials, accessToken: token }
     : { accessToken: token };
-
-  const psd = credentials?.providerSpecificData;
-  if (psd?.phanthyInstallationId && psd?.phanthyIdentitySecret) {
-    try {
-      await claimPhanthyDailyLogin(creds, { fetchImpl, proxyOptions });
-    } catch {
-      // Best-effort: a failed claim must not hide the usage numbers.
-    }
-  }
 
   let summary;
   let rewards;
