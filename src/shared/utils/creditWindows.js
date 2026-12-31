@@ -126,7 +126,7 @@ export function summarizeCreditWindows({ quotaCache = {}, connections = [], now 
   const inScope = (id) => !scope || scope.has(id);
   const seenKey = (connectionId, name, resetAt, value) => `${connectionId}|${name}|${resetAt || ""}|${value}`;
 
-  const visit = (row, provider, connectionId, hasCreditParent) => {
+  const visit = (row, provider, connectionId, hasCreditParent, hasCreditSummary) => {
     if (!isCreditRow(row, { hasCreditParent })) return;
     if (row.unlimited || row.percentScale || row.amountUnavailable) return;
     if (row.creditGrantExpiresToday !== true && !EXPIRY_LANE_RE.test(rowName(row)) && GRANT_RE.test(rowName(row)) && !row.isCreditBalance) return;
@@ -140,8 +140,15 @@ export function summarizeCreditWindows({ quotaCache = {}, connections = [], now 
     const key = seenKey(connectionId, rowName(row), row.resetAt || row.expiresAt, remaining);
     if (seen.has(key)) return;
     seen.add(key);
-    byConnection.set(connectionId, (byConnection.get(connectionId) ?? 0) + remaining);
-    addRow(balance, provider, remaining);
+    // When a non-aggregate credit summary row (summarizesDetail: true, e.g.
+    // lingxi「智点余额」/ xiaohuanxiong「可用积分」/ dumate「积分余额」) is
+    // present, it already includes every detailOnly pack (inside and outside
+    // the 7-day window). Count the summary once into balance and keep
+    // detailOnly rows exclusively for the 7-day expiring lanes.
+    if (!(hasCreditSummary && row.detailOnly === true)) {
+      byConnection.set(connectionId, (byConnection.get(connectionId) ?? 0) + remaining);
+      addRow(balance, provider, remaining);
+    }
     if (isExpiringCreditRow(row, now, { hasCreditParent })) {
       addRow(expiring, provider, remaining);
       expiring.rows.push({
@@ -163,7 +170,18 @@ export function summarizeCreditWindows({ quotaCache = {}, connections = [], now 
     const hasCreditParent = (rows || []).some((r) =>
       r && (r.isCreditBalance === true && r.summarizesDetail !== false || isAggregateQuotaRow(r) && isCreditRow(r)),
     );
-    for (const row of rows || []) visit(row, provider, connectionId, hasCreditParent);
+    const hasCreditSummary = (rows || []).some((r) =>
+      r &&
+      r.detailOnly !== true &&
+      r.summarizesDetail === true &&
+      !isAggregateQuotaRow(r) &&
+      !r.unlimited &&
+      !r.percentScale &&
+      !r.amountUnavailable &&
+      isCreditRow(r, { hasCreditParent }) &&
+      measuredCreditValue(r) !== null,
+    );
+    for (const row of rows || []) visit(row, provider, connectionId, hasCreditParent, hasCreditSummary);
   };
   // A refresh can change the value of the same pack. The two dated snapshots
   // then have different deduplication keys, but only the newer balance is live.

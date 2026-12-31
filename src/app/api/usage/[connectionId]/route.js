@@ -15,6 +15,27 @@ import { getExecutor } from "open-sse/executors/index.js";
 import { resolveConnectionProxyConfig } from "@/lib/network/connectionProxy";
 import { createUsageResultCache } from "@/lib/usageResultCache";
 import { USAGE_APIKEY_PROVIDERS, USAGE_COOKIE_PROVIDERS } from "@/shared/constants/providers";
+import { isStoredValueRow } from "@/shared/utils/quotaRows";
+
+function isHeadlineBalanceRow(quota, name = "") {
+  if (!quota || typeof quota !== "object" || quota.detailOnly === true) return false;
+  return isStoredValueRow({ ...quota, name: quota.name || name }) || quota.summarizesDetail === true;
+}
+
+/**
+ * 原生 usage 已有储值/积分汇总行时，不把 CreditDaddy 推送的同名快照再硬拼进来——
+ * 两侧往往给同一罐积分起了不同名字（如「智点余额」vs「剩余 200 (智点)」），
+ * 叠加会导致余额双计、漏出双进度条、逐包明细混杂。
+ * 仅在原生无额度（未实现/会话失效）或两侧不是同一储值池时才回落或合并。
+ */
+export function shouldMergeClaimedExternalQuotas(nativeQuotas, externalRows) {
+  if (!Array.isArray(externalRows) || externalRows.length === 0) return false;
+  const nativeEntries = nativeQuotas && typeof nativeQuotas === "object" ? Object.entries(nativeQuotas) : [];
+  if (nativeEntries.length === 0) return true;
+  const nativeHasHeadline = nativeEntries.some(([key, q]) => isHeadlineBalanceRow(q, key));
+  const extHasHeadline = externalRows.some((q) => isHeadlineBalanceRow(q));
+  return !(nativeHasHeadline && extHasHeadline);
+}
 
 // Detect auth-expired messages returned by usage providers instead of throwing
 const AUTH_EXPIRED_PATTERNS = ["expired", "authentication", "unauthorized", "401", "re-authorize"];
@@ -343,29 +364,33 @@ async function computeConnectionUsageUncached(connection, { force = false } = {}
       const rows = claimed?.quota?.quotas || [];
       const PUSH_ONLY_USAGE_PROVIDERS = new Set(["river", "modelscope", "longcat"]);
       if (rows.length) {
-        const extQuotas = Object.fromEntries(rows.map((r) => [r.name, r]));
-        if (usage && usage.quotas && Object.keys(usage.quotas).length) {
-          usage = { ...usage, quotas: { ...usage.quotas, ...extQuotas } };   // 原生行 + 推送余额行
-        } else {
-          usage = { quotas: extQuotas, plan: claimed.quota.plan ?? usage?.plan ?? null };
+        const hasNativeQuotas = Boolean(usage && usage.quotas && Object.keys(usage.quotas).length);
+        const merged = shouldMergeClaimedExternalQuotas(hasNativeQuotas ? usage.quotas : null, rows);
+        if (merged) {
+          const extQuotas = Object.fromEntries(rows.map((r) => [r.name, r]));
+          if (hasNativeQuotas) {
+            usage = { ...usage, quotas: { ...usage.quotas, ...extQuotas } };   // 原生行 + 推送余额行
+          } else {
+            usage = { quotas: extQuotas, plan: claimed.quota.plan ?? usage?.plan ?? null };
+          }
+          // Update balance if extracted from claimed rows
+          try {
+            const extBalance = extractConnectionBalance(usage);
+            if (typeof extBalance === "number") {
+              await updateProviderConnection(connection.id, { quotaBalance: extBalance });
+            }
+            // #Loomy-daily-first: persist the daily/permanent split for the
+            // scheduler and the dashboard's dual-slot card.
+            const grantPair = extractDailyGrantAndPermanent(usage);
+            if (grantPair) {
+              await updateProviderConnection(connection.id, {
+                dailyGrantRemaining: grantPair.dailyRemaining,
+                dailyGrantTotal: grantPair.dailyTotal,
+                permanentBalance: grantPair.permanent,
+              });
+            }
+          } catch { /* ignore */ }
         }
-        // Update balance if extracted from claimed rows
-        try {
-          const extBalance = extractConnectionBalance(usage);
-          if (typeof extBalance === "number") {
-            await updateProviderConnection(connection.id, { quotaBalance: extBalance });
-          }
-          // #Loomy-daily-first: persist the daily/permanent split for the
-          // scheduler and the dashboard's dual-slot card.
-          const grantPair = extractDailyGrantAndPermanent(usage);
-          if (grantPair) {
-            await updateProviderConnection(connection.id, {
-              dailyGrantRemaining: grantPair.dailyRemaining,
-              dailyGrantTotal: grantPair.dailyTotal,
-              permanentBalance: grantPair.permanent,
-            });
-          }
-        } catch { /* ignore */ }
       } else if (PUSH_ONLY_USAGE_PROVIDERS.has(connection.provider) && usage && usage.message) {
         usage = { message: "No pushed balance matched this connection — set the CreditDaddy account alias to this connection's name (same name claims the card)" };
       }

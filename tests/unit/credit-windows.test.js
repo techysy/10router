@@ -371,9 +371,37 @@ describe("real-world credit pack shape", () => {
       },
       now: NOW,
     });
-    expect(summary.total).toBe(7000);
+    expect(summary.total).toBe(6000);
+    expect(summary.byConnection).toEqual({ lingxi: 6000 });
     expect(summary.expiringTotal).toBe(1000);
     expect(summary.expiringCount).toBe(2);
+  });
+
+  it("does not double-count dated detailOnly packs under a summarizesDetail headline (xiaohuanxiong / autoclaw)", () => {
+    const summary = summarizeCreditWindows({
+      quotaCache: {
+        xhx: {
+          provider: "xiaohuanxiong",
+          quotas: [
+            { name: "可用积分", used: 0, total: 6289, remaining: 6289, isCreditBalance: true, summarizesDetail: true },
+            { name: "日常积分", used: 0, total: 200, remaining: 200, resetAt: inDays(1), detailOnly: true },
+            { name: "奖励积分", used: 0, total: 1000, remaining: 1000, resetAt: inDays(3), detailOnly: true },
+          ],
+        },
+        meoo: {
+          provider: "meoo",
+          quotas: [
+            { name: "Balance （积分）", used: 0, total: 2000, isCreditBalance: true, unlimited: true, summarizesDetail: true },
+            { name: "12-08 到期", used: 0, total: 500, resetAt: inDays(3), detailOnly: true, recurring: false },
+          ],
+        },
+      },
+      now: NOW,
+    });
+    expect(summary.byConnection.xhx).toBe(6289);
+    // meoo's summary row is skipped (unlimited: true), so its expiring lane still counts into balance.
+    expect(summary.byConnection.meoo).toBe(500);
+    expect(summary.expiringTotal).toBe(1700);
   });
 });
 
