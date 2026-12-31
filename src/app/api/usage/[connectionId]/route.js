@@ -2,7 +2,7 @@
 import "open-sse/index.js";
 
 import { getProviderConnectionById, updateProviderConnection } from "@/lib/localDb";
-import { getUsageForProvider } from "open-sse/services/usage.js";
+import { getUsageForProvider } from "@/sse/services/usage.js";
 import { extractDailyGrantAndPermanent } from "open-sse/services/usage/balanceExtractor.js";
 import { extractEarliestPackageExpiry, extractDisplayPackageExpiry } from "open-sse/services/usage/expiryExtractor.js";
 import { extractConnectionBalance } from "open-sse/services/usage/balanceExtractor.js";

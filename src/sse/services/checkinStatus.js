@@ -36,7 +36,7 @@ export function qoderDayKey(nowMs = Date.now()) {
 
 /**
  * Metadata for every check-in / credit-claim automation shown on the
- * Experimental page (12 daily cards + CodeBuddy CN compensation standalone).
+ * Experimental page (daily cards + CodeBuddy CN compensation standalone).
  */
 export const CHECKIN_ITEMS = [
   {
@@ -152,6 +152,15 @@ export const CHECKIN_ITEMS = [
     legacyPsdKey: "loomyLastClaim",
   },
   {
+    key: "phanthycode",
+    label: "PhanthyCode",
+    settingKey: "phanthycodeCheckin",
+    preserveDailyGrant: true,
+    providers: ["phanthycode"],
+    slice: "sign-in",
+    dayKey: beijingDayKey,
+  },
+  {
     key: "codebuddy-cn-compensation",
     label: "CodeBuddy CN compensation",
     settingKey: "codeBuddyCompensation",
@@ -228,11 +237,24 @@ export async function recordCheckinResults(itemKey, updates, nowMs = Date.now())
       const today = item.dayKey(nowMs);
       const nowIso = new Date(nowMs).toISOString();
 
+      let changed = false;
       for (const [connId, raw] of entries) {
         const status = normalizeCheckinStatus(raw.status ?? raw.outcome);
+        const day = typeof raw.day === "string" && raw.day ? raw.day : today;
+        // Quota reads can observe the same grant as the scheduler. Keep the
+        // original amount and timestamp even on a later retry or failed read.
+        const previous = bucket[connId];
+        if (item.preserveDailyGrant && previous) {
+          if (previous.day > day) continue;
+          if (previous.day === day) {
+            if (previous.status === "checked-in") continue;
+            if (previous.status === "already" && status !== "checked-in") continue;
+          }
+        }
+        changed = true;
         const amount = Number(raw.claimedAmount ?? raw.creditsGranted ?? raw.points ?? raw.delta ?? 0);
         bucket[connId] = {
-          day: typeof raw.day === "string" && raw.day ? raw.day : today,
+          day,
           status,
           claimedAmount: Number.isFinite(amount) && amount > 0 ? amount : 0,
           message: sanitizeMessage(raw.message || raw.error || ""),
@@ -240,6 +262,7 @@ export async function recordCheckinResults(itemKey, updates, nowMs = Date.now())
         };
       }
 
+      if (!changed) return true;
       pruned[itemKey] = bucket;
       await updateSettings({ checkinLastResults: pruned });
       return true;
@@ -303,7 +326,7 @@ export function buildCheckinStatusSnapshot({
   const items = CHECKIN_ITEMS.map((item) => {
     const today = item.dayKey(nowMs);
     const enabled = settings?.[item.settingKey] === true;
-    const doneRaw = settings?.[item.doneKey];
+    const doneRaw = item.doneKey && settings?.[item.doneKey];
     const doneMap = doneRaw && typeof doneRaw === "object" && !Array.isArray(doneRaw) ? doneRaw : {};
     const savedBucket = lastResultsRoot[item.key];
     const predicate = eligiblePredicates[item.key];
@@ -453,7 +476,7 @@ export function buildCheckinStatusSnapshot({
     };
   });
 
-  // Top summary counts the 12 daily cards; KPI totals count enabled automations
+  // Top summary counts the daily cards; KPI totals count enabled automations
   // only so auto-off channels (e.g. stopped trae/qoder) do not inflate pending
   // or failure alerts. Auto-off account count is exposed separately.
   const dailyItems = items.filter((i) => i.slice !== "standalone");
@@ -524,6 +547,7 @@ export async function getCheckinStatusSnapshot(nowMs = Date.now()) {
     qoderMod,
     xhxMod,
     loomyMod,
+    phanthycodeMod,
   ] = await Promise.all([
     import("../../lib/localDb.js"),
     import("./minimaxCheckin.js"),
@@ -537,6 +561,7 @@ export async function getCheckinStatusSnapshot(nowMs = Date.now()) {
     import("./qoderCheckin.js"),
     import("./xiaohuanxiongCheckin.js"),
     import("./loomyCheckin.js"),
+    import("./phanthycodeCheckin.js"),
   ]);
 
   const [settings, connections] = await Promise.all([
@@ -557,6 +582,7 @@ export async function getCheckinStatusSnapshot(nowMs = Date.now()) {
     qoder: qoderMod.isEligibleQoderConnection,
     xiaohuanxiong: xhxMod.isEligibleXiaohuanxiongConnection,
     loomy: loomyMod.isEligibleLoomyConnection,
+    phanthycode: phanthycodeMod.isEligiblePhanthyCodeConnection,
     "codebuddy-cn-compensation": codebuddyMod.isEligibleCbcnConnection,
   };
 

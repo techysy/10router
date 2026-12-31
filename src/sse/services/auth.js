@@ -5,7 +5,7 @@ import { MAX_RATE_LIMIT_COOLDOWN_MS, MAX_QUOTA_COOLDOWN_MS, BURST_COOLDOWN_MS, R
 import { findResetClock } from "open-sse/utils/quotaResetTime.js";
 import { computeCooldownMs, getDefaultCooldownConfig, scopeKindForCategory } from "open-sse/services/errorRouter.js";
 import { resolveProviderId, FREE_PROVIDERS } from "@/shared/constants/providers.js";
-import { getUsageForProvider } from "open-sse/services/usage.js";
+import { getUsageForProvider } from "@/sse/services/usage.js";
 import { extractEarliestPackageExpiry, extractDisplayPackageExpiry } from "open-sse/services/usage/expiryExtractor.js";
 import { extractAccountQuotaSignals } from "@/lib/optimizer/accountQuotaSignals.js";
 import { recordModelRateLimit } from "open-sse/services/modelRateLimitCooldown.js";

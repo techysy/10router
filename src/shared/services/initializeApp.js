@@ -224,6 +224,12 @@ async function runHeavyStartup() {
       .catch((e) => console.log("[LobsterAICheckin] scheduler start failed:", e.message));
   }
 
+  if (settings.phanthycodeCheckin === true) {
+    import("@/sse/services/phanthycodeCheckin.js")
+      .then(({ startPhanthyCodeCheckin }) => startPhanthyCodeCheckin())
+      .catch((e) => console.warn("[PhanthyCodeCheckin] scheduler start failed:", e.message));
+  }
+
   // Loomy 2.0 每日手动签到调度（auth/points-summary 门控，不盲领）。
   if (settings.loomyCheckin === true) {
     import("@/sse/services/loomyCheckin.js")

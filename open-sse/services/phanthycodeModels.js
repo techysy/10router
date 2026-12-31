@@ -119,6 +119,16 @@ function pricingFieldsOf(row) {
 
 const staticResult = () => ({ models: PHANTHYCODE_MODELS.map((model) => ({ ...model })), fetched: false });
 
+// Connection tests need the upstream status and must never accept cached or static rows.
+export async function fetchPhanthyCodeModels(credentials, { fetchImpl, proxyOptions = null } = {}) {
+  const { status, body } = await phanthyDataRequest(credentials, {
+    path: PHANTHYCODE_CONFIG.modelsPath,
+    fetchImpl,
+    proxyOptions,
+  });
+  return { status, models: status === 200 ? normalizePhanthyCodeModels(body) : null };
+}
+
 /**
  * Resolve the catalog for a credential. Returns { models: [{id, name,
  * contextWindow, maxOutput}], fetched } — fetched false means the static
@@ -136,12 +146,7 @@ export async function resolvePhanthyCodeModels(credentials, options = {}) {
   const fetchPromise = (async () => {
     if (!credentials?.accessToken && !credentials?.apiKey) return staticResult();
     try {
-      const { status, body } = await phanthyDataRequest(credentials, {
-        path: PHANTHYCODE_CONFIG.modelsPath,
-        fetchImpl: options.fetchImpl,
-        proxyOptions: options.proxyOptions ?? null,
-      });
-      const models = status === 200 ? normalizePhanthyCodeModels(body) : null;
+      const { models } = await fetchPhanthyCodeModels(credentials, options);
       if (!models) return staticResult();
       const entry = { models, fetched: true, expiresAt: Date.now() + CACHE_TTL_MS };
       catalogCache.set(key, entry);

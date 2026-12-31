@@ -31,7 +31,14 @@ export class PhanthyCodeError extends Error {
   }
 }
 
-const psdOf = (credentials) => credentials?.providerSpecificData || {};
+// Older OAuth logins stored the entire ensurePhanthyDevice result under
+// providerSpecificData. Prefer a newer top-level device when both exist.
+export function phanthyDeviceData(credentials) {
+  const psd = credentials?.providerSpecificData || {};
+  if (psd.phanthyInstallationId || !psd.providerSpecificData?.phanthyInstallationId) return psd;
+  const { providerSpecificData: device, ...metadata } = psd;
+  return { ...metadata, ...device };
+}
 const accessTokenOf = (credentials) => credentials?.accessToken || credentials?.apiKey || "";
 
 function platformName(platform = process.platform) {
@@ -143,7 +150,7 @@ export async function phanthyDataRequest(credentials, {
   if (bodyString) headers["content-type"] = "application/json";
 
   if (sign) {
-    const psd = psdOf(credentials);
+    const psd = phanthyDeviceData(credentials);
     const installationId = sign === true ? psd.phanthyInstallationId : sign.installationId;
     const secret = sign === true ? psd.phanthyIdentitySecret : sign.secret || sign.privateKey;
     if (!installationId || !secret) {
@@ -187,14 +194,14 @@ const ensureFlights = new Map();
  * unless force is set. Concurrent calls for one device coalesce.
  */
 export async function ensurePhanthyDevice(credentials, { fetchImpl, proxyOptions = null, log, force = false } = {}) {
-  const existing = psdOf(credentials);
+  const existing = phanthyDeviceData(credentials);
   const flightKey = existing.phanthyInstallationId
     || crypto.createHash("sha256").update(`phanthycode:${accessTokenOf(credentials)}`).digest("hex");
   const inFlight = ensureFlights.get(flightKey);
   if (inFlight && !force) return inFlight;
 
   const promise = (async () => {
-    const psd = fillMissingKeys({ ...psdOf(credentials) });
+    const psd = fillMissingKeys({ ...phanthyDeviceData(credentials) });
     const finish = () => {
       if (credentials && typeof credentials === "object") credentials.providerSpecificData = psd;
       return { providerSpecificData: psd };
@@ -347,7 +354,7 @@ export function clearPhanthyInferenceTokenCache() {
  * (the 403 request_not_authorized path). Assumes ensurePhanthyDevice ran.
  */
 export async function getPhanthyInferenceToken(credentials, { fetchImpl, proxyOptions = null, force = false } = {}) {
-  const psd = psdOf(credentials);
+  const psd = phanthyDeviceData(credentials);
   const installationId = psd.phanthyInstallationId;
   if (!installationId || !psd.phanthyIdentitySecret || !psd.phanthyInferencePublicKey) {
     throw new PhanthyCodeError("PhanthyCode device keys missing; ensure the device first", { status: 409, code: "device_not_registered" });
@@ -471,10 +478,17 @@ function dailyGrantToday(view, dayKey) {
     if (!bill || typeof bill !== "object") continue;
     if (String(bill.reasonCode ?? bill.reason_code ?? "") !== "daily_login") continue;
     if (String(bill.status ?? "") !== "granted") continue;
-    const ms = Date.parse(String(bill.grantedAt ?? bill.granted_at ?? ""));
-    if (Number.isFinite(ms) && phanthyDayKey(ms) === dayKey) return bill;
+    if (grantDay(bill) === dayKey) return bill;
   }
   return null;
+}
+
+function grantDay(bill) {
+  const stamp = String(bill.grantedAt ?? bill.granted_at ?? "");
+  // Like the wallet expiry timestamp, zone-less times are China wall time.
+  if (/^[0-9]{4}-[0-9]{2}-[0-9]{2}$/.test(stamp)) return stamp;
+  const ms = Date.parse(/(?:z|[+-][0-9]{2}:?[0-9]{2})$/i.test(stamp) ? stamp : stamp + "+08:00");
+  return Number.isFinite(ms) ? phanthyDayKey(ms) : null;
 }
 
 const billKey = (bill) => String(
@@ -485,7 +499,7 @@ const billKey = (bill) => String(
 const claimFlights = new Map();
 
 export async function claimPhanthyDailyLogin(credentials, { fetchImpl, proxyOptions = null } = {}) {
-  const psd = psdOf(credentials);
+  const psd = phanthyDeviceData(credentials);
   if (!psd.phanthyInstallationId || !psd.phanthyIdentitySecret) {
     return { outcome: "inactive", reason: "device_not_registered" };
   }
@@ -531,27 +545,29 @@ export async function claimPhanthyDailyLogin(credentials, { fetchImpl, proxyOpti
     // 200 alone does not prove a new grant (upstream answers 200 with
     // "already claimed" too) — reconcile the rewards diff.
     const after = await fetchRewards();
+    const unconfirmed = { outcome: "failed", code: "grant_unconfirmed", dayKey };
     if (before?.bills && after?.bills) {
       const seen = new Set(before.bills.map(billKey));
       let credit = 0;
       for (const bill of after.bills) {
+        if ((bill?.reasonCode ?? bill?.reason_code ?? "daily_login") !== "daily_login" ||
+            (bill?.status ?? "granted") !== "granted") continue;
+        if ((bill?.grantedAt || bill?.granted_at) && grantDay(bill) !== dayKey) continue;
         const points = Math.max(0, Math.floor(Number(bill?.points ?? bill?.amount) || 0));
         if (points <= 0 || seen.has(billKey(bill))) continue;
         seen.add(billKey(bill));
         credit += points;
       }
-      return credit > 0
-        ? { outcome: "claimed", credit, dayKey }
-        : { outcome: "done", credit: 0, dayKey };
+      if (credit > 0) return { outcome: "claimed", credit, dayKey };
+      return dailyGrantToday(after, dayKey) ? { outcome: "done", credit: 0, dayKey } : unconfirmed;
     }
+    if (dailyGrantToday(after, dayKey)) return { outcome: "done", credit: 0, dayKey };
     if (before?.availablePoints !== null && before?.availablePoints !== undefined
       && after?.availablePoints !== null && after?.availablePoints !== undefined) {
       const credit = Math.max(0, after.availablePoints - before.availablePoints);
-      return credit > 0
-        ? { outcome: "claimed", credit, dayKey }
-        : { outcome: "done", credit: 0, dayKey };
+      if (credit > 0) return { outcome: "claimed", credit, dayKey };
     }
-    return { outcome: "claimed", dayKey };
+    return unconfirmed;
   })();
 
   claimFlights.set(flightKey, promise);

@@ -615,6 +615,8 @@ const DEFAULT_SETTINGS = {
   loomyCheckin: false,
   // Daily-done memo for Loomy: { [connectionId]: "YYYY-MM-DD" } (UTC+8 day)
   loomyDailyDone: {},
+  // PhanthyCode uses checkinLastResults for both daily deduplication and display.
+  phanthycodeCheckin: false,
   // Provider-wide channel blocks: { [provider]: { until, lastAt, strikes } }.
   // Set when an upstream answers with a channel-scope error (e.g. CodeBuddy
   // 11128 "unapproved channel"): the failure belongs to the channel, so every

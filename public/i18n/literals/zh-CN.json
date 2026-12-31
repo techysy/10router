@@ -2595,6 +2595,8 @@
   "Check SenseTime Raccoon daily points status (accounts requiring slider CAPTCHA are marked need_captcha for manual completion on the connection card)": "检查商汤小浣熊每日积分状态（需要滑块验证的账号会标为需验证码，前往连接卡手动完成领取）",
   "Automatically claim Loomy 2.0 daily check-in points (checks auth/points-summary first, never blind-claims; marks need_captcha when security verification is required)": "自动领取 Loomy 2.0 每日签到积分（先查 auth/points-summary 状态，绝不盲领；触发安全验证时标为需验证码）",
   "Loomy": "Loomy",
+  "PhanthyCode": "PhanthyCode",
+  "Automatically claim daily login points for PhanthyCode. Checking quota also attempts to claim points, even when automatic check-in is off.": "自动领取 PhanthyCode 每日登录积分。关闭自动签到后，查询额度时仍会尝试领取。",
   "Decision": "决策",
   "Rerank": "重排",
   "Default thinking level for requests that do not set one. To force a level, copy the model name with its (level) suffix.": "作为未指定思考档位的请求的默认值。要强制指定档位，请复制带 (档位) 后缀的模型名。"

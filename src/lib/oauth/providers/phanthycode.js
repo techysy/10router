@@ -81,7 +81,7 @@ const phanthycode = {
         accessToken: tokens.access_token,
         providerSpecificData,
       });
-      return ensured || providerSpecificData;
+      return ensured.providerSpecificData;
     } catch (err) {
       console.warn("[oauth] phanthycode device registration failed (login continues):", err?.message || err);
       return providerSpecificData;

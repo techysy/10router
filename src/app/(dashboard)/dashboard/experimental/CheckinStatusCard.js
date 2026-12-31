@@ -57,7 +57,7 @@ export const STATUS_META = {
 
 // Reuses the existing dictionary entries from the former ToggleCard grid.
 // Compact cards show these only on hover (title tooltip) and at the top of
-// the expanded details panel so all 12 tiles stay scannable.
+// the expanded details panel so the tiles stay scannable.
 const ITEM_DESCRIPTIONS = {
   minimax:
     "Automatically check in daily for MiniMax Code subscription accounts to earn free-pack credits (MiniMax Code Free is not covered — its check-in runs inside CreditDaddy)",
@@ -83,6 +83,8 @@ const ITEM_DESCRIPTIONS = {
     "Check SenseTime Raccoon daily points status (accounts requiring slider CAPTCHA are marked need_captcha for manual completion on the connection card)",
   loomy:
     "Automatically claim Loomy 2.0 daily check-in points (checks auth/points-summary first, never blind-claims; marks need_captcha when security verification is required)",
+  phanthycode:
+    "Automatically claim daily login points for PhanthyCode. Checking quota also attempts to claim points, even when automatic check-in is off.",
   "codebuddy-cn-compensation":
     "Automatically claim temporary campaign compensation and gifts for CodeBuddy CN accounts",
 };

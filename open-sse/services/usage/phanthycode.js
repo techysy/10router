@@ -13,7 +13,7 @@
  */
 
 import { PHANTHYCODE_CONFIG } from "../../config/phanthycode.js";
-import { claimPhanthyDailyLogin, phanthyDataRequest } from "../../shared/phanthycode/auth.js";
+import { claimPhanthyDailyLogin, phanthyDataRequest, phanthyDeviceData } from "../../shared/phanthycode/auth.js";
 
 const num = (value) => {
   if (value === null || value === undefined || value === "") return null;
@@ -29,7 +29,7 @@ function toIso(value) {
   return Number.isFinite(ms) ? new Date(ms).toISOString() : null;
 }
 
-export async function getPhanthyCodeUsage(accessToken, proxyOptions = null, credentials = null) {
+export async function getPhanthyCodeUsage(accessToken, proxyOptions = null, credentials = null, onDailyLogin) {
   const token = accessToken || credentials?.accessToken || credentials?.apiKey || "";
   if (!token) return { message: "PhanthyCode usage unavailable: no access token" };
   const fetchImpl = proxyOptions?.fetchImpl || credentials?.fetchImpl;
@@ -37,10 +37,11 @@ export async function getPhanthyCodeUsage(accessToken, proxyOptions = null, cred
     ? { ...credentials, accessToken: token }
     : { accessToken: token };
 
-  const psd = credentials?.providerSpecificData;
+  const psd = phanthyDeviceData(credentials);
   if (psd?.phanthyInstallationId && psd?.phanthyIdentitySecret) {
     try {
-      await claimPhanthyDailyLogin(creds, { fetchImpl, proxyOptions });
+      const result = await claimPhanthyDailyLogin(creds, { fetchImpl, proxyOptions });
+      await onDailyLogin?.(result);
     } catch {
       // Best-effort: a failed claim must not hide the usage numbers.
     }

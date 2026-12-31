@@ -160,7 +160,7 @@ const USAGE_HANDLERS = {
   atomcode: (c) => getAtomCodeUsage(c.accessToken, c.proxyOptions),
   // PhanthyCode: quota read needs the full connection (device psd for
   // signed requests), so the whole record rides as the third argument.
-  phanthycode: (c) => getPhanthyCodeUsage(c.accessToken, c.proxyOptions, c.connection),
+  phanthycode: (c) => getPhanthyCodeUsage(c.accessToken, c.proxyOptions, c.connection, c.onDailyLogin),
   // 小浣熊：积分任务制（无签到/claim 端点），balance+tasks 两接口拼配额行。
   xiaohuanxiong: (c) => getXiaohuanxiongUsage(c.accessToken, c.proxyOptions),
   trae: (c) =>
@@ -193,6 +193,7 @@ export async function getUsageForProvider(connection, proxyOptions = null, optio
     // 由调用方提供，缺省时 handler 只读不写，功能不受影响。
     connectionId: connection.id,
     onRenewed: options.onRenewed,
+    onDailyLogin: options.onDailyLogin,
     // Full record for handlers that need more than the flattened ctx
     // (phanthycode device-signed quota reads).
     connection,

@@ -9,9 +9,10 @@ import { CODEX_CLI_VERSION } from "open-sse/config/appConstants.js";
 import { ANTIGRAVITY_IDE_USER_AGENT } from "open-sse/providers/shared.js";
 import { GROK_CLI_PAGER_USER_AGENT, GROK_CLI_VERSION } from "open-sse/config/grokCli.js";
 import { resolveOllamaLocalHost, PROVIDERS } from "open-sse/config/providers.js";
-import { getUsageForProvider } from "open-sse/services/usage.js";
+import { getUsageForProvider } from "@/sse/services/usage.js";
 import { extractEarliestPackageExpiry, extractDisplayPackageExpiry } from "open-sse/services/usage/expiryExtractor.js";
 import { extractAccountQuotaSignals } from "@/lib/optimizer/accountQuotaSignals.js";
+import { fetchPhanthyCodeModels } from "open-sse/services/phanthycodeModels.js";
 import { resolveQoderModels } from "open-sse/services/qoderModels.js";
 import {
   amazonQuickListConversationsUrl,
@@ -704,6 +705,36 @@ async function testCapyConnection(connection, effectiveProxy = null, options = {
   }
 }
 
+async function testPhanthyCodeConnection(connection, proxyOptions, { model }) {
+  let newTokens = null;
+  // A refresh rotates the grant. Persist it even when the second probe fails.
+  const result = (error) => ({ valid: !error, error, refreshed: !!newTokens, newTokens });
+  const signIn = "Token invalid or expired — sign in again";
+  try {
+    let catalog = connection.accessToken
+      ? await fetchPhanthyCodeModels(connection, { proxyOptions })
+      : null;
+    if (!catalog || catalog.status === 401) {
+      if (!connection.refreshToken) return result(catalog ? signIn : "No access token");
+      const tokens = await refreshProviderCredentials(connection.provider, { ...connection, proxyOptions }, console);
+      if (!tokens?.accessToken) {
+        return result(tokens?.error === "invalid_grant" ? signIn : "PhanthyCode token refresh failed");
+      }
+      newTokens = tokens;
+      catalog = await fetchPhanthyCodeModels({ ...connection, ...tokens }, { proxyOptions });
+    }
+    if (catalog.status === 401) return result(signIn);
+    if (catalog.status !== 200) return result(`PhanthyCode catalog request failed (HTTP ${catalog.status})`);
+    if (!catalog.models?.length) return result("PhanthyCode returned an empty or invalid model catalog");
+    if (model && !catalog.models.some((entry) => entry.id === model)) {
+      return result(`Model "${model}" is not available on this PhanthyCode account`);
+    }
+    return result(null);
+  } catch {
+    return result("PhanthyCode catalog request failed — check network and proxy settings");
+  }
+}
+
 async function testQoderConnection(connection, effectiveProxy = null, options = {}) {
   const { model } = options;
 
@@ -992,6 +1023,9 @@ export async function testLobsterAIConnection(connection, effectiveProxy = null)
 }
 
 async function testOAuthConnection(connection, effectiveProxy = null, options = {}) {
+  if (connection.provider === "phanthycode") {
+    return testPhanthyCodeConnection(connection, effectiveProxy, options);
+  }
   if (connection.provider === "orcaterm") {
     let tokens = null;
     let accessToken = connection.accessToken;

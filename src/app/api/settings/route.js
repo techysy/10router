@@ -329,6 +329,15 @@ export async function PATCH(request) {
       }
     }
 
+    if (Object.prototype.hasOwnProperty.call(body, "phanthycodeCheckin")) {
+      import("@/sse/services/phanthycodeCheckin.js")
+        .then(({ startPhanthyCodeCheckin, stopPhanthyCodeCheckin }) => {
+          if (settings.phanthycodeCheckin === true) startPhanthyCodeCheckin();
+          else stopPhanthyCodeCheckin();
+        })
+        .catch((error) => console.warn("[PhanthyCodeCheckin] scheduler update failed:", error.message));
+    }
+
     if (Object.prototype.hasOwnProperty.call(body, "loomyCheckin")) {
       if (settings.loomyCheckin === true) {
         import("@/sse/services/loomyCheckin.js")
