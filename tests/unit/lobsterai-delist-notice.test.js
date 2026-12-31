@@ -46,9 +46,12 @@ describe("LobsterAI soft-delist and risk notice", () => {
     ];
     for (const [rel, needles] of checks) {
       const content = readFileSync(resolve(rootDir, rel), "utf8");
-      const head = content.slice(0, 1200);
+      const start = content.indexOf("## v1.9.1");
+      expect(start, `${rel} missing ## v1.9.1 section`).toBeGreaterThanOrEqual(0);
+      const next = content.indexOf("\n## ", start + 1);
+      const section = next === -1 ? content.slice(start) : content.slice(start, next);
       for (const needle of needles) {
-        expect(head, `${rel} missing ${needle}`).toContain(needle);
+        expect(section, `${rel} missing ${needle}`).toContain(needle);
       }
     }
   });
