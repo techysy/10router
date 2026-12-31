@@ -1582,5 +1582,16 @@
   "Verification cancelled": "已取消驗證",
   "Verification failed": "驗證失敗，請稍後重試",
   "Complete the slider check in the popup window to finish claiming.": "請在彈出的視窗中完成滑塊驗證，驗證後自動繼續領取。",
-  "Popup blocked by browser. Please allow popups and try again, or verify on the provider page.": "彈窗被瀏覽器攔截，請允許彈窗後重試，或前往供應商頁面領取。"
+  "Popup blocked by browser. Please allow popups and try again, or verify on the provider page.": "彈窗被瀏覽器攔截，請允許彈窗後重試，或前往供應商頁面領取。",
+  "Latest": "最新",
+  "Current": "目前",
+  "Expand all": "全部展開",
+  "Collapse all": "全部收合",
+  "Show full text": "展開全文",
+  "Show remaining ({count})": "展開其餘 {count} 則",
+  "Online latest": "線上最新",
+  "Bundled copy": "本機備援",
+  "Full CHANGELOG.md": "完整 CHANGELOG.md",
+  "{count} items": "共 {count} 則",
+  "No changelog entries available.": "目前沒有可顯示的更新日誌。"
 }

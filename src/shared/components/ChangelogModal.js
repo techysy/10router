@@ -1,28 +1,39 @@
 "use client";
 
-import { useEffect, useState, useRef } from "react";
+import { useEffect, useState, useRef, useMemo, useCallback } from "react";
 import { createPortal } from "react-dom";
 import PropTypes from "prop-types";
+import Button from "./Button";
 import { translate, getCurrentLocale } from "@/i18n/runtime";
 import { GITHUB_CONFIG } from "@/shared/constants/config";
-import { resolveChangelogCap, capChangelogByVersion } from "@/shared/utils/changelogCap";
+import { cn } from "@/shared/utils/cn";
+import { resolveChangelogCap, capChangelogByVersion, parseVersion } from "@/shared/utils/changelogCap";
+import {
+  tokenizeInline,
+  stripInlineMarkdown,
+  parseChangelogMarkdown,
+} from "@/shared/utils/changelogParser";
+
+const DEFAULT_VISIBLE_ENTRIES = 8;
 
 let markedPromise = null;
-// marked is only needed when the modal opens — load it on demand instead of
-// taxing the initial bundle. Registered once per page load: the custom
-// renderer cannot live at module scope anymore, it needs the lazy instance.
+// marked is only used for the full raw CHANGELOG.md view (and any unexpected
+// markdown that has no `## vX.Y.Z` sections). Load on demand and harden link
+// schemes so `javascript:` / `data:` URLs never become clickable anchors.
 function loadMarked() {
   if (!markedPromise) {
     markedPromise = import("marked").then(({ marked }) => {
       marked.setOptions({ gfm: true, breaks: true });
-      // External links (e.g. the full CHANGELOG.md link) must open in a new tab —
-      // navigating inside the app window breaks the SPA. marked v18 passes a token
-      // object {href, title, tokens} to the link renderer (NOT positional args);
-      // use this.parser to render the link text so nested inline tokens survive.
       marked.use({
-        link({ href, title, tokens }) {
-          const text = tokens ? this.parser.parseInline(tokens) : (title || href);
-          return `<a href="${href}" target="_blank" rel="noopener noreferrer">${text}</a>`;
+        renderer: {
+          link({ href, title, tokens }) {
+            const rawHref = String(href || "").trim();
+            const text = tokens ? this.parser.parseInline(tokens) : (title || rawHref);
+            const isSafe = /^(?:https?:\/\/|\/|#)/i.test(rawHref);
+            if (!isSafe) return text;
+            const safeHref = rawHref.replace(/&/g, "&amp;").replace(/"/g, "&quot;").replace(/</g, "&lt;");
+            return `<a href="${safeHref}" target="_blank" rel="noopener noreferrer">${text}</a>`;
+          },
         },
       });
       return marked;
@@ -31,9 +42,7 @@ function loadMarked() {
   return markedPromise;
 }
 
-// Locales with a dedicated changelog translation. Everything else (including
-// ja/ko until they're translated) falls back to en.md. The file name uses the
-// canonical locale key exactly as the i18n literals (zh-CN, zh-TW).
+// Locales with a dedicated changelog translation. Everything else falls back to en.md.
 const CHANGELOG_LOCALES = ["en", "zh-CN", "zh-TW"];
 
 function changelogFileForLocale(locale) {
@@ -41,7 +50,6 @@ function changelogFileForLocale(locale) {
   return CHANGELOG_LOCALES.includes(normalized) ? normalized : "en";
 }
 
-// Fetch with an AbortController timeout. Returns the response text, or throws.
 function fetchWithTimeout(url, ms = 10000) {
   const ctrl = new AbortController();
   const timer = setTimeout(() => ctrl.abort(), ms);
@@ -53,102 +61,298 @@ function fetchWithTimeout(url, ms = 10000) {
     .finally(() => clearTimeout(timer));
 }
 
-// Try URLs in order until one succeeds. No retry delay.
-function fetchChangelog(urls) {
-  const [first, ...rest] = urls;
+// Try URLs in order, returning `{ text, source }` for the first that succeeds.
+function fetchChangelogCandidates(candidates) {
+  const [first, ...rest] = candidates;
   if (!first) return Promise.reject(new Error("Failed to load changelog"));
-  return fetchWithTimeout(first).catch(() => fetchChangelog(rest));
+  return fetchWithTimeout(first.url)
+    .then((text) => ({ text, source: first.source }))
+    .catch(() => fetchChangelogCandidates(rest));
 }
 
-// Which versions may be rendered: /api/version reports the published npm release
-// plus this build's own version. Fetched in parallel with the markdown so it
-// costs no extra latency, and swallowed on failure (offline install, blocked
-// registry) — losing the cap must never take the changelog down with it.
-function fetchChangelogCap() {
+// Fetch `/api/version` once to get both the cap (published + running version)
+// and this build's own `currentVersion` (used to mark the "Current" pill).
+function fetchVersionInfo() {
   return fetchWithTimeout("/api/version")
-    .then((r) => r.json())
-    .then(resolveChangelogCap)
-    .catch(() => null);
+    .then((r) => JSON.parse(r))
+    .then((data) => ({
+      cap: resolveChangelogCap(data),
+      currentVersion: (() => {
+        const parsed = parseVersion(data?.currentVersion);
+        return parsed ? parsed.join(".") : "";
+      })(),
+    }))
+    .catch(() => ({ cap: null, currentVersion: "" }));
 }
+
+function toneClassName(tone) {
+  switch (tone) {
+    case "danger":
+      return "ui-tone-danger border";
+    case "warning":
+      return "ui-tone-warning border";
+    case "success":
+      return "ui-tone-success border";
+    case "info":
+      return "ui-tone-info border";
+    case "primary":
+      return "changelog-tone-primary border";
+    default:
+      return "changelog-tone-neutral border";
+  }
+}
+
+function InlineMarkdown({ text, onOpenFull }) {
+  const tokens = useMemo(() => tokenizeInline(text), [text]);
+  if (!tokens.length) return null;
+
+  return tokens.map((tok, i) => {
+    if (tok.type === "code") {
+      return (
+        <code key={i} className="changelog-code">
+          {tok.value}
+        </code>
+      );
+    }
+    if (tok.type === "bold") {
+      return (
+        <strong key={i} className="font-semibold text-text-main">
+          {tok.parts.map((part, j) =>
+            part.type === "code" ? (
+              <code key={j} className="changelog-code">
+                {part.value}
+              </code>
+            ) : (
+              <span key={j}>{part.value}</span>
+            )
+          )}
+        </strong>
+      );
+    }
+    if (tok.type === "link") {
+      const isFullChangelog = onOpenFull && /CHANGELOG\.md(\?|#|$)/.test(tok.href);
+      return (
+        <a
+          key={i}
+          href={tok.href}
+          target="_blank"
+          rel="noopener noreferrer"
+          onClick={isFullChangelog ? onOpenFull : undefined}
+          className="font-medium text-primary underline decoration-primary/40 underline-offset-2 hover:decoration-primary transition-colors"
+        >
+          {tok.label}
+        </a>
+      );
+    }
+    return <span key={i}>{tok.value}</span>;
+  });
+}
+
+InlineMarkdown.propTypes = {
+  text: PropTypes.string,
+  onOpenFull: PropTypes.func,
+};
+
+function EntryRow({ entry, expanded, onToggleExpand }) {
+  const showClamp = entry.isLong && !expanded;
+  const hasDesc = Boolean(entry.desc);
+  const hasSubItems = entry.subItems && entry.subItems.length > 0;
+
+  return (
+    <li className="changelog-entry">
+      <div className="flex items-start gap-2.5">
+        <span
+          className={cn(
+            "mt-0.5 inline-flex shrink-0 items-center gap-1 rounded-full px-2 py-0.5 text-[11px] font-semibold leading-4 whitespace-nowrap",
+            toneClassName(entry.category.tone)
+          )}
+        >
+          <span>{entry.category.label}</span>
+        </span>
+        <div className="min-w-0 flex-1">
+          {entry.title ? (
+            <div className="flex flex-wrap items-baseline gap-x-2 gap-y-1">
+              <div className="text-[13.5px] font-semibold leading-snug text-text-main break-words">
+                <InlineMarkdown text={entry.title} />
+              </div>
+              {entry.refs.map((ref) => (
+                <span key={ref} className="changelog-ref">
+                  {ref}
+                </span>
+              ))}
+              {entry.credit && (
+                <span className="text-[11px] text-text-muted">{entry.credit}</span>
+              )}
+            </div>
+          ) : null}
+
+          {hasDesc && (
+            <div
+              className={cn(
+                "text-[13px] leading-[1.68] text-text-main/90 break-words",
+                entry.title ? "mt-1" : "",
+                showClamp ? "changelog-clamp" : ""
+              )}
+            >
+              <InlineMarkdown text={entry.desc} />
+            </div>
+          )}
+
+          {hasSubItems && expanded && (
+            <ul className="mt-1.5 list-disc space-y-1 pl-4 text-[12.5px] leading-[1.6] text-text-main/85">
+              {entry.subItems.map((sub, idx) => (
+                <li key={idx} className="break-words">
+                  <InlineMarkdown text={sub} />
+                </li>
+              ))}
+            </ul>
+          )}
+
+          {entry.isLong && (
+            <button
+              type="button"
+              onClick={onToggleExpand}
+              className="mt-1 inline-flex items-center gap-0.5 text-xs font-medium text-primary hover:underline cursor-pointer"
+            >
+              {expanded ? translate("Collapse") : translate("Show full text")}
+              <span className="material-symbols-outlined text-[14px]">
+                {expanded ? "expand_less" : "expand_more"}
+              </span>
+            </button>
+          )}
+        </div>
+      </div>
+    </li>
+  );
+}
+
+EntryRow.propTypes = {
+  entry: PropTypes.object.isRequired,
+  expanded: PropTypes.bool.isRequired,
+  onToggleExpand: PropTypes.func.isRequired,
+};
 
 export default function ChangelogModal({ isOpen, onClose }) {
-  const [html, setHtml] = useState("");
-  const [loading, setLoading] = useState(false);
-  const [error, setError] = useState("");
-  // "Full CHANGELOG.md" opens INSIDE this modal. The desktop shell (fnOS
-  // webview) cannot open target=_blank tabs, so the link used to do nothing
-  // there; loading the raw file in place works everywhere.
+  const currentLocale = getCurrentLocale();
+  const [loaded, setLoaded] = useState(null);
+  const [loadError, setLoadError] = useState(null);
+
+  // Expanded version IDs, expanded entry IDs, and versions showing all entries.
+  const [openVersions, setOpenVersions] = useState(() => new Set());
+  const [expandedEntries, setExpandedEntries] = useState(() => new Set());
+  const [shownAllVersions, setShownAllVersions] = useState(() => new Set());
+
+  // "Full CHANGELOG.md" opens inside this modal (fnOS webview cannot open
+  // target="_blank" tabs reliably).
   const [fullHtml, setFullHtml] = useState("");
   const [fullLoading, setFullLoading] = useState(false);
   const [fullError, setFullError] = useState("");
+
   const modalRef = useRef(null);
+  const scrollRef = useRef(null);
+
+  const activeDoc = loaded && loaded.locale === currentLocale ? loaded : null;
+  const markdown = activeDoc?.markdown || "";
+  const fallbackHtml = activeDoc?.fallbackHtml || "";
+  const source = activeDoc?.source || "";
+  const currentVersion = activeDoc?.currentVersion || "";
+  const error = loadError && loadError.locale === currentLocale ? loadError.message : "";
+  const loading = isOpen && !activeDoc && !error;
+
+  const parsed = useMemo(() => parseChangelogMarkdown(markdown), [markdown]);
 
   useEffect(() => {
-    if (!isOpen || html) return;
-    setLoading(true);
-    setError("");
+    if (!isOpen) return;
+    if (loaded && loaded.locale === currentLocale && (loaded.markdown || loaded.fallbackHtml)) {
+      return;
+    }
 
-    const file = changelogFileForLocale(getCurrentLocale());
-    const urls = [
-      `${GITHUB_CONFIG.changelogUrlBase}${file}.md`,                               // GitHub raw
-      `${GITHUB_CONFIG.changelogUrlFallbackBase}${file}.md`,                       // Gitee raw
+    let cancelled = false;
+    const file = changelogFileForLocale(currentLocale);
+    const candidatesFor = (name) => [
+      { url: `${GITHUB_CONFIG.changelogUrlBase}${name}.md`, source: "online" },
+      { url: `${GITHUB_CONFIG.changelogUrlFallbackBase}${name}.md`, source: "online" },
+      { url: `/i18n/changelog/${name}.md`, source: "bundled" },
     ];
-    const capPromise = fetchChangelogCap();
-    // main carries the next release's notes before it ships; render only what
-    // this client could actually have installed. See utils/changelogCap.js.
-    const show = (md, cap) =>
-      loadMarked().then((marked) => setHtml(marked.parse(capChangelogByVersion(md, cap))));
+    const versionPromise = fetchVersionInfo();
 
-    Promise.all([fetchChangelog(urls), capPromise])
-      .then(([md, cap]) => show(md, cap))
-      .then(() => {
-        setError("");
-        setLoading(false);
-      })
+    const applyMarkdown = (md, src, verInfo) => {
+      if (cancelled) return Promise.resolve();
+      const capped = capChangelogByVersion(md, verInfo.cap);
+      const doc = parseChangelogMarkdown(capped);
+      const ver = verInfo.currentVersion || "";
+      if (doc.sections.length > 0) {
+        setLoaded({ locale: currentLocale, markdown: capped, fallbackHtml: "", source: src, currentVersion: ver });
+        setLoadError(null);
+        setOpenVersions(new Set([doc.sections[0].id]));
+        setExpandedEntries(new Set());
+        setShownAllVersions(new Set());
+        return Promise.resolve();
+      }
+      // Graceful fallback for unexpected markdown without `## vX.Y.Z` sections.
+      return loadMarked().then((marked) => {
+        if (cancelled) return;
+        setLoaded({
+          locale: currentLocale,
+          markdown: capped,
+          fallbackHtml: marked.parse(capped),
+          source: src,
+          currentVersion: ver,
+        });
+        setLoadError(null);
+      });
+    };
+
+    Promise.all([fetchChangelogCandidates(candidatesFor(file)), versionPromise])
+      .then(([{ text, source: src }, verInfo]) => applyMarkdown(text, src, verInfo))
       .catch(() => {
-        // Locale file missing (e.g. ja/ko not translated) or both sources
-        // failed — fall back to English before surfacing an error.
+        if (cancelled) return;
         if (file !== "en") {
-          const enUrls = [
-            `${GITHUB_CONFIG.changelogUrlBase}en.md`,
-            `${GITHUB_CONFIG.changelogUrlFallbackBase}en.md`,
-          ];
-          fetchChangelog(enUrls)
-            .then((md) => capPromise.then((cap) => show(md, cap)))
-            .then(() => setError("")).catch((enErr) => setError(enErr.message || "Failed to load"))
-            .finally(() => setLoading(false));
+          fetchChangelogCandidates(candidatesFor("en"))
+            .then(({ text, source: src }) =>
+              versionPromise.then((verInfo) => applyMarkdown(text, src, verInfo))
+            )
+            .catch((enErr) => {
+              if (!cancelled) {
+                setLoadError({ locale: currentLocale, message: enErr?.message || "Failed to load" });
+              }
+            });
         } else {
-          setError("Failed to load");
-          setLoading(false);
+          setLoadError({ locale: currentLocale, message: "Failed to load" });
         }
       });
-  }, [isOpen, html]);
 
-  // Reload when the locale changes while the modal is open, so a locale switch
-  // re-renders the changelog in the new language instead of reusing the cache.
-  const currentLocale = getCurrentLocale();
-  useEffect(() => {
-    if (isOpen && html) setHtml("");
-  }, [currentLocale]);
+    return () => {
+      cancelled = true;
+    };
+  }, [isOpen, currentLocale, loaded]);
 
-  const openFullChangelog = (e) => {
-    e.preventDefault();
+  const handleClose = useCallback(() => {
+    setFullHtml("");
+    setFullError("");
+    onClose();
+  }, [onClose]);
+
+  const openFullChangelog = useCallback((e) => {
+    if (e?.preventDefault) e.preventDefault();
     setFullLoading(true);
     setFullError("");
-    const urls = [
-      `${GITHUB_CONFIG.changelogUrlBase.replace(/changelog\/$/, "")}CHANGELOG.md`,
-      `${GITHUB_CONFIG.changelogUrlFallbackBase.replace(/changelog\/$/, "")}CHANGELOG.md`,
-      "https://raw.githubusercontent.com/techysy/10router/refs/heads/main/CHANGELOG.md",
-      "https://gitee.com/techysy/10router/raw/main/CHANGELOG.md",
+    const candidates = [
+      { url: `${GITHUB_CONFIG.changelogUrlBase.replace(/changelog\/$/, "")}CHANGELOG.md`, source: "online" },
+      { url: `${GITHUB_CONFIG.changelogUrlFallbackBase.replace(/changelog\/$/, "")}CHANGELOG.md`, source: "online" },
+      { url: "https://raw.githubusercontent.com/techysy/10router/refs/heads/main/CHANGELOG.md", source: "online" },
+      { url: "https://gitee.com/techysy/10router/raw/main/CHANGELOG.md", source: "online" },
     ];
-    fetchChangelog(urls)
-      .then((md) => loadMarked().then((marked) => setFullHtml(marked.parse(md))))
+    fetchChangelogCandidates(candidates)
+      .then(({ text }) => loadMarked().then((marked) => setFullHtml(marked.parse(text))))
+      .then(() => {
+        if (scrollRef.current) scrollRef.current.scrollTop = 0;
+      })
       .catch((err) => setFullError(err?.message || "Failed to load"))
       .finally(() => setFullLoading(false));
-  };
+  }, []);
 
-  // Delegated click handler for the rendered markdown: only the CHANGELOG.md
-  // link is intercepted, every other link keeps its normal behaviour.
+  // Delegated click handler for the fallback marked HTML view.
   const handleBodyClick = (e) => {
     const a = e.target?.closest?.("a");
     if (!a) return;
@@ -157,98 +361,311 @@ export default function ChangelogModal({ isOpen, onClose }) {
   };
 
   useEffect(() => {
-    const handleClickOutside = (e) => {
-      if (modalRef.current && !modalRef.current.contains(e.target)) {
-        setFullHtml("");
-        setFullError("");
-        onClose();
+    if (!isOpen) return;
+    const prevOverflow = document.body.style.overflow;
+    document.body.style.overflow = "hidden";
+    const handleKeyDown = (e) => {
+      if (e.key === "Escape") {
+        if (fullHtml) {
+          setFullHtml("");
+          setFullError("");
+        } else {
+          handleClose();
+        }
       }
     };
-    if (isOpen) {
-      document.addEventListener("mousedown", handleClickOutside);
-      return () => document.removeEventListener("mousedown", handleClickOutside);
-    }
-  }, [isOpen, onClose]);
+    const handleClickOutside = (e) => {
+      if (modalRef.current && !modalRef.current.contains(e.target)) {
+        handleClose();
+      }
+    };
+    document.addEventListener("keydown", handleKeyDown);
+    document.addEventListener("mousedown", handleClickOutside);
+    return () => {
+      document.body.style.overflow = prevOverflow;
+      document.removeEventListener("keydown", handleKeyDown);
+      document.removeEventListener("mousedown", handleClickOutside);
+    };
+  }, [isOpen, fullHtml, handleClose]);
 
   if (!isOpen || typeof document === "undefined") return null;
 
-  // Reset the in-app full view on close so the next open starts at the
-  // release notes, not on the 5000-line CHANGELOG.
-  const handleClose = () => {
-    setFullHtml("");
-    setFullError("");
-    onClose();
+  const allExpanded =
+    parsed.sections.length > 0 && parsed.sections.every((s) => openVersions.has(s.id));
+
+  const toggleAllVersions = () => {
+    if (allExpanded) {
+      setOpenVersions(new Set(parsed.sections[0] ? [parsed.sections[0].id] : []));
+    } else {
+      setOpenVersions(new Set(parsed.sections.map((s) => s.id)));
+    }
   };
 
+  const toggleVersion = (id) => {
+    setOpenVersions((prev) => {
+      const next = new Set(prev);
+      if (next.has(id)) next.delete(id);
+      else next.add(id);
+      return next;
+    });
+  };
+
+  const toggleEntry = (id) => {
+    setExpandedEntries((prev) => {
+      const next = new Set(prev);
+      if (next.has(id)) next.delete(id);
+      else next.add(id);
+      return next;
+    });
+  };
+
+  const showAllEntriesFor = (id) => {
+    setShownAllVersions((prev) => {
+      const next = new Set(prev);
+      next.add(id);
+      return next;
+    });
+  };
+
+  const showingFull = Boolean(fullHtml || fullLoading || fullError);
+
   return createPortal(
-    <div className="fixed inset-0 z-50 flex items-center justify-center p-4">
+    <div className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-4">
       {/* Overlay */}
       <div
-        className="absolute inset-0 bg-black/30 backdrop-blur-sm"
+        className="absolute inset-0 bg-black/45 backdrop-blur-[3px] fade-in"
         onClick={handleClose}
       />
 
-      {/* Modal content */}
+      {/* Modal panel */}
       <div
         ref={modalRef}
-        className="relative w-full bg-surface border border-black/10 dark:border-white/10 rounded-xl shadow-2xl animate-in fade-in zoom-in-95 duration-200 max-w-3xl flex flex-col max-h-[85vh]"
+        role="dialog"
+        aria-modal="true"
+        aria-label={fullHtml ? "CHANGELOG.md" : translate("Change Log")}
+        className="relative flex w-full max-w-[780px] max-h-[86vh] flex-col overflow-hidden bg-surface theme-card theme-modal border border-border-subtle rounded-[var(--radius-card)] shadow-[var(--shadow-elev)] fade-in"
       >
-        {/* Header */}
-        <div className="flex items-center justify-between p-3 border-b border-black/5 dark:border-white/5">
-          <div className="flex min-w-0 items-center gap-2">
-            {fullHtml && (
+        {/* Sticky Header */}
+        <div className="flex shrink-0 items-center justify-between gap-3 border-b border-border-subtle px-4 py-3 sm:px-5">
+          <div className="flex min-w-0 items-center gap-2.5">
+            {fullHtml ? (
               <button
-                onClick={() => setFullHtml("")}
-                className="p-1.5 rounded-lg text-text-muted hover:bg-black/5 dark:hover:bg-white/5 transition-colors"
+                type="button"
+                onClick={() => {
+                  setFullHtml("");
+                  setFullError("");
+                }}
+                className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg text-text-muted hover:bg-surface-2 hover:text-text-main transition-colors cursor-pointer"
                 aria-label={translate("Back")}
                 title={translate("Back")}
               >
                 <span className="material-symbols-outlined text-[20px]">arrow_back</span>
               </button>
+            ) : (
+              <span className="changelog-header-icon flex h-8 w-8 shrink-0 items-center justify-center rounded-[10px]">
+                <span className="material-symbols-outlined text-[18px]">history</span>
+              </span>
             )}
-            <h2 className="truncate text-lg font-semibold text-text-main">
+            <h2 className="truncate text-[16px] font-bold tracking-tight text-text-main">
               {fullHtml ? "CHANGELOG.md" : translate("Change Log")}
             </h2>
+            {!showingFull && source && !loading && !error && (
+              <span
+                className={cn(
+                  "inline-flex shrink-0 items-center rounded-full border px-2 py-0.5 text-[11px] font-medium leading-4",
+                  source === "online" ? "ui-tone-success" : "changelog-tone-neutral"
+                )}
+              >
+                {source === "online"
+                  ? translate("Online latest")
+                  : translate("Bundled copy")}
+              </span>
+            )}
           </div>
           <button
+            type="button"
             onClick={handleClose}
-            className="p-1.5 rounded-lg text-text-muted hover:bg-black/5 dark:hover:bg-white/5 transition-colors"
+            className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg text-text-muted hover:bg-surface-2 hover:text-text-main transition-colors cursor-pointer"
             aria-label={translate("Close")}
           >
             <span className="material-symbols-outlined text-[20px]">close</span>
           </button>
         </div>
 
-        {/* Body */}
-        <div className="p-6 overflow-y-auto flex-1">
-          {loading && (
-            <div className="flex items-center justify-center py-10 text-text-muted">
-              <span className="material-symbols-outlined animate-spin mr-2">progress_activity</span>
+        {/* Scrollable Body */}
+        <div
+          ref={scrollRef}
+          className="flex-1 overflow-y-auto px-4 py-4 sm:px-5 custom-scrollbar"
+        >
+          {(loading || fullLoading) && (
+            <div className="flex items-center justify-center py-14 text-sm text-text-muted">
+              <span className="material-symbols-outlined animate-spin mr-2 text-[20px]">
+                progress_activity
+              </span>
               {translate("Loading...")}
             </div>
           )}
-          {error && (
-            <div className="text-red-500 py-4">{translate("Failed to load changelog: ")}{error}</div>
+
+          {!loading && !fullLoading && (error || fullError) && (
+            <div className="rounded-xl border px-4 py-3 text-sm ui-alert-danger">
+              {translate("Failed to load changelog: ")}
+              {fullError || error}
+            </div>
           )}
-          {!loading && !error && html && !fullHtml && (
+
+          {!loading && !error && !showingFull && parsed.sections.length > 0 && (
+            <div className="space-y-3">
+              {parsed.sections.map((sec, idx) => {
+                const isOpenSec = openVersions.has(sec.id);
+                const isLatest = idx === 0;
+                const isCurrent = Boolean(
+                  currentVersion && sec.version && sec.version === currentVersion
+                );
+                const showingAll = shownAllVersions.has(sec.id);
+                const hasMore = sec.entries.length > DEFAULT_VISIBLE_ENTRIES && !showingAll;
+                const visibleEntries = hasMore
+                  ? sec.entries.slice(0, DEFAULT_VISIBLE_ENTRIES)
+                  : sec.entries;
+                const remainingCount = sec.entries.length - visibleEntries.length;
+                const previewText = sec.entries[0]
+                  ? stripInlineMarkdown(sec.entries[0].title || sec.entries[0].desc)
+                  : "";
+
+                return (
+                  <section
+                    key={sec.id}
+                    className={cn("changelog-card", isOpenSec ? "is-open" : "")}
+                  >
+                    <button
+                      type="button"
+                      onClick={() => toggleVersion(sec.id)}
+                      aria-expanded={isOpenSec}
+                      className="flex w-full items-center justify-between gap-3 px-4 py-3 text-left transition-colors hover:bg-surface-2/50 cursor-pointer"
+                    >
+                      <div className="flex min-w-0 flex-1 items-center gap-2">
+                        <span className="shrink-0 text-[15px] font-bold tracking-tight text-text-main tabular-nums">
+                          {sec.displayVersion}
+                        </span>
+                        {isLatest && (
+                          <span className="inline-flex shrink-0 items-center rounded-full border px-2 py-0.5 text-[10.5px] font-semibold leading-4 ui-tone-success">
+                            {translate("Latest")}
+                          </span>
+                        )}
+                        {isCurrent && (
+                          <span className="inline-flex shrink-0 items-center rounded-full border px-2 py-0.5 text-[10.5px] font-semibold leading-4 ui-tone-info">
+                            {translate("Current")}
+                          </span>
+                        )}
+                        {!isOpenSec && previewText && (
+                          <span className="min-w-0 truncate text-xs text-text-muted">
+                            {previewText}
+                          </span>
+                        )}
+                      </div>
+                      <div className="flex shrink-0 items-center gap-2.5 text-xs text-text-muted tabular-nums">
+                        <span className="hidden sm:inline-flex items-center rounded-full border border-border-subtle bg-surface-2/70 px-2 py-0.5 text-[11px] font-medium text-text-muted">
+                          {translate("{count} items").replace(
+                            "{count}",
+                            String(sec.entries.length)
+                          )}
+                        </span>
+                        {sec.date && <span>{sec.date}</span>}
+                        <span
+                          className={cn(
+                            "material-symbols-outlined text-[18px] text-text-muted transition-transform duration-150",
+                            isOpenSec ? "rotate-180" : ""
+                          )}
+                        >
+                          expand_more
+                        </span>
+                      </div>
+                    </button>
+
+                    {isOpenSec && (
+                      <div className="border-t border-border-subtle px-4 py-3">
+                        {sec.notes.length > 0 && (
+                          <div className="mb-3 space-y-1 text-[13px] leading-relaxed text-text-main/90">
+                            {sec.notes.map((note, nIdx) => (
+                              <p key={nIdx}>
+                                <InlineMarkdown text={note} />
+                              </p>
+                            ))}
+                          </div>
+                        )}
+                        <ul className="space-y-2.5">
+                          {visibleEntries.map((entry) => (
+                            <EntryRow
+                              key={entry.id}
+                              entry={entry}
+                              expanded={expandedEntries.has(entry.id)}
+                              onToggleExpand={() => toggleEntry(entry.id)}
+                            />
+                          ))}
+                        </ul>
+                        {hasMore && (
+                          <button
+                            type="button"
+                            onClick={() => showAllEntriesFor(sec.id)}
+                            className="mt-3 flex w-full items-center justify-center gap-1 rounded-xl border border-border-subtle bg-surface-2/60 px-3 py-2 text-xs font-semibold text-text-main hover:bg-surface-2 transition-colors cursor-pointer"
+                          >
+                            {translate("Show remaining ({count})").replace(
+                              "{count}",
+                              String(remainingCount)
+                            )}
+                            <span className="material-symbols-outlined text-[15px]">
+                              expand_more
+                            </span>
+                          </button>
+                        )}
+                      </div>
+                    )}
+                  </section>
+                );
+              })}
+            </div>
+          )}
+
+          {!loading && !error && !showingFull && parsed.sections.length === 0 && fallbackHtml && (
             <div
               className="changelog-body text-text-main"
               onClick={handleBodyClick}
-              dangerouslySetInnerHTML={{ __html: html }}
+              dangerouslySetInnerHTML={{ __html: fallbackHtml }}
             />
           )}
-          {fullLoading && (
-            <div className="flex items-center justify-center py-10 text-text-muted">
-              <span className="material-symbols-outlined animate-spin mr-2">progress_activity</span>
-              {translate("Loading...")}
-            </div>
+
+          {!loading && !error && !showingFull && !markdown && !fallbackHtml && (
+            <p className="py-12 text-center text-sm text-text-muted">
+              {translate("No changelog entries available.")}
+            </p>
           )}
-          {fullError && (
-            <div className="text-red-500 py-4">{translate("Failed to load changelog: ")}{fullError}</div>
-          )}
+
           {!fullLoading && !fullError && fullHtml && (
-            <div className="changelog-body text-text-main" dangerouslySetInnerHTML={{ __html: fullHtml }} />
+            <div
+              className="changelog-body text-text-main"
+              dangerouslySetInnerHTML={{ __html: fullHtml }}
+            />
           )}
+        </div>
+
+        {/* Sticky Footer */}
+        <div className="flex shrink-0 flex-wrap items-center justify-between gap-2 border-t border-border-subtle px-4 py-3 sm:px-5">
+          <div className="flex items-center gap-2">
+            {!showingFull && parsed.sections.length > 1 && !loading && !error && (
+              <Button variant="ghost" size="sm" onClick={toggleAllVersions}>
+                {allExpanded ? translate("Collapse all") : translate("Expand all")}
+              </Button>
+            )}
+          </div>
+          <div className="flex items-center gap-2">
+            {!showingFull && (
+              <Button variant="secondary" size="sm" onClick={openFullChangelog}>
+                {translate("Full CHANGELOG.md")}
+              </Button>
+            )}
+            <Button variant="primary" size="sm" onClick={handleClose}>
+              {translate("Close")}
+            </Button>
+          </div>
         </div>
       </div>
     </div>,

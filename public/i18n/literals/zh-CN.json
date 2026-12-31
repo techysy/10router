@@ -2617,5 +2617,15 @@
   "Verification cancelled": "已取消验证",
   "Verification failed": "验证失败，请稍后重试",
   "Complete the slider check in the popup window to finish claiming.": "请在弹出的窗口中完成滑块验证，验证后自动继续领取。",
-  "Popup blocked by browser. Please allow popups and try again, or verify on the provider page.": "弹窗被浏览器拦截，请允许弹窗后重试，或前往供应商页面领取。"
+  "Popup blocked by browser. Please allow popups and try again, or verify on the provider page.": "弹窗被浏览器拦截，请允许弹窗后重试，或前往供应商页面领取。",
+  "Latest": "最新",
+  "Expand all": "全部展开",
+  "Collapse all": "全部折叠",
+  "Show full text": "展开全文",
+  "Show remaining ({count})": "展开其余 {count} 条",
+  "Online latest": "在线最新",
+  "Bundled copy": "本地兜底",
+  "Full CHANGELOG.md": "完整 CHANGELOG.md",
+  "{count} items": "共 {count} 条",
+  "No changelog entries available.": "暂无可显示的更新日志。"
 }
