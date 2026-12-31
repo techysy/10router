@@ -22,6 +22,13 @@ import {
   parseRouterDecisionMeta,
   guardRouterPick,
 } from "open-sse/services/combo/router.js";
+import {
+  isDecisionComboRef,
+  resolveDecisionComboMembers,
+  resolveDecisionComboStrategy,
+  rotateDecisionComboMembers,
+  loadDecisionComboSettingsSafe,
+} from "../services/decisionCombo.js";
 import * as log from "../utils/logger.js";
 
 // 决策模式：决策模型不稳定时不应停留在请求关键路径上（4028 突发保护问题的
@@ -307,6 +314,13 @@ const DECISION_TIMEOUT_MS = (() => {
   return Number.isFinite(raw) && raw > 0 ? raw : 12000;
 })();
 
+// 决策组合成员单次调用上限（issue #266）：防止首成员挂死吃满 12s 总预算导致
+// 后续成员无 failover 机会。总预算仍受 DECISION_TIMEOUT_MS 约束。
+const DECISION_MEMBER_TIMEOUT_MS = (() => {
+  const raw = parseInt(process.env.COMBO_ROUTER_DECISION_MEMBER_TIMEOUT_MS, 10);
+  return Number.isFinite(raw) && raw > 0 ? raw : 6000;
+})();
+
 function withDecisionTimeout(promise, state, logTag) {
   let timer;
   const budget = new Promise((resolve) => {
@@ -318,6 +332,25 @@ function withDecisionTimeout(promise, state, logTag) {
     }, DECISION_TIMEOUT_MS);
   });
   return Promise.race([promise, budget]).finally(() => clearTimeout(timer));
+}
+
+function withMemberTimeout(promise, memberState, timeoutMs, logTag, memberId) {
+  let timer;
+  const budget = new Promise((resolve) => {
+    timer = setTimeout(() => {
+      memberState.abandoned = true;
+      log.warn(logTag, `router-combo: member '${memberId}' timed out after ${timeoutMs}ms, trying next`);
+      resolve({ ok: false, reason: "timeout" });
+    }, timeoutMs);
+  });
+  return Promise.race([promise, budget]).finally(() => clearTimeout(timer));
+}
+
+// Compute per-member timeout so hung seats never starve subsequent combo members
+// while honoring DECISION_MEMBER_TIMEOUT_MS and the remaining total budget.
+function computeMemberTimeoutMs(remainingMs, remainingCount) {
+  if (remainingCount <= 1) return Math.max(1, remainingMs);
+  return Math.min(DECISION_MEMBER_TIMEOUT_MS, Math.max(1, Math.ceil(remainingMs / remainingCount)));
 }
 
 // Exported entry: the race above turns a hung decision into a null → fallback.
@@ -334,62 +367,72 @@ export function runRouterDecisionWithMeta(opts) {
   return withDecisionTimeout(decisionOnce({ ...opts, includeMeta: true }, state), state, opts?.logTag || "COMBO");
 }
 
-async function decisionOnce({
-  routerModel,
-  body,
-  candidates,
-  logTag = "COMBO",
-  apiKey = null,
-  endpoint = "/v1/chat/completions",
-  disabledModels = null,
-  globalDisabledByProvider = null,
-  requiredCapabilities = null,
-  includeMeta = false,
-}, state = { abandoned: false }) {
+async function buildDecisionPayloadOnce({ body, effectiveCandidates, requiredCapabilities }) {
+  // Resolve per-member cards in parallel before building the payload (async
+  // here, the builder stays a pure sync function over the resolver result).
+  // Live 7d health rides along on each card when this instance has traffic.
+  const [healthByKey, cards] = await Promise.all([
+    resolveMemberHealth(),
+    Promise.all(effectiveCandidates.map(async (m) => [m, (await resolveMemberCaps(m)) || {}])),
+  ]);
+  const capsMap = new Map();
+  for (const [m, card] of cards) {
+    const health = card.provider ? healthByKey.get(`${card.provider}|${card.model}`) : null;
+    capsMap.set(m, health ? { ...card, ...health } : card);
+  }
+  return buildRouterDecisionPayload(
+    body,
+    effectiveCandidates,
+    (id) => capsMap.get(id) || null,
+    { requiredCapabilities },
+  );
+}
+
+async function invokeDecisionMember({
+  memberId,
+  payload,
+  effectiveCandidates,
+  logTag,
+  apiKey,
+  endpoint,
+  includeMeta,
+  modelRateLimitPolicy,
+  applyGate = false,
+  outerState,
+  memberState,
+}) {
+  let inflightProvider = null;
+  const isAbandoned = () => outerState.abandoned || memberState.abandoned;
   try {
-    if (!routerModel) {
-      log.warn(logTag, "router: no routerModel configured, using fallback order");
-      return null;
-    }
-    const deduped = [...new Set((Array.isArray(candidates) ? candidates : []).filter((c) => typeof c === "string" && c.trim()))];
-    const effectiveCandidates = (disabledModels || globalDisabledByProvider)
-      ? filterDisabledComboModels(deduped, disabledModels, globalDisabledByProvider)
-      : deduped;
-    if (!effectiveCandidates.length) {
-      log.warn(logTag, "router: empty candidate list after filtering, using fallback order");
-      return null;
-    }
-
-    const modelInfo = await getModelInfo(routerModel);
+    const modelInfo = await getModelInfo(memberId);
     if (!modelInfo?.provider) {
-      log.warn(logTag, `router: unknown routerModel '${routerModel}', using fallback order`);
-      return null;
+      log.warn(logTag, `router: unknown routerModel '${memberId}', using fallback order`);
+      return { ok: false, reason: "unknown_model" };
+    }
+    const canonicalMember = `${modelInfo.provider}/${modelInfo.model}`;
+
+    if (applyGate) {
+      const cooling = inspectModelRateLimits([canonicalMember], modelRateLimitPolicy || { enabled: true });
+      if (cooling.allCooling && !cooling.fallbackAllowed) {
+        log.warn(logTag, `router-combo: gate skipped cooling member '${canonicalMember}'`);
+        return { ok: false, reason: "router_cooling" };
+      }
+      const providerId = modelInfo.provider;
+      const inflight = decisionInflight.get(providerId) || 0;
+      if (inflight >= MAX_DECISION_INFLIGHT) {
+        log.warn(logTag, `router-combo: gate skipped '${canonicalMember}' (provider ${providerId} inflight=${inflight} >= ${MAX_DECISION_INFLIGHT})`);
+        return { ok: false, reason: "decision_gate" };
+      }
+      decisionInflight.set(providerId, inflight + 1);
+      inflightProvider = providerId;
     }
 
-    // Resolve per-member cards in parallel before building the payload (async
-    // here, the builder stays a pure sync function over the resolver result).
-    // Live 7d health rides along on each card when this instance has traffic.
-    const [healthByKey, cards] = await Promise.all([
-      resolveMemberHealth(),
-      Promise.all(effectiveCandidates.map(async (m) => [m, (await resolveMemberCaps(m)) || {}])),
-    ]);
-    const capsMap = new Map();
-    for (const [m, card] of cards) {
-      const health = card.provider ? healthByKey.get(`${card.provider}|${card.model}`) : null;
-      capsMap.set(m, health ? { ...card, ...health } : card);
-    }
-    const payload = buildRouterDecisionPayload(
-      body,
-      effectiveCandidates,
-      (id) => capsMap.get(id) || null,
-      { requiredCapabilities },
-    );
-    const decisionBody = { ...payload, model: `${modelInfo.provider}/${modelInfo.model}` };
-
+    const decisionBody = { ...payload, model: canonicalMember };
     const credentials = await getProviderCredentials(modelInfo.provider, new Set(), modelInfo.model);
+    if (isAbandoned()) return { ok: false, reason: "abandoned" };
     if (!credentials || credentials.allRateLimited || credentials.portalOnlyChat) {
-      log.warn(logTag, `router: no usable credentials for ${routerModel}, using fallback order`);
-      return null;
+      log.warn(logTag, `router: no usable credentials for ${memberId}, using fallback order`);
+      return { ok: false, reason: "no_credentials" };
     }
 
     const result = await handleSystemoneCore({
@@ -403,19 +446,19 @@ async function decisionOnce({
     });
 
     // 已超时放弃的决策即使内部完成，也不再打印成功日志或写成功记账。
-    if (state.abandoned) return null;
+    if (isAbandoned()) return { ok: false, reason: "abandoned" };
 
     if (!result?.success) {
       // 决策调用失败：分类日志区分 burst / 429 / network / 其余状态码，
       // 让日志能回答“决策阶段是否已先撞突发保护”。
       const kind = classifyDecisionFailure(result?.status, result?.error || "");
       log.warn(logTag, `router: decision failed (kind=${kind} status=${result?.status}: ${String(result?.error || "unknown").slice(0, 200)}), using fallback order`);
-      return null;
+      return { ok: false, reason: "decision_failed" };
     }
 
     const decisionJson = await result.response.json().catch(() => null);
     // 解析响应期间若预算已到点，同样放弃记账与后续成功日志。
-    if (state.abandoned) return null;
+    if (isAbandoned()) return { ok: false, reason: "abandoned" };
 
     // The decision is a real upstream call — put it in the usage ledger so the
     // "+1 call per request" cost of the router lane is visible in the same
@@ -439,7 +482,15 @@ async function decisionOnce({
     const guarded = guardRouterPick(picked, effectiveCandidates);
     if (!guarded) {
       log.warn(logTag, `router: decision picked '${picked ?? "(unparsable)"}' outside the candidate set, using fallback order`);
-      return null;
+      return { ok: false, reason: "off_catalog" };
+    }
+
+    if (applyGate) {
+      const pickedCooling = inspectModelRateLimits([guarded], modelRateLimitPolicy || { enabled: true });
+      if (pickedCooling.allCooling && !pickedCooling.fallbackAllowed) {
+        log.warn(logTag, `router: gate rejected picked ${guarded} (cooling), using fallback order`);
+        return { ok: false, reason: "invalid_pick_cooling" };
+      }
     }
 
     // Confidence + runner-up are logging-only: "→ A" alone cannot tell a
@@ -456,13 +507,145 @@ async function decisionOnce({
       }
       if (parts.length) detail = ` (${parts.join(", ")})`;
     }
-    log.info(logTag, `router: ${routerModel} → ${guarded} of ${effectiveCandidates.length} candidates${detail}`);
-    return includeMeta ? { picked: guarded, meta, candidateCount: effectiveCandidates.length } : guarded;
+    log.info(logTag, `router: ${memberId} → ${guarded} of ${effectiveCandidates.length} candidates${detail}`);
+    return {
+      ok: true,
+      value: includeMeta ? { picked: guarded, meta, candidateCount: effectiveCandidates.length } : guarded,
+    };
   } catch (e) {
     // Router is advisory — swallow everything (including JSON read failures).
     // 已放弃的决策不再输出迟到错误日志，避免与 degraded 日志重复。
+    if (!isAbandoned()) log.warn(logTag, `router: decision errored (${e?.message || e}), using fallback order`);
+    return { ok: false, reason: "decision_error" };
+  } finally {
+    if (inflightProvider) {
+      decisionInflight.set(inflightProvider, Math.max(0, (decisionInflight.get(inflightProvider) || 1) - 1));
+    }
+  }
+}
+
+async function decisionOnce({
+  routerModel,
+  body,
+  candidates,
+  logTag = "COMBO",
+  apiKey = null,
+  endpoint = "/v1/chat/completions",
+  disabledModels = null,
+  globalDisabledByProvider = null,
+  requiredCapabilities = null,
+  includeMeta = false,
+  modelRateLimitPolicy = null,
+  settings = null,
+  applyGate = false,
+  returnGateResult = false,
+}, state = { abandoned: false }) {
+  const finishNull = (reason = "decision_failed") => (returnGateResult ? { picked: null, degradedReason: reason } : null);
+  try {
+    if (!routerModel) {
+      log.warn(logTag, "router: no routerModel configured, using fallback order");
+      return finishNull("no_input");
+    }
+    const deduped = [...new Set((Array.isArray(candidates) ? candidates : []).filter((c) => typeof c === "string" && c.trim()))];
+    const effectiveCandidates = (disabledModels || globalDisabledByProvider)
+      ? filterDisabledComboModels(deduped, disabledModels, globalDisabledByProvider)
+      : deduped;
+    if (!effectiveCandidates.length) {
+      log.warn(logTag, "router: empty candidate list after filtering, using fallback order");
+      return finishNull("no_input");
+    }
+
+    // Issue #266: decision slot accepts a combo name (expanded + rotated per call).
+    if (isDecisionComboRef(routerModel)) {
+      const members = await resolveDecisionComboMembers(routerModel, { log, logTag });
+      if (members === null) {
+        log.warn(logTag, `router: unknown routerModel '${routerModel}', using fallback order`);
+        return finishNull("unknown_model");
+      }
+      if (members.length === 0) {
+        log.warn(logTag, `router-combo: '${routerModel}' has no eligible members, using fallback order`);
+        return finishNull("empty_combo");
+      }
+      if (state.abandoned) return finishNull("timeout");
+
+      const effectiveSettings = settings || (await loadDecisionComboSettingsSafe());
+      const strategy = resolveDecisionComboStrategy(routerModel, effectiveSettings);
+      const orderedMembers = rotateDecisionComboMembers(routerModel, members, strategy);
+      const payload = await buildDecisionPayloadOnce({ body, effectiveCandidates, requiredCapabilities });
+      if (state.abandoned) return finishNull("timeout");
+
+      const deadline = Date.now() + DECISION_TIMEOUT_MS;
+      let lastReason = "decision_failed";
+      for (let i = 0; i < orderedMembers.length; i += 1) {
+        if (state.abandoned) return finishNull("timeout");
+        const remainingMs = deadline - Date.now();
+        if (remainingMs <= 0) {
+          log.warn(logTag, `router-combo: '${routerModel}' total budget exhausted before member ${i + 1}/${orderedMembers.length}`);
+          return finishNull("timeout");
+        }
+        const memberId = orderedMembers[i];
+        const memberTimeoutMs = computeMemberTimeoutMs(remainingMs, orderedMembers.length - i);
+        const memberState = { abandoned: false };
+        const outcome = await withMemberTimeout(
+          invokeDecisionMember({
+            memberId,
+            payload,
+            effectiveCandidates,
+            logTag,
+            apiKey,
+            endpoint,
+            includeMeta,
+            modelRateLimitPolicy,
+            applyGate,
+            outerState: state,
+            memberState,
+          }),
+          memberState,
+          memberTimeoutMs,
+          logTag,
+          memberId,
+        );
+        if (state.abandoned) return finishNull("timeout");
+        if (outcome?.ok) {
+          if (i > 0) {
+            log.info(logTag, `router-combo: '${routerModel}' served by ${memberId} after ${i} failover(s)`);
+          }
+          return returnGateResult ? { picked: outcome.value, degradedReason: null } : outcome.value;
+        }
+        lastReason = outcome?.reason || "decision_failed";
+      }
+      log.warn(logTag, `router-combo: '${routerModel}' all ${orderedMembers.length} member(s) failed, using fallback order`);
+      return finishNull(lastReason);
+    }
+
+    const singleModelInfo = await getModelInfo(routerModel);
+    if (!singleModelInfo?.provider) {
+      log.warn(logTag, `router: unknown routerModel '${routerModel}', using fallback order`);
+      return finishNull("unknown_model");
+    }
+
+    const payload = await buildDecisionPayloadOnce({ body, effectiveCandidates, requiredCapabilities });
+    if (state.abandoned) return finishNull("timeout");
+    const outcome = await invokeDecisionMember({
+      memberId: routerModel,
+      payload,
+      effectiveCandidates,
+      logTag,
+      apiKey,
+      endpoint,
+      includeMeta,
+      modelRateLimitPolicy,
+      applyGate: false,
+      outerState: state,
+      memberState: { abandoned: false },
+    });
+    if (outcome?.ok) {
+      return returnGateResult ? { picked: outcome.value, degradedReason: null } : outcome.value;
+    }
+    return finishNull(outcome?.reason || "decision_failed");
+  } catch (e) {
     if (!state.abandoned) log.warn(logTag, `router: decision errored (${e?.message || e}), using fallback order`);
-    return null;
+    return finishNull("decision_error");
   }
 }
 
@@ -472,13 +655,37 @@ async function decisionOnce({
 //   3) 决策结果冷却校验：决策选中了已冷却成员 → 视为无效决策降级。
 // 返回 { picked: 决策选中的成员 | null, degradedReason: 跳过/失败原因 | null }。
 // 任何情况都不抛异常——router 是 advisory，闸门判定失败也是降级。
-export function runRouterDecisionGate({ routerModel, body, candidates, logTag = "COMBO", apiKey = null, endpoint = "/v1/chat/completions", modelRateLimitPolicy = null } = {}) {
+export function runRouterDecisionGate({ routerModel, body, candidates, logTag = "COMBO", apiKey = null, endpoint = "/v1/chat/completions", modelRateLimitPolicy = null, settings = null } = {}) {
   // 前置条件缺失时直接返回空决策，不发起调用。
   if (!routerModel || !candidates?.length) {
     // 记录缺失原因。
     log.warn(logTag, "router: gate skipped (no router model or candidates)");
     // 返回空决策。
     return Promise.resolve({ picked: null, degradedReason: "no_input" });
+  }
+  // 组合决策位（issue #266）：冷却与并发闸门必须作用在展开后的真实成员供应商上，
+  // 而非把组合名本身当成 providerId。
+  if (isDecisionComboRef(routerModel)) {
+    const state = { abandoned: false };
+    return withDecisionTimeout(
+      decisionOnce(
+        {
+          routerModel,
+          body,
+          candidates,
+          logTag,
+          apiKey,
+          endpoint,
+          modelRateLimitPolicy,
+          settings,
+          applyGate: true,
+          returnGateResult: true,
+        },
+        state,
+      ),
+      state,
+      logTag,
+    ).then((res) => (res && typeof res === "object" ? res : { picked: null, degradedReason: "decision_failed" }));
   }
   // 刹车 1：决策前冷却感知。决策模型所在供应商/模型已被限流冷却时，
   // 决策调用本身就可能是第一个撞突发保护的请求，直接跳过。
