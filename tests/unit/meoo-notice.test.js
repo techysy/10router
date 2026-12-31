@@ -20,8 +20,10 @@ describe("Meoo provider notice", () => {
       resolve(rootDir, "src/app/(dashboard)/dashboard/providers/[id]/page.js"),
       "utf8",
     );
-    expect(source).toContain("providerInfo.notice?.notices?.map((notice) => (");
-    expect(source).toContain("<p className=\"min-w-0 flex-1 text-xs leading-relaxed text-blue-600 dark:text-blue-400\">{notice}</p>");
+    expect(source).toContain("providerInfo.notice?.notices?.map((notice, idx) => {");
+    expect(source).toContain("min-w-0 flex-1 text-xs leading-relaxed text-blue-600 dark:text-blue-400");
+    expect(source).toContain('isLong && !isExpanded ? "line-clamp-1" : ""');
+    expect(source).toContain("{notice}");
     // The original notice.text row is untouched.
     expect(source).toContain("translate(providerInfo.notice.text)");
   });
