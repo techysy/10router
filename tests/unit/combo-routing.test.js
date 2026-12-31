@@ -1,4 +1,6 @@
 import { describe, it, expect, beforeEach, vi, afterEach } from "vitest";
+import { readFileSync } from "node:fs";
+import { resolve } from "node:path";
 
 import { getRotatedModels, getProviderRotatedModels, resetComboRotation, DEFAULT_COMBO_STICKY_WINDOW_MINUTES } from "../../open-sse/services/combo.js";
 
@@ -160,5 +162,31 @@ describe("combo provider-level rotation", () => {
     // 第一次真实请求仍从 p1 开始，随后才推进到 p2。
     expect(getProviderRotatedModels(input, "combo-peek", logger)[0]).toBe("p1/m1");
     expect(getProviderRotatedModels(input, "combo-peek", logger)[0]).toBe("p2/m2");
+  });
+
+  it("exempts fallback strategy from provider-level rotation and preserves member order (#261)", () => {
+    const logger = createLogger();
+    const input = ["p1/m1", "p2/m2", "p3/m3"];
+
+    // 连续多次 fallback 调用都应原样返回顺序，不推进游标也不输出轮换日志。
+    expect(getProviderRotatedModels(input, "combo-fb", logger, { strategy: "fallback" })).toEqual(input);
+    expect(getProviderRotatedModels(input, "combo-fb", logger, { strategy: "fallback" })).toEqual(input);
+    expect(getProviderRotatedModels(input, "combo-fb", logger, { strategy: "fallback" })).toEqual(input);
+    expect(logger.lines).toHaveLength(0);
+
+    // 切换为轮询/路由/融合策略后仍应正常轮换（游标未被 fallback 消耗，首次仍从 p1 起再推到 p2）。
+    expect(getProviderRotatedModels(input, "combo-fb", logger, { strategy: "round-robin" })[0]).toBe("p1/m1");
+    expect(getProviderRotatedModels(input, "combo-fb", logger, { strategy: "router" })[0]).toBe("p2/m2");
+    expect(getProviderRotatedModels(input, "combo-fb", logger, { strategy: "fusion" })[0]).toBe("p3/m3");
+    expect(getProviderRotatedModels(input, "combo-fb", logger, { strategy: "session-round-robin" })[0]).toBe("p1/m1");
+  });
+
+  it("gates provider-level rotation on non-fallback strategy in chat handler (#261)", () => {
+    const chatSrc = readFileSync(
+      resolve(__dirname, "../../src/sse/handlers/chat.js"),
+      "utf8",
+    );
+    expect(chatSrc).toContain('comboStrategy !== "fallback" && rawOptimizedModels.length > 1');
+    expect(chatSrc).toContain("getProviderRotatedModels(rawOptimizedModels, modelStr, log, { strategy: comboStrategy })");
   });
 });

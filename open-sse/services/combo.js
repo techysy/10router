@@ -603,12 +603,12 @@ export function getRotatedModels(models, comboName, strategy, stickyLimit = 0, s
  * @param {string[]} models - 已过滤+已排序的候选模型列表
  * @param {string} comboName - 组合名（作为 rotation state key）
  * @param {object} [log] - 可选 logger；传入时发生切换会打日志
- * @param {object} [options] - { peek: true } 只计算顺序、不推进轮换游标
+ * @param {object} [options] - { peek: true } 只计算顺序、不推进轮换游标；{ strategy: "fallback" } 豁免轮换保持原序
  * @returns {string[]} 供应商轮换后的模型列表
  */
 export function getProviderRotatedModels(models, comboName, log = null, options = null) {
-  // 空列表或单模型直接返回。
-  if (!models || models.length <= 1) return models;
+  // 空列表、单模型或 fallback 策略直接返回，严格保持成员顺序（#261）。
+  if (!models || models.length <= 1 || options?.strategy === "fallback") return models;
 
   // 按供应商分组，保持首次出现顺序。
   const providerBuckets = new Map();

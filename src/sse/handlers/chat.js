@@ -425,11 +425,12 @@ async function handleChatRequest(request, clientRawRequestInput = null) {
     // 全部候选都不具备时 fail-open 保留原列表。
     const rawOptimizedModels = pruneIncapableModels(optimized.models, requiredCapabilities, nestedCtx.resolveComboMembers);
     const optimizedPrimary = pruneIncapableModels(optimized.primary, requiredCapabilities, nestedCtx.resolveComboMembers);
-    // 供应商维度轮换：在所有路由分支之前统一重排，让 router/round-robin/fusion 都能受益。
+    // 供应商维度轮换：仅对非 fallback 策略（router/round-robin/fusion 等）重排，
+    // 豁免 fallback 以严格保持成员顺序、保护长上下文 Prompt 缓存命中率（#261）。
     // 每次请求推进一个供应商整体置顶，内部模型保持 L2 原始排序。
     // 只调一次，避免重复推进 ringIndex。
-    const optimizedModels = rawOptimizedModels.length > 1
-      ? getProviderRotatedModels(rawOptimizedModels, modelStr, log)
+    const optimizedModels = comboStrategy !== "fallback" && rawOptimizedModels.length > 1
+      ? getProviderRotatedModels(rawOptimizedModels, modelStr, log, { strategy: comboStrategy })
       : rawOptimizedModels;
     // router 候选按 L2 顺序取首选集合，不受供应商轮换影响；轮换只决定 fallback 顺序。
     // 若沿用轮换后的顺序，top-K 切片会把高分供应商挤出决策视野（cbcn 0.894 被轮换到第 7 位后不再可见）。
