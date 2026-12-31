@@ -1,4 +1,7 @@
 {
+  "General": "常规",
+  "Security & Login": "安全与登录",
+  "Settings sections": "设置分组",
   "AutoClaw Login": "AutoClaw 登录",
   "Sign in with your AutoClaw international account. Quit the AutoClaw desktop app first (it owns the localhost:18432 callback). After you authorize, the browser lands on a localhost:18432 page that does not load — copy the whole address from the address bar and paste it below.": "用你的 AutoClaw 国际版账号登录。请先退出 AutoClaw 桌面端（它占用 localhost:18432 回调）。授权后浏览器会跳到一个打不开的 localhost:18432 页面——把地址栏里的完整地址复制下来粘到下方。",
   "Preparing…": "准备中…",
@@ -2415,6 +2418,7 @@
   "Next 7 days": "未来 7 天",
   "Credit windows": "积分窗口",
   "Total credits": "总积分",
+  "Remaining credits": "剩余积分",
   "Expiring in 7 days": "7 天内到期",
   "Credits": "积分",
   "Credit account": "积分账户",
@@ -2599,5 +2603,16 @@
   "Automatically claim daily login points for PhanthyCode. Checking quota also attempts to claim points, even when automatic check-in is off.": "自动领取 PhanthyCode 每日登录积分。关闭自动签到后，查询额度时仍会尝试领取。",
   "Decision": "决策",
   "Rerank": "重排",
-  "Default thinking level for requests that do not set one. To force a level, copy the model name with its (level) suffix.": "作为未指定思考档位的请求的默认值。要强制指定档位，请复制带 (档位) 后缀的模型名。"
+  "Default thinking level for requests that do not set one. To force a level, copy the model name with its (level) suffix.": "作为未指定思考档位的请求的默认值。要强制指定档位，请复制带 (档位) 后缀的模型名。",
+  "Fill First (Use in order)": "优先填满（按顺序使用）",
+  "Combo Sticky Window": "组合粘性窗口",
+  "Minutes a combo keeps answering with the same model before rotating (idle time between requests)": "轮转前组合持续使用同一模型的分钟数（请求间的空闲时间）",
+  "Max consecutive calls per combo model (0 = no cap, window only)": "每个组合模型的最大连续调用次数（0 = 不限次数，仅按时间窗口）",
+  "Optional SSO via Okta, Entra ID, Keycloak, or OIDC": "可选通过 Okta、Entra ID、Keycloak 或 OIDC 的 SSO",
+  "SAML 2.0 SSO active": "SAML 2.0 SSO 已激活",
+  "OIDC SSO active": "OIDC SSO 已激活",
+  "Password + SAML 2.0 active": "密码 + SAML 2.0 已激活",
+  "SSO Protocol": "SSO 协议",
+  "Large numbers as 亿/万 (zh) or M/B (en); off → full numbers": "大数值显示为 亿/万（中文）或 M/B（英文）；关闭则显示完整数字",
+  "Remote Mode": "远程模式"
 }

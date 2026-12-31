@@ -69,8 +69,6 @@ const ITEM_DESCRIPTIONS = {
     "Automatically claim the daily check-in credits for Lingxi connections (100 a day, 200 on the seventh) — retries all day until today's claim is confirmed",
   quwork:
     "Automatically claim the QuWork daily sign-in points for every QuWork connection with an account token (checks status first, never blind-claims)",
-  lobsterai:
-    "Automatically claim the LobsterAI daily credit gift (100 credits) for every LobsterAI connection — checks today's state first, retried every ~2 hours until confirmed",
   "codebuddy-cn":
     "Automatically check in accounts daily (retries all day until confirmed)",
   "codebuddy-intl":

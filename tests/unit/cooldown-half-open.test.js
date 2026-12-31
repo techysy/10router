@@ -14,6 +14,11 @@ import {
 import { handleComboChat } from "../../open-sse/services/combo.js";
 import { beginTrace, clearTraces, getTrace } from "../../open-sse/services/prefilterTrace.js";
 import { restoreCooldowns, snapshotCooldowns } from "../../src/sse/services/cooldownPersistence.js";
+import {
+  DEFAULT_AVAILABILITY_MAX_AGE_MS,
+  recordProviderAccountAvailability,
+  resetAccountSignalScope,
+} from "../../src/sse/services/accountSignalScope.js";
 
 // 收集日志，避免真实 logger 输出干扰。
 function makeLog(lines) {
@@ -44,15 +49,17 @@ function statusResponse(status) {
   });
 }
 
-// 每个用例前清空全局冷却与 trace。
+// 每个用例前清空全局冷却、账号可用性快照与 trace。
 beforeEach(() => {
   clearProviderRateLimit("all");
+  resetAccountSignalScope();
   clearTraces();
 });
 
 // 用例结束后再次清理，避免残留影响其它测试文件。
 afterEach(() => {
   clearProviderRateLimit("all");
+  resetAccountSignalScope();
   clearTraces();
 });
 
@@ -313,5 +320,106 @@ describe("半开状态持久化", () => {
     recordRuleCooldown("p/a", { cooldownMs: 1000, category: "transport", scope: "provider", scopeKind: "provider", now: now - 5000 });
     // 快照为空。
     expect(snapshotCooldowns(now)).toEqual([]);
+  });
+});
+
+describe("账号级冷却与兄弟账号豁免 (#267)", () => {
+  it("scopeKind=account 且存在健康兄弟账号时，acquireProbe 返回 closed 且不改写冷却记录", () => {
+    const now = 10_000_000;
+    recordRuleCooldown("codebuddy-cn/glm-5.3-flash", {
+      cooldownMs: 3_600_000,
+      status: 403,
+      category: "account_disabled",
+      scope: "provider",
+      scopeKind: "account",
+      now,
+    });
+    recordProviderAccountAvailability("codebuddy-cn", [
+      { connectionId: "acc-b", disabled: false, lockedUntilMs: 0 },
+    ], { now });
+
+    expect(acquireProbe("codebuddy-cn/kimi-k3.2-flash", { now: now + 1000 })).toEqual({
+      state: "closed",
+      granted: false,
+      provider: "codebuddy-cn",
+    });
+    // 记录保持原状（未发租约、未改写冷却窗口）。
+    expect(getCooldownState("codebuddy-cn", { now: now + 1000 })).toMatchObject({
+      state: "open",
+      probeInFlight: false,
+    });
+    // 默认 inspectModelRateLimits 仍报告原始冷却状态，供 optimizerRuntime 等调用方分类。
+    expect(inspectModelRateLimits(["codebuddy-cn/glm-5.3-flash"], { now: now + 1000 }).available).toEqual([]);
+    // 显式开启 exemptAccountWithSibling 时豁免 provider 级跳过，但模型级冷却仍会生效。
+    expect(inspectModelRateLimits(["codebuddy-cn/glm-5.3-flash"], {
+      now: now + 1000,
+      exemptAccountWithSibling: true,
+    }).available).toEqual(["codebuddy-cn/glm-5.3-flash"]);
+  });
+
+  it("无健康兄弟账号、无快照、快照过期、provider 级冷却或 404 no_credentials 时保持 open 冷却", () => {
+    const now = 11_000_000;
+    recordRuleCooldown("cb-empty/m1", { cooldownMs: 3_600_000, status: 403, category: "account_disabled", scope: "provider", scopeKind: "account", now });
+    recordProviderAccountAvailability("cb-empty", [
+      { connectionId: "acc-b", disabled: true, lockedUntilMs: 0 },
+      { connectionId: "acc-c", disabled: false, lockedUntilMs: now + 60_000 },
+    ], { now });
+    expect(acquireProbe("cb-empty/m1", { now: now + 1000 })).toMatchObject({ state: "open", granted: false });
+
+    // 无快照。
+    recordRuleCooldown("cb-nosnap/m1", { cooldownMs: 3_600_000, status: 403, category: "account_disabled", scope: "provider", scopeKind: "account", now });
+    expect(acquireProbe("cb-nosnap/m1", { now: now + 1000 })).toMatchObject({ state: "open", granted: false });
+
+    // 快照过期（超过 30 分钟）。
+    recordRuleCooldown("cb-stale/m1", { cooldownMs: 3_600_000, status: 403, category: "account_disabled", scope: "provider", scopeKind: "account", now });
+    recordProviderAccountAvailability("cb-stale", [
+      { connectionId: "acc-b", disabled: false, lockedUntilMs: 0 },
+    ], { now: now - DEFAULT_AVAILABILITY_MAX_AGE_MS - 1 });
+    expect(acquireProbe("cb-stale/m1", { now })).toMatchObject({ state: "open", granted: false });
+
+    // 真正的 provider 级冷却即使有健康兄弟账号也不豁免。
+    recordRuleCooldown("cb-prov/m1", { cooldownMs: 3_600_000, status: 502, category: "server_error", scope: "provider", scopeKind: "provider", now });
+    recordProviderAccountAvailability("cb-prov", [
+      { connectionId: "acc-b", disabled: false, lockedUntilMs: 0 },
+    ], { now });
+    expect(acquireProbe("cb-prov/m1", { now: now + 1000 })).toMatchObject({ state: "open", granted: false });
+
+    // 404 no_credentials 属配置态事实，即使标了 scopeKind=account 也不豁免。
+    recordRuleCooldown("cb-nocred/m1", { cooldownMs: 3_600_000, status: 404, category: "no_credentials", scope: "provider", scopeKind: "account", now });
+    recordProviderAccountAvailability("cb-nocred", [
+      { connectionId: "acc-b", disabled: false, lockedUntilMs: 0 },
+    ], { now });
+    expect(acquireProbe("cb-nocred/m1", { now: now + 1000 })).toMatchObject({ state: "open", granted: false });
+  });
+
+  it("combo 循环在 allowAllCoolingFallback=false 时也不跳过仍有健康兄弟账号的账号级 403 渠道", async () => {
+    const now = Date.now();
+    recordRuleCooldown("codebuddy-cn/glm-5.3-flash", {
+      cooldownMs: 3_600_000,
+      status: 403,
+      category: "account_disabled",
+      scope: "provider",
+      scopeKind: "account",
+      now,
+    });
+    recordProviderAccountAvailability("codebuddy-cn", [
+      { connectionId: "acc-b", disabled: false, lockedUntilMs: 0 },
+    ], { now });
+    const called = [];
+    const lines = [];
+    const res = await handleComboChat({
+      body: { messages: [{ role: "user", content: "hi" }] },
+      models: ["codebuddy-cn/glm-5.3-flash"],
+      comboName: "flash-combo",
+      modelRateLimitPolicy: { enabled: true, filter: true, allowAllCoolingFallback: false },
+      log: makeLog(lines),
+      handleSingleModel: async (_body, m) => {
+        called.push(m);
+        return okResponse();
+      },
+    });
+    expect(res.status).toBe(200);
+    expect(called).toEqual(["codebuddy-cn/glm-5.3-flash"]);
+    expect(lines.some((line) => line.includes("Skip codebuddy-cn/glm-5.3-flash"))).toBe(false);
   });
 });

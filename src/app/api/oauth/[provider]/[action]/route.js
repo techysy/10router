@@ -331,9 +331,14 @@ export async function POST(request, { params }) {
         return NextResponse.json({ success: true, results });
       }
       if (provider === "lobsterai") {
-        const { runLobsterAICheckinTick } = await import("@/sse/services/lobsteraiCheckin.js");
-        const results = await runLobsterAICheckinTick({ skipIfCheckedToday: false });
-        return NextResponse.json({ success: true, results });
+        // 2026-12-30: LobsterAI 内置签到已随封号风控下架，改用 CreditDaddy 完成。
+        return NextResponse.json(
+          {
+            success: false,
+            error: "LobsterAI built-in check-in has been delisted due to ban risk. Please use CreditDaddy for daily check-ins.",
+          },
+          { status: 410 }
+        );
       }
       if (provider === "qoder" || provider === "qoder-cn") {
         const { claimAllQoderAccounts } = await import("@/sse/services/qoderCheckin.js");

@@ -2,6 +2,12 @@
 
 這裡展示面向用戶的關鍵更新；完整開發明細見 [CHANGELOG.md](https://github.com/techysy/10router/blob/main/CHANGELOG.md)。
 
+## Unreleased（隨下一版本發布）
+
+### ⚠️ 變更
+
+- **下架並隱藏 LobsterAI（`lobsterai`）及其內建簽到**：因存在封號風控風險，已從供應商與新增清單中隱藏 LobsterAI，並同步下架 10Router 內建簽到（含實驗功能頁開關/自動排程與手動簽到按鈕，對應 API 回傳 410）。建議直接在 LobsterAI 官方用戶端內使用；每日簽到仍可在 CreditDaddy 中完成。既有連線、歷史用量統計及桌面端用量匯入（`export-usage.mjs --source lobsterai`）保持相容，如需避免繼續走反代請求，請手動停用或刪除對應連線。
+
 ## v1.9.0（2026-12-29）
 
 ### ⚠️ 變更

@@ -58,6 +58,18 @@ describe("GET /api/usage/quotas", () => {
     expect(JSON.stringify(data)).not.toMatch(/SECRET/);
   });
 
+  it("scopes upstream reads to the requested provider without evicting other providers", async () => {
+    const { GET } = await load();
+    const query = async (provider) => (await (await GET(req(`?provider=${provider}`))).json()).connections;
+    expect(await query("kilocode")).toEqual([]);
+    expect(mocks.computeConnectionUsage).not.toHaveBeenCalled();
+    expect((await query("claude")).map((c) => c.id)).toEqual(["c1"]);
+    expect(mocks.computeConnectionUsage).toHaveBeenCalledTimes(1);
+    expect((await query("glm")).map((c) => c.id)).toEqual(["c2"]);
+    expect((await query("claude"))[0].cached).toBe(true);
+    expect(mocks.computeConnectionUsage).toHaveBeenCalledTimes(2);
+  });
+
   it("uses the same eligibility rule as the dashboard's Provider Limits list", async () => {
     const quotas = await load();
     const { isUsageEligible } = await import("../../src/shared/utils/usageEligibility.js");

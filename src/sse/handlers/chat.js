@@ -333,6 +333,7 @@ async function handleChatRequest(request, clientRawRequestInput = null) {
                 message: `Estimated prompt tokens (${est}) exceeds hard limit (${hardLimit}).`,
                 estimatedTokens: est,
                 hardLimit,
+                configuredLimit: configuredLimit ?? null,
                 limitSource: source,
               },
             }), { status: 400, headers: { "content-type": "application/json" } });

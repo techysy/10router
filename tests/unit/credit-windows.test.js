@@ -3,6 +3,9 @@
  * one-shot packs that really expire in the next seven days.
  */
 import { describe, it, expect } from "vitest";
+import { createElement } from "react";
+import { renderToStaticMarkup } from "react-dom/server";
+import ConnectionCreditsBadge from "../../src/shared/components/ConnectionCreditsBadge.js";
 import { readFileSync, readdirSync } from "node:fs";
 import { resolve, dirname } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -22,6 +25,7 @@ const CREDIT_KEYS = [
   "Next 7 days",
   "Credit windows",
   "Total credits",
+  "Remaining credits",
   "Expiring in 7 days",
   "Credits",
   "Credit account",
@@ -36,7 +40,29 @@ const CREDIT_KEYS = [
 const NOW = new Date(2026, 11, 5, 12, 0).getTime();
 const inDays = (n) => new Date(NOW + n * 24 * 60 * 60 * 1000).toISOString();
 
+describe("connection credits badge", () => {
+  const render = (remaining) => renderToStaticMarkup(createElement(ConnectionCreditsBadge, { remaining }));
+
+  it("shows zero or a fractional balance and uses a dash when unavailable", () => {
+    expect(render(0)).toContain("Remaining credits 0");
+    expect(render(12.5)).toContain(`Remaining credits ${(12.5).toLocaleString()}`);
+    for (const value of [undefined, null, NaN, Infinity]) {
+      expect(render(value)).toContain("Remaining credits —");
+    }
+  });
+});
+
 describe("credit row classification", () => {
+  it("does not turn a missing amount, a percentage or money into zero credits during normalization", async () => {
+    const { parseQuotaData } = await import("@/app/(dashboard)/dashboard/usage/components/ProviderLimits/utils.js");
+    const connections = [{ remaining: null }, { remainingPercentage: 30 }, { currency: "USD", total: 30 }, { total: 0 }]
+      .map((data, id) => ({
+        id: String(id),
+        quotas: parseQuotaData("quwork", { quotas: { Credits: data } }),
+      }));
+    expect(summarizeCreditWindows({ connections }).byConnection).toEqual({ 3: 0 });
+  });
+
   it("survives /api/usage/quotas normalization via parseQuotaData", async () => {
     const { parseQuotaData } = await import("@/app/(dashboard)/dashboard/usage/components/ProviderLimits/utils.js");
     const rows = parseQuotaData("loomy", {
@@ -87,6 +113,43 @@ describe("credit row classification", () => {
 });
 
 describe("summarizeCreditWindows", () => {
+  it("keeps measured zero distinct from unavailable and scopes totals by connection", () => {
+    const connections = [
+      { id: "a", quotas: [{ name: "Credits", remaining: 12.5 }, { name: "永久积分", total: 50, used: 20 }] },
+      { id: "b", quotas: [{ name: "Credits", total: 100, used: 100 }] },
+      { id: "c", quotas: [{ name: "Balance (USD)", isCreditBalance: true, remaining: 25 }] },
+      { id: "d", quotas: [{ name: "Weekly", remainingPercentage: 90 }] },
+      { id: "e", quotas: [{ name: "Credits", remaining: null }, { name: "Points", total: NaN }] },
+      { id: "f", quotas: [{ name: "Credits", percentScale: true, total: 100 }] },
+      { id: "g", quotas: [{ name: "Credits", unlimited: true, total: 0 }] },
+      { id: "h", error: "timeout", quotas: [] },
+      { id: "other", quotas: [{ name: "Credits", remaining: 500 }] },
+    ].map((c) => ({ ...c, provider: "one" }));
+    const summary = summarizeCreditWindows({ connections, connectionIds: [..."abcdefgh"], now: NOW });
+    expect(summary.byConnection).toEqual({ a: 42.5, b: 0 });
+    expect(summary.total).toBe(42.5);
+    for (const [id, credits] of Object.entries(summary.byConnection)) {
+      expect(summarizeCreditWindows({ connections, connectionIds: [id], now: NOW }).total).toBe(credits);
+    }
+  });
+
+  it("uses the newer dated snapshot for each account, even when its balance reached zero", () => {
+    const quota = (remaining) => [{ name: "Credits", remaining }];
+    const summary = summarizeCreditWindows({
+      quotaCache: {
+        a: { cachedAt: inDays(-1), quotas: quota(500) },
+        b: { cachedAt: inDays(0), quotas: quota(0) },
+      },
+      connections: [
+        { id: "a", checkedAt: inDays(0), quotas: quota(450) },
+        { id: "b", checkedAt: inDays(-1), quotas: quota(50) },
+      ],
+      now: NOW,
+    });
+    expect(summary.byConnection).toEqual({ a: 450, b: 0 });
+    expect(summary.total).toBe(450);
+  });
+
   it("deduplicates cache + timeline and separates total from 7-day expiry", () => {
     const row = { name: "到期积分", detailOnly: true, resetAt: inDays(2), remaining: 120, total: 200 };
     const summary = summarizeCreditWindows({
@@ -105,6 +168,7 @@ describe("summarizeCreditWindows", () => {
       now: NOW,
     });
     expect(summary.total).toBe(1120);
+    expect(summary.byConnection).toEqual({ c1: 1120 });
     expect(summary.expiringTotal).toBe(120);
     expect(summary.expiringCount).toBe(1);
     expect(summary.providers).toBe(1);
@@ -222,6 +286,7 @@ describe("CodeBuddy credit rows", () => {
     // Total Points is NOT added on top of its packs; only the two bonus packs
     // (50 + 100) are real balances, and only the 3-day one expires in 7 days.
     expect(summary.total).toBe(150);
+    expect(summary.byConnection).toEqual({ c1: 150 });
     expect(summary.expiringTotal).toBe(100);
     expect(summary.rows.map((r) => r.name)).toEqual(["Bonus Pack 1"]);
     // The recurring Monthly grant is a reset window, never an expiry lane.

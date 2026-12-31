@@ -33,12 +33,13 @@ describe("checkinStatus", () => {
     mockUpdateSettings.mockClear();
   });
 
-  it("covers all 13 daily items plus standalone items", () => {
+  it("covers all 12 active daily items plus standalone items", () => {
     const daily = CHECKIN_ITEMS.filter((i) => i.slice !== "standalone");
-    expect(daily).toHaveLength(13);
+    expect(daily).toHaveLength(12);
     expect(daily.find((i) => i.key === "phanthycode")).toMatchObject({
       slice: "sign-in", dayKey: beijingDayKey, settingKey: "phanthycodeCheckin",
     });
+    expect(CHECKIN_ITEMS.find((i) => i.key === "lobsterai")).toBeUndefined();
     expect(CHECKIN_ITEMS.find((i) => i.key === "qoder")?.slice).toBe("sign-in");
     expect(CHECKIN_ITEMS.find((i) => i.key === "qoder")?.dayKey).toBe(qoderDayKey);
     expect(CHECKIN_ITEMS.find((i) => i.key === "xiaohuanxiong")?.slice).toBe("sign-in");
@@ -142,7 +143,7 @@ describe("checkinStatus", () => {
     expect(serialized).not.toContain("SECRET_KEY_3");
     expect(serialized).not.toContain("SECRET_PSD");
 
-    expect(snap.summary.totalItems).toBe(13);
+    expect(snap.summary.totalItems).toBe(12);
     expect(snap.summary.enabledItems).toBe(4);
     expect(snap.summary.checkedIn).toBe(1);
     expect(snap.summary.already).toBe(1);

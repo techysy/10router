@@ -111,14 +111,18 @@ export async function GET(request) {
   if (rateLimited(clientKey(request, { trustedPeer: hasTrustedPeerHeaders(request) }))) {
     return Response.json(FLOOD_ERROR_BODY, FLOOD_RESPONSE_INIT);
   }
-  const force = new URL(request.url).searchParams.get("force") === "1";
-  let connections;
+  const params = new URL(request.url).searchParams;
+  const force = params.get("force") === "1";
+  const provider = params.get("provider");
+  let eligible;
   try {
-    connections = (await getProviderConnections()).filter(isUsageEligible);
+    eligible = (await getProviderConnections()).filter(isUsageEligible);
   } catch (error) {
     return Response.json({ error: error.message }, { status: 500 });
   }
 
+  // A provider detail page must not trigger upstream reads for other providers.
+  const connections = provider ? eligible.filter((c) => c.provider === provider) : eligible;
   const results = new Array(connections.length);
   let next = 0;
   const worker = async () => {
@@ -130,7 +134,7 @@ export async function GET(request) {
   await Promise.all(Array.from({ length: Math.min(CONCURRENCY, connections.length) }, worker));
 
   // Drop cache entries of connections that no longer exist.
-  const alive = new Set(connections.map((c) => c.id));
+  const alive = new Set(eligible.map((c) => c.id));
   for (const id of cache.keys()) if (!alive.has(id)) cache.delete(id);
 
   return Response.json({ generatedAt: new Date().toISOString(), connections: results });

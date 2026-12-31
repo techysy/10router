@@ -216,13 +216,8 @@ async function runHeavyStartup() {
       .catch((e) => console.log("[XiaohuanxiongCheckin] scheduler start failed:", e.message));
   }
 
-  // LobsterAI（有道龙虾）每日积分礼 auto check-in (client-activity context
-  // gate: claimedToday → skip). Opt-in; token renewal on 401 inside the claim.
-  if (settings.lobsteraiCheckin === true) {
-    import("@/sse/services/lobsteraiCheckin.js")
-      .then(({ startLobsterAICheckin }) => startLobsterAICheckin())
-      .catch((e) => console.log("[LobsterAICheckin] scheduler start failed:", e.message));
-  }
+  // 2026-12-30: LobsterAI（有道龙虾）内置签到已因封号风控下架，不再随启动自动调度；
+  // 即使存量设置仍为 lobsteraiCheckin: true 也不再启动（每日签到改用 CreditDaddy）。
 
   if (settings.phanthycodeCheckin === true) {
     import("@/sse/services/phanthycodeCheckin.js")

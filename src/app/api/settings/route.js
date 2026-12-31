@@ -294,17 +294,12 @@ export async function PATCH(request) {
       }
     }
 
-    // QuWork daily reward auto-claim (status-gated, never blind-claims).
+    // 2026-12-30: LobsterAI built-in check-in has been delisted due to ban risk;
+    // ignore enable attempts and ensure any running timer is stopped.
     if (Object.prototype.hasOwnProperty.call(body, "lobsteraiCheckin")) {
-      if (settings.lobsteraiCheckin === true) {
-        import("@/sse/services/lobsteraiCheckin.js")
-          .then(({ startLobsterAICheckin }) => startLobsterAICheckin())
-          .catch((error) => console.warn("[LobsterAICheckin] start failed:", error.message));
-      } else {
-        import("@/sse/services/lobsteraiCheckin.js")
-          .then(({ stopLobsterAICheckin }) => stopLobsterAICheckin())
-          .catch((error) => console.warn("[LobsterAICheckin] stop failed:", error.message));
-      }
+      import("@/sse/services/lobsteraiCheckin.js")
+        .then(({ stopLobsterAICheckin }) => stopLobsterAICheckin())
+        .catch((error) => console.warn("[LobsterAICheckin] stop failed:", error.message));
     }
     if (Object.prototype.hasOwnProperty.call(body, "quworkCheckin")) {
       if (settings.quworkCheckin === true) {

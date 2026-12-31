@@ -1203,7 +1203,10 @@ export async function handleComboChat({ body, models, handleSingleModel, log, co
     // 只有 filter 为真才跳过候选：未授权组合仍然记录 429，但不得改动执行顺序。
     // 未显式给出 filter 的旧调用方回退到 enabled，保持原有"启用即过滤"的行为。
     if (modelRateLimitPolicy?.filter ?? modelRateLimitPolicy?.enabled) {
-      const current = inspectModelRateLimits([modelStr], modelRateLimitPolicy);
+      const current = inspectModelRateLimits([modelStr], {
+        ...modelRateLimitPolicy,
+        exemptAccountWithSibling: true,
+      });
       if (!current.available.length && !current.fallbackAllowed) {
         skippedByRateLimit.push(...current.cooling);
         // 解释链路：记录本次因冷却被跳过的成员，让摘要能回答“为什么没请求它”。

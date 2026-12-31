@@ -407,7 +407,6 @@ describe("experimental page layout", () => {
       "autoclawCheckin",
       "lingxiCheckin",
       "quworkCheckin",
-      "lobsteraiCheckin",
       "codeBuddyCheckin",
       "codeBuddyIntlCheckin",
       "qoderCheckin",
@@ -482,7 +481,6 @@ describe("experimental page layout", () => {
       "lingxiCheckin",
       "quworkCheckin",
       "xiaohuanxiongCheckin",
-      "lobsteraiCheckin",
       "codeBuddyCheckin",
       "codeBuddyIntlCheckin",
     ]) {

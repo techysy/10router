@@ -73,6 +73,9 @@ export async function getXiaohuanxiongUsage(accessToken = null, proxyOptions = n
 
   const avail = N(bal.available_points);
   const total = N(bal.total_chargeable_points) || avail;
+  // available_points already includes the daily/monthly/reward/top-up buckets.
+  // Keep it as the authoritative balance and expose those buckets only as its
+  // breakdown; counting both levels would double the account's points.
   quotas["可用积分"] = {
     used: Math.max(0, total - avail),
     total,
@@ -80,6 +83,8 @@ export async function getXiaohuanxiongUsage(accessToken = null, proxyOptions = n
     remainingPercentage: total > 0 ? Math.max(0, Math.min(100, (100 * avail) / total)) : 0,
     resetAt: null,
     displayRemaining: true,
+    isCreditBalance: true,
+    summarizesDetail: true,
     unlimited: false,
   };
 

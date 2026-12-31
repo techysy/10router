@@ -87,19 +87,23 @@ export function isCreditBalanceRow(row, { hasCreditParent = false } = {}) {
   return creditValue(row) >= 0;
 }
 
-export function creditValue(row) {
+function measuredCreditValue(row) {
   if (Number.isFinite(row?.remainingNum)) return Math.max(0, Number(row.remainingNum));
   if (Number.isFinite(row?.remaining)) return Math.max(0, Number(row.remaining));
-  const total = Number(row?.totalNum ?? row?.total ?? 0);
+  const rawTotal = row?.totalNum ?? row?.total;
+  if (rawTotal == null || rawTotal === "") return null;
+  const total = Number(rawTotal);
   const used = Number(row?.used ?? 0);
-  if (!Number.isFinite(total)) return 0;
-  return Math.max(0, total - (Number.isFinite(used) ? used : 0));
+  return Number.isFinite(total) && Number.isFinite(used) ? Math.max(0, total - used) : null;
 }
 
-function addRow(bucket, row) {
-  const remaining = creditValue(row);
+export function creditValue(row) {
+  return measuredCreditValue(row) ?? 0;
+}
+
+function addRow(bucket, provider, remaining) {
   bucket.total += remaining;
-  bucket.byProvider.set(row.provider, (bucket.byProvider.get(row.provider) || 0) + remaining);
+  bucket.byProvider.set(provider, (bucket.byProvider.get(provider) || 0) + remaining);
 }
 
 /**
@@ -114,6 +118,8 @@ function addRow(bucket, row) {
  */
 export function summarizeCreditWindows({ quotaCache = {}, connections = [], now = Date.now(), connectionIds = null } = {}) {
   const balance = { total: 0, byProvider: new Map() };
+  // Only create an entry for a measured balance. Missing and zero are distinct.
+  const byConnection = new Map();
   const expiring = { total: 0, byProvider: new Map(), rows: [] };
   const seen = new Set();
   const scope = connectionIds === null ? null : new Set(connectionIds);
@@ -122,24 +128,28 @@ export function summarizeCreditWindows({ quotaCache = {}, connections = [], now 
 
   const visit = (row, provider, connectionId, hasCreditParent) => {
     if (!isCreditRow(row, { hasCreditParent })) return;
+    if (row.unlimited || row.percentScale || row.amountUnavailable) return;
     if (row.creditGrantExpiresToday !== true && !EXPIRY_LANE_RE.test(rowName(row)) && GRANT_RE.test(rowName(row)) && !row.isCreditBalance) return;
     if (row.detailOnly === true && !isExpiringCreditRow(row, now, { hasCreditParent })) return;
     // Aggregate rows ("Total Points") are derived sums: counting them together
     // with their packs double-counts the balance. They still identify the
     // connection as points-based, so only their own contribution is skipped.
     if (isAggregateQuotaRow(row)) return;
-    const key = seenKey(connectionId, rowName(row), row.resetAt || row.expiresAt, creditValue(row));
+    const remaining = measuredCreditValue(row);
+    if (remaining === null) return;
+    const key = seenKey(connectionId, rowName(row), row.resetAt || row.expiresAt, remaining);
     if (seen.has(key)) return;
     seen.add(key);
-    addRow(balance, { ...row, provider });
+    byConnection.set(connectionId, (byConnection.get(connectionId) ?? 0) + remaining);
+    addRow(balance, provider, remaining);
     if (isExpiringCreditRow(row, now, { hasCreditParent })) {
-      addRow(expiring, { ...row, provider });
+      addRow(expiring, provider, remaining);
       expiring.rows.push({
         connectionId,
         provider,
         name: rowName(row),
         resetAt: row.resetAt || row.expiresAt,
-        remaining: creditValue(row),
+        remaining,
         pct: percentOf(row),
       });
     }
@@ -155,13 +165,18 @@ export function summarizeCreditWindows({ quotaCache = {}, connections = [], now 
     );
     for (const row of rows || []) visit(row, provider, connectionId, hasCreditParent);
   };
+  // A refresh can change the value of the same pack. The two dated snapshots
+  // then have different deduplication keys, but only the newer balance is live.
+  const checkedAt = new Map((connections || []).map((c) => [c?.id || c?.connectionId, Date.parse(c?.checkedAt)]));
   for (const [connectionId, entry] of Object.entries(quotaCache || {})) {
     if (!inScope(connectionId) || !Array.isArray(entry?.quotas)) continue;
+    if (checkedAt.get(connectionId) > Date.parse(entry.cachedAt)) continue;
     visitRows(entry.quotas, entry.provider || "", connectionId);
   }
   for (const conn of connections || []) {
     const connectionId = conn?.id || conn?.connectionId || "";
-    if (!inScope(connectionId)) continue;
+    if (!inScope(connectionId) || conn?.error) continue;
+    if (Date.parse(quotaCache?.[connectionId]?.cachedAt) >= Date.parse(conn?.checkedAt)) continue;
     visitRows(Array.isArray(conn?.quotas) ? conn.quotas : [], conn.provider || "", connectionId);
   }
 
@@ -172,6 +187,7 @@ export function summarizeCreditWindows({ quotaCache = {}, connections = [], now 
     expiringCount: expiring.rows.length,
     providers: balance.byProvider.size,
     byProvider: Object.fromEntries(balance.byProvider),
+    byConnection: Object.fromEntries(byConnection),
     rows: expiring.rows,
   };
 }

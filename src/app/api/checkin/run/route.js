@@ -30,10 +30,7 @@ async function runSingleCheckinItem(itemKey, { force = false } = {}) {
       const { runQuworkCheckinTick } = await import("@/sse/services/quworkCheckin.js");
       return runQuworkCheckinTick({ skipIfCheckedToday: skip });
     }
-    case "lobsterai": {
-      const { runLobsterAICheckinTick } = await import("@/sse/services/lobsteraiCheckin.js");
-      return runLobsterAICheckinTick({ skipIfCheckedToday: skip });
-    }
+    // 2026-12-30: LobsterAI 内置签到已随封号风控下架，改用 CreditDaddy 完成。
     case "codebuddy-cn": {
       const { runCodebuddyCheckinTick, __internals } = await import("@/sse/services/codebuddyCheckin.js");
       const memo = await __internals.getDoneMap();

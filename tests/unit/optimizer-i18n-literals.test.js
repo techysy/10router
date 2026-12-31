@@ -82,6 +82,10 @@ const MOVED_TO_MODEL_TOOLS = [
 const PUBLIC_LITERAL_ALLOWLIST = [
   "About",
   "About CreditDaddy",
+  // 设置页（/dashboard/profile）2 Tab 分组标签公共文案 key。
+  "General",
+  "Security & Login",
+  "Settings sections",
   "Active model families (24h)",
   // origin/main 在 v1.8.7 之后新增的公共文案 key（网关路径提示、默认 Thinking 档位说明）。
   "Getting a 404? The path must keep its brand segment (e.g. /gateway/minimax/v1/messages or /gateway/trae/v1/messages) — CreditDaddy serves only the branded endpoints, and a build older than the rename still serves the old /gateway/v1/messages, so upgrade CreditDaddy rather than editing this field.",
@@ -128,6 +132,23 @@ const PUBLIC_LITERAL_ALLOWLIST = [
   "Prompt token hard limit disabled",
   "Prompt token hard limit saved",
   "Failed to save prompt token hard limit",
+  // 设置页（/dashboard/profile）路由策略、SSO 与相邻主卡片公共文案 key。
+  "Fill First (Use in order)",
+  "Combo Sticky Window",
+  "Minutes a combo keeps answering with the same model before rotating (idle time between requests)",
+  "Combo Sticky Limit",
+  "Max consecutive calls per combo model (0 = no cap, window only)",
+  "Optional SSO via Okta, Entra ID, Keycloak, or OIDC",
+  "SAML 2.0 SSO active",
+  "OIDC SSO active",
+  "Password + SAML 2.0 active",
+  "Password + OIDC active",
+  "SSO Protocol",
+  "Show costs in local currency (¥/NT$/₩/₫); off → $",
+  "Large numbers as 亿/万 (zh) or M/B (en); off → full numbers",
+  "Record request details for inspection in the logs view",
+  "Remote Mode",
+  "Local Mode - All data stored on your machine",
   // fnOS 控制台合并管理面板相关公共文案 key。
   "Console",
   "Live server console output and fnOS management panel",
@@ -325,6 +346,7 @@ const PUBLIC_LITERAL_ALLOWLIST = [
   "Rerank",
   "Reset judge to Auto",
   "Recheck",
+  "Remaining credits",
   "Retry",
   "Retry check-in",
   "Rotate providers across requests instead of strict fallback order.",
