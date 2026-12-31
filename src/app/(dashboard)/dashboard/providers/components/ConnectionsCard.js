@@ -8,6 +8,8 @@ import { getStatusVariant as getConnectionStatusVariant } from "@/shared/utils/c
 import { classifyConnectionCooldown, sameConnectionCooldown } from "@/shared/utils/connectionCooldown";
 import { translateQuotaError } from "@/shared/utils/quotaError";
 import { connectionCountdown } from "@/shared/utils/quotaRows";
+import ConnectionCreditsBadge from "@/shared/components/ConnectionCreditsBadge";
+import useConnectionCredits from "./useConnectionCredits";
 import { cn } from "@/shared/utils/cn";
 import PropTypes from "prop-types";
 import { Card, Badge, Button, Input, Modal, Select, Toggle, EditConnectionModal, ConfirmModal } from "@/shared/components";
@@ -52,7 +54,7 @@ function formatExpiry(iso) {
   return new Date(iso).toLocaleDateString();
 }
 
-function ConnectionRow({ connection, proxyPools, isOAuth, isFirst, isLast, onMoveUp, onMoveDown, onToggleActive, onUpdateProxy, onEdit, onDelete }) {
+function ConnectionRow({ connection, remainingCredits, proxyPools, isOAuth, isFirst, isLast, onMoveUp, onMoveDown, onToggleActive, onUpdateProxy, onEdit, onDelete }) {
   const [showProxyDropdown, setShowProxyDropdown] = useState(false);
   const [updatingProxy, setUpdatingProxy] = useState(false);
   const proxyDropdownRef = useRef(null);
@@ -154,6 +156,7 @@ function ConnectionRow({ connection, proxyPools, isOAuth, isFirst, isLast, onMov
               {connection.isActive === false ? "disabled" : (statusLabel || "Unknown")}
             </Badge>
             {hasAnyProxy && <Badge variant={proxyBadgeVariant} size="sm">Proxy</Badge>}
+            <ConnectionCreditsBadge remaining={remainingCredits} />
             {countdown.date && (
               <Badge
                 variant="outline"
@@ -222,6 +225,7 @@ function ConnectionRow({ connection, proxyPools, isOAuth, isFirst, isLast, onMov
 }
 
 ConnectionRow.propTypes = {
+  remainingCredits: PropTypes.number,
   connection: PropTypes.shape({
     id: PropTypes.string,
     name: PropTypes.string,
@@ -348,6 +352,7 @@ AddApiKeyModal.propTypes = {
 // Self-contained card: fetches, displays and manages all connections for a provider.
 export default function ConnectionsCard({ providerId, isOAuth }) {
   const [connections, setConnections] = useState([]);
+  const credits = useConnectionCredits(providerId, connections);
   const [proxyPools, setProxyPools] = useState([]);
   const [loading, setLoading] = useState(true);
   const [showAddModal, setShowAddModal] = useState(false);
@@ -565,6 +570,7 @@ export default function ConnectionsCard({ providerId, isOAuth }) {
                 <ConnectionRow
                   key={conn.id}
                   connection={conn}
+                  remainingCredits={credits[conn.id]}
                   proxyPools={proxyPools}
                   isOAuth={isOAuth}
                   isFirst={idx === 0}

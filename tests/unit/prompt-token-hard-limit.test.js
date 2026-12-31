@@ -283,6 +283,29 @@ describe("handleChat hard limit ordering and auto/custom behavior", () => {
     expect(mocks.handleChatCore).toHaveBeenCalledTimes(1);
   });
 
+  it("reports the compacted estimate when the summary still exceeds a custom limit", async () => {
+    mocks.getSettings.mockResolvedValue({ promptTokenHardLimit: 1000 });
+    const summary = [{ role: "user", content: "a".repeat(6000) }];
+    mocks.maybeCompactChatBody.mockImplementation(async ({ body }) => {
+      body.messages = summary;
+      return true;
+    });
+    const body = {
+      model: "cbcn/deepseek-v4.1-flash",
+      messages: [{ role: "user", content: "a".repeat(12000) }],
+    };
+    const res = await handleChat(makeReq(body), { endpoint: "/v1/chat/completions", body, headers: {} });
+    expect(res.status).toBe(400);
+    expect((await res.json()).error).toMatchObject({
+      type: "context_length_exceeded",
+      estimatedTokens: autoCompact.estimateRequestTokens({ messages: summary }, "openai"),
+      configuredLimit: 1000,
+      hardLimit: 1000,
+      limitSource: "custom",
+    });
+    expect(mocks.handleChatCore).not.toHaveBeenCalled();
+  });
+
   it("enforces explicit positive hardLimit even for 1M models and skips when set to 0", async () => {
     mocks.getSettings.mockResolvedValue({ promptTokenHardLimit: 200000 });
     const body = {
@@ -325,6 +348,7 @@ describe("handleChat hard limit ordering and auto/custom behavior", () => {
     expect(rejected.status).toBe(400);
     const data = await rejected.json();
     expect(data.error.hardLimit).toBe(1000000);
+    expect(data.error.configuredLimit).toBeNull();
     expect(data.error.limitSource).toBe("model-window");
     expect(mocks.handleChatCore).not.toHaveBeenCalled();
 

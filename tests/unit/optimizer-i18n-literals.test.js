@@ -344,6 +344,7 @@ const PUBLIC_LITERAL_ALLOWLIST = [
   "Rerank",
   "Reset judge to Auto",
   "Recheck",
+  "Remaining credits",
   "Retry",
   "Retry check-in",
   "Rotate providers across requests instead of strict fallback order.",

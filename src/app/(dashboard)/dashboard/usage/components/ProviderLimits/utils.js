@@ -1015,6 +1015,7 @@ export function parseQuotaData(provider, data) {
             const modelKey = typeof quota.modelKey === "string" || (typeof quota.modelKey === "number" && Number.isFinite(quota.modelKey))
               ? String(quota.modelKey).trim()
               : "";
+            const hasRemaining = quota.remaining != null && quota.remaining !== "" && Number.isFinite(Number(quota.remaining));
             normalizedQuotas.push({
               name,
               // Pack names can be renumbered as siblings expire (Dumate).
@@ -1023,12 +1024,15 @@ export function parseQuotaData(provider, data) {
               ...(modelKey ? { modelKey } : {}),
               used: quota.used || 0,
               total: quota.total || 0,
+              // Keep total numeric for progress bars without inventing a zero balance.
+              ...(!hasRemaining && quota.total == null ? { amountUnavailable: true } : {}),
+              ...(quota.currency || quota.unitType === "currency" ? { unitType: "currency" } : {}),
               resetAt: quota.resetAt || null,
               // 透传 remaining，避免消费方（quotaTotals / quotaRemaining 等）
               // 在 total / used 口径不一致时被迫 fallback 出错误结果——
               // xiaohuanxiong 的 remaining=可用积分，丢了它就走 total_chargeable_points - used
               // 等于再算一遍，但其他 provider 可能只有 remaining 字段没有 total/used。
-              ...(quota.remaining !== undefined ? { remaining: Number(quota.remaining) } : {}),
+              ...(hasRemaining ? { remaining: Number(quota.remaining) } : {}),
               // Carry the presentation flags through too — QuotaProgressBar /
               // QuotaTable / isConnectionDepleted all consume `unlimited` /
               // `recurring` / `percentScale` (a quota-less unlimited window must

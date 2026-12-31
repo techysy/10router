@@ -10,6 +10,7 @@ import { translate } from "@/i18n/runtime";
 import { extractAccountsVerificationUrl, extractRealnameVerificationUrl } from "@/shared/utils/validationUrl";
 import { translateQuotaError } from "@/shared/utils/quotaError";
 import { connectionCountdown } from "@/shared/utils/quotaRows";
+import ConnectionCreditsBadge from "@/shared/components/ConnectionCreditsBadge";
 import { useCopyToClipboard } from "@/shared/hooks/useCopyToClipboard";
 import PropTypes from "prop-types";
 import { Badge, Toggle, Tooltip } from "@/shared/components";
@@ -29,7 +30,7 @@ function formatExpiry(iso) {
   return new Date(iso).toLocaleDateString();
 }
 
-export default function ConnectionRow({ connection, proxyPools, isOAuth, isFirst, isLast, onMoveUp, onMoveDown, onToggleActive, onUpdateProxy, onEdit, onDelete, oneByOneStatus = null, autoPing = null, onReauth = null, reauthIcon = "qr_code_2", reauthTitle = null, reauthLabel = null, onSlotLogin = null, cookieSlot = 1 }) {
+export default function ConnectionRow({ connection, remainingCredits, proxyPools, isOAuth, isFirst, isLast, onMoveUp, onMoveDown, onToggleActive, onUpdateProxy, onEdit, onDelete, oneByOneStatus = null, autoPing = null, onReauth = null, reauthIcon = "qr_code_2", reauthTitle = null, reauthLabel = null, onSlotLogin = null, cookieSlot = 1 }) {
   const [showProxyDropdown, setShowProxyDropdown] = useState(false);
   const [updatingProxy, setUpdatingProxy] = useState(false);
   const proxyDropdownRef = useRef(null);
@@ -531,6 +532,7 @@ export default function ConnectionRow({ connection, proxyPools, isOAuth, isFirst
                 Proxy
               </Badge>
             )}
+            <ConnectionCreditsBadge remaining={remainingCredits} />
             {countdown.date && (
               <Badge
                 variant="outline"
@@ -880,6 +882,7 @@ export default function ConnectionRow({ connection, proxyPools, isOAuth, isFirst
 }
 
 ConnectionRow.propTypes = {
+  remainingCredits: PropTypes.number,
   connection: PropTypes.shape({
     id: PropTypes.string,
     provider: PropTypes.string,
