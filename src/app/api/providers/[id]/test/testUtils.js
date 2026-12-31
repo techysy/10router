@@ -13,6 +13,9 @@ import { getUsageForProvider } from "open-sse/services/usage.js";
 import { extractEarliestPackageExpiry, extractDisplayPackageExpiry } from "open-sse/services/usage/expiryExtractor.js";
 import { extractAccountQuotaSignals } from "@/lib/optimizer/accountQuotaSignals.js";
 import { resolveQoderModels } from "open-sse/services/qoderModels.js";
+import { resolvePhanthyCodeModels } from "open-sse/services/phanthycodeModels.js";
+import { phanthyDataRequest } from "open-sse/shared/phanthycode/auth.js";
+import { PHANTHYCODE_CONFIG } from "open-sse/config/phanthycode.js";
 import {
   amazonQuickListConversationsUrl,
   buildAmazonQuickHeaders,
@@ -806,6 +809,131 @@ async function testQwenWorkConnection(connection, effectiveProxy = null, options
   }
 }
 
+// PhanthyCode (issue #269): probe the account's own model catalog —
+// GET /api/phanthy_code/models via phanthyDataRequest (plain Bearer on the
+// data plane, no inference signature, no credits). A 200 with schema_version 1
+// proves the token and enumerates the models; a picked model (the one-by-one
+// loop) is validated against that catalog. On a 401/403 the rotating refresh
+// token is spent once (the gateway is the connection's only refresher — the
+// new pair must ride back via newTokens or it is lost) and the probe retried.
+// A network/schema failure does NOT mark the credential broken: without proof
+// the token is dead, a transient blip must not paint a healthy account red.
+async function testPhanthyCodeConnection(connection, effectiveProxy = null, options = {}) {
+  const { model } = options;
+
+  // Same proxy shape fetchWithConnectionProxy hands proxyAwareFetch — the
+  // catalog fetch must ride the connection's proxy like every probe around it.
+  const proxyOptions = effectiveProxy?.vercelRelayUrl
+    ? { vercelRelayUrl: effectiveProxy.vercelRelayUrl }
+    : {
+        ...(effectiveProxy?.connectionProxyEnabled && effectiveProxy?.connectionProxyUrl
+          ? {
+              connectionProxyEnabled: true,
+              connectionProxyUrl: effectiveProxy.connectionProxyUrl,
+              connectionNoProxy: effectiveProxy.connectionNoProxy || "",
+            }
+          : {}),
+        strictProxy: effectiveProxy?.strictProxy === true,
+      };
+
+  if (!connection.accessToken && !connection.refreshToken) {
+    return { valid: false, error: "No access token", refreshed: false };
+  }
+
+  let accessToken = connection.accessToken;
+  let refreshed = false;
+  let newTokens = null;
+
+  const tryRefresh = async () => {
+    if (!connection.refreshToken) return false;
+    const merged = await refreshProviderCredentials("phanthycode", connection, console);
+    if (!merged?.accessToken) return false;
+    accessToken = merged.accessToken;
+    refreshed = true;
+    newTokens = {
+      accessToken: merged.accessToken,
+      ...(merged.refreshToken ? { refreshToken: merged.refreshToken } : {}),
+      ...(merged.expiresIn ? { expiresIn: merged.expiresIn } : {}),
+    };
+    return true;
+  };
+
+  // Proactive refresh when the stored token is already inside its refresh
+  // window (PhanthyCode access tokens live ~30min): skips the guaranteed
+  // 401 round-trip the one-by-one loop would otherwise pay per account.
+  if (!accessToken && connection.refreshToken) {
+    if (!(await tryRefresh())) {
+      return { valid: false, error: "Token expired and refresh failed", refreshed: false };
+    }
+  }
+  if (accessToken && isTokenExpired(connection) && connection.refreshToken) {
+    await tryRefresh(); // best-effort; the probe below still judges the result
+  }
+
+  const credentialsFor = () => ({
+    provider: connection.provider,
+    accessToken,
+    refreshToken: connection.refreshToken,
+    providerSpecificData: connection.providerSpecificData || {},
+  });
+
+  // forceRefresh: a Test button must reflect the account NOW, not the 1h
+  // catalog cache. resolvePhanthyCodeModels degrades to the static roster with
+  // fetched:false on failure — split the two outcomes so a cache/static answer
+  // is never mistaken for a live proof.
+  const probe = async () => {
+    const result = await resolvePhanthyCodeModels(credentialsFor(), { proxyOptions, forceRefresh: true });
+    if (!result?.fetched) return null;
+    return result;
+  };
+
+  try {
+    let catalog = await probe();
+    if (!catalog) {
+      // Distinguish an auth rejection from a network/schema blip before
+      // burning the rotating refresh token: the raw request reports the HTTP
+      // status (resolvePhanthyCodeModels swallows it into fetched:false).
+      const raw = await phanthyDataRequest(credentialsFor(), {
+        path: PHANTHYCODE_CONFIG.modelsPath,
+        proxyOptions,
+      }).catch(() => null);
+      const status = raw?.status || 0;
+      if (status === 401 || status === 403) {
+        if (refreshed || !connection.refreshToken || !(await tryRefresh())) {
+          return { valid: false, error: "Token invalid or expired", refreshed, ...(newTokens ? { newTokens } : {}) };
+        }
+        catalog = await probe();
+        // The refreshed token was rejected too (probe degraded again): the
+        // rotation succeeded upstream but the account still refuses access —
+        // report the auth failure, never fall through to the empty-catalog
+        // message which would misread a dead token as an account quirk.
+        if (!catalog) {
+          return { valid: false, error: "Token invalid or expired", refreshed: true, ...(newTokens ? { newTokens } : {}) };
+        }
+      } else {
+        // Network failure / 5xx / schema bump: the token is not proven dead.
+        // Pass on the stored credential (nothing newer to persist) and let
+        // real traffic be the final word — same judgment as the Trae probe.
+        return { valid: true, error: null, refreshed, ...(newTokens ? { newTokens } : {}) };
+      }
+    }
+
+    const models = Array.isArray(catalog?.models) ? catalog.models : [];
+    if (model) {
+      const available = models.some((m) => m.id === model);
+      return available
+        ? { valid: true, error: null, refreshed, ...(newTokens ? { newTokens } : {}) }
+        : { valid: false, error: `Model "${model}" is not available on this PhanthyCode account`, refreshed, ...(newTokens ? { newTokens } : {}) };
+    }
+    if (models.length === 0) {
+      return { valid: false, error: "No models available on this PhanthyCode account", refreshed, ...(newTokens ? { newTokens } : {}) };
+    }
+    return { valid: true, error: null, refreshed, ...(newTokens ? { newTokens } : {}) };
+  } catch (err) {
+    return { valid: false, error: `PhanthyCode test failed: ${err.message}`, refreshed, ...(newTokens ? { newTokens } : {}) };
+  }
+}
+
 // Junie (JetBrains) free lane: the credential is the JBA id_token
 // (stored in the accessToken slot) and the lane exposes no /models or
 // userinfo probe — the cheapest truthful test is one minimal
@@ -1033,6 +1161,15 @@ async function testOAuthConnection(connection, effectiveProxy = null, options = 
   // QwenWork: same catalog-based test (see testQwenWorkConnection).
   if (connection.provider === "qwenwork" || connection.provider === "qwenwork-cn") {
     return testQwenWorkConnection(connection, effectiveProxy, options);
+  }
+  // PhanthyCode (issue #269): the account catalog (GET /api/phanthy_code/models,
+  // plain Bearer, no credits) both proves the token AND enumerates the models —
+  // same shape as the Qoder/QwenWork probes above. No OAUTH_TEST_CONFIG entry
+  // existed, so every healthy account answered "Provider test not supported"
+  // the moment the dashboard's Test button (or the one-by-one loop) ran, and
+  // the connection was painted broken even though routing was wired end to end.
+  if (connection.provider === "phanthycode") {
+    return testPhanthyCodeConnection(connection, effectiveProxy, options);
   }
   // Junie: the free lane has no token-validation endpoint — the probe is
   // one minimal chat completion (see testJunieConnection).
