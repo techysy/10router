@@ -7,6 +7,7 @@ import { isNightFreeHour } from "@/shared/utils/nightFree";
 import { offPeakStatus, promotionBadgeNote, promotionText } from "@/shared/utils/offPeak";
 import { creditLevelBadge } from "@/shared/utils/creditLevel";
 import { planTierBadge } from "@/shared/utils/planTier";
+import { rateMultiplierVariant } from "@/shared/utils/rateTier";
 import { translate, getCurrentLocale } from "@/i18n/runtime";
 import { cn } from "@/shared/utils/cn";
 
@@ -548,7 +549,7 @@ export default function ModelRow({ model, fullModel, alias, copied, onCopy, test
               >
                 <Badge
                   size="sm"
-                  variant={showFreeBadge ? "success" : "default"}
+                  variant={rateMultiplierVariant(displayMultiplier, showFreeBadge)}
                   className={`shrink-0 cursor-help leading-none${showFreeBadge ? "" : " font-mono"}`}
                 >
                   {showFreeBadge ? "free" : `${displayMultiplier.toFixed(2)}x`}

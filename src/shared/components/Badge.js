@@ -10,6 +10,7 @@ const variants = {
   warning: "bg-amber-500/10 text-amber-700 dark:text-amber-400",
   error: "bg-red-500/10 text-red-700 dark:text-red-400",
   info: "bg-blue-500/10 text-blue-700 dark:text-blue-400",
+  sky: "bg-sky-500/10 text-sky-700 dark:text-sky-400",
 };
 
 // tone 到 variant 的别名映射，兼容历史调用（tone="red"/"amber" 等）。
@@ -21,6 +22,7 @@ const toneToVariant = {
   brand: "primary",
   blue: "info",
   info: "info",
+  sky: "sky",
   neutral: "default",
   default: "default",
 };
@@ -51,6 +53,7 @@ const toneDotColors = {
   brand: "bg-primary",
   blue: "bg-info",
   info: "bg-info",
+  sky: "bg-sky-500",
   neutral: "bg-text-subtle",
   default: "bg-text-subtle",
 };
@@ -61,6 +64,7 @@ const variantDotColors = {
   warning: "bg-warning",
   error: "bg-danger",
   info: "bg-info",
+  sky: "bg-sky-500",
   primary: "bg-primary",
   default: "bg-text-subtle",
 };

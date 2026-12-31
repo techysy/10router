@@ -160,7 +160,7 @@ describe("promo badge rendering contract", () => {
     // promo-aware multiplier chain stays intact beneath it.
     expect(MODEL_ROW).toContain("const showFreeBadge = nightFreeNow || displayMultiplier === 0");
     expect(MODEL_ROW).toContain('{showFreeBadge ? "free" : `${displayMultiplier.toFixed(2)}x`}');
-    expect(MODEL_ROW).toContain('variant={showFreeBadge ? "success" : "default"}');
+    expect(MODEL_ROW).toContain("variant={rateMultiplierVariant(displayMultiplier, showFreeBadge)}");
     expect(MODEL_ROW).toContain('translate("promo free until")');
   });
 
