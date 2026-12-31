@@ -11,6 +11,12 @@
   - 采用可逆隐藏方案，暂不删除注册表、OAuth、存量连接数据，也不新增破坏性迁移；桌面端用量导入（`zcode-plugin/scripts/export-usage.mjs --source lobsterai`、`src/shared/utils/usageByProvider.js`、`public/providers/lobsterai.png`）保持完整兼容。
   - 同步更新根 `announcements.json`（新增置顶警告公告并轮出最早的 v1.9.0 功能发布公告以维持 10 条展示上限）与三语用户更新日志 `public/i18n/changelog/{zh-CN,en,zh-TW}.md`。
 
+- **下架并隐藏 Meoo（`meoo`）及其内置签到**：
+  - 因每日签到不再发放积分且 API 已无法使用，在 `open-sse/providers/registry/meoo.js` 设置 `hidden: true` 并补充 `display.deprecated: true` 与 `deprecationNotice`，使其从供应商列表、新增入口与未连接模型选择器中隐藏；访问 `/dashboard/providers/meoo` 详情页时顶部展示警告横幅（保留既有 `display.notice` 以兼容历史提示）。
+  - 同步软下架 10Router 内置 Meoo 签到：从实验功能页签到看板/自动调度列表（`CHECKIN_ITEMS`）与连接卡手动「每日领积分」按钮（`ConnectionRow.js`）中移除；停用启动自动调度（`initializeApp.js`、`startMeooCheckin()`）与设置页重启钩子（`settings/route.js`）；`/api/checkin/run` 移除 `meoo` 分支，`/api/usage/[connectionId]/meoo-daily-claim` `POST` 改为返回 HTTP `410`；保留 `meooCheckin` / `meooDailyDone` 设置字段、`claimMeooDailyPoints` 与 `meooCheckin.js` 工具导出兼容存量库与单测。
+  - 采用可逆隐藏方案，暂不删除注册表、OAuth、存量连接数据，也不新增破坏性迁移；如需避免继续向已失效端点发请求，请手动禁用或删除对应连接。
+  - 同步更新根 `announcements.json`（置顶警告公告并轮出 `2026-12-28-v190-providers-and-fnos-updater` 以维持 10 条展示上限）与三语用户更新日志 `public/i18n/changelog/{zh-CN,en,zh-TW}.md`。
+
 - **PhanthyCode（`phanthycode`）风险收敛与设备凭证嵌套修复（采纳 PR #270 部分改动）**：
   - 停用 `open-sse/services/usage/phanthycode.js` 在查额度时的隐式 `claimPhanthyDailyLogin` 调用，额度查询改为纯只读，避免自动触发第三方风控。
   - 修复 `src/lib/oauth/providers/phanthycode.js` 的 `postExchange` 返回 `{ providerSpecificData: psd }` 导致的设备凭证双层嵌套问题，并在 `open-sse/shared/phanthycode/auth.js` 新增 `phanthyDeviceData()` 兼容读取历史嵌套连接（不覆盖已存在的顶层新设备）。

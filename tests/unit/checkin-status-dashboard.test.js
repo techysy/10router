@@ -33,15 +33,15 @@ describe("checkinStatus", () => {
     mockUpdateSettings.mockClear();
   });
 
-  it("covers all 11 active daily items (LobsterAI delisted, incl. Loomy) plus standalone items", () => {
+  it("covers all 10 active daily items (LobsterAI & Meoo delisted, incl. Loomy) plus standalone items", () => {
     const daily = CHECKIN_ITEMS.filter((i) => i.slice !== "standalone");
-    expect(daily).toHaveLength(11);
+    expect(daily).toHaveLength(10);
     expect(CHECKIN_ITEMS.find((i) => i.key === "lobsterai")).toBeUndefined();
+    expect(CHECKIN_ITEMS.find((i) => i.key === "meoo")).toBeUndefined();
     expect(CHECKIN_ITEMS.find((i) => i.key === "qoder")?.slice).toBe("sign-in");
     expect(CHECKIN_ITEMS.find((i) => i.key === "qoder")?.dayKey).toBe(qoderDayKey);
     expect(CHECKIN_ITEMS.find((i) => i.key === "xiaohuanxiong")?.slice).toBe("sign-in");
     expect(CHECKIN_ITEMS.find((i) => i.key === "loomy")?.slice).toBe("sign-in");
-    expect(CHECKIN_ITEMS.find((i) => i.key === "meoo")?.slice).toBe("granted");
     expect(CHECKIN_ITEMS.find((i) => i.key === "codebuddy-cn-compensation")?.slice).toBe("standalone");
   });
 
@@ -140,7 +140,7 @@ describe("checkinStatus", () => {
     expect(serialized).not.toContain("SECRET_KEY_3");
     expect(serialized).not.toContain("SECRET_PSD");
 
-    expect(snap.summary.totalItems).toBe(11);
+    expect(snap.summary.totalItems).toBe(10);
     expect(snap.summary.enabledItems).toBe(4);
     expect(snap.summary.checkedIn).toBe(1);
     expect(snap.summary.already).toBe(1);
@@ -158,7 +158,7 @@ describe("checkinStatus", () => {
     expect(qoderItem.accounts[1].name).toBe("138******78@phone.local");
 
     const meooItem = snap.items.find((i) => i.key === "meoo");
-    expect(meooItem.accounts).toHaveLength(0);
+    expect(meooItem).toBeUndefined();
   });
 
   it("persists normalized entries via recordCheckinResults and truncates long messages", async () => {

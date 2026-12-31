@@ -187,12 +187,8 @@ async function runHeavyStartup() {
       .catch((e) => console.log("[TraeCheckin] scheduler start failed:", e.message));
   }
 
-  // Auto daily credit claim for Meoo (login-equivalent action + ledger verdict).
-  if (settings.meooCheckin === true) {
-    import("@/sse/services/meooCheckin.js")
-      .then(({ startMeooCheckin }) => startMeooCheckin())
-      .catch((e) => console.log("[MeooCheckin] scheduler start failed:", e.message));
-  }
+  // 2026-12-31: Meoo 已下架（每日签到不再发放积分且 API 已无法使用），不再随启动自动调度；
+  // 即使存量设置仍为 meooCheckin: true 也不再启动。
 
   // AutoClaw（智谱澳龙）daily sign-in (task-center daily_signin, intl + CN cards). Opt-in.
   if (settings.autoclawCheckin === true) {

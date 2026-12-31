@@ -1,13 +1,11 @@
 // Ensure proxyFetch is loaded to patch globalThis.fetch
 import "open-sse/index.js";
 
-import { getProviderConnectionById } from "@/lib/localDb";
 import {
   fetchMeooIdentity,
   fetchMeooPoints,
   getMeooControlKey,
 } from "open-sse/services/meooAk.js";
-import { resolveConnectionProxyConfig } from "@/lib/network/connectionProxy";
 import { refreshAndUpdateCredentials } from "../route.js";
 
 const REREAD_DELAY_MS = 2000;
@@ -126,42 +124,19 @@ export async function claimMeooDailyPoints(connection, proxyOptions = null) {
 }
 
 /**
- * POST /api/usage/[connectionId]/meoo-daily-claim
- *
- * Meoo grants 2000 points on the first login of each day (the plan's
- * `daily_login` benefit) — there is no claim endpoint, so "claiming" is
- * a login-equivalent authenticated action on the control plane. The result
- * is verified against the points ledger: claimed=true only when totalGranted
- * actually increased across the action. Anything else reports claimed=false
- * with the reason — never a pretend success.
+ * POST /api/usage/[connectionId]/meoo-daily-claim — 2026-12-31 已随 Meoo 下架停用。
+ * 保留路由返回 410，避免旧页面或脚本静默打向上游；claimMeooDailyPoints 导出保留以兼容既有单测与工具引用。
  */
-export async function POST(request, { params }) {
-  try {
-    const { connectionId } = await params;
-
-    const connection = await getProviderConnectionById(connectionId);
-    if (!connection) return Response.json({ error: "Connection not found" }, { status: 404 });
-    if (connection.provider !== "meoo") {
-      return Response.json(
-        { error: "Daily points claim is only available for Meoo connections." },
-        { status: 400 },
-      );
-    }
-
-    const proxyConfig = await resolveConnectionProxyConfig(connection.providerSpecificData);
-    const proxyOptions = {
-      connectionProxyEnabled: proxyConfig.connectionProxyEnabled === true,
-      connectionProxyUrl: proxyConfig.connectionProxyUrl || "",
-      connectionNoProxy: proxyConfig.connectionNoProxy || "",
-      vercelRelayUrl: proxyConfig.vercelRelayUrl || "",
-      strictProxy: false,
-    };
-
-    const result = await claimMeooDailyPoints(connection, proxyOptions);
-    return Response.json(result);
-  } catch (error) {
-    console.warn(`[Meoo Daily Claim] ${error.message}`);
-    return Response.json({ error: error.message }, { status: 500 });
-  }
+export async function POST() {
+  return Response.json(
+    {
+      claimed: false,
+      delta: 0,
+      balance: null,
+      outcome: "delisted",
+      message: "Meoo 已下架，每日签到不再发放积分且内置签到已停用。",
+    },
+    { status: 410 },
+  );
 }
 

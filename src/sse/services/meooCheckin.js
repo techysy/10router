@@ -196,19 +196,13 @@ function scheduleNext() {
 }
 
 /**
- * Start the scheduler. Runs an immediate boot pass then ticks every ~2h.
- * @returns {boolean} true if started this call
+ * Start the scheduler: disabled on 2026-12-31 (soft-delisted; daily check-in
+ * no longer grants credits and the API is unusable).
+ * @returns {boolean} always false
  */
 export function startMeooCheckin() {
-  if (started) return false;
-  if (isNonServerRuntime()) {
-    log.debug("MEOO_CHECKIN", "Skip start outside long-running server runtime");
-    return false;
-  }
-  started = true;
-  safeTick("boot");
-  scheduleNext();
-  return true;
+  // 2026-12-31: Meoo 已下架，每日签到不再发放积分且 API 已无法使用，禁止启动后台调度。
+  return false;
 }
 
 export function stopMeooCheckin() {

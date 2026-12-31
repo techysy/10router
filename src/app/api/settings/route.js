@@ -268,17 +268,12 @@ export async function PATCH(request) {
       }
     }
 
-    // Auto daily credit claim for Meoo (login-equivalent action + ledger verdict)
+    // 2026-12-31: Meoo built-in check-in has been delisted (no credits & API unusable);
+    // ignore enable attempts and ensure any running timer is stopped.
     if (Object.prototype.hasOwnProperty.call(body, "meooCheckin")) {
-      if (settings.meooCheckin === true) {
-        import("@/sse/services/meooCheckin.js")
-          .then(({ startMeooCheckin }) => startMeooCheckin())
-          .catch((error) => console.warn("[MeooCheckin] start failed:", error.message));
-      } else {
-        import("@/sse/services/meooCheckin.js")
-          .then(({ stopMeooCheckin }) => stopMeooCheckin())
-          .catch((error) => console.warn("[MeooCheckin] stop failed:", error.message));
-      }
+      import("@/sse/services/meooCheckin.js")
+        .then(({ stopMeooCheckin }) => stopMeooCheckin())
+        .catch((error) => console.warn("[MeooCheckin] stop failed:", error.message));
     }
 
     // Auto daily check-in for Lingxi connections (daily_check_in claim)

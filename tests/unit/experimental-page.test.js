@@ -416,10 +416,8 @@ describe("experimental page layout", () => {
       expect(signInMatches, key).toContain(key);
       expect(grantedMatches, key).not.toContain(key);
     }
-    for (const key of ["meooCheckin"]) {
-      expect(grantedMatches, key).toContain(key);
-      expect(signInMatches, key).not.toContain(key);
-    }
+    // 2026-12-31: meooCheckin was soft-delisted; granted slice currently has no active items.
+    expect(grantedMatches).not.toContain("meooCheckin");
   });
 
   it("labels the standalone switches by what they are about", () => {
@@ -476,7 +474,6 @@ describe("experimental page layout", () => {
       "qoderCheckin",
       "minimaxCheckin",
       "traeCheckin",
-      "meooCheckin",
       "autoclawCheckin",
       "lingxiCheckin",
       "quworkCheckin",

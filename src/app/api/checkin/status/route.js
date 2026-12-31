@@ -8,7 +8,7 @@ export const revalidate = 0;
  * GET /api/checkin/status
  *
  * Returns a sanitized, credential-free snapshot of today's daily check-in /
- * credit-claim status across all 11 Experimental automations (plus CodeBuddy
+ * credit-claim status across all 10 Experimental automations (plus CodeBuddy
  * CN compensation), including manually disabled connections (isActive: false)
  * and needs-reauth cooling markers.
  */

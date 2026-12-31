@@ -7,8 +7,17 @@
     "link": "可选，显示「了解更多」按钮",
     "note": "id 唯一且不变更（未读红点与已读标记依赖它）；本文件推送到 main 即生效，无需发版；条数纪律：公告只放「持续生效/仍需用户行动」的内容，功能发布类随版本进更新日志，不留长挂；展示门禁：弹窗只渲染最新 10 条（AnnouncementsModal MAX_DISPLAY_ITEMS，超出自动收起），正文一两句话讲完，细节走链接或更新日志"
   },
-  "updatedAt": "2026-12-30",
+  "updatedAt": "2026-12-31",
   "items": [
+    {
+      "id": "2026-12-31-meoo-delisted-notice",
+      "date": "2026-12-31",
+      "level": "warning",
+      "title": "Meoo 与内置签到已下架（无积分且 API 不可用）",
+      "body": "Meoo 每日签到已不再发放积分且 API 已无法使用，已从供应商与新增列表中下架隐藏，并停用 10Router 内置自动/手动签到（对应 API 返回 410）。存量连接与历史用量统计保持兼容，请手动禁用或删除对应连接以避免无效请求。",
+      "titleEn": "Meoo and built-in check-in delisted (no credits & API unusable)",
+      "bodyEn": "Meoo daily check-in no longer grants credits and the API is unusable. Meoo has been hidden from the provider and add-provider lists, and its built-in auto/manual check-in in 10Router has been disabled (direct API calls return HTTP 410). Existing connections and historical usage stats remain compatible — disable or delete active connections manually to stop invalid requests."
+    },
     {
       "id": "2026-12-30-lobsterai-delisted-notice",
       "date": "2026-12-30",
@@ -62,15 +71,6 @@
       "body": "顶部 KPI 改为仅统计已开启自动签到的渠道，Loomy 暂不满足条件降为中性状态避免误报；补齐结果 Toast 汇总、聚焦自动刷新、固定筛选栏与骨架屏/无障碍细节，并统一签到页与独立开关语义状态色适配全部主题（升级至 v1.9.0 后生效）。",
       "titleEn": "v1.9.0 Check-in dashboard KPI accuracy & unified theme adaptation",
       "bodyEn": "Top KPIs now count only auto-check-in enabled channels, and Loomy's ineligible state is shown neutrally to avoid false failures. Adds toast summaries, focus auto-refresh, sticky filter bar, skeleton/a11y polish, and unified semantic theme colors across Check-in and Standalone switches (effective in v1.9.0)."
-    },
-    {
-      "id": "2026-12-28-v190-providers-and-fnos-updater",
-      "date": "2026-12-28",
-      "level": "feature",
-      "title": "v1.9.0 供应商审查修复（GLM / Kimi / 9 处死链 / OAuth）与飞牛更新面板",
-      "body": "新增 TrustedRouter 与 MartLLM，Token Harbor 迁至 API Key 并刷新目录；修复 GLM 密钥链接与 OAuth 容错、更新 Kimi 目录、修复 9 处失效或错配链接及 grok-cli / qoder-cn / qwenwork* / minimax-code* / trae-cn OAuth 遗漏；飞牛 fnOS 更新面板升级至 v1.1.2（升级至 v1.9.0 后生效）。",
-      "titleEn": "v1.9.0 Provider audit fixes (GLM / Kimi / 9 URLs / OAuth) & fnOS updater",
-      "bodyEn": "Adds TrustedRouter and MartLLM, moves Token Harbor to API-key, fixes GLM URL and OAuth error reporting, refreshes Kimi models, fixes 9 broken/misconfigured URLs and OAuth gaps for grok-cli, qoder-cn, qwenwork*, minimax-code*, and trae-cn, and upgrades the fnOS updater panel to v1.1.2 (effective in v1.9.0)."
     },
     {
       "id": "2026-12-26-zcode-delisted-notice",

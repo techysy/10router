@@ -24,17 +24,17 @@ describe("LobsterAI soft-delist and risk notice", () => {
   it("publishes the warning in announcements.json within the 10-item cap", () => {
     const feed = JSON.parse(readFileSync(resolve(rootDir, "announcements.json"), "utf8"));
     expect(feed.items.length).toBeLessThanOrEqual(10);
-    const top = feed.items[0];
-    expect(top.id).toBe("2026-12-30-lobsterai-delisted-notice");
-    expect(top.level).toBe("warning");
-    expect(top.body).toContain("封号");
-    expect(top.body).toContain("内置签到");
-    expect(top.body).toContain("LobsterAI 官方客户端内使用");
-    expect(top.body).toContain("CreditDaddy");
-    expect(top.bodyEn).toMatch(/ban/i);
-    expect(top.bodyEn).toMatch(/built-in check-in/i);
-    expect(top.bodyEn).toMatch(/official LobsterAI client/i);
-    expect(top.bodyEn).toContain("CreditDaddy");
+    const entry = feed.items.find((i) => i.id === "2026-12-30-lobsterai-delisted-notice");
+    expect(entry).toBeTruthy();
+    expect(entry.level).toBe("warning");
+    expect(entry.body).toContain("封号");
+    expect(entry.body).toContain("内置签到");
+    expect(entry.body).toContain("LobsterAI 官方客户端内使用");
+    expect(entry.body).toContain("CreditDaddy");
+    expect(entry.bodyEn).toMatch(/ban/i);
+    expect(entry.bodyEn).toMatch(/built-in check-in/i);
+    expect(entry.bodyEn).toMatch(/official LobsterAI client/i);
+    expect(entry.bodyEn).toContain("CreditDaddy");
   });
 
   it("documents the delist in trilingual user changelogs and root CHANGELOG", () => {

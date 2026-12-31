@@ -7,6 +7,8 @@ const MEOO_INVITE_LINKS = [
 const pickMeooInviteLink = () => MEOO_INVITE_LINKS[Math.floor(Math.random() * MEOO_INVITE_LINKS.length)];
 const meoo = {
   id: "meoo",
+  // 2026-12-31: 每日签到不再发放积分且 API 已无法使用，从供应商列表下架隐藏；保留注册表以兼容存量连接与历史统计。
+  hidden: true,
   priority: 32,
   alias: "meoo",
   uiAlias: "meoo",
@@ -32,6 +34,9 @@ const meoo = {
         return pickMeooInviteLink();
       },
     },
+    deprecated: true,
+    deprecationNotice:
+      "⚠️ Meoo 每日签到已不再发放积分且 API 已无法使用，已从 10Router 供应商列表及内置签到（含自动调度与手动入口）下架。存量连接与历史用量统计保持兼容，如需避免继续向已失效端点发请求，请手动禁用或删除对应连接。",
   },
   category: "oauth",
   authModes: ["oauth", "apikey"],

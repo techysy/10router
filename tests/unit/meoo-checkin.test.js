@@ -54,14 +54,13 @@ describe("Meoo 每日领积分 — 调度纪律", () => {
     vi.resetModules();
     const svc = await import("../../src/sse/services/meooCheckin.js");
     svc._resetMeooCheckinState();
-    // 服务端 runtime 下可启动（vitest 是 node 环境，NEXT_RUNTIME 未设 edge）
+    // 2026-12-31: Meoo 已软下架，startMeooCheckin 始终返回 false
     const first = svc.startMeooCheckin();
     const second = svc.startMeooCheckin();
     svc.stopMeooCheckin();
     svc._resetMeooCheckinState();
-    // vitest 环境没有 window，phase 未设 —— 视为 server runtime，可启动
-    expect([true, false]).toContain(first); // 依据 runtime 判定，两边都合法
-    expect(second).toBe(false); // 重复启动必然 false
+    expect(first).toBe(false);
+    expect(second).toBe(false);
   });
 });
 

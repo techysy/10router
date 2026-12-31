@@ -57,7 +57,7 @@ export const STATUS_META = {
 
 // Reuses the existing dictionary entries from the former ToggleCard grid.
 // Compact cards show these only on hover (title tooltip) and at the top of
-// the expanded details panel so all 11 tiles stay scannable.
+// the expanded details panel so all 10 tiles stay scannable.
 const ITEM_DESCRIPTIONS = {
   minimax:
     "Automatically check in daily for MiniMax Code subscription accounts to earn free-pack credits (MiniMax Code Free is not covered — its check-in runs inside CreditDaddy)",
@@ -73,8 +73,6 @@ const ITEM_DESCRIPTIONS = {
     "Automatically check in accounts daily (retries all day until confirmed)",
   "codebuddy-intl":
     "Automatically check in CodeBuddy international accounts daily (retries all day until confirmed)",
-  meoo:
-    "Automatically trigger the daily login for Meoo connections and verify the 2000-point gift lands — replaces the manual button on the quota card",
   qoder:
     "Automatically claim daily campaign credits for Qoder and Qoder CN accounts (international requires device risk identity and is limited to one claim per device per day)",
   xiaohuanxiong:

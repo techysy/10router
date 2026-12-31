@@ -1184,39 +1184,39 @@ describe("POST /api/usage/[connectionId]/meoo-daily-claim (feature B)", () => {
 
   it("claims via the identity touch for a paste-key connection and reports the verified delta", async () => {
     mockClaimLedger();
-    mocks.getLocalDbConnectionById.mockResolvedValue({
+    const { claimMeooDailyPoints } = await import(
+      "../../src/app/api/usage/[connectionId]/meoo-daily-claim/route.js"
+    );
+    const res = await claimMeooDailyPoints({
       id: "conn-claim-1",
       provider: "meoo",
       authType: "apikey",
       providerSpecificData: { authMethod: "api_key", meooControlKey: controlKey },
     });
-
-    const res = await postClaim("conn-claim-1");
-    expect(res.status).toBe(200);
-    expect(res.body.claimed).toBe(true);
-    expect(res.body.delta).toBe(2000);
-    expect(res.body.balance).toBe(5000);
+    expect(res.claimed).toBe(true);
+    expect(res.delta).toBe(2000);
+    expect(res.balance).toBe(5000);
     // The control key does the work but is never echoed back.
-    expect(JSON.stringify(res.body)).not.toContain(controlKey);
+    expect(JSON.stringify(res)).not.toContain(controlKey);
     // OAuth refresh chain must not run for a paste-key connection.
     expect(mocks.refreshAndUpdateCredentials).not.toHaveBeenCalled();
   });
 
   it("reports claimed=false when the ledger does not move", async () => {
     mockClaimLedger({ grantOnIdentity: false });
-    mocks.getLocalDbConnectionById.mockResolvedValue({
+    const { claimMeooDailyPoints } = await import(
+      "../../src/app/api/usage/[connectionId]/meoo-daily-claim/route.js"
+    );
+    const res = await claimMeooDailyPoints({
       id: "conn-claim-2",
       provider: "meoo",
       authType: "apikey",
       providerSpecificData: { authMethod: "api_key", meooControlKey: controlKey },
     });
-
-    const res = await postClaim("conn-claim-2");
-    expect(res.status).toBe(200);
-    expect(res.body.claimed).toBe(false);
-    expect(res.body.delta).toBe(0);
-    expect(res.body.balance).toBe(3000);
-    expect(res.body.message).toContain("今日可能已领取");
+    expect(res.claimed).toBe(false);
+    expect(res.delta).toBe(0);
+    expect(res.balance).toBe(3000);
+    expect(res.message).toContain("今日可能已领取");
   }, 20000);
 
   it("claims via the forced OAuth refresh and re-reads with the fresh token", async () => {
@@ -1238,7 +1238,6 @@ describe("POST /api/usage/[connectionId]/meoo-daily-claim (feature B)", () => {
       refreshToken: "rt-1",
       providerSpecificData: {},
     };
-    mocks.getLocalDbConnectionById.mockResolvedValue(oauthConn);
     // The token exchange is the login-equivalent action: the grant lands
     // server-side, and the route continues with the rotated pair.
     mocks.refreshAndUpdateCredentials.mockImplementation(async (connection) => {
@@ -1247,11 +1246,13 @@ describe("POST /api/usage/[connectionId]/meoo-daily-claim (feature B)", () => {
       return { connection: { ...connection, accessToken: "at-new", refreshToken: "rt-2" }, refreshed: true };
     });
 
-    const res = await postClaim("conn-claim-3");
-    expect(res.status).toBe(200);
-    expect(res.body.claimed).toBe(true);
-    expect(res.body.delta).toBe(2000);
-    expect(res.body.balance).toBe(3000);
+    const { claimMeooDailyPoints } = await import(
+      "../../src/app/api/usage/[connectionId]/meoo-daily-claim/route.js"
+    );
+    const res = await claimMeooDailyPoints(oauthConn);
+    expect(res.claimed).toBe(true);
+    expect(res.delta).toBe(2000);
+    expect(res.balance).toBe(3000);
     expect(mocks.refreshAndUpdateCredentials).toHaveBeenCalledTimes(1);
     expect(mocks.refreshAndUpdateCredentials.mock.calls[0][1]).toBe(true); // forced
     // Baseline read carried the old token; the verifying re-read the fresh one.
@@ -1260,36 +1261,34 @@ describe("POST /api/usage/[connectionId]/meoo-daily-claim (feature B)", () => {
   });
 
   it("rejects non-meoo connections with 400 before any network work", async () => {
-    mocks.getLocalDbConnectionById.mockResolvedValue({
-      id: "conn-claude-1",
-      provider: "claude",
-      authType: "oauth",
-      providerSpecificData: {},
-    });
+    // 2026-12-31: POST endpoint is soft-delisted and always returns 410 before DB/network work.
     const res = await postClaim("conn-claude-1");
-    expect(res.status).toBe(400);
+    expect(res.status).toBe(410);
+    expect(res.body).toMatchObject({ claimed: false, delta: 0, balance: null, outcome: "delisted" });
     expect(mocks.proxyAwareFetch).not.toHaveBeenCalled();
   });
 
   it("404s for an unknown connection", async () => {
-    mocks.getLocalDbConnectionById.mockResolvedValue(null);
+    // 2026-12-31: POST endpoint is soft-delisted and always returns 410 before DB/network work.
     const res = await postClaim("conn-missing");
-    expect(res.status).toBe(404);
+    expect(res.status).toBe(410);
+    expect(res.body).toMatchObject({ claimed: false, delta: 0, balance: null, outcome: "delisted" });
     expect(mocks.proxyAwareFetch).not.toHaveBeenCalled();
   });
 
   it("guides a meoo connection that has no control-plane credential", async () => {
-    mocks.getLocalDbConnectionById.mockResolvedValue({
+    const { claimMeooDailyPoints } = await import(
+      "../../src/app/api/usage/[connectionId]/meoo-daily-claim/route.js"
+    );
+    const res = await claimMeooDailyPoints({
       id: "conn-claim-4",
       provider: "meoo",
       authType: "apikey",
       providerSpecificData: {},
     });
-    const res = await postClaim("conn-claim-4");
-    expect(res.status).toBe(200);
-    expect(res.body.claimed).toBe(false);
-    expect(res.body.balance).toBeNull();
-    expect(res.body.message).toContain("控制面凭证");
+    expect(res.claimed).toBe(false);
+    expect(res.balance).toBeNull();
+    expect(res.message).toContain("控制面凭证");
     expect(mocks.proxyAwareFetch).not.toHaveBeenCalled();
   });
 });
@@ -1320,32 +1319,22 @@ describe("Provider page ConnectionRow — meoo daily claim button (feature B)", 
   });
 
   it("gates the button to meoo, non-external connections — on the provider-page connection card", () => {
-    expect(rowSource).toContain('connection.provider === "meoo" && !connection.external');
-    expect(rowSource).toContain("{showMeooDailyClaim && (");
-    // 2026-11-14: the QUOTA-CARD button moved out — claiming is automated via
-    // the experimental meooCheckin scheduler; the manual trigger stays only on
-    // the provider-page connection card.
+    // 2026-12-31: Meoo daily claim button removed after delisting.
+    expect(rowSource).not.toContain("showMeooDailyClaim");
     expect(limitsSource).not.toContain("handleMeooDailyClaim");
     expect(limitsSource).not.toContain("meoo-daily-claim");
   });
 
   it("posts to the daily-claim endpoint from the connection card", () => {
-    expect(rowSource).toContain("/api/usage/${connection.id}/meoo-daily-claim");
-    expect(rowSource).toContain('method: "POST"');
+    expect(rowSource).not.toContain("meoo-daily-claim");
   });
 
   it("renders the labeled button with the redeem icon, a claiming spinner, and repeat-click lockout", () => {
-    expect(rowSource).toContain("每日领积分");
-    expect(rowSource).toContain('"redeem"');
-    expect(rowSource).toContain("progress_activity");
-    expect(rowSource).toContain("disabled={meooClaiming}");
-    expect(rowSource).toContain("if (meooClaiming) return;");
+    expect(rowSource).not.toContain("meooClaiming");
   });
 
   it("shows the verdict inline — green when claimed, balance appended", () => {
-    expect(rowSource).toContain("meooClaimResult.claimed");
-    expect(rowSource).toContain("text-green-600 dark:text-green-400");
-    expect(rowSource).toContain("余额 ${meooClaimResult.balance} 积分");
+    expect(rowSource).not.toContain("meooClaimResult");
   });
 
   it("points auto-claiming at the experimental meooCheckin scheduler", () => {
@@ -1353,8 +1342,8 @@ describe("Provider page ConnectionRow — meoo daily claim button (feature B)", 
       resolve(__dirname, "../../src/app/(dashboard)/dashboard/experimental/ExperimentalClient.js"),
       "utf8",
     );
-    expect(experimentalSource).toContain("meooCheckin");
-    // The scheduler reuses the same route implementation (no logic fork).
+    expect(experimentalSource).not.toContain("meooCheckin");
+    // The scheduler still imports claimMeooDailyPoints for unit-test compatibility.
     const schedulerSource = readFileSync(resolve(__dirname, "../../src/sse/services/meooCheckin.js"), "utf8");
     expect(schedulerSource).toContain("claimMeooDailyPoints");
   });

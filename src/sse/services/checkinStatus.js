@@ -36,8 +36,9 @@ export function qoderDayKey(nowMs = Date.now()) {
 
 /**
  * Metadata for every check-in / credit-claim automation shown on the
- * Experimental page (11 daily cards + CodeBuddy CN compensation standalone).
+ * Experimental page (10 daily cards + CodeBuddy CN compensation standalone).
  * Note: LobsterAI built-in check-in was soft-delisted on 2026-12-30 due to ban risk.
+ * Note: Meoo built-in check-in was soft-delisted on 2026-12-31 (no credits & API unusable).
  */
 export const CHECKIN_ITEMS = [
   {
@@ -105,15 +106,7 @@ export const CHECKIN_ITEMS = [
     slice: "sign-in",
     dayKey: localDayKey,
   },
-  {
-    key: "meoo",
-    label: "Meoo",
-    settingKey: "meooCheckin",
-    doneKey: "meooDailyDone",
-    providers: ["meoo"],
-    slice: "granted",
-    dayKey: beijingDayKey,
-  },
+  // 2026-12-31: Meoo 内置签到已下架（meooCheckin / meooDailyDone 保留以兼容存量库）。
   {
     key: "qoder",
     label: "Qoder",
@@ -445,7 +438,7 @@ export function buildCheckinStatusSnapshot({
     };
   });
 
-  // Top summary counts the 11 daily cards; KPI totals count enabled automations
+  // Top summary counts the 10 daily cards; KPI totals count enabled automations
   // only so auto-off channels (e.g. stopped trae/qoder) do not inflate pending
   // or failure alerts. Auto-off account count is exposed separately.
   const dailyItems = items.filter((i) => i.slice !== "standalone");
@@ -511,7 +504,6 @@ export async function getCheckinStatusSnapshot(nowMs = Date.now()) {
     lingxiMod,
     quworkMod,
     codebuddyMod,
-    meooMod,
     qoderMod,
     xhxMod,
     loomyMod,
@@ -523,7 +515,6 @@ export async function getCheckinStatusSnapshot(nowMs = Date.now()) {
     import("./lingxiCheckin.js"),
     import("./quworkCheckin.js"),
     import("./codebuddyCheckin.js"),
-    import("./meooCheckin.js"),
     import("./qoderCheckin.js"),
     import("./xiaohuanxiongCheckin.js"),
     import("./loomyCheckin.js"),
@@ -542,7 +533,6 @@ export async function getCheckinStatusSnapshot(nowMs = Date.now()) {
     quwork: quworkMod.isEligibleQuworkConnection,
     "codebuddy-cn": codebuddyMod.isEligibleCbcnConnection,
     "codebuddy-intl": codebuddyMod.isEligibleCbIntlConnection,
-    meoo: meooMod.isEligibleMeooConnection,
     qoder: qoderMod.isEligibleQoderConnection,
     xiaohuanxiong: xhxMod.isEligibleXiaohuanxiongConnection,
     loomy: loomyMod.isEligibleLoomyConnection,

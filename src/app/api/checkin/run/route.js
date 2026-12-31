@@ -59,10 +59,7 @@ async function runSingleCheckinItem(itemKey, { force = false } = {}) {
       if (skip) await __internals.persistCompensationDoneMap();
       return res;
     }
-    case "meoo": {
-      const { runMeooCheckinTick } = await import("@/sse/services/meooCheckin.js");
-      return runMeooCheckinTick({ skipIfCheckedToday: skip });
-    }
+    // 2026-12-31: Meoo 内置签到已下架（每日签到不再发放积分且 API 已无法使用）。
     case "qoder": {
       const { runQoderCheckinTick } = await import("@/sse/services/qoderCheckin.js");
       return runQoderCheckinTick({ skipIfCheckedToday: skip });

@@ -239,10 +239,10 @@ function StandaloneCampaignPanel({
 //
 // The page is grouped by kind of switch:
 //   * unified check-in status & toggles — CheckinStatusCard merges today's
-//     live status board with the 11 daily check-in / credit-claim toggles
+//     live status board with the 10 daily check-in / credit-claim toggles
 //     (minimaxCheckin, traeCheckin, autoclawCheckin, lingxiCheckin,
 //     quworkCheckin, codeBuddyCheckin, codeBuddyIntlCheckin,
-//     meooCheckin, qoderCheckin, xiaohuanxiongCheckin, loomyCheckin);
+//     qoderCheckin, xiaohuanxiongCheckin, loomyCheckin);
 //   * standalone switches — everything that is not a daily check-in
 //     (credential import/export, campaign compensation/rewards with inline
 //     live status & details, request diagnostics, Token Saver collapsible
