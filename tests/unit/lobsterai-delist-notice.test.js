@@ -39,10 +39,10 @@ describe("LobsterAI soft-delist and risk notice", () => {
 
   it("documents the delist in trilingual user changelogs and root CHANGELOG", () => {
     const checks = [
-      ["public/i18n/changelog/zh-CN.md", ["Unreleased", "LobsterAI", "封号", "内置签到", "CreditDaddy"]],
-      ["public/i18n/changelog/en.md", ["Unreleased", "LobsterAI", "ban", "built-in check-in", "CreditDaddy"]],
-      ["public/i18n/changelog/zh-TW.md", ["Unreleased", "LobsterAI", "封號", "內建簽到", "CreditDaddy"]],
-      ["CHANGELOG.md", ["Unreleased", "LobsterAI", "封号", "内置签到", "CreditDaddy"]],
+      ["public/i18n/changelog/zh-CN.md", ["v1.9.1", "LobsterAI", "封号", "内置签到", "CreditDaddy"]],
+      ["public/i18n/changelog/en.md", ["v1.9.1", "LobsterAI", "ban", "built-in check-in", "CreditDaddy"]],
+      ["public/i18n/changelog/zh-TW.md", ["v1.9.1", "LobsterAI", "封號", "內建簽到", "CreditDaddy"]],
+      ["CHANGELOG.md", ["v1.9.1", "LobsterAI", "封号", "内置签到", "CreditDaddy"]],
     ];
     for (const [rel, needles] of checks) {
       const content = readFileSync(resolve(rootDir, rel), "utf8");

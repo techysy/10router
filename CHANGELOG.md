@@ -2,7 +2,7 @@
 
 > 面向用户的精简更新见 [`public/i18n/changelog/`](https://github.com/techysy/10router/tree/main/public/i18n/changelog)（`en.md` / `zh-CN.md` / `zh-TW.md`，仪表盘「Change Log」按界面语言加载对应文件）。本文件为完整开发日志，按版本从上往下排列。
 
-## Unreleased（随下一版本发布）
+## v1.9.1（2026-12-31）
 
 - **下架并隐藏 LobsterAI（`lobsterai`）及其内置签到**：
   - 因存在封号风控风险，在 `open-sse/providers/registry/lobsterai.js` 设置 `hidden: true` 并补充 `display.deprecated: true` 与 `deprecationNotice`，使其从供应商列表、新增入口与未连接模型选择器中隐藏；访问 `/dashboard/providers/lobsterai` 详情页时顶部展示警告横幅。
@@ -17,16 +17,46 @@
   - 采用可逆隐藏方案，暂不删除注册表、OAuth、存量连接数据，也不新增破坏性迁移；如需避免继续向已失效端点发请求，请手动禁用或删除对应连接。
   - 同步更新根 `announcements.json`（置顶警告公告并轮出 `2026-12-28-v190-providers-and-fnos-updater` 以维持 10 条展示上限）与三语用户更新日志 `public/i18n/changelog/{zh-CN,en,zh-TW}.md`。
 
-- **PhanthyCode（`phanthycode`）风险收敛与设备凭证嵌套修复（采纳 PR #270 部分改动）**：
+- **PhanthyCode（`phanthycode`）风险收敛、设备凭证嵌套修复与连接测试探针（#269 / 采纳 PR #270 部分改动）**：
   - 停用 `open-sse/services/usage/phanthycode.js` 在查额度时的隐式 `claimPhanthyDailyLogin` 调用，额度查询改为纯只读，避免自动触发第三方风控。
   - 修复 `src/lib/oauth/providers/phanthycode.js` 的 `postExchange` 返回 `{ providerSpecificData: psd }` 导致的设备凭证双层嵌套问题，并在 `open-sse/shared/phanthycode/auth.js` 新增 `phanthyDeviceData()` 兼容读取历史嵌套连接（不覆盖已存在的顶层新设备）。
   - 强化 `open-sse/providers/registry/phanthycode.js` 的 `display.notice.text`（同步 `zh-CN` / `zh-TW` 词典与 `optimizer-i18n-literals.test.js` 白名单），明示高封号风险、上游参考插件 `magpie-PhanthyCode` 已不可访问及隐式签到已停用。
-  - PR #270 中的连接测试重复部分（主线已由 `ed588c4b0` 修复 #269）及自动/手动每日签到接入暂不合入。
+  - 新增 `testPhanthyCodeConnection`（`src/app/api/providers/[id]/test/testUtils.js`），通过只读 `GET /api/phanthy_code/models` 目录探针验证连接与模型可用性，解决 Test 按钮恒报 `Provider test not supported`（#269），401/403 单次刷新并回写旋转令牌，网络抖动不误判失败。
+  - PR #270 中的连接测试重复部分及自动/手动每日签到接入暂不合入。
 
-- **商汤小浣熊签到滑块改为纯 Web 通用弹窗（不再维护桌面端专属弹窗）**：
+- **商汤小浣熊签到滑块改为纯 Web 通用弹窗与 2026-12-27 风控提示（#263 / `81f764969` / `1091166a3`）**：
   - 将实验性页 `CheckinStatusCard.js` 直接接入现有同源验证页 `/api/oauth/xiaohuanxiong/captcha`（Web / NAS / Docker / CLI / Electron 桌面端共用一套实现，通过 `window.open` + `postMessage` 单次提交，支持拦截提示、关窗取消检测与 16KB token 长度上限）。
   - 修复 `ConnectionRow.js` 漏传 `useEffect` 依赖数组、传 `noopener=false` 可能断开 `opener`、缺少拦截/取消态处理及缺 `useCallback` 等隐患；在 `/api/oauth/xiaohuanxiong/captcha` 补齐 2026-12-27 违规账号治理风险提示、深浅色暖色调样式、取消按钮与空回执防护。
-  - 同步补齐 `zh-CN` / `zh-TW` 词条、`optimizer-i18n-literals.test.js` 白名单及 `checkin-status-dashboard.test.js` 契约单测。
+  - 合入 PR #263：修复 `xiaohuanxiong` 余额字段 `isCreditBalance` / `summarizesDetail` 标记避免积分重复统计，改进 `summarizeCreditWindows` 区分测量为零与缺失值，并在供应商连接行新增剩余积分徽章 `ConnectionCreditsBadge`（`/api/usage/quotas` 支持 `provider` 过滤）。
+  - 补充商汤小浣熊 2026-12-27 官方违规账号治理公告风险提示与 QR 词条白名单。
+
+- **供应商详情页公告条紧凑化、警告语义与长公告折叠（`a41a1c064` / `358871033`）**：
+  - 支持将超过 80 字的 `notice.notices` 长公告默认单行折叠，提供「更多 / 收起」切换按钮与可访问性 `aria-expanded` 属性。
+  - 收紧详情页标题与公告组间距（`gap-3/4` 与 `gap-2`），通过 `isWarningNotice` 识别风控/封号类公告并切换 `ui-alert-warning` 样式（信息类使用 `ui-tone-info`），通过 `stripLeadingWarningEmoji` 剥离重复的前置 ⚠️ 图标以统一亮色、暗色及 Brutal 主题表现。
+
+- **组合路由与冷却机制修复（#261 / #267）**：
+  - `#261`：`src/sse/handlers/chat.js` 与 `open-sse/services/combo.js` 的 `getProviderRotatedModels()` 对 `strategy === "fallback"` 豁免供应商维度轮换且不推进轮换游标，严格保持成员顺序以保护长上下文 Prompt 缓存命中率。
+  - `#267`：`open-sse/services/modelRateLimitCooldown.js` 与 `combo.js` 在显式 `lastScopeKind === "account"`（排除 `404 no_credentials`）且仍存在健康兄弟账号时豁免渠道级冷却跳过与探测门禁，交给账号层隔离坏账号并轮换健康兄弟账号。
+
+- **OAuth、桌面会话槽与 Trae 换票修复（#259 / `67c0b9742` / `73625ad90` / `1a0429d79`）**：
+  - `#259`：修复商汤小浣熊等扫码流程二维码未内联渲染问题；将桌面账号槽白名单收口为 Google 登录类供应商，并移除 AutoClaw 桌面账号槽（`d2d007b02`，因人工粘贴回调且上游停用 Google SSO）。
+  - `Trae` OAuth 回调代理 `startTraeProxy()` 透传 `session.state`，并对上游错误与控制台日志执行 JWT / `Bearer` / `Cloud-IDE-JWT` / 令牌字段脱敏截断。
+  - 桌面端 `desktop/sessionPopupPolicy.js` 与 `attachSessionPopupGuard` 允许同分区隔离的二次验证/授权可见子窗，递归挂接 `did-create-window` 导航与弹窗守卫、限制并发并统一 `contextIsolation: true / nodeIntegration: false / sandbox: true`；`SessionPoolModal.js` 与供应商详情页订阅 `cookie-site:captured` 实现捕获后实时刷新。
+
+- **Token 硬上限策略与设置页 2-Tab 重构（`2f121530c` / `3352b6be8` / `82513c0f2` / `cd520183f` / `0bfff4f91` / `8ed15ac85`）**：
+  - 将 `promptTokenHardLimit` 检查移至自动压缩 `maybeCompactChatBody` 之后并跳过内部压缩摘要请求；默认值改为 `null`（自动模式：模型窗口 > 200000 时跟随模型/组合最大窗口，否则保持 200000 下限；显式填 `0` 关闭，正整数按字面值生效），并在设置页新增「请求限制」卡片与 `PATCH /api/settings` 校验。
+  - 设置页（`/dashboard/profile`）重构为 URL 同步的 2-Tab 布局（常规 / 安全与登录），将路由与网络及请求限制移入常规 Tab 并采用与实验性页一致的自适应流式宽度；补齐 profile 路由与 SSO 卡片缺失的 `zh-CN` / `zh-TW` 词条。
+
+- **fnOS 内嵌管理面板与菜单整合（`26919bdd8` / `185fa5da1` / `3e92f66a6` / `5feb2505d`）**：
+  - 新增仅在 `INSTALL_CHANNEL === "fpk"` 启用的同源代理 `/api/fnos-panel/[[...path]]`（写入 `dashboardGuard.js` 的 `ALWAYS_PROTECTED`，即使关闭登录也强制 JWT），在 `console-log` 页以 Tab 内嵌管理面板并将侧边栏合并菜单改名为 `Console`（带 `NEW` 角标）。
+  - 补充未登录 `401` 登录引导页与去除尾斜杠；移除 `X-Frame-Options` 并按当前请求主机名收窄 `frame-ancestors` 允许飞牛桌面同主机跨端口 iframe 嵌入（含 `SAFE_HOSTNAME_RE` 校验）。
+
+- **目录同步、定价、使用量标签、排水修复与离线 npm CLI（`447305924` / `704e87af4` / `7f129d899` / `dfdc91b6a` / `5b8ec22b0` / `219f206fb`）**：
+  - Command Code 新增 `Free` 档位筛选胶囊并补齐全部 119 个聊天模型的官方定价。
+  - AutoClaw 拆分国际版（6 款）与国内版（7 款）实时目录：升级 `zai_glm-5.4`、更新国际版 `zai_auto-fast` 倍率（`0.7x`）、新增国内版 `zai_glm-5.3-flashx`（`1.4x`），能力表统一对齐 `1,048,576` / `131,072`。
+  - 使用量统计展示名将 `mirasim` 更新为 `Mira`。
+  - `chatCore.js`、`sse.js` 与 `usageRepo.js` 修复流式 `[DONE]` / `AbortError` 场景下 `pendingRequests` 计数泄漏（避免阻塞 fnOS 自动更新）及 staging `extractDir` 清理。
+  - 新增真正离线可用的 npm CLI 打包脚本 `cli/scripts/pack-offline.js` 与离线安全运行时钩子（`publish-npm.yml` 自动上传 `*-offline.tgz` 与校验和至 Release），同时完整保留独立自动更新检查守卫。
 
 ## v1.9.0（2026-12-29）
 

@@ -2,7 +2,7 @@
 
 User-facing highlights per release. See [CHANGELOG.md](https://github.com/techysy/10router/blob/main/CHANGELOG.md) for the full developer log.
 
-## Unreleased (ships with next release)
+## v1.9.1 (2026-12-31)
 
 ### ⚠️ Changed
 
@@ -12,7 +12,30 @@ User-facing highlights per release. See [CHANGELOG.md](https://github.com/techys
 
 - **PhanthyCode (`phanthycode`) disables implicit check-in and strengthens ban-risk notice**: To reduce account-ban risk, quota checks are now strictly read-only and no longer trigger implicit daily-login claims. The provider notice has been strengthened to highlight high ban risk (community reports of immediate suspension and upstream reference plugin removal). Also fixes the OAuth `postExchange` device-credential double-nesting bug with backward compatibility for legacy nested records.
 
+### ✨ New
+
 - **SenseTime Raccoon check-in slider unified on pure Web popup**: The Experimental check-in status card now reuses the same-origin `/api/oauth/xiaohuanxiong/captcha` popup across Web, NAS, Docker, and desktop builds, adding popup-blocked/cancel handling, the 2026-12-27 risk notice, and `ConnectionRow` `postMessage` listener fixes.
+- **Remaining credits badge & Xiaohuanxiong credit deduplication (#263)**: Prevents double-counting Xiaohuanxiong `available_points` with its breakdown buckets, adds a remaining-credits badge on connection rows, and adds `provider` filtering on `/api/usage/quotas`.
+- **Embedded fnOS management panel & Console menu**: On `fpk` installations, embeds the loopback fnOS management panel under a Console tab via the always-authenticated same-origin `/api/fnos-panel` proxy (with a `NEW` badge), handling unauthenticated `401` login prompts and same-host cross-port iframe embedding.
+- **Command Code Free filter & official pricing**: Adds a `Free` filter pill and official pricing for all 119 chat models.
+- **Configurable Request Limits & offline npm CLI bundle**: Defaults `promptTokenHardLimit` to `auto` (tracks model/combo window when > 200K), exposes a Request Limits card in Settings (`0` disables), and adds an offline-ready npm CLI packager (`*-offline.tgz` attached to releases).
+
+### 🐛 Fixed
+
+- **Combo `fallback` strategy preserves member order (#261)**: Exempts `fallback` from provider-level rotation without advancing the rotation cursor to protect prompt-cache hit rates.
+- **Account-scoped 403 cooldowns no longer trip the whole provider (#267)**: Exempts provider-wide skipping when `lastScopeKind === "account"` and a healthy sibling account exists so traffic rotates at the account layer.
+- **PhanthyCode connection test probe (#269)**: Adds a read-only catalog probe so the Test button stops returning `Provider test not supported`, with single-shot refresh persistence on 401/403.
+- **Trae OAuth callback state & error redaction**: Forwards `session.state` during callback exchange and redacts JWTs, Bearer headers, and token fields from error messages and logs.
+- **Token hard limit evaluated after auto-compaction**: Runs hard-limit checks after compaction (skipping internal summary calls) to avoid false `hard limit (200000)` rejections on long chats.
+- **Inline QR rendering & desktop account-slot scoping (#259)**: Renders Xiaohuanxiong QR codes inline and restricts desktop account slots to Google-login providers (removing AutoClaw desktop slots).
+- **AutoClaw intl/CN catalog split & live sync**: Splits intl and CN model lists, promotes `zai_glm-5.4`, adjusts intl `zai_auto-fast` to `0.7x`, adds CN `zai_glm-5.3-flashx` (`1.4x`), and aligns 1M context capabilities.
+- **Desktop secondary verification popups & live session-pool refresh**: Permits isolated visible child popups for manual verification with recursive navigation guards and refreshes the session pool modal and provider page on `cookie-site:captured`.
+- **Drain leak fix & label polish**: Releases `pendingRequests` on `[DONE]`/`AbortError` (unblocking fnOS auto-updates), renames `mirasim` display label to `Mira`, and adds missing zh-CN/zh-TW literals for profile routing and SSO cards.
+
+### 🎨 UI
+
+- **Settings reorganized into a fluid 2-tab layout**: Merges Routing & Network and Request Limits into General alongside Security & Sign-in with URL sync and consistent fluid width.
+- **Provider detail notice polish & collapsible long notices**: Collapses `notice.notices` entries longer than 80 chars behind a more/collapse toggle, tightens header-to-notice spacing, applies warning semantics to risk/ban banners, and strips duplicate leading warning icons.
 
 ## v1.9.0 (2026-12-29)
 

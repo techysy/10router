@@ -38,10 +38,10 @@ describe("Meoo soft-delist and deprecation notice", () => {
 
   it("documents the delist in trilingual user changelogs and root CHANGELOG", () => {
     const checks = [
-      ["public/i18n/changelog/zh-CN.md", ["Unreleased", "Meoo", "积分", "API", "410"]],
-      ["public/i18n/changelog/en.md", ["Unreleased", "Meoo", "credits", "API", "410"]],
-      ["public/i18n/changelog/zh-TW.md", ["Unreleased", "Meoo", "積分", "API", "410"]],
-      ["CHANGELOG.md", ["Unreleased", "Meoo", "积分", "API", "410"]],
+      ["public/i18n/changelog/zh-CN.md", ["v1.9.1", "Meoo", "积分", "API", "410"]],
+      ["public/i18n/changelog/en.md", ["v1.9.1", "Meoo", "credits", "API", "410"]],
+      ["public/i18n/changelog/zh-TW.md", ["v1.9.1", "Meoo", "積分", "API", "410"]],
+      ["CHANGELOG.md", ["v1.9.1", "Meoo", "积分", "API", "410"]],
     ];
     for (const [rel, needles] of checks) {
       const content = readFileSync(resolve(rootDir, rel), "utf8");
