@@ -125,6 +125,20 @@ export default {
   // **保留 id `hy4-flash`** 原位升级显示名与限免窗（不新增未核实的 hy4.1-flash
   // 目录行，也不改 models[0]）；capabilities / pricing 同步补齐 hy4flash 与
   // hy4.1-flash 以覆盖透传调用。⚠️ 未经现网复核。
+  // 2026-12-31（第十版，用户三张 WorkBuddy **国内版**客户端截图）：
+  //   · **GLM-5.3-Flash** 新增限时免费窗（0.00x，「12月31日–1月14日，每日赠送
+  //     免费额度，订阅用户享更高配额。」）；浮窗文案「原生多模态模型，擅长视觉
+  //     理解与专业任务」，上下文窗口 UI 默认档显示 `300K >`（可切换档位，非上限，
+  //     capabilities 仍保留服务端 product-config 的 1M）。保留原价 0.08x 与
+  //     `subPriority: true`，窗口结束（2027-01-15T00:00:00+08:00）后自动回落。
+  //   · **DeepSeek-V4.1-Flash** 新增限时免费窗（0.00x，同窗「12月31日–1月14日，
+  //     每日赠送免费额度，订阅用户享更高配额。」）；浮窗文案「已更新至
+  //     V4.1-Flash-1214最新版，支持1M上下文窗口，原生多模态」，上下文 `1M >`。
+  //     保留原价 0.11x 与工作日高峰/非高峰 `discountNote`，到期自动回落。
+  //   · **Hy4.1 flash** 补图复核仍为「new + 限时免费 + 0.00x」，活动期维持
+  //     「12月1日–1月31日，每日赠送免费额度，订阅用户享更高配额。」不变。
+  //   · 其余可见项倍率一致：预设快速 0.15x / 均衡 0.50x / 极致 1.00x；Hy4 0.29x、
+  //     Kimi-K3.2-Flash 0.10x、MiniMax-M4 0.35x。
   models: [
     { id: "auto", name: "Auto" },
     // ⚠️ 命名口径：客户端卡片上的「300K / 1M / 960K」（上下文窗口档位）与 High /
@@ -153,6 +167,7 @@ export default {
     // 延至 1月31日（「12月1日–1月31日，每日赠送免费额度，订阅用户享更高配额。」）。
     // 用户确认上游 hy4flash 已自动路由至 4.1；保留 `hy4-flash` id 兼容存量调用方
     // （未现网复核新 ID）。promoFreeUntil 取次日零点 2027-02-01T00:00:00+08:00。
+    // 2026-12-31：用户补图复核浮窗，活动期与文案不变（维持 12月1日–1月31日）。
     { id: "hy4-flash", name: "Hy4.1 flash", rateMultiplier: 0, promoFreeUntil: "2027-02-01T00:00:00+08:00", promoFreeNote: "12月1日–1月31日，每日赠送免费额度，订阅用户享更高配额" },
     // Hy3：卡片文案「7月6日-11月15日，每日赠送免费额度」——是**每日赠送额度**，
     // 用完后按 0.05x 计费，不是整段免费。故带 promoFreeUntil 让 badge 在窗口内
@@ -167,7 +182,11 @@ export default {
     // 5.3 与 5.3-Flash 带「订阅优先」；5.2 的「夜间折扣」是**立减**不是免费
     // （nightFree 徽章会亮 free，夸大），故用 discountNote 说明。
     { id: "glm-5.3", name: "GLM-5.3", rateMultiplier: 0.69, subPriority: true },
-    { id: "glm-5.3-flash", name: "GLM-5.3-Flash", rateMultiplier: 0.08, subPriority: true },
+    // 2026-12-31 第十版截图：限免「12月31日–1月14日，每日赠送免费额度，订阅用户享
+    // 更高配额。」（0.00x，文案「原生多模态模型，擅长视觉理解与专业任务」）。
+    // 保留原价 0.08 与 subPriority，promoFreeUntil 取次日零点 2027-01-15T00:00:00+08:00
+    // 覆盖至 1月14日 全天，到期自动回落；浮窗「300K >」为客户端默认档位，不改能力表 1M。
+    { id: "glm-5.3-flash", name: "GLM-5.3-Flash", rateMultiplier: 0.08, subPriority: true, promoFreeUntil: "2027-01-15T00:00:00+08:00", promoFreeNote: "12月31日–1月14日，每日赠送免费额度，订阅用户享更高配额" },
     { id: "glm-5.2", name: "GLM-5.2", rateMultiplier: 0.79, discountNote: "每晚 23:00—次日 8:00 积分限时立减，非高峰错峰更省" },
     // GLM-5.4（客户端 2026-11-25 第五版清单新上）：0.69x。2026-12-09 第六版起卡面
     // **带**「订阅优先」（此前只有倍率、无徽章）。能力走 canonical
@@ -219,8 +238,10 @@ export default {
     { id: "step-5-preview", name: "Step-5", rateMultiplier: 0.33 },
     // 两张 DeepSeek 卡的「夜间折扣」都是**立减**（工作日 09:00–12:00、14:00–18:00
     // 高峰原价，非高峰 5 折）——不是免费窗口，nightFree 徽章会亮 free 夸大，
-    // 故用 discountNote 说明。V4.1-Flash 已更新至 -1017 最新版（1M 窗口、原生多模态）。
-    { id: "deepseek-v4.1-flash", name: "DeepSeek-V4.1-Flash", rateMultiplier: 0.11, discountNote: "周一至周五 09:00-12:00、14:00-18:00 属高峰原价，非高峰期积分5折" },
+    // 故用 discountNote 说明。V4.1-Flash 已更新至 -1214 最新版（1M 窗口、原生多模态）。
+    // 2026-12-31 第十版截图：V4.1-Flash 新增限免「12月31日–1月14日，每日赠送免费额度，
+    // 订阅用户享更高配额。」（0.00x）；保留原价 0.11 与既有 discountNote，到期自动回落。
+    { id: "deepseek-v4.1-flash", name: "DeepSeek-V4.1-Flash", rateMultiplier: 0.11, discountNote: "周一至周五 09:00-12:00、14:00-18:00 属高峰原价，非高峰期积分5折", promoFreeUntil: "2027-01-15T00:00:00+08:00", promoFreeNote: "12月31日–1月14日，每日赠送免费额度，订阅用户享更高配额" },
     { id: "deepseek-v4-pro", name: "DeepSeek-V4-Pro", rateMultiplier: 0.51, discountNote: "周一至周五 09:00-12:00、14:00-18:00 属高峰原价，非高峰期积分5折" },
     // NOTE: the GPT/Gemini family (gpt-5.6-sol/terra/luna, gpt-5.5, gpt-5.4,
     // gpt-5.3-codex, gemini-3.5-flash) belongs to CodeBuddy *international*

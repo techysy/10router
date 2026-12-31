@@ -2,6 +2,10 @@
 
 > 面向用户的精简更新见 [`public/i18n/changelog/`](https://github.com/techysy/10router/tree/main/public/i18n/changelog)（`en.md` / `zh-CN.md` / `zh-TW.md`，仪表盘「Change Log」按界面语言加载对应文件）。本文件为完整开发日志，按版本从上往下排列。
 
+## Unreleased（随下一版本发布）
+
+- **CodeBuddy CN（`cbcn`）同步 2026-12-31 模型限免活动**：按用户提供的 WorkBuddy 国内版客户端三张截图（含 `Hy4.1 flash` 补图确认），在 `open-sse/providers/registry/codebuddy-cn.js` 为 `glm-5.3-flash`（保留原价 `0.08x` 与 `subPriority: true`）和 `deepseek-v4.1-flash`（保留原价 `0.11x` 与既有工作日高峰/非高峰 `discountNote`，注释更新至 `V4.1-Flash-1214` 最新版）同步挂载限时免费窗 `promoFreeUntil: "2027-01-15T00:00:00+08:00"` 与 `promoFreeNote: "12月31日–1月14日，每日赠送免费额度，订阅用户享更高配额"`（到期自动回落原价）。`hy4-flash`（`Hy4.1 flash`）经补图确认为原活动期（`12月1日–1月31日`）不变；`GLM-5.3-Flash` 浮窗的 `300K >` 为客户端默认档位，能力表保持服务端 `product-config` 的 `1M` 不动。同步更新相关单测与三语更新日志。
+
 ## v1.9.1（2026-12-31）
 
 - **下架并隐藏 LobsterAI（`lobsterai`）及其内置签到**：

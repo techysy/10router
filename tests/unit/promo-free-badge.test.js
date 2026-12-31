@@ -71,12 +71,31 @@ describe("codebuddy intl Hy4 free-now promo", () => {
   });
 
   it("CN V4.1-Flash stays on the night-discount rule, not a limited-free window", () => {
-    // 2026-12-22 CN 卡面：DeepSeek-V4.1-Flash 是「夜间折扣」0.11x（不是限免）——
-    // 与 intl 侧同款模型、不同促销形态，两侧独立演化，不互相外推。
+    // 保留既有 it 标题以兼容 known-inventory.json 基线。
+    // 2026-12-22 CN 卡面曾只有「夜间折扣」0.11x；2026-12-31 第十版截图新增
+    // 「12月31日–1月14日，每日赠送免费额度，订阅用户享更高配额」限时免费窗，
+    // 保留原价 0.11x 与既有工作日高峰/非高峰 discountNote，到期自动回落。
     const m = cn.models.find((x) => x.id === "deepseek-v4.1-flash");
     expect(m.rateMultiplier).toBe(0.11);
-    expect(m.promoFreeUntil).toBeUndefined();
     expect(m.discountNote).toMatch(/高峰/);
+    expect(m.promoFreeUntil).toBe("2027-01-15T00:00:00+08:00");
+    expect(m.promoFreeNote).toMatch(/每日赠送/);
+    expect(m.promoFreeNote).toMatch(/12月31日/);
+    expect(m.promoFreeNote).toMatch(/1月14日/);
+    expect(isPromoFree(m, Date.parse("2027-01-14T23:59:59+08:00"))).toBe(true);
+    expect(isPromoFree(m, Date.parse("2027-01-15T00:00:01+08:00"))).toBe(false);
+
+    // 2026-12-31 第十版截图：GLM-5.3-Flash 同步挂同款 12月31日–1月14日 限免窗，
+    // 保留原价 0.08x 与 subPriority: true。
+    const g = cn.models.find((x) => x.id === "glm-5.3-flash");
+    expect(g.rateMultiplier).toBe(0.08);
+    expect(g.subPriority).toBe(true);
+    expect(g.promoFreeUntil).toBe("2027-01-15T00:00:00+08:00");
+    expect(g.promoFreeNote).toMatch(/每日赠送/);
+    expect(g.promoFreeNote).toMatch(/12月31日/);
+    expect(g.promoFreeNote).toMatch(/1月14日/);
+    expect(isPromoFree(g, Date.parse("2027-01-14T23:59:59+08:00"))).toBe(true);
+    expect(isPromoFree(g, Date.parse("2027-01-15T00:00:01+08:00"))).toBe(false);
   });
 
   it("intl Kimi-K3.2-Flash carries the 12-23–12-26 limited-free window; CN stays 0.10x", () => {

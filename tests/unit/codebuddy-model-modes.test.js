@@ -64,12 +64,20 @@ describe("modelModes helpers & CodeBuddy CN/Intl catalogs", () => {
     const stats = getModelModeStats(cn.models, [], NOW_DEC_29);
     expect(stats.map((s) => [s.mode, s.enabled, s.total])).toEqual([
       ["standard", 15, 15],
-      ["promo_free", 1, 1],
+      ["promo_free", 3, 3],
       ["discount", 3, 3],
       ["sub_priority", 5, 5],
     ]);
 
-    expect(stats.find((s) => s.mode === "promo_free").ids).toEqual(["hy4-flash"]);
+    // promoFree 只存截止时间 promoFreeUntil（不存起点），故 12-29 起算时
+    // 2026-12-31–2027-01-14 的限免行均在有效窗内；1月15日后自动回落至仅剩 hy4-flash。
+    expect(stats.find((s) => s.mode === "promo_free").ids).toEqual([
+      "hy4-flash",
+      "glm-5.3-flash",
+      "deepseek-v4.1-flash",
+    ]);
+    const jan16Stats = getModelModeStats(cn.models, [], Date.parse("2027-01-16T12:00:00+08:00"));
+    expect(jan16Stats.find((s) => s.mode === "promo_free").ids).toEqual(["hy4-flash"]);
     expect(stats.find((s) => s.mode === "discount").ids).toEqual([
       "glm-5.2",
       "deepseek-v4.1-flash",
@@ -134,9 +142,9 @@ describe("modelModes helpers & CodeBuddy CN/Intl catalogs", () => {
     expect(cnOnlyDiscount.disableIds).toHaveLength(17);
     expect(detectMatchedModelMode(cn.models, cnOnlyDiscount.disableIds, NOW_DEC_29)).toBe("discount");
 
-    // CodeBuddy CN: keeping only promo_free retains only hy4-flash.
+    // CodeBuddy CN: keeping only promo_free retains the 3 active promo-free models.
     const cnOnlyFree = computeModelModeToggle(cn.models, [], "promo_free", "only", NOW_DEC_29);
-    expect(cnOnlyFree.disableIds).toHaveLength(19);
+    expect(cnOnlyFree.disableIds).toHaveLength(17);
     expect(detectMatchedModelMode(cn.models, cnOnlyFree.disableIds, NOW_DEC_29)).toBe("promo_free");
 
     // CodeBuddy Intl: disabling paid tier matches standard (14/14).

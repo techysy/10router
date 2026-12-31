@@ -2,6 +2,12 @@
 
 User-facing highlights per release. See [CHANGELOG.md](https://github.com/techysy/10router/blob/main/CHANGELOG.md) for the full developer log.
 
+## Unreleased (ships with next release)
+
+### 🔄 Improved
+
+- **CodeBuddy CN (`cbcn`) synced latest limited-time free promos**: following the latest CN client screenshots, added limited-time free windows (`Dec 31–Jan 14`, daily free allowance, higher quota for subscribers; automatically reverts to standard rates on `2027-01-15`) for `GLM-5.3-Flash` (retaining `0.08x` base rate and `subPriority`) and `DeepSeek-V4.1-Flash` (retaining `0.11x` base rate and off-peak discount note; updated note to `V4.1-Flash-1214`). `Hy4.1 flash` promo window was re-confirmed unchanged (`Dec 1–Jan 31`).
+
 ## v1.9.1 (2026-12-31)
 
 ### ⚠️ Changed

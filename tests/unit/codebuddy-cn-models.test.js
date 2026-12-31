@@ -148,6 +148,17 @@ describe("CodeBuddy CN static model catalog", () => {
       expect(m.nightFree).toBeUndefined();
       expect(m.discountNote).toMatch(/高峰/);
     }
+    // 2026-12-31 第十版截图：GLM-5.3-Flash 与 DeepSeek-V4.1-Flash 新增限时免费
+    // （12月31日–1月14日，每日赠送免费额度，订阅用户享更高配额），保留各自原价与
+    // 既有标签（subPriority / discountNote），promoFreeUntil 覆盖至 1月14日 全天。
+    for (const [id, rate] of [["glm-5.3-flash", 0.08], ["deepseek-v4.1-flash", 0.11]]) {
+      const m = cn.models.find((x) => x.id === id);
+      expect(m.rateMultiplier).toBe(rate);
+      expect(m.promoFreeUntil).toBe("2027-01-15T00:00:00+08:00");
+      expect(m.promoFreeNote).toMatch(/12月31日/);
+      expect(m.promoFreeNote).toMatch(/1月14日/);
+      expect(m.promoFreeNote).toMatch(/每日赠送/);
+    }
   });
 
   it("does not assume intl shares CN's credit rates", () => {
