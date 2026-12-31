@@ -4,6 +4,7 @@
 
 ## v1.9.1（2026-12-31）
 
+- **修复头部公告按钮未读红点不亮与离线缓存回退失效**：`AnnouncementsModal.js` 写入 `localStorage["10r.announcements.cache"]` 的是 `normalizeFeed()` 返回的数组，而 `computeUnread()` 与离线回退分支再次将其传回仅读取 `raw?.items` 的 `normalizeFeed()`，导致 `useUnreadAnnouncements()` 恒返回 `0`（历史缓存同样受影响）。改为同时兼容数组与 `{ items: [...] }` 两种输入形态，兼容存量浏览器缓存并恢复未读红点与离线回退。
 - **供应商详情页模型倍率四档分色（`e3cff2de8`）**：新增纯函数 `src/shared/utils/rateTier.js`（`rateMultiplierVariant`），在 `Badge.js` 增补 `sky` 语义变体（与既有 `info` 区分，复用 `globals.css` 既有的亮/暗/Brutal `.brutal [class*="bg-sky-500/"]` 规则），并接入 `src/app/(dashboard)/dashboard/providers/[id]/ModelRow.js` 倍率徽章：免费/`0x`（含夜间免费与限免）→ `success`（绿）、`(0, 0.5)` 低倍率 → `sky`（天蓝）、`[0.5, 1.0]` 常规倍率 → `default`（中性）、`> 1.0` 高倍率 → `warning`（琥珀）。新增单测 `tests/unit/rate-tier-badge.test.js` 并同步 `tests/unit/promo-free-badge.test.js` 契约断言（保留既有 `it` 标题）。
 - **更新日志弹窗排版与可读性重构（`f343ea54d` / `66903b3ea`）**：新增纯 JS、零 DOM、零 HTML 字符串拼接的结构化解析与安全行内分词器 `src/shared/utils/changelogParser.js`（支持行内代码、粗体嵌套代码、`https?://` 安全链接并拦截 `javascript:`/`data:`，保留脱敏星号与未闭合定界符），重构 `ChangelogModal.js` 为版本折叠卡片 + 分类徽章 + 条目卡片 + 长文折叠（默认显示前 8 条、其余一键展开），并支持「最新」「当前」徽章、在线最新/本地兜底来源标识与全部展开/收起；兼容暖色亮/暗、毛玻璃及 `.brutal` 主题样式（`globals.css`），补齐 `zh-CN`/`zh-TW` 词条、i18n 词条白名单与单测 `tests/unit/changelog-parser.test.js`。同时修复 `loadMarked()` 中 `marked.use({ link })` 未包裹在 `renderer` 下导致自定义协议过滤未生效的问题。
 - **CodeBuddy 双线（`cbcn` / `cbai`）同步 2026-12-31 模型限免活动（`b078bb40a` / `415de6796` / `8b03146d7`）**：

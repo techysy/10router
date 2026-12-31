@@ -27,6 +27,7 @@ User-facing highlights per release. See [CHANGELOG.md](https://github.com/techys
 
 ### 🐛 Fixed
 
+- **Fixed missing unread dot on Announcements & offline cache fallback**: `normalizeFeed()` now accepts both `{ items }` envelopes and already-normalized cached arrays stored in `localStorage`, restoring the header unread badge count and offline fallback for existing browser caches.
 - **Avoid double-counting claimed pushes and summary credit packs**: Prevents claimed push packs and `summarizesDetail` summary rows from being counted twice across the provider detail and quota views.
 - **Combo `fallback` strategy preserves member order (#261)**: Exempts `fallback` from provider-level rotation without advancing the rotation cursor to protect prompt-cache hit rates.
 - **Account-scoped 403 cooldowns no longer trip the whole provider (#267)**: Exempts provider-wide skipping when `lastScopeKind === "account"` and a healthy sibling account exists so traffic rotates at the account layer.

@@ -87,7 +87,10 @@ function markSeen(ids) {
 }
 
 export function normalizeFeed(raw) {
-  const items = Array.isArray(raw?.items) ? raw.items : [];
+  // CACHE_KEY stores the already-normalized array, while network responses wrap
+  // entries in `{ items: [...] }`. Accept both so computeUnread() and the
+  // offline fallback can read the cache without silently dropping everything.
+  const items = Array.isArray(raw) ? raw : Array.isArray(raw?.items) ? raw.items : [];
   return items
     .filter((it) => it && typeof it.id === "string" && typeof it.title === "string")
     .map((it) => ({
@@ -116,7 +119,7 @@ export function normalizeFeed(raw) {
     });
 }
 
-function computeUnread() {
+export function computeUnread() {
   const cached = normalizeFeed(readJson(CACHE_KEY, null));
   const seen = new Set(readSeenIds());
   // The badge only counts what the modal can actually display — unseen items
