@@ -59,15 +59,26 @@ describe("codebuddy intl Hy4 free-now promo", () => {
   });
 
   it("intl V4.1-Flash carries the dated 12-01–12-31 limited-free window (2026-12-22)", () => {
-    // 2026-12-09 第五版卡面又变回「Free now」0.00x，但 tooltip 未截到（限免窗口
-    // 还是永久免费无法判断），当时维持 0.11x 不带 promoFreeUntil。
-    // 2026-12-22 国际版卡片文案确认「12月1日-12月31日，限时免费使用」→ 原价
-    // 0.11x 保留，窗口由 promoFreeUntil 表达（到期自动回落，不是永久免费）。
+    // 保留既有 it 标题以兼容 known-inventory.json 基线。
+    // 2026-12-22 国际版曾为 12月1日–12月31日；2026-12-31 第九版截图更新为
+    // 「12月31日–1月14日，每日赠送免费额度，订阅用户享更高额度」（与 CN 同窗），
+    // GLM-5.3-Flash 同步挂同款限免窗（保留原价 0.08x，无 subPriority），到期自动回落。
     const m = intl.models.find((x) => x.id === "deepseek-v4.1-flash");
-    expect(m).toMatchObject({ rateMultiplier: 0.11, promoFreeUntil: "2027-01-01T00:00:00+08:00" });
-    expect(m.promoFreeNote).toMatch(/限时免费/);
-    expect(isPromoFree(m, Date.parse("2026-12-30T00:00:00+08:00"))).toBe(true);
-    expect(isPromoFree(m, Date.parse("2027-01-01T00:00:01+08:00"))).toBe(false);
+    expect(m).toMatchObject({ rateMultiplier: 0.11, promoFreeUntil: "2027-01-15T00:00:00+08:00" });
+    expect(m.promoFreeNote).toMatch(/每日赠送/);
+    expect(m.promoFreeNote).toMatch(/12月31日/);
+    expect(m.promoFreeNote).toMatch(/1月14日/);
+    expect(isPromoFree(m, Date.parse("2027-01-14T23:59:59+08:00"))).toBe(true);
+    expect(isPromoFree(m, Date.parse("2027-01-15T00:00:01+08:00"))).toBe(false);
+
+    const g = intl.models.find((x) => x.id === "glm-5.3-flash");
+    expect(g).toMatchObject({ rateMultiplier: 0.08, promoFreeUntil: "2027-01-15T00:00:00+08:00" });
+    expect(g.subPriority).toBeUndefined();
+    expect(g.promoFreeNote).toMatch(/每日赠送/);
+    expect(g.promoFreeNote).toMatch(/12月31日/);
+    expect(g.promoFreeNote).toMatch(/1月14日/);
+    expect(isPromoFree(g, Date.parse("2027-01-14T23:59:59+08:00"))).toBe(true);
+    expect(isPromoFree(g, Date.parse("2027-01-15T00:00:01+08:00"))).toBe(false);
   });
 
   it("CN V4.1-Flash stays on the night-discount rule, not a limited-free window", () => {

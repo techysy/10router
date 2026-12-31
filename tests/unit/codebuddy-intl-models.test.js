@@ -119,16 +119,21 @@ describe("CodeBuddy international static model catalog", () => {
   });
 
   it("carries the dated 12-01–12-31 limited-free window on DeepSeek-V4.1-Flash", () => {
-    // 2026-12-22 国际版截图：卡片文案「已更新至 V4.1-Flash-1214最新版，支持1M
-    // 上下文窗口，原生多模态，12月1日-12月31日，限时免费使用」——12-09 第五版
-    // 悬而未决的「Free now」至此定性为**限期**免费窗（不是永久免费）。原价 0.11x
-    // 保留，窗口由 promoFreeUntil 表达，到期自动回落。
-    const v41 = entry.models.find((m) => m.id === "deepseek-v4.1-flash");
-    expect(v41.rateMultiplier).toBe(0.11);
-    expect(v41.promoFreeUntil).toBe("2027-01-01T00:00:00+08:00");
-    expect(v41.promoFreeNote).toMatch(/12月1日/);
-    expect(isPromoFree(v41, Date.parse("2026-12-30T00:00:00+08:00"))).toBe(true);
-    expect(isPromoFree(v41, Date.parse("2027-01-01T00:00:01+08:00"))).toBe(false);
+    // 保留既有 it 标题以兼容 known-inventory.json 基线。
+    // 2026-12-22 国际版截图曾为 12月1日–12月31日；2026-12-31 第九版截图更新为
+    // 「12月31日–1月14日，每日赠送免费额度，订阅用户享更高额度」（与 CN 同窗），
+    // GLM-5.3-Flash 同步挂同款限免窗（保留原价 0.08x，无 subPriority），到期自动回落。
+    for (const [id, rate] of [["deepseek-v4.1-flash", 0.11], ["glm-5.3-flash", 0.08]]) {
+      const m = entry.models.find((x) => x.id === id);
+      expect(m.rateMultiplier).toBe(rate);
+      expect(m.subPriority).toBeUndefined();
+      expect(m.promoFreeUntil).toBe("2027-01-15T00:00:00+08:00");
+      expect(m.promoFreeNote).toMatch(/每日赠送/);
+      expect(m.promoFreeNote).toMatch(/12月31日/);
+      expect(m.promoFreeNote).toMatch(/1月14日/);
+      expect(isPromoFree(m, Date.parse("2027-01-14T23:59:59+08:00"))).toBe(true);
+      expect(isPromoFree(m, Date.parse("2027-01-15T00:00:01+08:00"))).toBe(false);
+    }
   });
 
   it("carries the 3-day limited-free window (12-23–12-26) on Kimi-K3.2-Flash", () => {

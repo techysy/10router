@@ -166,6 +166,22 @@ export default {
   // 时 id `"hy4flash"`。保留 id `hy4-flash` 原位升级以兼容存量调用方（不新增未
   // 核实的 hy4.1-flash 目录行，也不改 models[0]）；capabilities / pricing 同步
   // 补齐 hy4flash 与 hy4.1-flash 覆盖透传调用。⚠️ 未经现网复核。
+  // 2026-12-31（第九版，用户 WorkBuddy **国际版**客户端截图，并明确「国际线的活动
+  // 和国内的一样」）：
+  //   · **GLM-5.3-Flash** 新增限时免费窗（0.00x，「12月31日–1月14日，每日赠送
+  //     免费额度，订阅用户享更高额度。」）；浮窗文案「原生多模态模型，擅长视觉
+  //     理解与专业任务」，上下文窗口 UI 默认档显示 `300K >`（可切换档位，非上限，
+  //     capabilities 保持 canonical 的 1M）。保留原价 0.08x（无 subPriority），
+  //     窗口结束（2027-01-15T00:00:00+08:00）后自动回落。
+  //   · **DeepSeek-V4.1-Flash** 限免窗由 12月1日–12月31日 续至同款 12月31日–
+  //     1月14日（0.00x，「每日赠送免费额度，订阅用户享更高额度。」），保留原价
+  //     0.11x，到期自动回落。
+  //   · **Hy4.1 flash** 截图见「new + 礼物图标 + 0.00x」（未截到浮窗），截止时间
+  //     已与 CN 同为 2027-02-01T00:00:00+08:00（1月31日），起点保留国际版既有
+  //     已核实的 11月16日–1月31日。
+  //   · 其余可见项核对一致：GPT-6.3-Astra（4.34x，皇冠置灰=Pro Only）、
+  //     GPT-6.2-Astra（4.34x，皇冠置灰=Pro Only）；底部选中 Kimi-K3.2-Flash
+  //     （12-23–12-26 限免已自动过期回落至 0.10x）。
   models: [
     { id: "auto", name: "自动", rateMultiplier: 0.15 },
     // 2026-11-18 用户纠正（国际版客户端截图）：Hy4 与 Hy4 flash 是两个独立模型。
@@ -183,6 +199,7 @@ export default {
     // 延至 1月31日（「11月16日–1月31日，每日赠送免费额度。订阅用户享更高配额。」）。
     // 用户确认上游 hy4flash 已自动路由至 4.1；保留 `hy4-flash` id 兼容存量调用方
     // （未现网复核新 ID）。promoFreeUntil 取次日零点 2027-02-01T00:00:00+08:00。
+    // 2026-12-31：截图仍见 new + 礼物图标 + 0.00x（未截到浮窗），保留既有活动期不变。
     { id: "hy4-flash", name: "Hy4.1 flash", rateMultiplier: 0, promoFreeUntil: "2027-02-01T00:00:00+08:00", promoFreeNote: "11月16日–1月31日，每日赠送免费额度。订阅用户享更高配额" },
     // MiniMax-M4（2026-12-09 第五版新上）：卡面 0.35x、无徽章。id 记小写 `minimax-m4`
     // （⚠️ 未现网复核）。能力走 canonical MiniMax-M4 行（1M/262144、图片+视频）。
@@ -192,7 +209,10 @@ export default {
     // 2026-12-22（第六版，国际版截图）：卡片文案确认「已更新至 V4.1-Flash-1214，
     // 支持 1M 上下文窗口，原生多模态，12月1日-12月31日，限时免费使用」→ 原价
     // 0.11x 保留，限免窗口由 promoFreeUntil 表达（到期自动回落，不是永久免费）。
-    { id: "deepseek-v4.1-flash", name: "Deepseek-V4.1-Flash", rateMultiplier: 0.11, promoFreeUntil: "2027-01-01T00:00:00+08:00", promoFreeNote: "限时免费（12月1日-12月31日）" },
+    // 2026-12-31（第九版，国际版截图 + 对齐 CN 同日活动）：限免窗口更新为
+    // 「12月31日–1月14日，每日赠送免费额度，订阅用户享更高额度。」（0.00x），
+    // 保留原价 0.11x，promoFreeUntil 取次日零点 2027-01-15T00:00:00+08:00，到期自动回落。
+    { id: "deepseek-v4.1-flash", name: "Deepseek-V4.1-Flash", rateMultiplier: 0.11, promoFreeUntil: "2027-01-15T00:00:00+08:00", promoFreeNote: "12月31日–1月14日，每日赠送免费额度，订阅用户享更高额度" },
     // 「Pro Only」= 模型仅向 Pro 订阅开放，免费账号请求会被拒。这就是旧
     // paidTier（订阅锁）的后继语义 —— ModelRow 的锁徽章消费的是 paidTier
     // 字段，所以两处同真：proOnly 是客户端徽章的事实来源，paidTier 是渲染。
@@ -221,7 +241,12 @@ export default {
     // 两侧独立演化，不互相外推）。能力走 canonical glm-5.4 行。
     { id: "glm-5.4", name: "GLM-5.4", rateMultiplier: 0.69 },
     { id: "glm-5.3", name: "GLM-5.3", rateMultiplier: 0.69 },
-    { id: "glm-5.3-flash", name: "GLM-5.3-Flash", rateMultiplier: 0.08 },
+    // 2026-12-31 第九版截图：限免「12月31日–1月14日，每日赠送免费额度，订阅用户享
+    // 更高额度。」（0.00x，文案「原生多模态模型，擅长视觉理解与专业任务」）。
+    // 保留原价 0.08（国际版无 subPriority），promoFreeUntil 取次日零点
+    // 2027-01-15T00:00:00+08:00 覆盖至 1月14日 全天，到期自动回落；浮窗「300K >」
+    // 为客户端默认档位，不改能力表 canonical 1M。
+    { id: "glm-5.3-flash", name: "GLM-5.3-Flash", rateMultiplier: 0.08, promoFreeUntil: "2027-01-15T00:00:00+08:00", promoFreeNote: "12月31日–1月14日，每日赠送免费额度，订阅用户享更高额度" },
     // 2026-12-22（第六版，国际版截图）：Kimi-K3.1-Pro 卡面无皇冠、文字正常色
     // （0.97x，人人可用）→ **摘掉 proOnly/paidTier**（12-09 版按整族 Pro Only 记，
     // 本轮卡面证明只有 -Highspeed 带皇冠）。

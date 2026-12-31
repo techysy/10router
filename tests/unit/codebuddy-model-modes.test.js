@@ -104,24 +104,35 @@ describe("modelModes helpers & CodeBuddy CN/Intl catalogs", () => {
     expect(dec25Stats.find((s) => s.mode === "promo_free").ids).toEqual([
       "hy4-flash",
       "deepseek-v4.1-flash",
+      "glm-5.3-flash",
       "kimi-k3.2-flash",
     ]);
 
     const dec29Stats = getModelModeStats(intl.models, [], NOW_DEC_29);
     expect(dec29Stats.map((s) => [s.mode, s.enabled, s.total])).toEqual([
       ["standard", 14, 14],
-      ["promo_free", 2, 2],
+      ["promo_free", 3, 3],
       ["paid", 16, 16],
     ]);
+    // promoFree 只存截止时间 promoFreeUntil（不存起点），故 12-29 起算时
+    // 2026-12-31–2027-01-14 的限免行均在有效窗内；1月15日后自动回落至仅剩 hy4-flash。
     expect(dec29Stats.find((s) => s.mode === "promo_free").ids).toEqual([
       "hy4-flash",
       "deepseek-v4.1-flash",
+      "glm-5.3-flash",
     ]);
     expect(dec29Stats.find((s) => s.mode === "paid").total).toBe(16);
     expect(pickDefaultModelMode(dec29Stats, null)).toBe("paid");
 
     const jan02Stats = getModelModeStats(intl.models, [], NOW_JAN_02);
-    expect(jan02Stats.find((s) => s.mode === "promo_free").ids).toEqual(["hy4-flash"]);
+    expect(jan02Stats.find((s) => s.mode === "promo_free").ids).toEqual([
+      "hy4-flash",
+      "deepseek-v4.1-flash",
+      "glm-5.3-flash",
+    ]);
+
+    const jan16Stats = getModelModeStats(intl.models, [], Date.parse("2027-01-16T12:00:00+08:00"));
+    expect(jan16Stats.find((s) => s.mode === "promo_free").ids).toEqual(["hy4-flash"]);
   });
 
   it("computes enable/only/disable deltas cleanly for both CodeBuddy lines", () => {
@@ -164,9 +175,9 @@ describe("modelModes helpers & CodeBuddy CN/Intl catalogs", () => {
       disableIds: [],
     });
 
-    // CodeBuddy Intl: "only promo_free" keeps only the 2 active promo-free models.
+    // CodeBuddy Intl: "only promo_free" keeps only the 3 active promo-free models.
     const intlOnlyFree = computeModelModeToggle(intl.models, [], "promo_free", "only", NOW_DEC_29);
-    expect(intlOnlyFree.disableIds).toHaveLength(28);
+    expect(intlOnlyFree.disableIds).toHaveLength(27);
     expect(detectMatchedModelMode(intl.models, intlOnlyFree.disableIds, NOW_DEC_29)).toBe("promo_free");
 
     // CodeBuddy Intl: switching directly from standard match to paid match swaps sets atomically.

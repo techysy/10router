@@ -6,6 +6,7 @@ User-facing highlights per release. See [CHANGELOG.md](https://github.com/techys
 
 ### 🔄 Improved
 
+- **CodeBuddy International (`cbai`) synced latest limited-time free promos**: following the international client screenshot, added `GLM-5.3-Flash` (retaining `0.08x` base rate) and extended `DeepSeek-V4.1-Flash` (retaining `0.11x` base rate) to the limited-time free window (`Dec 31–Jan 14`, daily free allowance, higher quota for subscribers; automatically reverts to standard rates on `2027-01-15`). `Hy4.1 flash` remains `new` + limited-time free (`0.00x`, promo ends `Jan 31`).
 - **CodeBuddy CN (`cbcn`) synced latest limited-time free promos**: following the latest CN client screenshots, added limited-time free windows (`Dec 31–Jan 14`, daily free allowance, higher quota for subscribers; automatically reverts to standard rates on `2027-01-15`) for `GLM-5.3-Flash` (retaining `0.08x` base rate and `subPriority`) and `DeepSeek-V4.1-Flash` (retaining `0.11x` base rate and off-peak discount note; updated note to `V4.1-Flash-1214`). `Hy4.1 flash` promo window was re-confirmed unchanged (`Dec 1–Jan 31`).
 
 ## v1.9.1 (2026-12-31)
