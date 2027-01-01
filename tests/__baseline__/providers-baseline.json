@@ -1692,5 +1692,11 @@
     "validateUrl": "https://api.martllm.com/v1/balance",
     "thinkingFormat": "openai",
     "format": "openai"
+  },
+  "infron": {
+    "baseUrl": "https://llm.onerouter.pro/v1/chat/completions",
+    "validateUrl": "https://api.onerouter.pro/v1/balance",
+    "thinkingFormat": "openai",
+    "format": "openai"
   }
 }

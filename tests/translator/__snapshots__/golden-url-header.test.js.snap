@@ -1199,6 +1199,25 @@ exports[`GOLDEN buildHeaders (default executor providers) > inception → header
 }
 `;
 
+exports[`GOLDEN buildHeaders (default executor providers) > infron → headers (apiKey / oauth) 1`] = `
+{
+  "apiKey": {
+    "Accept": "text/event-stream",
+    "Authorization": "Bearer <TOK>",
+    "Content-Type": "application/json",
+  },
+  "nonStream": {
+    "Authorization": "Bearer <TOK>",
+    "Content-Type": "application/json",
+  },
+  "oauth": {
+    "Accept": "text/event-stream",
+    "Authorization": "Bearer <TOK>",
+    "Content-Type": "application/json",
+  },
+}
+`;
+
 exports[`GOLDEN buildHeaders (default executor providers) > kilo-gateway → headers (apiKey / oauth) 1`] = `
 {
   "apiKey": {
@@ -2996,6 +3015,13 @@ exports[`GOLDEN buildUrl (default executor providers) > inception → url (strea
 {
   "nonStream": "https://api.inceptionlabs.ai/v1/chat/completions",
   "stream": "https://api.inceptionlabs.ai/v1/chat/completions",
+}
+`;
+
+exports[`GOLDEN buildUrl (default executor providers) > infron → url (stream + non-stream) 1`] = `
+{
+  "nonStream": "https://llm.onerouter.pro/v1/chat/completions",
+  "stream": "https://llm.onerouter.pro/v1/chat/completions",
 }
 `;
 
