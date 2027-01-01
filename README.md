@@ -385,6 +385,19 @@ CI=1 npm test
 
 ---
 
+## ☕ 咖啡捐赠
+
+感谢请 10Router 喝咖啡的每一位朋友（[爱发电](https://ifdian.net/a/10router)）。名单整理中，欢迎捐赠者在支持备注里留下昵称与头像地址（或 GitHub 用户名），确认后按下方格式补入：
+
+<p>
+  <!-- 捐赠名单模板：每位捐赠者一条，头像 80×80，与「贡献者致谢」同一套徽章样式
+  <a href="https://github.com/<用户名>" title="<名称> — 咖啡捐赠"><img src="https://github.com/<用户名>.png?size=160" width="80" height="80" alt="<名称>" /></a>
+  -->
+  <sub>☕ 名单整理中，虚位以待。</sub>
+</p>
+
+---
+
 ## 📄 许可证
 
 **AGPL-3.0**（自 v1.8.1 起）— 本项目在 v1.8.0 及更早版本使用 [MIT](https://github.com/techysy/10router/blob/v1.8.0/LICENSE)；自 v1.8.1 起改用 **GNU Affero General Public License v3.0**。
