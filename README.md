@@ -19,7 +19,10 @@
 
 [下载](#下载) · [架构](#架构) · [功能](#功能) · [多主题与界面](#多主题与界面) · [快速开始](#快速开始) · [客户端接入](#客户端接入示例) · [用量同步插件](#用量同步插件10router-sync) · [项目结构](#项目结构) · [更新日志](CHANGELOG.md)
 
-<img width="2048" height="1265" alt="10Router 仪表盘" src="https://github.com/user-attachments/assets/d8ef9bb4-e965-4ab8-8965-08f064232271" />
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/images/dashboard-usage-dark.png">
+  <img width="2560" alt="10Router 仪表盘 — 用量与分析（v1.9.1）" src="docs/images/dashboard-usage-light.png">
+</picture>
 
 </div>
 
@@ -113,6 +116,10 @@
 - **设置页 2-Tab 布局**：整合为「常规 / 安全与登录」（支持 URL 同步），并将安全设置、路由与网络及「请求限制」合并至清晰卡片层级。
 - **公告条紧凑化与折叠**：供应商详情页长公告默认单行折叠并支持「更多 / 收起」，风控/封号类公告自动切换警告语义样式。
 - **全主题图表适配**：用量曲线图与 PXPIPE 趋势图在全部 8 套主题下统一网格、坐标轴、Tooltip 底色与高对比度曲线色板。
+
+供应商总览 — 一屏管理全部上游连接（OAuth / 免费额度 / API Key / 自定义端点）：
+
+<img width="2560" alt="10Router 供应商总览（v1.9.1）" src="docs/images/dashboard-providers-light.png">
 
 ---
 
@@ -325,9 +332,7 @@ CI=1 npm test
 
 ## 👥 交流群与致谢
 
-欢迎加入交流群反馈使用体验与问题（链接与仪表盘侧边栏保持同步）：
-
-<img src="assets/feishu-qr.png" width="224" alt="交流群二维码">
+欢迎加入交流群反馈使用体验与问题（链接与仪表盘侧边栏保持同步，点击徽章即可一键加群）：
 
 [![加入飞书 10router 群](https://img.shields.io/badge/飞书群-10router-00D3A7?logo=feishu&logoColor=white)](https://applink.feishu.cn/client/chat/chatter/add_by_link?link_token=629nc6fd-1ce9-4822-8242-239f87f471c3&qr_code=true)
 [![加入飞书 CreditDaddy 群](https://img.shields.io/badge/飞书群-CreditDaddy-00D3A7?logo=feishu&logoColor=white)](https://applink.feishu.cn/client/chat/chatter/add_by_link?link_token=481hbb68-39fd-4568-9dfb-9173be3650e6&qr_code=true)
