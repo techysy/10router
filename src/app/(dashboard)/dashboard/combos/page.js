@@ -66,13 +66,8 @@ export default function CombosPage() {
   const [confirmState, setConfirmState] = useState(null);
   const { copied, copy } = useCopyToClipboard();
 
-  // Deferred fetch (same shape as ConnectionsCard): calling it synchronously in
-  // an effect body trips react-hooks/set-state-in-effect.
-  useEffect(() => {
-    const t = setTimeout(fetchData, 0);
-    return () => clearTimeout(t);
-  }, []);
-
+  // Declared before the mount effect that schedules it: react-hooks/immutability
+  // flags an access that precedes the declaration.
   const fetchData = async () => {
     try {
       const [combosRes, providersRes, settingsRes] = await Promise.all([
@@ -106,6 +101,13 @@ export default function CombosPage() {
       setLoading(false);
     }
   };
+
+  // Deferred fetch (same shape as ConnectionsCard): calling it synchronously in an
+  // effect body trips react-hooks/set-state-in-effect.
+  useEffect(() => {
+    const t = setTimeout(fetchData, 0);
+    return () => clearTimeout(t);
+  }, []);
 
   const handleCardDrop = useCallback(
     (targetId) => {
@@ -997,7 +999,10 @@ function ComboDiagnoseModal({ combo, isRouter, onClose }) {
           <div className="flex flex-col gap-2.5">
             <div className="flex flex-wrap items-center gap-2 text-[11px] text-text-muted">
               <span>{translate("Strategy")}: <code className="font-mono text-text-main">{result.comboStrategy ? translate(result.comboStrategy) : "—"}</code></span>
-              {result.routerModel && (
+              {/* routerModel survives a strategy switch away from "router" (the override is
+                  merged, not replaced) and is inert at runtime unless the strategy is router —
+                  only show it when it is actually in effect, same as the card's picker. */}
+              {result.comboStrategy === "router" && result.routerModel && (
                 <span>{translate("Router")}: <code className="font-mono text-text-main">{result.routerModel}</code></span>
               )}
               {result.requiredCapabilities?.length > 0 && (
@@ -1006,18 +1011,28 @@ function ComboDiagnoseModal({ combo, isRouter, onClose }) {
             </div>
 
             {result.routerDecision && (
-              <div className="rounded-md border border-primary/30 bg-primary/5 px-2.5 py-2">
-                <div className="font-medium text-primary">
-                  {translate("Router picked")}: <code className="font-mono">{result.routerDecision.picked}</code>
-                </div>
-                {result.routerDecision.meta && (
-                  <div className="mt-0.5 text-[11px] text-text-muted">
-                    {result.routerDecision.meta.confidence != null && `${translate("conf")} ${result.routerDecision.meta.confidence.toFixed(2)}`}
-                    {result.routerDecision.meta.runnerUp && ` · ${translate("next")} ${result.routerDecision.meta.runnerUp}`}
-                    {result.routerDecision.meta.runnerUpP != null && ` (${result.routerDecision.meta.runnerUpP.toFixed(2)})`}
+              result.routerDecision.picked ? (
+                <div className="rounded-md border border-primary/30 bg-primary/5 px-2.5 py-2">
+                  <div className="font-medium text-primary">
+                    {translate("Router picked")}: <code className="font-mono">{result.routerDecision.picked}</code>
                   </div>
-                )}
-              </div>
+                  {result.routerDecision.meta && (
+                    <div className="mt-0.5 text-[11px] text-text-muted">
+                      {result.routerDecision.meta.confidence != null && `${translate("conf")} ${result.routerDecision.meta.confidence.toFixed(2)}`}
+                      {result.routerDecision.meta.runnerUp && ` · ${translate("next")} ${result.routerDecision.meta.runnerUp}`}
+                      {result.routerDecision.meta.runnerUpP != null && ` (${result.routerDecision.meta.runnerUpP.toFixed(2)})`}
+                    </div>
+                  )}
+                </div>
+              ) : (
+                // Dry-run degraded (picked: null): say why instead of rendering a blank pick.
+                // "off" is the default COMBO_ROUTER_DECISION_MODE, where the model is never called.
+                <div className="rounded-md border border-amber-500/40 bg-amber-500/5 px-2.5 py-2 text-[11px] text-amber-700 dark:text-amber-300">
+                  {result.routerDecision.degradedReason === "off"
+                    ? translate("Decision mode is off (COMBO_ROUTER_DECISION_MODE); the router model was not called")
+                    : <>{translate("Router picked")}: — <code className="font-mono">{result.routerDecision.degradedReason || "decision_failed"}</code></>}
+                </div>
+              )
             )}
 
             <div>

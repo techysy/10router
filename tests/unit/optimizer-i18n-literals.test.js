@@ -306,6 +306,7 @@ const PUBLIC_LITERAL_ALLOWLIST = [
   "Create Combo",
   "Credits today",
   "Decision",
+  "Decision mode is off (COMBO_ROUTER_DECISION_MODE); the router model was not called",
   "Diagnose",
   "Diagnose Combo",
   "Diagnose candidate filtering & routing order",
