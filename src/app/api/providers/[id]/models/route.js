@@ -479,6 +479,16 @@ const PROVIDER_MODELS_CONFIG = {
       parseOpenAIStyleModels(data).filter((m) => m?.trustedrouter?.supports_chat !== false),
   },
   martllm: createOpenAIModelsConfig("https://api.martllm.com/v1/models"),
+  infron: {
+    url: "https://llm.onerouter.pro/v1/models",
+    method: "GET",
+    // No authHeader on the public catalog. It also lists non-chat and display-only models.
+    parseResponse: (data) => (Array.isArray(data?.data) ? data.data : [])
+      .filter((m) => m?.category_type === "LLM" && typeof m.id === "string" && m.id.trim()
+        && !m.deprecated && !m.is_display_only
+        && Array.isArray(m.supported_endpoint_types) && m.supported_endpoint_types.includes("openai"))
+      .map((m) => ({ id: m.id, name: m.display_name || m.id })),
+  },
   hyperbolic: createOpenAIModelsConfig("https://api.hyperbolic.xyz/v1/models"),
   ollama: createOpenAIModelsConfig("https://ollama.com/api/tags"),
   // ollama-local: url resolved dynamically below via providerSpecificData.baseUrl

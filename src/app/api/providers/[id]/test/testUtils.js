@@ -9,6 +9,7 @@ import { CODEX_CLI_VERSION } from "open-sse/config/appConstants.js";
 import { ANTIGRAVITY_IDE_USER_AGENT } from "open-sse/providers/shared.js";
 import { GROK_CLI_PAGER_USER_AGENT, GROK_CLI_VERSION } from "open-sse/config/grokCli.js";
 import { resolveOllamaLocalHost, PROVIDERS } from "open-sse/config/providers.js";
+import { infronKeyResult } from "@/app/api/providers/infron";
 import { getUsageForProvider } from "open-sse/services/usage.js";
 import { extractEarliestPackageExpiry, extractDisplayPackageExpiry } from "open-sse/services/usage/expiryExtractor.js";
 import { extractAccountQuotaSignals } from "@/lib/optimizer/accountQuotaSignals.js";
@@ -1773,6 +1774,13 @@ export async function testApiKeyConnection(connection, effectiveProxy = null, op
         // /v1/models is public, so check the credential against /v1/key (401 without a valid key).
         const res = await fetchWithConnectionProxy("https://api.trustedrouter.com/v1/key", { headers: { Authorization: `Bearer ${connection.apiKey}` } }, effectiveProxy);
         return { valid: res.ok, error: res.ok ? null : "Invalid API key" };
+      }
+      case "infron": {
+        const res = await fetchWithConnectionProxy(PROVIDERS.infron.validateUrl, {
+          headers: { Authorization: `Bearer ${connection.apiKey}` },
+          signal: AbortSignal.timeout(8000),
+        }, effectiveProxy);
+        return infronKeyResult(res);
       }
       case "martllm": {
         // /v1/models is public, so the keyed balance endpoint proves the credential (401 on a bad key).
