@@ -1775,7 +1775,7 @@ export default function ProfilePage() {
                   disabled={loading}
                 />
               </div>
-              <div className="flex flex-wrap items-center gap-3">
+              <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
                 <Button type="button" variant="secondary" size="sm" onClick={checkForUpdatesNow} loading={updateCheckStatus.loading}>
                   {translate("Check now")}
                 </Button>
@@ -1787,18 +1787,18 @@ export default function ProfilePage() {
                 {updateInfo && updateInfo.installChannel === "fpk" && updateInfo.hasUpdate && (
                   <Link
                     href="/dashboard/console-log?tab=panel"
-                    className="inline-flex items-center justify-center gap-2 font-semibold transition-all duration-150 ease-out cursor-pointer active:scale-[0.97] bg-surface-2 hover:bg-surface-3 text-text-main border border-border h-7 px-3 text-xs rounded-[8px]"
+                    className="inline-flex shrink-0 whitespace-nowrap items-center justify-center gap-2 font-semibold transition-all duration-150 ease-out cursor-pointer active:scale-[0.97] bg-surface-2 hover:bg-surface-3 text-text-main border border-border h-7 px-3 text-xs rounded-[8px]"
                   >
                     {translate("Go to Console to update")}
                   </Link>
                 )}
                 {updateCheckStatus.message && (
-                  <p className={`text-xs sm:text-sm ${updateCheckStatus.type === "error" ? "text-red-500" : updateCheckStatus.type === "info" ? "text-primary" : "text-green-500"}`}>
+                  <p className={`min-w-0 break-words text-xs sm:text-sm ${updateCheckStatus.type === "error" ? "text-red-500" : updateCheckStatus.type === "info" ? "text-primary" : "text-green-500"}`}>
                     {updateCheckStatus.message}
                   </p>
                 )}
                 {shellNotifyStatus.message && (
-                  <p className={`text-xs sm:text-sm ${shellNotifyStatus.type === "error" ? "text-red-500" : "text-green-500"}`}>
+                  <p className={`min-w-0 break-words text-xs sm:text-sm ${shellNotifyStatus.type === "error" ? "text-red-500" : "text-green-500"}`}>
                     {shellNotifyStatus.message}
                     {shellNotifyStatus.needsLogin && (
                       <a

@@ -246,11 +246,18 @@ describe("fnOS 管理面板内嵌与同源鉴权反代", () => {
     expect(sidebar).toContain('{ href: "/dashboard/model-tools", label: "Model Tools", icon: "science", isNew: true }');
     expect(sidebar).toContain("item.isNew && (");
 
-    // ConsoleLogClient 已支持 ?tab=panel，且管理面板 tab / 顶部提示统一改用语义配色
+    // 移动端抽屉与字符箭头清理：使用 h-full 保证可滚动，替换残留 ↑ 字符为 Material 图标
+    expect(sidebar).toContain("flex h-full w-72 max-w-[calc(100vw-2.5rem)]");
+    expect(sidebar).not.toContain('translate("↑ New version available:")');
+    expect(sidebar).toContain('translate("New version available:")');
+
+    // ConsoleLogClient 已支持 ?tab=panel，且管理面板 tab / 顶部提示统一改用语义配色并支持窄屏滚动/换行
     expect(consoleClient).toContain('new URLSearchParams(globalThis.location?.search || "").get("tab")');
     expect(consoleClient).toContain('if (tab === "panel") setActiveTab("panel");');
+    expect(consoleClient).toContain("max-w-full items-center gap-1 p-1 rounded-xl border border-border bg-surface overflow-x-auto");
     expect(consoleClient).toContain("ui-tone-warning");
     expect(consoleClient).not.toContain("bg-red-500");
+    expect(panelEmbed).toContain("flex-wrap items-center justify-between");
     expect(panelEmbed).toContain("ui-tone-warning");
     expect(panelEmbed).toContain("ui-bar-warning");
     expect(panelEmbed).not.toContain("bg-red-500");

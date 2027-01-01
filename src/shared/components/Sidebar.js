@@ -219,7 +219,7 @@ export default function Sidebar({ onClose }) {
 
   return (
     <>
-      <aside className="sidebar-panel flex w-72 flex-col bg-vibrancy backdrop-blur-xl transition-colors duration-300 min-h-full overflow-hidden">
+      <aside className="sidebar-panel flex h-full w-72 max-w-[calc(100vw-2.5rem)] flex-col bg-vibrancy backdrop-blur-xl transition-colors duration-300 overflow-hidden">
         {/* No fake macOS traffic lights here on purpose: the desktop build runs
             the dashboard inside a real window that already draws its own
             controls, so a second set of red/yellow/green dots inside the page
@@ -254,8 +254,11 @@ export default function Sidebar({ onClose }) {
           )}
           {updateInfo && (
             <div className="flex flex-col gap-1.5 rounded p-1 -m-1">
-              <span className="text-xs font-semibold text-green-600 dark:text-amber-500">
-                {translate("↑ New version available:")} v{updateInfo.latestVersion}
+              <span className="inline-flex flex-wrap items-center gap-1 text-xs font-semibold text-green-600 dark:text-amber-500">
+                <span className="material-symbols-outlined text-[14px] leading-none shrink-0" aria-hidden="true">
+                  arrow_upward
+                </span>
+                <span>{translate("New version available:")} v{updateInfo.latestVersion}</span>
               </span>
               {updateInfo.installChannel === "fpk" ? (
                 /* fpk: guide the user to the embedded Management Panel tab inside Console
@@ -263,7 +266,7 @@ export default function Sidebar({ onClose }) {
                 <Link
                   href="/dashboard/console-log?tab=panel"
                   onClick={onClose}
-                  className="px-2 py-1 rounded bg-green-600 hover:bg-green-700 dark:bg-amber-500 dark:hover:bg-amber-600 text-white text-[11px] font-semibold transition-colors text-center"
+                  className="px-2 py-1.5 rounded bg-green-600 hover:bg-green-700 dark:bg-amber-500 dark:hover:bg-amber-600 text-white text-[11px] font-semibold transition-colors text-center"
                 >
                   {translate("Go to Console to update")}
                 </Link>
@@ -274,7 +277,7 @@ export default function Sidebar({ onClose }) {
                   href={updateInfo.releaseUrl}
                   target="_blank"
                   rel="noreferrer"
-                  className="px-2 py-1 rounded bg-green-600 hover:bg-green-700 dark:bg-amber-500 dark:hover:bg-amber-600 text-white text-[11px] font-semibold transition-colors text-center"
+                  className="px-2 py-1.5 rounded bg-green-600 hover:bg-green-700 dark:bg-amber-500 dark:hover:bg-amber-600 text-white text-[11px] font-semibold transition-colors text-center"
                 >
                   {translate("Get the installer from Releases")}
                 </a>
@@ -349,7 +352,7 @@ export default function Sidebar({ onClose }) {
               >
                 perm_media
               </span>
-              <span className="text-sm font-medium flex-1 text-left">Media Providers</span>
+              <span className="text-sm font-medium flex-1 min-w-0 truncate text-left">Media Providers</span>
               {MEDIA_PROVIDER_KINDS.some((k) => VISIBLE_MEDIA_KINDS.includes(k.id) && k.isNew) && (
                 <span className={NAV_BADGE_NEW}>NEW</span>
               )}

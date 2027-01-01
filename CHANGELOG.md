@@ -4,6 +4,12 @@
 
 ## Unreleased（随下一版本发布）
 
+- **移动端窄屏适配修复与侧边栏字符箭头清理**：
+  - `Sidebar.js`：移动端抽屉 `<aside>` 由 `min-h-full` 改为 `h-full max-w-[calc(100vw-2.5rem)]`，修复小屏竖屏下高度撑出视口导致底部菜单（Experimental / Settings / Community / CreditDaddy）不可滚动裁切的问题；顶部更新提示按钮 `py-1` → `py-1.5` 提升触控热区；`Media Providers` 标题补齐 `min-w-0 truncate` 防窄屏挤压 `NEW` 角标；将残留字符箭头 `↑ New version available:` 替换为 `material-symbols-outlined` `arrow_upward` 图标，并在 `zh-CN.json` / `zh-TW.json` 及 `optimizer-i18n-literals.test.js` 白名单补齐 `"New version available:"`（保留旧键兼容）。
+  - `ConsoleLogClient.js` / `FnosPanelEmbed.js`：控制台 Tab 栏增加 `max-w-full overflow-x-auto` 与按钮 `shrink-0 whitespace-nowrap`（窄屏 `text-xs px-2.5`），修复英文界面带 `↑ Update` 角标时在 `375px` 宽屏溢出或折行问题；管理面板顶部状态条补齐 `flex-wrap` 与防折行样式。
+  - `UsageChart.js`：模式切换按钮窄屏 `py-1.5 sm:py-1` 提升触控热区，图例标签补齐 `max-w-full min-w-0` + `truncate` 防止超长自定义节点名撑出横向滚动条，两个 `ResponsiveContainer` 外层包 `div.w-full.min-w-0` 确保窄屏缩小时正常重算宽度。
+  - `profile/page.js` / `ChangelogModal.js` / `OptimizerClient.js` / `AnalysisModelPicker.js`：设置页「前往控制台更新」链接补 `shrink-0 whitespace-nowrap` 与提示文案 `min-w-0 break-words`；更新日志弹窗版本折叠头加 `flex-wrap` 并仅在 `sm+` 显示折叠预览；智能路由历史分析范围下拉框、分析模型触发器与弹层在移动端改为自适应宽度（避免 `18rem`/`280px` 贴边）。
+
 - **优化 fnOS 更新入口关联与侧边栏角标语义配色**：
   - 侧边栏 `Sidebar.js`：`updateInfo.installChannel === "fpk"` 时将顶部更新提示按钮从 GitHub Releases 外链（`Get the fpk from Releases`）改为站内 `<Link href="/dashboard/console-log?tab=panel">`（`Go to Console to update` / `前往控制台更新`），`desktop` 渠道保持不变。
   - 设置页 `src/app/(dashboard)/dashboard/profile/page.js`：`checkForUpdatesNow` 命中更新时显式记录 `hasUpdate: true`，并在 `updateInfo.installChannel === "fpk" && updateInfo.hasUpdate` 时于「立即检查」旁新增「前往控制台更新」站内按钮（直达 `/dashboard/console-log?tab=panel`），对称于 `desktop` 的「通过桌面壳更新」。

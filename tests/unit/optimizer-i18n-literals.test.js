@@ -161,6 +161,7 @@ const PUBLIC_LITERAL_ALLOWLIST = [
   "Sign in to continue",
   "fnOS Management Panel is only available on fpk installations.",
   "Go to Console to update",
+  "New version available:",
   "Update",
   "Enable {tier} & below",
   "Only {tier} & below",

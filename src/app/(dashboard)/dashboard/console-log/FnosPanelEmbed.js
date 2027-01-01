@@ -58,14 +58,14 @@ export default function FnosPanelEmbed({ onUpdateStatus }) {
 
   return (
     <div className="flex flex-col gap-2 w-full" style={{ height: `${iframeHeight}px`, minHeight: 460 }}>
-      <div className="flex items-center justify-between gap-2 px-1 text-xs text-text-muted shrink-0">
-        <span>
+      <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1.5 px-1 text-xs text-text-muted shrink-0">
+        <span className="whitespace-nowrap">
           {translate("Management Panel")} ({portLabel})
         </span>
         {authState !== "unauthorized" && (
-          <div className="flex items-center gap-3">
+          <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
             {hasNewVersion && (
-              <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-[4px] border text-[10px] font-semibold leading-none ui-tone-warning">
+              <span className="inline-flex shrink-0 whitespace-nowrap items-center gap-1 px-1.5 py-0.5 rounded-[4px] border text-[10px] font-semibold leading-none ui-tone-warning">
                 <span className="size-1.5 rounded-full ui-bar-warning" aria-hidden="true" />
                 {translate("New version")} v{panelInfo.latest}
               </span>
@@ -74,7 +74,7 @@ export default function FnosPanelEmbed({ onUpdateStatus }) {
               href={PANEL_PROXY_URL}
               target="_blank"
               rel="noopener noreferrer"
-              className="inline-flex items-center gap-1 underline hover:text-text-main transition-colors"
+              className="inline-flex shrink-0 whitespace-nowrap items-center gap-1 underline hover:text-text-main transition-colors"
             >
               <span>{translate("Open in new window")}</span>
               <svg

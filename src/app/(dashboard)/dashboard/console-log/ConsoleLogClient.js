@@ -105,12 +105,12 @@ export default function ConsoleLogClient() {
   return (
     <div className="space-y-3">
       {isFpk && (
-        <div className="inline-flex items-center gap-1 p-1 rounded-xl border border-border bg-surface">
+        <div className="inline-flex max-w-full items-center gap-1 p-1 rounded-xl border border-border bg-surface overflow-x-auto custom-scrollbar">
           <button
             type="button"
             onClick={() => setActiveTab("console")}
             className={cn(
-              "inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-sm font-medium transition-colors",
+              "inline-flex shrink-0 whitespace-nowrap items-center gap-1.5 px-2.5 sm:px-3 py-1.5 rounded-lg text-xs sm:text-sm font-medium transition-colors",
               !showPanelTab
                 ? "bg-[var(--nav-active-bg)] text-[var(--nav-active-fg)] shadow-[var(--shadow-nav-active)]"
                 : "text-text-muted hover:text-text-main hover:bg-[var(--nav-hover-bg)]"
@@ -123,7 +123,7 @@ export default function ConsoleLogClient() {
             type="button"
             onClick={() => setActiveTab("panel")}
             className={cn(
-              "inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-sm font-medium transition-colors",
+              "inline-flex shrink-0 whitespace-nowrap items-center gap-1.5 px-2.5 sm:px-3 py-1.5 rounded-lg text-xs sm:text-sm font-medium transition-colors",
               showPanelTab
                 ? "bg-[var(--nav-active-bg)] text-[var(--nav-active-fg)] shadow-[var(--shadow-nav-active)]"
                 : "text-text-muted hover:text-text-main hover:bg-[var(--nav-hover-bg)]"
@@ -132,7 +132,7 @@ export default function ConsoleLogClient() {
             <span className="material-symbols-outlined text-[16px]">admin_panel_settings</span>
             <span>{translate("Management Panel")}</span>
             {panelHasUpdate && (
-              <span className="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded-[4px] border text-[10px] font-semibold leading-none ui-tone-warning">
+              <span className="inline-flex shrink-0 whitespace-nowrap items-center gap-0.5 px-1.5 py-0.5 rounded-[4px] border text-[10px] font-semibold leading-none ui-tone-warning">
                 <span className="material-symbols-outlined text-[12px] leading-none" aria-hidden="true">
                   arrow_upward
                 </span>

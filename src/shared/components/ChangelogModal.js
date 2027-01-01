@@ -542,7 +542,7 @@ export default function ChangelogModal({ isOpen, onClose }) {
                       aria-expanded={isOpenSec}
                       className="flex w-full items-center justify-between gap-3 px-4 py-3 text-left transition-colors hover:bg-surface-2/50 cursor-pointer"
                     >
-                      <div className="flex min-w-0 flex-1 items-center gap-2">
+                      <div className="flex min-w-0 flex-1 flex-wrap items-center gap-x-2 gap-y-1">
                         <span className="shrink-0 text-[15px] font-bold tracking-tight text-text-main tabular-nums">
                           {sec.displayVersion}
                         </span>
@@ -557,7 +557,7 @@ export default function ChangelogModal({ isOpen, onClose }) {
                           </span>
                         )}
                         {!isOpenSec && previewText && (
-                          <span className="min-w-0 truncate text-xs text-text-muted">
+                          <span className="hidden sm:inline min-w-0 truncate text-xs text-text-muted">
                             {previewText}
                           </span>
                         )}

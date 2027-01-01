@@ -38,7 +38,7 @@ function budgetOf(value, key) {
 }
 
 // 触发器样式与“历史分析 → 分析范围”的 select 保持一致：固定宽度区间、同字号与内边距。
-const TRIGGER_CLASS = "flex h-9 w-auto min-w-[12rem] max-w-[18rem] items-center justify-between gap-2 rounded-lg border border-border bg-surface-2/60 px-3 text-sm text-text-main";
+const TRIGGER_CLASS = "flex h-9 w-full sm:w-auto sm:min-w-[12rem] sm:max-w-[18rem] items-center justify-between gap-2 rounded-lg border border-border bg-surface-2/60 px-3 text-sm text-text-main";
 
 export default function AnalysisModelPicker({ value = {}, models = [], combos = [], onChange, translate = (text) => text, translateTemplate = (text, values = {}) => Object.entries(values).reduce((acc, [key, val]) => acc.replaceAll(`{${key}}`, String(val)), translate(text)) }) {
   // 下拉开关。
@@ -280,7 +280,7 @@ export default function AnalysisModelPicker({ value = {}, models = [], combos = 
           </span>
           <span className="material-symbols-outlined shrink-0 text-[18px] text-text-muted">expand_more</span>
         </button>
-        <Popover open={open} onClose={() => setOpen(false)} className="min-w-[280px] max-w-[420px]">
+        <Popover open={open} onClose={() => setOpen(false)} className="min-w-[min(280px,calc(100vw-2rem))] max-w-[min(420px,calc(100vw-2rem))]">
           <div className="p-1">
             <div className="relative">
               <span className="material-symbols-outlined pointer-events-none absolute left-2 top-1/2 -translate-y-1/2 text-[16px] text-text-muted">search</span>

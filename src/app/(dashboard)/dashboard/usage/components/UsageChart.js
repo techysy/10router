@@ -174,7 +174,7 @@ export default function UsageChart({ period = "7d", providerNodeMap = {} }) {
             <button
               key={m.key}
               onClick={() => setViewMode(m.key)}
-              className={`whitespace-nowrap px-2.5 sm:px-3 py-1 rounded-md text-sm font-medium transition-colors ${viewMode === m.key ? "bg-primary text-white shadow-sm" : "text-text-muted hover:text-text hover:bg-surface-2"}`}
+              className={`whitespace-nowrap px-2.5 sm:px-3 py-1.5 sm:py-1 rounded-md text-sm font-medium transition-colors ${viewMode === m.key ? "bg-primary text-white shadow-sm" : "text-text-muted hover:text-text hover:bg-surface-2"}`}
             >
               {m.label}
             </button>
@@ -184,12 +184,12 @@ export default function UsageChart({ period = "7d", providerNodeMap = {} }) {
         {isMultiSeries && displayedSeries.length > 0 && (
           <div className="flex w-full min-w-0 flex-wrap items-center justify-start gap-x-3 gap-y-1.5 text-[11px] leading-none text-text-muted sm:w-auto sm:justify-end sm:gap-y-1 sm:pr-3">
             {displayedSeries.map((k, i) => (
-              <span key={k} className="flex items-center gap-1.5 whitespace-nowrap">
+              <span key={k} className="flex max-w-full min-w-0 items-center gap-1.5 whitespace-nowrap">
                 <span
                   className="inline-block size-1.5 shrink-0 rounded-full"
                   style={{ backgroundColor: seriesColor(k, i) }}
                 />
-                {formatSeriesLabel(k)}
+                <span className="truncate">{formatSeriesLabel(k)}</span>
               </span>
             ))}
           </div>
@@ -201,7 +201,8 @@ export default function UsageChart({ period = "7d", providerNodeMap = {} }) {
       ) : !hasData ? (
         <div className="h-48 flex items-center justify-center text-text-muted text-sm">No data for this period</div>
       ) : isMultiSeries ? (
-        <ResponsiveContainer width="100%" height={264}>
+        <div className="w-full min-w-0">
+          <ResponsiveContainer width="100%" height={264}>
           <AreaChart data={multiSeriesData} margin={{ top: 4, right: 8, left: 0, bottom: 0 }}>
             {/* Same soft vertical-fade fill as the Tokens/Cost curves, one
                 gradient per series color. */}
@@ -252,9 +253,11 @@ export default function UsageChart({ period = "7d", providerNodeMap = {} }) {
               />
             ))}
           </AreaChart>
-        </ResponsiveContainer>
+          </ResponsiveContainer>
+        </div>
       ) : (
-        <ResponsiveContainer width="100%" height={264}>
+        <div className="w-full min-w-0">
+          <ResponsiveContainer width="100%" height={264}>
           <AreaChart data={data} margin={{ top: 4, right: 8, left: 0, bottom: 0 }}>
             <defs>
               <linearGradient id="gradTokens" x1="0" y1="0" x2="0" y2="1">
@@ -310,7 +313,8 @@ export default function UsageChart({ period = "7d", providerNodeMap = {} }) {
               />
             )}
           </AreaChart>
-        </ResponsiveContainer>
+          </ResponsiveContainer>
+        </div>
       )}
     </Card>
   );

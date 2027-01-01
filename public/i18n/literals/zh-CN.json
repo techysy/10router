@@ -1766,6 +1766,7 @@
   "CodeBuddy CN OAuth import / export": "CodeBuddy CN OAuth 导入 / 导出",
   "Show Import / Export buttons on the CodeBuddy CN page (experimental)": "在 CodeBuddy CN 页面显示 Import / Export 按钮",
   "↑ New version available:": "检测到新版本：",
+  "New version available:": "检测到新版本：",
   "Get the fpk from Releases": "从 Releases 获取 fpk",
   "Get the installer from Releases": "从 Releases 获取安装包",
   "copied!": "已复制！",
