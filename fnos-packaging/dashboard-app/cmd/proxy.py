@@ -15,7 +15,6 @@ import http.client
 import os
 import re
 import socket
-import struct
 import threading
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
