@@ -347,7 +347,7 @@ CI=1 npm test
   <a href="https://github.com/Duseus" title="Duseus — 多个 PR 合入（AutoClaw / OrcaTerm / FreePi / Clixad / Croli / DuMate / settings 原子写入等）"><img src="https://github.com/Duseus.png?size=160" width="80" height="80" alt="Duseus" /></a>
   <a href="https://github.com/jy02534655" title="jy02534655 — 4 个 PR 合入（#245 智能路由修复 / #249 Trae 裁剪 / #250 / #252）"><img src="https://github.com/jy02534655.png?size=160" width="80" height="80" alt="jy02534655" /></a>
   <a href="https://github.com/binyangzhu000-sudo" title="binyangzhu000-sudo — 3 个 PR 合入（#165 / #195 Atlas Cloud / #246）"><img src="https://github.com/binyangzhu000-sudo.png?size=160" width="80" height="80" alt="binyangzhu000-sudo" /></a>
-  <a href="https://github.com/monkey2jack" title="monkey2jack — 4 个 PR 合入（安全加固 / Antigravity / cline / combo 规格字段）+ issue 反馈"><img src="https://github.com/monkey2jack.png?size=160" width="80" height="80" alt="monkey2jack" /></a>
+  <a href="https://github.com/aidumonkey" title="aidumonkey — 4 个 PR 合入（安全加固 / Antigravity / cline / combo 规格字段）+ issue 反馈"><img src="https://github.com/aidumonkey.png?size=160" width="80" height="80" alt="aidumonkey" /></a>
   <a href="https://github.com/ofri-peretz" title="ofri-peretz — PR #201 恒定时间 Token 比较 / PR #219 工具调用配对裁剪"><img src="https://github.com/ofri-peretz.png?size=160" width="80" height="80" alt="ofri-peretz" /></a>
   <a href="https://github.com/tianyao9hen" title="tianyao9hen — PR #263 商汤小浣熊积分去重与剩余积分徽章"><img src="https://github.com/tianyao9hen.png?size=160" width="80" height="80" alt="tianyao9hen" /></a>
   <a href="https://github.com/jperla" title="jperla — PR #244 TrustedRouter 供应商接入"><img src="https://github.com/jperla.png?size=160" width="80" height="80" alt="jperla" /></a>
