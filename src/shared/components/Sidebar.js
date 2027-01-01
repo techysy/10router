@@ -24,9 +24,9 @@ const navItems = [
   { href: "/dashboard/providers", label: "Providers", icon: "dns" },
   // { href: "/dashboard/basic-chat", label: "Basic Chat", icon: "chat" }, // Hidden
   { href: "/dashboard/combos", label: "Combo & Vision Adapter", icon: "layers" },
-  { href: "/dashboard/optimizer", label: "Smart Routing", icon: "auto_graph" },
+  { href: "/dashboard/optimizer", label: "Smart Routing", icon: "auto_graph", isNew: true },
   // 模型工具作为一级菜单，紧跟智能路由。
-  { href: "/dashboard/model-tools", label: "Model Tools", icon: "science" },
+  { href: "/dashboard/model-tools", label: "Model Tools", icon: "science", isNew: true },
   { href: "/dashboard/usage", label: "Usage", icon: "bar_chart" },
   { href: "/dashboard/quota", label: "Quota Tracker", icon: "data_usage" },
   // { href: "/dashboard/pxpipe", label: "PXPIPE", icon: "image" },
@@ -115,6 +115,12 @@ const NAV_ROW_IDLE =
 const NAV_ICON_ACTIVE = "material-symbols-outlined text-[18px] text-primary fill-1";
 const NAV_ICON_IDLE =
   "material-symbols-outlined text-[18px] group-hover:text-primary transition-colors";
+// Shared semantic nav badges: follow --color-{success,warning} mixed with
+// --color-text-main for AA contrast across light, warm-glass, dark, and Brutal.
+const NAV_BADGE_NEW =
+  "shrink-0 inline-flex items-center px-1.5 py-0.5 rounded-[4px] border text-[10px] font-semibold leading-none tracking-wide ui-tone-success";
+const NAV_BADGE_UPDATE =
+  "shrink-0 inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded-[4px] border text-[10px] font-semibold leading-none ui-tone-warning";
 
 export default function Sidebar({ onClose }) {
   const pathname = usePathname();
@@ -251,18 +257,26 @@ export default function Sidebar({ onClose }) {
               <span className="text-xs font-semibold text-green-600 dark:text-amber-500">
                 {translate("↑ New version available:")} v{updateInfo.latestVersion}
               </span>
-              {updateInfo.installChannel === "fpk" || updateInfo.installChannel === "desktop" ? (
-                /* fpk / desktop: npm install commands don't apply — the update ships as an
-                   fpk / desktop installer attached to the matching GitHub release. */
+              {updateInfo.installChannel === "fpk" ? (
+                /* fpk: guide the user to the embedded Management Panel tab inside Console
+                   instead of sending them to download the .fpk from Releases manually. */
+                <Link
+                  href="/dashboard/console-log?tab=panel"
+                  onClick={onClose}
+                  className="px-2 py-1 rounded bg-green-600 hover:bg-green-700 dark:bg-amber-500 dark:hover:bg-amber-600 text-white text-[11px] font-semibold transition-colors text-center"
+                >
+                  {translate("Go to Console to update")}
+                </Link>
+              ) : updateInfo.installChannel === "desktop" ? (
+                /* desktop: npm install commands don't apply — the update ships as a
+                   desktop installer attached to the matching GitHub release. */
                 <a
                   href={updateInfo.releaseUrl}
                   target="_blank"
                   rel="noreferrer"
                   className="px-2 py-1 rounded bg-green-600 hover:bg-green-700 dark:bg-amber-500 dark:hover:bg-amber-600 text-white text-[11px] font-semibold transition-colors text-center"
                 >
-                  {updateInfo.installChannel === "fpk"
-                    ? translate("Get the fpk from Releases")
-                    : translate("Get the installer from Releases")}
+                  {translate("Get the installer from Releases")}
                 </a>
               ) : (
                 <div className="flex items-center gap-2">
@@ -302,7 +316,10 @@ export default function Sidebar({ onClose }) {
               <span className={cn(isActive(item.href) ? NAV_ICON_ACTIVE : NAV_ICON_IDLE)}>
                 {item.icon}
               </span>
-              <span className="text-sm font-medium">{item.href === "/dashboard/optimizer" ? translate(item.label, "optimizer") : item.href === "/dashboard/model-tools" ? translate(item.label, "model-tools") : item.label}</span>
+              <span className="text-sm font-medium truncate">{item.href === "/dashboard/optimizer" ? translate(item.label, "optimizer") : item.href === "/dashboard/model-tools" ? translate(item.label, "model-tools") : item.label}</span>
+              {item.isNew && (
+                <span className={cn(NAV_BADGE_NEW, "ml-auto")}>NEW</span>
+              )}
             </Link>
           ))}
 
@@ -334,7 +351,7 @@ export default function Sidebar({ onClose }) {
               </span>
               <span className="text-sm font-medium flex-1 text-left">Media Providers</span>
               {MEDIA_PROVIDER_KINDS.some((k) => VISIBLE_MEDIA_KINDS.includes(k.id) && k.isNew) && (
-                <span className="text-[10px] font-semibold px-1.5 py-0.5 rounded-[3px] bg-green-500/15 text-green-400">NEW</span>
+                <span className={NAV_BADGE_NEW}>NEW</span>
               )}
               <span className="material-symbols-outlined text-[14px] transition-transform" style={{ transform: mediaOpen ? "rotate(180deg)" : "rotate(0deg)" }}>
                 expand_more
@@ -367,7 +384,7 @@ export default function Sidebar({ onClose }) {
                     </span>
                     <span className="text-sm">{kind.label}</span>
                     {kind.isNew && (
-                      <span className="ml-auto text-[10px] font-semibold px-1.5 py-0.5 rounded-[3px] bg-green-500/15 text-green-400">NEW</span>
+                      <span className={cn(NAV_BADGE_NEW, "ml-auto")}>NEW</span>
                     )}
                   </Link>
                 ))}
@@ -434,16 +451,20 @@ export default function Sidebar({ onClose }) {
                   <span className={cn(isActive(item.href) ? NAV_ICON_ACTIVE : NAV_ICON_IDLE)}>
                     {item.icon}
                   </span>
-                  <span className="text-sm font-medium">{itemLabel}</span>
+                  <span className="text-sm font-medium truncate">{itemLabel}</span>
                   {isFnosConsole && (
-                    <span className="ml-auto flex items-center gap-1.5">
-                      {showPanelUpdateDot && (
-                        <span className="size-2 rounded-full bg-red-500" aria-hidden="true" />
-                      )}
-                      <span className="text-[10px] font-semibold px-1.5 py-0.5 rounded-[3px] bg-green-500/15 text-green-400">
+                    showPanelUpdateDot ? (
+                      <span className={cn(NAV_BADGE_UPDATE, "ml-auto")}>
+                        <span className="material-symbols-outlined text-[12px] leading-none" aria-hidden="true">
+                          arrow_upward
+                        </span>
+                        {translate("Update")}
+                      </span>
+                    ) : (
+                      <span className={cn(NAV_BADGE_NEW, "ml-auto")}>
                         NEW
                       </span>
-                    </span>
+                    )
                   )}
                 </Link>
               ) : null;

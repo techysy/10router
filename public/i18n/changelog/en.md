@@ -10,6 +10,7 @@ User-facing highlights per release. See [CHANGELOG.md](https://github.com/techys
 
 ### 🎨 UI
 
+- **Unified sidebar badge palette & fnOS in-app update links**: On `fpk` installations, both the sidebar update banner and the Settings "Check now" area now link directly to `Console → Management Panel` ("Go to Console to update") instead of directing users to manually download `.fpk` files from Releases. Replaced the jarring side-by-side red dot and green `NEW` pill on the Console item with mutually exclusive semantic badges (`↑ Update` when an update is available, `NEW` otherwise). Added `NEW` badges to Smart Routing and Model Tools, and unified all sidebar and management-panel badges on theme-aware `ui-tone-success` / `ui-tone-warning` styles for better contrast across light, warm-glass, dark, and Brutal themes.
 - **Theme-wide chart contrast and readability polish**: Darkened pale light/warm/Brutal/light-glass `--chart-*` series hues (amber, emerald, cyan, lime, etc.), lifted Nord `--chart-4` and `--chart-other` while separating `--chart-8` from `--chart-1`, so all theme series achieve ≥ 3.0:1 contrast. Bound `CartesianGrid` to `var(--color-border)` with per-theme grid opacity (subtle dark ink tint on light glass), and unified axis tick, Tooltip surface/text (`--chart-tooltip-bg` on glass themes), and `activeDot` border styling across `UsageChart` and `PxpipeClient`.
 
 ## v1.9.1 (2026-12-31)

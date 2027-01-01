@@ -1,6 +1,7 @@
 "use client";
 
 import { useState, useEffect, useRef, useCallback } from "react";
+import Link from "next/link";
 import { Card, Button, Toggle, Input } from "@/shared/components";
 import SegmentedTabs from "@/shared/components/SegmentedTabs";
 import Modal, { ConfirmModal } from "@/shared/components/Modal";
@@ -615,7 +616,7 @@ export default function ProfilePage() {
         setUpdateCheckStatus({ loading: false, type: "error", message: translate("Could not reach the update server. Try again later.") });
       } else if (data.hasUpdate) {
         setUpdateCheckStatus({ loading: false, type: "info", message: translate("New version available: v${latest} (installed v${current})").replace("${latest}", data.latestVersion).replace("${current}", data.currentVersion) });
-        setUpdateInfo({ latestVersion: data.latestVersion, installChannel: data.installChannel || "" });
+        setUpdateInfo({ latestVersion: data.latestVersion, installChannel: data.installChannel || "", hasUpdate: true });
       } else {
         setUpdateCheckStatus({ loading: false, type: "ok", message: translate("You are on the latest version (v${current}).").replace("${current}", data.currentVersion) });
       }
@@ -1782,6 +1783,14 @@ export default function ProfilePage() {
                   <Button type="button" variant="secondary" size="sm" onClick={notifyShellUpdate} loading={shellNotifyStatus.loading}>
                     {translate("Update via desktop shell")}
                   </Button>
+                )}
+                {updateInfo && updateInfo.installChannel === "fpk" && updateInfo.hasUpdate && (
+                  <Link
+                    href="/dashboard/console-log?tab=panel"
+                    className="inline-flex items-center justify-center gap-2 font-semibold transition-all duration-150 ease-out cursor-pointer active:scale-[0.97] bg-surface-2 hover:bg-surface-3 text-text-main border border-border h-7 px-3 text-xs rounded-[8px]"
+                  >
+                    {translate("Go to Console to update")}
+                  </Link>
                 )}
                 {updateCheckStatus.message && (
                   <p className={`text-xs sm:text-sm ${updateCheckStatus.type === "error" ? "text-red-500" : updateCheckStatus.type === "info" ? "text-primary" : "text-green-500"}`}>

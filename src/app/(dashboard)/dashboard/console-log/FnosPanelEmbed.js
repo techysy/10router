@@ -65,8 +65,8 @@ export default function FnosPanelEmbed({ onUpdateStatus }) {
         {authState !== "unauthorized" && (
           <div className="flex items-center gap-3">
             {hasNewVersion && (
-              <span className="inline-flex items-center gap-1.5 font-semibold text-red-500">
-                <span className="size-1.5 rounded-full bg-red-500" aria-hidden="true" />
+              <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-[4px] border text-[10px] font-semibold leading-none ui-tone-warning">
+                <span className="size-1.5 rounded-full ui-bar-warning" aria-hidden="true" />
                 {translate("New version")} v{panelInfo.latest}
               </span>
             )}

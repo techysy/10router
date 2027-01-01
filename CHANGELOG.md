@@ -4,6 +4,12 @@
 
 ## Unreleased（随下一版本发布）
 
+- **优化 fnOS 更新入口关联与侧边栏角标语义配色**：
+  - 侧边栏 `Sidebar.js`：`updateInfo.installChannel === "fpk"` 时将顶部更新提示按钮从 GitHub Releases 外链（`Get the fpk from Releases`）改为站内 `<Link href="/dashboard/console-log?tab=panel">`（`Go to Console to update` / `前往控制台更新`），`desktop` 渠道保持不变。
+  - 设置页 `src/app/(dashboard)/dashboard/profile/page.js`：`checkForUpdatesNow` 命中更新时显式记录 `hasUpdate: true`，并在 `updateInfo.installChannel === "fpk" && updateInfo.hasUpdate` 时于「立即检查」旁新增「前往控制台更新」站内按钮（直达 `/dashboard/console-log?tab=panel`），对称于 `desktop` 的「通过桌面壳更新」。
+  - 角标互斥与对比度统一：将 `Sidebar.js` `Console` 菜单原有的红点（`bg-red-500`）与绿底 `NEW` 并排改为互斥单一语义角标（有更新时显示 `ui-tone-warning` 的 `↑ 更新`，无更新时显示 `ui-tone-success` 的 `NEW`）；为 `/dashboard/optimizer`（智能路由）与 `/dashboard/model-tools`（模型工具）补齐 `isNew: true` 与 `ml-auto` `NEW` 角标；同步将 `Media Providers`、`ConsoleLogClient.js`「管理面板」Tab 及 `FnosPanelEmbed.js` 新版本提示统一改用 `ui-tone-success` / `ui-tone-warning` / `ui-bar-warning`，兼容亮色、暖玻璃、暗色及 Brutal 主题。
+  - 补齐 `zh-CN.json` / `zh-TW.json` 词条与 `optimizer-i18n-literals.test.js` 白名单，扩充 `tests/unit/fnos-panel-embed.test.js` 源码契约断言。
+
 - **用量曲线图新增「供应商」维度与全主题图表配色优化**：
   - 后端 `src/lib/db/repos/usageRepo.js` 的 `getChartData(period)` 覆盖 `today` / `24h` / `7d` / `30d` / `60d` / `all` 全部时间窗，SQL 查询补 `provider` 列并抽取通用 `finalizeSeriesBuckets`（排除 `other` 占位以免挤占 Top 7 槽位），向后兼容输出 `byProvider`（Top 7 + `other`，空/缺失供应商归入 `unknown`）。
   - 前端 `UsageChart.js` 新增 `Provider` tab（窄屏 `grid-cols-2` / 桌面 `sm:grid-cols-4` 自适应排版），复用 `resolveProviderMeta` + `AI_PROVIDERS` + `providerNodeMap` 解析规范供应商显示名，复用 8 色主题色板与零填充平滑曲线；补齐 `public/i18n/literals/zh-TW.json` 的 `"Other": "其他"` 并登记 `optimizer-i18n-literals.test.js` 白名单。

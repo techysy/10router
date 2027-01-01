@@ -196,9 +196,64 @@ describe("fnOS 管理面板内嵌与同源鉴权反代", () => {
       "Sign in required for Management Panel",
       "The fnOS management panel can restart and upgrade the server, so it always requires a signed-in session even when dashboard login is turned off.",
       "Sign in to continue",
+      "Go to Console to update",
+      "Update",
     ]) {
       expect(zhCN[key]).toBeTruthy();
       expect(zhTW[key]).toBeTruthy();
     }
+  });
+
+  it("fnOS 更新入口指向站内控制台且侧边栏角标互斥统一使用语义配色", () => {
+    const sidebar = fs.readFileSync(path.join(ROOT, "src/shared/components/Sidebar.js"), "utf8");
+    const profilePage = fs.readFileSync(
+      path.join(ROOT, "src/app/(dashboard)/dashboard/profile/page.js"),
+      "utf8",
+    );
+    const consoleClient = fs.readFileSync(
+      path.join(ROOT, "src/app/(dashboard)/dashboard/console-log/ConsoleLogClient.js"),
+      "utf8",
+    );
+    const panelEmbed = fs.readFileSync(
+      path.join(ROOT, "src/app/(dashboard)/dashboard/console-log/FnosPanelEmbed.js"),
+      "utf8",
+    );
+
+    // 侧边栏：fpk 渠道更新入口改为站内 Link，desktop 保留 Releases 外链
+    expect(sidebar).toContain('updateInfo.installChannel === "fpk"');
+    expect(sidebar).toContain('href="/dashboard/console-log?tab=panel"');
+    expect(sidebar).toContain('translate("Go to Console to update")');
+    expect(sidebar).not.toContain('translate("Get the fpk from Releases")');
+    expect(sidebar).toContain('updateInfo.installChannel === "desktop"');
+    expect(sidebar).toContain('translate("Get the installer from Releases")');
+
+    // 设置页：检查到更新时记录 hasUpdate: true，并在 fpk + hasUpdate 时提供站内跳转
+    expect(profilePage).toContain('import Link from "next/link";');
+    expect(profilePage).toContain('hasUpdate: true');
+    expect(profilePage).toContain('updateInfo && updateInfo.installChannel === "fpk" && updateInfo.hasUpdate');
+    expect(profilePage).toContain('href="/dashboard/console-log?tab=panel"');
+    expect(profilePage).toContain('translate("Go to Console to update")');
+
+    // 侧边栏角标：Console 有更新时与 NEW 互斥，统一语义色，不再硬编码红绿并排圆点或低对比度 green-400
+    expect(sidebar).toContain("showPanelUpdateDot ? (");
+    expect(sidebar).toContain("ui-tone-warning");
+    expect(sidebar).toContain("ui-tone-success");
+    expect(sidebar).not.toContain("size-2 rounded-full bg-red-500");
+    expect(sidebar).not.toContain("bg-green-500/15 text-green-400");
+
+    // 智能路由与模型工具补齐 NEW 角标
+    expect(sidebar).toContain('{ href: "/dashboard/optimizer", label: "Smart Routing", icon: "auto_graph", isNew: true }');
+    expect(sidebar).toContain('{ href: "/dashboard/model-tools", label: "Model Tools", icon: "science", isNew: true }');
+    expect(sidebar).toContain("item.isNew && (");
+
+    // ConsoleLogClient 已支持 ?tab=panel，且管理面板 tab / 顶部提示统一改用语义配色
+    expect(consoleClient).toContain('new URLSearchParams(globalThis.location?.search || "").get("tab")');
+    expect(consoleClient).toContain('if (tab === "panel") setActiveTab("panel");');
+    expect(consoleClient).toContain("ui-tone-warning");
+    expect(consoleClient).not.toContain("bg-red-500");
+    expect(panelEmbed).toContain("ui-tone-warning");
+    expect(panelEmbed).toContain("ui-bar-warning");
+    expect(panelEmbed).not.toContain("bg-red-500");
+    expect(panelEmbed).not.toContain("text-red-500");
   });
 });

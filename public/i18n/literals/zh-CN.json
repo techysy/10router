@@ -2050,6 +2050,7 @@
   "New version available: v${latest} (installed v${current})": "有新版本：v${latest}（当前 v${current}）",
   "You are on the latest version (v${current}).": "已是最新版本（v${current}）。",
   "Update via desktop shell": "通过桌面壳更新",
+  "Go to Console to update": "前往控制台更新",
   "Desktop shell notified — confirm the download in its update window (system tray).": "已通知桌面壳——请在弹出的更新窗口中确认下载。",
   "Could not notify the desktop shell. Use the Releases page instead.": "无法通知桌面壳，请改用 Releases 页面下载。",
   "Please sign in to update via the desktop shell.": "请先登录，再通过桌面壳更新。",

@@ -132,7 +132,12 @@ export default function ConsoleLogClient() {
             <span className="material-symbols-outlined text-[16px]">admin_panel_settings</span>
             <span>{translate("Management Panel")}</span>
             {panelHasUpdate && (
-              <span className="size-1.5 rounded-full bg-red-500" aria-hidden="true" />
+              <span className="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded-[4px] border text-[10px] font-semibold leading-none ui-tone-warning">
+                <span className="material-symbols-outlined text-[12px] leading-none" aria-hidden="true">
+                  arrow_upward
+                </span>
+                {translate("Update")}
+              </span>
             )}
           </button>
         </div>

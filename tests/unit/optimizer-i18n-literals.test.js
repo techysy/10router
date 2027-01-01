@@ -160,6 +160,8 @@ const PUBLIC_LITERAL_ALLOWLIST = [
   "The fnOS management panel can restart and upgrade the server, so it always requires a signed-in session even when dashboard login is turned off.",
   "Sign in to continue",
   "fnOS Management Panel is only available on fpk installations.",
+  "Go to Console to update",
+  "Update",
   "Enable {tier} & below",
   "Only {tier} & below",
   "Disable {tier} & above",
