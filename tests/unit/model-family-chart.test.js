@@ -457,7 +457,7 @@ describe("shared modelFamily utility and usage page wiring", () => {
     expect(statsSrc).toContain("translate(kindMeta.label)");
 
     // Slot 5 must NOT share indigo/violet hues with slot 1 (fixes MiniMax vs Gemini collision).
-    expect(cssSrc).toContain("--chart-5: #06b6d4;");
+    expect(cssSrc).toContain("--chart-5: #0891b2;");
     expect(cssSrc).toContain("--chart-5: #22d3ee;");
   });
 });

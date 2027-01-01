@@ -775,24 +775,45 @@ export async function getUsageStats(period = "all") {
 // source of truth (`src/shared/utils/modelFamily.js`).
 export { modelFamilyName };
 
-// Keep the top families by period total, fold the rest into "other" — the
-// gateway sees dozens of model ids and the chart must stay readable.
-function finalizeModelBuckets(buckets, maxFamilies = 7) {
+function normalizeChartProviderKey(provider) {
+  if (typeof provider !== "string") return "unknown";
+  const trimmed = provider.trim();
+  if (!trimmed) return "unknown";
+  const lower = trimmed.toLowerCase();
+  if (lower === "unknown" || lower === "null" || lower === "undefined") return "unknown";
+  return trimmed;
+}
+
+// Keep the top series keys by period total, fold the rest into "other" — the
+// gateway sees dozens of model ids and providers and the chart must stay readable.
+// "other" is excluded from the top-N selection so an existing tail bucket never
+// steals one of the 7 named slots.
+function finalizeSeriesBuckets(buckets, field = "byModel", maxKeys = 7) {
   const totals = {};
   for (const b of buckets) {
-    for (const [f, t] of Object.entries(b.byModel || {})) totals[f] = (totals[f] || 0) + t;
+    for (const [k, t] of Object.entries(b[field] || {})) totals[k] = (totals[k] || 0) + t;
   }
   const top = new Set(
-    Object.entries(totals).sort((a, b) => b[1] - a[1]).slice(0, maxFamilies).map(([f]) => f)
+    Object.entries(totals)
+      .filter(([k]) => k !== "other")
+      .sort((a, b) => b[1] - a[1])
+      .slice(0, maxKeys)
+      .map(([k]) => k)
   );
   for (const b of buckets) {
     const merged = {};
-    for (const [f, t] of Object.entries(b.byModel || {})) {
-      const key = top.has(f) ? f : "other";
+    for (const [k, t] of Object.entries(b[field] || {})) {
+      const key = top.has(k) ? k : "other";
       merged[key] = (merged[key] || 0) + t;
     }
-    b.byModel = merged;
+    b[field] = merged;
   }
+  return buckets;
+}
+
+function finalizeChartBuckets(buckets, maxSeries = 7) {
+  finalizeSeriesBuckets(buckets, "byModel", maxSeries);
+  finalizeSeriesBuckets(buckets, "byProvider", maxSeries);
   return buckets;
 }
 
@@ -808,10 +829,16 @@ export async function getChartData(period = "7d") {
     const startTime = startOfDay.getTime();
     const endTime = startTime + bucketCount * bucketMs;
     const labelFn = (ts) => new Date(ts).toLocaleTimeString("en-US", { hour: "2-digit", minute: "2-digit", hour12: false });
-    const buckets = Array.from({ length: bucketCount }, (_, i) => ({ label: labelFn(startTime + i * bucketMs), tokens: 0, cost: 0, byModel: {} }));
+    const buckets = Array.from({ length: bucketCount }, (_, i) => ({
+      label: labelFn(startTime + i * bucketMs),
+      tokens: 0,
+      cost: 0,
+      byModel: {},
+      byProvider: {},
+    }));
 
     const rows = db.all(
-      `SELECT timestamp, model, promptTokens, completionTokens, cost FROM usageHistory WHERE timestamp >= ?`,
+      `SELECT timestamp, provider, model, promptTokens, completionTokens, cost FROM usageHistory WHERE timestamp >= ?`,
       [new Date(startTime).toISOString()]
     );
     for (const r of rows) {
@@ -824,9 +851,11 @@ export async function getChartData(period = "7d") {
         buckets[idx].cost += r.cost || 0;
         const fam = modelFamilyName(r.model);
         buckets[idx].byModel[fam] = (buckets[idx].byModel[fam] || 0) + tokens;
+        const prov = normalizeChartProviderKey(r.provider);
+        buckets[idx].byProvider[prov] = (buckets[idx].byProvider[prov] || 0) + tokens;
       }
     }
-    return finalizeModelBuckets(buckets);
+    return finalizeChartBuckets(buckets);
   }
 
   if (period === "24h") {
@@ -834,10 +863,16 @@ export async function getChartData(period = "7d") {
     const bucketMs = 3600000;
     const labelFn = (ts) => new Date(ts).toLocaleTimeString("en-US", { hour: "2-digit", minute: "2-digit", hour12: false });
     const startTime = now - bucketCount * bucketMs;
-    const buckets = Array.from({ length: bucketCount }, (_, i) => ({ label: labelFn(startTime + i * bucketMs), tokens: 0, cost: 0, byModel: {} }));
+    const buckets = Array.from({ length: bucketCount }, (_, i) => ({
+      label: labelFn(startTime + i * bucketMs),
+      tokens: 0,
+      cost: 0,
+      byModel: {},
+      byProvider: {},
+    }));
 
     const rows = db.all(
-      `SELECT timestamp, model, promptTokens, completionTokens, cost FROM usageHistory WHERE timestamp >= ?`,
+      `SELECT timestamp, provider, model, promptTokens, completionTokens, cost FROM usageHistory WHERE timestamp >= ?`,
       [new Date(startTime).toISOString()]
     );
     for (const r of rows) {
@@ -849,8 +884,10 @@ export async function getChartData(period = "7d") {
       buckets[idx].cost += r.cost || 0;
       const fam = modelFamilyName(r.model);
       buckets[idx].byModel[fam] = (buckets[idx].byModel[fam] || 0) + tokens;
+      const prov = normalizeChartProviderKey(r.provider);
+      buckets[idx].byProvider[prov] = (buckets[idx].byProvider[prov] || 0) + tokens;
     }
-    return finalizeModelBuckets(buckets);
+    return finalizeChartBuckets(buckets);
   }
 
   const bucketCount = period === "7d" ? 7 : period === "30d" ? 30 : 60;
@@ -883,13 +920,14 @@ export async function getChartData(period = "7d") {
         tokens: dayData ? (dayData.promptTokens || 0) + (dayData.completionTokens || 0) : 0,
         cost: dayData ? (dayData.cost || 0) : 0,
         byModel: {},
+        byProvider: {},
       };
     });
 
-    // Same model-distribution fill as the windowed branches, but unbounded —
+    // Same model & provider distribution fill as the windowed branches, but unbounded —
     // the chart covers the whole table.
     try {
-      const mrows = db.all(`SELECT timestamp, model, promptTokens, completionTokens FROM usageHistory`);
+      const mrows = db.all(`SELECT timestamp, provider, model, promptTokens, completionTokens FROM usageHistory`);
       const byKey = {};
       for (const b of buckets) byKey[b.dateKey] = b;
       for (const r of mrows) {
@@ -898,10 +936,12 @@ export async function getChartData(period = "7d") {
         const tokens = (r.promptTokens || 0) + (r.completionTokens || 0);
         const fam = modelFamilyName(r.model);
         b.byModel[fam] = (b.byModel[fam] || 0) + tokens;
+        const prov = normalizeChartProviderKey(r.provider);
+        b.byProvider[prov] = (b.byProvider[prov] || 0) + tokens;
       }
     } catch {}
 
-    return finalizeModelBuckets(buckets.map(({ dateKey, ...rest }) => rest));
+    return finalizeChartBuckets(buckets.map(({ dateKey, ...rest }) => rest));
   }
 
   // Build map of dateKey → day data
@@ -920,17 +960,18 @@ export async function getChartData(period = "7d") {
       tokens: dayData ? (dayData.promptTokens || 0) + (dayData.completionTokens || 0) : 0,
       cost: dayData ? (dayData.cost || 0) : 0,
       byModel: {},
+      byProvider: {},
     };
   });
 
-  // Model distribution needs row-level data — usageDaily aggregates only
-  // carry day totals. One range scan grouped by the same local-day buckets.
+  // Model & provider distributions share one range scan grouped by the same
+  // local-day buckets (usageDaily aggregates only carry day totals for models).
   try {
     const rangeStart = new Date(today);
     rangeStart.setHours(0, 0, 0, 0);
     rangeStart.setDate(rangeStart.getDate() - (bucketCount - 1));
     const mrows = db.all(
-      `SELECT timestamp, model, promptTokens, completionTokens FROM usageHistory WHERE timestamp >= ?`,
+      `SELECT timestamp, provider, model, promptTokens, completionTokens FROM usageHistory WHERE timestamp >= ?`,
       [rangeStart.toISOString()]
     );
     const byKey = {};
@@ -941,10 +982,12 @@ export async function getChartData(period = "7d") {
       const tokens = (r.promptTokens || 0) + (r.completionTokens || 0);
       const fam = modelFamilyName(r.model);
       b.byModel[fam] = (b.byModel[fam] || 0) + tokens;
+      const prov = normalizeChartProviderKey(r.provider);
+      b.byProvider[prov] = (b.byProvider[prov] || 0) + tokens;
     }
   } catch {}
 
-  return finalizeModelBuckets(buckets.map(({ dateKey, ...rest }) => rest));
+  return finalizeChartBuckets(buckets.map(({ dateKey, ...rest }) => rest));
 }
 
 function latencyScoreFromMs(avgMs) {

@@ -2,6 +2,13 @@
 
 > 面向用户的精简更新见 [`public/i18n/changelog/`](https://github.com/techysy/10router/tree/main/public/i18n/changelog)（`en.md` / `zh-CN.md` / `zh-TW.md`，仪表盘「Change Log」按界面语言加载对应文件）。本文件为完整开发日志，按版本从上往下排列。
 
+## Unreleased（随下一版本发布）
+
+- **用量曲线图新增「供应商」维度与全主题图表配色优化**：
+  - 后端 `src/lib/db/repos/usageRepo.js` 的 `getChartData(period)` 覆盖 `today` / `24h` / `7d` / `30d` / `60d` / `all` 全部时间窗，SQL 查询补 `provider` 列并抽取通用 `finalizeSeriesBuckets`（排除 `other` 占位以免挤占 Top 7 槽位），向后兼容输出 `byProvider`（Top 7 + `other`，空/缺失供应商归入 `unknown`）。
+  - 前端 `UsageChart.js` 新增 `Provider` tab（窄屏 `grid-cols-2` / 桌面 `sm:grid-cols-4` 自适应排版），复用 `resolveProviderMeta` + `AI_PROVIDERS` + `providerNodeMap` 解析规范供应商显示名，复用 8 色主题色板与零填充平滑曲线；补齐 `public/i18n/literals/zh-TW.json` 的 `"Other": "其他"` 并登记 `optimizer-i18n-literals.test.js` 白名单。
+  - 全主题图表对比度与网格/Tooltip 优化（`src/app/globals.css`、`UsageChart.js`、`PxpipeClient.js`）：提深 `:root` 浅色/暖色/Brutal/浅玻璃下偏浅的 `--chart-2..8`（含 `--chart-cost` / `--chart-saved`）使全部 6 套实色主题 `--chart-*` 相对卡片底对比度均 ≥ 3.0:1；提亮 Nord `--chart-4` / `--chart-other` 并拉开 `--chart-8` 与 `--chart-1` 色相距离；`CartesianGrid` 显式绑定 `stroke="var(--color-border)"` 并按主题配置 `--chart-grid-opacity`（浅玻璃覆盖白边为细暗网格），补齐坐标轴 `var(--color-text-muted)`、Tooltip 背景/文字变量（含毛玻璃高不透明 `--chart-tooltip-bg`）及 `activeDot` 表面描边。新增单测 `tests/unit/usage-chart-providers.test.js` 并同步 `tests/unit/model-family-chart.test.js`。
+
 ## v1.9.1（2026-12-31）
 
 - **修复头部公告按钮未读红点不亮与离线缓存回退失效**：`AnnouncementsModal.js` 写入 `localStorage["10r.announcements.cache"]` 的是 `normalizeFeed()` 返回的数组，而 `computeUnread()` 与离线回退分支再次将其传回仅读取 `raw?.items` 的 `normalizeFeed()`，导致 `useUnreadAnnouncements()` 恒返回 `0`（历史缓存同样受影响）。改为同时兼容数组与 `{ items: [...] }` 两种输入形态，兼容存量浏览器缓存并恢复未读红点与离线回退。

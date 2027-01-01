@@ -194,11 +194,42 @@ export default function PxpipeClient() {
                   <stop offset="95%" stopColor="var(--chart-saved)" stopOpacity={0} />
                 </linearGradient>
               </defs>
-              <CartesianGrid strokeDasharray="3 3" strokeOpacity={0.2} />
-              <XAxis dataKey="date" tick={{ fontSize: 11 }} tickFormatter={(d) => d.slice(5)} />
-              <YAxis tick={{ fontSize: 11 }} tickFormatter={fmtTokens} width={48} />
-              <Tooltip formatter={(v) => [fmtTokens(v), "Tokens saved"]} labelFormatter={(d) => d} />
-              <Area type="monotone" dataKey="tokensSavedEst" stroke="var(--chart-saved)" fill="url(#gradPxpipe)" strokeWidth={2} />
+              <CartesianGrid strokeDasharray="3 3" stroke="var(--color-border)" />
+              <XAxis
+                dataKey="date"
+                tick={{ fontSize: 11, fill: "var(--color-text-muted)" }}
+                tickLine={false}
+                axisLine={false}
+                tickFormatter={(d) => d.slice(5)}
+              />
+              <YAxis
+                tick={{ fontSize: 11, fill: "var(--color-text-muted)" }}
+                tickLine={false}
+                axisLine={false}
+                tickFormatter={fmtTokens}
+                width={48}
+              />
+              <Tooltip
+                contentStyle={{
+                  backgroundColor: "var(--chart-tooltip-bg, var(--color-surface))",
+                  border: "1px solid var(--color-border)",
+                  borderRadius: "8px",
+                  fontSize: "12px",
+                  color: "var(--color-text-main)",
+                  boxShadow: "var(--shadow-soft)",
+                }}
+                labelStyle={{ color: "var(--color-text-main)", fontWeight: 600, marginBottom: 4 }}
+                formatter={(v) => [fmtTokens(v), "Tokens saved"]}
+                labelFormatter={(d) => d}
+              />
+              <Area
+                type="monotone"
+                dataKey="tokensSavedEst"
+                stroke="var(--chart-saved)"
+                fill="url(#gradPxpipe)"
+                strokeWidth={2}
+                activeDot={{ r: 4, stroke: "var(--color-surface)", strokeWidth: 2 }}
+              />
             </AreaChart>
           </ResponsiveContainer>
         ) : (

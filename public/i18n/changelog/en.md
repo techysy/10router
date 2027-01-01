@@ -2,6 +2,16 @@
 
 User-facing highlights per release. See [CHANGELOG.md](https://github.com/techysy/10router/blob/main/CHANGELOG.md) for the full developer log.
 
+## Unreleased (ships with next release)
+
+### ✨ New
+
+- **Provider breakdown view in the Usage chart**: Added a `Provider` tab alongside `Tokens`, `Cost`, and `Model Type` (responsive 2×2 grid on narrow screens, 4 columns on desktop), displaying the top 7 providers plus `Other` across all time windows (`today`, `24h`, `7d`, `30d`, `60d`, `all`) using canonical provider display names and custom node labels.
+
+### 🎨 UI
+
+- **Theme-wide chart contrast and readability polish**: Darkened pale light/warm/Brutal/light-glass `--chart-*` series hues (amber, emerald, cyan, lime, etc.), lifted Nord `--chart-4` and `--chart-other` while separating `--chart-8` from `--chart-1`, so all theme series achieve ≥ 3.0:1 contrast. Bound `CartesianGrid` to `var(--color-border)` with per-theme grid opacity (subtle dark ink tint on light glass), and unified axis tick, Tooltip surface/text (`--chart-tooltip-bg` on glass themes), and `activeDot` border styling across `UsageChart` and `PxpipeClient`.
+
 ## v1.9.1 (2026-12-31)
 
 ### ⚠️ Changed

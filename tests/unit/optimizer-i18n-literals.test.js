@@ -182,6 +182,7 @@ const PUBLIC_LITERAL_ALLOWLIST = [
   "Source",
   "Unknown",
   "Unknown Provider",
+  "Other",
   "Unknown action",
   "Usage by Provider",
   "Video",

@@ -60,20 +60,22 @@
 
   /* Chart series palette — recharts reads these via var() in stroke/fill, so
      every theme restyles the charts from CSS alone (no component changes).
-     Slots 1–7 stay well separated on the hue wheel so top families (e.g.
-     MiniMax vs Gemini) never collide on indigo/violet shades. */
+     Slots 1–8 keep >= 3.4:1 contrast on light/warm/brutal/glass surfaces and
+     stay well separated on the hue wheel so top series never collide. */
   --chart-1: #6366f1;
-  --chart-2: #f59e0b;
-  --chart-3: #10b981;
-  --chart-4: #ef4444;
-  --chart-5: #06b6d4;
-  --chart-6: #84cc16;
-  --chart-7: #ec4899;
-  --chart-8: #8b5cf6;
+  --chart-2: #c76b04;
+  --chart-3: #059669;
+  --chart-4: #dc2626;
+  --chart-5: #0891b2;
+  --chart-6: #5c940d;
+  --chart-7: #db2777;
+  --chart-8: #7c3aed;
   --chart-other: #64748b;
   --chart-tokens: #6366f1;
-  --chart-cost: #f59e0b;
-  --chart-saved: #10b981;
+  --chart-cost: #c76b04;
+  --chart-saved: #059669;
+  --chart-grid-opacity: 0.7;
+  --chart-tooltip-bg: var(--color-surface);
 
   /* Radius */
   --radius-brand: 10px;
@@ -185,6 +187,7 @@
   --chart-tokens: #818cf8;
   --chart-cost: #fbbf24;
   --chart-saved: #34d399;
+  --chart-grid-opacity: 0.85;
 
   --shadow-soft: 0 1px 2px 0 rgba(0,0,0,0.3);
   --shadow-warm: 0 2px 12px -2px rgba(229, 106, 74, 0.25);
@@ -256,8 +259,10 @@
   --color-warning: #d98200;
   --color-info: #2e5bff;
 
-  /* Chart series — 明快原色沿用浅色默认，other 从冷灰换纸面暖灰 */
+  /* Chart series — 明快原色沿用浅色高对比默认，other 从冷灰换纸面暖灰，
+     硬黑边框做网格时降低透明度避免抢戏 */
   --chart-other: #8a8271;
+  --chart-grid-opacity: 0.14;
 
   /* Radius — 更方，接近贴纸/卡片切割感 */
   --radius-brand: 6px;
@@ -592,6 +597,7 @@
   --chart-tokens: #83a598;
   --chart-cost: #fabd2f;
   --chart-saved: #b8bb26;
+  --chart-grid-opacity: 0.65;
 
   color-scheme: dark;
 }
@@ -636,19 +642,20 @@
   --color-warning: #ebcb8b;
   --color-info: #81a1c1;
 
-  /* Chart series — nord 色族（nord7/8/14/11/15/10/12/14 系） */
+  /* Chart series — nord 色族（nord7/8/14/11+/15/10/12/4），slot 4 与 other 提亮以达 >=3.2:1，slot 8 改雪白蓝拉开与 slot 1 色相 */
   --chart-1: #88c0d0;
   --chart-2: #ebcb8b;
   --chart-3: #a3be8c;
-  --chart-4: #bf616a;
+  --chart-4: #d17a82;
   --chart-5: #b48ead;
   --chart-6: #81a1c1;
   --chart-7: #d08770;
-  --chart-8: #8fbcbb;
-  --chart-other: #616e88;
+  --chart-8: #d8dee9;
+  --chart-other: #8895ad;
   --chart-tokens: #88c0d0;
   --chart-cost: #ebcb8b;
   --chart-saved: #a3be8c;
+  --chart-grid-opacity: 0.7;
 
   color-scheme: dark;
 }
@@ -705,6 +712,7 @@
   --chart-tokens: #bd93f9;
   --chart-cost: #f1fa8c;
   --chart-saved: #50fa7b;
+  --chart-grid-opacity: 0.75;
 
   color-scheme: dark;
 }
@@ -745,6 +753,7 @@
   --color-text-subtle: rgba(60, 60, 67, 0.4);
 
   --glass-blur: 10px;
+  --chart-tooltip-bg: rgba(255, 255, 255, 0.92);
   color-scheme: light;
 }
 
@@ -768,6 +777,8 @@
   --color-text-subtle: rgba(235, 235, 245, 0.4);
 
   --glass-blur: 10px;
+  --chart-tooltip-bg: rgba(26, 28, 38, 0.92);
+  --chart-grid-opacity: 0.75;
   color-scheme: dark;
 }
 
@@ -1729,6 +1740,17 @@ html.capsule-off .canvas-base {
 .ui-text-primary {
   color: color-mix(in oklab, var(--color-primary) 90%, var(--color-text-main));
 }
+/* Chart grid theme tuning: solid themes bind stroke="var(--color-border)"
+   with per-theme opacity; light glass uses a white border token, so swap its
+   grid line to a subtle dark ink tint so guides remain visible. */
+.recharts-cartesian-grid line {
+  stroke-opacity: var(--chart-grid-opacity, 0.7);
+}
+.theme-glass-light .recharts-cartesian-grid line {
+  stroke: rgba(28, 28, 30, 0.12);
+  stroke-opacity: 1;
+}
+
 .ui-log-prefilter { color: color-mix(in oklab, var(--chart-5) 78%, var(--color-text-main)); }
 .ui-log-combo { color: color-mix(in oklab, var(--color-success) 74%, var(--color-text-main)); }
 .ui-log-chat { color: color-mix(in oklab, var(--color-info) 78%, var(--color-text-main)); }

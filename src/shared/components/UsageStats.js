@@ -781,8 +781,8 @@ export default function UsageStats({ period: periodProp, setPeriod: setPeriodPro
         </div>
       )}
 
-      {/* Token / Cost chart - sync period */}
-      {loading ? spinner : <UsageChart period={period} />}
+      {/* Token / Cost / Model / Provider chart - sync period */}
+      {loading ? spinner : <UsageChart period={period} providerNodeMap={providerNodeMap} />}
 
       {/* Table with dropdown selector */}
       <div className="flex flex-col gap-3">

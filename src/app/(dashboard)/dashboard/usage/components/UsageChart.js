@@ -12,8 +12,11 @@ import {
   ResponsiveContainer,
 } from "recharts";
 import Card from "@/shared/components/Card";
+import { AI_PROVIDERS } from "@/shared/constants/providers";
 import { fmtCost } from "@/shared/utils/currency";
 import { formatFamilyLabel } from "@/shared/utils/modelFamily";
+import { resolveProviderMeta } from "@/shared/utils/usageByProvider";
+import { translate } from "@/i18n/runtime";
 
 const fmtTokens = (n) => {
   if (n >= 1000000000) return `${(n / 1000000000).toFixed(1)}B`;
@@ -24,13 +27,45 @@ const fmtTokens = (n) => {
 
 const fmtChartCost = (n) => fmtCost(n, 4);
 
-// Family series palette (by legend order); "other" always renders gray.
+// Series palette (by legend order); "other" always renders neutral gray.
 // Colors live in the theme layer (--chart-* in globals.css) so all eight
 // themes restyle the charts from CSS alone; "other" is its own token.
-const familyColor = (family, idx) =>
-  family === "other" ? "var(--chart-other)" : `var(--chart-${(idx % 8) + 1})`;
+const seriesColor = (key, idx) =>
+  key === "other" ? "var(--chart-other)" : `var(--chart-${(idx % 8) + 1})`;
 
-export default function UsageChart({ period = "7d" }) {
+// Display cap: at most 8 series (top 7 named items + "other"), matching
+// server-side finalizeSeriesBuckets(..., 7) and the 8 --chart-* theme slots.
+const MAX_LEGEND_SERIES = 8;
+
+const formatProviderLabel = (providerKey, providerNodeMap) => {
+  if (providerKey === "other") return translate("Other");
+  const meta = resolveProviderMeta({
+    providerId: providerKey,
+    providerMap: AI_PROVIDERS,
+    nodeMap: providerNodeMap,
+  });
+  return translate(meta.label || providerKey);
+};
+
+const CHART_TOOLTIP_CONTENT_STYLE = {
+  backgroundColor: "var(--chart-tooltip-bg, var(--color-surface))",
+  border: "1px solid var(--color-border)",
+  borderRadius: "8px",
+  fontSize: "12px",
+  color: "var(--color-text-main)",
+  boxShadow: "var(--shadow-soft)",
+};
+
+const CHART_TOOLTIP_LABEL_STYLE = {
+  color: "var(--color-text-main)",
+  fontWeight: 600,
+  marginBottom: 4,
+};
+
+const CHART_AXIS_TICK = { fontSize: 10, fill: "var(--color-text-muted)" };
+const CHART_ACTIVE_DOT = { r: 4, stroke: "var(--color-surface)", strokeWidth: 2 };
+
+export default function UsageChart({ period = "7d", providerNodeMap = {} }) {
   const [data, setData] = useState([]);
   const [loading, setLoading] = useState(true);
   const [viewMode, setViewMode] = useState("tokens");
@@ -56,36 +91,36 @@ export default function UsageChart({ period = "7d" }) {
     return () => { cancelled = true; };
   }, [period]);
 
-  // Model families ordered by period total (server already folded the tail
-  // into "other"); rows are flattened so recharts stackId handles the layers.
-  const modelFamilies = useMemo(() => {
+  const isMultiSeries = viewMode === "models" || viewMode === "providers";
+  const seriesField = viewMode === "providers" ? "byProvider" : "byModel";
+
+  // Series keys ordered by period total (server already folded the tail into
+  // "other"); rows are flattened so each series renders as its own Area layer.
+  const orderedSeriesKeys = useMemo(() => {
+    if (!isMultiSeries) return [];
     const totals = {};
     for (const d of data) {
-      for (const [f, t] of Object.entries(d.byModel || {})) totals[f] = (totals[f] || 0) + t;
+      for (const [k, t] of Object.entries(d[seriesField] || {})) totals[k] = (totals[k] || 0) + t;
     }
     return Object.keys(totals).sort((a, b) => totals[b] - totals[a]);
-  }, [data]);
+  }, [data, isMultiSeries, seriesField]);
 
-  // Display cap: at most 8 series (top 7 named families + "other"), matching
-  // server-side finalizeModelBuckets(..., 7) and the 8 --chart-* theme slots
-  // so rank 6–7 families (e.g. Kimi with fewer tokens) are not silently
-  // folded back into "other" client-side.
-  const MAX_LEGEND_SERIES = 8;
-  const displayedFamilies = useMemo(() => {
-    const hasOther = modelFamilies.includes("other");
-    const named = modelFamilies.filter((f) => f !== "other");
+  const displayedSeries = useMemo(() => {
+    const hasOther = orderedSeriesKeys.includes("other");
+    const named = orderedSeriesKeys.filter((k) => k !== "other");
     const top = named.slice(0, hasOther ? MAX_LEGEND_SERIES - 1 : MAX_LEGEND_SERIES);
     return hasOther ? [...top, "other"] : top;
-  }, [modelFamilies]);
+  }, [orderedSeriesKeys]);
 
-  const modelData = useMemo(() => {
-    const shown = new Set(displayedFamilies);
-    const named = displayedFamilies.filter((f) => f !== "other");
-    const keepOther = displayedFamilies.includes("other");
+  const multiSeriesData = useMemo(() => {
+    if (!isMultiSeries) return [];
+    const shown = new Set(displayedSeries);
+    const named = displayedSeries.filter((k) => k !== "other");
+    const keepOther = displayedSeries.includes("other");
     const rows = data.map((d) => {
-      const src = d.byModel || {};
+      const src = d[seriesField] || {};
       const row = { label: d.label };
-      for (const f of named) row[f] = typeof src[f] === "number" ? src[f] : 0;
+      for (const k of named) row[k] = typeof src[k] === "number" ? src[k] : 0;
       if (keepOther) {
         let agg = typeof src.other === "number" ? src.other : 0;
         for (const [k, v] of Object.entries(src)) {
@@ -96,65 +131,65 @@ export default function UsageChart({ period = "7d" }) {
       return row;
     });
     // Bucket gaps are filled with real 0s — ALWAYS, including interior gaps.
-    // A family that ran at 02:00 and again at 18:00 was simply idle in between;
-    // drawing one straight connector across those 15 silent hours renders as a
-    // hard diagonal that reads as sustained traffic (worse: monotone smoothing
-    // has no interior points to bend on, so it looks like a sharp polyline).
-    // Zero-filling every gap makes idle time visibly idle and leaves the
-    // smoothing to shape runs of real samples.
-    for (const f of displayedFamilies) {
+    // A series that ran at 02:00 and again at 18:00 was simply idle in between;
+    // zero-filling makes idle time visibly idle and lets monotone smoothing
+    // shape runs of real samples instead of drawing a flat connector.
+    for (const k of displayedSeries) {
       for (let i = 0; i < rows.length; i++) {
-        if (typeof rows[i][f] !== "number") rows[i][f] = 0;
+        if (typeof rows[i][k] !== "number") rows[i][k] = 0;
       }
     }
     return rows;
-  }, [data, displayedFamilies]);
+  }, [data, isMultiSeries, seriesField, displayedSeries]);
 
-  const hasData =
-    viewMode === "models"
-      ? displayedFamilies.length > 0
-      : data.some((d) => d.tokens > 0 || d.cost > 0);
+  const formatSeriesLabel = (key) =>
+    viewMode === "providers"
+      ? formatProviderLabel(key, providerNodeMap)
+      : formatFamilyLabel(key);
+
+  const hasData = isMultiSeries
+    ? displayedSeries.length > 0
+    : data.some((d) => d.tokens > 0 || d.cost > 0);
 
   const MODES = [
     { key: "tokens", label: "Tokens" },
     { key: "cost", label: "Cost" },
     { key: "models", label: "Model Type" },
+    { key: "providers", label: "Provider" },
   ];
 
   return (
     <Card className="flex min-w-0 flex-col gap-3 p-3 sm:p-4">
-      {/* Top row: mode tabs on the left, the Model Type legend pinned to the
-          container's right edge (only in the Model Type view). The chart's own
-          <Legend> renders below the plot and wastes a row, so the legend is
-          hand-built here — same colors via familyColor(), so both stay in sync.
+      {/* Top row: mode tabs on the left, multi-series legend pinned to the
+          container's right edge (in Model Type / Provider views). The chart's
+          own <Legend> renders below the plot and wastes a row, so the legend
+          is hand-built here — same colors via seriesColor(), staying in sync.
 
-          Responsive: on narrow screens the tabs already eat most of line 1, so
-          squeezing 6 legend items into the leftover width stacks them into a
-          tall column. `w-full` forces the legend onto its OWN row below the
-          tabs (left-aligned, free to wrap); from `sm` up it shrinks back to
-          content width and hugs the right edge (`sm:w-auto sm:justify-end`). */}
+          Responsive: 2×2 tab grid on narrow phones keeps labels readable without
+          wrapping; from `sm` up it expands to a single 4-column row and the
+          legend hugs the right edge (`sm:w-auto sm:justify-end`). */}
       <div className="flex w-full flex-wrap items-center justify-between gap-x-3 gap-y-2">
-        <div className="grid grid-cols-3 items-center gap-1 rounded-lg border border-border bg-bg-alt p-1 sm:w-auto">
+        <div className="grid w-full grid-cols-2 items-center gap-1 rounded-lg border border-border bg-bg-alt p-1 sm:w-auto sm:grid-cols-4">
           {MODES.map((m) => (
             <button
               key={m.key}
               onClick={() => setViewMode(m.key)}
-              className={`px-3 py-1 rounded-md text-sm font-medium transition-colors ${viewMode === m.key ? "bg-primary text-white shadow-sm" : "text-text-muted hover:text-text hover:bg-surface-2"}`}
+              className={`whitespace-nowrap px-2.5 sm:px-3 py-1 rounded-md text-sm font-medium transition-colors ${viewMode === m.key ? "bg-primary text-white shadow-sm" : "text-text-muted hover:text-text hover:bg-surface-2"}`}
             >
               {m.label}
             </button>
           ))}
         </div>
 
-        {viewMode === "models" && displayedFamilies.length > 0 && (
+        {isMultiSeries && displayedSeries.length > 0 && (
           <div className="flex w-full min-w-0 flex-wrap items-center justify-start gap-x-3 gap-y-1.5 text-[11px] leading-none text-text-muted sm:w-auto sm:justify-end sm:gap-y-1 sm:pr-3">
-            {displayedFamilies.map((f, i) => (
-              <span key={f} className="flex items-center gap-1.5 whitespace-nowrap">
+            {displayedSeries.map((k, i) => (
+              <span key={k} className="flex items-center gap-1.5 whitespace-nowrap">
                 <span
                   className="inline-block size-1.5 shrink-0 rounded-full"
-                  style={{ backgroundColor: familyColor(f, i) }}
+                  style={{ backgroundColor: seriesColor(k, i) }}
                 />
-                {formatFamilyLabel(f)}
+                {formatSeriesLabel(k)}
               </span>
             ))}
           </div>
@@ -165,59 +200,55 @@ export default function UsageChart({ period = "7d" }) {
         <div className="h-48 flex items-center justify-center text-text-muted text-sm">Loading...</div>
       ) : !hasData ? (
         <div className="h-48 flex items-center justify-center text-text-muted text-sm">No data for this period</div>
-      ) : viewMode === "models" ? (
+      ) : isMultiSeries ? (
         <ResponsiveContainer width="100%" height={264}>
-          <AreaChart data={modelData} margin={{ top: 4, right: 8, left: 0, bottom: 0 }}>
+          <AreaChart data={multiSeriesData} margin={{ top: 4, right: 8, left: 0, bottom: 0 }}>
             {/* Same soft vertical-fade fill as the Tokens/Cost curves, one
-                gradient per family color. */}
+                gradient per series color. */}
             <defs>
-              {displayedFamilies.map((f, i) => (
-                <linearGradient key={f} id={`gradFam-${i}`} x1="0" y1="0" x2="0" y2="1">
-                  <stop offset="5%" stopColor={familyColor(f, i)} stopOpacity={0.25} />
-                  <stop offset="95%" stopColor={familyColor(f, i)} stopOpacity={0} />
+              {displayedSeries.map((k, i) => (
+                <linearGradient key={k} id={`gradSeries-${viewMode}-${i}`} x1="0" y1="0" x2="0" y2="1">
+                  <stop offset="5%" stopColor={seriesColor(k, i)} stopOpacity={0.25} />
+                  <stop offset="95%" stopColor={seriesColor(k, i)} stopOpacity={0} />
                 </linearGradient>
               ))}
             </defs>
-            <CartesianGrid strokeDasharray="3 3" strokeOpacity={0.1} />
+            <CartesianGrid strokeDasharray="3 3" stroke="var(--color-border)" />
             <XAxis
               dataKey="label"
-              tick={{ fontSize: 10, fill: "currentColor", fillOpacity: 0.5 }}
+              tick={CHART_AXIS_TICK}
               tickLine={false}
               axisLine={false}
               interval="preserveStartEnd"
             />
             <YAxis
-              tick={{ fontSize: 10, fill: "currentColor", fillOpacity: 0.5 }}
+              tick={CHART_AXIS_TICK}
               tickLine={false}
               axisLine={false}
               tickFormatter={fmtTokens}
               width={50}
             />
             <Tooltip
-              contentStyle={{
-                backgroundColor: "var(--color-bg)",
-                border: "1px solid var(--color-border)",
-                borderRadius: "8px",
-                fontSize: "12px",
-              }}
-              formatter={(value, name) => [fmtTokens(value), formatFamilyLabel(name)]}
+              contentStyle={CHART_TOOLTIP_CONTENT_STYLE}
+              labelStyle={CHART_TOOLTIP_LABEL_STYLE}
+              formatter={(value, name) => [fmtTokens(value), formatSeriesLabel(name)]}
               itemSorter={(item) => -(Number(item.value) || 0)}
             />
             {/* Legend lives in the header row (see above) — no <Legend> here. */}
-            {displayedFamilies.map((f, i) => (
+            {displayedSeries.map((k, i) => (
               <Area
-                key={f}
+                key={k}
                 type="monotone"
-                dataKey={f}
-                stroke={familyColor(f, i)}
+                dataKey={k}
+                stroke={seriesColor(k, i)}
                 strokeWidth={2}
-                fill={`url(#gradFam-${i})`}
+                fill={`url(#gradSeries-${viewMode}-${i})`}
                 // No connectNulls: every bucket is a real number now (gaps are
                 // zero-filled above), so the curve dives to the baseline during
                 // idle hours instead of floating a connector over them.
                 dot={false}
-                activeDot={{ r: 4 }}
-                name={f}
+                activeDot={CHART_ACTIVE_DOT}
+                name={k}
               />
             ))}
           </AreaChart>
@@ -235,28 +266,24 @@ export default function UsageChart({ period = "7d" }) {
                 <stop offset="95%" stopColor="var(--chart-cost)" stopOpacity={0} />
               </linearGradient>
             </defs>
-            <CartesianGrid strokeDasharray="3 3" strokeOpacity={0.1} />
+            <CartesianGrid strokeDasharray="3 3" stroke="var(--color-border)" />
             <XAxis
               dataKey="label"
-              tick={{ fontSize: 10, fill: "currentColor", fillOpacity: 0.5 }}
+              tick={CHART_AXIS_TICK}
               tickLine={false}
               axisLine={false}
               interval="preserveStartEnd"
             />
             <YAxis
-              tick={{ fontSize: 10, fill: "currentColor", fillOpacity: 0.5 }}
+              tick={CHART_AXIS_TICK}
               tickLine={false}
               axisLine={false}
               tickFormatter={viewMode === "tokens" ? fmtTokens : fmtChartCost}
               width={50}
             />
             <Tooltip
-              contentStyle={{
-                backgroundColor: "var(--color-bg)",
-                border: "1px solid var(--color-border)",
-                borderRadius: "8px",
-                fontSize: "12px",
-              }}
+              contentStyle={CHART_TOOLTIP_CONTENT_STYLE}
+              labelStyle={CHART_TOOLTIP_LABEL_STYLE}
               formatter={(value, name) =>
                 name === "tokens" ? [fmtTokens(value), "Tokens"] : [fmtChartCost(value), "Cost"]
               }
@@ -269,7 +296,7 @@ export default function UsageChart({ period = "7d" }) {
                 strokeWidth={2}
                 fill="url(#gradTokens)"
                 dot={false}
-                activeDot={{ r: 4 }}
+                activeDot={CHART_ACTIVE_DOT}
               />
             ) : (
               <Area
@@ -279,7 +306,7 @@ export default function UsageChart({ period = "7d" }) {
                 strokeWidth={2}
                 fill="url(#gradCost)"
                 dot={false}
-                activeDot={{ r: 4 }}
+                activeDot={CHART_ACTIVE_DOT}
               />
             )}
           </AreaChart>
@@ -291,4 +318,5 @@ export default function UsageChart({ period = "7d" }) {
 
 UsageChart.propTypes = {
   period: PropTypes.string,
+  providerNodeMap: PropTypes.object,
 };
