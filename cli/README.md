@@ -2,7 +2,7 @@
 
 **Never stop coding. Save 20-40% tokens with RTK + auto-fallback to FREE & cheap AI models.**
 
-**Connect All AI Code Tools (Claude Code, Cursor, Antigravity, Copilot, Codex, Gemini, OpenCode, Cline, OpenClaw...) to 40+ AI Providers & 100+ Models.**
+**Connect All AI Code Tools (Claude Code, Cursor, Codex, Gemini, OpenCode, Cline, OpenClaw...) to 170+ AI Providers & 1,200+ Unique Models.**
 
 [![npm](https://img.shields.io/npm/v/@techysy/10router.svg)](https://www.npmjs.com/package/@techysy/10router)
 [![Downloads](https://img.shields.io/npm/dm/@techysy/10router.svg)](https://www.npmjs.com/package/@techysy/10router)
@@ -74,7 +74,7 @@ Published images: [GHCR](https://github.com/techysy/10router/pkgs/container/10ro
 
 **2. Connect a FREE provider (no signup needed):**
 
-Dashboard → Providers → Connect **Kiro AI** (free Claude unlimited) or **OpenCode Free** (no auth) → Done!
+Dashboard → Providers → Connect **OpenCode Free** (no auth) or a free-tier provider such as **OpenRouter** / **Gemini** → Done!
 
 **3. Use in your CLI tool:**
 
@@ -82,7 +82,7 @@ Dashboard → Providers → Connect **Kiro AI** (free Claude unlimited) or **Ope
 Claude Code/Codex/OpenClaw/Cursor/Cline Settings:
   Endpoint: http://localhost:20128/v1
   API Key:  [copy from dashboard]
-  Model:    kr/claude-sonnet-4.5
+  Model:    <provider>/<model>  # or your custom Combo name
 ```
 
 That's it! Start coding with FREE AI models.

@@ -2,7 +2,7 @@
 
 **别让编码中断。用 RTK 节省 20-40% token，并自动回退到免费/廉价 AI 模型。**
 
-**把所有 AI 编码工具（Claude Code、Cursor、Antigravity、Copilot、Codex、Gemini、OpenCode、Cline、OpenClaw…）接到 40+ 供应商、100+ 模型上。**
+**把所有 AI 编码工具（Claude Code、Cursor、Codex、Gemini、OpenCode、Cline、OpenClaw…）接到 170+ 供应商、1,200+ 唯一模型上。**
 
 [![npm](https://img.shields.io/npm/v/@techysy/10router.svg)](https://www.npmjs.com/package/@techysy/10router)
 [![Downloads](https://img.shields.io/npm/dm/@techysy/10router.svg)](https://www.npmjs.com/package/@techysy/10router)
@@ -66,7 +66,7 @@ docker run -d --name 10router -p 20128:20128 \
 
 **2. 接入一个免费供应商（无需注册）：**
 
-仪表盘 → Providers → 连接 **Kiro AI**（免费不限量 Claude）或 **OpenCode Free**（免认证）→ 完成！
+仪表盘 → Providers → 连接 **OpenCode Free**（免认证）或 **OpenRouter** / **Gemini** 等免费额度供应商 → 完成！
 
 **3. 在你的 CLI 工具里使用：**
 
@@ -74,7 +74,7 @@ docker run -d --name 10router -p 20128:20128 \
 Claude Code / Codex / OpenClaw / Cursor / Cline 设置：
   Endpoint: http://localhost:20128/v1
   API Key:  [从仪表盘复制]
-  Model:    kr/claude-sonnet-4.5
+  Model:    <provider>/<model>  # 或自定义组合名
 ```
 
 搞定，开始用免费模型写代码。
