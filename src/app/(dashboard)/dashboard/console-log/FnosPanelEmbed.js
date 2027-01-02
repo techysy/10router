@@ -1,26 +1,72 @@
 "use client";
 
-import { useState, useEffect } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { translate } from "@/i18n/runtime";
 
 const PANEL_PROXY_URL = "/api/fnos-panel";
 const PANEL_EMBED_URL = "/api/fnos-panel?embed=1";
 const PANEL_LOGIN_URL = "/login?force=1&next=/dashboard/console-log%3Ftab%3Dpanel";
 const VERSION_POLL_MS = 5 * 60 * 1000;
+const DEFAULT_PANEL_HEIGHT = 460;
+const MIN_PANEL_HEIGHT = 220;
 
 export default function FnosPanelEmbed({ onUpdateStatus }) {
   const [panelInfo, setPanelInfo] = useState(null);
   const [authState, setAuthState] = useState("checking");
-  const [iframeHeight, setIframeHeight] = useState(640);
+  const [viewportHeight, setViewportHeight] = useState(640);
+  const [contentHeight, setContentHeight] = useState(null);
+  const iframeRef = useRef(null);
+  const stopMeasureRef = useRef(null);
 
   useEffect(() => {
     const updateHeight = () => {
-      setIframeHeight(Math.max(460, (globalThis.innerHeight || 800) - 188));
+      setViewportHeight(Math.max(DEFAULT_PANEL_HEIGHT, (globalThis.innerHeight || 800) - 188));
     };
     updateHeight();
     globalThis.addEventListener("resize", updateHeight);
     return () => globalThis.removeEventListener("resize", updateHeight);
   }, []);
+
+  const stopMeasuring = useCallback(() => {
+    if (stopMeasureRef.current) {
+      stopMeasureRef.current();
+      stopMeasureRef.current = null;
+    }
+  }, []);
+
+  // 内嵌面板与主应用同源（经 /api/fnos-panel 反代），直接量 .wrap 的真实内容高度：
+  // 内容短时把 iframe 收到内容高度，避免底部留一大块空画布；内容超视口时仍由 iframe 内部滚动。
+  const startMeasuring = useCallback(() => {
+    stopMeasuring();
+    let doc = null;
+    try {
+      doc = iframeRef.current?.contentDocument || null;
+    } catch {
+      doc = null;
+    }
+    const wrap = doc?.querySelector?.(".wrap");
+    if (!wrap) {
+      setContentHeight(null);
+      return;
+    }
+    const report = () => {
+      const next = Math.ceil(wrap.getBoundingClientRect().height);
+      if (next > 0) setContentHeight(next);
+    };
+    report();
+    const ViewResizeObserver = doc.defaultView?.ResizeObserver || globalThis.ResizeObserver;
+    if (typeof ViewResizeObserver === "function") {
+      const observer = new ViewResizeObserver(report);
+      observer.observe(wrap);
+      stopMeasureRef.current = () => observer.disconnect();
+    }
+  }, [stopMeasuring]);
+
+  useEffect(() => {
+    if (authState !== "ok") stopMeasuring();
+  }, [authState, stopMeasuring]);
+
+  useEffect(() => stopMeasuring, [stopMeasuring]);
 
   useEffect(() => {
     let alive = true;
@@ -55,9 +101,13 @@ export default function FnosPanelEmbed({ onUpdateStatus }) {
 
   const portLabel = panelInfo?.port ? `:${panelInfo.port}` : ":20125";
   const hasNewVersion = Boolean(panelInfo?.hasUpdate && panelInfo?.latest);
+  const panelHeight = Math.min(
+    viewportHeight,
+    Math.max(MIN_PANEL_HEIGHT, contentHeight ?? DEFAULT_PANEL_HEIGHT),
+  );
 
   return (
-    <div className="flex flex-col gap-2 w-full" style={{ height: `${iframeHeight}px`, minHeight: 460 }}>
+    <div className="flex flex-col gap-2 w-full">
       <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1.5 px-1 text-xs text-text-muted shrink-0">
         <span className="whitespace-nowrap">
           {translate("Management Panel")} ({portLabel})
@@ -121,9 +171,12 @@ export default function FnosPanelEmbed({ onUpdateStatus }) {
         </div>
       ) : (
         <iframe
+          ref={iframeRef}
           title={translate("Management Panel")}
           src={PANEL_EMBED_URL}
-          className="flex-1 w-full min-h-[420px] rounded-xl border border-border bg-surface"
+          onLoad={startMeasuring}
+          style={{ height: `${panelHeight}px` }}
+          className="w-full rounded-xl border border-border bg-transparent"
         />
       )}
     </div>

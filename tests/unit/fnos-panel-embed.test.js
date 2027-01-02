@@ -182,8 +182,16 @@ describe("fnOS 管理面板内嵌与同源鉴权反代", () => {
     expect(panelEmbed).toContain("res.status === 401");
     expect(panelEmbed).toContain('"/login?force=1&next=/dashboard/console-log%3Ftab%3Dpanel"');
     expect(panelEmbed).not.toContain("↗");
+    // 内嵌面板按内容高度收缩：同源量 .wrap + ResizeObserver，去掉整块空白底
+    expect(panelEmbed).toContain("contentDocument");
+    expect(panelEmbed).toContain('querySelector?.(".wrap")');
+    expect(panelEmbed).toContain("ResizeObserver");
+    expect(panelEmbed).toContain("onLoad={startMeasuring}");
+    expect(panelEmbed).toContain("style={{ height: `${panelHeight}px` }}");
+    expect(panelEmbed).toContain('className="w-full rounded-xl border border-border bg-transparent"');
     // dashboard.js 对齐 dsh：?embed=1 + /api/plugin-version 仅读缓存
     expect(dashboard).toContain('html[data-embed="1"] .head{display:none}');
+    expect(dashboard).toContain('html[data-embed="1"] body{background:transparent;min-height:0}');
     expect(dashboard).toContain('new URLSearchParams(location.search).get("embed") === "1"');
     expect(dashboard).toContain('urlObj.pathname === "/api/plugin-version"');
     // i18n

@@ -4,6 +4,11 @@
 
 ## Unreleased（随下一版本发布）
 
+- **优化 fnOS 管理面板内嵌：高度随内容收缩 + 画布透明**：
+  - `FnosPanelEmbed.js`：同源读取 iframe 内 `.wrap` 的实际内容高度并用 `ResizeObserver` 持续跟踪，iframe 高度按内容收缩（下限 220px、上限仍为视口高度，超长内容继续在 iframe 内滚动），去掉底部整块空白；iframe 背景改为透明（`bg-transparent`），不再铺不透明底色。
+  - `fnos-packaging/cmd/dashboard.js`：`?embed=1` 内嵌模式新增 `html[data-embed="1"] body{background:transparent;min-height:0}`，面板画布透明并去掉 100vh 下限，透出主应用背景。
+  - 扩充 `tests/unit/fnos-panel-embed.test.js` 源码契约断言（同源量测 + `ResizeObserver` + 透明画布）。
+
 - **移动端窄屏适配修复与侧边栏字符箭头清理**：
   - `Sidebar.js`：移动端抽屉 `<aside>` 由 `min-h-full` 改为 `h-full max-w-[calc(100vw-2.5rem)]`，修复小屏竖屏下高度撑出视口导致底部菜单（Experimental / Settings / Community / CreditDaddy）不可滚动裁切的问题；顶部更新提示按钮 `py-1` → `py-1.5` 提升触控热区；`Media Providers` 标题补齐 `min-w-0 truncate` 防窄屏挤压 `NEW` 角标；将残留字符箭头 `↑ New version available:` 替换为 `material-symbols-outlined` `arrow_upward` 图标，并在 `zh-CN.json` / `zh-TW.json` 及 `optimizer-i18n-literals.test.js` 白名单补齐 `"New version available:"`（保留旧键兼容）。
   - `ConsoleLogClient.js` / `FnosPanelEmbed.js`：控制台 Tab 栏增加 `max-w-full overflow-x-auto` 与按钮 `shrink-0 whitespace-nowrap`（窄屏 `text-xs px-2.5`），修复英文界面带 `↑ Update` 角标时在 `375px` 宽屏溢出或折行问题；管理面板顶部状态条补齐 `flex-wrap` 与防折行样式。

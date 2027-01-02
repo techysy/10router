@@ -2187,6 +2187,8 @@ function renderUi() {
   .ap-card.on .ap-lbl .ap-ck{display:inline}
   /* 内嵌模式 (?embed=1): 对齐 dsh，在 10Router 主应用 iframe 内紧凑展示 */
   html[data-embed="1"] .head{display:none}
+  /* 内嵌时画布透明并去掉 100vh 下限：高度由外层按内容量测，避免底部留整块空背景 */
+  html[data-embed="1"] body{background:transparent;min-height:0}
   html[data-embed="1"] .wrap{padding:10px 12px 20px;max-width:100%}
   html[data-embed="1"] .nav-wrap{margin-bottom:10px}
   html[data-embed="1"] .panel{border-radius:12px;box-shadow:none}
