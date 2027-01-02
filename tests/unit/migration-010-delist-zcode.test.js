@@ -97,9 +97,9 @@ describe("migration 010: zcode-cn / zcode-free rows are deactivated, glm lines u
     const { MIGRATIONS } = await import("@/lib/db/migrations/index.js");
     const m010 = MIGRATIONS.find((m) => m.version === 10);
     expect(m010?.name).toBe("delist-zcode-connections");
-    // 017（delist-atria-connections）是当前最新水位；010 之后依次为 011–017。
-    expect(MIGRATIONS.at(-1).version).toBe(17);
-    expect(MIGRATIONS.at(-1).name).toBe("delist-atria-connections");
+    // 018（cloud-backup）是当前最新水位；010 之后依次为 011–017、018。
+    expect(MIGRATIONS.at(-1).version).toBe(18);
+    expect(MIGRATIONS.at(-1).name).toBe("cloud-backup");
     expect(MIGRATIONS.map((m) => m.version)).toEqual([...MIGRATIONS.map((m) => m.version)].sort((a, b) => a - b));
   });
 

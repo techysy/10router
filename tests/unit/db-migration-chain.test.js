@@ -60,9 +60,9 @@ describe("Schema migrations", () => {
     const { getAdapter: getAdapter2 } = await import("@/lib/db/driver.js");
     const { latestVersion } = await import("@/lib/db/migrations/index.js");
     const db2 = await getAdapter2();
-    expect(latestVersion()).toBe(17);
+    expect(latestVersion()).toBe(18);
     const row = db2.get(`SELECT value FROM _meta WHERE key='schemaVersion'`);
-    expect(parseInt(row.value, 10)).toBe(17);
+    expect(parseInt(row.value, 10)).toBe(18);
 
     const tables = db2.all(`SELECT name FROM sqlite_master WHERE type='table'`).map((r) => r.name);
     expect(tables).toEqual(expect.arrayContaining([

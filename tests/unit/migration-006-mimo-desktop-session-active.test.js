@@ -82,8 +82,8 @@ describe("migration 006: mimo-desktop session rows flip untested → active", ()
     const { MIGRATIONS } = await import("@/lib/db/migrations/index.js");
     const m006 = MIGRATIONS.find((m) => m.version === 6);
     expect(m006?.name).toBe("mimo-desktop-session-active");
-    // 017（delist-atria-connections）是当前最新水位（011–016 为优化器迁移链，017 下架 Atria）
-    expect(MIGRATIONS.at(-1).version).toBe(17);
-    expect(MIGRATIONS.at(-1).name).toBe("delist-atria-connections");
+    // 018（cloud-backup）是当前最新水位（011–016 为优化器迁移链，017 下架 Atria，018 云端备份）
+    expect(MIGRATIONS.at(-1).version).toBe(18);
+    expect(MIGRATIONS.at(-1).name).toBe("cloud-backup");
   });
 });

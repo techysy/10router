@@ -98,8 +98,8 @@ describe("migration 009: croli rows are deactivated, nothing else moves", () => 
     const { MIGRATIONS } = await import("@/lib/db/migrations/index.js");
     const m009 = MIGRATIONS.find((m) => m.version === 9);
     expect(m009?.name).toBe("delist-croli-connections");
-    expect(MIGRATIONS.at(-1).version).toBe(17);
-    expect(MIGRATIONS.at(-1).name).toBe("delist-atria-connections");
+    expect(MIGRATIONS.at(-1).version).toBe(18);
+    expect(MIGRATIONS.at(-1).name).toBe("cloud-backup");
     // the delisting row never re-activates and runs last
     expect(MIGRATIONS.map((m) => m.version)).toEqual([...MIGRATIONS.map((m) => m.version)].sort((a, b) => a - b));
   });

@@ -90,12 +90,12 @@ describe("migration 017: atria / atria-asi rows are deactivated without data los
     expect(afterSecond).toBe(afterFirst);
   });
 
-  it("is registered as the latest migration in the chain", async () => {
+  it("is registered in the migration chain before cloud backup", async () => {
     const { MIGRATIONS } = await import("@/lib/db/migrations/index.js");
     const m017 = MIGRATIONS.find((m) => m.version === 17);
     expect(m017?.name).toBe("delist-atria-connections");
-    expect(MIGRATIONS.at(-1).version).toBe(17);
-    expect(MIGRATIONS.at(-1).name).toBe("delist-atria-connections");
+    expect(MIGRATIONS.at(-1).version).toBe(18);
+    expect(MIGRATIONS.at(-1).name).toBe("cloud-backup");
     expect(MIGRATIONS.map((m) => m.version)).toEqual([...MIGRATIONS.map((m) => m.version)].sort((a, b) => a - b));
   });
 

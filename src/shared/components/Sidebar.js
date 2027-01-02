@@ -95,6 +95,8 @@ const CREDITDADDY_URL = "https://github.com/techysy/CreditDaddy/releases/latest"
 const systemItems = [
   { href: "/dashboard/proxy-pools", label: "Proxy Pools", icon: "lan" },
   { href: "/dashboard/skills", label: "Skills", icon: "extension" },
+  // 云端备份独立模块：provider 配置 / 立即备份 / 恢复 / 记录 / 定时。
+  { href: "/dashboard/cloud-backup", label: "Cloud Backup", icon: "cloud_upload" },
 ];
 
 // Nav row geometry. Both states are the same capsule shape, so the selected row
