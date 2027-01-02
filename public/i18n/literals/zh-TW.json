@@ -1532,6 +1532,7 @@
   "Strategy": "策略",
   "Capabilities": "能力",
   "Router picked": "路由選中",
+  "Decision mode is off (COMBO_ROUTER_DECISION_MODE); the router model was not called": "決策模式為 off（COMBO_ROUTER_DECISION_MODE 未設定），未呼叫決策模型",
   "conf": "信心值",
   "next": "次選",
   "Effective order": "實際順序",

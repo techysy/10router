@@ -74,4 +74,31 @@ describe("POST /api/combos/[id]/diagnose", () => {
     expect(json.routerDecision.picked).toBe("b/m2");
     expect(json.routerDecision.meta.confidence).toBeCloseTo(0.91, 2);
   });
+
+  it("keeps a stale routerModel inert under a non-router strategy, even with runRouter=true", async () => {
+    // Switching a combo from "router" back to another strategy keeps routerModel in the
+    // override (handleSetComboStrategy merges). The API still reports it as data, but the
+    // strategy stays what the override says and the router must never be dry-run.
+    mockDb.getComboById.mockResolvedValue({
+      id: "c1",
+      name: "mirasim",
+      models: ["a/m1", "b/m2"],
+      disabledModels: [],
+    });
+    mockDb.getSettings.mockResolvedValue({
+      comboStrategies: { mirasim: { fallbackStrategy: "fallback", routerModel: "drex/drex-latest", retryOnEmpty: true } },
+    });
+
+    const req = new Request("http://localhost/api/combos/c1/diagnose", {
+      method: "POST",
+      body: JSON.stringify({ prompt: "hi", runRouter: true }),
+    });
+    const res = await POST(req, { params: Promise.resolve({ id: "c1" }) });
+    expect(res.status).toBe(200);
+    const json = await res.json();
+    expect(json.comboStrategy).toBe("fallback");
+    expect(json.routerModel).toBe("drex/drex-latest");
+    expect(json.routerDecision).toBeNull();
+    expect(mockRouter.runRouterDecisionWithMeta).not.toHaveBeenCalled();
+  });
 });
