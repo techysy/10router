@@ -9,6 +9,7 @@ import {
   removeComboFromCardOrder,
 } from "@/lib/localDb";
 import { resetComboRotation } from "open-sse/services/combo.js";
+import { resetDecisionComboRotation } from "@/sse/services/decisionCombo.js";
 import { validateComboPayload } from "open-sse/services/combo/validate.js";
 
 // GET /api/combos/[id] - Get combo by ID
@@ -64,8 +65,14 @@ export async function PUT(request, { params }) {
     }
 
     // Invalidate rotation state (models/strategy/name may have changed)
-    if (prev?.name) resetComboRotation(prev.name);
-    if (combo.name && combo.name !== prev?.name) resetComboRotation(combo.name);
+    if (prev?.name) {
+      resetComboRotation(prev.name);
+      resetDecisionComboRotation(prev.name);
+    }
+    if (combo.name && combo.name !== prev?.name) {
+      resetComboRotation(combo.name);
+      resetDecisionComboRotation(combo.name);
+    }
 
     return NextResponse.json(combo);
   } catch (error) {
@@ -87,6 +94,7 @@ export async function DELETE(request, { params }) {
 
     if (prev?.name) {
       resetComboRotation(prev.name);
+      resetDecisionComboRotation(prev.name);
       await setComboStrategyOverride(prev.name, null).catch(() => {});
     }
     await removeComboFromCardOrder(id).catch(() => {});
