@@ -479,6 +479,11 @@ const PROVIDER_MODELS_CONFIG = {
       parseOpenAIStyleModels(data).filter((m) => m?.trustedrouter?.supports_chat !== false),
   },
   martllm: createOpenAIModelsConfig("https://api.martllm.com/v1/models"),
+  "aiapi-network": {
+    ...createOpenAIModelsConfig("https://api.aiapi.network/v1/models"),
+    // The catalogue also lists image, video, audio and embedding models; keep the text ones.
+    parseResponse: (data) => parseOpenAIStyleModels(data).filter((m) => (m?.type ?? "text") === "text"),
+  },
   hyperbolic: createOpenAIModelsConfig("https://api.hyperbolic.xyz/v1/models"),
   ollama: createOpenAIModelsConfig("https://ollama.com/api/tags"),
   // ollama-local: url resolved dynamically below via providerSpecificData.baseUrl

@@ -145,8 +145,9 @@ describe("DeepSeek V4.1-Flash id with dots (deepseek-v4.1-flash)", () => {
   // `file :: fullName` 记账，改名会被回归门当成 MISSING。
   // 2026-11-25: clixad / freepi（#172）目录同样带此 id，两者走 canonical
   // deepseek 形态（vision/1M/384K，thinkingFormat: deepseek）——断言清单补入。
+  // 2026-12-31: aiapi-network seeds this id too; it uses the canonical row.
   it("is offered by apinex, opencode-go, opencode-zen, both CodeBuddy gateways, trae-cn, trae intl and lingxi", () => {
-    expect(DOTTED_ID.map((m) => m.provider).sort()).toEqual(["apinex", "clixad", "codebuddy-cn", "codebuddy-intl", "deepai", "deepseek", "freepi", "lingxi", "opencode-go", "opencode-zen", "trae", "trae-cn", "trae-free"]);
+    expect(DOTTED_ID.map((m) => m.provider).sort()).toEqual(["aiapi-network", "apinex", "clixad", "codebuddy-cn", "codebuddy-intl", "deepai", "deepseek", "freepi", "lingxi", "opencode-go", "opencode-zen", "trae", "trae-cn", "trae-free"]);
   });
 
   it("resolves from the canonical row where the provider has no override", () => {

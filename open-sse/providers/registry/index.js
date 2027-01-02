@@ -193,6 +193,7 @@ import p190 from "./phanthycode.js";
 import p191 from "./hopscotch.js";
 import p192 from "./trustedrouter.js";
 import p193 from "./martllm.js";
+import p194 from "./aiapi-network.js";
 
 export default [
   p0,
@@ -389,4 +390,5 @@ export default [
   p191,
   p192,
   p193,
+  p194,
 ];
