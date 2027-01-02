@@ -194,6 +194,12 @@ describe("fnOS 管理面板内嵌与同源鉴权反代", () => {
     expect(dashboard).toContain('html[data-embed="1"] body{background:transparent;min-height:0}');
     expect(dashboard).toContain('new URLSearchParams(location.search).get("embed") === "1"');
     expect(dashboard).toContain('urlObj.pathname === "/api/plugin-version"');
+    // 内嵌面板主题跟随主应用（同源 localStorage["theme"] + storage 事件），不再只跟系统明暗
+    expect(dashboard).toContain('localStorage.getItem("theme")');
+    expect(dashboard).toContain("resolveMainAppTheme");
+    expect(dashboard).toContain("syncEmbedTheme");
+    expect(dashboard).toContain('addEventListener("storage"');
+    expect(dashboard).toContain("EMBED_MODE");
     // i18n
     for (const key of [
       "Console",

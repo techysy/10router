@@ -4,6 +4,10 @@
 
 ## Unreleased（随下一版本发布）
 
+- **内嵌 fnOS 管理面板主题跟随 10Router 主应用（8 套主题联动）**：
+  - `fnos-packaging/cmd/dashboard.js`：`?embed=1` 内嵌模式下首帧脚本直接读取同源 `localStorage["theme"]`（主应用 zustand persist 的 `theme` / `systemFamily`，与 `src/app/layout.js` 首帧解析同语义），不再使用面板自己的 `panelTheme`/跟随系统——主应用选中的 8 套主题（light / dark / glass-light / glass-dark / brutal / gruvbox / nord / dracula，含「跟随系统」按 `systemFamily` 解析）首帧即生效、无闪烁；主脚本新增 `resolveMainAppTheme` / `syncEmbedTheme`，监听 `storage`（主应用切主题时实时同步）与 `prefers-color-scheme`（主应用「跟随系统」时随 OS 昼夜重解析），内嵌时不再触发表面「跟随系统」写回 `panelTheme`；独立打开管理面板（不带 `embed=1`）仍沿用原有 `panelTheme` 逻辑。
+  - 扩充 `tests/unit/fnos-panel-lib.test.js`（首帧脚本在 vm 中验证 8 套主题、跟随系统/玻璃组、主应用优先于 `panelTheme`、非法值回退、独立模式行为 + 主脚本契约）与 `tests/unit/fnos-panel-embed.test.js` 源码契约断言。
+
 - **优化 fnOS 管理面板内嵌：高度随内容收缩 + 画布透明**：
   - `FnosPanelEmbed.js`：同源读取 iframe 内 `.wrap` 的实际内容高度并用 `ResizeObserver` 持续跟踪，iframe 高度按内容收缩（下限 220px、上限仍为视口高度，超长内容继续在 iframe 内滚动），去掉底部整块空白；iframe 背景改为透明（`bg-transparent`），不再铺不透明底色。
   - `fnos-packaging/cmd/dashboard.js`：`?embed=1` 内嵌模式新增 `html[data-embed="1"] body{background:transparent;min-height:0}`，面板画布透明并去掉 100vh 下限，透出主应用背景。

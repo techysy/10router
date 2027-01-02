@@ -593,6 +593,83 @@ describe("dashboard.js 运行时契约：凭据保护、取消保护与 UI 脚�
   });
 });
 
+describe("内嵌面板主题跟随 10Router 主应用", () => {
+  const panel = require("../../fnos-packaging/cmd/dashboard.js");
+
+  function runBootstrap({ search = "", storage = {}, dark = false } = {}) {
+    const html = panel.renderUi();
+    const scripts = [...html.matchAll(/<script>([\s\S]*?)<\/script>/g)].map((m) => m[1]);
+    const code = scripts[0];
+    const attrs = {};
+    const dataset = {};
+    const ctx = {
+      window: { matchMedia: () => ({ matches: dark, addEventListener() {} }) },
+      localStorage: { getItem: (k) => (Object.prototype.hasOwnProperty.call(storage, k) ? storage[k] : null) },
+      location: { search },
+      URLSearchParams,
+      document: {
+        documentElement: {
+          setAttribute: (k, v) => { attrs[k] = v; },
+          dataset,
+        },
+      },
+    };
+    new (require("node:vm").Script)(code).runInNewContext(ctx);
+    return { attrs, dataset };
+  }
+
+  const persisted = (theme, systemFamily = "classic") => JSON.stringify({ state: { theme, systemFamily }, version: 0 });
+
+  it("内嵌模式直接采用主应用选中的主题（8 套任一）", () => {
+    for (const theme of ["light", "dark", "glass-light", "glass-dark", "brutal", "gruvbox", "nord", "dracula"]) {
+      const { attrs, dataset } = runBootstrap({
+        search: "?embed=1",
+        storage: { theme: persisted(theme) },
+        dark: false,
+      });
+      expect(attrs["data-theme"]).toBe(theme);
+      expect(dataset.embed).toBe("1");
+    }
+  });
+
+  it("内嵌模式下主应用为「跟随系统」时按 systemFamily 与 OS 昼夜落到具体主题", () => {
+    expect(runBootstrap({ search: "?embed=1", storage: { theme: persisted("system", "classic") }, dark: true }).attrs["data-theme"]).toBe("dark");
+    expect(runBootstrap({ search: "?embed=1", storage: { theme: persisted("system", "classic") }, dark: false }).attrs["data-theme"]).toBe("light");
+    expect(runBootstrap({ search: "?embed=1", storage: { theme: persisted("system", "glass") }, dark: true }).attrs["data-theme"]).toBe("glass-dark");
+    expect(runBootstrap({ search: "?embed=1", storage: { theme: persisted("system", "glass") }, dark: false }).attrs["data-theme"]).toBe("glass-light");
+    // 主应用尚未写入 localStorage（首次访问默认 system + classic）
+    expect(runBootstrap({ search: "?embed=1", dark: true }).attrs["data-theme"]).toBe("dark");
+    expect(runBootstrap({ search: "?embed=1", dark: false }).attrs["data-theme"]).toBe("light");
+  });
+
+  it("内嵌模式忽略面板自己的 panelTheme，主应用值损坏时回退 system", () => {
+    const fromMain = runBootstrap({
+      search: "?embed=1",
+      storage: { theme: persisted("nord"), panelTheme: "gruvbox", panelFollowSystem: "0" },
+      dark: false,
+    });
+    expect(fromMain.attrs["data-theme"]).toBe("nord");
+    const bad = runBootstrap({ search: "?embed=1", storage: { theme: persisted("bogus") }, dark: true });
+    expect(bad.attrs["data-theme"]).toBe("dark");
+  });
+
+  it("非内嵌（独立打开面板）保持原有 panelTheme / 跟随系统逻辑", () => {
+    expect(runBootstrap({ search: "", storage: { panelTheme: "gruvbox", panelFollowSystem: "0" }, dark: false }).attrs["data-theme"]).toBe("gruvbox");
+    expect(runBootstrap({ search: "", storage: {}, dark: true }).attrs["data-theme"]).toBe("dark");
+    expect(runBootstrap({ search: "", storage: { panelTheme: "glass-light" }, dark: true }).attrs["data-theme"]).toBe("glass-dark");
+  });
+
+  it("主脚本契约：监听 storage[\"theme\"] 与系统昼夜变化，内嵌时同步主应用主题", () => {
+    const src = fs.readFileSync(path.join(__dirname, "../../fnos-packaging/cmd/dashboard.js"), "utf8");
+    expect(src).toContain('window.addEventListener("storage"');
+    expect(src).toContain('e.key === "theme"');
+    expect(src).toContain("function resolveMainAppTheme()");
+    expect(src).toContain("function syncEmbedTheme()");
+    expect(src).toContain("if (EMBED_MODE) syncEmbedTheme();");
+    expect(src).toMatch(/if \(EMBED_MODE\) syncEmbedTheme\(\);\s+else if \(isFollowSys\(\)\) setFollowSystem\(true\);/);
+  });
+});
+
 describe("restartHealthDecision（防异步重启误回滚竞态）", () => {
   it("停止/启动窗口期不健康 → 继续 wait", () => {
     expect(lib.restartHealthDecision({

@@ -2212,24 +2212,39 @@ function renderUi() {
   }
 </style></head><body>
 <script>
-/* 首帧主题解析（零闪烁） */
+/* 首帧主题解析（零闪烁）：内嵌模式跟随 10Router 主应用主题（同源 localStorage["theme"]，
+   与 src/app/layout.js 首帧脚本同语义）；独立打开时用面板自己的 panelTheme / 跟随系统 */
 (function () {
   var valid = ["light","dark","glass-light","glass-dark","brutal","gruvbox","nord","dracula"];
-  var t = null, fs = null;
-  try { t = localStorage.getItem("panelTheme"); fs = localStorage.getItem("panelFollowSystem"); } catch (e) {}
-  var follow = fs === null ? true : fs === "1";
-  if (follow) {
-    var dark = window.matchMedia && window.matchMedia("(prefers-color-scheme: dark)").matches;
-    var isGlass = t === "glass-light" || t === "glass-dark";
-    t = isGlass ? (dark ? "glass-dark" : "glass-light") : (dark ? "dark" : "light");
+  var embed = false;
+  try { embed = new URLSearchParams(location.search).get("embed") === "1"; } catch (e) {}
+  if (embed) document.documentElement.dataset.embed = "1";
+  var dark = !!(window.matchMedia && window.matchMedia("(prefers-color-scheme: dark)").matches);
+  var t = null;
+  if (embed) {
+    var pref = "system", fam = "classic";
+    try {
+      var raw = localStorage.getItem("theme");
+      if (raw) {
+        try { var j = JSON.parse(raw); pref = (j && j.state && j.state.theme) || "system"; fam = (j && j.state && j.state.systemFamily) || "classic"; }
+        catch (e2) { pref = raw; }
+      }
+    } catch (e3) {}
+    if (pref !== "system" && valid.indexOf(pref) < 0) pref = "system";
+    if (pref !== "system") t = pref;
+    else if (fam === "glass") t = dark ? "glass-dark" : "glass-light";
+    else t = dark ? "dark" : "light";
+  } else {
+    var fs = null;
+    try { t = localStorage.getItem("panelTheme"); fs = localStorage.getItem("panelFollowSystem"); } catch (e) {}
+    var follow = fs === null ? true : fs === "1";
+    if (follow) {
+      var isGlass = t === "glass-light" || t === "glass-dark";
+      t = isGlass ? (dark ? "glass-dark" : "glass-light") : (dark ? "dark" : "light");
+    }
   }
   if (valid.indexOf(t) < 0) t = "light";
   document.documentElement.setAttribute("data-theme", t);
-  try {
-    if (new URLSearchParams(location.search).get("embed") === "1") {
-      document.documentElement.dataset.embed = "1";
-    }
-  } catch (e) {}
 })();
 </script>
 <div id="toasts"></div>
@@ -2779,9 +2794,41 @@ function renderAppearanceCards() {
 function openAppearance() { renderAppearanceCards(); $("apMask").classList.add("on"); }
 function closeAppearance() { $("apMask").classList.remove("on"); }
 $("apMask").addEventListener("click", (e) => { if (e.target.id === "apMask") closeAppearance(); });
-if (window.matchMedia) {
-  window.matchMedia("(prefers-color-scheme: dark)").addEventListener("change", () => { if (isFollowSys()) setFollowSystem(true); });
+/* 内嵌模式（?embed=1）：主题跟随 10Router 主应用，不使用面板自己的 panelTheme。
+   同源 iframe 能读到主应用 zustand persist 的 localStorage["theme"]，主应用切主题时
+   浏览器会派发 storage 事件；主应用选「跟随系统」时再跟着 OS 昼夜变化重解析。 */
+var EMBED_MODE = false;
+try { EMBED_MODE = new URLSearchParams(location.search).get("embed") === "1"; } catch {}
+function resolveMainAppTheme() {
+  var pref = "system", fam = "classic";
+  try {
+    var raw = localStorage.getItem("theme");
+    if (raw) {
+      try { var j = JSON.parse(raw); pref = (j && j.state && j.state.theme) || "system"; fam = (j && j.state && j.state.systemFamily) || "classic"; }
+      catch (e) { pref = raw; }
+    }
+  } catch (e) {}
+  if (pref !== "system" && !THEME_META.some(function (m) { return m.id === pref; })) pref = "system";
+  if (pref !== "system") return pref;
+  var dark = window.matchMedia && window.matchMedia("(prefers-color-scheme: dark)").matches;
+  if (fam === "glass") return dark ? "glass-dark" : "glass-light";
+  return dark ? "dark" : "light";
 }
+function syncEmbedTheme() {
+  if (!EMBED_MODE) return;
+  applyTheme(resolveMainAppTheme());
+}
+window.addEventListener("storage", (e) => {
+  if (!EMBED_MODE) return;
+  if (e.key === "theme" || e.key === null) syncEmbedTheme();
+});
+if (window.matchMedia) {
+  window.matchMedia("(prefers-color-scheme: dark)").addEventListener("change", () => {
+    if (EMBED_MODE) syncEmbedTheme();
+    else if (isFollowSys()) setFollowSystem(true);
+  });
+}
+if (EMBED_MODE) syncEmbedTheme();
 
 /* ── HTTP & Token ── */
 const token = localStorage.getItem("panelToken") || "";
